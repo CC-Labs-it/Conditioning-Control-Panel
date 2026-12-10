@@ -385,6 +385,7 @@ public sealed class WebcamTrackerTests
             try
             {
                 WebcamTracker.SourceFactory = () => src;
+                WebcamTracker.ModelFileExists = _ => true;   // past the file check, so the load itself throws
                 WebcamTracker.ModelDir = Path.Combine(Path.GetTempPath(), "ccp-missing-plain-models");
                 Assert.False(t.Start());
                 Assert.False(t.ModelInitPermanentlyFailed);
@@ -395,7 +396,10 @@ public sealed class WebcamTrackerTests
                 Assert.Equal(WebcamTrackingState.Error, t.State);
 
                 WebcamTracker.ModelDir = dir;
+                WebcamTracker.ModelFileExists = File.Exists;
                 global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                // WPF :865-871 opens the camera before the models load, so the two failed starts opened it.
+                int opensBefore = src.Opens;
                 var published = new List<WebcamTrackingState>();
                 t.OnTrackingStateChanged += published.Add;
                 Assert.False(t.Start());
@@ -404,9 +408,9 @@ public sealed class WebcamTrackerTests
                 Assert.Equal(Loc.Get("webcam_etw_unavailable_detail"), t.LastError);
                 Assert.Equal(WebcamTrackingState.Error, t.State);
                 Assert.DoesNotContain(WebcamTrackingState.Starting, published);   // WPF goes straight to Error
-                Assert.Equal(0, src.Opens);
+                Assert.Equal(opensBefore, src.Opens);   // the latched start never touches the camera
             }
-            finally { WebcamTracker.ModelDir = dir; t.ModelInitPermanentlyFailed = false; }
+            finally { WebcamTracker.ModelDir = dir; WebcamTracker.ModelFileExists = File.Exists; t.ModelInitPermanentlyFailed = false; }
         });
     }
 

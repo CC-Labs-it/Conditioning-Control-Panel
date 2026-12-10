@@ -59,10 +59,19 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 SyncAskButtonsFor(_thinkingPhraseBase);
                 _aiBadge.IsVisible = false;
                 _policyBadge.IsVisible = false;
+                // WPF Speech.cs:2876-2883 RenderSpeechBubbleRaw clears the last line's runs, and ShowGiggle's
+                // AdjustBubbleSize (:869-899) sets the font and scrolls back to the top.
+                ClearSpeechText();
                 _txtSpeech.Text = _thinkingPhraseBase;
+                _txtSpeech.FontSize = SpeechFontSize(_thinkingPhraseBase);
+                _speechScroller.Offset = default;
                 ApplySpeechBubblePlacement();
                 _speechBubble.IsVisible = true;
                 _isGiggling = true;
+                // WPF thinking is a ShowGiggle (Speech.cs:2825), so the phrase gets PlayEmotionForLine (:502):
+                // talk clips sized to the phrase, then a reaction, on an emote set; poses on a portrait.
+                if (IsAvatarVisibleOnScreen && !_isPlayingUninterruptibleClip)
+                    PlayEmotionForLine(null, null, _thinkingPhraseBase, null, silent: !MayVoice(false));
             }
 
             _thinkingTimer = new DispatcherTimer { Interval = ThinkingPhrases.TickInterval };
@@ -74,6 +83,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     _thinkingPhraseBase = ThinkingPhrases.Pick(Random.Shared);
                     _thinkingTickCount = 0;
                 }
+                _txtSpeech.Inlines?.Clear();
                 _txtSpeech.Text = ThinkingPhrases.Frame(_thinkingPhraseBase, _thinkingTickCount);
             };
             var thinkingFrame = ThinkingFrame;

@@ -8,7 +8,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays;
 
 /// <summary>WPF OverlayService.PulseOverlays: double active overlays for one second, then
 /// restore current settings/session opacity (#535). No settings writes and no new windows.
-/// ponytail: Brain Drain has no overlay on this base, so it cannot participate yet.</summary>
+/// An active Brain Drain blur doubles too (strength x2, capped 200; WPF OverlayService.cs:675-688).</summary>
 internal static class OverlayPulse
 {
     internal static TimeProvider Clock = TimeProvider.System;
@@ -16,7 +16,7 @@ internal static class OverlayPulse
     private static DateTimeOffset _started;
     private static global::Avalonia.Controls.Window? _owner;
     private static EventHandler? _closed;
-    private static bool _pink, _spiral, _gentle;
+    private static bool _pink, _spiral, _drain, _gentle;
     private static double _riseMs, _fadeMs;
     internal static bool IsPulsing => _timer != null;
     // WPF OverlayService.cs:674 _isRunning: AI (SpiralCommand.cs:30-34) and remote starts count, a remote stop ends it.
@@ -30,11 +30,12 @@ internal static class OverlayPulse
         var s = CoreSettings.Current;
         var pink = s.PinkFilterEnabled && PinkFilterOverlay.IsShowing;
         var spiral = s.SpiralEnabled && SpiralOverlay.IsShowing;
-        if (!pink && !spiral) return;
-        global::Avalonia.Controls.Window? owner = pink ? PinkFilterOverlay.Shown[0] : SpiralOverlay.PulseOwner;
+        var drain = s.BrainDrainEnabled && BrainDrainOverlay.IsShowing;
+        if (!pink && !spiral && !drain) return;
+        global::Avalonia.Controls.Window? owner = pink ? PinkFilterOverlay.Shown[0] : spiral ? SpiralOverlay.PulseOwner : BrainDrainOverlay.Active[0];
         if (owner == null) return;
         Cancel();
-        (_pink, _spiral) = (pink, spiral);
+        (_pink, _spiral, _drain) = (pink, spiral, drain);
         _gentle = GentleVisuals.On;
         _fadeMs = GentleVisuals.FadeMs(0);
         _riseMs = GentleVisuals.RiseMs((int)_fadeMs);
@@ -60,6 +61,7 @@ internal static class OverlayPulse
     {
         if (_pink) PinkFilterOverlay.SetPulse(CoreSettings.Current.PinkFilterEnabled && PinkFilterOverlay.IsShowing ? weight : null);
         if (_spiral) SpiralOverlay.SetPulse(CoreSettings.Current.SpiralEnabled && SpiralOverlay.IsShowing ? weight : null);
+        if (_drain) BrainDrainOverlay.SetPulse(CoreSettings.Current.BrainDrainEnabled && BrainDrainOverlay.IsShowing ? weight : null, slam: !_gentle);
     }
 
     internal static void Cancel()
@@ -70,6 +72,6 @@ internal static class OverlayPulse
         _timer?.Stop();
         _timer = null;
         Apply(null);
-        _pink = _spiral = false;
+        _pink = _spiral = _drain = false;
     }
 }

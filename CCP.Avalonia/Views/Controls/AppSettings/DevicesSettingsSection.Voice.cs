@@ -81,14 +81,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                     // Always-on mic is more invasive than the prompt-only path: an explicit OK (WPF copy).
                     bool yes = AskAlwaysOn != null
                         ? await AskAlwaysOn()
-                        : TopLevel.GetTopLevel(this) is Window owner && await MessageDialog.ConfirmAsync(owner,
-                            Loc.Get("devices_always_on_title"), Loc.Get("devices_always_on_body"),
-                            okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"));
+                        : TopLevel.GetTopLevel(this) is Window owner && await MessageDialog.AskConsentAsync(owner,
+                            Loc.Get("devices_always_on_title"), Loc.Get("devices_always_on_body"), MessageIcon.Question);
                     if (!yes) { RevertVoiceToggle(ChkSpeechWakeWord); return; }
                 }
                 s.SpeechWakeWordEnabled = on;
                 CoreSettings.Save();
                 ApplyVoiceLive(reopen: false);
+                Tabs.TakeoverVoiceHint.NoteVoiceModesChanged();   // WPF MainWindow.Autonomy.cs:652 UpdateVoiceModeHints
             }
             catch (Exception ex) { Log.Warning(ex, "Settings/Devices: wake word toggle failed"); RevertVoiceToggle(ChkSpeechWakeWord); }
         }
@@ -108,12 +108,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 s.SpeechPushToTalkEnabled = on;
                 CoreSettings.Save();
                 ApplyVoiceLive(reopen: false);
+                Tabs.TakeoverVoiceHint.NoteVoiceModesChanged();   // WPF MainWindow.Autonomy.cs:694 UpdateVoiceModeHints
             }
             catch (Exception ex) { Log.Warning(ex, "Settings/Devices: push to talk toggle failed"); RevertVoiceToggle(ChkSpeechPushToTalk); }
         }
 
         /// <summary>WPF BtnSetPttKey_Click / CapturePttKey: the next real key is the push-to-talk key; a
-        /// lone modifier keeps waiting. Losing the window cancels, as the pause-key capture here does.</summary>
+        /// lone modifier keeps waiting. As WPF (MainWindow.Autonomy.cs:699-722) losing the window does not cancel
+        /// while the global listener is live (the panic key still reaches its hook); with none (Linux off X11), losing
+        /// the window cancels, so an abandoned in-window capture cannot swallow the panic key's only route, as the
+        /// panic and pause captures do (StartKeyCapture).</summary>
         internal void BtnSetPttKey_Click(object? sender, RoutedEventArgs e)
         {
             if (_capturingPttKey) return;
@@ -121,7 +125,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             _capturingPttKey = true;
             SetButtonLabel(BtnSetPttKey, Loc.Get("rf_btn_press_a_key"));
             top.AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
-            if (top is Window window) window.Deactivated += OnCancel;
+            if (!Platform.KeyCapture.GlobalListenerLive() && top is Window window) window.Deactivated += OnCancel;
             _cancelPttCapture = Detach;
 
             void Detach()

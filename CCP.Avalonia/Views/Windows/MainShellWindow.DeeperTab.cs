@@ -4,7 +4,8 @@
 //
 // WHAT IS REAL HERE: the welcome card. WPF BtnDeeper_Click (MainWindow.DeeperTab.cs:39) has no
 // caller since the Play card left, so HasSeenDeeperTab is never set there and the bounded "deeper"
-// pulse re-arms each launch; it is not ported. DismissDeeperWelcomeCard writes HasSeenDeeperWelcome and folds the card; the card's tour, demo,
+// pulse re-arms each launch (WPF MainWindow.xaml.cs:3965-3967, here MainShellWindow.TabTransitions.cs:339);
+// the dead handler itself is not carried. DismissDeeperWelcomeCard writes HasSeenDeeperWelcome and folds the card; the card's tour, demo,
 // and dismiss buttons relay to it from DeeperTabView.axaml.cs through MainShellWindow.DeeperHub.cs.
 //
 // THE x:NAME HAZARD APPLIES TWICE HERE, and both hops go through FindControl for that reason.
@@ -23,7 +24,10 @@
 // Import picker/drop and promotion are in MainShellWindow.DeeperImport.cs.
 // Shell entry points, import and watcher: MainShellWindow.DeeperImport.cs / DeeperHub.cs.
 // Tour: DeeperHub.cs. First-visit pulse: TabTransitions.cs.
-// Browser discovery/match remains unported; the startup nudge is MainShellWindow.VideoEnhanceNudge.cs.
+// Browser discovery and match (WPF OnDeeperBrowserBound/Unbound, the badge and the once-per-page webcam
+// prompt, MainWindow.DeeperTab.cs:175-355 over App.DeeperBrowserDiscovery) are ported in
+// Views/Tabs/SettingsTabView.BrowserDiscovery.cs (BrowserDiscoveryTests); the startup nudge is
+// MainShellWindow.VideoEnhanceNudge.cs.
 // WPF references: MainWindow.DeeperTab.cs:120,137,604-689,704-826.
 //
 // NOT BLOCKED, RESTORED: BtnDeeperNewEnhancement_Click. It used to be listed on the line above with
@@ -112,8 +116,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>
         /// Folds the welcome card and remembers it. Internal because its three callers are the
-        /// tour / demo / dismiss buttons on DeeperTabView, which relay into the shell on WPF and
-        /// are stubs on this head - nothing calls this yet.
+        /// tour / demo / dismiss buttons on DeeperTabView, which relay into the shell as on WPF
+        /// (DeeperTabView BtnDeeperWelcomeDismiss_Click; the tour and demo in MainShellWindow.DeeperHub.cs).
         /// </summary>
         internal void DismissDeeperWelcomeCard()
         {
@@ -218,7 +222,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 case DownloadResult.OpenError oe:
                     n.Show(string.Format(Loc.Get("catalogue_lookup_toast_open_failed_fmt"), oe.LocalFilename),
                         Helpers.NotificationType.Warning, TimeSpan.FromSeconds(10),
-                        Loc.Get("catalogue_lookup_action_open_library"), () => ShowTab("deeper"));
+                        Loc.Get("catalogue_lookup_action_open_library"), () => ShowDeeperEditorLayout());
                     break;
             }
         }

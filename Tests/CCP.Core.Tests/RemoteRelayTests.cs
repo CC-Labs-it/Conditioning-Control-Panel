@@ -95,6 +95,13 @@ public sealed class RemoteRelayTests
             log.Clear();
             Assert.Null(RemoteCommands.Execute("trigger_panic", null));
             Assert.Equal(new[] { "pulses", "stop", "close" }, log);
+            // A head that seeds the panic stop ends Takeover there instead of re-arming it (owner 2026-12-02).
+            s.AutonomyModeEnabled = true;
+            log.Clear();
+            RemoteCommands.AutonomyPanicStop = () => log.Add("panic stop");
+            try { Assert.Null(RemoteCommands.Execute("trigger_panic", null)); }
+            finally { RemoteCommands.AutonomyPanicStop = null; }
+            Assert.Equal(new[] { "panic stop", "close" }, log);
 
             s.AutonomyModeEnabled = true;
             var f = new FakeRelay();
@@ -785,6 +792,27 @@ public sealed class RemoteRelayTests
         finally { CoreBouncingText.IsRunningProvider = saved; }
     }
 
+    // WPF RemoteControlService.cs:922: "session" is App.IsSessionRunning (a preset, program, remote or leash
+    // session), never the bare engine a plain Start runs.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Status_lists_session_only_while_a_session_runs(bool sessionRunning)
+    {
+        var saved = CoreSession.IsSessionRunningProvider;
+        try
+        {
+            CoreSession.IsSessionRunningProvider = () => sessionRunning;
+            var f = new FakeRelay();
+            using var r = Relay(f);
+            await r.StartAsync("full");
+            await r.PushStatusNowAsync();
+            var active = f.Seen.Last(x => x.Path == "/v2/remote/status").Body["active_services"]!.Values<string>().ToArray();
+            Assert.Equal(sessionRunning, active.Contains("session"));
+        }
+        finally { CoreSession.IsSessionRunningProvider = saved; }
+    }
+
     [Fact]
     public void A_sandbox_never_reaches_the_real_relay()
     {
@@ -1468,17 +1496,17 @@ public sealed class RemoteRelayTests
     {
         var f = new FakeRelay();
         using var r = Relay(f);
-        Assert.False(await r.SendMoreSignalAsync());
+        Assert.False(await r.SendSignalAsync("more"));
         await r.StartAsync("light");
         Assert.True((await r.SendEmoteAsync("hello", "", "custom")).ok);
-        Assert.True(await r.SendMoreSignalAsync());
+        Assert.True(await r.SendSignalAsync("more"));
         var body = f.Seen.Last(s => s.Path == "/v2/remote/emote").Body;
         Assert.Equal("uid-1", (string?)body["unified_id"]);
         Assert.Equal("more", (string?)body["text"]);
         Assert.Equal("", (string?)body["icon"]);
         Assert.Equal("signal", (string?)body["kind"]);
         f.Answer = _ => Json(HttpStatusCode.ServiceUnavailable, "{}");
-        Assert.False(await r.SendMoreSignalAsync());
+        Assert.False(await r.SendSignalAsync("more"));
         await r.StopAsync();
     }
 

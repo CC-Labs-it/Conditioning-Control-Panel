@@ -45,6 +45,39 @@ public sealed class HapticsHeadTests
         });
     });
 
+    /// <summary>Audit c29 item 2: WPF draws the section icons (plug, slider, teddy, gate padlock; HapticsTabView.xaml
+    /// :638, :847, :938, :1575) and the routing rows' and groups' icons (:375, :460) as Twemoji IMAGES, never as font
+    /// emoji. Under decision 2026-10-10 this head draws them as fx:IconGlyph; a font emoji is an empty box on a
+    /// Linux desktop with no colour emoji font.</summary>
+    [Fact]
+    public void SectionAndRoutingIconsAreIconGlyphsNotFontEmoji() => AvaloniaTestDispatcher.Run(() =>
+    {
+        EnsureApplication();
+        WithHaptics(premium: true, mock: true, (_, _) =>
+        {
+            var tab = new HapticsTabView();
+            var host = new Window { Content = tab, Width = 1200, Height = 900 };
+            host.Show();
+            try
+            {
+                tab.FindControl<Expander>("HapticCustomizeSection")!.IsExpanded = true;   // the routing matrix lives in it
+                for (int i = 0; i < 3; i++) { Dispatcher.UIThread.RunJobs(); host.UpdateLayout(); }
+                var routingIcons = ConditioningControlPanel.Views.Controls.HapticRoutingGroupVm
+                    .BuildDefault(CoreSettings.Current.Haptics, new ConditioningControlPanel.Views.Controls.HapticRowExpansionScope(), null)
+                    .SelectMany(g => g.Rows.Select(r => r.Icon).Prepend(g.Icon)).ToHashSet();
+                var sectionIcons = new[] { "\U0001F50C", "\U0001F39A", "\U0001F9F8", "\U0001F512" };
+                var emojiText = tab.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(t => t.Text is { } x && (sectionIcons.Contains(x) || routingIcons.Contains(x))).Select(t => t.Text).ToArray();
+                Assert.Empty(emojiText);
+                var glyphs = tab.GetVisualDescendants().OfType<ConditioningControlPanel.Avalonia.Controls.IconGlyph>().ToArray();
+                foreach (var kind in new[] { "PlugDisconnected", "Options", "Teddy", "LockClosed" })
+                    Assert.Contains(glyphs, g => g.Kind.ToString() == kind && g.Emoji == null);
+                Assert.Contains(glyphs, g => g.Emoji != null && routingIcons.Contains(g.Emoji) && !g.IsFallback);
+            }
+            finally { host.Close(); }
+        });
+    });
+
     private static void EnsureApplication()
     {
         if (Application.Current is null)
@@ -318,7 +351,7 @@ public sealed class HapticsHeadTests
                     Layout();
                     Assert.True(tab.HapticsSideArt.IsVisible);
                     Assert.True(tab.HapticsSideArt.Bounds.Width > 300, $"plate {tab.HapticsSideArt.Bounds.Width}");
-                    Assert.IsType<global::Avalonia.Media.ImageBrush>(tab.HapticsSideArt.Background);   // vibe.png painted
+                    Assert.IsType<global::Avalonia.Media.ImageBrush>(tab.HapticsSideArt.Tag);   // vibe.png parked (WPF 7.4.5: the card hosts the Live Preview)
                     Assert.Equal(780, grid.ColumnDefinitions[0].MaxWidth);
 
                     grid.Width = 900;

@@ -108,7 +108,7 @@ public sealed class FlashWireTests
         }
     });
 
-    private static Bitmap Picture() => new(AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/features/flash.png")));
+    private static Bitmap Picture() => new(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open("features/flash.png"));
 
     /// <summary>One flash through the real show path (lucky roll, glow, Spawn, pay), clickable.</summary>
     private static FlashOverlayWindow ShowOne(int hydraGeneration = 0, bool ambient = false, TimeSpan? lifetime = null, string path = "a.png")
@@ -420,5 +420,36 @@ public sealed class FlashWireTests
         var pop = Leave(FlashExitStyle.Pop);
         Assert.Equal(FlashExit.SparkCount(pop.Exit!), pop.Sparks!.Children.Count);
         Assert.Contains(pop.Sparks.Children, c => c.IsVisible && Canvas.GetLeft(c) > 0);
+    });
+
+    // WPF FlashLayer.cs:826-842 draws each spark at its own alpha outside the flash's faded draw. A classic window can
+    // only fade as a whole, so a spark is drawn at its alpha over the window's and reads at its own alpha on the desktop.
+    [Fact]
+    public Task A_classic_pops_sparks_read_at_their_own_alpha_through_the_window_fade() => OnUi((s, clock, _, _) =>
+    {
+        s.FlashExitStyle = FlashExitStyle.Pop;
+        var w = ShowOne();
+        Assert.False(w.OnCompositor);
+        w.UpdateLayout();
+        w.MouseDown(new Point(50, 50), MouseButton.Left);
+        w.UpdateLayout();
+        var exit = w.Exit!;
+        while (FlashExit.Sample(exit).Alpha >= 0.7 && !exit.Done) { clock.Now += TimeSpan.TicksPerSecond / 60; w.ExitFrame(); }
+        Assert.False(exit.Done);
+        var window = w.DisplayedAlpha;
+        Assert.InRange(window, 0.01, 0.69);
+        var drawn = 0;
+        for (var i = 0; i < w.Sparks!.Children.Count; i++)
+        {
+            var dot = w.Sparks.Children[i];
+            if (!dot.IsVisible) continue;
+            drawn++;
+            Assert.Equal(FlashExit.Spark(exit, i).Alpha, dot.Opacity * window, 6);   // the pop's fade outruns its sparks
+        }
+        Assert.True(drawn > 0);
+        Assert.Equal(0.4, FlashOverlayWindow.SparkOpacity(0.2, staged: false, windowAlpha: 0.5), 9);
+        Assert.Equal(1, FlashOverlayWindow.SparkOpacity(0.9, staged: false, windowAlpha: 0.5));   // capped at the window's own
+        Assert.Equal(0.9, FlashOverlayWindow.SparkOpacity(0.9, staged: true, windowAlpha: 0.5), 9);
+        Assert.Equal(0, FlashOverlayWindow.SparkOpacity(0.3, staged: false, windowAlpha: 0));
     });
 }

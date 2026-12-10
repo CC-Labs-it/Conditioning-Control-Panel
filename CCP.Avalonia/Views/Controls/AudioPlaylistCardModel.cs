@@ -58,9 +58,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             var current = CoreSettings.Current;
             if (current == null) return;
             current.AudioPlaylistEnhancements = on;
-            // WPF refreshes PlaylistEnhancementBridge here. ponytail: this head has no bridge yet; its
-            // enhancement host seeds no action dispatcher, so a bound enhancement's rules would never fire
-            // (EnhancementPlayerWindow.axaml.cs header). The switch is stored for when the bridge lands.
+            // WPF AudioPlaylistCardModel.cs:59: the bridge first, off must stop a running enhancement before anything else.
+            try { Platform.Deeper.PlaylistEnhancementBridge.Installed?.Refresh(); }
+            catch (Exception ex) { Serilog.Log.Debug("AudioPlaylistCardModel bridge refresh error: {Error}", ex.Message); }
             try { CoreSettings.Save(); }
             catch (Exception ex) { Serilog.Log.Debug("AudioPlaylistCardModel save error: {Error}", ex.Message); }
         }

@@ -38,6 +38,10 @@
         DragDrop.AllowDrop="True">
 
     <Window.Resources>
+      <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceInclude Source="avares://CCP.Avalonia/Views/Deeper/DeeperScrollBarTheme.axaml"/>
+        </ResourceDictionary.MergedDictionaries>
         <!-- WPF DeeperEditorWindow.xaml:112-149: top-level File menu entry and dark popup surface. -->
         <ControlTheme x:Key="EditorMenuItem" TargetType="MenuItem">
             <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
@@ -128,76 +132,12 @@
             </Style>
         </ControlTheme>
 
-        <!-- WPF DeeperEditorWindow.xaml:29-103: dark accent-tinted ScrollBar chrome. -->
-        <ControlTheme x:Key="DeeperScrollBarRepeat" TargetType="RepeatButton">
-            <Setter Property="Focusable" Value="False"/>
-            <Setter Property="IsTabStop" Value="False"/>
-            <Setter Property="Template">
-                <ControlTemplate TargetType="RepeatButton">
-                    <Border Background="Transparent"/>
-                </ControlTemplate>
-            </Setter>
-        </ControlTheme>
+        <!-- WPF DeeperEditorWindow.xaml:29-103: dark accent-tinted ScrollBar chrome, shared with the
+             Deeper player in DeeperScrollBarTheme.axaml (merged above). -->
 
-        <ControlTheme x:Key="DeeperScrollBarThumb" TargetType="Thumb">
-            <Setter Property="MinWidth" Value="6"/>
-            <Setter Property="MinHeight" Value="30"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="CornerRadius" Value="4"/>
-            <Setter Property="Background" Value="{DynamicResource DeeperAccentBrush}"/>
-            <Setter Property="Template">
-                <ControlTemplate TargetType="Thumb">
-                    <Border x:Name="Bd" CornerRadius="{TemplateBinding CornerRadius}"
-                            Background="{TemplateBinding Background}"
-                            Opacity="0.55"/>
-                </ControlTemplate>
-            </Setter>
-            <Style Selector="^:pointerover /template/ Border#Bd">
-                <Setter Property="Opacity" Value="0.80"/>
-            </Style>
-            <Style Selector="^:pressed /template/ Border#Bd">
-                <Setter Property="Opacity" Value="1"/>
-            </Style>
-        </ControlTheme>
-
-        <ControlTheme x:Key="{x:Type ScrollBar}" TargetType="ScrollBar">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Template">
-                <ControlTemplate TargetType="ScrollBar">
-                    <Grid Background="{TemplateBinding Background}">
-                        <Border x:Name="TrackBg"
-                                Background="{DynamicResource DeeperLaneSeparatorBrush}"
-                                CornerRadius="4" Opacity="0.4" Margin="1"/>
-                        <Track x:Name="PART_Track"
-                               Orientation="{TemplateBinding Orientation}"
-                               Minimum="{TemplateBinding Minimum}"
-                               Maximum="{TemplateBinding Maximum}"
-                               Value="{TemplateBinding Value, Mode=TwoWay}"
-                               ViewportSize="{TemplateBinding ViewportSize}">
-                            <Track.DecreaseButton>
-                                <RepeatButton x:Name="PART_LineUpButton" Theme="{StaticResource DeeperScrollBarRepeat}"/>
-                            </Track.DecreaseButton>
-                            <Track.IncreaseButton>
-                                <RepeatButton x:Name="PART_LineDownButton" Theme="{StaticResource DeeperScrollBarRepeat}"/>
-                            </Track.IncreaseButton>
-                            <Thumb x:Name="ThumbElement" Theme="{StaticResource DeeperScrollBarThumb}"/>
-                        </Track>
-                    </Grid>
-                </ControlTemplate>
-            </Setter>
-            <Style Selector="^:horizontal"><Setter Property="Height" Value="8"/></Style>
-            <Style Selector="^:horizontal /template/ Track#PART_Track"><Setter Property="IsDirectionReversed" Value="False"/></Style>
-            <Style Selector="^:horizontal /template/ Thumb#ThumbElement">
-                <Setter Property="MinWidth" Value="30"/>
-                <Setter Property="MinHeight" Value="6"/>
-            </Style>
-            <Style Selector="^:vertical"><Setter Property="Width" Value="8"/></Style>
-            <Style Selector="^:vertical /template/ Track#PART_Track"><Setter Property="IsDirectionReversed" Value="True"/></Style>
-            <Style Selector="^:disabled /template/ Border#TrackBg"><Setter Property="Opacity" Value="0.15"/></Style>
-        </ControlTheme>
-
-        <!-- Local Deeper input themes, WPF DeeperEditorWindow.xaml. TextBox and ComboBox
-             retain Fluent templates; EditorComboBoxItem replaces the row template as WPF does. -->
+        <!-- Local Deeper input themes, WPF DeeperEditorWindow.xaml. TextBox retains the Fluent template;
+             ComboBox takes the app's input template (InputComboBoxTheme) restyled to WPF's editor chrome;
+             EditorComboBoxItem replaces the row template as WPF does. -->
         <ControlTheme x:Key="EditorTextBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
             <Setter Property="Background" Value="{DynamicResource PanelBgBrush}"/>
             <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
@@ -210,6 +150,13 @@
             <Setter Property="Margin" Value="0,0,0,8"/>
             <Setter Property="CaretBrush" Value="{DynamicResource TextLightBrush}"/>
             <Setter Property="SelectionBrush" Value="{DynamicResource DeeperAccentTransparent40Brush}"/>
+            <!-- WPF DeeperEditorWindow.xaml:338-346: no hover trigger; keyboard focus turns the border DeeperAccent. -->
+            <Style Selector="^:pointerover /template/ Border#PART_BorderElement">
+                <Setter Property="BorderBrush" Value="{Binding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}"/>
+            </Style>
+            <Style Selector="^:focus-within /template/ Border#PART_BorderElement">
+                <Setter Property="BorderBrush" Value="{DynamicResource DeeperAccentBrush}"/>
+            </Style>
         </ControlTheme>
 
         <!-- TextBlock is not templated, so property-only is safe here (trap 4 does not apply). -->
@@ -241,7 +188,7 @@
             </Style>
         </ControlTheme>
 
-        <ControlTheme x:Key="EditorComboBox" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+        <ControlTheme x:Key="EditorComboBox" TargetType="ComboBox" BasedOn="{StaticResource InputComboBoxTheme}">
             <Setter Property="ItemContainerTheme" Value="{StaticResource EditorComboBoxItem}"/>
             <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
             <Setter Property="Background" Value="{DynamicResource PanelBgBrush}"/>
@@ -253,6 +200,34 @@
             <Setter Property="Margin" Value="0,0,0,8"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <!-- WPF DeeperEditorWindow.xaml:369-432 (EditorComboBox template): text at 8,5 with 24 px kept on the
+                 right, a 20 px column holding a filled 7x3.5 accent triangle, the border turning DeeperAccent on
+                 hover and while open (no glow), and a DarkerBg list in an accent-40 frame (padding 3, 2 px below
+                 the box) that scrolls past 240 px. The list's corners stay square: WPF de-layers every ComboBox
+                 popup (see InputComboBoxTheme). The arrow and list selectors name both :disabled states on purpose:
+                 a value written in the template outranks a style unless the style is a trigger. -->
+            <Setter Property="Padding" Value="8,5,4,5"/>
+            <Setter Property="MaxDropDownHeight" Value="240"/>
+            <Style Selector="^ /template/ Panel#ArrowHost">
+                <Setter Property="Width" Value="20"/>
+            </Style>
+            <Style Selector="^:not(:disabled) /template/ Path#Arrow, ^:disabled /template/ Path#Arrow">
+                <Setter Property="Margin" Value="0"/>
+                <Setter Property="HorizontalAlignment" Value="Center"/>
+                <Setter Property="Data" Value="M 0 0 L 3.5 3.5 L 7 0 Z"/>
+                <Setter Property="Fill" Value="{DynamicResource DeeperAccentBrush}"/>
+                <Setter Property="StrokeThickness" Value="0"/>
+            </Style>
+            <Style Selector="^:pointerover /template/ Border#Background, ^:dropdownopen /template/ Border#Background">
+                <Setter Property="BorderBrush" Value="{DynamicResource DeeperAccentBrush}"/>
+                <Setter Property="fx:InputFx.GlowOpacity" Value="0"/>
+            </Style>
+            <Style Selector="^:not(:disabled) /template/ Border#PopupBorder, ^:disabled /template/ Border#PopupBorder">
+                <Setter Property="Background" Value="{DynamicResource DarkerBgBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource DeeperAccentTransparent40Brush}"/>
+                <Setter Property="Padding" Value="3"/>
+                <Setter Property="Margin" Value="0,2,0,0"/>
+            </Style>
         </ControlTheme>
         <!-- WPF DeeperEditorWindow.xaml:155,266: hero effect menu surface and rows. -->
         <ControlTheme x:Key="HeroEffectMenuPresenter" TargetType="MenuFlyoutPresenter"
@@ -275,6 +250,7 @@
                 </ControlTemplate>
             </Setter>
         </ControlTheme>
+      </ResourceDictionary>
     </Window.Resources>
 
     <Window.Styles>
@@ -399,7 +375,7 @@
 
                 <!-- Project (JSON) -->
                 <Grid Grid.Column="0" ColumnDefinitions="Auto,*,Auto,Auto,Auto" RowDefinitions="Auto,Auto">
-                    <fx:IconGlyph Grid.Row="0" Grid.Column="0" Kind="Document" Size="14"
+                    <fx:IconGlyph Grid.Row="0" Grid.Column="0" Kind="Document" Size="15"
                                VerticalAlignment="Center" Margin="0,0,6,0"/>
                     <TextBlock Grid.Row="0" Grid.Column="1" x:Name="TxtLinkedJsonName"
                                Foreground="{DynamicResource TextLightBrush}"
@@ -411,7 +387,7 @@
                                 Orientation="Horizontal" VerticalAlignment="Center"
                                 Margin="8,0,0,0"
                                 IsVisible="{Binding #BrowserPreview.IsVisible}">
-                        <fx:IconGlyph Kind="Search" Size="12" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                        <fx:IconGlyph Kind="Search" Size="13" VerticalAlignment="Center" Margin="0,0,4,0"/>
                         <Button x:Name="BtnPreviewZoomOut"
                                 ToolTip.Tip="{loc:Str deeper_zoom_out_tt}"
                                 Width="22" Height="22" Padding="0" FontSize="13" FontWeight="Bold"
@@ -440,7 +416,7 @@
                             Foreground="{DynamicResource DeeperAccentBrush}"
                             BorderBrush="{DynamicResource DeeperAccentTransparent40Brush}" BorderThickness="1"
                             AutomationProperties.Name="{loc:Str deeper_editor_linked_open_folder_tt}">
-                        <fx:IconGlyph Kind="FolderOpen" Size="14"/>
+                        <fx:IconGlyph Kind="FolderOpen" Size="12"/>
                     </Button>
                     <Button Grid.Row="0" Grid.Column="4" x:Name="BtnLinkedJsonSwap"
                             ToolTip.Tip="{loc:Str deeper_editor_tip_linked_swap_json}"
@@ -459,7 +435,7 @@
                 <!-- Linked media -->
                 <Grid Grid.Column="2" ColumnDefinitions="Auto,Auto,*,Auto,Auto" RowDefinitions="Auto,Auto">
                     <fx:IconGlyph Grid.Row="0" Grid.Column="0" x:Name="TxtLinkedMediaIcon"
-                               Kind="Video" Size="14"
+                               Kind="Video" Size="13"
                                VerticalAlignment="Center" Margin="0,0,4,0"
                                Foreground="{DynamicResource DeeperAccentSoftBrush}"/>
                     <fx:IconGlyph Grid.Row="0" Grid.Column="1" x:Name="TxtLinkedMediaStatus"
@@ -603,7 +579,7 @@
                                     BorderBrush="{DynamicResource DeeperAccentBrush}" BorderThickness="1"
                                     FontSize="13"
                                     AutomationProperties.Name="{loc:Str deeper_editor_tt_play}">
-                                <fx:IconGlyph x:Name="PlayPauseGlyph" x:FieldModifier="internal" Kind="Play" Variant="Filled" Size="14"/>
+                                <fx:IconGlyph x:Name="PlayPauseGlyph" x:FieldModifier="internal" Kind="Play" Variant="Filled" Size="13"/>
                             </Button>
                             <TextBlock x:Name="TxtCurrentTime" DockPanel.Dock="Left"
                                        Text="0:00" Foreground="{DynamicResource TextLightBrush}"
@@ -696,7 +672,7 @@
                                         BorderThickness="0,0,1,1" Padding="6,2"
                                         ToolTip.Tip="{loc:Str deeper_editor_tt_lane_regions}">
                                     <DockPanel LastChildFill="True">
-                                        <fx:IconGlyph DockPanel.Dock="Left" Kind="Grid" Size="12"
+                                        <fx:IconGlyph DockPanel.Dock="Left" Kind="Grid" Size="11"
                                                    Foreground="{DynamicResource DeeperAccentBrush}"
                                                    VerticalAlignment="Center" Margin="0,0,4,0"/>
                                         <TextBlock x:Name="TxtRegionsLaneCount" DockPanel.Dock="Right"
@@ -716,7 +692,7 @@
                                         BorderThickness="0,0,1,1" Padding="6,2"
                                         ToolTip.Tip="{loc:Str deeper_editor_tt_lane_effects}">
                                     <DockPanel LastChildFill="True">
-                                        <fx:IconGlyph DockPanel.Dock="Left" Kind="Sparkle" Size="12"
+                                        <fx:IconGlyph DockPanel.Dock="Left" Kind="Sparkle" Size="13"
                                                    VerticalAlignment="Center" Margin="0,0,4,0"/>
                                         <TextBlock x:Name="TxtEffectsLaneCount" DockPanel.Dock="Right"
                                                    Foreground="{DynamicResource TextDimBrush}"
@@ -735,7 +711,7 @@
                                         BorderThickness="0,0,1,0" Padding="6,2"
                                         ToolTip.Tip="{loc:Str deeper_editor_tt_lane_haptics}">
                                     <DockPanel LastChildFill="True">
-                                        <fx:IconGlyph DockPanel.Dock="Left" Kind="PhoneVibrate" Size="12"
+                                        <fx:IconGlyph DockPanel.Dock="Left" Kind="PhoneVibrate" Size="13"
                                                    VerticalAlignment="Center" Margin="0,0,4,0"/>
                                         <TextBlock x:Name="TxtHapticsLaneCount" DockPanel.Dock="Right"
                                                    Foreground="{DynamicResource TextDimBrush}"
@@ -795,8 +771,8 @@
                                         </ContextMenu>
                                     </Canvas.ContextMenu>
                                     <Border x:Name="HoverTimeTip" IsVisible="False" IsHitTestVisible="False"
-                                            Background="#DD202020" CornerRadius="3" Padding="4,2" ZIndex="200">
-                                        <TextBlock x:Name="TxtHoverTime" Foreground="White" FontSize="11"/>
+                                            Background="#D0101020" CornerRadius="3" Padding="4,1" ZIndex="200">
+                                        <TextBlock x:Name="TxtHoverTime" Foreground="{DynamicResource TextLightBrush}" FontSize="10" FontFamily="Consolas, Courier New"/>
                                     </Border>
                                     <!-- Playhead -->
                                     <Line x:Name="PlayheadLine" StartPoint="0,0" EndPoint="0,0"
@@ -836,7 +812,7 @@
                                       ToolTip.Tip="{loc:Str deeper_editor_tt_metadata_drawer}">
                             <DockPanel LastChildFill="True">
                                 <fx:IconGlyph x:Name="MetadataDrawerChevron" DockPanel.Dock="Left"
-                                           Kind="ChevronRight" Size="11"
+                                           Kind="ChevronRight" Size="10"
                                            Foreground="{DynamicResource DeeperAccentBrush}"
                                            VerticalAlignment="Center" Margin="0,0,8,0"/>
                                 <TextBlock x:Name="TxtMetadataDrawerSubtitle" DockPanel.Dock="Right"
@@ -932,7 +908,7 @@
                                     <RadioButton x:Name="RbItemsSortKind"
                                                  Content="Kind"
                                                  GroupName="ItemsListSort"
-                                                 ToolTip.Tip="Group by item kind (rules, regions, haptics, effects)"
+                                                 ToolTip.Tip="Group by item kind (rules · regions · haptics · effects)"
                                                  Foreground="{DynamicResource TextLightBrush}"
                                                  FontSize="10" VerticalAlignment="Center"/>
                                 </StackPanel>
@@ -1450,7 +1426,7 @@
                                     <TextBlock Text="Times to say it correctly" Theme="{StaticResource EditorLabel}"/>
                                     <ComboBox x:Name="CmbSpeakReps" Theme="{StaticResource EditorComboBox}"
                                               HorizontalAlignment="Stretch"
-                                              ToolTip.Tip="How many correct reps are required (1-5).">
+                                              ToolTip.Tip="How many correct reps are required (1–5).">
                                         <ComboBoxItem Content="1" Tag="1"/>
                                         <ComboBoxItem Content="2" Tag="2"/>
                                         <ComboBoxItem Content="3" Tag="3"/>
@@ -1475,7 +1451,7 @@
                                     <TextBlock Text="Praise (on correct)" Theme="{StaticResource EditorLabel}"/>
                                     <TextBox x:Name="TxtSpeakCorrect" Theme="{StaticResource EditorTextBox}"
                                              MaxLength="40"
-                                             />
+                                             ToolTip.Tip="Flashed after each correct rep."/>
                                     <TextBlock Text="Scold (on miss)" Theme="{StaticResource EditorLabel}"/>
                                     <TextBox x:Name="TxtSpeakIncorrect" Theme="{StaticResource EditorTextBox}"
                                              MaxLength="40"
@@ -1514,7 +1490,7 @@
                                Foreground="{DynamicResource DeeperAccentBrush}"/>
                 </Button>
                 <!-- WPF DeeperEditorWindow.xaml:1778: shared, dismissible reference popup. -->
-                <Popup x:Name="EditorHelpPopup" Placement="Bottom" IsLightDismissEnabled="True"
+                <fx:FadePopup x:Name="EditorHelpPopup" Placement="Bottom" IsLightDismissEnabled="True" fx:PopupOpenFx.Animation="Fade"
                        ShouldUseOverlayLayer="True">
                     <Border Background="{DynamicResource DarkerBgBrush}"
                             BorderBrush="{DynamicResource DeeperAccentBrush}" BorderThickness="1"
@@ -1528,7 +1504,7 @@
                             </StackPanel>
                         </ScrollViewer>
                     </Border>
-                </Popup>
+                </fx:FadePopup>
                 <!-- Fluent icons L6: the clean state is the Core string "✓ All clear." drawn as icon + text. -->
                 <fx:IconLabel x:Name="TxtValidationClean" Key="deeper_editor_validation_clean" IsVisible="False"
                               TextElement.Foreground="{DynamicResource TextLightBrush}" TextElement.FontSize="12"
@@ -1538,7 +1514,7 @@
                            Foreground="{DynamicResource TextLightBrush}"
                            FontSize="12" VerticalAlignment="Center" Margin="0,0,12,0"
                            ToolTip.Tip="{loc:Str deeper_editor_tt_validation}"/>
-                <Popup x:Name="ValidationDetailsPopup"
+                <fx:FadePopup x:Name="ValidationDetailsPopup" fx:PopupOpenFx.Animation="Fade"
                        PlacementTarget="{Binding #TxtValidationSummary}"
                        Placement="Top" IsLightDismissEnabled="True">
                     <Border Background="{DynamicResource DarkerBgBrush}"
@@ -1575,7 +1551,7 @@
                             </ScrollViewer>
                         </DockPanel>
                     </Border>
-                </Popup>
+                </fx:FadePopup>
             </DockPanel>
         </Border>
     </Grid>

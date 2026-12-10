@@ -89,6 +89,34 @@ public sealed class OnlineMeterSurfaceTests
         return Task.CompletedTask;
     });
 
+    /// <summary>audit-c23 item 5: WPF tilts the OFFICIAL stamp -3 degrees with a LayoutTransform (AssetsTabView.xaml:294-296).</summary>
+    [Fact]
+    public Task The_official_stamp_is_tilted_as_wpf() => Run(() =>
+    {
+        var tab = new AssetsTabView();
+        var stamp = tab.FindControl<LayoutTransformControl>("OnlineOfficialStamp");
+        Assert.NotNull(stamp);
+        Assert.Equal(-3, Assert.IsType<RotateTransform>(stamp.LayoutTransform).Angle);
+        Assert.Equal(new Thickness(0, 0, 14, 0), stamp.Margin);
+        Assert.Equal(Loc.Get("online_official_stamp"), stamp.GetLogicalDescendants().OfType<TextBlock>().Single().Text);
+        return Task.CompletedTask;
+    });
+
+    /// <summary>audit-c23 item 11: WPF keeps the meter card as the first row of RemoteMediaDetails (AssetsTabView.xaml:350),
+    /// so it folds away with the rest of the remote block.</summary>
+    [Fact]
+    public Task The_meter_card_sits_inside_the_remote_details_as_wpf() => Run(() =>
+    {
+        var tab = new AssetsTabView();
+        var details = tab.FindControl<Grid>("RemoteMediaDetails")!;
+        Assert.Same(details, tab.OnlineMeterCard.Parent);
+        Assert.Equal(0, Grid.GetRow(tab.OnlineMeterCard));
+        Assert.Equal(1, Grid.GetRow(tab.FindControl<Control>("RemoteFlavourTiles")!));
+        Assert.Equal(2, Grid.GetRow(tab.FindControl<Control>("BtnRemoteFineTune")!));
+        Assert.Equal(3, Grid.GetRow(tab.FindControl<Control>("RemoteFineTuneScroll")!));
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task The_assets_card_paints_percent_only_and_the_note_follows_the_rules() => Run(() =>
     {
@@ -264,6 +292,8 @@ public sealed class OnlineMeterSurfaceTests
             Assert.Equal(string.Format(Loc.Get("online_pill"), 42), shell.OnlinePillText!.Text);
             Assert.Equal(42, shell.OnlinePillRing!.Percent);
             Assert.Equal(OnlineMeterTone.Pink, shell.OnlinePillRing.Tone);
+            Assert.Equal(Colors.White, Assert.IsAssignableFrom<ISolidColorBrush>(shell.OnlinePillText.Foreground).Color);
+            Assert.Equal(Color.Parse("#251A38"), Assert.IsAssignableFrom<ISolidColorBrush>(shell.OnlinePill.Background).Color);
             shell.PaintOnlineMeterPill(State(100, spent: true));
             shell.OpenOnlineHover(State(100, spent: true));
             Assert.NotNull(shell.OnlineHoverBody);
@@ -274,6 +304,9 @@ public sealed class OnlineMeterSurfaceTests
             Assert.Contains(shell.OnlineHoverBody.Children.OfType<global::Avalonia.Controls.TextBlock>(), t => t.Text == Loc.Get("online_hover_body"));
             Assert.Equal(Loc.Get("online_pill_done"), shell.OnlinePillText!.Text);
             Assert.Equal(OnlineMeterTone.Spent, shell.OnlinePillRing!.Tone);
+            // WPF MainWindow.OnlineMeter.cs:188: spent text is OnlineText2 (#CCCCE0), white before.
+            Assert.Equal(Color.Parse("#CCCCE0"), Assert.IsAssignableFrom<ISolidColorBrush>(shell.OnlinePillText.Foreground).Color);
+            Assert.Equal(Color.Parse("#2E2E4A"), Assert.IsAssignableFrom<ISolidColorBrush>(shell.OnlinePill!.Background).Color);
             shell.PaintOnlineMeterPill(State(42, source: "local"));
             Assert.False(shell.OnlinePill!.IsVisible);
         }
@@ -341,6 +374,10 @@ public sealed class OnlineMeterSurfaceTests
         {
             shell.Show();
             var tab = shell.FindControl<AssetsTabView>("AssetsTab")!;
+            // The meter only shows with online media in play (OnlineMeterRules: IncludesOnline), and its card sits inside
+            // RemoteMediaDetails (WPF AssetsTabView.xaml:350), which ShowTab("assets") re-syncs from the media source.
+            CoreSettings.Current.RemoteMediaConsented = true;
+            CoreSettings.Current.MediaSource = "mixed";
             tab.PaintOnlineMeter(State(42), DateTime.Now, DateTime.Now.AddHours(1));
             shell.OpenOnlineHelp();
             Dispatcher.UIThread.RunJobs();
@@ -353,6 +390,28 @@ public sealed class OnlineMeterSurfaceTests
             Assert.True(LeashHelpButton.IsOpen(help));
             Assert.Contains(Assert.IsType<OnlineMediaHelpSlip>(LeashHelpButton.Slip(help)).GetLogicalDescendants().OfType<TextBlock>(),
                 t => t.Text == Loc.Get("online_help_cache"));
+        }
+        finally { shell.Close(); }
+        return Task.CompletedTask;
+    });
+
+    /// <summary>WPF MainWindow.OnlineMeter.cs:353: with the media source local the remote block is folded away, so the
+    /// help entry point switches to Assets and pins nothing (no stale pin waiting on a hidden "?").</summary>
+    [Fact]
+    public Task HelpEntryPointPinsNothingWhileTheSourceIsLocal() => Run(() =>
+    {
+        var shell = new MainShellWindow();
+        try
+        {
+            CoreSettings.Current.MediaSource = "local";
+            shell.Show();
+            var tab = shell.FindControl<AssetsTabView>("AssetsTab")!;
+            tab.PaintOnlineMeter(State(42), DateTime.Now, DateTime.Now.AddHours(1));
+            shell.OpenOnlineHelp();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(tab.RemoteMediaDetails.IsVisible);
+            Assert.False(LeashHelpButton.IsPinned(tab.OnlineHelp!));
+            Assert.False(LeashHelpButton.IsOpen(tab.OnlineHelp!));
         }
         finally { shell.Close(); }
         return Task.CompletedTask;
@@ -474,6 +533,36 @@ public sealed class OnlineMeterSurfaceTests
         return Task.CompletedTask;
     });
 
+    /// <summary>WPF MainWindow.OnlineMeter.cs:199-212: the pill opens Assets AND brings the Remote media block into view.</summary>
+    [Fact]
+    public Task Pill_click_opens_assets_and_scrolls_to_media() => Run(() =>
+    {
+        CoreSettings.Current.RemoteMediaConsented = true;
+        CoreSettings.Current.MediaSource = "mixed";
+        ScrolllerPolicy.Apply(true, null);
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show();
+            shell.ShowTab("settings");
+            var tab = shell.FindControl<AssetsTabView>("AssetsTab")!;
+            var scrolled = false;
+            tab.RemoteMediaBlock.AddHandler(Control.RequestBringIntoViewEvent, (_, _) => scrolled = true);
+            shell.PaintOnlineMeterPill(State(42));
+            var pill = shell.OnlinePill!;
+            var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+            var press = new PointerPressedEventArgs(pill, pointer, shell, new Point(5, 5), 0,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None, 1);
+            pill.RaiseEvent(press);
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.True(press.Handled);
+            Assert.Equal("assets", shell.CurrentTab);
+            Assert.True(scrolled, $"vis={tab.IsEffectivelyVisible} block={tab.RemoteMediaBlock.IsEffectivelyVisible} b={tab.RemoteMediaBlock.Bounds}");
+        }
+        finally { shell.Close(); }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task Plans_link_is_inline_and_does_not_add_a_card_row() => Run(() =>
     {
@@ -523,6 +612,22 @@ public sealed class OnlineMeterSurfaceTests
             Assert.Equal(Color.Parse("#CCCCE0"), Assert.IsType<SolidColorBrush>(Assert.IsType<TextBlock>(body.Children[1]).Foreground).Color);
             Assert.Equal(Color.Parse("#E0B0FF"), Assert.IsType<SolidColorBrush>(Assert.IsType<TextBlock>(body.Children[2]).Foreground).Color);
             Assert.NotNull(Assert.Single(body.Children.OfType<Button>()).Theme);
+            // audit-c23 item 6 (WPF MainWindow.OnlineMeter.cs:222, 281-302): a transparent 6 px pad above the card,
+            // each body line 6 px down, "See plans" 10 px down; no StackPanel spacing on top of that.
+            var outer = Assert.IsType<Border>(holder.Parent);
+            Assert.Equal(new Thickness(0, 6, 0, 0), outer.Padding);
+            Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(outer.Background).Color);
+            Assert.Equal(0, body.Spacing);
+            Assert.Equal(new Thickness(0, 6, 0, 0), body.Children[1].Margin);
+            Assert.Equal(new Thickness(0, 6, 0, 0), body.Children[2].Margin);
+            Assert.Equal(new Thickness(0, 10, 0, 0), Assert.Single(body.Children.OfType<Button>()).Margin);
+            // audit-c23 item 8: WPF never closes the hover on deactivation, only on pointer leave or its timer.
+            Y20ProofStillsTests.Save(outer, "OnlineHoverCard-spent.png");
+            var popup = Assert.IsType<global::Avalonia.Controls.Primitives.Popup>(outer.Parent);
+            Assert.True(popup.IsOpen);
+            var deactivated = typeof(WindowBase).GetField("Deactivated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            (deactivated?.GetValue(shell) as EventHandler)?.Invoke(shell, EventArgs.Empty);
+            Assert.True(popup.IsOpen);
         }
         finally { shell.Close(); }
         return Task.CompletedTask;

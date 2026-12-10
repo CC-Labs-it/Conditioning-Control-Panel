@@ -51,6 +51,7 @@ public partial class MainShellWindow
     {
         try
         {
+            if (!_browserFsGate.TakeoverArmed(Environment.TickCount64)) return; // WPF MainWindow.Browser.cs:2952
             bool gesture = host.CanRetryFullscreenGesture;
             if (!gesture && !host.CanUseTakeoverFullscreenFallback) { Log.Debug("Takeover fullscreen retry unavailable"); return; }
             if (TakeoverFocusForTest is { } focus) focus(host);
@@ -66,7 +67,8 @@ public partial class MainShellWindow
             }
             await TakeoverFocusDelay();
             if (generation != _takeoverRetryGeneration || !ReferenceEquals(host, _takeoverRetryHost) ||
-                !_takeoverAsked || Environment.TickCount64 > _takeoverAskUntil) return;
+                !_takeoverAsked || Environment.TickCount64 > _takeoverAskUntil ||
+                !_browserFsGate.TakeoverArmed(Environment.TickCount64)) return; // WPF MainWindow.Browser.cs:2965
             if (gesture)
             {
                 await host.RetryFullscreenWithGesture(TakeoverFullscreenRetry.EvaluateParams(WebHostTakeover.FullscreenRecheckScript));
@@ -76,7 +78,8 @@ public partial class MainShellWindow
             var result = await host.InvokeScriptAsync(WebHostTakeover.FullscreenFallbackScript);
             if (!string.Equals(result?.Trim().Trim('"'), "true", StringComparison.OrdinalIgnoreCase)) return;
             if (generation != _takeoverRetryGeneration || !ReferenceEquals(host, _takeoverRetryHost) ||
-                !_takeoverAsked || Environment.TickCount64 > _takeoverAskUntil || _browserFullscreenWindow != null)
+                !_takeoverAsked || Environment.TickCount64 > _takeoverAskUntil ||
+                !_browserFsGate.TakeoverArmed(Environment.TickCount64) || _browserFullscreenWindow != null)
             {
                 await host.InvokeScriptAsync(WebHostTakeover.FullscreenFallbackCleanupScript);
                 return;

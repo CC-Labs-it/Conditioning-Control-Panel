@@ -35,7 +35,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
         internal static double PhaseRate(double energy) => Math.Tau / 12 * (1 + 2 * Math.Clamp(energy, 0, 1));
 
         private BeatLoop? _loop;
-        private Task? _render;
+        private Task<SKBitmap>? _render;
+        private int _renderEpoch, _epoch;
         private SKBitmap? _back;
         private DashboardLogoRenderer? _renderer;
         private WriteableBitmap? _frame;
@@ -80,10 +81,11 @@ namespace ConditioningControlPanel.Avalonia.Controls
             base.OnDetachedFromVisualTree(e);
             _attached = false;
             Stop();
-            var (renderer, back) = (_renderer, _back); (_renderer, _back) = (null, null);
+            var (renderer, back, pending) = (_renderer, _back, _render);
+            (_renderer, _back, _render) = (null, null, null);
             void Free() { renderer?.Dispose(); back?.Dispose(); }
             // A frame still drawing off-thread owns the renderer and buffer until it lands.
-            if (_render is { } pending) pending.ContinueWith(_ => Free(), TaskScheduler.Default);
+            if (pending != null) pending.ContinueWith(t => { _ = t.Exception; Free(); }, TaskScheduler.Default);
             else Free();
         }
 
@@ -98,24 +100,31 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
         private void Stop()
         {
+            _epoch++;
             _loop?.Stop(); _loop = null;
             _energy = 0; _frame?.Dispose(); _frame = null;
             InvalidateVisual();
         }
 
-        /// <summary>WPF Tick (:94), on the beat: ease the hover energy, advance the phase, draw.</summary>
+        /// <summary>WPF Tick (:94), on the beat: publish any finished off-thread frame on the beat,
+        /// ease hover energy, advance phase, and kick off the next off-thread draw.</summary>
         private void Step(double now)
         {
             try
             {
-                double dt = Math.Clamp(now - _last, 0, .1);
-                _last = now;
-                double target = IsPointerOver ? 1 : 0;
-                _energy += (target - _energy) * (1 - Math.Exp(-dt / (target > _energy ? .18 : .48)));
-                _phase = (_phase + dt * PhaseRate(_energy)) % Math.Tau;
-                if (dt <= 0 && _frame != null) return;
+                if (_render is { } pending)
+                {
+                    if (!pending.IsCompleted)
+                    {
+                        AdvanceClock(now);
+                        return;   // one frame in flight: this beat only moves the clock
+                    }
+                    Publish(pending, _renderEpoch);
+                    if (_failed || _loop == null) return;
+                }
 
-                if (_render != null) return;   // one frame in flight: this beat only moves the clock
+                double dt = AdvanceClock(now);
+                if (dt <= 0 && _frame != null) return;
 
                 if (_renderer == null)
                 {
@@ -126,31 +135,46 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 int size = Math.Clamp((int)Math.Ceiling(Math.Min(Bounds.Width, Bounds.Height) * scale), 128, 512);
                 var (renderer, phase, drive) = (_renderer, _phase, Drive(_energy));
                 // The blur-heavy draw runs off the UI thread (WPF drew it inline in Tick, :113): a slow
-                // frame never holds the dispatcher, and only a finished bitmap crosses back (P82 rule 6).
+                // frame never holds the dispatcher, and the finished bitmap is published on the next beat
+                // instead of posting an off-beat InvalidateVisual between frames (P82 rule 6).
                 // One back buffer, reused while the size holds (WPF keeps one surface, :106); only the UI
                 // thread swaps it, and never while a frame is in flight.
                 if (_back?.Width != size) { _back?.Dispose(); _back = new SKBitmap(new SKImageInfo(size, size, SKColorType.Bgra8888, SKAlphaType.Premul)); }
                 var back = _back;
-                // The frame in flight holds this control only weakly: a closed window must not stay rooted
-                // (with its whole shell) by a draw that a busy thread pool or a queued post has not finished.
-                var self = new WeakReference<AnimatedLogoImage>(this);
+                _renderEpoch = _epoch;
                 _render = Task.Run(() =>
                 {
                     using (var canvas = new SKCanvas(back)) renderer.Draw(canvas, size, size, phase, drive);
                     return back;
-                }).ContinueWith(t => Dispatcher.UIThread.Post(() => { if (self.TryGetTarget(out var logo)) logo.Publish(t); }),
-                    TaskScheduler.Default);
+                });
             }
             catch (Exception ex) { _failed = true; Stop(); Log.Debug("logo animation fallback: {E}", ex.Message); }
         }
 
-        /// <summary>UI thread: copy the finished frame into the bitmap this control draws.</summary>
-        private void Publish(Task<SKBitmap> drawn)
+        private double AdvanceClock(double now)
+        {
+            double dt = Math.Clamp(now - _last, 0, .1);
+            _last = now;
+            double target = IsPointerOver ? 1 : 0;
+            _energy += (target - _energy) * (1 - Math.Exp(-dt / (target > _energy ? .18 : .48)));
+            _phase = (_phase + dt * PhaseRate(_energy)) % Math.Tau;
+            return dt;
+        }
+
+        /// <summary>UI thread (on the beat): copy the finished frame into the bitmap this control draws.</summary>
+        private void Publish(Task<SKBitmap> drawn, int epoch)
         {
             _render = null;
-            if (drawn.IsFaulted) { _failed = true; Stop(); Log.Debug("logo animation fallback: {E}", drawn.Exception?.GetBaseException().Message); return; }
+            if (drawn.IsFaulted)
+            {
+                var ex = drawn.Exception?.GetBaseException();
+                if (epoch != _epoch) return;
+                _failed = true; Stop(); Log.Debug("logo animation fallback: {E}", ex?.Message);
+                return;
+            }
+            if (epoch != _epoch || _loop == null) return;   // stopped or restarted while it drew
             var bitmap = drawn.Result;   // the reused back buffer: copied, not disposed
-            if (_loop == null || !ReferenceEquals(bitmap, _back)) return;   // stopped or detached while it drew
+            if (!ReferenceEquals(bitmap, _back)) return;   // detached or resized while it drew
             int size = bitmap.Width;
             if (_frame == null || _frame.PixelSize.Width != size)
             {
@@ -163,7 +187,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             InvalidateVisual();
         }
 
-        /// <summary>The frame drawing off-thread, if any; it lands with a UI-thread post. Test seam.</summary>
+        /// <summary>The frame drawing off-thread (or completed and held until the next beat), if any. Test seam.</summary>
         internal Task? PendingFrame => _render;
 
         /// <summary>Stretch="Uniform" (the WPF Image this replaces): the artwork's own aspect.</summary>

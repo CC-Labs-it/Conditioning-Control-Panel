@@ -109,4 +109,43 @@ public sealed class PossessionGlideTests
         }
         finally { tube.Close(); CoreSettings.ServiceProvider = null; }
     });
+
+    /// <summary>WPF Windowing.cs:1819,1850,1888: a verb on an attached tube detaches it silently (free and
+    /// topmost) and the way home attaches it again; the saved mode never changes, and the stop path does
+    /// the same at once.</summary>
+    [Fact]
+    public Task AnAttachedTubeFloatsFreeWhileHauntedAndAttachesAgainAtHome() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        CoreSettings.Current.AvatarEnabled = true;
+        CoreSettings.Current.AvatarTubeDetached = false;
+        var parent = new Window { Width = 800, Height = 600, Position = new PixelPoint(2000, 200) };
+        var tube = new AvatarTubeWindow(parent)
+        {
+            PossessionMoveSupportedOverride = true,
+            PossessionStepDelay = (_, _) => Task.CompletedTask,
+        };
+        try
+        {
+            parent.Show();
+            tube.Show();
+            Assert.False(tube.IsDetached);
+            await tube.GlideToScreenPointAsync(new PixelPoint(500, 500), CancellationToken.None, false);
+            Assert.True(tube.IsDetached);
+            Assert.True(tube.Topmost);
+            Assert.Equal(new PixelPoint(500, 500), tube.Position);
+            Assert.False(CoreSettings.Current.AvatarTubeDetached);
+            await tube.ReturnHomeAsync(CancellationToken.None);
+            Assert.False(tube.IsDetached);
+            Assert.False(CoreSettings.Current.AvatarTubeDetached);
+
+            await tube.GlideToScreenPointAsync(new PixelPoint(400, 400), CancellationToken.None, false);
+            Assert.True(tube.IsDetached);
+            tube.StopPossessionMove();
+            Assert.False(tube.IsDetached);
+            Assert.False(CoreSettings.Current.AvatarTubeDetached);
+        }
+        finally { tube.Close(); parent.Close(); CoreSettings.ServiceProvider = null; }
+    });
 }

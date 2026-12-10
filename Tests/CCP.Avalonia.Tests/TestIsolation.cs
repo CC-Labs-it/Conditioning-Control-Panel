@@ -87,6 +87,8 @@ internal sealed class IsolateProcessStateAttribute : BeforeAfterTestAttribute
             ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow.MakeShowcase = () => SilentShowcase.Instance;
             // P52: no shell arms the real 2 s pending-registration check; PendingRegistrationTests arm it themselves.
             ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow.PendingRegistrationDelay = null;
+            // Unrelated ModCreatorWindow tests must not write drafts into the shared sandbox profile or cross-pollute each other.
+            ConditioningControlPanel.Avalonia.Views.Windows.ModCreatorWindow.DraftStoreFactory = () => null;
             // A shell an earlier test closed ran StopDesktopOverlays(final: true), which refuses every later
             // flash burst in the process; the real app exits there, a test host does not.
             ConditioningControlPanel.Avalonia.Views.Overlays.FlashOverlay.ResetClosedForTests();
@@ -107,13 +109,18 @@ internal sealed class IsolateProcessStateAttribute : BeforeAfterTestAttribute
             // A paid streak bonus posts its popup at ApplicationIdle, after this hook; drop it (generation guard).
             ConditioningControlPanel.Avalonia.App.StopPerfectWeekBonus();
             ConditioningControlPanel.Avalonia.Platform.StartupLadder.ResetForTests();
+            ConditioningControlPanel.Avalonia.Platform.WebProcessMemoryGuard.Stop();
             // Panic now arms EMI's panic silence on the shared line engine (WPF EmiDeskService.cs:677-689);
             // left running it holds HoldActive for the next tests and mutes e.g. the Friends drawer cues.
             ConditioningControlPanel.Services.EmiDesk.EmiLineEngine.Instance.ResetForTests();
             // A Ctrl+K a test pressed and never released would swallow the next test's press (P02).
             ConditioningControlPanel.Avalonia.Views.Windows.SettingsPaletteWindow.ChordReleased();
+            // Stop any process-wide shared FrameClock beat timers left behind by plain test windows.
+            ConditioningControlPanel.Avalonia.Controls.Fx.TopLevelFrameSource.ResetSharedBeatsForTests();
             // A browser media session a test left open would hold every later bubble count and video.
             ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.OnMediaStopped("test-isolation");
+            // Featured match poll is process-static (WPF PbpFeaturedFeed); clear timer, match and seams.
+            ConditioningControlPanel.Avalonia.BillboardServices.PbpFeaturedFeed.ResetForTests();
             // The shell paints the section ink into the app resources (PaintSectionInk); drop the
             // overrides so the next test sees the authored (Home) ink (P02).
             if (global::Avalonia.Application.Current?.Resources is { } res)
@@ -137,9 +144,15 @@ internal sealed class IsolateProcessStateAttribute : BeforeAfterTestAttribute
     private static void MemLog(MethodInfo m)
     {
         if (MemLogPath is null) return;
-        GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+        // Private bytes (commit) as the suite really runs, read BEFORE the forced collection below: native memory a
+        // finalizer would free is what piles up between collections, and on Windows MemoryTrim.Trim (#6499) empties
+        // the working set after every game window close, so RSS alone hides it.
+        long privateBefore;
+        using (var before = System.Diagnostics.Process.GetCurrentProcess()) privateBefore = before.PrivateMemorySize64;
+        // CCP_TEST_MEMLOG_RAW=1 skips the forced collection so the log shows the suite's own collection rhythm.
+        if (Environment.GetEnvironmentVariable("CCP_TEST_MEMLOG_RAW") != "1") { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); }
         using var p = System.Diagnostics.Process.GetCurrentProcess();
-        File.AppendAllText(MemLogPath, $"{p.WorkingSet64 >> 20}\t{GC.GetTotalMemory(false) >> 20}\t{OpenWindows.Count}\t{m.DeclaringType?.Name}.{m.Name}\n");
+        File.AppendAllText(MemLogPath, $"{p.WorkingSet64 >> 20}\t{privateBefore >> 20}\t{p.PrivateMemorySize64 >> 20}\t{GC.GetTotalMemory(false) >> 20}\t{OpenWindows.Count}\t{m.DeclaringType?.Name}.{m.Name}\n");
         // CCP_TEST_HOLD_AT=N parks the testhost after test N so roots.sh can take a heap dump.
         if (++_memLogged == int.Parse(Environment.GetEnvironmentVariable("CCP_TEST_HOLD_AT") ?? "-1"))
         {
@@ -216,6 +229,12 @@ internal sealed class ProcessStateSnapshot
     };
     private readonly Dictionary<string, byte[]> _files = new();
     private Action? _restoreSuperTierEvents;
+    // The app resources' own (top-level) entries. A shell repaints the mod theme there (MainShellWindow
+    // RefreshThemeAwareElements writes TransparentPink*, PinkBrush, PanelBg... over the authored Colors.xaml and
+    // Brushes.xaml, which live in merged dictionaries), so one shell opened on CCP Default (#E84393) left every
+    // later test reading its tint instead of the authored #FF69B4 (ChasterMenuLimitsTests, ProgramsWpfParityC36Tests,
+    // red only when such a shell ran first in the process).
+    private List<KeyValuePair<object, object?>>? _appResources;
 
     private static readonly JsonSerializerSettings Json = new()
     {
@@ -262,10 +281,21 @@ internal sealed class ProcessStateSnapshot
         };
     }
 
+    // A test body that takes or restores its own snapshot may run on the xUnit worker. The app resources and
+    // the settings change handlers belong to the Avalonia UI thread ("a different thread owns it"), so both
+    // halves run there; on that thread already (the assembly hook) they run inline.
     internal static ProcessStateSnapshot Take(bool repairLateWrites = true)
+    {
+        ProcessStateSnapshot? taken = null;
+        CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() => taken = TakeOnUiThread(repairLateWrites));
+        return taken!;
+    }
+
+    private static ProcessStateSnapshot TakeOnUiThread(bool repairLateWrites)
     {
         var s = new ProcessStateSnapshot();
         s._restoreSuperTierEvents = AccountSeed.CaptureSuperTierEvents();
+        if (global::Avalonia.Application.Current?.Resources is { } appRes) s._appResources = appRes.ToList();
         foreach (var m in Members.Value) s._statics.Add((m, Get(m)));
         var overlay = ConditioningControlPanel.Avalonia.Views.Overlays.MandatoryVideoOverlay.Instance;
         foreach (var m in OverlayMembers) s._overlay.Add((m, Get(m, overlay)));
@@ -278,9 +308,18 @@ internal sealed class ProcessStateSnapshot
         return s;
     }
 
-    internal void Restore()
+    internal void Restore() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(RestoreOnUiThread);
+
+    private void RestoreOnUiThread()
     {
         _restoreSuperTierEvents?.Invoke();
+        if (_appResources is { } kept && global::Avalonia.Application.Current?.Resources is { } appRes)
+        {
+            var before = kept.ToDictionary(e => e.Key, e => e.Value);
+            foreach (var key in appRes.Keys.Where(k => !before.ContainsKey(k)).ToList()) appRes.Remove(key);
+            foreach (var (key, value) in before)
+                if (!appRes.TryGetValue(key, out var now) || !ReferenceEquals(now, value)) appRes[key] = value;
+        }
         foreach (var (m, value) in _statics)
         {
             var now = Get(m);
@@ -378,6 +417,10 @@ internal sealed class ProcessStateSnapshot
                      || t == typeof(ConditioningControlPanel.Services.AuthRecovery)
                      || (t.Assembly == core && t.IsAbstract && t.IsSealed && t.Name.StartsWith("Core", StringComparison.Ordinal))))
             foreach (var m in t.GetMembers(AnyStatic).Where(Settable)) found.Add(m);
+
+        // The Linux frame source is probed once and cached; a test that swaps its factory must not leave a fake source behind.
+        foreach (var f in typeof(ConditioningControlPanel.Avalonia.Views.Overlays.DesktopFrames).GetFields(AnyStatic)
+                     .Where(f => !f.IsInitOnly && !f.IsLiteral)) found.Add(f);
 
         // Video teardown uses a wall-clock quarantine that must not leak across stepped-clock tests.
         found.Add(typeof(ConditioningControlPanel.Avalonia.Views.Chaos.ChaosRunHost)

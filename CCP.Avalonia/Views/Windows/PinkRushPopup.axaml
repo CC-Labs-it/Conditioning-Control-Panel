@@ -43,10 +43,6 @@
         <Style Selector="Button.closeGlyph:pointerover">
             <Setter Property="Foreground" Value="White"/>
         </Style>
-        <!-- Fluent paints a hover plate behind the glyph that WPF's trigger-only style never had. -->
-        <Style Selector="Button.closeGlyph:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="Transparent"/>
-        </Style>
     </Window.Styles>
 
     <!-- 10px transparent margin so the pink glow has room to bleed: 350x150 window = 330x130 card -->
@@ -78,10 +74,10 @@
             </StackPanel>
 
             <!-- Close Button -->
-            <Button x:Name="BtnClose" Grid.Column="1" Classes="closeGlyph"
+            <!-- WPF's trigger-only style leaves the stock Aero2 template, whose blue plate is the hover. -->
+            <Button x:Name="BtnClose" Grid.Column="1" Classes="closeGlyph" Theme="{StaticResource Aero2Button}"
                     HorizontalAlignment="Right" VerticalAlignment="Top"
-                    Width="24" Height="24" Margin="0,-5,-5,0" Padding="0"
-                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                    Width="24" Height="24" Margin="0,-5,-5,0"
                     Background="Transparent" Foreground="{DynamicResource TextMutedBrush}"
                     BorderThickness="0" Cursor="Hand" AutomationProperties.Name="{loc:Str btn_close}">
                 <fx:IconGlyph Kind="Dismiss" Size="12"/>

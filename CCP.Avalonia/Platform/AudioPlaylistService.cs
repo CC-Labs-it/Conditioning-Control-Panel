@@ -18,8 +18,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
     /// Deviations: WPF's EnhancementAudioPlayer (NAudio) becomes <see cref="IPlaylistAudio"/>
     /// (<see cref="VlcPlaylistAudio"/>, the process's shared LibVLC); App.Settings becomes the
     /// <c>settings</c>/<c>save</c> seams (CoreSettings by default); DispatcherHelper.RunOnUI becomes
-    /// Dispatcher.UIThread. PlaylistEnhancementBridge is not installed on this head (ponytail: the
-    /// enhancement host here seeds no action dispatcher, so a bound enhancement would do nothing).</para>
+    /// Dispatcher.UIThread. A track's Deeper enhancement runs beside it through
+    /// <see cref="Deeper.PlaylistEnhancementBridge"/>, installed at startup as on WPF.</para>
     ///
     /// Threading: every member is for the UI thread. The one exception is <see cref="StopEmergency"/>,
     /// for panic from any thread.

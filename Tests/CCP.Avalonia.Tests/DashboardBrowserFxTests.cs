@@ -34,6 +34,7 @@ public sealed class DashboardBrowserFxTests
         var settings = CoreSettings.Current;
         settings.MotionLevel = MotionLevel.Full;
         settings.PerformanceMode = false;
+        settings.DashboardBrowserCollapsed = false;
         var time = new SteppedTime();
         BeatLoop.Time = time;
         var shell = new MainShellWindow();
@@ -46,6 +47,7 @@ public sealed class DashboardBrowserFxTests
             var frame = tab.FindControl<Border>("BrowserCardFrame")!;
             var brush = Assert.IsType<LinearGradientBrush>(frame.BorderBrush);
             var status = tab.FindControl<TextBlock>("TxtBrowserStatus")!;
+            var host = tab.FindControl<Control>("BrowserWebHost")!;
             // Status writes are the real browser path, no extra caller needs to restart FX.
             status.Text = "Connected";
             status.Text = "  " + Loc.Get("label_loading").ToUpperInvariant() + "  ";
@@ -65,9 +67,38 @@ public sealed class DashboardBrowserFxTests
             time.Advance(TimeSpan.FromSeconds(0.04));
             BeatLoop.StepAll();
             Assert.Equal(-0.30, brush.GradientStops[0].Offset, 3);
-            time.Advance(TimeSpan.FromSeconds(12.74));
+            // During the 11.55 s rest window (2.45..14 s), stops are not mutated on every 30 Hz beat.
+            int restWrites = 0;
+            void CountRest(object? _, AvaloniaPropertyChangedEventArgs e) { if (e.Property == GradientStop.OffsetProperty) restWrites++; }
+            brush.GradientStops[0].PropertyChanged += CountRest;
+            try
+            {
+                for (int i = 0; i < 10; i++) { time.Advance(TimeSpan.FromSeconds(1)); BeatLoop.StepAll(); }
+                Assert.Equal(0, restWrites);
+            }
+            finally { brush.GradientStops[0].PropertyChanged -= CountRest; }
+            time.Advance(TimeSpan.FromSeconds(2.74));
             BeatLoop.StepAll();
             Assert.Equal(0.375, brush.GradientStops[0].Offset, 3); // next cycle, 15.2 s
+
+            // WPF MainWindow.DashboardFx.cs:894-920 never asks the fold or the web host: the status sits in the
+            // card header, so a hidden host or a folded card keeps the Loading pulse on screen.
+            host.IsVisible = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains(BeatLoop.Running, l => l.Owner == status);
+            host.IsVisible = true;
+            settings.DashboardBrowserCollapsed = true;
+            Env.RaiseMotionGateChanged();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(shell.BrowserFolded);
+            tab.FindControl<Border>("BrowserFoldBody")!.IsVisible = false;   // the folded face: header only
+            Assert.True(status.IsEffectivelyVisible);
+            tab.FindControl<Border>("BrowserFoldBody")!.IsVisible = true;
+            Assert.Contains(BeatLoop.Running, l => l.Owner == status);
+            settings.DashboardBrowserCollapsed = false;
+            Env.RaiseMotionGateChanged();
+            Assert.Contains(BeatLoop.Running, l => l.Owner == status);
+
             status.Text = "Failed";
             Assert.Equal(1, status.Opacity);
             Assert.DoesNotContain(BeatLoop.Running, l => l.Owner == status);

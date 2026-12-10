@@ -100,4 +100,82 @@ public class ChaosDefuseLessonTests
         }
     }
 
+    // WPF ChaosLessonHooks.cs:40-48, :163, :239-265: per-kind screen-busy windows, longest window
+    // wins, Audio is non-visual, OnRunStarted resets, and completed blindfold short-circuits.
+    [Fact]
+    public void Screen_busy_windows_match_wpf_and_reset_on_new_run()
+    {
+        int slot = CoreSettings.Current.ChaosActiveSlot;
+        try
+        {
+            ChaosMetaStore.Save(new ChaosMetaState(), 2);
+            ChaosMeta.SwitchSlot(2);
+            ChaosRunLessons.OnRunStarted();
+            var now = new System.DateTime(2026, 12, 8, 12, 0, 0, System.DateTimeKind.Utc);
+
+            Assert.False(ChaosRunLessons.IsScreenBusy(now));
+            ChaosRunLessons.OnDefuseWhileBusy(now, heavyLive: false);
+            Assert.Equal(0, ChaosLessons.Progress("blindfold"));
+
+            foreach (var (kind, sec) in new[]
+            {
+                (EffectBubblePayloadKind.Flash, 1.5),
+                (EffectBubblePayloadKind.Subliminal, 1.2),
+                (EffectBubblePayloadKind.Overlay, 3.0),
+                (EffectBubblePayloadKind.BambiFreeze, 3.0),
+                (EffectBubblePayloadKind.BouncingText, 3.0),
+                (EffectBubblePayloadKind.Video, 15.0),
+                (EffectBubblePayloadKind.GifCascade, 8.0),
+                (EffectBubblePayloadKind.HtLink, 8.0),
+            })
+            {
+                ChaosRunLessons.OnPayloadFired(kind, now);
+                now = now.AddSeconds(sec - 0.01);
+                Assert.True(ChaosRunLessons.IsScreenBusy(now));
+                now = now.AddSeconds(0.02);
+                Assert.False(ChaosRunLessons.IsScreenBusy(now));
+            }
+
+            // Audio is not a visual screen effect.
+            ChaosRunLessons.OnPayloadFired(EffectBubblePayloadKind.Audio, now);
+            Assert.False(ChaosRunLessons.IsScreenBusy(now));
+
+            // A shorter payload fired inside a longer window never shrinks the deadline.
+            ChaosRunLessons.OnPayloadFired(EffectBubblePayloadKind.Video, now);
+            ChaosRunLessons.OnPayloadFired(EffectBubblePayloadKind.Flash, now);
+            now = now.AddSeconds(10.0);
+            Assert.True(ChaosRunLessons.IsScreenBusy(now));
+            ChaosRunLessons.OnDefuseWhileBusy(now, heavyLive: false);
+            Assert.Equal(1, ChaosLessons.Progress("blindfold"));
+
+            // New run clears any open window; heavyLive still counts on its own.
+            ChaosRunLessons.OnRunStarted();
+            Assert.False(ChaosRunLessons.IsScreenBusy(now));
+            ChaosRunLessons.OnDefuseWhileBusy(now, heavyLive: false);
+            Assert.Equal(1, ChaosLessons.Progress("blindfold"));
+            ChaosRunLessons.OnDefuseWhileBusy(now, heavyLive: true);
+            Assert.Equal(2, ChaosLessons.Progress("blindfold"));
+
+            // Near DateTime.MaxValue, the window clamps to DateTime.MaxValue.Ticks instead of overflowing.
+            var nearMax = System.DateTime.MaxValue.AddSeconds(-0.5);
+            ChaosRunLessons.OnPayloadFired(EffectBubblePayloadKind.Video, nearMax);
+            Assert.True(ChaosRunLessons.IsScreenBusy(nearMax));
+            ChaosRunLessons.OnPayloadFired(EffectBubblePayloadKind.Video, System.DateTime.MaxValue);
+            Assert.False(ChaosRunLessons.IsScreenBusy(System.DateTime.MaxValue));
+
+            // Once blindfold is complete, OnPayloadFired does not arm a new window.
+            (ChaosMeta.State.LessonsComplete ??= new()).Add("blindfold");
+            ChaosRunLessons.OnRunStarted();
+            ChaosRunLessons.OnPayloadFired(EffectBubblePayloadKind.Video, now);
+            Assert.False(ChaosRunLessons.IsScreenBusy(now));
+        }
+        finally
+        {
+            ChaosRunLessons.OnRunStarted();
+            ChaosMetaStore.Delete(2);
+            CoreSettings.Current.ChaosActiveSlot = slot;
+            ChaosMeta.Init();
+        }
+    }
+
 }

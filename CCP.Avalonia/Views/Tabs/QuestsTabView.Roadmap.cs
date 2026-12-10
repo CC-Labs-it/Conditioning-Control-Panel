@@ -85,16 +85,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         // ---- the panel ------------------------------------------------------------
 
+        /// <summary>A WPF code write onto a {loc:Str} placeholder replaces its binding; Avalonia keeps a
+        /// local binding alive under SetValue, so cut it first or a language change would put the
+        /// placeholder back over the track.</summary>
+        private static void WriteCut(TextBlock target, string text)
+        {
+            target.ClearValue(TextBlock.TextProperty);
+            target.Text = text;
+        }
+
         internal void RefreshRoadmapUI()
         {
             var trackDef = RoadmapTrackDefinition.GetByTrack(_currentRoadmapTrack);
             if (trackDef == null) return;
 
-            TxtRoadmapTrackName.Text = trackDef.Name;
-            TxtRoadmapTrackSubtitle.Text = trackDef.Subtitle;
+            WriteCut(TxtRoadmapTrackName, trackDef.Name);
+            WriteCut(TxtRoadmapTrackSubtitle, trackDef.Subtitle);
 
             var (completed, total) = Roadmap.GetTrackProgress(_currentRoadmapTrack);
-            TxtRoadmapTrackProgress.Text = $"{completed} / {total} steps completed";
+            WriteCut(TxtRoadmapTrackProgress, $"{completed} / {total} steps completed");
 
             bool isUnlocked = Roadmap.IsTrackUnlocked(_currentRoadmapTrack);
             TrackLockedOverlay.IsVisible = !isUnlocked;
@@ -102,12 +111,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
             if (!isUnlocked)
             {
-                TxtLockReason.Text = _currentRoadmapTrack switch
+                WriteCut(TxtLockReason, _currentRoadmapTrack switch
                 {
                     RoadmapTrack.ObedientPuppet => "Complete Track 1 Boss to unlock",
                     RoadmapTrack.SluttyBlowdoll => "Complete Track 2 Boss to unlock",
                     _ => "Track locked",
-                };
+                });
             }
 
             BadgeIndicator.IsVisible = _currentRoadmapTrack == RoadmapTrack.SluttyBlowdoll
@@ -353,7 +362,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 if (!Roadmap.IsStepActive(stepId))
                 {
                     await MessageDialog.ShowAsync(owner, "Step Locked",
-                        Loc.Get("msg_complete_the_previous_steps_first"));
+                        Loc.Get("msg_complete_the_previous_steps_first"), MessageIcon.Information);
                     return;
                 }
 

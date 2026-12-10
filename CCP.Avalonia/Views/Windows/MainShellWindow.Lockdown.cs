@@ -147,11 +147,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     Hold(Named<global::Avalonia.Controls.Border>("TitleBarBorder"), global::Avalonia.Controls.Border.BackgroundProperty,
                         (global::Avalonia.Media.IBrush?)new global::Avalonia.Media.SolidColorBrush(global::Avalonia.Media.Color.Parse("#8B0000")));
                     holds = _lockdownAccentHolds;
-                    Hold(Named<global::Avalonia.Controls.TextBlock>("TxtPlayerTitle")?.Effect as global::Avalonia.Media.DropShadowEffect,
-                        global::Avalonia.Media.DropShadowEffect.ColorProperty, LockdownCrimson);
-                    // WPF PaintLevelChip: its fill follows PinkBrush, but the glow follows PinkColor.
-                    Hold(Named<global::Avalonia.Controls.Border>("LevelChip")?.Effect as global::Avalonia.Media.DropShadowEffect,
-                        global::Avalonia.Media.DropShadowEffect.ColorProperty, LockdownCrimson);
+                    Hold(Named<global::ConditioningControlPanel.Avalonia.Controls.GlowTextBlock>("TxtPlayerTitle"),
+                        global::ConditioningControlPanel.Avalonia.Controls.GlowTextBlock.GlowColorProperty, LockdownCrimson);
+                    // WPF PaintLevelChip: its fill follows PinkBrush, but the glow follows PinkColor (via InputFx BoxShadow).
+                    Hold(Named<global::Avalonia.Controls.Border>("LevelChip"),
+                        global::ConditioningControlPanel.Avalonia.Controls.InputFx.GlowColorProperty, LockdownCrimson);
+                    // WPF MainWindow.Lab.cs:1175 PaintLevelChip(LockdownCrimson) -> PaintHudChipDepth: the drop band in crimson.
+                    Hold(Named<global::Avalonia.Controls.Border>("LevelChipDrop"), global::Avalonia.Controls.Border.BackgroundProperty,
+                        (global::Avalonia.Media.IBrush?)ChipDropBand(LockdownCrimson));
                     // The XP fill uses AccentGradientBrush; hold crimson until its dynamic binding is restored.
                     Hold(Named<global::Avalonia.Controls.Border>("XPBar"), global::Avalonia.Controls.Border.BackgroundProperty,
                         (global::Avalonia.Media.IBrush?)new global::Avalonia.Media.SolidColorBrush(LockdownCrimson));
@@ -255,7 +258,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try { LockdownService.Current?.NotifyEscapeAttempt(EscapeKinds.Stop); } catch { }
             Serilog.Log.Information("Lockdown: Stop refused");
             if (Current is { } owner)
-                _ = MessageDialog.ShowAsync(owner, Loc.Get("title_lockdown"), Loc.Get("msg_you_are_in_lockdown_mode_nyou_cannot_stop_dur"));
+                _ = MessageDialog.ShowAsync(owner, Loc.Get("title_lockdown"), Loc.Get("msg_you_are_in_lockdown_mode_nyou_cannot_stop_dur"), MessageIcon.Error);   // WPF MessageBoxImage.Stop
             return true;
         }
 

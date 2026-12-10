@@ -188,4 +188,35 @@ public sealed class PanicLeftoversTests
         }
         finally { CoreSettings.ServiceProvider = oldProvider; Win32Input.ResetPauseKeyForTest(); }
     }
+
+    [Fact]
+    public void PauseKeyOnThePanicKeyIsTheLeashsWayOutWhilePanicIsOff()
+    {
+        // WPF MainWindow.xaml.cs:999: panic off, leashed, the press is LeashPanicKeyWhilePanicOff's and
+        // the pause branch never runs. Not leashed, the same key is a plain pause key.
+        var oldProvider = CoreSettings.ServiceProvider;
+        var oldLeashed = X11PanicKey.Leashed;
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        try
+        {
+            var s = CoreSettings.Current;
+            s.PanicKeyEnabled = false;
+            s.PanicKey = "F9";
+            s.PauseKey = "F9";
+            X11PanicKey.Leashed = () => true;
+            Win32Input.ResetPauseKeyForTest();
+            Assert.False(Win32Input.OnPauseKeyDown(0x78));
+
+            X11PanicKey.Leashed = () => false;
+            Win32Input.ResetPauseKeyForTest();
+            Assert.True(Win32Input.OnPauseKeyDown(0x78));
+        }
+        finally
+        {
+            CoreSettings.ServiceProvider = oldProvider;
+            X11PanicKey.Leashed = oldLeashed;
+            Win32Input.ResetPauseKeyForTest();
+        }
+    }
 }

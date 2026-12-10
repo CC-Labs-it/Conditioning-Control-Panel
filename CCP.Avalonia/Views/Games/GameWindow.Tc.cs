@@ -5,7 +5,7 @@
 // waits for init with no timeout). Hard exits (panic, title-bar X, a dead page, the watchdog) close the window at once;
 // the page's own exit ends on its exit-done or at 800 ms. Escape is its pause (GameWindow.Escape.cs); panic closes it
 // with every other game (PanicSurfaces "games"). The save carry is in GameWindow.Tc.Save.cs; toy pulses and live settings
-// in GameWindow.Tc.Feel.cs. Pictures, the library and the Sparkles medal: GameWindow.Tc.Media.cs, where app setting
+// in GameWindow.Tc.Feel.cs; sticker Sparkles in GameWindow.Tc.Stickers.cs. Pictures, the library and the Sparkles medal: GameWindow.Tc.Media.cs, where app setting
 // changes that move the pictures (Offline Mode, source, consent) are live. The Llama Expo download is GameWindow.Tc.Expo.cs.
 using System;
 using System.IO;
@@ -70,12 +70,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal bool TcWatchRunning => _tcWatch?.IsEnabled == true;
         internal bool TcCloseClockRunning => _tcCloseClock?.IsEnabled == true;
 
+        /// <summary>WPF TcHostService.Launch's browser options (TcHostService.cs:123,131): the page's save is its
+        /// localStorage, so T&amp;C keeps its own profile, and its music and voice start without a click. Linux adapters have
+        /// no autoplay-policy switch (WebKitGTK allows autoplay by default) and keep the engine's own per-user profile.</summary>
+        private void WireTc()
+        {
+            Web.WindowsBrowserArguments = TcBrowserArguments;
+            Web.WindowsUserDataFolder = System.IO.Path.Combine(CorePaths.UserData, TcProfileFolder);
+        }
+
+        internal const string TcBrowserArguments = "--autoplay-policy=no-user-gesture-required";
+        internal const string TcProfileFolder = "browser_data_avalonia_tc";
+
         /// <summary>WPF Launch after the window exists: the edition, the clocks, the focus hold.</summary>
         private void OpenTc()
         {
             if (_tcOpen) return;
             _tcOpen = true;
             _tcEdition = TcReadEdition();
+            ResetTcStickers();
             TcExpoOnLaunch();
             _tcFocusHeld = false;
             _tcCloseAskedUtc = null;
@@ -88,6 +101,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _tcWatch.Tick += (_, _) => CheckTcWatch(DateTime.UtcNow);
             _tcWatch.Start();
             WatchTcFeel(true);
+            // WPF TcHostService.cs:148 _host.FocusWeb() at launch: the page's keys work before the first click.
+            Dispatcher.UIThread.Post(() =>
+            {
+                try { if (_tcOpen && !_closing) ActivateAndFocusWeb(this, Web); }
+                catch (Exception ex) { Diag.Swallowed(ex); }
+            }, DispatcherPriority.Loaded);
             Log.Information("TcHost: launched ({Edition})", _tcEdition);
         }
 
@@ -129,7 +148,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     picturesOn: TcPicturesOnNow, sparkles: TcSparklesOn, toys: true, toysConnected: TcToysReady, offlineMode: s.OfflineMode)));
             }
             catch (Exception ex) { Log.Warning("Tc: init post failed: {E}", ex.Message); }
-            try { Web.Focus(); } catch (Exception ex) { Diag.Swallowed(ex); }
+            try { ActivateAndFocusWeb(this, Web); } catch (Exception ex) { Diag.Swallowed(ex); }   // WPF :233 FocusWeb after init
         }
 
         /// <summary>WPF OnPageMessage. Claims every frame: the shell's generic exit/close never applies to this page.</summary>
@@ -214,6 +233,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     case "fuzz-ended":
                         OnTcRunEnded(f);
                         break;
+                    case "achievement":
+                        OnTcAchievement(f);   // sticker Sparkles (GameWindow.Tc.Stickers.cs)
+                        break;
                     case "tab":
                         // WPF 55feb664cd: the Disguised Tab's title frame, about once a minute; the window title is ours,
                         // so it is dropped on purpose instead of logging "not handled" every minute (ccp-bugs #1770).
@@ -236,17 +258,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         }
 
         /// <summary>WPF OpenTierCard: the run holds (suspend focus) until this window is active again. A patron whose
-        /// grant died on this PC gets Reconnect instead. Lockdown refuses the door before the run is held (PLAYBOOK P05,
-        /// as every other door on this head).</summary>
+        /// grant died on this PC gets Reconnect instead. WPF (TcHostService.cs:319-331) has no Lockdown check here and
+        /// docs/avalonia-decisions.html records no owner decision against it, so the card opens during Lockdown as well.</summary>
         private void OpenTcTierCard()
         {
-            if (MainShellWindow.LockdownActive) { Log.Information("Tc: tier card refused during Lockdown"); return; }
-            if (MainShellWindow.Current is not { } shell) return;
             Post(TcHostRules.Suspend(true, TcHostRules.ReasonFocus));
             _tcFocusHeld = true;
             StopTcPulse();   // the run is held: the toy goes quiet with it (WPF TcHostService.cs:317)
-            shell.OpenPricedCard(null, 1);
+            TcShell()?.OpenTierCardFromGame(1);
         }
+        /// <summary>The shell the card opens over (WPF App.MainWindowRef); tests hand theirs.</summary>
+        internal static Func<MainShellWindow?> TcShell = () => MainShellWindow.Current;
 
         private void OnTcActivated(object? sender, EventArgs e)
         {

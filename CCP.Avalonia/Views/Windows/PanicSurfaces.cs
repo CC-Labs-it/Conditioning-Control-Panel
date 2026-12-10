@@ -62,6 +62,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("sparkle-flight", _ => Games.SparkleFlightDirector.Stop()),   // WPF MainWindow.xaml.cs:1683: stars and bells stop now, nothing stays owed
             new("games", _ => { Platform.RaceEngineDownload.Cancel(); Games.PrizeSheetHost.CloseForPanic(); Games.GameWindow.CloseAllForPanic(); },
                 () => Games.GameWindow.IsAnyOpen() || Games.PrizeSheetHost.IsOpen),   // the counter sheet too (WPF GameSurfaces.cs:66)
+            // WPF KillAllAudio App.xaml.cs:1310. "games" refuses later cues too; the remote and blink stops leave the window open.
+            new("goon-toys", _ => ConditioningControlPanel.Services.GoonGame.GoonToyCues.Stop()),
             new("upgrade-intro", MainShellWindow.StopUpgradeIntroForPanic),
             new("deeper-nudge", MainShellWindow.StopVideoEnhanceNudgeForPanic),
             new("online-licence", MainShellWindow.CloseOnlineLicenceCardForPanic),   // stricter, as upgrade-intro: closes unseen, owed next launch
@@ -96,6 +98,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("chaos", _ => Chaos.ChaosRunHost.ForceShutdown(), () => Chaos.ChaosRunHost.IsDescending),
             new("chaos-hub-music", _ => Chaos.ChaosHubWindow.StopMenuMusicForPanic()),
             new("chaos-flash", _ => Overlays.ChaosFlashOverlay.CloseActive()),   // WPF ForceShutdown :3175; a run-less glitch wash too
+            new("backroom-overlays", _ => BackRoom.RoomOverlays.StopAll()),   // the room's wash, gif-from, Loom spiral and tunnel, gone at once
             // WPF ChaosModeService.ForceShutdown (:3176) closes the rain; it also runs outside a run (trigger bubble, Emi, BackRoom).
             new("gif-cascade", _ => Chaos.ChaosGifCascadeOverlay.CloseActive()),
             // WPF ForceShutdown :3177 ChaosAnnouncerOverlay.CloseActive: queue dropped, window closed, run or not.
@@ -112,6 +115,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("scrolller-web", _ => Controls.WebHost.StopScrolllerForPanic()),
             new("browser-discovery", sh => sh?.Named<Tabs.SettingsTabView>("SettingsTab")?.StopBrowserDiscoveryForPanic()),
             new("help-popover", _ => global::ConditioningControlPanel.Avalonia.Controls.HelpPopover.CloseActive()), // WPF MainWindow.xaml.cs:2169
+            new("notification-history", sh => sh?.CloseNotificationHistoryPopup()),
             new("settings-palette", _ => SettingsPaletteWindow.CloseIfOpen()),
             new("perfect-week-bonus", _ => App.StopPerfectWeekBonus()), // WPF SkillTreeService.cs:535-563; close every new popup on panic.
             // WPF PanicStopEverySurface (:2003): the toys go to zero, bypassing throttles and gates.
@@ -134,7 +138,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("haptics", _ => { try { CoreHaptics.Service?.FunScript.OnVideoStopped(); } finally { CoreHaptics.Service?.PanicStop(); } }, After: ["audio-sync"]),
             new("remote-haptics", _ => RemoteCommands.StopHaptics()),   // decisions 2026-10-08
             new("takeover", sh => sh?.StopAutonomyForPanic()),           // WPF KillAllAudio -> Autonomy.Stop
-            new("wallpaper", sh => { _ = Platform.WallpaperHead.Service?.DeactivateAsync(); }, After: ["takeover"]),
+            // WPF App.xaml.cs:2023 KillAllAudio: Studio > Wallpaper's collage first (Run with CCP or not), then the Takeover picture.
+            new("wallpaper", _ => Platform.WallpaperHead.PanicStop(), After: ["takeover"]),
             // WPF RunPanicStopTail StopEngine/StopAdHocEffects: pauses a running session; OnEngineStopped
             // then ends Takeover pulses, desktop overlays (subliminal/whisper, mind wipe, spiral, video,
             // bubbles, pink filter), pop quizzes and open lock cards.
@@ -173,7 +178,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("bubble-host", _ => { Overlays.BubblePayloadHost.Stop(); Overlays.BubbleOverlay.EndChaos(); Overlays.BubbleOverlay.Stop();
                 Overlays.PinkFilterOverlay.CloseAll(); Overlays.SpiralOverlay.CloseAll(); }),
             new("chaster-trailer", _ => Tabs.ChasterTabView.StopTrailersForPanic()),
-            new("voice-overlays", _ => { Overlays.SpiralOverlay.Stop(); Overlays.SpiralOverlay.CloseAll(); Overlays.PinkFilterOverlay.Stop(); }, After: ["engine"]),
+            new("voice-overlays", _ => { Overlays.SpiralOverlay.Stop(); Overlays.SpiralOverlay.CloseAll(); Overlays.PinkFilterOverlay.Stop(); Platform.OverlayZOrder.Stop(); }, After: ["engine"]),
             new("flash", _ => { Overlays.FlashOverlay.CloseAll(final: false); ConditioningControlPanel.Services.Flash.RemoteFlashSource.CleanupCache(); }), // Includes standalone pops and mid-Shatter exits.
             new("brain-drain-audio", _ => Platform.BrainDrainPlayer.Instance?.Stop()),
             // WPF StopEngine -> MainWindow.StartStop.cs:505 App.SkillTree?.Stop(): the 3x ends with/after the engine.
@@ -184,13 +189,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("corner-gif", _ => Overlays.CornerGifOverlay.StopAll(), After: ["engine"]),
             // P06 (base): stop an intro that has not reached its wake chain; WPF EmiDeskService.cs:677-689 (PR #3319)
             // then arms panic quiet even while she is away.
-            new("emi-desk-feedback", _ => { EmiDesk.EmiDeskService.Instance.Window?.StopDeskEquipment(); EmiDesk.EmiDeskService.Instance.Window?.StopChainForPanic(); EmiDesk.EmiDeskService.Instance.PanicSilence(); }),
+            new("emi-desk-feedback", _ => { EmiDesk.EmiDeskService.Instance.Window?.StopDeskEquipment(); EmiDesk.EmiDeskWindow.StopClosedDeskEquipment(); EmiDesk.EmiDeskService.Instance.Window?.StopChainForPanic(); EmiDesk.EmiDeskService.Instance.PanicSilence(); }),
             // WPF :1981-1982 "tube speech"/"avatar voice": cut her line, drop the queue/animations and the bubble.
             // WPF :1978-1981: after the corner GIFs.
             new("tube-speech", sh => (sh?.Tube ?? AvatarTube.AvatarTubeWindow.Live)?.PanicSilence(), After: ["corner-gif"]),
             // WPF LockCardService.Stop(dismissOpenCards: true); :2041 StopAdHocEffects closes lock cards after the engine/media stop.
             new("foreground-grab", _ => Platform.ForegroundGrab.CancelPending()),
             new("lock-cards", _ => MainShellWindow.StopLockCards(), After: ["engine", "leash-task"]),
+            // The "via Scrolller" chip goes at once on panic, never by its release fade (WPF closes every surface that
+            // held it in the same pass); after the picture surfaces so nothing re-holds it.
+            new("scrolller-credit", _ => global::ConditioningControlPanel.Avalonia.Controls.ScrolllerCreditChip.CloseForPanic(), After: ["bubble-host", "flash"]),
             new("speak-cue", _ => Overlays.SpeakCueOverlay.CloseActive()),   // WPF: Deeper stop -> SpeakPromptSession.StopCue -> HideCue
             // P06: also dismiss the knowledge-link modal added to the Links page.
             new("companion-knowledge-editor", _ => Dialogs.KnowledgeLinkEditorDialog.CloseForPanic()),
@@ -222,13 +230,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("help-tooltips", _ => global::ConditioningControlPanel.Avalonia.Controls.ToolTipLifetime.CloseAll()), // WPF help lifetime :750; stricter panic cleanup
             new("launcher-update-press", _ => LauncherWindow.StopUpdateChipPressForPanic()),
             new("launcher-wordmark-sheen", _ => LauncherWindow.StopWordmarkSheenForPanic()),
+            new("launcher-running-dot", _ => LauncherWindow.StopRunningDotForPanic(), After: ["engine"]),
             new("launcher-notes", _ => LauncherWindow.CloseNotesForPanic()),
             new("launcher-friends", _ => LauncherWindow.CloseFriendsForPanic()),
+            // Stricter than WPF (lane y46): the rail drawer's worded results and a Remove / Block question now outlive
+            // a fold as WPF's do, so a panic folds the rail drawer and forgets them, as the launcher's does.
+            new("shell-friends", sh => sh?.FindControl<global::ConditioningControlPanel.Avalonia.Views.Controls.FriendsRailChip>("FriendsChip")?.CloseDrawerForPanic()),
             new("launcher-lobby-claim", _ => LauncherWindow.CancelLobbyClaimForPanic()),
+            // A help card or menu caught in its 150 ms fade-out (FadePopup, WPF PopupAnimation Fade) closes now, never half-faded.
+            new("popup-fades", _ => global::ConditioningControlPanel.Avalonia.Controls.FadePopup.SettleAll()),
             // Stricter than WPF MainWindow.xaml.cs:1934-2013: retire calibration before camera teardown.
             new("webcam-calibration", _ => WebcamCalibrationWindow.CloseAllForPanic()),
             // Safety-adjacent: panic stops Dares counting and releases any camera check opened by the meter.
             new("dare-meter", _ => Platform.DareMeterHead.StopForPanic(), After: ["engine"]),
+            // WPF MainWindow.xaml.cs:2178 Step("interaction queue", ForceReset), the last step of the pass (only the fire-and-forget camera teardown, decision C, comes after it): every queued
+            // card, quiz, video or game is dropped and the web-video slot freed, whatever the steps above completed.
+            new("interaction-queue", _ => LockCardWindow.ForceResetQueue(), After: ["engine", "lock-cards", "browser-media", "mandatory-video"]),
             new("camera", _ => MainShellWindow.StopCameraForPanic(), After: ["gaze-minigame", "webcam-calibration"]),   // decision C: last, fire-and-forget; gaze reads it
         };
 
@@ -243,6 +260,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             return false;
         }
 
+        /// <summary>The ids of the surfaces that own the screen now (WPF MainWindow.xaml.cs:1866's trace line).</summary>
+        internal static List<string> OwningIds()
+        {
+            var ids = new List<string>();
+            foreach (var s in All)
+            {
+                try { if (s.OwnsTheScreen?.Invoke() == true) ids.Add(s.Id); }
+                catch { }
+            }
+            return ids;
+        }
+
         /// <summary>Stops every surface in order. One failing stop never skips the rest. Never throws.</summary>
         internal static void StopAll(string reason, MainShellWindow? shell = null, bool aftermathArmed = false)
         {
@@ -250,11 +279,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (!aftermathArmed) ConditioningControlPanel.Services.Safety.PanicAftermath.ArmQuiet();
             Serilog.Log.Information("Panic: stopping every surface ({Reason})", reason);
             shell ??= MainShellWindow.Current;
+            // WPF MainWindow.xaml.cs:2088-2097, 2179-2181: the pass is timed step by step, a failed step and the
+            // end of the pass go to the video/panic trace a bug report attaches.
+            var trace = Platform.StopTrace.Begin("panic stop-all");
             foreach (var s in All)
             {
                 try { s.Stop(shell); }
-                catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: {Id} stop failed", s.Id); }
+                catch (Exception ex)
+                {
+                    Serilog.Log.Warning(ex, "Panic: {Id} stop failed", s.Id);
+                    Platform.VideoDiag.Log("PANIC", $"stop-all step '{s.Id}' failed: {ex.Message}");
+                }
+                trace.Mark(s.Id);
             }
+            Platform.MemoryTrim.Trim("panic", compactLoh: true);
+            trace.Finish();
+            Platform.VideoDiag.Log("PANIC", "stop-all pass complete");
         }
     }
 }

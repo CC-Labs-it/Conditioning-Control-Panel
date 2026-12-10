@@ -107,7 +107,7 @@ public sealed class AccountSettingsSectionTests
         var picked = 0;
         AccountSettingsSection.NewBackup = () => new CloudSettingsBackup(new CannedBackup(
             outcome == "server-error" ? "invalid json" : "{\"profile\":{\"name\":\"sample\"}}"));
-        AccountSettingsSection.Tell = (_, title, _) => { messages.Add(title); return Task.CompletedTask; };
+        AccountSettingsSection.Tell = (_, title, _, _) => { messages.Add(title); return Task.CompletedTask; };
         AccountSettingsSection.PickExportFile = async owner =>
         {
             picked++;
@@ -240,10 +240,11 @@ public sealed class AccountSettingsSectionTests
         var oldTell = AccountSettingsSection.Tell;
         var oldConfirm = AccountSettingsSection.Confirm;
         var oldSession = CoreSession.IsSessionRunningProvider;
+        CloudSettingsBackup.OnWindows = () => false; // a Windows backup restored on Linux: its drive path cannot open here
         var dialogs = new List<string>();
         var answer = false;
         AccountSettingsSection.NewBackup = () => new CloudSettingsBackup(server);
-        AccountSettingsSection.Tell = (_, title, _) => { dialogs.Add(title); return Task.CompletedTask; };
+        AccountSettingsSection.Tell = (_, title, _, _) => { dialogs.Add(title); return Task.CompletedTask; };
         AccountSettingsSection.Confirm = (_, title, _) => { dialogs.Add(title); return Task.FromResult(answer); };
         try
         {
@@ -277,6 +278,7 @@ public sealed class AccountSettingsSectionTests
         }
         finally
         {
+            CloudSettingsBackup.OnWindows = OperatingSystem.IsWindows;
             CoreSession.IsSessionRunningProvider = oldSession;
             AccountSettingsSection.NewBackup = oldBackup;
             AccountSettingsSection.Tell = oldTell;
@@ -324,7 +326,7 @@ public sealed class AccountSettingsSectionTests
         var release = new TaskCompletionSource();
         var dialogs = 0;
         var confirms = 0;
-        AccountSettingsSection.Tell = (_, _, _) => { dialogs++; return dialogs == 1 ? release.Task : Task.CompletedTask; };
+        AccountSettingsSection.Tell = (_, _, _, _) => { dialogs++; return dialogs == 1 ? release.Task : Task.CompletedTask; };
         AccountSettingsSection.Confirm = (_, _, _) => { confirms++; return Task.FromResult(false); };
         try
         {
@@ -356,7 +358,7 @@ public sealed class AccountSettingsSectionTests
         var oldConfirm = AccountSettingsSection.Confirm;
         var oldTell = AccountSettingsSection.Tell;
         AccountSettingsSection.Confirm = (_, _, _) => Task.FromResult(true);
-        AccountSettingsSection.Tell = (_, _, _) => Task.CompletedTask;
+        AccountSettingsSection.Tell = (_, _, _, _) => Task.CompletedTask;
         var latest = new AppSettings { PlayerLevel = 8, PanicKeyEnabled = true, StrictLockEnabled = false };
         AccountSettingsSection.NewBackup = () => new CloudSettingsBackup(new CannedBackup(
             new Newtonsoft.Json.Linq.JObject { ["backup"] = new Newtonsoft.Json.Linq.JObject
@@ -410,7 +412,7 @@ public sealed class AccountSettingsSectionTests
         var fetched = false;
         try
         {
-            AccountSettingsSection.Tell = (_, title, body) => { dialogs.Add(title + ": " + body); return Task.CompletedTask; };
+            AccountSettingsSection.Tell = (_, title, body, _) => { dialogs.Add(title + ": " + body); return Task.CompletedTask; };
             CoreSession.IsSessionRunningProvider = () => false;
             AccountSettingsSection.Confirm = (_, _, _) => Task.FromResult(true);
             AccountSettingsSection.NewBackup = () => new CloudSettingsBackup(new CannedBackup(response, () =>
@@ -520,7 +522,8 @@ public sealed class AccountSettingsSectionTests
             Assert.Equal(Loc.GetF("label_welcome", "Bambi"), Text(section, "TxtPatreonStatus"));
             Assert.Equal(Loc.Get("label_patreon_tier_level2"), Text(section, "TxtPatreonTier"));
             Assert.Equal(Loc.Get("btn_logout"), Text(section, "TxtBtnPatreonLogin"));
-            Assert.Equal(Loc.Get("btn_link_discord"), Text(section, "TxtBtnDiscordLogin"));
+            Assert.Equal("Link Discord", Text(section, "TxtBtnDiscordLogin"));   // WPF MainWindow.Patreon.cs:649
+            ProofStill.SaveControl(section, "y22/03-account-link-discord.png");
             Assert.Equal(Loc.Get("btn_login"), Text(section, "TxtBtnSubscribeStarLogin"));
             Assert.True(Shown(section, "AccountLinkingSection"));   // Discord not linked yet
             Assert.True(Shown(section, "BtnLinkDiscord"));
@@ -556,6 +559,9 @@ public sealed class AccountSettingsSectionTests
             Assert.Equal("btn_reconnect_patreon", section.FindControl<IconLabel>("TxtBtnLinkPatreon")!.Key);
             Assert.True(Shown(section, "TxtPatreonReconnectHint"));
             Assert.False(Shown(section, "BtnLinkDiscord"));
+            // Audit c22 #3: the provider card's button reads WPF's literal (MainWindow.Patreon.cs:344), no star.
+            Assert.Equal("Link Patreon", Text(section, "TxtBtnPatreonLogin"));
+            ProofStill.SaveControl(section, "y22/04-account-link-patreon.png");
         });
     }
 
@@ -647,6 +653,55 @@ public sealed class AccountSettingsSectionTests
             }
         });
     }
+    private sealed class NoChaster : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
+    }
+
+    /// <summary>Audit c29 item 1: WPF AccountSettingsSection.xaml.cs:226 opens the consent page through
+    /// BrowserLauncher.OpenUrlOrPrompt(url, "link Chaster"): with no browser the link is copied and a box says so.
+    /// The consent page here is the loopback stand-in (no real Chaster), the launch and the box are seams.</summary>
+    [Fact]
+    public Task ChasterLinkWithNoBrowserCopiesTheConsentLinkAndSaysSo() => RunAsync(async (shell, section, s, _) =>
+    {
+        var (oldService, oldApi) = (ChasterHead.Service, Environment.GetEnvironmentVariable(ChasterHead.EnvVar));
+        var (oldLaunch, oldPrompt, oldRefused) = (MessageDialog.LaunchLink, MessageDialog.LinkCopiedPrompt, MessageDialog.LinkRefused);
+        var dir = Directory.CreateTempSubdirectory("ccp-account-chaster-").FullName;
+        var prompted = new TaskCompletionSource<(Window Owner, string Url, string? Purpose)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tokens = new SecretChasterTokenStore();   // backed by this harness's in-memory secrets
+        var chaster = new ConditioningControlPanel.Services.Chaster.ChasterService(
+            new ConditioningControlPanel.Services.Chaster.ChasterClient(new NoChaster()), tokens, Path.Combine(dir, "chaster_tab.json"),
+            () => new ConditioningControlPanel.Services.Chaster.ChasterOptions(false, null, new HashSet<string>()));
+        try
+        {
+            Environment.SetEnvironmentVariable(ChasterHead.EnvVar, "http://127.0.0.1:47899");
+            MessageDialog.LaunchLink = (_, _) => Task.FromResult(false);
+            MessageDialog.LinkRefused = _ => false;
+            MessageDialog.LinkCopiedPrompt = (owner, url, purpose) => { prompted.TrySetResult((owner, url, purpose)); return Task.CompletedTask; };
+            tokens.Clear();
+            ChasterHead.Service = chaster;
+            section.OnSectionShown();
+            Dispatcher.UIThread.RunJobs();
+            Click(section, "BtnChasterLink");
+            var p = await prompted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Same(shell, p.Owner);
+            Assert.Equal("link Chaster", p.Purpose);
+            Assert.StartsWith("http://127.0.0.1:47899/", p.Url);
+        }
+        finally
+        {
+            chaster.CancelLink();
+            Dispatcher.UIThread.RunJobs();
+            ChasterHead.Service = oldService;
+            chaster.Dispose();
+            tokens.Clear();
+            Environment.SetEnvironmentVariable(ChasterHead.EnvVar, oldApi);
+            (MessageDialog.LaunchLink, MessageDialog.LinkCopiedPrompt, MessageDialog.LinkRefused) = (oldLaunch, oldPrompt, oldRefused);
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    });
+
     private sealed class LinkServer(bool success) : HttpMessageHandler
     {
         internal readonly List<string> Paths = new();
@@ -687,7 +742,7 @@ public sealed class AccountSettingsSectionTests
         StartupLadder.ResetForTests();
         AccountSeed.NewV2 = () => new V2AuthService(() => s, server);
         LoginDialog.ProxyReachable = _ => Task.FromResult(true);
-        AccountSettingsSection.Tell = (_, title, _) => { dialogs.Add(title); return Task.CompletedTask; };
+        AccountSettingsSection.Tell = (_, title, _, _) => { dialogs.Add(title); return Task.CompletedTask; };
         section.OpenProviderForTest = url =>
         {
             var query = HttpUtility.ParseQueryString(new Uri(url).Query);
@@ -726,6 +781,37 @@ public sealed class AccountSettingsSectionTests
             LoginDialog.ProxyReachable = oldProbe;
             AccountSettingsSection.Tell = oldTell;
             StartupLadder.ResetForTests();
+        }
+    });
+
+    /// <summary>WPF MainWindow.Patreon.cs:842: a link that throws says "Failed to link Discord account." with the
+    /// provider capitalised, then the exception text (lane z21).</summary>
+    [Fact]
+    public Task LinkThatThrowsNamesTheProviderCapitalisedAsWpf() => RunAsync(async (_, section, s, _) =>
+    {
+        s.UnifiedId = "u-test";
+        s.HasLinkedDiscord = false;
+        using var server = new LinkServer(true);
+        AccountSeed.Seed(p => new ProviderSubscription(p, () => s), p => new DiscordAccount(() => p, () => s, server));
+        var oldProbe = LoginDialog.ProxyReachable;
+        var oldTell = AccountSettingsSection.Tell;
+        var bodies = new List<string>();
+        LoginDialog.ProxyReachable = _ => Task.FromResult(true);
+        AccountSettingsSection.Tell = (_, _, body, _) => { bodies.Add(body); return Task.CompletedTask; };
+        section.OpenProviderForTest = _ => throw new InvalidOperationException("boom");
+        try
+        {
+            await section.LinkAsync("discord", section.FindControl<Button>("BtnLinkDiscord")!, "TxtBtnLinkDiscord").WaitAsync(TimeSpan.FromSeconds(15));
+            var body = Assert.Single(bodies);
+            Assert.StartsWith(Loc.GetF("account_link_failed_generic", "Discord") + "\n\n", body);
+            Assert.EndsWith("boom", body);
+            Assert.True(section.FindControl<Button>("BtnLinkDiscord")!.IsEnabled);
+        }
+        finally
+        {
+            LoginDialog.ProxyReachable = oldProbe;
+            AccountSettingsSection.Tell = oldTell;
+            section.OpenProviderForTest = null;
         }
     });
 

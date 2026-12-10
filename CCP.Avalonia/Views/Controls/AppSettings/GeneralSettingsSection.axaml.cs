@@ -172,9 +172,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             var message = Loc.Get(messageKey);
             if (DialogOverride is { } o) return o(title, message, confirm);
             if (owner is null) return Task.FromResult(false);
+            // WPF MainWindow.UiUpdates.cs:2685-2705: the hidden-start warning is YesNo, the failure OK, both Warning.
             return confirm
-                ? Dialogs.MessageDialog.ConfirmAsync(owner, title, message, okText: Loc.Get("label_yes"))
-                : Dialogs.MessageDialog.ShowAsync(owner, title, message);
+                ? Dialogs.MessageDialog.AskYesNoAsync(owner, title, message, Dialogs.MessageIcon.Warning)
+                : Dialogs.MessageDialog.ShowAsync(owner, title, message, Dialogs.MessageIcon.Warning);
         }
 
         private async void ChkWinStart_Click(object? sender, RoutedEventArgs e) => await ApplyWinStartAsync();

@@ -130,8 +130,9 @@ public sealed class StudioRackWireTests
                     if (worn) Assert.True(label!.Margin.Right > StudioTabView.TilePillInset + StudioTabView.TileLabelGap);
                     else Assert.Equal(StudioTabView.TileLabelInset, label!.Margin.Right);
                 }
-                // Only the two v2 families and the hosted Super rows carry one; Undertow is not hosted here.
-                Assert.Null(rack.V2PillsFor("braindrain").Strip);
+                // Only the two v2 families and the hosted Super rows carry one; Undertow is hosted only where the
+                // Brain Drain blur carries frames (Windows, lane G7).
+                Assert.Equal(OperatingSystem.IsWindows(), rack.V2PillsFor("braindrain").Strip != null);
             }
             finally { PrizeOwnership.IsGranted = old; }
         });

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
@@ -100,9 +101,10 @@ public sealed class RadioPillTests : IDisposable
             Assert.Equal(Loc.Get("radio_next_tip"), ToolTip.GetTip(pill._next));
             Assert.Equal(Loc.Get("radio_volume"), global::Avalonia.Automation.AutomationProperties.GetName(pill._volume));
             Assert.Equal(Loc.Get("radio_winter_empty"), Assert.IsType<TextBlock>(Assert.Single(pill._tracks.Children)).Text);
-            Press(pill._now, host); Assert.False(pill._popup.IsOpen);
-            Press(pill._now, host); Assert.True(pill._popup.IsOpen);
-            Press(outside, host); Assert.False(pill._popup.IsOpen);
+            // FadePopup.IsUp is WPF's IsOpen: a list on its way out (the 150 ms fade) already reads closed.
+            Press(pill._now, host); Assert.False(FadePopup.IsUp(pill._popup));
+            Press(pill._now, host); Assert.True(FadePopup.IsUp(pill._popup));
+            Press(outside, host); Assert.False(FadePopup.IsUp(pill._popup));
             Press(pill._now, host); Assert.True(pill._popup.IsOpen);
             ((StackPanel)host.Content!).Children.Remove(pill); Dispatcher.UIThread.RunJobs(); Assert.False(pill._popup.IsOpen);
             var tipAtDetach = ToolTip.GetTip(pill._next);
@@ -111,25 +113,191 @@ public sealed class RadioPillTests : IDisposable
         }
         finally { LocalizationManager.Instance.SetLanguage(prevLang); host.Close(); svc.Shutdown(); }
     });
+    /// <summary>WPF RadioPill.cs:50: a pill on the live settings flips the ONE shared mute (WinterAudio.Muted), whose
+    /// setter saves once and raises MutedChanged once, so winter shots, the launcher speaker and the Winter card follow.</summary>
+    [Fact]
+    public void Mute_on_the_live_settings_goes_through_the_one_shared_mute() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var live = ConditioningControlPanel.CoreSettings.Current;
+        var oldMuted = live.WinterSoundsMuted;
+        var oldSave = ConditioningControlPanel.Services.Season.WinterAudio.SaveAction;
+        int raised = 0, saves = 0, pillSaves = 0;
+        void OnMuted() => raised++;
+        var svc = MakeService(new FakePlayer(), new AppSettings { OfflineMode = true }, tracks: ("b1", "Bambi One", "bimbo"));
+        var pill = new RadioPill(svc, () => ConditioningControlPanel.CoreSettings.Current, () => pillSaves++);
+        var host = new Window { Content = pill, Width = 600, Height = 500 };
+        try
+        {
+            live.WinterSoundsMuted = false;
+            ConditioningControlPanel.Services.Season.WinterAudio.SaveAction = () => saves++;
+            ConditioningControlPanel.Services.Season.WinterAudio.MutedChanged += OnMuted;
+            host.Show(); Dispatcher.UIThread.RunJobs();
+
+            Press(pill._mute, host);
+            Assert.True(ConditioningControlPanel.Services.Season.WinterAudio.Muted);
+            Assert.Equal(1, raised); Assert.Equal(1, saves);
+            Assert.Equal(0, pillSaves);   // the shared setter saved, not the pill's own save
+
+            Press(pill._mute, host);
+            Assert.False(ConditioningControlPanel.Services.Season.WinterAudio.Muted);
+            Assert.Equal(2, raised); Assert.Equal(2, saves);
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Season.WinterAudio.MutedChanged -= OnMuted;
+            ConditioningControlPanel.Services.Season.WinterAudio.SaveAction = oldSave;
+            live.WinterSoundsMuted = oldMuted;
+            host.Close(); svc.Shutdown();
+        }
+    });
+
+    /// <summary>WPF RadioPill.cs:218 orders the chips with <c>RadioCatalog.Order(WinterSeason.SeasonActive, ...)</c>: the
+    /// one season gate (server switch and window, CCP.Core WinterSeason.cs:54), never a window of the pill's own.</summary>
     [Theory]
-    [InlineData("{\"winter\":{\"on\":false}}", false)]
-    [InlineData("{\"winter\":{\"on\":true,\"from\":\"2000-01-01\",\"to\":\"2999-12-31\"}}", true)]
-    [InlineData("{\"winter\":{\"on\":true,\"from\":\"2999-01-01\"}}", false)]
-    public void Winter_chip_leads_only_inside_the_manifest_season_and_right_press_and_deactivation_follow_wpf(string manifest, bool winterFirst) => AvaloniaTestDispatcher.Run(() =>
+    [InlineData(false, 12, 20, false)]
+    [InlineData(true, 12, 20, true)]
+    [InlineData(true, 2, 1, false)]
+    public void Winter_chip_leads_only_while_the_season_gate_runs_and_right_press_and_deactivation_follow_wpf(bool serverOn, int month, int day, bool winterFirst) => AvaloniaTestDispatcher.Run(() =>
     {
         var settings = new AppSettings { OfflineMode = true };
-        var svc = MakeService(new FakePlayer(), settings, manifest: manifest, tracks: ("b1", "Bambi One", "bimbo"));
+        var svc = MakeService(new FakePlayer(), settings, tracks: ("b1", "Bambi One", "bimbo"));
+        var pill = new RadioPill(svc, () => settings, () => { });
+        var host = new Window { Content = pill, Width = 600, Height = 500 };
+        var clock = ConditioningControlPanel.Services.Season.WinterSeason.Clock;
+        try
+        {
+            ConditioningControlPanel.Services.Season.WinterSeason.Clock = () => new DateTime(2026, month, day, 12, 0, 0);
+            ConditioningControlPanel.Services.Season.WinterSeason.SetServer(serverOn);
+            host.Show(); Dispatcher.UIThread.RunJobs();
+            pill._now.RaiseEvent(new PointerPressedEventArgs(pill._now, new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true), host, default, 0, new PointerPointProperties(RawInputModifiers.RightMouseButton, PointerUpdateKind.RightButtonPressed), KeyModifiers.None));
+            Assert.False(pill._popup.IsOpen);
+            Press(pill._now, host); Dispatcher.UIThread.RunJobs();
+            if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+            {
+                // past the 150 ms fade, then the open list as the title bar shows it
+                var until = DateTime.UtcNow.AddMilliseconds(400);
+                while (DateTime.UtcNow < until) { Dispatcher.UIThread.RunJobs(); System.Threading.Thread.Sleep(20); }
+                Directory.CreateDirectory(evidence);
+                using var frame = host.CaptureRenderedFrame();
+                frame?.Save(Path.Combine(evidence, $"radio-list-server-{(serverOn ? "on" : "off")}-{month:00}{day:00}.png"));
+                // The list is its own popup window now (WPF RadioPill.cs:96), so its frame is a second still.
+                if (TopLevel.GetTopLevel(pill._popup.Child) is { } listRoot && !ReferenceEquals(listRoot, host))
+                {
+                    using var list = listRoot.CaptureRenderedFrame();
+                    list?.Save(Path.Combine(evidence, $"radio-list-popup-server-{(serverOn ? "on" : "off")}-{month:00}{day:00}.png"));
+                }
+            }
+            Assert.True(pill._popup.IsOpen);
+            Assert.Equal(winterFirst, (string?)pill._chips.Children.OfType<Border>().First().Tag == RadioCatalog.Winter);
+            typeof(WindowBase).GetMethod("HandleDeactivated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(host, null); Dispatcher.UIThread.RunJobs(); Assert.False(FadePopup.IsUp(pill._popup));
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Season.WinterSeason.Clock = clock;
+            ConditioningControlPanel.Services.Season.WinterSeason.SetServer(true);
+            host.Close(); svc.Shutdown();
+        }
+    });
+
+    /// <summary>WPF RadioPill.cs:102: the list fades in (and out) as a Popup with <c>PopupAnimation.Fade</c> when
+    /// MotionFx.AllowTransitions holds at build time, and opens at rest otherwise.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_list_fades_when_transitions_are_allowed(bool allowed) => AvaloniaTestDispatcher.Run(() =>
+    {
+        var settings = new AppSettings { OfflineMode = true };
+        var svc = MakeService(new FakePlayer(), settings, tracks: ("b1", "Bambi One", "bimbo"));
+        var live = ConditioningControlPanel.CoreSettings.Current;
+        var (oldLevel, oldGentle, oldProbe) = (live.MotionLevel, live.GentleVisuals, UiMotionPreference.OsProbe);
+        try
+        {
+            (UiMotionPreference.OsProbe, UiMotionPreference.CacheStamp, live.GentleVisuals) = (() => true, long.MinValue, false);
+            live.MotionLevel = allowed ? ConditioningControlPanel.Models.MotionLevel.Full : ConditioningControlPanel.Models.MotionLevel.Off;
+            AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            Assert.Equal(allowed, AmbientFxCanvas.Env.AllowTransitions);
+            var pill = new RadioPill(svc, () => settings, () => { });
+            Assert.IsType<FadePopup>(pill._popup);
+            Assert.False(pill._popup.ShouldUseOverlayLayer);   // its own window, as WPF: a short shell cannot clip it
+            Assert.Equal(allowed ? PopupOpenFx.Motion.Fade : PopupOpenFx.Motion.None, PopupOpenFx.GetAnimation(pill._popup));
+        }
+        finally
+        {
+            (live.MotionLevel, live.GentleVisuals) = (oldLevel, oldGentle);
+            (UiMotionPreference.OsProbe, UiMotionPreference.CacheStamp) = (oldProbe, long.MinValue);
+            AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            svc.Shutdown();
+        }
+    });
+
+    /// <summary>WPF Services/Radio/RadioService.cs:82 forwards <c>WinterSeason.Changed</c> to the radio's Changed, so an open
+    /// list re-orders the moment the season switches, with no manifest and no reopen.</summary>
+    [Fact]
+    public void An_open_list_follows_the_season_switching() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var settings = new AppSettings { OfflineMode = true };
+        var svc = MakeService(new FakePlayer(), settings, tracks: ("b1", "Bambi One", "bimbo"));
+        var clock = ConditioningControlPanel.Services.Season.WinterSeason.Clock;
+        ConditioningControlPanel.Services.Season.WinterSeason.Clock = () => new DateTime(2026, 12, 20, 12, 0, 0);
+        ConditioningControlPanel.Services.Season.WinterSeason.SetServer(false);
         var pill = new RadioPill(svc, () => settings, () => { });
         var host = new Window { Content = pill, Width = 600, Height = 500 };
         try
         {
             host.Show(); Dispatcher.UIThread.RunJobs();
-            pill._now.RaiseEvent(new PointerPressedEventArgs(pill._now, new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true), host, default, 0, new PointerPointProperties(RawInputModifiers.RightMouseButton, PointerUpdateKind.RightButtonPressed), KeyModifiers.None));
-            Assert.False(pill._popup.IsOpen);
-            Press(pill._now, host); Dispatcher.UIThread.RunJobs(); Assert.True(pill._popup.IsOpen);
-            Assert.Equal(winterFirst, (string?)pill._chips.Children.OfType<Border>().First().Tag == RadioCatalog.Winter);
-            typeof(WindowBase).GetMethod("HandleDeactivated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(host, null); Dispatcher.UIThread.RunJobs(); Assert.False(pill._popup.IsOpen);
+            Press(pill._now, host); Dispatcher.UIThread.RunJobs();
+            string? First() => (string?)pill._chips.Children.OfType<Border>().First().Tag;
+            Assert.NotEqual(RadioCatalog.Winter, First());
+            ConditioningControlPanel.Services.Season.WinterSeason.SetServer(true); Dispatcher.UIThread.RunJobs();
+            Assert.Equal(RadioCatalog.Winter, First());
+            ConditioningControlPanel.Services.Season.WinterSeason.SetServer(false); Dispatcher.UIThread.RunJobs();
+            Assert.NotEqual(RadioCatalog.Winter, First());
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Season.WinterSeason.Clock = clock;
+            ConditioningControlPanel.Services.Season.WinterSeason.SetServer(true);
+            host.Close(); svc.Shutdown();
+        }
+    });
+
+    /// <summary>WPF RadioPill.cs:76 sets <c>IsMoveToPointEnabled = true</c> on the volume slider: a left press on the track
+    /// puts the thumb under the pointer (Track.ValueFromPoint, the thumb's half width off each end), not one page step.</summary>
+    [Fact]
+    public void A_press_on_the_volume_track_jumps_the_thumb_there() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var settings = new AppSettings { OfflineMode = true, RadioVolume = 0.2 };
+        var svc = MakeService(new FakePlayer(), settings, tracks: ("b1", "Bambi One", "bimbo"));
+        var pill = new RadioPill(svc, () => settings, () => { });
+        var host = new Window { Content = pill, Width = 600, Height = 500 };
+        try
+        {
+            host.Show(); Dispatcher.UIThread.RunJobs();
+            Press(pill._now, host);
+            var until = DateTime.UtcNow.AddMilliseconds(400);
+            while (DateTime.UtcNow < until) { Dispatcher.UIThread.RunJobs(); System.Threading.Thread.Sleep(20); }
+            var slider = pill._volume;
+            Assert.Equal(20, slider.Value, 0);
+            var w = slider.Bounds.Width;
+            Assert.True(w > 50, $"slider width {w}");
+            // 80 % of the way along the thumb's travel (14 px thumb, 7 px in from each end)
+            var x = 7 + (w - 14) * 0.8;
+            var at = global::Avalonia.VisualExtensions.TranslatePoint(slider, new global::Avalonia.Point(x, slider.Bounds.Height / 2), host)!.Value;
+            host.MouseDown(at, MouseButton.Left); host.MouseUp(at, MouseButton.Left); Dispatcher.UIThread.RunJobs();
+            Assert.InRange(slider.Value, 78, 82);
+            Assert.InRange(settings.RadioVolume, 0.78, 0.82);
         }
         finally { host.Close(); svc.Shutdown(); }
     });
+
+    [Fact]
+    public void The_shared_brushes_are_immutable_as_WPF_freezes_them()
+    {
+        // WPF RadioPill.cs Frozen(); a mutable static brush first touched off the UI thread stops every window drawing.
+        var fields = typeof(RadioPill).GetFields(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
+            .Where(f => typeof(global::Avalonia.Media.IBrush).IsAssignableFrom(f.FieldType)).ToList();
+        Assert.True(fields.Count >= 14, "expected the pill's palette, found " + fields.Count);
+        foreach (var f in fields)
+            Assert.IsAssignableFrom<global::Avalonia.Media.IImmutableBrush>(f.GetValue(null));
+    }
 }

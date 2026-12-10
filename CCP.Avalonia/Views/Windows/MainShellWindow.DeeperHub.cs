@@ -35,7 +35,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>WPF ShowStyledDialog(title, msg, Delete, Cancel); tests answer it.</summary>
         internal static Func<Window, string, string, Task<bool>> DeeperConfirm = (owner, title, message) =>
-            MessageDialog.ConfirmAsync(owner, title, message, okText: Loc.Get("btn_delete"), cancelText: Loc.Get("btn_cancel"));
+            StyledConfirmAsync(owner, title, message);
+
+        private static async Task<bool> StyledConfirmAsync(Window owner, string title, string message)
+        {
+            var dialog = new MessageDialog(title, message, showCancel: true, okText: Loc.Get("btn_delete"), cancelText: Loc.Get("btn_cancel"));
+            dialog.UseStyledYesNoOrder();   // ShowStyledDialog: Delete before Cancel, no default button
+            return await dialog.ShowDialogSafe<bool?>(owner) == true;
+        }
 
         private readonly Dictionary<string, DeeperEditorWindow> _deeperOpenEditors = new(StringComparer.OrdinalIgnoreCase);
         private EnhancementPlayerWindow? _deeperPlayer;
@@ -79,8 +86,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void ReloadDeeperLibraryFromDisk()
         {
+            if (_deeperHubClosed || _windowClosed) return;
             if (NamedIfCreated<DeeperTabView>("DeeperTab") is { DataContext: DeeperTabViewModel model } view)
+            {
                 model.ReloadLibrary(probeDurations: view.IsVisible);
+                RefreshDeeperPlayView();
+            }
         }
 
         /// <summary>WPF ApplyDeeperFilterAndSort after a submission record changed: repaint badges.</summary>
@@ -98,7 +109,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex)
             {
                 if (ex is not EnhancementLoadException) Log.Warning(ex, "Failed to open Deeper file");
-                ShowDeeperErrorDialog("Deeper", ex.Message);
+                ShowDeeperErrorDialog("Deeper", ex.Message, MessageIcon.Warning);   // WPF MainWindow.DeeperTab.cs:715,720 OK + Warning
             }
         }
 
@@ -111,9 +122,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             foreach (var dialog in DeeperEditorErrors.ToArray()) dialog.Close();
         }
 
-        private void ShowDeeperErrorDialog(string title, string message)
+        private void ShowDeeperErrorDialog(string title, string message, MessageIcon icon = MessageIcon.None)
         {
-            var dialog = new MessageDialog(title, message, showCancel: false);
+            var dialog = new MessageDialog(title, message, showCancel: false, icon: icon);
             DeeperEditorErrors.Add(dialog);
             dialog.Closed += (_, _) => DeeperEditorErrors.Remove(dialog);
             _ = dialog.ShowDialogSafe<bool?>(this);
@@ -231,7 +242,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         internal void StartDeeperTabTutorial()
         {
-            ShowTab("deeper");
+            ShowDeeperEditorLayout();
             UpdateDeeperWelcomeCardVisibility();
             CoreTutorial.Start("Deeper");
         }

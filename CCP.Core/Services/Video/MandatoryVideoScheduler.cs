@@ -30,6 +30,10 @@ namespace ConditioningControlPanel.Services
         bool IsFloating(bool strict) => false;
         bool TryFloatingTrigger(bool userInitiated) => false;
         bool FloatingRunOpen => false;
+        /// <summary>WPF FloatingSingleWindowReason == null (VideoService.FloatingInstances.cs:226-235): the browser
+        /// engine can take this clip, so a floating run opens at once and may grow to "Most at once" windows.
+        /// False = the LibVLC route: one floating window, after the ordinary pre-roll.</summary>
+        bool FloatingBrowserRoute(string path) => BrowserVideoGate.ShouldUseBrowser(path);
         /// <summary>WPF FloatingLimit (VideoService.FloatingInstances.cs:86): most floating windows at once.</summary>
         int FloatingLimit { get; }
         /// <summary>Floating windows on screen now; the scheduler joins one more while this is under the limit.</summary>
@@ -91,6 +95,8 @@ namespace ConditioningControlPanel.Services
         private readonly Func<IReadOnlyList<string>> _library;
         private readonly Random _random = new();
         private Queue<string> _queue = new();
+        /// <summary>Both dealt queues were filled since the last refresh (WPF: they start empty and RefreshVideosPath clears both).</summary>
+        private bool _queuesDealt;
         private ITimer? _scheduler, _preroll, _bubbleWait, _cascadeDefer;
         private bool _deferIsReplay;   // the held request carries a verdict replay: dropping it must run AfterEnd
         private bool _waitEndsRun;     // the bubble-count wait carries a verdict replay: a failed replay must run AfterEnd
@@ -126,6 +132,12 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>A force stop, including an idle stop after a natural end.</summary>
         public event Action? VideoForceStopped;
+
+        private long _announcedTs;
+
+        /// <summary>Seconds since this clip's pre-roll began (WPF PlayVideo prologue's <c>_startTime = DateTime.Now</c>,
+        /// VideoService.cs:3167, before the 1.3 s pre-roll and the window build): the start of the attention clock.</summary>
+        public double SecondsSincePreRoll => _playing && _announcedTs != 0 ? _time.GetElapsedTime(_announcedTs).TotalSeconds : 0;
 
         /// <summary>The clip <see cref="VideoStarted"/> announced (WPF VideoService.LastVideoPath).</summary>
         public string? LastVideoPath { get; private set; }
@@ -453,8 +465,15 @@ namespace ConditioningControlPanel.Services
             var s = CoreSettings.Current;
             var path = s.StartupVideoPath;
             return Trigger(s.StrictLockEnabled, !string.IsNullOrEmpty(path) && System.IO.File.Exists(path) ? path : null,
-                silentIfEmpty: true, freezeBeforePreroll: !s.AttentionChecksEnabled);
+                silentIfEmpty: true, freezeBeforePreroll: !Video.MandatoryVideoPresentation.AttentionChecksApply(
+                    s.AttentionChecksEnabled, _host.IsFloating(s.StrictLockEnabled)));
         }
+
+        /// <summary>WPF TryStartFloatingRun (VideoService.FloatingInstances.cs:161-174, called at the top of PlayVideo
+        /// :3137): a floating clip the browser engine can take opens its run at once, with no 1.3 s pre-roll.
+        /// Any other clip (full screen, or the LibVLC route's one floating window) waits the pre-roll.</summary>
+        private TimeSpan PreRollFor(bool strict, string playablePath) =>
+            _host.IsFloating(strict) && _host.FloatingBrowserRoute(playablePath) ? TimeSpan.Zero : PreRoll;
 
         /// <summary>WPF VideoService.TryAddFloatingTestVideo (:882): while floating plays, Test adds/replaces without prompting.</summary>
         public bool TryFloatingTestTrigger() =>
@@ -593,15 +612,20 @@ namespace ConditioningControlPanel.Services
             // WPF TriggerVideo :2479-2485 and PlaySpecificVideo :2587: every clip gets the Freeze, not only the
             // startup one, unless attention checks (or, for a picked clip, the bubble-count game) need alert
             // input. Only on a head with a Freeze surface (CoreSubliminal.BambiFreezeProvider).
-            freezeBeforePreroll |= CoreSubliminal.BambiFreezeProvider != null && !CoreSettings.Current.AttentionChecksEnabled &&
-                (specific || !(CoreEngine.BubbleCount?.IsBusy ?? false));
-            IsStrict = strictOverride ?? CoreSettings.Current.StrictLockEnabled;
+            // WPF :2553-2555 and :2663: only checks that will really apply skip it, so a clip that will float (no checks)
+            // still gets its Freeze with attention checks on.
+            var strictPick = strictOverride ?? CoreSettings.Current.StrictLockEnabled;
+            freezeBeforePreroll |= CoreSubliminal.BambiFreezeProvider != null
+                && !Video.MandatoryVideoPresentation.AttentionChecksApply(CoreSettings.Current.AttentionChecksEnabled, _host.IsFloating(strictPick))
+                && (specific || !(CoreEngine.BubbleCount?.IsBusy ?? false));
+            IsStrict = strictPick;
             _playing = true;
             // WPF VideoService.cs:3061,3090: browser-eligible floating runs leave the previous title alone.
             if (!_host.IsFloating(IsStrict) || !BrowserVideoGate.ShouldUseBrowser(playablePath))
                 _completionTitlePath = path;
             _playingChaosToken = chaosToken; _retryChaosToken = 0;
             _retryGeneration++;   // WPF PlayVideo CancelPendingRetry: a new clip retires any pending verdict replay
+            _announcedTs = 0;
             // Begin head preparation as soon as a clip is accepted, before the pre-roll.
             Task Prepare()
             {
@@ -623,6 +647,10 @@ namespace ConditioningControlPanel.Services
             var strict = IsStrict;
             void Announce()
             {
+                // WPF PlayVideo prologue (:3198) and TryStartFloatingRun (FloatingInstances.cs:197): the presence
+                // reads "Watching" from the start of the pre-roll, before the announcement.
+                _announcedTs = _time.GetTimestamp();
+                CoreDiscord.Service?.SetVideoActivity();
                 try { VideoAboutToStart?.Invoke(); }
                 catch (Exception ex) { Log.Debug("VideoAboutToStart handler failed: {Error}", ex.Message); }
             }
@@ -638,7 +666,7 @@ namespace ConditioningControlPanel.Services
                     // WPF PlayVideo prologue (VideoService.cs:3127): the floating rule holds after the freeze too.
                     if (!_host.IsFloating(strict)) CoreFlash.Stop();
                     Announce();
-                    if (ReferenceEquals(mine, _preroll) && _playing) mine!.Change(PreRoll, Timeout.InfiniteTimeSpan);
+                    if (ReferenceEquals(mine, _preroll) && _playing) mine!.Change(PreRollFor(strict, playablePath), Timeout.InfiniteTimeSpan);
                     return;
                 }
                 // Recheck preparation at the end of pre-roll, including settings changes while it ran.
@@ -669,7 +697,6 @@ namespace ConditioningControlPanel.Services
                 if (playbackPath == null) { End(); return; }
                 // WPF StartVideoPlayback: App.Bubbles?.PauseAndClear() until the run ends, except floating (VideoFlashRule.ClearsBubbles)
                 if (!_host.IsFloating(strict)) CoreBubbles.Pause();
-                CoreDiscord.Service?.SetVideoActivity(); // WPF StartVideoPlayback:3133
                 // WPF StartVideoPlayback: presentation can change during the pre-roll.
                 if (!_host.IsFloating(strict) && CoreFlash.IsRunning) CoreFlash.Stop();
                 var generation = _retryGeneration;
@@ -699,7 +726,7 @@ namespace ConditioningControlPanel.Services
             else
             {
                 Announce();
-                if (ReferenceEquals(created, _preroll) && _playing) created.Change(PreRoll, Timeout.InfiniteTimeSpan);
+                if (ReferenceEquals(created, _preroll) && _playing) created.Change(PreRollFor(strict, playablePath), Timeout.InfiniteTimeSpan);
             }
             Log.Information("VideoService: playing {File} (strict={Strict})", Path.GetFileName(path), strict);
             return true;
@@ -897,7 +924,8 @@ namespace ConditioningControlPanel.Services
                 catch (Exception ex) { Log.Warning(ex, "VideoService: close failed"); }
                 if (!heldReplay) return;
             }
-            // Deviation: WPF ForceCleanup leaves the presence on "Watching"; a closed clip is not watched.
+            // Deviation (decisions 2026-12-10-video-forcecleanup-idle-presence): WPF ForceCleanup leaves the presence
+            // on "Watching"; a closed clip is not watched.
             CoreDiscord.Service?.SetIdleActivity();
             if (_running) CoreBubbles.Resume();   // Stop() clears _running first: no resume after an engine stop
         }
@@ -961,14 +989,19 @@ namespace ConditioningControlPanel.Services
         public void RefreshVideosPath()
         {
             _queue = new Queue<string>();
+            _queuesDealt = false;
             PackVideos?.ResetShuffle();
         }
 
         /// <summary>WPF GetNextVideo, local half: a shuffled queue refilled when it runs dry.</summary>
         internal string? PickNext()
         {
-            if (_queue.Count == 0)
+            // WPF GetNextVideo (VideoService.cs:8134-8137) refills only when BOTH dealt queues are empty, and
+            // RefillVideoQueues deals both afresh (:8686-8706): every local and pack clip plays once a cycle.
+            if (!_queuesDealt || (_queue.Count == 0 && (PackVideos?.Left ?? 0) == 0))
             {
+                PackVideos?.ResetShuffle();
+                _queuesDealt = true;
                 var enabled = _library();
                 var settings = CoreSettings.Current;
                 var min = settings.VideoMinDurationSeconds;
@@ -987,14 +1020,16 @@ namespace ConditioningControlPanel.Services
             // WPF GetNextVideo (VideoService.cs:7981-8005): try the ready remote pool first,
             // with the selected source and share; an empty pool falls back to local/pack.
             var s = CoreSettings.Current;
-            var localEmpty = _queue.Count == 0 && (PackVideos?.Count ?? 0) == 0;
+            var packLeft = PackVideos?.Left ?? 0;
+            var localEmpty = _queue.Count == 0 && packLeft == 0;
             KickRemotePrefetch();
             if (RemoteAllowed(s) && VideoSelectionRules.WantsRemote(localEmpty, s.MediaSource, s.RemoteMediaRatio, _random)
                 && TakeRemote() is { } remote) { KickRemotePrefetch(); return remote; }
             // WPF GetNextVideo (VideoService.cs:8015-8049): active pack clips join the local pick,
             // weighted by count; a failed decrypt falls back to the local queue. Pack clips skip the
             // length filter (PackFileEntry carries no duration).
-            if (PackVideos?.TryDraw(_queue.Count, remaining: true) is { } pack) return pack;
+            // A spent pack cycle waits for the joint refill (WPF ShouldDrawPack(local, 0) is false).
+            if (packLeft > 0 && PackVideos?.TryDraw(_queue.Count, remaining: true) is { } pack) return pack;
             return _queue.Count > 0 ? _queue.Dequeue() : null;
         }
 

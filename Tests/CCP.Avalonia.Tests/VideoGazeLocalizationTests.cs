@@ -20,7 +20,7 @@ public class VideoGazeLocalizationTests
         {
             host.Show();
             var row = card.FindControl<Grid>("VideoGazeRow")!;
-            var label = card.FindControl<TextBlock>("VideoGazeLabel")!;
+            var label = card.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>("VideoGazeLabel")!; // 7.4.5 Readable Rows
             foreach (var language in new[] { "en", "fr" })
             {
                 loc.SetLanguage(language);

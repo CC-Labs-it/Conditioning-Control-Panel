@@ -35,7 +35,7 @@
        x:FieldModifier="internal"     ->  dropped; x:Names kept and reached with FindControl
        Typography.NumeralAlignment /
        TextOptions.TextFormattingMode ->  dropped; Avalonia has no attached equivalents
-       FontFamily="Segoe UI"          ->  dropped; the head ships Inter
+       FontFamily="Segoe UI"          -> kept (type faces 2026-12-09: Segoe UI on Windows, CCP Sans elsewhere)
        VirtualizingStackPanel.* /
        VirtualizingPanel.ScrollUnit /
        IsDeferredScrollingEnabled     ->  dropped; Avalonia's ListBox virtualizes in pixel units
@@ -53,7 +53,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:tabs="clr-namespace:ConditioningControlPanel.Avalonia.Views.Tabs"
-             x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.LeaderboardTabView"
+             x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.LeaderboardTabView" FontFamily="Segoe UI"
              mc:Ignorable="d"
              d:DesignHeight="600" d:DesignWidth="1240">
 
@@ -476,7 +476,7 @@
                 <Border Grid.Column="3" CornerRadius="8" Padding="9,5" MinWidth="170" VerticalAlignment="Center" Margin="0,0,10,0"
                         Background="{DynamicResource AccentTintedBgBrush}" BorderBrush="{DynamicResource PanelAccentBrush}" BorderThickness="1">
                     <TextBox x:Name="TxtLeaderboardSearch" FontSize="12"
-                             Watermark="{loc:Str lb_search_placeholder}"
+                             Watermark="{loc:Str lb_search_placeholder}" PlaceholderForeground="{DynamicResource TextDimBrush}"
                              Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0"
                              CaretBrush="{DynamicResource PinkBrush}"
                              Foreground="{DynamicResource TextLightBrush}" VerticalContentAlignment="Center"/>
@@ -635,7 +635,7 @@
                                                    Foreground="{DynamicResource PinkSoftBrush}"/>
                                     </StackPanel>
                                 </Border>
-                                <Button Classes="lbdiscord" Cursor="Hand" Tag="{Binding DiscordId}"
+                                <Button Classes="lbdiscord" Cursor="Hand" Tag="{Binding DiscordId}" Click="BtnLeaderboardDiscord_Click"
                                         ToolTip.Tip="{loc:Str tooltip_send_discord_dm}"
                                         IsVisible="{Binding HasDiscord}">
                                     <Button.Template>
@@ -726,7 +726,8 @@
             <Grid Grid.Row="1">
                 <Border x:Name="LbWellFloor" CornerRadius="10" IsHitTestVisible="False"
                         MaxWidth="{StaticResource LbBlockWidth}" Background="{DynamicResource DepthWellFloorBrush}"/>
-                <ListBox x:Name="LstLeaderboard" Background="Transparent" DoubleTapped="LstLeaderboard_DoubleTapped"
+                <ListBox x:Name="LstLeaderboard" FontFamily="Segoe UI" Background="Transparent" DoubleTapped="LstLeaderboard_DoubleTapped"
+                         AutoScrollToSelectedItem="False"
                          BorderThickness="0" Margin="0,1,0,2" Padding="0"
                          MaxWidth="{StaticResource LbBlockWidth}" HorizontalAlignment="Stretch"
                          FontSize="13"
@@ -862,7 +863,7 @@
                                                     </StackPanel>
                                                 </Border>
                                                 <!-- Discord (keeps the old column's click + tooltip) -->
-                                                <Button Classes="lbdiscord" Cursor="Hand" Tag="{Binding DiscordId}"
+                                                <Button Classes="lbdiscord" Cursor="Hand" Tag="{Binding DiscordId}" Click="BtnLeaderboardDiscord_Click"
                                                         ToolTip.Tip="{loc:Str tooltip_send_discord_dm}"
                                                         IsVisible="{Binding HasDiscord}">
                                                     <Button.Template>
@@ -987,12 +988,20 @@
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <TextBlock x:Name="TxtYouDelta" FontSize="9.5" FontWeight="Bold"
-                               Margin="0,0,5,0" VerticalAlignment="Center"
-                               Foreground="{DynamicResource TextDimBrush}"/>
-                    <TextBlock x:Name="TxtYouRankNumber" FontSize="16" FontWeight="Bold"
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource PinkBrush}"/>
+                    <!-- Each glyph sits on a baked glow layer (TxtYou*Glow) that the jump-to-me flare fades in and
+                         out (WPF puts a DropShadowEffect on the glyph itself; P82: no live Effect under a loop). -->
+                    <Panel Margin="0,0,5,0" VerticalAlignment="Center">
+                        <Image x:Name="TxtYouDeltaGlow" Stretch="None" Opacity="0" IsHitTestVisible="False"/>
+                        <TextBlock x:Name="TxtYouDelta" FontSize="9.5" FontWeight="Bold"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextDimBrush}"/>
+                    </Panel>
+                    <Panel VerticalAlignment="Center">
+                        <Image x:Name="TxtYouRankNumberGlow" Stretch="None" Opacity="0" IsHitTestVisible="False"/>
+                        <TextBlock x:Name="TxtYouRankNumber" FontSize="16" FontWeight="Bold"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource PinkBrush}"/>
+                    </Panel>
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">

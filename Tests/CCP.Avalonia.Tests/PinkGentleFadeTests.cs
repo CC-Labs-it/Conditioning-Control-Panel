@@ -28,11 +28,15 @@ public class PinkGentleFadeTests
         return s;
     }
 
+    // WPF OverlayService.cs:1585 CreatePinkFilterForScreen: the per-screen tint window always fades in under Gentle
+    // Visuals (GentleFadeIn :796), so the window this head shows (headless has no shared stage, so the unified switch
+    // falls back to it) fades whichever renderer is switched on (dbba121d03, pinned by AuditGuardPinsTests).
     [Theory]
     [InlineData(true, false, true)]
-    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
     [InlineData(false, false, false)]
-    public Task TintFadesOnlyOnGentleLegacyPath(bool gentle, bool unified, bool fades) => AvaloniaTestDispatcher.RunAsync(async () =>
+    [InlineData(false, true, false)]
+    public Task TintWindowFadesUnderGentleOnEitherRenderer(bool gentle, bool unified, bool fades) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         var provider = CoreSettings.ServiceProvider;
         var settings = new ConditioningControlPanel.Services.SettingsService();

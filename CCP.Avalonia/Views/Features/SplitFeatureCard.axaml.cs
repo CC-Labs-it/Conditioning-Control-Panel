@@ -57,8 +57,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         private const double SeamFilledThickness = 2.4;
         private const double PeekScrimOpacity = 0.20;
         private const double TitleExpandedScale = 1.35;
-        /// <summary>Half the ring's 3px stroke, so its OUTER edge lands on the card edge.</summary>
-        private const double RingInset = 1.5;
+        /// <summary>Half the ring's 5px stroke, so its OUTER edge lands on the card edge (WPF SplitFeatureCard.xaml.cs:71).</summary>
+        private const double RingInset = 2.5;
         /// <summary>ContentRoot's clip radius (RootBorder 12 minus its 1px border).</summary>
         private const double ContentCornerRadius = 11;
         /// <summary>Resting opacity of a half whose feature is OFF (WPF InactiveHalfOpacity).</summary>
@@ -177,6 +177,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             _activeGlow = this.FindControl<Border>("GlowLayer")!;
             _btnHelpA = this.FindControl<Button>("BtnHelpA")!;
             _btnHelpB = this.FindControl<Button>("BtnHelpB")!;
+            // WPF SplitFeatureCard.xaml.cs:247: the hover nudge, quiet over both "?" buttons and the V2 corners.
+            DashCardTip.Attach(this, () => DashboardDepth, () => new Control?[] { _btnHelpA, _btnHelpB, _cornerA, _cornerB });
             for (int i = 0; i < 2; i++)
             {
                 string side = i == 0 ? "A" : "B";
@@ -199,7 +201,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             _titlePillA.RenderTransform = _titleScaleA;
             _titlePillB.RenderTransform = _titleScaleB;
 
-            _contentRoot.SizeChanged += (_, _) => { UpdateRoundedClip(); RebuildGeometry(); };
+            _contentRoot.SizeChanged += (_, _) =>
+            {
+                UpdateRoundedClip(); RebuildGeometry();
+                CapGrownTitle(_txtTitleA, _halfHover == true);   // WPF OnContentSizeChanged (SplitFeatureCard.xaml.cs:320-323)
+                CapGrownTitle(_txtTitleB, _halfHover == false);
+            };
             PointerEntered += (_, _) => ApplyHover(true);
             PointerExited += (_, _) => { _pressedHalf = null; ApplyHover(false); SetHalfHover(null); RefreshDepth(); };
             PointerMoved += (_, e) =>
@@ -647,10 +654,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         /// localised titles under ClipToBounds with no ellipsis. Cap the width the scale leaves it.</summary>
         private void CapGrownTitle(TextBlock text, bool grown)
         {
+            // WPF SplitFeatureCard.xaml.cs:690-698: a V2 corner pushes the pill in, and a resting name ends in an
+            // ellipsis where the seam would cut it.
             double w = _contentRoot.Bounds.Width;
+            bool halfA = ReferenceEquals(text, _txtTitleA);
+            double corner = (halfA ? _cornerA : _cornerB) != null ? CornerInset - 8 : 0;
             text.MaxWidth = grown && w > 0
-                ? Math.Max(40, (w - TitlePillChrome) / TitleExpandedScale)
-                : double.PositiveInfinity;
+                ? Math.Max(40, (w - TitlePillChrome - corner) / TitleExpandedScale)
+                : RestRoom(halfA);
+        }
+
+        /// <summary>WPF RestRoom (:166-177): the room a resting title has before it meets the seam. The pill sits
+        /// about 27 px in from its edge, and the seam has come that far across by then.</summary>
+        internal double RestRoom(bool halfA)
+        {
+            double w = _contentRoot.Bounds.Width, h = _contentRoot.Bounds.Height;
+            if (w <= 0 || h <= 0) return double.PositiveInfinity;
+            double inset = (halfA ? _cornerA : _cornerB) != null ? CornerInset : 8;
+            return Math.Max(30, w * (1 - 27 / h) - inset - 19);
         }
 
         /// <summary>Drops any in-flight fill back to the resting split, without motion.</summary>

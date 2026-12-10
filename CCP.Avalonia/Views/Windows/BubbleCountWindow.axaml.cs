@@ -522,13 +522,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         // WPF BubbleCountWindow.xaml.cs:1053-1065: latch and snapshot before posting.
+        // WPF OnBrowserFailure (:1070-1079) never stands the engine down: only a dead browser process counts a strike
+        // (:1042-1058, BrowserVideoEngine.IsAvailable :208). Same rule as the mandatory video overlay: a player page
+        // that never loaded is this head's form of WPF's dead environment and stands down; a page that loaded and
+        // then failed leaves the engine to the next clip.
         private void OnBrowserFailure(bool mediaFailure)
         {
             if (!_isPrimary || _closed || _gameCompleted || _videoEnded || _browserFailed) return;
             _browserFailed = true;
             if (_browser?.ProcessFailed == true)
                 BrowserVideoSurface.RecordProcessFailure();
-            else if (!mediaFailure) BrowserVideoSurface.StoodDown = true;
+            else if (!mediaFailure && _browser?.PageLoaded != true) BrowserVideoSurface.StoodDown = true;
             var played = _browser?.Playing == true;
             Dispatcher.UIThread.Post(() =>
             {
@@ -1127,6 +1131,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
         }
 
+        internal static bool ClosedFromOutsideFails(bool primary, bool strict, bool completed, bool cleaningUp) =>
+            primary && strict && !completed && !cleaningUp;
+
         protected override void OnClosed(EventArgs e)
         {
             if (_isPrimary) CreditWatchTime();
@@ -1134,7 +1141,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _closed = true;
             _browser?.Dispose();
             _browser = null;
-            if (_isPrimary && !_gameCompleted && !_isCleaningUp) CloseAllWindows(false);
+            // WPF OnClosed (BubbleCountWindow.xaml.cs:1524-1542) only unregisters: a round whose window was closed from
+            // outside sits until the stuck timeout. Strict mode here keeps the stricter stop and counts it as a wrong
+            // answer ("WRONG! WATCH AGAIN"), so a strict round cannot be escaped by closing its window.
+            if (ClosedFromOutsideFails(_isPrimary, _strictMode, _gameCompleted, _isCleaningUp)) CloseAllWindows(false);
+            // WPF DisposeBrowserSurface on close: the clip stops with its window (here the shared player and the browser
+            // gate too, so no media keeps playing or holds the remix gate while the round waits for its timeout).
+            else if (_isPrimary && !_gameCompleted && !_isCleaningUp) _ = StopPlayer();
             _safetyTimer?.Stop();
             _safetyTimer = null;
             _bubbleSpawnTimer?.Stop();

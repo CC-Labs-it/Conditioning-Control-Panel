@@ -221,6 +221,34 @@ test('expo-ready from the host opens the Expo, and only where it was waited for'
   assert.equal(Ed.edition(), 'full');
 });
 
+test('a desktop host serving the page from loopback may name an http Expo folder on the page\'s OWN origin, nothing else', () => {
+  const page = 'http://127.0.0.1:48213';
+  const base = page + '/ccp.expo/';
+  assert.equal(Ed.expoBaseOk(base, 'desktop', page), true);
+  assert.equal(Ed.expoBaseOk('http://localhost:48213/ccp.expo/', 'desktop', 'http://localhost:48213'), true);
+  for (const [b, o, p] of [
+    [base, 'http://127.0.0.1:9', 'desktop'], [base, '', 'desktop'], [base, undefined, 'desktop'], [base, page, 'web'],
+    ['http://ccp.assets/tc-expo/', 'http://ccp.assets', 'desktop'], ['http://evil.example/x/', 'http://evil.example', 'desktop'],
+    ['http://u:p@127.0.0.1:48213/ccp.expo/', page, 'desktop'], [page + '/ccp.expo', page, 'desktop'],
+  ]) assert.equal(Ed.expoBaseOk(b, p, o), false, `${b} on ${o} (${p})`);
+  const desk = (expo, origin) => Ed.readEdition({ caps: { edition: 'full', platform: 'desktop', expo } }, { hostname: '127.0.0.1', hosted: true, origin });
+  assert.deepEqual(desk({ state: 'ready', base }, page).expo, { state: 'ready', base, mb: null });
+  assert.equal(Ed.expoAllowed(desk({ state: 'ready', base }, page)), true);
+  assert.deepEqual(desk({ state: 'ready', base }, 'http://127.0.0.1:1').expo, { state: 'absent', base: null, mb: null }, 'another port is another origin');
+  assert.equal(Ed.expoHole(desk({ state: 'absent', mb: 131 }, page)), false, 'the desktop is never holed');
+  assert.equal(Ed.transmissionKind(4, desk({ state: 'absent', mb: 131 }, page)), 'fetch');
+  try {
+    Ed.setEdition({ caps: { edition: 'full', platform: 'desktop', expo: { state: 'absent', mb: 131 } } }, { hostname: '127.0.0.1', hosted: true, origin: page });
+    assert.equal(Ed.expoArrived(base, 'http://127.0.0.1:1'), false, 'expo-ready on a foreign origin');
+    assert.equal(Ed.expoArrived(base, page), true);
+    assert.equal(Ed.expoBase(), base);
+  } finally {
+    Ed.setEdition(null, { noPage: true });
+  }
+  const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+  assert.match(main, /setEdition\(init, \{[^}]*\borigin: location\.origin\b[^}]*\}\)/, 'main.js hands the page origin to the switch');
+});
+
 test('Renewal is a full-edition thing, for everyone', () => {
   assert.equal(Ed.renewalAllowed(small), false);
   assert.equal(Ed.renewalAllowed(hosted({ edition: 'small', plan: 'prime' })), false, 'subscribers included');
@@ -303,7 +331,7 @@ test('main.js seals with the edition reading and sends the plan nudge from the n
 
 test('main.js reads the edition once at boot, in front of the seal and the game', () => {
   const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
-  const at = main.indexOf('setEdition(init, { hostname: location.hostname, search: location.search, hosted: bridge.isHosted })');
+  const at = main.indexOf('setEdition(init, { hostname: location.hostname, search: location.search, hosted: bridge.isHosted, origin: location.origin })');
   assert.ok(at > 0, 'the boot hook is there');
   assert.ok(at < main.indexOf('sealedFor(init'), 'before the seal');
   assert.ok(at < main.indexOf('function start(init)'), 'before the game');

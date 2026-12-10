@@ -5,12 +5,12 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
-// live-safety S18: Program.Main must put WEBKIT_DISABLE_DMABUF_RENDERER=1 in the NATIVE environment (libc getenv is what
+// live-safety S18: Program.Main must put WEBKIT_DMABUF_RENDERER_FORCE_SHM=1 in the NATIVE environment (libc getenv is what
 // WebKitGTK and its web process read; .NET keeps its own copy) on NVIDIA, and never over a value the user set.
 // Runs the real Program.Main in a child process so the native setenv never touches this test host.
 public class WebKitEnvStartupTests
 {
-    private static string[] Run(string nvidiaProbe, string? userValue, string? userPulseProp = null)
+    private static string[] Run(string nvidiaProbe, string? userName, string? userValue, string? userPulseProp = null, string? userAtBridge = null)
     {
         var dir = AppContext.BaseDirectory;
         var info = new ProcessStartInfo(Path.GetFullPath(Path.Combine(
@@ -25,9 +25,12 @@ public class WebKitEnvStartupTests
         info.Environment["CCP_USERDATA_DIR"] = Path.Combine(Path.GetTempPath(), "ccp-webkit-env-" + Guid.NewGuid().ToString("N"));
         info.Environment["CCP_NVIDIA_PROBE"] = "/nonexistent " + nvidiaProbe;
         info.Environment.Remove("WEBKIT_DISABLE_DMABUF_RENDERER");
-        if (userValue != null) info.Environment["WEBKIT_DISABLE_DMABUF_RENDERER"] = userValue;
+        info.Environment.Remove("WEBKIT_DMABUF_RENDERER_FORCE_SHM");
+        if (userName != null) info.Environment[userName] = userValue;
         info.Environment.Remove("PULSE_PROP");
         if (userPulseProp != null) info.Environment["PULSE_PROP"] = userPulseProp;
+        info.Environment.Remove("NO_AT_BRIDGE");
+        if (userAtBridge != null) info.Environment["NO_AT_BRIDGE"] = userAtBridge;
         using var proc = Process.Start(info)!;
         var stderr = proc.StandardError.ReadToEndAsync();
         var stdout = proc.StandardOutput.ReadToEnd();
@@ -37,18 +40,21 @@ public class WebKitEnvStartupTests
     }
 
     [Theory]
-    [InlineData(true, null, "=1")]
-    [InlineData(false, null, "unset")]
-    [InlineData(true, "0", "=0")]
-    [InlineData(true, "", "=")]
-    public void StartupSetsTheNativeValueOnlyOnNvidiaAndKeepsTheUsers(bool nvidia, string? user, string expected)
+    // First output line: "<WEBKIT_DISABLE_DMABUF_RENDERER> <WEBKIT_DMABUF_RENDERER_FORCE_SHM>" as libc getenv sees them.
+    [InlineData(true, null, null, "unset =1")]
+    [InlineData(false, null, null, "unset unset")]
+    [InlineData(true, "WEBKIT_DISABLE_DMABUF_RENDERER", "1", "=1 unset")]
+    [InlineData(true, "WEBKIT_DISABLE_DMABUF_RENDERER", "0", "=0 unset")]
+    [InlineData(true, "WEBKIT_DMABUF_RENDERER_FORCE_SHM", "0", "unset =0")]
+    [InlineData(true, "WEBKIT_DMABUF_RENDERER_FORCE_SHM", "", "unset =")]
+    public void StartupSetsTheNativeValueOnlyOnNvidiaAndKeepsTheUsers(bool nvidia, string? userName, string? user, string expected)
     {
         if (!OperatingSystem.IsLinux()) Assert.Skip("WebKitGTK and the libc environment are Linux only.");
         var probe = Path.GetTempFileName();
         try
         {
             if (!nvidia) File.Delete(probe);
-            Assert.Equal(expected, Run(probe, user)[0]);
+            Assert.Equal(expected, Run(probe, userName, user)[0]);
         }
         finally { File.Delete(probe); }
     }
@@ -61,6 +67,51 @@ public class WebKitEnvStartupTests
     public void StartupStopsWirePlumberRestoringWebViewMuteAndKeepsTheUsers(string? user, string expected)
     {
         if (!OperatingSystem.IsLinux()) Assert.Skip("PulseAudio and the libc environment are Linux only.");
-        Assert.Equal(expected, Run("/nonexistent", null, user)[1]);
+        Assert.Equal(expected, Run("/nonexistent", null, null, user)[1]);
+    }
+
+    // GTK's ATK bridge segfaulted the app in spi_register_object_to_path when the a11y bus refused it and a web game opened
+    // (cores 2664541, 2684701): NO_AT_BRIDGE=1 in the native environment, unless the user set a value.
+    [Theory]
+    [InlineData(null, "=1")]
+    [InlineData("0", "=0")]
+    public void StartupDisablesTheAtkBridgeUnlessTheUserSetIt(string? user, string expected)
+    {
+        if (!OperatingSystem.IsLinux()) Assert.Skip("GTK's ATK bridge and the libc environment are Linux only.");
+        Assert.Equal(expected, Run("/nonexistent", null, null, userAtBridge: user)[2]);
+    }
+
+    // Even when ApplyWebKitEnv touches no .NET env vars (PULSE_PROP already user-set, non-NVIDIA probe),
+    // libc-only NO_AT_BRIDGE=1 must not leak into .NET's Process.Start environment.
+    [Fact]
+    public void StartupKeepsNoAtBridgeOutOfDotNetChildEnvironmentWhenApplyWebKitEnvIsANoOp()
+    {
+        if (!OperatingSystem.IsLinux()) Assert.Skip("GTK's ATK bridge and the libc environment are Linux only.");
+        var lines = Run("/nonexistent", userName: null, userValue: null, userPulseProp: "media.role=game", userAtBridge: null);
+        Assert.Equal("=1", lines[2]);
+        Assert.Equal("unset", lines[3]);
+        Assert.Equal("unset", lines[4]);
+        Assert.Equal("unset", lines[5]);
+    }
+
+    // #6454 review: a browser opened through xdg-open inherits .NET's environment copy, and with our PULSE_PROP in it
+    // WirePlumber would ignore the volume or mute the user saved for that browser.
+    [Theory]
+    [InlineData(false, null, "=state.restore-props=false", "unset")]
+    [InlineData(true, null, "=state.restore-props=false", "unset")]
+    [InlineData(false, "media.role=game", "=media.role=game", "=media.role=game")]
+    [InlineData(true, "media.role=game", "=media.role=game", "=media.role=game")]
+    public void PulsePropStaysOutOfLaunchedProgramsUnlessTheUserSetIt(bool nvidia, string? user, string native, string child)
+    {
+        if (!OperatingSystem.IsLinux()) Assert.Skip("PulseAudio and the libc environment are Linux only.");
+        var probe = Path.GetTempFileName();
+        try
+        {
+            if (!nvidia) File.Delete(probe);
+            var lines = Run(probe, null, null, user);
+            Assert.Equal(nvidia ? "unset =1" : "unset unset", lines[0]);
+            Assert.Equal(new[] { native, child }, new[] { lines[1], lines[6] });
+        }
+        finally { File.Delete(probe); }
     }
 }

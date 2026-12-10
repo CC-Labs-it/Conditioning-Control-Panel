@@ -161,12 +161,12 @@ public sealed class FlashPopTests
             CoreHaptics.Service = haptics;
             FlashOverlay.Present = (_, _, _) => true;
             var screen = new Window().Screens.All[0];
-            Assert.True(FlashOverlay.Show(new global::Avalonia.Media.Imaging.Bitmap(global::Avalonia.Platform.AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/features/flash.png"))),
+            Assert.True(FlashOverlay.Show(new global::Avalonia.Media.Imaging.Bitmap(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open("features/flash.png")),
                 new PixelRect(100, 100, 200, 200), "shown.png", screen, 1, TimeSpan.Zero,
                 TimeSpan.FromSeconds(6), false, false, 0));
             Assert.Single(posted, p => p.StartsWith("Flash", StringComparison.Ordinal));
             FlashOverlay.Present = (_, _, _) => false;
-            Assert.False(FlashOverlay.Show(new global::Avalonia.Media.Imaging.Bitmap(global::Avalonia.Platform.AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/features/flash.png"))),
+            Assert.False(FlashOverlay.Show(new global::Avalonia.Media.Imaging.Bitmap(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open("features/flash.png")),
                 new PixelRect(100, 100, 200, 200), "refused.png", screen, 1, TimeSpan.Zero,
                 TimeSpan.FromSeconds(6), false, false, 0));
             Assert.Single(posted, p => p.StartsWith("Flash", StringComparison.Ordinal));
@@ -336,6 +336,27 @@ public sealed class FlashPopTests
         s.FlashClickable = false;
         Assert.Equal(TimeSpan.FromSeconds(6), FlashOverlay.Lifetime(s, ambient: true, durationMs: null));
         Assert.Equal(s.HydraLimit, FlashOverlay.Cap(s, ambient: true));
+    }
+
+    /// <summary>WPF ResolveFlashCap (FlashService.cs:75-76) at the scheduler (:706) and the spawn (:1711): classic
+    /// per-flash windows (unified renderer and solid mode off) hold at 10, stay or not; a shared host holds at 30,
+    /// or 40 while flashes stay; the player's Max on screen sits under the cap unless the flash stays.</summary>
+    [Fact]
+    public void Classic_flash_windows_hold_at_ten_and_a_shared_host_at_thirty()
+    {
+        var s = new AppSettings { FlashClickable = true, FlashStayUntilPopped = true, HydraLimit = 20,
+            UnifiedOverlayHost = false, FlashSolidMode = false };
+        Assert.Equal(10, FlashOverlay.Cap(s, ambient: true));      // stays, on classic windows: no 40
+        s.FlashStayUntilPopped = false;
+        Assert.Equal(10, FlashOverlay.Cap(s, ambient: true));      // Max on screen 20 sits over the mode cap
+        s.HydraLimit = 4;
+        Assert.Equal(4, FlashOverlay.Cap(s, ambient: true));
+        s.HydraLimit = 20; s.FlashSolidMode = true;
+        Assert.Equal(20, FlashOverlay.Cap(s, ambient: true));      // solid host: 30, under the player's 20
+        s.FlashStayUntilPopped = true;
+        Assert.Equal(20, FlashOverlay.Cap(s, ambient: true));      // the solid host is click-through, so nothing stays
+        s.UnifiedOverlayHost = true;
+        Assert.Equal(40, FlashOverlay.Cap(s, ambient: true));
     }
 
     [Fact]

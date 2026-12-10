@@ -30,6 +30,8 @@ public partial class LauncherWindow
         public Image Art = null!;
         public readonly ScaleTransform Scale = new(1, 1);
         public bool Outward;
+        /// <summary>WPF Backdrop.cs:113 `outward`: the tile's own first direction, which every resume heads for again.</summary>
+        public bool Home;
         public double From = 1, To, T, Duration, ApplyIn;
     }
     private readonly List<ArtDrift> _artDrifts = new();
@@ -176,14 +178,30 @@ public partial class LauncherWindow
     internal void DecorateArt(Image art)
     {
         _artDrifts.RemoveAll(d => d.Art.Parent == null || !GamesGrid.IsVisualAncestorOf(d.Art));
-        var d = new ArtDrift { Art = art, Outward = (_artSeed++ & 1) == 0 };
+        bool outward = (_artSeed++ & 1) == 0;
+        var d = new ArtDrift { Art = art, Outward = outward, Home = outward };
         art.RenderTransformOrigin = RelativePoint.Center;
         art.RenderTransform = d.Scale;
         NextArtLeg(d);
         _artDrifts.Add(d);
         // Register before HoverPop: the drift pauses before its rig wraps our scale.
-        art.PointerExited += (_, _) => NextArtLeg(d);
+        art.PointerExited += (_, _) => ResumeArtLeg(d);
         HoverPop.SetIsEnabled(art, true);
+    }
+
+    /// <summary>WPF ResumeKenBurns (Backdrop.cs:299-321): a resume after a hover or a park heads for the tile's own
+    /// first target again (the other end when already there), over 14 s scaled by the distance.</summary>
+    private static void ResumeArtLeg(ArtDrift d)
+    {
+        d.Outward = d.Home;
+        NextArtLeg(d);
+    }
+
+    /// <summary>WPF UnparkFx -> StartKenBurns (Backdrop.cs:283-295): every drift not under the pointer resumes.</summary>
+    private void ResumeArtDrifts()
+    {
+        foreach (var d in _artDrifts)
+            if (!d.Art.IsPointerOver) ResumeArtLeg(d);
     }
 
     private static void NextArtLeg(ArtDrift d)

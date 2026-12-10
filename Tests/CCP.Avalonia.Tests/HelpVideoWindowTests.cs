@@ -107,6 +107,21 @@ public sealed class HelpVideoWindowTests
         finally { win.Close(); }
     });
 
+    /// <summary>WPF HelpVideoWindow.xaml:113-129: the full-tutorial button has no Style, so it keeps the stock
+    /// Aero2 template (square, the blue plate on hover) under its pink brushes.</summary>
+    [Fact]
+    public Task FullTutorialButtonKeepsWpfsStockAero2Template() => Run(() =>
+    {
+        var win = new HelpVideoWindow();
+        try
+        {
+            var button = win.FindControl<Button>("BtnFullTutorial")!;
+            Assert.Same(Application.Current!.FindResource("Aero2Button"), button.Theme);
+            Assert.True(button.IsVisible);
+        }
+        finally { win.Close(); }
+    });
+
     [Fact]
     public Task TopicWithoutLoopKeepsTheCaptionFallback() => Run(() =>
     {

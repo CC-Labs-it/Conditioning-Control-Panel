@@ -115,6 +115,96 @@ public sealed class MediaHistoryWindowTests
         return Task.CompletedTask;
     });
 
+    /// <summary>Lane s10 item 4, WPF MediaHistoryWindow.xaml.cs:186-354 (ShowPreview with RemoteMediaCache.IsCached,
+    /// ShowRemotePreview fetch false): an online still the device still holds previews at once, from that copy, with no
+    /// fetch and whatever the consent (it reads only what is already here); a copy dropped since the pick (24 h, the
+    /// Scrolller off switch, a purge) is the streamed-only card; a held copy that cannot be read is "no preview".</summary>
+    [Fact]
+    public Task MediaLog_previews_an_online_still_from_the_device_cache_without_a_fetch() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<App>()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var dir = Directory.CreateTempSubdirectory("ccp-mhw-cache-").FullName;
+        var png = Path.Combine(dir, "held.png");
+        using (var rt = new RenderTargetBitmap(new PixelSize(8, 8))) rt.Save(png);
+        var junk = Path.Combine(dir, "junk.jpg");
+        File.WriteAllBytes(junk, new byte[] { 1, 2, 3 });
+        const string held = "https://images.scrolller.com/held.jpg", unreadable = "https://images.scrolller.com/junk.jpg";
+        var history = new MediaHistoryService(Path.Combine(dir, "media_history.json"));
+        var s = ConditioningControlPanel.CoreSettings.Current;
+        var (before, source, consent) = (App.MediaHistory, s.MediaSource, s.RemoteMediaConsented);
+        var (fetch, cached, file) = (MediaHistoryWindow.FetchRemote, MediaHistoryWindow.RemoteCached, MediaHistoryWindow.RemoteCachedFile);
+        var store = new System.Collections.Generic.Dictionary<string, string> { [held] = png, [unreadable] = junk };
+        MediaHistoryWindow? w = null;
+        try
+        {
+            MediaHistoryWindow.FetchRemote = (u, _) => throw new Xunit.Sdk.XunitException("a row click fetched " + u);
+            MediaHistoryWindow.RemoteCached = u => store.ContainsKey(u);
+            MediaHistoryWindow.RemoteCachedFile = u => store.TryGetValue(u, out var f) ? f : null;
+            App.MediaHistory = history;
+            history.RecordImages(new[] { unreadable });
+            history.RecordImages(new[] { held });
+            (s.MediaSource, s.RemoteMediaConsented) = ("mixed", false);
+
+            w = new MediaHistoryWindow();
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            var list = w.FindControl<ListBox>("MediaList")!;
+            bool Shown(string name) => w.FindControl<Control>(name)!.IsVisible;
+            string Missing() => w.FindControl<TextBlock>("PreviewMissing")!.Text ?? "";
+            void Settle(System.Func<bool> done)
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                while (!done() && sw.Elapsed < System.TimeSpan.FromSeconds(10)) Dispatcher.UIThread.RunJobs();
+            }
+
+            list.SelectedIndex = 0;                                          // held: drawn at once, no consent needed, no fetch
+            Settle(() => Shown("PreviewImage"));
+            Assert.True(Shown("PreviewImage"));
+            Assert.NotNull(w.FindControl<Image>("PreviewImage")!.Source);
+            Assert.False(Shown("PreviewMissing"));
+            Assert.False(Shown("BtnPreviewLoad"));
+            Assert.True(Shown("BtnPreviewCopyLink"));                        // still an online row: link, never a folder
+            Assert.False(Shown("BtnPreviewOpenFolder"));
+            Assert.True(w.Credit.Shown);                                     // "via Scrolller"
+
+            list.SelectedIndex = 1;                                          // held, but not readable
+            Settle(() => Shown("PreviewMissing"));
+            Assert.Equal(Loc.Get("label_no_preview"), Missing());
+            Assert.False(Shown("BtnPreviewLoad"));                           // no consent: no fetch button even then
+
+            store.Remove(held);                                              // expired or switched off since: streamed only
+            list.SelectedIndex = 1;
+            Settle(() => Shown("PreviewMissing"));
+            list.SelectedIndex = 0;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(Shown("PreviewImage"));
+            Assert.Equal(Loc.Get("label_media_streamed_only"), Missing());
+
+            // Picked while held, dropped before the draw: the re-ask finds nothing and it is the streamed-only card.
+            MediaHistoryWindow.RemoteCached = _ => true;
+            s.RemoteMediaConsented = true;
+            list.SelectedIndex = 1;
+            Settle(() => Missing() == Loc.Get("label_no_preview"));
+            list.SelectedIndex = 0;
+            Settle(() => Shown("PreviewMissing"));
+            Assert.Equal(Loc.Get("label_media_streamed_only"), Missing());
+            Assert.True(Shown("BtnPreviewLoad"));                            // the retry, now that consent allows one
+        }
+        finally
+        {
+            w?.Close();
+            (MediaHistoryWindow.FetchRemote, MediaHistoryWindow.RemoteCached, MediaHistoryWindow.RemoteCachedFile) = (fetch, cached, file);
+            (App.MediaHistory, s.MediaSource, s.RemoteMediaConsented) = (before, source, consent);
+            history.Dispose();
+            Dispatcher.UIThread.RunJobs();
+            Directory.Delete(dir, true);
+        }
+        return Task.CompletedTask;
+    });
+
     /// <summary>WPF ExplorerLauncher (the file selected; its folder when gone or when the desktop cannot
     /// select) and WPF Load preview (only with remote-media consent, only stills, retry after a failed draw).</summary>
     [Fact]
@@ -138,6 +228,7 @@ public sealed class MediaHistoryWindowTests
         MediaHistoryWindow? w = null;
         try
         {
+            MediaHistoryRemoteMemo.Clear();
             ExternalOpener.Shell = t => { opened.Add(t); return true; };
             ExternalOpener.SelectInFileManager = p => { selected.Add(p); return selects; };
             MediaHistoryWindow.FetchRemote = (_, _) => Task.FromResult(served);
@@ -184,6 +275,11 @@ public sealed class MediaHistoryWindowTests
             Assert.True(Shown("BtnPreviewLoad"));
             Assert.Equal(Loc.Get("label_media_streamed_only"), Missing());
 
+            served = null;                                                   // the fetch came back empty (WPF :311-336: no stream, no decode)
+            Press();
+            Assert.Equal(Loc.Get("label_no_preview"), Missing());
+            Assert.True(Shown("BtnPreviewLoad"));
+
             served = new byte[] { 1, 2, 3 };                                  // bytes came, none readable
             Press();
             Assert.Equal(Loc.Get("label_no_preview"), Missing());
@@ -197,6 +293,7 @@ public sealed class MediaHistoryWindowTests
             Assert.False(Shown("BtnPreviewLoad"));
 
             s.RemoteMediaConsented = false;                                  // consent withdrawn: the press is refused too
+            MediaHistoryRemoteMemo.Clear();                                  // (the still the press above kept in memory)
             list.SelectedIndex = 1;
             list.SelectedIndex = 0;
             served = File.ReadAllBytes(png);
@@ -207,7 +304,149 @@ public sealed class MediaHistoryWindowTests
         {
             w?.Close();
             (ExternalOpener.Shell, ExternalOpener.SelectInFileManager, MediaHistoryWindow.FetchRemote) = (shell, select, fetch);
+            MediaHistoryRemoteMemo.Clear();
             (App.MediaHistory, s.MediaSource, s.RemoteMediaConsented) = (before, source, consent);
+            history.Dispose();
+            Dispatcher.UIThread.RunJobs();
+            Directory.Delete(dir, true);
+        }
+    });
+
+    /// <summary>WPF MediaHistoryWindow.xaml.cs:194-197, 305-312 on RemoteMediaCache: a non-Scrolller still that Load preview
+    /// fetched stays in the process's memory (24 h from the download), so a later row click, in a reopened window too,
+    /// draws it with no fetch. A Scrolller still is never kept there: only the device cache holds it (audit c4 items 9-10).</summary>
+    [Fact]
+    public Task MediaLog_keeps_a_loaded_non_Scrolller_still_in_memory_for_later_row_clicks() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<App>()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var dir = Directory.CreateTempSubdirectory("ccp-mhw-memo-").FullName;
+        var png = Path.Combine(dir, "still.png");
+        using (var rt = new RenderTargetBitmap(new PixelSize(8, 8))) rt.Save(png);
+        const string other = "https://cdn.example.com/memo.jpg", scrolller = "https://images.scrolller.com/memo.jpg";
+        var history = new MediaHistoryService(Path.Combine(dir, "media_history.json"));
+        var s = ConditioningControlPanel.CoreSettings.Current;
+        var (before, source, consent) = (App.MediaHistory, s.MediaSource, s.RemoteMediaConsented);
+        var (fetch, cached, file, clock) = (MediaHistoryWindow.FetchRemote, MediaHistoryWindow.RemoteCached, MediaHistoryWindow.RemoteCachedFile, MediaHistoryRemoteMemo.UtcNow);
+        var now = new System.DateTime(2026, 12, 9, 12, 0, 0, System.DateTimeKind.Utc);
+        var fetches = new System.Collections.Generic.List<string>();
+        MediaHistoryWindow? w = null;
+        try
+        {
+            MediaHistoryRemoteMemo.Clear();
+            MediaHistoryRemoteMemo.UtcNow = () => now;
+            MediaHistoryWindow.FetchRemote = (u, _) => { fetches.Add(u); return Task.FromResult<byte[]?>(File.ReadAllBytes(png)); };
+            MediaHistoryWindow.RemoteCached = _ => false;                    // the device cache holds nothing
+            MediaHistoryWindow.RemoteCachedFile = _ => null;
+            App.MediaHistory = history;
+            history.RecordImages(new[] { scrolller });
+            history.RecordImages(new[] { other });
+            (s.MediaSource, s.RemoteMediaConsented) = ("mixed", true);
+
+            bool Shown(string name) => w!.FindControl<Control>(name)!.IsVisible;
+            void Settle(System.Func<bool> done)
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                while (!done() && sw.Elapsed < System.TimeSpan.FromSeconds(10)) Dispatcher.UIThread.RunJobs();
+            }
+            ListBox Open()
+            {
+                w?.Close();
+                w = new MediaHistoryWindow();
+                w.Show();
+                Dispatcher.UIThread.RunJobs();
+                return w.FindControl<ListBox>("MediaList")!;
+            }
+            void Load()
+            {
+                w!.FindControl<Button>("BtnPreviewLoad")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Settle(() => Shown("PreviewImage"));
+            }
+
+            var list = Open();
+            list.SelectedIndex = 0;                                          // the other host: streamed only, then loaded
+            Assert.True(Shown("BtnPreviewLoad"));
+            Load();
+            list.SelectedIndex = 1;                                          // Scrolller: loaded through its own cache
+            Load();
+            Assert.Equal(new[] { other, scrolller }, fetches);
+
+            list = Open();                                                   // a reopened window, clicks only
+            list.SelectedIndex = 0;
+            Settle(() => Shown("PreviewImage"));
+            Assert.True(Shown("PreviewImage"));
+            Assert.False(Shown("BtnPreviewLoad"));
+            list.SelectedIndex = 1;                                          // the Scrolller still was not kept in memory
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(Shown("PreviewImage"));
+            Assert.True(Shown("BtnPreviewLoad"));
+            Assert.Equal(2, fetches.Count);
+
+            now = now.AddHours(24);                                          // a day after the download it is gone
+            list.SelectedIndex = 0;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(Shown("PreviewImage"));
+            Assert.True(Shown("BtnPreviewLoad"));
+        }
+        finally
+        {
+            w?.Close();
+            (MediaHistoryWindow.FetchRemote, MediaHistoryWindow.RemoteCached, MediaHistoryWindow.RemoteCachedFile, MediaHistoryRemoteMemo.UtcNow) = (fetch, cached, file, clock);
+            MediaHistoryRemoteMemo.Clear();
+            (App.MediaHistory, s.MediaSource, s.RemoteMediaConsented) = (before, source, consent);
+            history.Dispose();
+            Dispatcher.UIThread.RunJobs();
+            Directory.Delete(dir, true);
+        }
+        return Task.CompletedTask;
+    });
+
+    /// <summary>WPF MediaHistoryWindow.xaml.cs:512 BrowserLauncher.OpenUrlOrPrompt (Helpers/BrowserLauncher.cs:62-82): with
+    /// no browser to open, the link is copied and a box says so (audit c4 item 11: this head copied silently).</summary>
+    [Fact]
+    public Task MediaLog_open_source_with_no_browser_copies_the_link_and_says_so() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<App>()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var dir = Directory.CreateTempSubdirectory("ccp-mhw-src-").FullName;
+        var history = new MediaHistoryService(Path.Combine(dir, "media_history.json"));
+        var before = App.MediaHistory;
+        var old = (ExternalOpener.Shell, ExternalOpener.IsWindows, ExternalOpener.StartBrowserFallback);
+        var opened = new System.Collections.Generic.List<Window>();
+        using var hook = Window.WindowOpenedEvent.AddClassHandler<Window>((x, _) => opened.Add(x));
+        MediaHistoryWindow? w = null;
+        try
+        {
+            ExternalOpener.Shell = _ => false;
+            ExternalOpener.IsWindows = () => true;
+            ExternalOpener.StartBrowserFallback = _ => false;
+            App.MediaHistory = history;
+            history.RecordImages(new[] { "https://cdn.example.com/src.jpg" });
+            w = new MediaHistoryWindow();
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            w.FindControl<ListBox>("MediaList")!.SelectedIndex = 0;
+            w.FindControl<Button>("BtnPreviewOpenSource")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            while (!opened.OfType<ConditioningControlPanel.Avalonia.Views.Dialogs.MessageDialog>().Any() && sw.Elapsed < System.TimeSpan.FromSeconds(5))
+            {
+                Dispatcher.UIThread.RunJobs();
+                await Task.Delay(10);
+            }
+            var box = Assert.Single(opened.OfType<ConditioningControlPanel.Avalonia.Views.Dialogs.MessageDialog>());
+            Assert.Equal(Loc.Get("title_open_link_in_browser"), box.Title);
+            Assert.Contains("https://cdn.example.com/src.jpg", box.FindControl<TextBlock>("TxtMessage")!.Text);
+        }
+        finally
+        {
+            foreach (var x in opened.ToArray()) x.Close();
+            w?.Close();
+            (ExternalOpener.Shell, ExternalOpener.IsWindows, ExternalOpener.StartBrowserFallback) = old;
+            App.MediaHistory = before;
             history.Dispose();
             Dispatcher.UIThread.RunJobs();
             Directory.Delete(dir, true);
@@ -322,6 +561,62 @@ public sealed class MediaHistoryWindowTests
             list.SelectedIndex = 0;
             list.SelectedItem = null;
             Assert.False(w.Credit.Shown);
+        }
+        finally
+        {
+            w?.Close();
+            App.MediaHistory = before;
+            history.Dispose();
+            Dispatcher.UIThread.RunJobs();
+            Directory.Delete(dir, true);
+        }
+        return Task.CompletedTask;
+    });
+
+    /// <summary>WPF MediaHistoryWindow.xaml:232-237: the source line is a read-only box capped at 54 px that
+    /// scrolls, so a long link that wraps past three lines can still be read to its end and selected.</summary>
+    [Fact]
+    public Task MediaLog_long_source_link_scrolls_inside_its_54px_box() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<App>()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var dir = Directory.CreateTempSubdirectory("ccp-mhw-").FullName;
+        var history = new MediaHistoryService(Path.Combine(dir, "media_history.json"));
+        var before = App.MediaHistory;
+        MediaHistoryWindow? w = null;
+        try
+        {
+            App.MediaHistory = history;
+            var url = "https://cdn.example.com/" + string.Concat(Enumerable.Repeat("a-very-long-path-segment/", 24)) + "x.jpg";
+            // Evidence runs only: real pictures from the local kit sit under the link, so the list shows real thumbs.
+            var evidence = System.Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR");
+            var kit = @"C:\tc-ad\pics\2026-11-26\stills";
+            if (!string.IsNullOrEmpty(evidence) && Directory.Exists(kit))
+                history.RecordImages(Directory.GetFiles(kit, "*.jpg").Take(4).ToArray());
+            history.RecordImages(new[] { url });
+            w = new MediaHistoryWindow();
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            w.FindControl<ListBox>("MediaList")!.SelectedIndex = 0;
+            Dispatcher.UIThread.RunJobs();
+            var path = w.FindControl<SelectableTextBlock>("PreviewPath")!;
+            var scroll = Assert.IsType<ScrollViewer>(path.Parent);
+            Assert.Equal(54, scroll.MaxHeight);
+            Assert.Equal(global::Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, scroll.VerticalScrollBarVisibility);
+            Assert.Contains("x.jpg", path.Text);
+            w.UpdateLayout();
+            Assert.True(scroll.Bounds.Height <= 54);
+            Assert.True(scroll.Extent.Height > scroll.Viewport.Height);   // the rest of the link is a scroll away
+            if (!string.IsNullOrEmpty(evidence))
+            {
+                Directory.CreateDirectory(evidence);
+                for (int i = 0; i < 20; i++) { Dispatcher.UIThread.RunJobs(); System.Threading.Thread.Sleep(50); }   // thumbs decode
+                HeadlessRendering.RenderLiveTree(w);
+                using var frame = w.CaptureRenderedFrame();
+                frame?.Save(Path.Combine(evidence, "MediaLog-long-link.png"));
+            }
         }
         finally
         {

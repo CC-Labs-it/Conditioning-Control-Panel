@@ -153,7 +153,7 @@ public sealed class ChaosRunHostTests
                 var b = BubbleOverlay.Field.Bubbles.First(x => x.Spec != null && !x.Spec.IsPrism);
                 Assert.Equal(live, b.Spec!.IsLive);
                 Assert.Equal(System.Math.Round(b.Size * (live ? 1.75 : 1.25)), b.HitSize);
-                Assert.Equal(b.Spec.SizePx, b.Size);
+                Assert.Equal(AmbientBubble.SpecSize(b.Spec.SizePx), b.Size);   // WPF BubbleService.cs:3434
                 ChaosRunHost.State!.Config.HitboxScale = 2;
                 BubbleOverlay.Field.Bubbles.Clear();
                 ChaosRunHost.SpawnTick();
@@ -1137,6 +1137,11 @@ public sealed class ChaosRunHostTests
         // Keep the ripple tutorial from occupying the announcer in this scenario.
         ChaosMeta.State.SeenRippleTeach = true;
         var meta = ChaosMeta.State; meta.SeenDefuseTutorial = true; meta.RunsCompleted = 3; meta.LessonsComplete.Add("silk_touch");
+        // RunsCompleted = 3 is rank Tempted, where every spawn tick rolls the unseeded ChaosRunHost.Rng for a
+        // Chaperone (4 %) and a Brittle debut, each of which takes the announcer before the draft's first-sin
+        // line (CI 9 Dec, b36bc020e3: "THE CHAPERONE: its little escort first"). Not #6476: chance on the dice.
+        // Mark those debuts (and Tease / Bound) seen so only the line under test can reach the announcer.
+        (meta.SeenChaperone, meta.SeenBrittle, meta.SeenTease, meta.SeenBound) = (true, true, true, true);
         CoreSettings.Current.ChaosAnnouncerEnabled = true;
         var cfg = Cfg(); cfg.BoonDraftEnabled = true; cfg.AllowCurses = allow; cfg.SinChance = 0;
         ChaosRunHost.StartRun(cfg); var overlay = ChaosRunHost.Overlay!;
@@ -1821,7 +1826,7 @@ public sealed class ChaosRunHostTests
                     .RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
                 Assert.True(ChaosRunHost.IsActive);
-                Assert.Equal(ChaosPlayMode.Story, ChaosRunHost.State!.Config.PlayMode);
+                Assert.Equal(ChaosPlayMode.FreeDesktop, ChaosRunHost.State!.Config.PlayMode);   // WPF ChaosModeService.cs:316-318: Story ships off
                 Assert.False(ChaosRunHost.State.Config.ScriptedFirstRun);
                 Assert.False(ChaosRunHost.State.Config.BoonDraftEnabled);
 
@@ -1868,7 +1873,7 @@ public sealed class ChaosRunHostTests
             void Detonate()
             {
                 var b = BubbleOverlay.SpawnChaos(Live());
-                for (int i = 0; i < 10; i++) BubbleOverlay.Field.Step();   // 10 x 32 ms burns the fuse
+                for (int i = 0; i < 13; i++) BubbleOverlay.Field.Step();   // 13 x 32 x 0.8 ms (WPF ts) burns the fuse
                 Assert.True(b.Popping);
             }
             (int Gold, bool SilkAfterLoop1, int Detonated, long Popup) Run(bool detonate)
@@ -2012,10 +2017,11 @@ public sealed class ChaosRunHostTests
         });
     }
 
+    // Misses the Echo and the Chaperone rolls (WPF ChaosModeService.cs:1244, :1264), then hits everything.
     private sealed class ChaperoneMissDice : Random
     {
-        private bool _rolled;
-        public override double NextDouble() { if (_rolled) return 0; _rolled = true; return 0.99; }
+        private int _rolled;
+        public override double NextDouble() => _rolled++ < 2 ? 0.99 : 0;
         public override int Next(int minValue, int maxValue) => minValue;
     }
     private sealed class TeaseDice : Random
@@ -2054,7 +2060,7 @@ public sealed class ChaosRunHostTests
         Assert.False(ChaosRunHost.TrySpawnTease(cfg, 0.5));
         ChaosMeta.State.RunsCompleted = 10; cfg.ScriptedFirstRun = true;
         Assert.False(ChaosRunHost.TrySpawnTease(cfg, 0.5));
-        // WPF rolls the Chaperone first (ChaosModeService.cs:1264): miss it, then the Tease roll hits.
+        // WPF rolls the Echo, then the Chaperone first (ChaosModeService.cs:1244, :1264): miss both, then the Tease roll hits.
         cfg.ScriptedFirstRun = false; ChaosRunHost.Rng = new ChaperoneMissDice(); ChaosRunHost.SpawnTick();
         Assert.Single(BubbleOverlay.Field.Bubbles, b => b.Spec?.IsTease == true);
         Assert.True(ChaosMeta.State.SeenTease); Assert.Equal("Tease: nicht berühren", ChaosAnnouncerOverlay.Active!.Current!.Text);
@@ -2096,7 +2102,7 @@ public sealed class ChaosRunHostTests
         var other = BubbleOverlay.SpawnChaos(new EffectBubbleSpec { IsTease = true, SizePx = 200 });
         BubbleOverlay.Field.Step();
         Assert.False(BubbleOverlay.ShowsTeaseHint(other));   // learned: retired from live bubbles too
-        Assert.True(b.Popping && b.Deflating);
+        Assert.True(b.Popping && b.Dissolving && !b.Deflating);   // WPF Denied :5015-5019 dissolves
         Assert.Equal((30, "WIDERSTANDEN", 5, 0), (state.Focus, label, ChaosMeta.State.Gold, state.Detonated));
         Assert.True(state.Score > 0);
         if (hint) Assert.Contains("tease", ChaosMeta.State.BubbleHintsLearned);
@@ -2935,6 +2941,7 @@ public sealed class ChaosRunHostTests
                 { ["test-mod"] = new() { ["Clip"] = "https://127.0.0.1/video/chaos-takeover" } };
             var cfg = Cfg(); cfg.AmbientMode = false;
             ChaosRunHost.StartRun(cfg); ChaosRunHost.Overlay!.FinishCountdown(); ChaosRunHost.StopTimerForTests();
+            ChaosRunHost.State!.Config.AmbientMode = false;   // Free Desktop softens HT links (WPF :326); this case drives the takeover itself
 
             ChaosRunHost.FirePayloadForDetonation(new EffectBubbleSpec { VariantId = "htlink", Payload = new HtLinkPayload() });
             Assert.Single(navigated);

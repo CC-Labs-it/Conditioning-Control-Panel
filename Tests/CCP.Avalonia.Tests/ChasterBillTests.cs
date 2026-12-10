@@ -297,6 +297,32 @@ public sealed class ChasterBillTests
         await Task.CompletedTask;
     }));
 
+    /// <summary>WPF StatRun is MouseLeftButtonUp (ChasterTabView.xaml:686): a right click leaves the bill alone.</summary>
+    [Fact]
+    public Task ARightClickOnTheRunNumberLeavesTheReceiptShut() => AvaloniaTestDispatcher.RunAsync(() => Run(async (chaster, _) =>
+    {
+        var tab = new ConditioningControlPanel.Avalonia.Views.Tabs.ChasterTabView();
+        var w = new Window { Width = 1200, Height = 900, Content = tab };
+        w.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var host = tab.FindControl<Border>("ReceiptHost")!;
+            var stat = tab.FindControl<Border>("StatRun")!;
+            stat.BringIntoView();
+            Dispatcher.UIThread.RunJobs();
+            var p = stat.TranslatePoint(new Point(stat.Bounds.Width / 2, stat.Bounds.Height / 2), w)!.Value;
+            w.MouseDown(p, MouseButton.Right);
+            w.MouseUp(p, MouseButton.Right);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(host.IsVisible);
+            Click(w, stat);
+            Assert.True(host.IsVisible);
+        }
+        finally { w.Close(); }
+        await Task.CompletedTask;
+    }));
+
     [Fact]
     public Task LeashCutRefreshesBalanceRunAndOpenReceipt() => AvaloniaTestDispatcher.RunAsync(() => Run(async (chaster, _) =>
     {
@@ -353,7 +379,8 @@ public sealed class ChasterBillTests
             tab.ToggleBill();
             Assert.True(host.IsVisible);
             Assert.Equal(0, host.Height);
-            var measured = host.DesiredSize.Height;
+            // DesiredSize carries the host's 14 px bottom margin (WPF ChasterTabView.xaml:700); Bounds and the print do not.
+            var measured = host.DesiredSize.Height - host.Margin.Top - host.Margin.Bottom;
             Assert.True(measured > 0);
             // The print runs on Avalonia's animation clock, which only advances when the UI thread is free:
             // a loaded CI runner can go 120 ms with no tick (Bounds still 0). Wait on the state, not a stopwatch.

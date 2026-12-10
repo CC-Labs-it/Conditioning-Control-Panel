@@ -97,19 +97,28 @@ public sealed class AuthRecoveryTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task BackupAndRestoreRecoverWithoutRetry(bool upload)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task BackupAndRestoreRecoverWithoutRetry(bool upload, bool windows)
     {
-        if (upload) _http.Answers.Enqueue((HttpStatusCode.OK, "{\"backup\":null}"));
-        _http.Answers.Enqueue((HttpStatusCode.Unauthorized, "{}"));
-        _http.Answers.Enqueue((HttpStatusCode.OK, "{\"auth_token\":\"fresh\"}"));
-        var client = new CloudSettingsBackup(_http);
-        if (upload) Assert.False(await client.BackupAsync(_settings));
-        else Assert.Null(await client.DownloadAsync(_settings));
-        Assert.Equal("fresh", _settings.AuthToken);
-        Assert.Equal(upload ? 3 : 2, _http.Calls.Count);
-        Assert.Equal("/v2/auth/restore-session", _http.Calls.Last().Path);
+        // Linux reads the slot before an upload (its paths ride along); Windows uploads as WPF does, nothing read first.
+        var oldOs = CloudSettingsBackup.OnWindows;
+        CloudSettingsBackup.OnWindows = () => windows;
+        try
+        {
+            bool slotFirst = upload && !windows;
+            if (slotFirst) _http.Answers.Enqueue((HttpStatusCode.OK, "{\"backup\":null}"));
+            _http.Answers.Enqueue((HttpStatusCode.Unauthorized, "{}"));
+            _http.Answers.Enqueue((HttpStatusCode.OK, "{\"auth_token\":\"fresh\"}"));
+            var client = new CloudSettingsBackup(_http);
+            if (upload) Assert.False(await client.BackupAsync(_settings));
+            else Assert.Null(await client.DownloadAsync(_settings));
+            Assert.Equal("fresh", _settings.AuthToken);
+            Assert.Equal(slotFirst ? 3 : 2, _http.Calls.Count);
+            Assert.Equal("/v2/auth/restore-session", _http.Calls.Last().Path);
+        }
+        finally { CloudSettingsBackup.OnWindows = oldOs; }
     }
 
     [Fact]

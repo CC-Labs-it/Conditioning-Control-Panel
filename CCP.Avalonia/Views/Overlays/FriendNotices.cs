@@ -50,7 +50,32 @@ internal sealed class FriendNotices : Window
     private long _enterStarted;
     /// <summary>WPF FriendNotices.cs:174: 140 ms; Gentle visuals only lengthen it.</summary>
     internal static double DismissFadeMs => GentleVisuals.FadeMs(140);
-    internal FriendNotices() {
+    private static readonly IBrush LilacBar = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromArgb(0xCC, 0xB9, 0x9C, 0xFF));
+    private static readonly IBrush PinkBar = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromArgb(0xCC, 0xFF, 0x5F, 0xB4));
+    internal static readonly BoxShadows CardShadow = BoxShadows.Parse("0 5 18 0 #80000000");
+    /// <summary>WPF FriendNotices.cs:348: the time bar is lilac, pink only for a pink poke, both at 0xCC.</summary>
+    internal static IBrush BarBrush(NoticeKind kind, bool pink) => kind == NoticeKind.Poke && pink ? PinkBar : LilacBar;
+    /// <summary>--render-all (RenderProof): the corner stack with one poke on it, as FriendsLanding.ShowPoke words it
+    /// ("poked you:" and the "hi" preset's word, the Poke back pill), sent forty seconds ago with a third of its six-second
+    /// bar run down, settled (no entrance). The live stack is the private constructor, which Present uses.</summary>
+    internal FriendNotices() : this(live: true)
+    {
+        var at = DateTimeOffset.UtcNow.AddSeconds(-40);
+        var poke = new FriendNotice(NoticeKind.Poke, "sample", "Mira", at, 6000);
+        var (up, _) = Stack.Add(poke);
+        Stack.Tick(2000);
+        _looks[up] = new NoticeLook
+        {
+            Line = Loc.Get("friends_notice_poked"),
+            Word = Loc.Get("friends_poke_hi"),
+            ActionLabel = Loc.Get("friends_notice_poke_back"),
+            Act = _ => { },
+        };
+        Rebuild();
+    }
+    // The live stack: empty until Present hands it a notice. The flag only tells it from the render constructor.
+    private FriendNotices(bool live) {
+        _ = live;
         WindowDecorations = WindowDecorations.None;
         Background = Brushes.Transparent;
         TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
@@ -87,7 +112,7 @@ internal sealed class FriendNotices : Window
     internal static void Present(Window? anchor, FriendNotice notice, NoticeLook look) {
         if (_closing) return;
         try {
-            var w = Current ??= new FriendNotices();
+            var w = Current ??= new FriendNotices(live: true);
             w._anchor = anchor ?? w._anchor;
             var (up, folded) = w.Stack.Add(notice);
             foreach (var evicted in w.Stack.TakeEvicted()) w.Leave(evicted, false, true);
@@ -204,17 +229,20 @@ internal sealed class FriendNotices : Window
             words.Children.Add(line);
             if (look.ActionLabel != null && look.Act != null)
             {
-                var act = FriendsDrawer.Pill(look.ActionLabel, FriendsDrawer.Mint, Brushes.Black, "friend-notice-action", hoverBg: FriendsDrawer.Mint);
-                act.Focusable = false;
+                // WPF FriendNotices.cs:327-330, 414-438: a plain mint pill, 102A22 SemiBold Display 12, padding 12,4,
+                // radius 8, left, with no hover change and no lift (its template has neither).
+                var act = NoticePill(new TextBlock { Text = look.ActionLabel, FontFamily = FriendsDrawer.Display, FontSize = 12, FontWeight = FontWeight.SemiBold },
+                    FriendsDrawer.Mint, ActionInk, "friend-notice-action");
+                act.HorizontalAlignment = HorizontalAlignment.Left;
                 act.Margin = new Thickness(0, 7, 0, 0);
                 act.Click += (_, e) => { e.Handled = true; Dismiss(n, true); };
                 words.Children.Add(act);
             }
             Grid.SetColumn(words, 1);
             grid.Children.Add(words);
-            var close = FriendsDrawer.Pill(new IconGlyph { Kind = IconKind.Dismiss, Size = 10 },
-                Brushes.Transparent, FriendsDrawer.Muted, "friend-notice-close");
-            close.Focusable = false;
+            // WPF FriendNotices.cs:343-351: the 9 pt chrome cross, Muted, padding 5, on the same plain pill.
+            var close = NoticePill(new IconGlyph { Kind = IconKind.Dismiss, Size = 9, Foreground = FriendsDrawer.Muted }, Brushes.Transparent, FriendsDrawer.Muted, "friend-notice-close");
+            close.Padding = new Thickness(5);
             close.VerticalAlignment = VerticalAlignment.Top;
             ToolTip.SetTip(close, Loc.Get("friends_notice_close"));
             AutomationProperties.SetName(close, Loc.Get("friends_notice_close"));
@@ -224,13 +252,15 @@ internal sealed class FriendNotices : Window
             var bar = new ScaleTransform(n.Fraction, 1);
             var body = new StackPanel();
             body.Children.Add(grid);
-            body.Children.Add(new Border { Height = 2, Margin = new Thickness(0, 9, 0, 0),
-                Background = FriendsDrawer.Pink, RenderTransform = bar,
+            // WPF :344-352: a 2 px rounded bar, lilac (pink for a pink poke) at 0xCC.
+            body.Children.Add(new Border { Height = 2, Margin = new Thickness(0, 9, 0, 0), CornerRadius = new CornerRadius(1),
+                Background = BarBrush(n.Kind, look.Pink), RenderTransform = bar,
                 RenderTransformOrigin = new RelativePoint(0, 0.5, RelativeUnit.Relative) });
             var card = new Border { Width = 300, Padding = new Thickness(11, 10, 9, 8),
                 Margin = new Thickness(16, 0, 0, 8), Background = new SolidColorBrush(Color.Parse("#F2221641")),
                 BorderBrush = FriendsDrawer.Line2, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
-                Child = body, RenderTransform = new TranslateTransform() };
+                Child = body, RenderTransform = new TranslateTransform(), Cursor = FriendsDrawer.Hand(),
+                BoxShadow = CardShadow };   // WPF :366-379: hand cursor, DropShadow blur 18, depth 5, 0.5
             // WPF card.MouseLeftButtonUp (FriendNotices.cs:386): left button only.
             card.PointerReleased += (_, e) =>
             {
@@ -244,6 +274,7 @@ internal sealed class FriendNotices : Window
         foreach (var card in _fades.Keys) _column.Children.Add(card);
         if (Stack.Hidden > 0) _column.Children.Add(new TextBlock {
             Text = string.Format(Loc.Get("friends_notice_more"), Stack.Hidden), Foreground = FriendsDrawer.Muted,
+            FontFamily = FriendsDrawer.Display, FontSize = 11.5, Margin = new Thickness(0, 0, 6, 0),   // WPF :250-256
             HorizontalAlignment = HorizontalAlignment.Right });
     }
     // WPF FriendNotices.cs:101-108,395-411: a new card fades and slides in; a repeat only nudges.
@@ -273,5 +304,23 @@ internal sealed class FriendNotices : Window
         }
         if (!_enterFolded) _enterCard.Opacity = Math.Min(1, _enterMs / riseMs);
         if (_enterMs >= Math.Max(full ? slideMs : 0, _enterFolded ? 0 : riseMs)) { _enterCard = null; _enterShift = null; }
+    }
+
+    private static readonly IBrush ActionInk = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(0x10, 0x2A, 0x22));
+
+    /// <summary>WPF FriendNotices.Pill (:414-438): a radius 8 face, its background the same at rest, hover and press,
+    /// centred content, a hand, never focusable; no lift.</summary>
+    private static Button NoticePill(Control content, IBrush bg, IBrush fg, string tag)
+    {
+        var b = new Button
+        {
+            Content = content, Background = bg, Foreground = fg, BorderThickness = new Thickness(0), BorderBrush = Brushes.Transparent,
+            CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 4, 12, 4), Tag = tag, Focusable = false,
+            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+            Cursor = new Cursor(StandardCursorType.Hand),
+        };
+        foreach (var state in new[] { "PointerOver", "Pressed" })
+            (b.Resources["ButtonBackground" + state], b.Resources["ButtonForeground" + state], b.Resources["ButtonBorderBrush" + state]) = (bg, fg, Brushes.Transparent);
+        return b;
     }
 }

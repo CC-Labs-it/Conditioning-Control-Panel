@@ -253,11 +253,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             // Drag events
             border.PointerPressed += FeatureIcon_PointerPressed;
+            border.PointerMoved += FeatureIcon_PointerMoved;
+            border.PointerReleased += (_, _) => _featurePress = null;
 
             return border;
         }
 
-        private string GetFeatureDescription(FeatureDefinition feature)
+        internal static string GetFeatureDescription(FeatureDefinition feature)
         {
             return feature.Id switch
             {
@@ -269,7 +271,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 "bouncing_text" => "Displays bouncing text across the screen",
                 "pink_filter" => "Applies a pink color filter overlay",
                 "spiral" => "Shows a hypnotic spiral overlay",
-                "brain_drain" => "Intense visual distortion effect",
+                "brain_drain" => Loc.Get("session_feature_brain_drain_desc"),   // WPF SessionEditorWindow.xaml.cs:229
                 "bubbles" => "Floating interactive bubbles",
                 "lock_cards" => "Interactive lock card challenges",
                 "bubble_count" => "Bubble counting mini-game",
@@ -288,26 +290,42 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private static readonly DataFormat<string> FeatureIdFormat =
             DataFormat.CreateStringApplicationFormat("FeatureId");
 
-        /// <summary>
-        /// WPF armed a flag here and called DoDragDrop from MouseMove. Avalonia 12's
-        /// <c>DoDragDropAsync</c> only accepts <see cref="PointerPressedEventArgs"/>, so the drag
-        /// starts on press and the flag plus the move handler are gone.
-        /// </summary>
-        private async void FeatureIcon_PointerPressed(object? sender, PointerPressedEventArgs e)
-        {
-            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        /// <summary>The armed press (WPF's <c>_isDragging</c>): Avalonia 12's <c>DoDragDropAsync</c> takes the
+        /// press's <see cref="PointerPressedEventArgs"/>, so it is kept until the pointer moves.</summary>
+        private PointerPressedEventArgs? _featurePress;
 
-            var featureId = (sender as Border)?.Tag as string;
-            if (featureId == null) return;
+        /// <summary>Test seam: the drag itself.</summary>
+        internal Func<PointerPressedEventArgs, IDataTransfer, DragDropEffects, System.Threading.Tasks.Task<DragDropEffects>> FeatureDrag =
+            DragDrop.DoDragDropAsync;
+
+        /// <summary>WPF FeatureIcon_MouseLeftButtonDown (SessionEditorWindow.xaml.cs:242): arm only; the drag
+        /// starts on the first move with the left button still down, so a plain click on a palette icon drags nothing.</summary>
+        private void FeatureIcon_PointerPressed(object? sender, PointerPressedEventArgs e)
+        {
+            _featurePress = null;
+            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+            _featurePress = e;
+            // Or the press bubbles to Window_PointerPressed and the window manager's move-drag takes the pointer.
+            e.Handled = true;
+        }
+
+        /// <summary>WPF FeatureIcon_MouseMove (:247-264): any move with the left button down starts the copy drag.</summary>
+        private async void FeatureIcon_PointerMoved(object? sender, PointerEventArgs e)
+        {
+            if (_featurePress is not { } press) return;
+            if (e.Pointer != press.Pointer || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            {
+                _featurePress = null;
+                return;
+            }
+            _featurePress = null;   // one drag per press
+            if ((sender as Border)?.Tag is not string featureId) return;
 
             var data = new DataTransfer();
             data.Add(DataTransferItem.Create(FeatureIdFormat, featureId));
-
-            // Before the await, or the press bubbles to Window_PointerPressed and the window
-            // manager's move-drag grabs the pointer out from under the drag-and-drop.
             e.Handled = true;
 
-            try { await DragDrop.DoDragDropAsync(e, data, DragDropEffects.Copy); }
+            try { await FeatureDrag(press, data, DragDropEffects.Copy); }
             catch (Exception ex) { Log.Debug(ex, "session editor: feature drag cancelled"); }
         }
 
@@ -587,9 +605,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         bitmap = new Bitmap(filePath);
                     else
                     {
-                        var uri = new Uri("avares://CCP.Avalonia/" + feature.ImagePath.TrimStart('/'));
-                        if (AssetLoader.Exists(uri))
-                            using (var stream = AssetLoader.Open(uri)) bitmap = new Bitmap(stream);
+                        using var stream = Helpers.ShippedAsset.TryOpen(feature.ImagePath);
+                        if (stream != null) bitmap = new Bitmap(stream);
                     }
 
                     if (bitmap != null)
@@ -1065,7 +1082,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 // Same reason as export: an unhandled throw here would close the editor.
                 Log.Error(ex, "session editor: import failed");
-                Warn("title_import_error", Loc.Get("msg_failed_to_import_session"));
+                Warn("title_import_error", Loc.Get("msg_failed_to_import_session"), MessageIcon.Error);   // WPF OK + Error
             }
         }
 
@@ -1073,14 +1090,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (!_fileService.ValidateSessionFile(path, out var error))
             {
-                Warn("title_import_error", Loc.GetF("msg_invalid_session_file", error));
+                Warn("title_import_error", Loc.GetF("msg_invalid_session_file", error), MessageIcon.Error);   // WPF OK + Error
                 return;
             }
 
             var definition = _fileService.ImportSession(path);
             if (definition == null)
             {
-                Warn("title_import_error", Loc.Get("msg_failed_to_import_session"));
+                Warn("title_import_error", Loc.Get("msg_failed_to_import_session"), MessageIcon.Error);   // WPF OK + Error
                 return;
             }
 
@@ -1102,7 +1119,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             RefreshTimeline();
             RefreshStats();
 
-            _ = MessageDialog.ShowAsync(this, Loc.Get("title_import_successful"), Loc.GetF("msg_imported_session", _session.Name));
+            _ = MessageDialog.ShowAsync(this, Loc.Get("title_import_successful"), Loc.GetF("msg_imported_session", _session.Name), MessageIcon.Information);
         }
 
         private async void BtnExport_Click()
@@ -1133,7 +1150,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _ = MessageDialog.ShowAsync(this, Loc.Get("title_export_failed"), ex.Message);
                 return;
             }
-            _ = MessageDialog.ShowAsync(this, Loc.Get("title_export_successful"), Loc.GetF("msg_session_exported_to", path));
+            _ = MessageDialog.ShowAsync(this, Loc.Get("title_export_successful"), Loc.GetF("msg_session_exported_to", path), MessageIcon.Information);
         }
 
         private void BtnCancel_Click()
@@ -1160,16 +1177,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         #endregion
 
-        /// <summary>WPF's <c>MessageBox.Show(..., MessageBoxImage.Warning)</c>: this head's
+        /// <summary>WPF's <c>MessageBox.Show(..., MessageBoxImage.Warning)</c> (Error for the import failures): this head's
         /// <see cref="MessageDialog"/>, owned by this window. Both call sites are notices the code
         /// returns straight after, so nothing reads the answer and the dialog is not awaited -
         /// which keeps both handlers synchronous. The log line stays: it is what a headless run
         /// sees, and the dialog is a no-op before this window is shown.</summary>
-        private void Warn(string titleKey, string message)
+        private void Warn(string titleKey, string message, MessageIcon icon = MessageIcon.Warning)
         {
             var title = Loc.Get(titleKey);
             Log.Warning("session editor [{Title}]: {Message}", title, message);
-            _ = MessageDialog.ShowAsync(this, title, message);
+            _ = MessageDialog.ShowAsync(this, title, message, icon);
         }
 
         private IBrush? Res(string key) => this.TryFindResource(key, out var v) ? v as IBrush : null;

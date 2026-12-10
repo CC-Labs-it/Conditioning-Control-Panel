@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using Serilog;
 
 namespace ConditioningControlPanel.Services.Chaos;
@@ -8,8 +9,9 @@ namespace ConditioningControlPanel.Services.Chaos;
 /// The loop and run-end judgments of WPF <c>ChaosLessonHooks</c> (silk_touch, popup_notification,
 /// extreme_tier), shared by both heads. WPF ChaosLessonHooks delegates here and keeps its
 /// head-only trackers (cursor, channel hold, screen-busy); Avalonia ChaosRunHost calls it
-/// directly. The treat-pop trackers (vibe_popping, chain_reaction, the_pull) are used by the Avalonia
-/// head only; WPF keeps its own copy. Every entry point swallows its own exceptions: lesson glue must never hurt a run.
+/// directly. The treat-pop and screen-busy trackers (vibe_popping, chain_reaction, the_pull,
+/// blindfold) are used by the Avalonia head only; WPF keeps its own copy. Every entry point
+/// swallows its own exceptions: lesson glue must never hurt a run.
 /// </summary>
 public static class ChaosRunLessons
 {
@@ -17,11 +19,12 @@ public static class ChaosRunLessons
     private static int _loopDefuses;  // snap_field: snaps this loop
     private static DateTime? _channelStartUtc;
     private static double _channelFraction;
+    private static long _busyUntilTicks; // blindfold: recent-payload window (ticks from the caller's clock)
     private static readonly Queue<DateTime> _vibePops = new();                      // vibe_popping window
     private static readonly List<(double X, double Y, DateTime T)> _bursts = new();  // chain_reaction
     private static (double X, double Y, DateTime T)? _cursorSample, _cursorSamplePrev; // the_pull
 
-    // WPF ChaosLessonHooks.cs:20-34 tunables (physical px, seconds).
+    // WPF ChaosLessonHooks.cs:20-48 tunables (physical px, seconds).
     private const double VIBE_WINDOW_SEC = 5.0;
     private const double CHAIN_BURST_LIFETIME_SEC = 0.40;
     private const double CHAIN_OVERLAP_RADIUS_PX = 170;
@@ -29,6 +32,13 @@ public static class ChaosRunLessons
     private const double PULL_REST_MAX_PX = 3.0;
     private const double PULL_SAMPLE_MIN_AGE_SEC = 0.15;
     private const double PULL_SAMPLE_MAX_AGE_SEC = 0.60;
+    private const double BUSY_FLASH_SEC = 1.5;
+    private const double BUSY_SUBLIMINAL_SEC = 1.2;
+    private const double BUSY_OVERLAY_SEC = 3.0;
+    private const double BUSY_FREEZE_SEC = 3.0;
+    private const double BUSY_TEXT_SEC = 3.0;
+    private const double BUSY_VIDEO_SEC = 15.0;
+    private const double BUSY_CASCADE_SEC = 8.0;
 
     /// <summary>last_breath: the channel must have STARTED with at most this much fuse left
     /// (the same brink signal "playing with fire" judges - DefuseJudgeFuseSec).</summary>
@@ -38,7 +48,57 @@ public static class ChaosRunLessons
     public static void OnRunStarted()
     {
         _loopDirty = false; _loopDefuses = 0; _channelStartUtc = null; _channelFraction = 0;
+        Volatile.Write(ref _busyUntilTicks, 0);
         _vibePops.Clear(); _bursts.Clear(); _cursorSample = _cursorSamplePrev = null;
+    }
+
+    /// <summary>A treat or detonation payload fired: hold the screen busy for its estimated
+    /// on-screen life, keeping the longest open window (WPF ChaosLessonHooks.cs:40-48, :239-257;
+    /// Audio is not a screen effect).</summary>
+    public static void OnPayloadFired(EffectBubblePayloadKind kind, DateTime now)
+    {
+        try
+        {
+            if (ChaosLessons.IsComplete("blindfold")) return;
+            double sec = kind switch
+            {
+                EffectBubblePayloadKind.Flash => BUSY_FLASH_SEC,
+                EffectBubblePayloadKind.Subliminal => BUSY_SUBLIMINAL_SEC,
+                EffectBubblePayloadKind.Overlay => BUSY_OVERLAY_SEC,
+                EffectBubblePayloadKind.BambiFreeze => BUSY_FREEZE_SEC,
+                EffectBubblePayloadKind.BouncingText => BUSY_TEXT_SEC,
+                EffectBubblePayloadKind.Video => BUSY_VIDEO_SEC,
+                EffectBubblePayloadKind.GifCascade => BUSY_CASCADE_SEC,
+                EffectBubblePayloadKind.HtLink => BUSY_CASCADE_SEC,
+                _ => 0,
+            };
+            if (sec <= 0) return;
+            long addTicks = (long)(sec * TimeSpan.TicksPerSecond);
+            long until = now.Ticks >= DateTime.MaxValue.Ticks - addTicks ? DateTime.MaxValue.Ticks : now.Ticks + addTicks;
+            long prev;
+            do
+            {
+                prev = Volatile.Read(ref _busyUntilTicks);
+                if (until <= prev) return;
+            } while (Interlocked.CompareExchange(ref _busyUntilTicks, until, prev) != prev);
+        }
+        catch (Exception ex) { Log.Debug("ChaosRunLessons.OnPayloadFired: {E}", ex.Message); }
+    }
+
+    /// <summary>Derived screen-busy flag (WPF ChaosLessonHooks.cs:261-265): the recent-payload
+    /// window or a heavy effect the head sees still running.</summary>
+    public static bool IsScreenBusy(DateTime now, bool heavyLive = false) =>
+        now.Ticks < Volatile.Read(ref _busyUntilTicks) || heavyLive;
+
+    /// <summary>A snap while the screen is busy teaches blindfold (WPF ChaosLessonHooks.cs:163, :261-265).</summary>
+    public static void OnDefuseWhileBusy(DateTime now, bool heavyLive)
+    {
+        try
+        {
+            if (!ChaosLessons.IsComplete("blindfold") && IsScreenBusy(now, heavyLive))
+                ChaosLessons.Tick("blindfold");
+        }
+        catch (Exception ex) { Log.Debug("ChaosRunLessons.OnDefuseWhileBusy: {E}", ex.Message); }
     }
 
     /// <summary>An ordinary treat popped at (<paramref name="xPx"/>, <paramref name="yPx"/>) physical px

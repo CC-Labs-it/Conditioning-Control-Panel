@@ -163,6 +163,19 @@ public sealed class LeashAskTests
             Gradient(cut.Background, "#1F3A33", "#172A26");
             Assert.Equal(Color.Parse("#285D4F"), Assert.IsAssignableFrom<ISolidColorBrush>(cut.BorderBrush).Color);
             Assert.Equal(new Thickness(1), cut.BorderThickness);
+            // Lane y46 (z18 note), WPF LeashSnapCard.cs:59-62: the chain is centred in its clip, 6 px either side.
+            var chain = Tagged<Canvas>(snap, "leash-snap-chain");
+            Assert.Equal(new Thickness(6, 0, 6, 0), chain.Margin);
+            Assert.Equal(global::Avalonia.Layout.HorizontalAlignment.Center, chain.HorizontalAlignment);
+            Assert.Equal(global::Avalonia.Layout.VerticalAlignment.Center, chain.VerticalAlignment);
+            if (FriendsDrawerStills.Dir != null)
+            {
+                var sw = new Window { Width = 420, SizeToContent = SizeToContent.Height, Content = snap, Background = new SolidColorBrush(Color.FromRgb(0x14, 0x0C, 0x24)) };
+                sw.Show();
+                Dispatcher.UIThread.RunJobs();
+                FriendsDrawerStills.Save(sw, null, "y46-snap-card.png");
+                sw.Close();
+            }
         });
 
     [Fact]
@@ -181,6 +194,10 @@ public sealed class LeashAskTests
             var card = ask.Card;
             Assert.Equal(new[] { OfferId }, seen); // Seen once, however many surfaces show it.
             Assert.Equal(Loc.GetF("leash_explain_leashed_cut", "F10"), Tagged<Grid>(card, "leash-explain-line:cut").Children.OfType<TextBlock>().Single().Text);
+            // WPF LeashExplainCard.cs:127-128: the bullets carry the drawn eye and scissors glyphs (LeashExplainArt.cs:174-191).
+            Assert.Contains(Tagged<Grid>(card, "leash-explain-line:see").Children, c => (string?)c.Tag == "leash-explain-glyph:eye");
+            Assert.Contains(Tagged<Grid>(card, "leash-explain-line:cut").Children, c => (string?)c.Tag == "leash-explain-glyph:scissors");
+            SaveStill(ask, "leash-ask-explainer-bullets.png");
             Assert.Equal(Loc.Get(LeashLevelGuide.TaglineKey(LeashIntensity.Standard)), Tagged<TextBlock>(card, "leash-guide-tagline").Text);
             Assert.False(Tagged<ScrollViewer>(card, "leash-guide-table").IsVisible);
             LeashGateCardTests.Click(Tagged<Button>(card, "leash-guide-toggle"));
@@ -215,6 +232,16 @@ public sealed class LeashAskTests
             Assert.False(ask.IsVisible);
             Assert.True(CoreSettings.Current.LeashIntroSeenLeashed);
         });
+
+    /// <summary>Lane z25 (row Z18-R): a headless still when CCP_TEST_EVIDENCE_DIR is set, for the eye.</summary>
+    internal static void SaveStill(global::Avalonia.Controls.Window window, string name)
+    {
+        if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is not { Length: > 0 } dir) return;
+        System.IO.Directory.CreateDirectory(dir);
+        HeadlessRendering.RenderLiveTree(window);
+        using var frame = global::Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(window);
+        frame?.Save(System.IO.Path.Combine(dir, name));
+    }
 
     [Fact]
     public void AskHelpOpensTheLeashedExplainer() =>

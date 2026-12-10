@@ -194,6 +194,11 @@ public sealed class WebAssetServer : IDisposable
     public Func<string?> SubAudioRoot { get; init; } = () => ContentLocator.ResolveDirectory("Resources/sub_audio");
     public Func<string?> WordsRoot { get; init; } = () => SubliminalWhisper.WordsRoot();
 
+    /// <summary>WPF ArcademyHostService.cs:296-301 maps the active mod's whisper clips as <c>https://ccp.modaudio/</c>
+    /// (resources/sounds/flashes_audio), so a mod's clip for a phrase beats the bundled one. Same rule as the two above.</summary>
+    public const string ModAudioHost = "ccp.modaudio";
+    public Func<string?> ModAudioRoot { get; init; } = () => Views.Games.GameWindow.ArcademyModAudioRoot();
+
     /// <summary>Translate the shared whisper selector's virtual URL into this server's origin.</summary>
     internal string WhisperUrl(string url)
     {
@@ -385,6 +390,11 @@ public sealed class WebAssetServer : IDisposable
             var bytes = Encoding.UTF8.GetBytes(RainWardrobeHost.CarrierPrelude + File.ReadAllText(path).Replace("https://ccp.rain-assets/", "/ccp.rain-assets/", StringComparison.Ordinal));
             res.ContentLength64 = bytes.Length; if (req.HttpMethod == "GET") res.OutputStream.Write(bytes); return;
         }
+        if (RewriteArcademySpiralScript(path) is { } rewritten)
+        {
+            var bytes = Encoding.UTF8.GetBytes(rewritten);
+            res.ContentLength64 = bytes.Length; if (req.HttpMethod == "GET") res.OutputStream.Write(bytes); return;
+        }
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         long from = 0, to = file.Length - 1;
         // One bytes=a-b / a- / -n range (what a media element asks for to seek, as WebView2's virtual host
@@ -407,6 +417,21 @@ public sealed class WebAssetServer : IDisposable
             res.OutputStream.Write(buf, 0, n);
             left -= n;
         }
+    }
+
+    /// <summary>WPF maps <c>https://ccp.spirals/</c> as a virtual host; Avalonia serves saved Loom GIFs at
+    /// <c>/__spirals__/</c> on this server, so rewrite Arcademy's spiral URL checks without touching vendored web files.</summary>
+    string? RewriteArcademySpiralScript(string path)
+    {
+        var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (string.Equals(path, Path.Combine(_root, "arcademy", "shell", "shell.js"), cmp))
+            return File.ReadAllText(path)
+                .Replace("!/^https:\\/\\/ccp\\.spirals\\//.test(u)", "!/^\\/__spirals__\\/loom_[a-z0-9_-]{1,24}\\.gif$/.test(u)", StringComparison.Ordinal)
+                .Replace("if (/^https:\\/\\//.test(file)) return file;", "if (/^(?:https:\\/\\/|\\/__spirals__\\/)/.test(file)) return file;", StringComparison.Ordinal);
+        if (string.Equals(path, Path.Combine(_root, "arcademy", "games", "instant-recall", "spirals.js"), cmp))
+            return File.ReadAllText(path)
+                .Replace("const LOOM_RE = /^https:\\/\\/ccp\\.spirals\\/loom_/;", "const LOOM_RE = /^\\/__spirals__\\/loom_/;", StringComparison.Ordinal);
+        return null;
     }
 
     /// <summary>The Cache-Control a served file gets: no-store for a remote copy, else no-cache.</summary>
@@ -457,6 +482,17 @@ public sealed class WebAssetServer : IDisposable
     /// maps it once per page), so a mid-race mod switch keeps serving the manifest it built.</summary>
     internal string? RaceModRoot { get; set; }
 
+    /// <summary>A flat &lt;sha256&gt;.&lt;media ext&gt; name, the only shape the Goon cache and inbox expose.</summary>
+    private static bool IsGoonMediaName(string name)
+    {
+        var dot = name.IndexOf('.');
+        return dot == 64 && name[..dot].All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))
+            && name[(dot + 1)..] is "png" or "jpg" or "gif" or "webp" or "mp4" or "webm";
+    }
+
+    /// <summary>Goon's transfer cache (WPF's https://ccp.cache/ art and preview folders); a seam for tests.</summary>
+    internal Func<string> GoonCacheRoot { get; init; } = () => ConditioningControlPanel.Services.Transfer.TransferCacheStore.Instance.Root;
+
     /// <summary>The file a URL path names, or null if it is missing or lies outside its root, symlinks followed.</summary>
     internal string? ResolveFile(string urlPath, string? presetId = null)
     {
@@ -476,14 +512,25 @@ public sealed class WebAssetServer : IDisposable
             return File.Exists(file) && LinksStayInside(file, folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar)
                 ? file : null;
         }
+        // WPF maps ccp.cache art and preview folders (#5743). Only flat content-addressed files, under the same
+        // loopback/token gate as the page: never the cache index, temporary files or symlinks.
+        if (rel.StartsWith("__goon_cache__/", StringComparison.Ordinal))
+        {
+            var parts = rel["__goon_cache__/".Length..].Split('/');
+            if (parts.Length != 2 || parts[0] is not ("art" or "prv") || !IsGoonMediaName(parts[1])) return null;
+            var cache = GoonCacheRoot();
+            var folder = Path.Combine(cache, parts[0]);
+            var file = Path.Combine(folder, parts[1]);
+            return Directory.Exists(cache) && new DirectoryInfo(cache).LinkTarget == null
+                && Directory.Exists(folder) && new DirectoryInfo(folder).LinkTarget == null
+                && File.Exists(file) && new FileInfo(file).LinkTarget == null ? file : null;
+        }
         // WPF maps ccp.cache/recv to the ephemeral inbox. Only flat hash-named media is exposed,
         // under the same loopback/token gate as the page, never the profile or index.
         if (rel.StartsWith("__goon_recv__/", StringComparison.Ordinal))
         {
             var name = rel["__goon_recv__/".Length..];
-            var dot = name.IndexOf('.');
-            if (dot != 64 || name[..dot].Any(c => !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
-                || name[(dot + 1)..] is not ("png" or "jpg" or "gif" or "webp" or "mp4" or "webm")) return null;
+            if (!IsGoonMediaName(name)) return null;
             var folder = TransferInboxStore.Instance.RecvDir;
             var file = Path.Combine(folder, name);
             return Directory.Exists(folder) && new DirectoryInfo(folder).LinkTarget == null
@@ -532,11 +579,17 @@ public sealed class WebAssetServer : IDisposable
         }
         bool asset = rel.StartsWith(AssetsPrefix, StringComparison.Ordinal) && !art;
         bool whisper = rel.StartsWith(PbpWhisperClips.SubAudioHost + "/", StringComparison.Ordinal)
-            || rel.StartsWith(PbpWhisperClips.WordsHost + "/", StringComparison.Ordinal);
+            || rel.StartsWith(PbpWhisperClips.WordsHost + "/", StringComparison.Ordinal)
+            || rel.StartsWith(ModAudioHost + "/", StringComparison.Ordinal);
         if (whisper && !art)
         {
             int slash = rel.IndexOf('/');
-            string? folder = rel[..slash] == PbpWhisperClips.SubAudioHost ? SubAudioRoot() : WordsRoot();
+            string? folder = rel[..slash] switch
+            {
+                PbpWhisperClips.SubAudioHost => SubAudioRoot(),
+                ModAudioHost => ModAudioRoot(),
+                _ => WordsRoot(),
+            };
             if (string.IsNullOrEmpty(folder)) return null;
             root = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             rel = rel[(slash + 1)..];

@@ -52,8 +52,14 @@
                     </Grid>
                 </Viewbox>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="2,0,0,0">
-                    <TextBlock x:Name="WalletLabel" TextTrimming="CharacterEllipsis" Foreground="#D9BCD9" FontSize="8"
-                               LineHeight="9"/>
+                    <!-- WPF SparkleWallet.xaml:52-59: the label line carries the gold SHOP tag (owner 2026-11-17: SHOP on
+                         every door into the shop); the tag is a column of its own, so a long label trims and the tag
+                         always reads -->
+                    <Grid ColumnDefinitions="Auto,*">
+                        <fx:ShopTag x:Name="DoorTag" Compact="True" Margin="0,1,4,0"/>
+                        <TextBlock x:Name="WalletLabel" Grid.Column="1" TextTrimming="CharacterEllipsis" Foreground="#D9BCD9" FontSize="8"
+                                   LineHeight="9" VerticalAlignment="Center"/>
+                    </Grid>
                     <StackPanel x:Name="BalanceRow" Orientation="Horizontal" RenderTransformOrigin="50%,50%">
                         <StackPanel.RenderTransform><ScaleTransform/></StackPanel.RenderTransform>
                         <!-- WPF SparkleWallet.xaml:62: the one Sparkles star (owner 2026-11-17), where the stars land. -->
@@ -72,7 +78,7 @@
             <TextBlock x:Name="GainText" Foreground="#FFE8A9" FontSize="10" FontWeight="Bold"/>
         </Border>
         <Popup x:Name="InvitePopup" PlacementTarget="{Binding #WalletButton}" Placement="Bottom"
-               VerticalOffset="7" IsLightDismissEnabled="True">
+               VerticalOffset="7" IsLightDismissEnabled="True" OverlayDismissEventPassThrough="True">
             <local:SparkleWalletInviteCard x:Name="InviteCard"/>
         </Popup>
         <!-- The "?" rides inside the pill's right end, a sibling of WalletButton so its click never
@@ -81,7 +87,7 @@
                 HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,5,0"
                 Background="#33201F2E" BorderBrush="#B982B5" Foreground="#F2DDF0"/>
         <Popup x:Name="HelpPopup" PlacementTarget="{Binding #WalletButton}" Placement="Bottom"
-               VerticalOffset="7" IsLightDismissEnabled="True">
+               VerticalOffset="7" IsLightDismissEnabled="True" OverlayDismissEventPassThrough="True">
             <local:SparkleWalletHelpCard x:Name="HelpCard"/>
         </Popup>
     </Grid>

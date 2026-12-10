@@ -134,7 +134,7 @@ public sealed class DareSlipWindow : Window
                 foreach (var f in _friends)
                     tiles.Children.Add(DareLook.Tile(DareLook.Face(f.Name, f.AvatarUrl, 46), f.Name, null, f.Name, null, _d.Who?.Id == f.Id,
                         () => Press(() => DareSlipRules.SetWho(_d, f, TierOf(f.Id))), "dares-who:" + f.Id));
-                if (_friends.Count == 0) tiles.Children.Add(DareLook.Words(Loc.Get("dares_no_friends"), 18));
+                if (_friends.Count == 0) tiles.Children.Add(DareLook.Words(Loc.Get("dares_no_friends"), 18, wrap: true));
                 break;
             case DareStep.How:
                 foreach (var t in new[] { DareType.Cant, DareType.Duel })
@@ -210,7 +210,7 @@ public sealed class DareSlipWindow : Window
         {
             var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
             lead.Margin = new Thickness(0, 0, 10, 0);
-            var t = DareLook.Words(Loc.Get(key), 18);
+            var t = DareLook.Words(Loc.Get(key), 18, wrap: true);   // WPF HowRow :662
             t.Margin = default;
             Grid.SetColumn(t, 1);
             g.Children.Add(lead);
@@ -241,7 +241,8 @@ public sealed class DareSlipWindow : Window
         var row = new WrapPanel { Children = { send } };
         if (DareSlipRules.ToSlip(_d) is { } slip && DareSlipRules.HasDare(slip))
         {
-            var note = DareLook.Words(Loc.Get("dares_send_dare_note"), 17, DareLook.MutedBrush);
+            var note = DareLook.Words(Loc.Get("dares_send_dare_note"), 17, DareLook.MutedBrush, wrap: true);
+            note.VerticalAlignment = VerticalAlignment.Top;   // WPF :283
             (note.MaxWidth, note.Margin) = (320, new Thickness(4, 12, 0, 8));
             row.Children.Add(note);
         }
@@ -270,7 +271,7 @@ public sealed class DareSlipWindow : Window
         {
             FriendsSfx.Denied();
             Render();
-            _tray.Children.Add(DareLook.Words(Loc.Get(DareCardRules.CreateKey(r.Status)), 18, DareLook.WarnBrush, "dares-send-result"));
+            _tray.Children.Add(DareLook.Words(Loc.Get(DareCardRules.CreateKey(r.Status)), 18, DareLook.WarnBrush, "dares-send-result", wrap: true));
         }
         return r;
     }
@@ -278,12 +279,13 @@ public sealed class DareSlipWindow : Window
     private void RenderResult()
     {
         var r = _result!;
-        _tray.Children.Add(DareLook.Words(Loc.Get(DareCardRules.CreateKey(r.Status)), 21, DareLook.ChalkBrush, "dares-send-result"));
+        _tray.Children.Add(DareLook.Words(Loc.Get(DareCardRules.CreateKey(r.Status)), 21, DareLook.ChalkBrush, "dares-send-result", wrap: true));
         if (r.Status == DareCreateStatus.Writing && !string.IsNullOrEmpty(r.WriteCode))
         {
             var cmd = DareCardRules.WriteLine(r.WriteCode!);
             var text = new TextBox { Text = cmd, IsReadOnly = true, BorderThickness = default, Background = Brushes.Transparent, Foreground = DareLook.ChalkBrush,
-                FontFamily = new FontFamily("monospace"), FontSize = 14, VerticalAlignment = VerticalAlignment.Center, Tag = "dares-write-line" };
+                FontFamily = new FontFamily("Consolas, Courier New"), FontSize = 14,   // WPF FriendsLook.Mono
+                VerticalAlignment = VerticalAlignment.Center, Tag = "dares-write-line" };
             AutomationProperties.SetName(text, cmd);
             var box = new Border { Background = new SolidColorBrush(Color.FromArgb(0x4D, 0, 0, 0)), BorderBrush = DareLook.MutedBrush, BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 7), VerticalAlignment = VerticalAlignment.Top, Child = text };

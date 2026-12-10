@@ -234,17 +234,25 @@ public sealed partial class GameWindowTests
         Assert.Equal(PbpHostRules.WatchStep.Close, GlassroadHostRules.Watch(true, S(95), S(95), true, busy: true));
     }
 
-    /// <summary>B2 (owner 2026-10-29): the Linux race host says <c>caps.scrolller: false</c> outright, so the page
-    /// offers My files / Off (boot.js reads <c>init.caps.scrolller ? feed : null</c>); Windows keeps the WPF caps.</summary>
+    /// <summary>B2 (owner 2026-10-29) held Scrolller off the Linux race until its view had a gate; owner 2026-11-11 wants it
+    /// there. A gated Linux view (both are: the shell's request filter, ScrolllerWebKitFilter) sends the WPF device caps;
+    /// an ungated one says <c>caps.scrolller: false</c> outright, so the page offers My files / Off.</summary>
     [Fact]
-    public void Glassroad_Init_LinuxHostOffersNoRemotePictures()
+    public void Glassroad_Init_LinuxHostOffersRemotePicturesOnlyWhenGated()
     {
-        var old = GlassroadHostRules.LinuxHostOverride;
+        var (old, oldGate) = (GlassroadHostRules.LinuxHostOverride, GlassroadHostRules.LinuxRaceViewGated);
         try
         {
             GlassroadHostRules.LinuxHostOverride = true;
-            Assert.False(GlassroadHostRules.RemotePicturesOffered);
+            Assert.True(GlassroadHostRules.LinuxRaceViewGated);   // the shipped answer: both Linux race views are gated
+            Assert.True(GlassroadHostRules.RemotePicturesOffered);
             var caps = GlassroadHostRules.InitFrame("u_1", "Kit", 2, false, 0.75, 0.5, picturesOn: true)["caps"]!;
+            Assert.True((bool)caps["scrolller"]!["consent"]!);
+            Assert.Equal("device", (string?)caps["scrolller"]!["origin"]);
+            Assert.True((bool)caps["scrolller"]!["clips"]!);
+            GlassroadHostRules.LinuxRaceViewGated = false;
+            Assert.False(GlassroadHostRules.RemotePicturesOffered);
+            caps = GlassroadHostRules.InitFrame("u_1", "Kit", 2, false, 0.75, 0.5, picturesOn: true)["caps"]!;
             Assert.Equal(JTokenType.Boolean, caps["scrolller"]!.Type);
             Assert.False((bool)caps["scrolller"]!);
             GlassroadHostRules.LinuxHostOverride = false;
@@ -254,7 +262,7 @@ public sealed partial class GameWindowTests
             Assert.Equal("device", (string?)caps["scrolller"]!["origin"]);
             Assert.False((bool)GlassroadHostRules.InitFrame(null, null, 0, false, 1, 1)["caps"]!["scrolller"]!["consent"]!);
         }
-        finally { GlassroadHostRules.LinuxHostOverride = old; }
+        finally { (GlassroadHostRules.LinuxHostOverride, GlassroadHostRules.LinuxRaceViewGated) = (old, oldGate); }
     }
 
     [Fact]

@@ -117,6 +117,22 @@ public sealed class FrothOverlayTests
         finally { BubbleOverlay.Popped -= counted; }
     });
 
+    /// <summary>WPF <c>BubbleService.Froth.cs:44</c>: Froth needs <c>Bubble.UseCompositor</c> = <c>App.CompositorEnabled</c>,
+    /// the "Unified overlay renderer" switch. Off: overlapping bubbles stay apart; on again: they merge.</summary>
+    [Fact]
+    public void The_unified_renderer_switch_off_keeps_froth_off() => Run((host, s) =>
+    {
+        s.UnifiedOverlayHost = false;
+        Begin(host, Plain(300, 300), Plain(300, 300));
+        Frame();
+        Frame();
+        Assert.Equal(2, BubbleOverlay.Field.Bubbles.Count);
+        Assert.All(BubbleOverlay.Field.Bubbles, b => Assert.Equal(1, b.FrothPartCount));
+        s.UnifiedOverlayHost = true;
+        Frame();
+        Assert.Equal(2, Assert.Single(BubbleOverlay.Field.Bubbles).FrothPartCount);
+    });
+
     [Fact]
     public void Every_blast_holds_the_steam_gate_and_a_card_break_sets_froth_off() => Run((host, s) =>
     {
@@ -141,6 +157,28 @@ public sealed class FrothOverlayTests
             var c = BubbleOverlay.CenterPx(other);
             lock (SteamOverlay.Gate) SuperStageHost.Stage.Blast(new Blast(c.X + 100, c.Y, 400, 0, BlastKind.CardBreak));
             Assert.True(other.FrothFuse >= 0);
+        }
+        finally { SuperStageHost.Stage.Blasted -= probe; }
+    });
+
+    /// <summary>WPF OnFrothPopped (BubbleService.Froth.cs:200) returns unless IsFrothKind (:321), which leaves out the
+    /// red one: popping Natasha's favourite sends no ring, so nothing near it goes off.</summary>
+    [Fact]
+    public void The_red_one_pops_without_a_ring() => Run((host, s) =>
+    {
+        var blasts = 0;
+        Action<Blast> probe = _ => blasts++;
+        SuperStageHost.Stage.Blasted += probe;
+        try
+        {
+            var red = Plain(100, 100, 400);
+            red.MarkNatasha();
+            var near = Plain(600, 300);
+            Begin(host, red, near);
+            BubbleOverlay.Pop(red);
+            Assert.True(red.Popping);
+            Assert.Equal(0, blasts);
+            Assert.True(near.FrothFuse < 0);
         }
         finally { SuperStageHost.Stage.Blasted -= probe; }
     });

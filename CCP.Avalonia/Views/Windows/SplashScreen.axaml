@@ -17,7 +17,7 @@
                                         distance was Math.Max(200, ActualWidth-60); the window is
                                         a fixed 400 wide and cannot resize, so that is 340.
        RenderTransformOrigin Point 0,0.5 -> RelativePoint "0%,50%"
-       FontFamily="Segoe UI"         -> dropped; the head ships Inter and Segoe UI does not exist
+       FontFamily="Segoe UI"         -> kept (type faces 2026-12-09: Segoe UI on Windows, CCP Sans elsewhere)
                                         on Linux, so naming it only forces a fallback lookup.
        <RowDefinition> block         -> RowDefinitions="Auto,Auto,Auto,Auto,*" (same rows)
 
@@ -49,7 +49,7 @@
         <Grid Margin="30,20" RowDefinitions="Auto,Auto,Auto,Auto,*">
 
             <!-- Title -->
-            <TextBlock Grid.Row="0"
+            <TextBlock Grid.Row="0" FontFamily="Segoe UI"
                        Text="Conditioning Control Panel"
                        FontSize="22"
                        FontWeight="Bold"
@@ -57,7 +57,7 @@
                        HorizontalAlignment="Center"/>
 
             <!-- Loading status -->
-            <TextBlock x:Name="TxtStatus"
+            <TextBlock x:Name="TxtStatus" FontFamily="Segoe UI"
                        Grid.Row="1"
                        Text="Starting up..."
                        FontSize="12"
@@ -94,7 +94,7 @@
             </Grid>
 
             <!-- Patience hint (escalates to reassurance text on long loads) -->
-            <TextBlock x:Name="TxtHint"
+            <TextBlock x:Name="TxtHint" FontFamily="Segoe UI"
                        Grid.Row="3"
                        Text="Please wait, this can take a moment..."
                        FontSize="10"
@@ -107,7 +107,7 @@
             <!-- Version. The literal is the design-time placeholder only: the constructor
                  overwrites it from CoreReleaseContent.AppVersion, as WPF's did from
                  UpdateService.AppVersion. -->
-            <TextBlock x:Name="TxtVersion"
+            <TextBlock x:Name="TxtVersion" FontFamily="Segoe UI"
                        Grid.Row="4"
                        Text="v0.0.0"
                        FontSize="10"

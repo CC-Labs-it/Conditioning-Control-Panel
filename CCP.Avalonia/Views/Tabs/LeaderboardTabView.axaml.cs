@@ -31,7 +31,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     /// to it. None of that needed a service on WPF either: it is view logic over
     /// <c>_leaderboardRanked</c>, which here is the fetched board (<see cref="RefreshLeaderboardAsync"/>, read-only).
     ///
-    /// What is still stubbed: the Discord DM and the row double-click. Each is named at its call site.
+    /// The row Discord chip opens the subject's Discord profile and a row double-click opens their card, as on WPF.
     ///
     /// Dropped: LstLeaderboard_PreviewMouseWheel and its ScrollViewer/row-pitch measuring. Its
     /// whole reason was that WPF's VirtualizingPanel.ScrollUnit=Pixel - forced on so "Jump to me"
@@ -91,6 +91,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // Toolbar. On WPF these hang off MainWindow only because the markup did; every one of
             // them ends in RebuildLeaderboardView, which is right here.
             var search = this.FindControl<TextBox>("TxtLeaderboardSearch")!;
+            // WPF :811-812: the placeholder at full strength is Controls.PlaceholderLook, for every box.
             // PropertyChanged, not TextChanged: TextChanged does not fire for a Text set from code
             // (proved by instrumenting this ctor), which would have made every future programmatic
             // "clear the search" a silent no-op. The property feed catches both.
@@ -116,13 +117,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             this.FindControl<Button>("BtnLeaderboardMonthly")!.Click += (_, _) => _ = SetLeaderboardMode(false);
             this.FindControl<Button>("BtnLeaderboardAllTime")!.Click += (_, _) => _ = SetLeaderboardMode(true);
             this.FindControl<Button>("BtnJumpToMe")!.Click += BtnJumpToMe_Click;
-            // WPF LeaderboardTabView.xaml.cs:235 forwards to the window, which owns the re-view.
-            this.FindControl<Button>("BtnViewSeasonRecap")!.Click += (s, e) =>
-                (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.BtnViewSeasonRecap_Click(s, e);
+            // BtnViewSeasonRecap stays in the markup collapsed inside its collapsed host, as WPF's: in 7.4.5 nothing
+            // shows it (its only reveal, AchievementsTab.cs:115, is wired to nothing) and seasons are retired.
 
             this.FindControl<Button>("BtnRefreshLeaderboard")!.Click += (_, _) => _ = RefreshLeaderboardAsync();
-            // ponytail: the row double-click (profile lookup on the Discord tab) and the per-row Discord chip (a
-            // browser hop) are still unhooked.
 
             RefreshTrophyStats();
             // WPF MainWindow.Leaderboard.cs:1439, MainWindow.Enhancements.cs:1979.
@@ -189,19 +187,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         /// <summary>
         /// Switch boards and re-fetch (the two boards are different server slices), resetting the sort to rank so the
-        /// podium and the bands line up with the ranks (MainWindow.Leaderboard.cs:778 BtnLeaderboardMode_Click).
+        /// podium and the bands line up with the ranks (MainWindow.Leaderboard.cs:785-797 BtnLeaderboardMode_Click).
+        /// The click repaints the pill, the theme, the header title and the Level/Peak label (UpdateLeaderboardModeButtons
+        /// :809-846, which calls the tab's SetLeaderboardMode); the roster is NOT touched until the fetch succeeds
+        /// (:997-1005), so a failed fetch leaves the last board's rows, columns and order up, as WPF does.
         /// </summary>
         internal Task SetLeaderboardMode(bool isAllTime)
         {
             if (IsAllTimeMode == isAllTime) return Task.CompletedTask;
             IsAllTimeMode = isAllTime;
-            foreach (var row in _ranked) row.IsAllTimeView = isAllTime;
             _sortKey = "rank";
             UpdateModeButtons();
             UpdateLeaderboardTheme();
             RefreshSeasonHeader();
             ApplyModeLabels();
-            RebuildLeaderboardView();
             return RefreshLeaderboardAsync();
         }
 
@@ -308,8 +307,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         // The board (read-only)
         // ------------------------------------------------------------------
 
-        /// <summary>Tests only: the client every refresh uses.</summary>
-        internal static Func<LeaderboardClient> NewClient = () => new LeaderboardClient();
+        /// <summary>Tests only: the client every refresh uses. A new wire starts from an empty app board, as a new run
+        /// of the app does (<see cref="Platform.LeaderboardCache"/>).</summary>
+        internal static Func<LeaderboardClient> NewClient
+        {
+            get => _newClient;
+            set { _newClient = value; Platform.LeaderboardCache.ResetForTests(); }
+        }
+        private static Func<LeaderboardClient> _newClient = () => new LeaderboardClient();
 
         private LeaderboardPage<LeaderboardRow>? _page;
 
@@ -320,7 +325,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// <summary>
         /// MainWindow.Leaderboard.cs:953 RefreshLeaderboardAsync + RankLeaderboardEntries. Offline or a failed fetch leaves
         /// the board empty and says so in the status line, as WPF does. Never throws.
-        /// ponytail: no profile push before the fetch (write, unit 7); no Bark hook.
+        /// Before the fetch the player's own stats go up first, under "Syncing...", so the board shows their latest
+        /// standing (WPF :972-994, <see cref="SyncBeforeRefresh"/>).
         /// </summary>
         internal async Task RefreshLeaderboardAsync()
         {
@@ -330,29 +336,32 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var stale = false;
             var status = this.FindControl<TextBlock>("TxtLeaderboardStatus")!;
             var button = this.FindControl<Button>("BtnRefreshLeaderboard")!;
-            status.Text = Loc.Get("label_loading_2");
+            status.Text = Loc.Get("label_syncing");
             button.IsEnabled = false;
             try
             {
-                // WPF LeaderboardService.RefreshAsync: offline returns false with no error text.
-                var (page, error) = CoreSettings.Current.OfflineMode
-                    ? (null, null)
-                    : await NewClient().FetchAsync<LeaderboardRow>(allTime ? "all-time" : "monthly",
-                        CoreAccount.UnifiedUserId, DateTime.UtcNow);
-                // The board was switched mid-fetch: this slice belongs to the other mode, fetch again below.
-                if (IsAllTimeMode != allTime) { stale = true; return; }
-                if (page == null)
+                // WPF :976-990: sync local stats to the cloud first so the board shows the latest data. A fault here
+                // lands in the catch below, as it does on WPF (the push itself never throws on the wire).
+                await SyncBeforeRefresh();
+                status.Text = Loc.Get("label_loading_2");
+                // WPF App.Leaderboard.RefreshAsync(sortBy, _leaderboardMode): the app's one board, which the
+                // Profile tab's search and the header pills read too. Offline returns false and leaves the error alone.
+                var mode = allTime ? "all-time" : "monthly";
+                var success = await Platform.LeaderboardCache.RefreshAsync(mode);
+                // The board was switched mid-fetch, or a refresh already running fetched the other board: fetch again below.
+                if (IsAllTimeMode != allTime || (success && Platform.LeaderboardCache.CurrentMode != mode)) { stale = true; return; }
+                if (!success || Platform.LeaderboardCache.Page is not { } page)
                 {
-                    status.Text = error ?? Loc.Get("label_failed_to_load");
+                    // WPF MainWindow.Leaderboard.cs:1021: "Request timed out", the exception's message, "Server
+                    // returned X" or "Invalid response from server"; offline keeps whatever the last refresh said.
+                    status.Text = Platform.LeaderboardCache.LastRefreshError ?? Loc.Get("label_failed_to_load");
                     return;
                 }
                 _page = page;
                 // The header stat pills read the last page (WPF App.Leaderboard, MainWindow.UiUpdates.cs:570-607).
-                Windows.MainShellWindow.NoteLeaderboardPage(page);
                 (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.UpdateStatPills();
                 _ranked.Clear();
                 _ranked.AddRange(LeaderboardClient.Rank(page.Entries!, allTime));
-                var mode = allTime ? "all-time" : "monthly";
                 // Materialize every delta before recording: otherwise virtualized rows read their own new ranks.
                 foreach (var row in _ranked)
                     row.ApplyRankDelta(string.IsNullOrEmpty(row.UnifiedId) ? null
@@ -367,6 +376,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 _sortKey = "rank";
                 RebuildLeaderboardView();
                 status.Text = Loc.GetF("lb_online_and_total", page.OnlineUsers, page.TotalUsers);
+                // MainWindow.Leaderboard.cs:1017: the companion reacts to your standing once the board has loaded.
+                CoreBark.NotifyLeaderboardViewed(page.YourRank ?? 0, page.TotalUsers);
             }
             catch (Exception ex)
             {
@@ -380,6 +391,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 if (stale) await RefreshLeaderboardAsync();
             }
         }
+
+        /// <summary>WPF :976-990: when sync is on (signed in, the profile read this session) save pending achievements and
+        /// push the profile (ProfileSync.SyncProfileAsync = <c>SyncPush.PushAsync</c> here). Settable for tests.</summary>
+        internal static Func<Task> SyncBeforeRefresh = async () =>
+        {
+            var sync = Platform.AccountSeed.Sync;
+            var enabled = sync is { Loaded: true } && CoreAccount.IsLoggedIn;
+            Log.Information("Leaderboard refresh: IsSyncEnabled={SyncEnabled}, ProfileSync={HasProfileSync}", enabled, sync != null);
+            if (!enabled) return;
+            Log.Information("Syncing profile before leaderboard refresh...");
+            App.Achievements?.Save();
+            await sync!.PushAsync("leaderboard");
+            Log.Information("Profile sync completed");
+        };
 
         private bool _fetching;
         private int? _youPreviousRank;
@@ -410,9 +435,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         /// <summary>
         /// MainWindow.Leaderboard.cs:1263 UpdateYouBar. Reads the ranked board, not the filtered view, so a filter that
-        /// hides you does not blank it.
-        /// ponytail: off the board, achievements show 0 and the percentile only the server-rank branch of GetPlayerPercentile.
+        /// hides you does not blank it. Off the board the achievements read your own shelf (WPF :1373) and the
+        /// percentile is WPF's whole GetPlayerPercentile (:1409): the server rank first, then your place in the fetched
+        /// board by unified id, Discord id or display name.
         /// </summary>
+        /// <summary>WPF AchievementService.GetUnlockedCount() (no argument, the whole shelf). Settable for tests.</summary>
+        internal static Func<int> UnlockedAchievementCount = () => App.Achievements?.Progress?.UnlockedAchievements?.Count ?? 0;
+
         private void UpdateYouBar()
         {
             T F<T>(string n) where T : Control => this.FindControl<T>(n)!;
@@ -446,7 +475,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             F<TextBlock>("TxtYouXp").Text = me?.XpColumnDisplay
                 ?? (IsAllTimeMode ? "\u2013" : FormatCompact(XpCurve.GetTotalXP(s.PlayerLevel, s.PlayerXP, s.DescentEpoch)));
 
-            var earned = me?.AchievementsCount ?? 0;
+            var earned = me?.AchievementsCount ?? UnlockedAchievementCount();
             var earnable = Math.Max(1, ConditioningControlPanel.Models.Achievement.All.Values.Count(a => !a.IsHidden));
             F<TextBlock>("TxtYouAchievements").Text = $"{earned} / {earnable}";
             var bar = F<ProgressBar>("BarYouAchievements");
@@ -467,8 +496,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             F<TextBlock>("TxtYouGap").Text = gap ?? "";
             F<TextBlock>("TxtYouGap").IsVisible = !string.IsNullOrEmpty(gap);
 
-            var pct = _page?.YourRank is > 0 && _page.YourTotal is > 0
-                ? Math.Clamp((int)Math.Ceiling((double)_page.YourRank.Value / _page.YourTotal.Value * 100), 1, 99) : 0;
+            var pct = _page == null ? 0 : LeaderboardClient.PlayerPercentile(_page.YourRank, _page.YourTotal,
+                (IReadOnlyList<LeaderboardRow>?)_page.Entries ?? Array.Empty<LeaderboardRow>(), _page.TotalUsers,
+                CoreAccount.UnifiedUserId, Platform.AccountSeed.Discord?.UserId, CoreAccount.DisplayName);
             F<TextBlock>("TxtYouPercent").Text = pct > 0 ? Loc.GetF("lb_top_percent", pct) : "";
             F<TextBlock>("TxtYouPercent").IsVisible = pct > 0;
         }
@@ -557,23 +587,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             }
         }
 
-        /// <summary>
-        /// "Jump to me". WPF animate-scrolls until the row sits CENTRED and then flares it, and
-        /// bounces off the end of travel when you are off the board
-        /// (MainWindow.Leaderboard.cs:108 + MainWindow.LeaderboardFx.cs). That FX partial is not on
-        /// this head, so this is the scroll without the flare - the row lands on screen, which is
-        /// the whole promise of the button.
-        ///
-        /// <para>ponytail: the off-the-board branch needs LeaderboardService.YourRank for its
-        /// message; with no service, and with your row merely filtered out rather than absent, the
-        /// honest thing is to do nothing rather than bounce the list at you.</para>
-        /// </summary>
-        private void BtnJumpToMe_Click(object? sender, RoutedEventArgs e)
-        {
-            if (_roster.ItemsSource is not IEnumerable<object> items) return;
-            var me = items.OfType<LeaderboardRow>().FirstOrDefault(r => r.IsCurrentUser);
-            if (me != null) _roster.ScrollIntoView(me);
-        }
+        // "Jump to me" (BtnJumpToMe_Click) lives in LeaderboardTabView.JumpToMe.cs, as WPF MainWindow.Leaderboard.cs:108-712.
 
         /// <summary>MainWindow.Leaderboard.cs:1412.</summary>
         private static string FormatCompact(double value) =>
@@ -617,12 +631,32 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         // ------------------------------------------------------------------
-        // What is still MainWindow's
+        // The row Discord chip (WPF MainWindow.Leaderboard.cs:916-935)
         // ------------------------------------------------------------------
-        // ponytail: the row double-click needs DiscordTabView's profile search, which is itself a stub here; the
-        // per-row Discord chip opens a browser from inside a DataTemplate, so it needs a Click in
-        // LeaderboardTabView.axaml as well as a launcher. BtnViewSeasonRecap is revealed by the shell's
-        // BtnLeaderboard_Click (MainShellWindow.AchievementsTab.cs) when a snapshot exists.
+
+        /// <summary>Tests: where the profile link goes (the one external opener, which also refuses sandboxed launches).</summary>
+        internal static Func<string, bool> OpenDiscordProfile = url => Platform.ExternalOpener.Open(url);
+
+        /// <summary>The chip's link: <c>https://discord.com/users/&lt;id&gt;</c> as <c>uri.AbsoluteUri</c>; null for an empty id
+        /// or one carrying a quote, whitespace or a control character (a link handed to the browser never carries those).</summary>
+        internal static string? DiscordProfileUrl(string? discordId)
+        {
+            if (string.IsNullOrWhiteSpace(discordId)) return null;
+            if (discordId.Any(c => c == '"' || c == '\'' || char.IsControl(c) || char.IsWhiteSpace(c))) return null;
+            return Uri.TryCreate($"https://discord.com/users/{discordId}", UriKind.Absolute, out var uri)
+                   && uri.Scheme == Uri.UriSchemeHttps && uri.Host == "discord.com"
+                ? uri.AbsoluteUri : null;
+        }
+
+        /// <summary>WPF BtnLeaderboardDiscord_Click: the chip opens the subject's Discord profile in the default browser.</summary>
+        private void BtnLeaderboardDiscord_Click(object? sender, RoutedEventArgs e)
+        {
+            if (sender is not Button { Tag: string discordId }) return;
+            var url = DiscordProfileUrl(discordId);
+            if (url == null) return;
+            try { OpenDiscordProfile(url); }
+            catch (Exception ex) { Log.Warning(ex, "Failed to open Discord profile for a leaderboard entry"); }
+        }
     }
 
     /// <summary>

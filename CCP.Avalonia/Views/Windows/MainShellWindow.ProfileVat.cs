@@ -107,7 +107,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             EvaluateVatPoll();
         }
 
-        private bool VatPollWanted => _vatArmed && _vatOnScreen && ProfilePageIfCreated?.IsEffectivelyVisible == true
+        // WPF ProfileVat.cs:133-147: on screen, a block seen for this account, the window presenting.
+        // The jar does NOT have to be armed, so a block the server withdraws and gives back re-lights
+        // the jar within one poll.
+        private bool VatPollWanted => _vatOnScreen && ProfilePageIfCreated?.IsEffectivelyVisible == true
             && _vatDescent?.HasSeenBlock == true && VatGlassCanvas.WindowIsPresenting(this);
 
         private void OnDescentBlockChanged(object? sender, EventArgs e)
@@ -235,7 +238,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 readout.IsVisible = true;
             }
             UpdateVatReadout();
-            EvaluateVatPoll();   // the jar is drawn now: the recurring read has a reader
+            EvaluateVatPoll();
 
             ArmFaucet(glass, jarW, jarH);
             Log.Information("[Descent] vat armed on the Trainer Card");

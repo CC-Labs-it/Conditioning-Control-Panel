@@ -230,9 +230,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var (title, message) = RemoteMediaConsentText();
             if (ConsentOverride is { } o) return o(title, message);
             if (TopLevel.GetTopLevel(this) is not Window owner) return Task.FromResult(false);
-            // WPF YesNo; there is no "No" key in the language files, so the second button keeps the
-            // dialog's localized Cancel. Close/Cancel both answer false, as No does.
-            return Dialogs.MessageDialog.ConfirmAsync(owner, title, message, okText: Loc.Get("label_yes"));
+            // WPF MessageBoxButton.YesNo with MessageBoxImage.Question (MainWindow.Assets.cs:2401). No, Enter, Escape and the X answer false.
+            return Dialogs.MessageDialog.AskConsentAsync(owner, title, message, Dialogs.MessageIcon.Question);
         }
 
         /// <summary>The ask's title and text, shared with the launcher's media dialog (WPF asks the same, word for word).</summary>

@@ -39,7 +39,7 @@ internal static class CompanionHead
             {
                 if (epoch == WorkshopCommunityCell.PanicEpoch && ReferenceEquals(_prompts, prompts))
                     await WorkshopCommunityCell.ShowPromptDialogAsync(MainShellWindow.Current,
-                        new MessageDialog(Loc.Get("community_prompt_warning_title"), Loc.GetF("community_prompt_warning_body", count), false));
+                        new MessageDialog(Loc.Get("community_prompt_warning_title"), Loc.GetF("community_prompt_warning_body", count), false, icon: MessageIcon.Warning));
             });
         };
         // Resolve the live head per call: a captured hook keeps working after Stop/Start and no-ops while stopped.

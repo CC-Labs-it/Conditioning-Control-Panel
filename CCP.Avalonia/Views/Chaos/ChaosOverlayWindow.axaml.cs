@@ -66,9 +66,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
     /// re-settle, the chevron's idle bounce and the two ken-burns drifts. They do NOT run through
     /// Avalonia's keyframe <c>Animation</c> - see the animation-pump region for why that throws on
     /// a code-behind-held transform - but off one shared 16ms <c>DispatcherTimer</c>, the shape
-    /// <c>ChaosHudWindow</c> landed first. Two fidelity gaps, both noted at their call sites:
-    /// Avalonia's <c>BackEaseOut</c> and <c>ElasticEaseOut</c> expose no Amplitude/Oscillations, so
-    /// those arcs read a little looser than WPF's.</para>
+    /// <c>ChaosHudWindow</c> landed first. The back and elastic arcs carry WPF's own
+    /// Amplitude / Oscillations / Springiness through <see cref="ChaosPopEase"/>.</para>
     ///
     /// <para>The portrait slide-in is written and guarded exactly as WPF guards it, on a non-null
     /// portrait; when no portrait is present nothing slides, which is the
@@ -86,7 +85,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
     /// <c>ChaosBoonColors</c> (an id table, now ChaosBoonColors.cs beside this file),
     /// <c>ChaosRanks</c>/<c>ChaosRank</c>/<c>ChaosGlyphs</c> (Core, Services/Chaos/ChaosRanks.cs)
     /// and <c>ChaosWindowZ.BornTopmost</c> (<c>AppSettings.ChaosPinOnTop</c>). <c>ChaosArt</c> resolves optional images below;
-    /// <c>ChaosNarrator</c> is still stubbed;
+    /// <c>ChaosNarrator</c> is the head's real port (ChaosNarrator.cs: recorded Madam clips, ducking, bark hold);
     /// <c>ChaosAnnouncerOverlay</c> is the head's real overlay (ChaosAnnouncerOverlay.cs). <c>ChaosBoon</c>, <c>ChaosRunState</c>, <c>ChaosMeta</c>,
     /// <c>ChaosLessons</c>, <c>RevealService</c> and <c>ChaosConversation</c> are the real Core
     /// types; <see cref="ChaosRunHost"/> (the run-lifecycle slice of WPF ChaosModeService) drives
@@ -349,10 +348,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _countdownText.Text = text;
             _countdownText.Foreground = text == "SINK" ? new SolidColorBrush(Color.FromRgb(120, 255, 160)) : Brushes.White;
             // Each step lands big and pops down to rest, fading up from near-transparent.
-            // Fidelity gap: WPF's BackEase carried Amplitude 0.4; Avalonia's BackEaseOut exposes no
-            // amplitude, so the overshoot reads a little looser. Same arrival, same duration.
+            // WPF's BackEase Amplitude 0.4 (ChaosPopEase), same arrival, same duration.
             if (_countdownText.RenderTransform is ScaleTransform cs)
-                StartTween("countdown:pop", 350, t => cs.ScaleX = cs.ScaleY = 1.5 + (1.0 - 1.5) * t, new BackEaseOut());
+                StartTween("countdown:pop", 350, t => cs.ScaleX = cs.ScaleY = 1.5 + (1.0 - 1.5) * t, ChaosPopEase.Back(ChaosPopEase.Countdown));
             StartTween("countdown:fade", 200, t => _countdownBox.Opacity = 0.2 + 0.8 * t);
         }
 
@@ -452,7 +450,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             // so a fast re-deal cannot leave one mid-fade; either way they settle at 1, which is
             // what keeps an invisible-but-clickable card impossible.
             StartTween(dc.Key + ":fade", 220, t => dc.Card.Opacity = t);
-            StartTween(dc.Key + ":pop", 300, t => dc.Scale.ScaleX = dc.Scale.ScaleY = 0.7 + 0.3 * t, new BackEaseOut());
+            StartTween(dc.Key + ":pop", 300, t => dc.Scale.ScaleX = dc.Scale.ScaleY = 0.7 + 0.3 * t, ChaosPopEase.Back(ChaosPopEase.DraftReveal));
             if (dc.Boon.IsCurse) ChaosSfx.Play("sin_reveal", 0.55f);   // a sin lands with its own drone
             else ChaosSfx.PlayBoonReveal(dc.Boon.Rarity == ChaosRarity.Rare);
         }
@@ -737,10 +735,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             chosen.Card.Opacity = 1;
             chosen.Scale.ScaleX = chosen.Scale.ScaleY = 1;
             // Pick flourish: an elastic burst so the chosen card pops as it locks in.
-            // Fidelity gap: WPF set Oscillations 2 / Springiness 5; Avalonia's ElasticEaseOut has
-            // neither knob, so the wobble is the framework's own.
+            // WPF's ElasticEase Oscillations 2 / Springiness 5 (ChaosPopEase.PickBurst).
             StartTween(chosen.Key + ":burst", 540,
-                t => chosen.Scale.ScaleX = chosen.Scale.ScaleY = 1.22 + (1.0 - 1.22) * t, new ElasticEaseOut());
+                t => chosen.Scale.ScaleX = chosen.Scale.ScaleY = 1.22 + (1.0 - 1.22) * t, ChaosPopEase.Elastic());
             // Highlight in the boon's family color (falls back to the old green/red if unmapped).
             var hi = ChaosBoonColors.ForOrDefault(chosen.Boon.Id,
                 chosen.Boon.IsCurse ? Color.FromRgb(255, 150, 150) : Color.FromRgb(120, 255, 170));
@@ -761,7 +758,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
             // Slight bounce on the chosen button.
             StartTween(chosen.Key + ":bounce", 360,
-                t => chosen.PickScale.ScaleX = chosen.PickScale.ScaleY = 1.15 + (1.0 - 1.15) * t, new BackEaseOut());
+                t => chosen.PickScale.ScaleX = chosen.PickScale.ScaleY = 1.15 + (1.0 - 1.15) * t, ChaosPopEase.Back(ChaosPopEase.PickBounce));
             if (chosen.Pick.Content is IconLabel chosenText) { chosenText.Kind = IconKind.Checkmark; chosenText.Text = "CHOSEN"; }
 
             // No Continue button: hold the glowing pick for a short beat, then commit on its own.
@@ -1035,7 +1032,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
                 string key = "chip:" + i;
                 StartTween(key + ":fade", 180, t => chip.Opacity = t, delayMs: delay);
-                StartTween(key + ":pop", 320, t => sc.ScaleX = sc.ScaleY = 0.6 + 0.4 * t, new BackEaseOut(), delayMs: delay);
+                StartTween(key + ":pop", 320, t => sc.ScaleX = sc.ScaleY = 0.6 + 0.4 * t, ChaosPopEase.Back(ChaosPopEase.RewardChip), delayMs: delay);
                 // WPF gave each chip its own DispatcherTimer for the cue, 60ms into the pop. Same
                 // beat off the shared pump: an empty tween whose only job is when it finishes.
                 StartTween(key + ":cue", 1, _ => { }, delayMs: delay + 60,
@@ -1199,7 +1196,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             {
                 double fromX = convo.PortraitOnLeft ? -260 : 260;
                 StartTween("story:portraitfade", 220, t => _storyPortrait.Opacity = t);
-                StartTween("story:portrait", 290, t => SetPortraitOffset(fromX + (0 - fromX) * t), new BackEaseOut());
+                StartTween("story:portrait", 290, t => SetPortraitOffset(fromX + (0 - fromX) * t), ChaosPopEase.Back(ChaosPopEase.PortraitSlide));
             }
             else SetPortraitOffset(0);   // the XAML parks it at -260; don't leave a hidden control off-screen
 
@@ -1228,7 +1225,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             // reads as a new beat rather than as text changing under the reader.
             StartTween("story:boxfade", 150, t => _storyBox.Opacity = t);
             if (_storyBox.RenderTransform is ScaleTransform bs)
-                StartTween("story:boxpop", 180, t => bs.ScaleX = bs.ScaleY = 0.97 + 0.03 * t, new BackEaseOut());
+                StartTween("story:boxpop", 180, t => bs.ScaleX = bs.ScaleY = 0.97 + 0.03 * t, ChaosPopEase.Back(ChaosPopEase.LineBox));
 
             // duck the bed + play the line's clip (placeholder ok → text-only still ducks). NO auto-advance —
             // the scene waits for the user to press forward.
@@ -1505,11 +1502,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             (byte)(a.A + (b.A - a.A) * t), (byte)(a.R + (b.R - a.R) * t),
             (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
 
-        // ============================ stubs ============================
+        // ===================== head-service twins =====================
         //
-        // Everything below stands in for a WPF-head service so the call sites above port
-        // unchanged. ponytail: each one is wired for real when its owner moves to Core; the
-        // shapes here are exactly the members this view calls, nothing more.
+        // The WPF-head services this view calls, under their WPF names so the call sites above port
+        // unchanged. None is a stub: each is the real behaviour, reduced to exactly the members this
+        // view calls (sound cues, optional art, tips, the pin-on-top read, one countdown constant).
 
         /// <summary>
         /// Not a stub any more: all thirteen cues in this window fire for real. The head's
@@ -1520,9 +1517,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         /// <c>CoreSettings.Current.MasterVolume</c>, which is the same property WPF reads. The
         /// candidate lists and scales below are copied cue for cue.
         ///
-        /// <para>Unseeded <c>CoreAudio</c> is silence, which is what this head is until a backend
-        /// lands - and exactly what the stub gave. Nothing here can be louder than the user's
-        /// master volume, and a missing file is still a silent no-op.</para>
+        /// <para><c>CoreAudio</c> is seeded by this head's audio backend (Platform/LibVlcAudio), so the
+        /// cues play. Nothing here can be louder than the user's master volume, and a missing file is
+        /// still a silent no-op.</para>
         /// </summary>
         internal static class ChaosSfx
         {
@@ -1647,6 +1644,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                         Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xD7, 0x00)),
                     });
                 ToolTip.SetTip(target, sp);
+            }
+
+            /// <summary><see cref="Attach"/> for a window without this one's ToolTip selector (the Chaos hub):
+            /// the card carries WPF's chrome itself (ChaosTips.cs:47-55) and opens after 250 ms, as
+            /// ChaosToyButtonWindow already does for its disc.</summary>
+            public static void AttachCard(Control target, string title, string? desc,
+                                          string? extra = null, Color? accent = null, string? flavor = null)
+            {
+                Attach(target, title, desc, extra, accent, flavor);
+                ToolTip.SetTip(target, new ToolTip
+                {
+                    Content = ToolTip.GetTip(target),
+                    Background = new SolidColorBrush(Color.FromArgb(0xF2, 0x15, 0x12, 0x26)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0x69, 0xB4)),
+                    Foreground = Brushes.White,
+                    Padding = new Thickness(10, 8, 10, 8),
+                });
+                ToolTip.SetShowDelay(target, 250);
             }
         }
 

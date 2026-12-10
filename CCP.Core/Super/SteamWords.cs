@@ -239,5 +239,27 @@ public sealed class SteamWords
         return free[_rng.Next(free.Count)];
     }
 
+    /// <summary>Copies runtime word state into this preallocated instance without heap allocations.</summary>
+    public void CopyFrom(SteamWords source)
+    {
+        Line = source.Line;
+        Any = source.Any;
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            var s = source._slots[i];
+            var d = _slots[i];
+            d.Text = s.Text;
+            d.Serial = s.Serial;
+            d.Phase = s.Phase;
+            d.Age = s.Age;
+            d.Alpha = s.Alpha;
+            d.Write = s.Write;
+            d.Melt = s.Melt;
+            d.Life = s.Life;
+            d.Rest = s.Rest;
+            d.From = s.From;
+        }
+    }
+
     private static double Smooth(double x) => x * x * (3 - 2 * x);
 }

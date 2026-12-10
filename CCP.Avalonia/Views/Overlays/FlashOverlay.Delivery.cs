@@ -53,6 +53,7 @@ internal static partial class FlashOverlay
         w.Width = width / k + 2 * pad / k;
         w.Height = height / k + 2 * pad / k;
         w.Position = new PixelPoint((int)Math.Round(x) - pad, (int)Math.Round(y) - pad);
+        w.SetEntrance(progress);   // WPF FlashLayer.cs:641-664: the circle opens to the card, a worn Deck frame grows in with it
         if (progress < 1) return;
         w.Delivery = null;
         // WPF FlashLayer.cs:479, :1045: a landed still picture leaves the drift tick so the Whirlpool can pull it.

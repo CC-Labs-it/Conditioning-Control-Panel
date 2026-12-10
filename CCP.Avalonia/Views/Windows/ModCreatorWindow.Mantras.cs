@@ -46,20 +46,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows {
             var addMantraBtn = CreateMantraAddButton(Loc.Get("mod_mantra_add"));
             addMantraBtn.Click += (_, _) => AddMantraCard(null, null);
             stack.Children.Add(addMantraBtn); stack.Children.Add(CreateSubHeader(Loc.Get("mod_mantra_retry_title")));
-            stack.Children.Add(CreateSectionDescription(Loc.Get("mod_mantra_retry_help"))); _mantraRetryPanel = new StackPanel();
+            stack.Children.Add(CreateMantraHelp(Loc.Get("mod_mantra_retry_help"))); _mantraRetryPanel = new StackPanel();
             stack.Children.Add(_mantraRetryPanel);
             var addRetryBtn = CreateMantraAddButton(Loc.Get("mod_mantra_retry_add"));
             addRetryBtn.Click += (_, _) => AddMantraSharedLineRow(_mantraRetryPanel, _mantraRetryRows, null, null, "retry");
             stack.Children.Add(addRetryBtn); stack.Children.Add(CreateSubHeader(Loc.Get("mod_mantra_timeout_title")));
-            stack.Children.Add(CreateSectionDescription(Loc.Get("mod_mantra_timeout_help"))); _mantraTimeoutPanel = new StackPanel();
+            stack.Children.Add(CreateMantraHelp(Loc.Get("mod_mantra_timeout_help"))); _mantraTimeoutPanel = new StackPanel();
             stack.Children.Add(_mantraTimeoutPanel);
             var addTimeoutBtn = CreateMantraAddButton(Loc.Get("mod_mantra_timeout_add"));
             addTimeoutBtn.Click += (_, _) => AddMantraSharedLineRow(_mantraTimeoutPanel, _mantraTimeoutRows, null, null, "timeout");
             stack.Children.Add(addTimeoutBtn); }
+        // WPF Mantras.cs:95-104, 114-123: the retry and timeout help lines, #606080 at 11 px, 6 px under them.
+        private static TextBlock CreateMantraHelp(string text) => new TextBlock {
+            Text = text, Foreground = new SolidColorBrush(Color.Parse("#606080")), FontSize = 11,
+            Margin = new Thickness(0, 0, 0, 6), TextWrapping = TextWrapping.Wrap, MaxWidth = 600,
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        // WPF leaves every code-built button of this panel unstyled: the stock Aero2 template (Aero2ButtonTheme).
         private Button CreateMantraAddButton(string content) {
             var accent = CoreMods.AccentColorHex;
             return new Button {
-                Content = content, Background = new SolidColorBrush(Color.Parse("#2A2A4A")),
+                Theme = Aero2ButtonTheme, Content = content, Background = new SolidColorBrush(Color.Parse("#2A2A4A")),
                 Foreground = new SolidColorBrush(Color.Parse(accent)), BorderThickness = new Thickness(1),
                 BorderBrush = new SolidColorBrush(Color.Parse(accent)), Padding = new Thickness(16, 8, 16, 8),
                 Cursor = new Cursor(StandardCursorType.Hand), FontSize = 12,
@@ -86,11 +93,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows {
             };
             Grid.SetColumn(card.EnabledCheck, 0); headerRow.Children.Add(card.EnabledCheck);
             var removeBtn = new Button {
+                Theme = Aero2ButtonTheme,
                 // WPF "\u2715 Remove" (Mantras.cs:191): the glyph becomes a Dismiss icon beside the text.
                 Content = new StackPanel {
                     Orientation = Orientation.Horizontal, Spacing = 4,
                     Children = {
-                        new IconGlyph { Kind = IconKind.Dismiss, Size = 10, VerticalAlignment = VerticalAlignment.Center },
+                        new IconGlyph { Kind = IconKind.Dismiss, Size = 11, VerticalAlignment = VerticalAlignment.Center },
                         new TextBlock { Text = Loc.Get("mod_barks_remove"), VerticalAlignment = VerticalAlignment.Center },
                     },
                 },
@@ -158,7 +166,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows {
                 () => GetTextBoxValue(row.TextBox), role);
             audioRow.VerticalAlignment = VerticalAlignment.Center; root.Children.Add(audioRow);
             var removeBtn = new Button {
-                Content = Loc.Get("mod_barks_remove"), Background = Brushes.Transparent,
+                Theme = Aero2ButtonTheme, Content = Loc.Get("mod_barks_remove"), Background = Brushes.Transparent,
                 Foreground = new SolidColorBrush(Color.FromRgb(255, 100, 100)), BorderThickness = new Thickness(0),
                 Cursor = new Cursor(StandardCursorType.Hand), FontSize = 11, Margin = new Thickness(8, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
@@ -183,7 +191,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows {
             };
             row.Children.Add(audio.Label);
             audio.PlayBtn = new Button {
-                Content = new IconGlyph { Kind = IconKind.Play, Size = 11 },
+                Theme = Aero2ButtonTheme, Content = new IconGlyph { Kind = IconKind.Play, Size = 11 },
                 Width = 26, Height = 26, Background = Brushes.Transparent,
                 Foreground = new SolidColorBrush(Color.FromRgb(100, 200, 100)), BorderThickness = new Thickness(0),
                 Cursor = new Cursor(StandardCursorType.Hand), FontSize = 11, IsVisible = false,
@@ -195,19 +203,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows {
             };
             ToolTip.SetTip(audio.PlayBtn, Loc.Get("haptics_pattern_play")); row.Children.Add(audio.PlayBtn);
             var browseBtn = new Button {
-                Content = Loc.Get("btn_browse"), Background = new SolidColorBrush(Color.FromRgb(50, 50, 80)),
+                Theme = Aero2ButtonTheme, Content = Loc.Get("btn_browse"), Background = new SolidColorBrush(Color.FromRgb(50, 50, 80)),
                 Foreground = Brushes.White, BorderThickness = new Thickness(0),
                 Cursor = new Cursor(StandardCursorType.Hand), FontSize = 10, Padding = new Thickness(8, 4, 8, 4),
                 Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
             };
             browseBtn.Click += async (_, _) => {
-                var files = await PickFilesAsync(browseTitle, new[] { "*.mp3", "*.wav", "*.*" }, multiple: false);
+                // WPF Mantras.cs:382: "Audio Files|*.mp3;*.wav|All Files|*.*".
+                var files = await PickFilesAsync(browseTitle, new[] { "*.mp3", "*.wav" }, multiple: false, "Audio Files", allFiles: true);
                 if (files.Count == 0) return;
                 AttachMantraAudio(audio, files[0], slugSource(), role);
             };
             row.Children.Add(browseBtn);
             audio.ClearBtn = new Button {
-                Content = new IconGlyph { Kind = IconKind.Dismiss, Size = 10 },
+                Theme = Aero2ButtonTheme, Content = new IconGlyph { Kind = IconKind.Dismiss, Size = 10 },
                 Width = 22, Height = 22, Background = Brushes.Transparent,
                 Foreground = new SolidColorBrush(Color.FromRgb(255, 100, 100)), BorderThickness = new Thickness(0),
                 Cursor = new Cursor(StandardCursorType.Hand), FontSize = 10, Margin = new Thickness(4, 0, 0, 0),
@@ -318,6 +327,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows {
                 clipsToCopy.Add(row.Audio);
             }
         }
+        // WPF Mantras.cs:570-576: the skipped-entries box, an intro, one "- " bullet per entry and the outro.
+        internal static string MantraSkippedMessage(IReadOnlyList<string> skipped) =>
+            "Some mantras were skipped during export:\n\n- " + string.Join("\n- ", skipped) +
+            "\n\nFix them and export again to include them.";
         private static string MantraTruncate(string s, int max)
             => s.Length <= max ? s : s.Substring(0, max) + "…";
         internal async Task LoadMantrasFrom(string resourcesDir) {
@@ -330,7 +343,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows {
             }
             catch (Exception ex) {
                 Log.Warning(ex, "ModCreator: failed to parse mantras.json at {Path}", path);
-                await MessageDialog.ShowAsync(this, Loc.Get("mod_mantra_load_title"), Loc.GetF("mod_mantra_load_error", ex.Message));
+                await MessageDialog.ShowAsync(this, Loc.Get("mod_mantra_load_title"), Loc.GetF("mod_mantra_load_error", ex.Message), MessageIcon.Warning);
                 return;
             }
             if (set == null) return;

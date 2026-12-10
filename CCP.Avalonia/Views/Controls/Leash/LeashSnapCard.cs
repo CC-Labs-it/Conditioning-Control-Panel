@@ -52,6 +52,8 @@ public sealed class LeashSnapCard : Border
         row.Children.Add(F.Avatar(holder.Name, 68, null, holder.Look, holder.AvatarUrl));   // WPF :57
         var chain = Chain();
         chain.Tag = "leash-snap-chain";
+        // WPF LeashSnapCard.cs:59-62: centred in its clip with 6 px either side.
+        (chain.HorizontalAlignment, chain.VerticalAlignment, chain.Margin) = (HorizontalAlignment.Center, VerticalAlignment.Center, new Thickness(6, 0, 6, 0));
         chain.RenderTransformOrigin = new RelativePoint(0, 0.5, RelativeUnit.Relative);
         chain.RenderTransform = _chainScale;
         var chainHost = new Border { ClipToBounds = true, Height = 18, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0), Child = chain };

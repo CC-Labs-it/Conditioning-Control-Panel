@@ -166,11 +166,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try
             {
                 float v = (float)Math.Pow(CoreSettings.Current.MasterVolume / 100f * multiplier, 1.5);
-                var path = System.IO.Path.Combine(AppContext.BaseDirectory, "Resources", "sounds", file);
-                if (v > 0.001f && System.IO.File.Exists(path)) CoreAudio.PlayOneShot(path, v, "calibration");
+                if (v <= 0.001f) return;
+                var path = CuePath(file);
+                if (System.IO.File.Exists(path)) CoreAudio.PlayOneShot(path, v, "calibration");
             }
             catch (Exception ex) { Log.Debug("Quick recal sound {File} failed: {Error}", file, ex.Message); }
         }
+
+        /// <summary>WPF CalibrationSoundService.cs:38: ModResourceResolver.ResolveAudioPath, so a mod's cue wins.</summary>
+        internal static string CuePath(string file) => SoundPath.Resolve(file);
 
         /// <summary>The WPF original's error path: no tracking, or no calibration to nudge.</summary>
         private void ShowError(string detail)

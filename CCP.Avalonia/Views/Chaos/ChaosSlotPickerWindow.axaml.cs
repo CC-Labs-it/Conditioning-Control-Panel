@@ -332,7 +332,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             e.Handled = true;   // don't let the click also select the card
             if (sender is not Button { Tag: int slot }) return;
             if (!await global::ConditioningControlPanel.Avalonia.Views.Dialogs.MessageDialog.ConfirmAsync(
-                    this, "Erase save", EraseMessage(slot, ChaosMetaStore.AllSummaries()), defaultToCancel: true)) return;
+                    this, "Erase save", EraseMessage(slot, ChaosMetaStore.AllSummaries()), defaultToCancel: true,
+                    icon: global::ConditioningControlPanel.Avalonia.Views.Dialogs.MessageIcon.Warning)) return;
             if (ChaosMetaStore.Delete(slot)) Log.Information("ChaosMeta: deleted save slot {Slot}", slot);
             RebuildCards();
         }

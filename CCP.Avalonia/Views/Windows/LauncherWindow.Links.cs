@@ -42,7 +42,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (MainShellWindow.LockdownActive || _whatsNew != null) return;
             try
             {
-                _whatsNew = new Dialogs.WhatsNewDialog(Loc.GetF("set2_whats_new_title_0", CoreReleaseContent.AppVersion),
+                // WPF xaml.cs:727 titles it "What's New in v" + version; upgrade_notes_title_fmt carries those very
+                // English words (the panel's upgrade notes use it) and keeps the other languages translated.
+                _whatsNew = new Dialogs.WhatsNewDialog(Loc.GetF("upgrade_notes_title_fmt", CoreReleaseContent.AppVersion),
                     CoreReleaseContent.PatchNotes);
                 await _whatsNew.ShowDialogSafe(this);
             }
@@ -55,7 +57,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         internal static void CloseNotesForPanic() => Instance?._whatsNew?.Close();
-        internal static void CloseFriendsForPanic() => Instance?.FriendsChip.CloseDrawer();
+        internal static void CloseFriendsForPanic() => Instance?.FriendsChip.CloseDrawerForPanic();
 
         internal void ResetShortcutLink()
         {
@@ -88,14 +90,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// the pointer is on the tile. It handles its own press, so the whole-card Play never fires.</summary>
         private Button ShortcutButton(Border tile, string gameId)
         {
+            // WPF Style LauncherIconButton: a 32 px disc whose hover is ElevatedSurfaceBrush (no Fluent hover or press plate).
             var btn = new Button
             {
-                Content = new IconGlyph { Kind = IconKind.Link, Size = 15 }, Width = 32, Height = 32, Opacity = 0,
-                Padding = new Thickness(0), CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(0), Margin = new Thickness(0, 8, 8, 0),
+                Content = new IconGlyph { Kind = IconKind.Link, Size = 15 },
+                Theme = (global::Avalonia.Styling.ControlTheme)this.FindResource("LauncherIconButton")!, Opacity = 0,
+                Margin = new Thickness(0, 8, 8, 0),
                 HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-                HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
-                Background = Res("SurfaceBgBrush"), Foreground = Res("TextSecondaryBrush"),
-                Cursor = new Cursor(StandardCursorType.Hand), Tag = "tile-shortcut",
+                Background = Res("SurfaceBgBrush"), Tag = "tile-shortcut",
             };
             ToolTip.SetTip(btn, Loc.Get("launcher_add_shortcut"));   // also its accessible name
             AutomationProperties.SetName(btn, Loc.Get("launcher_add_shortcut"));

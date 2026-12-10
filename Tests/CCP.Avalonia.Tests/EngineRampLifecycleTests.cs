@@ -68,7 +68,7 @@ public sealed class EngineRampLifecycleTests
             void AssertAudio(int volume)
             {
                 Assert.Equal(volume, audio.FindControl<Slider>("SliderMaster")!.Value);
-                Assert.Equal($"{volume}%", audio.FindControl<TextBlock>("TxtMaster")!.Text);
+                Assert.Equal($"{volume}%", audio.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtMaster")!.Text);
                 Assert.True(layers.IsPlaying);
                 Assert.True(layers.VolumeUpdates.Wait(TimeSpan.FromSeconds(5))); // live gains are written off the caller
                 Assert.Equal((int)Math.Round(Math.Cbrt(volume / 100f) * 100), player.Volume);
@@ -92,12 +92,13 @@ public sealed class EngineRampLifecycleTests
                 Assert.False(CoreEngine.IsRunning); Assert.Equal(30, s.FlashOpacity);
                 Assert.False(File.Exists(journal));
                 AssertAudio(40);
-                Assert.Equal((ConditioningControlPanel.Localization.Loc.Get("dialog_session_complete"),
-                    ConditioningControlPanel.Localization.Loc.Get("ramp_complete_stopping")), Assert.Single(notices));
+                // The panel is on screen and unleashed: WPF's tray balloon has no icon to come from (audit c32 item 2);
+                // AutomaticCompletionNotifiesBeforeStopping covers the panel tucked away.
+                Assert.Empty(notices);
                 shell.StartEngineFromUser(); Dispatcher.UIThread.RunJobs();
                 s.EndSessionOnRampComplete = false;
                 now = now.AddMinutes(10); shell.TickEngineRamp();
-                Assert.True(CoreEngine.IsRunning); Assert.Single(notices);
+                Assert.True(CoreEngine.IsRunning); Assert.Empty(notices);
                 var tint = new TintOverlayWindow(); tint.Show(); // seed the headless tint registry
                 ((System.Collections.IList)typeof(PinkFilterOverlay).GetField("Windows",
                     System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!).Add(tint);
@@ -195,7 +196,15 @@ public sealed class EngineRampLifecycleTests
             ConditioningControlPanel.Avalonia.Platform.OsNotifications.Sink = (t, b) => notices.Add((t, b, CoreEngine.IsRunning));
             try
             {
+                // Panel on screen, no leash: WPF StartStop.cs:801's balloon has no tray icon to come from.
                 shell.StartEngineFromUser(); Dispatcher.UIThread.RunJobs();
+                now = now.AddMinutes(10); shell.TickEngineRamp();
+                Assert.False(CoreEngine.IsRunning);
+                Assert.Empty(notices);
+                // Tucked into the tray: the notice, before the stop.
+                shell.Hide(); Dispatcher.UIThread.RunJobs();
+                shell.StartEngineFromUser(); Dispatcher.UIThread.RunJobs();
+                Assert.True(CoreEngine.IsRunning);
                 now = now.AddMinutes(10); shell.TickEngineRamp();
                 Assert.Equal((ConditioningControlPanel.Localization.Loc.Get("dialog_session_complete"),
                     ConditioningControlPanel.Localization.Loc.Get("ramp_complete_stopping"), true), Assert.Single(notices));
@@ -277,6 +286,8 @@ public sealed class EngineRampLifecycleTests
                 Assert.True(engine.Progress.IsUnlocked("relapse"));
                 engine.Reset();
                 var runner = ConditioningControlPanel.Avalonia.App.Sessions = new SessionRunner(new SessionLogService());
+                // The startup wiring arms Relapse on every early stop (WPF SessionEngine.cs:481-492).
+                ConditioningControlPanel.Avalonia.App.WireQuestRewards(runner);
                 shell.StartSession(new ConditioningControlPanel.Models.Session { Id = "stop", Name = "Stop", DurationMinutes = 10 });
                 var stop = shell.Named<PresetsTabView>("PresetsTab")!.BtnStartSession;
                 stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

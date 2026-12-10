@@ -183,18 +183,49 @@ public sealed class WinterGiftButton : Button
     private void WiggleOnce()
     {
         if (!WinterGiftHead.Wiggles || _panicHold.IsEnabled) { StopWiggle(); return; }
-        double[] at = { 0, 0.12, 0.26, 0.40, 0.54, 0.68, 0.82, 1.0 };
+        _shake?.Cancel();
+        _shake = new CancellationTokenSource();
+        _ = BuildWiggle().RunAsync(_art, _shake.Token);
+    }
+
+    /// <summary>WPF WinterGiftButton.cs:186-192: 640 ms, eight keyframes, SineEase EaseInOut on EACH segment
+    /// (not one curve over the whole 640 ms).</summary>
+    internal static Animation BuildWiggle()
+    {
+        double[] at = WiggleCues;
         double[] deg = { 0, -9, 8, -6, 4, -2, 1, 0 };
-        var anim = new Animation { Duration = TimeSpan.FromMilliseconds(640), Easing = new SineEaseInOut() };
+        var anim = new Animation { Duration = TimeSpan.FromMilliseconds(640), Easing = new SegmentSineEase(at) };
         for (var i = 0; i < at.Length; i++)
             anim.Children.Add(new KeyFrame
             {
                 Cue = new Cue(at[i]),
                 Setters = { new Setter(RenderTransformProperty, TransformOperations.Parse(FormattableString.Invariant($"rotate({deg[i]}deg)"))) },
             });
-        _shake?.Cancel();
-        _shake = new CancellationTokenSource();
-        _ = anim.RunAsync(_art, _shake.Token);
+        return anim;
+    }
+
+    internal static readonly double[] WiggleCues = { 0, 0.12, 0.26, 0.40, 0.54, 0.68, 0.82, 1.0 };
+
+    /// <summary>WPF's EasingDoubleKeyFrame with SineEase EaseInOut: each segment between two cues is eased on its own
+    /// (0.5 - cos(pi p) / 2 of the segment's progress p). Avalonia keyframes interpolate linearly on the animation's
+    /// progress, so remapping that progress segment by segment gives exactly WPF's per-segment curve.</summary>
+    internal sealed class SegmentSineEase : Easing
+    {
+        private readonly double[] _cues;
+        public SegmentSineEase(double[] cues) => _cues = cues;
+        public override double Ease(double progress)
+        {
+            if (progress <= _cues[0] || progress >= _cues[^1]) return progress;
+            for (var i = 1; i < _cues.Length; i++)
+            {
+                if (progress > _cues[i]) continue;
+                double a = _cues[i - 1], b = _cues[i], span = b - a;
+                if (span <= 0) return b;
+                var p = (progress - a) / span;
+                return a + span * (0.5 - Math.Cos(Math.PI * p) / 2);
+            }
+            return progress;
+        }
     }
 
     private void StopWiggle()

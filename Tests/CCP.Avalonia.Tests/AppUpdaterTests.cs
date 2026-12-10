@@ -136,7 +136,7 @@ public sealed class AppUpdaterTests
                 Assert.False(File.Exists(ReleaseFeed.AttemptFilePath(CorePaths.UserData)));
                 Assert.False(File.Exists(ReleaseFeed.AttemptResultFilePath(CorePaths.UserData)));
                 var pill = shell.Named<Button>("BtnUpdateAvailable")!;
-                Assert.Equal(Loc.GetF("btn_update_to_version", "99.1.0"), pill.Content);
+                Assert.Equal(Loc.Get("btn_update_now"), pill.Content);   // WPF App.xaml.cs:5608 "UPDATE"
                 Assert.Equal(Loc.GetF("tooltip_update_to_version_download", "99.1.0"), ToolTip.GetTip(pill));
 
                 await AppUpdater.PillClickedAsync(shell);
@@ -153,7 +153,7 @@ public sealed class AppUpdaterTests
                 shell2.Show();
                 await AppUpdater.StartupAsync(shell2);
                 Assert.Null(AppUpdater.OpenDialog);
-                Assert.NotEqual(Loc.GetF("btn_update_to_version", "99.1.0"), shell2.Named<Button>("BtnUpdateAvailable")!.Content);
+                Assert.NotEqual("UpdateAvailable", shell2.Named<Button>("BtnUpdateAvailable")!.Tag);
                 shell2.Close();
                 shell.Close();
             }
@@ -272,6 +272,118 @@ public sealed class AppUpdaterTests
                 (CoreSettings.Current.OfflineMode, CoreSettings.Current.MotionLevel, CoreSettings.Current.HasAcceptedAgeVerification) = (offline, motion, accepted);
                 CoreReleaseContent.AppVersionProvider = version;
                 LockdownService.Current = lockdown;
+            }
+        });
+    }
+
+    // WPF App.xaml.cs:3780-3781 starts the update check during service init (then 500 ms), not after the panel's
+    // first frame: here it starts as soon as the shell that owns its pill exists.
+    [Fact]
+    public void TheUpdateCheckStartsWithTheShellNotAfterItsFirstFrame()
+    {
+        var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Here())!, "..", ".."));
+        var source = File.ReadAllText(Path.Combine(root, "CCP.Avalonia", "App.axaml.cs"));
+        Assert.DoesNotContain("AfterFirstFrame.Schedule(shell, async () => await Platform.AppUpdater.StartupAsync(shell))", source);
+        var built = source.IndexOf("var shell = (Views.Windows.MainShellWindow)desktop.MainWindow;", StringComparison.Ordinal);
+        var check = source.IndexOf("_ = Platform.AppUpdater.StartupAsync(shell);", StringComparison.Ordinal);
+        Assert.True(built > 0 && check > built && check - built < 400, "the check starts right after the shell is built");
+    }
+
+    private static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
+
+    // WPF UpdateFailedDialog.ShowFor (:46-77) via OfferManualUpdateDownload (App.xaml.cs:5683-5687): Topmost, centred
+    // on a visible owner, else on the screen with no owner; the ladder's turn lasts until it closes (WPF ShowDialog).
+    [Fact]
+    public Task TheFailedUpdateReportIsPlacedAsWpfPlacesIt() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var owner = new Window();
+        ConditioningControlPanel.Avalonia.Views.Dialogs.UpdateFailedDialog? opened = null;
+        using var watch = Window.WindowOpenedEvent.AddClassHandler<Window>((w, _) =>
+        {
+            if (w is ConditioningControlPanel.Avalonia.Views.Dialogs.UpdateFailedDialog d) opened = d;
+        });
+        try
+        {
+            foreach (var visible in new[] { true, false })
+            {
+                owner.Show();
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();   // Loaded is raised on the next turn
+                if (!visible) owner.Hide();
+                opened = null;
+                var report = ConditioningControlPanel.Avalonia.Views.Dialogs.UpdateFailedDialog.ShowForAsync(owner, "title", "message");
+                var dialog = Assert.IsType<ConditioningControlPanel.Avalonia.Views.Dialogs.UpdateFailedDialog>(opened);
+                Assert.True(dialog.Topmost);
+                Assert.Equal(visible ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen, dialog.WindowStartupLocation);
+                Assert.Equal(visible ? owner : null, dialog.Owner);
+                Assert.False(report.IsCompleted);
+                dialog.Close();
+                await report.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+        }
+        finally { opened?.Close(); owner.Close(); }
+    });
+
+    // WPF App.xaml.cs:5627 + StartupPresenter.cs:402-409: a panel started in the tray is loaded, so the update offer
+    // still comes up; with no window on screen it opens ownerless, on its own taskbar entry.
+    [Fact]
+    public async Task ATrayStartStillOffersTheUpdate()
+    {
+        var (installed, offered, latest, beta) = (AppUpdater.Installed, AppUpdater._offered, AppUpdater.Latest, AppUpdater.BetaInstall);
+        var (offline, motion, accepted, version) = (CoreSettings.Current.OfflineMode, CoreSettings.Current.MotionLevel,
+            CoreSettings.Current.HasAcceptedAgeVerification, CoreReleaseContent.AppVersionProvider);
+        await AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            if (Application.Current is null)
+                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            StartupLadder.ResetForTests();
+            AppUpdater.Installed = () => true;
+            AppUpdater.BetaInstall = () => true;
+            AppUpdater._offered = false;
+            AppUpdater.Latest = null;
+            AppUpdater.Handler = new FakeFeed();
+            Environment.SetEnvironmentVariable("CCP_UPDATE_API_URL", "http://127.0.0.1:9/api");
+            CoreSettings.Current.OfflineMode = false;
+            CoreSettings.Current.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Off;
+            CoreSettings.Current.HasAcceptedAgeVerification = true;
+            CoreReleaseContent.AppVersionProvider = () => "6.11.3";
+            ReleaseFeed.ClearSkippedUpdateVersion(CorePaths.UserData);
+            var shell = new MainShellWindow();
+            try
+            {
+                StartupLadder.ModalWindowReady = () => shell.LadderReady;
+                shell.Show();
+                shell.Hide();   // StartMinimized
+                var startup = AppUpdater.StartupAsync(shell);
+                Assert.Same(startup, await Task.WhenAny(startup, Task.Delay(5000)));   // never waits for a visible panel
+                for (var i = 0; i < 100 && AppUpdater.OpenDialog is null; i++)
+                {
+                    global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    ((StartupLadder.TestClock)StartupLadder.Time).Advance(StartupLadder.ModalSettle);
+                    await Task.Delay(20);
+                }
+                var dialog = Assert.IsAssignableFrom<Window>(AppUpdater.OpenDialog);
+                Assert.Null(dialog.Owner);
+                Assert.True(dialog.ShowInTaskbar);
+                dialog.FindControl<Button>("BtnLater")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                for (var i = 0; i < 100 && AppUpdater.OpenDialog is not null; i++) await Task.Delay(20);
+            }
+            finally
+            {
+                AppUpdater.OpenDialog?.Close();
+                shell.Close();
+                StartupLadder.ResetForTests();
+                AppUpdater.Handler = null;
+                ReleaseFeed.ClearSkippedUpdateVersion(CorePaths.UserData);
+                Environment.SetEnvironmentVariable("CCP_UPDATE_API_URL", null);
+                (AppUpdater.Installed, AppUpdater._offered, AppUpdater.Latest, AppUpdater.BetaInstall) = (installed, offered, latest, beta);
+                (CoreSettings.Current.OfflineMode, CoreSettings.Current.MotionLevel, CoreSettings.Current.HasAcceptedAgeVerification) = (offline, motion, accepted);
+                CoreReleaseContent.AppVersionProvider = version;
             }
         });
     }

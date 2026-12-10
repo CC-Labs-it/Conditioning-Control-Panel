@@ -219,7 +219,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             {
                 if (HiddenGift(item)) continue;
                 if (ModArt.AvatarPreset(item.Id) is not { } image) continue;
-                var tile = BuildAvatarTile(item.Id, Loc.Get(item.NameKey), new ImageBrush(image));
+                // WPF ProfileCustomizeDialog.xaml.cs:287-296 paints every avatar tile UniformToFill, shop ones too.
+                var tile = BuildAvatarTile(item.Id, Loc.Get(item.NameKey), new ImageBrush(image) { Stretch = Stretch.UniformToFill });
                 LockShopTile(tile, item);
                 _avatarHost.Children.Add(tile);
             }
@@ -284,7 +285,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             var host = this.FindControl<WrapPanel>("FrameHost")!;
             Add(NoneKey, Loc.Get("profile_customize_none"), null, null);
             foreach (var item in ShopCosmeticsRegistry.Frames)
-                if (!HiddenGift(item) && ModArt.ShopFrame(item.Id) is { } art) Add(item.Id, Loc.Get(item.NameKey), art, item);
+                // WPF ProfileCustomizeDialog.xaml.cs:232: the drawn still for a 56 px tile.
+                if (!HiddenGift(item) && ModArt.ShopFrame(item.Id, 56) is { } art) Add(item.Id, Loc.Get(item.NameKey), art, item);
             this.FindControl<Border>("FrameSection")!.IsVisible = ShopCosmeticsRegistry.Frames.Any();
             SelectFrame(_draft.FrameId ?? NoneKey);
 
@@ -292,7 +294,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             {
                 var stage = new Grid { Width = 56, Height = 56, IsHitTestVisible = false };
                 stage.Children.Add(new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(20), Background = TileBg });
-                if (art != null) stage.Children.Add(new Image { Source = art, Stretch = Stretch.Uniform });
+                if (art != null)
+                {
+                    var img = new Image { Source = art, Stretch = Stretch.Uniform };
+                    // WPF :254-256: a drawn frame moves in the picker too (the shared beat, only while the dialog is up and active).
+                    ProfileFrameArt.Attach(img, key, 56);
+                    stage.Children.Add(img);
+                }
                 var tile = new Border { Width = 64, Height = 64, Margin = new Thickness(0, 0, 8, 8),
                     CornerRadius = new CornerRadius(8), Background = Brushes.Transparent,
                     BorderBrush = IdleBorder, BorderThickness = new Thickness(2), Child = stage,

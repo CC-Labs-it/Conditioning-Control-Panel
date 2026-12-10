@@ -30,7 +30,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     /// CreateAnimatedSkillTreeBrush. Ownership, purchasability, multiplier and time come from Core
     /// <c>SkillTreeRules</c>, the same rules WPF SkillTreeService delegates to.
     ///
-    /// <para>Purchasing: EnhancementsTabView.Purchase.cs. Purchase FX remain unported.
+    /// <para>Purchasing: EnhancementsTabView.Purchase.cs. Purchase FX are MainShellWindow.EventFx.cs CelebrateEnhancementPurchase.
     /// PRO analytics live in EnhancementsTabView.Analytics.cs.</para>
     /// </summary>
     public partial class EnhancementsTabView : UserControl
@@ -78,6 +78,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         /// <summary>Locked art blurred once per skill. Test seam.</summary>
         internal IReadOnlyDictionary<string, Bitmap?> BakedArt => _blurredArt;
+
+        /// <summary>The per-skill art cache (null = no art). Test seam: a test seeds a null to draw the no-art look.</summary>
+        internal Dictionary<string, Bitmap?> ArtCache => _art;
 
         // WPF repaints from SkillTreeService events and on every ShowTab; here AppSettings
         // PropertyChanged, the tab becoming visible, a mod switch and a language switch.
@@ -314,7 +317,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     {
                         Property = RenderTransformProperty,
                         Duration = TimeSpan.FromMilliseconds(on ? SkillNodeHoverInMs : SkillNodeHoverOutMs),
-                        Easing = on ? new BackEaseOut() : new QuadraticEaseInOut(),
+                        Easing = on ? new global::ConditioningControlPanel.Avalonia.Theme.BackEaseOutAmplitude { Amplitude = 0.4 } : new QuadraticEaseInOut(),   // WPF MainWindow.EnhancementsFx.cs:243
                     },
                 }
                 : null;
@@ -454,14 +457,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 });
             main.Children.Add(title);
 
-            // Active bonuses straight under the title (WPF ticket 2026-09-24). WPF skips the literal "Base", so its
-            // translated base chip leaks; this compares the localized label (CB review 2026-12-03).
+            // Active bonuses straight under the title (WPF ticket 2026-09-24), skipping only the literal "Base" as WPF does.
             var breakdown = SkillTreeRules.GetMultiplierBreakdown(settings, DateTime.Now.Hour, 0.0);
             if (breakdown.Count > 1)
             {
                 main.Children.Add(Text(Loc.Get("label_active_bonuses"), Rgb(176, 176, 176), 11, bottom: 6));
                 var wrap = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 9) };
-                foreach (var (source, value) in breakdown.Where(item => item.Source != Loc.Get("skill_mult_base")))
+                foreach (var (source, value) in breakdown.Where(item => item.Source != WpfSkippedBase))
                     wrap.Children.Add(Chip($"{mods?.MakeModAware(source) ?? source}: +{value:P0}", new Thickness(8, 3, 8, 3), new Thickness(0, 0, 6, 6)));
                 main.Children.Add(wrap);
             }
@@ -659,7 +661,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (!_art.TryGetValue(skill.Id, out var bitmap)) _art[skill.Id] = bitmap = ModArt.TryLoad($"skills/{skill.Id}.png", 312);
             art = bitmap != null
                 ? new Image { Source = bitmap, Stretch = Stretch.UniformToFill }
-                : new Border { CornerRadius = new CornerRadius(8, 8, 0, 0), Background = Placeholder(skill.Tier) };
+                : (Control?)(locked ? BlurredPlaceholder(skill.Tier) : null)
+                  ?? new Border { CornerRadius = new CornerRadius(8, 8, 0, 0), Background = Placeholder(skill.Tier) };
             // WPF blurs locked art with a BlurEffect (radius 8). An Effect re-blurs on every frame the tree's drifting
             // gradient repaints (P82 rule 3), so the blur is baked into the bitmap once per skill instead.
             if (locked && art is Image img && bitmap != null) img.Source = BlurredArt(skill.Id, bitmap) ?? bitmap;
@@ -695,15 +698,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             grid.Children.Add(cost);
 
             // The glow sits on an outer wrapper: an effect on the clipping Border itself would be
-            // clipped away with the corners.
+            // clipped away with the corners. No outline: WPF MainWindow.Enhancements.cs:826-872 computes a
+            // border colour but never assigns it, so only the owned / purchasable glows mark a node.
             var node = new Border
             {
                 Width = NodeWidth,
                 Height = NodeHeight,
                 CornerRadius = new CornerRadius(10),
                 ClipToBounds = true,
-                BorderThickness = new Thickness(owned ? 2 : 1),
-                BorderBrush = owned ? Rgb(100, 255, 150) : canPurchase ? Accent : Rgb(60, 50, 70),
                 Child = grid,
             };
             var wrapper = new Panel { Tag = skill.Id, RenderTransformOrigin = RelativePoint.Center, RenderTransform = TransformOperations.Parse("scale(1)") };
@@ -752,17 +754,76 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         };
 
         /// <summary>CreateSkillPlaceholderGradient, verbatim per tier.</summary>
+        private static (Color Start, Color End) TierColors(int tier) => tier switch
+        {
+            1 => (Color.FromRgb(80, 50, 100), Color.FromRgb(50, 30, 70)),
+            2 => (Color.FromRgb(100, 50, 80), Color.FromRgb(60, 30, 50)),
+            3 => (Color.FromRgb(80, 60, 100), Color.FromRgb(45, 35, 65)),
+            4 => (Color.FromRgb(100, 40, 90), Color.FromRgb(55, 25, 50)),
+            6 => (Color.FromRgb(110, 85, 40), Color.FromRgb(60, 45, 25)),
+            _ => (Color.FromRgb(60, 40, 80), Color.FromRgb(35, 25, 50)),
+        };
+
+        /// <summary>The image row's height in a node (WPF contentGrid row 0).</summary>
+        private const double NodeArtHeight = 86;
+
+        /// <summary>The blur sigma, in DIPs, for WPF's BlurEffect Radius 8 (Skia's radius-to-sigma 0.57735 r + 0.5,
+        /// as <see cref="BlurredArt"/>), and how far the blurred edge reaches past the shape (3 sigma).</summary>
+        private const double LockedBlurSigma = 0.57735 * 8 + 0.5;
+        internal static readonly double LockedBlurReach = Math.Ceiling(3 * LockedBlurSigma);
+
+        /// <summary>A locked node with no art: WPF blurs its tier gradient too (BlurEffect Radius 8 on the
+        /// placeholder Border, MainWindow.Enhancements.cs:965-972). An Effect would re-blur on every frame the tree's
+        /// gradient drifts (P82 rule 3), so the blurred gradient is baked once per tier into a bitmap padded by the
+        /// blur's reach and laid over the image row with a matching negative margin: the soft edge lets the tree
+        /// show through and spills past the row as WPF's effect output does (the node's rounded clip and the
+        /// opaque name row cover the spill). Null when it cannot be baked.</summary>
+        private Image? BlurredPlaceholder(int tier)
+        {
+            var key = $"tier:{tier}";
+            if (!_blurredArt.TryGetValue(key, out var baked))
+            {
+                try
+                {
+                    const double scale = 2;   // baked at 2x so a scaled display gets no soft-in-soft blocky gradient
+                    double reach = LockedBlurReach;
+                    int w = (int)Math.Ceiling((NodeWidth + 2 * reach) * scale), h = (int)Math.Ceiling((NodeArtHeight + 2 * reach) * scale);
+                    var info = new SkiaSharp.SKImageInfo(w, h, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Premul);
+                    using var sk = new SkiaSharp.SKBitmap(info);
+                    var (a, b) = TierColors(tier);
+                    var rect = new SkiaSharp.SKRect((float)(reach * scale), (float)(reach * scale),
+                        (float)((reach + NodeWidth) * scale), (float)((reach + NodeArtHeight) * scale));
+                    using (var canvas = new SkiaSharp.SKCanvas(sk))
+                    using (var shader = SkiaSharp.SKShader.CreateLinearGradient(new SkiaSharp.SKPoint(rect.Left, rect.Top),
+                               new SkiaSharp.SKPoint(rect.Right, rect.Bottom),
+                               new[] { new SkiaSharp.SKColor(a.R, a.G, a.B), new SkiaSharp.SKColor(b.R, b.G, b.B) },
+                               null, SkiaSharp.SKShaderTileMode.Clamp))
+                    using (var blur = SkiaSharp.SKImageFilter.CreateBlur((float)(LockedBlurSigma * scale), (float)(LockedBlurSigma * scale)))
+                    using (var paint = new SkiaSharp.SKPaint { IsAntialias = true, Shader = shader, ImageFilter = blur })
+                    using (var shape = new SkiaSharp.SKRoundRect())
+                    {
+                        var corner = new SkiaSharp.SKPoint((float)(8 * scale), (float)(8 * scale));
+                        shape.SetRectRadii(rect, new[] { corner, corner, SkiaSharp.SKPoint.Empty, SkiaSharp.SKPoint.Empty });
+                        canvas.Clear(SkiaSharp.SKColors.Transparent);
+                        canvas.DrawRoundRect(shape, paint);
+                    }
+                    baked = new Bitmap(global::Avalonia.Platform.PixelFormat.Bgra8888, global::Avalonia.Platform.AlphaFormat.Premul,
+                        sk.GetPixels(), new PixelSize(w, h), new Vector(96 * scale, 96 * scale), sk.RowBytes);
+                }
+                catch (Exception ex) { Serilog.Log.Debug("Enhancements blurred placeholder tier {Tier}: {E}", tier, ex.Message); baked = null; }
+                _blurredArt[key] = baked;
+            }
+            return baked == null ? null : new Image
+            {
+                Source = baked,
+                Stretch = Stretch.Fill,
+                Margin = new Thickness(-LockedBlurReach),
+            };
+        }
+
         private static IBrush Placeholder(int tier)
         {
-            var (a, b) = tier switch
-            {
-                1 => (Color.FromRgb(80, 50, 100), Color.FromRgb(50, 30, 70)),
-                2 => (Color.FromRgb(100, 50, 80), Color.FromRgb(60, 30, 50)),
-                3 => (Color.FromRgb(80, 60, 100), Color.FromRgb(45, 35, 65)),
-                4 => (Color.FromRgb(100, 40, 90), Color.FromRgb(55, 25, 50)),
-                6 => (Color.FromRgb(110, 85, 40), Color.FromRgb(60, 45, 25)),
-                _ => (Color.FromRgb(60, 40, 80), Color.FromRgb(35, 25, 50)),
-            };
+            var (a, b) = TierColors(tier);
             return new LinearGradientBrush
             {
                 StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
@@ -771,13 +832,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             };
         }
 
+        /// <summary>WPF MainWindow.Enhancements.cs:269,2025 skip the literal "Base", so the languages whose skill_mult_base
+        /// reads "Base" (en, es, fr, it, pt-BR) hide the base chip and the others show it (decision 2026-12-09).</summary>
+        internal const string WpfSkippedBase = "Base";
+
         /// <summary>RefreshActiveBonuses: the hidden ActiveBonusesPanel/List pair WPF keeps in step.</summary>
         private void RefreshActiveBonuses()
         {
             var breakdown = SkillTreeRules.GetMultiplierBreakdown(CoreSettings.Current, DateTime.Now.Hour, 0.0);
             ActiveBonusesPanel.IsVisible = breakdown.Count > 1;
             ActiveBonusesList.Children.Clear();
-            foreach (var (source, value) in breakdown.Where(item => item.Source != Loc.Get("skill_mult_base")))
+            foreach (var (source, value) in breakdown.Where(item => item.Source != WpfSkippedBase))
                 ActiveBonusesList.Children.Add(Chip($"{source}: +{value:P0}", new Thickness(10, 5, 10, 5), new Thickness(0, 0, 8, 8)));
         }
 
@@ -835,12 +900,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
             var body = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
             if (!_art.TryGetValue(skill.Id, out var bitmap)) _art[skill.Id] = bitmap = ModArt.TryLoad($"skills/{skill.Id}.png", 312);
-            // 44x30 is the 3:2 the skills/ art is drawn at. Without art, the skill's icon by id (IconMap.ForSkill).
-            Control icon = bitmap != null
-                ? new Image { Source = bitmap, Width = 44, Height = 30, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center }
-                : IconGlyph.Of(IconMap.ForSkill(skill.Id), skill.Icon, 18);
-            icon.Margin = new Thickness(0, 0, 8, 0);
-            body.Children.Add(icon);
+            // 44x30 is the 3:2 the skills/ art is drawn at. Without art the column stays empty: WPF falls back to
+            // EmojiImage.Get(skill.Icon), and every secret's Icon is an emoji PAIR that Twemoji has no file for, so
+            // nothing is drawn there (MainWindow.Enhancements.cs:1873-1891).
+            if (bitmap != null)
+                body.Children.Add(new Image
+                {
+                    Source = bitmap, Width = 44, Height = 30, Stretch = Stretch.Uniform,
+                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0),
+                });
 
             var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(stack, 1);

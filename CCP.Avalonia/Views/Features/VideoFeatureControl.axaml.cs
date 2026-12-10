@@ -47,7 +47,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             InitializeComponent();
             SuperBoxMain.Body = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.LightsDown();   // the gold box's own rows (WPF SuperRows)
             _heroWash = VideoHeroArt.Background;
-            _sideWash = VideoSideArt.Background;
+            _sideWash = VideoSideArtPlate.Background; // 7.4.5: art parked in the preview card's Tag
 
             ChkEnable.IsCheckedChanged += ChkEnable_Changed;
             CmbMonitor.DropDownOpened += (_, _) => PopulateMonitors();
@@ -169,7 +169,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         {
             // WPF Features/VideoFeatureControl.xaml.cs:563-586, .xaml:18/403: decode, paint, mod repaint.
             Paint(VideoHeroArt, ref _heroArt, 480, true);
-            Paint(VideoSideArt, ref _sideArt, 800, false);
+            Paint(VideoSideArtPlate, ref _sideArt, 800, false);
         }
 
         private static void Paint(Border plate, ref Bitmap? previous, int width, bool hero)
@@ -189,7 +189,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         private void ClearFeatureArt()
         {
             VideoHeroArt.Background = _heroWash;
-            VideoSideArt.Background = _sideWash;
+            VideoSideArtPlate.Background = _sideWash;
             _heroArt?.Dispose(); _sideArt?.Dispose();
             _heroArt = _sideArt = null;
         }
@@ -582,7 +582,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             {
                 Log.Error(ex, "Error in BtnTestVideo_Click");
                 if (TopLevel.GetTopLevel(this) is not Window owner) return;
-                var dialog = new MessageDialog(Loc.Get("title_error"), Loc.GetF("msg_error_triggering_video_0", ex.Message), showCancel: false);
+                var dialog = new MessageDialog(Loc.Get("title_error"), Loc.GetF("msg_error_triggering_video_0", ex.Message), showCancel: false, icon: MessageIcon.Error);
                 TestErrors.Add(dialog);
                 try { await dialog.ShowDialogSafe(owner); }
                 finally { TestErrors.Remove(dialog); }
@@ -591,7 +591,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
 
         private static async Task<bool> ConfirmForTestAsync(Window owner, string title, string message)
         {
-            var dialog = new MessageDialog(title, message, showCancel: true, okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"));
+            var dialog = new MessageDialog(title, message, showCancel: true, okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"), icon: MessageIcon.Question);   // WPF :521,:542 YesNo + Question
             TestErrors.Add(dialog);
             try { return await dialog.ShowDialogSafe<bool?>(owner) == true; }
             finally { TestErrors.Remove(dialog); }

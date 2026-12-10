@@ -51,10 +51,20 @@ internal sealed class EmoteSetValidation
                 }
             }
             if (!File.Exists(Path.Combine(folder, "clip_timing.json"))) result.Warnings.Add(("mod_emote_no_timing", null));
-            if (result.TotalBytes > SoftLimitBytes) result.Warnings.Add(("mod_emote_large", null));
+            // WPF Emotes.cs:338-339 names the size in the line: "Folder is large (62.4 MB) - ...".
+            if (result.TotalBytes > SoftLimitBytes) result.Warnings.Add(("mod_emote_large", FormatSize(result.TotalBytes)));
         }
         catch (Exception ex) { result.Errors.Add(("mod_emote_read_error", ex.Message)); }
         return result;
+    }
+
+    // WPF ModCreatorWindow.Emotes.cs:471-477 FormatEmoteSize (current culture, as WPF).
+    internal static string FormatSize(long bytes)
+    {
+        if (bytes >= 1024L * 1024 * 1024) return $"{bytes / (1024.0 * 1024 * 1024):0.##} GB";
+        if (bytes >= 1024L * 1024) return $"{bytes / (1024.0 * 1024):0.#} MB";
+        if (bytes >= 1024L) return $"{bytes / 1024.0:0.#} KB";
+        return $"{bytes} B";
     }
 
     private static HashSet<string> ReferencedClips(JObject map, out bool hasTalk)

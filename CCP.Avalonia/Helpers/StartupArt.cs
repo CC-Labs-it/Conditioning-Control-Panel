@@ -52,7 +52,16 @@ namespace ConditioningControlPanel.Avalonia.Helpers
             {
                 string? ov;
                 try { ov = overrideOf(r); } catch { continue; }
-                var lazy = new Lazy<Bitmap?>(() => load(r, ov), LazyThreadSafetyMode.ExecutionAndPublication);
+                var lazy = new Lazy<Bitmap?>(() =>
+                {
+                    var bmp = load(r, ov);
+                    if (Volatile.Read(ref _warm) is null)
+                    {
+                        bmp?.Dispose();
+                        return null;
+                    }
+                    return bmp;
+                }, LazyThreadSafetyMode.ExecutionAndPublication);
                 if (warm.TryAdd((r, ov), lazy)) queue.Add(lazy);
             }
             Volatile.Write(ref _warm, warm);
@@ -78,15 +87,23 @@ namespace ConditioningControlPanel.Avalonia.Helpers
         }
 
         // A switch or content replacement can change an override at the same path.
-        internal static void InvalidateOverrides() => Interlocked.Exchange(ref _warm, null);
+        internal static void InvalidateOverrides() => DisposeUntaken(Interlocked.Exchange(ref _warm, null));
 
-        /// <summary>Startup is over: write this launch's list for the next one and drop what was not taken.</summary>
+        /// <summary>Startup is over: write this launch's list for the next one and dispose what was not taken.</summary>
         internal static void Finish(string manifestPath)
         {
             var left = Interlocked.Exchange(ref _warm, null);
             var rec = Interlocked.Exchange(ref _recorded, null);
-            if (left is { Count: > 0 }) Log.Debug("[StartupArt] {Count} prewarmed images were not asked for", left.Count);
-            if (rec is null || rec.IsEmpty) return;
+            if (left is { Count: > 0 })
+            {
+                Log.Debug("[StartupArt] {Count} prewarmed images were not asked for", left.Count);
+                DisposeUntaken(left);
+            }
+            if (rec is null || rec.IsEmpty)
+            {
+                Platform.MemoryTrim.Trim("startup-finish");
+                return;
+            }
             try
             {
                 var list = rec.OrderBy(kv => kv.Value).Take(MaxEntries)
@@ -97,6 +114,18 @@ namespace ConditioningControlPanel.Avalonia.Helpers
                 File.Move(tmp, manifestPath, overwrite: true);
             }
             catch (Exception ex) { Log.Debug("[StartupArt] could not save the startup list: {E}", ex.Message); }
+            Platform.MemoryTrim.Trim("startup-finish");
+        }
+
+        private static void DisposeUntaken(ConcurrentDictionary<(Request, string?), Lazy<Bitmap?>>? leftover)
+        {
+            if (leftover == null) return;
+            foreach (var lazy in leftover.Values)
+            {
+                if (!lazy.IsValueCreated) continue;
+                try { lazy.Value?.Dispose(); }
+                catch { }
+            }
         }
 
         internal static List<Request> Read(string manifestPath)

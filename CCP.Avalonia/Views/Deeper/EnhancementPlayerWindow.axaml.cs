@@ -73,8 +73,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
 
         public IBrush RuleLabelBrush => Res("DeeperAccentSoftBrush");
 
-        public bool HasRuleLabel => !string.IsNullOrEmpty(RuleLabel);
-
         // "Open in editor" only makes sense when we know which rule fired. Hidden in v1 since the
         // engine stream doesn't carry the rule id back — see the WPF mission report.
         public bool HasRuleId => !string.IsNullOrEmpty(RuleId);
@@ -101,24 +99,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
     /// transport read-out. Those run off <see cref="_loadedEnhancement"/>, <see cref="_currentSec"/>
     /// and <see cref="_durationSec"/> rather than off the services.</para>
     ///
-    /// <para><b>What is stubbed, and why.</b> Three families, each marked <c>ponytail:</c> at the
-    /// call site:</para>
+    /// <para><b>How each WPF dependency is met on this head.</b></para>
     /// <list type="bullet">
-    ///   <item><b>Services.</b> WebcamTracking remains WPF-side.
+    ///   <item><b>Services.</b> Eye tracking runs on this head's WebcamTracker (EnhancementPlayerWindow.Webcam.cs).
     ///         Local audio transport uses DeeperLocalAudio; editor jumps are wired below.
     ///         The library tier and embedded promotion use the shell's one EnhancementLibrary. EnhancementHostService and DeeperFetcher no longer block anything: the host's
     ///         load path is EnhancementSerializer + EnhancementValidator, both public in Core, and
     ///         App.DeeperFetcher IS Core's <c>EnhancementFetcher</c>. Both are wired below. The
-    ///         player drives the Core rule engine from its playback clock for speak cues only (App seeds
-    ///         the browser dispatcher for the browser and mandatory-video paths; the webcam adapter is seeded in .Webcam.cs);
-    ///         the player's other effect dispatch remains unported.</item>
+    ///         player drives the Core rule engine from its playback clock (EnhancementPlayerWindow.Speak.cs
+    ///         TickDeeper binds every action, as WPF EnhancementHostService.cs:190 does): speak cues go to
+    ///         SpeakActionDispatcher and every other effect to BrowserEnhancementDispatcher; the webcam
+    ///         adapter is seeded in .Webcam.cs.</item>
     ///   <item><b>WebView2.</b> The WPF pane hosted a <c>wv2:WebView2</c> driven through
     ///         <c>CoreWebView2</c>. <see cref="Controls.WebHost"/> covers more of that than the
     ///         first pass assumed: NavigationStarted carries a settable Cancel (so the allowlist
-    ///         and the one-shot file:// pin are real) and InvokeScript is ExecuteScriptAsync. What
-    ///         genuinely has no counterpart is ZoomFactor, AddScriptToExecuteOnDocumentCreatedAsync
-    ///         and ContainsFullScreenElementChanged. Fullscreen entry reads the engine's
-    ///         own signal through the platform handle (Platform/WebFullscreenSignal), exit uses page messages.</item>
+    ///         and the one-shot file:// pin are real) and InvokeScript is ExecuteScriptAsync. ZoomFactor
+    ///         is <c>WebHost.SetBrowserZoom</c>; WPF's document-created script is
+    ///         <c>BrowserFullscreenScript</c>, run on each loaded page behind its own bound-once guard
+    ///         (.Fullscreen.cs); ContainsFullScreenElementChanged is the engine's own signal through the
+    ///         platform handle (Platform/WebFullscreenSignal), and exit uses page messages.</item>
     ///   <item>Dark title bars are tinted globally by Win32Window on Windows. Fullscreen uses Avalonia windows.</item>
     /// </list>
     /// </summary>
@@ -139,7 +138,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         // Largest video's page rect as viewport fractions (WPF BrowserVideoTimeSource.cs:36,109), for gaze rules.
         private double[] _videoRect = { 0, 0, 1, 1 };
         private static readonly List<EnhancementPlayerWindow> OpenPlayers = new();
-        internal static bool IsAnyEnhancementRunning => OpenPlayers.Any(p => p._deeperEngine?.IsRunning == true);
+        internal static bool IsAnyEnhancementRunning => OpenPlayers.Any(p => p._deeperHost?.IsRunning == true);
         private string? _audioPath;
         private int _audioLoad;
         private bool _audioDurationRemembered;
@@ -277,7 +276,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             // Windows title bars are tinted globally by Win32Window (WPF App.xaml.cs:2075); Linux keeps native decoration.
             // RestoreOwnerOnClose:
             Opened += (_, _) => OpenPlayers.Add(this);
-            Closed += (_, _) => { OpenPlayers.Remove(this); OwnerRestore.OnClosed(this); };
+            Closed += (_, _) => { OpenPlayers.Remove(this); OwnerRestore.OnClosed(this); _escHoldBeat?.Stop(); };
             // WPF EnhancementPlayerWindow.xaml.cs:111-114: friends see "in Deeper" while the player is on
             // screen. Loaded/Closed rather than the constructor, so a window that never shows never publishes.
             Loaded += (_, _) => { try { Platform.FriendsHead.Service?.EnterActivity(ConditioningControlPanel.Services.Friends.PresenceActivity.Deeper); } catch (Exception ex) { Log.Debug(ex, "[Friends] enter Deeper"); } };
@@ -361,11 +360,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             _btnChange.Click += (_, _) => BtnChange_Click();
             _btnCreateNewEnhancement.Click += (_, _) => BtnCreateNewEnhancement_Click();
             _btnUnloadEnhancement.Click += (_, _) => Unload();
-            this.FindControl<Button>("BtnEyeTracking")!.Click += (_, _) => BtnEyeTracking_Click();
             AddHandler(KeyDownEvent, OnVideoHostKeyDown, global::Avalonia.Interactivity.RoutingStrategies.Tunnel); Deactivated += (_, _) => _pressed.Clear();
             AddHandler(KeyUpEvent, OnPlayerKeyUp, global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
             _videoBrowser.NavigationCompleted += OnVideoNavigationCompleted;
             _videoBrowser.NavigationFinished += OnVideoNavigationFinished;
+            _videoBrowser.NavigationErrorNamed += OnVideoNavigationErrorNamed;
             _videoBrowser.WebMessage += OnVideoWebMessage;
             _videoBrowser.NativeFullscreenEntered += EnterVideoFullscreen;
             _btnPictureInPicture.Click += (_, _) => BtnPictureInPicture_Click();
@@ -791,12 +790,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 _localAudio = audio;
                 _audioEnded = () => Dispatcher.UIThread.Post(() =>
                 {
-                    if (ReferenceEquals(_localAudio, audio))
-                    {
-                        BtnStop_Click();
-                        _txtStatus.Text = Loc.Get("deeper_player_status_ended");
-                        NotifyPlaybackFinished();
-                    }
+                    if (ReferenceEquals(_localAudio, audio)) AudioPlayedToEnd();
                 });
                 _audioFailed = () => Dispatcher.UIThread.Post(() => { if (ReferenceEquals(_localAudio, audio)) AudioFailed(); });
                 audio.Ended += _audioEnded; audio.Failed += _audioFailed;
@@ -870,7 +864,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             foreach (var p in OpenPlayers.ToArray())
             {
                 p.StopPlayNow();
-                p.StopDeeper();
+                p.StopDeeper(suppressCompletion: true);
                 ++p._audioLoad; ++p._videoLoad; p._localAudio?.Pause(); p._isPlaying = false;
                 p._txtPlayPauseGlyph.Kind = IconKind.Play;
                 // port/7.2's reach (review 2026-11-06): every video/audio, same-origin iframes and page fullscreen,
@@ -887,16 +881,40 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             _videoBrowser.AllowNavigation = u => u.Scheme == "about";
             _videoBrowser.Navigate(new Uri("about:blank"));
         }
-        private void AudioFailed() { StopAudio(); _txtStatus.Text = Loc.Get("deeper_player_status_audio_failed"); UpdateStatusPill(); }
+        private void AudioFailed() { StopAudio(suppressCompletion: true); _txtStatus.Text = Loc.Get("deeper_player_status_audio_failed"); UpdateStatusPill(); }
 
-        private void StopAudio()
+        // WPF EnhancementPlayerWindow.xaml.cs:1223-1228 (HandlePlayerEnded): unbind the engine, show the play glyph
+        // and "ended". The clip stays loaded and the reader stays at its end, so the read-out and the playhead keep
+        // the end time (WPF's tick reads AudioFileReader.CurrentTime) until a seek, a Play or a Stop moves them.
+        private bool _audioHeldAtEnd;
+        // WPF :2979-2980 (IsSessionActive): after the end the WaveOut is stopped, not paused, so the clip no longer
+        // counts as a session until it plays again, whatever a seek does to the held read-out in the meantime.
+        internal bool _audioEndedIdle;
+        private void AudioPlayedToEnd()
         {
             StopDeeper();
+            _isPlaying = false;
+            _audioHeldAtEnd = true;
+            _audioEndedIdle = true;
+            if (_durationSec > 0) _currentSec = _durationSec;
+            _txtPlayPauseGlyph.Kind = IconKind.Play;
+            _txtCurrent.Text = FormatTime(_currentSec);
+            UpdatePlayhead(Fraction());
+            _txtStatus.Text = Loc.Get("deeper_player_status_ended");
+            UpdateStatusPill();
+            NotifyPlaybackFinished();
+        }
+
+        private void StopAudio(bool suppressCompletion = false)
+        {
+            StopDeeper(suppressCompletion);
             ++_audioLoad; // Invalidate an asynchronous open before it can start sound.
             UpdateAudioWaveform(); // Keep a verified duration before disposing the transport.
             var audio = _localAudio;
             _localAudio = null;
             _isPlaying = false;
+            _audioHeldAtEnd = false;
+            _audioEndedIdle = false;
             _txtPlayPauseGlyph.Kind = IconKind.Play;
             if (audio == null) return;
             audio.Ended -= _audioEnded; audio.Failed -= _audioFailed;
@@ -967,7 +985,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             }
             catch (Exception ex)
             {
-                StopDeeper();
+                StopDeeper(suppressCompletion: true);
                 Log.Warning(ex, "EnhancementPlayer: local video load failed");
                 _txtVideoStatus.Text = Loc.Get("deeper_player_video_no_video");
             }
@@ -976,15 +994,46 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         // WPF EnhancementPlayerWindow.xaml.cs:1825-1835. WebHost exposes an outcome but no native error code.
         private void OnVideoNavigationFinished(Uri uri, bool success)
         {
-            if (success || _closing || !_isVideoMode || !_videoNavigated || _videoBrowser.AllowNavigation?.Invoke(uri) != true) return;
-            ++_videoLoad; // Ignore in-flight play and poll results from the failed page; the source stays bound as in WPF.
+            if (_closing || !_isVideoMode || !_videoNavigated || _videoBrowser.AllowNavigation?.Invoke(uri) != true) return;
+            if (success)
+            {
+                // WPF OnVideoNavCompleted (player.xaml.cs:1849-1851): the page is up, so "Loading video" goes, the
+                // transport reads as playing, and the tick puts the glyph back on the page's real state.
+                _navFailLoad = -1;
+                _txtVideoStatus.IsVisible = false;
+                _txtPlayPauseGlyph.Kind = IconKind.Pause;
+                _txtStatus.Text = Loc.Get("deeper_player_status_playing");
+                return;
+            }
+            var load = ++_videoLoad; // Ignore in-flight play and poll results from the failed page; the source stays bound as in WPF.
             _isPlaying = false;
-            var message = Loc.GetF("deeper_player_video_nav_failed_fmt", uri.IsFile ? uri.Scheme : uri.Host);
-            _txtVideoStatus.Text = _txtStatus.Text = message;
+            // WPF :1838 fills the format with the engine's WebErrorStatus. The engine names it just after this event
+            // (Platform/WebNavigationErrorSignal); the URL's host or scheme stands in only where no name ever comes.
+            _navFailLoad = load;
+            _navFailFallback = uri.IsFile ? uri.Scheme : uri.Host;
+            ShowNavFailure(_videoBrowser.LastNavigationError ?? _navFailFallback);
             _txtVideoStatus.IsVisible = true;
             _txtPlayPauseGlyph.Kind = IconKind.Play;
-            IngestErrorLine(message);
             UpdateStatusPill();
+            // Logged once the engine has had its turn to name the failure (Windows names it in the same callback).
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_closing || load != _videoLoad || _navFailLoad != load) return;
+                IngestErrorLine(_txtVideoStatus.Text ?? "");
+            });
+        }
+
+        private int _navFailLoad = -1;
+        private string _navFailFallback = "";
+
+        private void ShowNavFailure(string detail) =>
+            _txtVideoStatus.Text = _txtStatus.Text = Loc.GetF("deeper_player_video_nav_failed_fmt", detail);
+
+        private void OnVideoNavigationErrorNamed(string name)
+        {
+            if (_closing || _navFailLoad != _videoLoad || !_isVideoMode) return;
+            if (_txtVideoStatus.Text != Loc.GetF("deeper_player_video_nav_failed_fmt", _navFailFallback)) return;
+            ShowNavFailure(name);
         }
 
         private void LoadVideoUrl(string url)
@@ -1026,7 +1075,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             }
             catch (Exception ex)
             {
-                StopDeeper();
+                StopDeeper(suppressCompletion: true);
                 Log.Warning(ex, "EnhancementPlayer: video load failed");
                 _txtVideoStatus.Text = Loc.Get("deeper_player_video_no_video");
             }
@@ -1048,7 +1097,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             {
                 if (_localAudio == null) { LoadAudio(_audioPath, reuseWaveform: true); return; }
                 if (_waveformLoad is { IsCompleted: false }) { StopAudio(); LoadAudio(_audioPath, reuseWaveform: true); return; }
-                try { if (_isPlaying) _localAudio.Pause(); else _localAudio.Play(); }
+                // WPF :723: after the end a Play replays the clip from its start.
+                if (!_isPlaying && _audioHeldAtEnd) { _audioHeldAtEnd = false; _currentSec = 0; }
+                try { if (_isPlaying) _localAudio.Pause(); else { _audioEndedIdle = false; _localAudio.Play(); } }
                 catch (Exception ex) { AudioFailed(); Log.Warning(ex, "Deeper audio start failed"); return; }
                 _isPlaying = !_isPlaying;
                 _txtPlayPauseGlyph.Kind = _isPlaying ? IconKind.Pause : IconKind.Play;
@@ -1101,26 +1152,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             UpdatePlayhead(0);
             _txtStatus.Text = Loc.Get("deeper_player_status_stopped");
             UpdateStatusPill();
-        }
-
-        private void BtnEyeTracking_Click()
-        {
-            // ponytail: needs WebcamTrackingService (start/stop, IsConsentCurrent), which is
-            // head-only at ConditioningControlPanel/Services/Webcam/WebcamTrackingService.cs.
-            // Left whole rather than half-restored ON PURPOSE: the portable half of this button is
-            // the label and the pill, and a button that reads "eye tracking: on" with no camera
-            // open is worse than a button that does nothing. Restore the consent gate and the
-            // camera together or not at all.
-            //
-            // ONE HALF OF THE OLD REASON IS NOW WRONG and is corrected rather than deleted, because
-            // it is the kind of claim that gets copied: "the first-time consent prompt this head
-            // has no MessageBox for". Views/Dialogs/MessageDialog exists and ConfirmAsync is
-            // exactly that prompt. The prompt is not the blocker; the tracker is. Note also that
-            // the gate must be AWAITED - a straight transcription of the WPF prompt flips the
-            // toggle before the answer lands, which turns a consent gate into a no-op.
-            // Keys the WPF prompts use: deeper_player_eye_tracking_unavailable / _first_time /
-            // _confirm_start / _start_failed_fmt.
-            Log.Debug("EnhancementPlayer(Avalonia): eye tracking toggle is a stub");
         }
 
         private void AdjustVideoZoom(double delta)
@@ -1188,11 +1219,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         private void UiTimer_Tick(object? sender, EventArgs e)
         {
             TickPlayerInput();
-            _deeperMinutes.Follow(_deeperEngine?.IsRunning == true && _deeperSource?.IsPlaying == true);
+            _deeperMinutes.Follow(_deeperHost?.IsActivelyPlaying == true);
             if (_miniScrubbing) return;
 
-            if (_isVideoMode) _ = PollVideoTimeAsync();
-            else if (_localAudio != null)
+            if (_isVideoMode)
+            {
+                _ = PollVideoTimeAsync();
+                // WPF UiTimer_Tick (player.xaml.cs:1081): in video mode the glyph follows the page's last-read
+                // playing state on every tick, so the pause glyph a finished load shows lasts one tick on a paused page.
+                if (_videoNavigated) _txtPlayPauseGlyph.Kind = _isPlaying ? IconKind.Pause : IconKind.Play;
+            }
+            else if (_localAudio != null && !_audioHeldAtEnd)
             {
                 _currentSec = _localAudio.PositionSeconds;
                 _durationSec = _localAudio.DurationSeconds;
@@ -1251,11 +1288,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                         ok = double.TryParse(parts[3 + i], NumberStyles.Float, CultureInfo.InvariantCulture, out rect[i]) && double.IsFinite(rect[i]);
                     if (ok) _videoRect = rect;
                 }
-                // A video element answered, so the page is up: "Loading video…" is now false. WPF
-                // hid this on NavigationCompleted; there the pane was Edge's own media viewer, so
-                // the navigation finishing WAS the video appearing. Here the page can be a site
-                // whose player mounts later, and the element answering is the honest signal.
-                _txtVideoStatus.IsVisible = false;
+                // "Loading video" is hidden by the finished navigation alone (OnVideoNavigationFinished), as in WPF.
                 var validCurrent = double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var cur) && double.IsFinite(cur);
                 if (validCurrent)
                     _currentSec = cur;
@@ -1361,6 +1394,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             if (w <= 0 || _durationSec <= 0) return;
             var frac = Math.Clamp(e.GetPosition(_waveformCanvas).X / w, 0, 1);
             // WPF EnhancementPlayerWindow.xaml.cs:1180.
+            _audioHeldAtEnd = false;
             if (_localAudio != null) _localAudio.PositionSeconds = frac * _durationSec;
             _currentSec = frac * _durationSec;
             TickDeeper();
@@ -1682,11 +1716,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             catch (Exception ex)
             {
                 Log.Warning(ex, "Player: open-in-editor route failed");
-                _ = Dialogs.MessageDialog.ShowAsync(this, "Deeper", ex.Message);
+                _ = Dialogs.MessageDialog.ShowAsync(this, "Deeper", ex.Message, Dialogs.MessageIcon.Warning);
             }
         }
 
-        private void BtnChange_Click() => _changePopup.IsOpen = !_changePopup.IsOpen;
+        private void BtnChange_Click() => _changePopup.IsOpen = !global::ConditioningControlPanel.Avalonia.Controls.FadePopup.IsUp(_changePopup);   // a press during the fade-out reopens, as on WPF
 
         /// <summary>Status pill state machine: Empty / Loaded / Live.</summary>
         private void UpdateStatusPill()
@@ -1908,6 +1942,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 if (_miniEnhancement == null) return;
                 var w = _miniTimelineCanvas.Bounds.Width;
                 if (w <= 0 || _miniTotalSeconds <= 0) return;
+                // WPF Mission3.cs:707: audio needs its length first (a video seeks through the page and no-ops if not ready).
+                if (_isVideoMode ? !_videoNavigated : _localAudio == null || _durationSec <= 0) return;
 
                 e.Pointer.Capture(_miniTimelineCanvas);
                 _miniScrubbing = true;
@@ -1967,6 +2003,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             // WPF EnhancementPlayerWindow.Mission3.cs:777-789 clamps audio to its duration.
             if (_localAudio != null)
             {
+                _audioHeldAtEnd = false;
                 _currentSec = Math.Clamp(_currentSec, 0, _durationSec);
                 _localAudio.PositionSeconds = _currentSec;
                 TickDeeper();
@@ -2061,9 +2098,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             ClearHint();
             _ownLibrary?.Dispose();   // the shell's library is the shell's to dispose
             _ownLibrary = null;
-            // ponytail: the WPF teardown also unsubscribed the player/webcam singletons, stopped a
-            // webcam this session had started, disposed the video time source. Those head services do not
-            // exist here. The web view itself is disposed with the visual tree.
+            // The rest of WPF's teardown lives in the partials: the webcam unsubscribe and the stop of a webcam
+            // this session started are in EnhancementPlayerWindow.Webcam.cs OnClosed, and the time source and
+            // rule host are unbound in EnhancementPlayerWindow.Speak.cs. The web view is disposed with the visual tree.
         }
 
         // ====================================================================================

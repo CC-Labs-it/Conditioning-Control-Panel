@@ -111,6 +111,49 @@ public sealed class BackRoomWindowTests
         }
     });
     // WPF BackRoomHostService.cs:399-447,590-648,560-574 and BackRoomBridge.Handle.
+    // WPF BackRoomHostService.cs:308-328: the room and Breakout are one host, so opening either over the other focuses the
+    // open one, asks "switch?" (No keeps it), and only a Yes closes it and opens the other. Both directions, same words.
+    [Theory]
+    [InlineData(GameWindow.BackRoomId, GameWindow.BreakoutDemoId)]
+    [InlineData(GameWindow.BackRoomId, "breakout")]
+    [InlineData(GameWindow.BreakoutDemoId, GameWindow.BackRoomId)]
+    [InlineData("breakout", GameWindow.BackRoomId)]
+    public void RoomAndBreakoutShareOneHostAndAskBeforeSwitching(string from, string to) => Run(() =>
+    {
+        var lab = CoreEntitlement.HasLabProvider;
+        var previous = GameWindow.ConfirmBreakoutSwitch;
+        CoreEntitlement.HasLabProvider = () => true;
+        bool leave = false;
+        int prompts = 0;
+        var current = GameWindow.Launch(from)!;
+        GameWindow.ConfirmBreakoutSwitch = owner =>
+        {
+            Assert.Same(current, owner);
+            prompts++;
+            return Task.FromResult(leave);
+        };
+        string[] RoomHost() => GameWindow.OpenWindowsForTests().Select(w => w.Spec.Id).Where(GameWindow.IsRoomHostGame).ToArray();
+        try
+        {
+            Assert.Null(GameWindow.Launch(to));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, prompts);
+            Assert.True(current.IsVisible);
+            Assert.Equal(new[] { from }, RoomHost());
+            leave = true;
+            GameWindow.Launch(to);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(2, prompts);
+            Assert.False(current.IsVisible);
+            Assert.Equal(new[] { to }, RoomHost());
+        }
+        finally
+        {
+            GameWindow.ConfirmBreakoutSwitch = previous;
+            CoreEntitlement.HasLabProvider = lab;
+        }
+    });
+
     [Fact]
     public void RoomCarrierInitializesRelaysAdoptsAndClosesWithoutCrossAccountWrites() => Run(() =>
     {
@@ -167,6 +210,88 @@ public sealed class BackRoomWindowTests
         Send("{\"type\":\"exit-done\"}");
         Assert.Null(GameWindow.OpenForTests(GameWindow.BackRoomId));
     });
+    // WPF BackRoomHostService.cs:429 Fx = Fx: a hub station's effect fires on the desktop, and leaving the room stops it.
+    [Fact]
+    public void HubStationEffectsFireThroughTheRoomBridgeAndSuspendStopsThem() => Run(() =>
+    {
+        var room = GameWindow.Launch(GameWindow.BackRoomId)!;
+        var clock = new HubFxClock();
+        room.RoomFxSchedulerFactory = () => clock;
+        var shown = new List<string>();
+        int stops = 0;
+        room.RoomSubliminal = (text, _, _, _, _, _) => shown.Add(text);
+        room.StopRoomSubliminal = () => stops++;
+        var sent = new List<JObject>();
+        room.Posted += json => sent.Add(JObject.Parse(json));
+        void Send(string json) { room.Web.OnWebMessage(json); Dispatcher.UIThread.RunJobs(); }
+        room.Web.OnNavigationCompleted(room.PageUrl!);
+        Send("{\"type\":\"ready\"}");
+        Send("{\"type\":\"media-request\",\"reqId\":\"room-media-00002\",\"station\":\"slot\"}");
+        var until = DateTime.UtcNow.AddSeconds(5);
+        while (!sent.Any(x => (string?)x["type"] == "media") && DateTime.UtcNow < until) Dispatcher.UIThread.RunJobs();
+        var word = (string?)sent.Single(x => (string?)x["type"] == "media")["words"]![0]!["text"];
+        Send("{\"type\":\"fx\",\"token\":\"h1\",\"fxId\":\"fx.sub_cascade\",\"station\":\"slot\",\"symbols\":[]}");
+        var ack = sent.Last(x => (string?)x["type"] == "fx-ack");
+        Assert.Equal("h1", (string?)ack["token"]);
+        Assert.Contains(ack["fired"]!, x => (string?)x == "sub-burst9");
+        clock.RunAll();
+        Assert.Contains(word, shown);
+        room.WindowState = WindowState.Minimized; Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, stops);
+        Send("{\"type\":\"exit-done\"}");
+    });
+    /// <summary>WPF BackRoomHostService.cs:231,431 Voice = Voice and BackRoomBridge.cs:218-224,528-547: the hub's spoken
+    /// word reaches the recorded-clip voice at the room's own level and gets one word-ack; word.stop and a suspend
+    /// (minimise) cut the line.</summary>
+    [Fact]
+    public void HubWordsReachTheRecordedVoiceAndASuspendCutsTheLine() => Run(() =>
+    {
+        var oldFactory = GameWindow.RoomVoiceFactory;
+        var made = new List<bool>();
+        var voice = new HubVoice();
+        try
+        {
+            GameWindow.RoomVoiceFactory = breakout => { made.Add(breakout); return voice; };
+            var room = GameWindow.Launch(GameWindow.BackRoomId)!;
+            Assert.Equal(new[] { false }, made);   // the room's own subliminal level
+            var sent = new List<JObject>();
+            room.Posted += json => sent.Add(JObject.Parse(json));
+            void Send(string json) { room.Web.OnWebMessage(json); Dispatcher.UIThread.RunJobs(); }
+            room.Web.OnNavigationCompleted(room.PageUrl!);
+            Send("{\"type\":\"ready\"}");
+            Send("{\"type\":\"word.speak\",\"token\":\"hw1\",\"text\":\"Drop\",\"seed\":3}");
+            var until = DateTime.UtcNow.AddSeconds(5);
+            while (!sent.Any(x => (string?)x["type"] == "word-ack") && DateTime.UtcNow < until) Dispatcher.UIThread.RunJobs();
+            var ack = sent.Single(x => (string?)x["type"] == "word-ack");
+            Assert.Equal(("hw1", "preset", 410), ((string?)ack["token"], (string?)ack["source"], (int)ack["durationMs"]!));
+            Assert.Equal(new[] { "Drop" }, voice.Said);
+            Send("{\"type\":\"word.stop\"}");
+            Assert.Equal(1, voice.Stops);
+            room.WindowState = WindowState.Minimized; Dispatcher.UIThread.RunJobs();
+            Assert.True(voice.Stops >= 2);
+            Send("{\"type\":\"exit-done\"}");
+        }
+        finally { GameWindow.RoomVoiceFactory = oldFactory; }
+    });
+    private sealed class HubVoice : IBackRoomVoice
+    {
+        public readonly List<string> Said = new();
+        public int Stops;
+        public BackRoomVoiceAck Speak(string text, bool reversed, int seed) { lock (Said) Said.Add(text); return new("preset", 410); }
+        public void Stop() => Stops++;
+    }
+    /// <summary>The live factory gives each page this head's recorded-clip voice.</summary>
+    [Fact]
+    public void TheRoomVoiceIsTheRecordedClipVoice() =>
+        Assert.IsType<BackRoomVoice>(GameWindow.RoomVoiceFactory(false));
+    private sealed class HubFxClock : IFxScheduler
+    {
+        private readonly List<Action> _pending = new();
+        public long NowMs => 100;
+        public IDisposable After(int delayMs, Action action) { _pending.Add(action); return new Noop(); }
+        public void RunAll() { foreach (var action in _pending.ToArray()) action(); _pending.Clear(); }
+        private sealed class Noop : IDisposable { public void Dispose() { } }
+    }
     [Theory]
     [InlineData("tunnel", "true", "BackRoomTunnel", "gates.tunnel")]
     [InlineData("melt", "true", "BackRoomMelt", "gates.melt")]
@@ -304,6 +429,81 @@ public sealed class BackRoomWindowTests
         }
         finally { GameWindow.BackRoomUtcNow = oldClock; }
     });
+    // WPF BackRoomHostService.cs:453-511 (the Prize Counter door, contract 1): walking to the counter + E suspends the
+    // room and opens the counter for "backroom" on its tab; a plain back resumes the room and re-sends what the account
+    // owns, a restore under the open counter keeps the room held, and panic leaves it held.
+    [Fact]
+    public void CounterDoorSuspendsTheRoomAndItsCloseResumesItButPanicKeepsItHeld() => Run(() =>
+    {
+        var oldGrants = GameWindow.RoomGrants;
+        GameWindow.RoomGrants = () => new[] { "kart.paint.rose" };
+        try
+        {
+            var room = GameWindow.Launch(GameWindow.BackRoomId)!;
+            var sent = new List<JObject>();
+            room.Posted += json => sent.Add(JObject.Parse(json));
+            room.HandleMessage("{type:'ready'}"); Dispatcher.UIThread.RunJobs();
+            Assert.True((bool)sent.Single(o => (string?)o["type"] == "init")["prizeCounter"]!);
+            sent.Clear();
+            room.HandleMessage("{type:'open-prize-counter',from:'nowhere'}"); Dispatcher.UIThread.RunJobs();
+            Assert.Null(CounterUnderTest.Now());   // not a game door: ignored
+            room.HandleMessage("{type:'open-prize-counter',from:'backroom',tab:'backroom'}"); Dispatcher.UIThread.RunJobs();
+            var held = sent.Single(o => (string?)o["type"] == "suspend");
+            Assert.True((bool)held["on"]!);
+            Assert.Equal("counter", (string?)held["reason"]);
+            var counter = CounterUnderTest.Now()!;
+            Assert.True(counter.IsSheetOver(room));   // WPF GameCounterSheet: the sheet inside the room's own window
+            counter.Ready();
+            var init = counter.Sent.Single(o => (string?)o["type"] == "init");
+            Assert.Equal(("backroom", "backroom"), ((string?)init["from"], (string?)init["tab"]));
+            // A minimise and restore under the open counter keeps the room held.
+            room.WindowState = WindowState.Minimized; Dispatcher.UIThread.RunJobs();
+            room.WindowState = WindowState.Normal; Dispatcher.UIThread.RunJobs();
+            Assert.True((bool)sent.Last(o => (string?)o["type"] == "suspend")["on"]!);
+            sent.Clear();
+            counter.HandleMessage("{\"type\":\"close\"}"); Dispatcher.UIThread.RunJobs();
+            Assert.Null(CounterUnderTest.Now());
+            var resumed = sent.Single(o => (string?)o["type"] == "suspend");
+            Assert.False((bool)resumed["on"]!);
+            Assert.Equal("counter", (string?)resumed["reason"]);
+            Assert.Equal(new[] { "kart.paint.rose" }, sent.Single(o => (string?)o["type"] == "owned")["grants"]!.Values<string>());
+
+            room.HandleMessage("{type:'open-prize-counter',from:'backroom'}"); Dispatcher.UIThread.RunJobs();
+            Assert.NotNull(CounterUnderTest.Now());
+            sent.Clear();
+            GameWindow.CloseCounterForPanic(); Dispatcher.UIThread.RunJobs();
+            Assert.Null(CounterUnderTest.Now());
+            Assert.DoesNotContain(sent, o => (string?)o["type"] == "suspend" && !(bool)o["on"]!);   // panic: the room stays held
+            Assert.Same(room, GameWindow.OpenForTests(GameWindow.BackRoomId));
+            Assert.Equal((false, false), GameWindow.RoomCounterReturn("wear", panicSuspended: true));
+            Assert.Equal((true, false), GameWindow.RoomCounterReturn("wear", panicSuspended: false));
+            Assert.Equal((false, false), GameWindow.RoomCounterReturn("app-exit", panicSuspended: false));
+        }
+        finally { GameWindow.RoomGrants = oldGrants; }
+    });
+    // Audit e6-1, WPF BackRoomHostService.cs:499-501: back from the counter the room takes the keyboard (FocusWeb),
+    // now and once more after the close settles; the WebHost UserControl itself is not focusable.
+    [Fact]
+    public void CounterCloseHandsTheKeyboardBackToTheRoomPage() => Run(() =>
+    {
+        var oldGrants = GameWindow.RoomGrants;
+        var oldProbe = WebHost.PageFocusedForTests;
+        var focused = new List<WebHost>();
+        GameWindow.RoomGrants = () => Array.Empty<string>();
+        WebHost.PageFocusedForTests = focused.Add;
+        try
+        {
+            var room = GameWindow.Launch(GameWindow.BackRoomId)!;
+            room.HandleMessage("{type:'ready'}"); Dispatcher.UIThread.RunJobs();
+            room.HandleMessage("{type:'open-prize-counter',from:'backroom',tab:'backroom'}"); Dispatcher.UIThread.RunJobs();
+            var counter = CounterUnderTest.Now()!;
+            counter.Ready();
+            focused.Clear();
+            counter.HandleMessage("{\"type\":\"close\"}"); Dispatcher.UIThread.RunJobs();
+            Assert.True(focused.FindAll(h => ReferenceEquals(h, room.Web)).Count >= 2);
+        }
+        finally { GameWindow.RoomGrants = oldGrants; WebHost.PageFocusedForTests = oldProbe; }
+    });
     // WPF MainWindow.xaml.cs:1557,1577-1578: a ready foreground room keeps Escape as page pause.
     [Fact]
     public void ReadyForegroundRoomKeepsEscapeBeforeThePanicLadder() => Run(() =>
@@ -358,24 +558,33 @@ public sealed class BackRoomWindowTests
         Assert.Null(GameWindow.OpenForTests(GameWindow.DtrhId));
         Assert.Same(room, GameWindow.OpenForTests(GameWindow.BackRoomId));
     });
-    // Stricter than WPF: the room and Breakout are two windows here, so press 1 reaches both.
+    // WPF BackRoomHostService.cs:308-328,610-627: Breakout is the room's own host, so it opens in the room's place (the
+    // switch question, then the room closes) and press 1 of the room's ladder reaches it there.
     [Fact]
-    public void LegacyPanicReachesBreakoutOpenNextToTheRoom() => Run(() =>
+    public void LegacyPanicReachesBreakoutOpenInTheRoomsPlace() => Run(() =>
     {
         using var shell = new ShellLifetime();
         var s = CoreSettings.Current;
         s.PanicKeyEnabled = true; s.PanicKey = "F8"; s.PanicOverridesAll = false;
-        var room = GameWindow.Launch(GameWindow.BackRoomId)!;
-        var breakout = GameWindow.Launch(GameWindow.BreakoutDemoId)!;
-        Assert.NotSame(room, breakout);
-        var pulses = new List<BackRoomHaptic>();
-        breakout.BreakoutHaptic = pulses.Add;
-        var roomFrames = new List<JObject>();
-        room.Posted += json => roomFrames.Add(JObject.Parse(json));
-        shell.Window.HandlePanicKeyPress(DateTime.Now); Dispatcher.UIThread.RunJobs();
-        Assert.True(Assert.Single(pulses).IsStop);
-        Assert.Equal("suspend", (string?)Assert.Single(roomFrames)["type"]);
-        Assert.Same(room, GameWindow.OpenForTests(GameWindow.BackRoomId));
+        Assert.NotNull(GameWindow.Launch(GameWindow.BackRoomId));
+        var previous = GameWindow.ConfirmBreakoutSwitch;
+        GameWindow.ConfirmBreakoutSwitch = _ => Task.FromResult(true);
+        try
+        {
+            Assert.Null(GameWindow.Launch(GameWindow.BreakoutDemoId));   // asked, then the room makes way
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(GameWindow.OpenForTests(GameWindow.BackRoomId));
+            var breakout = GameWindow.OpenForTests(GameWindow.BreakoutDemoId)!;
+            var pulses = new List<BackRoomHaptic>();
+            breakout.BreakoutHaptic = pulses.Add;
+            var frames = new List<JObject>();
+            breakout.Posted += json => frames.Add(JObject.Parse(json));
+            shell.Window.HandlePanicKeyPress(DateTime.Now); Dispatcher.UIThread.RunJobs();
+            Assert.True(Assert.Single(pulses).IsStop);
+            Assert.Equal("suspend", (string?)Assert.Single(frames)["type"]);
+            Assert.Same(breakout, GameWindow.OpenForTests(GameWindow.BreakoutDemoId));
+        }
+        finally { GameWindow.ConfirmBreakoutSwitch = previous; }
     });
     // WPF MainWindow.xaml.cs:1763-1772: the counter closes before the room's rung takes the press.
     [Fact]
@@ -394,6 +603,149 @@ public sealed class BackRoomWindowTests
         Assert.Equal("panic", Assert.Single(heard));
         Assert.Equal("suspend", (string?)Assert.Single(roomFrames)["type"]);
         Assert.Same(room, GameWindow.OpenForTests(GameWindow.BackRoomId));
+    });
+    [Fact]
+    public void BackRoom_WebProcessFailureClosesTheWindow() => Run(() =>
+    {
+        WebProcessMemoryGuard.Stop();
+        var room = GameWindow.Launch(GameWindow.BackRoomId)!;
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(room.IsVisible);
+        Assert.Equal(1, WebProcessMemoryGuard.ActiveCount);
+        Assert.Equal(OperatingSystem.IsLinux(), WebProcessMemoryGuard.IsRunning);
+
+        var postedAfterClose = new List<string>();
+        room.Web.OnBrowserProcessFailed();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(room.IsVisible);
+        Assert.Null(GameWindow.OpenForTests(GameWindow.BackRoomId));
+        Assert.Equal(0, WebProcessMemoryGuard.ActiveCount);
+        Assert.False(WebProcessMemoryGuard.IsRunning);
+
+        room.Posted += postedAfterClose.Add;
+        CoreSettings.Current.SkillPoints = 99;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Empty(postedAfterClose);
+    });
+    // WPF SetOption -> ApplyRoomOption (:64-91) and OnSettingChanged (:796-816): the room's media panel writes the source and
+    // the niche list, each write repaints the panel, and a niche or source change drains the warm pool and warms it again.
+    [Fact]
+    public void MediaPanelOptionsWriteTheSettingsRepaintAndRepool() => Run(() =>
+    {
+        var oldFactory = GameWindow.RoomMediaFactory;
+        var media = new CountingMedia();
+        GameWindow.RoomMediaFactory = _ => media;
+        try
+        {
+            var room = GameWindow.Launch(GameWindow.BackRoomId)!;
+            Assert.Equal(1, media.Warms);   // WPF Launch :343 warms on open
+            var sent = new List<JObject>();
+            room.Posted += json => sent.Add(JObject.Parse(json));
+            void Send(string json) { room.Web.OnWebMessage(json); Dispatcher.UIThread.RunJobs(); }
+            room.Web.OnNavigationCompleted(room.PageUrl!);
+            Send("{\"type\":\"ready\"}");
+            var init = sent.Single(x => (string?)x["type"] == "init");
+            Assert.NotNull(init["media"]);
+            Assert.NotNull(init["breakout"]);
+            Send("{type:'room-option',key:'mediaSubAdd',value:'hypnohentai'}");
+            Assert.Contains("hypnohentai", CoreSettings.Current.BackRoomMediaSubs);
+            Assert.Contains("hypnohentai", sent.Last()["media"]!["subs"]!.Values<string>());
+            Assert.Equal(1, media.Releases);
+            Send("{type:'room-option',key:'mediaSource',value:'bundled'}");
+            Assert.Equal("bundled", CoreSettings.Current.BackRoomMediaSource);
+            Assert.Equal("bundled", (string?)sent.Last()["media"]!["effective"]);
+            Assert.Equal(2, media.Releases);
+            Assert.Equal(3, media.Warms);
+            Send("{\"type\":\"exit-done\"}");
+        }
+        finally { GameWindow.RoomMediaFactory = oldFactory; }
+    });
+    private sealed class CountingMedia : IBackRoomMedia
+    {
+        public int Warms, Releases;
+        public BackRoomMediaDeal Deal(string station, int seed, int count = 4) => new NullBackRoomMedia(null).Deal(station, seed, count);
+        public void WarmForRoomOpen() => Warms++;
+        public void ReleaseWarmPool() => Releases++;
+    }
+    // WPF BackRoomHostService.OnRoomMessage (:512-519) and App.xaml.cs:3148: the in-room Breakout station's cleared wall
+    // claims its Sparkles medal and the slip lands in the room; the end cards' funnel reaches the one funnel path;
+    // opening the room is an EMI open (WPF :331 NoteOpen("backroom")).
+    [Fact]
+    public void RoomBreakoutWallClaimsItsMedal_FunnelIsRouted_AndTheOpenIsNoted() => Run(() =>
+    {
+        var (oldService, oldFunnel, oldNote) = (SparklesHead.Service, BackRoomBridge.FunnelMessage, GameWindow.RaceNoteUsage);
+        Assert.NotNull(BackRoomBridge.FunnelMessage);   // seeded with the room's registration
+        var funnels = new List<(string? Event, bool MayOpen)>();
+        var noted = new List<string>();
+        BackRoomBridge.FunnelMessage = (m, mayOpen) => funnels.Add(((string?)m["event"], mayOpen));
+        GameWindow.RaceNoteUsage = noted.Add;
+        var wire = new ClaimWire();
+        using var http = new System.Net.Http.HttpClient(wire);
+        SparklesHead.Service = new ConditioningControlPanel.Services.Sparkles.Claims.SparklesClaimService(http, () => ("account", "test-token"), "http://localhost");
+        try
+        {
+            var room = GameWindow.Launch(GameWindow.BackRoomId)!;
+            Assert.Equal(GameWindow.BackRoomId, Assert.Single(noted));
+            var sent = new List<JObject>();
+            room.Posted += json => sent.Add(JObject.Parse(json));
+            void Send(string json) { room.Web.OnWebMessage(json); Dispatcher.UIThread.RunJobs(); }
+            room.Web.OnNavigationCompleted(room.PageUrl!);
+            Send("{\"type\":\"ready\"}");
+            Send("{type:'funnel',event:'cta_clicked',a:'breakout',b:'demo_end',plan:'prime'}");
+            Assert.Equal(("cta_clicked", true), Assert.Single(funnels));
+            Send("{type:'breakout-wall',walls:1,ballsLost:0,wallMs:600000}");
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while ((!room.SparklesPending.IsCompleted || wire.Calls == 0) && DateTime.UtcNow < deadline) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(1); }
+            Assert.Equal(1, wire.Calls);
+            Assert.Single(sent.Where(o => (string?)o["type"] == "sparkles-receipt"));
+            Send("{\"type\":\"exit-done\"}");
+        }
+        finally { (SparklesHead.Service, BackRoomBridge.FunnelMessage, GameWindow.RaceNoteUsage) = (oldService, oldFunnel, oldNote); }
+    });
+    private sealed class ClaimWire : System.Net.Http.HttpMessageHandler
+    {
+        internal int Calls;
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage req, CancellationToken ct)
+        {
+            Interlocked.Increment(ref Calls);
+            return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new System.Net.Http.StringContent("{ok:true,receipt:{paid:8,credited:8,sp:80,result:{kind:'wall',outcome:'win'},shadow:false}}"),
+            });
+        }
+    }
+    // WPF BackRoomHostService.cs:435-437: NoteEvent = FeatureDayLog.Note and Haptic = BackRoomHapticDirector.OnHaptic.
+    // A station opening writes e_backroom_<station>; a station's pulse reaches the toy, and suspend / station-close stop it.
+    [Fact]
+    public void StationsWriteDayLogNotesAndDriveTheToy() => Run(() =>
+    {
+        var (oldNote, oldHaptic) = (GameWindow.RoomNoteEvent, GameWindow.RoomHaptic);
+        var notes = new List<string>();
+        var pulses = new List<BackRoomHaptic>();
+        GameWindow.RoomNoteEvent = notes.Add;
+        GameWindow.RoomHaptic = pulses.Add;
+        try
+        {
+            var room = GameWindow.Launch(GameWindow.BackRoomId)!;
+            void Send(string json) { room.Web.OnWebMessage(json); Dispatcher.UIThread.RunJobs(); }
+            room.Web.OnNavigationCompleted(room.PageUrl!);
+            Send("{\"type\":\"ready\"}");
+            Send("{\"type\":\"station-open\",\"station\":\"slot\"}");
+            Assert.Equal("e_backroom_slot", Assert.Single(notes));
+            Send("{\"type\":\"haptic\",\"station\":\"slot\",\"level\":0.6,\"ms\":200,\"tag\":\"win\"}");
+            var pulse = Assert.Single(pulses);
+            Assert.Equal("slot", pulse.Station);
+            Assert.Equal(0.6, pulse.Level, 3);
+            Assert.Equal(200, pulse.Ms);
+            Send("{\"type\":\"station-close\",\"station\":\"slot\"}");
+            Assert.True(pulses.Last().IsStop);
+            Assert.Equal("slot", pulses.Last().Station);
+            room.WindowState = WindowState.Minimized; Dispatcher.UIThread.RunJobs();
+            Send("{\"type\":\"haptic\",\"station\":\"slot\",\"level\":0.9,\"ms\":200,\"tag\":\"win\"}");
+            Assert.DoesNotContain(pulses, p => p.Level == 0.9);   // a suspended room drops a pulse in flight
+            Send("{\"type\":\"exit-done\"}");
+        }
+        finally { (GameWindow.RoomNoteEvent, GameWindow.RoomHaptic) = (oldNote, oldHaptic); }
     });
     private sealed class Relay : IBackRoomRelay
     {

@@ -32,7 +32,9 @@ public sealed partial class GameWindowTests
         Assert.Equal("rain", (string?)ack!["token"]);
         Assert.Contains(ack["fired"]!, x => (string?)x == "gif-rain");
         Assert.Contains(ack["fired"]!, x => (string?)x == "glitch-bubbles");
-        Assert.Contains(ack["skipped"]!, x => (string?)x["prim"] == "flash-burst" && (string?)x["why"] == "unknown");
+        // WPF supports every primitive (BackRoomFxServices passes no filter): the burst fires on the desktop too.
+        Assert.Contains(ack["fired"]!, x => (string?)x == "flash-burst");
+        Assert.DoesNotContain(ack["skipped"]!, x => (string?)x["why"] == "unknown");
 
         scheduler.RunAll();
         Assert.NotNull(shown);
@@ -305,6 +307,56 @@ public sealed partial class GameWindowTests
         bridge.Suspend(true, "panic");
         Assert.Equal(1, stops);
         w.Close();
+    });
+
+    [Theory]
+    [InlineData("fx.gif_burst", "flash-burst", "burst:True")]
+    [InlineData("fx.wash", "wash", "wash")]
+    [InlineData("fx.gif_from", "gif-from", "gif-from")]
+    [InlineData("fx.loom_spiral", "spiral-loom", "spiral:screen.gif")]
+    [InlineData("fx.spiral_full", "spiral-full", "spiral:screen.gif")]
+    [InlineData("fx.haze", "haze", "drain")]
+    [InlineData("fx.melt", "brain-drain-melt", "drain")]
+    public void EveryDesktopPrimitiveReachesTheDesktop(string fxId, string wire, string call) => Run((_, _) =>
+    {
+        var oldWoven = GameWindow.WovenExists;
+        GameWindow.WovenExists = path => path.EndsWith("screen.gif", StringComparison.OrdinalIgnoreCase);
+        try
+        {
+            var w = GameWindow.Launch("breakoutdemo")!;
+            var clock = new FxClock(); w.RoomFxSchedulerFactory = () => clock;
+            var calls = new List<string>();
+            w.DesktopFxFactory = () => new RoomDesktopFx(w, _ => "C:/pics/a.gif", () => null, clock)
+            {
+                Burst = (_, _, _, look, _) => calls.Add("burst:" + look.PreviewV2),
+                DrainHold = (_, _) => calls.Add("drain"), DrainRamp = _ => { }, DrainRelease = () => calls.Add("drain-off"),
+                WashShow = (_, _, _, _, _) => calls.Add("wash"), StopWash = () => { },
+                GifFromShow = (_, _, _, _, _, _, _) => calls.Add("gif-from"), StopGifFrom = () => { },
+                Spiral = (path, _, _, _) => calls.Add("spiral:" + Path.GetFileName(path)), StopSpiral = () => { }, ReleaseSpiral = () => { },
+                TunnelSet = level => calls.Add("tunnel:" + level), TunnelCancel = () => calls.Add("tunnel-off"),
+                Screens = () => new[] { new ConditioningControlPanel.Services.BackRoom.Overlays.FxScreenInfo(
+                    new ConditioningControlPanel.Services.BackRoom.Overlays.PxRect(0, 0, 1920, 1080), true) },
+            };
+            var posted = new List<JObject>();
+            var bridge = new BackRoomBridge(new BackRoomBridge.Deps
+            {
+                Post = m => posted.Add(JObject.FromObject(m)), Relay = new NoRelay(), Fx = w.RoomEffects,
+                BuildInit = () => new { type = "init" }, CloseWindow = () => { }, Schedule = (_, _) => () => { },
+                NextSeed = () => 3,
+            });
+            bridge.Handle(JObject.Parse("{\"type\":\"media-request\",\"reqId\":\"room-desktop-deal-01\",\"station\":\"slot\"}"));
+            bridge.Handle(JObject.Parse("{\"type\":\"fx\",\"token\":\"d1\",\"fxId\":\"" + fxId + "\",\"station\":\"slot\",\"symbols\":[\"s0\"]}"));
+            var ack = posted.Last(p => (string?)p["type"] == "fx-ack");
+            Assert.Contains(ack["fired"]!, x => (string?)x == wire);
+            Assert.DoesNotContain(ack["skipped"]!, x => (string?)x["why"] == "unknown");
+            clock.RunAll();
+            Assert.Contains(call, calls);
+            bridge.Handle(JObject.Parse("{\"type\":\"fx-tunnel\",\"station\":\"slot\",\"level\":0.5}"));
+            Assert.Contains(calls, c => c.StartsWith("tunnel:", StringComparison.Ordinal));
+            w.Close();
+            Assert.Contains("tunnel-off", calls);
+        }
+        finally { GameWindow.WovenExists = oldWoven; }
     });
 
     private sealed class NoRelay : IBackRoomRelay

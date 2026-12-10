@@ -2,6 +2,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Avalonia.Views.Windows;
@@ -50,31 +51,74 @@ public sealed class CompanionEffectsTests
             var all = CompanionEffects.Activities();
             // WPF CompanionActivities.cs:15 offers every LauncherCatalogue game, Classic included (:249), and the one
             // Breakout card (declutter 2026-11-15) beside the unlisted demo, as WPF LauncherCatalogue.Games does;
-            // T&C sits first, ahead of the demo, as in WPF LauncherCatalogue.cs:262 (Back Room has no door here).
-            Assert.Equal(new[] { "game.tc", "game.breakoutdemo", "game.breakout", "game.piecebypiece", "game.race", "game.raceclassic", "game.dtrh", "game.intake", "page.studio", "page.presets", "page.quests", "page.assets" },
+            // the Back Room leads (WPF LauncherCatalogue.cs:243, free and never locked; its tile joined this head's
+            // Destinations in ffe82797ae), then T&C ahead of the demo (WPF :248-250), and the Arcademy behind its open door (WPF :298, ArcademyExposed).
+            Assert.Equal(new[] { "game.backroom", "game.tc", "game.breakoutdemo", "game.breakout", "game.piecebypiece", "game.race", "game.raceclassic", "game.dtrh", "game.arcademy", "game.goon", "game.intake", "page.studio", "page.presets", "page.quests", "page.assets" },
                 all.Select(a => a.Id));
             var race = all.Single(a => a.Id == "game.race");
             var intake = all.Single(a => a.Id == "game.intake");
             var dtrh = all.Single(a => a.Id == "game.dtrh");
-            Assert.True(race.Allowed && intake.Allowed && dtrh.Allowed);
+            var goon = all.Single(a => a.Id == "game.goon");
+            Assert.True(race.Allowed && intake.Allowed && dtrh.Allowed && goon.Allowed);
             CoreEntitlement.HasLabProvider = () => false;
             Assert.False(race.Allowed);                             // the Companion respects the same Prime door
             Assert.True(all.Single(a => a.Id == "game.raceclassic").Allowed);   // Classic is free (LauncherCatalogue.cs:249)
+            Assert.True(goon.Allowed);                              // Goon Game is free to join (LauncherCatalogue.cs:330)
             CoreEntitlement.HasLabProvider = () => true;
             Assert.True(race.Allowed);                              // the cached activity rechecks entitlement
             CoreAccount.IsLoggedInProvider = () => false;          // the tile would ask to sign in
             Assert.False(intake.Allowed);
             Assert.False(race.Allowed);
-            Assert.True(all[1].Allowed && all[2].Allowed);          // the free demo and the free board need no account
+            Assert.True(all.Single(a => a.Id == "game.breakoutdemo").Allowed && all.Single(a => a.Id == "game.breakout").Allowed);   // the free demo and the free board need no account
             Assert.False(dtrh.Allowed);
+            Assert.False(goon.Allowed);
             CoreAccount.IsLoggedInProvider = () => true;
             service.Current.AudioOnlySession = true;
             Assert.False(intake.Allowed);
             Assert.False(race.Allowed);
+            Assert.False(goon.Allowed);
         }
         finally
         {
             (CoreSettings.ServiceProvider, CoreAccount.IsLoggedInProvider, CoreEntitlement.HasLabProvider, CoreEntitlement.HasPremiumProvider) = (provider, signedIn, lab, premium);
+        }
+    }
+
+    /// <summary>Audit c19 item 2: each game's offer follows WPF's own launcher entry. T&amp;C is offered only with its
+    /// game tree on disk (WPF LauncherCatalogue.cs:250), and the Graded Intake opens for a Basic account whose weekly
+    /// pass is spent, because WPF locks it on !IntakePass.CanStartIntake (:311), not below Prime.</summary>
+    [Fact]
+    public void GameOffersFollowWpfAvailabilityAndIntakeLock()
+    {
+        var saved = (CoreSettings.ServiceProvider, CoreAccount.IsLoggedInProvider, CoreAccount.HasPremiumAccessProvider,
+            CoreAccount.HasLabAccessProvider, CoreEntitlement.HasLabProvider, CoreEntitlement.HasPremiumProvider,
+            ConditioningControlPanel.Avalonia.Views.Games.GameWindow.TcTreePresent);
+        try
+        {
+            var service = new SettingsService();
+            CoreSettings.ServiceProvider = () => service;
+            CoreAccount.IsLoggedInProvider = () => true;
+            CoreAccount.HasPremiumAccessProvider = () => true;    // Basic
+            CoreAccount.HasLabAccessProvider = () => false;
+            CoreEntitlement.HasPremiumProvider = () => true;
+            CoreEntitlement.HasLabProvider = () => false;
+            service.Current.IntakePassSpentWeek = ConditioningControlPanel.Services.IntakePassService.CurrentWeekKey();
+            var all = CompanionEffects.Activities();
+            Assert.True(all.Single(a => a.Id == "game.intake").Allowed);
+            var tc = all.Single(a => a.Id == "game.tc");
+            ConditioningControlPanel.Avalonia.Views.Games.GameWindow.TcTreePresent = () => false;
+            Assert.False(tc.Allowed);
+            ConditioningControlPanel.Avalonia.Views.Games.GameWindow.TcTreePresent = () => true;
+            Assert.True(tc.Allowed);
+            CoreAccount.HasPremiumAccessProvider = () => false;   // free, pass spent: the tile's padlock
+            CoreEntitlement.HasPremiumProvider = () => false;
+            Assert.False(all.Single(a => a.Id == "game.intake").Allowed);
+        }
+        finally
+        {
+            (CoreSettings.ServiceProvider, CoreAccount.IsLoggedInProvider, CoreAccount.HasPremiumAccessProvider,
+                CoreAccount.HasLabAccessProvider, CoreEntitlement.HasLabProvider, CoreEntitlement.HasPremiumProvider,
+                ConditioningControlPanel.Avalonia.Views.Games.GameWindow.TcTreePresent) = saved;
         }
     }
 
@@ -259,8 +303,9 @@ public sealed class CompanionEffectsTests
         finally { dir.Delete(true); }
     }
 
-    /// <summary>The AI's lock card follows the user's strict switch and reports "fired" only when a card really came up: a
-    /// second request while one is open never stacks, so it is reported as not fired.</summary>
+    /// <summary>The AI's lock card follows the user's strict switch. A second request while one is open never stacks: as WPF
+    /// (App.AiEffects.cs:54 -> LockCardService.ShowLockCard, #676) it waits in the shared interaction queue and shows once the
+    /// first card has closed.</summary>
     [Fact]
     public void LockCardSurfaceReportsOnlyACardThatShowed()
     {
@@ -280,8 +325,17 @@ public sealed class CompanionEffectsTests
                 CompanionEffects.Seed();
                 Assert.True(MantraLockScreenCommand.Surface!("good girls obey", 1));
                 Assert.True(LockCardWindow.IsAnyOpen());
-                Assert.False(MantraLockScreenCommand.Surface!("again", 1));
+                Assert.True(MantraLockScreenCommand.Surface!("again", 1));   // queued, not stacked
+                Assert.Equal(1, InteractionQueueCoordinator.Shared.QueuedCount);
+                Assert.Equal("good girls obey", LockCardWindow.Primary!.PhraseShown);
+                Assert.True(MantraLockScreenCommand.Surface!("third", 1));   // one pending card per type: dropped
+                Assert.Equal(1, InteractionQueueCoordinator.Shared.QueuedCount);
+                LockCardWindow.Primary!.Close();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal("again", LockCardWindow.Primary!.PhraseShown);
                 LockCardWindow.ForceCloseAll();
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(LockCardWindow.IsAnyOpen());
 
                 // Held behind the portal panic bind, then a panic: the start must be dropped when released.
                 System.Action? held = null;
@@ -312,6 +366,52 @@ public sealed class CompanionEffectsTests
             {
                 CompanionEffects.StartEffect = MainShellWindow.StartEffect;
                 LockCardWindow.ForceCloseAll();
+                (CoreSettings.ServiceProvider, CoreAccount.HasLabAccessProvider) = (provider, lab);
+            }
+        });
+    }
+
+    /// <summary>WPF LockCardService.cs:216-223: with no lock card phrase enabled every card is refused, the AI's
+    /// included (App.AiEffects.cs:54 goes through ShowLockCard); a queued AI card meets the same check when it comes up.</summary>
+    [Fact]
+    public void AiLockCardIsRefusedWhenNoPhraseIsEnabled()
+    {
+        var (provider, lab) = (CoreSettings.ServiceProvider, CoreAccount.HasLabAccessProvider);
+        AvaloniaTestDispatcher.Run(() =>
+        {
+            if (global::Avalonia.Application.Current is null)
+                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            var service = new SettingsService();
+            CoreSettings.ServiceProvider = () => service;
+            service.Current.CompanionPrompt.AllowAiToControlEffects = true;
+            CoreAccount.HasLabAccessProvider = () => true;
+            var saved = service.Current.LockCardPhrases;
+            try
+            {
+                CompanionEffects.Seed();
+                Assert.NotEmpty(LockCardScheduler.EnabledPhrases());
+                service.Current.LockCardPhrases = new() { ["one"] = false, ["two"] = false };
+                Assert.False(MantraLockScreenCommand.Surface!("the AI's own phrase", 1));
+                Assert.False(LockCardWindow.IsAnyOpen());
+
+                // Queued behind an open card while phrases were on; switched off before it came up: dropped.
+                service.Current.LockCardPhrases = new() { ["one"] = true, ["two"] = false };
+                Assert.True(MantraLockScreenCommand.Surface!("first", 1));
+                Assert.True(MantraLockScreenCommand.Surface!("queued", 1));
+                Assert.Equal(1, InteractionQueueCoordinator.Shared.QueuedCount);
+                service.Current.LockCardPhrases["one"] = false;
+                LockCardWindow.Primary!.Close();
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(LockCardWindow.IsAnyOpen());
+            }
+            finally
+            {
+                service.Current.LockCardPhrases = saved;
+                LockCardWindow.ForceCloseAll();
+                InteractionQueueCoordinator.Shared.ForceReset();
+                Dispatcher.UIThread.RunJobs();
                 (CoreSettings.ServiceProvider, CoreAccount.HasLabAccessProvider) = (provider, lab);
             }
         });

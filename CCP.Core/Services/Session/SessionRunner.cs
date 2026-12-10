@@ -28,9 +28,10 @@ namespace ConditioningControlPanel.Services
     ///
     /// Bubble count follows WPF SessionEngine too (schedule, pause, resume).
     ///
-    /// ponytail: not driven here - phase events,
-    /// EMI Desk, friends and achievement tracking. No settings are written for them,
-    /// so the snapshot restore writes their own values back; each arrives with its Core service.
+    /// Friends, achievements and EMI Desk are not driven here: the head subscribes to the events below
+    /// (EMI's session moments: CCP.Avalonia EmiSessionMoments, off <see cref="Beat"/>,
+    /// <see cref="FeatureArrived"/>, <see cref="BubbleRampStep"/> and the start, pause, resume, phase and
+    /// stop events). No settings are written for them.
     /// </summary>
     public sealed partial class SessionRunner
     {
@@ -119,6 +120,18 @@ namespace ConditioningControlPanel.Services
         public event Action<TimeSpan>? Resumed;
         private DateTime _pauseStartTime;
 
+        /// <summary>WPF MainTimer_Tick's per-second point after ProgressUpdated and before the phase check
+        /// (SessionEngine.cs:683-706): the live elapsed time of this tick.</summary>
+        public event Action<TimeSpan>? Beat;
+        /// <summary>WPF CheckDelayedFeatures' FireDue callback (SessionEngine.cs:883-896): a deferred feature
+        /// started, with its human name ("lock cards") and its start minute.</summary>
+        public event Action<string, int>? FeatureArrived;
+        /// <summary>WPF UpdateRampingValues' bubble frequency ramp (SessionEngine.cs:834-856): the whole
+        /// five-minute steps since the bubbles' start minute, raised every tick the ramp runs.</summary>
+        public event Action<int>? BubbleRampStep;
+        /// <summary>The finished run's XP award (WPF finalXP, SessionXp.Compute), valid inside Stopped; 0 when not completed.</summary>
+        public int StoppedXpAward { get; private set; }
+
         /// <summary>Seeds IsSessionRunning: one runner per head. The pool delegates are the head's
         /// (PhrasePoolCustody.Seed at startup, CCP.Avalonia/Program.cs).</summary>
         public SessionRunner(SessionLogService sessionLog)
@@ -159,6 +172,8 @@ namespace ConditioningControlPanel.Services
             var s = CoreSettings.Current;
             CurrentSession = session;
             IsRunning = true;
+            // WPF SessionEngine.cs:158: the hang report names the session that was live when the UI thread died.
+            Diagnostics.CoreHangContext.Enter("session:" + (session.Name ?? "?"));
             RunNumber++;
             CurrentPhaseIndex = 0;
             IsPaused = false;
@@ -462,6 +477,7 @@ namespace ConditioningControlPanel.Services
             var minutes = elapsed.TotalMinutes;
             if (minutes >= session.DurationMinutes) { Stop(true, elapsed, false); return; }
 
+            Step("tick:beat", () => Beat?.Invoke(elapsed));
             Step("tick:phase", () =>
             {
                 var phase = SessionTimeline.PhaseIndexAt(session.Phases, minutes);
@@ -473,7 +489,11 @@ namespace ConditioningControlPanel.Services
                 }
             });
             Step("tick:ramp", () => UpdateRamps(session, minutes));
-            Step("tick:delayed-features", () => _deferred.FireDue(minutes));
+            Step("tick:delayed-features", () => _deferred.FireDue(minutes, (name, startMinute) =>
+            {
+                try { FeatureArrived?.Invoke(name, startMinute); }
+                catch (Exception ex) { Log.Debug(ex, "SessionRunner.FeatureArrived handler failed"); }
+            }));
 
             Step("tick:overlays", () =>
             {
@@ -527,6 +547,11 @@ namespace ConditioningControlPanel.Services
                 frequency = (int)Lerp(ss.FlashPerHour, ss.FlashPerHourEnd, progress);
             if (ss.FlashEnabled && ss.FlashScale != 100) scale = ss.FlashScale;
             CoreSettings.Current.SetSessionFlashRamp(opacity, frequency, scale);
+
+            // WPF SessionEngine.cs:834-856: the bubble ramp's whole steps, at WPF's point in the tick (the
+            // frequency itself is set in TickBubbles).
+            if (ss.BubblesEnabled && !ss.BubblesIntermittent && ss.BubblesStartMinute > 0 && minutes >= ss.BubblesStartMinute)
+                BubbleRampStep?.Invoke((int)((minutes - ss.BubblesStartMinute) / 5));
 
             if (ss.PinkFilterEnabled && minutes >= PinkStartMinute)
             {
@@ -721,6 +746,7 @@ namespace ConditioningControlPanel.Services
         {
             var session = CurrentSession;
             if (!IsRunning || session == null) return;
+            Diagnostics.CoreHangContext.Leave("session:" + (session.Name ?? "?"));   // WPF SessionEngine.cs:337
             IsRunning = IsPaused = false;
             void Step(string name, Action step) => RunStep("stop:" + name, step);
             Step("release-pools", () => _custody?.Release());
@@ -739,23 +765,25 @@ namespace ConditioningControlPanel.Services
             Step("flash-ramp", s.ClearSessionFlashRamp);   // SessionEngine.cs:390, ahead of the restore
             PinkOpacity = SpiralOpacity = null;   // WPF ReleaseOpacityRampHolds
             bool restored = RestoreSettings();
-            if (completed) Dares.DareTaps.RaiseSessionFinished(session.Difficulty);
             Step("engine", CoreEngine.Stop);   // MainWindow.Presets.cs:1951
             if (restored) Step("save-settings", () => CoreSettings.Save());
 
-            // XP actually banked: 0 while no head has a progression service (decision log).
+            // WPF SessionEngine.cs:429-430, 498: the log (and so the recap) carries the formula's finalXP, before
+            // the bank's skill and Cycle multipliers and whether or not the bank takes it (signed out).
             int xp = 0;
+            StoppedXpAward = 0;
             if (completed)
             {
                 Step("award", () =>
                 {
                     var award = SessionXp.Compute(session.BonusXP, PauseCount, s.PlayerLevel, elapsed);
-                    // Banked = what the ledger actually gained (a head's gate may refuse it, e.g. signed out).
+                    StoppedXpAward = award;
+                    xp = award;
                     var before = ProfileAdopt.TotalXp(s);
                     CoreProgression.AddXP(award, "Session");
-                    xp = (int)Math.Round(ProfileAdopt.TotalXp(s) - before);
+                    var banked = (int)Math.Round(ProfileAdopt.TotalXp(s) - before);
                     Log.Information("Session completed: {Name}, XP: {XP} (banked {Banked}, paused {PauseCount}x, penalty: -{Penalty})",
-                        session.Name, award, xp, PauseCount, XPPenalty);
+                        session.Name, award, banked, PauseCount, XPPenalty);
                 });
                 // Dares: a finished session of a difficulty (CONTRACT "Counting", session).
                 Step("dares-session", () => Dares.DareTaps.RaiseSessionFinished(session.Difficulty));

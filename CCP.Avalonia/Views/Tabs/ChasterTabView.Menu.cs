@@ -1,6 +1,6 @@
 // PORTED from ConditioningControlPanel/Views/Tabs/ChasterTabView.xaml.cs: 5. the menu (BuildMenu, Row,
 // PaintRowLit, PriceToggle_Changed :1176-1290), ApplyPriceToggles (:1149) and the red flash switch
-// (ChkFlashDodge_Changed :1168), on Core TabPrices / TabPageText / TabMenuCopy.
+// (ChkFlashDodge_Changed :1168), the Natasha trigger weight (:1225-1243), on Core TabPrices / TabPageText / TabMenuCopy.
 // Row burst and FxKeyTurned are ChasterTabView.Bursts.cs.
 using System;
 using System.Collections.Generic;
@@ -118,6 +118,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     PaintRowLit(id, on.Contains(id));
                 }
                 ChkFlashDodge.IsChecked = CoreSettings.Current.ChasterFlashDodge;
+                var weight = CoreSettings.Current.ChasterNatashaTriggerWeight;
+                SliderNatashaTriggerWeight.Value = weight;
+                TxtNatashaTriggerWeight.Text = $"{weight}x";
+                if (weight != 1) NatashaFold.IsOpen = true;
             }
             finally { _loading = false; }
             PaintStamps();
@@ -230,6 +234,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // One hand-flipped row can land exactly on a preset, or step off one.
             RefreshPresets();
             RefreshSetupHint(); // WPF RefreshPresets also refreshes the empty-menu hint.
+        }
+
+        /// <summary>ccp-bugs #1566 (WPF ChasterTabView.xaml.cs:1235): 1 = a trigger bubble is red as often as a
+        /// plain one (one in ten); 5 = five times as often. Read at each bubble's spawn, so it applies at once.</summary>
+        private void SliderNatashaTriggerWeight_Changed(object? sender, RangeBaseValueChangedEventArgs e)
+        {
+            var weight = NatashasFavourite.ClampTriggerWeight((int)Math.Round(e.NewValue));
+            if (TxtNatashaTriggerWeight != null) TxtNatashaTriggerWeight.Text = $"{weight}x";
+            if (_loading || CoreSettings.Current is not { } settings) return;
+            settings.ChasterNatashaTriggerWeight = weight;
+            CoreSettings.Save();
         }
 
         /// <summary>Red flashes with a 4 s ring to dodge them, or none at all (the default).</summary>

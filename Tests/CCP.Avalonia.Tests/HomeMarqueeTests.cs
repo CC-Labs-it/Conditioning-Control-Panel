@@ -131,6 +131,58 @@ public sealed class HomeMarqueeTests
 
     // ---------------------------------------------------------------- the marquee strip
 
+    /// <summary>WPF SettingsTabView.xaml.cs MarqueeFadeHost_SizeChanged: a real alpha mask on the wrapper, absolute
+    /// stops, min(40, width / 4) px at each end, none under 16 px; no painted overlay over the strip.</summary>
+    [Fact]
+    public Task MarqueeEdgesFadeThroughWpfsAlphaMask() => WithShell((w, dash) =>
+    {
+        var host = dash.FindControl<Grid>("MarqueeFadeHost")!;
+        Assert.DoesNotContain(host.Children, c => c is Border);   // the two painted #1A0A1A overlays are gone
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(host.Bounds.Width > 16);
+        Assert.NotNull(host.OpacityMask);   // laid out: the size hook already masked the live strip
+        void Check(double width, double fade)
+        {
+            dash.ApplyMarqueeFade(width);
+            var mask = Assert.IsAssignableFrom<ILinearGradientBrush>(host.OpacityMask);
+            Assert.Equal(new RelativePoint(0, 0, RelativeUnit.Absolute), mask.StartPoint);
+            Assert.Equal(new RelativePoint(width, 0, RelativeUnit.Absolute), mask.EndPoint);
+            var stops = mask.GradientStops.Select(g => (g.Offset, g.Color)).ToArray();
+            Assert.Equal(new[] { (0.0, Colors.Transparent), (fade / width, Colors.Black), (1 - fade / width, Colors.Black), (1.0, Colors.Transparent) }, stops);
+        }
+        Check(1500, 40);
+        Check(100, 25);   // a narrow strip never loses more than a quarter from each side
+        dash.ApplyMarqueeFade(12);
+        Assert.Null(host.OpacityMask);
+        return Task.CompletedTask;
+    });
+
+    /// <summary>WPF never restarts the strip on a language change (only MarqueeCanvas.SizeChanged, Marquee.cs:693, and
+    /// RefreshAmbientMotion, UiUpdates.cs:2399): the scroll keeps its place through a switch.</summary>
+    [Fact]
+    public Task ALanguageSwitchLeavesTheStripWhereItWas() => WithShell((w, dash) =>
+    {
+        var time = new SteppedTime();
+        BeatLoop.Time = time;
+        var s = CoreSettings.Current;
+        (s.MotionLevel, s.PerformanceMode, s.MarqueeMessage) = (MotionLevel.Full, false, "Good night");
+        var language = LocalizationManager.Instance.CurrentLanguage;
+        dash.StartMarqueeAnimation();
+        var strip = dash.Marquee;
+        time.Advance(TimeSpan.FromSeconds(0.5));
+        BeatLoop.StepAll();
+        Assert.Equal(-40, strip.Transform.X, 3);
+        try
+        {
+            LocalizationManager.Instance.SetLanguage(language == "de" ? "fr" : "de");
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(strip.IsScrolling);
+            Assert.Equal(-40, strip.Transform.X, 3);
+        }
+        finally { LocalizationManager.Instance.SetLanguage(language); Dispatcher.UIThread.RunJobs(); }
+        return Task.CompletedTask;
+    });
+
     /// <summary>WPF StartMarqueeAnimation (:1139): 80 px/s on the beat, looping one segment; the ambient gate parks it.</summary>
     [Fact]
     public Task MarqueeScrollsOnTheBeatAndParksUnderTheGate() => WithShell((w, dash) =>
@@ -158,27 +210,28 @@ public sealed class HomeMarqueeTests
         return Task.CompletedTask;
     });
 
-    /// <summary>Lane perf (WSLg on the CPU): the software-render floor takes WPF's Performance tier, which parks every
-    /// other ambient loop, but the marquee keeps scrolling; the user's own Performance mode still parks it.</summary>
+    /// <summary>WPF MainWindow.Marquee.cs:1221/1245: the strip parks only on !MotionFx.AllowAmbientLoops and steps at
+    /// AmbientFrameRate 30. WPF has no CPU-render floor, so under this head's floor (which parks other ambient loops)
+    /// the strip still scrolls, and at 30 steps a second like everywhere else; the user's Performance mode parks it.</summary>
     [Fact]
-    public Task MarqueeKeepsScrollingUnderTheSoftwareRenderFloor() => WithShell((w, dash) =>
+    public Task MarqueeScrollsAtWpfsThirtyStepsUnderTheSoftwareRenderFloor() => WithShell((w, dash) =>
     {
         var s = CoreSettings.Current;
         (s.MotionLevel, s.PerformanceMode, s.MarqueeMessage) = (MotionLevel.Full, false, "Good night");
         global::ConditioningControlPanel.Avalonia.Platform.SoftwareRender.ResetForTests();
         try
         {
+            Assert.Equal(TimeSpan.FromSeconds(1.0 / 30), MarqueeScroller.BeatInterval);
+            dash.StartMarqueeAnimation();
+            Assert.Equal(MarqueeScroller.BeatInterval, dash.Marquee.Interval);
             global::ConditioningControlPanel.Avalonia.Platform.SoftwareRender.Report(true);
             Assert.False(global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowAmbientLoops);
             dash.StartMarqueeAnimation();
             Assert.True(dash.Marquee.IsScrolling);
-            Assert.Equal(MarqueeScroller.CpuPathInterval, dash.Marquee.Interval);   // owner: 20 fps on the CPU path
-            s.LighterEffects = LighterEffectsMode.Off;                            // the user's Off beats the probe
-            dash.StartMarqueeAnimation();
             Assert.Equal(MarqueeScroller.BeatInterval, dash.Marquee.Interval);
             s.LighterEffects = LighterEffectsMode.On;
             dash.StartMarqueeAnimation();
-            Assert.Equal(MarqueeScroller.CpuPathInterval, dash.Marquee.Interval);
+            Assert.Equal(MarqueeScroller.BeatInterval, dash.Marquee.Interval);
             s.PerformanceMode = true;
             dash.StartMarqueeAnimation();
             Assert.False(dash.Marquee.IsScrolling);
@@ -206,6 +259,168 @@ public sealed class HomeMarqueeTests
         w.ShowTab("settings");
         Dispatcher.UIThread.RunJobs();
         Assert.True(dash.Marquee.IsTicking);
+        return Task.CompletedTask;
+    });
+
+    /// <summary>WPF StartMarqueeAnimation (MainWindow.Marquee.cs:1170-1258) never asks about game windows: the strip
+    /// keeps scrolling at 80 px/s and the interlude clock stays armed while one or two are open, and plain shell
+    /// deactivation keeps scrolling too.</summary>
+    [Fact]
+    public Task MarqueeKeepsScrollingWhileGameWindowsAreOpen() => WithReads((w, dash, reads, _, _) =>
+    {
+        Assert.True(dash.Marquee.IsScrolling);
+        Assert.True(dash.Marquee.IsTicking);
+        var armed = reads.LoopInterval;
+        Assert.NotNull(armed);
+
+        var deactivated = typeof(global::Avalonia.Platform.IWindowBaseImpl).GetProperty("Deactivated",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)!;
+        Assert.IsType<Action>(deactivated.GetValue(w.PlatformImpl))();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(dash.Marquee.IsScrolling);
+        w.Activate();
+        Dispatcher.UIThread.RunJobs();
+
+        var game1 = new ConditioningControlPanel.Avalonia.Views.Games.GameWindow();
+        var game2 = new ConditioningControlPanel.Avalonia.Views.Games.GameWindow();
+        try
+        {
+            game1.Show();
+            game2.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.IsAnyOpen());
+            Assert.True(dash.Marquee.IsScrolling);
+            Assert.True(dash.Marquee.IsTicking);
+            Assert.Equal(armed, reads.LoopInterval);
+            Assert.True(dash.Marquee.SegmentWidth > 0);
+            Assert.NotEqual(dash.Marquee.CurrentMessage + MarqueeScroller.Separator + dash.Marquee.CurrentMessage + MarqueeScroller.Separator,
+                dash.FindControl<TextBlock>("MarqueeText")!.Text);   // the full repeated strip, not the parked segment
+
+            // A rebuild with a game open scrolls too (WPF has no game check in the rebuild).
+            dash.StartMarqueeAnimation();
+            Assert.True(dash.Marquee.IsScrolling);
+            Assert.Equal(armed, reads.LoopInterval);
+
+            game1.Close();
+            game2.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(dash.Marquee.IsScrolling);
+            Assert.Equal(armed, reads.LoopInterval);
+
+            // MotionLevel.Off still parks the strip and arms the 45 s parked interlude clock, as WPF.
+            CoreSettings.Current.MotionLevel = MotionLevel.Off;
+            dash.StartMarqueeAnimation();
+            Assert.False(dash.Marquee.IsScrolling);
+            Assert.Equal(TimeSpan.FromSeconds(MarqueeInterlude.ParkedLoopSeconds), reads.LoopInterval);
+        }
+        finally
+        {
+            game1.Close();
+            game2.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+        return Task.CompletedTask;
+    });
+
+    /// <summary>A throwing OpenStateChanged subscriber must never abort GameWindow.Closed teardown or block
+    /// later subscribers from running.</summary>
+    [Fact]
+    public Task ThrowingOpenStateSubscriberDoesNotAbortGameWindowCloseTeardown() => WithShell((_, dash) =>
+    {
+        var afterCalls = 0;
+        Action throwing = () => throw new InvalidOperationException("boom");
+        Action after = () => afterCalls++;
+        var game = new ConditioningControlPanel.Avalonia.Views.Games.GameWindow();
+        var closedCompleted = false;
+        game.Closed += (_, _) => closedCompleted = true;
+
+        ConditioningControlPanel.Avalonia.Views.Games.GameWindow.OpenStateChanged += throwing;
+        ConditioningControlPanel.Avalonia.Views.Games.GameWindow.OpenStateChanged += after;
+        try
+        {
+            game.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.IsAnyOpen());
+            Assert.Equal(1, afterCalls);
+
+            game.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(closedCompleted);
+            Assert.False(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.IsAnyOpen());
+            Assert.Equal(2, afterCalls);
+        }
+        finally
+        {
+            ConditioningControlPanel.Avalonia.Views.Games.GameWindow.OpenStateChanged -= throwing;
+            ConditioningControlPanel.Avalonia.Views.Games.GameWindow.OpenStateChanged -= after;
+            game.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+        return Task.CompletedTask;
+    });
+
+    private static int OpenStateSubscriberCount()
+    {
+        var field = typeof(ConditioningControlPanel.Avalonia.Views.Games.GameWindow)
+            .GetField("OpenStateChanged", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        return ((Action?)field.GetValue(null))?.GetInvocationList().Length ?? 0;
+    }
+
+    /// <summary>The strip never subscribes to GameWindow.OpenStateChanged (WPF has no game check), and closing the
+    /// host window stops both the marquee and MarqueeInterlude from restarting on later events or Start calls.</summary>
+    [Fact]
+    public Task ClosingHostWindowUnsubscribesMarqueeAndPreventsRestart() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var s = CoreSettings.Current;
+        var saved = (s.MarqueeMessage, s.MotionLevel, s.PerformanceMode);
+        MainShellWindow? w = null;
+        ConditioningControlPanel.Avalonia.Views.Games.GameWindow? game = null;
+        try
+        {
+            (s.MotionLevel, s.PerformanceMode, s.MarqueeMessage) = (MotionLevel.Full, false, "Good night");
+            var baseline = OpenStateSubscriberCount();
+            w = new MainShellWindow();
+            w.Show();
+            w.ShowTab("settings");
+            Dispatcher.UIThread.RunJobs();
+            var dash = w.Named<SettingsTabView>("SettingsTab")!;
+            dash.StartMarqueeAnimation();
+
+            Assert.Equal(baseline, OpenStateSubscriberCount());
+            Assert.True(dash.Marquee.IsScrolling);
+            Assert.NotNull(dash.Marquee.Reads!.LoopInterval);
+
+            w.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(baseline, OpenStateSubscriberCount());
+            Assert.False(dash.Marquee.IsScrolling);
+            Assert.False(dash.Marquee.IsTicking);
+            Assert.Null(dash.Marquee.Reads.LoopInterval);
+
+            // Subsequent GameWindow lifecycle and direct Start calls must not restart the closed host's marquee.
+            game = new ConditioningControlPanel.Avalonia.Views.Games.GameWindow();
+            game.Show();
+            Dispatcher.UIThread.RunJobs();
+            game.Close();
+            Dispatcher.UIThread.RunJobs();
+            dash.StartMarqueeAnimation();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.False(dash.Marquee.IsScrolling);
+            Assert.False(dash.Marquee.IsTicking);
+            Assert.Null(dash.Marquee.Reads.LoopInterval);
+        }
+        finally
+        {
+            game?.Close();
+            w?.Close();
+            (s.MarqueeMessage, s.MotionLevel, s.PerformanceMode) = saved;
+            Dispatcher.UIThread.RunJobs();
+        }
         return Task.CompletedTask;
     });
 

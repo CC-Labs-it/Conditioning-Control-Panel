@@ -4,7 +4,7 @@
 // "someone is controlling you" overlay (fade in/out, session code + PIN, idle subtitle, session info card,
 // big emote picker, End Session), the 2 s command toast, the controller-joined notice and the Start
 // button lock while a controller drives.
-// ponytail: still missing here - tray minimise for remote.
+// WPF's MinimizeToTrayForRemote (MainWindow.RemoteControl.cs:1537) has no caller there, so it has no twin here.
 
 using System;
 using System.Linq;
@@ -48,7 +48,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal static TimeProvider RemoteOverlayTime = TimeProvider.System;
         internal static readonly TimeSpan RemoteToastHold = TimeSpan.FromSeconds(2), RemoteOverlayFadeOut = TimeSpan.FromMilliseconds(200);
         private DispatcherTimer? _remoteOverlayTimer;
-        private System.Threading.CancellationTokenSource? _remoteMoreLifetime, _remoteMoreConfirmation;
         private long? _remoteToastShownAt, _remoteOverlayHidingAt;
 
         private static bool RemoteControllerConnected => RemoteControlTabView.Relay.IsValueCreated && RemoteControlTabView.Relay.Value.ControllerConnected;
@@ -184,7 +183,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     if (ReferenceEquals(RemoteCommands.Wallpaper, wallpaper)) RemoteCommands.Wallpaper = null;
                 }
                 _remoteOverlayTimer?.Stop();
-                CancelRemoteMoreConfirmation();
                 if (RemoteCommands.RefreshOverlays == refreshOverlays) RemoteCommands.RefreshOverlays = null;
                 if (RemoteCommands.StopSession == stopSession) RemoteCommands.StopSession = null;
                 if (RemoteCommands.PlayHypnotube == playHypnotube) (RemoteCommands.PlayHypnotube, RemoteCommands.StopBrowserVideo) = (null, null);
@@ -299,7 +297,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void ShowRemoteControlOverlay()
         {
             var r = RemoteControlTabView.Relay.Value;
-            CancelRemoteMoreConfirmation();
             // Native web view airspace, WPF :904; not while the controller's own video plays (a reconnect mid-video keeps it).
             if (!_remoteOverlayBrowserRevealed && LeashBrowser is { } browser) browser.IsVisible = false;
             var text = string.IsNullOrEmpty(r.SessionCode) ? "" : $"Session: {string.Join(" ", r.SessionCode.ToCharArray())}";
@@ -343,7 +340,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF HideRemoteControlOverlay (:915): fade 200 ms, then collapse; the toast stops too.</summary>
         internal void HideRemoteControlOverlay()
         {
-            CancelRemoteMoreConfirmation();
             if (Named<Border>("RemoteControlOverlay") is not { IsVisible: true } o) return;
             o.Opacity = 0;
             _remoteToastShownAt = null;
@@ -403,10 +399,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             SetRemoteOverlayCadence();
         }
 
-        /// <summary>WPF NotifyRemoteControllerJoined (:1481): the tray balloon (here the OS notification).</summary>
+        /// <summary>WPF NotifyRemoteControllerJoined (:1553-1561): the tray balloon (here the OS notification), under
+        /// WPF's icon rule, so it never shows with the panel on screen and no leash.</summary>
         private void NotifyRemoteControllerJoined()
         {
-            try { Platform.OsNotifications.Show(Loc.Get("title_remote_controller_joined"), Loc.Get("msg_remote_controller_joined")); }
+            try { ShowTrayBalloon(Loc.Get("title_remote_controller_joined"), Loc.Get("msg_remote_controller_joined")); }
             catch (Exception ex) { Serilog.Log.Debug("Remote controller notice failed: {Error}", ex.Message); }
             if (WindowState == WindowState.Minimized || !IsVisible)
                 try { RemoteJoinAttention(this); }
@@ -420,9 +417,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             b.IsEnabled = !connected;
             if (!connected) { UpdateStartButton(force: true); return; }
             b.Bind(BackgroundProperty, new Binding { Source = new SolidColorBrush(Color.FromRgb(0x00, 0xFF, 0x88)) });
-            if (Named<TextBlock>("TxtStartIcon") is { } icon) icon.Text = "\U0001F3AE";
-            Named<TextBlock>("TxtStartLabel")?.Bind(TextBlock.TextProperty,
-                (Binding)new Localization.StrExtension("label_remote_connected").ProvideValue(null!));
+            // WPF StartStop.cs:1060-1066: a 24-wide icon with an 8 gap, the label at 14 and its natural width.
+            PaintStartContent("\U0001F3AE", 24, new global::Avalonia.Thickness(0, 0, 8, 0), "label_remote_connected", 14, double.NaN);
             ApplyStartHeroState();
         }
 
@@ -432,33 +428,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             await RemoteControlTabView.Relay.Value.StopAsync();
             HideRemoteControlOverlay();
             UpdateStartButtonForRemoteControl(false);
-        }
-
-        private void CancelRemoteMoreConfirmation()
-        {
-            _remoteMoreLifetime?.Cancel();
-            _remoteMoreLifetime?.Dispose();
-            _remoteMoreLifetime = null;
-            _remoteMoreConfirmation?.Cancel();
-            _remoteMoreConfirmation?.Dispose();
-            _remoteMoreConfirmation = null;
-            if (Named<TextBlock>("TxtRemoteMoreStatus") is { } status) status.Text = "";
-        }
-
-        private System.Threading.CancellationToken RestartRemoteMoreConfirmation()
-        {
-            _remoteMoreConfirmation?.Cancel();
-            _remoteMoreConfirmation?.Dispose();
-            _remoteMoreConfirmation = new System.Threading.CancellationTokenSource();
-            return _remoteMoreConfirmation.Token;
-        }
-
-        // The overlay covers the remote tab while connected; More remains available here.
-        private async void BtnRemoteMoreOverlay_Click(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
-        {
-            if (!RemoteControllerConnected || Named<TextBlock>("TxtRemoteMoreStatus") is not { } status) return;
-            _remoteMoreLifetime ??= new System.Threading.CancellationTokenSource();
-            await RemoteControlTabView.SendMoreAndReportAsync(status, _remoteMoreLifetime.Token, RestartRemoteMoreConfirmation);
         }
 
         private async void BtnEmotePresetBig_Click(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)

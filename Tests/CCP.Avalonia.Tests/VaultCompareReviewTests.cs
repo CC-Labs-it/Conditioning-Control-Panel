@@ -355,18 +355,22 @@ public class VaultCompareReviewTests
         for (var i = 0; i < 100 && dialog.Width != 460; i++) await Task.Delay(20);
         Dispatcher.UIThread.RunJobs();
         dialog.UpdateLayout();
-        Click(dialog, Loc.Get("vaultgate_compare"));
+        // The clock starts BEFORE the click: Prime's 80 ms turn is armed inside the click, and on a busy runner the
+        // click's own layout can take longer than the 50 ms window (CI run 48535191109, Linux shard 4: Prime already
+        // at 0.11 opacity on the fifth sample), so a clock started after it measured from too late.
         var clock = System.Diagnostics.Stopwatch.StartNew();
+        Click(dialog, Loc.Get("vaultgate_compare"));
         var prime = Named<Border>(dialog, "PrimeTicket");
         var samples = new System.Collections.Generic.List<(double Opacity, double Y)>();
         // Drive frames by hand: every rendered frame before Prime's 80 ms turn must show it hidden.
-        while (clock.ElapsedMilliseconds < 50)
+        do
         {
             global::Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             Dispatcher.UIThread.RunJobs();
-            if (clock.ElapsedMilliseconds < 70) samples.Add((prime.Opacity, ((TranslateTransform)prime.RenderTransform!).Y));
+            if (clock.ElapsedMilliseconds < 75) samples.Add((prime.Opacity, ((TranslateTransform)prime.RenderTransform!).Y));
             await Task.Delay(5);
         }
+        while (clock.ElapsedMilliseconds < 50);
         Assert.NotEmpty(samples);
         Assert.All(samples, s => Assert.Equal((0, 26), s));
         for (var i = 0; i < 100 && prime.Opacity < 1; i++) await Task.Delay(20);

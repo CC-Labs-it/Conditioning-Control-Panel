@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
+using NAudio.Wave;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -57,6 +58,131 @@ public sealed class LayeredAudioLoopTests
         {
             player.Dispose();
             player.Closing.Wait(5000);
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    /// <summary>Audit c18 #1, WPF LayeredAudioService.cs:252-274 (LoopingSampleProvider): a layer rewinds its decoded
+    /// track at the end and keeps filling the same output, so the samples heard across a seam are pass N's last sample
+    /// then pass N+1's first, nothing doubled and nothing dropped. Measured from the samples: one player's amem output
+    /// (no device, silent) must equal the decoded pass repeated across three seams, from one copy, with no gap start.</summary>
+    [Theory]
+    [InlineData("mp3")]
+    [InlineData("wav16-mono")]
+    [InlineData("wavf32-stereo")]
+    public void ALayerRewindsItsDecodedTrackWithNoGapAndNoOverlap(string kind)
+    {
+        try { _ = new LibVlcAudio("--aout=dummy"); }
+        catch (Exception e)
+        {
+            if (OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("CI") == "true") throw;
+            Assert.Skip("libvlc not installed: " + e.Message);
+        }
+        var dir = Directory.CreateTempSubdirectory("ccp-layerseam-").FullName;
+        string path;
+        int rate, channels;
+        var pass = new List<float>();
+        if (kind == "mp3")
+        {
+            path = Path.Combine(AppContext.BaseDirectory, "Assets", "quiz-drone-boundary.mp3");
+            using var mp3 = new NLayer.MpegFile(path);
+            (rate, channels) = (mp3.SampleRate, mp3.Channels);
+            var buf = new float[1024];
+            int n;
+            while ((n = mp3.ReadSamples(buf, 0, buf.Length)) > 0) pass.AddRange(buf.AsSpan(0, n).ToArray());
+        }
+        else
+        {
+            (rate, channels) = kind == "wav16-mono" ? (8000, 1) : (11025, 2);
+            var frames = rate * 3 / 10;   // 0.3 s: a ramp under a rising tone, so any slip at a seam shows
+            for (var i = 0; i < frames; i++)
+                for (var c = 0; c < channels; c++)
+                {
+                    var t = i / (double)rate;
+                    var v = (float)(0.4 * (i / (double)frames - 0.5) + 0.3 * Math.Sin(2 * Math.PI * (200 + 900 * t) * t + c));
+                    pass.Add(v);
+                }
+            path = Path.Combine(dir, "layer.wav");
+            using var w = new NAudio.Wave.WaveFileWriter(path, kind == "wav16-mono"
+                ? new NAudio.Wave.WaveFormat(rate, 16, channels) : NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(rate, channels));
+            w.WriteSamples(pass.ToArray(), 0, pass.Count);
+            w.Dispose();
+            // The pass as WPF's AudioFileReader decodes it (16-bit quantised for the PCM file).
+            using var back = new NAudio.Wave.WaveFileReader(path);
+            var decoded = new float[pass.Count];
+            Assert.Equal(pass.Count, back.ToSampleProvider().Read(decoded, 0, decoded.Length));
+            pass = new List<float>(decoded);
+        }
+        Assert.Contains(pass, s => Math.Abs(s) > 0.01f);
+
+        var target = pass.Count * 4;
+        var captured = new List<short>();
+        using var ready = new ManualResetEventSlim();
+        var oldConfigure = LayeredAudio.VlcLayerPlayer.ConfigureCopy;
+        var players = 0;
+        LayeredAudio.VlcLayerPlayer.ConfigureCopy = p =>
+        {
+            if (Interlocked.Increment(ref players) > 1) return;   // only the first pass's player is captured
+            p.SetAudioFormat("S16N", (uint)rate, (uint)channels);
+            p.SetAudioCallbacks((_, samples, count, _) =>
+            {
+                lock (captured)
+                {
+                    if (captured.Count >= target) return;
+                    var chunk = new short[checked((int)count * channels)];
+                    System.Runtime.InteropServices.Marshal.Copy(samples, chunk, 0, chunk.Length);
+                    captured.AddRange(chunk);
+                    if (captured.Count >= target) ready.Set();
+                }
+            }, null, null, null, null);
+            p.SetVolumeCallback((_, _, _) => { });   // the gain stays with the app: raw samples reach the capture
+        };
+        var player = new LayeredAudio.VlcLayerPlayer(() => LibVlcAudio.Shared!, path, initialVolume: 100, gapless: true);
+        try
+        {
+            Assert.True(ready.Wait(15_000), "four decoded passes must reach the same player");
+            lock (captured)
+                for (var i = 0; i < target; i++)
+                    Assert.True(Math.Abs(pass[i % pass.Count] * 32768 - captured[i]) <= 2,
+                        $"sample {i} (pass {i / pass.Count}): expected {pass[i % pass.Count] * 32768}, actual {captured[i]}");
+            Assert.Equal(1, player.Copies);     // no second copy, so no overlap at a seam
+            Assert.Equal(0, player.GapStarts);
+            Assert.False(player.Armed);         // nothing scheduled to start before the end
+        }
+        finally
+        {
+            player.Dispose();
+            Assert.True(player.Closing.Wait(5000));
+            LayeredAudio.VlcLayerPlayer.ConfigureCopy = oldConfigure;
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    /// <summary>Audit c18 #1: the decoders WPF's AudioFileReader would use. Without one (Linux has no Media
+    /// Foundation) the layer keeps LibVLC's decoder and its overlapping passes.</summary>
+    [Fact]
+    public void AFormatWithNoInProcessDecoderKeepsTheOverlappingPasses()
+    {
+        var old = DecodedLoopInput.MediaFoundationAvailable;
+        var dir = Directory.CreateTempSubdirectory("ccp-layerfmt-").FullName;
+        try
+        {
+            DecodedLoopInput.MediaFoundationAvailable = () => false;
+            var ogg = Path.Combine(dir, "layer.ogg");
+            File.WriteAllBytes(ogg, new byte[64]);
+            Assert.Null(DecodedLoopInput.TryOpen(ogg));
+            var broken = Path.Combine(dir, "broken.wav");
+            File.WriteAllBytes(broken, new byte[16]);
+            Assert.Null(DecodedLoopInput.TryOpen(broken));
+            var wav = Path.Combine(dir, "ok.wav");
+            WriteSilentWav(wav, ms: 100);
+            using var input = DecodedLoopInput.TryOpen(wav);
+            Assert.NotNull(input);
+            Assert.Equal((8000, 1), (input!.SampleRate, input.Channels));
+        }
+        finally
+        {
+            DecodedLoopInput.MediaFoundationAvailable = old;
             try { Directory.Delete(dir, true); } catch { }
         }
     }

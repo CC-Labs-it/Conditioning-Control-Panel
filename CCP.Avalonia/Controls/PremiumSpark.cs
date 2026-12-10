@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Rendering;
 using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Controls.Header;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
@@ -45,7 +46,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
         private Random _rng = new();
         private PremiumSparkField _field;
-        private DispatcherTimer? _clock;
+        private BeatLoop? _loop;
         private readonly System.Diagnostics.Stopwatch _watch = new();
         private double _last, _t;
         private Window? _window;
@@ -71,7 +72,9 @@ namespace ConditioningControlPanel.Avalonia.Controls
         internal SparkTier Tier { get; private set; } = SparkTier.Free;
         internal SparkMotion Motion { get; private set; } = SparkMotion.Off;
         internal bool ParticlesAllowed { get; private set; }
-        internal bool LoopsRunning => _clock != null;
+        internal bool LoopsRunning => _loop?.IsRunning == true;
+        internal bool IsTicking => _loop?.IsTicking == true;
+        internal bool OnFrameBeat => _loop?.OnFrameBeat == true;
         internal PremiumSparkField Field => _field;
         internal double SheenX => PremiumSparkRules.SheenAt(_t, Tier, Motion);
         /// <summary>When set, Refresh() keeps the pinned look (tests, renders).</summary>
@@ -310,7 +313,10 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
         private double Now => _watch.Elapsed.TotalSeconds;
 
-        private bool Parked => !_attached || !IsEffectivelyVisible || _window?.WindowState == WindowState.Minimized;
+        // WPF Parked (PremiumSpark.xaml.cs:541-549): hidden or minimised only. A window that merely lost
+        // focus keeps its card alive.
+        private bool Parked => !_attached || !IsEffectivelyVisible
+            || _window is { WindowState: WindowState.Minimized };
 
         private void UpdateParking()
         {
@@ -335,27 +341,25 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
         private void EnsureClock()
         {
-            if (_clock != null || Parked) return;
+            if (_loop != null || Parked) return;
             if (!_watch.IsRunning) _watch.Restart();
-            _last = Now;
-            _clock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1000.0 / PremiumSparkRules.FrameRate) };
-            _clock.Tick += OnTick;
-            _clock.Start();
+            _last = 0;
+            _loop = new BeatLoop(this, OnTick, TimeSpan.FromSeconds(1.0 / PremiumSparkRules.FrameRate));
+            _loop.Start();
         }
 
         private void StopLoops()
         {
-            if (_clock != null) { _clock.Stop(); _clock.Tick -= OnTick; _clock = null; }
+            if (_loop != null) { _loop.Stop(); _loop = null; }
             _field.Clear();
             _settleStart = -1; _wobbleStart = -1;
             InvalidateVisual();
         }
 
-        private void OnTick(object? sender, EventArgs e)
+        private void OnTick(double t)
         {
-            var now = Now;
-            var dt = now - _last;
-            _last = now;
+            var dt = t - _last;
+            _last = t;
             if (PremiumSparkRules.Clock(Tier, Motion)) Advance(dt);
             else if (_settleStart < 0 && _wobbleStart < 0) StopLoops();
             else InvalidateVisual();
@@ -380,6 +384,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
         {
             var count = PremiumSparkRules.BurstCount(Tier, Motion);
             if (count <= 0 || !AmbientFxCanvas.Env.AllowTransitions) return;
+            if (Parked) return;   // WPF: StartLoops clears the field on restore, so a parked burst is never seen
             _field.Burst(count);
             InvalidateVisual();
         }
@@ -391,7 +396,10 @@ namespace ConditioningControlPanel.Avalonia.Controls
             base.OnAttachedToVisualTree(e);
             _attached = true;
             _window = TopLevel.GetTopLevel(this) as Window;
-            if (_window != null) _window.PropertyChanged += OnWindowProperty;
+            if (_window != null)
+            {
+                _window.PropertyChanged += OnWindowProperty;
+            }
             _visibilityWatch = EffectiveVisibility.Watch(this, UpdateParking);
             AmbientFxCanvas.Env.MotionGateChanged += OnGate;
             Platform.AccountSeed.TierRaised += OnTierRaised;
@@ -407,7 +415,10 @@ namespace ConditioningControlPanel.Avalonia.Controls
         {
             base.OnDetachedFromVisualTree(e);
             _attached = false;
-            if (_window != null) _window.PropertyChanged -= OnWindowProperty;
+            if (_window != null)
+            {
+                _window.PropertyChanged -= OnWindowProperty;
+            }
             _window = null;
             _visibilityWatch?.Dispose(); _visibilityWatch = null;
             AmbientFxCanvas.Env.MotionGateChanged -= OnGate;

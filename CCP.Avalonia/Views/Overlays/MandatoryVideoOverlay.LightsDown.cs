@@ -19,6 +19,17 @@ internal sealed partial class MandatoryVideoOverlay
     /// <summary>WPF FloatingVideoUp: the run's clip floats, or joined floating windows hold the run.</summary>
     internal bool LightsDownFloating => Floating || _floaters.Count > 0;
 
+    /// <summary>A window of this run (shown or still veiled) the floating dim can open against at VideoStarted: it names
+    /// the platform and the screens, and on Windows the dim is slotted under it.</summary>
+    internal Window? LightsDownReference
+    {
+        get
+        {
+            foreach (var x in AllSurfaces) if (x.Window is { } w) return w;
+            return null;
+        }
+    }
+
     /// <summary>WPF FloatingVideoScreens: every screen a floating video may open on (the Video card's monitor pick).</summary>
     internal List<(PixelRect Bounds, double Scale)> LightsDownScreens(Window reference)
     {

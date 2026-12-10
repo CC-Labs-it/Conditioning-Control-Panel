@@ -157,9 +157,9 @@
 
             <!-- Close Button -->
             <Button x:Name="BtnClose"
-                    Grid.Column="1" Classes="closeGlyph"
+                    Grid.Column="1" Classes="closeGlyph" Theme="{StaticResource Aero2Button}"
                     HorizontalAlignment="Right" VerticalAlignment="Top"
-                    Width="28" Height="28" Margin="0,8,12,0" Padding="0"
+                    Width="28" Height="28" Margin="0,8,12,0"
                     HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                     Background="Transparent" Foreground="{DynamicResource TextMutedBrush}"
                     BorderThickness="0" Cursor="Hand"
@@ -183,9 +183,9 @@
 
                 <!-- Message -->
                 <TextBlock x:Name="TxtMessage"
-                           Foreground="White" FontSize="14"
+                           Foreground="White" FontSize="15"
                            TextWrapping="Wrap" TextAlignment="Center"
-                           LineHeight="22"
+                           LineHeight="24"
                            Margin="0,0,0,16"/>
 
                 <!--

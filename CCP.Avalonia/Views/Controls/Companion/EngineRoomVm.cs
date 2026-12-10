@@ -199,11 +199,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
 
         private void RefreshStatus() => ApplyStatus(App.Ai?.IsAvailable == true, App.Ai?.DailyRequestsRemaining ?? -1);
 
-        private void ApplyStatus(bool available, int remaining)
+        internal void ApplyStatus(bool available, int remaining)
         {
             if (_provider == Mode.Off) { SetStatus(Loc.Get("companion_engine_status_off"), false); return; }
             if (_provider == Mode.Cloud && !IsLoggedIn) { SetStatus(Loc.Get("companion_engine_status_disconnected"), false); return; }
-            SetStatus(!available ? Loc.Get("label_ai_initializing")
+            // WPF MainWindow.Patreon.cs:435-442: an unreachable Custom (OpenAI-compatible) provider says so.
+            SetStatus(!available ? Loc.Get(_provider == Mode.Custom ? "label_ai_custom_error" : "label_ai_initializing")
                 : remaining >= 0 ? Loc.GetF("companion_engine_status_ready_fmt", remaining)
                 : Loc.Get("companion_engine_status_ready"), available);
         }
@@ -243,9 +244,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
                 var status = await DetectLocal(CoreSettings.Current?.CompanionPrompt?.AiModel);
                 if (status.Status == Services.AIService.OllamaSetupService.InstallStatus.Ready
                     || Provider != Mode.LocalOllama || !owner.IsVisible) return;
-                if (await Views.Dialogs.MessageDialog.ConfirmAsync(owner,
-                    Loc.Get("dialog_local_ai_setup_offer_title"), Loc.Get("dialog_local_ai_setup_offer_body"),
-                    okText: Loc.Get("label_yes"), cancelText: Loc.Get("btn_cancel")))
+                if (await Views.Dialogs.MessageDialog.AskYesNoAsync(owner,
+                    Loc.Get("dialog_local_ai_setup_offer_title"), Loc.Get("dialog_local_ai_setup_offer_body"), Views.Dialogs.MessageIcon.Question))
                     await SetupLocalAsync();
             }
             catch (Exception ex) { Serilog.Log.Warning(ex, "Companion room: detect-on-local-toggle failed"); }

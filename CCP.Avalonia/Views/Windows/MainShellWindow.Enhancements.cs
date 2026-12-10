@@ -10,12 +10,10 @@
 // PRO panels + season/sparkline/heatmap charts live on EnhancementsTabView.Analytics.cs;
 // aggregation is Core EnhancementAnalytics, also called by WPF.
 //
-// ponytail: still missing, each a whole feature:
-//   SkillCard_Click (+ CelebrateEnhancementPurchase, UpdateTrophyCaseColumns) - purchasing is
-//     ProfileSync.PurchaseSkillAsync, a server call with auth recovery and a sync retry, not ported;
-//     purchasable nodes draw their WPF state but do not take a click.
-//   Lucky flash and bubble procs share Views/Overlays/LuckyFlashToast.cs.
-//   The prestige rank-up burst (_prestigeRowBorder) rides on the purchase above.
+// SkillCard_Click is ported to Views/Tabs/EnhancementsTabView.Purchase.cs (confirm, PurchaseSkillAsync,
+// refusal, repaint), and its CelebrateEnhancementPurchase with the prestige rank-up burst is in
+// MainShellWindow.EventFx.cs. UpdateTrophyCaseColumns belongs to MainShellWindow.Leaderboard.cs.
+// Lucky flash and bubble procs share Views/Overlays/LuckyFlashToast.cs.
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
 {

@@ -2,7 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.IO;
+using System.Threading.Tasks;
+using Avalonia.Input.Platform;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.GoonGame;
 using ConditioningControlPanel.Services.Chaos;
@@ -37,22 +42,18 @@ internal sealed partial class GameWindow
         switch (type)
         {
             case "media-flavour":
-                _goonMediaGeneration++;
                 var flavour = GoonOnlineMediaRules.CleanFlavour((string?)o["flavour"]);
-                var subs = CleanGoonSubs(o);
                 s.GoonMediaFlavour = flavour;
                 if (o["custom"] is JObject) s.GoonMediaCustom = GoonOnlineMediaRules.CleanCustom(o["custom"]);
-                s.GoonMediaSubs = GoonOnlineMediaRules.JoinSubs(subs);
+                s.GoonMediaSubs = GoonOnlineMediaRules.JoinSubs(CleanGoonSubs(o));
                 if (o["online"]?.Type == JTokenType.Boolean) s.GoonMediaOnline = (bool)o["online"]!;
                 _goonOptIn = GoonOnlineMediaRules.IsSessionOptIn(s.GoonMediaOnline, flavour);
                 try { CoreSettings.Save(); } catch { }
-                if (!_goonOptIn) { _goonMedia?.Off(); return true; }
-                EnsureGoonMedia();
-                if (GoonStartForTests is { } start) start("online", subs);
-                else _goonMedia!.Start(subs);
+                if (_goonOptIn && !s.OfflineMode) StartGoonMedia();
+                else { _goonMediaGeneration++; _goonMedia?.Off(); }
                 return true;
             case "media-more":
-                if (_goonOptIn && GoonOnlineMediaRules.ShouldFetch(s.GoonMediaOnline,
+                if (!s.OfflineMode && _goonOptIn && GoonOnlineMediaRules.ShouldFetch(s.GoonMediaOnline,
                     GoonOnlineMediaRules.CleanFlavour(s.GoonMediaFlavour), GoonOnlineMediaRules.SplitSubs(s.GoonMediaSubs)))
                 {
                     if (GoonMoreForTests is { } more) more();
@@ -64,7 +65,7 @@ internal sealed partial class GameWindow
                 var peer = CleanGoonSubs(o);
                 EnsureGoonMedia();
                 if (peer.Count == 0) _goonPeerMedia!.Off();
-                else if (!GoonHostRules.PeerFetchAllowed(s.GoonMediaOnline))
+                else if (s.OfflineMode || !GoonHostRules.PeerFetchAllowed(s.GoonMediaOnline))
                 {
                     _goonPeerMedia!.Off();
                     Post(new { type = "peer-media", state = "declined", subs = Array.Empty<string>(), images = Array.Empty<object>(), videos = Array.Empty<object>() });
@@ -77,7 +78,7 @@ internal sealed partial class GameWindow
                 if (string.IsNullOrEmpty(set)) { ReleaseGoonNoise(); return true; }
                 var sub = GoonNoiseSets.SubFor(set);
                 if (sub == null) return true;
-                if (!GoonNoiseSets.FetchAllowed(s.GoonMediaOnline, _goonOptIn, s.MediaSource, s.HasRemoteMediaConsent))
+                if (s.OfflineMode || !GoonNoiseSets.FetchAllowed(s.GoonMediaOnline, _goonOptIn, s.MediaSource, s.HasRemoteMediaConsent))
                 {
                     Post(new { type = "noise-media", set, state = "declined", images = Array.Empty<object>() });
                     return true;
@@ -97,6 +98,16 @@ internal sealed partial class GameWindow
 
     private static System.Collections.Generic.List<string> CleanGoonSubs(JObject o) => GoonOnlineMediaRules.CleanSubs(
         (o["subs"] as JArray)?.Select(t => t.Type == JTokenType.String ? (string?)t : null));
+
+    private void StartGoonMedia()
+    {
+        _goonMediaGeneration++;
+        if (CoreSettings.Current.OfflineMode) { _goonMedia?.Off(); return; }
+        var subs = GoonOnlineMediaRules.SplitSubs(CoreSettings.Current.GoonMediaSubs);
+        EnsureGoonMedia();
+        if (GoonStartForTests is { } start) start("online", subs);
+        else _goonMedia!.Start(subs);
+    }
 
     private void EnsureGoonMedia()
     {
@@ -123,4 +134,69 @@ internal sealed partial class GameWindow
 
     private void ReleaseGoonNoise() { _goonNoiseGeneration++; foreach (var pool in _goonNoise.Values) pool.Dispose(); _goonNoise.Clear(); }
     private void DisposeGoonMedia() { _goonMedia?.Dispose(); _goonPeerMedia?.Dispose(); ReleaseGoonNoise(); }
+
+    internal Task GoonSharePending { get; private set; } = Task.CompletedTask;
+
+    // WPF GoonShareCard.cs:70-150 (#5743): PNG bytes only, one share-card-result per request.
+    internal static Func<GameWindow, string, Task<string?>> GoonSavePicker = async (w, name) =>
+    {
+        var file = await w.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            SuggestedFileName = name, DefaultExtension = ".png", ShowOverwritePrompt = true,
+            SuggestedStartLocation = await w.StorageProvider.TryGetWellKnownFolderAsync(WellKnownFolder.Pictures),
+            FileTypeChoices = new[] { new FilePickerFileType(Loc.Get("goon_share_png_filter")) { Patterns = new[] { "*.png" } } },
+        });
+        return file?.TryGetLocalPath();
+    };
+
+    internal static Func<GameWindow, byte[], Task> GoonCopyBitmap = async (w, png) =>
+    {
+        var clip = w.Clipboard ?? throw new InvalidOperationException("Clipboard unavailable");
+        using var ms = new MemoryStream(png);
+        // Avalonia's clipboard holds bmp lazily for X11/Win32/macOS paste; dispose only on handoff failure.
+        var bmp = new Bitmap(ms);
+        try { await clip.SetBitmapAsync(bmp); }
+        catch { bmp.Dispose(); throw; }
+    };
+
+    private async Task ShareGoonCard(JObject o)
+    {
+        var id = o["id"]?.Type == JTokenType.String ? (string?)o["id"] ?? "" : "";
+        void Reply(bool ok, string err) { if (!_closing) Post(new { type = "share-card-result", id, ok, error = err }); }
+        GoonShareCard.Request? req;
+        string error;
+        try { req = GoonShareCard.Parse(o, out error); }
+        catch (Exception ex) { Diag.Swallowed(ex); Reply(false, "bad-format"); return; }
+        if (req == null) { Reply(false, error); return; }
+        try
+        {
+            using var ms = new MemoryStream(req.Png);
+            using var bmp = new Bitmap(ms);
+            if (bmp.PixelSize.Width > GoonShareCard.MaxPixels || bmp.PixelSize.Height > GoonShareCard.MaxPixels)
+            { Reply(false, "bad-format"); return; }
+            if (req.Action == "copy")
+            {
+                // WPF GoonShareCard.cs:117-129 retries a busy clipboard four times.
+                for (var attempt = 0; attempt < 4; attempt++)
+                {
+                    try { await GoonCopyBitmap(this, req.Png); }
+                    catch (Exception ex)
+                    {
+                        Serilog.Log.Debug("[Goon] clipboard attempt failed: {E}", ex.Message);
+                        if (attempt < 3) await Task.Delay(60);
+                        continue;
+                    }
+                    Reply(true, "");
+                    return;
+                }
+                Reply(false, "clipboard-busy");
+                return;
+            }
+            var path = await GoonSavePicker(this, req.FileName);
+            if (path == null) { Reply(false, "cancelled"); return; }
+            await File.WriteAllBytesAsync(path, req.Png);
+            Reply(true, "");
+        }
+        catch (Exception ex) { Serilog.Log.Warning("[Goon] share-card {A} failed: {E}", req.Action, ex.Message); Reply(false, "failed"); }
+    }
 }

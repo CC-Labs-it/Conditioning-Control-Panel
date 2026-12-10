@@ -44,6 +44,8 @@
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:cmp="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls.Companion"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
+             rows:RowHue.TintSliders="True"
              mc:Ignorable="d"
              d:DesignHeight="450" d:DesignWidth="800"
              x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.AwarenessTabView">
@@ -86,16 +88,14 @@
                         <Image x:Name="ImgAwarenessFeature" Width="0" Height="0" IsVisible="False"
                                Source="avares://CCP.Avalonia/Resources/features/awareness.png"/>
 
-                        <!-- The hero plate now paints the real feature art, as the WPF original
-                             does, and keeps the same geometry, mask and scrim over it. The hue
-                             wash stays underneath so a missing or mod-swapped bitmap degrades to
-                             what this head drew before rather than to a hole. -->
-                        <Border CornerRadius="0,16,16,0" Width="240" HorizontalAlignment="Right"
-                                Background="{StaticResource TabHueWashBrush}">
+                        <!-- The hero plate paints the real feature art with WPF's geometry, mask and
+                             0.9 brush opacity (AwarenessTabView.xaml:66-78); nothing sits under it,
+                             as on WPF, whose fallback is the base art itself. -->
+                        <Border CornerRadius="0,16,16,0" Width="240" HorizontalAlignment="Right">
                             <Border x:Name="AwarenessHeroArt" CornerRadius="0,16,16,0">
                                 <Border.Background>
                                     <ImageBrush Source="avares://CCP.Avalonia/Resources/features/awareness.png"
-                                                Stretch="UniformToFill" AlignmentX="Right"/>
+                                                Stretch="UniformToFill" AlignmentX="Right" Opacity="0.9"/>
                                 </Border.Background>
                             </Border>
                             <Border.OpacityMask>
@@ -121,9 +121,18 @@
                                     Theme="{StaticResource SmallPinkButton}"
                                     VerticalAlignment="Center" Margin="0,0,14,0"
                                     Click="BtnAwarenessTutorial_Click"
-                                    ToolTip.Tip="Walk through the Awareness Engine — sources, cooldowns, presets, and the editor.">
+                                    ToolTip.Tip="{loc:Str awareness_tutorial_tooltip}">
                                 <StackPanel Orientation="Horizontal" Spacing="6"><fx:IconGlyph Kind="HatGraduation" VerticalAlignment="Center"/><TextBlock Text="Tutorial"/></StackPanel>
                             </Button>
+                            <!-- WPF AwarenessTabView.xaml:98-108 (ccp-bugs #1562): re-arm the master switch at launch, like the
+                                 companion's resume. A stored preference only; it starts nothing now. Sits before the dot, as WPF. -->
+                            <StackPanel x:Name="AwarenessStartOnLaunchRow" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0"
+                                        Background="Transparent" ToolTip.Tip="{loc:Str tooltip_awareness_start_on_launch}">
+                                <TextBlock Text="{loc:Str label_awareness_start_on_launch}" FontSize="11.5"
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <CheckBox x:Name="ChkAwarenessStartOnLaunch" Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center" IsCheckedChanged="ChkAwarenessStartOnLaunch_Changed"/>
+                            </StackPanel>
                             <Grid Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center">
                                 <Border x:Name="AwarenessStatusGlow" CornerRadius="99" IsVisible="False" IsHitTestVisible="False"/>
                                 <Ellipse x:Name="AwarenessStatusDot" Width="8" Height="8"
@@ -132,8 +141,6 @@
                             <TextBlock x:Name="TxtAwarenessStatus" Text="Off"
                                        Foreground="{DynamicResource TextMutedBrush}"
                                        FontSize="12" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                            <TextBlock Text="{loc:Str label_awareness_start_on_launch}" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                            <CheckBox x:Name="ChkAwarenessStartOnLaunch" Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center" Margin="0,0,12,0" IsCheckedChanged="ChkAwarenessStartOnLaunch_Changed"/>
                             <Border CornerRadius="99" Background="#8C131320" VerticalAlignment="Center"
                                     BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1"
                                     Padding="12,5,12,5">
@@ -166,7 +173,7 @@
                         <ColumnDefinition Width="2*"/>
                     </Grid.ColumnDefinitions>
 
-                    <StackPanel Grid.Column="0">
+                    <StackPanel Grid.Column="0" Grid.IsSharedSizeScope="True" rows:RowHue.Hue="#FFB84E">
 
                         <!-- WPF :136 + AwarenessTabView.Companion.cs: the collapsed room's privacy card (v2). -->
                         <ContentControl x:Name="CompanionPrivacyHost" Margin="0,0,0,14"/>
@@ -191,7 +198,7 @@
                                     <StackPanel x:Name="AwarenessPulseFeed">
                                         <!-- Empty state shown when no fires yet -->
                                         <TextBlock x:Name="TxtAwarenessPulseEmpty"
-                                                   Text="Nothing yet. Enable the engine and she'll start noticing things."
+                                                   Text="{loc:Str awareness_pulse_empty}"
                                                    Foreground="{DynamicResource TextMutedBrush}" FontSize="12" FontStyle="Italic"
                                                    TextAlignment="Center" Margin="0,18,0,18"/>
                                     </StackPanel>
@@ -228,7 +235,7 @@
                                         Background="{StaticResource TabHueBrush}"/>
                                 <StackPanel Margin="16,8,16,8">
 
-                                    <Grid Height="36" Background="Transparent">
+                                    <Grid Theme="{StaticResource OptionRow}" Background="Transparent">
                                         <ToolTip.Tip>
                                             <StackPanel MaxWidth="340">
                                                 <TextBlock Text="Cooldown between effects" Foreground="#FF69B4" FontWeight="Bold" FontSize="12" Margin="0,0,0,4"/>
@@ -239,26 +246,23 @@
                                             </StackPanel>
                                         </ToolTip.Tip>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                            <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto" MinWidth="56"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="Cooldown between effects" FontSize="13" FontWeight="SemiBold"
-                                                   Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                        <rows:RowLabel Grid.Column="0" Text="Cooldown between effects" Emblem="Often"/>
                                         <!-- Value="10" matches the "10s" label the WPF default writes; on WPF the
                                              loader sets both from AppSettings.KeywordTriggerGlobalCooldownSeconds. -->
                                         <Slider Grid.Column="1" x:Name="SliderAwarenessGlobalCooldown"
                                                 Theme="{StaticResource PinkSlider}"
                                                 Minimum="0" Maximum="73" TickFrequency="1" IsSnapToTickEnabled="True"
                                                 Value="9" VerticalAlignment="Center" Margin="14,0"/>
-                                        <TextBlock Grid.Column="2" x:Name="TxtAwarenessGlobalCooldown" Text="10s"
-                                                   HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                   Foreground="{DynamicResource PinkBrush}" FontSize="13" FontWeight="Bold"/>
+                                        <rows:RowValue Grid.Column="2" x:Name="TxtAwarenessGlobalCooldown" Text="10s"/>
                                     </Grid>
 
                                     <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
 
-                                    <Grid Height="36" Background="Transparent">
+                                    <Grid Theme="{StaticResource OptionRow}" Background="Transparent">
                                         <ToolTip.Tip>
                                             <StackPanel MaxWidth="340">
                                                 <TextBlock Text="Same-word cooldown" Foreground="#FF69B4" FontWeight="Bold" FontSize="12" Margin="0,0,0,4"/>
@@ -269,19 +273,16 @@
                                             </StackPanel>
                                         </ToolTip.Tip>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                            <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto" MinWidth="56"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="Same-word cooldown" FontSize="13" FontWeight="SemiBold"
-                                                   Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                        <rows:RowLabel Grid.Column="0" Text="Same-word cooldown" Emblem="Often"/>
                                         <Slider Grid.Column="1" x:Name="SliderAwarenessSameWordCooldown"
                                                 Theme="{StaticResource PinkSlider}"
                                                 Minimum="0" Maximum="73" TickFrequency="1" IsSnapToTickEnabled="True"
                                                 Value="14" VerticalAlignment="Center" Margin="14,0"/>
-                                        <TextBlock Grid.Column="2" x:Name="TxtAwarenessSameWordCooldown" Text="15s"
-                                                   HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                   Foreground="{DynamicResource PinkBrush}" FontSize="13" FontWeight="Bold"/>
+                                        <rows:RowValue Grid.Column="2" x:Name="TxtAwarenessSameWordCooldown" Text="15s"/>
                                     </Grid>
                                 </StackPanel>
                             </Grid>
@@ -300,7 +301,7 @@
                                     <TextBlock Text="SIGNAL SOURCES" Foreground="{StaticResource TabHueBrush}" FontSize="10" FontWeight="Bold"
                                                Margin="0,0,0,4"/>
 
-                                    <Grid Height="34" Background="Transparent">
+                                    <Grid Theme="{StaticResource OptionRow}" Background="Transparent">
                                         <ToolTip.Tip>
                                             <StackPanel MaxWidth="340">
                                                 <TextBlock Text="Screen OCR" Foreground="#FF69B4" FontWeight="Bold" FontSize="12" Margin="0,0,0,4"/>
@@ -314,19 +315,26 @@
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <fx:IconGlyph Kind="Desktop" Size="16" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                            <TextBlock Text="Screen OCR" FontSize="13" FontWeight="SemiBold"
-                                                       Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
-                                        </StackPanel>
+                                        <rows:RowLabel Grid.Column="0" Text="Screen OCR" Emblem="Eye"
+                                                       IsOn="{Binding #ChkAwarenessOcr.IsChecked}"/>
                                         <CheckBox Grid.Column="1" x:Name="ChkAwarenessOcr"
                                                   Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                                                   IsCheckedChanged="ChkAwarenessOcr_Changed"/>
                                     </Grid>
 
+                                    <!-- Linux-only notice shown once Wayland screenshot portal capture is refused. -->
+                                    <Border x:Name="AwarenessOcrPortalNotice" IsVisible="False"
+                                            Background="#2A2A4A" BorderBrush="#66FFB84E" BorderThickness="1"
+                                            CornerRadius="8" Padding="10,8" Margin="0,4,0,2">
+                                        <TextBlock x:Name="TxtAwarenessOcrPortalNotice"
+                                                   Text="{loc:Str awareness_ocr_portal_refused}"
+                                                   Foreground="#FFB84E" FontSize="11" TextWrapping="Wrap"
+                                                   AutomationProperties.LiveSetting="Polite"/>
+                                    </Border>
+
                                     <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
 
-                                    <Grid Height="34" Background="Transparent">
+                                    <Grid Theme="{StaticResource OptionRow}" Background="Transparent">
                                         <ToolTip.Tip>
                                             <StackPanel MaxWidth="340">
                                                 <TextBlock Text="Keyboard Capture" Foreground="#FF69B4" FontWeight="Bold" FontSize="12" Margin="0,0,0,4"/>
@@ -340,11 +348,8 @@
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <fx:IconGlyph Kind="Keyboard" Size="16" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                            <TextBlock Text="Keyboard" FontSize="13" FontWeight="SemiBold"
-                                                       Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
-                                        </StackPanel>
+                                        <rows:RowLabel Grid.Column="0" Text="Keyboard" Emblem="Words"
+                                                       IsOn="{Binding #ChkAwarenessKeyboard.IsChecked}"/>
                                         <CheckBox Grid.Column="1" x:Name="ChkAwarenessKeyboard"
                                                   Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                                                   IsCheckedChanged="ChkAwarenessKeyboard_Changed"/>
@@ -367,7 +372,7 @@
                                     <TextBlock Text="SAFETY" Foreground="{StaticResource TabHueBrush}" FontSize="10" FontWeight="Bold"
                                                Margin="0,0,0,4"/>
 
-                                    <Grid Height="34" Background="Transparent">
+                                    <Grid Theme="{StaticResource OptionRow}" Background="Transparent">
                                         <ToolTip.Tip>
                                             <StackPanel MaxWidth="340">
                                                 <TextBlock Text="Ignore CCP's own windows" Foreground="#FF69B4" FontWeight="Bold" FontSize="12" Margin="0,0,0,4"/>
@@ -381,8 +386,8 @@
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="Ignore CCP's own windows" FontSize="13" FontWeight="SemiBold"
-                                                   Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                        <rows:RowLabel Grid.Column="0" Text="Ignore CCP's own windows" Emblem="Keepout"
+                                                       IsOn="{Binding #ChkAwarenessIgnoreOwnUi.IsChecked}"/>
                                         <!-- IsChecked seeded from AppSettings' own default (both fields default true,
                                              Models/AppSettings.cs:6950/6963) rather than left blank, so the
                                              render proof shows the ToggleStyle in BOTH states. -->
@@ -393,7 +398,7 @@
 
                                     <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
 
-                                    <Grid Height="34" Background="Transparent">
+                                    <Grid Theme="{StaticResource OptionRow}" Background="Transparent">
                                         <ToolTip.Tip>
                                             <StackPanel MaxWidth="340">
                                                 <TextBlock Text="Loop protection" Foreground="#FF69B4" FontWeight="Bold" FontSize="12" Margin="0,0,0,4"/>
@@ -407,8 +412,8 @@
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="Loop protection" FontSize="13" FontWeight="SemiBold"
-                                                   Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                        <rows:RowLabel Grid.Column="0" Text="Loop protection" Emblem="Loop"
+                                                       IsOn="{Binding #ChkAwarenessLoopProtection.IsChecked}"/>
                                         <!-- IsChecked seeded from AppSettings' own default (both fields default true,
                                              Models/AppSettings.cs:6950/6963) rather than left blank, so the
                                              render proof shows the ToggleStyle in BOTH states. -->
@@ -422,7 +427,7 @@
                                     <!-- On-screen highlight: toggle + swatch row + capture toggle. The swatch
                                          row keeps its layout (and its name - TutorialService spotlights
                                          AwarenessHighlightColorPanel by name). -->
-                                    <Grid Height="34" Background="Transparent">
+                                    <Grid Theme="{StaticResource OptionRow}" Background="Transparent">
                                         <ToolTip.Tip>
                                             <StackPanel MaxWidth="340">
                                                 <TextBlock Text="Highlight matched words on screen" Foreground="#FF69B4" FontWeight="Bold" FontSize="12" Margin="0,0,0,4"/>
@@ -436,8 +441,8 @@
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="Highlight matched words on screen" FontSize="13" FontWeight="SemiBold"
-                                                   Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                        <rows:RowLabel Grid.Column="0" Text="Highlight matched words on screen" Emblem="Glow"
+                                                       IsOn="{Binding #ChkAwarenessHighlight.IsChecked}"/>
                                         <CheckBox Grid.Column="1" x:Name="ChkAwarenessHighlight"
                                                   Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                                                   IsCheckedChanged="ChkAwarenessHighlight_Changed"/>
@@ -488,7 +493,7 @@
                                                  KeyDown="TxtAwarenessHighlightHex_KeyDown"/>
                                     </StackPanel>
 
-                                    <Grid Height="34" Background="Transparent">
+                                    <Grid Theme="{StaticResource OptionRow}" Background="Transparent">
                                         <ToolTip.Tip>
                                             <StackPanel MaxWidth="340">
                                                 <TextBlock Text="Visible in screen capture" Foreground="#FF69B4" FontWeight="Bold" FontSize="12" Margin="0,0,0,4"/>
@@ -502,8 +507,8 @@
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="Visible in screen capture / streams" FontSize="12"
-                                                   Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                        <rows:RowLabel Grid.Column="0" Text="Visible in screen capture / streams" Emblem="Cam"
+                                                       IsOn="{Binding #ChkAwarenessHighlightVisibleInCapture.IsChecked}"/>
                                         <CheckBox Grid.Column="1" x:Name="ChkAwarenessHighlightVisibleInCapture"
                                                   Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                                                   IsCheckedChanged="ChkAwarenessHighlightVisibleInCapture_Changed"/>
@@ -521,15 +526,14 @@
                                     <Border Background="{DynamicResource DarkerBgBrush}" BorderBrush="{DynamicResource GlassBorderBrush}"
                                             BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,2,0,0">
                                         <StackPanel>
-                                            <TextBlock Text="Where she may notice" Foreground="{StaticResource TextLightBrush}"
-                                                       FontSize="13" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                            <rows:RowLabel Text="Where she may notice" Emblem="Where" Margin="0,0,0,4"/>
                                             <TextBlock Text="Triggers normally fire in whatever app you're in. Narrow that here — it applies to typing, OCR and clipboard alike."
                                                        Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
                                                        TextWrapping="Wrap" Margin="0,0,0,8"/>
                                             <ComboBox x:Name="CmbAwarenessAppScope"
-                                                      Theme="{StaticResource DarkComboBoxStyle}"
+                                                      Theme="{StaticResource RowComboBoxStyle}"
                                                       SelectionChanged="CmbAwarenessAppScope_SelectionChanged"
-                                                      FontSize="11" Padding="6,4" HorizontalAlignment="Left" MinWidth="210">
+                                                      Padding="6,4" HorizontalAlignment="Left" MinWidth="210">
                                                 <ToolTip.Tip>
                                                     <StackPanel MaxWidth="340">
                                                         <TextBlock Text="Where triggers may fire" Foreground="#FF69B4" FontWeight="Bold" FontSize="12" Margin="0,0,0,4"/>
@@ -571,7 +575,7 @@
                                                 <WrapPanel x:Name="AwarenessSeenAppsPanel"/>
                                             </StackPanel>
 
-                                            <Grid Height="34" Background="Transparent" Margin="0,4,0,0">
+                                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" Margin="0,4,0,0">
                                                 <ToolTip.Tip>
                                                     <StackPanel MaxWidth="340">
                                                         <TextBlock Text="Stay quiet while Control Panel has focus" Foreground="#FF69B4" FontWeight="Bold" FontSize="12" Margin="0,0,0,4"/>
@@ -585,9 +589,8 @@
                                                     <ColumnDefinition Width="*"/>
                                                     <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" Text="Stay quiet while Control Panel has focus"
-                                                           FontSize="12" TextWrapping="Wrap"
-                                                           Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                                <rows:RowLabel Grid.Column="0" Text="Stay quiet while Control Panel has focus" Emblem="Keepout"
+                                                               IsOn="{Binding #ChkAwarenessIgnoreOwnFocus.IsChecked}"/>
                                                 <CheckBox Grid.Column="1" x:Name="ChkAwarenessIgnoreOwnFocus"
                                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                                                           IsCheckedChanged="ChkAwarenessIgnoreOwnFocus_Changed"/>
@@ -665,7 +668,7 @@
                            FontWeight="Bold" Foreground="White" HorizontalAlignment="Center"/>
                 <TextBlock Text="{loc:Str gate_premium_subtitle}" FontSize="14"
                            Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" Margin="0,4,0,12"/>
-                <Button Click="BtnGateUnlock_Click" Padding="20,8" Background="{DynamicResource FxGlowBrush}"
+                <Button Theme="{StaticResource Aero2Button}" Click="BtnGateUnlock_Click" Padding="20,8" Background="{DynamicResource FxGlowBrush}"
                         Foreground="White" FontWeight="Bold" Cursor="Hand" BorderThickness="0">
                     <fx:IconLabel Key="gate_unlock_with_patreon"/>
                 </Button>

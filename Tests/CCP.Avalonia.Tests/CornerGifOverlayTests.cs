@@ -131,6 +131,46 @@ public sealed class CornerGifOverlayTests
         });
     }
 
+    /// <summary>WPF CornerGifMedia.Attach (:162-168) + AnimatedWebp.DecodeFramesCore (:167-245): the frames decode to
+    /// the overlay's physical long edge held to 64..512 px, and play at the kept frames' AVERAGE delay, where a delay
+    /// under 20 ms reads as 100 ms (this head used to take the first frame's delay and read a short one as 50 ms, so a
+    /// GIF saved with 10 ms frames ran twice as fast as on WPF).</summary>
+    [Fact]
+    public Task CornerFramesDecodeAtTheWpfSizeAndPlayAtTheWpfSpeed() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        Assert.Equal(64, CornerGifOverlay.DecodeLongSide(new PixelRect(0, 0, 20, 10)));
+        Assert.Equal(300, CornerGifOverlay.DecodeLongSide(new PixelRect(0, 0, 300, 200)));
+        Assert.Equal(512, CornerGifOverlay.DecodeLongSide(new PixelRect(0, 0, 600, 400)));
+
+        var dir = Directory.CreateTempSubdirectory("ccp-cornergif-speed-").FullName;
+        try
+        {
+            var bytes = Convert.FromBase64String(TinyGif);
+            var gif30 = Path.Combine(dir, "thirty.gif");
+            File.WriteAllBytes(gif30, bytes);
+            // Every graphic control extension (21 F9 04 flags lo hi): 1 centisecond a frame.
+            var fast = (byte[])bytes.Clone();
+            for (var i = 0; i + 5 < fast.Length; i++)
+                if (fast[i] == 0x21 && fast[i + 1] == 0xF9 && fast[i + 2] == 0x04) { fast[i + 4] = 1; fast[i + 5] = 0; }
+            var gif10 = Path.Combine(dir, "ten.gif");
+            File.WriteAllBytes(gif10, fast);
+
+            var (frames30, delay30) = CornerGifOverlay.DecodeCorner(gif30, new PixelRect(0, 0, 300, 300));
+            Assert.Equal(3, frames30.Count);
+            Assert.Equal(30, delay30.TotalMilliseconds, 3);
+            var (frames10, delay10) = CornerGifOverlay.DecodeCorner(gif10, new PixelRect(0, 0, 300, 300));
+            Assert.Equal(3, frames10.Count);
+            Assert.Equal(100, delay10.TotalMilliseconds, 3);
+            foreach (var f in frames30.Concat(frames10)) f.Dispose();
+        }
+        finally { Directory.Delete(dir, true); }
+        return Task.CompletedTask;
+    });
+
     /// <summary>P04: the seam is seeded from App startup, not only by this test.</summary>
     [Fact]
     public void AppStartupSeedsTheSurfaceAndRestores()

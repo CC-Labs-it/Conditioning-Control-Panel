@@ -59,14 +59,17 @@ public sealed class LabLockdownThemeTests
         shell.ShowTab("lockdown");
         var tab = shell.Named<LockdownTabView>("LockdownTab")!;
         var card = tab.FindControl<Border>("LockdownCardBorder")!;
-        var glow = Assert.IsType<DropShadowEffect>(shell.Named<Border>("LevelChip")!.Effect);
-        var (background, border, color) = (card.Background, card.BorderBrush, glow.Color);
+        var chip = shell.Named<Border>("LevelChip")!;
+        Assert.Null(chip.Effect);
+        var (background, border, color) = (card.Background, card.BorderBrush,
+            ConditioningControlPanel.Avalonia.Controls.InputFx.GetGlowColor(chip));
         ld.Activate(TimeSpan.FromMinutes(30));
         Dispatcher.UIThread.RunJobs();
         Assert.True(shell.LockdownThemed);
         Assert.Equal(Color.Parse("#1A0A0A"), Assert.IsType<SolidColorBrush>(card.Background).Color);
         Assert.Equal(Color.Parse("#DC143C"), Assert.IsType<SolidColorBrush>(card.BorderBrush).Color);
-        Assert.Equal(Color.Parse("#DC143C"), glow.Color);
+        Assert.Equal(Color.Parse("#DC143C"), ConditioningControlPanel.Avalonia.Controls.InputFx.GetGlowColor(chip));
+        Assert.Equal(Color.FromArgb(115, 0xDC, 0x14, 0x3C), chip.BoxShadow[0].Color);
         shell.PaintLockdownFlash(600);
         if (Environment.GetEnvironmentVariable("CCP_LAB_THEME_FRAMES") is { Length: > 0 } dir)
         {
@@ -80,20 +83,41 @@ public sealed class LabLockdownThemeTests
         try
         {
             resources["PinkColor"] = nextAccent;
-            Assert.Equal(Color.Parse("#DC143C"), glow.Color); // held while the theme is active
+            Assert.Equal(Color.Parse("#DC143C"), ConditioningControlPanel.Avalonia.Controls.InputFx.GetGlowColor(chip)); // held while the theme is active
             ld.Deactivate();
             Dispatcher.UIThread.RunJobs();
             Assert.False(shell.LockdownThemed);
             Assert.Same(background, card.Background);
             Assert.Same(border, card.BorderBrush);
-            Assert.Equal(nextAccent, glow.Color); // the binding, rather than an old colour, comes back
+            Assert.Equal(nextAccent, ConditioningControlPanel.Avalonia.Controls.InputFx.GetGlowColor(chip)); // the binding, rather than an old colour, comes back
+            Assert.Equal(Color.FromArgb(115, nextAccent.R, nextAccent.G, nextAccent.B), chip.BoxShadow[0].Color);
         }
         finally
         {
             if (originalAccent != null) resources["PinkColor"] = originalAccent;
             else resources.Remove("PinkColor");
         }
-        Assert.Equal(color, glow.Color);
+        Assert.Equal(color, ConditioningControlPanel.Avalonia.Controls.InputFx.GetGlowColor(chip));
+    });
+
+    /// <summary>WPF PaintLevelChip -> PaintHudChipDepth (MainWindow.HeroFx.cs:557, HudDepth.cs:35-42): the LVL chip's
+    /// drop band is its own colour's shadow, crimson under Lockdown, back to the mod accent's after.</summary>
+    [Fact]
+    public void LevelChipDropTakesTheChipColour() => Run((shell, ld) =>
+    {
+        var drop = shell.Named<Border>("LevelChipDrop")!;
+        static Color Shadow(Color c) => Color.FromUInt32(ConditioningControlPanel.Services.UI.DepthLaw.ShadowColor(0xFF000000u | (c.ToUInt32() & 0xFFFFFFu)));
+        var accent = Color.Parse("#3C88CC");
+        shell.PaintHudChipDepth(accent);
+        Assert.Equal(Shadow(accent), Assert.IsType<LinearGradientBrush>(drop.Background).GradientStops[0].Color);
+        ld.Activate(TimeSpan.FromMinutes(30));
+        Dispatcher.UIThread.RunJobs();
+        var crimson = Assert.IsType<LinearGradientBrush>(drop.Background);
+        Assert.Equal(Shadow(Color.Parse("#DC143C")), crimson.GradientStops[0].Color);
+        Assert.Equal(0, crimson.GradientStops[1].Color.A);
+        ld.Deactivate();
+        Dispatcher.UIThread.RunJobs();
+        Assert.NotEqual(Shadow(Color.Parse("#DC143C")), (drop.Background as LinearGradientBrush)?.GradientStops[0].Color);
     });
 
     [Fact]
@@ -101,7 +125,13 @@ public sealed class LabLockdownThemeTests
     {
         var xp = shell.Named<Border>("XPBar")!;
         var resources = Application.Current!.Resources;
-        var previous = resources["AccentGradientBrush"];
+        // The app's AccentGradientBrush lives in the merged Theme/Brushes.xaml until a mod theme writes a
+        // top-level copy, and the indexer reads null for a key that is not top-level. Restoring that null
+        // left a null AccentGradientBrush at the top of the app, shadowing the real brush for every later
+        // test in the process (LauncherMediaDialogTests.DoneAndTheLinkKeepTheirPaintUnderThePointer failed
+        // on CI shard avalonia-linux 1, 9 Dec, when the test order put it after this one). Remove the
+        // top-level key instead when there was none, as the PinkColor test above does.
+        bool hadPrevious = resources.TryGetValue("AccentGradientBrush", out var previous);
         try
         {
             var initial = new LinearGradientBrush();
@@ -127,7 +157,8 @@ public sealed class LabLockdownThemeTests
         {
             ld.Deactivate();
             Dispatcher.UIThread.RunJobs();
-            resources["AccentGradientBrush"] = previous;
+            if (hadPrevious) resources["AccentGradientBrush"] = previous;
+            else resources.Remove("AccentGradientBrush");
         }
     });
 

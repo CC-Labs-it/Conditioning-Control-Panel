@@ -6,8 +6,8 @@
 // mismatched half-periods are verbatim (3.0dip over 11.5s, 2.0dip over 15.5s), so the path still
 // never repeats on a beat the eye can find and the glyph reads as floating, not as a pendulum.
 //
-// Start and stop are driven by SwitchTabFx: arriving at "deeper" runs it, leaving cancels it and
-// puts the glyph back at 0,0. That replaces WPF's OnDeeperTabVisibilityChanged.
+// Start and pause are driven by SwitchTabFx: arriving at "deeper" runs it, leaving pauses it where it
+// is, as WPF's paused clocks hold it. That replaces WPF's OnDeeperTabVisibilityChanged.
 //
 // WPF's gates are kept: MotionFx.AllowAmbientLoops (AmbientFxCanvas.Env) and DeeperFxOnScreen
 // (active, not minimised; Activated/Deactivated/WindowState re-evaluate it). Deviation: WPF's
@@ -45,6 +45,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private bool _deeperFxInitialized;
         private TranslateTransform? _deeperGlyphDrift;
         private global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop? _deeperGlyphClock;
+        private double _deeperGlyphT;   // the drift's place in seconds, kept across a pause
 
         /// <summary>True while the wave glyph drifts (tests).</summary>
         internal bool DeeperGlyphDrifting => _deeperGlyphClock?.IsRunning == true;
@@ -82,28 +83,37 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>
-        /// Runs the drift while the Deeper tab is the one showing, and parks it flat otherwise.
-        /// Called from SwitchTabFx with the incoming tab key, so leaving the tab stops it.
+        /// Runs the drift while the Deeper tab is the one showing. Called from SwitchTabFx with the
+        /// incoming tab key: leaving the tab pauses it where it is, ambient motion switched off
+        /// parks it flat.
         /// </summary>
         private void ApplyDeeperGlyphDrift(string tab)
         {
             try
             {
-                // WPF DeeperFxOnScreen + MotionFx.AllowAmbientLoops.
-                bool wanted = string.Equals(tab, "deeper", StringComparison.OrdinalIgnoreCase)
-                              && _deeperGlyphDrift != null
-                              && IsActive && WindowState != WindowState.Minimized
-                              && global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowAmbientLoops;
-                if (!wanted) { StopDeeperGlyphDrift(); return; }
+                // WPF DeeperFx.cs:97-99: with ambient loops off the drift stops and the glyph goes home.
+                if (_deeperGlyphDrift == null
+                    || !global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowAmbientLoops)
+                { StopDeeperGlyphDrift(); return; }
+                if (!string.Equals(tab, "deeper", StringComparison.OrdinalIgnoreCase)
+                    || !IsActive || WindowState == WindowState.Minimized)
+                {
+                    // WPF DeeperFx.cs:101-111 (DeeperFxOnScreen: active, not minimised, the tab visible) pauses the
+                    // clocks where they are and resumes them from there: the glyph neither snaps home nor jumps on return.
+                    PauseDeeperGlyphDrift();
+                    return;
+                }
                 if (_deeperGlyphClock != null) return;    // already drifting
 
                 // WPF :141-147 (-A -> A, AutoReverse, SineEase InOut) on the 30 fps beat. RunAsync on the
                 // TranslateTransform threw (P82), so the drift used to be inert.
                 var drift = _deeperGlyphDrift!;
+                var resumeAt = _deeperGlyphT;
                 _deeperGlyphClock = new global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop(this, t =>
                 {
-                    drift.Y = DeeperGlyphDriftY * (2 * global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.Breath(t, DeeperGlyphDriftYSeconds) - 1);
-                    drift.X = DeeperGlyphDriftX * (2 * global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.Breath(t, DeeperGlyphDriftXSeconds) - 1);
+                    var at = _deeperGlyphT = resumeAt + t;
+                    drift.Y = DeeperGlyphDriftY * (2 * global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.Breath(at, DeeperGlyphDriftYSeconds) - 1);
+                    drift.X = DeeperGlyphDriftX * (2 * global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.Breath(at, DeeperGlyphDriftXSeconds) - 1);
                 });
                 _deeperGlyphClock.Start();
             }
@@ -133,14 +143,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Log.Debug("OnDeeperRowHover: {E}", ex.Message); }
         }
 
-        private void StopDeeperGlyphDrift()
+        /// <summary>Holds the glyph where it is and keeps the drift's place for the resume.</summary>
+        private void PauseDeeperGlyphDrift()
         {
             var clock = _deeperGlyphClock;
             if (clock == null) return;
             _deeperGlyphClock = null;
+            try { clock.Stop(); }
+            catch (Exception ex) { Log.Debug("PauseDeeperGlyphDrift: {E}", ex.Message); }
+        }
+
+        private void StopDeeperGlyphDrift()
+        {
+            var clock = _deeperGlyphClock;
+            _deeperGlyphClock = null;
+            _deeperGlyphT = 0;
             try
             {
-                clock.Stop();
+                clock?.Stop();
                 // A stopped loop leaves the property wherever it stopped: back to the baseline.
                 if (_deeperGlyphDrift != null) { _deeperGlyphDrift.X = 0; _deeperGlyphDrift.Y = 0; }
             }

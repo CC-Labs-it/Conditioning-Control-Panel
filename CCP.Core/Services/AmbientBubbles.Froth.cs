@@ -19,6 +19,9 @@ namespace ConditioningControlPanel.Services
         internal double FrothFuse = -1;
         internal List<AmbientBubble>? FrothParts;
         internal bool FrothPartsPaid;
+        /// <summary>WPF Bubble._flashFacePath: the Flash Images picture picked for this bubble, set at the pick,
+        /// before (and whether or not) its face ever draws. A merged part delivers it (WPF BubbleService.Froth.cs:231-237).</summary>
+        public string? FlashFacePath { get; set; }
         public double FrothShown => _frothShown;
         public double FrothRim => _frothRim;
         /// <summary>The size multiple drawn: the merges, eased, times the Whirlpool's shrink (WPF SyncFrothItem).</summary>
@@ -29,7 +32,9 @@ namespace ConditioningControlPanel.Services
         public double FrothSquash(bool gentle) => FrothRules.Squash(_frothWob, _frothT, gentle);
         public double FrothRadius => Size * FrothRules.GlassOfSprite * _frothGrow;
         public int FrothPartCount => 1 + (FrothParts?.Count ?? 0);
-        internal bool FrothLive => !Popping && Size > 0 && (Spec == null || (AmbientTrigger && Spec.VariantId == "flash"));
+        // WPF IsFrothLive (BubbleService.Froth.cs:325-326): never a bubble the avatar has claimed or one held under a press.
+        internal bool FrothLive => !Popping && !IsNatasha && !ClaimedByAvatar && !Resisting && Size > 0
+            && (Spec == null || (AmbientTrigger && Spec.VariantId == "flash"));
 
         internal void FrothAbsorb(AmbientBubble other, double fresh, double cap)
         {

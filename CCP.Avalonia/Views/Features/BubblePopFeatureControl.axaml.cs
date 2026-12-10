@@ -44,6 +44,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             SliderSize.ValueChanged += SliderSize_Changed;
             SliderSpeed.ValueChanged += SliderSpeed_Changed;
             ChkSolidMode.IsCheckedChanged += ChkSolidMode_Changed;
+            ChkClassicPop.IsCheckedChanged += ChkClassicPop_Changed;
             ChkTriggers.IsCheckedChanged += ChkTriggers_Changed;
             SliderTriggerChance.ValueChanged += SliderTriggerChance_Changed;
             foreach (var box in TriggerTypeBoxes()) box.IsCheckedChanged += TriggerType_Changed;
@@ -51,7 +52,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             ChkBubbleGazePop.IsCheckedChanged += ChkBubbleGazePop_Changed;
 
             // WPF ApplyFeatureArt: the hero strip and side plate, repainted on a mod switch.
-            Helpers.ModArt.BindFeaturePlates(this, "features/Bubble_pop.png", HeroArt, SideArt);
+            Helpers.ModArt.BindFeaturePlates(this, "features/Bubble_pop.png", HeroArt, null);   // WPF 7.4.5: the side card hosts the Live Preview, its art is parked
             RowGetBubblesV2.RowChanged += (_, _) => RebuildMotionPicker();
             ChkBrainDrainBubble.IsCheckedChanged += ChkBrainDrainBubble_Changed;
             // WPF BubblePopFeatureControl.xaml.cs: the purchase is offered (the melt fires via BubblePayloadHost).
@@ -154,6 +155,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 SliderSpeed.Value = s.BubbleSpeedBoost;
                 TxtSpeed.Text = $"+{s.BubbleSpeedBoost}%";
                 ChkSolidMode.IsChecked = s.BubbleSharedHost;
+                ChkClassicPop.IsChecked = s.BubbleClassicPop;
                 ChkBubbleGazePop.IsChecked = s.BubbleGazePopEnabled;
                 UpdateGazeHint();
 
@@ -340,6 +342,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             var v = (int)e.NewValue;
             TxtSpeed.Text = $"+{v}%";
             CoreSettings.Current.BubbleSpeedBoost = v;
+            CoreSettings.Save();
+        }
+
+        // WPF BubblePopFeatureControl.xaml.cs:410-417: Classic pop sound, the original pop for every skin.
+        private void ChkClassicPop_Changed(object? sender, RoutedEventArgs e)
+        {
+            if (_isLoading) return;
+            CoreSettings.Current.BubbleClassicPop = ChkClassicPop.IsChecked ?? false;
             CoreSettings.Save();
         }
 

@@ -37,6 +37,77 @@ public sealed class MindWipeTests
         finally { global::ConditioningControlPanel.Avalonia.App.FeatureUsed -= uses.Add; }
     });
 
+    // WPF MindWipeService.TriggerOnce (:870-881): with no clips every caller (Takeover, "wipe_once", the gaze
+    // reward) gets the warning box and nothing plays. With clips, no box.
+    [Fact]
+    public void No_clips_warns_every_trigger_once_caller_and_plays_nothing() => Run((player, voices, clock) =>
+    {
+        var (discover, warn) = (MindWipePlayer.DiscoverClips, MindWipePlayer.NoClipsWarning);
+        var warned = 0;
+        try
+        {
+            MindWipePlayer.DiscoverClips = _ => Array.Empty<string>();
+            MindWipePlayer.NoClipsWarning = () => warned++;
+            player.ReloadClips();
+            CoreMindWipe.TriggerOnce();                               // what Takeover, wipe_once and the gaze reward call
+            CoreMindWipe.TriggerOnce();
+            Assert.Equal(2, warned);
+            Assert.Empty(voices);
+
+            MindWipePlayer.DiscoverClips = discover;
+            player.ReloadClips();
+            CoreMindWipe.TriggerOnce();
+            Assert.Equal(2, warned);
+            Assert.Single(voices);
+        }
+        finally { (MindWipePlayer.DiscoverClips, MindWipePlayer.NoClipsWarning) = (discover, warn); }
+    });
+
+    // Audit d8 A4: WPF PlayAudioNow (MindWipeService.cs:739-757) raises MindWipeTriggered right after PlayAudio
+    // returns, so its bark, tube reaction and memory credit also fire for a wipe that never sounded (output
+    // suppressed :760, a build that throws :799-804, a stop that wins :813). That is a WPF defect, not ported:
+    // here the event fires once per one-shot that really started, never for a muted endpoint, a failed build or a loop.
+    [Fact]
+    public void Triggered_fires_only_for_a_one_shot_that_really_plays() => Run((player, voices, clock) =>
+    {
+        var fired = 0;
+        void Count() => fired++;
+        MindWipePlayer.Triggered += Count;
+        var old = CoreAudio.IsOutputSuppressedProvider;
+        try
+        {
+            player.TriggerOnce();
+            Assert.Equal(1, fired);
+
+            CoreAudio.IsOutputSuppressedProvider = () => true;
+            player.TriggerOnce();
+            Assert.Equal(1, fired);
+            CoreAudio.IsOutputSuppressedProvider = old;
+
+            var failed = new MindWipePlayer((path, volume, loop, ended) => null, (path, ended) => null);
+            failed.TriggerOnce();
+            Assert.Equal(1, fired);
+
+            player.StartLoop(0.5);
+            Assert.Equal(1, fired);
+            player.StopLoop();
+        }
+        finally { MindWipePlayer.Triggered -= Count; CoreAudio.IsOutputSuppressedProvider = old; }
+    });
+
+    // Audit d8 A1: WPF MindWipeService.cs:875-879 shows the no-clips box with MessageBoxImage.Warning on every
+    // unattended path (Autonomy, the voice command, the gaze reward, a keyword trigger), OK only.
+    [Fact]
+    public Task No_clips_box_carries_the_warning_icon_and_ok_only() =>
+        AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            var box = MindWipePlayer.BuildNoClipsBox();
+            Assert.Equal(global::ConditioningControlPanel.Avalonia.Views.Dialogs.MessageIcon.Warning, box.Icon);
+            Assert.False(box.FindControl<Button>("BtnCancel")!.IsVisible);
+            Assert.Equal(global::ConditioningControlPanel.Localization.Loc.Get("mindwipe_title"), box.Title);
+            return Task.CompletedTask;
+        });
+
     // Restack b84 (#3811): the bug report's recent sounds name a mind wipe clip, one-shot and loop.
     [Fact]
     public void PlayedClipsReachTheRecentSoundsRing() => Run((player, voices, clock) =>
@@ -50,8 +121,9 @@ public sealed class MindWipeTests
         player.StopLoop();
     });
 
-    private sealed class Voice : LibVlcAudio.IPreparedVoice
+    private sealed class Voice : LibVlcAudio.IPreparedVoice, MindWipePlayer.ILoopVoice
     {
+        public Action? Boundary { get; set; }   // a loop's next copy starting (WPF CrossfadeTimer_Tick)
         public bool Loop, Disposed;
         public int Plays;
         public double Vol;
@@ -252,10 +324,16 @@ public sealed class MindWipeTests
             var loop = voices.Last();
             Assert.True(loop.Loop);
             clock.Advance(TimeSpan.FromSeconds(59));
+            loop.Boundary!();                                         // a clip boundary under 60 s pays nothing
             Assert.Null(cleanSlate);
             Assert.Equal(3, voices.Count);                            // no random clips over the loop
-            clock.Advance(TimeSpan.FromSeconds(1));
-            Assert.Equal(60, cleanSlate);
+            clock.Advance(TimeSpan.FromSeconds(11));
+            Assert.Null(cleanSlate);                                  // WPF checks at a clip boundary, never on a 60 s timer
+            loop.Boundary!();
+            Assert.Equal(70, cleanSlate);                             // the first boundary past 60 s, with its length
+            clock.Advance(TimeSpan.FromSeconds(10));
+            loop.Boundary!();
+            Assert.Equal(70, cleanSlate);                             // once per loop
 
             card.ChkEnable.IsChecked = false;                         // #1304: off stops it all
             Assert.False(player.IsRunning);
@@ -341,9 +419,11 @@ public sealed class MindWipeTests
         player.CleanSlate = secs => cleanSlate = secs;
         player.StartLoop(0.5);
         Assert.True(player.IsLooping);
-        voices.Single().Ended();                                      // decode error / device gone
+        var loop = voices.Single();
+        loop.Ended();                                                 // decode error / device gone
         Assert.False(player.IsLooping);
         clock.Advance(TimeSpan.FromSeconds(61));
+        loop.Boundary?.Invoke();
         Assert.Null(cleanSlate);
     });
 

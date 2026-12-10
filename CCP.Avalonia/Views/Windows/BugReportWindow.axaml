@@ -43,6 +43,15 @@
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="AcceptsReturn" Value="True"/>
             <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+            <!-- WPF's keyed style has no template, so the stock Aero2 TextBox draws it: border #7EB4EA on
+                 hover, #569DE5 with keyboard focus (Aero2 TextBox.MouseOver.Border / TextBox.Focus.Border).
+                 Fluent would show a grey hover and the OS accent. -->
+            <Style Selector="^:pointerover /template/ Border#PART_BorderElement">
+                <Setter Property="BorderBrush" Value="#7EB4EA"/>
+            </Style>
+            <Style Selector="^:focus-within /template/ Border#PART_BorderElement">
+                <Setter Property="BorderBrush" Value="#569DE5"/>
+            </Style>
         </ControlTheme>
     </Window.Resources>
 
@@ -115,12 +124,12 @@
             </Grid.ColumnDefinitions>
             <TextBlock x:Name="TxtStatus" Grid.Column="0" Foreground="#9898B0" FontSize="11"
                        VerticalAlignment="Center" TextWrapping="Wrap"/>
-            <Button x:Name="BtnCancel" Grid.Column="1"
+            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnCancel" Grid.Column="1"
                     Background="#1A1A2E" Foreground="#C0C0D0" BorderBrush="#3D3D60"
                     BorderThickness="1" Padding="18,8" Margin="0,0,10,0" Cursor="Hand">
                 <TextBlock Text="{loc:Str bug_report_cancel}"/>
             </Button>
-            <Button x:Name="BtnSend" Grid.Column="2"
+            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnSend" Grid.Column="2"
                     Background="{DynamicResource PinkBrush}" Foreground="White"
                     BorderThickness="0" Padding="22,8" Cursor="Hand"
                     FontWeight="SemiBold" IsEnabled="False">
@@ -155,7 +164,7 @@
                                  FontFamily="Consolas, Courier New" FontSize="16" FontWeight="Bold"
                                  Padding="10,8" VerticalContentAlignment="Center"
                                  TextWrapping="NoWrap" AcceptsReturn="False"/>
-                        <Button x:Name="BtnCopyToken" Grid.Column="1"
+                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnCopyToken" Grid.Column="1"
                                 Background="#1A1A2E" Foreground="#E0E0E0" BorderBrush="#3D3D60"
                                 BorderThickness="1" Padding="18,8" Margin="8,0,0,0" Cursor="Hand">
                             <TextBlock x:Name="TxtCopyToken" Text="{loc:Str btn_copy}"/>
@@ -166,7 +175,7 @@
                                Foreground="#9898B0" FontSize="12" TextWrapping="Wrap"
                                Margin="0,14,0,0"/>
 
-                    <Button x:Name="BtnSuccessDone"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnSuccessDone"
                             HorizontalAlignment="Right" Margin="0,20,0,0"
                             Background="{DynamicResource PinkBrush}" Foreground="White"
                             BorderThickness="0" Padding="26,8" Cursor="Hand"

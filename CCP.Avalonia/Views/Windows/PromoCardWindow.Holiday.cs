@@ -24,8 +24,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// card in winter clothes. EMI is the hero, the menu is one button that opens today's gift, and after the 31st (or
     /// whenever there is no gift to open) the card only says thanks. It answers no announcement; Escape and panic close
     /// it at once. Rules and the once-per-winter stamp: CCP.Core HolidayCardRules, <see cref="HolidayCardHead"/>.
-    /// Not here yet: EMI's pixel Santa hat (row s22-winter-hats), and the spiral, sparkles and idle blink, which ride
-    /// the promo card art and its ambient clock (WPF PromoCardWindow.Art.cs) that this head does not draw.
+    /// EMI wears the pixel Santa hat, the promo spiral turns behind her and the sparkles move to the narrower card
+    /// (WPF Holiday.cs:91-96), and she blinks on the card's ambient clock (<see cref="StepHoliday"/>).
     /// </summary>
     public partial class PromoCardWindow
     {
@@ -33,14 +33,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private const double HolidayCardWidth = 420, EmiWidth = 176, ThanksMinSize = 12.5;
 
         /// <summary>What the card shows right now.</summary>
-        internal enum HolidayFace { Gift, Opened, Thanks }
+        internal enum HolidayFace { Gift, Opened, Thanks, YearOne }
 
         private readonly HolidayCardModel? _holiday;
         private HolidayFace _holidayFace = HolidayFace.Thanks;
-        private bool _holidayClaimed, _holidayFailed, _holidayWired;
+        private YearOnePresent? _yearOneHeld;
+        private bool _holidayClaimed, _holidayFailed, _holidayWired, _presentShown;
         private Grid? _emi;
         private Bitmap? _emiBody;
         private EmiFace? _emiFace;
+        private double _lastBlink;
+
+        /// <summary>WPF StepHoliday's idle blink interval (PromoCardWindow.Holiday.cs:342).</summary>
+        internal const double HolidayBlinkSeconds = 4.2;
         private DispatcherTimer? _holidayLeave;
         private double _messageSize = 15;
 
@@ -89,6 +94,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (_emi != null) HeroBox.Children.Add(_emi);
             HeroLayout();
 
+            // the spiral turns behind her, the sparkles sit where the narrower card has room (WPF Holiday.cs:91-96)
+            double mid = (HolidayCardWidth - 6) / 2;
+            Canvas.SetLeft(SpiralImage, mid - 543);
+            Canvas.SetTop(SpiralImage, 24 + emiH * 0.52 - 543);
+            SparkleLayer.Children.Clear();
+            Sparkle(mid + 118, 58, 18, Gold); Sparkle(30, 132, 13, Violet); Sparkle(mid + 150, 214, 12, Pink);
+
             // TERMS: NONE, a red rubber stamp instead of the promo's ink tag
             TagStamp.Background = new SolidColorBrush(Color.FromArgb(0xE6, Paper.R, Paper.G, Paper.B));
             TagStamp.BorderBrush = new SolidColorBrush(Stamp);
@@ -97,11 +109,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             TagStamp.RenderTransformOrigin = RelativePoint.Center;
 
             _holidayFace = HolidayCardRules.Kind(_holiday!.Today(), SafeStatus()) == HolidayCardKind.Gift ? HolidayFace.Gift : HolidayFace.Thanks;
+            if (_holiday.StartOnPresent && SafePresent() is { } owed) { _yearOneHeld = owed; _holidayFace = HolidayFace.YearOne; }
             DrawHoliday();
+            if (_holidayFace == HolidayFace.YearOne && _emiFace != null) _emiFace.Face = Services.EmiDesk.EmiChains.SettleFace;
         }
 
         /// <summary>EMI as the desk draws her: the shipped body sprite and her face on the glass by the desk's own
-        /// fractions (emi.css .emi-glass). Null when the sprite is not on disk; the card then stands without a hero.</summary>
+        /// fractions (emi.css .emi-glass) and the pixel Santa hat from the winter hats (WPF BuildEmi :138-145). Null when
+        /// the sprite is not on disk; the card then stands without a hero.</summary>
         private Grid? BuildEmi(double w, double h)
         {
             try
@@ -118,6 +133,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     Margin = new Thickness(w * 0.3446, h * 0.2946, 0, 0), Width = w * 0.4168, Height = h * 0.3763,
                 };
                 emi.Children.Add(_emiFace);
+                var hat = new SantaHat
+                {
+                    // the desk's anchor: the brim's middle on her CRT box (WinterHats.Dress); the pixel map carries size and tilt
+                    AnchorX = 575.0 / 859, AnchorY = 176.0 / 869, Pixel = true, Always = true,
+                    HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+                };
+                hat.Refresh(animate: false);
+                emi.Children.Add(hat);
                 return emi;
             }
             catch (Exception ex)
@@ -136,6 +159,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>Draws the plate and the menu for the current state.</summary>
         private void DrawHoliday()
         {
+            if (_holidayFace == HolidayFace.YearOne && (_yearOneHeld ?? SafePresent()) is { } present) { DrawYearOne(present); return; }
             MessageText.Text = Loc.Get(_holidayFace == HolidayFace.Thanks ? "holiday_card_thanks_body" : "holiday_card_gift_body");
             FitHolidayLines();
             MenuStack.Children.Clear();
@@ -191,15 +215,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (_holiday == null || _leaving) return;
             var s = SafeStatus();
-            var next = _holidayClaimed && s is { Claimed: true } ? HolidayFace.Opened
+            var next = _holidayFace == HolidayFace.YearOne ? HolidayFace.YearOne
+                : _holidayClaimed && s is { Claimed: true } ? (SafePresent() != null ? HolidayFace.YearOne : HolidayFace.Opened)
                 : !_holidayFailed && HolidayCardRules.Kind(_holiday.Today(), s) == HolidayCardKind.Gift ? HolidayFace.Gift
                 : _holidayFace == HolidayFace.Opened ? HolidayFace.Opened
                 : HolidayFace.Thanks;
             if (next == _holidayFace) return;
             _holidayFace = next;
+            if (next == HolidayFace.YearOne) _yearOneHeld ??= SafePresent();
             DrawHoliday();
             if (IsVisible && Moves)
                 foreach (var row in MenuStack.Children) PopIn(row, 0, 0.8);
+            if (next == HolidayFace.YearOne) { if (_emiFace != null) _emiFace.Face = Services.EmiDesk.EmiChains.SettleFace; NotePresentShown(); return; }
             if (next != HolidayFace.Opened) return;
 
             // opened: she is pleased, the stars are on their way to the wallet, and the card lets itself out
@@ -249,15 +276,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             WinterGiftHead.ClaimFailed += OnGiftFailed;
             try
             {
-                if (_holiday.Snow && WinterSeason.IsOn) WinterLayer.Attach(this, Root, WinterWindowKind.Card);
+                if (_holiday.Snow && WinterSeason.IsOn) WinterLayer.Attach(this, Frame, WinterWindowKind.Card); // WPF Holiday.cs:294: the whole window, not the card
             }
             catch (Exception ex) { Log.Debug("Holiday card snow: {E}", ex.Message); }
             SyncHoliday();
+            if (_holidayFace == HolidayFace.YearOne) NotePresentShown();
+        }
+
+        private void NotePresentShown()
+        {
+            if (_presentShown || !IsVisible) return;
+            _presentShown = true;
+            try { _holiday?.PresentShown?.Invoke(); } catch (Exception ex) { Log.Debug("Year One shown: {E}", ex.Message); }
         }
 
         private void StopHoliday()
         {
             _holidayLeave?.Stop();
+            StopYearOne();
             _emiBody?.Dispose();   // one sprite per card, freed when the card closes
             _emiBody = null;
             if (!_holidayWired) return;
@@ -267,6 +303,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>The IN beats after the drop (only when the card moves at all): EMI pops up, then the stamp lands.</summary>
+        /// <summary>WPF StepHoliday (PromoCardWindow.Holiday.cs:338-345), on the card's ambient clock so it holds still
+        /// whenever ambient loops are off: the Year One deck steps, and EMI blinks every 4.2 s while she idles.</summary>
+        internal void StepHoliday(double seconds)
+        {
+            StepYearOne(seconds);
+            if (_emiFace == null || _holidayFace is HolidayFace.Opened or HolidayFace.YearOne || seconds - _lastBlink < HolidayBlinkSeconds) return;
+            _lastBlink = seconds;
+            try { _emiFace.Blink(); } catch { }
+        }
+
         private void PlayHolidayIn()
         {
             if (_emi != null) PopIn(_emi, 240, 0.7);
@@ -276,10 +322,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             DispatcherTimer.RunOnce(() =>
             {
                 if (_leaving) return;
-                TagStamp.Transitions = Fade(260, new QuadraticEaseIn());
+                TagStamp.Transitions = Fade(StampLandMs, new QuadraticEaseIn(), StampFadeMs);
                 TagStamp.RenderTransform = TransformOperations.Parse("rotate(-4deg) scale(1)");
                 TagStamp.Opacity = 1;
-            }, TimeSpan.FromMilliseconds(620));
+            }, TimeSpan.FromMilliseconds(StampAtMs));
         }
     }
 }

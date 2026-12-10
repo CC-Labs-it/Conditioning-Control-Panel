@@ -37,7 +37,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 Serilog.Log.Error(ex, "BtnStartBackRoom_Click failed");
                 _ = Dialogs.MessageDialog.ShowAsync(this, Loc.Get("launcher_game_backroom_title"),
-                    Loc.GetF("play_backroom_open_failed_body", ex.Message));
+                    Loc.GetF("play_backroom_open_failed_body", ex.Message), Dialogs.MessageIcon.Warning);
             }
         }
 
@@ -50,7 +50,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // WPF LauncherCatalogue.cs:243-248: DtRH's gate runs before Launch can focus a live host.
             if (id == Games.GameWindow.DtrhId && !Games.GameWindow.DtrhGate()) return;
             // WPF LauncherCatalogue.cs:235-238: Racing Thoughts is now Glassroad.
-            Tabs.PlayTabView.LaunchGame(id == "race" ? Games.GameWindow.GlassroadId : id);
+            // WPF LauncherCatalogue.TryLaunch (:198-212): a throw is logged, never shown. No door asks "try again?"
+            // after a failed boot: WPF's only prompt (MainWindow.Lab.cs:266 BtnStartArcademy_Click) has no caller in 7.4.5.
+            try { Tabs.PlayTabView.LaunchGame(id == "race" ? Games.GameWindow.GlassroadId : id); }
+            catch (System.Exception ex) { Serilog.Log.Error(ex, "[Launcher] launch of {Id} threw", id); }
         }
 
         /// <summary>Builds the Mantra Lab. Tests swap it to make the open fail.</summary>
@@ -78,7 +81,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 Serilog.Log.Error(ex, "StartMantraSession failed");
                 // WPF's MessageBox (hardcoded English there too; no loc key exists).
-                _ = Dialogs.MessageDialog.ShowAsync(this, "Mantras", "Couldn't start the mantra session:\n\n" + ex.Message);
+                _ = Dialogs.MessageDialog.ShowAsync(this, "Mantras", "Couldn't start the mantra session:\n\n" + ex.Message, Dialogs.MessageIcon.Warning);
             }
         }
     }

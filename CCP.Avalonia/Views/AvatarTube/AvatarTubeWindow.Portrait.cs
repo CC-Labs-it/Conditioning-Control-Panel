@@ -70,7 +70,9 @@ public partial class AvatarTubeWindow
     private void UpdatePortraitTitle()
     {
         var skin = _portrait!.Manifest.Skins[Math.Clamp(_currentAvatarSet - 1, 0, _portrait.Manifest.Skins.Count - 1)];
-        _txtAvatarTitle.Text = string.IsNullOrWhiteSpace(skin.Title) ? skin.Id : skin.Title;
+        // WPF Avatar.cs:553-561: the skin title goes through the mod's terms and reads upper-cased.
+        var title = string.IsNullOrWhiteSpace(skin.Title) ? skin.Id : skin.Title;
+        _txtAvatarTitle.Text = CoreMods.MakeModAware(title ?? "").ToUpperInvariant();
         _txtAvatarLevel.IsVisible = false;
     }
 

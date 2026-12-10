@@ -205,7 +205,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
 
                 // The preview exhibit keeps WPF's mock Portrait = null: the gradient placeholder disc.
                 // WPF CompanionHeroRuntimeVm.cs:207-209 keeps the last art when the next pose cannot load (#4010).
-                if (ViewModel is { IsPreview: false } vm && ModArt.TryLoad(name) is { } portrait) vm.Portrait = portrait;
+                if (ViewModel is { IsPreview: false } vm && ModArt.TryLoad(name, 384, downscaleOnly: true) is { } portrait) vm.Portrait = portrait;
                 CentrePortrait();
             }
             catch (Exception ex)

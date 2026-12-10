@@ -70,7 +70,8 @@ public sealed class MandatoryVideoFloatingHostTests
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
     }
 
-    private static Task Run(Action<MandatoryVideoOverlay, List<Decoder>> body, bool together = false, bool keepSound = false) =>
+    private static Task Run(Action<MandatoryVideoOverlay, List<Decoder>> body, bool together = false, bool keepSound = false,
+        Func<string, bool>? route = null) =>
         AvaloniaTestDispatcher.RunAsync(() =>
         {
             EnsureApp();
@@ -83,6 +84,7 @@ public sealed class MandatoryVideoFloatingHostTests
             var decoders = new List<Decoder>();
             var o = new MandatoryVideoOverlay(() => { var d = new Decoder(); decoders.Add(d); return d; });
             o.FloatingInputRegionWriter = (_, _, _) => true;
+            if (route != null) o.FloatingRoute = route;
             o.Scheduler = new MandatoryVideoScheduler(o, new StillTime(), () => new[] { "/v/a.mp4", "/v/b.mp4", "/v/c.mp4", "/v/d.mp4", "/v/e.mp4" });
             try
             {
@@ -102,6 +104,19 @@ public sealed class MandatoryVideoFloatingHostTests
         });
 
     private static int Sound() => MandatoryVideoScheduler.EffectiveVolume(CoreSettings.Current.MasterVolume, CoreSettings.Current.VideoVolume);
+
+    /// <summary>c9 #12, WPF FloatingSingleWindowReason (VideoService.FloatingInstances.cs:226-235) and FloatingLimit
+    /// (:86-87, ccp-bugs #1551): a run whose clip is off the browser route stays one window, whatever "Most at once" says.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task A_clip_off_the_browser_route_floats_alone(bool browser) => Run((o, _) =>
+    {
+        Assert.Equal(browser ? 3 : 1, o.FloatingLimit);
+        Assert.Equal(browser, o.TryFloatingTrigger(userInitiated: false));
+        Assert.Equal(browser ? 1 : 0, o.Floaters.Count);
+    }, route: _ => browser);
+
     [Fact]
     public Task Panic_stops_an_added_window_reveal_on_the_same_tick() => Run((o, decoders) =>
     {
@@ -839,11 +854,11 @@ public sealed class MandatoryVideoFloatingHostTests
         var newest = o.Floaters[1];
         newest.Surface.Buttons.Mute.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.True(o.UserMuted && o.PlayerVolume == 0, "a joined window's button mutes the shared volume");
-        Assert.All(o.Floaters, f => Assert.Equal(IconKind.SpeakerMute, f.Surface.Buttons.MuteGlyph.Kind));
+        Assert.All(o.Floaters, f => Assert.True(f.Surface.Buttons.ShowsMuted));
         Assert.False(decoders[2].AudioOff, "the audio focus stays a separate track-level switch");
         newest.Surface.Buttons.Mute.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.True(!o.UserMuted && o.PlayerVolume == Sound(), "pressed again, the sound is back");
-        Assert.All(o.Floaters, f => Assert.Equal(IconKind.Speaker2, f.Surface.Buttons.MuteGlyph.Kind));
+        Assert.All(o.Floaters, f => Assert.False(f.Surface.Buttons.ShowsMuted));
 
         var middle = o.Floaters[0].Window;   // the middle window takes the sound, then the newest closes
         middle.MouseDown(new Point(5, 5), MouseButton.Left);
@@ -863,10 +878,10 @@ public sealed class MandatoryVideoFloatingHostTests
         o.OnNaturalVideoEnd();   // the first window goes: the joined one carries the run
         var left = Assert.Single(o.Floaters);
         Assert.True(o.UserMuted && o.PlayerVolume == 0);
-        Assert.Equal(IconKind.SpeakerMute, left.Surface.Buttons.MuteGlyph.Kind);
+        Assert.True(left.Surface.Buttons.ShowsMuted);
         left.Surface.Buttons.Mute.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.True(!o.UserMuted && o.PlayerVolume == Sound(), "the remaining window restores the sound");
-        Assert.Equal(IconKind.Speaker2, left.Surface.Buttons.MuteGlyph.Kind);
+        Assert.False(left.Surface.Buttons.ShowsMuted);
     });
 
     // WPF VideoService.cs:6444-6456: a Resume card on every screen holding a floating window, kept when its host closes.

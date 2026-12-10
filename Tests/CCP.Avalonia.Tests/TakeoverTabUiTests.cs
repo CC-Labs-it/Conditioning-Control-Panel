@@ -31,6 +31,18 @@ public sealed class TakeoverTabUiTests
         public void Dispose() => Disposed = true;
     }
 
+    [Fact]   // WPF MainWindow.Autonomy.cs:354-360: the wallpaper folder refusal, word for word on Windows
+    public void PersonalFolderRefusalReadsAsWpfOnWindows()
+    {
+        var nl = Environment.NewLine;
+        Assert.Equal("That folder is one of Windows' own - your Desktop, Documents, Pictures, Downloads, " +
+                     "your user folder or a whole drive." + nl + nl +
+                     "Every image sitting in it would become a wallpaper she can put on your screen, so pick a folder " +
+                     "you filled with wallpapers on purpose instead.",
+            ConditioningControlPanel.Avalonia.Views.Tabs.BambiTakeoverTabView.PersonalFolderRefusal(windows: true));
+        Assert.DoesNotContain("Windows", ConditioningControlPanel.Avalonia.Views.Tabs.BambiTakeoverTabView.PersonalFolderRefusal(windows: false));
+    }
+
     [Fact]
     public Task WatchdogSilencesChantBeforeLoopLockAndKeepsOptIn() => AvaloniaTestDispatcher.RunAsync(() =>
     {
@@ -120,8 +132,8 @@ public sealed class TakeoverTabUiTests
             Assert.Equal(.296, voice.Level, 8);
             Assert.Equal(37, s.MantraChantVolume);
             Assert.Equal(7, s.MantraChantGapSeconds);
-            Assert.Equal("37%", tab.FindControl<TextBlock>("TxtMantraChantVolume")!.Text);
-            Assert.Equal("7s", tab.FindControl<TextBlock>("TxtMantraChantGap")!.Text);
+            Assert.Equal("37%", tab.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtMantraChantVolume")!.Text);
+            Assert.Equal("7s", tab.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtMantraChantGap")!.Text);
             // WPF MantraChantService.cs:185-193,231-253: live minimize mute, then a fresh pair.
             s.AvatarMuted = false;
             s.AvatarEnabled = true;

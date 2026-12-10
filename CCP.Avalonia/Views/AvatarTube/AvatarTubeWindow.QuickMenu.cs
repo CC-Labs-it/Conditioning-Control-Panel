@@ -163,6 +163,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             CoreSettings.Current.SubAudioMuted = !CoreSettings.Current.SubAudioMuted;
             CoreSettings.Save();
             UpdateQuickMenuState();
+            // WPF ChatInput.cs:1375-1380: the Workshop's mute box follows the menu.
+            QuickShell?.SyncWhispersUI();
         }
 
         /// <summary>WPF MenuItemDismiss_Click: the decision is saved first (#888), she re-attaches
@@ -173,7 +175,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             CoreSettings.Current.AvatarEnabled = false;
             CoreSettings.Save();
             if (!_isAttached) Attach();
-            if (QuickShell is { } shell) { shell.HideAvatarTube(); shell.SyncHero(); }
+            // WPF ChatInput.cs:434-438: SyncCompanionRoom, the whole page re-reads, not only the hero.
+            if (QuickShell is { } shell) { shell.HideAvatarTube(); shell.SyncCompanionRoom(); }
             else RunOnAvatar(Hide);
         }
 

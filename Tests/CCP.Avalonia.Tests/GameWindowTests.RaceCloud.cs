@@ -94,6 +94,8 @@ public sealed partial class GameWindowTests
         Assert.Contains(seen, r => r.StartsWith("HEAD https://bambicloud.com/no-such-track.mp3"));
         Assert.Contains(seen, r => r.StartsWith("GET https://bambicloud.com/no-such-track.mp3"));
         Assert.Contains(frames, f => (string?)f["type"] == "track-error" && (string?)f["message"] == ConditioningControlPanel.Localization.Loc.Get("race_cloud_down"));
+        // WPF CaucusHostService.cs:1091 CloudDownMessage, character for character.
+        Assert.Equal("bambicloud is not answering, load a file instead", ConditioningControlPanel.Localization.Loc.Get("race_cloud_down"));
         GameWindow.CloseAllForPanic();
     });
 }

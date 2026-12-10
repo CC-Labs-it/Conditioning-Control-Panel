@@ -516,10 +516,6 @@ namespace ConditioningControlPanel.Services
             catch (Exception ex) { Log.Warning(ex, "[RemoteControl] Emote send error"); return (false, ex.Message, null); }
         }
 
-        /// <summary>WPF RemoteControlService.V2.cs:45: send More on the signal channel.
-        /// Signals bypass the emote debounce so a preceding emote cannot swallow them.</summary>
-        public Task<bool> SendMoreSignalAsync() => SendSignalAsync("more");
-
         /// <summary>WPF PushStatusNowAsync: a settings change (share avatar) reaches the controller now,
         /// not at the next ~15 s push. No-op without a session.</summary>
         public Task PushStatusNowAsync() => IsActive ? SendStatusAsync(null, null) : Task.CompletedTask;
@@ -639,7 +635,7 @@ namespace ConditioningControlPanel.Services
             if (CoreHaptics.Service?.IsConnected == true) list.Add("haptics");   // WPF 7b22ece8c: trigger_haptic will land
             if (!s.PanicKeyEnabled) list.Add("no_panic");
             if (RemoteCommands.AutonomyRunning?.Invoke() == true) list.Add("autonomy");
-            if (CoreEngine.IsRunning) list.Add("session");
+            if (CoreSession.IsSessionRunning) list.Add("session");   // WPF RemoteControlService.cs:922 App.IsSessionRunning: a session, not the bare engine
             if (CoreFlash.IsRunning) list.Add("flash_loop");
             if (CoreEngine.Video?.IsRunning == true) list.Add("video_loop");
             if (CoreSubliminal.IsRunning) list.Add("subliminal_loop");

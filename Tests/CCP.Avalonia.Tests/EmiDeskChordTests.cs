@@ -207,6 +207,33 @@ public sealed class EmiDeskChordTests
         return Task.CompletedTask;
     });
 
+    /// <summary>Audit c22 #7: WPF (EmiDeskSettingsSection.xaml.cs:56-91, 232-236) never re-derives the hint on
+    /// open or on a state change; "taken" shows only right after a failed rebind. A chord another client holds
+    /// at startup leaves the normal line on open, and a later re-arm does not paint the error either.</summary>
+    [Fact]
+    public Task AnUnarmedChordShowsTheNormalHintOnOpenOffThePortal() => Run((svc, grabs, _, accept) =>
+    {
+        accept(false);
+        svc.ApplyHotkey();                     // startup: another client holds the default chord
+        Assert.False(svc.HotkeyArmed);
+        var section = new EmiDeskSettingsSection();
+        var host = new Window { Width = 700, Height = 700, Content = section };
+        host.Show();
+        section.SyncFromSettings();
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            var hint = section.FindControl<TextBlock>("TxtHotkeyHint")!;
+            Assert.Equal(Loc.Get("set2_emi_desk_hotkey_hint"), hint.Text);
+            ProofStill.SaveControl(section, "y22/06-emi-desk-hotkey-hint-unarmed.png");
+            svc.ApplyHotkey();                 // a state change (re-arm still refused)
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(Loc.Get("set2_emi_desk_hotkey_hint"), hint.Text);
+        }
+        finally { host.Close(); }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task ApplyHotkeyRefusesOffAndPanicClash() => Run((svc, grabs, unregistered, _) =>
     {

@@ -157,7 +157,24 @@ public sealed class DeeperEditorPartBTests
         editor.BrowserPreview.OnNativeKeyDown(Key.Delete, KeyModifiers.None); Assert.Empty(Model(editor).Regions);
         editor.BrowserPreview.OnNativeKeyDown(Key.End, KeyModifiers.None); Assert.Equal(60d, (double)Field(editor, "_currentSeconds")!, 6);
         editor.BrowserPreview.OnWebMessage("ccp_editor_key:Home:0:0"); Assert.Equal(0d, (double)Field(editor, "_currentSeconds")!, 6);
-        editor.BrowserPreview.OnWebMessage("ccp_editor_key:End:1:0"); Assert.Equal(0d, (double)Field(editor, "_currentSeconds")!, 6);
+        // WPF xaml.cs:5091 checks no modifier on End, and Ctrl+End is a WebView2 accelerator: it seeks to the end there too.
+        editor.BrowserPreview.OnWebMessage("ccp_editor_key:End:1:0"); Assert.Equal(60d, (double)Field(editor, "_currentSeconds")!, 6);
+    });
+
+    /// <summary>WPF xaml.cs:5060-5100 checks no modifier on R, H, Space, Home, End, the arrows and the brackets, and every
+    /// Ctrl chord in WebView2 is an accelerator that reaches that handler: Ctrl+R adds a region, Ctrl+H a haptic.</summary>
+    [Fact]
+    public Task CtrlChordsOfTheBareShortcutsActAsWpfsDo() => RunEditor(new Enhancement { MediaSource = "*" }, editor =>
+    {
+        SetField(editor, "_totalSeconds", 60d); SetField(editor, "_currentSeconds", 10d);
+        var wants = editor.BrowserPreview.NativeKeyFilter!;
+        foreach (var k in new[] { Key.R, Key.H, Key.Space, Key.Home, Key.End, Key.Left, Key.Right, Key.OemOpenBrackets, Key.OemCloseBrackets })
+            Assert.True(wants(k, KeyModifiers.Control), k.ToString());
+        Assert.False(wants(Key.Delete, KeyModifiers.Control) || wants(Key.Escape, KeyModifiers.Control));   // nothing selected: the page keeps them
+        Assert.False(wants(Key.R, KeyModifiers.Control | KeyModifiers.Alt));
+        editor.BrowserPreview.OnNativeKeyDown(Key.R, KeyModifiers.Control);
+        Assert.Single(Model(editor).Regions);
+        Assert.True(wants(Key.Delete, KeyModifiers.Control) && wants(Key.Escape, KeyModifiers.Control));
     });
 
     [Fact]

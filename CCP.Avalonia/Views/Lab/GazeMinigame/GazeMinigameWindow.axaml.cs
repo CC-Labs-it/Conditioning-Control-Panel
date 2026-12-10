@@ -34,7 +34,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Lab.GazeMinigame
     ///
     /// PORTED from ConditioningControlPanel/Lab/GazeMinigame/GazeMinigameWindow.xaml.cs.
     /// Every screen, the round builder, the difficulty presets, the pass-time warning and the
-    /// results list are ported whole; what needs a service is stubbed. Deviations:
+    /// results list are ported whole, and every service the game calls has a real twin here. Deviations:
     ///
     ///  - Settings, pack roles and discovery are the Core <c>GazeMinigameSettings</c> /
     ///    <c>GazePackLibrary</c> (moved from the WPF head), so both heads share the same JSON.
@@ -43,7 +43,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Lab.GazeMinigame
     ///    <c>App.Flash</c> suspend/resume -> <c>CoreFlash</c>; <c>App.Haptics</c> -> <c>CoreHaptics</c>.
     ///  - Panic closes the game (PanicSurfaces "gaze-minigame"): panic also closes the camera here.
     ///  - Video panes reuse InlineLoopVideo's muted VLC frame sink; GIFs reuse the spiral decoder.
-    ///  - ponytail: Flashes / Bubbles / MindWipe rewards are covered by a separate lane.
+    ///  - The reward effects fire for real (FireRewardEffect, WPF :1240-1263): Flashes through
+    ///    <c>CoreFlash.ShowProvider</c> (the one-shot flash on the user's settings), Bubbles as WPF's
+    ///    five-bubble burst, MindWipe through <c>CoreMindWipe</c>, Audio and OverlayPulse likewise.
     ///  - <c>MessageBox.Show</c> -> this head's <c>Views/Dialogs/MessageDialog.ConfirmAsync</c>,
     ///    so the mid-run "quit the session?" confirmation is raised again (awaited, hence the
     ///    re-test of <c>_gameRunning</c> after it).
@@ -779,6 +781,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Lab.GazeMinigame
             }
         }
 
+        /// <summary>WPF GazeMinigameWindow.xaml.cs:723: the banner names the tracker state, never the error text.</summary>
+        internal static string StartFailedBanner(WebcamTrackingState state) =>
+            $"Couldn't start the webcam (state: {state}). Check that no other app is using the camera.";
+
         private void ShowReadyBanner(string text, bool showCalibrateAction = false)
         {
             _txtReadyBanner.Text = text;
@@ -850,7 +856,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Lab.GazeMinigame
                 if (_closed) return;   // closed during "Starting the webcam…": never suspend flashes after Window_Closing
                 if (!started)
                 {
-                    ShowReadyBanner($"Couldn't start the webcam ({Tracker.LastError}). Check that no other app is using the camera.");
+                    ShowReadyBanner(StartFailedBanner(Tracker.State));
                     return;
                 }
                 HideReadyBanner();
@@ -1600,9 +1606,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Lab.GazeMinigame
 
             if (_gameRunning)
             {
-                // Mid-run ESC asks before throwing the run away. MessageDialog is this head's
-                // MessageBox; it is awaited, so re-test _gameRunning after it - the round ticker
-                // can have ended the game while the dialog was up.
+                // Mid-run ESC asks before throwing the run away (WPF :1639-1643, a Yes/No MessageBox).
                 _ = ConfirmQuitAsync();
                 return;
             }
@@ -1612,14 +1616,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Lab.GazeMinigame
             Close();
         }
 
+        /// <summary>WPF :1639-1642: "Gaze minigame", Yes / No. Tests answer it.</summary>
+        internal static Func<Window, Task<bool>> AskQuit = owner => Views.Dialogs.MessageDialog.AskYesNoAsync(owner, QuitTitle, QuitText, Views.Dialogs.MessageIcon.Question);   // WPF YesNo + Question
+        internal const string QuitTitle = "Gaze minigame";
+        internal const string QuitText = "Quit the current session? Your progress for this run will be lost.";
+
         private async Task ConfirmQuitAsync()
         {
             try
             {
-                bool quit = await Views.Dialogs.MessageDialog.ConfirmAsync(
-                    this, "Gaze minigame",
-                    "Quit the current session? Your progress for this run will be lost.");
-                if (quit && _gameRunning) Close();
+                bool quit = await AskQuit(this);
+                // WPF closes on Yes whatever the round ticker did meanwhile; a panic that already closed it stays closed.
+                if (quit && !_closed) Close();
             }
             catch (Exception ex) { Log.Warning(ex, "GazeMinigame: quit confirmation failed"); }
         }

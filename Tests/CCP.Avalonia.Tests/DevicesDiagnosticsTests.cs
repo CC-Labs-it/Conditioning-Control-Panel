@@ -14,8 +14,14 @@ using Xunit;
 namespace CCP.Avalonia.Tests;
 
 [Collection(RunsAloneCollection.Name)]
-public sealed class DevicesDiagnosticsTests
+public sealed class DevicesDiagnosticsTests : IDisposable
 {
+    // The webcam bar keeps its buttons as the camera's availability paints them (WPF never disables Start while it
+    // starts), so these runs say a camera stack is present, as a desk with the model files would.
+    private readonly Func<bool>? _available = CoreWebcam.IsAvailableProvider;
+    public DevicesDiagnosticsTests() => CoreWebcam.IsAvailableProvider = () => true;
+    public void Dispose() => CoreWebcam.IsAvailableProvider = _available;
+
     [Fact]
     public async Task MouthCountsResetAndSubscriptionsEndWithTheSection()
     {
@@ -47,6 +53,11 @@ public sealed class DevicesDiagnosticsTests
                 await Assert.IsAssignableFrom<Task>(section.WebcamDebugStartTask).WaitAsync(TimeSpan.FromSeconds(60));
                 Assert.False(tracker.IsStarting);
                 Assert.True(button.IsEnabled);
+                // WPF MainWindow.LabTab.cs:550-567 then :539: a start that throws logs the throw, counts as false, and the
+                // false start names the tracker's State (never the tracker's LastError line).
+                Assert.Contains("Start() threw: test camera unavailable", log.Text);
+                Assert.Contains($"Start() returned false. State={tracker.State}. See logs/app.log.", log.Text);
+                Assert.True(log.Text!.IndexOf("Start() threw", StringComparison.Ordinal) < log.Text.IndexOf("Start() returned false", StringComparison.Ordinal));
             }
             finally
             {
@@ -102,11 +113,19 @@ public sealed class DevicesDiagnosticsTests
                     button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     var task = Assert.IsAssignableFrom<Task>(section.WebcamDebugStartTask);
                     Assert.False(task.IsCompleted);
-                    Assert.False(button.IsEnabled);
+                    // WPF MainWindow.LabTab.cs:552-553: the status line reads Starting at once and the button stays clickable.
+                    Assert.True(button.IsEnabled);
+                    Assert.Equal(ConditioningControlPanel.Localization.Loc.Get(
+                            ConditioningControlPanel.Services.WebcamStatus.TextKey(ConditioningControlPanel.Services.WebcamTrackingState.Starting)),
+                        section.FindControl<TextBlock>("TxtWebcamDebugStatus")!.Text);
                     if (throws) completion.SetException(new InvalidOperationException("test start failed"));
                     else completion.SetResult(false);
                     await task.WaitAsync(TimeSpan.FromSeconds(10));
                     Assert.True(button.IsEnabled);
+                    // WPF :539: the failure names the tracker state, never the error text.
+                    if (!throws)
+                        Assert.Contains($"Start() returned false. State={WebcamTracker.Instance.State}. See logs/app.log.",
+                            section.FindControl<TextBlock>("TxtWebcamDebugLog")!.Text);
                 }
                 finally
                 {
@@ -151,6 +170,52 @@ public sealed class DevicesDiagnosticsTests
             }
         });
     }
+
+    /// <summary>WPF _onDebugStateChanged (MainWindow.LabTab.cs:669-678): one "State → X" line for every state event
+    /// the tracker raises (not only when a refresh sees a new value), and the Start label back on a stop or failure.</summary>
+    [Fact]
+    public void EveryTrackingStateEventLogsALine_AndAStopPutsTheStartLabelBack() => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var section = new DevicesSettingsSection();
+        var window = new Window { Content = section };
+        window.Show();
+        try
+        {
+            var tracker = WebcamTracker.Instance;
+            var log = section.FindControl<TextBlock>("TxtWebcamDebugLog")!;
+            var before = CountOf(log.Text, $"State → {tracker.State}");
+            tracker.RaiseStateForTest();
+            tracker.RaiseStateForTest();
+            Assert.Equal(before + 2, CountOf(log.Text, $"State → {tracker.State}"));
+
+            var button = section.FindControl<Button>("BtnWebcamDebugStart")!;
+            foreach (var state in new[] { ConditioningControlPanel.Services.WebcamTrackingState.Error,
+                         ConditioningControlPanel.Services.WebcamTrackingState.CameraInUse,
+                         ConditioningControlPanel.Services.WebcamTrackingState.CameraDenied,
+                         ConditioningControlPanel.Services.WebcamTrackingState.Stopped })
+            {
+                button.Content = "Stop tracking";
+                section.DebugState(state);
+                Assert.Equal("Start tracking", button.Content);
+                Assert.EndsWith($"State → {state}", log.Text!.TrimEnd());
+            }
+            button.Content = "Stop tracking";
+            section.DebugState(ConditioningControlPanel.Services.WebcamTrackingState.Tracking);
+            Assert.Equal("Stop tracking", button.Content);
+        }
+        finally { window.Close(); }
+
+        static int CountOf(string? text, string line)
+        {
+            int n = 0;
+            for (int i = (text ?? "").IndexOf(line, StringComparison.Ordinal); i >= 0; i = text!.IndexOf(line, i + 1, StringComparison.Ordinal)) n++;
+            return n;
+        }
+    });
 
     [Fact]
     public Task MouthDiagnosticsRestoresConsent() =>

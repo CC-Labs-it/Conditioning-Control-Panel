@@ -135,9 +135,16 @@ public sealed class AwarenessAiRoutingTests
     public Task WithAwarenessV2OnNothingReachesTheAiEvenWithChatOn() => AvaloniaTestDispatcher.RunAsync(() =>
         WithTube(v2: true, consent: true, async (tube, requests) =>
         {
+            // A preset line waits WPF's EmoteAudioLeadInSeconds(0.6) before it speaks (6cbacf0bf3, WPF
+            // CirceEmotes / Speech.cs lead-in); hold the lead-ins and run them by hand after the AI check.
+            var leads = new List<Action>();
+            tube.SpeechDelayScheduler = (_, fire) => { leads.Add(fire); return () => { }; };
             await tube.ReactToActivityAsync(Gaming());
             tube.FindControl<Border>("SpeechBubble")!.IsVisible = false;
             await tube.ReactStillOnAsync(Gaming());
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(requests);
+            foreach (var lead in leads.ToArray()) lead();
             Dispatcher.UIThread.RunJobs();
             Assert.Empty(requests);
             while (tube.TypewriterFrame is { } frame) frame();

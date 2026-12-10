@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -11,6 +12,7 @@ using ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.EmiDesk;
 using Xunit;
 
@@ -145,5 +147,251 @@ public class EmiDeskPropTests
             if (File.Exists(backup)) File.Move(backup, path);
             desk.ShutDown();
         }
+    });
+
+    private static Task WithIsolatedDesk(Func<EmiDeskWindow, Task> body) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        var tempDir = Path.Combine(Path.GetTempPath(), "ccp-emi-props-" + Guid.NewGuid().ToString("N"));
+        using var scope = new EmiTestScope();
+        var oldSettings = CoreSettings.ServiceProvider;
+        var oldProbe = UiMotionPreference.OsProbe;
+        var oldLockdown = LockdownService.Current;
+        EmiDeskWindow? desk = null;
+        try
+        {
+            Directory.CreateDirectory(tempDir);
+            var settings = new SettingsService(Path.Combine(tempDir, "settings.json"));
+            CoreSettings.ServiceProvider = () => settings;
+            UiMotionPreference.OsProbe = () => true;
+            UiMotionPreference.CacheStamp = long.MinValue;
+            CoreSettings.Current.MotionLevel = MotionLevel.Full;
+            CoreSettings.Current.GentleVisuals = false;
+            CoreSettings.Current.MasterVolume = 0;
+            EmiState.Current.BedtimeUntil = DateTime.MinValue;
+            // Never the real cursor: on a CI desktop it can rest over her and interrupt the prop beat.
+            desk = new EmiDeskWindow { AlivePointer = () => null };
+            desk.Show();
+            Dispatcher.UIThread.RunJobs();
+            await body(desk);
+        }
+        finally
+        {
+            desk?.ShutDown();
+            Dispatcher.UIThread.RunJobs();
+            SettingsService.DisarmAllPendingSaves();
+            LockdownService.Current = oldLockdown;
+            UiMotionPreference.OsProbe = oldProbe;
+            UiMotionPreference.CacheStamp = long.MinValue;
+            CoreSettings.ServiceProvider = oldSettings;
+            try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    });
+
+    [Fact]
+    public Task PropFidgetShowsPlateAndClearsOnCompletion() => WithIsolatedDesk(async desk =>
+    {
+        var now = DateTime.UtcNow;
+        var image = desk.FindControl<Image>("PropImage")!;
+        var rise = Assert.IsType<TranslateTransform>(Assert.IsType<TransformGroup>(image.RenderTransform).Children[1]);
+        var validKeys = EmiProps.All.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+        int[] rolls = { 0, 0, 1 };
+        int rollAt = 0;
+
+        desk.AliveUtcNow = () => now;
+        desk.StretchDue = DateTime.MaxValue;
+        desk.FidgetPickOverride = () => EmiFidget.Prop;
+        desk.PropRoll = count => rolls[rollAt++] % count;
+        desk.FidgetDue = now;
+        desk.PollGaze();
+
+        Assert.True(desk.PropUp);
+        string firstKey = Assert.IsType<string>(desk.PropKey);
+        Assert.Contains(firstKey, validKeys);
+        Assert.Equal(EmiProps.All[0].Key, firstKey);
+        Assert.True(image.IsVisible);
+        Assert.NotNull(image.Source);
+        Assert.True(desk.PropHasPendingWork);
+        Assert.Equal("prop", desk.ChainPlayer.Current?.Id);
+        Assert.Equal(EmiProps.Face, desk.Face);
+
+        // Step the reading frame to the done face, then complete the chain to clear the plate.
+        desk.ChainPlayer.ElapsePendingHold();
+        Assert.Equal(EmiProps.DoneFace, desk.Face);
+        desk.ChainPlayer.ElapsePendingHold();
+        Assert.False(desk.ChainLive);
+        Assert.False(desk.PropUp);
+
+        // Gaze nudge (1, 1) set by the prop fidget applies once Busy() clears within the HoldMs window.
+        now = now.AddMilliseconds(100);
+        desk.PollGaze();
+        Assert.True(desk.AliveGazeX > 0 && desk.AliveGazeY > 0);
+
+        for (int i = 0; i < 60 && (image.IsVisible || desk.PropHasPendingWork); i++)
+        {
+            await Task.Delay(20);
+            Dispatcher.UIThread.RunJobs();
+        }
+        Assert.False(image.IsVisible);
+        Assert.Null(image.Source);
+        Assert.False(desk.PropHasPendingWork);
+        Assert.Equal(0, rise.Y, 5);
+
+        // Next prop beat rejects a duplicate roll (0) and picks a different prop key (1).
+        desk.FidgetDue = now;
+        desk.PollGaze();
+        Assert.True(desk.PropUp);
+        Assert.NotEqual(firstKey, desk.PropKey);
+        Assert.Equal(EmiProps.All[1].Key, desk.PropKey);
+        Assert.Equal(3, rollAt);
+        desk.ChainPlayer.ElapsePendingHold();
+        desk.ChainPlayer.ElapsePendingHold();
+        for (int i = 0; i < 60 && (image.IsVisible || desk.PropHasPendingWork); i++)
+        {
+            await Task.Delay(20);
+            Dispatcher.UIThread.RunJobs();
+        }
+        Assert.False(image.IsVisible);
+        Assert.Null(image.Source);
+        Assert.False(desk.PropHasPendingWork);
+    });
+
+    [Fact]
+    public Task PropFidgetPanicLockdownAndCloseCancelAndClearCleanly() => WithIsolatedDesk(async desk =>
+    {
+        var now = DateTime.UtcNow;
+        var image = desk.FindControl<Image>("PropImage")!;
+        var rise = Assert.IsType<TranslateTransform>(Assert.IsType<TransformGroup>(image.RenderTransform).Children[1]);
+
+        desk.AliveUtcNow = () => now;
+        desk.StretchDue = DateTime.MaxValue;
+        desk.FidgetPickOverride = () => EmiFidget.Prop;
+
+        // Panic cancels the prop chain, timer and animation immediately with no slide left running.
+        desk.FidgetDue = now;
+        desk.PollGaze();
+        Assert.True(desk.PropUp);
+        Assert.True(image.IsVisible);
+        Assert.True(desk.PropHasPendingWork);
+
+        desk.StopChainForPanic();
+        Assert.False(desk.PropUp);
+        Assert.False(image.IsVisible);
+        Assert.Null(image.Source);
+        Assert.False(desk.PropHasPendingWork);
+        Assert.False(desk.ChainLive);
+        Assert.Equal(0, rise.Y, 5);
+        await Task.Delay(60);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(image.IsVisible);
+        Assert.False(desk.PropHasPendingWork);
+
+        // Lockdown clears any active plate immediately and declines new prop beats while active.
+        using var lockdown = new LockdownService();
+        LockdownService.Current = lockdown;
+        desk.FidgetDue = now;
+        desk.PollGaze();
+        Assert.True(desk.PropUp);
+        Assert.True(image.IsVisible);
+        Assert.True(desk.PropHasPendingWork);
+
+        try
+        {
+            lockdown.Activate(TimeSpan.FromMinutes(5));
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(desk.PropUp);
+            Assert.False(image.IsVisible);
+            Assert.Null(image.Source);
+            Assert.False(desk.PropHasPendingWork);
+            Assert.False(desk.ChainLive);
+            Assert.Equal(EmiChains.RestFace, desk.Face);
+            Assert.True(desk.IdleBeatsRunning);
+            Assert.Equal(0, rise.Y, 5);
+
+            desk.FidgetDue = now;
+            desk.PollGaze();
+            desk.ShowProp("phone");
+            Assert.False(desk.PropUp);
+            Assert.False(image.IsVisible);
+            Assert.False(desk.PropHasPendingWork);
+        }
+        finally
+        {
+            lockdown.Deactivate();
+        }
+
+        // Window Close cancels all prop timers/tokens, clears the plate and rejects post-close ShowProp.
+        desk.FidgetDue = now;
+        desk.PollGaze();
+        Assert.True(desk.PropUp);
+        Assert.True(image.IsVisible);
+        Assert.True(desk.PropHasPendingWork);
+
+        desk.Close();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(desk.PropUp);
+        Assert.False(image.IsVisible);
+        Assert.Null(image.Source);
+        Assert.False(desk.PropHasPendingWork);
+        Assert.False(desk.ChainLive);
+        Assert.Equal(0, rise.Y, 5);
+
+        desk.ShowProp("phone");
+        await Task.Delay(60);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(desk.PropUp);
+        Assert.False(image.IsVisible);
+        Assert.False(desk.PropHasPendingWork);
+    });
+
+    [Fact]
+    public Task PropClearedByAskSpeakLineAndPat() => WithIsolatedDesk(desk =>
+    {
+        var now = DateTime.UtcNow;
+        var engine = EmiLineEngine.FromJson(EmiDeskChainWiringTests.QuietLines);
+        desk.AliveUtcNow = () => now;
+        desk.StretchDue = DateTime.MaxValue;
+        desk.FidgetPickOverride = () => EmiFidget.Prop;
+
+        // ShowAsk interrupts a live prop beat and clears the prop.
+        desk.FidgetDue = now;
+        desk.PollGaze();
+        Assert.True(desk.PropUp);
+        var reply = new LineDraw("r", "p", "", "^_^", null, 1, false, 0);
+        desk.ShowAsk(new AskDraw("a", "m", "q?", "^_^", new[] { "y", "n" }, reply, reply, "", null), engine);
+        Assert.False(desk.PropUp);
+        Assert.True(desk.AskLive);
+        Assert.False(desk.ChainLive);
+        desk.CancelAsk(visual: false);
+        EmiLineEngine.Instance.ResetForTests();
+
+        // Hold SpeakLine interrupts a live prop beat without going through PlayChain.
+        desk.FidgetDue = now;
+        desk.PollGaze();
+        Assert.True(desk.PropUp);
+        desk.SpeakLine(new LineDraw("hold", "", "", "o_o", null, 3, true, 5000), engine);
+        Assert.False(desk.PropUp);
+        Assert.True(desk.HoldPending);
+        Assert.False(desk.ChainLive);
+        desk.ExpireHold();
+
+        // Wordless face-only SpeakLine interrupts a live prop beat without going through PlayChain.
+        desk.FidgetDue = now;
+        desk.PollGaze();
+        Assert.True(desk.PropUp);
+        desk.SpeakLine(new LineDraw("wordless", "", "", "o_o", null, 3, false, 0), engine);
+        Assert.False(desk.PropUp);
+        Assert.Equal("o_o", desk.Face);
+        Assert.False(desk.ChainLive);
+
+        // PetFromClick / StartPatFeedback interrupts a live prop when no chain blocks the click.
+        desk.ShowProp("phone");
+        Assert.True(desk.PropUp);
+        Assert.False(desk.ChainLive);
+        desk.PetFromClick();
+        Assert.False(desk.PropUp);
+        Assert.Equal("^_^", desk.Face);
+
+        return Task.CompletedTask;
     });
 }

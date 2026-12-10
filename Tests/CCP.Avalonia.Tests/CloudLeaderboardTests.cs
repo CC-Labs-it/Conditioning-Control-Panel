@@ -85,11 +85,12 @@ public sealed partial class AccountSeedTests
         var monthly = LeaderboardClient.Rank(page.Entries!, allTime: false);
         Assert.Equal(new[] { "u1", "u2", "u3", "u7" }, monthly.Select(e => e.UnifiedId));
         Assert.Equal(new[] { 1, 2, 3, 4 }, monthly.Select(e => e.Rank));
-        Assert.Equal(("120.0k", 31, 1, "I"), (monthly[0].XpColumnDisplay, monthly[0].LevelColumnValue, monthly[0].EffectivePatreonTier, monthly[0].PatreonTierRoman));
+        // The column formats with the machine culture, as WPF MainWindow.Leaderboard.cs:1430 does ("120,0k" on an Italian PC).
+        Assert.Equal(($"{120.0:F1}k", 31, 1, "I"), (monthly[0].XpColumnDisplay, monthly[0].LevelColumnValue, monthly[0].EffectivePatreonTier, monthly[0].PatreonTierRoman));
         // All-time: total XP earned, peak level in the Level column.
         var allTime = LeaderboardClient.Rank(page.Entries!, allTime: true);
         Assert.Equal(new[] { "u7", "u2", "u1", "u3" }, allTime.Select(e => e.UnifiedId));
-        Assert.Equal(("500.0k", 20), (allTime[0].XpColumnDisplay, allTime[0].LevelColumnValue));
+        Assert.Equal(($"{500.0:F1}k", 20), (allTime[0].XpColumnDisplay, allTime[0].LevelColumnValue));
 
         await client.FetchAsync<LeaderboardEntryData>("all-time", null, DateTime.UtcNow);
         Assert.Equal("GET /v3/leaderboard?season=all-time&limit=200", wire.Seen[1]);
@@ -168,6 +169,46 @@ public sealed partial class AccountSeedTests
             LeaderboardTabView.NewClient = oldClient;
             CoreSettings.Current.OfflineMode = oldOffline;
         }
+    }
+
+    /// <summary>WPF LeaderboardTabView.xaml:811-812: the search placeholder is TextDimBrush at full strength,
+    /// not Fluent's half-opacity grey (NOT READ pass, lane y41).</summary>
+    [Fact]
+    public async Task LeaderboardSearchPlaceholderIsWpfsDimText()
+    {
+        var oldOffline = CoreSettings.Current.OfflineMode;
+        try
+        {
+            CoreSettings.Current.OfflineMode = true;
+            await AvaloniaTestDispatcher.RunAsync(() =>
+            {
+                if (Application.Current is null)
+                    global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                        .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+                var tab = new LeaderboardTabView();
+                var host = new Window { Width = 1200, Height = 900, Content = tab };
+                try
+                {
+                    host.Show();
+                    Dispatcher.UIThread.RunJobs();
+                    host.UpdateLayout();
+                    var search = tab.FindControl<TextBox>("TxtLeaderboardSearch")!;
+                    var placeholder = search.GetVisualDescendants().OfType<TextBlock>().First(t => t.Name == "PART_Placeholder");
+                    Assert.True(tab.TryFindResource("TextDimBrush", tab.ActualThemeVariant, out var dim));
+                    Assert.Equal(((ISolidColorBrush)dim!).Color, ((ISolidColorBrush)placeholder.Foreground!).Color);
+                    Assert.Equal(1d, placeholder.Opacity);
+                    if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+                    {
+                        System.IO.Directory.CreateDirectory(evidence);
+                        using var frame = host.CaptureRenderedFrame();
+                        frame?.Save(System.IO.Path.Combine(evidence, "Leaderboard-search-placeholder.png"));
+                    }
+                }
+                finally { host.Close(); }
+                return Task.CompletedTask;
+            });
+        }
+        finally { CoreSettings.Current.OfflineMode = oldOffline; }
     }
 
     [Fact]
@@ -310,6 +351,124 @@ public sealed partial class AccountSeedTests
         }
     }
 
+    /// <summary>Answers every board request with whatever the test hands it: a status, a body or a thrown fault.</summary>
+    private sealed class FailingBoardWire : HttpMessageHandler
+    {
+        public Func<HttpResponseMessage> Answer = () => new HttpResponseMessage(HttpStatusCode.OK);
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct) => Task.FromResult(Answer());
+    }
+
+    /// <summary>WPF MainWindow.Leaderboard.cs:1021 shows LeaderboardService.LastRefreshError (LeaderboardService.cs:96-134):
+    /// the server's status, "Request timed out", the exception's own message, or "Invalid response from server". This head
+    /// said "Error loading leaderboard" for a fault and "Failed to load" for an empty body.</summary>
+    [Fact]
+    public async Task LeaderboardRefresh_FailedFetch_SaysWhatWpfSays()
+    {
+        var s = CoreSettings.Current;
+        var (oldOffline, oldClient, oldSync) = (s.OfflineMode, LeaderboardTabView.NewClient, LeaderboardTabView.SyncBeforeRefresh);
+        var wire = new FailingBoardWire();
+        try
+        {
+            LeaderboardTabView.NewClient = () => new LeaderboardClient(wire);
+            LeaderboardTabView.SyncBeforeRefresh = () => Task.CompletedTask;
+            s.OfflineMode = false;
+            await AvaloniaTestDispatcher.RunAsync(async () =>
+            {
+                if (global::Avalonia.Application.Current is null)
+                    global::Avalonia.AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                        .UseSkia().UseHeadless(new global::Avalonia.Headless.AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                        .SetupWithoutStarting();
+                LocalizationManager.Instance.SetLanguage("en");
+                var tab = new LeaderboardTabView();
+                var status = tab.FindControl<TextBlock>("TxtLeaderboardStatus")!;
+
+                wire.Answer = () => new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("{}") };
+                await tab.RefreshLeaderboardAsync();
+                Assert.Equal("Server returned InternalServerError", status.Text);
+
+                wire.Answer = () => throw new TaskCanceledException();
+                await tab.RefreshLeaderboardAsync();
+                Assert.Equal("Request timed out", status.Text);
+
+                wire.Answer = () => throw new HttpRequestException("No such host is known.");
+                await tab.RefreshLeaderboardAsync();
+                Assert.Equal("No such host is known.", status.Text);
+                if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+                {
+                    System.IO.Directory.CreateDirectory(evidence);
+                    var host = new Window { Width = 900, Height = 640, Content = tab };
+                    host.Show();
+                    Dispatcher.UIThread.RunJobs();
+                    using (var frame = host.CaptureRenderedFrame())
+                        frame?.Save(System.IO.Path.Combine(evidence, "Leaderboard-failed-fetch-status.png"));
+                    host.Content = null;
+                    host.Close();
+                }
+
+                wire.Answer = () => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
+                await tab.RefreshLeaderboardAsync();
+                Assert.Equal("Invalid response from server", status.Text);
+                Assert.True(tab.FindControl<Button>("BtnRefreshLeaderboard")!.IsEnabled);
+            });
+        }
+        finally
+        {
+            (s.OfflineMode, LeaderboardTabView.NewClient, LeaderboardTabView.SyncBeforeRefresh) = (oldOffline, oldClient, oldSync);
+        }
+    }
+
+    /// <summary>WPF MainWindow.Leaderboard.cs:1017: a good refresh tells the companion your server rank and the
+    /// board's total (rank 0 when unranked); offline, a failed fetch and a slice dropped by a mode switch tell it nothing.</summary>
+    [Fact]
+    public async Task LeaderboardRefresh_TellsTheCompanionYourStandingOncePerLoadedBoard()
+    {
+        var s = CoreSettings.Current;
+        var (oldOffline, oldClient, oldId, oldSeam) = (s.OfflineMode, LeaderboardTabView.NewClient, CoreAccount.UnifiedUserId, CoreBark.LeaderboardViewed);
+        var seen = new List<(int Rank, int Total)>();
+        try
+        {
+            CoreBark.LeaderboardViewed = (rank, total) => seen.Add((rank, total));
+            CoreAccount.UnifiedUserId = "u7";
+            s.OfflineMode = false;
+            await AvaloniaTestDispatcher.RunAsync(async () =>
+            {
+                if (global::Avalonia.Application.Current is null)
+                    global::Avalonia.AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                        .WithInterFont().With(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Options())
+                        .ConfigureFonts(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Register).UseSkia().UseHeadless(new global::Avalonia.Headless.AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                        .SetupWithoutStarting();
+
+                // A loaded board: once, with the server rank and total_users.
+                LeaderboardTabView.NewClient = () => new LeaderboardClient(new BoardWire());
+                await new LeaderboardTabView().SetLeaderboardMode(false);
+                Assert.Equal(new[] { (4, 1234) }, seen);
+
+                // A failed fetch and offline mode: the board never loaded, so nothing is said.
+                LeaderboardTabView.NewClient = () => new LeaderboardClient(new FailWire());
+                await new LeaderboardTabView().RefreshLeaderboardAsync();
+                s.OfflineMode = true;
+                await new LeaderboardTabView().RefreshLeaderboardAsync();
+                Assert.Single(seen);
+                s.OfflineMode = false;
+
+                // A switch mid-fetch drops the old slice and refetches: one notice, for the board that showed.
+                var gated = new BoardWire { Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+                LeaderboardTabView.NewClient = () => new LeaderboardClient(gated);
+                var tab = new LeaderboardTabView();
+                var first = tab.RefreshLeaderboardAsync();
+                _ = tab.SetLeaderboardMode(false);
+                gated.Gate.SetResult();
+                await first;
+                Assert.Equal(2, gated.Seen.Count);
+                Assert.Equal(new[] { (4, 1234), (4, 1234) }, seen);
+            });
+        }
+        finally
+        {
+            (s.OfflineMode, LeaderboardTabView.NewClient, CoreAccount.UnifiedUserId, CoreBark.LeaderboardViewed) = (oldOffline, oldClient, oldId, oldSeam);
+        }
+    }
+
     /// <summary>WPF MainWindow.UiUpdates.cs:570-607: the Hive Mind / Popular Girl header pills read the
     /// leaderboard's last page (online users, server-rank percentile); before a page they say Loading.</summary>
     [Fact]
@@ -377,6 +536,48 @@ public sealed partial class AccountSeedTests
             s.UnlockedSkills.AddRange(oldSkills);
             global::ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow.NoteLeaderboardPage(new ConditioningControlPanel.Services.LeaderboardPage<ConditioningControlPanel.Services.LeaderboardEntryData>());
             (s.TotalConditioningMinutes, s.StreakShieldsRemaining) = (oldMinutes, oldShields);
+        }
+    }
+
+    // WPF MainWindow.Leaderboard.cs:785-797 + 809-846: a board switch repaints the pill, theme, header and Level/Peak
+    // label at once; the roster is rebuilt only when the fetch succeeds (:997-1005), so a failed fetch leaves the last
+    // board's rows (their columns and order) up.
+    [Fact]
+    public async Task LeaderboardTab_AFailedSwitchLeavesTheLastBoardsRowsUntouched()
+    {
+        var (oldClient, oldId) = (LeaderboardTabView.NewClient, CoreAccount.UnifiedUserId);
+        var oldOffline = CoreSettings.Current.OfflineMode;
+        try
+        {
+            LeaderboardTabView.NewClient = () => new LeaderboardClient(new BoardWire());
+            (CoreAccount.UnifiedUserId, CoreSettings.Current.OfflineMode) = ("u7", false);
+            await AvaloniaTestDispatcher.RunAsync(async () =>
+            {
+                if (global::Avalonia.Application.Current is null)
+                    global::Avalonia.AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                        .WithInterFont().With(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Options())
+                        .ConfigureFonts(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Register).UseSkia().UseHeadless(new global::Avalonia.Headless.AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                        .SetupWithoutStarting();
+                LocalizationManager.Instance.SetLanguage("en");
+                var tab = new LeaderboardTabView();
+                await tab.RefreshLeaderboardAsync();                       // the All-Time board
+                List<LeaderboardRow> Podium() => ((IEnumerable<LeaderboardRow>)tab.FindControl<ItemsControl>("PodiumHost")!.ItemsSource!).ToList();
+                var before = Podium();
+                Assert.Equal(new[] { "u2", "u7", "u1" }, before.Select(r => r.UnifiedId)); // all-time order, #1 centred
+                Assert.All(before, r => Assert.True(r.IsAllTimeView));
+
+                LeaderboardTabView.NewClient = () => new LeaderboardClient(new FailWire());
+                await tab.SetLeaderboardMode(false);
+                Assert.Equal(Loc.Get("social_lb_month_title"), tab.FindControl<TextBlock>("TxtLeaderboardSeason")!.Text);
+                Assert.Equal("Server returned InternalServerError", tab.FindControl<TextBlock>("TxtLeaderboardStatus")!.Text);
+                var after = Podium();
+                Assert.Equal(before.Select(r => r.UnifiedId), after.Select(r => r.UnifiedId));
+                Assert.All(after, r => Assert.True(r.IsAllTimeView));       // the rows still read as the board they are
+            });
+        }
+        finally
+        {
+            (LeaderboardTabView.NewClient, CoreAccount.UnifiedUserId, CoreSettings.Current.OfflineMode) = (oldClient, oldId, oldOffline);
         }
     }
 

@@ -50,14 +50,14 @@ public sealed class BrainDrainVolumeRowTests
         Assert.Equal(0, slider.Minimum);
         Assert.Equal(100, slider.Maximum);
         Assert.Equal(100, slider.Value);
-        Assert.Equal("100%", card.FindControl<TextBlock>("TxtVolume")!.Text);
+        Assert.Equal("100%", card.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtVolume")!.Text);
         var fold = card.FindControl<MoreFold>("FoldMore")!;
         Assert.False(fold.IsOpen);
         fold.IsOpen = true;
         service.SaveImmediate();
         slider.Value = 0;
         Assert.Equal(0, service.Current.BrainDrainVolume);
-        Assert.Equal("0%", card.FindControl<TextBlock>("TxtVolume")!.Text);
+        Assert.Equal("0%", card.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtVolume")!.Text);
         Assert.True(service.HasPendingSave);
         slider.Value = 100;
         Assert.Equal(100, service.Current.BrainDrainVolume);
@@ -71,7 +71,7 @@ public sealed class BrainDrainVolumeRowTests
         service.Current.BrainDrainVolume = 27;
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(27, card.FindControl<Slider>("SliderVolume")!.Value);
-        Assert.Equal("27%", card.FindControl<TextBlock>("TxtVolume")!.Text);
+        Assert.Equal("27%", card.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtVolume")!.Text);
         Assert.True(card.FindControl<MoreFold>("FoldMore")!.IsOpen);
     });
 

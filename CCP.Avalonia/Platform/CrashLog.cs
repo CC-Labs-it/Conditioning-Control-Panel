@@ -32,9 +32,15 @@ internal sealed class CrashLog
 
     internal static void Install()
     {
-        Current = new CrashLog(Path.Combine(CorePaths.UserData, "logs"), CoreReleaseContent.AppVersion, ShowError);
+        // The version comes from the head's assembly: Install runs before App.Initialize seeds CoreReleaseContent,
+        // which still answers "0.0.0" here (WPF reads its UpdateService constant).
+        Current = new CrashLog(Path.Combine(CorePaths.UserData, "logs"), LogPipeline.VersionProvider(), ShowError);
         Current.Rotate();
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => Current?.DomainFault(e, Serilog.Log.CloseAndFlush);
+        DispatcherShutdownStarted();   // latch the shutdown event before any report needs to read it
+        RenderFailureReport.WarmAdapters();   // WPF App.xaml.cs:2540: the crash path only prints the list
+        RenderPassRecovery.Install();   // GAPS row 11: knows every compositor a render throw can leave stuck
+        // WPF App.xaml.cs:2618-2631: a terminating fault closes the session file with its footer.
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Current?.DomainFault(e, LogPipeline.WriteSessionFooter);
         TaskScheduler.UnobservedTaskException += Current.TaskFault;
     }
 
@@ -65,6 +71,8 @@ internal sealed class CrashLog
         if (e.Handled) return;
         e.Handled = true;
         Write("DISPATCHER", e.Exception);
+        // WPF keeps drawing after a render-pass exception; Avalonia's compositor would stop for good (GAPS row 11).
+        RenderPassRecovery.AfterDispatcherFault(e.Exception);
         // WPF App.xaml.cs:2474: desktop quota exhaustion drops a frame, not the app.
         if (e.Exception is System.ComponentModel.Win32Exception quota &&
             (quota.NativeErrorCode == 1816 || quota.NativeErrorCode == 1450 ||
@@ -91,6 +99,8 @@ internal sealed class CrashLog
 
     private static void BeginExit() => BeginExit(() =>
     {
+        // WPF App.xaml.cs:2584: the render-failure exit writes the session footer before it terminates.
+        try { LogPipeline.WriteSessionFooter(); } catch { }
         try { Serilog.Log.CloseAndFlush(); } catch { }
         Environment.Exit(1);
     }, () => Environment.FailFast("Unrecoverable render failure"), 5000);
@@ -109,7 +119,7 @@ internal sealed class CrashLog
 
     private static void ShowError(Exception e)
     {
-        var dialog = new MessageDialog(Loc.Get("title_unexpected_error"), Loc.GetF("msg_unexpected_error", e.Message), false);
+        var dialog = new MessageDialog(Loc.Get("title_unexpected_error"), Loc.GetF("msg_unexpected_error", e.Message), false, icon: MessageIcon.Error);
         var owner = (global::Avalonia.Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
         _ = dialog.ShowDialogSafe(owner);
     }
@@ -148,6 +158,11 @@ internal sealed class CrashLog
         catch { }
     }
 
+    /// <summary>WPF App.xaml.cs:6155 MaxReportsPerCrashSignature.</summary>
+    internal const int MaxReportsPerCrashSignature = 5;
+
+    /// <summary>WPF App.xaml.cs:6150-6271 LogCrashDetails: the first five reports of one signature in full, then one
+    /// "suppressed" line, then nothing; each report in WPF's layout, its Application State block included.</summary>
     internal void Write(string source, Exception? ex)
     {
         if (ex == null) return;
@@ -155,20 +170,85 @@ internal sealed class CrashLog
         {
             var top = (ex.StackTrace ?? "").Split('\n')[0].Trim();
             var signature = $"{source}|{ex.GetType().FullName}|{ex.Message}|{top}";
+            // WPF App.xaml.cs:6227-6230: a render failure never names its window or device, so its report
+            // carries the GPU, monitors and visible windows (not for out-of-memory, which is no render fault).
+            bool render = IsRenderFailure(ex) && ex is not OutOfMemoryException;
             int count;
             lock (_gate)
             {
                 _counts.TryGetValue(signature, out count);
                 _counts[signature] = ++count;
-                if (count > 6) return;
+                if (count > MaxReportsPerCrashSignature + 1) return;
                 Directory.CreateDirectory(_directory);
-                var report = count == 6 ? "Further identical reports are suppressed for this session.\n" :
-                    $"\nCRASH REPORT - {DateTime.Now:yyyy-MM-dd HH:mm:ss}\nApp Version: {_version}\nSource: {source}\nOccurrence: {count}\n{ex}\n";
+                if (count == MaxReportsPerCrashSignature + 1)
+                {
+                    try
+                    {
+                        Serilog.Log.Error("UNHANDLED {Source} EXCEPTION repeated more than {Max} times and is now SUPPRESSED for this session (likely a layout/render loop): {Type}: {Message}",
+                            source, MaxReportsPerCrashSignature, ex.GetType().FullName, ex.Message);
+                    }
+                    catch { }
+                    File.AppendAllText(Path.Combine(_directory, "crash.log"), SuppressedLine(DateTime.Now));
+                    return;
+                }
+                try { Serilog.Log.Error(ex, "UNHANDLED {Source} EXCEPTION: {Message}", source, ex.Message); } catch { }
+                var block = render ? RenderFailureReport.Build() : "";
+                var report = Report(DateTime.Now, _version, source, count, ex,
+                    global::Avalonia.Application.Current != null, DispatcherShutdownStarted(), block);
+                // Redacted before it touches the disk: crash.log is the file users paste into Discord.
                 File.AppendAllText(Path.Combine(_directory, "crash.log"), LogRedactor.Redact(report));
             }
             // WPF App.xaml.cs LogCrashDetails: a full report gets the ring beside it, the minutes before the crash.
-            if (count < 6) FlightRecorder.DumpIfActive("crash");
+            FlightRecorder.DumpIfActive("crash");
         }
         catch { }
+    }
+
+    /// <summary>WPF App.xaml.cs:6213-6214, word for word.</summary>
+    internal static string SuppressedLine(DateTime at) =>
+        $"\n[{at:yyyy-MM-dd HH:mm:ss}] The crash above repeated more than {MaxReportsPerCrashSignature} times — further identical reports are suppressed for this session.\n";
+
+    /// <summary>WPF App.xaml.cs:6234-6254, the report's layout line for line. "IsRunning" is whether an
+    /// application object exists (WPF <c>Current != null</c>); "Dispatcher Shutdown" is true without one.</summary>
+    internal static string Report(DateTime at, string version, string source, int occurrence, Exception ex,
+        bool appRunning, bool dispatcherShutdown, string renderBlock)
+    {
+        var nl = Environment.NewLine;
+        const string sep = "================================================================================";
+        var inner = ex.InnerException;
+        return nl + sep + nl
+            + $"CRASH REPORT - {at:yyyy-MM-dd HH:mm:ss}" + nl
+            + sep + nl
+            + $"App Version: {version}" + nl
+            + $"Source: {source}" + nl
+            + $"Occurrence: {occurrence} of at most {MaxReportsPerCrashSignature} logged this session for this signature" + nl
+            + $"Exception Type: {ex.GetType().FullName}" + nl
+            + $"Message: {ex.Message}" + nl
+            + nl
+            + "Stack Trace:" + nl
+            + ex.StackTrace + nl
+            + nl
+            + $"Inner Exception: {(inner != null ? inner.Message : "None")}" + nl
+            + (inner?.StackTrace != null ? $"Inner Stack Trace:\n{inner.StackTrace}" : "") + nl
+            + nl
+            + "Application State:" + nl
+            + $"- IsRunning: {appRunning}" + nl
+            + $"- Dispatcher Shutdown: {(!appRunning || dispatcherShutdown)}" + nl
+            + renderBlock + sep + nl;
+    }
+
+    private static volatile bool _shutdownLatched;
+    private static int _shutdownHooked;
+
+    /// <summary>WPF <c>Dispatcher.HasShutdownStarted</c>: Avalonia raises only the event, so it is latched (as
+    /// LockCardDeadManSwitch does), plus the app's own exit flag.</summary>
+    internal static bool DispatcherShutdownStarted()
+    {
+        if (Interlocked.Exchange(ref _shutdownHooked, 1) == 0)
+        {
+            try { Dispatcher.UIThread.ShutdownStarted += (_, _) => _shutdownLatched = true; }
+            catch { }
+        }
+        return _shutdownLatched || App.IsExiting;
     }
 }

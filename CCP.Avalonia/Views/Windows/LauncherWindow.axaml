@@ -38,6 +38,29 @@
             </Style>
         </ControlTheme>
 
+        <!-- WPF LauncherIconButton (LauncherWindow.xaml:88-111): the round icon button on the tiles; the
+             hover lifts its disc to ElevatedSurfaceBrush, nothing else moves. -->
+        <ControlTheme x:Key="LauncherIconButton" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Width" Value="32"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="16">
+                        <ContentPresenter x:Name="Cp" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          Foreground="{TemplateBinding Foreground}"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#Bg">
+                <Setter Property="Background" Value="{DynamicResource ElevatedSurfaceBrush}"/>
+            </Style>
+        </ControlTheme>
         <!-- A tile's Play: outline at rest, the tile's colour floods in on hover. The tile sets
              Background (the fill), BorderBrush and Foreground. -->
         <ControlTheme x:Key="LauncherPlay" TargetType="Button">
@@ -49,11 +72,7 @@
             <Setter Property="Template">
                 <ControlTemplate TargetType="Button">
                     <Panel>
-                        <Border x:Name="Fill" Background="{TemplateBinding Background}" CornerRadius="10" Opacity="0">
-                            <Border.Transitions>
-                                <Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.14"/></Transitions>
-                            </Border.Transitions>
-                        </Border>
+                        <Border x:Name="Fill" Background="{TemplateBinding Background}" CornerRadius="10"/>
                         <Border x:Name="Rim" BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10"/>
                         <ContentPresenter x:Name="Cp" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -63,8 +82,20 @@
                     </Panel>
                 </ControlTemplate>
             </Setter>
-            <Style Selector="^:pointerover /template/ Border#Fill"><Setter Property="Opacity" Value="1"/></Style>
-            <Style Selector="^:pointerover /template/ Border#Rim"><Setter Property="Opacity" Value="0.35"/></Style>
+            <!-- WPF LauncherWindow.xaml:134-149: the fill and the rim both move, 0.14 s in and 0.22 s out. -->
+            <!-- The resting 0 lives in this style AFTER the Transitions setter, never on the template part: when the hover
+                 style drops, the value store re-applies the remaining values in order, and an Opacity that lands before its
+                 0.22 s Transitions runs on the 0.14 s set, which is then swapped out and the fill snaps off. -->
+            <Style Selector="^ /template/ Border#Fill"><Setter Property="Transitions"><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.22"/></Transitions></Setter><Setter Property="Opacity" Value="0"/></Style>
+            <Style Selector="^ /template/ Border#Rim"><Setter Property="Transitions"><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.22"/></Transitions></Setter></Style>
+            <Style Selector="^:pointerover /template/ Border#Fill">
+                <Setter Property="Transitions"><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.14"/></Transitions></Setter>
+                <Setter Property="Opacity" Value="1"/>
+            </Style>
+            <Style Selector="^:pointerover /template/ Border#Rim">
+                <Setter Property="Transitions"><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.14"/></Transitions></Setter>
+                <Setter Property="Opacity" Value="0.35"/>
+            </Style>
             <Style Selector="^:pointerover /template/ ContentPresenter#Cp"><Setter Property="Foreground" Value="White"/></Style>
         </ControlTheme>
         <!-- WPF LauncherSignInPill / LauncherBarPill / LauncherLink (LauncherWindow.xaml:31-190). -->
@@ -125,6 +156,17 @@
         </ControlTheme>
         <!-- A door card (LauncherWindow.Doors.cs): a Button so Enter, Space and UI Automation's Invoke
              open it; the template draws nothing of its own, the card is its content. -->
+        <!-- WPF LauncherWindow.Lobby.cs BareTemplate: a button that is only its content (the lobby chip and drop). -->
+        <ControlTheme x:Key="LauncherBareButton" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Button">
+                    <ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Content}" Background="Transparent"/>
+                </ControlTemplate>
+            </Setter>
+        </ControlTheme>
         <ControlTheme x:Key="LauncherDoorButton" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Padding" Value="0"/>
@@ -274,6 +316,13 @@
                     <!-- account chip: a click opens the panel's account settings -->
                     <Button x:Name="AccountChipButton" Theme="{StaticResource LauncherBarPill}" Padding="4,0,12,0"
                             Margin="0,0,6,0" Click="AccountChip_Click">
+                        <!-- WPF's account chip is a plain Border inside a bare ContentPresenter button
+                             (LauncherWindow.xaml:412-421): the pill's look, but no hover fill. -->
+                        <Button.Styles>
+                            <Style Selector="Button#AccountChipButton:pointerover /template/ Border#Bg">
+                                <Setter Property="Background" Value="{DynamicResource SurfaceBgBrush}"/>
+                            </Style>
+                        </Button.Styles>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Border Width="26" Height="26" CornerRadius="13" Background="{DynamicResource AccentGradientBrush}">
                                 <TextBlock x:Name="AvatarInitial" Text="-" Foreground="White" FontFamily="Fredoka, Segoe UI"
@@ -290,13 +339,16 @@
                             </Popup>
                         </StackPanel>
                     </Button>
-                    <!-- WPF LauncherWindow.xaml:432: signed-in wallet opens the counter. -->
-                    <Button x:Name="SpChip" IsVisible="False" Theme="{StaticResource LauncherBarPill}" Padding="11,0,13,0"
-                            Margin="0,0,6,0" ToolTip.Tip="{loc:Str shop_title}" AutomationProperties.Name="{loc:Str shop_title}" Click="WalletChip_Click">
+                    <!-- WPF LauncherWindow.xaml:448-462: signed-in wallet opens the counter; the gold SHOP tag after the
+                         balance (owner 2026-11-17: SHOP on every door into the shop; Controls/ShopTag.cs reads the chip's
+                         hover and press and sits in when the sheet is down). -->
+                    <Button x:Name="SpChip" IsVisible="False" Theme="{StaticResource LauncherBarPill}" Padding="11,0,6,0"
+                            Margin="0,0,6,0" ToolTip.Tip="{loc:Str shop_door_tip}" AutomationProperties.Name="{loc:Str shop_title}" Click="WalletChip_Click">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <friends:SparkleStar Height="12" VerticalAlignment="Center"/>   <!-- WPF LauncherWindow.xaml:457 -->
                             <TextBlock x:Name="SpReadout" Text="0" Margin="7,0,0,0" FontSize="13" FontWeight="SemiBold"
                                        FontFamily="Fredoka, Segoe UI" VerticalAlignment="Center"/>
+                            <fx:ShopTag x:Name="WalletShopTag"/>
                         </StackPanel>
                     </Button>
                     <!-- the active mod: a click lists the installed mods and "Manage mods" -->
@@ -350,10 +402,12 @@
                 <Grid RowDefinitions="190,Auto,*,Auto">
                     <Panel x:Name="PanelArtPlate" Grid.Row="0">
                         <Image Source="avares://CCP.Avalonia/Resources/features/ccp_banner.png" Stretch="UniformToFill"/>
+                        <!-- WPF PanelArtFade (LauncherWindow.xaml.cs:437-442): SurfaceBg at alpha 0, 0x40 at 0.55, then solid. -->
                         <Border IsHitTestVisible="False">
                             <Border.Background>
                                 <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-                                    <GradientStop Color="Transparent" Offset="0.5"/>
+                                    <GradientStop Color="#00181830" Offset="0"/>
+                                    <GradientStop Color="#40181830" Offset="0.55"/>
                                     <GradientStop Color="{DynamicResource SurfaceBg}" Offset="1"/>
                                 </LinearGradientBrush>
                             </Border.Background>
@@ -376,8 +430,11 @@
                             </Button>
                         </StackPanel>
                     </StackPanel>
-                    <!-- Three live numbers and a slim XP bar, read from the settings the panel's chips use. -->
-                    <StackPanel Grid.Row="2" VerticalAlignment="Center" Margin="32,18,32,18">
+                    <!-- Three live numbers and a slim XP bar, read from the settings the panel's chips use. At the
+                         minimum height the row is shorter than the strip: WPF keeps it centred and clips it to the
+                         row (LauncherWindow.xaml:552, layout clipping), so it never runs under the Launch button. -->
+                    <fx:CentredSlotClip x:Name="StatsSlot" Grid.Row="2" Margin="32,18,32,18">
+                    <StackPanel x:Name="StatsStrip" VerticalAlignment="Center">
                         <UniformGrid Columns="3">
                             <StackPanel>
                                 <TextBlock x:Name="StatLevel" Text="1" Classes="stat"/>
@@ -400,6 +457,7 @@
                         <TextBlock x:Name="XpCaption" Margin="0,8,0,0" FontSize="11" HorizontalAlignment="Right"
                                    Foreground="{DynamicResource TextMutedBrush}"/>
                     </StackPanel>
+                    </fx:CentredSlotClip>
                     <StackPanel Grid.Row="3" Margin="32,0,32,26">
                         <Button x:Name="PanelCta" Theme="{StaticResource LauncherCta}" Click="PanelCta_Click">
                             <TextBlock x:Name="PanelCtaText" Text="{loc:Str launcher_panel_launch}"/>
@@ -416,14 +474,17 @@
             <!-- the games: two columns or three by the column's width (LauncherGridLayout) -->
             <!-- Declutter 2026-11-15 (WPF feat/declutter-doors): the column opens on two door cards and no
                  tiles; a door's page wears Back and the door's name over the old scroller and grid. -->
-            <Grid x:Name="GamesColumn" Grid.Column="2" RowDefinitions="Auto,*">
-                <StackPanel x:Name="DoorPageHeader" Orientation="Horizontal" IsVisible="False" Margin="0,0,0,6">
+            <!-- WPF LauncherWindow.xaml:587 ClipToBounds: a door's glow and hover lift stop at the column's edge. -->
+            <Grid x:Name="GamesColumn" Grid.Column="2" RowDefinitions="Auto,*" ClipToBounds="True">
+                <StackPanel x:Name="DoorPageHeader" Orientation="Horizontal" IsVisible="False">
                     <Button x:Name="DoorBack" Theme="{StaticResource LauncherLink}" VerticalAlignment="Center"
-                            Margin="3,0,6,0" Click="DoorBack_Click">
+                            Margin="5,-3,6,0" Click="DoorBack_Click">
                         <TextBlock x:Name="DoorBackText" FontFamily="Fredoka, Segoe UI" FontSize="15"/>
                     </Button>
-                    <TextBlock x:Name="GamesEyebrow" Text="{loc:Str launcher_section_games}" VerticalAlignment="Center"
-                               FontFamily="Fredoka, Segoe UI" FontSize="22" FontWeight="SemiBold" Margin="6,0,0,0"/>
+                    <!-- WPF LauncherWindow.xaml:593-596: the eyebrow keeps its 9,0,0,4 margin and stretches; the door
+                         page sets the 22 px display face and the hue in code (LauncherWindow.Doors.cs:63-70). -->
+                    <TextBlock x:Name="GamesEyebrow" Text="{loc:Str launcher_section_games}"
+                               FontFamily="Fredoka, Segoe UI" FontSize="22" FontWeight="SemiBold" Margin="9,0,0,4"/>
                 </StackPanel>
                 <ScrollViewer x:Name="GamesScroller" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                               IsVisible="False">
@@ -439,9 +500,22 @@
             <Grid ColumnDefinitions="*,Auto">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
             <friends:FriendsRailChip x:Name="FriendsChip" Margin="-8,0,10,0"/>
-            <Button x:Name="LobbyChip" Theme="{StaticResource LauncherLink}" Click="LobbyChip_Click" Margin="0,0,10,0">
-                <TextBlock x:Name="LobbyChipText"/>
+            <!-- WPF LauncherWindow.Lobby.cs:45-63: a pill in the Social hue (Sky at 0.20, rim at 0.40), never a link. -->
+            <Button x:Name="LobbyChip" Theme="{StaticResource LauncherBareButton}" Click="LobbyChip_Click" Margin="0,0,12,0"
+                    VerticalAlignment="Center" Tag="launcher-lobby-chip">
+                <Border x:Name="LobbyChipPill" CornerRadius="14" Padding="12,4,12,5" Background="#335FB0FF" BorderBrush="#665FB0FF"
+                        BorderThickness="1">
+                    <TextBlock x:Name="LobbyChipText" FontFamily="Fredoka, Segoe UI" FontSize="13" FontWeight="SemiBold" Foreground="White"/>
+                </Border>
             </Button>
+            <!-- WPF LauncherWindow.Lobby.cs:66-86, 131-141: the drop is a popup over the chip holding a glass card of
+                 up to six table rows and "Open lobby"; LauncherWindow.Lobby.cs fills it. -->
+            <Popup x:Name="LobbyDrop" PlacementTarget="LobbyChip" Placement="TopEdgeAlignedLeft" VerticalOffset="-8" IsLightDismissEnabled="True">
+                <Border x:Name="LobbyDropShell" Width="380" CornerRadius="16" Padding="12" Background="#F2160B22"
+                        BorderBrush="#40FFFFFF" BorderThickness="1">
+                    <StackPanel x:Name="LobbyDropRows"/>
+                </Border>
+            </Popup>
             <Button x:Name="WhatsNewLink" Theme="{StaticResource LauncherLink}" HorizontalAlignment="Left"
                     VerticalAlignment="Center" Click="WhatsNew_Click">
                 <TextBlock Text="{loc:Str launcher_link_whats_new}"/>
@@ -453,24 +527,25 @@
             </CheckBox>
             </Grid>
         </Border>
-
-        <!-- Lockdown veil (WPF LauncherWindow.xaml:597): the launcher waits, it never argues. Over every
-             row, title bar included; LauncherWindow.Veil.cs toggles it, breathes it and swallows keys. -->
-        <Border x:Name="LockdownVeil" Grid.RowSpan="3" Background="#D9070310" IsVisible="False" Focusable="True">
-            <Panel>
-                <Border x:Name="LockdownVignette" IsHitTestVisible="False"/>
-                <TextBlock x:Name="LockdownText" Text="{loc:Str launcher_lockdown_veil}"
-                           HorizontalAlignment="Center" VerticalAlignment="Center"
-                           FontFamily="Fredoka, Segoe UI" FontSize="22" Foreground="{DynamicResource TextLightBrush}"
-                           TextWrapping="Wrap" MaxWidth="520" TextAlignment="Center"/>
-            </Panel>
-        </Border>
     </Grid>
 
     <Canvas x:Name="ShockwaveCanvas" IsHitTestVisible="False" ClipToBounds="True"/>
     <!-- WPF LauncherWindow.xaml:626: the cursor's sparkle trail (LauncherWindow.Trail.cs) -->
     <Canvas x:Name="TrailCanvas" IsHitTestVisible="False"/>
     <fx:AmbientFxCanvas x:Name="BurstLayer" IsHitTestVisible="False"/>
+
+    <!-- Lockdown veil (WPF LauncherWindow.xaml:597-630): the launcher waits, it never argues. The top layer over
+         every row (title bar included) and over the shockwave, trail and burst canvases, outside the shaking content
+         (the counter sheet mounts under it); LauncherWindow.Veil.cs toggles it, breathes it and swallows keys. -->
+    <Border x:Name="LockdownVeil" Background="#D9070310" IsVisible="False" Focusable="True">
+        <Panel>
+            <Border x:Name="LockdownVignette" IsHitTestVisible="False"/>
+            <TextBlock x:Name="LockdownText" Text="{loc:Str launcher_lockdown_veil}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                       FontFamily="Fredoka, Segoe UI" FontSize="22" Foreground="{DynamicResource TextLightBrush}"
+                       TextWrapping="Wrap" MaxWidth="520" TextAlignment="Center"/>
+        </Panel>
+    </Border>
 
     <Panel x:Name="EdgeHost" IsHitTestVisible="False">
         <Border x:Name="EdgeGlow" BorderBrush="{DynamicResource PinkBrush}" BorderThickness="10" CornerRadius="8" Opacity="0.3">

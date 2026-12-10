@@ -24,7 +24,7 @@ public partial class MainShellWindow
         if (choice == true && current != null)
         {
             if (page.SaveOverPreset(current) is { } updated)
-                await MessageDialog.ShowAsync(this, Loc.Get("title_preset_saved"), Loc.GetF("msg_preset_0_updated", updated.Name));
+                await MessageDialog.ShowAsync(this, Loc.Get("title_preset_saved"), Loc.GetF("msg_preset_0_updated", updated.Name), MessageIcon.Information);
         }
         else if (choice == false) await page.PromptSaveNewPreset(this);
     }
@@ -36,8 +36,8 @@ public partial class MainShellWindow
         var title = Loc.Get("title_settings_saved");
         if (current != null)
             return await MessageDialog.AskYesNoCancelAsync(this, title,
-                Loc.GetF("msg_settings_saved_offer_overwrite_format", current.Name));
-        return await MessageDialog.ConfirmAsync(this, title, Loc.Get("msg_settings_saved_offer_preset"),
-            okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no")) ? false : null;
+                Loc.GetF("msg_settings_saved_offer_overwrite_format", current.Name), MessageIcon.Information);
+        return await MessageDialog.AskYesNoAsync(this, title, Loc.Get("msg_settings_saved_offer_preset"),
+            MessageIcon.Information) ? false : null;
     }
 }

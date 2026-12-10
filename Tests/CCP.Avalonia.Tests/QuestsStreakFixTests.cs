@@ -187,4 +187,58 @@ public sealed class QuestsStreakFixTests
             try { Directory.Delete(dir, recursive: true); } catch { }
         }
     });
+    /// <summary>WPF MainWindow.QuestsTab.cs:359-369: weekly art that fails to load leaves the picture already on the
+    /// card (the assignment sits behind "if (weeklyImage != null)"); audit c4 item 5 found this head blanking it.</summary>
+    [Fact]
+    public Task WeeklyArtThatFailsToLoadKeepsThePreviousPicture() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var wpf = WpfMotionParityTests.Wpf("MainWindow/MainWindow.QuestsTab.cs");
+        Assert.Contains("if (weeklyImage != null)", wpf);
+        var dir = Directory.CreateTempSubdirectory("ccp-quests-art-").FullName;
+        var oldQuests = AvApp.Quests;
+        var oldDefs = AvApp.QuestDefinitions;
+        var oldProvider = ConditioningControlPanel.CoreSettings.ServiceProvider;
+        var service = new SettingsService();
+        ConditioningControlPanel.CoreSettings.ServiceProvider = () => service;
+        Window? host = null;
+        QuestService? quests = null;
+        QuestDefinition? def = null;
+        string? oldPath = null;
+        try
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                    .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            quests = new QuestService(null, dir);
+            quests.Progress.WeeklyQuest = new ActiveQuest("flash_monsoon_w");
+            AvApp.Quests = quests;
+            AvApp.QuestDefinitions = new QuestDefinitionService(Path.Combine(dir, "defs"));
+            var tab = new QuestsTabView { Today = () => new DateTime(2026, 3, 1) };
+            host = new Window { Width = 1200, Height = 900, Content = tab };
+            host.Show();
+            Dispatcher.UIThread.RunJobs();
+            var image = tab.FindControl<Image>("ImgWeeklyQuest")!;
+            var shown = Assert.IsType<Bitmap>(image.Source);
+
+            def = quests.GetCurrentWeeklyDefinition()!;
+            oldPath = def.ImagePath;
+            def.ImagePath = Path.Combine(dir, "missing-art.png");
+            tab.RefreshQuestUI();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(shown, image.Source);
+        }
+        finally
+        {
+            if (def != null && oldPath != null) def.ImagePath = oldPath;
+            try { host?.Close(); } catch { }
+            quests?.Dispose();
+            service.SaveImmediate();
+            ConditioningControlPanel.CoreSettings.ServiceProvider = oldProvider;
+            AvApp.Quests = oldQuests;
+            AvApp.QuestDefinitions = oldDefs;
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+        return Task.CompletedTask;
+    });
 }

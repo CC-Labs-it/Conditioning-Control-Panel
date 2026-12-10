@@ -4,12 +4,13 @@
 // RefreshExclusiveTierPlates, Start/StopExclusivesMotion, Restart/AttachExclusiveSheens, VaultLivery.Apply.
 // wire-shell-exclusives adds mod-aware accent edges and badge/pill gradients in that same view;
 // the HSV hue rotation is shared with WPF through Core Services/UI/VaultColor.cs.
-// ponytail: stub except RefreshExclusivesTab (the roster/gate repaint now lives in ExclusivesTabView). Every member below reaches App.*, a service, a device, a
-// WebView2 or Win32 - none of which this head may touch (see the layer rules: "Do not
-// move services"). The file exists and each member is NAMED so nothing disappears
-// silently; the bodies come back when the services move to Core.
+// The card builder is ported into Views/Tabs/ExclusivesTabView: EnsureExclusivesBuilt / BuildExclusiveCard /
+// ApplyExclusiveCardState are RefreshVault over Core ExclusiveFeature.All with the shelf's ExclusiveCardRow and
+// ExclusiveGroupRow data templates, the spotlight is ApplySpotlightArt + Spotlight_Click, and the doors are
+// OpenExclusiveFeature below. This partial keeps the two shell entry points; the WPF member names are listed
+// so each can be found in its new home.
 //
-// Members dropped (41; the accent retint - VaultPartner, ShiftHue, RetintVaultChrome, TintShadow/TintGradient - is in ExclusivesTabView + Core VaultColor):
+// WPF members that moved (41; the accent retint - VaultPartner, ShiftHue, RetintVaultChrome, TintShadow/TintGradient - is in ExclusivesTabView + Core VaultColor):
 //   private sealed class ExclusiveCardUi
 //   private readonly List<ExclusiveCardUi> _exclusiveCards
 //   private readonly List<TextBlock> _exclusiveTeaserMarks

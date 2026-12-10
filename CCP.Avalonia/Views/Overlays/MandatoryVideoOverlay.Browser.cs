@@ -160,7 +160,9 @@ internal sealed partial class MandatoryVideoOverlay
                 if (_browser == null || _closing || !_browser.Views.Contains(view)) return;
                 var target = _targets.FirstOrDefault(t => t.Page == view && t.Id == id);
                 if (type == "attentionMove") target?.PageMoved(bounds.Item1, bounds.Item2, bounds.Item3, bounds.Item4);
-                else if (!_gracePaused && !PrimaryPaused) target?.Hit();   // a paused clip takes no hits (WPF SetPaused)
+                // WPF BrowserAttentionTarget.Hit (AttentionTargets.cs:589-591): only the grace pause's SetPaused refuses a
+                // raced click; a voice hold's page pause makes the targets unclickable in the page itself (player.css:103).
+                else if (!_gracePaused) target?.Hit();
             });
             return;
         }
@@ -294,9 +296,15 @@ internal sealed partial class MandatoryVideoOverlay
             });
             return;
         }
+        // WPF OnBrowserFailed (VideoService.Browser.cs:670-680) and BrowserVideoEngine.IsAvailable (:208): only a
+        // file-blaming error marks the clip and only a dead browser process counts a strike. A player page
+        // that loaded but failed the clip (WPF RaiseFailed blameFile: false, :858-861, :1021) replays this clip on LibVLC
+        // and leaves the engine to the next clip. An engine that cannot be built stands down in TryStartBrowser, and
+        // one whose player page never loaded stands down here: WPF's dead environment (:206-208), which this head
+        // cannot tell from a slow one, so every later clip does not wait out the 20 s start deadline on black.
         if (mediaFailure) BrowserUnsafeVideoCache.Add(_path, "mandatory video media error");
         else if (view.ProcessFailed) BrowserVideoSurface.RecordProcessFailure();
-        else BrowserVideoSurface.StoodDown = true;
+        else if (!view.PageLoaded) BrowserVideoSurface.StoodDown = true;
         var action = VideoSurfaceHealth.DecideBrowserFailure(true, _forceLibVlc, playback.Started, _strict, mediaFailure);
         if (action == VideoSurfaceHealth.BrowserFailureAction.Ignore) return;
         _forceLibVlc = true;

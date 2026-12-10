@@ -286,13 +286,13 @@ public sealed class PlayWallTests
                 Assert.False(band.IsVisible);
                 Assert.False(line.IsVisible);
 
-                // GAMES: Goon has no host on this head, so its Play button
-                // refuses honestly; the Breakout demo and Piece by Piece open their game as the launcher does.
+                // GAMES: Goon is registered (GameWindow.Goon.cs, #5489), so its Play button is live with no refusal
+                // tooltip; the Breakout demo and Piece by Piece open their game as the launcher does.
                 foreach (var n in new[] { "BtnPlayGoon" })
                 {
                     var b = C<Button>(n);
-                    Assert.False(b.IsEnabled, n);
-                    Assert.Equal(Loc.Get("exclusives_not_on_this_build"), ToolTip.GetTip(b));
+                    Assert.True(b.IsEnabled, n);
+                    Assert.Null(ToolTip.GetTip(b));
                 }
                 var launched = new System.Collections.Generic.List<string>();
                 var previousLaunch = PlayTabView.LaunchGame;
@@ -662,14 +662,19 @@ public sealed class PlayWallTests
         });
     }
 
+    /// <summary>WPF PlayTabView.xaml:447-621 binds these plates straight to the pack and MainWindow.xaml.cs:3006
+    /// feeds mod art only from Goon on, so a mod overriding a game's art leaves these cards on the shipped picture.</summary>
     [Theory]
-    [InlineData("PlayBackRoomHeroPlate", "features/backroom.png")]
-    [InlineData("PlayDtrhHeroPlate", "features/dtrh.png")]
-    [InlineData("PlayArcademyHeroPlate", "features/arcademy.png")]
-    [InlineData("PlayRacingThoughtsClassicHeroPlate", "features/race_classic.png")]
-    [InlineData("PlayRacingThoughtsHeroPlate", "features/race.png")]
-    [InlineData("PlayWebAppHeroPlate", "billboard/webapp.png")]
-    public void AddedGameArtUsesModOverrides_OnAttachAndModChange(string plate, string art)
+    [InlineData("PlayBackRoomHeroPlate", "features/backroom.png", false)]
+    [InlineData("PlayDtrhHeroPlate", "features/dtrh.png", false)]
+    [InlineData("PlayArcademyHeroPlate", "features/arcademy.png", false)]
+    [InlineData("PlayRacingThoughtsClassicHeroPlate", "features/race_classic.png", false)]
+    [InlineData("PlayRacingThoughtsHeroPlate", "features/race.png", false)]
+    [InlineData("PlayWebAppHeroPlate", "billboard/webapp.png", false)]
+    [InlineData("PlayChessHeroPlate", "features/piecebypiece.png", false)]
+    [InlineData("PlayGoonHeroPlate", "features/goon_game_tile.png", true)]
+    [InlineData("PlayFypHeroPlate", "features/fyp.png", true)]
+    public void GameArtTakesModOverridesOnlyWhereWpfDoes_OnAttachAndModChange(string plate, string art, bool modded)
     {
         AvaloniaTestDispatcher.Run(() =>
         {
@@ -682,17 +687,19 @@ public sealed class PlayWallTests
             CoreModArt.OverridePathProvider = key => key == art ? png : null;
             var play = new PlayTabView();
             var host = new Window { Content = play };
+            static bool WearsOverride(Border b) =>
+                b.Background is global::Avalonia.Media.ImageBrush { Source: global::Avalonia.Media.Imaging.Bitmap { PixelSize.Width: 6 } };
             try
             {
                 host.Show();
                 var border = play.FindControl<Border>(plate)!;
-                var brush = Assert.IsType<global::Avalonia.Media.ImageBrush>(border.Background);
-                Assert.Equal(global::Avalonia.Media.Stretch.UniformToFill, brush.Stretch);
-                Assert.Equal(6, Assert.IsType<global::Avalonia.Media.Imaging.Bitmap>(brush.Source).PixelSize.Width);
-                border.Background = null;
+                Assert.Equal(modded, WearsOverride(border));
+                Assert.Equal(!modded, PlayTabView.ShippedOnly(plate));
+                if (border.Background is global::Avalonia.Media.ImageBrush brush)
+                    Assert.Equal(global::Avalonia.Media.Stretch.UniformToFill, brush.Stretch);
                 CoreMods.RaiseModChanged(null, new ConditioningControlPanel.Models.ModPackage(new ConditioningControlPanel.Models.ModManifest(), null, false));
                 Dispatcher.UIThread.RunJobs();
-                Assert.IsType<global::Avalonia.Media.ImageBrush>(border.Background);
+                Assert.Equal(modded, WearsOverride(border));
             }
             finally { host.Close(); CoreModArt.OverridePathProvider = previous; dir.Delete(true); }
         });

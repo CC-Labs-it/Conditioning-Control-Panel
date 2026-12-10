@@ -41,7 +41,25 @@ namespace ConditioningControlPanel.Avalonia.Platform
         }
 
         private static RadioService? _instance;
-        public static RadioService Instance => _instance ??= new RadioService();
+        public static RadioService Instance => _instance ??= WireSeason(new RadioService());
+
+        /// <summary>The app's own radio hands the manifest's season block to the winter gate, as WPF does
+        /// (ConditioningControlPanel/Services/Radio/RadioService.cs:103). Without it the head only knows the built-in
+        /// 15 December window and shows no snow while the server says the season has started. A block that arrived
+        /// before the wiring is replayed. Test instances are not wired: the season gate is shared static state.</summary>
+        internal static RadioService WireSeason(RadioService radio, Action<bool, DateTime?, DateTime?>? sink = null)
+        {
+            sink ??= ApplySeason;
+            radio.WinterChanged += w => sink(w.On, w.From, w.To);
+            if (radio.Winter is { } seen) sink(seen.On, seen.From, seen.To);
+            return radio;
+        }
+
+        internal static void ApplySeason(bool on, DateTime? from, DateTime? to)
+        {
+            try { global::ConditioningControlPanel.Services.Season.WinterSeason.SetServer(on, from, to); }
+            catch (Exception ex) { Log.Debug("Radio: season gate: {E}", ex.Message); }
+        }
         internal static void StopForPanic() => _instance?.Panic();
         internal static void ShutdownIfCreated() => _instance?.Shutdown();
         internal static IDisposable UseInstanceForTests(RadioService replacement)
@@ -141,6 +159,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
             if (Settings is { } s) { _hookedSettings = s; s.PropertyChanged += OnSettingsChanged; }
             CoreMods.ModChanged += OnCoreModChanged;
+            // WPF Services/Radio/RadioService.cs:82: the season switching on or off repaints the pill (the Winter chip's place).
+            global::ConditioningControlPanel.Services.Season.WinterSeason.Changed += OnSeasonChanged;
             if (_useTimer)
             {
                 _watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -249,6 +269,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
             var gen = ++_generation;
             StopPlayer();
             Current = track;
+            // WPF RadioService.cs:225: the season's track-change cue, raised as the new track is chosen (it plays no
+            // sound on either head: the winter sounds keep a radio track change silent).
+            global::ConditioningControlPanel.Services.Season.SeasonCues.RaiseTrackChanged();
 
             if (TryGetLocalPlayablePath(track) is { } local)
             {
@@ -297,10 +320,14 @@ namespace ConditioningControlPanel.Avalonia.Platform
             _generation++; _pausedForSession = false; IsLoading = false; _stopping = true;
             try { _watch?.Stop(); } catch { }
             CoreMods.ModChanged -= OnCoreModChanged;
+            global::ConditioningControlPanel.Services.Season.WinterSeason.Changed -= OnSeasonChanged;
             if (_hookedSettings != null) { _hookedSettings.PropertyChanged -= OnSettingsChanged; _hookedSettings = null; }
             try { _player.Dispose(); } catch (Exception ex) { Log.Debug("Radio: shutdown: {E}", ex.Message); }
             _stopping = false;
         }
+
+        // The season flips from the server answer or its own clock, off the UI thread at times: the repaint goes through the UI post.
+        private void OnSeasonChanged() => _postUi(() => Changed?.Invoke());
 
         private void PauseCore()
         {

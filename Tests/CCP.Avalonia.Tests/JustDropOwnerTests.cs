@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -116,7 +117,7 @@ public sealed class JustDropOwnerTests
 
     // WPF OwnedByMainWindow: FypHostService:105, PrizeCounterHostService:412, GlassroadHostService:118,
     // CaucusHostService:203, BackRoomHostService:372, GoonHostService:313, ArcademyHostService:314, DtrhHostService:210,
-    // PieceByPieceHostService:211, LoomHostService:44-67.
+    // PieceByPieceHostService:211, TcHostService:128, LoomHostService:44-67.
     [Theory]
     [InlineData("justdrop", true)]
     [InlineData("fyp", true)]
@@ -130,6 +131,7 @@ public sealed class JustDropOwnerTests
     [InlineData("arcademy", true)]
     [InlineData("dtrh", true)]
     [InlineData("piecebypiece", true)]
+    [InlineData("tc", true)]
     [InlineData("loom", false)]
     public Task RemainingOwnedGamesAttachTrackAndSuspendMainWindowOwner(string id, bool owned) =>
         AvaloniaTestDispatcher.RunAsync(() =>
@@ -164,6 +166,45 @@ public sealed class JustDropOwnerTests
             {
                 player.Close(); owner.Close(); Dispatcher.UIThread.RunJobs();
                 (NativeWindowOwner.HandleForTests, NativeWindowOwner.SetForTests) = old;
+            }
+            return Task.CompletedTask;
+        });
+
+    // WPF TcHostService.cs:128 OwnedByMainWindow: T&C closes with the panel, and its hard close still hands the page
+    // suspend(panic) before the window goes (TcHostService.cs:184-186).
+    [Fact]
+    public Task TcClosesWithThePanelAfterPostingThePanicSuspend() =>
+        AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                    .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+            var old = (NativeWindowOwner.HandleForTests, NativeWindowOwner.SetForTests, GameWindow.TcReadEdition);
+            NativeWindowOwner.HandleForTests = _ => new PlatformHandle(new IntPtr(42), "HWND");
+            NativeWindowOwner.SetForTests = (_, _) => true;
+            GameWindow.TcReadEdition = () => ConditioningControlPanel.Services.Tc.TcRules.EditionSmall;
+            var owner = new Window();
+            var player = new GameWindow(GameWindow.Games[GameWindow.TcId]);
+            var sent = new System.Collections.Generic.List<Newtonsoft.Json.Linq.JObject>();
+            player.Posted += json => sent.Add(Newtonsoft.Json.Linq.JObject.Parse(json));
+            try
+            {
+                owner.Show(); player.Show();
+                player.AttachEligibleGameOwner(owner);
+                Assert.True(player.JustDropOwnerLinked);
+                owner.Close();
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(player.IsVisible);
+                Assert.DoesNotContain(player, GameWindow.OpenWindowsForTests());
+                var last = sent.Last();
+                Assert.Same(last, Assert.Single(sent, f => (string?)f["type"] == "suspend"));
+                Assert.Equal(ConditioningControlPanel.Services.Tc.TcHostRules.ReasonPanic, (string?)last["reason"]);
+                Assert.True((bool)last["on"]!);
+            }
+            finally
+            {
+                player.Close(); owner.Close(); Dispatcher.UIThread.RunJobs();
+                (NativeWindowOwner.HandleForTests, NativeWindowOwner.SetForTests, GameWindow.TcReadEdition) = old;
             }
             return Task.CompletedTask;
         });
@@ -272,6 +313,7 @@ public sealed class JustDropOwnerTests
     [Theory]
     [InlineData("dtrh")]
     [InlineData("piecebypiece")]
+    [InlineData("tc")]
     public Task X11OwnerRestacksOnActivationAndRestoreWithoutMinimizingGame(string id) =>
         AvaloniaTestDispatcher.RunAsync(() =>
         {

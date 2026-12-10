@@ -52,10 +52,14 @@ internal sealed class BrowserEnhancementDispatcher : IActionDispatcher, IEnhance
 
     private void PlayAudio(string path, int volumePercent, bool duckOtherAudio)
     {
+        if (_retired || CoreAudio.PlayStoppableProvider == null) return;
+        // WPF AudioService.cs:833 StopSound first: the one clip slot, a companion Audio clip included.
+        CompanionEffects.StopAudio();
+        Action? slot = null;
         lock (_audioGate)
         {
             if (_retired || CoreAudio.PlayStoppableProvider == null) return;
-            foreach (var previous in _audioStops.ToArray()) { try { previous(); } catch { } } // WPF AudioService.cs:833 StopSound first
+            foreach (var previous in _audioStops.ToArray()) { try { previous(); } catch { } }
             var ducked = duckOtherAudio && CoreSettings.Current.AudioDuckingEnabled;
             if (ducked) CoreAudio.Duck(CoreSettings.Current.DuckingLevel);
             var generation = CoreAudio.DuckGeneration;
@@ -74,7 +78,7 @@ internal sealed class BrowserEnhancementDispatcher : IActionDispatcher, IEnhance
                     if (finished) return;
                     finished = true;
                     settings.PropertyChanged -= Follow;
-                    if (stop != null) _audioStops.Remove(stop);
+                    if (stop != null) { _audioStops.Remove(stop); CompanionEffects.LeaveSoundSlot(stop); }
                     if (ducked) CoreAudio.Unduck(generation);
                 }
             }
@@ -89,17 +93,25 @@ internal sealed class BrowserEnhancementDispatcher : IActionDispatcher, IEnhance
             }
             else stopPlayer = CoreAudio.PlayStoppable(path, gain, "deeper", onFinished: Finish);
             stop = () => { try { stopPlayer(); } finally { Finish(); } };
-            if (!finished) _audioStops.Add(stop);
+            if (!finished) { _audioStops.Add(stop); slot = stop; }
+        }
+        if (slot != null)
+        {
+            CompanionEffects.TakeSoundSlot(slot);   // outside the gate: a displaced clip may take another
+            lock (_audioGate) if (!_audioStops.Contains(slot)) CompanionEffects.LeaveSoundSlot(slot);   // it ended meanwhile
         }
     }
 
     // Do not claim a match is active when this head cannot run its effects.
     internal static bool Supports(Enhancement enhancement)
     {
-        // Brain drain kinds need a desktop blur this head does not have yet.
-        static bool EffectSupported(string? type, string? overlay) => type is EffectTypes.Haptic or EffectTypes.Flash or EffectTypes.Subliminal or EffectTypes.Bubble or EffectTypes.Speak
-            || (type == EffectTypes.Overlay && overlay is null or OverlayKinds.PinkFilter or OverlayKinds.Spiral);
-        static bool ActionSupported(EnhancementAction? action) => action is not TriggerEffectAction effect || EffectSupported(effect.EffectType, effect.OverlayKind);
+        // Brain drain kinds play the real drain (BrainDrainOverlay, melt for "braindrain_melt") the bubble and keyword
+        // payloads use, or the veil where this desktop has no drain; a desktop with neither keeps refusing.
+        var drain = Views.Overlays.BubblePayloadHost.DrainCanRun;
+        bool EffectSupported(string? type, string? overlay) => type is EffectTypes.Haptic or EffectTypes.Flash or EffectTypes.Subliminal or EffectTypes.Bubble or EffectTypes.Speak
+            || (type == EffectTypes.Overlay && (overlay is null or OverlayKinds.PinkFilter or OverlayKinds.Spiral
+                || (drain && overlay is OverlayKinds.BrainDrain or OverlayKinds.BrainDrainMelt)));
+        bool ActionSupported(EnhancementAction? action) => action is not TriggerEffectAction effect || EffectSupported(effect.EffectType, effect.OverlayKind);
         return enhancement.Rules.All(r => !r.Enabled || ActionSupported(r.Action))
             && enhancement.TimelineItems.All(i => !i.Enabled || (i.Kind == TimelineItemKind.Effect ? EffectSupported(i.EffectType, i.EffectOverlayKind) : ActionSupported(i.Action)));
     }
@@ -142,7 +154,14 @@ internal sealed class BrowserEnhancementDispatcher : IActionDispatcher, IEnhance
     {
         if (kind == OverlayKinds.PinkFilter) Views.Overlays.PinkFilterOverlay.SetSustained(host, opacity);
         else if (kind == OverlayKinds.Spiral) Views.Overlays.SpiralOverlay.SetSustained(host, opacity);
+        else if (IsDrain(kind))
+        {
+            // WPF OverlayService.cs:1213-1251 (show) and :1291-1296 (hide): both kinds are one drain.
+            if (opacity is { } o) Views.Overlays.BubblePayloadHost.DeeperDrainHold(host, o, kind);
+            else Views.Overlays.BubblePayloadHost.DeeperDrainRelease();
+        }
     }
+    private static bool IsDrain(string kind) => kind is OverlayKinds.BrainDrain or OverlayKinds.BrainDrainMelt;
 
     // WPF RealActionDispatcher.cs:222-273 -> OverlayService.cs:924 (timed), :1129 (show), :1189 (hide), :1247 (ramp).
     internal global::Avalonia.Visual? OverlayHost;
@@ -173,11 +192,13 @@ internal sealed class BrowserEnhancementDispatcher : IActionDispatcher, IEnhance
                 if (kind == OverlayKinds.PinkFilter ? Views.Overlays.PinkFilterOverlay.ApplySessionOpacity(effect.Opacity * 100)
                     : kind == OverlayKinds.Spiral && Views.Overlays.SpiralOverlay.ApplySessionOpacity(effect.Opacity * 100))
                     Sustain(host, kind, effect.Opacity);
+                else if (IsDrain(kind)) Views.Overlays.BubblePayloadHost.DeeperDrainRamp(effect.Opacity); // WPF :1340-1346
                 break;
             case EffectPhase.Restart: break; // WPF :258 no remaining time to recompute
             default:
                 if (kind == OverlayKinds.PinkFilter) Views.Overlays.PinkFilterOverlay.ShowTimed(host, effect.DurationMs, effect.Opacity);
                 else if (kind == OverlayKinds.Spiral) Views.Overlays.SpiralOverlay.ShowTimed(host, effect.DurationMs, effect.Opacity);
+                else if (IsDrain(kind)) Views.Overlays.BubblePayloadHost.DeeperDrainTimed(host, effect.DurationMs, effect.Opacity, kind); // WPF :1101-1106
                 break;
         }
     }

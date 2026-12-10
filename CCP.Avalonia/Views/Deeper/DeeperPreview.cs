@@ -57,14 +57,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
 
         // ---- The script channel ---------------------------------------------------------
 
-        /// <summary>Binds <c>l</c> to the page's LARGEST &lt;video&gt;, which was
-        /// BrowserVideoTimeSource's rule too: a HypnoTube page carries preview thumbnails that are
+        /// <summary>Binds <c>l</c> to the page's LARGEST &lt;video&gt;, the rule of WPF's fullscreen
+        /// and picture-in-picture scripts (its time source takes the first): a HypnoTube page carries preview thumbnails that are
         /// also video elements, and the first in document order is routinely not the one being
-        /// watched. Answers "" when the page has no video at all, so a caller can tell "did
-        /// nothing" from "did it".</summary>
+        /// watched. Of two equally large videos the FIRST wins, as WPF's largest-video scripts
+        /// (EnhancementPlayerWindow.xaml.cs:963-968, 1561-1567: <c>a &gt; bestArea</c>) and its
+        /// <c>querySelector('video')</c> transport pick it. Answers "" when the page has no video
+        /// at all, so a caller can tell "did nothing" from "did it".</summary>
         private const string Find =
             "(function(){var l=null,a=0;document.querySelectorAll('video').forEach(function(v){"
-            + "var s=(v.clientWidth||0)*(v.clientHeight||0); if(s>=a){a=s;l=v;}});"
+            + "var s=(v.clientWidth||0)*(v.clientHeight||0); if(!l||s>a){a=s;l=v;}});"
             + "if(!l)return '';";
 
         /// <summary>One-shot, in place of WPF's injected scrollIntoView poller: HT stacks promo

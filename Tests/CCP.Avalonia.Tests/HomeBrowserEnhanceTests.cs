@@ -107,9 +107,17 @@ public class HomeBrowserEnhanceTests
             var unsupported = new Enhancement { MediaSource = url, Metadata = new EnhancementMetadata { Name = "Unsupported", Creator = "test" } };
             unsupported.Rules.Add(new EnhancementRule { Trigger = new TimeReachedTrigger { Time = 1 }, Action = new TriggerEffectAction { EffectType = EffectTypes.Overlay, OverlayKind = OverlayKinds.BrainDrain } });
             File.WriteAllText(path, EnhancementSerializer.Save(unsupported));
-            web.OnNavigationCompleted(new Uri(url));
-            Assert.Null(tab.BrowserEnhanceHost.LoadedEnhancement);
-            Assert.Equal(Loc.Get("browser_enhance_unsupported"), status.Text);
+            // A desktop where no drain can run: neither the real drain (BrainDrainOverlay.CanShow, which Supports asks
+            // first since it landed) nor the veil.
+            var (veilSeam, blurSeam) = (BubblePayloadHost.DrainVeilPlatform, BubblePayloadHost.DrainBlur);
+            try
+            {
+                (BubblePayloadHost.DrainVeilPlatform, BubblePayloadHost.DrainBlur) = (() => false, () => false);
+                web.OnNavigationCompleted(new Uri(url));
+                Assert.Null(tab.BrowserEnhanceHost.LoadedEnhancement);
+                Assert.Equal(Loc.Get("browser_enhance_unsupported"), status.Text);
+            }
+            finally { (BubblePayloadHost.DrainVeilPlatform, BubblePayloadHost.DrainBlur) = (veilSeam, blurSeam); }
             File.WriteAllText(path, original);
             web.OnNavigationCompleted(new Uri(url));
             Assert.True(tab.BrowserEnhanceHost.IsRunning);
@@ -139,7 +147,9 @@ public class HomeBrowserEnhanceTests
             var tab = shell.FindControl<SettingsTabView>("SettingsTab")!;
             var web = tab.FindControl<WebHost>("BrowserWebHost")!;
             tab.BrowserAutomaticPolling = false;
-            web.ScriptInvoker = _ => Task.FromResult<string?>($"{{\"t\":{time},\"d\":20,\"paused\":false,\"rx\":0,\"ry\":0,\"rw\":1,\"rh\":1}}");
+            // The page answers in JSON, which always writes 1.2; an interpolated double follows the machine culture
+            // (Italian "1,2" here) and breaks the poll, so build it invariant as the panic test below does.
+            web.ScriptInvoker = _ => Task.FromResult<string?>(FormattableString.Invariant($"{{\"t\":{time},\"d\":20,\"paused\":false,\"rx\":0,\"ry\":0,\"rw\":1,\"rh\":1}}"));
             tab.BrowserSpeakSessionFactory = (effect, source) =>
             {
                 Assert.Same(tab.BrowserEnhanceSource, source);
@@ -560,6 +570,59 @@ public class HomeBrowserEnhanceTests
         }
     }
 
+    /// <summary>WPF AudioService.PlaySound (:829-833) keeps ONE clip slot and stops it first: a Deeper play-audio
+    /// clip (RealActionDispatcher.cs:159) and the companion's Audio effect (App.AiEffects.cs:80) stop each other, and
+    /// StopSound (KillAllAudio on panic, App.xaml.cs:1958; a session pause, SessionEngine.cs:548) stops either.</summary>
+    [Fact]
+    public Task DeeperAndCompanionClipsShareWpfsOneSoundSlot() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        ChatThresholdLinksTests.Setup();
+        var (live, stoppable, playback, stopSound) = (BrowserEnhancementDispatcher.LiveClipPlayer, CoreAudio.PlayStoppableProvider,
+            global::ConditioningControlPanel.Avalonia.CompanionEffects.PlayAudioClip, CoreAudio.StopSoundProvider);
+        var path = Path.GetTempFileName();
+        var deeperVoices = new List<FakeVoice>();
+        var companionVoices = new List<FakeVoice>();
+        try
+        {
+            CoreAudio.StopSoundProvider = global::ConditioningControlPanel.Avalonia.CompanionEffects.StopAudio;
+            CoreAudio.PlayStoppableProvider = (_, _, _, _, _) => () => { };
+            BrowserEnhancementDispatcher.LiveClipPlayer = () => (_, _, _) => { var v = new FakeVoice(); deeperVoices.Add(v); return v; };
+            global::ConditioningControlPanel.Avalonia.CompanionEffects.PlayAudioClip = (_, _, started, _) =>
+            {
+                var v = new FakeVoice(); companionVoices.Add(v); started(TimeSpan.FromSeconds(1)); return v;
+            };
+            using var source = new WebHostVideoTimeSource(new WebHost());
+            var ctx = new EnhancementDispatchContext(new Enhancement(), source, 0, null);
+            var dispatcher = new BrowserEnhancementDispatcher();
+            var action = new PlayAudioAction { Path = path, Volume = 50 };
+
+            // StopSound stops a Deeper clip (panic, session pause).
+            await dispatcher.DispatchAsync(action, ctx);
+            CoreAudio.StopSound();
+            Assert.True(deeperVoices[0].Disposed);
+
+            // A companion clip displaces a playing Deeper clip.
+            await dispatcher.DispatchAsync(action, ctx);
+            Assert.True(await global::ConditioningControlPanel.Avalonia.CompanionEffects.PlayAudio("recorded.mp3"));
+            Assert.True(deeperVoices[1].Disposed);
+            Assert.False(companionVoices[0].Disposed);
+
+            // A Deeper clip displaces a playing companion clip.
+            await dispatcher.DispatchAsync(action, ctx);
+            Assert.True(companionVoices[0].Disposed);
+            Assert.False(deeperVoices[2].Disposed);
+            dispatcher.ResetOverlayBands();
+            Assert.True(deeperVoices[2].Disposed);
+        }
+        finally
+        {
+            global::ConditioningControlPanel.Avalonia.CompanionEffects.StopAudio();
+            (BrowserEnhancementDispatcher.LiveClipPlayer, CoreAudio.PlayStoppableProvider) = (live, stoppable);
+            (global::ConditioningControlPanel.Avalonia.CompanionEffects.PlayAudioClip, CoreAudio.StopSoundProvider) = (playback, stopSound);
+            File.Delete(path);
+        }
+    });
+
     private sealed class FakeVoice : MindWipePlayer.IVoice
     {
         public float Last;
@@ -568,7 +631,7 @@ public class HomeBrowserEnhanceTests
         public void Dispose() => Disposed = true;
     }
 
-    // WPF RealActionDispatcher.cs:222-273: pink and spiral bands, ramps and one-shots; brain drain stays unbound.
+    // WPF RealActionDispatcher.cs:222-273: pink and spiral bands, ramps and one-shots; brain drain bands are covered in BubbleBrainDrainMeltTests.
     [Fact]
     public void OverlayEffectsHoldRampReleaseAndStopOnResetAndPanic() => AvaloniaTestDispatcher.Run(() =>
     {
@@ -591,7 +654,15 @@ public class HomeBrowserEnhanceTests
             Enhancement With(string kind) { var e = new Enhancement(); e.Rules.Add(new EnhancementRule { Trigger = new TimeReachedTrigger { Time = 1 }, Action = new TriggerEffectAction { EffectType = EffectTypes.Overlay, OverlayKind = kind } }); return e; }
             Assert.True(BrowserEnhancementDispatcher.Supports(With(OverlayKinds.PinkFilter)));
             Assert.True(BrowserEnhancementDispatcher.Supports(With(OverlayKinds.Spiral)));
-            Assert.False(BrowserEnhancementDispatcher.Supports(With(OverlayKinds.BrainDrainMelt)));
+            // brain drain bands: BubbleBrainDrainMeltTests. A desktop with neither drain: since the real drain landed
+            // (BrainDrainOverlay, WPF OverlayService.StartBrainDrainBlur) Supports asks it first, then the veil.
+            var (veil, blur) = (BubblePayloadHost.DrainVeilPlatform, BubblePayloadHost.DrainBlur);
+            try
+            {
+                (BubblePayloadHost.DrainVeilPlatform, BubblePayloadHost.DrainBlur) = (() => false, () => false);
+                Assert.False(BrowserEnhancementDispatcher.Supports(With(OverlayKinds.BrainDrainMelt)));
+            }
+            finally { (BubblePayloadHost.DrainVeilPlatform, BubblePayloadHost.DrainBlur) = (veil, blur); }
             using var source = new WebHostVideoTimeSource(new WebHost());
             var ctx = new EnhancementDispatchContext(new Enhancement(), source, 0, null);
             var dispatcher = new BrowserEnhancementDispatcher();

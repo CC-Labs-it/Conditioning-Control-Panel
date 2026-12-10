@@ -57,13 +57,53 @@ public sealed partial class FriendsDrawer
         return _linkNote = note;
     }
 
-    private Control NewLinkLine()
+    // WPF FriendsDrawer.Link.cs:76-95: a Segoe UI line with a pink underlined Hyperlink at its end, wrapping as text.
+    private Control NewLinkLine() =>
+        LinkLine(Loc.Get("friends_link_new_line") + " ", Loc.Get("friends_link_new"), () => _ = NewLinkAsync(), "friends-new-link-line");
+
+    /// <summary>WPF's TextBlock + Hyperlink: <paramref name="lead"/> as a Run, then <paramref name="link"/> in pink,
+    /// underlined, both one run of running text that wraps word by word (Body 11.5, Muted, margin 2,6,0,0). A
+    /// press released over the link's words runs <paramref name="onClick"/>; the pointer is a hand only over them.
+    /// A WPF Hyperlink is a tab stop that Enter activates, so the line is too.</summary>
+    internal static TextBlock LinkLine(string lead, string link, Action onClick, string tag)
     {
-        var link = Pill(Loc.Get("friends_link_new"), Brushes.Transparent, Pink, "friends-new-link", hoverBg: Brushes.Transparent);
-        link.Padding = new Thickness(0);
-        link.Click += async (_, _) => await NewLinkAsync();
-        return new WrapPanel { Margin = new Thickness(2, 6, 0, 0), Tag = "friends-new-link-line", Children =
-        { Label(Loc.Get("friends_link_new_line") + " ", 11.5, Muted, Display), link } };
+        var line = new TextBlock
+        {
+            FontFamily = Body, FontSize = 11.5, Foreground = Muted, TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(2, 6, 0, 0), Tag = tag, Background = Brushes.Transparent, Focusable = true,
+        };
+        line.Inlines = new global::Avalonia.Controls.Documents.InlineCollection
+        {
+            new global::Avalonia.Controls.Documents.Run(lead),
+            new global::Avalonia.Controls.Documents.Run(link) { Foreground = Pink, TextDecorations = TextDecorations.Underline },
+        };
+        global::Avalonia.Automation.AutomationProperties.SetName(line, lead + link);
+        int start = lead.Length, end = lead.Length + link.Length;
+        bool pressed = false;
+        line.PointerMoved += (_, e) => line.Cursor = OnLink(line, e.GetPosition(line), start, end) ? Hand() : null;
+        line.PointerExited += (_, _) => { line.Cursor = null; pressed = false; };
+        line.PointerPressed += (_, e) =>
+        {
+            pressed = e.GetCurrentPoint(line).Properties.IsLeftButtonPressed && OnLink(line, e.GetPosition(line), start, end);
+            if (pressed) e.Handled = true;
+        };
+        line.PointerReleased += (_, e) =>
+        {
+            if (!pressed) return;
+            pressed = false;
+            if (e.InitialPressMouseButton != global::Avalonia.Input.MouseButton.Left || !OnLink(line, e.GetPosition(line), start, end)) return;
+            e.Handled = true;
+            onClick();
+        };
+        line.KeyDown += (_, e) => { if (e.Key == global::Avalonia.Input.Key.Enter) { e.Handled = true; onClick(); } };
+        return line;
+    }
+
+    /// <summary>True when <paramref name="p"/> (in the line's own space) sits on a character in [start, end).</summary>
+    internal static bool OnLink(TextBlock line, Point p, int start, int end)
+    {
+        var hit = line.TextLayout.HitTestPoint(p - new Point(line.Padding.Left, line.Padding.Top));
+        return hit.IsInside && hit.TextPosition >= start && hit.TextPosition < end;
     }
 
     internal async Task<bool> CopyLinkAsync()
@@ -131,6 +171,12 @@ public sealed partial class FriendsDrawer
         };
     }
 
+    private void StopLinkNoteTimer()
+    {
+        _linkNoteTimer?.Stop();
+        _linkNoteTimer = null;
+    }
+
     private void SetLinkNote(string text, bool good)
     {
         (_linkNoteText, _linkNoteGood, _linkNoteFresh) = (text, good, true);
@@ -156,6 +202,7 @@ public sealed partial class FriendsDrawer
 
     // WPF FriendsSfx Click / Accepted / Denied, through FriendsLanding's master-volume and gap gate.
     private readonly Canvas _linkFx = new() { IsHitTestVisible = false, ClipToBounds = false };
+    internal int LinkFxCount => _linkFx.Children.Count;
     internal Action<string> LinkSound { get; set; } = cue => FriendsLanding.Sfx("chaos/" +
         (cue == "click" ? "ui_click.mp3" : cue == "accepted" ? "ui_unlock.mp3" : "ui_denied.mp3"),
         cue == "click" ? .12f : cue == "accepted" ? .18f : .14f, "friends-" + cue);
@@ -164,7 +211,7 @@ public sealed partial class FriendsDrawer
     internal void PlayLinkFx(Control from, bool wave, IBrush? color = null, int? sparks = null)
     {
         var k = FeedMotionAmount;
-        if (k == 0 || TopLevel.GetTopLevel(this) == null) return; // closed drawer: a detached BeatLoop would wait in Live forever
+        if (k == 0 || TopLevel.GetTopLevel(this) is not { PlatformImpl: not null }) return; // closed drawer: a detached BeatLoop would wait in Live forever
         var fx = new LinkBurst(from, wave, k, from.TranslatePoint(new Point(from.Bounds.Width / 2, from.Bounds.Height / 2), _linkFx) ?? default, color, sparks);
         _linkFx.Children.Add(fx);
         global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop? beat = null;

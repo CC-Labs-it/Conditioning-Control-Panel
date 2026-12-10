@@ -49,7 +49,15 @@ public sealed partial class AccountSeedTests
             prop.SetValue(null, oldEngine);
             AvApp.Quests = oldQuests;
             quests?.Dispose();   // its timers would post into later tests' dispatch providers
-            Directory.Delete(dir, true);
+            // An off-thread achievements write (AchievementEngine.SaveIfDirtyAsync) or the CI virus scanner can still hold
+            // achievements.json for a moment (seen on windows CI: IOException "being used by another process"); the temp
+            // folder is ours, so give it a few tries and leave it to the OS rather than fail the sync check.
+            for (int attempt = 0; attempt < 20 && Directory.Exists(dir); attempt++)
+            {
+                try { Directory.Delete(dir, true); }
+                catch (IOException) { System.Threading.Thread.Sleep(100); }
+                catch (UnauthorizedAccessException) { System.Threading.Thread.Sleep(100); }
+            }
         }
     });
 }

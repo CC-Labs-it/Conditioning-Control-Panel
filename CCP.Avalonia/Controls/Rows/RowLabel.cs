@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Metadata;
+using Avalonia.VisualTree;
 using ConditioningControlPanel.Emblems;
 
 namespace ConditioningControlPanel.Avalonia.Controls.Rows
@@ -14,6 +15,13 @@ namespace ConditioningControlPanel.Avalonia.Controls.Rows
     public abstract class RowPart : Control
     {
         private Control? _child;
+
+        protected RowPart()
+        {
+            // WPF holds PinkBrush / TextLightBrush by resource reference, so a mod's retheme repaints the
+            // part; here a resource change up the tree does the same (R0 2026-12-09).
+            ResourcesChanged += (_, _) => { if (this.IsAttachedToVisualTree()) Repaint(); };
+        }
 
         protected Control? Child
         {

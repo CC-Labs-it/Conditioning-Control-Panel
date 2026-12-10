@@ -1,15 +1,17 @@
-<!-- PORTED from ConditioningControlPanel/Features/FlashFeatureControl.xaml.
+<!-- PORTED from ConditioningControlPanel/Features/FlashFeatureControl.xaml (7.4.5, Readable Rows).
      Structure, order, spacing, every x:Name and every loc key are preserved so the two diff
      directly. Deviations, all forced by real WPF/Avalonia differences:
        Style="{StaticResource X}"        ->  Theme="{StaticResource X}"
+       Style="{StaticResource OptionRow}" -> MinHeight="46" (the WPF style's only setter)
        ToolTip="..."                     ->  ToolTip.Tip="..."
        helpers:EmojiTextBlock            ->  TextBlock
        {Binding IsChecked, ElementName=X} -> {Binding #X.IsChecked}
        LinearGradientBrush "0,0"/"1,0"   ->  "0%,0%"/"100%,0%"
-       ImageBrush HeroArtBrush/SideArtBrush -> named Borders painted by ModArt.BindFeaturePlates
+       ImageBrush HeroArtBrush           ->  named Border painted by ModArt.BindFeaturePlates
        feat:AdaptiveSideArt.CollapseBelow -> sideart:AdaptiveSideArt (Helpers/AdaptiveSideArt.cs), same threshold as WPF
        feat:SessionLock.Owned            -> sessionLock:SessionLock.Owned (Views/Features/SessionLock.cs)
-       all event handlers                ->  wired in code-behind (porting convention) -->
+       all event handlers                ->  wired in code-behind (porting convention)
+     The hero pill holds Enable alone, as WPF (no manual trigger on this card; 2026-12-09, owner 1 to 1). -->
 <UserControl xmlns:sideart="using:ConditioningControlPanel.Avalonia.Helpers" xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:super="using:ConditioningControlPanel.Avalonia.Controls.Super"
@@ -17,11 +19,16 @@
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:ctl="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls"
-             x:Class="ConditioningControlPanel.Avalonia.Views.Features.FlashFeatureControl">
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
+             xmlns:feat="using:ConditioningControlPanel.Avalonia.Views.Features"
+             xmlns:pv="using:ConditioningControlPanel.Controls.Preview"
+             x:Class="ConditioningControlPanel.Avalonia.Views.Features.FlashFeatureControl"
+             rows:RowHue.TintSliders="True">
 
     <!-- Velvet Kit 2 density pass. The root stays a StackPanel: MainWindow.SessionFeatureLock.cs
-         inserts the session-lock banner at index 0 of this panel. -->
-    <StackPanel>
+         inserts the session-lock banner at index 0 of this panel. Readable Rows: every slider row
+         shares one label column (SharedSizeGroup RowLabel), so the sliders start in one line. -->
+    <StackPanel Grid.IsSharedSizeScope="True">
 
         <!-- HERO: title, one-line pitch, and the master enable as a pill. -->
         <Border Height="72" CornerRadius="16" Background="{DynamicResource SurfaceBgBrush}"
@@ -44,12 +51,6 @@
                 <Border HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0" CornerRadius="99"
                         Background="#8C131320" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1" Padding="12,5,8,5">
                     <StackPanel Orientation="Horizontal">
-                        <!-- Head-only: WPF has no manual trigger on this card. One burst on the desktop,
-                             exactly as a scheduled flash would draw it (Views/Overlays/FlashOverlay). -->
-                        <Button x:Name="BtnTestFlash" Theme="{DynamicResource OutlineButton}" Margin="0,0,10,0"
-                                VerticalAlignment="Center">
-                            <fx:IconLabel Key="btn_test_2"/>
-                        </Button>
                         <TextBlock Text="{loc:Str btn_enable}" FontSize="11.5" FontWeight="SemiBold"
                                    Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                         <CheckBox x:Name="ChkEnable" sessionLock:SessionLock.Owned="True"
@@ -67,7 +68,8 @@
             </Grid.ColumnDefinitions>
 
             <StackPanel Grid.Column="0">
-                <!-- ONE dense card: the dials, then the switches. -->
+                <!-- ONE dense card: the dials, then the switches. Every description that used to sit
+                     under its control now lives on the row's ToolTip. -->
                 <Border Theme="{StaticResource SettingCardStyle}">
                     <Grid>
                         <Border Background="{StaticResource SectionHueStudioWashBrush}" CornerRadius="11"/>
@@ -75,192 +77,193 @@
                                 Background="{StaticResource SectionHueStudioBrush}"/>
                         <StackPanel Margin="16,8,16,8">
 
-                            <Grid Height="36">
+                            <feat:OptionSection Key="flash.basics" Title="{loc:Str studio_section_basics}" Theme="Main">
+                            <Grid Theme="{StaticResource OptionRow}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_per_hour}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
-                                <Slider Grid.Column="1" x:Name="SliderFrequency" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="180" Value="10"
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_per_hour}" Emblem="Often">
+                                    <rows:RowLabel.Value>
+                                        <MultiBinding Converter="{x:Static rows:RowFraction.Instance}">
+                                            <Binding Path="Value" ElementName="SliderFrequency"/>
+                                            <Binding Path="Maximum" ElementName="SliderFrequency"/>
+                                        </MultiBinding>
+                                    </rows:RowLabel.Value>
+                                </rows:RowLabel>
+                                <Slider Grid.Column="1" x:Name="SliderFrequency" feat:OptionSection.Setting="FlashFrequency" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="180" Value="10"
                                         VerticalAlignment="Center" Margin="14,0"/>
-                                <TextBlock Grid.Column="2" x:Name="TxtFrequency" Text="10" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
-                                           FontSize="13" FontWeight="Bold"/>
+                                <rows:RowValue Grid.Column="2" x:Name="TxtFrequency" Text="10" Unit="{loc:Str row_unit_an_hour}"/>
                             </Grid>
 
-                            <Grid Height="36">
+                            <Grid Theme="{StaticResource OptionRow}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_images}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
-                                <Slider Grid.Column="1" x:Name="SliderImages" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="20" Value="5"
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_images}" Emblem="Many" Subject="Image"
+                                               Value="{Binding #SliderImages.Value}"/>
+                                <Slider Grid.Column="1" x:Name="SliderImages" feat:OptionSection.Setting="SimultaneousImages" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="20" Value="5"
                                         VerticalAlignment="Center" Margin="14,0"/>
-                                <TextBlock Grid.Column="2" x:Name="TxtImages" Text="5" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
-                                           FontSize="13" FontWeight="Bold"/>
+                                <rows:RowValue Grid.Column="2" x:Name="TxtImages" Text="5" Unit="{loc:Str row_unit_each_time}"/>
                             </Grid>
 
                             <!-- #658: images per flash as a range. The switch reveals the floor; the
-                                 Images slider above is the ceiling. -->
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_flash_random_images}">
+                                 Images slider above is the ceiling. Same shape as the lock card pair. -->
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_flash_random_images}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_flash_random_images}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_flash_random_images}" Emblem="Random"
+                                               IsOn="{Binding #ChkRandomImages.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkRandomImages" sessionLock:SessionLock.Owned="True"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
 
-                            <Grid x:Name="RowImagesMin" Height="36" IsVisible="False" ToolTip.Tip="{loc:Str tooltip_flash_fewest_images}">
+                            <Grid x:Name="RowImagesMin" Theme="{StaticResource OptionRow}" IsVisible="False" ToolTip.Tip="{loc:Str tooltip_flash_fewest_images}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_flash_fewest_images}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
-                                <Slider Grid.Column="1" x:Name="SliderImagesMin" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="20" Value="1"
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_flash_fewest_images}" Emblem="Many" Subject="Image"
+                                               Value="{Binding #SliderImagesMin.Value}"/>
+                                <Slider Grid.Column="1" x:Name="SliderImagesMin" feat:OptionSection.Setting="SimultaneousImagesMin" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="20" Value="1"
                                         VerticalAlignment="Center" Margin="14,0"/>
-                                <TextBlock Grid.Column="2" x:Name="TxtImagesMin" Text="1" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
-                                           FontSize="13" FontWeight="Bold"/>
+                                <rows:RowValue Grid.Column="2" x:Name="TxtImagesMin" Text="1" Unit="{loc:Str row_unit_at_least}"/>
                             </Grid>
 
-                            <Grid Height="36">
+                            <Grid Theme="{StaticResource OptionRow}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_max_on_screen}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
-                                <Slider Grid.Column="1" x:Name="SliderMaxOnScreen" Minimum="2" Maximum="20" Value="20"
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_max_on_screen}" Emblem="Most"
+                                               Value="{Binding #SliderMaxOnScreen.Value}"/>
+                                <Slider Grid.Column="1" x:Name="SliderMaxOnScreen" feat:OptionSection.Setting="HydraLimit" Minimum="2" Maximum="20" Value="20"
                                         VerticalAlignment="Center" Margin="14,0"/>
-                                <TextBlock Grid.Column="2" x:Name="TxtMaxOnScreen" Text="20" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
-                                           FontSize="13" FontWeight="Bold"/>
+                                <rows:RowValue Grid.Column="2" x:Name="TxtMaxOnScreen" Text="20" Unit="{loc:Str row_unit_at_once}"/>
                             </Grid>
+                            </feat:OptionSection>
 
-                            <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
-
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_when_enabled_clicking_an_image_dismisses_it_w}">
+                            <feat:OptionSection Key="flash.clicking" Title="{loc:Str studio_section_clicking}" Theme="Interaction">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_when_enabled_clicking_an_image_dismisses_it_w}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_click}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_click}" Emblem="Click"
+                                               IsOn="{Binding #ChkClickable.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkClickable"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
 
                             <!-- Stay until popped (FlashStayUntilPopped). Needs clicking on, so it greys out with it. -->
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_flash_stay_until_popped}"
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_flash_stay_until_popped}"
                                   IsEnabled="{Binding #ChkClickable.IsChecked}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_flash_stay_until_popped}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_flash_stay_until_popped}" Emblem="Stay"
+                                               IsOn="{Binding #ChkStayUntilPopped.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkStayUntilPopped"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
 
                             <!-- Leave animation (FlashExitStyle): how a clicked flash goes. Rows built in code. -->
-                            <Grid Height="36" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_flash_exit}"
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_flash_exit}"
                                   IsEnabled="{Binding #ChkClickable.IsChecked}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_flash_exit}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
-                                <ComboBox Grid.Column="1" x:Name="CmbExit" Width="170"
-                                          VerticalAlignment="Center" Theme="{StaticResource DarkComboBoxStyle}"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_flash_exit}" Emblem="After"/>
+                                <ComboBox Grid.Column="1" x:Name="CmbExit" feat:OptionSection.Setting="FlashExitStyle" Width="170"
+                                          VerticalAlignment="Center" Theme="{StaticResource RowComboBoxStyle}"/>
                             </Grid>
-
+                            <!-- #1386: while an owned Shatter is on it decides the leave, so the picker greys out. -->
                             <TextBlock x:Name="TxtExitShatterNote" Text="{loc:Str flash_exit_shatter_note}" IsVisible="False"
                                        FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap"
                                        Margin="0,-2,0,6"/>
 
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_hydra_mode_clicking_an_image_spawns_two_more}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_hydra_mode_clicking_an_image_spawns_two_more}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <fx:IconLabel Grid.Column="0" Key="setting_hydra" TextElement.FontSize="13" TextElement.FontWeight="SemiBold" TextElement.Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:StrBare setting_hydra}" Emblem="Splits" Subject="Image"
+                                               IsOn="{Binding #ChkCorruption.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkCorruption"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
 
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_linked_hydra_spawns_share_the_parent_flash_ti}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_linked_hydra_spawns_share_the_parent_flash_ti}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <fx:IconLabel Grid.Column="0" Key="setting_linked" TextElement.FontSize="13" TextElement.FontWeight="SemiBold" TextElement.Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:StrBare setting_linked}" Emblem="Link"
+                                               IsOn="{Binding #ChkHydraLinked.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkHydraLinked"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
+                            </feat:OptionSection>
 
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_toggle_the_pink_sparkle_glow_effect_on_flash}">
+                            <feat:OptionSection Key="flash.extras" Title="{loc:Str studio_section_extras}" Theme="Advanced" DefaultOpen="False">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_toggle_the_pink_sparkle_glow_effect_on_flash}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <fx:IconLabel Grid.Column="0" Key="setting_glow" TextElement.FontSize="13" TextElement.FontWeight="SemiBold" TextElement.Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:StrBare setting_glow}" Emblem="Glow"
+                                               IsOn="{Binding #ChkGlow.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkGlow"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
 
                             <!-- Solid mode: shared-host renderer, mirrors the Bubble Pop toggle -->
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_flash_solid_mode}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_flash_solid_mode}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_flash_solid_mode}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_flash_solid_mode}" Emblem="Solid"
+                                               IsOn="{Binding #ChkSolidMode.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkSolidMode"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
 
                             <!-- Avoid Screen Center (#770, re-homed for #859). Range stays 5-60 to match
                                  AppSettings.FlashCenterExclusionPercent's own clamp. -->
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_keep_flash_images_out_of_a_square_in_the_midd}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_keep_flash_images_out_of_a_square_in_the_midd}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_avoid_screen_center}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_avoid_screen_center}" Emblem="Keepout"
+                                               IsOn="{Binding #ChkFlashAvoidCenter.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkFlashAvoidCenter"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
 
-                            <Grid Height="36" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_center_zone}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_center_zone}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_center_zone}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
-                                <Slider Grid.Column="1" x:Name="SliderCenterExclusion" Minimum="5" Maximum="60" Value="25"
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_center_zone}" Emblem="Keepout"/>
+                                <Slider Grid.Column="1" x:Name="SliderCenterExclusion" feat:OptionSection.Setting="FlashCenterExclusionPercent" Minimum="5" Maximum="60" Value="25"
                                         IsEnabled="{Binding #ChkFlashAvoidCenter.IsChecked}"
                                         VerticalAlignment="Center" Margin="14,0"/>
-                                <TextBlock Grid.Column="2" x:Name="TxtCenterExclusion" Text="25%" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
-                                           FontSize="13" FontWeight="Bold"/>
+                                <rows:RowValue Grid.Column="2" x:Name="TxtCenterExclusion" Text="25%"/>
                             </Grid>
+                            </feat:OptionSection>
 
                             <!-- Flashes v2 (Back Room prizes). Collapsed while nothing v2 is owned; ownership
                                  is PrizeOwnership's word, never a setting; the Get it row keeps it open while
@@ -275,7 +278,7 @@
                                         <Border Padding="6,2,7,3" CornerRadius="7" Background="#D91A1A2E"
                                                 BorderBrush="#FFE08A" BorderThickness="1"
                                                 VerticalAlignment="Center" IsHitTestVisible="False">
-                                            <TextBlock Text="{loc:Str badge_v2}" FontSize="9" FontWeight="Bold"
+                                            <TextBlock Text="{loc:Str badge_extra}" FontSize="9" FontWeight="Bold"
                                                        Foreground="#FFE08A"/>
                                         </Border>
                                         <TextBlock Text="{loc:Str section_flash_v2}" Margin="8,0,0,0" FontSize="12"
@@ -286,73 +289,83 @@
                                     <!-- WPF RowGetFlashesV2: the standalone way in; hides itself once the prize lands. -->
                                     <ctl:V2GetItRow x:Name="RowGetFlashesV2"/>
 
-                                    <Grid x:Name="RowMotion" Height="36" Background="Transparent" IsVisible="False"
+                                    <Grid x:Name="RowMotion" Theme="{StaticResource OptionRow}" Background="Transparent" IsVisible="False"
                                           ToolTip.Tip="{loc:Str tooltip_flash_motion}">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="{loc:Str setting_flash_motion}" FontSize="13" FontWeight="SemiBold"
-                                                   Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
-                                        <ComboBox Grid.Column="1" x:Name="CmbMotion" Width="170"
-                                                  VerticalAlignment="Center" Theme="{StaticResource DarkComboBoxStyle}"/>
+                                        <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_flash_motion}" Emblem="Motion"/>
+                                        <ComboBox Grid.Column="1" x:Name="CmbMotion" feat:OptionSection.Setting="FlashMotionStyle" Width="170"
+                                                  VerticalAlignment="Center" Theme="{StaticResource RowComboBoxStyle}"/>
                                     </Grid>
 
                                     <!-- #1265: Drift and Bounce speed. Shown only while Drift and Bounce is
                                          owned and picked (or Mix); see UpdateDriftSpeedRow. -->
-                                    <Grid x:Name="RowDriftSpeed" Height="36" Background="Transparent" IsVisible="False"
+                                    <Grid x:Name="RowDriftSpeed" Theme="{StaticResource OptionRow}" Background="Transparent" IsVisible="False"
                                           ToolTip.Tip="{loc:Str tooltip_flash_drift_speed}">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                            <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto" MinWidth="56"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="{loc:Str setting_flash_drift_speed}" FontSize="13" FontWeight="SemiBold"
-                                                   Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
-                                        <Slider Grid.Column="1" x:Name="SliderDriftSpeed" Minimum="0.25" Maximum="3" Value="1"
+                                        <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_flash_drift_speed}" Emblem="Fast"/>
+                                        <Slider Grid.Column="1" x:Name="SliderDriftSpeed" feat:OptionSection.Setting="FlashDriftSpeed" Minimum="0.25" Maximum="3" Value="1"
                                                 TickFrequency="0.25" IsSnapToTickEnabled="True"
                                                 VerticalAlignment="Center" Margin="14,0"/>
-                                        <TextBlock Grid.Column="2" x:Name="TxtDriftSpeed" Text="1x" HorizontalAlignment="Right"
-                                                   VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
-                                                   FontSize="13" FontWeight="Bold"/>
+                                        <rows:RowValue Grid.Column="2" x:Name="TxtDriftSpeed" Text="1x"/>
                                     </Grid>
-                                    <Grid x:Name="RowRoundedCorners" Height="34" Background="Transparent" IsVisible="False"
+
+                                    <!-- Rounded corners (wave 2). Rides the motion grants, like the picker above it. -->
+                                    <Grid x:Name="RowRoundedCorners" Theme="{StaticResource OptionRow}" Background="Transparent" IsVisible="False"
                                           ToolTip.Tip="{loc:Str tooltip_flash_rounded_corners}">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{loc:Str setting_flash_rounded_corners}" FontSize="13" FontWeight="SemiBold"
-                                                   Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                        <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_flash_rounded_corners}" Emblem="Corners"
+                                                       IsOn="{Binding #ChkFlashRoundedCorners.IsChecked}"/>
                                         <CheckBox Grid.Column="1" x:Name="ChkFlashRoundedCorners"
                                                   Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                                     </Grid>
-                                    <Grid x:Name="RowDraggable" Height="34" Background="Transparent" IsVisible="False"
+
+                                    <!-- Draggable GIFs (wave 2). Same motion grants as rounded corners. -->
+                                    <Grid x:Name="RowDraggable" Theme="{StaticResource OptionRow}" Background="Transparent" IsVisible="False"
                                           ToolTip.Tip="{loc:Str tooltip_flash_draggable}">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{loc:Str setting_flash_draggable}" FontSize="13" FontWeight="SemiBold"
-                                                   Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                        <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_flash_draggable}" Emblem="Drag"
+                                                       IsOn="{Binding #ChkFlashDraggable.IsChecked}"/>
                                         <CheckBox Grid.Column="1" x:Name="ChkFlashDraggable"
                                                   Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                                     </Grid>
-                                    <Grid x:Name="RowShatter" Height="34" Background="Transparent" IsVisible="False"
+
+                                    <!-- Shatter (wave 2). Same motion grants again; on by default; compositor only. -->
+                                    <Grid x:Name="RowShatter" Theme="{StaticResource OptionRow}" Background="Transparent" IsVisible="False"
                                           ToolTip.Tip="{loc:Str tooltip_flash_shatter}">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{loc:Str setting_flash_shatter}" FontSize="13" FontWeight="SemiBold"
-                                                   Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                        <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_flash_shatter}" Emblem="Shatter"
+                                                       IsOn="{Binding #ChkFlashShatter.IsChecked}"/>
                                         <CheckBox Grid.Column="1" x:Name="ChkFlashShatter"
                                                   Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                                     </Grid>
-                                    <Grid x:Name="RowJackpotRemix" Height="34" IsVisible="False" ToolTip.Tip="{loc:Str tooltip_jackpot_remix}">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                        <TextBlock Text="{loc:Str setting_jackpot_remix}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
-                                        <CheckBox Grid.Column="1" x:Name="ChkJackpotRemix" Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+
+                                    <!-- Jackpot Remix (Back Room prize fx.jackpot_remix). Shown only while the prize is owned. -->
+                                    <Grid x:Name="RowJackpotRemix" Theme="{StaticResource OptionRow}" Background="Transparent" IsVisible="False"
+                                          ToolTip.Tip="{loc:Str tooltip_jackpot_remix}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_jackpot_remix}" Emblem="Jackpot"
+                                                       IsOn="{Binding #ChkJackpotRemix.IsChecked}"/>
+                                        <CheckBox Grid.Column="1" x:Name="ChkJackpotRemix"
+                                                  Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                                     </Grid>
                                 </StackPanel>
                             </Border>
@@ -368,46 +381,43 @@
                         <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
                                 Background="{StaticResource SectionHueStudioBrush}"/>
                         <StackPanel Margin="16,8,16,8">
-                            <TextBlock Text="{loc:Str label_gaze_interaction}" FontSize="13" FontWeight="SemiBold"
-                                       Foreground="{StaticResource TextLightBrush}" Margin="0,2,0,4"/>
 
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_stare_to_pop}">
+                            <feat:OptionSection Key="flash.gaze" Title="{loc:Str label_gaze_interaction}" Theme="Interaction" DefaultOpen="False">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_stare_to_pop}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_stare_to_pop}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_stare_to_pop}" Emblem="Eye"
+                                               IsOn="{Binding #ChkFlashGazePop.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkFlashGazePop"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
 
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_stare_to_keep}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_stare_to_keep}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_stare_to_keep}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_stare_to_keep}" Emblem="Eye"
+                                               IsOn="{Binding #ChkFlashGazeLinger.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkFlashGazeLinger"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
 
-                            <Grid Height="36">
+                            <Grid Theme="{StaticResource OptionRow}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_linger_boost}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
-                                <Slider Grid.Column="1" x:Name="SliderFlashLingerMs" Minimum="500" Maximum="5000" Value="1500"
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_linger_boost}" Emblem="Long"/>
+                                <Slider Grid.Column="1" x:Name="SliderFlashLingerMs" feat:OptionSection.Setting="FlashGazeLingerExtensionMs" Minimum="500" Maximum="5000" Value="1500"
                                         TickFrequency="250" IsSnapToTickEnabled="True"
                                         VerticalAlignment="Center" Margin="14,0"/>
-                                <TextBlock Grid.Column="2" x:Name="TxtFlashLingerMs" Text="1500 ms" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
-                                           FontSize="13" FontWeight="Bold"/>
+                                <rows:RowValue Grid.Column="2" x:Name="TxtFlashLingerMs" Text="1500 ms"/>
                             </Grid>
+                            </feat:OptionSection>
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -416,19 +426,14 @@
                 <super:SuperBox x:Name="SuperBoxMain" Kind="FlickerDeck"/>
             </StackPanel>
 
-            <!-- SIDE ART. Mod-aware image background; WPF scrim kept verbatim. -->
+            <!-- SIDE ART -> LIVE PREVIEW (owner 2026-11-24): the card is a framed slice of a desktop
+                 where Flash Images plays with fake pictures. The mod art is not painted here (WPF parks
+                 the brush in Tag), so nothing shows behind the preview; the card keeps its size and
+                 its AdaptiveSideArt collapse. -->
             <Border x:Name="SideArt" Grid.Column="1" Margin="10,0,0,0" CornerRadius="14"
                     BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
-                    Background="{StaticResource SectionHueStudioWashBrush}"
-                    VerticalAlignment="Stretch" MinHeight="200">
-                <Border CornerRadius="12">
-                    <Border.Background>
-                        <LinearGradientBrush StartPoint="0%,100%" EndPoint="0%,0%">
-                            <GradientStop Color="#66000000" Offset="0"/>
-                            <GradientStop Color="#00000000" Offset="0.45"/>
-                        </LinearGradientBrush>
-                    </Border.Background>
-                </Border>
+                    Background="#06050D" VerticalAlignment="Stretch" MinHeight="200">
+                <pv:EffectPreview Scene="flash"/>
             </Border>
         </Grid>
 

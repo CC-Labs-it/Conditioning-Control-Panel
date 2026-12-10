@@ -10,6 +10,7 @@ using SkiaSharp;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Controls.Shapes;
@@ -23,49 +24,78 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     {
         private readonly Dictionary<string, Button> _frameButtons = new(StringComparer.OrdinalIgnoreCase);
 
+        // WPF ModCreatorWindow.ArtFraming.cs:62-65: the box every preview mock is fitted into.
+        private const double FramePreviewMaxWidth = 260;
+        private const double FramePreviewMaxHeight = 170;
+
+        // WPF ArtFraming.cs:592: the share of a fluid surface's height the runtime centre crop may take.
+        private const double FluidTrimFraction = 0.15;
+
+        // WPF ArtFraming.cs:89-109: an unstyled button (stock Aero2 template) in the slot's bottom-left corner.
         private Button CreateFrameButton(string slot)
         {
             var button = new Button
             {
-                Content = Loc.Get("mod_art_frame"), FontSize = 9, Padding = new Thickness(4, 1),
+                Theme = Aero2ButtonTheme,
+                Content = Loc.Get("mod_art_frame"), FontSize = 9, Padding = new Thickness(4, 1, 4, 1),
                 Background = Brush.Parse("#BE1E1E32"), Foreground = Brush.Parse("#B0B0C8"),
-                BorderThickness = new Thickness(0), HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left,
-                VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Bottom, Margin = new Thickness(2), IsVisible = false,
+                BorderThickness = new Thickness(0), Cursor = new Cursor(StandardCursorType.Hand),
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
+                Margin = new Thickness(2, 0, 0, 2), IsVisible = false,
                 Tag = slot,
             };
+            ModCreatorEditSignal.MarkPassive(button);
             button.Click += async (_, _) => await OpenFramingEditor(slot);
             _frameButtons[slot] = button;
+            UpdateFrameButton(slot);
             return button;
         }
 
+        // WPF ArtFraming.cs:112-141: shown while the slot has an image; "Framed" in pink once any surface is framed.
         private void UpdateFrameButton(string slot)
         {
             if (!_frameButtons.TryGetValue(slot, out var button)) return;
             button.IsVisible = _imageSlots.TryGetValue(slot, out var path) && !string.IsNullOrEmpty(path);
-            var framed = _artFraming.TryGetValue(slot, out var values) && values.Count > 0;
-            button.Content = Loc.Get(framed ? "mod_art_framed" : "mod_art_frame");
-            button.Foreground = Brush.Parse(framed ? "#FF69B4" : "#B0B0C8");
+            var count = _artFraming.TryGetValue(slot, out var values) ? values.Count : 0;
+            button.Content = Loc.Get(count > 0 ? "mod_art_framed" : "mod_art_frame");
+            button.Foreground = Brush.Parse(count > 0 ? "#FF69B4" : "#B0B0C8");
+            ToolTip.SetTip(button, count switch
+            {
+                0 => "Choose which part of this image each UI surface shows",
+                1 => "Framed for 1 surface -- click to adjust",
+                _ => $"Framed for {count} surfaces -- click to adjust",
+            });
         }
 
+        // WPF ArtFraming.cs:159-327.
         private async System.Threading.Tasks.Task OpenFramingEditor(string slot)
         {
-            if (!_imageSlots.TryGetValue(slot, out var path) || string.IsNullOrEmpty(path)) return;
-            Bitmap bitmap;
-            try { bitmap = DecodeFramingPreview(path); }
-            catch
+            _artFraming.TryGetValue(slot, out var stored);
+            var working = BeginFramingEdit(slot, stored);
+            if (working.Count == 0) return;
+            if (!_imageSlots.TryGetValue(slot, out var path) || string.IsNullOrEmpty(path))
             {
-                await MessageDialog.ShowAsync(this, Loc.Get("mod_art_frame_title"), Loc.Get("mod_art_frame_decode"));
+                await MessageDialog.ShowAsync(this, "Nothing to frame",
+                    "Pick an image for this slot first -- there is nothing to frame yet.", MessageIcon.Information);
+                return;
+            }
+            Bitmap? bitmap = null;
+            try { bitmap = DecodeFramingPreview(path); }
+            catch (Exception ex) { Serilog.Log.Warning("[ModCreator] could not decode {File} for the framing preview: {Error}", System.IO.Path.GetFileName(path), ex.GetType().Name); }
+            if (bitmap == null || bitmap.PixelSize.Width <= 0 || bitmap.PixelSize.Height <= 0)
+            {
+                bitmap?.Dispose();
+                await MessageDialog.ShowAsync(this, "Cannot read that image",
+                    Loc.GetF("mod_art_frame_decode", System.IO.Path.GetFileName(path)), MessageIcon.Warning);
                 return;
             }
             using (bitmap)
             {
-                _artFraming.TryGetValue(slot, out var stored);
-                var working = BeginFramingEdit(slot, stored);
-                if (working.Count == 0) return;
                 var dialog = CreateFramingDialog(slot, bitmap, working);
                 if (await dialog.ShowDialogSafe<bool>(this))
                 {
                     CommitFramingEdit(_artFraming, slot, working);
+                    NoteDraftEdit();
                     UpdateFrameButton(slot);
                     UpdateStatusBar();
                 }
@@ -212,6 +242,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             return new Bitmap(global::Avalonia.Platform.PixelFormat.Bgra8888, global::Avalonia.Platform.AlphaFormat.Premul, bitmap.GetPixels(), new PixelSize(tw, th), new Vector(96, 96), bitmap.RowBytes);
         }
 
+        // WPF ArtFraming.cs:689-702: approximations of the chip and card scrims. Built per preview (a static
+        // brush here would have to be immutable; these are tiny).
         private static LinearGradientBrush FramingScrim(ArtScrim scrim) => new()
         {
             StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
@@ -221,87 +253,281 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 : new GradientStops { new(Color.FromArgb(0x00, 0, 0, 0), .28), new(Color.FromArgb(0x73, 0, 0, 0), .62), new(Color.FromArgb(0xDE, 0, 0, 0), 1) },
         };
 
+        // WPF ArtFraming.cs:206-297: heading, blurb, one card per surface, source footer, Reset all / Cancel / Done.
         internal Window CreateFramingDialog(string slot, Bitmap bitmap, Dictionary<string, ModArtFraming> working)
         {
             var aspect = (double)bitmap.PixelSize.Width / bitmap.PixelSize.Height;
-            var body = new StackPanel { Margin = new Thickness(16), Spacing = 10 };
-            body.Children.Add(new TextBlock { Text = Loc.Get("mod_art_frame_help"), TextWrapping = TextWrapping.Wrap, MaxWidth = 780 });
-            var cards = new WrapPanel();
+            var surfaces = working.Keys.Select(ModArtFramingRegistry.FindSurface).OfType<ArtSurface>().ToList();
             var resets = new List<Action>();
-            var caption = _imageNames.TryGetValue(slot, out var name) ? name : System.IO.Path.GetFileNameWithoutExtension(slot);
-            var paren = caption.IndexOf(" (", StringComparison.Ordinal);
-            if (paren > 0) caption = caption[..paren];
-            foreach (var (id, framing) in working)
+            var body = new StackPanel { Margin = new Thickness(16) };
+
+            body.Children.Add(new TextBlock
             {
-                var surface = ModArtFramingRegistry.FindSurface(id);
-                if (surface == null) continue;
-                var width = Math.Min(300, 160 * surface.AspectRatio);
-                var height = width / surface.AspectRatio;
-                var card = new StackPanel { Margin = new Thickness(0, 0, 14, 14), Width = width, Spacing = 4, Tag = id };
-                card.Children.Add(new TextBlock { Text = Loc.Get("mod_art_frame_surface_" + surface.Id) });
-                var brush = new ImageBrush(bitmap) { Stretch = Stretch.Fill };
-                var holder = new Grid { Width = width, Height = height, Background = Brushes.Transparent, ClipToBounds = true };
-                holder.Children.Add(new Border { Background = brush, CornerRadius = new CornerRadius(surface.CornerRadius), IsHitTestVisible = false });
-                if (surface.Scrim != ArtScrim.None)
-                {
-                    holder.Children.Add(new Border { Background = FramingScrim(surface.Scrim),
-                        CornerRadius = new CornerRadius(surface.CornerRadius), IsHitTestVisible = false });
-                    holder.Children.Add(new TextBlock { Text = surface.Scrim == ArtScrim.FullFace ? caption + "\n−   15m   +" : caption,
-                        Foreground = Brushes.White, TextAlignment = TextAlignment.Center, HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center,
-                        VerticalAlignment = surface.Scrim == ArtScrim.FullFace ? global::Avalonia.Layout.VerticalAlignment.Top : global::Avalonia.Layout.VerticalAlignment.Bottom, IsHitTestVisible = false });
-                }
-                if (surface.FluidWidth) holder.Children.Add(new Rectangle { Margin = new Thickness(0, height * .15), Stroke = Brush.Parse("#E8D8B0"), StrokeThickness = 1, StrokeDashArray = new global::Avalonia.Collections.AvaloniaList<double> { 4, 3 }, IsHitTestVisible = false });
-                holder.Children.Add(new Border { CornerRadius = new CornerRadius(surface.CornerRadius), BorderBrush = Brush.Parse("#505070"), BorderThickness = new Thickness(1), IsHitTestVisible = false });
-                card.Children.Add(holder);
-                if (surface.FluidWidth) card.Children.Add(new TextBlock { Text = Loc.Get("mod_art_frame_fluid"), TextWrapping = TextWrapping.Wrap, FontSize = 10 });
-                var readout = new TextBlock { FontSize = 10 };
-                card.Children.Add(readout);
-                void Refresh()
-                {
-                    var box = ModArtFramingRegistry.ToViewbox(framing, aspect, surface.AspectRatio);
-                    brush.SourceRect = new RelativeRect(box.X, box.Y, box.Width, box.Height, RelativeUnit.Relative);
-                    readout.Text = framing.IsDefault ? Loc.Get("mod_art_frame_auto") : Loc.GetF("mod_art_frame_values",
-                        framing.CenterX.ToString("0.###", CultureInfo.InvariantCulture), framing.CenterY.ToString("0.###", CultureInfo.InvariantCulture),
-                        framing.Zoom.ToString("0.##", CultureInfo.InvariantCulture));
-                }
-                void Reset() { framing.CenterX = .5; framing.CenterY = .5; framing.Zoom = 1; Refresh(); }
-                resets.Add(Reset);
-                var reset = new Button { Content = Loc.Get("mod_art_frame_reset") };
-                reset.Click += (_, _) => Reset();
-                card.Children.Add(reset);
-                Point? start = null; double x = .5, y = .5;
-                holder.PointerPressed += (_, e) =>
-                {
-                    if (!e.GetCurrentPoint(holder).Properties.IsLeftButtonPressed) return;
-                    if (e.ClickCount >= 2) { Reset(); start = null; e.Pointer.Capture(null); }
-                    else { start = e.GetPosition(holder); x = framing.CenterX; y = framing.CenterY; e.Pointer.Capture(holder); }
-                    e.Handled = true;
-                };
-                holder.PointerMoved += (_, e) =>
-                {
-                    if (start == null) return;
-                    var p = e.GetPosition(holder);
-                    PanFraming(framing, aspect, surface.AspectRatio, x, y, (p.X - start.Value.X) / width, (p.Y - start.Value.Y) / height);
-                    Refresh();
-                };
-                holder.PointerReleased += (_, e) => { start = null; e.Pointer.Capture(null); };
-                holder.PointerCaptureLost += (_, _) => start = null;
-                holder.PointerWheelChanged += (_, e) => { if (e.Delta.Y == 0) return; ZoomFraming(framing, aspect, surface.AspectRatio, e.Delta.Y > 0); Refresh(); e.Handled = true; };
-                Refresh();
-                cards.Children.Add(card);
-            }
+                Text = $"Framing {System.IO.Path.GetFileName(slot)}",
+                Foreground = Brush.Parse("#FF69B4"),
+                FontSize = 16,
+                FontWeight = FontWeight.Bold,
+                Margin = new Thickness(0, 0, 0, 8),
+            });
+
+            // WPF :222-231: the single-surface blurb only promises exactness for a fixed-size surface.
+            var blurb = surfaces.Count > 1
+                ? $"This one file paints {surfaces.Count} differently-shaped surfaces, so each gets its own crop. " +
+                  "Frame them one at a time -- what you choose here is stored per surface, which is why you do " +
+                  "not have to pre-crop the PNG and lose your original."
+                : surfaces.Count == 1 && surfaces[0].FluidWidth
+                    ? "This is a mock of the real surface, with the same darkening the app lays over the art. Its " +
+                      "height is fixed but its width follows the window, so the shape here is representative rather " +
+                      "than exact -- see the note under the preview."
+                    : "This is a mock of the real surface, at its real shape, with the same darkening the app lays " +
+                      "over the art. What you see is what ships.";
+            body.Children.Add(new TextBlock
+            {
+                Text = blurb + "\n\n" + Loc.Get("mod_art_frame_help"),
+                Foreground = Brush.Parse("#909090"),
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                LineHeight = 18,
+                MaxWidth = 780,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 0, 0, 14),
+            });
+
+            var cards = new WrapPanel { MaxWidth = 840, HorizontalAlignment = HorizontalAlignment.Left };
+            var caption = FramingCaptionFor(slot);
+            foreach (var surface in surfaces)
+                cards.Children.Add(BuildFramingCard(surface, bitmap, aspect, working[surface.Id], caption, resets));
             body.Children.Add(cards);
-            var row = new StackPanel { Orientation = global::Avalonia.Layout.Orientation.Horizontal, Spacing = 8, HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Right };
-            var resetAll = new Button { Content = Loc.Get("mod_art_frame_reset_all") };
-            var cancel = new Button { Content = Loc.Get("btn_cancel") };
-            var ok = new Button { Content = Loc.Get("btn_ok") };
-            row.Children.Add(resetAll); row.Children.Add(cancel); row.Children.Add(ok); body.Children.Add(row);
-            var dialog = new Window { Title = Loc.Get("mod_art_frame_title"), Width = 850, Height = 700, WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Content = new ScrollViewer { Content = body } };
+
+            body.Children.Add(new TextBlock
+            {
+                Text = $"Source image: {bitmap.PixelSize.Width}x{bitmap.PixelSize.Height} " +
+                       $"({aspect.ToString("0.00", CultureInfo.InvariantCulture)}:1). " +
+                       "The numbers under each preview are what lands in mod.json under artFraming, " +
+                       "if you ever want to nudge them by hand.",
+                Foreground = Brush.Parse("#707080"),
+                FontSize = 11,
+                TextWrapping = TextWrapping.Wrap,
+                MaxWidth = 780,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 14, 0, 0),
+            });
+
+            var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+            var resetAll = CreateFramingDialogButton(Loc.Get("mod_art_frame_reset_all"), accent: false);
+            var cancel = CreateFramingDialogButton(Loc.Get("btn_cancel"), accent: false);
+            var ok = CreateFramingDialogButton("Done", accent: true);
+            row.Children.Add(resetAll); row.Children.Add(cancel); row.Children.Add(ok);
+            body.Children.Add(row);
+
+            // WPF :276-293: sized to its content up to 920 x 840, not resizable, kept out of the taskbar.
+            var dialog = new Window
+            {
+                Title = Loc.Get("mod_art_frame_title"),
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Background = Brush.Parse("#1A1A2E"),
+                SizeToContent = SizeToContent.WidthAndHeight,
+                CanResize = false,
+                ShowInTaskbar = false,
+                MaxWidth = 920,
+                MaxHeight = 840,
+                Content = new ScrollViewer
+                {
+                    Content = body,
+                    VerticalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                    HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                },
+            };
             resetAll.Click += (_, _) => { foreach (var reset in resets) reset(); };
             cancel.Click += (_, _) => dialog.Close(false);
             ok.Click += (_, _) => dialog.Close(true);
             return dialog;
+        }
+
+        // WPF ArtFraming.cs:334-527: the mock, its scrim and caption, the fluid band and note, the readout, and
+        // drag / wheel / double-click. There is no per-card Reset button on WPF: double-click resets a card.
+        private Control BuildFramingCard(ArtSurface surface, Bitmap bitmap, double sourceAspect,
+                                         ModArtFraming framing, string caption, List<Action> resets)
+        {
+            var width = Math.Min(FramePreviewMaxWidth, FramePreviewMaxHeight * surface.AspectRatio);
+            var height = width / surface.AspectRatio;
+            if (height > FramePreviewMaxHeight)
+            {
+                height = FramePreviewMaxHeight;
+                width = height * surface.AspectRatio;
+            }
+
+            var card = new StackPanel { Margin = new Thickness(0, 0, 14, 14), Tag = surface.Id };
+            card.Children.Add(new TextBlock
+            {
+                Text = Loc.Get("mod_art_frame_surface_" + surface.Id),
+                Foreground = Brush.Parse("#FFB6C1"),
+                FontSize = 12,
+                FontWeight = FontWeight.SemiBold,
+                Margin = new Thickness(0, 0, 0, 4),
+            });
+
+            var brush = new ImageBrush(bitmap) { Stretch = Stretch.Fill };
+            var holder = new Grid
+            {
+                Width = width,
+                Height = height,
+                Cursor = new Cursor(StandardCursorType.SizeAll),
+                Background = Brushes.Transparent,   // hit-testable, so the drag lives on the holder
+                ClipToBounds = true,
+            };
+            holder.Children.Add(new Border { Background = brush, CornerRadius = new CornerRadius(surface.CornerRadius), IsHitTestVisible = false });
+            if (surface.Scrim != ArtScrim.None)
+            {
+                holder.Children.Add(new Border { Background = FramingScrim(surface.Scrim), CornerRadius = new CornerRadius(surface.CornerRadius), IsHitTestVisible = false });
+                holder.Children.Add(BuildScrimCaption(surface, caption, height));
+            }
+            // Under the outline, over the scrim (WPF :398-401).
+            if (surface.FluidWidth) holder.Children.Add(BuildFluidTrimBand(height));
+            holder.Children.Add(new Border { CornerRadius = new CornerRadius(surface.CornerRadius), BorderBrush = Brush.Parse("#505070"), BorderThickness = new Thickness(1), IsHitTestVisible = false });
+            card.Children.Add(holder);
+
+            if (surface.FluidWidth)
+            {
+                card.Children.Add(new TextBlock
+                {
+                    Text = Loc.Get("mod_art_frame_fluid"),
+                    Foreground = Brush.Parse("#C8B08A"),
+                    FontSize = 10,
+                    LineHeight = 14,
+                    Margin = new Thickness(0, 4, 0, 0),
+                    MaxWidth = width + 20,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    TextWrapping = TextWrapping.Wrap,
+                });
+            }
+
+            var readout = new TextBlock
+            {
+                Foreground = Brush.Parse("#808090"),
+                FontSize = 10,
+                Margin = new Thickness(0, 4, 0, 0),
+                MaxWidth = width + 20,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            card.Children.Add(readout);
+
+            void Refresh()
+            {
+                var box = ModArtFramingRegistry.ToViewbox(framing, sourceAspect, surface.AspectRatio);
+                brush.SourceRect = new RelativeRect(box.X, box.Y, box.Width, box.Height, RelativeUnit.Relative);
+                readout.Text = framing.IsDefault ? Loc.Get("mod_art_frame_auto") : Loc.GetF("mod_art_frame_values",
+                    framing.CenterX.ToString("0.###", CultureInfo.InvariantCulture), framing.CenterY.ToString("0.###", CultureInfo.InvariantCulture),
+                    framing.Zoom.ToString("0.##", CultureInfo.InvariantCulture));
+            }
+            void Reset() { framing.CenterX = .5; framing.CenterY = .5; framing.Zoom = 1; Refresh(); }
+            resets.Add(Reset);
+
+            Point? start = null; double x = .5, y = .5;
+            holder.PointerPressed += (_, e) =>
+            {
+                if (!e.GetCurrentPoint(holder).Properties.IsLeftButtonPressed) return;
+                if (e.ClickCount >= 2) { Reset(); start = null; e.Pointer.Capture(null); }
+                else { start = e.GetPosition(holder); x = framing.CenterX; y = framing.CenterY; e.Pointer.Capture(holder); }
+                e.Handled = true;
+            };
+            holder.PointerMoved += (_, e) =>
+            {
+                if (start == null) return;
+                var p = e.GetPosition(holder);
+                PanFraming(framing, sourceAspect, surface.AspectRatio, x, y, (p.X - start.Value.X) / width, (p.Y - start.Value.Y) / height);
+                Refresh();
+            };
+            holder.PointerReleased += (_, e) => { start = null; e.Pointer.Capture(null); };
+            holder.PointerCaptureLost += (_, _) => start = null;
+            holder.PointerWheelChanged += (_, e) => { if (e.Delta.Y == 0) return; ZoomFraming(framing, sourceAspect, surface.AspectRatio, e.Delta.Y > 0); Refresh(); e.Handled = true; };
+            Refresh();
+            return card;
+        }
+
+        // WPF ArtFraming.cs:535-577: the foot caption, or (full-face scrim) the top caption over a stepper stand-in.
+        internal static Control BuildScrimCaption(ArtSurface surface, string caption, double height)
+        {
+            var fontSize = Math.Max(9, Math.Min(13, height / 9));
+            var text = new TextBlock
+            {
+                Text = caption,
+                Foreground = Brushes.White,
+                FontSize = fontSize,
+                FontWeight = FontWeight.SemiBold,
+                TextAlignment = TextAlignment.Center,
+                TextWrapping = TextWrapping.Wrap,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                IsHitTestVisible = false,
+            };
+            if (surface.Scrim != ArtScrim.FullFace)
+            {
+                text.VerticalAlignment = VerticalAlignment.Bottom;
+                text.HorizontalAlignment = HorizontalAlignment.Center;
+                text.Margin = new Thickness(4, 0, 4, 3);
+                return text;
+            }
+            return new StackPanel
+            {
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(3, 2, 3, 3),
+                IsHitTestVisible = false,
+                Children =
+                {
+                    text,
+                    new TextBlock
+                    {
+                        Text = "−   15m   +",
+                        Foreground = Brushes.White,
+                        FontSize = Math.Max(8, fontSize - 2),
+                        TextAlignment = TextAlignment.Center,
+                        Margin = new Thickness(0, 4, 0, 0),
+                        IsHitTestVisible = false,
+                    },
+                },
+            };
+        }
+
+        // WPF ArtFraming.cs:599-613: the dashed safe band, inset top and bottom by a rounded 15 % of the height.
+        internal static Control BuildFluidTrimBand(double height)
+        {
+            var inset = Math.Round(height * FluidTrimFraction);
+            return new Rectangle
+            {
+                Margin = new Thickness(0, inset, 0, inset),
+                Stroke = new SolidColorBrush(Color.FromArgb(150, 0xE8, 0xD8, 0xB0)),
+                StrokeThickness = 1,
+                StrokeDashArray = new global::Avalonia.Collections.AvaloniaList<double> { 4, 3 },
+                IsHitTestVisible = false,
+            };
+        }
+
+        // WPF ArtFraming.cs:615-630: an unstyled button (stock Aero2 template), pink for Done.
+        private Button CreateFramingDialogButton(string text, bool accent) => new()
+        {
+            Theme = Aero2ButtonTheme,
+            Content = text,
+            MinWidth = 84,
+            Padding = new Thickness(12, 5, 12, 5),
+            Margin = new Thickness(8, 0, 0, 0),
+            FontSize = 12,
+            Cursor = new Cursor(StandardCursorType.Hand),
+            BorderThickness = new Thickness(1),
+            BorderBrush = Brush.Parse(accent ? "#FF69B4" : "#505070"),
+            Background = Brush.Parse(accent ? "#FF1493" : "#252542"),
+            Foreground = Brushes.White,
+        };
+
+        // WPF ArtFraming.cs:637-646: the slot's display name without its pixel hint, else the file name.
+        private string FramingCaptionFor(string slot)
+        {
+            var name = _imageNames.TryGetValue(slot, out var n) && !string.IsNullOrWhiteSpace(n)
+                ? n
+                : System.IO.Path.GetFileNameWithoutExtension(slot);
+            var paren = name.IndexOf(" (", StringComparison.Ordinal);
+            if (paren > 0) name = name[..paren];
+            return name.Trim();
         }
 
         // Working copies keep pointer edits isolated until the dialog is accepted.

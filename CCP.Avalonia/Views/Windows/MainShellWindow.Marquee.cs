@@ -24,8 +24,9 @@
 // RelocaliseBannerSlot re-runs UpdateBannerWelcomeMessage on LocalizationManager.LanguageChanged,
 // which is what actually keeps it honest; a live announcement keeps the slot and its text instead.
 //
-// STILL BLOCKED, each naming what it needs rather than guessing at "when X moves to Core":
-//   ShowOgWelcomePopup: needs the achievements host. Upgrade notes are wired in
+// NOT PORTED ON PURPOSE:
+//   ShowOgWelcomePopup: WPF 7.4.5 never calls it (MainWindow.Marquee.cs:162 is its only mention, and nothing reads
+//     LoginDialog's ShouldShowOgWelcome), so no WPF player sees it. Upgrade notes are wired in
 //     MainShellWindow.UpgradeIntro.cs; automatic season recap is retired (WPF Marquee.cs:271).
 //   (RefreshMarqueeFromSettings / CheckServerUpdateBanner are PORTED: MainShellWindow.ServerBanners.cs over Core
 //     V2AuthService, as CheckServerAnnouncement is in MainShellWindow.Announcement.cs.)
@@ -213,7 +214,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
 
             // WPF MainWindow.Marquee.cs:135-154 uses this shared name rule and copy.
-            // AccountSeed.RestoreSession:91-104: a stored id alone is not a session on this head.
+            // AccountSeed.RestoreSession: a stored id alone is not a session on this head (decisions row
+            // 2026-12-10 "Home header banner"), so the signed-in line asks IsLoggedIn, not the stored id.
             var displayName = Services.NeedsDisplayNameRule.FirstName(s.UserDisplayName,
                 Platform.AccountSeed.Patreon?.DisplayName, Platform.AccountSeed.Discord?.DisplayName);
             secondary.Text = displayName is not null

@@ -25,9 +25,10 @@ namespace ConditioningControlPanel.Avalonia.Controls.Super;
 /// <summary>
 /// The gold V2 box at the foot of a feature page, ported from WPF Controls/SuperBox.cs. The BASIC
 /// sign (free accounts), the star (the only control since WPF folded the three-way pick away at
-/// :226), the effect's name with its v2 tag and help, one plain line, the weekly try corner, then
-/// <see cref="Body"/>. LIT when <see cref="SuperAccess.IsUnlocked"/>, DIM otherwise (WPF Paint :319).
-/// Not ported: the sign's ambient sheen (WPF :340-388) and the folded picker.
+/// :226), the effect's name with its v2 tag and help, one plain line, the weekly try corner, the labelled
+/// "Use new version (V2)" switch row (WPF :228-239), then <see cref="Body"/>. LIT when <see cref="SuperAccess.IsUnlocked"/>, DIM otherwise (WPF Paint :319).
+/// The sign's rare sheen (WPF :119-122, :388-435) is here too, as an ambient loop. The three-way SuperModePicker is not carried: WPF keeps it in the tree
+/// collapsed (owner take two, 2026-11-15, WPF SuperBox.cs:86,249-251), so no WPF player sees it.
 /// </summary>
 public sealed class SuperBox : Border
 {
@@ -65,6 +66,13 @@ public sealed class SuperBox : Border
     private readonly IconGlyph _starGlyph = new() { Kind = IconKind.Star, Variant = IconVariant.Filled, Size = 24 };
     private static readonly IBrush StarOn = new ImmutableSolidColorBrush(Gold);
     private static readonly IBrush StarOff = new ImmutableSolidColorBrush(Color.FromArgb(0x59, 0xFF, 0xFF, 0xFF));
+    // WPF :101-107: the plain, labelled on/off for the V2 (ccp-bugs #1635: testers read the star as
+    // "expand"). Same state as the star and the dashboard corner.
+    private readonly CheckBox _v2Toggle = new() { VerticalAlignment = VerticalAlignment.Center, Cursor = new Cursor(StandardCursorType.Hand) };
+    private readonly TextBlock _v2ToggleLabel = new() { FontSize = 13, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _v2ToggleLine = new() { FontSize = 11.5, Opacity = 0.7, Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 0) };
+    private readonly Grid _v2Row = new() { MinHeight = 36, Margin = new Thickness(0, 2, 0, 2), ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+    private bool _syncingToggle;
     private readonly StackPanel _corner = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
     private readonly ContentPresenter _body = new();
     private readonly Arc _ringArc = new()
@@ -74,8 +82,15 @@ public sealed class SuperBox : Border
     };
     private readonly TextBlock _ringText = new() { FontSize = 8.5, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Mint), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly Grid _ring = new() { Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center };
-    private DispatcherTimer? _ringTimer;
+    // WPF :566 repaints the ring every 120 ms; here on the shared beat, which parks while the box is hidden.
+    private global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop? _ringBeat;
     private bool _painted;
+    // The supporter sign's rare sheen (WPF :119-122): a warm band masked by the sign itself.
+    private readonly TierBadge _sign = new() { Tier = 1, MaxWidthOverride = 64, HorizontalAlignment = HorizontalAlignment.Right };
+    private readonly LinearGradientBrush _sheenBand;
+    private readonly Rectangle _sheen = new() { IsHitTestVisible = false, Opacity = 0, IsVisible = false };
+    private DispatcherTimer? _sheenTimer;
+    private global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop? _sheenBeat;
 
     public SuperBox()
     {
@@ -93,7 +108,21 @@ public sealed class SuperBox : Border
             Margin = new Thickness(8, 0, 0, 0), IsHitTestVisible = false,
             Child = new TextBlock { Text = Loc.Get("badge_v2"), FontSize = 9, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xE0, 0x8A)) },
         };
-        _signHost.Child = new TierBadge { Tier = 1, MaxWidthOverride = 64, HorizontalAlignment = HorizontalAlignment.Right };
+        var cream = Color.FromRgb(0xFF, 0xF6, 0xE0);
+        _sheenBand = new LinearGradientBrush
+        {
+            // WPF moves the band with a RelativeTransform; here the relative end points carry the same shift.
+            StartPoint = new RelativePoint(-1, 0.2, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 0.8, RelativeUnit.Relative),
+            GradientStops =
+            {
+                new GradientStop(Color.FromArgb(0, cream.R, cream.G, cream.B), 0.38),
+                new GradientStop(cream, 0.5),
+                new GradientStop(Color.FromArgb(0, cream.R, cream.G, cream.B), 0.62),
+            },
+        };
+        _sheen.Fill = _sheenBand;
+        _sheen.OpacityMask = new VisualBrush(_sign) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top };
+        _signHost.Child = new Grid { HorizontalAlignment = HorizontalAlignment.Right, Children = { _sign, _sheen } };
         _head.Children.Add(_signHost);
 
         _star = new Button
@@ -120,7 +149,15 @@ public sealed class SuperBox : Border
         row.Children.Add(text);
         row.Children.Add(_corner);
 
-        var root = new StackPanel { Margin = new Thickness(16, 4, 16, 6), Children = { _head, row, _baseOff, _body } };
+        // The labelled switch row, laid out like the page's own option rows: words left, toggle right (WPF :228-239).
+        if (Application.Current?.TryFindResource("ToggleStyle", out var toggleTheme) == true && toggleTheme is ControlTheme tt) _v2Toggle.Theme = tt;
+        _v2Toggle.Click += (_, _) => OnToggleClicked();
+        var toggleText = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), Children = { _v2ToggleLabel, _v2ToggleLine } };
+        Grid.SetColumn(_v2Toggle, 1);
+        _v2Row.Children.Add(toggleText);
+        _v2Row.Children.Add(_v2Toggle);
+
+        var root = new StackPanel { Margin = new Thickness(16, 4, 16, 6), Children = { _head, row, _v2Row, _baseOff, _body } };
         Child = new Grid { Children = { _stripe, root } };
 
         Loaded += (_, _) =>
@@ -129,13 +166,17 @@ public sealed class SuperBox : Border
             SuperAccess.HookBaseEvents();
             SuperAccess.Changed += OnAccessChanged;
             SuperPreview.StateChanged += OnPreviewChanged;
+            AmbientFxCanvas.Env.MotionGateChanged += OnMotionGate;
             Refresh();
+            ArmSheen();
         };
         Unloaded += (_, _) =>
         {
             SuperAccess.Changed -= OnAccessChanged;
             SuperPreview.StateChanged -= OnPreviewChanged;
+            AmbientFxCanvas.Env.MotionGateChanged -= OnMotionGate;
             StopRing();
+            StopSheen();
         };
 
         OnBodyChanged(null);
@@ -148,9 +189,18 @@ public sealed class SuperBox : Border
     /// the cards on the flash windows (Views/Overlays/FlashOverlay.Deck); InnerBloom (Froth): the ambient bubbles (Views/Overlays/BubbleOverlay);
     /// Vortex: the Whirlpool on the spiral windows (Views/Overlays/WhirlpoolOverlay); Scrawl: the stamps under the bouncing words
     /// (Views/Overlays/BouncingTextOverlay.Scrawl); LightsDown: the dim in and around the mandatory video windows
-    /// (Views/Overlays/LightsDownOverlay). Undertow stays out until a Brain Drain blur host lands
-    /// (Views/Overlays/UndertowOverlay: the lens is a hole in that blur, and this head has none yet).</summary>
-    internal static readonly HashSet<SuperEffect> HostedOnThisHead = new() { SuperEffect.Creep, SuperEffect.Afterglow, SuperEffect.FlickerDeck, SuperEffect.InnerBloom, SuperEffect.Vortex, SuperEffect.Scrawl, SuperEffect.LightsDown };
+    /// (Views/Overlays/LightsDownOverlay); Undertow: the lens in the Brain Drain blur (Views/Overlays/BrainDrainOverlay +
+    /// UndertowOverlay), only where that blur carries desktop frames (Windows, and Linux with a frame source from
+    /// Views/Overlays/DesktopFrames). A Linux desktop with no frame source falls back to KWin's own blur with nothing to
+    /// cut a lens in, so Undertow keeps the "coming soon" star there.</summary>
+    internal static readonly HashSet<SuperEffect> HostedOnThisHead = Hosted();
+
+    private static HashSet<SuperEffect> Hosted()
+    {
+        var set = new HashSet<SuperEffect> { SuperEffect.Creep, SuperEffect.Afterglow, SuperEffect.FlickerDeck, SuperEffect.InnerBloom, SuperEffect.Vortex, SuperEffect.Scrawl, SuperEffect.LightsDown };
+        if (global::ConditioningControlPanel.Avalonia.Views.Overlays.UndertowOverlay.HostedHere) set.Add(SuperEffect.Undertow);
+        return set;
+    }
 
     /// <summary>True when the star draws on: hosted, unlocked and switched on.</summary>
     public bool StarLit { get; private set; }
@@ -159,6 +209,9 @@ public sealed class SuperBox : Border
     public bool IsLit { get; private set; }
 
     internal Button Star => _star;
+
+    /// <summary>The star as drawn now: Filled when on, Regular (the outline) when off (tests).</summary>
+    internal IconVariant StarVariant => _starGlyph.Variant;
     internal Panel Corner => _corner;
     internal string? RingText => _corner.Children.Contains(_ring) ? _ringText.Text : null;
 
@@ -169,6 +222,31 @@ public sealed class SuperBox : Border
         if (!SuperDoor.Press(Kind)) Shake(_signHost);
         Refresh();
     }
+
+    /// <summary>WPF :308: the labelled toggle was clicked, same rule as the star. A free account gets the
+    /// refusal and the toggle springs back.</summary>
+    internal void OnToggleClicked()
+    {
+        if (_syncingToggle) return;
+        OnStarPressed();
+        SyncToggle();
+    }
+
+    private void SyncToggle()
+    {
+        _syncingToggle = true;
+        try { _v2Toggle.IsChecked = StarLit; }
+        finally { _syncingToggle = false; }
+    }
+
+    /// <summary>The labelled "Use new version (V2)" toggle (tests and hosts).</summary>
+    public CheckBox V2Toggle => _v2Toggle;
+
+    /// <summary>The line under the toggle's label: what the switch does now (tests).</summary>
+    internal string? V2ToggleLine => _v2ToggleLine.Text;
+
+    /// <summary>The toggle label's opacity: dimmed for an account the V2 is locked to (tests).</summary>
+    internal double V2ToggleLabelOpacity => _v2ToggleLabel.Opacity;
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
@@ -181,6 +259,9 @@ public sealed class SuperBox : Border
     {
         _body.Content = body;
         _body.IsVisible = body != null;
+        // Hand the body to the logical tree now, not at the first measure: page sweeps that walk logical
+        // descendants (the session lock's SessionLock.Owned dials, the v2 motion picker) reach it unmeasured.
+        _body.UpdateChild();
     }
 
     private void OnAccessChanged(SuperEffect e) { if (e == Kind) Ui(Refresh); }
@@ -190,6 +271,73 @@ public sealed class SuperBox : Border
     {
         if (Dispatcher.UIThread.CheckAccess()) a();
         else Dispatcher.UIThread.Post(a);
+    }
+
+    /// <summary>True while a sheen sweep shows (tests).</summary>
+    internal bool SheenShowing => _sheen.IsVisible;
+
+    /// <summary>The sheen's opacity right now (tests).</summary>
+    internal double SheenOpacity => _sheen.Opacity;
+
+    /// <summary>WPF ArmSheen: the next sheen across the supporter sign, 8-13 s out, phased per box.</summary>
+    private void ArmSheen()
+    {
+        if (_sheenTimer == null)
+        {
+            _sheenTimer = new DispatcherTimer(DispatcherPriority.Background);
+            _sheenTimer.Tick += (_, _) => { ArmSheen(); TryPlaySheen(); };
+        }
+        _sheenTimer.Stop();
+        _sheenTimer.Interval = TimeSpan.FromSeconds(SuperChromeJuice.SheenDelay(Random.Shared.NextDouble()));
+        _sheenTimer.Start();
+    }
+
+    /// <summary>The sheen is ambient (WPF OnSheenTick): only while ambient loops run, so it stands down while
+    /// the show or a Lockdown runs and is still under Reduced or Off motion. True when a sweep started.</summary>
+    internal bool TryPlaySheen()
+    {
+        if (!IsEffectivelyVisible || !_sign.IsEffectivelyVisible || _sign.Bounds.Width <= 0 || _sign.Bounds.Height <= 0) return false;
+        if (!SuperChromeJuice.SheenAllowed(AmbientFxCanvas.Env.AllowAmbientLoops, AmbientFxCanvas.Env.Level)) return false;
+        _sheen.IsVisible = true;   // shown only for the sweep, so the sign-masked brush never renders the rest of the time
+        StepSheen(0);
+        // A finite 900 ms act: it finishes while the window is unfocused, and a hide or minimise ends it.
+        _sheenBeat ??= new global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop(_sheen, StepSheen, pauseWhenInactive: false) { OnParked = StopSweep };
+        _sheenBeat.Stop();
+        _sheenBeat.Start();
+        return true;
+    }
+
+    /// <summary>One frame of the 900 ms sweep (WPF PlaySheen): the band eases across with a sine in-out, and its
+    /// opacity rises to the peak by 30 %, holds to 70 % and falls back to nothing.</summary>
+    internal void StepSheen(double seconds)
+    {
+        double t = Math.Clamp(seconds / TimeSpan.FromMilliseconds(SuperChromeJuice.SheenMs).TotalSeconds, 0, 1);
+        if (t >= 1) { StopSweep(); return; }
+        double from = SuperChromeJuice.SheenOffset(0) - 0.5, to = SuperChromeJuice.SheenOffset(1) - 0.5;
+        double shift = from + (to - from) * (1 - Math.Cos(Math.PI * t)) / 2;
+        _sheenBand.StartPoint = new RelativePoint(shift, 0.2, RelativeUnit.Relative);
+        _sheenBand.EndPoint = new RelativePoint(1 + shift, 0.8, RelativeUnit.Relative);
+        double peak = SuperChromeJuice.SheenPeak;
+        _sheen.Opacity = t < 0.3 ? peak * t / 0.3 : t <= 0.7 ? peak : peak * (1 - t) / 0.3;
+    }
+
+    private void StopSweep()
+    {
+        _sheenBeat?.Stop();
+        _sheen.Opacity = 0;
+        _sheen.IsVisible = false;
+    }
+
+    private void StopSheen()
+    {
+        _sheenTimer?.Stop();
+        StopSweep();
+    }
+
+    /// <summary>The show started, a Lockdown began or motion went down: a sweep in flight ends now.</summary>
+    private void OnMotionGate()
+    {
+        if (!SuperChromeJuice.SheenAllowed(AmbientFxCanvas.Env.AllowAmbientLoops, AmbientFxCanvas.Env.Level)) StopSweep();
     }
 
     /// <summary>LIT or DIM (WPF :319). A real change on a shown box eases (SuperChromeJuice.ChangeMs); the
@@ -270,11 +418,21 @@ public sealed class SuperBox : Border
         bool hosted = HostedOnThisHead.Contains(effect);
 
         Paint(lit: unlocked);
-        StarLit = hosted && unlocked && SuperAccess.IsSwitchedOn(effect);
+        // IsShownOn (WPF :457): a V2 blocked by another setting (the Deck with Click off) reads off.
+        StarLit = hosted && unlocked && SuperAccess.IsShownOn(effect);
         _star.IsEnabled = hosted;
-        ToolTip.SetTip(_star, hosted ? null : Loc.Get("label_coming_soon"));
+        // WPF :458-461: the states differ in shape, not only colour (filled on, the same vector's outline
+        // off, ccp-bugs #1635), and the star's tip says what the switch does now.
+        ToolTip.SetTip(_star, hosted ? Loc.Get(StarLit ? "super_v2_toggle_on" : "super_v2_toggle_off") : Loc.Get("label_coming_soon"));
+        _starGlyph.Variant = StarLit ? IconVariant.Filled : IconVariant.Regular;
         _starGlyph.Foreground = StarLit ? StarOn : StarOff;
         AutomationProperties.SetName(_star, name);
+        _v2ToggleLabel.Text = Loc.Get("super_v2_toggle");
+        _v2ToggleLine.Text = Loc.Get(StarLit ? "super_v2_toggle_on" : "super_v2_toggle_off");
+        _v2ToggleLabel.Opacity = unlocked ? 1.0 : DimOpacity;
+        _v2Toggle.IsEnabled = hosted;   // as the star: an effect with no lane on this head cannot be switched
+        AutomationProperties.SetName(_v2Toggle, _v2ToggleLabel.Text);
+        SyncToggle();
         _head.IsVisible = !paid;
         _baseOff.Text = Loc.Get("super_base_off");
         _baseOff.IsVisible = !baseOn && (trying || (unlocked && SuperAccess.IsSwitchedOn(effect)));
@@ -336,16 +494,16 @@ public sealed class SuperBox : Border
     private void StartRing()
     {
         UpdateRing();
-        _ringTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
-        _ringTimer.Tick += (_, _) => UpdateRing();
-        _ringTimer.Start();
+        // The try counts down unfocused too (WPF's timer never paused), so it keeps ticking when inactive.
+        _ringBeat ??= new global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop(this, _ => UpdateRing(), TimeSpan.FromMilliseconds(120), pauseWhenInactive: false);
+        _ringBeat.Stop();
+        _ringBeat.Start();
     }
 
-    private void StopRing()
-    {
-        _ringTimer?.Stop();
-        _ringTimer = null;
-    }
+    private void StopRing() => _ringBeat?.Stop();
+
+    /// <summary>The ring's beat (tests).</summary>
+    internal global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop? RingBeat => _ringBeat;
 
     /// <summary>The ring empties as the try runs out (WPF :523).</summary>
     private void UpdateRing()

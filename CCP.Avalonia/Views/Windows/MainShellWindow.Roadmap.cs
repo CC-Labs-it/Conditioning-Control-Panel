@@ -44,6 +44,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private static RoadmapService CreateRoadmap()
         {
             var roadmap = new RoadmapService();
+            // WPF BarkService.cs:824-832 wires App.Roadmap at startup; this head builds the service on
+            // first use, so the bark hooks on here, before the step popup's own handler (as WPF's order).
+            Platform.BarkHead.AttachRoadmap(roadmap);
             roadmap.StepCompleted += OnRoadmapStepCompleted;
             return roadmap;
         }
@@ -59,17 +62,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     // WPF :459 SystemSounds.Exclamation; no stock sound on Linux, so the quest chime.
                     App.PlayExclamationChime("roadmap-step");
 
+                    // WPF :468-487 MessageBox.Show with no owner: shown whether or not the panel is on screen. A hidden
+                    // or absent shell is swapped for any visible window, else the box opens ownerless (ShowDialogSafe).
                     var owner = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
-                    if (owner is not { IsVisible: true }) return;
                     if (e.UnlockedNewTrack)
-                        await MessageDialog.ShowAsync(owner, "Track Unlocked!",
+                        await MessageDialog.ShowAsync(owner!, "Track Unlocked!",
                             "Congratulations! You've unlocked a new track!\n\n" +
-                            "Check the track tabs to continue your transformation.");
+                            "Check the track tabs to continue your transformation.", MessageIcon.Information);
                     if (e.EarnedBadge)
-                        await MessageDialog.ShowAsync(owner, ConditioningControlPanel.Localization.Loc.Get("label_badge_earned"),
+                        await MessageDialog.ShowAsync(owner!, ConditioningControlPanel.Localization.Loc.Get("label_badge_earned"),
                             "🏆 CONGRATULATIONS! 🏆\n\n" +
                             "You have completed the entire Transformation Roadmap!\n\n" +
-                            "You have earned the \"Certified Blowdoll\" badge!");
+                            "You have earned the \"Certified Blowdoll\" badge!", MessageIcon.Information);
                 }
                 catch (Exception ex) { Log.Warning(ex, "Roadmap step popup failed"); }
             });

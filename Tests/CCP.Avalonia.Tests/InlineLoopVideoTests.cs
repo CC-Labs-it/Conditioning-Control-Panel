@@ -89,7 +89,10 @@ public sealed class InlineLoopVideoTests
             // An absolute ClipFile survives Path.Combine(BaseDirectory, "Resources", ...), so the
             // popover's own path resolution is used unchanged. No drawn loop for this section id.
             var content = new HelpContent { SectionId = "InlineLoopVideoTest", Title = "t", WhatItDoes = "w", ClipFile = clip };
-            var button = new Button { Content = "?", Width = 44, Height = 44 };
+            // The button sits at the left edge, as the help ? buttons do on the pages: once the clip decodes, the
+            // card takes its full width (up to 380), and from a button centred in 600 px it no longer fits on the
+            // right, so the overlay positioner slid it over the button and the unpin click landed on the video.
+            var button = new Button { Content = "?", Width = 44, Height = 44, HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left, Margin = new Thickness(24, 0, 0, 0) };
             var host = new Window { Width = 600, Height = 500, Content = button };
             HelpPopover.Attach(button, content);
             host.Show();
@@ -104,6 +107,8 @@ public sealed class InlineLoopVideoTests
                 Click(host, button); // unpin -> close
                 Dispatcher.UIThread.RunJobs();
                 Assert.False(HelpPopover.IsOpen(button));
+                await Task.Delay(400);   // the card fades out over WPF's 150 ms before its window (and the clip) goes
+                Dispatcher.UIThread.RunJobs();
                 Assert.False(video.HasPlayer);
                 Assert.Equal(baseline, InlineLoopVideo.LivePlayers);
             }

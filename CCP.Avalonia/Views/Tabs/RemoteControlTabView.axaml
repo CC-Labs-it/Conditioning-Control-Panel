@@ -27,6 +27,8 @@
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:models="clr-namespace:ConditioningControlPanel.Models;assembly=CCP.Core"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
+             rows:RowHue.TintSliders="True"
              x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.RemoteControlTabView"
              mc:Ignorable="d"
              d:DesignHeight="450" d:DesignWidth="800">
@@ -35,9 +37,9 @@
          Remote Control's hue is signal cyan, the same alpha family the Theme section hues use
          (full / 0x40 border / 0x14 wash). -->
     <UserControl.Styles>
+        <!-- Full strength in PlaceholderForeground is Controls.PlaceholderLook. -->
         <Style Selector="TextBox.emoteCustom /template/ TextBlock#PART_Placeholder">
             <Setter Property="FontStyle" Value="Italic"/>
-            <Setter Property="Opacity" Value="1"/>
         </Style>
     </UserControl.Styles>
 
@@ -111,7 +113,8 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <!-- Root grid: the gate is its LAST sibling so the scrim covers the hero AND the console
              (a free user must not be able to drive the pairing console around the edge of it). -->
-        <Grid Margin="36,28,36,28" MaxWidth="1280" HorizontalAlignment="Center">
+        <Grid Margin="36,28,36,28" MaxWidth="1280" HorizontalAlignment="Center"
+              Grid.IsSharedSizeScope="True" rows:RowHue.Hue="#5ED4E8">
             <StackPanel>
 
                 <!-- ============================ HERO ============================
@@ -327,8 +330,9 @@
                                 <CheckBox x:Name="ChkOptIntoDirectory"
                                           Foreground="{StaticResource TextLightBrush}" FontSize="13.5"
                                           FontWeight="Bold"
-                                          IsCheckedChanged="ChkOptIntoDirectory_Changed">
-                                    <TextBlock Text="{loc:Str chk_optin_directory}" TextWrapping="Wrap"/>
+                                          IsCheckedChanged="ChkOptIntoDirectory_Changed" VerticalContentAlignment="Center">
+                                    <rows:RowLabel Text="{loc:Str chk_optin_directory}" Emblem="Link"
+                                                   IsOn="{Binding #ChkOptIntoDirectory.IsChecked}"/>
                                 </CheckBox>
                                 <TextBlock Foreground="{DynamicResource TextMutedBrush}" FontSize="12"
                                            Text="{loc:Str desc_optin_directory_consent}" TextWrapping="Wrap"
@@ -379,8 +383,9 @@
 
                                     <CheckBox x:Name="ChkRememberOptInDetails"
                                               Foreground="{StaticResource TextLightBrush}" FontSize="12"
-                                              Margin="0,10,0,0">
-                                        <TextBlock Text="{loc:Str chk_remember_optin_details}" TextWrapping="Wrap"/>
+                                              Margin="0,10,0,0" VerticalContentAlignment="Center">
+                                        <rows:RowLabel Text="{loc:Str chk_remember_optin_details}" Emblem="Stay"
+                                                       IsOn="{Binding #ChkRememberOptInDetails.IsChecked}"/>
                                     </CheckBox>
 
                                     <TextBlock x:Name="TxtOptInFeedback"
@@ -413,10 +418,9 @@
                                                Foreground="{StaticResource TabHueBrush}" FontSize="10" FontWeight="Bold"
                                                Margin="0,0,0,8"/>
                                     <StackPanel x:Name="RemoteStatusPanel" Orientation="Horizontal">
-                                        <!-- Fill is written from code on WPF; the placeholder keeps the
-                                             dot from being an invisible 10px hole in the render. -->
+                                        <!-- Fill is written from code only (green or orange with a session),
+                                             as WPF RemoteControlTabView.xaml:397: idle draws a bare 10px gap. -->
                                         <Ellipse x:Name="RemoteStatusDot" Width="10" Height="10"
-                                                 Fill="{DynamicResource TextMutedBrush}"
                                                  Margin="0,0,6,0" VerticalAlignment="Center"/>
                                         <TextBlock x:Name="TxtRemoteStatus"
                                                    Text="{loc:Str label_remote_idle}"
@@ -455,14 +459,6 @@
                                 <TextBlock Text="{loc:Str label_remote_emotes}"
                                            Foreground="{StaticResource TabHueBrush}" FontSize="10" FontWeight="Bold"
                                            Margin="0,0,0,10"/>
-
-                                <Button x:Name="BtnRemoteMore" IsVisible="False" Click="BtnRemoteMore_Click"
-                                        HorizontalAlignment="Left" Margin="0,0,0,10"
-                                        ToolTip.Tip="{loc:Str remote_hud_more_tip}">
-                                    <TextBlock Text="{loc:Str remote_hud_more}"/>
-                                </Button>
-                                <TextBlock x:Name="TxtRemoteMoreStatusTab" Foreground="{DynamicResource TextMutedBrush}"
-                                           FontSize="11" Margin="0,0,0,8"/>
 
                                 <!-- 5 preset slots, seeded in code-behind (App.Settings.Current
                                      .RemoteEmotePresets on WPF). -->
@@ -517,7 +513,7 @@
                                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                     <TextBox Grid.Column="1" x:Name="TxtEmoteCustom" Classes="emoteCustom"
-                                             PlaceholderForeground="#5A5A75"
+                                             PlaceholderForeground="#5A5A75" fx:PlaceholderLook.Left="10"
                                              Watermark="{loc:Str watermark_emote_custom}"
                                              MaxLength="60"
                                              Background="#252542" Foreground="White" CaretBrush="White"
@@ -525,7 +521,7 @@
                                              Padding="10,8" FontSize="14" VerticalContentAlignment="Center"
                                              Margin="12,0,8,0"
                                              KeyDown="TxtEmoteCustom_KeyDown"/>
-                                    <Button Grid.Column="2" x:Name="BtnEmoteCustomSend"
+                                    <Button Theme="{StaticResource Aero2Button}" Grid.Column="2" x:Name="BtnEmoteCustomSend"
                                             Click="BtnEmoteCustomSend_Click"
                                             Background="{DynamicResource PinkBrush}" Foreground="White"
                                             FontWeight="Bold" Padding="16,8"
@@ -540,7 +536,7 @@
 
                                 <!-- Edit popup. Lives in the visual tree (zero-size when IsOpen=false).
                                      Placement target + tag-bound preset set in BtnEmoteEdit_Click. -->
-                                <Popup x:Name="EmoteEditPopup" Placement="Bottom" IsLightDismissEnabled="True">
+                                <fx:FadePopup x:Name="EmoteEditPopup" Placement="Bottom" IsLightDismissEnabled="True" fx:PopupOpenFx.Animation="Fade">
                                     <Border Background="{DynamicResource SurfaceBgBrush}"
                                             BorderBrush="{StaticResource VelvetCardBorderBrush}"
                                             BorderThickness="2" CornerRadius="12"
@@ -567,14 +563,14 @@
                                                      Margin="0,0,0,14"
                                                      TextChanged="TxtEditEmoteText_TextChanged"/>
                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                                <Button x:Name="BtnEditEmoteCancel"
+                                                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnEditEmoteCancel"
                                                         Click="BtnEditEmoteCancel_Click"
                                                         Background="#353550" Foreground="White"
                                                         Padding="12,6" BorderThickness="0"
                                                         Cursor="Hand" Margin="0,0,8,0">
                                                     <TextBlock Text="{loc:Str btn_emote_edit_cancel}"/>
                                                 </Button>
-                                                <Button x:Name="BtnEditEmoteSave"
+                                                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnEditEmoteSave"
                                                         Click="BtnEditEmoteSave_Click"
                                                         Background="{DynamicResource PinkBrush}"
                                                         Foreground="White" FontWeight="Bold"
@@ -585,7 +581,7 @@
                                             </StackPanel>
                                         </StackPanel>
                                     </Border>
-                                </Popup>
+                                </fx:FadePopup>
                             </StackPanel>
                         </Grid>
                     </Border>
@@ -599,11 +595,10 @@
                                     Background="{StaticResource TabHueBrush}"/>
                             <StackPanel Margin="16,8,16,8">
 
-                                <Grid Height="34" Background="Transparent" ColumnDefinitions="*,Auto"
+                                <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ColumnDefinitions="*,Auto"
                                       ToolTip.Tip="{loc:Str desc_remote_stop_on_disconnect}">
-                                    <TextBlock Grid.Column="0" Text="{loc:Str label_remote_stop_on_disconnect}"
-                                               FontSize="13" FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str label_remote_stop_on_disconnect}" Emblem="Safe"
+                                                   IsOn="{Binding #ChkStopEffectsOnRemoteDisconnect.IsChecked}"/>
                                     <CheckBox Grid.Column="1" x:Name="ChkStopEffectsOnRemoteDisconnect"
                                               Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                                               Margin="16,0,0,0"
@@ -612,11 +607,10 @@
 
                                 <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
 
-                                <Grid Height="34" Background="Transparent" ColumnDefinitions="*,Auto"
+                                <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ColumnDefinitions="*,Auto"
                                       ToolTip.Tip="{loc:Str desc_remote_share_avatar}">
-                                    <TextBlock Grid.Column="0" Text="{loc:Str label_remote_share_avatar}"
-                                               FontSize="13" FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str label_remote_share_avatar}" Emblem="Safe"
+                                                   IsOn="{Binding #ChkRemoteShareAvatar.IsChecked}"/>
                                     <CheckBox Grid.Column="1" x:Name="ChkRemoteShareAvatar"
                                               Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                                               Margin="16,0,0,0"
@@ -625,11 +619,10 @@
 
                                 <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
 
-                                <Grid Height="34" Background="Transparent" ColumnDefinitions="*,Auto"
+                                <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ColumnDefinitions="*,Auto"
                                       ToolTip.Tip="{loc:Str desc_remote_share_media_sources}">
-                                    <TextBlock Grid.Column="0" Text="{loc:Str label_remote_share_media_sources}"
-                                               FontSize="13" FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str label_remote_share_media_sources}" Emblem="Safe"
+                                                   IsOn="{Binding #ChkRemoteShareMediaSources.IsChecked}"/>
                                     <CheckBox Grid.Column="1" x:Name="ChkRemoteShareMediaSources"
                                               Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                                               Margin="16,0,0,0"
@@ -640,7 +633,7 @@
                     </Border>
 
                     <!-- Stop session button -->
-                    <Button x:Name="BtnStopRemote" Background="#FF4444"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnStopRemote" Background="#FF4444"
                             Foreground="White" FontWeight="Bold" FontSize="14" Padding="18,10"
                             BorderThickness="0" Cursor="Hand" HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Center"
@@ -697,7 +690,7 @@
                                FontWeight="Bold" Foreground="White" HorizontalAlignment="Center"/>
                     <TextBlock Text="{loc:Str gate_premium_subtitle}" FontSize="14"
                                Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" Margin="0,4,0,12"/>
-                    <Button Click="BtnGateUnlock_Click" Padding="20,8" Background="{DynamicResource FxGlowBrush}"
+                    <Button Theme="{StaticResource Aero2Button}" Click="BtnGateUnlock_Click" Padding="20,8" Background="{DynamicResource FxGlowBrush}"
                             Foreground="White" FontWeight="Bold" Cursor="Hand" BorderThickness="0">
                         <fx:IconLabel Key="gate_unlock_with_patreon"/>
                     </Button>

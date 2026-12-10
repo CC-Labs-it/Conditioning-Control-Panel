@@ -13,8 +13,9 @@
 // through a VlcFrameSink, muted looping video), consent manage/revoke (WebcamTracker.RevokeConsent,
 // the seeded CoreWebcam verb), Quick Recal over the gaze feed, the 16-point calibration
 // (WebcamCalibrationWindow), the help popover, and the status pulse (the page calls
-// SetBlinkTrainerStatusPulse in MainShellWindow.TabFxTakeoverLabStatus.cs). STILL MISSING:
-// ToggleWebcamFromHotkey (global hotkey) and the mix-mode aspect-cache warmup.
+// SetBlinkTrainerStatusPulse in MainShellWindow.TabFxTakeoverLabStatus.cs). The global camera hotkey
+// (ToggleWebcamFromHotkey, its 2 s toasts) is MainShellWindow.CameraHotkey.cs; the mix-mode aspect warm-up is in
+// BlinkTrainerSession.
 // Session GIF/WebP animation, day-log credit and explicit monitor placement are live in
 // BlinkTrainerSession.cs. Shared status chip repaint is live via WebcamStatusPresentation.
 // The loading splash is live in

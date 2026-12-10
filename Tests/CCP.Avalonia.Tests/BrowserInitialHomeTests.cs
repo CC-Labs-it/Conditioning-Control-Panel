@@ -645,6 +645,28 @@ public sealed class BrowserInitialHomeTests
         Assert.Equal(requests + 1, host.NavigationRequests);
     });
 
+    // WPF BrowserLoadingText_Click (MainWindow.Browser.cs:287-290) runs InitializeBrowserAsync, which returns at once
+    // for a running browser: the popped-out prompt only names the ⧉ button, and clicking the prompt does nothing.
+    [Fact]
+    public Task PoppedOutPromptClickLeavesThePopoutAlone() => Run((shell, page, host, mod) =>
+    {
+        shell.BtnPopOutBrowser_Click(page, new global::Avalonia.Interactivity.RoutedEventArgs());
+        Assert.True(shell.IsBrowserPoppedOut);
+        var popout = Assert.IsAssignableFrom<Window>(TopLevel.GetTopLevel(host));
+        Assert.NotSame(shell, popout);
+        Dispatcher.UIThread.RunJobs();
+        int raised = 0;
+        popout.Activated += (_, _) => raised++;
+        var requests = host.NavigationRequests;
+        page.OnBrowserPromptClick();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, raised); // the pop-out was not raised over the panel
+        Assert.True(shell.IsBrowserPoppedOut);
+        Assert.Equal(requests, host.NavigationRequests);
+        popout.Close();
+        Dispatcher.UIThread.RunJobs();
+    });
+
     [Fact]
     public Task FirstPopoutUsesTheModsExactDefaultWithoutASecondNavigation() => Run((shell, page, host, mod) =>
     {
@@ -663,7 +685,7 @@ public sealed class BrowserInitialHomeTests
     });
 
     [Theory]
-    [InlineData("label_click_to_load_browser")]
+    [InlineData("label_click_to_connect_to_0")]
     [InlineData("label_browser_disabled_in_offline_mode")]
     [InlineData("label_browser_popped_out_nclick_to_focus_window")]
     public Task PromptUsesBareCopyAndKeepsItsLanguageBinding(string key) => Run((shell, page, host, mod) =>
@@ -675,14 +697,50 @@ public sealed class BrowserInitialHomeTests
         var prompt = page.FindControl<TextBlock>("BrowserLoadingText")!;
         var loc = LocalizationManager.Instance;
         var language = loc.CurrentLanguage;
+        string Expected() => key == "label_click_to_connect_to_0" ? IconText.BareLoc(key, "HypnoTube") : IconText.BareLoc(key);
         try
         {
             loc.SetLanguage("en");
-            Assert.Equal(IconText.BareLoc(key), prompt.Text);
+            Assert.Equal(Expected(), prompt.Text);
             loc.SetLanguage("de");
-            Assert.Equal(IconText.BareLoc(key), prompt.Text);
+            Assert.Equal(Expected(), prompt.Text);
         }
         finally { loc.SetLanguage(language); }
+    });
+
+    // WPF RefreshBrowserLoadingText (MainWindow.xaml.cs:2813-2823): the resting prompt names the site, the selected
+    // BambiCloud radio first, then the mod's own site name, else HypnoTube; never the XAML's "Click to load browser".
+    [Fact]
+    public Task RestingPromptNamesTheSiteAsWpf() => Run((shell, page, host, mod) =>
+    {
+        host.ScriptInvoker = _ => Task.FromResult<string?>(null); // an available, not-yet-loaded engine
+        var prompt = page.FindControl<TextBlock>("BrowserLoadingText")!;
+        var language = LocalizationManager.Instance.CurrentLanguage;
+        try
+        {
+            LocalizationManager.Instance.SetLanguage("en");
+            page.SyncBrowserPrompt();
+            Assert.Equal("Click to connect to HypnoTube", prompt.Text);
+            if (System.IO.Directory.Exists("C:/Projects"))
+            {
+                // Proof still of the Home browser card (lane z32).
+                System.IO.Directory.CreateDirectory("C:/Projects/ccp-p9-proof/z32");
+                // Unfold the browser so the slot (and the prompt standing in it) is on screen.
+                page.FindControl<Button>("BtnFoldBrowser")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                for (var i = 0; i < 5; i++) { Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); }
+                page.SyncBrowserPrompt();
+                Dispatcher.UIThread.RunJobs();
+                using var frame = shell.CaptureRenderedFrame();
+                frame?.Save("C:/Projects/ccp-p9-proof/z32/browser-prompt-hypnotube.png");
+            }
+            mod.SiteName = "Velvet Tube";
+            page.SyncBrowserPrompt();
+            Assert.Equal("Click to connect to Velvet Tube", prompt.Text);
+            page.FindControl<RadioButton>("RbBambiCloud")!.IsChecked = true;
+            page.SyncBrowserPrompt();
+            Assert.Equal("Click to connect to BambiCloud", prompt.Text);
+        }
+        finally { LocalizationManager.Instance.SetLanguage(language); }
     });
 
     [Fact]
@@ -699,7 +757,7 @@ public sealed class BrowserInitialHomeTests
         Assert.Null(host.Source);
         Assert.True(prompt.IsVisible);
         Assert.False(host.IsVisible);
-        Assert.Equal(IconText.BareLoc("label_click_to_load_browser"), prompt.Text);
+        Assert.Equal(IconText.BareLoc("label_click_to_connect_to_0", "HypnoTube"), prompt.Text);
         page.OnBrowserPromptClick();
         Assert.Equal(mod.DefaultUrl, host.Source!.AbsoluteUri);
     });
@@ -720,7 +778,9 @@ public sealed class BrowserInitialHomeTests
         Assert.True(prompt.IsVisible);
         Assert.Equal(IconText.BareLoc("label_browser_crashed_restart"), prompt.Text);
         Assert.Equal(IconText.BareLoc("label_disconnected"), IconText.Bare(status.Text));
-        Assert.Equal(global::Avalonia.Media.Color.FromRgb(255, 107, 107), ((global::Avalonia.Media.SolidColorBrush)status.Foreground!).Color);
+        // WPF MainWindow.Browser.cs:193-194: the crash line reads "Disconnected" in (230,80,80), not the failure red
+        Assert.Contains("SettingsTab.TxtBrowserStatus.Foreground = new SolidColorBrush(Color.FromRgb(230, 80, 80));", WpfMotionParityTests.Wpf("MainWindow/MainWindow.Browser.cs"));
+        Assert.Equal(global::Avalonia.Media.Color.FromRgb(230, 80, 80), ((global::Avalonia.Media.ISolidColorBrush)status.Foreground!).Color);
         Assert.False(host.IsVisible);
         Dispatcher.UIThread.RunJobs();
         using var frame = shell.CaptureRenderedFrame();
@@ -1110,7 +1170,7 @@ public sealed class BrowserInitialHomeTests
         Assert.Single(timeouts);
         timeouts[0]();
         Assert.True(host.HasEngine);
-        Assert.Equal(IconText.BareLoc("label_click_to_load_browser"), page.FindControl<TextBlock>("BrowserLoadingText")!.Text);
+        Assert.Equal(IconText.BareLoc("label_click_to_connect_to_0", "HypnoTube"), page.FindControl<TextBlock>("BrowserLoadingText")!.Text);
     });
 
     private sealed class Watch(Action dispose) : IDisposable

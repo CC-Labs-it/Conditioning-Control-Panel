@@ -7,7 +7,7 @@
                                                   WS_EX_TOOLWINDOW the code-behind used to OR in
        ShowActivated="False"                   -> unchanged; replaces WS_EX_NOACTIVATE
        ResizeMode="NoResize"                   -> CanResize="False"
-       FontFamily="Segoe UI"                   -> dropped (Windows-only face)
+       FontFamily="Segoe UI"                   -> kept (type faces 2026-12-09: Segoe UI on Windows, CCP Sans elsewhere)
        Visibility="Collapsed"                  -> IsVisible="False"
        RenderTransformOrigin="0.5,0.5"         -> "50%,50%" (a bare pair is ABSOLUTE px in
                                                   Avalonia, which puts the origin in the corner)
@@ -24,10 +24,10 @@
                                                   there is one.
        Click= / PreviewMouseLeftButtonDown=    -> wired in the constructor
        x:Name on the six transforms            -> dropped. Avalonia has no Name on a Transform at
-                                                  all (AVLN2000), and nothing needs one now that
-                                                  the animations they existed for are stubbed -
-                                                  the one offset the code-behind still sets is
-                                                  reached through StoryPortrait.RenderTransform.
+                                                  all (AVLN2000). The animations they existed for
+                                                  all run (the code-behind's animation pump): each
+                                                  reaches its transform through the element's own
+                                                  RenderTransform, so no name is needed.
        Button Content="..."                    -> a named TextBlock child. Avalonia parses "_" in
                                                   Content as an access key, and the code-behind
                                                   rewrites three of these captions at runtime.
@@ -38,8 +38,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
-        x:Class="ConditioningControlPanel.Avalonia.Views.Chaos.ChaosOverlayWindow"
-        Title="{loc:Str launcher_game_dtrh_title}"
+        x:Class="ConditioningControlPanel.Avalonia.Views.Chaos.ChaosOverlayWindow" FontFamily="Segoe UI"
+        Title="Down the Rabbit Hole"
         SystemDecorations="None"
         TransparencyLevelHint="Transparent"
         Background="Transparent"

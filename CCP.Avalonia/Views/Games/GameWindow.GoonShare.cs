@@ -48,7 +48,7 @@ internal sealed partial class GameWindow
                 try
                 {
                     media = server == null ? new() : GameMediaManifest.Build(root, server.AssetUrl, disabled);
-                    if (server != null) DtrhRemoteMedia.AppendTo(media, settings,
+                    if (server != null && !settings.OfflineMode) DtrhRemoteMedia.AppendTo(media, settings,
                         copy => server.AssetUrl(Path.GetRelativePath(root, copy)), DtrhCopier);
                 }
                 catch { media = new(); }

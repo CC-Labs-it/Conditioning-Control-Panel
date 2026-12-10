@@ -49,7 +49,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (!IntakeNudgeRule.ShouldOffer(settings.IntakeNudgeEnabled, pass.IsPassAvailable,
                     settings.IntakeNudgeDismissedWeek, week, _serverAnnouncementShownThisLaunch,
                     CoreSession.IsSessionRunning, Chaos.ChaosRunHost.IsActive, Games.GameWindow.IsAnyOpen(),
-                    IntakeHostWindow.Snapshot().Length > 0 || EmergencyExitWindow.Current != null)) return;
+                    IntakeHostWindow.Snapshot().Length > 0 || AnyOtherWebHostWindowUp())) return;
 
                 _serverAnnouncementShownThisLaunch = true;   // our popup now owns the slot too
 
@@ -104,6 +104,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Log.Debug("CheckIntakePassNudge failed: {Error}", ex.Message);
             }
         }
+
+        /// <summary>WPF ChaosWebViewHost.AnyHostActive (Marquee.cs:1054): every web host window this head has,
+        /// beside the games (GameWindow, which also carries the For You feed, the Loom and the counter window)
+        /// and the intake: the Emergency Exit card and Rain's wardrobe. The EMI Codex here is a plain reader
+        /// with no web view and no opener, the Bureau has no window on this head, and the DtRH spike is a
+        /// WPF dev switch.</summary>
+        internal static bool AnyOtherWebHostWindowUp()
+            => EmergencyExitWindow.Current != null || Platform.RainWardrobeHost.Active != null;
 
         /// <summary>The nudge's call to action: the SAME entry point as the intake page's Start button, so
         /// the login / AI / pass gates stay in one place.</summary>

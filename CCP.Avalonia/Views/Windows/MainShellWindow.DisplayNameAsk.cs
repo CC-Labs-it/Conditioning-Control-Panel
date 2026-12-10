@@ -22,7 +22,13 @@ public partial class MainShellWindow
     {
         AccountSeed.ProfileLoaded += OnNameProfileLoaded;
         Opened += (_, _) => QueueDisplayNameAskIfNeeded();
-        Closed += (_, _) => { _nameAskClosed = true; _nameAskGeneration++; AccountSeed.ProfileLoaded -= OnNameProfileLoaded; };
+        Closed += (_, _) =>
+        {
+            _nameAskClosed = true;
+            _nameAskGeneration++;
+            StartupLadder.CancelModal(NameAskModalKey);
+            AccountSeed.ProfileLoaded -= OnNameProfileLoaded;
+        };
     }
 
     private void OnNameProfileLoaded() => Dispatcher.UIThread.Post(() =>
@@ -39,32 +45,26 @@ public partial class MainShellWindow
             || AccountSeed.LoadedProfileUid != uid
             || !NeedsDisplayNameRule.ShouldAsk(true, CoreSettings.Current.UserDisplayName, null)) return;
         _nameAskedForUid = uid;
+        Serilog.Log.Information("Display name: account has none, queueing the ask");
         var generation = ++_nameAskGeneration;
-        NameAskTask = RunQueuedNameAskAsync(uid, generation);
+        var turn = new TaskCompletionSource();
+        NameAskTask = turn.Task;
+        // WPF DisplayNameAsk.cs:45-50: on the startup ladder at priority 40, behind the failed-update report (10),
+        // the wizard (20), What's New and welcome-back (30), ahead of the update offer (80).
+        StartupLadder.EnqueueModal(NameAskModalKey, 40, async () =>
+        {
+            try
+            {
+                if (_nameAskClosed || generation != _nameAskGeneration || CoreSettings.Current.UnifiedId != uid) return;
+                // WPF DisplayNameAsk.cs:48: release the latch for a later profile load, not a timer retry.
+                if (FriendsLanding.World().Holding) { _nameAskedForUid = null; return; }
+                await ShowDisplayNameAsk(this, null);
+            }
+            finally { turn.TrySetResult(); }
+        }, () => turn.TrySetResult());
     }
 
-    // Name-only startup queue: WPF StartupPresenter.cs:42-55,440-477,569-587.
-    // Other startup modal producers still await the general priority ladder.
-    private async Task RunQueuedNameAskAsync(string uid, int generation)
-    {
-        await Task.Delay(750);
-        var waited = 0;
-        bool Parked() => !IsVisible || WindowState == WindowState.Minimized
-            || ConditioningControlPanel.Avalonia.Views.Games.GameWindow.ActiveOpen() != null;
-        bool Ready() => StartupQueueCore.CanStartModal(IsStartupDialogShowing || OwnedWindows.Any(w => w.IsVisible && w.IsDialog),
-            AppUpdater.IsUpdateDialogActive, CoreTutorial.IsActive, IsVisible, Parked());
-        while (!_nameAskClosed && generation == _nameAskGeneration && !Ready() && waited < 300000)
-        {
-            await Task.Delay(500);
-            if (!Parked()) waited += 500;
-        }
-        if (_nameAskClosed || generation != _nameAskGeneration || !Ready() || CoreSettings.Current.UnifiedId != uid) return;
-        // WPF DisplayNameAsk.cs:48: release the latch for a later profile load, not a timer retry.
-        if (FriendsLanding.World().Holding) { _nameAskedForUid = null; return; }
-        IsStartupDialogShowing = true;
-        try { await ShowDisplayNameAsk(this, null); }
-        finally { IsStartupDialogShowing = false; }
-    }
+    internal const string NameAskModalKey = "display-name";
 
     // WPF MainWindow.DisplayNameAsk.cs:25-30,56-75.
     internal async Task AskDisplayNameAfterSignIn(Window owner, string? name, bool? serverSaysNeeded)

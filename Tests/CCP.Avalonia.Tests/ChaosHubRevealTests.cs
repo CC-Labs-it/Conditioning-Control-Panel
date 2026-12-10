@@ -151,7 +151,7 @@ public sealed class ChaosHubRevealTests
             using var hub = new Hub();
             Assert.Equal(0, ChaosMeta.SlotsFor(ChaosBoonCategory.Skill));
             var tile = Part<Panel>(hub.Window, "TilesSkills").Children
-                .Single(c => (ToolTip.GetTip(c) as string)?.Contains("click to equip") == true);
+                .Single(c => TipText(c)?.Contains("click to equip") == true);
             tile.RaiseEvent(new PointerPressedEventArgs(tile, new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true), hub.Window, default, 0,
                 new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None));
             Assert.False(ChaosMeta.IsBoonActive("vibe_popping"));
@@ -177,8 +177,12 @@ public sealed class ChaosHubRevealTests
         }
         var reserved = Part<StackPanel>(w, "ImprovementsHost").Children
             .Single(c => c.GetLogicalDescendants().OfType<TextBlock>().Any(t => t.Text == ChaosBench.ReservedRows[0]));
-        Assert.Equal(wall, ToolTip.GetTip(reserved));
+        Assert.Equal(ChaosBench.ReservedRows[0] + "\n" + wall, TipText(reserved));
     });
+
+    // The hub's hover cards are ChaosTips cards (WPF ChaosTips.Attach): their lines joined, or a plain string tip.
+    private static string? TipText(Control c) => ToolTip.GetTip(c) is ToolTip { Content: StackPanel sp }
+        ? string.Join("\n", sp.Children.OfType<TextBlock>().Select(t => t.Text)) : ToolTip.GetTip(c) as string;
 
     private static T Part<T>(Control root, string name) where T : Control => root.FindControl<T>(name)!;
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

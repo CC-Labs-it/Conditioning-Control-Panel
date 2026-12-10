@@ -20,6 +20,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void StartLaunchEngine()
         {
+            // WPF MainWindow.xaml.cs:3861-3866: "Run with CCP" brings the wallpaper up with CCP, not with the engine,
+            // and only once 18+ is accepted.
+            if (CoreSettings.Current.CollageRunWithCcp && CoreSettings.Current.HasAcceptedAgeVerification)
+            {
+                try { WallpaperHead.Service?.StartCollage(); }
+                catch (System.Exception ex) { Serilog.Log.Warning("[Wallpaper] start with CCP failed: {E}", ex.Message); }
+            }
             if (_launchSettingsApplied && CoreSettings.Current.AutoStartEngine)
                 StartEngine(systemInitiated: false);
         }

@@ -156,7 +156,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
             var uri = BuiltInArt.PosterUri(path);
             if (uri != null)
             {
-                try { _image.Source = new Bitmap(AssetLoader.Open(new Uri(uri, UriKind.Absolute))); }
+                try { using var ps = Helpers.ShippedAsset.TryOpen(uri); if (ps != null) _image.Source = new Bitmap(ps); }
                 catch (Exception ex) { Log.Debug("Billboard poster {P} did not load: {E}", path, ex.Message); }
             }
             Children.Add(_image);

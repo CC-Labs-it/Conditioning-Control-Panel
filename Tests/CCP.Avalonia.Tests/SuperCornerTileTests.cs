@@ -59,9 +59,75 @@ public sealed class SuperCornerTileTests
     public void OnlyAHostedEffectGetsACorner() => AvaloniaTestDispatcher.Run(() =>
     {
         Assert.NotNull(SuperCorner.For("Scrawl", false, () => false));
-        Assert.Null(SuperCorner.For("Undertow", true, () => false));     // owner call 2026-11-25: not hosted here
+        // Lane G7: Undertow is hosted where the Brain Drain blur carries frames (Windows), not on Linux.
+        Assert.Equal(OperatingSystem.IsWindows(), SuperCorner.For("Undertow", true, () => false) != null);
         Assert.Null(SuperCorner.For(null, false, () => false));
         Assert.Null(SuperCorner.For("NotAnEffect", false, () => false));
+    });
+
+    /// <summary>WPF Controls/SuperCorner.cs:57-59, 162-167: the slip is dark glass with a 1 px gold edge, padding 10,8,
+    /// shows after 350 ms and closes after 20 s.</summary>
+    [Fact]
+    public void TheCornerTipIsTheDarkGoldSlipForTwentySeconds() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var corner = new SuperCorner(SuperEffect.Scrawl, bottomRight: false);
+        Assert.Equal(350, ToolTip.GetShowDelay(corner));
+        Assert.Equal(20000, global::ConditioningControlPanel.Avalonia.Controls.ToolTipLifetime.GetDuration(corner));
+        var tip = Assert.IsType<ToolTip>(corner.BuildTip());
+        Assert.Equal(new Thickness(10, 8, 10, 8), tip.Padding);
+        Assert.Equal(new Thickness(1), tip.BorderThickness);
+        Assert.Equal(global::Avalonia.Media.Color.FromArgb(0xF5, 0x1A, 0x1A, 0x2E),
+            Assert.IsAssignableFrom<global::Avalonia.Media.ISolidColorBrush>(tip.Background).Color);
+        Assert.Equal(global::Avalonia.Media.Color.FromRgb(0xFF, 0xCF, 0x6B),
+            Assert.IsAssignableFrom<global::Avalonia.Media.ISolidColorBrush>(tip.BorderBrush).Color);
+    });
+
+    /// <summary>The slip under the LIVE tooltip theme (Theme/Styles.xaml:104-121, the WPF MainWindow.xaml:22 twin): the
+    /// slip's own glass, gold edge and padding win over the theme's pink defaults, and the theme's square corner is the
+    /// one a WPF player sees (a shadowless tip sits in a non-layered popup, which draws CornerRadius as square).</summary>
+    [Fact]
+    public void TheCornerTipKeepsItsLookUnderTheLiveTooltipTheme() => AvaloniaTestDispatcher.Run(() =>
+    {
+        ShellTestPlatform.Ensure();
+        var oldLanguage = global::ConditioningControlPanel.Localization.LocalizationManager.Instance.CurrentLanguage;
+        global::ConditioningControlPanel.Localization.LocalizationManager.Instance.SetLanguage("en");
+        Window? w = null;
+        try
+        {
+            var tip = Assert.IsType<ToolTip>(new SuperCorner(SuperEffect.Scrawl, bottomRight: false).BuildTip());
+            tip.HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left;
+            tip.VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Top;
+            tip.Margin = new Thickness(20);
+            w = new Window
+            {
+                Width = 320, Height = 200, Content = tip,
+                Background = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(global::Avalonia.Media.Color.FromRgb(0x24, 0x20, 0x30)),
+            };
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            var chrome = global::Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(tip).OfType<global::Avalonia.Controls.Border>().First();
+            Assert.Equal(global::Avalonia.Media.Color.FromArgb(0xF5, 0x1A, 0x1A, 0x2E),
+                Assert.IsAssignableFrom<global::Avalonia.Media.ISolidColorBrush>(chrome.Background).Color);
+            Assert.Equal(global::Avalonia.Media.Color.FromRgb(0xFF, 0xCF, 0x6B),
+                Assert.IsAssignableFrom<global::Avalonia.Media.ISolidColorBrush>(chrome.BorderBrush).Color);
+            Assert.Equal(new Thickness(1), chrome.BorderThickness);
+            Assert.Equal(new Thickness(10, 8, 10, 8), chrome.Padding);
+            Assert.Equal(new CornerRadius(0), chrome.CornerRadius);
+            // The text wraps at 250; the slip adds its 10 + 10 padding and the 1 + 1 edge.
+            Assert.True(chrome.Bounds.Width > 100 && chrome.Bounds.Width <= 272.5, $"the slip wraps at 250 + 22: {chrome.Bounds.Width}");
+            if (Environment.GetEnvironmentVariable("CCP_Y27_PROOF") is { Length: > 0 } dir)
+            {
+                System.IO.Directory.CreateDirectory(dir);
+                using var rtb = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(320, 200), new Vector(96, 96));
+                rtb.Render(w);
+                rtb.Save(System.IO.Path.Combine(dir, "corner-tip-live-theme.png"));
+            }
+        }
+        finally
+        {
+            w?.Close();
+            global::ConditioningControlPanel.Localization.LocalizationManager.Instance.SetLanguage(oldLanguage);
+        }
     });
 
     [Fact]
@@ -114,8 +180,13 @@ public sealed class SuperCornerTileTests
         Assert.True(split.CornerB!.BottomRight);
         Assert.Equal(SuperCorner.Leg + 2, split.FindControl<Border>("TitlePillA")!.Margin.Left);
         var drain = new SplitFeatureCard { SuperB = "Undertow" };
-        Assert.Null(drain.CornerB);
-        Assert.Equal(8, drain.FindControl<Border>("TitlePillB")!.Margin.Right);
+        if (OperatingSystem.IsWindows())
+            Assert.Equal(SuperEffect.Undertow, drain.CornerB!.Kind);   // lane G7: the Brain Drain blur hosts it here
+        else
+        {
+            Assert.Null(drain.CornerB);   // Linux: KWin's blur has no frames to cut, so no corner
+            Assert.Equal(8, drain.FindControl<Border>("TitlePillB")!.Margin.Right);
+        }
     });
 
     [Fact]

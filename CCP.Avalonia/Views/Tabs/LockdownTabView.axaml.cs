@@ -104,7 +104,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private void RefreshArtwork()
         {
-            var art = Helpers.ModArt.TryLoad("lockdown_icon.png");
+            var art = Helpers.ModArt.TryLoad("lockdown_icon.png", 800, downscaleOnly: true);
             ImgLockdownFeature.Source = art;
             LockdownHeroArt.Background = new ImageBrush(art)
                 { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Right, Opacity = 0.9 };
@@ -284,8 +284,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         // phrase, the Emergency Exit breath; the title-bar badge, blood-red theme and activation flash
         // are MainShellWindow.Lockdown.cs; the Strict toggles grey themselves (HoldWhileLockdown).
         // The Possession haunt, its readout and first-run rules are MainShellWindow.Possession.cs (App.Possession).
-        // The Dose keeper's engine half is MainShellWindow.LockdownDose.cs. Not on this head: Dose feature
-        // selection, and the system-key hook off Windows (Linux has none, so the warning does not promise it).
+        // The Dose keeper is MainShellWindow.LockdownDose.cs. Not on this head: the system-key hook off
+        // Windows (Linux has none, so the warning does not promise it).
 
         /// <summary>The head's live Lockdown (null in renders and tests that set none).</summary>
         internal static LockdownService? Lockdown => LockdownService.Current;
@@ -345,8 +345,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             ld.Activate(TimeSpan.FromMinutes(minutes));
         }
 
-        /// <summary>WPF's consent text, minus the lines this head would be lying about (the Dose keeper only
-        /// starts the engine here, it picks no features; system keys off Windows, where nothing blocks them)
+        /// <summary>WPF's consent text, minus the line this head would be lying about (system keys off
+        /// Windows, where nothing blocks them)
         /// and with the platform's safety valve. Possession runs on this head (App.Possession), so its
         /// paragraph is WPF's.</summary>
         internal static string LockdownWarning(int minutes, Models.AppSettings cfg) => LockdownWarning(minutes, cfg, OperatingSystem.IsWindows());
@@ -359,14 +359,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (cfg.LockdownDisablePanicKey) warn.Append("- Panic Key will be DISABLED\n");
             // WPF MainWindow.Lab.cs:80; Platform/Win32PanicKey enforces it on Windows only.
             if (windows && cfg.LockdownBlockSystemKeys) warn.Append("- Alt+F4, Alt+Tab, the Windows key and Ctrl+Esc will be BLOCKED\n");
-            if (cfg.LockdownDoseKeeperEnabled)
-                warn.Append("- ").Append(Loc.Get("lockdown_dose_engine_warning")).Append('\n');
             warn.Append("- You CANNOT close the application (minimizing still works)\n");
             warn.Append("- The only escape is waiting for the timer to expire\n");
             warn.Append(windows
                 ? "  (or Ctrl+Alt+Del → Task Manager as a safety valve)"   // WPF's line verbatim
                 : "  (or ending the app from a system monitor / terminal as a safety valve)");
             warn.Append("\n- ").Append(Loc.Get("lockdown_exit_gamble_warning"));
+            // WPF MainWindow.Lab.cs:88-90: the Dose Keeper line follows the gamble.
+            if (cfg.LockdownDoseKeeperEnabled)
+                warn.Append("\n- ").Append(Loc.Get("lockdown_dose_engine_warning"));
             AppendPossessionConsent(warn, cfg, Possession.PossessionAvaloniaHead.HasFullDokiEffects());
             return warn.ToString();
         }

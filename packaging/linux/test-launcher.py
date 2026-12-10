@@ -112,7 +112,8 @@ class LauncherOpenSslTests(unittest.TestCase):
 
 
 class LauncherWebKitDmabufTests(unittest.TestCase):
-    """live-safety S18: on NVIDIA the launcher sets WEBKIT_DISABLE_DMABUF_RENDERER=1 unless the user set it (CCP.Core LinuxWebKitEnv)."""
+    """live-safety S18: on NVIDIA the launcher sets WEBKIT_DMABUF_RENDERER_FORCE_SHM=1 unless the user set it or
+    WEBKIT_DISABLE_DMABUF_RENDERER (CCP.Core LinuxWebKitEnv)."""
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -123,7 +124,7 @@ class LauncherWebKitDmabufTests(unittest.TestCase):
         shutil.copy(LAUNCHER, self.launcher)
         self.seen = self.root / 'seen'
         stub = app / 'CCP.Avalonia'
-        stub.write_text(f'#!/bin/sh\nprintf "%s" "${{WEBKIT_DISABLE_DMABUF_RENDERER-unset}}" > "{self.seen}"\n')
+        stub.write_text(f'#!/bin/sh\nprintf "%s %s" "${{WEBKIT_DISABLE_DMABUF_RENDERER-unset}}" "${{WEBKIT_DMABUF_RENDERER_FORCE_SHM-unset}}" > "{self.seen}"\n')
         stub.chmod(0o755)
         self.nvidia = self.root / 'nvidia-version'
 
@@ -133,18 +134,20 @@ class LauncherWebKitDmabufTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return self.seen.read_text()
 
-    def test_nvidia_disables_the_dmabuf_renderer(self):
+    def test_nvidia_forces_shared_memory_frames(self):
         self.nvidia.touch()
-        self.assertEqual(self.value(), '1')
+        self.assertEqual(self.value(), 'unset 1')
 
     def test_without_nvidia_it_stays_unset(self):
-        self.assertEqual(self.value(), 'unset')
+        self.assertEqual(self.value(), 'unset unset')
 
     def test_a_value_the_user_set_wins(self):
         self.nvidia.touch()
-        for v in ('0', ''):
-            with self.subTest(v):
-                self.assertEqual(self.value(WEBKIT_DISABLE_DMABUF_RENDERER=v), v)
+        for v in ('0', '1', ''):
+            with self.subTest(disable=v):
+                self.assertEqual(self.value(WEBKIT_DISABLE_DMABUF_RENDERER=v), f'{v} unset')
+            with self.subTest(force_shm=v):
+                self.assertEqual(self.value(WEBKIT_DMABUF_RENDERER_FORCE_SHM=v), f'unset {v}')
 
 
 if __name__ == '__main__':

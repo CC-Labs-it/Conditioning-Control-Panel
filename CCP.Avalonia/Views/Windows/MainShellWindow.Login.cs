@@ -84,7 +84,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal async Task OpenLoginAfterMergedSwap()
         {
             if (await MessageDialog.ConfirmAsync(this, Loc.Get("account_merged_signin_title"),
-                    Loc.Get("account_merged_signin_body")))
+                    Loc.Get("account_merged_signin_body"), icon: MessageIcon.Information))   // OKCancel + Information
                 await OpenUnifiedLoginDialog();
         }
 
@@ -98,6 +98,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (await dialog.ShowDialogSafe<bool>(owner ?? this) && dialog.Result is not null)
             {
                 UpdateQuickLoginUI(accountChanged: true);
+                ProfilePage?.UpdateDiscordTabUI();   // WPF MainWindow.Login.cs:122
                 var profileRefresh = RefreshAfterLoginAsync(dialog.ProfileLoad);
                 // WPF MainWindow.Login.cs:207-209: the required name comes before every other post-login prompt.
                 await AskDisplayNameAfterSignIn(owner ?? this, dialog.Result.DisplayName, dialog.Result.ServerNeedsDisplayName);
@@ -178,12 +179,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 _achievementSharingPrompt = new MessageDialog(Loc.Get("title_discord_linked"),
                     Loc.Get("msg_discord_share_achievements_prompt"), showCancel: true,
-                    okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"));
+                    okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"), icon: MessageIcon.Question);   // WPF MainWindow.Patreon.cs:910 YesNo + Question
                 if (await _achievementSharingPrompt.ShowDialogSafe<bool?>(this) != true) return;
                 s.DiscordShareAchievements = true;
                 CoreSettings.Save();
                 if (ProfilePage?.PrivacyPanel.FindControl<CheckBox>("ChkDiscordTabShareAchievements") is { } checkbox)
                     checkbox.IsChecked = true;
+                ProfilePage?.UpdateDiscordTabUI();   // WPF MainWindow.Patreon.cs:918
                 UpdateProfileSharingSummary();
             }
             finally { _achievementSharingPrompt = null; _achievementShareOfferUp = false; }

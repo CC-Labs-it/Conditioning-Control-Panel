@@ -120,7 +120,7 @@ public sealed class HeaderQuestStampsTests
         AssertReward();
         Assert.True(popup.IsOpen);
         Assert.Same(ConditioningControlPanel.Avalonia.Views.Tabs.QuestsTabView.GetQuestArt(definition),
-            popup.Child!.GetVisualDescendants().OfType<Image>().Single().Source);
+            popup.Child!.GetVisualDescendants().OfType<Image>().Single(i => !Equals(i.Tag, "stamp-tick-shadow")).Source);
         var transforms = (TransformGroup)Cell(shell, "d0").RenderTransform!;
         Assert.Equal(1.5, ((ScaleTransform)transforms.Children[0]).ScaleX);
         Assert.Equal(-1, ((RotateTransform)transforms.Children[1]).Angle);
@@ -132,15 +132,24 @@ public sealed class HeaderQuestStampsTests
         Dispatcher.UIThread.RunJobs();
         Assert.Contains(Cell(shell, "d0").Children, c => c is IconGlyph { Kind: FluentIcons.Common.Symbol.Checkmark });
         Assert.Contains(popup.Child.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "done");
-        var tickShadow = popup.Child.GetVisualDescendants().OfType<IconGlyph>().Single(g => Equals(g.Tag, "stamp-tick-shadow")); // WPF :674
+        // WPF MainWindow.QuestStamps.cs:674: Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 8, ShadowDepth = 2 }
+        // (Direction 315, Opacity 1 by default), baked under the crisp tick rather than run live under the fading card.
+        Assert.Contains("Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 8, ShadowDepth = 2 }",
+            WpfMotionParityTests.Wpf("MainWindow/MainWindow.QuestStamps.cs"));
+        var tickShadow = popup.Child.GetVisualDescendants().OfType<Image>().Single(g => Equals(g.Tag, "stamp-tick-shadow"));
         Assert.True(tickShadow.IsEffectivelyVisible);
-        Assert.Equal(FluentIcons.Common.Symbol.Checkmark, tickShadow.Kind);
-        Assert.Equal(Colors.Black, Assert.IsAssignableFrom<ISolidColorBrush>(tickShadow.Foreground).Color);
-        var tickOffset = Assert.IsType<TranslateTransform>(tickShadow.RenderTransform);
-        Assert.Equal(Math.Sqrt(2), tickOffset.X, 6);
-        Assert.Equal(Math.Sqrt(2), tickOffset.Y, 6);
+        Assert.NotNull(tickShadow.Source);
+        Assert.Equal(1, tickShadow.Opacity);
+        if (Environment.GetEnvironmentVariable("CCP_J9_PROOF_DIR") is { Length: > 0 } proof)
+            ((global::Avalonia.Media.Imaging.Bitmap)tickShadow.Source!).Save(System.IO.Path.Combine(proof, "b-stamp-tick-shadow.png"));
+        var shadow = ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow.StampTickShadowEffect();
+        Assert.Equal(Colors.Black, shadow.Color);
+        Assert.Equal(8, shadow.BlurRadius);
+        Assert.Equal(1, shadow.Opacity);
+        Assert.Equal(2 * Math.Cos(315 * Math.PI / 180), shadow.OffsetX, 6);    // WPF ShadowDepth 2 at Direction 315
+        Assert.Equal(-2 * Math.Sin(315 * Math.PI / 180), shadow.OffsetY, 6);   // WPF's y grows up, Avalonia's down
         Assert.Same(tickShadow.Parent, popup.Child.GetVisualDescendants().OfType<IconGlyph>()
-            .Single(g => g.Kind == FluentIcons.Common.Symbol.Checkmark && !Equals(g.Tag, "stamp-tick-shadow")).Parent);
+            .Single(g => g.Kind == FluentIcons.Common.Symbol.Checkmark).Parent);
         AssertReward();
         Assert.DoesNotContain(shell.Named<Grid>("QuestStampHost")!.GetVisualDescendants(), v => v.Effect != null);
         shell.MouseMove(new Point(500, 250));
@@ -207,7 +216,11 @@ public sealed class HeaderQuestStampsTests
         Assert.Equal(4, shell.Named<Grid>("QuestStampHost")!.Children.OfType<Panel>().Count());
         Assert.All(shell.Named<Grid>("QuestStampHost")!.Children.OfType<Panel>(),
             c => Assert.NotEmpty(c.Children.OfType<Rectangle>().First().StrokeDashArray!));
-        Assert.Contains(Hover(shell, "w").Child!.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "No weekly quest yet");
+        var ghostCard = Hover(shell, "w").Child!;
+        var ghostName = ghostCard.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "No weekly quest yet");
+        // WPF :851 blanks the icon's text but keeps its 6 px right margin, so the ghost title sits 6 px in
+        Assert.Contains("_stampPopIcon!.Text = \"\";", WpfMotionParityTests.Wpf("MainWindow/MainWindow.QuestStamps.cs"));
+        Assert.Equal(6, ghostName.TranslatePoint(new Point(0, 0), ghostName.Parent as Visual ?? ghostName)!.Value.X, 1);
         AvApp.Quests = null;
         shell.InitializeQuestStamps();
         Assert.False(shell.Named<Grid>("QuestStampHost")!.IsVisible);

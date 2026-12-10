@@ -197,7 +197,9 @@ internal sealed class ConversationPageVm : CompanionObservable
     }
     public void OpenLink(ConversationLine line)
     {
-        if (line.HasLink && CompanionLinkIndex.IsSanctioned(line.LinkUrl)) Platform.ExternalOpener.Open(line.LinkUrl);
+        // WPF ConversationPageVm.cs:226: the chip goes through the link launcher, which refuses while a remote
+        // controller is connected, opens the in-app player and only then falls back to the system browser.
+        if (line.HasLink && CompanionLinkIndex.IsSanctioned(line.LinkUrl)) _ = CompanionLinkLauncher.OpenAsync(line.LinkUrl);
     }
     public void OpenActivity(ConversationAction action)
     {

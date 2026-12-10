@@ -59,7 +59,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             Loaded += (_, _) => RebindToCurrentSettings();
             Unloaded += (_, _) => Unhook();
 
-            Helpers.ModArt.BindFeaturePlates(this, "features/Phrase_Lock.png", HeroArt, SideArt);
+            Helpers.ModArt.BindFeaturePlates(this, "features/Phrase_Lock.png", HeroArt, SideArtPlate); // 7.4.5: the side card shows the live preview; the art is parked
 
             RebindToCurrentSettings();
         }
@@ -262,7 +262,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             if (_isLoading) return;
             var s = CoreSettings.Current;
             var on = ChkVoiceMode.IsChecked ?? false;
-            if (s.LockCardVoiceMode == on) return;
+            // WPF ChkVoiceMode_Changed (LockCardFeatureControl.xaml.cs:250-277) has no early return: a saved LockCardVoiceMode
+            // with no mic consent loads the box OFF (:72), and ticking it must still ask (as ChkAutonomyVoice_Changed, #3969).
+            if (s.LockCardVoiceMode == on && (!on || s.MicConsentGiven)) return;
 
             if (on && !s.MicConsentGiven)
             {
@@ -326,7 +328,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 // WPF's MessageBox.Show(…, "No Phrases", OK, Warning), through this head's twin.
                 if (TopLevel.GetTopLevel(this) is Window owner)
                     await Dialogs.MessageDialog.ShowAsync(
-                        owner, "No Phrases", Loc.Get("msg_no_phrases_enabled_add_some_phrases_first"));
+                        owner, "No Phrases", Loc.Get("msg_no_phrases_enabled_add_some_phrases_first"), Dialogs.MessageIcon.Warning);
                 return;
             }
             CoreLockCard.Show(isTest: true);

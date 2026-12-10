@@ -4,7 +4,7 @@
 // Services/Launcher/LauncherSfx.cs (the cues; the melody is Core's LauncherMelody).
 // WPF runs one storyboard per tween; here ONE frame clock steps every tween, and only while the launcher is shown
 // and not minimised (P01) and something is moving. It stops the moment nothing is. No allocation per frame.
-// Not ported (docs/avalonia-parity.html win-launcher): running-dot breath. The sparkle trail is LauncherWindow.Trail.cs.
+// Running-dot breath lives in LauncherWindow.BadgeMotion.cs; the sparkle trail is LauncherWindow.Trail.cs.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -49,24 +49,43 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private static readonly double[] ShakeX = { 0, 1, -0.8, 0.6, -0.4, 0.2, -0.1, 0 };
         private static readonly double[] ShakeY = { 0, -0.6, 0.5, -0.35, 0.2, -0.1, 0, 0 };
 
-        private enum Ease { QuadOut, QuadIn, Linear }
+        /// <summary>WPF's easings: Quadratic/Cubic In and Out, and BackEase Out with its <see cref="Tween.Amp"/>.</summary>
+        private enum Ease { QuadOut, QuadIn, Linear, CubicOut, CubicIn, BackOut, SineInOut }
 
         /// <summary>One eased value: WPF's DoubleAnimation(To, Duration) with its easing (quadratic out by default).</summary>
         private struct Tween
         {
-            public double From, To, T, Dur;
+            public double From, To, T, Dur, Amp;
             public bool On;
             public Ease Mode;
-            public void Go(double from, double to, double seconds, Ease mode = Ease.QuadOut)
-            { From = from; To = to; T = 0; Dur = seconds; On = seconds > 0; Mode = mode; }
+            /// <param name="delay">WPF BeginTime: the value holds <paramref name="from"/> this long first.</param>
+            public void Go(double from, double to, double seconds, Ease mode = Ease.QuadOut, double amp = 0, double delay = 0)
+            { From = from; To = to; T = -Math.Max(0, delay); Dur = seconds; On = seconds > 0; Mode = mode; Amp = amp; }
             public double Step(double dt)
             {
                 if (!On) return To;
                 T += dt;
+                if (T <= 0) return From;
                 if (T >= Dur) { On = false; return To; }
-                double u = T / Dur;
-                return From + (To - From) * (Mode == Ease.Linear ? u : Mode == Ease.QuadIn ? u * u : 1 - (1 - u) * (1 - u));
+                return From + (To - From) * Eased(T / Dur, Mode, Amp);
             }
+        }
+
+        /// <summary>WPF EasingFunctionBase: an Out mode is 1 - In(1 - u); BackEase In is u^3 - u * amp * sin(pi u).</summary>
+        private static double Eased(double u, Ease mode, double amp = 0)
+        {
+            double v = 1 - u;
+            return mode switch
+            {
+                Ease.Linear => u,
+                Ease.QuadIn => u * u,
+                Ease.CubicIn => u * u * u,
+                Ease.CubicOut => 1 - v * v * v,
+                Ease.BackOut => 1 - (v * v * v - v * Math.Max(0, amp) * Math.Sin(Math.PI * v)),
+                // WPF SineEase EaseInOut (the door reel's cross-fade).
+                Ease.SineInOut => (1 - Math.Cos(Math.PI * u)) / 2,
+                _ => 1 - v * v,
+            };
         }
 
         /// <summary>A tile (or the panel card): hover lift, tilt, glow, the Play pop and the dim.</summary>
@@ -121,8 +140,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // can refill the queue faster than software painting drains it, starving input.
             _fxClock = new FrameClock(this) { Interval = TimeSpan.FromSeconds(1d / 30) };
             HookSheens();
-            AmbientFxCanvas.Env.MotionGateChanged += RefreshCometGate;
-            Closed += (_, _) => AmbientFxCanvas.Env.MotionGateChanged -= RefreshCometGate;
+            AmbientFxCanvas.Env.MotionGateChanged += OnMotionGateChanged;
+            Closed += (_, _) => AmbientFxCanvas.Env.MotionGateChanged -= OnMotionGateChanged;
             HookBadgeMotion();
             _fxClock.Tick += (_, _) =>
             {
@@ -151,8 +170,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Every button clicks (WPF LauncherSfx.Click in each handler); a tile's Play has its own cue.
             AddHandler(Button.ClickEvent, (_, e) =>
             {
-                // A door has its own cue (Edge on open); Continue's is Play's (LauncherWindow.Doors.cs).
+                // A door has its own cue (Edge on open); Continue plays its own (ContinueClick, LauncherWindow.Doors.cs).
+                // The lobby chip and its drop are silent in WPF (Lobby.cs: ToggleLobbyDrop, JoinFromDrop and the
+                // "Open lobby" press play no cue).
                 if (e.Source is Visual v && !GamesGrid.IsVisualAncestorOf(v) && !DoorsHost.IsVisualAncestorOf(v)
+                    && !ReferenceEquals(v, LobbyChip) && !LobbyDropShell.IsVisualAncestorOf(v)
                     && !(ReferenceEquals(v, BtnSound) && Services.Season.WinterSeason.IsOn)) LauncherSfx.Click();
             }, RoutingStrategies.Bubble, handledEventsToo: true);
             PropertyChanged += (_, e) =>
@@ -162,7 +184,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 {
                     if (FxLive)
                     {
-                        EnsureFxClock(); QueuePanelComet(); StartDoorReels();   // WPF Choreo.cs:113 ChoreoUnpark
+                        EnsureFxClock(); QueuePanelComet(); SyncRunningDot(); StartDoorReels();   // WPF Choreo.cs:113 ChoreoUnpark
                         if (_fxActive && WordmarkSheenGap is null) ArmWordmarkSheenGap();   // FxPark stopped the gap
                     }
                     else FxPark();
@@ -222,6 +244,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }, DispatcherPriority.Loaded);
                 StartWordmarkSheen();
                 StartSheens();
+                SyncRunningDot();
                 EnsureFxClock();
             }
             catch (Exception ex) { Log.Debug(ex, "[Launcher] FxOnShown failed"); }
@@ -373,10 +396,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (active != _fxActive)
             {
                 if (active) ResetWordmarkSheenGap(); else StopWordmarkSheen();
+                if (active) ResumeArtDrifts();   // WPF OnFxActivated -> UnparkFx -> BackdropUnpark
             }
             _fxActive = active;
             if (!active) { ClearHoverComet(); ClearTrail(); }
             RefreshPanelComet();
+            SyncRunningDot();
             if (active) StartSheens(); else StopSheens();
             if (active) { EnsureFxClock(); OnEdgeActivated(); }
             else
@@ -385,6 +410,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // WPF Backdrop.cs:246-275: ease home while visible with transitions, otherwise snap.
                 TargetDepth(0, 0);
             }
+        }
+
+        private void OnMotionGateChanged()
+        {
+            RefreshCometGate();
+            SyncRunningDot();
         }
 
         /// <summary>WPF OnEdgeActivated: focus coming back runs the shimmer and the glint, at most every 4 s.</summary>
@@ -672,9 +703,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             try
             {
-                if (anchor == null || !Env.AllowFeedbackParticles || !anchor.IsEffectivelyVisible || anchor.Bounds.Width <= 0) return;   // a press: kept on the CPU path (fix3 pop 1b)
+                if (anchor == null || !Env.FeedbackParticlesAllowedByLevel || !anchor.IsEffectivelyVisible || anchor.Bounds.Width <= 0) return;   // WPF LauncherWindow.Fx.cs:281: ParticlesAllowedByLevel, kept on CPU path
                 if (anchor.TranslatePoint(new Point(anchor.Bounds.Width / 2, anchor.Bounds.Height / 2), BurstLayer) is not { } p) return;
                 if (p.X < 0 || p.Y < 0 || p.X > BurstLayer.Bounds.Width || p.Y > BurstLayer.Bounds.Height) return;
+                BurstLayer.RunDuringShow = true;
                 BurstLayer.Burst(p.X, p.Y, color, count);
             }
             catch (Exception ex) { Log.Debug(ex, "[Launcher] burst failed"); }

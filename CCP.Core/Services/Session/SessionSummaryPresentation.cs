@@ -15,13 +15,29 @@ namespace ConditioningControlPanel.Services
     /// </summary>
     internal static class SessionSummaryPresentation
     {
-        /// <summary>WPF MainWindow/MainWindow.Presets.cs:1756-1772: let a short video finish
-        /// before opening the recap. The head rechecks playback after this bounded wait.
-        /// Avalonia tears down video synchronously, so it needs no WPF cleanup-only 10s extension.</summary>
-        internal static async Task WaitForVideoAsync(Func<bool> videoBusy, Func<TimeSpan, Task> delay, Func<bool> closed)
+        /// <summary>WPF ShowSessionSummaryWhenClear's retry pace (MainWindow/MainWindow.Presets.cs:1781).</summary>
+        internal static readonly TimeSpan RetryInterval = TimeSpan.FromMilliseconds(200);
+
+        /// <summary>WPF MainWindow/MainWindow.Presets.cs:1779: soft cap of 15 tries (about 3 s).</summary>
+        internal const int SoftTries = 15;
+
+        /// <summary>WPF MainWindow/MainWindow.Presets.cs:1779: while a teardown is in flight, up to 50 tries (about 10 s).</summary>
+        internal const int CleaningTries = 50;
+
+        /// <summary>WPF MainWindow/MainWindow.Presets.cs:1767-1779: one more 200 ms wait is due when the
+        /// video side is busy (cleaning, playing, a browser session, open windows) and the try count is under
+        /// the soft cap, or under the cleaning cap while a teardown is still running.</summary>
+        internal static bool KeepWaiting(bool busy, bool cleaning, int attempt)
+            => (busy || cleaning) && (attempt < SoftTries || (cleaning && attempt < CleaningTries));
+
+        /// <summary>WPF MainWindow/MainWindow.Presets.cs:1761-1789: let the video side clear before opening
+        /// the recap. <paramref name="videoBusy"/> is WPF's whole busy rule (cleaning, playing, browser
+        /// session, open windows); <paramref name="cleaning"/> is its teardown flag, which alone stretches the
+        /// wait from 15 to 50 tries. The head rechecks playback after this bounded wait.</summary>
+        internal static async Task WaitForVideoAsync(Func<bool> videoBusy, Func<bool> cleaning, Func<TimeSpan, Task> delay, Func<bool> closed)
         {
-            for (int attempt = 0; !closed() && videoBusy() && attempt < 15; attempt++)
-                await delay(TimeSpan.FromMilliseconds(200));
+            for (int attempt = 0; !closed() && KeepWaiting(videoBusy(), cleaning(), attempt); attempt++)
+                await delay(RetryInterval);
         }
 
         internal enum Mode

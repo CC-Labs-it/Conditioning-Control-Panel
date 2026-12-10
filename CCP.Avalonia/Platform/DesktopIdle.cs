@@ -136,11 +136,17 @@ internal sealed class WaylandIdleNotify
     private Socket? _socket;
     internal volatile bool Live, Done;
 
-    internal WaylandIdleNotify(uint timeoutMs = TimeoutMs, bool observeInitialActivity = false)
+    private readonly bool _honourInhibitors;
+
+    internal WaylandIdleNotify(uint timeoutMs = TimeoutMs, bool observeInitialActivity = false, bool honourInhibitors = false)
     {
         _timeoutMs = timeoutMs;
         _observeInitialActivity = observeInitialActivity;
+        _honourInhibitors = honourInhibitors;
     }
+
+    // Idled (true) and resumed (false) edges, for a watcher that needs the change rather than a poll.
+    internal Action<bool>? IdleChanged;
 
     // A newly created notification has no knowledge of activity before its creation.
     internal bool ActivityObserved => Volatile.Read(ref _activityObserved) != 0;
@@ -149,6 +155,7 @@ internal sealed class WaylandIdleNotify
         if (_stopped) return;
         Interlocked.Exchange(ref _idledAt, opcode == 0 ? Now() : -1);
         if (opcode == 1) Volatile.Write(ref _activityObserved, 1);
+        try { IdleChanged?.Invoke(opcode == 0); } catch { }
     }
     internal int Seconds => Interlocked.Read(ref _idledAt) is var at && at < 0 ? 0 : (int)((Now() - at + _timeoutMs) / 1000);
 
@@ -197,7 +204,8 @@ internal sealed class WaylandIdleNotify
         // input nor reach idle while one is held. Awareness needs WPF's input age: treat v1 as unavailable.
         if (seat == 0 || notifier == 0 || (_observeInitialActivity && version < 2)) return;
         // v2's input notification ignores idle inhibitors, as WPF's GetLastInputInfo does.
-        uint request = version >= 2 ? 2u : 1u;
+        // The screen-blank watcher asks for the v1 notification on purpose: a held inhibitor keeps the screen lit too.
+        uint request = version >= 2 && !_honourInhibitors ? 2u : 1u;
         var bind = Message(2, 0, seat, "wl_seat", 1u, 4u).Concat(Message(2, 0, notifier, "ext_idle_notifier_v1", Math.Min(version, 2), 5u))
             .Concat(Message(5, request, 6u, _timeoutMs, 4u));
         // A zero timeout is valid: arm a one-shot witness, then destroy it after real activity.

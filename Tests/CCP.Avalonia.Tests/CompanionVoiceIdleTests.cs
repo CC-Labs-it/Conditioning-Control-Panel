@@ -57,6 +57,7 @@ public sealed class CompanionVoiceIdleTests
         var hooks = (CompanionBrain.IdleLineVoiced, CoreModsHooks.ReloadBarkRules, CoreSettingsHooks.SettingChangedSink,
             CoreBark.UiAction, CoreBark.TabNavigated, CoreBark.FeatureOpened, CoreBark.AvatarClicked);
         var chaos = (CoreBark.ChaosDraftAutopick, CoreBark.ChaosRankUp, CoreBark.ChaosResultsShown, CoreBark.AllLinesProvider);
+        var leaderboard = CoreBark.LeaderboardViewed;
         try { body(); }
         finally
         {
@@ -65,6 +66,7 @@ public sealed class CompanionVoiceIdleTests
             (CompanionBrain.IdleLineVoiced, CoreModsHooks.ReloadBarkRules, CoreSettingsHooks.SettingChangedSink,
                 CoreBark.UiAction, CoreBark.TabNavigated, CoreBark.FeatureOpened, CoreBark.AvatarClicked) = hooks;
             (CoreBark.ChaosDraftAutopick, CoreBark.ChaosRankUp, CoreBark.ChaosResultsShown, CoreBark.AllLinesProvider) = chaos;
+            CoreBark.LeaderboardViewed = leaderboard;
             PanicAftermath.EndQuiet(); // Clears both the quiet window and engine-restart hold.
         }
     }
@@ -114,7 +116,7 @@ public sealed class CompanionVoiceIdleTests
             slider.Value = 91;
             toggle.IsChecked = false;
             Assert.Equal(91, s.CompanionVoiceLevel);
-            Assert.Equal("91", cell.FindControl<TextBlock>("TxtVoiceLevelCompanion")!.Text);
+            Assert.Equal("91", cell.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtVoiceLevelCompanion")!.Text);
             Assert.False(s.CompanionSpeaksIdleWhenEngineOff);
         }
         finally { (s.CompanionVoiceLevel, s.CompanionSpeaksIdleWhenEngineOff) = old; CoreSettings.Save(); CoreSettings.ServiceProvider = oldSettingsProvider; }
@@ -205,6 +207,7 @@ public sealed class CompanionVoiceIdleTests
             Assert.Equal(0, reads);
             fire!();
             Assert.Equal(1, reads);
+            fire!();   // WPF Speech.cs:646-661: the preset's lead-in, then the bubble types
             while (tube.TypewriterFrame is { } twf) twf();   // presets type slowly (WPF Speech.cs:559)
             Assert.Equal("queued idle", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
         }

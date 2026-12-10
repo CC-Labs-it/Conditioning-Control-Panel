@@ -42,6 +42,8 @@ public sealed class PremiumCelebrationTests
             s.Welcomed = true;                      // no first-run wizard holding the presenter
             s.HasAcceptedAgeVerification = true;
             s.FirstRunAssetsPromptShown = true;   // #4809: a welcomed profile with no assets folder is asked for one 500 ms after Show
+            // WPF MainWindow.xaml.cs:620-621: an accepted profile with an empty library gets the launch assets nudge (207b4c956d), which presents through the ladder and walks the shell to the Library. Spent here.
+            s.AssetsNudgeShown = true;
             // Every card spent except the tier celebrations, so no other launch card holds the presenter.
             foreach (var k in FeatureIntros.All.Keys) if (!s.SeenFeatureIntros.Contains(k)) s.SeenFeatureIntros.Add(k);
             s.SeenFeatureIntros.Remove(TierCelebration.KeyT1);
@@ -385,7 +387,7 @@ public sealed class PremiumCelebrationTests
         var programs = shell.FindControl<ConditioningControlPanel.Avalonia.Views.Tabs.ProgramsTabView>("ProgramsTab")!;
         programs.IsVisible = true;
         programs.RefreshPrograms();
-        var list = programs.FindControl<ListBox>("ProgramLibraryList")!;
+        var list = programs.FindControl<ItemsControl>("ProgramLibraryList")!;
         var before = list.Items.Cast<object>().ToArray();
         Assert.NotEmpty(before);
         var takeover = shell.FindControl<ConditioningControlPanel.Avalonia.Views.Tabs.BambiTakeoverTabView>("BambiTakeoverTab")!;

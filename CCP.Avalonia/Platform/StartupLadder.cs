@@ -45,7 +45,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private static bool _modalPumpRunning, _modalUp;
         private static int _modalGeneration;
         private static CancellationTokenSource _modalCancellation = new();
-        internal static Func<bool> ModalWindowReady = () => Views.Windows.MainShellWindow.Current?.IsVisible == true;
+        // WPF StartupPresenter.cs:402-409: the owner is loaded, true in the tray, so a tray start still gets its dialogs.
+        internal static readonly Func<bool> ShellLoaded = () => Views.Windows.MainShellWindow.Current?.LadderReady == true;
+        internal static Func<bool> ModalWindowReady = ShellLoaded;
         internal static readonly TimeSpan ModalSettle = TimeSpan.FromMilliseconds(750);
         internal static readonly TimeSpan ModalPoll = TimeSpan.FromMilliseconds(500);
         internal static readonly TimeSpan ModalMaxWait = TimeSpan.FromMinutes(5);
@@ -174,9 +176,28 @@ namespace ConditioningControlPanel.Avalonia.Platform
             TutorialActive = CoreTutorial.IsActive,
             SessionRunning = CoreSession.IsSessionRunning,
             GameHostUp = Views.Games.GameWindow.IsAnyStartupGameOpen() || Views.Windows.IntakeHostWindow.IsAnyOpen(),
+            // WPF StartupPresenter.cs:359,379-382: the Prize Counter sheet down parks the ladder and files passive cards.
+            CounterSheetUp = CounterSheetOpen(),
             FirstLaunchUntilUtc = _firstLaunchUntilUtc,
             NowUtc = nowUtc,
         };
+
+        /// <summary>A launch offer posted one dispatcher hop later (WPF Dispatcher.BeginInvoke(PresentOrInbox)). A panic in
+        /// between (<see cref="CancelDeferred"/>) parks it in the Inbox, as it parks the held ones, instead of opening a
+        /// card or arming the passive watch after the stop.</summary>
+        internal static void PostOffer(InboxItem item, DispatcherPriority priority = default)
+        {
+            var generation = PresentationGeneration;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (generation == PresentationGeneration) PresentOrInbox(item);
+                else Inbox.File(item);
+            }, priority);
+        }
+
+        /// <summary>WPF SafeCounterSheetUp (PrizeCounterHostService.IsSheetOpen): a wallet door's or a game's sheet is
+        /// the open counter. Settable for tests.</summary>
+        internal static Func<bool> CounterSheetOpen = () => Views.Games.PrizeSheetHost.IsOpen;
 
         /// <summary>WPF PresentOrInbox: open now, or park as a row (one per key). Safe from any thread.</summary>
         public static void PresentOrInbox(InboxItem item)
@@ -282,7 +303,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
             _modalQueue.Clear();
             _modalShows.Clear();
             _modalPumpRunning = _modalUp = false;
-            ModalWindowReady = () => Views.Windows.MainShellWindow.Current?.IsVisible == true;
+            ModalWindowReady = ShellLoaded;
+            CounterSheetOpen = () => Views.Games.PrizeSheetHost.IsOpen;
             _firstLaunchUntilUtc = null;
             _lastPassiveUtc = null;
             CancelDeferred();

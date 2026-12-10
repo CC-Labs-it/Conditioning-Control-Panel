@@ -130,9 +130,9 @@ public class InstallerPreviewContractTests
         Assert.Equal("Conditioning Control Panel Preview", Expand(pv, Directive(pv, "UninstallDisplayName")));
         var version = XDocument.Parse(Read("Version.props")).Descendants("Version").Single().Value;
         Assert.Equal(version, Define(pv, "MyAppVersion"));
-        Assert.Equal($"{version}.1207", Expand(pv, Directive(pv, "AppVersion")));
+        Assert.Equal($"{version}.1210", Expand(pv, Directive(pv, "AppVersion")));
         var setup = Expand(pv, Directive(pv, "OutputBaseFilename"));
-        Assert.Equal($"ConditioningControlPanel-Preview-{version}-1207-Setup", setup);
+        Assert.Equal($"ConditioningControlPanel-Preview-{version}-1210-Setup", setup);
         Assert.NotEqual(Expand(wpf, Directive(wpf, "OutputBaseFilename")), setup);
         Assert.Equal("CCP.Avalonia.exe", Define(pv, "MyAppExeName"));
         Assert.DoesNotContain("DestName:", pv);

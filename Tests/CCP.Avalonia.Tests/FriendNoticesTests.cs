@@ -306,6 +306,37 @@ public sealed class FriendNoticesTests
         finally { FriendNotices.CloseAll(); }
         return Task.CompletedTask;
     });
+    /// <summary>WPF FriendNotices.cs:344-379: the time bar is lilac at 0xCC (pink only for a pink poke), rounded,
+    /// and the card floats on a shadow with a hand cursor. This head drew every bar solid pink with no shadow.</summary>
+    [Fact]
+    public Task CardsWearWpfsBarColourAndShadow() => AvaloniaTestDispatcher.RunAsync(() => {
+        Platform();
+        try {
+            var at = DateTimeOffset.UtcNow;
+            FriendNotices.Present(null, new FriendNotice(NoticeKind.Poke, "a", "A", at, 6000), new NoticeLook { Pink = false });
+            FriendNotices.Present(null, new FriendNotice(NoticeKind.Poke, "b", "B", at, 6000), new NoticeLook { Pink = true });
+            var cards = ((StackPanel)FriendNotices.Current!.Content!).Children.OfType<Border>().ToList();
+            Assert.Equal(2, cards.Count);
+            Color BarOf(Border card) => ((ISolidColorBrush)((StackPanel)card.Child!).Children.OfType<Border>().Single().Background!).Color;
+            var bars = cards.Select(BarOf).ToList();
+            Assert.Contains(Color.FromArgb(0xCC, 0xB9, 0x9C, 0xFF), bars);
+            Assert.Contains(Color.FromArgb(0xCC, 0xFF, 0x5F, 0xB4), bars);
+            Assert.All(cards, c => Assert.Equal(FriendNotices.CardShadow, c.BoxShadow));
+            Assert.All(cards, c => Assert.Equal(new CornerRadius(1), ((StackPanel)c.Child!).Children.OfType<Border>().Single().CornerRadius));
+            if (Directory.Exists("C:/Projects"))
+            {
+                var w = FriendNotices.Current!;
+                w.Advance(600); Dispatcher.UIThread.RunJobs();
+                Directory.CreateDirectory("C:/Projects/ccp-p9-proof/y19");
+                var size = new PixelSize((int)Math.Ceiling(w.Bounds.Width), (int)Math.Ceiling(w.Bounds.Height));
+                using var rtb = new global::Avalonia.Media.Imaging.RenderTargetBitmap(size, new Vector(96, 96));
+                rtb.Render(w);
+                rtb.Save("C:/Projects/ccp-p9-proof/y19/friend-notices.png");
+            }
+        }
+        finally { FriendNotices.CloseAll(); }
+        return Task.CompletedTask;
+    });
     [Fact]
     public Task CloseAndBodyClickAreSeenDepartures() => AvaloniaTestDispatcher.RunAsync(() => {
         Platform();
@@ -387,10 +418,10 @@ public sealed class FriendNoticesTests
         var panel = new Window();
         var urls = new List<string>();
         byte[] png;
-        using (var stream = global::Avalonia.Platform.AssetLoader.Open(new Uri(
-            "avares://CCP.Avalonia/Resources/" + LandingRules.KnockArt(new InboxItem(
+        using (var stream = global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open(
+            LandingRules.KnockArt(new InboxItem(
                 "x", SendKind.Invite, "f", "Friend", null, null, InviteDestination.Ramp, null, null,
-                DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(5))))))
+                DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(5)))))
         using (var ms = new MemoryStream()) { stream.CopyTo(ms); png = ms.ToArray(); }
         var previousFetch = KnockCard.FetchPicture;
         var previousAnchor = FriendsLanding.Anchor;

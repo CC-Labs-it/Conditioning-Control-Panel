@@ -46,7 +46,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         private static Bitmap? Load()
         {
             // A missing picture must never take a wallet down with it: the amount still reads.
-            try { using var s = AssetLoader.Open(new Uri(AssetUri)); return new Bitmap(s); }
+            try { using var s = Helpers.ShippedAsset.TryOpen(AssetUri); return s == null ? null : new Bitmap(s); }
             catch { return null; }
         }
     }

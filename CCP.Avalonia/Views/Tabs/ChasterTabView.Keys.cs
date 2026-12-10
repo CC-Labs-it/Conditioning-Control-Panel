@@ -2,7 +2,7 @@
 // and RefreshPresets (:1075-1124), Stakes (ChasterTabView.Help.cs:52), on Core TabPresets.
 // A key rewrites the price list and requests the preset's limits, as WPF; it never touches the lock
 // itself (prices only book when an event happens), so it does not go through the import confirm.
-// ponytail: FxPreset/FxKeyTurned (Fx.cs) remain in the named follow-up slice.
+// FxPreset/FxKeyTurned (WPF Fx.cs:683-752) are ported in ChasterTabView.Bursts.cs and fired below as WPF :1166,1182-1183.
 using System;
 using System.Collections.Generic;
 using Avalonia.Controls;

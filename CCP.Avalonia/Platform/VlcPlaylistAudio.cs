@@ -211,6 +211,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 try
                 {
                     LibVlcAudio.ApplyPreferredDevice(mp);
+                    // A volume set before playback is lost on PulseAudio (LibVlcAudio.VlcVolume note); the radio does the same.
+                    mp.Volume = LibVlcAudio.VlcVolume(_volume / 100f);
                     var pending = Interlocked.Exchange(ref _pendingMs, 0);
                     if (pending > 0) mp.Time = pending;
                     if (_state == State.Paused) mp.SetPause(true);   // a pause pressed while the file was opening

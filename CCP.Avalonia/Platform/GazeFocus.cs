@@ -39,7 +39,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                                            && WebcamTracker.Instance.Calibration != null
                                            && WebcamConsent.IsCurrent(CoreSettings.Current);
         /// <summary>The bubble's own pop (WPF Bubble.PopByGaze -> Pop). Tests swap it.</summary>
-        internal Action<AmbientBubble> PopBubble = BubbleOverlay.Pop;
+        internal Action<AmbientBubble> PopBubble = BubbleOverlay.PopByGaze;   // the player's own pop: a red bubble books like a click
         internal Func<IReadOnlyList<object>, IReadOnlyList<Rect>, GazeRefineOverlay?> MakeRefine = GazeRefineOverlay.Open;
         private GazeRefineOverlay? _refine;
         private List<object>? _refineTargets;

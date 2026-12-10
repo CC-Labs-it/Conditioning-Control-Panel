@@ -43,6 +43,24 @@ namespace ConditioningControlPanel.Avalonia.Platform
             AccountSeed.ProfileLoaded += OnProfileLoaded;   // armed before the first look (WPF :4644)
         }
 
+        /// <summary>WPF CheckCloudSettingsRestoreAsync (App.xaml.cs:5089-5094): the first look comes five seconds
+        /// after arming, started beside the sign-in work rather than after it. Settable for tests.</summary>
+        internal static readonly TimeSpan StartupDelay = TimeSpan.FromSeconds(5);
+        internal static Func<Task> StartupWait = DefaultStartupWait;
+        private static Task DefaultStartupWait() => Task.Delay(StartupDelay);
+
+        /// <summary>The first look: nothing unless <see cref="Arm"/> found a fresh settings file.</summary>
+        internal static async Task StartupLookAsync()
+        {
+            if (!_eligible) return;
+            try
+            {
+                await StartupWait();
+                await TryOfferAsync("startup");
+            }
+            catch (Exception ex) { Log.Warning(ex, "Welcome-back check failed"); }
+        }
+
         private static void OnProfileLoaded()
         {
             AccountSeed.ProfileLoaded -= OnProfileLoaded;   // the first load is the arrival (WPF :4669)
@@ -147,7 +165,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 App.FeatureDayLog?.Rebaseline("welcome-back restore");
                 CoreSettings.Current.LastSeenVersion = CoreReleaseContent.AppVersion;
                 CoreSettings.Save();
-                CoreEngine.Reconcile();
+                // WPF App.xaml.cs:5585-5590 only repaints (ApplySessionSettings = LoadSettings under _isLoading):
+                // a restore stops what the backup clears and never starts a feature (decisions row
+                // 2026-12-10-remember-recall-reconcile, lane z21).
+                CoreEngine.ReconcileStopOnly();
                 Shell()?.AppSettingsPage?.RefreshSections();
             }
             catch (Exception ex)
@@ -237,6 +258,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             RunModal = QueueOnLadder;
             Shell = () => MainShellWindow.Current;
             NewBackup = () => new CloudSettingsBackup();
+            StartupWait = DefaultStartupWait;
         }
     }
 }

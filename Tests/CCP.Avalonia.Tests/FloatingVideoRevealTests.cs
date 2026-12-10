@@ -273,12 +273,12 @@ public class FloatingVideoRevealTests
                 Assert.False(overlay.GracePaused);
                 Assert.Equal(ConditioningControlPanel.Services.GraceDecision.FallThrough, overlay.EvaluateGraceRequest(true, double.MaxValue));
                 if (fallback)
-                    Assert.Equal(ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.FirstFrameVerdict.Wait, overlay.UpdateFloatingReveal(3.999, true));
+                    Assert.Equal(ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.FirstFrameVerdict.Wait, overlay.UpdateFloatingReveal(3.999, true, 0));
                 else
                     typeof(MandatoryVideoOverlay).GetField("<FirstFrameMs>k__BackingField",
                         System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(overlay, 0L);
                 Assert.Equal(ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.FirstFrameVerdict.Reveal,
-                    overlay.UpdateFloatingReveal(fallback ? 4 : 0, true));
+                    overlay.UpdateFloatingReveal(fallback ? 4 : 0, true, fallback ? 1 : -1));
                 Assert.True(window.IsVisible);
                 Assert.True(overlay.Scheduler.IsPlaying);
                 Assert.True(overlay.OnScreen);
@@ -303,6 +303,40 @@ public class FloatingVideoRevealTests
         });
     }
 
+    /// <summary>c9 #11, WPF CheckReveal (VideoService.FloatingInstances.cs:576-601) with FloatingFirstFrame.Decide
+    /// (Floating/FloatingSpawn.cs:35-44): with no frame report, a clip that has played 400 ms over a second since
+    /// "playing" is shown then, not at the four-second budget; a seek is not progress.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_clip_with_no_frame_report_is_shown_once_it_has_played_a_second(bool seeked)
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            var (overlay, window, reveal) = FloatingSurface();
+            var wait = ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.FirstFrameVerdict.Wait;
+            var shown = ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.FirstFrameVerdict.Reveal;
+            try
+            {
+                var jump = seeked ? 30000 : 0;   // the random start inside the cut lands between two polls
+                Assert.Equal(wait, overlay.UpdateFloatingReveal(0, true, 0));
+                Assert.Equal(wait, overlay.UpdateFloatingReveal(0.5, true, jump + (seeked ? 0 : 500)));
+                Assert.Equal(wait, overlay.UpdateFloatingReveal(0.999, true, jump + (seeked ? 300 : 999)));
+                Assert.False(window.IsVisible);
+                if (seeked)
+                {
+                    Assert.Equal(wait, overlay.UpdateFloatingReveal(1.0, true, jump + 301));
+                    Assert.Equal(wait, overlay.UpdateFloatingReveal(3.999, true, jump + 310));
+                    Assert.Equal(shown, overlay.UpdateFloatingReveal(4.0, true, jump + 320));   // shown at the budget, never skipped
+                }
+                else Assert.Equal(shown, overlay.UpdateFloatingReveal(1.0, true, 1000));
+                Assert.True(window.IsVisible);
+            }
+            finally { overlay.CloseAll(); reveal.Close(); }
+            return Task.CompletedTask;
+        });
+    }
+
     [Fact]
     public async Task Playback_clocks_freeze_while_a_visible_clip_is_paused()
     {
@@ -313,7 +347,8 @@ public class FloatingVideoRevealTests
                 .GetField("_sinceReady", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(overlay)!;
             try
             {
-                overlay.UpdateFloatingReveal(4, true);
+                overlay.UpdateFloatingReveal(3.9, true, 0);
+                overlay.UpdateFloatingReveal(4, true, 100);
                 Assert.True(overlay.OnScreen);
                 overlay.ResumePlaybackClocks();
                 Assert.True(ready.IsRunning);

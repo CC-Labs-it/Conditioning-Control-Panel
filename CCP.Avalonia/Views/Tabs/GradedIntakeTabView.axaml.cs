@@ -180,7 +180,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 {
                     if (owner != null)
                         await Dialogs.MessageDialog.ShowAsync(owner, "Login Required",
-                            Loc.Get("msg_you_need_to_be_logged_in_to_use_the_ai_quiz"));
+                            Loc.Get("msg_you_need_to_be_logged_in_to_use_the_ai_quiz"), Dialogs.MessageIcon.Information);
                 }
                 else
                 {
@@ -195,7 +195,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             {
                 if (owner != null)
                     await Dialogs.MessageDialog.ShowAsync(owner, "Login Required",
-                        Loc.Get("msg_you_need_to_be_logged_in_to_use_the_ai_quiz"));
+                        Loc.Get("msg_you_need_to_be_logged_in_to_use_the_ai_quiz"), Dialogs.MessageIcon.Information);
                 return;
             }
 
@@ -269,7 +269,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 () =>
                 {
                     if (shell == null || presets?.RevealSession(sessionId) is not { } found) return;
+                    // WPF RevealSessionInLibrary (SessionIO.cs:1925-1950) shows the page first and then scrolls the
+                    // row into view; a row scrolled while its page was hidden never moves, so reveal again on screen.
                     shell.ShowTab("presets");
+                    shell.UpdateLayout();
+                    presets.RevealSession(sessionId);
                     shell.BtnStartSession_Click(found);
                 });
         }
@@ -289,7 +293,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             {
                 if (TopLevel.GetTopLevel(this) is Window owner)
                     await Dialogs.MessageDialog.ShowAsync(owner, "Login Required",
-                        Loc.Get("msg_you_need_to_be_logged_in_to_use_the_ai_quiz"));
+                        Loc.Get("msg_you_need_to_be_logged_in_to_use_the_ai_quiz"), Dialogs.MessageIcon.Information);
                 return;
             }
 

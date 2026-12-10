@@ -2,6 +2,7 @@ using System;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -30,12 +31,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// </summary>
     internal sealed partial class MandatoryVideoOverlay
     {
-        private volatile bool _userMuted;
+        private volatile bool _userMuted, _externalMuted;
         private bool _revealAudioHeld, _volumeHeld;
         private bool _mutedAtClose;
         private object? _lockWatchOwner;
 
         internal bool UserMuted => _userMuted;
+        internal bool ExternalMuted => _externalMuted;
+
+        /// <summary>WPF VideoService.SetExternalMute (:1657): DtRH's in-page mute holds every video silent. UI thread;
+        /// the host releases it on teardown.</summary>
+        internal void SetExternalMute(bool on)
+        {
+            if (_externalMuted == on) return;
+            _externalMuted = on;
+            Log.Information("VideoService external mute: {On}", on);
+            UpdateVolume();
+        }
+
         /// <summary>The volume last handed to the player (LibVLC's own getter is -1 without an audio output).</summary>
         internal int PlayerVolume { get; private set; }
 
@@ -45,7 +58,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private bool CloseAllowed => MandatoryVideoControls.ShowClose(_strict, LockdownActive, LockedRun);
         private bool ControlsAllowed => MandatoryVideoControls.ShowMute(_strict, LockdownActive, LockedRun);
 
-        internal int EffectivePlayerVolume => (_userMuted || (_revealAudioHeld && !Floating)) ? 0 :
+        internal int EffectivePlayerVolume => (_userMuted || _externalMuted || (_revealAudioHeld && !Floating)) ? 0 :
             MandatoryVideoScheduler.EffectiveVolume(CoreSettings.Current.MasterVolume, CoreSettings.Current.VideoVolume);
 
         internal void HoldRevealAudio(bool held)
@@ -109,10 +122,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (!CloseAllowed)
             {
                 Log.Information("VideoService: close button refused - the video is locked");
+                Platform.VideoDiag.Log("PANIC", "close button refused - the video is locked");
                 HideCloseButtons();
                 return;
             }
             Log.Information("VideoService: close button - dismissing the video (the Esc door)");
+            Platform.VideoDiag.Log("PANIC", "close button - dismissing the video via Cleanup (the Esc door)");
             EndPrimary("close button");
         }
 
@@ -128,22 +143,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var lockdown = LockdownService.Current;
             if (lockdown == null || ReferenceEquals(_lockWatchOwner, lockdown)) return;
             _lockWatchOwner = lockdown;
-            lockdown.LockdownActivated += () => Dispatcher.UIThread.Post(HideCloseButtons);
+            lockdown.LockdownActivated += () => Dispatcher.UIThread.Post(() => { HideCloseButtons(); DisableCreditLinksOnLock(); });
         }
 
         /// <summary>WPF VideoControlsOverlay: two 24 DIP black rounds with a light ring and a white glyph,
         /// 0.6 at rest, opaque on hover. Never focusable, so the window keeps its keys (the Esc door).</summary>
         internal sealed class VideoButtons
         {
+            // WPF VideoControlsOverlay.cs:34-37: the app's own 12 DIP drawings, not a font icon (audit d4).
+            internal const string SpeakerData = "M0.5,4.5 L3,4.5 L6.5,1 L6.5,11 L3,7.5 L0.5,7.5 Z";
+            internal const string WavesData = "M8.6,4 Q9.8,6 8.6,8 M10.2,2.4 Q12.6,6 10.2,9.6";
+            internal const string MutedData = "M8.4,4 L11.6,8 M11.6,4 L8.4,8";
+            internal const string CloseData = "M2,2 L10,10 M10,2 L2,10";
+
             public readonly StackPanel Row;
             public readonly Button Mute, Close;
-            public readonly IconGlyph MuteGlyph;
+            /// <summary>The stroke beside the speaker: sound waves, or a cross while muted (WPF _muteMark).</summary>
+            public readonly Path MuteMark;
+            /// <summary>True while the mute button shows the muted cross.</summary>
+            public bool ShowsMuted { get; private set; }
 
             public VideoButtons(Action onMute, Action onClose)
             {
-                MuteGlyph = Glyph(IconKind.Speaker2);
-                Mute = Round(MuteGlyph, onMute);
-                Close = Round(Glyph(IconKind.Dismiss), onClose);
+                MuteMark = Glyph(WavesData, fill: false);
+                Mute = Round(new Grid { Width = 12, Height = 12, IsHitTestVisible = false, Children = { Glyph(SpeakerData, fill: true), MuteMark } }, onMute);
+                Close = Round(Glyph(CloseData, fill: false), onClose);
                 Close.Margin = new Thickness(MandatoryVideoControls.GapDip, 0, 0, 0);
                 ToolTip.SetTip(Close, Loc.Get("video_btn_close"));
                 AutomationProperties.SetName(Close, Loc.Get("video_btn_close"));
@@ -161,19 +185,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
             public void SetMuted(bool muted)
             {
-                MuteGlyph.Kind = muted ? IconKind.SpeakerMute : IconKind.Speaker2;
+                ShowsMuted = muted;
+                MuteMark.Data = Geometry.Parse(muted ? MutedData : WavesData);
                 var tip = Loc.Get(muted ? "video_btn_unmute" : "video_btn_mute");
                 ToolTip.SetTip(Mute, tip);
                 AutomationProperties.SetName(Mute, tip);
             }
 
-            private static IconGlyph Glyph(IconKind kind)
+            /// <summary>WPF VideoControlsOverlay.Glyph (:238-253): 12x12, no stretch, white fill or a 1.6 round-capped stroke.</summary>
+            private static Path Glyph(string data, bool fill)
             {
-                var g = IconGlyph.Of(kind, IconVariant.Regular, null, 12);
-                g.Foreground = Brushes.White;
-                g.IsHitTestVisible = false;
-                g.HorizontalAlignment = HorizontalAlignment.Center;
-                return g;
+                var p = new Path
+                {
+                    Data = Geometry.Parse(data),
+                    Width = 12,
+                    Height = 12,
+                    Stretch = Stretch.None,
+                    StrokeThickness = 1.6,
+                    StrokeLineCap = PenLineCap.Round,
+                    IsHitTestVisible = false,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                if (fill) p.Fill = Brushes.White; else p.Stroke = Brushes.White;
+                return p;
             }
 
             private static Button Round(Control glyph, Action onClick)

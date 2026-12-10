@@ -14,7 +14,8 @@ namespace ConditioningControlPanel.Services
     /// (SessionSettingsJournal.FileName / RampFileName): a reset during a session or an intensity ramp
     /// left them behind, and the journal's launch heal then wrote the pre-session values over the fresh
     /// defaults (2026-10-22). <see cref="Remote.RemoteHoldings.FileName"/> and <c>lockdown_recovery.json</c>:
-    /// RemoteHoldings.HealOnLaunch and LockdownService.RecoverIfNeeded do the same.</para>
+    /// RemoteHoldings.HealOnLaunch and LockdownService.RecoverIfNeeded do the same, as does
+    /// LockdownDoseRecovery with <see cref="Haptics.LockdownDoseRecovery.FileName"/>.</para>
     /// </summary>
     internal static class FactoryResetSweep
     {
@@ -40,7 +41,7 @@ namespace ConditioningControlPanel.Services
                 if (!Directory.Exists(dir)) return found;
                 found.AddRange(Directory.GetFiles(dir, "settings.json*.tmp"));
                 foreach (var name in new[] { "settings.json.restored", SessionJournalFileName, RampJournalFileName,
-                             Remote.RemoteHoldings.FileName, LockdownRecoveryFileName })
+                             Remote.RemoteHoldings.FileName, LockdownRecoveryFileName, Haptics.LockdownDoseRecovery.FileName })
                 {
                     var path = Path.Combine(dir, name);
                     if (File.Exists(path)) found.Add(path);

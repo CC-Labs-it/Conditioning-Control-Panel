@@ -106,8 +106,10 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             var link = new global::ConditioningControlPanel.Avalonia.Controls.SafeHyperlinkButton
             {
                 // A TextBlock, not a string: Avalonia reads "_" in string Content as an access key.
+                // WPF :1480-1485: light pink and always underlined, as a link reads in the bubble.
                 Content = new TextBlock { Text = label, FontSize = target.FontSize, FontFamily = target.FontFamily,
-                                          FontWeight = target.FontWeight, TextWrapping = TextWrapping.Wrap },
+                                          FontWeight = target.FontWeight, TextWrapping = TextWrapping.Wrap,
+                                          TextDecorations = TextDecorations.Underline },
                 Padding = new(0), FontSize = target.FontSize, FontFamily = target.FontFamily,
                 Foreground = Brush.Parse("#ffb0e0"),
                 Command = Controls.Companion.CompanionLinkLauncher.CommandFor(uri.AbsoluteUri)

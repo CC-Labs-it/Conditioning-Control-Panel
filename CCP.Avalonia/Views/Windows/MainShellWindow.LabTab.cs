@@ -1,7 +1,10 @@
 // WPF MainWindow.LabTab.cs glue. DevicesSettingsSection owns the camera/monitor pickers,
 // consent/calibration/test/recalibration handlers and mouth/tongue diagnostics; the status chips are shared
 // through WebcamStatusPresentation. SafetyPills and BlinkStop own the privacy stop/6-blink gesture.
-// ponytail: the capture probe's in-use distinction remains unported.
+// The capture probe's in-use distinction (WPF WebcamTrackingService.cs:1225,1347: opened but no usable
+// frame, or an open that never returns, reads as CameraInUse; nothing opened reads as CameraDenied) is
+// ported in Platform/WebcamTracker.cs FailedOpenState and the open watchdog, and the splash text for each
+// state is MainShellWindow.WebcamSplash.cs (WebcamProbeFallbackTests, WebcamTrackerTests).
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
 {

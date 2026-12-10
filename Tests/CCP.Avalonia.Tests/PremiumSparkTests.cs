@@ -1,5 +1,7 @@
 using System;
+using System.Reflection;
 using System.Threading.Tasks;
+using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Platform;
 using Avalonia;
 using Avalonia.Controls;
@@ -164,6 +166,44 @@ public sealed class PremiumSparkTests
         });
     }
 
+    /// <summary>Audit c10 item 9 (WPF PremiumSpark.xaml.cs:726, 753 OnGraceClosed): a closed grace
+    /// window repaints the header card. Here the shell's one GraceClosed handler reaches it through
+    /// RefreshProfileBubble -> RefreshPremiumSpark.</summary>
+    [Fact]
+    public async Task AClosedGraceWindowRepaintsTheHeaderCard()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Platform();
+            var (premium, lab) = (CoreAccount.HasPremiumAccessProvider, CoreAccount.HasLabAccessProvider);
+            MainShellWindow? shell = null;
+            try
+            {
+                CoreAccount.HasPremiumAccessProvider = () => true;
+                CoreAccount.HasLabAccessProvider = () => true;
+                shell = new MainShellWindow { Width = 1400, Height = 900 };
+                shell.Show();
+                Dispatcher.UIThread.RunJobs();
+                shell.RefreshProfileBubble();
+                var spark = shell.Named<PremiumSpark>("HeaderPremiumSpark")!;
+                Assert.Equal(SparkTier.Prime, spark.Tier);
+
+                CoreAccount.HasPremiumAccessProvider = () => false;
+                CoreAccount.HasLabAccessProvider = () => false;
+                var field = typeof(AccountSeed).GetField("GraceClosed", BindingFlags.Static | BindingFlags.NonPublic)!;
+                ((Action?)field.GetValue(null))?.Invoke();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(SparkTier.Free, spark.Tier);
+            }
+            finally
+            {
+                shell?.Close();
+                (CoreAccount.HasPremiumAccessProvider, CoreAccount.HasLabAccessProvider) = (premium, lab);
+            }
+            return Task.CompletedTask;
+        });
+    }
+
     /// <summary>Render() swallows exceptions (a broken frame must not take the header down), so prove
     /// it actually paints: a Basic card is gold at the star's heart and the label strip is inked.</summary>
     [Fact]
@@ -193,6 +233,119 @@ public sealed class PremiumSparkTests
                 Assert.True(inked > 40, $"label strip inked {inked}");
             }
             finally { w.Close(); }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task SparkRidesTheSharedBeatThroughFocusLossAndParksWhenMinimized()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Platform();
+            var time = new SteppedTime();
+            var oldTime = BeatLoop.Time;
+            BeatLoop.Time = time;
+            var spark = new PremiumSpark { Pinned = true };
+            var w = new Window { Content = spark, Width = 120, Height = 80 };
+            try
+            {
+                w.Show();
+                w.Activate();
+                Dispatcher.UIThread.RunJobs();
+                spark.Apply(SparkTier.Prime, SparkMotion.Full, true);
+                Assert.True(spark.LoopsRunning);
+                Assert.True(spark.IsTicking);
+                Assert.True(spark.OnFrameBeat);
+
+                // Start the clock at the top of a sheen pass: StartLoops drops it at a random 0-1.2 s, and from 0.9 s on
+                // (a quarter of runs) the band is parked at -20 both before and after a 0.5 s step (Prime cycle 3.7 s).
+                spark.Reseed(1);
+                var sheenBefore = spark.SheenX;
+                time.Advance(TimeSpan.FromSeconds(0.5));
+                BeatLoop.StepAll();
+                Assert.NotEqual(sheenBefore, spark.SheenX);
+
+                // Audit c10 item 8 (WPF PremiumSpark.xaml.cs:541-549): a window that only lost focus keeps the
+                // card running on the shared beat; WPF parks it only when hidden or minimised.
+                var deactivated = typeof(global::Avalonia.Platform.IWindowBaseImpl).GetProperty("Deactivated",
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+                Assert.IsType<Action>(deactivated.GetValue(w.PlatformImpl))();
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(w.IsActive);
+                Assert.True(spark.LoopsRunning);
+                Assert.True(spark.IsTicking);
+
+                w.Activate();
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(w.IsActive);
+                Assert.True(spark.LoopsRunning);
+                Assert.True(spark.OnFrameBeat);
+
+                // Minimizing also parks it.
+                w.WindowState = WindowState.Minimized;
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(spark.LoopsRunning);
+                w.WindowState = WindowState.Normal;
+                w.Activate();
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(spark.LoopsRunning);
+            }
+            finally
+            {
+                w.Close();
+                Dispatcher.UIThread.RunJobs();
+                BeatLoop.Time = oldTime;
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>Lane z31 (WPF PremiumSpark.xaml.cs:563-599, 703-709): a click while the card is parked
+    /// (minimised) bursts into a field that StartLoops clears on restore, so WPF never replays it. The
+    /// restored card here carries exactly the motes an unclicked restore would.</summary>
+    [Fact]
+    public async Task AClickWhileMinimizedIsNotReplayedOnRestore()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Platform();
+            var time = new SteppedTime();
+            var oldTime = BeatLoop.Time;
+            BeatLoop.Time = time;
+            var spark = new PremiumSpark { Pinned = true };
+            var w = new Window { Content = spark, Width = 120, Height = 80 };
+            try
+            {
+                w.Show();
+                Dispatcher.UIThread.RunJobs();
+                spark.Apply(SparkTier.Prime, SparkMotion.Full, true);
+                Assert.True(spark.LoopsRunning);
+
+                int BurstsAfterRestore(bool click)
+                {
+                    w.WindowState = WindowState.Minimized;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.False(spark.LoopsRunning);
+                    spark.Reseed(7);
+                    if (click) spark.OnClick();
+                    w.WindowState = WindowState.Normal;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.True(spark.LoopsRunning);
+                    var n = 0;
+                    foreach (var m in spark.Field.Alive) if (m.Kind == MoteKind.Burst) n++;
+                    return n;
+                }
+
+                var unclicked = BurstsAfterRestore(click: false);
+                Assert.Equal(unclicked, BurstsAfterRestore(click: true));
+            }
+            finally
+            {
+                w.Close();
+                Dispatcher.UIThread.RunJobs();
+                BeatLoop.Time = oldTime;
+            }
             return Task.CompletedTask;
         });
     }

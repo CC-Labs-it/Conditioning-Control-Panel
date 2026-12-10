@@ -42,8 +42,9 @@ public sealed partial class GameWindowTests
         {
             CoreSettings.Current.ArcademyAudioMute = false;
             CoreSettings.Current.ArcademySettingsJson = "{}";
+            // WPF OnSetSetting (:3419) has no ready gate: an unknown key is a per-game knob in the flat bag.
             w.HandleMessage("{\"type\":\"set-setting\",\"key\":\"unknown\",\"value\":true}");
-            Assert.Equal("{}", CoreSettings.Current.ArcademySettingsJson);
+            Assert.Equal("{\"unknown\":true}", CoreSettings.Current.ArcademySettingsJson);
             w.HandleMessage("{\"type\":\"set-setting\",\"key\":\"audioMute\",\"value\":true}");
             Assert.True(CoreSettings.Current.ArcademyAudioMute);
         }
@@ -146,6 +147,65 @@ public sealed partial class GameWindowTests
         }
         finally { w.Close(); GameWindow.ArcademyUtcNow = oldClock; GameWindow.ArcademyRelaunchedOnce = oldRetry; }
     });
+
+    // WPF ArcademyHostService.cs:321,5964-5984: a browser or render process failure recovers at once (no heartbeat or boot
+    // deadline wait), before or after ready, once per session; a second failure gives up and closes.
+    [Fact]
+    public void Arcademy_ProcessFailure_RecoversAtOnceOncePerSession() => Run((_, _) =>
+    {
+        var oldRetry = GameWindow.ArcademyRelaunchedOnce;
+        GameWindow.ArcademyRelaunchedOnce = false;
+        var w = new GameWindow(new GameWindow.Game("arcademy", "launcher_game_arcademy_title", "arcademy/index.html"));
+        GameWindow? replacement = null;
+        try
+        {
+            w.Show();
+            Assert.False(w.IsReady);   // still booting: WPF does not wait for the 45 s deadline either
+            w.Web.OnBrowserProcessFailed();
+            w.Web.OnBrowserProcessFailed();   // browser and renderer can both report: one recovery
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(w.IsVisible);
+            replacement = GameWindow.OpenForTests("arcademy");
+            Assert.NotNull(replacement);
+            Assert.NotSame(w, replacement);
+            Assert.True(GameWindow.ArcademyRelaunchedOnce);
+            replacement!.HandleMessage("{\"type\":\"ready\"}");
+            replacement.Web.OnBrowserProcessFailed();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(GameWindow.OpenForTests("arcademy"));
+            Assert.False(replacement.ArcademyWatchRunning);
+        }
+        finally { w.Close(); replacement?.Close(); GameWindow.ArcademyRelaunchedOnce = oldRetry; }
+    });
+
+    // Kept stricter than WPF Recover (this head's panic rule): a failure queued before a panic press, or one that lands while
+    // panic holds the run suspended, closes the window without the relaunch.
+    [Theory]
+    [InlineData("suspend-rung")]
+    [InlineData("close-pass")]
+    [InlineData("held")]
+    public void Arcademy_ProcessFailure_QueuedBeforePanicNeverRelaunches(string panic) => Run((_, _) =>
+    {
+        var oldRetry = GameWindow.ArcademyRelaunchedOnce;
+        GameWindow.ArcademyRelaunchedOnce = false;
+        var w = new GameWindow(new GameWindow.Game("arcademy", "launcher_game_arcademy_title", "arcademy/index.html"));
+        try
+        {
+            w.Show();
+            w.HandleMessage("{\"type\":\"ready\"}");
+            var now = DateTime.Now;
+            if (panic == "held") Assert.True(GameWindow.HandleArcademyPanic(now));
+            w.Web.OnBrowserProcessFailed();
+            if (panic == "suspend-rung") Assert.True(GameWindow.HandleArcademyPanic(now));
+            if (panic == "close-pass") GameWindow.CloseAllForPanic();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(w.IsVisible);
+            Assert.Null(GameWindow.OpenForTests("arcademy"));
+            Assert.False(GameWindow.ArcademyRelaunchedOnce);   // the one relaunch is still owed to a real failure
+        }
+        finally { w.Close(); GameWindow.ArcademyRelaunchedOnce = oldRetry; }
+    });
+
     [Fact]
     public void Arcademy_DoorGatesBootsAndPanicCloses() => Run((_, _) =>
     {

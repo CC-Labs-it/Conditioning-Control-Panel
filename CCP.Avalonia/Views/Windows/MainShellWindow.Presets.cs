@@ -188,8 +188,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // Callers: SettingsTabView's Card*_Toggle / Combo*_Toggle (right-click on a wall tile) and
         // the Studio rack's right-click QuickToggle. The rings repaint from HookWallRings.
         //
-        // ponytail: RefreshMosaicTierBadges, RefreshMysteryTile and SetTierBadge still need
-        // App.Patreon's tier state. The caption counter uses Core DashboardToggleHintRule below.
+        // WPF RefreshMosaicTierBadges' parts live on the dashboard here: the ? box is
+        // SettingsTabView.DashboardFx.cs RefreshMysteryFace (tier from CoreEntitlement), the v2 pills are
+        // set in SettingsTabView.axaml.cs, and WPF's SetTierBadge has no caller left to port.
+        // The caption counter uses Core DashboardToggleHintRule below.
 
         /// <summary>The persisted flag behind a wall key. Unknown key = false.</summary>
         internal static bool IsWallFeatureOn(string key)

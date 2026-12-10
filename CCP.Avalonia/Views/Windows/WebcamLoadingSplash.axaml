@@ -19,8 +19,8 @@
        <Border.CornerRadius><CornerRadius .../>       -> CornerRadius="4" (all four were 4)
        RenderTransformOrigin Point 0,0.5              -> "0%,50%" (Avalonia reads a bare number
                                                          as pixels)
-       FontFamily="Segoe UI"                          -> "Segoe UI, Liberation Sans, sans-serif",
-                                                         as the other ported views do
+       FontFamily="Segoe UI"                          -> kept (type faces 2026-12-09: Segoe UI on Windows,
+                                                         the bundled CCP Sans elsewhere)
 
      Every string is a literal exactly as in the WPF original - no loc keys, no bindings, hence
      no x:DataType. ScaleX stays 0: MainWindow.LabTab's InstallWebcamLoadingSplash calls
@@ -72,7 +72,7 @@
                            FontWeight="Bold"
                            Foreground="{DynamicResource PinkBrush}"
                            VerticalAlignment="Center"
-                           FontFamily="Segoe UI, Liberation Sans, sans-serif"/>
+                           FontFamily="Segoe UI"/>
             </StackPanel>
 
             <!-- Loading status -->
@@ -83,7 +83,7 @@
                        Foreground="{DynamicResource TextSecondaryBrush}"
                        HorizontalAlignment="Center"
                        Margin="0,12,0,12"
-                       FontFamily="Segoe UI, Liberation Sans, sans-serif"/>
+                       FontFamily="Segoe UI"/>
 
             <!-- Progress bar -->
             <Grid Grid.Row="2" Height="8">
@@ -115,7 +115,7 @@
                        TextWrapping="Wrap"
                        TextAlignment="Center"
                        Margin="0,14,0,0"
-                       FontFamily="Segoe UI, Liberation Sans, sans-serif"/>
+                       FontFamily="Segoe UI"/>
 
             <!-- Drag affordance -->
             <TextBlock Grid.Row="4"
@@ -125,7 +125,7 @@
                        HorizontalAlignment="Center"
                        VerticalAlignment="Bottom"
                        Margin="0,8,0,0"
-                       FontFamily="Segoe UI, Liberation Sans, sans-serif"/>
+                       FontFamily="Segoe UI"/>
         </Grid>
     </Border>
 </Window>

@@ -46,12 +46,12 @@ public sealed partial class FriendsDrawer : Border
         Text = Rgb(0xF1, 0xEA, 0xFF), Muted = Rgb(0xA3, 0x95, 0xC4), Dim = Rgb(0x6F, 0x62, 0x9A), Lilac = Rgb(0xB9, 0x9C, 0xFF),
         Pink = Rgb(0xFF, 0x5F, 0xB4), Mint = Rgb(0x5F, 0xFF, 0xD0), Gold = Rgb(0xFF, 0xCF, 0x6B), Red = Rgb(0xFF, 0x5F, 0x7A),
         MintInk = Rgb(0x06, 0x2A, 0x1F), Foot = Rgb(0x16, 0x0E, 0x29), OfflineDot = Rgb(0x4A, 0x3F, 0x66),
-        ButtonHover = Rgb(0x3A, 0x1F, 0x66);
+        ButtonHover = Rgb(0x3A, 0x1F, 0x66), PanelRing = Rgb(0x1C, 0x12, 0x33);
     internal static readonly IBrush HeadBrush = new LinearGradientBrush
     {
         StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
         GradientStops = { new GradientStop(Color.FromRgb(0x2C, 0x14, 0x50), 0), new GradientStop(Color.FromRgb(0x1C, 0x12, 0x33), 1) },
-    };
+    }.ToImmutable();   // a shared static brush must not belong to the thread that first touched the class
     internal static readonly FontFamily Display = new("Fredoka, Segoe UI"), Mono = new("Consolas, Courier New");
     private static IBrush Rgb(byte r, byte g, byte b) => new ImmutableSolidColorBrush(Color.FromRgb(r, g, b));
     public const double DrawerWidth = 300, DrawerMaxHeight = 548;
@@ -66,7 +66,8 @@ public sealed partial class FriendsDrawer : Border
     internal static Cursor? Hand() { try { return new Cursor(StandardCursorType.Hand); } catch { return null; } }
     private readonly Func<IFriendsService?> _resolve;
     private IFriendsService? _svc;
-    private bool _subscribed, _isOpen, _showBlocked;
+    private bool _subscribed, _isOpen, _showBlocked, _folded;
+    private TopLevel? _watchedTop;
     private string? _openId;
     private (string Id, string What)? _confirm;
     private readonly Dictionary<string, (string Text, bool Good)> _results = new();
@@ -81,7 +82,7 @@ public sealed partial class FriendsDrawer : Border
     public event Action? SignInRequested;
     /// <summary>The "Invite them" link: the host opens the invites card (WPF LauncherHost.OpenPanelInvites).</summary>
     public event Action? InvitesRequested;
-    private readonly WrapPanel _inviteLine;
+    private readonly TextBlock _inviteLine;
     /// <summary>WPF RefreshInviteLine: subscribers only (an invite week holds no codes).</summary>
     internal Func<bool> OffersInviteLink { get; set; } = () => ConditioningControlPanel.Services.Invites.InviteTicketRule.OffersInviteLink(
         CoreAccount.HasPremiumAccess, ConditioningControlPanel.Services.ProviderSubscription.IsInviteWeekOnly(AccountSeed.Patreon, AccountSeed.SubscribeStar, CoreSettings.Current));
@@ -153,6 +154,9 @@ public sealed partial class FriendsDrawer : Border
         ToolTip.SetTip(_codeBox, Loc.Get("friends_add_hint"));
         _addGo = Pill(Loc.Get("friends_add_go"), Mint, MintInk, "friends-add-go", Mint, Mint);
         _addGo.IsEnabled = false;
+        // WPF FriendsDrawer.cs:1050-1052: radius 8, padding 12,4, FriendsLook.Pill's 13 pt.
+        _addGo.Padding = new Thickness(12, 4, 12, 4);
+        if (_addGo.Content is TextBlock addWords) addWords.FontSize = 13;
         _addGo.Margin = new Thickness(6, 0, 0, 0);
         _addGo.Click += (_, _) => _ = AddByCodeAsync();
         var prefix = Label(FriendsDrawerRules.CodePrefix, 14, Dim, Mono);
@@ -180,13 +184,9 @@ public sealed partial class FriendsDrawer : Border
         addRow.Children.AddRange(new Control[] { prefix, _codeBox, _addGo });
         _addResult.Margin = new Thickness(2, 5, 0, 0);
         _addResult.Tag = "friends-add-result";
-        // No account yet? A subscriber has an invite code for that (WPF main e2d4e35ef): the link opens
-        // the invites card. Shown only to subscribers; a button, so it is keyboard-reachable.
-        var inviteLink = Pill(Loc.Get("friends_invite_link"), Brushes.Transparent, Pink, "friends-invite-link", hoverBg: Brushes.Transparent);
-        inviteLink.Padding = new Thickness(0);
-        inviteLink.Click += (_, _) => InvitesRequested?.Invoke();
-        _inviteLine = new WrapPanel { Margin = new Thickness(2, 6, 0, 0), Tag = "friends-invite-line",
-            Children = { Label(Loc.Get("friends_invite_line") + " ", 11.5, Muted, Display), inviteLink } };
+        // No account yet? A subscriber has an invite code for that (WPF FriendsDrawer.cs:1065-1088): a Segoe UI
+        // line whose last words are a pink underlined Hyperlink opening the invites card. Shown only to subscribers.
+        _inviteLine = LinkLine(Loc.Get("friends_invite_line") + " ", Loc.Get("friends_invite_link"), () => InvitesRequested?.Invoke(), "friends-invite-line");
         _addBox.Child = new StackPanel { Children = { addRow, _addResult, _inviteLine, NewLinkLine() } };
         // Esc closes the add box, then the drawer (WPF OnKey). A page never claims it.
         AddHandler(KeyDownEvent, (_, e) =>
@@ -198,7 +198,21 @@ public sealed partial class FriendsDrawer : Border
             else CloseRequested?.Invoke();
             e.Handled = true;
         }, RoutingStrategies.Tunnel);
+        AttachedToVisualTree += (_, _) => WatchTopLevel(TopLevel.GetTopLevel(this));
+        DetachedFromVisualTree += (_, _) => { WatchTopLevel(null); OnClosed(); };
         Render();
+    }
+    private void WatchTopLevel(TopLevel? top)
+    {
+        if (ReferenceEquals(_watchedTop, top)) return;
+        if (_watchedTop != null) _watchedTop.Closed -= OnTopLevelClosed;
+        _watchedTop = top;
+        if (_watchedTop != null) _watchedTop.Closed += OnTopLevelClosed;
+    }
+    private void OnTopLevelClosed(object? sender, EventArgs e)
+    {
+        WatchTopLevel(null);
+        OnClosed();
     }
     internal IFriendsService? Service => _svc;
 
@@ -220,7 +234,7 @@ public sealed partial class FriendsDrawer : Border
     internal Func<int> MeTier { get; set; } = () => FriendsDrawerRules.DisplayTier((int)(AccountSeed.Patreon?.CurrentTier ?? ConditioningControlPanel.Models.PatreonTier.None));
     public void OnOpened()
     {
-        _isOpen = true;
+        (_isOpen, _folded) = (true, false);
         LeashSection?.SetDrawerOpen(true);
         Rebind();
         try { _svc?.SetDrawerOpen(true); } catch { }
@@ -232,12 +246,29 @@ public sealed partial class FriendsDrawer : Border
     }
     public void OnClosed()
     {
+        (_isOpen, _folded, _openId, _confirm, _picker, _addBox.IsVisible, _foldTurned) = (false, true, null, null, null, false, null);
         try { _svc?.SetDrawerOpen(false); } catch { }
         Unsubscribe(); // a folded drawer redraws nothing (OnOpened re-subscribes); also stops the tables poll
         FeedFolded();
+        StopLoops();
         StopAmbient();
+        StopLinkNoteTimer();
+        _copyReset?.Dispose();
+        _copyReset = null;
+        // WPF FriendsDrawer.cs:203-213: the worded results and their 5 s holds outlive the fold, so a drawer
+        // reopened inside the hold still says "Sent" (or the error). Only a panic forgets them (ForgetForPanic).
+        _linkFx.Children.Clear();
         LeashSection?.SetDrawerOpen(false);
-        (_isOpen, _openId, _confirm, _picker, _addBox.IsVisible) = (false, null, null, null, false);
+    }
+
+    /// <summary>Panic: the worded results, their holds and a pending question go at once (stricter than WPF,
+    /// which never clears them on a panic; called where a panic folds this drawer).</summary>
+    internal void ForgetForPanic()
+    {
+        foreach (var t in _resultTimers.Values) t.Dispose();
+        _resultTimers.Clear();
+        _results.Clear();
+        _confirm = null;
     }
     private void Rebind()
     {
@@ -252,6 +283,8 @@ public sealed partial class FriendsDrawer : Border
     {
         if (_subscribed && _svc != null) { _svc.SnapshotChanged -= OnSnapshot; _svc.SentTrailsChanged -= OnTrailsChanged; }
         _subscribed = false;
+        _copyReset?.Dispose();
+        _copyReset = null;
         UnhookDares();
         StopTables();
     }
@@ -294,6 +327,8 @@ public sealed partial class FriendsDrawer : Border
             words.Tag = "friends-me-status-text";
             var dot = new Ellipse { Width = 7, Height = 7, Fill = shared ? Mint : OfflineDot, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
             var pill = Pill(new StackPanel { Orientation = Orientation.Horizontal, Children = { dot, words } }, Brushes.Transparent, Muted, "friends-me-status", Line);
+            // WPF FriendsDrawer.Presence.cs:62-63: radius 9, padding 7,2,8,2.
+            (pill.CornerRadius, pill.Padding) = (new CornerRadius(9), new Thickness(7, 2, 8, 2));
             pill.HorizontalAlignment = HorizontalAlignment.Left;
             pill.Margin = new Thickness(0, 3, 0, 0);
             ToolTip.SetTip(pill, Loc.Get("friends_presence_toggle_tip"));
@@ -400,7 +435,8 @@ public sealed partial class FriendsDrawer : Border
         var blocked = FriendsBlockList.Shared.Rows(FriendsBlockList.Account(), snap.Blocked);   // WPF reads it only while shown
         Section("friends_section_blocked", blocked.Count);
         if (blocked.Count == 0)
-            _list.Children.Add(Tagged(Wrap(Label(Loc.Get(snap.Blocked != null ? "friends_blocked_none" : "friends_blocked_empty"), 11.5, Muted)), "friends-blocked-empty"));
+            // WPF FriendsDrawer.Blocked.cs:191-196: margin 10,4,10,8.
+            _list.Children.Add(Spaced(Tagged(Wrap(Label(Loc.Get(snap.Blocked != null ? "friends_blocked_none" : "friends_blocked_empty"), 11.5, Muted)), "friends-blocked-empty"), new Thickness(10, 4, 10, 8)));
         foreach (var b in blocked) _list.Children.Add(BlockedRow(b));
     }
     private static bool Contains(FriendsSnapshot snap, string id)
@@ -505,8 +541,10 @@ public sealed partial class FriendsDrawer : Border
 
     internal void Toggle(string friendId)
     {
+        // WPF FriendsDrawer.cs:1196-1202: folding or switching a card clears the picker only. A Remove / Block
+        // question stays (Blocked.cs:34-39 draws it again when that card reopens); a drawer fold forgets it (OnClosed).
         _openId = _openId == friendId ? null : friendId;
-        (_confirm, _picker) = (null, null);
+        _picker = null;
         Render();
         // WPF FriendsDrawer.cs:1201, Juice.cs:59-63: the card that just opened grows in under its row.
         if (_openId != null && FeedMotionAmount > 0 && _rows.TryGetValue(_openId, out var row)) StaggerIn(new[] { row });
@@ -526,18 +564,21 @@ public sealed partial class FriendsDrawer : Border
             keep.Click += (_, _) => { FriendsSfx.Click(); _confirm = null; Render(); };   // WPF FriendsDrawer.Blocked.cs:112
             var yes = Pill(Loc.Get(block ? "friends_menu_block" : "friends_confirm_yes_remove"), Red, Rgb(0x2A, 0x06, 0x10), "friends-confirm-yes", Red, Red);
             yes.Margin = new Thickness(6, 0, 0, 0);
+            keep.Padding = yes.Padding = new Thickness(10, 3, 10, 3);
             yes.Click += async (_, _) => await ConfirmAsync(f.Id, f.Name, c.What);
             card.Children.Add(new Border
             {
                 Background = new SolidColorBrush(Color.FromArgb(0x1F, 0xFF, 0x5F, 0x7A)), BorderBrush = new SolidColorBrush(Color.FromArgb(0x66, 0xFF, 0x5F, 0x7A)),
                 BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 7, 7, 7), Tag = "friends-confirm:" + c.What,
+                // WPF FriendsDrawer.Blocked.cs:76-96: box margin 0,6,0,2, the sub-line 0,2,0,6, Keep / Yes padding 10,3.
+                Margin = new Thickness(0, 6, 0, 2),
                 Child = new StackPanel
                 {
                     Children =
                     {
                         Wrap(Label(Loc.GetF(block ? "friends_confirm_block" : "friends_confirm_remove", f.Name), 12.5, Text, null, FontWeight.SemiBold)),
-                        Wrap(Label(Loc.Get(block ? "friends_confirm_block_sub" : "friends_confirm_remove_sub"), 11, Muted)),
-                        new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 6, 0, 0), Children = { keep, yes } },
+                        Spaced(Tagged(Wrap(Label(Loc.Get(block ? "friends_confirm_block_sub" : "friends_confirm_remove_sub"), 11, Muted)), "friends-confirm-sub"), new Thickness(0, 2, 0, 6)),
+                        new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { keep, yes } },
                     },
                 },
             });
@@ -903,6 +944,9 @@ public sealed partial class FriendsDrawer : Border
         add.IsEnabled = _svc?.Available == true;
         add.Click += (_, _) => ToggleAddBox(!_addBox.IsVisible);
         Grid.SetColumn(add, 1);
+        // WPF FriendsDrawer.cs:961-975 FootButton, :881-882 the bell, Blocked.cs:164-165: radius 9, padding 8,6,8,6.
+        foreach (var footButton in new[] { settings, bell, blocked, add })
+            (footButton.CornerRadius, footButton.Padding) = (new CornerRadius(9), new Thickness(8, 6, 8, 6));
         var left = new StackPanel { Orientation = Orientation.Horizontal, Children = { settings, bell, blocked } };
         // WPF FriendsDrawer.cs:909-922: Add friend keeps its words while they fit beside the left buttons.
         // In a longer language it is the glyph alone, the words its tooltip and accessible name.
@@ -929,6 +973,8 @@ public sealed partial class FriendsDrawer : Border
             var copied = Tagged(Label(Loc.Get("friends_my_code"), 9, Dim, Mono), "friends-copy-label");
             copied.VerticalAlignment = VerticalAlignment.Center;
             var copy = Pill(new IconGlyph { Kind = IconKind.Copy, Size = 11 }, Brushes.Transparent, Muted, "friends-copy");   // WPF E8C8
+            // WPF FriendsDrawer.cs:937-946: radius 6, padding 5,3,5,3, margin 4,0,0,0.
+            (copy.CornerRadius, copy.Padding, copy.Margin) = (new CornerRadius(6), new Thickness(5, 3, 5, 3), new Thickness(4, 0, 0, 0));
             ToolTip.SetTip(copy, Loc.Get("friends_copy"));
             AutomationProperties.SetName(copy, Loc.Get("friends_copy"));
             copy.Click += async (_, _) =>
@@ -979,9 +1025,10 @@ public sealed partial class FriendsDrawer : Border
     private void ShowTimed(string rowId, string text, bool good)
     {
         if (_resultTimers.Remove(rowId, out var previous)) previous.Dispose();
+        // WPF ShowTimed (FriendsDrawer.cs:1154-1168) words a folded drawer's row too: it shows on reopen inside the hold.
         _results[rowId] = (text, good);
-        Render();
-        _resultTimers[rowId] = After(() => { _resultTimers.Remove(rowId); if (_results.Remove(rowId)) Render(); },
+        RenderUnlessFolded();
+        _resultTimers[rowId] = After(() => { _resultTimers.Remove(rowId); if (_results.Remove(rowId)) RenderUnlessFolded(); },
             TimeSpan.FromSeconds(FriendsDrawerRules.ResultHoldSeconds));
     }
     /// <summary>The window a word outside the drawer flies over. The drawer lives in a popup (not a Window) and is
@@ -997,6 +1044,10 @@ public sealed partial class FriendsDrawer : Border
     };
     private static TextBlock Wrap(TextBlock t) { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; return t; }
     private static T Tagged<T>(T c, string tag) where T : Control { c.Tag = tag; return c; }
+    private static T Spaced<T>(T c, Thickness margin) where T : Control { c.Margin = margin; return c; }
+    /// <summary>A held result changes while folded without a redraw (a folded drawer redraws nothing, P07);
+    /// OnOpened draws whatever is still held.</summary>
+    private void RenderUnlessFolded() { if (!_folded) Render(); }
     /// <summary>Opens (or folds) the add-by-code box under the list. The foot's Add friend and the
     /// page's empty state both come here (WPF ToggleAddBox).</summary>
     internal void ToggleAddBox(bool show)
@@ -1164,7 +1215,7 @@ public sealed partial class FriendsDrawer : Border
                 disc.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
                 disc.Child = null;
             }
-            if (Helpers.ModArt.ShopFrame(look.FrameId) is { } frameArt)
+            if (Helpers.ModArt.ShopFrame(look.FrameId, size / ConditioningControlPanel.Services.ShopCosmeticsRegistry.FrameWindowRatio) is { } frameArt)   // WPF FriendsLook.cs:210
             {
                 var frame = size / ConditioningControlPanel.Services.ShopCosmeticsRegistry.FrameWindowRatio;
                 g.Children.Add(new Image { Source = frameArt, Width = frame, Height = frame, Stretch = Stretch.Fill,
@@ -1175,7 +1226,8 @@ public sealed partial class FriendsDrawer : Border
         if (dot is bool on)
             g.Children.Add(new Ellipse
             {
-                Width = Math.Max(10, size * 0.3), Height = Math.Max(10, size * 0.3), Fill = on ? Mint : OfflineDot, Stroke = Foot, StrokeThickness = 2,
+                // WPF FriendsLook.cs:234: the ring is PanelBrush (1C1233).
+                Width = Math.Max(10, size * 0.3), Height = Math.Max(10, size * 0.3), Fill = on ? Mint : OfflineDot, Stroke = PanelRing, StrokeThickness = 2,
                 HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, -1, -1),
                 Tag = on ? "friends-dot-on" : "friends-dot-off",
                 Effect = on ? new DropShadowEffect { Color = ((ISolidColorBrush)Mint).Color, BlurRadius = 8, Opacity = 0.9, OffsetX = 0, OffsetY = 0 } : null,

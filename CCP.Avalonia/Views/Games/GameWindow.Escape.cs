@@ -4,7 +4,7 @@
 // plays it once through its own host-escape.js. Here one GameWindow hosts every game, so the same three
 // answers live on the window, keyed by the game it runs. A second Escape inside 2 s stays a full panic
 // (PanicPolicy.GameClaimsEscapeAsPause), which closes it through PanicSurfaces "games".
-// Not on this head (no host yet): the full Breakout, the Arcademy and Goon. FYP and
+// Not on this head (no host yet): the full Breakout. Goon pauses (WPF MainWindow.xaml.cs:1526-1588). FYP and
 // Just Drop are not Escape-pause games on WPF either: a first Escape closes them.
 using System;
 using System.Linq;
@@ -29,6 +29,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             DtrhId => PanicPolicy.KeptEscapePage.Dtrh,
             "arcademy" => PanicPolicy.KeptEscapePage.Arcademy,
             GlassroadId => PanicPolicy.KeptEscapePage.Glassroad,
+            GoonId => PanicPolicy.KeptEscapePage.Goon,
             PrizeCounterId => PanicPolicy.KeptEscapePage.Counter,   // its Esc ladder's back (Core PanicPolicy.cs:139)
             TcId => PanicPolicy.KeptEscapePage.Tc,   // WPF MainWindow.xaml.cs:1561 (876b22252d)
             _ => PanicPolicy.KeptEscapePage.None,
@@ -54,7 +55,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             {
                 Post(new { type = KeptEscapePage == PanicPolicy.KeptEscapePage.Board ? "pbp:escape" : "kept-escape" });
                 if (RaceShell != null) RaceShell.Focus();
-                else Web.Focus();
+                else Web.FocusPage();
             }
             catch (Exception ex) { Log.Debug("[Game] {Id}: kept Escape post failed: {E}", Spec.Id, ex.Message); }
         }

@@ -1,14 +1,16 @@
 using System;
-using System.Collections.Generic;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
@@ -19,26 +21,25 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
+/// <summary>WPF 7.4.5 offers the wearer's More signal on the remote HUD pill only
+/// (ConditioningControlPanel/Windows/RemoteHud/RemoteHudWindow.cs:184): the Remote Control tab
+/// (Views/Tabs/RemoteControlTabView.xaml) and the controller overlay (MainWindow.xaml:2532-2706) carry none.</summary>
 public sealed class RemoteMoreSignalTests
 {
     private sealed class FakeRelay : HttpMessageHandler
     {
-        public readonly ConcurrentQueue<JObject> Signals = new();
-        public TaskCompletionSource<bool>? NextSignalGate;
-        public TaskCompletionSource<bool>? NextArrivalGate;
+        public readonly ConcurrentQueue<JObject> Emotes = new();
+        public volatile string Poll = "{\"controller_connected\":true}";
+        public volatile bool FailEmotes;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var path = request.RequestUri!.AbsolutePath;
             if (path == "/v2/remote/emote")
             {
-                var arrival = Interlocked.Exchange(ref NextArrivalGate, null);
-                if (arrival != null) await arrival.Task.WaitAsync(ct);
-                Signals.Enqueue(JObject.Parse(await request.Content!.ReadAsStringAsync(ct)));
-                var gate = Interlocked.Exchange(ref NextSignalGate, null);
-                if (gate != null) await gate.Task.WaitAsync(ct);
+                Emotes.Enqueue(JObject.Parse(await request.Content!.ReadAsStringAsync(ct)));
+                if (FailEmotes) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent("{}") };
             }
-            var body = path == "/v2/remote/start" ? "{\"code\":\"ABC123\"}"
-                : path == "/v2/remote/poll" ? "{\"controller_connected\":true}" : "{}";
+            var body = path == "/v2/remote/start" ? "{\"code\":\"ABC123\"}" : path == "/v2/remote/poll" ? Poll : "{}";
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
         }
     }
@@ -54,21 +55,23 @@ public sealed class RemoteMoreSignalTests
         Assert.True(done(), "Timed out waiting for the asynchronous UI action");
     }
 
+    /// <summary>Any control that would offer More: a WPF-less name, or a label reading the More key.</summary>
+    private static bool OffersMore(Visual root)
+    {
+        var more = Loc.Get("remote_hud_more");
+        return root.GetVisualDescendants().OfType<Control>().Any(c =>
+            (c.Name?.StartsWith("BtnRemoteMore", StringComparison.Ordinal) ?? false)
+            || (c.Name?.StartsWith("TxtRemoteMoreStatus", StringComparison.Ordinal) ?? false)
+            || c is Button { Content: string s } && s == more
+            || c is TextBlock { Text: { } t } && t == more);
+    }
+
     [Fact]
-    public Task Confirmation_expires_restarts_and_cancels_on_both_surfaces() => AvaloniaTestDispatcher.RunAsync(async () =>
+    public Task More_lives_on_the_hud_only_and_its_signal_reaches_the_controller() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         var oldRelay = RemoteControlTabView.Relay;
-        var oldDelay = RemoteControlTabView.MoreConfirmationDelay;
         var oldAttention = MainShellWindow.RemoteJoinAttention;
         var oldSink = global::ConditioningControlPanel.Avalonia.Platform.OsNotifications.Sink;
-        var pending = new List<(TimeSpan Duration, CancellationToken Token, TaskCompletionSource<bool> Completion)>();
-        RemoteControlTabView.MoreConfirmationDelay = (duration, token) =>
-        {
-            var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            token.Register(() => completion.TrySetCanceled(token));
-            pending.Add((duration, token, completion));
-            return completion.Task;
-        };
         var fake = new FakeRelay();
         using var relay = new RemoteRelay(() => "token", () => "uid", "1", (_, _) => null, _ => { }, fake) { AutoPoll = false };
         RemoteControlTabView.Relay = new Lazy<RemoteRelay>(() => relay);
@@ -87,61 +90,41 @@ public sealed class RemoteMoreSignalTests
             await relay.StartAsync("light");
             await relay.PollOnceAsync();
             Dispatcher.UIThread.RunJobs();
-            var tabButton = view.FindControl<Button>("BtnRemoteMore")!;
-            var tabStatus = view.FindControl<TextBlock>("TxtRemoteMoreStatusTab")!;
-            var emoteStatus = view.FindControl<TextBlock>("TxtEmoteStatus")!;
-            emoteStatus.Text = "emote result";
-            var shellButton = shell.Named<Button>("BtnRemoteMoreOverlay")!;
-            var shellStatus = shell.Named<TextBlock>("TxtRemoteMoreStatus")!;
-            var expected = string.Format(Loc.Get("remote_hud_sent"), Loc.Get("remote_hud_more"));
 
-            async Task Click(Button button, int count)
-            {
-                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await WaitUntil(() => pending.Count >= count);
-                Assert.Equal(count, pending.Count);
-                Assert.Equal(TimeSpan.FromMilliseconds(1600), pending[count - 1].Duration);
-            }
-            async Task Clear(TextBlock status, int index)
-            {
-                pending[index].Completion.TrySetResult(true);
-                await WaitUntil(() => status.Text == "");
-                Assert.Equal("", status.Text);
-            }
+            // The tab and the controller overlay: no More while a controller holds the remote.
+            var overlay = shell.Named<Border>("RemoteControlOverlay")!;
+            Assert.True(overlay.IsVisible);
+            Assert.False(OffersMore(view));
+            Assert.False(OffersMore(overlay));
+            Assert.Null(shell.Named<Control>("BtnRemoteMoreOverlay"));
+            Assert.Null(view.FindControl<Control>("BtnRemoteMore"));
 
-            await Click(tabButton, 1);
-            Assert.Equal(expected, tabStatus.Text);
-            var gate = fake.NextSignalGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var arrival = fake.NextArrivalGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _ = Task.Run(async () => { await Task.Delay(250); arrival.TrySetResult(true); });
-            tabButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitUntil(() => fake.Signals.Count >= 2);
-            Assert.Equal(2, fake.Signals.Count);
-            Assert.Equal(expected, tabStatus.Text); // the first confirmation stays until the next response
-            Assert.False(pending[0].Token.IsCancellationRequested);
-            gate.SetResult(true);
-            await WaitUntil(() => pending.Count >= 2);
-            Assert.Equal(2, pending.Count);
-            Assert.Equal(TimeSpan.FromMilliseconds(1600), pending[1].Duration);
-            Assert.True(pending[0].Token.IsCancellationRequested);
-            Assert.Equal(expected, tabStatus.Text);
-            await Clear(tabStatus, 1);
-            Assert.Equal("emote result", emoteStatus.Text);
-            await Click(tabButton, 3);
-            host.Close();
-            Assert.True(pending[2].Token.IsCancellationRequested);
-            Assert.Equal("", tabStatus.Text);
+            // The HUD pill keeps More, Easy, Stop in WPF's order.
+            var hud = shell.RemoteHudPill!;
+            Assert.True(hud.IsVisible);
+            var names = hud.GetVisualDescendants().OfType<Button>().Select(b => b.Name).Where(n => n?.StartsWith("BtnHud_") == true).ToArray();
+            Assert.Equal(new[] { "BtnHud_more", "BtnHud_easy", "BtnHud_stop" }, names);
 
-            await Click(shellButton, 4);
-            Assert.Equal(expected, shellStatus.Text);
-            await Click(shellButton, 5);
-            Assert.True(pending[3].Token.IsCancellationRequested);
-            Assert.Equal(expected, shellStatus.Text);
-            await Clear(shellStatus, 4);
-            await Click(shellButton, 6);
-            shell.Close();
-            Assert.True(pending[5].Token.IsCancellationRequested);
-            Assert.Equal("", shellStatus.Text);
+            // More is a signal, never swallowed by the emote debounce, and confirms on the pill.
+            Assert.True((await relay.SendEmoteAsync("hello", "", "custom")).ok);
+            var more = hud.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "BtnHud_more");
+            more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var sent = Loc.GetF("remote_hud_sent", Loc.Get("remote_hud_more"));
+            await WaitUntil(() => fake.Emotes.Count == 2 && hud.Subline == sent);
+            var signal = fake.Emotes.Last();
+            Assert.Equal("more", (string?)signal["text"]);
+            Assert.Equal("signal", (string?)signal["kind"]);
+            Assert.Equal("uid", (string?)signal["unified_id"]);
+
+            fake.FailEmotes = true;
+            more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntil(() => fake.Emotes.Count == 3 && hud.Subline == Loc.Get("remote_hud_not_sent"));
+
+            // The controller leaves: the pill goes, as WPF's Refresh hides it.
+            fake.Poll = "{\"controller_connected\":false}";
+            await relay.PollOnceAsync();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(hud.IsVisible);
         }
         finally
         {
@@ -149,47 +132,8 @@ public sealed class RemoteMoreSignalTests
             host?.Close();
             shell?.Close();
             RemoteControlTabView.Relay = oldRelay;
-            RemoteControlTabView.MoreConfirmationDelay = oldDelay;
             MainShellWindow.RemoteJoinAttention = oldAttention;
             global::ConditioningControlPanel.Avalonia.Platform.OsNotifications.Sink = oldSink;
-        }
-    });
-
-    [Fact]
-    public Task More_button_tracks_connection_and_sends_signal() => AvaloniaTestDispatcher.RunAsync(async () =>
-    {
-        var oldRelay = RemoteControlTabView.Relay;
-        var fake = new FakeRelay();
-        using var relay = new RemoteRelay(() => "token", () => "uid", "1", (_, _) => null, _ => { }, fake) { AutoPoll = false };
-        RemoteControlTabView.Relay = new Lazy<RemoteRelay>(() => relay);
-        Window? host = null;
-        try
-        {
-            var view = new RemoteControlTabView();
-            host = new Window { Content = view, Width = 1200, Height = 900 };
-            host.Show();
-            Dispatcher.UIThread.RunJobs();
-            var button = view.FindControl<Button>("BtnRemoteMore")!;
-            Assert.False(button.IsVisible);
-            await relay.StartAsync("light");
-            await relay.PollOnceAsync();
-            Dispatcher.UIThread.RunJobs();
-            Assert.True(button.IsVisible);
-            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitUntil(() => !fake.Signals.IsEmpty);
-            Assert.Single(fake.Signals);
-            Assert.True(fake.Signals.TryPeek(out var signal));
-            Assert.Equal("more", (string?)signal!["text"]);
-            Assert.Equal("signal", (string?)signal["kind"]);
-            await relay.StopAsync();
-            Dispatcher.UIThread.RunJobs();
-            Assert.False(button.IsVisible);
-        }
-        finally
-        {
-            if (relay.IsActive) await relay.StopAsync();
-            host?.Close();
-            RemoteControlTabView.Relay = oldRelay;
         }
     });
 }

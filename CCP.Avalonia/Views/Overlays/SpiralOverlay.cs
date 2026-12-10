@@ -36,6 +36,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// </summary>
     internal static partial class SpiralOverlay
     {
+        static SpiralOverlay() => MemoryTrim.Trimming += compact =>
+        {
+            if (compact) Dispatcher.UIThread.Post(ReleaseCachedFramesIfStopped);
+        };
+
         /// <summary>Headless tests have no X11 window to make click-through; this lets them drive the
         /// real show/animate/close path. Never set outside tests.</summary>
         internal static bool SkipPlatformChecksForTests;
@@ -225,7 +230,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             VoiceOpacity = next;
             return changed;
         }
-        internal static void Stop() { VoiceOpacity = null; if (HasTimedPayload) CloseAll(); else FadeOut(); }
+        // WPF OverlayService.StopSpiral (:2200-2226, SpiralLayer.GentleFades): a stop fades under Gentle Visuals
+        // even while a timed payload holds the spiral. The hold is dropped first so a reconcile mid-fade cannot
+        // bring the payload back; panic and the shell close still cut at once (they follow with CloseAll).
+        internal static void Stop() { VoiceOpacity = null; PayloadHold.Clear(); FadeOut(); }
         // WPF OverlayService.cs:1129,1189: a Deeper band shares the sustained hold at its own opacity.
         internal static void SetSustained(Visual host, double? opacity) { VoiceOpacity = opacity is { } o ? Math.Clamp(o, 0, 1) : null; Refresh(host); }
 
@@ -251,12 +259,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         /// <summary>WPF <c>OverlayService.PushStepAside</c>: the spiral steps aside while the Whirlpool
         /// really replaces it, unless something else holds the overlay (a voice hold, a timed pop, a
-        /// session ramp). A spiral not on screen snaps, so a fresh show never flashes. UI thread.</summary>
+        /// session ramp). A spiral not on screen snaps, so a fresh show never flashes. UI thread.
+        /// Only the compositor's spiral steps aside on WPF (OverlayService.cs:286-306, the layer exists only on the
+        /// compositor GIF route, :1668): with the "Unified overlay renderer" switch off (no pool draws then, the stage's
+        /// EngineUp asks the same switch) or a video spiral (WPF keeps its MediaElement windows), it keeps drawing.</summary>
         internal static void PushStepAside()
         {
             bool held = VoiceOpacity.HasValue || HasTimedPayload || App.Sessions?.SpiralOpacity != null;
-            _stepAside = ConditioningControlPanel.Services.Super.SuperStepAside.Hides(
-                ConditioningControlPanel.Services.Super.SuperAccess.ReplacesBase(ConditioningControlPanel.Services.Super.SuperEffect.Vortex), held);
+            bool replaces = false;
+            try
+            {
+                replaces = UnifiedRenderer.On && !(_wantedPath is { } p && IsVideo(p))
+                    && ConditioningControlPanel.Services.Super.SuperAccess.ReplacesBase(ConditioningControlPanel.Services.Super.SuperEffect.Vortex);
+            }
+            catch (Exception ex) { Log.Debug("Spiral: step-aside read failed: {E}", ex.Message); }
+            _stepAside = ConditioningControlPanel.Services.Super.SuperStepAside.Hides(replaces, held);
             if (!IsShowing) Veil = _stepAside ? 0 : 1;
             else if (!VeilSettled) WhirlpoolOverlay.Start();
         }
@@ -376,8 +393,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var opacity = PulseOpacity;
             // WPF OverlayService.cs:1581: only the GIF path uses the compositor; video keeps its windows.
             // Whirlpool rides the shared stage at CompositorLayers.Whirlpool (72), eliminating 3 extra full-screen GLX windows.
-            // A pinned Chaos run raises bubble stages over a mandatory video; WPF keeps the spiral under it (OverlayService.cs:3290-3330).
-            var hostMode = s.UnifiedOverlayHost && !video && !Chaos.ChaosRunHost.IsActive;
+            // A Chaos run's bubbles keep their own windows (BubbleOverlay.OnDemandStageAllowed), so the spiral stays on the stage
+            // under a playing video as WPF's SpiralLayer does (OverlayService.cs:3246-3251).
+            var hostMode = s.UnifiedOverlayHost && !video;
 
             if (IsShowing && hostMode == _hostMode && want.SequenceEqual(_shownOn))
             {
@@ -546,6 +564,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             timer = DispatcherTimer.RunOnce(Finish, duration);
         }
 
+        /// <summary>WPF RecreateOverlays (OverlayService.cs:3519-3546) for the spiral: its own windows are closed and built
+        /// again on the same run (the pick, the minute clock and every hold kept). Hosted spirals are left to the stage.</summary>
+        internal static void RecreateWindows()
+        {
+            if (Windows.Count == 0 || _owner is not { } owner) return;
+            CloseWindows();
+            Refresh(owner);
+        }
+
         /// <summary>Cut active and fading windows immediately, including their media.</summary>
         public static void CloseAll()
         {
@@ -553,6 +580,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             ResetRun();
             CloseWindows();
             SyncSuper();
+        }
+
+        /// <summary>Releases cached decoded GIF frames after a panic or engine stop when no spiral is showing or fading.</summary>
+        internal static void ReleaseCachedFramesIfStopped()
+        {
+            if (IsShowing || Fading.Count > 0 || Decoding is { IsCompleted: false } || _frames.Count == 0) return;
+            foreach (var f in _frames) f.Dispose();
+            _frames.Clear();
+            _framesKey = "";
+            _index = 0;
         }
 
         private static void ResetRun(bool keepOwner = false)
@@ -812,6 +849,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private Rect[] _tileRects = Array.Empty<Rect>();
         private WhirlpoolCanvas? _pool;
         private PixelRect _px;
+        /// <summary>The monitor rect this window was placed on, in device pixels (WPF ReassertBoundsFor's expected rect).</summary>
+        internal PixelRect TargetPx => _px;
         private double _scale = 1;
 
         internal readonly Image Spiral = new()

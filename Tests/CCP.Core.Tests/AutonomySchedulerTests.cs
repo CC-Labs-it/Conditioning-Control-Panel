@@ -133,6 +133,43 @@ public class AutonomySchedulerTests : IDisposable
         Assert.Empty(_performed);
     }
 
+    [Fact]
+    public void AnnouncedSpokenMantraSaysNothingButWaitsTwoSecondsAndRunsAnnounced()
+    {
+        // WPF AutonomyService.cs:906-946 + 1011-1016: the roll covers every action; a mantra has no
+        // phrase, so nothing is said, but it still waits 2 s and runs announced (the MANTRA banner).
+        var st = CoreSettings.Current;
+        st.AutonomyCanTriggerFlash = false;
+        st.AutonomyCanTriggerVoiceCommand = st.MicConsentGiven = true;
+        st.SpeechWakeWordEnabled = st.SpeechPushToTalkEnabled = false;
+        st.AutonomyAnnouncementChance = 100;
+        var runs = new List<(AutonomyActionType, bool)>();
+        var s = Make();
+        s.CanPerform = a => a == AutonomyActionType.SpokenMantra;
+        s.Perform = (a, announced) => runs.Add((a, announced));
+        string? said = null;
+        s.AnnouncementMade += (_, p) => said = p;
+        try
+        {
+            s.Start(withTimer: false);
+            s.TestTrigger();
+            Assert.Empty(runs);
+            Advance(s, 1);
+            Assert.Empty(runs);
+            Advance(s, 1);
+            Assert.Equal(new[] { (AutonomyActionType.SpokenMantra, true) }, runs);
+            Assert.Null(said);
+            Assert.Equal("MANTRA", AutonomyScheduler.TakeoverEffectLabel(AutonomyActionType.SpokenMantra));
+
+            // At 0 % it runs at once, unannounced (#534).
+            runs.Clear();
+            st.AutonomyAnnouncementChance = 0;
+            s.TestTrigger();
+            Assert.Equal(new[] { (AutonomyActionType.SpokenMantra, false) }, runs);
+        }
+        finally { st.MicConsentGiven = false; s.Stop(); }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

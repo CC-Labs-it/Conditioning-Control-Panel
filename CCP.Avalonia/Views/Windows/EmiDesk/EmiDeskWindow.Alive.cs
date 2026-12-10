@@ -82,6 +82,7 @@ public partial class EmiDeskWindow
     {
         StopGaze();
         if (PresentationActive || _closingForGood) return;
+        HookPropLockdown();
         var now = AliveUtcNow();
         FidgetDue = now.AddMilliseconds(FidgetDelayMs());
         StretchDue = now.AddMilliseconds(_fidgets.NextStretchDelayMs());
@@ -121,7 +122,7 @@ public partial class EmiDeskWindow
         bool hold = false;
         try { hold = EmiLineEngine.Instance?.HoldActive == true; }
         catch (Exception ex) { Log.Debug(ex, "[EmiDesk] hold probe threw"); }
-        return EmiAlive.CanPerk(Busy(), ChainLive, AskLive || RainAskLive, hold, _dragging, _resizing);
+        return EmiAlive.CanPerk(Busy(), ChainLive, AskLive, hold, _dragging, _resizing);
     }
 
     private void NudgeGaze(double dirX, double dirY, int ms)
@@ -283,7 +284,6 @@ public partial class EmiDeskWindow
     }
 
     private int FidgetDelayMs() { int authored = _fidgets.NextDelayMs(); return EmiDebug.FidgetMs ?? authored; }
-    private bool RunPropBeat() => PropBeatOverride?.Invoke() ?? false;
 
     private bool RunFidget(EmiFidget kind, DateTime now)
     {
@@ -307,6 +307,7 @@ public partial class EmiDeskWindow
     {
         FidgetDue = StretchDue = DateTime.MaxValue;
         CancelWeightShift();
+        HideProp(animate: false);
         if (!_wobbleLive) _wobbleRotate.Angle = 0;
     }
 

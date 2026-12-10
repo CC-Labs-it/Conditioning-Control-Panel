@@ -61,7 +61,7 @@ public sealed class FlashDriftTests
                 Assert.True(speedRow.IsVisible);
                 card.FindControl<Slider>("SliderDriftSpeed")!.Value = 2;
                 Assert.Equal(2, s.FlashDriftSpeed);
-                Assert.Equal("2x", card.FindControl<TextBlock>("TxtDriftSpeed")!.Text);
+                Assert.Equal("2x", card.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtDriftSpeed")!.Text);
             }
             finally
             {

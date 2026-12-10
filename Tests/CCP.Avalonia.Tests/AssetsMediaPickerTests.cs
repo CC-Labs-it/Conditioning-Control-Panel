@@ -196,4 +196,31 @@ public sealed class AssetsMediaPickerTests
         Assert.Equal(RemoteSubAddMessages.Describe(RemoteSubAddOutcome.NotCarried, "nosuchsub", AppSettings.RemoteSubLibraryCap), error.Text);
         Assert.True(view.FindControl<ScrollViewer>("RemoteFineTuneScroll")!.IsVisible);
     }));
+
+    /// <summary>audit-c23 item 3: the real ask is WPF's MessageBoxButton.YesNo with MessageBoxImage.Question
+    /// (MainWindow.Assets.cs:2401), Yes first; No leaves the source and consent alone. Row Y34-R: a consent ask, so
+    /// No is the default and the cancel answer here (WPF defaults to Yes), and Enter or Escape never consent.</summary>
+    [Fact]
+    public Task TheRealConsentAskIsYesNoWithAQuestionMark() => AvaloniaTestDispatcher.RunAsync(() => WithView(async (view, s) =>
+    {
+        AssetsTabView.ConsentOverride = null;
+        Chip(view, "online").IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
+        var owner = (Window)TopLevel.GetTopLevel(view)!;
+        var dialog = Assert.Single(owner.OwnedWindows.OfType<ConditioningControlPanel.Avalonia.Views.Dialogs.MessageDialog>());
+        Assert.Equal(ConditioningControlPanel.Avalonia.Views.Dialogs.MessageIcon.Question, dialog.Icon);
+        var yes = dialog.FindControl<Button>("BtnOk")!;
+        var no = dialog.FindControl<Button>("BtnCancel")!;
+        Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("btn_yes"), (yes.Content as TextBlock)?.Text);
+        Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("btn_no"), (no.Content as TextBlock)?.Text);
+        Assert.True(Grid.GetColumn(yes) < Grid.GetColumn(no));
+        Assert.False(yes.IsDefault);
+        Assert.True(no.IsDefault);
+        Assert.True(no.IsCancel);
+        no.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        await view.LastPickerTask;
+        Assert.Equal("local", s.MediaSource);
+        Assert.False(s.RemoteMediaConsented);
+    }));
 }

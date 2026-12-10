@@ -105,6 +105,67 @@ namespace ConditioningControlPanel.Services.Bark
         private void Register(List<DateTime> list, int cap) { lock (list) { list.Add(Now); if (list.Count > cap) list.RemoveRange(0, list.Count - cap); } }
         private int CountWithin(List<DateTime> list, TimeSpan window) { var cutoff = Now - window; lock (list) return list.Count(t => t >= cutoff); }
 
+        // WPF BarkState.cs:97-117: setting changes since app open and the last setup action, for the
+        // anticipatory SessionSetupReady bark and its setup_idle_sec stall rule.
+        private int _settingsChangedThisSession;
+        private long _lastSetupActionTicks;   // UTC ticks of the last setup action, 0 = none yet
+        public int SettingsChangedThisSession => System.Threading.Volatile.Read(ref _settingsChangedThisSession);
+        public void MarkSettingChanged()
+        {
+            System.Threading.Interlocked.Increment(ref _settingsChangedThisSession);
+            System.Threading.Interlocked.Exchange(ref _lastSetupActionTicks, Now.Ticks);
+        }
+        /// <summary>Seconds since the last setup action, or WPF's large sentinel when there was none.</summary>
+        public double SetupIdleSeconds
+        {
+            get
+            {
+                var ticks = System.Threading.Interlocked.Read(ref _lastSetupActionTicks);
+                return ticks == 0 ? 999999 : (Now - new DateTime(ticks, DateTimeKind.Utc)).TotalSeconds;
+            }
+        }
+
+        // WPF BarkState.cs:119-130, captured once by BarkService.Start (:205) with the 60 s threshold.
+        public double DaysAwayAtLaunch { get; private set; }
+        public bool InstantRelaunch { get; private set; }
+        public void CaptureLaunchRecency(DateTime? lastSeenUtc, double instantThresholdSeconds = 60)
+        {
+            if (!lastSeenUtc.HasValue) { DaysAwayAtLaunch = 0; InstantRelaunch = false; return; }
+            var gap = Now - lastSeenUtc.Value;
+            DaysAwayAtLaunch = Math.Max(0, gap.TotalDays);
+            InstantRelaunch = gap.TotalSeconds >= 0 && gap.TotalSeconds <= instantThresholdSeconds;
+        }
+
+        // WPF BarkState.cs:157-186: the main window lost focus during a session and got it back.
+        private DateTime? _unfocusedSinceUtc;
+        private int _refocusCount;
+        public int RefocusCount => System.Threading.Volatile.Read(ref _refocusCount);
+        public void RegisterUnfocus() { lock (_gate) _unfocusedSinceUtc ??= Now; }
+        /// <summary>Seconds the window was away, or -1 when nothing counts (under 20 s is a stray click).</summary>
+        public double RegisterRefocus(double minAwaySeconds = 20)
+        {
+            lock (_gate)
+            {
+                if (!_unfocusedSinceUtc.HasValue) return -1;
+                var away = (Now - _unfocusedSinceUtc.Value).TotalSeconds;
+                _unfocusedSinceUtc = null;
+                if (away < minAwaySeconds) return -1;
+                _refocusCount++;
+                return away;
+            }
+        }
+
+        /// <summary>WPF BarkState.ResetSessionScoped (:189), run on session start (the head clears its phase name).</summary>
+        public void ResetSessionScoped()
+        {
+            lock (_gate)
+            {
+                _faceLostSinceUtc = null;
+                _unfocusedSinceUtc = null;
+                _refocusCount = 0;
+            }
+        }
+
         /// <summary>The gap / cooldown / hold clock; tests step it (P08).</summary>
         public TimeProvider Clock { get; set; } = TimeProvider.System;
         private DateTime Now => Clock.GetUtcNow().UtcDateTime;
@@ -153,6 +214,7 @@ namespace ConditioningControlPanel.Services.Bark
             var fresh = SafeLoad();
             DryRun |= Environment.GetEnvironmentVariable("CCP_BARK_DRYRUN") == "1";
             var s = CoreSettings.Current;
+            CaptureLaunchRecency(s.LastSeenUtc, instantThresholdSeconds: 60);   // WPF :205
             lock (_gate)
             {
                 _rules = fresh;
@@ -345,8 +407,10 @@ namespace ConditioningControlPanel.Services.Bark
                 case "phase_name":
                 case "phase_is_deepener":
                     try { return LiveField?.Invoke(field.ToLowerInvariant()); } catch { return null; }
-                // ponytail: refocus, setup_idle_sec, days_away and instant_relaunch are read only by
-                // triggers with no source here (SessionSetupReady, SessionRefocused); they land with those sources.
+                case "setup_idle_sec": return SetupIdleSeconds;
+                case "days_away": return DaysAwayAtLaunch;
+                case "instant_relaunch": return InstantRelaunch;
+                case "refocus_this_session": return (double)RefocusCount;
                 case "master_volume": return (double)s.MasterVolume;
                 case "mute": return s.MasterVolume == 0;
                 case "player_level": return (double)s.PlayerLevel;

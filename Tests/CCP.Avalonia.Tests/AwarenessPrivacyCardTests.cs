@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
@@ -203,6 +204,9 @@ public sealed class AwarenessPrivacyCardTests
         s.HasAcceptedAgeVerification = true;
         s.SeenFeatureIntros.AddRange(FeatureIntros.All.Keys);   // no intro card over the shell (P52)
         s.AwarenessModeEnabled = false;
+        // The launch-time assets nudge (WPF MainWindow.xaml.cs:621, an upgrade with an empty library) walks the panel to
+        // Library and Home before the page under test lays out, and the content folder prompt (#4809) opens as a modal.
+        s.AssetsNudgeShown = s.FirstRunAssetsPromptShown = true;
         s.AwarenessConsentGiven = false;
         s.AwarenessConsentShownV2 = false;
         s.UseAwarenessV2 = true;
@@ -335,6 +339,9 @@ public sealed class AwarenessPrivacyCardTests
         s.HasAcceptedAgeVerification = true;
         s.SeenFeatureIntros.AddRange(FeatureIntros.All.Keys);
         s.AwarenessModeEnabled = false;
+        // The launch-time assets nudge (WPF MainWindow.xaml.cs:621, an upgrade with an empty library) walks the panel to
+        // Library and Home before the page under test lays out, and the content folder prompt (#4809) opens as a modal.
+        s.AssetsNudgeShown = s.FirstRunAssetsPromptShown = true;
         s.AwarenessConsentGiven = false;
         s.AwarenessConsentShownV2 = false;
         s.AwarenessTitleAllowList = new();
@@ -345,6 +352,7 @@ public sealed class AwarenessPrivacyCardTests
         {
             shell.Show();
             shell.ShowTab("awareness");
+            shell.CompleteTabTransition();   // P08: settle the entrance before reading hit geometry
             Dispatcher.UIThread.RunJobs();
             var card = shell.GetLogicalDescendants().OfType<AwarenessPrivacyView>().Single();
             var vm = card.ViewModel!;
@@ -357,10 +365,24 @@ public sealed class AwarenessPrivacyCardTests
             {
                 segment.BringIntoView();
                 Dispatcher.UIThread.RunJobs();
+                shell.UpdateLayout();   // the scroll BringIntoView asked for, landed before the point is read
                 var at = segment.TranslatePoint(new Point(segment.Bounds.Width / 2, segment.Bounds.Height / 2), shell)!.Value;
+                var hit = shell.InputHitTest(at) as Visual;
+                Assert.True(hit != null && (hit == segment || segment.IsVisualAncestorOf(hit)),
+                    $"the click point {at} lands on {hit?.GetType().Name ?? "nothing"}, not the dial segment");
+                // The ON edge asks TierGate before consent; pin the entitlement at the click itself, since the
+                // shell's startup work runs between the test's setup and here.
+                CoreEntitlement.HasPremiumProvider = () => true;
+                var toggles = 0;
+                void Count(object? _, System.ComponentModel.PropertyChangedEventArgs e) { if (e.PropertyName == nameof(vm.Intensity)) toggles++; }
+                vm.PropertyChanged += Count;
                 shell.MouseDown(at, global::Avalonia.Input.MouseButton.Left);
                 shell.MouseUp(at, global::Avalonia.Input.MouseButton.Left);
                 await Until(() => shell.OwnedWindows.OfType<AwarenessConsentDialog>().Any());
+                vm.PropertyChanged -= Count;
+                Assert.True(shell.OwnedWindows.OfType<AwarenessConsentDialog>().Any(),
+                    $"no consent dialog after the click (intensity changes {toggles}, checked {segment.IsChecked}, intensity {vm.Intensity}, "
+                    + $"premium {CoreEntitlement.HasPremium}, owned: " + string.Join(",", shell.OwnedWindows.Select(w => w.GetType().Name)) + ")");
                 var dialog = Assert.Single(shell.OwnedWindows.OfType<AwarenessConsentDialog>());
                 dialog.FindControl<Button>("BtnDecline")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await vm.Pending;

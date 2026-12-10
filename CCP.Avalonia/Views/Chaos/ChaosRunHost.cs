@@ -43,19 +43,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
     /// The run-end lessons go through Core ChaosRunLessons.</para>
     ///
     /// <para>Darters spawn on WPF's own roll (:1204) and a catch slows time (OnDarterCaught :2351).
-    /// ponytail: their flare, bolt, bounce-out and 8 s life come with #3986 (Core StepDarter); until then
-    /// a darter roams like any RoamBounce bubble until caught or the field clears.</para>
+    /// Their telegraph, bolt and bounce-out ride Core <c>AmbientBubble</c>'s darter path.</para>
     ///
-    /// <para>ponytail: still NOT here: the Echo behavioral bubble; every
-    /// motion other than FloatUp, RainDown and Chaperone roaming, chain reaction, cam-girl tips,
-    /// treat lessons, the announcer and the achievement credit; slow-mo,
-    /// the perf backoff on the cadence; Gif Rain and bouncing text payloads fire; the
-    /// first-time bonus pop text.
-    /// Defuse and detonation barks remain missing.
+    /// <para>The behavioural bubbles roll in WPF's order (Echo, Chaperone, Bound, Tease); every chaos
+    /// bubble flies its spec's motion row, Poppers chain the cluster, The Pull and Cam Girl's flee lean
+    /// the field, the Blindfold dims plain bubbles, the verb pills teach each bubble once, and the perf
+    /// governor stretches the refill cadence while frames drop (q7 walk, 2026-12-09).
     /// The FX window receives pop, defuse, combo and detonation pulses plus heat tint (also
     /// mirrored to <see cref="PulseFx"/>); screen shake keeps WPF's values through the unseeded
-    /// <see cref="ShakeFx"/> hook (chaos-payout-fallin-d). Periodic
-    /// KeepChromeTopmost reassertion and mandatory-video re-raise await their run features.
+    /// <see cref="ShakeFx"/> hook (chaos-payout-fallin-d). <see cref="Tick"/> re-asserts the chrome's
+    /// topmost band about once a second and lifts the whole game layer over a playing video (WPF :943-951).
     /// The hold and the Snap Chain window run on wall time (<c>BubbleOverlay.Field.Clock</c>),
     /// as WPF does (:4531, ChaosModeService :2000).</para>
     ///
@@ -65,6 +62,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
     internal static partial class ChaosRunHost
     {
         internal static ChaosPlayMode ActiveMode { get; set; } = ChaosPlayMode.Story;
+        /// <summary>WPF ChaosModeService.StoryModeEnabled (:37), the master switch for the Madam's Story descent. While it is
+        /// false (WPF 7.4.5 ships it false) every run resolves to Free Desktop, so the narrative, the story cards and the
+        /// zone plate never engage. Tests turn it on; the app never sets it.</summary>
+        internal static bool StoryModeEnabled { get; set; }
+        /// <summary>WPF ChaosModeService.SelectedPlayMode (:44): the Lab card's pick, Free Desktop by default.</summary>
+        internal static ChaosPlayMode SelectedPlayMode { get; set; } = ChaosPlayMode.FreeDesktop;
+        /// <summary>WPF ChaosHappyPath.IsScripting (:66-70): while the opening four descents are still being taught the
+        /// Madam stays quiet, so she never doubles the run-4 rigged sin.</summary>
+        internal static bool IsScripting => _state != null && _runsAtStart < ScriptedDescents;
+        private const int ScriptedDescents = 4;
         /// <summary>WPF ChaosModeService.cs:52-53: Story-only and honors NarrativeModeEnabled.</summary>
         internal static bool NarrativeActive =>
             CoreSettings.Current?.NarrativeModeEnabled == true && ActiveMode == ChaosPlayMode.Story;
@@ -185,7 +192,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         internal static double PendulumMultiplier =>
             _pendulumSlowActive && _state?.PendulumPayMult > 1 ? _state.PendulumPayMult : 1.0;
         private static double SpawnSlowFactor => _slowMoRemainingSec > 0 ? SlowMoFactor : 1.0;
-        private static DateTime _lessonBusyUntilUtc;
         private static bool _active, _spawning, _manualPaused, _endingSoonFired, _lessonCardPaused, _draftPaused;
         private static int _pendingWave, _runsAtStart, _draftsThisRun;
         private static bool _scriptThreat, _scriptSnapped, _scriptDraft, _sinRigged, _sinPending, _rippleTeachOffered, _secondRunGolden;
@@ -212,6 +218,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         /// <summary>WPF IsDescending: the clock is running (countdown over, recap not up).</summary>
         internal static bool IsDescending => _spawning;
         internal static bool IsManuallyPaused => _manualPaused;
+        internal static bool IsCardPaused => _lessonCardPaused;
         /// <summary>Tests: stop the real 4 Hz and spawn timers so only stepped <see cref="Tick"/> and <see cref="SpawnTick"/> calls move the run (P08).</summary>
         internal static void StopTimerForTests() { _runTimer?.Stop(); _spawnTimer?.Stop(); }
 
@@ -227,7 +234,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             try
             {
                 var cfg = config ?? ChaosRunConfig.FromSettings();
+                // WPF ChaosModeService.cs:316-318: the mode is the Lab card's pick, and Free Desktop while Story is off.
+                cfg.PlayMode = StoryModeEnabled ? SelectedPlayMode : ChaosPlayMode.FreeDesktop;
                 ActiveMode = cfg.PlayMode;
+                Perf.Reset();   // WPF ChaosModeService.cs:534
+                // WPF ChaosModeService.cs:324-326: Free Desktop keeps the PC usable, so its intrusive payloads soften.
+                if (cfg.PlayMode == ChaosPlayMode.FreeDesktop) cfg.AmbientMode = true;
                 ChaosRunState.IconResolver = ChaosBoonArt.Resolve;
                 _state = new ChaosRunState(cfg);
                 _active = true;
@@ -238,10 +250,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 _hud = new ChaosHudWindow(_state);
                 _hud.Show();
                 RefreshSidebarLoadout();   // WPF ChaosModeService.cs:342, countdown loadout
-                _overlay = ChaosOverlayWindow.ForRun();
+                _overlay = NewRunOverlay();
                 _overlay.OnRunAgain = RunAgain;
                 _overlay.OnDismissed = OnOverlayClosed;
                 _overlay.Show();
+                if (!isRestart) RunCue("fall_in", 0.28f);   // WPF ChaosModeService.cs:345: the falling whoosh under the countdown
                 Overlays.SpiralOverlay.WarmCache();   // WPF ChaosModeService.cs:409
                 ChaosEffectBannerOverlay.EnsureCreated();   // WPF :410 birth the banner window NOW, not mid-chaos
                 Overlays.ChaosFieldFxOverlay.EnsureCreated();   // WPF ChaosModeService.cs:411
@@ -253,8 +266,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 Log.Error(ex, "ChaosRunHost.StartRun failed");
                 if (!_active) ChaosHubWindow.SetCompanionActive(false);
                 ForceShutdown();
+                // WPF ChaosModeService.cs:356-361: a run that cannot open says so, never a silent no.
+                ShowStartFailed(Loc.Get("title_rabbit_hole"), Loc.Get("msg_rabbit_hole_open_failed") + ex);
             }
         }
+
+        /// <summary>The run's countdown/recap window. Tests swap it to make the open fail.</summary>
+        internal static Func<ChaosOverlayWindow> NewRunOverlay = () => ChaosOverlayWindow.ForRun();
+
+        /// <summary>WPF ChaosModeService.cs:359-360's warning box. Tests capture it.</summary>
+        internal static Action<string, string> ShowStartFailed = (title, body) =>
+        {
+            Window? owner = ChaosHubWindow.Current is { IsVisible: true } hub ? hub : Views.Windows.MainShellWindow.Current;
+            _ = new Views.Dialogs.MessageDialog(title, body, showCancel: false, icon: Views.Dialogs.MessageIcon.Warning).ShowDialogSafe<bool?>(owner);
+        };
 
         /// <summary>The countdown's completion. WPF BeginRun also applies the start boon and
         /// lifetime boons and builds the toys; the clock, lifetime boons and toy buttons are here.</summary>
@@ -313,7 +338,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _lastRevealToastUtc = DateTime.MinValue;   // the reveal debounce is per run feed: a stamp from the last run must not swallow this run's first line
             _invulnUntilUtc = DateTime.MinValue;
             _regenPopCount = 0;
-            _lessonBusyUntilUtc = DateTime.MinValue;
             ChaosRunLessons.OnRunStarted();   // WPF :399
             if (!ChaosMeta.State.SeenDefuseTutorial && !_state.Config.ScriptedFirstRun)
             {
@@ -343,6 +367,58 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _spawnTimer.Start();
             // WPF ChaosModeService.cs:437-438: Welcome Shower equipped as the start boon showers the first GO too.
             if (_state.WelcomeShowerEnabled) SpawnWelcomeShower();
+            // WPF ChaosModeService.cs:516, :527: the narrative layer goes live and the Madam may mark the start.
+            _pendingDepthVCard = false;
+            ChaosNarrativeHooks.OnRunStarted();
+            ChaosNarrativeHooks.OnMoment("run_start", BuildNarrativeCtx());
+        }
+
+        private static bool _pendingDepthVCard;
+
+        /// <summary>WPF BuildNarrativeCtx (ChaosModeService.cs:573-583): depth, rank, the cards taken and the streak.</summary>
+        private static ChaosNarrativeContext BuildNarrativeCtx()
+        {
+            var stats = new Dictionary<string, double>();
+            var taken = new HashSet<string>();
+            if (_state != null)
+            {
+                stats["streak"] = _state.Combo;
+                foreach (var b in _state.ActiveBoons) taken.Add(b.Id);
+                foreach (var b in _state.ActiveCurses) taken.Add(b.Id);
+            }
+            return new ChaosNarrativeContext
+            {
+                Depth = _state?.ActIndex ?? 1,
+                RankIndex = (int)ChaosMeta.RankIndex,
+                OwnedItemIds = taken,
+                RunStats = stats,
+            };
+        }
+
+        /// <summary>WPF PlayStoryCard (ChaosModeService.cs:543-570): a story card in the run overlay over the live zone
+        /// plate. It claims the lesson-card pause only when the field is live and unheld; otherwise the current owner
+        /// (draft, manual pause, lesson card) keeps it and the card closes without resuming anything.</summary>
+        internal static void PlayStoryCard(ChaosConversation convo)
+        {
+            void Show()
+            {
+                try
+                {
+                    if (_overlay == null || !_active) return;
+                    bool claimPause = _spawning && !_manualPaused && !_lessonCardPaused && !_draftPaused;
+                    if (claimPause)
+                    {
+                        _lessonCardPaused = true;
+                        _spawnTimer?.Stop();
+                        BubbleOverlay.HoldChaos(true);
+                    }
+                    global::Avalonia.Media.IImage? bg = ChaosBackdropWindow.CurrentSource
+                        ?? ChaosArt.Resolve("backdrops", "depth" + (_state?.ActIndex ?? 1));
+                    _overlay.ShowConversation(convo, bg, onComplete: claimPause ? ResumeAfterLessonCard : null);
+                }
+                catch (Exception ex) { Log.Debug("Chaos.PlayStoryCard: {E}", ex.Message); }
+            }
+            if (Dispatcher.UIThread.CheckAccess()) Show(); else Dispatcher.UIThread.Post(Show);
         }
 
         /// <summary>WPF SpawnTick (:1101), the treat half. Re-times its own timer like WPF.</summary>
@@ -363,7 +439,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 if (enabled.Contains("video") && (HeavyEffectActive || waveLeft < 14 || runLeft < 18))
                     enabled = enabled.Where(id => id != "video").ToList();
 
+                // WPF ChaosModeService.cs:1244-1260: the Echo rolls first (Tempted+, half odds on Gentle) and takes the slot.
                 if (!cfg.ScriptedFirstRun && ChaosMeta.AtLeast(ChaosRank.Tempted)
+                    && Rng.NextDouble() < ChaosTuning.ECHO_SPAWN_CHANCE * (cfg.Difficulty == ChaosDifficulty.Easy ? 0.5 : 1.0))
+                {
+                    SpawnEcho(effIntensity);
+                }
+                else if (!cfg.ScriptedFirstRun && ChaosMeta.AtLeast(ChaosRank.Tempted)
                     && Rng.NextDouble() < ChaosTuning.CHAPERONE_SPAWN_CHANCE * (cfg.Difficulty == ChaosDifficulty.Easy ? 0.5 : 1.0))
                 {
                     SpawnChaperone(effIntensity);
@@ -454,7 +536,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             }
             if (_spawnTimer != null)
                 _spawnTimer.Interval = TimeSpan.FromMilliseconds(
-                    ChaosFieldMath.SpawnIntervalMs(intensity, cfg.DifficultyMult, cfg.SpawnRateMult, SpawnSlowFactor));
+                    ChaosFieldMath.SpawnIntervalMs(intensity, cfg.DifficultyMult, cfg.SpawnRateMult, SpawnSlowFactor, Perf.Backoff));
         }
 
         /// <summary>Desktop cursor in device pixels for the_pull (WPF GetCursorPos). Tests swap it.</summary>
@@ -463,12 +545,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         /// <summary>The darter roll (Core ChaosBubbleVariants.RollDarter). Tests swap it.</summary>
         internal static Func<double, double, EffectBubbleSpec?> RollDarter = (i, rate) => ChaosBubbleVariants.RollDarter(i, rate);
 
-        /// <summary>WPF OnDarterCaught (:2351-2375): score, focus, combo; time slows, or a catch while
+        /// <summary>WPF OnDarterCaught (:2358-2384): score, focus, combo, bark; time slows, or a catch while
         /// slow-mo already runs tops it up by 0.8 s (and hands a pendulum swing back to normal pay).</summary>
         internal static void OnDarterCaught(bool quick)
         {
             if (_state == null) return;
-            _state.Score += (ChaosBubbleVariants.DARTER_BASE_POINTS + (quick ? ChaosBubbleVariants.DARTER_QUICK_BONUS : 0)) * _state.TotalMult;
+            int pts = ChaosBubbleVariants.DARTER_BASE_POINTS + (quick ? ChaosBubbleVariants.DARTER_QUICK_BONUS : 0);
+            _state.Score += pts * _state.TotalMult;
             _state.Focus += ChaosTuning.FOCUS_PER_RABBIT;
             _state.Combo++;
             _state.Heat = Math.Min(1.0, _state.Heat + 0.05);
@@ -478,6 +561,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (extended) { _slowMoRemainingSec += 0.8; _pendulumSlowActive = false; }
             else ActivateSlowMo(SlowMoDurationSec + _state.SlowMoBonusSec, pendulum: false, Loc.Get("chaos_slowmo_banner"));
             Pulse(Color.FromRgb(120, 200, 255), quick ? 0.32 : 0.24);
+            RunBark("ChaosDarterCaught", c => c.Set("points", (double)pts).Set("combo", (double)_state.Combo).Set("quick", quick));   // WPF :2380, before the milestone so it wins the 60 s bark gap
             _state.PushEvent(Loc.Get(extended ? "chaos_darter_event_extended" : quick ? "chaos_darter_event_quick" : "chaos_darter_event"));
             CheckComboMilestone();
         }
@@ -600,6 +684,43 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             Pulse(Color.FromRgb(0xBF, 0xE6, 0xFF), 0.32);
         }
 
+        /// <summary>WPF TrySpawnBehavioralBubble's Echo branch (ChaosModeService.cs:1244-1260): the debut announces itself
+        /// and burns a gentler trance.</summary>
+        internal static AmbientBubble SpawnEcho(double intensity)
+        {
+            var state = _state!;
+            bool debut = !ChaosMeta.State.SeenEcho;
+            if (debut)
+            {
+                ChaosMeta.State.SeenEcho = true;
+                ChaosMeta.Save();
+                // WPF :1251-1254 writes these as English literals.
+                ChaosAnnouncerOverlay.Announce("◌ THE ECHO — hold it down, or it multiplies", ChaosAnnounceKind.Item,
+                    artKey: "echo", subText: "hold it down, or it multiplies");
+                state.PushEvent("◌ something doubled stirs below");
+            }
+            ChaosMeta.MarkDiscovered("bubble:echo");
+            return BubbleOverlay.SpawnChaos(ChaosBubbleVariants.BuildEcho(intensity, state.FuseTimeMult,
+                state.BubbleScale, debut ? ChaosTuning.DEBUT_FUSE_MULT : 1.0), hitboxScale: state.Config.HitboxScale, liveMagnet: state.MagnetEnabled);
+        }
+
+        /// <summary>WPF SpawnEchoChildren (ChaosModeService.cs:1426-1439): two smaller, faster lives burst out at its spot.
+        /// Children are ordinary lives and never re-split.</summary>
+        internal static void SpawnEchoChildren(AmbientBubble parent, EffectBubbleSpec spec)
+        {
+            var state = _state;
+            if (state == null) return;
+            var at = BubbleOverlay.CenterPx(parent);
+            for (int i = 0; i < 2; i++)
+            {
+                var child = ChaosBubbleVariants.BuildEchoChild(spec.SizePx, at.X + Rng.Next(-70, 71), at.Y + Rng.Next(-50, 51),
+                    state.Config.EffectIntensity);
+                BubbleOverlay.SpawnChaos(child, hitboxScale: state.Config.HitboxScale, liveMagnet: state.MagnetEnabled);
+            }
+            state.PushEvent("◌ it splits — two more");   // WPF :1437, an English literal
+            Pulse(Color.FromRgb(0xC9, 0xC4, 0xE8), 0.30);
+        }
+
         internal static AmbientBubble SpawnChaperone(double intensity)
         {
             var state = _state!;
@@ -707,7 +828,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 CheckComboMilestone();
                 return;
             }
-            RegisterLessonPayload(spec.Payload.Kind);
+            ChaosRunLessons.OnPayloadFired(spec.Payload.Kind, BubbleOverlay.Field.Clock());   // WPF OnTreatPopped :86
             spec.Payload.Fire();   // benign pop = a treat
             FirstTime(ChaosFirstTimes.Taste);   // WPF ChaosModeService :1844
             if (spec.VariantId == "subliminal") ChaosLessons.Tick("intrusive_thoughts");   // WPF OnTreatPopped
@@ -791,6 +912,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         internal static void OnDefused(AmbientBubble b)
         {
             var spec = b.Spec;
+            // WPF BubbleService.cs:4783-4786 CompleteDefuse: a completed hold teaches its verb; a Bound half waits for its pair.
+            if (b.DefusedViaChannel && spec is { IsBoundHalf: false }) ChaosVerbHints.MarkLearned(ChaosVerbHints.KeyFor(spec));
             if (_state == null || spec == null || _manualPaused || _lessonCardPaused) return;
             if (_state.Config.ScriptedFirstRun && _scriptThreat && !_scriptSnapped)
             {
@@ -808,8 +931,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             ChaosRunLessons.OnDefuseCompleted(fuseSecLeft, b.DefusedViaChannel);
             var (pts, lastBreath, slowburn) = ChaosFieldMath.ApplyDefuse(_state, spec, fuseSecLeft,
                 b.DefusedViaChannel, free: _freezeRemainingSec > 0, pendulum: PendulumMultiplier, ChaosFieldMath.ChanceFlip(_state, Rng));
-            // WPF ChaosLessonHooks.cs:161, 250: live rain remains busy after its spawn window.
-            if (LessonScreenBusy()) ChaosLessons.Tick("blindfold");
+            // WPF ChaosLessonHooks.cs:163, :261-265: a recent payload, or video, rain or DVD logos still up.
+            if (!ChaosLessons.IsComplete("blindfold"))
+                ChaosRunLessons.OnDefuseWhileBusy(BubbleOverlay.Field.Clock(),
+                    CoreEngine.Video?.IsPlaying == true || ChaosGifCascadeOverlay.IsRaining || ChaosDvdOverlay.AnyActive);
             ShowPopScore(pts);
             CreditPop();   // WPF ChaosModeService.cs:2025
             RollCamGirlTip();
@@ -838,8 +963,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             else Pulse(Color.FromRgb(90, 255, 150), 0.16);   // soft green confirm
             if (slowburn > 1) _state.PushEvent("🐌 slow burn! x3");
             _state.PushEvent($"✔ snapped {spec.Payload.DisplayName}");
+            // WPF ChaosModeService.cs:2051: a brink defuse, snapped with under 0.8 s of fuse left.
+            if (fuseSecLeft <= 0.8) ChaosNarrativeHooks.OnMoment("brink_defuse", BuildNarrativeCtx());
             CheckComboMilestone();
-            // ponytail: the brink narrative -> chaos-payout-fallin-d.
         }
 
         /// <summary>WPF OnDetonated (:2055) + OnChannelBroken's feed line: the payload fires, the loop
@@ -878,13 +1004,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             }
             // Other payload families still need their runners.
             EffectLabel(b);   // WPF Detonate :4862
-            FirePayloadForDetonation(spec);
+            if (spec.IsEcho) SpawnEchoChildren(b, spec);   // WPF :2058-2061: the Echo fires NO payload, it splits
+            else FirePayloadForDetonation(spec);
             ChaosRunLessons.OnDetonation();   // silk_touch: the loop is no longer clean
             string name = spec.Payload.DisplayName;
             double s = spec.Strength / 100.0;
             _runDetonations++;   // WPF :2068
             int comboBeforeBreak = _state.Combo;   // WPF :2122
-            var outcome = ChaosFieldMath.ApplyDetonation(_state, BubbleOverlay.Field.Clock() < _invulnUntilUtc);
+            var outcome = ChaosFieldMath.ApplyDetonation(_state, BubbleOverlay.Field.Clock() < _invulnUntilUtc, firedEffect: !spec.IsEcho);
             string diff = _state.Config.Difficulty.ToString();
             bool bare = outcome is not (ChaosFieldMath.Detonation.SnapChainHeld or ChaosFieldMath.Detonation.ShieldAbsorbed or ChaosFieldMath.Detonation.CollarHeld);
             switch (outcome)
@@ -930,7 +1057,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                  .Set("run_detonations", (double)_runDetonations).Set("combo", (double)(bare ? comboBeforeBreak : _state.Combo)).Set("difficulty", diff);
                 if (!bare) c.Set("shields_left", (double)_state.Shields);
             });
-            // ponytail: the first-bare-detonation narrative -> chaos-payout-fallin-d.
+            // WPF ChaosModeService.cs:2134-2135: the first bare detonation of the run.
+            if (bare && ChaosNarrativeHooks.TryFirstBareDeto())
+                ChaosNarrativeHooks.OnMoment("first_bare_deto", BuildNarrativeCtx());
         }
 
         /// <summary>WPF SnapColor (BubbleService.cs:4869): the cool "safe" accent of a snap.</summary>
@@ -1167,7 +1296,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 EffectPayload soft = rain ? new GifCascadePayload() : new BouncingTextPayload();
                 soft.Strength = payload.Strength;
                 if (rain) _heavyUntilUtc = BubbleOverlay.Field.Clock().AddSeconds(GifCascadePayload.DURATION_SEC + 5);
-                ChaosOverlayWindow.ChaosSfx.Play(rain ? "fx_rain_start" : "fx_text", 0.45f);
+                RunCue(rain ? "fx_rain_start" : "fx_text", 0.45f);
                 FireScaledPayload(soft);
                 return;
             }
@@ -1189,35 +1318,70 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (payload.Kind == EffectBubblePayloadKind.GifCascade)
                 _heavyUntilUtc = now.AddSeconds(GifCascadePayload.DURATION_SEC + 5);
             // WPF origin/main:ConditioningControlPanel/Services/Chaos/ChaosModeService.cs:2328-2338: variant stinger follows gate acceptance.
-            if (spec.VariantId == "htlink") ChaosOverlayWindow.ChaosSfx.Play("fx_rain_start", 0.45f);
-            else if (spec.VariantId == "bambifreeze") ChaosOverlayWindow.ChaosSfx.Play("fx_freeze", 0.45f);
+            var stinger = StingerForVariant(spec.VariantId);
+            if (stinger.Length > 0) RunCue(stinger, 0.45f);
             FireScaledPayload(payload);
         }
 
-        // WPF ChaosLessonHooks.cs:228-255: retain the longest visible payload window.
-        internal static void RegisterLessonPayload(EffectBubblePayloadKind kind)
+        /// <summary>WPF StingerForVariant (ChaosModeService.cs:2328-2334): one flavour stinger per payload family;
+        /// video, flash and subliminal carry their own audio.</summary>
+        internal static string StingerForVariant(string variantId) => variantId switch
         {
-            if (ChaosLessons.IsComplete("blindfold")) return;
-            double seconds = kind switch
-            {
-                EffectBubblePayloadKind.Flash => 1.5,
-                EffectBubblePayloadKind.Subliminal => 1.2,
-                EffectBubblePayloadKind.Overlay or EffectBubblePayloadKind.BambiFreeze or EffectBubblePayloadKind.BouncingText => 3,
-                EffectBubblePayloadKind.Video => 15,
-                EffectBubblePayloadKind.GifCascade or EffectBubblePayloadKind.HtLink => 8,
-                _ => 0
-            };
-            var until = BubbleOverlay.Field.Clock().AddSeconds(seconds);
-            if (seconds > 0 && until > _lessonBusyUntilUtc) _lessonBusyUntilUtc = until;
+            "braindrain" => "fx_drain",
+            "bambifreeze" => "fx_freeze",
+            "htlink" => "fx_rain_start",
+            _ => "",
+        };
+
+        /// <summary>The run's one-shot cue seam (WPF ChaosSfx.Play). Tests capture it.</summary>
+        internal static Action<string, float> RunCue = (key, volume) => ChaosOverlayWindow.ChaosSfx.Play(key, volume);
+
+        // WPF ChaosModeService.cs:2438-2456: the Blindfold capstone's one heartbeat, quickening as the closest fuse closes in.
+        private static double _heartbeatCooldownSec;
+        /// <summary>WPF BubbleService.PlayCue (:2144) for the heartbeat: (master x bubbles)^1.5 x scale, silent when absent.</summary>
+        internal static Action<string, float> HeartbeatCue = (name, scale) =>
+        {
+            var rel = "chaos/" + name + ".mp3";
+            var path = CoreModArt.AudioOverridePath(rel) ?? ContentLocator.Resolve(System.IO.Path.Combine("Resources", "sounds", "chaos", name + ".mp3"));
+            if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)) return;
+            var settings = CoreSettings.Current;
+            CoreAudio.PlayOneShot(path, (float)Math.Pow(settings.MasterVolume / 100.0 * settings.BubblesVolume / 100.0, 1.5) * scale, "chaos-cue");
+        };
+
+        /// <summary>WPF BubbleService.MinChaosFuseSec (:2097): the nearest armed live fuse in seconds, or null.</summary>
+        internal static double? MinChaosFuseSec()
+        {
+            double best = double.MaxValue;
+            foreach (var b in BubbleOverlay.Field.Bubbles)
+                if (b.Spec is { IsLive: true } && !b.Popping && b.FuseRemainingMs < best) best = b.FuseRemainingMs;
+            return best == double.MaxValue ? null : best / 1000.0;
         }
 
-        internal static bool LessonScreenBusy() => BubbleOverlay.Field.Clock() < _lessonBusyUntilUtc
-            || CoreEngine.Video?.IsPlaying == true || ChaosGifCascadeOverlay.IsRaining || ChaosDvdOverlay.AnyActive;
+        internal static void TickBlindfoldHeartbeat(double dt)
+        {
+            if (_state == null || !_state.MaxedBoons.Contains("blindfold")) return;
+            _heartbeatCooldownSec -= dt;
+            if (_heartbeatCooldownSec > 0) return;
+            var fuse = MinChaosFuseSec();
+            if (fuse == null || fuse > 4.0) { _heartbeatCooldownSec = 0; return; }
+            // About once a second four seconds out, capped near three a second.
+            _heartbeatCooldownSec = Math.Clamp(fuse.Value / 4.0, 0.33, 1.0);
+            try { HeartbeatCue("heartbeat", 0.5f); }
+            catch (Exception ex) { Log.Debug("Blindfold heartbeat: {E}", ex.Message); }
+        }
+
+        // WPF ChaosLessonHooks.cs:239-265: delegate screen-busy state to Core ChaosRunLessons.
+        internal static void RegisterLessonPayload(EffectBubblePayloadKind kind) =>
+            ChaosRunLessons.OnPayloadFired(kind, BubbleOverlay.Field.Clock());
+
+        internal static bool LessonScreenBusy() => ChaosRunLessons.IsScreenBusy(
+            BubbleOverlay.Field.Clock(),
+            CoreEngine.Video?.IsPlaying == true || ChaosGifCascadeOverlay.IsRaining || ChaosDvdOverlay.AnyActive);
 
         /// <summary>WPF FireScaledPayload (:2267).</summary>
         private static void FireScaledPayload(EffectPayload payload)
         {
-            RegisterLessonPayload(payload.Kind);
+            ChaosRunLessons.OnPayloadFired(payload.Kind, BubbleOverlay.Field.Clock());   // WPF :2274 blindfold
             double m = _state?.DetonationDurationMult ?? 1.0;
             if (m == 1.0) { payload.Fire(); return; }
             EffectPayload.GlobalDurationMult *= m;
@@ -1252,7 +1416,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             RaiseBubbles();
             ChaosGifCascadeOverlay.RaiseActive();
             ChaosFlashOverlay.RaiseActive(RaiseOverlayWindow);
-            FlashOverlay.RaiseAll(RaiseOverlayWindow);
+            // WPF FlashService.RaiseAllToFront (:366-370) raises every visible host, main then the capture-excluded Brain
+            // Drain surface: a raised stage takes the drain back over it.
+            FlashOverlay.RaiseAll(w => { RaiseOverlayWindow(w); if (w is SharedOverlayStageWindow) SharedOverlayHost.StagePlaced(); });
         }
 
         // WPF ChaosModeService.cs:745-757, 937-951: lift every visible DVD surface.
@@ -1314,9 +1480,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             catch { }
         }
 
+        /// <summary>WPF's perf governor: frame gaps from the bubble overlay, 4 Hz decay here, backoff on the refill cadence.</summary>
+        internal static readonly ChaosPerfGovernor Perf = new();
+
         /// <summary>One RunTick, the clock half of WPF ChaosModeService.cs:929-1099.</summary>
+
         internal static void Tick()
         {
+            // WPF RunTick :932: the governor relaxes even while paused.
+            if (_state != null && Perf.Tick())
+                Log.Information("[CHAOSPERF] render thread behind (hitch score {S:F1}): spawn cadence x{B:F1}, bubbles={Bubbles}",
+                    Perf.HitchScore, Perf.Backoff, BubbleOverlay.ChaosCount);
             if (!_spawning || _state == null || _manualPaused || _lessonCardPaused || _draftPaused) return;
             if (_overlay is not { IsVisible: true }) return;   // P01: nothing ticks while hidden
             if (++_chromeTicks >= 4)
@@ -1375,6 +1549,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 }
                 catch (Exception ex) { Log.Debug("HappyPath golden: {E}", ex.Message); }
             }
+            TickBlindfoldHeartbeat(ChaosRunEngine.TICK_SEC);   // WPF :1002, the closest fuse gets a pulse
             TickToys();
             ChaosRunLessons.SampleCursor(BubbleOverlay.Field.Clock(), ReadCursor);   // WPF :1006, the_pull
             if (!ChaosMeta.State.SeenFocusTip && _state.Focus < ChaosTuning.DEFUSE_COST)
@@ -1415,6 +1590,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             {
                 ChaosAnnouncerOverlay.Announce("☠ RELAPSE — one more loop", ChaosAnnounceKind.Temptation,
                     artKey: "relapse", subText: "one more loop");   // WPF :1083
+                RunCue("sin_accept", 0.6f);   // WPF :1085
                 _state.PushEvent("☠ relapse. one more loop — everything drips double");
                 BarkHead.Engine?.Raise("ChaosWaveEscalated", c => c.Set("wave", (double)(_state.WaveIndex + 1)));   // WPF :1087
             }
@@ -1568,6 +1744,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     ChaosOverlayWindow.ChaosSfx.Play("sin_accept", 0.6f);
                     RunBark("ChaosCursePicked", c => c.Set("boon", boon.Name).Set("rarity", boon.Rarity.ToString()).Set("run_mult_bonus", boon.RunMultBonus));   // WPF :1564
                     ChaosAnnouncerOverlay.Announce(boon.Name, ChaosAnnounceKind.Temptation, artKey: boon.Id);   // WPF prefixes a skull; IconGuard keeps emoji out, the Temptation colour carries it
+                    // WPF ChaosModeService.cs:1567-1569: a sin accepted at the draft (quiet while the opening descents are scripted).
+                    var sinCtx = BuildNarrativeCtx(); sinCtx.SinId = boon.Id;
+                    ChaosNarrativeHooks.OnMoment("sin_accepted", sinCtx);
                 }
                 else
                 {
@@ -1592,6 +1771,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             ChaosOverlayWindow.ChaosSfx.Play("depth_change", 0.55f);
             ChaosAnnouncerOverlay.Announce(Loc.GetF("chaos_announce_depth", _state.ActIndex), ChaosAnnounceKind.Depth,
                 artKey: "depth", subText: $"{_state.ActIndex}");
+            // WPF ChaosModeService.cs:3116-3120: Depth V is a story card, held until the field resumes; the earlier
+            // borders get the Madam's reactive line.
+            if (_state.ActIndex >= 5) _pendingDepthVCard = true;
+            else ChaosNarrativeHooks.OnMoment("zone_border", BuildNarrativeCtx());
         }
 
         private static void ResumeAfterDraft()
@@ -1613,6 +1796,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (!_manualPaused && !_lessonCardPaused) _spawnTimer?.Start();
             if (_state?.WelcomeShowerEnabled == true) SpawnWelcomeShower();
             AnnounceFinalLoopIfEntering();   // WPF ChaosModeService.cs:1625
+            // WPF ChaosModeService.cs:1621-1627: the depth-V story card, held back from the act cross so it never
+            // fights the draft and its GO; the field is live now, so the card claims its own pause.
+            if (_pendingDepthVCard)
+            {
+                _pendingDepthVCard = false;
+                ChaosNarrativeHooks.OnMoment("depthV_enter", BuildNarrativeCtx());
+            }
         }
 
         /// <summary>WPF AnnounceFinalLoopIfEntering (ChaosModeService.cs:1639-1647): the last loop's banner, once a run,
@@ -1747,13 +1937,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             CloseLoadoutSidebar();
             ChaosTunnelWindow.CloseActive();
             ChaosUnlockCardOverlay.CloseActive();
+            ChaosNarrativeHooks.OnRunEnded();   // WPF ChaosModeService.cs:3326: the Madam's run state goes too
             ChaosNarrator.Reset();   // WPF ChaosModeService.cs:3337 -> ChaosNarrativeHooks.OnRunEnded
+            _pendingDepthVCard = false;
             ChaosAnnouncerOverlay.CloseActive();   // WPF :3177; also clears a queue left by an idle caller
             ChaosCursorGlowOverlay.CloseActive();   // WPF ForceShutdown :3183
             ChaosSkiaFxOverlay.CloseActive();   // WPF ChaosModeService.ForceShutdown; before the idle return
             Games.GameWindow.CancelPendingDtrhFallbacks();   // #3984: panic and app exit cancel a queued DtRH boot-error handoff
             UnhookRunVideo("force shutdown");   // WPF origin/main:ConditioningControlPanel/Services/Chaos/ChaosModeService.cs:3173
             _heavyUntilUtc = DateTime.MinValue;
+            ChaosRunLessons.OnRunStarted();   // panic: clear per-run lesson windows even if no new run starts
             ChaosGifCascadeOverlay.CloseActive(); // also cancel a pending pick before the idle return
             if (!_active && _hud == null && _overlay == null && _fx == null) return;
             _spawning = false;
@@ -2111,7 +2304,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             ChaosHubWindow.SetCompanionActive(false);
             ChaosBackdropWindow.CloseActive();   // WPF CleanupAfterRun :3321; EndRun keeps the plate under the recap
             ChaosUnlockCardOverlay.CloseActive();
+            ChaosNarrativeHooks.OnRunEnded();   // WPF ChaosModeService.cs:3326
             ChaosNarrator.Reset();   // WPF ChaosModeService.cs:3337
+            _pendingDepthVCard = false;
             _lessonCardPaused = false;
             StopToys();
             Overlays.ChaosFlashOverlay.CloseActive();   // WPF ForceShutdown :3175
@@ -2134,6 +2329,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _state = null;
             UnhookRunVideo();   // WPF CleanupAfterRun :3318
             _heavyUntilUtc = DateTime.MinValue;
+            ChaosRunLessons.OnRunStarted();
             _active = false;
             Overlays.PinkFilterOverlay.RefreshForChaosRun();
             Overlays.SpiralOverlay.RefreshForChaosRun();

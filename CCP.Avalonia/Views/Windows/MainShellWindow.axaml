@@ -30,10 +30,11 @@
                                               TranslateTransform / GradientStop / DropShadowEffect
                                               / ColumnDefinition handles are gone. Every one of
                                               them was a handle for a MainWindow.*Fx partial
-                                              (HeroFx, ChromeFx, ProfileBubble, EventFx), and all
-                                              of those partials are stubs on this head - so no
-                                              live code lost a handle. ponytail: give them back as
-                                              code-built transforms when the FX partials land.
+                                              (HeroFx, ChromeFx, ProfileBubble, EventFx). Those
+                                              partials are ported (MainShellWindow.HeroFx.cs,
+                                              .ChromeFx.cs, .ProfileBubble.cs, .EventFx.cs) and
+                                              reach each transform through its element's
+                                              RenderTransform instead of a name.
        StrokeStartLineCap/StrokeLineJoin    -> StrokeLineCap / StrokeJoin
        StrokeDashArray="9 9"                -> "9,9"
        <ContentPresenter/> (bare)           -> Content/ContentTemplate TemplateBindings. Trap 6:
@@ -44,10 +45,10 @@
      window's own CLR properties, which live in partials this head cannot bring over. One opt-out
      beats 67 invented x:DataTypes.
 
-     Every ControlTemplate.Triggers block became a ponytail comment naming the trigger properties
-     it dropped: Avalonia writes those as Style selectors OUTSIDE the template, and there are ~20
-     inline templates here. The two rail themes below (the ones the user actually looks at) got
-     real ":pointerover /template/" selectors instead. -->
+     Every ControlTemplate.Triggers block is a Style selector here: a ControlTheme carries nested
+     "^:pointerover" / "^:selected" styles, and an inline Button.Template takes a Button.Styles
+     selector ("Button#Name:pointerover /template/ Border#x") beside it, with WPF's colours and
+     WPF's trigger order (a later trigger wins). A SelectedItem={x:Null} trigger is a binding. -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:poss="clr-namespace:ConditioningControlPanel.Avalonia.Possession"
@@ -58,7 +59,7 @@
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         xmlns:companion="clr-namespace:ConditioningControlPanel.Services.Companion;assembly=CCP.Core"
         xmlns:plat="clr-namespace:ConditioningControlPanel.Avalonia.Platform"
-        x:Class="ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow"
+        x:Class="ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow" FontFamily="Segoe UI"
         x:CompileBindings="False"
         Title="Conditioning Control Panel"
         Height="1002" Width="1661"
@@ -85,6 +86,8 @@
             <Setter Property="Height" Value="72"/>
             <Setter Property="HorizontalAlignment" Value="Stretch"/>
             <Setter Property="Cursor" Value="Hand"/>
+            <!-- WPF MainWindow.xaml:69 ToolTipService.InitialShowDelay 500 on every section row. -->
+            <Setter Property="ToolTip.ShowDelay" Value="500"/>
             <Setter Property="Template">
                 <ControlTemplate TargetType="Button">
                     <Grid Background="Transparent">
@@ -204,9 +207,10 @@
             <Setter Property="MaxLength" Value="60"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="PlaceholderForeground" Value="#5A5A75"/>
+            <!-- Full strength in that brush in every state is Controls.PlaceholderLook (a style cannot
+                 outrank the 0.5 Fluent's template sets on the part). -->
             <Style Selector="^ /template/ TextBlock#PART_Placeholder">
                 <Setter Property="FontStyle" Value="Italic"/>
-                <Setter Property="Opacity" Value="1"/>
             </Style>
             <Style Selector="^:not(:focus) /template/ Border#PART_BorderElement">
                 <Setter Property="BorderBrush" Value="#3A3A55"/>
@@ -218,12 +222,9 @@
     </Window.Resources>
 
     <Grid x:Name="RootGrid">
-    <!-- Viewbox scales all content with window size. WPF is always Fill; here Fill holds only
-         while the window is within 15% of the 1585:901 canvas aspect (every 16:10-16:9
-         landscape screen), and Uniform - centred, top-aligned, DarkerBgBrush bands - outside it,
-         so a portrait maximize no longer stretches the art ~2.2x. Chosen in code:
-         MainShellWindow.WindowChrome.cs UpdateShellStretch; docs/avalonia-decisions.html. -->
-    <Viewbox x:Name="ShellViewbox" Stretch="Fill" HorizontalAlignment="Center" VerticalAlignment="Top">
+    <!-- Viewbox scales all content proportionally with window size: WPF MainWindow.xaml:146,
+         Stretch="Fill" at every window shape, nothing in code changes it (2026-12-09, owner 1 to 1). -->
+    <Viewbox x:Name="ShellViewbox" Stretch="Fill">
         <!-- Design canvas at reference size. Phase 1 grew it 1489 -> 1679 by ADDING a
              190px nav-rail column on the left; column 1 is still exactly 1489 wide, so
              every tab layout keeps the width it was authored against (fx-inventory §12.8:
@@ -311,10 +312,10 @@
                     <!-- Online media today (WPF MainWindow.xaml:227-240): "Online 42%", visible while online media is in
                          the source, consented and switched on. Painted in MainShellWindow.OnlineMeter.cs. -->
                     <Border x:Name="OnlineMeterPill" IsVisible="False" CornerRadius="12" Padding="6,3,10,3"
-                            Margin="0,0,8,0" VerticalAlignment="Center" Cursor="Hand" Background="#251A38">
+                            Margin="0,0,12,0" VerticalAlignment="Center" Cursor="Hand" Background="#251A38">
                         <StackPanel Orientation="Horizontal">
                             <fx:OnlineMeterRing x:Name="OnlineMeterPillRing" Margin="0,0,7,0" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="TxtOnlineMeterPill" Foreground="White" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="TxtOnlineMeterPill" Foreground="White" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Border>
 
@@ -491,7 +492,7 @@
                          it shows, so the rows never jump between Home and the rest (WPF a3081b58a). -->
                     <Panel Height="24">
                         <Button x:Name="BtnNavBack" Height="22" Margin="6,0,7,2" IsVisible="False"
-                                Cursor="Hand" Click="BtnNavBack_Click" ToolTip.Tip="{loc:Str tooltip_nav_back}">
+                                Cursor="Hand" Click="BtnNavBack_Click" ToolTip.ShowDelay="500" ToolTip.Tip="{loc:Str tooltip_nav_back}">
                             <Button.Styles>
                                 <Style Selector="Button:pointerover /template/ Border">
                                     <Setter Property="Background" Value="#22FF69B4"/>
@@ -519,7 +520,7 @@
                     </Panel>
                     <!-- THE SEARCH PILL: the same Toggle Ctrl+K uses; the keycap lives in the tooltip. -->
                     <Button x:Name="BtnNavSearch" Height="26" Margin="6,0,7,4"
-                            Cursor="Hand" Click="BtnNavSearch_Click" ToolTip.Tip="{loc:Str tooltip_nav_search}">
+                            Cursor="Hand" Click="BtnNavSearch_Click" ToolTip.ShowDelay="500" ToolTip.Tip="{loc:Str tooltip_nav_search}">
                         <Button.Styles>
                             <Style Selector="Button:pointerover /template/ Border#SearchPillBg">
                                 <Setter Property="Background" Value="#22FF69B4"/>
@@ -761,6 +762,12 @@
                                                       IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
                                                       Focusable="False" ClickMode="Press"
                                                       HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+                                            <!-- WPF MainWindow.xaml:949-954 IsMouseOver trigger -->
+                                            <ToggleButton.Styles>
+                                                <Style Selector="ToggleButton:pointerover /template/ Border#chip">
+                                                    <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+                                                </Style>
+                                            </ToggleButton.Styles>
                                             <ToggleButton.Template>
                                                 <ControlTemplate TargetType="ToggleButton">
                                                     <Border x:Name="chip" CornerRadius="12" Cursor="Hand"
@@ -777,9 +784,6 @@
                                                                   Data="M 0 0 L 3.5 3.5 L 7 0 Z"/>
                                                         </Grid>
                                                     </Border>
-                                                    <!-- ponytail: WPF ControlTemplate.Triggers (IsMouseOver) dropped. Avalonia writes these as
-                                                         Style selectors outside the template (":pointerover /template/ Border#x"); the
-                                                         rest state renders correctly and only the hover/press/tag skins are lost. -->
                                                 </ControlTemplate>
                                             </ToggleButton.Template>
                                         </ToggleButton>
@@ -788,10 +792,11 @@
                                                           ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                                                           Margin="10,0,19,0" VerticalAlignment="Center" HorizontalAlignment="Left"
                                                           Foreground="White"/>
-                                        <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}"
+                                        <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" WindowManagerAddShadowHint="False"
                                                Placement="Bottom" Focusable="False">
                                             <Border Background="{DynamicResource PanelBgBrush}" BorderBrush="#3A3A5C"
-                                                    BorderThickness="1" CornerRadius="6" Margin="0,2,0,0">
+                                                    BorderThickness="1" CornerRadius="0" Margin="0,2,0,0"
+                                                    MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}">
                                                 <ScrollViewer MaxHeight="200" ScrollViewer.VerticalScrollBarVisibility="Auto">
                                                     <ItemsPresenter/>
                                                 </ScrollViewer>
@@ -841,6 +846,12 @@
                                 ToolTip.Tip="{loc:Str tooltip_manage_mods}"
                                 Margin="4,0,0,0" Height="28" VerticalAlignment="Center"
                                 Background="Transparent" BorderThickness="0" Cursor="Hand">
+                            <!-- the last WPF MainWindow.xaml with this button (3ee5134553^) IsMouseOver trigger -->
+                            <Button.Styles>
+                                <Style Selector="Button:pointerover /template/ Border#capsule">
+                                    <Setter Property="Background" Value="{DynamicResource TransparentPink40Brush}"/>
+                                </Style>
+                            </Button.Styles>
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
                                     <!-- #857: padding trimmed 7->5 so the capsule costs the
@@ -881,9 +892,6 @@
                                                            Margin="0.7,0,0.7,-1"/></InlineUIContainer><Run
                                                        Text="D MANAGER"/></TextBlock>
                                     </Border>
-                                    <!-- ponytail: WPF ControlTemplate.Triggers (IsMouseOver) dropped. Avalonia writes these as
-                                         Style selectors outside the template (":pointerover /template/ Border#x"); the
-                                         rest state renders correctly and only the hover/press/tag skins are lost. -->
                                 </ControlTemplate>
                             </Button.Template>
                         </Button>
@@ -900,13 +908,10 @@
                     <Viewbox Grid.Column="1" MaxWidth="200" Margin="0,0,12,0"
                              HorizontalAlignment="Left" VerticalAlignment="Center"
                              Stretch="Uniform" StretchDirection="DownOnly">
-                        <TextBlock poss:PossessionTree.Role="Title" poss:PossessionTree.Name="the title" x:Name="TxtPlayerTitle" Text="{loc:Str label_basic_subject}" Foreground="{DynamicResource PinkBrush}"
-                                   FontSize="18" FontWeight="Bold"
-                                   ToolTip.Tip="{Binding #TxtPlayerTitle.Text}">
-                            <TextBlock.Effect>
-                                <DropShadowEffect Color="{DynamicResource PinkColor}" BlurRadius="8" OffsetX="0" OffsetY="0" Opacity="0.6"/>
-                            </TextBlock.Effect>
-                        </TextBlock>
+                        <fx:GlowTextBlock poss:PossessionTree.Role="Title" poss:PossessionTree.Name="the title" x:Name="TxtPlayerTitle" Text="{loc:Str label_basic_subject}" Foreground="{DynamicResource PinkBrush}"
+                                          FontSize="18" FontWeight="Bold"
+                                          GlowColor="{DynamicResource PinkColor}" GlowRadius="8" GlowOpacity="0.6"
+                                          ToolTip.Tip="{Binding #TxtPlayerTitle.Text}"/>
                     </Viewbox>
                     <!-- Streak Fire Icon (unlocked by Good Girl Streak skill) -->
                     <Border Grid.Column="2" x:Name="StreakFirePill" VerticalAlignment="Center"
@@ -1150,22 +1155,21 @@
                                                                   ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                                                                   Margin="8,6,25,6" VerticalAlignment="Center" HorizontalAlignment="Left"
                                                                   Foreground="{StaticResource TextLightBrush}"/>
+                                                <!-- WPF MainWindow.xaml:1326-1328 Trigger SelectedItem={x:Null}: shown while nothing is picked -->
                                                 <TextBlock x:Name="Watermark" Text="{loc:Str label_preset}" Foreground="{DynamicResource TextMutedBrush}"
                                                            Margin="8,6,25,6" VerticalAlignment="Center" IsHitTestVisible="False"
-                                                           IsVisible="False"/>
-                                                <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}"
+                                                           IsVisible="{Binding SelectedItem, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static ObjectConverters.IsNull}}"/>
+                                                <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" WindowManagerAddShadowHint="False"
                                                        Placement="Bottom" Focusable="False">
                                                     <Border Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource PinkBrush}"
-                                                            BorderThickness="1" CornerRadius="4" Margin="0,2,0,0">
+                                                            BorderThickness="1" CornerRadius="0" Margin="0,2,0,0"
+                                                            MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}">
                                                         <ScrollViewer MaxHeight="200" ScrollViewer.VerticalScrollBarVisibility="Auto">
                                                             <ItemsPresenter/>
                                                         </ScrollViewer>
                                                     </Border>
                                                 </Popup>
                                             </Grid>
-                                            <!-- ponytail: WPF ControlTemplate.Triggers (SelectedItem) dropped. Avalonia writes these as
-                                                 Style selectors outside the template (":pointerover /template/ Border#x"); the
-                                                 rest state renders correctly and only the hover/press/tag skins are lost. -->
                                         </ControlTemplate>
                                 </Setter>
                             </ControlTheme>
@@ -1183,11 +1187,16 @@
                                                                  Content="{TemplateBinding Content}"
                                                                  ContentTemplate="{TemplateBinding ContentTemplate}"/>
                                             </Border>
-                                            <!-- ponytail: WPF ControlTemplate.Triggers (IsMouseOver, IsSelected) dropped. Avalonia writes these as
-                                                 Style selectors outside the template (":pointerover /template/ Border#x"); the
-                                                 rest state renders correctly and only the hover/press/tag skins are lost. -->
                                         </ControlTemplate>
                                 </Setter>
+                                <!-- WPF MainWindow.xaml:1348-1355 (CmbPresets items): IsMouseOver then IsSelected, so a selected row under the pointer stays pink -->
+                                <Style Selector="^:pointerover">
+                                    <Setter Property="Background" Value="{DynamicResource TransparentPinkBrush}"/>
+                                </Style>
+                                <Style Selector="^:selected">
+                                    <Setter Property="Background" Value="{DynamicResource PinkBrush}"/>
+                                    <Setter Property="Foreground" Value="White"/>
+                                </Style>
                             </ControlTheme>
                         </ComboBox.ItemContainerTheme>
                     </ComboBox>
@@ -1236,10 +1245,10 @@
                                                                   ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                                                                   Margin="6,4,18,4" VerticalAlignment="Center" HorizontalAlignment="Left"
                                                                   Foreground="{StaticResource TextLightBrush}"/>
-                                                <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}"
+                                                <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" WindowManagerAddShadowHint="False"
                                                        Placement="Bottom" Focusable="False">
                                                     <Border Background="{DynamicResource SurfaceBgBrush}" BorderBrush="#3D3D60"
-                                                            BorderThickness="1" CornerRadius="4" Margin="0,2,0,0">
+                                                            BorderThickness="1" CornerRadius="0" Margin="0,2,0,0">
                                                         <ScrollViewer MaxHeight="300" ScrollViewer.VerticalScrollBarVisibility="Auto">
                                                             <ItemsPresenter/>
                                                         </ScrollViewer>
@@ -1263,11 +1272,16 @@
                                                                  Content="{TemplateBinding Content}"
                                                                  ContentTemplate="{TemplateBinding ContentTemplate}"/>
                                             </Border>
-                                            <!-- ponytail: WPF ControlTemplate.Triggers (IsMouseOver, IsSelected) dropped. Avalonia writes these as
-                                                 Style selectors outside the template (":pointerover /template/ Border#x"); the
-                                                 rest state renders correctly and only the hover/press/tag skins are lost. -->
                                         </ControlTemplate>
                                 </Setter>
+                                <!-- the last WPF MainWindow.xaml with CmbLanguagePill (3ee5134553^): IsMouseOver then IsSelected, so a selected row under the pointer stays pink -->
+                                <Style Selector="^:pointerover">
+                                    <Setter Property="Background" Value="{DynamicResource TransparentPinkBrush}"/>
+                                </Style>
+                                <Style Selector="^:selected">
+                                    <Setter Property="Background" Value="{DynamicResource PinkBrush}"/>
+                                    <Setter Property="Foreground" Value="White"/>
+                                </Style>
                             </ControlTheme>
                         </ComboBox.ItemContainerTheme>
                     </ComboBox>
@@ -1351,20 +1365,45 @@
                             </ControlTemplate>
                         </Button.Template>
                     </Button>
+                    <!-- Notification history (ccp-bugs #1688): collapsed until a toast has shown,
+                         then opens the last 50. Painted by MainShellWindow.NotificationHistory.cs. -->
+                    <Button x:Name="BtnNotificationHistory" Click="BtnNotificationHistory_Click" Cursor="Hand"
+                            Margin="10,0,0,0" Width="26" Height="26" IsVisible="False"
+                            ToolTip.Tip="{loc:Str notif_history_tip}"
+                            AutomationProperties.Name="{loc:Str notif_history_tip}">
+                        <Button.Styles>
+                            <Style Selector="Button:pointerover /template/ Border#HistoryChip">
+                                <Setter Property="Background" Value="#2D2D50"/>
+                                <Setter Property="BorderBrush" Value="#5D5D80"/>
+                            </Style>
+                        </Button.Styles>
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Grid Background="Transparent" Width="26" Height="26">
+                                    <Border x:Name="HistoryChip" Background="#3D1A3D" CornerRadius="6"
+                                            BorderBrush="#3D3D60" BorderThickness="1"/>
+                                    <fx:IconGlyph Kind="Alert" Size="13"
+                                                  Foreground="{DynamicResource PinkBrush}"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Grid>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
                     <!-- Re-homed from the row-2 button grid Phase 1 deleted. BtnMainHelp is a
                          tutorial spotlight target (TutorialService.cs) - the name must survive. -->
                     <Button x:Name="BtnMainHelp" Content="?" Click="BtnMainHelp_Click"
                             Width="26" Height="26" ToolTip.Tip="{loc:Str tooltip_how_to_use}"
                             AutomationProperties.Name="{loc:Str tooltip_how_to_use}" Margin="10,0,0,0">
+                        <!-- WPF MainWindow.xaml:1480-1484: the trigger sets the button's own Opacity -->
+                        <Button.Styles>
+                            <Style Selector="Button#BtnMainHelp:pointerover"><Setter Property="Opacity" Value="0.85"/></Style>
+                        </Button.Styles>
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
                                 <Border Background="{DynamicResource PinkBrush}" CornerRadius="13" Width="26" Height="26" Cursor="Hand">
                                     <TextBlock Text="?" Foreground="White" FontWeight="Bold" FontSize="16"
                                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 </Border>
-                                <!-- ponytail: WPF ControlTemplate.Triggers (IsMouseOver) dropped. Avalonia writes these as
-                                     Style selectors outside the template (":pointerover /template/ Border#x"); the
-                                     rest state renders correctly and only the hover/press/tag skins are lost. -->
                             </ControlTemplate>
                         </Button.Template>
                     </Button>
@@ -1442,6 +1481,12 @@
                             Background="{DynamicResource SurfaceBgBrush}"
                             BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1"
                             ToolTip.Tip="{loc:Str tooltip_account_chip}">
+                        <!-- WPF MainWindow.xaml:1573-1578 IsMouseOver trigger (beats the tier colour the refresh paints) -->
+                        <Button.Styles>
+                            <Style Selector="Button#BtnAccountChip:pointerover /template/ Border#chip">
+                                <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+                            </Style>
+                        </Button.Styles>
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
                                 <Border x:Name="chip" CornerRadius="12" Padding="9,0"
@@ -1452,9 +1497,6 @@
                                                      Content="{TemplateBinding Content}"
                                                      ContentTemplate="{TemplateBinding ContentTemplate}"/>
                                 </Border>
-                                <!-- ponytail: WPF ControlTemplate.Triggers (IsMouseOver) dropped. Avalonia writes these as
-                                     Style selectors outside the template (":pointerover /template/ Border#x"); the
-                                     rest state renders correctly and only the hover/press/tag skins are lost. -->
                             </ControlTemplate>
                         </Button.Template>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -1529,7 +1571,7 @@
                          recipe as Controls/HelpPopover.cs; placement is Custom (right-aligned
                          under the bubble) set from MainWindow.ProfileBubble.cs. The transparent
                          12px shell keeps the popup alive while the cursor crosses the shadow. -->
-                    <Popup x:Name="ProfileBubblePopup" IsLightDismissEnabled="False" Placement="BottomEdgeAlignedRight"
+                    <fx:FadePopup x:Name="ProfileBubblePopup" IsLightDismissEnabled="False" fx:PopupOpenFx.Animation="Fade" Placement="BottomEdgeAlignedRight"
                            PlacementTarget="{Binding #BtnProfileBubble}">
                         <Border Background="Transparent" Padding="12"
                                 PointerEntered="ProfileBubblePopupRoot_MouseEnter"
@@ -1553,11 +1595,15 @@
                                                                              Content="{TemplateBinding Content}"
                                                                              ContentTemplate="{TemplateBinding ContentTemplate}"/>
                                                         </Border>
-                                                        <!-- ponytail: WPF ControlTemplate.Triggers (IsMouseOver) dropped. Avalonia writes these as
-                                                             Style selectors outside the template (":pointerover /template/ Border#x"); the
-                                                             rest state renders correctly and only the hover/press/tag skins are lost. -->
                                                     </ControlTemplate>
                                             </Setter>
+                                            <!-- WPF MainWindow.xaml:1679-1684 ProfileMenuItemStyle IsMouseOver trigger -->
+                                            <Style Selector="^:pointerover">
+                                                <Setter Property="Foreground" Value="{StaticResource TextLightBrush}"/>
+                                            </Style>
+                                            <Style Selector="^:pointerover /template/ Border#bg">
+                                                <Setter Property="Background" Value="#2D2D50"/>
+                                            </Style>
                                         </ControlTheme>
                                         <!-- Same skin, stretched presenter. The row above hosts a
                                              single left-aligned caption, which is all any of the
@@ -1578,11 +1624,15 @@
                                                                              Content="{TemplateBinding Content}"
                                                                              ContentTemplate="{TemplateBinding ContentTemplate}"/>
                                                         </Border>
-                                                        <!-- ponytail: WPF ControlTemplate.Triggers (IsMouseOver) dropped. Avalonia writes these as
-                                                             Style selectors outside the template (":pointerover /template/ Border#x"); the
-                                                             rest state renders correctly and only the hover/press/tag skins are lost. -->
                                                     </ControlTemplate>
                                             </Setter>
+                                            <!-- WPF MainWindow.xaml:1707-1712 ProfileMenuWideItemStyle IsMouseOver trigger -->
+                                            <Style Selector="^:pointerover">
+                                                <Setter Property="Foreground" Value="{StaticResource TextLightBrush}"/>
+                                            </Style>
+                                            <Style Selector="^:pointerover /template/ Border#bg">
+                                                <Setter Property="Background" Value="#2D2D50"/>
+                                            </Style>
                                         </ControlTheme>
                                     </StackPanel.Resources>
 
@@ -1667,7 +1717,7 @@
                                 </StackPanel>
                             </Border>
                         </Border>
-                    </Popup>
+                    </fx:FadePopup>
                 </StackPanel>
             </Grid>
         </Border>
@@ -1725,20 +1775,30 @@
                          WPF nav polish wave 4 (eac44ef9f): the ONE level readout, a filled pill
                          (white ExtraBold 14, soft glow, Height 24); accent and Lockdown paint its
                          Background through PaintLevelChip. -->
+                    <!-- WPF MainWindow.xaml:1860-1886 (depth wave 10, lane B): a RAISED coin. 1 px DepthRaisedBevel
+                         on its edge (Padding 10,2 became the label's 9,1 margin inside it, same spot),
+                         DepthRaisedSheen over the face and LevelChipDrop hanging under its foot. -->
                     <Border x:Name="LevelChip" Grid.Column="1" Background="{DynamicResource PinkBrush}"
-                            CornerRadius="12" Padding="10,2" Height="24" Margin="0,0,10,0"
-                            VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
-                        <Border.Effect>
-                            <DropShadowEffect Color="{DynamicResource PinkColor}" BlurRadius="12" OffsetX="0" OffsetY="0" Opacity="0.45"/>
-                        </Border.Effect>
+                            BorderBrush="{DynamicResource DepthRaisedBevel}" BorderThickness="1"
+                            CornerRadius="12" Height="24" Margin="0,0,10,0"
+                            VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"
+                            fx:InputFx.GlowColor="{DynamicResource PinkColor}"
+                            fx:InputFx.GlowBlur="12" fx:InputFx.GlowOpacity="0.45">
                         <Border.RenderTransform>
                             <TransformGroup>
                                 <ScaleTransform/>
                                 <RotateTransform/>
                             </TransformGroup>
                         </Border.RenderTransform>
-                        <TextBlock poss:PossessionTree.Role="Label" poss:PossessionTree.Name="the level label" x:Name="TxtLevelLabel" Foreground="White"
-                                   FontWeight="ExtraBold" FontSize="14" VerticalAlignment="Center"/>
+                        <Grid>
+                            <Border x:Name="LevelChipDrop" VerticalAlignment="Bottom" Height="3" Margin="5,0,5,-4"
+                                    CornerRadius="0,0,8,8" Background="{DynamicResource DepthDropBand}"
+                                    IsHitTestVisible="False"/>
+                            <Border CornerRadius="11" Background="{DynamicResource DepthRaisedSheen}"
+                                    IsHitTestVisible="False"/>
+                            <TextBlock poss:PossessionTree.Role="Label" poss:PossessionTree.Name="the level label" x:Name="TxtLevelLabel" Foreground="White"
+                                       FontWeight="ExtraBold" FontSize="14" VerticalAlignment="Center" Margin="9,1"/>
+                        </Grid>
                     </Border>
                     <!-- x:Name is for the PR-5 level-up burst: the TRACK is where the bar's cap
                          sits, and after a level-up the fill has already wrapped back to a sliver. -->
@@ -1751,8 +1811,9 @@
                             <Border x:Name="XpDepthTop" Height="5" CornerRadius="5,5,0,0" VerticalAlignment="Top" Background="{DynamicResource DepthWellTop}" IsHitTestVisible="False"/>
                             <Border x:Name="XpDepthLeft" Width="6" CornerRadius="5,0,0,5" HorizontalAlignment="Left" Background="{DynamicResource DepthWellLeft}" IsHitTestVisible="False"/>
                             <Border Height="1" VerticalAlignment="Bottom" Margin="5,0" Background="{DynamicResource DepthWellFoot}" IsHitTestVisible="False"/>
+                            <!-- WPF MainWindow.xaml:1906-1909: no light rides the tip (owner 2026-10-31: the white dot is gone). -->
                             <Border x:Name="XPBar" Background="{DynamicResource AccentGradientBrush}" CornerRadius="5"
-                                    HorizontalAlignment="Left" Width="100" SizeChanged="XPBar_SizeChanged">
+                                    HorizontalAlignment="Left" Width="100">
                                 <!-- Chrome FX (PR-1): a slow gloss travelling along the filled part of
                                      the bar. White on purpose - it reads as light catching the fill
                                      rather than a second accent colour on top of the accent. Parked at
@@ -1763,9 +1824,6 @@
                                      corners poking out of the 8px-tall bar at each end. -->
                                 <Grid>
                                 <Border x:Name="XpDepthGloss" CornerRadius="5" Background="{DynamicResource DepthTubeGloss}" IsHitTestVisible="False"/>
-                                <Ellipse x:Name="XPTubeBead" Width="8" Height="8" HorizontalAlignment="Right"
-                                         VerticalAlignment="Center" Margin="0,0,-4,0" IsVisible="False"
-                                         Fill="{DynamicResource DepthTubeBead}" IsHitTestVisible="False"/>
                                 <Border x:Name="XPBarSheen" Margin="4,0" IsHitTestVisible="False" Opacity="0">
                                     <Border.Background>
                                         <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
@@ -1785,26 +1843,6 @@
                                     <DropShadowEffect Color="{DynamicResource PinkColor}" BlurRadius="20" OffsetX="0" OffsetY="0" Opacity="0.95"/>
                                 </Border.Effect>
                             </Border>
-                            <!-- Velvet Kit 2 (FX lane B): the meniscus - a small radial glow dot that
-                                 rides the tip of the fill, so the bar reads as liquid with a surface
-                                 rather than a rectangle. Pre-built and parked at Opacity 0; its X is
-                                 tweened on the fill's own clock from AnimateXpDisplay, and the pulse
-                                 is an ambient loop owned by MainWindow.HeroFx.cs. No Effect: the
-                                 halo IS the gradient, so nothing here needs an intermediate surface. -->
-                            <Border x:Name="XPMeniscus" Width="10" Height="10" CornerRadius="5"
-                                    HorizontalAlignment="Left" VerticalAlignment="Center"
-                                    Opacity="0" IsHitTestVisible="False">
-                                <Border.Background>
-                                    <RadialGradientBrush>
-                                        <GradientStop Offset="0" Color="#FFFFFFFF"/>
-                                        <GradientStop Offset="0.35" Color="#CCFFFFFF"/>
-                                        <GradientStop Offset="1" Color="#00FFFFFF"/>
-                                    </RadialGradientBrush>
-                                </Border.Background>
-                                <Border.RenderTransform>
-                                    <TranslateTransform/>
-                                </Border.RenderTransform>
-                            </Border>
                         </Grid>
                     </Border>
                     <TextBlock x:Name="TxtXP" Grid.Column="3" Foreground="{StaticResource TextMutedBrush}"
@@ -1817,30 +1855,51 @@
                     <StackPanel x:Name="XPBarBonusList" Orientation="Horizontal"/>
 
                     <!-- Pink Hours Stat: Total Conditioning Time (Unlocks at 5 points) -->
-                    <Border x:Name="PillConditioningTime" Background="#2A2A4A" CornerRadius="10" Padding="10,4" Margin="0,0,8,0"
+                    <!-- WPF MainWindow.xaml:1953-1993 (depth wave 10): each stat pill is a raised chip, bevel on its
+                         edge, sheen over the face and a drop band under its foot; Padding 10,4 became the
+                         row's 9,3 margin inside the 1 px bevel. -->
+                    <Border x:Name="PillConditioningTime" Background="#2A2A4A" CornerRadius="10" Margin="0,0,8,0"
+                            BorderBrush="{DynamicResource DepthRaisedBevel}" BorderThickness="1"
                             IsVisible="False">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="⏱️" FontSize="12" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                            <TextBlock x:Name="TxtPillConditioningTime" Text="{loc:Str label_0h_0m}" Foreground="#B0B0B0" FontSize="11" VerticalAlignment="Center"/>
-                        </StackPanel>
+                        <Grid>
+                            <Border VerticalAlignment="Bottom" Height="3" Margin="5,0,5,-4" CornerRadius="0,0,7,7"
+                                    Background="{DynamicResource DepthDropBand}" IsHitTestVisible="False"/>
+                            <Border CornerRadius="9" Background="{DynamicResource DepthRaisedSheen}" IsHitTestVisible="False"/>
+                            <StackPanel Orientation="Horizontal" Margin="9,3">
+                                <TextBlock Text="⏱️" FontSize="12" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                <TextBlock x:Name="TxtPillConditioningTime" Text="{loc:Str label_0h_0m}" Foreground="#B0B0B0" FontSize="11" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Grid>
                     </Border>
 
                     <!-- Hive Mind Stat: Online Users (Unlocks at 60 points total) -->
-                    <Border x:Name="PillOnlineUsers" Background="#2A2A4A" CornerRadius="10" Padding="10,4" Margin="0,0,8,0"
+                    <Border x:Name="PillOnlineUsers" Background="#2A2A4A" CornerRadius="10" Margin="0,0,8,0"
+                            BorderBrush="{DynamicResource DepthRaisedBevel}" BorderThickness="1"
                             IsVisible="False">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="👯‍♀️" FontSize="14" Margin="0,0,4,0" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="TxtPillOnlineUsers" Text="0" Foreground="#00FF88" FontSize="11" FontWeight="Bold" VerticalAlignment="Center"/>
-                        </StackPanel>
+                        <Grid>
+                            <Border VerticalAlignment="Bottom" Height="3" Margin="5,0,5,-4" CornerRadius="0,0,7,7"
+                                    Background="{DynamicResource DepthDropBand}" IsHitTestVisible="False"/>
+                            <Border CornerRadius="9" Background="{DynamicResource DepthRaisedSheen}" IsHitTestVisible="False"/>
+                            <StackPanel Orientation="Horizontal" Margin="9,3">
+                                <TextBlock Text="👯‍♀️" FontSize="14" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TxtPillOnlineUsers" Text="0" Foreground="#00FF88" FontSize="11" FontWeight="Bold" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Grid>
                     </Border>
 
                     <!-- Popular Girl Stat: Rank Percentile (Unlocks at 130 points total) -->
-                    <Border x:Name="PillRankPercentile" Background="#2A2A4A" CornerRadius="10" Padding="10,4"
+                    <Border x:Name="PillRankPercentile" Background="#2A2A4A" CornerRadius="10"
+                            BorderBrush="{DynamicResource DepthRaisedBevel}" BorderThickness="1"
                             IsVisible="False">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="👑" FontSize="14" Margin="0,0,4,0" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="TxtPillRankPercentile" Text="{loc:Str label_top_0}" Foreground="#FFD700" FontSize="11" FontWeight="Bold" VerticalAlignment="Center"/>
-                        </StackPanel>
+                        <Grid>
+                            <Border VerticalAlignment="Bottom" Height="3" Margin="5,0,5,-4" CornerRadius="0,0,7,7"
+                                    Background="{DynamicResource DepthDropBand}" IsHitTestVisible="False"/>
+                            <Border CornerRadius="9" Background="{DynamicResource DepthRaisedSheen}" IsHitTestVisible="False"/>
+                            <StackPanel Orientation="Horizontal" Margin="9,3">
+                                <TextBlock Text="👑" FontSize="14" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TxtPillRankPercentile" Text="{loc:Str label_top_0}" Foreground="#FFD700" FontSize="11" FontWeight="Bold" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Grid>
                     </Border>
                 </StackPanel>
             </Grid>
@@ -1877,16 +1936,16 @@
              changed. -->
         <!-- THE SECTION WASH (WPF MainWindow.xaml:2013, nav polish wave 2): a soft gradient in the
              section hue behind the tab canvas plus a 1px hue line along its top, painted by
-             MainShellWindow.SectionChrome.cs PaintSectionWash. The gradient is a solid hue under an
-             opacity mask, so the colour change can be a BrushTransition. Never hit-testable. -->
+             MainShellWindow.SectionChrome.cs PaintSectionWash. Direct LinearGradientBrush Background
+             (no OpacityMask) so the compositor needs no per-frame SaveLayer. Never hit-testable. -->
         <Panel x:Name="SectionPageWash" Grid.Row="4" Grid.Column="1" IsHitTestVisible="False">
-            <Border x:Name="SectionWashFill" Background="#24B79CFF">
-                <Border.OpacityMask>
+            <Border x:Name="SectionWashFill">
+                <Border.Background>
                     <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-                        <GradientStop Color="#FF000000" Offset="0"/>
-                        <GradientStop Color="#00000000" Offset="0.66"/>
+                        <GradientStop Color="#24B79CFF" Offset="0"/>
+                        <GradientStop Color="#00B79CFF" Offset="0.66"/>
                     </LinearGradientBrush>
-                </Border.OpacityMask>
+                </Border.Background>
             </Border>
             <Border x:Name="SectionWashLine" Height="1" VerticalAlignment="Top" Background="#59B79CFF"/>
         </Panel>
@@ -1904,7 +1963,7 @@
 
 
         <!-- Global Bottom Bar: Start / Save / Exit (Always visible) -->
-        <Border Grid.Row="5" Grid.Column="1" Background="{StaticResource PanelBgBrush}" Margin="10,5,10,10" CornerRadius="10" Padding="15,12">
+        <Border Grid.Row="5" Grid.Column="1" Background="{StaticResource PanelBgBrush}" Margin="10,10,10,10" CornerRadius="10" Padding="15,12">
             <!-- One flat grid so the Start controls and Save/Exit can't collide. Auto
                  columns (Remember / caret / Pause) take their size first, START flexes,
                  and Save/Exit share the rest — nothing clips at any window width. -->
@@ -2183,15 +2242,6 @@
                                HorizontalAlignment="Center"/>
                 </Border>
 
-                <!-- More stays reachable while the remote overlay covers the tab. -->
-                <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="16" ZIndex="1">
-                    <Button x:Name="BtnRemoteMoreOverlay" HorizontalAlignment="Right"
-                            Click="BtnRemoteMoreOverlay_Click" ToolTip.Tip="{loc:Str remote_hud_more_tip}"
-                            Content="{loc:Str remote_hud_more}"/>
-                    <TextBlock x:Name="TxtRemoteMoreStatus" Foreground="White" HorizontalAlignment="Right"
-                               Margin="0,4,0,0" MaxWidth="240" TextWrapping="Wrap"/>
-                </StackPanel>
-
                 <!-- Center content -->
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                     <TextBlock Text="🎮" FontSize="60" Margin="0,0,0,10" HorizontalAlignment="Center"/>
@@ -2250,11 +2300,13 @@
                                             Click="BtnEmotePresetBig_Click"
                                             HorizontalAlignment="Center"
                                             ToolTip.Tip="{Binding Text}">
-                                        <Grid>
-                                            <!-- ponytail: EmojiToImageSource is WPF-only (Twemoji SVG through SharpVectors). Avalonia
-                                                     draws colour emoji natively, so the Image collapses into the TextBlock. -->
-                                            <TextBlock Text="{Binding Icon}" FontSize="32"
-                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <!-- WPF MainWindow.xaml:2601-2607 draws the Twemoji SVG as a 40 x 40 Image (the 36-unit art fills its box, so a
+                                             face is 40 px of ink). Twemoji is not shipped here (CCP.Avalonia.csproj): the colour emoji font draws it, in
+                                             the same 40 x 40 slot, at 38 so its ink matches (Segoe UI Emoji faces are 1.06 em of ink: 32 gave 34 px). The glyph advance is wider than
+                                             40, so the -12 margin lets it overflow the slot evenly instead of clipping its right side. -->
+                                        <Grid Width="40" Height="40">
+                                            <TextBlock Text="{Binding Icon}" FontSize="38"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" Margin="-12"/>
                                         </Grid>
                                     </Button>
                                     <TextBlock Text="{Binding Text}"
@@ -2269,9 +2321,18 @@
                     </ItemsControl>
 
                     <!-- End Session button -->
-                    <Button Content="{loc:Str btn_end_session}" Click="BtnEndRemoteSession_Click" Cursor="Hand"
+                    <Button x:Name="BtnEndRemoteSession" Content="{loc:Str btn_end_session}" Click="BtnEndRemoteSession_Click" Cursor="Hand"
                             Foreground="White" FontSize="15" FontWeight="SemiBold" Padding="32,12"
                             HorizontalAlignment="Center">
+                        <!-- WPF MainWindow.xaml:2629-2635: IsMouseOver then IsPressed, so a press reads darker over the hover -->
+                        <Button.Styles>
+                            <Style Selector="Button#BtnEndRemoteSession:pointerover /template/ Border#BtnBorder">
+                                <Setter Property="Background" Value="#FF4444"/>
+                            </Style>
+                            <Style Selector="Button#BtnEndRemoteSession:pressed /template/ Border#BtnBorder">
+                                <Setter Property="Background" Value="#AA2222"/>
+                            </Style>
+                        </Button.Styles>
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
                                 <Border x:Name="BtnBorder" Background="#CC3333" CornerRadius="8" Padding="{TemplateBinding Padding}">
@@ -2279,9 +2340,6 @@
                                                      Content="{TemplateBinding Content}"
                                                      ContentTemplate="{TemplateBinding ContentTemplate}"/>
                                 </Border>
-                                <!-- ponytail: WPF ControlTemplate.Triggers (IsMouseOver, IsPressed) dropped. Avalonia writes these as
-                                     Style selectors outside the template (":pointerover /template/ Border#x"); the
-                                     rest state renders correctly and only the hover/press/tag skins are lost. -->
                             </ControlTemplate>
                         </Button.Template>
                     </Button>
@@ -2302,11 +2360,13 @@
                                             Click="BtnEmotePresetBig_Click"
                                             HorizontalAlignment="Center"
                                             ToolTip.Tip="{Binding Text}">
-                                        <Grid>
-                                            <!-- ponytail: EmojiToImageSource is WPF-only (Twemoji SVG through SharpVectors). Avalonia
-                                                     draws colour emoji natively, so the Image collapses into the TextBlock. -->
-                                            <TextBlock Text="{Binding Icon}" FontSize="32"
-                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <!-- WPF MainWindow.xaml:2601-2607 draws the Twemoji SVG as a 40 x 40 Image (the 36-unit art fills its box, so a
+                                             face is 40 px of ink). Twemoji is not shipped here (CCP.Avalonia.csproj): the colour emoji font draws it, in
+                                             the same 40 x 40 slot, at 38 so its ink matches (Segoe UI Emoji faces are 1.06 em of ink: 32 gave 34 px). The glyph advance is wider than
+                                             40, so the -12 margin lets it overflow the slot evenly instead of clipping its right side. -->
+                                        <Grid Width="40" Height="40">
+                                            <TextBlock Text="{Binding Icon}" FontSize="38"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" Margin="-12"/>
                                         </Grid>
                                     </Button>
                                     <TextBlock Text="{Binding Text}"
@@ -2333,10 +2393,10 @@
                         <TextBox Grid.Column="0" x:Name="TxtEmoteCustomBig"
                                  Watermark="{loc:Str watermark_emote_custom}"
                                  Theme="{StaticResource EmoteCustomTextBoxStyle}"
-                                 FontSize="16" Padding="12,10"
+                                 FontSize="16" Padding="12,10" fx:PlaceholderLook.Left="12"
                                  Margin="0,0,8,0"
                                  KeyDown="TxtEmoteCustomBig_KeyDown"/>
-                        <Button Grid.Column="1" x:Name="BtnEmoteCustomSendBig"
+                        <Button Theme="{StaticResource Aero2Button}" Grid.Column="1" x:Name="BtnEmoteCustomSendBig"
                                 Content="{loc:Str btn_emote_send}"
                                 Click="BtnEmoteCustomSendBig_Click"
                                 Background="{DynamicResource PinkBrush}" Foreground="White"
@@ -2366,7 +2426,7 @@
                 </StackPanel>
                 <StackPanel x:Name="DropImportProgress" IsVisible="False" Width="320" VerticalAlignment="Center">
                     <TextBlock Text="{loc:Str drop_import_busy}" Foreground="{DynamicResource PinkBrush}" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,12"/>
-                    <ProgressBar x:Name="DropImportBar" Minimum="0" Maximum="100" Height="6" IsIndeterminate="True" Foreground="{DynamicResource PinkBrush}" Background="#30FFFFFF"/>
+                    <ProgressBar x:Name="DropImportBar" Minimum="0" Maximum="100" Height="6" IsIndeterminate="True" Foreground="{DynamicResource PinkBrush}" Background="#30FFFFFF" BorderThickness="0"/>
                     <TextBlock x:Name="DropImportCount" Foreground="#909090" FontSize="13" Margin="0,10,0,0" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
                 </Grid>
@@ -2390,8 +2450,12 @@
                         <!-- Header -->
                         <Border Grid.Row="0" Background="{DynamicResource SurfaceBgBrush}" CornerRadius="10,10,0,0" Padding="20,15">
                             <Grid>
-                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                 <Button x:Name="BtnHelpStartHere" Grid.Row="3" Content="{loc:Str help_starthere}" Click="BtnStartHereReplay_Click"
+                                        Theme="{StaticResource SecondaryButton}" FontSize="14"
+                                        HorizontalAlignment="Stretch" Padding="18,9" Margin="0,8,0,0"/>
+                                <!-- WPF MainWindow.xaml:2755: replay the assets nudge. -->
+                                <Button x:Name="BtnHelpAssetsNudge" Grid.Row="4" Content="{loc:Str help_assetsnudge}" Click="BtnAssetsNudgeReplay_Click"
                                         Theme="{StaticResource SecondaryButton}" FontSize="14"
                                         HorizontalAlignment="Stretch" Padding="18,9" Margin="0,8,0,0"/>
                                 <!-- WPF MainWindow.xaml:2683 (nav rework): replay the current What moved card. -->
@@ -2403,7 +2467,7 @@
                                         HorizontalAlignment="Stretch" Padding="18,9" Margin="0,8,0,0"/>
                                 <TextBlock Text="{loc:Str label_how_to_use_the_app}" Foreground="{DynamicResource PinkBrush}" FontSize="18" FontWeight="Bold"
                                            HorizontalAlignment="Center"/>
-                                <Button Content="✕" Click="MainTutorial_Close" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                <Button Theme="{StaticResource Aero2Button}" Content="✕" Click="MainTutorial_Close" HorizontalAlignment="Right" VerticalAlignment="Top"
                                         Background="Transparent" Foreground="#888" FontSize="14" BorderThickness="0" Cursor="Hand"
                                         Margin="0,-5,-5,0"/>
                             </Grid>
@@ -2439,33 +2503,6 @@
                                                        Foreground="{DynamicResource TextMutedBrush}" FontSize="11" TextWrapping="Wrap"/>
                                         </StackPanel>
                                         <Button x:Name="BtnHelpWhatMovedRow" Grid.Column="2" Content="{loc:Str whatmoved_show}" Click="BtnWhatMovedReplay_Click"
-                                                Theme="{StaticResource SmallPinkButton}" VerticalAlignment="Center"/>
-                                    </Grid>
-                                </Border>
-
-                                <!-- WPF MainWindow.xaml:2946. Rain V2 stays out of 7.2.0. -->
-                                <!-- Prize Counter (WPF MainWindow.xaml:2900-2912) -->
-                                <Border Background="{DynamicResource SurfaceBgBrush}" CornerRadius="8" Padding="12" Margin="0,0,0,8">
-                                    <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <fx:IconGlyph x:Name="PrizeCounterHelpIcon" Kind="Sparkle" Variant="Filled" Size="22" Margin="0,0,12,0" VerticalAlignment="Center"/>
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                            <TextBlock Text="{loc:Str help_counter_title}" Foreground="{DynamicResource PinkBrush}" FontSize="13" FontWeight="SemiBold"/>
-                                            <TextBlock Text="{loc:Str help_counter_sub}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" TextWrapping="Wrap"/>
-                                        </StackPanel>
-                                        <Button x:Name="BtnHelpPrizeCounter" Grid.Column="2" Content="{loc:Str help_read_btn}"
-                                                Theme="{StaticResource SmallPinkButton}" VerticalAlignment="Center"/>
-                                    </Grid>
-                                </Border>
-
-                                <Border x:Name="HelpRainRow" IsVisible="{x:Static companion:RainV2Gate.On}"
-                                        Background="{DynamicResource SurfaceBgBrush}" CornerRadius="8" Padding="12" Margin="0,0,0,8">
-                                    <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <fx:IconGlyph Kind="Wand" Size="22" Margin="0,0,12,0" VerticalAlignment="Center"/>
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                            <TextBlock Text="{loc:Str help_rain_title}" Foreground="{DynamicResource PinkBrush}" FontSize="13" FontWeight="SemiBold"/>
-                                            <TextBlock Text="{loc:Str help_rain_sub}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" TextWrapping="Wrap"/>
-                                        </StackPanel>
-                                        <Button x:Name="BtnHelpRain" Grid.Column="2" Content="{loc:Str help_read_btn}"
                                                 Theme="{StaticResource SmallPinkButton}" VerticalAlignment="Center"/>
                                     </Grid>
                                 </Border>
@@ -2632,6 +2669,34 @@
                                     </Grid>
                                 </Border>
 
+                                <!-- WPF MainWindow.xaml:2979-3015: Prize Counter, then Rain (only while RainV2Gate.On),
+                                     after Avatar and before the Modding guide. -->
+                                <!-- Prize Counter -->
+                                <Border Background="{DynamicResource SurfaceBgBrush}" CornerRadius="8" Padding="12" Margin="0,0,0,8">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <fx:IconGlyph x:Name="PrizeCounterHelpIcon" Kind="Sparkle" Variant="Filled" Size="22" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock Text="{loc:Str help_counter_title}" Foreground="{DynamicResource PinkBrush}" FontSize="13" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{loc:Str help_counter_sub}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <Button x:Name="BtnHelpPrizeCounter" Grid.Column="2" Content="{loc:Str help_read_btn}"
+                                                Theme="{StaticResource SmallPinkButton}" VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+
+                                <Border x:Name="HelpRainRow" IsVisible="{x:Static companion:RainV2Gate.On}"
+                                        Background="{DynamicResource SurfaceBgBrush}" CornerRadius="8" Padding="12" Margin="0,0,0,8">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <fx:IconGlyph Kind="Wand" Size="22" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock Text="{loc:Str help_rain_title}" Foreground="{DynamicResource PinkBrush}" FontSize="13" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{loc:Str help_rain_sub}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <Button x:Name="BtnHelpRain" Grid.Column="2" Content="{loc:Str help_read_btn}"
+                                                Theme="{StaticResource SmallPinkButton}" VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+
                                 <!-- Modding Guide -->
                                 <Border Background="{DynamicResource SurfaceBgBrush}" CornerRadius="8" Padding="12" Margin="0,0,0,8" Cursor="Hand">
                                     <Grid>
@@ -2692,9 +2757,17 @@
                         <!-- Footer -->
                         <Border Grid.Row="2" Background="{DynamicResource SurfaceBgBrush}" CornerRadius="0,0,10,10" Padding="20,15">
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                <Button x:Name="BtnStartTutorial" Content="{loc:Str btn_start_interactive_tutorial}" Click="BtnStartTutorial_Click" Margin="0,0,15,0"
+                                <!-- WPF 7.4.5 MainWindow.xaml:3075-3080: the footer is "Got it" alone and no door starts
+                                     the full tour (WPF's BtnStartTutorial_Click has no caller). Hidden, code kept. -->
+                                <Button x:Name="BtnStartTutorial" IsVisible="False" Content="{loc:Str btn_start_interactive_tutorial}" Click="BtnStartTutorial_Click" Margin="0,0,15,0"
                                         Background="Transparent" Foreground="{DynamicResource PinkBrush}" BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1"
                                         Padding="20,10" FontWeight="SemiBold" Cursor="Hand">
+                                    <!-- the last WPF MainWindow.xaml with this button (8637659d19, 6.10.3) IsMouseOver trigger -->
+                                    <Button.Styles>
+                                        <Style Selector="Button#BtnStartTutorial:pointerover /template/ Border#border">
+                                            <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+                                        </Style>
+                                    </Button.Styles>
                                     <Button.Template>
                                         <ControlTemplate TargetType="Button">
                                             <Border x:Name="border" Background="{TemplateBinding Background}"
@@ -2705,9 +2778,6 @@
                                                                  Content="{TemplateBinding Content}"
                                                                  ContentTemplate="{TemplateBinding ContentTemplate}"/>
                                             </Border>
-                                            <!-- ponytail: WPF ControlTemplate.Triggers (IsMouseOver) dropped. Avalonia writes these as
-                                                 Style selectors outside the template (":pointerover /template/ Border#x"); the
-                                                 rest state renders correctly and only the hover/press/tag skins are lost. -->
                                         </ControlTemplate>
                                     </Button.Template>
                                 </Button>
@@ -2776,41 +2846,42 @@
     <!-- Nav polish wave 9 (WPF MainWindow.xaml:3018, 8f4bb7814): the frame wears the SECTION hue,
          not the mod accent, and a faint band of that hue fades 28 px into the window. Authored in
          Home's Lilac; MainShellWindow.SectionChrome.cs PaintSectionEdge repaints it with the page
-         wash. Each band is a solid hue under a fade mask (WPF's three stops A / 0.42 A / 0), so
-         the retint is a BrushTransition. The lift travels at Full, rests at Reduced and hides at Off. -->
+         wash. Each band is a direct LinearGradientBrush (WPF's three stops A / 0.42 A / 0) with no
+         OpacityMask so the compositor avoids 4 per-frame SaveLayers. The lift travels at Full, rests
+         at Reduced and hides at Off. -->
     <Panel x:Name="SectionEdgeHost" Grid.RowSpan="6" Grid.ColumnSpan="2" ZIndex="9997" IsHitTestVisible="False">
         <Panel x:Name="SectionEdgeGlow">
-            <Border Height="28" VerticalAlignment="Top" Background="#32B79CFF">
-                <Border.OpacityMask>
+            <Border Height="28" VerticalAlignment="Top">
+                <Border.Background>
                     <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-                        <GradientStop Offset="0" Color="#FF000000"/><GradientStop Offset="0.45" Color="#6B000000"/><GradientStop Offset="1" Color="#00000000"/>
+                        <GradientStop Offset="0" Color="#32B79CFF"/><GradientStop Offset="0.45" Color="#15B79CFF"/><GradientStop Offset="1" Color="#00B79CFF"/>
                     </LinearGradientBrush>
-                </Border.OpacityMask>
+                </Border.Background>
             </Border>
-            <Border Height="28" VerticalAlignment="Bottom" Background="#32B79CFF">
-                <Border.OpacityMask>
+            <Border Height="28" VerticalAlignment="Bottom">
+                <Border.Background>
                     <LinearGradientBrush StartPoint="0%,100%" EndPoint="0%,0%">
-                        <GradientStop Offset="0" Color="#FF000000"/><GradientStop Offset="0.45" Color="#6B000000"/><GradientStop Offset="1" Color="#00000000"/>
+                        <GradientStop Offset="0" Color="#32B79CFF"/><GradientStop Offset="0.45" Color="#15B79CFF"/><GradientStop Offset="1" Color="#00B79CFF"/>
                     </LinearGradientBrush>
-                </Border.OpacityMask>
+                </Border.Background>
             </Border>
-            <Border Width="28" HorizontalAlignment="Left" Background="#32B79CFF">
-                <Border.OpacityMask>
+            <Border Width="28" HorizontalAlignment="Left">
+                <Border.Background>
                     <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
-                        <GradientStop Offset="0" Color="#FF000000"/><GradientStop Offset="0.45" Color="#6B000000"/><GradientStop Offset="1" Color="#00000000"/>
+                        <GradientStop Offset="0" Color="#32B79CFF"/><GradientStop Offset="0.45" Color="#15B79CFF"/><GradientStop Offset="1" Color="#00B79CFF"/>
                     </LinearGradientBrush>
-                </Border.OpacityMask>
+                </Border.Background>
             </Border>
-            <Border Width="28" HorizontalAlignment="Right" Background="#32B79CFF">
-                <Border.OpacityMask>
+            <Border Width="28" HorizontalAlignment="Right">
+                <Border.Background>
                     <LinearGradientBrush StartPoint="100%,0%" EndPoint="0%,0%">
-                        <GradientStop Offset="0" Color="#FF000000"/><GradientStop Offset="0.45" Color="#6B000000"/><GradientStop Offset="1" Color="#00000000"/>
+                        <GradientStop Offset="0" Color="#32B79CFF"/><GradientStop Offset="0.45" Color="#15B79CFF"/><GradientStop Offset="1" Color="#00B79CFF"/>
                     </LinearGradientBrush>
-                </Border.OpacityMask>
+                </Border.Background>
             </Border>
         </Panel>
         <fx:EdgeParticles x:Name="SectionEdgeParticles"/>
-        <Border x:Name="GlassWindowEdge" BorderBrush="#E6B79CFF" BorderThickness="3" CornerRadius="8"/>
+        <Border x:Name="GlassWindowEdge" BorderBrush="#E6B79CFF" BorderThickness="3" CornerRadius="8" IsHitTestVisible="False"/>
         <cmp:SectionEdgeLift x:Name="SectionEdgeLift"/>
     </Panel>
 

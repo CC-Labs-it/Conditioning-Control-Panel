@@ -395,13 +395,53 @@ internal sealed partial class BillboardCardHost
 
         public override void Render(DrawingContext context)
         {
+            if (_live.Count == 0) return;
+            context.Custom(new SparkOp(Dots(), new Rect(Bounds.Size)));
+        }
+
+        /// <summary>The live sparks as drawn this frame: centre, radius and colour at its alpha (WPF PaintParticles).</summary>
+        internal (Point At, double R, Color C)[] Dots()
+        {
+            var dots = new List<(Point, double, Color)>(_live.Count);
             foreach (var p in _live)
             {
                 if (p.Life < 0) continue;
                 double k = Math.Clamp(1 - p.Life / p.Max, 0, 1);
-                double r = p.R * (0.6 + 0.4 * k);
-                context.DrawEllipse(new SolidColorBrush(p.Hue, k), null, new Point(p.X, p.Y), r, r);
+                dots.Add((new Point(p.X, p.Y), p.R * (0.6 + 0.4 * k), Color.FromArgb((byte)Math.Round(255 * k), p.Hue.R, p.Hue.G, p.Hue.B)));
             }
+            return dots.ToArray();
+        }
+
+        /// <summary>WPF Fx.cs:347 paints the sparks ADDITIVELY (SKBlendMode.Plus), so they glow brighter where they
+        /// overlap and over the card instead of tinting it; the same blend on this head's Skia canvas.</summary>
+        private sealed class SparkOp((Point At, double R, Color C)[] dots, Rect bounds) : global::Avalonia.Rendering.SceneGraph.ICustomDrawOperation
+        {
+            public Rect Bounds { get; } = bounds;
+            public bool HitTest(Point p) => false;
+            public bool Equals(global::Avalonia.Rendering.SceneGraph.ICustomDrawOperation? other) => false;
+            public void Dispose() { }
+            public void Render(ImmediateDrawingContext context)
+            {
+                if (context.TryGetFeature<global::Avalonia.Skia.ISkiaSharpApiLeaseFeature>() is { } feat)
+                {
+                    using var lease = feat.Lease();
+                    PaintSparks(lease.SkCanvas, dots);
+                    return;
+                }
+                foreach (var (at, r, c) in dots)
+                    context.DrawEllipse(new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(c), null, at, r, r);
+            }
+        }
+    }
+
+    /// <summary>WPF PaintParticles (Fx.cs:342-356): each spark a circle in its hue at its alpha, added (Plus).</summary>
+    internal static void PaintSparks(SkiaSharp.SKCanvas canvas, (Point At, double R, Color C)[] dots)
+    {
+        using var paint = new SkiaSharp.SKPaint { IsAntialias = true, BlendMode = SkiaSharp.SKBlendMode.Plus };
+        foreach (var (at, r, c) in dots)
+        {
+            paint.Color = new SkiaSharp.SKColor(c.R, c.G, c.B, c.A);
+            canvas.DrawCircle((float)at.X, (float)at.Y, (float)r, paint);
         }
     }
 

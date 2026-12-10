@@ -106,7 +106,7 @@ public sealed partial class GameWindowTests
         w.Close();
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(HttpStatusCode.NotFound, http.GetAsync(server.ExpoBase + "zones/zones.json?ccp_t=" + server.Token).GetAwaiter().GetResult().StatusCode);
-    }, expoBaseAccepted: true);
+    });
 
     [Fact]
     public void Tc_ExpoShaMismatchIsRefused() => RunTc("full", (_, w, sent) =>
@@ -116,7 +116,7 @@ public sealed partial class GameWindowTests
         Assert.True(PumpUntil(() => sent.Any(f => (string?)f["type"] == "expo-failed")));
         Assert.Equal(TcExpoRules.ReasonRefused, (string?)sent.Last()["reason"]);
         Assert.False(File.Exists(TcExpoPackRules.StampPath(TcRoot, "1.0.0")));
-    }, expoBaseAccepted: true);
+    });
 
     [Fact]
     public void Tc_ExpoSmallEditionIsRefusedWithoutARequest() => RunTc("small", (_, w, sent) =>
@@ -124,7 +124,7 @@ public sealed partial class GameWindowTests
         w.HandleMessage("{\"type\":\"expo-fetch\"}");
         Assert.Equal(TcExpoRules.ReasonRefused, (string?)Assert.Single(sent, f => (string?)f["type"] == "expo-failed")["reason"]);
         Assert.Equal(0, TcFake.Calls);
-    }, expoBaseAccepted: true);
+    });
 
     [Theory]
     [InlineData("cancel")]
@@ -151,31 +151,206 @@ public sealed partial class GameWindowTests
         Assert.Equal(TcExpoPhase.Absent, w.TcExpo.Phase);
         Assert.DoesNotContain(sent, f => (string?)f["type"] is "expo-ready" or "expo-failed");
         Assert.Null(WebAssetServer.ExpoFolder);
-    }, expoBaseAccepted: true);
-
-    /// <summary>The shipped page's expoBaseOk (Assets/web/fuzz/ui/edition.js:32) takes only https and this head serves http: no
-    /// card (caps.expo null, as before the port), and a stray expo-fetch downloads nothing and answers nothing.</summary>
-    [Fact]
-    public void Tc_ExpoIsNotOfferedWhileThePageRefusesTheHttpBase() => RunTc("full", (_, w, sent) =>
-    {
-        ServeTcExpo(TcExpoZip("{}"));
-        Assert.StartsWith("http://", GameWindow.Server().ExpoBase);
-        w.HandleMessage("{\"type\":\"ready\"}");
-        Assert.Null(sent.Last(f => (string?)f["type"] == "init")["caps"]!["expo"]);
-        w.HandleMessage("{\"type\":\"expo-fetch\"}");
-        Thread.Sleep(200);
-        Dispatcher.UIThread.RunJobs();
-        Assert.Equal(TcExpoPhase.Absent, w.TcExpo.Phase);
-        Assert.DoesNotContain(sent, f => ((string?)f["type"])?.StartsWith("expo-") == true);
-        Assert.Equal(0, TcFake.Calls);
-        Assert.False(Directory.Exists(Path.Combine(TcRoot, ".downloads")));
     });
 
-    /// <summary>A page that took the base would get the cached size on the card (WPF 1dbdeaebae).</summary>
+    /// <summary>WPF ExpoCap: the full edition is offered the Expo on this head too (decision 2026-12-09-tc-expo-offered). With no
+    /// engine to map https://ccp.expo/ (Linux, headless) the ready base is the page's own loopback origin + ccp.expo/, which
+    /// the page's expoBaseOk takes on desktop (Assets/web/fuzz/tests/editions.test.mjs pins that side).</summary>
     [Fact]
-    public void Tc_ExpoCapCarriesTheCachedSizeWhenTheBaseIsAccepted() => RunTc("full", (_, w, sent) =>
+    public void Tc_ExpoIsOfferedToTheFullEdition_WithTheLoopbackBaseWhereNoEngineMapsIt() => RunTc("full", (_, w, sent) =>
     {
         w.HandleMessage("{\"type\":\"ready\"}");
         Assert.Equal("{\"state\":\"absent\",\"mb\":131}", sent.Last(f => (string?)f["type"] == "init")["caps"]!["expo"]!.ToString(Newtonsoft.Json.Formatting.None));
-    }, expoBaseAccepted: true);
+        ServeTcExpo(TcExpoZip("{}"));
+        w.HandleMessage("{\"type\":\"expo-fetch\"}");
+        Assert.True(PumpUntil(() => sent.Any(f => (string?)f["type"] is "expo-ready" or "expo-failed")));
+        var ready = sent.Last(f => (string?)f["type"] is "expo-ready" or "expo-failed");
+        Assert.Equal("expo-ready", (string?)ready["type"]);
+        var origin = new Uri(GameWindow.Server().Url("fuzz/index.html")).GetLeftPart(UriPartial.Authority);
+        Assert.Equal(origin + "/ccp.expo/", (string?)ready["base"]);   // the page's OWN origin, as expoBaseOk asks
+    });
+
+    /// <summary>WPF MapExpo on Windows: once this window's WebView2 core maps the folder, the page gets https://ccp.expo/ in
+    /// expo-ready and in every later init, exactly as WPF sends it; the mapping names the unpacked version folder.</summary>
+    [Fact]
+    public void Tc_ExpoOnAWindowsEngineIsServedAsHttpsCcpExpo()
+    {
+        var mapped = new List<string>();
+        RunTc("full", (_, w, sent) =>
+        {
+            ServeTcExpo(TcExpoZip("{\"zones\":2}"));
+            w.HandleMessage("{\"type\":\"ready\"}");
+            w.HandleMessage("{\"type\":\"expo-fetch\"}");
+            Assert.True(PumpUntil(() => sent.Any(f => (string?)f["type"] is "expo-ready" or "expo-failed")));
+            var ready = sent.Last(f => (string?)f["type"] is "expo-ready" or "expo-failed");
+            Assert.Equal("expo-ready", (string?)ready["type"]);
+            Assert.Equal(TcRules.ExpoBase, (string?)ready["base"]);
+            Assert.Equal(TcExpoPackRules.VersionDir(TcRoot, "1.0.0"), Assert.Single(mapped));
+            Assert.Equal("{\"zones\":2}", File.ReadAllText(Path.Combine(mapped[0], TcExpoPackRules.RootProbe)));
+            w.HandleMessage("{\"type\":\"ready\"}");
+            var cap = (JObject)sent.Last(f => (string?)f["type"] == "init")["caps"]!["expo"]!;
+            Assert.Equal("{\"state\":\"ready\",\"base\":\"https://ccp.expo/\"}", cap.ToString(Newtonsoft.Json.Formatting.None));
+        }, expoMap: (_, folder) => { mapped.Add(folder); return true; });
+    }
+
+    /// <summary>A pack already on disk at launch, on an engine whose core is not there yet when the window opens: the init the
+    /// page gets once ready asks again and carries https://ccp.expo/ (WPF maps it in OnCoreCreated).</summary>
+    [Fact]
+    public void Tc_ExpoReadyAtLaunchIsMappedOnceTheEngineExists()
+    {
+        var core = false;
+        var calls = 0;
+        RunTc("full", (_, w, sent) =>
+        {
+            // Nothing was on disk when RunTc opened the window: put a ready pack there and reopen the T&C state.
+            var dir = TcExpoPackRules.VersionDir(TcRoot, "1.0.0");
+            Directory.CreateDirectory(dir);
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(dir, TcExpoPackRules.RootProbe))!);
+            File.WriteAllText(Path.Combine(dir, TcExpoPackRules.RootProbe), "{}");
+            File.WriteAllText(TcExpoPackRules.StampPath(TcRoot, "1.0.0"), "{}");
+            w.Close();
+            Dispatcher.UIThread.RunJobs();
+            var again = GameWindow.Launch(GameWindow.TcId)!;
+            Dispatcher.UIThread.RunJobs();
+            var seen = new List<JObject>();
+            again.Posted += json => seen.Add(JObject.Parse(json));
+            Assert.Equal(TcExpoPhase.Ready, again.TcExpo.Phase);
+            Assert.True(calls >= 1);   // tried at open, no core yet
+            core = true;
+            again.HandleMessage("{\"type\":\"ready\"}");
+            Assert.Equal(TcRules.ExpoBase, (string?)seen.Last(f => (string?)f["type"] == "init")["caps"]!["expo"]!["base"]);
+            again.Close();
+            Dispatcher.UIThread.RunJobs();
+        }, expoMap: (_, _) => { calls++; return core; });
+    }
+
+    /// <summary>The download path against a real local server (loopback HTTP, not a stub handler): a partial already on disk is
+    /// resumed with a Range request, the bytes are checked against the manifest's size and sha256 before the unpack, progress
+    /// frames climb, and bytes that do not match the manifest's sha256 are thrown away, fetched once more whole, then refused
+    /// with no stamp (WPF ExpoRunAsync).</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Tc_ExpoDownloadAgainstALocalServer_ResumesAndChecksTheSha(bool corrupt) => RunTc("full", (_, w, sent) =>
+    {
+        // Hex noise, so the zip stays near its unpacked size (a run of one letter would trip the unpack-size guard).
+        var noise = new byte[150_000];
+        new Random(7).NextBytes(noise);
+        var zip = TcExpoZip("{\"zones\":\"" + Convert.ToHexString(noise) + "\"}");
+        var served = (byte[])zip.Clone();
+        if (corrupt) served[^20] ^= 0x5A;   // same size, other bytes
+        using var server = new TcExpoLoopback(served, Convert.ToHexString(SHA256.HashData(zip)).ToLowerInvariant());
+        GameWindow.TcExpoHandler = () => server.Handler();
+        var manifest = TcExpoPackRules.Parse(server.Manifest, "99.0.0", out var why)!;
+        var partial = TcExpoPackRules.PartialPath(TcRoot, manifest);
+        Directory.CreateDirectory(Path.GetDirectoryName(partial)!);
+        var half = zip.Length / 2;
+        File.WriteAllBytes(partial, zip.AsSpan(0, half).ToArray());
+        w.HandleMessage("{\"type\":\"ready\"}");
+        w.HandleMessage("{\"type\":\"expo-fetch\"}");
+        Assert.True(PumpUntil(() => sent.Any(f => (string?)f["type"] is "expo-ready" or "expo-failed")));
+        var end = sent.Last(f => (string?)f["type"] is "expo-ready" or "expo-failed");
+        Assert.Contains("bytes=" + half + "-", server.Ranges);
+        if (corrupt)
+        {
+            Assert.Equal("expo-failed", (string?)end["type"]);
+            Assert.Equal(TcExpoRules.ReasonRefused, (string?)end["reason"]);
+            Assert.Equal(2, server.ZipRequests);   // the resumed pass, then one whole pass from zero
+            Assert.False(File.Exists(TcExpoPackRules.StampPath(TcRoot, "1.0.0")));
+            Assert.False(File.Exists(partial));
+            return;
+        }
+        Assert.True((string?)end["type"] == "expo-ready", end.ToString());
+        Assert.Equal(1, server.ZipRequests);
+        var pcts = sent.Where(f => (string?)f["type"] == "expo-progress").Select(f => (int)f["pct"]!).ToList();
+        Assert.NotEmpty(pcts);
+        Assert.Equal(pcts.OrderBy(p => p), pcts);
+        Assert.True(File.Exists(TcExpoPackRules.StampPath(TcRoot, "1.0.0")));
+        Assert.False(File.Exists(partial));
+        Assert.StartsWith("{\"zones\":\"" + Convert.ToHexString(noise)[..16], File.ReadAllText(Path.Combine(TcExpoPackRules.VersionDir(TcRoot, "1.0.0"), TcExpoPackRules.RootProbe)));
+    });
+
+    /// <summary>A loopback HTTP server standing in for the release tag: the manifest and the zip (Range honoured), every
+    /// request reached through a handler that rewrites the GitHub address to this server.</summary>
+    private sealed class TcExpoLoopback : IDisposable
+    {
+        private readonly HttpListener _listener = new();
+        private readonly byte[] _zip;
+        private readonly string _origin;
+        public readonly string Manifest;
+        public readonly List<string> Ranges = new();
+        public int ZipRequests;
+
+        public TcExpoLoopback(byte[] zip, string sha)
+        {
+            _zip = zip;
+            Manifest = TcManifest(zip.Length, sha);
+            var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            probe.Stop();
+            _origin = $"http://127.0.0.1:{port}";
+            _listener.Prefixes.Add(_origin + "/");
+            _listener.Start();
+            _ = Task.Run(Serve);
+        }
+
+        private async Task Serve()
+        {
+            while (_listener.IsListening)
+            {
+                HttpListenerContext c;
+                try { c = await _listener.GetContextAsync(); } catch { return; }
+                try
+                {
+                    var path = c.Request.Url!.AbsolutePath;
+                    if (path.EndsWith("/expo-manifest.json", StringComparison.Ordinal) || path.EndsWith(".json", StringComparison.Ordinal))
+                    {
+                        var body = Encoding.UTF8.GetBytes(Manifest);
+                        c.Response.ContentType = "application/json";
+                        await c.Response.OutputStream.WriteAsync(body);
+                    }
+                    else if (path.EndsWith("/expo-1.zip", StringComparison.Ordinal))
+                    {
+                        Interlocked.Increment(ref ZipRequests);
+                        var range = c.Request.Headers["Range"];
+                        long from = 0;
+                        if (range is { } r)
+                        {
+                            lock (Ranges) Ranges.Add(r);
+                            from = long.Parse(r["bytes=".Length..].TrimEnd('-'));
+                            c.Response.StatusCode = 206;
+                            c.Response.AddHeader("Content-Range", $"bytes {from}-{_zip.Length - 1}/{_zip.Length}");
+                        }
+                        c.Response.ContentLength64 = _zip.Length - from;
+                        await c.Response.OutputStream.WriteAsync(_zip.AsMemory((int)from));
+                    }
+                    else c.Response.StatusCode = 404;
+                }
+                catch { }
+                finally { try { c.Response.Close(); } catch { } }
+            }
+        }
+
+        public HttpMessageHandler Handler() => new Rewrite(_origin);
+
+        private sealed class Rewrite(string origin) : DelegatingHandler(new HttpClientHandler())
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+            {
+                request.RequestUri = new Uri(origin + request.RequestUri!.AbsolutePath);
+                return base.SendAsync(request, ct);
+            }
+        }
+
+        public void Dispose() { try { _listener.Stop(); _listener.Close(); } catch { } }
+    }
+
+    /// <summary>The cached size on the card (WPF 1dbdeaebae).</summary>
+    [Fact]
+    public void Tc_ExpoCapCarriesTheCachedSize() => RunTc("full", (_, w, sent) =>
+    {
+        w.HandleMessage("{\"type\":\"ready\"}");
+        Assert.Equal("{\"state\":\"absent\",\"mb\":131}", sent.Last(f => (string?)f["type"] == "init")["caps"]!["expo"]!.ToString(Newtonsoft.Json.Formatting.None));
+    });
 }

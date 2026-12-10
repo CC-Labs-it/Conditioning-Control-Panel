@@ -2,7 +2,8 @@
 // The oldest pending punishment stands over the panel: "Vex says / Lines, five times", progress pips
 // (or a bar), the one action, a PUNISHED stamp, the pardon button when a token is held. Panic and Cut
 // leash sit on the card ALWAYS; neither is ever disabled here.
-// WPF glow effects are represented by a BoxShadow on the card.
+// WPF glow effects are BoxShadows here (P82): the card, the bar fill, the chunky buttons and the sparks.
+// The look pieces (Chunky, Icon, Stamp) follow WPF LeashLook.cs; icons are its drawn vector paths.
 using System;
 using System.Collections.Generic;
 using Avalonia;
@@ -12,6 +13,8 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
+using Avalonia.Styling;
+using Avalonia.Controls.Presenters;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Services.Billboard;
@@ -24,7 +27,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Leash;
 
 public sealed class LeashGateCard : Grid
 {
-    private static readonly IBrush Ink = new ImmutableSolidColorBrush(Color.FromRgb(0x0B, 0x07, 0x16));
+    // WPF LeashLook.Ink (LeashLook.cs:26), the chunky rim (:97) and the pip track (:250).
+    private static readonly IBrush Ink = new ImmutableSolidColorBrush(Color.FromRgb(0x1B, 0x10, 0x26));
+    private static readonly IBrush Rim = new ImmutableSolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
+    private static readonly IBrush PipIdle = new ImmutableSolidColorBrush(Color.FromRgb(0x4A, 0x35, 0x61));
+    private static readonly IBrush ExitGround = new ImmutableSolidColorBrush(Color.FromRgb(0x2E, 0x20, 0x46));
+    private static readonly IBrush BarTrack = new ImmutableSolidColorBrush(Color.FromRgb(0x2A, 0x1C, 0x40));
     private Punishment? _p;
     private int _pardons;
     private int _done;
@@ -35,7 +43,7 @@ public sealed class LeashGateCard : Grid
     private readonly StackPanel _body = new();
     private readonly Canvas _fx = new() { IsHitTestVisible = false, ClipToBounds = false };
     private readonly ScaleTransform _cardScale = new(1, 1);
-    private readonly List<(Ellipse Dot, double X, double Y, double Duration, long Start)> _sparks = new();
+    private readonly List<(Border Dot, double X, double Y, double Duration, long Start)> _sparks = new();
     private BeatLoop? _beat;
     private Border? _stamp;
     private StackPanel? _pipRow;
@@ -168,12 +176,14 @@ public sealed class LeashGateCard : Grid
         help.HorizontalAlignment = HorizontalAlignment.Left;
         help.VerticalAlignment = VerticalAlignment.Top;
         top.Children.Add(help);
+        // WPF LeashLook.Stamp (LeashLook.cs:333-355): mono 11 bold, padding 6,2, 0.88 opacity, tilted 10 deg.
         var stamp = _stamp = new Border
         {
-            BorderBrush = F.Red, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1, 6, 1),
+            BorderBrush = F.Red, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 2, 6, 2),
+            Opacity = 0.88, IsHitTestVisible = false,
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-            RenderTransform = new RotateTransform(10), Tag = "leash-gate-stamp",
-            Child = F.Label(Loc.Get("leash_gate_stamp"), 12, F.Red, F.Display, FontWeight.Bold),
+            RenderTransformOrigin = RelativePoint.Center, RenderTransform = new RotateTransform(10), Tag = "leash-gate-stamp",
+            Child = F.Label(Loc.Get("leash_gate_stamp"), 11, F.Red, F.Mono, FontWeight.Bold),
         };
         top.Children.Add(stamp);
         var from = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
@@ -196,7 +206,7 @@ public sealed class LeashGateCard : Grid
             var why = Centered(F.Label(Loc.GetF("leash_gate_unplayable", p.From.Name), 13, F.Gold, null, FontWeight.SemiBold), 12);
             why.Tag = "leash-gate-unplayable";
             _body.Children.Add(why);
-            var later = Chunky(Loc.Get("leash_gate_later"), pink: false, null, 14, "leash-gate-later", 14);
+            var later = Chunky(Loc.Get("leash_gate_later"), pink: false, null, 14, "leash-gate-later", 14);   // WPF :178
             later.Click += (_, _) => LaterRequested?.Invoke();
             _body.Children.Add(later);
         }
@@ -212,7 +222,7 @@ public sealed class LeashGateCard : Grid
 
         if (_pardons > 0)
         {
-            var pardon = Chunky(Loc.GetF("leash_gate_pardon", _pardons), pink: false, IconKind.Star, 12.5, "leash-gate-pardon", 8);
+            var pardon = Chunky(Loc.GetF("leash_gate_pardon", _pardons), pink: false, "star", 12.5, "leash-gate-pardon", 8);
             pardon.Click += (_, _) => { if (_p != null) PardonRequested?.Invoke(_p); };
             _body.Children.Add(pardon);
         }
@@ -225,10 +235,10 @@ public sealed class LeashGateCard : Grid
 
         // The two ways out. Always here, never disabled.
         var exits = new UniformGrid { Columns = 2, Margin = new Thickness(0, 14, 0, 0) };
-        var panic = Exit(Loc.Get("leash_gate_panic"), F.Red, IconKind.ErrorCircle, "leash-gate-panic");
+        var panic = Exit(Loc.Get("leash_gate_panic"), F.Red, "panic", "leash-gate-panic");
         panic.Margin = new Thickness(0, 0, 4, 0);
         panic.Click += (_, _) => PanicRequested?.Invoke();
-        var cut = Exit(Loc.Get("leash_cut"), F.Mint, IconKind.Cut, "leash-gate-cut");
+        var cut = Exit(Loc.Get("leash_cut"), F.Mint, "scissors", "leash-gate-cut");
         cut.Margin = new Thickness(4, 0, 0, 0);
         cut.Click += (_, _) => CutRequested?.Invoke();
         exits.Children.Add(panic);
@@ -244,36 +254,52 @@ public sealed class LeashGateCard : Grid
         return t;
     }
 
-    private static StackPanel IconAndText(IconKind? icon, string text, double size, IBrush fg)
+    private static StackPanel IconAndText(string? icon, double iconSize, string text, double size, IBrush fg)
     {
         var sp = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-        if (icon is { } k)
+        if (icon != null)
         {
-            var g = IconGlyph.Of(k, IconVariant.Filled, null, size);
-            (g.Foreground, g.Margin) = (fg, new Thickness(0, 0, 6, 0));
+            var g = Icon(icon, fg, iconSize);
+            (g.Margin, g.VerticalAlignment) = (new Thickness(0, 0, 6, 0), VerticalAlignment.Center);
             sp.Children.Add(g);
         }
         sp.Children.Add(F.Label(text, size, fg, F.Display, FontWeight.SemiBold));
         return sp;
     }
 
-    /// <summary>WPF LeashLook.Chunky: a full-width rounded action (Pink = filled, Ghost = outlined).</summary>
-    private static Button Chunky(string text, bool pink, IconKind? icon, double size, string tag, double top)
+    /// <summary>WPF LeashLook.Chunky (LeashLook.cs:64-101), horizontal: a top-lit gradient (Pink FF8CC6 to FF5FB4 with
+    /// Ink words, Ghost 2E2046 to 261A3C with Muted words), a 33FFFFFF rim, radius 11, padding 8,7, a 15 px drawn icon,
+    /// and for Pink a 12 px glow of the foot colour at 0.35, the presenter's own box shadow (P82).</summary>
+    private static Button Chunky(string text, bool pink, string? icon, double size, string tag, double top)
     {
+        var (hi, lo) = pink ? (Color.FromRgb(0xFF, 0x8C, 0xC6), Color.FromRgb(0xFF, 0x5F, 0xB4)) : (Color.FromRgb(0x2E, 0x20, 0x46), Color.FromRgb(0x26, 0x1A, 0x3C));
         var fg = pink ? Ink : F.Muted;
-        var b = F.Pill(IconAndText(icon, text, size, fg), pink ? F.Pink : Brushes.Transparent, fg, tag, pink ? F.Pink : F.Line2, pink ? F.Pink : null);
+        IBrush body = new ImmutableLinearGradientBrush(new[] { new ImmutableGradientStop(0, hi), new ImmutableGradientStop(1, lo) },
+            startPoint: new RelativePoint(0, 0, RelativeUnit.Relative), endPoint: new RelativePoint(0, 1, RelativeUnit.Relative));
+        var b = F.Pill(IconAndText(icon, 15, text, size, fg), body, fg, tag, Rim, body);
         (b.HorizontalAlignment, b.HorizontalContentAlignment) = (HorizontalAlignment.Stretch, HorizontalAlignment.Center);
-        (b.Padding, b.CornerRadius, b.Margin) = (new Thickness(12, 9, 12, 9), new CornerRadius(12), new Thickness(0, top, 0, 0));
+        (b.Padding, b.CornerRadius, b.Margin) = (new Thickness(8, 7, 8, 7), new CornerRadius(11), new Thickness(0, top, 0, 0));
+        if (pink)
+        {
+            var glow = new BoxShadows(new BoxShadow { Blur = 12, Color = Color.FromArgb(0x59, lo.R, lo.G, lo.B) });
+            b.Styles.Add(new Style(x => x.OfType<Button>().Template().OfType<ContentPresenter>().Name("PART_ContentPresenter"))
+            { Setters = { new Setter(ContentPresenter.BoxShadowProperty, glow) } });
+        }
         return b;
     }
 
-    private static Button Exit(string text, IBrush accent, IconKind icon, string tag)
+    /// <summary>WPF LeashGateCard.Exit (:223-233): a 14 px drawn icon, 13 Display SemiBold words, 2E2046 ground.</summary>
+    private static Button Exit(string text, IBrush accent, string icon, string tag)
     {
-        var b = F.Pill(IconAndText(icon, text, 13, accent), new SolidColorBrush(Color.FromRgb(0x2E, 0x20, 0x46)), accent, tag, F.Line2);
+        var b = F.Pill(IconAndText(icon, 14, text, 13, accent), ExitGround, accent, tag, F.Line2);
         (b.HorizontalAlignment, b.HorizontalContentAlignment) = (HorizontalAlignment.Stretch, HorizontalAlignment.Center);
         (b.Padding, b.CornerRadius) = (new Thickness(8, 7, 8, 7), new CornerRadius(10));
         return b;
     }
+
+    /// <summary>WPF LeashLook.Icon (:207-227): the drawn icon in a 24 box, scaled to <paramref name="size"/>; one
+    /// table for every leash card (<see cref="LeashLook.Icon"/>).</summary>
+    internal static Control Icon(string name, IBrush brush, double size) => LeashLook.Icon(name, brush, size);
 
     private Control ProgressView(Punishment p)
     {
@@ -288,26 +314,25 @@ public sealed class LeashGateCard : Grid
                 var pip = new Border
                 {
                     Width = w, Height = w * 1.3, CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(2),
-                    BorderBrush = done ? F.Pink : new SolidColorBrush(Color.FromRgb(0x4A, 0x35, 0x61)),
+                    BorderBrush = done ? F.Pink : PipIdle,
                     Background = done ? F.Pink : Brushes.Transparent, Margin = new Thickness(3, 0, 3, 0),
                     Tag = done ? "leash-pip-done" : "leash-pip",
                 };
-                if (done)
-                {
-                    var lockIcon = IconGlyph.Of(IconKind.LockClosed, IconVariant.Filled, null, w * 0.5);
-                    (lockIcon.Foreground, lockIcon.HorizontalAlignment) = (Ink, HorizontalAlignment.Center);
-                    pip.Child = lockIcon;
-                }
+                // WPF :250: the drawn lock in Ink, stretched to the pip inside a 5 px margin.
+                if (done) pip.Child = new Viewbox { Margin = new Thickness(5), Child = Icon("lock", Ink, 16) };
                 row.Children.Add(pip);
             }
             return row;
         }
         var track = new Grid { Height = 12, Margin = new Thickness(10, 16, 10, 0), Tag = "leash-gate-bar" };
-        track.Children.Add(new Border { CornerRadius = new CornerRadius(6), Background = new SolidColorBrush(Color.FromRgb(0x2A, 0x1C, 0x40)) });
+        track.Children.Add(new Border { CornerRadius = new CornerRadius(6), Background = BarTrack });
         double frac = _total > 0 ? Math.Clamp(_done / (double)_total, 0, 1) : 0;
+        // WPF :269-273 sizes the fill 356 * frac in a 336 track (it overflows past 94%): the track's own width here.
+        // Its Glow(Pink, 10, 0.6) is the fill's box shadow (P82).
         track.Children.Add(new Border
         {
-            CornerRadius = new CornerRadius(6), HorizontalAlignment = HorizontalAlignment.Left, Width = 336 * frac,
+            CornerRadius = new CornerRadius(6), HorizontalAlignment = HorizontalAlignment.Left, Width = 336 * frac, Tag = "leash-gate-bar-fill",
+            BoxShadow = new BoxShadows(new BoxShadow { Blur = 10, Color = Color.FromArgb(0x99, 0xFF, 0x5F, 0xB4) }),
             Background = new LinearGradientBrush
             {
                 StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
@@ -382,8 +407,11 @@ public sealed class LeashGateCard : Grid
         {
             double size = 3 + rng.NextDouble() * 4, angle = rng.NextDouble() * Math.PI * 2;
             double distance = (24 + rng.NextDouble() * 60) * _amount;
-            var dot = new Ellipse { Width = size, Height = size, Fill = i % 2 == 0 ? F.Pink : F.Gold,
-                IsHitTestVisible = false, RenderTransform = new TranslateTransform() };
+            // WPF LeashFx.Sparks (LeashFx.cs:169): a round dot with Glow(colour, 6, 0.9), a box shadow here (P82).
+            var colour = i % 2 == 0 ? Color.FromRgb(0xFF, 0x5F, 0xB4) : Color.FromRgb(0xFF, 0xCF, 0x6B);
+            var dot = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Background = i % 2 == 0 ? F.Pink : F.Gold,
+                BoxShadow = new BoxShadows(new BoxShadow { Blur = 6, Color = Color.FromArgb(0xE6, colour.R, colour.G, colour.B) }),
+                IsHitTestVisible = false, RenderTransform = new TranslateTransform(), Tag = "leash-gate-spark" };
             Canvas.SetLeft(dot, c.X - size / 2); Canvas.SetTop(dot, c.Y - size / 2);
             _fx.Children.Add(dot);
             _sparks.Add((dot, Math.Cos(angle) * distance, Math.Sin(angle) * distance + 10,
@@ -391,12 +419,12 @@ public sealed class LeashGateCard : Grid
         }
     }
 
-    private static IconKind PunishIcon(PunishKind k) => k switch
+    private static string PunishIcon(PunishKind k) => k switch
     {
-        PunishKind.Lines => IconKind.LockClosed,
-        PunishKind.Pink => IconKind.Eye,
-        PunishKind.Bubbles => IconKind.BubbleMultiple,
-        PunishKind.Video => IconKind.Play,
-        _ => IconKind.Clock,
+        PunishKind.Lines => "lock",
+        PunishKind.Pink => "eye",
+        PunishKind.Bubbles => "bubble",
+        PunishKind.Video => "play",
+        _ => "clock",
     };
 }

@@ -233,7 +233,9 @@ public sealed class WindowDropTests
     {
         private readonly string _dir = Directory.CreateTempSubdirectory("ccp-drop-wave-").FullName;
         private readonly Func<string, AudioWaveformResult>? _decoder = AudioWaveformCache.Decoder;
-        public WaveformFixture() => AudioWaveformCache.Decoder = _ => new AudioWaveformResult { Peaks = new[] { 0.5f }, DurationSeconds = 95 };
+        // A decoded track has thousands of peaks, one bar per pixel, so a press on the drawn waveform lands on a bar (the
+        // canvas takes no press on its empty pane, WPF EnhancementPlayerWindow.xaml:474-475, lane q11 6fcd527a9e).
+        public WaveformFixture() => AudioWaveformCache.Decoder = _ => new AudioWaveformResult { Peaks = Enumerable.Repeat(0.5f, 4000).ToArray(), DurationSeconds = 95 };
         public string File(string name) { var path = Path.Combine(_dir, name); System.IO.File.WriteAllBytes(path, new byte[16]); return path; }
         public void Dispose() { AudioWaveformCache.Decoder = _decoder; Directory.Delete(_dir, true); }
     }
@@ -274,23 +276,26 @@ public sealed class WindowDropTests
             first.PositionSeconds = 12;
             await WaitFor(() => player.FindControl<TextBlock>("TxtCurrent")!.Text == "0:12" ? player : null);
             var canvas = player.FindControl<Canvas>("WaveformCanvas")!;
-            var point = canvas.TranslatePoint(new Point(canvas.Bounds.Width / 2, 2), player)!.Value;
+            await WaitFor(() => player.FindControl<global::Avalonia.Controls.Shapes.Path>("WaveformPath")!.Data != null ? player : null);
+            var point = canvas.TranslatePoint(new Point(canvas.Bounds.Width / 2, canvas.Bounds.Height / 2), player)!.Value;   // on the drawn bars
             player.MouseDown(point, MouseButton.Left); player.MouseUp(point, MouseButton.Left);
             Assert.InRange(first.PositionSeconds, 40, 55);
             first.End();
-            await WaitFor(() => first.Disposed ? player : null);
-            Assert.False(first.Subscribed);
-            Assert.Equal(Loc.Get("deeper_player_status_ended"), player.FindControl<TextBlock>("TxtStatus")!.Text);
+            // WPF HandlePlayerEnded (EnhancementPlayerWindow.xaml.cs:1223-1228): the clip stays loaded at its end and
+            // reads "ended"; a Play replays the same clip, and only Stop or a close lets it go.
+            await WaitFor(() => player.FindControl<TextBlock>("TxtStatus")!.Text == Loc.Get("deeper_player_status_ended") ? player : null);
+            Assert.False(first.Disposed);
+            int plays = first.Plays;
+            Click(player, "BtnPlayPause");
+            Assert.True(first.Playing); Assert.Equal(plays + 1, first.Plays);
+            Click(player, "BtnStop");
+            Assert.True(first.Disposed); Assert.False(first.Playing); Assert.False(first.Subscribed);
             Click(player, "BtnPlayPause");
             await WaitFor(() => opened.Count > 1 && opened[1].Playing ? opened[1] : null);
             Assert.True(opened[1].Playing); Assert.Equal(0, opened[1].PositionSeconds);
-            Click(player, "BtnStop");
-            Assert.True(opened[1].Disposed); Assert.False(opened[1].Playing);
-            Click(player, "BtnPlayPause");
-            await WaitFor(() => opened.Count > 2 && opened[2].Playing ? opened[2] : null);
             player.Close();
-            Assert.True(opened[2].Disposed); Assert.False(opened[2].Playing);
-            Assert.False(opened[2].Subscribed);
+            Assert.True(opened[1].Disposed); Assert.False(opened[1].Playing);
+            Assert.False(opened[1].Subscribed);
         }
         finally { DeeperLocalAudio.Open = original; }
     });
@@ -494,6 +499,28 @@ public sealed class WindowDropTests
         Assert.False(shell.Named<Border>("GlobalDropOverlay")!.IsVisible);
         Drop(shell, txt);
         await WaitFor(() => Toast(shell, Loc.Get("drop_not_recognised")));
+    });
+
+    // Lane j7 (wave H): WPF 7.4.5's session drop box became the catalogue chip (352e0f9f15) and its
+    // SessionDropZone_Drop (SessionIO.cs:1963, msg_only_session_json_files_allowed) has no caller, so a
+    // stray file dropped on the Presets tab, chip included, goes through Window_Drop's one door.
+    [Fact]
+    public Task AStrayFileOnThePresetsChipTakesTheWindowsDoorAsWpf() => Run(async (shell, root, _) =>
+    {
+        shell.ShowTab("presets");
+        Dispatcher.UIThread.RunJobs(); shell.CompleteTabTransition(); shell.UpdateLayout();
+        var tab = shell.Named<ConditioningControlPanel.Avalonia.Views.Tabs.PresetsTabView>("PresetsTab")!;
+        var chip = tab.FindControl<Border>("SessionDropZone")!;
+        var at = chip.TranslatePoint(new Point(chip.Bounds.Width / 2, chip.Bounds.Height / 2), shell)!.Value;
+        var txt = Path.Combine(root, "notes.txt");
+        File.WriteAllText(txt, "hello");
+        var file = shell.StorageProvider.TryGetFileFromPathAsync(txt).GetAwaiter().GetResult()!;
+        var data = new DataTransfer();
+        data.Add(DataTransferItem.CreateFile(file));
+        shell.DragDrop(at, RawDragEventType.DragEnter, data, DragDropEffects.Copy, RawInputModifiers.None);
+        shell.DragDrop(at, RawDragEventType.Drop, data, DragDropEffects.Copy, RawInputModifiers.None);
+        await WaitFor(() => Toast(shell, Loc.Get("drop_not_recognised")));
+        Assert.NotEqual(Loc.Get("msg_only_session_json_files_allowed"), tab.FindControl<TextBlock>("DropZoneStatus")!.Text);
     });
 
     // WPF MainWindow.SessionIO.cs:1090-1092, 1451-1458: the native browser yields to the drop overlay.

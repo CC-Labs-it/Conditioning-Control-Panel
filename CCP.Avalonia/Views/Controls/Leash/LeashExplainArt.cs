@@ -16,7 +16,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Leash;
 internal sealed class LeashExplainArt
 {
     public const double W = 120, H = 80;
-    private static readonly IBrush Ink = new SolidColorBrush(Color.FromRgb(0x0E, 0x3A, 0x2E)), EyeFill = new SolidColorBrush(Color.FromArgb(0x22, 0xB9, 0x9C, 0xFF));
+    // Immutable: a shared static brush must not belong to the thread that first touched the class.
+    private static readonly IBrush Ink = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(0x0E, 0x3A, 0x2E)), EyeFill = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromArgb(0x22, 0xB9, 0x9C, 0xFF));
     private readonly Border[] _panels = new Border[4];
     private readonly TranslateTransform[] _rise = new TranslateTransform[4];
     private readonly ScaleTransform[] _bars = new ScaleTransform[3];
@@ -114,6 +115,22 @@ internal sealed class LeashExplainArt
         c.Children.Add(new Canvas { Width = W, Height = H, Tag = "leash-blade-a", RenderTransformOrigin = pivot, RenderTransform = _bladeA, Children = { PathOf("M58,37 L97,29 L95,33 L60,40 Z", Ink, 1, F.Mint), PathOf("M59,37 L45,46", F.Mint, 3.2), Dot(39, 50, 7, null, F.Mint, 3) } });
         c.Children.Add(Dot(60, 36, 2.4, Ink));
         for (var i = 0; i < _bits.Length; i++) { _bits[i] = new Ellipse { Width = 3.5, Height = 3.5, Fill = i % 3 == 0 ? F.Mint : F.Gold, IsVisible = false, Tag = "leash-explain-burst" }; c.Children.Add(_bits[i]); }
+        return c;
+    }
+    // WPF LeashExplainArt.cs:174-191: the bullet glyphs, small drawn copies of panels 3 (eye) and 4 (scissors).
+    internal static Control EyeGlyph()
+    {
+        var c = new Canvas { Width = 18, Height = 12, Tag = "leash-explain-glyph:eye" };
+        c.Children.Add(PathOf("M1,6 Q9,-1 17,6 Q9,13 1,6 Z", F.Lilac, 1.5));
+        c.Children.Add(Dot(9, 6, 2.6, F.Lilac));
+        return c;
+    }
+    internal static Control ScissorsGlyph()
+    {
+        var c = new Canvas { Width = 18, Height = 14, Tag = "leash-explain-glyph:scissors" };
+        c.Children.Add(PathOf("M8,7 L17,3 M8,7 L17,11", F.Mint, 1.8));
+        c.Children.Add(Dot(4, 3.5, 2.6, null, F.Mint, 1.5));
+        c.Children.Add(Dot(4, 10.5, 2.6, null, F.Mint, 1.5));
         return c;
     }
     private static Canvas NewCanvas(string tag) => new() { Width = W, Height = H, Tag = "leash-explain-art:" + tag, ClipToBounds = false };

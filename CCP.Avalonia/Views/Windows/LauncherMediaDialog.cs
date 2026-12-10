@@ -74,15 +74,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Styles.Add(ChipState(":pointerover", Res("ElevatedSurfaceBrush"), null));
             Styles.Add(ChipState(":checked", ChipOn, ChipOnRim));
             // Done and the link keep their paint under the pointer (Fluent repaints the part on hover
-            // and press); WPF fades Done to 0.92 and underlines the link.
+            // and press); WPF fades Done to 0.92 and underlines the link, which brightens to TextLightBrush.
             foreach (var state in new[] { ":pointerover", ":pressed" })
             {
                 Styles.Add(ButtonPart("mediaDone", state, Res("AccentGradientBrush"), Brushes.White));
-                Styles.Add(ButtonPart("mediaLink", state, Brushes.Transparent, copy));
+                Styles.Add(ButtonPart("mediaLink", state, Brushes.Transparent, Res("TextLightBrush")));   // WPF xaml :162-165: hover brightens
             }
             Styles.Add(new Style(x => x.OfType<Button>().Class("mediaDone").Class(":pointerover")) { Setters = { new Setter(OpacityProperty, 0.92) } });
             Styles.Add(new Style(x => x.OfType<Button>().Class("mediaLink").Class(":pointerover").Child().OfType<TextBlock>())
-                { Setters = { new Setter(TextBlock.TextDecorationsProperty, TextDecorations.Underline) } });
+                { Setters = { new Setter(TextBlock.TextDecorationsProperty, TextDecorations.Underline), new Setter(TextBlock.ForegroundProperty, Res("TextLightBrush")) } });
 
             TextBlock Copy(string key, double size = 14, double top = 0) => new()
                 { Text = Loc.Get(key), Foreground = copy, FontSize = size, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, top, 0, 0) };
@@ -396,7 +396,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 var (title, message) = Tabs.AssetsTabView.RemoteMediaConsentText();
                 bool yes = ConsentOverride != null
                     ? await ConsentOverride(title, message)
-                    : await Dialogs.MessageDialog.ConfirmAsync(this, title, message, okText: Loc.Get("label_yes"));
+                    : await Dialogs.MessageDialog.AskConsentAsync(this, title, message, Dialogs.MessageIcon.Question);   // WPF :279-282 YesNo + Question; No is the default here
                 if (!yes) return false;
                 s.RemoteMediaConsented = true;
                 CoreSettings.Save();

@@ -34,6 +34,8 @@ public sealed class ChaosBackdropTests
             {
                 settings.NarrativeModeEnabled = true;
                 settings.BackdropEnabled = true;
+                ChaosRunHost.StoryModeEnabled = true;   // WPF 7.4.5 ships Story off: only a Story run shows the plate
+                ChaosRunHost.SelectedPlayMode = ChaosPlayMode.Story;
                 ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false, PlayMode = ChaosPlayMode.Story });
                 ChaosRunHost.Overlay!.FinishCountdown();
                 ChaosRunHost.StopTimerForTests();
@@ -64,6 +66,8 @@ public sealed class ChaosBackdropTests
                 ChaosRunHost.ForceShutdown();
                 settings.NarrativeModeEnabled = narrative;
                 settings.BackdropEnabled = backdrop;
+                ChaosRunHost.StoryModeEnabled = false;
+                ChaosRunHost.SelectedPlayMode = ChaosPlayMode.FreeDesktop;
             }
             return Task.CompletedTask;
         });

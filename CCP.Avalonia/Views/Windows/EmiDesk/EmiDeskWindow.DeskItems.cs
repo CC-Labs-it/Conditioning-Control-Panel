@@ -13,6 +13,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
 public partial class EmiDeskWindow
 {
     private static readonly HttpClient EquipHttp = new() { Timeout = TimeSpan.FromSeconds(10) };
+    /// <summary>The equip transport (tests swap it).</summary>
+    internal static Func<HttpClient> DeskEquipHttp { get; set; } = () => EquipHttp;
+    /// <summary>The equip server (tests swap it; null = no server, the pick stays local and owed).</summary>
+    internal static Func<string?> DeskEquipBaseUrl { get; set; } = () => FriendsHead.BaseUrl(Environment.GetEnvironmentVariable("CCP_USERDATA_DIR"),
+        Environment.GetEnvironmentVariable(V2PurchaseHead.EnvVar));
+    private static DeskEquipmentSync? _closedEquip;
+    /// <summary>The last counter Wear PUT sent with the desk closed (tests).</summary>
+    internal static System.Threading.Tasks.Task ClosedDeskWearPut { get; private set; } = System.Threading.Tasks.Task.CompletedTask;
+    private static DeskEquipmentSync NewDeskEquip(string url) => new(DeskEquipHttp(), () => CoreSettings.Current, () => CoreSettings.Save(),
+        FriendsHead.Identity, DeskGrants, a => Dispatcher.UIThread.Post(a), url);
+    /// <summary>WPF DeskEquipSync is static: the counter's Wear with the desk closed still saves and PUTs at once. This is
+    /// the desk-less writer for that case (stopped by panic with the desk's own).</summary>
+    private static DeskEquipmentSync? ClosedDeskEquip()
+    {
+        if (_closedEquip != null) return _closedEquip;
+        return DeskEquipBaseUrl() is { } url ? _closedEquip = NewDeskEquip(url) : null;
+    }
+    /// <summary>Panic and shutdown: the desk-less writer drops what it has in flight too (stricter than WPF, as the desk's own).</summary>
+    internal static void StopClosedDeskEquipment() => _closedEquip?.Stop();
+    /// <summary>Tests: forget the desk-less writer so the next Wear builds one on the swapped transport.</summary>
+    internal static void ResetClosedDeskEquipment() { _closedEquip?.Dispose(); _closedEquip = null; }
     private DeskEquipmentSync? _equip;
     private readonly Dictionary<string, Bitmap> _deskFrames = new();
     private readonly HashSet<string> _deskBroken = new();
@@ -23,12 +44,9 @@ public partial class EmiDeskWindow
     private static event Action? DeskItemWorn;
     private void HookDeskItems()
     {
-        var url = FriendsHead.BaseUrl(Environment.GetEnvironmentVariable("CCP_USERDATA_DIR"),
-            Environment.GetEnvironmentVariable(V2PurchaseHead.EnvVar));
-        if (url != null)
+        if (DeskEquipBaseUrl() is { } url)
         {
-            _equip = new(EquipHttp, () => CoreSettings.Current, () => CoreSettings.Save(), FriendsHead.Identity,
-                DeskGrants, a => Dispatcher.UIThread.Post(a), url);
+            _equip = NewDeskEquip(url);
             _equip.Adopted += RefreshDeskItems;
         }
         PrizeOwnership.DeskGrantsChanged += OnDeskGrantsChanged;
@@ -42,11 +60,19 @@ public partial class EmiDeskWindow
         PaintDeskItems();
         if (_equip != null) _ = _equip.PullOnceAsync();
     }
-    private static readonly EmiOutfitLocker OutfitLocker = new();
     internal void StartDeskEquipment()
     {
-        SetOutfit(OutfitLocker.Read(System.IO.Path.Combine(CorePaths.UserData, "arcademy_meta.json")));
+        // WPF EmiDeskService.cs:319 RefreshOutfit on every way in: the live Arcademy store first, the save otherwise.
+        SetOutfit(Games.GameWindow.ArcademyEquippedEmiOutfit());
         _equip?.Resume(); RefreshDeskItems();
+    }
+
+    /// <summary>WPF EmiDeskWindow.RefreshOutfit (xaml.cs:923): re-dress from what the Locker armed, on the UI thread.</summary>
+    public void RefreshOutfit()
+    {
+        if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(RefreshOutfit); return; }
+        try { SetOutfit(Games.GameWindow.ArcademyEquippedEmiOutfit()); RefreshDeskItems(); }
+        catch (Exception ex) { Serilog.Log.Debug(ex, "[EmiDesk] RefreshOutfit failed"); }
     }
     internal void StopDeskEquipment() => _equip?.Stop();
     internal void PickDeskItem(string slot, string? id)
@@ -68,6 +94,8 @@ public partial class EmiDeskWindow
         if ((item.Slot == DeskEquipment.HatSlot ? clean.Hat : clean.Toy) != item.Id) return false;
         if (EmiDeskService.Instance.Window is { _closingForGood: false } live)
             live.PickDeskItem(item.Slot, item.Id);
+        else if (ClosedDeskEquip() is { } sync)
+            ClosedDeskWearPut = sync.SaveAsync(next);   // WPF DeskEquipSync.WearFromCounter (:93): saved and PUT at once
         else
             SaveDeskLookLocal(clean);
         try { DeskItemWorn?.Invoke(); } catch (Exception ex) { Serilog.Log.Debug("EmiDesk: wear repaint failed: {E}", ex.Message); }

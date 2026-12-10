@@ -11,6 +11,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Views.Controls;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Localization;
@@ -51,7 +52,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             Ready = () =>
             {
                 IsReady = true;
-                try { Web.Focus(); } catch (Exception ex) { Log.Debug("PrizeCounter: focus: {E}", ex.Message); }
+                try { Web.FocusPage(); } catch (Exception ex) { Log.Debug("PrizeCounter: focus: {E}", ex.Message); }
             },
         };
 
@@ -59,16 +60,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal static GameWindow? LaunchPrizeCounter(string from = "wallet", string? tab = null, Action<string>? onClosed = null)
         {
             tab = PrizeCounterRules.CounterTab(tab);
-            // WPF Launch: a wallet door slides the 2D sheet down inside its own window (PrizeSheetHost); its second
-            // press closes it; one counter at a time. Game doors keep this window on this head (no game sheet yet).
-            var want = CounterSheetRules.PickSurface(from, onClosed != null, force3D: true);   // force3D: no game sheet here, game doors get the window
-            if (want == CounterSheetRules.Surface.DoorSheet && PrizeSheetHost.IsOpen)
+            // WPF Launch: a wallet door slides the 2D sheet down inside its own window, a game door inside the game's own
+            // window (GameCounterSheet); a wallet's second press closes it; one counter at a time.
+            var want = CounterSheetRules.PickSurface(from, onClosed != null, CounterForce3D());
+            if (want == CounterSheetRules.Surface.DoorSheet && PrizeSheetHost.OpenSurface == CounterSheetRules.Surface.DoorSheet)
             {
-                if (PrizeSheetHost.TryLaunch(from, tab, onClosed)) return null;
+                if (PrizeSheetHost.TryLaunch(from, tab, onClosed)) return null;   // the second press
             }
-            else if (PrizeSheetHost.IsOpen) PrizeSheetHost.CloseFor(PrizeCounterRules.CloseBack);
             var w = OpenCounterWindow();
-            if (w == null && want == CounterSheetRules.Surface.DoorSheet && PrizeSheetHost.TryLaunch(from, tab, onClosed)) return null;
+            // WPF :336: a modal over the door, no counter open: the sheet would open under it, the chip only nudges.
+            if (want == CounterSheetRules.Surface.DoorSheet && w == null && !PrizeSheetHost.IsOpen && PrizeSheetHost.NudgeIfBusy(from)) return null;
+            var game = want == CounterSheetRules.Surface.GameSheet ? GameSheetFor(from) : null;
+            if (want == CounterSheetRules.Surface.GameSheet && game == null) want = CounterSheetRules.Surface.Window;
+            var open = w != null ? CounterSheetRules.Surface.Window : PrizeSheetHost.OpenSurface;
+            if (CounterSheetRules.ClosesOpenFirst(open, want, game != null && ReferenceEquals(game, PrizeSheetHost.OpenGame)))
+            {
+                if (PrizeSheetHost.IsOpen) PrizeSheetHost.CloseFor(PrizeCounterRules.CloseBack);
+                if (w != null) { w.CloseFor(PrizeCounterRules.CloseBack); w = null; }
+            }
+            if (PrizeSheetHost.IsOpen)
+            {
+                // The same game's sheet asked again: another tab reloads it, any ask brings it forward (WPF :327-335).
+                PrizeSheetHost.Reopen(from, tab, onClosed);
+                return null;
+            }
             if (w != null)
             {
                 w.Counter.AddOnClosed(onClosed);
@@ -77,17 +92,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     (w.Counter.Tab, w.Counter.From) = (tab, string.IsNullOrWhiteSpace(from) ? w.Counter.From : from);   // WPF :320
                     w.ReloadCounter(w.Counter.Opener);
                 }
-                w.Activate(); return w;
+                ActivateAndFocusWeb(w, w.Web);   // WPF :350 _host?.FocusWeb()
+                return w;
             }
+            CounterWornItem = null;   // WPF WornItem: cleared at every launch
+            // The sheet slides down inside the door window; with no door on screen, or no room under its bar, the window opens.
+            if (want == CounterSheetRules.Surface.DoorSheet && PrizeSheetHost.TryLaunch(from, tab, onClosed)) return null;
+            if (game != null && PrizeSheetHost.TryLaunchOverGame(game, string.IsNullOrWhiteSpace(from) ? "wallet" : from, tab, onClosed)) return null;
+            if (game != null) Log.Warning("PrizeCounter: no sheet over {From}, the counter window opens", from);
             try
             {
-                CounterWornItem = null;   // WPF WornItem: cleared at every launch
                 w = new GameWindow(Games[PrizeCounterId]);
                 (w.Counter.From, w.Counter.Tab) = (string.IsNullOrWhiteSpace(from) ? "wallet" : from, tab);
                 w.Counter.AddOnClosed(onClosed);
                 w.Load(Server()); w.CenterDefaultFrame(onMain: true); w.Show();
                 // WPF PrizeCounterHostService.cs:412 OwnedByMainWindow.
                 if (Windows.MainShellWindow.Current is { } shell) w.AttachEligibleGameOwner(shell);
+                // WPF :399 _host.FocusWeb() after Show: the shelf takes the keyboard before the first click.
+                var opened = w;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    try { if (!opened._closing) ActivateAndFocusWeb(opened, opened.Web); }
+                    catch (Exception ex) { Log.Debug("PrizeCounter: focus: {E}", ex.Message); }
+                }, DispatcherPriority.Loaded);
                 return w;
             }
             catch (Exception ex)
@@ -97,6 +124,66 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 PrizeCounterRules.NotifyOpeners(onClosed == null ? Array.Empty<Action<string>>() : new[] { onClosed }, PrizeCounterRules.CloseFailed);
                 return null;
             }
+        }
+
+        /// <summary>WPF Force3D: the old counter window for the game doors, DEBUG <c>CCP_COUNTER_3D=1</c> only. Release builds
+        /// always open the sheet (the window stays as the fallback when a game window cannot carry one).</summary>
+        internal static bool CounterForce3D()
+        {
+#if DEBUG
+            return Environment.GetEnvironmentVariable("CCP_COUNTER_3D") == "1";
+#else
+            return false;
+#endif
+        }
+
+        /// <summary>WPF GameHostOf: a game door's own window and its game's web view, by door (settable for tests). Null = that
+        /// game is not up in a window this head can hang a sheet in (the Linux race shell is its own process).</summary>
+        internal static Func<string?, (Window? Window, WebHost? Web)> CounterGameHostOf { get; set; } = from => from switch
+        {
+            "backroom" => CounterGameHost(BackRoomId),
+            "glassroad" => CounterGameHost(GlassroadId),
+            "piecebypiece" => CounterGameHost(PbpId),
+            "rain-wardrobe" => Platform.RainWardrobeHost.Active is { } rain ? (rain.Window, rain.Web) : (null, null),
+            _ => (null, null),
+        };
+
+        private static (Window?, WebHost?) CounterGameHost(string id)
+        {
+            GameWindow? g;
+            lock (Open) g = Open.Find(x => x.Spec.Id == id && !x._closing);
+            return g == null || g.RaceShell != null ? (null, null) : (g, g.Web);
+        }
+
+        /// <summary>WPF GameSheetFor: the sheet inside this game door's window, or null (the counter window opens instead).</summary>
+        private static GameCounterSheet? GameSheetFor(string? from)
+        {
+            try
+            {
+                var (window, web) = CounterGameHostOf(from);
+                // The game's view must be the window's own, on screen (a race card or a loading frame has no page to still).
+                if (window == null || web == null || !ReferenceEquals(TopLevel.GetTopLevel(web), window)) return null;
+                return GameCounterSheet.For(window, web, from!);
+            }
+            catch (Exception ex) { Log.Warning("PrizeCounter: game sheet lookup failed: {E}", ex.Message); return null; }
+        }
+
+        /// <summary>WPF BringForward: raise the open counter (the sheet's page or the window) over the game it was opened from.</summary>
+        internal static void BringCounterForward()
+        {
+            if (PrizeSheetHost.IsOpen) { PrizeSheetHost.BringForward(); return; }
+            try { OpenCounterWindow()?.Activate(); } catch (Exception ex) { Log.Debug("PrizeCounter: forward: {E}", ex.Message); }
+        }
+
+        /// <summary>WPF LaunchOn (:320): a Studio look row's door, the counter opens (from the panel's wallet door) on
+        /// <paramref name="itemId"/>. An open counter closes first, so the item always lands in a fresh open.</summary>
+        internal static void LaunchPrizeCounterOn(string itemId)
+        {
+            if (string.IsNullOrWhiteSpace(itemId)) return;
+            if (PrizeSheetHost.IsOpen) PrizeSheetHost.CloseFor(PrizeCounterRules.CloseBack);
+            OpenCounterWindow()?.CloseFor(PrizeCounterRules.CloseBack);
+            PrizeCounterSession.Pick = itemId.Trim();
+            LaunchPrizeCounter("wallet");
         }
 
         /// <summary>WPF App.OnExit (:6433) CloseFor(CloseAppExit).</summary>
@@ -185,9 +272,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 {
                     var rack = ShownPlaces.RackKey(place);
                     if (rack != null) panel.OpenStudioModule(rack);
-                    else panel.ShowTab(ShownPlaces.ProfileTab);
+                    else { panel.ShowTab(ShownPlaces.ProfileTab); panel.PulseOwnAvatarSoon(); }
                 }
-                if (Windows.MainShellWindow.Current is { } panel)
+                if (Windows.MainShellWindow.Current is { PlatformImpl: not null } panel)
                 {
                     // WPF PrizeCounterHostService.GoTo: straight there only when the panel is up and the launcher is not.
                     var launcher = Windows.LauncherWindow.Instance;

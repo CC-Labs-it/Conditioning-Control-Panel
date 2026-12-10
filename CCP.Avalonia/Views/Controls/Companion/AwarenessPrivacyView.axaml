@@ -22,8 +22,8 @@
        ToolTipService.ShowOnDisabled     ->  ToolTip.ShowOnDisabled
        {loc:Str key}                     ->  {loc:Str key}  (the Avalonia twin in
                                              CCP.Avalonia/Localization/StrExtension.cs)
-       CmpCursorBlinkStoryboard          ->  a DispatcherTimer in code-behind (not ported, see the
-                                             theme header)
+       CmpCursorBlinkStoryboard          ->  a 600 ms DispatcherTimer toggle in code-behind (no keyed
+                                             Animation resource on Avalonia, see the theme header)
        CmpShimmerSweepStoryboard         ->  a DoubleTransition on the TranslateTransform, same as
                                              MakeHerYoursView
        x:Name on TranslateTransform      ->  dropped; reached through the TransformGroup
@@ -37,6 +37,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:local="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls.Companion"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              mc:Ignorable="d"
              d:DesignWidth="430" d:DesignHeight="620">
@@ -240,7 +241,7 @@
                         IsVisible="{Binding !IsDormant}">
                     <TextBlock Text="{loc:Str companion_tag_live}" Theme="{StaticResource CmpTrainTagLiveTextStyle}"/>
                 </Border>
-                <Border Grid.Column="2" Theme="{StaticResource CmpTrainTagStyle}"
+                <Border x:Name="PreviewTrainTag" Grid.Column="2" Theme="{StaticResource CmpTrainTagStyle}"
                         IsVisible="{Binding IsDormant}">
                     <TextBlock Text="{loc:Str companion_tag_train2}" Theme="{StaticResource CmpTrainTagTextStyle}"/>
                 </Border>
@@ -278,7 +279,7 @@
                  everything", pressed it, and was handed an app-picking dialog that made no sense
                  against that reading. The caption names the axis, the stop labels name their own
                  content, and DialHint carries the consequence of whichever one is selected. -->
-            <TextBlock Text="{loc:Str companion_awareness_dial_head}" Theme="{StaticResource CmpFaintTextStyle}"
+            <rows:RowLabel Text="{loc:Str companion_awareness_dial_head}" Emblem="Safe"
                        Margin="2,13,0,5"/>
             <Border Theme="{StaticResource CmpSegmentStripStyle}" Margin="0,0,0,6">
                 <Grid>
@@ -476,7 +477,7 @@
                     </StackPanel>
 
                     <!-- retention: two stops, because a slider implies a precision nobody wants here -->
-                    <TextBlock Text="{Binding RetentionLabel}" Theme="{StaticResource CmpFaintTextStyle}"
+                    <rows:RowLabel Text="{Binding RetentionLabel}" Emblem="Long"
                                Margin="0,0,0,4"/>
                     <Border Theme="{StaticResource CmpSegmentStripStyle}" HorizontalAlignment="Left"
                             Margin="0,0,0,9">

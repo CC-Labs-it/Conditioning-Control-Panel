@@ -41,6 +41,19 @@ public sealed class NotificationServiceTests
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(new[] { "first", "second", "third" }, host.Children.Select(Message));
             Assert.Equal(Color.Parse("#FFB347"), ((SolidColorBrush)((Border)host.Children[1]).BorderBrush!).Color);
+            // WPF DropShadowEffect { BlurRadius 16, ShadowDepth 2, Opacity 0.4 } at the default Direction 315:
+            // the shadow falls down and to the right, never straight down.
+            var shadow = ((Border)host.Children[1]).BoxShadow[0];
+            Assert.Equal((1.41, 1.41, 16.0), (shadow.OffsetX, shadow.OffsetY, shadow.Blur));
+            Assert.Equal(Color.Parse("#66000000"), shadow.Color);
+            if (Environment.GetEnvironmentVariable("CCP_Y13_PROOF") is { Length: > 0 } proof)
+            {
+                await Task.Delay(250);   // the 180 ms fade-in
+                Dispatcher.UIThread.RunJobs();
+                System.IO.Directory.CreateDirectory(proof);
+                using var frame = window.CaptureRenderedFrame()!;
+                frame.Save(System.IO.Path.Combine(proof, "toasts.png"));
+            }
 
             // Expiry: 150 ms display + 220 ms fade-out removes the first toast only.
             await Task.Delay(600);

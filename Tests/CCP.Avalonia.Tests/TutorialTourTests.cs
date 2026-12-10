@@ -117,10 +117,29 @@ public sealed class TutorialTourTests : IDisposable
             {
                 Assert.False(string.IsNullOrWhiteSpace(s.Title), $"{group.Key}/{s.Id} title");
                 Assert.False(string.IsNullOrWhiteSpace(s.Description), $"{group.Key}/{s.Id} body");
-                Assert.DoesNotContain('—', s.Title + s.Description);
-                Assert.DoesNotContain('–', s.Title + s.Description);
             }
         }
+    }
+
+    /// <summary>Audit c32 item 5: the English a player reads on every card is WPF 7.4.5's, character for character
+    /// (its exclamation marks, em and en dashes included; no decisions row records a punctuation change). Every
+    /// Title, Description, follow-up button and advance value literal, in file order, against WPF's.</summary>
+    [Fact]
+    public void EveryCardTextIsWpfsCharacterForCharacter()
+    {
+        var lit = @"\$?@?""(?:[^""\\\n]|\\.)*""";
+        var prop = new Regex(@"\b(Title|Description|FollowUpButton[123]Text|AdvanceValue)\s*=\s*(" + lit + @"(?:\s*\+\s*" + lit + @")*)");
+        List<string> Texts(string path) => prop.Matches(File.ReadAllText(path))
+            .Select(m => m.Groups[1].Value + "=" + string.Concat(Regex.Matches(m.Groups[2].Value, lit).Select(p => p.Value.TrimStart('$', '@')[1..^1])))
+            .ToList();
+        var wpf = Texts(Path.Combine(RepoRoot(), "ConditioningControlPanel", "Services", "TutorialService.cs"));
+        var here = Texts(Path.Combine(RepoRoot(), "CCP.Avalonia", "Tours", "TutorialService.cs"));
+        Assert.True(wpf.Count > 200, $"only {wpf.Count} WPF texts found");
+        Assert.Equal(wpf, here);
+        // Spot checks on what the head had changed.
+        var steps = TutorialHead.AllSteps().ToList();
+        Assert.Equal("Welcome to Conditioning Control Panel!", steps.First(x => x.Tour == TutorialType.FullTour && x.Step.Id == "welcome").Step.Title);
+        Assert.Contains("(5–300s) — how often", steps.First(x => x.Step.Id == "comp_timing").Step.Description);
     }
 
     /// <summary>A step whose target does not exist on this head is LISTED, never silently lost:
@@ -194,6 +213,113 @@ public sealed class TutorialTourTests : IDisposable
         Assert.Equal(FluentIcons.Common.Symbol.Sparkle, TutorialOverlay.IconFor(">").Kind);       // ASCII marks are not drawn as text
     }
 
+    /// <summary>The tour's Escape (WPF TutorialOverlay.OnKeyDown) takes the window's key event, from a text box too, but
+    /// the panic key never travels that route: the global hook's press reaches MainShellWindow.HandlePanicKeyPress
+    /// with a tour on screen and ends it, Escape bound as the panic key or not.</summary>
+    [Fact]
+    public Task TheToursEscapeNeverSwallowsAPanicPress() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        var s = CoreSettings.Current;
+        bool perfBefore = s.PerformanceMode;
+        var keyBefore = (s.PanicKey, s.PanicKeyEnabled, s.PanicOverridesAll);
+        s.PerformanceMode = true;
+        (s.PanicKey, s.PanicKeyEnabled, s.PanicOverridesAll) = ("Escape", true, false);
+        var panicBefore = PanicSurfaces.All;
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+            TutorialHead.Seed();
+            TutorialHead.ResetForTests();
+            TutorialHeadHooks.ShellProvider = () => shell;
+
+            // The window route: an Escape typed into a text box ends the tour and is marked handled.
+            CoreTutorial.Start("ShortWalk");
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(CoreTutorial.IsActive);
+            var box = new TextBox();
+            var key = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, Source = box };
+            shell.RaiseEvent(key);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(key.Handled);
+            Assert.False(CoreTutorial.IsActive);
+
+            // The hook route: the same physical press reaches the panic handler, which ends a running tour itself.
+            CoreTutorial.Start("ShortWalk");
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(CoreTutorial.IsActive);
+            shell.HandlePanicKeyPress(DateTime.Now);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(CoreTutorial.IsActive);
+            Assert.Null(ShellOverlay());
+        }
+        finally
+        {
+            TutorialHead.ResetForTests();
+            PanicSurfaces.All = panicBefore;
+            shell.Close();
+            Dispatcher.UIThread.RunJobs();
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            (s.PanicKey, s.PanicKeyEnabled, s.PanicOverridesAll) = keyBefore;
+            s.PerformanceMode = perfBefore;
+            CoreSettings.ServiceProvider = null;
+        }
+        return Task.CompletedTask;
+    });
+
+    /// <summary>WPF MainWindow.Settings.cs:549: the tour's "presets" step shows the page AND rebuilds its list, so a
+    /// preset saved since the page last drew is on screen when the step points at it.</summary>
+    [Fact]
+    public Task ThePresetsStepShowsAFreshList() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        var s = CoreSettings.Current;
+        bool perfBefore = s.PerformanceMode;
+        s.PerformanceMode = true;
+        var shell = new MainShellWindow();
+        var fresh = new ConditioningControlPanel.Models.Preset { Name = "y47 fresh preset" };
+        try
+        {
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+            TutorialHead.Seed();
+            TutorialHead.ResetForTests();
+            TutorialHeadHooks.ShellProvider = () => shell;
+            CoreTutorial.Start("ShortWalk");
+            Dispatcher.UIThread.RunJobs();
+            var panel = shell.Named<PresetsTabView>("PresetsTab")!.FindControl<WrapPanel>("PresetCardsPanel")!;
+            shell.ShowTab("presets");    // the page has drawn its list once (and spent any queued arrival refresh)
+            Dispatcher.UIThread.RunJobs();
+            shell.ShowTab("settings");
+            Dispatcher.UIThread.RunJobs();
+            s.UserPresets.Add(fresh);
+            Assert.DoesNotContain(panel.Children, c => c is Border { Tag: string id } && id == fresh.Id);
+            var go = (Action?)typeof(TutorialService).GetMethod("ResolveTabAction",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .Invoke(TutorialHead.Service, new object[] { "presets" });
+            Assert.NotNull(go);
+            go!();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains(panel.Children, c => c is Border { Tag: string id } && id == fresh.Id);
+        }
+        finally
+        {
+            s.UserPresets.Remove(fresh);
+            TutorialHead.ResetForTests();
+            shell.Close();
+            Dispatcher.UIThread.RunJobs();
+            s.PerformanceMode = perfBefore;
+            CoreSettings.ServiceProvider = null;
+        }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task ATourStartsStepsClosesAndPanicEndsIt() => AvaloniaTestDispatcher.RunAsync(() =>
     {
@@ -224,6 +350,15 @@ public sealed class TutorialTourTests : IDisposable
             Assert.Same(shell, overlay.StageWindow);
             var title = Named<TextBlock>(overlay.StageRoot!, "TxtTitle");
             Assert.Equal(CoreTutorial.CurrentStep!.Title, title.Text);
+            // WPF's own card text (audit c32 item 5), as the player reads it.
+            Assert.Equal("Let's quickly cover the basics of Conditioning Control Panel!", Named<TextBlock>(overlay.StageRoot!, "TxtDescription").Text);
+            if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+            {
+                Directory.CreateDirectory(evidence);
+                shell.UpdateLayout();
+                using var frame = shell.CaptureRenderedFrame();
+                frame?.Save(Path.Combine(evidence, "Tutorial-gs_welcome.png"));
+            }
 
             // The step's Icon string is data: a Fluent IconGlyph is drawn, never the emoji text.
             var icon = CoreTutorial.CurrentStep!.Icon;

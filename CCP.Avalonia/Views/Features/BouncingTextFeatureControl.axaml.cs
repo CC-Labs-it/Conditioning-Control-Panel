@@ -40,6 +40,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             InitializeComponent(); // generated: loads the XAML and fills the x:Name fields
             SuperBoxMain.Body = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Scrawl();   // the gold box's own rows (WPF SuperRows)
 
+            // WPF FontPickerHelper.cs:246-249 + 283-287 (ApplySelectedFamily): the CLOSED picker shows the chosen
+            // name in its own face. Scoped to the text so sibling icons keep their inherited font (as Subliminal).
+            CmbFont.SelectionBoxItemTemplate = new global::Avalonia.Controls.Templates.FuncDataTemplate<string>((name, _) => new TextBlock
+            {
+                Text = name,
+                FontFamily = CmbFont.Items.OfType<ComboBoxItem>().FirstOrDefault(item => Equals(item.Tag, name))?.FontFamily ?? FontFamily.Default,
+            });
+
             ChkEnable.IsCheckedChanged += ChkEnable_Changed;
             SliderSpeed.ValueChanged += SliderSpeed_Changed;
             SliderSize.ValueChanged += SliderSize_Changed;
@@ -60,7 +68,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             BtnEditPhrases.Click += BtnEditPhrases_Click;
 
             // WPF ApplyFeatureArt: the hero strip and side plate, repainted on a mod switch.
-            Helpers.ModArt.BindFeaturePlates(this, "features/bouncing_text.png", HeroArt, SideArt);
+            Helpers.ModArt.BindFeaturePlates(this, "features/bouncing_text.png", HeroArt, null);   // WPF 7.4.5: the side card hosts the Live Preview, its art is parked
 
             LoadFromSettings();
         }
@@ -372,8 +380,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         /// <summary>
         /// WPF calls <c>Helpers.FontPickerHelper.Populate(CmbFont, s.BouncingTextFont, "Segoe UI")</c>
         /// - a WinForms-era enumeration of installed families plus the bundled Fredoka pack:// face.
-        /// <see cref="FontManager"/> is cross-platform, so the installed half is real here; the
-        /// Fredoka sentinel is not, because that face ships as a WPF pack resource.
+        /// <see cref="FontManager"/> is cross-platform, so the installed half is real here, and the
+        /// Fredoka sentinel row comes first and draws this head's own bundled Fredoka.
         ///
         /// <para>Built once, as WPF's cheap path is: <see cref="LoadFromSettings"/> re-runs on every
         /// property in the chain (a slider drag included), and rebuilding several hundred items each
@@ -409,6 +417,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 if (!names.Contains(FontFallback, StringComparer.OrdinalIgnoreCase))
                     names = names.Append(FontFallback).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
 
+                // WPF FontPickerHelper.GetInstalledFontNames: the bundled Fredoka row comes first, in its own face.
+                var fredoka = Overlays.BouncingTextOverlay.BundledFredoka;
+                CmbFont.Items.Add(new ComboBoxItem { Content = fredoka, Tag = fredoka, FontFamily = new FontFamily(Platform.AppFonts.Fredoka), FontSize = 14 });
                 foreach (var n in names)
                     CmbFont.Items.Add(new ComboBoxItem { Content = n, Tag = n, FontFamily = new FontFamily(n), FontSize = 14 });
                 _fontsPopulated = true;

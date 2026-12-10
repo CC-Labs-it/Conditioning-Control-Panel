@@ -95,6 +95,40 @@ internal static class Win32Overlay
     internal static bool StackBelow(IntPtr hwnd, IntPtr anchor) =>
         PositionWindow(hwnd, anchor, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
 
+    /// <summary>Lights Down (floating) on Windows, WPF <c>LightsDownOverlay.KeepBelow</c> (Services/Super/LightsDownOverlay.cs:180-199):
+    /// walk the z-order from the top and, when the dim sits over any of <paramref name="above"/>, put it directly
+    /// under the lowest of them. SetWindowPos is synchronous, so a move that succeeded is already Below; Unknown
+    /// when the dim or one of the windows is not in the order (the Core guard refuses after two seconds of that).</summary>
+    internal static ConditioningControlPanel.SuperCore.LightsDownStack StackUnder(IntPtr me, IReadOnlyList<IntPtr> above)
+    {
+        var topDown = new List<IntPtr>();
+        var seen = new HashSet<IntPtr>();
+        for (var h = GetTopWindow(IntPtr.Zero); h != IntPtr.Zero && seen.Count < 4096 && seen.Add(h); h = GetWindow(h, 2 /* GW_HWNDNEXT */))
+            topDown.Add(h);
+        return StackUnder(me, above, topDown, StackBelow);
+    }
+
+    internal static ConditioningControlPanel.SuperCore.LightsDownStack StackUnder(IntPtr me, IReadOnlyList<IntPtr> above,
+        IReadOnlyList<IntPtr> topDown, Func<IntPtr, IntPtr, bool> insertBelow)
+    {
+        // LightsDownStackGuard.Order reads a bottom-to-top list, as X11's _NET_CLIENT_LIST_STACKING is.
+        int n = topDown.Count;
+        int BottomUp(IntPtr h) { int i = h == IntPtr.Zero ? -1 : IndexOf(topDown, h); return i < 0 ? -1 : n - 1 - i; }
+        var at = new List<int>(above.Count);
+        foreach (var a in above) at.Add(BottomUp(a));
+        var order = ConditioningControlPanel.SuperCore.LightsDownStackGuard.Order(BottomUp(me), at, out var lowest);
+        if (order != ConditioningControlPanel.SuperCore.LightsDownStack.Wrong) return order;
+        return insertBelow(me, topDown[n - 1 - lowest])
+            ? ConditioningControlPanel.SuperCore.LightsDownStack.Below
+            : ConditioningControlPanel.SuperCore.LightsDownStack.Wrong;
+    }
+
+    private static int IndexOf(IReadOnlyList<IntPtr> list, IntPtr h)
+    {
+        for (int i = 0; i < list.Count; i++) if (list[i] == h) return i;
+        return -1;
+    }
+
     /// <summary>The Windows half of <see cref="X11Overlay.RestackAbove"/>: z-order only, no activation, no
     /// geometry, no owner moves. Styles, click-through and focus are untouched.</summary>
     internal static bool Sink(IntPtr hwnd, Func<IntPtr, IntPtr, int, int, int, int, uint, bool>? position = null)
@@ -252,6 +286,18 @@ internal static class Win32Overlay
     internal static bool Raise(IntPtr hwnd, Func<IntPtr, IntPtr, int, int, int, int, uint, bool>? setPosition = null)
         => (setPosition ?? SetWindowPos)(hwnd, new IntPtr(-1), 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
 
+    // WPF OverlayService.cs:3540-3541: check whether a live Win32 window lost WS_EX_TOPMOST.
+    internal static bool LostTopmost(TopLevel window)
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        return window.TryGetPlatformHandle() is { HandleDescriptor: "HWND", Handle: var hwnd }
+            && LostTopmost(hwnd, IsWindow, IsWindowVisible, h => GetWindowLong(h, GwlExStyle));
+    }
+
+    internal static bool LostTopmost(IntPtr hwnd, Func<IntPtr, bool> isWindow,
+        Func<IntPtr, bool> isVisible, Func<IntPtr, uint> readExStyle) =>
+        hwnd != IntPtr.Zero && isWindow(hwnd) && isVisible(hwnd) && (readExStyle(hwnd) & WsExTopmost) == 0;
+
     /// <summary>WPF ApplyWindowStyles(stealsFocus): activation and mouse pass-through are independent.</summary>
     internal static bool AllowFocus(TopLevel window, IntPtr hwnd)
     {
@@ -301,6 +347,73 @@ internal static class Win32Overlay
         return SetClickThrough(window, hwnd, through);
     }
 
+    private const uint WmNcHitTest = 0x0084, WmWindowPosChanged = 0x0047;
+    internal static readonly IntPtr HtTransparent = new(-1);
+
+    /// <summary>The screen point packed in a WM_NCHITTEST lParam: two SIGNED 16-bit halves, so a
+    /// monitor left of or above the primary gives negative coordinates (GET_X_LPARAM / GET_Y_LPARAM).</summary>
+    internal static (int X, int Y) ScreenPointOf(IntPtr lParam)
+    {
+        long v = lParam.ToInt64();
+        return ((short)(v & 0xFFFF), (short)((v >> 16) & 0xFFFF));
+    }
+
+    /// <summary>The hit-test rule: a window-px point outside every input rect passes through. No rects
+    /// yet (not laid out) keeps the window's input, so a click is never lost to a missing shape.</summary>
+    internal static bool PassesThrough(global::Avalonia.PixelRect[]? rects, int x, int y)
+        => rects is not null && !Hits(rects, rects.Length, x, y);
+
+    /// <summary>True for a WM_WINDOWPOSCHANGED whose move changed the window's place in the z-order.</summary>
+    internal static bool ZOrderMoved(uint msg, uint flags) => msg == WmWindowPosChanged && (flags & SwpNoZOrder) == 0;
+
+    /// <summary>Seam: how a hook reaches the window (tests capture it), and where the window's top-left is
+    /// on screen (GetWindowRect).</summary>
+    internal static Action<TopLevel, Win32Properties.CustomWndProcHookCallback> AddWndProcHook =
+        static (window, hook) => Win32Properties.AddWndProcHookCallback(window, hook);
+    internal static Func<IntPtr, global::Avalonia.PixelPoint?> WindowOrigin =
+        static hwnd => GetWindowRect(hwnd, out var r) ? new global::Avalonia.PixelPoint(r.Left, r.Top) : null;
+
+    /// <summary>The avatar tube's ONE native hook. Avalonia keeps a window's hooks as a single multicast
+    /// delegate (Win32Properties.AddWndProcHookCallback is Delegate.Combine): every hook runs on every
+    /// message, they share <c>handled</c>, and the LAST hook's return value is the answer. A second hook
+    /// that returns zero therefore turns an earlier hook's HTTRANSPARENT into HTNOWHERE, which drops the
+    /// click (desk run 2026-12-08 on 3dffdb5fb0). So the tube's two needs share this one hook.
+    /// <para>WM_NCHITTEST: the Windows form of the tube's X11 input shape. WPF's layered tube took the
+    /// mouse only on painted pixels; a DirectComposition window takes it on its whole rectangle, so the
+    /// clear margin of an attached tube sat over the shell's rail and swallowed its clicks. Outside
+    /// <paramref name="rects"/> it answers HTTRANSPARENT, which hands the click to the next window of
+    /// the same thread underneath: every window of this app, never another program's.</para>
+    /// <para>WM_WINDOWPOSCHANGED: <paramref name="zOrderMoved"/> after every z-order move. The tube is
+    /// slotted above main with SWP_NOOWNERZORDER, which moves it alone and can leave its owned speech
+    /// bubble under it.</para></summary>
+    internal static void HookTube(TopLevel window, Func<global::Avalonia.PixelRect[]?> rects, Action zOrderMoved)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        AddWndProcHook(window, (IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, ref bool handled) =>
+            TubeMessage(hwnd, msg, lParam, rects, zOrderMoved, ref handled));
+    }
+
+    internal static IntPtr TubeMessage(IntPtr hwnd, uint msg, IntPtr lParam, Func<global::Avalonia.PixelRect[]?> rects,
+        Action zOrderMoved, ref bool handled)
+    {
+        try
+        {
+            if (msg == WmNcHitTest)
+            {
+                var shape = rects();
+                if (shape is null || WindowOrigin(hwnd) is not { } origin) return IntPtr.Zero;
+                var (x, y) = ScreenPointOf(lParam);
+                if (!PassesThrough(shape, x - origin.X, y - origin.Y)) return IntPtr.Zero;
+                handled = true;
+                return HtTransparent;
+            }
+            if (msg == WmWindowPosChanged && lParam != IntPtr.Zero
+                && ZOrderMoved(msg, Marshal.PtrToStructure<WindowPos>(lParam).Flags)) zOrderMoved();
+        }
+        catch { /* never let a hook throw; the window keeps the click */ }
+        return IntPtr.Zero;
+    }
+
     [DllImport("user32.dll")] private static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool redraw);
     [DllImport("gdi32.dll")] private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
     [DllImport("gdi32.dll")] private static extern int CombineRgn(IntPtr destination, IntPtr first, IntPtr second, int mode);
@@ -309,6 +422,14 @@ internal static class Win32Overlay
     internal static bool SetWindowInputRegion(TopLevel window, IntPtr hwnd, global::Avalonia.PixelRect[]? rects)
     {
         if (!OperatingSystem.IsWindows() || !SetClickThrough(window, hwnd, false)) return false;
+        return SetWindowRegion(hwnd, rects);
+    }
+
+    /// <summary>The window region alone (window px; null = the whole window), with no style change:
+    /// what lies outside it is not part of the window, for painting and for the mouse alike.</summary>
+    internal static bool SetWindowRegion(IntPtr hwnd, global::Avalonia.PixelRect[]? rects)
+    {
+        if (!OperatingSystem.IsWindows() || hwnd == IntPtr.Zero) return false;
         if (rects is null) return SetWindowRgn(hwnd, IntPtr.Zero, true) != 0;
         var region = CreateRectRgn(0, 0, 0, 0);
         if (region == IntPtr.Zero) return false;
@@ -403,6 +524,17 @@ internal static class Win32Overlay
     /// z-order and its whole owner chain with it, so the app jumps over whatever the player is in
     /// (owner, 2026-10-02). Every show of <paramref name="window"/> is slotted directly above its
     /// owner instead, alone and without activation.</summary>
+    /// <summary>The show rule of <see cref="KeepShowsAboveOwner"/>. Avalonia shows a window with
+    /// SWP_NOZORDER (flags 0x57 measured on the bubble, desk run 2026-12-08), which would bring a hidden
+    /// window back at whatever place it was left in while main and the tube moved; so the show drops
+    /// NOZORDER and lands directly under <paramref name="above"/> (the window over its owner), alone
+    /// and without activation. Already there: no z-order change at all.</summary>
+    internal static (uint Flags, IntPtr InsertAfter) ShowAboveOwner(uint flags, IntPtr insertAfter, IntPtr self, IntPtr above)
+    {
+        if (above == self) return (flags | SwpNoZOrder | SwpNoOwnerZOrder | SwpNoActivate, insertAfter);
+        return ((flags & ~SwpNoZOrder) | SwpNoOwnerZOrder | SwpNoActivate, above);   // Zero is HWND_TOP: the owner is the top window
+    }
+
     internal static void KeepShowsAboveOwner(TopLevel window, Func<IntPtr> owner)
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -414,11 +546,8 @@ internal static class Win32Overlay
             try
             {
                 var wp = Marshal.PtrToStructure<WindowPos>(lParam);
-                if ((wp.Flags & SwpShowWindow) == 0 || (wp.Flags & SwpNoZOrder) != 0) return IntPtr.Zero;
-                var above = GetWindow(ownerHwnd, GwHwndPrev);
-                if (above == hwnd) wp.Flags |= SwpNoZOrder;   // already right above its owner
-                else wp.InsertAfter = above;                  // Zero is HWND_TOP: the owner is the top window anyway
-                wp.Flags |= SwpNoOwnerZOrder | SwpNoActivate;
+                if ((wp.Flags & SwpShowWindow) == 0) return IntPtr.Zero;
+                (wp.Flags, wp.InsertAfter) = ShowAboveOwner(wp.Flags, wp.InsertAfter, hwnd, GetWindow(ownerHwnd, GwHwndPrev));
                 Marshal.StructureToPtr(wp, lParam, false);
             }
             catch { /* a bubble that pops the app forward beats a bubble that never shows */ }

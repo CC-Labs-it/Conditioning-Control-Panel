@@ -404,11 +404,6 @@ internal sealed class KeywordAudioRuntime
             return;
         }
         LastDispatch = DispatchAsync(fired, words);
-        // WPF KeywordTriggerService.cs:1272,1345,1363: all enabled actions for one trigger;
-        // :1283-1293: only the first enabled comment when multiple triggers merge.
-        var comments = fired.SelectMany(t => t.Actions ?? new()).OfType<AvatarCommentAction>().Where(a => a.Enabled);
-        if (fired.Count > 1) comments = comments.Take(1);
-        foreach (var comment in comments) _ = KeywordAvatarComment.DispatchAsync(comment, fired[0]);
     }
 
     // WPF KeywordTriggerService.cs:689-944. Kept on the same thread as keyboard input.
@@ -549,6 +544,8 @@ internal sealed class KeywordAudioRuntime
     internal Action<double> AddXp = amount => CoreProgression.AddXP(amount, "KeywordTrigger");
     /// <summary>Test seam; null runs <see cref="FireVisual"/>.</summary>
     internal Action<KeywordVisualEffect, string>? Visual;
+    /// <summary>WPF FlashSubliminal(): the keyword's pool phrase, its card never rested by Afterglow; test seam.</summary>
+    internal Action<string> OneShotSubliminal = text => Views.Overlays.SubliminalWhisperShow.Phrase(text, mayRest: false);
     /// <summary>WPF BubbleService.SpawnOnce through the shell window; test seam.</summary>
     internal Action BubbleEffect = () =>
     {
@@ -618,6 +615,9 @@ internal sealed class KeywordAudioRuntime
                         AddXp(xp.Amount * (CoreSession.IsSessionRunning ? CoreSettings.Current.KeywordSessionMultiplier : 1));
                         break;
                     case ChasterAddTimeAction chaster: BookChaster(chaster, first); break;
+                    // WPF DispatchActionAsync :1503: the comment goes out in its place in the action list,
+                    // fire and forget (every enabled one for one trigger; the merge above keeps the first only).
+                    case AvatarCommentAction comment: _ = KeywordAvatarComment.DispatchAsync(comment, first); break;
                 }
             }
             catch (Exception ex) { Log.Warning(ex, "Keyword action {Action} failed", action.GetType().Name); }
@@ -651,7 +651,10 @@ internal sealed class KeywordAudioRuntime
             switch (effect)
             {
                 case KeywordVisualEffect.SubliminalFlash:
-                    if (CoreSubliminal.PickPhrase() is { } phrase) CoreSubliminal.ShowProvider?.Invoke(phrase);
+                    // WPF :1838 App.Subliminal.FlashSubliminal(): a one-shot whose card always shows,
+                    // even while Super Afterglow runs alone (only the ambient tick rests its card).
+                    if (CoreSubliminal.ShowProvider != null && CoreSubliminal.PickPhrase() is { } phrase)
+                        OneShotSubliminal(phrase);
                     break;
                 case KeywordVisualEffect.ExactSubliminal:
                     // WPF FlashSubliminalCustom: trimmed, capped and tag-free, haptic lead-in, 10 XP.

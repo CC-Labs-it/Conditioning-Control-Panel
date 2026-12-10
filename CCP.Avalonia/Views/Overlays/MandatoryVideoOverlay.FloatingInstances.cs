@@ -38,7 +38,18 @@ internal sealed partial class MandatoryVideoOverlay
         public VideoReveal? Fade;
         public readonly Stopwatch SinceReady = new();
         public long StartMs, PlayedMs;
+        /// <summary>WPF FloatingInstance.PlayingTick / FirstTimeMs / LastTimeMs (the first-frame proof without a frame).</summary>
+        public long? PlayingAtMs;
+        public long AdvancedMs, LastTimeMs = -1;
         public bool FrameSeen, Revealed, Closed, Held, VolumeHeld, CutStartChosen;
+        public CreditOutroCard? OutroCard;
+        public global::ConditioningControlPanel.Avalonia.Controls.ScrolllerCreditBadge? CreditBadge;
+        public Button? CreditButton;
+        public bool OutroShown, OutroHolding;
+        public long? OutroShownTs;
+        public long OutroPausedMs;
+        public DateTime? OutroPausedAt;
+        public IDisposable? OutroTimer;
     }
 
     /// <summary>Joined windows, oldest first; the run's own clip is older than all of them. UI thread only.</summary>
@@ -52,7 +63,23 @@ internal sealed partial class MandatoryVideoOverlay
     internal IReadOnlyList<FloatingInstance> Floaters => _floaters;
     private IEnumerable<Surface> AllSurfaces => _surfaces.Concat(_floaters.Select(f => f.Surface));
 
-    public int FloatingLimit => MandatoryVideoPresentation.ClampCount(CoreSettings.Current.MandatoryVideoFloatingCount);
+    /// <summary>WPF FloatingLimit (:86-87), and ccp-bugs #1551 (:166-172): a run whose clip is off the browser
+    /// route is ONE window, whatever "Most at once" says.</summary>
+    public int FloatingLimit => Floating && _floatingSingle
+        ? 1 : MandatoryVideoPresentation.ClampCount(CoreSettings.Current.MandatoryVideoFloatingCount);
+
+    /// <summary>WPF FloatingSingleWindowReason (:226-235) asks BrowserVideoGate.ShouldUseBrowser for the run's clip.
+    /// The injected test decoder stands in for the browser instances.</summary>
+    internal Func<string, bool> FloatingRoute { get; set; }
+
+    public bool FloatingBrowserRoute(string path)
+    {
+        try { return FloatingRoute(path); }
+        catch (Exception ex) { Log.Debug("VideoService: floating route check failed - {Error}", ex.Message); return false; }
+    }
+
+    /// <summary>This run's clip is off the browser route: one floating window (WPF :168-172).</summary>
+    private bool _floatingSingle;
     /// <summary>Floating windows on screen: the run's own (while it plays) and the joined ones.</summary>
     public int FloatingUp => (Floating ? _surfaces.Count : 0) + _floaters.Count;
     /// <summary>WPF _floatRunOpen: the windows own the run; the last one to close ends it.</summary>
@@ -164,7 +191,7 @@ internal sealed partial class MandatoryVideoOverlay
             {
                 if (LibVlcAudio.Shared is not { } vlc) { CloseInstance(f, "LibVLC is not available", endRun: false); return false; }
                 var s = CoreSettings.Current;
-                var player = f.Player = new MediaPlayer(vlc) { EnableHardwareDecoding = s.VideoForceHardwareDecoding };
+                var player = f.Player = Untitled(new MediaPlayer(vlc) { EnableHardwareDecoding = s.VideoForceHardwareDecoding });
                 f.Playback = new NativeMandatoryPlayback(player);
                 f.Playback.SetAudioOff(true);   // WPF :534-535 (WatchInstance re-applies once the track exists)
                 f.VolumeHeld = true;   // until the volume re-applied after Play lands (WPF VideoService.cs:4007-4015)
@@ -191,7 +218,7 @@ internal sealed partial class MandatoryVideoOverlay
                     _refreshFloating?.Invoke();
                 });
                 // Never torn down on LibVLC's own thread.
-                player.EndReached += (_, _) => Dispatcher.UIThread.Post(() => CloseInstance(f, "clip ended", watchedToEnd: true, animate: true));
+                player.EndReached += (_, _) => Dispatcher.UIThread.Post(() => OnFloatingPictureEnded(f));
                 player.EncounteredError += (_, _) => Dispatcher.UIThread.Post(() => CloseInstance(f, "player error"));
                 f.Media = sinkMedia = new Media(vlc, play, VideoSelectionRules.IsRemoteMediaPath(play) ? FromType.FromLocation : FromType.FromPath);
                 foreach (var option in RemoteVideoOptions.For(play)) f.Media.AddOption(option);
@@ -214,18 +241,23 @@ internal sealed partial class MandatoryVideoOverlay
 
     /// <summary>WPF CheckReveal (:563-591) and the "time" message (:695-711): reveal or skip at the first-frame
     /// budget, the random start inside the cut, and the longest-video limit per window.</summary>
-    private void WatchInstance(FloatingInstance f)
+    internal void WatchInstance(FloatingInstance f)
     {
         if (f.Closed || f.Playback is not { } p) { f.Watch?.Stop(); return; }
-        if (_gracePaused) return;   // SetFloatingPaused holds its clocks
+        if (_gracePaused || f.OutroHolding) return;   // SetFloatingPaused holds its clocks; end card holds its own timer
         // Veiled or not the holder: silent, also for an audio track LibVLC selects after the last focus pass.
         p.SetAudioOff(InstanceAudioOff(f));
         if (!f.Revealed)
-            switch (MandatoryVideoPresentation.DecideFirstFrame(f.SinceReady.Elapsed.TotalSeconds, f.FrameSeen, p.IsPlaying))
+        {
+            // WPF CheckReveal (:576-601): the ready clock starts with the player here (LibVLC has no page handshake).
+            var readyMs = (long)f.SinceReady.Elapsed.TotalMilliseconds;
+            NoteRevealProgress(p.IsPlaying, readyMs, p.IsPlaying ? p.Time : -1, ref f.PlayingAtMs, ref f.AdvancedMs, ref f.LastTimeMs);
+            switch (MandatoryVideoPresentation.DecideFirstFrame(f.FrameSeen, f.PlayingAtMs is { } at ? readyMs - at : null, f.AdvancedMs, readyMs))
             {
                 case MandatoryVideoPresentation.FirstFrameVerdict.Reveal: RevealInstance(f); break;
                 case MandatoryVideoPresentation.FirstFrameVerdict.Skip: CloseInstance(f, "no first frame in time"); return;
             }
+        }
         var s = CoreSettings.Current;
         if (!f.CutStartChosen && p.IsPlaying && p.IsSeekable && p.Length > 0)
         {
@@ -235,7 +267,13 @@ internal sealed partial class MandatoryVideoOverlay
         }
         SampleInstance(f);
         if (s.VideoMaxDurationSeconds > 0 && f.PlayedMs >= s.VideoMaxDurationSeconds * 1000L)
+        {
             CloseInstance(f, "longest-video limit reached", animate: true);
+            return;
+        }
+        if (!f.OutroShown && f.OutroCard != null && p.IsPlaying
+            && CreditOutroTimingRules.ShouldStart(p.Time, f.PlayedMs, p.Length, s.VideoMaxDurationSeconds * 1000L, CreditOutroTimingRules.OutroMs))
+            ShowFloatingCreditOutro(f);
     }
 
     private static void SampleInstance(FloatingInstance f)
@@ -363,7 +401,20 @@ internal sealed partial class MandatoryVideoOverlay
         foreach (var f in _floaters)
         {
             try { f.Playback?.SetPause(paused); } catch (Exception ex) { Log.Debug("VideoService: floating pause failed - {Error}", ex.Message); }
-            if (paused) f.SinceReady.Stop(); else f.SinceReady.Start();
+            if (paused)
+            {
+                f.SinceReady.Stop();
+                if (f.OutroShownTs != null && f.OutroPausedAt == null) f.OutroPausedAt = Now;
+            }
+            else
+            {
+                f.SinceReady.Start();
+                if (f.OutroPausedAt is { } pausedAt)
+                {
+                    f.OutroPausedMs += Math.Max(0, (long)(Now - pausedAt).TotalMilliseconds);
+                    f.OutroPausedAt = null;
+                }
+            }
         }
     }
 
@@ -393,7 +444,11 @@ internal sealed partial class MandatoryVideoOverlay
     {
         if (f.Closed) return;
         f.Closed = true;
+        f.OutroTimer?.Dispose();
+        f.OutroTimer = null;
+        f.OutroHolding = false;
         var reveal = animate && f.Revealed ? f.Surface?.Reveal : null;
+        if (reveal == null) f.OutroCard?.HideImmediate();
         _floaters.Remove(f);
         f.Watch?.Stop();
         f.Fade?.Dispose();
@@ -448,6 +503,7 @@ internal sealed partial class MandatoryVideoOverlay
             f.Media = null;
             if (f.Surface is { } x)
             {
+                f.OutroCard?.HideImmediate();
                 x.Video.Source = null;
                 x.Fill.Source = null;
                 x.Fill.IsVisible = x.Scrim.IsVisible = false;

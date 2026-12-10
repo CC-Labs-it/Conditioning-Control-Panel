@@ -68,7 +68,7 @@
                                                        Foreground="#7A7A90" FontSize="11"
                                                        Margin="0,3,0,0"/>
                                         </StackPanel>
-                                        <Button Grid.Column="1" Tag="{Binding Token}"
+                                        <Button Grid.Column="1" Tag="{Binding Token}" Theme="{StaticResource Aero2Button}"
                                                 VerticalAlignment="Center" Cursor="Hand"
                                                 Background="#252540" Foreground="#D8D8E8"
                                                 BorderBrush="#3A3A58" BorderThickness="1"
@@ -85,7 +85,7 @@
         </Border>
 
         <!-- Footer -->
-        <Button Grid.Row="2" x:Name="BtnClose"
+        <Button Grid.Row="2" x:Name="BtnClose" Theme="{StaticResource Aero2Button}"
                 HorizontalAlignment="Right" Margin="0,12,0,0"
                 Background="{DynamicResource PinkBrush}" Foreground="White"
                 BorderThickness="0" Padding="24,8" Cursor="Hand"

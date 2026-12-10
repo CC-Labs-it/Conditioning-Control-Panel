@@ -87,7 +87,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
             }
             else
             {
-                await new MessageDialog(Loc.Get("btn_remove_selected"), Loc.Get("msg_please_select_a_link_to_remove"), false)
+                await new MessageDialog(Loc.Get("btn_remove_selected"), Loc.Get("msg_please_select_a_link_to_remove"), false, icon: MessageIcon.Information)
                     .ShowDialogSafe(TopLevel.GetTopLevel(this) as Window);
             }
         }

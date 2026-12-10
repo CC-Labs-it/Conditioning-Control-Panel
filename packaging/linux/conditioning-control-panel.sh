@@ -34,12 +34,15 @@ if [ "$CCP_SKIP_OPENSSL_CHECK" != 1 ] && ! has_ssl; then
     } >&2
     exit 1
 fi
-# NVIDIA: WebKitGTK's DMA-BUF renderer cannot allocate GBM buffers there, so web views stay blank. Same rule as
-# CCP.Core LinuxWebKitEnv (Program.Main repeats it for non-tarball runs); a value the user set, even empty or 0, wins.
-# CCP_NVIDIA_PROBE is a test seam.
-if [ -z "${WEBKIT_DISABLE_DMABUF_RENDERER+x}" ]; then
+# NVIDIA: WebKitGTK's DMA-BUF renderer cannot allocate GBM buffers there, so web views stay blank. FORCE_SHM keeps
+# GPU rendering and hands frames over in shared memory (WEBKIT_DISABLE_DMABUF_RENDERER=1 also works but draws on the
+# CPU). Same rule as CCP.Core LinuxWebKitEnv (Program.Main repeats it for non-tarball runs); either variable set by
+# the user, even empty or 0, wins. CCP_NVIDIA_PROBE is a test seam.
+if [ -z "${WEBKIT_DISABLE_DMABUF_RENDERER+x}" ] && [ -z "${WEBKIT_DMABUF_RENDERER_FORCE_SHM+x}" ]; then
     for p in ${CCP_NVIDIA_PROBE-/proc/driver/nvidia/version /sys/module/nvidia}; do
-        [ -e "$p" ] && { export WEBKIT_DISABLE_DMABUF_RENDERER=1; break; }
+        [ -e "$p" ] && { export WEBKIT_DMABUF_RENDERER_FORCE_SHM=1; break; }
     done
 fi
+# Bound glibc malloc arenas on multi-core CPUs unless the user picked another value.
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
 exec "$here/CCP.Avalonia" "$@"

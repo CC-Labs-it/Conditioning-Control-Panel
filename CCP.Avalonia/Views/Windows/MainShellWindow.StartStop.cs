@@ -75,14 +75,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 App.Achievements?.TrackPanicPressed();
                 StopEngine();
             }
-            else StartEngineFromUser();
+            else
+            {
+                // WPF StartStop.cs:110-111: only this START press (and a session started with the engine off,
+                // which goes through it) clears the manual-stop memory; Start normally, Jump right in and
+                // Resume do not.
+                Scheduler.NoteManualStart();
+                StartEngineFromUser();
+            }
         }
 
         /// <summary>WPF StartEngineFromUser: only the user's own START ends the post-panic quiet early
         /// (Core PanicAftermath); the scheduler, programs, a remote or the Lockdown keeper never do.</summary>
         internal void StartEngineFromUser()
         {
-            Scheduler.NoteManualStart();
             ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
             StartEngine(systemInitiated: false, resumeSession: true);
         }
@@ -121,9 +127,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             StartEffect(() =>
             {
                 if (!systemInitiated && _pendingUserEngineGen == gen) _pendingUserEngineGen = null;
-                if (gen != _engineGen || CoreEngine.IsRunning) return;
+                if (gen != _engineGen || CoreEngine.IsRunning)
+                {
+                    if (lockdownDose && (gen == _engineGen || gen == _doseEngineGeneration)) _dosePicked = null;
+                    return;
+                }
                 // The dose keeper re-checks at the moment the portal lets it start (MainShellWindow.LockdownDose.cs).
-                if (lockdownDose && !CanStartLockdownDoseEngine()) return;
+                if (lockdownDose && !CanStartLockdownDoseEngine()) { _dosePicked = null; return; }
                 if (lockdownDose) _doseEngineStarted = true;
                 // WPF StartStop.cs:345-350: no notice for audio-only or system starts.
                 if (!systemInitiated && !CoreSettings.Current.AudioOnlySession) WarnIfFlashLibraryEmpty();
@@ -150,6 +160,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (!systemInitiated) _ = MaybePromptMandatoryVideoEnhancement(this, () => CoreEngine.IsRunning,   // WPF StartStop.cs:443
                     () => Platform.WebcamTracker.Instance.IsRunning, () => Named<Tabs.SettingsTabView>("SettingsTab")?.BtnWebcamTracking_Click(null, new()));
                 if (resuming) { SetPauseButton(false); OnSessionTick(); }   // the parked run is live again: repaint Pause and the labels
+                if (lockdownDose) BarkLockdownDose(engineStarted: true);
             });
         }
 
@@ -166,6 +177,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 $" | bubbles {(settings.BubblesEnabled ? "on" : "off")} | video {(settings.MandatoryVideosEnabled ? "on" : "off")}" +
                 $" | subliminal {(settings.SubliminalEnabled ? "on" : "off")}");
             if (CoreSettings.Current.AudioOnlySession) Platform.LayeredAudio.Instance?.Start(ignoreMasterToggle: true);
+            // WPF StartStop.cs:322-324: the collage wallpaper is an ambient desktop effect for any session (audio-only
+            // included), so it starts here, where every engine start lands (user, session, scheduler, remote). It does
+            // nothing unless Studio > Wallpaper is on.
+            try { Platform.WallpaperHead.Service?.StartCollage(); }
+            catch (System.Exception ex) { Serilog.Log.Warning("[Wallpaper] start with the engine failed: {E}", ex.Message); }
         }
 
         /// <summary>WPF StopEngine. Saved flags are left alone; <see cref="OnEngineStopped"/> clears the screen.
@@ -180,6 +196,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             CoreEngine.Stop();
         }
 
+        // Set while the scheduler's window-end stop runs, so OnEngineStopped leaves the session alone.
+        private static bool _engineStopKeepsSession;
+
+        /// <summary>WPF SchedulerTimer_Tick (StartStop.cs:871-881): the window's end calls StopEngine, and
+        /// StopEngineCore (:470-633) never touches the session engine. The effects stop, the session keeps
+        /// counting, completes on its own clock and pays its XP; no pause is charged and nothing is barked.</summary>
+        internal static void StopEngineKeepingSession()
+        {
+            _engineGen++;
+            _pendingUserEngineGen = null;
+            Platform.DareHead.Interrupt();
+            _engineStopKeepsSession = true;
+            try { CoreEngine.Stop(); }
+            finally { _engineStopKeepsSession = false; }
+        }
+
         /// <summary><see cref="CoreEngine.StoppedHook"/>: the head half of StopEngineCore.</summary>
         internal void OnEngineStopped()
         {
@@ -191,9 +223,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             StopVideoEnhanceNudgeForPanic(this);
             // Direct Core stops (a remote panic) also freeze the session clock. A session's own Stop
             // has already cleared IsRunning by the time it stops the engine, so this is a no-op there.
-            App.Sessions?.Pause();
+            // The scheduler's window-end stop is the one stop that leaves the session running (WPF :871-881).
+            if (!_engineStopKeepsSession) App.Sessions?.Pause();
             CloseDeeperEditorErrors();
-            if (Named<Views.Tabs.SettingsTabView>("SettingsTab") is { } settingsTab) { settingsTab.StopBrowserDiscovery(); settingsTab.StopBrowserEnhancement(); }
+            if (Named<Views.Tabs.SettingsTabView>("SettingsTab") is { } settingsTab) { settingsTab.StopBrowserDiscovery(suppressCompletion: true); settingsTab.StopBrowserEnhancement(); }
             // WPF StartStop.cs:577-580 ExitBrowserFullscreenForTeardown (#952): a topmost fullscreen browser
             // left up by a session's end hides the completion dialog behind it (#4423).
             ExitBrowserPopoutFullscreen();
@@ -203,6 +236,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // WPF StartStop.cs:480-482: Stop stops everything (owner, 7.1.8): the audio player with a playlist
             // goes quiet with the engine. The list stays. StartEngine never touches the player.
             App.StopAudioPlaylist();
+            // WPF StartStop.cs:479-483: the collage stops and the user's wallpaper comes back, unless "Run with CCP" keeps
+            // it up while CCP is open. Panic never relies on this (PanicSurfaces "wallpaper").
+            if (!WallpaperHost.ShouldBeUp(CoreSettings.Current, engineRunning: false)) Platform.WallpaperHead.Service?.StopCollage();
             // WPF StartStop.cs:485: hand back anything a Takeover pulse borrowed before the overlays go;
             // also retires the pulse timers so an old one cannot end the next run's bubbles.
             CancelAutonomyPulses();
@@ -215,7 +251,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             PinkRushHost.Stop();                   // WPF StartStop.cs:505 App.SkillTree?.Stop()
             StopConditioningTimeTracker();         // WPF StartStop.cs:540
             App.StopDesktopOverlays(final: false);
-            PopQuizHost.Instance.CloseAll();   // first: drops a queued quiz before cards close; WPF StartStop.cs:521
+            // WPF StartStop.cs:547-553: the engine is stopping, so nothing queued may fire afterwards. Reset the
+            // shared interaction queue BEFORE the cards close, or a lock card's completion would start a waiting one.
+            LockCardWindow.ForceResetQueue();
+            PopQuizHost.Instance.CloseAll();   // WPF StartStop.cs:521
             LockCardWindow.ForceCloseAll();
             QuizWindow.ForceCloseAll();
             DescentFuseWindow.ForceCloseAll();
@@ -231,9 +270,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             NamedIfCreated<Tabs.PresetsTabView>("PresetsTab")?.SetSessionButtonLabel(null);
             if (Named<Button>("BtnPauseSession") is { } pause) pause.IsVisible = false;
             RefreshSessionFeatureLock();
+            Platform.MemoryTrim.Trim("engine-stop", compactLoh: true);
         }
 
-        /// <summary>WPF UpdateStartButton: red ■ Stop while running, the accent ▶ Start otherwise.</summary>
+        /// <summary>WPF UpdateStartButton (StartStop.cs:1002-1050): red ■ Stop while running, solid PinkBrush ▶ Start
+        /// otherwise (ApplyStartHeroState then lays the idle charge over it).</summary>
         internal void UpdateStartButton(bool force = false)
         {
             if (!force && RemoteControllerConnected) return;   // WPF :941 keeps the remote label
@@ -241,17 +282,35 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (Named<Button>("BtnStart") is { } b)
             {
                 if (running) b.Bind(BackgroundProperty, new Binding { Source = new SolidColorBrush(Color.FromRgb(255, 107, 107)) });
-                else b.Bind(BackgroundProperty, b.GetResourceObservable("AccentGradientBrush"));
+                else b.Bind(BackgroundProperty, b.GetResourceObservable("PinkBrush"));   // WPF :1028 FindResource("PinkBrush")
             }
-            if (Named<TextBlock>("TxtStartIcon") is { } icon) icon.Text = running ? "■" : "▶";
-            Named<TextBlock>("TxtStartLabel")?.Bind(TextBlock.TextProperty,
-                (Binding)new StrExtension(running ? "label_stop" : "label_start").ProvideValue(null!));
+            // A running session shows the same "■ Stop" (WPF writes the session name and clock into the XAML label
+            // this content has already replaced, Presets.cs:1898 vs StartStop.cs:1010, so they never show there);
+            // OnSessionTick only lays the session's red under it.
+            PaintStartContent(running ? "■" : "▶", 20, new global::Avalonia.Thickness(0, 0, 10, 0), running ? "label_stop" : "label_start", 18, 60);
             RefreshBarStatus();
             if (App.Sessions?.IsRunning == true) OnSessionTick();
             // Cosmetic, and also reached from OnEngineStopped (panic, stop): a throw here must not skip the
             // pause-button / session-label / RefreshSessionFeatureLock steps that follow it there.
             try { ApplyStartHeroState(); }
             catch (System.Exception ex) { Serilog.Log.Debug(ex, "[Shell] start hero state"); }
+        }
+
+        /// <summary>The Start button's icon and label as WPF builds them each time (StartStop.cs:1010-1019, 1029-1038,
+        /// 1060-1066): Start and Stop hold the label at Width 60 and FontSize 18 behind a 20-wide icon with a 10 gap;
+        /// the remote label is FontSize 14 at its natural width behind a 24-wide icon with an 8 gap.</summary>
+        internal void PaintStartContent(string glyph, double iconWidth, global::Avalonia.Thickness iconMargin, string labelKey, double labelSize, double labelWidth)
+        {
+            if (Named<TextBlock>("TxtStartIcon") is { } icon)
+            {
+                icon.Text = glyph;
+                icon.Width = iconWidth;
+                icon.Margin = iconMargin;
+            }
+            if (Named<TextBlock>("TxtStartLabel") is not { } label) return;
+            label.Bind(TextBlock.TextProperty, (Binding)new StrExtension(labelKey).ProvideValue(null!));
+            label.FontSize = labelSize;
+            label.Width = labelWidth;
         }
     }
 }

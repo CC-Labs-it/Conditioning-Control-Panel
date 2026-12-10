@@ -68,7 +68,7 @@ public sealed class LauncherFxTests
                 // Declutter 2026-11-15: the launcher opens on its doors; these tests drive the Games page's tiles.
                 launcher.SeatDoorPage(global::ConditioningControlPanel.Services.Launcher.LauncherDoor.Games);
                 launcher.UpdateLayout();
-                // Seven Games tiles (T&C, WPF LauncherCatalogue.cs:262) overflow 800 px, so seating grows the
+                // Eight Games tiles (T&C, WPF LauncherCatalogue.cs:262; Goon :330) overflow 800 px, so seating grows the
                 // window once (WPF Windows/Launcher/LauncherWindow.xaml.cs:611,624); settle that resize before the body.
                 Dispatcher.UIThread.RunJobs();
                 launcher.UpdateLayout();
@@ -213,6 +213,7 @@ public sealed class LauncherFxTests
         var seen = new List<double>();
         big.PropertyChanged += (_, e) => { if (e.Property == ScaleTransform.ScaleXProperty) seen.Add(big.ScaleX); };
         w.MouseMove(badge.TranslatePoint(new Point(badge.Bounds.Width / 2, badge.Bounds.Height / 2), w)!.Value);
+        Assert.Equal(2, w.FindControl<Popup>("TierBadgePopup")!.VerticalOffset);   // WPF TierBadge.cs:80
         Step(w, 0.3);
         Assert.Equal(0.35, seen[0]);
         Assert.Contains(seen, v => v > 1);
@@ -220,6 +221,21 @@ public sealed class LauncherFxTests
         w.Hide();
         Assert.Equal(0, ((RotateTransform)badge.RenderTransform!).Angle);
         Assert.False(w.FindControl<Popup>("TierBadgePopup")!.IsOpen);
+    });
+
+    // WPF TierBadge.cs:36-63: the wobble runs on its own 8 s timer, which the deactivation park (Fx.cs:200-219) never
+    // stops; only ambient motion and the badge being on screen gate it. So a launcher behind another app still wobbles.
+    [Fact]
+    public void Badge_KeepsWobblingWhileTheLauncherIsNotFocused() => Run(MotionLevel.Full, (_, w, _) =>
+    {
+        var badge = w.FindControl<Image>("TierBadge")!;
+        badge.Source = w.FindControl<Panel>("PanelArtPlate")!.Children.OfType<Image>().First().Source;
+        badge.IsVisible = true;
+        w.UpdateLayout();
+        w.OnFxActivated(false);
+        bool wobbled = false;
+        for (int i = 0; i < 450; i++) { w.StepFx(0.02); wobbled |= ((RotateTransform)badge.RenderTransform!).Angle != 0; }
+        Assert.True(wobbled);
     });
 
     [Fact]
@@ -243,6 +259,186 @@ public sealed class LauncherFxTests
             Assert.Equal(0.35, dot.Opacity);
         }
         finally { CoreEngine.Stop(); }
+    });
+
+    // WPF LauncherWindow.Fx.cs:104-120, 187-237 and MotionFx.cs:75-77, 312-330.
+    [Fact]
+    public void RunningDot_BreathesOnlyWhileRunningWithFullMotion_AndStaysStillOtherwise() => Run(MotionLevel.Full, (shell, w, _) =>
+    {
+        try
+        {
+            var dot = w.FindControl<global::Avalonia.Controls.Shapes.Ellipse>("RunningDot")!;
+            CoreSettings.Current.FlashEnabled = true;
+            w.OnFxActivated(true);
+            w.RefreshStatus();
+            Assert.Equal(0.35, dot.Opacity);
+            Step(w, 2.6);
+            Assert.Equal(0.35, dot.Opacity);
+
+            shell.StartEngine();
+            w.RefreshStatus();
+            Assert.Equal(0.55, dot.Opacity, 2);
+            Step(w, 2.6);
+            Assert.Equal(1.0, dot.Opacity, 2);
+            Step(w, 2.6);
+            Assert.Equal(0.55, dot.Opacity, 2);
+
+            CoreSettings.Current.MotionLevel = MotionLevel.Reduced;
+            ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            Assert.Equal(1.0, dot.Opacity);
+            Step(w, 2.6);
+            Assert.Equal(1.0, dot.Opacity);
+
+            CoreSettings.Current.MotionLevel = MotionLevel.Off;
+            ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            w.StepFx(0.05);
+            Assert.False(w.FxTicking);
+            Assert.Equal(1.0, dot.Opacity);
+
+            CoreEngine.Stop();
+            w.RefreshStatus();
+            Assert.Equal(0.35, dot.Opacity);
+            Assert.False(w.FxTicking);
+
+            shell.StartEngine();
+            w.RefreshStatus();
+            Assert.Equal(1.0, dot.Opacity);
+            Assert.False(w.FxTicking);
+
+            CoreSettings.Current.MotionLevel = MotionLevel.Full;
+            CoreSettings.Current.PerformanceMode = true;
+            ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            Assert.Equal(1.0, dot.Opacity);
+            Step(w, 2.6);
+            Assert.Equal(1.0, dot.Opacity);
+
+            CoreSettings.Current.PerformanceMode = false;
+            CoreSettings.Current.GentleVisuals = true;
+            ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            Assert.Equal(1.0, dot.Opacity);
+            Step(w, 2.6);
+            Assert.Equal(1.0, dot.Opacity);
+
+            CoreSettings.Current.GentleVisuals = false;
+            ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            Assert.Equal(0.55, dot.Opacity, 2);
+            Step(w, 2.6);
+            Assert.Equal(1.0, dot.Opacity, 2);
+        }
+        finally
+        {
+            CoreSettings.Current.GentleVisuals = false;
+            CoreSettings.Current.PerformanceMode = false;
+            CoreEngine.Stop();
+            ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SyncShowRunning();
+        }
+    });
+
+    [Fact]
+    public void RunningDot_ParksOnDeactivateAndHide_AndStopsOnClose() => Run(MotionLevel.Full, (shell, w, _) =>
+    {
+        try
+        {
+            var dot = w.FindControl<global::Avalonia.Controls.Shapes.Ellipse>("RunningDot")!;
+            CoreSettings.Current.FlashEnabled = true;
+            shell.StartEngine();
+            w.OnFxActivated(true);
+            w.RefreshStatus();
+            Step(w, 1.3);
+            Assert.InRange(dot.Opacity, 0.7, 0.85);
+
+            w.OnFxActivated(false);
+            Assert.Equal(1.0, dot.Opacity);
+
+            w.OnFxActivated(true);
+            Assert.Equal(0.55, dot.Opacity, 2);
+            Step(w, 1.3);
+            Assert.InRange(dot.Opacity, 0.7, 0.85);
+
+            w.WindowState = WindowState.Minimized;
+            Assert.False(w.FxTicking);
+            Assert.Equal(1.0, dot.Opacity);
+
+            w.WindowState = WindowState.Normal;
+            Assert.True(w.FxTicking);
+            Assert.Equal(0.55, dot.Opacity, 2);
+            Step(w, 1.3);
+            Assert.InRange(dot.Opacity, 0.7, 0.85);
+
+            w.Hide();
+            Assert.False(w.FxTicking);
+            Assert.Equal(1.0, dot.Opacity);
+
+            w.Show();
+            w.OnFxActivated(true);
+            Step(w, 1.3);
+            Assert.InRange(dot.Opacity, 0.7, 0.85);
+
+            w.Close();
+            Assert.False(w.FxTicking);
+            Assert.Equal(1.0, dot.Opacity);
+
+            w.RefreshStatus();
+            w.OnFxActivated(true);
+            ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            w.StepFx(0.5);
+            Assert.False(w.FxTicking);
+            Assert.Equal(1.0, dot.Opacity);
+
+            // Closed must unsubscribe MotionGateChanged, so an engine stop + gate pulse cannot mutate the closed dot.
+            CoreEngine.Stop();
+            ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            Assert.Equal(1.0, dot.Opacity);
+        }
+        finally
+        {
+            CoreEngine.Stop();
+            ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SyncShowRunning();
+        }
+    });
+
+    [Fact]
+    public void RunningDot_StopsImmediatelyOnPanic_AndQueuedStartCannotResumeIt() => Run(MotionLevel.Full, (shell, w, _) =>
+    {
+        var oldHook = CoreEngine.StoppedHook;
+        CoreEngine.StoppedHook = shell.OnEngineStopped;
+        try
+        {
+            var dot = w.FindControl<global::Avalonia.Controls.Shapes.Ellipse>("RunningDot")!;
+            CoreSettings.Current.FlashEnabled = true;
+            shell.StartEngine();
+            w.OnFxActivated(true);
+            w.RefreshStatus();
+            Step(w, 1.3);
+            Assert.InRange(dot.Opacity, 0.7, 0.85);
+
+            Dispatcher.UIThread.Post(() => w.RefreshStatus());
+            PanicSurfaces.StopAll("running-dot panic test", shell);
+            Assert.False(CoreEngine.IsRunning);
+            Assert.Equal(0.35, dot.Opacity);
+
+            Dispatcher.UIThread.RunJobs();
+            Step(w, 2.6);
+            Assert.Equal(0.35, dot.Opacity);
+
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            shell.StartEngine();
+            w.RefreshStatus();
+            Step(w, 1.3);
+            Assert.InRange(dot.Opacity, 0.7, 0.85);
+
+            PanicSurfaces.All.Single(s => s.Id == "launcher-running-dot").Stop(null);
+            Assert.Equal(0.35, dot.Opacity);
+            Step(w, 1.3);
+            Assert.Equal(0.35, dot.Opacity);
+        }
+        finally
+        {
+            CoreEngine.StoppedHook = oldHook;
+            CoreEngine.Stop();
+            ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SyncShowRunning();
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+        }
     });
 
     [Fact]
@@ -292,6 +488,29 @@ public sealed class LauncherFxTests
         CoreSettings.Current.MotionLevel = MotionLevel.Off;
         w.StepFx(0.01);
         Assert.Equal("90", w.FindControl<TextBlock>("StatLevel")!.Text);
+    });
+
+    // WPF MotionFx.Odometer / BarFill (MotionFx.cs:237, 283): the stat numbers, the XP bar and the wallet chip snap while
+    // the show is on screen (PanelQuiet: engine, session or Lockdown), whatever the motion level.
+    [Fact]
+    public void Stats_AndWalletChip_SnapWhileTheShowIsOnScreen() => Run(MotionLevel.Full, (_, w, _) =>
+    {
+        void ShowRunning(bool on) => ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SetShowRunning(on);
+        Step(w, 2);
+        try
+        {
+            ShowRunning(true);
+            Assert.True(ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.PanelQuiet);
+            CoreSettings.Current.PlayerLevel = 80;
+            CoreSettings.Current.SkillPoints = 2000;
+            CoreSettings.Current.PlayerXP = 100;
+            w.RefreshStats();
+            w.RefreshAccount();
+            Assert.Equal("80", w.FindControl<TextBlock>("StatLevel")!.Text);
+            Assert.Equal(2000.ToString("N0"), w.FindControl<TextBlock>("StatSparkles")!.Text);
+            Assert.Equal(2000.ToString("N0"), w.FindControl<TextBlock>("SpReadout")!.Text);
+        }
+        finally { ShowRunning(false); }
     });
 
     [Fact]
@@ -554,6 +773,30 @@ public sealed class LauncherFxTests
         w.OnFxActivated(true);
         Step(w, 14.1);
         Assert.InRange(scale.ScaleX, 1, 1.001);
+    });
+
+    // WPF Backdrop.cs:110-123, 283-321: tiles alternate a home direction (out to 1.07 or in to 1); a park (deactivation)
+    // pauses the drift, and the resume heads for the tile's OWN target again, not the way it was going when it stopped.
+    // Both tiles start by growing (an "in" tile already sits at 1), so a resume half way up splits them.
+    [Fact]
+    public void ArtDrift_ResumeHeadsForTheTilesOwnTarget() => Run(MotionLevel.Full, (_, w, _) =>
+    {
+        var images = new[] { new Image(), new Image() };
+        foreach (var image in images)
+        {
+            ((Panel)Tile(w).Child!).Children.Add(image);
+            w.DecorateArt(image);
+        }
+        var scales = images.Select(i => (ScaleTransform)i.RenderTransform!).ToArray();
+        w.OnFxActivated(true);
+        Step(w, 7);
+        var mid = scales.Select(sc => sc.ScaleX).ToArray();
+        Assert.All(mid, m => Assert.InRange(m, 1.02, 1.05));
+        w.OnFxActivated(false);
+        w.OnFxActivated(true);
+        Step(w, 1);
+        Assert.Equal(1, Enumerable.Range(0, 2).Count(i => scales[i].ScaleX > mid[i]));
+        Assert.Equal(1, Enumerable.Range(0, 2).Count(i => scales[i].ScaleX < mid[i]));
     });
 
     [Fact]
@@ -1044,8 +1287,15 @@ public sealed class LauncherFxTests
         Assert.Equal(new CornerRadius(8), frame.CornerRadius);
 
         // WPF RelativeTransform: a quarter turn carries the band's right-middle end to the bottom-middle.
+        // Ten Games tiles (Back Room and Arcademy since ffe82797ae) grow the window once by their overflow, to a square
+        // 1280x1280 here (WPF LauncherWindow.xaml.cs:620-630 GrowToFitTiles, once per window, never fighting a resize).
+        // A square box cannot tell a relative turn from an absolute one, so put the launcher back on WPF's 1280x800
+        // (LauncherWindow.xaml:10) by hand first.
+        launcher.Height = 800;
+        Dispatcher.UIThread.RunJobs();
+        launcher.UpdateLayout();
         var b = launcher.FindControl<Border>("EdgeGlint")!.Bounds;
-        Assert.True(b.Width > b.Height && b.Height > 0);
+        Assert.True(b.Width > b.Height && b.Height > 0, $"glint {b} window {launcher.Bounds}");
         launcher.EdgeGlintSpin.Angle = 90;
         launcher.ApplyGlintSpin();
         var p = new Point(b.Width, b.Height / 2) * launcher.EdgeGlintRel.Matrix;

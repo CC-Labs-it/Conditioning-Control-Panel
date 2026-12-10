@@ -97,7 +97,7 @@ public sealed class PossessionWardenTests
             Assert.False(string.IsNullOrWhiteSpace(tube.FindControl<TextBlock>("TxtPossessionNote")!.Text));
             Assert.False(warden.IsAvailable); // appearance cooldown
             lockdown.Deactivate(); // the director returns her after reassembly
-            Assert.False(note.IsVisible);
+            await NoteGoneAsync(note);   // WPF fades it out over 200 ms
             Assert.NotEqual(new PixelPoint(200, 250), tube.Position);
             for (int i = 0; i < 200 && (tube.Position != new PixelPoint(200, 250) || spoken.Count < 2); i++) await Task.Delay(25);
             Assert.Equal(new PixelPoint(200, 250), tube.Position);
@@ -135,7 +135,7 @@ public sealed class PossessionWardenTests
             var before = tube.Position;
             lockdown.Activate(TimeSpan.FromMinutes(2));
             Assert.Equal(before, tube.Position); // reset does not snap the previous return
-            Assert.False(tube.FindControl<Border>("PossessionNoteCard")!.IsVisible);
+            await NoteGoneAsync(tube.FindControl<Border>("PossessionNoteCard")!);   // WPF fades it out over 200 ms
             if (panic)
             {
                 PanicSurfaces.All.Single(s => s.Id == "possession").Stop(null);
@@ -195,7 +195,7 @@ public sealed class PossessionWardenTests
             }
             await Task.WhenAll(leaving, returning);
             Assert.Equal(home, tube.Position);
-            Assert.False(tube.FindControl<Border>("PossessionNoteCard")!.IsVisible);
+            await NoteGoneAsync(tube.FindControl<Border>("PossessionNoteCard")!);   // WPF fades it out over 200 ms
         }
         finally
         {
@@ -328,7 +328,7 @@ public sealed class PossessionWardenTests
                 Assert.Equal(home, tube.Position);
                 await Task.Delay(70);
                 Assert.Equal(home, tube.Position);
-                Assert.False(tube.FindControl<Border>("PossessionNoteCard")!.IsVisible);
+                await NoteGoneAsync(tube.FindControl<Border>("PossessionNoteCard")!);   // WPF fades it out over 200 ms
                 return;
             }
             // WPF StopEngineCore (MainWindow.StartStop.cs:452), StopSessionFromRemote (MainWindow.RemoteControl.cs:1407)
@@ -372,6 +372,35 @@ public sealed class PossessionWardenTests
             Assert.Equal(home, tube.Position);
             await move;
             Assert.Equal(home, tube.Position);
+        }
+        finally { warden.Stop(); PossessionAvaloniaHead.Warden = previous; AvatarTubeWindow.TestLive = null; tube.Close(); parent.Close(); lockdown.Dispose(); CoreSettings.ServiceProvider = null; }
+    });
+
+    [Fact]
+    public Task PanicBeforeDeferredOpenLayoutRedocksToDockedHome() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var settings = new SettingsService(); CoreSettings.ServiceProvider = () => settings;
+        CoreSettings.Current.AvatarEnabled = true;
+        CoreSettings.Current.AvatarTubeDetached = false;
+        CoreSettings.Current.LockdownWardenEnabled = true;
+        var lockdown = new LockdownService();
+        var parent = new Window { Width = 400, Height = 350, Position = new PixelPoint(300, 200) };
+        var tube = new AvatarTubeWindow(parent) { PossessionMoveSupportedOverride = true };
+        using var warden = new Warden(lockdown);
+        var previous = PossessionAvaloniaHead.Warden;
+        try
+        {
+            parent.Show(); tube.Show(); AvatarTubeWindow.TestLive = tube; PossessionAvaloniaHead.Warden = warden;
+            Assert.False(tube.IsDockingReady);
+            var move = warden.LeaveAsync(CancellationToken.None);
+            await Task.Delay(100);
+            Assert.NotEqual(default, tube.Position);
+            PanicSurfaces.All.Single(s => s.Id == "possession").Stop(null);
+            var redocked = tube.Position;
+            Assert.NotEqual(default, redocked);
+            await move;
+            tube.UpdatePosition();
+            Assert.Equal(redocked, tube.Position);
         }
         finally { warden.Stop(); PossessionAvaloniaHead.Warden = previous; AvatarTubeWindow.TestLive = null; tube.Close(); parent.Close(); lockdown.Dispose(); CoreSettings.ServiceProvider = null; }
     });
@@ -474,11 +503,11 @@ public sealed class PossessionWardenTests
             Assert.NotNull(lease); Assert.Same(tube, owned);
             var returning = warden.EndStealAsync(lease, tube);
             lockdown.Deactivate();
-            Assert.False(note.IsVisible);
+            await NoteGoneAsync(note);   // WPF fades it out over 200 ms
             Assert.False((bool)typeof(Warden).GetField("_hasLeft", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(warden)!);
             await returning;
             Assert.Equal(home, tube.Position);
-            Assert.False(note.IsVisible);
+            await NoteGoneAsync(note);   // WPF fades it out over 200 ms
         }
         finally { warden.Stop(); AvatarTubeWindow.TestLive = null; tube.Close(); CoreSettings.ServiceProvider = null; }
     });
@@ -510,4 +539,10 @@ public sealed class PossessionWardenTests
         finally { warden.Stop(); AvatarTubeWindow.TestLive = null; tube.Close(); CoreSettings.ServiceProvider = null; }
     });
 
+    /// <summary>WPF takes the note down with a 200 ms fade (AvatarTubeWindow.xaml.cs:868), then collapses it.</summary>
+    internal static async Task NoteGoneAsync(Border note)
+    {
+        for (int i = 0; i < 60 && note.IsVisible; i++) await Task.Delay(20);
+        Assert.False(note.IsVisible);
+    }
 }

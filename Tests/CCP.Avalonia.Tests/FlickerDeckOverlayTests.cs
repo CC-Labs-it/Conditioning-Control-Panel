@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
@@ -39,6 +40,8 @@ public sealed partial class FlickerDeckOverlayTests
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
         var s = CoreSettings.Current;
         var saved = (s.FlashShatterEnabled, s.FlashDraggable, s.MotionLevel, s.GentleVisuals, s.CorruptionMode, s.FlashExitStyle);
+        var savedUnified = s.UnifiedOverlayHost;
+        s.UnifiedOverlayHost = true;
         var old = (FlashOverlay.Clock, FlashOverlay.DeckOn, FlashOverlay.DeckPicture, FlashOverlay.DeckDecode, FlashOverlay.Rng, PrizeOwnership.IsGranted,
             UiMotionPreference.OsProbe, UiMotionPreference.CacheStamp);
         var (oldInput, oldAssets) = (FlashOverlay.DeckInput, CorePaths.EffectiveAssetsProvider);
@@ -57,6 +60,7 @@ public sealed partial class FlickerDeckOverlayTests
         {
             FlashOverlay.CloseAll(final: false);
             (s.FlashShatterEnabled, s.FlashDraggable, s.MotionLevel, s.GentleVisuals, s.CorruptionMode, s.FlashExitStyle) = saved;
+            s.UnifiedOverlayHost = savedUnified;
             (FlashOverlay.Clock, FlashOverlay.DeckOn, FlashOverlay.DeckPicture, FlashOverlay.DeckDecode, FlashOverlay.Rng, PrizeOwnership.IsGranted,
                 UiMotionPreference.OsProbe, UiMotionPreference.CacheStamp) = old;
             (FlashOverlay.DeckInput, CorePaths.EffectiveAssetsProvider) = (oldInput, oldAssets);
@@ -75,9 +79,9 @@ public sealed partial class FlickerDeckOverlayTests
     }
 
     /// <summary>A clickable flash spawned the way FlashOverlay.Spawn does it, then made a card.</summary>
-    private static (FlashOverlayWindow Window, int Pad) Card()
+    private static (FlashOverlayWindow Window, int Pad) Card(Bitmap? face = null)
     {
-        var w = new FlashOverlayWindow(Solid(255, 0, 0), "first.png");
+        var w = new FlashOverlayWindow(face ?? Solid(255, 0, 0), "first.png");
         w.MakeClickable(() => FlashOverlay.Pop(w), () => FlashOverlay.DeckPress(w));
         var rect = new PixelRect(400, 300, W, H);
         var pad = FlashOverlay.AttachDeck(w, rect, 1, clickable: true);
@@ -91,9 +95,9 @@ public sealed partial class FlickerDeckOverlayTests
     }
 
     private static TransformGroup Pose(FlashOverlayWindow w) => (TransformGroup)w.PictureTransform!;
-    private static ScaleTransform Scale(FlashOverlayWindow w) => (ScaleTransform)Pose(w).Children[0];
-    private static RotateTransform Wobble(FlashOverlayWindow w) => (RotateTransform)Pose(w).Children[1];
-    private static TranslateTransform Shift(FlashOverlayWindow w) => (TranslateTransform)Pose(w).Children[2];
+    private static ScaleTransform Scale(FlashOverlayWindow w) => (ScaleTransform)Pose(w).Children[1];   // [0] is the turn's perspective (DeckTurnMatrix)
+    private static RotateTransform Wobble(FlashOverlayWindow w) => (RotateTransform)Pose(w).Children[2];
+    private static TranslateTransform Shift(FlashOverlayWindow w) => (TranslateTransform)Pose(w).Children[3];
 
     private static void Tick(Clock clock, double seconds)
     {
@@ -117,6 +121,8 @@ public sealed partial class FlickerDeckOverlayTests
         {
             Tick(clock, 0.02);
             puff |= w.DeckSparkLayer != null;
+            // WPF FlashLayer.DrawDeckPuff :1357: the puff's white dots are added light (the crack's dust is not).
+            if (w.DeckSparkLayer is { Count: > 0 } layer) Assert.All(layer.Dots.ToArray(), d => Assert.True(d.Additive));
             minWidth = Math.Min(minWidth, Scale(w).ScaleX);
             maxRise = Math.Min(maxRise, Shift(w).Y);
         }
@@ -143,6 +149,7 @@ public sealed partial class FlickerDeckOverlayTests
         Tick(clock, 0.01);
         Assert.True(w.CrackLine!.IsVisible);
         Assert.InRange(w.CrackLine.Opacity, 0.3, 0.34);   // 0.55 x 0.6: a hairline, not a drawing
+        Assert.Equal(PenLineCap.Round, w.CrackLine.StrokeLineCap);   // WPF FlashLayer.cs:212 _ringPaint StrokeCap.Round
         var closed = false;
         w.Closed += (_, _) => closed = true;
         w.MouseDown(new Point(w.Width / 2, w.Height / 2), MouseButton.Left);
@@ -153,7 +160,10 @@ public sealed partial class FlickerDeckOverlayTests
         Assert.False(w.IsHitTestVisible);
         var shards = w.DeckShards!.Children.OfType<Border>().ToArray();
         Assert.Equal(FlickerShatter.ShardCount, shards.Length);
-        Assert.Equal(FlickerShatter.WhiteSparks + FlickerShatter.PinkSparks, w.DeckShards.Children.Count - shards.Length);
+        Assert.Equal(shards.Length, w.DeckShards.Children.Count);
+        // WPF FlashLayer.cs:1409-1418: the white and pink sparks are added light over the shards.
+        Assert.Equal(FlickerShatter.WhiteSparks + FlickerShatter.PinkSparks, w.DeckShardSparks!.Count);
+        Assert.All(w.DeckShardSparks.Dots.ToArray(), d => Assert.True(d.Additive));
         clock.Now += TimeSpan.TicksPerSecond / 5;
         w.ExitFrame();
         Assert.Contains(shards, b => ((TranslateTransform)((TransformGroup)b.RenderTransform!).Children[1]).Y != 0);
@@ -242,6 +252,28 @@ public sealed partial class FlickerDeckOverlayTests
         w.Close();
     });
 
+    /// <summary>WPF FlashService.cs:2739-2743 passes window.UsesLayer, true only on the compositor path
+    /// (:1702, :1769-1770; App.CompositorEnabled = the Unified overlay renderer switch), and window.PreviewV2:
+    /// with the switch off, or for an authored Back Room burst, a clickable flash stays a plain pop-on-click flash.</summary>
+    [Fact]
+    public Task The_unified_renderer_switch_off_or_a_back_room_burst_leaves_the_flash_plain() => OnUi((s, _) =>
+    {
+        var w = new FlashOverlayWindow(Solid(255, 0, 0));
+        s.UnifiedOverlayHost = false;
+        Assert.False(UnifiedRenderer.On);
+        Assert.Equal(0, FlashOverlay.AttachDeck(w, new PixelRect(0, 0, W, H), 1, clickable: true));
+        Assert.Null(w.Deck);
+        Assert.Null(w.DeckInputPx);
+        s.UnifiedOverlayHost = true;
+        w.PreviewV2 = true;
+        Assert.Equal(0, FlashOverlay.AttachDeck(w, new PixelRect(0, 0, W, H), 1, clickable: true));
+        Assert.Null(w.Deck);
+        w.PreviewV2 = false;
+        Assert.NotEqual(0, FlashOverlay.AttachDeck(w, new PixelRect(0, 0, W, H), 1, clickable: true));
+        Assert.NotNull(w.Deck);
+        w.Close();
+    });
+
     [Fact]
     public Task A_render_shows_the_lifted_card_above_its_rest_and_hairline_cracks_on_the_face() => OnUi((_, clock) =>
     {
@@ -281,6 +313,28 @@ public sealed partial class FlickerDeckOverlayTests
         deck.SinceSwap = 99;
         Tick(clock, 0.001);
         Assert.True(NotRed(w.CaptureRenderedFrame()!) > 0, "the cracks draw on the face");
+    });
+
+    /// <summary>The cracked face on a real Scrolller picture, for the eye check (CCP_TEST_EVIDENCE_DIR only): hairlines
+    /// with round ends (WPF FlashLayer.cs:212, :1339-1346).</summary>
+    [Fact]
+    public Task A_still_of_the_crack_on_a_real_picture() => OnUi((_, clock) =>
+    {
+        if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is not { Length: > 0 } evidence) return;
+        var stills = @"C:/tc-ad/pics/2026-11-26/stills";
+        if (!Directory.Exists(stills)) return;
+        var picks = Directory.GetFiles(stills, "*.jpg").Concat(Directory.GetFiles(stills, "*.png")).OrderBy(f => f, StringComparer.Ordinal).Take(2).ToArray();
+        if (picks.Length < 2) return;
+        Bitmap Fit(string path) { using var src = new Bitmap(path); return src.CreateScaledBitmap(new PixelSize(W, H)); }
+        FlashOverlay.DeckPicture = (_, _) => Task.FromResult<(Bitmap, string)?>((Fit(picks[1]), "next.png"));
+        var (w, _) = Card(Fit(picks[0]));
+        w.Deck!.BreakAt = 4;
+        w.Deck.Flips = 3;
+        w.Deck.SinceSwap = 99;
+        Tick(clock, 0.001);
+        Directory.CreateDirectory(evidence);
+        using var frame = w.CaptureRenderedFrame();
+        frame?.Save(Path.Combine(evidence, "deck-crack-real-picture.png"));
     });
 
     [Fact]

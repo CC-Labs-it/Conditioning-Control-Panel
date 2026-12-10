@@ -194,7 +194,9 @@ public sealed class GazeMinigameTests
                     clips.Select(c => Path.GetFileName(c.Path)));
                 Assert.Equal(reward == GazeRewardEffect.Flashes ? 1 : 0, flashes);
                 Assert.Equal(reward == GazeRewardEffect.MindWipe ? 1 : 0, mindWipes);
-                Assert.Equal(reward == GazeRewardEffect.Bubbles ? 5 : 0, BubbleOverlay.Field.Bubbles.Count);
+                // WPF GazeMinigameWindow.xaml.cs:1254 calls SpawnOnce five times, capped at MAX_BUBBLES (3) while the game is stopped
+                // (BubbleService.cs:36, :1036: only the ambient Start latches the 40).
+                Assert.Equal(reward == GazeRewardEffect.Bubbles ? 3 : 0, BubbleOverlay.Field.Bubbles.Count);
                 Assert.False(BubbleOverlay.IsRunning); // a reward never starts ambient bubbles
                 Assert.All(clips, c =>
                 {

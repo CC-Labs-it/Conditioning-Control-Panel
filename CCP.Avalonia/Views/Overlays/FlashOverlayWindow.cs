@@ -40,16 +40,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private bool _closed;
         private DispatcherTimer? _gifTimer;
         private System.Collections.Generic.List<Bitmap>? _gifFrames;
+        private bool _ownsGifFrames = true;
         internal int GifFrameIndex { get; private set; }
         internal TimeSpan? GifFrameDelay { get; private set; }
 
         /// <summary>WPF FlashService heartbeat (:3328-3340): an animated flash shows frame
         /// elapsed / FrameDelay, looping. <paramref name="frames"/>[0] is the picture this window was
-        /// built with; the window owns the rest and disposes them on close.</summary>
-        internal void Animate(System.Collections.Generic.List<Bitmap> frames, TimeSpan frameDelay)
+        /// built with; the window owns the rest and disposes them on close, unless <paramref name="ownsFrames"/>
+        /// is false (a Jackpot Remix's copies share one decode, released by its last copy).</summary>
+        internal void Animate(System.Collections.Generic.List<Bitmap> frames, TimeSpan frameDelay, bool ownsFrames = true)
         {
             if (_closed || frames.Count < 2 || frameDelay <= TimeSpan.Zero) return;
             _gifFrames = frames;
+            _ownsGifFrames = ownsFrames;
             GifFrameDelay = frameDelay;
             var start = FlashOverlay.Clock.GetTimestamp();
             _gifTimer = new DispatcherTimer(frameDelay, DispatcherPriority.Render, (_, _) =>
@@ -76,8 +79,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal void ApplyMotion(FlashMotionState m)
         {
             var k = DesktopScaling > 0 ? DesktopScaling : 1;
-            _card.Width = m.MediaW / k;
-            _card.Height = m.MediaH / k;
+            (_card.Width, _card.Height) = DeckShapedMedia(m.MediaW / k, m.MediaH / k);   // a Deck card eases into a new shape
             _motionRotate.Angle = m.AngleRad * 180 / Math.PI;
             Width = m.W / k + 2 * GlowPadPx / k;
             Height = m.H / k + 2 * GlowPadPx / k;
@@ -88,7 +90,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var r = new PixelRect(DeckPadPx, DeckPadPx, (int)Math.Ceiling(m.W) + 2 * glow, (int)Math.Ceiling(m.H) + 2 * glow);
             if (r == input[0]) return;
             input[0] = r;
-            X11Overlay.SetInputRect(this, r);   // Windows: the deck tick polls DeckInputPx
+            if (!Staged) X11Overlay.SetInputRect(this, r); else StageMotionInput(r);   // Windows: the deck tick polls DeckInputPx; staged: the stage's input
         }
         // The picture, its glow card and the TvOff whiten move together on an exit; the sparks do not.
         private readonly Panel _card, _picture, _root;
@@ -106,7 +108,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private void SetDisplayedAlpha(double alpha)
         {
             DisplayedAlpha = alpha;
-            X11Overlay.SetOpacity(this, alpha);
+            ApplyAlpha(alpha);
         }
         private DispatcherTimer? _lifetimeTimer;
         private DispatcherTimer? _fadeTimer;
@@ -175,21 +177,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             onTap ??= onPop;   // a left press or a tap; a Flicker Deck card flips here (WPF FlashService.cs:2700-2701)
             IsHitTestVisible = true;
+            TakesClicks = true;
+            var target = HitTarget;
+            if (_slot != null) { _slot.IsHitTestVisible = true; FlashOverlay.RefreshStageInput(); }
             double NowMs() => FlashOverlay.Clock.GetElapsedTime(0).TotalMilliseconds;
-            PointerPressed += (_, e) =>
+            target.PointerPressed += (_, e) =>
             {
                 // WPF FlashService.cs:5401-5408 routes only left and right mouse presses to the flash.
-                var properties = e.GetCurrentPoint(this).Properties;
+                var properties = e.GetCurrentPoint(target).Properties;
                 var kind = properties.PointerUpdateKind;
                 var mouse = e.Pointer.Type == PointerType.Mouse;
                 if (mouse && kind is not (PointerUpdateKind.LeftButtonPressed or PointerUpdateKind.RightButtonPressed)) return;
+                // WPF FlashService.cs:2685-2688 (#1416): bubbles draw above flashes, so a press where a bubble
+                // covers the flash is the bubble's. Unhandled, it bubbles on to the stage's bubble handler.
+                if (_slot != null && BubbleOverlay.BubbleAt(StagePoint(e))) return;
 
                 var pop = mouse ? kind == PointerUpdateKind.RightButtonPressed : !properties.IsLeftButtonPressed;
                 e.Handled = pop || !mouse;
                 if (pop) { onPop(); return; }
-                if (!CoreSettings.Current.FlashDraggable || !FlashOverlay.OwnsMotion) { onTap(); return; }
+                // WPF FlashService.cs:2700: a left press grabs when dragging is on and owned, and always on a Back Room preview.
+                if (!PreviewV2 && (!CoreSettings.Current.FlashDraggable || !FlashOverlay.OwnsMotion)) { onTap(); return; }
                 var m = FlashOverlay.MotionForDrag(this);
-                var p = this.PointToScreen(e.GetPosition(this));
+                var p = target.PointToScreen(e.GetPosition(target));
                 FlashDrag.Begin(m, p.X, p.Y, NowMs());
                 MotionStyle = FlashMotionStyle.DriftBounce;
                 _motionRotate.Angle = 0;
@@ -197,27 +206,47 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 _card.Width = m.MediaW / k;
                 _card.Height = m.MediaH / k;
                 if (_image.Clip is RectangleGeometry clip) clip.Rect = new Rect(0, 0, _card.Width, _card.Height);
-                e.Pointer.Capture(this);
+                e.Pointer.Capture(target);
             };
-            PointerMoved += (_, e) =>
+            target.PointerMoved += (_, e) =>
             {
                 if (FlashOverlay.Drifting.Find(x => x.Window == this).Motion?.Drag is not { Held: true } d) return;
-                var p = this.PointToScreen(e.GetPosition(this));
+                var p = target.PointToScreen(e.GetPosition(target));
                 FlashDrag.Sample(d, p.X, p.Y, NowMs());
             };
-            PointerReleased += (_, e) =>
+            target.PointerReleased += (_, e) =>
             {
                 var m = FlashOverlay.Drifting.Find(x => x.Window == this).Motion;
                 if (m?.Drag is not { Held: true }) return;
                 // WPF FlashService.cs:2768-2773,2876: final sample and destination work area, in pixels.
-                var p = this.PointToScreen(e.GetPosition(this));
+                var p = target.PointToScreen(e.GetPosition(target));
                 FlashDrag.Sample(m.Drag, p.X, p.Y, NowMs());
-                var area = (ScreenList.Enumerate(this).FirstOrDefault(s => s.Bounds.Contains(p)) ?? Screens.ScreenFromPoint(p))?.WorkingArea;
+                var area = (ScreenList.Enumerate(target).FirstOrDefault(s => s.Bounds.Contains(p)) ?? Screens.ScreenFromPoint(p))?.WorkingArea;
                 if (area is { Width: > 0, Height: > 0 } wa)
                     (m.BoundsX, m.BoundsY, m.BoundsW, m.BoundsH) = (wa.X, wa.Y, wa.Width, wa.Height);
-                var outcome = FlashDrag.Release(m, NowMs(), CoreSettings.Current.MotionLevel);
+                var drag = m.Drag;
+                // WPF FlashService.cs:3135: MotionFx.Level, the setting capped by the OS and Gentle visuals.
+                var level = DeckLevel;
+                var outcome = FlashDrag.Release(m, NowMs(), level);
                 e.Pointer.Capture(null);
                 e.Handled = true;
+                if (PreviewV2)
+                {
+                    if (IsFadingOut) return;
+                    // WPF FlashService.cs:3136-3151: a Back Room preview pops on release with motion Off or on a 1-in-3
+                    // roll, else it is flung off screen (walls opened three screens wide). Nothing is saved.
+                    if (level == MotionLevel.Off || FlashOverlay.Rng.Next(3) == 0) { onPop(); return; }
+                    if (outcome != FlashDragOutcome.Fling)
+                    {
+                        m.Vx = (p.X < m.BoundsX + m.BoundsW / 2 ? -1 : 1) * 1100;
+                        m.Vy = (FlashOverlay.Rng.NextDouble() - .5) * 500;
+                    }
+                    m.Drag = drag;
+                    if (drag != null) drag.Flinging = true;
+                    m.BoundsX -= m.BoundsW; m.BoundsY -= m.BoundsH;
+                    m.BoundsW *= 3; m.BoundsH *= 3;
+                    return;
+                }
                 if (outcome == FlashDragOutcome.Tap) onTap();   // WPF FlashService.cs:3152-3157
                 else if (outcome == FlashDragOutcome.Fling && IsNatasha && !NatashaDodged && !IsFadingOut)
                 {
@@ -229,7 +258,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     ExpireAfter(700);
                 }
             };
-            PointerCaptureLost += (_, _) =>
+            target.PointerCaptureLost += (_, _) =>
             {
                 var m = FlashOverlay.Drifting.Find(x => x.Window == this).Motion;
                 if (m?.Drag is { Held: true }) FlashDrag.Release(m, NowMs(), MotionLevel.Off);
@@ -248,14 +277,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             HideDodgeRing(); // WPF FlashLayer.cs:759: no dodge ring during an exit.
             _lifetimeTimer?.Stop(); _lifetimeTimer = null;
             StopFadeClock();
-            IsHitTestVisible = false;
-            X11Overlay.SetClickThrough(this, true);
+            StopTakingClicks();
             GrowForExit();
             _exitScale = new ScaleTransform();
             _exitRotate = new RotateTransform();
             _exitShift = new TranslateTransform();
             _card.RenderTransform = Deck != null   // WPF FlashLayer.cs:518-523: a leaving card eases out of its pose
-                ? new TransformGroup { Children = { _deckScale, _deckRotate, _deckShift, _exitScale, _exitRotate, _exitShift } }
+                ? new TransformGroup { Children = { DeckTurnMatrix, _deckScale, _deckRotate, _deckShift, _exitScale, _exitRotate, _exitShift } }
                 : new TransformGroup { Children = { _exitScale, _exitRotate, _exitShift } };
             BuildExitLayers(exit);
             Apply(FlashExit.Sample(exit));
@@ -264,12 +292,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         /// <summary>WPF BuildShatter/DrawShards: hard-edged pieces of the letterboxed image,
         /// no glow halo, stepping the shared pixel-space physics on the monitor it is on now.</summary>
-        internal bool TryBeginShatter(MotionLevel motion, Random rng)
+        internal bool TryBeginShatter(MotionLevel motion, Random rng, bool ninePieces = false)
         {
             if (Exit != null || Shatter != null || DeckShatter != null || _image.Source is not { } source) return false;
             var (x, y, fit, scale, bounds) = PictureOnScreen(source);
             var state = FlashShatter.Create(x, y, fit.Width * scale, fit.Height * scale,
-                bounds.X, bounds.Y, bounds.Width, bounds.Height, motion, rng);
+                bounds.X, bounds.Y, bounds.Width, bounds.Height, motion, rng, ninePieces);
             if (state.Shards.Length == 0) return false; // Motion Off falls through to FlashExit, like WPF.
             // WPF FlashLayer.cs:103,181-188 holds the current frame for the entire shatter.
             // A video sink reuses and eventually disposes its writable bitmap on eviction.
@@ -290,8 +318,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _lifetimeTimer?.Stop(); _lifetimeTimer = null;
             StopFadeClock();
             SyncLiveSettings();
-            IsHitTestVisible = false;
-            X11Overlay.SetClickThrough(this, true);
+            StopTakingClicks();
             // WPF draws across its full-screen compositor. Give this short-lived break the same room.
             Position = bounds.Position;
             Width = bounds.Width / scale;
@@ -332,7 +359,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private (double X, double Y, Size Fit, double Scale, PixelRect Bounds) PictureOnScreen(IImage source)
         {
             UpdateLayout();
-            var fit = Stretch.Uniform.CalculateSize(_image.Bounds.Size, source.Size);
+            var fit = Deck != null ? _image.Bounds.Size : Stretch.Uniform.CalculateSize(_image.Bounds.Size, source.Size);
             var scale = DesktopScaling > 0 ? DesktopScaling : 1;
             var imageOrigin = (_image.TranslatePoint(default, _card) ?? default) + new Vector(_card.Bounds.X, _card.Bounds.Y);
             var local = imageOrigin + new Point((_image.Bounds.Width - fit.Width) / 2, (_image.Bounds.Height - fit.Height) / 2);
@@ -444,7 +471,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 _sparks = new Canvas { IsHitTestVisible = false };
                 for (var i = 0; i < FlashExit.SparkCount(exit); i++)
                     _sparks.Children.Add(new global::Avalonia.Controls.Shapes.Ellipse { Fill = new SolidColorBrush(Color.FromRgb(0xFF, 0x69, 0xB4)) });
-                _root.Children.Add(_sparks);
+                // WPF FlashLayer.cs:564, 785, 826-840 draws each spark at its own alpha, after and outside the item's
+                // faded draw. Staged, the sparks ride the slot beside the faded picture tree (ApplyAlpha fades _root);
+                // a classic window can only fade as a whole, so Apply divides the window's alpha back out.
+                (_slot is { } slot ? slot.Children : _root.Children).Add(_sparks);
             }
         }
 
@@ -529,7 +559,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     var r = sp.RadiusPx;
                     dot.IsVisible = sp.Alpha > 0 && r > 0.2;
                     dot.Width = dot.Height = 2 * r;
-                    dot.Opacity = Math.Clamp(sp.Alpha, 0, 1);
+                    dot.Opacity = SparkOpacity(sp.Alpha, _slot != null, _alpha * Math.Clamp(s.Alpha, 0, 1));
                     Canvas.SetLeft(dot, cx + sp.Dx * sp.Distance * half - r);
                     Canvas.SetTop(dot, cy + sp.Dy * sp.Distance * half - r);
                 }
@@ -537,6 +567,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (Deck is { } deck && Exit is { } leaving)
                 ApplyDeckPose(FlickerDeck.Settle(FlickerDeck.Sample(deck, DeckLevel), leaving.ElapsedSec));
             SetDisplayedAlpha(_alpha * Math.Clamp(s.Alpha, 0, 1));
+        }
+
+        /// <summary>A pop spark's own opacity, as WPF draws it (FlashLayer.cs:838, the spark's alpha alone). Staged, the
+        /// sparks sit outside the faded tree, so that is the spark's alpha. A classic window fades as a whole at
+        /// <paramref name="windowAlpha"/>, so the spark is drawn at its alpha over the window's: exact while the window
+        /// is at least as opaque as the spark (always at the default 100 % flash opacity), capped at the window's own
+        /// alpha below that.</summary>
+        internal static double SparkOpacity(double sparkAlpha, bool staged, double windowAlpha)
+        {
+            var a = Math.Clamp(sparkAlpha, 0, 1);
+            if (staged) return a;
+            return windowAlpha <= 0 ? 0 : Math.Min(1, a / windowAlpha);
         }
 
         /// <summary>WPF SpawnFlashWindow glow (FlashService.cs:1881-1967; values from FlashFxRules): a
@@ -568,6 +610,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private Panel? _dodgeRing;
         private global::Avalonia.Controls.Shapes.Arc? _dodgeArc;
         internal bool IsNatasha { get; set; }
+        /// <summary>WPF FlashWindow.PreviewV2: an authored Back Room burst (always clickable, a slow drift in its
+        /// peripheral lane, a nine-piece break, never Natasha's).</summary>
+        internal bool PreviewV2 { get; set; }
         /// <summary>FlashOverlay.Clock timestamp when the 4 s dodge ring empties.</summary>
         internal long NatashaDodgeUntil { get; private set; }
         /// <summary>WPF FlashService.cs:6016: a fling threw the red flash away before its ring emptied.</summary>
@@ -590,6 +635,40 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 Children = { new global::Avalonia.Controls.Shapes.Ellipse { Fill = new SolidColorBrush(Color.FromArgb(0x99, 0x10, 0x06, 0x0C)) }, _dodgeArc },
             };
             _card.Children.Add(_dodgeRing);
+            if (OnCompositor)
+            {
+                // WPF FlashLayer.DrawDodgeRing (FlashLayer.cs:809-823) on a compositor flash: the dial is sized by the
+                // picture, round-capped, its dark disc 3 px past the ring. Sized again as the picture lays out.
+                _dodgeArc.StrokeLineCap = PenLineCap.Round;
+                _dodgeArc.HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center;
+                _dodgeArc.VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center;
+                _image.PropertyChanged += (_, e) => { if (e.Property == BoundsProperty) SizeLayerDodgeRing(); };
+                SizeLayerDodgeRing();
+            }
+        }
+
+        /// <summary>WPF FlashLayer.cs:815, 820, in device px: radius 6 % of the picture's short side, held to 12-22, stroke
+        /// 0.24 of it, at least 3.</summary>
+        internal static (double Radius, double Stroke) LayerDialSize(double fitW, double fitH)
+        {
+            var r = Math.Clamp(Math.Min(fitW, fitH) * 0.06, 12, 22);
+            return (r, Math.Max(3, r * 0.24));
+        }
+
+        /// <summary>The layer dial for the picture's fit, in DIPs (WPF draws in px at the same numbers, dpi 1 = DIP).</summary>
+        private void SizeLayerDodgeRing()
+        {
+            if (_dodgeRing is not { } ring || _dodgeArc is not { } arc) return;
+            var fit = _image.Source is { } src && _image.Bounds.Width > 0 && _image.Bounds.Height > 0
+                ? Stretch.Uniform.CalculateSize(_image.Bounds.Size, src.Size) : _image.Bounds.Size;
+            // WPF's layer works in device pixels: size there, then back to this card's DIPs.
+            var k = LookScale;
+            var (r, stroke) = LayerDialSize(fit.Width * k, fit.Height * k);
+            (r, stroke) = (r / k, stroke / k);
+            arc.StrokeThickness = stroke;
+            arc.Width = arc.Height = 2 * r + stroke;   // the arc's stroke is centred on radius r
+            ring.Width = ring.Height = 2 * (r + 3 / k);
+            ring.Margin = new Thickness(7 / k);          // centre r + 10 px in from the corner, as cx = fit.Right - r - 10
         }
 
         internal void HideDodgeRing() { if (_dodgeRing != null) _dodgeRing.IsVisible = false; }
@@ -598,11 +677,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// Natasha's two-pulse red halo blink, and the 4 s draining dodge ring on the shared BeatLoop.</summary>
         internal void StartLuckyPulse()
         {
-            if ((!_look.LuckyPulse && !_look.NatashaBlink && _dodgeArc == null) || _pulse != null) return;
+            // WPF FlashLayer.cs:765-775: a compositor flash's Natasha cue is a red wash blinking ACROSS the picture for
+            // its whole life (with or without a halo), and the halo holds still; the classic window blinks the halo.
+            var wash = OnCompositor && IsNatasha;
+            if ((!_look.LuckyPulse && !_look.NatashaBlink && _dodgeArc == null && !wash) || _pulse != null) return;
+            if (wash && _natashaWash == null)
+            {
+                _natashaWash = new Border { Background = NatashaWashBrush, Opacity = 0, IsHitTestVisible = false };
+                _picture.Children.Insert(_picture.Children.IndexOf(_whiten) + 1, _natashaWash);
+            }
             _pulse = new ConditioningControlPanel.Avalonia.Helpers.BeatLoop(_glow, t =>
             {
+                if (_natashaWash != null)
+                    // Gentle Visuals: two 90 ms pulses are a flicker, so the wash stays dark (the halo and dial still show her).
+                    _natashaWash.Opacity = Exit != null || global::ConditioningControlPanel.Services.Safety.GentleVisuals.On
+                        ? 0 : NatashasFavourite.WashAlphaAt(t);
                 if (_look.LuckyPulse) { var (blur, opacity) = FlashFxRules.LuckyPulseAt(_look.BlurRadius, t); SetGlow(blur, opacity); }
-                else if (_look.NatashaBlink)
+                else if (_look.NatashaBlink && !wash)
                 {
                     var rest = _look.Opacity;
                     var peak = Math.Min(1.0, rest + 2.0 * NatashasFavourite.WashPeak);
@@ -616,13 +707,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                         _dodgeArc.SweepAngle = 360 * left;
                         if (left <= 0) _dodgeRing.IsVisible = false;
                     }
-                    if (_dodgeRing is not { IsVisible: true } && !_look.LuckyPulse && !_look.NatashaBlink) _pulse?.Stop();
+                    if (_dodgeRing is not { IsVisible: true } && !_look.LuckyPulse && !_look.NatashaBlink && !wash) _pulse?.Stop();
                 }
             });
             _pulse.Start();   // the shared 30 fps beat; it stops itself when the window closes
         }
 
         internal bool Pulsing => _pulse?.IsRunning == true;
+
+        private Border? _natashaWash;
+        /// <summary>The compositor flash's red wash (tests).</summary>
+        internal Border? NatashaWash => _natashaWash;
+        private static readonly IBrush NatashaWashBrush = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(
+            Color.FromRgb(NatashasFavourite.R, NatashasFavourite.G, NatashasFavourite.B));
 
         /// <summary>The corner radius (DIPs) from Core <see cref="FlashCorners"/>: WPF rounds the glow card
         /// and clips the picture to it (FlashService.cs:1956-1966, 2020-2040, ApplyCornerClip :2411).</summary>
@@ -639,13 +736,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// after drawing the glow. The clip follows the letterboxed picture, not the outer card.</summary>
         private void ClipCorners()
         {
+            if (EntranceProgress < 1) { ClipEntrance(); return; }   // flying out of its bubble (FlashOverlayWindow.DeckEntrance.cs)
             if (CornerRadiusDip <= 0 || _image.Source is not { } src || _image.Bounds.Width <= 0 || _image.Bounds.Height <= 0)
             {
                 _picture.Clip = null;
                 return;
             }
             var box = _image.Bounds.Size;
-            var fit = Stretch.Uniform.CalculateSize(box, src.Size);
+            var fit = Deck != null ? box : Stretch.Uniform.CalculateSize(box, src.Size);   // a Deck card's face fills it
             var r = Math.Min(CornerRadiusDip, Math.Min(fit.Width, fit.Height) / 2);
             _picture.Clip = new RectangleGeometry(new Rect((box.Width - fit.Width) / 2, (box.Height - fit.Height) / 2, fit.Width, fit.Height), r, r);
         }
@@ -673,7 +771,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         /// <summary>--render-all only: the flash card art as a sample picture.</summary>
         internal FlashOverlayWindow()
-            : this(new Bitmap(AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/features/flash.png"))))
+            : this(new Bitmap(Helpers.ShippedAsset.Open("features/flash.png")))
         {
             Width = 400;
             Height = 300;
@@ -724,8 +822,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Closed += (_, _) =>
             {
                 _lifetimeTimer?.Stop(); _lifetimeTimer = null; StopFadeClock(); _closed = true; _image.Source = null;
+                _pulse?.Stop();
                 _gifTimer?.Stop(); _gifTimer = null;
-                if (_gifFrames is { } frames) for (var i = 1; i < frames.Count; i++) frames[i].Dispose();
+                if (_gifFrames is { } frames && _ownsGifFrames) for (var i = 1; i < frames.Count; i++) frames[i].Dispose();
                 _gifFrames = null;
                 if (ownsPicture) picture.Dispose();
                 DropDeckPictures();

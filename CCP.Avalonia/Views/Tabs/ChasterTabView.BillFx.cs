@@ -74,7 +74,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // Gentle visuals: the print's fade-in never rises faster than the 300 ms floor.
             _ = BillTween(OpacityProperty, opacity, open ? 1 : 0, open ? ConditioningControlPanel.Services.Safety.GentleVisuals.RiseMs(231) : ms, new LinearEasing()).RunAsync(ReceiptHost, token);
             if (open)
-                _ = BillTween(TranslateTransform.YProperty, -10, 0, ms, new BackEaseOut()).RunAsync(ReceiptHost, token);
+                _ = BillTween(TranslateTransform.YProperty, -10, 0, ms, new global::ConditioningControlPanel.Avalonia.Theme.BackEaseOutAmplitude { Amplitude = 0.4 }).RunAsync(ReceiptHost, token);   // WPF ChasterTabView.Fx.cs:855
             try
             {
                 await BillTween(HeightProperty, from, to, ms, open ? new CubicEaseOut() : new CubicEaseIn()).RunAsync(ReceiptHost, token);

@@ -82,7 +82,16 @@ public class FlashGapTests
         BubbleOverlay.Field.LuckyProc!(20);
         Assert.Same(w, LuckyFlashToast.Active);
         Assert.Equal(1, w.Alpha);
-        Assert.Equal("20x XP", w.MultiplierText);
+        // WPF MainWindow.Enhancements.cs:2140,2175: "LUCKY!" over "{N}x XP!" whatever the proc label says.
+        Assert.Equal("20x XP!", w.MultiplierText);
+        Assert.Equal("LUCKY!", w.TitleText);
+        if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+        {
+            System.IO.Directory.CreateDirectory(evidence);
+            w.UpdateLayout();
+            using var frame = w.CaptureRenderedFrame();
+            frame?.Save(System.IO.Path.Combine(evidence, "LuckyToast-bubble-20x.png"));
+        }
         Assert.Equal(Color.FromRgb(0xFF, 0x69, 0xB4), Assert.IsType<SolidColorBrush>(w.Accent).Color);
         clock.Now = 6500;
         w.Tick();

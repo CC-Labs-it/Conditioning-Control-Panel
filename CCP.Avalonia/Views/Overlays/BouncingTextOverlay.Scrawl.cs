@@ -24,8 +24,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays;
 internal static partial class BouncingTextOverlay
 {
     internal static Func<bool> ScrawlOn = () => SuperAccess.IsOn(SuperEffect.Scrawl);
-    internal static Func<Action<int, int>, IDisposable?> ScrawlListen = GazeDriftMouseHook.Start;
+    /// <summary>WPF <c>new GlobalMouseHook { LeftDown = OnScrawlDown }</c>: a left press the callback answers
+    /// true for is eaten. Windows only (<see cref="GazeDriftMouseHook.StartSwallowing"/>); on Linux the words
+    /// take the press through their input region (<see cref="ScrawlTakesInputByRegion"/>).</summary>
+    internal static Func<Func<int, int, bool>, IDisposable?> ScrawlListen = GazeDriftMouseHook.StartSwallowing;
     internal static bool ScrawlListenWhenTesting;
+    /// <summary>WPF ProbeClickTarget (desktop px): is the window that would get the click ours, and click-through.</summary>
+    internal static Func<int, int, (bool Ours, bool ClickThrough)> ProbeClickTarget = GazeDriftMouseHook.ProbeClickTarget;
+    /// <summary>X11 cannot eat a press from a hook, so there the words' own boxes become input on the
+    /// window that draws them (the shared stage's per-owner input rects, or the classic window's own).</summary>
+    internal static bool ScrawlTakesInputByRegion = !OperatingSystem.IsWindows();
     private static ScrawlField? _scrawl;
     private static IDisposable? _scrawlListener;
     private static string _scrawlFont = "";
@@ -66,11 +74,10 @@ internal static partial class BouncingTextOverlay
         }, () => global::ConditioningControlPanel.Localization.Loc.Get("super_scrawl_corner"));
         foreach (var window in Windows) window.AttachScrawl(_scrawl, face);
         var scene = _scrawl;
+        // The hook is installed here, on the UI thread, so its callback runs on it: the decision reads the live
+        // words directly and the slam itself is posted (WPF BeginInvoke(BeginSlam)).
         if (!SkipPlatformChecksForTests || ScrawlListenWhenTesting)
-            _scrawlListener = ScrawlListen((x, y) => Dispatcher.UIThread.Post(() =>
-            {
-                if (_running && ReferenceEquals(scene, _scrawl)) ScrawlClick(x, y);
-            }));
+            _scrawlListener = ScrawlListen((x, y) => ReferenceEquals(scene, _scrawl) && ScrawlDown(x, y));
     }
 
     private static void StopScrawl()
@@ -81,6 +88,7 @@ internal static partial class BouncingTextOverlay
 
     private static void DisableScrawl()
     {
+        ClearScrawlInput();
         var listener = _scrawlListener; _scrawlListener = null;
         if (listener != null) ThreadPool.QueueUserWorkItem(_ => { try { listener.Dispose(); } catch { } });
         if (_scrawl == null) return;
@@ -192,36 +200,176 @@ internal static partial class BouncingTextOverlay
             : ((Engine.MinX + Engine.MaxX) / 2, (Engine.MinY + Engine.MaxY) / 2, Engine.MaxX - Engine.MinX);
     }
 
-    // The hook observes, never consumes, a click. Keep CCP controls usable even where a word overlaps them.
-    internal static void ScrawlClick(int px, int py)
+    /// <summary>WPF TickScrawl's hit boxes: 8 DIP round each word, read while the words can be slammed (running,
+    /// not hidden for a video, Scrawl on, Slam on). WPF :657 "Slam off: no hit boxes", :213 "hidden words cannot
+    /// be slammed".</summary>
+    private const double ScrawlHitPad = 8;
+    private static bool ScrawlCanSlam => _running && !_paused && _scrawl != null && ScrawlOptions.SlamOn(CoreSettings.Current.ScrawlSlam);
+
+    /// <summary>The topmost word whose hit box holds this desktop px, or -1 (WPF OnScrawlDown's walk, last word first).
+    /// A word already mid-slam still owns its box: the press is taken and the slam ignores it (WPF BeginSlam).</summary>
+    private static int ScrawlWordAt(int px, int py)
     {
-        if (!_running || _scrawl == null || !ScrawlOptions.SlamOn(CoreSettings.Current.ScrawlSlam) || ClickOverOwnWindow(px, py)) return;
         double x = px / _screenScale, y = py / _screenScale;
         for (int i = Engine.Logos.Count - 1; i >= 0; i--)
         {
             var l = Engine.Logos[i];
-            if (x < l.PosX - 8 || x > l.PosX + l.TextWidth + 8 || y < l.PosY - 8 || y > l.PosY + l.TextHeight + 8 || l.SlamT >= 0) continue;
-            (l.SlamX, l.SlamY, l.SlamW) = MonitorCentreAt(l.PosX + l.TextWidth / 2, l.PosY + l.TextHeight / 2);
-            // Motion off: the word stays put, only the still stamp lands at the centre and fades.
-            if (ScrawlMotion == MotionLevel.Off) _scrawl.SlamLanded(l.Text, l.SlamX, l.SlamY, l.SlamW);
-            else { l.SlamT = 0; l.SlamLanded = false; }
-            return;
+            if (x < l.PosX - ScrawlHitPad || x > l.PosX + l.TextWidth + ScrawlHitPad || y < l.PosY - ScrawlHitPad || y > l.PosY + l.TextHeight + ScrawlHitPad) continue;
+            return i;
+        }
+        return -1;
+    }
+
+    /// <summary>WPF OnScrawlDown + ScrawlRules.MaySwallow: the word under a press that may be eaten, or -1. Never
+    /// a click CCP's own window would get (the panel, Lockdown, a lock card, a leash window, an attention check, a
+    /// bubble or flash the stage takes the mouse for, the panic button); a click-through window of ours does not count.</summary>
+    internal static int ScrawlTarget(int px, int py)
+    {
+        if (!ScrawlCanSlam) return -1;
+        var i = ScrawlWordAt(px, py);
+        if (i < 0) return -1;
+        var (ours, clickThrough) = ProbeClickTarget(px, py);
+        return ScrawlRules.MaySwallow(true, ours, clickThrough) ? i : -1;
+    }
+
+    /// <summary>The Windows hook's left press (UI thread, inside the hook): true eats it, and the slam follows on
+    /// the dispatcher as WPF's BeginInvoke(BeginSlam).</summary>
+    internal static bool ScrawlDown(int px, int py)
+    {
+        var i = ScrawlTarget(px, py);
+        if (i < 0) return false;
+        var scene = _scrawl;
+        Dispatcher.UIThread.Post(() => { if (ReferenceEquals(scene, _scrawl)) BeginSlam(i); });
+        return true;
+    }
+
+    /// <summary>A press decided now, the slam at once (tests drive the rule through this).</summary>
+    internal static void ScrawlClick(int px, int py)
+    {
+        var i = ScrawlTarget(px, py);
+        if (i >= 0) BeginSlam(i);
+    }
+
+    /// <summary>Linux: a press the words' input region took (the region already leaves CCP's own windows out).
+    /// True when a word was there and the press is spent on it.</summary>
+    internal static bool ScrawlPressed(int px, int py)
+    {
+        if (!ScrawlCanSlam) return false;
+        var i = ScrawlWordAt(px, py);
+        if (i < 0) return false;
+        BeginSlam(i);
+        return true;
+    }
+
+    /// <summary>WPF BeginSlam: pull the word to its screen's centre; motion Off stamps in place.</summary>
+    private static void BeginSlam(int idx)
+    {
+        if (!ScrawlCanSlam || idx >= Engine.Logos.Count) return;
+        var l = Engine.Logos[idx];
+        if (l.SlamT >= 0) return;
+        (l.SlamX, l.SlamY, l.SlamW) = MonitorCentreAt(l.PosX + l.TextWidth / 2, l.PosY + l.TextHeight / 2);
+        // Motion off: the word stays put, only the still stamp lands at the centre and fades.
+        if (ScrawlMotion == MotionLevel.Off) { _scrawl!.SlamLanded(l.Text, l.SlamX, l.SlamY, l.SlamW); return; }
+        l.SlamT = 0;
+        l.SlamLanded = false;
+    }
+
+    // ---- Linux: the words' boxes as input on the window that draws them ----
+
+    private static PixelRect[] _scrawlBoxes = new PixelRect[8];
+    private static PixelRect[] _scrawlCut = new PixelRect[8];
+    private static PixelRect[] _scrawlLocal = new PixelRect[8];
+
+    /// <summary>Where CCP's own windows take the mouse, in desktop px (tests swap it). A press there is theirs
+    /// (WPF MaySwallow, ours and not click-through), so the words' region leaves it out.</summary>
+    internal static Func<IReadOnlyList<PixelRect>> OwnInputRegions = DefaultOwnInputRegions;
+
+    private static IReadOnlyList<PixelRect> DefaultOwnInputRegions()
+    {
+        var list = new List<PixelRect>();
+        if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) return list;
+        var drawing = new HashSet<Window>();
+        foreach (var w in Windows) { drawing.Add(w); if (w.StageWindow is { } sw) drawing.Add(sw); }
+        foreach (var w in desktop.Windows)
+        {
+            if (!w.IsVisible || drawing.Contains(w)) continue;
+            if (X11Overlay.InputRegionOf(w) is { } region)
+            {
+                foreach (var r in region) list.Add(new PixelRect(w.Position.X + r.X, w.Position.Y + r.Y, r.Width, r.Height));
+                continue;
+            }
+            list.Add(new PixelRect(w.Position, PixelSize.FromSize(w.Bounds.Size, w.DesktopScaling)));
+        }
+        return list;
+    }
+
+    /// <summary>Each frame on Linux: the slammable words' boxes, less CCP's own input, onto each screen's window.</summary>
+    private static void ApplyScrawlInput()
+    {
+        if (!ScrawlTakesInputByRegion) return;
+        int n = 0;
+        if (ScrawlCanSlam)
+        {
+            var logos = Engine.Logos;
+            if (_scrawlBoxes.Length < logos.Count) _scrawlBoxes = new PixelRect[logos.Count * 2];
+            double k = _screenScale;
+            foreach (var l in logos)
+            {
+                int left = (int)Math.Floor((l.PosX - ScrawlHitPad) * k), top = (int)Math.Floor((l.PosY - ScrawlHitPad) * k);
+                int right = (int)Math.Ceiling((l.PosX + l.TextWidth + ScrawlHitPad) * k), bottom = (int)Math.Ceiling((l.PosY + l.TextHeight + ScrawlHitPad) * k);
+                if (right > left && bottom > top) _scrawlBoxes[n++] = new PixelRect(left, top, right - left, bottom - top);
+            }
+            if (n > 0)
+                foreach (var own in OwnInputRegions()) n = Subtract(ref _scrawlBoxes, n, own, ref _scrawlCut);
+        }
+        foreach (var w in Windows)
+        {
+            var screen = w.ScreenBounds;
+            if (_scrawlLocal.Length < n) _scrawlLocal = new PixelRect[n * 2];
+            int m = 0;
+            for (int i = 0; i < n; i++)
+            {
+                var r = _scrawlBoxes[i].Intersect(screen);
+                if (r.Width <= 0 || r.Height <= 0) continue;
+                _scrawlLocal[m++] = new PixelRect(r.X - screen.X, r.Y - screen.Y, r.Width, r.Height);
+            }
+            w.SetScrawlInput(_scrawlLocal, m);
         }
     }
 
-    internal static Func<int, int, bool> ClickOverOwnWindow = (x, y) =>
+    /// <summary>The words take no press now: Slam off, Scrawl off, a video hides them, the run stops.</summary>
+    private static void ClearScrawlInput()
     {
-        if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) return false;
-        return desktop.Windows.Any(w => w is not BouncingTextOverlayWindow && w.IsVisible &&
-            x >= w.Position.X && y >= w.Position.Y && x < w.Position.X + w.Bounds.Width * w.DesktopScaling && y < w.Position.Y + w.Bounds.Height * w.DesktopScaling);
-    };
+        foreach (var w in Windows) w.SetScrawlInput(_scrawlLocal, 0);
+    }
+
+    /// <summary>Rect difference in place: every box less <paramref name="cut"/>, at most four pieces each.</summary>
+    internal static int Subtract(ref PixelRect[] boxes, int n, PixelRect cut, ref PixelRect[] scratch)
+    {
+        if (cut.Width <= 0 || cut.Height <= 0) return n;
+        if (scratch.Length < n * 4) scratch = new PixelRect[n * 4 + 8];
+        int m = 0;
+        for (int i = 0; i < n; i++)
+        {
+            var b = boxes[i];
+            var x = b.Intersect(cut);
+            if (x.Width <= 0 || x.Height <= 0) { scratch[m++] = b; continue; }
+            if (x.Y > b.Y) scratch[m++] = new PixelRect(b.X, b.Y, b.Width, x.Y - b.Y);
+            if (x.Bottom < b.Bottom) scratch[m++] = new PixelRect(b.X, x.Bottom, b.Width, b.Bottom - x.Bottom);
+            if (x.X > b.X) scratch[m++] = new PixelRect(b.X, x.Y, x.X - b.X, x.Height);
+            if (x.Right < b.Right) scratch[m++] = new PixelRect(x.Right, x.Y, b.Right - x.Right, x.Height);
+        }
+        (boxes, scratch) = (scratch, boxes);
+        return m;
+    }
 
     private static bool StepScrawlSlam(BouncingTextEngine.Logo l, double dt)
     {
         if (_scrawl == null || l.SlamT < 0) return false;
         l.SlamT += dt;
         double x = l.SlamX - l.TextWidth / 2, y = l.SlamY - l.TextHeight / 2;
-        if (l.SlamT <= ScrawlRules.SlamTravel)
+        // WPF StepSlam (:737): motion turned Off mid-travel lands the word at once.
+        if (l.SlamT <= ScrawlRules.SlamTravel && ScrawlMotion != MotionLevel.Off)
         {
             double f = Math.Min(1, dt * ScrawlRules.SlamPull);
             l.PosX += (x - l.PosX) * f; l.PosY += (y - l.PosY) * f;
@@ -301,11 +449,77 @@ internal sealed partial class BouncingTextOverlayWindow
 
     internal ScrawlLayer? ScrawlLayerForTests => _scrawlLayer;
     internal TranslateTransform? ShakeForTests => _shake;
+
+    // ---- Linux: the words take a press only over their own boxes ----
+
+    private int _scrawlInputCount;
+    private Window? _scrawlPressStage;
+
+    /// <summary>How a classic window's input region reaches the platform (tests swap it).</summary>
+    internal static Func<Window, PixelRect[], int, bool> ApplyClassicInput = (w, rects, n) => X11Overlay.SetInputRects(w, rects, n);
+
+    /// <summary>The words' boxes (window px) this window takes the mouse over now (tests).</summary>
+    internal int ScrawlInputCount => _scrawlInputCount;
+
+    /// <summary>Hosted: this window's share of the stage's input union (beside the bubbles' discs and the clickable
+    /// flashes); classic: the window's own input region. Count 0 hands every press back.</summary>
+    internal void SetScrawlInput(PixelRect[] rects, int n)
+    {
+        if (n == 0 && _scrawlInputCount == 0) return;
+        _scrawlInputCount = n;
+        if (HostedOnDemand)
+        {
+            if (StageWindow is not { } stage) { _scrawlInputCount = 0; return; }
+            HookScrawlPress(stage);
+            SharedOverlayHost.SetInputRects(stage, this, rects, n);
+            return;
+        }
+        HookScrawlPress(this);
+        IsHitTestVisible = n > 0;
+        ApplyClassicInput(this, rects, n);
+    }
+
+    private void HookScrawlPress(Window target)
+    {
+        if (ReferenceEquals(_scrawlPressStage, target)) return;
+        UnhookScrawlPress();
+        _scrawlPressStage = target;
+        target.AddHandler(PointerPressedEvent, OnScrawlPressed, global::Avalonia.Interactivity.RoutingStrategies.Bubble);
+    }
+
+    /// <summary>The stage goes (released, closed, the run stops): its press handler and this window's input go with it.</summary>
+    internal void ReleaseScrawlInput()
+    {
+        if (_scrawlPressStage is { } stage && !ReferenceEquals(stage, this) && _scrawlInputCount > 0)
+            SharedOverlayHost.SetInputRects(stage, this, System.Array.Empty<PixelRect>(), 0);
+        _scrawlInputCount = 0;
+        UnhookScrawlPress();
+    }
+
+    private void UnhookScrawlPress()
+    {
+        _scrawlPressStage?.RemoveHandler(PointerPressedEvent, OnScrawlPressed);
+        _scrawlPressStage = null;
+    }
+
+    /// <summary>A left press the words' region took. A bubble or a clickable flash at the point keeps it
+    /// (they share the stage's input union), and nothing happens once the run has stopped.</summary>
+    private void OnScrawlPressed(object? sender, global::Avalonia.Input.PointerPressedEventArgs e)
+    {
+        if (e.Handled || sender is not Window source || _scrawlInputCount == 0) return;
+        if (e.GetCurrentPoint(source).Properties.PointerUpdateKind != global::Avalonia.Input.PointerUpdateKind.LeftButtonPressed) return;
+        if (e.Source is Visual v && (v is StageInputSlot || global::Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<StageInputSlot>(v) != null)) return;
+        var p = e.GetPosition(source);
+        var px = new PixelPoint(_screen.X + (int)Math.Floor(p.X * _targetScale), _screen.Y + (int)Math.Floor(p.Y * _targetScale));
+        if (BubbleOverlay.BubbleAt(px)) return;
+        if (BouncingTextOverlay.ScrawlPressed(px.X, px.Y)) e.Handled = true;
+    }
 }
 
 /// <summary>WPF ScrawlLayer + ScrawlScene.Render: one bouncing-text window's view of the shared Core field,
-/// in engine DIPs moved into the window by its origin. Every fade is baked into a cached brush or pen
-/// (alpha in 64 steps) instead of a pushed opacity: on Skia each pushed opacity is a save-layer over the
+/// in engine DIPs moved into the window by its origin. A single-draw fade is baked into a cached brush or pen
+/// (alpha in 64 steps); where WPF fades several draws as one group (a stamp's body, a drip, the label) a fading
+/// group takes an opacity layer bounded to its own few hundred pixels. Never an unbounded pushed opacity: on Skia that is a save-layer over the
 /// whole full-screen window (AGENTS.md Skia traps).</summary>
 internal sealed class ScrawlLayer : Control
 {
@@ -425,10 +639,12 @@ internal sealed class ScrawlLayer : Control
             {
                 // Afterglow: a halo that settles into a slow breath, phased per stamp.
                 if (leftover) dc.DrawGeometry(null, Pen(ink, 0.22 * al * ScrawlRules.AfterglowStrength(s.Age, life, motion, s.Phase), halo), text);
-                if (s.Slam || s.Gold) dc.DrawGeometry(null, Pen(ink, 0.22 * al, halo), text);
-                dc.DrawGeometry(Solid(ink, ScrawlRules.FillAlpha * al), Pen(ink, ScrawlRules.StrokeAlpha * al, s.Slam ? slamStroke : stroke), text);
-                if (Solid(ink, ScrawlRules.DotAlpha * al) is { } dot)
-                    foreach (var q in s.Dots) dc.DrawEllipse(dot, null, new Point(q.X, q.Y), q.R, q.R);
+                // WPF ScrawlScene.cs:132-136 fades halo, fill, stroke and dots as ONE group (PushOpacity(al)), so where
+                // they overlap a fading stamp is no denser than al. The group layer is bounded to the stamp (word-sized,
+                // never the window) and only taken while the stamp is fading.
+                if (al >= GroupFull) DrawStampBody(dc, s, ink, text, al, stroke, slamStroke, halo);
+                else using (Group(dc, al, StampBounds(s, text, halo)))
+                    DrawStampBody(dc, s, ink, text, 1, stroke, slamStroke, halo);
             }
             if (leftover && melt > 0.001) DrawDrips(dc, s, ink, life, al, fs, motion);
         }
@@ -461,11 +677,55 @@ internal sealed class ScrawlLayer : Control
         if (_label == null) return;
         double lu = _f.LabelAge / ScrawlRules.FloatLife, ls = ScrawlRules.LabelScale(_f.LabelAge, motion);
         double la = Math.Min(1, _f.LabelAge / ScrawlRules.LabelAlphaIn) * (1 - lu * lu);
+        if (la <= 0) return;
         using (dc.PushTransform(Matrix.CreateScale(ls, ls) * Matrix.CreateTranslation(_f.LabelX, _f.LabelY - lu * fs * 2)))
         {
-            dc.DrawGeometry(null, Pen(Inks[ScrawlField.Gold], 0.22 * la, halo), _label);   // the mockup's gold glow
-            dc.DrawGeometry(Solid(LabelInk, la), null, _label);
+            // WPF ScrawlScene.cs:173-177: the gold glow and the fill fade as one group (PushOpacity), as the stamps do.
+            if (la >= GroupFull) DrawLabel(dc, _label, la, halo);
+            else using (Group(dc, la, _label.Bounds.Inflate(halo / 2 + 1)))
+                DrawLabel(dc, _label, 1, halo);
         }
+    }
+
+    /// <summary>A fade this close to 1 draws straight, with no group layer: the 64-step alpha cannot tell them apart.</summary>
+    private const double GroupFull = 0.995;
+
+    /// <summary>One opacity group bounded to <paramref name="bounds"/>. Avalonia's PushOpacity only multiplies each draw's
+    /// alpha unless the content asks for full opacity handling, which makes it a real layer (WPF's PushOpacity); the clip
+    /// goes first, so that layer is only the clip's size (Avalonia 12's PushOpacity takes no bounds), never the window.</summary>
+    private static GroupScope Group(DrawingContext dc, double opacity, Rect bounds)
+        => new(dc.PushClip(bounds), dc.PushRenderOptions(FullOpacity), dc.PushOpacity(opacity));
+
+    private static readonly RenderOptions FullOpacity = new() { RequiresFullOpacityHandling = true };
+
+    private readonly struct GroupScope(DrawingContext.PushedState clip, DrawingContext.PushedState options, DrawingContext.PushedState fade) : IDisposable
+    {
+        public void Dispose() { fade.Dispose(); options.Dispose(); clip.Dispose(); }
+    }
+
+    /// <summary>WPF ScrawlScene.cs:133-135: the slam or gold halo, the fill with its stroke, then the dots, at
+    /// <paramref name="a"/> (1 inside the stamp's group layer).</summary>
+    private static void DrawStampBody(DrawingContext dc, ScrawlStamp s, Color ink, Geometry text, double a,
+        double stroke, double slamStroke, double halo)
+    {
+        if (s.Slam || s.Gold) dc.DrawGeometry(null, Pen(ink, 0.22 * a, halo), text);
+        dc.DrawGeometry(Solid(ink, ScrawlRules.FillAlpha * a), Pen(ink, ScrawlRules.StrokeAlpha * a, s.Slam ? slamStroke : stroke), text);
+        if (Solid(ink, ScrawlRules.DotAlpha * a) is { } dot)
+            foreach (var q in s.Dots) dc.DrawEllipse(dot, null, new Point(q.X, q.Y), q.R, q.R);
+    }
+
+    /// <summary>What the stamp's group draws, in its own space: the glyphs with the widest pen, and every dot.</summary>
+    private static Rect StampBounds(ScrawlStamp s, Geometry text, double halo)
+    {
+        var r = text.Bounds.Inflate(halo / 2 + 1);
+        foreach (var q in s.Dots) r = r.Union(new Rect(q.X - q.R - 1, q.Y - q.R - 1, 2 * q.R + 2, 2 * q.R + 2));
+        return r;
+    }
+
+    private static void DrawLabel(DrawingContext dc, Geometry label, double a, double halo)
+    {
+        dc.DrawGeometry(null, Pen(Inks[ScrawlField.Gold], 0.22 * a, halo), label);   // the mockup's gold glow
+        dc.DrawGeometry(Solid(LabelInk, a), null, label);
     }
 
     /// <summary>WPF SetBody, in world space after the stamp's placement: melt (stretch, then sag), then the landing
@@ -493,11 +753,24 @@ internal sealed class ScrawlLayer : Control
             double x0 = s.X + s.Drips[i] * s.HalfW, y0 = s.Y + s.HalfH * 0.55;
             double x = x0 + ScrawlRules.DripSway(s.Age, s.Phase + i, t, motion) * fs, y = y0 + fall;
             double rx = 0.07 * fs * (1 - 0.5 * t), ry = rx * (1 + 1.8 * t), a = al * (1 - t * 0.6);
-            // The thin strand the drop still hangs from, thinning out as it lets go.
-            if (t < 0.6 && fall > ry && Pen(ink, 0.5 * a * (1 - t / 0.6), 0.9 * k) is { } strand)
-                dc.DrawLine(strand, new Point(x0, y0), new Point(x, y - ry));
-            dc.DrawEllipse(Solid(ink, ScrawlRules.DotAlpha * a), null, new Point(x, y), rx, ry);
-            dc.DrawEllipse(Solid(Bead, 150 / 255.0 * a), null, new Point(x - rx * 0.35, y - ry * 0.35), rx * 0.32, ry * 0.26);   // bead highlight
+            if (a <= 0) continue;
+            bool strand = t < 0.6 && fall > ry;
+            // WPF ScrawlScene.cs:193-203: strand, drop and bead fade as one group (PushOpacity), bounded to the drip.
+            if (a >= GroupFull) { DrawDrip(dc, ink, strand, x0, y0, x, y, rx, ry, t, k, a); continue; }
+            var box = new Rect(new Point(Math.Min(x0, x - rx), Math.Min(y0, y - ry)),
+                new Point(Math.Max(x0, x + rx), Math.Max(y0, y + ry))).Inflate(0.9 * k + 1);
+            using (Group(dc, a, box))
+                DrawDrip(dc, ink, strand, x0, y0, x, y, rx, ry, t, k, 1);
         }
+    }
+
+    private static void DrawDrip(DrawingContext dc, Color ink, bool strand, double x0, double y0, double x, double y,
+        double rx, double ry, double t, double k, double a)
+    {
+        // The thin strand the drop still hangs from, thinning out as it lets go.
+        if (strand && Pen(ink, 0.5 * a * (1 - t / 0.6), 0.9 * k) is { } line)
+            dc.DrawLine(line, new Point(x0, y0), new Point(x, y - ry));
+        dc.DrawEllipse(Solid(ink, ScrawlRules.DotAlpha * a), null, new Point(x, y), rx, ry);
+        dc.DrawEllipse(Solid(Bead, 150 / 255.0 * a), null, new Point(x - rx * 0.35, y - ry * 0.35), rx * 0.32, ry * 0.26);   // bead highlight
     }
 }

@@ -18,7 +18,11 @@ public class EmiOptionsDeskCounterTests
             var button = window.FindControl<Button>("BtnDeskCounter")!;
             var picks = window.FindControl<WrapPanel>("DeskToyPicks")!;
             Assert.Same(picks.Parent, button.Parent);
-            Assert.Equal(Loc.Get("emi_desk_opt_counter"), button.Content);
+            // WPF EmiOptionsWindow.xaml.cs:175: the words, then the gold SHOP tag; the automation name is the words alone
+            var row = Assert.IsType<StackPanel>(button.Content);
+            Assert.Equal(Loc.Get("emi_desk_opt_counter"), Assert.IsType<TextBlock>(row.Children[0]).Text);
+            Assert.IsType<ConditioningControlPanel.Avalonia.Controls.ShopTag>(row.Children[1]);
+            Assert.Equal(Loc.Get("emi_desk_opt_counter"), global::Avalonia.Automation.AutomationProperties.GetName(button));
             string? from = null, tab = null;
             window.LaunchPrizeCounter = (f, t) => { Assert.False(window.IsOpen); from = f; tab = t; };
             window.OpenPanel();

@@ -73,10 +73,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // takes the page the user was browsing themselves.
         private bool _remoteBrowserVideoActive;
 
-        /// <summary>WPF ScreenOwningWebHostName (Browser.cs:3162): a host above the panel that would hide the
-        /// video. The Arcademy is not on this head.</summary>
+        /// <summary>WPF ScreenOwningWebHostName (Browser.cs:3440): a host above the panel that would hide the video.</summary>
         private static string? ScreenOwningWebHostName() =>
-            Games.GameWindow.IsDtrhOpen() ? "Down the Rabbit Hole"
+            Games.GameWindow.IsArcademyOpen() ? "The Arcademy"
+            : Games.GameWindow.IsDtrhOpen() ? "Down the Rabbit Hole"
             : IntakeHostWindow.IsAnyOpen() ? "Graded Intake" : null;
 
         /// <summary>WPF PlayHypnotubeFromRemote (Browser.cs:3188): the URL is already allowlisted by Core
@@ -114,6 +114,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 return false;
             }
             // WPF App.AiEffects.cs:98-101 (owner 2026-10-13): a video asked for in chat plays whole.
+            ++_browserMediaClaimGeneration;
             ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.ReplaceSession(
                 ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Autonomy,
                 takeover: true, playerAskedFor: true);
@@ -154,6 +155,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private int _browserRequestGeneration;
         private int _browserMediaClaimGeneration;
+        private bool _takeoverNavigationPending;
         private Action<Uri, bool>? _pendingVideoAutoPlay;
         private WebHost? _pendingVideoHost;
         private Action? _pendingVideoNavigation;
@@ -176,6 +178,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void CancelVideoAutoPlay()
         {
             ++_browserRequestGeneration;
+            _takeoverNavigationPending = false;
             CancelTakeoverGestureRetry();
             LockCardWindow.CancelWebVideoTakeover();
             if (_cutHost != null)
@@ -220,6 +223,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 if (fired || request != _browserRequestGeneration) return;
                 fired = committed = true;
+                _takeoverNavigationPending = false;
                 host.NavigationFinished -= OnFinished;
                 _pendingVideoAutoPlay = null;
                 if (success) _ = PlayThenDisarmAsync(); else Disarm();
@@ -374,7 +378,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (BrowserPage?.PrepareBrowserNavigation() == false) return false;
                 // WPF MainWindow.Browser.cs:458,730: later links waiting for init use 50%.
                 host.SetBrowserZoom(host.BrowserZoomReady || (linkNavigation && host.BrowserZoom is not null) ? 0.5 : 0.75);
-                if (autoPlayFullscreen && WantsVideoAutoPlay(url, host)) { LockCardWindow.BeginWebVideoTakeover(); ArmVideoAutoPlay(host, url, appDriven); }
+                if (autoPlayFullscreen && WantsVideoAutoPlay(url, host))
+                {
+                    _takeoverNavigationPending = true;
+                    LockCardWindow.BeginWebVideoTakeover();
+                    ArmVideoAutoPlay(host, url, appDriven);
+                }
                 if (!host.Navigate(target)) { CancelVideoAutoPlay(); return false; }   // even when equal: WPF #867, re-click goes home
                 Log.Information("Browser navigated to {Host}", ConditioningControlPanel.Services.Logging.UrlLog.Host(url));
                 return true;
@@ -395,11 +404,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>WPF's <c>_browser.NavigationCompleted</c> handler (MainWindow.Browser.cs:132-160),
-        /// minus the unported audio-sync service injection. Forwarded by
+        /// whose audio-sync injection (WPF :145-159) runs from the same NavigationFinished in
+        /// MainShellWindow.BrowserAudioSync.cs (AudioSyncNavigationFinished). Forwarded by
         /// SettingsTabView from its WebHost with the LIVE url, so a link clicked inside the page
         /// is looked up too, not just the URL we asked for.</summary>
         internal void OnBrowserNavigationCompleted(Uri url)
         {
+            _takeoverNavigationPending = false;
             if (BrowserPage?.FindControl<TextBlock>("TxtBrowserStatus") is { } status)
             {
                 // Bound, not assigned: a local Text under {loc:Str} is undone on a language change.
@@ -481,10 +492,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var media = BrowserMediaSession.Shared;
             var mediaClaim = ++_browserMediaClaimGeneration;
             media.ReplaceSession(BrowserMediaSession.MediaOwner.AvatarLink, takeover: true);
-            if (takeover) LockCardWindow.BeginWebVideoTakeover();
+            if (takeover) { _takeoverNavigationPending = true; LockCardWindow.BeginWebVideoTakeover(); }
             void ReleaseClaim()
             {
-                if (takeover && request == _browserRequestGeneration) LockCardWindow.EndWebVideo();
+                if (takeover && request == _browserRequestGeneration) { _takeoverNavigationPending = false; LockCardWindow.EndWebVideo(); }
                 if (mediaClaim == _browserMediaClaimGeneration && media.Owner == BrowserMediaSession.MediaOwner.AvatarLink)
                     media.OnMediaStopped("embedded-browser-unavailable");
             }
@@ -574,7 +585,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 var s = CoreSettings.Current;
                 var currentName = s.UserDisplayName ?? "";
                 var dialog = new Dialogs.DisplayNameDialog(isChangeName: true, currentName: currentName);
-                if (!await dialog.ShowDialog<bool>(this)) return;
+                if (await dialog.ShowDialogSafe<bool?>(this) != true) return;   // a hidden panel still gets the ask (OwnedDialog)
 
                 var newName = dialog.DisplayName;
                 if (string.Equals(newName, currentName, StringComparison.Ordinal)) return;
@@ -590,12 +601,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     UpdateQuickLoginUI();
                 }
                 else
-                    await MessageDialog.ShowAsync(this, Loc.Get("title_name_change_failed"), error ?? Loc.Get("msg_failed_to_change_display_name"));
+                    await MessageDialog.ShowAsync(this, Loc.Get("title_name_change_failed"), error ?? Loc.Get("msg_failed_to_change_display_name"), MessageIcon.Warning);
             }
             catch (Exception ex)
             {
                 Log.Warning(ex, "Error changing display name");
-                await MessageDialog.ShowAsync(this, Loc.Get("label_error"), Loc.Get("msg_error_changing_name"));
+                await MessageDialog.ShowAsync(this, Loc.Get("label_error"), Loc.Get("msg_error_changing_name"), MessageIcon.Error);
             }
             finally
             {
@@ -611,7 +622,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Button?[] doors = { ProfilePageIfCreated?.FindControl<Button>("BtnDeleteProfile"), AppSettingsPageIfCreated?.SectionData.BtnDeleteAccount };
             try
             {
-                if (!await new Dialogs.DisplayNameDialog("delete").ShowDialog<bool>(this)) return;
+                // ShowDialogSafe: a hidden or lost owner still gets the ask, and a close without DELETE is No.
+                if (await new Dialogs.DisplayNameDialog("delete").ShowDialogSafe<bool?>(this) != true) return;
 
                 foreach (var d in doors) if (d != null) d.IsEnabled = false;
                 var (success, error) = await CoreAccount.DeleteAccountAsync();
@@ -620,15 +632,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     await Platform.AccountSeed.Logout(accountDeleted: true);
                     UpdateQuickLoginUI(accountChanged: true);
                     ClearProfileViewer();
-                    await MessageDialog.ShowAsync(this, Loc.Get("title_profile_deleted"), Loc.Get("msg_profile_deleted"));
+                    await MessageDialog.ShowAsync(this, Loc.Get("title_profile_deleted"), Loc.Get("msg_profile_deleted"), MessageIcon.Information);
                 }
                 else
-                    await MessageDialog.ShowAsync(this, Loc.Get("title_deletion_failed"), error ?? Loc.Get("msg_failed_to_delete_profile"));
+                    await MessageDialog.ShowAsync(this, Loc.Get("title_deletion_failed"), error ?? Loc.Get("msg_failed_to_delete_profile"), MessageIcon.Warning);
             }
             catch (Exception ex)
             {
                 Log.Warning(ex, "Error deleting profile");
-                await MessageDialog.ShowAsync(this, Loc.Get("label_error"), Loc.Get("msg_error_deleting_profile"));
+                await MessageDialog.ShowAsync(this, Loc.Get("label_error"), Loc.Get("msg_error_deleting_profile"), MessageIcon.Error);
             }
             finally
             {

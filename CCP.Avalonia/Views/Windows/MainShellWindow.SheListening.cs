@@ -84,7 +84,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             // First, tab or no tab: WPF pairs every arm/Stop/revoke/lapse with RefreshVoiceInputModes.
             RefreshVoiceInputModes();
-            Named<Tabs.BambiTakeoverTabView>("BambiTakeoverTab")?.RefreshAutonomyVoiceHint();   // WPF SheListening.cs:294
+            // No Takeover voice hint here: WPF writes it only after a revoke (RevokeMicConsent below),
+            // after the wake word / push-to-talk switches and from LoadSettings (TakeoverVoiceHint).
             var tab = SheListeningPage;
             if (tab == null) return;
             var s = CoreSettings.Current;
@@ -224,7 +225,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 await Dialogs.MessageDialog.ShowAsync(this, "She's Listening",
                     CoreSpeech.HasCaptureDevice
                         ? "The offline speech model isn't installed yet, so the mic can't start."
-                        : "No microphone detected — connect one to use voice control.");
+                        : "No microphone detected — connect one to use voice control.", Dialogs.MessageIcon.Information);
                 return;
             }
             if (!s.MicConsentGiven)
@@ -260,7 +261,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 if (!await Dialogs.MessageDialog.ConfirmAsync(this, "Revoke microphone consent",
                         "This turns off every voice feature (wake word, push-to-talk, spoken mantras, voice lock cards) and clears your mic consent. You'll be asked again next time you enable one.",
-                        defaultToCancel: true))
+                        defaultToCancel: true, icon: Dialogs.MessageIcon.Warning))
                     return;
                 RevokeMicConsent();
             }
@@ -281,6 +282,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Log.Information("Microphone consent revoked");
             Named<Tabs.BambiTakeoverTabView>("BambiTakeoverTab")?.ClearAutonomyVoiceCheckbox();
             RefreshSheListeningTab();
+            Named<Tabs.BambiTakeoverTabView>("BambiTakeoverTab")?.RefreshAutonomyVoiceHint();   // WPF SheListening.cs:294
         }
 
         /// <summary>WPF MainWindow.LabTab.cs UpdateMicPill: the title-bar pill is lit whenever the mic is
@@ -355,7 +357,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (CalibratingWake || tab == null) return;
             if (wake?.IsConfigured != true || mic == null)
             {
-                await Dialogs.MessageDialog.ShowAsync(this, Loc.Get("she_wake_cal_title"), Loc.Get("she_wake_cal_no_model"));
+                await Dialogs.MessageDialog.ShowAsync(this, Loc.Get("she_wake_cal_title"), Loc.Get("she_wake_cal_no_model"), Dialogs.MessageIcon.Information);   // WPF MainWindow.SheListening.cs:90-91 OK + Information
                 return;
             }
             if (!s.MicConsentGiven)

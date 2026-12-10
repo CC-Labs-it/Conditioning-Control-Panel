@@ -40,6 +40,10 @@ public sealed class BubbleMotionPickerTests
             PrizeOwnership.IsGranted = _ => false;
             var bare = new BubblePopFeatureControl();
             Assert.True(bare.FindControl<Border>("V2Box")!.IsVisible);
+            // WPF 7.4.5 xaml:312-387: the v2 rows sit in the gold box, under Froth's rows.
+            var body = bare.FindControl<StackPanel>("SuperBody")!;
+            Assert.Same(body, bare.FindControl<ConditioningControlPanel.Avalonia.Controls.Super.SuperBox>("SuperBoxMain")!.Body);
+            Assert.Equal(new[] { "FrothRows", "V2Box" }, body.Children.Select(c => c.Name).ToArray());
             bare.FindControl<V2GetItRow>("RowGetBubblesV2")!.Configure(V2PurchaseRule.BubblesPrizeId, "v2_get_bubble_blurb", "label_bubbles_v2_box");
             Assert.True(bare.FindControl<Border>("V2Box")!.IsVisible);
             Assert.False(bare.FindControl<Control>("MotionRow")!.IsVisible);

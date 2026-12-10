@@ -34,7 +34,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     ///    head and the Core timelines get the flag they expect.
     ///  - <c>Application.Current.MainWindow</c> is the desktop lifetime's <c>MainWindow</c>, and
     ///    Avalonia has no settable <c>Owner</c>, so ownership is <c>Show(parent)</c>.
-    ///  - Room sounds remain a follow-up; the existing CoreAudio backend is the playback seam.
+    ///  - The room sounds are not carried: the shows are retired on WPF too (WPF
+    ///    DescentFuseWindow.xaml.cs:173 ShowsRetired = true), so no player hears them on either head.
     ///
     /// <para>Retired like WPF (<see cref="ShowsRetired"/>): <see cref="Open"/> refuses every
     /// kind, so the Live zero and late zero open nothing. PanicSurfaces still closes any show.</para>

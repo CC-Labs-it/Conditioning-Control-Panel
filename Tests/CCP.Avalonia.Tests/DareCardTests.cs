@@ -126,6 +126,42 @@ public sealed class DareCardTests
         finally { (DareIntro.Seen, DareIntro.MarkSeen) = saved; }
     });
 
+    // Audit c36 #16-18: WPF DareOfferCard.cs ShortNote :178-179 (19, 16 above, wrapped), Swap :194-195 (21, 0,18,0,10,
+    // wrapped) and DareLook.Close :1015 (the cross says "Close" on hover).
+    [Fact]
+    public Task Offer_lines_and_close_cross_carry_wpfs_numbers() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        PanicSurfacesTests.EnsureApp();
+        var saved = (DareIntro.Seen, DareIntro.MarkSeen);
+        (DareIntro.Seen, DareIntro.MarkSeen) = (() => true, () => { });
+        try
+        {
+            var card = (DareOfferCard)Activator.CreateInstance(typeof(DareOfferCard), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
+                null, new object[] { new Broke(), DareRenderSample.Offer }, null)!;
+            Assert.Equal(Loc.Get("dares_close"), ToolTip.GetTip(Tagged<Button>(card, "dares-close")));
+            await card.AnswerAsync(DareOp.Accept);
+            var shortLine = Tagged<TextBlock>(card, "dares-offer-short");
+            Assert.Equal(19, shortLine.FontSize);
+            Assert.Equal(new global::Avalonia.Thickness(0, 16, 0, 0), shortLine.Margin);
+            Assert.Equal(global::Avalonia.Media.TextWrapping.Wrap, shortLine.TextWrapping);
+            await card.AnswerAsync(DareOp.Pass);
+            var result = Tagged<TextBlock>(card, "dares-offer-result");
+            Assert.Equal(21, result.FontSize);
+            Assert.Equal(new global::Avalonia.Thickness(0, 18, 0, 10), result.Margin);
+            Assert.Equal(global::Avalonia.Media.TextWrapping.Wrap, result.TextWrapping);
+            if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+            {
+                System.IO.Directory.CreateDirectory(evidence);
+                card.Show();
+                Dispatcher.UIThread.RunJobs();
+                using var frame = global::Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(card);
+                frame?.Save(System.IO.Path.Combine(evidence, "c36-16-dare-offer-short-and-result.png"));
+            }
+            card.Close();
+        }
+        finally { (DareIntro.Seen, DareIntro.MarkSeen) = saved; }
+    });
+
     private sealed class Broke : IDaresService
     {
         public event Action? Changed { add { } remove { } }

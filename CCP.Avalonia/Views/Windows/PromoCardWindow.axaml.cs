@@ -35,7 +35,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private static readonly Color Ink = Color.Parse("#1B1A17"), Pink = Color.Parse("#FF4FA8"), Violet = Color.Parse("#7B5CFF"),
             Gold = Color.Parse("#FFD23F"), Paper = Color.Parse("#F7F5EF"), Plum = Color.Parse("#2A0A1C"), Stamp = Color.Parse("#A3232B"),
             Slate = Color.Parse("#5C5A52");
-        private static readonly IBrush HardShadow = new SolidColorBrush(Color.FromArgb(0x38, 0, 0, 0));
+        // Immutable: a static brush is made on whichever thread first touches this class, and a mutable one is tied
+        // to that thread, so a card drawn after an off-thread first touch threw in the render pass and froze every
+        // window after it (lane F2, 2026-12-09: CI windows shard 2 lost help, help loops and the rail to it).
+        private static readonly IBrush HardShadow = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromArgb(0x38, 0, 0, 0));
         private static readonly FontFamily Round = new(Platform.AppFonts.PromoRound), Mono = new(Platform.AppFonts.PromoMono);
 
         private readonly string _id;
@@ -60,6 +63,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Func<DateTimeOffset>? now, IReadOnlyList<IImage?>? stickers, Platform.HolidayCardModel? holiday)
         {
             InitializeComponent();
+            // WPF PromoCardWindow.xaml.cs constructor: Opacity = 0 before the first frame, so the card never flashes in
+            // opaque for a frame before PlayIn's fade starts
+            Opacity = 0;
             _id = id;
             _promo = promo;
             _holiday = holiday;
@@ -113,7 +119,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 {
                     var k = Math.Max(0.6, (wa.Height - 16) / Bounds.Height);
                     Fit.LayoutTransform = new ScaleTransform(k, k);
+                    UpdateLayout();
                 }
+                // WPF PromoCardWindow.xaml.cs:118-133 FitAndCentre: always centred on the working area after the shrink
+                // (a shrunk card sized itself after CenterScreen placed it, so it sat high and to the left)
+                Position = CentreIn(screen.WorkingArea, Bounds.Size, screen.Scaling);
             }
             if (_promo.EndsAt != null) { TickCountdown(); _countdownTimer.Start(); }
             StartArt();
@@ -121,21 +131,36 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             PlayIn();
         }
 
-        private static Transitions Fade(int ms, Easing? ease = null) => new()
+        /// <summary>WPF FitAndCentre (PromoCardWindow.xaml.cs:129-132): the card's top-left in device pixels, centred on the
+        /// working area and never above or left of it.</summary>
+        internal static PixelPoint CentreIn(PixelRect wa, Size dip, double scaling) => new(
+            wa.X + (int)Math.Max(0, (wa.Width - dip.Width * scaling) / 2),
+            wa.Y + (int)Math.Max(0, (wa.Height - dip.Height * scaling) / 2));
+
+        // WPF 7.4.5 numbers (PromoCardWindow.xaml.cs:141-148, PromoCardWindow.Parts.cs:178-202, PromoCardWindow.Holiday.cs:327-333).
+        internal const int EntranceFadeMs = 300, SettleMs = 460, RowPopMs = 360, RowFadeMs = 200, HoverMs = 200;
+        internal const double SettleAmplitude = 0.35, RowPopAmplitude = 0.5, HoverAmplitude = 0.6;
+        internal const int StampLandMs = 260, StampFadeMs = 120, StampAtMs = 620;
+
+        private static Easing Back(double amplitude) => new global::ConditioningControlPanel.Avalonia.Theme.BackEaseOutAmplitude { Amplitude = amplitude };
+
+        /// <summary>A linear opacity fade over <paramref name="opacityMs"/> (or <paramref name="ms"/>) beside a transform
+        /// tween over <paramref name="ms"/> on <paramref name="ease"/>, as WPF runs the two as separate animations.</summary>
+        private static Transitions Fade(int ms, Easing? ease = null, int? opacityMs = null) => new()
         {
-            new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(ms) },
-            new TransformOperationsTransition { Property = RenderTransformProperty, Duration = TimeSpan.FromMilliseconds(ms), Easing = ease ?? new BackEaseOut() },
+            new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(opacityMs ?? ms) },
+            new TransformOperationsTransition { Property = RenderTransformProperty, Duration = TimeSpan.FromMilliseconds(ms), Easing = ease ?? new LinearEasing() },
         };
 
         private void PlayIn()
         {
             Opacity = 0;
-            Transitions = Fade(300);
+            Transitions = Fade(EntranceFadeMs);
             Opacity = 1;
             if (!Moves) return;
             // the holiday card drops in from above (the promo rises a little from below)
             Root.RenderTransform = TransformOperations.Parse(_holiday != null ? "scale(0.92) translateY(-64px)" : "scale(0.92) translateY(18px)");
-            Root.Transitions = Fade(460);
+            Root.Transitions = Fade(SettleMs, Back(SettleAmplitude));
             Root.RenderTransform = TransformOperations.Parse("none");
             var i = 0;
             foreach (var row in MenuStack.Children) PopIn(row, 140 + 55 * i++);
@@ -185,9 +210,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void DrawCountdown(TimeSpan left)
         {
             CountdownPanel.Children.Clear();
-            var stamp = new Grid { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 12), RenderTransform = TransformOperations.Parse("rotate(-2deg)") };
-            stamp.Children.Add(new Border { Background = new SolidColorBrush(Color.FromArgb(0x33, 0, 0, 0)), CornerRadius = new CornerRadius(4), RenderTransform = TransformOperations.Parse("translate(1px, 2px)") });
+            // WPF PromoCardWindow.Parts.cs:212-221: the tag and its shadow each turn -2 degrees about their own top-left corner
+            // (WPF's default origin; Avalonia's is the centre), the shadow then moves 1,2; the stamp itself does not turn.
+            var stamp = new Grid { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 12) };
+            stamp.Children.Add(new Border { Background = new SolidColorBrush(Color.FromArgb(0x33, 0, 0, 0)), CornerRadius = new CornerRadius(4),
+                RenderTransformOrigin = RelativePoint.TopLeft, RenderTransform = new TransformGroup { Children = { new RotateTransform(-2), new TranslateTransform(1, 2) } } });
             stamp.Children.Add(new Border { Background = Brushes.White, CornerRadius = new CornerRadius(4), Padding = new Thickness(8, 3, 8, 2),
+                HorizontalAlignment = HorizontalAlignment.Center, RenderTransformOrigin = RelativePoint.TopLeft, RenderTransform = new RotateTransform(-2),
                 Child = Text(Loc.Get("promo_ends_in").ToUpperInvariant(), Mono, 12, FontWeight.Bold, Stamp, default) });
             CountdownPanel.Children.Add(stamp);
 
@@ -368,7 +397,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 if (e.Property != IsPointerOverProperty && e.Property != Button.IsPressedProperty && e.Property != IsFocusedProperty) return;
                 var lifted = b.IsPointerOver || b.IsFocused;
-                b.Transitions = AmbientFxCanvas.Env.AllowTransitions ? Fade(200, new BackEaseOut()) : null;
+                b.Transitions = AmbientFxCanvas.Env.AllowTransitions ? Fade(HoverMs, Back(HoverAmplitude)) : null;
                 b.RenderTransform = Pose(b, b.IsPressed ? 0.96 : lifted ? 1.07 : 1, lifted || b.IsPressed);
             };
             return b;
@@ -382,7 +411,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (from < 1) el.Opacity = 0;
             DispatcherTimer.RunOnce(() =>
             {
-                el.Transitions = Fade(360);
+                el.Transitions = Fade(RowPopMs, Back(RowPopAmplitude), RowFadeMs);
                 el.RenderTransform = Pose(el, 1, false);
                 el.Opacity = 1;
             }, TimeSpan.FromMilliseconds(Math.Max(1, delayMs)));

@@ -83,6 +83,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>WPF SessionEngine.IsSessionCornerGifActive.</summary>
         internal static bool SessionActive =>
             Windows.ContainsKey(SessionSlot) || Queue.ContainsKey(SessionSlot) || Decoding.Contains(SessionSlot);
+        /// <summary>WPF CornerGifService.ActiveWindowCount (:71-78), the hang report's cornerGifWindows= line: live
+        /// standalone windows plus queued realizations. Plain count reads on the watchdog thread; a stale value
+        /// is fine, a lock would not be.</summary>
+        internal static string ActiveWindowCount
+        {
+            get
+            {
+                try { return Windows.Keys.Count(Standalone) + "+" + Queue.Keys.Count(Standalone) + "pending"; }
+                catch { return "(unavailable)"; }
+            }
+        }
+
+        /// <summary>WPF SessionEngine.DescribeSessionCornerGif (:2202-2207), the hang report's sessionCornerGif= line.</summary>
+        internal static string DescribeSessionCornerGif(bool sessionRunning)
+            => !sessionRunning ? "(no session)" : _sessionDiag ?? "none";
+
+        /// <summary>Lock-free snapshot behind <see cref="DescribeSessionCornerGif"/>, stamped before Show.</summary>
+        private static volatile string? _sessionDiag;
+
         internal static SpiralOverlayWindow? WindowFor(int slot) => Windows.TryGetValue(slot, out var s) ? s.Window : null;
         internal static int FrameIndexFor(int slot) => Windows.TryGetValue(slot, out var s) ? s.Index : -1;
         internal static string SentinelPath => Path.Combine(CorePaths.UserData, "logs", "cornergif_restore.active");
@@ -249,6 +268,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static void Close(int index)
         {
+            if (index == SessionSlot)
+            {
+                // WPF CloseCornerGif (SessionEngine.cs:2283-2285) clears both on every exit path.
+                HangContext.Leave("session.cornerGif");
+                _sessionDiag = null;
+            }
             if (!Windows.Remove(index, out var s)) return;
             s.Timer?.Stop();
             s.Window.Spiral.Source = null;   // WPF ReleaseAnimator
@@ -330,14 +355,37 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var bounds = new PixelRect(screen.Bounds.X + (int)Math.Round(p.Left * scale), screen.Bounds.Y + (int)Math.Round(p.Top * scale),
                 Math.Max(1, (int)Math.Round(p.Width * scale)), Math.Max(1, (int)Math.Round(p.Height * scale)));
 
+            // WPF SessionEngine.cs:2099-2103: what the session's overlay is, for the hang report. The source is
+            // named by kind (built-in, or "file .gif"), never by the user's file name.
+            string? sessionDiag = index != SessionSlot ? null : string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "1 window src={0}x{1} draw={2}x{3} at {4} ({5})", srcW, srcH, (int)p.Width, (int)p.Height, _sessionPosition,
+                string.Equals(path, Path.Combine(AppContext.BaseDirectory, "Resources", "spiral_corner.gif"), StringComparison.OrdinalIgnoreCase)
+                    ? "built-in" : CornerGifPlanner.LogWhere(path));
             var seq = Seq.GetValueOrDefault(index);
             Decoding.Add(index);
-            LastDecode = DecodeThenShow(index, seq, path, bounds, p.Opacity);
+            LastDecode = DecodeThenShow(index, seq, path, bounds, p.Opacity, sessionDiag);
         }
 
-        private static async Task DecodeThenShow(int index, int seq, string path, PixelRect bounds, double opacity)
+        /// <summary>WPF CornerGifMedia.MaxDecodeDimension / MaxDecodeFrames and AnimatedWebp's 24 MB frame budget.</summary>
+        internal const int MaxDecodeDimension = 512, MaxDecodeFrames = 48;
+        private const long DecodeBudgetBytes = 24L * 1024 * 1024;
+
+        /// <summary>WPF CornerGifMedia.Attach (:162-168): the long edge the frames decode to is the overlay's own
+        /// physical size, never under 64 nor over 512 px.</summary>
+        internal static int DecodeLongSide(PixelRect bounds) => Math.Clamp(Math.Max(bounds.Width, bounds.Height), 64, MaxDecodeDimension);
+
+        /// <summary>WPF CornerGifMedia.Attach -> AnimatedWebp.DecodeFrames (AnimatedWebp.cs:167-245), for the standalone
+        /// slots and the session's overlay alike: at most 48 frames inside 24 MB, strided over the whole loop, played at
+        /// the kept frames' average delay times the stride (a GIF with no usable delay, under 20 ms, plays at 100 ms a
+        /// frame; the result is held to 20..2000 ms). No more than the first 600 source frames are decoded (WPF
+        /// DECODE_CEILING).</summary>
+        internal static (List<Bitmap> Frames, TimeSpan Delay) DecodeCorner(string path, PixelRect bounds) =>
+            SpiralOverlay.Decode(path, DecodeLongSide(bounds), maxFrames: MaxDecodeFrames, maxMemoryBytes: DecodeBudgetBytes,
+                maxDecodedFrames: FlashFrames.DecodeCeiling, averageFrameDelay: true);
+
+        private static async Task DecodeThenShow(int index, int seq, string path, PixelRect bounds, double opacity, string? sessionDiag = null)
         {
-            var (frames, delay) = await Task.Run(() => SpiralOverlay.Decode(path, Math.Max(bounds.Width, bounds.Height)));
+            var (frames, delay) = await Task.Run(() => DecodeCorner(path, bounds));
             if (Seq.GetValueOrDefault(index) != seq || frames.Count == 0)
             {
                 if (frames.Count == 0) Log.Warning("CornerGif: no frames decoded from {Path}", CornerGifPlanner.LogWhere(path));
@@ -362,7 +410,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             var shown = new Shown { Window = w, Frames = frames, Bounds = bounds };
             Windows[index] = shown;   // tracked BEFORE Show, so a throwing Show stays reachable (#709)
-            try { w.Show(); }
+            // WPF SessionEngine.cs:2094-2108 / CornerGifService.cs:643-646: both stamped BEFORE Show, so a wedge inside
+            // it finds the hang report already naming this overlay. The session's mark lasts until its close.
+            if (index == SessionSlot)
+            {
+                _sessionDiag = sessionDiag;
+                HangContext.Enter("session.cornerGif");
+            }
+            try
+            {
+                using (VideoDiag.UiScope(index == SessionSlot
+                           ? "SessionEngine.ShowCornerGif(layered Show)"
+                           : $"CornerGifService.ShowOne(slot {index}, layered Show)"))
+                using (HangContext.Scope(index == SessionSlot ? "" : $"cornerGif.show[{index}]"))   // "" records nothing
+                    w.Show();
+            }
             catch (Exception ex)
             {
                 Log.Error(ex, "CornerGif: Show failed for slot {Index} - overlay discarded", index);

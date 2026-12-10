@@ -77,7 +77,9 @@ public sealed class ProfileBubbleTests
             publicRow.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(MainShellWindow.ProfileSharingUrl, opened);
-            Assert.False(shell.FindControl<global::Avalonia.Controls.Primitives.Popup>("ProfileBubblePopup")!.IsOpen);
+            // Closed, or on its way out over WPF's 150 ms fade (FadePopup holds IsOpen for it).
+            Assert.False(global::ConditioningControlPanel.Avalonia.Controls.FadePopup.IsUp(
+                shell.FindControl<global::Avalonia.Controls.Primitives.Popup>("ProfileBubblePopup")));
 
             signedIn = false;
             shell.UpdateQuickLoginUI();
@@ -159,6 +161,8 @@ public sealed class ProfileBubbleTests
         var s = service.Current;
         s.MotionLevel = MotionLevel.Full;
         s.PerformanceMode = false;
+        // Every Profile show redraws your own card (WPF UpdateDiscordTabUI), so the OG card is your own one.
+        s.IsSeason0Og = true;
         var time = new SteppedTime();
         global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.Time = time;
         var shell = new MainShellWindow();

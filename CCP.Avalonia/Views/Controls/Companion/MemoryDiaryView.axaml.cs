@@ -42,6 +42,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
             // ForgetConfirm is initialised inline, BEFORE InitializeComponent: the footer binds
             // #Root.ForgetConfirm.* and a CLR property assigned afterwards never re-notifies.
             InitializeComponent();
+            ApplyV2Copy(ConditioningControlPanel.Services.Companion.CompanionExperience.IsV2Enabled);
             DataContextChanged += (_, _) => ForgetConfirm.Bind(ViewModel?.ForgetEverythingCommand);
             // Leaving the tab backs the question out; the binding itself survives so the button
             // still works when the user comes back.
@@ -61,6 +62,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
         /// UserControl, so the destructive command has exactly one path to being executed.
         /// </summary>
         public DiaryForgetConfirm ForgetConfirm { get; } = new();
+
+        /// <summary>WPF MemoryDiaryView.xaml.cs:30-37: under Companion V2 (always on in release) the
+        /// "TRAIN 1" tag and the diary hint go, and the wipe confirm asks the V2 question with Clear / Cancel.</summary>
+        internal void ApplyV2Copy(bool v2)
+        {
+            if (!v2) return;
+            if (this.FindControl<Border>("TrainTag") is { } tag) tag.IsVisible = false;
+            if (this.FindControl<TextBlock>("DiaryHint") is { } hint) hint.IsVisible = false;
+            if (this.FindControl<TextBlock>("ForgetQuestion") is { } q) q.Text = Loc.Get("companion_v2_memory_confirm");
+            if (this.FindControl<TextBlock>("ForgetYes") is { } yes) yes.Text = Loc.Get("companion_v2_clear");
+            if (this.FindControl<TextBlock>("ForgetNo") is { } no) no.Text = Loc.Get("companion_v2_cancel");
+        }
 
         // =====================================================================================
         //  inline edit

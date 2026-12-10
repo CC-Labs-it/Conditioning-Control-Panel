@@ -28,6 +28,7 @@ public partial class AvatarTubeWindow
         var x = center.X > work.X + work.Width / 2.0
             ? center.X - radius - 24 - size.Width : center.X + radius + 24;
         var target = ClampPossessionPoint(new PixelPoint((int)x, (int)(center.Y - size.Height / 2.0)), size, work);
+        if (_isAttached && !_dockingReady) UpdatePosition();
         _eggHome = Position;
         _eggWasAttached = _isAttached;
         if (_eggWasAttached)

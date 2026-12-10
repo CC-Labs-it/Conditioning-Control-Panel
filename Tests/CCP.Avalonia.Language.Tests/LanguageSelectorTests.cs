@@ -489,6 +489,9 @@ public sealed class LanguageSelectorTests
         settings.Current.LauncherSkipToPanel = true;
         // This is a returning profile, so the one-time install-date repair has already run.
         settings.Current.InstallDate = "2021-01-01";
+        // A returning profile has also run the one-time asset rescue: WPF App.xaml.cs:2725 MigrateAssetsToUserFolder
+        // (Platform/LegacyAssetMigration on Windows, lane z29) sets this flag and saves once on a profile that never ran it.
+        settings.Current.HasMigratedAssetsToUserFolder = true;
         // A current-version profile has no upgrade bookkeeping (WPF MainWindow.Marquee.cs:311-325).
         // Versionless startup is separately exercised by FeatureIntroUpgradeTests.
         var version = typeof(App).Assembly.GetName().Version!; // the provider is seeded only by StartApp
@@ -504,6 +507,9 @@ public sealed class LanguageSelectorTests
         settings.Current.SeenFeatureIntros.AddRange(new[] { "daily-free", "one-account" });
         // Likewise the upgrade-only What moved card spends its flag when it opens (sync6-nav-search).
         settings.Current.WhatMovedCardShown = 1;
+        // Likewise the assets nudge (WPF MainWindow.xaml.cs:621, offered at launch on an upgrade with an empty library)
+        // spends AssetsNudgeShown when its cards open (WPF MainWindow.AssetsNudge.cs:41-48) and walks to Library.
+        settings.Current.AssetsNudgeShown = true;
         // The first Presets visit speaks her one-shot tutorial bark and latches it (a real save, WPF CommitFire).
         settings.Current.MarkBarkFired("tut_presets");
         // A returning profile has had its one-shot launch migrations (a real save, WPF App.xaml.cs:2612-2624, 2787).

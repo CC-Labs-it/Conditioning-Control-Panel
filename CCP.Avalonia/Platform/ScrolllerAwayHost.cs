@@ -17,7 +17,10 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 /// <para>Linux: logind on the system bus, through Tmds.DBus.Protocol (already shipped with Avalonia.FreeDesktop and used
 /// by PortalPanicShortcut, so nothing new is added): Manager.PrepareForSleep, the caller's Session Lock / Unlock signals
 /// and its LockedHint property (what GNOME and KDE set while the lock screen is up). logind reports no display power
-/// state; a blanked screen behind a lock is caught by the lock.</para>
+/// state, so the display-off half of WPF's rule comes from <see cref="LinuxScreenWatch"/> (screensaver ActiveChanged
+/// on the session bus, GNOME's PowerSaveMode, X11 DPMS and the X blanker) and, where the desktop never says whether
+/// the panel is lit, from an idle desktop past the screen-blank time (logind IdleHint included): a blanked, unlocked
+/// screen is away, as on Windows.</para>
 /// Start on the UI thread at launch, Stop at exit. Never throws; a hook that cannot be had is logged and skipped.
 /// </summary>
 internal static class ScrolllerAwayHost
@@ -31,7 +34,7 @@ internal static class ScrolllerAwayHost
         try
         {
             if (OperatingSystem.IsWindows()) Win32.Start();
-            else if (OperatingSystem.IsLinux()) _ = Logind.StartAsync();
+            else if (OperatingSystem.IsLinux()) { _ = Logind.StartAsync(); LinuxScreenWatch.Start(); }
         }
         catch (Exception ex) { Log.Debug("ScrolllerAway: no hooks: {E}", ex.Message); }
     }
@@ -42,7 +45,7 @@ internal static class ScrolllerAwayHost
         try
         {
             if (OperatingSystem.IsWindows()) Win32.Stop();
-            else if (OperatingSystem.IsLinux()) Logind.Stop();
+            else if (OperatingSystem.IsLinux()) { Logind.Stop(); LinuxScreenWatch.Stop(); }
         }
         catch (Exception ex) { Log.Debug("ScrolllerAway: stop failed: {E}", ex.Message); }
         Tracker.Reset();
@@ -224,8 +227,13 @@ internal static class ScrolllerAwayHost
                         null, null, false, ObserverFlags.None);
                 await bus.AddMatchAsync(
                     new MatchRule { Type = MessageType.Signal, Interface = PropsIface, Member = "PropertiesChanged", Path = session, Arg0 = SessionIface },
-                    (Message m, object? _) => LockedHintIn(m),
-                    (Exception? ex, bool? hint, object? _, object? _) => { if (ex == null && hint is bool l) SetLocked(l); },
+                    (Message m, object? _) => HintsIn(m),
+                    (Exception? ex, (bool? Locked, bool? Idle) hints, object? _, object? _) =>
+                    {
+                        if (ex != null) return;
+                        if (hints.Locked is bool l) SetLocked(l);
+                        if (hints.Idle is bool i) LinuxScreenWatch.State.Report("logind-idle", ScreenSignal.Idle, i);
+                    },
                     null, null, false, ObserverFlags.None);
 
                 // Started while the lock screen is already up (autostart behind a locked session).
@@ -233,6 +241,15 @@ internal static class ScrolllerAwayHost
                     { w.WriteString(SessionIface); w.WriteString("LockedHint"); }),
                     (Message m, object? _) => Unwrap(m.GetBodyReader().ReadVariantValue()).GetBool(), null);
                 SetLocked(start);
+                try
+                {
+                    // IdleHint: the desktop marks the session idle at its blank delay (the idle fallback of LinuxScreenWatch).
+                    var idle = await bus.CallMethodAsync(Call(bus, session, PropsIface, "Get", "ss", (ref MessageWriter w) =>
+                        { w.WriteString(SessionIface); w.WriteString("IdleHint"); }),
+                        (Message m, object? _) => Unwrap(m.GetBodyReader().ReadVariantValue()).GetBool(), null);
+                    LinuxScreenWatch.State.Report("logind-idle", ScreenSignal.Idle, idle);
+                }
+                catch { }
                 Log.Information("ScrolllerAway: watching logind session {Session}", session);
             }
             catch (Exception ex) { Log.Information("ScrolllerAway: logind unavailable ({E}); no away state on this desktop", ex.Message); }
@@ -266,13 +283,14 @@ internal static class ScrolllerAwayHost
             }
         }
 
-        /// <summary>LockedHint from one PropertiesChanged(s a{sv} as), or null when it did not change.</summary>
-        private static bool? LockedHintIn(Message m)
+        /// <summary>LockedHint and IdleHint from one PropertiesChanged(s a{sv} as); each null when it did not change.</summary>
+        private static (bool? Locked, bool? Idle) HintsIn(Message m)
         {
             var r = m.GetBodyReader();
-            if (r.ReadString() != SessionIface) return null;
+            if (r.ReadString() != SessionIface) return (null, null);
             var changed = r.ReadDictionaryOfStringToVariantValue();
-            return changed.TryGetValue("LockedHint", out var v) && Unwrap(v).Type == VariantValueType.Bool ? Unwrap(v).GetBool() : null;
+            bool? Hint(string name) => changed.TryGetValue(name, out var v) && Unwrap(v).Type == VariantValueType.Bool ? Unwrap(v).GetBool() : null;
+            return (Hint("LockedHint"), Hint("IdleHint"));
         }
 
         private static VariantValue Unwrap(VariantValue v) => v.Type == VariantValueType.Variant ? v.GetVariantValue() : v;

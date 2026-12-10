@@ -8,7 +8,7 @@ namespace ConditioningControlPanel
     /// The engine half of WPF <c>ProgressionService.AddXP</c> / <c>SpendXPOnLevels</c>, for a head that seeds
     /// <see cref="CoreProgression.AddXPProvider"/> with <see cref="Add"/>: the login gate, the XP add and the
     /// level loop with <c>HighestLevelEver</c>.
-    /// Chaos awards use the full skill multiplier; other sources currently apply only Pink Rush. Each level
+    /// Every source takes the full skill multiplier and the Descent Cycle bonus (WPF AddXP:89-91). Each level
     /// gained credits <see cref="PointsPerLevel"/> Sparkle (WPF SkillTreeService.OnLevelUp, shared with web
     /// XP claims as WPF SpendXPOnLevels is). Companion XP: CompanionCore.AddCompanionXP. Level achievements listen to <see cref="LevelUp"/>; quests listen to <see cref="QuestAwarded"/>
     /// (the Avalonia head feeds it to QuestService.TrackXPEarned, as WPF AddXP:120 does).
@@ -33,6 +33,19 @@ namespace ConditioningControlPanel
         public sealed record XpAward(double Amount, XPSource Source, bool LeveledUp);
         public static event Action<XpAward>? XPAwarded;
 
+        /// <summary>WPF ProgressionService.IsLevelMilestone (:371-379): the levels the community post announces.</summary>
+        public static bool IsLevelMilestone(int level) =>
+            level == 10 || level == 25 || level == 50 ||
+            level == 100 || level == 125 || level == 150 ||
+            (level > 150 && level % 25 == 0); // Every 25 levels after 150
+
+        /// <summary>WPF AddXP:81 <c>inOfflineMode</c>: offline mode WITH a local username. SpendXPOnLevels skips its
+        /// cloud steps (presence level, the milestone post, the profile push) only then.</summary>
+        public static bool InOfflineMode(Models.AppSettings s) => s.OfflineMode && !string.IsNullOrWhiteSpace(s.OfflineUsername);
+
+        /// <summary>WPF <c>_ = App.Haptics?.LevelUpPatternAsync()</c> (ProgressionService.cs:281); tests swap it.</summary>
+        internal static Action LevelUpHaptic = () => _ = CoreHaptics.Service?.LevelUpPatternAsync();
+
         public static void Add(double amount, string source)
         {
             var s = CoreSettings.Current;
@@ -42,24 +55,25 @@ namespace ConditioningControlPanel
                 Log.Debug("XP not awarded - user not logged in and not in offline mode");
                 return;
             }
-            // ponytail: no idle tracker on this head, so the passive sources WPF suppresses while idle
-            // (ProgressionService.cs:70-78) are never banked; bank them again once an idle tracker exists.
-            if (source is "Flash" or "Subliminal" or "BouncingText")
+            // WPF ProgressionService.AddXP:69-78, anti-cheat: the passive sources are dropped while the player is idle.
+            if (ActivityIdleTracker.SuppressesXp(source))
             {
-                Log.Debug("XP not banked: +{Amount} from passive {Source} (no idle tracker)", amount, source);
+                Log.Debug("XP suppressed (idle): +{Amount} from {Source}", amount, source);
                 return;
             }
-            // WPF ProgressionService.AddXP:90: the lasting Descent bonus for a migrated account (1.0 otherwise).
-            // Awarded still carries the base amount: WPF feeds quests the base too (AddXP:120).
-            // WPF AddXP:89 applies the skill multiplier once, while quests and companions receive base XP.
-            var skillMult = source == "Chaos"
-                ? Models.SkillTreeRules.GetTotalXpMultiplier(s, DateTime.Now.Hour, 0.0)
-                : Models.PinkRushRules.XpFactor(s);
+            // WPF ProgressionService.AddXP:85-91: EVERY source takes the skill tree's total multiplier (Sparkle
+            // boosts, streak power, Night Shift, Early Bird, the live-event boost, Pink Rush) times the lasting
+            // Descent Cycle bonus (1.0 until migrated). Nothing arms a live event on either head, so its boost is
+            // 0.0, the value WPF's App.LiveEvent reads. Quests and the companion get the BASE amount (AddXP:117-120).
+            var skillMult = Models.SkillTreeRules.GetTotalXpMultiplier(s, DateTime.Now.Hour, 0.0);
             var adjusted = amount * skillMult * Services.Descent.DescentCycleXp.XpBonusFor(s);
             s.PlayerXP += adjusted;
             Log.Information("XP awarded: +{Amount} from {Source} (now {Now})", adjusted, source, s.PlayerXP);
             // WPF AddXP:117: the active companion gets the BASE amount, after the gates, before the level loop.
             Services.Companion.CompanionCore.AddCompanionXP(amount, source);
+            // WPF AddXP:119-120: quests count the base amount BEFORE the level spend (a quest it completes pays
+            // its own award re-entrantly, as WPF's does).
+            QuestAwarded?.Invoke(amount, source);
             SpendAndRaise(s, amount, adjusted, source);
         }
 
@@ -112,12 +126,15 @@ namespace ConditioningControlPanel
             foreach (var (level, before, after) in levels)
             {
                 LevelUp?.Invoke(level);
+                // WPF SpendXPOnLevels:281: one level-up pattern per level gained, right after LevelUp. The service
+                // gates it (its LevelUp rule, the mixer's HapticsAccess door, panic), as WPF's App.Haptics does.
+                try { LevelUpHaptic(); }
+                catch (Exception ex) { Log.Debug("Level-up haptic failed: {E}", ex.Message); }
                 try { SkillPointsAwarded?.Invoke(after - before); }
                 catch (Exception ex) { Log.Debug("SkillPointsAwarded subscriber failed: {E}", ex.Message); }
                 // Only after the save, as WPF: the header wallet's reward cue (presentation only).
                 SparklePointRewards.PublishCredit(before, after, SparklePointSource.LevelUp);
             }
-            if (source != null) QuestAwarded?.Invoke(amount, source);
             Awarded?.Invoke(amount, source ?? "Other");
             // WPF ProgressionService.cs:120,125-126,240-249: presentation runs last and cannot break an award.
             // A web claim raises XPSource.Other (WPF AddClaimedXP).

@@ -15,17 +15,17 @@ using SettingsModel = ConditioningControlPanel.Models.AppSettings;
 namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
 {
     // WPF BrainDrainFeatureControl.xaml.cs:37-48,88-106,121-198,200-380,417-429.
-    // Clip library, art and every editor are live. The blur draws in Overlays/BrainDrainOverlay; the melt visual remains unported.
+    // Clip library, art and every editor are live. The blur and its melt warp draw in Overlays/BrainDrainOverlay.
     public partial class BrainDrainFeatureControl : UserControl
     {
         public BrainDrainFeatureControl()
         {
             AvaloniaXamlLoader.Load(this);
-            // Owner call 2026-11-25: Undertow is not hosted here, so its rows stay folded behind "coming soon".
+            // Undertow is hosted where the blur carries frames (Windows); on Linux its rows stay folded behind "coming soon".
             this.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Super.SuperBox>("SuperBoxMain")!.Body = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Undertow();
 
             ModArt.BindFeaturePlates(this, "features/brain_drain.png",
-                this.FindControl<Border>("HeroArt"), this.FindControl<Border>("SideArt"));
+                this.FindControl<Border>("HeroArt"), this.FindControl<Border>("SideArtPlate")); // 7.4.5: the side card shows the live preview; the art is parked
             // WPF .xaml.cs:161-175: both buttons create and open the primary folder.
             foreach (var name in new[] { "BtnOpenAudioFolder", "BtnOpenAudioFolderEmpty" })
                 this.FindControl<Button>(name)!.Click += async (_, _) =>
@@ -62,8 +62,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
                 CoreSettings.Save();
             };
             // WPF SliderBlurStrength_Changed / ChkMelt_Changed / ChkAllowCapture_Changed
-            // (.xaml.cs:291-319,346-357): saved preferences. BrainDrainOverlay reads blur strength and capture
-            // visibility on its reconcile tick; the melt visual has not landed on this head.
+            // (.xaml.cs:291-319,346-357): saved preferences. BrainDrainOverlay's settings hook owns the live apply:
+            // blur strength and capture visibility at once, and the stop/start bounce the melt flag needs (WPF OverlayService.cs:3842).
             _blur.ValueChanged += (_, e) =>
             { if (!_loading && CoreSettings.Current.BrainDrainBlurStrength != (int)e.NewValue) { CoreSettings.Current.BrainDrainBlurStrength = (int)e.NewValue; CoreSettings.Save(); } };
             _melt.IsCheckedChanged += (_, _) =>
@@ -97,10 +97,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
             this.FindControl<Button>("BtnRefreshAudio")!.Click += (_, _) => RefreshClipCount();
 
             // WPF .xaml.cs:106,346-355: "Show in screenshots" maps to WDA_EXCLUDEFROMCAPTURE.
-            // X11 has no capture-exclusion equivalent (Win32Overlay.SetCaptureAffinity), so the
-            // row shows on Windows only rather than offering a switch that does nothing.
+            // X11 and Wayland have no call that leaves one window out of a capture (BrainDrainOverlay.Capture), so
+            // there the drain is always visible in captures and the row shows on Windows only rather than offering
+            // a switch that does nothing.
             this.FindControl<Grid>("CaptureRow")!.IsVisible = System.OperatingSystem.IsWindows();
-            this.FindControl<Border>("CaptureDivider")!.IsVisible = System.OperatingSystem.IsWindows();
 
             // Keep pictures clear is a pure preference (WPF ChkKeepClear_Changed writes and saves;
             // OverlayService re-sorts on the settings hook): BrainDrainOverlay reads it on its
@@ -118,7 +118,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
             // WPF SliderVolume_Changed (.xaml.cs:269-282): Brain Drain's own clip volume. BrainDrainPlayer
             // follows BrainDrainVolume itself, so a playing clip picks the change up too.
             _volume = this.FindControl<Slider>("SliderVolume")!;
-            _volumeText = this.FindControl<TextBlock>("TxtVolume")!;
+            _volumeText = this.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtVolume")!;
             LoadEditors();
             _volume.ValueChanged += (_, e) =>
             {
@@ -133,7 +133,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
 
         private readonly CheckBox _keepClear, _enable, _melt, _highRefresh, _allowCapture;
         private readonly Slider _volume, _intensity, _blur;
-        private readonly TextBlock _volumeText;
+        private readonly global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue _volumeText;
         private bool _loading;
         private SettingsModel? _hooked;
 

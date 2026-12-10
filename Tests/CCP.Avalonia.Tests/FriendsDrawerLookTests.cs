@@ -72,7 +72,8 @@ public sealed class FriendsDrawerLookTests
         foreach (var drawer in new[] { popup, page })
         {
             var head = HeaderOf(drawer);
-            var grad = Assert.IsType<LinearGradientBrush>(head.Background);
+            // Immutable since lane F2 (2026-12-09): a shared static brush must not belong to the thread that first touched it.
+            var grad = Assert.IsType<global::Avalonia.Media.Immutable.ImmutableLinearGradientBrush>(head.Background);
             Assert.Equal(new RelativePoint(0, 0, RelativeUnit.Relative), grad.StartPoint);
             Assert.Equal(new RelativePoint(0, 1, RelativeUnit.Relative), grad.EndPoint);
             Assert.Equal(2, grad.GradientStops.Count);
@@ -144,15 +145,8 @@ public sealed class FriendsDrawerLookTests
         AssertHoverColour(Find<Button>(drawer, "friends-confirm-yes"), red);
         AssertHoverColour(Find<Button>(drawer, "friends-confirm-keep"), buttonHover);
 
-        // Poke chip keeps its Pink override on both Resources and Background
-        drawer.OpenPickerFor("u_on", "poke");
-        var pokeChip = drawer.GetLogicalDescendants().OfType<Button>().First(b => (b.Tag as string)?.StartsWith("friends-poke:") == true);
-        AssertHoverColour(pokeChip, pink);
-
-        // Invite tile sets Lilac border on hover
-        drawer.OpenPickerFor("u_on", "invite");
-        var inviteTile = Find<Button>(drawer, "friends-invite:backroom");
-        Assert.Same(FriendsDrawer.Lilac, inviteTile.Resources["ButtonBorderBrushPointerOver"]);
+        // The poke stamps and invite tiles are DareLook pieces now (WPF Pickers.cs:31-46, 104-129): their hover
+        // whitens the face, pinned in FriendsPickerAppearanceTests.
     });
 
     // WPF FriendsLook.cs:125-135 and MotionFx.cs:23-26,136-161.
@@ -305,9 +299,11 @@ public sealed class FriendsDrawerLookTests
             var cut = Find<Button>(card, "leash-cut");
             var cutScale = Assert.IsType<ScaleTransform>(cut.RenderTransform);
             var cutRest = cut.Background;
-            Assert.Same(FriendsDrawer.Mint, cutRest);
+            // WPF LeashLook.Chunky(Mint): the A8FFE6 to mint body, which hover keeps.
+            var body = Assert.IsAssignableFrom<ILinearGradientBrush>(cutRest);
+            Assert.Equal(Color.FromRgb(0x5F, 0xFF, 0xD0), body.GradientStops[^1].Color);
             Hover(cut, true, pointer, card);
-            Assert.Same(FriendsDrawer.Mint, cut.Background);
+            Assert.Same(cutRest, cut.Background);
             Assert.Equal(1.02, cutScale.GetBaseValue(ScaleTransform.ScaleXProperty).GetValueOrDefault(1d), 6);
             Hover(cut, false, pointer, card);
             Assert.Same(cutRest, cut.Background);

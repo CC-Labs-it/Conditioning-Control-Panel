@@ -243,10 +243,12 @@ public sealed class BrowserAudioSyncTransportTests
             stale.Enabled = false; stale.Enabled = true;
             Dispatcher.UIThread.RunJobs();
             Assert.DoesNotContain(scripts, s => s.Contains("__hapticSyncInjected"));
+            // WPF arms on the next navigation or device connection, never on the switch itself (MainWindow.Browser.cs:148, :1464).
             service.Current.Haptics.AudioSync.Enabled = true;
             Dispatcher.UIThread.RunJobs();
+            Assert.DoesNotContain(scripts, s => s.Contains("__hapticSyncInjected"));
+            host.OnNavigationCompleted(new Uri("https://hypnotube.com/watch"));
             Assert.Contains(scripts, s => s.Contains("__hapticSyncInjected"));
-            Assert.Contains(scripts, s => s.Contains("__hapticRearm?."));
         }
         finally
         {
@@ -269,6 +271,9 @@ public sealed class BrowserAudioSyncTransportTests
     [Fact]
     public Task RealServiceStartsOffTheUiThread() => WithShell(async (shell, host, scripts) =>
     {
+        // The page URL is loopback http: the service refuses it before ProcessingStarted unless loopback is trusted
+        // (WPF AudioSyncService.cs:121-127; the same switch AudioChunkPipelineTests sets).
+        ConditioningControlPanel.Services.Audio.VideoDownloader.TrustLoopbackForTests = true;
         var settings = new ConditioningControlPanel.Models.HapticSettings { Enabled = true };
         settings.EnsureV2Migrated();
         foreach (var provider in new[] { "lovense", "buttplug" }) settings.V2.Provider(provider).Enabled = false;

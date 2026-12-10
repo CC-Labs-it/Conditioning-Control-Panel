@@ -27,9 +27,10 @@ namespace ConditioningControlPanel.Services.EmiDesk;
 /// <para><b>Deliberately not mirrored although the table lists them.</b> The whole <c>session</c>
 /// group: the bark contexts are lossy (SessionCompleted discards the XP, the elapsed time and the
 /// pause count; SessionProgress carries the elapsed seconds but never the remaining), so those
-/// moments are fired at SessionEngine's own raise points instead. <c>brainDrainOn</c> likewise: the
-/// inline hook in OverlayService can see the intensity and the melt flag, and firing it here as well
-/// would double it.</para>
+/// moments are fired at SessionEngine's own raise points instead (on the Avalonia head, by
+/// <c>EmiSessionMoments</c> off the Core <c>SessionRunner</c>'s events). <c>brainDrainOn</c> likewise:
+/// the inline hook in OverlayService (Avalonia: <c>BrainDrainOverlay</c>) can see the intensity and the
+/// melt flag, and firing it here as well would double it.</para>
 /// </summary>
 internal static class EmiBarkBridge
 {

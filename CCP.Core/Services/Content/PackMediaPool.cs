@@ -52,6 +52,20 @@ namespace ConditioningControlPanel.Services
         /// <summary>Entries still to come in this cycle (tests, diagnostics).</summary>
         internal int Remaining { get { lock (_lock) return _bag.Remaining; } }
 
+        /// <summary>WPF <c>_packVideoQueue.Count</c> (VideoService.cs:8134, 8173): the active entries this cycle has
+        /// not dealt yet; 0 once the cycle is spent, the whole list after <see cref="ResetShuffle"/>.</summary>
+        public int Left
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    var count = Entries().Count;
+                    return _bag.Fresh ? count : Math.Min(_bag.Remaining, count);
+                }
+            }
+        }
+
         /// <summary>
         /// WPF GetNextImages (FlashService.cs:3555-3563), GetNextVideo (VideoService.cs:8017-8026) and
         /// BubbleCountService.cs:684-693: with local and pack entries both present a pack entry wins in

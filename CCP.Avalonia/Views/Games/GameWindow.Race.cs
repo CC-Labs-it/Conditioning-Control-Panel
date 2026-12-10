@@ -8,6 +8,7 @@ using System;
 using System.Linq;
 using Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Prizes;
@@ -44,14 +45,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         private IDisposable? _raceExitWatchdog;
         private DateTime _raceLastHeartbeatUtc;
         private int[] _raceOwnedTracks = Array.Empty<int>();
-        private bool _racePinged, _raceExiting, _raceStarted, _raceDisposed;
+        private bool _racePinged, _raceExiting, _raceStarted, _raceDisposed, _racePanicked;
+
+        /// <summary>The host cue player (WPF ChaosSfx.Play); tests swap it.</summary>
+        internal Action<string, float> RacePlaySfx = (name, scale) => Chaos.ChaosOverlayWindow.ChaosSfx.Play(name, scale);
 
         private WindowState _raceWindowedState = WindowState.Normal;
+        private MandatoryVideoScheduler? _raceVideo;   // the publisher hooked at open (WPF HookVideoEvents :217)
 
         internal bool RaceRunActive => _raceRun.IsActive;
         /// <summary>The watchdog clock (P08); tests step it.</summary>
         internal static Func<DateTime> RaceUtcNow = () => DateTime.UtcNow;
         internal bool RaceWatchRunning => _raceHeartbeatWatch?.IsEnabled == true;
+        internal bool RaceExitWatchdogArmed => _raceExitWatchdog != null;
 
         /// <summary>WPF Launch after the gate: fresh run state, heartbeat watch, presence. On Opened.</summary>
         private void StartRace()
@@ -69,6 +75,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _raceHeartbeatWatch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
             _raceHeartbeatWatch.Tick += (_, _) => CheckRaceHeartbeat(RaceUtcNow());
             _raceHeartbeatWatch.Start();
+            // WPF CaucusHostService.cs:217,556-593: a mandatory video covering the page pauses the kart.
+            _raceVideo = CoreEngine.Video;
+            if (_raceVideo != null) { _raceVideo.VideoStarted += OnRaceVideoStarted; _raceVideo.VideoEnded += OnRaceVideoEnded; }
             try { Platform.FriendsHead.Service?.EnterActivity(PresenceActivity.Race); }   // WPF :223
             catch (Exception ex) { Log.Debug("RaceHost: presence enter: {E}", ex.Message); }
             Log.Information("CaucusHostService: launched");
@@ -115,8 +124,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                         else if (!on && WindowState == WindowState.FullScreen)
                             WindowState = _raceWindowedState;
                         Post(new { type = "fullscreen", on = WindowState == global::Avalonia.Controls.WindowState.FullScreen });
-                        Web.Focus();
+                        Web.FocusPage();   // WPF SetFullscreen re-activates the window, and its WebView2 keeps the keyboard
                     });
+                    return true;
+                case "sfx":
+                {
+                    // WPF CaucusHostService.cs:326-332: ChaosSfx.Play(name, scale) = Resources/sounds/chaos/{name}.mp3,
+                    // a mod's file first, at master x scale. Stricter than WPF: nothing new sounds once panic was pressed.
+                    if (_closing || _racePanicked) return true;
+                    var name = (string?)o["name"];
+                    if (!string.IsNullOrEmpty(name)) RacePlaySfx(name, (float?)o["scale"] ?? 0.6f);
+                    return true;
+                }
+                case "fire-payload":
+                    FirePayload(o);   // WPF CaucusHostService.cs:333
+                    return true;
+                case "report-bug":
+                    RaceQueue(() => { _ = new BugReportWindow().ShowDialogSafe(this); });   // WPF :347,529
                     return true;
                 case "run-started":
                     if (_raceRun.TryStart())
@@ -132,12 +156,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     RaceOpenCloud((string?)o["url"], (bool?)o["front"] != true);
                     return true;
                 case "cloud-start":
-                    RaceQueue(() => { RaceGetCloud().RequestStart(); Web.FocusPage(); });
+                    RaceQueue(() => { RaceGetCloud().RequestStart(); ActivateAndFocusWeb(this, Web); });   // WPF CaucusHostService.cs:1176
                     return true;
                 case "exit":
                     RaceStopTrack();   // WPF CaucusHostService.cs:383
-                    _raceExiting = true;   // the shell arms the 1200 ms close (WPF ArmExitWatchdog)
-                    return false;
+                    _raceExiting = true;
+                    ArmRaceExitWatchdog();
+                    return true;
                 default:
                     return false;
             }
@@ -146,27 +171,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         // WPF CaucusHostService.CloseActive: a ready page gets time to settle its run.
         private void CloseRaceForPanic()
         {
+            _racePanicked = true;   // the page's settling run sends no more host cues to the speakers
+            StopPayload();
             try
             {
                 DisposeRaceCloud();
-                if (IsReady && !_raceExiting)
+                RaceStopTrack();
+                if (IsReady && !_raceExiting && !_closing)
                 {
                     _raceExiting = true;
                     Post(new { type = "exit-request" });
                     ArmRaceExitWatchdog();
                 }
-                else Close();
+                else if (!_closing) Close();
             }
             catch (Exception ex)
             {
                 Log.Debug("RaceHost: exit-request failed: {E}", ex.Message);
-                Close();
+                if (!_closing) Close();
             }
         }
 
         private void ArmRaceExitWatchdog()
         {
             _raceExitWatchdog?.Dispose();
+            if (_closing) { _raceExitWatchdog = null; return; }
             _raceExitWatchdog = DispatcherTimer.RunOnce(Close, TimeSpan.FromMilliseconds(1200));
         }
 
@@ -207,14 +236,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 masterVolume = RaceSafe(() => CoreSettings.Current.MasterVolume, 100),
                 // Reduced and Off both read as reduced motion: the page has no third state.
                 reducedMotion = RaceSafe(() => CoreSettings.Current.MotionLevel != MotionLevel.Full, false),
-                // The page plays the bundled host cues when this host does not handle sfx.
-                hostSfx = false,
+                // No hostSfx key, as WPF: the page counts as hosted (race/audio.js:198) and sends its
+                // eleven host cues as `sfx` frames, played by the sfx arm from Resources/sounds/chaos.
                 cloud = true,
                 racingTracks = RacingAccess.OwnedTracks,
                 returnToCasino = false,   // no Back Room cabinet on this head
             },
             modId = RaceSafe(() => CoreMods.ActiveModId, "builtin-sissyhypno"),
-            modContent = (object?)null,   // WPF DtrhModContent.BuildInitPayload: null = shipped assets
+            modContent = RaceSafe(DtrhModContent, (object?)null),   // WPF CaucusHostService.cs:285: null = shipped assets
         };
 
         private static T RaceSafe<T>(Func<T> read, T fallback)
@@ -285,7 +314,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             {
                 var settings = CoreSettings.Current;
                 int previous = settings.SkillPoints;
-                settings.SkillPoints += milestones;
+                global::ConditioningControlPanel.Services.Prizes.SparklesLedger.Write(settings, settings.SkillPoints + milestones, global::ConditioningControlPanel.Services.Prizes.SparkleSource.BubbleMilestone);   // WPF AchievementService.cs:450
                 CoreSettings.Save();
                 SparklePointRewards.PublishCredit(previous, settings.SkillPoints, SparklePointSource.BubbleMilestone);
                 // WPF AchievementService.cs:468 isolates notification failures from quest credit.
@@ -309,6 +338,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             try { Web.FocusPage(); }
             catch (Exception ex) { Log.Debug("RaceHost: focus: {E}", ex.Message); }
         }, DispatcherPriority.Loaded);
+
+        // WPF OnVideoStarted / OnVideoEnded / PostPause (CaucusHostService.cs:579-593): the page pauses under a
+        // covering video and resumes when it ends; the video window had focus, so the keyboard comes back.
+        private void OnRaceVideoStarted() => RaceQueue(() => Post(new { type = "pause", on = true }));
+
+        private void OnRaceVideoEnded() => RaceQueue(() =>
+        {
+            Post(new { type = "pause", on = false });
+            ActivateAndFocusWeb(this, Web);
+        });
 
         private void RaceQueue(Action action) => Dispatcher.UIThread.Post(() =>
         {
@@ -360,6 +399,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _raceExitWatchdog = null;
             DisposeRaceCloud();
             DtrhLoomStore.Changed -= OnRaceLoomChanged;
+            if (_raceVideo != null) { _raceVideo.VideoStarted -= OnRaceVideoStarted; _raceVideo.VideoEnded -= OnRaceVideoEnded; _raceVideo = null; }   // WPF :705
             RaceMilestonePopup?.Close();
             if (!_raceStarted || _raceDisposed) return;
             _raceDisposed = true;

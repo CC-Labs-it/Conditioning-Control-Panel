@@ -155,6 +155,22 @@ public sealed class NavSearchTests
         finally { PanelDoorLink.OpenLauncherDoor = hook; }
     });
 
+    /// <summary>WPF MainWindow.xaml:463: the search pill's tooltip waits 500 ms (ToolTipService.InitialShowDelay).</summary>
+    [Fact]
+    public Task SearchPillTooltipWaitsHalfASecond() => Shell(shell =>
+    {
+        var pill = shell.Named<Button>("BtnNavSearch")!;
+        Assert.Equal(500, ToolTip.GetShowDelay(pill));
+    });
+
+    /// <summary>WPF MainWindow.xaml:69: the NavSectionButton style waits 500 ms before every section row's tooltip.</summary>
+    [Fact]
+    public Task SectionRowTooltipsWaitHalfASecond() => Shell(shell =>
+    {
+        foreach (var name in new[] { "DoorHome", "DoorStudio", "DoorCompanion", "DoorPlay", "DoorSocial", "DoorYou", "DoorLibrary", "DoorSettings" })
+            Assert.Equal(500, ToolTip.GetShowDelay(shell.Named<Button>(name)!));
+    });
+
     [Fact]
     public Task PanicClosesThePaletteWithoutConsumingAnEscapePress() => Shell(shell =>
     {
@@ -176,6 +192,10 @@ public sealed class NavSearchTests
     public Task GameRowUsesTheLaunchersLeashGate() => Run(() => LeashGateCardTests.Run(punished: true, (shell, _, _) =>
     {
         Assert.False(shell.LeashGate!.IsUp);
+        // The palette only opens over the panel (WPF MainWindow.xaml.cs:277 binds it there), and WPF's palette row
+        // raises the gate on that panel (SettingsPaletteWindow.xaml.cs:455), not through the launcher.
+        shell.ShowFromTray();
+        Dispatcher.UIThread.RunJobs();
         SettingsPaletteWindow.Navigate(shell, SettingsPaletteIndex.All.Single(e => e.GameId == "intake"));
         Dispatcher.UIThread.RunJobs();
         Assert.True(shell.IsVisible);
@@ -209,10 +229,15 @@ public sealed class NavSearchTests
             Assert.False(shell.IsVisible);
             Assert.True(LauncherWindow.Instance?.IsVisible);
 
-            // Unseeded, Core lists every catalogue game; seeded as App does, only what this head starts.
+            // Unseeded, Core lists every catalogue game; seeded as App does, only what this head starts. The Back Room
+            // starts here since ffe82797ae (WPF LauncherCatalogue.cs:243, always available, so WPF lists its row too);
+            // a head that could not start it drops the row.
             SettingsPaletteIndex.GameAvailableProvider = null;
             Assert.Contains(SettingsPaletteIndex.Search("casino"), e => e.GameId == "backroom");
             SettingsPaletteIndex.GameAvailableProvider = LauncherWindow.CanStartGame;
+            Assert.True(LauncherWindow.CanStartGame("backroom"));
+            Assert.Contains(SettingsPaletteIndex.Search("casino"), e => e.GameId == "backroom");
+            SettingsPaletteIndex.GameAvailableProvider = id => LauncherWindow.CanStartGame(id) && id != "backroom";
             Assert.DoesNotContain(SettingsPaletteIndex.Search("casino"), e => e.GameId != null);
         }
         finally

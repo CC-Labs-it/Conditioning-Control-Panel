@@ -23,7 +23,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// colours therefore differ from the pre-seam render: those were WPF's App.Mods-is-null
     /// fallbacks, which never fired in the real app.)
     ///
-    /// Page 3 connects and test-buzzes through <see cref="CoreHaptics"/> behind WPF's premium gate.
+    /// Page 3 connects and test-buzzes through <see cref="CoreHaptics"/> behind WPF's HapticsAccess door,
+    /// open to every account since 2026-11-11 (toys are free on both heads).
     ///
     /// Strings that the WPF code-behind ASSIGNS to a control carrying <c>{loc:Str}</c> are bound
     /// here instead (<see cref="BindLoc"/>): Avalonia keeps the XAML binding alive under a local
@@ -121,8 +122,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         // ------------------------------------------------------------------ page 3
 
-        /// <summary>WPF BtnConnect_Click (HapticsSetupWindow.xaml.cs:109): the premium gate (or the
-        /// "haptics" free day), provider settings, then a real ConnectAsync through
+        /// <summary>WPF BtnConnect_Click (HapticsSetupWindow.xaml.cs:109): the HapticsAccess door (open to every
+        /// account since 2026-11-11), provider settings, then a real ConnectAsync through
         /// <see cref="CoreHaptics"/>; "connected, no toys yet" is a nearly-there, not a failure.</summary>
         private async void BtnConnect_Click()
         {

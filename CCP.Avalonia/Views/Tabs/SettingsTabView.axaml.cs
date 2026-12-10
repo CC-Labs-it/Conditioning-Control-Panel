@@ -17,9 +17,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     /// <para><b>This file is the host only.</b> On WPF all but three of its members are one-line
     /// shims that look up the hosting MainWindow and forward to a MainWindow partial of the same
     /// name - the premium rail, the mosaic wall, the browser card, the account strip and the
-    /// quick-toggle pills every one of them. MainWindow is a WPF type, so on this head each shim
-    /// is a stub wired to the same control with the same handler name, so the eventual wiring
-    /// diffs cleanly.</para>
+    /// quick-toggle pills every one of them. On this head each shim keeps its WPF handler name and
+    /// forwards the same way, to the hosting MainShellWindow's partial (<c>Shell?.X</c>), so none
+    /// is a stub.</para>
     ///
     /// <para><b>The three that are NOT shims are ported for real:</b> the marquee's edge-fade
     /// mask (it needs nothing but its own width), the advanced-audio disclosure (purely local -
@@ -31,9 +31,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     /// </summary>
     public partial class SettingsTabView : UserControl
     {
-        /// <summary>Width of the marquee's edge fade, in the banner's own units.</summary>
-        private const double MarqueeFadePx = 40;
-
         /// <summary>
         /// Ambient density behind the mosaic. Twin of <c>MainWindow.DashboardFx.cs</c>'s private
         /// <c>MosaicFxIntensity</c> / <c>MosaicFogPuffs</c>, kept to the digit so the wall looks
@@ -48,7 +45,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             InitializeComponent(); // generated: loads the XAML and fills the x:Name fields
 
-            MarqueeFadeHost.SizeChanged += MarqueeFadeHost_SizeChanged;
             HomeBtnAudioAdvanced.IsCheckedChanged += HomeBtnAudioAdvanced_Changed;
 
             // Composed on first ATTACH rather than in the constructor: the canvas needs a live
@@ -72,7 +68,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             InitProgramTodayCard();   // the Training Programs "Today" card (SettingsTabView.ProgramToday.cs)
             InitializeMarqueeStrip(); // SettingsTabView.Marquee.cs
             InitTileTitles();         // SettingsTabView.TileTitles.cs (WPF ApplyModFeatureNames)
+            FeatureSection.SizeChanged += FeatureSection_SizeChanged;
         }
+
+        /// <summary>WPF SettingsTabView.xaml.cs:413-421: the mosaic section, its fog and dust and the card glows,
+        /// clipped to a 20 px rounded rectangle on every size change.</summary>
+        private void FeatureSection_SizeChanged(object? sender, SizeChangedEventArgs e)
+        {
+            if (sender is Control section && section.Bounds.Width > 0 && section.Bounds.Height > 0)
+                section.Clip = new RectangleGeometry(new Rect(0, 0, section.Bounds.Width, section.Bounds.Height))
+                    { RadiusX = FeatureSectionClipRadius, RadiusY = FeatureSectionClipRadius };
+        }
+
+        internal const double FeatureSectionClipRadius = 20;
 
         // ------------------------------------------------------------------------------
         // The real ports.
@@ -114,49 +122,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             }
         }
 
-        /// <summary>
-        /// Rebuilds the marquee's edge-fade mask whenever the banner is resized.
-        ///
-        /// Self-contained on purpose (no MainWindow hop): it needs nothing but its own width, and
-        /// the banner resizes with every window resize. The brush uses ABSOLUTE relative units so
-        /// its start/end points are this element's own coordinates rather than a bounding box -
-        /// the shipped relative-mapped version was stretched across the marquee text's full
-        /// (thousands of pixels wide) bounds, which put its 6% fade entirely off-screen and made
-        /// the effect invisible. Absolute mapping also means the fade stays a constant ~40px
-        /// instead of growing with the window.
-        ///
-        /// WPF's <c>BrushMappingMode.Absolute</c> is Avalonia's <c>RelativeUnit.Absolute</c> on
-        /// the point itself; there is no Freeze() to call.
-        /// </summary>
-        private void MarqueeFadeHost_SizeChanged(object? sender, SizeChangedEventArgs e)
-        {
-            try
-            {
-                if (sender is not Visual host) return;
-                double w = e.NewSize.Width;
-                if (double.IsNaN(w) || w <= 16) { host.OpacityMask = null; return; }
-
-                // Never eat more than a quarter of the banner from each side on a narrow window.
-                double fade = Math.Min(MarqueeFadePx, w / 4.0);
-                double stop = fade / w;
-
-                var brush = new LinearGradientBrush
-                {
-                    StartPoint = new RelativePoint(0, 0, RelativeUnit.Absolute),
-                    EndPoint = new RelativePoint(w, 0, RelativeUnit.Absolute),
-                };
-                brush.GradientStops.Add(new GradientStop(Colors.Transparent, 0.0));
-                brush.GradientStops.Add(new GradientStop(Colors.Black, stop));
-                brush.GradientStops.Add(new GradientStop(Colors.Black, 1.0 - stop));
-                brush.GradientStops.Add(new GradientStop(Colors.Transparent, 1.0));
-                host.OpacityMask = brush;
-            }
-            catch (Exception)
-            {
-                // Cosmetic. A mask that cannot be built leaves the banner un-faded, not broken.
-            }
-        }
-
         /// <summary>The advanced disclosure. Purely local - nothing below it owns state, so the
         /// shell has no reason to know whether the drawer is open.</summary>
         private void HomeBtnAudioAdvanced_Changed(object? sender, RoutedEventArgs e)
@@ -166,13 +131,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         // ------------------------------------------------------------------------------
-        // The stubs. Every one of these forwards to a MainWindow partial on the WPF head; the
-        // handler NAMES are kept verbatim, because they are the behaviour-parity contract and
-        // the wiring is a rename away once those partials reach Core.
-        //
-        // ponytail: needs MainWindow (DashboardFx, Browser, Login,
-        // TeaseCard, TabNavigation) and PremiumFeature - both WPF-head. TierGate is NOT
-        // among them any more: CCP.Core/Services/TierGate.cs, over the CoreEntitlement seam.
+        // The forwarders (the method keeps its old WireStubs name; none of them is a stub now).
+        // Every one forwards to a MainWindow partial on the WPF head and to the matching
+        // MainShellWindow partial here (DashboardFx, Browser, Login, TeaseCard, TabNavigation,
+        // through Shell?.X); the handler NAMES are kept verbatim, because they are the
+        // behaviour-parity contract. TierGate is Core (CCP.Core/Services/TierGate.cs).
         //
         // LinkPhoneDialog and LayeredAudioWindow are the only two handlers in the WPF file that
         // do not forward. LayeredAudioWindow is wired (HomeBtnAudioLayers_Click); LinkPhoneDialog
@@ -309,8 +272,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         };
         /// <summary>WPF MainWindow.Presets.cs:1126: the Vault tile opens Settings, Account and Plans.</summary>
         private void CardVault_Click(object? sender, RoutedEventArgs e) => Shell?.OpenAppSettingsSection("account");
-        /// <summary>WPF CardDeeperEditor_Click (MainWindow.Presets.cs:1121): opens the Deeper page, never the editor.</summary>
-        private void CardDeeperEditor_Click(object? sender, RoutedEventArgs e) => Shell?.ShowTab("deeper");
+        /// <summary>WPF CardDeeperEditor_Click (MainWindow.Presets.cs:1141): opens the Deeper tab in full editor layout.</summary>
+        private void CardDeeperEditor_Click(object? sender, RoutedEventArgs e) => Shell?.ShowDeeperEditorLayout();
         /// <summary>
         /// WPF ImgLogo_MouseLeftButtonDown (MainWindow.UiUpdates.cs:1189): the Neon Obsession /
         /// Needy Doll achievement track, the bark (rolling 60s click count behind the
@@ -456,7 +419,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     App.RepaintRichPresenceSwitches(false);
                     if (TopLevel.GetTopLevel(this) is Window { IsVisible: true } owner && !SuppressDialogsForTest)
                         _ = Dialogs.MessageDialog.ShowAsync(owner, "Discord Not Linked",   // WPF's literal title
-                            ConditioningControlPanel.Localization.Loc.Get("msg_discord_rich_presence_requires_a_linked_disco"));
+                            ConditioningControlPanel.Localization.Loc.Get("msg_discord_rich_presence_requires_a_linked_disco"), Dialogs.MessageIcon.Information);
                     return;
                 }
                 if (s.DiscordRichPresenceEnabled == on) return;
@@ -520,29 +483,5 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         internal Features.FeaturePopupWindow? AppInfoPopup { get; private set; }
         private void VelvetBtnSchedulerRamp_Click(object? sender, RoutedEventArgs e) => Shell?.OpenStudioModule("scheduler");
         private void VelvetBtnCatalogue_Click(object? sender, RoutedEventArgs e) => Shell?.BtnCatalogue_Click(sender, e);
-
-        /// <summary>
-        /// Opens the head's diagnostics window. A second window rather than a swap, so the shell
-        /// keeps its state and the diagnostics window's own Back button is just a Close.
-        /// Re-entrant: a second click focuses the window that is already open instead of stacking
-        /// duplicates.
-        /// </summary>
-        private void BtnOpenDiagnostics_Click(object? sender, RoutedEventArgs e)
-        {
-            if (_diagnostics is { } open)
-            {
-                open.Activate();
-                return;
-            }
-
-            var owner = TopLevel.GetTopLevel(this) as Window;
-            _diagnostics = new MainWindow();
-            _diagnostics.Closed += (_, _) => _diagnostics = null;
-
-            if (owner is not null) _diagnostics.Show(owner);
-            else _diagnostics.Show();
-        }
-
-        private MainWindow? _diagnostics;
     }
 }

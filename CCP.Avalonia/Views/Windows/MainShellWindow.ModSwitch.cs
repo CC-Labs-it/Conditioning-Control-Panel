@@ -5,11 +5,11 @@
 // already live in Core's PendingModChoice. The combo, the Mod Manager, the pending first-run
 // choice and the wizard all go through ActivateMod + ApplyActiveModChange; nothing else switches.
 //
-// ponytail: ApplyActiveModChange repaints what this head has - the selector, the palette. WPF also
-// reloads the takeover art, achievement grid, BambiCloud radio + browser URL, Hypnotube link
-// editor; each joins here when its surface is live. Home tile art now follows
-// CoreMods.ModChanged as well as startup; the per-mod default presets picked in the Customise
-// window apply last (ApplyModDefaultPresets), as WPF.
+// ApplyActiveModChange repaints the selector, the logo and the palette. The other surfaces WPF reloads
+// here repaint themselves on CoreMods.ModChanged instead: the takeover art (BambiTakeoverTabView), the
+// achievement grid (AchievementsTabView), the BambiCloud radio and browser URL (SettingsTabView.BrowserCard),
+// the video link pool editor (WorkshopLibraryCell) and the Home tile art (OnModChangedFeatureImages).
+// The per-mod default presets picked in the Customise window apply last (ApplyModDefaultPresets), as WPF.
 
 using System;
 using System.Linq;
@@ -265,7 +265,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// WPF MainWindow/MainWindow.xaml.cs:2489-2536, RefreshThemeAwareElements: the same keys, the same math, written to
         /// the application resources so every DynamicResource repaints. Only neutrals see the fuse's
         /// dim step; accent washes always blend from the active mod's original ground, as WPF.
-        /// ponytail: per-control writes (title bar, level label, XP bar, banner) are not ported.
+        /// WPF's per-control writes (:2660-2697: title bar rule, player title and its glow, LVL chip fill and glow, XP
+        /// fill, banner lines) are DynamicResource bindings on PinkBrush / PinkColor / AccentGradientBrush in this
+        /// head's markup, which Avalonia re-resolves on the writes below; the chip's drop band is painted here.
         /// </summary>
         private void RefreshThemeAwareElements()
         {
@@ -315,7 +317,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Put("TransparentPink20", A(0x20, accent));
                 Put("TransparentPink40", A(0x40, accent));
                 Put("TransparentPink50", A(0x50, accent));
-                Put("SelectionPink", A(0x66, accent));
                 Put("AccentPressed", pressed);
                 Put("PatreonPurple", secondary);
                 Put("AccentTintedBg", Mix(bg, accent, 0.15));
@@ -327,6 +328,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 res["AccentGradientBrush"] = mods.IsCCPDefault && this.TryFindResource("BrandGradient", out var brand) && brand is IBrush b
                     ? b : new SolidColorBrush(accent);
                 ReleaseLockdownAccentHolds();   // WPF :2628-2636 repaints title glow, LVL chip and XP fill even in Lockdown
+                PaintHudChipDepth(accent);      // WPF :2679 PaintLevelChip -> PaintHudChipDepth
             }
             catch (Exception ex)
             {

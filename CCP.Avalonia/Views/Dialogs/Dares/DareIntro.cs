@@ -48,7 +48,8 @@ internal static class DareIntro
             var n = DareLook.Hand((i + 1).ToString(), 24, DareLook.InkBrush);
             n.Margin = new Thickness(0, 6, 0, 2);
             cell.Children.Add(n);
-            var w = DareLook.Words(Loc.Get(key), 19, DareLook.PrintBrush);
+            var w = DareLook.Words(Loc.Get(key), 19, DareLook.PrintBrush, wrap: true);
+            w.HorizontalAlignment = HorizontalAlignment.Center;   // WPF :57
             w.TextAlignment = TextAlignment.Center;
             w.MaxWidth = 110;
             w.Margin = default;

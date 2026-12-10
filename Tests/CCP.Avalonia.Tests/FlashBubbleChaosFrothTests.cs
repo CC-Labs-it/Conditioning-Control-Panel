@@ -35,7 +35,7 @@ public sealed class FlashBubbleChaosFrothTests
 
     private static string CopyFace(string path)
     {
-        using var src = AssetLoader.Open(new Uri(FaceUri));
+        using var src = global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open(FaceUri);
         using var dst = File.Create(path);
         src.CopyTo(dst);
         return path;
@@ -152,9 +152,11 @@ public sealed class FlashBubbleChaosFrothTests
             BubbleOverlay.Field.Bubbles.Clear();
             BubbleOverlay.Field.Bubbles.Add(carrier);
             BubbleOverlay.Field.Bubbles.Add(part);
-            // The part shows a remote face and holds "via Scrolller" for it (as LoadTeaseFace leaves it).
+            // The part shows a remote face and holds "via Scrolller" for it (as LoadFlashFace and LoadTeaseFace leave it:
+            // the pick first, WPF _flashFacePath, then the payload's picture once the face drew).
+            part.FlashFacePath = "\0poster.png";
             partFlash.ImagePath = "\0poster.png";
-            BubbleOverlay.TeaseFaces[part] = (new() { new Bitmap(AssetLoader.Open(new Uri(FaceUri))) }, 100, Environment.TickCount64, false);
+            BubbleOverlay.TeaseFaces[part] = (new() { new Bitmap(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open(FaceUri)) }, 100, Environment.TickCount64, false);
             Assert.True(ScrolllerCreditChip.Hold(part, default));
             Assert.Equal(holders + 1, ScrolllerCreditChip.HolderCount);
 
@@ -184,6 +186,103 @@ public sealed class FlashBubbleChaosFrothTests
             BubbleOverlay.Field.Bubbles.Clear();
             BubbleOverlay.PruneTeaseFaces();
             if (BubbleOverlay.TeaseFaces.Remove(part, out var face)) foreach (var f in face.Frames) f.Dispose();
+            ScrolllerCreditChip.Release(part);
+            ScrolllerCreditChip.Release(carrier);
+            ChaosFlashOverlay.SkipPlatformChecksForTests = skip;
+            CoreSettings.ServiceProvider = provider;
+            Dispatcher.UIThread.RunJobs();
+        }
+        return Task.CompletedTask;
+    });
+
+    // WPF BubbleService.Froth.cs:231-237, :401, :432: a part carries its pick (_flashFacePath) from the moment it
+    // was picked, so a part whose face never loaded still delivers that picture, with "via Scrolller".
+    [Fact]
+    public Task A_froth_part_whose_face_never_loaded_still_delivers_its_picture_with_the_credit() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var skip = ChaosFlashOverlay.SkipPlatformChecksForTests;
+        var provider = CoreSettings.ServiceProvider;
+        var service = new SettingsService();
+        var carrier = new AmbientBubble { Screen = -1, X = 100, Y = 100, Size = 200, Clickable = true };
+        var partFlash = new FlashPayload { Ambient = true };
+        var part = new AmbientBubble { Screen = -1, X = 160, Y = 160, Size = 100, Clickable = true, AmbientTrigger = true,
+            Spec = new EffectBubbleSpec { VariantId = "flash", Payload = partFlash } };
+        try
+        {
+            CoreSettings.ServiceProvider = () => service;
+            ChaosFlashOverlay.SkipPlatformChecksForTests = true;
+            var holders = ScrolllerCreditChip.HolderCount;
+            BubbleOverlay.Field.Bubbles.Clear();
+            BubbleOverlay.Field.Bubbles.Add(carrier);
+            BubbleOverlay.Field.Bubbles.Add(part);
+            // Picked, but the face never drew: no TeaseFaces entry, no ImagePath on the payload yet.
+            part.FlashFacePath = "\0poster.png\0\0https://scrolller.com/x";
+            Assert.False(BubbleOverlay.TeaseFaces.ContainsKey(part));
+            Assert.Null(partFlash.ImagePath);
+
+            BubbleOverlay.Field.StepFroth(true, 0.03, 45, FrothOptions.MaxSizeDefault, _ => { });
+            Assert.DoesNotContain(part, BubbleOverlay.Field.Bubbles);
+            BubbleOverlay.PruneTeaseFaces();
+            Assert.False(BubbleOverlay.FrothFaces.ContainsKey(carrier));          // no still to draw
+            Assert.Equal(holders + 1, ScrolllerCreditChip.HolderCount);           // but the credit came in
+
+            BubbleOverlay.Pop(carrier);
+            var c = BubbleOverlay.CenterPx(carrier);
+            var sent = FlashOverlay.DeliveryOf(partFlash);
+            Assert.NotNull(sent);
+            Assert.Equal((part.FlashFacePath, c.X, c.Y), (sent!.Path, sent.X, sent.Y));
+            Assert.True(FlashOverlay.IsRemoteLead(sent));                         // the flash window wears "via Scrolller"
+
+            PanicSurfaces.All.Single(x => x.Id == "bubble-host").Stop(null!);
+            Assert.Equal(holders, ScrolllerCreditChip.HolderCount);
+        }
+        finally
+        {
+            BubbleOverlay.Field.Bubbles.Clear();
+            BubbleOverlay.PruneTeaseFaces();
+            ScrolllerCreditChip.Release(part);
+            ScrolllerCreditChip.Release(carrier);
+            ChaosFlashOverlay.SkipPlatformChecksForTests = skip;
+            CoreSettings.ServiceProvider = provider;
+            Dispatcher.UIThread.RunJobs();
+        }
+        return Task.CompletedTask;
+    });
+
+    // WPF BubbleService.Froth.cs:233-238: only the part's pick (FacePath) is re-aimed at the carrier; a part with no
+    // pick fires its payload as it stands, with no origin, whatever the payload itself holds (2026-12-09).
+    [Fact]
+    public Task A_froth_part_with_no_pick_fires_its_payload_untouched() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var skip = ChaosFlashOverlay.SkipPlatformChecksForTests;
+        var provider = CoreSettings.ServiceProvider;
+        var service = new SettingsService();
+        var carrier = new AmbientBubble { Screen = -1, X = 100, Y = 100, Size = 200, Clickable = true };
+        var partFlash = new FlashPayload { Ambient = true, ImagePath = "pics/local.png" };
+        var part = new AmbientBubble { Screen = -1, X = 160, Y = 160, Size = 100, Clickable = true, AmbientTrigger = true,
+            Spec = new EffectBubbleSpec { VariantId = "flash", Payload = partFlash } };
+        try
+        {
+            CoreSettings.ServiceProvider = () => service;
+            ChaosFlashOverlay.SkipPlatformChecksForTests = true;
+            BubbleOverlay.Field.Bubbles.Clear();
+            BubbleOverlay.Field.Bubbles.Add(carrier);
+            BubbleOverlay.Field.Bubbles.Add(part);
+            Assert.Null(part.FlashFacePath);
+
+            BubbleOverlay.Field.StepFroth(true, 0.03, 45, FrothOptions.MaxSizeDefault, _ => { });
+            Assert.DoesNotContain(part, BubbleOverlay.Field.Bubbles);
+            BubbleOverlay.PruneTeaseFaces();
+
+            BubbleOverlay.Pop(carrier);
+            Assert.Null(partFlash.OriginPx);                                     // not re-aimed at the carrier
+            Assert.Equal("pics/local.png", partFlash.ImagePath);
+            PanicSurfaces.All.Single(x => x.Id == "bubble-host").Stop(null!);
+        }
+        finally
+        {
+            BubbleOverlay.Field.Bubbles.Clear();
+            BubbleOverlay.PruneTeaseFaces();
             ScrolllerCreditChip.Release(part);
             ScrolllerCreditChip.Release(carrier);
             ChaosFlashOverlay.SkipPlatformChecksForTests = skip;

@@ -20,21 +20,24 @@ namespace ConditioningControlPanel.Avalonia
 
         private static void ApplyWebKitEnv()
         {
+            // Freeze .NET's environment snapshot to the clean inherited host environ before libc-only setenv.
+            _ = Environment.GetEnvironmentVariables();
             var pulse = ConditioningControlPanel.Services.LinuxWebKitEnv.PulseProp;
+            // libc only: programs .NET launches (xdg-open, a browser) get .NET's copy and must keep the user's saved volume and mute.
             if (ConditioningControlPanel.Services.LinuxWebKitEnv.PulsePropDefault(Environment.GetEnvironmentVariable(pulse)) is { } props)
-            {
-                Environment.SetEnvironmentVariable(pulse, props);
                 setenv(pulse, props, 0);
-            }
-            var name = ConditioningControlPanel.Services.LinuxWebKitEnv.DisableDmabuf;
+            var name = ConditioningControlPanel.Services.LinuxWebKitEnv.ForceShm;
             // CCP_NVIDIA_PROBE replaces the probe paths, as in the tarball launcher: the test seam (WebKitEnvStartupTests).
             var seam = Environment.GetEnvironmentVariable("CCP_NVIDIA_PROBE")?.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             static bool Exists(string p) => System.IO.File.Exists(p) || System.IO.Directory.Exists(p);
-            if (ConditioningControlPanel.Services.LinuxWebKitEnv.DmabufDefault(Environment.GetEnvironmentVariable(name),
+            if (ConditioningControlPanel.Services.LinuxWebKitEnv.ForceShmDefault(Environment.GetEnvironmentVariable,
                     p => seam is null ? Exists(p) : Array.Exists(seam, Exists)) is not { } value) return;
             Environment.SetEnvironmentVariable(name, value);
             setenv(name, value, 0);
         }
+
+        // A broken a11y bus made GTK's ATK bridge crash the app when a web game opened (LinuxWebKitEnv.NoAtBridge).
+        private static void DisableAtkBridge() => setenv(ConditioningControlPanel.Services.LinuxWebKitEnv.NoAtBridge, "1", 0);
 
         // Avalonia 12.2.0 throws on any Type 1 face fontconfig matches (SkiaTypeface.ReadTableDirectory -> GetTableTags):
         // on Fedora the fallback for U+2715 is urw-base35's D050000L.t1, which aborted startup (distro-check fedora).
@@ -45,57 +48,97 @@ namespace ConditioningControlPanel.Avalonia
             if (System.IO.File.Exists(conf)) setenv("FONTCONFIG_FILE", conf, 0);
         }
 
-        /// <summary>Remembers the log file the sink has open, for the bug report.</summary>
-        internal sealed class ReportLogFile : Serilog.Sinks.File.FileLifecycleHooks
+        /// <summary>WPF LogPipeline.VerboseRequested (:65-86): Debug on disk for this run, asked by support either as
+        /// <c>--verbose</c> (also <c>-verbose</c>, <c>/verbose</c>) on a shortcut or as <c>CCP_LOG_VERBOSE=1</c> (or true).</summary>
+        internal static bool VerboseRequested(string[]? args, Func<string, string?>? env = null)
         {
-            internal volatile string? CurrentFile;
-            public override System.IO.Stream OnFileOpened(string path, System.IO.Stream stream, System.Text.Encoding encoding)
-            { CurrentFile = path; return stream; }
+            try
+            {
+                if (args != null && args.Any(a => string.Equals(a, "--verbose", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(a, "-verbose", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(a, "/verbose", StringComparison.OrdinalIgnoreCase)))
+                    return true;
+                var value = (env ?? Environment.GetEnvironmentVariable)("CCP_LOG_VERBOSE");
+                return value == "1" || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }   // an unreadable environment must not stop logging
         }
 
         [STAThread]
         public static int Main(string[] args)
         {
             try { return Run(args); }
-            finally { Serilog.Log.CloseAndFlush(); }
+            finally
+            {
+                // WPF App.OnExit:6850: close the session file with its "== end:" line, then flush.
+                Platform.LogPipeline.WriteSessionFooter();
+                Serilog.Log.CloseAndFlush();
+            }
         }
 
         private static int Run(string[] args)
         {
             PerfBench.SinceMain.Start();   // --perf-bench startup clock: the first line of Main, by definition
+            Platform.MemoryTrim.ConfigureStartup();
             if (OperatingSystem.IsLinux())
             {
+                // Freeze .NET's Process.Start env snapshot to the host environ before libc-only setenv adds NO_AT_BRIDGE / FONTCONFIG_FILE.
+                _ = Environment.GetEnvironmentVariables();
                 ApplyWebKitEnv();   // before any thread or WebKitGTK init (LinuxWebKitEnv)
+                DisableAtkBridge();   // before GTK init on the GLib thread
                 HideType1Fonts();   // before Skia or GTK first reads fontconfig
-                // --webkit-env-check prints the value WebKitGTK's own getenv sees, then exits (WebKitEnvStartupTests).
+                // --webkit-env-check prints native getenv values (disable and force-shm on one line, then PULSE_PROP and
+                // NO_AT_BRIDGE), then .NET's view of NO_AT_BRIDGE, then the PULSE_PROP .NET child processes get (WebKitEnvStartupTests).
                 if (Array.IndexOf(args, "--webkit-env-check") >= 0)
                 {
-                    foreach (var key in new[] { ConditioningControlPanel.Services.LinuxWebKitEnv.DisableDmabuf, ConditioningControlPanel.Services.LinuxWebKitEnv.PulseProp })
+                    static string Format(string? v) => v is null ? "unset" : "=" + v;
+                    static string Native(string n)
                     {
-                        var native = getenv(key);
-                        Console.WriteLine(native == IntPtr.Zero ? "unset" : "=" + System.Runtime.InteropServices.Marshal.PtrToStringUTF8(native));
+                        var v = getenv(n);
+                        return Format(v == IntPtr.Zero ? null : System.Runtime.InteropServices.Marshal.PtrToStringUTF8(v));
                     }
+                    Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.DisableDmabuf) + " "
+                        + Native(ConditioningControlPanel.Services.LinuxWebKitEnv.ForceShm));
+                    Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.PulseProp));
+                    Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.NoAtBridge));
+                    var atBridge = ConditioningControlPanel.Services.LinuxWebKitEnv.NoAtBridge;
+                    Console.WriteLine(Format(Environment.GetEnvironmentVariable(atBridge)));
+                    Console.WriteLine(Format(Environment.GetEnvironmentVariables()[atBridge] as string));
+                    Console.WriteLine(Format(new System.Diagnostics.ProcessStartInfo().Environment.TryGetValue(atBridge, out var inherited) ? inherited : null));
+                    Console.WriteLine(new System.Diagnostics.ProcessStartInfo().Environment.TryGetValue(ConditioningControlPanel.Services.LinuxWebKitEnv.PulseProp, out var child) ? "=" + child : "unset");
                     return 0;
                 }
             }
-            // WPF logs to a file under UserData/logs (App.xaml.cs:1967, LogPipeline.cs); stderr stays for CI and kc.
-            // ponytail: WPF's path redaction and per-run naming come with the bug-report port.
-            // The bug report attaches the current log file (#3811): WPF names it session-*.log, this head
-            // ccp-avalonia-*.log, so the file sink reports what it opened, rollovers included.
-            var reportLog = new ReportLogFile();
-            ConditioningControlPanel.Services.BugReportService.SessionLogFile = () => reportLog.CurrentFile;
+            // WPF App.xaml.cs:2405-2431 and Services/Logging/LogPipeline.cs: one session-yyyyMMdd-HHmmss.log per run
+            // under UserData/logs (a temp folder when that cannot be created), with WPF's header, footer, category
+            // column, redaction, repeat cap, 8 MB cap and retention. Stderr stays for CI and kc.
+            string logsDir;
+            try
+            {
+                logsDir = System.IO.Path.Combine(ConditioningControlPanel.CorePaths.UserData, "logs");
+                System.IO.Directory.CreateDirectory(logsDir);
+            }
+            catch
+            {
+                logsDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ConditioningControlPanel", "logs");
+                try { System.IO.Directory.CreateDirectory(logsDir); } catch { }
+            }
             // WPF LogPipeline.cs:96-146: Debug reaches only the flight recorder ring; stderr and the file keep their floor.
             var floor = Views.Windows.TabSwitchTiming.Enabled ? Serilog.Events.LogEventLevel.Debug : Serilog.Events.LogEventLevel.Information;
-            var recorder = Platform.FlightRecorder.Install(System.IO.Path.Combine(ConditioningControlPanel.CorePaths.UserData, "logs"));
-            Serilog.Log.Logger = new Serilog.LoggerConfiguration().MinimumLevel.Debug()
-                .WriteTo.Sink(recorder)
-                .WriteTo.Sink(new StderrSink(), restrictedToMinimumLevel: floor)
-                .WriteTo.File(System.IO.Path.Combine(ConditioningControlPanel.CorePaths.UserData, "logs", "ccp-avalonia-.log"),
-                    restrictedToMinimumLevel: floor,
-                    rollingInterval: Serilog.RollingInterval.Day, retainedFileCountLimit: 14,
-                    fileSizeLimitBytes: 10_000_000, rollOnFileSizeLimit: true,
-                    flushToDiskInterval: TimeSpan.FromSeconds(1), hooks: reportLog)
-                .CreateLogger();
+            var recorder = Platform.FlightRecorder.Install(logsDir);
+            Serilog.Log.Logger = Platform.LogPipeline.Build(logsDir, VerboseRequested(args), recorder, floor, (new StderrSink(), floor));
+            // WPF App.xaml.cs:471: the bug report attaches THIS session's file.
+            ConditioningControlPanel.Services.BugReportService.SessionLogFile = () => Platform.LogPipeline.SessionFilePath;
+            // WPF App.xaml.cs:462-464: the report's "Active mod:" field also names the render path and Auto performance.
+            ConditioningControlPanel.Services.BugReportService.ActiveModHeaderProvider = Platform.RenderLabels.ActiveModHeader;
+            // WPF App.xaml.cs:460, 466: the report's video/panic trace section and the per-surface health line.
+            ConditioningControlPanel.Services.BugReportService.DiagnosticTailProvider = Platform.VideoDiag.Tail;
+            ConditioningControlPanel.Services.VideoSurfaceHealth.DiagSink = Platform.VideoDiag.Log;
+            // WPF App.xaml.cs:341: Core's stop paths (Lockdown end) are timed into the same trace.
+            ConditioningControlPanel.Services.Diagnostics.CoreStopTrace.BeginProvider = Platform.StopTrace.Begin;
+            // WPF App.xaml.cs:2438: the runtime version and the memory baseline.
+            Serilog.Log.Information("Application starting v{Version} | workingSet {WS}MB",
+                Platform.LogPipeline.VersionProvider(), Environment.WorkingSet / (1024 * 1024));
             Platform.CrashLog.Install();
             // WPF App.xaml.cs:2395: repair a damaged Windows bundle before opening any window.
             if (OperatingSystem.IsWindows() && !Platform.NativeBundleGuard.VerifyOrRepair()) return 1;
@@ -336,7 +379,13 @@ namespace ConditioningControlPanel.Avalonia
             }
 
             // WPF App.xaml.cs:4069: end protection after initialization, not an intermediate splash frame.
-            App.DesktopStartupCompleted = instance.EndStartupPhase;
+            App.DesktopStartupCompleted = () =>
+            {
+                instance.EndStartupPhase();
+                // WPF App.xaml.cs:2445-2449: "App ready in N ms" at the first idle frame after startup.
+                global::Avalonia.Threading.Dispatcher.UIThread.Post(Platform.LogPipeline.LogAppReady,
+                    global::Avalonia.Threading.DispatcherPriority.ApplicationIdle);
+            };
             App.Handoffs = handoffs;
             var app = BuildAvaloniaApp().AfterPlatformServicesSetup(_ => Platform.CrashLog.RegisterDispatcherLast());
 #if DEBUG
@@ -351,6 +400,7 @@ namespace ConditioningControlPanel.Avalonia
             // A cold WSLg / on-demand Xwayland first reports a 640x480 placeholder screen; Avalonia would keep it all run.
             Platform.X11ScreenSettle.WaitForRealMonitors();
             App.SplashOnStartup = true;
+            Platform.SystemSound.Arm();   // WPF's SystemSounds on Windows: a real launch only, never a test
             Platform.SoftwareRender.Armed = true;   // a CPU-only Skia backend takes WPF's Performance-mode FX tier
             app.StartWithClassicDesktopLifetime(args);
             App.StartupFailure?.Throw();   // a failed startup crashes non-zero, as it did before the splash

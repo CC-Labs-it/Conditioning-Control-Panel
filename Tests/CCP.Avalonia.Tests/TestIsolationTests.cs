@@ -184,6 +184,25 @@ public class TestIsolationTests
     });
 
     [Fact]
+    public void AModThemeRepaintIsPutBackForTheNextTest() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        // MainShellWindow.RefreshThemeAwareElements writes the active mod's tint over the authored Colors.xaml and
+        // Brushes.xaml at the top level of the app resources; CCP Default's #E84393 must not reach the next test.
+        var res = Application.Current!.Resources;
+        Assert.False(res.ContainsKey("TransparentPink20Brush"));
+        Assert.True(Application.Current.TryGetResource("TransparentPink20", null, out var authored));
+        var snapshot = ProcessStateSnapshot.Take(repairLateWrites: false);
+        res["TransparentPink20"] = Color.Parse("#20E84393");
+        res["TransparentPink20Brush"] = new SolidColorBrush(Color.Parse("#20E84393"));
+        snapshot.Restore();
+        Assert.False(res.ContainsKey("TransparentPink20Brush"));
+        Assert.False(res.ContainsKey("TransparentPink20"));
+        Assert.True(Application.Current.TryGetResource("TransparentPink20", null, out var after));
+        Assert.Equal(authored, after);
+        Assert.Equal(Color.Parse("#20FF69B4"), after);
+    });
+
+    [Fact]
     public void SnapshotRestoresTheBrowserVideoClaim() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
     {
         ConditioningControlPanel.Avalonia.Views.Windows.LockCardWindow.EndWebVideo();

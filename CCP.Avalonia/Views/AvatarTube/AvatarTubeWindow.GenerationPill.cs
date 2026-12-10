@@ -88,6 +88,7 @@ public partial class AvatarTubeWindow
         if (!watched) _ = RefreshRainPlayback();
         UpdateGenerationPill();
         UpdateQuickMenuState();
-        Dispatcher.UIThread.Post(() => { if (!_avatarSetsClosed && _rainMap != null && IsVisible && ResolveRainReaction("greeting") is { } clip) _ = PlayRainClip(clip); }, DispatcherPriority.Background);
+        // WPF GenerationPill.cs:122-127: StartReactionOnly(greeting, 0, skipHold) replaces the fresh first idle.
+        Dispatcher.UIThread.Post(() => { if (!_avatarSetsClosed && _rainMap != null && IsVisible && ResolveRainReaction("greeting") is { } clip) StartEmoteDecision(EmoteLinePlan.ReactionOnly(clip, 0, 0, skipHold: true)); }, DispatcherPriority.Background);
     }
 }

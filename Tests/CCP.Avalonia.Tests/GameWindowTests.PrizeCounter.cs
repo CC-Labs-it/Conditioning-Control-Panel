@@ -5,7 +5,9 @@ using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Threading;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
@@ -113,6 +115,52 @@ public sealed partial class GameWindowTests
             s.ProfileCosmetics = oldLook;
             CoreAccount.UnifiedUserId = oldAccount;
             GameWindow.CounterWearProfile = oldWear;
+            PrizeOwnership.ResetHeld();
+        }
+    });
+
+    /// <summary>WPF BuildInit (:617-626, :659, WornNow :671-686): the init carries what the account wears now in the
+    /// in-place families (profile frame and picture, EMI's desk hat and toy, owned only), the active mod's Disco hues and
+    /// the colour the pink filter draws (the player's pick first, else the mod's filter colour).</summary>
+    [Fact]
+    public void PrizeCounter_InitCarriesWornDiscoAndFogColour() => RunCounter((shell, _, sent) =>
+    {
+        var s = CoreSettings.Current;
+        var (oldLook, oldAccount, oldHat, oldToy, oldPink) = (s.ProfileCosmetics, CoreAccount.UnifiedUserId, s.EmiDeskHat, s.EmiDeskToy, s.PinkFilterColor);
+        var (oldDisco, oldRgb) = (PrizeCounterSession.DiscoPaletteNow, PrizeCounterSession.FilterRgbNow);
+        try
+        {
+            s.UnifiedId = "counter-worn";
+            CoreAccount.UnifiedUserId = s.UnifiedId;
+            PrizeOwnership.ResetHeld();
+            PrizeOwnership.ApplySnapshot(s.UnifiedId, 1, new[] { "cos.prime.frame.room-host", "cos.profile.avatar.emi-pixel", "cos.desk.hat.party" });
+            s.ProfileCosmetics = new ConditioningControlPanel.Models.ProfileCosmetics { FrameId = "prime.frame.room-host", AvatarId = "profile.avatar.emi-pixel" };
+            // An unowned toy is never reported as worn (WPF Clamp against the known grants).
+            (s.EmiDeskHat, s.EmiDeskToy) = ("desk.hat.party", "desk.toy.rubber-duck");
+            PrizeCounterSession.DiscoPaletteNow = () => new ConditioningControlPanel.BubbleCore.DiscoPalette(0x112233, 0xAABBCC);
+            PrizeCounterSession.FilterRgbNow = () => ((byte)0x10, (byte)0x20, (byte)0x30);
+            s.PinkFilterColor = "#00FF7F";
+
+            var w = OpenCounter(sent);
+            var init = sent.Single(o => (string?)o["type"] == "init");
+            Assert.Equal(new[] { "prime.frame.room-host", "profile.avatar.emi-pixel", "desk.hat.party" }, ((JArray)init["worn"]!).Values<string>());
+            Assert.Equal(new[] { "#112233", "#aabbcc" }, ((JArray)init["disco"]!).Values<string>());
+            Assert.Equal("#00ff7f", (string?)init["fogColour"]);
+
+            // No pick of the player's own: the mod's filter colour; a later wear shows in the next init.
+            s.PinkFilterColor = "";
+            s.EmiDeskHat = null;
+            sent.Clear(); w.HandleMessage("{\"type\":\"ready\"}");
+            var again = sent.Single(o => (string?)o["type"] == "init");
+            Assert.Equal("#102030", (string?)again["fogColour"]);
+            Assert.Equal(new[] { "prime.frame.room-host", "profile.avatar.emi-pixel" }, ((JArray)again["worn"]!).Values<string>());
+            w.CloseFor("back");
+            Dispatcher.UIThread.RunJobs();
+        }
+        finally
+        {
+            (s.ProfileCosmetics, CoreAccount.UnifiedUserId, s.EmiDeskHat, s.EmiDeskToy, s.PinkFilterColor) = (oldLook, oldAccount, oldHat, oldToy, oldPink);
+            (PrizeCounterSession.DiscoPaletteNow, PrizeCounterSession.FilterRgbNow) = (oldDisco, oldRgb);
             PrizeOwnership.ResetHeld();
         }
     });
@@ -433,9 +481,12 @@ public sealed partial class GameWindowTests
             Dispatcher.UIThread.RunJobs();
             boardSent.Clear();
 
-            var w = GameWindow.LaunchPrizeCounter("piecebypiece", "chess")!;
-            w.Posted += json => sent.Add(JObject.Parse(json));
-            w.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            // The board is up: its door slides the sheet down inside the board's window (WPF GameCounterSheet).
+            Assert.Null(GameWindow.LaunchPrizeCounter("piecebypiece", "chess"));
+            var w = CounterUnderTest.Now()!;
+            Assert.True(w.IsSheetOver(board));
+            sent = w.Sent;   // the sheet's page frames
+            w.Ready();
             Assert.Equal(new[] { "desk", "chess", "profile" }, ((JArray)sent.Single(x => (string?)x["type"] == "init")["wears"]!).Values<string>());
 
             w.HandleMessage("{\"type\":\"wear\",\"id\":\"chess.set.royal-capes\"}");
@@ -464,7 +515,7 @@ public sealed partial class GameWindowTests
             GameWindow.CloseAllForPanic();
             Dispatcher.UIThread.RunJobs();
             Assert.Null(ConditioningControlPanel.Services.PieceByPiece.PbpLookRules.Read(s.ChessLook).Look.Insignia);
-            Assert.False(w.IsVisible);
+            Assert.Null(CounterUnderTest.Now());
         }
         finally
         {
@@ -511,16 +562,16 @@ public sealed partial class GameWindowTests
             race.HandleMessage("{\"type\":\"open-prize-counter\"}");
             Dispatcher.UIThread.RunJobs();
 
-            var counter = GameWindow.OpenForTests(GameWindow.PrizeCounterId)!;
-            var shopSent = new List<JObject>();
-            counter.Posted += json => shopSent.Add(JObject.Parse(json));
-            counter.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            var counter = CounterUnderTest.Now()!;
+            Assert.True(counter.IsSheetOver(race));   // WPF GameCounterSheet: the sheet inside the race's window
+            var shopSent = counter.Sent;
+            counter.Ready();
             Assert.Equal(new[] { "desk", "chess", "profile", "kart" }, ((JArray)shopSent.Single(x => (string?)x["type"] == "init")["wears"]!).Values<string>());
 
             raceSent.Clear();
             counter.HandleMessage("{\"type\":\"wear\",\"id\":\"kart.outfit.ballerina\"}");
             Dispatcher.UIThread.RunJobs();
-            Assert.False(counter.IsVisible);
+            Assert.Null(CounterUnderTest.Now());
             var owned = raceSent.Single(x => (string?)x["type"] == "owned");
             Assert.Equal("kart.outfit.ballerina", (string?)owned["wear"]);
             Assert.Contains("cos.kart.outfit.ballerina", ((JArray)owned["grants"]!).Values<string>());
@@ -528,7 +579,7 @@ public sealed partial class GameWindowTests
             // Queued kart wear is cancelled on panic and Glassroad receives no owned frame.
             race.HandleMessage("{\"type\":\"open-prize-counter\"}");
             Dispatcher.UIThread.RunJobs();
-            var counter2 = GameWindow.OpenForTests(GameWindow.PrizeCounterId)!;
+            var counter2 = CounterUnderTest.Now()!;
             raceSent.Clear();
             counter2.HandleMessage("{\"type\":\"wear\",\"id\":\"prime.paint.host-gold\"}");
             GameWindow.CloseAllForPanic();
@@ -541,5 +592,199 @@ public sealed partial class GameWindowTests
             CoreAccount.UnifiedUserId = oldAccount;
             PrizeOwnership.ResetHeld();
         }
+    });
+
+    private static Task RunCounterAsync(Func<ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow, List<JObject>, Task> body) =>
+        CCP.Avalonia.Testing.AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            var root = System.IO.Directory.CreateTempSubdirectory("prize-pulse-").FullName;
+            var oldProvider = CoreSettings.ServiceProvider;
+            var (oldServer, oldHttp, oldBase, oldSignIn, oldSecret, oldProbe) =
+                (GameWindow.Server, GameWindow.CounterHttp, GameWindow.CounterServerBase, GameWindow.CounterSignIn, CoreSecrets.RetrieveProvider, UiMotionPreference.OsProbe);
+            var lifetimeField = typeof(global::Avalonia.Application).GetField("_applicationLifetime", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var oldLifetime = lifetimeField.GetValue(global::Avalonia.Application.Current);
+            ConditioningControlPanel.Services.SettingsService? service = null;
+            WebAssetServer? server = null;
+            ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow? shell = null;
+            try
+            {
+                service = new ConditioningControlPanel.Services.SettingsService(System.IO.Path.Combine(root, "settings.json"));
+                CoreSettings.ServiceProvider = () => service;
+                var s = service.Current;
+                s.Welcomed = true;
+                s.FirstRunAssetsPromptShown = true;
+                s.HasAcceptedAgeVerification = true;
+                s.LastSeenVersion = CoreReleaseContent.AppVersion;
+                s.WhatMovedCardShown = 1;
+                s.LauncherSoundEnabled = false;
+                s.GentleVisuals = false;
+                s.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Full;
+                s.SeenFeatureIntros.Clear();
+                s.SeenFeatureIntros.AddRange(ConditioningControlPanel.Avalonia.Views.Windows.FeatureIntros.All.Keys);
+                StartupLadder.ResetForTests();
+                ConditioningControlPanel.Avalonia.Views.Windows.FeatureIntroPopup.ResetForTests();
+                server = new WebAssetServer(root);
+                shell = new ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow();
+                shell.Opened -= shell.OnUpgradeShellOpened;
+                lifetimeField.SetValue(global::Avalonia.Application.Current,
+                    new global::Avalonia.Controls.ApplicationLifetimes.ClassicDesktopStyleApplicationLifetime { MainWindow = shell, ShutdownMode = ShutdownMode.OnExplicitShutdown });
+                GameWindow.Server = () => server;
+                GameWindow.CounterHttp = () => new HttpClient(new ShopWire());
+                GameWindow.CounterServerBase = () => "http://shop.test";
+                CoreSecrets.RetrieveProvider = n => n == CoreSecrets.AuthToken ? "tok" : null;
+                GameWindow.CounterSignIn = _ => throw new InvalidOperationException("no dialog in this test");
+                UiMotionPreference.OsProbe = () => true;
+                UiMotionPreference.CacheStamp = long.MinValue;
+                shell.Show();
+                Dispatcher.UIThread.RunJobs();
+                await body(shell, new List<JObject>());
+            }
+            finally
+            {
+                if (shell != null)
+                {
+                    foreach (var w in shell.OwnedWindows.ToArray()) w.Close();
+                    shell.StopOwnAvatarPulse();
+                    shell.Close();
+                }
+                GameWindow.CloseAllForPanic();
+                ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+                lifetimeField.SetValue(global::Avalonia.Application.Current, oldLifetime);
+                (GameWindow.Server, GameWindow.CounterHttp, GameWindow.CounterServerBase, GameWindow.CounterSignIn, CoreSecrets.RetrieveProvider, UiMotionPreference.OsProbe) =
+                    (oldServer, oldHttp, oldBase, oldSignIn, oldSecret, oldProbe);
+                UiMotionPreference.CacheStamp = long.MinValue;
+                service?.TrySaveImmediate(suppressCloudBackup: true);
+                service?.SealForReset();
+                CoreSettings.ServiceProvider = oldProvider;
+                StartupLadder.ResetForTests();
+                ConditioningControlPanel.Avalonia.Views.Windows.FeatureIntroPopup.ResetForTests();
+                server?.Dispose();
+                Dispatcher.UIThread.RunJobs();
+                try { System.IO.Directory.Delete(root, true); } catch { }
+            }
+        });
+
+    /// <summary>WPF PrizeCounterHostService.GoTo (:752) + MainWindow.ProfileCosmetics.PulseOwnAvatarSoon (:496):
+    /// "go profile" from the counter switches to the Profile tab and pulses the own avatar once.</summary>
+    [Fact]
+    public Task PrizeCounter_GoProfilePulsesOwnAvatarOnce() => RunCounterAsync(async (shell, sent) =>
+    {
+        shell.AvatarPulseDelay = TimeSpan.FromMilliseconds(20);
+        shell.ShowTab("home");
+        Dispatcher.UIThread.RunJobs();
+        var avatar = shell.ProfilePage!.ProfileHeroAvatar;
+        Assert.Equal(0, avatar.PulseStartCount);
+
+        var w = GameWindow.LaunchPrizeCounter("wallet", "profile", _ => { })!;
+        w.Posted += json => sent.Add(JObject.Parse(json));
+        w.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+        Assert.Contains("profile", ((JArray)sent.Single(x => (string?)x["type"] == "init")["goes"]!).Values<string>());
+
+        w.HandleMessage("{\"type\":\"go\",\"place\":\"profile\"}");
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(w.IsVisible);
+        Assert.True(shell.ProfilePage.IsVisible);
+
+        for (var until = DateTime.UtcNow.AddSeconds(2); DateTime.UtcNow < until && avatar.PulseStartCount == 0; await Task.Delay(15)) { }
+        Assert.Equal(1, avatar.PulseStartCount);
+        Assert.True(avatar.IsPulsing);
+
+        // Only pulses once (never repeats).
+        await Task.Delay(60);
+        Assert.Equal(1, avatar.PulseStartCount);
+    });
+
+    /// <summary>PulseOwnAvatarSoon respects MotionLevel.Off, mid-flight Panic, hidden shell, and Window.Close().</summary>
+    [Fact]
+    public Task PrizeCounter_GoProfileRespectsMotionOffPanicHideAndClose() => RunCounterAsync(async (shell, _) =>
+    {
+        static async Task WaitWhilePendingAsync(ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow panel)
+        {
+            for (var until = DateTime.UtcNow.AddSeconds(2); DateTime.UtcNow < until && panel.AvatarPulsePending; await Task.Delay(15)) { }
+        }
+
+        var s = CoreSettings.Current;
+        shell.ShowTab("home");
+        Dispatcher.UIThread.RunJobs();
+        shell.AvatarPulseDelay = TimeSpan.FromMilliseconds(20);
+        var avatar = shell.ProfilePage!.ProfileHeroAvatar;
+
+        // Motion Off: no pulse timer is armed at all, and an already-armed timer is cancelled.
+        shell.AvatarPulseDelay = TimeSpan.FromSeconds(5);
+        shell.PulseOwnAvatarSoon();
+        Assert.True(shell.AvatarPulsePending);
+        s.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Off;
+        GameWindow.CounterGoTo("profile");
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(shell.ProfilePage.IsVisible);
+        Assert.False(shell.AvatarPulsePending);
+        Assert.Equal(0, avatar.PulseStartCount);
+        shell.AvatarPulseDelay = TimeSpan.FromMilliseconds(20);
+
+        // Mid-flight Panic cancels the pending pulse before it fires.
+        s.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Full;
+        shell.PulseOwnAvatarSoon();
+        Assert.True(shell.AvatarPulsePending);
+        ConditioningControlPanel.Services.Safety.PanicAftermath.ArmQuiet(Environment.TickCount64);
+        await WaitWhilePendingAsync(shell);
+        Assert.False(shell.AvatarPulsePending);
+        Assert.Equal(0, avatar.PulseStartCount);
+        ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+
+        // Hidden shell: timer ticks without pulsing or crashing.
+        shell.PulseOwnAvatarSoon();
+        Assert.True(shell.AvatarPulsePending);
+        shell.Hide();
+        await WaitWhilePendingAsync(shell);
+        Assert.False(shell.AvatarPulsePending);
+        Assert.Equal(0, avatar.PulseStartCount);
+
+        // Calling Pulse twice replaces cleanly, leaving one active ring.
+        shell.Show();
+        shell.ShowTab("discord");
+        Dispatcher.UIThread.RunJobs();
+        var plan = ConditioningControlPanel.Services.OwnAvatarPulse.For(ConditioningControlPanel.Models.MotionLevel.Full, false)!.Value;
+        avatar.Pulse(plan);
+        Assert.True(avatar.IsPulsing);
+        var startsBeforeReplace = avatar.PulseStartCount;
+        avatar.Pulse(plan);
+        Assert.True(avatar.IsPulsing);
+        Assert.Equal(startsBeforeReplace + 1, avatar.PulseStartCount);
+        Assert.Single(
+            global::Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(avatar).OfType<global::Avalonia.Controls.Shapes.Ellipse>(),
+            e => Equals(e.Tag, "avatar-pulse"));
+
+        // PanicSurfaces.StopAll immediately cancels both active pulse and any pending delay timer.
+        shell.AvatarPulseDelay = TimeSpan.FromSeconds(5);
+        shell.PulseOwnAvatarSoon();
+        Assert.True(shell.AvatarPulsePending);
+        Assert.True(avatar.IsPulsing);
+        ConditioningControlPanel.Avalonia.Views.Windows.PanicSurfaces.StopAll("prize-counter-pulse-test", shell);
+        Assert.False(avatar.IsPulsing);
+        Assert.False(shell.AvatarPulsePending);
+        ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+
+        // Window.Close() immediately stops any active pulse and pending timer; Pulse/CounterGoTo on a closed shell bail cleanly.
+        avatar.Pulse(plan);
+        Assert.True(avatar.IsPulsing);
+        shell.AvatarPulseDelay = TimeSpan.FromSeconds(5);
+        shell.PulseOwnAvatarSoon();
+        Assert.True(shell.AvatarPulsePending);
+        shell.Close();
+        Assert.False(avatar.IsPulsing);
+        Assert.False(shell.AvatarPulsePending);
+        Dispatcher.UIThread.RunJobs();
+        var startsAfterClose = avatar.PulseStartCount;
+        avatar.Pulse(plan);
+        Assert.False(avatar.IsPulsing);
+        Assert.Equal(startsAfterClose, avatar.PulseStartCount);
+        GameWindow.CounterGoTo("profile");
+        shell.PulseOwnAvatarSoon();
+        Assert.False(shell.AvatarPulsePending);
+        Assert.Equal(startsAfterClose, avatar.PulseStartCount);
     });
 }

@@ -43,7 +43,7 @@ internal sealed class RaceCloudWindow : IDisposable
         _web.NavigationCompleted += NavigationCompleted;
         _web.BrowserProcessFailed += Failed;
         var s = CoreSettings.Current;
-        _window = new Window { Title = Loc.Get("btn_bambicloud"), Background = Brushes.Black, Content = _web,
+        _window = new Window { Title = "BambiCloud" /* WPF Services/Race/RaceCloudWindow.cs:134 */, Background = Brushes.Black, Content = _web,
             WindowStartupLocation = s.RaceCloudWindowLeft != 0 || s.RaceCloudWindowTop != 0
                 ? WindowStartupLocation.Manual : WindowStartupLocation.CenterScreen };
         var primary = _window.Screens.Primary;

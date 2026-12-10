@@ -50,6 +50,7 @@ public sealed partial class GameWindowTests
             s.Welcomed = true;
             s.HasAcceptedAgeVerification = true;
             s.WhatMovedCardShown = 1;   // P52/P76
+            s.FirstRunAssetsPromptShown = true;   // #4809: the assets prompt opens 500 ms after Show and would own the shell as a modal
             s.LauncherSoundEnabled = false;
             var root = Directory.CreateTempSubdirectory("game-host-").FullName;
             var server = new WebAssetServer(root);
@@ -276,13 +277,19 @@ public sealed partial class GameWindowTests
             until = DateTime.UtcNow.AddSeconds(10);
             while (sent.Count < 3 && DateTime.UtcNow < until) Dispatcher.UIThread.RunJobs();
             Assert.EndsWith("/ccp.assets/images/spin.gif", (string?)sent[2]["gifs"]!.Single()["url"]);
+            w.DesktopFxFactory = () => new ConditioningControlPanel.Avalonia.Views.BackRoom.RoomDesktopFx(w, _ => null, () => null, new FxClock())
+            {
+                Burst = (_, _, _, _, _) => { }, StopBurst = _ => { }, StopWash = () => { }, StopGifFrom = () => { },
+                StopSpiral = () => { }, TunnelCancel = () => { }, DrainRelease = () => { },
+            };
             // WPF BackRoomBridge.OnFx: every fx gets its fx-ack at once, or the page waits out 4 s per effect.
             w.Web.OnWebMessage("{\"type\":\"fx\",\"token\":\"t7\",\"fxId\":\"fx.gif_storm\",\"station\":\"breakout\",\"symbols\":[]}");
             var ack = sent.Last();
             Assert.Equal("fx-ack", (string?)ack["type"]);
             Assert.Equal("t7", (string?)ack["token"]);
-            Assert.Equal(new[] { "gif-rain", "glitch-bubbles" }, ack["fired"]!.Select(x => (string?)x));
-            Assert.All(ack["skipped"]!, skip => Assert.Equal("unknown", (string?)skip["why"]));
+            // WPF supports every primitive: the storm's flash burst goes to the desktop beside the rain and the glitch.
+            Assert.Equal(new[] { "flash-burst", "gif-rain", "glitch-bubbles" }, ack["fired"]!.Select(x => (string?)x));
+            Assert.Empty(ack["skipped"]!);
             w.Web.OnWebMessage("{\"type\":\"fx\",\"token\":\"t8\",\"fxId\":\"fx.unknown\",\"station\":\"breakout\"}");
             var unknown = sent.Last();
             Assert.Equal("t8", (string?)unknown["token"]);
@@ -1196,6 +1203,48 @@ public sealed partial class GameWindowTests
         Assert.False(w.IsVisible);
     });
 
+    /// <summary>WPF CaucusHostService.cs:326-332 + ChaosSfx.cs:43-47: an `sfx` frame plays
+    /// Resources/sounds/chaos/{name}.mp3 (a mod's file first) at master x scale, 0.6 when the page names none;
+    /// after panic the settling page sounds nothing new.</summary>
+    [Fact]
+    public void Race_HostCuesPlayThroughTheHostLikeWpf() => RunRace("rt.original.03", (_, _, _) =>
+    {
+        var s = CoreSettings.Current;
+        var (oldPlay, oldOverride, oldMaster) = (CoreAudio.PlayOneShotProvider, CoreModArt.AudioOverridePathProvider, s.MasterVolume);
+        var dir = Directory.CreateTempSubdirectory("race-sfx-").FullName;
+        var played = new List<(string File, float Volume, string Tag)>();
+        try
+        {
+            var modThud = Path.Combine(dir, "mod-thud.mp3");
+            File.WriteAllBytes(modThud, new byte[] { 1 });
+            s.MasterVolume = 50;
+            CoreModArt.AudioOverridePathProvider = rel => rel == "chaos/thud.mp3" ? modThud : null;
+            CoreAudio.PlayOneShotProvider = (p, v, tag, _, done) => { played.Add((p, v, tag)); done?.Invoke(); };
+            var w = GameWindow.Launch("raceclassic")!;
+            w.HandleMessage("{\"type\":\"ready\"}");
+            w.HandleMessage("{\"type\":\"sfx\",\"name\":\"thud\",\"scale\":0.8}");
+            w.HandleMessage("{\"type\":\"sfx\",\"name\":\"pb_fanfare\"}");
+            w.HandleMessage("{\"type\":\"sfx\",\"name\":\"no_such_cue\",\"scale\":1}");   // absent file: silent, as WPF
+            Assert.Equal(modThud, played[0].File);
+            Assert.Equal(0.4f, played[0].Volume, 3);
+            Assert.Equal("chaos-sfx", played[0].Tag);
+            Assert.Equal(Path.Combine("sounds", "chaos", "pb_fanfare.mp3"), Path.Combine(
+                Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(played[1].File)))!, "chaos", Path.GetFileName(played[1].File)));
+            Assert.Equal(0.3f, played[1].Volume, 3);
+            Assert.Equal(2, played.Count);
+            played.Clear();
+            GameWindow.CloseAllForPanic();
+            w.HandleMessage("{\"type\":\"sfx\",\"name\":\"thud\",\"scale\":0.8}");
+            Assert.Empty(played);
+            w.Close();
+        }
+        finally
+        {
+            (CoreAudio.PlayOneShotProvider, CoreModArt.AudioOverridePathProvider, s.MasterVolume) = (oldPlay, oldOverride, oldMaster);
+            Directory.Delete(dir, true);
+        }
+    });
+
     [Fact]
     public void Race_CreatorModVisualsReachPageAndPanicCloses() => RunRace("rt.original.03", (_, _, _) =>
     {
@@ -1312,7 +1361,8 @@ public sealed partial class GameWindowTests
         // WPF 7.2.3: the door is open, so init hands every track, not just the one owned.
         Assert.Equal(Enumerable.Range(0, ConditioningControlPanel.Services.Prizes.PrizeGrants.RacingTrackMax + 1), sent[0]["settings"]!["racingTracks"]!.Values<int>());
         Assert.True((bool)sent[0]["settings"]!["cloud"]!);   // WPF CaucusHostService.cs:278
-        Assert.False((bool)sent[0]["settings"]!["hostSfx"]!);
+        // WPF CaucusHostService.cs:264-286 sends no hostSfx key, so race/audio.js:198 counts the page as hosted.
+        Assert.Null(sent[0]["settings"]!["hostSfx"]);
         sent.Clear();
         w.HandleMessage("{\"type\":\"run-ended\",\"score\":5000,\"durationSec\":60}");   // no run-started: nothing
         Assert.Empty(sent);
@@ -2503,6 +2553,7 @@ public sealed partial class GameWindowTests
     [InlineData(GameWindow.DtrhId, "Dtrh", "kept-escape")]
     [InlineData(GameWindow.GlassroadId, "Glassroad", "kept-escape")]
     [InlineData(GameWindow.PrizeCounterId, "Counter", "kept-escape")]
+    [InlineData(GameWindow.GoonId, "Goon", "kept-escape")]
     [InlineData(GameWindow.FypId, "None", null)]
     [InlineData(GameWindow.JustDropId, "None", null)]
     public void EveryHostedGame_KnowsItsKeptEscapePage(string id, string page, string? frame) => Run((_, launcher) =>

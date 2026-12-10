@@ -80,7 +80,7 @@ public class BrainDrainLibraryTests
             var card = new BrainDrainFeatureControl();
             host = new Window { Content = card }; host.Show();
             var hero = card.FindControl<Border>("HeroArt")!;
-            var side = card.FindControl<Border>("SideArt")!;
+            var side = card.FindControl<Border>("SideArtPlate")!;
             Assert.IsType<ImageBrush>(hero.Background);
             Assert.IsType<ImageBrush>(side.Background);
             var before = hero.Background;

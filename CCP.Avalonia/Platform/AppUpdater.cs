@@ -134,8 +134,18 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 info.IsNewer = false;
             }
             Latest = info;
+            if (info.IsNewer)
+            {
+                // WPF UpdateService.cs:221-223: every check that finds a newer, unskipped version (the companion's egg_update).
+                Log.Information("Update available: {Version}", info.Version);
+                try { UpdateAvailable?.Invoke(info); }
+                catch (Exception ex) { Log.Debug("UpdateAvailable handler threw: {E}", ex.Message); }
+            }
             return info;
         }
+
+        /// <summary>WPF UpdateService.UpdateAvailable.</summary>
+        internal static event Action<UpdateInfo>? UpdateAvailable;
 
         /// <summary>A beta install also takes pre-releases (the build's CcpReleaseChannel, CCP.Avalonia.csproj).</summary>
         internal static Func<bool> BetaInstall = () => string.Equals(typeof(AppUpdater).Assembly
@@ -232,8 +242,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     var title = Loc.Get("title_update_failed");
                     var message = Loc.GetF("msg_update_install_failed", outcome.Version, CoreReleaseContent.AppVersion);
                     // WPF StartupPresenter.cs:401 reads IsLoaded, true in the tray: a hidden panel still gets the report.
-                    StartupLadder.EnqueueModal("failed-update-report", 10, () => new UpdateFailedDialog(title, message) { Topmost = true }
-                        .ShowDialogSafe(shell), () => UpdateFailedDialog.ShowFor(shell, title, message));
+                    StartupLadder.EnqueueModal("failed-update-report", 10, () => UpdateFailedDialog.ShowForAsync(shell, title, message),
+                        () => UpdateFailedDialog.ShowFor(shell, title, message));
                 }
                 _ = QueueBrowserResetNoticeAsync(shell, () => closed);
                 _ = QueueHomeProfileNoticeAsync(shell, () => closed);
@@ -242,11 +252,13 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 if (info?.IsNewer != true) return;
                 shell.ShowUpdatePill(info.Version);
 
-                while (!closed && (!CoreSettings.Current.HasAcceptedAgeVerification || !shell.IsVisible))
+                // Stricter than WPF (App.xaml.cs:5627 queues at once): held while the age gate is unanswered. Not held
+                // for a hidden panel: WPF's ladder reads IsLoaded, so a tray start gets the offer (ShowDialogSafe).
+                while (!closed && !CoreSettings.Current.HasAcceptedAgeVerification)
                     await Task.Delay(500);
                 if (!closed) StartupLadder.EnqueueModal("update-available", 80, async () =>
                 {
-                    if (shell.IsVisible && CoreSettings.Current.HasAcceptedAgeVerification && !_busy && !_offered)
+                    if (CoreSettings.Current.HasAcceptedAgeVerification && !_busy && !_offered)
                         await OfferAsync(shell, info);
                 });
             }
@@ -275,11 +287,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
             try
             {
                 if (!NeedsBrowserResetNotice(UserData, OnWindows)) return;
-                while (!closed() && (!CoreSettings.Current.HasAcceptedAgeVerification || !shell.IsVisible))
+                while (!closed() && !CoreSettings.Current.HasAcceptedAgeVerification)
                     await Task.Delay(500);
                 if (!closed()) StartupLadder.EnqueueModal("browser-reset-notice", 20, async () =>
                 {
-                    if (shell.IsVisible && CoreSettings.Current.HasAcceptedAgeVerification)
+                    if (CoreSettings.Current.HasAcceptedAgeVerification)
                         await ShowBrowserResetNoticeAsync(shell, UserData);
                 });
             }
@@ -325,11 +337,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
             try
             {
                 if (!HomeProfileNoticeOwed) return;
-                while (!closed() && (!CoreSettings.Current.HasAcceptedAgeVerification || !shell.IsVisible))
+                while (!closed() && !CoreSettings.Current.HasAcceptedAgeVerification)
                     await Task.Delay(500);
                 if (!closed()) StartupLadder.EnqueueModal("home-profile-notice", 25, async () =>
                 {
-                    if (shell.IsVisible && CoreSettings.Current.HasAcceptedAgeVerification)
+                    if (CoreSettings.Current.HasAcceptedAgeVerification)
                         await ShowHomeProfileNoticeAsync(shell);
                 });
             }
@@ -418,38 +430,93 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 ? InstallAsync(owner)
                 : ManualCheckAsync(owner);
 
-        /// <summary>WPF CheckForUpdatesManuallyAsync (App.xaml.cs:5252), minus the server-banner
-        /// fallback (no marquee banner service on this head).</summary>
+        /// <summary>WPF CheckForUpdatesManuallyAsync (App.xaml.cs:5252-6070), with its server-banner
+        /// fallback: when the banner says a newer version is out (the pill's Tag is "UrgentUpdate")
+        /// but the check finds none or fails, the user is offered the releases page instead.</summary>
         internal static async Task ManualCheckAsync(Window owner)
         {
             if (_busy) return;
             _busy = true;
             try
             {
-                var info = await CheckAsync(force: true);
+                var info = await ManualCheck(true);
                 if (info?.IsNewer == true)
                 {
-                    Shell?.ShowUpdatePill(info.Version);
+                    // WPF App.xaml.cs:5957-5988 goes straight to the offer and leaves the pill alone.
                     _busy = false;
                     await OfferAsync(owner, info);
+                }
+                else if (ServerIndicatedUpdate())
+                {
+                    // WPF App.xaml.cs:5990-6022: some installs come up empty while the server knows better.
+                    Log.Warning("Update check returned no update, but server banner indicated update available. Offering browser fallback.");
+                    if (await AskFallback(owner, Loc.Get("dialog_update_available"), Loc.Get("msg_update_manual_fallback"), MessageIcon.Information))
+                        await OpenReleasesFallback(owner);
                 }
                 else
                 {
                     Shell?.ShowUpdateAvailableButton(false);
                     await MessageDialog.ShowAsync(owner, Loc.Get("title_no_updates"),
-                        Loc.GetF("msg_already_on_latest", CoreReleaseContent.AppVersion));
+                        Loc.GetF("msg_already_on_latest", CoreReleaseContent.AppVersion), MessageIcon.Information);
                 }
             }
             catch (Exception ex)
             {
                 Log.Error(ex, "Manual update check failed");
-                await MessageDialog.ShowAsync(owner, Loc.Get("title_update_check_failed"), Loc.GetF("msg_update_check_failed", ex.Message));
+                // WPF App.xaml.cs:6038-6062: even on an error, a server banner earns the browser fallback.
+                if (ServerIndicatedUpdate())
+                {
+                    if (await AskFallback(owner, Loc.Get("title_update_check_failed"), Loc.GetF("msg_update_check_failed_fallback", ex.Message), MessageIcon.Warning))
+                        await OpenReleasesFallback(owner);
+                }
+                else
+                    await MessageDialog.ShowAsync(owner, Loc.Get("title_update_check_failed"), Loc.GetF("msg_update_check_failed", ex.Message), MessageIcon.Warning);
             }
             finally
             {
                 _busy = false;
                 RemoteMediaOffer.FlushPending();
             }
+        }
+
+        /// <summary>The manual check's network half (test seam).</summary>
+        internal static Func<bool, Task<UpdateInfo?>> ManualCheck = CheckAsync;
+
+        /// <summary>The Yes/No fallback question (test seam), WPF's MessageBoxButton.YesNo.</summary>
+        internal static Func<Window, string, string, MessageIcon, Task<bool>> AskFallback = (owner, title, body, icon) =>
+            MessageDialog.AskYesNoAsync(owner, title, body, icon);
+
+        /// <summary>WPF: <c>mainWindow?.BtnUpdateAvailable?.Tag?.ToString() == "UrgentUpdate"</c>, set by the
+        /// server update banner (MainShellWindow.ApplyServerUpdateBanner).</summary>
+        internal static bool BannerSaysUpdate(MainShellWindow? shell) =>
+            shell?.Named<Button>("BtnUpdateAvailable")?.Tag?.ToString() == "UrgentUpdate";
+
+        /// <summary>Test seam over <see cref="BannerSaysUpdate"/> for the running shell.</summary>
+        internal static Func<bool> ServerIndicatedUpdate = () => BannerSaysUpdate(Shell);
+
+        /// <summary>The page the fallback opens: WPF's /releases/latest on Windows; off Windows the
+        /// offered Linux release's page, never /releases/latest, which is the Windows-only build
+        /// (ccp-bugs #1627, as <see cref="InstallAsync"/>).</summary>
+        internal static string FallbackPage(bool windows) =>
+            windows ? ReleaseLinks.ReleasesPageUrl : LinuxPage ?? ReleaseLinks.ReleasesListUrl;
+
+        /// <summary>Hands the browser launcher the page as <c>uri.AbsoluteUri</c>, refusing quotes and
+        /// control characters (the house rule for any URL given to the launcher).</summary>
+        private static async Task OpenReleasesFallback(Window owner)
+        {
+            try
+            {
+                if (SafeAbsoluteUri(FallbackPage(OperatingSystem.IsWindows())) is { } url) await OpenUrl(owner, url);
+            }
+            catch (Exception ex) { Log.Error(ex, "Failed to open releases page"); }
+        }
+
+        internal static string? SafeAbsoluteUri(string? candidate)
+        {
+            if (string.IsNullOrWhiteSpace(candidate) || candidate.Any(c => c == '"' || char.IsControl(c))) return null;
+            if (!Uri.TryCreate(candidate, UriKind.Absolute, out var uri)) return null;
+            if (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) return null;
+            return uri.AbsoluteUri;
         }
 
         /// <summary>
@@ -486,7 +553,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 var installer = await DownloadInstallerAsync(api, info.Version, p => Dispatcher.UIThread.Post(() =>
                     progress.SetProgress(p / 100.0, (fill?.Parent as Control)?.Bounds.Width ?? 0)));
 
-                var go = await MessageDialog.ConfirmAsync(progress, Loc.Get("title_ready_to_update"), Loc.Get("msg_ready_to_update"));
+                var go = await MessageDialog.AskYesNoAsync(progress, Loc.Get("title_ready_to_update"), Loc.Get("msg_ready_to_update"), MessageIcon.Question);
                 progress.Close();
                 if (!go) { Restore(); return; }
                 if (!RunInstallerSilentlyAndExit(installer, info.Version))

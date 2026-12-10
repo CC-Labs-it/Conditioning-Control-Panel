@@ -34,10 +34,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         private bool _monitorPopulating;
         private AppSettings? _hooked;
 
+        private readonly global::ConditioningControlPanel.Avalonia.Views.Controls.FogTwoToneBlock _fogTwoTone;
+
         public PinkFilterFeatureControl()
         {
             InitializeComponent(); // generated: loads the XAML and fills the x:Name fields
-            SuperBoxMain.Body = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Steam();   // the gold box's own rows (WPF SuperRows)
+            // Two-tone fog sits at the top of the Creep box, outside the fog's own rows, and mixes with the
+            // colour picked on this page (WPF PinkFilterFeatureControl.xaml:161, .cs:18); then the gold
+            // box's own rows (WPF SuperRows).
+            _fogTwoTone = new global::ConditioningControlPanel.Avalonia.Views.Controls.FogTwoToneBlock { OwnColour = EffectiveColor };
+            SuperBoxMain.Body = new StackPanel
+            {
+                Children =
+                {
+                    _fogTwoTone,
+                    global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Steam(),
+                },
+            };
 
             ChkEnable.IsCheckedChanged += ChkEnable_Changed;
             ChkUnderEffects.IsCheckedChanged += ChkUnderEffects_Changed;
@@ -47,7 +60,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             BtnChooseColor.Click += BtnChooseColor_Click;
             BtnResetColor.Click += BtnResetColor_Click;
 
-            Helpers.ModArt.BindFeaturePlates(this, "features/Pink_filter.png", HeroArt, SideArt);
+            Helpers.ModArt.BindFeaturePlates(this, "features/Pink_filter.png", HeroArt, SideArtPlate); // 7.4.5: the side card shows the live preview; the art is parked
 
             LoadFromSettings();
         }
@@ -56,15 +69,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         {
             base.OnAttachedToVisualTree(e);
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced += RebindToCurrentSettings;
+            // The swatch falls through to the mod's filter colour when the user has no custom hex, and the
+            // rack hosts this page for good, so a mod switch repaints it and the Two-tone "too close" line
+            // (WPF PinkFilterFeatureControl.xaml.cs:35, :57-60). The plates follow through ModArt.
+            CoreMods.ModChanged += OnModChanged;
             RebindToCurrentSettings();
         }
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= RebindToCurrentSettings;
+            CoreMods.ModChanged -= OnModChanged;
             Unhook();
             base.OnDetachedFromVisualTree(e);
         }
+
+        /// <summary>WPF OnModChanged: raised off the UI thread at times, so the repaint is marshalled.</summary>
+        private void OnModChanged(object? sender, ModPackage mod) => Dispatcher.UIThread.Post(UpdateSwatch);
+
+        /// <summary>The swatch's colour as drawn now (tests).</summary>
+        internal Color? SwatchColor => (ColorSwatch.Background as ISolidColorBrush)?.Color;
 
         /// <summary>WPF's <c>ISettingsRebindable.RebindToCurrentSettings</c>: detach from whichever
         /// instance we were on, attach to the live one, repaint from it.</summary>
@@ -247,6 +271,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         {
             var (r, g, b) = EffectiveColor();
             ColorSwatch.Background = new SolidColorBrush(Color.FromRgb(r, g, b));
+            if (_fogTwoTone is { IsLoaded: true } block) block.Rebuild();   // the "too close" line follows the colour (WPF .cs:250)
         }
 
         /// <summary>The colour the tint renders. One copy, on the host that paints it.</summary>

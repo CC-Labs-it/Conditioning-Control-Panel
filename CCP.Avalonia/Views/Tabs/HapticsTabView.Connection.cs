@@ -123,9 +123,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// <summary>Toys are free for every account since 2026-11-11: the page asks HapticsAccess, like the mixer.</summary>
         private static bool HasHapticsAccess => ConditioningControlPanel.Services.Haptics.HapticsAccess.IsOpen;
 
-        private async System.Threading.Tasks.Task ShowAsync(string titleKey, string message)
+        private async System.Threading.Tasks.Task ShowAsync(string titleKey, string message, MessageIcon icon)
         {
-            if (TopLevel.GetTopLevel(this) is Window owner) await MessageDialog.ShowAsync(owner, Loc.Get(titleKey), message);
+            if (TopLevel.GetTopLevel(this) is Window owner) await MessageDialog.ShowAsync(owner, Loc.Get(titleKey), message, icon);   // WPF MainWindow.Haptics.cs: each box carries its own icon
         }
 
         private async void OnHapticsEnabledChanged()
@@ -136,7 +136,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             {
                 _loading = true;
                 try { ChkHapticsEnabled.IsChecked = false; } finally { _loading = false; }
-                await ShowAsync("title_patreon_feature", Loc.Get("msg_haptic_feedback_patreon_only"));
+                await ShowAsync("title_patreon_feature", Loc.Get("msg_haptic_feedback_patreon_only"), MessageIcon.Information);
                 return;
             }
             Cfg.Enabled = on;
@@ -162,7 +162,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             if (!HasHapticsAccess)
             {
-                await ShowAsync("title_patreon_feature", Loc.Get("msg_haptic_feedback_patreon_only"));
+                await ShowAsync("title_patreon_feature", Loc.Get("msg_haptic_feedback_patreon_only"), MessageIcon.Information);
                 return;
             }
             if (Haptics is not { } haptics) return;
@@ -176,7 +176,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             RefreshHapticConnectionUi();
             if (!new[] { "lovense", "buttplug", "mock" }.Any(k => Cfg.V2.Provider(k).Enabled))
             {
-                await ShowAsync("tab_haptics", Loc.Get("haptics_no_provider_enabled"));
+                await ShowAsync("tab_haptics", Loc.Get("haptics_no_provider_enabled"), MessageIcon.Information);
                 return;
             }
             // #1310: fix a fixable Intiface address in the box, refuse an unusable one clearly.
@@ -186,7 +186,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 var fixedUrl = ButtplugUrl.Normalize(typed, out _);
                 if (fixedUrl == null)
                 {
-                    await ShowAsync("tab_haptics", Loc.GetF("haptics_intiface_url_invalid", typed.Trim()));
+                    await ShowAsync("tab_haptics", Loc.GetF("haptics_intiface_url_invalid", typed.Trim()), MessageIcon.Warning);
                     return;
                 }
                 if (!string.IsNullOrWhiteSpace(typed) && fixedUrl != typed.Trim())
@@ -220,6 +220,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private void OnHapticPanicClicked()
         {
+            // WPF MainWindow.Haptics.cs:747: close Goon cues first so no cue races PanicStop.
+            try { ConditioningControlPanel.Services.GoonGame.GoonToyCues.Close(); }
+            catch (Exception ex) { Log.Warning(ex, "Goon toy cues close failed"); }
             try { Haptics?.PanicStop(); }
             catch (Exception ex) { Log.Warning(ex, "Haptics panic stop failed"); }
             SetKey(TxtHapticActivity, "haptics_panic_done");
@@ -230,14 +233,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (Haptics is not { } haptics) return;
             if (!haptics.IsConnected)
             {
-                await ShowAsync("label_not_connected", Loc.Get("msg_connect_to_a_device_first"));
+                await ShowAsync("label_not_connected", Loc.Get("msg_connect_to_a_device_first"), MessageIcon.Information);
                 return;
             }
             var result = await haptics.TestAsync();
             if (result == HapticTestResult.Unreachable)
-                await ShowAsync("label_test_failed", Loc.Get("msg_haptic_test_failed_vpn"));
+                await ShowAsync("label_test_failed", Loc.Get("msg_haptic_test_failed_vpn"), MessageIcon.Warning);
             else if (result == HapticTestResult.NotConnected)
-                await ShowAsync("label_not_connected", Loc.Get("msg_connect_to_a_device_first"));
+                await ShowAsync("label_not_connected", Loc.Get("msg_connect_to_a_device_first"), MessageIcon.Information);
             else if (result == HapticTestResult.Success) NoteTestWhileHapticsOff();
         }
 

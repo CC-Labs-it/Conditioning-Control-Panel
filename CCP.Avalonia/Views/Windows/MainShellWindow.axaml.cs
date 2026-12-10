@@ -9,8 +9,9 @@
 // WHAT THIS FILE DOES: load the XAML, wire the four window-level drag-and-drop events WPF
 // declared as Window attributes, and hold the handful of members MainShellWindow.axaml
 // dereferences that live in MainWindow.xaml.cs. Everything else in the WPF file reaches App.*,
-// a service, a device, WebView2 or Win32 and is a stub — see the ledger at the bottom, and the
-// 83 MainShellWindow.<Suffix>.cs partials for the rest.
+// a service, a device, WebView2 or Win32 and was ported into the MainShellWindow.<Suffix>.cs
+// partials, Platform/* and the tab views, not here; the inventory at the bottom is where each
+// started from.
 //
 // Win32 in this file (10 P/Invokes), mapped rather than copied — user32/dwmapi do not exist on
 // a net10.0 head:
@@ -114,6 +115,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             HookLauncherPanelFade();
             WirePanelDoorLink();   // declutter wave 2: Core PanelDoorLink's Lockdown check + fallback
             HookWindowChromeState();
+            // No window cadence control here (lane h8, WPF 7.4.5 parity): WPF never slows the panel's motion when the
+            // mouse rests, and it stops only the loops that ask IsActive themselves (ChromeFx, BannerFx, DeeperFx,
+            // AmbientFxCanvas and the rest, each ported with that gate); one-shots, the Home marquee and the other
+            // loops keep moving on a visible panel that lost focus. Minimised or hidden still parks every clock
+            // (FrameClock Gated, BeatLoop.Parked), as WPF draws nothing then.
             // handledEventsToo: a drop the Sessions tab already imported must still clear the overlay.
             AddHandler(DragDrop.DropEvent, Window_Drop, RoutingStrategies.Bubble, handledEventsToo: true);
             AddHandler(DragDrop.DragEnterEvent, Window_DragEnter);
@@ -151,9 +157,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             InitializeProfileBubble(); // MainShellWindow.ProfileBubble.cs (WPF MainWindow ctor): face + reactions
             InitializeProfileVat();
             InitializeProfileFx();     // MainShellWindow.ProfileFx.cs: search glow + OG border loop gate
-            InitializeDailyGiftRows();
-            InitializeLapseRows();   // MainShellWindow.LapseRows.cs (WPF MainWindow.Inbox.cs MaybePostLapseRow)
+            InitializeLapseRows();   // MainShellWindow.LapseRows.cs: every conversion row (WPF MainWindow.Inbox.cs MaybePostConversionRows)
             InitializeInboxBadge(); // MainShellWindow.Inbox.cs (WPF MainWindow.Inbox.cs:27)
+            WireNotificationHistory(); // MainShellWindow.NotificationHistory.cs (WPF MainWindow.xaml.cs:3767)
             InitializeIntakePassNudge();
             InitializeServerAnnouncement(); // MainShellWindow.Announcement.cs (WPF MainWindow.Marquee.cs:688)
             InitializeServerBanners(); // MainShellWindow.ServerBanners.cs (WPF MainWindow.Marquee.cs:649-826)
@@ -162,6 +168,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (Named<Grid>("RootGrid") is { } winterRoot) Overlays.WinterLayer.Attach(this, winterRoot, Overlays.WinterWindowKind.Panel);
             Controls.WinterGiftButton.Mount(this); // WPF WinterGiftButton.InstallMountHook: the present in WinterTopBarSlot, starts the gift service
             Platform.HolidayCardHead.Watch(this); // WPF HolidayCard.Watch: the holiday card, once per winter
+            Platform.YearOneCardHead.Watch(this); // WPF MainWindow.xaml.cs:268: Year One card when owed
             InitializeFirstVisitPulses(); // MainShellWindow.TabTransitions.cs (WPF MainWindow.xaml.cs:3795-3830)
             InitializeLockdownGreys(); // MainShellWindow.Lockdown.cs (WPF Lab.cs:612/707)
             InitializeLockdownDoseEngine(); // MainShellWindow.LockdownDose.cs (WPF LockdownDoseKeeper.Install)
@@ -181,6 +188,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             InitDashboardBrowserFold(); // MainShellWindow.DashboardFold.cs (WPF MainWindow.xaml.cs:3505)
             InitializeRememberButton(); // MainShellWindow.Remember.cs (WPF MainWindow.xaml.cs:3508)
             InitializeMicActivePill(); // MainShellWindow.SheListening.cs (WPF MainWindow.xaml.cs:3594 WireMicActivePill)
+            InitializeTakeoverVoiceUi(); // MainShellWindow.TakeoverUi.cs (WPF MainWindow.TakeoverUi.cs:22 InitTakeoverVoiceUi)
             InitializeStatPills(); // MainShellWindow.UiUpdates.cs (WPF MainWindow.xaml.cs:3726 StartStatPillUpdateTimer)
             InitializeWebcamActivePill(); // MainShellWindow.SafetyPills.cs (WPF LabTab.cs:134 WireWebcamActivePill)
             InitializeFocusGaze();        // MainShellWindow.LabTab.cs (WPF MainWindow.xaml.cs:262 HookFocusGazeService)
@@ -272,21 +280,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (LockdownActive)   // WPF MainWindow.Settings.cs:451: say so, then refuse
             {
                 _ = Dialogs.MessageDialog.ShowAsync(this, ConditioningControlPanel.Localization.Loc.Get("title_lockdown"),
-                    ConditioningControlPanel.Localization.Loc.Get("msg_you_are_in_lockdown_mode_nthere_is_no_escape"));
+                    ConditioningControlPanel.Localization.Loc.Get("msg_you_are_in_lockdown_mode_nthere_is_no_escape"), Dialogs.MessageIcon.Error);   // WPF MessageBoxImage.Stop
                 return;
             }
-            if (CoreEngine.IsRunning && !await Dialogs.MessageDialog.ConfirmAsync(this,
+            if (CoreEngine.IsRunning && !await Dialogs.MessageDialog.AskYesNoAsync(this,
                 ConditioningControlPanel.Localization.Loc.Get("title_confirm_exit"),
                 ConditioningControlPanel.Localization.Loc.Get("msg_engine_is_running_stop_and_exit"),
-                okText: ConditioningControlPanel.Localization.Loc.Get("btn_yes"),
-                cancelText: ConditioningControlPanel.Localization.Loc.Get("btn_no"))) return;
+                Dialogs.MessageIcon.Question)) return;   // WPF MainWindow.Settings.cs:459 YesNo + Question
             RequestExit();
         }
     }
 }
 
-// Members of ConditioningControlPanel/MainWindow/MainWindow.xaml.cs dropped (181). Named here so
-// nothing disappears silently; each one reaches App.*, a service, a device, WebView2 or Win32.
+// Members of ConditioningControlPanel/MainWindow/MainWindow.xaml.cs NOT in this file (181), the
+// inventory taken at the first port. It is a map of where each one started, not a list of what is
+// missing: most now live elsewhere on this head (for example the panic watchdog in
+// Platform/PanicWatchdog.cs, the quick-recal hotkey in Platform/PortalQuickRecalHotkey.cs, the level-up
+// sound in MainShellWindow.Companion.cs, the No Panic and offline toggles in the Settings sections,
+// startup placement in Platform/StartupPlacement.cs); the Win32 members are mapped in the header above.
 //   private static extern void DwmSetWindowAttribute(…)
 //   private const int DWMWA_WINDOW_CORNER_PREFERENCE
 //   private const int DWMWCP_ROUND

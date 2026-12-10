@@ -71,8 +71,11 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             _speechBubble.PropertyChanged += (_, e) =>
             {
                 if (e.Property != IsVisibleProperty) return;
+                bool shown = _bubbleWindow?.IsVisible == true;
                 if (_speechBubble.IsVisible) ApplySpeechBubblePlacement();
                 SyncSpeechPopupOpen();
+                // WPF fades it in each time SpeechBubble turns visible (Speech.cs:1230-1244), the open popup included.
+                if (shown && _speechBubble.IsVisible) FadeSpeechBubbleIn();
             };
             _inputPanel.PropertyChanged += (_, e) =>
             {
@@ -132,6 +135,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             X11Overlay.SetPassive(w);
             Win32Overlay.KeepShowsAboveOwner(w, () =>
                 TryGetPlatformHandle() is { HandleDescriptor: "HWND" } h ? h.Handle : IntPtr.Zero);
+            // Every later move of the tube in the z-order takes the bubble with it through the tube's own hook
+            // (Win32Overlay.HookTube, AvatarTubeWindow.InputShape.cs): KeepShowsAboveOwner only covers shows.
             ApplyBubbleStacking();
             w.LayoutUpdated += (_, _) => RequestBubbleShape();
             w.Opened += (_, _) => { ApplyBubbleStacking(); RequestBubbleShape(); };
@@ -154,6 +159,49 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             _speechBubble.IsVisible, IsVisible, WindowState == WindowState.Minimized,
             _isAttached, _parentWindow?.IsVisible ?? true, _parentWindow?.WindowState == WindowState.Minimized);
 
+        /// <summary>Test seam: observes the bubble's restack above the tube instead of sending it.</summary>
+        internal Action<Window, Window>? RestackBubbleForTests { get; set; }
+
+        /// <summary>The z-order rule for the bubble: directly above the tube, whatever just moved the tube.
+        /// Windows only: the tube is slotted above main with SWP_NOOWNERZORDER, which moves it alone and
+        /// leaves its owned bubble underneath, where WPF's owner chain (main, tube, bubble) never let that
+        /// happen. On X11, WM_TRANSIENT_FOR already keeps the bubble above the tube.</summary>
+        internal void KeepBubbleAboveTube()
+        {
+            try
+            {
+                if (_bubbleWindow is not { IsVisible: true } bubble || !IsVisible) return;
+                if (RestackBubbleForTests is { } test) { test(bubble, this); return; }
+                if (X11Overlay.BackendOf(TryGetPlatformHandle()) != OverlayBackend.Win32) return;
+                X11Overlay.RestackAbove(bubble, this);
+            }
+            catch (Exception ex) { Log.Debug(ex, "AvatarTube: bubble restack failed"); }
+        }
+
+        /// <summary>WPF's speech bubble fade-in (Speech.cs:1238): 160 ms, CubicEase EaseOut.</summary>
+        internal const int SpeechFadeInMs = 160;
+
+        private static bool AllowSpeechFade => global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowTransitions;
+
+        /// <summary>WPF SpeechBubble.IsVisibleChanged (Speech.cs:1230-1244): each time the bubble appears its root
+        /// fades in from clear over 160 ms on a cubic ease-out; with transitions off it snaps to full.</summary>
+        internal void FadeSpeechBubbleIn()
+        {
+            var root = _speechPopupRoot;
+            root.Transitions = null;
+            if (!AllowSpeechFade) { root.Opacity = 1; return; }
+            root.Opacity = 0;
+            root.Transitions = new global::Avalonia.Animation.Transitions
+            {
+                new global::Avalonia.Animation.DoubleTransition
+                {
+                    Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(SpeechFadeInMs),
+                    Easing = new global::Avalonia.Animation.Easings.CubicEaseOut(),
+                },
+            };
+            root.Opacity = 1;
+        }
+
         /// <summary>WPF SyncSpeechPopupOpen (Speech.cs:1036-1058).</summary>
         private void SyncSpeechPopupOpen()
         {
@@ -166,8 +214,13 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 {
                     ApplyBubbleStacking();          // owner before the map: the WM reads it when it maps
                     ApplySpeechBubblePlacement();   // position the hidden window first: no flash at 0,0
+                    if (AllowSpeechFade) _speechPopupRoot.Opacity = 0;   // the first mapped frame is clear, not full
                     w.Show();
+                    FadeSpeechBubbleIn();
                     ApplyBubbleStacking();
+                    // A hidden bubble keeps its old place in the z-order while main and the tube move, and a
+                    // show that does not restack brings it back there, under them (desk run 2026-12-08).
+                    KeepBubbleAboveTube();
                     ApplySpeechBubblePlacement();
                     RequestBubbleShape();
                 }

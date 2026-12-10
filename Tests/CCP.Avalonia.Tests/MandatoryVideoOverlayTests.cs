@@ -507,7 +507,7 @@ public sealed class MandatoryVideoOverlayTests
                     var w = await OpenClip(v, o, strict: false);
                     var b = o.Surfaces[0].Buttons;
                     Assert.True(b.Row.IsVisible && b.Mute.IsVisible && b.Close.IsVisible, "mute and close on a plain clip");
-                    Assert.Equal((IconKind.Speaker2, Loc.Get("video_btn_mute")), (b.MuteGlyph.Kind, (string?)ToolTip.GetTip(b.Mute)));
+                    Assert.Equal((false, Loc.Get("video_btn_mute")), (b.ShowsMuted, (string?)ToolTip.GetTip(b.Mute)));
                     Assert.Equal(0.6, b.Mute.Opacity);
                     Assert.Equal(sound, o.PlayerVolume);
                     global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
@@ -520,7 +520,7 @@ public sealed class MandatoryVideoOverlayTests
                     w.MouseDown(at, MouseButton.Left);
                     w.MouseUp(at, MouseButton.Left);
                     Assert.True(o.UserMuted && o.PlayerVolume == 0, $"muted (volume {o.PlayerVolume})");
-                    Assert.Equal((IconKind.SpeakerMute, Loc.Get("video_btn_unmute")), (b.MuteGlyph.Kind, (string?)ToolTip.GetTip(b.Mute)));
+                    Assert.Equal((true, Loc.Get("video_btn_unmute")), (b.ShowsMuted, (string?)ToolTip.GetTip(b.Mute)));
                     o.UpdateVolume();   // Settings > Audio moving does not unmute the clip
                     Assert.Equal(0, o.PlayerVolume);
 
@@ -529,7 +529,7 @@ public sealed class MandatoryVideoOverlayTests
                     o.GuardTick();
                     await Until(() => o.Windows.Count == 1 && o.FirstFrameMs >= 0);
                     Assert.True(v.IsPlaying && o.UserMuted && o.PlayerVolume == 0, "the heal replay stays muted");
-                    Assert.Equal(IconKind.SpeakerMute, o.Surfaces[0].Buttons.MuteGlyph.Kind);
+                    Assert.True(o.Surfaces[0].Buttons.ShowsMuted);
 
                     // An attention-check fail replays a fresh clip: still muted.
                     s.AttentionChecksEnabled = true;
@@ -554,7 +554,7 @@ public sealed class MandatoryVideoOverlayTests
                     var ld = LockdownService.Current = new LockdownService();   // the app's service, up before the clip
                     w = await OpenClip(v, o, strict: false);
                     b = o.Surfaces[0].Buttons;
-                    Assert.True(!o.UserMuted && o.PlayerVolume == sound && b.MuteGlyph.Kind == IconKind.Speaker2, "the next clip has its sound");
+                    Assert.True(!o.UserMuted && o.PlayerVolume == sound && !b.ShowsMuted, "the next clip has its sound");
 
                     // A Lockdown that starts mid-video takes the X down; a press is refused. Mute stays.
                     ld.Activate(TimeSpan.FromMinutes(30));

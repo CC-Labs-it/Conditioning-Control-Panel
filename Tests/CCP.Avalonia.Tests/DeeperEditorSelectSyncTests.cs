@@ -221,6 +221,7 @@ public sealed class DeeperEditorSelectSyncTests
         model.HapticTracks.Add(track);
         w.SelectHaptic(track, ev);
         ((DispatcherTimer)Field(w, "_validationTimer")!).Stop();
+        var undoDepth = ((Stack<string>)Field(w, "_undo")!).Count;
 
         w.BtnResetCurve.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Dispatcher.UIThread.RunJobs();
@@ -229,9 +230,7 @@ public sealed class DeeperEditorSelectSyncTests
         Assert.Equal(5, ev.CustomPattern!.Count);
         Assert.All(ev.CustomPattern, kf => Assert.Equal(0.5, kf[1], 6));
         Assert.True(((DispatcherTimer)Field(w, "_validationTimer")!).IsEnabled);
-        w.Undo();
-        var restored = ((Enhancement)Field(w, "_enhancement")!).HapticTracks[0].Events[0];
-        Assert.Equal(2, restored.CustomPattern!.Count);
-        Assert.Equal(0.9, restored.CustomPattern[0][1], 6);
+        // Audit d10 item 2, WPF DeeperEditorWindow.xaml.cs:2749-2756: Reset is not an undo step.
+        Assert.Equal(undoDepth, ((Stack<string>)Field(w, "_undo")!).Count);
     });
 }

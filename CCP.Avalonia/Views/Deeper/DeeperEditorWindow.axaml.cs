@@ -61,7 +61,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
     /// built trigger/action fields, the haptic curve editor, and validation via
     /// <see cref="EnhancementValidator"/>. All of that runs off Core models, so it ports whole.</para>
     ///
-    /// <para><b>What is stubbed, and why.</b> Each site carries a <c>ponytail:</c> comment.</para>
+    /// <para><b>How each WPF dependency is met on this head.</b></para>
     /// <list type="bullet">
     ///   <item><b>Media playback.</b> LOCAL AUDIO and LOCAL VIDEO use LibVLC (video frames through the
     ///         shared frame sink into <c>LocalVideoImage</c>); Core AudioWaveformCache supplies the
@@ -72,11 +72,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
     ///         fence, and the page's own &lt;video&gt; driven and read back through
     ///         <c>WebHost.InvokeScriptAsync</c>, so duration, playhead, play/pause and seek
     ///         describe the video rather than a free-running timer. The preview has an isolated
-    ///         user-data folder. Stubbed because NativeWebView has no counterpart at
-    ///         all: ZoomFactor, ContainsFullScreenElementChanged (and the fullscreen reparent it
-    ///         drove), and AddScriptToExecuteOnDocumentCreatedAsync.</item>
+    ///         user-data folder. WPF's ZoomFactor is <c>WebHost.SetBrowserZoom</c>
+    ///         (AdjustPreviewZoom), ContainsFullScreenElementChanged is
+    ///         <c>WebHost.NativeFullscreenEntered/Exited</c> driving the same fullscreen reparent, and
+    ///         AddScriptToExecuteOnDocumentCreatedAsync is <c>WebHost.AllFramesDocumentStartScript</c>
+    ///         (all three wired in the Unified partial's HookPreviewZoomKeys).</item>
     ///   <item><b>Win32.</b> <c>System.Windows.Forms.Screen.FromHandle</c> +
-    ///         <c>WindowInteropHelper</c> (the borderless-fullscreen preview window).
+    ///         <c>WindowInteropHelper</c> (the borderless-fullscreen preview window) are
+    ///         <c>Screens.ScreenFromWindow</c> and a borderless topmost Window here.
     ///         <c>VisualTreeHelper.GetDpi</c> is NOT one of these any more: TopLevel.RenderScaling
     ///         is its twin and the gaze picker uses it - see BeginGazePick in the RuleEditor
     ///         partial.</item>
@@ -441,6 +444,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             CmbHapticPattern.SelectionChanged += CmbHapticPattern_SelectionChanged;
             CmbHapticTarget.SelectionChanged += CmbHapticTarget_SelectionChanged;
             CurveCanvas.SizeChanged += CurveCanvas_SizeChanged;
+            CurveCanvas.PointerMoved += CurveCanvas_PointerMoved;
+            CurveCanvas.PointerReleased += CurveCanvas_PointerReleased;
+            CurveCanvas.PointerCaptureLost += CurveCanvas_PointerCaptureLost;
             BtnResetCurve.Click += BtnResetCurve_Click;
             BtnTestHaptic.Click += BtnTestHaptic_Click;
             BtnDeleteHaptic.Click += BtnDeleteHaptic_Click;
@@ -1086,7 +1092,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 if (_localAudio != audio) return;
                 _isPlaying = false;
                 _playheadTimer?.Stop();
-                _currentSeconds = 0;
+                // WPF: a video's VLC end rewinds to 0 (OnVlcEndReached, xaml.cs:1184-1206); an audio clip's WaveOut
+                // end leaves the reader, the read-out and the playhead at the end (OnWaveOutPlaybackStopped :1175
+                // only resets the glyph; PlayheadTimer_Tick :1366-1374 keeps reading CurrentTime). A Play after the
+                // end replays from the start here, where WPF's stopped WaveOut stays silent (WPF defect, not ported).
+                _currentSeconds = video ? 0 : _totalSeconds;
                 TxtCurrentTime.Text = FormatTime(_currentSeconds);
                 UpdatePlayheadPosition();
                 PlayPauseGlyph.Kind = IconKind.Play;
@@ -1852,8 +1862,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             }
         }
 
+        // WPF DeeperEditorWindow.xaml.cs:1927-1928: the palette colour the fewest regions use (first on ties).
         private string NextRegionColor()
-            => RegionPalette[_enhancement.Regions.Count % RegionPalette.Length];
+            => LeastUsedPaletteColor(RegionPalette, _enhancement.Regions.Select(r => r?.Color));
 
         // ---------------------------------------------------------------------------------
         // Selection
@@ -2590,7 +2601,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             // No issues = nothing to expand.
             if (_lastValidationIssues == null || _lastValidationIssues.Count == 0) return;
             if (ValidationDetailsPopup == null) return;
-            if (ValidationDetailsPopup.IsOpen)
+            if (global::ConditioningControlPanel.Avalonia.Controls.FadePopup.IsUp(ValidationDetailsPopup))   // closing counts as closed, as on WPF
             {
                 ValidationDetailsPopup.IsOpen = false;
                 return;
@@ -2742,9 +2753,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 // already on the validation strip.
                 var errorCount = EnhancementValidator.Validate(_enhancement)
                     .Count(i => i.Severity == ValidationSeverity.Error);
-                if (errorCount > 0 && !await MessageDialog.ConfirmAsync(this,
+                if (errorCount > 0 && !await MessageDialog.AskYesNoAsync(this,
                         Loc.Get("deeper_editor_save_invalid_title"),
-                        Loc.GetF("deeper_editor_save_invalid_prompt_fmt", errorCount)))
+                        Loc.GetF("deeper_editor_save_invalid_prompt_fmt", errorCount), MessageIcon.Warning))
                     return;
 
                 // Refresh the hardware-gating auto-tags so the catalogue browser can show them on
@@ -2778,7 +2789,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             {
                 Log.Warning(ex, "DeeperEditor: save failed");
                 await MessageDialog.ShowAsync(this, Loc.Get("deeper_editor_save_dialog_title"),
-                    Loc.GetF("deeper_editor_save_failed_fmt", ex.Message));
+                    Loc.GetF("deeper_editor_save_failed_fmt", ex.Message), MessageIcon.Warning);
             }
         }
 
@@ -2789,7 +2800,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             {
                 Log.Warning(ex, "DeeperEditor: export failed");
                 await MessageDialog.ShowAsync(this, Loc.Get("deeper_editor_export_dialog_title"),
-                    Loc.GetF("deeper_editor_export_failed_fmt", ex.Message));
+                    Loc.GetF("deeper_editor_export_failed_fmt", ex.Message), MessageIcon.Warning);
             }
         }
 
@@ -2803,7 +2814,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             if (errorCount > 0)
             {
                 await MessageDialog.ShowAsync(this, Loc.Get("deeper_editor_export_dialog_title"),
-                    Loc.GetF("deeper_editor_export_validation_blocked_fmt", errorCount));
+                    Loc.GetF("deeper_editor_export_validation_blocked_fmt", errorCount), MessageIcon.Warning);
                 return;
             }
 
@@ -2839,7 +2850,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             if (!EnhancementMediaBundler.IsSupportedExtension(sourcePath!))
             {
                 await MessageDialog.ShowAsync(this, Loc.Get("deeper_editor_export_dialog_title"),
-                    Loc.Get("deeper_editor_export_unsupported_format"));
+                    Loc.Get("deeper_editor_export_unsupported_format"), MessageIcon.Warning);
                 return;
             }
 
@@ -2856,7 +2867,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 // source bytes under a name no player can open.
                 FileTypeChoices = new[]
                 {
-                    new FilePickerFileType("Media (" + srcExt + ")") { Patterns = new[] { "*" + srcExt } },
+                    // WPF xaml.cs:4608: the filter reads "Media (*.mp4)".
+                    new FilePickerFileType("Media (*" + srcExt + ")") { Patterns = new[] { "*" + srcExt } },
                 },
             });
             var destPath = dest?.TryGetLocalPath();
@@ -2866,7 +2878,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                               StringComparison.OrdinalIgnoreCase))
             {
                 await MessageDialog.ShowAsync(this, Loc.Get("deeper_editor_export_dialog_title"),
-                    Loc.Get("deeper_editor_export_same_file_error"));
+                    Loc.Get("deeper_editor_export_same_file_error"), MessageIcon.Warning);
                 return;
             }
 
@@ -2880,7 +2892,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             else
             {
                 await MessageDialog.ShowAsync(this, Loc.Get("deeper_editor_export_dialog_title"),
-                    Loc.GetF("deeper_editor_export_failed_fmt", result.Error ?? "(unknown)"));
+                    Loc.GetF("deeper_editor_export_failed_fmt", result.Error ?? "(unknown)"), MessageIcon.Warning);
             }
         }
 
@@ -3029,12 +3041,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             }
             catch (EnhancementLoadException ex)
             {
-                await MessageDialog.ShowAsync(this, "Deeper", ex.Message);
+                await MessageDialog.ShowAsync(this, "Deeper", ex.Message, MessageIcon.Warning);
             }
             catch (Exception ex)
             {
                 Log.Warning(ex, "DeeperEditor: open project failed: {Path}", path);
-                await MessageDialog.ShowAsync(this, "Deeper", ex.Message);
+                await MessageDialog.ShowAsync(this, "Deeper", ex.Message, MessageIcon.Warning);
             }
         }
 
@@ -3174,19 +3186,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
 
         /// <summary>The clear confirm is back: WPF asked before dropping the media link and the
         /// straight port had lost the question, so the button used to wipe the link on one click.
+        /// WPF DeeperEditorWindow.xaml.cs:4978-4991: no undo step and no validation pass.
         /// </summary>
         private async void BtnLinkedMediaClear_Click(object? sender, RoutedEventArgs e)
         {
             if (string.IsNullOrEmpty(_enhancement?.MediaSource)) return;
             if (!await MessageDialog.ConfirmAsync(this, "Deeper",
-                    Loc.Get("deeper_editor_linked_clear_confirm"))) return;
-            PushUndoSnapshot();
+                    Loc.Get("deeper_editor_linked_clear_confirm"), defaultToCancel: true, icon: MessageIcon.Warning)) return;   // WPF OKCancel + Warning; Cancel is the default here
             _enhancement!.MediaSource = "";
             MarkDirty();
-            RefreshLinkedFilesUi();
             TeardownPreview();
             ShowPlaceholder();
-            ScheduleValidation();
+            RefreshLinkedFilesUi();
         }
 
         // ---------------------------------------------------------------------------------
@@ -3209,17 +3220,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         {
             var files = e.DataTransfer.TryGetFiles();
             if (files == null) return;
-            try
-            {
-                foreach (var f in files)
-                {
-                    var p = f.TryGetLocalPath();
-                    if (p == null) continue;
-                    if (IsEnhancementJsonPath(p)) { await LoadEnhancementFromDropAsync(p); return; }
-                    if (IsLocalMediaFile(p)) { await ApplyChangedMediaAsync(p, isLocal: true); return; }
-                }
-            }
+            try { await DropPathsAsync(files.Select(f => f.TryGetLocalPath()).OfType<string>().ToList()); }
             catch (Exception ex) { Log.Warning(ex, "DeeperEditor: drop failed"); }
+        }
+
+        /// <summary>WPF DeeperEditorWindow.xaml.cs:4821-4834: an enhancement file anywhere in the drop wins over
+        /// raw media, so a media file dropped together with its sidecar opens the project instead of relinking.</summary>
+        internal async Task DropPathsAsync(IReadOnlyList<string> paths)
+        {
+            var enhPath = paths.FirstOrDefault(IsEnhancementJsonPath);
+            if (!string.IsNullOrEmpty(enhPath)) { await LoadEnhancementFromDropAsync(enhPath); return; }
+            var mediaPath = paths.FirstOrDefault(IsLocalMediaFile);
+            if (!string.IsNullOrEmpty(mediaPath)) await ApplyChangedMediaAsync(mediaPath, isLocal: true);
         }
 
         private async Task LoadEnhancementFromDropAsync(string ccpenhJsonPath)
@@ -3315,14 +3327,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 SeekToFraction(0);
                 e.Handled = true;
             }
-            else if (e.Key == Key.R && !inTextBox && !ctrl && _totalSeconds > 0)
+            else if (e.Key == Key.R && !inTextBox && _totalSeconds > 0)   // WPF :5060 checks no modifier: Ctrl+R adds a region too
             {
                 var start = _currentSeconds;
                 var end = Math.Min(_totalSeconds, start + 5);
                 CreateRegion(start, end);
                 e.Handled = true;
             }
-            else if (e.Key == Key.H && !inTextBox && !ctrl && _totalSeconds > 0)
+            else if (e.Key == Key.H && !inTextBox && _totalSeconds > 0)
             {
                 CreateHapticEventAtPlayhead();
                 e.Handled = true;
@@ -3516,27 +3528,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         // ---------------------------------------------------------------------------------
         // Preview fullscreen / audio-player surface
         //
-        // What is left here after the browser preview was wired and local video joined it: the
-        // fullscreen reparent, and ONE player callback - the audio one. It is kept named and typed
-        // against a portable signature rather than deleted, so the layer that brings an audio
-        // decoder has an exact place to fill in. The framework-typed parameter (StoppedEventArgs)
-        // becomes EventArgs, since naming it would require the very package this head must not
-        // reference.
-        //
-        // The FULLSCREEN half is stubbed for one reason and it is not a missing wrapper method:
-        // ContainsFullScreenElementChanged has no counterpart in NativeWebView, so nothing on this
-        // head can tell that the page went fullscreen. Without that signal every member below is
-        // unreachable, whatever else were built. HT's video.requestFullscreen() therefore just
-        // expands the video to fill the small preview cell, with the timeline still visible behind
-        // it - degraded, but not a lie: no control here claims fullscreen is on.
+        // The fullscreen reparent is real: WPF's ContainsFullScreenElementChanged is
+        // WebHost.NativeFullscreenEntered / NativeFullscreenExited (Platform/WebFullscreenSignal:
+        // WebView2 on Windows, WebKit's enter-fullscreen / leave-fullscreen on Linux), hooked in
+        // DeeperEditorWindow.Unified.cs HookPreviewZoomKeys, and drives the members below. Local
+        // audio stops through LocalAudioStopped (LibVLC).
         //
         // Two members that were stubbed for a WebView2 reason are GONE rather than stubbed, because
         // the gate in InitializeBrowserAsync now does their job (DeeperPreview.IsAllowedPreviewHost).
         // ---------------------------------------------------------------------------------
 
         // The preview's own state. _fsTransitionInFlight and _isPreviewFullscreen are read by
-        // PollBrowserTimeAsync / OnBrowserTimeChanged and written only by the fullscreen members
-        // below, so they are permanently false until those are real - which is the honest state.
+        // PollBrowserTimeAsync / OnBrowserTimeChanged and written only by the fullscreen members below.
         private bool _browserInitInFlight;
         private bool _browserNavigated;
         private bool _browserPollInFlight;
@@ -3597,7 +3600,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 built.Closed += (_, _) =>
                 {
                     if (ReferenceEquals(BrowserPreview.Parent, built) || BrowserPreview.Parent == null)
-                    { try { RestoreBrowserPreview(built); } catch (Exception ex) { Log.Debug("DeeperEditor: preview re-parent on close failed: {Error}", ex.Message); } try { BrowserPreview.Focus(); } catch { } }
+                    { try { RestoreBrowserPreview(built); } catch (Exception ex) { Log.Debug("DeeperEditor: preview re-parent on close failed: {Error}", ex.Message); } try { BrowserPreview.FocusPage(); } catch { } }
                     if (ReferenceEquals(_previewFullscreenWindow, built)) { _previewFullscreenWindow = null; _isPreviewFullscreen = false; }
                 };
                 using (PreviewMoveOverride?.Invoke() ?? BrowserPreview.BeginReparenting())
@@ -3626,7 +3629,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 _isPreviewFullscreen = false; _ = BrowserPreview?.InvokeScriptAsync(ExitFullscreenJs);
                 RestoreBrowserPreview(host); _previewFullscreenWindow = null;
                 if (closeHost && host != null) try { host.Topmost = false; host.Close(); } catch (Exception ex) { Log.Debug("DeeperEditor: preview fullscreen close failed: {Error}", ex.Message); }
-                try { BrowserPreview?.Focus(); } catch { }
+                try { BrowserPreview?.FocusPage(); } catch { }   // WPF DeeperEditorWindow.xaml.cs:886 wakes the page after the re-parent
             }
             catch (Exception ex) { Log.Error(ex, "DeeperEditor: failed to exit preview fullscreen"); }
             finally { _fsTransitionInFlight = false; }

@@ -93,9 +93,8 @@ public sealed class EmiDeskSettingsSpeechTests
             Assert.Equal(".", window.BubbleText);
             window.AdvanceAskTimer(); window.AdvanceAskTimer(); window.AdvanceAskTimer();
             Assert.Equal("put the feed up top?", window.BubbleText);
-            var border = window.BubbleHost.Children.OfType<Border>().Single();
-            var panel = Assert.IsType<StackPanel>(border.Child);
-            var chips = Assert.IsType<StackPanel>(panel.Children[1]);
+            var chips = window.AskChipRow!;
+            Assert.Contains(chips, window.BubbleHost.Children);   // WPF Bubble.cs:252: its own row on the bubble layer
             Assert.Equal(2, chips.Children.Count);
             Assert.Empty(state.Pins);
             Assert.IsType<Button>(chips.Children[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -193,8 +192,8 @@ public sealed class EmiDeskSettingsSpeechTests
         var ask = new AskDraw("cadence", "test", "hello?", ">_<", new[] { "yes", "no" }, reply, reply, "", null);
         var engine = EmiLineEngine.FromJson(Lines);
         window.ShowAsk(ask, engine);
-        var border = window.BubbleHost.Children.OfType<Border>().Single();
-        var chips = Assert.IsType<StackPanel>(Assert.IsType<StackPanel>(border.Child).Children[1]);
+        var chips = window.AskChipRow!;
+        Assert.Contains(chips, window.BubbleHost.Children);   // WPF Bubble.cs:252: its own row on the bubble layer
         Assert.True(window.AskLive);
         Assert.Equal(".", window.BubbleText);
         Assert.Equal(TimeSpan.FromMilliseconds(420), window.AskPendingHold);
@@ -321,8 +320,8 @@ public sealed class EmiDeskSettingsSpeechTests
         var reply = new LineDraw("reply", "test", "ok", "^_^", null, 3, false, 0);
         var ask = new AskDraw("test", "test", "question", "^_~", new[] { "yes", "no" }, reply, reply, "none", null);
         window.ShowAsk(ask, desk.LineEngine);
-        var panel = Assert.IsType<StackPanel>(window.BubbleHost.Children.OfType<Border>().Single().Child);
-        var chips = Assert.IsType<StackPanel>(panel.Children[1]);
+        var chips = window.AskChipRow!;
+        Assert.Contains(chips, window.BubbleHost.Children);   // WPF Bubble.cs:252: its own row on the bubble layer
         Assert.Equal(".", window.BubbleText); Assert.Equal(420, window.AskDelayMs); Assert.Empty(chips.Children);
         for (int i = 0; window.BubbleText == "." && i < 100; i++) { await Task.Delay(20); Dispatcher.UIThread.RunJobs(); }
         Assert.Equal("..", window.BubbleText); Assert.Equal(420, window.AskDelayMs); Assert.Empty(chips.Children);
@@ -353,8 +352,8 @@ public sealed class EmiDeskSettingsSpeechTests
         var ask = new AskDraw("test", "test", "question", "^_^", new[] { "yes", "no" }, reply, reply, "none", null);
         window.ShowAsk(ask, desk.LineEngine);
         window.AdvanceAskTimer(); window.AdvanceAskTimer(); window.AdvanceAskTimer();
-        var panel = Assert.IsType<StackPanel>(window.BubbleHost.Children.OfType<Border>().Single().Child);
-        var chips = Assert.IsType<StackPanel>(panel.Children[1]);
+        var chips = window.AskChipRow!;
+        Assert.Contains(chips, window.BubbleHost.Children);   // WPF Bubble.cs:252: its own row on the bubble layer
         Assert.Equal("question", window.BubbleText);
         window.PlayChain("dizzy");
         Assert.True(window.AskLive); Assert.Equal("question", window.BubbleText);
@@ -369,6 +368,42 @@ public sealed class EmiDeskSettingsSpeechTests
         Assert.Equal("question", window.BubbleText);
         Assert.IsType<Button>(chips.Children[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.False(window.AskLive); Assert.Equal(".", window.BubbleText);
+    });
+
+    // WPF EmiDeskWindow.Bubble.cs:518-523,796,857-864: a line drawn while a question waits parks (one slot,
+    // newest wins) and is said 900 ms after the answer; panic drops it; AskKillMoments (:77-81) end the question.
+    [Fact]
+    public Task ALineBehindAnOpenQuestionParksAndSpeaksAfterTheAnswer() => InDesk(async desk =>
+    {
+        var window = desk.Window!;
+        for (int i = 0; window.Transiting && i < 150; i++) { await Task.Delay(20); Dispatcher.UIThread.RunJobs(); }
+        var reply = new LineDraw("reply", "test", "ok", "^_^", null, 3, false, 0);
+        var ask = new AskDraw("test", "test", "question", "^_~", new[] { "yes", "no" }, reply, reply, "none", null);
+        window.ShowAsk(ask, desk.LineEngine);
+        window.AdvanceAskTimer(); window.AdvanceAskTimer(); window.AdvanceAskTimer();
+        desk.Fire("desktopFirstBoot");
+        Assert.Equal("boot", window.ParkedLine?.Id);
+        Assert.Equal("question", window.BubbleText);
+        desk.Fire("wordless");
+        Assert.Equal("face", window.ParkedLine?.Id);   // newest wins
+        window.AnswerAsk(0);
+        Assert.Null(window.ParkedLine);
+        Assert.True(window.ParkReleasePending);
+        window.AdvanceParkRelease();
+        Assert.False(window.ParkReleasePending);
+        Assert.Equal("o_o", window.Face);
+
+        window.ShowAsk(ask, desk.LineEngine);
+        window.AdvanceAskTimer(); window.AdvanceAskTimer(); window.AdvanceAskTimer();
+        desk.Fire("desktopFirstBoot");
+        Assert.NotNull(window.ParkedLine);
+        desk.Fire("videoRunning");   // a kill moment ends the question
+        Assert.False(window.AskLive);
+        window.ShowAsk(ask, desk.LineEngine);
+        window.AdvanceAskTimer(); window.AdvanceAskTimer(); window.AdvanceAskTimer();
+        desk.PanicSilence();
+        Assert.Null(window.ParkedLine);
+        Assert.False(window.ParkReleasePending);
     });
 
     [Fact]

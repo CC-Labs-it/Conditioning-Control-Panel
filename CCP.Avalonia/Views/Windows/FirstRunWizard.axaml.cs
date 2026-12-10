@@ -202,8 +202,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     ///
     /// <para><see cref="Run"/> is real, and <c>MainShellWindow.FirstRun.cs</c> calls it: the
     /// shell claims the gate in its constructor and opens this window once it is on screen. The
-    /// content-folder picker is <c>MainShellWindow.PickAssetsFolder</c>, opened at once from the
-    /// button (docs/avalonia-decisions.html).</para>
+    /// content-folder picker is <c>MainShellWindow.PickAssetsFolder</c>, queued by the button and
+    /// opened on the shell once this window has closed, as WPF does.</para>
     ///
     /// <para>Step 2 commits for real: <see cref="PrepareModStep"/> spends (or, offline, latches)
     /// the picker's one-shot offer and <see cref="CommitModChoice"/> switches through the shell's
@@ -257,17 +257,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private bool _populatingLanguage;
 
-        /// <summary>The folder the Welcome step's button applied, shown on that button.</summary>
-        private string? _pickedFolder;
+        /// <summary>WPF PickAssetsFolderRequested (FirstRunWizard.xaml.cs:309): "Choose a content folder"
+        /// was pressed, so the shell's picker opens the moment this window is gone.</summary>
+        public bool PickAssetsFolderRequested { get; private set; }
+
+        /// <summary>No owner: what <c>--render-all</c> and the view checks need to discover the view.</summary>
+        internal FirstRunWizard() : this(null) { }
 
         /// <summary>
-        /// The only constructor. WPF's took the owning MainWindow so the mod commit could call
-        /// back into it; nothing here can, so it takes nothing - which is also what
-        /// <c>--render-all</c> needs to discover the view. The owner is passed to
-        /// <c>ShowDialog</c> by <see cref="Run"/> instead, which is all Avalonia needs it for.
+        /// WPF <c>FirstRunWizard(MainWindow owner)</c>: the owner is known before the OS language is read, so a
+        /// language defaulted from the OS goes through the shell's own writer (its selectors and the restart notice),
+        /// as WPF's DetectSystemLanguage does, and the wizard opens in the language that is loaded.
         /// </summary>
-        internal FirstRunWizard()
+        internal FirstRunWizard(MainShellWindow? owner)
         {
+            ShellOwner = owner;
             AvaloniaXamlLoader.Load(this);
 
             _txtWizardTitle = this.FindControl<TextBlock>("TxtWizardTitle")!;
@@ -317,8 +321,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _btnNext.Click += BtnNext_Click;
             _cmbWizardLanguage.SelectionChanged += CmbWizardLanguage_SelectionChanged;
             _chkAgeConfirm.IsCheckedChanged += (_, _) => ApplyStepChrome();
-            // WPF AgeConfirmLabel_Click: the sentence is the target too.
-            _txtAgeConfirm.PointerReleased += (_, _) => _chkAgeConfirm.IsChecked = _chkAgeConfirm.IsChecked != true;
+            // WPF AgeConfirmLabel_Click: the sentence is the target too, on the LEFT button only
+            // (FirstRunWizard.xaml:188 MouseLeftButtonUp), so a right or middle click never ticks the 18+ box.
+            _txtAgeConfirm.PointerReleased += AgeConfirmLabel_PointerReleased;
 
             // One handler on the list instead of one inside the DataTemplate: template content has
             // no name scope to FindControl through, and PointerReleased bubbles the same way WPF's
@@ -442,7 +447,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>
         /// Opens the wizard modally on <paramref name="owner"/> and opens the quiet window on the way
-        /// out (the folder picker already ran from its button). Never throws - a first-run screen
+        /// out (after the folder picker, when the Welcome step asked for it). Never throws - a first-run screen
         /// must never be the reason a fresh install fails to start.
         ///
         /// <para>WPF's <c>Run(MainWindow)</c> is synchronous because <c>ShowDialog</c> is;
@@ -457,11 +462,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try
             {
                 MainShellWindow.IsStartupDialogShowing = true;
-                wizard = new FirstRunWizard { ShellOwner = owner };
-                // The constructor may have switched to the OS language before it had an owner
-                // (WPF passes the owner in and calls ApplyLanguageSelection there): re-select the
-                // shell's own two language surfaces on that code.
-                owner.ApplyLanguageSelection(CoreSettings.Current.Language);
+                // WPF :486: the owner goes in, so the OS-language default reaches the shell from the constructor.
+                wizard = new FirstRunWizard(owner);
                 wizard.FitToWorkingArea(wizard.Screens.ScreenFromWindow(owner) ?? wizard.Screens.Primary);
                 await wizard.ShowDialogSafe(owner);
             }
@@ -482,10 +484,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 return;
             }
 
-            // The far side of the first run (WPF FirstRunWizard.xaml.cs:502): ten minutes in which
+            await AfterAccepted(owner, wizard.PickAssetsFolderRequested);
+        }
+
+        /// <summary>WPF Run's tail (FirstRunWizard.xaml.cs:511-526): the folder picker asked for on
+        /// the Welcome step opens now, on the shell (WPF's picker is modal, so the quiet window
+        /// opens after it answers), then the far side of the first run begins.</summary>
+        internal static async Task AfterAccepted(MainShellWindow owner, bool pickFolder)
+        {
+            if (pickFolder)
+            {
+                try { await owner.RequestPickAssetsFolder(); }
+                catch (Exception ex) { Log.Warning(ex, "[FirstRun] Assets folder picker failed"); }
+            }
+
+            // The far side of the first run (WPF FirstRunWizard.xaml.cs:524): ten minutes in which
             // passive surfaces go to the Inbox instead of popping.
             Platform.StartupLadder.BeginFirstLaunchQuiet(TimeSpan.FromMinutes(10));
-            Platform.RemoteMediaOffer.FlushPending();
+            // WPF's tail flushes no parked remote media offer here. The ladder that runs this wizard flushes one
+            // when its modal closes, and only when panic did not close it (StartupLadder's PresentationGeneration
+            // check); a flush from here ran before that and skipped the panic check.
         }
 
         /// <summary>
@@ -557,9 +575,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <para>
         /// WPF's <c>ModResourceResolver.ResolveUri</c> is <see cref="Helpers.ModArt.TryLoad"/> here
         /// - the mod override through <see cref="CoreModArt"/>, then this head's own avares:// copy,
-        /// which Assets/logo.png and logo2.png are linked into. Null means neither exists, and the
-        /// frame is hidden rather than left as an empty 46px gap. WPF's DecodePixelWidth=92 has no
-        /// TryLoad equivalent; the PNGs are small and the Image scales, so full-res is the cost.
+        /// which Assets/logo.png and logo2.png are linked into. Null means neither exists: the
+        /// 46x46 slot and its 14px gap stay, empty, as WPF's (FirstRunWizard.xaml:119 keeps the
+        /// Image in the row whatever its Source, .xaml.cs:585-587), so the title never moves left
+        /// (audit e7 item 1). WPF's DecodePixelWidth=92 has no TryLoad equivalent; the PNGs are
+        /// small and the Image scales, so full-res is the cost.
         /// </para>
         /// </summary>
         private void RefreshWelcomeLogo()
@@ -567,12 +587,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try
             {
                 var useNeutralLogo = CoreMods.IsCCPDefault || CoreSettings.Current.IsSissyMode;
-                var logo = Helpers.ModArt.TryLoad(useNeutralLogo ? "logo2.png" : "logo.png");
-                _imgWelcomeLogo.Source = logo;
-                _imgWelcomeLogo.IsVisible = logo != null;
+                _imgWelcomeLogo.Source = LogoLoader(useNeutralLogo ? "logo2.png" : "logo.png");
             }
             catch (Exception ex) { Log.Debug("[FirstRun] logo resolve failed: {E}", ex.Message); }
         }
+
+        /// <summary>The wordmark's loader (tests make it fail).</summary>
+        internal static Func<string, global::Avalonia.Media.IImage?> LogoLoader { get; set; } = name => Helpers.ModArt.TryLoad(name);
 
         /// <summary>
         /// Every string on the screen, re-runnable: the language row switches the app's language in
@@ -599,9 +620,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _txtFolderHint.Text = Str("fr8_welcome_folder_hint",
                 "Optional. Point the app at a folder of your own images and videos.");
 
-            // Keep the chosen folder if one was already picked: this method also runs on a
-            // language switch, and repainting the button would quietly un-say it.
-            _txtPickFolder.Text = _pickedFolder ?? Str("fr8_welcome_pick_folder", "Choose a content folder");
+            // Keep the queued confirmation if the folder was already asked for: this method also
+            // runs on a language switch, and repainting the button would quietly un-say it.
+            _txtPickFolder.Text = PickAssetsFolderRequested
+                ? Str("fr8_welcome_pick_folder_queued", "The folder picker opens right after this")
+                : Str("fr8_welcome_pick_folder", "Choose a content folder");
 
             _txtAgeConfirm.Text = Str("fr8_age_confirm", "I am 18 or older and I have read the content policy.");
             _txtContentPolicy.Text = Str("fr8_age_policy_link", "Read the content policy");
@@ -680,6 +703,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 : StrF("fr8_modpick_enter_with", "Enter with {0}", card!.Name);
         }
 
+        // ------------------------------------------------------------------ step 1: the gate
+
+        /// <summary>WPF AgeConfirmLabel_Click (FirstRunWizard.xaml.cs:802-806), raised by
+        /// MouseLeftButtonUp only: the sentence toggles the 18+ box on the left button and no other.</summary>
+        private void AgeConfirmLabel_PointerReleased(object? sender, PointerReleasedEventArgs e)
+        {
+            if (e.InitialPressMouseButton != MouseButton.Left) return;
+            _chkAgeConfirm.IsChecked = _chkAgeConfirm.IsChecked != true;
+            e.Handled = true;
+        }
+
         // ------------------------------------------------------------------ step 1: language
 
         /// <summary>
@@ -708,11 +742,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         ///
         /// <para>Skipped with no settings service (a render or a headless view check), which is
         /// <see cref="ShouldRunAndClaim"/>'s own "is there settings to claim against" test: those
-        /// runs must not switch the process language. The owner is not known yet here (it is set
-        /// after construction), so the static writer is used and <see cref="Run"/> re-syncs the
-        /// shell's selectors.</para>
+        /// runs must not switch the process language. As WPF (:763-764), the shell's own writer is
+        /// used when there is an owner (its selectors and the restart notice follow), the static one
+        /// otherwise.</para>
         /// </summary>
-        private static void DetectSystemLanguage()
+        private void DetectSystemLanguage()
         {
             try
             {
@@ -727,7 +761,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                          ?? codes.FirstOrDefault(c => c.StartsWith(ui.TwoLetterISOLanguageName + "-", StringComparison.OrdinalIgnoreCase));
                 if (match == null || match == "en") return;
 
-                MainShellWindow.SetApplicationLanguage(match);
+                if (ShellOwner != null) ShellOwner.ApplyLanguageSelection(match);
+                else MainShellWindow.SetApplicationLanguage(match);
                 Log.Information("[FirstRun] Language defaulted to {Code} from the OS display language {Culture}", match, ui.Name);
             }
             catch (Exception ex)
@@ -1073,7 +1108,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void BtnNext_Click(object? sender, RoutedEventArgs e)
         {
-            if (!_btnPickFolder.IsEnabled) return;   // folder picker still open: finish after it answers
             if (_step == 1)
             {
                 // Belt and braces, as WPF: the button is disabled until the box is ticked, but the
@@ -1102,24 +1136,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             CloseSafely();
         }
 
-        private async void BtnPickFolder_Click(object? sender, RoutedEventArgs e)
+        private void BtnPickFolder_Click(object? sender, RoutedEventArgs e)
         {
-            // Opened here, owned by this window: WPF deferred it (FirstRunWizard.xaml.cs:1175) only
-            // to dodge a modal-on-modal Win32 folder browser, and the user saw nothing happen
-            // (docs/avalonia-decisions.html). Same guard, write and follow-ups as the shell's picker.
+            // WPF FirstRunWizard.xaml.cs:1198-1206: deferred rather than opened here, so no picker
+            // stacks over this modal; Run opens the shell's picker the instant this window is gone.
+            // (Supersedes the 2026-09-29 open-at-once row in docs/avalonia-decisions.html: wave H
+            // brings the head to WPF 7.4.5 one to one.)
+            PickAssetsFolderRequested = true;
             _btnPickFolder.IsEnabled = false;
-            if (await MainShellWindow.PickAssetsFolder(this) is { } chosen)
-            {
-                _pickedFolder = chosen;
-                _txtPickFolder.Text = chosen;
-            }
-            _btnPickFolder.IsEnabled = true;
+            _txtPickFolder.Text = Str("fr8_welcome_pick_folder_queued", "The folder picker opens right after this");
         }
 
         private void Window_PreviewKeyDown(object? sender, KeyEventArgs e)
         {
             if (e.Key != Key.Escape) return;
-            if (!_btnPickFolder.IsEnabled) { e.Handled = true; return; }   // same: don't close under the picker
             e.Handled = true;
             CloseSafely();
         }

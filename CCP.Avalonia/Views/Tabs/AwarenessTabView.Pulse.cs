@@ -35,13 +35,15 @@ public partial class AwarenessTabView
         AwarenessPulseFeed.Children.Clear();
         if (fires.Count == 0)
         {
-            TxtAwarenessPulseEmpty.Text = Loc.Get("awareness_pulse_empty");
+            // The text is the markup's live {loc:Str awareness_pulse_empty} binding (WPF AwarenessTabView.xaml:170);
+            // setting it here would cut that binding.
             AwarenessPulseFeed.Children.Add(TxtAwarenessPulseEmpty);
             TxtAwarenessFireCount.Text = "";
             return;
         }
         for (var i = 0; i < fires.Count && i < 5; i++) AwarenessPulseFeed.Children.Add(BuildPulseRow(fires[i]));
-        TxtAwarenessFireCount.Text = Loc.GetF("awareness_pulse_count", fires.Count);
+        // WPF MainWindow.Awareness.cs:185: "1 fire today" for one, else "{n} fires today".
+        TxtAwarenessFireCount.Text = fires.Count == 1 ? Loc.GetF("awareness_pulse_count_one", 1) : Loc.GetF("awareness_pulse_count", fires.Count);
     }
     private Border BuildPulseRow(TriggerFireRecord f)
     {
@@ -77,21 +79,21 @@ public partial class AwarenessTabView
         var (type, arg) = key.Split(':', 2) is [var name, var value] ? (name, value) : (key, "");
         return type switch
         {
-            "PlayAudio" => (IconKind.Speaker2, Loc.Get("deeper_friendly_action_play_audio")),
+            "PlayAudio" => (IconKind.Speaker2, Loc.Get("awareness_pulse_play_audio")),
             "Highlight" => (IconKind.Eye, Loc.Get("tooltip_show_a_glowing_overlay_over_the_word_when_ocr")),
-            "Haptic" => (IconKind.PhoneVibrate, Loc.Get("deeper_friendly_action_trigger_haptic")),
+            "Haptic" => (IconKind.PhoneVibrate, Loc.Get("awareness_pulse_haptic")),
             "AvatarComment" => (IconKind.Chat, Loc.Get("awareness_pulse_avatar")),
             "ExtendSession" => (IconKind.Timer, Loc.GetF("awareness_pulse_extend", arg)),
             "ChasterAddTime" => (IconKind.LockClosed, Loc.GetF("awareness_pulse_chaster", arg)),
             "VisualEffect" => arg switch
             {
-                "SubliminalFlash" => (IconKind.Sparkle, Loc.Get("kwt_effect_subliminal")),
-                "ExactSubliminal" => (IconKind.TextFont, Loc.Get("kwt_effect_exact_subliminal")),
-                "ImageFlash" => (IconKind.Flash, Loc.Get("kwt_effect_image_flash")),
-                "OverlayPulse" => (IconKind.WeatherFog, Loc.Get("kwt_effect_overlay_pulse")),
-                "MindWipe" => (IconKind.BrainCircuit, Loc.Get("kwt_effect_mind_wipe")),
-                "Bubbles" => (IconKind.BubbleMultiple, Loc.Get("kwt_effect_bubbles")),
-                _ => (IconKind.Sparkle, Loc.Get("deeper_friendly_action_trigger_effect")),
+                "SubliminalFlash" => (IconKind.Sparkle, Loc.Get("awareness_pulse_subliminal")),
+                "ExactSubliminal" => (IconKind.TextFont, Loc.Get("awareness_pulse_exact_subliminal")),
+                "ImageFlash" => (IconKind.Flash, Loc.Get("awareness_pulse_image_flash")),
+                "OverlayPulse" => (IconKind.WeatherFog, Loc.Get("awareness_pulse_overlay_pulse")),
+                "MindWipe" => (IconKind.BrainCircuit, Loc.Get("awareness_pulse_mind_wipe")),
+                "Bubbles" => (IconKind.BubbleMultiple, Loc.Get("awareness_pulse_bubbles")),
+                _ => (IconKind.Sparkle, Loc.GetF("awareness_pulse_effect_other", arg)),
             },
             _ => null,
         };

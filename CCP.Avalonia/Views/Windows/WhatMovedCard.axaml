@@ -8,7 +8,7 @@
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         xmlns:cp="clr-namespace:ConditioningControlPanel;assembly=CCP.Core"
-        x:Class="ConditioningControlPanel.Avalonia.Views.Windows.WhatMovedCard"
+        x:Class="ConditioningControlPanel.Avalonia.Views.Windows.WhatMovedCard" FontFamily="Segoe UI"
         Title="What moved"
         Width="520" SizeToContent="Height"
         SystemDecorations="None"
@@ -35,7 +35,7 @@
             <Grid>
                 <TextBlock Text="{loc:Str whatmoved_title}" FontSize="24" FontWeight="ExtraBold"
                            Foreground="{DynamicResource PinkBrush}"/>
-                <Button x:Name="BtnX" HorizontalAlignment="Right" AutomationProperties.Name="{loc:Str btn_close}"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnX" HorizontalAlignment="Right" AutomationProperties.Name="{loc:Str btn_close}"
                         VerticalAlignment="Top" Background="Transparent" Foreground="#99FFFFFF"
                         BorderThickness="0" FontSize="13" Cursor="Hand" Padding="4,0">
                     <fx:IconGlyph Kind="Dismiss" Size="13"/>

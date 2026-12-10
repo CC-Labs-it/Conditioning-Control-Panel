@@ -183,6 +183,7 @@ public sealed class ExclusivesVaultClickTests
     [InlineData("focusgaze", true)]
     [InlineData("backroom", true)]
     [InlineData("arcademy", true)]   // its door opened in 71df0162b0 (class settlement lands)
+    [InlineData("goon", true)]       // WPF MainWindow.Exclusives.cs:238 LaunchPlayGoon; the host registers since #5489
     public void PremiumCardsMatchThePlayWallDoors(string key, bool onThisBuild) =>
         Assert.Equal(onThisBuild, ExclusivesTabView.IsOnThisBuild(key));
 }

@@ -309,7 +309,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 }
                 bool needsCalibration = tracker.Calibration == null;
                 if (needsCalibration && !await Dialogs.MessageDialog.ConfirmAsync(owner,
-                        Loc.Get("browser_webcam_calibrate_prompt_title"), Loc.Get("browser_webcam_calibrate_prompt_body")))
+                        Loc.Get("browser_webcam_calibrate_prompt_title"), Loc.Get("browser_webcam_calibrate_prompt_body"), icon: Dialogs.MessageIcon.Information))   // WPF MainWindow.DeeperTab.cs:276 OKCancel + Information
                     return;
 
                 bool started = await tracker.StartAsync();
@@ -374,6 +374,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// the host's own panel says why, so the prompt stays out of its way.</summary>
         internal static bool BrowserPromptShown(bool hasEngine, bool loaded) => hasEngine && !loaded;
 
+        /// <summary>WPF RefreshBrowserLoadingText: the selected radio, not only the mod's preference (the override can
+        /// show BambiCloud without selecting it); else the mod's site name, else HypnoTube.</summary>
+        internal string BrowserPromptSiteName() => RbBambiCloud.IsChecked == true
+            ? "BambiCloud"
+            : (App.Mods?.ActiveMod?.Manifest?.Browser?.SiteName ?? "HypnoTube");
+
+        /// <summary>"Click to connect to {site}" (WPF's literal is this key's English), bare like the other prompts and
+        /// re-read on a language change.</summary>
+        internal static Binding ConnectPromptBinding(string site) => new("[label_click_to_connect_to_0]")
+        {
+            Source = LocalizationManager.Instance,
+            Mode = BindingMode.OneWay,
+            Converter = new global::Avalonia.Data.Converters.FuncValueConverter<string?, string>(
+                v =>
+                {
+                    try { return IconText.Bare(string.Format(System.Globalization.CultureInfo.CurrentCulture, v ?? "{0}", site)); }
+                    catch (FormatException) { return IconText.Bare(v); }
+                }),
+        };
+
         internal void SyncBrowserPrompt()
         {
             bool popped = Shell?.IsBrowserPoppedOut == true;
@@ -381,11 +401,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             bool offline = CoreSettings.Current.OfflineMode;
             bool prompt = _browserCrashed || popped || fullscreen || offline || BrowserPromptShown(BrowserWebHost.HasEngine, BrowserWebHost.Source != null);
             BrowserLoadingText.IsVisible = prompt;
-            BrowserLoadingText.Bind(TextBlock.TextProperty, (Binding)new StrBareExtension(_browserCrashed
-                ? (_browserStartupFailed ? "label_browser_start_failed_retry" : "label_browser_crashed_restart") : offline
-                ? "label_browser_disabled_in_offline_mode" : fullscreen
-                ? "label_browser_in_fullscreen" : popped   // WPF MainWindow.Browser.cs:2737
-                ? "label_browser_popped_out_nclick_to_focus_window" : "label_click_to_load_browser").ProvideValue(null!));
+            // WPF RefreshBrowserLoadingText (MainWindow.xaml.cs:2813-2823), run from InitializeModSelector in the
+            // constructor and on every mod switch, so the XAML's "Click to load browser" never reaches a player:
+            // the resting prompt names the site the radios point at.
+            if (!_browserCrashed && !offline && !fullscreen && !popped)
+                BrowserLoadingText.Bind(TextBlock.TextProperty, ConnectPromptBinding(BrowserPromptSiteName()));
+            else
+                BrowserLoadingText.Bind(TextBlock.TextProperty, (Binding)new StrBareExtension(_browserCrashed
+                    ? (_browserStartupFailed ? "label_browser_start_failed_retry" : "label_browser_crashed_restart") : offline
+                    ? "label_browser_disabled_in_offline_mode" : fullscreen
+                    ? "label_browser_in_fullscreen"   // WPF MainWindow.Browser.cs:2737
+                    : "label_browser_popped_out_nclick_to_focus_window").ProvideValue(null!));
             // A native web view draws over anything laid on it, so the prompt only shows with the host hidden.
             // The placeholder belongs to the card; the popped-out host stays visible in its window.
             var show = !_browserCrashed && (popped || fullscreen || !prompt);
@@ -407,18 +433,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private bool BrowserStatusLoading() => string.Equals(IconText.Bare(TxtBrowserStatus.Text).Trim(),
             IconText.BareLoc("label_loading").Trim(), StringComparison.OrdinalIgnoreCase);
 
-        private void SetBrowserFailure(string key)
+        internal static readonly global::Avalonia.Media.Color FailureRed = global::Avalonia.Media.Color.FromRgb(255, 107, 107), CrashRed = global::Avalonia.Media.Color.FromRgb(230, 80, 80);
+
+        private void SetBrowserFailure(string key, global::Avalonia.Media.Color? color = null)
         {
             TxtBrowserStatus.Bind(TextBlock.TextProperty, LocBinding(key));
-            TxtBrowserStatus.Foreground = new global::Avalonia.Media.SolidColorBrush(global::Avalonia.Media.Color.FromRgb(255, 107, 107));
+            TxtBrowserStatus.Foreground = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(color ?? FailureRed);
         }
 
         /// <summary>WPF BrowserLoadingText_Click: initially load the mod's default. Subsequent Reload uses the selected
-        /// site's home, behind the offline gate (WPF #867).</summary>
+        /// site's home, behind the offline gate (WPF #867). While the page lives in the pop-out or the fullscreen
+        /// window the prompt only names where it went: WPF's click lands in InitializeBrowserAsync, which returns at
+        /// once for a running browser (MainWindow.Browser.cs:280-290 and its _browserInitialized guard), and the
+        /// copy sends the player to the ⧉ button instead.</summary>
         internal void OnBrowserPromptClick()
         {
-            if (Shell?.IsBrowserPoppedOut == true || Shell?.BrowserTakeoverWindow != null) Shell.BtnPopOutBrowser_Click(this, new RoutedEventArgs());
-            else if (BrowserWebHost.Source == null) Shell?.LoadInitialBrowserHome();
+            if (Shell?.IsBrowserPoppedOut == true || Shell?.BrowserTakeoverWindow != null) return;
+            if (BrowserWebHost.Source == null) Shell?.LoadInitialBrowserHome();
             else Shell?.BtnReloadBrowser_Click(this, new RoutedEventArgs());
         }
 

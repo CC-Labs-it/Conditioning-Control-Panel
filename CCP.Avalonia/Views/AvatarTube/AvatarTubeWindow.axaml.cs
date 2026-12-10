@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
@@ -226,8 +227,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             // WPF previews Escape on the tube before a focused control can handle it.
             AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
 
-            // Handlers the WPF XAML wired inline. Every one either only touches this view or is a
-            // stub below; none reaches a service.
+            // Handlers the WPF XAML wired inline; the ones that reach the companion live at the end of this file.
             _speechBubble.PointerEntered += (_, _) => _isMouseOverSpeechBubble = true;
             _speechBubble.PointerExited += (_, _) => _isMouseOverSpeechBubble = false;
             this.FindControl<Button>("BtnCloseChatHistory")!.Click += (_, _) => HideChatHistory();
@@ -239,7 +239,14 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             if (showLog != null) showLog.Click += (_, _) => ShowChatHistory();
             else Log.Warning("AvatarTubeWindow: MenuItemShowChatHistory not found; chat log unreachable from the menu");
             _btnSendChat.Click += (_, _) => _ = SendChatAsync();
-            _txtUserInput.KeyDown += (_, e) => { if (e.Key == Key.Enter) _ = SendChatAsync(); };
+            // WPF TxtUserInput_KeyDown (ChatInput.cs:728-739): Enter sends, Escape closes the box. The box is
+            // not an EscapeClaim surface (WPF marks none here), so the global panic listener still has the
+            // same press: closing the box never swallows a panic.
+            _txtUserInput.KeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Enter) { _ = SendChatAsync(); e.Handled = true; }
+                else if (e.Key == Key.Escape) { _inputPanel.IsVisible = false; e.Handled = true; }
+            };
             // WPF WireModerationCounter (AvatarTubeWindow.xaml.cs:374), cooldown half.
             if (CoreModerationLog.Counter is { } counter)
             {
@@ -308,9 +315,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
             // WPF OnLoaded: CalculateScaleFactor, then UpdatePosition (attached) or
             // RestoreSavedPlacement (detached). Topmost follows the mode (ApplyModeChrome).
-            _makeRoom.Rearm();
-            FitToScreen();
-            UpdatePosition();
+            OnWindowingOpened();
             RestoreSavedPlacement();
             // Fallback when ScalingChanged never comes (or never agrees): restore once anyway.
             DispatcherTimer.RunOnce(() => { if (IsVisible) RestoreSavedPlacement(force: true); }, TimeSpan.FromSeconds(1));
@@ -436,6 +441,36 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             try { Show(); } catch (Exception ex) { Log.Debug("AvatarTube ShowSafe failed: {Error}", ex.Message); }
         });
 
+        /// <summary>Seam: the process owning the foreground window (0 = none or unknown). Windows reads user32;
+        /// X11 reads _NET_WM_PID of the active window; a native Wayland session cannot say and answers 0.</summary>
+        internal static Func<TopLevel, uint> ForegroundProcessId = static tube => Platform.X11Overlay.BackendOf(tube.TryGetPlatformHandle()) switch
+        {
+            Platform.OverlayBackend.Win32 => Platform.Win32Windows.ForegroundProcessId(),
+            Platform.OverlayBackend.X11 => Platform.X11ActiveWindow.ReadForegroundPid(),
+            _ => 0u,   // headless, Wayland-native: unknown, so the show goes ahead
+        };
+
+        /// <summary>WPF ShowTube (Windowing.cs:1442-1488), the shell's "show her" path: while a game host owns
+        /// the screen an attached tube is pushed back to main's level instead; a deliberate show clears the
+        /// fullscreen-hidden flag; and an attached tube only comes up while this app holds the foreground,
+        /// so it never stands alone over another program. A detached tube always shows.</summary>
+        public void ShowTube() => RunOnAvatar(() =>
+        {
+            try
+            {
+                if (SuppressSelfRaiseForGameHost) { SinkToMainZOrder(); return; }
+                _hiddenForFullscreen = false;
+                if (_isAttached && _parentWindow != null)
+                {
+                    var foreground = ForegroundProcessId(this);
+                    if (foreground != 0 && foreground != (uint)Environment.ProcessId) return;
+                }
+                Show();
+                if (_parentWindow is { IsVisible: true } p && p.WindowState != WindowState.Minimized) UpdatePosition();
+            }
+            catch (Exception ex) { Log.Warning("Error showing tube: {Error}", ex.Message); }
+        });
+
         public void CloseSafe() => RunOnAvatar(() =>
         {
             try { Close(); } catch (Exception ex) { Log.Debug("AvatarTube CloseSafe failed: {Error}", ex.Message); }
@@ -457,6 +492,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             CancelTriggerAnimation();   // the log owns the bubble: no typing tick may write into it
             _cancelSpeechDelay();   // WPF ChatInput.cs:475 _speechDelayTimer.Stop (the queue stays)
             _cancelSpeechDelay = NoSpeechDelay;
+            // WPF ChatInput.cs:476-477: the log ends the thinking dots and the wait for the reply.
+            StopThinkingAnimation();
+            _isWaitingForAi = false;
             _isGiggling = false;
 
             _isShowingChatHistory = true;
@@ -585,8 +623,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// Next pose that actually loaded. WPF walked the four slots blindly and let a null Source
         /// blank the avatar for a beat; skipping the holes keeps a set that ships two PNGs cycling
         /// between those two instead of flickering to empty every other tick.
-        /// <para>ponytail: WPF's PoseTimer_Tick also picks a TALKING pose while a bubble is up.
-        /// That lives in Avatar.cs with the pose-to-mouth mapping and did not port.</para>
+        /// <para>WPF's PoseTimer_Tick (Avatar.cs:1472-1491) only cycles to the next pose, and never in portrait mode;
+        /// it picks no talking pose.</para>
         /// </summary>
         private CancellationTokenSource? _poseFade;
 
@@ -645,6 +683,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// caption (UpdateTitleDisplay) upper-cases the companion branch of this.</summary>
         internal static string AvatarSetTitle(int setNumber)
         {
+            if (NeutralTubeTitle() is { } neutral) return neutral;   // WPF Avatar.cs:953
             if (CoreMods.ActiveModPackage?.Manifest.CustomAvatarSets?.FirstOrDefault(c => c.SetNumber == setNumber) is { } custom
                 && !string.IsNullOrWhiteSpace(custom.Label)) // WPF Avatar.cs:938 falls through
                 return CoreMods.MakeModAware(custom.Label);
@@ -832,24 +871,49 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 // A small random lean, so it reads as something that was PUT there.
                 if (card.RenderTransform is RotateTransform rot) rot.Angle = _random.Next(2) == 0 ? -3 : 3;
 
-                // ponytail: WPF ran a 260ms cubic-ease opacity Storyboard here. Avalonia's twin is a
-                // Transitions entry, which would also animate the hide below; the note is set
-                // straight to full instead, which is the same end state without a second code path.
-                card.Opacity = 1;
+                // WPF (AvatarTubeWindow.xaml.cs:849-855): from clear, 260 ms on a cubic ease-out.
+                _possessionNoteGen++;
+                card.Transitions = null;
+                card.Opacity = 0;
                 card.IsVisible = true;
+                card.Transitions = NoteFade(PossessionNoteInMs, new CubicEaseOut());
+                card.Opacity = 1;
             }
             catch (Exception ex) { Log.Debug("AvatarTube ShowPossessionNote failed: {Error}", ex.Message); }
         });
 
-        /// <summary>Take the note down. Safe when there never was one, and safe to call twice.</summary>
-        public void HidePossessionNote() => RunOnAvatar(() =>
+        /// <summary>WPF's possession note fades (AvatarTubeWindow.xaml.cs:851, :868).</summary>
+        internal const int PossessionNoteInMs = 260, PossessionNoteOutMs = 200;
+        private int _possessionNoteGen;
+
+        private static Transitions NoteFade(int ms, Easing ease) => new()
+        {
+            new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(ms), Easing = ease },
+        };
+
+        /// <summary>Take the note down. Safe when there never was one, and safe to call twice.
+        /// <paramref name="immediate"/>: the panic restore (Warden.Stop) takes it down at once, stricter than WPF's
+        /// fade, so panic never leaves anything of the possession on screen.</summary>
+        public void HidePossessionNote(bool immediate = false) => RunOnAvatar(() =>
         {
             try
             {
                 var card = _possessionNoteCard;
                 if (card == null || !card.IsVisible) return;
+                int gen = ++_possessionNoteGen;
+                void Collapse()
+                {
+                    if (gen != _possessionNoteGen) return;
+                    card.Transitions = null;
+                    card.Opacity = 0;
+                    card.IsVisible = false;
+                }
+                if (immediate) { Collapse(); return; }
+                // WPF (AvatarTubeWindow.xaml.cs:868-883): from where it is to clear over 200 ms on a cubic ease-in,
+                // then collapsed. A show inside the fade wins (the generation moved on).
+                card.Transitions = NoteFade(PossessionNoteOutMs, new CubicEaseIn());
                 card.Opacity = 0;
-                card.IsVisible = false;
+                DispatcherTimer.RunOnce(Collapse, TimeSpan.FromMilliseconds(PossessionNoteOutMs));
             }
             catch (Exception ex) { Log.Debug("AvatarTube HidePossessionNote failed: {Error}", ex.Message); }
         });
@@ -999,7 +1063,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             {
                 if (CoreModArt.HasOverride("tube.png") || CoreModArt.HasOverride("tube2.png")) return false;
                 if (CoreSettings.Current.TubeMidnightGlass != true) return false;
-                return global::ConditioningControlPanel.Services.Arcademy.ArcademyMetaStore.WalletOwnsOnDisk(
+                // WPF Windowing.cs:2053 WalletOwnsSku: an open Arcademy's live wallet before the saved file.
+                return global::ConditioningControlPanel.Avalonia.Views.Games.GameWindow.ArcademyWalletOwnsSku(
                     global::ConditioningControlPanel.Services.Arcademy.ArcademyEconomy.SkuTubeMidnight);
             }
             catch { return false; }
@@ -1026,10 +1091,10 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 if (MidnightGlassWanted())
                 {
                     var midnightName = useAlternative ? "tube2_midnight.png" : "tube_midnight.png";
-                    art = ModArt.TryLoad(midnightName);
+                    art = ModArt.TryLoad(midnightName, 780, downscaleOnly: true);
                     if (art != null) name = midnightName;
                 }
-                art ??= ModArt.TryLoad(name);
+                art ??= ModArt.TryLoad(name, 780, downscaleOnly: true);
                 if (art != null) _imgTubeFrame.Source = art;
                 Log.Information("Tube style changed to: {Style}", name);
                 ApplyTubeMotes(useAlternative, name.Contains("_midnight"));
@@ -1169,11 +1234,19 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// own tube the way it renames her everywhere else.
         /// <para>Set from code rather than bound because a persona name has no static loc key, so
         /// this re-runs on LanguageChanged - see <see cref="OnTubeLanguageChanged"/>.</para>
-        /// <para>ponytail: WPF's third branch captions from the emotive-portrait manifest's SKIN
-        /// title. Portrait mode needs the crossfade layer that did not port.</para>
+        /// <para>WPF's third branch, the emotive-portrait manifest's SKIN title, is the first line here
+        /// (UpdatePortraitTitle in AvatarTubeWindow.Portrait.cs, with the portrait crossfade).</para>
         /// </summary>
         private void UpdateTitleDisplay()
         {
+            // WPF Avatar.cs:544-551: CCP Default wears the house animated avatar under its own neutral
+            // companion name, upper-cased, never a legacy level title, and shows no level.
+            if (NeutralTubeTitle() is { } neutral)
+            {
+                _txtAvatarTitle.Text = neutral.ToUpperInvariant();
+                _txtAvatarLevel.IsVisible = false;
+                return;
+            }
             if (IsPortraitMode && _portrait != null) { UpdatePortraitTitle(); return; }
             var companionId = CompanionForAvatarSet(_currentAvatarSet);
             if (companionId.HasValue)
@@ -1339,7 +1412,10 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             ClearStaleSpeechLatch();   // WPF Speech.cs:1612-1614: the one beat still running once she is wedged
             if (!IsSpeechReady()) return;
             if (!ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced() && TrySpeakOwnVoiceLine()) return;
-            Platform.BarkHead.Engine?.DispatchIdle();
+            // WPF Speech.cs:1660-1661: with no bark engine the preset phrases are the fallback (the same
+            // mod-aware pool the double-click and no-AI replies use, so CCP Default never borrows Bambi lines).
+            if (Platform.BarkHead.Engine is { } engine) engine.DispatchIdle();
+            else Giggle(RandomBambiPhrase(), unprompted: true);
         }
 
         private string? _lastOwnVoiceLine;
@@ -1365,7 +1441,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         }
 
         /// <summary>WPF ClearStaleSpeechLatch (Speech.cs:3070): drop a latch nothing can lower any more.
-        /// This head has no lead-in timer.</summary>
+        /// A pending spoken-line lead-in holds the latch, as WPF's _speechLeadInTimer does.</summary>
+        private bool _speechLeadInPending;
         private void ClearStaleSpeechLatch()
         {
             if (!ConditioningControlPanel.Services.Companion.SpeechLatchRule.IsLatchStale(
@@ -1373,7 +1450,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     bubbleVisible: _speechBubble.IsVisible,
                     waitingForAi: _isWaitingForAi,
                     queueEmpty: _speechQueue.Count == 0,
-                    leadInPending: false,
+                    leadInPending: _speechLeadInPending,
                     delayPending: _cancelSpeechDelay != NoSpeechDelay))
                 return;
             _isGiggling = false;
@@ -1516,28 +1593,35 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     // Publish this line BEFORE cutting the last: the cut fires the old clip's onSpoken on the
                     // thread pool, and a voice waiter woken by it must already see this line in the air.
                     bool heldIdle = !MayVoice(unprompted);
-                    if (!trigger) PlayPortraitLine(emotionLineId ?? (phraseAudioPath == null ? null : System.IO.Path.GetFileNameWithoutExtension(phraseAudioPath)), phraseAudioPath, text, mood, heldIdle);
+                    // WPF ShowGiggle PlayEmotionForLine (Speech.cs:501-505): emote set first, else the portrait.
+                    if (!trigger) PlayEmotionForLine(emotionLineId ?? (phraseAudioPath == null ? null : System.IO.Path.GetFileNameWithoutExtension(phraseAudioPath)), phraseAudioPath, text, mood, heldIdle);
                     SpokenAudioDone = clipDone.Task;
                     _stopSpoken();   // WPF ShowGiggle StopSpokenAudio (Speech.cs:474): every new line cuts the last
                     _stopSpoken = static () => { };
 
-                    if (preset && !trigger && IsPortraitMode)
+                    // WPF Speech.cs:114,646-661: a non-AI line waits EmoteAudioLeadInSeconds(0.6): the flat 0.6 s
+                    // so a pose leads, 0 for a talking emote line (voice first), the clip's hold + 250 ms for a
+                    // giggle or a held line in emote mode. A zero lead-in speaks at once.
+                    double leadIn = preset && !trigger ? EmoteAudioLeadInSeconds(0.6) : 0;
+                    if (leadIn > 0)
                     {
-                        // WPF Speech.cs:114,646-661: the expression leads the bubble and voice by 0.6 s.
                         _isGiggling = true;
                         spokenHandled = true;
                         _clipPlaying = Task.CompletedTask;   // WPF _isSpeakingAudio stays false until the clip plays
                         var generation = _triggerAnimationGeneration;
-                        var stop = SpeechDelayScheduler(TimeSpan.FromSeconds(0.6), () =>
+                        _speechLeadInPending = true;   // WPF _speechLeadInTimer != null (ClearStaleSpeechLatch)
+                        Action stop = static () => { };
+                        _cancelTriggerAnimation = () => { _speechLeadInPending = false; stop(); spoken(); };   // superseded or panicked: never speaks
+                        stop = SpeechDelayScheduler(TimeSpan.FromSeconds(leadIn), () =>
                         {
                             if (generation != _triggerAnimationGeneration) return;
+                            _speechLeadInPending = false;
                             _cancelTriggerAnimation = static () => { };
                             var handled = false;
                             try { handled = Speak(); }
                             catch (Exception ex) { Log.Warning(ex, "AvatarTube preset lead-in failed"); }
                             finally { if (!handled) spoken(); }
                         });
-                        _cancelTriggerAnimation = () => { stop(); spoken(); };   // superseded or panicked: never speaks
                         return;
                     }
                     spokenHandled = Speak();
@@ -1568,7 +1652,6 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                         else PlaySpeechAudio(playSound, phraseAudioPath, barkVoice, spoken, fallbackCue: preset && !trigger, soundCaller: soundCaller);
                         handled = true;
                         _clipPlaying = clipDone.Task;   // a silent or cue-only line has already completed it
-                        StartSpeakingMotion();
                     }
 
                     SyncAskButtonsFor(text);
@@ -1576,8 +1659,10 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     // (Speech.cs:373) even when canned. Triggers type after their lead-in.
                     if (!trigger) TypeBubble(text, static () => true, slow: preset);
                     else RenderSpeechLinks(_txtSpeech, text);
-                    // WPF AdjustBubbleSize (Speech.cs:857-881): real DIPs now, 14 only for long replies.
-                    _txtSpeech.FontSize = text.Length > 250 ? 14 : 15;
+                    // WPF AdjustBubbleSize (Speech.cs:869-899): real DIPs now, 14 only for long replies (the
+                    // length without markdown link syntax), and the new line starts scrolled to the top.
+                    _txtSpeech.FontSize = SpeechFontSize(MarkdownLink.Replace(text, "$1"));
+                    _speechScroller.Offset = default;
                     if (!_isShowingChatHistory) _speechBubble.MaxWidth = SpeechBubbleMaxWidth;
                     ApplySpeechBubblePlacement();
                     _speechBubble.IsVisible = true;
@@ -1597,6 +1682,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
         private DispatcherTimer? _listeningDotsTimer;
 
+        /// <summary>WPF AdjustBubbleSize (Speech.cs:869-893): 15 DIP, 14 past 250 characters.</summary>
+        internal static double SpeechFontSize(string text) => text.Length > 250 ? 14 : 15;
+
         /// <summary>
         /// WPF ShowListeningBubble (Speech.cs:702): "she's listening" - the line plus dots animating
         /// "" -> "." -> ".." -> "..." every 400 ms, taking over any bubble, no voice. Muted: flagged
@@ -1607,12 +1695,13 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             RunOnAvatar(() =>
             {
                 if (_isPlayingUninterruptibleClip) return;
+                StopThinkingAnimation();   // WPF Speech.cs:736-738: the mic prompt replaces the thinking dots and the wait
                 ClearSpeechQueue();   // WPF Speech.cs:719-721: nothing queued talks over the open mic
                 _speechTimer?.Stop();
                 _isGiggling = false;
                 _isShowingAiBubble = false;
                 _isListeningBubble = true;
-                if (IsMuted) return;
+                if (IsMuted || !IsAvatarVisibleOnScreen) return;   // WPF Speech.cs:747
                 if (_isShowingChatHistory)
                 {
                     _isShowingChatHistory = false;
@@ -1622,7 +1711,11 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 _aiBadge.IsVisible = false;
                 _policyBadge.IsVisible = false;
                 var baseText = text ?? "";
+                ClearSpeechText();
                 _txtSpeech.Text = baseText;
+                // WPF Speech.cs:782 AdjustBubbleSize(baseText + "..."): the font for its length, scrolled to the top.
+                _txtSpeech.FontSize = SpeechFontSize(baseText + "...");
+                _speechScroller.Offset = default;
                 _speechBubble.MaxWidth = SpeechBubbleMaxWidth;
                 ApplySpeechBubblePlacement();
                 _speechBubble.IsVisible = true;
@@ -1652,7 +1745,11 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 _listeningDotsTimer = null;
                 if (!_isListeningBubble) return;
                 _isListeningBubble = false;
+                // WPF Speech.cs:825-827: CollapseSpeechBubble, then the gap starts and the next queued line follows.
                 _speechBubble.IsVisible = false;
+                _isMouseOverSpeechBubble = false;
+                _lastSpeechEndTime = SpeechNow;
+                ProcessNextSpeech();
             });
         }
 
@@ -1782,8 +1879,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         }
 
         /// <summary>
-        /// One of giggle5-8. Bambi Sleep suppresses the canned "hehehe" outright - it sounds cheap
-        /// next to that mod's real voiceline barks, so a clip-less bubble there stays silent.
+        /// One of giggle5-8. ModAudioPolicy.SuppressesGiggleSfx keeps it silent on Bambi Sleep (real voiceline
+        /// barks) and on the gender-neutral CCP Default (the giggle is feminine-coded), as WPF.
         ///
         /// <para>A MOD's override wins, else the shipped Resources/sounds copy. File.Exists means a
         /// miss is silence rather
@@ -1802,7 +1899,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
         private void PlayGiggleSound(float curvedVolume, string? soundCaller = null)
         {
-            if (CoreMods.ActiveModId.Contains("bambi", StringComparison.OrdinalIgnoreCase)) return;
+            // WPF PlayGiggleSound (Speech.cs:2451-2457) asks the shared policy: silent on CCP Default and every Bambi mod.
+            if (ConditioningControlPanel.Services.ModAudioPolicy.SuppressesGiggleSfx(CoreMods.ActiveModId)) return;
 
             var name = $"giggle{5 + _random.Next(4)}.mp3";
             var path = CoreModArt.OverridePath($"sounds/{name}")
@@ -1961,8 +2059,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         }
 
         // =========================================================================================
-        //  Stubs. Each one is a handler the WPF XAML wired inline whose body lives in a partial
-        //  this layer does not port, or reaches a service that is not in Core.
+        //  Handlers the WPF XAML wired inline whose WPF bodies live in other partials (AvatarClick,
+        //  ChatInput.cs:747 SendChatMessageAsync, Speech.cs:368), ported here.
         // =========================================================================================
 
         /// <summary>Left click bounces her and fires a reaction bark; right click opens the menu.</summary>
@@ -1983,10 +2081,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// <para>As WPF (ChatInput.cs:772), a send routes through the Core CompanionBrain (conversation
         /// history, memory) while UseCompanionBrain is on, its default, and takes the stateless call when
         /// it is off or the brain failed to build, with WPF's thinking bubble, double bounce and the asks
-        /// offer after a brain reply. The "user talked" signal feeds the memory chat counter (App.UserMessageSent).
-        /// ponytail: still missing - the companion-chat achievement listener on that signal
-        /// and the
-        /// enabled-phrases filter (App.CompanionPhrases).</para>
+        /// offer after a brain reply. The "user talked" signal (App.NotifyUserMessageSent) feeds the memory chat
+        /// counter and credits the companion-chat achievements (WPF GamificationBridge.cs:361-380); the tube's
+        /// own phrase picks go through the enabled-phrases filter (AwarenessReactionPhrases.Enabled).</para>
         /// </summary>
         internal async System.Threading.Tasks.Task SendChatAsync()
         {
@@ -2033,9 +2130,10 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 }
                 return;
             }
-            // No AI configured / not signed in: a preset phrase, no badge, nothing sent.
+            // No AI configured / not signed in: a preset phrase, no badge, nothing sent. WPF ChatInput.cs:858-859
+            // takes the PRESET path: queued, kept out of the chat log, giggle sound one line in five.
             AddToChatHistory(input, isUser: true);
-            GigglePriority(RandomBambiPhrase(), aiGenerated: false);
+            Giggle(RandomBambiPhrase());
         }
 
         /// <summary>WPF ShowModerationRefusalBubble (Speech.cs:368): the localized refusal with the POLICY badge.</summary>

@@ -28,8 +28,19 @@ public sealed class InboxNoticeCard : Window, IPassiveStartupSurface
         try { _open?.Close(); } catch (InvalidOperationException) { }
     }
 
-    private InboxNoticeCard()
+    /// <summary>--render-all (RenderProof): the week's post-code card (PostCodeDialog.Offer) for the first Prime feature, laid out
+    /// exactly as <see cref="Present"/> lays it, never shown by this constructor and running nothing when clicked.</summary>
+    internal InboxNoticeCard() : this(live: true)
     {
+        Compose(this, Loc.Get("conv_postcode_title"),
+            Loc.GetF("conv_postcode_body", Loc.Get(ConditioningControlPanel.Models.ExclusiveFeature.All[0].TitleLocKey)),
+            Loc.Get("conv_postcode_enter"), null, null, null);
+    }
+
+    // The live card: Present composes it. The flag only tells it from the render constructor.
+    private InboxNoticeCard(bool live)
+    {
+        _ = live;
         Title = "CC Labs";
         Width = 400;
         SizeToContent = SizeToContent.Height;
@@ -50,7 +61,20 @@ public sealed class InboxNoticeCard : Window, IPassiveStartupSurface
     public static InboxNoticeCard Present(Window? owner, string heading, string body, string? primary, Action? onPrimary,
         string? secondary = null, Action? onSecondary = null)
     {
-        var card = new InboxNoticeCard();
+        var card = new InboxNoticeCard(live: true);
+        Compose(card, heading, body, primary, onPrimary, secondary, onSecondary);
+        try { _open?.Close(); } catch (InvalidOperationException) { }
+        _open = card;
+        card.Closed += (_, _) => { if (ReferenceEquals(_open, card)) _open = null; };
+        try { if (owner is { IsVisible: true }) card.Show(owner); else card.Show(); }
+        catch (InvalidOperationException) { card.Show(); }
+        return card;
+    }
+
+    /// <summary>The card's face: heading, body, the optional primary action and the quiet choice.</summary>
+    private static void Compose(InboxNoticeCard card, string heading, string body, string? primary, Action? onPrimary,
+        string? secondary, Action? onSecondary)
+    {
         var stack = new StackPanel();
         stack.Children.Add(new TextBlock { Text = heading, Foreground = Brushes.White, FontSize = 17,
             FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
@@ -84,12 +108,6 @@ public sealed class InboxNoticeCard : Window, IPassiveStartupSurface
         card.Content = new Border { Background = Brush.Parse("#FF151528"), CornerRadius = new CornerRadius(14),
             BorderThickness = new Thickness(1.5), [!Border.BorderBrushProperty] = new global::Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("PinkBrush"), Margin = new Thickness(12),
             Padding = new Thickness(22, 18, 22, 16), Child = stack };
-        try { _open?.Close(); } catch (InvalidOperationException) { }
-        _open = card;
-        card.Closed += (_, _) => { if (ReferenceEquals(_open, card)) _open = null; };
-        try { if (owner is { IsVisible: true }) card.Show(owner); else card.Show(); }
-        catch (InvalidOperationException) { card.Show(); }
-        return card;
     }
 
     private static void Run(Action? action)

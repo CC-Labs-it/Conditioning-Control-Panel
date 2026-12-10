@@ -74,14 +74,21 @@ public partial class ChasterTabView
         if (on) { BurstAt(SwitchPill, CostColour, 30); Shockwave(SwitchPill, CostColour); }
     }
 
-    /// <summary>WPF MotionFx.StaggerIn on the one card: the arrival fade.</summary>
+    /// <summary>WPF MotionFx.StaggerIn on the one card (MotionFx.cs:187-223): a 220 ms fade AND a 10 px rise over
+    /// 260 ms. The slide is attached there because Fx.cs:99-107 gives ConsentCard a scale + translate group at load,
+    /// which StaggerIn's EnsureTranslate finds.</summary>
     private void FxConsentShown()
     {
         FinishArrival();
         if (!Env.AllowTransitions) return;
         ConsentCard.Opacity = 0;
-        _arrivalCards.Add((ConsentCard, new TranslateTransform(), 0));   // fade only: the slide is never attached
+        var slide = new TranslateTransform { Y = 10 };
+        if (ConsentCard.RenderTransform is TransformGroup group) group.Children.Add(slide);
+        else if (ConsentCard.RenderTransform is Transform existing) ConsentCard.RenderTransform = new TransformGroup { Children = { existing, slide } };
+        else ConsentCard.RenderTransform = slide;
+        _arrivalCards.Add((ConsentCard, slide, 0));
         _arrivalRiseMs = ConditioningControlPanel.Services.Safety.GentleVisuals.RiseMs(220);
+        _arrivalSlideMs = ConditioningControlPanel.Services.Safety.GentleVisuals.RiseMs(260);
         _arrivalStart = ArrivalTime.GetTimestamp();
         _arrivalBeat ??= new BeatLoop(this, _ => StepArrival());
         _arrivalBeat.Start();
@@ -91,8 +98,8 @@ public partial class ChasterTabView
 
     private void BurstAt(Control anchor, Color colour, int count)
     {
-        // BurstLayer.Burst holds the feedback-particle gate itself.
-        if (!anchor.IsEffectivelyVisible || anchor.Bounds.Width <= 0 || anchor.Bounds.Height <= 0) return;
+        // BurstLayer.Burst holds AllowFeedbackParticles; WPF BurstAt (MotionFx.AllowParticles) also stands down under PanelQuiet.
+        if (Env.PanelQuiet || !anchor.IsEffectivelyVisible || anchor.Bounds.Width <= 0 || anchor.Bounds.Height <= 0) return;
         if (anchor.TranslatePoint(new Point(anchor.Bounds.Width / 2, anchor.Bounds.Height / 2), BurstHost) is not { } centre) return;
         // The small canvas moves to the anchor: a burst's travel and dot size scale with its canvas.
         Canvas.SetLeft(BurstLayer, centre.X - BurstLayer.Width / 2);

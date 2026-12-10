@@ -34,12 +34,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             // InitializeComponent, not AvaloniaXamlLoader.Load: only the generated one assigns the
             // x:Name fields, and everything below reads them.
             InitializeComponent();
-            SuperBoxMain.Body = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Deck();   // the gold box's own rows (WPF SuperRows)
+            // The gold box's own rows (WPF SuperRows), then the Deck's looks: the card frame and the word behind the
+            // card sit INSIDE DeckRows (WPF FlashFeatureControl.xaml:474-516), so they fold, dim and lock with them
+            // (SuperRows.Apply(DeckRows, FlickerDeck), FlashFeatureControl.Deck.cs:40).
+            var deckRows = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Deck();
+            deckRows.Children.Add(new global::ConditioningControlPanel.Avalonia.Views.Controls.LookRow { Slot = "card" });
+            deckRows.Children.Add(new global::ConditioningControlPanel.Avalonia.Views.Controls.LookRow { Slot = "behind" });
+            SuperBoxMain.Body = deckRows;
 
             ChkEnable.IsCheckedChanged += ChkEnable_Changed;
-            BtnTestFlash.Click += (_, _) => Overlays.FlashOverlay.TriggerOnce(this);
-            // No click-through overlays on this platform (headless, native Wayland): nothing to test.
-            BtnTestFlash.IsEnabled = Platform.X11Overlay.IsAvailable;
             SliderFrequency.ValueChanged += SliderFrequency_Changed;
             SliderImages.ValueChanged += SliderImages_Changed;
             ChkRandomImages.IsCheckedChanged += ChkRandomImages_Changed;
@@ -85,7 +88,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
 
             LoadFromSettings();
 
-            Helpers.ModArt.BindFeaturePlates(this, "features/flash.png", HeroArt, SideArt);
+            // WPF 7.4.5: the side card hosts the Live Preview; its mod art brush is parked (Tag), never shown,
+            // so only the hero plate is painted here.
+            Helpers.ModArt.BindFeaturePlates(this, "features/flash.png", HeroArt, null);
         }
 
         // ---- settings instance tracking (WPF: SettingsHook + ISettingsRebindable) --------------
@@ -232,7 +237,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             Background = new SolidColorBrush(Color.FromArgb(0xD9, 0x1A, 0x1A, 0x2E)),
             BorderBrush = V2Brush, BorderThickness = new Thickness(1), IsHitTestVisible = false,
             VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
-            Child = new TextBlock { Text = ConditioningControlPanel.Localization.Loc.Get("badge_v2"), Foreground = V2Brush, FontSize = compact ? 7 : 9, FontWeight = FontWeight.Bold },
+            Child = new TextBlock { Text = ConditioningControlPanel.Localization.Loc.Get("badge_extra"), Foreground = V2Brush, FontSize = compact ? 7 : 9, FontWeight = FontWeight.Bold },
         };
 
         private void CmbMotion_Changed(object? sender, SelectionChangedEventArgs e)

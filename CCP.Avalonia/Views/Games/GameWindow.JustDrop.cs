@@ -198,7 +198,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             bar.Children.Add(toggle);
             bar.Children.Add(new TextBlock
             {
-                Text = Loc.Get("jd_door_title"), Margin = new Thickness(12, 0, 8, 0),
+                Text = WindowTitleFor(Spec), Margin = new Thickness(12, 0, 8, 0),   // WPF ChaosWebViewHost.cs:641 _opts.WindowTitle
                 VerticalAlignment = VerticalAlignment.Center, FontSize = 12,
                 FontWeight = FontWeight.SemiBold, Foreground = this.TryFindResource("PinkBrush", out var pink) ? pink as IBrush : Brushes.HotPink
             });
@@ -327,7 +327,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (_closing) return;
-                    Post(JustDropBridge.Envelope("haptics-changed",
+                    PostNow(JustDropBridge.Envelope("haptics-changed",
                         new { haptics = connected && JustDropHapticDirector.Ready }));
                 });
             };
@@ -362,7 +362,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     if (JustDropAssets != assets) return;
                     var kind = ask.Video ? "video" : "image";
                     var urls = t.IsFaulted ? new System.Collections.Generic.List<string>() : t.Result;
-                    Post(JustDropBridge.Envelope("assets", new { kind, items = urls.Select(url => new { url, kind }).ToArray() }));
+                    PostNow(JustDropBridge.Envelope("assets", new { kind, items = urls.Select(url => new { url, kind }).ToArray() }));
                 }, System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext());
         }
 
@@ -417,7 +417,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                         if (_closing || JustDropAssets != assets) return;
                         var (images, videos) = t.IsFaulted ? (0, 0) : t.Result;
                         var s = CoreSettings.Service?.Current;
-                        Post(JustDropBridge.Caps(JustDropHapticDirector.Ready, CoreHaptics.Service?.IsConnected == true,
+                        PostNow(JustDropBridge.Caps(JustDropHapticDirector.Ready, CoreHaptics.Service?.IsConnected == true,
                             images, videos,
                             JustDropBridge.EffectiveMediaSource(s?.MediaSource, s?.HasRemoteMediaConsent ?? false)));
                     }, System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext());

@@ -72,7 +72,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             BtnOpenSpiralFolder.Click += BtnOpenSpiralFolder_Click;
             BtnRefreshSpirals.Click += (_, _) => RefreshLibrary();
 
-            Helpers.ModArt.BindFeaturePlates(this, "features/spiral_overlay.png", HeroArt, SideArt);
+            Helpers.ModArt.BindFeaturePlates(this, "features/spiral_overlay.png", HeroArt, SideArtPlate); // 7.4.5: the side card shows the live preview; the art is parked
             LoadFromSettings();
             RefreshLibrary();
         }
@@ -484,7 +484,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             RefreshLibrary();
             Overlays.SpiralOverlay.Refresh(this);
             if (TopLevel.GetTopLevel(this) is Window owner)
-                await Dialogs.MessageDialog.ShowAsync(owner, "Spiral Selected", Loc.GetF("msg_selected_0", Path.GetFileName(file)));
+                await Dialogs.MessageDialog.ShowAsync(owner, "Spiral Selected", Loc.GetF("msg_selected_0", Path.GetFileName(file)), Dialogs.MessageIcon.Information);
         }
 
         private async void BtnSelectGif_Click(object? sender, RoutedEventArgs e)

@@ -149,12 +149,14 @@ public sealed class ShellSettingsWiringTests
     public Task HelpRowsStartTheirTourAndPanicRestoresTheBrowser() => Run(async (shell, _) =>
     {
         var browser = shell.Named<SettingsTabView>("SettingsTab")!.BrowserContainer;
-        foreach (var name in new[] { "GettingStarted", "Settings", "Presets", "Progression", "Achievements", "Companion", "Patreon", "Avatar", "FullTour" })
+        foreach (var name in new[] { "GettingStarted", "Settings", "Presets", "Progression", "Achievements", "Companion", "Patreon", "Avatar" })
         {
             Click(shell.Named<Button>("BtnMainHelp")!);
             Assert.True(shell.Named<Control>("MainTutorialOverlay")!.IsVisible);
             Assert.False(browser.IsVisible);
-            Click(shell.Named<Button>(name == "FullTour" ? "BtnStartTutorial" : "BtnTutorial" + name)!);
+            // WPF 7.4.5's footer is "Got it" alone: no door to the full tour on either head.
+            Assert.False(shell.Named<Button>("BtnStartTutorial")!.IsVisible);
+            Click(shell.Named<Button>("BtnTutorial" + name)!);
             Assert.True(CoreTutorial.IsActive);
             Assert.Equal(name, CoreTutorial.CurrentTourName);
             Assert.False(shell.Named<Control>("MainTutorialOverlay")!.IsVisible);
@@ -317,6 +319,27 @@ public sealed class ShellSettingsWiringTests
             ContentPackStore.Current = oldStore;
             Directory.Delete(root, true);
         }
+    });
+
+    /// <summary>Lane z31 (WPF MainWindow.UiUpdates.cs:2126-2135): a drive root is refused with WPF's own words on
+    /// Windows; the "your system's own / home folder" wording is the Linux reading, as the Takeover wallpaper picker.</summary>
+    [Fact]
+    public Task APersonalFolderIsRefusedInWpfWordsOnWindows() => Run(async (shell, service) =>
+    {
+        Assert.Equal("That folder is one of Windows' own - your Desktop, Documents, Pictures, " +
+            "Downloads, your user folder or a whole drive." + Environment.NewLine + Environment.NewLine +
+            "The app both reads and writes here, so pick or make a folder that holds nothing but your assets.",
+            MainShellWindow.AssetsFolderRefusal(windows: true));
+        var before = service.Current.CustomAssetsPath;
+        var drive = Path.GetPathRoot(Path.GetTempPath())!;
+        var apply = MainShellWindow.ApplyAssetsFolder(shell, drive, drive, drive);
+        var refusal = await Dialog<MessageDialog>(shell);
+        Assert.Equal("Pick a folder of your own", refusal.Title);
+        Assert.Equal(MainShellWindow.AssetsFolderRefusal(OperatingSystem.IsWindows()),
+            refusal.FindControl<TextBlock>("TxtMessage")!.Text);
+        refusal.Close();
+        Assert.Null(await apply);
+        Assert.Equal(before, service.Current.CustomAssetsPath);
     });
 
     private static void WritePack(string root, string id)

@@ -492,8 +492,8 @@ public sealed class LobbyPageTests
         var premium = CoreEntitlement.HasPremiumProvider;
         var free = CoreEntitlement.IsFreeTodayProvider;
         var refusal = CoreEntitlement.ShowDeniedHandler;
-        var launch = PlayTabView.LaunchGame;
-        var launched = new System.Collections.Generic.List<string>();
+        var host = AvailableSubjectsTabView.HostGoonTable;
+        var hosted = 0;
         var denied = new System.Collections.Generic.List<ConditioningControlPanel.Services.TierVerdict>();
         var shell = new MainShellWindow();
         shell.Show();
@@ -504,7 +504,7 @@ public sealed class LobbyPageTests
             CoreEntitlement.HasPremiumProvider = () => false;
             CoreEntitlement.IsFreeTodayProvider = _ => true;
             CoreEntitlement.ShowDeniedHandler = v => denied.Add(v);
-            PlayTabView.LaunchGame = launched.Add;
+            AvailableSubjectsTabView.HostGoonTable = () => hosted++;
             shell.ShowTab("availablesubjects");
             var pill = Named<Button>(page, button);
             Assert.True(pill.IsEnabled);
@@ -513,7 +513,7 @@ public sealed class LobbyPageTests
             Dispatcher.UIThread.RunJobs();
             Assert.Contains(shell.OwnedWindows, w => w is LoginDialog);
             Assert.Empty(denied);
-            Assert.Empty(launched);
+            Assert.Equal(0, hosted);
             foreach (var child in shell.OwnedWindows.ToArray()) child.Close();
 
             page.ReadGates = () => LobbyGates.From(true, false, false);
@@ -521,15 +521,15 @@ public sealed class LobbyPageTests
             var verdict = Assert.Single(denied);
             Assert.Equal(Loc.Get("lobby_game_goon"), verdict.Feature);
             Assert.Equal(ConditioningControlPanel.Models.PatreonTier.Level1, verdict.Required);
-            Assert.Empty(launched);
+            Assert.Equal(0, hosted);
 
             page.ReadGates = () => LobbyGates.From(true, true, true);
             CoreEntitlement.HasPremiumProvider = () => true;
             pill.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Single(denied);
-            Assert.Equal("goon", Assert.Single(launched));
+            Assert.Equal(1, hosted);
 
-            PlayTabView.LaunchGame = _ => throw new InvalidOperationException("host launch failed");
+            AvailableSubjectsTabView.HostGoonTable = () => throw new InvalidOperationException("host launch failed");
             pill.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
         finally
@@ -539,7 +539,7 @@ public sealed class LobbyPageTests
             CoreEntitlement.HasPremiumProvider = premium;
             CoreEntitlement.IsFreeTodayProvider = free;
             CoreEntitlement.ShowDeniedHandler = refusal;
-            PlayTabView.LaunchGame = launch;
+            AvailableSubjectsTabView.HostGoonTable = host;
         }
     }));
 

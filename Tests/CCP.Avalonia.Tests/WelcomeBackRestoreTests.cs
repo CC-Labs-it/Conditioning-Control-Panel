@@ -69,6 +69,7 @@ public sealed class WelcomeBackRestoreTests
                     .SetupWithoutStarting();
             CoreSecrets.RetrieveProvider = _ => null;
             CoreSecrets.StoreProvider = (_, _) => { };
+            CloudSettingsBackup.OnWindows = () => false; // the backup's drive path cannot open on Linux: this machine's stays
             var service = new SettingsService();
             CoreSettings.ServiceProvider = () => service;
             var current = service.Current;
@@ -125,10 +126,48 @@ public sealed class WelcomeBackRestoreTests
         }
         finally
         {
+            CloudSettingsBackup.OnWindows = System.OperatingSystem.IsWindows;
             WelcomeBackOffer.ResetForTests();
             (CoreSecrets.RetrieveProvider, CoreSecrets.StoreProvider, CoreSettings.ServiceProvider,
                 CoreAccount.UnifiedUserId, CoreReleaseContent.AppVersionProvider, CoreReleaseContent.PatchNotesProvider,
                 WelcomeBackOffer.NewBackup, WelcomeBackOffer.Choose, WelcomeBackOffer.Present, WelcomeBackOffer.Shell) = saved;
+            Directory.Delete(dir, true);
+        }
+    });
+
+    // WPF App.xaml.cs:5089-5094: the startup look waits five seconds after arming before it reads the backup.
+    [Fact]
+    public Task TheStartupLookWaitsFiveSecondsFirst() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var saved = (CoreSettings.ServiceProvider, CoreAccount.UnifiedUserId, WelcomeBackOffer.NewBackup,
+            WelcomeBackOffer.Choose, WelcomeBackOffer.Present, WelcomeBackOffer.Shell);
+        var dir = Directory.CreateTempSubdirectory("welcome-wait-").FullName;
+        try
+        {
+            var service = new SettingsService();
+            CoreSettings.ServiceProvider = () => service;
+            service.Current.UnifiedId = CoreAccount.UnifiedUserId = "welcome-wait";
+            WelcomeBackOffer.ResetForTests();
+            Assert.Equal(System.TimeSpan.FromSeconds(5), WelcomeBackOffer.StartupDelay);
+            var wait = new TaskCompletionSource();
+            var peeks = 0;
+            WelcomeBackOffer.StartupWait = () => wait.Task;
+            WelcomeBackOffer.NewBackup = () => { peeks++; return NoBackupClient(); };
+            var unarmed = WelcomeBackOffer.StartupLookAsync();
+            Assert.True(unarmed.IsCompleted);   // no fresh settings file: no look at all
+            WelcomeBackOffer.Arm(true, dir);
+            var look = WelcomeBackOffer.StartupLookAsync();
+            for (var i = 0; i < 5; i++) await Task.Yield();
+            Assert.Equal(0, peeks);
+            wait.SetResult();
+            await look;
+            Assert.Equal(1, peeks);
+        }
+        finally
+        {
+            WelcomeBackOffer.ResetForTests();
+            (CoreSettings.ServiceProvider, CoreAccount.UnifiedUserId, WelcomeBackOffer.NewBackup,
+                WelcomeBackOffer.Choose, WelcomeBackOffer.Present, WelcomeBackOffer.Shell) = saved;
             Directory.Delete(dir, true);
         }
     });
@@ -264,6 +303,52 @@ public sealed class WelcomeBackRestoreTests
             StartupLadder.ResetForTests();
             (CoreSettings.ServiceProvider, CoreSession.IsSessionRunningProvider,
                 WelcomeBackOffer.NewBackup, WelcomeBackOffer.Shell, CoreSecrets.RetrieveProvider, CoreSecrets.StoreProvider) = saved;
+            foreach (var item in inbox) StartupLadder.Inbox.Items.Add(item);
+        }
+    });
+
+    /// <summary>WPF App.xaml.cs:5585-5590: a welcome-back restore only repaints. With the engine running and Mind Wipe
+    /// plus its loop on in the backup, the restore takes the values and starts neither (lane z21).</summary>
+    [Fact]
+    public Task RestoreWithTheEngineRunningNeverStartsMindWipe() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var saved = (CoreSettings.ServiceProvider, CoreSession.IsSessionRunningProvider, CoreSession.IsEngineRunningProvider,
+            WelcomeBackOffer.Shell, CoreSecrets.RetrieveProvider, CoreSecrets.StoreProvider);
+        var mw = (CoreMindWipe.StartProvider, CoreMindWipe.StartLoopProvider, CoreMindWipe.IsRunningProvider, CoreMindWipe.IsLoopingProvider);
+        var inbox = StartupLadder.Inbox.Items.ToArray();
+        try
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            StartupLadder.ResetForTests();
+            var service = new SettingsService();
+            CoreSettings.ServiceProvider = () => service;
+            service.Current.UnifiedId = "welcome-test";
+            CoreSecrets.RetrieveProvider = _ => null;
+            CoreSecrets.StoreProvider = (_, _) => { };
+            CoreSession.IsSessionRunningProvider = () => false;
+            CoreSession.IsEngineRunningProvider = () => true;
+            WelcomeBackOffer.Shell = () => null;
+            var starts = 0;
+            CoreMindWipe.StartProvider = (_, _) => starts++;
+            CoreMindWipe.StartLoopProvider = _ => starts++;
+            CoreMindWipe.IsRunningProvider = () => false;
+            CoreMindWipe.IsLoopingProvider = () => false;
+            WelcomeBackOffer.ApplyRestore(new AppSettings { MindWipeEnabled = true, MindWipeLoop = true });
+            Assert.Empty(StartupLadder.Inbox.Items);
+            Assert.True(service.Current.MindWipeEnabled);
+            Assert.True(service.Current.MindWipeLoop);
+            Assert.Equal(0, starts);
+            return Task.CompletedTask;
+        }
+        finally
+        {
+            StartupLadder.ResetForTests();
+            (CoreSettings.ServiceProvider, CoreSession.IsSessionRunningProvider, CoreSession.IsEngineRunningProvider,
+                WelcomeBackOffer.Shell, CoreSecrets.RetrieveProvider, CoreSecrets.StoreProvider) = saved;
+            (CoreMindWipe.StartProvider, CoreMindWipe.StartLoopProvider, CoreMindWipe.IsRunningProvider, CoreMindWipe.IsLoopingProvider) = mw;
             foreach (var item in inbox) StartupLadder.Inbox.Items.Add(item);
         }
     });

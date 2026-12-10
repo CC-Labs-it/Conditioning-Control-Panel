@@ -16,6 +16,7 @@ public partial class EmiDeskWindow
     private readonly Random _rainRandom = new();
     private readonly List<Bitmap> _rainBitmaps = new();
     private readonly List<Image> _rainDrops = new();
+    private readonly List<double> _rainOffsets = new();
     private DispatcherTimer? _rainWatch;
     private DateTime _rainOpened;
     private bool _rainGlass, _rainGlassClick;
@@ -42,9 +43,7 @@ public partial class EmiDeskWindow
 
     private void RainTick(object? sender, EventArgs e)
     {
-        if (RainAskLive && (PresentationActive || CoreSession.IsSessionRunning || CoreEngine.Video?.IsPlaying == true ||
-            MainShellWindow.LockdownActive || IntakeHostWindow.IsAnyOpen() ||
-            ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced())) CancelRainOffer();
+        DropUnsafeRainOffer();
         if (!IsVisible) return;
         if (_rainGlass)
         {
@@ -53,13 +52,13 @@ public partial class EmiDeskWindow
             {
                 if (elapsed < 220) { int frame = (int)(elapsed / 55); if (frame != _rainGlitchFrame) { _rainGlitchFrame = frame; PaintRainGlitch(); } return; }
                 _glassCanvas.Children.Remove(_rainGlitch); _rainGlitch = null; _rainOpened = DateTime.UtcNow;
-                if (!_rainOfferSent) { _rainOfferSent = true; FireRainOffer(); }
+                if (!_rainOfferSent) { _rainOfferSent = true; OfferRainGlass(); }
                 return;
             }
-            if (elapsed >= 10000) { CloseRainGlass(); return; }
+            if (elapsed >= 10000) { CloseRainGlass(declined: true); return; }   // WPF Glass.cs:411-412 untouched expiry
             double height = _glassCanvas.Height;
             for (int i = 0; i < _rainDrops.Count; i++)
-                Canvas.SetTop(_rainDrops[i], ((i * 37 + elapsed * (0.035 + (i % 4) * 0.012)) % (height + 40)) - 20);
+                Canvas.SetTop(_rainDrops[i], ((_rainOffsets[i] + elapsed * (0.035 + (i % 4) * 0.012)) % (height + 40)) - 20);
         }
     }
 
@@ -67,7 +66,7 @@ public partial class EmiDeskWindow
     {
         if (!IsVisible || PresentationActive || InputLocked || Transiting || ChainLive || RingOpen ||
             !CoreSettings.Current.EmiDeskGlass || EmiLineEngine.BedtimeSet || EmiLineEngine.Instance.HoldActive ||
-            CoreEngine.Video?.IsPlaying == true || _rainGlass || _glassLive || RainAskLive) return false;
+            CoreEngine.Video?.IsPlaying == true || _rainGlass || _glassLive || AskLive) return false;
         try
         {
             var files = EmiGifRain.Images().OrderBy(_ => _rainRandom.Next()).Take(4);
@@ -89,6 +88,9 @@ public partial class EmiDeskWindow
                 Canvas.SetLeft(image, (i * 37) % Math.Max(1, width - size));
                 _glassCanvas.Children.Add(image);
                 _rainDrops.Add(image);
+                // WPF RainPainter: each drop starts at a random height, so the glass opens mid-shower
+                // instead of on a staircase of drops.
+                _rainOffsets.Add(_rainRandom.NextDouble() * (height + size));
             }
             _rainOfferSent = false;
             // Gentle visuals: no glitch flicker; the rain shows at once and the offer follows.
@@ -101,11 +103,11 @@ public partial class EmiDeskWindow
             _rainOpened = DateTime.UtcNow;
             _rainGlass = true;
             if (_rainWatch != null) _rainWatch.Interval = RainLiveBeat;
-            if (_rainGlitch == null) { _rainOfferSent = true; FireRainOffer(); }
+            if (_rainGlitch == null) { _rainOfferSent = true; OfferRainGlass(); }
             RainTick(null, EventArgs.Empty);
             return true;
         }
-        catch (Exception ex) { Log.Debug(ex, "[EmiDesk] rain channel failed"); CloseRainGlass(); return false; }
+        catch (Exception ex) { Log.Debug(ex, "[EmiDesk] rain channel failed"); CloseRainGlass(silent: true); return false; }
     }
 
     private void PaintRainGlitch()
@@ -128,12 +130,13 @@ public partial class EmiDeskWindow
         if (GlassClicked()) { handled = true; return; }
         if (!_rainGlass) return;
         handled = true;
-        CloseRainGlass();
+        CloseRainGlass(declined: false);   // WPF Glass.cs:113-118: close (face, wrong roll), then fire
         EmiOffers.FireRain(fromAsk: false, host: this);
-        MaybeLandWrong();
     }
 
-    private void CloseRainGlass()
+    // WPF has one CloseChannel for every channel, rain included (Glass.cs:440-491); the rain layer closes here
+    // and then shares the same exit tail.
+    private void CloseRainGlass(bool declined = false, bool silent = false)
     {
         bool wasLive = _rainGlass;
         _rainGlass = false;
@@ -142,18 +145,19 @@ public partial class EmiDeskWindow
         // Only rain's own drawing: the off-air / shop layer shares this canvas and closes through CloseGlass.
         if (wasLive) _glassCanvas.Children.Clear();
         _rainDrops.Clear();
+        _rainOffsets.Clear();
         foreach (var bitmap in _rainBitmaps) bitmap.Dispose();
         _rainBitmaps.Clear();
         if (!wasLive) return;
         // The one idle clock restarts after any channel (WPF EmiDeskWindow.Glass.cs:462-463).
         _glassActivity = DateTime.UtcNow;
         _glassIdle = NextGlassIdle();
+        if (!silent) AfterChannelExit("rain", declined);
     }
 
     private void TearDownRain()
     {
-        CloseRainGlass();
-        CancelRainOffer();
+        CloseRainGlass(silent: true);
         EmiGifRain.Stop();
     }
 }

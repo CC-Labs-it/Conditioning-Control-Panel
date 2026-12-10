@@ -79,6 +79,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         public void Duck(int strength)
         {
             if ((CoreSettings.Current?.MasterVolume ?? 100) == 0) return; // as WPF: nothing of ours will play
+            var caller = CoreAudio.CurrentDuckCaller;
             float amount;
             lock (_lock)
             {
@@ -94,6 +95,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 try { LayeredAudio.Instance?.ApplyDuck(amount); } catch { }
                 Enqueue(() => DuckSweep(rescan: false));
             }
+            // WPF AudioService.cs:976,1013: record every duck that really lowers other apps with its caller.
+            try { RecentSounds.Shared.Note("duck", caller, CoreEngine.IsRunning || CoreSession.IsSessionRunning, false, DateTime.Now); }
+            catch (Exception ex) { Log.Debug("[Audio] recent-sounds duck note failed: {E}", ex.Message); }
         }
 
         /// <summary>WPF RescanForNewSessions: skip, never queue behind, a sweep still in flight (#750-#753).</summary>
@@ -177,16 +181,19 @@ namespace ConditioningControlPanel.Avalonia.Platform
                         var name = _nameOf(s.Pid);
                         if (webView && name.Contains("webview2", StringComparison.OrdinalIgnoreCase)) continue;
                         var volume = s.GetVolume();
-                        if (rescan && volume <= 0.001f) continue;   // WPF: likely a session we ducked under a recycled PID
                         lock (_lock)
                         {
                             if (!_ducked) return 0;
                             // Never overwrite a surviving entry: it is the TRUE original (volumes ratcheted to 0 otherwise).
                             if (_originals.ContainsKey(s.Pid)) continue;
-                            // A parked restore still owes this app its TRUE original: that stays the original,
-                            // never the live (still ducked) level, or the journal and the unduck lose it.
-                            if (_pending.Remove(s.Pid, out var owed)) volume = owed;
-                            _originals[s.Pid] = volume;
+                            // WPF AudioService.cs:1575: a silent session is left alone on a rescan unless a restore is parked.
+                            if (rescan && volume <= 0.001f && _pending.Count == 0) continue;
+                            // WPF AudioService.cs:1071, :1586 (DuckRecoveryRule.ClaimOriginal): a parked restore still owes this
+                            // app its TRUE original, by the same PID or, for an app restarted under a new PID, the same name;
+                            // a silent session on a rescan without one is most likely our own old duck (skipSilent).
+                            var claimed = DuckRecoveryRule.ClaimOriginal(s.Pid, name, volume, _originals, _pending, _names, skipSilent: rescan);
+                            if (claimed == null) continue;
+                            volume = claimed.Value;
                             _names[s.Pid] = name;
                         }
                         toLower.Add((s, volume));

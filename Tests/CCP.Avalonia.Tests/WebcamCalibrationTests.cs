@@ -155,29 +155,38 @@ public sealed class WebcamCalibrationTests
         finally { source.Release.Set(); tracker.Stop(); }
     });
 
+    /// <summary>Audit c31 item 15: Verify's live cursor is the shared gaze cursor overlay held by WPF's
+    /// "calibration-verify" key (WebcamCalibrationWindow.xaml.cs:519, :556), spanning the virtual screen, and a
+    /// tracker stop (panic) that closes the window releases it (WPF :185).</summary>
     [Fact]
-    public void CursorTrail_FadesAndClearsOnFaceLossAndPanic() => WithTracker(start: true, (tracker, _) =>
+    public void Verify_HoldsTheSharedGazeCursor_AndATrackerStopReleasesIt() => WithTracker(start: true, (tracker, _) =>
     {
-        var win = OpenAndContinue();
-        Assert.True(Gaze(win, () => win.FindControl<Border>("VerifyPanel")!.IsVisible));
-        win.FindControl<Button>("BtnVerifyAccuracy")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        var trail = win.FindControl<ConditioningControlPanel.Avalonia.Controls.GazeCursorTrailControl>("VerifyTrail")!;
-        var queued = GazeHandlers(tracker)!;
-        queued(new global::Avalonia.Point(400, 300));
-        queued(new global::Avalonia.Point(500, 350));
-        Assert.Equal(2, trail.History.Count);
-        AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Dispatcher.UIThread.RunJobs();
-        var dir = Environment.GetEnvironmentVariable("CCP_WEBCAM_PROOF_DIR");
-        if (dir != null) { Directory.CreateDirectory(dir); using var frame = win.CaptureRenderedFrame(); frame!.Save(Path.Combine(dir, "VerifyTrail.png")); }
-        for (int i = 0; i < 6; i++) { Clock.Advance(100); Dispatcher.UIThread.RunJobs(); }
-        Assert.Equal(1, trail.History.Count); // moving segment expired, stationary endpoint stays live
-        var lost = (Action?)typeof(WebcamTracker).GetField("OnFaceLost", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(tracker);
-        lost!(); Assert.Equal(0, trail.History.Count);
-        Assert.False(win.FindControl<global::Avalonia.Controls.Shapes.Ellipse>("VerifyCursor")!.IsVisible);
-        queued(new global::Avalonia.Point(450, 330)); Assert.Equal(1, trail.History.Count);
-        tracker.Stop(); Dispatcher.UIThread.RunJobs();
-        Assert.Equal(0, trail.History.Count); Assert.Null(GazeHandlers(tracker));
-        queued(new global::Avalonia.Point(700, 700)); Assert.Equal(0, trail.History.Count);
+        var make = ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.MakeClickThrough;
+        ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.MakeClickThrough = _ => true;
+        try
+        {
+            var win = OpenAndContinue();
+            Assert.True(Gaze(win, () => win.FindControl<Border>("VerifyPanel")!.IsVisible));
+            Assert.Null(win.FindControl<Control>("VerifyCursor"));   // no in-window dot any more
+            win.FindControl<Button>("BtnVerifyAccuracy")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.IsShowing(
+                ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.VerifyKey));
+            var cursor = Assert.IsType<ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor>(
+                ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.Active);
+            Assert.Equal(ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.VirtualScreen(cursor), cursor.SpanPx);
+            GazeHandlers(tracker)!(new global::Avalonia.Point(400, 300));
+            Assert.True(cursor.HasGaze);
+            tracker.Stop(); Dispatcher.UIThread.RunJobs();
+            Assert.False(win.IsVisible);
+            Assert.False(ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.IsShowing(
+                ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.VerifyKey));
+            Assert.Null(ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.Active);
+        }
+        finally
+        {
+            ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.CloseActive();
+            ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.MakeClickThrough = make;
+        }
     });
 
     private sealed class BlankSource : IFrameSource
@@ -212,6 +221,10 @@ public sealed class WebcamCalibrationTests
         var oldCal = tracker.Calibration;
         var sentinel = new WebcamCalibrationData { Mode = "Sentinel" };
         WebcamCalibrationWindow.Time = Clock = new ManualClock();
+        // Verify and the bubble test hold the shared gaze cursor overlay (audit c31 item 15); headless has no
+        // click-through, so the overlay is allowed here and closed after each body.
+        var makeClickThrough = ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.MakeClickThrough;
+        ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.MakeClickThrough = _ => true;
         try
         {
             s.WebcamConsentGiven = true;
@@ -229,6 +242,8 @@ public sealed class WebcamCalibrationTests
         finally
         {
             WebcamCalibrationWindow.Time = TimeProvider.System;
+            ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.CloseActive();
+            ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.MakeClickThrough = makeClickThrough;
             tracker.Stop();
             Dispatcher.UIThread.RunJobs(); // close windows even when a body assertion throws
             WebcamCalibrationData.DeleteIfExists();
@@ -421,7 +436,8 @@ public sealed class WebcamCalibrationTests
         var win = OpenAndContinue();
         var verify = win.FindControl<Border>("VerifyPanel")!;
         Assert.True(Gaze(win, () => verify.IsVisible));
-        var cursor = win.FindControl<global::Avalonia.Controls.Shapes.Ellipse>("VerifyCursor")!;
+        bool Holding() => ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.IsShowing(
+            ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.VerifyKey);
         var status = win.FindControl<TextBlock>("TxtVerifyStatus")!;
         var gazeField = typeof(WebcamTracker).GetField("OnGazeMove", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
         Action<global::Avalonia.Point>? Gazes() => (Action<global::Avalonia.Point>?)gazeField.GetValue(tracker);
@@ -429,15 +445,12 @@ public sealed class WebcamCalibrationTests
         Assert.Null(Gazes());
         win.FindControl<Button>("BtnVerifyAccuracy")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal("Move your eyes around — the pink dot should track them. 15s left.", status.Text);
-        Gazes()!(new global::Avalonia.Point(400, 300));   // what the tracker raises for a projected gaze
-        Assert.True(cursor.IsVisible);
-        Assert.Equal(400 - cursor.Width / 2, Canvas.GetLeft(cursor));
-        Assert.Equal(300 - cursor.Height / 2, Canvas.GetTop(cursor));
+        Assert.True(Holding());   // WPF :519 App.GazeCursor.Show("calibration-verify")
 
         Clock.Advance(1000); Dispatcher.UIThread.RunJobs();
         Assert.Equal("Move your eyes around — the pink dot should track them. 14s left.", status.Text);
         for (int i = 0; i < 14; i++) { Clock.Advance(1000); Dispatcher.UIThread.RunJobs(); }
-        Assert.False(cursor.IsVisible);
+        Assert.False(Holding());
         Assert.Null(Gazes());
         Assert.Equal("Click Verify to preview accuracy with a live gaze cursor, or close when ready.", status.Text);
         win.FindControl<Button>("BtnVerifyDone")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -484,7 +497,8 @@ public sealed class WebcamCalibrationTests
             Assert.Equal((float)Math.Pow(0.5, 1.5), sound.Volume, 6); // WPF BubblePop, distinct from RingFull
         });
         Assert.False(bubble.IsVisible);
-        Assert.False(win.FindControl<global::Avalonia.Controls.Shapes.Ellipse>("VerifyCursor")!.IsVisible);
+        Assert.False(ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.IsShowing(
+            ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.BubbleTestKey));   // WPF :848
 
         win.FindControl<Button>("BtnVerifyBubbleTest")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         double tx = Canvas.GetLeft(bubble) + bubble.Width / 2;
@@ -525,7 +539,8 @@ public sealed class WebcamCalibrationTests
             Assert.True(tracker.Start(), tracker.LastError);
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(new[] { 0.08, 0.25, 0.55, 0.92, 1.0 }, seen.Select(x => x.P));
-            Assert.Equal("Opening camera…", seen[2].Text);
+            // WPF WebcamTrackingService.cs:855-889: engine 0.08, camera 0.25, models 0.55, capture 0.92.
+            Assert.Equal(new[] { "Preparing eye-tracking engine…", "Opening camera…", "Loading AI models…", "Starting capture…" }, seen.Take(4).Select(x => x.Text));
             Assert.Equal("Ready", seen[4].Text);
             var splash = Assert.IsType<WebcamLoadingSplash>(shownSplash);
             PumpUntilSplashGone(shell);
@@ -537,9 +552,50 @@ public sealed class WebcamCalibrationTests
             WebcamTracker.SourceFactory = () => new ClosedSource();
             Assert.False(tracker.Start());
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(tracker.LastError, shell.WebcamLoadingSplashForTests!.FindControl<TextBlock>("TxtStatus")!.Text);
+            // WPF MainWindow.LabTab.cs:646-648: no camera opened reads as CameraDenied, WPF's fixed line, not the tracker's text.
+            Assert.Equal(WebcamTrackingState.CameraDenied, tracker.State);
+            Assert.Equal("Camera access denied — enable it in Windows Settings ▸ Privacy ▸ Camera, then try again.",
+                shell.WebcamLoadingSplashForTests!.FindControl<TextBlock>("TxtStatus")!.Text);
         }
         finally { tracker.OnStartupProgress -= spy; shell.Close(); }
+    });
+
+    // WPF MainWindow.LabTab.cs:637-656, the three fixed lines; every other state leaves the splash up.
+    [Theory]
+    [InlineData(WebcamTrackingState.CameraInUse, true, "Camera unavailable — it may be in use by another app, or blocked by antivirus / Windows camera privacy.")]
+    [InlineData(WebcamTrackingState.CameraDenied, true, "Camera access denied — enable it in Windows Settings ▸ Privacy ▸ Camera, then try again.")]
+    [InlineData(WebcamTrackingState.Error, true, "Eye-tracking engine failed to start. See the webcam debug log for details.")]
+    [InlineData(WebcamTrackingState.Stopped, true, null)]
+    [InlineData(WebcamTrackingState.Starting, false, null)]
+    [InlineData(WebcamTrackingState.Tracking, false, null)]
+    [InlineData(WebcamTrackingState.FaceLost, false, null)]
+    public void WebcamSplashSpeaksWpfsThreeLines(WebcamTrackingState state, bool ends, string? line)
+    {
+        Assert.Equal(ends, MainShellWindow.WebcamSplashEnds(state, out var shown));
+        Assert.Equal(line, shown);
+    }
+
+    [Fact]
+    public void AFailedModelLoadShowsWpfsEngineLine() => WithTracker(start: false, (tracker, _) =>
+    {
+        var shell = new MainShellWindow();
+        shell.Show();
+        Dispatcher.UIThread.RunJobs();
+        Action<double, string> spy = (_, _) => { };
+        tracker.OnStartupProgress += spy;
+        var oldDir = WebcamTracker.ModelDir;
+        try
+        {
+            tracker.Stop();
+            WebcamTracker.ModelDir = Path.Combine(Path.GetTempPath(), "ccp-q5-no-models-" + Guid.NewGuid().ToString("N"));
+            Assert.False(tracker.Start());
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(WebcamTrackingState.Error, tracker.State);
+            Assert.NotNull(tracker.LastError);   // the tracker's own text stays in the log
+            Assert.Equal("Eye-tracking engine failed to start. See the webcam debug log for details.",
+                shell.WebcamLoadingSplashForTests!.FindControl<TextBlock>("TxtStatus")!.Text);
+        }
+        finally { WebcamTracker.ModelDir = oldDir; tracker.OnStartupProgress -= spy; shell.Close(); }
     });
 
     /// <summary>Opens only when the test releases it, so a Stop can land mid-start deterministically.</summary>
@@ -629,6 +685,8 @@ public sealed class WebcamCalibrationTests
         Assert.True(Gaze(win, () => verify.IsVisible));
         win.FindControl<Button>("BtnVerifyBubbleTest")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.True(win.FindControl<Grid>("BubbleTestPanel")!.IsVisible);
+        Assert.True(ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.IsShowing(
+            ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.BubbleTestKey));   // WPF :831
         Assert.Equal("Bubble 1 / 4 — pop it with your eyes.", win.FindControl<TextBlock>("TxtBubbleTestStatus")!.Text);
         Assert.NotNull(Attractor(tracker));
 
@@ -653,7 +711,8 @@ public sealed class WebcamCalibrationTests
         Assert.Equal(-40, WebcamCalibrationData.Load()!.GazeTrim!.X0, 6);   // saved to the profile file, as WPF
         Assert.Null(Attractor(tracker));
         Assert.Null(GazeHandlers(tracker));
-        Assert.False(win.FindControl<global::Avalonia.Controls.Shapes.Ellipse>("VerifyCursor")!.IsVisible);
+        Assert.False(ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.IsShowing(
+            ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.BubbleTestKey));
         win.FindControl<Button>("BtnVerifyDone")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     });
 
@@ -687,5 +746,35 @@ public sealed class WebcamCalibrationTests
         Assert.True(SpinWait.SpinUntil(() => Gaze(win, () => !win.IsVisible, 10), 5000));
         Assert.Null(Attractor(tracker));
         Assert.Null(GazeHandlers(tracker));
+    });
+
+    private sealed class ClosedCapture : OpenCvFrameSource.ICapture
+    {
+        public bool IsOpened() => false;
+        public bool Read(Mat frame) => false;
+        public void Set(VideoCaptureProperties property, double value) { }
+        public void Dispose() { }
+    }
+
+    /// <summary>WPF WebcamTrackingService.cs:1311-1315: the camera opens at 0.25 and each slower backend steps the bar
+    /// toward 0.45 (0.25 + 0.20 x attempt index / attempts); the models (0.55) wait until a camera opened.</summary>
+    [Fact]
+    public void ASlowCameraStepsTheSplashBetweenWpfsCameraMarks() => WithTracker(start: false, (tracker, _) =>
+    {
+        var seen = new List<double>();
+        Action<double, string> spy = (p, _) => seen.Add(p);
+        tracker.OnStartupProgress += spy;
+        try
+        {
+            tracker.Stop();
+            WebcamTracker.SourceFactory = () => new OpenCvFrameSource { Create = (_, _) => new ClosedCapture() };
+            Assert.False(tracker.Start());
+            Dispatcher.UIThread.RunJobs();
+            var n = OpenCvFrameSource.Attempts(OperatingSystem.IsLinux(), OperatingSystem.IsWindows()).Length;
+            var expected = new List<double> { 0.08, 0.25 };
+            for (int attempt = 2; attempt <= n; attempt++) expected.Add(0.25 + 0.20 * (attempt - 1) / n);
+            Assert.Equal(expected, seen);   // no 0.55: the models never load without a camera
+        }
+        finally { tracker.OnStartupProgress -= spy; }
     });
 }

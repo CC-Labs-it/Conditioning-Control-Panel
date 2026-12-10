@@ -64,6 +64,7 @@
     <!-- Where a subliminal card sits while a mandatory video is up (ccp-bugs #1422): pure z-order rule, one source for both heads. -->
     <Compile Include="..\ConditioningControlPanel\Services\Subliminal\SubliminalOverVideo.cs" Link="Services\Subliminal\SubliminalOverVideo.cs" />
     <Compile Include="..\ConditioningControlPanel\Services\Deeper\PlayheadExtrapolator.cs" Link="Services\Deeper\PlayheadExtrapolator.cs" />
+    <Compile Include="..\ConditioningControlPanel\Services\Profile\OwnAvatarPulse.cs" Link="Services\Profile\OwnAvatarPulse.cs" />
     <PackageReference Include="Avalonia" Version="12.2.1" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
@@ -90,6 +91,11 @@
          system libvlc (libvlc.so.5); only Windows needs the bundled natives. -->
     <PackageReference Include="LibVLCSharp" Version="3.10.1" />
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <!-- Studio > Wallpaper > Dynamic on Windows (Platform/WindowsDynamicWallpaper.cs): the DirectComposition visual
+         behind the desktop icons, the same Vortice packages and calls as WPF 7.4.5 (only ever called on Windows). -->
+    <PackageReference Include="Vortice.Direct3D11" Version="3.6.2" />
+    <PackageReference Include="Vortice.Direct2D1" Version="3.6.2" />
+    <PackageReference Include="Vortice.DirectComposition" Version="3.6.2" />
     <!-- Pure managed MP3 decoding for WPF-style sequential quiz loops. -->
     <PackageReference Include="NLayer" Version="1.16.0" />
     <Content Include="ThirdPartyNotices\NLayer.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -103,6 +109,10 @@
     <PackageReference Include="org.k2fsa.sherpa.onnx.runtime.linux-x64" Version="1.13.3" ExcludeAssets="all" PrivateAssets="all" GeneratePathProperty="true" />
     <!-- DPAPI for the Windows secret store (Platform/SecretStore.cs), same package WPF uses. -->
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <!-- Hang forensics, same package and pin as WPF (ConditioningControlPanel.csproj:135-141): Platform/UiThreadStacks
+         reads the UI thread's managed stack from a PSS snapshot of this process into hang_*.txt. Windows only at
+         run time (the snapshot is a Windows API); on Linux the hang report names that instead. -->
+    <PackageReference Include="Microsoft.Diagnostics.Runtime" Version="4.1.745802" />
     <!-- Same file sink and version WPF ships (ConditioningControlPanel.csproj:130). -->
     <PackageReference Include="Serilog.Sinks.File" Version="5.0.0" />
     <!-- Remote Control pairing QR, same package and version WPF uses (ConditioningControlPanel.csproj:154). -->
@@ -296,33 +306,45 @@
       Folders where the views use everything are globbed, so a new file is picked up without a
       csproj edit. Folders where they use a fraction are explicit, so growth stays a decision.
     -->
-    <!-- desk-lines.json ships through the Assets/emi glob below (WPF ConditioningControlPanel.csproj:665). -->
-    <AvaloniaResource Include="..\Assets\quests\**\*"
-                      Link="Resources\quests\%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- Loose shipped media (loaded via ShippedAsset from Resources/ on disk to keep CCP.Avalonia.dll small;
+         only XAML-bound images, fonts, nav, lockdown, haptics_guide, croupier EMI, logo and registry JSON stay embedded). -->
+    <Content Include="..\Assets\quests\**\*"
+             Link="Resources\quests\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <AvaloniaResource Include="..\Assets\nav\**\*"
                       Link="Resources\nav\%(RecursiveDir)%(Filename)%(Extension)" />
-    <AvaloniaResource Include="..\Assets\intake\**\*"
-                      Link="Resources\intake\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Content Include="..\Assets\intake\**\*"
+             Link="Resources\intake\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <AvaloniaResource Include="..\Assets\haptics_guide\**\*"
                       Link="Resources\haptics_guide\%(RecursiveDir)%(Filename)%(Extension)" />
     <AvaloniaResource Include="..\Assets\lockdown\**\*"
                       Link="Resources\lockdown\%(RecursiveDir)%(Filename)%(Extension)" />
-    <AvaloniaResource Include="..\Assets\descent\**\*"
-                      Link="Resources\descent\%(RecursiveDir)%(Filename)%(Extension)" />
-    <AvaloniaResource Include="..\Assets\exclusives\**\*"
-                      Link="Resources\exclusives\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Content Include="..\Assets\descent\**\*"
+             Link="Resources\descent\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\Assets\exclusives\**\*"
+             Link="Resources\exclusives\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <!-- Home dashboard billboard posters (WPF csproj :411, Core DashboardBillboard roster). -->
-    <AvaloniaResource Include="..\Assets\billboard\*.png"
-                      Link="Resources\billboard\%(Filename)%(Extension)" />
-    <AvaloniaResource Include="..\Assets\features\*.png"
+    <Content Include="..\Assets\billboard\*.png"
+             Link="Resources\billboard\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <AvaloniaResource Include="..\Assets\features\awareness.png;..\Assets\features\bouncing_text.png;..\Assets\features\brain_drain.png;..\Assets\features\Bubble_count.png;..\Assets\features\Bubble_pop.png;..\Assets\features\ccp_banner.png;..\Assets\features\deeper_editor.png;..\Assets\features\flash.png;..\Assets\features\mandatory_videos.png;..\Assets\features\Mind_Wipers.png;..\Assets\features\mysterybox.png;..\Assets\features\Phrase_Lock.png;..\Assets\features\Pink_filter.png;..\Assets\features\remote_control.png;..\Assets\features\spiral_overlay.png;..\Assets\features\subliminal.png;..\Assets\features\vault.png"
                       Link="Resources\features\%(Filename)%(Extension)" />
+    <Content Include="..\Assets\features\*.png"
+             Exclude="..\Assets\features\awareness.png;..\Assets\features\bouncing_text.png;..\Assets\features\brain_drain.png;..\Assets\features\Bubble_count.png;..\Assets\features\Bubble_pop.png;..\Assets\features\ccp_banner.png;..\Assets\features\deeper_editor.png;..\Assets\features\flash.png;..\Assets\features\mandatory_videos.png;..\Assets\features\Mind_Wipers.png;..\Assets\features\mysterybox.png;..\Assets\features\Phrase_Lock.png;..\Assets\features\Pink_filter.png;..\Assets\features\remote_control.png;..\Assets\features\spiral_overlay.png;..\Assets\features\subliminal.png;..\Assets\features\vault.png"
+             Link="Resources\features\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <!-- WPF csproj:471 session-complete cards (recap card, Presets chip, Mod Creator Cards slots; ModArt fallback). -->
-    <AvaloniaResource Include="..\Assets\Cards\*.png" Link="Resources\Cards\%(Filename)%(Extension)" />
+    <Content Include="..\Assets\Cards\*.png" Link="Resources\Cards\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <!-- WPF csproj:198-205 shipped AI personality presets: both pickers read BaseDirectory/assets/prompts. -->
     <Content Include="..\ConditioningControlPanel\assets\prompts\*.json" Link="assets\prompts\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
-    <AvaloniaResource Include="..\Assets\BlinkTrainer\Demo\*.png"
-                      Link="Resources\BlinkTrainer\Demo\%(Filename)%(Extension)" />
+    <Content Include="..\Assets\BlinkTrainer\Demo\*.png"
+             Link="Resources\BlinkTrainer\Demo\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <AvaloniaResource Include="..\Assets\app.ico" Link="Resources\app.ico" />
     <!-- Header Sparkle wallet's croupier EMI (WPF SparkleWallet.xaml:34-39). -->
     <AvaloniaResource Include="..\Assets\emi\wallet_croupier_*.png" Link="Resources\emi\%(Filename)%(Extension)" />
@@ -343,7 +365,8 @@
     <!-- WPF unlock-card art convention, without staging artwork. -->
     <Content Include="..\ConditioningControlPanel\assets\Chaos\upgrades\*.png"
              Link="assets\Chaos\upgrades\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
-    <AvaloniaResource Include="..\ConditioningControlPanel\assets\Chaos\guide\intro.png" Link="Resources\chaos\guide\intro.png" />
+    <Content Include="..\ConditioningControlPanel\assets\Chaos\guide\intro.png" Link="Resources\chaos\guide\intro.png"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <!-- WPF ChaosAnnouncerOverlay.cs:177-195: shared announce word-art. -->
     <Content Include="..\ConditioningControlPanel\assets\Chaos\announce\*.png" Link="assets\Chaos\announce\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -357,34 +380,52 @@
     <AvaloniaResource Include="..\ConditioningControlPanel\Fonts\Dares\*.ttf" Link="Resources\fonts\dares\%(Filename)%(Extension)" />
     <Content Include="..\ConditioningControlPanel\Fonts\OFL-Fredoka.txt;..\ConditioningControlPanel\Fonts\OFL-Nunito.txt;..\ConditioningControlPanel\Fonts\Promo\OFL.txt;..\Assets\fonts\OFL-NotoEmoji.txt;..\Assets\emi\fonts\OFL-NotoSansMono.txt;..\Assets\fonts\OFL-CCPSans.txt;..\Assets\fonts\OFL-Anton.txt;..\Assets\fonts\OFL-ComicNeue.txt;..\ConditioningControlPanel\Fonts\Dares\OFL-*.txt" Link="ThirdPartyNotices\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <!-- WPF ConditioningControlPanel.csproj:393-394: the V1 avatar0 emote set (BambiSleep, Sissy, CCP Default) plays on the tube. -->
-    <AvaloniaResource Include="..\Assets\avatar0_emotes\*.gif;..\Assets\avatar0_emotes\emotes.json" Link="Resources\avatar0_emotes\%(Filename)%(Extension)" />
-    <AvaloniaResource Include="..\Assets\circe_emotes\idle.gif" Link="Resources\circe_emotes\idle.gif" />
-    <AvaloniaResource Include="..\Assets\circe_emotes_p2\idle.gif" Link="Resources\circe_emotes_p2\idle.gif" />
-    <AvaloniaResource Include="..\Assets\circe_emotes_p3\idle.gif" Link="Resources\circe_emotes_p3\idle.gif" />
-    <AvaloniaResource Include="..\Assets\circe_emotes_p4\idle.gif" Link="Resources\circe_emotes_p4\idle.gif" />
-    <AvaloniaResource Include="..\Assets\rain_emotes\*.webp;..\Assets\rain_emotes\*.json;..\Assets\rain_emotes\ATTRIBUTION.txt" Link="Resources\rain_emotes\%(Filename)%(Extension)" />
+    <!-- WPF ConditioningControlPanel.csproj:403-416: every emote set the tube plays, loose under Resources\ (Helpers.ShippedAsset):
+         avatar0 (BambiSleep, Sissy, CCP Default at set 1) with its clip_timing.json, and Circe's four poses (Locked, sets 1-4). -->
+    <Content Include="..\Assets\avatar0_emotes\*.gif;..\Assets\avatar0_emotes\emotes.json;..\Assets\avatar0_emotes\clip_timing.json" Link="Resources\avatar0_emotes\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\Assets\circe_emotes\*.gif;..\Assets\circe_emotes\emotes.json" Link="Resources\circe_emotes\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\Assets\circe_emotes_p2\*.gif;..\Assets\circe_emotes_p2\emotes.json" Link="Resources\circe_emotes_p2\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\Assets\circe_emotes_p3\*.gif;..\Assets\circe_emotes_p3\emotes.json" Link="Resources\circe_emotes_p3\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\Assets\circe_emotes_p4\*.gif;..\Assets\circe_emotes_p4\emotes.json" Link="Resources\circe_emotes_p4\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\Assets\rain_emotes\*.webp;..\Assets\rain_emotes\*.json;..\Assets\rain_emotes\ATTRIBUTION.txt" Link="Resources\rain_emotes\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <AvaloniaResource Include="..\Assets\avatar_emotes_registry.json" Link="Resources\avatar_emotes_registry.json" />
-    <AvaloniaResource Include="..\Assets\Pink filter.webp;..\Assets\prime subject.webp" Link="Resources\%(Filename)%(Extension)" />
-    <AvaloniaResource Include="..\Assets\*.png"
-                      Link="Resources\%(Filename)%(Extension)" />
+    <Content Include="..\Assets\Pink filter.webp;..\Assets\prime subject.webp" Link="Resources\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <AvaloniaResource Include="..\Assets\logo2.png" Link="Resources\logo2.png" />
+    <Content Include="..\Assets\*.png"
+             Exclude="..\Assets\logo2.png"
+             Link="Resources\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <!-- The animated dashboard logo (WPF ConditioningControlPanel.csproj:272) and its renderer, one
          SkiaSharp source compiled into both heads rather than a second copy. -->
     <AvaloniaResource Include="..\Assets\branding\ccp-logo.jpg" Link="Resources\branding\ccp-logo.jpg" />
     <Compile Include="..\ConditioningControlPanel\Controls\DashboardLogoRenderer.cs" Link="Controls\DashboardLogoRenderer.cs" />
 
-    <AvaloniaResource Include="..\Assets\achievements\*.png"
-                      Link="Resources\achievements\%(Filename)%(Extension)" />
+    <Content Include="..\Assets\achievements\*.png"
+             Link="Resources\achievements\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <!-- Profile hero banners (Core CosmeticsPool.Banners), compiled in as WPF ConditioningControlPanel.csproj:436. -->
-    <AvaloniaResource Include="..\Assets\banners\*.png"
-                      Link="Resources\banners\%(Filename)%(Extension)" />
+    <Content Include="..\Assets\banners\*.png"
+             Link="Resources\banners\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <!-- Program art (Core ProgramArtPaths), single level like WPF ConditioningControlPanel.csproj:426.
          hero_*.png is the read-only run view's Today band (ProgramArtPaths.DayHero). -->
-    <AvaloniaResource Include="..\Assets\programs\banner_*.png;..\Assets\programs\sigil_*.png;..\Assets\programs\plate_*.png;..\Assets\programs\hero_*.png"
-                      Link="Resources\programs\%(Filename)%(Extension)" />
+    <Content Include="..\Assets\programs\banner_*.png;..\Assets\programs\sigil_*.png;..\Assets\programs\plate_*.png;..\Assets\programs\hero_*.png"
+             Link="Resources\programs\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <!-- Sparse folders: only what a view names. -->
     <!-- Every skill node draws its art (WPF CreateSkillNode skills/{id}.png). -->
-    <AvaloniaResource Include="..\Assets\skills\*.png" Link="Resources\skills\%(Filename)%(Extension)" />
+    <AvaloniaResource Include="..\Assets\skills\hive_mind.png;..\Assets\skills\pink_rush.png" Link="Resources\skills\%(Filename)%(Extension)" />
+    <Content Include="..\Assets\skills\*.png"
+             Exclude="..\Assets\skills\hive_mind.png;..\Assets\skills\pink_rush.png"
+             Link="Resources\skills\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 
   <ItemGroup>

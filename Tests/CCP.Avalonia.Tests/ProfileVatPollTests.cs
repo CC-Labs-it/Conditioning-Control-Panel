@@ -127,6 +127,54 @@ public sealed class ProfileVatPollTests
             (s.UnifiedId, s.OfflineMode, global::ConditioningControlPanel.Avalonia.App.Descent, CoreSecrets.RetrieveProvider, CoreSecrets.StoreProvider) = saved;
         }
     });
+    // WPF MainWindow.ProfileVat.cs:133-147 (gate) and :267-274 (a missing block disarms): the poll asks
+    // only for the card on screen, a block seen for this account and a presenting window, never for an
+    // armed jar, so a withdrawn block that comes back re-lights the jar on a later poll.
+    [Fact]
+    public Task PollKeepsRunningAfterTheServerWithdrawsTheBlockAndTheJarRelightsWhenItReturns() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var s = CoreSettings.Current;
+        var saved = (s.UnifiedId, s.OfflineMode, global::ConditioningControlPanel.Avalonia.App.Descent, CoreSecrets.RetrieveProvider, CoreSecrets.StoreProvider);
+        var withBlock = DescentReader.ParseWire("{\"descent\":{\"devotion_days\":3,\"vat\":{\"cap\":4000,\"today_xp\":1000,\"fill_lip_pct\":120}}}")!;
+        JObject reply = withBlock;
+        var service = new DescentService(_ => Task.FromResult<JObject?>(reply));
+        global::ConditioningControlPanel.Avalonia.App.Descent = service;
+        MainShellWindow? shell = null;
+        try
+        {
+            CoreSecrets.RetrieveProvider = name => name == CoreSecrets.AuthToken ? "test-token" : null;
+            CoreSecrets.StoreProvider = (_, _) => { };
+            (s.UnifiedId, s.OfflineMode) = ("vat-return-test", false);
+            await service.RefreshAsync("accepted", force: true);
+            shell = new MainShellWindow();
+            shell.Show(); shell.Activate(); Dispatcher.UIThread.RunJobs();
+            shell.ShowTab("discord"); Dispatcher.UIThread.RunJobs();
+            var glass = shell.ProfilePage!.FindControl<VatGlassCanvas>("ProfileVatGlass")!;
+            Assert.True(glass.IsVisible);
+            Assert.True(shell.VatPollRunning);
+
+            reply = new JObject();                       // the server withdraws the block
+            await service.RefreshAsync("withdrawn", force: true); Dispatcher.UIThread.RunJobs();
+            Assert.False(glass.IsVisible);
+            Assert.True(service.HasSeenBlock);
+            Assert.True(shell.VatPollRunning);            // WPF keeps asking every 60 s
+
+            reply = withBlock;                            // and gives it back
+            await service.RefreshAsync("returned", force: true); Dispatcher.UIThread.RunJobs();
+            Assert.True(glass.IsVisible);
+            Assert.True(shell.VatPollRunning);
+        }
+        finally
+        {
+            shell?.Close(); service.Reset();
+            (s.UnifiedId, s.OfflineMode, global::ConditioningControlPanel.Avalonia.App.Descent, CoreSecrets.RetrieveProvider, CoreSecrets.StoreProvider) = saved;
+        }
+    });
+
     [Fact]
     public Task OpeningTheTrainerCardFetchesEvenForAnAccountWithoutABlock() => AvaloniaTestDispatcher.RunAsync(async () =>
     {

@@ -22,7 +22,9 @@
        FontFamily="Segoe UI Emoji, ..."  -> dropped (Windows-only face list)
        x:FieldModifier="internal"        -> dropped (Avalonia has no such directive; nothing in
                                             this head reaches into the tab by field yet)
-       x:Name on brushes/gradient stops  -> dropped; the season shimmer they fed is stubbed
+       x:Name on brushes/gradient stops  -> dropped; the season shimmer (WPF MainWindow.Animations.cs:35)
+                                            animates TxtSeasonTitle's own Foreground brush and glow from
+                                            QuestsTabView.Fx.cs, on the tab's one ambient beat
        Click="..."                       -> wired in the constructor
 
      Buttons hold a TextBlock rather than a Content string: Avalonia parses "_" in Content as an
@@ -622,7 +624,6 @@
                   <Run Text="{loc:Str label_complete_all_steps_in_a_track_to_unlock_the_n}"/>
                 </TextBlock>
                 <TextBlock Foreground="#AAFFD700" FontSize="11" FontStyle="Italic" Margin="0,8,0,0"
-                           TextWrapping="Wrap"
                            Text="{loc:Str label_all_photos_are_stored_locally_on_your_pc_only}"/>
               </StackPanel>
             </Border>
@@ -650,13 +651,14 @@
                 <Button x:Name="HelpBtnRoadmap" Theme="{StaticResource HelpButtonStyle}"
                         HorizontalAlignment="Right" VerticalAlignment="Top" Tag="Roadmap"/>
                 <StackPanel>
-                  <!-- Text is written by RefreshRoadmapUI (QuestsTabView.Roadmap.cs); a {loc:Str}
-                       binding here would overwrite it on the next language change. -->
-                  <TextBlock x:Name="TxtRoadmapTrackName" Text="The Empty Doll"
+                  <!-- WPF QuestsTabView.xaml:686-690: localised placeholders until RefreshRoadmapUI
+                       (QuestsTabView.Roadmap.cs) writes the track, which cuts the binding first, as a WPF
+                       code write does, so a later language change never overwrites it. -->
+                  <TextBlock x:Name="TxtRoadmapTrackName" Text="{loc:Str btn_the_empty_doll}"
                              Foreground="{DynamicResource PinkBrush}" FontSize="20" FontWeight="Bold"/>
-                  <TextBlock x:Name="TxtRoadmapTrackSubtitle" Text="Gateway Phase"
+                  <TextBlock x:Name="TxtRoadmapTrackSubtitle" Text="{loc:Str label_gateway_phase}"
                              Foreground="{DynamicResource TextMutedBrush}" FontSize="14"/>
-                  <TextBlock x:Name="TxtRoadmapTrackProgress" Text="0 / 7 steps completed"
+                  <TextBlock x:Name="TxtRoadmapTrackProgress" Text="{loc:Str label_0_7_steps_completed}"
                              Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Margin="0,5,0,0"/>
                 </StackPanel>
                 <StackPanel x:Name="BadgeIndicator" Orientation="Horizontal"
@@ -674,7 +676,7 @@
               <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                 <fx:IconGlyph Kind="LockClosed" Variant="Filled" Size="44" Foreground="{DynamicResource IconTier1Brush}" HorizontalAlignment="Center"/>
                 <TextBlock x:Name="TxtLockReason"
-                           Text="Complete the previous track to unlock"
+                           Text="{loc:Str label_complete_the_previous_track_to_unlock}"
                            Foreground="White" FontSize="16" Margin="0,15,0,0"
                            HorizontalAlignment="Center"/>
               </StackPanel>

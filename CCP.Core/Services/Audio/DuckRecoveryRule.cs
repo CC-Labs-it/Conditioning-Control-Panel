@@ -80,6 +80,46 @@ namespace ConditioningControlPanel.Services.Audio
         }
 
         /// <summary>
+        /// <see cref="ClaimOriginal(int, string?, float, IDictionary{int, float}, IDictionary{int, float}, IReadOnlyDictionary{int, string}, bool)"/>
+        /// for a stored value that is not one float (the Avalonia head's PulseAudio stream record, keyed by
+        /// sink-input index): the same claim order, same key first, else the same name. <paramref name="names"/>
+        /// names the PARKED keys. Returns false to leave the stream alone.
+        /// </summary>
+        public static bool ClaimOriginal<T>(int key, string? name, T live, Func<T, bool> isSilent,
+            IDictionary<int, T> ducked, IDictionary<int, T> parked, IReadOnlyDictionary<int, string> names,
+            bool skipSilent, out T original)
+        {
+            original = live;
+            if (ducked.ContainsKey(key)) return false;
+
+            bool fromParked = false;
+            var known = !string.IsNullOrEmpty(name);
+            if (parked.TryGetValue(key, out var sameKey)
+                && (!known || !names.TryGetValue(key, out var parkedName) || string.IsNullOrEmpty(parkedName)
+                    || string.Equals(parkedName, name, StringComparison.OrdinalIgnoreCase)))
+            {
+                original = sameKey;
+                parked.Remove(key);
+                fromParked = true;
+            }
+            else if (known)
+            {
+                foreach (var kv in parked)
+                {
+                    if (!names.TryGetValue(kv.Key, out var n) || !string.Equals(n, name, StringComparison.OrdinalIgnoreCase)) continue;
+                    original = kv.Value;
+                    parked.Remove(kv.Key);
+                    fromParked = true;
+                    break;
+                }
+            }
+
+            if (!fromParked && skipSilent && isSilent(live)) { original = live; return false; }
+            ducked[key] = original;
+            return true;
+        }
+
+        /// <summary>
         /// The live PID a stored entry restores, or null. <paramref name="live"/> maps each live
         /// session's PID to its process name (empty when unknown). Our own process never matches.
         /// </summary>

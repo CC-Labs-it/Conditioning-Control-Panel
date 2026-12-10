@@ -46,6 +46,15 @@ const VIDEO_RE = /\.(mp4|webm|mov|m4v)(\?|#|$)/i;
  * THE MEDIA BROKER - the only I/O in the wave, and it is all somebody else's.
  * ==========================================================================*/
 
+function releaseMediaEl(el) {
+  if (!el) return;
+  try { if (el.pause) el.pause(); } catch (e) { /* noop */ }
+  try {
+    if (el.removeAttribute) el.removeAttribute('src');
+    if (el.load) el.load();
+  } catch (e) { /* noop */ }
+}
+
 /**
  * @param {Object} o
  * @param {Object=} o.assets   provider/index.js createAssets() handle (claim/catalog)
@@ -118,17 +127,28 @@ export function createMediaBroker({ assets, settings, rand, doc, log } = {}) {
     if (!d || !d.createElement) return Promise.resolve(null);
     return new Promise((resolve) => {
       let done = false;
-      const finish = (el) => { if (done) return; done = true; resolve(el); };
+      let pendingVideo = null;
+      const finish = (el) => {
+        if (done) return;
+        done = true;
+        if (!el && pendingVideo) releaseMediaEl(pendingVideo);
+        resolve(el);
+      };
       const budget = Math.max(120, deadline - Date.now());
       const timer = setTimeout(() => finish(null), budget);
       const settle = (el) => { clearTimeout(timer); finish(el); };
       try {
         if (VIDEO_RE.test(url)) {
           const v = d.createElement('video');
+          pendingVideo = v;
           adoptVideo(v);
           v.muted = true; v.loop = true; v.autoplay = true; v.playsInline = true;
           if (v.setAttribute) { v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); }
-          v.addEventListener('loadeddata', () => { try { v.play(); } catch (e) { /* noop */ } settle(v); });
+          v.addEventListener('loadeddata', () => {
+            if (done) return;
+            try { v.play(); } catch (e) { /* noop */ }
+            settle(v);
+          });
           v.addEventListener('error', () => settle(null));
           v.src = url;
         } else {
@@ -164,8 +184,7 @@ export function createMediaBroker({ assets, settings, rand, doc, log } = {}) {
             title: titleOf(hit.url),
             pause() { try { if (el.pause) el.pause(); } catch (e) { /* noop */ } },
             release() {
-              try { if (el.pause) el.pause(); } catch (e) { /* noop */ }
-              try { el.src = ''; } catch (e) { /* noop */ }
+              releaseMediaEl(el);
               try { if (el.remove) el.remove(); } catch (e) { /* noop */ }
             },
           };
@@ -738,6 +757,12 @@ export function createDeck(o = {}) {
 
   function hideReveal() {
     if (!card) return;
+    try {
+      const vids = typeof card.querySelectorAll === 'function'
+        ? card.querySelectorAll('video')
+        : Array.from(card.children || []).filter((n) => n && String(n.tagName || '').toUpperCase() === 'VIDEO');
+      for (const v of vids) releaseMediaEl(v);
+    } catch (e) { /* noop */ }
     try { card.remove(); } catch (e) { /* noop */ }
     card = null;
   }

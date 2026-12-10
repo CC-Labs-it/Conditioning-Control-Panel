@@ -23,6 +23,8 @@ public sealed class MandatoryVideoSchedulerTests
         public bool Floating;
         public bool Lockdown;
         public bool IsFloating(bool strict) => Floating && !strict && !Lockdown;
+        public Func<string, bool>? Route;
+        public bool FloatingBrowserRoute(string path) => Route?.Invoke(path) ?? BrowserVideoGate.ShouldUseBrowser(path);
         public int FloatingTriggers;
         public bool TryFloatingTrigger(bool userInitiated) { FloatingTriggers++; return userInitiated; }
         public bool BubbleCountActive { get; set; }
@@ -284,6 +286,96 @@ public sealed class MandatoryVideoSchedulerTests
             CoreSubliminal.BambiFreezeProvider = surface;
         }
     }
+
+    /// <summary>c9 #2, WPF ContinueTriggerVideo (VideoService.cs:2553-2555) and PlaySpecificVideo (:2663): only
+    /// attention checks that will really apply skip the Freeze, so a clip that floats (no checks) still gets it.</summary>
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 1)]
+    public void A_floating_clip_gets_its_freeze_with_attention_checks_on(bool startup, int freezes) => With(20, false, () =>
+    {
+        var s = CoreSettings.Current;
+        var saved = (CoreSubliminal.BambiFreezeProvider, s.AttentionChecksEnabled, s.StartupVideoPath);
+        CoreSubliminal.BambiFreezeProvider = () => { };
+        s.AttentionChecksEnabled = true;
+        s.StartupVideoPath = "/v/startup.mp4";
+        var host = new Host { Floating = true, Route = _ => false };
+        var video = new MandatoryVideoScheduler(host, new FakeClock(), () => Clips);
+        try
+        {
+            Assert.True(startup ? video.TriggerStartup() : video.Trigger());
+            Assert.Equal(freezes, host.Freezes);
+            video.ForceCleanup();
+            // Full screen with checks on: no Freeze, as before.
+            host.Floating = false;
+            Assert.True(startup ? video.TriggerStartup() : video.Trigger());
+            Assert.Equal(freezes, host.Freezes);
+        }
+        finally { video.ForceCleanup(); (CoreSubliminal.BambiFreezeProvider, s.AttentionChecksEnabled, s.StartupVideoPath) = saved; }
+    });
+
+    /// <summary>c9 #3, WPF TryStartFloatingRun (VideoService.FloatingInstances.cs:176-219, called at :3137 before the
+    /// pre-roll): a browser-route floating run opens at once; the LibVLC route keeps the ordinary 1.3 s pre-roll.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_browser_route_floating_run_skips_the_preroll(bool browser) => With(20, false, () =>
+    {
+        var s = CoreSettings.Current;
+        var saved = (CoreSubliminal.BambiFreezeProvider, s.AttentionChecksEnabled);
+        CoreSubliminal.BambiFreezeProvider = null;
+        s.AttentionChecksEnabled = false;
+        var clock = new FakeClock();
+        var host = new Host { Floating = true, Route = _ => browser };
+        var video = new MandatoryVideoScheduler(host, clock, () => Clips);
+        var announced = 0;
+        video.VideoAboutToStart += () => announced++;
+        try
+        {
+            Assert.True(video.Trigger());
+            Assert.Equal(1, announced);
+            clock.Advance(TimeSpan.Zero);
+            Assert.Equal(browser ? 1 : 0, host.Shown.Count);
+            clock.Advance(MandatoryVideoScheduler.PreRoll);
+            Assert.Single(host.Shown);
+            video.End();
+            // Full screen always waits the pre-roll, whatever the route.
+            host.Floating = false;
+            Assert.True(video.Trigger());
+            clock.Advance(TimeSpan.Zero);
+            Assert.Single(host.Shown);
+            clock.Advance(MandatoryVideoScheduler.PreRoll);
+            Assert.Equal(2, host.Shown.Count);
+        }
+        finally { video.ForceCleanup(); (CoreSubliminal.BambiFreezeProvider, s.AttentionChecksEnabled) = saved; }
+    });
+
+    /// <summary>c9 #4, WPF PlayVideo prologue (VideoService.cs:3167): the attention clock starts at the pre-roll,
+    /// not at the first frame; after a Freeze it starts when the pre-roll does (:2587-2630).</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_attention_clock_starts_with_the_preroll(bool freeze) => With(20, false, () =>
+    {
+        var s = CoreSettings.Current;
+        var saved = (CoreSubliminal.BambiFreezeProvider, s.AttentionChecksEnabled);
+        CoreSubliminal.BambiFreezeProvider = freeze ? () => { } : null;
+        s.AttentionChecksEnabled = false;
+        var clock = new FakeClock(); var host = new Host();
+        var video = new MandatoryVideoScheduler(host, clock, () => Clips);
+        try
+        {
+            Assert.Equal(0, video.SecondsSincePreRoll);
+            Assert.True(video.Trigger());
+            if (freeze) { Assert.Equal(0, video.SecondsSincePreRoll); clock.Advance(MandatoryVideoScheduler.FreezeLead); }
+            clock.Advance(MandatoryVideoScheduler.PreRoll);
+            Assert.Single(host.Shown);
+            Assert.Equal(MandatoryVideoScheduler.PreRoll.TotalSeconds, video.SecondsSincePreRoll, 3);
+            video.End();
+            Assert.Equal(0, video.SecondsSincePreRoll);
+        }
+        finally { video.ForceCleanup(); (CoreSubliminal.BambiFreezeProvider, s.AttentionChecksEnabled) = saved; }
+    });
 
     private static void With(int perHour, bool strict, Action body)
     {

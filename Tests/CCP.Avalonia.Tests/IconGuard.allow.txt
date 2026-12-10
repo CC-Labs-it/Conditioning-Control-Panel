@@ -7,6 +7,7 @@
 # A "verbatim:" reason with `*` exempts ONE exact file (Stack rule 4 import) from the emoji and prefixed-loc ratchets.
 
 # --- temporary (removed by L10 icons-shell-chrome) ---
+Views/Controls/Companion/CompanionPickerCard.axaml :: Segoe UI Symbol, Noto Sans Symbols 2, Noto Sans Symbols :: font: content - the mod perk's own text symbol (ModPerk.Glyph, set in code), drawn in WPF's family; WPF CompanionPickerCard.xaml:121 FontFamily="Segoe UI Symbol" (lane q11, 6ea5c97ce9)
 Views/Windows/EmiDesk/EmiFace.cs :: "Noto Sans Symbols 2, Segoe UI Symbol, Segoe UI Emoji, Nirmala UI, MS Gothic, Courier New, monospace" :: font: content - Emi's kaomoji mood text (chat content, not an icon); WPF EmiFace.cs fallback chain for its glyphs
 
 Controls/Rows/OptionEmblem.cs :: Geometry.Parse("F1 " + layers[i].PathData) :: path: Readable Rows emblem art from CCP.Core EmblemArt (a drawn sticker beside an option label, never an icon glyph)
@@ -93,6 +94,7 @@ Controls/Billboard/QuestsArtView.cs :: private static readonly Geometry Check = 
 Controls/Billboard/QuestsArtView.cs :: private static readonly Geometry Gem = Geometry.Parse( :: path: D6 art - reward gem painted on the WPF quest paper slips, not a control icon
 Controls/Billboard/QuestsArtView.cs :: private static readonly Geometry SparkShape = Geometry.Parse( :: path: D6 art - twinkle and ink-burst particle geometry in the WPF clipboard scene, not a control icon
 Controls/Billboard/QuestsArtView.cs :: private static readonly Geometry Arrow = Geometry.Parse( :: path: D6 art - animated next-slip pointer inside the WPF clipboard illustration, not a navigation icon
+Controls/Billboard/QuestsArtView.cs :: private static readonly Geometry GemFacet = Geometry.Parse( :: path: D6 art - lit facet on the reward gem of the WPF quest paper slips, not a control icon
 Views/AvatarTube/AvatarTubeWindow.axaml :: <Path x:Name="FuseCandleFlame" :: path: D6 art - AvatarTube fuse candle flame
 Views/Windows/MainShellWindow.NavCoin.cs :: coin.Specular = new Path :: path: D6 art - nav coin specular crescent (depth wave 10), not an icon slot
 Views/Overlays/WinterHats.cs :: private readonly Geometry Crown = Geometry.Parse( :: path: D6 art - seasonal Santa hat crown drawn over EMI, croupier and logo art, not an icon slot
@@ -100,6 +102,13 @@ Views/Windows/PromoCardWindow.Art.cs :: var star = new Path :: path: D6 art - fo
 Views/Windows/PromoCardWindow.Art.cs :: Data = Geometry.Parse("M 50,0 L 63,37 :: path: D6 art - the same promo card sparkle shape, not an icon slot (WPF PromoCardWindow.Art.cs:184)
 Views/Windows/PromoCardWindow.axaml.cs :: g.Children.Add(new Path { Data = Geometry.Parse(corner) :: path: D6 art - peeled sticker corner of the promo code pill (shadow and paper), not an icon slot (WPF PromoCardWindow.Parts.cs:117)
 Views/Windows/PromoCardWindow.axaml.cs :: g.Children.Add(new Path { Data = Geometry.Parse(corner) :: path: D6 art - peeled sticker corner of the promo code pill (shadow and paper), not an icon slot (WPF PromoCardWindow.Parts.cs:117)
+Views/Windows/PromoCardWindow.axaml :: <Path x:Name="CloseCross" :: path: D6 art - the hand-inked round-cap cross on the promo card's paper close coin, drawn as WPF draws it (WPF PromoCardWindow.xaml:148), lane y28
+Views/Controls/Leash/LeashLook.cs :: var p = new Path { Data = Geometry.Parse(data), StrokeJoin = PenLineJoin.Round :: path: D6 art - the leash mockup line icons (lock, eye, scissors, star...), drawn in a 24 box exactly as WPF LeashLook.Icon draws them (WPF LeashLook.cs:187-227); one table for every leash card, lane zci1
+Views/Dialogs/MessageDialog.axaml :: <Path Data="M16,2 L31,29 L1,29 Z" :: path: the native MessageBox warning triangle WPF shows (MessageBoxImage.Warning), drawn because the Windows stock icon is unreachable off Windows (audit-c23 item 4)
+Views/Dialogs/MessageDialog.axaml :: <Path Data="M10,10 L22,22 M22,10 L10,22" :: path: the cross of the native MessageBox error disc WPF shows (MessageBoxImage.Error), drawn because the Windows stock icon is unreachable off Windows (audit-c23 item 4)
+Views/Overlays/MandatoryVideoOverlay.Controls.cs :: MuteMark.Data = Geometry.Parse(muted ? MutedData : WavesData); :: path: WPF VideoControlsOverlay draws its own 12 DIP waves or cross beside the speaker, not a font icon (WPF VideoControlsOverlay.cs:34-37, audit d4)
+Views/Overlays/MandatoryVideoOverlay.Controls.cs :: var p = new Path :: path: WPF VideoControlsOverlay.Glyph builds the mute and close drawings as Paths (WPF VideoControlsOverlay.cs:238-253, audit d4)
+Views/Overlays/MandatoryVideoOverlay.Controls.cs :: Data = Geometry.Parse(data), :: path: the same WPF VideoControlsOverlay.Glyph Path, its data line (WPF VideoControlsOverlay.cs:238-253, audit d4)
 Views/Deeper/DeeperEditorWindow.RuleEditor.cs :: _curvePath = new Path :: path: D6 art - rule-editor curve
 Views/Deeper/DeeperEditorWindow.RuleEditor.cs :: canvas.Children.Add(new Path :: path: D6 art - rule-editor keyframe curve (one site)
 Views/Deeper/DeeperEditorWindow.axaml :: <Path x:Name="WaveformPath" :: path: D6 art - waveform
@@ -139,7 +148,6 @@ Views/Dialogs/AwarenessPresetDetailDialog.axaml.cs :: Icon = "🎯", :: render s
 
 Views/Tabs/PresetsTabView.axaml.cs :: | ×{preset.SimultaneousImages} | :: "×3" simultaneous-images count in a detail sentence, typography (content (c).4)
 Views/Tabs/PresetsTabView.axaml.cs :: ───────────────── :: text rule between description and summary inside one text block, typography (content (c).4)
-Views/Tabs/PresetsTabView.axaml.cs :: ? "🎬" : session.Icon :: session title keeps the session's own icon text (data); the 🎬 is its text fallback in the same slot (content (c).2)
 
 Views/Windows/QuizWindow.axaml.cs :: TrendDirection.Up => "\u2191", :: trend arrow leading a wrapped score sentence (Run inline), typography (content (c).4)
 Views/Windows/QuizWindow.axaml.cs :: TrendDirection.Down => "\u2193", :: trend arrow leading a wrapped score sentence (Run inline), typography (content (c).4)
@@ -168,3 +176,6 @@ Views/AvatarTube/AvatarTubeWindow.axaml.cs :: NoteClipCaption = "\u2661" :: spee
 # The counter sheet's waiting card star, drawn as WPF CounterSheetView.cs:416 MakePlaceholder draws it (Lane B).
 Views/Controls/CounterSheetView.cs :: var star = new Path :: path: the counter sheet's waiting card star, a placeholder shape, not an icon
 Views/Controls/CounterSheetView.cs :: Data = Geometry.Parse("M 12,0 L 15.4,7.6 :: path: the waiting card star geometry, not an icon
+Views/Windows/PromoCardWindow.YearOne.cs :: Data = Geometry.Parse("M 10,18 C 4,13 :: path: D6 art - Year One card wrapped-line heart artwork, not an icon slot (WPF PromoCardWindow.YearOne.cs)
+Views/Windows/PromoCardWindow.YearOne.cs :: Data = Geometry.Parse("M 3,0 L 27,0 :: path: D6 art - Year One card Prime pass ticket silhouette, not an icon slot (WPF PromoCardWindow.YearOne.cs)
+Views/Windows/PromoCardWindow.YearOne.cs :: Data = Geometry.Parse("M 10,4.5 L 11.6,8.2 :: path: D6 art - Year One card Prime pass ticket star emblem, not an icon slot (WPF PromoCardWindow.YearOne.cs)

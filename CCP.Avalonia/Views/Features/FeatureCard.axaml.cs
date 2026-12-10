@@ -130,6 +130,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             _txtTierBadge = this.FindControl<TextBlock>("TxtTierBadge")!;
             _btnHelp = this.FindControl<Button>("BtnHelp")!;
             _activeGlow = this.FindControl<Border>("GlowLayer")!;
+            // WPF FeatureCard.xaml.cs:352: the hover nudge that says which click does what, quiet over the "?" and the V2 corner.
+            DashCardTip.Attach(this, () => DashboardDepth && DimWhenInactive && !IsLocked, () => new Control?[] { _btnHelp, _superCorner });
 
             _depth = new DashboardCardDepth(this, this.FindControl<Panel>("PressFace")!, this.FindControl<Border>("DepthBevel")!,
                 () => DashboardDepth, () => DimWhenInactive && IsActive && !IsLocked,

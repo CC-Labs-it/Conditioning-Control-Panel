@@ -50,6 +50,27 @@ public sealed class LeashPunishTests
         }
     });
 
+    /// <summary>WPF LeashPunishWindow.cs:109-127: both head pills are FriendsLook.Pill with a plain string, so the
+    /// words alone in Display 13, never focusable.</summary>
+    [Fact]
+    public void HeadButtonsAreWordsOnly() => Run((shell, launcher, svc, host, runner) =>
+    {
+        try
+        {
+            Assert.True(LeashPunishWindow.OpenUrl("https://example.com", "holder", true));
+            foreach (var tag in new[] { "leash-punish-cut", "leash-punish-fullscreen" })
+            {
+                var b = LeashPunishWindow.Current!.GetLogicalDescendants().OfType<Button>().Single(x => (string?)x.Tag == tag);
+                var words = Assert.IsType<TextBlock>(b.Content);
+                Assert.Equal(13, words.FontSize);
+                Assert.Contains("Fredoka", words.FontFamily.ToString());
+                Assert.False(b.Focusable);
+            }
+            LeashAskTests.SaveStill(LeashPunishWindow.Current!, "leash-punish-head.png");
+        }
+        finally { LeashPunishWindow.CloseNow(); }
+    });
+
     [Fact]
     public void RefusedClose_PlaysDenied() => Run((shell, launcher, svc, host, runner) =>
     {

@@ -35,6 +35,7 @@
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:vm="clr-namespace:ConditioningControlPanel.Avalonia.Views.Tabs"
              xmlns:ctl="using:ConditioningControlPanel.Avalonia.Views.Controls"
+             xmlns:deeper="using:ConditioningControlPanel.Services.Deeper"
              x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.DeeperTabView"
              x:DataType="vm:DeeperTabViewModel">
 
@@ -59,7 +60,7 @@
             <Setter Property="BorderBrush" Value="{DynamicResource DeeperAccentTransparent40Brush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="12,5"/>
-            <Setter Property="Margin" Value="0,0,6,6"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
             <Setter Property="FontSize" Value="11"/>
             <Setter Property="Template">
                 <ControlTemplate TargetType="ToggleButton">
@@ -100,6 +101,29 @@
             <Setter Property="Margin" Value="4,0,0,0"/>
         </ControlTheme>
 
+        <!-- Row context menu item (WPF DeeperTabView.xaml:109-131 DeeperMenuItemStyle): no icon gutter, a 4px-corner
+             row with 12,6 padding at 12 px, the 20 % accent wash while highlighted, 0.45 when disabled. -->
+        <ControlTheme x:Key="DeeperMenuItemStyle" TargetType="MenuItem">
+            <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="MenuItem">
+                    <Border x:Name="bd" Background="Transparent" CornerRadius="4" Padding="12,6">
+                        <ContentPresenter Content="{TemplateBinding Header}"
+                                          ContentTemplate="{TemplateBinding HeaderTemplate}"
+                                          Foreground="{TemplateBinding Foreground}"
+                                          VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:selected /template/ Border#bd">
+                <Setter Property="Background" Value="{DynamicResource DeeperAccentTransparent20Brush}"/>
+            </Style>
+            <Style Selector="^:disabled">
+                <Setter Property="Opacity" Value="0.45"/>
+            </Style>
+        </ControlTheme>
+
         <!-- The WPF original gives BtnDeeperNewEnhancement an INLINE Button.Template carrying a
              ControlTemplate.Triggers hover swap. An Avalonia inline template cannot carry state
              selectors, so the same visual becomes a keyed theme.
@@ -122,6 +146,46 @@
             </Style>
         </ControlTheme>
 
+        <!-- Play-only primary Play button (WPF DeeperTabView.xaml:526-541): 10px corners + disabled fade. -->
+        <ControlTheme x:Key="DeeperPlayStartButton" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="border" CornerRadius="10" Padding="{TemplateBinding Padding}"
+                            Background="{TemplateBinding Background}">
+                        <ContentPresenter Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#border">
+                <Setter Property="Background" Value="{DynamicResource DeeperAccentSoftBrush}"/>
+            </Style>
+            <Style Selector="^:disabled /template/ Border#border">
+                <Setter Property="Opacity" Value="0.45"/>
+            </Style>
+        </ControlTheme>
+
+        <!-- Flat link button without Fluent hover chrome (WPF DeeperTabView.xaml:558-566). -->
+        <ControlTheme x:Key="DeeperPlayLinkButton" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Button">
+                    <ContentPresenter Content="{TemplateBinding Content}"
+                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover">
+                <Setter Property="Opacity" Value="0.85"/>
+            </Style>
+        </ControlTheme>
+
         <!-- Per-row template. DataContext = DeeperLibraryRowVm; the original
              EnhancementLibraryEntry hangs off vm.Entry for action handlers. -->
         <DataTemplate x:Key="DeeperLibraryRowTemplate" x:DataType="vm:DeeperLibraryRowVm">
@@ -136,16 +200,16 @@
                     PointerExited="DeeperRow_MouseLeave"
                     ToolTip.Tip="{loc:Str deeper_hub_tip_row_open}">
                 <Border.ContextMenu>
-                    <ContextMenu Background="{DynamicResource PanelBgBrush}" Foreground="{DynamicResource TextLightBrush}"
+                    <ContextMenu Classes="deeper-menu" Background="{DynamicResource PanelBgBrush}" Foreground="{DynamicResource TextLightBrush}"
                                  BorderBrush="{DynamicResource DeeperAccentTransparent40Brush}" BorderThickness="1"
                                  CornerRadius="6" Padding="4" FontSize="12">
-                        <MenuItem Header="{loc:Str deeper_hub_menu_open}" Click="DeeperRowMenuOpen_Click"/>
-                        <MenuItem Header="{loc:Str deeper_hub_menu_play}" Click="DeeperRowPlay_Click"/>
-                        <MenuItem Header="{loc:Str deeper_hub_menu_reveal}" Click="DeeperRowMenuReveal_Click"/>
-                        <MenuItem Header="{loc:Str deeper_hub_menu_copy_path}" Click="DeeperRowMenuCopyPath_Click"/>
-                        <MenuItem Header="{loc:Str deeper_hub_menu_submit}" Click="DeeperRowSubmit_Click"
+                        <MenuItem Header="{loc:Str deeper_hub_menu_open}" Click="DeeperRowMenuOpen_Click" Theme="{StaticResource DeeperMenuItemStyle}"/>
+                        <MenuItem Header="{loc:Str deeper_hub_menu_play}" Click="DeeperRowPlay_Click" Theme="{StaticResource DeeperMenuItemStyle}"/>
+                        <MenuItem Header="{loc:Str deeper_hub_menu_reveal}" Click="DeeperRowMenuReveal_Click" Theme="{StaticResource DeeperMenuItemStyle}"/>
+                        <MenuItem Header="{loc:Str deeper_hub_menu_copy_path}" Click="DeeperRowMenuCopyPath_Click" Theme="{StaticResource DeeperMenuItemStyle}"/>
+                        <MenuItem Header="{loc:Str deeper_hub_menu_submit}" Click="DeeperRowSubmit_Click" Theme="{StaticResource DeeperMenuItemStyle}"
                                   IsVisible="{Binding ShowSubmitButton}" IsEnabled="{Binding SubmitEnabled}"/>
-                        <MenuItem Header="{loc:Str deeper_hub_menu_delete}" Click="DeeperRowDelete_Click"
+                        <MenuItem Header="{loc:Str deeper_hub_menu_delete}" Click="DeeperRowDelete_Click" Theme="{StaticResource DeeperMenuItemStyle}"
                                   Foreground="{DynamicResource DangerBrush}"/>
                     </ContextMenu>
                 </Border.ContextMenu>
@@ -163,6 +227,7 @@
                     <!-- CENTER: name + meta line -->
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="{Binding Name}"
+                                   ToolTip.Tip="{Binding Name}"
                                    Foreground="{DynamicResource TextLightBrush}"
                                    FontSize="13" FontWeight="SemiBold"
                                    TextTrimming="CharacterEllipsis"/>
@@ -286,6 +351,18 @@
             <Setter Property="Background" Value="{DynamicResource DeeperAccentTransparent20Brush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource DeeperAccentBrush}"/>
         </Style>
+        <!-- WPF DeeperMenuItemStyle (DeeperTabView.xaml:109-128): the row menu keeps its own rows,
+             Padding 12,6 on a radius-4 plate with no gap, lit in the Deeper violet, not the
+             app-wide pink context-menu row. -->
+        <Style Selector="ContextMenu.deeper-menu MenuItem">
+            <Setter Property="Padding" Value="12,6"/>
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+        <Style Selector="ContextMenu.deeper-menu MenuItem:selected /template/ Border#PART_LayoutRoot">
+            <Setter Property="Background" Value="{DynamicResource DeeperAccentTransparent20Brush}"/>
+        </Style>
     </UserControl.Styles>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -310,8 +387,9 @@
                          under the width the action cluster already gives the Auto column, so the
                          span can never inflate it. The accent wash below is the no-art
                          fallback; DeeperHeroArt overwrites it with deeper.png when the art
-                         resolves. -->
-                    <Border Grid.Column="0" Grid.ColumnSpan="2"
+                         resolves; WPF (DeeperTabView.xaml:336-351) draws the art alone, so the
+                         wash is hidden once the art paints. -->
+                    <Border x:Name="DeeperHeroWash" Grid.Column="0" Grid.ColumnSpan="2"
                             CornerRadius="0,16,16,0" Width="240" HorizontalAlignment="Right">
                         <Border.Background>
                             <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
@@ -367,7 +445,20 @@
                          legible where they cross the art plate - same plate the enable pill uses
                          on the other premium tabs. -->
                     <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                x:Name="DeeperHeroActions" x:FieldModifier="internal"
                                 VerticalAlignment="Center" Margin="0,0,16,0">
+                        <!-- Full layout only: back to the play-only view Play > Deeper opens on. -->
+                        <Button x:Name="BtnDeeperBackToPlayView" x:FieldModifier="internal"
+                                Theme="{StaticResource DeeperRoundButton}"
+                                ToolTip.Tip="{loc:Str deeper_playview_back_tooltip}"
+                                Click="BtnDeeperBackToPlayView_Click"
+                                Padding="12,7" FontSize="11.5" Cursor="Hand"
+                                Background="#8C131320"
+                                Foreground="{DynamicResource DeeperAccentBrush}"
+                                BorderBrush="{DynamicResource DeeperAccentTransparent40Brush}" BorderThickness="1"
+                                Margin="0,0,8,0">
+                            <fx:IconLabel Key="deeper_playview_back"/>
+                        </Button>
                         <Button x:Name="BtnDeeperTutorial"
                                 Theme="{StaticResource DeeperRoundButton}"
                                 ToolTip.Tip="{loc:Str deeper_tab_tutorial_tooltip}"
@@ -414,12 +505,110 @@
                 </Grid>
             </Border>
 
+            <!-- ══ PLAY-ONLY VIEW ══════════════════════════════════════════════════════════
+                 Play > Deeper (WPF DeeperTabView.xaml:470-568): choose a file, see where its
+                 effects land on DeeperHeatStrip, press Play to load, maximise and start.
+                 Everything that edits, imports or publishes stays in DeeperFullBody, one link away.
+                 Shown/hidden by MainShellWindow.SetDeeperPlayOnly. -->
+            <Border Grid.Row="1" x:Name="DeeperPlayView" x:FieldModifier="internal" IsVisible="False"
+                    Background="{DynamicResource SurfaceBgBrush}"
+                    BorderBrush="{DynamicResource DeeperAccentTransparent40Brush}" BorderThickness="1"
+                    CornerRadius="14" Padding="20,18" MaxWidth="780" HorizontalAlignment="Stretch">
+                <StackPanel>
+                    <TextBlock Text="{loc:Str deeper_playview_kicker}"
+                               Foreground="{DynamicResource DeeperAccentSoftBrush}"
+                               FontSize="11" FontWeight="SemiBold" Margin="0,0,0,10"/>
+
+                    <!-- 1. Choose a file: the library, newest first, or any file on disk. -->
+                    <Grid Margin="0,0,0,6" ColumnDefinitions="*,Auto">
+                        <ComboBox Grid.Column="0" x:Name="CmbDeeperPlayFile" x:FieldModifier="internal"
+                                  Height="34" FontSize="13"
+                                  HorizontalAlignment="Stretch"
+                                  VerticalContentAlignment="Center"
+                                  ToolTip.Tip="{loc:Str deeper_playview_choose_tooltip}"
+                                  SelectionChanged="CmbDeeperPlayFile_SelectionChanged">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="deeper:EnhancementLibraryEntry">
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <Button Grid.Column="1" x:Name="BtnDeeperPlayBrowse" x:FieldModifier="internal"
+                                Theme="{StaticResource DeeperRoundButton}"
+                                ToolTip.Tip="{loc:Str deeper_playview_browse_tooltip}"
+                                Click="BtnDeeperPlayBrowse_Click"
+                                Padding="14,7" FontSize="11.5" Cursor="Hand" Margin="8,0,0,0"
+                                Background="#8C131320"
+                                Foreground="{DynamicResource DeeperAccentBrush}"
+                                BorderBrush="{DynamicResource DeeperAccentTransparent40Brush}" BorderThickness="1">
+                            <TextBlock Text="{loc:Str deeper_playview_browse}"/>
+                        </Button>
+                    </Grid>
+                    <TextBlock x:Name="TxtDeeperPlayMeta" x:FieldModifier="internal"
+                               Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5"
+                               TextTrimming="CharacterEllipsis" Margin="2,0,0,14"/>
+
+                    <!-- 2. Effect heat map, read-only. -->
+                    <DockPanel LastChildFill="False" Margin="0,0,0,4">
+                        <TextBlock DockPanel.Dock="Left" Text="{loc:Str deeper_playview_heat_label}"
+                                   Foreground="{DynamicResource DeeperAccentSoftBrush}"
+                                   FontSize="10" FontWeight="SemiBold"/>
+                        <TextBlock DockPanel.Dock="Right" x:Name="TxtDeeperPlayHeatSpan" x:FieldModifier="internal"
+                                   Foreground="{DynamicResource TextMutedBrush}" FontSize="10"
+                                   FontFamily="Consolas, Courier New"/>
+                    </DockPanel>
+                    <ctl:DeeperHeatStrip x:Name="DeeperPlayHeat" x:FieldModifier="internal"
+                                         Height="38" Margin="0,0,0,18"
+                                         Fill="{DynamicResource DeeperAccentBrush}"
+                                         ToolTip.Tip="{loc:Str deeper_playview_heat_tooltip}"/>
+
+                    <!-- 3. The player: one button loads, maximises and plays. -->
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="BtnDeeperPlayStart" x:FieldModifier="internal"
+                                Theme="{StaticResource DeeperPlayStartButton}"
+                                ToolTip.Tip="{loc:Str deeper_playview_play_tooltip}"
+                                Click="BtnDeeperPlayStart_Click"
+                                Padding="26,10" FontSize="14" FontWeight="SemiBold"
+                                Foreground="White" BorderThickness="0" Cursor="Hand"
+                                Background="{DynamicResource DeeperAccentBrush}">
+                            <fx:IconLabel Key="deeper_playview_play"/>
+                        </Button>
+                        <Button x:Name="BtnDeeperPlayOpenPlayer"
+                                Theme="{StaticResource DeeperRoundButton}"
+                                ToolTip.Tip="{loc:Str deeper_tab_open_player_tooltip}"
+                                Click="BtnDeeperOpenPlayer_Click"
+                                Padding="14,8" FontSize="11.5" Cursor="Hand" Margin="10,0,0,0"
+                                VerticalAlignment="Center"
+                                Background="#8C131320"
+                                Foreground="{DynamicResource DeeperAccentBrush}"
+                                BorderBrush="{DynamicResource DeeperAccentTransparent40Brush}" BorderThickness="1">
+                            <TextBlock Text="{loc:Str deeper_tab_open_player}"/>
+                        </Button>
+                    </StackPanel>
+                    <TextBlock x:Name="TxtDeeperPlayEmpty" x:FieldModifier="internal" IsVisible="False"
+                               Text="{loc:Str deeper_playview_empty}" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,10,0,0"/>
+
+                    <!-- The full layout: editing, import, publishing, library tools. -->
+                    <Separator Margin="0,18,0,10" Opacity="0.3"/>
+                    <Button x:Name="BtnDeeperOpenFullLayout" x:FieldModifier="internal"
+                            Theme="{StaticResource DeeperPlayLinkButton}"
+                            Click="BtnDeeperOpenFullLayout_Click"
+                            ToolTip.Tip="{loc:Str deeper_playview_editor_tooltip}"
+                            HorizontalAlignment="Left">
+                        <TextBlock Text="{loc:Str deeper_playview_editor_link}"
+                                   Foreground="{DynamicResource DeeperAccentBrush}"
+                                   FontSize="12" TextDecorations="Underline"/>
+                    </Button>
+                </StackPanel>
+            </Border>
+
             <!-- ══ BODY ══════════════════════════════════════════════════════════════════
                  Velvet Kit 2 · round 3 layout. The hub column is capped (3*, MaxWidth 780) so the
                  library rows stop being a 1080px runway, and the width that buys back becomes one
                  art plate instead of dead margin. WPF collapsed the art column below 1000px via
                  feat:AdaptiveSideArt (Helpers/AdaptiveSideArt.cs, same threshold). -->
-            <Grid Grid.Row="1" sideart:AdaptiveSideArt.CollapseBelow="1000">
+            <Grid Grid.Row="1" x:Name="DeeperFullBody" x:FieldModifier="internal" sideart:AdaptiveSideArt.CollapseBelow="1000">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="3*" MaxWidth="780"/>
                     <ColumnDefinition Width="2*"/>
@@ -522,6 +711,8 @@
                                         <TextBox Grid.Column="0"
                                                  x:Name="TxtDeeperSearch" x:FieldModifier="internal"
                                                  Watermark="{loc:Str deeper_hub_search_placeholder}"
+                                                 PlaceholderForeground="{DynamicResource TextMutedBrush}"
+                                                 fx:PlaceholderLook.Left="12"
                                                  Background="{DynamicResource PanelBgBrush}"
                                                  Foreground="{DynamicResource TextLightBrush}"
                                                  CaretBrush="{DynamicResource DeeperAccentBrush}"
@@ -719,15 +910,6 @@
                                             <TextBlock Text="{loc:Str deeper_hub_catalogue_btn}"/>
                                         </Button>
                                     </StackPanel>
-                                    <TextBlock x:Name="TxtDeeperLibraryError" x:FieldModifier="internal"
-                                               Text="{Binding LibraryErrorText}"
-                                               IsVisible="{Binding ShowLibraryError}"
-                                               Foreground="{DynamicResource DangerBrush}"
-                                               FontSize="12" FontStyle="Italic"
-                                               HorizontalAlignment="Center" VerticalAlignment="Top"
-                                               TextWrapping="Wrap" MaxWidth="500"
-                                               Margin="0,40,0,0"
-                                               TextAlignment="Center"/>
                                 </Grid>
                             </DockPanel>
                         </Grid>

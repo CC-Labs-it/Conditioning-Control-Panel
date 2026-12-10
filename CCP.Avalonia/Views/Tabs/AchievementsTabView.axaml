@@ -6,7 +6,9 @@
        {loc:Str key}               ->  {loc:Str key}                (Localization/StrExtension.cs,
                                        the Avalonia twin; formatted strings still come from
                                        Loc.GetF in the VM, keys read from the WPF code-behind)
-       helpers:EmojiTextBlock      ->  TextBlock                    (custom control not ported yet)
+       helpers:EmojiTextBlock      ->  TextBlock                    (Avalonia draws colour emoji itself; the
+                                       page header's Twemoji trophy is the fluent Trophy IconGlyph
+                                       beside the bare text, the head's IconMap convention)
        Visibility="Collapsed"      ->  IsVisible="False"
        Panel.ZIndex                ->  ZIndex
        DropShadowEffect            ->  DropShadowEffect (Avalonia.Media, same concept)
@@ -142,9 +144,9 @@
                    RecognizesAccessKey is set, so it never bit the original. Any localized string
                    containing an underscore hits this - including every fallback that shows the
                    raw key. A TextBlock child opts out of access-key parsing entirely. -->
-              <Button Background="#FF424D" Foreground="White"
-                      BorderThickness="0" Padding="18,8" Margin="0,15,0,0"
-                      HorizontalAlignment="Center">
+              <Button x:Name="BtnVisitPatreon" Theme="{StaticResource Aero2Button}" Background="#FF424D" Foreground="White"
+                      BorderThickness="0" Padding="18,8" Margin="0,15,0,0" Cursor="Hand"
+                      HorizontalAlignment="Center" Click="BtnVisitPatreon_Click">
                 <TextBlock Text="{loc:Str btn_visit_patreon}"/>
               </Button>
             </StackPanel>

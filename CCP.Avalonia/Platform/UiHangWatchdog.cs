@@ -10,11 +10,16 @@ using ConditioningControlPanel.Services;
 namespace ConditioningControlPanel.Avalonia.Platform;
 
 // WPF Services/UI/UiHangWatchdog.cs: a background thread posts a heartbeat to the UI thread every 2 s; 10 s of
-// silence (120 s before the first beat ever lands, startup) is a hang. The hang is logged, a durable
-// hang_*.txt report and a ui_hang.pending sentinel are written and the flight recorder is dumped; recovery
-// disarms the sentinel, and the next launch re-logs a sentinel a task-killed session left behind.
-// shortcut: no minidump, UI-thread stack capture, [RES] sampling or feature context (Windows dbghelp/PSS and
-// WPF-only services); port them when a head-side equivalent exists.
+// silence (120 s before the first beat ever lands, startup) is a hang. The hang is logged with the last UI mark,
+// the feature state (HangContext) and the stall facts; a durable hang_*.txt report (header, last UI mark, the
+// HangContext block with the renderer, Auto performance and feature-state lines) and a ui_hang.pending sentinel
+// are written, the flight recorder is dumped, and then the UI thread's managed stack is appended (UiThreadStacks;
+// Windows only, Linux names why). Recovery disarms the sentinel; the next launch re-logs one a task-killed
+// session left behind.
+// Not on this head, and not report lines: the minidump file (WPF writes hang_*.dmp through dbghelp, a Windows
+// debugging API with no counterpart on Linux, and no bug report ever carried one), the [RES] resource sampler
+// and its [RES-JUMP] breakdown (Windows USER/GDI counters and a Win32 address-space walk), and the
+// --test-ui-hang developer switch.
 internal sealed class UiHangWatchdog
 {
     private const int HeartbeatMs = 2000;
@@ -23,6 +28,8 @@ internal sealed class UiHangWatchdog
     private const int GraceMs = 3000;
     internal const int MaxReportsPerSession = 5;
     internal const int KeepReports = 4;
+    /// <summary>WPF UiHangWatchdog.cs:477: how long the in-process stack capture may take.</summary>
+    internal const int StackCaptureBudgetMs = 20_000;
 
     private readonly string _logsDir;
     private long _lastBeatTick = Environment.TickCount64;
@@ -30,6 +37,11 @@ internal sealed class UiHangWatchdog
     private int _startupDone;
     private bool _hangLogged;
     private int _reportsWritten;
+    private int _uiManagedThreadId = -1;
+    private GcMark _lastGoodGc = GcMark.Now();
+
+    /// <summary>The stack capture, a seam so a test need not snapshot its own process for every report.</summary>
+    internal Func<int, string> CaptureStacks = id => UiThreadStacks.CaptureWithBudget(id, StackCaptureBudgetMs);
 
     internal UiHangWatchdog(string logsDir) => _logsDir = logsDir;
 
@@ -63,6 +75,8 @@ internal sealed class UiHangWatchdog
 
                 bool started = Started;
                 long silence = Environment.TickCount64 - Volatile.Read(ref _lastBeatTick);
+                // WPF UiHangWatchdog.cs:150: GC work is measured from the last good beat.
+                if (silence < 2 * HeartbeatMs) _lastGoodGc = GcMark.Now();
                 if (IsHung(silence, started))
                 {
                     // A sleep/resume gap or a debugger break also stalls the beat, but recovers within one.
@@ -82,6 +96,9 @@ internal sealed class UiHangWatchdog
     internal void Beat()
     {
         Volatile.Write(ref _lastBeatTick, Environment.TickCount64);
+        // The beat runs on the UI thread: this is the managed thread the stack capture looks for
+        // (WPF SafeUiManagedThreadId reads dispatcher.Thread, which Avalonia's dispatcher does not expose).
+        Volatile.Write(ref _uiManagedThreadId, Environment.CurrentManagedThreadId);
         if (Volatile.Read(ref _startupDone) == 1) Volatile.Write(ref _firstBeatSeen, 1);
     }
 
@@ -98,22 +115,33 @@ internal sealed class UiHangWatchdog
         {
             if (_hangLogged) return;
             _hangLogged = true;
-            Serilog.Log.Error("[WATCHDOG] UI thread unresponsive for {Sec:F0}s{Phase} - likely render-thread deadlock",
-                silenceMs / 1000.0, started ? "" : " (never pumped - wedged during startup)");
-            WriteHangReport(silenceMs, started);
+            // WPF UiHangWatchdog.cs:163-184: the last UI mark names the call the UI thread never returned from,
+            // HangContext which feature was live, StallFacts the GC work and memory. The video trace gets it
+            // FIRST: a relaunch cannot scroll it and its enqueue cannot block.
+            string mark = VideoDiag.UiMarkDescription;
+            string state = HangContext.DescribeCompact();
+            string facts = StallFacts.Now(_lastGoodGc);
+            VideoDiag.Log("WATCHDOG", string.Format(CultureInfo.InvariantCulture,
+                "UI thread unresponsive for {0:F0}s{1} - last UI mark: {2}; {3}{4}",
+                silenceMs / 1000.0, started ? "" : " (never pumped - wedged during startup)", mark, state, facts));
+            Serilog.Log.Error("[WATCHDOG] UI thread unresponsive for {Sec:F0}s{Phase} - likely render-thread deadlock; last UI mark: {Mark}; {State}{Facts}",
+                silenceMs / 1000.0, started ? "" : " (never pumped - wedged during startup)", mark, state, facts);
+            WriteHangReport(silenceMs, started, mark, Volatile.Read(ref _uiManagedThreadId));
         }
         else if (_hangLogged)
         {
             _hangLogged = false;
             Serilog.Log.Warning("[WATCHDOG] UI thread recovered");
+            VideoDiag.Log("WATCHDOG", "UI thread recovered");
             // The session will tell its own story now; the sentinel speaks only for a task-killed one.
             ClearSentinel(_logsDir);
         }
     }
 
-    /// <summary>WPF WriteHangReport: flushed through to disk before anything slower, capped per session,
-    /// newest four kept. Returns the report path, or null.</summary>
-    internal string? WriteHangReport(long silenceMs, bool startedPumping)
+    /// <summary>WPF WriteHangReport (UiHangWatchdog.cs:408-470): flushed through to disk before anything slower,
+    /// capped per session, newest four kept; the stack is appended only after the rest is safe. Returns the
+    /// report path, or null.</summary>
+    internal string? WriteHangReport(long silenceMs, bool startedPumping, string? mark = null, int uiManagedThreadId = -1)
     {
         try
         {
@@ -123,13 +151,16 @@ internal sealed class UiHangWatchdog
             string path = Path.Combine(_logsDir, $"hang_{DateTime.Now:yyyyMMdd_HHmmss}.txt");
 
             var c = CultureInfo.InvariantCulture;
-            var body = new StringBuilder(512);
+            var body = new StringBuilder(2048);
             body.AppendLine("CCP UI-hang report");
             body.Append("when       : ").AppendLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", c));
             body.Append("version    : ").AppendLine(CoreReleaseContent.AppVersion);
             body.Append("pid        : ").AppendLine(Environment.ProcessId.ToString(c));
             body.Append("silence    : ").Append((silenceMs / 1000.0).ToString("F0", c)).AppendLine("s");
             body.Append("phase      : ").AppendLine(startedPumping ? "running" : "STARTUP (dispatcher never pumped)");
+            body.Append("lastUiMark : ").AppendLine(mark ?? VideoDiag.UiMarkDescription);
+            body.AppendLine();
+            body.AppendLine(HangContext.Describe());
             string text = body.ToString();
 
             WriteThrough(path, text);
@@ -138,14 +169,59 @@ internal sealed class UiHangWatchdog
 
             // File name only: this head's log file is not redacted, and the full path names the user.
             Serilog.Log.Error("[WATCHDOG] hang report written: {File}", Path.GetFileName(path));
+            // WPF UiHangWatchdog.cs:447; the trace's writer redacts the path on its way to disk.
+            VideoDiag.Log("WATCHDOG", "hang report written: " + path);
             // The report is the moment; the flight recorder is the run-up to it.
             FlightRecorder.DumpIfActive("hang");
+            // ...and only NOW the expensive part, which can add to the evidence but never cost it.
+            AppendUiThreadStacks(path, text, uiManagedThreadId);
             return path;
         }
         catch (Exception ex)
         {
-            try { Serilog.Log.Error("[WATCHDOG] hang report file failed ({E})", ex.Message); } catch { }
+            // WPF :462-468: if the file could not be written, at least get the state into the log.
+            try
+            {
+                Serilog.Log.Error("[WATCHDOG] hang report file failed ({E}); state inline:{NL}{State}",
+                    ex.Message, Environment.NewLine, HangContext.Describe());
+            }
+            catch { }
             return null;
+        }
+    }
+
+    /// <summary>WPF AppendUiThreadStacks (UiHangWatchdog.cs:499-535): append the stack block, then re-arm the
+    /// sentinel with the fuller text so a task-killed session still carries the stack into the next log.</summary>
+    private void AppendUiThreadStacks(string path, string reportSoFar, int uiManagedThreadId)
+    {
+        try
+        {
+            string stacks = CaptureStacks(uiManagedThreadId);
+            string block = "ui thread managed stack (captured in-process at hang time)" + Environment.NewLine + stacks;
+
+            using (var fs = new FileStream(path, FileMode.Append, FileAccess.Write,
+                       FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.WriteThrough))
+            using (var sw = new StreamWriter(fs, Encoding.UTF8))
+            {
+                sw.Write(Environment.NewLine);
+                sw.Write(block);
+                sw.Flush();
+                fs.Flush(true);
+            }
+            WriteThrough(SentinelIn(_logsDir), reportSoFar + Environment.NewLine + block);
+
+            Serilog.Log.Error("[WATCHDOG] ui thread stack captured into {File}{NL}{Stacks}",
+                Path.GetFileName(path), Environment.NewLine, stacks);
+            VideoDiag.Log("WATCHDOG", "ui thread stack captured into " + path);
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                Serilog.Log.Error("[WATCHDOG] ui thread stack capture failed: {E}", ex.Message);
+                VideoDiag.Log("WATCHDOG", "ui thread stack capture failed: " + ex.Message);
+            }
+            catch { }
         }
     }
 

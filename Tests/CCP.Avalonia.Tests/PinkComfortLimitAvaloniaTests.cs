@@ -111,7 +111,7 @@ public sealed class PinkComfortLimitAvaloniaTests
             var box = section.FindControl<CheckBox>("ChkPinkComfortLimit")!;
             var panel = section.FindControl<Grid>("PnlPinkComfortLimit")!;
             var slider = section.FindControl<Slider>("SliderPinkComfortLimit")!;
-            var label = section.FindControl<TextBlock>("TxtPinkComfortLimit")!;
+            var label = section.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtPinkComfortLimit")!;
             Assert.False(box.IsChecked);
             Assert.False(panel.IsVisible);   // the slider shows only while the limit is on
 
@@ -176,7 +176,11 @@ public sealed class PinkComfortLimitAvaloniaTests
         var pink = File.ReadAllText(Path.Combine(overlays, "PinkFilterOverlay.cs"));
         // The filter paints its windows only through Paint, which applies the limit.
         Assert.Single(Regex.Matches(pink, @"\.SetTint\("));
-        Assert.Contains("w.SetTint(r, g, b, PinkComfortLimit.Apply(opacity))", pink);
+        // The Steam step-aside veil (audit d5 A1, WPF PinkTintLayer.Render :147) multiplies AFTER the limit and only lowers it.
+        Assert.Contains("w.SetTint(r, g, b, PinkComfortLimit.Apply(opacity) * VeilEase)", pink);
+        Assert.Contains("private static double Veiled(double opacity) => PinkComfortLimit.Apply(opacity) * VeilEase;", pink);
+        Assert.InRange(ConditioningControlPanel.Services.Super.SuperStepAside.Ease(2), 0, 1);
+        Assert.InRange(ConditioningControlPanel.Services.Super.SuperStepAside.Ease(-1), 0, 1);
 
         var steam = File.ReadAllText(Path.Combine(overlays, "SteamOverlay.cs"));
         Assert.Contains("PinkComfortLimit.Apply(PinkFilterOverlay.PaintedOpacity)", steam);

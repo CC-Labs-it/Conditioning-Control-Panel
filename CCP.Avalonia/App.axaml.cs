@@ -160,8 +160,8 @@ namespace ConditioningControlPanel.Avalonia
         {
             var memory = new ConditioningControlPanel.Services.Awareness.StubCompanionMemory();
             var scorer = new ConditioningControlPanel.Services.Awareness.WorthinessScorer();
-            var arbiter = new ConditioningControlPanel.Services.Awareness.ReactionArbiter(scorer: scorer, memory: memory)
-                { SilentOnCancel = true };   // docs/avalonia-decisions.html: a stop or panic never falls back to a bark
+            // As WPF :3091-3099: a cancelled request falls back to a bark (ReactionArbiter.cs:161-163), decision 2026-12-09.
+            var arbiter = new ConditioningControlPanel.Services.Awareness.ReactionArbiter(scorer: scorer, memory: memory);
             ConditioningControlPanel.Services.Awareness.AwarenessLive.Memory = memory;   // WPF :3103, the wipe forgets it
             return new ConditioningControlPanel.Services.Awareness.AwarenessObserver(ledger, scorer, arbiter, memory, null,
                 foreground, input, microphone, null, new AwarenessAppStateProbe(), null);
@@ -373,6 +373,15 @@ namespace ConditioningControlPanel.Avalonia
         internal static Services.Dares.IDaresService? Dares => (Services.Dares.IDaresService?)Platform.DareHead.Preview ?? Platform.DareHead.Service;
         /// <summary>The app-lifetime media recap (WPF App.MediaHistory), or null on the headless render path.</summary>
         internal static MediaHistoryService? MediaHistory { get; set; }
+
+        /// <summary>A mandatory video went on screen: the media recap (WPF App.xaml.cs:2860) and the running
+        /// session's log (WPF VideoService.cs:3492 and VideoService.Browser.cs:630, App.SessionLog.RecordVideo),
+        /// which the session recap and the session history list. The session log is a no-op with no session.</summary>
+        internal static void RecordStartedVideo(string? path, MediaHistoryService? history, SessionLogService? sessionLog)
+        {
+            history?.RecordVideo(path);
+            sessionLog?.RecordVideo(path);
+        }
         /// <summary>The tube the countdown speaks through. Test seam: a headless app cannot swap its lifetime after init.</summary>
         internal static Func<Views.AvatarTube.AvatarTubeWindow?> DescentTube = () => Views.AvatarTube.AvatarTubeWindow.Live;
 
@@ -461,6 +470,10 @@ namespace ConditioningControlPanel.Avalonia
         /// a newer build loads read-only (IsReadOnly) and the Programs tab greys its lifecycle controls.</summary>
         internal static Services.Program.ProgramService? Programs { get; set; }
 
+        /// <summary>WPF App.ProgramRewards (App.xaml.cs:3044): turns banked chapter rewards into a filed
+        /// session, installed subliminal phrases and one toast (Platform/ProgramRewards.cs).</summary>
+        internal static Platform.ProgramRewardService? ProgramRewards { get; set; }
+
         /// <summary>The typed mantra game (WPF App.Mantra, built unconditionally at App.xaml.cs:3260).</summary>
         internal static MantraService Mantra { get; } = new();
         /// <summary>WPF App.MantraVoice: the active mod's Spoken Mantras (mantras.json).</summary>
@@ -490,7 +503,7 @@ namespace ConditioningControlPanel.Avalonia
             // reaches the gate's CachedProbe and still fails open, as WPF's strict pair does; no pactl at all
             // fails open without spawning it (distro-check F6).
             CoreQuests.CameraProbe = () => Platform.WindowsCameras.CameraPresent(OperatingSystem.IsWindows(),
-                Platform.WindowsCameras.EnumerateStrict, Platform.WindowsCameras.EnumerateMediaFoundationStrict,
+                Platform.WindowsCameras.EnumerateStrict, Platform.WindowsCameras.EnumerateWinRtStrict,
                 () => System.IO.Directory.EnumerateFiles("/dev", "video*").Any());
             CoreQuests.MicrophoneProbe = Platform.PulseMicSource.QuestMicrophoneProbe(
                 OperatingSystem.IsWindows(), Platform.WinMmMicSource.StrictDeviceCount);
@@ -532,17 +545,10 @@ namespace ConditioningControlPanel.Avalonia
             _ = CoreHaptics.Service?.PostEvent(ConditioningControlPanel.Services.Haptics.Core.HapticEventKind.QuestComplete);
         }
 
-        /// <summary>Linux stand-in for WPF's SystemSounds.Exclamation: the bundled chime at master volume.</summary>
-        internal static void PlayExclamationChime(string tag)
-        {
-            try
-            {
-                CoreAudio.PlayOneShot(
-                    System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Resources", "sounds", "chime1.mp3"),
-                    Math.Clamp(CoreSettings.Current.MasterVolume / 100f, 0f, 1f), tag);
-            }
-            catch (Exception ex) { Serilog.Log.Debug("Chime failed: {E}", ex.Message); }
-        }
+        /// <summary>WPF's SystemSounds.Exclamation (quest :527, roadmap step :461): the Windows scheme's sound on
+        /// Windows, the bundled chime1 on Linux (Platform/SystemSound).</summary>
+        internal static void PlayExclamationChime(string tag) => Platform.SystemSound.Play(Platform.SystemSound.Kind.Exclamation,
+            tag == "roadmap-step" ? "system:roadmap" : "system:quest", "chime1.mp3", tag);
 
         // WPF App.xaml.cs:677: the real effects dispatcher. Webcam events are not seeded here: each
         // binder passes its own adapter (browser card, mandatory video) and the player window seeds its own.
@@ -589,7 +595,10 @@ namespace ConditioningControlPanel.Avalonia
         /// The brain is built after the mod service, so its callback reads Brain lazily as WPF does.
         /// The shared prompt prefix is also invalidated when a mod changes its content. BarkHead and
         /// CompanionHead seed their own hooks later; portrait and Arcademy hooks stay unseeded.
-        /// ponytail: the remaining startup services and global hotkeys are the follow-up lane.
+        /// The other startup services are built in OnFrameworkInitializationCompleted below; WPF's global
+        /// hotkeys (GlobalHotkeyService: chat, camera, quick recalibration, EMI) are registered from
+        /// MainShellWindow.SessionIO / .CameraHotkey / .QuickRecal and EmiDeskService (Platform/Win32*Hotkey,
+        /// Portal*Hotkey), and the panic key is Win32PanicKey / X11PanicKey.
         /// </summary>
         internal static void StartMods()
         {
@@ -599,6 +608,7 @@ namespace ConditioningControlPanel.Avalonia
             // WPF App.xaml.cs:317/327: discard stale voice context on a switch or content replacement.
             CoreModsHooks.ModSwitched = name => Brain?.OnModSwitched(name);
             CoreModsHooks.CloseDtrhHost = Views.Games.GameWindow.CloseDtrhForModSwitch;
+            CoreModsHooks.CloseArcademyHost = Views.Games.GameWindow.CloseArcademy;   // WPF App.xaml.cs:372 CloseActive
             // WPF App.xaml.cs:358: drop cached art (the startup prewarm and the program art chains)
             // before mod or pack change notifications.
             CoreModsHooks.ClearModResourceCache = () => { Helpers.StartupArt.InvalidateOverrides(); Helpers.ModArt.ClearModCache(); };
@@ -682,9 +692,11 @@ namespace ConditioningControlPanel.Avalonia
                 }
                 return;
             }
-            if (payload is Services.Chaos.SubliminalPayload)
+            // WPF EffectPayloadFiring.cs:46, 166: both payloads call FlashSubliminal(), whose card always
+            // shows (never rested by Super Afterglow running alone; only the ambient tick rests it).
+            if (payload is Services.Chaos.SubliminalPayload or Services.Chaos.AudioPayload)
             {
-                if (CoreSubliminal.PickPhrase() is { } phrase) CoreSubliminal.ShowProvider?.Invoke(phrase);
+                Views.Overlays.SubliminalWhisperShow.FlashOneShot();
                 return;
             }
             if (payload is Services.Chaos.OverlayPayload overlay)
@@ -696,7 +708,10 @@ namespace ConditioningControlPanel.Avalonia
                 {
                     case "pink_filter": Views.Overlays.PinkFilterOverlay.ShowTimed(host, duration, opacity); break;
                     case "spiral": Views.Overlays.SpiralOverlay.ShowTimed(host, duration, opacity); break;
-                    case "braindrain": Views.Overlays.ChaosFlashOverlay.Show(host); break;
+                    case "braindrain":
+                        var (washMs, washOpacity) = Views.Overlays.ChaosFlashOverlay.WashFor(overlay.BraindrainOpacity, duration);
+                        Views.Overlays.ChaosFlashOverlay.Show(host, washMs, washOpacity);
+                        break;
                 }
                 return;
             }
@@ -745,7 +760,17 @@ namespace ConditioningControlPanel.Avalonia
                     media.OnMediaStopped("chaos-browser-unavailable");
                 return;
             }
-            Serilog.Log.Information("Chaos payload {Payload} not fired: no effect runner on this head yet", payload.DisplayName);
+            // WPF EffectPayloadFiring.cs:20 BrainDrainMelt (:70-98): ten seconds of the melt, or nothing when a drain is
+            // already up or the blur dial is at 0 (a keyword trigger's "Brain Drain" lands here, ccp-bugs #1214).
+            // Panic ends it through the "brain-drain" and "bubble-host" rows.
+            if (payload is Services.Chaos.BrainDrainMeltPayload)
+            {
+                if ((host ?? (Visual?)Views.Overlays.BubblePayloadHost.HostProvider()) is { } meltHost)
+                    Views.Overlays.BubblePayloadHost.BrainDrainMelt(meltHost);
+                return;
+            }
+            // WPF EffectPayloadFiring.cs:15-27 has no default case: an unknown payload type does nothing.
+            Serilog.Log.Information("Chaos payload {Payload} not fired: unknown payload type", payload.DisplayName);
         }
 
         /// <summary>The companion's conversational spine (WPF App.Brain, App.xaml.cs:2690): the same Core
@@ -777,8 +802,12 @@ namespace ConditioningControlPanel.Avalonia
             ConditioningControlPanel.Services.Companion.Asks.CompanionAskService.BrainProvider = () => Brain;
             ConditioningControlPanel.Services.Companion.Asks.CompanionAskService.ShowCardSurface = (card, unprompted) =>
                 Views.AvatarTube.AvatarTubeWindow.Live?.RunOnAvatar(() => Views.AvatarTube.AvatarTubeWindow.Live?.ShowAskCard(card, unprompted));
+            // WPF App.xaml.cs:815-819: a line goes to the tube only while the tube is on screen.
             ConditioningControlPanel.Services.Companion.Asks.CompanionAskService.SaySurface = text =>
-                Views.AvatarTube.AvatarTubeWindow.Live?.RunOnAvatar(() => Views.AvatarTube.AvatarTubeWindow.Live?.GigglePriority(text, aiGenerated: false));
+            {
+                var avatar = Views.AvatarTube.AvatarTubeWindow.Live;
+                avatar?.RunOnAvatar(() => { if (avatar.IsVisible) avatar.GigglePriority(text, aiGenerated: false); });
+            };
             static bool BusyProbe() => CoreSession.IsSessionRunning
                 || Sessions?.IsRunning == true || Platform.StartupLadder.IsQuiet || Mantra.IsActive
                 || (Views.Tabs.RemoteControlTabView.Relay.IsValueCreated && Views.Tabs.RemoteControlTabView.Relay.Value.ControllerConnected)
@@ -844,6 +873,58 @@ namespace ConditioningControlPanel.Avalonia
         private static void OnCompanionMemoryRecalled(object? sender, EventArgs e)
         {
             void Credit() => Achievements?.TryUnlockExclusive("she_remembers");
+            if (global::Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) Credit();
+            else global::Avalonia.Threading.Dispatcher.UIThread.Post(Credit);
+        }
+
+        // WPF Services/GamificationBridge.cs:82-83,190-191,658-679: subscribe to EnhancementHostService
+        // completions with an explicit unsubscribe handle so neither player teardown nor tests leak.
+        internal static IDisposable WatchEnhancementCompletions(Services.Deeper.EnhancementHostService host)
+        {
+            host.EnhancementCompleted -= OnEnhancementCompleted;
+            host.EnhancementCompleted += OnEnhancementCompleted;
+            return new EnhancementCompletionSubscription(host);
+        }
+
+        internal static void UnwatchEnhancementCompletions(Services.Deeper.EnhancementHostService host) =>
+            host.EnhancementCompleted -= OnEnhancementCompleted;
+
+        private sealed class EnhancementCompletionSubscription(Services.Deeper.EnhancementHostService host) : IDisposable
+        {
+            private Services.Deeper.EnhancementHostService? _host = host;
+            public void Dispose()
+            {
+                if (Interlocked.Exchange(ref _host, null) is { } h)
+                    h.EnhancementCompleted -= OnEnhancementCompleted;
+            }
+        }
+
+        internal static void OnEnhancementCompleted(object? sender, Services.Deeper.EnhancementCompletedEventArgs e)
+        {
+            void Credit()
+            {
+                try
+                {
+                    var achievements = Achievements;
+                    if (achievements == null) return;
+                    var p = achievements.Progress;
+                    p.EnhancementsPlayed++;
+                    achievements.IsDirty = true;
+
+                    achievements.TryUnlock("going_deeper");
+                    if (p.EnhancementsPlayed >= AchievementRules.DownTheRabbitHolePlays)
+                        achievements.TryUnlock("down_the_rabbit_hole");
+                    if (e.DistinctTriggerTypes >= AchievementRules.OnRailsTriggerTypes)
+                        achievements.TryUnlock("on_rails");
+                    if (e.WebcamTriggerUsed)
+                        achievements.TryUnlock("wired_in");
+                    if (e.GazeHeldFull)
+                        achievements.TryUnlock("dont_look_away");
+                    if (e.Featured)
+                        achievements.TryUnlock("directors_cut");
+                }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Enhancement completed achievement handler failed"); }
+            }
             if (global::Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) Credit();
             else global::Avalonia.Threading.Dispatcher.UIThread.Post(Credit);
         }
@@ -970,6 +1051,8 @@ namespace ConditioningControlPanel.Avalonia
                 // WPF ContentPackService.cs:831-863: read live provider state, including logout.
                 patreonToken: () => Platform.AccountSeed.Patreon?.IsAuthenticated == true ? Platform.AccountSeed.Patreon.GetAccessToken() : null,
                 discordToken: () => Platform.AccountSeed.Discord?.IsAuthenticated == true ? Platform.AccountSeed.Discord.GetAccessToken() : null);
+            // WPF ContentPackService.cs:586,680: EMI's contentPackInstalled behind each PackDownloadCompleted.
+            Views.Windows.EmiDesk.EmiPackMoments.Attach(ConditioningControlPanel.Services.Packs.ContentPackService.Current);
             CoreProgram.ActivePackVideoCountProvider = () => ContentPackStore.Current?.GetAllActivePackVideos().Count ?? 0;
         }
 
@@ -995,6 +1078,7 @@ namespace ConditioningControlPanel.Avalonia
 
         public override void Initialize()
         {
+            Platform.MemoryTrim.ConfigureStartup();
             // Core cannot read the running build's version - the entry assembly is whichever
             // head started the process, and Core is not it. Reading the version is a head job,
             // so this head reports its own; unseeded, CoreReleaseContent answers "0.0.0".
@@ -1011,14 +1095,18 @@ namespace ConditioningControlPanel.Avalonia
 
             AvaloniaXamlLoader.Load(this);
             ConditioningControlPanel.Services.Chaos.ChaosRunState.IconResolver = Views.Chaos.ChaosBoonBarArt.Resolve;
+            SeedChaosRunModel();
+            Views.Chaos.ChaosStoryCards.WireDirector();   // WPF App.xaml.cs:509-513: the Madam's voice and story cards
             Platform.FontGuard.Startup.Verify(Resources, OperatingSystem.IsWindows()); // before any window, including the splash
             // Fluent names Inter for every control (ContentControlThemeFontFamily "fonts:Inter#Inter, $Default"), so the
-            // FontManager default alone never reached the UI. Off Windows, unstyled text draws WPF's Segoe UI stand-in.
-            if (!OperatingSystem.IsWindows())
-                Resources["ContentControlThemeFontFamily"] = new global::Avalonia.Media.FontFamily(Platform.AppFonts.Default);
+            // FontManager default alone never reached the UI. Unstyled text draws what WPF draws: Segoe UI on Windows,
+            // its bundled stand-in elsewhere (type faces decision 2026-12-09).
+            Platform.AppFonts.EnsureUiSans(global::Avalonia.Media.FontManager.Current);
+            Resources["ContentControlThemeFontFamily"] = new global::Avalonia.Media.FontFamily(Platform.AppFonts.Default);
             ConditioningControlPanel.Services.PlayerLook.KnownIdsProvider = () =>
                 (ConditioningControlPanel.Services.ShopCosmeticsRegistry.AllAvatarIds(), ConditioningControlPanel.Services.ShopCosmeticsRegistry.FrameIds());
             Controls.ButtonAccessibleName.Install();   // a panel-content button is not read as its type name
+            Controls.PlaceholderLook.Install();        // WPF's placeholders are opaque, one brush in every state
 
             // Load the language table before any view binds a string. The WPF head does this in
             // App.OnStartup; every head must, because LocalizationManager holds no language until
@@ -1137,8 +1225,39 @@ namespace ConditioningControlPanel.Avalonia
             var window = shell();
             window?.Show();
             splash.SetProgress(1.0, "Ready!");
-            splash.FadeOutAndClose(() => { if (window is { IsVisible: true }) window.Activate(); });
+            // WPF App.xaml.cs:4287-4310: the panel is brought forward before AND after the fade; a launcher boot
+            // (the panel tucked away by its Opened routing) brings the launcher forward once the splash is gone.
+            if (window is { IsVisible: true }) BringToFront(window);
+            splash.FadeOutAndClose(() =>
+            {
+                if (window is { IsVisible: true }) BringToFront(window);
+                else if (BootLauncher() is { IsVisible: true } launcher) BringToFront(launcher);
+            });
             EndStartup(completed); // WPF App.xaml.cs:4069-4074: initialization has finished successfully.
+        }
+
+        /// <summary>The launcher a hidden-panel boot routed to (test seam).</summary>
+        internal static Func<global::Avalonia.Controls.Window?> BootLauncher = () => Views.Windows.LauncherWindow.Instance;
+
+        /// <summary>WPF ForceWindowToFront (App.xaml.cs:4590-4606), settable for tests.</summary>
+        internal static Action<global::Avalonia.Controls.Window> BringToFront = ForceWindowToFront;
+
+        /// <summary>WPF ForceWindowToFront: Activate alone is ignored while the OS's foreground lock is on, so restore
+        /// a minimised window, activate it and pulse Topmost (the documented workaround), then focus it. On Linux the
+        /// window manager decides whether a window may take the focus; the Topmost pulse still raises it.</summary>
+        internal static void ForceWindowToFront(global::Avalonia.Controls.Window window)
+        {
+            try
+            {
+                if (window.WindowState == global::Avalonia.Controls.WindowState.Minimized)
+                    window.WindowState = global::Avalonia.Controls.WindowState.Normal;
+                window.Activate();
+                var wasTopmost = window.Topmost;
+                window.Topmost = true;
+                window.Topmost = wasTopmost;
+                window.Focus();
+            }
+            catch (Exception ex) { Serilog.Log.Debug("ForceWindowToFront failed: {Error}", ex.Message); }
         }
 
         private static void EndStartup(Action? completed)
@@ -1162,6 +1281,18 @@ namespace ConditioningControlPanel.Avalonia
                 catch (Exception ex) { Serilog.Log.Warning(ex, "Pending preset reinstall failed for {Id}", id); }
             }
             settings.PendingPresetReinstalls.Clear();
+        }
+
+        /// <summary>
+        /// WPF App.xaml.cs:505,507: the Chaos run's XP multiplier is the skill tree's (results card, bark and payout
+        /// show it; ProgressionBank already pays it), and the variant catalogue fills a run with no saved list. WPF adds
+        /// the live event's boost, which neither head ever receives (0 here, as Enhancements and DtRH read it).
+        /// </summary>
+        internal static void SeedChaosRunModel()
+        {
+            ConditioningControlPanel.Services.Chaos.ChaosRunState.SkillMultProvider =
+                () => global::ConditioningControlPanel.Models.SkillTreeRules.GetTotalXpMultiplier(CoreSettings.Current, DateTime.Now.Hour, 0.0);
+            ConditioningControlPanel.Services.Chaos.ChaosRunConfig.AllVariantIds = ConditioningControlPanel.Services.Chaos.ChaosBubbleVariants.AllIds;
         }
 
         internal static void InitializeChaos()
@@ -1190,10 +1321,15 @@ namespace ConditioningControlPanel.Avalonia
         private async Task StartDesktop(Func<double, string, Task> step)
         {
             await step(0.0, "Starting...");
+            // WPF OnStartup paints these three while it starts logging and makes its folders (App.xaml.cs:2402,2542,2658);
+            // here logging started in Program.Main, but the player reads the same line-up and the bar never runs back.
+            await step(0.05, "Initializing logging...");
+            await step(0.1, "Initializing...");
+            await step(0.1, "Creating directories...");
             // The app shell is the startup window. Until now this head opened the diagnostics
             // MainWindow, which was right while the shell did not exist and is wrong now that it
-            // does. The diagnostics window is still reachable, from Settings, and RenderProof
-            // still hosts single views inside it - neither depends on it being the startup window.
+            // does. The diagnostics window has no door a player sees (WPF has none): `--render <out.png>`
+            // draws it offscreen, and RenderProof still hosts single views inside it.
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             {
                 // Core timers and background engine callbacks must return to this dispatcher,
@@ -1202,6 +1338,11 @@ namespace ConditioningControlPanel.Avalonia
                 _desktopDispatch.Attach();
                 desktop.ShutdownRequested += (_, e) =>
                 {
+                    // WPF App.OnSessionEnding: a logoff or OS shutdown (Avalonia raises this request for both) puts the
+                    // real wallpaper back before anything else, so a "Run with CCP" collage never stays behind as the
+                    // desktop. An ordinary quit gets here too, which only moves the exit's own restore earlier.
+                    try { Platform.WallpaperHead.Service?.StopAndFlush(TimeSpan.FromSeconds(3)); }
+                    catch (Exception ex) { Serilog.Log.Debug(ex, "wallpaper restore on session end"); }
                     if (_shutdownAfterGazeReady) return;
                     StopHapticsBeforeGazeWait();
                     // WPF MainWindow.WindowChrome.cs:297-301: close dirty editors before Avalonia walks OwnedWindows.
@@ -1218,6 +1359,10 @@ namespace ConditioningControlPanel.Avalonia
                 // WPF App.xaml.cs:1859,1869: replay a freeze the last session died in, then watch this one.
                 Platform.UiHangWatchdog.ConsumeAndReportPreviousHang(Serilog.Log.Logger);
                 Platform.UiHangWatchdog.Start();
+                // WPF SessionEngine.cs:158/337: Core's session runner names its session in the hang report.
+                Platform.HangContext.SeedCore();
+                // WPF App.xaml.cs:2534-2539: the flush-on-write video/panic trace starts beside the watchdog.
+                Platform.VideoDiag.Start();
                 Platform.EntitlementRefresh.Install();
 
                 // Real settings on this head: SettingsService now lives in Core and reads and
@@ -1267,6 +1412,13 @@ namespace ConditioningControlPanel.Avalonia
                 catch (Exception ex) { Serilog.Log.Warning(ex, "Session settings heal failed (non-fatal)"); }
                 try { InstallDateRecorder.EnsureRecorded(Settings, CorePaths.UserData, AppDomain.CurrentDomain.BaseDirectory); }
                 catch (Exception ex) { Serilog.Log.Debug(ex, "Install date recording failed"); }
+                // WPF App.xaml.cs:2725: the one-time rescue of an old install folder's media, off the UI thread.
+                if (OperatingSystem.IsWindows())
+                {
+                    var migrationAssets = DefaultAssetsRoot;
+                    _ = Task.Run(() => Platform.LegacyAssetMigration.Run(Settings, AppDomain.CurrentDomain.BaseDirectory,
+                        migrationAssets, CorePaths.UserData));
+                }
                 // WPF App.xaml.cs:2571-2577: the installer's Content Folder pick (Windows), then the custom
                 // folder's subdirs (#391), before anything resolves the assets folder.
                 Platform.InstallerAssetsPath.Apply(Settings);
@@ -1274,18 +1426,28 @@ namespace ConditioningControlPanel.Avalonia
                 // WPF ConditioningControlPanel/App.xaml.cs:3494-3503: never auto-start.
                 MantraChant.StopAndDisarm();
                 Services.Prizes.WornLooks.Wire();
-                new Services.Prizes.AccountLooks.AccountLookStore(() =>
-                {
-                    var current = Settings?.Current;
-                    return current == null || string.IsNullOrWhiteSpace(current.UnifiedId)
-                        || string.IsNullOrWhiteSpace(current.AuthToken) ? null : current.UnifiedId;
-                }).Wire();
-                Platform.LookWardrobe.Wire();   // WPF LookWardrobe.Worn: the free Baubles pick rides on the account's looks
+                // WPF AccountLookStore.Shared + Wire (App.xaml.cs:2999): the account's worn looks, /v2/equip family
+                // looks, cached on this PC in looks-equip.json; a Studio wear lands at once and is pushed behind.
+                var looks = new Services.Prizes.AccountLooks.AccountLookStore(
+                    new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(10) },
+                    () =>
+                    {
+                        var current = Settings?.Current;
+                        return current == null || string.IsNullOrWhiteSpace(current.UnifiedId)
+                            || string.IsNullOrWhiteSpace(current.AuthToken) ? null : current.UnifiedId;
+                    },
+                    Services.BackRoom.BackRoomApi.AppIdentity,
+                    Platform.PrizeOwnership.KnownGrant,
+                    System.IO.Path.Combine(CorePaths.UserData, Services.Prizes.AccountLooks.AccountLookStore.FileName));
+                looks.Wire();
+                Platform.LookWardrobe.Wire(looks);   // WPF LookWardrobe.Worn: owned checked, the free Baubles pick on top
                 // Core RacingAccess asks this head's prize store (WPF seeds PrizeGrants.IsGranted in App()).
                 global::ConditioningControlPanel.Services.Race.RacingAccess.IsGrantedProvider = id => Platform.PrizeOwnership.IsGranted(id);
                 CorePaths.EffectiveAssetsProvider = ResolveEffectiveAssetsPath;
                 Services.Chaos.EffectPayload.Firer = FireChaosPayload;
                 LocalizationManager.Instance.SetLanguage(Settings.Current.Language);
+                // WPF App.xaml.cs:3652: every Core flip of PanicKeyEnabled repaints the Settings box.
+                LockdownService.PanicKeyUiSync = Views.Controls.AppSettings.DevicesSettingsSection.SyncNoPanicState;
                 // WPF App.xaml.cs:3088: a run killed mid-lockdown gets its real panic key and Strict
                 // Lock back from lockdown_recovery.json before anything reads them.
                 LockdownService.RecoverIfNeeded();
@@ -1341,11 +1503,18 @@ namespace ConditioningControlPanel.Avalonia
                 // Mandatory video: Core schedules, the overlay plays (WPF App.Video).
                 CoreEngine.Video = Views.Overlays.MandatoryVideoOverlay.Instance.Scheduler;
                 CoreEngine.Video.DeferTrigger = Views.Windows.LockCardWindow.DeferVideo;
+                // WPF VideoService.Cleanup Complete(Video) (:8105): a card, quiz or game waiting behind the clip starts next.
+                CoreEngine.Video.VideoEnded += () => ConditioningControlPanel.Services.InteractionQueueCoordinator.Shared.Complete(
+                    ConditioningControlPanel.Services.InteractionQueueCoordinator.InteractionType.Video);
+                // The ONE shared interaction queue (WPF App.InteractionQueue): its probe, reset and 30-minute watch hooks.
+                Views.Windows.LockCardWindow.SeedInteractionQueue();
                 // WPF BrowserMediaService.ForceEndCore -> MainWindow.EndWebVideoTakeover; the session's tick is off-thread.
                 ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.TearDownTakeover = () =>
                     global::Avalonia.Threading.Dispatcher.UIThread.Post(() => Views.Windows.MainShellWindow.Current?.EndWebVideoTakeover());
                 CoreEngine.BubbleCount = Views.Windows.BubbleCountHost.Instance.Scheduler;
 
+                // WPF App.xaml.cs:2825-2832 paints audio (0.3) then flash (0.4); this head seeds the flash surface first.
+                await step(0.3, "Initializing audio...");
                 await step(0.4, "Initializing flash service...");
                 // The ambient flash surface. CoreFlash owns the rhythm; a burst needs any attached
                 // visual to reach Screens, and the main window is the one that always is.
@@ -1374,19 +1543,13 @@ namespace ConditioningControlPanel.Avalonia
                 {
                     if (desktop.MainWindow is { } host) Views.Overlays.BubbleOverlay.Start(host);
                 };
-                // WPF BubbleService.PauseAndClear/Resume for the bubble-count game; a Stop cancels the resume.
-                var bubblesPaused = false;
-                CoreBubbles.StopAction = () => { bubblesPaused = false; Views.Overlays.BubbleOverlay.Stop(); };
-                // Posted, so a caller off the UI thread (an unseeded CoreDispatch in tests) is safe.
-                CoreBubbles.PauseAction = () => global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                {
-                    if (Views.Overlays.BubbleOverlay.IsRunning) { bubblesPaused = true; Views.Overlays.BubbleOverlay.Stop(); }
-                });
-                CoreBubbles.ResumeAction = () => global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                {
-                    if (bubblesPaused && desktop.MainWindow is { } host) Views.Overlays.BubbleOverlay.Start(host);
-                    bubblesPaused = false;
-                });
+                CoreBubbles.StopAction = Views.Overlays.BubbleOverlay.Stop;
+                // WPF BubbleService.PauseAndClear/Resume for a Bubble Count round or a mandatory video: the spawn timer
+                // stops and the field clears, then the timer restarts; the service keeps running throughout.
+                // WPF clears in the same call (BubbleService.cs:929-938, called on the UI thread), so a caller on the UI
+                // thread runs it inline; only a caller off it (an unseeded CoreDispatch in tests) is posted.
+                CoreBubbles.PauseAction = () => Views.Overlays.BubbleOverlay.OnUi(Views.Overlays.BubbleOverlay.PauseAndClear);
+                CoreBubbles.ResumeAction = () => Views.Overlays.BubbleOverlay.OnUi(Views.Overlays.BubbleOverlay.Resume);
                 CoreBubbles.RefreshFrequencyAction = Views.Overlays.BubbleOverlay.RefreshFrequency;
 
                 // WPF App.xaml.cs:2567-2576, after the version seed (the honest user-agent carries it): the Scrolller
@@ -1408,8 +1571,8 @@ namespace ConditioningControlPanel.Avalonia
                 // WPF App.xaml.cs:494: the weekly Graded Intake pass. Its TierChanged hooks are
                 // attached by AccountSeed.Seed() below, once the providers exist.
                 CoreEntitlement.IntakePassAvailableProvider = () => IntakePass.IsPassAvailable;
-                // WPF App.xaml.cs:2875/2941: the one HapticService, gated (premium / daily free) in its
-                // mixer. Connects only to what the user runs (Intiface at ButtplugUrl, Lovense Remote).
+                // WPF App.xaml.cs:2875/2941: the one HapticService; its mixer asks HapticsAccess, open to every
+                // account since 2026-11-11 (toys are free). Connects only to what the user runs (Intiface at ButtplugUrl, Lovense Remote).
                 // WPF App.xaml.cs:3218: seed the clock before constructing the haptic service.
                 SeedHapticPlaybackTime();
                 SeedHapticsMoment();   // before AutoConnect below, so its hapticsConnected reaches EMI
@@ -1419,7 +1582,9 @@ namespace ConditioningControlPanel.Avalonia
                 _ = CoreHaptics.Service.AutoConnectOnStartupAsync();
                 // Presence connects only after the shell has rendered; its settings are read then.
                 // WPF ProgressionService.cs:294: the level shown in presence follows a level-up (online only).
-                ProgressionBank.LevelUp += level => { if (!Settings.Current.OfflineMode) DiscordRpc?.UpdateLevel(level); };
+                ProgressionBank.LevelUp += level => { if (!ProgressionBank.InOfflineMode(Settings.Current)) DiscordRpc?.UpdateLevel(level); };
+                // WPF ProgressionService.cs:296-302: the opt-in community post for a milestone level (online only).
+                ProgressionBank.LevelUp += level => AnnounceLevelUp(level, Platform.AccountSeed.Discord);
                 // WPF SkillTreeService.OnLevelUp:636: a level-up Sparkle counts toward the lifetime earned stat.
                 ProgressionBank.SkillPointsAwarded += points => Achievements?.TrackSkillPointsEarned(points);
                 // After the version seed (the proxy client's headers carry it). Fail closed; the
@@ -1445,6 +1610,9 @@ namespace ConditioningControlPanel.Avalonia
                 _achievementSaveTimer?.Stop();
                 _achievementSaveTimer = StartAchievementAutosave(Achievements);
                 SeedAchievementXp(Achievements);
+#if DEBUG
+                Platform.SandboxPictures.Install();   // desk runs only: a local Scrolller kit for the race's pictures
+#endif
                 if (Platform.AccountSeed.Seed())
                 {
                     // Unit 7c, with the logout clear: the push, XP banking and its two triggers (WPF
@@ -1478,10 +1646,13 @@ namespace ConditioningControlPanel.Avalonia
                     Dispatcher.UIThread.Post(async () =>
                     {
                         await Platform.AccountSeed.InitializeAsync();
+                        // WPF App.xaml.cs:4887, 4954: a signed-in provider with no V2 identity or token mints one first.
+                        await Platform.MergedAccountRecoveryHead.EnsureAuthTokenAsync();
                         await Platform.AccountSeed.ValidateRestoredSessionAsync();
                         (desktop.MainWindow as Views.Windows.MainShellWindow)?.UpdateQuickLoginUI();
-                        await Platform.WelcomeBackOffer.TryOfferAsync("startup");
                     });
+                    // WPF App.xaml.cs:3777,5092: the first look waits 5 s beside the sign-in work, not behind it.
+                    Dispatcher.UIThread.Post(async () => await Platform.WelcomeBackOffer.StartupLookAsync());
                 }
                 // WPF App.xaml.cs:2303: moderation is seeded BEFORE the AI services; RepairLaunchSettings
                 // makes the AI provider live (the one seed), so moderation goes first.
@@ -1581,13 +1752,22 @@ namespace ConditioningControlPanel.Avalonia
                 var sandboxed = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CCP_USERDATA_DIR"));
                 try { ContentPackStore.SweepStaleTemps(Path.Combine(CorePaths.EffectiveAssets, ".temp"), sandboxed ? null : Path.GetTempPath()); }
                 catch (Exception ex) { Serilog.Log.Debug("Stale pack temp sweep failed: {E}", ex.Message); }
+                // WPF App.xaml.cs:1083-1093 (the last installer download) and :2645-2655 UpdateService.CleanupOldPackages
+                // (legacy Velopack temp, old single-file extraction folders) in the background. Never in a sandbox.
+                if (!sandboxed)
+                {
+                    Platform.StaleCaches.SweepUpdateDownloads(Platform.AppUpdater.DownloadDir);
+                    var exeName = Path.GetFileNameWithoutExtension(Environment.ProcessPath);
+                    _ = Task.Run(() => Platform.StaleCaches.CleanupOldPackages(Path.GetTempPath(), exeName));
+                }
                 try
                 {
                     StartContentPacks(new ContentPackStore(), Environment.GetEnvironmentVariable("CCP_USERDATA_DIR"),
                         Environment.GetEnvironmentVariable(Platform.FriendsHead.EnvVar));
                 }
                 catch (Exception ex) { Serilog.Log.Error(ex, "Failed to initialize ContentPackStore - content packs unavailable this session"); }
-                await step(0.3, "Initializing audio...");
+                // WPF App.xaml.cs:2832-2862: video (0.5) then effects (0.6), the labels WPF shows at this stage.
+                await step(0.5, "Initializing video service...");
                 WireBrainDrainQuestMinutes();
                 // Real audio through LibVLC, seeded only if libvlc loads. If it is missing,
                 // CoreAudio stays unseeded: every clip "finishes" at once and nothing plays.
@@ -1611,11 +1791,17 @@ namespace ConditioningControlPanel.Avalonia
                     Console.WriteLine($"[Audio] LibVLC unavailable, audio disabled: {ex.Message}");
                     Serilog.Log.Warning(ex, "[Audio] LibVLC unavailable; audio disabled on this head");
                 }
+                // WPF App.xaml.cs:269-271: the transfer cache's pool, its animated-webp test and its video engine.
+                ConditioningControlPanel.Services.Transfer.AssetCompressionPlanner.ActivePool = ConditioningControlPanel.Services.Chaos.GameMediaManifest.EnumerateActive;
+                ConditioningControlPanel.Services.Transfer.AssetCompressionPlanner.IsAnimatedWebp = ConditioningControlPanel.Services.Arcademy.ArcademyLocalAssets.IsAnimatedWebpFile;
+                Platform.VideoTranscodeEngines.Install();
                 _winterSounds ??= new Platform.WinterSounds();
                 // WPF App.xaml.cs:3469: the audio player with a playlist, its own player, list and level from the
                 // settings. Cheap; nothing opens until the first Play (no libvlc = no track opens).
                 try { AudioPlaylist = new Platform.AudioPlaylistService(); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "Audio playlist player failed to start"); }
+                // WPF App.xaml.cs:3630: a Deeper enhancement rides the playlist track (embedded, sidecar or library).
+                Platform.Deeper.PlaylistEnhancementBridge.Install();
                 // Speech: Core Vosk engine over parec, seeding CoreSpeech (model is a drop-in, no download).
                 try { Platform.PulseMicSource.Seed(); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "[Speech] engine unavailable on this head"); }
@@ -1625,6 +1811,7 @@ namespace ConditioningControlPanel.Avalonia
                 CoreWebcam.RevokeConsentAction = Platform.WebcamTracker.RevokeConsent;
                 _gazeDrift = new Platform.GazeDriftCorrection(Platform.WebcamTracker.Instance, Settings.Current);
                 SeedDeeperEnhancements();
+                await step(0.6, "Initializing effects...");
                 // The plain engine (Start/Stop) is CoreEngine; the one SessionRunner seeds
                 // IsSessionRunningProvider, so the feature lock fires for a session, not a plain Start.
                 CoreSession.IsEngineRunningProvider = () => CoreEngine.IsRunning;
@@ -1641,6 +1828,9 @@ namespace ConditioningControlPanel.Avalonia
                 Sessions.Stopped += (_, _) => Controls.AmbientFxCanvas.Env.SyncShowRunning();
                 Sessions.Started += Services.Season.WinterSeason.RaiseChanged;
                 Sessions.Stopped += (_, _) => Services.Season.WinterSeason.RaiseChanged();
+                // WPF SessionEngine.cs:1766: the restored settings go through ApplySessionSettings ->
+                // LoadSettings, which refreshes the Takeover voice hint (TakeoverVoiceHint).
+                Sessions.Stopped += (_, _) => Views.Tabs.TakeoverVoiceHint.NoteSettingsReloaded();
                 IntakePunchCard = new IntakePunchCardService();
                 WireIntakeSessionCredit(Sessions);
                 // WPF Services/Session/SessionEngine.cs:396: clear session presence on every stop.
@@ -1648,9 +1838,10 @@ namespace ConditioningControlPanel.Avalonia
                 // WPF App.xaml.cs:2566: the media recap. FlashOverlay feeds images; the video scheduler feeds clips.
                 MediaHistory = new MediaHistoryService();
                 if (CoreEngine.Video is { } recapVideo)
-                    recapVideo.VideoStarted += () => MediaHistory?.RecordVideo(recapVideo.LastVideoPath);
+                    recapVideo.VideoStarted += () => RecordStartedVideo(recapVideo.LastVideoPath, MediaHistory, Sessions?.SessionLog);
                 //
-                await step(0.85, "Initializing companion...");
+                // WPF App.xaml.cs:2929,3069: achievements (0.75) before companion (0.85); the bar never runs back.
+                await step(0.75, "Loading achievements...");
                 // WPF App.xaml.cs:2690: built unconditionally, UseCompanionBrain decides per send. The bark
                 // echo is attached by Platform.BarkHead.Start below; command executor and
                 // activities are CompanionEffects (seeded below). SeedMemorySignals seeds UserMessageSent for the memory
@@ -1675,7 +1866,7 @@ namespace ConditioningControlPanel.Avalonia
                 // seam every page already calls; PanicSurfaces "tour" ends a tour at once.
                 Tours.TutorialHead.Seed();
 
-                await step(0.75, "Loading achievements...");
+                await step(0.85, "Initializing companion...");
                 // Achievements: the Core engine over the same achievements.json WPF uses, seeded the
                 // way WPF App.xaml.cs:384/:394 seeds the two unlock seams. Unlocked is raised on the
                 // caller's thread; the popup hops to the UI thread as WPF's DispatcherHelper does.
@@ -1753,12 +1944,18 @@ namespace ConditioningControlPanel.Avalonia
                     }
                 };
                 SeedLevelAchievements(Achievements);
+                Platform.ActivityIdleSource.Start();   // WPF App.xaml.cs:2864: the tracker runs before the bark sources hear its flip
                 StartQuests();
+                // WPF SessionEngine's EMI Desk raise points; after StartQuests so firstSessionEver reads the
+                // start the achievement tracker has already counted.
+                if (Sessions != null) Views.Windows.EmiDesk.EmiSessionMoments.Attach(Sessions);
                 Platform.CompanionHead.Start();   // WPF App.Companion: switch seams, companion XP, drain, level-up
                 Platform.BarkHead.Start();        // WPF App.Bark (App.xaml.cs:313/336/604/2826): rules, gate, sources
                 // WPF App.xaml.cs:290: a game.* palette row is listed only when this head can start it.
                 SettingsPaletteIndex.GameAvailableProvider = Views.Windows.LauncherWindow.CanStartGame;
-                SettingsPaletteIndex.WallpaperDoorAvailableProvider = () => false;   // owner 2026-11-01: no door on this head
+                // Owner 2026-12-09 (the full 1 to 1): Studio > Wallpaper runs on this head (Platform/WallpaperHead), so the
+                // door is open on Windows and Linux; a Linux desktop with no wallpaper interface says so on the page.
+                SettingsPaletteIndex.WallpaperDoorAvailableProvider = () => true;
                 // WPF App.xaml.cs:312: the race's door asks this head's prize store (P31).
                 ConditioningControlPanel.Services.Race.RacingAccess.IsGrantedProvider = id => Platform.PrizeOwnership.IsGranted(id);
                 // WPF App.xaml.cs:313: the race charts a track through this head's decoder (LibVLC, not NAudio).
@@ -1772,6 +1969,9 @@ namespace ConditioningControlPanel.Avalonia
                 // (WPF leaves it unseeded = all available). Seeded before the service so it is never unset.
                 CoreProgram.TaskAvailableProvider = Platform.ProgramCapabilities.IsAvailable;
                 Programs = new Services.Program.ProgramService();
+                // WPF App.xaml.cs:3039-3044: follows Programs (subscribes to ChapterCompleted, silent catch-up
+                // of everything banked, before the session catalogue below reads CustomSessions).
+                ProgramRewards = new Platform.ProgramRewardService(Programs);
                 Platform.ChasterHead.AttachPrograms(Programs);   // WPF ChasterHooks.cs:65-69
                 CoreQuests.TrackProgramVerifierProvider = (category, amount) => Programs?.TrackVerifier(category, amount);   // WPF App.xaml.cs:413
 
@@ -1828,6 +2028,9 @@ namespace ConditioningControlPanel.Avalonia
                 // WPF App.xaml.cs:505: the Reconnect answer for gates (Core PatreonReconnectRule).
                 TierGate.ReconnectIsTheAnswerProvider = Views.Windows.MainShellWindow.ReconnectIsTheAnswerNow;
                 var shell = (Views.Windows.MainShellWindow)desktop.MainWindow;
+                // WPF App.xaml.cs:3780-3781 starts the pending-outcome report + background update check during service
+                // init (then its own 500 ms), not after the first frame; this is the first point with a shell to own it.
+                _ = Platform.AppUpdater.StartupAsync(shell);
                 Platform.AfterFirstFrame.Schedule(shell, StartRichPresence);
                 CoreEngine.StartedHook = shell.OnEngineStarted;
                 CoreEngine.StoppedHook = shell.OnEngineStopped;
@@ -1874,6 +2077,7 @@ namespace ConditioningControlPanel.Avalonia
                     StopDesktopOverlays();
                     Views.Overlays.CornerGifOverlay.StopAll();   // WPF CornerGifService.OnMainWindowClosing / OnExit
                     Views.Overlays.SpeakCueOverlay.CloseActive();   // a topmost window must not outlive the shell
+                    Views.Windows.LockCardWindow.ForceResetQueue();   // nothing queued outlives the shell
                     Views.Windows.LockCardWindow.ForceCloseAll();
                 };
                 // WPF App.xaml.cs:2602: restore at ApplicationIdle, once startup has settled (#709).
@@ -1902,6 +2106,8 @@ namespace ConditioningControlPanel.Avalonia
                 {
                     try { Views.Games.GameWindow.LaunchDtrhFromArgs(desktop.Args); }
                     catch (Exception ex) { Serilog.Log.Warning(ex, "--dtrh launch failed"); }
+                    // WPF App.xaml.cs:4105-4234, after --dtrh: --race, --race-track, --race-cloud, --goon, --fyp, --arcademy.
+                    Views.Games.GameWindow.LaunchShortcutsFromArgs(desktop.Args);
                 }, DispatcherPriority.ApplicationIdle);
                 var boot = Views.Windows.LauncherWindow.Boot;
                 bool panelHidden = Services.Launcher.LauncherBoot.PanelStartsHidden(boot, Views.Windows.MainShellWindow.LockdownActive);
@@ -1945,8 +2151,6 @@ namespace ConditioningControlPanel.Avalonia
                         command is null ? null : "Copy command",
                         command is null ? null : () => _ = shell.Clipboard?.SetTextAsync(command));
                 });
-                // WPF App.xaml.cs:4858: pending-outcome report + background update check.
-                Platform.AfterFirstFrame.Schedule(shell, async () => await Platform.AppUpdater.StartupAsync(shell));
                 // The startup art list for the next launch: what the shell, the boot surface and their first
                 // repaints loaded. Nothing is recorded without a splash (tests, renders, checks).
                 if (Helpers.StartupArt.Recording)
@@ -1977,8 +2181,6 @@ namespace ConditioningControlPanel.Avalonia
             Views.Overlays.BrainDrainOverlay.CloseAll(); // WPF OverlayService.StopBrainDrainBlur :2571
         }
 
-        /// <summary>WPF App.OnAchievementUnlocked (App.xaml.cs:3815): one popup per unlock, shown at once.
-        /// ponytail: no sound, no Discord webhook - neither service exists on this head.</summary>
         // WPF ProgressionService.cs:104,162: achievements count settled XP from awards and claims.
         internal static Action<ProgressionBank.XpAward> SeedAchievementXp(AchievementEngine engine)
         {
@@ -2031,11 +2233,21 @@ namespace ConditioningControlPanel.Avalonia
         /// startup leaves it null and the seeded account is read at unlock time.</summary>
         internal static void WireAchievementUnlocks(AchievementEngine engine, DiscordAccount? discord = null)
         {
-            engine.Unlocked += (_, a) => Dispatcher.UIThread.Post(() => ShowAchievementPopup(a));
+            // WPF AchievementService.cs:69-78: on the UI thread, the unlock event then ONE achievement pattern.
+            engine.Unlocked += (_, a) => Dispatcher.UIThread.Post(() =>
+            {
+                ShowAchievementPopup(a);
+                try { AchievementHaptic(); }
+                catch (Exception ex) { Serilog.Log.Debug("Achievement haptic failed: {E}", ex.Message); }
+            });
             engine.Unlocked += (_, a) => ShowWardrobeRewardToasts(a);
             engine.Unlocked += (_, a) => AnnounceAchievement(a, discord ?? Platform.AccountSeed.Discord);
             engine.BubbleMilestone += total => Dispatcher.UIThread.Post(() => ShowBubbleMilestonePopup(total));
         }
+
+        /// <summary>WPF <c>_ = App.Haptics?.AchievementPatternAsync()</c>: the service gates it (its Achievement rule,
+        /// the mixer's HapticsAccess door, panic). Tests swap it.</summary>
+        internal static Action AchievementHaptic = () => _ = CoreHaptics.Service?.AchievementPatternAsync();
 
         /// <summary>WPF AchievementService.ShowBubbleMilestoneNotification (AchievementService.cs:468-490): the
         /// same card the race shows for a crossed hundred (GameWindow.Race.cs RaceCreateMilestonePopup).</summary>
@@ -2055,12 +2267,11 @@ namespace ConditioningControlPanel.Avalonia
         }
 
         /// <summary>WPF PlayAchievementSound + the DiscordShareAchievements post (App.xaml.cs:4180-4205).
-        /// WPF plays SystemSounds.Asterisk; Linux has no stock one, so a bundled chime (quests use chime1).
+        /// WPF plays SystemSounds.Asterisk: so does Windows here; Linux has no stock one, so the bundled chime2.
         /// The name is always CustomDisplayName-first for privacy, as WPF.</summary>
         internal static Task<bool>? AnnounceAchievement(Models.Achievement a, DiscordAccount? discord)
         {
-            CoreAudio.PlayOneShot(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Resources", "sounds", "chime2.mp3"),
-                Math.Clamp(CoreSettings.Current.MasterVolume / 100f, 0f, 1f), "achievement");
+            Platform.SystemSound.Play(Platform.SystemSound.Kind.Asterisk, "system:achievement", "chime2.mp3", "achievement");
             if (!CoreSettings.Current.DiscordShareAchievements)
             {
                 Serilog.Log.Information("Achievement '{Name}' not shared to Discord: DiscordShareAchievements is off", a.Name);
@@ -2073,6 +2284,24 @@ namespace ConditioningControlPanel.Avalonia
             {
                 if (t.IsFaulted || t.IsCanceled || !t.Result)
                     Serilog.Log.Warning(t.Exception?.GetBaseException(), "Achievement '{Name}' did NOT post to Discord", a.Name);
+            }, TaskContinuationOptions.ExecuteSynchronously);
+            return task;
+        }
+
+        /// <summary>WPF ProgressionService.SpendXPOnLevels:290-302 with DiscordService.SendLevelUpWebhookAsync: outside
+        /// offline mode, with DiscordShareLevelUps on and a milestone level, post the level to the community channel.
+        /// The name is always CustomDisplayName-first for privacy, as WPF. Null when nothing is sent.</summary>
+        internal static Task<bool>? AnnounceLevelUp(int level, DiscordAccount? discord)
+        {
+            var s = CoreSettings.Current;
+            if (ProgressionBank.InOfflineMode(s) || !s.DiscordShareLevelUps || !ProgressionBank.IsLevelMilestone(level)) return null;
+            var task = discord?.SendLevelUpWebhookAsync(level,
+                discord.CustomDisplayName ?? Platform.AccountSeed.Patreon?.DisplayName ?? "Someone",
+                CoreAccount.UnifiedUserId, () => CoreSettings.Current.AuthToken, DiscordAccount.ModThemeId(CoreMods.ActiveModId));
+            task?.ContinueWith(t =>
+            {
+                if (t.IsFaulted || t.IsCanceled || !t.Result)
+                    Serilog.Log.Warning(t.Exception?.GetBaseException(), "Level {Level} did NOT post to Discord", level);
             }, TaskContinuationOptions.ExecuteSynchronously);
             return task;
         }
@@ -2283,7 +2512,7 @@ namespace ConditioningControlPanel.Avalonia
             => global::ConditioningControlPanel.Services.Reset.UiThreadExit.Begin(0,
                 () => Serilog.Log.Warning("Exit still running after {Ms} ms at step {Step}; killing the process", graceMs, _exitStep),
                 exit: _ => { },   // the lifetime is already exiting; only the backstop is wanted
-                terminate: terminate ?? (_ => { Serilog.Log.CloseAndFlush(); System.Diagnostics.Process.GetCurrentProcess().Kill(); }),
+                terminate: terminate ?? (_ => { Platform.LogPipeline.WriteSessionFooter(); System.Diagnostics.Process.GetCurrentProcess().Kill(); }),
                 graceMs: graceMs);
 
         private void OnDesktopExit(object? sender, ControlledApplicationLifetimeExitEventArgs e)
@@ -2310,7 +2539,9 @@ namespace ConditioningControlPanel.Avalonia
             try { SaveAchievementsOnExit(_achievementSaveTimer, Achievements); } catch { /* the store logs write failures */ }
             ArmExitBackstop();
             // WPF App.xaml.cs:5936 restores the desktop before slow teardown.
+            // The collage first, then the Takeover picture; then WPF StopAndFlush's wait for the moving one.
             try { Platform.WallpaperHead.Service?.ShutdownAsync().Wait(TimeSpan.FromSeconds(3)); } catch { }
+            try { Platform.WallpaperHead.Service?.Dynamic?.WaitStopped(TimeSpan.FromSeconds(3)); } catch { }
             ExitStep("media and libvlc teardown");
 
             FlushEmiDeskOnExit();   // #5632: appClosing flinch, unwire, then save emi-desk.json now
@@ -2325,6 +2556,7 @@ namespace ConditioningControlPanel.Avalonia
             try { CoreEngine.BubbleCount?.Dispose(); } catch { }
             try { CoreEngine.Video?.Dispose(); } catch { }
             // WPF App.xaml.cs:6609: the audio player's own libvlc player goes before libvlc does.
+            Platform.Deeper.PlaylistEnhancementBridge.Uninstall();
             try { (AudioPlaylist as IDisposable)?.Dispose(); } catch (Exception ex) { Serilog.Log.Debug("AudioPlaylist dispose error: {Error}", ex.Message); }
             StopRadioOnExit();
             // After the first save and ArmExitBackstop: a libvlc Stop that hangs here cannot lose settings.
@@ -2341,12 +2573,16 @@ namespace ConditioningControlPanel.Avalonia
             try { Platform.LayeredAudio.Instance?.Shutdown(); } catch { }
             try { ReleaseContent?.Dispose(); } catch { }
             try { Platform.ChasterHead.Service?.Dispose(); } catch { }
+            // WPF ShutdownFlush (BackRoomRemotePool.ReleaseShared): the room's warm Scrolller clips outlive a room close
+            // for a quick re-open, never the app: every materialized file goes back now.
+            try { Views.BackRoom.RoomClipPool.ReleaseShared(); } catch { }
 
             ExitStep("final sync push and saves");
             // WPF App.OnExit: a best-effort final push, capped at 2 s (off the UI thread, as WPF's Task.Run).
             try { if (Platform.AccountSeed.Sync is { Loaded: true } sync) System.Threading.Tasks.Task.Run(() => sync.PushAsync("shutdown")).Wait(TimeSpan.FromSeconds(2)); }
             catch { /* never block exit */ }
             Platform.AccountSeed.Sync?.StopHeartbeat();
+            Platform.ActivityIdleSource.Stop();   // WPF App.OnExit: ActivityTracker?.Dispose()
 
             // Flush while the dispatcher is still usable. In particular, a serialize retry from a
             // background save must not see the shutdown-safe drop provider below.
@@ -2358,6 +2594,7 @@ namespace ConditioningControlPanel.Avalonia
             try { IntakePunchCard?.Dispose(); } catch { /* flush pending intake credit */ }
             try { Quests?.Dispose(); } catch { /* WPF App.OnExit:6104; saves only when dirty */ }
             try { FeatureDayLog?.Dispose(); } catch (Exception ex) { Serilog.Log.Debug(ex, "FeatureDayLog flush on shutdown failed"); } // WPF App.OnExit:6270
+            try { ProgramRewards?.Dispose(); } catch { /* WPF App.OnExit:6808 */ }
             try { Programs?.Dispose(); } catch { /* WPF App.OnExit:6309; flushes unsaved program state */ }
             try { MediaHistory?.Dispose(); } catch { /* WPF App.OnExit:6231; flushes the final entries */ }
             ExitStep("service shutdown");
@@ -2390,6 +2627,7 @@ namespace ConditioningControlPanel.Avalonia
             try { Views.Overlays.BlinkTrainerSession.Stop(); } catch { /* WPF Application.Exit += Stop */ }
             try { Views.Chaos.ChaosRunHost.ForceShutdown(); } catch { /* WPF App.OnExit:6241 Chaos.ForceShutdown */ }
             try { Views.Games.GameWindow.CloseDtrhForExit(); } catch { /* WPF App.OnExit:5948 DtrhHostService.CloseActive */ }
+            try { Views.Games.GameWindow.CloseArcademyForExit(); } catch { /* WPF App.OnExit:6664 ArcademyHostService.ShutdownFlush */ }
             try { Views.Games.GameWindow.CloseCounterForExit(); } catch { /* WPF App.OnExit:6433 CloseFor(CloseAppExit) */ }
             try { Views.Games.GameWindow.DrainGoonInboxForExit(TimeSpan.FromSeconds(3)); } catch { /* partner media never outlives the app */ }
             try { global::ConditioningControlPanel.Avalonia.Possession.PossessionAvaloniaHead.Warden?.Dispose(); } catch { }
@@ -2410,6 +2648,7 @@ namespace ConditioningControlPanel.Avalonia
             Views.Windows.EmiDesk.EmiBookOffer.Stop();   // its dispatcher timer must not fire past exit
             DescentCountdown?.Dispose();   // its pool timer outlives the dispatcher otherwise
             ConditioningControlPanel.Services.Companion.Asks.CompanionAskService.Instance.Stop();   // same
+            Platform.WebProcessMemoryGuard.Stop();   // same: Linux /proc poll timer must not outlive desktop exit
             _desktopDispatch?.Stop();
             Platform.SecretStore.ClearCache();   // WPF App.OnExit:6785-6786: drop in-memory secrets last
             ExitStep("after OnDesktopExit (Program end, ProcessExit handlers)");

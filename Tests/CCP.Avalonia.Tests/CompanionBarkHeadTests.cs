@@ -97,7 +97,8 @@ public sealed class CompanionBarkHeadTests
     {
         var src = Regex.Replace(File.ReadAllText(Path.Combine(Root(), "CCP.Avalonia", "App.axaml.cs")),
             @"//[^\n]*|/\*.*?\*/|@?""(?:[^""\\]|\\.)*""", " ", RegexOptions.Singleline);
-        Assert.Matches(@"StartQuests\(\);\s*Platform\.CompanionHead\.Start\(\);\s*Platform\.BarkHead\.Start\(\);", src);
+        // The EMI Desk session moments attach between the quests and the two heads (they read the tracker's first-session count).
+        Assert.Matches(@"StartQuests\(\);\s*(?:if \(Sessions != null\) [\w.]+\.EmiSessionMoments\.Attach\(Sessions\);\s*)?Platform\.CompanionHead\.Start\(\);\s*Platform\.BarkHead\.Start\(\);", src);
     }
 
     [Fact]
@@ -788,7 +789,10 @@ public sealed class CompanionBarkHeadTests
         try
         {
             s.AvatarMuted = false;
+            s.AvatarEnabled = true;
             s.IdleGiggleIntervalSeconds = 120;
+            // On screen: WPF Speech.cs:753-757 returns before ResetIdleTimer (:801) for a hidden or muted tube.
+            tube.Show();
             BarkHead.Engine = Seeded(Rule("Idle", "idle"), out var spoken);
             tube.RestartIdleTimer();
             var pending = (global::Avalonia.Threading.DispatcherTimer)timerField.GetValue(tube)!;
@@ -846,6 +850,17 @@ public sealed class CompanionBarkHeadTests
         finally { tube.Close(); lifetimeField.SetValue(Application.Current, lifetime); }
     });
 
+    [Fact] // WPF App.xaml.cs:2905 and BarkService.cs:579: a finished lesson reaches the rules with its id.
+    public void LessonBarkPassesTheLessonIdToTheEngine() => WithSeamsRestored(_ =>
+    {
+        Seeded(Rule("ChaosLessonComplete", "lesson done", ("lesson_id", "combo")), out var spoken);
+        Assert.NotNull(ConditioningControlPanel.Services.Chaos.ChaosLessons.LessonBark);
+        ConditioningControlPanel.Services.Chaos.ChaosLessons.LessonBark!("defuse");
+        Assert.Null(spoken());
+        ConditioningControlPanel.Services.Chaos.ChaosLessons.LessonBark!("combo");
+        Assert.Equal("lesson done", spoken());
+    });
+
     [Fact] // WPF ChaosLessons.cs:187 and BarkService.cs:583 (#3505).
     public void FirstTimeBarkPassesTheBonusIdToTheEngine() => WithSeamsRestored(_ =>
     {
@@ -854,6 +869,34 @@ public sealed class CompanionBarkHeadTests
         Assert.Null(spoken());
         ConditioningControlPanel.Services.Chaos.ChaosLessons.FirstTimeBark!("first_play");
         Assert.Equal("first play", spoken());
+    });
+
+    [Theory]   // WPF BarkService.cs:438: rank and total reach the rules (the shipped lb_* rules match on rank; 0 = unranked)
+    [InlineData(2, "top3")]
+    [InlineData(0, "unranked")]
+    [InlineData(40, "field")]
+    public void LeaderboardViewedPassesRankAndTotalToTheEngine(int rank, string expected) => WithSeamsRestored(_ =>
+    {
+        BarkRule R(string id, string line, params (string, object)[] c)
+        {
+            var r = Rule("LeaderboardViewed", line);
+            r.Id = id;
+            r.ClassRaw = "safety";   // bypasses timing so every case speaks
+            r.Conditions = c.ToDictionary(x => x.Item1, x => x.Item2);
+            return r;
+        }
+        var e = new BarkEngine(() => new BarkRuleSet(new[]
+        {
+            R("lb_top3", "top3", ("rank_gte", 1), ("rank_lte", 3), ("total_eq", 1234)),
+            R("lb_unranked", "unranked", ("rank_eq", 0), ("total_eq", 1234)),
+            R("lb_field", "field", ("rank_gt", 10), ("total_eq", 1234)),
+        }));
+        BarkHead.Seed(e);
+        e.Start();
+        string? said = null;
+        e.BarkSpoken += (_, line) => said = line;
+        CoreBark.NotifyLeaderboardViewed(rank, 1234);
+        Assert.Equal(expected, said);
     });
 
     [Fact]
@@ -993,8 +1036,10 @@ public sealed class CompanionBarkHeadTests
         var hooks = (CoreModsHooks.ActiveCompanionProvider, CoreModsHooks.SwitchCompanion, CoreModsHooks.ReloadBarkRules,
             CoreSettingsHooks.SettingChangedSink, CoreBark.UiAction, CoreBark.TabNavigated, CoreBark.FeatureOpened, CoreBark.AvatarClicked);
         var chaos = (CoreBark.ChaosDraftAutopick, CoreBark.ChaosRankUp, CoreBark.ChaosResultsShown, CoreBark.AllLinesProvider);
+        var leaderboard = CoreBark.LeaderboardViewed;
         var firstTimeBark = ConditioningControlPanel.Services.Chaos.ChaosLessons.FirstTimeBark;
         var giftGivenBark = ConditioningControlPanel.Services.Chaos.ChaosLessons.GiftGivenBark;
+        var lessonBark = ConditioningControlPanel.Services.Chaos.ChaosLessons.LessonBark;
         var emi = (ConditioningControlPanel.Services.EmiDesk.EmiBarkBridge.DeskFire, ConditioningControlPanel.Services.EmiDesk.EmiBarkBridge.VideoTitleProbe);
         // Seed points the bridge at the real desk, whose holds land on the shared line engine.
         using var emiScope = new EmiTestScope();
@@ -1009,8 +1054,10 @@ public sealed class CompanionBarkHeadTests
             (CoreModsHooks.ActiveCompanionProvider, CoreModsHooks.SwitchCompanion, CoreModsHooks.ReloadBarkRules,
                 CoreSettingsHooks.SettingChangedSink, CoreBark.UiAction, CoreBark.TabNavigated, CoreBark.FeatureOpened, CoreBark.AvatarClicked) = hooks;
             (CoreBark.ChaosDraftAutopick, CoreBark.ChaosRankUp, CoreBark.ChaosResultsShown, CoreBark.AllLinesProvider) = chaos;
+            CoreBark.LeaderboardViewed = leaderboard;
             ConditioningControlPanel.Services.Chaos.ChaosLessons.FirstTimeBark = firstTimeBark;
             ConditioningControlPanel.Services.Chaos.ChaosLessons.GiftGivenBark = giftGivenBark;
+            ConditioningControlPanel.Services.Chaos.ChaosLessons.LessonBark = lessonBark;
             (ConditioningControlPanel.Services.EmiDesk.EmiBarkBridge.DeskFire, ConditioningControlPanel.Services.EmiDesk.EmiBarkBridge.VideoTitleProbe) = emi;
             (s.AvatarEnabled, s.BarkChatSuppressionMs) = (state.AvatarEnabled, state.BarkChatSuppressionMs);
             s.BarkVariantRotation.Clear();

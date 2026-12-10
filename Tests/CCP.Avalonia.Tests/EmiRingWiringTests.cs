@@ -56,14 +56,14 @@ public sealed class EmiRingWiringTests
     });
 
     [Fact]
-    public Task CatalogueHidesDoorsWithNoSurfaceAndComposesInTableOrder() => WithFreshState(() =>
+    public Task CatalogueCarriesEveryDoorAndComposesInTableOrder() => WithFreshState(() =>
     {
         var ids = EmiTargets.All.Select(t => t.Id).ToList();
-        // Table order, minus exactly the doors this head cannot open.
-        var hidden = new[] { "arcademy", "spiral", "goon", "backroom" };
-        Assert.Equal(EmiDoors.All.Select(d => d.Id).Except(hidden), ids);
+        // Table order, every WPF door (lane j7: arcademy, spiral, goon and backroom have their surfaces now).
+        Assert.Equal(EmiDoors.All.Select(d => d.Id), ids);
 
-        // A brand new user: no pins, no usage, so the first six available doors in order.
+        // A brand new user without the tiers: no pins, no usage, so the first six unlocked doors in order
+        // (the Arcademy and the feed are padlocked and six unlocked cards fill the ring, as on WPF).
         var ring = EmiSuggester.Compose(EmiTargets.All).Select(s => s.Target.Id);
         Assert.Equal(new[] { "loom", "sessions", "flashes", "codex", "videos", "subliminals" }, ring);
 
@@ -99,6 +99,41 @@ public sealed class EmiRingWiringTests
             Assert.False(desk.RingOpen);
             Assert.Equal(1, EmiState.Current.RingIgnoreStreak);
             desk.Close();
+        });
+    });
+
+    // WPF EmiDeskWindow.Ring.cs:155-156,186-205: the ring watch is a window-wide PreviewMouseMove, so a drag on the
+    // resize grip past the 6 DIP drag threshold folds the fan, as a body drag does; a nudge under it does not.
+    [Fact]
+    public Task AGripDragPastTheThresholdFoldsTheRing() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        return WithFreshState(() =>
+        {
+            var desk = new EmiDeskWindow();
+            double width = ConditioningControlPanel.CoreSettings.Current.EmiDeskWidth;
+            try
+            {
+                desk.Show();
+                Dispatcher.UIThread.RunJobs();
+                desk.ToggleRing();
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(desk.RingOpen);
+                var grip = desk.FindControl<Control>("ResizeGrip")!;
+                var at = grip.TranslatePoint(new Point(grip.Bounds.Width / 2, grip.Bounds.Height / 2), desk)!.Value;
+                desk.MouseDown(at, global::Avalonia.Input.MouseButton.Left);
+                desk.MouseMove(at + new Point(3, 0));
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(desk.RingOpen);
+                desk.MouseMove(at + new Point(20, 0));
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(desk.RingOpen);
+                desk.MouseUp(at + new Point(20, 0), global::Avalonia.Input.MouseButton.Left);
+            }
+            finally { desk.Close(); ConditioningControlPanel.CoreSettings.Current.EmiDeskWidth = width; }
         });
     });
 

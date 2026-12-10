@@ -76,6 +76,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             int? analysis = RaceAnalysisMessageGeneration.Value;
             bool Current() => !_raceDisposed && !_closing && (analysis == null || analysis == _raceAnalysisGen);
             if (!Current()) return;
+            LogRaceDevTrackPost(msg);   // WPF PostTrack :748: logged under the dev args
             if (Dispatcher.UIThread.CheckAccess()) { try { Post(msg); } catch { } }
             else Dispatcher.UIThread.Post(() => { try { if (Current()) Post(msg); } catch { } });
         }
@@ -334,6 +335,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             RaceStopTrack();
             _raceTrackClock = null;
             _raceClock = null;
+            if (_racePlayer != null) _racePlayer.Ended -= OnRaceTrackEnded;
             try { _racePlayer?.Dispose(); } catch (Exception ex) { Log.Debug("RaceHost: player dispose: {E}", ex.Message); }
             _racePlayer = null;
         }

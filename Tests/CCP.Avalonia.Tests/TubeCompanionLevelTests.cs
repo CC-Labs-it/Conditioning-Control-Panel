@@ -126,7 +126,7 @@ public sealed class TubeCompanionLevelTests
             CompanionCore.AddCompanionXP(CompanionProgress.GetXPForLevel(9), "test");
             Assert.Contains("10", caption.Text);
             while (tube.TypewriterFrame is { } typed) typed();   // priority lines type (WPF Speech.cs:373,515)
-            Assert.Contains("level 10", text.Text);
+            Assert.EndsWith(" is now level 10! Keep going!", text.Text);   // WPF Reactions.cs:561 verbatim
             Assert.True(tube.HasBubbleUp);
             Assert.Equal(new[] { true }, sounds);   // WPF Speech.cs:332,543-546: the milestone giggles
             PanicSurfaces.All.Single(x => x.Id == "tube-speech").Stop(shell);
@@ -134,7 +134,7 @@ public sealed class TubeCompanionLevelTests
             progress.Level = 99; progress.CurrentXP = 0;
             CompanionCore.AddCompanionXP(CompanionProgress.GetXPForLevel(99), "test");
             while (tube.TypewriterFrame is { } typed2) typed2();
-            Assert.Contains("MAX LEVEL", text.Text);
+            Assert.EndsWith(" reached MAX LEVEL! *sparkles*", text.Text);   // WPF Reactions.cs:557 verbatim
             Assert.True(tube.HasBubbleUp);
             shell.OnEngineStopped();   // WPF Reactions.cs:631-635: a stop only giggles, the line stays
             Assert.True(tube.HasBubbleUp);

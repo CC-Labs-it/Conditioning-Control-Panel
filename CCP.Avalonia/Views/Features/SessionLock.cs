@@ -1,7 +1,9 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Data;
 using Avalonia.LogicalTree;
 
 namespace ConditioningControlPanel.Avalonia.Views.Features
@@ -16,8 +18,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         public static readonly AttachedProperty<bool> OwnedProperty =
             AvaloniaProperty.RegisterAttached<SessionLock, Control, bool>("Owned");
 
-        private static readonly AttachedProperty<object?> SavedToolTipProperty =
-            AvaloniaProperty.RegisterAttached<SessionLock, Control, object?>("SavedToolTip");
+        // The reason sits ABOVE the control's own tip (animation priority) instead of replacing it, so a tip
+        // bound to a loc key is still that binding when the lock lifts and follows a later language switch
+        // (WPF SessionLock.cs:131, 149-150 captures the Binding and restores it with SetBinding).
+        private static readonly AttachedProperty<IDisposable?> TipHoldProperty =
+            AvaloniaProperty.RegisterAttached<SessionLock, Control, IDisposable?>("TipHold");
 
         private static readonly AttachedProperty<bool> ToolTipSavedProperty =
             AvaloniaProperty.RegisterAttached<SessionLock, Control, bool>("ToolTipSaved");
@@ -26,25 +31,37 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         public static bool GetOwned(Control element) => element.GetValue(OwnedProperty);
 
         /// <summary>WPF ApplyLockToolTip: borrow the tooltip while locked, put the original back
-        /// verbatim on unlock. Idempotent both ways; unlocked with nothing saved is a no-op.</summary>
+        /// (binding included) on unlock. Idempotent both ways; unlocked with nothing saved is a no-op.</summary>
         internal static void ApplyLockToolTip(Control element, bool locked, string? reason)
         {
             if (locked)
             {
                 if (!element.GetValue(ToolTipSavedProperty))
                 {
-                    element.SetValue(SavedToolTipProperty, ToolTip.GetTip(element));
+                    // A row combo may wear RowComboFit's full-value tip: give the box its own tip back
+                    // first, so the box's own tip is what gets saved (WPF 7.4 review, wave 8).
+                    if (element is ComboBox fit) global::ConditioningControlPanel.Avalonia.Controls.Rows.RowComboFit.ReleaseTip(fit);
                     element.SetValue(ToolTipSavedProperty, true);
                 }
-                ToolTip.SetTip(element, reason);
+                element.GetValue(TipHoldProperty)?.Dispose();
+                element.SetValue(TipHoldProperty, element.SetValue(ToolTip.TipProperty, (object?)reason, BindingPriority.Animation));
+                // WPF ToolTipService.SetShowOnDisabled(element, true): the sweep disables the control,
+                // and the reason is only worth anything if the player can read it on the greyed row.
+                ToolTip.SetShowOnDisabled(element, true);
             }
             else if (element.GetValue(ToolTipSavedProperty))
             {
-                ToolTip.SetTip(element, element.GetValue(SavedToolTipProperty));
-                element.ClearValue(SavedToolTipProperty);
+                element.GetValue(TipHoldProperty)?.Dispose();
+                element.ClearValue(TipHoldProperty);
                 element.ClearValue(ToolTipSavedProperty);
+                element.ClearValue(ToolTip.ShowOnDisabledProperty);
+                // A row combo whose value is trimmed right now shows it whole again over its own tip.
+                if (element is ComboBox fitted) global::ConditioningControlPanel.Avalonia.Controls.Rows.RowComboFit.Refresh(fitted);
             }
         }
+
+        /// <summary>True while a lock has borrowed this element's tool tip (RowComboFit stands aside).</summary>
+        internal static bool HoldsToolTip(AvaloniaObject element) => element.GetValue(ToolTipSavedProperty);
 
         /// <summary>Every marked control under <paramref name="root"/>, collapsed ones included
         /// (logical tree, so a hidden tab is still painted - WPF FindOwnedControls).</summary>

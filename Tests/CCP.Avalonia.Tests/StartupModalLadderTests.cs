@@ -7,6 +7,7 @@ using Avalonia.Headless;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services.Startup;
@@ -246,6 +247,61 @@ public sealed class StartupModalLadderTests
             }
         }
         finally { StartupLadder.ResetForTests(); }
+    });
+
+    // WPF StartupPresenter.cs:359,379-382: the Prize Counter sheet down parks the ladder without spending its
+    // five minutes, and a passive card offered meanwhile becomes an Inbox row.
+    [Fact]
+    public Task ThePrizeCounterSheetParksTheLadder() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        try
+        {
+            var sheet = true;
+            StartupLadder.CounterSheetOpen = () => sheet;
+            var shown = false;
+            var abandoned = false;
+            StartupLadder.EnqueueModal("whats-new", 30, () => { shown = true; return Task.CompletedTask; }, () => abandoned = true);
+            StartupLadder.PresentOrInbox(new InboxItem { Key = "card", Open = () => throw new InvalidOperationException() });
+            Assert.True(StartupLadder.Inbox.Contains("card"));
+            await Step();
+            var clock = (StartupLadder.TestClock)StartupLadder.Time;
+            for (var i = 0; i < 610; i++) { clock.Advance(StartupLadder.ModalPoll); for (var j = 0; j < 5; j++) await Task.Yield(); }
+            Assert.False(shown);
+            Assert.False(abandoned);
+            sheet = false;
+            clock.Advance(StartupLadder.ModalPoll);
+            for (var i = 0; i < 5; i++) await Task.Yield();
+            Assert.True(shown);
+        }
+        finally { StartupLadder.ResetForTests(); }
+    });
+
+    // WPF StartupPresenter.cs:402-409: "window ready" is the owner's IsLoaded, true in the tray, so a panel started
+    // minimised still gets its startup dialogs; with nothing on screen to own one, it keeps its own taskbar entry.
+    [Fact]
+    public Task ATrayStartedPanelIsReadyAndItsDialogStaysReachable() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        var shell = new MainShellWindow();
+        global::Avalonia.Controls.Window? dialog = null;
+        try
+        {
+            Assert.False(shell.LadderReady);   // never opened: WPF IsLoaded false
+            shell.Show();
+            shell.Hide();                      // StartMinimized: opened, then into the tray
+            Assert.True(shell.LadderReady);
+            dialog = new global::Avalonia.Controls.Window { ShowInTaskbar = false };
+            var closed = dialog.ShowDialogSafe(shell);
+            Assert.True(dialog.IsVisible);
+            Assert.Null(dialog.Owner);
+            Assert.True(dialog.ShowInTaskbar);
+            dialog.Close();
+            await closed;
+            shell.Close();
+            Assert.False(shell.LadderReady);
+        }
+        finally { dialog?.Close(); shell.Close(); StartupLadder.ResetForTests(); }
     });
 
     [Fact]

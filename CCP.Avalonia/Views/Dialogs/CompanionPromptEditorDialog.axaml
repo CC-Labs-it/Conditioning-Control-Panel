@@ -52,6 +52,15 @@
             <Setter Property="AcceptsReturn" Value="True"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+            <!-- WPF's keyed style has no template, so the stock Aero2 TextBox draws it: border #7EB4EA on
+                 hover, #569DE5 with keyboard focus (Aero2 TextBox.MouseOver.Border / TextBox.Focus.Border).
+                 Fluent would show a grey hover and the OS accent. -->
+            <Style Selector="^:pointerover /template/ Border#PART_BorderElement">
+                <Setter Property="BorderBrush" Value="#7EB4EA"/>
+            </Style>
+            <Style Selector="^:focus-within /template/ Border#PART_BorderElement">
+                <Setter Property="BorderBrush" Value="#569DE5"/>
+            </Style>
         </ControlTheme>
 
         <ControlTheme x:Key="ResetButton" TargetType="Button">
@@ -164,7 +173,7 @@
                                        VerticalAlignment="Center"/>
                         </DockPanel>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
-                            <Button x:Name="BtnPolicyReadFull"
+                            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnPolicyReadFull"
                                     Background="Transparent"
                                     Foreground="#E5C76B"
                                     BorderThickness="0"
@@ -174,7 +183,7 @@
                                     Margin="0,0,8,0">
                                 <TextBlock Text="{loc:Str prompt_editor_policy_read}"/>
                             </Button>
-                            <Button x:Name="BtnPolicyGotIt"
+                            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnPolicyGotIt"
                                     Background="#A98E3A"
                                     Foreground="White"
                                     BorderThickness="0"
@@ -203,7 +212,7 @@
                                    VerticalAlignment="Center"
                                    Margin="0,0,8,0"
                                    DockPanel.Dock="Left"/>
-                        <Button x:Name="BtnPolicyReadSlim"
+                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnPolicyReadSlim"
                                 Background="Transparent"
                                 Foreground="#E5C76B"
                                 BorderThickness="0"

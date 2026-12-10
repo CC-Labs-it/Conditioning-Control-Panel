@@ -17,6 +17,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             SparkleFlightDirector.Register(_sparkleFlightHost);
         }
 
+        /// <summary>Where the panel's stars start for a source (tests read it).</summary>
+        internal Control? SparkleOriginFor(SparkleSource source) => _sparkleFlightHost?.OriginFor(source);
+
         private void ShutdownSparkleFly()
         {
             if (_sparkleFlightHost != null) SparkleFlightDirector.Unregister(_sparkleFlightHost);
@@ -29,8 +32,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             public Window Window => _w;
             public Panel? FlightPanel => _w.Named<Grid>("EventFxHost");
             public Control? WalletStar => _w.HeaderWallet?.Star;
-            // A level-up came from "you": the profile bubble, the same honest origin THE BANK uses.
-            public Control? OriginFor(SparkleSource source) => source == SparkleSource.LevelUp ? _w.Named<Control>("BtnProfileBubble") : null;
+            // WPF MainWindow.SparkleFly.cs:31-33: a winter gift flies from the present on the title bar; a
+            // level-up came from "you": the profile bubble, the same honest origin THE BANK uses.
+            public Control? OriginFor(SparkleSource source) =>
+                source == SparkleSource.Gift ? WinterGiftButton.Current
+                : source == SparkleSource.LevelUp ? _w.Named<Control>("BtnProfileBubble") : null;
             public void HoldCount(int value) => _w.HeaderWallet?.HoldShown(value);
             // The header readout has no tween: a release is always a snap.
             public void ReleaseCount(bool snap = false) { _w.HeaderWallet?.ReleaseShown(); _w.RefreshSparkleWalletBalance(); }

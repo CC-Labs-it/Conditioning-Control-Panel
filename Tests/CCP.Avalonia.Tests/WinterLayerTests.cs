@@ -53,6 +53,17 @@ public sealed class WinterLayerTests
     });
 
     [Fact]
+    public void StandDown_ClearsTheSnowAtOnce_WithoutAFastClockFade() => AvaloniaTestDispatcher.Run(() =>
+    {
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        double now = 10; var (_, layer) = ShowLayer(scope); layer.Clock = () => now;
+        for (int i = 0; i < 10; i++) { now += 0.033; layer.Tick(0.033f); }
+        Assert.True(layer.TimerRunning && layer.FlakeCount > 0);
+        WinterSeason.AllowAmbientLoopsProvider = () => false; now += 0.033; WinterSeason.RaiseChanged();
+        Assert.False(layer.TimerRunning); Assert.Equal(0, layer.FlakeCount); // WPF WinterLayer.cs:329-331: Still, then not animating
+    });
+
+    [Fact]
     public void Panic_HidesClearsStopsTimer_AndStopWinsOverQueuedWake() => AvaloniaTestDispatcher.Run(() =>
     {
         using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
@@ -88,6 +99,28 @@ public sealed class WinterLayerTests
         int before = layer.SplatDots; surf.Canvas.Clear(SKColors.Transparent);
         layer.Draw(null, surf.Canvas); // no readable lease surface, as on the GPU renderer
         Assert.True(layer.SplatDots > before); Assert.True(AlphaSum(surf) > 0);
+    });
+
+    [Fact]
+    public void GpuAtlasDraw_RendersFineSnowDirectlyWithoutCpuOffscreenSurface() => AvaloniaTestDispatcher.Run(() =>
+    {
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        var (win, layer) = ShowLayer(scope); layer.Tick(0.033f); Assert.True(layer.FlakeCount > 0);
+        using var surf = SKSurface.Create(new SKImageInfo(640, 360, SKColorType.Bgra8888, SKAlphaType.Premul));
+        surf.Canvas.Clear(SKColors.Transparent);
+        layer.Draw(null, surf.Canvas, gpuLease: true);
+        Assert.True(layer.GpuAtlasDots > 0);
+        Assert.True(AlphaSum(surf) > 0);
+        Assert.Equal(0, layer.SplatDots);
+        Assert.False(layer.HasCpuOffscreen);
+        Assert.True(layer.HasGpuDot);
+        int dotsBefore = layer.GpuAtlasDots;
+        surf.Canvas.Clear(SKColors.Transparent);
+        layer.DrawFlakesGpu(surf.Canvas);
+        Assert.True(layer.GpuAtlasDots > dotsBefore);
+        win.Close();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(layer.HasGpuDot);
     });
 
     [Fact]
@@ -264,6 +297,21 @@ public sealed class WinterLayerTests
             cardLayer.Knock(cl, 1f, cl.X0 + 100); Assert.Equal(had, cl.H.Sum()); Assert.False(cardLayer.Airborne);
         }
         finally { win2.Close(); }
+    });
+
+    /// <summary>WPF WinterLayer.cs:286-292: a window just shown, or a page whose tiles are still arriving, is walked ten
+    /// times a second until it holds still (the twin walked every 0.25 s).</summary>
+    [Fact]
+    public void SettlingPage_IsWalkedTenTimesASecond() => AvaloniaTestDispatcher.Run(() =>
+    {
+        Assert.Contains("((_walkSoon || settling) && now - _lastWalk >= 0.1)", WpfMotionParityTests.Wpf("Services/Season/WinterLayer.cs"));
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        var (_, layer) = ShowLayer(scope); double now = 100; layer.Clock = () => now; layer.Tick(0.1f);
+        var settle = typeof(WinterLayer).GetField("_settleUntil", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        settle.SetValue(layer, now + 1.5);
+        int before = layer.WalkCount;
+        for (int i = 0; i < 6; i++) { now += 0.11; layer.Tick(0.11f); }
+        Assert.Equal(6, layer.WalkCount - before);
     });
 
     private static void Settle(WinterLayer layer, ref double now) { for (int i = 0; i < 100 && (layer.TimerRunning || !layer.IdleRunning); i++) { now += 0.1; layer.Tick(0.1f); } }

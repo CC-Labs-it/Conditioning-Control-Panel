@@ -86,7 +86,8 @@
             </Style.Animations>
         </Style>
 
-        <!-- The two inline <Button.Style> blocks in the WPF title bar. -->
+        <!-- The two inline <Button.Style> blocks in the WPF title bar: a bare Border template (WpfFaceButton)
+             whose triggers paint the border and turn the mark white; no pressed state. -->
         <Style Selector="Button.titlebar">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
@@ -96,13 +97,14 @@
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
         </Style>
-        <Style Selector="Button.titlebar:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#30FFFFFF"/>
-            <Setter Property="TextElement.Foreground" Value="White"/>
+        <Style Selector="Button.titlebar:pointerover">
+            <Setter Property="Foreground" Value="White"/>
         </Style>
-        <Style Selector="Button.titlebarclose:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Style Selector="Button.titlebar:pointerover /template/ Border#border">
+            <Setter Property="Background" Value="#30FFFFFF"/>
+        </Style>
+        <Style Selector="Button.titlebarclose:pointerover /template/ Border#border">
             <Setter Property="Background" Value="#E81123"/>
-            <Setter Property="TextElement.Foreground" Value="White"/>
         </Style>
     </Window.Styles>
 
@@ -122,12 +124,12 @@
                 <TextBlock Text="{loc:Str dialog_quiz}" Foreground="{DynamicResource PinkBrush}" FontSize="13" FontWeight="SemiBold"
                            VerticalAlignment="Center" Margin="14,0,0,0"/>
                 <StackPanel Grid.Column="1" Orientation="Horizontal">
-                <Button x:Name="BtnMaximizeTitleBar" Classes="titlebar" Width="36" Height="36"
+                <Button x:Name="BtnMaximizeTitleBar" Classes="titlebar" Theme="{StaticResource WpfFaceButton}" Width="36" Height="36"
                         FontSize="14" Cursor="Hand"
                         ToolTip.Tip="{loc:Str tooltip_maximize_restore}" AutomationProperties.Name="{loc:Str tooltip_maximize_restore}">
                     <fx:IconGlyph x:Name="MaximizeGlyph" Kind="Maximize" Size="12"/>
                 </Button>
-                <Button x:Name="BtnCloseTitleBar" Classes="titlebar titlebarclose" Width="36" Height="36"
+                <Button x:Name="BtnCloseTitleBar" Classes="titlebar titlebarclose" Theme="{StaticResource WpfFaceButton}" Width="36" Height="36"
                         FontSize="14" Cursor="Hand"
                         ToolTip.Tip="{loc:Str tooltip_close_escape}" AutomationProperties.Name="{loc:Str tooltip_close_escape}">
                     <fx:IconGlyph Kind="Dismiss" Size="12"/>
@@ -378,12 +380,12 @@
 
                     <!-- Buttons -->
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                        <Button x:Name="BtnPlayAgain" Cursor="Hand" CornerRadius="10"
+                        <Button x:Name="BtnPlayAgain" Theme="{StaticResource Aero2Button}" Cursor="Hand" CornerRadius="10"
                                 Background="{DynamicResource SecondaryBrush}" Foreground="White"
                                 BorderThickness="0" Padding="28,14" Margin="0,0,12,0">
                             <TextBlock Text="{loc:Str btn_play_again}" FontWeight="Bold" FontSize="19"/>
                         </Button>
-                        <Button x:Name="BtnCloseResult" Cursor="Hand" CornerRadius="10"
+                        <Button x:Name="BtnCloseResult" Theme="{StaticResource Aero2Button}" Cursor="Hand" CornerRadius="10"
                                 Background="#20FFFFFF" Foreground="#B0B0C8"
                                 BorderThickness="1" BorderBrush="#40FFFFFF" Padding="28,14">
                             <TextBlock Text="{loc:Str btn_close}" FontWeight="Bold" FontSize="19"/>
@@ -409,7 +411,7 @@
                            HorizontalAlignment="Center" Margin="0,0,0,12"/>
                 <TextBlock x:Name="TxtError" FontSize="17" Foreground="#808090"
                            TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,0,24"/>
-                <Button x:Name="BtnTryAgain" Cursor="Hand" CornerRadius="10"
+                <Button x:Name="BtnTryAgain" Theme="{StaticResource Aero2Button}" Cursor="Hand" CornerRadius="10"
                         Background="{DynamicResource SecondaryBrush}" Foreground="White"
                         BorderThickness="0" Padding="24,12" HorizontalAlignment="Center">
                     <TextBlock Text="{loc:Str btn_try_again}" FontWeight="Bold" FontSize="17"/>

@@ -5,6 +5,7 @@ using Avalonia.Headless;
 using Avalonia.Media;
 using Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Controls.Rows;
 using System;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
@@ -281,28 +282,31 @@ public sealed class Sync7BarAndVideoTests
                 Assert.Equal(40, size.Value);
                 Assert.True(control.FindControl<Grid>("FloatingSizeRow")!.IsVisible);
                 var row = control.FindControl<Grid>("FloatingSizeRow")!;
-                Assert.Equal(36, row.Height);
+                // Readable Rows (WPF 7.4.5 VideoFeatureControl.xaml:199-211): an OptionRow (MinHeight 46), the
+                // shared label column, a RowLabel with the Big emblem and a RowValue in the section hue.
+                Assert.Equal(46, row.MinHeight);
                 Assert.Equal(3, row.ColumnDefinitions.Count);
                 Assert.Equal(120, row.ColumnDefinitions[0].MinWidth);
+                Assert.Equal("RowLabel", row.ColumnDefinitions[0].SharedSizeGroup);
                 Assert.Equal(56, row.ColumnDefinitions[2].MinWidth);
                 Assert.Equal(1, Grid.GetColumn(size));
                 Assert.Equal(new Thickness(14, 0), size.Margin);
                 Assert.NotNull(ToolTip.GetTip(row));
-                var label = Assert.IsType<TextBlock>(row.Children[0]);
-                Assert.Equal(13, label.FontSize); Assert.Equal(FontWeight.SemiBold, label.FontWeight);
-                var referenceLabel = (TextBlock)((Grid)control.FindControl<Slider>("SliderPerHour")!.Parent!).Children[0];
-                Assert.Equal(((ISolidColorBrush)referenceLabel.Foreground!).Color, ((ISolidColorBrush)label.Foreground!).Color);
-                var value = control.FindControl<TextBlock>("TxtFloatingSize")!;
-                Assert.Equal(2, Grid.GetColumn(value)); Assert.Equal(13, value.FontSize);
-                Assert.Equal(FontWeight.Bold, value.FontWeight);
+                var label = Assert.IsType<RowLabel>(row.Children[0]);
+                Assert.Equal(ConditioningControlPanel.Emblems.EmblemKind.Big, label.Emblem);
+                Assert.Equal(new Thickness(14, 0, 0, 0), label.Margin);
+                // Same "How it shows" OptionSection as Strict, so the same section hue (WPF 7.4.5 Theme="Look").
+                var referenceLabel = (RowLabel)((Grid)control.FindControl<CheckBox>("ChkStrict")!.Parent!).Children[0];
+                Assert.Equal(referenceLabel.EffectiveHue, label.EffectiveHue);
+                var value = control.FindControl<RowValue>("TxtFloatingSize")!;
+                Assert.Equal(2, Grid.GetColumn(value));
                 Assert.Equal(global::Avalonia.Layout.HorizontalAlignment.Right, value.HorizontalAlignment);
-                Assert.Equal(((ISolidColorBrush)control.FindControl<TextBlock>("TxtPerHour")!.Foreground!).Color, ((ISolidColorBrush)value.Foreground!).Color);
-                Assert.NotEqual(((ISolidColorBrush)label.Foreground!).Color, ((ISolidColorBrush)value.Foreground!).Color);
+                Assert.Equal(label.EffectiveHue, value.EffectiveHue);
                 Assert.Equal(label.Bounds.Center.Y, value.Bounds.Center.Y, 1);
-                Assert.Equal(36, row.Bounds.Height);
+                Assert.True(row.Bounds.Height >= 46);
                 size.Value = 55;
                 Assert.Equal(55, settings.MandatoryVideoFloatingSizePercent);
-                Assert.Equal("55%", control.FindControl<TextBlock>("TxtFloatingSize")!.Text);
+                Assert.Equal("55%", control.FindControl<RowValue>("TxtFloatingSize")!.Text);
                 control.FindControl<ComboBox>("CmbAppearance")!.SelectedIndex = 0;
                 Assert.False(control.FindControl<Grid>("FloatingSizeRow")!.IsVisible);
             }

@@ -37,6 +37,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
 
         private DispatcherTimer? _blink;
         private bool _introPlayed;
+        private static bool IsV2 => global::ConditioningControlPanel.Services.Companion.CompanionExperience.IsV2Enabled;
         private AwarenessPrivacyViewModel? _observed;
 
         public AwarenessPrivacyView()
@@ -45,6 +46,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
             // WipeConfirm never raises a change, so a later assignment leaves them bound to null.
             WipeConfirm = new MemoryForgetConfirm();
             AvaloniaXamlLoader.Load(this);
+            // WPF AwarenessPrivacyView.xaml.cs:33-35: under v2 (every shipped build) the "Train 2"
+            // preview tag never shows, dormant or not.
+            if (global::ConditioningControlPanel.Services.Companion.CompanionExperience.IsV2Enabled
+                && this.FindControl<Border>("PreviewTrainTag") is { } previewTag)
+            {
+                previewTag.IsVisible = false;
+            }
             DataContext = new AwarenessPrivacyViewModel(
                 () => TopLevel.GetTopLevel(this) as MainShellWindow,
                 // Under v2 the card sits on the Awareness tab, not in the (collapsed) room.
@@ -109,6 +117,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
             Observe(ViewModel);
             WipeConfirm.Bind(ViewModel?.WipeCommand);
             if (IsEffectivelyVisible) StartRefresh();
+            // WPF AwarenessPrivacyView.xaml.cs:72: under v2 a load while hidden does not spend the intro; the
+            // next load on screen plays it.
+            if (IsV2 && !IsEffectivelyVisible) return;
             // Normal, never Loaded — DispatcherPriority.Loaded is starved in this app.
             Dispatcher.UIThread.Post(() =>
             {
@@ -172,7 +183,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
         /// <summary>Sweeps the dormant block's shimmer once. No-op when Train 2 is live.</summary>
         public void PlayIntro()
         {
-            if (!IsLoaded) return;
+            // WPF AwarenessPrivacyView.xaml.cs:194: under v2 a card that is not on screen never sweeps.
+            if (!IsLoaded || (IsV2 && !IsEffectivelyVisible)) return;
             if (!(ViewModel?.IsDormant ?? false)) return;
             var host = this.FindControl<Border>("DormantHost");
             var shimmer = this.FindControl<Border>("DormantShimmer");

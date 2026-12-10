@@ -56,7 +56,7 @@ internal static class ChaosNarrator
     private static int StartLine(string? audioKey, string? text, bool scheduleEnd, Action<int>? announce)
     {
         string? audioPath = ResolveAudio(audioKey);
-        int durMs = Math.Clamp(1200 + (text?.Length ?? 0) * 55, MinDwellMs, MaxDwellMs);
+        int durMs = EstimateDurationMs(text, audioPath);
         long gen; Action? prevStop;
         lock (_lock)
         {
@@ -81,21 +81,19 @@ internal static class ChaosNarrator
     private static void PlayClip(string path, long gen, bool scheduleEnd)
     {
         float vol = Math.Clamp((CoreSettings.Current?.MasterVolume ?? 100) / 100f, 0f, 1f);
-        var stop = CoreAudio.PlayStoppable(path, vol, "chaos-narrator", d => OnClipStarted(gen, d, scheduleEnd));
+        var stop = CoreAudio.PlayStoppable(path, vol, "chaos-narrator");
         lock (_lock) { if (_playGen == gen) { _stopAudio = stop; return; } }
         SafeInvoke(stop);   // Stop or newer line won while playback was starting.
     }
 
-    private static void OnClipStarted(long gen, TimeSpan duration, bool scheduleEnd)
+    /// <summary>WPF ChaosNarrator.cs:149-164: a clip's own length plus 250 ms when one is there, else about 55 ms a
+    /// character after 1.2 s; either way 2.4 s to 7 s. It times the announcer text, the bark hold and a card's advance.</summary>
+    internal static Func<string, int> ClipLengthMs = Platform.BackRoomVoice.ProbeDurationMs;
+    internal static int EstimateDurationMs(string? text, string? audioPath)
     {
-        if (duration <= TimeSpan.Zero) return;
-        int durMs = Math.Clamp((int)duration.TotalMilliseconds + 250, MinDwellMs, MaxDwellMs);
-        lock (_lock)
-        {
-            if (_playGen != gen) return;
-            Interlocked.Exchange(ref _busyUntilTicks, Clock.GetUtcNow().UtcTicks + TimeSpan.FromMilliseconds(durMs + 200).Ticks);
-            if (scheduleEnd) { _endTimer?.Dispose(); _endTimer = Clock.CreateTimer(_ => OnEnd(gen), null, TimeSpan.FromMilliseconds(durMs + 220), Timeout.InfiniteTimeSpan); }
-        }
+        if (audioPath != null && ClipLengthMs(audioPath) is var ms && ms > 0)
+            return Math.Clamp(ms + 250, MinDwellMs, MaxDwellMs);
+        return Math.Clamp(1200 + (text?.Length ?? 0) * 55, MinDwellMs, MaxDwellMs);
     }
 
     // WPF ChaosNarrator.cs:125-137: duck once per speaking window; a later duck by someone else owns the restore.

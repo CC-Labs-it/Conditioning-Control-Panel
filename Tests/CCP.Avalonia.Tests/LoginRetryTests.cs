@@ -144,13 +144,14 @@ public sealed class LoginRetryTests
     {
         s.UnifiedId = "u_link";
         string? told = null;
-        AccountSettingsSection.Tell = (_, _, body) => { told = body; return Task.CompletedTask; };
+        AccountSettingsSection.Tell = (_, _, body, _) => { told = body; return Task.CompletedTask; };
         shell.OpenAppSettingsSection("account");
         var section = shell.AppSettingsPage!.FindControl<AccountSettingsSection>("SectionAccount")!;
         var link = section.FindControl<Button>("BtnLinkDiscord")!;
         Click(link);
         await Until(() => told != null, "a link-failed message");
-        Assert.Equal(Loc.GetF("account_link_failed_generic", "discord"), told);
+        // WPF MainWindow.Patreon.cs:847: the provider by its display name.
+        Assert.Equal(Loc.GetF("account_link_failed_generic", "Discord"), told); // en: "Failed to link Discord account."
         Assert.False(AccountSeed.Discord!.IsVerifying);
         await Until(() => link.IsEnabled, "the button comes back");
     });
@@ -163,7 +164,7 @@ public sealed class LoginRetryTests
         s.UnifiedId = "u_link";
         LoginDialog.ProxyReachable = _ => Task.FromResult(true);
         string? told = null;
-        AccountSettingsSection.Tell = (_, _, body) => { told = body; return Task.CompletedTask; };
+        AccountSettingsSection.Tell = (_, _, body, _) => { told = body; return Task.CompletedTask; };
         shell.OpenAppSettingsSection("account");
         var section = shell.AppSettingsPage!.FindControl<AccountSettingsSection>("SectionAccount")!;
         await Until(() => section.IsAttachedToVisualTree(), "the Account section is on screen");

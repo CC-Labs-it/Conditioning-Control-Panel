@@ -32,7 +32,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// the tube's voice); Autonomy.CancelActivePulses; the session PAUSE + StopEngine (StartStop.cs:443-516:
         /// SkillTree, LockCardWindow.ForceCloseAll). Run in registry order.</summary>
         internal static readonly HashSet<string> BlinkStopIds = new()
-            { "dares-cards", "dares", "leash-task", "winter", "sparkle-flight", "gaze-refine", "blink-trainer", "audio-playlist", "radio", "mantra-chant", "companion-audio", "mantra", "keyword-triggers", "takeover", "engine", "pink-rush", "lock-cards", "tube-speech" };
+            { "dares-cards", "dares", "leash-task", "winter", "sparkle-flight", "goon-toys", "gaze-refine", "blink-trainer", "audio-playlist", "radio", "mantra-chant", "companion-audio", "mantra", "keyword-triggers", "takeover", "engine", "pink-rush", "lock-cards", "tube-speech",
+              "lights-down", "wallpaper", "audio-duck" };
+        // lights-down, wallpaper, audio-duck: WPF KillAllAudio (App.xaml.cs:1960 LightsDownService.Panic, :2023-2024
+        // Wallpaper.StopCollage + Deactivate, :2032 Audio.ForceUnduck), the same rows as the remote stop (RemoteStopPass).
         // keyword-triggers: hard rule 6 (a stop gesture is never more permissive than the panic key) with the
         // owner call 2026-10-10 that panic switches keyword triggers off. The same registry row as the panic
         // pass (KeywordTriggerHead.SwitchOffForPanic, Awareness tab repaint), so there is one switch-off path.
@@ -41,6 +44,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // the chant runs on its own timer, so the engine stop never reaches it (review 2026-11-06).
         // audio-playlist: WPF KillAllAudio (App.xaml.cs:1853) stops the audio player with a playlist first.
         // radio: WPF KillAllAudio -> WinterSeason.RaisePanic (App.xaml.cs:1943) -> RadioService.Panic stops the radio.
+        // goon-toys: WPF KillAllAudio (App.xaml.cs:1310) ends a running Goon toy cue.
         // sparkle-flight: WPF LabTab.cs:230 stops the flight and its bells right after the leash, before StopAllForRecalibration.
 
         /// <summary>Test seam: replaces the restart-camera + "Recalibrate?" offer after the stop pass.</summary>
@@ -104,9 +108,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }
 
                 // WPF :243-249 MessageBox YesNo, then the calibration window.
-                if (!await Dialogs.MessageDialog.ConfirmAsync(this, "Recalibrate?",
-                        "You blinked to stop everything. Recalibrate webcam tracking now?",
-                        okText: ConditioningControlPanel.Localization.Loc.Get("btn_yes"), cancelText: ConditioningControlPanel.Localization.Loc.Get("btn_no")))
+                if (!await Dialogs.MessageDialog.AskYesNoAsync(this, "Recalibrate?",
+                        "You blinked to stop everything. Recalibrate webcam tracking now?", Dialogs.MessageIcon.Question))
                     return;
                 await WebcamCalibrationWindow.ShowDialogWithRecalibrate(this);
             }
@@ -128,6 +131,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Log.Warning(ex, "Blink stop: leash-task failed"); }
             try { global::ConditioningControlPanel.Avalonia.Controls.HelpPopover.CloseActive(); }
             catch (Exception ex) { Log.Warning(ex, "Blink stop: help popover failed"); }
+            try { shell?.CloseNotificationHistoryPopup(); }
+            catch (Exception ex) { Log.Warning(ex, "Blink stop: notification history failed"); }
             foreach (var surface in PanicSurfaces.All.Where(x => x.Id != "leash-task" && BlinkStopIds.Contains(x.Id)))
             {
                 try { surface.Stop(shell); }

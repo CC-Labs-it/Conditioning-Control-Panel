@@ -144,14 +144,14 @@ public sealed class WorkshopPhrasePresetTests
         var slider = cell.FindControl<Slider>("SliderTriggerIntervalCompanion")!;
         Assert.True(toggle.IsChecked);
         Assert.Equal(123, slider.Value);
-        Assert.Equal("123s", cell.FindControl<TextBlock>("TxtTriggerIntervalCompanion")!.Text);
+        Assert.Equal("123s", cell.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtTriggerIntervalCompanion")!.Text);
         toggle.IsChecked = false;
         Assert.False(s.TriggerModeEnabled);
         Assert.True(service.HasPendingSave);
         Assert.False(cell.FindControl<StackPanel>("TriggerSettingsPanelCompanion")!.IsVisible);
         slider.Value = 137.8;
         Assert.Equal(137, s.TriggerIntervalSeconds);
-        Assert.Equal("137s", cell.FindControl<TextBlock>("TxtTriggerIntervalCompanion")!.Text);
+        Assert.Equal("137s", cell.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtTriggerIntervalCompanion")!.Text);
         return Task.CompletedTask;
     });
 

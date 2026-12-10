@@ -50,6 +50,8 @@ public sealed class RadioPill : Border
         // WPF RadioPill.cs applies PinkSlider; resolve from the app because the popup lookup does not reach App.axaml.
         if (Application.Current?.TryFindResource("PinkSlider", out var pinkSlider) == true && pinkSlider is global::Avalonia.Styling.ControlTheme pinkTheme) _volume.Theme = pinkTheme;
         _volume.ValueChanged += (_, e) => { if (_wired && !_syncingVol) Radio.SetVolume(e.NewValue / 100.0); };
+        // WPF RadioPill.cs:76 IsMoveToPointEnabled: a left press on the track puts the thumb under the pointer, not one page step.
+        _volume.AddHandler(PointerPressedEvent, (_, e) => MoveVolumeToPoint(e), global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
         _volume.AddHandler(PointerReleasedEvent, (_, _) => Radio.SaveVolume(), handledEventsToo: true);
         _volume.LostFocus += (_, _) => Radio.SaveVolume();
         _autoNote = new TextBlock { Foreground = Muted, FontSize = 11, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -58,8 +60,12 @@ public sealed class RadioPill : Border
         var listCard = new Border { Background = ListBg, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(10), Width = 360, Margin = new Thickness(0, 4, 0, 0), Child = new StackPanel { Children = { _chips, volRow, scroll } } };
         listCard.PointerPressed += (_, e) => e.Handled = true;
         // Non-light-dismiss stays open in the title bar; caret toggle, outside press or window deactivation closes it.
-        _popup = new Popup { Child = listCard, PlacementTarget = this, Placement = PlacementMode.Bottom, IsLightDismissEnabled = false, Topmost = false, ShouldUseOverlayLayer = true };
-        _now.PointerPressed += (_, e) => { if (!IsLeft(_now, e)) return; e.Handled = true; _popup.IsOpen = !_popup.IsOpen; };
+        // Its own popup window, as WPF (RadioPill.cs:96): WorkAreaFit can make the shell shorter than the ~400 DIP list.
+        _popup = new FadePopup { Child = listCard, PlacementTarget = this, Placement = PlacementMode.Bottom, IsLightDismissEnabled = false, Topmost = false, ShouldUseOverlayLayer = false };
+        // WPF RadioPill.cs:102: PopupAnimation Fade when MotionFx.AllowTransitions holds as the pill is built (150 ms in and out).
+        if (AmbientFxCanvas.Env.AllowTransitions) PopupOpenFx.SetAnimation(_popup, PopupOpenFx.Motion.Fade);
+        // A list on its way out reads closed, as WPF's IsOpen does during its fade: a second press reopens it.
+        _now.PointerPressed += (_, e) => { if (!IsLeft(_now, e)) return; e.Handled = true; _popup.IsOpen = !FadePopup.IsUp(_popup); };
         _popup.Opened += (_, _) => { RenderList(); if (TopLevel.GetTopLevel(_popup.Child) is WindowBase wb && !ReferenceEquals(wb, TopLevel.GetTopLevel(this))) wb.Topmost = false; HookOutside(true); };
         _popup.Closed += (_, _) => HookOutside(false);
         Child = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { _mute, _play, _next, _now, _popup } };
@@ -88,7 +94,18 @@ public sealed class RadioPill : Border
 
     private void OnSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) { if (e.PropertyName == nameof(AppSettingsModel.WinterSoundsMuted)) Repaint(); }
     private void OnLanguageChanged(object? sender, EventArgs e) => Repaint();
-    private void ToggleMute() { if (_settings() is not { } s) return; s.WinterSoundsMuted = !s.WinterSoundsMuted; _saveSettings(); }
+    // WPF RadioPill.cs:50 flips the one shared mute, whose setter saves and raises MutedChanged: winter shots in
+    // flight stop, an unmute plays its tink, and the launcher speaker and the Winter settings card follow at once.
+    private void ToggleMute()
+    {
+        if (_settings() is not { } s) return;
+        if (ReferenceEquals(s, global::ConditioningControlPanel.CoreSettings.Current))
+        {
+            global::ConditioningControlPanel.Services.Season.WinterAudio.Muted = !global::ConditioningControlPanel.Services.Season.WinterAudio.Muted;
+            return;
+        }
+        s.WinterSoundsMuted = !s.WinterSoundsMuted; _saveSettings();   // a pill handed its own settings object (tests)
+    }
 
     private void Repaint()
     {
@@ -118,20 +135,27 @@ public sealed class RadioPill : Border
     private void OnWindowDeactivated(object? sender, EventArgs e) { if (!_popup.IsPointerOver && _popup.Child?.IsPointerOver != true) _popup.IsOpen = false; }
     private bool IsInside(object? src) { for (var v = src as Visual; v != null; v = v.GetVisualParent()) if (ReferenceEquals(v, this) || ReferenceEquals(v, _popup.Child)) return true; return false; }
 
-    private bool IsWinterSeason()
+    // WPF Track.ValueFromPoint: the thumb's centre travels from half a thumb in at each end, so that span maps onto the range.
+    // A press on the thumb itself is left to the thumb (it drags).
+    private void MoveVolumeToPoint(PointerPressedEventArgs e)
     {
-        if (_winterActive != null) return _winterActive();
-        var w = Radio.Winter; if (w is { On: false }) return false;
-        var now = DateTime.Now;
-        if (w != null && (w.From.HasValue || w.To.HasValue)) return (!w.From.HasValue || now.Date >= w.From.Value.Date) && (!w.To.HasValue || now.Date <= w.To.Value.Date);
-        return (now.Month == 12 && now.Day >= 15) || (now.Month == 1 && now.Day <= 6);
+        if (!e.GetCurrentPoint(_volume).Properties.IsLeftButtonPressed) return;
+        if (e.Source is Visual source && (source is Thumb || source.FindAncestorOfType<Thumb>() != null)) return;
+        if (_volume.FindDescendantOfType<Track>() is not { } track || track.Bounds.Width <= 0) return;
+        var thumb = track.Thumb?.Bounds.Width ?? 0;
+        var span = track.Bounds.Width - thumb;
+        if (span <= 0) return;
+        var t = Math.Clamp((e.GetPosition(track).X - thumb / 2) / span, 0, 1);
+        _volume.Value = _volume.Minimum + t * (_volume.Maximum - _volume.Minimum);
+        e.Handled = true;
     }
 
     private void RenderList()
     {
         var current = Radio.Playlist; var mod = Radio.ModPlaylist;
         _chips.Children.Clear();
-        foreach (var id in RadioCatalog.Order(IsWinterSeason(), current))
+        // WPF RadioPill.cs:218: the one season gate (server switch, window and the debug force), never the pill's own.
+        foreach (var id in RadioCatalog.Order(_winterActive?.Invoke() ?? global::ConditioningControlPanel.Services.Season.WinterSeason.SeasonActive, current))
         {
             bool on = id == current, win = id == RadioCatalog.Winter;
             var text = new TextBlock { FontSize = 11.5, FontWeight = FontWeight.Bold, Foreground = on ? (win ? IceInk : PinkInk) : Ink };
@@ -174,5 +198,7 @@ public sealed class RadioPill : Border
         return b;
     }
     private static bool IsLeft(Control c, PointerPressedEventArgs e) => e.GetCurrentPoint(c).Properties.IsLeftButtonPressed;
-    private static IBrush Hex(string hex) => new SolidColorBrush(Color.Parse(hex));
+    // WPF RadioPill.cs Frozen(): shared static brushes are immutable here, or a first touch off the UI thread
+    // (the static PlaylistName runs the type initialiser) leaves brushes no window can render (AGENTS.md 1209 trap).
+    private static IBrush Hex(string hex) => new SolidColorBrush(Color.Parse(hex)).ToImmutable();
 }

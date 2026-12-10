@@ -11,10 +11,14 @@ internal static class GlassroadPictures
     public const int Rows = 12;
     public const int Step = 6;
 
-    /// <summary>B2 (owner 2026-10-29, handoff-1029/B2-RT-LINUX-DECISIONS.md): the Linux race host offers no Scrolller
-    /// pictures until the shell's request gate lands (a 7.2.x follow-up); the player keeps My files and Off. Every
+    /// <summary>B2 (owner 2026-10-29, handoff-1029/B2-RT-LINUX-DECISIONS.md) held Scrolller back on the Linux race host
+    /// until its race view had a request gate of its own; the owner's call of 2026-11-11 (handoff-1114/LINUX-STANDING.md)
+    /// wants Scrolller in the Linux race once it has. The page never fetches a picture itself: the host's pool fetches
+    /// with the honest client and serves each copy from its own loopback server (device origin, WPF's rule), so the gate is
+    /// the race view refusing scrolller.com outright, which both Linux views do (the Electron shell's request filter and
+    /// ScrolllerWebKitFilter on the WebKitGTK fallback). A Linux host whose view is not gated still offers none; every
     /// other host follows the WPF rule. The head reads the OS once (GlassroadHostRules.LinuxHost) and passes it here.</summary>
-    public static bool HostOffersRemote(bool linuxHost) => !linuxHost;
+    public static bool HostOffersRemote(bool linuxHost, bool linuxViewGated) => !linuxHost || linuxViewGated;
 
     /// <summary>WPF GlassroadRules.PicturesOn behind <see cref="HostOffersRemote"/>: a host that offers no remote
     /// pictures is off whatever the settings say, and no caller can leave the rule out.</summary>

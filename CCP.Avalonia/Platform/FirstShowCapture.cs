@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Views.Overlays;
 using SkiaSharp;
 
 namespace ConditioningControlPanel.Avalonia.Platform;
@@ -17,6 +18,27 @@ internal sealed class FirstShowCapture
     private volatile bool _stop;
     private byte[]? _pending;
 
+    internal static Func<string, string?> GetEnv = Environment.GetEnvironmentVariable;
+    // The monitor shrunk to 1/4 (even sizes) by the X11 composer, with the show's own windows left out (the stage is
+    // override-redirect, EMI and her speech card keep-above), as WPF's GDI shrink leaves its layered windows out.
+    internal static Func<PixelRect, byte[]?> ReadX11 = bounds =>
+    {
+        if (DesktopFrames.Session != FrameSession.X11 || DesktopFrames.Source is not { } source) return null;
+        using var frame = source.Capture(bounds, 4);
+        if (frame == null) return null;
+        var bytes = new byte[frame.Width * frame.Height * 4];
+        Buffer.BlockCopy(frame.Pixels, 0, bytes, 0, bytes.Length);
+        return bytes;
+    };
+    // Wayland keeps the milky veil: an XWayland root grab is black over native windows (ScreenFrameSource.cs:26-30).
+    internal static bool IsWaylandSession() =>
+        !string.IsNullOrEmpty(GetEnv("WAYLAND_DISPLAY")) ||
+        string.Equals(GetEnv("XDG_SESSION_TYPE"), "wayland", StringComparison.OrdinalIgnoreCase);
+    internal static bool IsX11Session() =>
+        OperatingSystem.IsLinux() && !IsWaylandSession() && !string.IsNullOrEmpty(GetEnv("DISPLAY"));
+    internal static bool CanCaptureX11(string? handleDescriptor, IntPtr handle) =>
+        IsX11Session() && handleDescriptor == "XID" && handle != IntPtr.Zero;
+
     internal FirstShowCapture(PixelRect bounds, bool melt)
     {
         _bounds = bounds; _melt = melt;
@@ -26,12 +48,14 @@ internal sealed class FirstShowCapture
     internal void Stop() { _stop = true; Interlocked.Exchange(ref _pending, null); }
 
     // WPF BrainDrainCapturePump.cs:106-112: exclude every show window from the blit.
+    // Linux X11 composes the desktop without the show windows, live like Windows; Wayland keeps the veil.
     internal static bool CanCapture(Window stage)
     {
-        if (!OperatingSystem.IsWindows()) return false;
         var handle = stage.TryGetPlatformHandle();
-        return handle?.HandleDescriptor == "HWND" && handle.Handle != IntPtr.Zero &&
-            Win32Overlay.CaptureExcluded(stage, handle.Handle);
+        if (OperatingSystem.IsWindows())
+            return handle?.HandleDescriptor == "HWND" && handle.Handle != IntPtr.Zero &&
+                Win32Overlay.CaptureExcluded(stage, handle.Handle);
+        return CanCaptureX11(handle?.HandleDescriptor, handle?.Handle ?? IntPtr.Zero);
     }
     internal static bool CanCapture(Window? stage, Window? emi, Window? speech, Func<Window, bool>? excluded = null)
     {
@@ -40,7 +64,11 @@ internal sealed class FirstShowCapture
     }
     internal static bool CanCaptureAffinity(uint affinity) => affinity == Win32Overlay.ExcludeFromCapture;
 
-    private void Run() => Retry(RunOnce, () => _stop, () => Thread.Sleep(1000));
+    private void Run()
+    {
+        if (_stop || (!OperatingSystem.IsWindows() && !IsX11Session())) return;
+        Retry(RunOnce, () => _stop, () => Thread.Sleep(1000));
+    }
     internal static void Retry(Action attempt, Func<bool> stopped, Action delay)
     {
         while (!stopped())
@@ -51,6 +79,44 @@ internal sealed class FirstShowCapture
     }
 
     private void RunOnce()
+    {
+        if (OperatingSystem.IsWindows()) { RunOnceWin32(); return; }
+        if (IsX11Session()) RunOnceX11();
+    }
+
+    internal static SKImage? GrabX11(PixelRect bounds)
+    {
+        if (!IsX11Session() || bounds.Width <= 0 || bounds.Height <= 0) return null;
+        var bytes = ReadX11(bounds);
+        int w = Math.Max(2, (bounds.Width / 4) & ~1), h = Math.Max(2, (bounds.Height / 4) & ~1);
+        if (bytes == null || bytes.LongLength != (long)w * h * 4) return null;
+        // The small BGRX frame wrapped as Rgb888x, its fourth byte ignored as GDI's (WrapPixels); RenderFrame swaps R/B back.
+        return SKImage.FromPixelCopy(new SKImageInfo(w, h, SKColorType.Rgb888x, SKAlphaType.Opaque), bytes, checked(w * 4));
+    }
+
+    private void RunOnceX11()
+    {
+        try
+        {
+            // Live, as the Windows blit below: the show's windows are not in the frame, so nothing feeds back.
+            using var tile = _melt ? MakeNoise() : null;
+            var clock = Stopwatch.StartNew();
+            while (!_stop)
+            {
+                long start = clock.ElapsedMilliseconds;
+                using var raw = GrabX11(_bounds);
+                if (raw == null) return;
+                var png = RenderFrame(raw, tile, (float)clock.Elapsed.TotalSeconds);
+                if (!_stop && png != null) Interlocked.Exchange(ref _pending, png);
+                int wait = (int)Math.Clamp(40 - (clock.ElapsedMilliseconds - start), 0, 40);
+                if (wait > 0) Thread.Sleep(wait);
+            }
+        }
+        catch (Exception ex) { Serilog.Log.Debug(ex, "First show X11 capture unavailable"); }
+        finally { Interlocked.Exchange(ref _pending, null); }
+    }
+
+    private void RunOnceWin32()
     {
         IntPtr dc = IntPtr.Zero, bitmap = IntPtr.Zero, old = IntPtr.Zero;
         try

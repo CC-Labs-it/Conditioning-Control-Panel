@@ -84,7 +84,7 @@ public sealed class FlashFinishTests
     }
 
     [Fact]
-    public Task Flash_card_paints_both_feature_plates() => OnUi(() =>
+    public Task Flash_card_paints_the_hero_plate_and_keeps_the_side_card_for_the_preview() => OnUi(() =>
     {
         var card = new FlashFeatureControl();
         var host = new Window { Content = card };
@@ -92,7 +92,8 @@ public sealed class FlashFinishTests
         {
             host.Show();
             Assert.IsType<ImageBrush>(card.FindControl<Border>("HeroArt")?.Background);
-            Assert.IsType<ImageBrush>(card.FindControl<Border>("SideArt")?.Background);
+            // WPF 7.4.5: the side card is the Live Preview frame on #06050D; the art brush is parked, never shown.
+            Assert.IsNotType<ImageBrush>(card.FindControl<Border>("SideArt")?.Background);
         }
         finally { host.Close(); }
     });
@@ -106,7 +107,7 @@ public sealed class FlashFinishTests
     private static FlashOverlayWindow ShowOne()
     {
         var screen = new Window().Screens.All[0];
-        var pic = new Bitmap(AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/features/flash.png")));
+        var pic = new Bitmap(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open("features/flash.png"));
         Assert.True(FlashOverlay.Show(pic, new PixelRect(100, 100, 400, 300), "sample.png", screen,
             1, TimeSpan.Zero, TimeSpan.FromSeconds(6), true, false, 0));
         return FlashOverlay.Active[^1].Window;
@@ -283,7 +284,7 @@ public sealed class FlashFinishTests
         {
             FlashOverlay.Present = (_, _, _) => true;
             var screen = new Window().Screens.All[0];
-            Bitmap Picture() => new(AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/features/flash.png")));
+            Bitmap Picture() => new(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open("features/flash.png"));
             var rect = new PixelRect(100, 100, 100, 100);
             var old = new System.Collections.Generic.List<(Bitmap, PixelRect, string, Screen)>
                 { (Picture(), rect, "old.png", screen) };

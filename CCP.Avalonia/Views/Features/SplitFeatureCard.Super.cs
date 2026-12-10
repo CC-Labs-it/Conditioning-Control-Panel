@@ -38,6 +38,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             _cornerB = Swap(_cornerB, SuperB, bottomRight: true);
             if (this.FindControl<Border>("TitlePillA") is { } a) a.Margin = new Thickness(_cornerA != null ? CornerInset : 8, 8, 0, 0);
             if (this.FindControl<Border>("TitlePillB") is { } b) b.Margin = new Thickness(0, 0, _cornerB != null ? CornerInset : 8, 8);
+            ApplyTitleEmphasis(_halfHover);   // WPF ApplySuper (SplitFeatureCard.xaml.cs:150): the title caps follow the corner
             ApplySuperHover();
         }
 

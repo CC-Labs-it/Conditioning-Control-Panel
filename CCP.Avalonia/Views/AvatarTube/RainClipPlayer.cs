@@ -23,9 +23,13 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
         private int[] _durations = Array.Empty<int>(), _required = Array.Empty<int>();
         private long _frameStartMs; private long? _pausedAtMs;
         private WriteableBitmap? _bitmap;
+        // The baked glow and hit cells per frame index (AvatarGlowImage.cs): a looping clip bakes each frame once.
+        private AvatarGlowCells?[] _glowCache = Array.Empty<AvatarGlowCells?>();
+        private byte[]? _glowScratch;
+        internal int GlowBakes { get; private set; }
         public RainClipPlayer(Image target) {
             _target = target ?? throw new ArgumentNullException(nameof(target));
-            _timer = new BeatLoop(_target, _ => Tick(Now()));
+            _timer = new BeatLoop(_target, _ => Tick(Now()), TimeSpan.FromMilliseconds(33));
         }
         public bool IsReady { get; private set; }
         public bool IsComplete { get; private set; }
@@ -34,10 +38,10 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
         public int FrameIndex => _index;
         public event Action<RainClipPlayer>? Completed;
         public Func<long> Now { get; set; } = static () => Environment.TickCount64;
-        internal bool ManualClock { get; set; } internal bool TimerRunning => _timer.IsRunning; internal long FrameStarted => _frameStartMs; internal int Decodes { get; private set; }
+        internal bool ManualClock { get; set; } internal bool TimerRunning => _timer.IsRunning; internal TimeSpan TimerInterval => _timer.Interval; internal long FrameStarted => _frameStartMs; internal int Decodes { get; private set; }
         public async Task Load(Uri source) {
             int gen = ++_generation;
-            IsReady = false; IsComplete = false; _timer.Stop(); ReleaseCodec();
+            IsReady = false; IsComplete = false; _timer.Stop(); ReleaseCodec(); ResetGlow();
             Decoded? d = null; string? error = null;
             try {
                 using var bytes = new MemoryStream();
@@ -50,7 +54,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
             Adopt(d);
         }
         public async Task LoadStrip(string path, int frames, int fps) {
-            int gen = ++_generation; IsReady = false; IsComplete = false; _timer.Stop(); ReleaseCodec();
+            int gen = ++_generation; IsReady = false; IsComplete = false; _timer.Stop(); ReleaseCodec(); ResetGlow();
             SKBitmap? strip = null; string? error = null;
             try { strip = await Task.Run(() => DecodeStrip(path, frames, fps)); }
             catch (Exception ex) { error = ex.Message; }
@@ -153,11 +157,42 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
                 _bitmap = new WriteableBitmap(new PixelSize(_info.Width, _info.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul); }
             return _bitmap;
         }
-        private void Show() { if (_bitmap != null) _target.Source = _bitmap; _target.InvalidateVisual(); }
+        private void Show() { if (_bitmap != null) _target.Source = _bitmap; ShowGlow(); _target.InvalidateVisual(); }
+
+        private void ResetGlow()
+        {
+            _glowCache = Array.Empty<AvatarGlowCells?>();
+            if (_target is AvatarGlowImage glow) glow.ResetGlow();
+        }
+
+        /// <summary>WPF's DropShadowEffect on the animated layers, baked for the frame now on show (AvatarGlowImage.cs).</summary>
+        private void ShowGlow()
+        {
+            if (_target is not AvatarGlowImage glow || _bitmap == null || _durations.Length == 0) return;
+            if (_glowCache.Length != _durations.Length) _glowCache = new AvatarGlowCells?[_durations.Length];
+            int i = Math.Clamp(_index, 0, _durations.Length - 1);
+            var cells = _glowCache[i];
+            if (cells == null)
+            {
+                int w = _bitmap.PixelSize.Width, h = _bitmap.PixelSize.Height;
+                using (var fb = _bitmap.Lock())
+                {
+                    int bytes = fb.RowBytes * h;
+                    if (_glowScratch == null || _glowScratch.Length < bytes) _glowScratch = new byte[bytes];
+                    System.Runtime.InteropServices.Marshal.Copy(fb.Address, _glowScratch, 0, bytes);
+                    cells = AvatarGlow.Bake(_glowScratch.AsSpan(0, bytes), w, h, fb.RowBytes,
+                        AvatarGlow.LayoutScale(glow, w, h), AvatarGlow.AnimatedBlurRadius, AvatarGlow.AnimatedOpacity);
+                }
+                _glowCache[i] = cells;
+                GlowBakes++;
+            }
+            glow.ShowGlow(cells);
+        }
         public void Pause() { if (_pausedAtMs != null) return; _pausedAtMs = Now(); _timer.Stop(); } public void Resume() { if (_pausedAtMs is not long paused) return; _frameStartMs += Now() - paused; _pausedAtMs = null; if (IsReady && !IsComplete && !ManualClock && (!Loop || _durations.Length > 1)) _timer.Start(); }
         public void Stop() {
             _generation++; _timer.Stop(); _pausedAtMs = null; IsReady = false; IsComplete = false; ReleaseCodec();
-            if (_bitmap != null && ReferenceEquals(_target.Source, _bitmap)) _target.Source = null;
+            if (_bitmap != null && ReferenceEquals(_target.Source, _bitmap)) { _target.Source = null; (_target as AvatarGlowImage)?.ReleaseGlow(); }
+            _glowCache = Array.Empty<AvatarGlowCells?>(); _glowScratch = null;
             _bitmap?.Dispose(); _bitmap = null;
         }
         private void ReleaseCodec() {

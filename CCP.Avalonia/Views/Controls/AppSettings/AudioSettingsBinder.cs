@@ -32,22 +32,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         internal static void RaiseChanged() => Changed?.Invoke();
 
         internal static Func<IReadOnlyList<LibVlcAudio.OutputDevice>> Enumerate = () => LibVlcAudio.EnumerateOutputDevices();
-        internal static Func<Window?, string, Task> ShowDiagnostics = (owner, text) =>
-            owner is null ? Task.CompletedTask : Dialogs.MessageDialog.ShowAsync(owner, "Audio Diagnostics", text);
+        internal static Func<Window?, string, Dialogs.MessageIcon, Task> ShowDiagnostics = (owner, text, icon) =>
+            owner is null ? Task.CompletedTask : Dialogs.MessageDialog.ShowAsync(owner, "Audio Diagnostics", text, icon);
 
         private static IReadOnlyList<LibVlcAudio.OutputDevice>? _devices;
         private static bool _testingAudio; // WPF: a second click while the probe runs is ignored
 
         private readonly Control _owner;
         private readonly Slider _master, _video, _duck;
-        private readonly TextBlock _txtMaster, _txtVideo, _txtDuck;
+        private readonly Control _txtMaster, _txtVideo, _txtDuck;
         private readonly CheckBox _duckOn, _exclude;
         private readonly ComboBox _output;
         private SettingsService? _service;
         private bool _syncing;
 
-        internal AudioSettingsBinder(Control owner, Slider master, TextBlock txtMaster, Slider video, TextBlock txtVideo,
-            CheckBox duckOn, Slider duck, TextBlock txtDuck, CheckBox exclude, ComboBox output, Button refresh, Button test)
+        // Settings shows its values in a RowValue (Readable Rows), the Home audio card still in a TextBlock.
+        private static void SetValueText(Control target, string text)
+        {
+            if (target is global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue row) row.Text = text;
+            else if (target is TextBlock block) block.Text = text;
+        }
+
+        internal AudioSettingsBinder(Control owner, Slider master, Control txtMaster, Slider video, Control txtVideo,
+            CheckBox duckOn, Slider duck, Control txtDuck, CheckBox exclude, ComboBox output, Button refresh, Button test)
         {
             (_owner, _master, _txtMaster, _video, _txtVideo, _duckOn, _duck, _txtDuck, _exclude, _output) =
                 (owner, master, txtMaster, video, txtVideo, duckOn, duck, txtDuck, exclude, output);
@@ -97,9 +104,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 if ((int)_master.Value != s.MasterVolume) _master.Value = s.MasterVolume;
                 if ((int)_video.Value != s.VideoVolume) _video.Value = s.VideoVolume;
                 if ((int)_duck.Value != s.DuckingLevel) _duck.Value = s.DuckingLevel;
-                _txtMaster.Text = $"{s.MasterVolume}%";
-                _txtVideo.Text = $"{s.VideoVolume}%";
-                _txtDuck.Text = $"{s.DuckingLevel}%";
+                SetValueText(_txtMaster, $"{s.MasterVolume}%");
+                SetValueText(_txtVideo, $"{s.VideoVolume}%");
+                SetValueText(_txtDuck, $"{s.DuckingLevel}%");
                 _duckOn.IsChecked = s.AudioDuckingEnabled;
                 _exclude.IsChecked = s.ExcludeBambiCloudFromDucking;
 
@@ -152,12 +159,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 // Off the UI thread, as WPF (#686): the probe walks folders and asks the sound server.
                 var result = await Task.Run(BuildDiagnostics);
                 Log.Information("[AudioDiag] Test requested:\n{Result}", result);
-                await ShowDiagnostics(owner, result);
+                await ShowDiagnostics(owner, result, Dialogs.MessageIcon.Information);
             }
             catch (Exception ex)
             {
                 Log.Warning(ex, "[AudioDiag] Test failed");
-                await ShowDiagnostics(owner, $"Audio diagnostics failed: {ex.Message}");
+                await ShowDiagnostics(owner, $"Audio diagnostics failed: {ex.Message}", Dialogs.MessageIcon.Warning);
             }
             finally { _testingAudio = false; }
         }
@@ -177,7 +184,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 return sb.ToString();
             }
             var s = CoreSettings.Current;
-            sb.AppendLine($"Audio device: OK ({(s.AudioOutputDeviceName.Length > 0 ? s.AudioOutputDeviceName : "system default")})");
+            // On Windows the lines read as WPF's (AudioService.cs:592, 626-627): the waveOut device number the
+            // chosen output maps to (-1 = the default device), and "Windows volume mixer". Linux has no waveOut
+            // numbers, so it names the device instead (a platform limit, named in the parity log).
+            int? deviceNumber = DiagnosticsIsWindows ? WaveOutDeviceNumber(s.AudioOutputDeviceId, s.AudioOutputDeviceName, WaveOutProducts()) : null;
+            sb.AppendLine(deviceNumber is { } n
+                ? $"Audio device: OK (device #{n})"
+                : $"Audio device: OK ({(s.AudioOutputDeviceName.Length > 0 ? s.AudioOutputDeviceName : "system default")})");
 
             var playFile = new[] { "chime1.mp3", "lvup.mp3", Path.Combine("bubbles", "Pop.mp3") }
                 .Select(f => Path.Combine(soundsDir, f)).FirstOrDefault(File.Exists);
@@ -187,8 +200,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 return sb.ToString();
             }
             CoreAudio.PlayOneShot(playFile, 0.5f, "audio-test"); // fixed 50%, bypasses the master curve
-            sb.AppendLine($"Playing: {Path.GetFileName(playFile)} at 50% volume");
-            sb.AppendLine("If you can't hear this, check your system volume mixer.");
+            if (deviceNumber is { } d)
+            {
+                sb.AppendLine($"Playing: {Path.GetFileName(playFile)} at 50% volume (device #{d})");
+                sb.AppendLine("If you can't hear this, check Windows volume mixer.");
+            }
+            else
+            {
+                sb.AppendLine($"Playing: {Path.GetFileName(playFile)} at 50% volume");
+                sb.AppendLine("If you can't hear this, check your system volume mixer.");
+            }
 
             sb.AppendLine($"\nMaster Volume: {s.MasterVolume}%");
             sb.AppendLine($"Whispers Enabled: {s.SubAudioEnabled}");
@@ -199,6 +220,75 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             sb.AppendLine($"Effective Whisper Volume: {effectiveWhisperVol:F1}%");
             return sb.ToString();
         }
+
+        /// <summary>Seam: the diagnostics read as WPF's Windows text (tests drive both halves).</summary>
+        internal static bool DiagnosticsIsWindows = OperatingSystem.IsWindows();
+
+        /// <summary>Seam: the legacy waveOut product names, in driver-number order (winmm on Windows).</summary>
+        internal static Func<IReadOnlyList<string>> WaveOutProducts = ReadWaveOutProducts;
+
+        /// <summary>
+        /// WPF AudioService.ResolvePreferredWaveOutDeviceNumber (:307-383), the number its diagnostics print: no
+        /// chosen output is -1 (WAVE_MAPPER); otherwise the bracketed driver part of the friendly name, matched by
+        /// prefix either way against each waveOut product name (truncated to 31 characters by the legacy API),
+        /// or the whole friendly name containing it; no match is -1.
+        /// </summary>
+        internal static int WaveOutDeviceNumber(string? chosenId, string? friendly, IReadOnlyList<string> products)
+        {
+            if (string.IsNullOrEmpty(chosenId) || string.IsNullOrEmpty(friendly)) return -1;
+            string driverName = friendly;
+            int open = friendly.IndexOf('(');
+            int close = friendly.LastIndexOf(')');
+            if (open >= 0 && close > open) driverName = friendly.Substring(open + 1, close - open - 1).Trim();
+            for (int i = 0; i < products.Count; i++)
+            {
+                var product = products[i] ?? "";
+                if (product.Length == 0) continue;
+                if (driverName.StartsWith(product, StringComparison.OrdinalIgnoreCase)
+                    || product.StartsWith(driverName, StringComparison.OrdinalIgnoreCase)
+                    || friendly.IndexOf(product, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return i;
+            }
+            return -1;
+        }
+
+        private static IReadOnlyList<string> ReadWaveOutProducts()
+        {
+            var list = new List<string>();
+            if (!OperatingSystem.IsWindows()) return list;
+            try
+            {
+                uint count = waveOutGetNumDevs();
+                for (uint i = 0; i < count; i++)
+                {
+                    var caps = new WaveOutCaps();
+                    list.Add(waveOutGetDevCapsW((UIntPtr)i, ref caps, (uint)System.Runtime.InteropServices.Marshal.SizeOf<WaveOutCaps>()) == 0
+                        ? caps.szPname ?? "" : "");
+                }
+            }
+            catch (Exception ex) { Log.Debug("[AudioDiag] waveOut enumeration: {E}", ex.Message); }
+            return list;
+        }
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private struct WaveOutCaps
+        {
+            public ushort wMid;
+            public ushort wPid;
+            public uint vDriverVersion;
+            [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = 32)]
+            public string szPname;
+            public uint dwFormats;
+            public ushort wChannels;
+            public ushort wReserved1;
+            public uint dwSupport;
+        }
+
+        [System.Runtime.InteropServices.DllImport("winmm.dll")]
+        private static extern uint waveOutGetNumDevs();
+
+        [System.Runtime.InteropServices.DllImport("winmm.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern uint waveOutGetDevCapsW(UIntPtr uDeviceID, ref WaveOutCaps pwoc, uint cbwoc);
 
         private const int FileCountProbeCap = 5000; // diagnostic only: never walk a whole tree (#686)
 

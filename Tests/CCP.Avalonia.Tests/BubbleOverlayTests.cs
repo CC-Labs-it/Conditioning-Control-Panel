@@ -184,7 +184,9 @@ public sealed class BubbleOverlayTests
             try
             {
                 field.Bubbles.Clear();
-                field.Bubbles.Add(new AmbientBubble { X = 70, Y = 70, Size = 100,
+                // HintSuppressed: the unlearned "click to pop" verb pill (WPF BubbleService.cs:5300-5338) pulses on the
+                // wall clock, so two frames taken a moment apart differ under the bubble whatever the freeze does.
+                field.Bubbles.Add(new AmbientBubble { X = 70, Y = 70, Size = 100, HintSuppressed = true,
                     Spec = new ConditioningControlPanel.Services.Chaos.EffectBubbleSpec { Tint = 0xFF80A0FF } });
                 window.Show();
                 window.UpdateLayout();
@@ -238,6 +240,115 @@ public sealed class BubbleOverlayTests
         }
         finally { CoreModArt.AudioOverridePathProvider = previous; dir.Delete(true); }
     }
+
+    /// <summary>WPF BubbleService.cs:2275-2285: a skin plays its own pops, a missing one falls back to the soap
+    /// pops, and the Classic pop sound switch (BubbleClassicPop) gives every skin the original pop.</summary>
+    [Fact]
+    public void Pop_sound_follows_the_skin_unless_classic_pop_is_on()
+    {
+        var dir = System.IO.Directory.CreateTempSubdirectory("ccp-bubble-skin-sound-");
+        var path = System.IO.Path.Combine(dir.FullName, "cue.wav");
+        System.IO.File.WriteAllBytes(path, new byte[0]);
+        var previous = CoreModArt.AudioOverridePathProvider;
+        var requests = new System.Collections.Generic.List<string>();
+        try
+        {
+            CoreModArt.AudioOverridePathProvider = cue => { requests.Add(cue); return path; };
+            BubbleOverlay.ResolvePopSound(false, false, new System.Random(1), "disco");
+            Assert.StartsWith("bubbles/disco_", Assert.Single(requests));
+            requests.Clear();
+            BubbleOverlay.ResolvePopSound(false, false, new System.Random(1), "disco", classicPop: true);
+            Assert.StartsWith("bubbles/Pop", Assert.Single(requests));
+            requests.Clear();
+            BubbleOverlay.ResolvePopSound(false, false, new System.Random(1), "soap");
+            Assert.StartsWith("bubbles/Pop", Assert.Single(requests));
+            requests.Clear();
+            CoreModArt.AudioOverridePathProvider = cue => { requests.Add(cue); return cue.Contains("frost") ? path + ".missing" : path; };
+            Assert.Equal((path, false), BubbleOverlay.ResolvePopSound(false, false, new System.Random(1), "frost"));
+            Assert.Equal(2, requests.Count);
+            Assert.StartsWith("bubbles/Pop", requests[1]);
+        }
+        finally { CoreModArt.AudioOverridePathProvider = previous; dir.Delete(true); }
+    }
+
+    /// <summary>WPF 7.4.5 BubbleService.cs:2277-2278 with WinterSounds.PlaysBaublePops (App.xaml.cs:2997 starts the
+    /// winter sounds at app start): a Baubles pop plays no pop of its own, and nothing raises SeasonCues.BaublePopped
+    /// (BubbleLayer.Skins.Baubles.cs:130 has no caller), so it is silent. A lucky chime still plays, Classic pop gives
+    /// it the soap pop, and with no winter sounds live it pops with the soap pops (BubbleSkinSounds.PopClips).</summary>
+    [Fact]
+    public void Baubles_pop_is_silent_while_the_winter_sounds_run_as_on_WPF()
+    {
+        var dir = System.IO.Directory.CreateTempSubdirectory("ccp-bubble-bauble-sound-");
+        var path = System.IO.Path.Combine(dir.FullName, "cue.wav");
+        System.IO.File.WriteAllBytes(path, new byte[0]);
+        var previous = CoreModArt.AudioOverridePathProvider;
+        var requests = new System.Collections.Generic.List<string>();
+        try
+        {
+            CoreModArt.AudioOverridePathProvider = cue => { requests.Add(cue); return path; };
+            const string baubles = ConditioningControlPanel.BubbleCore.BubbleSkinIds.Baubles;
+            Assert.Equal((string.Empty, false), BubbleOverlay.ResolvePopSound(false, false, new System.Random(1), baubles, winterPlaysBaubles: true));
+            Assert.Empty(requests);
+            Assert.Equal((path, true), BubbleOverlay.ResolvePopSound(true, false, new System.Random(1), baubles, winterPlaysBaubles: true));
+            Assert.StartsWith("chime", Assert.Single(requests));
+            requests.Clear();
+            BubbleOverlay.ResolvePopSound(false, false, new System.Random(1), baubles, classicPop: true, winterPlaysBaubles: true);
+            Assert.StartsWith("bubbles/Pop", Assert.Single(requests));
+            requests.Clear();
+            BubbleOverlay.ResolvePopSound(false, false, new System.Random(1), baubles);
+            Assert.StartsWith("bubbles/Pop", Assert.Single(requests));
+            requests.Clear();
+            // Only Baubles: another skin keeps its own pops while the winter sounds run.
+            BubbleOverlay.ResolvePopSound(false, false, new System.Random(1), "disco", winterPlaysBaubles: true);
+            Assert.StartsWith("bubbles/disco_", Assert.Single(requests));
+        }
+        finally { CoreModArt.AudioOverridePathProvider = previous; dir.Delete(true); }
+    }
+
+    /// <summary>The live pop reads WinterSounds.PlaysBaublePops, which is true while a WinterSounds is live (App start-up
+    /// makes one, as WPF's Start runs at app start).</summary>
+    [Fact]
+    public void Baubles_ambient_pop_plays_nothing_while_a_winter_sounds_is_live() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var oldAudio = CoreAudio.PlayOneShotProvider;
+        var oldOverride = CoreModArt.AudioOverridePathProvider;
+        var oldMaster = CoreSettings.Current.MasterVolume;
+        var oldBubbles = CoreSettings.Current.BubblesVolume;
+        var oldClassic = CoreSettings.Current.BubbleClassicPop;
+        var soundPath = System.IO.Path.GetTempFileName();
+        var tags = new System.Collections.Generic.List<string>();
+        try
+        {
+            CoreSettings.Current.MasterVolume = 80; CoreSettings.Current.BubblesVolume = 80; CoreSettings.Current.BubbleClassicPop = false;
+            CoreModArt.AudioOverridePathProvider = _ => soundPath;
+            CoreAudio.PlayOneShotProvider = (_, _, tag, _, _) => tags.Add(tag);
+            AmbientBubble Bauble()
+            {
+                var b = AmbientBubble.Spawn(new Random(1), 0, 0, 0, 1000, 1000, 1.0, CoreSettings.Current, null, true, ConditioningControlPanel.Models.MotionLevel.Full);
+                b.Skin = ConditioningControlPanel.BubbleCore.BubbleSkinIds.Baubles;
+                b.Lucky = false;
+                return b;
+            }
+            Assert.False(WinterSounds.PlaysBaublePops);
+            BubbleOverlay.Pop(Bauble());
+            Assert.Equal(new[] { "bubble-pop" }, tags);
+            tags.Clear();
+            using (new WinterSounds(_ => null))
+            {
+                Assert.True(WinterSounds.PlaysBaublePops);
+                BubbleOverlay.Pop(Bauble());
+                Assert.DoesNotContain("bubble-pop", tags);
+            }
+            Assert.False(WinterSounds.PlaysBaublePops);
+        }
+        finally
+        {
+            CoreAudio.PlayOneShotProvider = oldAudio; CoreModArt.AudioOverridePathProvider = oldOverride;
+            CoreSettings.Current.MasterVolume = oldMaster; CoreSettings.Current.BubblesVolume = oldBubbles;
+            CoreSettings.Current.BubbleClassicPop = oldClassic;
+            System.IO.File.Delete(soundPath);
+        }
+    });
     public void One_shots_obey_cap_and_retire_without_starting_ambient_schedule() => AvaloniaTestDispatcher.Run(() =>
     {
         if (Application.Current is null)
@@ -793,7 +904,10 @@ public sealed class BubbleOverlayTests
             var w = new BubbleOverlayWindow(0, new PixelRect(0, 0, 1280, 720), 1) { Width = 1280, Height = 720 };
             ConditioningControlPanel.Services.Chaos.EffectBubbleSpec Spec(string label) => new()
                 { VariantId = "bambifreeze", IsFreeze = true, SizePx = 200, Tint = 0xFF8AE6FFu, Label = label };
-            var b = new AmbientBubble { Screen = 0, X = 400, Y = 200, Size = 200, Clickable = true, Spec = Spec("\u2744") };
+            // The first-contact verb pill under an unlearned freeze bubble ("click to freeze", WPF BubbleService.cs:5300-5338,
+            // ported with ChaosVerbHints) pulses 0.55-1 on the wall clock, so it differs between the two frames whenever the
+            // shared chaos_meta has not learned "freeze" yet; it is not the label under test, so this bubble skips it.
+            var b = new AmbientBubble { Screen = 0, X = 400, Y = 200, Size = 200, Clickable = true, Spec = Spec("\u2744"), HintSuppressed = true };
             int stride = 0;
             byte[] Frame()
             {

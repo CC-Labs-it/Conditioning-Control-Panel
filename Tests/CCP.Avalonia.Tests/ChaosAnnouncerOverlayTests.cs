@@ -354,6 +354,30 @@ public sealed class ChaosAnnouncerOverlayTests
         Assert.Single(said);
     }));
 
+    /// <summary>WPF ChaosNarrator.EstimateDurationMs (:149-164): with a clip the line lasts the clip's length + 250 ms
+    /// (2.4 s to 7 s), which times the bark hold, the unduck and a conversation card's advance; the text estimate is
+    /// only the fallback for a line without a readable clip.</summary>
+    [Fact]
+    public async Task Narrator_line_lasts_its_clip_length_as_wpf() => await Run(clock => WithNarrator(clock, "line1", (audio, clip, _, _) =>
+    {
+        var old = ChaosNarrator.ClipLengthMs;
+        try
+        {
+            ChaosNarrator.ClipLengthMs = path => path == clip ? 5000 : 0;
+            Assert.Equal(5250, ChaosNarrator.EstimateDurationMs("hi", clip));
+            Assert.Equal(2400, ChaosNarrator.EstimateDurationMs("hi", null));
+            ChaosNarrator.Speak(new ChaosNarrativeCue { Text = "hi", AudioKey = "line1", Band = ChaosBand.Reactive }, interrupt: false);
+            clock.Advance(2620);   // the text estimate alone would have ended here
+            Assert.True(ChaosNarrator.IsPlaying);
+            Assert.Empty(audio.Unducks);
+            clock.Advance(5250 + 220 - 2620);
+            Assert.False(ChaosNarrator.IsPlaying);
+            Assert.Single(audio.Unducks);
+            Assert.Equal(5250, ChaosNarrator.PlayCardLine("line1", "two"));
+        }
+        finally { ChaosNarrator.ClipLengthMs = old; }
+    }));
+
     [Fact]
     public async Task Story_narrator_interrupt_cuts_current_announcement_short() => await Run(clock => WithNarrator(clock, "cut", (_, _, _, _) =>
     {

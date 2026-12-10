@@ -27,7 +27,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
     {
         /// <summary>WPF MessageBox.Show(text, title, OK, Information). Test seam.</summary>
         internal static Func<Window?, string, string, Task> Inform = (owner, title, text) =>
-            owner == null ? Task.CompletedTask : Dialogs.MessageDialog.ShowAsync(owner, title, text);
+            owner == null ? Task.CompletedTask : Dialogs.MessageDialog.ShowAsync(owner, title, text, Dialogs.MessageIcon.Information);
 
         /// <summary>WPF OpenFileDialog "Audio Files|*.mp3;*.wav;*.ogg|All Files|*.*". Test seam.</summary>
         internal static Func<TopLevel?, Task<string?>> PickAudioFile = async top =>

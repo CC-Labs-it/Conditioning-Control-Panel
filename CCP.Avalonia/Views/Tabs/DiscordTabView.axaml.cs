@@ -73,6 +73,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             InitializeComponent();
             PrivacyPanel = new ProfilePrivacyPanel();
             PrivacyPanel.PrivacyChanged += RefreshPrivacyActions;
+            // WPF Browser.cs:1501/1525/1545: a link, a failed link or a Discord sign-out that leaves an account repaints
+            // the tab and your own card; a sign-out that ends the account has already cleared the card (ClearAccountData).
+            PrivacyPanel.DiscordActionFinished += () =>
+            {
+                if (CoreAccount.IsLoggedIn) UpdateDiscordTabUI();
+                else RefreshPrivacyActions();
+            };
             AttachedToVisualTree += (_, _) => { RefreshPrivacyActions(); CoreMods.ModChanged += OnArtModChanged; PaintStatBadges(); };
             DetachedFromVisualTree += (_, _) => CoreMods.ModChanged -= OnArtModChanged;
             PaintStatBadges();
@@ -96,7 +103,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 (ImgStatXp, "lv_10.png"), (ImgStatBubbles, "pop_the_Thought.png"),
                 (ImgStatVideos, "10_hours_pink.png"), (ImgStatGifs, "retinal_burn.png"),
                 (ImgStatLockCards, "total_lockdown.png"), (ImgStatAchievements, "spiral_eyes.png") })
-                if (ModArt.TryLoad("achievements/" + path) is { } art) image.Source = art;
+                if (ModArt.TryLoad("achievements/" + path, 96, downscaleOnly: true) is { } art) image.Source = art;
         }
 
         private void ApplyPatreon(int tier, bool access)
@@ -110,9 +117,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             ProfilePatreonTierBanner.IsVisible = access && ImgPatreonTierBanner.Source != null;
         }
 
-        private LeaderboardPage<LeaderboardRow>? _board;
-        private Task<LeaderboardPage<LeaderboardRow>?>? _boardFetch;
-        private DateTime _boardAt;
         private int _cardRequest;   // newest request wins; an older one finishing late draws nothing
         internal void InvalidateProfileRequests() => _cardRequest++;
         private bool _meFirstDone;
@@ -125,12 +129,41 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (!ProfileCardWrapper.IsVisible) _ = ViewMyProfileAsync();
         }
 
-        /// <summary>WPF BtnViewMyProfile_Click: your board row when you are on it, else the local card.</summary>
+        /// <summary>WPF MainWindow.Browser.cs:1556 UpdateDiscordTabUI, run on every Profile tab show, after a sign-in,
+        /// a Discord link or a Discord sign-out that leaves an account, and after the share prompt's Yes: the link
+        /// prompts and sharing switches repaint, your own name goes in the search box, and your own card is drawn
+        /// again from local stats (a search still in flight is dropped, so it cannot land over it).</summary>
+        internal void UpdateDiscordTabUI()
+        {
+            RefreshPrivacyActions();
+            PrivacyPanel.RefreshPrivacy();
+            Host?.RefreshProfileShareButton();
+            // WPF Browser.cs:1638-1644: pre-fill the search bar with your own name.
+            if (OwnDisplayName() is { Length: > 0 } name) TxtProfileSearch.Text = name;
+            InvalidateProfileRequests();
+            DisplayOwnProfile();
+        }
+
+        /// <summary>WPF Browser.cs:1639-1640, 1668-1669, 2546-2549, 2589-2592: the unified name, else Discord's custom
+        /// name, else Discord's name, else Patreon's. A null-only fallback, as WPF's <c>??</c> chain.</summary>
+        internal static string? OwnDisplayName() =>
+            CoreSettings.Current.UserDisplayName
+            ?? Platform.AccountSeed.Discord?.CustomDisplayName
+            ?? Platform.AccountSeed.Discord?.DisplayName
+            ?? Platform.AccountSeed.Patreon?.DisplayName;
+
+        /// <summary>WPF BtnViewMyProfile_Click (Browser.cs:1665-1682): your board row when you are on it, else the local
+        /// card. On an empty board WPF's search answers false at once (:1924-1931), so your own card is drawn straight
+        /// away and the fetch then swaps in your row. When the fetched board does not hold you (rank above 200) WPF
+        /// replaces your own card with the "search for a user" plate (:1977-1985); that is a WPF defect, not ported:
+        /// your own card stays (docs/avalonia-decisions.html, 2026-12-10 "My Profile keeps your own card").</summary>
         internal async Task ViewMyProfileAsync()
         {
             var req = ++_cardRequest;
-            var name = CoreSettings.Current.UserDisplayName;
-            var entry = string.IsNullOrEmpty(name) ? null : await FindOnBoardAsync(name);
+            var name = OwnDisplayName();
+            if (string.IsNullOrEmpty(name)) { DisplayOwnProfile(); return; }
+            if (Platform.LeaderboardCache.Entries.Count == 0) DisplayOwnProfile();
+            var entry = await FindOnBoardAsync(name);
             if (req != _cardRequest) return;
             if (entry != null) DisplayProfileEntry(entry); else DisplayOwnProfile();
         }
@@ -154,40 +187,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             ProfileCardWrapper.IsVisible = false;
         }
 
-        /// <summary>WPF searches LeaderboardService's cached board. This tab keeps its own monthly board for 60 s (one
-        /// GET shared by every search in that window, including an in-flight one); offline fetches nothing and searches the
-        /// last board it saw, else the Leaderboard tab's last ranked page, as WPF searches its shared cache.</summary>
-        private async Task<LeaderboardRow?> FindOnBoardAsync(string name)
+        /// <summary>WPF Browser.cs:1914-1987 SearchAndDisplayProfile / RefreshAndSearchAsync: the app's one board
+        /// (<see cref="Platform.LeaderboardCache"/>, All-Time by default or the board last fetched), fetched only when
+        /// it holds no rows yet; offline searches whatever it holds. On an empty board WPF leaves the screen as it is
+        /// while the fetch runs and then draws the card or the plate (:1958-1986); offline the refresh returns at once,
+        /// so the plate is at once there and here. One difference, stricter: a search made while a board fetch is
+        /// already running waits for it (<see cref="Platform.LeaderboardCache.RefreshAsync"/>) instead of showing the
+        /// plate for a trainer who is on the board.</summary>
+        private static async Task<LeaderboardRow?> FindOnBoardAsync(string name)
         {
-            if (!CoreSettings.Current.OfflineMode)
-            {
-                if (_boardFetch == null || DateTime.UtcNow - _boardAt > TimeSpan.FromSeconds(60))
-                {
-                    _boardAt = DateTime.UtcNow;
-                    _boardFetch = FetchBoardAsync();
-                }
-                var fetch = _boardFetch;
-                var page = await fetch;
-                if (page != null) _board = page;
-                else if (_boardFetch == fetch) _boardFetch = null; // a failed fetch is not cached
-            }
-            return TrainerCardText.Find(Board?.Entries, name);
+            if (Platform.LeaderboardCache.Entries.Count == 0) await Platform.LeaderboardCache.RefreshAsync();
+            return TrainerCardText.Find(Platform.LeaderboardCache.Entries, name);
         }
 
-        private LeaderboardPage<LeaderboardRow>? Board =>
-            _board ?? Host?.Named<LeaderboardTabView>("LeaderboardTab")?.RankedPage;
-
-        private static async Task<LeaderboardPage<LeaderboardRow>?> FetchBoardAsync()
-        {
-            try
-            {
-                var (page, _) = await LeaderboardTabView.NewClient().FetchAsync<LeaderboardRow>("monthly", CoreAccount.UnifiedUserId, DateTime.UtcNow);
-                if (page?.Entries == null) return null;
-                page.Entries = LeaderboardClient.Rank(page.Entries, false);
-                return page;
-            }
-            catch (Exception ex) { Log.Warning(ex, "Trainer Card board fetch failed"); return null; }
-        }
+        private static LeaderboardPage<LeaderboardRow>? Board => Platform.LeaderboardCache.Page;
 
         /// <summary>WPF DisplayOwnProfile: local settings and achievement progress, rank from the last board.</summary>
         internal void DisplayOwnProfile()
@@ -236,7 +249,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             ApplyIdentityBadges(isOwn && AccountSeed.Discord?.IsStaff == true, isOwn ? AccountSeed.Discord?.StaffRole : null, isOwn && CoreAccount.IsWhitelisted);
             ApplyPatreon(isOwn ? s.PatreonTier : entry.PatreonTier,
                 isOwn ? s.PatreonTier >= 1 || CoreAccount.IsWhitelisted : entry.IsPatreon && entry.PatreonTier >= 1);
-            TxtProfileViewerName.Text = entry.DisplayName;
+            // WPF Browser.cs:2280: a row whose display_name came back null reads "Unknown" (WPF's literal).
+            TxtProfileViewerName.Text = entry.DisplayName ?? "Unknown";
             ShowOwnActions(isOwn, entry);
             // WPF MainWindow.Browser.cs:2263 uses the server identity for every leaderboard card.
             ShowDiscordAction(entry.DiscordId, entry.DisplayName);
@@ -253,14 +267,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // entry.Xp is lifetime; the meter wants progress inside the level.
             Host?.SetProfileViewingSelf(isOwn);
             // WPF Browser.cs:2237: the picture rides on the lookup below, so the empty slot is Pending (#847).
-            Host?.LoadProfilePicture(null, pending: entry.DisplayName.Length > 0 && !s.OfflineMode);
+            Host?.LoadProfilePicture(null, pending: !string.IsNullOrEmpty(entry.DisplayName) && !s.OfflineMode);
             // WPF Browser.cs:2290: the board row carries no cosmetics - yours from settings, theirs stripped until the lookup.
             if (isOwn) Host?.ApplyOwnProfileWardrobe();
             else Host?.ApplyViewedProfileWardrobe(null);
             SetXpMeter(entry.Level, XpCurve.GetCurrentLevelXP(entry.Level, entry.Xp, s.DescentEpoch));
             Host?.UpdateProfileShowcase(entry.AchievementsCount, FreeTotal(),
                 isOwn ? App.Achievements?.Progress?.UnlockedAchievements : null);
-            if (entry.DisplayName.Length > 0 && !s.OfflineMode) _ = RefreshProfileViewerAsync(entry.DisplayName);
+            if (!string.IsNullOrEmpty(entry.DisplayName) && !s.OfflineMode) _ = RefreshProfileViewerAsync(entry.DisplayName);
         }
 
         /// <summary>WPF RefreshProfileViewerAsync: GET /user/lookup, drawn only while the same user is still on screen.</summary>
@@ -275,7 +289,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // WPF ResolveProfilePictureUnavailable: a failed lookup must not leave the slot Pending forever.
             if (lookup == null) { Host?.ResolveProfilePictureUnavailable(); return; }
             SetOnline(lookup.IsOnline, lookup.IsOnline ? "Online" : "Offline");
-            var own = string.Equals(name, CoreSettings.Current.UserDisplayName, StringComparison.OrdinalIgnoreCase);
+            // WPF Browser.cs:2546-2550, 2589-2594: "this card is me" reads the whole own-name chain.
+            var own = OwnDisplayName() is { Length: > 0 } me && string.Equals(name, me, StringComparison.OrdinalIgnoreCase);
             // WPF Browser.cs:2504: the server's picture, else your own Discord one on your own card.
             Host?.LoadProfilePicture(!string.IsNullOrEmpty(lookup.AvatarUrl) ? lookup.AvatarUrl : own ? OwnPictureUrl() : null);
             if (own)
@@ -357,7 +372,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             _achievementsDirty = false;
             var tiles = _achievementIds?.Select(id => id != null && Achievement.All.TryGetValue(id, out var a) ? a : null)
                 .OfType<Achievement>()
-                .Select(a => new ProfileAchievementTile(a.Id, CoreMods.MakeModAware(a.Name), ModArt.TryLoad("achievements/" + a.ImageName)))
+                .Select(a => new ProfileAchievementTile(a.Id, CoreMods.MakeModAware(a.Name), ModArt.TryLoad("achievements/" + a.ImageName, 128, downscaleOnly: true)))
                 .Where(tile => tile.Image != null).ToList();
             var any = tiles is { Count: > 0 };
             ProfileAchievementGrid.ItemsSource = any ? tiles : null;
@@ -460,8 +475,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (_viewingOwn)
                 ShowDiscordAction(CoreSettings.Current.AllowDiscordDm
                     ? (_profileEntry != null ? _profileEntry.DiscordId : Platform.AccountSeed.Discord?.UserId) : null,
+                    // WPF Browser.cs:2086-2087: your unified name, else Discord's custom name, else the raw Discord id.
                     _profileEntry != null ? _profileEntry.DisplayName
-                        : CoreSettings.Current.UserDisplayName ?? Platform.AccountSeed.Discord?.CustomDisplayName);
+                        : CoreSettings.Current.UserDisplayName ?? Platform.AccountSeed.Discord?.CustomDisplayName
+                          ?? Platform.AccountSeed.Discord?.UserId);
         }
 
         private void ShowDiscordAction(string? id, string? label)
@@ -479,8 +496,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// WPF — that handler drives BtnDiscordTabLogin on the long-lived panel instance.</summary>
         private async void BtnDiscordTabLogin_Click(object? sender, RoutedEventArgs e)
         {
+            // The panel's DiscordActionFinished repaints the tab afterwards (WPF Browser.cs:1545 UpdateDiscordTabUI).
             await PrivacyPanel.LoginAsync(Host);
-            RefreshPrivacyActions();   // WPF Browser.cs:1536 UpdateDiscordTabUI after the link attempt
         }
 
         /// <summary>Opens the relocated sharing controls, exactly as the WPF handler does

@@ -211,7 +211,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
 
         /// <summary>WPF MainWindow.Patreon.cs:284 UpdatePatreonUI, :578 UpdateDiscordUI and
         /// MainWindow.SubscribeStar.cs:57 UpdateSubscribeStarUI - the AppSettingsTab halves. WPF's
-        /// hardcoded English ("Welcome, X!", "Connected as X", "Link Patreon") goes through Loc here.</summary>
+        /// hardcoded English ("Welcome, X!", "Connected as X") goes through keys whose English is WPF's text;
+        /// "Link Patreon" stays WPF's literal (no key holds that exact text).</summary>
         private void RefreshProviders()
         {
             var s = CoreSettings.Current;
@@ -233,7 +234,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 {
                     status.Text = Loc.Get("label_not_connected");
                     tier.Text = Loc.Get("label_login_to_unlock_exclusive_features");
-                    label.Text = Loc.Get(offerLink && hasUnifiedId ? "btn_link_patreon" : "btn_login");
+                    // WPF MainWindow.Patreon.cs:344 writes the English literal "Link Patreon" here (no star): the
+                    // btn_link_patreon key carries "⭐ Link Patreon" for WPF's separate link button, so it cannot be it.
+                    label.Text = offerLink && hasUnifiedId ? "Link Patreon" : Loc.Get("btn_login");
                 }
             }
             Sub(AccountSeed.Patreon, "Patreon", "account_connected_to_patreon", offerLink: true);
@@ -250,7 +253,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             {
                 Find<TextBlock>("TxtDiscordStatus").Text = Loc.Get("label_not_connected");
                 Find<TextBlock>("TxtDiscordInfo").Text = Loc.Get("label_link_discord_for_community_features");
-                Find<TextBlock>("TxtBtnDiscordLogin").Text = Loc.Get(hasUnifiedId ? "btn_link_discord" : "btn_login");
+                // WPF MainWindow.Patreon.cs:649: "Link Discord" with no emoji. btn_link_discord ("🎮 Link Discord") is
+                // WPF's separate link button; btn_link_discord_2 is the existing key whose English is exactly WPF's text.
+                Find<TextBlock>("TxtBtnDiscordLogin").Text = Loc.Get(hasUnifiedId ? "btn_link_discord_2" : "btn_login");
             }
         }
 
@@ -345,9 +350,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         }
 
         /// <summary>Tests only: the dialog every link outcome is told through (WPF MessageBox.Show).</summary>
-        internal static Func<Window?, string, string, Task> Tell = async (owner, title, body) =>
+        internal static Func<Window?, string, string, MessageIcon, Task> Tell = async (owner, title, body, icon) =>
         {
-            if (owner != null) await MessageDialog.ShowAsync(owner, title, body);
+            if (owner != null) await MessageDialog.ShowAsync(owner, title, body, icon);
         };
 
         /// <summary>WPF BtnLinkPatreon_Click/BtnLinkDiscord_Click + AccountService.LinkProviderV2Async:
@@ -356,7 +361,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         {
             if (string.IsNullOrEmpty(CoreSettings.Current.UnifiedId))
             {
-                await Tell(Owner, Loc.Get("account_not_logged_in_title"), Loc.Get("account_login_first"));
+                await Tell(Owner, Loc.Get("account_not_logged_in_title"), Loc.Get("account_login_first"), MessageIcon.Warning);
                 return;
             }
             button.IsEnabled = false;
@@ -365,17 +370,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             using var cts = _linkCts = new System.Threading.CancellationTokenSource();
             var ct = cts.Token;
             var top = TopLevel.GetTopLevel(this);
+            // WPF PatreonService.cs:112 / DiscordService.cs:71 open the OAuth page through BrowserLauncher.OpenUrlOrPrompt:
+            // no browser = the link is copied and a box says so (a sandbox refusal stays silent).
+            var purpose = provider == "discord" ? "sign in with Discord" : "sign in with Patreon";
             Action<string> open = OpenProviderForTest ?? (url =>
-            {
-                if (Platform.ExternalOpener.Allowed(url))
-                    global::Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = Platform.ExternalOpener.OpenAsync(top, url));
-            });
+                global::Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = MessageDialog.OpenUrlOrPromptAsync(top, url, purpose)));
             try
             {
                 // No network: fail now with the link-failed copy rather than wait out the 5-minute OAuth.
                 if (!await LoginDialog.ProxyReachable(ct))
                 {
-                    await Tell(Owner, Loc.Get("account_link_failed_title"), Loc.GetF("account_link_failed_generic", provider));
+                    await Tell(Owner, Loc.Get("account_link_failed_title"), Loc.GetF("account_link_failed_generic", ProviderDisplayName(provider)), MessageIcon.Warning);
                     return;
                 }
                 string? token;
@@ -399,7 +404,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 if (!result.Success && !alreadyLinked)
                 {
                     Log.Warning("Failed to link {Provider}: {Error}", provider, result.Error);
-                    await Tell(Owner, Loc.Get("account_link_failed_title"), result.Error ?? Loc.GetF("account_link_failed_generic", provider));
+                    await Tell(Owner, Loc.Get("account_link_failed_title"), result.Error ?? Loc.GetF("account_link_failed_generic", provider), MessageIcon.Warning);
                     return;
                 }
                 if (provider == "discord") s.HasLinkedDiscord = true; else s.HasLinkedPatreon = true;
@@ -412,7 +417,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                     _ = AccountSeed.Patreon?.ValidateSubscriptionAsync(forceRefresh: true);
                 }
                 else
-                    await Tell(Owner, Loc.Get("account_linked_title"), Loc.GetF("account_linked_success", provider));
+                    await Tell(Owner, Loc.Get("account_linked_title"), Loc.GetF("account_linked_success", provider), MessageIcon.Information);
                 Shell?.UpdateQuickLoginUI();
                 if (provider == "discord" && Shell is { } shell)
                     await shell.OfferAchievementSharingAfterDiscordLink();
@@ -423,7 +428,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to link {Provider}", provider);
-                await Tell(Owner, Loc.Get("account_link_failed_title"), Loc.GetF("account_link_failed_generic", provider) + "\n\n" + ex.Message);
+                await Tell(Owner, Loc.Get("account_link_failed_title"), Loc.GetF("account_link_failed_generic", ProviderDisplayName(provider)) + "\n\n" + ex.Message, MessageIcon.Warning);
             }
             finally
             {
@@ -432,6 +437,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 Refresh();
             }
         }
+
+        /// <summary>WPF MainWindow.Patreon.cs:777, 847 and Browser.cs:1539 name the provider in a failed link
+        /// ("Failed to link Discord account."); the server's own refusal keeps WPF AccountService.cs:482's lowercase id.</summary>
+        internal static string ProviderDisplayName(string provider) => provider switch
+        {
+            "discord" => "Discord",
+            "patreon" => "Patreon",
+            _ => provider,
+        };
 
         // Tests drive a real loopback callback without opening a browser or a provider website.
         internal Action<string>? OpenProviderForTest;
@@ -478,11 +492,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 {
                     Find<Button>("BtnChasterLink").IsEnabled = false;
                     var top = TopLevel.GetTopLevel(this);
-                    // A sandbox never opens the real consent page: only its loopback stand-in.
+                    // A sandbox never opens the real consent page: only its loopback stand-in. WPF :226
+                    // BrowserLauncher.OpenUrlOrPrompt(url, "link Chaster"): no browser = copied, and a box says so.
                     await chaster.LinkAsync(url =>
                     {
                         if (ChasterHead.BrowserUrl(url) is { } u)
-                            global::Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = Platform.ExternalOpener.OpenAsync(top, u));
+                            global::Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = Dialogs.MessageDialog.OpenUrlOrPromptAsync(top, u, "link Chaster"));
                     });
                 }
             }
@@ -523,7 +538,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
 
         /// <summary>Tests only: the restore question (WPF MessageBox YesNo).</summary>
         internal static Func<Window?, string, string, Task<bool>> Confirm = async (owner, title, body) =>
-            owner != null && await MessageDialog.ConfirmAsync(owner, title, body);
+            owner != null && await MessageDialog.AskYesNoAsync(owner, title, body, MessageIcon.Question);
 
         private async void BtnBackupSettingsNow_Click(object? sender, RoutedEventArgs e) => await Guard(BackupNowAsync());
         private async void BtnRestoreSettings_Click(object? sender, RoutedEventArgs e) => await Guard(RestoreAsync());
@@ -542,15 +557,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 App.CloudAutoBackup?.NoteForced();   // WPF BackupSettingsAsync(force: true) stamps the debounce
                 if (await NewBackup().BackupAsync(CoreSettings.Current))
                 {
-                    await Tell(Owner, Loc.Get("title_backup_complete"), Loc.Get("msg_settings_backed_up_to_cloud_successfully"));
+                    await Tell(Owner, Loc.Get("title_backup_complete"), Loc.Get("msg_settings_backed_up_to_cloud_successfully"), MessageIcon.Information);
                     await UpdateBackupStatusAsync();
                 }
-                else await Tell(Owner, Loc.Get("title_backup_failed"), Loc.Get("msg_failed_to_backup_settings"));
+                else await Tell(Owner, Loc.Get("title_backup_failed"), Loc.Get("msg_failed_to_backup_settings"), MessageIcon.Warning);
             }
             catch (Exception ex)
             {
                 Log.Warning(ex, "Manual settings backup failed");
-                await Tell(Owner, Loc.Get("title_backup_error"), Loc.GetF("msg_backup_failed_0", ex.Message));
+                await Tell(Owner, Loc.Get("title_backup_error"), Loc.GetF("msg_backup_failed_0", ex.Message), MessageIcon.Warning);
             }
             finally
             {
@@ -579,22 +594,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 var restored = await NewBackup().DownloadAsync(CoreSettings.Current);
                 if (restored == null || CoreSettings.Service is not { } service)
                 {
-                    await Tell(Owner, Loc.Get("title_restore_failed"), Loc.Get("msg_no_cloud_backup_found_or_restore_failed"));
+                    await Tell(Owner, Loc.Get("title_restore_failed"), Loc.Get("msg_no_cloud_backup_found_or_restore_failed"), MessageIcon.Warning);
                     return;
                 }
                 // WPF MainWindow.CloudBackup.cs:108: never swap settings in a locked session.
                 // Recheck after the download, as in the old port lane.
                 if (Shell?.RefuseActionIfSessionLocked("cloud-restore-settings") ?? CoreSession.IsSessionRunning) return;
+                // Again against the settings as they are now (the download took time): identity and progression stay,
+                // and the backed-up paths stay too unless they are shaped for the other system (2026-12-09).
                 CloudSettingsBackup.KeepLocal(service.Current, restored);
                 CloudSettingsBackup.HoldSafetyFloor(service.Current, restored);
                 service.RestoreFrom(restored);
                 this.FindAncestorOfType<Tabs.AppSettingsTabView>()?.RefreshSections();
-                await Tell(Owner, Loc.Get("title_settings_restored"), Loc.Get("msg_settings_restored_from_cloud"));
+                await Tell(Owner, Loc.Get("title_settings_restored"), Loc.Get("msg_settings_restored_from_cloud"), MessageIcon.Information);
             }
             catch (Exception ex)
             {
                 Log.Warning(ex, "Manual settings restore failed");
-                await Tell(Owner, Loc.Get("title_restore_error"), Loc.GetF("msg_restore_failed_0", ex.Message));
+                await Tell(Owner, Loc.Get("title_restore_error"), Loc.GetF("msg_restore_failed_0", ex.Message), MessageIcon.Warning);
             }
             finally
             {
@@ -629,7 +646,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 Title = Loc.Get("title_save_data_export"),
                 SuggestedFileName = $"my-data-export-{DateTime.Now:yyyy-MM-dd}.json",
                 DefaultExtension = "json",
-                FileTypeChoices = new[] { new FilePickerFileType("JSON") { Patterns = new[] { "*.json" } } }
+                FileTypeChoices = new[] { new FilePickerFileType("JSON files (*.json)") { Patterns = new[] { "*.json" } } }
             });
 
         private async void BtnExportData_Click(object? sender, RoutedEventArgs e) => await Guard(ExportDataAsync());
@@ -646,7 +663,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 var (success, error, json) = await NewBackup().ExportDataAsync(CoreSettings.Current);
                 if (!success || json == null)
                 {
-                    await Tell(Owner, Loc.Get("title_export_failed"), error ?? Loc.Get("msg_failed_to_export_data"));
+                    await Tell(Owner, Loc.Get("title_export_failed"), error ?? Loc.Get("msg_failed_to_export_data"), MessageIcon.Warning);
                     return;
                 }
                 using var file = await PickExportFile(Owner);
@@ -657,12 +674,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                     await using var writer = new StreamWriter(stream);
                     await writer.WriteAsync(json);
                 }
-                await Tell(Owner, Loc.Get("title_export_complete"), Loc.GetF("msg_data_exported_to_0", file.TryGetLocalPath() ?? file.Name));
+                await Tell(Owner, Loc.Get("title_export_complete"), Loc.GetF("msg_data_exported_to_0", file.TryGetLocalPath() ?? file.Name), MessageIcon.Information);
             }
             catch (Exception ex)
             {
                 Log.Warning(ex, "Data export failed");
-                await Tell(Owner, Loc.Get("title_export_error"), Loc.GetF("msg_export_failed_0", ex.Message));
+                await Tell(Owner, Loc.Get("title_export_error"), Loc.GetF("msg_export_failed_0", ex.Message), MessageIcon.Warning);
             }
             finally
             {

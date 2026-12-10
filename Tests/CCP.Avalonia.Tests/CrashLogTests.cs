@@ -145,6 +145,61 @@ public class CrashLogTests
         Assert.False(CrashLog.IsRenderFailure(new Exception("render failed")));
     }
 
+    /// <summary>WPF App.xaml.cs:6227-6230 + Services/Diagnostics/RenderFailureReport.cs: a render failure's report
+    /// carries the GPU, monitor and window block; any other crash, and out-of-memory, does not.</summary>
+    [Fact]
+    public void RenderFailureReportCarriesTheDiagnosticsBlockOnlyForRenderFaults()
+    {
+        var dir = NewDir();
+        var source = RenderFailureReport.AdapterSource;
+        try
+        {
+            RenderFailureReport.ResetForTests();
+            RenderFailureReport.AdapterSource = () => "Test GPU (vendor 0x10DE, 8192 MB dedicated)";
+            var log = new CrashLog(dir, "1", _ => { });
+            log.Write("DISPATCHER", new RenderFailure());
+            log.Write("DISPATCHER", new InvalidOperationException("plain"));
+            log.Write("DISPATCHER", new OutOfMemoryException());
+            var text = File.ReadAllText(Path.Combine(dir, "crash.log"));
+            Assert.Equal(1, text.Split("Render diagnostics:").Length - 1);
+            Assert.Contains("- GPU: Test GPU (vendor 0x10DE, 8192 MB dedicated)", text);
+            Assert.Contains("- Private memory: ", text);
+            Assert.True(text.IndexOf("Render diagnostics:", StringComparison.Ordinal) > text.IndexOf("+RenderFailure", StringComparison.Ordinal));   // after the exception, as WPF
+        }
+        finally
+        {
+            RenderFailureReport.AdapterSource = source;
+            RenderFailureReport.ResetForTests();
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void RenderFailureReportFormatsLikeWpfAndReadsLinuxCardsFromSysfs()
+    {
+        Assert.Equal("GPU X (vendor 0x1002, 4096 MB dedicated)", RenderFailureReport.FormatAdapter(" GPU X ", 0x1002, 4096UL * 1024 * 1024));
+        Assert.Equal("- Monitors: 2560x1440 at (0,0), scale 1.50 primary; 1920x1080 at (2560,0), scale 1.00",
+            RenderFailureReport.FormatMonitors(new[] { new RenderFailureReport.MonitorRow(2560, 1440, 0, 0, 1.5, true), new RenderFailureReport.MonitorRow(1920, 1080, 2560, 0, 1, false) }));
+        var rows = Enumerable.Range(0, RenderFailureReport.MaxWindows + 2)
+            .Select(i => new RenderFailureReport.WindowRow(i == 3 ? "BigWindow" : "W", i == 3 ? 1920 : 100, i == 3 ? 1080 : 100, 1, "Normal", i == 3, i == 3)).ToList();
+        var windows = RenderFailureReport.FormatWindows(rows);
+        Assert.StartsWith("- Visible windows: 26" + Environment.NewLine + "  - BigWindow 1920x1080 px, dpi 1.00, Normal, transparent, topmost", windows);
+        Assert.EndsWith("  - (2 more)", windows);
+
+        var root = Path.Combine(Path.GetTempPath(), "ccp-drm-" + Guid.NewGuid());
+        try
+        {
+            var dev = Directory.CreateDirectory(Path.Combine(root, "card0", "device")).FullName;
+            File.WriteAllText(Path.Combine(dev, "vendor"), "0x1002\n");
+            File.WriteAllText(Path.Combine(dev, "device"), "0x73bf\n");
+            File.WriteAllText(Path.Combine(dev, "uevent"), "DRIVER=amdgpu\nPCI_ID=1002:73BF\n");
+            Directory.CreateDirectory(Path.Combine(root, "card0-HDMI-A-1"));   // a connector, never listed
+            Assert.Equal(new[] { "card0 driver amdgpu (vendor 0x1002, device 0x73bf)" }, RenderFailureReport.LinuxAdapters(root));
+            Assert.Empty(RenderFailureReport.LinuxAdapters(Path.Combine(root, "missing")));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     [Fact]
     public async Task FatalDispatcherFaultExitsOnceAndNeverShowsDialog()
     {
@@ -275,6 +330,39 @@ public class CrashLogTests
             Assert.Equal(1, text.Split("suppressed").Length - 1);
         }
         finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    /// <summary>WPF App.xaml.cs:6150-6271: the report reads line for line as WPF's, Application State block and the
+    /// suppressed wording included.</summary>
+    [Fact]
+    public void ReportAndSuppressedLineReadAsWpf()
+    {
+        Exception ex;
+        try { try { throw new ArgumentException("inner"); } catch (Exception i) { throw new InvalidOperationException("outer", i); } }
+        catch (Exception e) { ex = e; }
+        var at = new DateTime(2026, 12, 9, 21, 5, 7);
+        var nl = Environment.NewLine;
+        var sep = new string('=', 80);
+        var text = CrashLog.Report(at, "7.4.5", "DISPATCHER", 2, ex, appRunning: true, dispatcherShutdown: false, renderBlock: "");
+        var expected = nl + sep + nl
+            + "CRASH REPORT - 2026-12-09 21:05:07" + nl + sep + nl
+            + "App Version: 7.4.5" + nl
+            + "Source: DISPATCHER" + nl
+            + "Occurrence: 2 of at most 5 logged this session for this signature" + nl
+            + "Exception Type: System.InvalidOperationException" + nl
+            + "Message: outer" + nl + nl
+            + "Stack Trace:" + nl + ex.StackTrace + nl + nl
+            + "Inner Exception: inner" + nl
+            + "Inner Stack Trace:\n" + ex.InnerException!.StackTrace + nl + nl
+            + "Application State:" + nl
+            + "- IsRunning: True" + nl
+            + "- Dispatcher Shutdown: False" + nl
+            + sep + nl;
+        Assert.Equal(expected, text);
+        Assert.Contains("- Dispatcher Shutdown: True", CrashLog.Report(at, "1", "TASK", 1, new Exception("x"), false, false, ""));
+        Assert.Contains("Inner Exception: None" + nl + nl + nl + "Application State:", CrashLog.Report(at, "1", "TASK", 1, new Exception("x"), true, false, ""));
+        Assert.Equal("\n[2026-12-09 21:05:07] The crash above repeated more than 5 times — further identical reports are suppressed for this session.\n",
+            CrashLog.SuppressedLine(at));
     }
 
     [Fact]

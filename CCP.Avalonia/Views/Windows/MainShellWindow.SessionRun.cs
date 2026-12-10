@@ -50,12 +50,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var yes = dialog.FindControl<Button>("BtnOk")!;
             yes.Content = new IconLabel { Text = startText ?? "Start Session", Kind = startText == null ? IconKind.Play : null };
             dialog.UseStyledYesNoOrder();
-            if (await dialog.ShowDialogSafe<bool?>(this) == true) StartSession(selected);
+            if (await dialog.ShowDialogSafe<bool?>(this) != true) return;
+            // WPF Presets.cs:1636-1639: with the engine off the list's start goes through BtnStart_Click: the
+            // ignition (StartStop.cs:40), then, unless a controller holds START (:43), the manual-stop memory is
+            // cleared (:111) and StartEngineFromUser ends the post-panic quiet (:129). Takeover stays off after
+            // a panic (StartSession below, owner call).
+            if (!CoreEngine.IsRunning)
+            {
+                FlashStartIgnition();
+                if (!RemoteControllerConnected)
+                {
+                    Scheduler.NoteManualStart();
+                    ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+                }
+            }
+            StartSession(selected);
         }
 
         /// <summary>WPF StartSession: the engine start (through the portal wrapper, so the panic key is
-        /// bound first) and the runner start in one step - SessionRunner.Start starts CoreEngine itself.</summary>
-        internal void StartSession(Session session, bool remote = false, Func<bool>? stillCurrent = null)
+        /// bound first) and the runner start in one step - SessionRunner.Start starts CoreEngine itself.
+        /// <paramref name="program"/>: today's program session (WPF StartProgramSession, ProgramsTab.cs:2200-2232).</summary>
+        internal void StartSession(Session session, bool remote = false, Func<bool>? stillCurrent = null, bool program = false)
         {
             var gen = ++_engineGen;
             _pendingUserEngineGen = gen;
@@ -74,10 +89,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 try
                 {
                     Named<Tabs.PresetsTabView>("PresetsTab")?.ApplyCornerGifOption(session);   // WPF StartSession :1588
-                    // WPF Presets.cs:1616-1622 -> StartStop.cs:345-350: before session overrides.
-                    if (!CoreEngine.IsRunning && !RemoteControllerConnected && !CoreSettings.Current.AudioOnlySession)
-                        WarnIfFlashLibraryEmpty();
-                    StartEngineRamp(); // WPF Presets.cs:1618: capture user values before session overrides.
+                    // WPF gives the empty-library notice (StartStop.cs:319) and the ramp (:406) only from StartEngine, which
+                    // a session start reaches only with the engine off: the list through BtnStart_Click, which returns
+                    // while a controller holds START (Presets.cs:1636, StartStop.cs:43); Programs through
+                    // StartEngineFromUser (ProgramsTab.cs:2214); a remote or leash start through StartEngine()
+                    // (RemoteControl.cs:1316-1319, AppLeashTaskHost.cs:124). Both run before the session's overrides.
+                    if (SessionStartReachesStartEngine(CoreEngine.IsRunning, remote, program, RemoteControllerConnected))
+                    {
+                        if (!CoreSettings.Current.AudioOnlySession) WarnIfFlashLibraryEmpty();
+                        StartEngineRamp();   // captures the player's own values before the session's overrides
+                    }
                     _suppressSessionSummaryUntil = DateTime.MinValue;
                     bool engineWasRunning = CoreEngine.IsRunning;
                     if (remote && !engineWasRunning)
@@ -86,6 +107,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         PinkFilterOverlay.Stop();
                         SpiralOverlay.Stop();
                     }
+                    // WPF ProgramsTab.cs:2210-2219: a program start with the engine off stops the pink filter and the
+                    // spiral the engine start held; the session's own settings bring them back (Refresh below).
+                    if (program && !engineWasRunning)
+                    {
+                        PinkFilterOverlay.Stop();
+                        SpiralOverlay.Stop();
+                    }
+                    ProgramStartProbe?.Invoke(session);
+                    // WPF StartEngine :444, before StartSessionAsync applies the session: it reads the
+                    // player's own video switch, scans off the UI thread and asks once per launch. Every
+                    // session start runs it there, the list (Presets.cs:1636), Programs (ProgramsTab.cs:2214)
+                    // and a remote or leash start alike (RemoteControl.cs:1319 calls StartEngine()).
+                    if (!engineWasRunning)
+                        _ = MaybePromptMandatoryVideoEnhancement(this, () => CoreEngine.IsRunning,
+                            () => Platform.WebcamTracker.Instance.IsRunning, () => Named<Tabs.SettingsTabView>("SettingsTab")?.BtnWebcamTracking_Click(null, new()));
                     runner.Start(session);
                     if (remote)
                     {
@@ -95,6 +131,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         runner.Stopped += OnRemoteStartedSessionStopped;
                     }
                     Views.Controls.AppSettings.AudioSettingsBinder.RaiseChanged(); // WPF ApplySessionSettings -> LoadSettings
+                    Tabs.TakeoverVoiceHint.NoteSettingsReloaded();   // LoadSettings -> RefreshAutonomyVoiceHint
                     if (!engineWasRunning && CoreEngine.IsRunning)
                     {
                         EmiEngineStarted(false); // WPF Presets.cs:1619
@@ -114,11 +151,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 {
                     Platform.DareHead.Interrupt();
                     Log.Error(ex, "Failed to start session");
-                    _ = MessageDialog.ShowAsync(this, Loc.Get("title_error"), Loc.GetF("msg_failed_to_start_session", ex.Message));
+                    if (program) ShowProgramSessionStartFailed();   // WPF ProgramsTab.cs:2224-2232: its own words
+                    else _ = MessageDialog.ShowAsync(this, Loc.Get("title_error"), Loc.GetF("msg_failed_to_start_session", ex.Message));
                 }
+                // WPF StartSession goes through BtnStart_Click -> StartEngine -> UpdateStartButton (Presets.cs:1636-1638),
+                // so the Start button reads "■ Stop" before the session's red lands; here SessionRunner.Start (or the
+                // remote path's CoreEngine.Start) started the engine without passing UpdateStartButton.
+                UpdateStartButton();
                 OnSessionTick();   // WPF OnSessionStarted: labels + the feature lock at once, not a second later
             });
         }
+
+        /// <summary>True when WPF's session start goes through StartEngine (engine off; the list's BtnStart_Click
+        /// returns while a controller is connected, a program, remote or leash start does not ask).</summary>
+        internal static bool SessionStartReachesStartEngine(bool engineRunning, bool remote, bool program, bool controllerConnected)
+            => !engineRunning && (remote || program || !controllerConnected);
 
         /// <summary>WPF BtnStopSession_Click / the BtnStart_Click session branch: same body, own keys.</summary>
         internal async Task ConfirmStopSession(string titleKey, string bodyKey, string yesKey, string noKey)
@@ -126,7 +173,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (App.Sessions is not { IsRunning: true, CurrentSession: { } session } runner) return;
             if (LockdownActive)   // WPF MainWindow.Presets.cs:1993
             {
-                await MessageDialog.ShowAsync(this, Loc.Get("title_lockdown"), Loc.Get("msg_you_are_in_lockdown_mode_nyou_cannot_end_a_se"));
+                await MessageDialog.ShowAsync(this, Loc.Get("title_lockdown"), Loc.Get("msg_you_are_in_lockdown_mode_nyou_cannot_end_a_se"), MessageIcon.Error);   // WPF MessageBoxImage.Stop
                 return;
             }
             var elapsed = runner.Elapsed;
@@ -150,12 +197,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var confirmed = await dialog.ShowDialogSafe<bool?>(this) == true;
             if (!confirmed || !ReferenceEquals(runner.CurrentSession, session)) return;
             Log.Information("Session stop confirmed by the user");
-            runner.Stop(completed: false);
-            App.Achievements?.TrackPanicPressed(); // WPF SessionEngine.cs:477-478, every confirmed early stop
+            runner.Stop(completed: false);   // arms Relapse through the runner's Stopped (App.Quests.cs, WPF SessionEngine.cs:491)
             Platform.AccountSeed.Sync?.Nudge("session end");   // explicit end: the runner no longer counts as running
         }
 
         internal Action<Action> ResumeEffect = StartEffect;
+
+        /// <summary>Test seam (P08): called with the session just before the runner starts it, so a test can fail a start.</summary>
+        internal Action<Session>? ProgramStartProbe;
 
         /// <summary>WPF BtnPauseSession_Click: resume at once; a pause asks first (it costs 100 XP)
         /// unless SkipPauseXpWarning. Lockdown refuses the pause, never the resume (LockdownPauseRule).</summary>
@@ -164,7 +213,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (App.Sessions is not { IsRunning: true } runner) return;
             if (ConditioningControlPanel.Services.LockdownPauseRule.RefusesPauseButton(LockdownActive, runner.IsPaused))
             {
-                await Dialogs.MessageDialog.ShowAsync(this, Loc.Get("title_lockdown"), Loc.Get("msg_you_are_in_lockdown_mode_nyou_cannot_pause_du"));
+                await Dialogs.MessageDialog.ShowAsync(this, Loc.Get("title_lockdown"), Loc.Get("msg_you_are_in_lockdown_mode_nyou_cannot_pause_du"), Dialogs.MessageIcon.Error);   // WPF MessageBoxImage.Stop
                 return;
             }
             if (runner.IsPaused)
@@ -306,16 +355,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 remaining, showCountdown, Loc.Get("btn_stop_session_0_1"), Loc.Get("btn_stop_session_2"), pauseMark));
 
             if (!CoreEngine.IsRunning) return;
-            var mName = session.GetModeAwareName();
-            var nameMax = showCountdown ? 14 : 22;
-            var name = mName.Length > nameMax ? mName.Substring(0, nameMax - 3) + "..." : mName;
+            // WPF OnSessionStarted (Presets.cs:2021-2023) paints the Start button Bootstrap danger red. The
+            // name and clock it and OnSessionProgressUpdated (:1898) write go to TxtStartIcon/TxtStartLabel,
+            // which UpdateStartButton (StartStop.cs:1010) has already swapped out of the button, so a WPF
+            // player sees UpdateStartButton's "■ Stop" on that red; the bar status line carries the name
+            // and time on both heads. Owner note: WPF's code means to show them and does not.
             if (Named<Button>("BtnStart") is { } b)
                 b.Bind(BackgroundProperty, new Binding { Source = new SolidColorBrush(Color.FromRgb(220, 53, 69)) });
-            if (Named<TextBlock>("TxtStartIcon") is { } icon) icon.Text = "⏹";
-            Named<TextBlock>("TxtStartLabel")?.Bind(TextBlock.TextProperty, new Binding
-            {
-                Source = SessionClockLabel.StartButton(name, remaining, showCountdown, pauseMark, Loc.Get("label_0_1_2_3"))
-            });
         }
 
         /// <summary>WPF RefreshBarStatus: repaint from the session clock, without saving settings.</summary>
@@ -346,6 +392,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         internal Func<TimeSpan, Task> SessionSummaryDelay = delay => Task.Delay(delay);
 
+        /// <summary>WPF MainWindow.Presets.cs:1767: the video host's teardown is still running.</summary>
+        internal Func<bool> SessionSummaryCleaning = () => Overlays.MandatoryVideoOverlay.Instance.RecapCleaning;
+
+        /// <summary>WPF MainWindow.Presets.cs:1804-1805: a clip is playing or a browser video session is up.</summary>
+        internal Func<bool> SessionSummaryVideoUp = () => CoreEngine.Video?.IsPlaying == true
+            || Overlays.MandatoryVideoOverlay.Instance.RecapBrowserSessionActive;
+
+        /// <summary>WPF MainWindow.Presets.cs:1773-1776: cleaning, playing, a browser session or open video windows.</summary>
+        internal bool SessionSummaryVideoBusy() => SessionSummaryCleaning() || SessionSummaryVideoUp()
+            || Overlays.MandatoryVideoOverlay.Instance.RecapHasOpenWindows;
+
         internal void OnSessionLogReady(object? sender, SessionLogReadyEventArgs e)
         {
             if (_windowClosed || _exitRequested) return;
@@ -359,15 +416,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 RefreshTakeawayShelf();
                 try
                 {
-                    await SessionSummaryPresentation.WaitForVideoAsync(
-                        () => CoreEngine.Video?.IsPlaying == true, SessionSummaryDelay,
-                        () => _windowClosed || _exitRequested);
+                    // WPF MainWindow.Presets.cs:1767-1789: 200 ms tries while the video side is busy, 15 at most,
+                    // 50 while a teardown is still running.
+                    await SessionSummaryPresentation.WaitForVideoAsync(SessionSummaryVideoBusy, SessionSummaryCleaning,
+                        SessionSummaryDelay, () => _windowClosed || _exitRequested);
                     if (_windowClosed || _exitRequested) return;
                     var dialog = new SessionCompleteWindow(log);
                     // WPF MainWindow.Presets.cs:1790 (#1303): under a lock card, pop quiz or Bubble
                     // Count cover the recap opens passive - non-modal, not activated - and only one.
-                    // WPF MainWindow.Presets.cs:1784: recheck playback after waiting; timeout stays passive.
-                    var passive = SessionSummaryPresentation.Decide(CoreEngine.Video?.IsPlaying == true, LockCardWindow.IsAnyOpen(),
+                    // WPF MainWindow.Presets.cs:1804-1805: recheck playback and the browser session after
+                    // waiting; timeout stays passive.
+                    var passive = SessionSummaryPresentation.Decide(SessionSummaryVideoUp(), LockCardWindow.IsAnyOpen(),
                         PopQuizWindow.IsAnyOpen(), BubbleCountWindow.IsAnyOpen()) == SessionSummaryPresentation.Mode.Passive;
                     dialog.Topmost = !passive;   // WPF MainWindow.Presets.cs:1799
                     if (passive)
@@ -386,8 +445,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                             dialog.Topmost = false;
                             dialog.Activate();
                         }, DispatcherPriority.Render);
-                        if (IsVisible) _ = dialog.ShowDialogSafe(this);
-                        else dialog.Show();   // shell in the tray: an owned modal needs a visible owner
+                        // WPF :1800-1848 ShowDialog, the shell in the tray included (its Owner is the hidden main
+                        // window and the dialog shows all the same). ShowDialogSafe swaps a hidden shell for a visible
+                        // window, else opens the recap ownerless, so it is never a modal behind a hidden owner.
+                        _ = dialog.ShowDialogSafe(this);
                     }
                 }
                 catch (Exception ex) { Log.Error(ex, "Failed to show post-session log dialog"); }

@@ -1,6 +1,9 @@
 // WPF MainWindow.Patreon.cs: subscription gates, live tier rises and voice audio controls.
 // Account and companion editors live in their owning controls.
-// Community prompt transport and checkout/conversion follow-up remain unported.
+// Community prompts (WPF :2353-2500 Refresh/Deactivate/Browse/Import/Export) are ported in
+// Controls/Companion/Runtime/WorkshopCommunityCell.axaml.cs and MakeHerYoursView; the conversion rows WPF
+// MaybePostConversionRows posts (Inbox.cs:164: lapse, relock, pass-ends, member hello, post code) are
+// MainShellWindow.LapseRows.cs, DailyGiftRows.cs and Inbox.cs.
 
 using System.Linq;
 using Avalonia;
@@ -66,7 +69,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF MainWindow.Patreon.cs:92, over the shared Core flag pass. Skipped while the seam is
         /// unseeded: WPF never runs it before App.Patreon exists, and a head that cannot read the account
         /// must not wipe a patron's settings. Keyword and window awareness reconcile below and the lapse
-        /// stops mantra chant and Takeover; OCR and the haptics mixer remain follow-ups here.</summary>
+        /// stops mantra chant and Takeover; the keyword engine, its screen OCR and the keyboard source stop
+        /// through KeywordTriggerHead.Sync (WPF :187-189).</summary>
         private bool _lapseUnsaved;   // cleared in memory, not yet written by an entitlement event
 
         private void EnforceEntitlementLapse(bool persist)
@@ -96,6 +100,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     FollowTakeoverQuestTick(false);
                     UpdateAutonomyButtonState(false);
                 }
+                // WPF MainWindow.Patreon.cs:195 App.Autonomy.RefreshVoiceInputModes(): the wake-word loop and
+                // push-to-talk stand down (and a command turn in flight ends) the moment the flags clear, before
+                // the page refreshes below, so a refresh that throws can never leave the microphone open.
+                if (cleared.Contains("voice-mic")) RefreshVoiceInputModes();
                 // WPF MainWindow.Patreon.cs:279-290: the live window has no setting to clear.
                 if (!CoreAccount.HasLabAccess) GameWindow.CloseArcademy();
                 // WPF Patreon.cs:152 - the mirror case: entitlement resolving late re-arms what the
@@ -109,7 +117,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (!Platform.KeywordTriggerHead.Engine.IsActive || !Platform.KeywordAudioRuntime.HasAccess)
                     Platform.KeywordTriggerHead.Sync();
                 // WPF MainWindow.Patreon.cs:326: the day it closes is no longer silent (proposal 4b), the closed row once.
-                MaybePostLapseRow();
+                MaybePostConversionRows();
                 if (cleared.Count == 0) return;
                 SyncAwareness();
                 SyncHero();
@@ -210,10 +218,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     Loc.Get("tiergate_see_tiers"), () => ShowVaultGate(null, verdict.Required >= Models.PatreonTier.Level2 ? 2 : 1));
         }
 
+        /// <summary>WPF TcHostService.OpenTierCard (:319-331): a game's "nudge" calls StartPatreonReconnectFromGate or
+        /// ShowVaultGate(null, tier) straight, with no Lockdown check (WPF ShowVaultGate has none), so the T&amp;C tier card
+        /// opens during Lockdown too. The shell's own padlocks and toasts keep their P05 refusals.</summary>
+        internal void OpenTierCardFromGame(int tier)
+        {
+            if (TierGate.ReconnectIsTheAnswer()) { _ = ReconnectFromGate(); return; }
+            ShowVaultGateCore(null, tier);
+        }
+
         /// <summary>WPF ShowVaultGate. Null feature = the tier as a whole (the TierGate toast's "See tiers").</summary>
         internal void ShowVaultGate(string? featureKey, int tier)
         {
             if (LockdownActive) return;   // P05: the toast's "See tiers" is a door too
+            ShowVaultGateCore(featureKey, tier);
+        }
+
+        private void ShowVaultGateCore(string? featureKey, int tier)
+        {
             try { Dialogs.VaultGateDialog.ShowOffer(this, featureKey, tier, () => OpenAppSettingsSection("account")); }
             catch (System.Exception ex)
             {

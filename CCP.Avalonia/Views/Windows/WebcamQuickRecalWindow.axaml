@@ -65,7 +65,7 @@
                            FontWeight="Bold" HorizontalAlignment="Center"/>
                 <TextBlock x:Name="TxtErrorDetail" Text="" Foreground="White" FontSize="13"
                            Margin="0,12,0,16" TextWrapping="Wrap" HorizontalAlignment="Center"/>
-                <Button x:Name="BtnErrorClose" Padding="20,8"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnErrorClose" Padding="20,8"
                         Background="#FF69B4" Foreground="Black" BorderThickness="0"
                         FontWeight="Bold" Cursor="Hand"
                         HorizontalAlignment="Center">

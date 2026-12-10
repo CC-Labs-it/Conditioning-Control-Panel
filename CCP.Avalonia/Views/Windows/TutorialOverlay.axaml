@@ -21,7 +21,7 @@
          the card's shadow                         logical tree, so it has no resource host to
                                                    resolve a DynamicResource against.
        Click="X_Click"                          -> wired in the constructor
-       Opacity fade in/out (DoubleAnimation)    -> dropped, see the code-behind note.
+       Opacity fade in/out (DoubleAnimation)    -> DoubleTransition, 300 ms in, 200 ms out (Stage partial).
 
      The card's text comes from TutorialStep, as in WPF. The chrome buttons and fallback title use
      {loc:Str} keys although WPF hardcodes them in English. No Content string carries an underscore, so the access-key trap does not
@@ -143,9 +143,8 @@
                     </Border>
                 </ControlTemplate>
             </Setter>
-            <Style Selector="^:pointerover">
-                <Setter Property="Foreground" Value="#A0A0B0"/>
-            </Style>
+            <!-- WPF's IsMouseOver trigger (#A0A0B0) sets the button's own Foreground, which is a local
+                 #808090 there (TutorialOverlay.xaml:218, 228-231), so it never shows; no hover here either. -->
         </ControlTheme>
 
         <!-- TutorialOverlay.xaml: BtnSkipStep inline Button.Template (small outlined chip). -->
@@ -275,8 +274,7 @@
 
                     <Button x:Name="BtnSkip"
                             Grid.Column="0"
-                            Theme="{StaticResource TutorialSkipButton}"
-                            VerticalAlignment="Center">
+                            Theme="{StaticResource TutorialSkipButton}">
                         <TextBlock Text="{loc:Str tutorial_skip}"/>
                     </Button>
 

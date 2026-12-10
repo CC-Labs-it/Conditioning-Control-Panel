@@ -42,12 +42,13 @@
      WPF (Content = Loc.Get("btn_program_pause"/"..._resume")), and a Button Content string carrying
      a snake_case loc key is exactly trap 1, so the caption is a named TextBlock inside the button.
 
-     The today-node halo and day-complete ignite run through the shared beat in Ignition.cs,
-     replacing the WPF DataTemplate storyboards. Task-card completion pop remains a follow-up.
+     The today-node halo and day-complete ignite run through the shared beat in Ignition.cs, and the
+     task card's JustCompleted pop (WPF :1281-1321: card 0.93 to 1 in 0.35 s, BackEase 0.6; tick chip
+     0.2 to 1 in 0.42 s, BackEase 0.9) runs in CompletionFx.cs with the same numbers, replacing the WPF
+     DataTemplate storyboards.
 
-     The browse panel is the only visible state in this layer. It reads Core's BuiltInPrograms.All()
-     catalogue, lets the user select a definition for read-only details, and keeps all execution
-     panels hidden until the later enrollment/session layer supplies real state. -->
+     Four panels as on WPF: browse (the service's library as cards, Enroll their only door), run,
+     lapsed and graduated, picked and revealed by ProgramsTabView.Run.cs RefreshPrograms. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:hover="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
@@ -92,23 +93,6 @@
                 </ControlTemplate>
             </Setter>
         </ControlTheme>
-
-        <!-- WPF ProgramsTabView.xaml:88 is an ItemsControl: the card is the whole row, no padding,
-             hover or selection chrome. Replaces the implicit InputListBoxItemTheme halo. -->
-        <ControlTheme x:Key="ProgramCardContainer" TargetType="ListBoxItem">
-            <Setter Property="Padding" Value="0"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="FocusAdorner" Value="{x:Null}"/>
-            <Setter Property="Template">
-                <ControlTemplate>
-                    <ContentPresenter Name="PART_ContentPresenter"
-                                      Background="{TemplateBinding Background}"
-                                      Padding="{TemplateBinding Padding}"
-                                      Content="{TemplateBinding Content}"
-                                      ContentTemplate="{TemplateBinding ContentTemplate}"/>
-                </ControlTemplate>
-            </Setter>
-        </ControlTheme>
     </UserControl.Resources>
     <Grid>
         <Border Theme="{StaticResource SectionPanel}">
@@ -145,16 +129,13 @@
                                    Foreground="{DynamicResource TextMutedBrush}"
                                    FontSize="13" Margin="2,10,0,0" IsVisible="False"/>
 
-                        <ListBox x:Name="ProgramLibraryList" Margin="0,10,0,0"
-                                 Background="Transparent" BorderThickness="0"
-                                 ItemContainerTheme="{StaticResource ProgramCardContainer}"
-                                 SelectionMode="Single">
-                            <ListBox.ItemsPanel>
+                        <ItemsControl x:Name="ProgramLibraryList" Margin="0,10,0,0">
+                            <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <WrapPanel Orientation="Horizontal"/>
                                 </ItemsPanelTemplate>
-                            </ListBox.ItemsPanel>
-                            <ListBox.ItemTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="tabs:ProgramBrowseItem">
                                     <!-- Tall hero card. Fixed width so cards read as objects, not strips;
                                          VerticalAlignment=Stretch lets the WrapPanel line height equalise
@@ -257,14 +238,14 @@
                                                            FontSize="11" FontStyle="Italic" Margin="0,8,0,0" TextWrapping="Wrap"/>
                                             </StackPanel>
 
-                                            <!-- Enroll (MainShellWindow.EnrollProgramAsync); disabled with its reason when refused. -->
+                                            <!-- Enroll (MainShellWindow.EnrollProgramAsync). As WPF ProgramsTabView.xaml:234-240:
+                                                 no tooltip and no dimming of its own; a refused card shows its reason line
+                                                 above and the whole card fades (CardOpacity). -->
                                             <Button Grid.Row="3" Margin="18,16,18,16"
                                                     HorizontalAlignment="Stretch"
                                                     HorizontalContentAlignment="Center"
                                                     Tag="{Binding ProgramId}"
                                                     IsEnabled="{Binding IsActionEnabled}"
-                                                    ToolTip.Tip="{Binding ReasonText}" ToolTip.ShowOnDisabled="True"
-                                                    Opacity="{Binding ActionOpacity}"
                                                     Theme="{StaticResource PinkButton}"
                                                     Click="BtnProgramEnroll_Click">
                                                 <TextBlock Text="{Binding ActionText}"/>
@@ -272,76 +253,8 @@
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-
-                        <!-- Selection is descriptive only in this slice. The disabled card action
-                             does not enroll, start a timer, or create progress. -->
-                        <Border x:Name="ProgramDetailsPanel" IsVisible="False" Margin="0,4,0,14"
-                                Padding="22,18" CornerRadius="12"
-                                Background="{DynamicResource ElevatedSurfaceBrush}"
-                                BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1">
-                            <Grid ColumnDefinitions="Auto,*">
-                                <TextBlock x:Name="TxtProgramDetailsIcon" Grid.Column="0" Text=""
-                                           FontSize="48" VerticalAlignment="Top" Margin="0,0,18,0"/>
-                                <StackPanel Grid.Column="1">
-                                    <TextBlock x:Name="TxtProgramDetailsTitle"
-                                               Foreground="{DynamicResource TextLightBrush}"
-                                               FontSize="22" FontWeight="Bold" TextWrapping="Wrap"/>
-                                    <TextBlock x:Name="TxtProgramDetailsSubtitle"
-                                               Foreground="{DynamicResource TextMutedBrush}"
-                                               FontSize="13" Margin="0,4,0,0" TextWrapping="Wrap"/>
-                                    <TextBlock x:Name="TxtProgramDetailsPitch"
-                                               Foreground="{DynamicResource TextLightBrush}"
-                                               FontSize="13" Margin="0,10,0,0" TextWrapping="Wrap"/>
-                                    <WrapPanel Margin="0,10,0,0">
-                                        <Border CornerRadius="9999" Padding="8,2" Margin="0,0,6,4"
-                                                Background="{DynamicResource SurfaceBgBrush}">
-                                            <TextBlock x:Name="TxtProgramDetailsLength"
-                                                       Foreground="{DynamicResource TextLightBrush}"
-                                                       FontSize="11" FontWeight="SemiBold"/>
-                                        </Border>
-                                        <Border CornerRadius="9999" Padding="8,2" Margin="0,0,6,4"
-                                                Background="{DynamicResource SurfaceBgBrush}">
-                                            <TextBlock x:Name="TxtProgramDetailsTier"
-                                                       Foreground="{DynamicResource PinkBrush}"
-                                                       FontSize="11" FontWeight="SemiBold"/>
-                                        </Border>
-                                    </WrapPanel>
-                                    <TextBlock Text="{loc:Str programs_track_header}"
-                                               Foreground="{DynamicResource PinkBrush}"
-                                               FontSize="11" FontWeight="Bold" Margin="0,10,0,5"/>
-                                    <ItemsControl x:Name="ProgramDetailsChapterList">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="tabs:ProgramChapterBrowseItem">
-                                                <Border Padding="0,5" BorderBrush="{DynamicResource GlassBorderBrush}"
-                                                        BorderThickness="0,0,0,1">
-                                                    <Grid ColumnDefinitions="Auto,*,Auto">
-                                                        <TextBlock Grid.Column="0" Text="{Binding Name}"
-                                                                   Foreground="{DynamicResource TextLightBrush}"
-                                                                   FontSize="12" FontWeight="SemiBold"/>
-                                                        <TextBlock Grid.Column="1" Text="{Binding Subtitle}"
-                                                                   Foreground="{DynamicResource TextMutedBrush}"
-                                                                   FontSize="11" TextWrapping="Wrap"
-                                                                   Margin="10,0,8,0"/>
-                                                        <StackPanel Grid.Column="2" HorizontalAlignment="Right">
-                                                            <TextBlock Text="{Binding DaysLabel}"
-                                                                       Foreground="{DynamicResource TextLightBrush}"
-                                                                       FontSize="11" HorizontalAlignment="Right"/>
-                                                            <TextBlock Text="{Binding RewardText}"
-                                                                       IsVisible="{Binding RewardVisible}"
-                                                                       Foreground="{DynamicResource TextMutedBrush}"
-                                                                       FontSize="10" TextWrapping="Wrap"
-                                                                       MaxWidth="250" HorizontalAlignment="Right"/>
-                                                        </StackPanel>
-                                                    </Grid>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
-                            </Grid>
-                        </Border>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                     </StackPanel>
 
                     <!-- Linux-only (docs/avalonia-decisions.html, programs 3a): shown with any run panel only
@@ -637,8 +550,8 @@
                                                                  HorizontalAlignment="Center" VerticalAlignment="Center"
                                                                  Fill="{DynamicResource ElevatedSurfaceBrush}"/>
                                                         <!-- Today's halo breathes on the shared beat in
-                                                             ProgramsTabView.Ignition; static .65 under reduced motion. -->
-                                                        <Ellipse x:Name="PipGlow" Width="52" Height="52" Opacity="0.65"
+                                                             ProgramsTabView.Ignition; WPF ProgramsTabView.xaml:566 starts it at 0 and only the breath lifts it. -->
+                                                        <Ellipse x:Name="PipGlow" Width="52" Height="52" Opacity="0"
                                                                  HorizontalAlignment="Center" VerticalAlignment="Center"
                                                                  IsHitTestVisible="False"
                                                                  Fill="{Binding GlowBrush}"
@@ -1306,6 +1219,7 @@
                                     </Button>
                                     <Button x:Name="BtnProgramLapsedWithdraw"
                                             Theme="{StaticResource SecondaryButton}" MinWidth="120"
+                                            Margin="10,0,0,0"
                                             HorizontalContentAlignment="Center"
                                             Click="BtnProgramWithdraw_Click">
                                         <TextBlock Text="{loc:Str btn_program_withdraw}"/>

@@ -39,6 +39,8 @@
 <UserControl xmlns:sideart="using:ConditioningControlPanel.Avalonia.Helpers" xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:poss="clr-namespace:ConditioningControlPanel.Avalonia.Possession"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
+             rows:RowHue.TintSliders="True"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.LockdownTabView">
@@ -143,7 +145,7 @@
     </UserControl.Styles>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <Grid Margin="36,28,36,28">
+        <Grid Margin="36,28,36,28" Grid.IsSharedSizeScope="True" rows:RowHue.Hue="#FF8A5C">
             <!-- Root grid. LockdownGate is its LAST sibling on purpose: the gate has to cover the
                  hero AND both columns, and the premium-gate refresh only ever flips its IsVisible. -->
             <Grid MaxWidth="1100" HorizontalAlignment="Center" VerticalAlignment="Top">
@@ -219,17 +221,15 @@
 
                                         <!-- Setup Panel (visible when lockdown is NOT active) -->
                                         <StackPanel x:Name="LockdownSetupPanel">
-                                            <Grid Height="36" Background="Transparent">
+                                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*"/>
                                                     <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" Text="{loc:Str label_duration_2}" FontSize="13"
-                                                           FontWeight="SemiBold" Foreground="{DynamicResource TextLightBrush}"
-                                                           VerticalAlignment="Center"/>
+                                                <rows:RowLabel Grid.Column="0" Text="{loc:Str label_duration_2}" Emblem="Long"/>
                                                 <ComboBox Grid.Column="1" x:Name="CmbLockdownDuration"
-                                                          Width="160" SelectedIndex="3" VerticalAlignment="Center" FontSize="13"
-                                                          Theme="{StaticResource DarkComboBoxStyle}"
+                                                          Width="160" SelectedIndex="3" VerticalAlignment="Center"
+                                                          Theme="{StaticResource RowComboBoxStyle}"
                                                           SelectionChanged="CmbLockdownDuration_SelectionChanged">
                                                     <ComboBoxItem Content="{loc:Str btn_5_minutes}" Tag="5"/>
                                                     <ComboBoxItem Content="{loc:Str btn_10_minutes}" Tag="10"/>
@@ -251,15 +251,14 @@
                                                        TextWrapping="Wrap" Margin="0,0,0,4" IsVisible="False"/>
 
                                             <!-- WPF LockdownTabView.xaml:209: hide the clock (page, badge, Home chip). -->
-                                            <Grid Height="28" Background="Transparent"
+                                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent"
                                                   ToolTip.Tip="{loc:Str lockdown_hide_timer_tip}">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*"/>
                                                     <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" Text="{loc:Str lockdown_hide_timer}" FontSize="11.5"
-                                                           Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"
-                                                           TextTrimming="CharacterEllipsis"/>
+                                                <rows:RowLabel Grid.Column="0" Text="{loc:Str lockdown_hide_timer}" Emblem="When"
+                                                               IsOn="{Binding #ChkLockdownHideTimer.IsChecked}"/>
                                                 <CheckBox Grid.Column="1" poss:PossessionTree.Role="Toggle" poss:PossessionTree.Name="the hidden clock toggle" x:Name="ChkLockdownHideTimer"
                                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                                                           IsCheckedChanged="ChkLockdownHideTimer_Changed"/>
@@ -275,14 +274,13 @@
                                                  The master switch greys the block rather than collapsing it: someone who
                                                  turned the haunt off still has to be able to see WHAT they turned off, or
                                                  the card reads as if the feature vanished. -->
-                                            <Grid Height="32" Background="Transparent">
+                                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*"/>
                                                     <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" Text="{loc:Str lockdown_poss_title}" FontSize="13"
-                                                           FontWeight="SemiBold" Foreground="{DynamicResource TextLightBrush}"
-                                                           VerticalAlignment="Center"/>
+                                                <rows:RowLabel Grid.Column="0" Text="{loc:Str lockdown_poss_title}" Emblem="Persona"
+                                                               IsOn="{Binding #ChkPossessionEnabled.IsChecked}"/>
                                                 <CheckBox Grid.Column="1" poss:PossessionTree.Role="Toggle" poss:PossessionTree.Name="the Possession switch" x:Name="ChkPossessionEnabled"
                                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                                                           ToolTip.Tip="{loc:Str lockdown_poss_on}"
@@ -317,14 +315,14 @@
                                                 <TextBlock Text="{loc:Str lockdown_poss_fulldoki_hint}" FontSize="10.5"
                                                            Foreground="#B38A6E" TextWrapping="Wrap" Margin="0,0,0,6"/>
 
-                                                <Grid Height="40" Background="Transparent">
+                                                <Grid Theme="{StaticResource OptionRow}" Background="Transparent">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="*"/>
                                                         <ColumnDefinition Width="Auto"/>
                                                     </Grid.ColumnDefinitions>
                                                     <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                        <TextBlock Text="{loc:Str lockdown_poss_tripwires}" FontSize="12.5"
-                                                                   Foreground="{DynamicResource TextLightBrush}"/>
+                                                        <rows:RowLabel Text="{loc:Str lockdown_poss_tripwires}" Emblem="Reacts"
+                                                                       IsOn="{Binding #ChkPossTripwires.IsChecked}"/>
                                                         <TextBlock Text="{loc:Str lockdown_poss_tripwires_hint}" FontSize="10.5"
                                                                    Foreground="{DynamicResource TextMutedBrush}"/>
                                                     </StackPanel>
@@ -333,14 +331,14 @@
                                                               IsCheckedChanged="ChkPossTripwires_Changed"/>
                                                 </Grid>
 
-                                                <Grid Height="40" Background="Transparent">
+                                                <Grid Theme="{StaticResource OptionRow}" Background="Transparent">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="*"/>
                                                         <ColumnDefinition Width="Auto"/>
                                                     </Grid.ColumnDefinitions>
                                                     <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                        <TextBlock Text="{loc:Str lockdown_poss_warden}" FontSize="12.5"
-                                                                   Foreground="{DynamicResource TextLightBrush}"/>
+                                                        <rows:RowLabel Text="{loc:Str lockdown_poss_warden}" Emblem="Persona"
+                                                                       IsOn="{Binding #ChkPossWarden.IsChecked}"/>
                                                         <TextBlock Text="{loc:Str lockdown_poss_warden_hint}" FontSize="10.5"
                                                                    Foreground="{DynamicResource TextMutedBrush}"/>
                                                     </StackPanel>
@@ -349,14 +347,14 @@
                                                               IsCheckedChanged="ChkPossWarden_Changed"/>
                                                 </Grid>
 
-                                                <Grid Height="40" Background="Transparent">
+                                                <Grid Theme="{StaticResource OptionRow}" Background="Transparent">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="*"/>
                                                         <ColumnDefinition Width="Auto"/>
                                                     </Grid.ColumnDefinitions>
                                                     <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                        <TextBlock Text="{loc:Str lockdown_poss_photosafe}" FontSize="12.5"
-                                                                   Foreground="{DynamicResource TextLightBrush}"/>
+                                                        <rows:RowLabel Text="{loc:Str lockdown_poss_photosafe}" Emblem="Gentle"
+                                                                       IsOn="{Binding #ChkPossPhotosafe.IsChecked}"/>
                                                         <TextBlock Text="{loc:Str lockdown_poss_photosafe_hint}" FontSize="10.5"
                                                                    Foreground="{DynamicResource TextMutedBrush}"/>
                                                     </StackPanel>
@@ -378,52 +376,50 @@
                                                        FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}"
                                                        Margin="0,0,0,2"/>
 
-                                            <Grid Height="28" Background="Transparent">
+                                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*"/>
                                                     <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" Text="{loc:Str lockdown_poss_safety_strict}" FontSize="11.5"
-                                                           Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
+                                                <rows:RowLabel Grid.Column="0" Text="{loc:Str lockdown_poss_safety_strict}" Emblem="Lock"
+                                                               IsOn="{Binding #ChkLockdownStrict.IsChecked}"/>
                                                 <CheckBox Grid.Column="1" poss:PossessionTree.Role="Toggle" poss:PossessionTree.Name="the Strict Lock safety" x:Name="ChkLockdownStrict"
                                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                                                           IsCheckedChanged="ChkLockdownSafety_Changed"/>
                                             </Grid>
 
-                                            <Grid Height="28" Background="Transparent">
+                                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*"/>
                                                     <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" Text="{loc:Str lockdown_poss_safety_panic}" FontSize="11.5"
-                                                           Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
+                                                <rows:RowLabel Grid.Column="0" Text="{loc:Str lockdown_poss_safety_panic}" Emblem="Safe"
+                                                               IsOn="{Binding #ChkLockdownNoPanic.IsChecked}"/>
                                                 <CheckBox Grid.Column="1" poss:PossessionTree.Role="Toggle" poss:PossessionTree.Name="the panic key safety" x:Name="ChkLockdownNoPanic"
                                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                                                           IsCheckedChanged="ChkLockdownSafety_Changed"/>
                                             </Grid>
 
-                                            <Grid Height="28" Background="Transparent">
+                                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*"/>
                                                     <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" Text="{loc:Str lockdown_poss_safety_syskeys}" FontSize="11.5"
-                                                           Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"
-                                                           TextTrimming="CharacterEllipsis"/>
+                                                <rows:RowLabel Grid.Column="0" Text="{loc:Str lockdown_poss_safety_syskeys}" Emblem="Lock"
+                                                               IsOn="{Binding #ChkLockdownSysKeys.IsChecked}"/>
                                                 <CheckBox Grid.Column="1" poss:PossessionTree.Role="Toggle" poss:PossessionTree.Name="the system keys safety" x:Name="ChkLockdownSysKeys"
                                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                                                           IsCheckedChanged="ChkLockdownSafety_Changed"/>
                                             </Grid>
 
-                                            <Grid Height="28" Background="Transparent"
+                                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent"
                                                   ToolTip.Tip="{loc:Str lockdown_poss_safety_dose_tip}">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*"/>
                                                     <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" Text="{loc:Str lockdown_poss_safety_dose}" FontSize="11.5"
-                                                           Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"
-                                                           TextTrimming="CharacterEllipsis"/>
+                                                <rows:RowLabel Grid.Column="0" Text="{loc:Str lockdown_poss_safety_dose}" Emblem="Random"
+                                                               IsOn="{Binding #ChkLockdownDose.IsChecked}"/>
                                                 <CheckBox Grid.Column="1" poss:PossessionTree.Role="Toggle" poss:PossessionTree.Name="the dose safety" x:Name="ChkLockdownDose"
                                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                                                           IsCheckedChanged="ChkLockdownSafety_Changed"/>
@@ -436,7 +432,7 @@
 
                                             <!-- WPF wrapped this in a Button.Resources Style that rounded the
                                                  template's Border; Avalonia's Button carries CornerRadius itself. -->
-                                            <Button x:Name="BtnActivateLockdown" Cursor="Hand" CornerRadius="8"
+                                            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnActivateLockdown" Cursor="Hand" CornerRadius="8"
                                                     Background="{DynamicResource PinkBrush}" Foreground="White" FontWeight="Bold" FontSize="13"
                                                     BorderThickness="0" Padding="16,10" HorizontalAlignment="Left" Margin="0,6,0,0"
                                                     Click="BtnActivateLockdown_Click">
@@ -494,8 +490,9 @@
 
                                                  The press animation is the :pressed style at the
                                                  top of this file plus the transition below; the
-                                                 idle ember pulse needs LockdownPhotosafe and is
-                                                 stubbed in the code-behind.
+                                                 idle ember pulse is UpdateEmergencyExitPulse in
+                                                 the code-behind (WPF LockdownTabView.xaml.cs:267),
+                                                 held still under LockdownPhotosafe.
 
                                                  The art is the mushroom dome,
                                                  deliberately cropped clear of any baked-in
@@ -630,7 +627,7 @@
                                    FontWeight="Bold" Foreground="White" HorizontalAlignment="Center"/>
                         <TextBlock Text="{loc:Str gate_premium_subtitle}" FontSize="14"
                                    Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" Margin="0,4,0,12"/>
-                        <Button Click="BtnGateUnlock_Click" Padding="20,8" Background="{DynamicResource FxGlowBrush}"
+                        <Button Theme="{StaticResource Aero2Button}" Click="BtnGateUnlock_Click" Padding="20,8" Background="{DynamicResource FxGlowBrush}"
                                 Foreground="White" FontWeight="Bold" Cursor="Hand" BorderThickness="0">
                             <fx:IconLabel Key="gate_unlock_with_patreon"/>
                         </Button>

@@ -16,7 +16,7 @@ public sealed class LockdownConsentGambleTests
     [InlineData(false)]
     public void WarningPlacesGambleBetweenSafetyValveAndPossession(bool windows)
     {
-        var cfg = new AppSettings { LockdownPossessionEnabled = true };
+        var cfg = new AppSettings { LockdownPossessionEnabled = true, LockdownDoseKeeperEnabled = false };
         var warning = LockdownTabView.LockdownWarning(20, cfg, windows);
         var valve = windows
             ? "  (or Ctrl+Alt+Del → Task Manager as a safety valve)"
@@ -24,6 +24,11 @@ public sealed class LockdownConsentGambleTests
         const string gamble = "\n- The Emergency Exit button is a gamble: win its little game and you may leave early,\n"
             + "  lose it and the timer restarts at its FULL length";
         Assert.Contains(valve + gamble + "\n- Possession is ON", warning);
+        // WPF MainWindow.Lab.cs:76-90: the Dose Keeper paragraph sits between the gamble and Possession.
+        cfg.LockdownDoseKeeperEnabled = true;
+        Assert.Contains(valve + gamble + "\n- Nothing running? Lockdown starts the engine and picks features for you\n"
+            + "  (and switches them back on if you turn them all off - one more each time)\n- Possession is ON",
+            LockdownTabView.LockdownWarning(20, cfg, windows));
     }
     [Theory]
     [InlineData("de", "Der Notausgang ist ein Glücksspiel: Gewinne das kleine Spiel und du kannst früher gehen,\n  verlierst du, beginnt der Timer wieder mit seiner VOLLEN Dauer")]
@@ -44,7 +49,7 @@ public sealed class LockdownConsentGambleTests
             try
             {
                 loc.SetLanguage(language);
-                var warning = LockdownTabView.LockdownWarning(20, new AppSettings { LockdownPossessionEnabled = true }, false);
+                var warning = LockdownTabView.LockdownWarning(20, new AppSettings { LockdownPossessionEnabled = true, LockdownDoseKeeperEnabled = false }, false);
                 Assert.Contains("safety valve)\n- " + gamble + "\n- Possession is ON", warning);
             }
             finally { loc.SetLanguage(previous); }

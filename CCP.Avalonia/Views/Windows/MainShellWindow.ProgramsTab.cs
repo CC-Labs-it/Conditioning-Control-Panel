@@ -59,10 +59,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     Pitch = definition.Pitch,
                     LengthLabel = Loc.GetF("programs_length_days", definition.LengthDays),
                     TierLabel = Loc.Get(premium ? "programs_tier_premium" : "programs_tier_free"),
-                    TierBrush = premium ? accent : new SolidColorBrush(Color.Parse("#FFA9A3C2")),
+                    // WPF :557-560, :588-589: theme brushes, premium pink on the pink tint, free muted on the surface.
+                    TierBrush = premium ? ThemeBrush("PinkBrush", Brushes.HotPink) : ThemeBrush("TextMutedBrush", Brushes.Gray),
                     TierBackground = premium
-                        ? new SolidColorBrush(Color.Parse("#33FF69B4"))
-                        : new SolidColorBrush(Color.Parse("#332DFF9E")),
+                        ? ThemeBrush("TransparentPinkBrush", Brushes.Transparent)
+                        : ThemeBrush("SurfaceBgBrush", Brushes.Transparent),
                     AccentBrush = accent,
                     IsLocked = locked,
                     ActionText = Loc.Get(locked ? "btn_program_locked" : "btn_program_enroll"),
@@ -73,7 +74,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     ReasonText = canEnroll ? null : missing
                                  ?? Loc.Get(locked ? "programs_locked_hint" : "programs_unavailable"),
                     ReasonVisible = !canEnroll,
-                    CardOpacity = locked ? 0.72 : 1.0
+                    // WPF :627 and :635: a locked card and a refused one both fade to 0.72.
+                    CardOpacity = locked || !canEnroll ? 0.72 : 1.0
                 });
             }
 
@@ -88,7 +90,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private async Task<bool> ProgramRefusedByLockdown()
         {
             if (!LockdownActive) return false;
-            await MessageDialog.ShowAsync(this, Loc.Get("title_lockdown"), Loc.Get("msg_you_are_in_lockdown_mode_nthere_is_no_escape"));
+            await MessageDialog.ShowAsync(this, Loc.Get("title_lockdown"), Loc.Get("msg_you_are_in_lockdown_mode_nthere_is_no_escape"), MessageIcon.Error);   // the WPF Exit refusal's Stop mark (MainWindow.Settings.cs:452)
             return true;
         }
 
@@ -144,9 +146,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (App.Programs is not { ActiveEnrollment: not null, IsReadOnly: false } svc) return;
                 if (await ProgramRefusedByLockdown()) return;
                 var sessionLive = App.Sessions is { IsRunning: true } r && svc.IsProgramSession(r.CurrentSession);
-                var confirmed = await MessageDialog.ConfirmAsync(this, Loc.Get("programs_withdraw_confirm_title"),
-                    Loc.Get(sessionLive ? "programs_withdraw_confirm_body_session" : "programs_withdraw_confirm_body"),
+                var withdraw = new MessageDialog(Loc.Get("programs_withdraw_confirm_title"),
+                    Loc.Get(sessionLive ? "programs_withdraw_confirm_body_session" : "programs_withdraw_confirm_body"), showCancel: true,
                     okText: Loc.Get("btn_program_withdraw_confirm"), cancelText: Loc.Get("btn_program_withdraw_keep"));
+                withdraw.UseStyledYesNoOrder();   // WPF ShowStyledDialog (ProgramsTab.cs:2057): confirm first, no default
+                var confirmed = await withdraw.ShowDialogSafe<bool?>(this) == true;
                 if (!confirmed) return;
                 EndProgramSessionQuietly("withdraw");   // WPF :2111: the confirm already said it stops
                 svc.Withdraw();
@@ -286,12 +290,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     return;
                 }
                 svc.AttachSessionRunner(runner);
-                // WPF ProgramsTab.cs:2210-2214: "Start today's session" is the user's own START (ends the post-panic quiet).
+                // WPF ProgramsTab.cs:2210-2219: "Start today's session" is the user's own START (ends the post-panic
+                // quiet); with the engine off, StartSession(program: true) drops the pink filter and spiral it held.
                 if (!CoreEngine.IsRunning) ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
-                StartSession(session);   // the row repaints when the runner really starts (StartSession)
+                StartSession(session, program: true);   // the row repaints when the runner really starts (StartSession)
                 Serilog.Log.Information("[Programs] Started program session: {Name}", session.Name);
             }
-            catch (Exception ex) { Serilog.Log.Error(ex, "[Programs] Failed to start today's session"); }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "[Programs] Failed to start today's session");
+                ShowProgramSessionStartFailed();   // WPF :2224-2232
+            }
+        }
+
+        /// <summary>WPF StartProgramSession's catch (ProgramsTab.cs:2224-2232): the error dialog, which must never
+        /// mask the original error.</summary>
+        private void ShowProgramSessionStartFailed()
+        {
+            try { _ = MessageDialog.ShowAsync(this, Loc.Get("title_error"), Loc.Get("programs_session_start_failed")); }
+            catch { /* the dialog failing must not mask the original error */ }
         }
 
         /// <summary>WPF ProgramsTab.cs:309 ProgramRadialGlowBrush: accent at alpha, fading out at the radius.</summary>
@@ -314,6 +331,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 RadiusY = new global::Avalonia.RelativeScalar(radius, global::Avalonia.RelativeUnit.Relative),
             };
         }
+
+        /// <summary>WPF ProgramThemeBrush: the app theme's brush (mods re-theme it), else the fallback.</summary>
+        private static IBrush ThemeBrush(string key, IBrush fallback) =>
+            global::Avalonia.Application.Current is { } app && app.TryGetResource(key, app.ActualThemeVariant, out var value) && value is IBrush brush
+                ? brush : fallback;
 
         internal static IBrush AccentBrush(string? hex)
         {

@@ -523,7 +523,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 var punch = new Animation
                 {
                     Duration = TimeSpan.FromMilliseconds(260),
-                    Easing = new BackEaseOut(),
+                    Easing = new global::ConditioningControlPanel.Avalonia.Theme.BackEaseOutAmplitude { Amplitude = 0.6 },   // WPF TierBadge.cs:395
                     FillMode = FillMode.Forward,
                     Children =
                     {
@@ -742,9 +742,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
         {
             try
             {
-                var uri = new Uri("avares://CCP.Avalonia/Resources/features/" + file);
-                if (!AssetLoader.Exists(uri)) return null;
-                using var stream = AssetLoader.Open(uri);
+                using var stream = Helpers.ShippedAsset.TryOpen("features/" + file);
+                if (stream == null) return null;
                 // Never drawn wider than MaxBadgeWidth, and the stamp at 1.06x of it; decode to
                 // twice that so it stays crisp on a 200% display without carrying a 900px bitmap.
                 return Bitmap.DecodeToWidth(stream, 420);

@@ -187,6 +187,65 @@ public sealed class BillboardCtaTests
         foreach (var i in ink) Assert.Equal(plain[i], lit[i]);
     });
 
+    // WPF BillboardCardHost.Cta.cs:48: the shine is a brush moved by a RelativeTransform on a rectangle that
+    // never leaves the face, so the rectangle's 9 px corners clip the band. Moving the rectangle instead let
+    // the band paint the face's rounded corner cut-outs whenever it crossed an edge.
+    [Theory]
+    [InlineData(1.2 + 0.2291, false)] // periodic sweep, eased q 0.29: the band centre sits on the left edge
+    [InlineData(1.2 + 0.3709, true)]  // eased q 0.71: on the right edge
+    public Task CtaShineStaysInsideTheFacesRoundedCorners(double at, bool right) => WithCta((host, window) =>
+    {
+        host.StepCtaFx(at);
+        var shine = host.Cta.GetLogicalDescendants().OfType<global::Avalonia.Controls.Shapes.Rectangle>().Single();
+        var face = (Control)shine.GetLogicalParent()!;
+        Assert.Equal(1, host.CtaShineOpacity);
+        int w = (int)Math.Ceiling(host.Cta.Bounds.Width), h = (int)Math.Ceiling(host.Cta.Bounds.Height);
+        uint[] Pixels()
+        {
+            using var bitmap = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(w, h));
+            bitmap.Render(host.Cta);
+            if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } dir && shine.IsVisible)
+            {
+                System.IO.Directory.CreateDirectory(dir);
+                bitmap.Save(System.IO.Path.Combine(dir, $"billboard-cta-shine-{(right ? "right" : "left")}-edge.png"));
+            }
+            var buffer = System.Runtime.InteropServices.Marshal.AllocHGlobal(w * h * 4);
+            try
+            {
+                bitmap.CopyPixels(new PixelRect(0, 0, w, h), buffer, w * h * 4, w * 4);
+                var pixels = new int[w * h];
+                System.Runtime.InteropServices.Marshal.Copy(buffer, pixels, 0, pixels.Length);
+                return pixels.Select(p => unchecked((uint)p)).ToArray();
+            }
+            finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(buffer); }
+        }
+        var lit = Pixels();
+        shine.IsVisible = false;
+        var plain = Pixels();
+        shine.IsVisible = true;
+        // The corner cut-outs of the shine's own 9 px rounding on the edge the band is crossing: inside the
+        // face's box, well outside the radius-9 arc. WPF never paints there.
+        var origin = face.TranslatePoint(default, host.Cta)!.Value;
+        double fw = shine.Bounds.Width, fh = shine.Bounds.Height;
+        var outside = new List<int>();
+        for (int y = 0; y < (int)fh; y++)
+            for (int x = 0; x < (int)fw; x++)
+            {
+                double cx = right ? fw - 9 : 9, cy = y < fh / 2 ? 9 : fh - 9;
+                bool inCorner = (right ? x + 0.5 > cx : x + 0.5 < cx) && (y < fh / 2 ? y + 0.5 < cy : y + 0.5 > cy);
+                if (!inCorner || Math.Sqrt(Math.Pow(x + 0.5 - cx, 2) + Math.Pow(y + 0.5 - cy, 2)) < 10.2) continue;
+                int px = (int)Math.Round(origin.X) + x, py = (int)Math.Round(origin.Y) + y;
+                if (px >= 0 && py >= 0 && px < w && py < h) outside.Add(py * w + px);
+            }
+        Assert.True(outside.Count >= 8, "The test must sample the corner cut-outs.");
+        Assert.All(outside, i => Assert.Equal(plain[i], lit[i]));
+        // ...while the band does brighten the face along that edge.
+        Assert.Contains(Enumerable.Range(0, lit.Length), i => lit[i] != plain[i]);
+        Assert.Equal(face.Bounds.Size, shine.Bounds.Size); // the rectangle stays put on the face...
+        Assert.Null(shine.RenderTransform);
+        Assert.Equal((right ? 0.5 : -0.5) * shine.Bounds.Width, host.CtaShineX, 0); // ...and the brush moves
+    });
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

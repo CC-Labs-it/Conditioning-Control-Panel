@@ -55,9 +55,16 @@ internal sealed class BackRoomFlashBridge
 
     internal void GifFull(BackRoomGif gif, int durationMs, double opacity, Action shown)
     {
-        // WPF BackRoomFxServices.cs:196-209: a dealt clip cannot be drawn, so the hero takes a stand-in.
-        var path = IsDrawablePicture(gif.Url) ? LocalFile(gif.Url) : StandInFor(gif.Key, _library(), _webRoot);
-        if (path != null) _hero(path, durationMs, opacity, false, shown);
+        if (PicturePath(gif) is { } path) _hero(path, durationMs, opacity, false, shown);
+    }
+
+    /// <summary>WPF BackRoomFxServices.LocalFile (:193-210): the local file a desktop overlay draws for a dealt item. A
+    /// dealt clip cannot be drawn, so it takes a stand-in; a picture maps back to its file under the two room origins
+    /// (or the loopback server). Null when there is nothing local: a remote url is never fetched here.</summary>
+    internal string? PicturePath(BackRoomGif? gif)
+    {
+        if (gif == null) return null;
+        return IsDrawablePicture(gif.Url) ? LocalFile(gif.Url) : StandInFor(gif.Key, _library(), _webRoot);
     }
 
     private string? LocalFile(string url)

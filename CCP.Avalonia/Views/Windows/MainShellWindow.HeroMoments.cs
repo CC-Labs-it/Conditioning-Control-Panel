@@ -3,7 +3,7 @@
 // WPF MainWindow/MainWindow.xaml.cs:764-813: level-up notification and volume-curved sound.
 // WPF MainWindow/MainWindow.EventFx.cs:249-262: right-edge 110-particle burst before repaint.
 // Adapted to the existing shared beat and Core seams.
-// ponytail: Bank counter hold stays with the unported Bank pot/flight host; never freeze XP alone.
+// The Bank counter hold is MainShellWindow.BankFx.cs (with its pot and flights); nothing here freezes XP alone.
 using System;
 using System.IO;
 using System.Linq;
@@ -84,7 +84,7 @@ public partial class MainShellWindow
             if (ReferenceEquals(button.Background, _startCharge))
                 button.SetCurrentValue(BackgroundProperty, CoreEngine.IsRunning
                     ? new SolidColorBrush(Color.FromRgb(255, 107, 107))
-                    : (IBrush?)button.FindResource("AccentGradientBrush"));
+                    : (IBrush?)button.FindResource("PinkBrush"));   // WPF ReleaseStartCharge hands back UpdateStartButton's PinkBrush
         }
         void Paint(double seconds)
         {
@@ -194,9 +194,23 @@ public partial class MainShellWindow
         PopLevelChip();
         CelebrateLevelUp(); // WPF EventFx.cs:249-262: right-edge 110-particle burst on the old fill, before repaint
         UpdateLevelDisplay();
-        Platform.OsNotifications.Show(Loc.Get("toast_level_up_title"), Loc.GetF("toast_level_up_body", level));
+        ShowTrayBalloon(Loc.Get("toast_level_up_title"), Loc.GetF("toast_level_up_body", level));
         PlayHeroLevelSound();
         _avatarTubeWindow?.UpdateAvatarForLevel(level);
+    }
+
+    /// <summary>WPF's balloon comes from its tray icon (TrayIconService.ShowNotification, :263), and that icon is
+    /// up only while the panel is tucked into the tray (MinimizeToTray, :180) or leashed (LeashTrayRule,
+    /// SyncLeashIcon :164, ShowWindow :207-221). With the panel on screen and no leash the balloon never shows.
+    /// This head's tray icon stays up (a recorded decision), so the rule is applied here.</summary>
+    internal static bool TrayBalloonShows(bool panelVisible, bool leashed) =>
+        !panelVisible || ConditioningControlPanel.Services.Leash.LeashTrayRule.KeepIconVisible(leashed);
+
+    /// <summary>A WPF <c>_trayIcon?.ShowNotification</c> balloon: the OS notification, under WPF's icon rule.</summary>
+    internal void ShowTrayBalloon(string title, string body)
+    {
+        if (!TrayBalloonShows(IsVisible, ConditioningControlPanel.Services.Leash.LeashGuard.Check())) return;
+        Platform.OsNotifications.Show(title, body);
     }
 
     private void PlayHeroLevelSound()

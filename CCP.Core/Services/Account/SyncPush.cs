@@ -21,8 +21,9 @@ namespace ConditioningControlPanel.Services
     /// Achievements = server-loaded ∪ local. Gates, all
     /// required: signed in, loaded THIS session (<see cref="MarkLoaded"/>), the 30 s cooldown and the XP watermark.
     /// The post-login failed-read fallback alone may send guarded XP and level without opening the loaded gate.
-    /// Also the 120 s heartbeat and the coalesced XP nudge. No periodic push (WPF has none).
-    /// ponytail: no 401 recovery or heartbeat adopt - add with the features that need them.
+    /// Also the 120 s heartbeat (is_active from <see cref="ActivityIdleTracker"/> as WPF ProfileSyncService.cs:639, a 401
+    /// through AuthRecovery, the reply handed to <see cref="HeartbeatBody"/> / <see cref="HeartbeatIdentityBody"/>) and
+    /// the coalesced XP nudge. No periodic push (WPF has none).
     /// </summary>
     public sealed class SyncPush
     {
@@ -309,6 +310,66 @@ namespace ConditioningControlPanel.Services
             });
         }
 
+        /// <summary>WPF ProfileSyncService.cs:1932-1987 and 2004-2015: the account fields a sync reply carries, each
+        /// server-authoritative and adopted only when present. The oopsie season compares with the season key held
+        /// BEFORE this reply's own season adopt (WPF reads it ahead of :2147). Does not save. True when anything moved.</summary>
+        internal static bool AdoptAccountFields(AppSettings s, JObject reply, DateTime utcNow)
+        {
+            var changed = false;
+            try
+            {
+                if (reply["oopsie_used_season"] is JValue { Type: JTokenType.String } usedSeason)
+                {
+                    var used = (string?)usedSeason == EnhancementAnalytics.CurrentSeasonKey(s, utcNow);
+                    if (s.SeasonalStreakRecoveryUsed != used)
+                    {
+                        s.SeasonalStreakRecoveryUsed = used;
+                        changed = true;
+                        Log.Information("V2 Sync: Oopsie insurance season sync - used={Used} (season={Season})", used, (string?)usedSeason);
+                    }
+                }
+                // The tile and "Fix Day (n)" repaint on the settings change (QuestsTabView.WatchStreakFixCharges).
+                if (Whole(reply["oopsie_credits"]) is { } credits && s.StreakFixCharges != credits)
+                {
+                    Log.Information("V2 Sync: Streak fix charges synced from server: {Old} -> {New}", s.StreakFixCharges, credits);
+                    s.StreakFixCharges = credits;
+                    changed = true;
+                }
+                var user = reply["user"] as JObject;
+                if (user?["display_name"] is JValue { Type: JTokenType.String } nameToken && (string?)nameToken is { Length: > 0 } name
+                    && name != s.UserDisplayName)
+                {
+                    Log.Information("V2 Sync: display name updated from server: \"{Old}\" -> \"{New}\"", s.UserDisplayName, name);
+                    s.UserDisplayName = name;
+                    changed = true;
+                }
+                if (reply["is_season0_og"] is JValue { Type: JTokenType.Boolean } og && s.IsSeason0Og != (bool)og)
+                {
+                    s.IsSeason0Og = (bool)og;
+                    changed = true;
+                    Log.Information("V2 Sync: OG status synced from server: {IsOg}", (bool)og);
+                }
+                // Admin-granted rerolls: either field present sets both, a missing one as 0 (WPF :1982-1987).
+                var (daily, weekly) = (Whole(reply["bonus_daily_rerolls"]), Whole(reply["bonus_weekly_rerolls"]));
+                if (daily != null || weekly != null)
+                {
+                    s.BonusDailyRerolls = daily ?? 0;
+                    s.BonusWeeklyRerolls = weekly ?? 0;
+                    changed = true;
+                }
+                if (Whole(user?["highest_level_ever"]) is { } highest && highest != s.HighestLevelEver)
+                {
+                    Log.Information("V2 Sync: highest_level_ever server={Server} local={Local} - using server value", highest, s.HighestLevelEver);
+                    s.HighestLevelEver = highest;
+                    changed = true;
+                }
+            }
+            catch (Exception ex) { Log.Debug("V2 Sync: account fields skipped: {Error}", ex.Message); }
+            return changed;
+
+            static int? Whole(JToken? t) => t is JValue { Type: JTokenType.Integer } v && v.Value<long>() is >= int.MinValue and <= int.MaxValue and var n ? (int)n : null;
+        }
+
         // WPF ProfileSyncService.cs:2149-2165 (restack b164, #4120): the mobile quest ledger stays apart from the
         // desktop counters and takes the server's totals verbatim.
         internal static void AdoptMobileQuestTotals(AppSettings s, JObject reply)
@@ -470,6 +531,7 @@ namespace ConditioningControlPanel.Services
                 var clearing = !unread && _pendingCosmeticsClear;
                 var cosmetics = unread ? null : CosmeticsPayload(s, clearing);
                 StatsDayLog?.Invoke()?.Flush();
+                var spAtBuild = s.SkillPoints;
                 string body;
                 if (unread)
                 {
@@ -480,11 +542,15 @@ namespace ConditioningControlPanel.Services
                     body = JsonConvert.SerializeObject(recovery);
                 }
                 else body = SerializeBody(s, server?.Concat(_localAchievements() ?? Array.Empty<string>()), cosmetics, ConsentFields(s), _adopted, _knownProgress, StatsPayload(s));
-                // The server books level and bubble credits from this same request.
+                // WPF ProfileSyncService.cs:1671-1673: the balance as this request was built (the server never takes the
+                // body's skill_points; it books level and bubble credits from the level and bubble count sent here), so
+                // the reply may set the wallet once nothing was credited while it flew. Only a request that carried both
+                // counts can make that promise: before the stats are known no bubble evidence went up, and the reply
+                // stays raise-only (the stats guard, named in the hand-back).
                 var sent = JObject.Parse(body);
                 var sentSp = sent["level"]?.Type == JTokenType.Integer
                     && sent["stats"]?["total_bubbles_popped"]?.Type == JTokenType.Integer
-                    ? sent["skill_points"]?.Value<int>() : null;
+                    ? spAtBuild : (int?)null;
                 var tokenUsed = s.AuthToken;
                 HttpRequestMessage NewRequest()
                 {
@@ -582,6 +648,8 @@ namespace ConditioningControlPanel.Services
                         RestoreCloudAchievements(s, achievements.Values<string>().Select(a => a!), session, id);
                     AdoptMobileQuestTotals(s, reply);
                     if (AdoptFromResponse(s, reply, id, sentSp)) _adopted = true;
+                    // WPF ProfileSyncService.cs:1932-2015, ahead of the season adopt in ApplyReplyAck below.
+                    AdoptAccountFields(s, reply, UtcNow());
                     // #3898: the loadout fill has run for this account (an answer that carries cosmetics, even null).
                     if (_sanitizeCosmetics != null
                         && (reply["cosmetics"] is JObject || reply["cosmetics"]?.Type == JTokenType.Null) && CosmeticsAccount != id)
@@ -739,6 +807,37 @@ namespace ConditioningControlPanel.Services
                     if (Loaded && (stats != null || streak != null)) _knownProgress |= SyncBody.Field.Stats;
                 }
                 catch (Exception ex) { Log.Debug("V2 Sync: stats merge failed: {Error}", ex.Message); }
+            });
+        }
+
+        /// <summary>The profile read's <c>user.stats</c>, merged take-higher into the head's stores exactly as a sync
+        /// reply's are (<see cref="ApplyStats"/>), so the push that follows the read already carries the stats block.
+        /// WPF sends its stats on that first push and max-merges the reply; this head never uploads stats it has not
+        /// reconciled, and a reconciled read is what lets the first reply of a session settle the wallet (WPF
+        /// ProfileSyncService.cs:1673, ccp-bugs #1680). Runs inline on the UI thread, queued from any other.</summary>
+        public void MergeReadStats(AppSettings s, string account, JObject? stats)
+        {
+            if (stats == null) return;
+            var session = Volatile.Read(ref _sessionVersion);
+            CoreDispatch.Post(() =>
+            {
+                if (!Loaded || session != Volatile.Read(ref _sessionVersion) || !ReferenceEquals(s, CoreSettings.Current)
+                    || !SignedIn(s) || s.UnifiedId != account || StatsEngine?.Invoke() is not { } engine) return;
+                var quests = StatsQuests?.Invoke();
+                try
+                {
+                    if (SyncStats.Merge(s, engine.Progress, quests?.Progress, () => quests?.RecalculateStreak(), stats, false))
+                    {
+                        s.CurrentStreak = engine.Progress.ConsecutiveDays;
+                        s.LastStreakDate = engine.Progress.LastLaunchDate;
+                        CoreSettings.Save();
+                        engine.Save();
+                        quests?.Save();
+                        StatsDayLog?.Invoke()?.Rebaseline("v2 cloud merge");
+                    }
+                    _knownProgress |= SyncBody.Field.Stats;
+                }
+                catch (Exception ex) { Log.Debug("Profile read: stats merge failed: {Error}", ex.Message); }
             });
         }
 
@@ -979,14 +1078,15 @@ namespace ConditioningControlPanel.Services
             Interlocked.Exchange(ref _heartbeat, null)?.Dispose();
         }
 
-        /// <summary>WPF's four fields (Core <see cref="SyncBody.Heartbeat"/>); is_active true, as WPF with no idle tracker.</summary>
+        /// <summary>WPF's four fields (Core <see cref="SyncBody.Heartbeat"/>); is_active is false only while the
+        /// idle tracker says idle (WPF ProfileSyncService.cs:639, <c>App.ActivityTracker?.IsIdle != true</c>).</summary>
         public Task<bool> HeartbeatAsync()
         {
             var s = CoreSettings.Current;
             if (!SignedIn(s)) return Task.FromResult(false);
             var id = s.UnifiedId!;
             var token = s.AuthToken;
-            return new V2AuthService(() => s, _handler).SendHeartbeatAsync(id, true, _inSession(), body =>
+            return new V2AuthService(() => s, _handler).SendHeartbeatAsync(id, ActivityIdleTracker.Current?.IsIdle != true, _inSession(), body =>
             {
                 HeartbeatBody?.Invoke(body);
                 HeartbeatIdentityBody?.Invoke(id, token, body);

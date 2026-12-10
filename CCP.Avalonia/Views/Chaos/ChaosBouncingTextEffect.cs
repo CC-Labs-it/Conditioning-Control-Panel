@@ -15,25 +15,33 @@ internal static class ChaosBouncingTextEffect
     private static DispatcherTimer? _life;
     private static long _started;
     private static int _bounces;
+    private static object? _owner;
     internal static double Duration { get; private set; }
     internal static bool IsActive => _life != null;
 
-    internal static void Start(Visual host)
+    internal static void Start(Visual host, object? owner = null)
     {
         if (BouncingTextOverlay.IsRunning) return;
         var enabled = CoreSettings.Current.BouncingTextPool?.Where(p => p.Value).Select(p => p.Key).ToList();
         var pool = enabled is { Count: > 0 } ? new[] { enabled[Random.Shared.Next(enabled.Count)] } : null;
         BouncingTextOverlay.Start(host, pool);
         if (!BouncingTextOverlay.IsRunning) return;
+        _owner = owner;
         _bounces = 0;
         _started = Clock.GetTimestamp();
         Duration = Math.Max(0.5, BouncingTextPayload.DURATION_SEC * EffectPayload.GlobalDurationMult);
-        _life = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Duration) };
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Duration) };
+        _life = timer;
         // WPF EffectPayloadFiring.cs:205: the timer tick owns expiry, without a second clock gate.
-        _life.Tick += (_, _) => { if (IsActive) BouncingTextOverlay.Stop(); };
+        timer.Tick += (_, _) => { if (ReferenceEquals(_life, timer)) BouncingTextOverlay.Stop(); };
         BouncingTextOverlay.Bounced += OnBounce;
         BouncingTextOverlay.Stopped += Release;
-        _life.Start();
+        timer.Start();
+    }
+
+    internal static void StopOwned(object owner)
+    {
+        if (IsActive && ReferenceEquals(_owner, owner)) BouncingTextOverlay.Stop();
     }
 
     internal static void CheckExpiry()
@@ -50,6 +58,7 @@ internal static class ChaosBouncingTextEffect
     {
         _life?.Stop();
         _life = null;
+        _owner = null;
         BouncingTextOverlay.Bounced -= OnBounce;
         BouncingTextOverlay.Stopped -= Release;
     }

@@ -55,6 +55,9 @@ internal sealed partial class FirstShowStageWindow : Window
         ShowActivated = false, Topmost = true, SizeToContent = SizeToContent.Manual, WindowStartupLocation = WindowStartupLocation.Manual
     };
     private readonly StackPanel _bubbleContent = new();
+    private readonly ScrollViewer _speechScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    /// <summary>The card wears the scroller (tests read it): only while its content is taller than the screen.</summary>
+    internal bool SpeechScrolls => ReferenceEquals(_bubble.Child, _speechScroll);
     private readonly TextBlock _speech = new() { Foreground = Brushes.White, FontSize = 17, TextWrapping = TextWrapping.Wrap };
     private readonly StackPanel _loadingPanel = new() { IsVisible = false, Margin = new Thickness(0, 14, 0, 0) };
     private readonly ProgressBar _loadingBar = new() { Height = 9, MinHeight = 9, Minimum = 0, Maximum = 6, Foreground = Brushes.HotPink, Background = new SolidColorBrush(Color.FromRgb(55, 38, 70)) };
@@ -147,15 +150,16 @@ internal sealed partial class FirstShowStageWindow : Window
             StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, .7, RelativeUnit.Relative),
             GradientStops = { new(Colors.White, 0), new(Colors.SlateGray, .24), new(Colors.White, .45), new(Colors.DimGray, .7), new(Colors.Silver, 1) }
         };
-        try { using var art = global::Avalonia.Platform.AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/features/ccp_banner.png")); _logo.Child = new Image { Source = new Bitmap(art), Stretch = Stretch.Uniform }; }
+        try { using var art = global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.TryOpen("features/ccp_banner.png"); if (art != null) _logo.Child = new Image { Source = new Bitmap(art), Stretch = Stretch.Uniform }; }
         catch (Exception ex) { Log.Debug("First show logo: {Error}", ex.Message); }
         _logo.RenderTransformOrigin = new RelativePoint(.5, .5, RelativeUnit.Relative);
         _stage.Children.Add(_logo);
         Canvas.SetLeft(Credit, 16); Canvas.SetBottom(Credit, 12); _stage.Children.Add(Credit);   // WPF :90
         _loadingPanel.Children.Add(_loadingBar); _loadingPanel.Children.Add(_loadingStatus);
         _bubbleContent.Children.Add(_speech); _bubbleContent.Children.Add(_loadingPanel); _bubbleContent.Children.Add(_choices);
-        // WPF :327-338: a line taller than the screen scrolls; normal lines show no scroll chrome (Auto).
-        _bubble.Child = new ScrollViewer { Content = _bubbleContent, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        // WPF :37-38, :382-392: the card holds its content directly; SpeechSize wraps it in the scroller only when a
+        // line is taller than the screen, so a normal line has no scroller (and no bar width) at all.
+        _bubble.Child = _bubbleContent;
         _speechWindow.Content = _bubble;
         _x = Width - 205; _y = Height - 150;
         _clock = new FrameClock(_stage) { Interval = TimeSpan.FromMilliseconds(16) };
@@ -262,6 +266,8 @@ internal sealed partial class FirstShowStageWindow : Window
     }
     /// <summary>Test seam: the consent card's answer for (title, message). Default: the Assets page's ask.</summary>
     internal Func<string, string, Task<bool>>? ConsentOverride;
+    /// <summary>The window that owned the last remote media ask (tests read it).</summary>
+    internal Window? QuestionOwner { get; private set; }
     private bool _asking;
     /// <summary>
     /// Owner decision 2026-11-06 (option B), the same in both heads (WPF FirstShowDesktopWindow.Pick): a preset's
@@ -282,9 +288,11 @@ internal sealed partial class FirstShowStageWindow : Window
             try
             {
                 var (title, message) = ConditioningControlPanel.Avalonia.Views.Tabs.AssetsTabView.RemoteMediaConsentText();
-                Window owner = _speechWindow.IsVisible ? _speechWindow : (Window?)_main ?? this;
+                // WPF :181: the speech card, else the stage; never the main window, so the ask sits by EMI.
+                Window owner = _speechWindow.IsVisible ? _speechWindow : this;
+                QuestionOwner = owner;
                 yes = ConsentOverride != null ? await ConsentOverride(title, message)
-                    : await ConditioningControlPanel.Avalonia.Views.Dialogs.MessageDialog.ConfirmAsync(owner, title, message, okText: Loc.Get("label_yes"));
+                    : await ConditioningControlPanel.Avalonia.Views.Dialogs.MessageDialog.AskConsentAsync(owner, title, message, ConditioningControlPanel.Avalonia.Views.Dialogs.MessageIcon.Question);
             }
             catch (Exception ex) { Log.Warning(ex, "First show: the remote media ask failed"); yes = false; }
             finally { _asking = false; }
@@ -485,9 +493,9 @@ internal sealed partial class FirstShowStageWindow : Window
     {
         _choices.Children.Clear(); _serious = false; _playing = true; _ending = false; _beat = -1;
         _stage.Background = Brushes.Transparent; _showStart = Clock(); AddButton(Text("stop"), Close);
-        // WPF :236 asks IsScrolllerMedia of each file; this head's show keeps its own temp names, and every
-        // non-bundled picture came from the Scrolller feed (DefaultFetch).
-        Credit.SetShown(!_bundled && _files.Count > 0);
+        // WPF :280 asks IsScrolllerMedia of each file: only a show holding a Scrolller copy (the device cache's
+        // remote-copy prefix, CopyFromDeviceCacheAsync) carries "via Scrolller"; a picture fetched from elsewhere does not.
+        Credit.SetShown(!_bundled && _files.Exists(ScrolllerCreditRules.IsScrolllerMedia));
     }
     // WPF Frame :239-318.
     internal void Frame()
@@ -523,7 +531,8 @@ internal sealed partial class FirstShowStageWindow : Window
                 AskVerdict();
             }
         }
-        var level = CoreSettings.Current?.MotionLevel ?? MotionLevel.Full;
+        // WPF :312 MotionFx.Level: the setting capped by Gentle Visuals and the OS animations switch.
+        var level = FirstShowEffects.Motion;
         var m = level == MotionLevel.Off ? 0 : level == MotionLevel.Reduced ? .4 : 1;
         var move = _centered ? Math.Clamp((now - _moveAt) / .85, 0, 1) : 0; move = 1 - Math.Pow(1 - move, 3);
         if (m == 0 && _centered) move = 1;
@@ -585,6 +594,11 @@ internal sealed partial class FirstShowStageWindow : Window
     {
         var bounds = SafeBounds();
         _bubble.Width = Math.Min(390, bounds.Width); _bubble.MaxHeight = bounds.Height;
+        // WPF :382-392: scrolling chrome only when the content exceeds the monitor (38 = padding + border, both sides).
+        _bubbleContent.Measure(new Size(Math.Max(1, _bubble.Width - 38), double.PositiveInfinity));
+        bool overflow = _bubbleContent.DesiredSize.Height + 38 > _bubble.MaxHeight;
+        if (overflow && !SpeechScrolls) { _bubble.Child = null; _speechScroll.Content = _bubbleContent; _bubble.Child = _speechScroll; }
+        else if (!overflow && SpeechScrolls) { _bubble.Child = null; _speechScroll.Content = null; _bubble.Child = _bubbleContent; }
         _bubble.Measure(new Size(_bubble.Width, _bubble.MaxHeight));
         return new ShowSize(_bubble.Width, Math.Max(1, _bubble.DesiredSize.Height));
     }

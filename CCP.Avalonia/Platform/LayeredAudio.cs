@@ -165,16 +165,18 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         /// <summary>A LibVLC player that loops its file forever. WPF's LoopingSampleProvider rewinds
         /// with no gap; reopening one player at EOF (Stop/Play) left a gap and opened the new stream
-        /// before our volume stuck. So it loops as <see cref="LibVlcAudio"/>'s LoopVoice does: the
+        /// before our volume stuck. So it loops as <see cref="OverlapLoop"/> does: the
         /// next copy starts <see cref="OverlapMs"/> before the current one ends, muted until its
         /// volume sticks.</summary>
         internal sealed class VlcLayerPlayer : ILayerPlayer
         {
-            private const int OverlapMs = 120;   // as LoopVoice (WPF CROSSFADE_OVERLAP_SECONDS)
-            private sealed class Copy(MediaPlayer player, Media media)
+            private const int OverlapMs = 120;   // as OverlapLoop (WPF CROSSFADE_OVERLAP_SECONDS)
+            private sealed class Copy(MediaPlayer player, Media media, DecodedLoopInput? input)
             {
                 public readonly MediaPlayer Player = player;
                 public readonly Media Media = media;
+                /// <summary>An endless decoded pass (WPF's gapless rewind): it never hands over to a next copy.</summary>
+                public readonly DecodedLoopInput? Input = input;
                 public bool Playing, Unmuted; public volatile bool Disposed;
                 public GainWorker Gain = null!;
             }
@@ -190,6 +192,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
             private readonly GainFence _volume;
             private volatile bool _volumeConfigured;
             private volatile bool _disposed;
+            private bool _gapless;
+
+            /// <summary>Test seam: every pass's player, before it plays (an amem capture in the seam test).</summary>
+            internal static Action<MediaPlayer>? ConfigureCopy;
 
             public Task Closing => _closed.Task;
             /// <summary>Copies started so far, and how many of them started with nothing else sounding (a gap).</summary>
@@ -206,8 +212,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
             public VlcLayerPlayer(LibVLC vlc, string path, int? initialVolume = null, TimeProvider? time = null)
                 : this(() => vlc, path, initialVolume, time) { }
 
-            public VlcLayerPlayer(Func<LibVLC> engine, string path, int? initialVolume = null, TimeProvider? time = null)
+            /// <param name="gapless">Audio Layers: decode in process and rewind at the end, as WPF does, when a
+            /// decoder for the file exists (<see cref="DecodedLoopInput"/>); else the overlapping passes below.</param>
+            public VlcLayerPlayer(Func<LibVLC> engine, string path, int? initialVolume = null, TimeProvider? time = null, bool gapless = false)
             {
+                _gapless = gapless;
                 _time = time ?? TimeProvider.System;
                 _engine = engine;
                 _path = path;
@@ -224,22 +233,29 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 {
                     if (_disposed || _newest != after) return;
                     Media media;
+                    DecodedLoopInput? input = null;
                     // Retry acquisition even when no copy remains to signal an end.
-                    try { media = new Media(_engine(), _path, FromType.FromPath); }
+                    try
+                    {
+                        if (_gapless && (input = DecodedLoopInput.TryOpen(_path)) == null) _gapless = false;
+                        if (input != null) media = new Media(_engine(), input, input.MediaOptions());
+                        else { media = new Media(_engine(), _path, FromType.FromPath); media.AddOption(LibVlcAudio.NoVideo); }
+                    }
                     catch (Exception ex)
                     {
+                        input?.Dispose();
                         Log.Debug(ex, "LayeredAudio: next pass"); _timerFor = after;
                         (_next ??= _time.CreateTimer(_ => { Copy? f; lock (_gate) f = _timerFor; StartCopy(f); }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan)).Change(TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan);
                         return;
                     }
-                    media.AddOption(LibVlcAudio.NoVideo);
-                    c = new Copy(new MediaPlayer(media), media);
+                    c = new Copy(new MediaPlayer(media), media, input);
+                    ConfigureCopy?.Invoke(c.Player);
                     // As in LibVlcAudio: volume set before Playing, or on libvlc's own thread, is lost.
                     c.Player.Playing += (_, _) => ThreadPool.QueueUserWorkItem(_ => OnPlaying(c));
                     c.Player.TimeChanged += (_, e) => { var t = e.Time; ThreadPool.QueueUserWorkItem(_ => Schedule(c, t)); };
                     c.Player.EndReached += (_, _) => ThreadPool.QueueUserWorkItem(_ => Retire(c, failed: false));
                     c.Player.EncounteredError += (_, _) => ThreadPool.QueueUserWorkItem(_ => Retire(c, failed: true));
-                    c.Player.Mute = true;   // a pass stays muted until zero gain sticks
+                    c.Player.Mute = true;   // a pass stays muted until zero gain sticks (a gapless layer: its first pass only)
                     c.Gain = new GainWorker(() => _disposed || c.Disposed ? null : _volume.Value, v =>
                     {
                         lock (c)
@@ -272,7 +288,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     if (_disposed || !_live.Contains(c)) return;
                     c.Playing = true;
                 }
-                ConditioningControlPanel.Services.Audio.RecentSounds.Shared.Note("layered-audio", _path, CoreEngine.IsRunning || ConditioningControlPanel.CoreSession.IsSessionRunning, false, DateTime.Now);   // WPF LayeredAudioService.cs:126
+                ConditioningControlPanel.Services.Audio.RecentSounds.Shared.Note("layers", _path, CoreEngine.IsRunning || ConditioningControlPanel.CoreSession.IsSessionRunning, false, DateTime.Now);   // WPF LayeredAudioService.cs:126
                 Schedule(c, 0);
                 lock (c) { if (c.Disposed) return; LibVlcAudio.ApplyPreferredDevice(c.Player); }
                 if (!_disposed && _volumeConfigured) c.Gain.Kick();
@@ -287,9 +303,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     // A failed pass stays _newest after Retire freed it; a TimeChanged queued before its error
                     // must not read Length from the freed player (restack fixw4d).
                     if (_disposed || _newest != c || !c.Playing || c.Disposed) return;
+                    if (c.Input != null) return;   // one endless pass: it rewinds itself, nothing to hand over to
                     var length = c.Player.Length;
                     if (length <= 0) return;   // unknown length: Retire restarts at the end
-                    var due = Math.Max(100, length - OverlapMs) - timeMs;   // LoopVoice's 100 ms floor
+                    var due = Math.Max(100, length - OverlapMs) - timeMs;   // OverlapLoop's 100 ms floor
                     if (due > 0)
                     {
                         _timerFor = c;
@@ -310,7 +327,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 {
                     if (!_live.Remove(c)) return;
                     DisposeCopy(c);
-                    restart = !_disposed && !failed && _live.Count == 0;
+                    // An endless pass ends only when its source gave nothing (an empty track): silence, as WPF's loop.
+                    restart = !_disposed && !failed && _live.Count == 0 && c.Input == null;
                 }
                 if (restart) StartCopy(c);
             }
@@ -320,7 +338,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 lock (c)
                 {
                     c.Disposed = true;
-                    try { c.Player.Stop(); c.Player.Dispose(); c.Media.Dispose(); }
+                    try { c.Player.Stop(); c.Player.Dispose(); c.Media.Dispose(); c.Input?.Dispose(); }
                     catch (Exception ex) { Log.Debug(ex, "LayeredAudio: dispose"); }
                 }
             }

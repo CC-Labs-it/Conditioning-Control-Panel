@@ -79,9 +79,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (CoreSettings.Current.OfflineMode || !CoreAccount.IsLoggedIn) return;
             try
             {
-                var (page, _) = await Tabs.LeaderboardTabView.NewClient().FetchAsync<LeaderboardEntryData>(
-                    "all-time", CoreAccount.UnifiedUserId, DateTime.UtcNow);
-                if (page != null && !_statPillsClosed) { NoteLeaderboardPage(page); UpdateStatPills(); }
+                // WPF MainWindow.xaml.cs:3882-3891: App.Leaderboard.RefreshAsync() (the app's one board, All-Time on
+                // a fresh run), then repaint the pills. The board notes its page for the pills itself.
+                if (await Platform.LeaderboardCache.RefreshAsync() && !_statPillsClosed) UpdateStatPills();
             }
             catch (Exception ex) { Serilog.Log.Warning(ex, "Initial stat pill leaderboard fetch failed"); }
         }
@@ -130,6 +130,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _statPillTimer = new global::Avalonia.Threading.DispatcherTimer { Interval = System.TimeSpan.FromSeconds(30) };
             _statPillTimer.Tick += (_, _) => UpdateStatPills();
             _statPillTimer.Start();
+            // WPF LeaderboardService.cs:63-65: the app's board re-fetches itself every 30 minutes, and this 30 s
+            // repaint is what carries the new figures into the pills, as WPF's does.
+            Platform.LeaderboardCache.EnsureAutoRefresh();
             // The tracker too: App's Closed handler drops the engine-stopped hook before it stops the engine.
             Closed += (_, _) => { _statPillsClosed = true; _statPillTimer?.Stop(); StopConditioningTimeTracker(); };
         }
@@ -209,7 +212,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (Named<StackPanel>("XPBarBonusList") is not { } list) return;
             list.Children.Clear();
-            // ponytail: this head has no armed LiveEventService; use the same zero event boost as EnhancementsTabView.
+            // Event boost 0.0, as WPF's: App.LiveEvent is constructed dark and nothing in WPF 7.4.5 ever calls
+            // LiveEventService.Apply (App.xaml.cs:2766-2770, 2805-2811), so App.LiveEvent?.XpBoost is always 0 there too.
             foreach (var (source, value) in SkillTreeRules.GetMultiplierBreakdown(CoreSettings.Current, DateTime.Now.Hour, 0.0).Skip(1))
             {
                 var chip = new Border

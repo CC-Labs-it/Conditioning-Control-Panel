@@ -116,10 +116,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Log.Debug("ApplyOgBorderLoop: {E}", ex.Message); }
         }
 
+        /// <summary>WPF storyboard.Stop(container): the gradient goes back to Angle 0, so a stopped border
+        /// is a still gold border, never one frozen mid-turn (MainWindow.ProfileFx.cs:121-122).</summary>
         private void StopOgBorderLoop()
         {
             _ogBorderLoop?.Stop();
             _ogBorderLoop = null;
+            if (_ogBorderRotation != null) _ogBorderRotation.Angle = 0;
         }
 
         /// <summary>WPF StaggerProfileCards -> MotionFx.StaggerIn: visible cards fade in from a 10 px rise,

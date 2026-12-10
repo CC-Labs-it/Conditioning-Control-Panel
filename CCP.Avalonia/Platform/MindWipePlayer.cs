@@ -13,8 +13,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
     /// <see cref="CoreMindWipe"/>. The deciding half (tick interval, per-tick probability, clip
     /// discovery) is <see cref="MindWipeSchedule"/> in Core; this is the playing half.
     ///
-    /// <para>The loop is one player on LibVLC's own repeat instead of WPF's two-player 120 ms
-    /// crossfade: the clip restarts in the decoder, so there is no rebuild between cycles to hide.</para>
+    /// <para>The loop is WPF's two-player 120 ms crossfade (MindWipeService.cs:54-66, 284-345): the play
+    /// seam's loop voice is <see cref="OverlapLoop"/>, which starts the next copy of the clip, a LibVLC player
+    /// of its own, 120 ms before the current one ends, both at the loop's gain through the overlap.</para>
     /// </summary>
     internal sealed class MindWipePlayer
     {
@@ -28,7 +29,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private readonly Random _random = new();
         private readonly object _lock = new();
         private string[] _clips = Array.Empty<string>();
-        private ITimer? _tick, _cleanSlate;
+        private ITimer? _tick;
+        private long _loopStarted;
+        private bool _cleanSlatePaid;
         private IVoice? _oneShot, _loop;
         private bool _running, _sessionMode;
         private int _sessionBase;
@@ -36,7 +39,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private DateTime _sessionStart;
         private double _frequency = 6, _volume = 0.5;
 
-        /// <summary>Raised with the loop's length in seconds once it has played 60 s (WPF Clean Slate).</summary>
+        /// <summary>A loop voice that says when its next copy starts (WPF MindWipeService.CrossfadeTimer_Tick).</summary>
+        internal interface ILoopVoice : IVoice { Action? Boundary { set; } }
+
+        /// <summary>WPF Clean Slate (MindWipeService.cs:350-362): raised once per loop with its length in seconds, at
+        /// the first clip boundary 60 s or more in, while the service runs.</summary>
         internal Action<double>? CleanSlate;
 
         /// <summary>WPF MindWipeService.MindWipeTriggered: raised on interval and TriggerOnce playback, never on loop.</summary>
@@ -131,9 +138,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
             try { if (_loop != null) _loop.Volume = gain; } catch (Exception ex) { Log.Debug(ex, "MindWipe: loop gain"); }
         }
 
+        /// <summary>Clip discovery; tests swap it (the test host ships the legacy clips).</summary>
+        internal static Func<string?, string[]> DiscoverClips = MindWipeSchedule.DiscoverClips;
+
         internal void ReloadClips()
         {
-            var clips = MindWipeSchedule.DiscoverClips(CoreSettings.Current.MindWipeAudioPath);
+            var clips = DiscoverClips(CoreSettings.Current.MindWipeAudioPath);
             lock (_lock) _clips = clips;
         }
 
@@ -227,11 +237,49 @@ namespace ConditioningControlPanel.Avalonia.Platform
             long generation;
             lock (_lock)
             {
-                _volume = MindWipeSchedule.ClampVolume(CoreSettings.Current.MindWipeVolume / 100.0);
-                generation = ++_generation;
+                // WPF MindWipeService.cs:870-881: no clips is a warning box for every caller (Takeover, the voice
+                // command, the gaze reward; the card checks first itself), and the saved volume is left alone.
+                if (_clips.Length == 0) generation = -1;
+                else
+                {
+                    _volume = MindWipeSchedule.ClampVolume(CoreSettings.Current.MindWipeVolume / 100.0);
+                    generation = ++_generation;
+                }
+            }
+            if (generation < 0)
+            {
+                Log.Warning("MindWipe: No audio files available in assets/mindwipe/");
+                try { NoClipsWarning(); } catch (Exception ex) { Log.Debug(ex, "MindWipe: no-clips warning"); }
+                return;
             }
             PlayOnce(generation);
         }
+
+        /// <summary>WPF's <c>MessageBox.Show(mindwipe_no_audio_files, mindwipe_title)</c>, on the UI thread over the
+        /// panel. Stricter, kept: never in the post-panic quiet, and one box at a time. Tests swap it.</summary>
+        internal static Action NoClipsWarning = () => global::Avalonia.Threading.Dispatcher.UIThread.Post(ShowNoClipsBox);
+        private static bool _noClipsBoxOpen;
+
+        private static async void ShowNoClipsBox()
+        {
+            if (_noClipsBoxOpen || ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced()) return;
+            _noClipsBoxOpen = true;
+            try
+            {
+                var lifetime = global::Avalonia.Application.Current?.ApplicationLifetime
+                    as global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime;
+                await BuildNoClipsBox().ShowDialogSafe(lifetime?.MainWindow);
+            }
+            catch (Exception ex) { Log.Debug(ex, "MindWipe: no-clips box"); }
+            finally { _noClipsBoxOpen = false; }
+        }
+
+        /// <summary>The box itself: WPF MindWipeService.cs:875-879, title mindwipe_title, text
+        /// mindwipe_no_audio_files, OK only, MessageBoxImage.Warning.</summary>
+        internal static Views.Dialogs.MessageDialog BuildNoClipsBox() =>
+            new(ConditioningControlPanel.Localization.Loc.Get("mindwipe_title"),
+                ConditioningControlPanel.Localization.Loc.Get("mindwipe_no_audio_files"), showCancel: false,
+                icon: Views.Dialogs.MessageIcon.Warning);
 
         private void PlayOnce(long generation)
         {
@@ -289,14 +337,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
             if (CoreAudio.IsOutputSuppressed) return;
             IVoice? voice = null;
             // A loop that dies (decode error, device gone) is no longer looping: IsLooping says so.
+            var started = _time.GetTimestamp();   // WPF _loopStartTime, taken before the first player is built
             voice = _play(clip, CurrentGain, true, () =>
             {
-                ITimer? dead = null;
-                lock (_lock) if (ReferenceEquals(_loop, voice)) { _loop = null; dead = _cleanSlate; _cleanSlate = null; }
-                dead?.Dispose();
+                lock (_lock) if (ReferenceEquals(_loop, voice)) _loop = null;
             });
             if (voice == null) return;
-            var started = _time.GetTimestamp();
             bool stale;
             lock (_lock)
             {
@@ -306,13 +352,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 if (!stale)
                 {
                     _loop = voice;
-                    _cleanSlate = _time.CreateTimer(_ =>
-                    {
-                        lock (_lock) if (!ReferenceEquals(_loop, voice)) return;
-                        CleanSlate?.Invoke(_time.GetElapsedTime(started).TotalSeconds);
-                    }, null, TimeSpan.FromSeconds(60), Timeout.InfiniteTimeSpan);
+                    _loopStarted = started;
+                    _cleanSlatePaid = false;
                 }
             }
+            if (!stale && voice is ILoopVoice seams) seams.Boundary = () => LoopBoundary(voice);
             if (stale)
             {
                 voice.Dispose();
@@ -323,12 +367,26 @@ namespace ConditioningControlPanel.Avalonia.Platform
             Log.Information("MindWipe: Loop started with {File} at {Vol}% volume, {Heard}% after master", Path.GetFileName(clip), volume * 100, Math.Round(CurrentGain * 100));
         }
 
+        // WPF CrossfadeTimer_Tick (:350-362): Clean Slate is checked only at a clip boundary of a live loop on a
+        // running service, so a loop stopped before its first boundary past 60 s pays nothing.
+        private void LoopBoundary(IVoice voice)
+        {
+            double seconds;
+            lock (_lock)
+            {
+                if (!ReferenceEquals(_loop, voice) || !_running || _cleanSlatePaid) return;
+                seconds = _time.GetElapsedTime(_loopStarted).TotalSeconds;
+                if (seconds < 60) return;
+                _cleanSlatePaid = true;
+            }
+            Log.Information("MindWipe: Clean Slate achievement triggered at {Elapsed:F0}s", seconds);
+            CleanSlate?.Invoke(seconds);
+        }
+
         internal void StopLoop()
         {
             IVoice? loop;
-            ITimer? check;
-            lock (_lock) { ++_loopGeneration; loop = _loop; _loop = null; check = _cleanSlate; _cleanSlate = null; }
-            check?.Dispose();
+            lock (_lock) { ++_loopGeneration; loop = _loop; _loop = null; }
             loop?.Dispose();
         }
     }

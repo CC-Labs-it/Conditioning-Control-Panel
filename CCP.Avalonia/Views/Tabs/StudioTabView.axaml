@@ -50,7 +50,7 @@
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Focusable" Value="True"/>
             <Setter Property="Margin" Value="0,1"/>
-            <Setter Property="Height" Value="38"/>
+            <Setter Property="MinHeight" Value="38"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <!-- Null, not the RadioButton default: TierRim below paints whatever sits in
                  BorderBrush, and only BuildRack's tiered rows put a brush there (gold = Tier 1,
@@ -187,6 +187,12 @@
                                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                   Padding="2,0,14,10">
                         <feat:FlashFeatureControl x:Name="PanelFlash"/>
+                    </ScrollViewer>
+
+                    <ScrollViewer x:Name="HostWallpaper" IsVisible="False"
+                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  Padding="2,0,14,10">
+                        <studio:WallpaperFeatureControl x:Name="PanelWallpaper"/>
                     </ScrollViewer>
 
                     <ScrollViewer x:Name="HostVisuals" IsVisible="False"

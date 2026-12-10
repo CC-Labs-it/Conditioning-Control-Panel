@@ -39,16 +39,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     /// (its spiral geometry, spin, breath and marquee), the waiting room's ambience, the embed
     /// slab, the help chip and the 32px inset that keeps it alive over a browser.</para>
     ///
-    /// <para><b>What is stubbed, and why each one is a stub:</b></para>
+    /// <para><b>Where each WPF input comes from on this head</b> (none is a stub any more):</para>
     /// <list type="bullet">
     ///   <item><c>SpiralRoom.StateFor</c> (Core) reads the real settings and fuse. The withhold
     ///     reads the persisted migration gates through the shared <c>SpiralRoom.SpiralWithheldFor</c>,
-    ///     but its live offer-in-hand input is still missing. Ceremony-open is retired on both heads.
+    ///     with the live offer-in-hand input from <c>AccountSeed.Sync.HasLiveMigrationOffer</c>
+    ///     (WPF DescentMigrationService.LiveOffer). Ceremony-open is retired on both heads.
     ///     The block comes from the shared DescentService.</item>
     ///   <item>The rig-only first-light reveal hands off on block arrival or its independent 12 s deadline.</item>
-    ///   <item><c>SpiralEmbedView</c> now carries the Core ready/state protocol over WebHost;
-    ///     native process-loss reporting and a pre-document carrier remain
-    ///     unavailable on this seam.</item>
+    ///   <item><c>SpiralEmbedView</c> carries the Core ready/state protocol over WebHost, reports a lost
+    ///     browser process (<c>WebHost.BrowserProcessFailed</c>) and installs the page carrier at
+    ///     document start (<c>WebHost.InjectCarrier</c>, with the after-navigation fallback).</item>
     ///   <item>Room SFX and the Windows motion cap are ported. <c>HelpPopover</c> is real on
     ///     this head and carries the shared Core topic.</item>
     /// </list>

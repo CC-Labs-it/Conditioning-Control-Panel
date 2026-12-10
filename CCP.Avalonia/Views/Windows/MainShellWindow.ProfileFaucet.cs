@@ -105,11 +105,11 @@ public partial class MainShellWindow
         Place("ProfileVatTickMax", VatGlassCanvas.VatTickMark.Max);
         void Place(string name, VatGlassCanvas.VatTickMark mark)
         {
-            if (FaucetControl<IconGlyph>(name) is not { } glyph) return;
+            if (FaucetControl<Path>(name) is not { } glyph) return;
             double? y = glass.TickCenterY(mark);
             glyph.IsVisible = y != null && innerX > 0;
             if (glyph.IsVisible)
-                glyph.Margin = new Thickness(Math.Round(innerX - 3 - glyph.Size), Math.Round(y!.Value - glyph.Size / 2), 0, 0);
+                glyph.Margin = new Thickness(Math.Round(innerX - 3 - glyph.Width), Math.Round(y!.Value - glyph.Height / 2), 0, 0);
         }
     }
     private void UpdateFaucetPresentation() // WPF MainWindow.ProfileFaucet.cs:296-361. Existing localized copy, still waiting badge.

@@ -114,6 +114,57 @@ public sealed class OnDemandOverlayStageTests
         }
     });
 
+    // WPF AchievementService:226-238: the tint earns minutes from show to hide, on the shared stage or its own window.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PinkFilter_minutes_run_exactly_while_the_tint_is_shown(bool unified) => AvaloniaTestDispatcher.Run(() =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var dir = Directory.CreateTempSubdirectory("ccp-pink-minutes-");
+        var provider = CoreSettings.ServiceProvider;
+        var settings = new SettingsService(Path.Combine(dir.FullName, "settings.json"));
+        CoreSettings.ServiceProvider = () => settings;
+        var s = settings.Current;
+        var saved = (SharedOverlayHost.Configure, ScreenList.QueryOverride, CoreSession.IsEngineRunningProvider, PinkFilterOverlay.SkipPlatformChecksForTests);
+        var host = new Window();
+        try
+        {
+            SharedOverlayHost.Configure = (_, _) => true;
+            ScreenList.QueryOverride = _ => new[] { MakeScreen(0, 0, 800, 600, true) };
+            CoreSession.IsEngineRunningProvider = () => true;
+            PinkFilterOverlay.SkipPlatformChecksForTests = true;
+            host.Show();
+            PinkFilterOverlay.CloseAll();
+            (s.UnifiedOverlayHost, s.PinkFilterEnabled, s.GentleVisuals) = (unified, true, true);
+
+            PinkFilterOverlay.Refresh(host);
+            Assert.Equal(unified ? (1, 0) : (0, 1), (PinkFilterOverlay.HostedShown.Count, PinkFilterOverlay.Shown.Count));
+            Assert.True(PinkFilterOverlay.QuestMinutes.TickRunning);
+
+            s.PinkFilterEnabled = false;
+            PinkFilterOverlay.Refresh(host);   // gentle fade-out: still painting, no longer earning
+            Assert.Equal(unified ? 1 : 0, PinkFilterOverlay.HostedShown.Count);
+            Assert.False(PinkFilterOverlay.QuestMinutes.TickRunning);
+
+            s.PinkFilterEnabled = true;
+            PinkFilterOverlay.Refresh(host);   // shown again mid-fade
+            Assert.True(PinkFilterOverlay.QuestMinutes.TickRunning);
+
+            PinkFilterOverlay.CloseAll();
+            Assert.False(PinkFilterOverlay.QuestMinutes.TickRunning);
+        }
+        finally
+        {
+            PinkFilterOverlay.CloseAll();
+            host.Close();
+            (SharedOverlayHost.Configure, ScreenList.QueryOverride, CoreSession.IsEngineRunningProvider, PinkFilterOverlay.SkipPlatformChecksForTests) = saved;
+            CoreSettings.ServiceProvider = provider;
+            settings.TrySaveImmediate(suppressCloudBackup: true);
+            dir.Delete(true);
+        }
+    });
+
     [Fact]
     public void Subliminal_releases_its_stage_lease_when_card_finishes_even_while_service_runs() => AvaloniaTestDispatcher.Run(() =>
     {
@@ -330,7 +381,7 @@ public sealed class OnDemandOverlayStageTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Chaos_bubbles_use_the_stage_only_when_pinned_or_on_Windows(bool pin) => AvaloniaTestDispatcher.Run(() =>
+    public void Chaos_bubbles_keep_their_own_window_off_the_stage(bool pin) => AvaloniaTestDispatcher.Run(() =>
     {
         SubliminalSilentHintTests.EnsureAvalonia();
         var provider = CoreSettings.ServiceProvider;
@@ -353,17 +404,16 @@ public sealed class OnDemandOverlayStageTests
             Assert.True(ChaosRunHost.IsActive);
             BubbleOverlay.BeginChaos(host, _ => { });
             var w = Assert.Single(BubbleOverlay.OpenWindows);
-            var hosted = pin || OperatingSystem.IsWindows();
-            Assert.Equal(hosted, w.HostedOnDemand);
-            Assert.Equal(!hosted, w.IsVisible);   // the classic input window is shown at Start
+            // WPF ChaosBubbleHostOverlay: a run's bubbles have their own window, lifted over a video while the compositor
+            // host (tint, spiral) stays under it, pinned or not (lane h7, handoff-1209/linux-parity/h7-stage-order.md).
+            Assert.False(w.HostedOnDemand);
+            Assert.True(w.IsVisible);
             BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { Screen = 0, X = 100, Y = 100, Size = 40, Clickable = true, Spec = new EffectBubbleSpec() });
             w.Sync();
             Assert.True(w.InputRectCount > 0);
-            // Pin off: drawing may ride the stage (pre-PR TryHost), but the stage stays click-through.
-            var stage = Assert.Single(stages);
-            Assert.Same(stage, w.StageWindow);
-            Assert.Equal(hosted, stage.IsHitTestVisible);
-            Assert.Equal(!hosted, w.IsVisible);
+            Assert.Null(w.StageWindow);
+            Assert.Empty(stages);
+            Assert.True(w.IsVisible);
         }
         finally
         {
@@ -376,10 +426,10 @@ public sealed class OnDemandOverlayStageTests
         }
     });
 
-    // A stage born in a Free Desktop run on X11 stays WM-managed (SharedOverlayHost.Place) while another lease keeps it.
-    // Bubbles after the run must not take input on it (WPF ChaosBubbleHostOverlay.cs:230 never activates).
+    // Legacy solid mode only: a stage born in a Free Desktop run on X11 is WM-managed (SharedOverlayHost.Place). The unified
+    // stage is WPF's compositor host, which ChaosWindowZ never demotes, so it is born topmost and serves bubbles after the run.
     [Fact]
-    public void A_stage_born_in_a_Free_Desktop_run_never_takes_bubble_input_after_the_run() => AvaloniaTestDispatcher.Run(() =>
+    public void A_unified_stage_born_in_a_Free_Desktop_run_stays_topmost_and_takes_bubble_input_after_the_run() => AvaloniaTestDispatcher.Run(() =>
     {
         SubliminalSilentHintTests.EnsureAvalonia();
         var provider = CoreSettings.ServiceProvider;
@@ -414,7 +464,10 @@ public sealed class OnDemandOverlayStageTests
             BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { Screen = 0, X = 100, Y = 100, Size = 40, Clickable = true, Spec = new EffectBubbleSpec() });
             w.Sync();
             Assert.True(w.InputRectCount > 0);
-            var hosted = OperatingSystem.IsWindows();   // Windows stages are always override-redirect and NOACTIVATE
+            // Under the unified host the stage is WPF's compositor host, born topmost even in a Free Desktop run, so ambient
+            // bubbles after the run ride it on every system.
+            Assert.True(stage.Topmost);
+            var hosted = true;
             Assert.Equal(hosted, w.HostedOnDemand);
             Assert.Equal(!hosted, w.IsVisible);
             Assert.Equal(hosted, stage.IsHitTestVisible);
@@ -474,14 +527,14 @@ public sealed class OnDemandOverlayStageTests
             var w = Assert.Single(BubbleOverlay.OpenWindows);
             BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { Screen = 0, X = 100, Y = 100, Size = 40, Clickable = true, Spec = new EffectBubbleSpec() });
             w.Sync();
-            Assert.NotNull(w.StageWindow);
+            Assert.Null(w.StageWindow);   // the run's bubbles keep their own window (WPF ChaosBubbleHostOverlay)
 
             video.Show();
             SharedOverlayHost.LiveVideos = () => new[] { video };
             spawning.SetValue(null, true);
             raised.Clear();
             ChaosRunHost.RaiseGameLayerAboveVideo();
-            Assert.Contains(w.StageWindow!, raised);
+            Assert.Contains(w, raised);
             foreach (var tint in PinkFilterOverlay.Shown) Assert.DoesNotContain(tint, raised);
             foreach (var h in PinkFilterOverlay.HostedShown) Assert.DoesNotContain(TopLevel.GetTopLevel(h.Lease.Canvas) as Window, raised);
             Assert.True(PinkFilterOverlay.IsShowing);
@@ -560,17 +613,18 @@ public sealed class OnDemandOverlayStageTests
             var w = Assert.Single(BubbleOverlay.OpenWindows);
             BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { Screen = 0, X = 100, Y = 100, Size = 40, Clickable = true, Spec = new EffectBubbleSpec() });
             w.Sync();
-            Assert.NotNull(w.StageWindow);
+            Assert.Null(w.StageWindow);   // the run's bubbles keep their own window (WPF ChaosBubbleHostOverlay)
 
             video.Show();
             SharedOverlayHost.LiveVideos = () => new[] { video };
             spawning.SetValue(null, true);
             raised.Clear();
             ChaosRunHost.RaiseGameLayerAboveVideo();
-            Assert.Contains(w.StageWindow!, raised);
+            Assert.Contains(w, raised);
             foreach (var pool in SpiralOverlay.HostedPools) Assert.DoesNotContain(TopLevel.GetTopLevel(pool) as Window, raised);
             foreach (var spiral in SpiralOverlay.Shown) Assert.DoesNotContain(spiral, raised);
-            Assert.Contains(SpiralOverlay.Shown, x => x.Pool != null);   // the Whirlpool is still up, on the spiral's own window
+            Assert.Single(SpiralOverlay.HostedPools);   // the Whirlpool stays on the stage, under the video, as WPF's SpiralLayer
+            Assert.Empty(SpiralOverlay.Shown);
 
             spawning.SetValue(null, oldSpawning);
             ChaosRunHost.ForceShutdown();
@@ -701,6 +755,146 @@ public sealed class OnDemandOverlayStageTests
             host.Close();
             (SharedOverlayHost.Configure, ScreenList.QueryOverride, BubbleOverlay.SkipPlatformChecksForTests, CoreAudio.PlayOneShotProvider) = saved;
             CoreSettings.ServiceProvider = provider;
+        }
+    });
+
+    [Fact]
+    public void BubbleOverlay_refuses_to_show_fallback_window_when_stage_and_click_through_are_refused() => AvaloniaTestDispatcher.Run(() =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var dir = Directory.CreateTempSubdirectory("ccp-bubble-refusal-");
+        var provider = CoreSettings.ServiceProvider;
+        var settings = new SettingsService(Path.Combine(dir.FullName, "settings.json"));
+        CoreSettings.ServiceProvider = () => settings;
+        var s = settings.Current;
+        var saved = (SharedOverlayHost.Configure, ScreenList.QueryOverride, BubbleOverlay.SkipPlatformChecksForTests,
+            BubbleOverlay.ConfigureWindowForTests, CoreAudio.PlayOneShotProvider);
+        var sc = MakeScreen(0, 0, 800, 600, true);
+        var host = new Window();
+        var standalone = new BubbleOverlayWindow(0, sc.Bounds, 1) { HostedOnDemand = true };
+        try
+        {
+            ScreenList.QueryOverride = _ => new[] { sc };
+            CoreAudio.PlayOneShotProvider = (_, _, _, _, _) => { };
+            (s.UnifiedOverlayHost, s.DualMonitorEnabled, s.ChaosPinOnTop) = (true, false, true);
+            host.Show();
+
+            // 1. Direct fallback in Sync: stage refused and real headless platform refuses SetInputRects/SetOverrideRedirect.
+            BubbleOverlay.Field.Bubbles.Clear();
+            BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { Screen = 0, X = 100, Y = 100, Size = 40, Clickable = true });
+            SharedOverlayHost.Configure = (_, _) => false;
+            BubbleOverlay.SkipPlatformChecksForTests = false;
+            BubbleOverlay.ConfigureWindowForTests = null;
+            Assert.False(standalone.Sync());
+            Assert.False(standalone.IsVisible);
+
+            // 2. Start path: even with UnifiedOverlayHost on, platform click-through refusal stops Start cleanly.
+            BubbleOverlay.Field.Bubbles.Clear();
+            BubbleOverlay.SkipPlatformChecksForTests = true;
+            BubbleOverlay.ConfigureWindowForTests = (_, _, _, _, _) => false;
+            SharedOverlayHost.Configure = (_, _) => false;
+            BubbleOverlay.Start(host);
+            Assert.False(BubbleOverlay.IsRunning);
+            Assert.Equal(0, BubbleOverlay.WindowCount);
+
+            // 3. Mid-run fallback: started on-demand, then both the stage and classic click-through are refused.
+            BubbleOverlay.ConfigureWindowForTests = (_, _, _, _, _) => true;
+            SharedOverlayHost.Configure = (w, b) => { w.Width = b.Width; w.Height = b.Height; return true; };
+            BubbleOverlay.BeginChaos(host, _ => { });
+            var open = Assert.Single(BubbleOverlay.OpenWindows);
+            Assert.True(open.HostedOnDemand);
+            Assert.False(open.IsVisible);
+
+            SharedOverlayHost.Configure = (_, _) => false;
+            BubbleOverlay.SkipPlatformChecksForTests = false;
+            BubbleOverlay.ConfigureWindowForTests = null;
+            var (sa, sb) = ChaosBubbleVariants.BuildBoundPair(1);
+            BubbleOverlay.SpawnBoundPair(sa, sb);
+            BubbleOverlay.TriggerPlayerRipple(new Point(-5000, -5000), 10, 500);
+            var hoveredLive = new AmbientBubble { Screen = 0, X = 100, Y = 100, Size = 40, Clickable = true, Spec = new EffectBubbleSpec { IsLive = true } };
+            BubbleOverlay.Field.Bubbles.Add(hoveredLive);
+            BubbleOverlay.SetHover(0, 120, 120);
+            BubbleOverlay.PointerHold(true, 120, 120);
+            Assert.Equal(1, BubbleOverlay.BoundPairCount);
+            Assert.Equal(1, BubbleOverlay.PlayerRippleCount);
+            Assert.True(BubbleOverlay.Field.Held);
+            Assert.True(BubbleOverlay.CursorOnLive);
+
+            BubbleOverlay.OnFrame(TimeSpan.FromSeconds(1));
+            Assert.False(open.IsVisible);
+            Assert.Equal(0, BubbleOverlay.WindowCount);
+            Assert.True(BubbleOverlay.IsChaosActive);
+            Assert.Equal(0, BubbleOverlay.BoundPairCount);
+            Assert.Equal(0, BubbleOverlay.PlayerRippleCount);
+            Assert.False(BubbleOverlay.Field.Held);
+            Assert.True(double.IsPositiveInfinity(BubbleOverlay.Field.CursorX));
+            Assert.True(double.IsPositiveInfinity(BubbleOverlay.Field.CursorY));
+            BubbleOverlay.Field.Bubbles.Add(hoveredLive);
+            Assert.False(BubbleOverlay.CursorOnLive);
+        }
+        finally
+        {
+            BubbleOverlay.EndChaos();
+            BubbleOverlay.Stop();
+            BubbleOverlay.Field.Bubbles.Clear();
+            standalone.Close();
+            host.Close();
+            (SharedOverlayHost.Configure, ScreenList.QueryOverride, BubbleOverlay.SkipPlatformChecksForTests,
+                BubbleOverlay.ConfigureWindowForTests, CoreAudio.PlayOneShotProvider) = saved;
+            CoreSettings.ServiceProvider = provider;
+            settings.TrySaveImmediate(suppressCloudBackup: true);
+            dir.Delete(true);
+        }
+    });
+
+    [Fact]
+    public void PinkFilterOverlay_RefreshForChaosRun_swallows_refresh_exception_during_chaos_cleanup() => AvaloniaTestDispatcher.Run(() =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var dir = Directory.CreateTempSubdirectory("ccp-pink-chaos-cleanup-");
+        var provider = CoreSettings.ServiceProvider;
+        var settings = new SettingsService(Path.Combine(dir.FullName, "settings.json"));
+        CoreSettings.ServiceProvider = () => settings;
+        var s = settings.Current;
+        var saved = (SharedOverlayHost.Configure, ScreenList.QueryOverride, CoreSession.IsEngineRunningProvider,
+            PinkFilterOverlay.SkipPlatformChecksForTests);
+        var host = new Window();
+        try
+        {
+            var sc = MakeScreen(0, 0, 800, 600, true);
+            ScreenList.QueryOverride = _ => new[] { sc };
+            SharedOverlayHost.Configure = (w, b) => { w.Width = b.Width; w.Height = b.Height; return true; };
+            CoreSession.IsEngineRunningProvider = () => true;
+            PinkFilterOverlay.SkipPlatformChecksForTests = true;
+            (s.UnifiedOverlayHost, s.PinkFilterEnabled, s.GentleVisuals) = (true, true, false);
+            host.Show();
+
+            PinkFilterOverlay.Refresh(host);
+            Assert.True(PinkFilterOverlay.IsShowing);
+
+            ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false });
+            ChaosRunHost.Overlay!.FinishCountdown();
+            ChaosRunHost.StopTimerForTests();
+            Assert.True(ChaosRunHost.IsActive);
+            Assert.True(ChaosRunHost.IsDescending);
+
+            ScreenList.QueryOverride = _ => throw new InvalidOperationException("screen query failed");
+            var ex = Record.Exception(() => ChaosRunHost.ForceShutdown());
+            Assert.Null(ex);
+            Assert.False(ChaosRunHost.IsActive);
+            Assert.False(ChaosRunHost.IsDescending);
+        }
+        finally
+        {
+            ScreenList.QueryOverride = saved.QueryOverride;
+            ChaosRunHost.ForceShutdown();
+            PinkFilterOverlay.CloseAll();
+            host.Close();
+            (SharedOverlayHost.Configure, ScreenList.QueryOverride, CoreSession.IsEngineRunningProvider,
+                PinkFilterOverlay.SkipPlatformChecksForTests) = saved;
+            CoreSettings.ServiceProvider = provider;
+            settings.TrySaveImmediate(suppressCloudBackup: true);
+            dir.Delete(true);
         }
     });
 

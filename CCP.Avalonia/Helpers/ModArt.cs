@@ -51,6 +51,8 @@ namespace ConditioningControlPanel.Avalonia.Helpers
     /// </summary>
     internal static class ModArt
     {
+        static ModArt() => Platform.MemoryTrim.Trimming += compact => { if (compact) ClearTransientCaches(); };
+
         /// <summary>
         /// The mod's override, else this head's shipped copy, else null.
         /// </summary>
@@ -59,10 +61,10 @@ namespace ConditioningControlPanel.Avalonia.Helpers
         /// "features/flash.png", "achievements/lv_10.png". Traversal (a ".." segment or a rooted
         /// path) is rejected before resolution.
         /// </param>
-        internal static Bitmap? TryLoad(string? resourceName, int? decodeWidth = null) =>
-            TryLoad(resourceName, out _, decodeWidth);
+        internal static Bitmap? TryLoad(string? resourceName, int? decodeWidth = null, bool downscaleOnly = false) =>
+            TryLoad(resourceName, out _, decodeWidth, downscaleOnly);
 
-        internal static Bitmap? TryLoad(string? resourceName, out bool modApplied, int? decodeWidth = null)
+        internal static Bitmap? TryLoad(string? resourceName, out bool modApplied, int? decodeWidth = null, bool downscaleOnly = false)
         {
             modApplied = false;
             if (string.IsNullOrWhiteSpace(resourceName)) return null;
@@ -72,19 +74,21 @@ namespace ConditioningControlPanel.Avalonia.Helpers
 
             var overridePath = CoreModArt.OverridePath(resourceName);
             // A launch's first loads come decoded off the UI thread when the last launch listed them (StartupArt).
-            if (StartupArt.Take(new("o", resourceName, decodeWidth), overridePath, out var warm))
+            // Skip warm pre-upscales when a caller asks for downscale-only protection on overrides.
+            if ((!downscaleOnly || overridePath == null)
+                && StartupArt.Take(new("o", resourceName, decodeWidth), overridePath, out var warm))
             {
                 // The warm decode ran Load with this same override path (Play framing reads modApplied).
                 modApplied = warm != null && overridePath != null && File.Exists(overridePath);
                 return warm;
             }
-            return Load(resourceName, overridePath, decodeWidth, out modApplied);
+            return Load(resourceName, overridePath, decodeWidth, out modApplied, downscaleOnly);
         }
 
-        private static Bitmap? Load(string resourceName, string? overridePath, int? decodeWidth) =>
-            Load(resourceName, overridePath, decodeWidth, out _);
+        private static Bitmap? Load(string resourceName, string? overridePath, int? decodeWidth, bool downscaleOnly = false) =>
+            Load(resourceName, overridePath, decodeWidth, out _, downscaleOnly);
 
-        private static Bitmap? Load(string resourceName, string? overridePath, int? decodeWidth, out bool modApplied)
+        private static Bitmap? Load(string resourceName, string? overridePath, int? decodeWidth, out bool modApplied, bool downscaleOnly = false)
         {
             modApplied = false;
             if (overridePath != null)
@@ -94,7 +98,7 @@ namespace ConditioningControlPanel.Avalonia.Helpers
                     if (File.Exists(overridePath))
                     {
                         using var file = File.OpenRead(overridePath);
-                        var bitmap = Decode(file, decodeWidth);
+                        var bitmap = Decode(file, decodeWidth, downscaleOnly);
                         modApplied = true;
                         return bitmap;
                     }
@@ -110,10 +114,10 @@ namespace ConditioningControlPanel.Avalonia.Helpers
                 && !string.IsNullOrEmpty(modId) && !modId.Contains("..")
                 && !modId.Contains('/') && !modId.Contains('\\') && !Path.IsPathRooted(modId))
             {
-                var twin = LoadBuiltIn("nav/mods/" + modId + "/" + resourceName.Substring(4), decodeWidth);
+                var twin = LoadBuiltIn("nav/mods/" + modId + "/" + resourceName.Substring(4), decodeWidth, downscaleOnly);
                 if (twin != null) return twin;
             }
-            return LoadBuiltIn(resourceName, decodeWidth);
+            return LoadBuiltIn(resourceName, decodeWidth, downscaleOnly);
         }
 
         /// <summary>The StartupArt prewarm's decode: exactly what <see cref="TryLoad"/> / <see cref="TryLoadBuiltIn"/>
@@ -132,14 +136,12 @@ namespace ConditioningControlPanel.Avalonia.Helpers
             return LoadBuiltIn(resourceName, decodeWidth);
         }
 
-        private static Bitmap? LoadBuiltIn(string resourceName, int? decodeWidth)
+        private static Bitmap? LoadBuiltIn(string resourceName, int? decodeWidth, bool downscaleOnly = false)
         {
             try
             {
-                var uri = new Uri($"avares://CCP.Avalonia/Resources/{resourceName}");
-                if (!AssetLoader.Exists(uri)) return null;
-                using var stream = AssetLoader.Open(uri);
-                return Decode(stream, decodeWidth);
+                using var stream = ShippedAsset.TryOpen(resourceName);
+                return stream == null ? null : Decode(stream, decodeWidth, downscaleOnly);
             }
             catch (Exception ex)
             {
@@ -190,7 +192,7 @@ namespace ConditioningControlPanel.Avalonia.Helpers
             {
                 if (!BannerCache.TryGetValue((option.Id, decodeWidth), out art))
                 {
-                    try { using var stream = AssetLoader.Open(new Uri($"avares://CCP.Avalonia/{option.PackPath}")); art = Decode(stream, decodeWidth); }
+                    try { using var stream = ShippedAsset.TryOpen(option.PackPath); if (stream != null) art = Decode(stream, decodeWidth); }
                     catch (Exception ex) { Log.Debug("CosmeticsCatalog: banner {Id} failed to load: {E}", option.Id, ex.Message); }
                     BannerCache[(option.Id, decodeWidth)] = art;
                 }
@@ -222,10 +224,31 @@ namespace ConditioningControlPanel.Avalonia.Helpers
         private static string ShopPath(ConditioningControlPanel.Services.ShopProfileItem item) =>
             Path.Combine(AppContext.BaseDirectory, "Resources", "cosmetics", item.File.Replace('/', Path.DirectorySeparatorChar));
 
-        internal static Bitmap? ShopFrame(string? id)
+        /// <summary>WPF CosmeticsCatalog.GetFrameImage: the art for a Prize Counter frame id, or null (unknown, missing, or
+        /// none worn). A drawn frame (Core ProfileFrames) comes back as its still picture for a canvas about
+        /// <paramref name="canvasPx"/> pixels wide (small rows get the simpler drawing); anything else is its shop PNG.
+        /// A surface where WPF's frame lives (profile card, customize picker, Year One card) calls <see cref="WearFrame"/>.</summary>
+        internal static IImage? ShopFrame(string? id, double canvasPx = 133)
         {
             var item = ConditioningControlPanel.Services.ShopCosmeticsRegistry.Find(id);
             if (item is not { IsFrame: true }) return null;
+            return ProfileFrameArt.Still(item.Id, canvasPx) ?? ShopFramePng(item);
+        }
+
+        /// <summary>WPF AdornedAvatar.ApplyFrame (:217-233): a drawn frame lives on <paramref name="host"/> (ProfileFrameArt:
+        /// the shared beat, only while showing); anything else is its PNG. False when nothing shows.</summary>
+        internal static bool WearFrame(Image host, string? id, double canvasPx)
+        {
+            var known = ConditioningControlPanel.Services.ShopCosmeticsRegistry.Find(id) is { IsFrame: true };
+            if (known && ProfileFrameArt.Attach(host, id, double.IsFinite(canvasPx) && canvasPx > 0 ? canvasPx : 133)) return true;
+            ProfileFrameArt.Detach(host);
+            host.Source = ShopFrame(id, canvasPx);
+            return host.Source != null;
+        }
+
+        private static Bitmap? ShopFramePng(ConditioningControlPanel.Services.ShopProfileItem item)
+        {
+            var id = item.Id;
             lock (WardrobeCache)
             {
                 var key = "frame:" + id;
@@ -243,6 +266,13 @@ namespace ConditioningControlPanel.Avalonia.Helpers
         internal static void ClearModCache()
         {
             lock (FirstOfCache) FirstOfCache.Clear();
+        }
+
+        internal static void ClearTransientCaches()
+        {
+            lock (FirstOfCache) FirstOfCache.Clear();
+            lock (WardrobeCache) WardrobeCache.Clear();
+            lock (BannerCache) BannerCache.Clear();
         }
 
         /// <summary>
@@ -274,8 +304,21 @@ namespace ConditioningControlPanel.Avalonia.Helpers
         /// resize but visibly aliased (achievement icons at 128), so not that.</summary>
         internal const BitmapInterpolationMode DecodeQuality = BitmapInterpolationMode.MediumQuality;
 
-        private static Bitmap Decode(Stream stream, int? width)
-            => width is int w ? Bitmap.DecodeToWidth(stream, w, DecodeQuality) : new Bitmap(stream);
+        private static Bitmap Decode(Stream stream, int? width, bool downscaleOnly = false)
+        {
+            if (width is not int w) return new Bitmap(stream);
+            if (downscaleOnly && stream.CanSeek)
+            {
+                var start = stream.Position;
+                bool fitsWithinWidth;
+                using (var managed = new SkiaSharp.SKManagedStream(stream, false))
+                using (var codec = SkiaSharp.SKCodec.Create(managed))
+                    fitsWithinWidth = codec != null && codec.Info.Width > 0 && codec.Info.Width <= w;
+                stream.Position = start;
+                if (fitsWithinWidth) return new Bitmap(stream);
+            }
+            return Bitmap.DecodeToWidth(stream, w, DecodeQuality);
+        }
 
         /// <summary>
         /// A feature card's hero strip and side plate, painted from one feature PNG the way the WPF

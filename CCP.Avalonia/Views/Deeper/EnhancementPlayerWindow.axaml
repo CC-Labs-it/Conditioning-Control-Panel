@@ -33,6 +33,12 @@
         DragDrop.AllowDrop="True">
 
     <Window.Resources>
+      <ResourceDictionary>
+        <!-- WPF EnhancementPlayerWindow.xaml:62-130: the dark accent-tinted ScrollBar re-skin, the same
+             chrome as the editor's, shared in DeeperScrollBarTheme.axaml. -->
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceInclude Source="avares://CCP.Avalonia/Views/Deeper/DeeperScrollBarTheme.axaml"/>
+        </ResourceDictionary.MergedDictionaries>
         <!-- Filter pill — single-select toggle for the event log filter strip.
              ponytail: local copy of ConditioningControlPanel/Views/Deeper/EnhancementPlayerWindow.xaml:EventFilterPill,
              hoist when a second view needs it. A ControlTheme replaces the theme wholesale, so the
@@ -72,16 +78,12 @@
                 <Setter Property="Opacity" Value="0.85"/>
             </Style>
         </ControlTheme>
+      </ResourceDictionary>
     </Window.Resources>
 
     <Window.Styles>
         <!-- Shared WPF rounded themes. Setting Theme preserves each control's local theme/template. -->
         <Style Selector="Button"><Setter Property="Theme" Value="{StaticResource DeeperRoundButton}"/></Style>
-        <!-- ponytail: the WPF DeeperScrollBarRepeat/Thumb/ScrollBar re-skin is dropped; Avalonia's
-             Fluent scrollbar is already a thin dark overlay bar rather than WPF's white Windows
-             chrome, which is the whole reason that style existed. Port it if the accent tint is
-             actually missed. -->
-
         <!-- HeaderText / DimText from Window.Resources. TextBlock is not templated, so these are
              safe as property-only. -->
         <Style Selector="TextBlock.headerText">
@@ -101,7 +103,7 @@
              Status pill states: Live (playing) / Loaded (paused) / Empty (nothing)
              ===================================================================== -->
         <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,10">
-            <fx:IconGlyph DockPanel.Dock="Left" Kind="Water" Size="20"
+            <fx:IconGlyph DockPanel.Dock="Left" Kind="Water" Size="24"
                           Foreground="{DynamicResource DeeperAccentBrush}"
                           VerticalAlignment="Center" Margin="0,0,8,0"/>
             <TextBlock DockPanel.Dock="Left" Text="{loc:Str deeper_player_title}"
@@ -144,7 +146,7 @@
                         Width="36" Height="36" CornerRadius="6"
                         Background="{DynamicResource DeeperHubAudioBadgeBgBrush}"
                         Margin="0,0,10,0">
-                    <fx:IconGlyph x:Name="MediaTypeIcon" Kind="MusicNote2" Size="18"
+                    <fx:IconGlyph x:Name="MediaTypeIcon" Kind="MusicNote2" Size="20"
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
 
@@ -173,7 +175,7 @@
                     <StackPanel x:Name="BrowserZoomCluster" Orientation="Horizontal"
                                 VerticalAlignment="Center" Margin="0,0,8,0"
                                 IsVisible="False">
-                        <fx:IconGlyph Kind="Search" Size="12"
+                        <fx:IconGlyph Kind="Search" Size="13"
                                       VerticalAlignment="Center" Margin="0,0,4,0"/>
                         <Button x:Name="BtnZoomOut"
                                 ToolTip.Tip="{loc:Str deeper_zoom_out_tt}"
@@ -216,7 +218,7 @@
                     </Button>
                     <!-- Popover with the four file-loading actions plus the audio path picker.
                          PlacementTarget is assigned in the constructor. -->
-                    <Popup x:Name="ChangePopup"
+                    <fx:FadePopup x:Name="ChangePopup" fx:PopupOpenFx.Animation="Fade"
                            Placement="Bottom" IsLightDismissEnabled="True">
                         <Border Background="{DynamicResource PanelBgBrush}"
                                 BorderBrush="{DynamicResource DeeperAccentTransparent40Brush}"
@@ -249,7 +251,7 @@
                                         Foreground="{DynamicResource TextLightBrush}"
                                         BorderThickness="0">
                                     <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <fx:IconGlyph Kind="Document" Size="12" VerticalAlignment="Center"/>
+                                        <fx:IconGlyph Kind="Document" Size="11" VerticalAlignment="Center"/>
                                         <TextBlock Text="{loc:Str deeper_player_pick_enh}"/>
                                     </StackPanel>
                                 </Button>
@@ -261,7 +263,7 @@
                                         Foreground="{DynamicResource TextLightBrush}"
                                         BorderThickness="0">
                                     <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <fx:IconGlyph Kind="Globe" Size="12" VerticalAlignment="Center"/>
+                                        <fx:IconGlyph Kind="Globe" Size="11" VerticalAlignment="Center"/>
                                         <TextBlock Text="{loc:Str deeper_player_load_url}"/>
                                     </StackPanel>
                                 </Button>
@@ -274,7 +276,7 @@
                                         BorderThickness="0"
                                         IsVisible="False">
                                     <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <fx:IconGlyph Kind="Sparkle" Size="12" VerticalAlignment="Center"/>
+                                        <fx:IconGlyph Kind="Sparkle" Size="11" VerticalAlignment="Center"/>
                                         <TextBlock Text="{loc:Str deeper_player_create_new_btn}"/>
                                     </StackPanel>
                                 </Button>
@@ -287,13 +289,13 @@
                                         BorderThickness="0"
                                         IsVisible="False">
                                     <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <fx:IconGlyph Kind="Dismiss" Size="12" VerticalAlignment="Center"/>
+                                        <fx:IconGlyph Kind="Dismiss" Size="11" VerticalAlignment="Center"/>
                                         <TextBlock Text="{loc:Str deeper_player_unload}"/>
                                     </StackPanel>
                                 </Button>
                             </StackPanel>
                         </Border>
-                    </Popup>
+                    </fx:FadePopup>
                 </StackPanel>
             </Grid>
         </Border>
@@ -304,24 +306,74 @@
              inside a region.
              ===================================================================== -->
         <Grid Grid.Row="2" Margin="0,0,0,10" RowDefinitions="Auto,Auto,*">
-            <Border x:Name="WebcamBanner" Grid.Row="0" Margin="0,0,0,6" Background="{DynamicResource DarkerBgBrush}" Padding="10" IsVisible="False">
-                <DockPanel>
-                    <Button DockPanel.Dock="Right" Content="{loc:Str btn_close}" Click="WebcamDismiss_Click"/>
-                    <Button x:Name="WebcamEnable" DockPanel.Dock="Right" Content="{loc:Str deeper_player_webcam_banner_enable}" Click="WebcamEnable_Click"/>
-                    <TextBlock x:Name="WebcamBannerText" TextWrapping="Wrap" VerticalAlignment="Center"/>
+            <!-- WPF EnhancementPlayerWindow.xaml:411-433: the inline webcam offer, a tinted accent card. -->
+            <Border x:Name="WebcamBanner" Grid.Row="0" IsVisible="False"
+                    Margin="0,0,0,6" Padding="10,6" CornerRadius="6"
+                    Background="{DynamicResource DeeperAccentTransparent20Brush}"
+                    BorderBrush="{DynamicResource DeeperAccentTransparent40Brush}" BorderThickness="1">
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Right" Click="WebcamDismiss_Click"
+                            Width="22" Height="22" Padding="0" Margin="6,0,0,0"
+                            Background="Transparent" BorderThickness="0"
+                            Foreground="{DynamicResource TextMutedBrush}"
+                            AutomationProperties.Name="{loc:Str btn_close}">
+                        <fx:IconGlyph Kind="Dismiss" Size="10"/>
+                    </Button>
+                    <Button x:Name="WebcamEnable" DockPanel.Dock="Right" Click="WebcamEnable_Click"
+                            Padding="10,3" FontSize="11" Margin="8,0,0,0"
+                            Background="{DynamicResource DeeperAccentBrush}"
+                            Foreground="White" BorderThickness="0">
+                        <TextBlock Text="{loc:Str deeper_player_webcam_banner_enable}"/>
+                    </Button>
+                    <TextBlock x:Name="WebcamBannerText"
+                               Text="{loc:Str deeper_player_webcam_banner_text}"
+                               Foreground="{DynamicResource TextLightBrush}"
+                               FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"/>
                 </DockPanel>
             </Border>
-            <StackPanel Grid.Row="1" x:Name="HoldEscHint" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,8,4" IsVisible="False" IsHitTestVisible="False">
-                <TextBlock Text="{loc:Str deeper_player_hold_esc_hint}" Foreground="{DynamicResource DeeperAccentSoftBrush}" FontSize="10" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                <ProgressBar x:Name="HoldEscProgress" Width="70" Height="6" Minimum="0" Maximum="1" Foreground="{DynamicResource DeeperAccentBrush}" Background="{DynamicResource DeeperAccentTransparent20Brush}" BorderThickness="0" VerticalAlignment="Center"/>
-            </StackPanel>
+
+            <!-- WPF EnhancementPlayerWindow.xaml:435-466: the info strip above the media, video status on
+                 the left, the hold-Esc hint and the "Now: region" chip on the right. -->
+            <DockPanel Grid.Row="1" x:Name="MediaInfoStrip" LastChildFill="False" Margin="0,0,0,4">
+                <Border x:Name="NowRegionPanel" DockPanel.Dock="Right"
+                        Padding="8,2" CornerRadius="6"
+                        Background="{DynamicResource DeeperPlayerOverlayBgBrush}"
+                        IsVisible="False" IsHitTestVisible="False">
+                    <StackPanel Orientation="Horizontal">
+                        <Rectangle x:Name="NowRegionSwatch" Width="8" Height="8"
+                                   RadiusX="2" RadiusY="2" Margin="0,0,6,0"
+                                   VerticalAlignment="Center"
+                                   Fill="{DynamicResource DeeperAccentBrush}"/>
+                        <TextBlock x:Name="TxtNowRegion" Text=""
+                                   Foreground="White" FontSize="10" FontWeight="SemiBold"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+                <StackPanel x:Name="HoldEscHint" DockPanel.Dock="Right" Orientation="Horizontal"
+                            Margin="0,0,8,0" VerticalAlignment="Center" IsVisible="False" IsHitTestVisible="False">
+                    <TextBlock Text="{loc:Str deeper_player_hold_esc_hint}"
+                               Foreground="{DynamicResource DeeperAccentSoftBrush}"
+                               FontSize="10" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <ProgressBar x:Name="HoldEscProgress" Width="70" Height="6" Minimum="0" Maximum="1"
+                                 Foreground="{DynamicResource DeeperAccentBrush}"
+                                 Background="{DynamicResource DeeperAccentTransparent20Brush}"
+                                 BorderThickness="0" VerticalAlignment="Center"/>
+                </StackPanel>
+                <TextBlock x:Name="TxtVideoStatus" DockPanel.Dock="Left"
+                           Text="{loc:Str deeper_player_video_loading}"
+                           Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           IsVisible="False"/>
+            </DockPanel>
             <Grid Grid.Row="2">
             <!-- Audio mode -->
             <Border x:Name="AudioPane"
                     Background="{DynamicResource DeeperLaneCanvasBrush}"
                     BorderBrush="{DynamicResource DeeperAccentTransparent40Brush}" BorderThickness="1"
                     CornerRadius="4" Height="80" VerticalAlignment="Top">
-                <Canvas x:Name="WaveformCanvas" ClipToBounds="True" Background="Transparent">
+                <!-- WPF EnhancementPlayerWindow.xaml:474-475: no Background, so only the drawn waveform
+                     bars take a press (a seek); a press on the empty pane does nothing. -->
+                <Canvas x:Name="WaveformCanvas" ClipToBounds="True">
                     <Path x:Name="WaveformPath" Stroke="{DynamicResource DeeperAccentBrush}"
                           StrokeThickness="1.2" StrokeLineCap="Round"/>
                     <Line x:Name="PlayheadLine" StartPoint="0,0" EndPoint="0,0"
@@ -336,33 +388,9 @@
                     CornerRadius="4" IsVisible="False">
                 <Grid>
                     <controls:WebHost x:Name="VideoBrowser"/>
-                    <!-- Bottom-centred, not centred as in WPF: WebHost's fallback panel owns the
-                         middle of the pane on any machine with no web engine, and two centred
-                         messages on top of each other read as one broken one. -->
-                    <TextBlock x:Name="TxtVideoStatus"
-                               Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
-                               HorizontalAlignment="Center" VerticalAlignment="Bottom"
-                               Margin="0,0,0,10"
-                               IsHitTestVisible="False"/>
                 </Grid>
             </Border>
 
-            <!-- "Now: [region]" overlay — top-right of the media pane, above both panes. -->
-            <Border x:Name="NowRegionPanel"
-                    HorizontalAlignment="Right" VerticalAlignment="Top"
-                    Margin="0,8,10,0" Padding="8,3" CornerRadius="6"
-                    Background="{DynamicResource DeeperPlayerOverlayBgBrush}"
-                    IsVisible="False" IsHitTestVisible="False" ZIndex="20">
-                <StackPanel Orientation="Horizontal">
-                    <Rectangle x:Name="NowRegionSwatch" Width="8" Height="8"
-                               RadiusX="2" RadiusY="2" Margin="0,0,6,0"
-                               VerticalAlignment="Center"
-                               Fill="{DynamicResource DeeperAccentBrush}"/>
-                    <TextBlock x:Name="TxtNowRegion" Text=""
-                               Foreground="White" FontSize="10" FontWeight="SemiBold"
-                               VerticalAlignment="Center"/>
-                </StackPanel>
-            </Border>
         </Grid>
 
         </Grid>
@@ -382,7 +410,7 @@
                 <TextBlock DockPanel.Dock="Right" x:Name="TxtMiniTimelineReadout"
                            Text="0:00 / 0:00"
                            Foreground="{DynamicResource TextMutedBrush}"
-                           FontSize="10" FontFamily="{DynamicResource Font.Mono}"
+                           FontSize="10" FontFamily="Consolas, Courier New"
                            VerticalAlignment="Center"/>
             </DockPanel>
             <Border x:Name="MiniTimelineHost"
@@ -409,12 +437,19 @@
              ===================================================================== -->
         <DockPanel Grid.Row="4" LastChildFill="False" Margin="0,0,0,10">
             <Button x:Name="BtnPlayPause" DockPanel.Dock="Left" Click="WebcamPlay_Click"
-                    ToolTip.Tip="{loc:Str deeper_player_tip_play_pause}"
                     AutomationProperties.Name="{loc:Str deeper_player_tip_play_pause}"
                     Width="38" Height="32" Padding="0"
                     Background="{DynamicResource DeeperAccentBrush}"
                     Foreground="White" BorderThickness="0" FontSize="15">
-                <fx:IconGlyph x:Name="TxtPlayPauseGlyph" Kind="Play" Variant="Filled" Size="16"/>
+                <!-- WPF EnhancementPlayerWindow.xaml:559-564: the play/pause line, then the shortcuts line -->
+                <ToolTip.Tip>
+                    <TextBlock x:Name="TxtPlayPauseTip">
+                        <Run Text="{loc:Str deeper_player_tip_play_pause}"/>
+                        <LineBreak/>
+                        <Run Text="{loc:Str deeper_player_tip_shortcuts}"/>
+                    </TextBlock>
+                </ToolTip.Tip>
+                <fx:IconGlyph x:Name="TxtPlayPauseGlyph" Kind="Play" Variant="Filled" Size="15"/>
             </Button>
             <Button x:Name="BtnStop" DockPanel.Dock="Left"
                     ToolTip.Tip="{loc:Str deeper_player_tip_stop}"
@@ -424,17 +459,17 @@
                     Foreground="{DynamicResource DeeperAccentBrush}"
                     BorderBrush="{DynamicResource DeeperAccentBrush}" BorderThickness="1"
                     FontSize="13">
-                <fx:IconGlyph Kind="Stop" Variant="Filled" Size="14"/>
+                <fx:IconGlyph Kind="Stop" Variant="Filled" Size="13"/>
             </Button>
             <TextBlock x:Name="TxtCurrent" DockPanel.Dock="Left"
                        Text="0:00" Foreground="{DynamicResource TextLightBrush}"
-                       FontSize="12" FontFamily="{DynamicResource Font.Mono}"
+                       FontSize="12" FontFamily="Consolas, Courier New"
                        VerticalAlignment="Center" Margin="14,0,4,0"/>
             <TextBlock DockPanel.Dock="Left" Text="/" Foreground="{DynamicResource TextDimBrush}"
                        FontSize="12" VerticalAlignment="Center"/>
             <TextBlock x:Name="TxtTotal" DockPanel.Dock="Left"
                        Text="0:00" Foreground="{DynamicResource TextMutedBrush}"
-                       FontSize="12" FontFamily="{DynamicResource Font.Mono}"
+                       FontSize="12" FontFamily="Consolas, Courier New"
                        VerticalAlignment="Center" Margin="4,0,0,0"/>
 
             <!-- Secondary cluster (right side). DockPanel.Dock=Right reverses visual order — the
@@ -442,7 +477,7 @@
             <StackPanel x:Name="VolumePanel" DockPanel.Dock="Right"
                         Orientation="Horizontal" VerticalAlignment="Center"
                         Margin="12,0,0,0">
-                <fx:IconGlyph Kind="Speaker2" Size="13"
+                <fx:IconGlyph Kind="Speaker2" Size="14"
                               VerticalAlignment="Center" Margin="0,0,4,0"/>
                 <Slider x:Name="SliderVolume"
                         Width="90" Minimum="0" Maximum="100" Value="80"
@@ -466,7 +501,7 @@
                     IsVisible="False">
                 <!-- "⧉ Pop out": ⧉ has no Fluent twin in IconMap, so the icon is drawn here beside the bare label. -->
                 <StackPanel Orientation="Horizontal" Spacing="6">
-                    <fx:IconGlyph Kind="Open" Size="12" VerticalAlignment="Center"/>
+                    <fx:IconGlyph Kind="Open" Size="11" VerticalAlignment="Center"/>
                     <TextBlock Text="{loc:Str companion_v2_popout}" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
@@ -500,7 +535,7 @@
 
                 <!-- Filter strip -->
                 <DockPanel LastChildFill="False" Margin="10,6,10,4">
-                    <fx:IconGlyph DockPanel.Dock="Left" Kind="Clipboard" Size="12"
+                    <fx:IconGlyph DockPanel.Dock="Left" Kind="Clipboard" Size="13"
                                   VerticalAlignment="Center" Margin="0,0,6,0"/>
                     <TextBlock DockPanel.Dock="Left"
                                Text="{loc:Str deeper_player_event_log}"
@@ -565,7 +600,7 @@
                             Background="Transparent"
                             Foreground="{DynamicResource TextMutedBrush}"
                             BorderThickness="0">
-                        <fx:IconGlyph Kind="Delete" Size="11"/>
+                        <fx:IconGlyph Kind="Delete" Size="10"/>
                     </Button>
                 </DockPanel>
 
@@ -580,26 +615,24 @@
                                     <Grid ColumnDefinitions="50,18,*,Auto">
                                         <TextBlock Grid.Column="0" Text="{Binding TimestampDisplay}"
                                                    Foreground="{DynamicResource TextDimBrush}"
-                                                   FontFamily="{DynamicResource Font.Mono}" FontSize="9"
+                                                   FontFamily="Consolas, Courier New" FontSize="9"
                                                    VerticalAlignment="Center"/>
                                         <fx:IconGlyph Grid.Column="1" Kind="{Binding IconGlyph}"
                                                       Foreground="{Binding IconBrush}" HorizontalAlignment="Left"
                                                       Size="10" VerticalAlignment="Center"/>
-                                        <!-- WPF used two <Run>s in one TextBlock; Avalonia's Run is
-                                             not addressable per-brush as cleanly, and two TextBlocks
-                                             trim identically. -->
-                                        <StackPanel Grid.Column="2" Orientation="Horizontal"
-                                                    VerticalAlignment="Center" Margin="2,0,0,0">
-                                            <TextBlock Text="{Binding RuleLabel}"
-                                                       Foreground="{Binding RuleLabelBrush}"
-                                                       FontWeight="SemiBold"
-                                                       FontFamily="{DynamicResource Font.Mono}" FontSize="10"
-                                                       IsVisible="{Binding HasRuleLabel}"/>
-                                            <TextBlock Text="{Binding Description}"
-                                                       Foreground="{DynamicResource TextLightBrush}"
-                                                       FontFamily="{DynamicResource Font.Mono}" FontSize="10"
-                                                       TextTrimming="CharacterEllipsis"/>
-                                        </StackPanel>
+                                        <!-- WPF EnhancementPlayerWindow.xaml:733-743: one TextBlock, two Runs, so the
+                                             whole line trims with one ellipsis inside its column (a horizontal
+                                             StackPanel measured the text unbounded and never trimmed). -->
+                                        <TextBlock Grid.Column="2" TextWrapping="NoWrap"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   FontFamily="Consolas, Courier New" FontSize="10"
+                                                   VerticalAlignment="Center" Margin="2,0,0,0">
+                                            <Run Text="{Binding RuleLabel, Mode=OneWay}"
+                                                 Foreground="{Binding RuleLabelBrush}"
+                                                 FontWeight="SemiBold"/>
+                                            <Run Text="{Binding Description, Mode=OneWay}"
+                                                 Foreground="{DynamicResource TextLightBrush}"/>
+                                        </TextBlock>
                                         <Button Grid.Column="3"
                                                 Tag="{Binding RuleId}"
                                                 ToolTip.Tip="{loc:Str deeper_player_tip_event_open}"

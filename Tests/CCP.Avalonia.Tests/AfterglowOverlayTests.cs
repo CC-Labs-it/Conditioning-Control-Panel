@@ -152,6 +152,84 @@ public partial class AfterglowOverlayTests
         finally { (SubliminalWhisperShow.Draw, SubliminalWhisperShow.DrawRested) = (draw, rested); }
     });
 
+    // WPF KeywordTriggerService.cs:1838 calls FlashSubliminal() (restCard false): a keyword's subliminal
+    // flash draws its card even while Afterglow runs alone; only Core's ambient tick rests the card.
+    [Fact]
+    public Task AKeywordSubliminalFlashNeverRestsItsCard() => With(premium: true, s =>
+    {
+        var (draw, rested, show) = (SubliminalWhisperShow.Draw, SubliminalWhisperShow.DrawRested, CoreSubliminal.ShowProvider);
+        var saved = (s.SubliminalPool, CoreSession.IsEngineRunningProvider, CoreSession.IsSessionRunningProvider);
+        var log = new List<string>();
+        var engine = new ConditioningControlPanel.Avalonia.Platform.KeywordAudioRuntime();
+        try
+        {
+            Assert.True(AfterglowLineOverlay.RestsCard());
+            SubliminalWhisperShow.Draw = t => log.Add("card " + t);
+            SubliminalWhisperShow.DrawRested = t => log.Add("rested " + t);
+            CoreSubliminal.ShowProvider = SubliminalWhisperShow.Phrase;
+            s.SubliminalPool = new Dictionary<string, bool> { ["no clip for this one"] = true };
+            s.KeywordTriggers = new List<ConditioningControlPanel.Models.KeywordTrigger> { new() { Keyword = "sit", CooldownSeconds = 0,
+                VisualEffect = ConditioningControlPanel.Models.KeywordVisualEffect.SubliminalFlash, HapticEnabled = false, XPAward = 0 } };
+            s.KeywordTriggersEnabled = true; s.KeywordTriggerIgnoreOwnFocus = false;
+            s.KeywordTriggerAppScope = ConditioningControlPanel.Models.AwarenessAppScope.Everywhere;
+            s.KeywordGlobalCooldownSeconds = 0; s.KeywordPerKeywordCooldownSeconds = 0;
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            CoreSession.IsEngineRunningProvider = () => true;
+            CoreSession.IsSessionRunningProvider = () => false;
+            engine.Start();
+            foreach (var ch in "sit") engine.Character(ch);
+            Assert.True(engine.LastDispatch.Wait(TimeSpan.FromSeconds(5)));
+            Assert.Equal(new[] { "card no clip for this one" }, log);
+
+            log.Clear();
+            SubliminalWhisperShow.Phrase("no clip for this one");   // the ambient tick still rests it
+            Assert.Equal(new[] { "rested no clip for this one" }, log);
+        }
+        finally
+        {
+            engine.Stop();
+            (SubliminalWhisperShow.Draw, SubliminalWhisperShow.DrawRested, CoreSubliminal.ShowProvider) = (draw, rested, show);
+            (s.SubliminalPool, CoreSession.IsEngineRunningProvider, CoreSession.IsSessionRunningProvider) = saved;
+        }
+    });
+
+    // GAPS Z5-R. WPF EffectPayloadFiring.cs:46 Subliminal() and :166 Audio() call FlashSubliminal() (restCard
+    // false), for a chaos run's pops and a bubble's pop alike: the card shows even while Afterglow runs alone.
+    [Theory]
+    [InlineData("chaos", "subliminal"), InlineData("chaos", "audio"), InlineData("bubble", "subliminal"), InlineData("bubble", "audio")]
+    public Task AOneShotSubliminalPayloadNeverRestsItsCard(string route, string kind) => With(premium: true, s =>
+    {
+        var (draw, rested, show, pool) = (SubliminalWhisperShow.Draw, SubliminalWhisperShow.DrawRested, CoreSubliminal.ShowProvider, s.SubliminalPool);
+        var bubbleHost = BubblePayloadHost.HostProvider;
+        var log = new List<string>();
+        try
+        {
+            Assert.True(AfterglowLineOverlay.RestsCard());
+            SubliminalWhisperShow.Draw = t => log.Add("card " + t);
+            SubliminalWhisperShow.DrawRested = t => log.Add("rested " + t);
+            CoreSubliminal.ShowProvider = SubliminalWhisperShow.Phrase;
+            BubblePayloadHost.HostProvider = () => null;
+            s.SubliminalPool = new Dictionary<string, bool> { ["no clip for this one"] = true };
+            ConditioningControlPanel.Services.Chaos.EffectPayload payload = kind == "audio"
+                ? new ConditioningControlPanel.Services.Chaos.AudioPayload()
+                : new ConditioningControlPanel.Services.Chaos.SubliminalPayload();
+            if (route == "chaos") ConditioningControlPanel.Avalonia.App.FireChaosPayload(payload);
+            else BubblePayloadHost.Fire(payload);
+            Assert.Equal(new[] { "card no clip for this one" }, log);
+            Assert.Equal(1, AfterglowLineOverlay.Count);   // the word still leaves its ghost
+
+            log.Clear();
+            SubliminalWhisperShow.Phrase("no clip for this one");   // the ambient tick still rests it
+            Assert.Equal(new[] { "rested no clip for this one" }, log);
+        }
+        finally
+        {
+            SubliminalWhisperShow.StopBubbleWhisper();
+            BubblePayloadHost.HostProvider = bubbleHost;
+            (SubliminalWhisperShow.Draw, SubliminalWhisperShow.DrawRested, CoreSubliminal.ShowProvider, s.SubliminalPool) = (draw, rested, show, pool);
+        }
+    });
+
     [Fact]
     public Task AFinishedLineReachesTheFogAndClearsWithIt() => With(premium: true, s =>
     {
@@ -213,4 +291,44 @@ public partial class AfterglowOverlayTests
                 if (pixels.GetPixelColor(x, y).Alpha > 0) lit++;
         Assert.True(lit > 0, "the sample line paints near the bottom");
     }
+
+    private static global::Avalonia.Platform.Screen ScreenAt(int x, bool primary)
+    {
+        var s = Screen();
+        typeof(global::Avalonia.Platform.Screen).GetProperty("Bounds")!.SetValue(s, new PixelRect(x, 0, 800, 600));
+        typeof(global::Avalonia.Platform.Screen).GetProperty("WorkingArea")!.SetValue(s, new PixelRect(x, 0, 800, 600));
+        typeof(global::Avalonia.Platform.Screen).GetProperty("IsPrimary")!.SetValue(s, primary);
+        return s;
+    }
+
+    /// <summary>Audit d5 A5: WPF's line claims the first engine host that passes the content target
+    /// (AfterglowLineLayer.cs:56), hosts kept in the desktop's screen order (CompositorEngine.cs:416-431): with both
+    /// monitors targeted and the primary second in that order, the line sits on the first, not on the primary.</summary>
+    [Fact]
+    public Task TheLineSitsOnTheFirstTargetedMonitorInScreenOrder() => With(premium: true, s =>
+    {
+        s.DualMonitorEnabled = true;
+        s.GlobalTargetMonitor = ConditioningControlPanel.Services.UI.MonitorTarget.FollowGlobal;
+        ScreenList.QueryOverride = _ => new[] { ScreenAt(0, primary: false), ScreenAt(800, primary: true) };
+        AfterglowLineOverlay.WordShown("deeper");
+        var band = Assert.Single(AfterglowLineOverlay.ActiveTextRects());
+        Assert.InRange(band.X, 0, 799);
+    });
+
+    /// <summary>Audit d5 A5: the glow wears the colour the pink filter was last told to show (WPF PinkTintLayer.LastLook,
+    /// read live on every render, AfterglowLineLayer.cs:139), so a recolour while words are up moves the glow.</summary>
+    [Fact]
+    public Task TheGlowFollowsTheLastShownTintLive() => With(premium: true, _ =>
+    {
+        var w = new TintOverlayWindow();
+        PinkFilterOverlay.Paint(w, 10, 200, 30, 0.3);
+        AfterglowLineOverlay.WordShown("deeper");
+        AfterglowLineOverlay.Step(0.05);
+        Assert.Equal(new SKColor(10, 200, 30), AfterglowLineOverlay.Glow);
+        PinkFilterOverlay.Paint(w, 40, 60, 250, 0.3);
+        AfterglowLineOverlay.Step(0.05);
+        Assert.Equal(new SKColor(40, 60, 250), AfterglowLineOverlay.Glow);
+        Assert.Equal(((byte)40, (byte)60, (byte)250), PinkFilterOverlay.LastColor);
+        w.Close();
+    });
 }

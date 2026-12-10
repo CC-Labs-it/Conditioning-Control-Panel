@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Platform;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
@@ -20,7 +21,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     ///    only populated once the window has a platform handle, so placement moves to OnOpened.
     ///  - <c>MouseLeftButtonDown</c> / <c>Click</c> become PointerPressed / Click wired here.
     ///  - <c>App.Logger</c> is Serilog's static <c>Log</c>; the two error templates are unchanged.
-    ///  - <see cref="ForceToTopMost"/>'s Win32 body is stubbed; see the note on it.
     /// </summary>
     public partial class QuestCompletePopup : Window
     {
@@ -78,22 +78,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>
-        /// WPF re-asserted <c>SetWindowPos(HWND_TOPMOST, SWP_NOACTIVATE)</c> here so the toast rose
-        /// to the TOP of the topmost band without stealing focus, beating the app's own fullscreen
-        /// video surface - which is also Topmost but was activated more recently (#332).
-        ///
-        /// ponytail: only the portable half survives. Re-assigning Topmost re-issues
-        /// <c>_NET_WM_STATE_ABOVE</c>, which puts the window in the keep-above layer but does NOT
-        /// reorder it against a sibling already in that layer, so an in-app fullscreen video can
-        /// still cover this popup. <c>X11Overlay.RestackAbove</c> is the right primitive and is
-        /// already on this head, but it needs the sibling TopLevel and this popup has no handle to
-        /// the video window - so wiring it needs whoever owns that surface, in its own layer.
+        /// WPF :40-66 re-asserts <c>SetWindowPos(HWND_TOPMOST, SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE)</c> on
+        /// Loaded, so the toast rises to the TOP of the topmost band without stealing focus, over the app's
+        /// own fullscreen video, which is also Topmost but was activated more recently (#332).
+        /// <see cref="X11Overlay.Raise"/> issues that exact call on Windows (<c>Win32Overlay.Raise</c>) and
+        /// the no-activation raise the other toasts on this head use on X11. Topmost stays set first so the
+        /// window is in the keep-above band before it is raised inside it.
         /// </summary>
         private void ForceToTopMost()
         {
-            try { Topmost = true; }
+            try
+            {
+                Topmost = true;
+                RaiseWindow(this);
+            }
             catch (Exception ex) { Log.Error(ex, "QuestCompletePopup: ForceToTopMost failed"); }
         }
+
+        /// <summary>Seam for the raise (tests observe it without a native window).</summary>
+        internal static Action<Window> RaiseWindow = w => X11Overlay.Raise(w);
 
         /// <summary>
         /// Position the window in the bottom-right corner of the primary screen.

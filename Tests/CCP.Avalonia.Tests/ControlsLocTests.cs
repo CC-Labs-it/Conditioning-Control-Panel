@@ -61,6 +61,7 @@ public sealed class ControlsLocTests
     private static string ContentText(ContentControl c) => c.Content switch
     {
         TextBlock tb => tb.Text ?? "",
+        global::ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel rl => rl.Text ?? "",
         IconLabel il => il.Label.Text ?? "",
         _ => c.Content?.ToString() ?? "",
     };
@@ -76,10 +77,10 @@ public sealed class ControlsLocTests
     public Task BubblePop_LabelsTooltipsAndTriggerTypes_FollowLanguage() => WithHost(() => new BubblePopFeatureControl(), c =>
     {
         SwitchLang("de");
-        Assert.Equal(Loc.Get("setting_speed"), ((Grid)c.FindControl<Slider>("SliderSpeed")!.Parent!).Children.OfType<TextBlock>().First().Text);
+        Assert.Equal(Loc.Get("setting_speed"), ((Grid)c.FindControl<Slider>("SliderSpeed")!.Parent!).Children.OfType<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>().First().Text);
         var triggerRow = (Grid)c.FindControl<CheckBox>("ChkTriggers")!.Parent!;
         Assert.Equal(Loc.Get("tooltip_trigger_bubbles"), ToolTip.GetTip(triggerRow));
-        Assert.Equal(Loc.Get("setting_trigger_bubbles"), triggerRow.Children.OfType<StackPanel>().First().Children.OfType<TextBlock>().First().Text);
+        Assert.Equal(Loc.Get("setting_trigger_bubbles"), triggerRow.Children.OfType<StackPanel>().First().Children.OfType<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>().First().Text);
         Assert.StartsWith("Vorsicht,", c.FindControl<TextBlock>("TxtTriggerEggHint")!.Text);
         Assert.Equal(Loc.Get("label_pink_filter_2"), ContentText(c.FindControl<CheckBox>("ChkTypePink")!));
         Assert.Equal(Loc.Get("label_spiral"), ContentText(c.FindControl<CheckBox>("ChkTypeSpiral")!));
@@ -89,7 +90,7 @@ public sealed class ControlsLocTests
             ("ChkTypeGlitch", "option_flash_exit_glitch"), ("ChkTypeVideo", "setting_video") })
         {
             var box = c.FindControl<CheckBox>(name)!;
-            Assert.IsType<TextBlock>(box.Content);
+            Assert.IsType<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>(box.Content);
             Assert.Equal(Loc.Get(key), ContentText(box));
         }
     });
@@ -115,7 +116,7 @@ public sealed class ControlsLocTests
             try
             {
                 SwitchLang("de"); Assert.Equal(Loc.Get("lockcard_voice_hint_off"), c.FindControl<TextBlock>("TxtVoiceHint")!.Text);
-                Assert.Equal(LocText("setting_lockcard_solve_by_voice"), ((Grid)c.FindControl<CheckBox>("ChkVoiceMode")!.Parent!).Children.OfType<IconLabel>().First().Label.Text);
+                Assert.Equal(LocText("setting_lockcard_solve_by_voice"), ((Grid)c.FindControl<CheckBox>("ChkVoiceMode")!.Parent!).Children.OfType<ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>().First().Text);
             }
             finally { CoreSettings.Current.LockCardVoiceMode = saved; }
         });
@@ -191,8 +192,8 @@ public sealed class ControlsLocTests
             try
             {
                 SwitchLang("de");
-                Assert.Equal(Loc.Get("chaster_switch_off"), c.FindControl<TextBlock>("TxtVideoMinDur")!.Text);
-                Assert.Equal(Loc.Get("chaster_switch_off"), c.FindControl<TextBlock>("TxtVideoMaxDur")!.Text);
+                Assert.Equal(Loc.Get("chaster_switch_off"), c.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtVideoMinDur")!.Text);
+                Assert.Equal(Loc.Get("chaster_switch_off"), c.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtVideoMaxDur")!.Text);
                 c.FindControl<CheckBox>("ChkStrict")!.IsChecked = true;
                 Dispatcher.UIThread.RunJobs();
                 var warn = Assert.Single(host.OwnedWindows.OfType<WarningDialog>());
@@ -291,9 +292,9 @@ public sealed class ControlsLocTests
                 Press(dev, "BtnWebcamRevokeConsent"); AssertMsg(host, "blink_trainer_consent_revoke_confirm_title", "BtnCancel");
                 Press(upd, "BtnViewPatchNotes"); var wn = Assert.Single(host.OwnedWindows.OfType<WhatsNewDialog>());
                 Assert.Equal(Loc.Get("upgrade_notes_tour_button"), wn.FindControl<TextBlock>("TourLabel")!.Text); Click(wn, "BtnOk"); Dispatcher.UIThread.RunJobs();
-                Press(data, "BtnExportPhrases"); Assert.Equal(Loc.Get("set2_data_phrase_backup_title"), state.SaveOpts!.FileTypeChoices![0].Name);
+                Press(data, "BtnExportPhrases"); Assert.Equal("Phrase backup (*.ccpphrases.json)", state.SaveOpts!.FileTypeChoices![0].Name) /* WPF MainWindow.PresetIO.cs:71, an English literal in every language */;
                 AssertMsg(host, "title_export_failed", "BtnOk");
-                Press(data, "BtnImportPhrases"); Assert.Equal(Loc.Get("set2_data_phrase_backup_title"), state.OpenOpts!.FileTypeFilter![0].Name);
+                Press(data, "BtnImportPhrases"); Assert.Equal("Phrase backup (*.ccpphrases.json)", state.OpenOpts!.FileTypeFilter![0].Name) /* WPF MainWindow.PresetIO.cs:102 */;
                 AssertMsg(host, null, "BtnCancel", "btn_import", "btn_cancel");
                 return Task.CompletedTask;
             });
@@ -314,7 +315,7 @@ public sealed class ControlsLocTests
                 var (aware, lib, acc) = ((WorkshopAwarenessCell)panel.Children[0], (WorkshopLibraryCell)panel.Children[1], (WorkshopAccordion)panel.Children[2]);
                 var triggers = ((WorkshopRuntimeVm)acc.DataContext!).Parts.Triggers;
                 SwitchLang("de");
-                Assert.Equal(Loc.Get("label_cooldown_off"), aware.FindControl<TextBlock>("TxtAwarenessCooldownMax")!.Text);
+                Assert.Equal(Loc.Get("label_cooldown_off"), aware.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtAwarenessCooldownMax")!.Text);
                 Assert.Equal(Loc.Get("btn_click_to_reveal"), aware.FindControl<TextBlock>("TxtPrivacySpoiler")!.Text);
                 Assert.Equal(Loc.Get("modpicker_name_ccp_default"), lib.FindControl<TextBlock>("TxtHypnotubeModeLabel")!.Text);
                 Press(triggers, "BtnSavePhrasePreset"); var saveDlg = Assert.Single(host.OwnedWindows);

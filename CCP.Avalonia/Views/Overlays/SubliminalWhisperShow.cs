@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using ConditioningControlPanel.Services;
@@ -34,6 +36,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         // dispatched under; StopOneShots retires that owner without stopping ambient playback, the rule Speak uses.
         private static object _oneShotOwner = new();
         private static readonly object OneShotGate = new();
+        // Bubble AudioPayload one-shot whisper (WPF EffectPayload.cs:296-308): owns its audio, pending timers and
+        // cards under its own token so BubblePayloadHost.Stop() or panic tears them down without touching ambient playback.
+        private static object _bubbleWhisperOwner = new();
+        private static int _bubbleWhisperGen;
+        private static Action? _stopBubbleWhisper;
+        private static readonly object ClipGate = new();
 
         /// <summary>WPF <c>_audioPath</c>: BaseDirectory/Resources/sub_audio.</summary>
         internal static bool HasRecordedVoice(string text) => FindRecordedVoice(text) != null;
@@ -44,18 +52,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static string SubAudioDir => Path.Combine(AppContext.BaseDirectory, "Resources", "sub_audio");
 
         /// <summary>Test seams: the card, and the clock every delay runs on.</summary>
-        internal static Action<string> DrawNow = text => Present(text, null);
-        internal static Action<string> Draw = text =>
+        private static readonly Action<string> DefaultDrawNow = text => Present(text, null);
+        private static readonly Action<string> DefaultDraw = text =>
         {
             var gen = Volatile.Read(ref _gen);
             Dispatcher.UIThread.Post(() => { if (Volatile.Read(ref _gen) == gen) DrawNow(text); });
         };
-        /// <summary>The card's rested twin (Afterglow runs alone): no card, the show still counts.</summary>
-        internal static Action<string> DrawRested = _ =>
+        private static readonly Action<string> DefaultDrawRested = _ =>
         {
             var gen = Volatile.Read(ref _gen);
             Dispatcher.UIThread.Post(() => { if (Volatile.Read(ref _gen) == gen) SubliminalOverlay.Rested(); });
         };
+        internal static Action<string> DrawNow = DefaultDrawNow;
+        internal static Action<string> Draw = DefaultDraw;
+        /// <summary>The card's rested twin (Afterglow runs alone): no card, the show still counts.</summary>
+        internal static Action<string> DrawRested = DefaultDrawRested;
         /// <summary>The AI command's card (WPF FlashSubliminalCustom) may carry its own opacity.</summary>
         internal static Action<string, int?> DrawWithOpacity = (text, opacity) =>
             PostOneShot(() => { if (opacity == null) DrawNow(text); else Present(text, opacity); });
@@ -104,7 +115,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 SubliminalOverlay.Show(host, text, opacity, duration, fadeIn, fadeOut);
         }
 
-        internal static Action<int, Action> After = (ms, then) => Task.Delay(ms).ContinueWith(_ => then());
+        internal static Action<int, Action> After = (ms, then) => _ = Task.Delay(ms).ContinueWith(_ =>
+        {
+            try { then(); }
+            catch (Exception ex) { Log.Debug("Subliminal: delayed step failed: {E}", ex.Message); }
+        }, TaskScheduler.Default);
         internal static Func<double> Roll = () => { lock (Rng) return Rng.NextDouble(); };
 
         /// <summary>EMI Desk moments; a test swaps it.</summary>
@@ -126,9 +141,126 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>WPF TearDownSurfaces: silence the whisper and retire every pending card/Reset.</summary>
         internal static void StopAll()
         {
-            _deferredReset = false;
-            Interlocked.Increment(ref _gen);
-            Interlocked.Exchange(ref _stopWhisper, null)?.Invoke();
+            object bubbleOwner;
+            Action? stopWhisper;
+            lock (ClipGate)
+            {
+                _deferredReset = false;
+                Interlocked.Increment(ref _gen);
+                Interlocked.Increment(ref _bubbleWhisperGen);
+                bubbleOwner = Interlocked.Exchange(ref _bubbleWhisperOwner, new object());
+                Interlocked.Exchange(ref _stopBubbleWhisper, null);
+                stopWhisper = Interlocked.Exchange(ref _stopWhisper, null);
+            }
+            stopWhisper?.Invoke();
+            if (Dispatcher.UIThread.CheckAccess()) SubliminalOverlay.CloseOwned(bubbleOwner);
+            else Dispatcher.UIThread.Post(() => SubliminalOverlay.CloseOwned(bubbleOwner));
+        }
+
+        /// <summary>Bubble AudioPayload one-shot whisper (WPF EffectPayload.cs:296-308): reuses the subliminal
+        /// whisper+card flow under its own owner so <see cref="StopBubbleWhisper"/> tears down only this one-shot.</summary>
+        internal static void BubbleWhisper(string text, Visual? host = null)
+        {
+            var owner = Volatile.Read(ref _bubbleWhisperOwner);
+            var gen = Volatile.Read(ref _gen);
+            var bubbleGen = Volatile.Read(ref _bubbleWhisperGen);
+            bool Alive() => Volatile.Read(ref _gen) == gen
+                && Volatile.Read(ref _bubbleWhisperGen) == bubbleGen
+                && ReferenceEquals(owner, Volatile.Read(ref _bubbleWhisperOwner));
+            void LaterOwned(int ms, Action then) => After(ms, () =>
+            {
+                void Run()
+                {
+                    try { if (Alive()) then(); }
+                    catch (Exception ex) { Log.Debug("Subliminal: bubble whisper step failed: {E}", ex.Message); }
+                }
+                if (Dispatcher.UIThread.CheckAccess()) Run();
+                else Dispatcher.UIThread.Post(Run);
+            });
+            void DrawOwned(string phrase, bool restCard)
+            {
+                if (!Alive() || host is TopLevel { PlatformImpl: null }) return;
+                if (restCard)
+                {
+                    if (!ReferenceEquals(DrawRested, DefaultDrawRested)) { DrawRested(phrase); return; }
+                    Dispatcher.UIThread.Post(() => { if (Alive()) SubliminalOverlay.Rested(); });
+                    return;
+                }
+                if (!ReferenceEquals(Draw, DefaultDraw)) { Draw(phrase); return; }
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!Alive() || host is TopLevel { PlatformImpl: null }) return;
+                    SubliminalOverlay.WithOwner(owner, () =>
+                    {
+                        if (!ReferenceEquals(DrawNow, DefaultDrawNow) || host == null) DrawNow(phrase);
+                        else SubliminalOverlay.Show(host, phrase);
+                    });
+                });
+            }
+            void HapticThenDrawOwned(string phrase, bool restCard)
+            {
+                if (!Alive()) return;
+                var haptics = CoreHaptics.Service;
+                _ = haptics?.TriggerSubliminalPatternAsync(phrase);
+                var anticipationMs = haptics?.SubliminalAnticipationMs ?? 0;
+                if (anticipationMs > 0) LaterOwned(anticipationMs, () => DrawOwned(phrase, restCard));
+                else DrawOwned(phrase, restCard);
+            }
+
+            // WPF EffectPayloadFiring.cs:166 Audio() is FlashSubliminal() (restCard false): the card always
+            // shows, even while Super Afterglow runs alone; the word still leaves its ghost.
+            const bool rest = false;
+            AfterglowLineOverlay.WordShown(text);
+            if (PlayLinkedClip(text, bubbleOwned: true, alive: Alive))
+            {
+                LaterOwned(SubliminalWhisper.HapticLeadMs, () =>
+                {
+                    _ = CoreHaptics.Service?.TriggerSubliminalPatternAsync(text);
+                    LaterOwned(SubliminalWhisper.VisualAfterHapticMs, () => DrawOwned(text, rest));
+                });
+                if (Alive() && SubliminalWhisper.IsFreezePhrase(text) && SubliminalWhisper.ResetFollows(Roll()))
+                {
+                    int delay;
+                    lock (Rng) delay = SubliminalWhisper.ResetDelayMs(Rng);
+                    LaterOwned(delay, () =>
+                    {
+                        var resetText = App.Mods?.GetResetTriggerText() ?? "Reset";
+                        if (PlayLinkedClip(resetText, bubbleOwned: true, alive: Alive))
+                        {
+                            LaterOwned(SubliminalWhisper.HapticLeadMs, () =>
+                            {
+                                _ = CoreHaptics.Service?.TriggerSubliminalPatternAsync(resetText);
+                                LaterOwned(SubliminalWhisper.VisualAfterHapticMs, () => DrawOwned(resetText, false));
+                            });
+                        }
+                        else if (Alive()) HapticThenDrawOwned(resetText, false);
+                        Log.Debug("Bambi Reset triggered after bubble whisper Freeze");
+                    });
+                }
+                CoreProgression.AddXP(20, "Subliminal");
+            }
+            else if (Alive())
+            {
+                HapticThenDrawOwned(text, rest);
+                CoreProgression.AddXP(10, "Subliminal");
+            }
+        }
+
+        /// <summary>Retire any active bubble whisper clip, pending timers and cards without stopping ambient playback.</summary>
+        internal static void StopBubbleWhisper()
+        {
+            object owner;
+            Action? stop;
+            lock (ClipGate)
+            {
+                Interlocked.Increment(ref _bubbleWhisperGen);
+                owner = Interlocked.Exchange(ref _bubbleWhisperOwner, new object());
+                stop = Interlocked.Exchange(ref _stopBubbleWhisper, null);
+                if (stop != null) Interlocked.CompareExchange(ref _stopWhisper, null, stop);
+            }
+            stop?.Invoke();
+            if (Dispatcher.UIThread.CheckAccess()) SubliminalOverlay.CloseOwned(owner);
+            else Dispatcher.UIThread.Post(() => SubliminalOverlay.CloseOwned(owner));
         }
 
         // WPF SubliminalService.cs:196: retire custom arrivals without stopping ambient playback.
@@ -148,11 +280,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
 
         /// <summary>WPF FlashPhrase: Core's ambient scheduler calls this for every show.</summary>
-        public static void Phrase(string text)
+        public static void Phrase(string text) => Phrase(text, mayRest: true);
+
+        /// <summary>WPF <c>SubliminalService.FlashSubliminal()</c> (restCard false): one pool phrase whose card
+        /// always shows, even while Super Afterglow runs alone. The chaos and bubble Subliminal payloads
+        /// (WPF EffectPayloadFiring.cs:46, 166) and the Takeover Subliminal action (AutonomyService.cs:1040)
+        /// call it; nothing fires before the head has wired Core's subliminal show.</summary>
+        internal static void FlashOneShot()
+        {
+            if (CoreSubliminal.ShowProvider == null) return;
+            if (CoreSubliminal.PickPhrase() is { } phrase) OneShot(phrase);
+        }
+
+        /// <summary>The draw step of <see cref="FlashOneShot"/>; test seam.</summary>
+        internal static Action<string> OneShot = text => Phrase(text, mayRest: false);
+
+        /// <summary>WPF FlashPhrase with its restCard flag: <paramref name="mayRest"/> false is WPF
+        /// <c>FlashSubliminal()</c> (the quiz roll), whose card always shows.</summary>
+        internal static void Phrase(string text, bool mayRest)
         {
             // Super Afterglow: the word leaves a ghost, and while Afterglow runs alone the card rests
             // (WPF FlashAmbient -> FlashPhrase); the whisper, the haptic and the XP still follow the word.
-            bool rest = AfterglowLineOverlay.RestsCard();
+            bool rest = mayRest && AfterglowLineOverlay.RestsCard();
             AfterglowLineOverlay.WordShown(text);
             if (Whisper(text, rest))
             {
@@ -254,20 +403,60 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static void PlayTriggerAudio(string trigger) => PlayLinkedClip(trigger);
 
         /// <summary>Duck and play the phrase's linked clip; false when there is none or whispers are muted.</summary>
-        private static bool PlayLinkedClip(string text)
+        private static bool PlayLinkedClip(string text, bool bubbleOwned = false, Func<bool>? alive = null)
         {
             var s = CoreSettings.Current;
             var path = FindRecordedVoice(text);
             if (path == null || !s.SubAudioAudible) return false;
 
-            var entry = Volatile.Read(ref _gen);
-            if (s.AudioDuckingEnabled) CoreAudio.Duck(s.DuckingLevel);
-            var gen = CoreAudio.DuckGeneration;
-            Interlocked.Exchange(ref _stopWhisper, null)?.Invoke();   // WPF PlayWhisperAudio: StopAudio first
-            _stopWhisper = CoreAudio.PlayStoppable(path, SubliminalWhisper.Volume(s.MasterVolume, s.SubAudioVolume), "whisper",
-                onStarted: duration => Platform.BarkHead.Engine?.MarkWhisperAudio(duration.TotalSeconds),
-                onFinished: () => After(SubliminalWhisper.UnduckDelayMs, () => CoreAudio.Unduck(gen)));
-            if (Volatile.Read(ref _gen) != entry) Interlocked.Exchange(ref _stopWhisper, null)?.Invoke();   // Stop raced the start
+            Action? retiredStop = null;
+            lock (ClipGate)
+            {
+                if (alive != null && !alive()) return false;
+                var entry = Volatile.Read(ref _gen);
+                var bubbleEntry = Volatile.Read(ref _bubbleWhisperGen);
+                if (s.AudioDuckingEnabled) CoreAudio.Duck(s.DuckingLevel);
+                var gen = CoreAudio.DuckGeneration;
+                Interlocked.Exchange(ref _stopBubbleWhisper, null);
+                Interlocked.Exchange(ref _stopWhisper, null)?.Invoke();   // WPF PlayWhisperAudio: StopAudio first
+                Action? stop = null;
+                var finished = 0;
+                var startedStop = CoreAudio.PlayStoppable(path, SubliminalWhisper.Volume(s.MasterVolume, s.SubAudioVolume), "whisper",
+                    onStarted: duration => Platform.BarkHead.Engine?.MarkWhisperAudio(duration.TotalSeconds),
+                    onFinished: () =>
+                    {
+                        Interlocked.Exchange(ref finished, 1);
+                        var currentStop = Volatile.Read(ref stop);
+                        if (currentStop != null)
+                        {
+                            if (bubbleOwned) Interlocked.CompareExchange(ref _stopBubbleWhisper, null, currentStop);
+                            Interlocked.CompareExchange(ref _stopWhisper, null, currentStop);
+                        }
+                        After(SubliminalWhisper.UnduckDelayMs, () => CoreAudio.Unduck(gen));
+                    });
+                Volatile.Write(ref stop, startedStop);
+                if (Volatile.Read(ref _gen) != entry
+                    || (bubbleOwned && Volatile.Read(ref _bubbleWhisperGen) != bubbleEntry)
+                    || (alive != null && !alive()))
+                {
+                    retiredStop = startedStop;
+                }
+                else
+                {
+                    Interlocked.Exchange(ref _stopWhisper, startedStop);
+                    if (bubbleOwned) Interlocked.Exchange(ref _stopBubbleWhisper, startedStop);
+                    if (Volatile.Read(ref finished) != 0)
+                    {
+                        if (bubbleOwned) Interlocked.CompareExchange(ref _stopBubbleWhisper, null, startedStop);
+                        Interlocked.CompareExchange(ref _stopWhisper, null, startedStop);
+                    }
+                }
+            }
+            if (retiredStop != null)
+            {
+                retiredStop();
+                return alive == null;
+            }
             Log.Debug("Playing subliminal audio: {Path}", Path.GetFileName(path));
             return true;
         }

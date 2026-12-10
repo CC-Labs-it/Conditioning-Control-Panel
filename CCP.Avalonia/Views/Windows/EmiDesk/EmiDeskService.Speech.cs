@@ -59,7 +59,7 @@ internal sealed partial class EmiDeskService
     {
         var win = _window;
         var main = (global::Avalonia.Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
-        return IsOut && win is { IsVisible: true, PresentationActive: false, InputLocked: false, Transiting: false, AskLive: false, RainAskLive: false }
+        return IsOut && win is { IsVisible: true, PresentationActive: false, InputLocked: false, Transiting: false, AskLive: false }
             && !CoreSession.IsSessionRunning && App.Sessions?.IsRunning != true && CoreEngine.Video?.IsPlaying != true
             && !TubeBubbleLive() && main?.WindowState != WindowState.Minimized;
     }
@@ -93,12 +93,26 @@ internal sealed partial class EmiDeskService
             }
             // WPF :677-689: safety holds arm even while the widget is away.
             if (_window?.PresentationActive == true && !engine.IsHoldMoment(moment)) return;
+            if (!engine.IsHoldMoment(moment) && (IntakeHostWindow.IsAnyOpen() || TubeBubbleLive())) return;
+            // WPF EmiDeskWindow.Bubble.cs:77-81,881-891 AskKillMoments: these end an open question first.
+            if (_window?.AskLive == true && moment is "videoRunning" or "lockdownArmed" or "lockdownCountdown"
+                    or "intakeOpened" or "intakeRunning" or "panicPressed")
+                _window.CancelAsk();
             if (_window?.AskLive == true)
             {
-                if (!engine.IsHoldMoment(moment)) return;
-                _window.CancelAsk();
+                if (!engine.IsHoldMoment(moment))
+                {
+                    // WPF EmiDeskWindow.Bubble.cs:518-523: the line is drawn and PARKS behind the open question
+                    // (one slot, newest wins), to be said 900 ms after it resolves.
+                    if (moment is "dismissed" or "appClosing") return;
+                    var parked = engine.Draw(moment, EmiLineEngine.ToCtx(context));
+                    if (parked != null && !parked.Hold) _window.ParkLine(parked, engine);
+                    return;
+                }
+                // WPF EmiDeskService.cs:752-761 -> HoldFace (Bubble.cs:554-580): a hold moment during a question
+                // holds the face and the question STAYS up. It is not an ignore (no -_- "...", no strike toward the
+                // three-ignore stop). Panic and the other kill moments ended the question above.
             }
-            if (!engine.IsHoldMoment(moment) && (IntakeHostWindow.IsAnyOpen() || TubeBubbleLive())) return;
             var ctx = EmiLineEngine.ToCtx(context);
             var line = engine.Draw(moment, ctx);
             var ask = engine.DrawAsk(moment, ctx);
@@ -241,6 +255,7 @@ internal sealed partial class EmiDeskService
     {
         CancelQueuedHotkey();
         _window?.CloseGlassForPanic();
+        _window?.HideProp(animate: false);
         System.Threading.Interlocked.Increment(ref _summonGen);
         _pendingMuteMoment = null;
         EmiMutePromptWindow.Cancel();
@@ -248,6 +263,7 @@ internal sealed partial class EmiDeskService
         CancelGreeting();
         StopNudges();
         CancelEmptyLibraryBeat();
+        _window?.DropParked();
         _window?.CancelAsk();
         _window?.CancelChain();
         Fire("panicPressed");

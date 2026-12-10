@@ -10,9 +10,9 @@
 //   * The gate is claimed in the CONSTRUCTOR (HookFirstRun runs from MainShellWindow's ctor),
 //     exactly where WPF claims it, so the Welcomed / FirstRunAssetsPromptShown / LastSeenVersion
 //     latch happens at the same instant relative to everything else on the launch path.
-//   * The wizard opens LATER, once the window is actually on screen, and hands the first run back
-//     if it never gets there. The ladder waits for a visible shell and hands the first run back
-//     after five minutes, matching StartupPresenter's wait and hand-back.
+//   * The wizard opens LATER, once the window is loaded (StartupPresenter.cs:402-409 reads IsLoaded,
+//     true in the tray), and hands the first run back if it never gets there: five minutes,
+//     matching StartupPresenter's wait and hand-back.
 //   * EMI's `firstLaunchEver` HOLD (WPF MainWindow.xaml.cs:569-571,593-599,609): armed with the claim,
 //     released on the far side of the wizard (in a finally) or when the ladder gives the run back.
 //   * The post is at DispatcherPriority.Normal, never Loaded. WPF's comment on that line is
@@ -20,7 +20,8 @@
 //     and the first-launch tour silently never started.
 //
 // WHAT IS DELIBERATELY NOT PORTED:
-//   * `QueueEmiKnock(knockSeenVersion)`, listed as dropped in MainShellWindow.axaml.cs already.
+//   * `QueueEmiKnock(knockSeenVersion)`: WPF 7.4.5 defines it (MainWindow.xaml.cs:4318) but nothing
+//     calls it, so no WPF player sees the knock; dead code is not ported.
 //   * The automatic season recap modal is retired; silent bookkeeping runs below.
 
 using System;
@@ -55,17 +56,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // Nav rework (WPF MainWindow.xaml.cs:537/589): the one-time What moved card, upgrades only.
                 if (!fresh) ArmUpgradeIntro();
                 OfferWhatMovedIfNeeded(freshInstall: fresh);
+                // WPF MainWindow.xaml.cs:620-621: the assets nudge, upgrades only when the library is still empty.
+                if (!fresh) OfferAssetsNudgeIfNeeded(freshInstall: false);
                 if (fresh)
                 {
                     // WPF MainWindow.xaml.cs:569-571: a HOLD, never a line; she does not talk over the wizard.
                     EmiDesk.EmiDeskService.Instance.Fire("firstLaunchEver");
                     StartupLadder.EnqueueModal("first-run-wizard", 20, async () =>
                     {
-                        if (!IsVisible) { AbandonFirstRun("shell window is not visible"); return; }
+                        // WPF :573-575 runs the wizard over the loaded shell even in the tray (ShowDialogSafe keeps it reachable).
                         // WPF :593-599: the far side of the modal wizard, in a finally so a throw never mutes her.
                         try { await FirstRunWizard.Run(this); }
                         finally { ReleaseFirstRunHold(); }
-                        if (CoreSettings.Current.HasAcceptedAgeVerification && IsVisible)
+                        if (CoreSettings.Current.HasAcceptedAgeVerification && !_windowClosed)
                             StartupLadder.EnqueueModal("first-show", 25, () => { OfferWelcomeShowAfterFirstRun(); return Task.CompletedTask; });
                     }, () => AbandonFirstRun("the ladder gave up on the wizard"));
                 }
@@ -117,11 +120,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>
         /// WPF App.xaml.cs:3622-3664: an install already Welcomed but never accepted (a kill
         /// mid-wizard, or a WPF settings file in that state) is asked before anything else.
-        /// "Yes" reads "OK" to match this head's buttons (docs/avalonia-decisions.html).
+        /// WPF's text verbatim (App.xaml.cs:4353-4360) over WPF's Yes / No, No the default.
         /// </summary>
         internal const string AgeGateBody =
             "This application contains adult content intended for users aged 18 and older.\n\n" +
-            "By clicking \"OK\", you confirm that you are at least 18 years old and that viewing adult content is legal in your jurisdiction.\n\n" +
+            "By clicking \"Yes\", you confirm that you are at least 18 years old and that viewing adult content is legal in your jurisdiction.\n\n" +
             "Do you wish to continue?";
 
         private static void ReleaseFirstRunHold()
@@ -137,9 +140,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             FirstRunWizard.AbortUngatedLaunch(this, why);
         }
 
+        /// <summary>WPF App.xaml.cs:4353-4360: the title, the body verbatim, Yes before No, Enter answers No.</summary>
+        internal static Dialogs.MessageDialog BuildAgeGateDialog()
+        {
+            // WPF App.xaml.cs:4353 YesNo + Warning, default No; Escape answers No as well.
+            var dialog = new Dialogs.MessageDialog("Age Verification", AgeGateBody, showCancel: true, defaultToCancel: true,
+                okText: ConditioningControlPanel.Localization.Loc.Get("btn_yes"),
+                cancelText: ConditioningControlPanel.Localization.Loc.Get("btn_no"),
+                icon: Dialogs.MessageIcon.Warning);
+            dialog.UseStyledYesNoOrder();
+            var no = global::Avalonia.Controls.ControlExtensions.FindControl<global::Avalonia.Controls.Button>(dialog, "BtnCancel")!;
+            no.IsDefault = true;
+            no.IsCancel = true;
+            return dialog;
+        }
+
         private async Task RunAgeGateAsync()
         {
-            var ok = IsVisible && await Dialogs.MessageDialog.ConfirmAsync(this, "Age Verification", AgeGateBody, defaultToCancel: true);
+            // WPF MessageBoxButton.YesNo (Yes, then No) with MessageBoxResult.No as the default.
+            var ok = IsVisible && await BuildAgeGateDialog().ShowDialogSafe<bool?>(this) == true;
             if (!ok) { ExitWithoutBill(); return; }   // WPF App.xaml.cs:3835 Shutdown, no bill
             CoreSettings.Current.HasAcceptedAgeVerification = true;
             CoreSettings.Save();
@@ -154,7 +173,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// only runs when <see cref="FirstRunWizard.ShouldRunAndClaim"/> latches the Welcomed flag.</summary>
         internal void OfferWelcomeShowAfterFirstRun()
         {
-            if (CoreSettings.Service == null || !CoreSettings.Current.HasAcceptedAgeVerification || !IsVisible) return;
+            if (CoreSettings.Service == null || !CoreSettings.Current.HasAcceptedAgeVerification || _windowClosed) return;
             var ended = false;
             void OnEnded() { if (ended) return; ended = true; OfferStartHereIfNeeded(); }
             try

@@ -52,6 +52,6 @@ public sealed class SubliminalFontPreviewTests {
         Assert.False(picker.IsDropDownOpen);
         var presenter = picker.GetVisualDescendants().OfType<ContentPresenter>()
             .Single(p => Equals(p.Content, selected.Content) && p.ContentTemplate == picker.SelectionBoxItemTemplate);
-        var preview = Assert.IsType<TextBlock>(presenter.Child); Assert.Equal(selected.Content, preview.Text); Assert.Equal(selected.FontFamily, preview.FontFamily); Assert.Equal(11, preview.FontSize);
+        var preview = Assert.IsType<TextBlock>(presenter.Child); Assert.Equal(selected.Content, preview.Text); Assert.Equal(selected.FontFamily, preview.FontFamily); Assert.Equal(14, preview.FontSize); // Readable Rows: the picker wears RowComboBoxStyle (14, as WPF 7.4.5)
     }
 }

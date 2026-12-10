@@ -161,7 +161,11 @@ public sealed class LeashCardsTests
         var card = new LeashHolderCard(held, () => null);
         Assert.Equal("30", Find<TextBlock>(card, "leash-ring-figure").Text);
         Assert.Equal(360, Find<global::Avalonia.Controls.Shapes.Arc>(card, "leash-ring-arc").SweepAngle);
-        Assert.Contains(Find<Border>(card, "leash-fig-quests").GetLogicalDescendants().OfType<TextBlock>(), t => t.Text == "2/3");
+        // WPF LeashHolderCard.cs:362-368: "2" big, "/3" a smaller Dim run after it.
+        var quests = Find<Border>(card, "leash-fig-quests").GetLogicalDescendants().OfType<TextBlock>().Single(t => t.Inlines is { Count: 2 });
+        var runs = quests.Inlines!.OfType<global::Avalonia.Controls.Documents.Run>().ToArray();
+        Assert.Equal(("2", "/3"), (runs[0].Text, runs[1].Text));
+        Assert.Equal(runs[0].FontSize * 0.7, runs[1].FontSize, 3);
         Assert.Equal(7, Find<global::Avalonia.Controls.Primitives.UniformGrid>(card, "leash-week").Children.Count);
         Assert.Equal(Loc.GetF("leash_task_open", Loc.Get("leash_assign_video_n")), Find<TextBlock>(card, "leash-holder-task").Text);
         Assert.DoesNotContain(card.GetLogicalDescendants().OfType<Border>(), t => t.Tag as string == "leash-fig-lock");
@@ -235,9 +239,50 @@ public sealed class LeashCardsTests
         var count = card.GetLogicalDescendants().OfType<Button>().Select(b => b.Tag as string).Where(t => t?.StartsWith("leash-punish:") == true).Select(t => t!.Split(':')[1]).Distinct().Count();
         Assert.Equal(kinds, count); // Video shows a Pick chip (WPF :560).
         Click(card, "leash-punish:lines:5"); Assert.Equal("punish:Lines:5", svc.Calls.Single());
-        Assert.DoesNotContain(card.GetLogicalDescendants().OfType<StackPanel>(), p => p.Tag as string == "leash-sheet:punish");
+        Assert.DoesNotContain(card.GetLogicalDescendants().OfType<Border>(), p => p.Tag as string == "leash-sheet:punish");
         Assert.Equal(Loc.GetF("leash_done_punish", Person.Name), Find<TextBlock>(card, "leash-holder-result").Text);
     });
+    /// <summary>WPF LeashHolderCard.SizeRow :522-528 and :93-100: every sheet chip (sizes, Pick, Give) is mono 11.5
+    /// semibold, at least 40 wide on the button ground; the quiet line is lilac 11.5. This head drew them as the big
+    /// action pills (12.5 display) and the quiet line at 12.5.</summary>
+    [Fact]
+    public void SheetChipsAndQuietLineWearWpfsSizes() => Run(() =>
+    {
+        var held = Held(LeashIntensity.Strict, false);
+        var card = new LeashHolderCard(held with { DndUntil = Now.AddHours(1) }, () => new Service());
+        var dnd = Find<TextBlock>(card, "leash-holder-dnd");
+        Assert.Equal(11.5, dnd.FontSize); Assert.Equal(TextWrapping.Wrap, dnd.TextWrapping);
+        card.Update(held);
+        Click(card, "leash-btn:punish");
+        foreach (var tag in new[] { "leash-punish:lines:5", "leash-punish:video:1" })
+        {
+            var chip = Find<Button>(card, tag);
+            var face = Assert.IsType<TextBlock>(chip.Content);
+            Assert.Equal(11.5, face.FontSize); Assert.Equal(FontWeight.SemiBold, face.FontWeight);
+            Assert.Equal(40, chip.MinWidth);
+        }
+        StillOf(card, "holder-punish-sheet.png");
+        Click(card, "leash-btn:reward");
+        Assert.Equal(11.5, Assert.IsType<TextBlock>(Find<Button>(card, "leash-reward:pardon").Content).FontSize);
+        StillOf(card, "holder-reward-sheet.png");
+    });
+
+    /// <summary>Lane y19's proof still: the card in a 380 px dark window, saved under ccp-p9-proof/y19.</summary>
+    private static void StillOf(Control card, string name)
+    {
+        if (!System.IO.Directory.Exists("C:/Projects")) return;
+        var host = new Window { Width = 380, SizeToContent = SizeToContent.Height, Background = new SolidColorBrush(Color.Parse("#160E29")), Content = card };
+        try
+        {
+            host.Show(); Dispatcher.UIThread.RunJobs();
+            System.IO.Directory.CreateDirectory("C:/Projects/ccp-p9-proof/y19");
+            var size = new PixelSize((int)Math.Ceiling(host.Bounds.Width), (int)Math.Ceiling(host.Bounds.Height));
+            using var rtb = new global::Avalonia.Media.Imaging.RenderTargetBitmap(size, new Vector(96, 96));
+            rtb.Render(host);
+            rtb.Save("C:/Projects/ccp-p9-proof/y19/" + name);
+        }
+        finally { host.Content = null; host.Close(); }
+    }
     [Fact]
     public void QuietStillAllowsRewards_DailyCapHidesPunishments_AndFailuresKeepTheSheet() => Run(() =>
     {
@@ -247,7 +292,7 @@ public sealed class LeashCardsTests
         Assert.Equal(Loc.GetF("leash_holder_dnd", Person.Name, ConditioningControlPanel.Controls.Leash.LeashUiRules.DndUntilText(Now.AddHours(1))),
             Find<TextBlock>(card, "leash-holder-dnd").Text);
         Click(card, "leash-btn:reward"); Click(card, "leash-reward:pardon");
-        Assert.NotNull(Find<StackPanel>(card, "leash-sheet:reward"));
+        Assert.NotNull(Find<Border>(card, "leash-sheet:reward"));
         Assert.Equal(Loc.Get("leash_res_dnd"), Find<TextBlock>(card, "leash-holder-result").Text);
         card.Update(held with { PunishedToday = 3 }); Click(card, "leash-btn:punish");
         Assert.DoesNotContain(card.GetLogicalDescendants().OfType<Button>(), b => (b.Tag as string)?.StartsWith("leash-punish:") == true);
@@ -314,7 +359,7 @@ public sealed class LeashCardsTests
             var replacement = new Service(); replacement.Push(Me(), Held()); LeashHead.Service = replacement;
             svc.Push(null); Assert.Same(card, Find<LeashHolderCard>(drawer, "leash-holder-card:friend"));
             drawer.OnClosed();
-            Assert.DoesNotContain(card.GetLogicalDescendants().OfType<StackPanel>(), p => p.Tag as string == "leash-sheet:reward");
+            Assert.DoesNotContain(card.GetLogicalDescendants().OfType<Border>(), p => p.Tag as string == "leash-sheet:reward");
             replacement.Push(null); Assert.Same(card, Find<LeashHolderCard>(drawer, "leash-holder-card:friend"));
             LeashHead.Service = new Service(); Assert.Same(card, Find<LeashHolderCard>(drawer, "leash-holder-card:friend"));
             drawer.OnOpened(); Assert.DoesNotContain(drawer.GetLogicalDescendants().OfType<LeashHolderCard>(), _ => true);
@@ -395,8 +440,15 @@ public sealed class LeashCardsTests
             var help = row.GetLogicalDescendants().OfType<Button>().Single(b => (b.Tag as string)?.StartsWith("leash-slip-help:") == true);
             var icon = Assert.Single(help.GetLogicalDescendants().OfType<IconGlyph>());
             Assert.Equal(kind, icon.Kind); Assert.Equal(color, icon.Foreground);
-            Assert.Single(help.GetLogicalDescendants().OfType<Border>().Where(b => (string?)b.Tag == "leash-slip-badge"));
+            var badge = Assert.Single(help.GetLogicalDescendants().OfType<Border>().Where(b => (string?)b.Tag == "leash-slip-badge"));
             Assert.False(help.Focusable);
+            // Lane y46 (z18 note), WPF LeashHelpSlip.cs:455-497: a bare ContentPresenter button, not a pill (no hover wash,
+            // no lift), the help cursor, and the badge rim at 0xAA with its "?" nudged up 1.
+            Assert.DoesNotContain(FriendsDrawer.PillClass, help.Classes);
+            Assert.Null(help.RenderTransform);
+            Assert.Equal(new global::Avalonia.Input.Cursor(global::Avalonia.Input.StandardCursorType.Help).ToString(), help.Cursor?.ToString());
+            Assert.Equal(global::Avalonia.Media.Color.FromArgb(0xAA, 0xB9, 0x9C, 0xFF), ((global::Avalonia.Media.ISolidColorBrush)badge.BorderBrush!).Color);
+            Assert.Equal(new global::Avalonia.Thickness(0, -1, 0, 0), ((TextBlock)badge.Child!).Margin);
         }
         Click(card, "leash-btn:assign");
         Check("leash-row:assign:Minutes", IconKind.Clock, FriendsDrawer.Gold);
@@ -413,6 +465,27 @@ public sealed class LeashCardsTests
         Check("leash-row:reward:praise", IconKind.Heart, FriendsDrawer.Pink);
         Check("leash-row:reward:pardon", IconKind.Cut, FriendsDrawer.Lilac);
         Check("leash-row:reward:credit", IconKind.LockClosed, FriendsDrawer.Mint);
+        if (FriendsDrawerStills.Dir != null)
+        {
+            var w = new Window { Width = 340, Height = 900, Content = card, Background = FriendsDrawer.Foot, SizeToContent = SizeToContent.Height };
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            // WPF :455-497: the badge hangs outside the icon's box, so nothing between it and the card may clip it.
+            var badge = card.GetLogicalDescendants().OfType<Border>().First(b => (string?)b.Tag == "leash-slip-badge");
+            for (var v = global::Avalonia.VisualTree.VisualExtensions.GetVisualParent(badge); v != null && !ReferenceEquals(v, card);
+                 v = global::Avalonia.VisualTree.VisualExtensions.GetVisualParent(v))
+                Assert.False(v.ClipToBounds, $"{v.GetType().Name} {(v as Control)?.Tag} clips the row badge");
+            FriendsDrawerStills.Save(w, null, "y46-holder-badged-rows.png");
+            w.Close();
+        }
+    });
+
+    [Fact] // Lane y46 (z18 note), WPF LeashHelpSlip.cs:433-447: the plain "?" is a FriendsLook.Pill, so it wears the hand.
+    public void PlainHelpButtonWearsThePillsHandCursor() => Run(() =>
+    {
+        var help = LeashHelpButton.Create(LeashHelpCatalog.Get("tug")!, () => "Vex");
+        Assert.Contains(FriendsDrawer.PillClass, help.Classes);
+        Assert.Equal(new global::Avalonia.Input.Cursor(global::Avalonia.Input.StandardCursorType.Hand).ToString(), help.Cursor?.ToString());
     });
 
     [Fact] // A panic closes the new badge slip through the existing leash-task surface.
@@ -485,10 +558,10 @@ public sealed class LeashCardsTests
         Click(card, "leash-btn:reward"); svc.Push(null, Held());
         svc.ReceiptsSupported = true; svc.Receipts();
         Assert.Same(card, Find<LeashHolderCard>(page, "leash-holder-card:friend"));
-        Assert.NotNull(Find<StackPanel>(card, "leash-sheet:reward"));
+        Assert.NotNull(Find<Border>(card, "leash-sheet:reward"));
         Assert.NotNull(Find<LeashSentList>(card, "leash-sent"));
         page.IsVisible = false;
-        Assert.DoesNotContain(card.GetLogicalDescendants().OfType<StackPanel>(), p => p.Tag as string == "leash-sheet:reward");
+        Assert.DoesNotContain(card.GetLogicalDescendants().OfType<Border>(), p => p.Tag as string == "leash-sheet:reward");
         svc.Push(null); Assert.False(page.ShowingEmpty);
         page.IsVisible = true; page.OnShown(); Assert.True(page.ShowingEmpty);
     });
@@ -680,5 +753,28 @@ public sealed class LeashCardsTests
             Assert.False(card.ReleaseHelpTimer.IsEnabled);
         }
         finally { window.Close(); }
+    });
+    [Fact]
+    public void EverySheetIsTheWpfDarkCardHeadedByItsCaption_RewardIncluded() => Run(() =>
+    {
+        // WPF LeashHolderCard.cs:485-500 Sheet() and :610 RewardSheet (leash_sheet_reward).
+        var held = Held(); var card = new LeashHolderCard(held, () => new Service());
+        foreach (var (id, caption) in new[]
+        {
+            ("reward", Loc.Get("leash_sheet_reward")),
+            ("assign", Loc.GetF("leash_sheet_assign", Person.Name)),
+        })
+        {
+            Click(card, "leash-btn:" + id);
+            var sheet = Find<Border>(card, "leash-sheet:" + id);
+            Assert.Equal(Color.FromRgb(0x24, 0x18, 0x38), Assert.IsAssignableFrom<ISolidColorBrush>(sheet.Background).Color);
+            Assert.Equal(new CornerRadius(12), sheet.CornerRadius);
+            Assert.Equal(new Thickness(10), sheet.Padding);
+            var head = Assert.IsType<TextBlock>(Assert.IsType<StackPanel>(sheet.Child).Children[0]);
+            Assert.Equal(caption.ToUpperInvariant(), head.Text);
+            Assert.Equal(9.5, head.FontSize);
+            Assert.Equal(TextTrimming.CharacterEllipsis, head.TextTrimming);
+            Click(card, "leash-btn:" + id);
+        }
     });
 }

@@ -730,20 +730,29 @@ public sealed class SessionRunnerTests : IDisposable
         finally { CoreProgression.AddXPProvider = old; CoreSettings.Current.PlayerXP = oldXp; }
     }
 
-    [Fact]
-    public void AGateThatRefusesTheAward_LogsZeroBanked()
+    /// <summary>WPF SessionEngine.cs:429-430, 498: the log and its recap carry the formula's finalXP, whether
+    /// the bank refuses it (signed out) or multiplies it (skills, Cycle) on the way in.</summary>
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(1.5)]
+    public void TheRecapShowsTheFormulaAward_WhateverTheBankDoesWithIt(double bankFactor)
     {
         var old = CoreProgression.AddXPProvider;
-        CoreProgression.AddXPProvider = (_, _) => { };   // e.g. signed out: ProgressionBank's login gate
+        var oldXp = CoreSettings.Current.PlayerXP;
+        // 0: a gate that refuses it (ProgressionBank's login gate); 1.5: a skill multiplier on the way in.
+        CoreProgression.AddXPProvider = (xp, _) => CoreSettings.Current.PlayerXP += xp * bankFactor;
         try
         {
             var session = OneMinute();
             session.BonusXP = 800;
             _runner.Start(session);
             _runner.Tick(TimeSpan.FromSeconds(61));
-            Assert.Equal(0, _ready!.XPEarned);
+            var expected = SessionXp.Compute(800, 0, CoreSettings.Current.PlayerLevel, TimeSpan.FromSeconds(61));
+            Assert.True(expected > 0);
+            Assert.Equal(expected, _ready!.XPEarned);
+            Assert.Equal(expected, _runner.StoppedXpAward);
         }
-        finally { CoreProgression.AddXPProvider = old; }
+        finally { CoreProgression.AddXPProvider = old; CoreSettings.Current.PlayerXP = oldXp; }
     }
 
     private sealed class QuizHost : IPopQuizHost
@@ -1379,11 +1388,14 @@ public sealed class SessionRunnerTests : IDisposable
         }
     }
 
+    /// <summary>WPF SessionEngine.cs:447 raises the tap once per finished session (after the XP, before SessionCompleted);
+    /// two raises would count one session twice toward a dare.</summary>
     [Fact]
     public void DareSessionTapFiresOnlyOnCompletedSession()
     {
         SessionDifficulty? seen = null;
-        void OnFinished(SessionDifficulty d) => seen = d;
+        int raised = 0;
+        void OnFinished(SessionDifficulty d) { seen = d; raised++; }
         ConditioningControlPanel.Services.Dares.DareTaps.SessionFinished += OnFinished;
         try
         {
@@ -1394,6 +1406,7 @@ public sealed class SessionRunnerTests : IDisposable
             _runner.Start(OneMinute());
             _runner.Stop(completed: true);
             Assert.Equal(SessionDifficulty.Medium, seen);
+            Assert.Equal(1, raised);
         }
         finally { ConditioningControlPanel.Services.Dares.DareTaps.SessionFinished -= OnFinished; }
     }

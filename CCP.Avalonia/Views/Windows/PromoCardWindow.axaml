@@ -28,6 +28,10 @@
         </ControlTheme>
     </Window.Resources>
     <LayoutTransformControl x:Name="Fit">
+        <!-- Frame is the whole window (WPF PromoCardWindow.xaml:46): the holiday card lays the winter snow layer
+             over it, so the cap on the card's top edge has room above the card and stays still while the card
+             settles in (PromoCardWindow.Holiday.cs). -->
+        <Grid x:Name="Frame">
         <!-- Room around the card for its hard shadow and the IN settle. -->
         <Grid x:Name="Root" Margin="14,10,24,26" RenderTransformOrigin="50%,40%">
             <!-- The hard offset shadow (no blur): 8, 11 like the concept's box-shadow. -->
@@ -80,11 +84,14 @@
                         <Grid Width="32" Height="32">
                             <Ellipse Fill="#33000000" Margin="2,3,-2,-3"/>
                             <Ellipse Fill="#FFFDF7" Stroke="#1B1A17" StrokeThickness="2"/>
-                            <fx:IconGlyph Kind="Dismiss" Variant="Filled" Size="16" Foreground="#1B1A17" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <!-- WPF PromoCardWindow.xaml: an ink cross drawn with round caps, not a font glyph -->
+                            <Path x:Name="CloseCross" Data="M 11,11 L 21,21 M 21,11 L 11,21" Stroke="#1B1A17" StrokeThickness="2.6"
+                                  StrokeLineCap="Round"/>
                         </Grid>
                     </Button>
                 </Grid>
             </Border>
+        </Grid>
         </Grid>
     </LayoutTransformControl>
 </Window>

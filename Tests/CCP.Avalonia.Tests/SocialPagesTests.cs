@@ -114,7 +114,7 @@ public sealed class SocialPagesTests
             Assert.Same(empty, Tagged<StackPanel>(page, "friends-page-empty"));
 
             // The empty Leash page's button goes to Friends, where offers start; showing it again lists Mia.
-            Click(leash.FindControl<Button>("EmptyButton")!);
+            Click(leash.EmptyButton);
             Assert.Equal("friends", shell.CurrentTab);
             await svc.RefreshAsync();
             Dispatcher.UIThread.RunJobs();

@@ -30,17 +30,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
 
         private async void BtnReportBug_Click(object? sender, RoutedEventArgs e) =>
             await OpenSupportWindowAsync(() => new BugReportWindow(ReportKind.Bug),
-                "AppInfo: failed to open BugReportWindow", "Failed to open bug report.");
+                "AppInfo: failed to open BugReportWindow", "Failed to open bug report.", "Bug Report");
 
         private async void BtnSuggestion_Click(object? sender, RoutedEventArgs e) =>
             await OpenSupportWindowAsync(() => new BugReportWindow(ReportKind.Suggestion),
-                "AppInfo: failed to open suggestion window", "Failed to open suggestion form.");
+                "AppInfo: failed to open suggestion window", "Failed to open suggestion form.", "Suggestion");
 
         private async void BtnMyReports_Click(object? sender, RoutedEventArgs e) =>
             await OpenSupportWindowAsync(() => new MyReportsWindow(),
-                "AppInfo: failed to open MyReportsWindow", "Failed to open your reports.");
+                "AppInfo: failed to open MyReportsWindow", "Failed to open your reports.", "My Reports");
 
-        private async Task OpenSupportWindowAsync(Func<Window> create, string logMessage, string failureMessage)
+        private async Task OpenSupportWindowAsync(Func<Window> create, string logMessage, string failureMessage, string failureTitle)
         {
             if (TopLevel.GetTopLevel(this) is not Window owner || !owner.IsVisible) return;
             Window? dialog = null;
@@ -53,7 +53,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             {
                 Log.Error(ex, logMessage);
                 if (owner.IsVisible)
-                    await MessageDialog.ShowAsync(owner, dialog?.Title ?? "Support", failureMessage + "\n\n" + ex.Message);
+                    // WPF AppInfoFeatureControl.xaml.cs:40-87: a fixed title per button, OK + Error.
+                    await MessageDialog.ShowAsync(owner, failureTitle, failureMessage + "\n\n" + ex.Message, MessageIcon.Error);
             }
         }
     }

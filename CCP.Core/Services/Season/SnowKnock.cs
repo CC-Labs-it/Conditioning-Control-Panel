@@ -11,7 +11,7 @@ namespace ConditioningControlPanel.Services.Season
     /// WinterLayer keeps the edges itself; this class only needs the live ones (<see cref="Bucket"/>). Named apart from
     /// WPF's SnowScene, which the WPF head still compiles in the same namespace. Units are layer DIP.
     /// </summary>
-    internal sealed class SnowKnock
+    internal sealed partial class SnowKnock
     {
         private struct Chunk { public float X, Y, Vx, Vy, Size, Rot, Spin, A, Age; public byte Sprite, Bounces; public SnowLedge? From; }
         private struct Puff { public float X, Y, Vx, Vy, Size, Grow, A0, Age, Life; }
@@ -212,17 +212,37 @@ namespace ConditioningControlPanel.Services.Season
             }
         }
 
-        /// <summary>WPF SnowScene.PaintFront's juice: dust, chunks, then puffs, at the caps' strength.</summary>
-        public void Paint(SpriteBatch batch, float capsA, SKColor dust)
+        private static float MoteAlpha(in Mote m)
+        {
+            float t = m.Age / m.Life;
+            return m.A0 * Math.Min(1, m.Age / 0.12f) * (t < 0.6f ? 1 : (1 - t) / 0.4f);
+        }
+
+        /// <summary>WPF SnowScene.PaintFront (:828-834): the lingering dust goes straight into the pixels with the fine
+        /// flakes, in the near-white plane tint, at the caps' strength.</summary>
+        public void PaintMotes(SnowSplat splat, float capsA, SKColor tint)
         {
             for (int i = 0; i < _nMotes; i++)
             {
                 ref var m = ref _motes[i];
-                float t = m.Age / m.Life;
-                float a = m.A0 * Math.Min(1, m.Age / 0.12f) * (t < 0.6f ? 1 : (1 - t) / 0.4f);
-                // shortcut: WPF splats the dust straight into the pixels; a flake sprite this small reads the same
-                batch.Add(SnowSprites.Flake, m.X, m.Y, m.Size, 0, dust.WithAlpha(A(a * capsA)));
+                splat.Dot(m.X, m.Y, m.Size, MoteAlpha(m) * capsA, tint.Red, tint.Green, tint.Blue);
             }
+        }
+
+        /// <summary>The dust as small flake sprites, for a canvas the splat cannot write into (a flake sprite this
+        /// small reads the same as WPF's splatted dot).</summary>
+        public void PaintMotes(SpriteBatch batch, float capsA, SKColor tint)
+        {
+            for (int i = 0; i < _nMotes; i++)
+            {
+                ref var m = ref _motes[i];
+                batch.Add(SnowSprites.Flake, m.X, m.Y, m.Size, 0, tint.WithAlpha(A(MoteAlpha(m) * capsA)));
+            }
+        }
+
+        /// <summary>WPF SnowScene.PaintFront (:862-873): the knocked chunks, then the puffs, at the caps' strength.</summary>
+        public void PaintPieces(SpriteBatch batch, float capsA)
+        {
             for (int i = 0; i < _nChunks; i++)
             {
                 ref var c = ref _chunks[i];

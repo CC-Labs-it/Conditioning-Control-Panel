@@ -164,6 +164,9 @@ public sealed class CompanionPhraseEditorTests
         CoreMods.PhrasesProvider = category => category == "Greeting" ? new[] { "hello" } : Array.Empty<string>();
         CoreBark.AllLinesProvider = () => Array.Empty<BarkLineInfo>();
         s.Welcomed = true; s.HasAcceptedAgeVerification = true;
+        // WPF MainWindow.xaml.cs:620-621: an accepted profile with an empty library gets the launch assets nudge, whose
+        // first card walks the panel to Library; the folder prompt (#4809) is a modal 500 ms after Show. Both spent.
+        s.AssetsNudgeShown = s.FirstRunAssetsPromptShown = true;
         s.SeenFeatureIntros.AddRange(FeatureIntros.All.Keys); s.AwarenessModeEnabled = false;
         var shell = new MainShellWindow();
         try

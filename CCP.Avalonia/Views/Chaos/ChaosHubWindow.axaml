@@ -6,7 +6,7 @@
        shell:WindowChrome                       -> dropped; Win32-only, and SystemDecorations
                                                    already removes the caption. Edge-resize comes
                                                    from CanResize + the platform frame instead.
-       FontFamily="Segoe UI"                    -> dropped (Windows-only face)
+       FontFamily="Segoe UI"                    -> kept (type faces 2026-12-09: Segoe UI on Windows, CCP Sans elsewhere)
        <Style x:Key TargetType>                 -> <ControlTheme x:Key TargetType>
        Style="{StaticResource X}"               -> Theme="{StaticResource X}"
        Stepper / WinBtn (property-only Button)  -> BasedOn="{StaticResource {x:Type Button}}", or
@@ -49,7 +49,8 @@
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         xmlns:chaos="clr-namespace:ConditioningControlPanel.Avalonia.Views.Chaos"
-        x:Class="ConditioningControlPanel.Avalonia.Views.Chaos.ChaosHubWindow"
+        xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
+        x:Class="ConditioningControlPanel.Avalonia.Views.Chaos.ChaosHubWindow" FontFamily="Segoe UI"
         Title="the Dollhouse"
         SystemDecorations="None"
         TransparencyLevelHint="Transparent"
@@ -170,7 +171,8 @@
              dot with the 7px white core), hoist when a second view needs it. WPF's Chk was
              BasedOn that implicit style; there is no implicit CheckBox on this head, and a
              property-only ControlTheme would leave the Fluent tick box (CLAUDE.md trap 4).
-             The check-pop storyboard and the three-state middle value are dropped. -->
+             The check-pop (1 -> 1.18 -> 1 over 140 ms) and the three-state middle value are carried here as the house theme carries them
+             (Styles.xaml InputCheckBoxTheme, WPF Inputs.xaml:286-301). -->
         <ControlTheme x:Key="Chk" TargetType="CheckBox">
             <Setter Property="Foreground" Value="{StaticResource TextDim}"/>
             <Setter Property="FontSize" Value="12"/>
@@ -181,7 +183,7 @@
                 <ControlTemplate TargetType="CheckBox">
                     <!-- Grid, NOT a horizontal StackPanel: wrapped Content must still wrap. -->
                     <Grid Background="Transparent" ColumnDefinitions="Auto,*">
-                        <Grid x:Name="DotHost" Grid.Column="0" Width="18" Height="18" VerticalAlignment="Center">
+                        <Grid x:Name="DotHost" Grid.Column="0" Width="18" Height="18" VerticalAlignment="Center" RenderTransformOrigin="50%,50%">
                             <Border x:Name="Dot" CornerRadius="9"
                                     Background="#332A2A4A" BorderBrush="#33FFFFFF" BorderThickness="1"/>
                             <Ellipse x:Name="Core" Width="7" Height="7" Fill="White" IsVisible="False"/>
@@ -202,8 +204,21 @@
                     <DropShadowEffect Color="#FFE84393" BlurRadius="8" OffsetX="0" OffsetY="0" Opacity="0.5"/>
                 </Setter>
             </Style>
+            <Style Selector="^:indeterminate /template/ Border#Dot">
+                <Setter Property="Background" Value="{DynamicResource TransparentPink40Brush}"/>
+                <Setter Property="BorderBrush" Value="{StaticResource Pink}"/>
+            </Style>
             <Style Selector="^:checked /template/ Ellipse#Core">
                 <Setter Property="IsVisible" Value="True"/>
+            </Style>
+            <Style Selector="^:checked /template/ Grid#DotHost">
+                <Style.Animations>
+                    <Animation Duration="0:0:0.14">
+                        <KeyFrame Cue="0%"><Setter Property="ScaleTransform.ScaleX" Value="1"/><Setter Property="ScaleTransform.ScaleY" Value="1"/></KeyFrame>
+                        <KeyFrame Cue="50%"><Setter Property="ScaleTransform.ScaleX" Value="1.18"/><Setter Property="ScaleTransform.ScaleY" Value="1.18"/></KeyFrame>
+                        <KeyFrame Cue="100%"><Setter Property="ScaleTransform.ScaleX" Value="1"/><Setter Property="ScaleTransform.ScaleY" Value="1"/></KeyFrame>
+                    </Animation>
+                </Style.Animations>
             </Style>
             <Style Selector="^:pointerover /template/ Border#Dot">
                 <Setter Property="BorderBrush" Value="{StaticResource Pink}"/>
@@ -433,13 +448,13 @@
                 <!-- SETTINGS: run setup -->
                 <ScrollViewer x:Name="PanelRun" VerticalScrollBarVisibility="Auto" IsVisible="False">
                     <StackPanel>
-                        <StackPanel x:Name="SetupBody">
+                        <StackPanel x:Name="SetupBody" rows:RowHue.Hue="#FFE84393">
                         <Border Theme="{StaticResource CardStyle}">
                             <StackPanel>
                                 <TextBlock Text="THE DESCENT" Theme="{StaticResource SectionHdr}" Margin="0,0,0,2"/>
                                 <TextBlock Text="dress it up however you like. it ends the same way." Foreground="{StaticResource TextMut}" FontSize="11" Margin="0,0,0,10"/>
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                    <TextBlock Text="{loc:Str setting_difficulty}" Theme="{StaticResource Lbl}"/>
+                                    <rows:RowLabel Text="{loc:Str setting_difficulty}" Emblem="Much" MinWidth="150" Margin="0,0,10,0"/>
                                     <StackPanel x:Name="GrpDifficulty" Orientation="Horizontal">
                                         <ToggleButton Theme="{StaticResource Seg}" Tag="Easy" Content="{loc:Str chaster_preset_gentle}" Click="Segment_Click"/>
                                         <ToggleButton x:Name="SegMedium" Theme="{StaticResource Seg}" Tag="Medium" Content="Teasing" Click="Segment_Click"/>
@@ -448,7 +463,7 @@
                                     </StackPanel>
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                    <TextBlock Text="Length" Theme="{StaticResource Lbl}"/>
+                                    <rows:RowLabel Text="Length" Emblem="Long" MinWidth="150" Margin="0,0,10,0"/>
                                     <StackPanel x:Name="GrpLength" Orientation="Horizontal">
                                         <ToggleButton Theme="{StaticResource Seg}" Tag="120" Content="2 min" Click="Segment_Click"/>
                                         <ToggleButton Theme="{StaticResource Seg}" Tag="180" Content="3 min" Click="Segment_Click"/>
@@ -456,7 +471,7 @@
                                     </StackPanel>
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                    <TextBlock Text="{loc:Str setting_bubble_motion}" Theme="{StaticResource Lbl}"/>
+                                    <rows:RowLabel Text="{loc:Str setting_bubble_motion}" Emblem="Motion" MinWidth="150" Margin="0,0,10,0"/>
                                     <StackPanel x:Name="GrpMotion" Orientation="Horizontal">
                                         <ToggleButton Theme="{StaticResource Seg}" Tag="Mixed" Content="{loc:Str launcher_media_src_mixed}" Click="Segment_Click"/>
                                         <ToggleButton Theme="{StaticResource Seg}" Tag="FloatUp" Content="Float" Click="Segment_Click"/>
@@ -472,27 +487,45 @@
                         <Border Theme="{StaticResource CardStyle}">
                             <StackPanel>
                                 <TextBlock Text="SENSATION" Theme="{StaticResource SectionHdr}"/>
-                                <CheckBox x:Name="ChkShake" Theme="{StaticResource Chk}" Content="Screen shake"/>
+                                <CheckBox x:Name="ChkShake" Theme="{StaticResource Chk}" VerticalContentAlignment="Center">
+                                    <rows:RowLabel Text="Screen shake" Emblem="Motion" IsOn="{Binding #ChkShake.IsChecked}"/>
+                                </CheckBox>
                                 <Slider x:Name="SldShake" Theme="{StaticResource PinkSlider}" Minimum="0" Maximum="1" Margin="0,0,0,6"/>
-                                <CheckBox x:Name="ChkFlashes" Theme="{StaticResource Chk}" Content="Color flashes"/>
-                                <CheckBox x:Name="ChkSkiaFx" Theme="{StaticResource Chk}" Content="Enhanced FX (bloom &amp; bursts)"
-                                          ToolTip.Tip="Additive Skia-rendered glow: rabbit trail, cursor halo, lightning, bubble pop bursts &amp; glassy shine. Off = the classic effects."/>
-                                <CheckBox x:Name="ChkPinTop" Theme="{StaticResource Chk}" Content="Keep on top"
-                                          ToolTip.Tip="Pins the chaos layer above other windows. Off = other apps can come forward over the descent."/>
-                                <CheckBox x:Name="ChkSharedHost" Theme="{StaticResource Chk}" Content="Smooth bubbles (experimental)"
-                                          ToolTip.Tip="Renders all bubbles on one shared layer instead of a window each, so clicks stay responsive when the screen is busy. Experimental — turn off if bubbles misbehave."/>
-                                <TextBlock Text="Effect intensity" Foreground="{StaticResource TextMut}" FontSize="11" Margin="0,6,0,0"/>
+                                <CheckBox x:Name="ChkFlashes" Theme="{StaticResource Chk}" VerticalContentAlignment="Center">
+                                    <rows:RowLabel Text="Color flashes" Emblem="Colour" IsOn="{Binding #ChkFlashes.IsChecked}"/>
+                                </CheckBox>
+                                <CheckBox x:Name="ChkSkiaFx" Theme="{StaticResource Chk}"
+                                          ToolTip.Tip="Additive Skia-rendered glow: rabbit trail, cursor halo, lightning, bubble pop bursts &amp; glassy shine. Off = the classic effects." VerticalContentAlignment="Center">
+                                    <rows:RowLabel Text="Enhanced FX (bloom &amp; bursts)" Emblem="Glow" IsOn="{Binding #ChkSkiaFx.IsChecked}"/>
+                                </CheckBox>
+                                <CheckBox x:Name="ChkPinTop" Theme="{StaticResource Chk}"
+                                          ToolTip.Tip="Pins the chaos layer above other windows. Off = other apps can come forward over the descent." VerticalContentAlignment="Center">
+                                    <rows:RowLabel Text="Keep on top" Emblem="Layers" IsOn="{Binding #ChkPinTop.IsChecked}"/>
+                                </CheckBox>
+                                <CheckBox x:Name="ChkSharedHost" Theme="{StaticResource Chk}"
+                                          ToolTip.Tip="Renders all bubbles on one shared layer instead of a window each, so clicks stay responsive when the screen is busy. Experimental — turn off if bubbles misbehave." VerticalContentAlignment="Center">
+                                    <rows:RowLabel Text="Smooth bubbles (experimental)" Emblem="Perf" IsOn="{Binding #ChkSharedHost.IsChecked}"/>
+                                </CheckBox>
+                                <rows:RowLabel Text="Effect intensity" Emblem="Much" HorizontalAlignment="Left" Margin="0,6,0,0"/>
                                 <Slider x:Name="SldEffect" Theme="{StaticResource PinkSlider}" Minimum="0.2" Maximum="1.5"/>
-                                <CheckBox x:Name="ChkAnnouncer" Theme="{StaticResource Chk}" Content="Announcements" Margin="0,8,0,0"/>
+                                <CheckBox x:Name="ChkAnnouncer" Theme="{StaticResource Chk}" Margin="0,8,0,0" VerticalContentAlignment="Center">
+                                    <rows:RowLabel Text="Announcements" Emblem="Bell" IsOn="{Binding #ChkAnnouncer.IsChecked}"/>
+                                </CheckBox>
                                 <TextBlock Text="THE MADAM" Theme="{StaticResource SectionHdr}" Margin="0,12,0,0"/>
-                                <CheckBox x:Name="ChkNarrative" Theme="{StaticResource Chk}" Content="Narrator (voiced reactions)"
-                                          ToolTip.Tip="A reactive narrator speaks voiced + text lines during a descent."/>
-                                <CheckBox x:Name="ChkBackdrop" Theme="{StaticResource Chk}" Content="Zone backdrops" Margin="0,4,0,0"
-                                          ToolTip.Tip="Per-zone backdrop plates under the bubbles. Off = classic Chaos over your live desktop."/>
-                                <TextBlock Text="Backdrop opacity" Foreground="{StaticResource TextMut}" FontSize="11" Margin="0,6,0,0"/>
+                                <CheckBox x:Name="ChkNarrative" Theme="{StaticResource Chk}"
+                                          ToolTip.Tip="A reactive narrator speaks voiced + text lines during a descent." VerticalContentAlignment="Center">
+                                    <rows:RowLabel Text="Narrator (voiced reactions)" Emblem="Mic" IsOn="{Binding #ChkNarrative.IsChecked}"/>
+                                </CheckBox>
+                                <CheckBox x:Name="ChkBackdrop" Theme="{StaticResource Chk}" Margin="0,4,0,0"
+                                          ToolTip.Tip="Per-zone backdrop plates under the bubbles. Off = classic Chaos over your live desktop." VerticalContentAlignment="Center">
+                                    <rows:RowLabel Text="Zone backdrops" Emblem="Layers" IsOn="{Binding #ChkBackdrop.IsChecked}"/>
+                                </CheckBox>
+                                <rows:RowLabel Text="Backdrop opacity" Emblem="Clear" HorizontalAlignment="Left" Margin="0,6,0,0"/>
                                 <Slider x:Name="SldBackdropOpacity" Theme="{StaticResource PinkSlider}" Minimum="0" Maximum="1"/>
-                                <CheckBox x:Name="ChkTunnel" Theme="{StaticResource Chk}" Content="3D rabbit-hole tunnel" Margin="0,10,0,0"
-                                          ToolTip.Tip="An endless procedurally-generated 3D tunnel rendered behind the game. Heavier on the GPU — default off."/>
+                                <CheckBox x:Name="ChkTunnel" Theme="{StaticResource Chk}" Margin="0,10,0,0"
+                                          ToolTip.Tip="An endless procedurally-generated 3D tunnel rendered behind the game. Heavier on the GPU — default off." VerticalContentAlignment="Center">
+                                    <rows:RowLabel Text="3D rabbit-hole tunnel" Emblem="Spiral" IsOn="{Binding #ChkTunnel.IsChecked}"/>
+                                </CheckBox>
                             </StackPanel>
                         </Border>
 
@@ -502,11 +535,11 @@
                                 <TextBlock x:Name="TxtKeybindsSub" Text="your equipped toy fires on this, mid-descent. the second pocket isn't sewn yet."
                                            Foreground="{StaticResource TextMut}" FontSize="11" Margin="0,0,0,10"/>
                                 <StackPanel x:Name="RowToyKey1" Orientation="Horizontal" Margin="0,0,0,8">
-                                    <TextBlock Text="Toy 1" Theme="{StaticResource Lbl}"/>
+                                    <rows:RowLabel Text="Toy 1" Emblem="Click" MinWidth="150" Margin="0,0,10,0"/>
                                     <ComboBox x:Name="CmbAccKey1" Theme="{StaticResource DarkComboBoxStyle}" Width="70" SelectionChanged="AccKey_Changed"/>
                                 </StackPanel>
                                 <StackPanel x:Name="RowToyKey2" Orientation="Horizontal">
-                                    <TextBlock Text="Toy 2" Theme="{StaticResource Lbl}"/>
+                                    <rows:RowLabel Text="Toy 2" Emblem="Click" MinWidth="150" Margin="0,0,10,0"/>
                                     <ComboBox x:Name="CmbAccKey2" Theme="{StaticResource DarkComboBoxStyle}" Width="70" SelectionChanged="AccKey_Changed"/>
                                 </StackPanel>
                             </StackPanel>
@@ -538,17 +571,23 @@
                                         <Button Content="{loc:Str haptics_temperament_tease}" Tag="Tease" Click="Preset_Click" Theme="{StaticResource Stepper}" Width="NaN" Padding="10,4" Margin="0,0,6,0"/>
                                         <Button Content="Flash-only" Tag="Flash-only" Click="Preset_Click" Theme="{StaticResource Stepper}" Width="NaN" Padding="10,4"/>
                                     </StackPanel>
-                                    <CheckBox x:Name="ChkDarters" Theme="{StaticResource Chk}" Content="White rabbits (fast bonus catch targets)" Margin="0,12,0,0"/>
+                                    <CheckBox x:Name="ChkDarters" Theme="{StaticResource Chk}" Margin="0,12,0,0" VerticalContentAlignment="Center">
+                                        <rows:RowLabel Text="White rabbits (fast bonus catch targets)" Emblem="Fast" IsOn="{Binding #ChkDarters.IsChecked}"/>
+                                    </CheckBox>
                                 </StackPanel>
                             </Border>
 
                             <Border Theme="{StaticResource CardStyle}">
                                 <StackPanel>
                                     <TextBlock Text="MANTRAS &amp; LOOPS" Theme="{StaticResource SectionHdr}"/>
-                                    <CheckBox x:Name="ChkBoonDraft" Theme="{StaticResource Chk}" Content="Mantra draft between loops"/>
-                                    <CheckBox x:Name="ChkCurses" Theme="{StaticResource Chk}" Content="Allow sins"/>
+                                    <CheckBox x:Name="ChkBoonDraft" Theme="{StaticResource Chk}" VerticalContentAlignment="Center">
+                                        <rows:RowLabel Text="Mantra draft between loops" Emblem="Loop" IsOn="{Binding #ChkBoonDraft.IsChecked}"/>
+                                    </CheckBox>
+                                    <CheckBox x:Name="ChkCurses" Theme="{StaticResource Chk}" VerticalContentAlignment="Center">
+                                        <rows:RowLabel Text="Allow sins" Emblem="Much" IsOn="{Binding #ChkCurses.IsChecked}"/>
+                                    </CheckBox>
                                     <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                        <TextBlock Text="Loops" Foreground="{StaticResource TextDim}" FontSize="12" VerticalAlignment="Center" Width="50"/>
+                                        <rows:RowLabel Text="Loops" Emblem="Loop" Margin="0,0,10,0"/>
                                         <Button AutomationProperties.Name="fewer waves" Theme="{StaticResource Stepper}" Tag="waves-" Click="Stepper_Click">
                                             <fx:IconGlyph Kind="Subtract" Size="14"/>
                                         </Button>
@@ -667,6 +706,11 @@
 
             <!-- right: character / banner art fills the right half. Thick pink neon border with
                  rounded corners + an animated glow (pulsed in code-behind SetupMenuMotion). -->
+            <!-- The neon glow is this SIBLING layer's BoxShadow, not an Effect on the panel: the art inside breathes
+                 every beat, and an Effect over it would re-blur the whole subtree each frame (P82). StepMenuMotion pulses
+                 it on WPF's numbers (ChaosHubWindow.xaml.cs:2014-2019); at rest it is WPF's XAML glow, 20 at 0.7. -->
+            <Border x:Name="MenuArtGlow" Grid.Column="1" CornerRadius="24" Margin="18,52,2,2" IsHitTestVisible="False"
+                    IsVisible="{Binding #MenuArtPanel.IsVisible}" BoxShadow="0 0 20 0 #B3E84393"/>
             <Border x:Name="MenuArtPanel" Grid.Column="1" CornerRadius="24" Margin="18,52,2,2"
                     BorderThickness="3">
                 <Border.BorderBrush>
@@ -676,9 +720,6 @@
                         <GradientStop Color="#FF9B6CF6" Offset="1"/>
                     </LinearGradientBrush>
                 </Border.BorderBrush>
-                <Border.Effect>
-                    <DropShadowEffect Color="#FFE84393" OffsetX="0" OffsetY="0" BlurRadius="20" Opacity="0.7"/>
-                </Border.Effect>
                 <Grid x:Name="MenuArtClip" Background="Transparent">
                     <!-- Every layer rounds itself: a Border clips its own Background/ImageBrush to its
                          CornerRadius (reliable, unlike UIElement.Clip here). Fog rounds at the canvas. -->

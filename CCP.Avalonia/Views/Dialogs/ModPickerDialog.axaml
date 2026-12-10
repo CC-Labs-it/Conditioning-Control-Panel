@@ -64,7 +64,7 @@
                 <Grid>
                     <TextBlock Text="{loc:Str modpicker_title}" Foreground="{DynamicResource PinkBrush}"
                                FontSize="18" FontWeight="Bold" VerticalAlignment="Center"/>
-                    <Button x:Name="BtnCloseX" Content="X"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnCloseX" Content="X"
                             HorizontalAlignment="Right" VerticalAlignment="Center"
                             Background="Transparent" Foreground="{DynamicResource TextMutedBrush}" FontSize="16" FontWeight="Bold"
                             BorderThickness="0" Cursor="Hand" Padding="8,2"

@@ -19,6 +19,7 @@ using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Speech;
 using ConditioningControlPanel.Services.Safety;
+using ConditioningControlPanel.Services.UI;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
@@ -96,6 +97,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>A test card awards no XP and notifies no service - WPF's own gate.</summary>
         private bool _isTest;
         private bool _covered;   // CoverScreen ran; the Opened fallback must not re-place the card
+        /// <summary>Taken down by a newer card's show (WPF DismissToPool): the slot and the remote
+        /// snapshot belong to the successor, so this card's close releases neither.</summary>
+        private bool _replaced;
 
         // Per-session config (mutable: the WPF original pooled windows and reconfigured on reuse).
         private string _phrase = "";
@@ -119,7 +123,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private int _lastInputLength;     // previous TxtInput.Text length, for the growth fail-safe
         private bool _sawTextInput;       // the text-input handler already credited this change
 
-        // Achievement tracking (kept so the counters the stubbed services want are already correct).
+        // Achievement tracking: CompleteCard hands these to App.Achievements, App.Quests and the Chaster
+        // typo tab, as WPF LockCardWindow.xaml.cs:917-924 does.
         private DateTime _startTime;
         private int _totalErrors;
         private int _totalCharsTyped;
@@ -187,6 +192,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Both MUST tunnel: the bubbling versions run after TextBox's own handling, which is
             // exactly the bug #734 fixed on the WPF side.
             _txtInput.AddHandler(KeyDownEvent, TxtInput_PreviewKeyDown, RoutingStrategies.Tunnel);
+            // The key up that ends a held blocked gesture (WPF e.IsRepeat; see TxtInput_PreviewKeyDown).
+            AddHandler(KeyUpEvent, (_, e) => { if (e.Key == _heldRejectKey) _heldRejectKey = null; },
+                RoutingStrategies.Tunnel, handledEventsToo: true);
+            Deactivated += (_, _) => _heldRejectKey = null;
             _txtInput.AddHandler(TextInputEvent, (_, e) =>
             {
                 _keystrokes += Math.Max(1, e.Text?.Length ?? 1);
@@ -358,10 +367,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <c>Closing</c> — the same hook, so strict mode keeps its teeth off Windows.
         ///
         /// Deregistration from the visible set happens in <see cref="OnClosed"/> rather than here,
-        /// since a cancelled close must not leave the set. ponytail: the WPF override also
-        /// refreshed the watchdog snapshot, un-poisoned its hwnd, pulled the card out of the
-        /// keep-alive pool and released App.InteractionQueue's LockCard slot (#462) — all four are
-        /// Win32 or service, see <see cref="ShowOnAllMonitors"/>.
+        /// since a cancelled close must not leave the set; that is also where the card leaves the
+        /// dead-man's switch and the last one releases the LockCard queue slot (#462). WPF's
+        /// un-poisoning of the hwnd and the pool removal have no twin here: there is no pool.
         /// </summary>
         protected override void OnClosing(WindowClosingEventArgs e)
         {
@@ -387,9 +395,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _closeTimer?.Stop();
             _closeTimer = null;
             _allWindows.Remove(this);
+            Platform.LockCardDeadManSwitch.Cards.Unregister(this);   // the last card out stands the switch down
+            if (_replaced)
+            {
+                base.OnClosed(e);
+                return;
+            }
             if (_allWindows.Count == 0 || _isPrimary) ClearRemoteSnapshot();
             base.OnClosed(e);
-            if (_allWindows.Count == 0) AllClosed?.Invoke();
+            if (_allWindows.Count == 0)
+            {
+                AllClosed?.Invoke();
+                // WPF OnClosing's last-window release (InteractionQueueService.Complete): the next waiting item starts.
+                Queue.Complete(InteractionQueueCoordinator.InteractionType.LockCard);
+            }
         }
 
         // ── Anti-cheat ─────────────────────────────────────────────────────────
@@ -403,20 +422,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (!IsBlockedInputGesture(e.Key, e.KeyModifiers)) return;
 
-            // Auto-repeat: still swallowed, but WITHOUT the feedback. Holding Ctrl+Z fires ~30 of
-            // these a second and each RejectCheat starts an animation on a fullscreen window.
-            // The first press already shook the card, which is all the "no" the user needs.
-            // ponytail: Avalonia's KeyEventArgs has no IsRepeat, so the throttle is by elapsed time
-            // instead — same effect, one shake per burst.
-            var now = DateTime.UtcNow;
-            var repeat = now - _lastRejectAt < TimeSpan.FromMilliseconds(400);
-            _lastRejectAt = now;
+            // Auto-repeat: still swallowed, but WITHOUT the feedback (WPF :260 `e.IsRepeat`). Holding
+            // Ctrl+Z fires ~30 of these a second and each RejectCheat starts an animation on every
+            // fullscreen card. The first press already shook every card. Avalonia's KeyEventArgs has
+            // no IsRepeat, so a repeat is what the OS repeat is: a down of the key already held, with
+            // no key up between. Separate quick presses each shake, as in WPF.
+            var repeat = _heldRejectKey == e.Key;
+            _heldRejectKey = e.Key;
 
             e.Handled = true;
             if (!repeat) RejectCheat($"key {e.KeyModifiers}+{e.Key}");
         }
 
-        private DateTime _lastRejectAt = DateTime.MinValue;
+        /// <summary>The blocked gesture key held down right now (cleared on its key up).</summary>
+        private Key? _heldRejectKey;
 
         /// <summary>
         /// Every keyboard gesture that could put text into the box without typing it, or take text
@@ -468,12 +487,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>
         /// Visible "no" for a blocked shortcut or a rejected bulk insert. Deliberately wordless (a
-        /// shake of the card) so there is no new user-facing string to localize.
+        /// shake of every card, mirrors included, WPF :325-332) so there is no new user-facing string
+        /// to localize.
         /// </summary>
         private void RejectCheat(string reason)
         {
             Log.Debug("LockCardWindow: blocked cheat attempt ({Reason})", reason);
-            try { ShakeCard(); } catch { }
+            foreach (var window in Fanout())
+            {
+                try { window.ShakeCard(); } catch { }
+            }
         }
 
         /// <summary>Zero the typing credit. Called wherever the input is cleared.</summary>
@@ -620,9 +643,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 try { ReactionCompleted?.Invoke(_phrase, _totalErrors, _requiredRepeats); } catch (Exception ex) { Log.Debug("lock card reaction handler: {E}", ex.Message); }
                 try { Completed?.Invoke(); } catch (Exception ex) { Log.Debug("lock card completed handler: {E}", ex.Message); }
                 ConditioningControlPanel.Services.Remote.RemoteScreenFeed.Note("done");   // WPF LockCardCompleted
+                // WPF LockCardService.NotifyCompleted (:55-70): EMI's lockCardSolved, fired from the one place a
+                // completed card is announced. {n} = tries; a clean card carries no number.
+                try { EmiDeskFire("lockCardSolved", _totalErrors > 0 ? (object?)new { n = _totalErrors + 1 } : null); }
+                catch (Exception ex) { Log.Debug("lock card EMI moment: {E}", ex.Message); }
             }
 
-            // ponytail: NotifyCompleted also announces to EMI and other service subscribers (WPF LockCardService.cs:47-71).
             Log.Information("Lock Card completed - {Repeats} repeats in {Time:F1}s with {Errors} errors{Test}",
                 _requiredRepeats, completionTime, _totalErrors, _isTest ? " (TEST)" : "");
 
@@ -703,7 +729,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>Also false while the listener's key resolved to no keycode: a strict card must not
         /// lose Esc to a panic key that can never fire.</summary>
-        private static bool PanicHookIsInstalled => Platform.PanicListeners.Live;   // X11 listener or the Windows hook
+        private static bool PanicHookIsInstalled => PanicLiveForTest ?? Platform.PanicListeners.Live;   // X11 listener or the Windows hook
+
+        /// <summary>Test seam: a headless run has no global listener; null = ask the real ones.</summary>
+        internal static bool? PanicLiveForTest;
+
+        /// <summary>Shakes started on this card (tests count the "no").</summary>
+        internal int ShakeCount { get; private set; }
+
+        /// <summary>The bottom hint as painted now (tests read it).</summary>
+        internal string EscHintShown => _txtEscHint?.Text ?? "";
 
         /// <summary>
         /// #875: does Esc close THIS card? Non-strict cards: yes. Strict cards: only while a panic
@@ -742,9 +777,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }
                 else
                 {
-                    // Refused. The gate is live, so repaint the hint now that the user has told us
-                    // they are looking for the exit.
-                    RefreshEscHint();
+                    // Refused. The gate is live, so repaint the hint on every card now that the user
+                    // has told us they are looking for the exit (WPF :711-714).
+                    foreach (var window in Fanout())
+                    {
+                        try { window.RefreshEscHint(); } catch { }
+                    }
                 }
             }
 
@@ -857,6 +895,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// </summary>
         private void ShakeCard()
         {
+            ShakeCount++;
             var transform = new TranslateTransform();
             _cardBorder.RenderTransform = transform;
 
@@ -945,6 +984,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             int consecutiveUnavailable = 0;
             try
             {
+                // WPF :1060-1064: a wake/PTT loop just stood down still holds its capture for a beat (StopWakeLoop
+                // only cancels it), so give it up to 24 x 25 ms to release the mic before the first listen. This head's
+                // wake loop listens on the speech engine or the wake spotter, so both are waited on
+                // (MainShellWindow.VoiceCommands.cs:289 waits the same pair).
+                if (_evictedVoiceInput)
+                    await WaitForMicReleaseAsync(
+                        () => Speech?.IsListening == true || Platform.PulseMicSource.Wake?.IsListening == true,
+                        d => Task.Delay(d, ct), ct);
+
                 while (!_isCompleted && _voiceMode && !ct.IsCancellationRequested)
                 {
                     if (Speech?.IsAvailable != true)
@@ -1007,6 +1055,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (OperationCanceledException) { /* cancelled on close / panic / privacy pill */ }
             catch (Exception ex) { Log.Warning("LockCardWindow: voice solve loop failed: {Error}", ex.Message); }
             finally { StopVoiceSolve(); }
+        }
+
+        internal const int MicReleaseSteps = 24, MicReleaseStepMs = 25;
+
+        /// <summary>WPF :1062-1063: wait while the evicted capture still holds the mic, 25 ms a step, 24 steps at most.
+        /// Returns the steps waited.</summary>
+        internal static async Task<int> WaitForMicReleaseAsync(Func<bool> micHeld, Func<int, Task> delay,
+            System.Threading.CancellationToken ct)
+        {
+            int i = 0;
+            for (; i < MicReleaseSteps && micHeld() && !ct.IsCancellationRequested; i++)
+                await delay(MicReleaseStepMs);
+            return i;
         }
 
         // The engine raises these on the capture thread.
@@ -1104,7 +1165,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void ShowWithGentle()
         {
             if (GentleVisuals.On) Opacity = 0;
-            Show();
+            // WPF LockCardWindow.xaml.cs:1750-1751: a wedge inside the fullscreen Show names this card in the hang report.
+            using (Platform.VideoDiag.UiScope("LockCardWindow.Show(fullscreen layered)"))
+            using (Platform.HangContext.Scope("lockCard.show"))
+                Show();
             if (!GentleVisuals.On) return;
             var duration = TimeSpan.FromMilliseconds(GentleVisuals.RiseMs(GentleVisuals.FadeMs(0)));
             Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = duration } };
@@ -1121,13 +1185,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <para>What the WPF original did that is deliberately NOT reproduced:</para>
         ///  - the keep-alive pool of realized layered windows and its #494 render-thread deadlock
         ///    workaround, both WPF-specific;
-        ///  - the background dead-man's switch that force-dropped every cover through
-        ///    <c>SetLayeredWindowAttributes</c> + <c>SetWindowPos</c> on raw hwnds. There is no
-        ///    equivalent, so a wedged UI thread on this head leaves the cover up. That is the
-        ///    single largest behavioural loss in this file;
-        ///  - the deferred show across display changes, and
-        ///    <c>DisableProcessWindowsGhosting</c> / the <c>WM_DPICHANGED</c> swallow-hook, both
-        ///    Windows-only and simply dropped.
+        ///  - the <c>WM_DPICHANGED</c> swallow-hook, Windows-only and simply dropped.
+        ///
+        /// <para>The deferred show across a display change IS reproduced (WPF :1663-1677): while
+        /// <see cref="DisplayChangeCoordinator.SpawnsSuppressed"/> holds (Screens.Changed, a DPI change,
+        /// WM_DPICHANGED), the show waits 900 ms and retries, at most 6 times, so the card always appears.</para>
+        ///
+        /// <para>The dead-man's switch IS reproduced (<see cref="Platform.LockCardDeadManSwitch"/>):
+        /// every card registers in <see cref="Build"/>, a background thread drops every cover off the
+        /// UI thread after 10 s without an answer and ends the process at 40 s, and ghosting is
+        /// switched off once before the first card, as WPF does.</para>
         ///
         /// <para>Placement: each card is un-maximized and given its screen's pixel rect before it
         /// is shown, so the WM maps it there. A move after mapping is the WM's call (KWin clamped
@@ -1135,22 +1202,53 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// </summary>
         public static void ShowOnAllMonitors(string phrase, int repeats, bool strictMode, bool isTest = false, bool voiceMode = false)
         {
-            // A card is already up. Reconfiguring live covers would drop the lock mid-solve, which
-            // is also why the WPF original deferred a second show rather than reusing the set.
-            if (_allWindows.Count > 0)
+            // WPF :1663-1677: a display topology / DPI change is mid-flight. Defer briefly rather than drop (a
+            // lock card is a required interaction), with the retries bounded so the card always appears.
+            if (DisplayChangeCoordinator.SpawnsSuppressed && _deferAttempts < DeferMaxAttempts)
             {
-                if (!_allWindows.All(w => w._fadingOut)) return;
-                ForceCloseAll();
-            }
-
-            // #763 (WPF LockCardService.cs:157): a visible pop quiz blocks the card. Hold one
-            // replay until the last quiz closes, as PopQuizHost does the other way round.
-            if (PopQuizWindow.IsAnyOpen())
-            {
-                Log.Warning("LockCard: a pop quiz is on screen. Holding this card until it closes.");
-                _heldForQuiz = () => ShowOnAllMonitors(phrase, repeats, strictMode, isTest, voiceMode);
+                _deferAttempts++;
+                _deferTimer?.Dispose();
+                IDisposable? timer = null;
+                timer = DispatcherTimer.RunOnce(() =>
+                {
+                    if (!ReferenceEquals(_deferTimer, timer)) return;   // cancelled by a stop or a newer defer
+                    _deferTimer = null;
+                    ShowOnAllMonitors(phrase, repeats, strictMode, isTest, voiceMode);
+                }, TimeSpan.FromMilliseconds(DeferIntervalMs));
+                _deferTimer = timer;
+                Log.Debug("LockCardWindow: display change in progress - deferring card (attempt {N})", _deferAttempts);
                 return;
             }
+            CancelDeferredShow();
+
+            // A card is already up (a stray overlap: the interaction queue normally keeps cards apart).
+            // WPF :1683-1694 takes every visible card down (DismissToPool) and shows the new one in the
+            // same queue slot, a card still fading out included. Stricter here: an unsolved strict card
+            // is never swapped for a card that is not strict, so a stray show can never hand out an
+            // easier exit; that new card is dropped instead.
+            if (_allWindows.Count > 0)
+            {
+                if (!strictMode && _allWindows.Any(w => w._strictMode && !w._isCompleted && !w._fadingOut))
+                {
+                    Log.Warning("LockCard: a strict card is on screen; a non-strict card never replaces it. Dropped.");
+                    return;
+                }
+                ReplaceAll();
+            }
+
+            // #763 (WPF LockCardService.cs:157): a visible pop quiz blocks the card. It waits in the
+            // shared interaction queue and shows once the quiz has closed.
+            if (PopQuizWindow.IsAnyOpen())
+            {
+                Log.Warning("LockCard: a pop quiz is on screen. Deferring this card to the interaction queue.");
+                Queue.Defer(InteractionQueueCoordinator.InteractionType.LockCard,
+                    () => ShowOnAllMonitors(phrase, repeats, strictMode, isTest, voiceMode));
+                return;
+            }
+
+            // WPF :1707-1710: a hung fullscreen topmost cover must never be replaced by a DWM ghost the
+            // dead-man's switch cannot reach.
+            Platform.LockCardDeadManSwitch.DisableGhostingOnce();
 
             try
             {
@@ -1207,13 +1305,37 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var window = new LockCardWindow { _isPrimary = isPrimary, _isTest = isTest };
             window.Configure(phrase, repeats, strictMode, voiceMode);
             _allWindows.Add(window);
+            // Armed before Show, on every card (primary and each mirror): the native window exists from the
+            // constructor, so the Show that could wedge is already covered (WPF BeginWatchdogShow, #984).
+            Platform.LockCardDeadManSwitch.Cards.Register(window, window.TryGetPlatformHandle());
             if (isPrimary) window.PublishRemoteSnapshot(0);
             return window;
         }
 
         /// <summary>Whether a lock card is on screen. BubbleCountResultWindow's mercy flow polls
-        /// this every 500 ms to learn when the card has been solved.</summary>
-        public static bool IsAnyOpen() => _allWindows.Count > 0;
+        /// this every 500 ms to learn when the card has been solved. A show deferred on a display change
+        /// counts too (WPF :155), so a poller never concludes the card closed before it opened.</summary>
+        public static bool IsAnyOpen() => _allWindows.Count > 0 || _deferTimer != null;
+
+        // WPF :64-66: holds a show while a display change settles; ~5.4 s ceiling, a required card always appears.
+        private static IDisposable? _deferTimer;
+        private static int _deferAttempts;
+        internal const int DeferMaxAttempts = 6;
+        internal const int DeferIntervalMs = 900;
+        internal static bool HasDeferredShow => _deferTimer != null;
+
+        /// <summary>WPF DismissAll / EmergencyRecoveryCleanup (:1259-1261, :1509-1511): a pending deferred show
+        /// is cancelled, so a card can never pop up after "stop everything". True when one was pending.</summary>
+        private static bool CancelDeferredShow()
+        {
+            var pending = _deferTimer;
+            _deferTimer = null;
+            _deferAttempts = 0;
+            pending?.Dispose();
+            return pending != null;
+        }
+        /// <summary>Every open card, mirrors included: the z-order reconciler raises them back over a forced pass.</summary>
+        internal static IReadOnlyList<LockCardWindow> OpenCards => _allWindows;
 
         /// <summary>WPF sizes each card to its screen's full bounds (:380-396). Maximized alone is
         /// not enough: KWin will not maximize a CanResize=False window, which left the live card a
@@ -1234,6 +1356,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>A real (not test) card was completed (WPF TotalLockCardsCompleted; the leash task counts these).</summary>
         internal static event Action? Completed;
         internal static event Action<string, int, int>? ReactionCompleted;
+        /// <summary>The desk's Fire (a seam: tests record the moment).</summary>
+        internal static Action<string, object?> EmiDeskFire = (moment, ctx) => EmiDesk.EmiDeskService.Instance.Fire(moment, ctx);
 
         /// <summary>The CoreLockCard surface (seeded in App): draw the next phrase and resolve its repeat
         /// count through the three modes exactly as WPF LockCardService.ShowLockCard does.</summary>
@@ -1244,14 +1368,71 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal static void PostNext(bool isTest)
         {
             var gen = CloseGeneration;
-            void Request() { if (gen == CloseGeneration) EnqueueOrRun("card", () => ShowNext(isTest)); }
+            void Request() { if (gen == CloseGeneration) RequestCard(() => ShowNext(isTest)); }
             if (Dispatcher.UIThread.CheckAccess()) Request(); else Dispatcher.UIThread.Post(Request);
         }
 
-        // WPF InteractionQueueService.TryStart: one pending request per type, in request order.
-        private static DispatcherTimer? _pendingTimer;
-        private static readonly Queue<(string Type, Action Run)> _pending = new();
-        private static bool _replaying;
+        // ── The shared interaction queue (CCP.Core InteractionQueueCoordinator.Shared) ─────────────
+        // WPF Services/UI/InteractionQueueService.cs: lock card, pop quiz, mandatory video, web video and
+        // Bubble Count wait in ONE first-in-first-out slot. The members below are this head's seat on it.
+
+        private static InteractionQueueCoordinator Queue => InteractionQueueCoordinator.Shared;
+
+        /// <summary>Seeds the shared queue's probe and hooks once (App start; the static constructor too, for tests).</summary>
+        internal static void SeedInteractionQueue()
+        {
+            var q = Queue;
+            q.Scheduler = action => Dispatcher.UIThread.Post(action);   // never inline (WPF :215-241 BeginInvoke)
+            q.Holds = Holds;
+            q.ResetHook = EndWebVideo;
+            // WPF :465-470: a lock card or pop quiz still up after 30 minutes is force-closed.
+            q.ForceCleanup = type =>
+            {
+                if (type == InteractionQueueCoordinator.InteractionType.LockCard) ForceCloseAll();
+                else if (type == InteractionQueueCoordinator.InteractionType.PopQuiz) PopQuizWindow.ForceCloseAll();
+            };
+        }
+
+        /// <summary>What holds the screen, per type (WPF's slot): the card, the quiz, the clip or its verdict screen,
+        /// the game, the web-video claim. Plain reads, as the head's busy gate always was: a caller off the UI thread
+        /// (a browser takeover's slot check) must never block on it.</summary>
+        private static bool Holds(InteractionQueueCoordinator.InteractionType type) => type switch
+        {
+            InteractionQueueCoordinator.InteractionType.LockCard => IsAnyOpen(),
+            InteractionQueueCoordinator.InteractionType.PopQuiz => PopQuizWindow.IsAnyOpen(),
+            InteractionQueueCoordinator.InteractionType.Video =>
+                CoreEngine.Video?.IsPlaying == true || Overlays.MandatoryVideoOverlay.Instance.Messages.Count != 0,
+            InteractionQueueCoordinator.InteractionType.BubbleCount => CoreEngine.BubbleCount?.IsBusy == true,
+            InteractionQueueCoordinator.InteractionType.WebVideo => WebVideoClaimed,
+            _ => false,
+        };
+
+        /// <summary>WPF LockCardService.ShowLockCard (:147-209): a card or quiz on screen defers this card to the queue
+        /// once, and the dequeued replay that still finds one open is dropped (#676, #763); any other interaction
+        /// holding or waiting for the screen queues it. Otherwise it shows now. True when shown or queued.</summary>
+        internal static bool RequestCard(Action show, bool isDeferredReplay = false)
+        {
+            var open = IsAnyOpen() || PopQuizWindow.IsAnyOpen();
+            switch (LockCardScheduler.ResolveBlockedCardAction(open, isDeferredReplay, hasInteractionQueue: true))
+            {
+                case LockCardScheduler.BlockedCardAction.DropAfterReDefer:
+                    Log.Warning("LockCard: deferred card still blocked on replay ({Blocker} is open). Dropping after one re-defer.",
+                        IsAnyOpen() ? "a lock card" : "a pop quiz");
+                    return false;
+                case LockCardScheduler.BlockedCardAction.Defer:
+                    Log.Warning("LockCard: {Blocker} is already open. Deferring this lock card to the interaction queue.",
+                        IsAnyOpen() ? "a lock card" : "a pop quiz");
+                    if (!Queue.Defer(InteractionQueueCoordinator.InteractionType.LockCard, () => RequestCard(show, isDeferredReplay: true)))
+                        Queue.RunAdmitted(() => RequestCard(show, isDeferredReplay: true));
+                    return true;
+            }
+            if (Queue.Defer(InteractionQueueCoordinator.InteractionType.LockCard, () => RequestCard(show, isDeferredReplay: true)))
+                return true;
+            show();
+            if (IsAnyOpen()) Queue.Began(InteractionQueueCoordinator.InteractionType.LockCard);
+            return IsAnyOpen();
+        }
+
         private static bool _webSession, _webClaim, _webPlaying, _webNavigating, _webTakeover;
         private static long _webDeadline;
         /// <summary>Bumped each time a new web-video claim starts, so a late cleanup can end only the claim it saw.</summary>
@@ -1259,6 +1440,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // WPF BrowserMediaService.cs:158-180, 225-260: the WebVideo slot is independent of protection.
         internal static bool WebVideoClaimed => _webClaim && Environment.TickCount64 < _webDeadline
             && (!_webPlaying || Tabs.SettingsTabView.BrowserMediaRecent);
+        // WPF BrowserMediaService.cs:161-162 TryStart(WebVideo, queue: false): the claim is taken only when nothing else
+        // holds the screen, a refused one is discarded, never queued.
         internal static void BeginWebVideoTakeover()
         {
             var available = WebVideoClaimed || !OtherInteractionActive;
@@ -1277,92 +1460,58 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal static void CancelWebVideoTakeover() { if (_webTakeover && !_webPlaying) EndWebVideo(); }
         /// <summary>Ends the claim only if no new one started since <paramref name="generation"/> was read.</summary>
         internal static void EndWebVideo(int generation) { if (generation == WebVideoClaimGeneration) EndWebVideo(); }
-        internal static void EndWebVideo() { _webSession = _webClaim = _webPlaying = _webNavigating = _webTakeover = false; _webDeadline = 0; }
-
-        private static bool OtherInteractionActive => CurrentInteraction != null;
-
-        /// <summary>WPF InteractionQueue.CurrentInteraction (InteractionType names): what holds the screen, else null.</summary>
-        internal static string? CurrentInteraction =>
-            IsAnyOpen() ? "LockCard" : PopQuizWindow.IsAnyOpen() ? "PopQuiz"
-            : CoreEngine.Video?.IsPlaying == true || Overlays.MandatoryVideoOverlay.Instance.Messages.Count != 0 ? "Video"
-            : CoreEngine.BubbleCount?.IsBusy == true ? "BubbleCount" : WebVideoClaimed ? "WebVideo" : null;
-
-        /// <summary>WPF InteractionQueue.ForceReset: free the slot (the web video claim) and drop every queued request.</summary>
-        internal static void ForceResetQueue() { DropPendingCard(); EndWebVideo(); }
-
-        /// <summary>Run a request that the slot already admitted (WPF TryStart when not busy): it is never queued.</summary>
-        internal static T RunUnqueued<T>(Func<T> run)
+        /// <summary>WPF BrowserMediaService.cs:370 CompleteIfCurrent(WebVideo): the claim goes and a waiting item starts.</summary>
+        internal static void EndWebVideo()
         {
-            var (was, wasForced) = (_replaying, ForcedRun);
-            _replaying = ForcedRun = true;
-            try { return run(); }
-            finally { (_replaying, ForcedRun) = (was, wasForced); }
+            var had = _webClaim;
+            _webSession = _webClaim = _webPlaying = _webNavigating = _webTakeover = false; _webDeadline = 0;
+            if (had) Queue.Complete(InteractionQueueCoordinator.InteractionType.WebVideo);
         }
 
-        /// <summary>True inside <see cref="RunUnqueued"/>: WPF's ForceReset cleared the slot, so a bubble round does not hold the clip.</summary>
-        internal static bool ForcedRun { get; private set; }
+        private static bool OtherInteractionActive => Queue.CurrentInteraction != null;
 
-        internal static bool InteractionBusy => !_replaying && (OtherInteractionActive || _pending.Count != 0);
-        internal static bool HasPendingInteraction => _pending.Count != 0;
-        internal static string? FirstPendingInteractionName => _pending.Count == 0 ? null : _pending.Peek().Type switch
-            { "card" => "LockCard", "quiz" => "PopQuiz", "video" => "Video", "bubble" => "BubbleCount", var other => other };
-        internal static string? ActiveInteractionName => IsAnyOpen() ? "LockCard" : PopQuizWindow.IsAnyOpen() ? "PopQuiz"
-            : CoreEngine.Video?.IsPlaying == true || Overlays.MandatoryVideoOverlay.Instance.Messages.Count != 0 ? "Video"
-            : CoreEngine.BubbleCount?.IsBusy == true ? "BubbleCount"
-            : WebVideoClaimed || ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.HoldsScreen ? "WebVideo" : null;
+        /// <summary>WPF InteractionQueue.CurrentInteraction (InteractionType names): what holds the screen, else null.</summary>
+        internal static string? CurrentInteraction => Queue.CurrentInteraction?.ToString();
+
+        /// <summary>WPF InteractionQueue.ForceReset: drop every queued request and free the slot (the web video claim).</summary>
+        internal static void ForceResetQueue() => Queue.ForceReset();
+
+        /// <summary>Run a request that the slot already admitted (WPF TryStart when not busy): it is never queued.</summary>
+        internal static T RunUnqueued<T>(Func<T> run) => Queue.RunUnqueued(run);
+
+        /// <summary>True inside <see cref="RunUnqueued"/>: WPF's ForceReset cleared the slot, so a bubble round does not hold the clip.</summary>
+        internal static bool ForcedRun => Queue.ForcedRun;
+
+        /// <summary>WPF InteractionQueue.IsBusy: something holds the screen or waits for it.</summary>
+        internal static bool InteractionBusy => Queue.IsBusy;
+        internal static bool HasPendingInteraction => Queue.QueuedCount != 0;
+        internal static string? FirstPendingInteractionName => Queue.FirstQueued?.ToString();
+        internal static string? ActiveInteractionName => CurrentInteraction
+            ?? (ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.HoldsScreen ? "WebVideo" : null);
+
+        /// <summary>The Test Video reset (WPF VideoFeatureControl.xaml.cs:535,552 ForceReset): the queue goes, and so do a
+        /// pop quiz and a non-strict card, unless Lockdown holds them.</summary>
         internal static void ForceResetInteractionQueue()
         {
-            DropPendingCard(); DropHeld(); EndWebVideo();
+            Queue.ForceReset();
             if (ConditioningControlPanel.Services.LockdownService.Current?.IsActive == true) return;
             PopQuizWindow.ForceCloseAll();
             if (!_allWindows.Any(w => w._strictMode)) ForceCloseAll();
         }
-        internal static bool DeferQuiz(Action run) => Dispatcher.UIThread.Invoke(() => Defer("quiz", run));
-        internal static void DropQuiz() => Dispatcher.UIThread.Invoke(() =>
-        {
-            var keep = _pending.Where(item => item.Type != "quiz").ToArray();
-            _pending.Clear();
-            foreach (var item in keep) _pending.Enqueue(item);
-            if (_pending.Count == 0) { _pendingTimer?.Stop(); _pendingTimer = null; }
-        });
+        internal static bool DeferQuiz(Action run) => Dispatcher.UIThread.Invoke(() =>
+            Queue.Defer(InteractionQueueCoordinator.InteractionType.PopQuiz, run));
+        internal static void DropQuiz() => Queue.Remove(InteractionQueueCoordinator.InteractionType.PopQuiz);
 
+        /// <summary>WPF VideoService.TriggerVideo :2302-2304: an open floating run takes the trigger as one more window
+        /// before the queue is asked, so a floating join is never queued.</summary>
         internal static bool DeferVideo(Action run) => Dispatcher.UIThread.Invoke(() =>
-            CoreEngine.Video?.IsRequestingFloatingJoin != true && Defer("video", run));
-        internal static bool DeferBubble(Action run) => Dispatcher.UIThread.Invoke(() => Defer("bubble", run));
+            CoreEngine.Video?.IsRequestingFloatingJoin != true
+            && Queue.Defer(InteractionQueueCoordinator.InteractionType.Video, run));
+        internal static bool DeferBubble(Action run) => Dispatcher.UIThread.Invoke(() =>
+            Queue.Defer(InteractionQueueCoordinator.InteractionType.BubbleCount, run));
 
-        private static bool Defer(string type, Action run)
-        {
-            if (_replaying || (!OtherInteractionActive && _pending.Count == 0)) return false;
-            if (!_pending.Any(item => item.Type == type)) _pending.Enqueue((type, run));
-            if (_pendingTimer == null)
-            {
-                _pendingTimer = new DispatcherTimer { Interval = BubbleCountScheduler.QueuePoll };
-                _pendingTimer.Tick += (_, _) => RetryPendingCard();
-                _pendingTimer.Start();
-            }
-            return true;
-        }
-
-        private static void EnqueueOrRun(string type, Action run)
-        {
-            if (!Defer(type, run)) run();
-        }
-
-        internal static void RetryPendingCard()
-        {
-            if (_pending.Count == 0 || OtherInteractionActive) return;
-            var item = _pending.Dequeue();
-            if (_pending.Count == 0) { _pendingTimer?.Stop(); _pendingTimer = null; }
-            try { _replaying = true; item.Run(); }
-            finally { _replaying = false; }
-        }
-
-        private static void DropPendingCard()
-        {
-            _pending.Clear();
-            _pendingTimer?.Stop();
-            _pendingTimer = null;
-        }
+        /// <summary>Starts the oldest waiting request if the screen is free (the queue's poll; tests call it directly).</summary>
+        internal static void RetryPendingCard() => Queue.Pump();
 
         /// <param name="strict">Null: the player's own setting. The leash passes false (never a strict card).</param>
         internal static void ShowNext(bool isTest, bool? strict)
@@ -1388,18 +1537,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal bool IsCompleted => _isCompleted;
         internal string PhraseShown => _txtPhrase.Text ?? "";
 
-        /// <summary>The last card left the screen: a pop quiz deferred behind it replays (#763).</summary>
+        /// <summary>The last card left the screen.</summary>
         public static event Action? AllClosed;
 
-        private static Action? _heldForQuiz;
-
-        /// <summary>Forget a card held behind a pop quiz. An engine stop calls this BEFORE closing the
-        /// quizzes, or the last quiz closing would replay the card (and its mic) mid-stop; WPF's stop
-        /// drops deferred interactions the same way.</summary>
-        internal static void DropHeld() => _heldForQuiz = null;
-
-        static LockCardWindow() =>
-            PopQuizWindow.AllClosed += () => { var r = _heldForQuiz; _heldForQuiz = null; r?.Invoke(); };
+        static LockCardWindow() => SeedInteractionQueue();
 
         /// <summary>Moves on every ForceCloseAll: a card posted before it is dropped (WPF shows synchronously).</summary>
         internal static int CloseGeneration => System.Threading.Volatile.Read(ref _closeGeneration);
@@ -1415,8 +1556,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 Dispatcher.UIThread.Invoke(() =>
                 {
-                    DropPendingCard();
-                    _heldForQuiz = null;
+                    // WPF DismissAll (:1256-1285) leaves the queue alone: every stop path resets it first
+                    // (InteractionQueue.ForceReset), and a plain dismiss lets the next waiting item start.
+                    // WPF :1259-1261: a show deferred on a display change is cancelled first.
+                    var deferred = CancelDeferredShow();
                     var windows = _allWindows.ToList();
                     _allWindows.Clear();
                     ClearRemoteSnapshot();
@@ -1424,7 +1567,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     {
                         window._isCompleted = true;
                         try { window.Close(); } catch { }
+                        Platform.LockCardDeadManSwitch.Cards.Unregister(window);   // a never-shown card too
                     }
+                    // A cancelled deferred show held the slot too (IsAnyOpen); WPF's count guard left it held.
+                    if (windows.Count > 0 || deferred) Queue.Complete(InteractionQueueCoordinator.InteractionType.LockCard);
                 }, DispatcherPriority.Send, System.Threading.CancellationToken.None, TimeSpan.FromSeconds(5));
             }
             catch (TimeoutException)
@@ -1435,6 +1581,53 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 // The dispatcher may cancel pending work during shutdown.
             }
+        }
+
+        /// <summary>WPF ShowOnAllMonitors' defensive dismiss (:1683-1694): every card on screen goes so a
+        /// newer one can show. Unlike <see cref="ForceCloseAll"/> the queue slot is kept (the successor
+        /// reuses it) and nothing announces the set closed.</summary>
+        private static void ReplaceAll()
+        {
+            var windows = _allWindows.ToList();
+            _allWindows.Clear();
+            ClearRemoteSnapshot();
+            foreach (var window in windows)
+            {
+                window._replaced = true;
+                window._isCompleted = true;   // lets a strict card's OnClosing through
+                window._fadingOut = false;    // a running fade must not close anything later
+                try { window.Close(); } catch { }
+                Platform.LockCardDeadManSwitch.Cards.Unregister(window);
+            }
+        }
+
+        /// <summary>WPF EmergencyRecoveryCleanup (:1499-1558): the UI thread is back after the dead-man's
+        /// switch dropped the covers. Those cards are cloaked or unmapped and cannot be shown again, so
+        /// every one is closed (strict included) and the interaction slot is released. Runs on the UI
+        /// thread, posted at Send priority by the switch.</summary>
+        internal static void EmergencyRecoveryCleanup()
+        {
+            CancelDeferredShow();   // WPF :1509-1511
+            var windows = _allWindows.ToList();
+            _allWindows.Clear();
+            ClearRemoteSnapshot();
+            Log.Warning("[WATCHDOG] LockCardWindow: UI thread recovered after emergency drop - closing {N} dropped card(s)",
+                windows.Count);
+            foreach (var w in windows)
+            {
+                try
+                {
+                    w._isCompleted = true;   // let OnClosing through even in strict mode
+                    w._voiceMode = false;
+                    w.StopVoiceSolve();
+                    w._closeTimer?.Stop();
+                    w._closeTimer = null;
+                    w.Close();
+                }
+                catch { }
+                Platform.LockCardDeadManSwitch.Cards.Unregister(w);
+            }
+            if (windows.Count > 0) Queue.Complete(InteractionQueueCoordinator.InteractionType.LockCard);
         }
 
         /// <summary>

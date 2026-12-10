@@ -63,6 +63,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             InitializeComponent(); // generated: fills the x:Name fields (AvaloniaXamlLoader.Load would not)
             Helpers.ModArt.BindFeaturePlates(this, "features/blink_trainer.png", HeroArt, SideArt);
 
+            // WPF BlinkTrainerTabView.xaml:332: the gated zone is Left-aligned yet fills its slot up
+            // to MaxWidth 940; Avalonia's Left sizes to content, so the slot width is written here.
+            if (BlinkTrainerGatedZone.Parent is Control zoneSlot)
+                zoneSlot.SizeChanged += (_, e) => BlinkTrainerGatedZone.Width = Math.Min(940, e.NewSize.Width);
+
             // WPF fades with a 200ms QuadraticEase InOut storyboard per swap.
             foreach (var img in new[] { BlinkTrainerStageImageA, BlinkTrainerStageImageB })
                 img.Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(200), Easing = new QuadraticEaseInOut() } };
@@ -630,7 +635,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (track?.DecreaseButton is { } fill) fill.Opacity = Math.Clamp(value, 1, 100) / 100.0 * 0.9 + 0.1;
         }
 
-        private void BlinkTrainerSlider_DragStart(object? sender, PointerPressedEventArgs e) => ScaleLabel(sender, 1.15, 100, new BackEaseOut());
+        private void BlinkTrainerSlider_DragStart(object? sender, PointerPressedEventArgs e) => ScaleLabel(sender, 1.15, 100, new global::ConditioningControlPanel.Avalonia.Theme.BackEaseOutAmplitude { Amplitude = 0.6 });   // WPF MainWindow.BlinkTrainer.cs:1159
         private void BlinkTrainerSlider_DragEnd(object? sender, PointerReleasedEventArgs e) => ScaleLabel(sender, 1.0, 150, new QuadraticEaseOut());
         private void BlinkTrainerSlider_LostCapture(object? sender, PointerCaptureLostEventArgs e) => ScaleLabel(sender, 1.0, 150, new QuadraticEaseOut());
 
@@ -674,7 +679,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             => (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.OpenAppSettingsSection("account");
 
         private void BtnOpenDeviceSettings_Click(object? sender, RoutedEventArgs e)
-            => (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.OpenAppSettingsSection("devices");
+            => (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.OpenDeviceSettings();
 
         /// <summary>WPF: the same consent dialog both ways (grant, or review when granted).</summary>
         internal void BtnBlinkTrainerManageConsent_Click(object? sender, RoutedEventArgs e) => GrantConsent();
@@ -688,7 +693,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             {
                 if (TopLevel.GetTopLevel(this) is not Window owner) return;
                 if (!await Dialogs.MessageDialog.ConfirmAsync(owner, Loc.Get("blink_trainer_consent_revoke_confirm_title"),
-                        Loc.Get("blink_trainer_consent_revoke_confirm_body"), defaultToCancel: true)) return;
+                        Loc.Get("blink_trainer_consent_revoke_confirm_body"), defaultToCancel: true, icon: Dialogs.MessageIcon.Warning)) return;
                 RevokeConsent();
             }
             catch (Exception ex) { Log.Warning(ex, "BtnBlinkTrainerRevokeConsent_Click failed"); }
@@ -730,7 +735,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 if (tracker.Calibration == null)
                 {
                     await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("blink_trainer_quick_recal_needs_full_title"),
-                        Loc.Get("blink_trainer_quick_recal_needs_full_body"));
+                        Loc.Get("blink_trainer_quick_recal_needs_full_body"), Dialogs.MessageIcon.Information);
                     return;
                 }
                 bool startedHere = false;
@@ -739,7 +744,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     if (!await tracker.StartAsync())
                     {
                         await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("blink_trainer_quick_recal_start_failed_title"),
-                            Loc.GetF("blink_trainer_quick_recal_start_failed_body", tracker.LastError?.TrimEnd('.') ?? "Error"));
+                            Loc.GetF("blink_trainer_quick_recal_start_failed_body", tracker.State), Dialogs.MessageIcon.Warning);   // WPF MainWindow.BlinkTrainer.cs:1418
                         Refresh();
                         return;
                     }
@@ -777,8 +782,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         /// <summary>WPF ToggleWebcamTrackingAsync (MainWindow.BlinkTrainer.cs:310): stop if running;
-        /// else consent dialog when stale, then start off the UI thread. A failed start says why
-        /// (OpenCV missing, no camera) instead of silently staying off.</summary>
+        /// else consent dialog when stale, then start off the UI thread. A failed start is told by the
+        /// loading splash, as on WPF.</summary>
         internal async void BtnBlinkTrainerStartStopTracker_Click(object? sender, RoutedEventArgs e)
         {
             try
@@ -793,13 +798,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     Refresh();
                     if (!WebcamConsent.IsCurrent(CoreSettings.Current)) return;
                 }
-                BtnBlinkTrainerStartStopTracker.IsEnabled = false;
+                // WPF ToggleWebcamTrackingAsync (:350-353): the button stays as it is while the camera opens and a
+                // failure raises no dialog of its own; the loading splash says why (MainShellWindow.WebcamSplash).
                 bool started = await tracker.StartAsync();
                 if (started) Platform.WebcamTracker.HoldCameraOff(false);
-                BtnBlinkTrainerStartStopTracker.IsEnabled = true;
                 RefreshTrackerButton();
-                if (!started && tracker.LastError != null)
-                    await Dialogs.MessageDialog.ShowAsync(owner, "Webcam tracking", tracker.LastError);
             }
             catch (Exception ex) { Log.Warning(ex, "Blink Trainer tracker toggle failed"); }
         }

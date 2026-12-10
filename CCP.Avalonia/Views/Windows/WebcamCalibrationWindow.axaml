@@ -171,7 +171,7 @@
                            TextWrapping="Wrap" Margin="0,0,0,18"
                            Text="Sit comfortably. ESC cancels at any time."/>
 
-                <Button x:Name="BtnIntroContinue"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnIntroContinue"
                         Padding="32,10" Background="#FF69B4" Foreground="Black"
                         BorderThickness="0" FontWeight="Bold" FontSize="15"
                         Cursor="Hand" HorizontalAlignment="Center">
@@ -267,7 +267,7 @@
                            FontWeight="Bold" HorizontalAlignment="Center"/>
                 <TextBlock x:Name="TxtErrorDetail" Text="" Foreground="White" FontSize="13"
                            Margin="0,12,0,16" TextWrapping="Wrap" HorizontalAlignment="Center"/>
-                <Button x:Name="BtnErrorClose" Padding="20,8"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnErrorClose" Padding="20,8"
                         Background="#FF69B4" Foreground="Black" BorderThickness="0"
                         FontWeight="Bold" Cursor="Hand"
                         HorizontalAlignment="Center">
@@ -295,24 +295,24 @@
                            TextWrapping="Wrap" HorizontalAlignment="Center" MaxWidth="440"/>
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                    <Button x:Name="BtnVerifyAccuracy" Padding="20,10"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnVerifyAccuracy" Padding="20,10"
                             Background="#33333A" Foreground="White" BorderBrush="#FF69B4"
                             BorderThickness="1" FontWeight="SemiBold" Cursor="Hand"
                             Margin="0,0,8,0">
                         <TextBlock Text="Verify accuracy"/>
                     </Button>
-                    <Button x:Name="BtnVerifyBubbleTest" Padding="20,10"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnVerifyBubbleTest" Padding="20,10"
                             Background="#33333A" Foreground="White" BorderBrush="#FF69B4"
                             BorderThickness="1" FontWeight="SemiBold" Cursor="Hand"
                             Margin="0,0,8,0">
                         <TextBlock Text="Bubble test"/>
                     </Button>
-                    <Button x:Name="BtnVerifyRecalibrate" Padding="20,10"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnVerifyRecalibrate" Padding="20,10"
                             Background="#33333A" Foreground="White" BorderThickness="0"
                             Cursor="Hand" Margin="0,0,8,0">
                         <TextBlock Text="{loc:Str toast_legacy_calibration_action}"/>
                     </Button>
-                    <Button x:Name="BtnVerifyDone" Padding="20,10"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnVerifyDone" Padding="20,10"
                             Background="#FF69B4" Foreground="Black" BorderThickness="0"
                             FontWeight="Bold" Cursor="Hand">
                         <TextBlock Text="{loc:Str btn_done}"/>
@@ -321,14 +321,5 @@
             </StackPanel>
         </Border>
 
-        <!-- Verify's live gaze cursor: WPF shows GazeDebugCursorService's idle pink dot (its overlay
-             window); here it is drawn in this full-screen window, which covers the calibrated monitor. -->
-        <Grid IsHitTestVisible="False">
-            <fx:GazeCursorTrailControl x:Name="VerifyTrail"/>
-            <Canvas>
-            <Ellipse x:Name="VerifyCursor" Width="26" Height="26" IsVisible="False"
-                     Fill="#FF69B4" Stroke="#D2FFFFFF" StrokeThickness="1.6" Opacity="0.9"/>
-            </Canvas>
-        </Grid>
     </Grid>
 </Window>

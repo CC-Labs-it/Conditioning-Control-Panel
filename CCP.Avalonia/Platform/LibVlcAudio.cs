@@ -170,13 +170,26 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal static LibVLC CreateVideoEngine(string[] options, Func<string[], LibVLC> create, Action<LibVLC, string, string> setAgent)
         { var engine = create(options); setAgent(engine, "Conditioning Control Panel", "CCP"); return engine; }
         internal static LibVLC CreateIsolatedVideo() => VideoFactory(_sharedOptions);
+        /// <summary>The options the shared engine was opened with, which every isolated video engine reuses.</summary>
+        internal static string[] SharedOptions => _sharedOptions;
+
+        /// <summary>The shared engine's options. WPF opens its one video engine with <c>--no-video-title-show</c>
+        /// (VideoService.cs:940-945, DualMonitorVideoService.cs:345-346), so no player writes the clip's file name
+        /// over the picture; here every player (Spiral, Flash clip, inline loops, Bubble Count, Help, Mini player,
+        /// Media history, Blink trainer, clip art) runs on this engine or an isolated one built from these options.</summary>
+        internal static string[] EngineOptions(string[] options, bool windows)
+        {
+            var effective = WithOutput(options, windows).Append("--quiet");
+            if (!options.Contains("--no-video-title-show")) effective = effective.Append("--no-video-title-show");
+            return effective.ToArray();
+        }
 
         /// <summary>Throws when libvlc is not installed; the caller then leaves CoreAudio unseeded.</summary>
         public LibVlcAudio(params string[] options)
         {
             InitializeNative();
             // No global --no-video: video shares this instance. Audio media opt out per item instead.
-            var effectiveOptions = WithOutput(options, OperatingSystem.IsWindows()).Append("--quiet").ToArray();
+            var effectiveOptions = EngineOptions(options, OperatingSystem.IsWindows());
             var vlc = new LibVLC(effectiveOptions);
             if (Shared == null) { _sharedOptions = effectiveOptions; Shared = vlc; }
             if (OperatingSystem.IsLinux()) Log.Information("[Audio] libVLC {Version} loaded from {File}", vlc.Version, LibVlcNative.Loaded ?? "default probing");
@@ -270,7 +283,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
         public void Seed()
         {
             Instance = this;
-            LayeredAudio.Instance = new LayeredAudio((path, volume) => new LayeredAudio.VlcLayerPlayer(AcquireShared, path, initialVolume: volume));
+            // WPF LayeredAudioService.LoopingSampleProvider: each layer rewinds its decoded track with no gap (gapless).
+            LayeredAudio.Instance = new LayeredAudio((path, volume) => new LayeredAudio.VlcLayerPlayer(AcquireShared, path, initialVolume: volume, gapless: true));
             CoreAudio.PlayOneShotProvider = (path, volume, tag, started, finished) => PlayOneShot(path, volume, tag, started, finished);
             CoreAudio.PlayStoppableProvider = PlayOneShot;
             CoreAudio.IsOutputSuppressedProvider = () => IsOutputSuppressed;
@@ -282,6 +296,18 @@ namespace ConditioningControlPanel.Avalonia.Platform
             CoreAudio.ForceUnduckProvider = ForceUnduck;
             CoreAudio.DuckGenerationProvider = () => { lock (_duckLock) return _duckGeneration; };
         }
+
+        /// <summary>The recent-sounds name WPF writes for a clip this head plays through the one-shot path.
+        /// WPF plays the flash voice (FlashService.cs:5087) and keyword-trigger audio (KeywordTriggerService.cs:1952,
+        /// its Test button with asked = true, :1905) on players of their own and notes them by name; every
+        /// other tag is WPF AudioService.PlayOneShot's "oneshot:" + tag (AudioService.Playback.cs:303).</summary>
+        internal static (string Player, bool Asked) RecentSoundName(string tag) => tag switch
+        {
+            "flash-voice" => ("flash-voice", false),
+            "keyword-trigger" => ("keyword-trigger", false),
+            "keyword-preview" => ("keyword-trigger", true),
+            _ => ("oneshot:" + tag, false),
+        };
 
         /// <summary>Same contract as WPF's AudioService.PlayOneShot: onStarted gets the clip length
         /// once playing (flash may report zero, then its known length); onFinished fires exactly once - off the UI thread when the clip ends or
@@ -356,8 +382,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 var ms = len > 0 ? (int)Math.Clamp(len + 5_000, SafetyFloorMs, SafetyCeilingMs) : SafetyCeilingMs;
                 Volatile.Write(ref safetyMs, ms);
                 try { safety?.Change(TimeSpan.FromMilliseconds(ms), Timeout.InfiniteTimeSpan); } catch (ObjectDisposedException) { }
-                // The bug report's last section (#4076): every sound, engine on or off.
-                ConditioningControlPanel.Services.Audio.RecentSounds.Shared.Note("oneshot:" + tag, path, CoreEngine.IsRunning || ConditioningControlPanel.CoreSession.IsSessionRunning, false, DateTime.Now);
+                // The bug report's last section (#4076): every sound, engine on or off, under WPF's player name.
+                var (noteAs, asked) = RecentSoundName(tag);
+                ConditioningControlPanel.Services.Audio.RecentSounds.Shared.Note(noteAs, path, CoreEngine.IsRunning || ConditioningControlPanel.CoreSession.IsSessionRunning, asked, DateTime.Now);
                 // Setting volume before Play, or inside this libvlc event, is lost: the pulse
                 // output only takes it once it exists, from a thread that is not libvlc's own.
                 ThreadPool.QueueUserWorkItem(_ => { lock (player) if (done == 0) { if (volume != 0f) ApplyPreferredDevice(player); player.Volume = vol; } });
@@ -530,7 +557,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
             if (loop)
             {
-                var l = new LoopVoice(this, path, onEnded) { Volume = volume };
+                var l = new OverlapLoop(ended => NewVoice(path, ended, loop: true), onEnded) { Volume = volume };
                 return l.Start() ? l : null;
             }
             var voice = NewVoice(path, onEnded);
@@ -589,8 +616,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         internal static Action<MediaPlayer> RouteVoice = ApplyPreferredDevice;
 
-        private sealed class Voice(MediaPlayer player, Media media, Action onEnded) : IPreparedVoice
+        private sealed class Voice(MediaPlayer player, Media media, Action onEnded) : IPreparedVoice, ILoopCopy
         {
+            Action<long>? ILoopCopy.Started { set => Started = value; }
+            bool ILoopCopy.Failed => Failed;
+            void ILoopCopy.SetPaused(bool paused) => SetPaused(paused);
             private int _vol, _done;
             private bool _pauseRequested;
             /// <summary>Raised once with the clip length in ms (0 when unknown) when it starts playing.</summary>
@@ -667,125 +697,6 @@ namespace ConditioningControlPanel.Avalonia.Platform
             }
         }
 
-        /// <summary>Copies of one clip, each started <see cref="OverlapMs"/> before the previous ends.
-        /// Ends (onEnded) when a copy fails and nothing else is playing.</summary>
-        private sealed class LoopVoice(LibVlcAudio audio, string path, Action onEnded) : IPausableVoice
-        {
-            private const int OverlapMs = 120;
-            private readonly object _gate = new();
-            private readonly List<Voice> _live = new();
-            private Timer? _next;
-            private long _scheduledAt, _remainingMs;
-            private int _timerGeneration;
-            private bool _done, _paused, _restartPending;
-            private double _vol;
-
-            public double Volume { set { lock (_gate) { _vol = value; foreach (var v in _live) v.Volume = value; } } }
-
-            public bool Start()
-            {
-                Voice v;
-                lock (_gate)
-                {
-                    if (_done) return false;
-                    if (_paused) { _restartPending = true; return true; }
-                    _restartPending = false;
-                    v = null!;
-                    // The shared engine can be mid-rebuild or fail it; the next copy's start retries.
-                    try { v = audio.NewVoice(path, () => Retire(v), loop: true); }
-                    catch (Exception ex) { Log.Debug(ex, "[Audio] loop copy"); return false; }
-                    v.Volume = _vol;
-                    v.Started = Schedule;
-                    _live.Add(v);
-                    BeforeLoopPlay?.Invoke();
-                    return v.Play();
-                }
-            }
-
-            private void Schedule(long lengthMs)
-            {
-                if (lengthMs <= 0) return;
-                lock (_gate)
-                {
-                    if (_done) return;
-                    CancelTimer();
-                    _remainingMs = Math.Max(100, lengthMs - OverlapMs);
-                    if (!_paused) ArmTimer();
-                }
-            }
-
-            // _gate protects the timer generation: an already queued callback cannot start a
-            // second copy after pause, resume or disposal.
-            private void CancelTimer()
-            {
-                _timerGeneration++;
-                _next?.Dispose();
-                _next = null;
-            }
-
-            private void ArmTimer()
-            {
-                var generation = ++_timerGeneration;
-                _scheduledAt = System.Diagnostics.Stopwatch.GetTimestamp();
-                _next = new Timer(_ =>
-                {
-                    lock (_gate)
-                    {
-                        if (_done || _paused || generation != _timerGeneration) return;
-                        _next?.Dispose();
-                        _next = null;
-                        _remainingMs = 0;
-                    }
-                    Start();
-                }, null, _remainingMs, Timeout.Infinite);
-            }
-
-            public void SetPaused(bool paused)
-            {
-                Voice[] live;
-                bool restart;
-                lock (_gate)
-                {
-                    if (_done || _paused == paused) return;
-                    _paused = paused;
-                    if (paused && _next != null)
-                    {
-                        _remainingMs = Math.Max(1, _remainingMs - (long)System.Diagnostics.Stopwatch.GetElapsedTime(_scheduledAt).TotalMilliseconds);
-                        CancelTimer();
-                    }
-                    restart = !paused && _restartPending;
-                    if (!paused && !restart && _remainingMs > 0) ArmTimer();
-                    if (restart) { CancelTimer(); _remainingMs = 0; _restartPending = false; }
-                    live = _live.ToArray();
-                }
-                foreach (var v in live) v.SetPaused(paused);
-                if (restart && !Start()) { lock (_gate) _done = true; Fire(onEnded); }
-            }
-
-            private void Retire(Voice v)
-            {
-                bool restart = false, dead = false;
-                lock (_gate)
-                {
-                    _live.Remove(v);
-                    if (_done || _live.Count > 0) return;
-                    if (v.Failed) dead = _done = true;
-                    else if (_paused) _restartPending = true;
-                    else { CancelTimer(); _remainingMs = 0; restart = true; }
-                }
-                if (dead) { Fire(onEnded); return; }
-                if (restart && !Start()) { lock (_gate) _done = true; Fire(onEnded); }
-            }
-
-            public void Dispose()
-            {
-                Voice[] live;
-                lock (_gate) { _done = true; CancelTimer(); live = _live.ToArray(); _live.Clear(); }
-                foreach (var v in live) v.Dispose();
-                Fire(onEnded);
-            }
-        }
-
         /// <summary>Media option for audio players: skip any video track (an mp3's cover art would open a window).</summary>
         internal const string NoVideo = ":no-video";
 
@@ -810,6 +721,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         public void Duck(int strength)
         {
             if (CoreSettings.Current?.MasterVolume == 0) return; // as WPF: nothing of ours will play
+            var caller = CoreAudio.CurrentDuckCaller;
             lock (_duckLock)
             {
                 _duckCount++;
@@ -825,6 +737,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 LayeredAudio.Instance?.ApplyDuck((float)(1 - keep));
                 Enqueue(() => DuckSweep(keep, epoch));
             }
+            // WPF AudioService.cs:976,1013: record every duck that really lowers other apps with its caller.
+            try { RecentSounds.Shared.Note("duck", caller, CoreEngine.IsRunning || CoreSession.IsSessionRunning, false, DateTime.Now); }
+            catch (Exception ex) { Log.Debug("[Audio] recent-sounds duck note failed: {E}", ex.Message); }
         }
 
         public void Unduck(long generation)
@@ -904,6 +819,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
             }
         }, TaskScheduler.Default);
 
+        /// <summary>Test seam: one rescan tick of the current duck, now.</summary>
+        internal void RescanForTests() { long epoch; lock (_duckLock) epoch = _duckEpoch; RescanForNewSessions(epoch); }
+
         /// <summary>WPF RescanForNewSessions: a slow endpoint must not grow a backlog past unduck.</summary>
         private void RescanForNewSessions(long epoch)
         {
@@ -928,18 +846,25 @@ namespace ConditioningControlPanel.Avalonia.Platform
                         && (si.Name.StartsWith("WebKit", StringComparison.Ordinal)
                             || si.Name.Contains("webview2", StringComparison.OrdinalIgnoreCase))) continue;
                     var index = si.Index;
-                    // PulseAudio volume units: 65536 is unity. WPF skips <=0.001 on rescans so an
-                    // already-silent/recycled session is not captured as its original volume.
-                    if (rescan && si.Volumes.All(v => CoreAudio.IsSilentForDuckRescan(v / 65536f))) continue;
+                    // PulseAudio volume units: 65536 is unity. WPF AudioService.cs:1575 skips <=0.001 on rescans
+                    // so an already-silent/recycled session is not captured as its original volume, unless a
+                    // restore is parked (that silent stream may be the parked app, still at our old duck).
+                    var silent = si.Volumes.All(v => CoreAudio.IsSilentForDuckRescan(v / 65536f));
                     DuckRecovery.PulseStream original;
                     lock (_duckLock)
                     {
                         if (!_isDucked || epoch != _duckEpoch) return;
                         if (_originalVolumes.ContainsKey(index)) continue;
-                        // A parked restore still owes this stream its TRUE original: keep that, never the live
-                        // (still ducked) level, or the journal and the next unduck leave the app quieter.
-                        original = _originalVolumes[index] = _parked.Remove(index, out var owed)
-                            ? owed : new DuckRecovery.PulseStream(si.Pid, si.Name, si.Volumes.Select(v => v.ToString()).ToArray());
+                        if (rescan && silent && _parked.Count == 0) continue;
+                        // WPF AudioService.cs:1071, :1586 (DuckRecoveryRule.ClaimOriginal): a parked restore still owes
+                        // this app its TRUE original, by the same stream or, for an app that reopened its stream or
+                        // restarted (a new sink-input index), the same name; never the live (still ducked) level.
+                        var parkedNames = _parked.ToDictionary(p => p.Key, p => p.Value.Name);
+                        var live = new DuckRecovery.PulseStream(si.Pid, si.Name, si.Volumes.Select(v => v.ToString()).ToArray());
+                        if (!global::ConditioningControlPanel.Services.Audio.DuckRecoveryRule.ClaimOriginal(index, si.Name, live,
+                                _ => silent, _originalVolumes, _parked, parkedNames, skipSilent: rescan, out original)) continue;
+                        // The entry now names this stream; its volumes are the owed originals.
+                        if (!ReferenceEquals(original, live)) original = _originalVolumes[index] = live with { Volumes = original.Volumes };
                     }
                     // Journal BEFORE lowering: a crash between the two must still find the original.
                     Journal();

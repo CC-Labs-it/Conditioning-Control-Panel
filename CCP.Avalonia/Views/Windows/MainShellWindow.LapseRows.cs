@@ -26,11 +26,11 @@ public partial class MainShellWindow
     {
         void Reading()
         {
-            if (Dispatcher.UIThread.CheckAccess()) MaybePostLapseRow();
-            else Dispatcher.UIThread.Post(MaybePostLapseRow);
+            if (Dispatcher.UIThread.CheckAccess()) MaybePostConversionRows();
+            else Dispatcher.UIThread.Post(MaybePostConversionRows);
         }
-        void Extras() { if (IsVisible) MaybePostLapseRow(); }
-        void Focused(object? sender, EventArgs e) => MaybePostLapseRow();
+        void Extras() { if (IsVisible) MaybePostConversionRows(); }
+        void Focused(object? sender, EventArgs e) => MaybePostConversionRows();
         AccountSeed.TierReadingApplied += Reading;
         AccountSeed.ProfileExtrasApplied += Extras;
         Activated += Focused;
@@ -73,7 +73,8 @@ public partial class MainShellWindow
         {
             Key = "conv:" + rowKey, Glyph = global::ConditioningControlPanel.Avalonia.Controls.IconMap.LapseKey, Title = title, Summary = body,
             Open = () => Dialogs.InboxNoticeCard.Present(this, title, body, Loc.Get("pass_ends_action"),
-                () => ExternalOpener.Open("https://app.cclabs.app/crypto")),
+                // WPF MainWindow.Inbox.cs:204 BrowserLauncher.OpenUrlOrPrompt: no browser = copied, and a box says so.
+                () => _ = Dialogs.MessageDialog.OpenUrlOrPromptAsync(this, "https://app.cclabs.app/crypto")),
         });
         return true;
     }

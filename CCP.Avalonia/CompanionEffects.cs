@@ -98,11 +98,18 @@ namespace ConditioningControlPanel.Avalonia
                 : OnUi(() => { BouncingTextOverlay.Stop(); return true; });
             MantraLockScreenCommand.Surface = (phrase, repeats) => Start(() =>
             {
-                if (LockCardWindow.IsAnyOpen()) return false;   // never stacks (WPF), so nothing showed
+                // WPF App.AiEffects.cs:54 -> LockCardService.ShowLockCard: never stacks; a card due while another card,
+                // a quiz, a video or a game holds the screen waits in the shared interaction queue (#676).
                 // Strict follows the user's own Lock Card switch, never forced (owner 2026-10-22).
-                LockCardWindow.ShowOnAllMonitors(phrase, repeats, strictMode: CoreSettings.Current.LockCardStrict, isTest: false,
-                    voiceMode: CoreSettings.Current.LockCardVoiceMode);
-                return LockCardWindow.IsAnyOpen();
+                // WPF LockCardService.cs:216-223: with no phrase of the player's own enabled every card is
+                // refused, the AI's included; checked here and again when a queued card comes up.
+                if (NoLockCardPhrasesEnabled()) return false;
+                return LockCardWindow.RequestCard(() =>
+                {
+                    if (NoLockCardPhrasesEnabled()) return;
+                    LockCardWindow.ShowOnAllMonitors(phrase, repeats,
+                        strictMode: CoreSettings.Current.LockCardStrict, isTest: false, voiceMode: CoreSettings.Current.LockCardVoiceMode);
+                });
             });
             SpiralCommand.Surface = (on, opacity) => OnUi(() => ApplySpiral(Host, on, opacity));
             PinkCommand.Surface = (on, opacity) => OnUi(() => ApplyPink(Host, on, opacity));
@@ -185,6 +192,13 @@ namespace ConditioningControlPanel.Avalonia
             });
         });
 
+        private static bool NoLockCardPhrasesEnabled()
+        {
+            if (LockCardScheduler.EnabledPhrases().Count != 0) return false;
+            Serilog.Log.Warning("LockCardService: No phrases enabled");
+            return true;
+        }
+
         internal static Func<string, bool> NavigateHypnoTube = url => MainShellWindow.Current?.PlayHypnoTubeFromAi(url) == true;
         internal static Func<bool> RemoteControllerConnected = () =>
             Views.Tabs.RemoteControlTabView.Relay.IsValueCreated && Views.Tabs.RemoteControlTabView.Relay.Value.ControllerConnected;
@@ -212,6 +226,14 @@ namespace ConditioningControlPanel.Avalonia
 
         /// <summary>The single Audio-action clip, including when no engine is running (WPF KillAllAudio).</summary>
         internal static void StopAudio() => Interlocked.Exchange(ref _stopAudio, null)?.Invoke();
+
+        /// <summary>WPF AudioService.PlaySound (:829-833) has ONE clip slot, StopSound first: the companion's Audio
+        /// effect and a Deeper play-audio action (RealActionDispatcher.cs:159) stop each other, and StopSound (panic,
+        /// session pause) stops whichever is playing. A clip takes the slot here; the clip it displaces stops.</summary>
+        internal static void TakeSoundSlot(Action stop) => Interlocked.Exchange(ref _stopAudio, stop)?.Invoke();
+
+        /// <summary>A finished clip leaves the slot, unless another clip has taken it since.</summary>
+        internal static void LeaveSoundSlot(Action stop) => Interlocked.CompareExchange(ref _stopAudio, null, stop);
 
         private static IReadOnlyList<string> EnabledModVoiceLines()
         {
@@ -260,7 +282,7 @@ namespace ConditioningControlPanel.Avalonia
                         started.TrySetResult(false);
                     }
                 }
-                _stopAudio = () => { lock (gate) { var playing = clip; Finished(); playing?.Dispose(); } };
+                TakeSoundSlot(() => { lock (gate) { var playing = clip; Finished(); playing?.Dispose(); } });
                 lock (gate)
                 {
                     if (done) return true;
@@ -287,8 +309,10 @@ namespace ConditioningControlPanel.Avalonia
             foreach (var card in LauncherWindow.VisibleCards)
             {
                 var dest = LauncherWindow.Destinations[card.Id];
+                // WPF CompanionActivities.cs:15-18: the entry's own Available (T&C only with its tree on disk) and
+                // Locked (a probe that throws reads as locked); every card here is revealed (null probe on WPF).
                 result.Add(new("game." + card.Id, Loc.Get(card.TitleKey), Loc.Get(card.BlurbKey),
-                    () => CompanionPages.CanOfferGame(true, dest.Locked(), true,
+                    () => CompanionPages.CanOfferGame(LauncherWindow.Available(card), LockedNow(dest.Locked), true,
                         card.RequiresAccount && !CoreAccount.IsLoggedIn, CoreSettings.Current.AudioOnlySession),
                     () => OnUi(() =>
                     {
@@ -310,6 +334,13 @@ namespace ConditioningControlPanel.Avalonia
                     return true;
                 })));
             return result;
+        }
+
+        /// <summary>WPF LauncherEntry.Locked: a lock probe that throws reads as locked, never as free.</summary>
+        private static bool LockedNow(Func<bool> probe)
+        {
+            try { return probe(); }
+            catch (Exception ex) { Serilog.Log.Debug(ex, "[Companion] lock probe threw"); return true; }
         }
     }
 }

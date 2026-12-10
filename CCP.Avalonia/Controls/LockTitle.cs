@@ -233,7 +233,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
         private static Bitmap? Padlock()
         {
             if (_padlock != null) return _padlock;
-            try { _padlock = new Bitmap(AssetLoader.Open(new Uri(PadlockArt))); }
+            try { using var ps = Helpers.ShippedAsset.TryOpen(PadlockArt); if (ps != null) _padlock = new Bitmap(ps); }
             catch (Exception ex) { Serilog.Log.Debug(ex, "[LockTitle] padlock art"); }
             return _padlock;
         }
@@ -296,6 +296,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
             Apply(Now());
             Arm();
         }
+
+        internal void StopSwings() { _entryUntil = TimeSpan.MinValue; foreach (var g in _glyphs) { g.EntryAt = null; g.SwingMs = 0; } Apply(Now()); Arm(); }
 
         // ------------------------------------------------------------------ the clock
 

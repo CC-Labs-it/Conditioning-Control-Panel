@@ -70,7 +70,7 @@
                 <!-- WPF's glyphs are FontSize-20 TextBlocks: a ~26px line box (the EmojiTextBlock ones
                      ~23px), which is what makes those buttons 52-56px tall. An IconGlyph's box is its
                      20px Size, so each glyph keeps WPF's line height as its Height. -->
-                <Button x:Name="BtnLoginDiscord"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnLoginDiscord"
                         Padding="20,15" Margin="0,0,0,15"
                         Background="#5865F2" Foreground="White"
                         BorderThickness="0" FontWeight="Bold" FontSize="16"
@@ -82,7 +82,7 @@
                     </StackPanel>
                 </Button>
 
-                <Button x:Name="BtnLoginPatreon"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnLoginPatreon"
                         Padding="20,15" Margin="0,0,0,15"
                         Background="#FF424D" Foreground="White"
                         BorderThickness="0" FontWeight="Bold" FontSize="16"
@@ -94,7 +94,7 @@
                     </StackPanel>
                 </Button>
 
-                <Button x:Name="BtnLoginSubscribeStar"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnLoginSubscribeStar"
                         Padding="20,15" Margin="0,0,0,15"
                         Background="#009E8F" Foreground="White"
                         BorderThickness="0" FontWeight="Bold" FontSize="16"
@@ -106,7 +106,7 @@
                     </StackPanel>
                 </Button>
 
-                <Button x:Name="BtnLoginAccount"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnLoginAccount"
                         Padding="20,15" Margin="0,0,0,15"
                         Background="{DynamicResource AccentTintedBgBrush}" Foreground="White"
                         BorderThickness="0" FontWeight="Bold" FontSize="16"
@@ -119,7 +119,7 @@
                 </Button>
 
                 <!-- SP3: Sign in via Web (device-code flow). -->
-                <Button x:Name="BtnLoginDeviceCode"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnLoginDeviceCode"
                         Padding="20,15" Margin="0,0,0,15"
                         Background="#9333EA" Foreground="White"
                         BorderThickness="0" FontWeight="Bold" FontSize="16"
@@ -178,7 +178,7 @@
                            Foreground="Orange" Text="" TextWrapping="Wrap"
                            HorizontalAlignment="Center"/>
 
-                <Button x:Name="BtnAccountSubmit"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnAccountSubmit"
                         Padding="30,12" Margin="0,15,0,0"
                         Background="{DynamicResource PinkBrush}" Foreground="White"
                         BorderThickness="0" FontWeight="Bold" FontSize="14"
@@ -213,7 +213,7 @@
                            Foreground="{DynamicResource TextMutedBrush}" Text="{loc:Str label_enter_a_unique_name_3_30_characters}"
                            HorizontalAlignment="Center"/>
 
-                <Button x:Name="BtnConfirmUsername"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnConfirmUsername"
                         Padding="30,12" Margin="0,20,0,0"
                         Background="{DynamicResource PinkBrush}" Foreground="White"
                         BorderThickness="0" FontWeight="Bold" FontSize="14"
@@ -269,13 +269,13 @@
                          Cursor="Ibeam"/>
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,15">
-                    <Button x:Name="BtnDeviceCodeCopy"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnDeviceCodeCopy"
                             Padding="14,6" Margin="0,0,8,0"
                             Background="{DynamicResource AccentTintedBgBrush}" Foreground="White"
                             BorderThickness="0" FontSize="12" Cursor="Hand">
                         <TextBlock Text="{loc:Str login_device_copy_code}"/>
                     </Button>
-                    <Button x:Name="BtnDeviceCodeOpenBrowser"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnDeviceCodeOpenBrowser"
                             Padding="14,6"
                             Background="{DynamicResource AccentTintedBgBrush}" Foreground="White"
                             BorderThickness="0" FontSize="12" Cursor="Hand">
@@ -297,7 +297,7 @@
             </StackPanel>
 
             <!-- Cancel Button -->
-            <Button x:Name="BtnCancel" Grid.Row="3"
+            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnCancel" Grid.Row="3"
                     Padding="20,8" HorizontalAlignment="Right"
                     Background="Transparent" Foreground="{DynamicResource TextMutedBrush}"
                     BorderThickness="0" Cursor="Hand">

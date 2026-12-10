@@ -73,8 +73,12 @@ public partial class AvatarTubeWindow
         if (!CanPerformPossessionMove || ct.IsCancellationRequested) return;
         if (_possessionHome == null)
         {
+            if (_isAttached && !_dockingReady) UpdatePosition();
             _possessionHome = Position;
-            _possessionWasAttached = _isAttached;
+            _possessionWasAttached = _isAttached && _parentWindow != null;
+            // WPF Windowing.cs:1819,1850 Detach(silent: true) + ReassertTopmost: the haunting tube leaves
+            // main's band and floats free (topmost, the free look) until it goes home.
+            if (_possessionWasAttached) SetPossessionAttached(false);
             InputRect = null;
             RequestInputShape();
         }
@@ -104,8 +108,16 @@ public partial class AvatarTubeWindow
         if (_possessionHome is not { } home) return;
         _possessionHome = null;
         Position = home;
-        if (_possessionWasAttached && _parentWindow != null) UpdatePosition();
+        if (_possessionWasAttached && _parentWindow != null) SetPossessionAttached(true);
         _possessionWasAttached = false;
+    }
+
+    /// <summary>WPF Detach(silent) / Attach(silent) for the warden's verbs: no line, nothing saved.</summary>
+    private void SetPossessionAttached(bool attached)
+    {
+        _restoringPlacement = true;
+        try { SetAttached(attached); if (attached) UpdatePosition(); }
+        finally { _restoringPlacement = false; }
     }
 
     public async Task ReturnHomeAsync(CancellationToken ct)
@@ -127,7 +139,7 @@ public partial class AvatarTubeWindow
             if (epoch == _possessionEpoch)
             {
                 _possessionHome = null;
-                if (_possessionWasAttached && _parentWindow != null) UpdatePosition();
+                if (_possessionWasAttached && _parentWindow != null) SetPossessionAttached(true);
                 _possessionWasAttached = false;
             }
         }

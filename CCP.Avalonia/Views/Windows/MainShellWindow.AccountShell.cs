@@ -42,15 +42,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             await Platform.AppUpdater.PillClickedAsync(this);
         }
 
-        /// <summary>WPF App.xaml.cs:4884 lights the pill; the version text and the install/download
-        /// tooltip are WPF MainWindow.Marquee.cs:816-821's. Bound, so a language change keeps it.</summary>
+        /// <summary>WPF App.xaml.cs:5601-5610 lights the pill on the background find: Tag "UpdateAvailable",
+        /// "UPDATE" (btn_update_now, whose English is WPF's literal) and tooltip_update_available_install. On
+        /// Linux the updater only notifies (decisions row 84), so the tooltip keeps the download wording. A
+        /// server banner's "UrgentUpdate" tag and look (ApplyServerUpdateBanner) are never downgraded by an
+        /// ordinary find. Bound, so a language change keeps it.</summary>
         internal void ShowUpdatePill(string version)
         {
             if (Named<Button>("BtnUpdateAvailable") is not { } b) return;
+            if (b.Tag?.ToString() == "UrgentUpdate") return;
             b.Tag = "UpdateAvailable";
-            b.Bind(ContentControl.ContentProperty, LocF("btn_update_to_version", version));
-            b.Bind(ToolTip.TipProperty, LocF(OperatingSystem.IsWindows()
-                ? "tooltip_update_to_version_install" : "tooltip_update_to_version_download", version));
+            b.Bind(ContentControl.ContentProperty, LocF("btn_update_now", null));
+            b.Bind(ToolTip.TipProperty, OperatingSystem.IsWindows()
+                ? LocF("tooltip_update_available_install", null)
+                : LocF("tooltip_update_to_version_download", version));
         }
 
         /// <summary>WPF MainWindow.AccountShell.cs:509: status notifications may arrive off-thread;

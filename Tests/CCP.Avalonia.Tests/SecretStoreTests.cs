@@ -142,6 +142,7 @@ public sealed class SecretStoreTests
         try
         {
             SecretStore.Sandboxed = false;
+            SecretStore.KeyringPlatform = true;   // the Linux keyring path, on every test host
             SecretStore.NotRemembered = SecretStore.ClearFailed = false;
             SecretStore.OsWriteOverride = (_, _) => false;   // every OS write fails, as with no Secret Service
             Libsecret.Gate = new SecretServiceGate(() => 0);
@@ -157,6 +158,37 @@ public sealed class SecretStoreTests
         finally
         {
             (Libsecret.Gate, SecretStore.Sandboxed, SecretStore.OsWriteOverride) = (gate, sandboxed, write);
+            SecretStore.KeyringPlatform = OperatingSystem.IsLinux();
+            SecretStore.NotRemembered = SecretStore.ClearFailed = false;
+        }
+    }
+
+    /// <summary>Audit c5 item 4: WPF's DPAPI stores (Services/Auth/SecureAuthTokenStore.cs, SecureTokenStorage.cs)
+    /// only log a failed write or delete, so on Windows neither "sign-in not remembered" nor "logout not complete"
+    /// can ever come up. Only the Linux keyring raises them.</summary>
+    [Fact]
+    public void OnWindowsAFailedStoreOrClearRaisesNeitherNotice()
+    {
+        Assert.Equal(OperatingSystem.IsLinux(), SecretStore.KeyringPlatform);
+        var (gate, sandboxed, write, keyring) = (Libsecret.Gate, SecretStore.Sandboxed, SecretStore.OsWriteOverride, SecretStore.KeyringPlatform);
+        try
+        {
+            SecretStore.Sandboxed = false;
+            SecretStore.KeyringPlatform = false;   // Windows: DPAPI files
+            SecretStore.NotRemembered = SecretStore.ClearFailed = false;
+            SecretStore.OsWriteOverride = (_, _) => false;   // the file write and the delete both fail
+            Libsecret.Gate = new SecretServiceGate(() => 0);
+            Libsecret.Gate.Answered();
+
+            SecretStore.Store("c5_probe_auth", "{}");
+            SecretStore.Store("c5_probe_cache", null);
+            Assert.False(SecretStore.NotRemembered);
+            Assert.False(SecretStore.ClearFailed);
+            Assert.Equal("{}", SecretStore.Retrieve("c5_probe_auth"));   // still held for this run, as before
+        }
+        finally
+        {
+            (Libsecret.Gate, SecretStore.Sandboxed, SecretStore.OsWriteOverride, SecretStore.KeyringPlatform) = (gate, sandboxed, write, keyring);
             SecretStore.NotRemembered = SecretStore.ClearFailed = false;
         }
     }

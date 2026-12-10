@@ -76,6 +76,23 @@ public sealed class ProgramsRoadmapAwarenessOpenersTests
         Assert.Single(opened.OfType<RoadmapStepPopup>());
     });
 
+    /// <summary>WPF MainWindow.Roadmap.cs:468-487: the milestone message is an ownerless MessageBox that shows whether or
+    /// not the panel is on screen (audit c4 item 7: this head skipped both while the main window was hidden or absent).</summary>
+    [Theory]
+    [InlineData(true, false, "Track Unlocked!")]
+    [InlineData(false, true, "Badge Earned!")]
+    public Task RoadmapMilestoneMessageShowsWithNoVisibleMainWindow(bool track, bool badge, string title) => Run(opened =>
+    {
+        var wpf = WpfMotionParityTests.Wpf("MainWindow/MainWindow.Roadmap.cs");
+        Assert.Contains("\"" + title + "\",", wpf);
+        var step = new RoadmapStepDefinition("t1", RoadmapTrack.EmptyDoll, 1, "Title", "Objective", "Photo");
+        MainShellWindow.OnRoadmapStepCompleted(null,
+            new RoadmapStepCompletedEventArgs(step, new RoadmapStepProgress("t1"), track, badge));
+        Dispatcher.UIThread.RunJobs();
+        var box = Assert.Single(opened.OfType<MessageDialog>());
+        Assert.Equal(title, box.Title);
+    });
+
     /// <summary>The head ships Assets/AwarenessPresets like WPF, so the settings merge finds the built-ins.</summary>
     [Fact]
     public void BuiltInAwarenessPresetsLoadFromTheOutput()

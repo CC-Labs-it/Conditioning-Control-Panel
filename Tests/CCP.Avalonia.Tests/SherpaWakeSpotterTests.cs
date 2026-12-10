@@ -342,6 +342,30 @@ public sealed class SherpaWakeCaptureTests
         finally { Directory.Delete(root, true); }
     }
 
+    private sealed class NoMic : ConditioningControlPanel.Services.Speech.IMicSource
+    {
+        public bool HasDevice => false;
+        public System.Collections.Generic.IReadOnlyList<ConditioningControlPanel.SpeechInputDevice> ListDevices() => Array.Empty<ConditioningControlPanel.SpeechInputDevice>();
+        public IDisposable Start(Action<byte[], int> feed) => throw new InvalidOperationException("no device");
+    }
+
+    // Lane z25 (row Z14-R): WPF SherpaWakeService.cs:397 says "No microphone detected." when there is no capture
+    // device, before and apart from the busy text.
+    [Fact]
+    public async System.Threading.Tasks.Task CalibrationWithNoCaptureDeviceSaysNoMicrophoneDetected()
+    {
+        ConditioningControlPanel.Localization.LocalizationManager.Instance.SetLanguage("en");
+        var root = Model();
+        using var kws = LoudSaysFireAtPointTwenty(root);
+        try
+        {
+            var (threshold, message) = await kws.CalibrateAsync(new NoMic(), 2, false, null, default);
+            Assert.Null(threshold);
+            Assert.Equal("No microphone detected.", message);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     [Fact]
     public async System.Threading.Tasks.Task CalibrationCatchingUnderSeventyPercentReportsPartialFit()
     {

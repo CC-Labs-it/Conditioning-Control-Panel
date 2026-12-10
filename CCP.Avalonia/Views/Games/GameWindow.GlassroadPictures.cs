@@ -84,7 +84,7 @@ internal sealed partial class GameWindow
         {
             _grOwnListInFlight = false;
             if (!_grOpen || _closing || !ReferenceEquals(server, _server) || t.Status != TaskStatus.RanToCompletion) return;
-            Post(GlassroadOwnMediaSelection.Frame(t.Result));
+            PostNow(GlassroadOwnMediaSelection.Frame(t.Result));
         }), TaskScheduler.Default);
     }
 
@@ -119,7 +119,7 @@ internal sealed partial class GameWindow
                 {
                     var (title, message) = AssetsTabView.RemoteMediaConsentText();
                     consent = GlassroadAskConsent != null ? await GlassroadAskConsent()
-                        : await MessageDialog.ConfirmAsync(this, title, message, okText: Loc.Get("label_yes"));
+                        : await MessageDialog.AskConsentAsync(this, title, message, MessageIcon.Question);
                     if (!_grOpen || _closing || version != _grSettingVersion) return;
                     newConsent = consent;
                 }
@@ -213,7 +213,7 @@ internal sealed partial class GameWindow
     private void PostGlassroadFeed()
     {
         if (!_grOpen || _closing) return;
-        Post(GlassroadPictures.Feed(_grPictureUrls, _grPictureOffset,
+        PostNow(GlassroadPictures.Feed(_grPictureUrls, _grPictureOffset,
             FypOnlineCoordinator.Catalog.Select(n => (n.Id, n.Label)), _grPictureClips));
     }
 

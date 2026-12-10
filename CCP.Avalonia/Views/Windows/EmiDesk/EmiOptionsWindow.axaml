@@ -360,9 +360,16 @@
                     <WrapPanel x:Name="DeskHatPicks" Margin="0,5,0,0"/>
                     <TextBlock Text="{loc:Str emi_desk_opt_toy}" Theme="{StaticResource EmiPanelLabel}" Margin="0,9,0,0"/>
                     <WrapPanel x:Name="DeskToyPicks" Margin="0,5,0,0"/>
+                    <!-- a door into the shop: the words, then the gold SHOP tag every door wears (WPF
+                         EmiOptionsWindow.xaml.cs:173-176, Controls/ShopTag.Beside); the automation name is the words alone -->
                     <Button x:Name="BtnDeskCounter" Theme="{StaticResource EmiPanelButton}"
                             HorizontalAlignment="Left" Margin="0,9,0,0"
-                            Content="{loc:Str emi_desk_opt_counter}"/>
+                            AutomationProperties.Name="{loc:Str emi_desk_opt_counter}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="{loc:Str emi_desk_opt_counter}" VerticalAlignment="Center"/>
+                            <fx:ShopTag/>
+                        </StackPanel>
+                    </Button>
                     <!-- 3. HER RING. The same control the settings tab hosts, writing the same
                             EmiState.Pins through the same EmiSuggester. Header shown here: this
                             panel has no other place to put the count or the reset. -->

@@ -3,13 +3,14 @@
 // the live hero clock (:301), the ends line (:277), the pills (:372), the account chip (:871),
 // the link flow (:830-863) on the Core loopback OAuth, the lock pick (:962-1053) and the fact cap.
 // Circe's mood is the CircesMoodMeter heat row and her lines land in PageSays (WPF ChasterTabView.Mood.cs).
-// ponytail: the ground (spiral/glow/ambient), hero art drift,
-// LockTitle letters and most Fx. The numbers + receipt (Numbers.cs), calendar (Calendar.cs), keys (Keys.cs),
+// The ground (spiral, glow, ambient) is Ground.cs, the hero art drift and title letters Trailer.cs, the Fx the Fx partials.
+// The numbers + receipt (Numbers.cs), calendar (Calendar.cs), keys (Keys.cs),
 // menu (Menu.cs), how-it-works/hint/reset (Help.cs), the price box (PriceEdit.cs) and the limits (Limits.cs) are partials.
 // The heads-up clock, raffle card and ladder scrap are ChasterTabView.Ladder.cs; switch, consent, key and row bursts are ChasterTabView.Bursts.cs. Unlink, the switch + consent and pause are real (slice 2).
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -51,7 +52,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             InitializeComponent();
             HookLinkComet();
             InitializeCalendarFx();
-            _tick.Tick += (_, _) => { PaintHeroClock(); PaintChasterChip(ChasterHead.Service); };
+            // WPF :96-97: the second tick rewrites the clock's digits only; the account chip repaints with the hero
+            // (RefreshHero on the page tick, which itself runs each second while a safety hold counts down).
+            _tick.Tick += (_, _) => PaintHeroClock();
             SlowTick.Tick += (_, _) => PageTick();
             // WPF (:99) only listens and ticks while the page is on screen; the shell hides tabs with IsVisible.
             AttachedToVisualTree += (_, _) => { _attached = true; Subscribe(IsVisible); };
@@ -131,7 +134,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             }
             RefreshCalendarRaffle();
         });
-        private void OnLinkChanged() => Dispatcher.UIThread.Post(OnTabShown);
+        private void OnLinkChanged()
+        {
+            var generation = Volatile.Read(ref _fxBurstGeneration);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_attached) return;
+                if (generation != Volatile.Read(ref _fxBurstGeneration)) { var panicked = _linkCometPanicked; Refresh(); if (panicked) StopFxForPanic(); else StopTransientFx(); return; }
+                OnTabShown();
+                if (ChasterHead.Service?.IsLinked == true) FxLinked(); // WPF :169
+            });
+        }
         private void OnLockChanged() => Dispatcher.UIThread.Post(RepaintForLock);
 
         // WPF :173: stamps repaint when the lock changes, not on the 30 s tick (P07).
@@ -139,11 +152,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         // WPF xaml.cs:93: the page tick also refreshes today and its cap.
         internal void PageTick() { RefreshHero(); RefreshDay(false); }
-        private void OnBooked(string eventId, TabBooking booking) => Dispatcher.UIThread.Post(() =>
+        private void OnBooked(string eventId, TabBooking booking)
         {
-            RefreshHero(); RefreshAdded(); RefreshNumbers();
-            if (booking.AppliedSeconds != 0) { NudgeCalendarSheet(); HeroTitle.Jolt(); } // WPF :157 -> Fx.cs:676, the padlocks take a tug
-        });
+            var generation = Volatile.Read(ref _fxBurstGeneration);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_attached) return;
+                var stale = generation != Volatile.Read(ref _fxBurstGeneration);
+                RefreshHero(); RefreshAdded(); RefreshNumbers(animate: !stale);
+                if (!stale && booking.AppliedSeconds != 0) FxBooked(booking.AppliedSeconds, eventId); // WPF :163
+            });
+        }
 
         internal void Refresh()
         {
@@ -259,7 +278,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             var chaster = ChasterHead.Service;
             if (chaster == null || !chaster.IsLinked) return false;
-            ask ??= (o, title, body) => Dialogs.MessageDialog.ConfirmAsync(o, title, body);
+            ask ??= (o, title, body) => Dialogs.MessageDialog.AskYesNoAsync(o, title, body, Dialogs.MessageIcon.Question);   // WPF ChasterTabView.xaml.cs:981
             if (!await ask(owner, Loc.Get("chaster_unlink_confirm_title"), Loc.Get("chaster_unlink_confirm_body"))) return false;
             try { await chaster.UnlinkAsync(); return true; }
             catch (Exception ex) { Serilog.Log.Debug(ex, "[Chaster] unlink"); return false; }
@@ -456,25 +475,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             var chaster = ChasterHead.Service;
             // A sandbox never opens the real chaster.app: the same rule as the consent page.
-            if (ChasterHead.BrowserUrl(ChasterWebLinks.For(chaster?.IsLinked == true ? chaster.Lock : null)) is { } url) _ = OpenAsync(url);
+            if (ChasterHead.BrowserUrl(ChasterWebLinks.For(chaster?.IsLinked == true ? chaster.Lock : null)) is { } url) _ = OpenAsync(url, "Chaster");   // WPF :963
         }
 
-        /// <summary>WPF BrowserLauncher.OpenUrlOrPrompt: on failure the link goes to the clipboard.</summary>
-        private async Task OpenAsync(string url)
-        {
-            var top = TopLevel.GetTopLevel(this);
-            if (await Platform.ExternalOpener.OpenAsync(top, url)) return;
-            try { if (top?.Clipboard is { } c) await c.SetTextAsync(url); } catch { }
-        }
+        /// <summary>WPF BrowserLauncher.OpenUrlOrPrompt: on failure the link goes to the clipboard and a box says
+        /// where it went (msg_browser_no_default_for + msg_browser_link_copied).</summary>
+        internal Task OpenAsync(string url, string purpose) =>
+            Dialogs.MessageDialog.OpenUrlOrPromptAsync(TopLevel.GetTopLevel(this), url, purpose);
 
         // ---- link ----
 
         private void ShowLinking(bool linking)
         {
-            _linking = linking;
             BtnLink.IsVisible = !linking;
             LinkingRow.IsVisible = linking;
-            RefreshLinkComet();
+            FxLinking(linking); // WPF :912
         }
 
         private async void BtnLink_Click(object? sender, RoutedEventArgs e)
@@ -488,7 +503,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 var outcome = await chaster.LinkAsync(url =>
                 {
                     // A sandbox never opens the real consent page: only its loopback stand-in.
-                    if (ChasterHead.BrowserUrl(url) is { } open) Dispatcher.UIThread.Post(() => _ = OpenAsync(open));
+                    if (ChasterHead.BrowserUrl(url) is { } open) Dispatcher.UIThread.Post(() => _ = OpenAsync(open, "link Chaster"));   // WPF :923
                     else Serilog.Log.Information("[Chaster] sandboxed profile without a loopback {Var}: consent page not opened", ChasterHead.EnvVar);
                 });
                 var note = outcome switch
@@ -541,9 +556,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 {
                     CmbLock.Items.Clear();
                     if (locks.All(l => l.Id != chosen))
-                        CmbLock.Items.Add(new ComboBoxItem { Content = Loc.Get("chaster_lock_pick"), IsSelected = true });
+                        CmbLock.Items.Add(new ComboBoxItem { Foreground = Brushes.Black, Content = Loc.Get("chaster_lock_pick"), IsSelected = true });
                     foreach (var l in locks)
-                        CmbLock.Items.Add(new ComboBoxItem { Content = TitleOf(l), Tag = l.Id, IsSelected = l.Id == chosen });
+                        CmbLock.Items.Add(new ComboBoxItem { Foreground = Brushes.Black, Content = TitleOf(l), Tag = l.Id, IsSelected = l.Id == chosen });
+                    // WPF selects the row whose IsSelected is set as it is added; an unrealized row here does not
+                    // reach the selection, which left the closed box blank. Select it by hand.
+                    CmbLock.SelectedItem = CmbLock.Items.OfType<ComboBoxItem>().FirstOrDefault(i => i.IsSelected);
                 }
                 finally { _loading = false; }
             }

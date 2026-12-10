@@ -209,7 +209,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 NamedIfCreated<global::ConditioningControlPanel.Avalonia.Views.Tabs.QuestsTabView>("QuestsTab")?.PaintDepthQuests(hue);
                 var level = CoreSettings.Current.MotionLevel;
                 int ms = level switch { Models.MotionLevel.Off => 0, Models.MotionLevel.Reduced => SectionWashMs / 2, _ => SectionWashMs };
-                PaintFill(Named<Border>("SectionWashFill"), NavStripRules.WithAlpha(hue, SectionWashAlpha / 255.0), ms);
+                var washEdge = NavStripRules.WithAlpha(hue, SectionWashAlpha / 255.0);
+                PaintGradient(Named<Border>("SectionWashFill"),
+                    new global::Avalonia.RelativePoint(0, 0, global::Avalonia.RelativeUnit.Relative),
+                    new global::Avalonia.RelativePoint(1, 1, global::Avalonia.RelativeUnit.Relative),
+                    new[]
+                    {
+                        new global::Avalonia.Media.GradientStop(washEdge, 0),
+                        new global::Avalonia.Media.GradientStop(global::Avalonia.Media.Color.FromArgb(0, washEdge.R, washEdge.G, washEdge.B), 0.66),
+                    }, ms);
                 PaintFill(Named<Border>("SectionWashLine"), NavStripRules.WithAlpha(hue, SectionWashLineAlpha / 255.0), ms);
                 PaintSectionEdge(hue, level, ms);
             }
@@ -282,13 +290,46 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 line.BorderBrush = new global::Avalonia.Media.SolidColorBrush(NavStripRules.WithAlpha(hue, SectionEdgeLineAlpha / 255.0));
             }
             if (Named<Panel>("SectionEdgeGlow") is { } glow)
+            {
+                var edge = NavStripRules.WithAlpha(hue, glowAlpha / 255.0);
+                var mid = global::Avalonia.Media.Color.FromArgb((byte)Math.Round(edge.A * (0x6B / 255.0)), edge.R, edge.G, edge.B);
+                var clear = global::Avalonia.Media.Color.FromArgb(0, edge.R, edge.G, edge.B);
                 foreach (var band in glow.Children.OfType<Border>())
                 {
                     double depth = fogLive ? SectionEdgeFogBand : SectionEdgeGlowBand;
-                    if (band.VerticalAlignment is global::Avalonia.Layout.VerticalAlignment.Top or global::Avalonia.Layout.VerticalAlignment.Bottom) band.Height = depth;
-                    else band.Width = depth;
-                    PaintFill(band, NavStripRules.WithAlpha(hue, glowAlpha / 255.0), ms);
+                    global::Avalonia.RelativePoint start, end;
+                    if (band.VerticalAlignment == global::Avalonia.Layout.VerticalAlignment.Top)
+                    {
+                        band.Height = depth;
+                        start = new(0, 0, global::Avalonia.RelativeUnit.Relative);
+                        end = new(0, 1, global::Avalonia.RelativeUnit.Relative);
+                    }
+                    else if (band.VerticalAlignment == global::Avalonia.Layout.VerticalAlignment.Bottom)
+                    {
+                        band.Height = depth;
+                        start = new(0, 1, global::Avalonia.RelativeUnit.Relative);
+                        end = new(0, 0, global::Avalonia.RelativeUnit.Relative);
+                    }
+                    else if (band.HorizontalAlignment == global::Avalonia.Layout.HorizontalAlignment.Left)
+                    {
+                        band.Width = depth;
+                        start = new(0, 0, global::Avalonia.RelativeUnit.Relative);
+                        end = new(1, 0, global::Avalonia.RelativeUnit.Relative);
+                    }
+                    else
+                    {
+                        band.Width = depth;
+                        start = new(1, 0, global::Avalonia.RelativeUnit.Relative);
+                        end = new(0, 0, global::Avalonia.RelativeUnit.Relative);
+                    }
+                    PaintGradient(band, start, end, new[]
+                    {
+                        new global::Avalonia.Media.GradientStop(edge, 0),
+                        new global::Avalonia.Media.GradientStop(mid, 0.45),
+                        new global::Avalonia.Media.GradientStop(clear, 1),
+                    }, ms);
                 }
+            }
             if (Named<SectionEdgeLift>("SectionEdgeLift") is { } lift)
             {
                 lift.Paint(NavStripRules.Mix(hue, global::Avalonia.Media.Colors.White, SectionEdgeLiftWhite), ms);
@@ -308,6 +349,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (b == null) return;
             Fade(b, Border.BackgroundProperty, ms);
             b.Background = new global::Avalonia.Media.SolidColorBrush(to);
+        }
+
+        private static void PaintGradient(Border? b, global::Avalonia.RelativePoint start, global::Avalonia.RelativePoint end,
+            global::Avalonia.Media.GradientStop[] stops, int ms)
+        {
+            if (b == null) return;
+            Fade(b, Border.BackgroundProperty, ms);
+            var brush = new global::Avalonia.Media.LinearGradientBrush { StartPoint = start, EndPoint = end };
+            foreach (var stop in stops) brush.GradientStops.Add(stop);
+            b.Background = brush;
         }
 
         private static void Fade(Border b, global::Avalonia.AvaloniaProperty property, int ms) =>

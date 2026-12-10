@@ -132,7 +132,7 @@ public sealed class FlashNatashaTests
     private static FlashOverlayWindow ShowOne(TimeSpan? lifetime = null, bool clickable = true, int hydra = 0, PixelRect? rect = null)
     {
         if (_screen is null) { var p = new Window(); _screen = p.Screens.All[0]; p.Close(); }
-        var pic = new Bitmap(AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/features/flash.png")));
+        var pic = new Bitmap(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open("features/flash.png"));
         Assert.True(FlashOverlay.Show(pic, rect ?? new PixelRect(100, 100, 400, 300), "a.png", _screen, 1, TimeSpan.Zero,
             lifetime ?? TimeSpan.FromSeconds(2), clickable, ambient: false, hydra));
         return FlashOverlay.Active[^1].Window;

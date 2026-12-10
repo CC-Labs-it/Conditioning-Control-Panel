@@ -176,6 +176,8 @@ public sealed class AvatarMarkdownLinksTests
     {
         var link = Assert.IsAssignableFrom<Button>(Assert.Single(text.Inlines!.OfType<InlineUIContainer>()).Child);
         Assert.Equal("clip", Assert.IsType<TextBlock>(link.Content).Text);
+        // WPF Speech.cs:1480-1485: the link is underlined, not only pink.
+        Assert.Equal(global::Avalonia.Media.TextDecorations.Underline, Assert.IsType<TextBlock>(link.Content).TextDecorations);
         Assert.Equal(new[] { "Watch ", " now" }, text.Inlines.OfType<Run>().Select(r => r.Text));
         return link;
     }

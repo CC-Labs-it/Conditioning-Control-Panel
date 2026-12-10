@@ -13,8 +13,8 @@
      not precede its base. The one Avalonia-only key, CmpDrawerHeaderToggleStyle, sits directly
      before CmpDrawerStyle, which consumes it.
 
-     NOT PORTED - five converters that only exist because WPF has Visibility and cannot draw colour
-     emoji. At the call site:
+     NO TWIN NEEDED - five converters that only exist because WPF has Visibility and cannot draw colour
+     emoji; each call site does the same job directly:
        CmpBoolToVis         ->  IsVisible="{Binding X}"
        CmpBoolToVisInverse  ->  IsVisible="{Binding !X}"
        CmpHasContentToVis   ->  IsVisible="{Binding X, Converter={x:Static ObjectConverters.IsNotNull}}"
@@ -35,13 +35,14 @@
                                      theme serves both, as the WPF ButtonBase did)
        sys:Double                 -> x:Double
        SnapsToDevicePixels        -> dropped (no equivalent, no visible difference)
-       Storyboard                 -> not ported (section 17 says why and lists the numbers)
+       Storyboard                 -> no keyed resource; each consumer runs its own copy (section 17
+                                     says why, lists the numbers and where each one runs)
        cmp:CompanionCapsule.IsCapsule keeps its name (CompanionCapsule.cs is the ported attached
                                      property); in a Setter it is written (cmp:CompanionCapsule.IsCapsule)
        TextBlock.Foreground etc. on ContentPresenter -> dropped; Avalonia inherits them from the
                                      templated parent
-       FontFamily /Fonts/#Fredoka -> "Fredoka, Segoe UI, Inter": the head ships Inter; Fredoka is
-                                     used when installed, nothing breaks when it is not
+       FontFamily /Fonts/#Fredoka -> "Fredoka, Segoe UI": Fredoka is bundled (AppFonts), Segoe UI
+                                     is the system face on Windows and CCP Sans elsewhere
        Font.Mono DynamicResource  -> unchanged: the App.axaml Font.Mono resource -->
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -254,7 +255,7 @@
 
     <!-- ============================ 4. text styles ============================ -->
     <ControlTheme x:Key="CmpPageTitleStyle" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="Fredoka, Segoe UI, Inter"/>
+        <Setter Property="FontFamily" Value="Fredoka, Segoe UI"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
         <Setter Property="FontSize" Value="26"/>
         <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
@@ -1481,18 +1482,23 @@
     </ControlTheme>
 
     <!-- ============================ 17. motion ============================
-         NOT PORTED as resources. WPF's five keyed Storyboards have no dictionary-level twin: an
-         Avalonia Animation's Setters need a target type, which only a Style selector supplies, so
-         the compiler rejects a keyed Animation in a ResourceDictionary (AVLN2200). Each consumer
-         declares its animation in its own code-behind or Style.Animations. The numbers, so
-         nothing is re-derived:
+         Not here as resources, by an Avalonia limit: WPF's five keyed Storyboards have no
+         dictionary-level twin, because an Avalonia Animation's Setters need a target type, which
+         only a Style selector supplies, so the compiler rejects a keyed Animation in a
+         ResourceDictionary (AVLN2200). Each consumer runs its own copy in its code-behind or
+         Style.Animations. The numbers, so nothing is re-derived, and where each one runs:
            CmpPortraitBreatheStoryboard  scale 1.000 to 1.015, 2.5s each way, SineEaseInOut, forever
-                                         (THE one ambient loop per tab - the budget is spent here)
+                                         (THE one ambient loop per tab - the budget is spent here;
+                                         CompanionHeroCard)
            CmpShimmerSweepStoryboard     TranslateTransform.X -90 to host width (900 default),
-                                         1.4s, 0.25s delay, CubicEaseInOut, once
+                                         1.4s, 0.25s delay, CubicEaseInOut, once (ChatThresholdView,
+                                         MakeHerYoursView, AwarenessPrivacyView, RelationshipConstellation)
            CmpNodePulseStoryboard        scale 1.0 to 1.18 and back, 0.32s out + 0.32s back, once
+                                         (plays only on a live node; WPF's runtime vm is always
+                                         dormant, so it never runs on either head - RelationshipConstellation)
            CmpThinkingDotsStoryboard     Opacity 0.25 to 1.0, 0.45s each way, 0.15s stagger, while IsThinking
                                          (ChatThresholdView BeatLoop; parks when hidden or minimised)
-           CmpCursorBlinkStoryboard      IsVisible on 0.6s / off 0.6s, forever while the card is live -->
+           CmpCursorBlinkStoryboard      IsVisible on 0.6s / off 0.6s, forever while the card is live
+                                         (AwarenessPrivacyView, a 600 ms toggle that stops when hidden) -->
 
 </ResourceDictionary>

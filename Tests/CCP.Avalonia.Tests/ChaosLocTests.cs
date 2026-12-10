@@ -31,7 +31,7 @@ public sealed class ChaosLocTests
             picker.Show();
             loc.SetLanguage("de");
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(Loc.Get("launcher_game_dtrh_title"), picker.Title);
+            Assert.Equal("Down the Rabbit Hole", picker.Title);   // WPF ChaosSlotPickerWindow.xaml:6, untranslated
             Assert.Equal(Loc.Get("launcher_game_dtrh_title"),
                 picker.FindControl<Grid>("HeaderBar")!.GetLogicalDescendants().OfType<IconLabel>().Single().Label.Text);
             var btnClose = picker.FindControl<Button>("BtnClose")!;
@@ -58,7 +58,7 @@ public sealed class ChaosLocTests
             overlay.Show();
             loc.SetLanguage("de");
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(Loc.Get("launcher_game_dtrh_title"), overlay.Title);
+            Assert.Equal("Down the Rabbit Hole", overlay.Title);   // WPF ChaosOverlayWindow.xaml:4, untranslated
 
             overlay.ShowBoonDraft(1, new List<ChaosBoon>
             {
@@ -158,7 +158,7 @@ public sealed class ChaosLocTests
 
             typeof(ChaosHubWindow).GetMethod("BuildLoadoutTiles", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(hub, null);
             var pocketTips = hub.FindControl<StackPanel>("PocketSlotsHost")!.GetLogicalDescendants()
-                .OfType<Control>().Select(c => ToolTip.GetTip(c) as string).Where(s => s is not null).ToList();
+                .OfType<Control>().Select(TipText).Where(s => s is not null).ToList();
             Assert.Contains(pocketTips, t => t!.StartsWith(Loc.Get("chaos_sidebar_empty_toy")));
             Assert.Contains(pocketTips, t => t!.StartsWith(Loc.Get("chaos_sidebar_empty_accessory")));
 
@@ -272,6 +272,10 @@ public sealed class ChaosLocTests
             loc.SetLanguage(previous);
         }
     });
+
+    // The hub's hover cards are ChaosTips cards (WPF ChaosTips.Attach): their lines joined, or a plain string tip.
+    private static string? TipText(Control c) => ToolTip.GetTip(c) is ToolTip { Content: StackPanel sp }
+        ? string.Join("\n", sp.Children.OfType<TextBlock>().Select(t => t.Text)) : ToolTip.GetTip(c) as string;
 
     private static string? TipTitle(Control target) =>
         (ToolTip.GetTip(target) as StackPanel)?.Children.OfType<TextBlock>().FirstOrDefault()?.Text;

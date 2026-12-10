@@ -36,6 +36,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private static IconKind StampIcon(string? value) =>
             IconMap.TryGet(value, out var entry) ? entry.Kind : IconKind.Sparkle;
         private static IBrush StampInk(uint argb) => new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromUInt32(argb));
+
+        /// <summary>Room around the baked tick for WPF's 8 px blur and its 2 px depth.</summary>
+        internal const double StampTickShadowPad = 12;
+
+        /// <summary>WPF MainWindow.QuestStamps.cs:674: DropShadowEffect Black, BlurRadius 8, ShadowDepth 2, Direction 315
+        /// (so 2 px down-right: sqrt 2 on each axis), Opacity 1.</summary>
+        internal static DropShadowEffect StampTickShadowEffect() => new()
+        {
+            Color = Colors.Black, BlurRadius = 8, OffsetX = Math.Sqrt(2), OffsetY = Math.Sqrt(2), Opacity = 1,
+        };
+
+        private static global::Avalonia.Media.Imaging.Bitmap? _stampTickShadow;
+
+        /// <summary>The done tick's shadow, baked once: the glyph in black through <see cref="StampTickShadowEffect"/>;
+        /// the ink tick drawn over it hides the black glyph itself, so what shows is WPF's shadow.</summary>
+        private static global::Avalonia.Media.Imaging.Bitmap? StampTickShadow()
+        {
+            try
+            {
+                return _stampTickShadow ??= global::ConditioningControlPanel.Avalonia.Helpers.GlowBake.Icon(new IconGlyph { Kind = IconKind.Checkmark, Size = 60 },
+                    Brushes.Black, StampTickShadowEffect(), StampTickShadowPad);
+            }
+            catch (Exception ex) { Log.Debug("Quest stamp tick shadow: {E}", ex.Message); return null; }
+        }
         private static readonly IBrush QuestStampGoldStroke = StampInk(0xCCFFD700);
         private static readonly IBrush QuestStampGoldFill = StampInk(0x30FFD700);
         private static readonly IBrush QuestStampGoldInk = StampInk(0xFFFFD700);
@@ -417,6 +441,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             return cell;
         }
 
+        /// <summary>WPF MainWindow.QuestStamps.cs:871 + MainWindow.QuestsTab.cs:161-165: "{gift} {xp} XP  {bonus}" with TWO
+        /// spaces before the first bonus and one between bonuses ("+N%{fire} +M%{sync}").</summary>
+        internal static string QuestStampBonusText(int percent, bool first) => (first ? "  +" : " +") + percent.ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
+
         private static string QuestStampText(string localized, string plain)
         {
             var text = QuestStampRules.Text(localized, plain);
@@ -474,13 +502,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 {
                     Children =
                     {
-                        // ponytail: WPF :674 DropShadowEffect (blur 8, depth 2, 315 deg) as an unblurred sibling glyph;
-                        // the card fades, so no Effect under it (P82).
-                        new IconGlyph
+                        // WPF :674 `Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 8, ShadowDepth = 2 }`
+                        // (Direction 315 and Opacity 1 by default) on the tick. The card fades, so no live Effect sits under
+                        // it (P82): the same shadow is baked once (GlowBake) and the crisp tick is drawn over it.
+                        new Image
                         {
-                            Kind = IconKind.Checkmark, Foreground = Brushes.Black, Size = 60, Opacity = 0.6, Tag = "stamp-tick-shadow",
+                            Source = StampTickShadow(), Stretch = Stretch.None, Margin = new Thickness(-StampTickShadowPad), Tag = "stamp-tick-shadow",
                             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                            RenderTransform = new TranslateTransform(Math.Sqrt(2), Math.Sqrt(2)),
+                            IsHitTestVisible = false,
                         },
                         new IconGlyph
                         {
@@ -597,7 +626,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _stampPopArt!.Source = null;
                 _stampPopDone!.IsVisible = false;
                 _stampPopIcon!.IsVisible = false;
-                _stampPopName!.Text = info.IsWeekly ? "No weekly quest yet" : "No quest in this slot";
+                _stampPopName!.Margin = new Thickness(6, 0, 0, 0); // WPF :851 blanks the icon but keeps its 6 px right margin
+                _stampPopName.Text = info.IsWeekly ? "No weekly quest yet" : "No quest in this slot";
                 _stampPopDesc!.Text = "It will be here after the next roll.";
                 _stampPopXp!.Inlines = null;
                 _stampPopXp.Text = "";
@@ -612,7 +642,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _stampPopDone!.IsVisible = info.Completed;
             _stampPopIcon!.Kind = StampIcon(def.Icon);
             _stampPopIcon.IsVisible = true;
-            _stampPopName!.Text = QuestStampText(def.LocalizedName, def.Name);
+            _stampPopName!.Margin = default;
+            _stampPopName.Text = QuestStampText(def.LocalizedName, def.Name);
             _stampPopDesc!.Text = QuestStampText(def.LocalizedDescription, def.Description);
             var (xp, streak, reroll) = QuestsTabView.ComputeQuestXpDisplay(def, CoreSettings.Current);
             _stampPopXp!.Inlines = new InlineCollection
@@ -620,11 +651,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 new InlineUIContainer(new IconGlyph { Kind = IconKind.Gift, Size = 11, Foreground = accent }),
                 new Run($" {xp} XP"),
             };
+            bool firstBonus = true;
             if (streak > 0) AddBonus(streak, IconKind.Fire);
             if (reroll > 0) AddBonus(reroll, IconKind.ArrowSync);
             void AddBonus(int percent, IconKind kind)
             {
-                _stampPopXp.Inlines.Add(new Run($" +{percent}%"));
+                _stampPopXp.Inlines.Add(new Run(QuestStampBonusText(percent, firstBonus)));
+                firstBonus = false;
                 _stampPopXp.Inlines.Add(new InlineUIContainer(new IconGlyph { Kind = kind, Size = 11, Foreground = accent }));
             }
             _stampPopXp.Foreground = accent;

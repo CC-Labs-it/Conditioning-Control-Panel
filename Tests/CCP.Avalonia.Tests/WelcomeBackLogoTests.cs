@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
@@ -14,6 +16,8 @@ using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Dialogs;
+using ConditioningControlPanel.Controls;
+using SkiaSharp;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -180,14 +184,28 @@ public sealed class WelcomeBackLogoTests
 
             var phase = typeof(AnimatedLogoImage).GetField("_phase", BindingFlags.Instance | BindingFlags.NonPublic)!;
             var frame = typeof(AnimatedLogoImage).GetField("_frame", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            Assert.NotNull(logo.PendingFrame);                       // first frame queued off the UI thread on Start
+            // Park the real FrameClock before draining the dispatcher so any off-beat UI post would still run,
+            // while a real animation frame cannot.
+            logo.IsVisible = false;
+            Assert.True(logo.PendingFrame!.Wait(TimeSpan.FromSeconds(30)));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(frame.GetValue(logo));                       // held until the next beat, never posted between beats
+            Assert.NotNull(logo.PendingFrame);
+
+            logo.IsVisible = true;
             time.Advance(TimeSpan.FromSeconds(0.1));
             BeatLoop.StepAll();
             Assert.Equal(AnimatedLogoImage.PhaseRate(0) * 0.1, (double)phase.GetValue(logo)!, 6);   // rest clock
-            Assert.NotNull(logo.PendingFrame);                       // drawn off the UI thread
+            Assert.NotNull(frame.GetValue(logo));                    // published on the beat
+            Assert.NotNull(logo.PendingFrame);                       // next frame queued off the UI thread
+            logo.IsVisible = false;
             Assert.True(logo.PendingFrame!.Wait(TimeSpan.FromSeconds(30)));
-            Dispatcher.UIThread.RunJobs();                           // the finished frame lands on the UI thread
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotNull(logo.PendingFrame);                       // still held until the next beat
+            logo.IsVisible = true;
+            BeatLoop.StepAll();                                      // dt == 0: publishes and stays idle
             Assert.Null(logo.PendingFrame);
-            Assert.NotNull(frame.GetValue(logo));
 
             w.WindowState = WindowState.Minimized;
             Dispatcher.UIThread.RunJobs();
@@ -215,6 +233,64 @@ public sealed class WelcomeBackLogoTests
             Dispatcher.UIThread.RunJobs();
             BeatLoop.Time = TimeProvider.System;
         }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task TheRendererIsDeterministicPreservesClipInvalidatesOnResizeAndDisposesCleanly() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        using var stream = AssetLoader.Open(new Uri(AnimatedLogoImage.ArtworkUri));
+        var renderer = new DashboardLogoRenderer(stream);
+        try
+        {
+            byte[] Render(int size, double phase, double energy)
+            {
+                using var surface = SKSurface.Create(new SKImageInfo(size, size, SKColorType.Bgra8888, SKAlphaType.Premul));
+                renderer.Draw(surface.Canvas, size, size, phase, energy);
+                using var image = surface.Snapshot();
+                using var pixels = SKBitmap.FromImage(image);
+                Assert.Equal(0, pixels.GetPixel(0, 0).Alpha);
+                Assert.Equal(255, pixels.GetPixel(size / 2, size / 2).Alpha);
+                return pixels.Bytes;
+            }
+
+            var still = Render(360, 0, 0);
+            var idle = Render(360, Math.PI / 2, AnimatedLogoImage.Drive(0));
+            var hover = Render(360, Math.PI / 2, AnimatedLogoImage.Drive(1));
+            Assert.False(still.SequenceEqual(idle));
+            Assert.False(idle.SequenceEqual(hover));
+            Assert.Equal(still, Render(360, 0, 0));
+
+            // Resize rebuilds the scaled base bitmap cleanly and stays deterministic across size changes.
+            var largeA = Render(512, 0.7, AnimatedLogoImage.Drive(0));
+            var largeB = Render(512, 0.7, AnimatedLogoImage.Drive(0));
+            Assert.Equal(largeA, largeB);
+            Assert.Equal(still, Render(360, 0, 0));
+
+            // Rest motion stays visibly stronger than the old energy=0 rest (matches WPF AnimatedLogoTests).
+            static int Moved(byte[] a, byte[] b)
+            {
+                int moved = 0;
+                for (int i = 0; i < a.Length; i += 4)
+                    if (Math.Abs(a[i] - b[i]) + Math.Abs(a[i + 1] - b[i + 1]) + Math.Abs(a[i + 2] - b[i + 2]) > 24) moved++;
+                return moved;
+            }
+            const double start = 1.1;
+            double later = start + AnimatedLogoImage.PhaseRate(0) * .5;
+            int rest = Moved(Render(360, start, AnimatedLogoImage.Drive(0)), Render(360, later, AnimatedLogoImage.Drive(0)));
+            int old = Moved(Render(360, start, 0), Render(360, later, 0));
+            Assert.True(rest > old * 1.3, $"rest motion {rest} px should clearly beat energy=0 motion {old} px");
+        }
+        finally
+        {
+            renderer.Dispose();
+        }
+
+        // Second Dispose is a no-op; drawing after Dispose throws ObjectDisposedException.
+        renderer.Dispose();
+        using var afterSurface = SKSurface.Create(new SKImageInfo(128, 128, SKColorType.Bgra8888, SKAlphaType.Premul));
+        Assert.Throws<ObjectDisposedException>(() => renderer.Draw(afterSurface.Canvas, 128, 128, 0, 0));
         return Task.CompletedTask;
     });
 }

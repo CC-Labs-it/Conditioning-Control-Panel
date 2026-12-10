@@ -101,18 +101,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (IsPersonalFolderRoot(selected))
             {
                 await MessageDialog.ShowAsync(owner, "Pick a folder of your own",
-                    "That folder is one of your system's own - your Desktop, Documents, " +
-                    "Pictures, Downloads, your home folder or a whole drive." + Environment.NewLine + Environment.NewLine +
-                    "The app both reads and writes here, so pick or make a folder that holds nothing but your assets.");
+                    AssetsFolderRefusal(OperatingSystem.IsWindows()), MessageIcon.Warning);
                 return null;
             }
 
             var packs = PackFolderMover.Find(oldAssets, defaultAssets, selected);
             var bytes = packs.Sum(p => p.Bytes);
-            var move = packs.Count > 0 && await MessageDialog.ConfirmAsync(owner,
+            var move = packs.Count > 0 && await MessageDialog.AskYesNoAsync(owner,
                 Loc.Get("title_move_downloaded_packs"), Loc.GetF("msg_move_packs_confirm", packs.Count,
                     PackFolderMover.FormatSize(bytes), string.Join("\n• ", packs.Select(p => p.PackName)),
-                    bytes > 500_000_000 ? ConditioningControlPanel.Avalonia.Controls.IconText.BareLoc("msg_may_take_a_moment") : ""));
+                    bytes > 500_000_000 ? ConditioningControlPanel.Avalonia.Controls.IconText.BareLoc("msg_may_take_a_moment") : ""),
+                MessageIcon.Question);   // WPF MainWindow.UiUpdates.cs:2147 YesNo + Question
             Directory.CreateDirectory(Path.Combine(selected, "images"));
             Directory.CreateDirectory(Path.Combine(selected, "videos"));
             var moved = false;
@@ -122,7 +121,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 catch (Exception ex)
                 {
                     Log.Warning(ex, "Failed to move packs to new location");
-                    await MessageDialog.ShowAsync(owner, Loc.Get("label_warning"), Loc.GetF("msg_could_not_move_packs_0", ex.Message));
+                    await MessageDialog.ShowAsync(owner, Loc.Get("label_warning"), Loc.GetF("msg_could_not_move_packs_0", ex.Message), MessageIcon.Warning);
                 }
             }
             CoreSettings.Current.CustomAssetsPath = selected;
@@ -139,12 +138,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             Log.Information("Custom assets path set to: {Path}", selected);
             await MessageDialog.ShowAsync(owner, Loc.Get("title_assets_folder_set"),
-                Loc.GetF("msg_custom_assets_folder_set_0", selected) + (moved ? "\n\n" + Loc.Get("msg_packs_have_been_moved") : ""));
+                Loc.GetF("msg_custom_assets_folder_set_0", selected) + (moved ? "\n\n" + Loc.Get("msg_packs_have_been_moved") : ""), MessageIcon.Information);
             return selected;
         }
 
         internal static bool IsPersonalFolderRoot(string? directory)
             => AssetFolderSafety.IsPersonalFolderRoot(directory);
+
+        /// <summary>WPF MainWindow.UiUpdates.cs:2128-2132 word for word on Windows; Linux names its own
+        /// folders the way the Takeover wallpaper picker does (BambiTakeoverTabView.PersonalFolderRefusal).</summary>
+        internal static string AssetsFolderRefusal(bool windows) =>
+            (windows
+                ? "That folder is one of Windows' own - your Desktop, Documents, Pictures, " +
+                  "Downloads, your user folder or a whole drive."
+                : "That folder is one of your system's own - your Desktop, Documents, " +
+                  "Pictures, Downloads, your home folder or a whole drive.")
+            + Environment.NewLine + Environment.NewLine +
+            "The app both reads and writes here, so pick or make a folder that holds nothing but your assets.";
 
         // =====================================================================================
         //  the "?" panel - MainTutorialOverlay
@@ -244,7 +254,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (IsVisible)
                 {
                     await MessageDialog.ShowAsync(this, Loc.Get("bug_report_title"),
-                        Loc.Get("bug_report_error_toast") + "\n\n" + ex.Message);
+                        Loc.Get("bug_report_error_toast") + "\n\n" + ex.Message, MessageIcon.Error);
                 }
             }
         }

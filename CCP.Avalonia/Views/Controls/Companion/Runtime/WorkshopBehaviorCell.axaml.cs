@@ -120,8 +120,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
                 // Paint the midnight-glass row from the two facts that govern it: does the player own
                 // tube_midnight, and did they ask for it. Ownership failing to read answers "no",
                 // which greys the row - the honest state for a prize we cannot prove was sold.
-                // WPF ArcademyHostService.cs:905: persisted ownership when Arcademy is closed.
-                bool owned = global::ConditioningControlPanel.Services.Arcademy.ArcademyMetaStore.WalletOwnsOnDisk(
+                // WPF WorkshopBehaviorCell.xaml.cs:32 WalletOwnsSku: the open Arcademy's live wallet, else the saved file.
+                bool owned = global::ConditioningControlPanel.Avalonia.Views.Games.GameWindow.ArcademyWalletOwnsSku(
                     global::ConditioningControlPanel.Services.Arcademy.ArcademyEconomy.SkuTubeMidnight);
                 ChkTubeMidnightGlass.IsEnabled = owned;
                 ChkTubeMidnightGlass.IsChecked = owned && s.TubeMidnightGlass;
@@ -140,6 +140,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
             var loading = _isLoading;
             _isLoading = true;
             try { ChkPauseBrowserCompanion.IsChecked = paused; }
+            finally { _isLoading = loading; }
+        }
+
+        // WPF MainWindow.Patreon.cs:2243 SyncWhispersUI: the mute box re-reads SubAudioMuted without
+        // writing it back (the caller already saved it).
+        internal void SetMuteWhispersChecked(bool muted)
+        {
+            var loading = _isLoading;
+            _isLoading = true;
+            try { ChkMuteWhispersCompanion.IsChecked = muted; }
             finally { _isLoading = loading; }
         }
 

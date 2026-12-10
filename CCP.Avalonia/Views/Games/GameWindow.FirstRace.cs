@@ -146,7 +146,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
             // Probing asynchronously: register in Open now so a second launch queues its room and panic/close cancels the probe.
             _shellRoom = room;
-            lock (Open) { if (!Open.Contains(this)) Open.Add(this); }
+            RegisterOpen(this);
             RaceLaunchPending = FinishRaceShellAsync(launch, cancel, server, url, room);
             return true;
         }
@@ -159,16 +159,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 ClearRaceLaunch(cancel);
                 if (token.IsCancellationRequested || _closing) { shell?.Dispose(); if (!_closing) Close(); return; }
                 if (shell != null) { AttachRaceShell(shell, server, url, room); return; }
-                ShowRaceCard(room, failed: false); CenterDefaultFrame(); Show();
+                ShowRaceCard(room, failed: false); ShowLateRaceCard();
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested || _closing) { ClearRaceLaunch(cancel); if (!_closing) Close(); }
             catch (Exception ex)
             {
                 ClearRaceLaunch(cancel);
                 Serilog.Log.Warning(ex, "Glassroad: race shell did not start");
-                if (!token.IsCancellationRequested && !_closing) { ShowRaceCard(room, failed: true); CenterDefaultFrame(); Show(); }
+                if (!token.IsCancellationRequested && !_closing) { ShowRaceCard(room, failed: true); ShowLateRaceCard(); }
             }
             finally { ClearRaceLaunch(cancel); }
+        }
+        // LaunchWindow returned before its owner attach; WPF GlassroadHostService.cs:118 keeps the race owned by the main window.
+        private void ShowLateRaceCard()
+        {
+            CenterDefaultFrame(); Show();
+            if (Windows.MainShellWindow.Current is { } main) AttachEligibleGameOwner(main);
         }
         private async Task<bool?> StartRaceShellAsync(string? room, CancellationToken ct)
         {
@@ -188,7 +194,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             Closed += (_, _) => { GameActivity.Unregister(this); shell.Dispose(); };
             // The shell owns the visible window, so this session never raises Opened.
             GameActivity.Register(this);
-            lock (Open) { if (!Open.Contains(this)) Open.Add(this); }   // what Opened does for a shown window
+            RegisterOpen(this);   // what Opened does for a shown window
             OpenGlassroad();
             return true;
         }

@@ -24,7 +24,7 @@ public partial class MainShellWindow
     internal void OfferStartHereIfNeeded()
     {
         if (CoreSettings.Service == null || CoreSettings.Current.StartHereShown || !CoreSettings.Current.HasAcceptedAgeVerification) return;
-        Dispatcher.UIThread.Post(() => Platform.StartupLadder.PresentOrInbox(new InboxItem
+        Platform.StartupLadder.PostOffer(new InboxItem
         {
             Key = "intro:starthere", Glyph = IconMap.StartHere, Title = Loc.Get("starthere_title"), Summary = Loc.Get("starthere_intro"),
             Open = () =>
@@ -34,9 +34,10 @@ public partial class MainShellWindow
                     CoreSettings.Current.StartHereShown = true;
                     CoreSettings.Save();
                 }
-                ShowStartHereCard();
+                // WPF MainWindow.StartHere.cs:45-46: the assets nudge follows Start here, never on top of it.
+                ShowStartHereCard(() => OfferAssetsNudgeIfNeeded(freshInstall: true));
             },
-        }));
+        });
     }
 
     private void BtnStartHereReplay_Click(object? sender, RoutedEventArgs e)
@@ -45,11 +46,12 @@ public partial class MainShellWindow
         ShowStartHereCard();
     }
 
-    private void ShowStartHereCard()
+    private void ShowStartHereCard(Action? onClosed = null)
     {
         try
         {
             var card = new StartHereCard(StartHereGo);
+            if (onClosed != null) card.Closed += (_, _) => onClosed();
             Window? owner = IsVisible ? this : LauncherWindow.Instance is { IsVisible: true } launcher ? launcher : null;
             if (owner != null) card.Show(owner); else card.Show();
         }

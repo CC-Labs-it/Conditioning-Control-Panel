@@ -45,6 +45,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
         /// <summary>How many lines wait behind the one on screen.</summary>
         internal int QueuedSpeechCount => _speechQueue.Count;
+        /// <summary>Tests read the line waiting next.</summary>
+        internal string? NextQueuedSpeech => _speechQueue.Count > 0 ? _speechQueue.Peek().Text : null;
 
         /// <summary>WPF CalculateRequiredDelayAfterLastSpeech: 2 s, +5 s after an AI line, +0.02 s a
         /// char past 100 - based on the PREVIOUS line, so a long reply gets read before the next.</summary>

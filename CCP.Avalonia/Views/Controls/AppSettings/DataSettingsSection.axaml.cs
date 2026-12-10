@@ -161,7 +161,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 DefaultExtension = ".ccpphrases.json",
                 FileTypeChoices = new[]
                 {
-                    new FilePickerFileType(Loc.Get("set2_data_phrase_backup_title")) { Patterns = new[] { "*.ccpphrases.json" } },
+                    new FilePickerFileType("Phrase backup (*.ccpphrases.json)") { Patterns = new[] { "*.ccpphrases.json" } },
                 },
             });
             if (file?.TryGetLocalPath() is not { } path) return;
@@ -193,8 +193,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 AllowMultiple = false,
                 FileTypeFilter = new[]
                 {
-                    new FilePickerFileType(Loc.Get("set2_data_phrase_backup_title")) { Patterns = new[] { "*.ccpphrases.json" } },
-                    new FilePickerFileType("All files") { Patterns = new[] { "*" } },
+                    new FilePickerFileType("Phrase backup (*.ccpphrases.json)") { Patterns = new[] { "*.ccpphrases.json" } },
+                    new FilePickerFileType("All files (*.*)") { Patterns = new[] { "*" } },
                 },
             });
             if (files.Count != 1 || files[0].TryGetLocalPath() is not { } path) return;
@@ -255,7 +255,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             // WPF DataSettingsSection.xaml.cs:76: a factory reset must not become a lockdown escape hatch.
             if (Windows.MainShellWindow.LockdownActive)
             {
-                await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("title_lockdown"), Loc.Get("msg_you_are_in_lockdown_mode_nthere_is_no_escape"));
+                await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("title_lockdown"), Loc.Get("msg_you_are_in_lockdown_mode_nthere_is_no_escape"), Dialogs.MessageIcon.Error);
                 return;
             }
 
@@ -263,7 +263,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             var warning = new Dialogs.WarningDialog(
                 Loc.Get("set2_reset_dialog1_title"),
                 Loc.Get("set2_reset_dialog1_body"),
-                Loc.Get("set2_reset_dialog1_confirm"));
+                Loc.Get("set2_reset_dialog1_confirm"))
+            {
+                Topmost = true,   // WPF DataSettingsSection.xaml.cs:107-113 (the keyword box is Topmost in its markup)
+            };
             await warning.ShowDialogSafe(owner);
             if (!warning.Confirmed)
             {
@@ -294,7 +297,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 // be rid of and nothing on screen says why.
                 await Dialogs.MessageDialog.ShowAsync(owner,
                     Loc.Get("set2_reset_failed_title"),
-                    Loc.GetF("set2_reset_failed_body", failure));
+                    Loc.GetF("set2_reset_failed_body", failure), Dialogs.MessageIcon.Error);
             }
         }
 

@@ -84,19 +84,24 @@ public class PostCodeDialogTests
         {
             if (quiet) StartupLadder.BeginFirstLaunchQuiet(TimeSpan.FromMinutes(10));
             Assert.True(ConditioningControlPanel.Avalonia.Controls.IconMap.TryGet(PostCodeFlow.Glyph, out var icon)); Assert.Equal("Bookmark", icon.Kind.ToString());
+            // WPF MainWindow.Inbox.cs:415-426: the row opens an InboxNoticeCard; its "Enter code" opens the redeem box.
             PostCodeDialog.Offer(owner, "Feature body");
-            if (quiet) { Assert.Null(PostCodeDialog.Notice); StartupLadder.Inbox.Open(Assert.Single(StartupLadder.Inbox.Items)); }
+            if (quiet) { Assert.Null(InboxNoticeCard.Open); StartupLadder.Inbox.Open(Assert.Single(StartupLadder.Inbox.Items)); }
             else Assert.Empty(StartupLadder.Inbox.Items);
-            var notice = Assert.IsAssignableFrom<PostCodeDialog>(PostCodeDialog.Notice);
+            Assert.Null(PostCodeDialog.Open);
+            var notice = Assert.IsType<InboxNoticeCard>(InboxNoticeCard.Open);
             Assert.IsAssignableFrom<ConditioningControlPanel.Services.Startup.IPassiveStartupSurface>(notice);
-            Assert.True(notice.IsVisible); Assert.Same(hidden ? null : owner, notice.Owner); AssertLayout(notice, true);
+            Assert.True(notice.IsVisible); Assert.Same(hidden ? null : owner, notice.Owner);
             var controls = notice.GetLogicalDescendants().ToArray();
-            Assert.False(Assert.Single(controls.OfType<TextBox>()).IsVisible);
+            Assert.Empty(controls.OfType<TextBox>());
+            Assert.Contains(controls.OfType<TextBlock>(), t => t.Text == Loc.Get("conv_postcode_title"));
             Assert.Contains(controls.OfType<TextBlock>(), t => t.Text == "Feature body");
-            controls.OfType<Button>().Single(b => Equals(b.Content, Loc.Get("conv_postcode_enter"))).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.Null(PostCodeDialog.Notice); Assert.NotNull(PostCodeDialog.Open); Assert.Same(hidden ? null : owner, PostCodeDialog.Open.Owner);
+            var enter = controls.OfType<Button>().Single(b => b.Name == "NoticePrimary");
+            Assert.Equal(Loc.Get("conv_postcode_enter"), Assert.IsType<TextBlock>(enter.Content).Text);
+            enter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Null(InboxNoticeCard.Open); Assert.NotNull(PostCodeDialog.Open); Assert.Same(hidden ? null : owner, PostCodeDialog.Open.Owner);
         }
-        finally { PostCodeDialog.Open?.Close(); PostCodeDialog.Notice?.Close(); owner.Close(); StartupLadder.ResetForTests(); }
+        finally { PostCodeDialog.Open?.Close(); InboxNoticeCard.Open?.Close(); owner.Close(); StartupLadder.ResetForTests(); }
         return Task.CompletedTask;
     });
     [Theory]
@@ -125,7 +130,7 @@ public class PostCodeDialogTests
     public Task PassCodeRedeemsOnThePassWire() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         Setup(); var settings = CoreSettings.Current; var offline = settings.OfflineMode; settings.OfflineMode = true;
-        var box = new PostCodeDialog(false, null, null, passDoor: true); box.Show();
+        var box = new PostCodeDialog(passDoor: true); box.Show();
         var sent = new System.Collections.Generic.List<string>(); var postWire = 0;
         var until = new DateTime(2027, 2, 1, 12, 0, 0, DateTimeKind.Utc);
         var reply = new CryptoPassRedeem(false, 0, null, "already_redeemed");

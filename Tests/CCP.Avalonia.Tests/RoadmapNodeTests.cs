@@ -188,11 +188,14 @@ public sealed class RoadmapNodeTests
     {
         Setup();
         var old = CoreAudio.PlayOneShotProvider;
+        var oldIsWin = ConditioningControlPanel.Avalonia.Platform.SystemSound.IsWindows;
         var tags = new List<string>();
         var opened = new List<Window>();
         using var hook = Window.WindowOpenedEvent.AddClassHandler<Window>((w, _) => opened.Add(w));
         try
         {
+            // The Linux branch (the bundled chime); Windows asks the system Exclamation (AchievementUnlockAnnounceTests).
+            ConditioningControlPanel.Avalonia.Platform.SystemSound.IsWindows = () => false;
             CoreAudio.PlayOneShotProvider = (_, _, tag, _, _) => tags.Add(tag);
             var step = new RoadmapStepDefinition("t1", RoadmapTrack.EmptyDoll, 1, "Title", "Objective", "Photo");
             MainShellWindow.OnRoadmapStepCompleted(null,
@@ -203,6 +206,7 @@ public sealed class RoadmapNodeTests
         finally
         {
             CoreAudio.PlayOneShotProvider = old;
+            ConditioningControlPanel.Avalonia.Platform.SystemSound.IsWindows = oldIsWin;
             foreach (var w in opened.ToArray()) w.Close();
             Dispatcher.UIThread.RunJobs();
         }

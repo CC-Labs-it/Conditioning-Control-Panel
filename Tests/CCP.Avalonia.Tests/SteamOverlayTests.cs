@@ -52,9 +52,11 @@ public class SteamOverlayTests
             Assert.IsType<Border>(tint.Content);
             Assert.False(SteamOverlay.On);
 
+            // The fog draws over the flat tint (two layers in WPF); the tint steps aside only behind its veil.
             SuperStageHost.SteamSurface(true);
             Assert.True(SteamOverlay.On);
-            var fog = Assert.IsType<SteamCanvas>(tint.Content);
+            var fog = Assert.IsType<SteamCanvas>(tint.Steam);
+            Assert.Contains(tint.Flat, ((Panel)tint.Content!).Children);
 
             // The picture is Core's; here it only has to draw a monitor's field without throwing.
             SuperStageHost.Stage.SteamOn = true;
@@ -67,12 +69,55 @@ public class SteamOverlayTests
             SuperStageHost.SteamSurface(false);
             Assert.False(SteamOverlay.On);
             Assert.IsType<Border>(tint.Content);
+            Assert.Null(tint.Steam);
 
             // Closing the tint tells the stage, and the stage finds no surface to keep the fog on.
             SuperStageHost.SteamSurface(true);
             PinkFilterOverlay.Stop();
             Assert.False(SteamOverlay.On);
             Assert.False(SuperStageHost.Stage.SteamOn);
+        }
+        finally
+        {
+            SuperStageHost.Stop();
+            PinkFilterOverlay.Stop();
+            PinkFilterOverlay.SkipPlatformChecksForTests = skip;
+            PinkFilterOverlay.PulseHold = hold;
+            ScreenList.QueryOverride = query;
+            host.Close();
+            CoreSettings.ServiceProvider = provider;
+        }
+        return Task.CompletedTask;
+    });
+
+    /// <summary>WPF <c>SuperStageWpf.cs:20</c>: the stage's engine is up only with <c>App.CompositorEnabled</c>, the
+    /// "Unified overlay renderer" switch, so with it off neither Steam nor the Whirlpool runs.</summary>
+    [Fact]
+    public Task TheUnifiedRendererSwitchOffKeepsTheStageDown() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var provider = CoreSettings.ServiceProvider;
+        var settings = new ConditioningControlPanel.Services.SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        var s = settings.Current;
+        var (skip, query, hold) = (PinkFilterOverlay.SkipPlatformChecksForTests, ScreenList.QueryOverride, PinkFilterOverlay.PulseHold);
+        var host = new Window();
+        try
+        {
+            SteamOverlay.Seed();
+            PinkFilterOverlay.Stop();
+            PinkFilterOverlay.SkipPlatformChecksForTests = true;
+            PinkFilterOverlay.PulseHold = true;
+            ScreenList.QueryOverride = _ => new[] { Screen() };
+            s.PinkFilterEnabled = true;
+            s.GentleVisuals = false;
+            host.Show();
+            PinkFilterOverlay.Refresh(host);
+            Assert.Single(PinkFilterOverlay.Shown);
+
+            s.UnifiedOverlayHost = false;
+            Assert.False(SuperStageHost.EngineUp());
+            s.UnifiedOverlayHost = true;
+            Assert.True(SuperStageHost.EngineUp());
         }
         finally
         {

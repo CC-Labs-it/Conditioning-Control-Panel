@@ -121,6 +121,10 @@ public sealed class CompanionShellEventsTests
         try
         {
             s.MasterVolume = 50;
+            // WPF's balloon needs its tray icon, which is up only with the panel tucked away (or leashed):
+            // HeroMomentsTests pins the on-screen case, this one runs from the tray.
+            shell.Hide();
+            Dispatcher.UIThread.RunJobs();
             s.ActiveCompanionProgress.Level = 8;
             CompanionCore.AddCompanionXP(s.ActiveCompanionProgress.XPForNextLevel, "test");
             Dispatcher.UIThread.RunJobs();
@@ -129,14 +133,14 @@ public sealed class CompanionShellEventsTests
             Assert.Empty(played);
             CompanionCore.AddCompanionXP(s.ActiveCompanionProgress.XPForNextLevel, "test");
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal("Companion level up", Assert.Single(notices).Title);
-            Assert.EndsWith(" reached Level 10.", notices[0].Body);
+            Assert.Equal("Companion Level Up!", Assert.Single(notices).Title);
+            Assert.EndsWith(" reached Level 10!", notices[0].Body);
             Assert.Equal("level-up", Assert.Single(played).Tag);
             Assert.Equal(Math.Max(0.01f, (float)Math.Pow(0.5, 1.5) * 0.2625f), played[0].Volume);
             s.ActiveCompanionProgress.Level = CompanionProgress.MaxLevel - 1;
             CompanionCore.AddCompanionXP(s.ActiveCompanionProgress.XPForNextLevel, "test");
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal("Max level", notices[1].Title);
+            Assert.Equal("MAX LEVEL!", notices[1].Title);
             Assert.Equal(2, played.Count);
             Assert.Equal(1, stops); // the new milestone cuts off the previous sound.
             PanicSurfaces.StopAll("test", shell);
@@ -169,7 +173,10 @@ public sealed class CompanionShellEventsTests
         Assert.True(CoreSettings.Current.AvatarEnabled);
         Assert.True(shell.Tube!.IsDetached);
         while (shell.Tube.TypewriterFrame is { } twf) twf();   // presets type slowly (WPF Speech.cs:559)
-        Assert.Equal("Good morning.", shell.Tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+        // WPF MainWindow.Companion.cs:296-302: a plain Detach() says its own line first (Windowing.cs:2307,
+        // audit c3 item 1), then Giggle("Good morning~!") (audit c19) waits its turn behind it.
+        Assert.Equal("I'm free! Ctrl+scroll to resize!", shell.Tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+        Assert.Equal("Good morning~!", shell.Tube.NextQueuedSpeech);
     });
 
     [Fact]

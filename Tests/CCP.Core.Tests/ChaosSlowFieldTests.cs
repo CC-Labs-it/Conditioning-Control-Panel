@@ -5,7 +5,8 @@ using Xunit;
 
 namespace CCP.Core.Tests;
 
-// WPF BubbleService.cs:257, :2612, :4010-4230: the chaos slow-mo (hand-ported from #4303, restack b145).
+// WPF BubbleService.cs:257, :2612, :4010-4230: the chaos slow-mo (hand-ported from #4303, restack b145), times the 0.8
+// FIELD_PACE every bubble reads (WPF Bubble.TimeScale :2639-2640).
 public class ChaosSlowFieldTests
 {
     private static AmbientBubble Live(ChaosMotion motion = ChaosMotion.FloatUp) =>
@@ -36,7 +37,7 @@ public class ChaosSlowFieldTests
         normal.Step();
         slow.Step(timeScale: 0.12);
         Assert.Equal((startY - normal.Y) * 0.12, startY - slow.Y, 8);
-        Assert.Equal(5000 - AmbientBubble.FuseStepMs * 0.12, slow.FuseRemainingMs, 8);
+        Assert.Equal(5000 - AmbientBubble.FuseStepMs * 0.12 * ChaosTuning.FIELD_PACE, slow.FuseRemainingMs, 8);
     }
 
     [Fact]
@@ -46,7 +47,7 @@ public class ChaosSlowFieldTests
         var live = Live();
         field.Bubbles.Add(live);
         field.Step();
-        Assert.Equal(5000 - AmbientBubble.FuseStepMs * 0.12, live.FuseRemainingMs, 8);
+        Assert.Equal(5000 - AmbientBubble.FuseStepMs * 0.12 * ChaosTuning.FIELD_PACE, live.FuseRemainingMs, 8);
         field.ChaosTimeScale = 0;
         Assert.Equal(0.05, field.ChaosTimeScale);
         field.ChaosTimeScale = 3;

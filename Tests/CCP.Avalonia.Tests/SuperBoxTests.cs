@@ -132,12 +132,15 @@ public sealed class SuperBoxTests
         Assert.Equal(SuperPreviewRule.WeekIndex(ServerClock.UtcNow), service.Current.SuperPreviewUsedWeek);
         Assert.True(box.IsLit);
         Assert.Equal(Loc.GetF("super_try_left", 10), box.RingText);
+        // WPF's 120 ms ring repaint rides the shared beat here (AmbientBeatLoopsTests.NoNewFrameTimerLoop).
+        Assert.True(box.RingBeat is { IsRunning: true } beat && beat.Interval == TimeSpan.FromMilliseconds(120));
 
         PanicSurfaces.All.Single(s => s.Id == "super-preview").Stop(null);
         Assert.Null(SuperPreview.Trying);
         Assert.True(SuperPreview.EndedByPanic);
         Assert.False(box.IsLit);
         Assert.Null(box.RingText);
+        Assert.False(box.RingBeat!.IsRunning);
         // Spent for the week: no second try, the corner says when it comes back.
         Assert.False(SuperPreview.TryStart(effect));
         Assert.Contains(Loc.Get("super_back_monday"), CornerTexts(box));
@@ -180,6 +183,21 @@ public sealed class SuperBoxTests
         Assert.Contains(Loc.Get("super_get_basic"), CornerTexts(box));
         Assert.Equal(SuperPreviewRule.NeverUsed, service.Current.SuperPreviewUsedWeek);
     }, hosted: false);
+
+    /// <summary>WPF FlashFeatureControl.xaml:474-516: the two Deck look rows sit inside DeckRows, so SuperRows.Apply folds,
+    /// dims and locks them with the Deck's sliders.</summary>
+    [Fact]
+    public void DeckLookRowsFoldWithTheDeckRows() => AvaloniaTestDispatcher.Run(() =>
+    {
+        ShellTestPlatform.Ensure();
+        var page = new FlashFeatureControl();
+        var box = Assert.Single(page.GetLogicalDescendants().OfType<SuperBox>());
+        var rows = Assert.IsType<SuperOptionRows>(box.Body);
+        Assert.Equal("DeckRows", rows.Name);
+        var looks = page.GetLogicalDescendants().OfType<global::ConditioningControlPanel.Avalonia.Views.Controls.LookRow>().ToList();
+        Assert.Equal(new[] { "card", "behind" }, looks.Select(l => l.Slot));
+        Assert.All(looks, l => Assert.Same(rows, l.Parent));
+    });
 
     [Fact]
     public void BoxSitsOnAllEightFeaturePages() => AvaloniaTestDispatcher.Run(() =>

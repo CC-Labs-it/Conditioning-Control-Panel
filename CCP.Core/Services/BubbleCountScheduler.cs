@@ -45,6 +45,8 @@ namespace ConditioningControlPanel.Services
         void SetEffectsHold(bool hold) { }
         /// <summary>WPF #1449: explain the empty local/pack video library in a warning toast.</summary>
         void ShowNoVideos() { }
+        /// <summary>The round left the screen (WPF Complete(BubbleCount) on every end path): the next waiting interaction may start.</summary>
+        void InteractionEnded() { }
     }
 
     /// <summary>
@@ -85,8 +87,17 @@ namespace ConditioningControlPanel.Services
         {
             _host = host;
             _time = time ?? TimeProvider.System;
-            _library = library ?? MandatoryVideoScheduler.LocalLibrary;
+            _library = library ?? LocalLibrary;
         }
+
+        /// <summary>WPF BubbleCountService.RefillVideoLists (BubbleCountService.cs:877): the count game deals only these six
+        /// kinds from the local library, a narrower set than the mandatory video's.</summary>
+        public static readonly string[] VideoExtensions = { ".mp4", ".webm", ".avi", ".mkv", ".mov", ".wmv" };
+
+        /// <summary>The local clips a game may deal: the mandatory video's library (disabled files and folders left out)
+        /// narrowed to <see cref="VideoExtensions"/>.</summary>
+        public static IReadOnlyList<string> LocalLibrary() => MandatoryVideoScheduler.LocalLibrary()
+            .Where(p => VideoExtensions.Contains(Path.GetExtension(p).ToLowerInvariant())).ToList();
 
         // WPF BubbleCountService.cs:64-65: only terminal game outcomes are announced.
         public event Action? GameCompleted, GameFailed, ForceCleaned;
@@ -419,6 +430,8 @@ namespace ConditioningControlPanel.Services
             }
             CoreBubbles.Resume();
             if (cleanupTemps && !IsRunning) PackVideos?.CleanupTemps();
+            try { _host.InteractionEnded(); }
+            catch (Exception ex) { Log.Debug(ex, "BubbleCountService: interaction end notice failed"); }
         }
 
         /// <summary>WPF BubbleCountService.RefreshVideosPath (BubbleCountService.cs:986): drop both

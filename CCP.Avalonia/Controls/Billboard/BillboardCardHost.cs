@@ -3,8 +3,9 @@
 // badge), the snooze x with its toast, the "paused" pill, the dot row whose fill IS the 12 s hold.
 // It plays no sound (WPF c0c67ff47 silenced every board cue). The juice (push, glint, text rise,
 // thud, badge pop, fold, dot open/tick/pop, sparks, motes) lives in BillboardCardHost.Fx.cs, the CTA
-// glow, shine and press motion in BillboardCardHost.Cta.cs. Not yet here: the drawn art views (board
-// tiles, wheel, invite, tip and house scenes, living posters); house cards wear their poster PNG.
+// glow, shine and press motion in BillboardCardHost.Cta.cs. The drawn art views (board tiles, clips,
+// wheel, invite, quests, tip and house scenes, living posters) come from BillboardArt, registered by
+// BuiltInArt.Register as WPF's are; a house card draws its scene, any other poster its living PNG.
 
 using System;
 using System.Globalization;
@@ -31,6 +32,7 @@ using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Billboard;
+using ConditioningControlPanel.Services.Safety;
 using ConditioningControlPanel.Services.UI;
 using Serilog;
 using Env = ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env;
@@ -79,9 +81,13 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
         private long _holdSince;
         private Helpers.BeatLoop? _holdTimer;
         private IDisposable? _visibilityWatch;
+        private TopLevel? _topLevel;
 
         /// <summary>The button (or a click on the card) asks for this card's action.</summary>
         public event Action<DeckCard>? ActionRequested;
+
+        /// <summary>Raised when effective visibility, visual-tree attachment, or top-level window close changes.</summary>
+        internal event Action? EffectiveVisibilityChanged;
 
         internal DeckCard? CurrentCard => _card;
         internal BillboardDeck Deck => _deck;
@@ -90,6 +96,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
         internal Button SnoozeButton => _snooze;
         internal string ToastText => _toastText.Text ?? string.Empty;
         internal bool HoldRunning => _holdTimer != null;
+        internal bool IsOnScreen => _topLevel is { IsVisible: true, PlatformImpl: not null } && IsEffectivelyVisible && this.IsAttachedToVisualTree();
         internal double HoldProgress => Math.Clamp(_holdBase + (HoldRunning ? Elapsed() : 0), 0, 1);
 
         public BillboardCardHost(BillboardDeck deck)
@@ -152,12 +159,39 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
             base.OnAttachedToVisualTree(e);
-            _visibilityWatch = EffectiveVisibility.Watch(this, () => { UpdateRunning(); ApplyDirty(); });
+            _visibilityWatch?.Dispose();
+            _visibilityWatch = EffectiveVisibility.Watch(this, OnEffectiveVisibilityChanged);
+            if (_topLevel != null) _topLevel.Closed -= OnTopLevelClosed;
+            _topLevel = TopLevel.GetTopLevel(this);
+            if (_topLevel != null) _topLevel.Closed += OnTopLevelClosed;
             UpdateRunning();
+            ApplyDirty();
+            EffectiveVisibilityChanged?.Invoke();
         }
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
+            TeardownLifecycle();
+            EffectiveVisibilityChanged?.Invoke();
+            base.OnDetachedFromVisualTree(e);
+        }
+
+        private void OnEffectiveVisibilityChanged()
+        {
+            UpdateRunning();
+            ApplyDirty();
+            EffectiveVisibilityChanged?.Invoke();
+        }
+
+        private void OnTopLevelClosed(object? sender, EventArgs e)
+        {
+            TeardownLifecycle();
+            EffectiveVisibilityChanged?.Invoke();
+        }
+
+        private void TeardownLifecycle()
+        {
+            if (_topLevel != null) { _topLevel.Closed -= OnTopLevelClosed; _topLevel = null; }
             _visibilityWatch?.Dispose();
             _visibilityWatch = null;
             (_current?.Tag as IBillboardArtView)?.Hold();
@@ -165,7 +199,6 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
             StopCtaFx();
             PauseHold();
             _sparks.Clear();
-            base.OnDetachedFromVisualTree(e);
         }
 
         // ---- the walk (WPF :149-258) -------------------------------------------------------------
@@ -194,7 +227,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
         private void ApplyDirty()
         {
             if (!_begun || _folding || !IsEffectivelyVisible ||
-                TopLevel.GetTopLevel(this) is not { IsVisible: true } || _card == null || !_deck.IsDirty) return;
+                _topLevel is not { IsVisible: true, PlatformImpl: not null } || _card == null || !_deck.IsDirty) return;
             double progress = HoldProgress;
             string ids = DeckIds();
             bool arrived = _deck.Refresh();
@@ -212,8 +245,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
         /// <summary>The shell closed: every art view frees its player and bitmaps (P68).</summary>
         public void ReleaseArt()
         {
-            _ctaOnScreen = false;
-            StopCtaFx();
+            TeardownLifecycle();
             foreach (var slide in _slides.Children) (slide.Tag as IBillboardArtView)?.Release();
         }
 
@@ -221,7 +253,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
         public void RefreshMotion() { UpdateRunning(); ApplyDirty(); }
 
         internal bool HoldMayRun =>
-            !_folding && _card != null && _fill != null && IsEffectivelyVisible && TopLevel.GetTopLevel(this) is { IsVisible: true } &&
+            !_folding && _card != null && _fill != null && IsEffectivelyVisible && _topLevel is { IsVisible: true, PlatformImpl: not null } &&
             DashboardBillboard.ShouldAdvance(_pointerOver, onScreen: true, Env.Level != MotionLevel.Off, IsKeyboardFocusWithin);
 
         private void Show(DeckCard? card, bool animate)
@@ -283,7 +315,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
         private void UpdateRunning()
         {
             var art = _current?.Tag as IBillboardArtView;
-            bool onScreen = IsEffectivelyVisible && TopLevel.GetTopLevel(this) is { IsVisible: true };
+            bool onScreen = IsEffectivelyVisible && _topLevel is { IsVisible: true, PlatformImpl: not null };
             try
             {
                 if (DashboardBillboard.ArtShouldPlay(onScreen, _folding)) art?.Run();
@@ -394,9 +426,11 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
         {
             var card = _card;
             if (card == null) return;
+            var panicBefore = PanicAftermath.PanicCount;
             Burst(at, HueOf(card), 26, 1.0);
             After(DashboardBillboard.PressActionDelayMs, () =>
             {
+                if (PanicAftermath.PanicCount != panicBefore || !IsOnScreen) return;
                 try { ActionRequested?.Invoke(card); }
                 catch (Exception ex) { Log.Warning(ex, "Billboard action failed"); }
             });
@@ -539,7 +573,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
             }
             else if (card.Spec.ArtKey == BuiltInArtKeys.Poster && card.Spec.ArtData is string poster)
             {
-                try { root.Children.Add(new Image { Stretch = Stretch.UniformToFill, Source = new Bitmap(AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/" + poster))) }); }
+                try { using var ps = Helpers.ShippedAsset.Open(poster); root.Children.Add(new Image { Stretch = Stretch.UniformToFill, Source = new Bitmap(ps) }); }
                 catch (Exception ex) { Log.Debug("Billboard poster {Poster} did not load: {E}", poster, ex.Message); }
             }
             if (!DashboardBillboard.IsFullBleed(card.Spec))

@@ -3,6 +3,7 @@
 // Every move reads FeedMotionAmount: Full plays it, Reduced at half the size, Off leaves everything at rest.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
@@ -22,6 +23,7 @@ public sealed partial class FriendsDrawer
     private readonly Dictionary<string, Control> _avatars = new();
     private FriendsSnapshot _last = FriendsSnapshot.Empty;
     private BeatLoop? _breath;
+    private readonly HashSet<Action> _loops = new();
 
     /// <summary>WPF Juice.cs:34-56: up from the chip with a little overshoot, then the rows stagger in.</summary>
     private void PlayEntrance()
@@ -44,7 +46,7 @@ public sealed partial class FriendsDrawer
     }
 
     /// <summary>WPF MotionFx.StaggerIn: 40 ms apart (capped at six), a 220 ms fade and a 10 px, 260 ms rise.</summary>
-    private static void StaggerIn(IReadOnlyList<Control> items)
+    private void StaggerIn(IReadOnlyList<Control> items)
     {
         if (!AmbientFxCanvas.Env.AllowTransitions) return;
         for (int i = 0; i < items.Count; i++)
@@ -63,22 +65,40 @@ public sealed partial class FriendsDrawer
     private static double QuadOut(double p) { p = Math.Clamp(p, 0, 1); return 1 - (1 - p) * (1 - p); }
 
     /// <summary>Steps <paramref name="step"/> (elapsed ms) on a BeatLoop and settles it at <paramref name="total"/>,
-    /// also when the owner is parked or leaves the tree.</summary>
-    private static void Play(Control owner, double total, Action<double> step)
+    /// also when the owner is parked, leaves the tree, or the drawer closes.</summary>
+    private void Play(Control owner, double total, Action<double> step, Action? onDone = null)
     {
-        if (TopLevel.GetTopLevel(owner) == null) { step(total); return; }
-        BeatLoop? beat = null;
-        void Settle()
+        if (TopLevel.GetTopLevel(this) is not { PlatformImpl: not null })
         {
-            if (beat is not { IsRunning: true }) return;
-            beat.Stop();
+            step(total);
+            onDone?.Invoke();
+            return;
+        }
+        BeatLoop? beat = null;
+        Action? cancel = null;
+        bool settled = false;
+        void Finish(bool completed)
+        {
+            if (settled) return;
+            settled = true;
+            beat?.Stop();
+            if (cancel != null) _loops.Remove(cancel);
             owner.DetachedFromVisualTree -= Detached;
             step(total);
+            if (completed) onDone?.Invoke();
         }
-        void Detached(object? s, VisualTreeAttachmentEventArgs e) => Settle();
-        beat = new BeatLoop(owner, s => { if (s * 1000 >= total) Settle(); else step(s * 1000); }) { OnParked = Settle };
+        void Detached(object? s, VisualTreeAttachmentEventArgs e) => Finish(false);
+        cancel = () => Finish(false);
+        beat = new BeatLoop(owner, s => { if (s * 1000 >= total) Finish(true); else step(s * 1000); }) { OnParked = cancel };
+        _loops.Add(cancel);
         owner.DetachedFromVisualTree += Detached;
         beat.Start();
+    }
+
+    private void StopLoops()
+    {
+        foreach (var cancel in _loops.ToArray()) cancel();
+        _loops.Clear();
     }
 
     /// <summary>WPF Juice.cs:63-89: every online dot in the list breathes 0.45 to 1 over 1.8 s, ambient (Full only).</summary>
@@ -103,9 +123,40 @@ public sealed partial class FriendsDrawer
         if (k <= 0 || !_avatars.TryGetValue(friendId, out var av)) return;
         var hop = new TranslateTransform();
         av.RenderTransform = hop;
-        var bounce = new BounceEaseOut();
-        Play(av, 560, t => hop.Y = t <= 170 ? -10 * k * QuadOut(t / 170) : -10 * k * (1 - bounce.Ease((t - 170) / 390)));
+        Play(av, 560, t => hop.Y = t <= 170 ? -10 * k * QuadOut(t / 170) : -10 * k * (1 - WpfBounce.EaseOut(Math.Clamp((t - 170) / 390, 0, 1), 2, 3)));
         PlayLinkFx(av, false, Mint, 8);
+    }
+
+    /// <summary>WPF's BounceEase (System.Windows.Media.Animation.BounceEase.EaseInCore), so the hop lands as WPF
+    /// Juice.cs:146-151 does with Bounces = 2, Bounciness = 3; Avalonia's fixed BounceEaseOut has other bounces.
+    /// EaseIn(t): the bounces are arcs whose lengths shrink by the ratio b, summing to
+    /// S = (1 - b^n) / (1 - b) + b^n / 2 units; at u = t·S the arc index is i = floor(log_b(u·(b - 1) + 1)), its span
+    /// [(1 - b^i) / ((1 - b)·S), (1 - b^(i+1)) / ((1 - b)·S)], its height (1/b)^(n - i), and the value is that arc:
+    /// -(h / r²)·(t - mid - r)·(t - mid + r). EaseOut(t) = 1 - EaseIn(1 - t).</summary>
+    internal static class WpfBounce
+    {
+        internal static double EaseIn(double t, int bounces, double bounciness)
+        {
+            double n = Math.Max(0.0, bounces);
+            double b = bounciness;
+            if (b < 1.0 || Math.Abs(b - 1.0) < 1e-12) b = 1.001;
+            double pow = Math.Pow(b, n);
+            double oneMinusB = 1.0 - b;
+            double sumOfUnits = (1.0 - pow) / oneMinusB + pow * 0.5;
+            double unitAtT = t * sumOfUnits;
+            double bounceAtT = Math.Log(-unitAtT * (1.0 - b) + 1.0, b);
+            double start = Math.Floor(bounceAtT);
+            double end = start + 1.0;
+            double startTime = (1.0 - Math.Pow(b, start)) / (oneMinusB * sumOfUnits);
+            double endTime = (1.0 - Math.Pow(b, end)) / (oneMinusB * sumOfUnits);
+            double midTime = (startTime + endTime) * 0.5;
+            double timeRelativeToPeak = t - midTime;
+            double radius = midTime - startTime;
+            double amplitude = Math.Pow(1.0 / b, n - start);
+            return -amplitude / (radius * radius) * (timeRelativeToPeak - radius) * (timeRelativeToPeak + radius);
+        }
+
+        internal static double EaseOut(double t, int bounces, double bounciness) => 1.0 - EaseIn(1.0 - t, bounces, bounciness);
     }
 
     private void OnSnapshot(FriendsSnapshot snap)

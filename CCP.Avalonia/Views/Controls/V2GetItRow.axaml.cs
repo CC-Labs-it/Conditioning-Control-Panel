@@ -200,7 +200,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             // WPF MessageBox YesNo, owned by the row's window or (as WPF's ownerless box) the main window.
             var confirm = Confirm ?? ((t, b) => (TopLevel.GetTopLevel(this) as Window
                     ?? (Application.Current?.ApplicationLifetime as global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow) is { } owner
-                ? MessageDialog.ConfirmAsync(owner, t, b, okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"))
+                ? MessageDialog.AskYesNoAsync(owner, t, b, MessageIcon.Question)
                 : Task.FromResult(false));
             if (!await confirm(title, body) || !_available) return;
 

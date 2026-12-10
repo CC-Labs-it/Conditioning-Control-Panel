@@ -54,9 +54,33 @@ internal static class LeashCardUi
     internal static WrapPanel Choices(IEnumerable<(string Text, string Tag, Func<Task> Run)> choices, Action<Button>? onPress = null)
     {
         var row = new WrapPanel();
-        foreach (var c in choices) row.Children.Add(Action(c.Text, c.Tag, c.Run, onPress: onPress));
+        foreach (var c in choices) row.Children.Add(Chip(c.Text, c.Tag, c.Run, onPress));
         return row;
     }
+    /// <summary>WPF LeashHolderCard.SizeRow :522-528: a sheet chip is mono 11.5 semibold on the button ground, radius 8,
+    /// padding 7/4, at least 40 wide, 4 apart.</summary>
+    internal static Button Chip(string text, string tag, Func<Task> run, Action<Button>? onPress = null)
+    {
+        var face = new TextBlock { Text = text, FontFamily = F.Mono, FontSize = 11.5, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center };
+        var b = F.Pill(face, ChipGround, F.Text, tag, F.Line2);
+        (b.Padding, b.MinWidth, b.Margin) = (new Thickness(7, 4, 7, 4), 40, new Thickness(4, 0, 0, 0));
+        b.HorizontalContentAlignment = HorizontalAlignment.Center;
+        b.Click += async (_, _) =>
+        {
+            if (!b.IsEnabled) return;
+            b.IsEnabled = false;
+            try { onPress?.Invoke(b); await run(); }
+            catch (Exception ex) { Serilog.Log.Debug("Leash action failed: {E}", ex.Message); }
+            finally { b.IsEnabled = true; }
+        };
+        return b;
+    }
+    internal static readonly IBrush ChipGround = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(0x1C, 0x12, 0x33));   // WPF FriendsLook.ButtonBrush
+    /// <summary>WPF LeashLook.Wrap(FriendsLook.Label(text, size, brush)): a wrapped line at the given size and ink.</summary>
+    internal static TextBlock Note(string text, double size, IBrush ink, string? tag = null, Thickness? margin = null) => new()
+    {
+        Text = text, Tag = tag, Foreground = ink, FontSize = size, TextWrapping = TextWrapping.Wrap, Margin = margin ?? default,
+    };
     internal static void Frame(Border card, Control content, string tag)
     {
         card.Tag = tag;
@@ -93,6 +117,21 @@ public sealed class LeashHolderCard : Border
     private readonly List<Spark> _sparks = new();
     private Control? _tag, _sheetPanel, _popChip;
     private BeatLoop? _swing, _stagger, _pop, _sparkLoop, _tugLoop;
+
+    /// <summary>WPF Sheet() background (FriendsLook.Rgb(0x24, 0x18, 0x38)); immutable, it is static.</summary>
+    private static readonly IBrush SheetBack = new ImmutableSolidColorBrush(Color.FromRgb(0x24, 0x18, 0x38));
+    private static readonly IBrush HelpFill = new ImmutableSolidColorBrush(Color.FromArgb(0x22, 0xB9, 0x9C, 0xFF));   // WPF LeashLook.cs:117
+    private static readonly IBrush HelpRim = new ImmutableSolidColorBrush(Color.FromArgb(0x66, 0xB9, 0x9C, 0xFF));
+
+    /// <summary>WPF Sheet() head: LeashLook.Caption (upper case, 9.5 mono semibold, dim), 6 under, trimmed.</summary>
+    internal static TextBlock SheetCaption(string title)
+    {
+        var head = F.Label(title.ToUpperInvariant(), 9.5, F.Dim, F.Mono, FontWeight.SemiBold);
+        head.Margin = new Thickness(0, 0, 0, 6);
+        head.TextTrimming = TextTrimming.CharacterEllipsis;
+        head.TextWrapping = TextWrapping.NoWrap;
+        return head;
+    }
     private ScaleTransform? _popScale;
     private ITransform? _tugPrior;
     private RelativePoint _tugOrigin;
@@ -116,6 +155,8 @@ public sealed class LeashHolderCard : Border
         LeashCardUi.Frame(this, _root, readOnly ? "leash-preview" : "leash-holder-card:" + held.Who.Id);
         Background = LeashAskCard.Card; // WPF LeashLook.CardBrush, gold over violet
         BorderBrush = LeashAskCard.GoldDeep;
+        // WPF LeashHolderCard.cs:63 FriendsLook.Glow(Gold, 18, 0.18): the card's own box shadow, not an Effect.
+        BoxShadow = new BoxShadows(new BoxShadow { Blur = 18, Color = Color.FromArgb(46, 0xFF, 0xCF, 0x6B) });
         _resultTimer.Tick += (_, _) => { _resultTimer.Stop(); _result = null; Render(); };
         AttachedToVisualTree += (_, _) => { AmbientFxCanvas.Env.MotionGateChanged += OnAmbientChanged; StartSwing(); };
         DetachedFromVisualTree += (_, _) =>
@@ -179,8 +220,13 @@ public sealed class LeashHolderCard : Border
         if (!_readOnly)
         {
             var tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
-            var help = F.Pill("?", F.Raised, F.Lilac, "leash-holder-help");
-            help.Width = 26; help.Padding = new Thickness(0);
+            // WPF LeashLook.Help (LeashLook.cs:105-123): a 22 px round "?", Display Bold 12 lilac on lilac 0x22, rim 0x66.
+            var help = F.Pill(new TextBlock { Text = "?", FontFamily = F.Display, FontWeight = FontWeight.Bold, FontSize = 12, Foreground = F.Lilac,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+                HelpFill, F.Lilac, "leash-holder-help", HelpRim, hoverBg: HelpFill);
+            (help.Width, help.Height, help.Padding, help.CornerRadius) = (22, 22, new Thickness(0), new CornerRadius(11));
+            help.VerticalAlignment = VerticalAlignment.Center;
+            help.HorizontalContentAlignment = HorizontalAlignment.Center; help.VerticalContentAlignment = VerticalAlignment.Center;
             ToolTip.SetTip(help, Loc.Get("leash_help")); // WPF LeashLook.cs:122
             help.Click += (_, _) => ShowIntro();
             tools.Children.Add(help); tools.Children.Add(MoreButton(h));
@@ -209,9 +255,10 @@ public sealed class LeashHolderCard : Border
         foreach (var dayItem in h.Week.TakeLast(7)) week.Children.Add(WeekCell(dayItem));
         _body.Children.Add(week);
         if (dnd && h.DndUntil is { } quietUntil)
-            _body.Children.Add(LeashCardUi.Text(Loc.GetF("leash_holder_dnd", h.Who.Name, R.DndUntilText(quietUntil)), "leash-holder-dnd", F.Lilac));
+            _body.Children.Add(LeashCardUi.Note(Loc.GetF("leash_holder_dnd", h.Who.Name, R.DndUntilText(quietUntil)), 11.5, F.Lilac, "leash-holder-dnd", new Thickness(2, 8, 0, 0)));   // WPF :93-100
         if (_readOnly) { _body.Children.Add(LeashCardUi.Text(Loc.Get("leash_preview_buttons"), ink: F.Dim)); return; }
-        var buttons = new global::Avalonia.Controls.Primitives.UniformGrid { Columns = 4, Tag = "leash-holder-actions" };
+        // WPF LeashHolderCard.cs:432-447, 466: the row sits 10 below the week, the buttons 3 apart.
+        var buttons = new global::Avalonia.Controls.Primitives.UniformGrid { Columns = 4, Tag = "leash-holder-actions", Margin = new Thickness(0, 10, 0, 0) };
         foreach (var id in new[] { "assign", "reward", "punish", "tug" })
         {
             var icon = id switch { "assign" => IconKind.TaskList, "reward" => IconKind.Star, "punish" => IconKind.Flash, _ => IconKind.HandRight };
@@ -241,6 +288,7 @@ public sealed class LeashHolderCard : Border
             button.BorderBrush = _sheet == id ? F.Text : new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF)); button.Foreground = ink;
             button.HorizontalAlignment = HorizontalAlignment.Stretch; button.VerticalAlignment = VerticalAlignment.Stretch;
             button.Padding = new Thickness(5, 8, 5, 7);
+            button.Margin = new Thickness(buttons.Children.Count == 0 ? 0 : 3, 0, id == "tug" ? 0 : 3, 0);
             if (button.Content is StackPanel content)
             {
                 content.Orientation = Orientation.Vertical; content.HorizontalAlignment = HorizontalAlignment.Center;
@@ -257,15 +305,23 @@ public sealed class LeashHolderCard : Border
         _body.Children.Add(buttons);
         if (_sheet is { } sheet)
         {
-            var panel = new StackPanel { Tag = "leash-sheet:" + sheet };
-            _sheetPanel = panel;
+            // WPF LeashHolderCard.cs:485-500 Sheet(): every sheet is a rounded dark card (#241838, radius 12,
+            // padding 10) headed by its caption; the card carries the tag and takes the stagger.
+            var panel = new StackPanel();
+            var sheetCard = new Border
+            {
+                Background = SheetBack, CornerRadius = new CornerRadius(12), Padding = new Thickness(10),
+                Tag = "leash-sheet:" + sheet, Child = panel,
+            };
+            _sheetPanel = sheetCard;
             if (sheet == "punish")
             {
-                panel.Children.Add(LeashCardUi.Text(Loc.GetF("leash_sheet_punish", Math.Min(h.PunishedToday, 3), Loc.Get(R.Key(h.Intensity)))));
-                if (h.PunishedToday >= 3) panel.Children.Add(LeashCardUi.Text(Loc.Get("leash_sheet_punish_cap")));
+                panel.Children.Add(SheetCaption(Loc.GetF("leash_sheet_punish", Math.Min(h.PunishedToday, 3), Loc.Get(R.Key(h.Intensity)))));
+                // WPF :547-558: the cap line muted 12, the waiting line gold 11 with 4 under.
+                if (h.PunishedToday >= 3) panel.Children.Add(LeashCardUi.Note(Loc.Get("leash_sheet_punish_cap"), 12, F.Muted));
                 else
                 {
-                    if (h.Pending.Count > 0) panel.Children.Add(LeashCardUi.Text(Loc.GetF("leash_sheet_waiting", h.Pending.Count)));
+                    if (h.Pending.Count > 0) panel.Children.Add(LeashCardUi.Note(Loc.GetF("leash_sheet_waiting", h.Pending.Count), 11, F.Gold, "leash-sheet-waiting", new Thickness(0, 0, 0, 4)));
                     foreach (var kind in R.VisiblePunishments(h.Intensity, r?.ChasterLinked == true))
                     {
                         var choices = kind == PunishKind.Video
@@ -279,8 +335,8 @@ public sealed class LeashHolderCard : Border
             }
             else if (sheet == "assign")
             {
-                panel.Children.Add(LeashCardUi.Text(Loc.GetF("leash_sheet_assign", h.Who.Name)));
-                if (h.Assignment is { Status: AssignStatus.Open } current) panel.Children.Add(LeashCardUi.Text(Loc.GetF("leash_sheet_replaces", LeashCardUi.TaskText(current))));
+                panel.Children.Add(SheetCaption(Loc.GetF("leash_sheet_assign", h.Who.Name)));
+                if (h.Assignment is { Status: AssignStatus.Open } current) panel.Children.Add(LeashCardUi.Note(Loc.GetF("leash_sheet_replaces", LeashCardUi.TaskText(current)), 11, F.Gold, null, new Thickness(0, 0, 0, 4)));   // WPF :588-593
                 foreach (var kind in R.AssignOrder)
                 {
                     var choices = kind == AssignKind.Video
@@ -293,14 +349,15 @@ public sealed class LeashHolderCard : Border
             }
             else
             {
+                panel.Children.Add(SheetCaption(Loc.Get("leash_sheet_reward")));   // WPF RewardSheet :610
                 panel.Children.Add(Helped(StickerChoices(), RewardKind.Sticker));
                 panel.Children.Add(Row(Label(Loc.Get("leash_rew_praise"), LeashHelpCatalog.ForReward(RewardKind.Praise), IconKind.Heart, F.Pink), LeashCardUi.Choices(R.Praise.Select(id =>
                     (Loc.Get("leash_praise_" + id), "leash-reward:praise:" + id, (Func<Task>)(() => Reward(RewardKind.Praise, id)))), ChipFx(F.Pink)), "leash-row:reward:praise"));
-                panel.Children.Add(Row(Label(Loc.Get("leash_rew_pardon"), LeashHelpCatalog.ForReward(RewardKind.Pardon), IconKind.Cut, F.Lilac), LeashCardUi.Action(Loc.Get("leash_give"), "leash-reward:pardon", () => Reward(RewardKind.Pardon), onPress: ChipFx(F.Lilac)), "leash-row:reward:pardon"));
+                panel.Children.Add(Row(Label(Loc.Get("leash_rew_pardon"), LeashHelpCatalog.ForReward(RewardKind.Pardon), IconKind.Cut, F.Lilac), LeashCardUi.Chip(Loc.Get("leash_give"), "leash-reward:pardon", () => Reward(RewardKind.Pardon), ChipFx(F.Lilac)), "leash-row:reward:pardon"));
                 if (r?.ChasterLinked == true) panel.Children.Add(Row(Label(Loc.Get("leash_rew_credit"), LeashHelpCatalog.ForReward(RewardKind.Credit), IconKind.LockClosed, F.Mint), LeashCardUi.Choices(R.CreditSizes.Select(size =>
                     ("-" + R.Span(size), "leash-reward:credit:" + size, (Func<Task>)(() => Reward(RewardKind.Credit, size: size)))), ChipFx(F.Mint)), "leash-row:reward:credit"));
             }
-            _body.Children.Add(panel);
+            _body.Children.Add(sheetCard);
         }
         if (_result != null) _body.Children.Add(LeashCardUi.Text(_result, "leash-holder-result", _resultGood ? F.Mint : F.Gold));
         if (LeashSentList.For(_service(), h.Who.Id) is { } receipts) _body.Children.Add(receipts);
@@ -312,39 +369,61 @@ public sealed class LeashHolderCard : Border
         var row = new global::Avalonia.Controls.Primitives.UniformGrid { Columns = 3, Tag = "leash-figures", Margin = new Thickness(0, 10, 0, 0) };
         row.Children.Add(Fig(LeashHoldRing.Ring(R.RingFraction(r?.Minutes ?? 0, R.MinutesGoal(_held.Assignment)),
             r?.Minutes.ToString() ?? "-", ((ISolidColorBrush)F.Pink).Color, 48), "leash_fig_minutes", null, "leash-fig-minutes"));
-        row.Children.Add(Fig(Figure(r == null ? "-" : $"{r.QuestsDone}/{r.QuestsTotal}", F.Text), "leash_fig_quests",
+        row.Children.Add(Fig(Figure(r == null ? "-" : r.QuestsDone.ToString(), r == null ? "" : "/" + r.QuestsTotal, F.Text), "leash_fig_quests",
             r == null ? null : Loc.GetF("leash_fig_streak", r.Streak), "leash-fig-quests"));
         if (r?.ChasterLinked == true)
-            row.Children.Add(Fig(Figure(r.LockLeftSeconds is int left ? R.LockLeft(left) : "-", F.Gold, 17), "leash_fig_lock",
+            row.Children.Add(Fig(Figure(r.LockLeftSeconds is int left ? R.LockLeft(left) : "-", "", F.Gold, 17), "leash_fig_lock",
                 r.TabSeconds is int tab ? Loc.GetF("leash_fig_tab", R.Tab(tab)) : null, "leash-fig-lock",
                 r.TabSeconds > 0 ? F.Red : F.Mint));
-        else row.Children.Add(Fig(Figure(r == null ? "-" : r.Streak + "d", F.Lilac), "leash_fig_streak_label", null, "leash-fig-streak"));
+        else row.Children.Add(Fig(Figure(r == null ? "-" : r.Streak.ToString(), r == null ? "" : "d", F.Lilac), "leash_fig_streak_label", null, "leash-fig-streak"));
         return row;
     }
-    private static Control Figure(string text, IBrush ink, double size = 21) => new Grid
+    // WPF LeashHolderCard.cs:362-368: the figure in Mono Bold, its unit ("/3", "d") a 0.7 size Dim run after it.
+    private static Control Figure(string big, string small, IBrush ink, double size = 21)
     {
-        Height = 48, Children = { new TextBlock { Text = text, Foreground = ink, FontSize = size, FontFamily = F.Mono,
-            FontWeight = FontWeight.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } },
-    };
+        var t = new TextBlock { FontFamily = F.Mono, FontWeight = FontWeight.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        if (small.Length == 0) (t.Text, t.FontSize, t.Foreground) = (big, size, ink);
+        else
+        {
+            t.Inlines!.Add(new global::Avalonia.Controls.Documents.Run(big) { FontSize = size, Foreground = ink });
+            t.Inlines.Add(new global::Avalonia.Controls.Documents.Run(small) { FontSize = size * 0.7, Foreground = F.Dim });
+        }
+        return new Grid { Height = 48, Children = { t } };
+    }
+    // WPF :370-394: on the 0x66 black shade, the label a centred caption 4 below, the extra a caption in its own colour.
+    private static readonly IBrush Shade = new ImmutableSolidColorBrush(Color.FromArgb(0x66, 0, 0, 0));
     private static Border Fig(Control visual, string key, string? extra, string tag, IBrush? extraInk = null)
     {
         var body = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        visual.HorizontalAlignment = HorizontalAlignment.Center;
         body.Children.Add(visual);
-        body.Children.Add(LeashCardUi.Text(Loc.Get(key), ink: F.Muted));
-        if (extra != null) body.Children.Add(LeashCardUi.Text(extra, ink: extraInk ?? F.Muted));
-        return new Border { Child = body, Tag = tag, Background = F.Foot, CornerRadius = new CornerRadius(10),
+        var label = LeashLook.Caption(Loc.Get(key));
+        (label.HorizontalAlignment, label.Margin) = (HorizontalAlignment.Center, new Thickness(0, 4, 0, 0));
+        body.Children.Add(label);
+        if (extra != null)
+        {
+            var e = LeashLook.Caption(extra, extraInk ?? F.Muted);
+            e.HorizontalAlignment = HorizontalAlignment.Center;
+            body.Children.Add(e);
+        }
+        return new Border { Child = body, Tag = tag, Background = Shade, CornerRadius = new CornerRadius(10),
             Padding = new Thickness(4, 8, 4, 7), Margin = new Thickness(3, 0) };
     }
     // WPF LeashHolderCard.cs:423-430, LeashLook.cs:385-412: seven columns, a dot over its letter; Today is a dashed gold ring.
     private static readonly IBrush Idle = new ImmutableSolidColorBrush(Color.FromRgb(0x4A, 0x3D, 0x61));
+    // WPF LeashLook.WeekCell (:392-420): a done or punished day glows in its own colour (Glow 6, 0.5), here a box shadow.
     private static Control WeekCell(WeekDay d) => new StackPanel { Tag = "leash-week:" + d.Mark, HorizontalAlignment = HorizontalAlignment.Center, Children = {
-        new global::Avalonia.Controls.Shapes.Ellipse { Width = 15, Height = 15, Fill = d.Mark switch { WeekMark.Did => F.Mint, WeekMark.Punished => F.Red, WeekMark.Today => Brushes.Transparent, _ => Idle },
-            Stroke = d.Mark == WeekMark.Today ? F.Gold : null, StrokeThickness = 2, StrokeDashArray = d.Mark == WeekMark.Today ? new() { 1.6, 1.2 } : null },
+        d.Mark is WeekMark.Did or WeekMark.Punished
+            ? new Border { Width = 15, Height = 15, CornerRadius = new CornerRadius(7.5), Background = d.Mark == WeekMark.Did ? F.Mint : F.Red, Tag = "leash-week-dot",
+                BoxShadow = new BoxShadows(new BoxShadow { Blur = 6, Color = d.Mark == WeekMark.Did ? Color.FromArgb(128, 0x5F, 0xFF, 0xD0) : Color.FromArgb(128, 0xFF, 0x5F, 0x7A) }) }
+            : new global::Avalonia.Controls.Shapes.Ellipse { Width = 15, Height = 15, Fill = d.Mark == WeekMark.Today ? Brushes.Transparent : Idle,
+                Stroke = d.Mark == WeekMark.Today ? F.Gold : null, StrokeThickness = 2, StrokeDashArray = d.Mark == WeekMark.Today ? new() { 1.6, 1.2 } : null },
         new TextBlock { Text = R.DayLetter(d.Day), FontFamily = F.Mono, FontSize = 9.5, FontWeight = FontWeight.Bold, Foreground = F.Dim, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 3, 0, 0) } } };
     // WPF LeashHolderCard.cs:449-461, 507-516, 632-645: the "?" sits on an action or row icon corner.
     private Button Help(LeashHelpEntry e) => LeashHelpButton.Create(e, () => _held.Who.Name);
     private Control WithHelp(Control b, string id) { var q = Help(LeashHelpCatalog.Get(id)!);
-        (q.HorizontalAlignment, q.VerticalAlignment, q.Margin) = (HorizontalAlignment.Right, VerticalAlignment.Top, new Thickness(0, -3, -2, 0)); return new Grid { Children = { b, q } }; }
+        // WPF :455: 5 above the button, 4 into its right margin.
+        (q.HorizontalAlignment, q.VerticalAlignment, q.Margin) = (HorizontalAlignment.Right, VerticalAlignment.Top, new Thickness(0, -5, b.Margin.Right - 4, 0)); return new Grid { Children = { b, q } }; }
     private Control Label(string text, LeashHelpEntry e, IconKind icon, IBrush ink)
     {
         var face = new IconGlyph { Kind = icon, Size = 13, Foreground = ink };
@@ -354,7 +433,7 @@ public sealed class LeashHolderCard : Border
     }
     private Control Helped(WrapPanel row, RewardKind k) { row.Children.Insert(0, Help(LeashHelpCatalog.ForReward(k))); return row; }
     // WPF LeashHolderCard.cs:560-578, 660-665: a Pick chip opens or closes the picker; it stays open across polls.
-    private Control Pick(string forWhat, string tag, IBrush accent) => LeashCardUi.Action(Loc.Get("leash_pick"), tag, () =>
+    private Control Pick(string forWhat, string tag, IBrush accent) => LeashCardUi.Chip(Loc.Get("leash_pick"), tag, () =>
     { _videoFor = _videoFor == forWhat ? null : forWhat; Render(); return Task.CompletedTask; }, onPress: ChipFx(accent));
     // WPF LeashHolderCard.cs:505-539: label and help at left, presets at right.
     private static Grid Row(Control label, Control choices, string tag)
@@ -391,7 +470,9 @@ public sealed class LeashHolderCard : Border
         }
         foreach (var (id, title) in FriendsInviteCodes.CatalogueWatches().Take(5))
             panel.Children.Add(LeashCardUi.Action(title, "leash-video:" + id, () => send(new("catalogue", id, title))));
-        var box = new TextBox { Tag = "leash-ht-box", PlaceholderText = Loc.Get("leash_video_ht_hint") };
+        // WPF Controls/Leash/LeashHolderCard.cs:692: the hint is the box's tooltip; the box draws no placeholder.
+        var box = new TextBox { Tag = "leash-ht-box" };
+        ToolTip.SetTip(box, Loc.Get("leash_video_ht_hint"));
         var go = LeashCardUi.Action(Loc.Get("leash_send"), "leash-video-send", () => send(new("ht", FriendsDrawerRules.NormaliseHtId(box.Text), null)));
         go.IsEnabled = false;
         // Text property, not TextChanged (raised a frame later): same as FriendsDrawer.Pickers.
@@ -444,8 +525,12 @@ public sealed class LeashHolderCard : Border
             Loc.GetF("leash_release_confirm_title", h.Who.Name), Loc.GetF("leash_release_confirm_body", h.Who.Name),
             Loc.Get("leash_release_confirm_yes"), Loc.Get("leash_cut_confirm_no"), "leash-release-confirm", () => _ = Release(h.Who));
         var menu = new ContextMenu { Placement = PlacementMode.Bottom, Items = { replay, release } };
-        var more = F.Pill(new IconGlyph { Kind = IconKind.MoreHorizontal, Size = 13 }, Brushes.Transparent, F.Muted, "leash-holder-more");
+        // WPF LeashHolderCard.cs:267-272: a 22 px round "…" (13, Muted) on Transparent, 4 px after the "?".
+        var more = F.Pill(new TextBlock { Text = "…", FontSize = 13, Foreground = F.Muted, HorizontalAlignment = HorizontalAlignment.Center },
+            Brushes.Transparent, F.Muted, "leash-holder-more", Brushes.Transparent);
         global::Avalonia.Automation.AutomationProperties.SetName(more, Loc.Get("friends_action_more"));   // an icon-only button needs its name
+        (more.Width, more.Height, more.Padding, more.CornerRadius, more.Margin) = (22, 22, new Thickness(0), new CornerRadius(11), new Thickness(4, 0, 0, 0));
+        more.HorizontalContentAlignment = HorizontalAlignment.Center; more.VerticalContentAlignment = VerticalAlignment.Center;
         more.VerticalAlignment = VerticalAlignment.Top;
         more.ContextMenu = menu;
         more.Click += (_, _) => menu.Open(more);

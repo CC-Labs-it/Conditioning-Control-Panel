@@ -148,13 +148,18 @@ namespace ConditioningControlPanel.Avalonia.Tours
             void Show(string tab) { if (weak.TryGetTarget(out var target)) target.ShowTab(tab); }
             Service.ConfigureCallbacks(
                 showSettings: () => Show("settings"),
-                showPresets: () => Show("presets"),
+                // WPF MainWindow.Settings.cs:549: the presets step also rebuilds the list it points at.
+                showPresets: () =>
+                {
+                    Show("presets");
+                    if (weak.TryGetTarget(out var target)) target.Named<Views.Tabs.PresetsTabView>("PresetsTab")?.RefreshPresetsList();
+                },
                 showProgression: () => Show("progression"),
                 showAchievements: () => Show("achievements"),
                 showCompanion: () => Show("companion"),
                 showPatreon: () => Show("appsettings"),
                 showAwareness: () => Show("awareness"),
-                showDeeper: () => Show("deeper"),
+                showDeeper: () => { if (weak.TryGetTarget(out var target)) target.ShowDeeperEditorLayout(); },
                 showTab: Show);
         }
 

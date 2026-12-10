@@ -21,7 +21,9 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
              x:Class="ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.AudioSettingsSection"
+             rows:RowHue.TintSliders="True"
              mc:Ignorable="d" d:DesignWidth="620">
 
     <!-- ================================================================
@@ -36,10 +38,10 @@
          "set_audio" step spotlights it by name.
          ================================================================ -->
 
-    <Border x:Name="AudioSection"
+    <Border x:Name="AudioSection" Grid.IsSharedSizeScope="True"
             CornerRadius="12" Padding="0" Margin="0,0,0,12"
             Background="{DynamicResource ElevatedSurfaceBrush}"
-            BorderBrush="{StaticResource SectionHueAudioBorderBrush}" BorderThickness="1">
+            BorderBrush="{StaticResource SectionHueAudioBorderBrush}" BorderThickness="1" rows:RowHue.Hue="{StaticResource SectionHueAudio}">
         <Grid>
             <Border CornerRadius="11" Background="{StaticResource SectionHueAudioWashBrush}"/>
             <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
@@ -51,7 +53,7 @@
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <fx:IconGlyph Kind="DataBarVertical" Size="13" VerticalAlignment="Center"
                                       Foreground="{StaticResource SectionHueAudioBrush}"/>
-                        <TextBlock Theme="{StaticResource SectionHeader}"
+                        <TextBlock Theme="{StaticResource SettingsCardTitle}"
                                    Foreground="{StaticResource SectionHueAudioBrush}"
                                    Text="{loc:StrBare section_audio}" Margin="0" VerticalAlignment="Center"/>
                     </StackPanel>
@@ -61,41 +63,42 @@
                 </Grid>
 
                 <!-- Master volume -->
-                <Grid MinHeight="34" Margin="0,0,0,6" ColumnDefinitions="150,*,46"
+                <Grid Theme="{StaticResource OptionRow}" Margin="0,0,0,6"
                       ToolTip.Tip="{loc:Str tooltip_master_volume_for_all_audio}">
-                    <TextBlock Theme="{StaticResource SettingLabel}" Text="{loc:Str setting_master}" FontSize="12"
-                               VerticalAlignment="Center"
-                               ToolTip.Tip="{loc:Str tooltip_master_volume_for_all_audio}"/>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" MinWidth="150" SharedSizeGroup="RowLabel"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto" MinWidth="56"/>
+                    </Grid.ColumnDefinitions>
+                    <rows:RowLabel Text="{loc:Str setting_master}" Emblem="Loud" ToolTip.Tip="{loc:Str tooltip_master_volume_for_all_audio}"/>
                     <Slider Grid.Column="1" x:Name="SliderMaster"
                             Minimum="0" Maximum="100" Value="50"
                             Margin="6,0" VerticalAlignment="Center"
                             ToolTip.Tip="{loc:Str tooltip_overall_audio_volume_level}"/>
-                    <TextBlock x:Name="TxtMaster" Grid.Column="2"
-                               Theme="{StaticResource ValueLabel}" Text="50%" FontSize="12"
-                               VerticalAlignment="Center"/>
+                    <rows:RowValue Grid.Column="2" x:Name="TxtMaster" Text="50%"/>
                 </Grid>
 
                 <!-- Video volume -->
-                <Grid MinHeight="34" Margin="0,0,0,6" ColumnDefinitions="150,*,46"
+                <Grid Theme="{StaticResource OptionRow}" Margin="0,0,0,6"
                       ToolTip.Tip="{loc:Str tooltip_volume_for_mandatory_videos}">
-                    <TextBlock Theme="{StaticResource SettingLabel}" Text="{loc:Str setting_video}" FontSize="12"
-                               VerticalAlignment="Center"
-                               ToolTip.Tip="{loc:Str tooltip_volume_for_mandatory_videos}"/>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" MinWidth="150" SharedSizeGroup="RowLabel"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto" MinWidth="56"/>
+                    </Grid.ColumnDefinitions>
+                    <rows:RowLabel Text="{loc:Str setting_video}" Emblem="Loud" ToolTip.Tip="{loc:Str tooltip_volume_for_mandatory_videos}"/>
                     <Slider Grid.Column="1" x:Name="SliderVideoVolume"
                             Minimum="0" Maximum="100" Value="50"
                             Margin="6,0" VerticalAlignment="Center"
                             ToolTip.Tip="{loc:Str tooltip_separate_volume_control_for_videos}"/>
-                    <TextBlock x:Name="TxtVideoVolume" Grid.Column="2"
-                               Theme="{StaticResource ValueLabel}" Text="50%" FontSize="12"
-                               VerticalAlignment="Center"/>
+                    <rows:RowValue Grid.Column="2" x:Name="TxtVideoVolume" Text="50%"/>
                 </Grid>
 
                 <!-- Auto-duck master switch -->
-                <Grid MinHeight="34" Margin="0,0,0,6" ColumnDefinitions="*,Auto"
+                <Grid Theme="{StaticResource OptionRow}" Margin="0,0,0,6" ColumnDefinitions="*,Auto"
                       ToolTip.Tip="{loc:Str tooltip_automatically_reduce_other_app_volumes_during}">
-                    <TextBlock Text="{loc:Str label_duck}" Theme="{StaticResource SettingLabel}" FontSize="12"
-                               VerticalAlignment="Center" Margin="0,0,14,0" TextTrimming="CharacterEllipsis"
-                               ToolTip.Tip="{loc:Str tooltip_automatically_reduce_other_app_volumes_during}"/>
+                    <rows:RowLabel Text="{loc:Str label_duck}" Emblem="Loud" IsOn="{Binding #ChkAudioDuck.IsChecked}" Margin="0,0,14,0"
+                                   ToolTip.Tip="{loc:Str tooltip_automatically_reduce_other_app_volumes_during}"/>
                     <CheckBox Grid.Column="1" x:Name="ChkAudioDuck"
                               Theme="{StaticResource ToggleStyle}"
                               IsChecked="True" VerticalAlignment="Center"
@@ -103,26 +106,25 @@
                 </Grid>
 
                 <!-- Duck amount -->
-                <Grid MinHeight="34" Margin="0,0,0,6" ColumnDefinitions="150,*,46"
+                <Grid Theme="{StaticResource OptionRow}" Margin="0,0,0,6"
                       ToolTip.Tip="{loc:Str tooltip_how_much_to_reduce_other_audio}">
-                    <TextBlock Theme="{StaticResource SettingLabel}" Text="{loc:Str label_duck}" FontSize="12"
-                               VerticalAlignment="Center"
-                               ToolTip.Tip="{loc:Str tooltip_how_much_to_reduce_other_audio}"/>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" MinWidth="150" SharedSizeGroup="RowLabel"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto" MinWidth="56"/>
+                    </Grid.ColumnDefinitions>
+                    <rows:RowLabel Text="{loc:Str label_duck}" Emblem="Much" ToolTip.Tip="{loc:Str tooltip_how_much_to_reduce_other_audio}"/>
                     <Slider Grid.Column="1" x:Name="SliderDuck"
                             Minimum="0" Maximum="100" Value="80"
                             Margin="6,0" VerticalAlignment="Center"
                             ToolTip.Tip="{loc:Str tooltip_ducking_percentage_80_reduce_other_audio_to_2}"/>
-                    <TextBlock x:Name="TxtDuck" Grid.Column="2"
-                               Theme="{StaticResource ValueLabel}" Text="80%" FontSize="12"
-                               VerticalAlignment="Center"/>
+                    <rows:RowValue Grid.Column="2" x:Name="TxtDuck" Text="80%"/>
                 </Grid>
 
                 <!-- Don't-duck-the-browser exception -->
-                <Grid MinHeight="34" Margin="0,0,0,6" ColumnDefinitions="*,Auto"
+                <Grid Theme="{StaticResource OptionRow}" Margin="0,0,0,6" ColumnDefinitions="*,Auto"
                       ToolTip.Tip="{loc:Str tooltip_when_enabled_audio_from_the_integrated_bambic}">
-                    <TextBlock Text="{loc:Str setting_don_t_duck_browser}" Theme="{StaticResource SettingLabel}"
-                               FontSize="12" Foreground="{DynamicResource PinkBrush}"
-                               VerticalAlignment="Center" Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                    <rows:RowLabel Text="{loc:Str setting_don_t_duck_browser}" Emblem="Keepout" IsOn="{Binding #ChkExcludeBambiCloudDucking.IsChecked}" Margin="0,0,14,0"/>
                     <CheckBox Grid.Column="1" x:Name="ChkExcludeBambiCloudDucking"
                               Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                               IsChecked="True"
@@ -132,16 +134,19 @@
                 <!-- Audio output device picker - route CCP audio to a chosen device
                      (e.g. private headset) so streamers can use the program without
                      their viewers hearing the audio on the system default endpoint. -->
-                <Grid MinHeight="34" Margin="0,0,0,10" ColumnDefinitions="150,*,Auto"
+                <Grid Theme="{StaticResource OptionRow}" Margin="0,0,0,10"
                       ToolTip.Tip="{loc:Str tooltip_audio_output_device}">
-                    <TextBlock Theme="{StaticResource SettingLabel}" Text="{loc:Str setting_output}" FontSize="12"
-                               VerticalAlignment="Center"
-                               ToolTip.Tip="{loc:Str tooltip_audio_output_device}"/>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" MinWidth="150" SharedSizeGroup="RowLabel"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <rows:RowLabel Text="{loc:Str setting_output}" Emblem="Plug" ToolTip.Tip="{loc:Str tooltip_audio_output_device}"/>
                     <ComboBox Grid.Column="1" x:Name="CmbAudioOutputDevice"
-                              Theme="{StaticResource DarkComboBoxStyle}"
+                              Theme="{StaticResource RowComboBoxStyle}"
                               Margin="6,0" VerticalAlignment="Center" HorizontalAlignment="Stretch"
                               ToolTip.Tip="{loc:Str tooltip_audio_output_device}"/>
-                    <Button Grid.Column="2" x:Name="BtnAudioOutputRefresh"
+                    <Button Theme="{StaticResource Aero2Button}" Grid.Column="2" x:Name="BtnAudioOutputRefresh"
                             ToolTip.Tip="{loc:Str set2_tooltip_audio_output_refresh}"
                             AutomationProperties.Name="{loc:Str set2_tooltip_audio_output_refresh}"
                             Padding="10,3" Background="#33FF69B4" Foreground="White" FontSize="12"
@@ -154,14 +159,14 @@
 
                 <!-- Actions: diagnostics + the layered-audio mixer (#659) -->
                 <StackPanel Orientation="Horizontal">
-                    <Button x:Name="BtnTestAudio"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnTestAudio"
                             ToolTip.Tip="{loc:Str set2_tooltip_test_audio}"
                             Background="#33FF69B4" Foreground="White" FontSize="11" Padding="12,5"
                             BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1" Cursor="Hand"
                             Margin="0,0,8,0">
                         <TextBlock Text="{loc:Str set2_btn_test_audio}"/>
                     </Button>
-                    <Button x:Name="BtnAudioLayers"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnAudioLayers"
                             Click="BtnAudioLayers_Click"
                             ToolTip.Tip="{loc:Str tooltip_audio_layers}"
                             Background="#33FF69B4" Foreground="White" FontSize="11" Padding="12,5"
@@ -187,35 +192,37 @@
 
 
                         <!-- Delay -->
-                        <Grid MinHeight="34" Margin="0,0,0,6" ColumnDefinitions="150,*,46"
+                        <Grid Theme="{StaticResource OptionRow}" Margin="0,0,0,6"
                               ToolTip.Tip="{loc:Str tooltip_adjust_haptic_timing_positive_earlier_negativ}">
-                            <TextBlock Theme="{StaticResource SettingLabel}" Text="{loc:Str label_delay}" FontSize="12"
-                                       VerticalAlignment="Center"
-                                       ToolTip.Tip="{loc:Str tooltip_adjust_haptic_timing_positive_earlier_negativ}"/>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" MinWidth="150" SharedSizeGroup="RowLabel"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto" MinWidth="56"/>
+                            </Grid.ColumnDefinitions>
+                            <rows:RowLabel Text="{loc:Str label_delay}" Emblem="When" ToolTip.Tip="{loc:Str tooltip_adjust_haptic_timing_positive_earlier_negativ}"/>
                             <Slider Grid.Column="1" x:Name="SliderAudioSyncLatency"
                                     Minimum="-600" Maximum="600" Value="0"
                                     Margin="6,0" VerticalAlignment="Center"
                                     ValueChanged="SliderAudioSyncLatency_Changed"
                                     ToolTip.Tip="{loc:Str tooltip_adjust_haptic_timing_positive_earlier_negativ}"/>
-                            <TextBlock x:Name="TxtAudioSyncLatency" Grid.Column="2"
-                                       Theme="{StaticResource ValueLabel}" Text="{loc:Str label_0ms}" FontSize="12"
-                                       VerticalAlignment="Center"/>
+                            <rows:RowValue Grid.Column="2" x:Name="TxtAudioSyncLatency" Text="{loc:Str label_0ms}"/>
                         </Grid>
 
                         <!-- Power -->
-                        <Grid MinHeight="34" ColumnDefinitions="150,*,46"
+                        <Grid Theme="{StaticResource OptionRow}"
                               ToolTip.Tip="{loc:Str tooltip_live_intensity_control_reduce_if_vibration_is}">
-                            <TextBlock Theme="{StaticResource SettingLabel}" Text="{loc:Str label_power}" FontSize="12"
-                                       VerticalAlignment="Center"
-                                       ToolTip.Tip="{loc:Str tooltip_live_intensity_control_reduce_if_vibration_is}"/>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" MinWidth="150" SharedSizeGroup="RowLabel"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto" MinWidth="56"/>
+                            </Grid.ColumnDefinitions>
+                            <rows:RowLabel Text="{loc:Str label_power}" Emblem="Much" ToolTip.Tip="{loc:Str tooltip_live_intensity_control_reduce_if_vibration_is}"/>
                             <Slider Grid.Column="1" x:Name="SliderAudioSyncIntensity"
                                     Minimum="0" Maximum="100" Value="100"
                                     Margin="6,0" VerticalAlignment="Center"
                                     ValueChanged="SliderAudioSyncIntensity_Changed"
                                     ToolTip.Tip="{loc:Str tooltip_live_intensity_control_reduce_if_vibration_is}"/>
-                            <TextBlock x:Name="TxtAudioSyncIntensity" Grid.Column="2"
-                                       Theme="{StaticResource ValueLabel}" Text="100%" FontSize="12"
-                                       VerticalAlignment="Center"/>
+                            <rows:RowValue Grid.Column="2" x:Name="TxtAudioSyncIntensity" Text="100%"/>
                         </Grid>
                     </StackPanel>
                 </Border>

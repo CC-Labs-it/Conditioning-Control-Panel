@@ -1,8 +1,13 @@
 <!-- PORTED from ConditioningControlPanel/Dialogs/DisplayNameDialog.xaml. Deviations, all forced:
        ResizeMode="NoResize" / WindowStyle="None" -> CanResize="False" / SystemDecorations="None"
        AllowsTransparency="False"                 -> dropped (Avalonia default)
-       Height="240"                               -> 280: the star row holding the 0/20 counter, plus the WPF-height TextBox (2026-11-06)
-                                                     collapsed to nothing under Linux font metrics
+       Height="240"                               -> SizeToContent Height over a root Border MinHeight 240. WPF 7.4.5 (probe, 2026-12-10)
+                                                     gives the star row 0 px (2.24 px in required mode, no pixel drawn), so
+                                                     the 0/20 counter is never seen, and with the warning panel shown it
+                                                     cuts the buttons row at 219 px and the status line to nothing. That
+                                                     cut is a WPF defect, not ported: the window is WPF's 240 wherever the
+                                                     content fits and grows just enough to keep input, status and buttons
+                                                     whole; the counter no WPF player sees stays hidden.
        KeyDown="..." / Click="..."                -> wired in the constructor
        Window.Resources PinkBrush/DarkPinkBrush   -> dropped. PinkBrush re-declared the global
                                                      brush with the same colour; DarkPinkBrush was
@@ -16,7 +21,7 @@
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         x:Class="ConditioningControlPanel.Avalonia.Views.Dialogs.DisplayNameDialog"
         Title="{loc:Str dialog_choose_your_display_name}"
-        Height="280" Width="450"
+        SizeToContent="Height" Width="450"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource DarkerBgBrush}"
         CanResize="False"
@@ -24,9 +29,24 @@
 
     <Window.Resources>
         <SolidColorBrush x:Key="WarningBrush" Color="#FFB347"/>
+        <!-- WPF BtnClose is a bare TextBlock "×" (DisplayNameDialog.xaml:78-81): no face, no hover plate.
+             A Button keeps the keyboard and screen-reader path; this template draws only its glyph. -->
+        <ControlTheme x:Key="BareGlyphButton" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Button">
+                    <ContentPresenter Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
+                                      Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"/>
+                </ControlTemplate>
+            </Setter>
+        </ControlTheme>
     </Window.Resources>
 
-    <Border BorderBrush="{StaticResource PinkBrush}" BorderThickness="1" CornerRadius="0">
+    <!-- MinHeight on the content, not the window: a SizeToContent window takes its content's size. -->
+    <Border BorderBrush="{StaticResource PinkBrush}" BorderThickness="1" CornerRadius="0" MinHeight="240">
         <Grid Margin="20">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -66,7 +86,7 @@
                      MaxLength="20"/>
 
             <!-- Character count -->
-            <TextBlock x:Name="TxtCharCount" Grid.Row="4" Text="{loc:Str label_0_20_characters}"
+            <TextBlock x:Name="TxtCharCount" Grid.Row="4" Text="{loc:Str label_0_20_characters}" IsVisible="False"
                        Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,5,0,0"
                        HorizontalAlignment="Right" VerticalAlignment="Top"/>
 
@@ -74,20 +94,21 @@
             <TextBlock x:Name="TxtStatus" Grid.Row="4" IsVisible="False"
                        Foreground="{StaticResource WarningBrush}" FontSize="11" Margin="0,5,60,0"
                        TextWrapping="Wrap" VerticalAlignment="Top"/>
-            <Button x:Name="BtnClose" Grid.Row="0" IsVisible="False"
-                    HorizontalAlignment="Right" VerticalAlignment="Top" Padding="5"
+            <Button x:Name="BtnClose" Grid.Row="0" IsVisible="False" Theme="{StaticResource BareGlyphButton}"
+                    HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-12,-8,0"
+                    Foreground="{DynamicResource TextMutedBrush}"
                     ToolTip.Tip="{loc:Str name_ask_close_tip}"
                     AutomationProperties.Name="{loc:Str name_ask_close_tip}">
                 <fx:IconGlyph Kind="Dismiss" Size="12"/>
             </Button>
             <!-- Buttons -->
             <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,15,0,0">
-                <Button x:Name="BtnCancel" Width="90" Padding="10,10" Margin="0,0,10,0"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnCancel" Width="90" Padding="10,10" Margin="0,0,10,0"
                         Background="{DynamicResource PanelAccentBrush}" Foreground="White" BorderThickness="0"
                         Cursor="Hand" FontSize="13">
                     <TextBlock Text="{loc:Str btn_cancel}"/>
                 </Button>
-                <Button x:Name="BtnConfirm" Width="90" Padding="10,10"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnConfirm" Width="90" Padding="10,10"
                         Background="{StaticResource PinkBrush}" Foreground="White"
                         BorderThickness="0" FontWeight="Bold" FontSize="13"
                         Cursor="Hand" IsEnabled="False">

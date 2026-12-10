@@ -100,7 +100,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
         {
             if (_watchingCore && _host is { IsVisible: true } owner)
                 await WorkshopAccordion.ShowRosterMessageAsync(owner, Loc.Get("community_prompt_warning_title"),
-                    Loc.GetF("community_prompt_warning_body", count));
+                    Loc.GetF("community_prompt_warning_body", count), Dialogs.MessageIcon.Warning);
         });
 
         private void OnCompanionSwitched(CompanionId id) => RefreshFromCore();

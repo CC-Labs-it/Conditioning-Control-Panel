@@ -9,7 +9,10 @@
 //   - Transition choreography lives in MainShellWindow.TabTransitions.cs. Season shimmer,
 //     skill-tree air and vault motion park with IsVisible. RefreshEntitlementVeils owns the
 //     tab half of UpdatePatreonUI, AccountSettingsSection owns its account half.
-//   - AvailableSubjects StopPolling/LeaveLobbyTab await the unported directory + lobby lifecycle.
+//   - AvailableSubjects StopPolling/LeaveLobbyTab (WPF :391-392): the lobby lease WPF takes in
+//     EnterLobbyTab and drops in LeaveLobbyTab (MainWindow.Lobby.cs:83-96) is taken and dropped by
+//     AvailableSubjectsTabView.SyncWatch on the page's own visibility (LobbyPageTests). StopPolling is a
+//     WPF dead path: nothing in WPF calls AvailableSubjectsService.StartPolling, so it never polls.
 //     (WPF BtnPresets_Click's RefreshPresetsList is dead: no XAML names the handler.)
 //     The FIVE that do not are restored in OnTabShown below:
 //       * StudioTab.OnTabShown() for "studio" and StudioTab.FocusRackEntry("haptics") for the
@@ -317,7 +320,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     // WPF DiscordTabView IsVisibleChanged -> MainWindow.ProfileFx.cs:OnProfileTabVisibilityChanged
                     // (incoming tab): sharing footer, share-button gate, me-first, OG loop + card stagger.
                     // Its vat poll half runs from the page's IsVisible hook (MainShellWindow.ProfileVat.cs).
-                    case "discord": UpdateProfileSharingSummary(); RefreshProfileShareButton(); ProfilePage?.EnsureProfileMeFirst(); OnProfileTabShownFx(); MaybeShowFeatureIntro("profile-hub", "discord"); break;
+                    // WPF TabNavigation.cs:641 UpdateDiscordTabUI on every show: your own name in the search box and your
+                    // own card with fresh stats. Me-first runs after it, so (as on WPF) it never finds the card empty.
+                    case "discord": UpdateProfileSharingSummary(); RefreshProfileShareButton(); ProfilePage?.UpdateDiscordTabUI(); ProfilePage?.EnsureProfileMeFirst(); OnProfileTabShownFx(); MaybeShowFeatureIntro("profile-hub", "discord"); break;
 
                     // WPF MainWindow.TabNavigation.cs:292/367: throttled share-status polls on tab open.
                     case "presets":
@@ -326,11 +331,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         _ = CheckCatalogueSubmissionStatusesAsync(CatalogueKindPresets);
                         _ = CheckCatalogueSubmissionStatusesAsync(CatalogueKindSessions);
                         break;
-                    // WPF TabNavigation.cs:358: every door into the tab rescans the library.
-                    case "deeper": InitializeDeeperHub(); _ = CheckDeeperSubmissionStatusesAsync(); break;
+                    // WPF TabNavigation.cs:531-534: every door rescans the library, then selects
+                    // play-only view unless ShowDeeperEditorLayout requested the full layout.
+                    case "deeper":
+                        InitializeDeeperHub();
+                        ApplyDeeperLayoutForVisit();
+                        _ = CheckDeeperSubmissionStatusesAsync();
+                        break;
 
                     // WPF MainWindow.TabNavigation.cs:429: every show re-fetches the board (read-only).
-                    case "leaderboard": _ = Named<Tabs.LeaderboardTabView>("LeaderboardTab")?.RefreshLeaderboardAsync(); RefreshSeasonRecapReview(); break;
+                    // No Season Recap re-view: seasons are retired and WPF 7.4.5 never shows the button.
+                    case "leaderboard": _ = Named<Tabs.LeaderboardTabView>("LeaderboardTab")?.RefreshLeaderboardAsync(); break;
                     // WPF MainWindow.SocialTabs.cs: subscribe and ask for a fresh list (the page folds itself on hide).
                     case "friends": Named<Tabs.FriendsTabView>("FriendsTab")?.OnShown(); break;
                     case "leash": Named<Tabs.LeashTabView>("LeashTab")?.OnShown(); break;

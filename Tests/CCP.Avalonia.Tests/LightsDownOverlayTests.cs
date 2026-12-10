@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
@@ -54,6 +55,38 @@ public partial class LightsDownOverlayTests
         Assert.Equal(0, LightsDownOverlay.Count);
         video.Close();
     });
+
+    // WPF opens the floating dim on Windows (Services/Super/LightsDownService.cs Open); X11 needs a compositor.
+    [Theory]
+    [InlineData("Win32", false, true)]
+    [InlineData("X11", true, true)]
+    [InlineData("X11", false, false)]
+    [InlineData("None", true, false)]
+    public void FloatingDimOpensOnWindowsAndOnComposedX11(string backend, bool composed, bool expected) =>
+        Assert.Equal(expected, LightsDownOverlay.EligibleBackend(Enum.Parse<OverlayBackend>(backend), () => composed));
+
+    // WPF LightsDownOverlay.KeepBelow: z-order walked from the top, the dim slotted directly under the lowest video.
+    [Fact]
+    public void WindowsKeepsTheDimDirectlyUnderTheLowestVideo()
+    {
+        IntPtr dim = 10, videoA = 20, videoB = 30, card = 40, other = 50;
+        var moves = new System.Collections.Generic.List<(IntPtr, IntPtr)>();
+        bool Insert(IntPtr me, IntPtr after) { moves.Add((me, after)); return true; }
+        // Top to bottom: card, video A, dim, video B: the dim sits over B, so it goes under B.
+        Assert.Equal(ConditioningControlPanel.SuperCore.LightsDownStack.Below,
+            Win32Overlay.StackUnder(dim, new[] { videoA, videoB, card }, new[] { card, videoA, dim, videoB, other }, Insert));
+        Assert.Equal((dim, videoB), Assert.Single(moves));
+        // Already under every one of them: nothing moves.
+        moves.Clear();
+        Assert.Equal(ConditioningControlPanel.SuperCore.LightsDownStack.Below,
+            Win32Overlay.StackUnder(dim, new[] { videoA, videoB }, new[] { videoA, videoB, dim, other }, Insert));
+        Assert.Empty(moves);
+        // A window that is not in the order cannot be promised; a refused move stays Wrong for the guard.
+        Assert.Equal(ConditioningControlPanel.SuperCore.LightsDownStack.Unknown,
+            Win32Overlay.StackUnder(dim, new[] { videoA, IntPtr.Zero }, new[] { videoA, dim }, Insert));
+        Assert.Equal(ConditioningControlPanel.SuperCore.LightsDownStack.Wrong,
+            Win32Overlay.StackUnder(dim, new[] { videoA }, new[] { dim, videoA }, (_, _) => false));
+    }
 
     [Fact]
     public void PanicClosesAndCloseAllIsIdempotent() => AvaloniaTestDispatcher.Run(() =>

@@ -333,6 +333,48 @@ public sealed class TakeoverTests
         }
     });
 
+    /// <summary>WPF AutonomyService.cs:860-872: CanTakeAction waits on InteractionQueue.IsBusy (a claim or a queued
+    /// item the direct reads miss) and on browser playback; :1216: a Takeover video is skipped at perform time while
+    /// browser media plays.</summary>
+    [Fact]
+    public Task BusyCountsTheSharedQueueAndAVideoDefersToBrowserPlaybackAtPerformTime() => WithArmedShell((shell, _) =>
+    {
+        var s = CoreSettings.Current;
+        var protect = s.ProtectBrowserVideoPlayback;
+        var shared = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
+        var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared = new();
+        var videos = 0;
+        shell.TriggerTakeoverVideo = () => videos++;
+        try
+        {
+            Assert.False(shell.Autonomy.IsBusy());
+            // A web-video claim holds the shared slot with no browser session and nothing on screen yet.
+            LockCardWindow.BeginWebVideoTakeover();
+            Assert.False(media.HoldsScreen);
+            Assert.True(LockCardWindow.InteractionBusy);
+            Assert.True(shell.Autonomy.IsBusy());
+            LockCardWindow.EndWebVideo();
+            Assert.False(shell.Autonomy.IsBusy());
+
+            shell.PerformAutonomy(AutonomyActionType.Video);
+            Assert.Equal(1, videos);
+
+            s.ProtectBrowserVideoPlayback = true;
+            media.OnMediaPlaying(120);
+            Assert.True(media.ShouldDeferInterruptions);
+            Assert.True(shell.Autonomy.IsBusy());
+            shell.PerformAutonomy(AutonomyActionType.Video, announced: true);
+            Assert.Equal(1, videos);   // skipped, as WPF TriggerVideoSafely
+        }
+        finally
+        {
+            media.OnMediaStopped("test");
+            ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared = shared;
+            LockCardWindow.EndWebVideo();
+            s.ProtectBrowserVideoPlayback = protect;
+        }
+    });
+
     [Fact]
     public Task CountdownBindsOnOpenDrainsAndRetiresOnPanicAndClose() => WithArmedShell((shell, _) =>
     {
@@ -580,9 +622,10 @@ public sealed class TakeoverTests
         var (clock, require) = (TakeoverAnnouncerOverlay.Clock, TakeoverAnnouncerOverlay.UsePlatform);
         TakeoverAnnouncerOverlay.Clock = () => now;
         TakeoverAnnouncerOverlay.UsePlatform = false;
-        var (flash, sub) = (CoreFlash.ShowProvider, CoreSubliminal.ShowProvider);
+        var (flash, sub, oneShot) = (CoreFlash.ShowProvider, CoreSubliminal.ShowProvider, SubliminalWhisperShow.OneShot);
         CoreFlash.ShowProvider = () => { };   // performable actions the scheduler can pick (P04), drawn by nothing
         CoreSubliminal.ShowProvider = _ => { };
+        SubliminalWhisperShow.OneShot = _ => { };
         try
         {
             shell.PerformAutonomy(AutonomyActionType.Flash, announced: false);
@@ -631,7 +674,30 @@ public sealed class TakeoverTests
         {
             TakeoverAnnouncerOverlay.CloseActive();
             (TakeoverAnnouncerOverlay.Clock, TakeoverAnnouncerOverlay.UsePlatform) = (clock, require);
-            (CoreFlash.ShowProvider, CoreSubliminal.ShowProvider) = (flash, sub);
+            (CoreFlash.ShowProvider, CoreSubliminal.ShowProvider, SubliminalWhisperShow.OneShot) = (flash, sub, oneShot);
+        }
+    });
+
+    /// <summary>GAPS Z5-R. WPF AutonomyService.cs:1040 calls FlashSubliminal() (restCard false): a Takeover
+    /// Subliminal is a one-shot whose card always shows, never Core's ambient show, which rests the card while
+    /// Super Afterglow runs alone (the one-shot draw itself is pinned in AfterglowOverlayTests).</summary>
+    [Fact]
+    public Task TakeoverSubliminalIsAOneShotNeverTheAmbientShow() => WithArmedShell((shell, _) =>
+    {
+        var s = CoreSettings.Current;
+        var (sub, oneShot, pool) = (CoreSubliminal.ShowProvider, SubliminalWhisperShow.OneShot, s.SubliminalPool);
+        var calls = new System.Collections.Generic.List<string>();
+        try
+        {
+            s.SubliminalPool = new System.Collections.Generic.Dictionary<string, bool> { ["takeover phrase"] = true };
+            CoreSubliminal.ShowProvider = text => calls.Add("ambient " + text);
+            SubliminalWhisperShow.OneShot = text => calls.Add("one-shot " + text);
+            shell.PerformAutonomy(AutonomyActionType.Subliminal);
+            Assert.Equal(new[] { "one-shot takeover phrase" }, calls);
+        }
+        finally
+        {
+            (CoreSubliminal.ShowProvider, SubliminalWhisperShow.OneShot, s.SubliminalPool) = (sub, oneShot, pool);
         }
     });
 

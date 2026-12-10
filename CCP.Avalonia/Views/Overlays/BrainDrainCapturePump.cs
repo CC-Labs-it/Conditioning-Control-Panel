@@ -3,7 +3,7 @@ using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Avalonia;
-using SkiaSharp;
+using ConditioningControlPanel.Services;
 
 namespace ConditioningControlPanel.Avalonia.Views.Overlays;
 
@@ -25,24 +25,66 @@ internal sealed class BrainDrainCapturePump
     private readonly Func<Frame?> _capture;
     private readonly TimeSpan _interval;
     private Frame? _frame;
-    private volatile float _sigma;
+    private volatile float _sigma, _meltAmplitude;
     internal float Sigma => _sigma;
-    internal void SetBlur(int strength) => _sigma = Math.Clamp(strength, 1, 100) * 0.14f / 12f;
+    internal float MeltAmplitude => _meltAmplitude;
+    /// <summary>The run's look, fixed for the pump's life as WPF's pump fixes it: the tier's downscale (the source
+    /// frame is 1/downscale of the monitor) and the melt flag ("braindrain_melt").</summary>
+    internal int Downscale { get; }
+    internal bool Melt { get; }
+    /// <summary>The short edge the melt's noise cells are sized off: the run's FIRST monitor's capture, shared by
+    /// every monitor's pump as WPF's one pump shares it (BrainDrainCapturePump.cs:659). 0 = this pump's own frame.</summary>
+    internal int NoiseShortEdge { get; }
+    // 200: the overlay pulse's doubled strength (WPF BrainDrainLayer melt clamp, the legacy ceiling).
+    // WPF BrainDrainLayer.SetIntensity / Pulse: sigma and melt amplitude both follow the intensity.
+    internal void SetBlur(int strength) => SetBlur(strength, strength);
 
-    internal BrainDrainCapturePump(PixelRect bounds, TimeSpan interval)
+    /// <summary>WPF BrainDrainCapturePump.SetBlur(sigma, meltAmplitude): the blur from <paramref name="strength"/> and
+    /// the melt warp from <paramref name="meltStrength"/>, which differ only during a pulse slam (WPF
+    /// BrainDrainLayer.Pulse keeps the amplitude SetIntensity last set).</summary>
+    internal void SetBlur(int strength, int meltStrength)
     {
-        _capture = () => CaptureDesktop(bounds, () => _sigma);
-        _interval = interval > TimeSpan.Zero ? interval : TimeSpan.FromSeconds(1.0 / 30);
+        _sigma = BrainDrainLook.Sigma(Math.Clamp(strength, 1, 200), Downscale);
+        _meltAmplitude = BrainDrainLook.MeltAmplitude(Math.Clamp(meltStrength, 1, 200), Downscale);
+    }
+
+    internal BrainDrainCapturePump(PixelRect bounds, TimeSpan interval, int downscale = 4, bool melt = false, int noiseShortEdge = 0)
+        : this(null, interval, downscale, melt, noiseShortEdge)
+    {
+        _capture = () => CaptureDesktop(bounds, Downscale);
         Start();
     }
 
-    internal BrainDrainCapturePump(Func<Frame?> capture, TimeSpan interval)
+    /// <summary>Any frame source: <paramref name="capture"/> hands over the RAW shrunk desktop (opaque BGRA,
+    /// 1/downscale of the monitor); the pump blurs and melts it on this thread before publishing.</summary>
+    internal BrainDrainCapturePump(Func<Frame?>? capture, TimeSpan interval, int downscale = 4, bool melt = false, int noiseShortEdge = 0)
     {
-        _capture = capture;
+        _capture = capture ?? (() => null);
         _interval = interval > TimeSpan.Zero ? interval : TimeSpan.FromSeconds(1.0 / 30);
-        Start();
+        Downscale = Math.Max(1, downscale);
+        Melt = melt;
+        NoiseShortEdge = Math.Max(0, noiseShortEdge);
+        if (capture != null) Start();
     }
-    private void Start() => new Thread(Loop) { IsBackground = true, Name = "BrainDrain-Capture" }.Start();
+    private bool _started;
+    private void Start()
+    {
+        if (_started) return;
+        _started = true;
+        // WPF BrainDrainCapturePump.cs:250-255: background, named, BelowNormal so the grab never competes with the UI.
+        new Thread(Loop) { IsBackground = true, Name = "BrainDrain-Capture", Priority = ThreadPriority.BelowNormal }.Start();
+    }
+
+    /// <summary>Set by <see cref="Shutdown"/> so a waiting pump wakes at once (WPF's <c>_wake</c>).</summary>
+    private readonly ManualResetEventSlim _wake = new(false);
+
+    /// <summary>WPF BrainDrainCapturePump.cs:329-330: the wait after a tick is the interval MINUS the tick's own work,
+    /// never below zero, so the pump holds its 30 or 60 fps however long the grab and the blur took.</summary>
+    internal static TimeSpan NextWait(TimeSpan interval, TimeSpan work)
+    {
+        var remaining = interval - work;
+        return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
+    }
 
     internal Frame? Take()
     {
@@ -54,14 +96,30 @@ internal sealed class BrainDrainCapturePump
         }
     }
 
-    internal void Shutdown() => Interlocked.Exchange(ref _frame, Stopped)?.Dispose();
+    internal void Shutdown()
+    {
+        Interlocked.Exchange(ref _frame, Stopped)?.Dispose();
+        try { _wake.Set(); } catch (ObjectDisposedException) { }
+    }
 
     private void Loop()
     {
+        // WPF BrainDrainCapturePump.Loop: the melt's drift is wall clock owned by this thread, so its speed is
+        // independent of the capture cadence and of the UI. The picture work runs here, never on the UI thread.
+        var phase = System.Diagnostics.Stopwatch.StartNew();
+        var fx = new BrainDrainFrameFx();
+        var tick = new System.Diagnostics.Stopwatch();
         while (!ReferenceEquals(Volatile.Read(ref _frame), Stopped))
         {
+            tick.Restart();
             Frame? frame = null;
-            try { frame = _capture(); }
+            try
+            {
+                frame = _capture();
+                if (frame != null)
+                    fx.Apply(frame.Pixels, frame.Width, frame.Height, _sigma, Melt, _meltAmplitude,
+                             (float)phase.Elapsed.TotalSeconds, Downscale, NoiseShortEdge);
+            }
             catch (Exception ex) { Serilog.Log.Debug(ex, "Brain Drain capture failed"); }
             if (frame != null)
             {
@@ -74,16 +132,17 @@ internal sealed class BrainDrainCapturePump
                 }
             }
             if (ReferenceEquals(Volatile.Read(ref _frame), Stopped)) return;
-            Thread.Sleep(_interval);
+            _wake.Wait(NextWait(_interval, tick.Elapsed));
         }
     }
 
     // WPF OverlayService.cs:2674-2726: shrink the physical monitor bounds while copying.
     // SRCCOPY without CAPTUREBLT excludes layered windows, including the overlay itself.
-    private static Frame? CaptureDesktop(PixelRect bounds, Func<float> sigma)
+    private static Frame? CaptureDesktop(PixelRect bounds, int downscale)
     {
         if (!OperatingSystem.IsWindows() || bounds.Width <= 0 || bounds.Height <= 0) return null;
-        int width = Math.Max(2, bounds.Width / 4), height = Math.Max(2, bounds.Height / 4);
+        // WPF BrainDrainCapturePump.CreateSlot: 1/downscale of the monitor, even sizes.
+        int width = Math.Max(2, (bounds.Width / downscale) & ~1), height = Math.Max(2, (bounds.Height / downscale) & ~1);
         var info = new BitmapInfo { Header = new BitmapHeader { Size = (uint)Marshal.SizeOf<BitmapHeader>(), Width = width,
             Height = -height, Planes = 1, BitCount = 32 } };
         IntPtr dc = IntPtr.Zero, memory = IntPtr.Zero, bitmap = IntPtr.Zero, previous = IntPtr.Zero;
@@ -108,7 +167,6 @@ internal sealed class BrainDrainCapturePump
                 Marshal.Copy(bits, pixels, 0, length);
                 // GDI's fourth byte is undefined. Frames are opaque BGRA.
                 for (int i = 3; i < length; i += 4) pixels[i] = 255;
-                Blur(pixels, width, height, sigma());
                 return new Frame(width, height, pixels, pool);
             }
             catch { pool.Return(pixels); throw; }
@@ -122,19 +180,8 @@ internal sealed class BrainDrainCapturePump
         }
     }
 
-    // WPF BrainDrainCapturePump.cs:431-439,524-529: blur the small capture on the worker.
-    internal static void Blur(byte[] pixels, int width, int height, float sigma)
-    {
-        if (sigma <= 0.05f) return;
-        var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque);
-        using var src = new SKBitmap(info); using var dst = new SKBitmap(info);
-        Marshal.Copy(pixels, 0, src.GetPixels(), checked(width * height * 4));
-        using var filter = SKImageFilter.CreateBlur(sigma, sigma, SKShaderTileMode.Clamp);
-        using var paint = new SKPaint { ImageFilter = filter };
-        using var canvas = new SKCanvas(dst);
-        canvas.DrawBitmap(src, 0, 0, paint); canvas.Flush();
-        Marshal.Copy(dst.GetPixels(), pixels, 0, checked(width * height * 4));
-    }
+    // WPF BrainDrainCapturePump.cs:431-439,524-529: blur the small capture on the worker (Core, shared with the melt).
+    internal static void Blur(byte[] pixels, int width, int height, float sigma) => BrainDrainFrameFx.Blur(pixels, width, height, sigma);
 
     [StructLayout(LayoutKind.Sequential)] private struct BitmapHeader
     {

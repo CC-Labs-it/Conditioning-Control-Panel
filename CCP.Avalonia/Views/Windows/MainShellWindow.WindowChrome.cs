@@ -8,8 +8,9 @@
 //   DragMove()                         -> BeginMoveDrag(PointerPressedEventArgs)
 //   WindowState = Minimized/Maximized  -> unchanged; Avalonia has the same enum
 //   e.ClickCount == 2                  -> e.ClickCount == 2 on PointerPressedEventArgs
-//   PointToScreen + Left/Top fixup     -> dropped. BeginMoveDrag restores from maximized itself
-//                                         on every backend, so the manual re-anchor is not needed.
+//   PointToScreen + Left/Top fixup     -> kept on Windows (MaximizedDragAnchor): the restored window lands
+//                                         centred under the cursor, 15 DIP below its top, as WPF's.
+//                                         On Linux the window manager owns the move and places it.
 //   OnDpiChanged / OnStateChanged      -> no such overrides on Avalonia's Window. Scaling changes
 //                                         arrive as ScalingChanged; WindowState is an
 //                                         AvaloniaProperty you observe. See the WorkAreaFit
@@ -42,11 +43,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     && Named<Button>("BtnMaximize") is { } button)
                     button.Content = WindowState == WindowState.Maximized ? "❐" : "☐";
             };
+            Opened += (_, _) => { _openedOnce = true; _lastChromeScaling = RenderScaling; };
             Closed += (_, _) => { _windowClosed = true; _liveSessionRecap?.Close(); };
         }
 
+        private bool _openedOnce;
+
+        /// <summary>WPF StartupPresenter.cs:402-409 SafeWindowReady reads the owner's <c>IsLoaded</c>, which stays
+        /// true while the panel sits in the tray: a ladder modal waits for the window to exist, not to be on screen.
+        /// Here: opened once and not closed (a hidden owner is handled by <c>ShowDialogSafe</c>).</summary>
+        internal bool LadderReady => _openedOnce && !_windowClosed;
+
+        private double _lastChromeScaling = 1;
+
         private void NotifyChromeScalingChanged()
-            => Services.UI.DisplayChangeCoordinator.NotifyDisplayChange("dpi-changed");
+        {
+            Services.UI.DisplayChangeCoordinator.NotifyDisplayChange("dpi-changed");
+            // WPF WindowChrome.cs:417-420: a mixed-DPI wedge dies inside this transition, so the hang report says so.
+            double next = RenderScaling;
+            Platform.HangContext.Note(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "MainWindow DPI transition {0:0.##}x -> {1:0.##}x{2}", _lastChromeScaling, next,
+                Services.UI.DisplayChangeCoordinator.InteractiveMoveActive ? " (mid-drag)" : ""));
+            _lastChromeScaling = next;
+        }
 
         // WPF WindowChrome.cs:115: restore borrowed session settings before any exit save/Closing observer.
         private void EnsureSessionRestoredForExit()
@@ -104,31 +123,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private WindowEdge? ResizeEdgeFor(PointerEventArgs e)
             => WindowState == WindowState.Normal && CanResize ? EdgeAt(e.GetPosition(this), Bounds.Size) : null;
 
-        // The shell's stretch policy (docs/avalonia-decisions.html, oracle-deep): WPF's Fill while
-        // the window is within 15% of the design canvas aspect, Uniform outside it.
-        private const double CanvasAspect = 1585.0 / 901.0;
-        internal const double FillTolerance = 0.15;
-
-        internal static Stretch StretchFor(Size s)
-        {
-            if (s.Width <= 0 || s.Height <= 0) return Stretch.Fill;
-            double r = s.Width / s.Height / CanvasAspect;
-            return Math.Abs(r - 1) <= FillTolerance ? Stretch.Fill : Stretch.Uniform;
-        }
-
-        private void UpdateShellStretch()
-        {
-            var root = Named<Grid>("RootGrid");
-            var box = Named<Viewbox>("ShellViewbox");
-            if (root is null || box is null) return;
-            var want = StretchFor(root.Bounds.Size);
-            if (box.Stretch != want) box.Stretch = want;
-        }
+        // The shell's stretch is WPF's (MainWindow.xaml:146): the Viewbox fills the window at every shape.
 
         private void HookResizeEdges()
         {
-            if (Named<Grid>("RootGrid") is { } root) root.SizeChanged += (_, _) => UpdateShellStretch();
-
             // Tunnel, so the edge wins over whatever card sits under the 5px band.
             AddHandler(PointerMovedEvent, (_, e) =>
             {
@@ -154,11 +152,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 return;
             }
 
-            // BeginMoveDrag hands the drag to the window manager, which is what makes an
-            // undecorated window draggable on X11 the way DragMove() did on Win32. It also
-            // un-maximizes on the way, so the WPF PointToScreen re-anchor above it is gone.
+            // WPF WindowChrome.cs:45-52: a drag from a maximised window restores it and re-anchors it under
+            // the cursor (Left = x - Width/2, Top = y - 15) before DragMove. Windows does the same here; on
+            // Linux BeginMoveDrag hands the move to the window manager, which un-maximises and places it.
+            if (WindowState == WindowState.Maximized && OperatingSystem.IsWindows())
+            {
+                var cursor = this.PointToScreen(e.GetPosition(this));
+                WindowState = WindowState.Normal;
+                Position = MaximizedDragAnchor(cursor, ClientSize.Width, RenderScaling);
+            }
             BeginMoveDrag(e);
         }
+
+        /// <summary>Where WPF puts a window restored by a title-bar drag: centred on the cursor, its top 15 DIP above
+        /// it. WPF mixes the cursor's device pixels with DIP (`Left = point.X - Width / 2`), which is only right at
+        /// 100 % scaling; this uses device pixels throughout so it lands the same at every scale.</summary>
+        internal static PixelPoint MaximizedDragAnchor(PixelPoint cursor, double restoredWidth, double scaling) =>
+            new(cursor.X - (int)Math.Round(restoredWidth * scaling / 2), cursor.Y - (int)Math.Round(15 * scaling));
 
         private void BtnMinimize_Click(object? sender, RoutedEventArgs e)
         {

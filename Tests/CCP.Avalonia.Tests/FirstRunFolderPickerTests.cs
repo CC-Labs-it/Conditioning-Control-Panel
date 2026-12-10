@@ -21,14 +21,69 @@ using Xunit;
 namespace CCP.Avalonia.Tests;
 
 /// <summary>
-/// First-run wizard "Choose a content folder": the picker opens on the click itself, owned by the
-/// wizard (not deferred until the wizard closes, which a user read as "does nothing"), and the
-/// folder it returns is applied like the shell's picker and shown on the button.
+/// First-run wizard "Choose a content folder", as WPF 7.4.5 (FirstRunWizard.xaml.cs:617-619,
+/// 1198-1206, 511-520): the click queues the picker, the button says "The folder picker opens
+/// right after this" and stays disabled (a language switch keeps saying it), and the shell's picker
+/// opens once the wizard has closed; the folder it returns is applied like the shell's picker.
 /// </summary>
 public sealed class FirstRunFolderPickerTests
 {
+    private const string ProofDir = "C:/Projects/ccp-p9-proof/j7";
+
     [Fact]
-    public Task WelcomeButtonOpensThePickerOnTheWizardAndAppliesTheFolder() => AvaloniaTestDispatcher.RunAsync(async () =>
+    public Task WelcomeButtonQueuesThePickerUntilTheWizardCloses() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureAvalonia();
+        ConditioningControlPanel.Localization.LocalizationManager.Instance.SetLanguage("en");
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+
+        var provider = DispatchProxy.Create<IStorageProvider, PickerProxy>();
+        var picker = (PickerProxy)(object)provider;
+        var factory = new Factory(provider);
+        FirstRunWizard? wizard = null;
+        try
+        {
+            using var scope = BindStorageProvider(factory);
+            wizard = new FirstRunWizard { Width = 1100 };
+            wizard.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var button = wizard.FindControl<Button>("BtnPickFolder")!;
+            var text = wizard.FindControl<TextBlock>("TxtPickFolder")!;
+            Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("fr8_welcome_pick_folder"), text.Text);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+
+            // Nothing opens over the wizard: the request is queued and the button says so.
+            Assert.Equal(0, picker.Calls);
+            Assert.True(wizard.PickAssetsFolderRequested);
+            Assert.False(button.IsEnabled);
+            var queued = ConditioningControlPanel.Localization.Loc.Get("fr8_welcome_pick_folder_queued");
+            Assert.Equal("The folder picker opens right after this", queued);
+            Assert.Equal(queued, text.Text);
+
+            // A language repaint keeps the confirmation.
+            typeof(FirstRunWizard).GetMethod("ApplyStaticText", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(wizard, null);
+            Assert.Equal(queued, text.Text);
+
+            if (Directory.Exists("C:/Projects"))
+            {
+                Directory.CreateDirectory(ProofDir);
+                using var frame = wizard.CaptureRenderedFrame();
+                frame?.Save(Path.Combine(ProofDir, "FirstRunWizard-folder-queued.png"));
+            }
+        }
+        finally
+        {
+            wizard?.Close();
+            CoreSettings.ServiceProvider = null;
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task TheQueuedPickerOpensOnTheShellAfterTheWizard() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         EnsureAvalonia();
         var settingsPath = Path.Combine(CorePaths.UserData, "settings.json");
@@ -36,41 +91,46 @@ public sealed class FirstRunFolderPickerTests
         Directory.CreateDirectory(chosen);
         var service = new SettingsService();
         CoreSettings.ServiceProvider = () => service;
+        CoreSettings.Current.Welcomed = true;
+        CoreSettings.Current.HasAcceptedAgeVerification = true;
+        CoreSettings.Current.FirstRunAssetsPromptShown = true;
 
         var provider = DispatchProxy.Create<IStorageProvider, PickerProxy>();
         var picker = (PickerProxy)(object)provider;
         picker.Result = NewFolder(new Uri(chosen));
         var factory = new Factory(provider);
-        FirstRunWizard? wizard = null;
+        MainShellWindow? shell = null;
         try
         {
             using var scope = BindStorageProvider(factory);
-            wizard = new FirstRunWizard();
-            wizard.Show();
+            shell = new MainShellWindow();
+            shell.Show();
             Dispatcher.UIThread.RunJobs();
 
-            var button = wizard.FindControl<Button>("BtnPickFolder")!;
-            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            // Not asked: the tail opens no picker.
+            await FirstRunWizard.AfterAccepted(shell, pickFolder: false);
+            Assert.Equal(0, picker.Calls);
 
-            // Synchronously, before anything closes: the picker has been asked, on the wizard.
+            var tail = FirstRunWizard.AfterAccepted(shell, pickFolder: true);
             Assert.Equal(1, picker.Calls);
             Assert.Equal("Select a folder for your custom assets (images and videos)", picker.Title);
-            Assert.Same(wizard, factory.Owner);
+            Assert.Same(shell, factory.Owner);
 
             // The shell's follow-ups: settings written, images/ and videos/ made, then the
-            // "folder set" dialog owned by the wizard. Dismiss it and the button shows the folder.
-            await WaitFor(() => wizard.OwnedWindows.Count > 0);
+            // "folder set" dialog owned by the shell.
+            await WaitFor(() => shell.OwnedWindows.Count > 0);
             Assert.Equal(chosen, CoreSettings.Current.CustomAssetsPath);
             Assert.True(Directory.Exists(Path.Combine(chosen, "images")));
             Assert.True(Directory.Exists(Path.Combine(chosen, "videos")));
-            wizard.OwnedWindows[0].Close();
-            await WaitFor(() => button.IsEnabled);
-            Assert.Equal(chosen, wizard.FindControl<TextBlock>("TxtPickFolder")!.Text);
+            foreach (var w in shell.OwnedWindows.ToList()) w.Close();
+            await WaitFor(() => tail.IsCompleted);
             await WaitFor(() => ReadShared(settingsPath).Contains(Path.GetFileName(chosen)));
         }
         finally
         {
-            wizard?.Close();
+            shell?.Close();
+            Dispatcher.UIThread.RunJobs();
+            ConditioningControlPanel.Avalonia.Platform.StartupLadder.ResetForTests();
             service.SaveImmediate(); CoreSettings.ServiceProvider = null;
         }
     });

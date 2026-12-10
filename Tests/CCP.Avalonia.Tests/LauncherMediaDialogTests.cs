@@ -172,6 +172,10 @@ public sealed class LauncherMediaDialogTests
         Assert.Equal(0.92, done.Opacity);
         Assert.Equal(global::Avalonia.Media.Colors.Transparent, ((global::Avalonia.Media.ISolidColorBrush)Part(link).Background!).Color);
         Assert.Equal(global::Avalonia.Media.TextDecorations.Underline, ((TextBlock)link.Content!).TextDecorations);
+        // audit-c38 item 16, WPF LauncherMediaDialog.xaml:162-165: under the pointer the link brightens to TextLightBrush.
+        Application.Current!.TryFindResource("TextLightBrush", Application.Current.ActualThemeVariant, out var light);
+        Assert.Equal(((global::Avalonia.Media.ISolidColorBrush)light!).Color,
+            ((global::Avalonia.Media.ISolidColorBrush)((TextBlock)link.Content!).Foreground!).Color);
         // WPF MediaChip: the live chip wears the cyan wash and rim, not the theme's accent fill.
         Assert.Equal(global::Avalonia.Media.Color.FromArgb(0x33, 0x5E, 0xC8, 0xF2),
             ((global::Avalonia.Media.ISolidColorBrush)Part(Chip(d, "local")).Background!).Color);

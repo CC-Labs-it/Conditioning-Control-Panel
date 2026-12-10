@@ -21,7 +21,9 @@ public partial class EmiDeskWindow
     // and the pose returns to idle when the frames end or are cut.
     private void StartPatFeedback(IReadOnlyList<EmiPatFrame> frames, string pose, string? move = null)
     {
+        if (PropUp) HideProp();
         StopPatFeedback(restorePose: false);
+        StopIdleBeats();   // WPF PlayChain: a chain stops the idle beats for its run
         SetPose(pose);
         if (move != null) RunBodyMove(move);
         _patFeedback = frames;
@@ -39,7 +41,13 @@ public partial class EmiDeskWindow
     {
         if (_patFeedback is null) return;
         var face = EmiPatFeedback.FaceAt(_patFeedback, (PatClock.GetUtcNow() - _patFeedbackFrom).TotalMilliseconds);
-        if (face is null) StopPatFeedback();
+        if (face is null)
+        {
+            // WPF BuildHooks Done (xaml.cs:1036-1046): a pat that ran out settles to rest and restarts the beats;
+            // a cut one (CancelChain, PlayChain) does not.
+            StopPatFeedback();
+            RestartIdleBeats();
+        }
         else if (face != _patFaceDrawn) { _patFaceDrawn = face; DrawFace(face); }   // P07
     }
 

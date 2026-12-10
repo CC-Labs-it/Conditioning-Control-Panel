@@ -141,18 +141,24 @@ internal sealed class LeashTaskHost : ILeashTaskHost, IDisposable
                 Serilog.Log.Information("Leash lock card: no phrases enabled");
                 return false;
             }
-            LockCardWindow.ShowNext(isTest: false, strict: false);
+            // WPF AppLeashTaskHost -> LockCardService.ShowLockCard: through the shared interaction queue.
+            LockCardWindow.RequestCard(() => LockCardWindow.ShowNext(isTest: false, strict: false));
             return true;
         }
         catch (Exception ex) { Serilog.Log.Warning("Leash lock card failed: {E}", ex.Message); return false; }
     }
     // ---- sessions ----
     public bool SessionRunning => App.Sessions?.IsRunning == true;
-    /// <summary>WPF StartSessionFromRemote with BuildSession: false when the player is already in a session.</summary>
+    /// <summary>WPF AppLeashTaskHost.StartSession (:118-128) goes through mw.StartSessionFromRemote: the engine starts
+    /// as a system path (no post-panic quiet ends, no Dares hold lifts), the pink filter and spiral it raised drop for
+    /// the session to own, and the run is marked controller-owned (RemoteControl.cs:1328). False when the player is
+    /// already in a session.</summary>
     public bool StartSession(PunishKind kind, int minutes)
     {
-        if (App.Sessions is not { IsRunning: false } || MainShellWindow.Current is not { } shell) return false;
-        try { shell.StartSession(BuildSession(kind, minutes)); return true; }
+        if (App.Sessions is not { IsRunning: false } || Shell() is not { } shell) return false;
+        // The start may wait on the Linux portal: a session the player started meanwhile is never stopped for it
+        // (WPF checks and starts in one step, so its refusal above is the whole rule).
+        try { shell.StartSession(BuildSession(kind, minutes), remote: true, stillCurrent: () => App.Sessions?.IsRunning != true); return true; }
         catch (Exception ex) { Serilog.Log.Warning("Leash session failed: {E}", ex.Message); return false; }
     }
     /// <summary>WPF MainWindow.StopLeashSession: only the leash's own session (ids leash_*).</summary>

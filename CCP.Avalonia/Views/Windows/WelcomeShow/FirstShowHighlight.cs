@@ -16,7 +16,9 @@ internal sealed class FirstShowHighlight : Control
     internal Rect Viewport { get; set; }
     internal double Waiting { get; set; }
     internal double Time { get; set; }
-    internal Func<MotionLevel> Motion = () => CoreSettings.Current?.MotionLevel ?? MotionLevel.Full;
+    /// <summary>WPF FirstShowHighlight reads MotionFx.Level: the setting capped to Reduced by Gentle Visuals and the
+    /// OS animations switch, never the raw setting.</summary>
+    internal Func<MotionLevel> Motion = () => global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.Level;
     internal FirstShowHighlight() { IsHitTestVisible = false; }
 
     public override void Render(DrawingContext dc)

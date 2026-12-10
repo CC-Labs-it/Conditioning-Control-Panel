@@ -42,10 +42,12 @@ public sealed class AudioSettingsTests
             s.AudioOutputDeviceId = "stale-id"; s.AudioOutputDeviceName = "usb headset";   // WPF falls back to the name
             s.Haptics.AudioSync.Enabled = true; s.Haptics.AudioSync.ManualLatencyOffsetMs = -40;
             var (oldEnumerate, oldShow, oldPlay) = (AudioSettingsBinder.Enumerate, AudioSettingsBinder.ShowDiagnostics, CoreAudio.PlayOneShotProvider);
+            var oldWindowsText = AudioSettingsBinder.DiagnosticsIsWindows;
+            AudioSettingsBinder.DiagnosticsIsWindows = false;   // the Linux text (the Windows half: DiagnosticsReadAsWpfsOnWindows)
             AudioSettingsBinder.Enumerate = () => new[] { Default, Headset };
             string? shown = null;
             var dialog = new TaskCompletionSource();
-            AudioSettingsBinder.ShowDiagnostics = (_, text) => { shown = text; dialog.TrySetResult(); return Task.CompletedTask; };
+            AudioSettingsBinder.ShowDiagnostics = (_, text, _) => { shown = text; dialog.TrySetResult(); return Task.CompletedTask; };
             var played = new List<(string Path, float Volume)>();
             CoreAudio.PlayOneShotProvider = (p, v, _, _, done) => { played.Add((p, v)); done?.Invoke(); };
 
@@ -65,13 +67,13 @@ public sealed class AudioSettingsTests
                 // The ↻ button re-enumerates for every surface (the list may be cached from startup).
                 Click(H<Button>("HomeBtnAudioOutputRefresh"));
                 Assert.Equal(37, A<Slider>("SliderMaster").Value);
-                Assert.Equal("37%", A<TextBlock>("TxtMaster").Text);
+                Assert.Equal("37%", A<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtMaster").Text);
                 Assert.Equal("22%", H<TextBlock>("HomeTxtVideoVolume").Text);
-                Assert.Equal("61%", A<TextBlock>("TxtDuck").Text);
+                Assert.Equal("61%", A<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtDuck").Text);
                 Assert.Same(Headset, A<ComboBox>("CmbAudioOutputDevice").SelectedItem);
                 Assert.Same(Headset, H<ComboBox>("HomeCmbAudioOutputDevice").SelectedItem);
                 Assert.True(A<Border>("AudioSyncLatencyPanel").IsVisible);
-                Assert.Equal("-40ms", A<TextBlock>("TxtAudioSyncLatency").Text);
+                Assert.Equal("-40ms", A<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtAudioSyncLatency").Text);
                 Assert.Equal("stale-id", s.AudioOutputDeviceId);   // painting writes nothing
 
                 // Settings slider -> settings + the dashboard copy.
@@ -86,8 +88,8 @@ public sealed class AudioSettingsTests
                 H<CheckBox>("HomeChkAudioDuck").IsChecked = false;
                 H<CheckBox>("HomeChkExcludeBambiCloudDucking").IsChecked = false;
                 Assert.Equal((80, 45, false, false), (s.VideoVolume, s.DuckingLevel, s.AudioDuckingEnabled, s.ExcludeBambiCloudFromDucking));
-                Assert.Equal("80%", A<TextBlock>("TxtVideoVolume").Text);
-                Assert.Equal("45%", A<TextBlock>("TxtDuck").Text);
+                Assert.Equal("80%", A<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtVideoVolume").Text);
+                Assert.Equal("45%", A<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtDuck").Text);
                 Assert.False(A<CheckBox>("ChkAudioDuck").IsChecked);
                 Assert.False(A<CheckBox>("ChkExcludeBambiCloudDucking").IsChecked);
 
@@ -99,7 +101,7 @@ public sealed class AudioSettingsTests
 
                 A<Slider>("SliderAudioSyncLatency").Value = 120;
                 Assert.Equal(120, s.Haptics.AudioSync.ManualLatencyOffsetMs);
-                Assert.Equal("+120ms", A<TextBlock>("TxtAudioSyncLatency").Text);
+                Assert.Equal("+120ms", A<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtAudioSyncLatency").Text);
 
                 // Test Audio: the WPF diagnostics text in WPF's dialog title, built off the UI thread.
                 Click(H<Button>("HomeBtnTestAudio"));
@@ -123,8 +125,47 @@ public sealed class AudioSettingsTests
                 shell.Close();
                 CoreSettings.ServiceProvider = null;
                 (AudioSettingsBinder.Enumerate, AudioSettingsBinder.ShowDiagnostics, CoreAudio.PlayOneShotProvider) = (oldEnumerate, oldShow, oldPlay);
+                AudioSettingsBinder.DiagnosticsIsWindows = oldWindowsText;
             }
         });
+    }
+
+    /// <summary>Audit c22 #13: on Windows the Test Audio text reads as WPF AudioService.TestAudioPlayback
+    /// (:592, :626-627): the waveOut device number the chosen output maps to (-1 = default, WPF :312-315)
+    /// and "check Windows volume mixer."; the matching is WPF's ResolvePreferredWaveOutDeviceNumber (:350-376).</summary>
+    [Fact]
+    public void DiagnosticsReadAsWpfsOnWindows()
+    {
+        var products = new[] { "Speakers (Realtek(R) Audio)", "Headset Earphone (HyperX Virtu", "" };
+        Assert.Equal(-1, AudioSettingsBinder.WaveOutDeviceNumber("", "Speakers (Realtek(R) Audio)", products));   // no choice: default
+        Assert.Equal(1, AudioSettingsBinder.WaveOutDeviceNumber("{0.0.0.00000000}.{guid}", "Headset Earphone (HyperX Virtual Surround Sound)", products));
+        Assert.Equal(-1, AudioSettingsBinder.WaveOutDeviceNumber("{id}", "Nothing Like It", products));
+
+        var s = CoreSettings.Current;
+        var saved = (s.AudioOutputDeviceId, s.AudioOutputDeviceName, AudioSettingsBinder.DiagnosticsIsWindows, AudioSettingsBinder.WaveOutProducts, CoreAudio.PlayOneShotProvider);
+        try
+        {
+            (s.AudioOutputDeviceId, s.AudioOutputDeviceName) = ("{id}", "Headset Earphone (HyperX Virtual Surround Sound)");
+            AudioSettingsBinder.WaveOutProducts = () => products;
+            CoreAudio.PlayOneShotProvider = (_, _, _, _, done) => done?.Invoke();
+            AudioSettingsBinder.DiagnosticsIsWindows = true;
+            var text = AudioSettingsBinder.BuildDiagnostics();
+            Assert.Contains("Audio device: OK (device #1)\n", text.Replace("\r\n", "\n"));
+            if (System.IO.Directory.Exists("C:/Projects")) { System.IO.Directory.CreateDirectory("C:/Projects/ccp-p9-proof/y22"); System.IO.File.WriteAllText("C:/Projects/ccp-p9-proof/y22/07-audio-diagnostics-windows.txt", text); }
+            if (text.Contains("Playing: "))
+            {
+                Assert.Contains("at 50% volume (device #1)", text);
+                Assert.Contains("If you can't hear this, check Windows volume mixer.", text);
+            }
+            AudioSettingsBinder.DiagnosticsIsWindows = false;
+            text = AudioSettingsBinder.BuildDiagnostics();
+            Assert.Contains("Audio device: OK (Headset Earphone (HyperX Virtual Surround Sound))", text);
+            Assert.DoesNotContain("device #", text);
+        }
+        finally
+        {
+            (s.AudioOutputDeviceId, s.AudioOutputDeviceName, AudioSettingsBinder.DiagnosticsIsWindows, AudioSettingsBinder.WaveOutProducts, CoreAudio.PlayOneShotProvider) = saved;
+        }
     }
 
     [Fact]

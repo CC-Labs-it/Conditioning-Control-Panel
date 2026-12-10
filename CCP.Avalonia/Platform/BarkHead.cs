@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
@@ -129,11 +130,86 @@ internal static class BarkHead
             (_, _) => e.Raise("TutorialCompleted"));
         Wire<Action>(h => Views.Overlays.BubbleOverlay.Popped += h, h => Views.Overlays.BubbleOverlay.Popped -= h, () => e.Raise("BubblePopped"));
         Wire<Action>(h => Views.Overlays.BubbleOverlay.Missed += h, h => Views.Overlays.BubbleOverlay.Missed -= h, () => e.Raise("BubbleMissed"));
+        // WPF BarkService.cs:681-682 and :686-688: the Focus Gaze switch and the blink trainer. Neither has a
+        // shipped rule; both reach EMI through the bridge mirror at the top of Raise. The trainer raises on
+        // a refused start too here, which WPF never does, so only a real flip is passed on.
+        var gaze = GazeFocus.Instance;
+        Wire<Action<bool>>(h => gaze.ActiveChanged += h, h => gaze.ActiveChanged -= h,
+            active => e.Raise("GazeActiveChanged", c => c.Set("active", active)));
+        _blinkRunning = Views.Overlays.BlinkTrainerSession.IsRunning;
+        Wire<Action>(h => Views.Overlays.BlinkTrainerSession.StateChanged += h, h => Views.Overlays.BlinkTrainerSession.StateChanged -= h, () =>
+        {
+            var running = Views.Overlays.BlinkTrainerSession.IsRunning;
+            if (running == _blinkRunning) return;
+            _blinkRunning = running;
+            e.Raise("BlinkTrainerStateChanged", c => c.Set("running", running));
+        });
+        // WPF BarkService.cs:752-754: interval and TriggerOnce playback, never the loop.
+        Wire<Action>(h => MindWipePlayer.Triggered += h, h => MindWipePlayer.Triggered -= h,
+            () => RaiseUnprompted(e, "MindWipeTriggered"));
+        // WPF BarkService.cs:814-817 (SkillTreeService.PinkRushStarted/Ended). Ended also fires from the
+        // engine stop a panic runs, so it stays quiet while the panic quiet lasts.
+        Wire<Action>(h => Views.Windows.PinkRushHost.Started += h, h => Views.Windows.PinkRushHost.Started -= h,
+            () => RaiseUnprompted(e, "PinkRushStarted"));
+        Wire<Action>(h => Views.Windows.PinkRushHost.Ended += h, h => Views.Windows.PinkRushHost.Ended -= h,
+            () => RaiseUnprompted(e, "PinkRushEnded"));
+        // WPF BarkService.cs:842-875: quiz_done is written for a run that went well, and never over the
+        // intake's or the Arcademy's own ceremony.
+        Wire<EventHandler<QuizCompletedEventArgs>>(h => QuizService.QuizCompleted += h, h => QuizService.QuizCompleted -= h, (_, q) =>
+        {
+            if (!q.Perfect && !q.Passed) return;
+            if (Views.Windows.IntakeHostWindow.IsAnyOpen()) return;
+            if (Views.Games.GameWindow.IsArcademyOpen()) return;
+            e.Raise("QuizCompleted", c => c.Set("passed", q.Passed).Set("perfect", q.Perfect));
+        });
+        // WPF BarkService.cs:917-919: the activity tracker's idle flip (180 s without input), through Core's IdleSignal.
+        Wire<EventHandler<bool>>(h => IdleSignal.IdleStateChanged += h, h => IdleSignal.IdleStateChanged -= h,
+            (_, idle) => RaiseUnprompted(e, "IdleStateChanged", c => c.Set("idle", idle)));
+        // WPF BarkService.cs:920-922.
+        Wire<Action<UpdateInfo>>(h => AppUpdater.UpdateAvailable += h, h => AppUpdater.UpdateAvailable -= h,
+            _ => RaiseUnprompted(e, "UpdateAvailable"));
+        // WPF BarkService.cs:923-935: App.Patreon only (never SubscribeStar); an invite week is a trial, not a tier.
+        if (AccountSeed.Patreon is { } patreon)
+        {
+            var lastTier = patreon.CurrentTier;   // WPF Start :206
+            Wire<EventHandler<PatreonTier>>(h => patreon.TierChanged += h, h => patreon.TierChanged -= h, (_, tier) =>
+            {
+                if (ProviderSubscription.IsInviteWeekOnly(patreon, AccountSeed.SubscribeStar, CoreSettings.Current)) return;
+                if (tier == PatreonTier.None && lastTier == PatreonTier.None) return;
+                bool up = tier > lastTier;
+                lastTier = tier;
+                e.Raise("PatreonTierChanged", c => c.Set("tier", tier.ToString()).Set("tier_up", up));
+            });
+        }
+        // WPF BarkService.cs:936-938.
+        if (AccountSeed.Discord is { } discord)
+            Wire<EventHandler<bool>>(h => discord.AuthenticationChanged += h, h => discord.AuthenticationChanged -= h,
+                (_, ok) => e.Raise("DiscordAuthChanged", c => c.Set("authenticated", ok)));
+        // WPF BarkService.cs:943-948.
+        Wire<EventHandler>(h => ConditioningControlPanel.Services.AIService.LocalAiService.PersistentMemoryRecalled += h,
+            h => ConditioningControlPanel.Services.AIService.LocalAiService.PersistentMemoryRecalled -= h,
+            (_, _) => e.Raise("PersistentMemoryRecalled"));
+        // WPF BarkService.AttachTray (:1059-1071): the tray's Wake item.
+        Wire<Action>(h => Views.Windows.MainShellWindow.TrayWakeRequested += h, h => Views.Windows.MainShellWindow.TrayWakeRequested -= h,
+            () => e.Raise("WakeBambiRequested"));
+        // WPF BarkService.Start :214: the Descent's four block-driven barks.
+        DescentBarkWatcher.Speak = (trigger, fill) => RaiseUnprompted(e, trigger, fill);
+        DescentBarkWatcher.Attach(App.Descent);
+        _unsubscribe.Add(() => { DescentBarkWatcher.Detach(); DescentBarkWatcher.Speak = null; });
         // WPF AttachSessionEngine (BarkService.cs:956-1003, MainWindow.Presets.cs:1627). Stopped fuses WPF's
         // SessionStopped and SessionCompleted, which WPF raises in that order (SessionEngine.cs:395, :438).
         if (App.Sessions is { } run)
         {
-            Wire<Action>(h => run.Started += h, h => run.Started -= h, () => { _phaseName = ""; e.Raise("SessionStarted"); });
+            Wire<Action>(h => run.Started += h, h => run.Started -= h, () =>
+            {
+                // WPF :964-970: the setup screen is gone, the session-scoped counters reset, and the main
+                // window's focus is watched for SessionRefocused (WPF attaches it with the engine, :1011).
+                StopSetupReady();
+                AttachMainWindowFocus(e);
+                e.ResetSessionScoped();
+                _phaseName = "";
+                e.Raise("SessionStarted");
+            });
             Wire<Action<Session, bool>>(h => run.Stopped += h, h => run.Stopped -= h, (_, completed) =>
             {
                 e.Raise("SessionStopped");
@@ -150,6 +226,160 @@ internal static class BarkHead
             Wire<Action<TimeSpan>>(h => run.Resumed += h, h => run.Resumed -= h,
                 gap => e.Raise("SessionResumed", c => c.Set("pause_n", (double)run.PauseCount).Set("paused_sec", gap.TotalSeconds)));
         }
+    }
+
+    private static bool _blinkRunning;
+
+    internal static bool AllSkillsUnlocked()
+    {
+        var total = SkillDefinition.All?.Count ?? 0;
+        var owned = CoreSettings.Current.UnlockedSkills ?? new List<string>();
+        return total > 0 && SkillDefinition.All!.Count(skill => owned.Contains(skill.Id)) >= total;
+    }
+
+    /// <summary>
+    /// A bark nobody asked for this moment (a timer, a poll, the input tracker, or the stop pass of a panic
+    /// itself) stays silent while the panic quiet lasts (PanicAftermath, five minutes or the user's Start).
+    /// WPF has no such gate: there the Panic bark's 6 s safety hold is the only cover. Stricter on purpose.
+    /// </summary>
+    internal static bool RaiseUnprompted(BarkEngine e, string trigger, Action<ConditioningControlPanel.Services.Bark.BarkContext>? fill = null)
+    {
+        if (ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced()) return false;
+        return e.Raise(trigger, fill);
+    }
+
+    /// <summary>WPF BarkService.cs:824-832 for this head's lazily built RoadmapService (MainShellWindow.Roadmap).</summary>
+    internal static void AttachRoadmap(RoadmapService roadmap)
+    {
+        roadmap.StepCompleted += (_, _) => Engine?.Raise("RoadmapStepCompleted");
+        roadmap.TrackUnlocked += (_, _) => Engine?.Raise("RoadmapTrackUnlocked");
+        roadmap.BadgeEarned += (_, _) => Engine?.Raise("RoadmapBadgeEarned");
+    }
+
+    // ---- SessionRefocused (WPF AttachMainWindowFocus :1025-1052) ----
+
+    /// <summary>The window whose focus counts; the desktop lifetime's main window (tests supply theirs).</summary>
+    internal static Func<global::Avalonia.Controls.Window?> MainWindowProvider = () =>
+        (global::Avalonia.Application.Current?.ApplicationLifetime as global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow;
+    private static global::Avalonia.Controls.Window? _focusWindow;
+    internal static Func<bool> SessionRunningProbe = () => App.Sessions?.IsRunning == true;   // tests
+    private static bool SessionRunning => SessionRunningProbe();
+
+    internal static void AttachMainWindowFocus(BarkEngine e)
+    {
+        try
+        {
+            if (MainWindowProvider() is not { } window || ReferenceEquals(window, _focusWindow)) return;
+            DetachMainWindowFocus();
+            EventHandler deactivated = (_, _) => OnMainWindowDeactivated(e);
+            EventHandler activated = (_, _) => OnMainWindowActivated(e);
+            window.Deactivated += deactivated;
+            window.Activated += activated;
+            _focusWindow = window;
+            _detachFocus = () => { window.Deactivated -= deactivated; window.Activated -= activated; };
+        }
+        catch (Exception ex) { Serilog.Log.Debug("BarkHead: main window focus wiring skipped: {E}", ex.Message); }
+    }
+
+    private static Action? _detachFocus;
+    private static void DetachMainWindowFocus()
+    {
+        _detachFocus?.Invoke();
+        (_detachFocus, _focusWindow) = (null, null);
+    }
+
+    internal static void OnMainWindowDeactivated(BarkEngine e) { if (SessionRunning) e.RegisterUnfocus(); }
+
+    internal static void OnMainWindowActivated(BarkEngine e)
+    {
+        if (!SessionRunning) return;
+        var away = e.RegisterRefocus();
+        if (away < 0) return;
+        RaiseUnprompted(e, "SessionRefocused", c => c.Set("away_sec", away).Set("refocus_n", (double)e.RefocusCount));
+    }
+
+    // ---- SessionSetupReady (WPF :173-178, ArmSetupReadyDebounce :1235, OnSetupReadyTick :1254, SetupConditionsMet :1286) ----
+
+    internal const int SetupReadyDebounceMinSec = 8, SetupReadyDebounceMaxSec = 12, SetupReadyStallSec = 45;
+    private static global::Avalonia.Threading.DispatcherTimer? _setupReadyTimer;
+    private static bool _setupReadyStallPending;
+    private static BarkEngine? _setupEngine;
+
+    /// <summary>A setup action: (re)start the 8-12 s debounce, never while a session runs. UI thread.</summary>
+    internal static void ArmSetupReady(BarkEngine e)
+    {
+        if (SessionRunning) return;
+        global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (!ReferenceEquals(Engine, e)) return;   // WPF `if (!_started) return`
+            _setupEngine = e;
+            _setupReadyStallPending = false;
+            if (_setupReadyTimer == null)
+            {
+                _setupReadyTimer = new global::Avalonia.Threading.DispatcherTimer();
+                _setupReadyTimer.Tick += (_, _) => { if (_setupEngine is { } owner) OnSetupReadyTick(owner); };
+            }
+            _setupReadyTimer.Stop();
+            _setupReadyTimer.Interval = TimeSpan.FromSeconds(Random.Shared.Next(SetupReadyDebounceMinSec, SetupReadyDebounceMaxSec + 1));
+            _setupReadyTimer.Start();
+        });
+    }
+
+    /// <summary>The interval the next tick waits, for tests; null when nothing is pending.</summary>
+    internal static TimeSpan? SetupReadyPending => _setupReadyTimer is { IsEnabled: true } t ? t.Interval : null;
+
+    internal static void OnSetupReadyTick(BarkEngine e)
+    {
+        _setupReadyTimer?.Stop();
+        try
+        {
+            if (!SetupConditionsMet(e)) { _setupReadyStallPending = false; return; }
+            RaiseUnprompted(e, "SessionSetupReady");
+            // setup_ready_stall needs ~45 s of quiet but the first fire lands at ~10 s: one more raise once the
+            // stall window has passed (each line's session latch keeps it one-shot).
+            if (!_setupReadyStallPending && e.SetupIdleSeconds < SetupReadyStallSec && _setupReadyTimer != null)
+            {
+                _setupReadyStallPending = true;
+                _setupReadyTimer.Interval = TimeSpan.FromSeconds(Math.Max(5, SetupReadyStallSec - e.SetupIdleSeconds + 2));
+                _setupReadyTimer.Start();
+            }
+            else _setupReadyStallPending = false;
+        }
+        catch (Exception ex) { Serilog.Log.Warning(ex, "BarkHead: setup-ready tick failed"); }
+    }
+
+    /// <summary>Engine not running a session, two or more setting changes this app open, flash or mandatory
+    /// videos on, and at least one file in the assets images or videos folder.</summary>
+    internal static bool SetupConditionsMet(BarkEngine e)
+    {
+        var s = CoreSettings.Current;
+        if (SessionRunning || e.SettingsChangedThisSession < 2) return false;
+        if (!(s.FlashEnabled || s.MandatoryVideosEnabled)) return false;
+        return HasAnyMedia();
+    }
+
+    internal static Func<string> AssetsRoot = () => CorePaths.EffectiveAssets;
+
+    private static bool HasAnyMedia()
+    {
+        try
+        {
+            var root = AssetsRoot();
+            if (string.IsNullOrEmpty(root)) return false;
+            foreach (var sub in new[] { "images", "videos" })
+            {
+                var dir = System.IO.Path.Combine(root, sub);
+                if (System.IO.Directory.Exists(dir) && System.IO.Directory.EnumerateFiles(dir).Any()) return true;
+            }
+            return false;
+        }
+        catch { return false; }
+    }
+
+    private static void StopSetupReady()
+    {
+        try { _setupReadyTimer?.Stop(); } catch { }
+        _setupReadyStallPending = false;
     }
 
     // WPF BarkService.cs:1315-1368: one coin flip, with pool fallback when AI is silent.
@@ -189,6 +419,9 @@ internal static class BarkHead
         if (Engine != null) Engine.BarkSpoken -= OnBarkSpoken;
         foreach (var detach in _unsubscribe) detach();
         _unsubscribe.Clear();
+        StopSetupReady();
+        _setupEngine = null;
+        DetachMainWindowFocus();
         App.UserMessageSent -= _onUserMessage;
         if (_mods != null) _mods.ModChanged -= _onModChanged;
         (_onUserMessage, _onModChanged, _mods, Engine) = (null, null, null, null);
@@ -219,6 +452,8 @@ internal static class BarkHead
             // WPF ResolveField :1446: the free collection's 100%, the ceiling the tab shows.
             "achievements_all_unlocked" => App.Achievements is { } a && a.GetTotalCount(false) is var total
                 && total > 0 && a.GetUnlockedCount(false) >= total,
+            // WPF ResolveField :1456-1460 (SkillTreeService.GetUnlockedSkills): every defined skill is owned.
+            "all_skills_unlocked" => AllSkillsUnlocked(),
             // WPF BarkState.cs:26-28, :146-147: zero (or -1) once the session is not running.
             "session_elapsed_sec" => App.Sessions is { IsRunning: true } r ? r.Elapsed.TotalSeconds : 0d,
             "session_phase_index" => App.Sessions is { IsRunning: true } r ? r.CurrentPhaseIndex : -1,
@@ -240,11 +475,16 @@ internal static class BarkHead
         // WPF ChaosLessons.cs:187 -> BarkService.cs:583 NotifyChaosFirstTime (#3505).
         Services.Chaos.ChaosLessons.GiftGivenBark = () => e.Raise("ChaosGiftGiven");
         Services.Chaos.ChaosLessons.FirstTimeBark = id => e.Raise("ChaosFirstTime", c => c.Set("bonus_id", id));
+        // WPF App.xaml.cs:2905 -> BarkService.cs:579 NotifyChaosLessonComplete: a finished Chaos lesson.
+        Services.Chaos.ChaosLessons.LessonBark = id => e.Raise("ChaosLessonComplete", c => c.Set("lesson_id", id));
         CoreBark.ChaosDraftAutopick = () => e.Raise("ChaosDraftAutopick");
         CoreBark.ChaosRankUp = rank => e.Raise("ChaosRankUp", c => c.Set("rank", rank));
         CoreBark.ChaosResultsShown = (score, best, pbDelta, isPb, defused, detonated, bestCombo, difficulty) =>
             e.Raise("ChaosResultsShown", c => c.Set("score", score).Set("best_score", best).Set("pb_delta", pbDelta).Set("is_pb", isPb)
                 .Set("defused", defused).Set("detonated", detonated).Set("best_combo", (double)bestCombo).Set("difficulty", difficulty));
+        // WPF BarkService.cs:438 NotifyLeaderboardViewed, raised by MainWindow.Leaderboard.cs:1017 after a good refresh.
+        CoreBark.LeaderboardViewed = (rank, total) =>
+            e.Raise("LeaderboardViewed", c => c.Set("rank", (double)rank).Set("total", (double)total));
         CoreBark.AllLinesProvider = e.GetAllBarkLines;
         CoreModsHooks.ReloadBarkRules = e.ReloadRules;
         CoreSettingsHooks.SettingChangedSink = name => OnSettingChanged(e, name);
@@ -293,10 +533,13 @@ internal static class BarkHead
 
     private static readonly Dictionary<string, PropertyInfo?> SettingProps = new(StringComparer.Ordinal);
 
-    /// <summary>WPF NotifySettingChanged (:357) + TryGetSettingNumber (:596).</summary>
+    /// <summary>WPF NotifySettingChanged (:357) + TryGetSettingNumber (:596). Any setting, numeric or not, is a
+    /// setup action for the SessionSetupReady debounce.</summary>
     internal static void OnSettingChanged(BarkEngine e, string? name)
     {
         if (string.IsNullOrEmpty(name)) return;
+        e.MarkSettingChanged();
+        ArmSetupReady(e);
         PropertyInfo? pi;
         lock (SettingProps)
             if (!SettingProps.TryGetValue(name!, out pi)) SettingProps[name!] = pi = typeof(AppSettings).GetProperty(name!);

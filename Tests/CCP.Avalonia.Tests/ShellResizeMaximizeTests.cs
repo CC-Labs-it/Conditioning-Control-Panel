@@ -36,14 +36,6 @@ public sealed class ShellResizeMaximizeTests
     [Fact]
     public void InteriorIsNotAnEdge() => Assert.Null(MainShellWindow.EdgeAt(new Point(500, 400), new Size(1000, 800)));
 
-    [Theory]
-    [InlineData(1920, 1080, true)]    // 16:9
-    [InlineData(1680, 1050, true)]    // 16:10
-    [InlineData(1024, 768, false)]    // 4:3
-    [InlineData(1113, 1979, false)]   // the reported portrait maximize
-    public void StretchPolicy(double w, double h, bool fill)
-        => Assert.Equal(fill ? Stretch.Fill : Stretch.Uniform, MainShellWindow.StretchFor(new Size(w, h)));
-
     private static MainShellWindow Open()
     {
         LifecycleTestPump.Setup();
@@ -60,44 +52,75 @@ public sealed class ShellResizeMaximizeTests
                 c.TranslatePoint(new Point(c.Bounds.Width, c.Bounds.Height), w)!.Value);
     }
 
-    [Fact]
-    public async Task LayoutFollowsThePolicyAndEdgesStayAtTheWindowEdge()
+    // WPF MainWindow.xaml:146: <Viewbox Stretch="Fill"> over the 1585x901 DesignCanvas, unnamed, so no code ever
+    // changes it. At every window shape the canvas covers the window exactly, stretched on each axis on its own.
+    [Theory]
+    [InlineData(1600, 910)]    // the design shape
+    [InlineData(1920, 1080)]   // 16:9
+    [InlineData(1680, 1050)]   // 16:10
+    [InlineData(1024, 768)]    // 4:3
+    [InlineData(2560, 1080)]   // 21:9
+    [InlineData(1113, 1979)]   // a portrait maximize
+    [InlineData(1131, 620)]    // the window's floor
+    public async Task CanvasFillsTheWindowAtEveryShapeAsWpf(double width, double height)
     {
         await AvaloniaTestDispatcher.RunAsync(() =>
         {
             var w = Open();
             try
             {
-                var box = w.Named<Viewbox>("ShellViewbox")!;
-
-                // 16:9-ish: WPF's Fill, canvas covers the window.
-                w.Width = 1600; w.Height = 910;
-                w.UpdateLayout();
                 Dispatcher.UIThread.RunJobs();
-                w.UpdateLayout();
+                var box = w.Named<Viewbox>("ShellViewbox")!;
+                // The window's own work-area fit clamps a headless window to its screen, so the shell's root is
+                // laid out at the shape directly: that is the size the Viewbox is handed on a real screen.
+                var root = w.Named<Grid>("RootGrid")!;
+                root.Measure(new Size(width, height));
+                root.Arrange(new Rect(0, 0, width, height));
                 Assert.Equal(Stretch.Fill, box.Stretch);
-                var (tl, br) = CanvasRect(w);
+                Assert.Equal(StretchDirection.Both, box.StretchDirection);
+                var c = w.Named<Grid>("DesignCanvas")!;
+                var tl = c.TranslatePoint(new Point(0, 0), root)!.Value;
+                var br = c.TranslatePoint(new Point(c.Bounds.Width, c.Bounds.Height), root)!.Value;
                 Assert.Equal(0, tl.X, 0); Assert.Equal(0, tl.Y, 0);
-                Assert.Equal(1600, br.X, 0); Assert.Equal(910, br.Y, 0);
+                Assert.Equal(width, br.X, 0); Assert.Equal(height, br.Y, 0);
+                SaveFrame(root, width, height, $"ShellScale-{width}x{height}");
+            }
+            finally { w.Close(); Dispatcher.UIThread.RunJobs(); }
+            return Task.CompletedTask;
+        });
+    }
 
-                // Portrait: Uniform, true aspect, full width, top-aligned, band below.
+    private static void SaveFrame(Visual root, double width, double height, string name)
+    {
+        var dir = System.Environment.GetEnvironmentVariable("CCP_Q5_PROOF_DIR");
+        if (string.IsNullOrEmpty(dir)) return;
+        System.IO.Directory.CreateDirectory(dir);
+        // Half size keeps the still small; the shape is what is being looked at.
+        using var rtb = new global::Avalonia.Media.Imaging.RenderTargetBitmap(
+            new PixelSize((int)(width / 2), (int)(height / 2)), new Vector(48, 48));
+        rtb.Render(root);
+        rtb.Save(System.IO.Path.Combine(dir, name + ".png"));
+    }
+
+    [Fact]
+    public async Task EdgesStayAtTheWindowEdge()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            var w = Open();
+            try
+            {
                 w.Width = 1113; w.Height = 1979;
                 w.UpdateLayout();
                 Dispatcher.UIThread.RunJobs();
                 w.UpdateLayout();
-                Assert.Equal(Stretch.Uniform, box.Stretch);
-                (tl, br) = CanvasRect(w);
-                Assert.Equal((br.X - tl.X) / 1585, (br.Y - tl.Y) / 901, 3);
-                Assert.Equal(0, tl.X, 0); Assert.Equal(1113, br.X, 0);
-                Assert.Equal(0, tl.Y, 0);
-                Assert.True(br.Y < 1000, "no band under a Uniform portrait canvas");
+                var (_, br) = CanvasRect(w);
 
-                // The edge bands sit on the WINDOW edge, not the canvas edge: the bottom edge is in the band.
+                // The edge bands sit on the WINDOW edge, which is also the canvas edge under Fill.
                 w.MouseDown(new Point(500, 1977), MouseButton.Left);
                 w.MouseUp(new Point(500, 1977), MouseButton.Left);
                 Assert.Equal(WindowEdge.South, w.LastResizeEdge);
-                w.MouseDown(new Point(500, br.Y - 1), MouseButton.Left);   // the canvas's bottom is NOT an edge
-                w.MouseUp(new Point(500, br.Y - 1), MouseButton.Left);
+                Assert.Equal(1979, br.Y, 0);
                 w.MouseDown(new Point(1111, 1500), MouseButton.Left);
                 w.MouseUp(new Point(1111, 1500), MouseButton.Left);
                 Assert.Equal(WindowEdge.East, w.LastResizeEdge);

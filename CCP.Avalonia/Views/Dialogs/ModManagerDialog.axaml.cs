@@ -602,8 +602,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             if (file == null) return null;
             try
             {
-                using var stream = AssetLoader.Open(new Uri($"avares://CCP.Avalonia/Resources/features/{file}"));
-                return Bitmap.DecodeToWidth(stream, 400);
+                using var stream = Helpers.ShippedAsset.TryOpen($"features/{file}");
+                return stream == null ? null : Bitmap.DecodeToWidth(stream, 400);
             }
             catch
             {
@@ -735,10 +735,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             if (_selectedMod == null) return;
             if (_selectedMod.IsBuiltIn || App.Mods == null) return;
 
-            var confirmed = await MessageDialog.ConfirmAsync(
+            var confirmed = await MessageDialog.AskConsentAsync(   // WPF :744-748, YesNo + Warning; No is the default here
                 this,
                 Loc.Get("title_confirm_uninstall"),
-                Loc.GetF("msg_confirm_uninstall_mod", _selectedMod.Name));
+                Loc.GetF("msg_confirm_uninstall_mod", _selectedMod.Name),
+                MessageIcon.Warning);
 
             if (!confirmed) return;
 
@@ -780,12 +781,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 if (result.Success)
                 {
                     RefreshModList();
-                    await MessageDialog.ShowAsync(this, Loc.Get("title_success"), Loc.Get("msg_mod_installed_successfully"));
+                    await MessageDialog.ShowAsync(this, Loc.Get("title_success"), Loc.Get("msg_mod_installed_successfully"), MessageIcon.Information);
                 }
                 else
                 {
                     await MessageDialog.ShowAsync(this, Loc.Get("title_install_failed"),
-                        result.ErrorMessage ?? Loc.Get("msg_failed_to_install_mod"));
+                        result.ErrorMessage ?? Loc.Get("msg_failed_to_install_mod"), MessageIcon.Warning);
                 }
             }
             finally
@@ -818,11 +819,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             try
             {
                 await App.Mods.ExportCurrentAsModAsync(path, active.Name + " Export", active.Manifest.Author);
-                await MessageDialog.ShowAsync(this, Loc.Get("title_export_complete"), Loc.GetF("msg_mod_exported_to", path));
+                await MessageDialog.ShowAsync(this, Loc.Get("title_export_complete"), Loc.GetF("msg_mod_exported_to", path), MessageIcon.Information);
             }
             catch (Exception ex)
             {
-                await MessageDialog.ShowAsync(this, Loc.Get("title_export_error"), Loc.GetF("msg_export_failed", ex.Message));
+                await MessageDialog.ShowAsync(this, Loc.Get("title_export_error"), Loc.GetF("msg_export_failed", ex.Message), MessageIcon.Warning);
             }
             finally
             {
@@ -836,10 +837,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         /// Avalonia's ShowDialog is async and throws on an owner that is not on screen, so the
         /// visibility guard is the twin of WPF's implicit "Owner is showing".
         ///
-        /// <para>That window still carries its own stubs (several panel partials, audio preview,
-        /// art framing) and says so in its own notes. Opening it is still the right call: every
-        /// section it cannot edit is visibly absent rather than misreported, and its save path
-        /// writes a real mod.json.</para>
+        /// <para>Every WPF panel partial of that window has its twin here (Advanced, Barks, Draft,
+        /// Emotes with Core EmoteSetValidation, EventAudio with its audio preview, Mantras,
+        /// Personalities, Pools, Portraits, TextList, UiArt, and ArtFraming with its editor), and its
+        /// save path writes a real mod.json.</para>
         /// </summary>
         private async void BtnCreate_Click()
         {

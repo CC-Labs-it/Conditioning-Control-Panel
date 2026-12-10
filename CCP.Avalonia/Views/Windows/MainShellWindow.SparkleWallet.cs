@@ -17,12 +17,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     public partial class MainShellWindow : Games.ICounterSheetDoor
     {
         // WPF MountCounterSheet: the counter sheet slides down under the header bar the wallet sits in (the wallet's
-        // Grid inside the row-1 header Border), laid on the root grid outside the Viewbox. Mounted on the first press.
+        // Grid inside the row-1 header Border), laid on the root grid outside the Viewbox. Mounted with the wallet (WPF
+        // InitializeSparkleWallet -> MountCounterSheet), so its page warms 1.2 s after the panel shows.
         private CounterSheetView? _counterSheet;
 
         CounterSheetView? Games.ICounterSheetDoor.CounterSheet =>
             _counterSheet ??= HeaderWallet?.Parent?.Parent is Control bar && Named<Grid>("RootGrid") is { } root
-                ? CounterSheetView.Mount(this, root, bar, ConditioningControlPanel.Services.PrizeCounter.CounterSheetRules.FromWallet, () => HeaderWallet)
+                ? CounterSheetView.Mount(this, root, bar, ConditioningControlPanel.Services.PrizeCounter.CounterSheetRules.FromWallet, () => HeaderWallet, zIndex: 9990)   // WPF MainWindow.SparkleWallet.cs:21
                 : null;
 
         private AppSettings? _sparkleWalletSettings;
@@ -34,6 +35,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (HeaderWallet is not { } wallet) return;
             _sparkleWalletActive = true;
+            _ = ((Games.ICounterSheetDoor)this).CounterSheet;   // WPF MountCounterSheet
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced += ReplaceSparkleWalletSettings;
             SparklePointRewards.Awarded += OnSparklePointAwarded;
             wallet.VisitRequested += VisitFromSparkleWallet;
@@ -72,15 +74,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal static Func<int> WalletPreviewSp { get; set; } = () => global::ConditioningControlPanel.Services.PrizeCounter.ShopPreviewBackend.Shared.Sp;
 #endif
 
-        /// <summary>WPF MainWindow.SparkleWallet.cs:100 HeaderWalletValue: the real balance, or in the DEBUG shop
-        /// preview the preview's own wallet (never negative, never the real balance).</summary>
-        internal static int WalletDisplayBalance(int real)
+        /// <summary>WPF MainWindow.SparkleWallet.cs:100 HeaderWalletValue (Core <c>SheetHostRules.HeaderWallet</c>): what a header
+        /// wallet shows, the real balance signed in, or in the DEBUG shop preview the preview's own wallet, shown signed in or
+        /// not, marked (never negative, never the real balance).</summary>
+        internal static (bool Show, int Value, bool PreviewMark) HeaderWalletValue(int real)
         {
+            bool preview = false; int previewSp = 0;
 #if DEBUG
-            if (WalletPreviewOn()) return Math.Max(0, WalletPreviewSp());
+            if (WalletPreviewOn()) { preview = true; previewSp = WalletPreviewSp(); }
 #endif
-            return Math.Max(0, real);
+            return global::ConditioningControlPanel.Services.PrizeCounter.SheetHostRules.HeaderWallet(preview, CoreAccount.IsLoggedIn, real, previewSp);
         }
+
+        internal static int WalletDisplayBalance(int real) => HeaderWalletValue(real).Value;
 
         internal void RefreshSparkleWalletBalance()
         {
@@ -96,8 +102,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (!_sparkleWalletActive || !ReferenceEquals(CoreSettings.Current, creditedSettings)) return;
                 // Read the current ledger: another purchase or award may have occurred while queued.
                 RefreshSparkleWalletBalance();
-                // WPF :92: a flight showing (or owed) this credit wins over the "+N" badge.
-                if (IsVisible && WindowState != WindowState.Minimized && !Games.SparkleFlightDirector.Covers(CoreSettings.Current.SkillPoints))
+                // WPF :118: a flight showing (or owed) this credit wins over the "+N" badge; asked by the award's own balance.
+                if (IsVisible && WindowState != WindowState.Minimized && !Games.SparkleFlightDirector.Covers(award.Balance))
                     HeaderWallet?.ShowReward(award.Amount);
             }
             if (Dispatcher.UIThread.CheckAccess()) Present();

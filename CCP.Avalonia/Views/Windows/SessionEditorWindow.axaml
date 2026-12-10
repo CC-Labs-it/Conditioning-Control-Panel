@@ -21,7 +21,7 @@
                                                    popup open and hand-rolled "close when the
                                                    click lands outside its bounds"; that IS light
                                                    dismiss, so the handler goes away.
-       PopupAnimation="Fade"                    -> dropped; Avalonia has no popup animation hint
+       PopupAnimation="Fade"                    -> fx:PopupOpenFx.Animation="Fade" (the 150 ms open fade)
        Click= / MouseLeftButtonDown= / Drag*=   -> wired in the constructor
        Text="{loc:Str …}" dropped on TxtSessionName / TxtDifficulty / TxtXP / TxtDuration /
                                                    TxtDurationValue. Every one of the five is
@@ -43,6 +43,7 @@
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         xmlns:local="clr-namespace:ConditioningControlPanel.Avalonia.Views.Windows"
+        xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
         x:Class="ConditioningControlPanel.Avalonia.Views.Windows.SessionEditorWindow"
         Title="{loc:Str label_session_editor}"
         Height="765" Width="765"
@@ -87,14 +88,13 @@
                                 </ControlTemplate>
                             </Button.Template>
                         </Button>
-                        <Button x:Name="BtnMinimize" Width="24" Height="24" Padding="0"
-                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                        <!-- WPF leaves both title buttons on the stock Aero2 template (SessionEditorWindow.xaml:58-63). -->
+                        <Button x:Name="BtnMinimize" Width="24" Height="24" Theme="{StaticResource Aero2Button}"
                                 Background="Transparent" Foreground="{DynamicResource TextMutedBrush}" FontSize="14"
                                 BorderThickness="0" Cursor="Hand" Margin="4,0,0,0" AutomationProperties.Name="{loc:Str titlebar_minimize_tip}">
                             <fx:IconGlyph Kind="Subtract" Size="12"/>
                         </Button>
-                        <Button x:Name="BtnClose" Width="24" Height="24" Padding="0"
-                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                        <Button x:Name="BtnClose" Width="24" Height="24" Theme="{StaticResource Aero2Button}"
                                 Background="Transparent" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"
                                 BorderThickness="0" Cursor="Hand" AutomationProperties.Name="{loc:Str btn_close}">
                             <fx:IconGlyph Kind="Dismiss" Size="12"/>
@@ -135,23 +135,21 @@
                         </StackPanel>
 
                         <!-- Duration Slider -->
-                        <Grid Grid.Row="1" Margin="20,6,20,6">
+                        <Grid Grid.Row="1" Margin="20,6,20,6" Theme="{StaticResource OptionRow}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto" MinWidth="56"/>
                             </Grid.ColumnDefinitions>
 
-                            <TextBlock Text="{loc:Str setting_duration}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
-                                       VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <rows:RowLabel Text="{loc:Str setting_duration}" Emblem="Long" Margin="0,0,10,0"/>
 
                             <Slider x:Name="SliderDuration" Grid.Column="1"
                                     Minimum="5" Maximum="181" Value="30"
                                     TickFrequency="5" IsSnapToTickEnabled="True"/>
 
-                            <TextBlock x:Name="TxtDurationValue" Grid.Column="2"
-                                       Foreground="#E0E0E0" FontSize="11" FontWeight="SemiBold"
-                                       VerticalAlignment="Center" Margin="10,0,0,0" Width="45"/>
+                            <rows:RowValue x:Name="TxtDurationValue" Grid.Column="2"
+                                           Margin="10,0,0,0"/>
                         </Grid>
 
                         <!-- Timeline -->
@@ -287,9 +285,9 @@
         </Border>
 
         <!-- Popup overlay for settings -->
-        <Popup x:Name="SettingsPopup" Placement="Pointer">
+        <fx:FadePopup x:Name="SettingsPopup" Placement="Pointer" fx:PopupOpenFx.Animation="Fade">
             <local:FeatureSettingsPopup x:Name="FeatureSettings"/>
-        </Popup>
+        </fx:FadePopup>
 
         <!-- Tutorial Overlay -->
         <Border x:Name="TutorialOverlay" IsVisible="False" Background="#E0000000" CornerRadius="12">
@@ -313,7 +311,7 @@
                             <Grid>
                                 <fx:IconLabel Key="label_how_to_use_the_session_editor" TextElement.Foreground="{DynamicResource PinkBrush}" TextElement.FontSize="18" TextElement.FontWeight="Bold"
                                            HorizontalAlignment="Center"/>
-                                <Button x:Name="BtnTutorialClose" AutomationProperties.Name="{loc:Str btn_close}"
+                                <Button x:Name="BtnTutorialClose" Theme="{StaticResource Aero2Button}" AutomationProperties.Name="{loc:Str btn_close}"
                                         HorizontalAlignment="Right" VerticalAlignment="Top"
                                         Background="Transparent" Foreground="{DynamicResource TextMutedBrush}" FontSize="14"
                                         BorderThickness="0" Cursor="Hand" Margin="0,-5,-5,0">

@@ -44,7 +44,7 @@ public sealed class ScrawlOverlayTests
         var provider = CoreSettings.ServiceProvider;
         var service = new SettingsService();
         var saved = (BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests, BouncingTextOverlay.ScrawlOn,
-            BouncingTextOverlay.ClickOverOwnWindow, BouncingTextOverlay.RaiseAll, BouncingTextOverlay.CornerHit,
+            BouncingTextOverlay.ProbeClickTarget, BouncingTextOverlay.RaiseAll, BouncingTextOverlay.CornerHit,
             CoreEntitlement.HasPremiumProvider, SuperAccess.TryingProvider, ScreenList.QueryOverride);
         var all = Environment.GetEnvironmentVariable("CCP_SUPER_ALL");
         var host = new Window();
@@ -63,7 +63,7 @@ public sealed class ScrawlOverlayTests
             BouncingTextOverlay.SkipPlatformChecksForTests = true;
             BouncingTextOverlay.ManualFramesForTests = true;
             BouncingTextOverlay.ScrawlOn = () => SuperAccess.IsOn(SuperEffect.Scrawl);   // the shipped switch
-            BouncingTextOverlay.ClickOverOwnWindow = (_, _) => false;
+            BouncingTextOverlay.ProbeClickTarget = (_, _) => (false, false);
             BouncingTextOverlay.RaiseAll = () => { };
             BouncingTextOverlay.CornerHit = () => { };
             host.Show();
@@ -78,7 +78,7 @@ public sealed class ScrawlOverlayTests
             host.Close();
             Environment.SetEnvironmentVariable("CCP_SUPER_ALL", all);
             (BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests, BouncingTextOverlay.ScrawlOn,
-                BouncingTextOverlay.ClickOverOwnWindow, BouncingTextOverlay.RaiseAll, BouncingTextOverlay.CornerHit,
+                BouncingTextOverlay.ProbeClickTarget, BouncingTextOverlay.RaiseAll, BouncingTextOverlay.CornerHit,
                 CoreEntitlement.HasPremiumProvider, SuperAccess.TryingProvider, ScreenList.QueryOverride) = saved;
             CoreSettings.ServiceProvider = provider;
         }
@@ -201,6 +201,52 @@ public sealed class ScrawlOverlayTests
         BouncingTextOverlay.Advance(0.016);
         var field = BouncingTextOverlay.Scrawl!;
         Assert.Equal((0.0, 0.0), (field.ShakeX, field.ShakeY));
+    });
+
+    /// <summary>WPF ScrawlScene.cs:132-136 fades the slam halo, fill, stroke and dots as one group (PushOpacity(al)), so a
+    /// fading stamp is nowhere denser than al. Per-draw alphas stack where those overlap (about 0.33 at al 0.29).</summary>
+    [Fact]
+    public void A_fading_stamp_fades_as_one_group() => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current == null)
+            ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var face = new global::Avalonia.Media.Typeface(global::Avalonia.Media.FontFamily.Default,
+            global::Avalonia.Media.FontStyle.Normal, global::Avalonia.Media.FontWeight.Bold);
+        var field = new ScrawlField(48, (w, size) =>
+        {
+            var ft = new global::Avalonia.Media.FormattedText(w, System.Globalization.CultureInfo.InvariantCulture,
+                global::Avalonia.Media.FlowDirection.LeftToRight, face, size, global::Avalonia.Media.Brushes.White);
+            return (ft.WidthIncludingTrailingWhitespace, ft.Height);
+        }, () => "CORNER", new Random(5));
+        field.SlamLanded("DROP", 640, 360, 1280);
+        for (int i = 0; i < 20; i++) field.Tick(0.05, MotionLevel.Off);
+        // The slam's sparks fly on past the stamp's fade; they are their own draws, out of this check.
+        typeof(ScrawlField).GetField("_sparkCount", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(field, 0);
+        Assert.Empty(field.Glows);
+        Assert.Empty(field.Waves);
+        Assert.Equal(0, field.LiveSparks);
+        var stamp = Assert.Single(field.Stamps);
+        double al = ScrawlRules.StampAlpha(stamp.Age, ScrawlRules.SlamStampLife, stamp.Pulse);
+        Assert.InRange(al, 0.2, 0.4);
+
+        var layer = new ScrawlLayer(field, face, 0, 0) { Width = 1280, Height = 720 };
+        layer.Measure(new Size(1280, 720));
+        layer.Arrange(new Rect(0, 0, 1280, 720));
+        using var bmp = new RenderTargetBitmap(new PixelSize(1280, 720));
+        bmp.Render(layer);
+        var px = new byte[1280 * 720 * 4];
+        var buffer = System.Runtime.InteropServices.Marshal.AllocHGlobal(px.Length);
+        try
+        {
+            bmp.CopyPixels(new PixelRect(0, 0, 1280, 720), buffer, px.Length, 1280 * 4);
+            System.Runtime.InteropServices.Marshal.Copy(buffer, px, 0, px.Length);
+        }
+        finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(buffer); }
+        int max = 0, lit = 0;
+        for (int i = 3; i < px.Length; i += 4) { if (px[i] > 0) lit++; if (px[i] > max) max = px[i]; }
+        Assert.True(lit > 2000, $"only {lit} pixels drawn");
+        Assert.True(max <= (int)Math.Round(al * 255) + 2, $"densest pixel alpha {max}, the group allows {al * 255:0}");
     });
 
     [Fact]

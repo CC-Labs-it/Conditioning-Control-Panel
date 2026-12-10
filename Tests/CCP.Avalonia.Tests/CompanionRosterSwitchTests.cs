@@ -130,7 +130,7 @@ public sealed class CompanionRosterSwitchTests
         Assert.True(triggers.FindControl<CheckBox>("ChkTriggerModeCompanion")!.IsChecked);
         Assert.True(triggers.FindControl<StackPanel>("TriggerSettingsPanelCompanion")!.IsVisible);
         Assert.Equal(85, triggers.FindControl<Slider>("SliderTriggerIntervalCompanion")!.Value);
-        Assert.Equal("85s", triggers.FindControl<TextBlock>("TxtTriggerIntervalCompanion")!.Text);
+        Assert.Equal("85s", triggers.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtTriggerIntervalCompanion")!.Text);
         var behavior = room.WorkshopParts.Behavior;
         Assert.Equal(180, behavior.FindControl<Slider>("SliderIdleIntervalCompanion")!.Value);
         Assert.Equal(4, behavior.FindControl<Slider>("SliderBubbleDurationCompanion")!.Value);

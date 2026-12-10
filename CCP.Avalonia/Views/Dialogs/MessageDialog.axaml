@@ -27,26 +27,59 @@
                    FontSize="18" FontWeight="Bold" TextWrapping="Wrap"
                    Margin="0,0,0,12"/>
 
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-            <TextBlock x:Name="TxtMessage"
-                       Foreground="{StaticResource TextLightBrush}"
-                       FontSize="14" TextWrapping="Wrap" LineHeight="20"/>
-        </ScrollViewer>
+        <!-- WPF MessageBoxImage: the 32 px icon left of the text, as the native box draws it.
+             Drawn as shapes (the Windows stock icons are not reachable off Windows); one of the
+             four is made visible by the constructor, none for MessageBoxImage.None. -->
+        <Grid Grid.Row="1" ColumnDefinitions="Auto,*">
+            <Panel x:Name="IconHost" Grid.Column="0" Width="32" Height="32" Margin="0,0,14,0"
+                   VerticalAlignment="Top" IsVisible="False">
+                <Panel x:Name="IconInformation" IsVisible="False">
+                    <Ellipse Fill="#1F6FD0"/>
+                    <TextBlock Text="i" Foreground="White" FontSize="22" FontWeight="Bold"
+                               FontFamily="Segoe UI, DejaVu Sans, sans-serif"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Panel>
+                <Panel x:Name="IconWarning" IsVisible="False">
+                    <Path Data="M16,2 L31,29 L1,29 Z" Fill="#FFC83D" Stroke="#C79100" StrokeThickness="1"
+                          StrokeJoin="Round"/>
+                    <TextBlock Text="!" Foreground="Black" FontSize="18" FontWeight="Bold"
+                               FontFamily="Segoe UI, DejaVu Sans, sans-serif"
+                               HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,3"/>
+                </Panel>
+                <Panel x:Name="IconError" IsVisible="False">
+                    <Ellipse Fill="#C42B1C"/>
+                    <Path Data="M10,10 L22,22 M22,10 L10,22" Stroke="White" StrokeThickness="3"
+                          StrokeLineCap="Round"/>
+                </Panel>
+                <Panel x:Name="IconQuestion" IsVisible="False">
+                    <Ellipse Fill="#1F6FD0"/>
+                    <TextBlock Text="?" Foreground="White" FontSize="20" FontWeight="Bold"
+                               FontFamily="Segoe UI, DejaVu Sans, sans-serif"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Panel>
+            </Panel>
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                <TextBlock x:Name="TxtMessage"
+                           Foreground="{StaticResource TextLightBrush}"
+                           FontSize="14" TextWrapping="Wrap" LineHeight="20"/>
+            </ScrollViewer>
+        </Grid>
 
         <StackPanel Grid.Row="2" Margin="0,20,0,0">
             <CheckBox x:Name="DontAskAgain" IsVisible="False" Margin="0,0,0,12"/>
+        <!-- WPF MessageBoxButton order: the affirmative button first (OK / Yes), then No, then
+             Cancel, right-aligned as the native box lays them out. -->
         <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+            <Button x:Name="BtnOk" Grid.Column="1" Theme="{StaticResource ActionButton}"
+                    Margin="0,0,10,0" IsDefault="True">
+                <TextBlock Text="{loc:Str btn_ok}"/>
+            </Button>
             <Button x:Name="BtnNo" Grid.Column="2" Theme="{StaticResource SecondaryButton}"
                     Margin="0,0,10,0" IsVisible="False">
                 <TextBlock Text="{loc:Str btn_no}"/>
             </Button>
-            <Button x:Name="BtnCancel" Grid.Column="1" Theme="{StaticResource SecondaryButton}"
-                    Margin="0,0,10,0">
+            <Button x:Name="BtnCancel" Grid.Column="3" Theme="{StaticResource SecondaryButton}">
                 <TextBlock Text="{loc:Str btn_cancel}"/>
-            </Button>
-            <Button x:Name="BtnOk" Grid.Column="3" Theme="{StaticResource ActionButton}"
-                    IsDefault="True">
-                <TextBlock Text="{loc:Str btn_ok}"/>
             </Button>
         </Grid>
         </StackPanel>

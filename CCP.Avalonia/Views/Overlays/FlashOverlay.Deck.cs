@@ -62,25 +62,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static long _lastDeckTick;
         private static bool _deckSwitchHooked;
 
-        /// <summary>WPF AttachDeck (:2726): a clickable flash becomes a card when Super is on and nothing
-        /// owned acts on the same click. Returns the margin (px) the window grew by, 0 when it stays plain.</summary>
+        /// <summary>WPF AttachDeck (:2734-2743): a clickable flash becomes a card when Super is on and nothing
+        /// owned acts on the same click. Returns the margin (px) the window grew by, 0 when it stays plain.
+        /// Only a compositor flash is ever a card on WPF (window.UsesLayer, :1702 and :1769-1770, true only
+        /// under the "Unified overlay renderer" switch), so with that switch off every flash stays plain here
+        /// too; and an authored Back Room burst (PreviewV2) is never a card.</summary>
         internal static int AttachDeck(FlashOverlayWindow w, PixelRect rect, double scaling, bool clickable)
         {
             var s = CoreSettings.Current;
             var owned = PrizeOwnership.OwnsFlashV2();
-            if (!FlickerDeck.Applies(DeckOn(), usesLayer: true, clickable, previewV2: false, w.IsRemix, w.IsNatasha,
+            if (!FlickerDeck.Applies(DeckOn(), usesLayer: UnifiedRenderer.On, clickable, w.PreviewV2, w.IsRemix, w.IsNatasha,
                     dragOwnedOn: s.FlashDraggable && owned, shatterOwnedOn: s.FlashShatterEnabled && owned))
                 return 0;
             // Fewest / Most flips (ccp-bugs #1636): unset ends follow the older single slider (WPF :2744).
             var (min, max) = ConditioningControlPanel.SuperCore.DeckOptions.BreakRange(s.DeckFlips, s.DeckFlipsFewest, s.DeckFlipsMost);
             // Room for the lift (x1.1 and 10% up), the wobble, the peek, the shadow and the puff.
-            var pad = (int)Math.Ceiling(Math.Max(rect.Width, rect.Height) * 0.25) + 32;
+            var pad = FlashOverlayWindow.DeckRoomPx(rect.Width, rect.Height);
             w.AttachDeck(FlickerDeck.Create(_deckIndex++ % 8, Rng, min, max), pad, scaling);
             var glow = w.GlowPadPx - pad;   // the picture and its glow keep the mouse, the grown margin does not
             w.DeckInputPx = new[] { new PixelRect(pad, pad, rect.Width + 2 * glow, rect.Height + 2 * glow) };
             w.DeckRect = rect;
-            w.PointerEntered += (_, _) => DeckHover(w, true);
-            w.PointerExited += (_, _) => DeckHover(w, false);
+            w.HitTarget.PointerEntered += (_, _) => DeckHover(w, true);   // staged: the slot on the stage
+            w.HitTarget.PointerExited += (_, _) => DeckHover(w, false);
             // WPF ApplyDeckSwap (:3007): a new face deserves a full look, and the one after it is got ready.
             w.DeckSwapped = () =>
             {
@@ -102,6 +105,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         internal static bool DeckTickRunning => _deckTimer != null;
 
+        /// <summary>WPF FlashLayer._giltClock (:409): the Year One band's own clock, shared by every card. It runs only
+        /// while a card wears that band and motion is on (0 with motion Off, half at Reduced, never above half under
+        /// Gentle visuals: <see cref="ConditioningControlPanel.SuperCore.DeckLooks.GiltSpeed"/>). UI thread.</summary>
+        internal static double GiltClock { get; private set; }
+        private static double _giltSince;
+
+        /// <summary>WPF FlashLayer.StepGilt (:411): advance the band's clock; true on the frames the worn band redraws
+        /// (GiltFps a second, never every tick).</summary>
+        internal static bool StepGilt(double dt, MotionLevel level)
+        {
+            if (DeckLookChoice.Back != ConditioningControlPanel.SuperCore.DeckBack.YearOne) return false;
+            var any = false;
+            foreach (var (w, _) in Active) if (w.Deck != null) { any = true; break; }
+            if (!any) return false;
+            var speed = ConditioningControlPanel.SuperCore.DeckLooks.GiltSpeed(level == MotionLevel.Off,
+                ConditioningControlPanel.Services.Safety.GentleVisuals.On, level == MotionLevel.Reduced ? 0.5 : 1.0);
+            if (speed <= 0) return false;
+            GiltClock += dt * speed;
+            _giltSince += dt;
+            if (_giltSince < 1.0 / ConditioningControlPanel.SuperCore.DeckLooks.GiltFps) return false;
+            _giltSince = 0;
+            return true;
+        }
+
         private static void StopDeckTick() { _deckTimer?.Stop(); _deckTimer = null; }
 
         /// <summary>One frame for every card on real elapsed time (WPF FlashLayer tick :410); stops itself
@@ -112,18 +139,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var dt = Clock.GetElapsedTime(_lastDeckTick, now).TotalSeconds;
             _lastDeckTick = now;
             var level = FlashOverlayWindow.DeckLevel;
+            var gilt = StepGilt(dt, level);
             var any = false;
             List<FlashOverlayWindow>? raise = null;
-            foreach (var (w, _) in Active)
+            for (var i = 0; i < Active.Count; i++)   // by index: a card that takes a new shape rewrites its own rect
             {
-                if (w.DeckInputPx is { } input) { any = true; DeckInput(w, input); }   // still a card's size after the switch goes off
-                if (w.Deck != null && w.StepDeck(dt, level)) (raise ??= new()).Add(w);
+                var w = Active[i].Window;
+                if (w.DeckInputPx is { } input) { any = true; if (!w.Staged) DeckInput(w, input); }   // still a card's size after the switch goes off
+                if (w.Deck != null && w.StepDeck(dt, level, gilt)) (raise ??= new()).Add(w);
             }
             foreach (var w in Exiting)
-                if (w.Deck != null) { any = true; w.StepDeck(dt, level); }
+                if (w.Deck != null) { any = true; w.StepDeck(dt, level, gilt); }
             if (raise != null) foreach (var w in raise) RaiseDeck(w);
             // WPF UpdateDeckHover runs every tick: a raise or a new flash moves no still pointer, so no crossing event.
-            foreach (var (w, _) in Active) if (w.Deck != null && w.IsPointerOver) DeckHover(w, true);
+            foreach (var (w, _) in Active) if (w.Deck != null && w.HitTarget.IsPointerOver) DeckHover(w, true);
             if (!any) StopDeckTick();
         }
 
@@ -137,7 +166,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var entry = Active[i];
             Active.RemoveAt(i);
             Active.Add(entry);
-            X11Overlay.Raise(w);
+            w.BringToFront();   // staged: last of the flash layer; classic: the window
         }
 
         /// <summary>WPF FlashLayer.UpdateDeckHover (:839): only a buried card peeks, away from the middle
@@ -180,7 +209,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 case FlickerPress.Flip:
                     // WPF :2853: keep the card alive through its lift and the longest edge-on wait.
                     w.BoostLifetime((int)((FlickerDeck.LiftSpanSec + FlickerDeck.MaxHoldSec) * 1000) + 250);
-                    _ = FetchDeckPicture(w, deck);
+                    // WPF :2854: words behind the card worn, every other flip turns to the spiral back, no picture to fetch.
+                    if (!w.PrepareDeckBack()) _ = FetchDeckPicture(w, deck);
                     break;
             }
         }
@@ -198,10 +228,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (ReferenceEquals(w.Deck, deck)) deck.NoPicture = true;
                 return;
             }
-            // WPF ApplyDeckSwap (FlashService.cs:2918-2930): an animated face plays at the GIF speed slider.
+            // WPF ApplyDeckSwap (FlashService.cs:3007-3026): an animated face plays at the GIF speed slider, and a
+            // moving online face brings its clip, which plays on the card once the flip lands.
             GifFrames.TryGetValue(got.Picture, out var gif);
+            ClipPaths.TryGetValue(got.Picture, out var clip);
             if (w.OfferDeckPicture(deck, got.Picture, got.Path, gif?.Frames,
-                    gif is null ? default : GifFrameDelay(gif.Delay, CoreSettings.Current.FlashGifSpeedMultiplier, gentle: false)))
+                    gif is null ? default : GifFrameDelay(gif.Delay, CoreSettings.Current.FlashGifSpeedMultiplier, gentle: false), clip?.Path))
                 GifFrames.Remove(got.Picture);
             else if (ReferenceEquals(w.Deck, deck) && !w.IsClosed && !w.IsFadingOut && !w.HasDeckReady && !w.DeckPrefetching)
                 StashDeck(w, got);   // too late for this flip: kept for the next one
@@ -230,7 +262,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             GifFrames.TryGetValue(got.Picture, out var gif);
             var key = SourceIdentity(got.Path);
-            if (ConditioningControlPanel.Services.DeckPrefetch.KeepDecoded(gif?.Frames.Count ?? 1, hasClip: false)) w.StashDeckReady(got.Picture, got.Path, key);
+            // WPF :2925: a face with a clip is kept by its path, so the flip reads its files again as they are then.
+            if (ConditioningControlPanel.Services.DeckPrefetch.KeepDecoded(gif?.Frames.Count ?? 1, hasClip: ClipPaths.TryGetValue(got.Picture, out _)))
+                w.StashDeckReady(got.Picture, got.Path, key);
             else
             {
                 Drop(got.Picture);
@@ -244,6 +278,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var (still, path) = w.TakeDeckReady();
             if (path == null) return null;
             if (still != null) return (still, path);
+            if (path.Contains("://", StringComparison.Ordinal))
+            {
+                // An online face waits by its URL (WPF LoadImageAsync + CurrentRemoteClipPath, FlashService.cs:1218-1220):
+                // its poster and clip as they stand now, nothing once remote media is off or the files are swept.
+                if (RemoteFlashSource.TryReuse(path) is not { } item) return null;
+                if (await DeckDecode(item.PosterPath, w.DeckRect) is not { } poster) return null;
+                if (item.ClipPath.Length > 0) TagClip(poster, item.ClipPath);
+                return (poster, path);
+            }
             return await DeckDecode(path, w.DeckRect) is { } decoded ? (decoded, path) : null;
         }
 
@@ -273,21 +316,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 if (genToken.IsCancellationRequested) return null;
                 var files = FlashFiles(s);
-                var draws = new List<(string File, string Source, string Key)>();
+                var draws = new List<(string File, string Source, string Key, string? Clip)>();
                 for (var i = 0; i < 4; i++)
                 {
                     var remote = !localOnly && FlashSourceRules.ShouldDrawRemote(s, HasLocalImages(files.Count), Rng)
                         ? RemoteFlashSource.TryTake(Rng) : null;
-                    if (remote is { PosterPath: { Length: > 0 } poster, Url: { Length: > 0 } url }) { draws.Add((poster, url, url)); continue; }
+                    if (remote is { PosterPath: { Length: > 0 } poster, Url: { Length: > 0 } url } item) { draws.Add((poster, url, url, item.ClipPath)); continue; }
                     if (NextFlashPath(files) is not { } p) break;
-                    draws.Add((p, p, SourceIdentity(p)));
+                    draws.Add((p, p, SourceIdentity(p), null));
                 }
                 var order = draws.Where(d => !up.Contains(d.Key))
                     .Concat(draws.Where(d => up.Contains(d.Key) && !string.Equals(d.Key, own, StringComparison.OrdinalIgnoreCase)));
                 foreach (var d in order)
                 {
                     if (genToken.IsCancellationRequested) return null;
-                    try { if (DecodeDeckFace(d.File, rect, decodeMax, genToken) is { } face) return (face, d.Source); }
+                    try
+                    {
+                        if (DecodeDeckFace(d.File, rect, decodeMax, genToken) is { } face)
+                        {
+                            // WPF LoadRemoteImageAsync: the poster carries its clip (FlashService ClipPath).
+                            if (d.Clip is { Length: > 0 } clip) TagClip(face, clip);
+                            return (face, d.Source);
+                        }
+                    }
                     catch (OperationCanceledException) when (genToken.IsCancellationRequested) { return null; }
                     catch (Exception ex) { Log.Debug("Flicker Deck: could not decode {Path}: {E}", d.File, ex.Message); }
                 }

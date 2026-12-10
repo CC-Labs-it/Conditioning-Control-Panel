@@ -35,6 +35,9 @@ public sealed class CompanionPromptLabelsTests
         CoreSettings.ServiceProvider = () => service;
         var settings = CoreSettings.Current;
         settings.Welcomed = settings.HasAcceptedAgeVerification = true;
+        // The launch-time assets nudge (WPF MainWindow.xaml.cs:621, an upgrade with an empty library) walks the panel
+        // to Library and Home under the test, and the content folder prompt (#4809) opens as a modal 500 ms after Show.
+        settings.AssetsNudgeShown = settings.FirstRunAssetsPromptShown = true;
         settings.SeenFeatureIntros.AddRange(FeatureIntros.All.Keys);
         settings.AwarenessModeEnabled = false;
         settings.CompanionPromptAssignments.Clear();

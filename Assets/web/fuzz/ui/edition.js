@@ -27,12 +27,16 @@ const LOCAL_EXPO = Object.freeze({ state: 'ready', base: EXPO_DEFAULT_BASE });
 
 /** An Expo base a host may name: https, no login part, ends in a slash. The host is trusted, the shape still is checked.
  *  A web host (platform other than desktop) may only name the hosts in data/editions.js EXPO_WEB_HOSTS (contract C1):
- *  there the web pack streams from that folder, with no download step and no transmission card. */
-export function expoBaseOk(base, platform = 'desktop') {
+ *  there the web pack streams from that folder, with no download step and no transmission card.
+ *  The one http base: a desktop host that serves this page from its own loopback server (the Avalonia head,
+ *  http://127.0.0.1:<port>/, a secure context) may name a folder on the page's OWN origin (`pageOrigin`), never another. */
+export function expoBaseOk(base, platform = 'desktop', pageOrigin = '') {
   if (typeof base !== 'string' || !base.endsWith('/')) return false;
   let u;
   try { u = new URL(base); } catch { return false; }
-  if (u.protocol !== 'https:' || u.username || u.password) return false;
+  if (u.username || u.password) return false;
+  if (u.protocol === 'http:') return platform === 'desktop' && LOCAL.has(u.hostname) && typeof pageOrigin === 'string' && u.origin === pageOrigin;
+  if (u.protocol !== 'https:') return false;
   return platform === 'desktop' || (EXPO_WEB_HOSTS.includes(u.hostname) && !u.port);
 }
 
@@ -45,13 +49,13 @@ function localExpo(search) {
   return LOCAL_EXPO;
 }
 
-function readExpo(caps, edition, platform, localWhole, search) {
+function readExpo(caps, edition, platform, localWhole, search, origin) {
   if (edition !== 'full') return null;
   const e = caps?.expo;
   if (e && typeof e === 'object') {
     const mb = Number.isInteger(e.mb) && e.mb > 0 ? e.mb : null;
     if (platform === 'desktop') {
-      if (e.state === 'ready' && expoBaseOk(e.base)) return Object.freeze({ state: 'ready', base: e.base, mb });
+      if (e.state === 'ready' && expoBaseOk(e.base, platform, origin)) return Object.freeze({ state: 'ready', base: e.base, mb });
       return Object.freeze({ state: 'absent', base: null, mb });
     }
     /* The web: only a ready pack on an allowed host counts; anything else is the Llama hole, as with no expo at all. */
@@ -60,8 +64,9 @@ function readExpo(caps, edition, platform, localWhole, search) {
   return localWhole ? localExpo(search) : null;
 }
 
-/** The reading for one init frame. `where`: { hostname, search, hosted, noPage }. Pure. */
-export function readEdition(init, { hostname = '', search = '', hosted = false, noPage = false } = {}) {
+/** The reading for one init frame. `where`: { hostname, search, hosted, noPage, origin } (origin: the page's own, for
+ *  expoBaseOk's loopback rule). Pure. */
+export function readEdition(init, { hostname = '', search = '', hosted = false, noPage = false, origin = '' } = {}) {
   const caps = (hosted && init?.caps) || {};
   const local = LOCAL.has(hostname);
   let asked = hosted ? caps.edition : (local || noPage ? 'full' : 'small');
@@ -82,7 +87,7 @@ export function readEdition(init, { hostname = '', search = '', hosted = false, 
     hosted: !!hosted,
     signedIn: !!hosted && !!identity && typeof identity === 'object',
     saveSlot: !!hosted && caps.saveSlot === true,
-    expo: readExpo(caps, edition, platform, localWhole, local ? search : ''),
+    expo: readExpo(caps, edition, platform, localWhole, local ? search : '', origin),
   });
 }
 
@@ -178,9 +183,9 @@ export const expoMb = (ed = editionState()) => ed.expo?.mb ?? null;
 /** Where every Expo file loads from. */
 export const expoBase = (ed = editionState()) => (ed.expo?.state === 'ready' && ed.expo.base) || EXPO_DEFAULT_BASE;
 /** The host's `expo-ready`: the download landed. Answers whether the Expo is now open. */
-export function expoArrived(base) {
+export function expoArrived(base, pageOrigin = globalThis.location?.origin || '') {
   const ed = editionState();
-  if (ed.edition !== 'full' || !ed.expo || !expoBaseOk(base, ed.platform)) return false;
+  if (ed.edition !== 'full' || !ed.expo || !expoBaseOk(base, ed.platform, pageOrigin)) return false;
   cur = Object.freeze({ ...ed, expo: Object.freeze({ state: 'ready', base, mb: ed.expo.mb ?? null }) });
   return true;
 }

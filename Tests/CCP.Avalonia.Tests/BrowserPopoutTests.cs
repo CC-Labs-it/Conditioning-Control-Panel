@@ -52,6 +52,8 @@ public sealed class BrowserPopoutTests
     private static void Click(Control root, string name) =>
         root.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
+    private static void DrainFs() => Dispatcher.UIThread.RunJobs(DispatcherPriority.Normal);
+
     [Fact]
     public Task PopoutMovesTheSameHostFocusesItAndReturnsItOnClose() => WithShell((shell, page, host) =>
     {
@@ -163,6 +165,7 @@ public sealed class BrowserPopoutTests
         var popout = shell.BrowserPopoutWindow!;
         var decorations = popout.WindowDecorations;
         host.OnNativeFullscreenEntered();
+        DrainFs();
         Assert.Contains(scripts, s => s.Contains("ccp_browser_fullscreen_off"));
         Assert.Equal(WindowState.FullScreen, popout.WindowState);
         Assert.Same(host, popout.Content);
@@ -170,11 +173,13 @@ public sealed class BrowserPopoutTests
         Assert.Same(popout, shell.BrowserPopoutWindow);
         Assert.Equal(WindowState.FullScreen, popout.WindowState);
         host.OnWebMessage("ccp_browser_fullscreen_off");
+        DrainFs();
         Assert.Equal(WindowState.Normal, popout.WindowState);
         Assert.Equal(decorations, popout.WindowDecorations);
         Assert.Same(host, popout.Content);
         Assert.Contains(scripts, s => s.Contains("document.exitFullscreen") && s.Contains("removeEventListener"));
         host.OnNativeFullscreenEntered();
+        DrainFs();
         popout.RaiseEvent(new global::Avalonia.Input.KeyEventArgs { RoutedEvent = global::Avalonia.Input.InputElement.KeyDownEvent, Key = global::Avalonia.Input.Key.Escape });
         Assert.Equal(WindowState.Normal, popout.WindowState);
     });
@@ -194,6 +199,7 @@ public sealed class BrowserPopoutTests
             Click(page, "BtnPopOutBrowser");
             var popout = shell.BrowserPopoutWindow!;
             host.OnNativeFullscreenEntered();
+            DrainFs();
             Assert.Equal(WindowState.FullScreen, popout.WindowState);
             PanicSurfaces.StopAll("browser fullscreen test", shell);
             Assert.Equal(WindowState.Normal, popout.WindowState);
@@ -216,6 +222,7 @@ public sealed class BrowserPopoutTests
         Click(page, "BtnPopOutBrowser");
         var popout = shell.BrowserPopoutWindow!;
         host.OnNativeFullscreenEntered();
+        DrainFs();
         Assert.Equal(WindowState.FullScreen, popout.WindowState);
         shell.EndWebVideoTakeover();
         Assert.Equal(WindowState.Normal, popout.WindowState);
@@ -229,6 +236,7 @@ public sealed class BrowserPopoutTests
         Click(page, "BtnPopOutBrowser");
         var popout = shell.BrowserPopoutWindow!;
         host.OnNativeFullscreenEntered();
+        DrainFs();
         Assert.Equal(WindowState.FullScreen, popout.WindowState);
         shell.OnEngineStopped();
         Assert.Equal(WindowState.Normal, popout.WindowState);
@@ -272,12 +280,14 @@ public sealed class BrowserPopoutTests
         try
         {
             host.OnNativeFullscreenEntered();
+            DrainFs();
             Assert.NotEqual(WindowState.FullScreen, popout.WindowState);
             Assert.False(popout.Topmost);
             Assert.Contains(scripts, s => s.Contains("document.exitFullscreen"));
         }
         finally { overlay.IsVisible = false; }
         host.OnNativeFullscreenEntered();
+        DrainFs();
         Assert.Equal(WindowState.FullScreen, popout.WindowState);
     });
 
@@ -289,6 +299,7 @@ public sealed class BrowserPopoutTests
         Click(page, "BtnPopOutBrowser");
         var popout = shell.BrowserPopoutWindow!;
         host.OnNativeFullscreenEntered();
+        DrainFs();
         Assert.Equal(WindowState.FullScreen, popout.WindowState);
         popout.Close();
         Assert.False(popout.Topmost);
@@ -299,6 +310,7 @@ public sealed class BrowserPopoutTests
         scripts.Clear();
         host.OnNavigationCompleted(new Uri("https://example.com/closed"));
         host.OnNativeFullscreenEntered();
+        DrainFs();
         Assert.DoesNotContain(scripts, s => s.Contains("ccp_browser_fullscreen_off"));
         foreach (var eventName in new[] { "NavigationCompleted", "NavigationBeginning", "NativeFullscreenEntered", "NativeFullscreenExited" })
         {
@@ -322,8 +334,10 @@ public sealed class BrowserPopoutTests
         Click(page, "BtnPopOutBrowser");
         var popout = shell.BrowserPopoutWindow!;
         host.OnNativeFullscreenEntered();
+        DrainFs();
         Assert.Equal(WindowState.FullScreen, popout.WindowState);
         host.OnNativeFullscreenExited();
+        DrainFs();
         Assert.Equal(WindowState.Normal, popout.WindowState);
         Assert.Same(host, popout.Content);
         Assert.Equal(1, cleanups);
@@ -341,6 +355,7 @@ public sealed class BrowserPopoutTests
         var url = new Uri("http://127.0.0.1:9/next");
         host.AllowNavigation = _ => false;
         host.OnNativeFullscreenEntered();
+        DrainFs();
         var refused = new WebViewNavigationStartingEventArgs { Request = url };
         host.OnNavigationStarted(null, refused);
         Assert.True(refused.Cancel);
@@ -359,9 +374,11 @@ public sealed class BrowserPopoutTests
         Click(page, "BtnPopOutBrowser");
         var popout = shell.BrowserPopoutWindow!;
         host.OnNativeFullscreenEntered();
+        DrainFs();
         Assert.Equal(WindowState.FullScreen, popout.WindowState);
         // With no recorded navigation start, native exit is the evidence to restore the window.
         host.OnNativeFullscreenExited();
+        DrainFs();
         Assert.Equal(WindowState.Normal, popout.WindowState);
         host.OnNavigationCompleted(new Uri("http://127.0.0.1:9/next"));
         Assert.Equal(WindowState.Normal, popout.WindowState);
@@ -379,6 +396,7 @@ public sealed class BrowserPopoutTests
         host.OnNavigationStarted(null, started);
         Assert.False(started.Cancel);
         host.OnNativeFullscreenEntered();
+        DrainFs();
         Assert.Equal(WindowState.FullScreen, popout.WindowState);
         host.OnNavigationCompleted(url);
         Assert.Equal(WindowState.FullScreen, popout.WindowState);
@@ -393,11 +411,13 @@ public sealed class BrowserPopoutTests
         host.NewScrolllerEngine()(true);
         var url = new Uri("http://127.0.0.1:9/next");
         host.OnNativeFullscreenEntered();
+        DrainFs();
         var started = new WebViewNavigationStartingEventArgs { Request = url };
         host.OnNavigationStarted(null, started);
         Assert.False(started.Cancel);
         Assert.Equal(WindowState.Normal, popout.WindowState);
         host.OnNativeFullscreenEntered();
+        DrainFs();
         host.OnNavigationCompleted(url);
         Assert.Equal(WindowState.FullScreen, popout.WindowState);
         Assert.Same(host, popout.Content);
@@ -409,6 +429,7 @@ public sealed class BrowserPopoutTests
         Click(page, "BtnPopOutBrowser");
         var popout = shell.BrowserPopoutWindow!;
         host.OnNativeFullscreenEntered();
+        DrainFs();
         host.OnNavigationCompleted(new Uri("http://127.0.0.1:9/next"));
         Assert.Equal(WindowState.FullScreen, popout.WindowState);
         Assert.Same(host, popout.Content);

@@ -66,7 +66,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 var art = Helpers.ModArt.TryLoad("features/awareness.png", 800);
                 if (art == null) return;
                 ImgAwarenessFeature.Source = art;
-                AwarenessHeroArt.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Right };
+                // WPF AwarenessTabView.xaml:67: the hero strip's brush paints at Opacity 0.9.
+                AwarenessHeroArt.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Right, Opacity = 0.9 };
                 AwarenessSideArt.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
             }
             void ModChanged(object? sender, ConditioningControlPanel.Models.ModPackage mod) =>
@@ -109,12 +110,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
             // Tabs are shown and hidden rather than rebuilt, so re-read on every show: the master
             // switch is [JsonIgnore] session state and the app list can be edited elsewhere.
-            AttachedToVisualTree += (_, _) => { AttachPulseFeed(); AttachPresetEvents(); SyncAwarenessTabUi(); };
-            DetachedFromVisualTree += (_, _) => { DetachPulseFeed(); DetachPresetEvents(); };
+            AttachedToVisualTree += (_, _) => { AttachPulseFeed(); AttachPresetEvents(); AttachPortalNotice(); SyncAwarenessTabUi(); };
+            DetachedFromVisualTree += (_, _) => { DetachPulseFeed(); DetachPresetEvents(); DetachPortalNotice(); };
             PropertyChanged += (_, e) =>
             {
                 if (e.Property == IsVisibleProperty && IsVisible) SyncAwarenessTabUi();
             };
+        }
+
+        private bool _portalNoticeSubscribed;
+
+        private void AttachPortalNotice()
+        {
+            if (_portalNoticeSubscribed) return;
+            Platform.ScreenOcrService.PortalRefused += SyncPortalRefusalNotice;
+            _portalNoticeSubscribed = true;
+        }
+
+        private void DetachPortalNotice()
+        {
+            Platform.ScreenOcrService.PortalRefused -= SyncPortalRefusalNotice;
+            _portalNoticeSubscribed = false;
+        }
+
+        internal void SyncPortalRefusalNotice()
+        {
+            AwarenessOcrPortalNotice.IsVisible =
+                Platform.ScreenOcrService.IsLinuxPlatform() && Platform.ScreenOcrService.PortalRefusalNotified;
         }
 
         // ------------------------------------------------------------------ seed
@@ -163,6 +185,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 AwarenessAppListPanel.IsVisible = s.KeywordTriggerAppScope != AwarenessAppScope.Everywhere;
 
                 UpdateStatusIndicator(masterOn);
+                SyncPortalRefusalNotice();
                 RefreshAwarenessPulseFeed();
                 RefreshAwarenessPresetCards();
                 RefreshAwarenessSeenAppChips();

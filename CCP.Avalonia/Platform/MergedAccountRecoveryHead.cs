@@ -79,6 +79,28 @@ internal static class MergedAccountRecoveryHead
         finally { AuthGate.Release(); }
     }
 
+    /// <summary>WPF App.EnsureAuthTokenAsync at launch (App.xaml.cs:4781-4828, run at :4887 once Patreon validated and at
+    /// :4954 once Discord did): a signed-in provider whose profile holds no unified id or no auth token mints both through
+    /// /v2/auth/&lt;provider&gt;, Patreon first, the condition checked again inside the gate. A "needs registration" answer is
+    /// left to the pending registration; unlike the merged swap above, a failure marks nothing. Offline mode asks nothing.</summary>
+    internal static async Task EnsureAuthTokenAsync()
+    {
+        if (CoreSettings.Current.OfflineMode || !NeedsAuthTokenUpgrade()) return;
+        await AuthGate.WaitAsync();
+        try
+        {
+            if (NeedsAuthTokenUpgrade() && AccountSeed.Patreon?.IsAuthenticated == true)
+                await ExchangeAsync(AccountSeed.Patreon.GetAccessToken, (v, t) => v.AuthenticateWithPatreonAsync(t));
+            if (NeedsAuthTokenUpgrade() && AccountSeed.Discord?.IsAuthenticated == true)
+                await ExchangeAsync(AccountSeed.Discord.GetAccessToken, (v, t) => v.AuthenticateWithDiscordAsync(t));
+        }
+        finally { AuthGate.Release(); }
+    }
+
+    // WPF App.NeedsAuthTokenUpgrade (App.xaml.cs:4828).
+    private static bool NeedsAuthTokenUpgrade() =>
+        string.IsNullOrEmpty(CoreAccount.UnifiedUserId) || string.IsNullOrEmpty(CoreSettings.Current.AuthToken);
+
     private static async Task<bool> ExchangeAsync(Func<string?> getToken,
         Func<V2AuthService, string, Task<V2AuthService.V2AuthResponse>> authenticate)
     {

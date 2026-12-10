@@ -40,7 +40,14 @@ public class ChaosHubMenuArtTests
             Invoke("StepMenuMotion", now);
             var brush = (global::Avalonia.Media.ImageBrush)Field("_menuBase");
             var transforms = (global::Avalonia.Media.TransformGroup)brush.Transform!;
-            Assert.InRange(((global::Avalonia.Media.ScaleTransform)transforms.Children[0]).ScaleX, 1.034, 1.036);
+            // WPF ApplyBreath at 6.5 s: drift first, then the breathing scale and the tiny rotate.
+            var breath = ChaosHubWindow.MenuBreath(6.5);
+            Assert.Equal(1.035 + 0.012 * Math.Sin(6.5 * 0.9), breath.Scale, 6);
+            var drift = (global::Avalonia.Media.TranslateTransform)transforms.Children[0];
+            var box = ((global::Avalonia.Controls.Control)Field("_menuArtClip")).Bounds;
+            Assert.Equal((breath.DriftX * box.Width, breath.DriftY * box.Height), (drift.X, drift.Y));
+            Assert.Equal(breath.Scale, ((global::Avalonia.Media.ScaleTransform)transforms.Children[1]).ScaleX, 6);
+            Assert.Equal(breath.Angle, ((global::Avalonia.Media.RotateTransform)transforms.Children[2]).Angle, 6);
             // The WPF glow pulse is not ported (it animated a DropShadowEffect every frame, P82).
             hub.AdvanceMenuClick(10000);
             SetField("_menuFadeStart", now - 275);

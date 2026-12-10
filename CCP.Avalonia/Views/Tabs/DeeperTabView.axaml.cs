@@ -47,14 +47,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty && IsVisible) RefreshWebcamColumn(); };
         }
 
+        private TopLevel? _hookedTopLevel;
+        private AppSettings? _hookedSettings;
+        private bool _subscriptionsHooked;
+
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
             base.OnAttachedToVisualTree(e);
-            Platform.WebcamTracker.Instance.StateChanged += RefreshWebcamStatus;
+            if (!_subscriptionsHooked)
+            {
+                Platform.WebcamTracker.Instance.StateChanged += RefreshWebcamStatus;
+                CoreMods.ModChanged += OnModChanged;
+                _hookedSettings = CoreSettings.Current;
+                _hookedSettings.PropertyChanged += OnWebcamSettingsChanged;
+                Platform.WebcamTracker.Instance.StateChanged += RefreshWebcamColumn;
+                _subscriptionsHooked = true;
+            }
+            if (TopLevel.GetTopLevel(this) is { } top && !ReferenceEquals(_hookedTopLevel, top))
+            {
+                if (_hookedTopLevel != null) _hookedTopLevel.Closed -= OnHostTopLevelClosed;
+                _hookedTopLevel = top;
+                _hookedTopLevel.Closed += OnHostTopLevelClosed;
+            }
             RefreshWebcamStatus();
-            CoreMods.ModChanged += OnModChanged;
-            CoreSettings.Current.PropertyChanged += OnWebcamSettingsChanged;
-            Platform.WebcamTracker.Instance.StateChanged += RefreshWebcamColumn;
             RefreshWebcamColumn();
             ApplyFeatureArt();
             if (Owner is { } shell) shell.InitializeDeeperHub();
@@ -63,21 +78,49 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
-            FinishImportReveal();
-            _searchDebounce?.Stop();
-            Platform.WebcamTracker.Instance.StateChanged -= RefreshWebcamStatus;
-            CoreMods.ModChanged -= OnModChanged;
-            CoreSettings.Current.PropertyChanged -= OnWebcamSettingsChanged;
-            Platform.WebcamTracker.Instance.StateChanged -= RefreshWebcamColumn;
+            CleanupSubscriptionsAndTimers();
             base.OnDetachedFromVisualTree(e);
         }
 
-        internal void RefreshWebcamStatus() => Helpers.WebcamStatusPresentation.Paint(this,
-            "WebcamStatusChipDeeperDot", "TxtWebcamStatusChipDeeper", Platform.WebcamTracker.Instance.State);
+        private void OnHostTopLevelClosed(object? sender, EventArgs e) => CleanupSubscriptionsAndTimers();
+
+        private void CleanupSubscriptionsAndTimers()
+        {
+            FinishImportReveal();
+            _searchDebounce?.Stop();
+            if (_hookedTopLevel != null)
+            {
+                _hookedTopLevel.Closed -= OnHostTopLevelClosed;
+                _hookedTopLevel = null;
+            }
+            if (_subscriptionsHooked)
+            {
+                Platform.WebcamTracker.Instance.StateChanged -= RefreshWebcamStatus;
+                CoreMods.ModChanged -= OnModChanged;
+                if (_hookedSettings != null)
+                {
+                    _hookedSettings.PropertyChanged -= OnWebcamSettingsChanged;
+                    _hookedSettings = null;
+                }
+                Platform.WebcamTracker.Instance.StateChanged -= RefreshWebcamColumn;
+                _subscriptionsHooked = false;
+            }
+        }
+
+        internal void RefreshWebcamStatus()
+        {
+            if (TopLevel.GetTopLevel(this) is { PlatformImpl: null }) return;
+            Helpers.WebcamStatusPresentation.Paint(this,
+                "WebcamStatusChipDeeperDot", "TxtWebcamStatusChipDeeper", Platform.WebcamTracker.Instance.State);
+        }
 
         /// <summary>ModChanged can be raised off the UI thread, so the repaint is marshalled.</summary>
         private void OnModChanged(object? sender, ModPackage mod) =>
-            Dispatcher.UIThread.Post(ApplyFeatureArt);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_subscriptionsHooked || TopLevel.GetTopLevel(this) is { PlatformImpl: null }) return;
+                ApplyFeatureArt();
+            });
 
         /// <summary>
         /// The two deeper.png plates, mod override first - the split of WPF's ModResourceResolver
@@ -95,6 +138,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 AlignmentX = AlignmentX.Right,
             };
             DeeperSideArt.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
+            DeeperHeroWash.IsVisible = false; // WPF DeeperTabView.xaml:336: the art alone, no wash under it
         }
 
         // WPF's IsVisibleChanged -> OnDeeperTabVisibilityChanged is the shell's SwitchTabFx here.
@@ -109,7 +153,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         internal void RefreshWebcamColumn()
         {
             if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(RefreshWebcamColumn); return; }
-            if (ViewModel == null) return;
+            if (ViewModel == null || TopLevel.GetTopLevel(this) is { PlatformImpl: null }) return;
             ViewModel.RefreshWebcamColumn();
             bool consented = WebcamConsent.IsCurrent(CoreSettings.Current);
             DeeperWebcamConsentCard.Background = new SolidColorBrush(consented
@@ -193,7 +237,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// <summary>WPF DeeperTab_PreviewKeyDown: Ctrl+F anywhere on the tab focuses the search box.</summary>
         private void DeeperTab_KeyDown(object? sender, KeyEventArgs e)
         {
-            if (e.Key != Key.F || !e.KeyModifiers.HasFlag(KeyModifiers.Control) || TxtDeeperSearch is not { } box) return;
+            if (e.Key != Key.F || !e.KeyModifiers.HasFlag(KeyModifiers.Control)
+                || !DeeperFullBody.IsVisible || TxtDeeperSearch is not { } box) return;
             box.Focus();
             box.SelectAll();
             e.Handled = true;
@@ -206,6 +251,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             => Owner?.BtnDeeperNewEnhancement_Click(sender, e);
         private void BtnDeeperOpenLibraryFolder_Click(object? sender, RoutedEventArgs e) => Owner?.OpenDeeperLibraryFolder();
         private void BtnDeeperOpenPlayer_Click(object? sender, RoutedEventArgs e) => Owner?.BtnDeeperOpenPlayer_Click();
+        // ---- Play-only view (MainShellWindow.DeeperPlayView.cs) ----
+        private void CmbDeeperPlayFile_SelectionChanged(object? sender, SelectionChangedEventArgs e) => Owner?.CmbDeeperPlayFile_SelectionChanged(sender, e);
+        private void BtnDeeperPlayBrowse_Click(object? sender, RoutedEventArgs e) => Owner?.BtnDeeperPlayBrowse_Click(sender, e);
+        private void BtnDeeperPlayStart_Click(object? sender, RoutedEventArgs e) => Owner?.BtnDeeperPlayStart_Click(sender, e);
+        private void BtnDeeperOpenFullLayout_Click(object? sender, RoutedEventArgs e) => Owner?.BtnDeeperOpenFullLayout_Click(sender, e);
+        private void BtnDeeperBackToPlayView_Click(object? sender, RoutedEventArgs e) => Owner?.BtnDeeperBackToPlayView_Click(sender, e);
         private void BtnDeeperTutorial_Click(object? sender, RoutedEventArgs e) => Owner?.StartDeeperTabTutorial();
         // WPF MainWindow.BlinkTrainer.cs:1410: both setup cards use the same handlers.
         private BlinkTrainerTabView? WebcamActions => Owner?.Named<BlinkTrainerTabView>("BlinkTrainerTab");
@@ -226,7 +277,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (e.PropertyName?.StartsWith("Webcam", StringComparison.Ordinal) == true && !_webcamRefreshQueued)
             {
                 _webcamRefreshQueued = true;
-                Dispatcher.UIThread.Post(() => { _webcamRefreshQueued = false; RefreshWebcamColumn(); });
+                Dispatcher.UIThread.Post(() =>
+                {
+                    _webcamRefreshQueued = false;
+                    if (!_subscriptionsHooked || TopLevel.GetTopLevel(this) is { PlatformImpl: null }) return;
+                    RefreshWebcamColumn();
+                });
             }
         }
         private bool _webcamRefreshQueued;
@@ -234,7 +290,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private void BtnDeeperWelcomeDemo_Click(object? sender, RoutedEventArgs e) => Owner?.BtnDeeperWelcomeDemo_Click();
         private void BtnDeeperWelcomeTour_Click(object? sender, RoutedEventArgs e) => Owner?.BtnDeeperWelcomeTour_Click();
         private void BtnOpenDeviceSettings_Click(object? sender, RoutedEventArgs e)
-            => Owner?.OpenAppSettingsSection("devices");
+            => Owner?.OpenDeviceSettings();
 
         private void DeeperPillAll_Click(object? sender, RoutedEventArgs e)
         {
@@ -356,7 +412,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private bool _webcam;
         private DeeperFilter.SortMode _sort = DeeperFilter.SortMode.Recent;
         private bool _descending = DeeperFilter.DefaultDescending(DeeperFilter.SortMode.Recent);
-        private bool _libraryError;
 
         // The shell/visual-tree attach owns the first scan. Keeping construction cheap prevents
         // the first show from enumerating the folder twice (the standalone renderer still scans
@@ -364,15 +419,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         public DeeperTabViewModel() { }
 
         public event PropertyChangedEventHandler? PropertyChanged;
+        internal IReadOnlyList<EnhancementLibraryEntry> AllEntries => _allEntries;
         public ObservableCollection<DeeperLibraryRowVm> FilteredEntries { get; } = new();
         public DeeperFilter.MediaTypeFilter MediaType => _mediaType;
         public bool Haptics => _haptics;
         public bool Webcam => _webcam;
-        public bool ShowLibraryError => _libraryError;
-        public string LibraryErrorText => Loc.Get("deeper_import_library_not_ready");
-        public bool ShowLibraryEmpty => !_libraryError && FilteredEntries.Count == 0;
+        // WPF MainWindow.DeeperHub.cs:383-403 + EnhancementLibrary.ScanLibrary: a scan that fails logs and lists what
+        // it read, so an unreadable folder reads as the plain empty library (the import toast names it, :772).
+        public bool ShowLibraryEmpty => FilteredEntries.Count == 0;
         // WPF MainWindow.DeeperHub.cs:383-403: no actions for filtered-out files.
-        public bool ShowLibraryEmptyActions => !_libraryError && _allEntries.Count == 0;
+        public bool ShowLibraryEmptyActions => _allEntries.Count == 0;
         public string LibraryEmptyText => Loc.Get(_allEntries.Count == 0 ? "deeper_library_empty" : "deeper_hub_empty_filtered");
         public string LibraryCountText => FilteredEntries.Count == _allEntries.Count
             ? Loc.GetF("deeper_library_count_fmt", _allEntries.Count)
@@ -397,7 +453,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // A row in its undo grace period stays hidden although the file is still on disk
             // (WPF MainWindow.DeeperHub.cs:733).
             _allEntries.AddRange(result.Entries.Where(e => !PendingDeletes.ContainsKey(FullPath(e.FilePath))));
-            _libraryError = result.HasError;
             ApplyFilter();
             // WPF MainWindow.TabNavigation.cs:480 and MainWindow.DeeperHub.cs:741: only a
             // visible door starts parsing. Hidden attachment/imports still rebuild the index.
@@ -583,20 +638,41 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             }
             Notify(nameof(LibraryCountText), nameof(ShowLibraryEmpty), nameof(ShowLibraryEmptyActions), nameof(LibraryEmptyText),
                 nameof(PillAllCount), nameof(PillVideoCount), nameof(PillAudioCount),
-                nameof(PillHapticsCount), nameof(PillWebcamCount), nameof(ShowLibraryError),
+                nameof(PillHapticsCount), nameof(PillWebcamCount),
                 nameof(SortDirectionGlyph));
         }
+
+        /// <summary>WPF MainWindow.DeeperHub.cs:203-221: an auto-tag chip reads its localised name ("Haptics", "Webcam") on
+        /// its own house chip colour, in TextLight; an unknown tag keeps its id on the Deeper accent at 20 %. A missing
+        /// key costs one chip's colour, never the row (WPF RowBrush).</summary>
+        internal static DeeperAutoTagVm AutoTag(string tag)
+        {
+            var (glyph, key, bgKey) = tag switch
+            {
+                EnhancementAutoTagger.TagHaptics => (IconKind.PhoneVibrate, "deeper_library_autotag_haptics", "DeeperHubHapticsChipBgBrush"),
+                EnhancementAutoTagger.TagWebcam => (IconKind.Camera, "deeper_library_autotag_webcam", "DeeperHubWebcamChipBgBrush"),
+                _ => (IconKind.Circle, "", "DeeperAccentTransparent20Brush"),
+            };
+            return new DeeperAutoTagVm
+            {
+                Glyph = glyph,
+                Label = string.IsNullOrEmpty(key) ? tag : Loc.Get(key),
+                Background = RowBrush(bgKey, Brushes.Transparent),
+                Foreground = RowBrush("TextLightBrush", Brushes.White),
+            };
+        }
+
+        // ActualThemeVariant is a UI-thread property; a library reload off it (tests, a background refresh) looks the
+        // brush up without a variant, which finds the same theme brushes (they live outside the theme dictionaries).
+        private static IBrush RowBrush(string key, IBrush fallback) =>
+            global::Avalonia.Application.Current is { } app
+            && app.TryGetResource(key, Dispatcher.UIThread.CheckAccess() ? app.ActualThemeVariant : null, out var v) && v is IBrush b
+                ? b : fallback;
 
         private static DeeperLibraryRowVm BuildRow(EnhancementLibraryEntry entry)
         {
             var isAudio = string.Equals(entry.MediaType, MediaTypes.Audio, StringComparison.OrdinalIgnoreCase);
-            var tags = entry.AutoTags.Select(tag => new DeeperAutoTagVm
-            {
-                Glyph = tag.Equals(EnhancementAutoTagger.TagHaptics, StringComparison.OrdinalIgnoreCase) ? IconKind.PhoneVibrate : IconKind.Camera,
-                Label = tag,
-                Background = new SolidColorBrush(Color.FromArgb(0x33, 0x7B, 0x5C, 0xFF)),
-                Foreground = new SolidColorBrush(Color.FromRgb(0xB8, 0xA6, 0xFF)),
-            }).ToList();
+            var tags = (entry.AutoTags ?? new List<string>()).Select(AutoTag).ToList();
             var source = DescribeSource(entry.MediaSource);
             // WPF MainWindow.DeeperHub.cs:225,262-266.
             var eligible = MainShellWindow.IsCatalogueEligible(entry);
@@ -618,10 +694,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 Entry = entry,
                 Name = entry.Name,
                 MediaTypeIcon = isAudio ? IconKind.MusicNote2 : IconKind.Video,
-                MediaTypeBadgeBg = new SolidColorBrush(Color.FromArgb(0x33,
-                    isAudio ? (byte)0xFF : (byte)0x7B,
-                    isAudio ? (byte)0x69 : (byte)0x5C,
-                    isAudio ? (byte)0xB4 : (byte)0xFF)),
+                // WPF MainWindow.DeeperHub.cs:199-201, 235: the theme's type-badge brushes (#40 alpha).
+                MediaTypeBadgeBg = RowBrush(isAudio ? "DeeperHubAudioBadgeBgBrush" : "DeeperHubVideoBadgeBgBrush", Brushes.Transparent),
                 CreatorDisplay = entry.Creator,
                 ShowCreator = !string.IsNullOrEmpty(entry.Creator),
                 MediaSourceGlyph = source.Glyph,
@@ -629,7 +703,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 MediaSourceTooltip = source.Glyph == IconKind.Warning ? Loc.Get("deeper_hub_tip_media_missing") : source.Label,
                 DurationDisplay = entry.DurationSeconds > 0 ? MediaDurationCache.Format(entry.DurationSeconds) : "",
                 ShowDuration = entry.DurationSeconds > 0,
-                MediaSourceBrush = source.Exists ? new SolidColorBrush(Color.FromRgb(0x4A, 0xDE, 0x80)) : Brushes.Gray,
+                // WPF MainWindow.DeeperHub.cs:273-294: the Deeper accent for a URL or a present file, TextMuted for a missing one.
+                MediaSourceBrush = RowBrush(source.Exists ? "DeeperAccentBrush" : "TextMutedBrush", Brushes.Gray),
                 ShowMediaSource = !string.IsNullOrEmpty(source.Label),
                 TimestampDisplay = FormatRelativeTime(entry.LastModified),
                 ShowTimestamp = entry.LastModified != default,

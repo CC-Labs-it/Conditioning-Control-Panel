@@ -142,7 +142,7 @@ public sealed class SessionRunWireTests
                 Assert.Equal(level, home.FindControl<Slider>("HomeSliderDuck")!.Value);
                 Assert.Equal(enabled, audio.FindControl<CheckBox>("ChkAudioDuck")!.IsChecked);
                 Assert.Equal(enabled, home.FindControl<CheckBox>("HomeChkAudioDuck")!.IsChecked);
-                Assert.Equal($"{level}%", audio.FindControl<TextBlock>("TxtDuck")!.Text);
+                Assert.Equal($"{level}%", audio.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtDuck")!.Text);
                 Assert.Equal($"{level}%", home.FindControl<TextBlock>("HomeTxtDuck")!.Text);
             }
             Check(20, false);
@@ -640,7 +640,24 @@ public sealed class SessionRunWireTests
                 Assert.True(runner.IsRunning);
                 Assert.True(CoreEngine.IsRunning);
                 Assert.True(shell.IsSessionFeatureLockActive);   // seeded by the runner, not the engine
-                Assert.StartsWith("Wire Test 00:", shell.Named<TextBlock>("TxtStartLabel")!.Text);
+                // WPF: "■ Stop" on OnSessionStarted's #DC3545; the name and clock never reach the button
+                // (UpdateStartButton swapped their labels out), the bar status line carries them.
+                Assert.Equal(Loc.Get("label_stop"), shell.Named<TextBlock>("TxtStartLabel")!.Text);
+                Assert.Equal("■", shell.Named<TextBlock>("TxtStartIcon")!.Text);
+                Assert.Equal(60, shell.Named<TextBlock>("TxtStartLabel")!.Width);
+                Assert.Equal(global::Avalonia.Media.Color.FromRgb(220, 53, 69),
+                    Assert.IsAssignableFrom<global::Avalonia.Media.ISolidColorBrush>(shell.Named<Button>("BtnStart")!.Background).Color);
+                shell.OnSessionTick();   // a tick keeps it
+                Assert.Equal(Loc.Get("label_stop"), shell.Named<TextBlock>("TxtStartLabel")!.Text);
+                Assert.Equal("■", shell.Named<TextBlock>("TxtStartIcon")!.Text);
+                Assert.StartsWith("Wire Test - ", shell.Named<TextBlock>("TxtPresetsStatus")!.Text);
+                if (System.Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence && !directCoreStop)
+                {
+                    System.IO.Directory.CreateDirectory(evidence);
+                    HeadlessFrame.Publish(shell);
+                    using var frame = shell.CaptureRenderedFrame();
+                    frame?.Save(System.IO.Path.Combine(evidence, "StartButton-session.png"));
+                }
                 var presets = shell.Named<PresetsTabView>("PresetsTab")!;
                 var stopLabel = Assert.IsType<TextBlock>(presets.BtnStartSession.Content).Text!;
                 Assert.StartsWith("STOP SESSION (00:", stopLabel);
@@ -820,6 +837,57 @@ public sealed class SessionRunWireTests
                 CoreSession.IsSessionRunningProvider = null;
                 AvApp.Sessions = null;
                 CoreEngine.Stop();
+                shell.Close();
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>WPF MainWindow.Presets.cs:1767-1779 waits on its whole busy rule, not playback alone: a browser
+    /// video session (or a floating instance) holds the recap for the 15 tries and then opens it passive
+    /// (:1804-1805), and a teardown still running holds it up to 50 tries, after which nothing is up and the
+    /// recap opens modal.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecapWaitsOnTheBrowserSessionAndATeardownAsWpf(bool teardown)
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+
+            var shell = new MainShellWindow();
+            shell.Show();
+            var previousVideo = CoreEngine.Video;
+            try
+            {
+                CoreEngine.Video = null;   // no scheduler clip: only the seam's state is busy
+                int retries = 0;
+                shell.SessionSummaryCleaning = () => teardown;
+                shell.SessionSummaryVideoUp = () => !teardown;   // a browser session never clears in this run
+                shell.SessionSummaryDelay = interval =>
+                {
+                    Assert.Equal(System.TimeSpan.FromMilliseconds(200), interval);
+                    Assert.Empty(shell.OwnedWindows.OfType<SessionCompleteWindow>());
+                    Assert.Null(shell._liveSessionRecap);
+                    retries++;
+                    return Task.CompletedTask;
+                };
+                shell.OnSessionLogReady(null, new SessionLogReadyEventArgs(new SessionLog { SessionName = "Busy Wait" }));
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(teardown ? 50 : 15, retries);
+                var recap = teardown ? Assert.Single(shell.OwnedWindows.OfType<SessionCompleteWindow>())
+                    : Assert.IsType<SessionCompleteWindow>(shell._liveSessionRecap);
+                Assert.Equal(teardown, recap.IsDialog);
+                Assert.Equal(teardown, recap.ShowActivated);
+                recap.Close();
+            }
+            finally
+            {
+                CoreEngine.Video = previousVideo;
                 shell.Close();
             }
             return Task.CompletedTask;

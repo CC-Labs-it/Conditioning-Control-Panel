@@ -25,14 +25,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             url.KeyDown += (_, e) => { if (e.Key == Key.Enter) Accept(url); };
             ok.Click += (_, _) => Accept(url);
             cancel.Click += (_, _) => Close();
+            // WPF UrlPromptDialog.xaml.cs:22: the field takes focus with its text selected.
+            Opened += (_, _) => { url.Focus(); url.SelectAll(); };
         }
 
         private void Accept(TextBox url)
         {
-            var text = url.Text?.Trim();
+            var text = (url.Text ?? "").Trim();
             var error = this.FindControl<TextBlock>("TxtError")!;
 
-            if (string.IsNullOrWhiteSpace(text))
+            // WPF UrlPromptDialog.xaml.cs:27-34: only an absolute http(s) URL is accepted.
+            if (!System.Uri.TryCreate(text, System.UriKind.Absolute, out var uri)
+                || (uri.Scheme != System.Uri.UriSchemeHttp && uri.Scheme != System.Uri.UriSchemeHttps))
             {
                 error.Text = Loc.Get("deeper_url_prompt_invalid");
                 error.IsVisible = true;

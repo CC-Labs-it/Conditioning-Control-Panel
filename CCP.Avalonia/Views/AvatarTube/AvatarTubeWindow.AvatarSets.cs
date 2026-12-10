@@ -100,6 +100,19 @@ public partial class AvatarTubeWindow
         return others ? null : only;
     }
 
+    // Test seam: the active mod's companion name (WPF App.Mods.GetCompanionName()).
+    internal static Func<string?> CompanionNameSource = static () => CoreMods.Service?.GetCompanionName();
+
+    /// <summary>WPF NeutralTubeTitle (Avatar.cs:944-949): on CCP Default wearing the single animated
+    /// avatar, the tube and the Look label read the mod's neutral companion name. Not upper-cased.</summary>
+    internal static string? NeutralTubeTitle()
+    {
+        if (!CoreMods.IsCCPDefault || SingleEmoteSet() == null) return null;
+        string? name;
+        try { name = CompanionNameSource(); } catch { name = null; }
+        return string.IsNullOrWhiteSpace(name) ? null : name;
+    }
+
     internal int[] PickableAvatarSets() => SingleEmoteSet() is int only ? new[] { only }
         : _portrait != null ? Enumerable.Range(1, _portrait.Manifest.Skins.Count).ToArray() : SupportedAvatarSets();
 

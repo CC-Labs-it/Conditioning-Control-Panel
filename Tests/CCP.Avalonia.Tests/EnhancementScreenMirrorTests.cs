@@ -247,6 +247,10 @@ public sealed class EnhancementScreenMirrorTests {
         foreach (var forged in new[] { "ccp_fullscreen_on", "\"ccp_fullscreen_on\"", "ccp_key:F:0:0", "ccp_key:F:1:0" }) host.OnWebMessage(forged);
         Assert.Null(Fullscreen(player)); Assert.Empty(topo.Calls); Assert.False(mirror.IsMirroring);
         Assert.DoesNotContain("ccp_fullscreen_on", EnhancementPlayerWindow.BrowserFullscreenScript);
+        // WPF xaml.cs:1663, 2903-2908: an F inside a page with no video still reaches the forced fullscreen. Here the
+        // page itself asks the engine (inside the key's own gesture), and the native signal below does the entering.
+        Assert.Contains("k==='F'&&!e.repeat&&!any()&&(enter()||page())", EnhancementPlayerWindow.BrowserFullscreenScript);
+        Assert.Contains("function page(){var d=document.documentElement;", EnhancementPlayerWindow.BrowserFullscreenScript);
         host.OnNativeFullscreenEntered(); Assert.NotNull(Fullscreen(player)); Assert.True(mirror.IsMirroring);
         host.OnWebMessage("ccp_key:F:0:0"); Assert.Null(Fullscreen(player)); Assert.False(mirror.IsMirroring); });
     [Fact]
@@ -287,6 +291,9 @@ public sealed class EnhancementScreenMirrorTests {
         CoreSettings.Current.StrictLockEnabled = false; var popup = player.FindControl<global::Avalonia.Controls.Primitives.Popup>("ChangePopup")!; popup.IsOpen = true; Assert.True(popup.IsOpen); Assert.True(player.IsVisible);
         player.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
         player.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Escape });
+        // WPF EnhancementPlayerWindow.xaml:304-306 PopupAnimation="Fade": the popup is a FadePopup (lane j9), held open
+        // through its 150 ms fade-out; settle the fade before reading IsOpen.
+        global::ConditioningControlPanel.Avalonia.Controls.FadePopup.SettleAll();
         Assert.False(popup.IsOpen); Assert.True(player.IsVisible); });
     [Fact]
     public Task RunRestoresItsStateAfterAFailedCheck() => Run(false, (player, host, topo, mirror) => {

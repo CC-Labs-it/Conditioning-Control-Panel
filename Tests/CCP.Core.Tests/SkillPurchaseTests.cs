@@ -155,17 +155,60 @@ public class SkillPurchaseTests : IDisposable
         LocalizationManager.Instance.SetLanguage(locale);
         try
         {
-            foreach (var (status, json, key) in new[] { (401, "{}", "skill_err_purchase_session_expired"), (500, "{}", "dialog_purchase_failed"), (200, "null", "skill_err_invalid_response"), (200, "{'success':false}", "dialog_purchase_failed"), (0, "", "wizard_connect_failed") })
+            foreach (var (status, json, expected) in new[]
+            {
+                (401, "{}", Loc.GetF("skill_err_purchase_session_expired", Loc.Get("nav_door_settings"))),
+                (500, "{}", Loc.GetF("msg_export_server_error_0", HttpStatusCode.InternalServerError)),
+                (200, "null", Loc.Get("skill_err_invalid_response")),
+                (200, "{'success':false}", Loc.Get("skill_err_purchase_failed")),
+                (0, "", Loc.Get("skill_err_connection_failed")),
+            })
             {
                 var (service, http, _) = Make(Settings(Skill.Cost));
                 http.Answers.Enqueue(status == 0 ? () => throw new HttpRequestException() : Json((HttpStatusCode)status, json));
                 var error = (await service.PurchaseSkillAsync(Skill.Id)).Error!;
-                Assert.StartsWith(Loc.GetF(key, Loc.Get("nav_door_settings")), error);
+                Assert.Equal(expected, error);
                 if (status == 401) Assert.All(new[] { Loc.Get("nav_door_settings") + " → " + account, recovery }, text => Assert.Contains(text, error));
             }
         }
         finally { LocalizationManager.Instance.SetLanguage(language); }
     }
+    // WPF ProfileSyncService.cs:3982-3983 and :4004: the English a player reads on an expired session and a
+    // bodiless reply, character for character (the gear emoji, no closing period).
+    [Fact]
+    public async Task EnglishFailuresReadAsWpf()
+    {
+        var language = LocalizationManager.Instance.CurrentLanguage;
+        LocalizationManager.Instance.SetLanguage("en");
+        try
+        {
+            var door = Loc.Get("nav_door_settings");
+            var (service, http, _) = Make(Settings(Skill.Cost));
+            http.Answers.Enqueue(Json(HttpStatusCode.Unauthorized, "{}"));
+            Assert.Equal($"Your session has expired. Open ⚙️ {door} → Account and sign in again to purchase skills.",
+                (await service.PurchaseSkillAsync(Skill.Id)).Error);
+            (service, http, _) = Make(Settings(Skill.Cost));
+            http.Answers.Enqueue(Json(HttpStatusCode.OK, "null"));
+            Assert.Equal("Invalid server response", (await service.PurchaseSkillAsync(Skill.Id)).Error);
+            // WPF :3990 and :3996: a refusal with no error reads the status code's enum NAME (HttpStatusCode.ToString).
+            foreach (var json in new[] { "{}", "<html>boom</html>" })
+            {
+                (service, http, _) = Make(Settings(Skill.Cost));
+                http.Answers.Enqueue(Json(HttpStatusCode.InternalServerError, json));
+                Assert.Equal("Server error: InternalServerError", (await service.PurchaseSkillAsync(Skill.Id)).Error);
+            }
+            // WPF :4033 and :4044: a rejection that names no error.
+            (service, http, _) = Make(Settings(Skill.Cost + 5));
+            http.Answers.Enqueue(Json(HttpStatusCode.OK, "{'success':false}"));
+            Assert.Equal("Purchase failed", (await service.PurchaseSkillAsync(Skill.Id)).Error);
+            // WPF :4071: any exception on the way.
+            (service, http, _) = Make(Settings(Skill.Cost));
+            http.Answers.Enqueue(() => throw new HttpRequestException());
+            Assert.Equal("Connection failed. Please check your internet connection.", (await service.PurchaseSkillAsync(Skill.Id)).Error);
+        }
+        finally { LocalizationManager.Instance.SetLanguage(language); }
+    }
+
     [Fact]
     public void LifetimeSpendOnlyRises()
     {

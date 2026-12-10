@@ -24,6 +24,7 @@ public sealed class SectionEdgeLift : Grid
     private bool _spin, _run, _attached;
     private double _lap, _lastSeconds;
     internal bool IsSpinning => _clock.IsEnabled;
+    internal TimeSpan ClockInterval => _clock.Interval;
     internal double OffsetOf(int side) => _offsets[side];
 
     public SectionEdgeLift()
@@ -55,7 +56,9 @@ public sealed class SectionEdgeLift : Grid
             _bands[i] = band;
             _moves[i] = move;
         }
-        _clock = new FrameClock(this) { Interval = TimeSpan.FromSeconds(1.0 / 24) };
+        // 30 fps shares TopLevelFrameSource's 33 ms beat with the shell's other loops (deviation from WPF 24 fps;
+        // motion is elapsed-time based, so the 12 s lap speed is unchanged: docs/avalonia-decisions.html).
+        _clock = new FrameClock(this) { Interval = TimeSpan.FromSeconds(1.0 / 30) };
         _clock.Tick += (_, _) =>
         {
             double now = _watch.Elapsed.TotalSeconds;
@@ -66,6 +69,7 @@ public sealed class SectionEdgeLift : Grid
 
     internal void Paint(Color color, int ms)
     {
+        var clear = Color.FromArgb(0, color.R, color.G, color.B);
         for (int i = 0; i < 4; i++)
         {
             _bands[i].Transitions = ms <= 0 ? null : new global::Avalonia.Animation.Transitions
@@ -73,12 +77,11 @@ public sealed class SectionEdgeLift : Grid
                 new global::Avalonia.Animation.BrushTransition { Property = Border.BackgroundProperty,
                     Duration = TimeSpan.FromMilliseconds(ms), Easing = new global::Avalonia.Animation.Easings.QuadraticEaseOut() },
             };
-            _bands[i].Background = new SolidColorBrush(color);
-            _bands[i].OpacityMask = new LinearGradientBrush
+            _bands[i].Background = new LinearGradientBrush
             {
                 StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
                 EndPoint = new RelativePoint(i % 2 == 0 ? 1 : 0, i % 2 == 0 ? 0 : 1, RelativeUnit.Relative),
-                GradientStops = { new GradientStop(Colors.Transparent, 0.4), new GradientStop(Colors.Black, 0.5), new GradientStop(Colors.Transparent, 0.6) },
+                GradientStops = { new GradientStop(clear, 0.4), new GradientStop(color, 0.5), new GradientStop(clear, 0.6) },
             };
         }
     }

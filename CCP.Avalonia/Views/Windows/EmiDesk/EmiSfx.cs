@@ -102,18 +102,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 if (CoreAudio.IsOutputSuppressed) return;                                  // WPF EmiSfx.cs:156
                 if (EmiDeskService.Instance.LineEngine.HoldActive) return;                  // WPF EmiSfx.cs:161
                 float master = Math.Clamp(level / 100f, 0f, 1f);
-                foreach (var rel in candidates)
-                {
-                    var path = ContentLocator.Resolve(Path.Combine("Resources", "sounds", rel.Replace('/', Path.DirectorySeparatorChar)));
-                    if (string.IsNullOrEmpty(path) || !File.Exists(path)) continue;
+                if (FirstExisting(candidates) is { } path)
                     CoreAudio.PlayOneShot(path, Math.Clamp(master * scale, 0f, 1f), tag);
-                    return;
-                }
             }
             catch (Exception ex)
             {
                 Log.Debug(ex, "[EmiDesk] sfx {Tag} failed", tag);
             }
+        }
+
+        /// <summary>WPF EmiSfx.cs:176-190: the first candidate that exists through ModResourceResolver.ResolveAudioPath
+        /// (a mod's replacement first, then the shipped or downloaded cue), or null for silence.</summary>
+        internal static string? FirstExisting(string[] candidates)
+        {
+            foreach (var rel in candidates)
+            {
+                string path;
+                try { path = Platform.SoundPath.Resolve(rel); }
+                catch { continue; }
+                if (!string.IsNullOrEmpty(path) && File.Exists(path)) return path;
+            }
+            return null;
         }
     }
 }

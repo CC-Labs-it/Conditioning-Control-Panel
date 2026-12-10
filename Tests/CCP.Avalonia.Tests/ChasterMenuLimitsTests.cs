@@ -43,12 +43,14 @@ public sealed class ChasterMenuLimitsTests
         ChasterBillTests.Click(window, control);
     }
 
-    private sealed class FakeChaster(bool locked) : HttpMessageHandler
+    private sealed class FakeChaster(bool locked, bool twoLocks = false) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            var end = DateTime.UtcNow.AddDays(2).ToString("o");
+            var spare = twoLocks ? ",{\"_id\":\"l2\",\"title\":\"Spare Cage\",\"status\":\"locked\",\"role\":\"wearer\",\"endDate\":\"" + end + "\"}" : "";
             var body = request.RequestUri!.AbsolutePath == "/locks"
-                ? !locked ? "[]" : "[{\"_id\":\"l1\",\"title\":\"Test Cage\",\"status\":\"locked\",\"role\":\"wearer\",\"endDate\":\"" + DateTime.UtcNow.AddDays(2).ToString("o") + "\"}]" : "{}";
+                ? !locked ? "[]" : "[{\"_id\":\"l1\",\"title\":\"Test Cage\",\"status\":\"locked\",\"role\":\"wearer\",\"endDate\":\"" + end + "\"}" + spare + "]" : "{}";
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
         }
     }
@@ -61,7 +63,7 @@ public sealed class ChasterMenuLimitsTests
         public void Clear() => _tokens = null;
     }
 
-    private static async Task Run(Func<ChasterService, ChasterTabView, Window, Task> body, bool locked = true)
+    private static async Task Run(Func<ChasterService, ChasterTabView, Window, Task> body, bool locked = true, bool twoLocks = false)
     {
         if (Application.Current is null)
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
@@ -81,7 +83,7 @@ public sealed class ChasterMenuLimitsTests
         s.ChasterRelockPastEnd = false;
         s.ChasterFlashDodge = false;
         var directory = Directory.CreateTempSubdirectory("ccp-chaster-menu-").FullName;
-        var chaster = new ChasterService(new ChasterClient(new FakeChaster(locked)), new MemoryTokens(), Path.Combine(directory, "tab.json"),
+        var chaster = new ChasterService(new ChasterClient(new FakeChaster(locked, twoLocks)), new MemoryTokens(), Path.Combine(directory, "tab.json"),
             () => new ChasterOptions(s.ChasterTabEnabled, s.ChasterLockId, new HashSet<string>(s.ChasterPrices),
                 TabLimits.FromMinutes(LimitChange.Effective(s.ChasterDayLimit, DateTime.UtcNow), LimitChange.Effective(s.ChasterBacklogLimit, DateTime.UtcNow)),
                 Paused: s.ChasterPaused, PriceOverrides: s.ChasterPriceOverrides));
@@ -222,6 +224,115 @@ public sealed class ChasterMenuLimitsTests
         }
         finally { w.MouseUp(point, MouseButton.Left); Dispatcher.UIThread.RunJobs(); }
     }));
+
+    // WPF ChasterTabView.xaml:456-462: the tag hangs on a 14 px string (#B0F3EAD9, 1.4) and its paper, 12 px lower,
+    // throws a DropShadowEffect (blur 14, depth 4 at 315 degrees, 0.45 black), drawn here as a BoxShadow, never an Effect.
+    [Fact]
+    public Task PaperTagHangsOnItsStringAndThrowsWpfsShadow() => AvaloniaTestDispatcher.RunAsync(() => Run(async (chaster, tab, w) =>
+    {
+        await chaster.RefreshLockAsync();
+        tab.Refresh();
+        w.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+        if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+        {
+            Directory.CreateDirectory(evidence);
+            using var frame = w.CaptureRenderedFrame();
+            frame?.Save(Path.Combine(evidence, "Chaster-" + (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_TAG") ?? "page") + ".png"));
+        }
+        var tag = tab.FindControl<Button>("PaperTag")!;
+        Assert.True(tag.IsVisible);
+        var line = Assert.Single(tag.GetVisualDescendants().OfType<global::Avalonia.Controls.Shapes.Line>());
+        Assert.Equal(new Point(0, 0), line.StartPoint);
+        Assert.Equal(new Point(0, 14), line.EndPoint);
+        Assert.Equal(1.4, line.StrokeThickness);
+        Assert.Equal(Color.Parse("#B0F3EAD9"), Assert.IsAssignableFrom<ISolidColorBrush>(line.Stroke).Color);
+        Assert.Equal(HorizontalAlignment.Center, line.HorizontalAlignment);
+        var presenter = tag.GetVisualDescendants().OfType<ContentPresenter>().Single(p => p.Name == "PART_ContentPresenter");
+        var paper = Assert.IsType<Border>(presenter.GetVisualParent());
+        Assert.Equal(new Thickness(0, 12, 0, 0), paper.Margin);
+        Assert.Equal(1, paper.BoxShadow.Count);
+        var shadow = paper.BoxShadow[0];
+        Assert.Equal(14, shadow.Blur);
+        Assert.Equal(4 * Math.Cos(Math.PI / 4), shadow.OffsetX, 2);
+        Assert.Equal(4 * Math.Cos(Math.PI / 4), shadow.OffsetY, 2);
+        Assert.Equal(Color.FromArgb(0x73, 0, 0, 0), shadow.Color);
+        Assert.Null(paper.Effect);
+        Assert.Null(tag.Effect);
+    }));
+
+    /// <summary>WPF ChasterTabView.xaml:591-593 paints the lock picker White with Black text over the implicit
+    /// Inputs.xaml:42-154 chrome, and ChasterTabView.xaml.cs:1089-1091 gives each row a local Black Foreground,
+    /// which outranks the Inputs.xaml:195-203 light text on hover and selection: black rows in the dark dropdown.</summary>
+    [Fact]
+    public Task LockPickerIsWpfsWhiteBoxWithBlackRows() => AvaloniaTestDispatcher.RunAsync(() => Run(async (_, tab, w) =>
+    {
+        await tab.LoadLocksAsync();
+        w.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+        var combo = tab.FindControl<ComboBox>("CmbLock")!;
+        Assert.True(tab.FindControl<Control>("LockRow")!.IsVisible);
+        Assert.True(combo.IsVisible);
+        Assert.Equal(Colors.Black, Assert.IsAssignableFrom<ISolidColorBrush>(combo.Foreground).Color);
+        Assert.Equal(Colors.White, Assert.IsAssignableFrom<ISolidColorBrush>(combo.Background).Color);
+        Assert.Equal(16, combo.FontSize);
+        var chrome = combo.GetVisualDescendants().OfType<Border>().First(b => b.Name == "Background");
+        Assert.Equal(Colors.White, Assert.IsAssignableFrom<ISolidColorBrush>(chrome.Background).Color);
+        Assert.Equal(new CornerRadius(8), chrome.CornerRadius);
+        var items = combo.Items.OfType<ComboBoxItem>().ToList();
+        Assert.Equal(new[] { "Test Cage", "Spare Cage" }, items.Select(i => (string)i.Content!));
+        // WPF shows the chosen lock in the closed box (its row is added with IsSelected).
+        Assert.Same(items[0], combo.SelectedItem);
+        Assert.Equal("Test Cage", combo.SelectionBoxItem);
+        var evidence = Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } dir ? dir : null;
+        var tagName = Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_TAG") ?? "page";
+        if (evidence != null)
+        {
+            Directory.CreateDirectory(evidence);
+            using var closed = w.CaptureRenderedFrame();
+            closed?.Save(Path.Combine(evidence, "Picker-closed-" + tagName + ".png"));
+        }
+        void Mark(string step) { if (evidence != null) File.AppendAllText(Path.Combine(evidence, "picker-steps-" + tagName + ".log"), step + Environment.NewLine); }
+        Mark("open");
+        combo.IsDropDownOpen = true;
+        Dispatcher.UIThread.RunJobs();
+        Mark("opened");
+        var popup = combo.GetVisualDescendants().OfType<Popup>().Single(p => p.Name == "PART_Popup");
+        Assert.True(popup.IsOpen);
+        foreach (var item in items)
+            Assert.Equal(Colors.Black, Assert.IsAssignableFrom<ISolidColorBrush>(item.Foreground).Color);
+        var selectedRow = items[0].GetVisualDescendants().OfType<Border>().Single(b => b.Name == "Bd");
+        // WPF Brushes.xaml:62 / Colors.xaml:64: TransparentPink40, #40FF69B4 until a mod theme re-tints it with its own
+        // accent (MainShellWindow.ModSwitch, as WPF's mod themes do). Earlier classes that open a shell leave CCP Default's
+        // #E84393 applied process-wide, so read the live key: the row is still the accent at 0x40 alpha.
+        Assert.True(Application.Current!.TryGetResource("TransparentPink40", null, out var pink40));
+        var accent40 = Assert.IsType<Color>(pink40);
+        Assert.Equal(0x40, accent40.A);
+        Assert.Equal(accent40, Assert.IsAssignableFrom<ISolidColorBrush>(selectedRow.Background).Color);
+        // The second row under the pointer: WPF focuses it (NotifyComboBoxItemMouseEnter) and so does the house row
+        // (InputFx.FocusOnPointerEntry), which lights :focus: pink20 behind black text.
+        Mark("hover");
+        var pseudo = (global::Avalonia.Controls.IPseudoClasses)items[1].Classes;
+        pseudo.Set(":pointerover", true);
+        pseudo.Set(":focus", true);
+        Dispatcher.UIThread.RunJobs();
+        Mark("hovered");
+        var hoverRow = items[1].GetVisualDescendants().OfType<Border>().Single(b => b.Name == "Bd");
+        Assert.Equal(Color.Parse("#20FF69B4"), Assert.IsAssignableFrom<ISolidColorBrush>(hoverRow.Background).Color);
+        Assert.Equal(Colors.Black, Assert.IsAssignableFrom<ISolidColorBrush>(items[1].Foreground).Color);
+        if (evidence != null && popup.Child is Control list)
+        {
+            // A popup root is its own top level; render its content directly rather than waiting on its frame.
+            var size = new PixelSize(Math.Max(1, (int)Math.Ceiling(list.Bounds.Width)), Math.Max(1, (int)Math.Ceiling(list.Bounds.Height)));
+            using var rtb = new global::Avalonia.Media.Imaging.RenderTargetBitmap(size);
+            rtb.Render(list);
+            rtb.Save(Path.Combine(evidence, "Picker-open-popup-" + tagName + ".png"));
+        }
+        Mark("rendered");
+        pseudo.Set(":pointerover", false);
+        pseudo.Set(":focus", false);
+        combo.IsDropDownOpen = false;
+        Dispatcher.UIThread.RunJobs();
+        Mark("closed");
+    }, twoLocks: true));
 
     // WPF ChasterTabView.xaml:465,477-487,565; CalMono supplies the Linux fallback.
     [Fact]

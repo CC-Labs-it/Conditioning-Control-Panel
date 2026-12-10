@@ -5,6 +5,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              x:Class="ConditioningControlPanel.Avalonia.Views.Controls.Companion.CompanionPickerCard">
 
@@ -53,13 +54,13 @@
                 <TextBlock x:Name="TxtLiveName" Theme="{StaticResource Type.CardTitle}" Margin="0,0,0,8"/>
                 <Grid ColumnDefinitions="*,12,*">
                     <StackPanel Grid.Column="0">
-                        <TextBlock Text="{loc:Str modmgr_label_look}" Theme="{StaticResource Type.Label}" Margin="0,0,0,3"/>
-                        <ComboBox x:Name="CmbAvatar" Theme="{DynamicResource DarkComboBoxStyle}" HorizontalAlignment="Stretch"
+                        <rows:RowLabel Text="{loc:Str modmgr_label_look}" Emblem="Colour" Margin="0,0,0,3"/>
+                        <ComboBox x:Name="CmbAvatar" Theme="{DynamicResource RowComboBoxStyle}" HorizontalAlignment="Stretch"
                                   Foreground="{DynamicResource TextLightBrush}" MinHeight="30"/>
                     </StackPanel>
                     <StackPanel Grid.Column="2">
-                        <TextBlock Text="{loc:Str modmgr_label_personality}" Theme="{StaticResource Type.Label}" Margin="0,0,0,3"/>
-                        <ComboBox x:Name="CmbPersonality" Theme="{DynamicResource DarkComboBoxStyle}" HorizontalAlignment="Stretch"
+                        <rows:RowLabel Text="{loc:Str modmgr_label_personality}" Emblem="Persona" Margin="0,0,0,3"/>
+                        <ComboBox x:Name="CmbPersonality" Theme="{DynamicResource RowComboBoxStyle}" HorizontalAlignment="Stretch"
                                   Foreground="{DynamicResource TextLightBrush}" MinHeight="30"/>
                         <!-- The deeper personality editor, right under the choice it refines. -->
                         <Button x:Name="BtnMorePersonality" Content="{loc:Str companion_v2_personality}" IsVisible="False"
@@ -107,7 +108,7 @@
             <Grid x:Name="PerkRow" Margin="0,10,0,0" ColumnDefinitions="Auto,Auto,*" ToolTip.Tip="{loc:Str modmgr_perk_tooltip}">
                 <Border x:Name="PerkBadge" Width="22" Height="22" CornerRadius="11" VerticalAlignment="Top"
                         Background="{DynamicResource PanelAccentBrush}">
-                    <TextBlock x:Name="TxtPerkGlyph" FontSize="11"
+                    <TextBlock x:Name="TxtPerkGlyph" FontSize="11" FontFamily="Segoe UI Symbol, Noto Sans Symbols 2, Noto Sans Symbols"
                                HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"/>
                 </Border>
                 <TextBlock Grid.Column="1" Text="{loc:Str modmgr_perk_label}" Theme="{StaticResource Type.Label}" VerticalAlignment="Center"

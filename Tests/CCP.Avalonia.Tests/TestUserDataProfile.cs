@@ -19,11 +19,19 @@ internal static class TestUserDataProfile
         ConditioningControlPanel.Avalonia.Platform.X11ActiveWindow.Disabled = true;
         // A chaos run must never grab the desk's right button (X11 grab / Windows low-level hook).
         ConditioningControlPanel.Avalonia.Platform.RipplePointer.Disabled = true;
+        // The lock card dead-man's switch ends the process at 40 s of a busy dispatcher with a card up: in a
+        // test host that would be a long test beside a leftover card, so the kill only logs here.
+        ConditioningControlPanel.Avalonia.Platform.LockCardDeadManSwitch.ProcessKill =
+            message => Serilog.Log.Warning("Test host: dead-man's switch kill suppressed ({M})", message);
         ConditioningControlPanel.Avalonia.Platform.Win32Windows.AwarenessDisabled = true;
         // In the winter window a shown shell would offer the holiday card; HolidayCardTests drive it themselves.
         ConditioningControlPanel.Avalonia.Platform.HolidayCardHead.Disabled = true;
+        ConditioningControlPanel.Avalonia.Platform.YearOneCardHead.Disabled = true;
         // The runner's Windows "Animation effects" flag (off on CI) must not cap every motion test to Reduced.
         ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe = () => true;
+        // The CPU-path lighter tier is Linux-only (no row and no tier on Windows, as WPF); its tests drive
+        // the Linux tier on every runner. SoftwareRenderTierTests pins the Windows half itself.
+        ConditioningControlPanel.Avalonia.Platform.SoftwareRender.LinuxTier = true;
         // The first-run wizard opens in the OS display language; on a non-English runner that would
         // switch the whole test process's strings.
         ConditioningControlPanel.Avalonia.Views.Windows.FirstRunWizard.SystemUiCulture =

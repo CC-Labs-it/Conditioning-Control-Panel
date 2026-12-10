@@ -98,7 +98,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             SldMantraChantGap.ValueChanged += SldMantraChantGap_Changed;
             ChkMantraChant.IsCheckedChanged += ChkMantraChant_Changed;
 
-            SyncFromSettings();
+            // Startup is WPF LoadSettings: the hint is refreshed (TakeoverVoiceHint).
+            SyncFromSettings(reload: true);
             ApplyFeatureArt();
             RefreshModLabels();
         }
@@ -109,6 +110,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced += OnCurrentReplaced;
             CoreMods.ModChanged += OnModChanged;
             LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
+            TakeoverVoiceHint.Written += OnVoiceHintWritten;
             SyncFromSettings();
             ApplyFeatureArt();
             RefreshModLabels();
@@ -119,6 +121,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= OnCurrentReplaced;
             CoreMods.ModChanged -= OnModChanged;
             LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
+            TakeoverVoiceHint.Written -= OnVoiceHintWritten;
             base.OnDetachedFromVisualTree(e);
         }
 
@@ -172,15 +175,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// </summary>
         private void ApplyFeatureArt()
         {
-            var art = Helpers.ModArt.TryLoad(TakeoverArtPath);
+            var art = Helpers.ModArt.TryLoad(TakeoverArtPath, 640, downscaleOnly: true);
             if (art == null) return;
 
             TakeoverHeroArt.Background = new global::Avalonia.Media.ImageBrush(art)
             {
                 Stretch = global::Avalonia.Media.Stretch.UniformToFill,
                 AlignmentX = global::Avalonia.Media.AlignmentX.Right,
+                Opacity = 0.9, // WPF BambiTakeoverTabView.xaml:54
             };
-            TakeoverSideArt.Background = new global::Avalonia.Media.ImageBrush(art)
+            // WPF 7.4.5: the side card hosts the Live Preview; its art brush is parked in Tag, never shown.
+            TakeoverSideArt.Tag = new global::Avalonia.Media.ImageBrush(art)
             {
                 Stretch = global::Avalonia.Media.Stretch.UniformToFill,
             };
@@ -197,13 +202,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         // A cloud restore or a factory reset swaps the instance; repaint from it, on the UI thread.
-        private void OnCurrentReplaced() => Dispatcher.UIThread.Post(SyncFromSettings);
+        private void OnCurrentReplaced() => Dispatcher.UIThread.Post(() => SyncFromSettings(reload: true));   // WPF restore -> LoadSettings
 
         // =====================================================================================
         //  seed - MainWindow.Settings.cs LoadSettingsIntoUI, the Autonomy Mode block
         // =====================================================================================
 
-        internal void SyncFromSettings()
+        /// <summary>Seeds every control from settings. <paramref name="reload"/> is true only where WPF runs
+        /// LoadSettings (startup, a settings-instance swap); a show, a language switch or a lapse repaints
+        /// the voice hint from its last writer instead (<see cref="TakeoverVoiceHint"/>).</summary>
+        internal void SyncFromSettings(bool reload = false)
         {
             _isLoading = true;
             try
@@ -274,7 +282,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 // CanChant() is MantraVoice.HasVoicedMantras() on WPF too.
                 TxtMantraChantHint.Text = Loc.Get(App.MantraVoice.HasVoicedMantras() ? "desc_mantra_chant" : "desc_mantra_chant_none");
 
-                RefreshAutonomyVoiceHint();
+                if (reload) RefreshAutonomyVoiceHint(); else RepaintVoiceHint();
             }
             catch (Exception ex)
             {
@@ -299,16 +307,36 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var s = CoreSettings.Current;
             var on = s.AutonomyCanTriggerVoiceCommand && s.MicConsentGiven;
             BtnAutonomyOpenModels.IsVisible = on && Windows.MainShellWindow.SpeechModelIsTheProblem();
-            var amber = on && (!CoreSpeech.IsAvailable || s.SpeechWakeWordEnabled || s.SpeechPushToTalkEnabled);
+            var (key, amber) = TakeoverVoiceHint.Refresh(s, CoreSpeech.IsAvailable, CoreSpeech.HasCaptureDevice, CoreSpeech.ModelStatus);
             TxtAutonomyVoiceHint.Foreground = new global::Avalonia.Media.SolidColorBrush(amber
                 ? global::Avalonia.Media.Color.FromRgb(0xFF, 0xC1, 0x07)
                 : global::Avalonia.Media.Color.FromRgb(0x88, 0x88, 0x88));
-            TxtAutonomyVoiceHint.Text = Loc.Get(!on ? "takeover_voice_hint_off"
-                : !CoreSpeech.IsAvailable
-                    ? (!CoreSpeech.HasCaptureDevice ? "takeover_voice_hint_no_mic"
-                        : CoreSpeech.ModelStatus == CoreSpeechModelStatus.LoadFailed ? "takeover_voice_hint_model_failed"
-                        : "takeover_voice_hint_model_missing")
-                : amber ? "takeover_voice_hint_paused_mic" : "takeover_voice_hint_on");
+            TxtAutonomyVoiceHint.Text = Loc.Get(key);
+            TakeoverVoiceHint.NoteRefreshed();
+        }
+
+        /// <summary>WPF MainWindow.Autonomy.cs:751-768 UpdateVoiceModeHints, run after a wake word or
+        /// push-to-talk switch sticks: "offline mic" while speech can run, else why it cannot. Text only;
+        /// the colour stays what <see cref="RefreshAutonomyVoiceHint"/> last painted, as on WPF.</summary>
+        internal void UpdateVoiceModeHints() =>
+            TxtAutonomyVoiceHint.Text = Loc.Get(TakeoverVoiceHint.VoiceModes(CoreSpeech.IsAvailable, CoreSpeech.HasCaptureDevice, CoreSpeech.ModelStatus));
+
+        /// <summary>A show or a language switch: the hint keeps its last writer (WPF writes nothing on
+        /// a show) and is only re-read and re-translated.</summary>
+        private void RepaintVoiceHint()
+        {
+            if (TakeoverVoiceHint.LastWriter == TakeoverVoiceHint.Writer.VoiceModes) UpdateVoiceModeHints();
+            else RefreshAutonomyVoiceHint();
+        }
+
+        private void OnVoiceHintWritten(TakeoverVoiceHint.Writer writer)
+        {
+            void Paint()
+            {
+                if (writer == TakeoverVoiceHint.Writer.VoiceModes) UpdateVoiceModeHints();
+                else RefreshAutonomyVoiceHint();
+            }
+            if (Dispatcher.UIThread.CheckAccess()) Paint(); else Dispatcher.UIThread.Post(Paint);
         }
 
         /// <summary>WPF's RefreshWallpaperFolderLabel + RefreshWallpaperDurationVisibility.</summary>
@@ -467,7 +495,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 // The WPF text verbatim (MainWindow.Autonomy.cs:55) - an English literal there
                 // too, with no loc key, so nothing is invented here.
                 var owner = TopLevel.GetTopLevel(this) as Window;
-                var consented = owner != null && await Dialogs.MessageDialog.ConfirmAsync(owner,
+                var consented = owner != null && await Dialogs.MessageDialog.AskConsentAsync(owner,
                     "Enable Autonomy Mode",
                     "AUTONOMY MODE\n\n" +
                     "This feature allows the companion to autonomously trigger effects:\n" +
@@ -478,7 +506,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     "She will act on her own within your configured intensity settings.\n\n" +
                     "You can disable this at any time. Videos triggered autonomously are skippable " +
                     "unless you explicitly enable Strict Videos in the Takeover settings.\n\n" +
-                    "Do you consent to enable Autonomy Mode?");
+                    "Do you consent to enable Autonomy Mode?", Dialogs.MessageIcon.Warning);   // WPF MainWindow.Autonomy.cs:66-69 YesNo + Warning; No is the default here
 
                 // No owner is not a "yes". A headless host cannot ask, so it refuses, exactly as
                 // the mic-consent flow below does.
@@ -515,7 +543,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (turningOn && !s.AutonomyConsentGiven)
             {
                 var owner = TopLevel.GetTopLevel(this) as Window;
-                if (owner == null || !await Dialogs.MessageDialog.ConfirmAsync(owner, "Autonomy Mode Consent",
+                if (owner == null || !await Dialogs.MessageDialog.AskConsentAsync(owner, "Autonomy Mode Consent",
                         "AUTONOMY MODE\n\n" +
                         "This feature allows the companion to autonomously trigger effects:\n" +
                         "• Flash images\n" +
@@ -524,7 +552,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                         "• Make comments\n\n" +
                         "She will act on her own schedule based on your intensity setting.\n" +
                         "You can stop her at any time by clicking the Stop button.\n\n" +
-                        "Do you consent to enabling Autonomy Mode?"))
+                        "Do you consent to enabling Autonomy Mode?", Dialogs.MessageIcon.Question))   // WPF Autonomy.cs:158-161 YesNo + Question; No is the default here
                     return;
                 s.AutonomyConsentGiven = true;
             }
@@ -609,11 +637,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 // #1053: every top-level image in it becomes a wallpaper she can put on screen.
                 if (Windows.MainShellWindow.IsPersonalFolderRoot(path))
                 {
-                    await Dialogs.MessageDialog.ShowAsync(owner, "Pick a folder of your own",
-                        "That folder is one of your system's own - your Desktop, Documents, Pictures, Downloads, " +
-                        "your home folder or a whole drive." + Environment.NewLine + Environment.NewLine +
-                        "Every image sitting in it would become a wallpaper she can put on your screen, so pick " +
-                        "a folder you filled with wallpapers on purpose instead.");
+                    await Dialogs.MessageDialog.ShowAsync(owner, "Pick a folder of your own", PersonalFolderRefusal(OperatingSystem.IsWindows()), Dialogs.MessageIcon.Warning);
                     return;
                 }
                 s.WallpaperSourceFolder = path;
@@ -622,6 +646,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             }
             catch (Exception ex) { Log.Warning(ex, "Wallpaper folder pick failed"); }
         }
+
+        /// <summary>WPF MainWindow.Autonomy.cs:354-360, word for word on Windows. Linux has no "Windows' own"
+        /// folders or "user folder", so there it names the system's own and the home folder.</summary>
+        internal static string PersonalFolderRefusal(bool windows) =>
+            (windows
+                ? "That folder is one of Windows' own - your Desktop, Documents, Pictures, Downloads, " +
+                  "your user folder or a whole drive."
+                : "That folder is one of your system's own - your Desktop, Documents, Pictures, Downloads, " +
+                  "your home folder or a whole drive.")
+            + Environment.NewLine + Environment.NewLine +
+            "Every image sitting in it would become a " +
+            "wallpaper she can put on your screen, so pick a folder you filled with wallpapers " +
+            "on purpose instead.";
 
         // =====================================================================================
         //  Mantra Chant (#653) - the one block whose handlers live in this view on WPF too
