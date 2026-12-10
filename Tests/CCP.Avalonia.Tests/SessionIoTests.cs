@@ -286,7 +286,13 @@ public sealed class SessionIoTests
             Assert.Same(session, typeof(PresetsTabView).GetField("_selectedSession", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(view));
             Assert.Contains(session.Name, view.FindControl<TextBlock>("TxtDetailTitle")!.Text);
             Assert.Equal("Session loaded: New Rack Session", view.FindControl<TextBlock>("DropZoneStatus")!.Text);
-            var chips = view.FindControl<StackPanel>("RackSourceChips")!.Children.OfType<ToggleButton>().ToArray();
+            // WPF MainWindow.SessionIO.cs:111-115: a session the library already holds only gets its row back; the
+            // player's selection stays where it is (a program reward filing twice never steals it, audit c36).
+            var other = manager.AllSessions.First(s => s.Id != session.Id);
+            view.RevealSession(other.Id);
+            view.RegisterExternallySavedSession(session, Path.Combine(root, "new.session.json"));
+            Assert.Equal(other.Id, ((Session)typeof(PresetsTabView).GetField("_selectedSession", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(view)!).Id);
+            var chips =view.FindControl<StackPanel>("RackSourceChips")!.Children.OfType<ToggleButton>().ToArray();
             chips.Single(c => (string?)c.Tag == "builtin").IsChecked = true;
             var dots = view.FindControl<StackPanel>("RackDifficultyChips")!.Children.OfType<ToggleButton>().ToArray();
             dots[0].IsChecked = false;
