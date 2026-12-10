@@ -737,6 +737,30 @@ public sealed class LauncherFxTests
         Assert.InRange(scale.ScaleX, 1, 1.001);
     });
 
+    // WPF Backdrop.cs:110-123, 283-321: tiles alternate a home direction (out to 1.07 or in to 1); a park (deactivation)
+    // pauses the drift, and the resume heads for the tile's OWN target again, not the way it was going when it stopped.
+    // Both tiles start by growing (an "in" tile already sits at 1), so a resume half way up splits them.
+    [Fact]
+    public void ArtDrift_ResumeHeadsForTheTilesOwnTarget() => Run(MotionLevel.Full, (_, w, _) =>
+    {
+        var images = new[] { new Image(), new Image() };
+        foreach (var image in images)
+        {
+            ((Panel)Tile(w).Child!).Children.Add(image);
+            w.DecorateArt(image);
+        }
+        var scales = images.Select(i => (ScaleTransform)i.RenderTransform!).ToArray();
+        w.OnFxActivated(true);
+        Step(w, 7);
+        var mid = scales.Select(sc => sc.ScaleX).ToArray();
+        Assert.All(mid, m => Assert.InRange(m, 1.02, 1.05));
+        w.OnFxActivated(false);
+        w.OnFxActivated(true);
+        Step(w, 1);
+        Assert.Equal(1, Enumerable.Range(0, 2).Count(i => scales[i].ScaleX > mid[i]));
+        Assert.Equal(1, Enumerable.Range(0, 2).Count(i => scales[i].ScaleX < mid[i]));
+    });
+
     [Fact]
     public void WordmarkDrift_HasFortySecondLeg_AndResetsWhenHidden() => Run(MotionLevel.Full, (_, w, _) =>
     {

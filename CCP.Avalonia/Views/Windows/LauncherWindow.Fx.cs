@@ -396,6 +396,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (active != _fxActive)
             {
                 if (active) ResetWordmarkSheenGap(); else StopWordmarkSheen();
+                if (active) ResumeArtDrifts();   // WPF OnFxActivated -> UnparkFx -> BackdropUnpark
             }
             _fxActive = active;
             if (!active) { ClearHoverComet(); ClearTrail(); }
