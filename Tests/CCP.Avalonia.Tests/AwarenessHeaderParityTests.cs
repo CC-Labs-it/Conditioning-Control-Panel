@@ -82,4 +82,32 @@ public sealed class AwarenessHeaderParityTests
         Assert.Equal("Extends the current session by 5 minutes", AwarenessTabView.ActionChip("ExtendSession:5")!.Value.Tip);
         Assert.Equal("Adds 10 minutes to the Chaster lock", AwarenessTabView.ActionChip("ChasterAddTime:10")!.Value.Tip);
     }
+
+    // Lane z25 (row Z14-R): the texts whose old keys belong to other surfaces now have their own keys, so each
+    // reads WPF MainWindow.Awareness.cs:185, 335-357 character for character; other languages keep a translation.
+    [Fact]
+    public void PulseSingularAndSharedKeyChipsReadWpfsEnglish()
+    {
+        LocalizationManager.Instance.SetLanguage("en");
+        Assert.Equal("1 fire today", Loc.GetF("awareness_pulse_count_one", 1));
+        Assert.Equal("Plays an audio clip when the word is detected", AwarenessTabView.ActionChip("PlayAudio")!.Value.Tip);
+        Assert.Equal("Fires a haptic vibration pattern on connected devices", AwarenessTabView.ActionChip("Haptic")!.Value.Tip);
+        Assert.Equal("Flashes a random word from your subliminal pool", AwarenessTabView.ActionChip("VisualEffect:SubliminalFlash")!.Value.Tip);
+        Assert.Equal("Flashes the matched keyword itself as subliminal text", AwarenessTabView.ActionChip("VisualEffect:ExactSubliminal")!.Value.Tip);
+        Assert.Equal("Fires a flash burst image when the word is detected", AwarenessTabView.ActionChip("VisualEffect:ImageFlash")!.Value.Tip);
+        Assert.Equal("Briefly intensifies the screen overlay", AwarenessTabView.ActionChip("VisualEffect:OverlayPulse")!.Value.Tip);
+        Assert.Equal("Triggers the MindWipe effect", AwarenessTabView.ActionChip("VisualEffect:MindWipe")!.Value.Tip);
+        Assert.Equal("Spawns bubbles on screen", AwarenessTabView.ActionChip("VisualEffect:Bubbles")!.Value.Tip);
+        Assert.Equal("Fires visual effect: None", AwarenessTabView.ActionChip("VisualEffect:None")!.Value.Tip);
+        // The keys the chips used to borrow keep their own surfaces' English.
+        Assert.Equal("Bubbles", Loc.Get("kwt_effect_bubbles"));
+        Assert.Equal("Play an audio cue", Loc.Get("deeper_friendly_action_play_audio"));
+        try
+        {
+            LocalizationManager.Instance.SetLanguage("de");
+            Assert.Equal(Loc.GetF("awareness_pulse_count", 1), Loc.GetF("awareness_pulse_count_one", 1));
+            Assert.Equal(Loc.Get("kwt_effect_bubbles"), AwarenessTabView.ActionChip("VisualEffect:Bubbles")!.Value.Tip);
+        }
+        finally { LocalizationManager.Instance.SetLanguage("en"); }
+    }
 }
