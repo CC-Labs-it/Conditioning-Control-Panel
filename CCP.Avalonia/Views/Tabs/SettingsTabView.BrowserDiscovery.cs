@@ -178,13 +178,10 @@ public partial class SettingsTabView
         if (TopLevel.GetTopLevel(this) is not Window owner) return;
         _browserWebcamPromptShownForUrl = pageUrl;
 
-        var dialog = new Dialogs.MessageDialog(
+        var dialog = Dialogs.MessageDialog.BuildConsent(
             Loc.Get("browser_webcam_prompt_title"),
             Loc.Get("browser_webcam_prompt_body"),
-            showCancel: true,
-            okText: Loc.Get("btn_yes"),
-            cancelText: Loc.Get("btn_no"),
-            icon: Dialogs.MessageIcon.Question);   // WPF MainWindow.DeeperTab.cs:341 YesNo + Question
+            Dialogs.MessageIcon.Question);   // WPF MainWindow.DeeperTab.cs:341 YesNo + Question; a webcam consent, so No is the default here
         _browserWebcamPromptDialog = dialog;
         try
         {

@@ -81,7 +81,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                     // Always-on mic is more invasive than the prompt-only path: an explicit OK (WPF copy).
                     bool yes = AskAlwaysOn != null
                         ? await AskAlwaysOn()
-                        : TopLevel.GetTopLevel(this) is Window owner && await MessageDialog.AskYesNoAsync(owner,
+                        : TopLevel.GetTopLevel(this) is Window owner && await MessageDialog.AskConsentAsync(owner,
                             Loc.Get("devices_always_on_title"), Loc.Get("devices_always_on_body"), MessageIcon.Question);
                     if (!yes) { RevertVoiceToggle(ChkSpeechWakeWord); return; }
                 }

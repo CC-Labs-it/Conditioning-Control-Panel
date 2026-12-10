@@ -495,7 +495,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 // The WPF text verbatim (MainWindow.Autonomy.cs:55) - an English literal there
                 // too, with no loc key, so nothing is invented here.
                 var owner = TopLevel.GetTopLevel(this) as Window;
-                var consented = owner != null && await Dialogs.MessageDialog.AskYesNoAsync(owner,
+                var consented = owner != null && await Dialogs.MessageDialog.AskConsentAsync(owner,
                     "Enable Autonomy Mode",
                     "AUTONOMY MODE\n\n" +
                     "This feature allows the companion to autonomously trigger effects:\n" +
@@ -506,7 +506,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     "She will act on her own within your configured intensity settings.\n\n" +
                     "You can disable this at any time. Videos triggered autonomously are skippable " +
                     "unless you explicitly enable Strict Videos in the Takeover settings.\n\n" +
-                    "Do you consent to enable Autonomy Mode?", Dialogs.MessageIcon.Warning);   // WPF MainWindow.Autonomy.cs:66-69 YesNo + Warning
+                    "Do you consent to enable Autonomy Mode?", Dialogs.MessageIcon.Warning);   // WPF MainWindow.Autonomy.cs:66-69 YesNo + Warning; No is the default here
 
                 // No owner is not a "yes". A headless host cannot ask, so it refuses, exactly as
                 // the mic-consent flow below does.
@@ -543,7 +543,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (turningOn && !s.AutonomyConsentGiven)
             {
                 var owner = TopLevel.GetTopLevel(this) as Window;
-                if (owner == null || !await Dialogs.MessageDialog.AskYesNoAsync(owner, "Autonomy Mode Consent",
+                if (owner == null || !await Dialogs.MessageDialog.AskConsentAsync(owner, "Autonomy Mode Consent",
                         "AUTONOMY MODE\n\n" +
                         "This feature allows the companion to autonomously trigger effects:\n" +
                         "• Flash images\n" +
@@ -552,7 +552,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                         "• Make comments\n\n" +
                         "She will act on her own schedule based on your intensity setting.\n" +
                         "You can stop her at any time by clicking the Stop button.\n\n" +
-                        "Do you consent to enabling Autonomy Mode?", Dialogs.MessageIcon.Question))   // WPF Autonomy.cs:158-161 YesNo + Question
+                        "Do you consent to enabling Autonomy Mode?", Dialogs.MessageIcon.Question))   // WPF Autonomy.cs:158-161 YesNo + Question; No is the default here
                     return;
                 s.AutonomyConsentGiven = true;
             }

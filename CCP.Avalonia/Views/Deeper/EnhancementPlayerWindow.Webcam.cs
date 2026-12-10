@@ -82,7 +82,7 @@ public partial class EnhancementPlayerWindow
             await MessageDialog.ShowAsync(this, title, Loc.Get("deeper_player_eye_tracking_first_time"), MessageIcon.Information);
             return;
         }
-        if (!await MessageDialog.AskYesNoAsync(this, title, Loc.Get("deeper_player_eye_tracking_confirm_start"), MessageIcon.Question)) return;
+        if (!await MessageDialog.AskConsentAsync(this, title, Loc.Get("deeper_player_eye_tracking_confirm_start"), MessageIcon.Question)) return;
         if (_webcamClosed) return;
         // WPF EnhancementPlayerWindow.xaml.cs:910 (and the banner :807) name the tracker state in the failure line.
         if (!await StartPlayerWebcam(fromBanner: false))
