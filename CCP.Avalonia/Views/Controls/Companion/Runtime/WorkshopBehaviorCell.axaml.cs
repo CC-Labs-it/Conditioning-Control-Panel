@@ -120,8 +120,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
                 // Paint the midnight-glass row from the two facts that govern it: does the player own
                 // tube_midnight, and did they ask for it. Ownership failing to read answers "no",
                 // which greys the row - the honest state for a prize we cannot prove was sold.
-                // WPF ArcademyHostService.cs:905: persisted ownership when Arcademy is closed.
-                bool owned = global::ConditioningControlPanel.Services.Arcademy.ArcademyMetaStore.WalletOwnsOnDisk(
+                // WPF WorkshopBehaviorCell.xaml.cs:32 WalletOwnsSku: the open Arcademy's live wallet, else the saved file.
+                bool owned = global::ConditioningControlPanel.Avalonia.Views.Games.GameWindow.ArcademyWalletOwnsSku(
                     global::ConditioningControlPanel.Services.Arcademy.ArcademyEconomy.SkuTubeMidnight);
                 ChkTubeMidnightGlass.IsEnabled = owned;
                 ChkTubeMidnightGlass.IsChecked = owned && s.TubeMidnightGlass;

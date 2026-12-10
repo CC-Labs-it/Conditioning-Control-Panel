@@ -47,6 +47,31 @@ internal sealed partial class GameWindow
         }
     }
 
+    /// <summary>
+    /// WPF WalletOwnsSku (ArcademyHostService.cs:882): the live wallet of an open Arcademy first (a prize bought
+    /// seconds ago sits there until the debounced save), the saved blob otherwise. Never throws; unreadable is "no".
+    /// </summary>
+    internal static bool ArcademyWalletOwnsSku(string sku)
+    {
+        if (string.IsNullOrWhiteSpace(sku)) return false;
+        try
+        {
+            ConditioningControlPanel.Services.Arcademy.ArcademyMetaStore? live;
+            lock (Open) live = Open.FirstOrDefault(w => w.Spec.Id == "arcademy" && !w._closing)?._arcademyMeta;
+            return live != null
+                ? live.WalletOwns(sku)
+                : ConditioningControlPanel.Services.Arcademy.ArcademyMetaStore.WalletOwnsOnDisk(sku);
+        }
+        catch (Exception ex)
+        {
+            Log.Debug("[Arcademy] wallet owns {Sku}: {E}", sku, ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>Tests only: the open window's live store.</summary>
+    internal ConditioningControlPanel.Services.Arcademy.ArcademyMetaStore? ArcademyMetaForTests => _arcademyMeta;
+
     /// <summary>WPF PushEmiOutfitToDesk (:1023): a no-op until she has been summoned.</summary>
     private static void ArcademyPushEmiOutfit()
     {
