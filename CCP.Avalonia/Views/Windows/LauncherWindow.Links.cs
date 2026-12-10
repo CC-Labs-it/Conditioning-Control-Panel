@@ -57,7 +57,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         internal static void CloseNotesForPanic() => Instance?._whatsNew?.Close();
-        internal static void CloseFriendsForPanic() => Instance?.FriendsChip.CloseDrawer();
+        internal static void CloseFriendsForPanic() => Instance?.FriendsChip.CloseDrawerForPanic();
 
         internal void ResetShortcutLink()
         {

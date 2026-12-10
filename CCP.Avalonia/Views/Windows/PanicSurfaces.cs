@@ -233,6 +233,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("launcher-running-dot", _ => LauncherWindow.StopRunningDotForPanic(), After: ["engine"]),
             new("launcher-notes", _ => LauncherWindow.CloseNotesForPanic()),
             new("launcher-friends", _ => LauncherWindow.CloseFriendsForPanic()),
+            // Stricter than WPF (lane y46): the rail drawer's worded results and a Remove / Block question now outlive
+            // a fold as WPF's do, so a panic folds the rail drawer and forgets them, as the launcher's does.
+            new("shell-friends", sh => sh?.FindControl<global::ConditioningControlPanel.Avalonia.Views.Controls.FriendsRailChip>("FriendsChip")?.CloseDrawerForPanic()),
             new("launcher-lobby-claim", _ => LauncherWindow.CancelLobbyClaimForPanic()),
             // A help card or menu caught in its 150 ms fade-out (FadePopup, WPF PopupAnimation Fade) closes now, never half-faded.
             new("popup-fades", _ => global::ConditioningControlPanel.Avalonia.Controls.FadePopup.SettleAll()),

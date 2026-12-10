@@ -305,6 +305,7 @@ public sealed class PanicSurfacesTests
         "launcher-update-press",
         "launcher-notes",
         "launcher-friends",
+        "shell-friends",
         "launcher-lobby-claim",
         "event-fx",
         "perfect-week-bonus",

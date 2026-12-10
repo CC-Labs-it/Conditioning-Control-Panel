@@ -880,15 +880,17 @@ public sealed class LauncherWindowTests
             .RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Dispatcher.UIThread.RunJobs();
         Assert.True(LoginOpen(w));
-        Assert.False(chip.IsOpen);
+        // WPF FriendsDrawer.cs:495-500: Sign in opens the dialog and leaves the drawer to the host-deactivate rule
+        // (headless moves no activation, so nothing folds it here); lane y46 item 18.
+        Assert.True(chip.IsOpen);
         Assert.False(shell.IsVisible);
         foreach (var dialog in w.OwnedWindows.ToArray()) dialog.Close();
         Dispatcher.UIThread.RunJobs();
-        chip.Toggle();
+        if (!chip.IsOpen) chip.Toggle();
         Dispatcher.UIThread.RunJobs();
         // The subscriber-only link exists in the drawer's add box; its handler uses the same route.
-        chip.Drawer.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Tag, "friends-invite-link"))
-            .RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        chip.Drawer.GetVisualDescendants().OfType<TextBlock>().Single(b => Equals(b.Tag, "friends-invite-line"))
+            .RaiseEvent(new global::Avalonia.Input.KeyEventArgs { RoutedEvent = global::Avalonia.Input.InputElement.KeyDownEvent, Key = global::Avalonia.Input.Key.Enter });
         Dispatcher.UIThread.RunJobs();
         Assert.False(chip.IsOpen);
         Assert.False(w.IsVisible);
@@ -1805,5 +1807,78 @@ public sealed class LauncherWindowTests
         Assert.True(timer.IsEnabled);
         w.Hide();
         Assert.False(timer.IsEnabled);
+    });
+
+    /// <summary>Lane y46: the rail drawer's results and question outlive a fold now, so the panic pass folds the shell
+    /// rail's drawer too ("shell-friends"), the launcher's twin.</summary>
+    [Fact]
+    public void Panic_FoldsTheShellRailsFriendsDrawer() => Run(shell =>
+    {
+        var chip = shell.FindControl<ConditioningControlPanel.Avalonia.Views.Controls.FriendsRailChip>("FriendsChip")!;
+        if (!chip.IsOpen) chip.Toggle();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(chip.IsOpen);
+        PanicSurfaces.All.Single(s => s.Id == "shell-friends").Stop(shell);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(chip.IsOpen);
+        PanicSurfaces.All.Single(s => s.Id == "shell-friends").Stop(null);   // idle and off the desktop path: a no-op
+    });
+
+    /// <summary>Lane y46 item 1, WPF FriendsRailChip.cs:162-173: in the shell rail and in the launcher's bottom row,
+    /// at each window's smallest size, the drawer rises from the chip's left edge (+4) and stays on the screen.
+    /// Stills: y46-rail-drawer.png (one friend card open), y46-launcher-drawer.png.</summary>
+    [Fact]
+    public void FriendsDrawer_RisesFromTheChipsLeftEdgeInTheRailAndTheLauncher() => Run(shell =>
+    {
+        var (svc, _) = FriendsDrawerTests.Service();
+        var oldHead = ConditioningControlPanel.Avalonia.Platform.FriendsHead.Service;
+        var oldIn = CoreAccount.IsLoggedInProvider;
+        try
+        {
+            CoreAccount.IsLoggedInProvider = () => true;
+            ConditioningControlPanel.Avalonia.Platform.FriendsHead.Service = svc;
+            var refresh = svc.RefreshAsync();
+            while (!refresh.IsCompleted) Dispatcher.UIThread.RunJobs();
+            (shell.Width, shell.Height, shell.Position) = (shell.MinWidth, shell.MinHeight, new PixelPoint(0, 0));
+            Dispatcher.UIThread.RunJobs();
+            var railChip = shell.FindControl<ConditioningControlPanel.Avalonia.Views.Controls.FriendsRailChip>("FriendsChip")!;
+            Check(shell, railChip, "y46-rail-drawer.png", openCard: true);
+
+            LauncherWindow.BackToLauncher(shell);
+            Dispatcher.UIThread.RunJobs();
+            var w = LauncherWindow.Instance!;
+            (w.Width, w.Height, w.Position) = (w.MinWidth, w.MinHeight, new PixelPoint(0, 0));
+            Dispatcher.UIThread.RunJobs();
+            Check(w, w.FindControl<ConditioningControlPanel.Avalonia.Views.Controls.FriendsRailChip>("FriendsChip")!, "y46-launcher-drawer.png", openCard: false);
+        }
+        finally
+        {
+            ConditioningControlPanel.Avalonia.Platform.FriendsHead.Service = oldHead;
+            CoreAccount.IsLoggedInProvider = oldIn;
+            svc.Dispose();
+        }
+
+        static void Check(Window host, ConditioningControlPanel.Avalonia.Views.Controls.FriendsRailChip chip, string still, bool openCard)
+        {
+            if (!chip.IsOpen) chip.Toggle();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(chip.IsOpen);
+            if (openCard) chip.Drawer.Toggle("u_on");
+            Dispatcher.UIThread.RunJobs();
+            var popup = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(chip.Drawer));
+            var chipAt = chip.PointToScreen(new Point(0, 0));
+            var drawerAt = chip.Drawer.PointToScreen(new Point(0, 0));
+            Assert.InRange(drawerAt.X, chipAt.X + 3, chipAt.X + 5);
+            var screen = host.Screens.ScreenFromVisual(host) ?? host.Screens.Primary;
+            if (screen != null)
+            {
+                var area = screen.WorkingArea;
+                Assert.True(drawerAt.Y >= area.Y, $"{still}: drawer top {drawerAt.Y} above the screen {area.Y}");
+                Assert.True(drawerAt.X + chip.Drawer.Bounds.Width <= area.Right, $"{still}: drawer right edge off the screen");
+            }
+            FriendsDrawerStills.Save(host, popup, still);
+            chip.CloseDrawer();
+            Dispatcher.UIThread.RunJobs();
+        }
     });
 }
