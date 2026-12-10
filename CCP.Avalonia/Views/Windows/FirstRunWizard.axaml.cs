@@ -575,9 +575,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <para>
         /// WPF's <c>ModResourceResolver.ResolveUri</c> is <see cref="Helpers.ModArt.TryLoad"/> here
         /// - the mod override through <see cref="CoreModArt"/>, then this head's own avares:// copy,
-        /// which Assets/logo.png and logo2.png are linked into. Null means neither exists, and the
-        /// frame is hidden rather than left as an empty 46px gap. WPF's DecodePixelWidth=92 has no
-        /// TryLoad equivalent; the PNGs are small and the Image scales, so full-res is the cost.
+        /// which Assets/logo.png and logo2.png are linked into. Null means neither exists: the
+        /// 46x46 slot and its 14px gap stay, empty, as WPF's (FirstRunWizard.xaml:119 keeps the
+        /// Image in the row whatever its Source, .xaml.cs:585-587), so the title never moves left
+        /// (audit e7 item 1). WPF's DecodePixelWidth=92 has no TryLoad equivalent; the PNGs are
+        /// small and the Image scales, so full-res is the cost.
         /// </para>
         /// </summary>
         private void RefreshWelcomeLogo()
@@ -585,12 +587,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try
             {
                 var useNeutralLogo = CoreMods.IsCCPDefault || CoreSettings.Current.IsSissyMode;
-                var logo = Helpers.ModArt.TryLoad(useNeutralLogo ? "logo2.png" : "logo.png");
-                _imgWelcomeLogo.Source = logo;
-                _imgWelcomeLogo.IsVisible = logo != null;
+                _imgWelcomeLogo.Source = LogoLoader(useNeutralLogo ? "logo2.png" : "logo.png");
             }
             catch (Exception ex) { Log.Debug("[FirstRun] logo resolve failed: {E}", ex.Message); }
         }
+
+        /// <summary>The wordmark's loader (tests make it fail).</summary>
+        internal static Func<string, global::Avalonia.Media.IImage?> LogoLoader { get; set; } = name => Helpers.ModArt.TryLoad(name);
 
         /// <summary>
         /// Every string on the screen, re-runnable: the language row switches the app's language in
