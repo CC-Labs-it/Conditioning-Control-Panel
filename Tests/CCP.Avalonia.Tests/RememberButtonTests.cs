@@ -58,12 +58,18 @@ public sealed class RememberButtonTests
                 Assert.Equal("★", icon.Text);
                 Assert.Equal(Loc.Get("tooltip_remember_recall"), ToolTip.GetTip(btn));
 
-                // Filled slot: recall over later changes.
+                // Filled slot: recall over later changes. The recalled mute reaches the live page and the
+                // header glyph (WPF Remember.cs:77-78, audit e4 item 2).
                 s.FlashFrequency = 3;
                 s.BrowserVideoMuted = false;
+                var browser = shell.Named<ConditioningControlPanel.Avalonia.Views.Tabs.SettingsTabView>("SettingsTab")!;
+                browser.SyncBrowserMuteIcon();
+                var applies = browser.BrowserMuteApplies;
                 Click();
                 Assert.Equal(7, s.FlashFrequency);
                 Assert.True(s.BrowserVideoMuted);
+                Assert.Equal(applies + 1, browser.BrowserMuteApplies);
+                Assert.Equal(FluentIcons.Common.Symbol.SpeakerMute, browser.TxtBrowserMute.Kind);
 
                 // Right-click overwrites the slot with the current setup.
                 s.FlashFrequency = 5;
@@ -74,6 +80,41 @@ public sealed class RememberButtonTests
                 s.FlashFrequency = 9;
                 Click();
                 Assert.Equal(5, s.FlashFrequency);
+
+                // A recall never starts a feature (WPF Remember.cs:87 only repaints; audit e4 item 3): with the
+                // engine running and Mind Wipe plus its loop on in the slot, neither starts.
+                var mw = (s.MindWipeEnabled, s.MindWipeLoop);
+                var engineProvider = CoreSession.IsEngineRunningProvider;
+                var mwProviders = (CoreMindWipe.StartProvider, CoreMindWipe.StartLoopProvider, CoreMindWipe.IsRunningProvider, CoreMindWipe.IsLoopingProvider);
+                int mwStarts = 0;
+                try
+                {
+                    s.MindWipeEnabled = s.MindWipeLoop = true;
+                    ToolTip.SetIsOpen(btn, false);
+                    Dispatcher.UIThread.RunJobs();
+                    shell.MouseDown(centre, MouseButton.Right);
+                    shell.MouseUp(centre, MouseButton.Right);
+                    s.MindWipeEnabled = s.MindWipeLoop = false;
+                    CoreSession.IsEngineRunningProvider = () => true;
+                    CoreMindWipe.StartProvider = (_, _) => mwStarts++;
+                    CoreMindWipe.StartLoopProvider = _ => mwStarts++;
+                    CoreMindWipe.IsRunningProvider = () => false;
+                    CoreMindWipe.IsLoopingProvider = () => false;
+                    Click();
+                    Assert.True(s.MindWipeEnabled && s.MindWipeLoop);
+                    Assert.Equal(0, mwStarts);
+                }
+                finally
+                {
+                    CoreSession.IsEngineRunningProvider = engineProvider;
+                    (CoreMindWipe.StartProvider, CoreMindWipe.StartLoopProvider, CoreMindWipe.IsRunningProvider, CoreMindWipe.IsLoopingProvider) = mwProviders;
+                    (s.MindWipeEnabled, s.MindWipeLoop) = mw;
+                }
+                s.FlashFrequency = 5;
+                ToolTip.SetIsOpen(btn, false);
+                Dispatcher.UIThread.RunJobs();
+                shell.MouseDown(centre, MouseButton.Right);
+                shell.MouseUp(centre, MouseButton.Right);
 
                 // Mid-session: both directions refused, slot and settings untouched.
                 CoreSession.IsSessionRunningProvider = () => true;

@@ -146,4 +146,53 @@ public sealed class CoreEngineTests
         }
         finally { CoreEngine.Stop(); }
     }
+
+    // Audit e4 item 3: the Remember recall (WPF Remember.cs:87 only repaints) may stop what the recalled setup
+    // switched off but never starts a feature, Mind Wipe and its loop included; a preset load still follows
+    // the Mind Wipe run rule (WPF Presets.cs:2265).
+    [Fact]
+    public void ReconcileStopOnly_stops_cleared_features_and_never_starts_mind_wipe()
+    {
+        var s = CoreSettings.Current;
+        var old = (s.FlashEnabled, s.SubliminalEnabled, s.LockCardEnabled, s.BouncingTextEnabled, s.MindWipeEnabled, s.MindWipeLoop);
+        var oldEngine = CoreSession.IsEngineRunningProvider;
+        var oldSession = CoreSession.IsSessionRunningProvider;
+        int mwStart = 0, mwLoopStart = 0;
+        CoreMindWipe.StartProvider = (_, _) => mwStart++;
+        CoreMindWipe.StartLoopProvider = _ => mwLoopStart++;
+        CoreMindWipe.IsRunningProvider = () => false;
+        CoreMindWipe.IsLoopingProvider = () => false;
+        CoreSession.IsEngineRunningProvider = () => CoreEngine.IsRunning;
+        CoreSession.IsSessionRunningProvider = () => false;
+        try
+        {
+            s.FlashEnabled = s.LockCardEnabled = true;
+            s.SubliminalEnabled = s.BouncingTextEnabled = s.MindWipeEnabled = false;
+            CoreEngine.Start(systemInitiated: true);
+            Assert.Equal(0, mwStart);
+
+            // The recalled setup clears flash and switches subliminal and Mind Wipe (with its loop) on.
+            s.FlashEnabled = false;
+            s.SubliminalEnabled = s.MindWipeEnabled = s.MindWipeLoop = true;
+            CoreEngine.ReconcileStopOnly();
+            Assert.False(CoreFlash.IsRunning);
+            Assert.True(LockCardScheduler.Instance.IsRunning);
+            Assert.False(CoreSubliminal.IsRunning);
+            Assert.Equal((0, 0), (mwStart, mwLoopStart));
+
+            CoreEngine.Reconcile();   // the preset load's reconcile keeps WPF's run rule
+            Assert.Equal((1, 1), (mwStart, mwLoopStart));
+        }
+        finally
+        {
+            CoreEngine.Stop();
+            CoreMindWipe.StartProvider = null;
+            CoreMindWipe.StartLoopProvider = null;
+            CoreMindWipe.IsRunningProvider = null;
+            CoreMindWipe.IsLoopingProvider = null;
+            CoreSession.IsEngineRunningProvider = oldEngine;
+            CoreSession.IsSessionRunningProvider = oldSession;
+            (s.FlashEnabled, s.SubliminalEnabled, s.LockCardEnabled, s.BouncingTextEnabled, s.MindWipeEnabled, s.MindWipeLoop) = old;
+        }
+    }
 }

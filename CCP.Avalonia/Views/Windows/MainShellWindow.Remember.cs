@@ -4,12 +4,12 @@
 // refused mid-session (WPF Remember.cs:33/44).
 //
 // Differences, all deliberate:
-//   * Browser mute: the saved flag is written exactly as WPF does, but not applied to a live web
-//     view - WebHost has no mute (MainShellWindow.Browser.cs, "REFUSED ... the mute pair").
-//   * Tooltips are localized (WPF hardcodes English) and re-applied on a language change.
-//   * After a recall, WPF only calls RefreshDashboardRail. This head calls CoreEngine.Reconcile, as
-//     PresetsTabView.LoadPreset does, so a running feature the recalled setup turns off is stopped
-//     (WPF leaves it running until the next reconcile). This is a behaviour difference.
+//   * Browser mute: the recalled flag goes to the live page and the header glyph repaints, as WPF
+//     (Remember.cs:77-78); a page held muted by the Workshop pause stays muted (ApplyBrowserMute).
+//   * Tooltips are localized (WPF hardcodes English, same text in en.json) and re-applied on a language change.
+//   * After a recall, WPF only calls RefreshDashboardRail. This head also calls CoreEngine.ReconcileStopOnly,
+//     so a running feature the recalled setup turns off is stopped at once (WPF leaves it running until the
+//     next reconcile); it never starts one (decisions row 2026-12-10-remember-recall-reconcile).
 
 using System;
 using Avalonia.Controls;
@@ -83,7 +83,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 ConditioningControlPanel.Services.LockdownPanicHold.RestoreAfterApply(s, panicBefore);
             }
 
+            // Browser mute (WPF Remember.cs:76-78): the live page and the header glyph follow the slot.
             s.BrowserVideoMuted = rc.BrowserMuted;
+            BrowserPage?.ApplyBrowserMute();
+            BrowserPage?.SyncBrowserMuteIcon();
 
             // Premium toggles go through the tab checkboxes so consent / gating / service start run
             // exactly as a manual toggle would (WPF SetPremiumFeature).
@@ -92,7 +95,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             SetRememberedToggle(StudioRack?.PanelHaptics.ChkHapticsEnabled, rc.Haptics);
 
             CoreSettings.Save();
-            CoreEngine.Reconcile();
+            CoreEngine.ReconcileStopOnly();
+            RefreshFavoritesRail();   // WPF Remember.cs:87 RefreshDashboardRail
         }
 
         private static void SetRememberedToggle(CheckBox? cb, bool target)

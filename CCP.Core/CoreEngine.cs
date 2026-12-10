@@ -126,8 +126,16 @@ namespace ConditioningControlPanel
         }
 
         /// <summary>WPF ReconcileRunningServices (MainWindow.Presets.cs:2245, #872): after a preset
-        /// load, stop every running service whose flag is now off. One-way: never starts one.</summary>
-        public static void Reconcile()
+        /// load, stop every running service whose flag is now off. One-way: never starts one (Mind Wipe
+        /// follows its run rule, which can start it, WPF Presets.cs:2265).</summary>
+        public static void Reconcile() => Reconcile(stopOnly: false);
+
+        /// <summary>The Remember recall's reconcile (decisions row 2026-12-10-remember-recall-reconcile): WPF
+        /// MainWindow.Remember.cs:87 only repaints after a recall, so this stops what the recalled setup
+        /// switched off and starts nothing, Mind Wipe included.</summary>
+        public static void ReconcileStopOnly() => Reconcile(stopOnly: true);
+
+        private static void Reconcile(bool stopOnly)
         {
             var s = CoreSettings.Current;
             if (!s.FlashEnabled) ApplyLive("flash", false);
@@ -138,7 +146,7 @@ namespace ConditioningControlPanel
             if (!s.MandatoryVideosEnabled) ApplyLive("video", false);
             if (!s.BubbleCountEnabled) ApplyLive("bubblecount", false);   // WPF Presets.cs:2261
             if (!s.BrainDrainEnabled) StopBrainDrain?.Invoke();
-            CoreMindWipe.ApplyRunRule();   // WPF Presets.cs:2265 (#1304)
+            CoreMindWipe.ApplyRunRule(stopOnly);   // WPF Presets.cs:2265 (#1304)
         }
 
         /// <summary>A card or wall toggle already wrote its flag; start or stop the matching
