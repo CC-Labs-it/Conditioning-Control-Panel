@@ -250,7 +250,7 @@ public sealed class AssetsTabTests
             Assert.DoesNotContain("", s.DisabledAssetFolders);
             Assert.Equal(Loc.GetF("label_0_images_1_videos_active", 3, 3), tab.TxtAssetCounts.Text);
             tab.AskText = (_, _, _) => Task.FromResult<string?>("Pack selection");
-            tab.Inform = (_, _) => Task.CompletedTask;
+            tab.Inform = (_, _, _) => Task.CompletedTask;
             tab.BtnSaveAssetPreset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Pump(() => s.AssetPresets.Any(p => p.Name == "Pack selection"));
             tab.InitializeAssetPresets();
@@ -369,8 +369,8 @@ public sealed class AssetsTabTests
     {
         var told = new List<string>();
         tab.AskText = (_, _, def) => Task.FromResult<string?>("Mine");
-        tab.Inform = (title, _) => { told.Add(title); return Task.CompletedTask; };
-        tab.Confirm = (_, _) => Task.FromResult(true);
+        tab.Inform = (title, _, _) => { told.Add(title); return Task.CompletedTask; };
+        tab.Confirm = (_, _, _) => Task.FromResult(true);
         var resets = 0;
         var oldReset = AssetPresetService.OnlineChannelsReset;
         AssetPresetService.OnlineChannelsReset = () => resets++;
@@ -562,8 +562,8 @@ public sealed class AssetsTabTests
         var oldVideo = overlay.Scheduler;
         tab.AskText = (_, _, _) => Task.FromResult<string?>("Mine");
         var told = 0;
-        tab.Inform = (_, _) => { told++; return Task.CompletedTask; };
-        tab.Confirm = (_, _) => Task.FromResult(true);
+        tab.Inform = (_, _, _) => { told++; return Task.CompletedTask; };
+        tab.Confirm = (_, _, _) => Task.FromResult(true);
         AssetsTabView.ConsentOverride = (_, _) => Task.FromResult(true);
         // Deal two clips, play one, then disable both behind the panel's back: only a reload empties the queue.
         void Dropped()
@@ -610,7 +610,7 @@ public sealed class AssetsTabTests
     [Fact]
     public Task RefreshKeepsTheOpenFolderAndItsThumbnails() => Run(async (shell, tab, s) =>
     {
-        tab.Inform = (_, _) => Task.CompletedTask;
+        tab.Inform = (_, _, _) => Task.CompletedTask;
         var sub = tab.AssetTree.Single(n => n.Name == "images").Children.Single();
         tab.AssetTreeView.SelectedItem = sub;
         tab.BtnRefreshAssets.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

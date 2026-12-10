@@ -119,7 +119,7 @@ internal sealed partial class GameWindow
                 {
                     var (title, message) = AssetsTabView.RemoteMediaConsentText();
                     consent = GlassroadAskConsent != null ? await GlassroadAskConsent()
-                        : await MessageDialog.ConfirmAsync(this, title, message, okText: Loc.Get("label_yes"));
+                        : await MessageDialog.AskYesNoAsync(this, title, message, MessageIcon.Question);
                     if (!_grOpen || _closing || version != _grSettingVersion) return;
                     newConsent = consent;
                 }

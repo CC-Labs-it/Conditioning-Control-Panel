@@ -38,7 +38,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         internal static Action<Window?, string> ShowWarning = (owner, message) =>
         {
-            var dialog = new Views.Dialogs.MessageDialog("Graded Intake", message, showCancel: false);
+            var dialog = new Views.Dialogs.MessageDialog("Graded Intake", message, showCancel: false, icon: Views.Dialogs.MessageIcon.Warning);   // WPF OK + Warning
             _ = dialog.ShowDialogSafe<bool?>(owner);   // OwnedDialog: a hidden owner falls back to a shown window
         };
         internal Window? WarningOwner { get; init; }

@@ -330,7 +330,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows {
             }
             catch (Exception ex) {
                 Log.Warning(ex, "ModCreator: failed to parse mantras.json at {Path}", path);
-                await MessageDialog.ShowAsync(this, Loc.Get("mod_mantra_load_title"), Loc.GetF("mod_mantra_load_error", ex.Message));
+                await MessageDialog.ShowAsync(this, Loc.Get("mod_mantra_load_title"), Loc.GetF("mod_mantra_load_error", ex.Message), MessageIcon.Warning);
                 return;
             }
             if (set == null) return;

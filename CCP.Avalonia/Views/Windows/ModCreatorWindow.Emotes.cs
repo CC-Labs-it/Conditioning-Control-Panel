@@ -50,7 +50,7 @@ public partial class ModCreatorWindow
     private void EmoteNotice(string text)
     {
         _txtStatus.Text = text;
-        if (IsVisible) _ = MessageDialog.ShowAsync(this, Loc.Get("mod_emote_title"), text);
+        if (IsVisible) _ = MessageDialog.ShowAsync(this, Loc.Get("mod_emote_title"), text, MessageIcon.Warning);   // WPF ModCreatorWindow.Emotes.cs:89,235 OK + Warning
     }
 
     private void AddEmoteRow(int number, string? folder)

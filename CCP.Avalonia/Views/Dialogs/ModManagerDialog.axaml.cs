@@ -735,10 +735,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             if (_selectedMod == null) return;
             if (_selectedMod.IsBuiltIn || App.Mods == null) return;
 
-            var confirmed = await MessageDialog.ConfirmAsync(
+            var confirmed = await MessageDialog.AskYesNoAsync(   // WPF :744-748, YesNo + Warning
                 this,
                 Loc.Get("title_confirm_uninstall"),
-                Loc.GetF("msg_confirm_uninstall_mod", _selectedMod.Name));
+                Loc.GetF("msg_confirm_uninstall_mod", _selectedMod.Name),
+                MessageIcon.Warning);
 
             if (!confirmed) return;
 
@@ -780,12 +781,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 if (result.Success)
                 {
                     RefreshModList();
-                    await MessageDialog.ShowAsync(this, Loc.Get("title_success"), Loc.Get("msg_mod_installed_successfully"));
+                    await MessageDialog.ShowAsync(this, Loc.Get("title_success"), Loc.Get("msg_mod_installed_successfully"), MessageIcon.Information);
                 }
                 else
                 {
                     await MessageDialog.ShowAsync(this, Loc.Get("title_install_failed"),
-                        result.ErrorMessage ?? Loc.Get("msg_failed_to_install_mod"));
+                        result.ErrorMessage ?? Loc.Get("msg_failed_to_install_mod"), MessageIcon.Warning);
                 }
             }
             finally
@@ -818,11 +819,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             try
             {
                 await App.Mods.ExportCurrentAsModAsync(path, active.Name + " Export", active.Manifest.Author);
-                await MessageDialog.ShowAsync(this, Loc.Get("title_export_complete"), Loc.GetF("msg_mod_exported_to", path));
+                await MessageDialog.ShowAsync(this, Loc.Get("title_export_complete"), Loc.GetF("msg_mod_exported_to", path), MessageIcon.Information);
             }
             catch (Exception ex)
             {
-                await MessageDialog.ShowAsync(this, Loc.Get("title_export_error"), Loc.GetF("msg_export_failed", ex.Message));
+                await MessageDialog.ShowAsync(this, Loc.Get("title_export_error"), Loc.GetF("msg_export_failed", ex.Message), MessageIcon.Warning);
             }
             finally
             {

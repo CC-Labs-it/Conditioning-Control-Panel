@@ -24,9 +24,9 @@ public partial class WorkshopAccordion
         foreach (var window in RosterMessages.ToArray()) window.Close();
     }
 
-    internal static async Task ShowRosterMessageAsync(Window owner, string title, string message)
+    internal static async Task ShowRosterMessageAsync(Window owner, string title, string message, MessageIcon icon = MessageIcon.None)
     {
-        var dialog = new MessageDialog(title, message, showCancel: false);
+        var dialog = new MessageDialog(title, message, showCancel: false, icon: icon);
         RosterMessages.Add(dialog);
         try { await dialog.ShowDialogSafe<bool?>(owner); }
         finally { RosterMessages.Remove(dialog); }

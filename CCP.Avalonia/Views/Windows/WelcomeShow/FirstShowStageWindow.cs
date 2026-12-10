@@ -292,7 +292,7 @@ internal sealed partial class FirstShowStageWindow : Window
                 Window owner = _speechWindow.IsVisible ? _speechWindow : this;
                 QuestionOwner = owner;
                 yes = ConsentOverride != null ? await ConsentOverride(title, message)
-                    : await ConditioningControlPanel.Avalonia.Views.Dialogs.MessageDialog.ConfirmAsync(owner, title, message, okText: Loc.Get("label_yes"));
+                    : await ConditioningControlPanel.Avalonia.Views.Dialogs.MessageDialog.AskYesNoAsync(owner, title, message, ConditioningControlPanel.Avalonia.Views.Dialogs.MessageIcon.Question);
             }
             catch (Exception ex) { Log.Warning(ex, "First show: the remote media ask failed"); yes = false; }
             finally { _asking = false; }

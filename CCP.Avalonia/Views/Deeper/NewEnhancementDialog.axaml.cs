@@ -139,7 +139,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 var overlay = _activeTutorialOverlay;
                 var restore = overlay?.IsOnStage == true;
                 if (restore) overlay!.Hide();
-                try { await MessageDialog.ShowAsync(this, Loc.Get("deeper_dialog_new_title"), Loc.Get("deeper_dialog_source_required")); }
+                try { await MessageDialog.ShowAsync(this, Loc.Get("deeper_dialog_new_title"), Loc.Get("deeper_dialog_source_required"), MessageIcon.Warning); }
                 finally { if (restore && IsVisible && !overlay!.HasClosed && ReferenceEquals(overlay, _activeTutorialOverlay)) overlay!.Show(); }
                 return;
             }

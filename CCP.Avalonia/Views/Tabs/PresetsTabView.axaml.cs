@@ -680,11 +680,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (_selectedPreset is not { } preset || Shell is not { } owner) return;
             // Checked before the confirm too, so the user is never asked to approve a refusal.
             if (owner.RefuseActionIfSessionLocked("load-preset-click")) return;
-            if (!await Dialogs.MessageDialog.ConfirmAsync(owner, Loc.Get("title_load_preset"),
-                    Loc.GetF("msg_load_preset_confirm_0", PresetNaming.DisplayName(preset)))) return;
+            if (!await Dialogs.MessageDialog.AskYesNoAsync(owner, Loc.Get("title_load_preset"),
+                    Loc.GetF("msg_load_preset_confirm_0", PresetNaming.DisplayName(preset)), Dialogs.MessageIcon.Question)) return;
             if (LoadPreset(preset))
                 await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("title_preset_loaded"),
-                    Loc.GetF("msg_preset_0_loaded", PresetNaming.DisplayName(preset)));
+                    Loc.GetF("msg_preset_0_loaded", PresetNaming.DisplayName(preset)), Dialogs.MessageIcon.Information);
         }
 
         private async void BtnNewPreset_Click(object? sender, PointerReleasedEventArgs e)
@@ -702,25 +702,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (await dialog.ShowDialogSafe<bool?>(owner) != true || string.IsNullOrWhiteSpace(dialog.ResultText)) return;
             var name = dialog.ResultText.Trim();
             if (SaveNewPreset(name) == null)
-                await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("title_name_taken"), Loc.Get("msg_a_preset_with_this_name_already_exists"));
+                await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("title_name_taken"), Loc.Get("msg_a_preset_with_this_name_already_exists"), Dialogs.MessageIcon.Warning);
             else
-                await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("title_preset_saved"), Loc.GetF("msg_preset_0_saved", name));
+                await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("title_preset_saved"), Loc.GetF("msg_preset_0_saved", name), Dialogs.MessageIcon.Information);
         }
 
         private async void BtnSaveOverPreset_Click(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
         {
             if (_selectedPreset is not { IsDefault: false } preset || Shell is not { } owner) return;
-            if (!await Dialogs.MessageDialog.ConfirmAsync(owner, Loc.Get("title_overwrite_preset"),
-                    Loc.GetF("msg_overwrite_preset_confirm_0", preset.Name))) return;
+            if (!await Dialogs.MessageDialog.AskYesNoAsync(owner, Loc.Get("title_overwrite_preset"),
+                    Loc.GetF("msg_overwrite_preset_confirm_0", preset.Name), Dialogs.MessageIcon.Question)) return;
             if (SaveOverPreset(preset) is { } updated)
-                await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("title_preset_updated"), Loc.GetF("msg_preset_0_updated", updated.Name));
+                await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("title_preset_updated"), Loc.GetF("msg_preset_0_updated", updated.Name), Dialogs.MessageIcon.Information);
         }
 
         private async void BtnDeletePreset_Click(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
         {
             if (_selectedPreset is not { IsDefault: false } preset || Shell is not { } owner) return;
-            if (await Dialogs.MessageDialog.ConfirmAsync(owner, Loc.Get("title_delete_preset"),
-                    Loc.GetF("msg_delete_preset_confirm_0", preset.Name)))
+            if (await Dialogs.MessageDialog.AskYesNoAsync(owner, Loc.Get("title_delete_preset"),
+                    Loc.GetF("msg_delete_preset_confirm_0", preset.Name), Dialogs.MessageIcon.Warning))
                 DeletePreset(preset);
         }
 
@@ -1433,7 +1433,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("title_error"), ex.Message);
                 return;
             }
-            await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("title_success"), Loc.Get("msg_new_session_saved"));
+            await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("title_success"), Loc.Get("msg_new_session_saved"), Dialogs.MessageIcon.Information);
             Serilog.Log.Information("Session created: {Name} at {Path}", session.Name, path);
         }
 
@@ -1460,7 +1460,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     return;
                 }
                 await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("title_success"),
-                    Loc.Get("msg_built_in_session_saved_as_a_new_custom_sessio"));
+                    Loc.Get("msg_built_in_session_saved_as_a_new_custom_sessio"), Dialogs.MessageIcon.Information);
             }
             else
             {
@@ -1513,8 +1513,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private async void ConfirmDeleteSession(Session session)
         {
             if (TopLevel.GetTopLevel(this) is not Window owner) return;
-            if (await Dialogs.MessageDialog.ConfirmAsync(owner, Loc.Get("title_delete_session"),
-                    Loc.GetF("msg_delete_session_confirm_0", session.Name), okText: Loc.Get("btn_delete")))
+            var confirm = new Dialogs.MessageDialog(Loc.Get("title_delete_session"),
+                    Loc.GetF("msg_delete_session_confirm_0", session.Name), showCancel: true, okText: Loc.Get("btn_delete"));
+            confirm.UseStyledYesNoOrder();   // WPF ShowStyledDialog (SessionIO.cs:1863): Delete before Cancel, no default
+            if (await confirm.ShowDialogSafe<bool?>(owner) == true)
                 DeleteSession(session);
         }
 

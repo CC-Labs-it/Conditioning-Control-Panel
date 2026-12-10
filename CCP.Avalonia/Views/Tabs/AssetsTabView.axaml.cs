@@ -58,7 +58,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         /// <summary>Every thumbnail decode started by the last folder load (tests await it).</summary>
         internal Task ThumbnailLoads { get; private set; } = Task.CompletedTask;
-        internal Func<string, Task<Bitmap?>> LoadVideoThumbnail = Platform.VideoThumbnail.LoadAsync;
+        internal Func<string, Task<Bitmap?>> LoadVideoThumbnail = Platform.VideoThumbnail.LoadForAssetsAsync;
         internal bool MediaLogPulsing => _mediaLogPulse is { IsCancellationRequested: false };
         internal IReadOnlyList<AssetTreeItem> AssetTree => _assetTree;
         internal IReadOnlyList<AssetThumbnailViewModel> CurrentFolderFiles => _currentFolderFiles;
@@ -66,8 +66,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         // The WPF MessageBox / input-window calls, as seams: (title, prompt, default) -> text or null;
         // (title, message) -> yes; (title, message) -> shown.
         internal Func<string, string, string, Task<string?>> AskText;
-        internal Func<string, string, Task<bool>> Confirm;
-        internal Func<string, string, Task> Inform;
+        internal Func<string, string, MessageIcon, Task<bool>> Confirm;   // WPF MessageBoxButton.YesNo + its icon
+        internal Func<string, string, MessageIcon, Task> Inform;   // WPF MessageBoxButton.OK + its icon
 
         public AssetsTabView()
         {
@@ -77,13 +77,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             DataContext = new AssetsTabViewModel();
             AssetTreeView.ItemsSource = _assetTree;
             ThumbnailsItemsControl.ItemsSource = _currentFolderFiles;
-            AskText = async (title, prompt, def) =>
+            // WPF MainWindow.Assets.cs:1560-1631: its own small accent window, not the generic InputDialog
+            // (the prompt is that window's fixed English line, so the prompt argument is not shown).
+            AskText = async (title, _, def) =>
             {
-                var dlg = new InputDialog(title, prompt, def);
+                var dlg = new AssetPresetNameDialog(title, def);
                 return await dlg.ShowDialogSafe<bool?>(TopLevel.GetTopLevel(this) as Window) == true ? dlg.ResultText : null;
             };
-            Confirm = (title, msg) => MessageDialog.ConfirmAsync((TopLevel.GetTopLevel(this) as Window)!, title, msg);
-            Inform = (title, msg) => MessageDialog.ShowAsync((TopLevel.GetTopLevel(this) as Window)!, title, msg);
+            Confirm = (title, msg, icon) => MessageDialog.AskYesNoAsync((TopLevel.GetTopLevel(this) as Window)!, title, msg, icon);
+            Inform = (title, msg, icon) => MessageDialog.ShowAsync((TopLevel.GetTopLevel(this) as Window)!, title, msg, icon);
             IsVisibleChanged(this);
             InitializePackCardFx();
             Unloaded += (_, _) => StopPackPreviews();
@@ -536,7 +538,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             Overlays.MandatoryVideoOverlay.Instance.Scheduler.RefreshVideosPath();
             Windows.BubbleCountHost.Instance.Scheduler.RefreshVideosPath();
             RefreshAssetTree();
-            await Inform(Loc.Get("title_success"), Loc.Get("msg_assets_refreshed"));
+            await Inform(Loc.Get("title_success"), Loc.Get("msg_assets_refreshed"), MessageIcon.None);
         }
 
         private async void BtnGetPacks_Click(object? sender, RoutedEventArgs e)
@@ -663,7 +665,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         internal async Task SaveAssetPresetAsync()
         {
             var (images, videos) = ActiveCounts(_assetTree);
-            var name = await AskText(Loc.Get("title_save_asset_preset"), Loc.Get("msg_enter_a_name_for_your_preset"),
+            var name = await AskText(Loc.Get("title_save_asset_preset"), AssetPresetNameDialog.Prompt,
                 Loc.GetF("label_asset_preset_default_0", S.AssetPresets.Count));
             if (string.IsNullOrWhiteSpace(name)) return;
             var disabled = S.DisabledAssetPaths.Count;
@@ -673,32 +675,32 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             CoreSettings.Save();
             RefreshAssetPresetsComboBox();
             InvalidateAssetPoolsAfterSelectionChange();   // WPF MainWindow.Assets.cs:1705,1748
-            await Inform(Loc.Get("title_preset_saved"), Loc.GetF("msg_asset_preset_saved_0", preset.Name, images, videos, disabled));
+            await Inform(Loc.Get("title_preset_saved"), Loc.GetF("msg_asset_preset_saved_0", preset.Name, images, videos, disabled), MessageIcon.Information);
         }
 
         internal async Task UpdateAssetPresetAsync()
         {
             if (CmbAssetPresets.SelectedItem is not AssetPreset preset)
-            { await Inform(Loc.Get("title_no_preset_selected"), Loc.Get("msg_please_select_a_preset_to_update")); return; }
+            { await Inform(Loc.Get("title_no_preset_selected"), Loc.Get("msg_please_select_a_preset_to_update"), MessageIcon.Warning); return; }
             if (preset.IsDefault)
-            { await Inform(Loc.Get("title_cannot_update_default"), Loc.Get("msg_cannot_update_the_default_all_assets_preset_n")); return; }
-            if (!await Confirm(Loc.Get("title_update_preset"), Loc.GetF("msg_update_asset_preset_confirm_0", preset.Name))) return;
+            { await Inform(Loc.Get("title_cannot_update_default"), Loc.Get("msg_cannot_update_the_default_all_assets_preset_n"), MessageIcon.Warning); return; }
+            if (!await Confirm(Loc.Get("title_update_preset"), Loc.GetF("msg_update_asset_preset_confirm_0", preset.Name), MessageIcon.Question)) return;
             var (images, videos) = ActiveCounts(_assetTree);
             var disabled = S.DisabledAssetPaths.Count;
             preset.UpdateFromCurrentSettings(images, videos);
             CoreSettings.Save();
             RefreshAssetPresetsComboBox();
             InvalidateAssetPoolsAfterSelectionChange();   // WPF MainWindow.Assets.cs:1705,1748
-            await Inform(Loc.Get("title_preset_updated"), Loc.GetF("msg_asset_preset_updated_0", preset.Name, images, videos, disabled));
+            await Inform(Loc.Get("title_preset_updated"), Loc.GetF("msg_asset_preset_updated_0", preset.Name, images, videos, disabled), MessageIcon.Information);
         }
 
         internal async Task DeleteAssetPresetAsync()
         {
             if (CmbAssetPresets.SelectedItem is not AssetPreset preset)
-            { await Inform(Loc.Get("title_no_preset_selected"), Loc.Get("msg_please_select_a_preset_to_delete")); return; }
+            { await Inform(Loc.Get("title_no_preset_selected"), Loc.Get("msg_please_select_a_preset_to_delete"), MessageIcon.Warning); return; }
             if (preset.IsDefault)
-            { await Inform(Loc.Get("title_cannot_delete_default"), Loc.Get("msg_cannot_delete_the_default_all_assets_preset")); return; }
-            if (!await Confirm(Loc.Get("title_delete_preset"), Loc.GetF("msg_delete_preset_confirm_0", preset.Name))) return;
+            { await Inform(Loc.Get("title_cannot_delete_default"), Loc.Get("msg_cannot_delete_the_default_all_assets_preset"), MessageIcon.Warning); return; }
+            if (!await Confirm(Loc.Get("title_delete_preset"), Loc.GetF("msg_delete_preset_confirm_0", preset.Name), MessageIcon.Warning)) return;
             S.AssetPresets.Remove(preset);
             S.CurrentAssetPresetId = S.AssetPresets.FirstOrDefault(p => p.IsDefault)?.Id;
             CoreSettings.Save();

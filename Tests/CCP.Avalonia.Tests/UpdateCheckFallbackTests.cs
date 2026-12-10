@@ -54,7 +54,7 @@ public sealed class UpdateCheckFallbackTests
     {
         AppUpdater.ManualCheck = _ => Task.FromResult<UpdateInfo?>(null);
         AppUpdater.ServerIndicatedUpdate = () => true;
-        AppUpdater.AskFallback = (_, t, b) => { asked.Add((t, b)); return Task.FromResult(true); };
+        AppUpdater.AskFallback = (_, t, b, _) => { asked.Add((t, b)); return Task.FromResult(true); };
         await AppUpdater.ManualCheckAsync(owner);
         Assert.Equal(new[] { (Loc.Get("dialog_update_available"), Loc.Get("msg_update_manual_fallback")) }, asked);
         Assert.Single(opened);
@@ -66,7 +66,7 @@ public sealed class UpdateCheckFallbackTests
     {
         AppUpdater.ManualCheck = _ => throw new InvalidOperationException("offline");
         AppUpdater.ServerIndicatedUpdate = () => true;
-        AppUpdater.AskFallback = (_, t, b) => { asked.Add((t, b)); return Task.FromResult(false); };
+        AppUpdater.AskFallback = (_, t, b, _) => { asked.Add((t, b)); return Task.FromResult(false); };
         await AppUpdater.ManualCheckAsync(owner);
         Assert.Equal(new[] { (Loc.Get("title_update_check_failed"), Loc.GetF("msg_update_check_failed_fallback", "offline")) }, asked);
         Assert.Empty(opened);   // No: nothing opens
@@ -77,7 +77,7 @@ public sealed class UpdateCheckFallbackTests
     {
         AppUpdater.ManualCheck = _ => throw new InvalidOperationException("offline");
         AppUpdater.ServerIndicatedUpdate = () => false;
-        AppUpdater.AskFallback = (_, t, b) => { asked.Add((t, b)); return Task.FromResult(true); };
+        AppUpdater.AskFallback = (_, t, b, _) => { asked.Add((t, b)); return Task.FromResult(true); };
         var check = AppUpdater.ManualCheckAsync(owner);
         Dispatcher.UIThread.RunJobs();
         // The plain "check failed" dialog is up; close it to let the check finish.

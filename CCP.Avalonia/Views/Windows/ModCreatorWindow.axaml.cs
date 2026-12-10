@@ -499,7 +499,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // Barks, Mantras, Event Audio, Portraits and Emotes are wired below. In the WPF head these three aggregate hooks let export write each
         // panel's side files into the .ccpmod resources tree, let load repopulate the panels from
         // an extracted tree, and let reset clear them.
-        private async Task WriteSideFilesTo(string resourcesDir) { var badBarkConditions = WriteBarksTo(resourcesDir); if (badBarkConditions.Count > 0) await MessageDialog.ShowAsync(this, Loc.Get("mod_barks_conditions_title"), Loc.GetF("mod_barks_conditions_invalid", string.Join(", ", badBarkConditions))); WriteEventAudioTo(resourcesDir); WriteEmotesTo(resourcesDir); WritePortraitsTo(resourcesDir); var skipped = WriteMantrasTo(resourcesDir); if (skipped.Count > 0) await MessageDialog.ShowAsync(this, Loc.Get("mod_mantra_skipped_title"), string.Join("\n", skipped)); }
+        private async Task WriteSideFilesTo(string resourcesDir) { var badBarkConditions = WriteBarksTo(resourcesDir); if (badBarkConditions.Count > 0) await MessageDialog.ShowAsync(this, Loc.Get("mod_barks_conditions_title"), Loc.GetF("mod_barks_conditions_invalid", string.Join(", ", badBarkConditions)), MessageIcon.Warning); WriteEventAudioTo(resourcesDir); WriteEmotesTo(resourcesDir); WritePortraitsTo(resourcesDir); var skipped = WriteMantrasTo(resourcesDir); if (skipped.Count > 0) await MessageDialog.ShowAsync(this, Loc.Get("mod_mantra_skipped_title"), string.Join("\n", skipped), MessageIcon.Warning); }
         /// <summary>Dialog-free synchronous side-file copy for draft saves and restore snapshots. Returns false if an emote copy failed.</summary>
         private bool WriteSideFilesForDraft(string resourcesDir) { WriteBarksTo(resourcesDir); WriteMantrasTo(resourcesDir); WriteEventAudioTo(resourcesDir); WritePortraitsTo(resourcesDir); return WriteEmotesTo(resourcesDir); }
         private void LoadSideFilesFrom(string resourcesDir) { LoadBarksFrom(resourcesDir); _ = LoadMantrasFrom(resourcesDir); LoadEventAudioFrom(resourcesDir); LoadEmotesFrom(resourcesDir); LoadPortraitsFrom(resourcesDir); }
@@ -2039,15 +2039,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (ModImageSlotRules.DescribeExtensionMismatch(key, filePath) != null)
             {
                 await MessageDialog.ShowAsync(this, Loc.Get("mod_art_wrong_title"),
-                    Loc.GetF("mod_art_wrong", Path.GetFileName(filePath), Path.GetExtension(key)));
+                    Loc.GetF("mod_art_wrong", Path.GetFileName(filePath), Path.GetExtension(key)), MessageIcon.Warning);
                 return false;
             }
             long size;
             try { size = new FileInfo(filePath).Length; }
             catch { return true; } // WPF does not block an unreadable size.
-            return !ModImageSlotRules.IsOversized(size) || await MessageDialog.ConfirmAsync(this,
+            return !ModImageSlotRules.IsOversized(size) || await MessageDialog.AskYesNoAsync(this,
                 Loc.Get("mod_art_large_title"), Loc.GetF("mod_art_large",
-                    Path.GetFileName(filePath), ModImageSlotRules.FormatSize(size)), okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"));
+                    Path.GetFileName(filePath), ModImageSlotRules.FormatSize(size)), MessageIcon.Warning);   // WPF ModCreatorWindow.xaml.cs:2023 YesNo + Warning
         }
 
         private void ClearImageSlot(string key)
@@ -2546,7 +2546,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (string.IsNullOrWhiteSpace(name))
             {
                 if (showDialogs)
-                    await MessageDialog.ShowAsync(this, Loc.Get("title_validation_error"), Loc.Get("msg_mod_name_is_required"));
+                    await MessageDialog.ShowAsync(this, Loc.Get("title_validation_error"), Loc.Get("msg_mod_name_is_required"), MessageIcon.Warning);
                 NavigateToSection("info");
                 _txtModName?.Focus();
                 return false;
@@ -2554,7 +2554,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (string.IsNullOrWhiteSpace(author))
             {
                 if (showDialogs)
-                    await MessageDialog.ShowAsync(this, Loc.Get("title_validation_error"), Loc.Get("msg_author_is_required"));
+                    await MessageDialog.ShowAsync(this, Loc.Get("title_validation_error"), Loc.Get("msg_author_is_required"), MessageIcon.Warning);
                 NavigateToSection("info");
                 _txtAuthor?.Focus();
                 return false;
@@ -2617,13 +2617,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _txtStatus.Text = BarkExportStatus(Loc.GetF("mod_exported_filename", Path.GetFileName(savePath)));
                 if (showDialogs)
                     await MessageDialog.ShowAsync(this, Loc.Get("title_export_complete"),
-                        Loc.GetF("msg_mod_exported_successfully", savePath));
+                        Loc.GetF("msg_mod_exported_successfully", savePath), MessageIcon.Information);
                 return true;
             }
             catch (Exception ex)
             {
                 if (showDialogs)
-                    await MessageDialog.ShowAsync(this, Loc.Get("title_export_error"), Loc.GetF("msg_export_failed", ex.Message));
+                    await MessageDialog.ShowAsync(this, Loc.Get("title_export_error"), Loc.GetF("msg_export_failed", ex.Message), MessageIcon.Warning);
                 return false;
             }
         }
@@ -2654,7 +2654,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (!File.Exists(manifestPath))
                 {
                     await MessageDialog.ShowAsync(this, Loc.Get("title_load_error"),
-                        Loc.Get("msg_invalid_mod_package_mod_json_not_found"));
+                        Loc.Get("msg_invalid_mod_package_mod_json_not_found"), MessageIcon.Warning);
                     CleanupTempDir();
                     return;
                 }
@@ -2662,7 +2662,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 var manifest = JsonConvert.DeserializeObject<ModManifest>(File.ReadAllText(manifestPath));
                 if (manifest == null)
                 {
-                    await MessageDialog.ShowAsync(this, Loc.Get("title_load_error"), Loc.Get("msg_failed_to_parse_mod_json"));
+                    await MessageDialog.ShowAsync(this, Loc.Get("title_load_error"), Loc.Get("msg_failed_to_parse_mod_json"), MessageIcon.Warning);
                     CleanupTempDir();
                     return;
                 }
@@ -2681,15 +2681,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             catch (Exception ex)
             {
-                await MessageDialog.ShowAsync(this, Loc.Get("title_load_error"), Loc.GetF("msg_load_failed", ex.Message));
+                await MessageDialog.ShowAsync(this, Loc.Get("title_load_error"), Loc.GetF("msg_load_failed", ex.Message), MessageIcon.Warning);
             }
         }
 
         // ─── Reset ───────────────────────────────────────────────
         private async void BtnReset_Click()
         {
-            var confirmed = await MessageDialog.ConfirmAsync(this, Loc.Get("title_confirm_reset"),
-                Loc.Get("msg_reset_all_fields_to_defaults_this_cannot_be_u"));
+            var confirmed = await MessageDialog.AskYesNoAsync(this, Loc.Get("title_confirm_reset"),
+                Loc.Get("msg_reset_all_fields_to_defaults_this_cannot_be_u"), MessageIcon.Warning);   // WPF ModCreatorWindow.xaml.cs:2687 YesNo + Warning
             if (!confirmed) return;
 
             ResetForm();

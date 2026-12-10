@@ -180,7 +180,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 {
                     if (owner != null)
                         await Dialogs.MessageDialog.ShowAsync(owner, "Login Required",
-                            Loc.Get("msg_you_need_to_be_logged_in_to_use_the_ai_quiz"));
+                            Loc.Get("msg_you_need_to_be_logged_in_to_use_the_ai_quiz"), Dialogs.MessageIcon.Information);
                 }
                 else
                 {
@@ -195,7 +195,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             {
                 if (owner != null)
                     await Dialogs.MessageDialog.ShowAsync(owner, "Login Required",
-                        Loc.Get("msg_you_need_to_be_logged_in_to_use_the_ai_quiz"));
+                        Loc.Get("msg_you_need_to_be_logged_in_to_use_the_ai_quiz"), Dialogs.MessageIcon.Information);
                 return;
             }
 
@@ -289,7 +289,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             {
                 if (TopLevel.GetTopLevel(this) is Window owner)
                     await Dialogs.MessageDialog.ShowAsync(owner, "Login Required",
-                        Loc.Get("msg_you_need_to_be_logged_in_to_use_the_ai_quiz"));
+                        Loc.Get("msg_you_need_to_be_logged_in_to_use_the_ai_quiz"), Dialogs.MessageIcon.Information);
                 return;
             }
 

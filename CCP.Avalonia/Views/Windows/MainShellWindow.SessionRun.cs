@@ -148,7 +148,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (App.Sessions is not { IsRunning: true, CurrentSession: { } session } runner) return;
             if (LockdownActive)   // WPF MainWindow.Presets.cs:1993
             {
-                await MessageDialog.ShowAsync(this, Loc.Get("title_lockdown"), Loc.Get("msg_you_are_in_lockdown_mode_nyou_cannot_end_a_se"));
+                await MessageDialog.ShowAsync(this, Loc.Get("title_lockdown"), Loc.Get("msg_you_are_in_lockdown_mode_nyou_cannot_end_a_se"), MessageIcon.Error);   // WPF MessageBoxImage.Stop
                 return;
             }
             var elapsed = runner.Elapsed;
@@ -185,7 +185,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (App.Sessions is not { IsRunning: true } runner) return;
             if (ConditioningControlPanel.Services.LockdownPauseRule.RefusesPauseButton(LockdownActive, runner.IsPaused))
             {
-                await Dialogs.MessageDialog.ShowAsync(this, Loc.Get("title_lockdown"), Loc.Get("msg_you_are_in_lockdown_mode_nyou_cannot_pause_du"));
+                await Dialogs.MessageDialog.ShowAsync(this, Loc.Get("title_lockdown"), Loc.Get("msg_you_are_in_lockdown_mode_nyou_cannot_pause_du"), Dialogs.MessageIcon.Error);   // WPF MessageBoxImage.Stop
                 return;
             }
             if (runner.IsPaused)

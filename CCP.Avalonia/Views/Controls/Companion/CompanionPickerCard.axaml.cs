@@ -369,7 +369,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
                 try
                 {
                     await MessageDialog.ShowAsync(owner, Loc.Get("title_unexpected_error"),
-                        Loc.GetF("msg_unexpected_error", ex.Message));
+                        Loc.GetF("msg_unexpected_error", ex.Message), MessageIcon.Error);
                 }
                 catch (Exception dialogEx) { Log.Warning(dialogEx, "[CompanionPicker] error dialog failed"); }
             }

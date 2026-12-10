@@ -582,7 +582,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             {
                 Log.Error(ex, "Error in BtnTestVideo_Click");
                 if (TopLevel.GetTopLevel(this) is not Window owner) return;
-                var dialog = new MessageDialog(Loc.Get("title_error"), Loc.GetF("msg_error_triggering_video_0", ex.Message), showCancel: false);
+                var dialog = new MessageDialog(Loc.Get("title_error"), Loc.GetF("msg_error_triggering_video_0", ex.Message), showCancel: false, icon: MessageIcon.Error);
                 TestErrors.Add(dialog);
                 try { await dialog.ShowDialogSafe(owner); }
                 finally { TestErrors.Remove(dialog); }
@@ -591,7 +591,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
 
         private static async Task<bool> ConfirmForTestAsync(Window owner, string title, string message)
         {
-            var dialog = new MessageDialog(title, message, showCancel: true, okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"));
+            var dialog = new MessageDialog(title, message, showCancel: true, okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"), icon: MessageIcon.Question);   // WPF :521,:542 YesNo + Question
             TestErrors.Add(dialog);
             try { return await dialog.ShowDialogSafe<bool?>(owner) == true; }
             finally { TestErrors.Remove(dialog); }

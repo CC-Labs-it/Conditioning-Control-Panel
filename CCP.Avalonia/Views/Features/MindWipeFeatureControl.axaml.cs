@@ -173,7 +173,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             if (CoreMindWipe.ClipCount == 0)
             {
                 if (TopLevel.GetTopLevel(this) is Window owner)
-                    await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("mindwipe_title"), Loc.Get("mindwipe_no_audio_files"));
+                    await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("mindwipe_title"), Loc.Get("mindwipe_no_audio_files"), Dialogs.MessageIcon.Warning);
                 return;
             }
             CoreMindWipe.TriggerOnce();

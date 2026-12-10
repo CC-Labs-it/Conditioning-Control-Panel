@@ -244,18 +244,24 @@
                     <Style Selector="^:pointerover /template/ Border#Bd"><Setter Property="Background" Value="#1CFFFFFF"/></Style>
                 </ControlTheme>
             </Border.Resources>
-            <Grid RowDefinitions="Auto,Auto,Auto,*">
+            <Grid RowDefinitions="Auto,Auto,*">
                 <!-- The one-time "official" note (WPF AssetsTabView.xaml:273-310): only once the server says official,
                      only while online media is in the source, gone for good after "Nice" (ScrolllerOfficialNoteSeen).
                      Painted in AssetsTabView.OnlineMeter.cs. -->
                 <Border x:Name="OnlineOfficialNote" IsVisible="False" Margin="0,0,0,8" Background="#181830"
                         BorderBrush="#3A3A5C" BorderThickness="1" CornerRadius="12" Padding="14,9,14,9">
                     <Grid ColumnDefinitions="Auto,*,Auto">
-                        <Border VerticalAlignment="Center" BorderBrush="{DynamicResource PinkBrush}" BorderThickness="2"
-                                CornerRadius="4" Padding="7,2,7,1" Margin="0,0,14,0">
-                            <TextBlock Text="{loc:Str online_official_stamp}" FontSize="10" FontWeight="ExtraBold"
-                                       Foreground="{DynamicResource PinkBrush}"/>
-                        </Border>
+                        <!-- WPF :294-296: the stamp is tilted -3 degrees by a LayoutTransform. -->
+                        <LayoutTransformControl x:Name="OnlineOfficialStamp" VerticalAlignment="Center" Margin="0,0,14,0">
+                            <LayoutTransformControl.LayoutTransform>
+                                <RotateTransform Angle="-3"/>
+                            </LayoutTransformControl.LayoutTransform>
+                            <Border BorderBrush="{DynamicResource PinkBrush}" BorderThickness="2"
+                                    CornerRadius="4" Padding="7,2,7,1">
+                                <TextBlock Text="{loc:Str online_official_stamp}" FontSize="10" FontWeight="ExtraBold"
+                                           Foreground="{DynamicResource PinkBrush}"/>
+                            </Border>
+                        </LayoutTransformControl>
                         <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="12.5" Foreground="#CCCCE0" TextWrapping="Wrap">
                             <Run Text="{loc:Str online_official_title}" FontSize="14" FontWeight="SemiBold" Foreground="#F0F0F5"/>
                             <Run Text="   "/>
@@ -292,56 +298,56 @@
                     </StackPanel>
                 </DockPanel>
 
-                <!-- ONLINE MEDIA TODAY (WPF AssetsTabView.xaml:345-390): the day's share as a percent only, never MB.
-                     Pink, amber from 80%, grey when used up. Painted in AssetsTabView.OnlineMeter.cs. -->
-                <Border Grid.Row="2" x:Name="OnlineMeterCard" Margin="0,10,0,0" Background="#0FFFFFFF" BorderBrush="#22FFFFFF"
-                        BorderThickness="1" CornerRadius="10" Padding="12,7,12,7" IsVisible="False">
-                    <StackPanel>
-                        <DockPanel>
-                            <TextBlock DockPanel.Dock="Left" Text="{loc:Str online_meter_label}" FontSize="12.5" FontWeight="SemiBold"
-                                       Foreground="#E6FFFFFF" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                            <!-- The "?": how the daily share works (OnlineMeterRules.HelpParagraphKeys). -->
-                            <ContentControl x:Name="OnlineMeterHelp" DockPanel.Dock="Left"
-                                            VerticalAlignment="Center" Margin="0,0,14,0"/>
-                            <TextBlock x:Name="TxtOnlineMeterPct" DockPanel.Dock="Right" FontSize="17" FontWeight="Bold"
-                                       Foreground="#FF69B4" MinWidth="52" TextAlignment="Right" VerticalAlignment="Center" Margin="14,0,0,0"/>
-                            <Border Height="8" CornerRadius="4" Background="#2E2E4A" VerticalAlignment="Center" ClipToBounds="True">
-                                <Grid x:Name="OnlineMeterBar" ColumnDefinitions="0*,100*">
-                                    <Border x:Name="OnlineMeterBarFill" CornerRadius="4" Background="#FF69B4"/>
-                                </Grid>
-                            </Border>
-                        </DockPanel>
-                        <TextBlock x:Name="TxtOnlineMeterLine" Margin="0,5,0,0" FontSize="11.5" TextWrapping="Wrap" Foreground="#A7A7C1">
-                            <Run x:Name="TxtOnlineMeterSummary"/><Run x:Name="TxtOnlineMeterUpsell" Foreground="#E0B0FF"/><Run x:Name="OnlinePlansSpace"/>
-                            <InlineUIContainer>
-                                <Button x:Name="BtnOnlineSeePlans" Content="{loc:Str online_see_plans}" Cursor="Hand"
-                                        Padding="0" MinHeight="0" MinWidth="0" FontSize="11.5" FontWeight="SemiBold"
-                                        Foreground="{DynamicResource PinkBrush}" IsVisible="False">
-                                    <Button.Template><ControlTemplate><ContentPresenter Content="{TemplateBinding Content}" Background="Transparent"/></ControlTemplate></Button.Template>
-                                </Button>
-                            </InlineUIContainer>
-                        </TextBlock>
-                        <StackPanel x:Name="OnlineMeterStamped" Orientation="Horizontal" Margin="0,6,0,0" IsVisible="False">
-                            <Border BorderBrush="{DynamicResource PinkBrush}" BorderThickness="2" CornerRadius="4"
-                                    Padding="5,1,5,0" VerticalAlignment="Center" Margin="0,0,10,0">
-                                <TextBlock Text="{loc:Str online_official_stamp}" FontSize="9" FontWeight="ExtraBold"
-                                           Foreground="{DynamicResource PinkBrush}"/>
-                            </Border>
-                            <fx:SafeHyperlinkButton x:Name="OnlineStampedLink" Click="ScrolllerLink_Click" Padding="0"
-                                                    Foreground="#CCCCE0" VerticalAlignment="Center">
-                                <TextBlock Text="{loc:Str online_official_stamped_line}" FontSize="11.5" TextWrapping="Wrap"/>
-                            </fx:SafeHyperlinkButton>
-                        </StackPanel>
-                    </StackPanel>
-                </Border>
-
                 <!-- Everything below only unfolds once remote media is in play. -->
-                <Grid Grid.Row="3" RowDefinitions="Auto,Auto,*" x:Name="RemoteMediaDetails" IsVisible="False">
+                <Grid Grid.Row="2" RowDefinitions="Auto,Auto,Auto,*" x:Name="RemoteMediaDetails" IsVisible="False">
+                    <!-- ONLINE MEDIA TODAY (WPF AssetsTabView.xaml:345-390), the first row of RemoteMediaDetails as in WPF (:350): the day's share as a percent only, never MB.
+                         Pink, amber from 80%, grey when used up. Painted in AssetsTabView.OnlineMeter.cs. -->
+                    <Border x:Name="OnlineMeterCard" Margin="0,10,0,0" Background="#0FFFFFFF" BorderBrush="#22FFFFFF"
+                            BorderThickness="1" CornerRadius="10" Padding="12,7,12,7" IsVisible="False">
+                        <StackPanel>
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Left" Text="{loc:Str online_meter_label}" FontSize="12.5" FontWeight="SemiBold"
+                                           Foreground="#E6FFFFFF" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <!-- The "?": how the daily share works (OnlineMeterRules.HelpParagraphKeys). -->
+                                <ContentControl x:Name="OnlineMeterHelp" DockPanel.Dock="Left"
+                                                VerticalAlignment="Center" Margin="0,0,14,0"/>
+                                <TextBlock x:Name="TxtOnlineMeterPct" DockPanel.Dock="Right" FontSize="17" FontWeight="Bold"
+                                           Foreground="#FF69B4" MinWidth="52" TextAlignment="Right" VerticalAlignment="Center" Margin="14,0,0,0"/>
+                                <Border Height="8" CornerRadius="4" Background="#2E2E4A" VerticalAlignment="Center" ClipToBounds="True">
+                                    <Grid x:Name="OnlineMeterBar" ColumnDefinitions="0*,100*">
+                                        <Border x:Name="OnlineMeterBarFill" CornerRadius="4" Background="#FF69B4"/>
+                                    </Grid>
+                                </Border>
+                            </DockPanel>
+                            <TextBlock x:Name="TxtOnlineMeterLine" Margin="0,5,0,0" FontSize="11.5" TextWrapping="Wrap" Foreground="#A7A7C1">
+                                <Run x:Name="TxtOnlineMeterSummary"/><Run x:Name="TxtOnlineMeterUpsell" Foreground="#E0B0FF"/><Run x:Name="OnlinePlansSpace"/>
+                                <InlineUIContainer>
+                                    <Button x:Name="BtnOnlineSeePlans" Content="{loc:Str online_see_plans}" Cursor="Hand"
+                                            Padding="0" MinHeight="0" MinWidth="0" FontSize="11.5" FontWeight="SemiBold"
+                                            Foreground="{DynamicResource PinkBrush}" IsVisible="False">
+                                        <Button.Template><ControlTemplate><ContentPresenter Content="{TemplateBinding Content}" Background="Transparent"/></ControlTemplate></Button.Template>
+                                    </Button>
+                                </InlineUIContainer>
+                            </TextBlock>
+                            <StackPanel x:Name="OnlineMeterStamped" Orientation="Horizontal" Margin="0,6,0,0" IsVisible="False">
+                                <Border BorderBrush="{DynamicResource PinkBrush}" BorderThickness="2" CornerRadius="4"
+                                        Padding="5,1,5,0" VerticalAlignment="Center" Margin="0,0,10,0">
+                                    <TextBlock Text="{loc:Str online_official_stamp}" FontSize="9" FontWeight="ExtraBold"
+                                               Foreground="{DynamicResource PinkBrush}"/>
+                                </Border>
+                                <fx:SafeHyperlinkButton x:Name="OnlineStampedLink" Click="ScrolllerLink_Click" Padding="0"
+                                                        Foreground="#CCCCE0" VerticalAlignment="Center">
+                                    <TextBlock Text="{loc:Str online_official_stamped_line}" FontSize="11.5" TextWrapping="Wrap"/>
+                                </fx:SafeHyperlinkButton>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
                     <!-- Row 2, FLAVOUR: five flavours + Mine (Core FlavourPresets). -->
-                    <UniformGrid x:Name="RemoteFlavourTiles" Rows="1" Margin="0,10,-8,0"/>
+                    <UniformGrid Grid.Row="1" x:Name="RemoteFlavourTiles" Rows="1" Margin="0,10,-8,0"/>
 
                     <!-- Row 3, FINE-TUNE: one row says what is in the pool; a click opens the list. -->
-                    <Button Grid.Row="1" x:Name="BtnRemoteFineTune" Margin="0,8,0,0" Theme="{StaticResource RemoteFineTuneRow}">
+                    <Button Grid.Row="2" x:Name="BtnRemoteFineTune" Margin="0,8,0,0" Theme="{StaticResource RemoteFineTuneRow}">
                         <DockPanel>
                             <fx:IconGlyph x:Name="TxtRemoteFineTuneChevron" DockPanel.Dock="Right" Kind="ChevronDown"
                                           Size="12" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
@@ -352,7 +358,7 @@
 
                     <!-- Open, the list borrows the Asset Browser's room (the browser collapses) and
                          scrolls inside the remaining page height. -->
-                    <ScrollViewer Grid.Row="2" x:Name="RemoteFineTuneScroll" IsVisible="False"
+                    <ScrollViewer Grid.Row="3" x:Name="RemoteFineTuneScroll" IsVisible="False"
                                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel x:Name="RemoteFineTuneBody" Margin="4,10,12,0">
                             <TextBlock Text="{loc:Str label_remote_niches}" Theme="{StaticResource SettingLabel}"

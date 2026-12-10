@@ -97,11 +97,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
             if (TopLevel.GetTopLevel(this) is not Window { IsVisible: true } owner) return;
             if (parts.Triggers.FindControl<ComboBox>("CmbPhrasePresets")!.SelectedItem is not PhrasePreset preset)
             {
-                await MessageDialog.ShowAsync(owner, Loc.Get("title_no_preset_selected"), Loc.Get("msg_please_select_a_preset_to_delete"));
+                await MessageDialog.ShowAsync(owner, Loc.Get("title_no_preset_selected"), Loc.Get("msg_please_select_a_preset_to_delete"), MessageIcon.Warning);
                 return;
             }
             if (!await MessageDialog.ConfirmAsync(owner, Loc.Get("title_delete_preset"),
-                $"Delete phrase preset '{preset.Name}'?\n\nThis cannot be undone.", okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"))) return;
+                $"Delete phrase preset '{preset.Name}'?\n\nThis cannot be undone.", okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"), icon: MessageIcon.Warning)) return;
             CoreSettings.Current.PhrasePresets.Remove(preset);
             CoreSettings.Current.CurrentPhrasePresetId = null;
             CoreSettings.Save();

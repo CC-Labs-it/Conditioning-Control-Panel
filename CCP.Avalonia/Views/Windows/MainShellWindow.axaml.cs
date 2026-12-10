@@ -280,14 +280,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (LockdownActive)   // WPF MainWindow.Settings.cs:451: say so, then refuse
             {
                 _ = Dialogs.MessageDialog.ShowAsync(this, ConditioningControlPanel.Localization.Loc.Get("title_lockdown"),
-                    ConditioningControlPanel.Localization.Loc.Get("msg_you_are_in_lockdown_mode_nthere_is_no_escape"));
+                    ConditioningControlPanel.Localization.Loc.Get("msg_you_are_in_lockdown_mode_nthere_is_no_escape"), Dialogs.MessageIcon.Error);   // WPF MessageBoxImage.Stop
                 return;
             }
-            if (CoreEngine.IsRunning && !await Dialogs.MessageDialog.ConfirmAsync(this,
+            if (CoreEngine.IsRunning && !await Dialogs.MessageDialog.AskYesNoAsync(this,
                 ConditioningControlPanel.Localization.Loc.Get("title_confirm_exit"),
                 ConditioningControlPanel.Localization.Loc.Get("msg_engine_is_running_stop_and_exit"),
-                okText: ConditioningControlPanel.Localization.Loc.Get("btn_yes"),
-                cancelText: ConditioningControlPanel.Localization.Loc.Get("btn_no"))) return;
+                Dialogs.MessageIcon.Question)) return;   // WPF MainWindow.Settings.cs:459 YesNo + Question
             RequestExit();
         }
     }

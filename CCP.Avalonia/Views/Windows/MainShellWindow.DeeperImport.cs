@@ -113,7 +113,7 @@ public partial class MainShellWindow
         // owns it by a visible window or opens it ownerless, centred on screen.
         var prefix = surface == "Player" ? "deeper_open_player_failed" : "deeper_open_editor_failed";
         await Dialogs.MessageDialog.ShowAsync(this, Loc.Get(prefix + "_title"),
-            Loc.GetF(prefix + "_fmt", ex.GetType().Name, ex.Message));
+            Loc.GetF(prefix + "_fmt", ex.GetType().Name, ex.Message), Dialogs.MessageIcon.Error);   // WPF OK + Error
     }
 
 }

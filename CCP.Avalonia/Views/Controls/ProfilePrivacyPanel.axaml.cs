@@ -149,7 +149,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                     App.RepaintRichPresenceSwitches(false);
                     if (TopLevel.GetTopLevel(this) is Window { IsVisible: true } owner && !Tabs.SettingsTabView.SuppressDialogsForTest)
                         _ = Dialogs.MessageDialog.ShowAsync(owner, "Discord Not Linked",
-                            Loc.Get("msg_discord_rich_presence_requires_a_linked_disco"));
+                            Loc.Get("msg_discord_rich_presence_requires_a_linked_disco"), Dialogs.MessageIcon.Information);
                     return;
                 }
                 if (s.DiscordRichPresenceEnabled == on) return;

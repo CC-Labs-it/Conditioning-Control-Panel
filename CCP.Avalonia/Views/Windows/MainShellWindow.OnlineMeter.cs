@@ -34,7 +34,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private DispatcherTimer? _onlineHoverLeave, _onlineSpentWait;
         private readonly OnlineSpentNoticeQueue _onlineSpentQueue = new();
         internal bool OnlineSpentPolling => _onlineSpentWait?.IsEnabled == true;
-        internal StackPanel? OnlineHoverBody => _onlineHover?.Child is Border b ? b.Child as StackPanel : null;
+        internal StackPanel? OnlineHoverBody => _onlineHover?.Child is Border { Child: Border card } ? card.Child as StackPanel : null;
 
         // This window loads with AvaloniaXamlLoader.Load (no generated fields): the pill's parts by name.
         internal Border? OnlinePill => Named<Border>("OnlineMeterPill");
@@ -60,6 +60,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     _onlineSpentWait.Stop();
                     CloseOnlineHover();
                 };
+                // WPF closes the hover only on pointer leave or its timer, never on deactivation (audit-c23 item 8).
                 if (OnlinePill is not { } pill) return;
                 _onlineHoverLeave = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
                 _onlineHoverLeave.Tick += (_, _) =>
@@ -110,14 +111,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (!st.Show || !st.Spent || OnlinePill == null) return;
             if (_onlineHover == null)
             {
+                // WPF :222: a transparent holder with a 6 px top pad (the gap under the pill, still hover ground)
+                // around the card (:303-311).
                 var holder = new Border
                 {
-                    // WPF :221: a transparent 6 px band over the card (here its margin) separates it from the pill.
-                    Margin = new Thickness(0, 6, 0, 0),
-                    Padding = new Thickness(16, 14), CornerRadius = new CornerRadius(12),
-                    Background = new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x30)),
-                    BorderBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x5C)), BorderThickness = new Thickness(1),
-                    Child = new StackPanel { Width = 276, Spacing = 6 },
+                    Padding = new Thickness(0, 6, 0, 0), Background = Brushes.Transparent,
+                    Child = new Border
+                    {
+                        Padding = new Thickness(16, 14), CornerRadius = new CornerRadius(12),
+                        Background = new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x30)),
+                        BorderBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x5C)), BorderThickness = new Thickness(1),
+                        Child = new StackPanel { Width = 276 },
+                    },
                 };
                 holder.PointerEntered += (_, _) => _onlineHoverLeave?.Stop();
                 holder.PointerExited += (_, _) => _onlineHoverLeave?.Start();
@@ -144,7 +149,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             void Line(string key, Color ink) => body.Children.Add(new TextBlock
             {
                 Text = Loc.Get(key), TextWrapping = TextWrapping.Wrap, FontSize = 12,
-                Foreground = new SolidColorBrush(ink),
+                Foreground = new SolidColorBrush(ink), Margin = new Thickness(0, 6, 0, 0),   // WPF :283, :290
             });
             var help = F.Pill(new TextBlock
             {
@@ -173,7 +178,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 var plans = new Button { Content = Loc.Get("online_see_plans"), HorizontalAlignment = HorizontalAlignment.Left,
                     Theme = this.FindResource("SmallPinkButton") as ControlTheme, Padding = new Thickness(12, 5), FontSize = 12,
-                    Margin = new Thickness(0, 4, 0, 0) };   // WPF :303 top 10 = the stack's 6 + 4
+                    Margin = new Thickness(0, 10, 0, 0) };   // WPF :298
                 plans.Click += (_, _) => OpenOnlinePlans(tier);
                 body.Children.Add(plans);
             }
@@ -187,7 +192,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 if (Named<Tabs.AssetsTabView>("AssetsTab") is not { } tab) return;
                 tab.RemoteMediaBlock.BringIntoView();
-                global::ConditioningControlPanel.Avalonia.Views.Controls.Leash.LeashHelpButton.Pin(tab.OnlineHelpButton);
+                // WPF MainWindow.OnlineMeter.cs:353: pinned only when the "?" is on screen. The card lives in RemoteMediaDetails
+                // (WPF AssetsTabView.xaml:350), which the tab folds away while the media source is local.
+                if (tab.OnlineHelp is { IsEffectivelyVisible: true } help)
+                    global::ConditioningControlPanel.Avalonia.Views.Controls.Leash.LeashHelpButton.Pin(help);
             }, DispatcherPriority.Loaded);
         }
 
@@ -242,7 +250,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 var tier = OnlineMeterRules.SpentNoticePlansTier(ScrolllerAllowance.Plan, LockdownActive);
                 var notice = new FriendNotice(NoticeKind.Watch, "ccp:online-media", Loc.Get("online_meter_label"),
                     DateTimeOffset.UtcNow, OnlineMeterRules.NoticeLifetimeMs);
-                FriendNotices.Present(FriendsLanding.ActiveGameWindow() ?? FriendsLanding.Anchor(), notice, new NoticeLook
+                FriendNotices.Present(FriendsLanding.NoticeAnchor(), notice, new NoticeLook   // WPF MainWindow.OnlineMeter.cs:530
                 {
                     Line = Loc.Get("online_toast_spent"),
                     Icon = () => new Grid

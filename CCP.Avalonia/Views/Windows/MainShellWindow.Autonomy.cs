@@ -528,7 +528,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 Log.Information("Lockdown: Takeover stop refused");
                 _ = MessageDialog.ShowAsync(this, ConditioningControlPanel.Localization.Loc.Get("title_lockdown"),
-                    ConditioningControlPanel.Localization.Loc.Get("msg_you_are_in_lockdown_mode_nyou_cannot_stop_dur"));
+                    ConditioningControlPanel.Localization.Loc.Get("msg_you_are_in_lockdown_mode_nyou_cannot_stop_dur"), Dialogs.MessageIcon.Error);   // WPF MessageBoxImage.Stop
                 return true;
             }
 
@@ -541,7 +541,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Log.Warning("Autonomy Mode enabled but Patreon access missing - service will not start");
                 _ = MessageDialog.ShowAsync(this, "Patreon Required",
                     "Autonomy Mode requires Patreon access.\n\n" +
-                    "The setting has been saved, but the feature will not activate until you have Patreon access.");
+                    "The setting has been saved, but the feature will not activate until you have Patreon access.", Dialogs.MessageIcon.Information);
                 Autonomy.Stop();
                 UpdateAutonomyButtonState(false);
                 return true;

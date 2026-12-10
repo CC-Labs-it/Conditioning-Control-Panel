@@ -258,7 +258,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try { LockdownService.Current?.NotifyEscapeAttempt(EscapeKinds.Stop); } catch { }
             Serilog.Log.Information("Lockdown: Stop refused");
             if (Current is { } owner)
-                _ = MessageDialog.ShowAsync(owner, Loc.Get("title_lockdown"), Loc.Get("msg_you_are_in_lockdown_mode_nyou_cannot_stop_dur"));
+                _ = MessageDialog.ShowAsync(owner, Loc.Get("title_lockdown"), Loc.Get("msg_you_are_in_lockdown_mode_nyou_cannot_stop_dur"), MessageIcon.Error);   // WPF MessageBoxImage.Stop
             return true;
         }
 

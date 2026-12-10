@@ -646,7 +646,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             if (enabledPhrases == null || enabledPhrases.Count == 0)
             {
-                Notify(Loc.Get("btn_import"), "No enabled phrases found in global settings.");
+                Notify(Loc.Get("btn_import"), "No enabled phrases found in global settings.", MessageIcon.Information);   // WPF FeatureSettingsPopup.xaml.cs:603
                 return;
             }
 
@@ -671,10 +671,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// shown owned by whatever window hosts this control. Fire-and-forget, because every caller
         /// is a notice with nothing gated on the answer; silently dropped with no host window,
         /// because a notice is not worth stranding an ownerless dialog over.</summary>
-        private void Notify(string title, string message)
+        private void Notify(string title, string message, MessageIcon icon = MessageIcon.None)
         {
             if (TopLevel.GetTopLevel(this) is not Window owner) return;
-            _ = MessageDialog.ShowAsync(owner, title, message);
+            _ = MessageDialog.ShowAsync(owner, title, message, icon);
         }
     }
 }

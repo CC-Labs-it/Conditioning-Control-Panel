@@ -116,7 +116,7 @@ internal sealed class CrashLog
 
     private static void ShowError(Exception e)
     {
-        var dialog = new MessageDialog(Loc.Get("title_unexpected_error"), Loc.GetF("msg_unexpected_error", e.Message), false);
+        var dialog = new MessageDialog(Loc.Get("title_unexpected_error"), Loc.GetF("msg_unexpected_error", e.Message), false, icon: MessageIcon.Error);
         var owner = (global::Avalonia.Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
         _ = dialog.ShowDialogSafe(owner);
     }

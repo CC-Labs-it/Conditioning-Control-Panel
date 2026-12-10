@@ -396,7 +396,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 var (title, message) = Tabs.AssetsTabView.RemoteMediaConsentText();
                 bool yes = ConsentOverride != null
                     ? await ConsentOverride(title, message)
-                    : await Dialogs.MessageDialog.ConfirmAsync(this, title, message, okText: Loc.Get("label_yes"));
+                    : await Dialogs.MessageDialog.AskYesNoAsync(this, title, message, Dialogs.MessageIcon.Question);
                 if (!yes) return false;
                 s.RemoteMediaConsented = true;
                 CoreSettings.Save();

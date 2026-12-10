@@ -693,7 +693,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             {
                 if (TopLevel.GetTopLevel(this) is not Window owner) return;
                 if (!await Dialogs.MessageDialog.ConfirmAsync(owner, Loc.Get("blink_trainer_consent_revoke_confirm_title"),
-                        Loc.Get("blink_trainer_consent_revoke_confirm_body"), defaultToCancel: true)) return;
+                        Loc.Get("blink_trainer_consent_revoke_confirm_body"), defaultToCancel: true, icon: Dialogs.MessageIcon.Warning)) return;
                 RevokeConsent();
             }
             catch (Exception ex) { Log.Warning(ex, "BtnBlinkTrainerRevokeConsent_Click failed"); }
@@ -735,7 +735,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 if (tracker.Calibration == null)
                 {
                     await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("blink_trainer_quick_recal_needs_full_title"),
-                        Loc.Get("blink_trainer_quick_recal_needs_full_body"));
+                        Loc.Get("blink_trainer_quick_recal_needs_full_body"), Dialogs.MessageIcon.Information);
                     return;
                 }
                 bool startedHere = false;
@@ -744,7 +744,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     if (!await tracker.StartAsync())
                     {
                         await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("blink_trainer_quick_recal_start_failed_title"),
-                            Loc.GetF("blink_trainer_quick_recal_start_failed_body", tracker.LastError?.TrimEnd('.') ?? "Error"));
+                            Loc.GetF("blink_trainer_quick_recal_start_failed_body", tracker.LastError?.TrimEnd('.') ?? "Error"), Dialogs.MessageIcon.Warning);
                         Refresh();
                         return;
                     }

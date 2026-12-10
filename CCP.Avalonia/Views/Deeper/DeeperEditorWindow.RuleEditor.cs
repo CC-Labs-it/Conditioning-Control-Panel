@@ -1612,7 +1612,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             {
                 Log.Error(ex, "Deeper editor: opening player from preview failed");
                 await MessageDialog.ShowAsync(this, Loc.Get("deeper_editor_preview_failed_title"),
-                    Loc.GetF("deeper_editor_preview_open_failed_fmt", $"{ex.GetType().Name}: {ex.Message}"));
+                    Loc.GetF("deeper_editor_preview_open_failed_fmt", $"{ex.GetType().Name}: {ex.Message}"), MessageIcon.Error);
             }
         }
 

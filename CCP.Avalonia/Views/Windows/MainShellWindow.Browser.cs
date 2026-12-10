@@ -600,12 +600,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     UpdateQuickLoginUI();
                 }
                 else
-                    await MessageDialog.ShowAsync(this, Loc.Get("title_name_change_failed"), error ?? Loc.Get("msg_failed_to_change_display_name"));
+                    await MessageDialog.ShowAsync(this, Loc.Get("title_name_change_failed"), error ?? Loc.Get("msg_failed_to_change_display_name"), MessageIcon.Warning);
             }
             catch (Exception ex)
             {
                 Log.Warning(ex, "Error changing display name");
-                await MessageDialog.ShowAsync(this, Loc.Get("label_error"), Loc.Get("msg_error_changing_name"));
+                await MessageDialog.ShowAsync(this, Loc.Get("label_error"), Loc.Get("msg_error_changing_name"), MessageIcon.Error);
             }
             finally
             {
@@ -630,15 +630,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     await Platform.AccountSeed.Logout(accountDeleted: true);
                     UpdateQuickLoginUI(accountChanged: true);
                     ClearProfileViewer();
-                    await MessageDialog.ShowAsync(this, Loc.Get("title_profile_deleted"), Loc.Get("msg_profile_deleted"));
+                    await MessageDialog.ShowAsync(this, Loc.Get("title_profile_deleted"), Loc.Get("msg_profile_deleted"), MessageIcon.Information);
                 }
                 else
-                    await MessageDialog.ShowAsync(this, Loc.Get("title_deletion_failed"), error ?? Loc.Get("msg_failed_to_delete_profile"));
+                    await MessageDialog.ShowAsync(this, Loc.Get("title_deletion_failed"), error ?? Loc.Get("msg_failed_to_delete_profile"), MessageIcon.Warning);
             }
             catch (Exception ex)
             {
                 Log.Warning(ex, "Error deleting profile");
-                await MessageDialog.ShowAsync(this, Loc.Get("label_error"), Loc.Get("msg_error_deleting_profile"));
+                await MessageDialog.ShowAsync(this, Loc.Get("label_error"), Loc.Get("msg_error_deleting_profile"), MessageIcon.Error);
             }
             finally
             {

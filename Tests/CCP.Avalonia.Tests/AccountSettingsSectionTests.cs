@@ -107,7 +107,7 @@ public sealed class AccountSettingsSectionTests
         var picked = 0;
         AccountSettingsSection.NewBackup = () => new CloudSettingsBackup(new CannedBackup(
             outcome == "server-error" ? "invalid json" : "{\"profile\":{\"name\":\"sample\"}}"));
-        AccountSettingsSection.Tell = (_, title, _) => { messages.Add(title); return Task.CompletedTask; };
+        AccountSettingsSection.Tell = (_, title, _, _) => { messages.Add(title); return Task.CompletedTask; };
         AccountSettingsSection.PickExportFile = async owner =>
         {
             picked++;
@@ -244,7 +244,7 @@ public sealed class AccountSettingsSectionTests
         var dialogs = new List<string>();
         var answer = false;
         AccountSettingsSection.NewBackup = () => new CloudSettingsBackup(server);
-        AccountSettingsSection.Tell = (_, title, _) => { dialogs.Add(title); return Task.CompletedTask; };
+        AccountSettingsSection.Tell = (_, title, _, _) => { dialogs.Add(title); return Task.CompletedTask; };
         AccountSettingsSection.Confirm = (_, title, _) => { dialogs.Add(title); return Task.FromResult(answer); };
         try
         {
@@ -326,7 +326,7 @@ public sealed class AccountSettingsSectionTests
         var release = new TaskCompletionSource();
         var dialogs = 0;
         var confirms = 0;
-        AccountSettingsSection.Tell = (_, _, _) => { dialogs++; return dialogs == 1 ? release.Task : Task.CompletedTask; };
+        AccountSettingsSection.Tell = (_, _, _, _) => { dialogs++; return dialogs == 1 ? release.Task : Task.CompletedTask; };
         AccountSettingsSection.Confirm = (_, _, _) => { confirms++; return Task.FromResult(false); };
         try
         {
@@ -358,7 +358,7 @@ public sealed class AccountSettingsSectionTests
         var oldConfirm = AccountSettingsSection.Confirm;
         var oldTell = AccountSettingsSection.Tell;
         AccountSettingsSection.Confirm = (_, _, _) => Task.FromResult(true);
-        AccountSettingsSection.Tell = (_, _, _) => Task.CompletedTask;
+        AccountSettingsSection.Tell = (_, _, _, _) => Task.CompletedTask;
         var latest = new AppSettings { PlayerLevel = 8, PanicKeyEnabled = true, StrictLockEnabled = false };
         AccountSettingsSection.NewBackup = () => new CloudSettingsBackup(new CannedBackup(
             new Newtonsoft.Json.Linq.JObject { ["backup"] = new Newtonsoft.Json.Linq.JObject
@@ -412,7 +412,7 @@ public sealed class AccountSettingsSectionTests
         var fetched = false;
         try
         {
-            AccountSettingsSection.Tell = (_, title, body) => { dialogs.Add(title + ": " + body); return Task.CompletedTask; };
+            AccountSettingsSection.Tell = (_, title, body, _) => { dialogs.Add(title + ": " + body); return Task.CompletedTask; };
             CoreSession.IsSessionRunningProvider = () => false;
             AccountSettingsSection.Confirm = (_, _, _) => Task.FromResult(true);
             AccountSettingsSection.NewBackup = () => new CloudSettingsBackup(new CannedBackup(response, () =>
@@ -693,7 +693,7 @@ public sealed class AccountSettingsSectionTests
         StartupLadder.ResetForTests();
         AccountSeed.NewV2 = () => new V2AuthService(() => s, server);
         LoginDialog.ProxyReachable = _ => Task.FromResult(true);
-        AccountSettingsSection.Tell = (_, title, _) => { dialogs.Add(title); return Task.CompletedTask; };
+        AccountSettingsSection.Tell = (_, title, _, _) => { dialogs.Add(title); return Task.CompletedTask; };
         section.OpenProviderForTest = url =>
         {
             var query = HttpUtility.ParseQueryString(new Uri(url).Query);

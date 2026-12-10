@@ -38,7 +38,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             {
                 Log.Error(ex, "OpenFypFeed failed");
                 if ((owner ?? Windows.MainShellWindow.Current) is { } o)
-                    _ = Dialogs.MessageDialog.ShowAsync(o, Loc.Get("tab_fyp"), Loc.GetF("fyp_open_failed_body", ex.Message));
+                    _ = Dialogs.MessageDialog.ShowAsync(o, Loc.Get("tab_fyp"), Loc.GetF("fyp_open_failed_body", ex.Message), Dialogs.MessageIcon.Warning);
             }
         }
 

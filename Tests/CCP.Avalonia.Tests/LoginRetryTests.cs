@@ -144,7 +144,7 @@ public sealed class LoginRetryTests
     {
         s.UnifiedId = "u_link";
         string? told = null;
-        AccountSettingsSection.Tell = (_, _, body) => { told = body; return Task.CompletedTask; };
+        AccountSettingsSection.Tell = (_, _, body, _) => { told = body; return Task.CompletedTask; };
         shell.OpenAppSettingsSection("account");
         var section = shell.AppSettingsPage!.FindControl<AccountSettingsSection>("SectionAccount")!;
         var link = section.FindControl<Button>("BtnLinkDiscord")!;
@@ -163,7 +163,7 @@ public sealed class LoginRetryTests
         s.UnifiedId = "u_link";
         LoginDialog.ProxyReachable = _ => Task.FromResult(true);
         string? told = null;
-        AccountSettingsSection.Tell = (_, _, body) => { told = body; return Task.CompletedTask; };
+        AccountSettingsSection.Tell = (_, _, body, _) => { told = body; return Task.CompletedTask; };
         shell.OpenAppSettingsSection("account");
         var section = shell.AppSettingsPage!.FindControl<AccountSettingsSection>("SectionAccount")!;
         await Until(() => section.IsAttachedToVisualTree(), "the Account section is on screen");

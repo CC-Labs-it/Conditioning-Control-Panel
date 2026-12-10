@@ -32,8 +32,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         internal static void RaiseChanged() => Changed?.Invoke();
 
         internal static Func<IReadOnlyList<LibVlcAudio.OutputDevice>> Enumerate = () => LibVlcAudio.EnumerateOutputDevices();
-        internal static Func<Window?, string, Task> ShowDiagnostics = (owner, text) =>
-            owner is null ? Task.CompletedTask : Dialogs.MessageDialog.ShowAsync(owner, "Audio Diagnostics", text);
+        internal static Func<Window?, string, Dialogs.MessageIcon, Task> ShowDiagnostics = (owner, text, icon) =>
+            owner is null ? Task.CompletedTask : Dialogs.MessageDialog.ShowAsync(owner, "Audio Diagnostics", text, icon);
 
         private static IReadOnlyList<LibVlcAudio.OutputDevice>? _devices;
         private static bool _testingAudio; // WPF: a second click while the probe runs is ignored
@@ -159,12 +159,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 // Off the UI thread, as WPF (#686): the probe walks folders and asks the sound server.
                 var result = await Task.Run(BuildDiagnostics);
                 Log.Information("[AudioDiag] Test requested:\n{Result}", result);
-                await ShowDiagnostics(owner, result);
+                await ShowDiagnostics(owner, result, Dialogs.MessageIcon.Information);
             }
             catch (Exception ex)
             {
                 Log.Warning(ex, "[AudioDiag] Test failed");
-                await ShowDiagnostics(owner, $"Audio diagnostics failed: {ex.Message}");
+                await ShowDiagnostics(owner, $"Audio diagnostics failed: {ex.Message}", Dialogs.MessageIcon.Warning);
             }
             finally { _testingAudio = false; }
         }

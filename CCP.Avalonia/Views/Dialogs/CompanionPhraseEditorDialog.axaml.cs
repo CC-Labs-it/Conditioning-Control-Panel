@@ -570,8 +570,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 return;
             }
 
-            var confirm = await MessageDialog.ConfirmAsync(this, "Remove Selected",
-                $"Remove {selected.Count} selected phrase(s)?\n\nBuilt-in phrases and bark lines will be hidden (can be restored by clearing settings).\nCustom phrases will be permanently deleted.");
+            var confirm = await MessageDialog.AskYesNoAsync(this, "Remove Selected",
+                $"Remove {selected.Count} selected phrase(s)?\n\nBuilt-in phrases and bark lines will be hidden (can be restored by clearing settings).\nCustom phrases will be permanently deleted.", MessageIcon.Warning);
             if (!confirm) return;
 
             var settings = CoreSettings.Current;
@@ -715,8 +715,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 Enabled = true
             };
 
-            if (await MessageDialog.ConfirmAsync(this, "Audio File",
-                    "Would you like to connect an audio file to this phrase?"))
+            if (await MessageDialog.AskYesNoAsync(this, "Audio File",
+                    "Would you like to connect an audio file to this phrase?", MessageIcon.Question))
             {
                 var picked = await PickAudioFile();
                 if (picked != null)

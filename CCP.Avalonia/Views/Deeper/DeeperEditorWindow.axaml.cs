@@ -2746,9 +2746,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 // already on the validation strip.
                 var errorCount = EnhancementValidator.Validate(_enhancement)
                     .Count(i => i.Severity == ValidationSeverity.Error);
-                if (errorCount > 0 && !await MessageDialog.ConfirmAsync(this,
+                if (errorCount > 0 && !await MessageDialog.AskYesNoAsync(this,
                         Loc.Get("deeper_editor_save_invalid_title"),
-                        Loc.GetF("deeper_editor_save_invalid_prompt_fmt", errorCount)))
+                        Loc.GetF("deeper_editor_save_invalid_prompt_fmt", errorCount), MessageIcon.Warning))
                     return;
 
                 // Refresh the hardware-gating auto-tags so the catalogue browser can show them on
@@ -2782,7 +2782,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             {
                 Log.Warning(ex, "DeeperEditor: save failed");
                 await MessageDialog.ShowAsync(this, Loc.Get("deeper_editor_save_dialog_title"),
-                    Loc.GetF("deeper_editor_save_failed_fmt", ex.Message));
+                    Loc.GetF("deeper_editor_save_failed_fmt", ex.Message), MessageIcon.Warning);
             }
         }
 
@@ -2793,7 +2793,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             {
                 Log.Warning(ex, "DeeperEditor: export failed");
                 await MessageDialog.ShowAsync(this, Loc.Get("deeper_editor_export_dialog_title"),
-                    Loc.GetF("deeper_editor_export_failed_fmt", ex.Message));
+                    Loc.GetF("deeper_editor_export_failed_fmt", ex.Message), MessageIcon.Warning);
             }
         }
 
@@ -2807,7 +2807,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             if (errorCount > 0)
             {
                 await MessageDialog.ShowAsync(this, Loc.Get("deeper_editor_export_dialog_title"),
-                    Loc.GetF("deeper_editor_export_validation_blocked_fmt", errorCount));
+                    Loc.GetF("deeper_editor_export_validation_blocked_fmt", errorCount), MessageIcon.Warning);
                 return;
             }
 
@@ -2843,7 +2843,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             if (!EnhancementMediaBundler.IsSupportedExtension(sourcePath!))
             {
                 await MessageDialog.ShowAsync(this, Loc.Get("deeper_editor_export_dialog_title"),
-                    Loc.Get("deeper_editor_export_unsupported_format"));
+                    Loc.Get("deeper_editor_export_unsupported_format"), MessageIcon.Warning);
                 return;
             }
 
@@ -2871,7 +2871,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                               StringComparison.OrdinalIgnoreCase))
             {
                 await MessageDialog.ShowAsync(this, Loc.Get("deeper_editor_export_dialog_title"),
-                    Loc.Get("deeper_editor_export_same_file_error"));
+                    Loc.Get("deeper_editor_export_same_file_error"), MessageIcon.Warning);
                 return;
             }
 
@@ -2885,7 +2885,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             else
             {
                 await MessageDialog.ShowAsync(this, Loc.Get("deeper_editor_export_dialog_title"),
-                    Loc.GetF("deeper_editor_export_failed_fmt", result.Error ?? "(unknown)"));
+                    Loc.GetF("deeper_editor_export_failed_fmt", result.Error ?? "(unknown)"), MessageIcon.Warning);
             }
         }
 
@@ -3034,12 +3034,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             }
             catch (EnhancementLoadException ex)
             {
-                await MessageDialog.ShowAsync(this, "Deeper", ex.Message);
+                await MessageDialog.ShowAsync(this, "Deeper", ex.Message, MessageIcon.Warning);
             }
             catch (Exception ex)
             {
                 Log.Warning(ex, "DeeperEditor: open project failed: {Path}", path);
-                await MessageDialog.ShowAsync(this, "Deeper", ex.Message);
+                await MessageDialog.ShowAsync(this, "Deeper", ex.Message, MessageIcon.Warning);
             }
         }
 
@@ -3184,7 +3184,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         {
             if (string.IsNullOrEmpty(_enhancement?.MediaSource)) return;
             if (!await MessageDialog.ConfirmAsync(this, "Deeper",
-                    Loc.Get("deeper_editor_linked_clear_confirm"))) return;
+                    Loc.Get("deeper_editor_linked_clear_confirm"), icon: MessageIcon.Warning)) return;
             PushUndoSnapshot();
             _enhancement!.MediaSource = "";
             MarkDirty();

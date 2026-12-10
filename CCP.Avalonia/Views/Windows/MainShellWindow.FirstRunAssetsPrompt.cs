@@ -17,8 +17,8 @@ public partial class MainShellWindow
     internal static bool FirstRunAssetsPromptPending => _assetsPromptOwner != null;
     internal Func<TimeSpan, Task> FirstRunAssetsDelay = Task.Delay;
     internal Func<MainShellWindow, Task<bool>> AskFirstRunAssets = shell =>
-        MessageDialog.ConfirmAsync(shell, Loc.Get("first_run_assets_title"), Loc.Get("first_run_assets_body"),
-            defaultToCancel: true, okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"));
+        MessageDialog.AskYesNoAsync(shell, Loc.Get("first_run_assets_title"), Loc.Get("first_run_assets_body"),
+            MessageIcon.Question);   // WPF MainWindow.xaml.cs:4111-4128 YesNo + Question, Yes the default
     internal Func<MainShellWindow, Task<string?>> PickFirstRunAssets = PickAssetsFolder;
     internal Action<string, Window?> OfferFirstRunAssets = RemoteMediaOffer.Offer;
 

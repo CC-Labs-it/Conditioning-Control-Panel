@@ -183,7 +183,8 @@ public partial class SettingsTabView
             Loc.Get("browser_webcam_prompt_body"),
             showCancel: true,
             okText: Loc.Get("btn_yes"),
-            cancelText: Loc.Get("btn_no"));
+            cancelText: Loc.Get("btn_no"),
+            icon: Dialogs.MessageIcon.Question);   // WPF MainWindow.DeeperTab.cs:341 YesNo + Question
         _browserWebcamPromptDialog = dialog;
         try
         {

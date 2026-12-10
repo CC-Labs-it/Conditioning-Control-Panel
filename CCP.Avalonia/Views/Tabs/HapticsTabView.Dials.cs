@@ -406,7 +406,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (Haptics is not { } h) return;
             if (!h.IsConnected)
             {
-                await ShowAsync("label_not_connected", Loc.Get("msg_connect_to_a_device_first"));
+                await ShowAsync("label_not_connected", Loc.Get("msg_connect_to_a_device_first"), Dialogs.MessageIcon.Information);
                 return;
             }
             var deviceKey = (CmbPatternToy.SelectedItem as ComboBoxItem)?.Tag as string;

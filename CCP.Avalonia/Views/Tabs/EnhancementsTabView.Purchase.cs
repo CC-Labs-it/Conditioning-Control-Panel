@@ -23,7 +23,8 @@ public partial class EnhancementsTabView
     {
         if (owner == null) return false;
         var dialog = new MessageDialog(title, message, confirm,
-            okText: confirm ? Loc.Get("btn_yes") : null, cancelText: Loc.Get("btn_no"));
+            okText: confirm ? Loc.Get("btn_yes") : null, cancelText: Loc.Get("btn_no"),
+            icon: confirm ? MessageIcon.Question : MessageIcon.Warning);   // WPF MainWindow.Enhancements.cs:1954 YesNo + Question, :1995 OK + Warning
         PurchaseDialogs.Add(dialog);
         try { return await dialog.ShowDialogSafe<bool?>(owner) == true; }
         finally { PurchaseDialogs.Remove(dialog); }

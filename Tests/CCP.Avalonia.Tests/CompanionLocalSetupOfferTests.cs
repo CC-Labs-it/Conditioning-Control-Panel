@@ -78,7 +78,7 @@ public sealed class CompanionLocalSetupOfferTests
                 Assert.Equal(Loc.Get("dialog_local_ai_setup_offer_title"), offer.Title);
                 Assert.Equal(Loc.Get("dialog_local_ai_setup_offer_body"), offer.FindControl<TextBlock>("TxtMessage")!.Text);
                 var button = offer.FindControl<Button>(accept ? "BtnOk" : "BtnCancel")!;
-                var key = accept ? "label_yes" : "btn_cancel";
+                var key = accept ? "btn_yes" : "btn_no";   // WPF YesNo + Question
                 // A missing key renders as the key itself; Loc.Get returns it too, so pin that it resolved.
                 Assert.NotEqual(key, ((TextBlock)button.Content!).Text);
                 Assert.Equal(Loc.Get(key), ((TextBlock)button.Content!).Text);

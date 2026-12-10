@@ -255,7 +255,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             // WPF DataSettingsSection.xaml.cs:76: a factory reset must not become a lockdown escape hatch.
             if (Windows.MainShellWindow.LockdownActive)
             {
-                await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("title_lockdown"), Loc.Get("msg_you_are_in_lockdown_mode_nthere_is_no_escape"));
+                await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("title_lockdown"), Loc.Get("msg_you_are_in_lockdown_mode_nthere_is_no_escape"), Dialogs.MessageIcon.Error);
                 return;
             }
 
@@ -297,7 +297,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 // be rid of and nothing on screen says why.
                 await Dialogs.MessageDialog.ShowAsync(owner,
                     Loc.Get("set2_reset_failed_title"),
-                    Loc.GetF("set2_reset_failed_body", failure));
+                    Loc.GetF("set2_reset_failed_body", failure), Dialogs.MessageIcon.Error);
             }
         }
 

@@ -74,6 +74,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private int _gifIndex;
         private DispatcherTimer? _gifTimer;
         private string? _pendingNotice;
+        private MessageIcon _pendingNoticeIcon;
         private bool _closed;
 
         /// <summary>For tests: the GIF decode in flight, the error notice once shown, the loop state.</summary>
@@ -175,7 +176,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (libVLC == null)
                 {
                     Log.Warning("MiniPlayerWindow: {Msg}", Loc.Get("msg_video_playback_not_available_libvlc_not_initi"));
-                    FailWithNotice(Loc.Get("msg_video_playback_not_available_libvlc_not_initi"));
+                    FailWithNotice(Loc.Get("msg_video_playback_not_available_libvlc_not_initi"), MessageIcon.Warning);   // WPF MiniPlayerWindow.xaml.cs:74
                     return;
                 }
 
@@ -228,7 +229,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex)
             {
                 Log.Error(ex, "MiniPlayerWindow: Failed to load video");
-                FailWithNotice(Loc.GetF("msg_video_load_failed", ex.Message));
+                FailWithNotice(Loc.GetF("msg_video_load_failed", ex.Message), MessageIcon.Error);   // WPF MiniPlayerWindow.xaml.cs:144
             }
         }
 
@@ -271,9 +272,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>WPF MessageBox.Show then Close. LoadFile runs before Show(), and a dialog needs a
         /// shown owner, so the notice waits for Opened and the window closes once it is dismissed.</summary>
-        private void FailWithNotice(string message)
+        private void FailWithNotice(string message, MessageIcon icon)
         {
             _pendingNotice = message;
+            _pendingNoticeIcon = icon;
             _loadingOverlay.IsVisible = false;
             if (IsVisible) _ = ShowNoticeAndClose();
         }
@@ -283,7 +285,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var message = _pendingNotice;
             _pendingNotice = null;
             if (message == null) return;
-            NoticeShowing = MessageDialog.ShowAsync(this, Loc.Get("title_error"), message);
+            NoticeShowing = MessageDialog.ShowAsync(this, Loc.Get("title_error"), message, _pendingNoticeIcon);
             await NoticeShowing;
             Close();
         }
@@ -301,7 +303,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex)
             {
                 Log.Error(ex, "MiniPlayerWindow: Failed to load image");
-                FailWithNotice(Loc.GetF("msg_image_load_failed", ex.Message));
+                FailWithNotice(Loc.GetF("msg_image_load_failed", ex.Message), MessageIcon.Error);   // WPF MiniPlayerWindow.xaml.cs:189
             }
         }
 

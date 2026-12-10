@@ -90,8 +90,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 return;
             }
 
-            if (!await Dialogs.MessageDialog.ConfirmAsync(this, Loc.Get("title_install_mod"),
-                    Loc.GetF("msg_confirm_install_mod_fmt", manifest.Name, manifest.Author))) return;
+            if (!await Dialogs.MessageDialog.AskYesNoAsync(this, Loc.Get("title_install_mod"),
+                    Loc.GetF("msg_confirm_install_mod_fmt", manifest.Name, manifest.Author), Dialogs.MessageIcon.Question)) return;   // WPF MainWindow.ModCatalogue.cs:90 YesNo + Question
 
             var result = await App.Mods.InstallModAsync(ccpmodPath);
             if (result.Success)

@@ -351,7 +351,7 @@ Do NOT include any other text before or after the question format. Just the ques
             if (string.IsNullOrWhiteSpace(name))
             {
                 await MessageDialog.ShowAsync(this, "Missing Name",
-                    Loc.Get("msg_please_enter_a_category_name"));
+                    Loc.Get("msg_please_enter_a_category_name"), MessageIcon.Warning);
                 return;
             }
 
@@ -361,7 +361,7 @@ Do NOT include any other text before or after the question format. Just the ques
             if (string.IsNullOrWhiteSpace(prompt))
             {
                 await MessageDialog.ShowAsync(this, "Missing Prompt",
-                    Loc.Get("msg_please_enter_a_system_prompt_for_the_ai"));
+                    Loc.Get("msg_please_enter_a_system_prompt_for_the_ai"), MessageIcon.Warning);
                 return;
             }
 
@@ -369,7 +369,7 @@ Do NOT include any other text before or after the question format. Just the ques
             if (archetypes.Count < 2)
             {
                 await MessageDialog.ShowAsync(this, "Need Archetypes",
-                    Loc.Get("msg_please_define_at_least_2_archetypes"));
+                    Loc.Get("msg_please_define_at_least_2_archetypes"), MessageIcon.Warning);
                 return;
             }
 
@@ -378,7 +378,7 @@ Do NOT include any other text before or after the question format. Just the ques
             if (builtInNames.Contains(name.ToLowerInvariant()) && _existing?.Name.ToLowerInvariant() != name.ToLowerInvariant())
             {
                 await MessageDialog.ShowAsync(this, "Name Conflict",
-                    Loc.Get("msg_this_name_conflicts_with_a_built_in_category"));
+                    Loc.Get("msg_this_name_conflicts_with_a_built_in_category"), MessageIcon.Warning);
                 return;
             }
 
@@ -439,8 +439,8 @@ Do NOT include any other text before or after the question format. Just the ques
             if (_existing == null) return;
 
             // WPF's Yes/No MessageBox, verbatim - the copy is hardcoded English there too.
-            var confirmed = await MessageDialog.ConfirmAsync(this, "Delete Category",
-                $"Delete the \"{_existing.Name}\" category? This cannot be undone.");
+            var confirmed = await MessageDialog.AskYesNoAsync(this, "Delete Category",
+                $"Delete the \"{_existing.Name}\" category? This cannot be undone.", MessageIcon.Warning);
             if (!confirmed) return;
 
             QuizStore.DeleteCustomCategory(_existing.Id);

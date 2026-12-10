@@ -1618,9 +1618,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Lab.GazeMinigame
         {
             try
             {
-                bool quit = await Views.Dialogs.MessageDialog.ConfirmAsync(
+                bool quit = await Views.Dialogs.MessageDialog.AskYesNoAsync(
                     this, "Gaze minigame",
-                    "Quit the current session? Your progress for this run will be lost.");
+                    "Quit the current session? Your progress for this run will be lost.", Views.Dialogs.MessageIcon.Question);
                 if (quit && _gameRunning) Close();
             }
             catch (Exception ex) { Log.Warning(ex, "GazeMinigame: quit confirmation failed"); }

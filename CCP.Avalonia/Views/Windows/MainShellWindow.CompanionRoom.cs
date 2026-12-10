@@ -296,8 +296,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Loc.Get("companion_engine_clear_conversation_confirm"),
                 Loc.Get("companion_engine_clear_conversation_confirm_body"),
                 Loc.Get("companion_engine_clear_conversation_confirm_warn"));
-            if (!await MessageDialog.ConfirmAsync(this, Loc.Get("companion_engine_clear_conversation"), message,
-                    defaultToCancel: true)) return;
+            if (!await MessageDialog.AskYesNoAsync(this, Loc.Get("companion_engine_clear_conversation"), message,
+                    MessageIcon.Question, defaultNo: true)) return;   // WPF MainWindow.CompanionRoom.cs:379 YesNo + Question, default No
             ClearCompanionConversationConfirmed();
         }
 

@@ -53,7 +53,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         internal static Func<V2DeviceCodeService> DeviceCodes = () => new V2DeviceCodeService();
         internal static TimeProvider Clock = TimeProvider.System;
         internal static Func<Window, string, string, Task> Tell =
-            (owner, title, message) => MessageDialog.ShowAsync(owner, title, message);
+            (owner, title, message) => MessageDialog.ShowAsync(owner, title, message, MessageIcon.Warning);   // WPF LoginDialog.xaml.cs:671,934,946: every login error is OK + Warning
         private CancellationTokenSource? _deviceCts;
         private string? _deviceCode;
         private DateTimeOffset _deviceCodeExpiresAt;
@@ -395,7 +395,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             var body = string.IsNullOrWhiteSpace(existingDisplayName)
                 ? Loc.GetF("account_existing_email_prompt_unnamed", label)
                 : Loc.GetF("account_existing_email_prompt", label, existingDisplayName);
-            return await MessageDialog.ConfirmAsync(owner, Loc.Get("account_existing_email_title"), body, defaultToCancel: true);
+            return await MessageDialog.AskYesNoAsync(owner, Loc.Get("account_existing_email_title"), body, MessageIcon.Question, defaultNo: true);
         }
 
         #endregion
