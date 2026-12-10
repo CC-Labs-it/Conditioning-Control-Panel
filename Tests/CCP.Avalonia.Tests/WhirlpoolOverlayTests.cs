@@ -41,7 +41,7 @@ public sealed class WhirlpoolOverlayTests
     }
 
     /// <summary>A spiral on screen (one 800x600 monitor) with the given account, then the test body.</summary>
-    private static async Task WithSpiral(bool premium, Func<ConditioningControlPanel.Models.AppSettings, Task> body)
+    private static async Task WithSpiral(bool premium, Func<ConditioningControlPanel.Models.AppSettings, Task> body, string? spiralGif = null)
     {
         var dir = Directory.CreateTempSubdirectory("ccp-whirlpool-").FullName;
         var gif = Path.Combine(dir, "tiny.gif");
@@ -72,7 +72,7 @@ public sealed class WhirlpoolOverlayTests
                     var s = settings.Current;
                     s.GentleVisuals = false;
                     s.PinkFilterEnabled = false;   // no fog: the pool's own clock steps the stage
-                    s.SpiralEnabled = true; s.SpiralPath = gif; s.SpiralRandomize = false;
+                    s.SpiralEnabled = true; s.SpiralPath = spiralGif ?? gif; s.SpiralRandomize = false;
                     CoreEntitlement.HasPremiumProvider = () => premium;
                     CoreSession.IsEngineRunningProvider = () => true;
                     SpiralOverlay.SkipPlatformChecksForTests = true;
@@ -123,6 +123,101 @@ public sealed class WhirlpoolOverlayTests
         Assert.True(w.Spiral.Opacity > 0);
         return Task.CompletedTask;
     });
+
+    /// <summary>Z11-R 1: WPF steps aside only compositor layers (OverlayService.cs:286-306; the spiral layer exists only
+    /// on the compositor route, :1668). With the "Unified overlay renderer" switch off no pool draws, so the spiral keeps
+    /// drawing instead of stepping aside into nothing.</summary>
+    [Fact]
+    public Task WithTheUnifiedRendererOffTheSpiralNeverStepsAside() => WithSpiral(premium: true, s =>
+    {
+        Assert.Equal(0, SpiralOverlay.Veil);   // switch on: the pool replaces the spiral
+        s.UnifiedOverlayHost = false;
+        SuperStageHost.Sync();
+        Assert.False(WhirlpoolOverlay.On);
+        SpiralOverlay.PushStepAside();
+        for (int i = 0; i < 40 && !SpiralOverlay.VeilSettled; i++) WhirlpoolOverlay.Frame(1 / 30.0);
+        Assert.Equal(1, SpiralOverlay.Veil);
+        Assert.True(Assert.Single(SpiralOverlay.Shown).Spiral.Opacity > 0);
+        return Task.CompletedTask;
+    });
+
+    /// <summary>Z11-R 1: a video spiral keeps WPF's MediaElement windows (OverlayService.cs:1664-1668), which never step
+    /// aside, so the pool draws over a video spiral that stays up.</summary>
+    [Fact]
+    public Task AVideoSpiralNeverStepsAside() => WithSpiral(premium: true, _ =>
+    {
+        var field = typeof(SpiralOverlay).GetField("_wantedPath",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var was = field.GetValue(null);
+        try
+        {
+            field.SetValue(null, "C:/spirals/swirl.mp4");
+            SpiralOverlay.PushStepAside();
+            for (int i = 0; i < 40 && !SpiralOverlay.VeilSettled; i++) WhirlpoolOverlay.Frame(1 / 30.0);
+            Assert.Equal(1, SpiralOverlay.Veil);
+            field.SetValue(null, was);
+            SpiralOverlay.PushStepAside();
+            for (int i = 0; i < 40 && !SpiralOverlay.VeilSettled; i++) WhirlpoolOverlay.Frame(1 / 30.0);
+            Assert.Equal(0, SpiralOverlay.Veil);   // the GIF spiral steps aside again
+        }
+        finally { field.SetValue(null, was); }
+        return Task.CompletedTask;
+    });
+
+    /// <summary>Proof stills (lane z12, Z11-R 1): the shipped spiral with the Whirlpool star on, switch on (the spiral
+    /// steps aside, the pool draws at the cursor) and switch off (no pool, the spiral stays up), each laid over a real
+    /// Scrolller picture. Written to C:/Projects/ccp-p9-proof/z12/ when the picture and the shipped GIF are here.</summary>
+    [Fact]
+    public Task Proof_still_spiral_with_the_unified_renderer_on_and_off()
+    {
+        const string picture = "C:/tc-ad/pics/2026-11-26/stills/OnePieceSwimsuits_2412699.webp";
+        string? spiral = null;
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null && spiral == null; d = d.Parent)
+            if (File.Exists(Path.Combine(d.FullName, "Assets", "spiral.gif"))) spiral = Path.Combine(d.FullName, "Assets", "spiral.gif");
+        if (!File.Exists(picture) || spiral == null || new FileInfo(spiral).Length < 1024) return Task.CompletedTask;
+        return WithSpiral(premium: true, s =>
+        {
+            void Save(string name, string caption)
+            {
+                for (int i = 0; i < 40 && !SpiralOverlay.VeilSettled; i++) WhirlpoolOverlay.Frame(1 / 30.0);
+                for (int i = 0; i < 4; i++) { AvaloniaHeadlessPlatform.ForceRenderTimerTick(); global::Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+                var w = Assert.Single(SpiralOverlay.Shown);
+                var rtb = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(800, 600), new Vector(96, 96));
+                rtb.Render(w);
+                using var ms = new MemoryStream();
+                rtb.Save(ms);
+                ms.Position = 0;
+                using var shot = SKBitmap.Decode(ms);
+                using var photo = SKBitmap.Decode(picture);
+                using var surface = SKSurface.Create(new SKImageInfo(800, 600, SKColorType.Bgra8888, SKAlphaType.Premul));
+                var c = surface.Canvas;
+                float k = Math.Max(800f / photo.Width, 600f / photo.Height);
+                c.DrawBitmap(photo, SKRect.Create((800 - photo.Width * k) / 2, (600 - photo.Height * k) / 2, photo.Width * k, photo.Height * k));
+                c.DrawBitmap(shot, 0, 0);
+                using var back = new SKPaint { Color = new SKColor(0, 0, 0, 170) };
+                using var label = new SKPaint { Color = SKColors.White, IsAntialias = true };
+                using var font = new SKFont(SKTypeface.Default, 15);
+                c.DrawRect(0, 600 - 46, 800, 46, back);
+                c.DrawText(caption, 10, 600 - 27, font, label);
+                c.DrawText($"picture via Scrolller  (spiral opacity 70%, painted {w.Spiral.Opacity:F2})", 10, 600 - 9, font, label);
+                Directory.CreateDirectory("C:/Projects/ccp-p9-proof/z12");
+                using var png = surface.Snapshot().Encode(SKEncodedImageFormat.Png, 100);
+                File.WriteAllBytes(Path.Combine("C:/Projects/ccp-p9-proof/z12", name), png.ToArray());
+            }
+
+            s.SpiralOpacity = 70;   // the default 15 % paints at 0.015 (SpiralFrames.Paint): too faint for a still
+            for (int i = 0; i < 300; i++) SuperStageHost.Stage.Pool.Step(1 / 30.0, 400, 300, 0, 1, 600);
+            Assert.Equal(0, SpiralOverlay.Veil);
+            Save("z12-r1-switch-on-pool-replaces-spiral.png", "Unified renderer ON + Whirlpool: the spiral steps aside, the pool draws at the cursor");
+            s.UnifiedOverlayHost = false;
+            SuperStageHost.Sync();
+            SpiralOverlay.PushStepAside();
+            Assert.False(WhirlpoolOverlay.On);
+            Save("z12-r1-switch-off-spiral-stays.png", "Unified renderer OFF + Whirlpool: no pool draws, so the spiral stays up (WPF 7.4.5)");
+            Assert.Equal(1, SpiralOverlay.Veil);
+            return Task.CompletedTask;
+        }, spiral);
+    }
 
     [Fact]
     public Task ATierLightsThePoolStepsTheBaseAsideAndClears() => WithSpiral(premium: true, _ =>

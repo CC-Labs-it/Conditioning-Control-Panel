@@ -130,6 +130,31 @@ public sealed class SteamTintVeilTests
         Assert.Equal(0, PinkFilterOverlay.Veil);
     });
 
+    /// <summary>Z11-R 2: the fog wears the colour the tint was last told to show (WPF SteamLayer.cs:118 reads
+    /// PinkTintLayer.LastLook, set only by PinkTintLayer.Set), never the filter setting read fresh on its own tick.</summary>
+    [Fact]
+    public Task TheFogWearsTheLastShownTintColourNotTheSetting() => With((s, host) =>
+    {
+        var readLook = typeof(SteamOverlay).GetMethod("ReadLook",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        s.PinkFilterColor = "#102030";
+        PinkFilterOverlay.Refresh(host);
+        SuperStageHost.Sync();
+        Assert.True(SteamOverlay.On);
+        readLook.Invoke(null, null);
+        Assert.Equal(((byte)0x10, (byte)0x20, (byte)0x30), (SteamOverlay.Look.R, SteamOverlay.Look.G, SteamOverlay.Look.B));
+
+        // The setting moves; until the tint is told, the fog keeps the shown colour.
+        s.PinkFilterColor = "#405060";
+        readLook.Invoke(null, null);
+        Assert.Equal(((byte)0x10, (byte)0x20, (byte)0x30), (SteamOverlay.Look.R, SteamOverlay.Look.G, SteamOverlay.Look.B));
+
+        // A tint painted in another colour (a mod, a remote command) is the fog's colour on the next tick.
+        PinkFilterOverlay.Paint(Assert.Single(PinkFilterOverlay.Shown), 0x40, 0x50, 0x60, 0.4);
+        readLook.Invoke(null, null);
+        Assert.Equal(((byte)0x40, (byte)0x50, (byte)0x60), (SteamOverlay.Look.R, SteamOverlay.Look.G, SteamOverlay.Look.B));
+    });
+
     [Fact]
     public Task AWeeklyTryAndAVoiceHoldKeepTheTint() => With((s, host) =>
     {

@@ -280,7 +280,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static void ReadLook()
         {
-            var (r, g, b) = PinkFilterOverlay.EffectiveColor();
+            // WPF SteamLayer.cs:118 wears PinkTintLayer.LastLook: the colour the tint was last told to show
+            // (hot pink until it first shows), never the setting read fresh.
+            var (r, g, b) = PinkFilterOverlay.LastColor;
             // The painted strength: the Accessibility limit already applied (WPF PinkTintLayer.LastLook).
             Look = (r, g, b, PinkComfortLimit.Apply(PinkFilterOverlay.PaintedOpacity));
         }
