@@ -168,7 +168,7 @@ internal static partial class FriendsLanding
     private sealed class Sink : ILandingSink
     {
         /// <summary>WPF Sink.Poke :229-258: the corner notice with Poke back; outside a game Emi says it and the
-        /// word floats over the panel, pink for a tease. Bell off: the Inbox row and nothing else, not even the cue.</summary>
+        /// word floats over the panel (when one is up), pink for a tease. Bell off: the Inbox row and nothing else, not even the cue.</summary>
         public void Poke(InboxItem item, bool inGame)
         {
             if (!NoticesOn) { Inbox(item); return; }
@@ -176,11 +176,12 @@ internal static partial class FriendsLanding
             var game = inGame ? ActiveGameWindow() : null;
             var anchor = Anchor();
             if (!ShowPoke(game ?? anchor, item)) { Inbox(item); return; }
-            if (game != null || anchor == null) return;
+            if (game != null) return;
+            // WPF :252-257: outside a game Emi says it even with no panel or launcher up; only the word needs one.
             var word = Str("friends_poke_" + item.PokeId, LandingRules.PokeFallback(item.PokeId));
             EmiSays(string.Format(Str("friends_land_emi_poke", "{0} says {1}"), item.FromName, word),
                 LandingRules.PokeFace(item.PokeId));
-            FloatingWord.Throw(anchor, word, LandingRules.PokeIsPink(item.PokeId));
+            if (anchor != null) FloatingWord.Throw(anchor, word, LandingRules.PokeIsPink(item.PokeId));
         }
 
         public void Knock(InboxItem item, bool inGame)

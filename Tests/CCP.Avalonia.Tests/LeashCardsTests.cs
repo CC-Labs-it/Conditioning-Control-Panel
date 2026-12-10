@@ -238,6 +238,47 @@ public sealed class LeashCardsTests
         Assert.DoesNotContain(card.GetLogicalDescendants().OfType<Border>(), p => p.Tag as string == "leash-sheet:punish");
         Assert.Equal(Loc.GetF("leash_done_punish", Person.Name), Find<TextBlock>(card, "leash-holder-result").Text);
     });
+    /// <summary>WPF LeashHolderCard.SizeRow :522-528 and :93-100: every sheet chip (sizes, Pick, Give) is mono 11.5
+    /// semibold, at least 40 wide on the button ground; the quiet line is lilac 11.5. This head drew them as the big
+    /// action pills (12.5 display) and the quiet line at 12.5.</summary>
+    [Fact]
+    public void SheetChipsAndQuietLineWearWpfsSizes() => Run(() =>
+    {
+        var held = Held(LeashIntensity.Strict, false);
+        var card = new LeashHolderCard(held with { DndUntil = Now.AddHours(1) }, () => new Service());
+        var dnd = Find<TextBlock>(card, "leash-holder-dnd");
+        Assert.Equal(11.5, dnd.FontSize); Assert.Equal(TextWrapping.Wrap, dnd.TextWrapping);
+        card.Update(held);
+        Click(card, "leash-btn:punish");
+        foreach (var tag in new[] { "leash-punish:lines:5", "leash-punish:video:1" })
+        {
+            var chip = Find<Button>(card, tag);
+            var face = Assert.IsType<TextBlock>(chip.Content);
+            Assert.Equal(11.5, face.FontSize); Assert.Equal(FontWeight.SemiBold, face.FontWeight);
+            Assert.Equal(40, chip.MinWidth);
+        }
+        StillOf(card, "holder-punish-sheet.png");
+        Click(card, "leash-btn:reward");
+        Assert.Equal(11.5, Assert.IsType<TextBlock>(Find<Button>(card, "leash-reward:pardon").Content).FontSize);
+        StillOf(card, "holder-reward-sheet.png");
+    });
+
+    /// <summary>Lane y19's proof still: the card in a 380 px dark window, saved under ccp-p9-proof/y19.</summary>
+    private static void StillOf(Control card, string name)
+    {
+        if (!System.IO.Directory.Exists("C:/Projects")) return;
+        var host = new Window { Width = 380, SizeToContent = SizeToContent.Height, Background = new SolidColorBrush(Color.Parse("#160E29")), Content = card };
+        try
+        {
+            host.Show(); Dispatcher.UIThread.RunJobs();
+            System.IO.Directory.CreateDirectory("C:/Projects/ccp-p9-proof/y19");
+            var size = new PixelSize((int)Math.Ceiling(host.Bounds.Width), (int)Math.Ceiling(host.Bounds.Height));
+            using var rtb = new global::Avalonia.Media.Imaging.RenderTargetBitmap(size, new Vector(96, 96));
+            rtb.Render(host);
+            rtb.Save("C:/Projects/ccp-p9-proof/y19/" + name);
+        }
+        finally { host.Content = null; host.Close(); }
+    }
     [Fact]
     public void QuietStillAllowsRewards_DailyCapHidesPunishments_AndFailuresKeepTheSheet() => Run(() =>
     {
