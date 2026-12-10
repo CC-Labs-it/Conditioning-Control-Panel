@@ -349,7 +349,8 @@ namespace ConditioningControlPanel.Services
         public static AmbientBubble SpawnChaos(Random r, int screen, double areaX, double areaY, double areaW, double areaH,
             double scaling, Chaos.EffectBubbleSpec spec, Chaos.ChaosMotion motion = Chaos.ChaosMotion.FloatUp, int ambientSpeedBoost = 0)
         {
-            var b = new AmbientBubble { Screen = screen, Clickable = true, Spec = spec, Size = spec.SizePx };
+            // WPF Bubble ctor (BubbleService.cs:3433-3434): a spec'd bubble is Math.Max(60, (int)Math.Round(spec.SizePx)) DIPs.
+            var b = new AmbientBubble { Screen = screen, Clickable = true, Spec = spec, Size = SpecSize(spec.SizePx) };
             b.ArmTreat();
             if (spec.IsLive) b.FuseTotalMs = b.FuseRemainingMs = Math.Max(1, spec.FuseMs);   // WPF :3362
             b._speed = (1.0 + r.NextDouble()) * Math.Clamp(1.4 - (b.Size - 150) / 220.0, 0.6, 1.4)
@@ -422,6 +423,9 @@ namespace ConditioningControlPanel.Services
             }
             return b;
         }
+
+        /// <summary>WPF _size for a spec'd bubble: whole DIPs, never under 60 (a gold droplet's 58 draws at 60).</summary>
+        public static double SpecSize(double sizePx) => Math.Max(60, (int)Math.Round(sizePx));
 
         /// <summary>WPF BubbleService.cs:2743: a surviving Bound half becomes faster and more urgent.</summary>
         public void Enrage()
