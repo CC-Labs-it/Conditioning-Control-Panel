@@ -501,7 +501,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // The far side of the first run (WPF FirstRunWizard.xaml.cs:524): ten minutes in which
             // passive surfaces go to the Inbox instead of popping.
             Platform.StartupLadder.BeginFirstLaunchQuiet(TimeSpan.FromMinutes(10));
-            Platform.RemoteMediaOffer.FlushPending();
+            // WPF's tail flushes no parked remote media offer here. The ladder that runs this wizard flushes one
+            // when its modal closes, and only when panic did not close it (StartupLadder's PresentationGeneration
+            // check); a flush from here ran before that and skipped the panic check.
         }
 
         /// <summary>
