@@ -779,7 +779,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         internal static void TickChaosRipples()
         {
-            if (Field.HoldChaos || _chaosPopped == null || ChaosRipples.Count == 0) return;
+            // WPF TickFieldHazards (BubbleService.cs:1754): a frozen field (the freeze pickup or a pause) holds every hazard.
+            if (Field.HoldChaos || Field.FreezeChaos || _chaosPopped == null || ChaosRipples.Count == 0) return;
             for (int i = ChaosRipples.Count - 1; i >= 0; i--)
             {
                 var (center, age) = ChaosRipples[i];
@@ -818,7 +819,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         internal static void TickChaosResidues()
         {
-            if (Field.HoldChaos || _chaosPopped == null || ChaosResidues.Count == 0) return;
+            // WPF :1754: a frozen field holds the residue (no pops); its wall-clock expiry is only read unfrozen (WPF :1804),
+            // so a residue that lapsed during a freeze is dropped at the first unfrozen tick, as here.
+            if (Field.HoldChaos || Field.FreezeChaos || _chaosPopped == null || ChaosResidues.Count == 0) return;
             var now = Field.Clock();
             for (int i = ChaosResidues.Count - 1; i >= 0; i--)
             {
@@ -901,7 +904,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         internal static void StepPlayerRipples()
         {
-            if (Field.HoldChaos || PlayerRipples.Count == 0) return;
+            if (Field.HoldChaos || Field.FreezeChaos || PlayerRipples.Count == 0) return;   // WPF :1754
             for (int i = PlayerRipples.Count - 1; i >= 0; i--)
             {
                 var wave = PlayerRipples[i];
