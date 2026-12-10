@@ -71,6 +71,7 @@ public sealed class StudioRackDoorLabelTests
             Assert.True(label.Bounds.Height > 30, $"the German caption should wrap onto two lines ({label.Bounds.Height})");
             Assert.True(ramp.Bounds.Height > 38, $"the row should grow with its caption ({ramp.Bounds.Height})");
             Still(shell, rack, "de");
+            Still(shell, rack, "de-ramp", ramp);
         }
         finally
         {
@@ -95,12 +96,13 @@ public sealed class StudioRackDoorLabelTests
     internal static RadioButton Row(StudioTabView rack, string key) =>
         rack.GetVisualDescendants().OfType<RadioButton>().First(r => r.Tag as string == key);
 
-    private static void Still(MainShellWindow shell, StudioTabView rack, string lang)
+    private static void Still(MainShellWindow shell, StudioTabView rack, string lang, Control? inView = null)
     {
         if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is not { Length: > 0 } evidence) return;
         Directory.CreateDirectory(evidence);
         rack.FocusRackEntry("flash");
         Dispatcher.UIThread.RunJobs();
+        if (inView != null) { inView.BringIntoView(); Dispatcher.UIThread.RunJobs(); }
         HeadlessFrame.Publish(shell);
         using var frame = shell.CaptureRenderedFrame();
         frame?.Save(Path.Combine(evidence, $"StudioRack-{lang}.png"));
