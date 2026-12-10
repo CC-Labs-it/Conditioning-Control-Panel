@@ -154,7 +154,8 @@ public sealed class ModCreatorTextListTests
                 var browser = (StackPanel)frame.Child!;
                 var title = (TextBlock)browser.Children[0];
                 var total = ModTextCatalog.Build().Count;
-                Assert.Equal(Loc.Get("mod_text_originals") + " (" + Loc.GetF("mod_text_count", total, total) + ")", title.Text);
+                // WPF TextList.cs:129: no count pair until a search is typed.
+                Assert.Equal(Loc.Get("mod_text_originals") + " (" + total + ")", title.Text);
                 search.Text = "zzzz-not-a-text"; Dispatcher.UIThread.RunJobs();
                 Assert.Equal(Loc.Get("mod_text_originals") + " (" + Loc.GetF("mod_text_count", 0, total) + ")", title.Text);
                 var help = browser.Children.OfType<TextBlock>().Single(t => t.Text == Loc.Get("mod_text_browser_help"));

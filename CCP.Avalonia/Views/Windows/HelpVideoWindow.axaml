@@ -134,8 +134,10 @@
                        LineHeight="19"
                        IsVisible="False"/>
 
-            <!-- Watch full tutorial (hidden when no URL) -->
+            <!-- Watch full tutorial (hidden when no URL). WPF gives it no Style, so it keeps the stock Aero2
+                 template: square, and Aero2's blue plate on hover and press (Styles.xaml Aero2Button). -->
             <Button x:Name="BtnFullTutorial"
+                    Theme="{StaticResource Aero2Button}"
                     Grid.Row="3"
                     Margin="16,4,16,16"
                     HorizontalAlignment="Left"

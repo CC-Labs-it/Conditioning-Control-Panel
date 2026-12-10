@@ -357,7 +357,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (CalibratingWake || tab == null) return;
             if (wake?.IsConfigured != true || mic == null)
             {
-                await Dialogs.MessageDialog.ShowAsync(this, Loc.Get("she_wake_cal_title"), Loc.Get("she_wake_cal_no_model"));
+                await Dialogs.MessageDialog.ShowAsync(this, Loc.Get("she_wake_cal_title"), Loc.Get("she_wake_cal_no_model"), Dialogs.MessageIcon.Information);   // WPF MainWindow.SheListening.cs:90-91 OK + Information
                 return;
             }
             if (!s.MicConsentGiven)

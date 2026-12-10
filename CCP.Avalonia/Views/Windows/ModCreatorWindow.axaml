@@ -118,10 +118,15 @@
             <Setter Property="Padding" Value="8,5"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="CaretBrush" Value="White"/>
-            <!-- WPF's template (Border padding 8,5 around a ScrollViewer host) measures 39px for one
-                 line of 13px text; Avalonia's text line is shorter, so single-line fields came out
-                 32px. Multi-line fields set their own Height. -->
-            <Setter Property="MinHeight" Value="39"/>
+            <!-- WPF's template has no MinHeight: a box is as tall as its text. Its Border takes the Padding AND
+                 the TextBox hands the same Padding to the text view inside PART_ContentHost, so the text sits
+                 inside the padding twice (measured headless on WPF: 8,5 at 13 px = 39.3, the 6,4 rows at 12 px =
+                 34.0, the 4,2 slot names at 11 px = 24.6). Fluent pads once (PART_InnerDockPanel) and floors the
+                 box at 32; the second pad goes on the scroll viewer and the floor is dropped. -->
+            <Setter Property="MinHeight" Value="0"/>
+            <Style Selector="^ /template/ ScrollViewer#PART_ScrollViewer">
+                <Setter Property="Margin" Value="{Binding Padding, RelativeSource={RelativeSource TemplatedParent}}"/>
+            </Style>
             <!-- WPF's own template (ModCreatorWindow.xaml:111-121) has no hover or focus trigger: the border keeps its colour. -->
             <Style Selector="^:pointerover /template/ Border#PART_BorderElement">
                 <Setter Property="BorderBrush" Value="{Binding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}"/>
