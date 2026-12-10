@@ -261,14 +261,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// was pressed, so the shell's picker opens the moment this window is gone.</summary>
         public bool PickAssetsFolderRequested { get; private set; }
 
+        /// <summary>No owner: what <c>--render-all</c> and the view checks need to discover the view.</summary>
+        internal FirstRunWizard() : this(null) { }
+
         /// <summary>
-        /// The only constructor. WPF's took the owning MainWindow so the mod commit could call
-        /// back into it; nothing here can, so it takes nothing - which is also what
-        /// <c>--render-all</c> needs to discover the view. The owner is passed to
-        /// <c>ShowDialog</c> by <see cref="Run"/> instead, which is all Avalonia needs it for.
+        /// WPF <c>FirstRunWizard(MainWindow owner)</c>: the owner is known before the OS language is read, so a
+        /// language defaulted from the OS goes through the shell's own writer (its selectors and the restart notice),
+        /// as WPF's DetectSystemLanguage does, and the wizard opens in the language that is loaded.
         /// </summary>
-        internal FirstRunWizard()
+        internal FirstRunWizard(MainShellWindow? owner)
         {
+            ShellOwner = owner;
             AvaloniaXamlLoader.Load(this);
 
             _txtWizardTitle = this.FindControl<TextBlock>("TxtWizardTitle")!;
@@ -459,11 +462,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try
             {
                 MainShellWindow.IsStartupDialogShowing = true;
-                wizard = new FirstRunWizard { ShellOwner = owner };
-                // The constructor may have switched to the OS language before it had an owner
-                // (WPF passes the owner in and calls ApplyLanguageSelection there): re-select the
-                // shell's own two language surfaces on that code.
-                owner.ApplyLanguageSelection(CoreSettings.Current.Language);
+                // WPF :486: the owner goes in, so the OS-language default reaches the shell from the constructor.
+                wizard = new FirstRunWizard(owner);
                 wizard.FitToWorkingArea(wizard.Screens.ScreenFromWindow(owner) ?? wizard.Screens.Primary);
                 await wizard.ShowDialogSafe(owner);
             }
@@ -737,11 +737,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         ///
         /// <para>Skipped with no settings service (a render or a headless view check), which is
         /// <see cref="ShouldRunAndClaim"/>'s own "is there settings to claim against" test: those
-        /// runs must not switch the process language. The owner is not known yet here (it is set
-        /// after construction), so the static writer is used and <see cref="Run"/> re-syncs the
-        /// shell's selectors.</para>
+        /// runs must not switch the process language. As WPF (:763-764), the shell's own writer is
+        /// used when there is an owner (its selectors and the restart notice follow), the static one
+        /// otherwise.</para>
         /// </summary>
-        private static void DetectSystemLanguage()
+        private void DetectSystemLanguage()
         {
             try
             {
@@ -756,7 +756,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                          ?? codes.FirstOrDefault(c => c.StartsWith(ui.TwoLetterISOLanguageName + "-", StringComparison.OrdinalIgnoreCase));
                 if (match == null || match == "en") return;
 
-                MainShellWindow.SetApplicationLanguage(match);
+                if (ShellOwner != null) ShellOwner.ApplyLanguageSelection(match);
+                else MainShellWindow.SetApplicationLanguage(match);
                 Log.Information("[FirstRun] Language defaulted to {Code} from the OS display language {Culture}", match, ui.Name);
             }
             catch (Exception ex)
