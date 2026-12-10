@@ -320,7 +320,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             foreach (var name in new[] { Tube3dStillName(_t3Detached), "glass.png", "still_steam.png" })
                 if (Tube3dBitmap(name) is { } art && TubeArtMask.For(art) is { } mask)
                 {
-                    TubeInputShape.AddArt(into, mask, dest, pad: Tube3dPaintPad * s);
+                    TubeInputShape.AddArt(into, mask, dest, IsTube3dArtFlipped, Tube3dPaintPad * s);
                     any = true;
                 }
             if (!any) TubeInputShape.AddBox(into, dest);

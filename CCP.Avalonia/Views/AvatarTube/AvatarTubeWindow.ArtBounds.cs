@@ -1,10 +1,11 @@
 // PORTED from ConditioningControlPanel/AvatarTube/AvatarTubeWindow.Windowing.cs:1034-1160:
-// measured mod-art alpha bounds (with stock fallback) and frame-only right-dock mirroring.
+// measured mod-art alpha bounds (with stock fallback) and art-only right-dock mirroring (the drawn frame, or the 3D tube's layers).
 
 using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -116,48 +117,69 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             UpdatePosition();
         }
 
-        /// <summary>Her centre in ImgTubeFrame's own (untransformed) coordinates; the frame's centre
-        /// when she has no layout yet (WPF Windowing.cs:1060-1078).</summary>
-        private double TubeFlipAxis()
+        /// <summary>Her centre in <paramref name="layer"/>'s own (untransformed) coordinates; the layer's centre
+        /// when she has no layout yet (WPF Windowing.cs:1060-1078). The drawn frame and the 3D layers share her parent grid.</summary>
+        private double TubeFlipAxis(Image layer)
         {
             try
             {
-                if (_avatarBorder.Bounds.Width > 0 && _imgTubeFrame.Parent is Visual parent
+                if (_avatarBorder.Bounds.Width > 0 && layer.Parent is Visual parent
                     && _avatarBorder.TranslatePoint(new Point(_avatarBorder.Bounds.Width / 2, 0), parent) is { } center)
-                    return center.X - _imgTubeFrame.Bounds.X;
+                    return center.X - layer.Bounds.X;
             }
             catch (Exception ex) { Log.Debug(ex, "AvatarTube flip axis fallback"); }
-            return _imgTubeFrame.Bounds.Width / 2;
+            return layer.Bounds.Width / 2;
         }
 
-        /// <summary>Docked on main's RIGHT, mirror only the tube frame art about her centre so cables
-        /// plug into main while the avatar sprite, labels, arrows and bubble stay unflipped
-        /// (WPF Windowing.cs:1036-1058).</summary>
-        private void ApplyTubeArtFlip(bool flip)
+        /// <summary>True while the 3D tube's layers are drawn mirrored (a right dock, or the detach one-shot leaving one).</summary>
+        internal bool IsTube3dArtFlipped => Tube3dBackImage.RenderTransform is ScaleTransform { ScaleX: < 0 };
+
+        /// <summary>Docked on main's RIGHT, mirror the tube ART about her centre so cables plug into main while the
+        /// avatar sprite, labels, arrows and bubble stay unflipped (WPF Windowing.cs:1036-1058). The art is the drawn
+        /// frame, or the 3D tube's layers (back, steam, puff, glass) when that shows: every one of them mirrors about
+        /// her centre, and her clip between them does not. <paramref name="holdTube3d"/> keeps the 3D layers mirrored
+        /// while the user's detach one-shot leaves a right dock, so the pipes reel in from main's side; the one-shot's
+        /// end lets them go (<see cref="ReleaseTube3dFlipHold"/>).</summary>
+        private void ApplyTubeArtFlip(bool flip, bool holdTube3d = false)
+        {
+            _t3FlipHeld = !flip && holdTube3d && IsTube3dArtFlipped;
+            _tubeArtFlipped = flip;
+            FlipTubeLayer(_imgTubeFrame, flip);
+            if (_t3FlipHeld) return;
+            foreach (var layer in Tube3dLayers()) FlipTubeLayer(layer, flip);
+        }
+
+        /// <summary>The 3D layers drop a held mirror once the detach one-shot has landed or been cut.</summary>
+        private void ReleaseTube3dFlipHold()
+        {
+            if (!_t3FlipHeld) return;
+            _t3FlipHeld = false;
+            foreach (var layer in Tube3dLayers()) FlipTubeLayer(layer, _tubeArtFlipped);
+        }
+
+        private Image[] Tube3dLayers() => new[] { Tube3dBackImage, Tube3dSteamImage, Tube3dPuffImage, Tube3dGlassImage };
+
+        private void FlipTubeLayer(Image layer, bool flip)
         {
             if (!flip)
             {
-                if (_tubeArtFlipped || _imgTubeFrame.RenderTransform is ScaleTransform)
+                if (layer.RenderTransform is ScaleTransform)
                 {
-                    _imgTubeFrame.RenderTransform = null;
-                    _imgTubeFrame.RenderTransformOrigin = RelativePoint.Center;
+                    layer.RenderTransform = null;
+                    layer.RenderTransformOrigin = RelativePoint.Center;
                 }
-                _tubeArtFlipped = false;
                 return;
             }
 
-            double cx = TubeFlipAxis();
-            var origin = new RelativePoint(cx, 0, RelativeUnit.Absolute);
-            if (_tubeArtFlipped
-                && _imgTubeFrame.RenderTransform is ScaleTransform { ScaleX: -1, ScaleY: 1 }
-                && _imgTubeFrame.RenderTransformOrigin.Unit == RelativeUnit.Absolute
-                && Math.Abs(_imgTubeFrame.RenderTransformOrigin.Point.X - cx) < 0.5)
+            double cx = TubeFlipAxis(layer);
+            if (layer.RenderTransform is ScaleTransform { ScaleX: -1, ScaleY: 1 }
+                && layer.RenderTransformOrigin.Unit == RelativeUnit.Absolute
+                && Math.Abs(layer.RenderTransformOrigin.Point.X - cx) < 0.5)
                 return;
 
-            _tubeArtFlipped = true;
-            _imgTubeFrame.RenderTransformOrigin = origin;
-            if (_imgTubeFrame.RenderTransform is not ScaleTransform { ScaleX: -1, ScaleY: 1 })
-                _imgTubeFrame.RenderTransform = new ScaleTransform(-1, 1);
+            layer.RenderTransformOrigin = new RelativePoint(cx, 0, RelativeUnit.Absolute);
+            if (layer.RenderTransform is not ScaleTransform { ScaleX: -1, ScaleY: 1 })
+                layer.RenderTransform = new ScaleTransform(-1, 1);
         }
 
         /// <summary>Transparent px left and right of her painted art inside the tube window (physical
@@ -170,34 +192,44 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             var tubePx = TubePixelSize;
             axisPx = tubePx.Width / 2.0;
 
-            if (_imgTubeFrame.Source is not Bitmap bitmap || !_imgTubeFrame.IsVisible
-                || _imgTubeFrame.Bounds.Width <= 0 || _imgTubeFrame.Bounds.Height <= 0)
-                return false;
-
-            if (!TubeArtColumnBounds.TryMeasure(bitmap, out int minCol, out int maxCol, out _))
-                return false;
+            // The 3D tube measures its resting chamber (the state's back still and the glass, Stretch="Fill" on the
+            // back layer's crop) in the drawing's place, so its pipes dock on main and a right dock gets its mirrored inset.
+            bool t3 = _t3On && Tube3dBackImage.IsVisible;
+            Image layer = t3 ? Tube3dBackImage : _imgTubeFrame;
+            if (layer.Bounds.Width <= 0 || layer.Bounds.Height <= 0) return false;
+            int minCol, maxCol;
+            PixelSize ps;
+            if (t3)
+            {
+                if (!TryMeasureTube3dColumns(out minCol, out maxCol, out ps)) return false;
+            }
+            else
+            {
+                if (_imgTubeFrame.Source is not Bitmap bitmap || !_imgTubeFrame.IsVisible) return false;
+                if (!TubeArtColumnBounds.TryMeasure(bitmap, out minCol, out maxCol, out _)) return false;
+                ps = bitmap.PixelSize;
+            }
 
             try
             {
-                var ps = bitmap.PixelSize;
                 if (ps.Width <= 0 || ps.Height <= 0) return false;
 
-                // Stretch="Uniform", centred inside ImgTubeFrame.
-                double aw = _imgTubeFrame.Bounds.Width, ah = _imgTubeFrame.Bounds.Height;
-                double sc = Math.Min(aw / ps.Width, ah / ps.Height);
-                double offX = (aw - ps.Width * sc) / 2.0;
+                // Stretch="Uniform", centred inside ImgTubeFrame; the 3D layers fill their crop (one scale per axis).
+                double aw = layer.Bounds.Width, ah = layer.Bounds.Height;
+                double sc = t3 ? aw / ps.Width : Math.Min(aw / ps.Width, ah / ps.Height);
+                double offX = t3 ? 0 : (aw - ps.Width * sc) / 2.0;
 
                 // Measure UNflipped: TranslatePoint goes through ImgTubeFrame's applied RenderTransform,
                 // and a reflection about its applied origin is its own inverse (WPF Windowing.cs:1133-1139).
-                double? appliedFlipAxis = _imgTubeFrame.RenderTransform is ScaleTransform { ScaleX: < 0 }
-                    ? _imgTubeFrame.RenderTransformOrigin.ToPixels(_imgTubeFrame.Bounds.Size).X
+                double? appliedFlipAxis = layer.RenderTransform is ScaleTransform { ScaleX: < 0 }
+                    ? layer.RenderTransformOrigin.ToPixels(layer.Bounds.Size).X
                     : null;
                 double UnflipX(double x) => appliedFlipAxis is { } c ? 2 * c - x : x;
 
                 // Right after Show()/FitToScreen(), PlatformImpl.Resize is posted asynchronously so
                 // ClientSize and ContentViewbox still hold the XAML size (780x1080). Project through
                 // the unscaled design grid into the target (Width, Height) until ClientSize catches up.
-                Visual? designGrid = _imgTubeFrame.Parent as Visual;
+                Visual? designGrid = layer.Parent as Visual;
                 bool pendingResize = designGrid != null
                     && designGrid.Bounds.Width > 0 && designGrid.Bounds.Height > 0
                     && !double.IsNaN(Width) && !double.IsNaN(Height) && Width > 0 && Height > 0
@@ -219,8 +251,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 }
                 double ToWindowX(double x) => pendingResize ? viewOffX + x * viewScale : x;
 
-                var a = _imgTubeFrame.TranslatePoint(new Point(UnflipX(offX + minCol * sc), ah / 2), coordRoot);
-                var b = _imgTubeFrame.TranslatePoint(new Point(UnflipX(offX + (maxCol + 1) * sc), ah / 2), coordRoot);
+                var a = layer.TranslatePoint(new Point(UnflipX(offX + minCol * sc), ah / 2), coordRoot);
+                var b = layer.TranslatePoint(new Point(UnflipX(offX + (maxCol + 1) * sc), ah / 2), coordRoot);
                 if (a == null || b == null) return false;
 
                 double ax = ToWindowX(a.Value.X), bx = ToWindowX(b.Value.X);
@@ -246,6 +278,22 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 Log.Debug(ex, "AvatarTube art bounds skipped");
                 return false;
             }
+        }
+
+        /// <summary>The 3D chamber's painted columns: the union of the current state's back still and the glass
+        /// (both on the crop's pixel grid). False while neither has art, so the stock insets stay.</summary>
+        private bool TryMeasureTube3dColumns(out int minCol, out int maxCol, out PixelSize size)
+        {
+            minCol = int.MaxValue; maxCol = -1; size = default;
+            foreach (var name in new[] { Tube3dStillName(_t3Detached), "glass.png" })
+            {
+                if (Tube3dBitmap(name) is not { } art || !TubeArtColumnBounds.TryMeasure(art, out int lo, out int hi, out _)) continue;
+                if (size == default) size = art.PixelSize;
+                else if (size != art.PixelSize) continue;   // a layer on another grid would not line up
+                minCol = Math.Min(minCol, lo);
+                maxCol = Math.Max(maxCol, hi);
+            }
+            return maxCol >= 0;
         }
     }
 }

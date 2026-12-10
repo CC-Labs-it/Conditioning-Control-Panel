@@ -24,7 +24,7 @@ test('every shop item in the mock state has a picture, its own flat art, or the 
   assert.ok(rows.length > 50, 'the sample lists the whole catalogue');
   for (const { id, tab } of rows) {
     const art = itemArt(id, INDEX, tab, './');
-    if (pictureOf(id)) { assert.deepEqual(art, { kind: 'pic', src: `./sheet/art/items/${id}.webp` }, id); continue; }
+    if (pictureOf(id)) { assert.deepEqual(art, { kind: 'pic', src: './' + pictureOf(id) }, id); continue; }
     assert.deepEqual(art, artOf(id, INDEX, tab, './'), id + ': an unlisted id keeps artOf exactly');
     if (DECLARED_GLYPH(id)) assert.equal(art.kind, 'glyph', id);
     else assert.notEqual(art.kind, 'glyph', id + ' shows a bare family glyph: render it (Scripts/render-shop-item-pictures.mjs) or give it flat art');

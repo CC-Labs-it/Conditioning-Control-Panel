@@ -92,7 +92,19 @@ export function createAddons(ctx) {
     mesh.onBeforeRender = () => { for (const [n, i] of pairs) mesh.morphTargetInfluences[i] = morphs.getMorph(n) || 0; };
   }
 
-  async function load(kind, id) {
+  // One load per file at a time (a preload and a click may ask together), and preload: fetch, parse and build the
+  // shaders of several files a few at a time without putting anything on her (the dressing room's loading card).
+  const inflight = new Map();
+  function load(kind, id) {
+    const k = kind + ':' + id;
+    if (!inflight.has(k)) inflight.set(k, loadNow(kind, id).finally(() => inflight.delete(k)));
+    return inflight.get(k);
+  }
+  async function preload(kind, ids, at = 4) {
+    const q = [...new Set(ids)].filter((id) => !loaded[kind].has(id));
+    await Promise.all(Array.from({ length: Math.min(at, q.length) }, async () => { while (q.length) { try { await load(kind, q.shift()); } catch (e) { say('no', kind, e); } } }));
+  }
+  async function loadNow(kind, id) {
     if (loaded[kind].has(id)) return loaded[kind].get(id);
     const idx = await getIndex(kind);
     const entry = (idx.items || []).find((x) => x.id === id);
@@ -149,8 +161,10 @@ export function createAddons(ctx) {
         rec.sim.reset();
       } catch (e) { say('hair movement off for', id, e); rec.sim = null; }
     }
-    loaded[kind].set(id, rec);
     group.visible = false;
+    // Its shaders are built off the main thread before it is first drawn (the room passes prepare).
+    if (ctx.prepare) { try { await ctx.prepare(group); } catch { /* built on its first frame */ } }
+    loaded[kind].set(id, rec);
     return rec;
   }
 
@@ -455,7 +469,7 @@ export function createAddons(ctx) {
   }
 
   return {
-    setHair, setWear, toggleWear, setSet, attachPanel, start, hairMotion,
+    setHair, setWear, toggleWear, setSet, attachPanel, start, hairMotion, preload,
     hair: () => state.hair, wear: () => [...state.wear], set: () => state.set,
     loaded: () => ({ hair: [...loaded.hair.keys()], wear: [...loaded.wear.keys()] }),
     index: getIndex,

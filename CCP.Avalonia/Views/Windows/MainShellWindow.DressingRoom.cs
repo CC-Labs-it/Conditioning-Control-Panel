@@ -12,7 +12,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         CounterSheetView? Games.IDressingRoomDoor.DressingSheet =>
             _dressingSheet ??= HeaderWallet?.Parent?.Parent is Control bar && Named<Grid>("RootGrid") is { } root
-                ? CounterSheetView.Mount(this, root, bar, "dressing")
+                ? CounterSheetView.Mount(this, root, bar, "dressing", warm: false)   // DressingRoomHost warms it with its own page
                 : null;
     }
 }

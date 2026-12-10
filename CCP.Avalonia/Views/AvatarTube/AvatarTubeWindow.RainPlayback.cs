@@ -45,6 +45,7 @@ public partial class AvatarTubeWindow
     internal string? RainFolder => _rainFolder;
     internal string? RainClip => _rainClip;
     internal RainClipPlayer? RainActivePlayer => _rainPlayers[_rainLayer];
+    internal string RainActiveImageName => _rainLayer == 0 ? "ImgAvatarAnimated" : "ImgAvatarAnimatedB";
 
     private void WatchRainSettings() { _rainSettings = CoreSettings.Current; _rainSettings.PropertyChanged += RainSettingsChanged; PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateRainVisibility(IsVisible); }; }
     private void RainSettingsChanged(object? sender, PropertyChangedEventArgs e) {

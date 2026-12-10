@@ -88,6 +88,21 @@ const ITEM_NAMES = {
   'chess.finish.opal': 'Oil slick', 'chess.finish.kintsugi': 'Gold faultlines',
   'chess.board.observatory': 'Midnight Observatory', 'chess.board.conservatory': 'Glasshouse',
   'chess.board.theatre': 'Velvet Theatre', 'chess.board.arcade': 'After Hours Arcade', 'chess.companion.emi': 'Emi cheerleader',
+  // The 3D companion's pieces: the names her dressing room shows (dressing/room/items.json labels).
+  'av3d.wear.zara-top': 'String bikini top', 'av3d.wear.zara-bottom': 'String bikini bottoms', 'av3d.wear.bikini-top': 'Bikini top',
+  'av3d.wear.bikini-bottom': 'Bikini bottoms', 'av3d.wear.choker-evie': 'Choker', 'av3d.wear.earrings-riley': 'Gold hoops',
+  'av3d.wear.sandals-naomi': 'Strappy sandals', 'av3d.wear.flats-eden': 'Strap slides', 'av3d.wear.shoes-dakota': 'Ankle-tie sandals',
+  'av3d.wear.boots-kiera': 'Over-knee boots', 'av3d.wear.boots-shay': 'Ankle boots', 'av3d.wear.boots-monica': 'Block heel boots',
+  'av3d.wear.boots-maddy': 'Chunky ankle boots', 'av3d.wear.naomi-top': 'Tank top', 'av3d.wear.naomi-jeans': 'Jeans and belt',
+  'av3d.wear.shay-top': 'Crop top', 'av3d.wear.shay-shorts': 'Denim shorts', 'av3d.wear.ashley-top': 'Leather jacket and tank',
+  'av3d.wear.ashley-skirt': 'Leather skirt', 'av3d.wear.kiera-jumper': 'High neck jumper', 'av3d.wear.kiera-skirt': 'Pleated skirt',
+  'av3d.wear.harness-collar': 'Harness collar', 'av3d.wear.harness-ruffle': 'Ruffle harness', 'av3d.wear.riley-dress': 'Long sleeve mini dress',
+  'av3d.wear.monica-dress': 'Shirt dress', 'av3d.wear.eden-dress': 'Puff sleeve dress', 'av3d.wear.dakota-dress': 'Off shoulder dress',
+  'av3d.wear.latex-suit': 'Latex bodysuit and gloves', 'av3d.wear.leather-catsuit': 'Leather catsuit', 'av3d.hair.lyra': 'Side sweep',
+  'av3d.hair.vera': 'Long and loose', 'av3d.hair.rosie': 'Beach waves', 'av3d.hair.lelanie': 'Soft waves',
+  'av3d.hair.ashley': 'Long and straight', 'av3d.hair.nadia': 'Shoulder layers', 'av3d.hair.riley': 'Sleek straight',
+  'av3d.hair.naomi': 'Messy bun', 'av3d.hair.annika': 'Curly bob', 'av3d.hair.madeline': 'Low bun',
+  'av3d.hair.quinn': 'Top knot', 'av3d.hair.glinda': 'Shoulder curls',
 };
 for (const [id, name] of Object.entries(ITEM_NAMES)) LEX[itemKey(id)] = name;
 
@@ -176,7 +191,9 @@ export function makeT(lexicon, companion) {
     .replace(/\{companion\}/g, name);
 }
 
-export const tabKey = (id) => `shop_tab_${String(id).replace(/-/g, '_')}`;
+/** Her two tabs read as Rain's ('{companion}: clothes', '{companion}: hair'), so every language already has them. */
+const TAB_ALIAS = { av3d: 'rain-clothes', 'av3d-hair': 'rain-hair' };
+export const tabKey = (id) => `shop_tab_${String(TAB_ALIAS[id] || id).replace(/-/g, '_')}`;
 /** An item name: `shop_item_<id>_name` when the lexicon has it, else the last part of the id in plain words. */
 /** An item's description, or null: `shop_item_<id>_desc`, else the family + slot key. */
 export function itemDesc(t, id) {

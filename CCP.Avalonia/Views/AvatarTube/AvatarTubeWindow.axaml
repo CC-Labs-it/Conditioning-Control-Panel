@@ -833,6 +833,10 @@
                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 </Border>
                             </Border>
+                            <!-- The look bake's quiet ring (AvatarTubeWindow.LookBake.cs): fills while her clips for a new look bake. -->
+                            <Arc x:Name="HangerBakeRing" Width="32" Height="32" Margin="-1,-1,-1,0" VerticalAlignment="Top"
+                                 StartAngle="-90" SweepAngle="0" Stroke="#FFD24A" StrokeThickness="2" StrokeLineCap="Round"
+                                 Opacity="0" IsHitTestVisible="False"/>
                         </Grid>
                     </Border>
                 </Grid>

@@ -32,7 +32,37 @@ async function getJson(url, fallback) {
   try { const r = await fetch(url, { cache: 'no-store' }); return r.ok ? await r.json() : fallback; } catch { return fallback; }
 }
 
-export async function bootStage(canvas, { onProgress = () => {} } = {}) {
+// The load's timeline (lane zroomload): ms since the page started, per step, logged by the room once she is ready.
+export const timeline = [];
+export function mark(name) { const ms = Math.round(performance.now()); timeline.push([name, ms]); try { performance.mark('room:' + name); } catch { /* fine */ } return ms; }
+
+// Give the page a breath between heavy steps (the loading card's progress paints, input is read). A hidden page has
+// no animation frames, so this never waits on one.
+export const breath = () => new Promise((r) => {
+  if (typeof MessageChannel === 'undefined') { setTimeout(r, 0); return; }
+  const ch = new MessageChannel(); ch.port1.onmessage = () => r(); ch.port2.postMessage(0);
+});
+
+// Every texture her materials use goes to the GPU, one per task, so no single task holds them all.
+async function uploadTextures(renderer, scene) {
+  const all = new Set();
+  scene.traverse((o) => {
+    if (!o.material) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      for (const v of Object.values(m)) if (v && v.isTexture) all.add(v);
+      for (const u of Object.values(m.uniforms || {})) if (u?.value?.isTexture) all.add(u.value);
+    }
+  });
+  for (const t of all) {
+    try { renderer.initTexture(t); } catch { /* drawn with the first frame instead */ }
+    await breath();
+  }
+}
+
+// onProgress(k): the model's download, 0..1. onStep(name): 'files', 'model', 'shaders', 'textures', 'first-frame'.
+export async function bootStage(canvas, { onProgress = () => {}, onStep = () => {} } = {}) {
+  mark('boot');
+  onStep('files');
   const [manifest, hairIndex, wearIndex] = await Promise.all([
     getJson(new URL('manifest.json', BUILD), null),
     getJson(new URL('hair/index.json', BUILD), { items: [] }),
@@ -51,7 +81,10 @@ export async function bootStage(canvas, { onProgress = () => {} } = {}) {
   loader.setMeshoptDecoder(MeshoptDecoder);
   const glbUrl = new URL(manifest.glb || 'avatar.glb', BUILD);
   glbUrl.searchParams.set('v', String(Date.now()));
+  mark('indexes');
   const gltf = await loader.loadAsync(glbUrl.href, (e) => { if (e.total) onProgress(e.loaded / e.total); });
+  mark('model');
+  onStep('model');
   const model = gltf.scene;
   scene.add(model);
   model.animations = gltf.animations;
@@ -109,7 +142,8 @@ export async function bootStage(canvas, { onProgress = () => {} } = {}) {
   }
 
   const { createAddons } = await import('../viewer/addons/addons.js');
-  const addons = createAddons({ scene, model, manifest, parts, look, morphs, opts: OPTS });
+  // prepare: a loaded hairstyle or piece has its shaders built off the main thread before it is first drawn.
+  const addons = createAddons({ scene, model, manifest, parts, look, morphs, opts: OPTS, prepare });
 
   let life = null;
   try {
@@ -117,6 +151,41 @@ export async function bootStage(canvas, { onProgress = () => {} } = {}) {
     // Her giggles are recorded clips; the page hands LIFE a clip only when the sound switch is on.
     life = mod.createLife({ THREE, scene, model, manifest, mixer, getMorph: morphs.getMorph, setMorph: morphs.setMorph, bones, camera, options: { defaultSfx: false } });
   } catch (e) { console.warn('[editor] life layer not loaded:', e); }
+
+  // ----- shaders for what is about to be drawn, built off the main thread (KHR_parallel_shader_compile; without it this
+  // waits as before): the materials, and for whatever casts a shadow the shadow pass's depth variants (one per morph
+  // count), which compileAsync alone does not cover and which otherwise stall the first frame that shows the piece. The
+  // stand-ins copy what WebGLShadowMap.getDepthMaterial sets and are compiled into a render target as the shadow map
+  // is, so the shadow pass finds the same programs already built.
+  const shadowRT = new THREE.WebGLRenderTarget(1, 1);
+  const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide };
+  async function prepare(root) {
+    const standIns = new THREE.Group();
+    if (renderer.shadowMap.enabled) root.traverse((o) => {
+      if (!o.isMesh || !o.castShadow || !o.material || o.customDepthMaterial) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (!m || m.visible === false) continue;
+        const d = new THREE.MeshDepthMaterial();
+        d.side = m.shadowSide != null ? m.shadowSide : SHADOW_SIDE[m.side];
+        d.alphaMap = m.alphaMap; d.alphaTest = m.alphaToCoverage === true ? 0.5 : m.alphaTest; d.map = m.map; d.wireframe = m.wireframe;
+        d.displacementMap = m.displacementMap; d.displacementScale = m.displacementScale; d.displacementBias = m.displacementBias;
+        const p = o.isSkinnedMesh ? new THREE.SkinnedMesh(o.geometry, d) : new THREE.Mesh(o.geometry, d);
+        if (o.isSkinnedMesh) p.bind(o.skeleton, o.bindMatrix);
+        p.receiveShadow = o.receiveShadow; p.morphTargetInfluences = o.morphTargetInfluences;
+        standIns.add(p);
+      }
+    });
+    const waits = [renderer.compileAsync(root, camera, scene)];
+    if (standIns.children.length) {
+      const before = renderer.getRenderTarget();
+      renderer.setRenderTarget(shadowRT);
+      try { waits.push(renderer.compileAsync(standIns, camera, scene)); } finally { renderer.setRenderTarget(before); }
+    }
+    await Promise.all(waits);
+    // Each new program's first use (three's uniform and attribute tables) runs here, between frames, not inside the
+    // first frame that draws it: measured, that first use cost about a second on her first frame (lane zroomload).
+    for (const p of renderer.info.programs) { try { p.getUniforms(); p.getAttributes(); } catch { /* fine */ } }
+  }
 
   // ----- frame loop
   const timer = new THREE.Timer();
@@ -140,8 +209,25 @@ export async function bootStage(canvas, { onProgress = () => {} } = {}) {
   }
   new ResizeObserver(resize).observe(canvas);
   resize();
-  renderer.setAnimationLoop(frame);
-  await renderer.compileAsync?.(scene, camera).catch(() => {});
+  mark('rig');
+  // Before anyone sees her (lane zroomload): her shaders are built off the main thread (KHR_parallel_shader_compile;
+  // without it this waits as before), her textures go up one per task, and one frame is drawn so the morph and shadow
+  // data exist. The frame loop is the room's to start (run), so the first frame on screen is a smooth one, and a page
+  // warmed in the background draws nothing until it is opened.
+  onStep('shaders');
+  try { await prepare(scene); } catch (e) { console.warn('[room] shaders:', e); }
+  mark('shaders');
+  window.__dbgA = renderer.info.programs.map((p) => p.name + '|' + p.cacheKey.length + '|' + p.cacheKey.slice(0, 400));
+  onStep('textures');
+  await uploadTextures(renderer, scene);
+  mark('textures');
+  onStep('first-frame');
+  frame(performance.now());
+  await breath();
+  mark('first-frame');
+  window.__dbgB = renderer.info.programs.map((p) => p.name + '|' + p.cacheKey.length + '|' + p.cacheKey.slice(0, 400));
+  let running = false;
+  function run(on) { on = !!on; if (on === running) return; running = on; renderer.setAnimationLoop(on ? frame : null); }
 
   // ----- camera turn (one eased full turn round her) and how far the camera is from the full-body framing
   let spin = null;
@@ -202,9 +288,42 @@ export async function bootStage(canvas, { onProgress = () => {} } = {}) {
     return shot.toDataURL(type, 0.86);
   }
 
+  // The same picture without stalling the page (lane zroomload): the frame is copied on the GPU in this task (so she can
+  // be dressed back at once), then scaled and encoded later, off the frame; resolves to an object URL (or null).
+  // Where createImageBitmap is missing it falls back to snap.
+  function snapAsync({ y = 0.52, span = 2.0, yaw = 0, aspect = 1, px = 240, type = 'image/webp' } = {}) {
+    if (typeof createImageBitmap !== 'function') return Promise.resolve(snap({ y, span, yaw, aspect, px, type }));
+    const W = canvas.width, H = canvas.height;
+    if (W < 8 || H < 8) return Promise.resolve(null);
+    let ch = H, cw = Math.round(H * aspect);
+    if (cw > W) { cw = W; ch = Math.round(W / aspect); }
+    const worldH = span * (H / ch);
+    const dist = (worldH / 2) / Math.tan(THREE.MathUtils.degToRad(snapCam.fov / 2));
+    const a = THREE.MathUtils.degToRad(yaw);
+    const cy = groundY + (modelRoot.position.y - baseY) + height * y;
+    snapCam.aspect = W / H;
+    snapCam.position.set(head.x + Math.sin(a) * dist, cy + dist * 0.03, head.z + Math.cos(a) * dist);
+    snapCam.lookAt(head.x, cy, head.z);
+    snapCam.updateProjectionMatrix();
+    model.updateMatrixWorld(true);
+    renderer.render(scene, snapCam);
+    let copy;
+    try { copy = createImageBitmap(canvas, Math.round((W - cw) / 2), Math.round((H - ch) / 2), cw, ch); } catch { copy = null; }
+    renderNow();
+    if (!copy) return Promise.resolve(null);
+    const w = Math.round(px * aspect), h = px;
+    return copy.then((bmp) => new Promise((resolve) => {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      c.getContext('2d').drawImage(bmp, 0, 0, w, h);
+      bmp.close?.();
+      c.toBlob((b) => resolve(b ? URL.createObjectURL(b) : null), type, 0.86);
+    })).catch(() => null);
+  }
+
   const api = {
     THREE, manifest, hairIndex, wearIndex, renderer, scene, camera, cam, controls, parts, look, morphs, addons, life, bones,
-    hooks, settleHeels, turn, zoomK, project, snap, height, mixer,
+    hooks, settleHeels, turn, turning: () => !!spin, zoomK, project, snap, snapAsync, run, running: () => running, height, mixer,
   };
   window.dressing = api;
   return api;

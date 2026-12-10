@@ -5100,6 +5100,25 @@ namespace ConditioningControlPanel.Models
             set { _rainLookAgreedUtc = value; OnPropertyChanged(); }
         }
 
+        private bool _avatar3dLookPushOwed;
+        /// <summary>True when the 3D companion's look record (<see cref="Avatar3dLook"/>) changed on this PC and the
+        /// server (<c>/v2/equip</c> family <c>avatar3d</c>) has not taken it yet. Machine-local like
+        /// <see cref="RainLookPushOwed"/>.</summary>
+        public bool Avatar3dLookPushOwed
+        {
+            get => _avatar3dLookPushOwed;
+            set { _avatar3dLookPushOwed = value; OnPropertyChanged(); }
+        }
+
+        private DateTime? _avatar3dLookAgreedUtc;
+        /// <summary>The server's <c>updatedAt</c> when this PC last agreed with it on her look. Null = never synced.
+        /// Machine-local like <see cref="RainLookAgreedUtc"/>.</summary>
+        public DateTime? Avatar3dLookAgreedUtc
+        {
+            get => _avatar3dLookAgreedUtc;
+            set { _avatar3dLookAgreedUtc = value; OnPropertyChanged(); }
+        }
+
         private Dictionary<string, int> _walletNetSeen = new();
         /// <summary>The last <c>wallet_net</c> a <c>/v2/user/sync</c> reply carried, per unified id
         /// (<see cref="Services.Prizes.V2WalletNet"/>). Machine-local: it records what THIS PC has seen, so a
