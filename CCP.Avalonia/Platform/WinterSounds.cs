@@ -33,6 +33,12 @@ internal sealed class WinterSounds : IDisposable
     private bool _disposed;
     private int _baubleStep;
     private DateTimeOffset? _lastBauble;
+    // WPF _panicUntil (WinterSounds.cs:68, :373): a panic holds the shots stopped for a minute; every Refresh inside
+    // it stops them again, and any winter cue or a mute flip ends the hold.
+    private DateTimeOffset _panicUntil = DateTimeOffset.MinValue;
+    internal static readonly TimeSpan PanicHold = TimeSpan.FromMinutes(1);
+    /// <summary>True while a panic hold runs (tests; WPF keeps the same state in <c>_panicUntil</c>).</summary>
+    internal bool PanicHeld { get { lock (_gate) return _clock.GetUtcNow() < _panicUntil; } }
 
     private sealed class Shot { public Action Stop = static () => { }; public volatile bool Done; }
 
@@ -67,7 +73,7 @@ internal sealed class WinterSounds : IDisposable
         lock (_gate)
         {
             var settings = CoreSettings.Current;
-            if (_disposed || settings.BubbleClassicPop || !Audible) return;
+            if (_disposed || settings.BubbleClassicPop) return;
             var now = _clock.GetUtcNow();
             var gap = _lastBauble is { } last ? (now - last).TotalMilliseconds : double.PositiveInfinity;
             if (gap < 60) return;
@@ -89,8 +95,9 @@ internal sealed class WinterSounds : IDisposable
         lock (_gate)
         {
             if (_disposed) return;
-            if (WinterAudio.Muted) StopShots();
-            else Cue("tink.wav", Gain(-32));
+            _panicUntil = DateTimeOffset.MinValue;   // WPF OnMutedChanged: the player touched the sound switch, a panic hold ends
+            RefreshLocked();
+            if (!WinterAudio.Muted) Cue("tink.wav", Gain(-32));
         }
     }
 
@@ -98,7 +105,10 @@ internal sealed class WinterSounds : IDisposable
     /// and logged once), then the file plays through the app's one-shot player with a sample gain.</summary>
     private void Cue(string file, float gain)
     {
-        if (_disposed || !Audible || gain <= 0) return;
+        if (_disposed) return;
+        _panicUntil = DateTimeOffset.MinValue;   // WPF Cue: any winter interaction ends a panic hold
+        RefreshLocked();
+        if (!Audible || gain <= 0) return;
         if (!_clips.TryGetValue(file, out var clip))
         {
             try { clip = _load(file); }
@@ -114,12 +124,26 @@ internal sealed class WinterSounds : IDisposable
         if (!shot.Done) _live.Add(shot);
     }
 
-    /// <summary>WPF Reevaluate: a closed gate (season off, mute, master 0, endpoint down) stops whatever still rings.</summary>
+    /// <summary>WPF Reevaluate (:240-262): a closed gate (season off, mute, master 0, endpoint down) or a panic hold
+    /// still running stops whatever rings.</summary>
     internal void Refresh()
     {
-        lock (_gate) if (!_disposed && !Audible) StopShots();
+        lock (_gate) if (!_disposed) RefreshLocked();
     }
-    private void Stop() { lock (_gate) if (!_disposed) StopShots(); }
+    private void RefreshLocked()
+    {
+        if (!Audible || _clock.GetUtcNow() < _panicUntil) StopShots();
+    }
+    /// <summary>WPF Panic (:366-377): silent now, and held so for a minute or until the player touches a winter thing.</summary>
+    private void Stop()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _panicUntil = _clock.GetUtcNow() + PanicHold;
+            StopShots();
+        }
+    }
     /// <summary>The 'winter' panic surface: the season panic clears the snow layers and every live cue
     /// stops through its <see cref="WinterSeason.Panic"/> subscription.</summary>
     internal static void StopAllForPanic() => WinterSeason.RaisePanic();

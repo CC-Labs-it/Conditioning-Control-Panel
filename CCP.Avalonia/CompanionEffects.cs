@@ -227,6 +227,14 @@ namespace ConditioningControlPanel.Avalonia
         /// <summary>The single Audio-action clip, including when no engine is running (WPF KillAllAudio).</summary>
         internal static void StopAudio() => Interlocked.Exchange(ref _stopAudio, null)?.Invoke();
 
+        /// <summary>WPF AudioService.PlaySound (:829-833) has ONE clip slot, StopSound first: the companion's Audio
+        /// effect and a Deeper play-audio action (RealActionDispatcher.cs:159) stop each other, and StopSound (panic,
+        /// session pause) stops whichever is playing. A clip takes the slot here; the clip it displaces stops.</summary>
+        internal static void TakeSoundSlot(Action stop) => Interlocked.Exchange(ref _stopAudio, stop)?.Invoke();
+
+        /// <summary>A finished clip leaves the slot, unless another clip has taken it since.</summary>
+        internal static void LeaveSoundSlot(Action stop) => Interlocked.CompareExchange(ref _stopAudio, null, stop);
+
         private static IReadOnlyList<string> EnabledModVoiceLines()
         {
             return CompanionVoiceLines.GetEnabledFiles(CoreSettings.Current);
@@ -274,7 +282,7 @@ namespace ConditioningControlPanel.Avalonia
                         started.TrySetResult(false);
                     }
                 }
-                _stopAudio = () => { lock (gate) { var playing = clip; Finished(); playing?.Dispose(); } };
+                TakeSoundSlot(() => { lock (gate) { var playing = clip; Finished(); playing?.Dispose(); } });
                 lock (gate)
                 {
                     if (done) return true;

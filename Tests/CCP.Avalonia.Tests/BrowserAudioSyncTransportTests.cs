@@ -243,10 +243,12 @@ public sealed class BrowserAudioSyncTransportTests
             stale.Enabled = false; stale.Enabled = true;
             Dispatcher.UIThread.RunJobs();
             Assert.DoesNotContain(scripts, s => s.Contains("__hapticSyncInjected"));
+            // WPF arms on the next navigation or device connection, never on the switch itself (MainWindow.Browser.cs:148, :1464).
             service.Current.Haptics.AudioSync.Enabled = true;
             Dispatcher.UIThread.RunJobs();
+            Assert.DoesNotContain(scripts, s => s.Contains("__hapticSyncInjected"));
+            host.OnNavigationCompleted(new Uri("https://hypnotube.com/watch"));
             Assert.Contains(scripts, s => s.Contains("__hapticSyncInjected"));
-            Assert.Contains(scripts, s => s.Contains("__hapticRearm?."));
         }
         finally
         {

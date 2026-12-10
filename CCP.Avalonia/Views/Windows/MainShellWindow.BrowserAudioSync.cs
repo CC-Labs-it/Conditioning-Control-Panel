@@ -92,10 +92,11 @@ public partial class MainShellWindow
         HookAudioSyncSettings();
         SyncAudioSyncEnabled();
     });
+    // Switching the setting off stops the sync now (a stop this head keeps). Switching it on arms nothing on the open
+    // page: WPF reads the setting only on a navigation (MainWindow.Browser.cs:148) and on a device connecting (:1464).
     private void SyncAudioSyncEnabled()
     {
         if (!AudioSyncEligible) StopBrowserAudioSync();
-        else if (!_audioSyncArmed) _ = ArmBrowserAudioSyncAsync(true);
     }
 
     internal async Task ArmBrowserAudioSyncAsync(bool rearm)

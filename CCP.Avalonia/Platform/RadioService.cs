@@ -269,6 +269,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
             var gen = ++_generation;
             StopPlayer();
             Current = track;
+            // WPF RadioService.cs:225: the season's track-change cue, raised as the new track is chosen (it plays no
+            // sound on either head: the winter sounds keep a radio track change silent).
+            global::ConditioningControlPanel.Services.Season.SeasonCues.RaiseTrackChanged();
 
             if (TryGetLocalPlayablePath(track) is { } local)
             {

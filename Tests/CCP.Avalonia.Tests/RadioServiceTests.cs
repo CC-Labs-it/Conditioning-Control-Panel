@@ -254,6 +254,30 @@ public sealed class RadioServiceTests : IDisposable
         Assert.Equal(0, net);
     }
 
+    /// <summary>WPF RadioService.Play(track) (:219-225) raises SeasonCues.TrackChanged once the new track is current,
+    /// before it opens or fetches; this head raises it at the same moment.</summary>
+    [Fact]
+    public async Task Playing_a_track_raises_the_season_track_change_cue()
+    {
+        WriteShipped(("tc-1", "TC1", "drone"), ("tc-2", "TC2", "drone"));
+        var player = new FakePlayer();
+        var svc = CreateService(player, new AppSettings { RadioPlaylist = "drone", RadioAutoStart = false });
+        svc.EnsureStarted();
+        await svc.WaitForPendingWorkAsync();
+        var seen = new List<(string? Id, string? Opened)>();
+        Action onTrack = () => seen.Add((svc.Current?.Id, player.OpenedPath));
+        global::ConditioningControlPanel.Services.Season.SeasonCues.TrackChanged += onTrack;
+        try
+        {
+            svc.Play(svc.All.Single(t => t.Id == "tc-1"));
+            svc.Next();
+            // Raised after Current is set and before the new file is opened (the old one is already stopped).
+            Assert.Contains(("tc-1", (string?)null), seen);
+            Assert.Contains(("tc-2", (string?)null), seen);
+        }
+        finally { global::ConditioningControlPanel.Services.Season.SeasonCues.TrackChanged -= onTrack; }
+    }
+
     [Fact]
     public void Session_pauses_radio_and_resumes_when_session_ends()
     {
