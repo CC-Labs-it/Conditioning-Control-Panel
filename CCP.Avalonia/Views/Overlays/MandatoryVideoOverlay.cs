@@ -523,7 +523,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
             // WPF VideoService.cs:3494: software decode unless the user opted into GPU decode.
             _playingEngine = vlc;
-            Volatile.Write(ref _player, new MediaPlayer(vlc!) { EnableHardwareDecoding = s.VideoForceHardwareDecoding });
+            Volatile.Write(ref _player, Untitled(new MediaPlayer(vlc!) { EnableHardwareDecoding = s.VideoForceHardwareDecoding }));
             Volatile.Write(ref _playback, new NativeMandatoryPlayback(_player!));
             // Silent until the volume re-applied after Play lands (WPF VideoService.cs:4007-4015).
             _volumeHeld = true;
@@ -1242,6 +1242,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 opacity => { if (_browser == null) foreach (var x in _surfaces) x.Picture.Opacity = opacity; },
                 ShowVideoControls);
             _videoReveal.Start();
+        }
+
+        /// <summary>Audit d4 (VideoService.cs:937-945): WPF opens its video engine with <c>--no-video-title-show</c>, so a clip
+        /// never opens with its file name written over the picture. The shared engine here carries only the audio output
+        /// (other heads pin its options), so each mandatory player turns the title off itself; without it LibVLC blends the
+        /// name into the frame it hands the overlay for the first five seconds. <c>--no-osd</c>, mouse and keyboard events
+        /// need nothing here: no LibVLC interface or hotkey module runs, and the frames go to our own window.</summary>
+        internal static MediaPlayer Untitled(MediaPlayer player)
+        {
+            player.SetVideoTitleDisplay(LibVLCSharp.Shared.Position.Disable, 0);
+            return player;
         }
 
         /// <summary>WPF CheckReveal (FloatingInstances.cs:576-601): ms on the ready clock when the clip first played, and

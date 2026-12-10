@@ -167,6 +167,72 @@ public sealed class MandatoryVideoAuditD4Tests
             ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.DecideFirstFrame(false, 4000 - at, advanced, 4000));
     }
 
+    /// <summary>d4 NOT READ, VideoControlsOverlay.cs:34-37 and :238-253: the mute and close rounds carry WPF's own 12 DIP
+    /// drawings (a filled speaker with waves or a cross, a stroked X), not font icons. Still: C:/Projects/ccp-p9-proof/z4/.</summary>
+    [Fact]
+    public Task The_video_buttons_draw_the_wpf_glyphs() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        var wpf = System.IO.File.ReadAllText(System.IO.Path.Combine(RepoRoot(), "ConditioningControlPanel", "Windows", "VideoControlsOverlay.cs"));
+        foreach (var (name, data) in new[] { ("SpeakerData", MandatoryVideoOverlay.VideoButtons.SpeakerData), ("WavesData", MandatoryVideoOverlay.VideoButtons.WavesData),
+                     ("MutedData", MandatoryVideoOverlay.VideoButtons.MutedData), ("CloseData", MandatoryVideoOverlay.VideoButtons.CloseData) })
+            Assert.Contains($"private const string {name} = \"{data}\";", wpf);
+
+        var plain = new MandatoryVideoOverlay.VideoButtons(() => { }, () => { });
+        var muted = new MandatoryVideoOverlay.VideoButtons(() => { }, () => { });
+        muted.SetMuted(true);
+        Assert.False(plain.ShowsMuted);
+        Assert.True(muted.ShowsMuted);
+        Assert.Equal((1.6, global::Avalonia.Media.PenLineCap.Round, global::Avalonia.Media.Stretch.None, 12.0),
+            (plain.MuteMark.StrokeThickness, plain.MuteMark.StrokeLineCap, plain.MuteMark.Stretch, plain.MuteMark.Width));
+        muted.SetMuted(false);
+        Assert.False(muted.ShowsMuted);
+        muted.SetMuted(true);
+
+        plain.Row.IsVisible = muted.Row.IsVisible = true;
+        plain.Row.HorizontalAlignment = muted.Row.HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left;
+        var window = new global::Avalonia.Controls.Window
+        {
+            Width = 90, Height = 80,
+            Content = new global::Avalonia.Controls.StackPanel
+            {
+                Background = new global::Avalonia.Media.SolidColorBrush(global::Avalonia.Media.Color.FromRgb(0x5A, 0x6E, 0x88)),
+                Children = { plain.Row, muted.Row },
+            },
+        };
+        window.Show();
+        try
+        {
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            if (System.IO.Directory.Exists("C:/Projects"))
+            {
+                System.IO.Directory.CreateDirectory("C:/Projects/ccp-p9-proof/z4");
+                using var rtb = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(360, 320), new Vector(384, 384));
+                rtb.Render(window);
+                rtb.Save("C:/Projects/ccp-p9-proof/z4/video-buttons-unmuted-muted.png");
+            }
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    /// <summary>d4 NOT READ, VideoService.cs:937-945: WPF's engine runs with --no-video-title-show; the two mandatory players
+    /// here (primary and floating) turn the title off themselves, as the shared engine's options are pinned elsewhere.</summary>
+    [Fact]
+    public void Every_mandatory_player_opens_without_the_file_name_title()
+    {
+        var root = System.IO.Path.Combine(RepoRoot(), "CCP.Avalonia", "Views", "Overlays");
+        var primary = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "MandatoryVideoOverlay.cs"));
+        var floating = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "MandatoryVideoOverlay.FloatingInstances.cs"));
+        Assert.Contains("player.SetVideoTitleDisplay(LibVLCSharp.Shared.Position.Disable, 0);", primary);
+        foreach (var source in new[] { primary, floating })
+        {
+            var opened = System.Text.RegularExpressions.Regex.Matches(source, @"new MediaPlayer\(vlc!?\)").Count;
+            var untitled = System.Text.RegularExpressions.Regex.Matches(source, @"Untitled\(new MediaPlayer\(vlc!?\)").Count;
+            Assert.True(opened > 0 && opened == untitled, "every mandatory player is opened through Untitled");
+        }
+    }
+
     internal static string RepoRoot()
     {
         var dir = AppContext.BaseDirectory;
