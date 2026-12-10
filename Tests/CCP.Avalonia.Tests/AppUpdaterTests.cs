@@ -136,7 +136,7 @@ public sealed class AppUpdaterTests
                 Assert.False(File.Exists(ReleaseFeed.AttemptFilePath(CorePaths.UserData)));
                 Assert.False(File.Exists(ReleaseFeed.AttemptResultFilePath(CorePaths.UserData)));
                 var pill = shell.Named<Button>("BtnUpdateAvailable")!;
-                Assert.Equal(Loc.GetF("btn_update_to_version", "99.1.0"), pill.Content);
+                Assert.Equal(Loc.Get("btn_update_now"), pill.Content);   // WPF App.xaml.cs:5608 "UPDATE"
                 Assert.Equal(Loc.GetF("tooltip_update_to_version_download", "99.1.0"), ToolTip.GetTip(pill));
 
                 await AppUpdater.PillClickedAsync(shell);
@@ -153,7 +153,7 @@ public sealed class AppUpdaterTests
                 shell2.Show();
                 await AppUpdater.StartupAsync(shell2);
                 Assert.Null(AppUpdater.OpenDialog);
-                Assert.NotEqual(Loc.GetF("btn_update_to_version", "99.1.0"), shell2.Named<Button>("BtnUpdateAvailable")!.Content);
+                Assert.NotEqual("UpdateAvailable", shell2.Named<Button>("BtnUpdateAvailable")!.Tag);
                 shell2.Close();
                 shell.Close();
             }

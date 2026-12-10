@@ -111,6 +111,44 @@ public sealed class UpdateCheckFallbackTests
         return Task.CompletedTask;
     });
 
+    /// <summary>WPF App.xaml.cs:5601-5610: the background find reads "UPDATE" with tooltip_update_available_install
+    /// (Linux keeps the download wording, the updater only notifies there); a server banner's UrgentUpdate tag and
+    /// look survive a later ordinary find.</summary>
+    [Fact]
+    public Task TheBackgroundFindReadsUpdateAndNeverDowngradesTheBanner() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        LocalizationManager.Instance.SetLanguage("en");
+        var oldSettings = CoreSettings.ServiceProvider;
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        CoreSettings.Current.Welcomed = true;
+        CoreSettings.Current.HasAcceptedAgeVerification = true;
+        CoreSettings.Current.FirstRunAssetsPromptShown = true;
+        var shell = new MainShellWindow();
+        try
+        {
+            var pill = shell.Named<Button>("BtnUpdateAvailable")!;
+            shell.ShowUpdatePill("9.9.9");
+            Assert.Equal("UpdateAvailable", pill.Tag);
+            Assert.Equal("UPDATE", pill.Content);
+            Assert.Equal(OperatingSystem.IsWindows()
+                ? "An update is waiting. Click to install it."
+                : Loc.GetF("tooltip_update_to_version_download", "9.9.9"), ToolTip.GetTip(pill));
+
+            shell.ApplyServerUpdateBanner("9.9.9", null);
+            shell.ShowUpdatePill("9.9.9");
+            Assert.Equal("UrgentUpdate", pill.Tag);
+            Assert.Equal(Loc.GetF("btn_update_to_version", "9.9.9"), pill.Content);
+            Assert.Equal(Loc.GetF("tooltip_update_to_version_install", "9.9.9"), ToolTip.GetTip(pill));
+        }
+        finally { shell.Close(); CoreSettings.ServiceProvider = oldSettings; }
+        return Task.CompletedTask;
+    });
+
     [Theory]
     [InlineData(true, "https://github.com/CC-Labs-it/Conditioning-Control-Panel/releases/latest")]
     [InlineData(false, "https://github.com/CC-Labs-it/Conditioning-Control-Panel/releases")]
