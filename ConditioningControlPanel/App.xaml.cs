@@ -710,6 +710,8 @@ namespace ConditioningControlPanel
         public static CompanionPhraseService CompanionPhrases { get; private set; } = null!;
         public static CatalogueService Catalogue { get; private set; } = null!;
         public static CatalogueLookupService CatalogueLookup { get; private set; } = null!;
+        /// <summary>The VR remote: sends what to open to the player's headset (Services/Vr). Null until startup builds it.</summary>
+        public static Services.Vr.VrService? Vr { get; private set; }
         public static LockdownService Lockdown { get; private set; } = null!;
         /// <summary>The haunted-UI layer that rides a running lockdown (Services/Possession/POSSESSION.md).</summary>
         public static Services.Possession.PossessionDirector? Possession { get; private set; }
