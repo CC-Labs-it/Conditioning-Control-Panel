@@ -381,7 +381,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
             var header = new Border
             {
-                Background = Brush("PanelBgBrush", Color.FromRgb(0x1A, 0x1A, 0x32)),
+                Background = new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x32)),   // WPF HelpTooltipBuilder.cs:82 literal
                 Padding = new Thickness(12, 10),
                 CornerRadius = new CornerRadius(8, 8, 0, 0),
             };
@@ -417,7 +417,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             what.Children.Add(Heading("help_heading_what_it_does", pink));
             what.Children.Add(Marked(shown.WhatItDoes, pink, new TextBlock
             {
-                Foreground = Brush("TextSecondaryBrush", Color.FromRgb(0xD0, 0xD0, 0xD0)),
+                Foreground = new SolidColorBrush(Color.FromRgb(0xD0, 0xD0, 0xD0)),   // WPF :128
                 FontSize = 12,
                 TextWrapping = TextWrapping.Wrap,
                 LineHeight = 18,
@@ -451,13 +451,13 @@ namespace ConditioningControlPanel.Avalonia.Controls
                     row.Children.Add(new TextBlock
                     {
                         Text = "•",
-                        Foreground = Brush("TextDimBrush", Color.FromRgb(0x80, 0x80, 0x90)),
+                        Foreground = new SolidColorBrush(Color.FromRgb(0x80, 0x80, 0x90)),   // WPF :153
                         FontSize = 12,
                         Margin = new Thickness(0, 0, 6, 0),
                     });
                     row.Children.Add(Marked(tip, pink, new TextBlock
                     {
-                        Foreground = Brush("TextMutedBrush", Color.FromRgb(0xB0, 0xB0, 0xB0)),
+                        Foreground = new SolidColorBrush(Color.FromRgb(0xB0, 0xB0, 0xB0)),   // WPF :159
                         FontSize = 11,
                         TextWrapping = TextWrapping.Wrap,
                         MaxWidth = 310,
@@ -470,7 +470,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
             if (shown.HasHowItWorks)
             {
-                var howForeground = Brush("TextMutedBrush", Color.FromRgb(0xA0, 0xA0, 0xBC));
+                // WPF :185-199: the heading #909090 at 10, its body #888888.
+                var howForeground = new SolidColorBrush(Color.FromRgb(0x90, 0x90, 0x90));
                 var how = new Border
                 {
                     Background = new SolidColorBrush(Color.FromArgb(0x15, 0xFF, 0xFF, 0xFF)),
@@ -486,15 +487,15 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 {
                     Kind = IconKind.Settings,
                     Foreground = howForeground,
-                    Size = 11,
+                    Size = 10,
                     Margin = new Thickness(0, 0, 4, 4),
                 });
-                howBody.Children.Add(Heading("help_heading_how_it_works", howForeground));
+                howBody.Children.Add(Heading("help_heading_how_it_works", howForeground, 10));
                 var howContent = new StackPanel();
                 howContent.Children.Add(howBody);
                 howContent.Children.Add(Marked(shown.HowItWorks, pink, new TextBlock
                 {
-                    Foreground = howForeground,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0x88)),
                     FontSize = 10,
                     TextWrapping = TextWrapping.Wrap,
                     LineHeight = 14,
@@ -677,12 +678,12 @@ namespace ConditioningControlPanel.Avalonia.Controls
             return block;
         }
 
-        private static TextBlock Heading(string key, IBrush foreground)
+        private static TextBlock Heading(string key, IBrush foreground, double size = 11)
         {
             var heading = new TextBlock
             {
                 Foreground = foreground,
-                FontSize = 11,
+                FontSize = size,
                 FontWeight = FontWeight.Bold,
                 Margin = new Thickness(0, 0, 0, 4),
             };
