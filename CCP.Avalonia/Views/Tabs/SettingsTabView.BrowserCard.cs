@@ -374,6 +374,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// the host's own panel says why, so the prompt stays out of its way.</summary>
         internal static bool BrowserPromptShown(bool hasEngine, bool loaded) => hasEngine && !loaded;
 
+        /// <summary>WPF RefreshBrowserLoadingText: the selected radio, not only the mod's preference (the override can
+        /// show BambiCloud without selecting it); else the mod's site name, else HypnoTube.</summary>
+        internal string BrowserPromptSiteName() => RbBambiCloud.IsChecked == true
+            ? "BambiCloud"
+            : (App.Mods?.ActiveMod?.Manifest?.Browser?.SiteName ?? "HypnoTube");
+
+        /// <summary>"Click to connect to {site}" (WPF's literal is this key's English), bare like the other prompts and
+        /// re-read on a language change.</summary>
+        internal static Binding ConnectPromptBinding(string site) => new("[label_click_to_connect_to_0]")
+        {
+            Source = LocalizationManager.Instance,
+            Mode = BindingMode.OneWay,
+            Converter = new global::Avalonia.Data.Converters.FuncValueConverter<string?, string>(
+                v =>
+                {
+                    try { return IconText.Bare(string.Format(System.Globalization.CultureInfo.CurrentCulture, v ?? "{0}", site)); }
+                    catch (FormatException) { return IconText.Bare(v); }
+                }),
+        };
+
         internal void SyncBrowserPrompt()
         {
             bool popped = Shell?.IsBrowserPoppedOut == true;
@@ -381,11 +401,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             bool offline = CoreSettings.Current.OfflineMode;
             bool prompt = _browserCrashed || popped || fullscreen || offline || BrowserPromptShown(BrowserWebHost.HasEngine, BrowserWebHost.Source != null);
             BrowserLoadingText.IsVisible = prompt;
-            BrowserLoadingText.Bind(TextBlock.TextProperty, (Binding)new StrBareExtension(_browserCrashed
-                ? (_browserStartupFailed ? "label_browser_start_failed_retry" : "label_browser_crashed_restart") : offline
-                ? "label_browser_disabled_in_offline_mode" : fullscreen
-                ? "label_browser_in_fullscreen" : popped   // WPF MainWindow.Browser.cs:2737
-                ? "label_browser_popped_out_nclick_to_focus_window" : "label_click_to_load_browser").ProvideValue(null!));
+            // WPF RefreshBrowserLoadingText (MainWindow.xaml.cs:2813-2823), run from InitializeModSelector in the
+            // constructor and on every mod switch, so the XAML's "Click to load browser" never reaches a player:
+            // the resting prompt names the site the radios point at.
+            if (!_browserCrashed && !offline && !fullscreen && !popped)
+                BrowserLoadingText.Bind(TextBlock.TextProperty, ConnectPromptBinding(BrowserPromptSiteName()));
+            else
+                BrowserLoadingText.Bind(TextBlock.TextProperty, (Binding)new StrBareExtension(_browserCrashed
+                    ? (_browserStartupFailed ? "label_browser_start_failed_retry" : "label_browser_crashed_restart") : offline
+                    ? "label_browser_disabled_in_offline_mode" : fullscreen
+                    ? "label_browser_in_fullscreen"   // WPF MainWindow.Browser.cs:2737
+                    : "label_browser_popped_out_nclick_to_focus_window").ProvideValue(null!));
             // A native web view draws over anything laid on it, so the prompt only shows with the host hidden.
             // The placeholder belongs to the card; the popped-out host stays visible in its window.
             var show = !_browserCrashed && (popped || fullscreen || !prompt);

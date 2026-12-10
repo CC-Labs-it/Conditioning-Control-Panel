@@ -163,6 +163,14 @@ public sealed class NavSearchTests
         Assert.Equal(500, ToolTip.GetShowDelay(pill));
     });
 
+    /// <summary>WPF MainWindow.xaml:69: the NavSectionButton style waits 500 ms before every section row's tooltip.</summary>
+    [Fact]
+    public Task SectionRowTooltipsWaitHalfASecond() => Shell(shell =>
+    {
+        foreach (var name in new[] { "DoorHome", "DoorStudio", "DoorCompanion", "DoorPlay", "DoorSocial", "DoorYou", "DoorLibrary", "DoorSettings" })
+            Assert.Equal(500, ToolTip.GetShowDelay(shell.Named<Button>(name)!));
+    });
+
     [Fact]
     public Task PanicClosesThePaletteWithoutConsumingAnEscapePress() => Shell(shell =>
     {
