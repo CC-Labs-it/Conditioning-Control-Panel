@@ -752,7 +752,7 @@
                                      VerticalContentAlignment="Center"
                                      VerticalAlignment="Center" Theme="{StaticResource FocusGlowTextBox}"
                                      PlaceholderText="{loc:Str rack_search_watermark}"
-                                     PlaceholderForeground="{DynamicResource TextDimBrush}"/>
+                                     PlaceholderForeground="{DynamicResource TextDimBrush}" fx:PlaceholderLook.Left="10"/>
                           </StackPanel>
                         </fx:SplitRowPanel>
 

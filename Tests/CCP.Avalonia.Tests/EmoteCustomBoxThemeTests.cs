@@ -1,4 +1,5 @@
 using System.Linq;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -34,10 +35,20 @@ public class EmoteCustomBoxThemeTests
                 Assert.True(placeholder.IsVisible);
                 Assert.Equal(FontStyle.Italic, placeholder.FontStyle);
                 Assert.Equal(Color.Parse("#5A5A75"), ((ISolidColorBrush)placeholder.Foreground!).Color);
-                Assert.Equal(1d, placeholder.Opacity);   // WPF Resources/Theme/MainWindow.xaml:1725-1731 sets none
+                // WPF Resources/Theme/MainWindow.xaml:1725-1731: the hint TextBlock sets no opacity and sits at the
+                // box's Padding.Left (10 here, 12 on the big box), drawn by PlaceholderLook's overlay.
+                Dispatcher.UIThread.RunJobs();
+                var drawn = global::ConditioningControlPanel.Avalonia.Controls.PlaceholderLook.DrawnHint(box)!;
+                Assert.NotSame(placeholder, drawn);
+                Assert.Equal(1d, drawn.Opacity);
+                Assert.Equal(0d, placeholder.Opacity);
+                Assert.Equal(FontStyle.Italic, drawn.FontStyle);
+                Assert.Equal(Color.Parse("#5A5A75"), ((ISolidColorBrush)drawn.Foreground!).Color);
+                Assert.Equal(box.Padding.Left, drawn.TranslatePoint(new global::Avalonia.Point(0, 0), box)!.Value.X, 3);
                 box.Text = "typed";
                 Dispatcher.UIThread.RunJobs();
                 Assert.False(placeholder.IsVisible);
+                Assert.False(drawn.IsVisible);
                 box.Text = "";
             }
             var border = big.GetVisualDescendants().OfType<Border>().Single(x => x.Name == "PART_BorderElement");

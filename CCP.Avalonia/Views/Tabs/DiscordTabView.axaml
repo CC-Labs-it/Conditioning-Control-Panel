@@ -974,7 +974,7 @@
                                     <Grid ColumnDefinitions="*,Auto">
                                         <TextBox x:Name="TxtProfileSearch" Background="Transparent" BorderThickness="0"
                                                  Foreground="White" Padding="2,0,0,0" MinHeight="0"
-                                                 Watermark="{loc:Str label_search_by_display_name}" PlaceholderForeground="#6C6590"
+                                                 Watermark="{loc:Str label_search_by_display_name}" PlaceholderForeground="#6C6590" fx:PlaceholderLook.Left="2"
                                                  FontSize="12" VerticalAlignment="Center" KeyDown="TxtProfileSearch_KeyDown"/>
                                         <Button Grid.Column="1" Background="Transparent" BorderThickness="0"
                                                 Foreground="#FF69B4" FontSize="14" Cursor="Hand" Click="BtnProfileSearch_Click"

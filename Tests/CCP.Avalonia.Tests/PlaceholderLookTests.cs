@@ -90,37 +90,112 @@ public sealed class PlaceholderLookTests
         finally { host.Close(); }
     });
 
-    /// <summary>The page boxes, each in its WPF twin's brush: DeeperTabView.xaml:679-682 TextMutedBrush,
-    /// DiscordTabView.xaml:1124 #6C6590, PresetsTabView.xaml:933-936 TextDimBrush.</summary>
+    /// <summary>The page boxes, each in its WPF twin's brush and at its x from the box's left edge:
+    /// DeeperTabView.xaml:679-682 TextMutedBrush at Margin 12; DiscordTabView.xaml:1124 #6C6590 at the
+    /// VisualBrush TextBlock's Margin 2; PresetsTabView.xaml:933-936 TextDimBrush at Margin 10;
+    /// LeaderboardTabView.xaml:811-826 TextDimBrush at 0 (no margin, the box has no padding). The typed
+    /// text keeps this head's x (21, 4, 15, 0): only the hint moves.</summary>
     [Fact]
-    public void PageSearchBoxesDrawWpfsHintBrush() => AvaloniaTestDispatcher.Run(() =>
+    public void PageSearchBoxesDrawWpfsHintBrushAtWpfsX() => AvaloniaTestDispatcher.Run(() =>
     {
         EnsureApp();
         LocalizationManager.Instance.SetLanguage("en");
-        foreach (var (view, name, expected, still) in new (Func<Control> view, string name, Func<Control, Color> expected, string still)[]
+        var oldOffline = global::ConditioningControlPanel.CoreSettings.Current.OfflineMode;
+        global::ConditioningControlPanel.CoreSettings.Current.OfflineMode = true;
+        try
         {
-            (() => new DeeperTabView(), "TxtDeeperSearch", c => Resource(c, "TextMutedBrush"), "Deeper-search-placeholder.png"),
-            (() => new DiscordTabView(), "TxtProfileSearch", _ => Color.Parse("#6C6590"), "Profile-search-placeholder.png"),
-            (() => new PresetsTabView(), "TxtRackSearch", c => Resource(c, "TextDimBrush"), "Presets-rack-search-placeholder.png"),
-        })
-        {
-            var tab = view();
-            var host = new Window { Width = 1100, Height = 820, Content = tab };
-            try
+            foreach (var (view, name, expected, hintX, textX, still) in new (Func<Control> view, string name, Func<Control, Color> expected, double hintX, double textX, string still)[]
             {
-                host.Show();
-                Settle(host);
-                var box = tab.FindControl<TextBox>(name)!;
-                box.ApplyTemplate();
-                Settle(host);
-                var part = Part(box);
-                Assert.Equal(1d, part.Opacity);
-                Assert.Equal(expected(tab), Drawn(part));
-                Save(host, still);
+                (() => new DeeperTabView(), "TxtDeeperSearch", c => Resource(c, "TextMutedBrush"), 12, 21, "Deeper-search-placeholder.png"),
+                (() => new DiscordTabView(), "TxtProfileSearch", _ => Color.Parse("#6C6590"), 2, 4, "Profile-search-placeholder.png"),
+                (() => new PresetsTabView(), "TxtRackSearch", c => Resource(c, "TextDimBrush"), 10, 15, "Presets-rack-search-placeholder.png"),
+                (() => new LeaderboardTabView(), "TxtLeaderboardSearch", c => Resource(c, "TextDimBrush"), 0, 0, "Leaderboard-search-placeholder-y48.png"),
+            })
+            {
+                var tab = view();
+                var host = new Window { Width = 1100, Height = 820, Content = tab };
+                try
+                {
+                    host.Show();
+                    Settle(host);
+                    var box = tab.FindControl<TextBox>(name)!;
+                    box.ApplyTemplate();
+                    Settle(host);
+                    var hint = global::ConditioningControlPanel.Avalonia.Controls.PlaceholderLook.DrawnHint(box)!;
+                    Assert.Equal(1d, hint.Opacity);
+                    Assert.True(hint.IsVisible);
+                    Assert.Equal(Loc.Get(KeyOf(box)), hint.Text);
+                    Assert.Equal(expected(tab), Drawn(hint));
+                    Assert.Equal(hintX, hint.TranslatePoint(new Point(0, 0), box)!.Value.X, 3);
+                    var typed = box.GetVisualDescendants().OfType<global::Avalonia.Controls.Presenters.TextPresenter>().Single();
+                    Assert.Equal(textX, typed.TranslatePoint(new Point(0, 0), box)!.Value.X, 3);
+                    // Same line as the typed text.
+                    Assert.Equal(typed.TranslatePoint(new Point(0, 0), box)!.Value.Y, hint.TranslatePoint(new Point(0, 0), box)!.Value.Y, 3);
+                    Save(host, still);
+                }
+                finally { host.Close(); }
             }
-            finally { host.Close(); }
         }
+        finally { global::ConditioningControlPanel.CoreSettings.Current.OfflineMode = oldOffline; }
     });
+
+    private static string KeyOf(TextBox box) => box.Name switch
+    {
+        "TxtDeeperSearch" => "deeper_hub_search_placeholder",
+        "TxtProfileSearch" => "label_search_by_display_name",
+        "TxtRackSearch" => "rack_search_watermark",
+        _ => "lb_search_placeholder",
+    };
+
+    /// <summary>WPF lays the Showcase's empty-pin row out wider than its card below about 1190 px of content
+    /// and its layout clip cuts it at the card's inner edge (DiscordTabView.xaml:1005-1030); the row clips
+    /// to its own bounds here, so the hint never runs on under the Community card.</summary>
+    [Fact]
+    public void ShowcaseHintIsCutAtTheCardsInnerEdge() => AvaloniaTestDispatcher.Run(() =>
+    {
+        EnsureApp();
+        LocalizationManager.Instance.SetLanguage("en");
+        var tab = new DiscordTabView();
+        var host = new Window { Width = 1100, Height = 820, Content = tab };
+        try
+        {
+            host.Show();
+            tab.FindControl<Grid>("ProfileCardWrapper")!.IsVisible = true;
+            Settle(host);
+            var row = tab.FindControl<StackPanel>("ProfilePinnedPlaceholders")!;
+            var card = tab.FindControl<Border>("ProfileShelfShowcase")!;
+            Assert.True(row.IsVisible);
+            Assert.True(row.ClipToBounds);
+            var hint = row.Children.OfType<TextBlock>().Single();
+            var rowRight = row.TranslatePoint(new Point(row.Bounds.Width, 0), host)!.Value.X;
+            var cardInner = card.TranslatePoint(new Point(card.Bounds.Width - card.Padding.Right - card.BorderThickness.Right, 0), host)!.Value.X;
+            var hintRight = hint.TranslatePoint(new Point(hint.Bounds.Width, 0), host)!.Value.X;
+            Assert.Equal(cardInner, rowRight, 1);   // the clip edge is the card's inner edge
+            Assert.True(hintRight > rowRight, $"the hint must overflow at 1100 px for this to be the cut case ({hintRight} vs {rowRight})");
+            Save(host, "Profile-showcase-hint-cut-1100.png");
+        }
+        finally { host.Close(); }
+    });
+
+    /// <summary>WPF ModCreatorWindow.Barks.cs:183, 194, 261 and 362: the Barks hints read WPF's text.</summary>
+    [Fact]
+    public void BarksHintsReadAsWpf()
+    {
+        var language = LocalizationManager.Instance.CurrentLanguage;
+        LocalizationManager.Instance.SetLanguage("en");
+        try
+        {
+            Assert.Equal("e.g. my_custom_bark", Loc.Get("mod_barks_id_example"));
+            Assert.Equal("e.g. ChaosRunStarted", Loc.Get("mod_barks_trigger_example"));
+            Assert.Equal("Line text...", Loc.Get("mod_barks_line_example"));
+            Assert.Equal("base rule id", Loc.Get("mod_barks_base_id_hint"));
+            var source = File.ReadAllText(Path.Combine(RepoRoot(), "CCP.Avalonia", "Views", "Windows", "ModCreatorWindow.Barks.cs"));
+            Assert.Contains("card.Id.Watermark = Loc.Get(isNew ? \"mod_barks_id_example\" : \"mod_barks_base_id_hint\")", source);
+            Assert.Contains("card.Trigger.Watermark = Loc.Get(\"mod_barks_trigger_example\")", source);
+            Assert.Contains("Watermark = Loc.Get(\"mod_barks_line_example\")", source);
+        }
+        finally { LocalizationManager.Instance.SetLanguage(language); }
+    }
 
     /// <summary>WPF ModCreatorWindow.xaml.cs:484-512: a field's hint is #606080, full strength, gone while
     /// the field is focused; the text browser search (TextList.cs:145-148, 194) keeps its #9A9AB8 hint.</summary>
@@ -157,6 +232,7 @@ public sealed class PlaceholderLookTests
                 .Single(b => b.PlaceholderText == Loc.Get("mod_text_search"));
             Assert.Equal(Color.Parse("#9A9AB8"), ((ISolidColorBrush)search.PlaceholderForeground!).Color);
             Assert.False(global::ConditioningControlPanel.Avalonia.Controls.PlaceholderLook.GetHideWhileFocused(search));
+            Assert.Equal(10d, global::ConditioningControlPanel.Avalonia.Controls.PlaceholderLook.GetLeft(search));   // WPF TextList.cs:148 Margin 10
             Assert.True(global::ConditioningControlPanel.Avalonia.Controls.PlaceholderLook.GetHideWhileFocused(tags));
             Assert.Equal("Search (skill, quest, Pink...)", Loc.Get("mod_text_search"));
         }

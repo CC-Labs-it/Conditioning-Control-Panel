@@ -2568,7 +2568,7 @@
                         <TextBox Grid.Column="0" x:Name="TxtEmoteCustomBig"
                                  Watermark="{loc:Str watermark_emote_custom}"
                                  Theme="{StaticResource EmoteCustomTextBoxStyle}"
-                                 FontSize="16" Padding="12,10"
+                                 FontSize="16" Padding="12,10" fx:PlaceholderLook.Left="12"
                                  Margin="0,0,8,0"
                                  KeyDown="TxtEmoteCustomBig_KeyDown"/>
                         <Button Grid.Column="1" x:Name="BtnEmoteCustomSendBig"
