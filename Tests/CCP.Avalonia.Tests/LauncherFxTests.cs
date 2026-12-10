@@ -490,6 +490,29 @@ public sealed class LauncherFxTests
         Assert.Equal("90", w.FindControl<TextBlock>("StatLevel")!.Text);
     });
 
+    // WPF MotionFx.Odometer / BarFill (MotionFx.cs:237, 283): the stat numbers, the XP bar and the wallet chip snap while
+    // the show is on screen (PanelQuiet: engine, session or Lockdown), whatever the motion level.
+    [Fact]
+    public void Stats_AndWalletChip_SnapWhileTheShowIsOnScreen() => Run(MotionLevel.Full, (_, w, _) =>
+    {
+        void ShowRunning(bool on) => ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SetShowRunning(on);
+        Step(w, 2);
+        try
+        {
+            ShowRunning(true);
+            Assert.True(ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.PanelQuiet);
+            CoreSettings.Current.PlayerLevel = 80;
+            CoreSettings.Current.SkillPoints = 2000;
+            CoreSettings.Current.PlayerXP = 100;
+            w.RefreshStats();
+            w.RefreshAccount();
+            Assert.Equal("80", w.FindControl<TextBlock>("StatLevel")!.Text);
+            Assert.Equal(2000.ToString("N0"), w.FindControl<TextBlock>("StatSparkles")!.Text);
+            Assert.Equal(2000.ToString("N0"), w.FindControl<TextBlock>("SpReadout")!.Text);
+        }
+        finally { ShowRunning(false); }
+    });
+
     [Fact]
     public void CtaAndWanderingTileSheensParkOnHideAndMotionGate() => Run(MotionLevel.Full, (_, launcher, _) =>
     {
