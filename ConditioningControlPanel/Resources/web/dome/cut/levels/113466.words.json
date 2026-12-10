@@ -1,0 +1,2417 @@
+{
+ "format": "cut-words/1",
+ "id": "113466",
+ "source": {
+  "file": "113466.wav",
+  "engine": "Whisper large-v3 + Qwen3-ASR cross-check",
+  "language": "en",
+  "duration": 134.848,
+  "words": 336,
+  "sure": 291,
+  "disagreed": 36
+ },
+ "heard": [
+  {
+   "t": 1.2,
+   "end": 1.76,
+   "text": "Hello",
+   "conf": 0.665,
+   "sure": true
+  },
+  {
+   "t": 1.76,
+   "end": 2.28,
+   "text": "Bambi",
+   "conf": 0.983,
+   "sure": true
+  },
+  {
+   "t": 2.38,
+   "end": 2.84,
+   "text": "It's",
+   "conf": 0.981,
+   "sure": true
+  },
+  {
+   "t": 2.84,
+   "end": 3.08,
+   "text": "time",
+   "conf": 0.998,
+   "sure": true
+  },
+  {
+   "t": 3.08,
+   "end": 3.3,
+   "text": "for",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 3.3,
+   "end": 3.42,
+   "text": "you",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 3.42,
+   "end": 3.56,
+   "text": "to",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 3.56,
+   "end": 3.8,
+   "text": "sleep",
+   "conf": 0.99,
+   "sure": true
+  },
+  {
+   "t": 3.8,
+   "end": 4.12,
+   "text": "now",
+   "conf": 0.998,
+   "sure": true
+  },
+  {
+   "t": 4.3,
+   "end": 4.74,
+   "text": "Bambi",
+   "conf": 0.994,
+   "sure": true
+  },
+  {
+   "t": 4.74,
+   "end": 4.92,
+   "text": "sleep",
+   "conf": 0.895,
+   "sure": true
+  },
+  {
+   "t": 5.2,
+   "end": 5.72,
+   "text": "Bambi",
+   "conf": 0.994,
+   "sure": true
+  },
+  {
+   "t": 5.72,
+   "end": 5.98,
+   "text": "sleep",
+   "conf": 0.996,
+   "sure": true
+  },
+  {
+   "t": 6.18,
+   "end": 6.44,
+   "text": "Night",
+   "conf": 0.921,
+   "sure": true
+  },
+  {
+   "t": 6.44,
+   "end": 6.66,
+   "text": "night",
+   "conf": 0.852,
+   "sure": true
+  },
+  {
+   "t": 6.66,
+   "end": 7.1,
+   "text": "Bambi",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 7.1,
+   "end": 7.32,
+   "text": "going",
+   "conf": 0.97,
+   "sure": true
+  },
+  {
+   "t": 7.32,
+   "end": 7.78,
+   "text": "deep",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 7.98,
+   "end": 8.4,
+   "text": "Sinking",
+   "conf": 0.993,
+   "sure": true
+  },
+  {
+   "t": 8.4,
+   "end": 8.86,
+   "text": "down",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 9.08,
+   "end": 9.52,
+   "text": "Bambi",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 9.52,
+   "end": 9.78,
+   "text": "now",
+   "conf": 0.996,
+   "sure": true
+  },
+  {
+   "t": 10.08,
+   "end": 10.46,
+   "text": "Bambi",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 10.46,
+   "end": 10.68,
+   "text": "sleep",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 10.68,
+   "end": 11,
+   "text": "now",
+   "conf": 0.949,
+   "sure": true
+  },
+  {
+   "t": 11.08,
+   "end": 11.52,
+   "text": "Spinning",
+   "conf": 0.991,
+   "sure": true
+  },
+  {
+   "t": 11.52,
+   "end": 11.72,
+   "text": "round",
+   "conf": 0.808,
+   "sure": true
+  },
+  {
+   "t": 11.76,
+   "end": 11.94,
+   "text": "Good",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 11.94,
+   "end": 12.22,
+   "text": "girl",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 12.38,
+   "end": 12.66,
+   "text": "Ready",
+   "conf": 0.998,
+   "sure": true
+  },
+  {
+   "t": 12.66,
+   "end": 13.04,
+   "text": "to",
+   "conf": 0.878,
+   "sure": true
+  },
+  {
+   "t": 13.04,
+   "end": 13.34,
+   "text": "obey",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 13.68,
+   "end": 14,
+   "text": "Knowing",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 14,
+   "end": 14.48,
+   "text": "it's",
+   "conf": 0.967,
+   "sure": true
+  },
+  {
+   "t": 14.48,
+   "end": 14.6,
+   "text": "the",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 14.6,
+   "end": 14.94,
+   "text": "only",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 14.94,
+   "end": 15.3,
+   "text": "way",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 15.64,
+   "end": 15.9,
+   "text": "Turn",
+   "conf": 0.995,
+   "sure": true
+  },
+  {
+   "t": 15.9,
+   "end": 16.12,
+   "text": "that",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 16.12,
+   "end": 16.38,
+   "text": "brain",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 16.38,
+   "end": 16.62,
+   "text": "off",
+   "conf": 0.998,
+   "sure": true
+  },
+  {
+   "t": 16.68,
+   "end": 16.96,
+   "text": "Bambi",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 16.96,
+   "end": 17.18,
+   "text": "sleep",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 17.44,
+   "end": 17.7,
+   "text": "Like",
+   "conf": 0.959,
+   "sure": true
+  },
+  {
+   "t": 17.7,
+   "end": 17.84,
+   "text": "a",
+   "conf": 0.998,
+   "sure": true
+  },
+  {
+   "t": 17.84,
+   "end": 18.12,
+   "text": "good",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 18.12,
+   "end": 18.42,
+   "text": "girl",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 18.42,
+   "end": 18.7,
+   "text": "going",
+   "conf": 0.887,
+   "sure": true
+  },
+  {
+   "t": 18.7,
+   "end": 19.1,
+   "text": "deep",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 19.16,
+   "end": 19.34,
+   "text": "Good",
+   "conf": 0.842,
+   "sure": true
+  },
+  {
+   "t": 19.34,
+   "end": 19.64,
+   "text": "girl",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 19.72,
+   "end": 20.02,
+   "text": "Heavy",
+   "conf": 0.95,
+   "sure": true
+  },
+  {
+   "t": 20.02,
+   "end": 20.48,
+   "text": "softly",
+   "conf": 0.986,
+   "sure": true
+  },
+  {
+   "t": 20.48,
+   "end": 20.92,
+   "text": "sink",
+   "conf": 0.982,
+   "sure": true
+  },
+  {
+   "t": 21.22,
+   "end": 21.5,
+   "text": "Just",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 21.5,
+   "end": 22,
+   "text": "impossible",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 22,
+   "end": 22.4,
+   "text": "to",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 22.4,
+   "end": 22.66,
+   "text": "think",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 22.66,
+   "end": 23.2,
+   "text": "She",
+   "conf": 0.699,
+   "sure": true
+  },
+  {
+   "t": 23.2,
+   "end": 23.5,
+   "text": "just",
+   "conf": 0.943,
+   "sure": true
+  },
+  {
+   "t": 23.5,
+   "end": 23.76,
+   "text": "sits",
+   "conf": 0.979,
+   "sure": true
+  },
+  {
+   "t": 23.76,
+   "end": 24.08,
+   "text": "there",
+   "conf": 0.992,
+   "sure": true
+  },
+  {
+   "t": 24.08,
+   "end": 24.26,
+   "text": "in",
+   "conf": 0.987,
+   "sure": true
+  },
+  {
+   "t": 24.26,
+   "end": 24.42,
+   "text": "her",
+   "conf": 0.991,
+   "sure": true
+  },
+  {
+   "t": 24.42,
+   "end": 24.82,
+   "text": "chair",
+   "conf": 0.991,
+   "sure": true
+  },
+  {
+   "t": 24.98,
+   "end": 25.24,
+   "text": "with",
+   "conf": 0.835,
+   "sure": true
+  },
+  {
+   "t": 25.24,
+   "end": 25.44,
+   "text": "her",
+   "conf": 0.995,
+   "sure": true
+  },
+  {
+   "t": 25.44,
+   "end": 25.94,
+   "text": "brainless",
+   "conf": 0.99,
+   "sure": true
+  },
+  {
+   "t": 25.94,
+   "end": 26.32,
+   "text": "bimbo",
+   "conf": 0.921,
+   "sure": true
+  },
+  {
+   "t": 26.32,
+   "end": 26.58,
+   "text": "stare",
+   "conf": 0.997,
+   "sure": true
+  },
+  {
+   "t": 26.84,
+   "end": 27.22,
+   "text": "watching",
+   "conf": 0.843,
+   "sure": true
+  },
+  {
+   "t": 27.22,
+   "end": 27.56,
+   "text": "all",
+   "conf": 0.994,
+   "sure": true
+  },
+  {
+   "t": 27.56,
+   "end": 27.86,
+   "text": "those",
+   "conf": 0.996,
+   "sure": true
+  },
+  {
+   "t": 27.86,
+   "end": 28.14,
+   "text": "pretty",
+   "conf": 0.998,
+   "sure": true
+  },
+  {
+   "t": 28.14,
+   "end": 28.66,
+   "text": "pictures",
+   "conf": 0.995,
+   "sure": true
+  },
+  {
+   "t": 28.8,
+   "end": 28.94,
+   "text": "of",
+   "conf": 0.985,
+   "sure": true
+  },
+  {
+   "t": 28.94,
+   "end": 29.16,
+   "text": "those",
+   "conf": 0.997,
+   "sure": true
+  },
+  {
+   "t": 29.16,
+   "end": 29.5,
+   "text": "other",
+   "conf": 0.997,
+   "sure": true
+  },
+  {
+   "t": 29.5,
+   "end": 29.96,
+   "text": "bimbo",
+   "conf": 0.996,
+   "sure": true
+  },
+  {
+   "t": 29.96,
+   "end": 30.3,
+   "text": "bitches",
+   "conf": 0.956,
+   "sure": true
+  },
+  {
+   "t": 30.62,
+   "end": 30.88,
+   "text": "sucking",
+   "conf": 0.966,
+   "sure": true
+  },
+  {
+   "t": 30.88,
+   "end": 31.28,
+   "text": "cock",
+   "conf": 0.875,
+   "sure": true
+  },
+  {
+   "t": 31.44,
+   "end": 31.62,
+   "text": "then",
+   "conf": 0.954,
+   "sure": true
+  },
+  {
+   "t": 31.62,
+   "end": 31.84,
+   "text": "she",
+   "conf": 0.987,
+   "sure": true
+  },
+  {
+   "t": 31.84,
+   "end": 32.22,
+   "text": "drops",
+   "conf": 0.476,
+   "sure": false,
+   "why": "second listen heard \"rocks\""
+  },
+  {
+   "t": 32.38,
+   "end": 32.64,
+   "text": "like",
+   "conf": 0.998,
+   "sure": true
+  },
+  {
+   "t": 32.64,
+   "end": 32.86,
+   "text": "a",
+   "conf": 0.992,
+   "sure": true
+  },
+  {
+   "t": 32.86,
+   "end": 33.24,
+   "text": "stupid",
+   "conf": 0.998,
+   "sure": true
+  },
+  {
+   "t": 33.24,
+   "end": 33.76,
+   "text": "fucking",
+   "conf": 0.983,
+   "sure": true
+  },
+  {
+   "t": 33.76,
+   "end": 34.18,
+   "text": "rock",
+   "conf": 0.957,
+   "sure": true
+  },
+  {
+   "t": 34.32,
+   "end": 34.72,
+   "text": "Bambi",
+   "conf": 0.704,
+   "sure": true
+  },
+  {
+   "t": 34.72,
+   "end": 34.94,
+   "text": "does",
+   "conf": 0.989,
+   "sure": true
+  },
+  {
+   "t": 35.24,
+   "end": 35.44,
+   "text": "as",
+   "conf": 0.984,
+   "sure": true
+  },
+  {
+   "t": 35.44,
+   "end": 35.76,
+   "text": "she's",
+   "conf": 0.997,
+   "sure": true
+  },
+  {
+   "t": 35.76,
+   "end": 36.02,
+   "text": "old",
+   "conf": 0.912,
+   "sure": true
+  },
+  {
+   "t": 36.24,
+   "end": 36.34,
+   "text": "she",
+   "conf": 0.997,
+   "sure": true
+  },
+  {
+   "t": 36.34,
+   "end": 36.68,
+   "text": "just",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 36.68,
+   "end": 36.86,
+   "text": "puts",
+   "conf": 0.988,
+   "sure": true
+  },
+  {
+   "t": 36.86,
+   "end": 37.02,
+   "text": "her",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 37.02,
+   "end": 37.34,
+   "text": "thoughts",
+   "conf": 0.989,
+   "sure": true
+  },
+  {
+   "t": 37.34,
+   "end": 37.56,
+   "text": "on",
+   "conf": 0.998,
+   "sure": true
+  },
+  {
+   "t": 37.56,
+   "end": 37.88,
+   "text": "hold",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 38.04,
+   "end": 38.22,
+   "text": "with",
+   "conf": 0.998,
+   "sure": true
+  },
+  {
+   "t": 38.22,
+   "end": 38.32,
+   "text": "the",
+   "conf": 0.706,
+   "sure": true
+  },
+  {
+   "t": 38.32,
+   "end": 38.46,
+   "text": "cock",
+   "conf": 0.954,
+   "sure": true
+  },
+  {
+   "t": 38.76,
+   "end": 39.14,
+   "text": "in",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 39.14,
+   "end": 39.28,
+   "text": "her",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 39.28,
+   "end": 39.68,
+   "text": "mouth",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 39.84,
+   "end": 40.08,
+   "text": "all",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 40.08,
+   "end": 40.26,
+   "text": "her",
+   "conf": 0.998,
+   "sure": true
+  },
+  {
+   "t": 40.26,
+   "end": 40.72,
+   "text": "brains",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 40.72,
+   "end": 40.98,
+   "text": "come",
+   "conf": 0.991,
+   "sure": true
+  },
+  {
+   "t": 40.98,
+   "end": 41.3,
+   "text": "leaking",
+   "conf": 0.991,
+   "sure": true
+  },
+  {
+   "t": 41.3,
+   "end": 41.7,
+   "text": "out",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 41.92,
+   "end": 42.16,
+   "text": "drop",
+   "conf": 0.416,
+   "sure": false,
+   "why": "second listen heard \"Rock\""
+  },
+  {
+   "t": 42.16,
+   "end": 42.34,
+   "text": "for",
+   "conf": 0.61,
+   "sure": true
+  },
+  {
+   "t": 42.34,
+   "end": 42.54,
+   "text": "cock",
+   "conf": 0.995,
+   "sure": true
+  },
+  {
+   "t": 42.8,
+   "end": 43.1,
+   "text": "licks",
+   "conf": 0.993,
+   "sure": true
+  },
+  {
+   "t": 43.1,
+   "end": 43.32,
+   "text": "her",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 43.32,
+   "end": 43.62,
+   "text": "lips",
+   "conf": 0.854,
+   "sure": true
+  },
+  {
+   "t": 43.82,
+   "end": 43.98,
+   "text": "she",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 43.98,
+   "end": 44.24,
+   "text": "just",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 44.24,
+   "end": 44.62,
+   "text": "loves",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 44.62,
+   "end": 44.78,
+   "text": "the",
+   "conf": 0.965,
+   "sure": true
+  },
+  {
+   "t": 44.78,
+   "end": 45.04,
+   "text": "taste",
+   "conf": 0.981,
+   "sure": true
+  },
+  {
+   "t": 45.04,
+   "end": 45.3,
+   "text": "of",
+   "conf": 0.994,
+   "sure": true
+  },
+  {
+   "t": 45.3,
+   "end": 45.48,
+   "text": "dip",
+   "conf": 0.186,
+   "sure": false,
+   "why": "second listen heard \"this.\""
+  },
+  {
+   "t": 45.64,
+   "end": 45.78,
+   "text": "she",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 45.78,
+   "end": 45.98,
+   "text": "can",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 45.98,
+   "end": 46.32,
+   "text": "taste",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 46.32,
+   "end": 46.58,
+   "text": "it",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 46.58,
+   "end": 46.72,
+   "text": "on",
+   "conf": 0.831,
+   "sure": true
+  },
+  {
+   "t": 46.72,
+   "end": 46.92,
+   "text": "her",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 46.92,
+   "end": 47.28,
+   "text": "tongue",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 47.52,
+   "end": 47.74,
+   "text": "needs",
+   "conf": 0.964,
+   "sure": true
+  },
+  {
+   "t": 47.74,
+   "end": 48.04,
+   "text": "to",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 48.04,
+   "end": 48.2,
+   "text": "fill",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 48.2,
+   "end": 48.36,
+   "text": "her",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 48.36,
+   "end": 48.66,
+   "text": "mouth",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 48.66,
+   "end": 48.9,
+   "text": "with",
+   "conf": 0.993,
+   "sure": true
+  },
+  {
+   "t": 48.9,
+   "end": 49.14,
+   "text": "cock",
+   "conf": 0.925,
+   "sure": true
+  },
+  {
+   "t": 49.18,
+   "end": 49.42,
+   "text": "good",
+   "conf": 0.436,
+   "sure": false,
+   "why": "first listen unsure"
+  },
+  {
+   "t": 49.42,
+   "end": 49.68,
+   "text": "girl",
+   "conf": 0.995,
+   "sure": true
+  },
+  {
+   "t": 49.7,
+   "end": 49.94,
+   "text": "lips",
+   "conf": 0.496,
+   "sure": false,
+   "why": "first listen unsure"
+  },
+  {
+   "t": 49.94,
+   "end": 50.48,
+   "text": "open",
+   "conf": 0.898,
+   "sure": true
+  },
+  {
+   "t": 50.48,
+   "end": 50.92,
+   "text": "wide",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 51.16,
+   "end": 51.34,
+   "text": "feel",
+   "conf": 0.986,
+   "sure": true
+  },
+  {
+   "t": 51.34,
+   "end": 51.6,
+   "text": "that",
+   "conf": 0.878,
+   "sure": true
+  },
+  {
+   "t": 51.6,
+   "end": 51.88,
+   "text": "hard",
+   "conf": 0.979,
+   "sure": true
+  },
+  {
+   "t": 51.88,
+   "end": 52.18,
+   "text": "cock",
+   "conf": 0.982,
+   "sure": true
+  },
+  {
+   "t": 52.18,
+   "end": 53.2,
+   "text": "There",
+   "conf": 0.021,
+   "sure": false,
+   "why": "second listen heard \"slip inside. There's\""
+  },
+  {
+   "t": 53.2,
+   "end": 53.48,
+   "text": "is",
+   "conf": 0.269,
+   "sure": false,
+   "why": "second listen heard \"slip inside. There's\""
+  },
+  {
+   "t": 53.48,
+   "end": 53.96,
+   "text": "nothing",
+   "conf": 0.863,
+   "sure": true
+  },
+  {
+   "t": 53.96,
+   "end": 54.32,
+   "text": "she",
+   "conf": 0.974,
+   "sure": true
+  },
+  {
+   "t": 54.32,
+   "end": 54.52,
+   "text": "can",
+   "conf": 0.995,
+   "sure": true
+  },
+  {
+   "t": 54.52,
+   "end": 54.84,
+   "text": "say",
+   "conf": 0.996,
+   "sure": true
+  },
+  {
+   "t": 54.84,
+   "end": 55.26,
+   "text": "Only",
+   "conf": 0.253,
+   "sure": false,
+   "why": "first listen unsure"
+  },
+  {
+   "t": 55.26,
+   "end": 55.68,
+   "text": "Zap",
+   "conf": 0.155,
+   "sure": false,
+   "why": "second listen heard \"that cock drain obey. Down he fries\""
+  },
+  {
+   "t": 55.68,
+   "end": 56.14,
+   "text": "Talks",
+   "conf": 0.158,
+   "sure": false,
+   "why": "second listen heard \"that cock drain obey. Down he fries\""
+  },
+  {
+   "t": 56.14,
+   "end": 56.42,
+   "text": "Drano",
+   "conf": 0.358,
+   "sure": false,
+   "why": "second listen heard \"that cock drain obey. Down he fries\""
+  },
+  {
+   "t": 56.42,
+   "end": 56.94,
+   "text": "Bae",
+   "conf": 0.282,
+   "sure": false,
+   "why": "second listen heard \"that cock drain obey. Down he fries\""
+  },
+  {
+   "t": 56.94,
+   "end": 57.32,
+   "text": "Dambi",
+   "conf": 0.313,
+   "sure": false,
+   "why": "second listen heard \"that cock drain obey. Down he fries\""
+  },
+  {
+   "t": 57.32,
+   "end": 57.74,
+   "text": "frees",
+   "conf": 0.313,
+   "sure": false,
+   "why": "second listen heard \"that cock drain obey. Down he fries\""
+  },
+  {
+   "t": 57.74,
+   "end": 58,
+   "text": "On",
+   "conf": 0.517,
+   "sure": false,
+   "why": "first listen unsure"
+  },
+  {
+   "t": 58,
+   "end": 58.24,
+   "text": "her",
+   "conf": 0.944,
+   "sure": true
+  },
+  {
+   "t": 58.24,
+   "end": 58.6,
+   "text": "knees",
+   "conf": 0.969,
+   "sure": true
+  },
+  {
+   "t": 58.6,
+   "end": 59.04,
+   "text": "Open",
+   "conf": 0.899,
+   "sure": true
+  },
+  {
+   "t": 59.04,
+   "end": 59.4,
+   "text": "mouth",
+   "conf": 0.912,
+   "sure": true
+  },
+  {
+   "t": 59.4,
+   "end": 59.68,
+   "text": "and",
+   "conf": 0.503,
+   "sure": false,
+   "why": "first listen unsure"
+  },
+  {
+   "t": 59.68,
+   "end": 60.02,
+   "text": "daddy",
+   "conf": 0.433,
+   "sure": false,
+   "why": "first listen unsure"
+  },
+  {
+   "t": 60.02,
+   "end": 60.4,
+   "text": "please",
+   "conf": 0.648,
+   "sure": true
+  },
+  {
+   "t": 60.4,
+   "end": 60.94,
+   "text": "Sluts",
+   "conf": 0.362,
+   "sure": false,
+   "why": "second listen heard \"Plugs\""
+  },
+  {
+   "t": 60.94,
+   "end": 61.1,
+   "text": "her",
+   "conf": 0.947,
+   "sure": true
+  },
+  {
+   "t": 61.1,
+   "end": 61.34,
+   "text": "butt",
+   "conf": 0.991,
+   "sure": true
+  },
+  {
+   "t": 61.34,
+   "end": 61.88,
+   "text": "Dirty",
+   "conf": 0.822,
+   "sure": true
+  },
+  {
+   "t": 61.88,
+   "end": 62.22,
+   "text": "slut",
+   "conf": 0.973,
+   "sure": true
+  },
+  {
+   "t": 62.22,
+   "end": 62.56,
+   "text": "It",
+   "conf": 0.956,
+   "sure": true
+  },
+  {
+   "t": 62.56,
+   "end": 62.86,
+   "text": "just",
+   "conf": 0.991,
+   "sure": true
+  },
+  {
+   "t": 62.86,
+   "end": 63.16,
+   "text": "makes",
+   "conf": 0.986,
+   "sure": true
+  },
+  {
+   "t": 63.16,
+   "end": 63.26,
+   "text": "her",
+   "conf": 0.997,
+   "sure": true
+  },
+  {
+   "t": 63.26,
+   "end": 63.58,
+   "text": "feel",
+   "conf": 0.981,
+   "sure": true
+  },
+  {
+   "t": 63.58,
+   "end": 63.8,
+   "text": "so",
+   "conf": 0.994,
+   "sure": true
+  },
+  {
+   "t": 63.8,
+   "end": 64.08,
+   "text": "hot",
+   "conf": 0.996,
+   "sure": true
+  },
+  {
+   "t": 64.08,
+   "end": 64.46,
+   "text": "Down",
+   "conf": 0.963,
+   "sure": true
+  },
+  {
+   "t": 64.46,
+   "end": 64.66,
+   "text": "her",
+   "conf": 0.995,
+   "sure": true
+  },
+  {
+   "t": 64.66,
+   "end": 65.14,
+   "text": "throat",
+   "conf": 0.994,
+   "sure": true
+  },
+  {
+   "t": 65.14,
+   "end": 65.48,
+   "text": "Makes",
+   "conf": 0.946,
+   "sure": true
+  },
+  {
+   "t": 65.48,
+   "end": 65.76,
+   "text": "her",
+   "conf": 0.998,
+   "sure": true
+  },
+  {
+   "t": 65.76,
+   "end": 66.14,
+   "text": "choke",
+   "conf": 0.984,
+   "sure": true
+  },
+  {
+   "t": 66.14,
+   "end": 66.46,
+   "text": "She",
+   "conf": 0.981,
+   "sure": true
+  },
+  {
+   "t": 66.46,
+   "end": 66.58,
+   "text": "can",
+   "conf": 0.993,
+   "sure": true
+  },
+  {
+   "t": 66.58,
+   "end": 66.88,
+   "text": "feel",
+   "conf": 0.988,
+   "sure": true
+  },
+  {
+   "t": 66.88,
+   "end": 67.22,
+   "text": "he's",
+   "conf": 0.95,
+   "sure": true
+  },
+  {
+   "t": 67.22,
+   "end": 67.5,
+   "text": "fucking",
+   "conf": 0.84,
+   "sure": true
+  },
+  {
+   "t": 67.5,
+   "end": 67.92,
+   "text": "close",
+   "conf": 0.987,
+   "sure": true
+  },
+  {
+   "t": 67.92,
+   "end": 68.52,
+   "text": "Asshole",
+   "conf": 0.952,
+   "sure": true
+  },
+  {
+   "t": 68.52,
+   "end": 68.9,
+   "text": "filled",
+   "conf": 0.796,
+   "sure": true
+  },
+  {
+   "t": 68.9,
+   "end": 69.26,
+   "text": "Face",
+   "conf": 0.932,
+   "sure": true
+  },
+  {
+   "t": 69.26,
+   "end": 69.72,
+   "text": "drilled",
+   "conf": 0.974,
+   "sure": true
+  },
+  {
+   "t": 69.72,
+   "end": 70.2,
+   "text": "Brain",
+   "conf": 0.984,
+   "sure": true
+  },
+  {
+   "t": 70.2,
+   "end": 70.7,
+   "text": "completely",
+   "conf": 0.982,
+   "sure": true
+  },
+  {
+   "t": 70.7,
+   "end": 71.6,
+   "text": "pinkpilled",
+   "conf": 0.268,
+   "sure": false,
+   "why": "second listen heard \"pinked. Pals,\""
+  },
+  {
+   "t": 71.6,
+   "end": 72.32,
+   "text": "Daddy's",
+   "conf": 0.965,
+   "sure": true
+  },
+  {
+   "t": 72.32,
+   "end": 72.6,
+   "text": "fingers",
+   "conf": 0.97,
+   "sure": true
+  },
+  {
+   "t": 72.6,
+   "end": 72.98,
+   "text": "in",
+   "conf": 0.978,
+   "sure": true
+  },
+  {
+   "t": 72.98,
+   "end": 73.12,
+   "text": "her",
+   "conf": 0.998,
+   "sure": true
+  },
+  {
+   "t": 73.12,
+   "end": 73.5,
+   "text": "butt",
+   "conf": 0.995,
+   "sure": true
+  },
+  {
+   "t": 73.5,
+   "end": 73.94,
+   "text": "Such",
+   "conf": 0.987,
+   "sure": true
+  },
+  {
+   "t": 73.94,
+   "end": 74.1,
+   "text": "a",
+   "conf": 0.992,
+   "sure": true
+  },
+  {
+   "t": 74.1,
+   "end": 74.44,
+   "text": "dirty",
+   "conf": 0.994,
+   "sure": true
+  },
+  {
+   "t": 74.44,
+   "end": 74.82,
+   "text": "fucking",
+   "conf": 0.989,
+   "sure": true
+  },
+  {
+   "t": 74.82,
+   "end": 75.28,
+   "text": "slut",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 75.28,
+   "end": 75.74,
+   "text": "In",
+   "conf": 0.983,
+   "sure": true
+  },
+  {
+   "t": 75.74,
+   "end": 75.92,
+   "text": "her",
+   "conf": 0.997,
+   "sure": true
+  },
+  {
+   "t": 75.92,
+   "end": 76.5,
+   "text": "slutty",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 76.5,
+   "end": 76.88,
+   "text": "bimbo",
+   "conf": 0.963,
+   "sure": true
+  },
+  {
+   "t": 76.88,
+   "end": 77.26,
+   "text": "makeup",
+   "conf": 0.895,
+   "sure": true
+  },
+  {
+   "t": 77.26,
+   "end": 77.6,
+   "text": "She",
+   "conf": 0.984,
+   "sure": true
+  },
+  {
+   "t": 77.6,
+   "end": 77.88,
+   "text": "just",
+   "conf": 0.997,
+   "sure": true
+  },
+  {
+   "t": 77.88,
+   "end": 78.22,
+   "text": "never",
+   "conf": 0.994,
+   "sure": true
+  },
+  {
+   "t": 78.22,
+   "end": 78.68,
+   "text": "wants",
+   "conf": 0.994,
+   "sure": true
+  },
+  {
+   "t": 78.68,
+   "end": 78.84,
+   "text": "to",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 78.84,
+   "end": 79.04,
+   "text": "wake",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 79.04,
+   "end": 79.24,
+   "text": "up",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 79.24,
+   "end": 79.68,
+   "text": "Just",
+   "conf": 0.934,
+   "sure": true
+  },
+  {
+   "t": 79.68,
+   "end": 79.78,
+   "text": "a",
+   "conf": 0.965,
+   "sure": true
+  },
+  {
+   "t": 79.78,
+   "end": 80.26,
+   "text": "brainwashed",
+   "conf": 0.469,
+   "sure": false,
+   "why": "second listen heard \"brainless\""
+  },
+  {
+   "t": 80.26,
+   "end": 80.54,
+   "text": "little",
+   "conf": 0.989,
+   "sure": true
+  },
+  {
+   "t": 80.54,
+   "end": 80.98,
+   "text": "puppet",
+   "conf": 0.998,
+   "sure": true
+  },
+  {
+   "t": 80.98,
+   "end": 81.32,
+   "text": "On",
+   "conf": 0.468,
+   "sure": false,
+   "why": "first listen unsure"
+  },
+  {
+   "t": 81.32,
+   "end": 81.58,
+   "text": "that",
+   "conf": 0.993,
+   "sure": true
+  },
+  {
+   "t": 81.58,
+   "end": 81.86,
+   "text": "night",
+   "conf": 0.959,
+   "sure": true
+  },
+  {
+   "t": 81.86,
+   "end": 82.1,
+   "text": "hard",
+   "conf": 0.661,
+   "sure": true
+  },
+  {
+   "t": 82.1,
+   "end": 82.36,
+   "text": "cock",
+   "conf": 0.737,
+   "sure": true
+  },
+  {
+   "t": 82.36,
+   "end": 82.68,
+   "text": "she's",
+   "conf": 0.8,
+   "sure": true
+  },
+  {
+   "t": 82.68,
+   "end": 82.9,
+   "text": "sucking",
+   "conf": 0.919,
+   "sure": true
+  },
+  {
+   "t": 83.12,
+   "end": 83.28,
+   "text": "she",
+   "conf": 0.679,
+   "sure": true
+  },
+  {
+   "t": 83.28,
+   "end": 83.48,
+   "text": "goes",
+   "conf": 0.422,
+   "sure": false,
+   "why": "second listen heard \"does\""
+  },
+  {
+   "t": 83.48,
+   "end": 83.78,
+   "text": "zap",
+   "conf": 0.651,
+   "sure": true
+  },
+  {
+   "t": 83.78,
+   "end": 84.06,
+   "text": "cock",
+   "conf": 0.748,
+   "sure": true
+  },
+  {
+   "t": 84.06,
+   "end": 84.46,
+   "text": "drain",
+   "conf": 0.311,
+   "sure": false,
+   "why": "first listen unsure"
+  },
+  {
+   "t": 84.46,
+   "end": 84.72,
+   "text": "obey",
+   "conf": 0.428,
+   "sure": false,
+   "why": "first listen unsure"
+  },
+  {
+   "t": 85.02,
+   "end": 85.22,
+   "text": "and",
+   "conf": 0.903,
+   "sure": true
+  },
+  {
+   "t": 85.22,
+   "end": 85.4,
+   "text": "her",
+   "conf": 0.997,
+   "sure": true
+  },
+  {
+   "t": 85.4,
+   "end": 85.82,
+   "text": "problems",
+   "conf": 0.959,
+   "sure": true
+  },
+  {
+   "t": 85.82,
+   "end": 86.12,
+   "text": "go",
+   "conf": 0.996,
+   "sure": true
+  },
+  {
+   "t": 86.12,
+   "end": 86.4,
+   "text": "away",
+   "conf": 0.998,
+   "sure": true
+  },
+  {
+   "t": 86.72,
+   "end": 86.96,
+   "text": "now",
+   "conf": 0.855,
+   "sure": true
+  },
+  {
+   "t": 86.96,
+   "end": 87.28,
+   "text": "it's",
+   "conf": 0.963,
+   "sure": true
+  },
+  {
+   "t": 87.28,
+   "end": 87.56,
+   "text": "time",
+   "conf": 0.998,
+   "sure": true
+  },
+  {
+   "t": 87.56,
+   "end": 87.8,
+   "text": "for",
+   "conf": 0.996,
+   "sure": true
+  },
+  {
+   "t": 87.8,
+   "end": 87.9,
+   "text": "me",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 87.9,
+   "end": 88.08,
+   "text": "to",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 88.08,
+   "end": 88.36,
+   "text": "leave",
+   "conf": 0.997,
+   "sure": true
+  },
+  {
+   "t": 88.62,
+   "end": 88.88,
+   "text": "but",
+   "conf": 0.953,
+   "sure": true
+  },
+  {
+   "t": 88.88,
+   "end": 89.08,
+   "text": "one",
+   "conf": 0.991,
+   "sure": true
+  },
+  {
+   "t": 89.08,
+   "end": 89.38,
+   "text": "more",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 89.38,
+   "end": 89.7,
+   "text": "time",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 89.7,
+   "end": 90.12,
+   "text": "Bambi",
+   "conf": 0.482,
+   "sure": false,
+   "why": "second listen heard \"vampy\""
+  },
+  {
+   "t": 90.12,
+   "end": 90.36,
+   "text": "freeze",
+   "conf": 0.898,
+   "sure": true
+  },
+  {
+   "t": 90.62,
+   "end": 90.9,
+   "text": "drop",
+   "conf": 0.963,
+   "sure": true
+  },
+  {
+   "t": 90.9,
+   "end": 91.12,
+   "text": "for",
+   "conf": 0.947,
+   "sure": true
+  },
+  {
+   "t": 91.12,
+   "end": 91.34,
+   "text": "cock",
+   "conf": 0.997,
+   "sure": true
+  },
+  {
+   "t": 91.58,
+   "end": 91.7,
+   "text": "I",
+   "conf": 0.203,
+   "sure": false,
+   "why": "second listen heard \"IQ\""
+  },
+  {
+   "t": 91.7,
+   "end": 91.92,
+   "text": "cue",
+   "conf": 0.288,
+   "sure": false,
+   "why": "second listen heard \"IQ\""
+  },
+  {
+   "t": 91.92,
+   "end": 92.08,
+   "text": "a",
+   "conf": 0.991,
+   "sure": true
+  },
+  {
+   "t": 92.08,
+   "end": 92.34,
+   "text": "rock",
+   "conf": 0.242,
+   "sure": false,
+   "why": "second listen heard \"lot,\""
+  },
+  {
+   "t": 92.5,
+   "end": 92.72,
+   "text": "and",
+   "conf": 0.997,
+   "sure": true
+  },
+  {
+   "t": 92.72,
+   "end": 92.86,
+   "text": "there",
+   "conf": 0.808,
+   "sure": true
+  },
+  {
+   "t": 92.86,
+   "end": 93.04,
+   "text": "goes",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 93.04,
+   "end": 93.3,
+   "text": "your",
+   "conf": 0.994,
+   "sure": true
+  },
+  {
+   "t": 93.3,
+   "end": 93.62,
+   "text": "bubble",
+   "conf": 0.997,
+   "sure": true
+  },
+  {
+   "t": 93.82,
+   "end": 94.16,
+   "text": "hot",
+   "conf": 0.744,
+   "sure": true
+  },
+  {
+   "t": 94.34,
+   "end": 95.62,
+   "text": "Bambi",
+   "conf": 0.954,
+   "sure": true
+  },
+  {
+   "t": 95.62,
+   "end": 95.9,
+   "text": "sleep",
+   "conf": 0.701,
+   "sure": true
+  },
+  {
+   "t": 96.08,
+   "end": 96.38,
+   "text": "that's",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 96.38,
+   "end": 96.6,
+   "text": "right",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 96.6,
+   "end": 97.14,
+   "text": "Bambi",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 97.18,
+   "end": 98.32,
+   "text": "feeling",
+   "conf": 0.993,
+   "sure": true
+  },
+  {
+   "t": 98.32,
+   "end": 98.56,
+   "text": "so",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 98.56,
+   "end": 98.98,
+   "text": "wonderful",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 99.3,
+   "end": 100.22,
+   "text": "feeling",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 100.22,
+   "end": 100.58,
+   "text": "like",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 100.58,
+   "end": 100.72,
+   "text": "a",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 100.72,
+   "end": 101,
+   "text": "good",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 101,
+   "end": 101.32,
+   "text": "girl",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 101.48,
+   "end": 102.26,
+   "text": "a",
+   "conf": 0.998,
+   "sure": true
+  },
+  {
+   "t": 102.26,
+   "end": 102.48,
+   "text": "good",
+   "conf": 0.998,
+   "sure": true
+  },
+  {
+   "t": 102.48,
+   "end": 102.74,
+   "text": "girl",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 102.74,
+   "end": 102.94,
+   "text": "who",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 102.94,
+   "end": 103.22,
+   "text": "needs",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 103.22,
+   "end": 103.46,
+   "text": "to",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 103.46,
+   "end": 103.76,
+   "text": "drop",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 103.76,
+   "end": 104,
+   "text": "for",
+   "conf": 0.992,
+   "sure": true
+  },
+  {
+   "t": 104,
+   "end": 104.18,
+   "text": "cock",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 104.38,
+   "end": 105.32,
+   "text": "just",
+   "conf": 0.998,
+   "sure": true
+  },
+  {
+   "t": 105.32,
+   "end": 105.7,
+   "text": "drop",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 105.7,
+   "end": 105.9,
+   "text": "for",
+   "conf": 0.998,
+   "sure": true
+  },
+  {
+   "t": 105.9,
+   "end": 106.1,
+   "text": "cock",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 106.1,
+   "end": 106.6,
+   "text": "Bambi",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 106.68,
+   "end": 107.72,
+   "text": "drop",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 107.72,
+   "end": 107.92,
+   "text": "for",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 107.92,
+   "end": 108.2,
+   "text": "cock",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 108.2,
+   "end": 108.42,
+   "text": "and",
+   "conf": 0.981,
+   "sure": true
+  },
+  {
+   "t": 108.42,
+   "end": 108.58,
+   "text": "go",
+   "conf": 0.48,
+   "sure": false,
+   "why": "second listen heard \"throw blame.\""
+  },
+  {
+   "t": 108.58,
+   "end": 108.88,
+   "text": "blank",
+   "conf": 0.478,
+   "sure": false,
+   "why": "second listen heard \"throw blame.\""
+  },
+  {
+   "t": 111.64,
+   "end": 112.28,
+   "text": "I",
+   "conf": 0.197,
+   "sure": false,
+   "why": "second listen heard \"throw blame.\""
+  },
+  {
+   "t": 112.28,
+   "end": 112.52,
+   "text": "only",
+   "conf": 0.258,
+   "sure": false,
+   "why": "second listen heard \"throw blame.\""
+  },
+  {
+   "t": 112.52,
+   "end": 112.7,
+   "text": "want",
+   "conf": 0.495,
+   "sure": false,
+   "why": "second listen heard \"throw blame.\""
+  },
+  {
+   "t": 112.7,
+   "end": 112.88,
+   "text": "to",
+   "conf": 0.499,
+   "sure": false,
+   "why": "second listen heard \"throw blame.\""
+  },
+  {
+   "t": 112.88,
+   "end": 112.96,
+   "text": "be",
+   "conf": 0.498,
+   "sure": false,
+   "why": "second listen heard \"throw blame.\""
+  },
+  {
+   "t": 112.96,
+   "end": 113.1,
+   "text": "a",
+   "conf": 0.495,
+   "sure": false,
+   "why": "second listen heard \"throw blame.\""
+  },
+  {
+   "t": 113.1,
+   "end": 113.34,
+   "text": "good",
+   "conf": 0.499,
+   "sure": false,
+   "why": "second listen heard \"throw blame.\""
+  },
+  {
+   "t": 113.34,
+   "end": 113.66,
+   "text": "slave",
+   "conf": 0.494,
+   "sure": false,
+   "why": "second listen heard \"throw blame.\""
+  },
+  {
+   "t": 115.02,
+   "end": 115.66,
+   "text": "I",
+   "conf": 0.349,
+   "sure": false,
+   "why": "second listen heard \"we\""
+  },
+  {
+   "t": 115.66,
+   "end": 116.04,
+   "text": "never",
+   "conf": 0.737,
+   "sure": true
+  },
+  {
+   "t": 116.04,
+   "end": 116.36,
+   "text": "want",
+   "conf": 0.976,
+   "sure": true
+  },
+  {
+   "t": 116.36,
+   "end": 116.48,
+   "text": "to",
+   "conf": 0.975,
+   "sure": true
+  },
+  {
+   "t": 116.48,
+   "end": 116.64,
+   "text": "I",
+   "conf": 0.377,
+   "sure": false,
+   "why": "second listen heard \"make ourselves happy. We\""
+  },
+  {
+   "t": 116.64,
+   "end": 119.02,
+   "text": "don't",
+   "conf": 0.799,
+   "sure": true
+  },
+  {
+   "t": 119.02,
+   "end": 119.14,
+   "text": "want",
+   "conf": 0.993,
+   "sure": true
+  },
+  {
+   "t": 119.14,
+   "end": 119.52,
+   "text": "to",
+   "conf": 0.998,
+   "sure": true
+  },
+  {
+   "t": 119.58,
+   "end": 120.22,
+   "text": "I",
+   "conf": 0.963,
+   "sure": true
+  },
+  {
+   "t": 120.22,
+   "end": 121.12,
+   "text": "want",
+   "conf": 0.951,
+   "sure": true
+  },
+  {
+   "t": 121.12,
+   "end": 121.36,
+   "text": "to",
+   "conf": 1,
+   "sure": true
+  },
+  {
+   "t": 121.36,
+   "end": 121.54,
+   "text": "be",
+   "conf": 0.961,
+   "sure": true
+  },
+  {
+   "t": 121.54,
+   "end": 121.6,
+   "text": "a",
+   "conf": 0.95,
+   "sure": true
+  },
+  {
+   "t": 121.6,
+   "end": 121.84,
+   "text": "good",
+   "conf": 0.407,
+   "sure": false,
+   "why": "second listen heard nothing"
+  },
+  {
+   "t": 121.84,
+   "end": 122.12,
+   "text": "slave",
+   "conf": 0.999,
+   "sure": true
+  },
+  {
+   "t": 122.12,
+   "end": 122.58,
+   "text": "forever",
+   "conf": 0.991,
+   "sure": true
+  },
+  {
+   "t": 123.84,
+   "end": 124.48,
+   "text": "That's",
+   "conf": 0.284,
+   "sure": false,
+   "why": "second listen heard \"Must we say? Are you scared?\""
+  },
+  {
+   "t": 124.48,
+   "end": 124.48,
+   "text": "the",
+   "conf": 0.362,
+   "sure": false,
+   "why": "second listen heard \"Must we say? Are you scared?\"; very short timing"
+  },
+  {
+   "t": 124.48,
+   "end": 124.92,
+   "text": "thing",
+   "conf": 0.181,
+   "sure": false,
+   "why": "second listen heard \"Must we say? Are you scared?\""
+  },
+  {
+   "t": 125.12,
+   "end": 125.5,
+   "text": "I",
+   "conf": 0.84,
+   "sure": true
+  },
+  {
+   "t": 125.5,
+   "end": 127.3,
+   "text": "love",
+   "conf": 0.95,
+   "sure": true
+  },
+  {
+   "t": 127.3,
+   "end": 129.64,
+   "text": "myself",
+   "conf": 0.232,
+   "sure": false,
+   "why": "second listen heard \"you. I love you.\""
+  }
+ ],
+ "notes": [
+  "Heard by the private Afterimage listening pipeline (Whisper large-v3 word times, Qwen3-ASR second listen) on this PC; nothing of Afterimage is in the game, only this file.",
+  "Times are Whisper acoustic estimates on a music mix: Afterimage measured Whisper starting the first word after a pause about 0.4 s early and mid-line words within about 20 ms of a forced aligner.",
+  "sure = the two listens agreed and Whisper was at least 0.6 sure; agreement is not proof, and nobody has listened to check."
+ ]
+}
