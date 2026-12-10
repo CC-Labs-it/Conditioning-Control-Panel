@@ -101,9 +101,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (IsPersonalFolderRoot(selected))
             {
                 await MessageDialog.ShowAsync(owner, "Pick a folder of your own",
-                    "That folder is one of your system's own - your Desktop, Documents, " +
-                    "Pictures, Downloads, your home folder or a whole drive." + Environment.NewLine + Environment.NewLine +
-                    "The app both reads and writes here, so pick or make a folder that holds nothing but your assets.", MessageIcon.Warning);   // WPF MainWindow.UiUpdates.cs:2128
+                    AssetsFolderRefusal(OperatingSystem.IsWindows()), MessageIcon.Warning);
                 return null;
             }
 
@@ -146,6 +144,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         internal static bool IsPersonalFolderRoot(string? directory)
             => AssetFolderSafety.IsPersonalFolderRoot(directory);
+
+        /// <summary>WPF MainWindow.UiUpdates.cs:2128-2132 word for word on Windows; Linux names its own
+        /// folders the way the Takeover wallpaper picker does (BambiTakeoverTabView.PersonalFolderRefusal).</summary>
+        internal static string AssetsFolderRefusal(bool windows) =>
+            (windows
+                ? "That folder is one of Windows' own - your Desktop, Documents, Pictures, " +
+                  "Downloads, your user folder or a whole drive."
+                : "That folder is one of your system's own - your Desktop, Documents, " +
+                  "Pictures, Downloads, your home folder or a whole drive.")
+            + Environment.NewLine + Environment.NewLine +
+            "The app both reads and writes here, so pick or make a folder that holds nothing but your assets.";
 
         // =====================================================================================
         //  the "?" panel - MainTutorialOverlay
