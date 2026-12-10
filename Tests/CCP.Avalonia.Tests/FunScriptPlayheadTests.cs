@@ -71,8 +71,12 @@ public sealed class FunScriptPlayheadTests
     {
         Assert.Matches(@"_busy = _offering = false;\s*RemoteMediaOffer\.FlushPending\(\);",
             Src("Platform", "AppUpdater.cs"));
-        Assert.Matches(@"BeginFirstLaunchQuiet\(TimeSpan\.FromMinutes\(10\)\);\s*Platform\.RemoteMediaOffer\.FlushPending\(\);",
-            Src("Views", "Windows", "FirstRunWizard.axaml.cs"));
+        // 4fcd8ba2e5 (audit c28 item 12): the wizard's own tail flushes nothing, as WPF FirstRunWizard.xaml.cs:525; the
+        // ladder that ran the wizard as a modal flushes the parked offer when it closes, and only when panic did not close
+        // it (the StartupLadder finally pinned in the test above).
+        var wizard = Src("Views", "Windows", "FirstRunWizard.axaml.cs");
+        Assert.Matches(@"BeginFirstLaunchQuiet\(TimeSpan\.FromMinutes\(10\)\);", wizard);
+        Assert.DoesNotContain("RemoteMediaOffer.FlushPending(", wizard);
     }
 
     [Fact]

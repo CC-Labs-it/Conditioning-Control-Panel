@@ -264,8 +264,10 @@ public class ChaosEStimElectrifiedTests
         BubbleOverlay.ArmEStim(1, false);
         BubbleOverlay.Press(clickSrc, 0, 0);
         ChaosRunHost.ElectrifiedVictim(new Point(0, 0));
-        Assert.Equal(1, BubbleOverlay.EStimHopCount);
-        Assert.Equal(2, ChaosRunHost.BodyBuzzHopCount);   // the trigger bubble and the target, as above
+        // The charged click arcs to its nearest conductors (WPF Suitable :379, IsChainable again) and the free burst
+        // does the same: the trigger bubble and the target, one pending hop each.
+        Assert.Equal(2, BubbleOverlay.EStimHopCount);
+        Assert.Equal(2, ChaosRunHost.BodyBuzzHopCount);
         BubbleOverlay.ClearChaos();
         Assert.Equal(0, BubbleOverlay.EStimHopCount);
         Assert.Equal(0, ChaosRunHost.BodyBuzzHopCount);
