@@ -257,9 +257,14 @@
                         <StackPanel Grid.Row="1" Margin="0,12,0,0">
                             <TextBlock x:Name="PreviewName" Foreground="White" FontSize="14" FontWeight="Bold"
                                        TextTrimming="CharacterEllipsis"/>
-                            <SelectableTextBlock x:Name="PreviewPath" Foreground="#9A9AB0" FontSize="11" Margin="0,4,0,0"
-                                       SelectionBrush="{DynamicResource PinkBrush}"
-                                       TextWrapping="Wrap" MaxHeight="54"/>
+                            <!-- WPF :232-237: a read-only box capped at 54 that scrolls when a long link
+                                 wraps past three lines, so the whole source can still be read and selected. -->
+                            <ScrollViewer x:Name="PreviewPathScroll" Margin="0,4,0,0" MaxHeight="54"
+                                          HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                                <SelectableTextBlock x:Name="PreviewPath" Foreground="#9A9AB0" FontSize="11"
+                                           SelectionBrush="{DynamicResource PinkBrush}"
+                                           TextWrapping="Wrap"/>
+                            </ScrollViewer>
                         </StackPanel>
 
                         <WrapPanel Grid.Row="2" Orientation="Horizontal" Margin="0,12,0,0">
