@@ -21,7 +21,7 @@
          the card's shadow                         logical tree, so it has no resource host to
                                                    resolve a DynamicResource against.
        Click="X_Click"                          -> wired in the constructor
-       Opacity fade in/out (DoubleAnimation)    -> dropped, see the code-behind note.
+       Opacity fade in/out (DoubleAnimation)    -> DoubleTransition, 300 ms in, 200 ms out (Stage partial).
 
      The card's text comes from TutorialStep, as in WPF. The chrome buttons and fallback title use
      {loc:Str} keys although WPF hardcodes them in English. No Content string carries an underscore, so the access-key trap does not

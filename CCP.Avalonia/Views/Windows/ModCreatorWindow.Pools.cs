@@ -113,8 +113,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Margin = margin,
         };
 
-        private static Button CreateRowRemoveButton() => new()
+        private Button CreateRowRemoveButton() => new()
         {
+            Theme = Aero2ButtonTheme,
             Content = new IconGlyph { Kind = IconKind.Dismiss, Size = 10 },
             [AutomationProperties.NameProperty] = "Remove",
             Width = 24,

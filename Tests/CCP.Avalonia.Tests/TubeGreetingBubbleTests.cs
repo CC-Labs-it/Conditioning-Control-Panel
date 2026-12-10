@@ -255,7 +255,9 @@ public sealed class TubeGreetingBubbleTests
             fullscreen = true;
             tube.FullscreenCheckTick();
             Assert.True(tube.IsVisible);                     // a free widget stays over fullscreen apps
-            Assert.Equal(1, raised);
+            // The tube, plus its bubble while the detach line is up (WPF Windowing.cs:2307 speaks it, and
+            // ReassertTopmost lifts the bubble with the tube).
+            Assert.Equal(tube.BubbleWindow is { IsVisible: true } ? 2 : 1, raised);
         }
         finally
         {

@@ -349,7 +349,8 @@ namespace ConditioningControlPanel.Services
         public static AmbientBubble SpawnChaos(Random r, int screen, double areaX, double areaY, double areaW, double areaH,
             double scaling, Chaos.EffectBubbleSpec spec, Chaos.ChaosMotion motion = Chaos.ChaosMotion.FloatUp, int ambientSpeedBoost = 0)
         {
-            var b = new AmbientBubble { Screen = screen, Clickable = true, Spec = spec, Size = spec.SizePx };
+            // WPF Bubble ctor (BubbleService.cs:3433-3434): a spec'd bubble is Math.Max(60, (int)Math.Round(spec.SizePx)) DIPs.
+            var b = new AmbientBubble { Screen = screen, Clickable = true, Spec = spec, Size = SpecSize(spec.SizePx) };
             b.ArmTreat();
             if (spec.IsLive) b.FuseTotalMs = b.FuseRemainingMs = Math.Max(1, spec.FuseMs);   // WPF :3362
             b._speed = (1.0 + r.NextDouble()) * Math.Clamp(1.4 - (b.Size - 150) / 220.0, 0.6, 1.4)
@@ -422,6 +423,9 @@ namespace ConditioningControlPanel.Services
             }
             return b;
         }
+
+        /// <summary>WPF _size for a spec'd bubble: whole DIPs, never under 60 (a gold droplet's 58 draws at 60).</summary>
+        public static double SpecSize(double sizePx) => Math.Max(60, (int)Math.Round(sizePx));
 
         /// <summary>WPF BubbleService.cs:2743: a surviving Bound half becomes faster and more urgent.</summary>
         public void Enrage()
@@ -771,7 +775,7 @@ namespace ConditioningControlPanel.Services
                 case Chaos.ChaosMotion.RainDown:
                     Y += _speed * ts * _frothDrift; X = _startX + offset; exited = Y > _bottom; break;
                 case Chaos.ChaosMotion.RoamBounce:
-                    X += _vx * ts; Y += _vy * ts;
+                    X += _vx * ts * _frothDrift; Y += _vy * ts * _frothDrift;   // WPF BubbleService.cs:4270-4271
                     if (X < _left) { X = _left; _vx = Math.Abs(_vx); }
                     else if (X > _right) { X = _right; _vx = -Math.Abs(_vx); }
                     double topB = _top + Size + 50, botB = _bottom - Size - 50;
@@ -817,9 +821,21 @@ namespace ConditioningControlPanel.Services
     /// </summary>
     public sealed partial class AmbientBubbleField
     {
-        /// <summary>WPF MAX_BUBBLES_HOST: the shared-host cap, which is how every bubble renders here.
-        /// Solid mode off is WPF's per-window path, capped at 3 (MAX_BUBBLES).</summary>
-        public static int Cap(AppSettings s) => s.BubbleSharedHost ? 40 : 3;
+        /// <summary>WPF BeginAmbientHostIfEnabled (BubbleService.cs:864-870): the ambient host stands up when "Solid mode"
+        /// is on OR the unified overlay renderer is (WPF Bubble.UseCompositor = App.CompositorEnabled; this head's shared
+        /// host always exists, so the setting alone decides).</summary>
+        public static bool HostWanted(AppSettings s) => s.BubbleSharedHost || s.UnifiedOverlayHost;
+
+        /// <summary>WPF MaxAmbientBubbles (BubbleService.cs:36): 40 while the ambient host is latched, else 3.</summary>
+        public static int Cap(bool hostLatched) => hostLatched ? 40 : 3;
+
+        /// <summary>WPF _ambientHost: latched by the ambient game's Start from <see cref="HostWanted"/> and dropped by its
+        /// Stop (BubbleService.cs:226, :853). A one-shot or a Chaos run never latches it, so a keyword bubble while the
+        /// game is stopped caps at 3, as on WPF.</summary>
+        public bool HostLatched;
+
+        /// <summary>The cap in force now (WPF MaxAmbientBubbles).</summary>
+        public int Cap() => Cap(HostLatched);
 
         /// <summary>WPF Start/RefreshFrequency: BubblesFrequency is per minute.</summary>
         public static TimeSpan SpawnInterval(int perMinute) => TimeSpan.FromMilliseconds(60000.0 / Math.Max(1, perMinute));
@@ -891,7 +907,7 @@ namespace ConditioningControlPanel.Services
             }
         }
 
-        public bool CanSpawn(AppSettings s) => Bubbles.Count < Cap(s);
+        public bool CanSpawn() => Bubbles.Count < Cap();
 
         /// <summary>WPF AwardAmbientPop's pure half: roll lucky (5% for 20x with the lucky_bubbles
         /// skill), draw 5 x multiplier from the daily bucket. A lucky roll that paid nothing gets the

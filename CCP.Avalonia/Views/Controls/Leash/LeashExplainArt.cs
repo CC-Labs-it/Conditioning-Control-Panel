@@ -117,6 +117,22 @@ internal sealed class LeashExplainArt
         for (var i = 0; i < _bits.Length; i++) { _bits[i] = new Ellipse { Width = 3.5, Height = 3.5, Fill = i % 3 == 0 ? F.Mint : F.Gold, IsVisible = false, Tag = "leash-explain-burst" }; c.Children.Add(_bits[i]); }
         return c;
     }
+    // WPF LeashExplainArt.cs:174-191: the bullet glyphs, small drawn copies of panels 3 (eye) and 4 (scissors).
+    internal static Control EyeGlyph()
+    {
+        var c = new Canvas { Width = 18, Height = 12, Tag = "leash-explain-glyph:eye" };
+        c.Children.Add(PathOf("M1,6 Q9,-1 17,6 Q9,13 1,6 Z", F.Lilac, 1.5));
+        c.Children.Add(Dot(9, 6, 2.6, F.Lilac));
+        return c;
+    }
+    internal static Control ScissorsGlyph()
+    {
+        var c = new Canvas { Width = 18, Height = 14, Tag = "leash-explain-glyph:scissors" };
+        c.Children.Add(PathOf("M8,7 L17,3 M8,7 L17,11", F.Mint, 1.8));
+        c.Children.Add(Dot(4, 3.5, 2.6, null, F.Mint, 1.5));
+        c.Children.Add(Dot(4, 10.5, 2.6, null, F.Mint, 1.5));
+        return c;
+    }
     private static Canvas NewCanvas(string tag) => new() { Width = W, Height = H, Tag = "leash-explain-art:" + tag, ClipToBounds = false };
     private static void Person(Canvas c, double x, IBrush? fill, IBrush? stroke, bool dashed = false)
     {

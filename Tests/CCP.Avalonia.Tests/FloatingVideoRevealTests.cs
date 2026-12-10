@@ -273,12 +273,12 @@ public class FloatingVideoRevealTests
                 Assert.False(overlay.GracePaused);
                 Assert.Equal(ConditioningControlPanel.Services.GraceDecision.FallThrough, overlay.EvaluateGraceRequest(true, double.MaxValue));
                 if (fallback)
-                    Assert.Equal(ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.FirstFrameVerdict.Wait, overlay.UpdateFloatingReveal(3.999, true));
+                    Assert.Equal(ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.FirstFrameVerdict.Wait, overlay.UpdateFloatingReveal(3.999, true, 0));
                 else
                     typeof(MandatoryVideoOverlay).GetField("<FirstFrameMs>k__BackingField",
                         System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(overlay, 0L);
                 Assert.Equal(ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.FirstFrameVerdict.Reveal,
-                    overlay.UpdateFloatingReveal(fallback ? 4 : 0, true));
+                    overlay.UpdateFloatingReveal(fallback ? 4 : 0, true, fallback ? 1 : -1));
                 Assert.True(window.IsVisible);
                 Assert.True(overlay.Scheduler.IsPlaying);
                 Assert.True(overlay.OnScreen);
@@ -347,7 +347,8 @@ public class FloatingVideoRevealTests
                 .GetField("_sinceReady", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(overlay)!;
             try
             {
-                overlay.UpdateFloatingReveal(4, true);
+                overlay.UpdateFloatingReveal(3.9, true, 0);
+                overlay.UpdateFloatingReveal(4, true, 100);
                 Assert.True(overlay.OnScreen);
                 overlay.ResumePlaybackClocks();
                 Assert.True(ready.IsRunning);

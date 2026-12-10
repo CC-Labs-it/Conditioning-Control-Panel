@@ -102,12 +102,14 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>Blur (and melt) <paramref name="pixels"/> in place: opaque BGRA in, premultiplied out, <paramref name="width"/> x
         /// <paramref name="height"/>. <paramref name="meltAmplitude"/> at or under 0.05 is a plain blur (WPF's
-        /// own threshold), and a sigma at or under 0.05 skips the gaussian but still warps, as WPF does.</summary>
+        /// own threshold), and a sigma at or under 0.05 skips the gaussian but still warps, as WPF does.
+        /// <paramref name="noiseShortEdge"/> sizes the melt's noise cells: WPF's one pump sizes them off its FIRST
+        /// monitor's capture for every monitor (BrainDrainCapturePump.cs:659, <c>slots[0]</c>); 0 = this frame's own.</summary>
         internal void Apply(byte[] pixels, int width, int height, float sigma, bool melt, float meltAmplitude,
-                            float phaseSeconds, int downscale)
+                            float phaseSeconds, int downscale, int noiseShortEdge = 0)
         {
             if (width <= 0 || height <= 0) return;
-            if (melt && meltAmplitude > 0.05f) Warp(pixels, width, height, meltAmplitude, phaseSeconds, downscale, sigma);
+            if (melt && meltAmplitude > 0.05f) Warp(pixels, width, height, meltAmplitude, phaseSeconds, downscale, sigma, noiseShortEdge);
             else Blur(pixels, width, height, sigma);
         }
 
@@ -136,7 +138,8 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>The melt (see the class remarks): centre scale, blur at <paramref name="sigma"/> (0 = none),
         /// then the truncated whole-pixel displacement.</summary>
-        internal void Warp(byte[] pixels, int width, int height, float amplitude, float phaseSeconds, int downscale, float sigma = 0f)
+        internal void Warp(byte[] pixels, int width, int height, float amplitude, float phaseSeconds, int downscale, float sigma = 0f,
+                           int noiseShortEdge = 0)
         {
             EnsureNoise();
             var noise = _noise!;
@@ -181,7 +184,7 @@ namespace ConditioningControlPanel.Services
             Blur(scaled, pw, ph, scaledSigma);   // reads and writes the first pw x ph x 4 bytes only
 
             // 3. The displacement.
-            float coverage = BrainDrainLook.TileCoverage(Math.Min(width, height));
+            float coverage = BrainDrainLook.TileCoverage(noiseShortEdge > 0 ? noiseShortEdge : Math.Min(width, height));
             var (dx, dy) = BrainDrainLook.Drift(phaseSeconds, downscale, coverage);
             float tileScale = BrainDrainLook.NoiseTilePx / coverage;   // local px -> tile px
             float ampX = amplitude * sx, ampY = amplitude * sy;

@@ -595,7 +595,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void SpOdometer(double from, double to, double seconds)
         {
             _spShown = to;
-            if (!global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowTransitions || Math.Abs(to - from) < 0.5 || !FxLive)
+            // WPF MotionFx.Odometer (MotionFx.cs:237): also snaps while the show is on screen (PanelQuiet).
+            if (!global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowTransitions
+                || global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.PanelQuiet || Math.Abs(to - from) < 0.5 || !FxLive)
             {
                 _spTween.On = false;
                 SpReadout.Text = to.ToString("N0");

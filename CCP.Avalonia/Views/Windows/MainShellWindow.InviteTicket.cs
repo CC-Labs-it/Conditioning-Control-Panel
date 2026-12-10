@@ -144,23 +144,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (!AmbientFxCanvas.Env.AllowTransitions || !IsVisible || Named<Button>("BtnInviteTicket") is not { IsVisible: true } ticket
                 || ticket.Content is not Control { RenderTransform: TransformGroup g } content
                 || g.Children[0] is not ScaleTransform scale || g.Children[1] is not RotateTransform tilt) return;
-            const double rest = -8;
-            (double At, double V)[] tiltKeys =
-            {
-                (0, rest), (0.070, rest - 14), (0.160, rest + 11), (0.250, rest - 8), (0.335, rest + 4), (0.420, rest)
-            };
-            (double At, double V)[] scaleKeys = { (0, 1.0), (0.140, 1.12), (0.280, 1.0) };
             _inviteTicketBeat?.Stop();
             BeatLoop? loop = null;
-            void Reset() { tilt.Angle = rest; scale.ScaleX = scale.ScaleY = 1.0; loop?.Stop(); }
+            void Reset() { tilt.Angle = InviteTicketRest; scale.ScaleX = scale.ScaleY = 1.0; loop?.Stop(); }
             loop = new BeatLoop(content, t =>
             {
-                tilt.Angle = BeatLoop.Keys(t, tiltKeys, sine: true);
-                scale.ScaleX = scale.ScaleY = BeatLoop.Keys(t, scaleKeys, sine: true);
+                (tilt.Angle, scale.ScaleX) = InviteTicketPose(t);
+                scale.ScaleY = scale.ScaleX;
                 if (t >= 0.420) Reset();
             }) { OnParked = Reset };
             _inviteTicketBeat = loop;
             loop.Start();
+        }
+
+        private const double InviteTicketRest = -8;
+
+        /// <summary>WPF WobbleInviteTicket (InviteTicket.cs:160-182) at <paramref name="t"/> seconds: the tilt walks its
+        /// EasingDoubleKeyFrames with no easing, so straight lines between keys; the pop is a 140 ms quadratic-out rise
+        /// to 1.12 played back on AutoReverse.</summary>
+        internal static (double Tilt, double Scale) InviteTicketPose(double t)
+        {
+            const double rest = InviteTicketRest;
+            (double At, double V)[] tiltKeys =
+            {
+                (0, rest), (0.070, rest - 14), (0.160, rest + 11), (0.250, rest - 8), (0.335, rest + 4), (0.420, rest)
+            };
+            double u = Math.Clamp(t <= 0.140 ? t / 0.140 : (0.280 - t) / 0.140, 0, 1);
+            return (BeatLoop.Keys(t, tiltKeys), 1 + 0.12 * (1 - (1 - u) * (1 - u)));
         }
 
         internal void BtnInviteTicket_Click(object? sender, RoutedEventArgs e) => OpenInvitesCard();

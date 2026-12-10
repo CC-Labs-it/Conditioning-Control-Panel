@@ -267,11 +267,11 @@ public sealed class LeashAskCard : Border
         root.Children.Add(grid);
         var see = string.IsNullOrWhiteSpace(name) ? Loc.Get("leash_explain_leashed_see_anon") : Loc.GetF("leash_explain_leashed_see", name.Trim());
         var lines = new StackPanel { Margin = new Thickness(6, row ? 12 : 8, 6, 0) };
-        lines.Children.Add(Bullet(IconKind.Eye, F.Lilac, see, "leash-explain-line:see"));
+        lines.Children.Add(Bullet(LeashExplainArt.EyeGlyph(), see, "leash-explain-line:see"));
         // WPF LeashExplainCard.cs:91; on Wayland the reliable route is the own-card button.
         var cut = LeashHead.WaylandSession ? Loc.GetF("leash_explain_cut_wayland", Loc.Get("nav_tab_leash"))
             : Loc.GetF("leash_explain_leashed_cut", LeashHoldToCut.KeyLabel(CoreSettings.Current.PanicKey));
-        lines.Children.Add(Bullet(IconKind.Cut, F.Mint, cut, "leash-explain-line:cut"));
+        lines.Children.Add(Bullet(LeashExplainArt.ScissorsGlyph(), cut, "leash-explain-line:cut"));
         root.Children.Add(lines);
         return root;
     }
@@ -304,11 +304,13 @@ public sealed class LeashAskCard : Border
             BorderThickness = new Thickness(safety ? 1.5 : 1), Margin = new Thickness(row ? 4 : 3), Tag = "leash-explain-panel:" + number,
         };
     }
-    private static Grid Bullet(IconKind kind, IBrush fg, string text, string tag)
+    /// <summary>WPF LeashExplainCard.Bullet (:210-232): the drawn glyph top-left at 2,3, Body 13 words, line height 18.</summary>
+    private static Grid Bullet(Control glyph, string text, string tag)
     {
         var g = new Grid { Margin = new Thickness(0, 3), Tag = tag, ColumnDefinitions = new ColumnDefinitions("26,*") };
-        g.Children.Add(new IconGlyph { Kind = kind, Size = 16, Foreground = fg, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(2, 1, 0, 0) });
-        var t = new TextBlock { Text = text, FontSize = 13, Foreground = F.Text, TextWrapping = TextWrapping.Wrap, LineHeight = 18 };
+        (glyph.VerticalAlignment, glyph.HorizontalAlignment, glyph.Margin) = (VerticalAlignment.Top, HorizontalAlignment.Left, new Thickness(2, 3, 0, 0));
+        g.Children.Add(glyph);
+        var t = new TextBlock { Text = text, FontFamily = F.Body, FontSize = 13, Foreground = F.Text, TextWrapping = TextWrapping.Wrap, LineHeight = 18 };
         Grid.SetColumn(t, 1);
         g.Children.Add(t);
         return g;

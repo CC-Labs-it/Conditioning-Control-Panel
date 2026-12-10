@@ -190,9 +190,9 @@ public sealed class PlaceholderLookTests
             Assert.Equal("Line text...", Loc.Get("mod_barks_line_example"));
             Assert.Equal("base rule id", Loc.Get("mod_barks_base_id_hint"));
             var source = File.ReadAllText(Path.Combine(RepoRoot(), "CCP.Avalonia", "Views", "Windows", "ModCreatorWindow.Barks.cs"));
-            Assert.Contains("card.Id.Watermark = Loc.Get(isNew ? \"mod_barks_id_example\" : \"mod_barks_base_id_hint\")", source);
-            Assert.Contains("card.Trigger.Watermark = Loc.Get(\"mod_barks_trigger_example\")", source);
-            Assert.Contains("Watermark = Loc.Get(\"mod_barks_line_example\")", source);
+            // The four boxes are Mod Creator dark boxes carrying WPF's hint (audit e5 part A).
+            foreach (var key in new[] { "mod_barks_id_example", "mod_barks_trigger_example", "mod_barks_line_example", "mod_barks_base_id_hint" })
+                Assert.Contains($"CreateDarkTextBox(Loc.Get(\"{key}\"))", source);
         }
         finally { LocalizationManager.Instance.SetLanguage(language); }
     }

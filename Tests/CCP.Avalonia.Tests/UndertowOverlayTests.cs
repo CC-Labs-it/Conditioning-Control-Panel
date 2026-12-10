@@ -34,7 +34,7 @@ public sealed class UndertowOverlayTests
         var provider = CoreSettings.ServiceProvider;
         var service = new SettingsService();
         var saved = (CoreEntitlement.HasPremiumProvider, SuperAccess.TryingProvider, SuperStageHost.CursorProvider,
-            SuperStageHost.ClickProvider, UndertowOverlay.BlurShowing, UndertowOverlay.WavesOn);
+            SuperStageHost.ClickProvider, UndertowOverlay.BlurShowing, UndertowOverlay.WavesOn, UndertowOverlay.ClickProvider);
         var all = Environment.GetEnvironmentVariable("CCP_SUPER_ALL");
         try
         {
@@ -49,6 +49,7 @@ public sealed class UndertowOverlayTests
             SuperStageHost.CursorProvider = () => (400, 300);   // never the desk's real mouse
             _down = false;
             SuperStageHost.ClickProvider = () => (_down, false);
+            UndertowOverlay.ClickProvider = () => (_down, false);   // the lens's own left-button seam
             UndertowOverlay.BlurShowing = () => blur;
             UndertowOverlay.Stop();
             body(s);
@@ -57,7 +58,7 @@ public sealed class UndertowOverlayTests
         {
             UndertowOverlay.Stop();
             (CoreEntitlement.HasPremiumProvider, SuperAccess.TryingProvider, SuperStageHost.CursorProvider,
-                SuperStageHost.ClickProvider, UndertowOverlay.BlurShowing, UndertowOverlay.WavesOn) = saved;
+                SuperStageHost.ClickProvider, UndertowOverlay.BlurShowing, UndertowOverlay.WavesOn, UndertowOverlay.ClickProvider) = saved;
             Environment.SetEnvironmentVariable("CCP_SUPER_ALL", all);
             CoreSettings.ServiceProvider = provider;
         }
@@ -174,5 +175,41 @@ public sealed class UndertowOverlayTests
         byte Alpha(int x, int y) => px[(y * 1280 + x) * 4 + 3];
         Assert.True(Alpha(640, 360) < 10, "the lens is clear under its centre");
         Assert.True(Alpha(20, 20) > 150, "the stand-in blur draws outside the lens");
+    });
+
+    /// <summary>Audit d5 A3: only the left button widens the lens (WPF's hook takes LeftDown, BrainDrainLayer.cs:479). A
+    /// right press reads on the stage's either-button seam (it still kicks a restless pool) and never on the lens's.</summary>
+    [Fact]
+    public Task A_right_press_never_widens_the_lens() => With(premium: true, blur: true, _ =>
+    {
+        Run(30);
+        double kick = UndertowOverlay.State.Kick;
+        SuperStageHost.ClickProvider = () => (true, true);        // the right button: held, and tapped since the last read
+        UndertowOverlay.ClickProvider = () => (false, false);     // the left button: up
+        Run(2);
+        Assert.DoesNotContain(UndertowOverlay.State.Ripples, r => r.Live);
+        Assert.True(UndertowOverlay.State.Kick <= kick);
+    });
+
+    /// <summary>Audit d5 A5: WPF draws every monitor's lens with the width of the monitor under the cursor
+    /// (<c>_undertowScreenWidth</c>, BrainDrainLayer.cs:507), not each monitor's own: a 1600 px monitor beside an 800 px
+    /// one shows the same hole as the 800 px one when the cursor sits on the 800 px monitor.</summary>
+    [Fact]
+    public Task Every_monitor_draws_the_lens_at_the_cursor_monitor_s_width() => With(premium: true, blur: true, _ =>
+    {
+        Run(30);   // the cursor monitor is 800 px wide (Run steps with 800)
+        var narrow = Canvas();
+        var wide = new UndertowCanvas(new PixelRect(0, 0, 1600, 600), 1) { Alpha = 255 };
+        using (var surface = SKSurface.Create(new SKImageInfo(400, 150, SKColorType.Bgra8888, SKAlphaType.Premul)))
+        {
+            surface.Canvas.Clear(new SKColor(0x80, 0x80, 0x80));
+            wide.SetFrame(surface.Snapshot());
+        }
+        using var a = Drawn(narrow);
+        using var b = new SKBitmap(1600, 600);
+        using (var c = new SKCanvas(b)) { c.Clear(SKColors.Transparent); Assert.True(wide.Draw(c)); }
+        int Hole(SKBitmap bmp) { int n = 0; for (int x = 0; x < 800; x++) if (bmp.GetPixel(x, 300).Alpha < 128) n++; return n; }
+        Assert.True(Hole(a) > 10, "the lens is open under the cursor");
+        Assert.Equal(Hole(a), Hole(b));
     });
 }

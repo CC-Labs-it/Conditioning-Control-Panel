@@ -167,6 +167,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private DateTime Now => Time.GetUtcNow().UtcDateTime;
         private DispatcherTimer? _graceTimer, _guard;
         private readonly Stopwatch _sinceShow = new();
+        /// <summary>WPF <c>DateTime.Now - _startTime</c> (VideoService.cs:5646): the attention clock. Only a grace pause
+        /// holds it (ResumeFromGrace shifts <c>_startTime</c>, :6468); a voice or Deeper hold (PausePrimary, :647-657)
+        /// leaves it running, so targets keep spawning, moving and expiring through such a hold.</summary>
+        private readonly Stopwatch _attentionClock = new();
         private readonly Stopwatch _sinceReady = new();
 
         // WPF VideoService.cs:2305: the game owns its lead-in, answer and retry cards too. A forced Test
@@ -438,6 +442,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _attentionLead = _attentionLeadFromPreRoll ? Scheduler.SecondsSincePreRoll : 0;
             _attentionLeadFromPreRoll = false;
             _sinceShow.Restart();
+            _attentionClock.Restart();
             _sinceReady.Reset();
             _sinceFrame.Reset();
             PlayedSkew = 0;
@@ -518,7 +523,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
             // WPF VideoService.cs:3494: software decode unless the user opted into GPU decode.
             _playingEngine = vlc;
-            Volatile.Write(ref _player, new MediaPlayer(vlc!) { EnableHardwareDecoding = s.VideoForceHardwareDecoding });
+            Volatile.Write(ref _player, Untitled(new MediaPlayer(vlc!) { EnableHardwareDecoding = s.VideoForceHardwareDecoding }));
             Volatile.Write(ref _playback, new NativeMandatoryPlayback(_player!));
             // Silent until the volume re-applied after Play lands (WPF VideoService.cs:4007-4015).
             _volumeHeld = true;
@@ -1098,6 +1103,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal void PausePlaybackClocks()
         {
             _sinceShow.Stop();
+            _attentionClock.Stop();
             _sinceReady.Stop();
             _sinceFrame.Stop();
         }
@@ -1105,6 +1111,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal void ResumePlaybackClocks()
         {
             _sinceShow.Start();
+            _attentionClock.Start();
             _sinceReady.Start();
             if (FirstFrameMs >= 0) _sinceFrame.Start();
         }
@@ -1237,18 +1244,37 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _videoReveal.Start();
         }
 
+        /// <summary>Audit d4 (VideoService.cs:937-945): WPF opens its video engine with <c>--no-video-title-show</c>, so a clip
+        /// never opens with its file name written over the picture. The shared engine here carries only the audio output
+        /// (other heads pin its options), so each mandatory player turns the title off itself; without it LibVLC blends the
+        /// name into the frame it hands the overlay for the first five seconds. <c>--no-osd</c>, mouse and keyboard events
+        /// need nothing here: no LibVLC interface or hotkey module runs, and the frames go to our own window.</summary>
+        internal static MediaPlayer Untitled(MediaPlayer player)
+        {
+            player.SetVideoTitleDisplay(LibVLCSharp.Shared.Position.Disable, 0);
+            return player;
+        }
+
         /// <summary>WPF CheckReveal (FloatingInstances.cs:576-601): ms on the ready clock when the clip first played, and
         /// how much it has played since (the 1 s / 400 ms proof for a clip with no frame report).</summary>
         private long? _revealPlayingAtMs;
         private long _revealAdvancedMs, _revealLastTimeMs = -1;
 
+        /// <remarks>Audit d4 B2: WPF's "playing" is the page's HTML <c>playing</c> event (FloatingInstances.cs:663-667),
+        /// which a slow remote clip does not raise until it has data to play, so such a clip is skipped 4 s after the page
+        /// took the load (FloatingFirstFrame.Decide), never shown black. LibVLC reports Playing as soon as the stream opens
+        /// and then sits buffering with its clock still, so here a clip counts as playing only once its played time moves
+        /// (back-dated to when it began to move); a playing state with a still clock is skipped at the budget as WPF.</remarks>
         internal static void NoteRevealProgress(bool playing, long readyMs, long timeMs, ref long? playingAtMs, ref long advancedMs, ref long lastTimeMs)
         {
             if (!playing) return;
-            playingAtMs ??= readyMs;
             // Played time only (WPF's page reports playedMs, :687): a jump of over a second between two polls is a
             // seek (the random start, a cut), not progress.
-            if (timeMs >= 0 && lastTimeMs >= 0 && timeMs - lastTimeMs is > 0 and <= 1000) advancedMs += timeMs - lastTimeMs;
+            if (timeMs >= 0 && lastTimeMs >= 0 && timeMs - lastTimeMs is > 0 and <= 1000 and var step)
+            {
+                playingAtMs ??= readyMs - step;
+                advancedMs += step;
+            }
             if (timeMs >= 0) lastTimeMs = timeMs;
         }
 
@@ -1363,7 +1389,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private bool _attentionLeadFromPreRoll;
 
         /// <summary>Seconds on the attention spawn clock (WPF DateTime.Now - _startTime, :5646, :5903, :5997).</summary>
-        internal double AttentionElapsed => _attentionLead + Elapsed;
+        internal double AttentionElapsed => _attentionLead + _attentionClock.Elapsed.TotalSeconds;
 
         // One batch is one spawn even when it has a target on every screen.
         internal int CutShortAttentionBatches(double elapsed) => _attentionBatches.Count(batch =>
@@ -1380,11 +1406,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             w.RequestAnimationFrame(now =>
             {
                 if (!_attention || _surfaces.Count == 0 || _surfaces[0].Window != w) return;
-                if (_gracePaused || PrimaryPaused) { _lastFrame = null; NextFrame(); return; }   // targets hold still, expiry clock stopped
-                Step(AttentionElapsed, _lastFrame is { } l ? Math.Clamp((now - l).TotalSeconds, 0, 0.25) : 1 / 60.0);
-                _lastFrame = now;
+                AttentionFrame(now);
                 NextFrame();
             });
+        }
+
+        /// <summary>WPF CheckSpawnTargets (VideoService.cs:5643-5653, gate <c>ShouldSpawnTick(_videoPlaying, _gracePaused)</c>):
+        /// only a grace pause holds the targets (still, unclickable, expiry clock stopped). A voice or Deeper hold
+        /// (PausePrimary) does not: WPF's 20 ms tick runs through it, so targets keep spawning, moving and timing out.</summary>
+        internal void AttentionFrame(TimeSpan now)
+        {
+            if (_gracePaused) { _lastFrame = null; return; }
+            Step(AttentionElapsed, _lastFrame is { } l ? Math.Clamp((now - l).TotalSeconds, 0, 0.25) : 1 / 60.0);
+            _lastFrame = now;
         }
 
         /// <summary>One frame: spawn what is due, expire what is overdue, move the rest.</summary>

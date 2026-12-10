@@ -9,19 +9,22 @@ public partial class LauncherWindow
     private double _shownLevel, _shownSparkles, _shownXpWidth = -1;
     private void TweenStats(int level, int sparkles, double width)
     {
+        // WPF MotionFx.Odometer / BarFill (MotionFx.cs:237, 283): snap with transitions off AND while the show is on
+        // screen (PanelQuiet: engine, session or Lockdown); a tween already running finishes.
+        bool animate = Env.AllowTransitions && !Env.PanelQuiet;
         if (level != _shownLevel)
         {
-            _levelTween.Go(_shownLevel, level, Env.AllowTransitions ? (_shownLevel == 0 ? 0.9 : 0.5) : 0);
+            _levelTween.Go(_shownLevel, level, animate ? (_shownLevel == 0 ? 0.9 : 0.5) : 0);
             _shownLevel = level;
         }
         if (sparkles != _shownSparkles)
         {
-            _sparkleTween.Go(_shownSparkles, sparkles, Env.AllowTransitions ? (_shownSparkles == 0 ? 1.1 : 0.5) : 0);
+            _sparkleTween.Go(_shownSparkles, sparkles, animate ? (_shownSparkles == 0 ? 1.1 : 0.5) : 0);
             _shownSparkles = sparkles;
         }
         if (width >= 0 && Math.Abs(width - _shownXpWidth) >= 0.5)
         {
-            _xpTween.Go(_shownXpWidth < 0 ? 0 : _shownXpWidth, width, Env.AllowTransitions ? (_shownXpWidth < 0 ? 1 : 0.5) : 0);
+            _xpTween.Go(_shownXpWidth < 0 ? 0 : _shownXpWidth, width, animate ? (_shownXpWidth < 0 ? 1 : 0.5) : 0);
             _shownXpWidth = width;
         }
         PaintStats(0);

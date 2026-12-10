@@ -315,16 +315,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             && CoreReleaseContent.StampProvider is not null
             && CoreReleaseContent.GetStampFor(packId!) != null;
 
+        /// <summary>The pack service's two answers NeedsDownload reads (WPF App.ReleaseContent); null when this
+        /// head has no pack service. Tests swap it.</summary>
+        internal static Func<(bool FullInstall, Func<string, bool> IsInstalled)?> PackService = () =>
+            App.ReleaseContent is { } svc ? (svc.IsFullInstall, svc.IsInstalled) : null;
+
         /// <summary>
-        /// True when this mod's media has to come off the network. False for CCP Default and, as in
-        /// WPF, whenever there is no pack service to fetch it with.
+        /// True when this mod's media has to come off the network: a modular install whose pack is not installed
+        /// (stamp AND payload, <c>ReleaseContentService.IsInstalled</c>). False for CCP Default, for a full install,
+        /// and when the service is missing (WPF Dialogs/ModPackCatalog.cs:181-195).
         /// </summary>
         internal static bool NeedsDownload(string? modId)
         {
-            var packId = string.IsNullOrEmpty(modId) ? null : ModService.PackIdForMod(modId);
-            return !string.IsNullOrEmpty(packId)
-                   && CoreReleaseContent.StampProvider is not null
-                   && CoreReleaseContent.GetStampFor(packId!) == null;
+            try
+            {
+                var packId = ForMod(modId)?.PackId;
+                if (string.IsNullOrEmpty(packId)) return false;
+                if (PackService() is not { } svc) return false;
+                if (svc.FullInstall) return false;
+                return !svc.IsInstalled(packId!);
+            }
+            catch { return false; }
         }
 
         /// <summary>

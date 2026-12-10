@@ -741,23 +741,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if ((App.MediaHistory?.Count ?? 0) <= _mediaLogSeenCount || !MotionAllowed() || MediaLogPulsing) return;
             var cts = new CancellationTokenSource();
             _mediaLogPulse = cts;
-            var anim = new Animation
-            {
-                Duration = TimeSpan.FromSeconds(0.9),
-                IterationCount = new IterationCount(3),
-                Easing = new SineEaseInOut(),
-                Children =
-                {
-                    new KeyFrame { Cue = new Cue(0), Setters = { new Setter(OpacityProperty, 1.0) } },
-                    new KeyFrame { Cue = new Cue(0.5), Setters = { new Setter(OpacityProperty, 0.45) } },
-                    new KeyFrame { Cue = new Cue(1), Setters = { new Setter(OpacityProperty, 1.0) } },
-                },
-            };
-            _ = anim.RunAsync(BtnMediaLog, cts.Token).ContinueWith(_ =>
+            _ = MediaLogPulseAnimation().RunAsync(BtnMediaLog, cts.Token).ContinueWith(_ =>
             {
                 if (ReferenceEquals(_mediaLogPulse, cts)) _mediaLogPulse = null;
             }, TaskScheduler.FromCurrentSynchronizationContext());
         }
+
+        /// <summary>WPF MainWindow.AssetsFx.cs:198-203: 1.0 to 0.45 over 0.45 s with a sine ease-in-out, auto-reversed,
+        /// three beats, so each half of a dip is eased on its own (six alternating 0.45 s runs).</summary>
+        internal static Animation MediaLogPulseAnimation() => new()
+        {
+            Duration = TimeSpan.FromSeconds(0.45),
+            IterationCount = new IterationCount(6),
+            PlaybackDirection = PlaybackDirection.Alternate,
+            Easing = new SineEaseInOut(),
+            Children =
+            {
+                new KeyFrame { Cue = new Cue(0), Setters = { new Setter(OpacityProperty, 1.0) } },
+                new KeyFrame { Cue = new Cue(1), Setters = { new Setter(OpacityProperty, 0.45) } },
+            },
+        };
 
         private void StopMediaLogPulse(bool resetOpacity)
         {

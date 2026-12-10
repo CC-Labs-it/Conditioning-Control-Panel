@@ -1564,8 +1564,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
             /// <summary>
             /// True while the lighter tier for the CPU path applies (<see cref="Platform.SoftwareRender.FloorActive"/>).
-            /// A few endless loops WPF never gates on the tier (the launcher's edge breath and idle glint, the
-            /// avatar tube's idle bob) repaint a whole window per frame, which the CPU path cannot afford: they
+            /// A few endless loops WPF never gates on the tier (the launcher's edge breath and idle glint)
+            /// repaint a whole window per frame, which the CPU path cannot afford: they
             /// hold at rest under this, and one-shot flares and animation states still play.
             /// </summary>
             public static bool SoftwareFloorHoldsIdleLoops => Platform.SoftwareRender.FloorActive;

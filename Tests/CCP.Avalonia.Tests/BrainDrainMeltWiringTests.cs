@@ -462,4 +462,25 @@ public sealed class BrainDrainMeltWiringTests
         Assert.Equal(800, Assert.Single(BrainDrainOverlay.Active).Position.X);
         return Task.CompletedTask;
     });
+
+    /// <summary>Audit d5 A5: every monitor's melt sizes its noise cells off the run's FIRST monitor capture, as WPF's one
+    /// pump does (BrainDrainCapturePump.cs:379-380, 659): a 1920x1080 second monitor at /4 melts with the 800x600 first
+    /// monitor's 150 px basis, not its own 270.</summary>
+    [Fact]
+    public Task EveryMonitorSizesTheMeltNoiseOffTheFirstMonitor() => Run((owner, pumps) =>
+    {
+        BrainDrainOverlay.Screens = _ => new[] { (new PixelRect(0, 0, 800, 600), 1.0, true), (new PixelRect(800, 0, 1920, 1080), 1.0, false) };
+        BrainDrainOverlay.CreatePump = (b, interval, look) =>
+        {
+            var p = new BrainDrainCapturePump(() => null, interval, look.Downscale, look.Melt, look.NoiseShort);
+            pumps.Add(p);
+            return p;
+        };
+        BrainDrainOverlay.Start(owner);
+        Assert.Equal(2, pumps.Count);
+        Assert.Equal(150, BrainDrainOverlay.NoiseShortFor(new PixelRect(0, 0, 800, 600), 4));
+        Assert.Equal(270, BrainDrainOverlay.NoiseShortFor(new PixelRect(0, 0, 1920, 1080), 4));
+        Assert.All(pumps, p => Assert.Equal(150, p.NoiseShortEdge));
+        return Task.CompletedTask;
+    });
 }

@@ -160,7 +160,9 @@ internal sealed partial class MandatoryVideoOverlay
                 if (_browser == null || _closing || !_browser.Views.Contains(view)) return;
                 var target = _targets.FirstOrDefault(t => t.Page == view && t.Id == id);
                 if (type == "attentionMove") target?.PageMoved(bounds.Item1, bounds.Item2, bounds.Item3, bounds.Item4);
-                else if (!_gracePaused && !PrimaryPaused) target?.Hit();   // a paused clip takes no hits (WPF SetPaused)
+                // WPF BrowserAttentionTarget.Hit (AttentionTargets.cs:589-591): only the grace pause's SetPaused refuses a
+                // raced click; a voice hold's page pause makes the targets unclickable in the page itself (player.css:103).
+                else if (!_gracePaused) target?.Hit();
             });
             return;
         }

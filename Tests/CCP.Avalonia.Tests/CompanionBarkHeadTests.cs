@@ -789,7 +789,10 @@ public sealed class CompanionBarkHeadTests
         try
         {
             s.AvatarMuted = false;
+            s.AvatarEnabled = true;
             s.IdleGiggleIntervalSeconds = 120;
+            // On screen: WPF Speech.cs:753-757 returns before ResetIdleTimer (:801) for a hidden or muted tube.
+            tube.Show();
             BarkHead.Engine = Seeded(Rule("Idle", "idle"), out var spoken);
             tube.RestartIdleTimer();
             var pending = (global::Avalonia.Threading.DispatcherTimer)timerField.GetValue(tube)!;

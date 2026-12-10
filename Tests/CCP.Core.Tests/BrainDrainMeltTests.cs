@@ -261,4 +261,18 @@ public class BrainDrainMeltTests
         Assert.True(warpSize > 2.0, $"the WPF chain barely warped ({warpSize:F2})");
         Assert.True(vsWpf < warpSize * 0.15, $"ours differs from WPF's chain by {vsWpf:F2} against a warp of {warpSize:F2}");
     }
+
+    /// <summary>Audit d5 A5: WPF's one pump sizes the melt's noise cells off its FIRST monitor's capture for every
+    /// monitor (BrainDrainCapturePump.cs:659, slots[0]). The basis defaults to the frame's own short edge and a given one
+    /// changes the warp.</summary>
+    [Fact]
+    public void TheNoiseCellsCanBeSizedOffAnotherMonitor()
+    {
+        var a = Ramp(120, 90); var b = (byte[])a.Clone(); var c = (byte[])a.Clone();
+        new BrainDrainFrameFx().Apply(a, 120, 90, 1.1f, melt: true, meltAmplitude: 5.5f, phaseSeconds: 3, downscale: 4);
+        new BrainDrainFrameFx().Apply(b, 120, 90, 1.1f, melt: true, meltAmplitude: 5.5f, phaseSeconds: 3, downscale: 4, noiseShortEdge: 90);
+        new BrainDrainFrameFx().Apply(c, 120, 90, 1.1f, melt: true, meltAmplitude: 5.5f, phaseSeconds: 3, downscale: 4, noiseShortEdge: 270);
+        Assert.Equal(a, b);      // its own short edge: the same bytes
+        Assert.NotEqual(a, c);   // a 4K first monitor's cells: a broader melt on this one
+    }
 }

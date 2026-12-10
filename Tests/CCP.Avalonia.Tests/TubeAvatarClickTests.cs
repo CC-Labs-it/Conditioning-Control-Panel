@@ -55,7 +55,7 @@ public sealed class TubeAvatarClickTests
             clock.Now += TimeSpan.FromSeconds(1); tube.HandleAvatarClick();
             clock.Now += TimeSpan.FromMilliseconds(200); tube.HandleAvatarClick();
             Assert.False(tube.FindControl<Border>("InputPanel")!.IsVisible);
-            Assert.Equal("MUTED", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+            Assert.Equal("MUTED 🔉", MutedText(tube));   // WPF Speech.cs:846, a grey run
             Assert.Equal(TimeSpan.FromSeconds(2), delay);
             Assert.True(tube.FindControl<Border>("SpeechBubble")!.IsVisible);
             fire!(); Assert.False(tube.FindControl<Border>("SpeechBubble")!.IsVisible);
@@ -119,8 +119,16 @@ public sealed class TubeAvatarClickTests
         return Task.CompletedTask;
     });
 
+    private static string MutedText(AvatarTubeWindow tube)
+    {
+        var text = tube.FindControl<TextBlock>("TxtSpeech")!;
+        var run = Assert.IsType<global::Avalonia.Controls.Documents.Run>(Assert.Single(text.Inlines!));
+        Assert.Equal(global::Avalonia.Media.Color.FromRgb(180, 180, 200), Assert.IsAssignableFrom<global::Avalonia.Media.ISolidColorBrush>(run.Foreground).Color);
+        return run.Text ?? "";
+    }
+
     [Theory]
-    [InlineData("en", "MUTED")]
+    [InlineData("en", "MUTED 🔉")]
     [InlineData("de", "STUMMGESCHALTET")]
     [InlineData("es", "SILENCIADO")]
     [InlineData("fr", "SON COUPÉ")]
@@ -144,7 +152,7 @@ public sealed class TubeAvatarClickTests
             loc.SetLanguage(language); CoreSettings.Current.AvatarMuted = true;
             var clock = new Clock(); tube.SpeechClock = clock;
             tube.HandleAvatarClick(); clock.Now += TimeSpan.FromMilliseconds(200); tube.HandleAvatarClick();
-            Assert.Equal(expected, tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+            Assert.Equal(expected, MutedText(tube));
         }
         finally
         {

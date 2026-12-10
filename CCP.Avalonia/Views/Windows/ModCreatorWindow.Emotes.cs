@@ -2,11 +2,17 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Styling;
+using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.Mods;
 using ConditioningControlPanel.Avalonia.Views.Dialogs;
@@ -15,7 +21,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows;
 
 public partial class ModCreatorWindow
 {
-    // WPF ModCreatorWindow.Emotes.cs:55-264, 487-570.
+    // WPF ModCreatorWindow.Emotes.cs:55-264, 487-570. The validation itself is Core EmoteSetValidation
+    // (WPF :265-469); this file is WPF's UI layer: the section, the rows and the issue lines.
     private readonly List<EmoteRow> _emoteRows = new();
     private StackPanel? _emoteRowsPanel;
     private bool _revertingEmoteSet;
@@ -29,6 +36,7 @@ public partial class ModCreatorWindow
         public int Previous;
     }
 
+    // WPF Emotes.cs:55-97.
     private void BuildEmotesSection()
     {
         var stack = new StackPanel();
@@ -37,94 +45,164 @@ public partial class ModCreatorWindow
         stack.Children.Add(CreateSectionDescription(Loc.Get("mod_emote_help")));
         _emoteRowsPanel = new StackPanel { MaxWidth = 640, HorizontalAlignment = HorizontalAlignment.Left };
         stack.Children.Add(_emoteRowsPanel);
-        var add = new Button { Content = Loc.Get("mod_emote_add") };
-        add.Click += (_, _) =>
+        var add = new Button
+        {
+            Content = Loc.Get("mod_emote_add"),
+            Theme = (ControlTheme)this.FindResource("SecondaryButton")!,
+            Padding = new Thickness(10, 4, 10, 4),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 6, 0, 0),
+        };
+        add.Click += async (_, _) =>
         {
             var number = Enumerable.Range(1, 7).FirstOrDefault(n => _emoteRows.All(r => r.Set.SelectedIndex + 1 != n));
-            if (number == 0) EmoteNotice(Loc.Get("mod_emote_all_used"));
+            if (number == 0) await EmoteNotice(Loc.Get("mod_emote_all_used"));
             else AddEmoteRow(number, null);
         };
         stack.Children.Add(add);
     }
 
-    private void EmoteNotice(string text)
-    {
-        _txtStatus.Text = text;
-        if (IsVisible) _ = MessageDialog.ShowAsync(this, Loc.Get("mod_emote_title"), text, MessageIcon.Warning);   // WPF ModCreatorWindow.Emotes.cs:89,235 OK + Warning
-    }
+    // WPF Emotes.cs:89-91, 235-237: an OK + Warning box captioned "Animated Emotes"; the status bar is untouched.
+    private Task EmoteNotice(string text) =>
+        IsVisible ? MessageDialog.ShowAsync(this, Loc.Get("mod_emote_title"), text, MessageIcon.Warning) : Task.CompletedTask;
 
+    // WPF Emotes.cs:110-225.
     private void AddEmoteRow(int number, string? folder)
     {
         if (_emoteRowsPanel == null) return;
         var row = new EmoteRow { Previous = number };
         var body = new StackPanel();
         row.Frame = new Border { Child = body, Background = Brush.Parse("#252542"), CornerRadius = new CornerRadius(4), Padding = new Thickness(10, 8), Margin = new Thickness(0, 0, 0, 6) };
-        var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+
+        // Top line: [Set N combo] [Import folder…] [folder name, the star column] [remove].
+        var top = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto") };
         row.Set.ItemsSource = Enumerable.Range(1, 7).Select(n => Loc.GetF("mod_emote_set", n)).ToArray();
         row.Set.SelectedIndex = number - 1;
-        row.Set.SelectionChanged += (_, _) =>
+        row.Set.Width = 70;
+        row.Set.VerticalAlignment = VerticalAlignment.Center;
+        row.Set.Margin = new Thickness(0, 0, 8, 0);
+        ToolTip.SetTip(row.Set, "Which avatar set number this emote set animates (matches the Avatars section sets).");
+        row.Set.SelectionChanged += async (_, _) =>
         {
             if (_revertingEmoteSet) return;
             var selected = row.Set.SelectedIndex + 1;
             if (_emoteRows.Any(r => r != row && r.Set.SelectedIndex + 1 == selected))
             {
+                // WPF Emotes.cs:233-241: the box first, then the pick goes back.
+                await EmoteNotice(Loc.GetF("mod_emote_taken", selected));
                 _revertingEmoteSet = true;
                 row.Set.SelectedIndex = row.Previous - 1;
                 _revertingEmoteSet = false;
-                EmoteNotice(Loc.GetF("mod_emote_taken", selected));
             }
             else row.Previous = selected;
         };
+        Grid.SetColumn(row.Set, 0);
         top.Children.Add(row.Set);
-        var import = new Button { Content = Loc.Get("mod_emote_import") };
+
+        var import = new Button
+        {
+            Content = Loc.Get("mod_emote_import"),
+            Theme = (ControlTheme)this.FindResource("SecondaryButton")!,
+            Padding = new Thickness(10, 3, 10, 3),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 10, 0),
+        };
         import.Click += async (_, _) =>
         {
             var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = Loc.Get("mod_emote_picker"), AllowMultiple = false });
             var path = picked.FirstOrDefault()?.TryGetLocalPath();
             if (!string.IsNullOrEmpty(path)) SetEmoteFolder(row, path);
         };
+        Grid.SetColumn(import, 1);
         top.Children.Add(import);
+
         row.Folder.Text = Loc.Get("mod_emote_empty");
+        row.Folder.Foreground = Brush.Parse("#909090");
+        row.Folder.FontSize = 12;
         row.Folder.VerticalAlignment = VerticalAlignment.Center;
-        row.Folder.MaxWidth = 260;
         row.Folder.TextTrimming = TextTrimming.CharacterEllipsis;
+        Grid.SetColumn(row.Folder, 2);
         top.Children.Add(row.Folder);
-        var remove = new Button { Content = Loc.Get("mod_barks_remove") };
-        remove.Click += (_, _) => { _emoteRows.Remove(row); _emoteRowsPanel.Children.Remove(row.Frame); };
+
+        // WPF Emotes.cs:173-186: an unstyled 24x24 "✕" (stock Aero2 template), the glyph a Dismiss icon (2026-10-10).
+        const string removeTip = "Remove this emote set";
+        var remove = new Button
+        {
+            Theme = Aero2ButtonTheme,
+            Content = new IconGlyph { Kind = IconKind.Dismiss, Size = 10 },
+            Width = 24, Height = 24,
+            Background = Brushes.Transparent,
+            Foreground = new SolidColorBrush(Color.FromRgb(255, 100, 100)),
+            BorderThickness = new Thickness(0),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            FontSize = 10,
+            Margin = new Thickness(6, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        ToolTip.SetTip(remove, removeTip);
+        AutomationProperties.SetName(remove, removeTip);
+        remove.Click += (_, _) => { _emoteRowsPanel?.Children.Remove(row.Frame); _emoteRows.Remove(row); };
+        Grid.SetColumn(remove, 3);
         top.Children.Add(remove);
         body.Children.Add(top);
+
+        // Stats line (WPF :198-205), hidden until a folder is set.
+        row.Stats.Foreground = Brush.Parse("#606080");
         row.Stats.FontSize = 11;
+        row.Stats.Margin = new Thickness(0, 5, 0, 0);
+        row.Stats.IsVisible = false;
+        body.Children.Add(row.Stats);
+
+        // Issue lines (WPF :208-215): red errors, orange warnings.
         row.Issues.FontSize = 11;
         row.Issues.TextWrapping = TextWrapping.Wrap;
-        body.Children.Add(row.Stats);
+        row.Issues.Margin = new Thickness(0, 4, 0, 0);
+        row.Issues.IsVisible = false;
         body.Children.Add(row.Issues);
+
         _emoteRows.Add(row);
         _emoteRowsPanel.Children.Add(row.Frame);
         if (!string.IsNullOrEmpty(folder)) SetEmoteFolder(row, folder);
     }
 
-    private void SetEmoteFolder(EmoteRow row, string folder)
+    // WPF Emotes.cs:265-380 ValidateEmoteRow.
+    private void SetEmoteFolder(EmoteRow row, string? folder)
     {
         row.Path = folder;
         var validation = EmoteSetValidation.Inspect(folder);
-        row.Valid = validation.IsValid;
-        row.Folder.Text = System.IO.Path.GetFileName(folder.TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar));
+        row.Valid = validation.IsValid && !string.IsNullOrEmpty(folder);
+        row.Folder.Text = string.IsNullOrEmpty(folder)
+            ? Loc.Get("mod_emote_empty")
+            : System.IO.Path.GetFileName(folder.TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar));
         ToolTip.SetTip(row.Folder, folder);
         row.Stats.Text = Loc.GetF("mod_emote_stats", validation.GifCount, FormatEmoteSize(validation.TotalBytes));
-        var issues = validation.Errors.Concat(validation.Warnings).Select(i => Loc.GetF(i.Key, i.Arg ?? "")).ToList();
-        if (!row.Valid) issues.Add(Loc.Get("mod_emote_invalid"));
-        row.Issues.Text = string.Join("\n", issues);
-        row.Issues.Foreground = Brush.Parse(row.Valid ? "#FFA500" : "#FF6464");
+        row.Stats.IsVisible = !string.IsNullOrEmpty(folder);
+
+        // WPF :354-379: one line per issue, "✗ " errors in red then "⚠ " warnings in orange (the marks are
+        // icons, 2026-10-10), and a SemiBold red closing line when the set has errors.
+        var red = new SolidColorBrush(Color.FromRgb(255, 100, 100));
+        var orange = new SolidColorBrush(Color.FromRgb(255, 165, 0));
+        var inlines = new InlineCollection();
+        void Line(IconKind kind, IconVariant variant, IBrush brush, string text)
+        {
+            if (inlines.Count > 0) inlines.Add(new LineBreak());
+            inlines.Add(new InlineUIContainer(new IconGlyph { Kind = kind, Variant = variant, Size = 11, Foreground = brush }) { BaselineAlignment = BaselineAlignment.Center });
+            inlines.Add(new Run(" " + text) { Foreground = brush });
+        }
+        foreach (var e in validation.Errors) Line(IconKind.Dismiss, IconVariant.Regular, red, Loc.GetF(e.Key, e.Arg ?? ""));
+        foreach (var w in validation.Warnings) Line(IconKind.Warning, IconVariant.Filled, orange, Loc.GetF(w.Key, w.Arg ?? ""));
+        var any = inlines.Count > 0;
+        if (validation.Errors.Count > 0)
+        {
+            inlines.Add(new LineBreak());
+            inlines.Add(new Run(Loc.Get("mod_emote_invalid")) { Foreground = red, FontWeight = FontWeight.SemiBold });
+        }
+        row.Issues.Inlines = inlines;
+        row.Issues.IsVisible = any;
     }
 
-    // WPF ModCreatorWindow.Emotes.cs:471-477.
-    private static string FormatEmoteSize(long bytes)
-    {
-        if (bytes >= 1024L * 1024 * 1024) return $"{bytes / (1024.0 * 1024 * 1024):0.##} GB";
-        if (bytes >= 1024L * 1024) return $"{bytes / (1024.0 * 1024):0.#} MB";
-        if (bytes >= 1024L) return $"{bytes / 1024.0:0.#} KB";
-        return $"{bytes} B";
-    }
+    // WPF ModCreatorWindow.Emotes.cs:471-477 (one copy, in Core).
+    private static string FormatEmoteSize(long bytes) => EmoteSetValidation.FormatSize(bytes);
 
     private bool WriteEmotesTo(string resourcesDir)
     {

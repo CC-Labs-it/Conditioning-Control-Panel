@@ -32,6 +32,9 @@ internal sealed class BrainDrainCapturePump
     /// frame is 1/downscale of the monitor) and the melt flag ("braindrain_melt").</summary>
     internal int Downscale { get; }
     internal bool Melt { get; }
+    /// <summary>The short edge the melt's noise cells are sized off: the run's FIRST monitor's capture, shared by
+    /// every monitor's pump as WPF's one pump shares it (BrainDrainCapturePump.cs:659). 0 = this pump's own frame.</summary>
+    internal int NoiseShortEdge { get; }
     // 200: the overlay pulse's doubled strength (WPF BrainDrainLayer melt clamp, the legacy ceiling).
     // WPF BrainDrainLayer.SetIntensity / Pulse: sigma and melt amplitude both follow the intensity.
     internal void SetBlur(int strength) => SetBlur(strength, strength);
@@ -45,8 +48,8 @@ internal sealed class BrainDrainCapturePump
         _meltAmplitude = BrainDrainLook.MeltAmplitude(Math.Clamp(meltStrength, 1, 200), Downscale);
     }
 
-    internal BrainDrainCapturePump(PixelRect bounds, TimeSpan interval, int downscale = 4, bool melt = false)
-        : this(null, interval, downscale, melt)
+    internal BrainDrainCapturePump(PixelRect bounds, TimeSpan interval, int downscale = 4, bool melt = false, int noiseShortEdge = 0)
+        : this(null, interval, downscale, melt, noiseShortEdge)
     {
         _capture = () => CaptureDesktop(bounds, Downscale);
         Start();
@@ -54,12 +57,13 @@ internal sealed class BrainDrainCapturePump
 
     /// <summary>Any frame source: <paramref name="capture"/> hands over the RAW shrunk desktop (opaque BGRA,
     /// 1/downscale of the monitor); the pump blurs and melts it on this thread before publishing.</summary>
-    internal BrainDrainCapturePump(Func<Frame?>? capture, TimeSpan interval, int downscale = 4, bool melt = false)
+    internal BrainDrainCapturePump(Func<Frame?>? capture, TimeSpan interval, int downscale = 4, bool melt = false, int noiseShortEdge = 0)
     {
         _capture = capture ?? (() => null);
         _interval = interval > TimeSpan.Zero ? interval : TimeSpan.FromSeconds(1.0 / 30);
         Downscale = Math.Max(1, downscale);
         Melt = melt;
+        NoiseShortEdge = Math.Max(0, noiseShortEdge);
         if (capture != null) Start();
     }
     private bool _started;
@@ -114,7 +118,7 @@ internal sealed class BrainDrainCapturePump
                 frame = _capture();
                 if (frame != null)
                     fx.Apply(frame.Pixels, frame.Width, frame.Height, _sigma, Melt, _meltAmplitude,
-                             (float)phase.Elapsed.TotalSeconds, Downscale);
+                             (float)phase.Elapsed.TotalSeconds, Downscale, NoiseShortEdge);
             }
             catch (Exception ex) { Serilog.Log.Debug(ex, "Brain Drain capture failed"); }
             if (frame != null)

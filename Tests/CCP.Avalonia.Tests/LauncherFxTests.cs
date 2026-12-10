@@ -223,6 +223,21 @@ public sealed class LauncherFxTests
         Assert.False(w.FindControl<Popup>("TierBadgePopup")!.IsOpen);
     });
 
+    // WPF TierBadge.cs:36-63: the wobble runs on its own 8 s timer, which the deactivation park (Fx.cs:200-219) never
+    // stops; only ambient motion and the badge being on screen gate it. So a launcher behind another app still wobbles.
+    [Fact]
+    public void Badge_KeepsWobblingWhileTheLauncherIsNotFocused() => Run(MotionLevel.Full, (_, w, _) =>
+    {
+        var badge = w.FindControl<Image>("TierBadge")!;
+        badge.Source = w.FindControl<Panel>("PanelArtPlate")!.Children.OfType<Image>().First().Source;
+        badge.IsVisible = true;
+        w.UpdateLayout();
+        w.OnFxActivated(false);
+        bool wobbled = false;
+        for (int i = 0; i < 450; i++) { w.StepFx(0.02); wobbled |= ((RotateTransform)badge.RenderTransform!).Angle != 0; }
+        Assert.True(wobbled);
+    });
+
     [Fact]
     public void RunningDot_BreathesOnlyWithAmbientMotion_AndIdleDims() => Run(MotionLevel.Full, (shell, w, _) =>
     {
@@ -473,6 +488,29 @@ public sealed class LauncherFxTests
         CoreSettings.Current.MotionLevel = MotionLevel.Off;
         w.StepFx(0.01);
         Assert.Equal("90", w.FindControl<TextBlock>("StatLevel")!.Text);
+    });
+
+    // WPF MotionFx.Odometer / BarFill (MotionFx.cs:237, 283): the stat numbers, the XP bar and the wallet chip snap while
+    // the show is on screen (PanelQuiet: engine, session or Lockdown), whatever the motion level.
+    [Fact]
+    public void Stats_AndWalletChip_SnapWhileTheShowIsOnScreen() => Run(MotionLevel.Full, (_, w, _) =>
+    {
+        void ShowRunning(bool on) => ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SetShowRunning(on);
+        Step(w, 2);
+        try
+        {
+            ShowRunning(true);
+            Assert.True(ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.PanelQuiet);
+            CoreSettings.Current.PlayerLevel = 80;
+            CoreSettings.Current.SkillPoints = 2000;
+            CoreSettings.Current.PlayerXP = 100;
+            w.RefreshStats();
+            w.RefreshAccount();
+            Assert.Equal("80", w.FindControl<TextBlock>("StatLevel")!.Text);
+            Assert.Equal(2000.ToString("N0"), w.FindControl<TextBlock>("StatSparkles")!.Text);
+            Assert.Equal(2000.ToString("N0"), w.FindControl<TextBlock>("SpReadout")!.Text);
+        }
+        finally { ShowRunning(false); }
     });
 
     [Fact]
@@ -735,6 +773,30 @@ public sealed class LauncherFxTests
         w.OnFxActivated(true);
         Step(w, 14.1);
         Assert.InRange(scale.ScaleX, 1, 1.001);
+    });
+
+    // WPF Backdrop.cs:110-123, 283-321: tiles alternate a home direction (out to 1.07 or in to 1); a park (deactivation)
+    // pauses the drift, and the resume heads for the tile's OWN target again, not the way it was going when it stopped.
+    // Both tiles start by growing (an "in" tile already sits at 1), so a resume half way up splits them.
+    [Fact]
+    public void ArtDrift_ResumeHeadsForTheTilesOwnTarget() => Run(MotionLevel.Full, (_, w, _) =>
+    {
+        var images = new[] { new Image(), new Image() };
+        foreach (var image in images)
+        {
+            ((Panel)Tile(w).Child!).Children.Add(image);
+            w.DecorateArt(image);
+        }
+        var scales = images.Select(i => (ScaleTransform)i.RenderTransform!).ToArray();
+        w.OnFxActivated(true);
+        Step(w, 7);
+        var mid = scales.Select(sc => sc.ScaleX).ToArray();
+        Assert.All(mid, m => Assert.InRange(m, 1.02, 1.05));
+        w.OnFxActivated(false);
+        w.OnFxActivated(true);
+        Step(w, 1);
+        Assert.Equal(1, Enumerable.Range(0, 2).Count(i => scales[i].ScaleX > mid[i]));
+        Assert.Equal(1, Enumerable.Range(0, 2).Count(i => scales[i].ScaleX < mid[i]));
     });
 
     [Fact]

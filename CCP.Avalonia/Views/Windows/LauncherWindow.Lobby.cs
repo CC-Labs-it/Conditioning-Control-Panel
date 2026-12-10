@@ -36,7 +36,7 @@ public partial class LauncherWindow
     internal Func<LobbyRow, Window?> OpenLobbyGame = row => row.Game switch
     {
         LobbyGame.Chess => GameWindow.OpenChessLobby("join", row.Key),
-        LobbyGame.Goon => GameWindow.LaunchGoon(duckMainWindow: false, joinCode: row.Key),
+        LobbyGame.Goon => GameWindow.LaunchGoon(duckMainWindow: true, joinCode: row.Key),   // WPF Lobby.cs:262
         _ => GameWindow.LaunchFriendRace(row.Key),
     };
     // One claim path: the Subjects page client (honest user agent, merged-account recovery). The url holds the PIN.
@@ -84,7 +84,9 @@ public partial class LauncherWindow
     private bool _openTablesHooked;
     private Border? _openTablesBadge;
 
-    /// <summary>WPF LauncherWindow.OpenTables.cs:32-56: the badge for a playable Goon tile, null for every other tile.</summary>
+    /// <summary>WPF LauncherWindow.OpenTables.cs:32-56: the badge for a playable Goon tile, null for every other tile. It is
+    /// built visible as WPF's is, so a count already known when the tiles are built arrives with its tile; only a badge
+    /// that appears later staggers in on its own (OpenTables.cs:95-100).</summary>
     private Border? OpenTablesBadgeFor(string id, bool show)
     {
         if (id != "goon") return null;
@@ -94,7 +96,7 @@ public partial class LauncherWindow
             Background = new SolidColorBrush(Color.FromRgb(0xFF, 0x5F, 0xA2)), CornerRadius = new CornerRadius(10),
             Padding = new Thickness(9, 2, 9, 3), Margin = new Thickness(10, 10, 0, 0),
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-            IsHitTestVisible = false, IsVisible = false, Tag = "launcher-open-tables", RenderTransform = new TranslateTransform(),
+            IsHitTestVisible = false, Tag = "launcher-open-tables", RenderTransform = new TranslateTransform(),
             Child = new TextBlock { FontSize = 12, FontWeight = FontWeight.Bold, FontFamily = new FontFamily("Fredoka, Segoe UI"),
                 Foreground = new SolidColorBrush(Color.FromRgb(0x2A, 0x06, 0x18)) },
         };
@@ -338,11 +340,19 @@ public partial class LauncherWindow
             OpenPanel(p => p.PresentLeashGateFromLauncher());
             return;
         }
-        if (row.Game == LobbyGame.Chess) HandoffGame(OpenLobbyGame(row), row.Game.ToString());
-        else if (row.Game == LobbyGame.Goon && GoonJoinCode.Normalize(row.Key) != null) HandoffGame(OpenLobbyGame(row), row.Game.ToString());
+        if (row.Game == LobbyGame.Chess) HandoffLobbyGame(OpenLobbyGame(row), "piecebypiece");
+        else if (row.Game == LobbyGame.Goon && GoonJoinCode.Normalize(row.Key) != null) HandoffLobbyGame(OpenLobbyGame(row), "goon");
         else if (row.Game == LobbyGame.Race && RaceJoinLink.IsRoomId(row.Key)) _ = OpenLobbyGame(row);
         else if (row.Game == LobbyGame.Remote) _ = ClaimRemoteLobby(row.Key!);
     }
+    /// <summary>WPF JoinFromDrop (Lobby.cs:259-266) ends in LauncherHost.LaunchGame for chess and Goon: the launcher hides
+    /// behind the game and the game becomes what Continue offers next (LauncherHost.cs:380-381, NoteLaunched).</summary>
+    private void HandoffLobbyGame(Window? game, string launcherId)
+    {
+        HandoffGame(game, launcherId);
+        if (game != null && ConditioningControlPanel.Services.Launcher.LauncherCards.FindAny(launcherId) is { } card) NoteLaunched(card);
+    }
+
     /// <summary>WPF MainWindow.ClaimRemoteSubjectAsync (MainWindow.RemoteControl.cs:499). Lockdown starting
     /// mid-claim cancels it, and a url that still comes back is not opened through the veil.</summary>
     private async System.Threading.Tasks.Task ClaimRemoteLobby(string key)
@@ -351,7 +361,8 @@ public partial class LauncherWindow
         string? url = null;
         try { url = await ClaimLobbySubject(key, token); }
         catch (OperationCanceledException) { }
-        if (!string.IsNullOrEmpty(url) && !token.IsCancellationRequested && !MainShellWindow.LockdownActive) OpenLobbyUrl(url);
+        if (string.IsNullOrEmpty(url)) return;   // WPF :501: no claim, no lobby refresh (a 409 re-fetches its own list only)
+        if (!token.IsCancellationRequested && !MainShellWindow.LockdownActive) OpenLobbyUrl(url);
         _ = _lobby?.RefreshAsync();
     }
     internal static void CancelLobbyClaimForPanic()

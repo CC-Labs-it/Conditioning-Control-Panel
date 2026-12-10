@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Fyp.Online;
@@ -965,4 +966,28 @@ public sealed class BubbleCountSchedulerTests
         finally { b.Stop(); b.ForceCleanup(); }
     });
 
+    // WPF BubbleCountService.RefillVideoLists (BubbleCountService.cs:877): six kinds only, though the mandatory video
+    // deals .m4v, .ts and the rest too.
+    [Fact]
+    public void The_local_library_deals_only_wpfs_six_video_kinds()
+    {
+        var dir = System.IO.Directory.CreateTempSubdirectory("ccp-bc-lib-");
+        var old = CorePaths.EffectiveAssetsProvider;
+        try
+        {
+            var videos = System.IO.Directory.CreateDirectory(System.IO.Path.Combine(dir.FullName, "videos")).FullName;
+            foreach (var n in new[] { "a.mp4", "b.WEBM", "c.avi", "d.mkv", "e.mov", "f.wmv", "g.m4v", "h.ts", "i.flv", "j.mpg" })
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(videos, n), new byte[] { 0 });
+            CorePaths.EffectiveAssetsProvider = () => dir.FullName;
+            Assert.Equal(10, MandatoryVideoScheduler.LocalLibrary().Count);
+            var dealt = BubbleCountScheduler.LocalLibrary();
+            Assert.Equal(new[] { "a.mp4", "b.WEBM", "c.avi", "d.mkv", "e.mov", "f.wmv" },
+                dealt.Select(System.IO.Path.GetFileName).OrderBy(x => x, StringComparer.Ordinal));
+        }
+        finally
+        {
+            CorePaths.EffectiveAssetsProvider = old;
+            dir.Delete(true);
+        }
+    }
 }

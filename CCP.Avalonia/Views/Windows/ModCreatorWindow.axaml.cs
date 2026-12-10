@@ -96,6 +96,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private TextBox? _txtCompanionName, _txtUserTerm, _txtModeDisplayName, _txtTalkToLabel, _txtTakeoverLabel;
         private TextBox? _txtFreeze, _txtReset, _txtCumCollapse, _txtAutonomyOn;
         private TextBox? _txtAttentionFail, _txtAttentionMercy, _txtBubbleRetry;
+        // WPF ModCreatorWindow.xaml.cs:46-56: the eight Messages fields the 6.9.x releases added. The save
+        // rebuilds the manifest from the form, so a field the form does not carry would be stripped from
+        // any mod it re-saves.
+        private TextBox? _txtAttentionTroll, _txtGazeCorrect, _txtQuizTrickQuestion, _txtQuizTrickAnswer,
+            _txtQuizPraise, _txtQuizObedienceQuestion, _txtQuizPraiseHeardQuestion, _txtMarqueeBanner;
+        /// <summary>
+        /// The Messages block of the manifest last loaded into the form, kept so a save starts from it
+        /// rather than from a blank object: a field added to ModMessages after this form was last touched
+        /// rides through a round-trip instead of being dropped (WPF ModCreatorWindow.xaml.cs:51-56).
+        /// </summary>
+        private ModMessages? _loadedMessages;
         private StackPanel? _replacementsPanel;
 
         // Avatar set toggles and custom sets
@@ -416,6 +427,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 var btn = new Button
                 {
+                    Theme = Aero2ButtonTheme,
                     Content = key switch { "uiart" => Loc.Get("mod_art_title"), "eventaudio" => Loc.Get("mod_event_title"), "mantras" => Loc.Get("pl6_mantra_title"), "emotes" => Loc.Get("mod_emote_title"), _ => label },
                     Tag = key,
                     HorizontalContentAlignment = HorizontalAlignment.Left,
@@ -499,7 +511,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // Barks, Mantras, Event Audio, Portraits and Emotes are wired below. In the WPF head these three aggregate hooks let export write each
         // panel's side files into the .ccpmod resources tree, let load repopulate the panels from
         // an extracted tree, and let reset clear them.
-        private async Task WriteSideFilesTo(string resourcesDir) { var badBarkConditions = WriteBarksTo(resourcesDir); if (badBarkConditions.Count > 0) await MessageDialog.ShowAsync(this, Loc.Get("mod_barks_conditions_title"), Loc.GetF("mod_barks_conditions_invalid", string.Join(", ", badBarkConditions)), MessageIcon.Warning); WriteEventAudioTo(resourcesDir); WriteEmotesTo(resourcesDir); WritePortraitsTo(resourcesDir); var skipped = WriteMantrasTo(resourcesDir); if (skipped.Count > 0) await MessageDialog.ShowAsync(this, Loc.Get("mod_mantra_skipped_title"), string.Join("\n", skipped), MessageIcon.Warning); }
+        private async Task WriteSideFilesTo(string resourcesDir) { var badBarkConditions = WriteBarksTo(resourcesDir); if (badBarkConditions.Count > 0) await MessageDialog.ShowAsync(this, Loc.Get("mod_barks_conditions_title"), Loc.GetF("mod_barks_conditions_invalid", string.Join("\n  ", badBarkConditions)), MessageIcon.Warning); WriteEventAudioTo(resourcesDir); WriteEmotesTo(resourcesDir); WritePortraitsTo(resourcesDir); var skipped = WriteMantrasTo(resourcesDir); if (skipped.Count > 0) await MessageDialog.ShowAsync(this, Loc.Get("mod_mantra_skipped_title"), MantraSkippedMessage(skipped), MessageIcon.Warning); }
         /// <summary>Dialog-free synchronous side-file copy for draft saves and restore snapshots. Returns false if an emote copy failed.</summary>
         private bool WriteSideFilesForDraft(string resourcesDir) { WriteBarksTo(resourcesDir); WriteMantrasTo(resourcesDir); WriteEventAudioTo(resourcesDir); WritePortraitsTo(resourcesDir); return WriteEmotesTo(resourcesDir); }
         private void LoadSideFilesFrom(string resourcesDir) { LoadBarksFrom(resourcesDir); _ = LoadMantrasFrom(resourcesDir); LoadEventAudioFrom(resourcesDir); LoadEmotesFrom(resourcesDir); LoadPortraitsFrom(resourcesDir); }
@@ -592,6 +604,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         private ControlTheme DarkTextBoxTheme => (ControlTheme)this.FindResource("DarkTextBox")!;
+
+        /// <summary>
+        /// A code-built WPF button with no Style keeps the stock Aero2 template, whose hover paints
+        /// #BEE6FD / #3C7FB1 over whatever Background the code set (sidebar, "+ Add", Browse, the row
+        /// play / clear / remove buttons). Styles.xaml Aero2Button is that template; a button WPF
+        /// gives a Style (SecondaryButton, ActionButton) takes that theme instead.
+        /// </summary>
+        private ControlTheme Aero2ButtonTheme => (ControlTheme)this.FindResource("Aero2Button")!;
 
         /// <summary>
         /// The WPF version faked a watermark with Tag + GotFocus/LostFocus + a dimmed Foreground,
@@ -942,6 +962,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Add Custom Set button
             var addBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = "+ Add Custom Avatar Set",
                 Background = new SolidColorBrush(Color.Parse("#2A2A4A")),
                 Foreground = BrushFromHex(AccentColorHex),
@@ -1007,6 +1028,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var capturedContainer = container;
             var removeBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = new IconLabel { Kind = IconKind.Dismiss, Text = Loc.Get("mod_barks_remove"), Spacing = 4 },
                 Background = Brushes.Transparent,
                 Foreground = new SolidColorBrush(Color.FromRgb(255, 100, 100)),
@@ -1101,6 +1123,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             var addVoiceBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = "+ Add Voice Lines",
                 Background = new SolidColorBrush(Color.Parse("#2A2A4A")),
                 Foreground = BrushFromHex(AccentColorHex),
@@ -1113,7 +1136,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             };
             addVoiceBtn.Click += async (_, _) =>
             {
-                var files = await PickFilesAsync("Select voice line audio files", AudioPatterns, multiple: true);
+                var files = await PickFilesAsync("Select voice line audio files", AudioPatterns, multiple: true, "Audio Files", allFiles: true);
                 foreach (var file in files)
                     AddVoiceLineRow(file);
                 if (files.Count > 0) UpdateStatusBar();
@@ -1167,6 +1190,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Play button
             var playBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = new IconGlyph { Kind = IconKind.Play, Variant = IconVariant.Filled, Size = 12 },
                 [AutomationProperties.NameProperty] = Loc.Get("mod_event_preview"),
                 Width = 28,
@@ -1187,6 +1211,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Browse button
             var browseBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = Loc.Get("btn_browse"),
                 Background = new SolidColorBrush(Color.FromRgb(50, 50, 80)),
                 Foreground = Brushes.White,
@@ -1198,7 +1223,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             };
             browseBtn.Click += async (_, _) =>
             {
-                var files = await PickFilesAsync($"Select audio for {displayName}", AudioPatterns, multiple: false);
+                var files = await PickFilesAsync($"Select audio for {displayName}", AudioPatterns, multiple: false, "Audio Files", allFiles: true);
                 if (files.Count > 0)
                     SetAudioSlot(resourceKey, files[0]);
             };
@@ -1208,6 +1233,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Clear button
             var clearBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = new IconGlyph { Kind = IconKind.Dismiss, Size = 10 },
                 [AutomationProperties.NameProperty] = "Clear",
                 Width = 24,
@@ -1285,7 +1311,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Play button
             var playBtn = new Button
             {
-                Content = new IconGlyph { Kind = IconKind.Play, Variant = IconVariant.Filled, Size = 12 },
+                Theme = Aero2ButtonTheme,
+                Content = new IconGlyph { Kind = IconKind.Play, Variant = IconVariant.Filled, Size = 10 },
                 [AutomationProperties.NameProperty] = "Play preview",
                 Width = 24,
                 Height = 24,
@@ -1323,6 +1350,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Remove button
             var removeBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = new IconGlyph { Kind = IconKind.Dismiss, Size = 9 },
                 [AutomationProperties.NameProperty] = "Remove",
                 Width = 20,
@@ -1371,7 +1399,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var generation = _previewGeneration;
             _activePlayButton = playBtn;
             PreviewOwners.Add(this);
-            playBtn.Content = new IconGlyph { Kind = IconKind.Stop, Size = 11 };
+            // WPF swaps the text to the stop glyph at the button's own FontSize (12 on a slot, 10 on a voice line).
+            playBtn.Content = new IconGlyph { Kind = IconKind.Stop, Size = playBtn.FontSize };
             playBtn.Foreground = new SolidColorBrush(Color.FromRgb(255, 100, 100));
             _stopPreview = CoreAudio.PlayStoppable(path, 1f, "modcreator-preview", onFinished: () =>
                 global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
@@ -1388,7 +1417,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _stopPreview = null;
             if (_activePlayButton is { } button)
             {
-                button.Content = new IconGlyph { Kind = IconKind.Play, Variant = IconVariant.Filled, Size = 12 };
+                button.Content = new IconGlyph { Kind = IconKind.Play, Variant = IconVariant.Filled, Size = button.FontSize };
                 button.Foreground = new SolidColorBrush(Color.FromRgb(100, 200, 100));
                 _activePlayButton = null;
             }
@@ -1483,6 +1512,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             var addLinkBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = "+ Add Video Link",
                 Background = new SolidColorBrush(Color.Parse("#2A2A4A")),
                 Foreground = BrushFromHex(AccentColorHex),
@@ -1509,20 +1539,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var nameBox = CreateDarkTextBox();
             nameBox.Text = name;
             nameBox.Tag = "VideoName";
-            nameBox.HorizontalAlignment = HorizontalAlignment.Stretch;
             Grid.SetColumn(nameBox, 0);
             row.Children.Add(nameBox);
 
             var urlBox = CreateDarkTextBox();
             urlBox.Text = url;
             urlBox.Tag = "VideoUrl";
-            urlBox.HorizontalAlignment = HorizontalAlignment.Stretch;
             urlBox.Foreground = new SolidColorBrush(Color.FromRgb(100, 200, 255));
             Grid.SetColumn(urlBox, 2);
             row.Children.Add(urlBox);
 
             var removeBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = new IconGlyph { Kind = IconKind.Dismiss, Size = 10 },
                 [AutomationProperties.NameProperty] = "Remove",
                 Width = 24,
@@ -1603,6 +1632,47 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _txtBubbleRetry = CreateDarkTextBox(multiline: true, height: 50);
             _txtBubbleRetry.Width = 400;
             stack.Children.Add(_txtBubbleRetry);
+
+            // WPF ModCreatorWindow.xaml.cs:1530-1568.
+            stack.Children.Add(CreateFieldLabel("Attention Check Troll (passed, but watch it again)"));
+            _txtAttentionTroll = CreateDarkTextBox(multiline: true, height: 50);
+            _txtAttentionTroll.Width = 400;
+            stack.Children.Add(_txtAttentionTroll);
+
+            stack.Children.Add(CreateFieldLabel("Gaze Correct (praise card after a correct gaze round)"));
+            _txtGazeCorrect = CreateDarkTextBox();
+            _txtGazeCorrect.Width = 400;
+            stack.Children.Add(_txtGazeCorrect);
+
+            stack.Children.Add(CreateFieldLabel("Quiz Praise (a sentence, e.g. \"Good girl.\")"));
+            _txtQuizPraise = CreateDarkTextBox();
+            _txtQuizPraise.Width = 400;
+            stack.Children.Add(_txtQuizPraise);
+
+            stack.Children.Add(CreateFieldLabel("Quiz Obedience Question (needs Quiz Praise)"));
+            _txtQuizObedienceQuestion = CreateDarkTextBox();
+            _txtQuizObedienceQuestion.Width = 400;
+            stack.Children.Add(_txtQuizObedienceQuestion);
+
+            stack.Children.Add(CreateFieldLabel("Quiz Praise-Heard Question (needs Quiz Praise)"));
+            _txtQuizPraiseHeardQuestion = CreateDarkTextBox();
+            _txtQuizPraiseHeardQuestion.Width = 400;
+            stack.Children.Add(_txtQuizPraiseHeardQuestion);
+
+            stack.Children.Add(CreateFieldLabel("Quiz Trick Question (only used with its answer)"));
+            _txtQuizTrickQuestion = CreateDarkTextBox();
+            _txtQuizTrickQuestion.Width = 400;
+            stack.Children.Add(_txtQuizTrickQuestion);
+
+            stack.Children.Add(CreateFieldLabel("Quiz Trick Answer (shown on all four buttons)"));
+            _txtQuizTrickAnswer = CreateDarkTextBox();
+            _txtQuizTrickAnswer.Width = 400;
+            stack.Children.Add(_txtQuizTrickAnswer);
+
+            stack.Children.Add(CreateFieldLabel("Marquee Banner (default scrolling banner for this mod)"));
+            _txtMarqueeBanner = CreateDarkTextBox();
+            _txtMarqueeBanner.Width = 400;
+            stack.Children.Add(_txtMarqueeBanner);
         }
 
         // ─── Phrases Section ────────────────────────────────────
@@ -1698,6 +1768,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             var delBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = new IconGlyph { Kind = IconKind.Dismiss, Size = 12 },
                 [AutomationProperties.NameProperty] = "Remove",
                 Foreground = new SolidColorBrush(Color.Parse("#FF6B6B")),
@@ -1823,6 +1894,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             var delBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = new IconGlyph { Kind = IconKind.Dismiss, Size = 12 },
                 [AutomationProperties.NameProperty] = "Remove",
                 Foreground = new SolidColorBrush(Color.Parse("#FF6B6B")),
@@ -1866,9 +1938,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             // Hint image (dimmed default). WPF called ModResourceResolver.ResolveImage, which
             // cannot move to Core - it decodes to a WPF ImageSource. Helpers.ModArt.TryLoad is
-            // this head's split of it: CoreModArt.OverridePath, then our own avares:// copy. Null
-            // is normal here - the head ships only a slice of achievements/ and skills/, so most
-            // badge slots legitimately have no hint.
+            // this head's split of it: CoreModArt.OverridePath, the nav twin, then the loose Resources/ copy
+            // (ShippedAsset). Every slot key ships on both heads except intake/pass_card.png, which neither
+            // ships, so that one slot shows no hint on either (ModCreatorPart1LookTests pins it).
             var hintImage = new Image
             {
                 Opacity = 0.2,
@@ -1903,6 +1975,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Clear button
             var clearBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = new IconGlyph { Kind = IconKind.Dismiss, Size = 12 },
                 [AutomationProperties.NameProperty] = "Clear",
                 Foreground = new SolidColorBrush(Color.Parse("#FF6B6B")),
@@ -2033,13 +2106,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch { /* invalid image file */ }
         }
 
-        // WPF ModCreatorWindow.xaml.cs:1977-2007: reject mismatches, then confirm over 4 MB.
+        // WPF ModCreatorWindow.xaml.cs:2005-2031: reject mismatches with Core's text (the no-extension case
+        // included), then confirm over 4 MB.
         private async Task<bool> PassesImageSlotChecks(string key, string filePath)
         {
-            if (ModImageSlotRules.DescribeExtensionMismatch(key, filePath) != null)
+            var mismatch = ModImageSlotRules.DescribeExtensionMismatch(key, filePath);
+            if (mismatch != null)
             {
-                await MessageDialog.ShowAsync(this, Loc.Get("mod_art_wrong_title"),
-                    Loc.GetF("mod_art_wrong", Path.GetFileName(filePath), Path.GetExtension(key)), MessageIcon.Warning);
+                await MessageDialog.ShowAsync(this, Loc.Get("mod_art_wrong_title"), mismatch, MessageIcon.Warning);
                 return false;
             }
             long size;
@@ -2083,8 +2157,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var patterns = string.IsNullOrEmpty(ext)
                 ? new[] { "*.png", "*.jpg", "*.jpeg", "*.gif", "*.bmp", "*.webp" }
                 : new[] { "*" + ext };
+            // WPF :2070-2072: "PNG Files|*.png|All Files|*.*", or "Image Files|...|All Files|*.*".
+            var filterName = string.IsNullOrEmpty(ext) ? "Image Files" : $"{ext.TrimStart('.').ToUpperInvariant()} Files";
 
-            var files = await PickFilesAsync($"Select image for {Path.GetFileName(key)}", patterns, multiple: false);
+            var files = await PickFilesAsync($"Select image for {Path.GetFileName(key)}", patterns, multiple: false, filterName, allFiles: true);
             if (files.Count > 0)
                 await SetImageSlot(key, files[0]);
         }
@@ -2099,8 +2175,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>
         /// WPF's OpenFileDialog (Microsoft.Win32) has no place in a cross-platform head.
         /// StorageProvider is the Avalonia-native equivalent and needs no package.
+        /// <paramref name="filterName"/> is WPF's filter label ("Audio Files", "PNG Files"); without one the
+        /// filter is named after the title. <paramref name="allFiles"/> adds WPF's second "All Files|*.*" entry.
         /// </summary>
-        private async Task<IReadOnlyList<string>> PickFilesAsync(string title, string[] patterns, bool multiple)
+        private async Task<IReadOnlyList<string>> PickFilesAsync(string title, string[] patterns, bool multiple,
+            string? filterName = null, bool allFiles = false)
         {
             var top = GetTopLevel(this);
             if (top == null) return Array.Empty<string>();
@@ -2109,13 +2188,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 Title = title,
                 AllowMultiple = multiple,
-                FileTypeFilter = new[] { new FilePickerFileType(title) { Patterns = patterns } },
+                FileTypeFilter = PickerFilters(title, patterns, filterName, allFiles),
             });
 
             return picked.Select(f => f.TryGetLocalPath())
                          .Where(p => !string.IsNullOrEmpty(p))
                          .Select(p => p!)
                          .ToList();
+        }
+
+        internal static FilePickerFileType[] PickerFilters(string title, string[] patterns, string? filterName, bool allFiles)
+        {
+            var main = new FilePickerFileType(filterName ?? title) { Patterns = patterns };
+            // "*.*" is WPF's all-files pattern on Windows; a GTK or portal picker reads it as "has a dot", so "*" there.
+            return allFiles
+                ? new[] { main, new FilePickerFileType("All Files") { Patterns = new[] { OperatingSystem.IsWindows() ? "*.*" : "*" } } }
+                : new[] { main };
         }
 
         // ─── Color Picker ────────────────────────────────────────
@@ -2240,12 +2328,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 SetTextBoxValue(_txtAutonomyOn, manifest.Triggers.AutonomyOn);
             }
 
-            // Messages
+            // Messages (WPF ModCreatorWindow.xaml.cs:2213-2228)
+            _loadedMessages = manifest.Messages;
             if (manifest.Messages != null)
             {
                 SetTextBoxValue(_txtAttentionFail, manifest.Messages.AttentionCheckFail);
                 SetTextBoxValue(_txtAttentionMercy, manifest.Messages.AttentionCheckMercy);
                 SetTextBoxValue(_txtBubbleRetry, manifest.Messages.BubbleCountRetry);
+                SetTextBoxValue(_txtAttentionTroll, manifest.Messages.AttentionCheckTroll);
+                SetTextBoxValue(_txtGazeCorrect, manifest.Messages.GazeCorrect);
+                SetTextBoxValue(_txtQuizTrickQuestion, manifest.Messages.QuizTrickQuestion);
+                SetTextBoxValue(_txtQuizTrickAnswer, manifest.Messages.QuizTrickAnswer);
+                SetTextBoxValue(_txtQuizPraise, manifest.Messages.QuizPraise);
+                SetTextBoxValue(_txtQuizObedienceQuestion, manifest.Messages.QuizObedienceQuestion);
+                SetTextBoxValue(_txtQuizPraiseHeardQuestion, manifest.Messages.QuizPraiseHeardQuestion);
+                SetTextBoxValue(_txtMarqueeBanner, manifest.Messages.MarqueeBanner);
             }
 
             // Phrases
@@ -2317,6 +2414,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         // ─── Build Manifest From Form ────────────────────────────
+        // WPF ModCreatorWindow.xaml.cs:2302-2318.
+        private ModMessages? BuildMessagesFromForm()
+        {
+            static string? Val(string s) => string.IsNullOrEmpty(s) ? null : s;
+            var m = _loadedMessages ?? new ModMessages();
+            m.AttentionCheckFail = Val(GetTextBoxValue(_txtAttentionFail));
+            m.AttentionCheckMercy = Val(GetTextBoxValue(_txtAttentionMercy));
+            m.BubbleCountRetry = Val(GetTextBoxValue(_txtBubbleRetry));
+            m.AttentionCheckTroll = Val(GetTextBoxValue(_txtAttentionTroll));
+            m.GazeCorrect = Val(GetTextBoxValue(_txtGazeCorrect));
+            m.QuizTrickQuestion = Val(GetTextBoxValue(_txtQuizTrickQuestion));
+            m.QuizTrickAnswer = Val(GetTextBoxValue(_txtQuizTrickAnswer));
+            m.QuizPraise = Val(GetTextBoxValue(_txtQuizPraise));
+            m.QuizObedienceQuestion = Val(GetTextBoxValue(_txtQuizObedienceQuestion));
+            m.QuizPraiseHeardQuestion = Val(GetTextBoxValue(_txtQuizPraiseHeardQuestion));
+            m.MarqueeBanner = Val(GetTextBoxValue(_txtMarqueeBanner));
+            return ModMessages.HasAnyValue(m) ? m : null;
+        }
+
         internal ModManifest BuildManifestFromForm()
         {
             var name = GetTextBoxValue(_txtModName);
@@ -2427,19 +2543,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 };
             }
 
-            // Messages
-            var af = GetTextBoxValue(_txtAttentionFail);
-            var am = GetTextBoxValue(_txtAttentionMercy);
-            var br = GetTextBoxValue(_txtBubbleRetry);
-            if (!string.IsNullOrEmpty(af) || !string.IsNullOrEmpty(am) || !string.IsNullOrEmpty(br))
-            {
-                manifest.Messages = new ModMessages
-                {
-                    AttentionCheckFail = string.IsNullOrEmpty(af) ? null : af,
-                    AttentionCheckMercy = string.IsNullOrEmpty(am) ? null : am,
-                    BubbleCountRetry = string.IsNullOrEmpty(br) ? null : br,
-                };
-            }
+            // Messages. Built by mutating the block that was loaded (when there was one), so a
+            // field this form does not know about yet rides through a save untouched; every
+            // field it does know is written from the form, empty meaning "not set". The block is
+            // kept whenever any field is set (WPF ModCreatorWindow.xaml.cs:2430-2434).
+            manifest.Messages = BuildMessagesFromForm();
 
             // Phrases — include all categories that have content
             var phrases = new Dictionary<string, string[]>();
@@ -2530,7 +2638,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 SuggestedFileName = $"{manifest.Id}.ccpmod",
                 FileTypeChoices = new[]
                 {
-                    new FilePickerFileType("CCP Mod Files") { Patterns = new[] { "*.ccpmod" } },
+                    new FilePickerFileType("CCP Mod Files (*.ccpmod)") { Patterns = new[] { "*.ccpmod" } },   // WPF :2541
                 },
             });
             var savePath = target?.TryGetLocalPath();
@@ -2614,7 +2722,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 try { Directory.Delete(tempDir, recursive: true); } catch { }
 
                 await OnDraftExportedAsync();
-                _txtStatus.Text = BarkExportStatus(Loc.GetF("mod_exported_filename", Path.GetFileName(savePath)));
+                _txtStatus.Text = Loc.GetF("mod_exported_filename", Path.GetFileName(savePath));
                 if (showDialogs)
                     await MessageDialog.ShowAsync(this, Loc.Get("title_export_complete"),
                         Loc.GetF("msg_mod_exported_successfully", savePath), MessageIcon.Information);
@@ -2639,7 +2747,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // ─── Load ────────────────────────────────────────────────
         private async void BtnLoad_Click()
         {
-            var picked = await PickFilesAsync("Load Mod Package", new[] { "*.ccpmod" }, multiple: false);
+            var picked = await PickFilesAsync("Load Mod Package", new[] { "*.ccpmod" }, multiple: false, "CCP Mod Files (*.ccpmod)", allFiles: true);
             if (picked.Count == 0) return;
 
             try
@@ -2767,8 +2875,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _draftSideDir = null;
 
             // Messages, browser, custom avatar sets: a restored draft must not inherit these from the active mod.
-            foreach (var tb in new[] { _txtAttentionFail, _txtAttentionMercy, _txtBubbleRetry, _txtBrowserUrl, _txtBrowserSiteName })
+            // WPF ModCreatorWindow.xaml.cs:2763-2767: all eleven message fields, and the loaded block with them.
+            foreach (var tb in new[] { _txtAttentionFail, _txtAttentionMercy, _txtBubbleRetry, _txtAttentionTroll, _txtGazeCorrect,
+                _txtQuizTrickQuestion, _txtQuizTrickAnswer, _txtQuizPraise, _txtQuizObedienceQuestion,
+                _txtQuizPraiseHeardQuestion, _txtMarqueeBanner, _txtBrowserUrl, _txtBrowserSiteName })
                 SetTextBoxValue(tb, "");
+            _loadedMessages = null;
             if (_chkShowBambiCloud != null) _chkShowBambiCloud.IsChecked = true;
             _videoLinks.Clear();
             _videoLinksPanel?.Children.Clear();
