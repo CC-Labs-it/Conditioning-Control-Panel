@@ -29,8 +29,9 @@ internal static class Avatar3dLookSyncHead
         set { _built = true; _client = value; }
     }
 
-    /// <summary>An adopted look reaches an open dressing room (the room host sets it). Null = no room listens.</summary>
-    internal static Action? Adopted { get; set; }
+    /// <summary>An adopted look reaches an open dressing room (<see cref="Views.Games.DressingRoomHost.Refresh"/>, on the
+    /// UI thread; tests replace it). Null = no room listens.</summary>
+    internal static Action? Adopted { get; set; } = () => global::Avalonia.Threading.Dispatcher.UIThread.Post(Views.Games.DressingRoomHost.Refresh);
 
     /// <summary>Test cleanup: the next pull is a first pull again.</summary>
     internal static void ForgetPulled() => _pulledFor = null;

@@ -9,6 +9,7 @@
 // in { type:'init', gentle, look: <record> | null } on every open, { type:'reset' } after every close.
 import { carrier } from '../../shared/carrier.js';
 import { bootStage, TINTS, HAIR_PRESETS, EYE_PRESETS, START_OUTFIT } from './boot.js';
+import { createShop, refusalText } from './shop.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, ...kids) => {
@@ -32,6 +33,8 @@ const ICON = {
   giggle: svg('M12 3.5a8.5 8.5 0 1 0 .01 0M8 10.5c.8-1 1.7-1 2.5 0M13.5 10.5c.8-1 1.7-1 2.5 0M7.8 14c2.4 3.3 6 3.3 8.4 0z'),
   cheer: svg('M12 3.5l2.3 5.2 5.7.6-4.3 3.8 1.3 5.6-5-3-5 3 1.3-5.6L4 9.3l5.7-.6z'),
   tick: svg('M5 12.5l4.5 4.5L19 7.5', { w: 3.4 }),
+  lock: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 11V8.2a4.5 4.5 0 0 1 9 0V11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><rect x="4.5" y="10.5" width="15" height="11" rx="2.5" fill="currentColor"/></svg>',
+  wheel: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 1 10 10H12z" fill="#ff6fb1"/><path d="M22 12a10 10 0 0 1-10 10V12z" fill="#ffc93c"/><path d="M12 22A10 10 0 0 1 2 12h10z" fill="#4fe0a8"/><path d="M2 12A10 10 0 0 1 12 2v10z" fill="#5cc6ff"/></svg>',
   moves: '<svg viewBox="0 0 24 18" aria-hidden="true"><path d="M2 6c3-4 6 4 9 0s6 4 9 0M2 13c3-4 6 4 9 0s6 4 9 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
   hintTurn: '<svg viewBox="0 0 96 44" aria-hidden="true"><path d="M10 26c22-16 54-16 76 0M10 26l1-11M10 26l11 1M86 26l-1-11M86 26l-11 1" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
@@ -48,9 +51,12 @@ const log = (level, msg) => post({ type: 'log', level, msg: String(msg) });
 host?.addEventListener('message', (e) => {
   const m = e.data;
   if (!m || typeof m.type !== 'string') return;
-  if (m.type === 'init') { gentle = !!m.gentle; document.body.classList.toggle('gentle', gentle); wearSaved(m.look || null); opened(); }
+  if (m.type === 'init') { gentle = !!m.gentle; document.body.classList.toggle('gentle', gentle); wearSaved(m.look || null); opened(); shop.refresh(); }
   else if (m.type === 'reset') { putBack(); post({ type: 'ready', protocol: 1 }); }
 });
+// her shop: which pieces are sold, their prices, what the account owns (./shop.js, through the same host)
+const shop = createShop(host);
+shop.onChange(() => { if (st && look) { paintRack(0); paintDock(); } });
 
 // ============================================================ the catalogue, read from her files at load
 const SLOT = { top: 'top', bottom: 'bottom', dress: 'dress', full: 'full', legwear: 'legs', legs: 'legs', feet: 'shoes', shoes: 'shoes',
@@ -121,6 +127,9 @@ function buildCatalogue() {
   const own = (m.hair || [])[0];
   cat.set('h:own', { id: 'h:own', hid: null, kind: 'hair', label: own?.label || 'Updo', length: 'short' });
   for (const h of st.hairIndex.items || []) cat.set('h:' + h.id, { id: 'h:' + h.id, hid: h.id, kind: 'hair', label: h.label || h.id, length: h.length || '', moves: !!h.moves });
+  // our own names (./items.json) over the ones her files carry
+  for (const it of cat.values()) { const l = shop.label(it.id); if (l) it.label = l; }
+  for (const s of sets) { const l = s.id.startsWith('s:w:') ? shop.setLabel(s.id.slice(4)) : null; if (l) s.label = l; }
 }
 const items = (kind) => [...cat.values()].filter((i) => i.kind === kind);
 
@@ -139,6 +148,19 @@ let look = null, start = null;
 const keyOf = (l) => JSON.stringify([[...l.pieces].sort(), l.hair, l.hairColor, l.eye, l.tints, roundMap(l.body), roundMap(l.face), l.mood]);
 const roundMap = (m) => Object.fromEntries(Object.entries(m || {}).filter(([, v]) => Math.abs(v) > 0.004).map(([k, v]) => [k, +v.toFixed(2)]).sort());
 const dirty = () => !!look && keyOf(look) !== keyOf(start);
+// What she may keep (owner 2026-12-10): a sold piece or hairstyle the account does not own is only tried on. It comes
+// off when the room saves or closes. What she wore last with nothing only tried on is remembered, so a closed room puts
+// her back in that outfit (a dress tried on over a bought one gives the bought one back), with every colour and shape
+// change kept.
+const tried = (l = look) => [...l.pieces.filter((id) => !shop.mayKeep(id)), ...(shop.mayKeep(l.hair) ? [] : [l.hair])];
+let lastKept = null;           // { pieces, hair } of the last look with nothing only tried on
+function noteKept() { if (look && !tried().length) lastKept = { pieces: [...look.pieces], hair: look.hair }; }
+function kept(l) {
+  const k = clone(l);
+  if (k.pieces.some((id) => !shop.mayKeep(id))) k.pieces = (lastKept?.pieces || k.pieces).filter((id) => shop.mayKeep(id));
+  if (!shop.mayKeep(k.hair)) k.hair = lastKept && shop.mayKeep(lastKept.hair) ? lastKept.hair : 'h:own';
+  return k;
+}
 const worn = (id) => (cat.get(id)?.kind === 'hair' ? look.hair === id : cat.get(id)?.base ? !underReplaced(cat.get(id).slot) : look.pieces.includes(id));
 const underReplaced = (slot) => look.pieces.some((id) => { const s = cat.get(id).slot; return s === slot || s === 'uset'; });
 
@@ -425,16 +447,26 @@ function niche(id) {
   else n.append(el('span', 'wait'));
   return n;
 }
+// The price on a card: Sparkles, the star the counter uses, and Prime on the two Prime pieces.
+const fmt = (n) => Number(n || 0).toLocaleString('en-US');
+function priceTag(sp, prime = false) {
+  const t = el('span', 'tag' + (prime ? ' prime' : ''));
+  const img = el('img'); img.src = './star.png'; img.alt = '';
+  t.append(img, (prime ? 'Prime ' : '') + fmt(sp));
+  t.title = (prime ? 'For Prime members, ' : '') + fmt(sp) + ' Sparkles';
+  return t;
+}
 function card(it) {
-  const on = worn(it.id);
-  const b = el('button', 'it' + (on ? ' is-on' : '') + (state.fresh.has('pick:' + it.id) ? ' bounce' : ''));
+  const on = worn(it.id), lockd = shop.locked(it.id);
+  const b = el('button', 'it' + (on ? (lockd ? ' is-try' : ' is-on') : '') + (lockd ? ' locked' : '') + (state.fresh.has('pick:' + it.id) ? ' bounce' : ''));
   b.dataset.id = it.id;
   const n = niche(it.id);
   if (state.busy.has(it.id)) n.classList.add('busy');
-  if (on) n.append(html(el('span', 'pin' + (state.fresh.has('pick:' + it.id) ? ' kick' : '')), ICON.tick));
+  if (on) n.append(html(el('span', 'pin' + (lockd ? ' try' : '') + (state.fresh.has('pick:' + it.id) ? ' kick' : '')), ICON.tick));
+  else if (lockd) n.append(html(el('span', 'lk'), ICON.lock));
   if (it.moves) n.append(html(el('span', 'moves'), ICON.moves));
-  b.append(el('span', 'stand', n), el('span', 'meta', el('span', 'nm', it.label)));
-  b.title = it.label;
+  b.append(el('span', 'stand', n), el('span', 'meta', el('span', 'nm', it.label), lockd ? priceTag(shop.priceOf(it.id), shop.primeOnly(it.id)) : null));
+  b.title = lockd ? `${it.label}: try it on here, buy it to keep it` : it.label;
   b.addEventListener('click', () => pick(it.id, b));
   return b;
 }
@@ -455,10 +487,15 @@ function setCard(s) {
   const bare = s.pieces.every((id) => cat.get(id).base);
   const mine = s.pieces.filter((id) => !cat.get(id).base);
   const on = bare ? look.pieces.length === 0 : mine.every((id) => worn(id)) && look.pieces.length === mine.length;
-  const b = el('button', 'it ' + s.fam + (on ? ' is-on' : '') + (state.fresh.has('pick:' + s.id) ? ' bounce' : ''));
+  // a ready-made look costs the pieces of it the account does not own yet
+  const missing = mine.filter((id) => shop.locked(id));
+  const lockd = missing.length > 0;
+  const b = el('button', 'it ' + s.fam + (on ? (lockd ? ' is-try' : ' is-on') : '') + (lockd ? ' locked' : '') + (state.fresh.has('pick:' + s.id) ? ' bounce' : ''));
   const n = niche(s.id);
-  if (on) n.append(html(el('span', 'pin'), ICON.tick));
-  b.append(el('span', 'stand', n), el('span', 'meta', el('span', 'nm', s.label)));
+  if (on) n.append(html(el('span', 'pin' + (lockd ? ' try' : '')), ICON.tick));
+  else if (lockd) n.append(html(el('span', 'lk'), ICON.lock));
+  const tag = lockd ? priceTag(missing.reduce((a, id) => a + shop.priceOf(id), 0), missing.some((id) => shop.primeOnly(id))) : null;
+  b.append(el('span', 'stand', n), el('span', 'meta', el('span', 'nm', s.label), tag));
   b.addEventListener('click', () => {
     look.pieces = [];                 // a ready-made look replaces the whole outfit
     for (const id of s.pieces) putOn(id);
@@ -520,6 +557,27 @@ function rackClothes(rack) {
   if (!any) rack.append(el('p', 'note', 'Nothing of that kind on the rails yet.'));
 }
 
+// Any colour (owner 2026-12-10): the ready colours are free, the colour wheel beside them is for Prime members.
+function wheel(row, cur, presets, onPick) {
+  const custom = !!cur && !presets.some((p) => p.hex.toLowerCase() === String(cur).toLowerCase());
+  if (shop.prime) {
+    const lab = html(el('label', 'sw wheel'), ICON.wheel);
+    lab.title = 'Any colour';
+    lab.setAttribute('aria-pressed', String(custom));
+    if (custom) lab.style.background = cur;
+    const inp = el('input'); inp.type = 'color'; inp.value = custom ? cur : '#ff6fb1';
+    inp.addEventListener('change', () => onPick(inp.value.toLowerCase(), lab));
+    lab.append(inp);
+    return lab;
+  }
+  const b = html(el('button', 'sw wheel locked'), ICON.wheel);
+  b.append(html(el('span', 'lk'), ICON.lock));
+  b.title = 'Any colour is for Prime members';
+  b.addEventListener('click', () => { state.primeNote = row; nopeSoft(b); paintRack(0); });
+  return b;
+}
+const primeNote = (row) => (state.primeNote === row && !shop.prime ? el('p', 'note', 'The colour wheel is for Prime members. Every colour in this row is free.') : null);
+
 function rackHair(rack) {
   const sec0 = el('section', 'sec fam-gold');
   sec0.append(head('Colour', 'fam-gold'));
@@ -530,7 +588,9 @@ function rackHair(rack) {
     s.addEventListener('click', () => { look.hairColor = p.hex; afterChange('hair', null, s, 'hair'); });
     row.append(s);
   }
+  row.append(wheel('hair', look.hairColor, HAIR_PRESETS, (hex, node) => { look.hairColor = hex; afterChange('hair', null, node, 'hair'); }));
   sec0.append(row);
+  const pn = primeNote('hair'); if (pn) sec0.append(pn);
   rack.append(sec0);
 
   const sec = el('section', 'sec fam-pink');
@@ -606,7 +666,9 @@ function rackFace(rack) {
     return s;
   };
   row.append(mk(null, 'As made'), ...EYE_PRESETS.map((p) => mk(p.hex, p.label)));
+  row.append(wheel('eyes', look.eye, EYE_PRESETS, (hex, node) => { look.eye = hex; afterChange('eyes', 'face', node, 'hair'); }));
   sec0.append(row);
+  const pn = primeNote('eyes'); if (pn) sec0.append(pn);
   rack.append(sec0);
 
   const moods = (() => { try { const l = st.life?.list(); return (l?.emotions || []).map((e) => { const id = typeof e === 'string' ? e : e.id ?? e.name; const t = String(id).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase(); return { id, label: t.charAt(0).toUpperCase() + t.slice(1) }; }); } catch { return []; } })();
@@ -672,7 +734,60 @@ function paintRack(dir = 0) {
 }
 
 // ----- under her: put it back (to the look she started in) and surprise me
-function paintDock() { $('undo').hidden = !dirty(); saveSoon(); }
+function paintDock() { $('undo').hidden = !dirty(); noteKept(); paintBuy(); saveSoon(); }
+
+// ----- the buy bar: what she is only trying on, and the button that keeps it (two presses: the price, then Buy)
+let confirming = false, buying = false, buyNote = null;
+function paintBuy() {
+  const bar = $('buybar');
+  const ids = st && look ? tried().filter((id) => shop.locked(id)) : [];
+  if (!ids.length) { bar.hidden = true; confirming = false; buyNote = null; return; }
+  bar.hidden = false;
+  bar.replaceChildren();
+  const name = (id) => cat.get(id)?.label || id;
+  const can = ids.filter((id) => shop.canBuy(id));
+  const total = can.reduce((a, id) => a + shop.priceOf(id), 0);
+  const primeOnly = ids.filter((id) => shop.primeOnly(id) && !shop.prime);
+  bar.append(el('b', null, confirming
+    ? `Spend ${fmt(total)} Sparkles on ${can.map(name).join(', ')}?`
+    : `Trying on, not kept: ${ids.map(name).join(', ')}`));
+  if (!shop.signedIn) bar.append(el('span', 'why', 'Sign in to buy her clothes and keep them.'));
+  else if (can.length) {
+    const row = el('div', 'row');
+    const short = Number.isInteger(shop.sp) && shop.sp < total;
+    if (confirming) {
+      const yes = el('button', 'btn gold', buying ? 'Buying' : 'Buy');
+      yes.disabled = buying;
+      yes.addEventListener('click', buyTried);
+      const no = el('button', 'btn line', 'Not now');
+      no.disabled = buying;
+      no.addEventListener('click', () => { confirming = false; pop(2, 0.9, 0.25); paintBuy(); });
+      row.append(yes, no);
+    } else {
+      const keep = el('button', 'btn gold');
+      const img = el('img'); img.src = './star.png'; img.alt = ''; img.className = 'star';
+      keep.append(`Buy ${can.length === 1 ? name(can[0]) : `all ${can.length}`} for`, img, fmt(total));
+      keep.style.display = 'inline-flex'; keep.style.alignItems = 'center'; keep.style.gap = '6px';
+      keep.disabled = short;
+      keep.addEventListener('click', () => { confirming = true; buyNote = null; pop(0, 1.2, 0.35); paintBuy(); });
+      row.append(keep);
+    }
+    bar.append(row);
+    if (short && !confirming) bar.append(el('span', 'why', `You have ${fmt(shop.sp)} Sparkles, and these cost ${fmt(total)}.`));
+  }
+  if (primeOnly.length) bar.append(el('span', 'why', `Only Prime members can buy the ${primeOnly.map(name).join(' and the ')}.`));
+  if (buyNote) bar.append(el('span', 'why', buyNote));
+}
+async function buyTried() {
+  if (buying) return;
+  buying = true; paintBuy();
+  const r = await shop.buyAll(tried().filter((id) => shop.canBuy(id)));
+  buying = false; confirming = false;
+  buyNote = r.ok ? null : refusalText(r.reason);
+  if (r.ok) { pop(0, 1.1, 0.6); burst(pointFor('dress'), 12); react('look'); }
+  else kick($('buybar'), 'nope');
+  paintRack(0); paintDock();
+}
 function paintCam() {
   const row = $('camrow');
   if (!row.children.length) {
@@ -796,7 +911,7 @@ function wearSaved(rec) {
 function sendLook() {
   clearTimeout(saveTimer); saveTimer = 0;
   if (!st || !look) return;
-  const rec = toRecord(look), json = JSON.stringify(rec);
+  const rec = toRecord(kept(look)), json = JSON.stringify(rec);   // only what the account may keep is saved
   if (json === lastSent) return;
   lastSent = json;
   post({ type: 'look', look: rec });
@@ -816,6 +931,12 @@ function opened() {
 function putBack() {
   if (!st || !look) return;
   sendLook();
+  confirming = false;
+  // what was only tried on comes off, so she is in what she keeps when the room opens again
+  if (tried().length) {
+    look = kept(look);
+    applyAll().then(hairThumbsIfStale);
+  }
   start = clone(look);
   paintDock();
 }
@@ -843,6 +964,7 @@ post({ type: 'ready', protocol: 1 });
     document.body.dataset.ready = e?.notInstalled ? 'absent' : 'failed';
     return;
   }
+  await shop.ready;
   buildCatalogue();
   for (const n of [...(st.manifest.morphs?.body || []), ...(st.manifest.morphs?.face || [])]) if (st.morphs.hasMorph(n)) zeroMorphs[n] = 0;
   // she opens in the saved look when the host has one (init may come before her files are in)
