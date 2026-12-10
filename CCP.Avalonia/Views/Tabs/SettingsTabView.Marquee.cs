@@ -41,14 +41,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 if (!MarqueeText.IsAttachedToVisualTree() || TopLevel.GetTopLevel(MarqueeText) is not { PlatformImpl: not null }) return;
                 strip.Start();
             }
-            EventHandler onLanguage = (_, _) => StartIfLive();
+            // WPF restarts the strip on a canvas size change (MainWindow.Marquee.cs:693) and on a motion change
+            // (UiUpdates.cs:2399 RefreshAmbientMotion), never on a language change: the line is the saved message or
+            // the mod's banner, neither of which follows the language, so a switch leaves the scroll where it was.
             Action onGate = StartIfLive;
             void Teardown(object? _, EventArgs __)
             {
                 if (!hooked && top == null) return;
                 hooked = false;
                 if (top != null) { top.Closed -= Teardown; top = null; }
-                LocalizationManager.Instance.LanguageChanged -= onLanguage;
                 AmbientFxCanvas.Env.MotionGateChanged -= onGate;
                 reads.Disarm();
                 reads.Cancel();
@@ -61,7 +62,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 if (top is not { PlatformImpl: not null }) { top = null; return; }
                 hooked = true;
                 top.Closed += Teardown;
-                LocalizationManager.Instance.LanguageChanged += onLanguage;
                 AmbientFxCanvas.Env.MotionGateChanged += onGate;
                 strip.Start();
             };
