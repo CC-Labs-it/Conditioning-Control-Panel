@@ -49,11 +49,7 @@
             <Setter Property="Template">
                 <ControlTemplate TargetType="Button">
                     <Panel>
-                        <Border x:Name="Fill" Background="{TemplateBinding Background}" CornerRadius="10" Opacity="0">
-                            <Border.Transitions>
-                                <Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.14"/></Transitions>
-                            </Border.Transitions>
-                        </Border>
+                        <Border x:Name="Fill" Background="{TemplateBinding Background}" CornerRadius="10"/>
                         <Border x:Name="Rim" BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10"/>
                         <ContentPresenter x:Name="Cp" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -63,8 +59,20 @@
                     </Panel>
                 </ControlTemplate>
             </Setter>
-            <Style Selector="^:pointerover /template/ Border#Fill"><Setter Property="Opacity" Value="1"/></Style>
-            <Style Selector="^:pointerover /template/ Border#Rim"><Setter Property="Opacity" Value="0.35"/></Style>
+            <!-- WPF LauncherWindow.xaml:134-149: the fill and the rim both move, 0.14 s in and 0.22 s out. -->
+            <!-- The resting 0 lives in this style AFTER the Transitions setter, never on the template part: when the hover
+                 style drops, the value store re-applies the remaining values in order, and an Opacity that lands before its
+                 0.22 s Transitions runs on the 0.14 s set, which is then swapped out and the fill snaps off. -->
+            <Style Selector="^ /template/ Border#Fill"><Setter Property="Transitions"><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.22"/></Transitions></Setter><Setter Property="Opacity" Value="0"/></Style>
+            <Style Selector="^ /template/ Border#Rim"><Setter Property="Transitions"><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.22"/></Transitions></Setter></Style>
+            <Style Selector="^:pointerover /template/ Border#Fill">
+                <Setter Property="Transitions"><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.14"/></Transitions></Setter>
+                <Setter Property="Opacity" Value="1"/>
+            </Style>
+            <Style Selector="^:pointerover /template/ Border#Rim">
+                <Setter Property="Transitions"><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.14"/></Transitions></Setter>
+                <Setter Property="Opacity" Value="0.35"/>
+            </Style>
             <Style Selector="^:pointerover /template/ ContentPresenter#Cp"><Setter Property="Foreground" Value="White"/></Style>
         </ControlTheme>
         <!-- WPF LauncherSignInPill / LauncherBarPill / LauncherLink (LauncherWindow.xaml:31-190). -->

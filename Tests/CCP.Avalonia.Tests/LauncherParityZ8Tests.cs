@@ -172,4 +172,68 @@ public sealed class LauncherParityZ8Tests
         w.StepFx(0.55);
         Save(w, "z8-door-reel-mid-fade-back.png");
     });
+
+    // WPF LauncherWindow.xaml:115-155 (LauncherPlay): fill to 1 and rim to 0.35 over 0.14 s on hover; both back over
+    // 0.22 s when the pointer leaves (linear, as WPF's DoubleAnimation without an easing). Measured on a stepped clock.
+    [Fact]
+    public void Play_fill_and_rim_move_in_over_014_and_out_over_022() => Run(shell =>
+    {
+        var w = OpenLauncher(shell);
+        w.OpenDoorPage(LauncherDoor.Games);
+        Dispatcher.UIThread.RunJobs();
+        var theme = (ControlTheme)w.FindResource("LauncherPlay")!;
+        var play = w.FindControl<UniformGrid>("GamesGrid")!.GetVisualDescendants().OfType<Button>().First(b => ReferenceEquals(b.Theme, theme));
+        var fill = play.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "Fill");
+        var rim = play.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "Rim");
+        var clock = new StepClock();
+        play.SetValue(StepClock.Property, clock.Instance);
+        Assert.Same(clock.Instance, fill.GetValue(StepClock.Property));
+        Assert.Equal((0.0, 1.0), (fill.Opacity, rim.Opacity));
+
+        var trace = new System.Text.StringBuilder();
+        void Note(string at) => trace.Append($"{at}: {fill.Opacity:0.###}/{rim.Opacity:0.###} tr={fill.Transitions?.Count}/{(fill.Transitions?.Count > 0 ? ((DoubleTransition)fill.Transitions[0]).Duration.TotalMilliseconds : -1)} po={play.Classes.Contains(":pointerover")}; ");
+        Hover(play, true);
+        Note("hover");
+        Dispatcher.UIThread.RunJobs();
+        Note("jobs");
+        clock.Step(1000);
+        Note("1000");
+        clock.Step(1070);   // half of 0.14 s
+        Note("1070");
+        Dispatcher.UIThread.RunJobs();
+        Note("jobs2");
+        Assert.True(Math.Abs(fill.Opacity - 0.5) < 0.01, trace.ToString());
+        Assert.Equal(0.5, fill.Opacity, 2);
+        Assert.Equal(1 - 0.65 * 0.5, rim.Opacity, 2);
+        clock.Step(1200);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal((1.0, 0.35), (Math.Round(fill.Opacity, 3), Math.Round(rim.Opacity, 3)));
+        Save(w, "z8-play-hover.png");
+
+        Hover(play, false);
+        Dispatcher.UIThread.RunJobs();
+        clock.Step(2000);
+        clock.Step(2110);   // half of 0.22 s
+        Dispatcher.UIThread.RunJobs();
+        Note("2110");
+        Assert.True(Math.Abs(fill.Opacity - 0.5) < 0.01, trace.ToString());
+        Assert.Equal(0.5, fill.Opacity, 2);
+        Assert.Equal(0.35 + 0.65 * 0.5, rim.Opacity, 2);
+        Save(w, "z8-play-pressing-out.png");
+        clock.Step(2300);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal((0.0, 1.0), (Math.Round(fill.Opacity, 3), Math.Round(rim.Opacity, 3)));
+    }, MotionLevel.Off);
+
+    // Avalonia 12 keeps IClock internal: pulse a ClockBase by hand (as FriendsDrawerHoverTests.StepClock).
+    private sealed class StepClock
+    {
+        private const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        private static readonly Type Base = typeof(Animatable).Assembly.GetType("Avalonia.Animation.ClockBase", throwOnError: true)!;
+        private static readonly System.Reflection.MethodInfo Pulse = Base.GetMethod("Pulse", Any | System.Reflection.BindingFlags.Instance)!;
+        public static readonly AvaloniaProperty Property = (AvaloniaProperty)typeof(Animatable)
+            .GetField("ClockProperty", Any | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        public readonly object Instance = Activator.CreateInstance(Base, nonPublic: true)!;
+        public void Step(double ms) => Pulse.Invoke(Instance, new object[] { TimeSpan.FromMilliseconds(ms) });
+    }
 }
