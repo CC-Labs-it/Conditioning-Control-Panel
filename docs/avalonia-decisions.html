@@ -2157,6 +2157,11 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Decision: on Windows the stage spans the union of every display, sized with the stage's own DPI, re-read each frame so a DPI change after the stretch is re-applied; EMI's position is carried across the stretch so she glides, as on WPF. On Linux the same span is used while every monitor shares one scale. An X11 window carries a single scale, so on a desktop whose monitors differ in scale the stage keeps following the target monitor (or the app monitor without a target), as before, and EMI still steps from screen to screen there.</li>
 <li>Still needs a real desktop: a two-monitor Windows run with mixed DPI, and a two-monitor X11 run, both owed to a person.</li>
 <li>Tests: <code>FirstShowStageTests.GuideStageSpansTheVirtualDesktop</code>, <code>GuideFollowsShellBetweenMonitors</code> (the mixed-scale path).</li>
+<h2 id="2026-12-10-lighter-effects-linux-only">2026-12-10: Settings ▸ Performance ▸ Lighter effects stays, on Linux only (lane y22 c22 #1, recorded by lane y39)</h2>
+<ul>
+<li>Question: WPF 7.4.5 has no Lighter effects row and no CPU-render FX tier (<code>Views/Controls/AppSettings/PerformanceSettingsSection.xaml</code>). Does this head keep its row?</li>
+<li>Decision: on Windows the row is hidden and the tier never applies, whatever the setting or the probe say, so a Windows player sees and gets exactly WPF (<code>SoftwareRender.LinuxTier</code>, <code>PerformanceSettingsSection.axaml.cs:111</code>, 7ade98b346). On Linux the row stays with Auto, On and Off, Auto taking WPF's own Performance mode FX tier only when Skia draws on the CPU: WSLg, virtual machines and some desktops give Avalonia no GPU path, and there the render thread held one core at about 100 % on Home and the launcher (owner report 2026-11-06, &quot;kinda laggy to refresh ... even the marquee is kinda laggy&quot;). WPF never runs on such a machine, so this is a Linux platform answer and not a look of its own: the tier it lends is WPF's Performance mode, and nothing is drawn that WPF does not draw.</li>
+<li>Tests: <code>SoftwareRenderTierTests.LighterEffectsRowAndTierAreLinuxOnly</code>, <code>LighterEffectsSettingDecides</code>, <code>LighterEffectsComboDrivesTheTierLive</code>.</li>
 </ul>
 </body>
 </html>

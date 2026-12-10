@@ -515,6 +515,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
 
         /// <summary>WPF BtnWebcamDebugStart_Click (MainWindow.LabTab.cs:495): stop if running; else
         /// consent when stale, then start off the UI thread and log the outcome.</summary>
+        /// <summary>WPF StartWebcamOffUiThreadAsync (MainWindow.LabTab.cs:550-567): every Settings start logs that it is
+        /// starting, and a start that throws logs "Start() threw: ..." and counts as a false start, so the caller's
+        /// State line follows (:539, :779, :1156, :1213).</summary>
+        private async Task<bool> StartWebcamLoggedAsync(Func<Task<bool>> start)
+        {
+            AppendWebcamDebugLog("Starting webcam (camera open + model load can take a few seconds)…");
+            try { return await start(); }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Settings: webcam Start() threw");
+                AppendWebcamDebugLog($"Start() threw: {ex.Message}");
+                return false;
+            }
+        }
+
         private void BtnWebcamDebugStart_Click(object? sender, RoutedEventArgs e) =>
             WebcamDebugStartTask = StartWebcamDebugAsync();
 
@@ -540,13 +555,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                     AppendWebcamDebugLog("Consent granted.");
                 }
                 ResetDebugCounters();
-                AppendWebcamDebugLog("Starting webcam (camera open + model load can take a few seconds)…");
                 BtnWebcamDebugStart.IsEnabled = false;
                 bool started;
-                try { started = await StartWebcamDebug(); }
+                try { started = await StartWebcamLoggedAsync(StartWebcamDebug); }
                 finally { BtnWebcamDebugStart.IsEnabled = true; RefreshWebcamStartLabel(); }
                 if (started) Platform.WebcamTracker.HoldCameraOff(false);
-                AppendWebcamDebugLog(started ? "Start() returned true — capture thread launching." : $"Start() returned false. {tracker.LastError}");
+                AppendWebcamDebugLog(started ? "Start() returned true — capture thread launching." : $"Start() returned false. State={tracker.State}. See logs/app.log.");   // WPF MainWindow.LabTab.cs:539
             }
             catch (Exception ex) { Log.Warning(ex, "Webcam debug start failed"); }
         }
@@ -586,7 +600,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 var startedHere = false;
                 if (!IsWebcamRunning())
                 {
-                    if (!await StartWebcamDebug()) { AppendWebcamDebugLog($"Couldn't start tracking. {tracker.LastError}"); return; }
+                    if (!await StartWebcamLoggedAsync(StartWebcamDebug)) { AppendWebcamDebugLog($"Couldn't start tracking. State={tracker.State}."); return; }
                     startedHere = true;
                     RefreshWebcamStartLabel();
                 }
@@ -640,7 +654,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             bool startedHere = false;
             if (!tracker.IsRunning)
             {
-                if (!await tracker.StartAsync()) { AppendWebcamDebugLog($"Couldn't start tracking. {tracker.LastError}"); return; }
+                if (!await StartWebcamLoggedAsync(() => tracker.StartAsync())) { AppendWebcamDebugLog($"Couldn't start tracking. State={tracker.State}."); return; }
                 startedHere = true;
                 RefreshWebcamStartLabel();
             }
@@ -837,54 +851,80 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         private bool _capturingPanicKey;
 
         /// <summary>
-        /// WPF BtnPanicKey_Click (MainWindow.UiUpdates.cs:2440) + the capture branch of
-        /// OnGlobalKeyPressed (MainWindow.xaml.cs:916): no dialog, the button reads "Press any
-        /// key..." and the NEXT key, any key, becomes the panic key. WPF takes it from its global
-        /// hook; here the window has focus after the click, so a tunnelling KeyDown gets it first.
-        /// Capture stays set a beat after the key so the X11 listener's copy of that same press
-        /// (queued on the UI thread in either order) is not also a panic.
+        /// WPF BtnPanicKey_Click (MainWindow.UiUpdates.cs:2256-2265) + the capture branch of
+        /// OnGlobalKeyPressed (MainWindow.xaml.cs:929-945): no dialog, the button reads "Press any
+        /// key..." and the NEXT key, any key, in any app, becomes the panic key (<see cref="StartKeyCapture"/>).
+        /// As WPF the new key is written to the settings but not saved here: it reaches the file with the
+        /// next settings save or at exit. Capture stays set a beat after the key so the listener's own
+        /// panic route for that same press (queued on the UI thread in either order) is not also a panic.
         /// </summary>
         private void BtnPanicKey_Click(object? sender, RoutedEventArgs e)
         {
             // WPF's click only sets _isCapturingPanicKey, so a second click is a no-op; here it
-            // would attach a second key handler that rebinds the key again on the NEXT press.
+            // would arm a second capture that rebinds the key again on the NEXT press.
             if (_capturingPanicKey || TopLevel.GetTopLevel(this) is not { } top) return;
             _capturingPanicKey = true;
             MainShellWindow.CapturingPanicKey = true;
             SetButtonLabel(BtnPanicKey, "Press any key...");
-            top.AddHandler(KeyDownEvent, OnCaptureKey, RoutingStrategies.Tunnel);
-            // WPF's global hook always got the next key; an in-window capture can be abandoned by
-            // clicking away, which would leave the panic key disabled for good. Losing the window cancels.
-            if (top is Window window) window.Deactivated += OnCancel;
-            _cancelPanicCapture = () => OnCancel(null, EventArgs.Empty);
-
-            void Detach()
+            _cancelPanicCapture = StartKeyCapture(Platform.KeyCapture.Kind.Panic, top, name =>
             {
                 _cancelPanicCapture = null;
                 _capturingPanicKey = false;
-                top.RemoveHandler(KeyDownEvent, OnCaptureKey);
-                if (top is Window w) w.Deactivated -= OnCancel;
-            }
-
-            void OnCancel(object? s, EventArgs a)
+                CoreSettings.Current.PanicKey = name;
+                SetButtonLabel(BtnPanicKey, IconKind.Key, CoreSettings.Current.PanicKey);
+                Log.Information("Panic key changed to: {Key}", name);
+                DispatcherTimer.RunOnce(() => { if (!_capturingPanicKey) MainShellWindow.CapturingPanicKey = false; }, Platform.KeyCapture.CopyWindow);
+                if (top is MainShellWindow shell) shell.RefreshQuickRecalHotkeyAfterRebind();
+            }, () =>
             {
-                Detach();
+                _cancelPanicCapture = null;
+                _capturingPanicKey = false;
                 MainShellWindow.CapturingPanicKey = false;
                 SetButtonLabel(BtnPanicKey, IconKind.Key, CoreSettings.Current.PanicKey);
-            }
+            });
+        }
 
-            void OnCaptureKey(object? s, KeyEventArgs k)
+        /// <summary>
+        /// One Settings key capture (WPF _isCapturingPanicKey / _isCapturingPauseKey and OnGlobalKeyPressed's
+        /// capture branches, MainWindow.xaml.cs:928-964). The next key down is taken through <see cref="Platform.KeyCapture"/>
+        /// from the global listener (the Windows hook in any app; on X11 while any X11 client has focus) or from this
+        /// window, whichever reports it first; <paramref name="bind"/> runs once on the UI thread with its name.
+        /// Lockdown refuses every key and the capture keeps waiting, as WPF. With a global listener, losing the window
+        /// does not cancel (WPF's hook still takes the next key); with none, it does, so an abandoned in-window capture
+        /// cannot hold the panic key back. The page closing always cancels: the section leaves the visual tree, its tab
+        /// or the window hides. The window's copy of the press just taken is marked handled for one beat, so it does not
+        /// also click the focused button. Returns the cancel.
+        /// </summary>
+        private Action StartKeyCapture(Platform.KeyCapture.Kind kind, TopLevel top, Action<string> bind, Action cancelled)
+        {
+            var finished = false;
+            IDisposable? watch = null;
+            Action<string>? taken = null;   // assigned below: End and OnCancel refer to each other through it
+            taken = name => { if (End(keepCopy: true)) bind(name); };
+            void OnKey(object? s, KeyEventArgs k) { if (Platform.KeyCapture.Offer(k.Key.ToString(), Platform.KeyCapture.Route.Window)) k.Handled = true; }
+            void OnCancel(object? s, EventArgs a)
             {
-                if (MainShellWindow.LockdownActive) return;
-                Detach();
-                k.Handled = true;
-                CoreSettings.Current.PanicKey = k.Key.ToString();
-                CoreSettings.Save();
-                SetButtonLabel(BtnPanicKey, IconKind.Key, CoreSettings.Current.PanicKey);
-                Log.Information("Panic key changed to: {Key}", k.Key);
-                DispatcherTimer.RunOnce(() => MainShellWindow.CapturingPanicKey = false, TimeSpan.FromMilliseconds(300));
-                if (top is MainShellWindow shell) shell.RefreshQuickRecalHotkeyAfterRebind();
+                if (!End(keepCopy: false)) return;
+                Platform.KeyCapture.Disarm(kind, taken!);
+                cancelled();
             }
+            void OnVisibility() { if (!IsEffectivelyVisible) OnCancel(null, EventArgs.Empty); }
+            bool End(bool keepCopy)
+            {
+                if (finished) return false;
+                finished = true;
+                watch?.Dispose();
+                if (top is Window w) w.Deactivated -= OnCancel;
+                // After a take, the window's copy of that press stays the capture's for one beat.
+                if (keepCopy) DispatcherTimer.RunOnce(() => top.RemoveHandler(KeyDownEvent, OnKey), Platform.KeyCapture.CopyWindow);
+                else top.RemoveHandler(KeyDownEvent, OnKey);
+                return true;
+            }
+            Platform.KeyCapture.Arm(kind, taken);
+            top.AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
+            if (!Platform.KeyCapture.GlobalListenerLive() && top is Window window) window.Deactivated += OnCancel;
+            watch = EffectiveVisibility.Watch(this, OnVisibility);
+            return () => OnCancel(null, EventArgs.Empty);
         }
 
         /// <summary>True while the Pause key button waits for its key (WPF _isCapturingPauseKey); the
@@ -900,51 +940,37 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
 
         /// <summary>
         /// WPF BtnPauseKey_Click (MainWindow.UiUpdates.cs:2429) + the capture branch of
-        /// OnGlobalKeyPressed (MainWindow.xaml.cs:914): "Press any key...", the next key becomes the
-        /// Pause key and Escape CLEARS it. Taken in-window like the panic capture; losing the window
-        /// cancels. As WPF, the panic handler refuses while
-        /// capturing (MainShellWindow.HandlePanicKeyPress), so the unbinding Escape never panics.
+        /// OnGlobalKeyPressed (MainWindow.xaml.cs:949-964): "Press any key...", the next key, in any app,
+        /// becomes the Pause key and Escape CLEARS it, saved at once as WPF (<see cref="StartKeyCapture"/>).
+        /// As WPF, the panic handler refuses while capturing (MainShellWindow.HandlePanicKeyPress), so the
+        /// unbinding Escape never panics.
         /// </summary>
         private void BtnPauseKey_Click(object? sender, RoutedEventArgs e)
         {
-            // A second click while waiting would attach a second handler (same guard as the panic key).
+            // A second click while waiting would arm a second capture (same guard as the panic key).
             if (_capturingPauseKey || TopLevel.GetTopLevel(this) is not { } top) return;
             _capturingPauseKey = true;
             CapturingPauseKey = true;
             SetButtonLabel(BtnPauseKey, "Press any key...");
-            top.AddHandler(KeyDownEvent, OnCaptureKey, RoutingStrategies.Tunnel);
-            if (top is Window window) window.Deactivated += OnCancel;
-            _cancelPauseCapture = () => OnCancel(null, EventArgs.Empty);
-
-            void Detach()
+            _cancelPauseCapture = StartKeyCapture(Platform.KeyCapture.Kind.Pause, top, name =>
             {
                 _cancelPauseCapture = null;
                 _capturingPauseKey = false;
-                top.RemoveHandler(KeyDownEvent, OnCaptureKey);
-                if (top is Window w) w.Deactivated -= OnCancel;
-            }
-
-            void OnCancel(object? s, EventArgs a)
-            {
-                Detach();
-                CapturingPauseKey = false;
-                PaintPauseKey();
-            }
-
-            void OnCaptureKey(object? s, KeyEventArgs k)
-            {
-                if (MainShellWindow.LockdownActive) return;
-                Detach();
-                k.Handled = true;
-                CoreSettings.Current.PauseKey = k.Key == Key.Escape ? "" : k.Key.ToString();
+                CoreSettings.Current.PauseKey = ConditioningControlPanel.Input.VirtualKeys.Of(name) == ConditioningControlPanel.Input.VirtualKeys.Escape ? "" : name;
                 CoreSettings.Save();
                 PaintPauseKey();
                 Log.Information("Pause key changed to: {Key}",
                     string.IsNullOrEmpty(CoreSettings.Current.PauseKey) ? "(unbound)" : CoreSettings.Current.PauseKey);
                 // The hook's copy of this same press must not pause a video: clear a beat later.
-                DispatcherTimer.RunOnce(() => CapturingPauseKey = false, TimeSpan.FromMilliseconds(300));
+                DispatcherTimer.RunOnce(() => { if (!_capturingPauseKey) CapturingPauseKey = false; }, Platform.KeyCapture.CopyWindow);
                 if (top is MainShellWindow shell) shell.RefreshQuickRecalHotkeyAfterRebind();
-            }
+            }, () =>
+            {
+                _cancelPauseCapture = null;
+                _capturingPauseKey = false;
+                CapturingPauseKey = false;
+                PaintPauseKey();
+            });
         }
 
         // =====================================================================================

@@ -47,6 +47,11 @@ public sealed class DevicesDiagnosticsTests
                 await Assert.IsAssignableFrom<Task>(section.WebcamDebugStartTask).WaitAsync(TimeSpan.FromSeconds(60));
                 Assert.False(tracker.IsStarting);
                 Assert.True(button.IsEnabled);
+                // WPF MainWindow.LabTab.cs:550-567 then :539: a start that throws logs the throw, counts as false, and the
+                // false start names the tracker's State (never the tracker's LastError line).
+                Assert.Contains("Start() threw: test camera unavailable", log.Text);
+                Assert.Contains($"Start() returned false. State={tracker.State}. See logs/app.log.", log.Text);
+                Assert.True(log.Text!.IndexOf("Start() threw", StringComparison.Ordinal) < log.Text.IndexOf("Start() returned false", StringComparison.Ordinal));
             }
             finally
             {

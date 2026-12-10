@@ -404,6 +404,144 @@ public sealed class FlashSharedStageTests
             });
     });
 
+    /// <summary>Steps a flash's exit on the fake clock until its own alpha is in the pop's fade, mid-exit.</summary>
+    private static FlashExitState PopUntilFading(FlashOverlayWindow w, double below = 0.7)
+    {
+        var exit = FlashExit.Begin(FlashExitStyle.Pop, MotionLevel.Full, 7);
+        w.BeginExit(exit);
+        while (FlashExit.Sample(exit).Alpha >= below && !exit.Done) { _now += TimeSpan.FromMilliseconds(16); w.ExitFrame(); }
+        Assert.False(exit.Done);
+        return exit;
+    }
+
+    // WPF FlashLayer.cs:564, 785, 826-842: the sparks are drawn after the item's faded draw, outside its save/restore,
+    // each at its own alpha (SparkPink x sp.Alpha), so they never fade with the flash.
+    [Fact]
+    public void A_staged_pops_sparks_keep_their_own_alpha_outside_the_flash_fade() => AvaloniaTestDispatcher.Run(() =>
+        WithStage((timers, _) =>
+        {
+            CoreSettings.Current.FlashClickable = true;   // a clickable flash is a window of its own on the stage (FlashOverlay.Active)
+            Assert.True(ShowOne(clickable: true));
+            var (w, _) = FlashOverlay.Active[^1];
+            Assert.True(w.OnCompositor);
+            var exit = PopUntilFading(w);   // the exit plays from the flash's 60 % opacity (BeginExit syncs it)
+            var slot = Assert.IsAssignableFrom<Panel>(w.StageSlot);
+            var picture = slot.Children[0];
+            Assert.InRange(w.DisplayedAlpha, 0.01, 0.45);
+            Assert.Equal(1, slot.Opacity);                          // the slot never fades...
+            Assert.Equal(w.DisplayedAlpha, picture.Opacity, 9);     // ...the picture tree does
+            Assert.Same(slot, w.Sparks!.Parent);                    // and the sparks sit beside it
+            var drawn = 0;
+            for (var i = 0; i < w.Sparks.Children.Count; i++)
+            {
+                if (!w.Sparks.Children[i].IsVisible) continue;
+                drawn++;
+                Assert.Equal(FlashExit.Spark(exit, i).Alpha, w.Sparks.Children[i].Opacity, 9);
+            }
+            Assert.True(drawn > 0);
+        }));
+
+    /// <summary>Lane y39 proof stills (only with CCP_TEST_EVIDENCE_DIR and the private picture kit): a pop exit mid-way on
+    /// a real Scrolller picture, staged (picture faded, sparks at their own alpha) and on a classic window (the window's
+    /// compositor alpha applied by hand, as the desktop would).</summary>
+    [Fact]
+    public void Proof_stills_of_a_pop_exit_mid_way() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var dir = Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR");
+        const string pic = "C:/tc-ad/pics/2026-11-26/stills/BikiniBodies_131968572.jpeg";
+        if (string.IsNullOrEmpty(dir) || !System.IO.File.Exists(pic)) return;
+        foreach (var staged in new[] { true, false })
+            WithStage((timers, _) =>
+            {
+                (CoreSettings.Current.FlashOpacity, CoreSettings.Current.FlashClickable) = (100, true);
+                Assert.True(FlashOverlay.Show(new Bitmap(pic), new PixelRect(100, 100, 480, 360), "https://images.scrolller.com/picture.jpg",
+                    new Window().Screens.All[0], 1.0, TimeSpan.FromSeconds(0.2), TimeSpan.FromSeconds(30), true, ambient: false, hydraGeneration: 0));
+                var (w, _) = FlashOverlay.Active[^1];
+                Advance(timers, TimeSpan.FromSeconds(1));
+                var exit = PopUntilFading(w, below: 0.97);   // just into the pop's fade, while the sparks are still big
+                Control target = staged ? Assert.IsAssignableFrom<Control>(w.StageSlot) : (Control)w.Content!;
+                if (staged) target.IsVisible = true;   // the fake stage never maps; the slot is lit by hand
+                var size = new Size(w.Width, w.Height);
+                target.Measure(size);
+                target.Arrange(new Rect(size));
+                w.ExitFrame();   // the fake stage laid nothing out before: place the sparks against the laid-out card
+                var pad = 0;   // RenderTargetBitmap.Render draws a visual from its own origin, so sparks past the slot edge stay out of the still
+                target.Measure(size);
+                target.Arrange(new Rect(pad, pad, size.Width, size.Height));
+                // No layout manager runs here: lay the moved dots out by hand (an app frame does this itself).
+                w.Sparks!.Measure(Size.Infinity);
+                w.Sparks.Arrange(w.Sparks.Bounds);
+                using var rtb = new RenderTargetBitmap(new PixelSize((int)size.Width + 2 * pad, (int)size.Height + 2 * pad), new Vector(96, 96));
+                rtb.Render(target);
+                using var encoded = new System.IO.MemoryStream();
+                rtb.Save(encoded);
+                using var bmp = SkiaSharp.SKBitmap.Decode(encoded.ToArray());
+                var windowAlpha = staged ? 1 : w.DisplayedAlpha;   // a classic window's alpha is the compositor's
+                using var surface = SkiaSharp.SKSurface.Create(new SkiaSharp.SKImageInfo(bmp.Width, bmp.Height));
+                surface.Canvas.Clear(new SkiaSharp.SKColor(0x20, 0x24, 0x30));   // a desktop to see the fade against
+                using (var paint = new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.White.WithAlpha((byte)Math.Round(windowAlpha * 255)) })
+                    surface.Canvas.DrawBitmap(bmp, 0, 0, paint);
+                // Crop to the sparks' reach around the picture and enlarge 3x, so the few-pixel dots can be judged.
+                var notes = new System.Text.StringBuilder($"staged={staged} p={exit.Progress:0.000} flashAlpha={w.DisplayedAlpha:0.000} render={bmp.Width}x{bmp.Height}\n");
+                double x0 = double.MaxValue, y0 = double.MaxValue, x1 = 0, y1 = 0;
+                for (var i = 0; i < w.Sparks!.Children.Count; i++)
+                {
+                    var dot = w.Sparks.Children[i];
+                    double l = Canvas.GetLeft(dot) + pad, t = Canvas.GetTop(dot) + pad;
+                    notes.Append($"spark {i}: visible={dot.IsVisible} at=({l:0.0},{t:0.0}) d={dot.Width:0.00} opacity={dot.Opacity:0.000} own={FlashExit.Spark(exit, i).Alpha:0.000}\n");
+                    if (!dot.IsVisible) continue;
+                    (x0, y0, x1, y1) = (Math.Min(x0, l), Math.Min(y0, t), Math.Max(x1, l + dot.Width), Math.Max(y1, t + dot.Height));
+                }
+                var crop = SkiaSharp.SKRectI.Intersect(new SkiaSharp.SKRectI((int)x0 - 30, (int)y0 - 30, (int)x1 + 30, (int)y1 + 30),
+                    new SkiaSharp.SKRectI(0, 0, bmp.Width, bmp.Height));
+                using var zoomed = SkiaSharp.SKSurface.Create(new SkiaSharp.SKImageInfo(crop.Width * 3, crop.Height * 3));
+                using (var full = surface.Snapshot())
+                    zoomed.Canvas.DrawImage(full, SkiaSharp.SKRect.Create(crop.Left, crop.Top, crop.Width, crop.Height),
+                        SkiaSharp.SKRect.Create(0, 0, crop.Width * 3, crop.Height * 3), new SkiaSharp.SKSamplingOptions(SkiaSharp.SKFilterMode.Nearest));
+                System.IO.Directory.CreateDirectory(dir);
+                var name = staged ? "flash-pop-exit-staged" : "flash-pop-exit-classic";
+                using var png = zoomed.Snapshot().Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, name + ".png"), png.ToArray());
+                // The largest spark, 8x: its composited centre pixel against WPF's blend (SparkPink at the spark's own alpha
+                // over what lies under it, never multiplied by the flash's fade).
+                var big = Enumerable.Range(0, w.Sparks.Children.Count).Where(i => w.Sparks.Children[i].IsVisible && Canvas.GetLeft(w.Sparks.Children[i]) > 0 && Canvas.GetTop(w.Sparks.Children[i]) > 0 && Canvas.GetLeft(w.Sparks.Children[i]) + 10 < w.Width && Canvas.GetTop(w.Sparks.Children[i]) + 10 < w.Height)
+                    .OrderByDescending(i => w.Sparks.Children[i].Width).First();
+                var dotBig = w.Sparks.Children[big];
+                int cx = (int)Math.Round(Canvas.GetLeft(dotBig) + pad + dotBig.Width / 2), cy = (int)Math.Round(Canvas.GetTop(dotBig) + pad + dotBig.Height / 2);
+                using (var shot = surface.Snapshot())
+                using (var raster = SkiaSharp.SKBitmap.FromImage(shot))
+                {
+                    var got = raster.GetPixel(cx, cy);
+                    var a = FlashExit.Spark(exit, big).Alpha;
+                    byte Blend(byte pink, byte under) => (byte)Math.Round(pink * a + under * (1 - a));
+                    notes.Append($"largest spark {big} centre ({cx},{cy}): composited {got}, WPF blend over the desktop " +
+                        $"#{Blend(0xFF, 0x20):X2}{Blend(0x69, 0x24):X2}{Blend(0xB4, 0x30):X2} (own alpha {a:0.000})\n");
+                    // Where the renderer really drew them: pixels that read as a spark over the desktop, at its own alpha
+                    // (WPF's look) or at its alpha times the flash's fade (the look this lane removed).
+                    var flashFade = FlashExit.Sample(exit).Alpha;
+                    byte Faded(byte pink, byte under) => (byte)Math.Round(pink * a * flashFade + under * (1 - a * flashFade));
+                    bool Near(SkiaSharp.SKColor c, byte r, byte g, byte b) => Math.Abs(c.Red - r) <= 6 && Math.Abs(c.Green - g) <= 6 && Math.Abs(c.Blue - b) <= 6;
+                    int own = 0, faded = 0, ox = -1, oy = -1;
+                    for (var y = 0; y < raster.Height; y++)
+                        for (var x = 0; x < raster.Width; x++)
+                        {
+                            var c = raster.GetPixel(x, y);
+                            if (Near(c, Blend(0xFF, 0x20), Blend(0x69, 0x24), Blend(0xB4, 0x30))) { own++; if (ox < 0) (ox, oy) = (x, y); }
+                            else if (Near(c, Faded(0xFF, 0x20), Faded(0x69, 0x24), Faded(0xB4, 0x30))) faded++;
+                        }
+                    notes.Append($"spark pixels over the desktop at the spark's own alpha: {own} (first at {ox},{oy}); at alpha x flash fade {flashFade:0.000}: {faded}\n");
+                    if (ox >= 0) (cx, cy) = (ox, oy);
+                    var near = SkiaSharp.SKRectI.Intersect(new SkiaSharp.SKRectI(cx - 20, cy - 20, cx + 20, cy + 20), new SkiaSharp.SKRectI(0, 0, raster.Width, raster.Height));
+                    using var closeUp = SkiaSharp.SKSurface.Create(new SkiaSharp.SKImageInfo(near.Width * 8, near.Height * 8));
+                    closeUp.Canvas.DrawImage(shot, SkiaSharp.SKRect.Create(near.Left, near.Top, near.Width, near.Height),
+                        SkiaSharp.SKRect.Create(0, 0, near.Width * 8, near.Height * 8), new SkiaSharp.SKSamplingOptions(SkiaSharp.SKFilterMode.Nearest));
+                    using var closePng = closeUp.Snapshot().Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+                    System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, name + "-spark.png"), closePng.ToArray());
+                }
+                System.IO.File.WriteAllText(System.IO.Path.Combine(dir, name + ".txt"), notes.ToString());
+            }, stageAvailable: staged);
+    });
+
     [Fact]
     public void A_refused_stage_falls_back_to_the_classic_window() => AvaloniaTestDispatcher.Run(() =>
         WithStage((_, stage) =>

@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Controls.Super;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Models;
@@ -209,6 +210,55 @@ public partial class LightsDownOverlayTests
             });
         }
         finally { LightsDownOverlay.OpensAtStart = opens; }
+    }
+
+    /// <summary>Lane y39: X11 opens the floating dim at the video's start too (WPF TryStart), and Windows does when the
+    /// video window has no native handle yet (the app's platform decides). The dim cannot be stacked under a video that
+    /// is not up, so its order is read and asked for in the very frame the first float shows, not at the next beat.</summary>
+    [Fact]
+    public void On_x11_the_floating_dim_opens_at_start_and_takes_its_order_when_the_first_float_shows()
+    {
+        var (opens, app) = (LightsDownOverlay.OpensAtStart, LightsDownOverlay.AppBackend);
+        try
+        {
+            AvaloniaTestDispatcher.Run(() =>
+            {
+                if (Application.Current is null)
+                    AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia()
+                        .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+                // The default rule: any desktop backend opens at the start; a window with no handle borrows the app's platform.
+                LightsDownOverlay.AppBackend = () => OverlayBackend.X11;
+                var unshown = new Window();
+                Assert.Equal(OverlayBackend.X11, LightsDownOverlay.BackendFor(unshown));
+                Assert.True(LightsDownOverlay.OpensAtStart(unshown));
+                Assert.False(LightsDownOverlay.StacksNow(unshown, OverlayBackend.X11));   // X11 restacks only a mapped window
+                LightsDownOverlay.AppBackend = () => OverlayBackend.Win32;
+                Assert.True(LightsDownOverlay.OpensAtStart(unshown));
+                LightsDownOverlay.AppBackend = () => OverlayBackend.None;
+                Assert.False(LightsDownOverlay.OpensAtStart(unshown));   // headless or Wayland-only: never
+                unshown.Close();
+            });
+
+            LightsDownOverlay.OpensAtStart = _ => true;
+            Video(true, (o, s) =>
+            {
+                var checks = 0;
+                LightsDownOverlay.Stack = (_, _) => { checks++; return LightsDownStack.Below; };
+                Assert.Equal(1, LightsDownOverlay.Count);   // up at the posted start
+                var video = o.Windows.Single();
+                video.Hide();                               // the float is not revealed yet
+                Frames(1);
+                int atStart = checks;
+                Frames(1);
+                Assert.Equal(atStart, checks);              // between beats, nothing to read
+                video.Show();                               // the first float shows mid-beat...
+                Frames(1);
+                Assert.Equal(atStart + 1, checks);          // ...and its order is read in that very frame
+                Frames(1);
+                Assert.Equal(atStart + 1, checks);          // once; then the beat as before
+            });
+        }
+        finally { (LightsDownOverlay.OpensAtStart, LightsDownOverlay.AppBackend) = (opens, app); }
     }
 
     [Fact]

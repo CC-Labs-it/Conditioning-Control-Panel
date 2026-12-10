@@ -20,6 +20,7 @@ namespace ConditioningControlPanel.Input
 
         private static readonly Dictionary<string, int> ByName = new(StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary<int, string> ByCode = new();
+        private static readonly List<string> Canonical = new();
 
         static VirtualKeys()
         {
@@ -27,7 +28,7 @@ namespace ConditioningControlPanel.Input
             void Add(int vk, params string[] names)
             {
                 foreach (var n in names) ByName[n] = vk;
-                ByCode.TryAdd(vk, names[0]);
+                if (ByCode.TryAdd(vk, names[0])) Canonical.Add(names[0]);
             }
             Add(0x08, "Back", "Backspace");
             Add(0x09, "Tab");
@@ -113,6 +114,9 @@ namespace ConditioningControlPanel.Input
 
         /// <summary>The canonical key name for a virtual-key code, or null for a code with no name here.</summary>
         public static string? NameOf(int vk) => ByCode.TryGetValue(vk, out var n) ? n : null;
+
+        /// <summary>Every canonical key name, in virtual-key order (the X11 Settings capture names a raw key by it).</summary>
+        public static IReadOnlyList<string> CanonicalNames => Canonical;
     }
 
     /// <summary>
