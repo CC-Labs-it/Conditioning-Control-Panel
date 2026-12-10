@@ -2220,5 +2220,17 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Decision: keep the truthful answer. The clip starts at the same moment as on WPF, the reply is not delayed, and a clip that could not play is reported as such instead of as played. Same on Windows and Linux.</li>
 <li>Tests: <code>Sync7CompanionAudioTests</code>, <code>Sync7AudioTests</code> (the audio surface answers only on a real start).</li>
 </ul>
+<h2 id="2026-12-10-start-here-after-welcome-show">2026-12-10: The Start here card follows the first-run welcome show (audit c28 item 2, recorded by lane z20 for audit e7 item 2; WPF defect not ported)</h2>
+<ul>
+<li>WPF <code>MainWindow.xaml.cs:580-582</code> opens EMI's welcome show at the far side of the first-run wizard with <code>onEnded: OfferStartHereIfNeeded</code>, and <code>FirstShowService.Open</code> documents that callback as running once when the show closes (<code>Services/FirstShow/FirstShowService.cs:10-11</code>). Its body calls it only when the show could not start (<code>:16</code>); the <code>Closed</code> handler (<code>:23</code>) never does, so in 7.4.5 a new player who watches the show never gets the Start here card (nor the Assets nudge it leads to) on that launch.</li>
+<li>Decision: this head runs the callback once when the show closes, as the WPF signature promises (<code>WelcomeShow/FirstShowService.cs:44</code>, <code>MainShellWindow.FirstRun.cs:174-185</code>), so the card comes after the show, and once only. A show that is refused or cannot start offers the card at once, as WPF. Same on Windows and Linux.</li>
+<li>Tests: <code>StartHereReviewTests.OfferWaitsForTheShowToEndAndQueuesOnlyOnce</code>, <code>RefusedShowFilesOfferWithoutSpendingFlagUntilOpened</code>.</li>
+</ul>
+<h2 id="2026-12-10-look-store-switch-repaints">2026-12-10: An account switch repaints the looks the last account wore (audit e7 item 2, Core <code>AccountLookStore.Adopt</code>; WPF defect not ported)</h2>
+<ul>
+<li>WPF <code>Services/Prizes/AccountLookStore.cs:450-453</code> starts the new account (<code>StartFor</code>, which resets the worn set to the default) and only then reads <code>before</code>, so <code>before</code> is already the default. When the new account's server copy wears only free rows, <code>before</code> equals <code>next</code>, no slot is raised, and the bubble skin, card, behind, word and fog looks of the account that signed out stay drawn until something else repaints.</li>
+<li>Decision: Core reads <code>before</code> (the set on screen, the last account's) ahead of <code>StartFor</code> (<code>CCP.Core/Services/Prizes/AccountLookStore.cs:435-441</code>, review P2 on #6312), so every slot the last account wore is raised and repainted to the new account's set. Every other path of <code>Adopt</code> is WPF's. Same on Windows and Linux.</li>
+<li>Tests: <code>AccountLookStoreTests.ASwitchToAnAccountWithFreeSlotsRaisesTheSlotsTheOldAccountWore</code>.</li>
+</ul>
 </body>
 </html>
