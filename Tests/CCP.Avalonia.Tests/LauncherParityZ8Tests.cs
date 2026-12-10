@@ -258,4 +258,37 @@ public sealed class LauncherParityZ8Tests
         Dispatcher.UIThread.RunJobs();
         Assert.Same(w.FindResource("SurfaceBgBrush"), bg.Background);
     }, MotionLevel.Off);
+
+    // WPF JoinFromDrop (LauncherWindow.Lobby.cs:259-266) runs chess and Goon joins through LauncherHost.LaunchGame,
+    // whose NoteLaunched (LauncherHost.cs:380-381) makes the game what Continue offers next.
+    [Theory, InlineData(LobbyGame.Chess, "p_table", "piecebypiece"), InlineData(LobbyGame.Goon, "XY98ZT", "goon")]
+    public void A_lobby_join_is_what_Continue_offers_next(LobbyGame game, string key, string listed) => Run(shell =>
+    {
+        var oldDue = MainShellWindow.LeashGateDueProvider;
+        MainShellWindow.LeashGateDueProvider = () => false;
+        var launcher = new LauncherWindow();
+        typeof(LauncherWindow).GetField("_panel", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(launcher, shell);
+        launcher.ReadLobbyGates = () => LobbyGates.From(true, true, true);
+        var opened = new Window();
+        Window? answer = null;
+        launcher.OpenLobbyGame = _ => answer;
+        var join = typeof(LauncherWindow).GetMethod("JoinLobbyRow", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        try
+        {
+            launcher.Show();
+            // A refused open (no window) remembers nothing.
+            join.Invoke(launcher, new object[] { new LobbyRow { Game = game, State = LobbyRowState.Open, Key = key } });
+            Assert.Equal("", CoreSettings.Current.LauncherLastPlayedId);
+            answer = opened;
+            opened.Show();
+            join.Invoke(launcher, new object[] { new LobbyRow { Game = game, State = LobbyRowState.Open, Key = key } });
+            Assert.Equal(listed, CoreSettings.Current.LauncherLastPlayedId);
+        }
+        finally
+        {
+            MainShellWindow.LeashGateDueProvider = oldDue;
+            opened.Close();
+            launcher.Close();
+        }
+    }, MotionLevel.Off);
 }

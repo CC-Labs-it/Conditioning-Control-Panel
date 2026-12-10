@@ -36,7 +36,7 @@ public partial class LauncherWindow
     internal Func<LobbyRow, Window?> OpenLobbyGame = row => row.Game switch
     {
         LobbyGame.Chess => GameWindow.OpenChessLobby("join", row.Key),
-        LobbyGame.Goon => GameWindow.LaunchGoon(duckMainWindow: false, joinCode: row.Key),
+        LobbyGame.Goon => GameWindow.LaunchGoon(duckMainWindow: true, joinCode: row.Key),   // WPF Lobby.cs:262
         _ => GameWindow.LaunchFriendRace(row.Key),
     };
     // One claim path: the Subjects page client (honest user agent, merged-account recovery). The url holds the PIN.
@@ -338,11 +338,19 @@ public partial class LauncherWindow
             OpenPanel(p => p.PresentLeashGateFromLauncher());
             return;
         }
-        if (row.Game == LobbyGame.Chess) HandoffGame(OpenLobbyGame(row), row.Game.ToString());
-        else if (row.Game == LobbyGame.Goon && GoonJoinCode.Normalize(row.Key) != null) HandoffGame(OpenLobbyGame(row), row.Game.ToString());
+        if (row.Game == LobbyGame.Chess) HandoffLobbyGame(OpenLobbyGame(row), "piecebypiece");
+        else if (row.Game == LobbyGame.Goon && GoonJoinCode.Normalize(row.Key) != null) HandoffLobbyGame(OpenLobbyGame(row), "goon");
         else if (row.Game == LobbyGame.Race && RaceJoinLink.IsRoomId(row.Key)) _ = OpenLobbyGame(row);
         else if (row.Game == LobbyGame.Remote) _ = ClaimRemoteLobby(row.Key!);
     }
+    /// <summary>WPF JoinFromDrop (Lobby.cs:259-266) ends in LauncherHost.LaunchGame for chess and Goon: the launcher hides
+    /// behind the game and the game becomes what Continue offers next (LauncherHost.cs:380-381, NoteLaunched).</summary>
+    private void HandoffLobbyGame(Window? game, string launcherId)
+    {
+        HandoffGame(game, launcherId);
+        if (game != null && ConditioningControlPanel.Services.Launcher.LauncherCards.FindAny(launcherId) is { } card) NoteLaunched(card);
+    }
+
     /// <summary>WPF MainWindow.ClaimRemoteSubjectAsync (MainWindow.RemoteControl.cs:499). Lockdown starting
     /// mid-claim cancels it, and a url that still comes back is not opened through the veil.</summary>
     private async System.Threading.Tasks.Task ClaimRemoteLobby(string key)
