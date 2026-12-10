@@ -179,6 +179,30 @@ public sealed class LockdownVeilTests
         Assert.Equal(1, clicks);   // the same key reaches it once the veil is gone
     }, new VeilTime());
 
+    /// <summary>GUARD (audit c27 item 8): the launcher's counter sheet sits under the veil with no z-index of its own (WPF
+    /// LauncherWindow.xaml.cs:71-72), so a sheet that is down when Lockdown starts draws nothing over the veil, and the veil
+    /// rising hides the sheet's native page; it comes back when the veil falls.</summary>
+    [Fact]
+    public void LauncherVeil_StaysOverTheCounterSheet_AndHidesItsPage() => Run((shell, ld) =>
+    {
+        var launcher = LauncherWindow.OpenFor(shell);
+        Frame();
+        var veil = launcher.FindControl<Border>("LockdownVeil")!;
+        var root = launcher.FindControl<Panel>("RootGrid")!;
+        var sheet = ((ConditioningControlPanel.Avalonia.Views.Games.ICounterSheetDoor)launcher).CounterSheet!;
+        Assert.Equal(0, sheet.ZIndex);
+        Assert.Equal(0, veil.ZIndex);
+        Assert.True(root.Children.IndexOf(sheet) < root.Children.IndexOf(veil));
+        Assert.False(sheet.Veiled);
+        ld.Activate(TimeSpan.FromMinutes(30));
+        Frame();
+        Assert.True(sheet.Veiled);
+        Assert.False(sheet.PageOnScreen);
+        ld.Deactivate();
+        Frame();
+        Assert.False(sheet.Veiled);
+    });
+
     private sealed class VeilTime : TimeProvider
     {
         public long Ticks;

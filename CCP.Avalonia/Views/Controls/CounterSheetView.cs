@@ -86,7 +86,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         private CounterSheetView(Window door, Control bar, string from, Func<Control?>? walletChip)
         {
             DoorWindow = door; _bar = bar; _from = from; _walletChip = walletChip;
-            ZIndex = 9990;
             IsVisible = false;   // nothing of it takes input or paints while it is up
             _scrim = new Border { Background = new SolidColorBrush(Color.FromArgb(0xB0, 0x07, 0x04, 0x0C)), Opacity = 0 };
             _scrim.PointerPressed += (_, e) => { e.Handled = true; _wantsClose?.Invoke("scrim"); };
@@ -148,11 +147,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         /// <summary>WPF Mount: lay a sheet over <paramref name="host"/> (the window's root panel) under <paramref name="bar"/>,
         /// and warm its page <see cref="CounterSheetRules.WarmDelayMs"/> after the window is up (<paramref name="warm"/> false:
         /// a game sheet, made on a press, opens cold). <paramref name="insertAt"/>: WPF Mount's insertAt, the sheet's place
-        /// among the host's children (the launcher's is under its Lockdown veil); -1 = on top.</summary>
+        /// among the host's children (the launcher's is under its Lockdown veil); -1 = on top. <paramref name="zIndex"/>: WPF
+        /// Mount's zIndex, 0 unless the door asks (the panel's is 9990); never raised on its own, or a sheet mounted under the
+        /// launcher's Lockdown veil would draw over it (audit c27 item 8).</summary>
         internal static CounterSheetView Mount(Window door, Panel host, Control bar, string from, Func<Control?>? walletChip = null,
-            bool warm = true, int insertAt = -1)
+            bool warm = true, int insertAt = -1, int zIndex = 0)
         {
             var view = new CounterSheetView(door, bar, from, walletChip) { _warms = warm };
+            if (zIndex != 0) view.ZIndex = zIndex;
             if (host is Grid) { Grid.SetRowSpan(view, 99); Grid.SetColumnSpan(view, 99); }
             if (insertAt >= 0 && insertAt <= host.Children.Count) host.Children.Insert(insertAt, view);
             else host.Children.Add(view);
@@ -286,6 +288,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         private void ShowPageToBrowser(bool shown)
         {
+            if (_veiled) shown = false;   // GUARD: never shown under a Lockdown veil
             if (_page is not { } page || PageShownToBrowserNow == shown) return;
             PageShownToBrowserNow = shown;
             try { PageBrowserVisibility(page, shown); }
@@ -315,8 +318,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         /// <summary>The live page only at rest (the native view never slides); the waiting card otherwise.</summary>
         private void ShowPage(bool on)
         {
-            _pageSlot.IsVisible = on;
+            _pageShown = on;
+            _pageSlot.IsVisible = on && !_veiled;
             if (on) HideCard();
+        }
+
+        private bool _pageShown, _veiled;
+
+        /// <summary>The door's Lockdown veil is up (tests).</summary>
+        internal bool Veiled => _veiled;
+
+        /// <summary>The page's native view is on screen (tests: it is hidden while a veil is up).</summary>
+        internal bool PageOnScreen => _pageSlot.IsVisible;
+
+        /// <summary>GUARD (audit c27 item 8): the launcher's Lockdown veil rose or fell. The sheet sits under the veil in the
+        /// tree, but its page is a native view that draws over every managed layer, the veil too, and would take keys the veil
+        /// swallows: while the veil is up the page is hidden (and hidden to its browser); when the veil falls a landed sheet
+        /// shows its page again. Stricter than WPF, whose page HWND stays over the veil.</summary>
+        internal void SetVeiled(bool on)
+        {
+            if (_veiled == on) return;
+            _veiled = on;
+            _pageSlot.IsVisible = _pageShown && !on;
+            if (on) ShowPageToBrowser(false);
+            else if (_down) ShowPageToBrowser(true);
+            else ShowPageToBrowser(CounterSheetRulesHead.PageShownToBrowser(down: false, AmbientFxCanvas.Env.PanelQuiet));
         }
 
         // ============================== the frame ==============================

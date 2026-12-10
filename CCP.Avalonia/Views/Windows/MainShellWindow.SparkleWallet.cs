@@ -23,7 +23,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         CounterSheetView? Games.ICounterSheetDoor.CounterSheet =>
             _counterSheet ??= HeaderWallet?.Parent?.Parent is Control bar && Named<Grid>("RootGrid") is { } root
-                ? CounterSheetView.Mount(this, root, bar, ConditioningControlPanel.Services.PrizeCounter.CounterSheetRules.FromWallet, () => HeaderWallet)
+                ? CounterSheetView.Mount(this, root, bar, ConditioningControlPanel.Services.PrizeCounter.CounterSheetRules.FromWallet, () => HeaderWallet, zIndex: 9990)   // WPF MainWindow.SparkleWallet.cs:21
                 : null;
 
         private AppSettings? _sparkleWalletSettings;
