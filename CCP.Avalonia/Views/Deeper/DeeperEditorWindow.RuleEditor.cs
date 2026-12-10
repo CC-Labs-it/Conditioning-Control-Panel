@@ -137,33 +137,39 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             ScheduleValidation();
         }
 
+        // WPF DeeperEditorWindow.xaml.cs:2600-2624: the custom branch seeds from the old named pattern, and every
+        // change redraws the haptic blocks and re-validates.
         private void CmbHapticPattern_SelectionChanged(object? sender, SelectionChangedEventArgs e)
         {
             if (_suppressPatternSync || _suppressDirty || _selectedHaptic == null) return;
             var idx = CmbHapticPattern.SelectedIndex;
             if (idx < 0) return;
-            if (idx < StockHapticPatterns.Names.Count)
+            if (idx >= StockHapticPatterns.Names.Count)
             {
-                _selectedHaptic.PatternName = StockHapticPatterns.Names[idx];
-                _selectedHaptic.CustomPattern = null;
-                CurveEditorPanel.IsVisible = false;
+                _selectedHaptic.CustomPattern ??= StockHapticPatterns.SeedCustomFrom(_selectedHaptic.PatternName);
+                _selectedHaptic.PatternName = null;
+                CurveEditorPanel.IsVisible = true;
+                EnsureCurveSeed();
+                RebuildCurveEditor();
             }
             else
             {
-                EnsureCurveSeed();
-                _selectedHaptic.PatternName = null;
-                CurveEditorPanel.IsVisible = true;
-                RebuildCurveEditor();
+                _selectedHaptic.CustomPattern = null;
+                _selectedHaptic.PatternName = StockHapticPatterns.Names[idx];
+                CurveEditorPanel.IsVisible = false;
             }
             MarkDirty();
+            RebuildHapticVisuals();
             ScheduleValidation();
         }
 
+        // WPF xaml.cs:2626-2632: a target change re-validates.
         private void CmbHapticTarget_SelectionChanged(object? sender, SelectionChangedEventArgs e)
         {
-            if (_suppressDirty || _selectedHaptic == null) return;
+            if (_suppressPatternSync || _suppressDirty || _selectedHaptic == null) return;
             _selectedHaptic.Target = HapticTargetAt(CmbHapticTarget.SelectedIndex);
             MarkDirty();
+            ScheduleValidation();
         }
 
         // ---------------------------------------------------------------------------------
@@ -240,8 +246,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 Canvas.SetLeft(dot, pt.X - 5);
                 Canvas.SetTop(dot, pt.Y - 5);
                 dot.PointerPressed += CurveHandle_PointerPressed;
-                dot.PointerMoved += CurveHandle_PointerMoved;
-                dot.PointerReleased += CurveHandle_PointerReleased;
                 CurveCanvas.Children.Add(dot);
                 _curveHandles.Add(dot);
             }
@@ -254,44 +258,49 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             return new Point(t * w, h - (v * h));
         }
 
+        // WPF xaml.cs:2711-2747: press a dot, drag it vertically, release. Every move rewrites the keyframe and rebuilds
+        // the dots, so the pointer is held by the CANVAS, which outlives the rebuild: a capture on the old dot would pass
+        // to the canvas the moment that dot leaves the tree, and the dots' own move and release handlers would never hear
+        // the rest of the drag (WPF only kept going while the pointer stayed over the freshly drawn dot).
         private void CurveHandle_PointerPressed(object? sender, PointerPressedEventArgs e)
         {
             if (sender is Ellipse el && el.Tag is int idx)
             {
                 if (!e.GetCurrentPoint(el).Properties.IsLeftButtonPressed) return;
                 _draggingCurveIndex = idx;
-                e.Pointer.Capture(el);
+                e.Pointer.Capture(CurveCanvas);
                 e.Handled = true;
             }
         }
 
-        private void CurveHandle_PointerMoved(object? sender, PointerEventArgs e)
+        private void CurveCanvas_PointerMoved(object? sender, PointerEventArgs e)
         {
             if (_draggingCurveIndex < 0 || _selectedHaptic?.CustomPattern == null) return;
-            if (sender is not Ellipse el) return;
+            if (_draggingCurveIndex >= _selectedHaptic.CustomPattern.Count) { _draggingCurveIndex = -1; return; }
             var h = CurveCanvas.Bounds.Height;
             if (h <= 0) return;
             var y = e.GetPosition(CurveCanvas).Y;
             var v = Math.Clamp(1.0 - (y / h), 0, 1);
             var kf = _selectedHaptic.CustomPattern[_draggingCurveIndex];
             if (kf.Length > 1) kf[1] = v;
-            Canvas.SetTop(el, Math.Clamp(y, 0, h) - 5);
             MarkDirty();
             RebuildCurveEditor();
+            ScheduleValidation(); // WPF :2740 re-validates on every drag move
         }
 
-        private void CurveHandle_PointerReleased(object? sender, PointerReleasedEventArgs e)
+        private void CurveCanvas_PointerReleased(object? sender, PointerReleasedEventArgs e)
         {
             if (_draggingCurveIndex < 0) return;
             _draggingCurveIndex = -1;
             e.Pointer.Capture(null);
-            ScheduleValidation();
         }
 
+        private void CurveCanvas_PointerCaptureLost(object? sender, PointerCaptureLostEventArgs e) => _draggingCurveIndex = -1;
+
+        // WPF xaml.cs:2749-2756: Reset is not an undo step.
         private void BtnResetCurve_Click(object? sender, RoutedEventArgs e)
         {
             if (_selectedHaptic == null) return;
-            PushUndoSnapshot();
             _selectedHaptic.CustomPattern = StockHapticPatterns.SeedCustomFrom(null);
             MarkDirty();
             RebuildCurveEditor();
@@ -1309,6 +1318,32 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             };
             host.Children.Add(border);
 
+            // WPF :3874-3949 shares one dragging index across the dots. Every move redraws the dots, so the canvas
+            // holds the pointer (the haptic panel's curve does the same, see CurveCanvas_PointerMoved): the drag follows
+            // the pointer until the button is released.
+            int draggingIdx = -1;
+            canvas.PointerMoved += (_, ev) =>
+            {
+                if (draggingIdx < 0 || target.CustomPattern == null) return;
+                if (draggingIdx >= target.CustomPattern.Count) { draggingIdx = -1; return; }
+                var hh = canvas.Bounds.Height;
+                if (hh <= 0) return;
+                var y = ev.GetPosition(canvas).Y;
+                var v = Math.Clamp(1.0 - (y / hh), 0, 1);
+                var kf = target.CustomPattern[draggingIdx];
+                if (kf.Length > 1) kf[1] = v;
+                MarkDirty();
+                Redraw();
+                ScheduleValidation(); // WPF :3928-3937 re-validates on every drag move
+            };
+            canvas.PointerReleased += (_, ev) =>
+            {
+                if (draggingIdx < 0) return;
+                draggingIdx = -1;
+                ev.Pointer.Capture(null);
+            };
+            canvas.PointerCaptureLost += (_, _) => draggingIdx = -1;
+
             void Redraw()
             {
                 canvas.Children.Clear();
@@ -1361,32 +1396,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                     };
                     Canvas.SetLeft(dot, pt.X - 5);
                     Canvas.SetTop(dot, pt.Y - 5);
-                    bool dragging = false;
                     dot.PointerPressed += (_, ev) =>
                     {
                         if (!ev.GetCurrentPoint(dot).Properties.IsLeftButtonPressed) return;
-                        dragging = true;
-                        ev.Pointer.Capture(dot);
+                        draggingIdx = captured;
+                        ev.Pointer.Capture(canvas);
                         ev.Handled = true;
-                    };
-                    dot.PointerMoved += (_, ev) =>
-                    {
-                        if (!dragging) return;
-                        var hh = canvas.Bounds.Height;
-                        if (hh <= 0) return;
-                        var y = ev.GetPosition(canvas).Y;
-                        var v = Math.Clamp(1.0 - (y / hh), 0, 1);
-                        var kf = target.CustomPattern![captured];
-                        if (kf.Length > 1) kf[1] = v;
-                        MarkDirty();
-                        Redraw();
-                        ScheduleValidation(); // WPF :3928-3937 re-validates on every drag move
-                    };
-                    dot.PointerReleased += (_, ev) =>
-                    {
-                        if (!dragging) return;
-                        dragging = false;
-                        ev.Pointer.Capture(null);
                     };
                     canvas.Children.Add(dot);
                 }

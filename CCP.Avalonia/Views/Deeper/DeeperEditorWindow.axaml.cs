@@ -444,6 +444,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             CmbHapticPattern.SelectionChanged += CmbHapticPattern_SelectionChanged;
             CmbHapticTarget.SelectionChanged += CmbHapticTarget_SelectionChanged;
             CurveCanvas.SizeChanged += CurveCanvas_SizeChanged;
+            CurveCanvas.PointerMoved += CurveCanvas_PointerMoved;
+            CurveCanvas.PointerReleased += CurveCanvas_PointerReleased;
+            CurveCanvas.PointerCaptureLost += CurveCanvas_PointerCaptureLost;
             BtnResetCurve.Click += BtnResetCurve_Click;
             BtnTestHaptic.Click += BtnTestHaptic_Click;
             BtnDeleteHaptic.Click += BtnDeleteHaptic_Click;
@@ -3179,19 +3182,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
 
         /// <summary>The clear confirm is back: WPF asked before dropping the media link and the
         /// straight port had lost the question, so the button used to wipe the link on one click.
+        /// WPF DeeperEditorWindow.xaml.cs:4978-4991: no undo step and no validation pass.
         /// </summary>
         private async void BtnLinkedMediaClear_Click(object? sender, RoutedEventArgs e)
         {
             if (string.IsNullOrEmpty(_enhancement?.MediaSource)) return;
             if (!await MessageDialog.ConfirmAsync(this, "Deeper",
                     Loc.Get("deeper_editor_linked_clear_confirm"), icon: MessageIcon.Warning)) return;
-            PushUndoSnapshot();
             _enhancement!.MediaSource = "";
             MarkDirty();
-            RefreshLinkedFilesUi();
             TeardownPreview();
             ShowPlaceholder();
-            ScheduleValidation();
+            RefreshLinkedFilesUi();
         }
 
         // ---------------------------------------------------------------------------------
