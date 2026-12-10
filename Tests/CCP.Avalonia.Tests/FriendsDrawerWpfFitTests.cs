@@ -52,6 +52,9 @@ public sealed partial class FriendsDrawerTests
             chip.Toggle();
             Dispatcher.UIThread.RunJobs();
             Assert.True(chip.IsOpen);
+            // Placement only: with motion on (a class earlier in the run can leave it so) the entrance juice is still
+            // mid-way, its 0.94 scale and 14 px slide landing the drawer's foot over the chip for a frame.
+            chip.Drawer.RenderTransform = null;
             var root = TopLevel.GetTopLevel(chip.Drawer)!;
             HeadlessRendering.RenderLiveTree(root);
             Dispatcher.UIThread.RunJobs();
