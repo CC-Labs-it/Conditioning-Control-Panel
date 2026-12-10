@@ -1,11 +1,12 @@
-// The dressing room, step one: live try-on only. Her real model on the stage, the rack with the tabs Looks, Clothes,
-// Hair, Body and Face, the stage gestures, her reactions and the app's three bubble pops. Nothing is bought, owned or
-// saved, and the tube is never changed: when the sheet closes the host sends `reset` and she goes back to the look
-// she started in, which is the one her tube shows. Everything about her is read at load from ../build/ (manifest,
-// hair index, wear index), which the app serves from a private folder.
+// The dressing room: her real model on the stage, the rack with the tabs Looks, Clothes, Hair, Body and Face, the stage
+// gestures, her reactions and the app's three bubble pops. Nothing is bought or owned and the tube is never changed,
+// but what she wears is SAVED (owner 2026-12-10): the host keeps it as the look record (Core Avatar3dLookRecord,
+// AppSettings.Avatar3dLook), hands it back in every init, and she opens in it after a close or a restart. Everything
+// about her is read at load from ../build/ (manifest, hair index, wear index), which the app serves from a private folder.
 //
 // Host frames (the counter sheet's page bridge, CounterSheetView): out { type:'ready', protocol:1 } { type:'close' }
-// { type:'log', level, msg }; in { type:'init', gentle } on every open, { type:'reset' } after every close.
+// { type:'log', level, msg } { type:'look', look: <record> } (after each settled change, before close, on reset);
+// in { type:'init', gentle, look: <record> | null } on every open, { type:'reset' } after every close.
 import { carrier } from '../../shared/carrier.js';
 import { bootStage, TINTS, HAIR_PRESETS, EYE_PRESETS, START_OUTFIT } from './boot.js';
 
@@ -47,7 +48,7 @@ const log = (level, msg) => post({ type: 'log', level, msg: String(msg) });
 host?.addEventListener('message', (e) => {
   const m = e.data;
   if (!m || typeof m.type !== 'string') return;
-  if (m.type === 'init') { gentle = !!m.gentle; document.body.classList.toggle('gentle', gentle); opened(); }
+  if (m.type === 'init') { gentle = !!m.gentle; document.body.classList.toggle('gentle', gentle); wearSaved(m.look || null); opened(); }
   else if (m.type === 'reset') { putBack(); post({ type: 'ready', protocol: 1 }); }
 });
 
@@ -671,7 +672,7 @@ function paintRack(dir = 0) {
 }
 
 // ----- under her: put it back (to the look she started in) and surprise me
-function paintDock() { $('undo').hidden = !dirty(); }
+function paintDock() { $('undo').hidden = !dirty(); saveSoon(); }
 function paintCam() {
   const row = $('camrow');
   if (!row.children.length) {
@@ -742,6 +743,67 @@ function shuffle() {
   afterChange('look', 'full', d);
 }
 
+// ============================================================ saving what she wears: the look record
+// The record (Core Avatar3dLookRecord, fixed): { v:1, look:'<look id>'|'w:<wear set id>'|'custom', parts:[part ids and
+// 'w:<wear id>'], hair:'own'|'<hair id>', tints:{ hair, eyes, <tintable part id>: '#rrggbb' }, morphs:{ <shape>: 0..1 } }.
+// Her mood is not part of it. Ids her files do not know are dropped when a record is put on her.
+let savedRec = null;           // a record init brought before her files had loaded
+let lastSent = null, saveTimer = 0;
+function toRecord(l) {
+  const parts = [...l.pieces];
+  const sorted = JSON.stringify([...parts].sort());
+  const set = sets.find((s) => JSON.stringify(s.pieces.filter((id) => !cat.get(id).base).sort()) === sorted);
+  const tints = {};
+  if (l.hairColor) tints.hair = String(l.hairColor).toLowerCase();
+  if (l.eye) tints.eyes = String(l.eye).toLowerCase();
+  for (const [k, v] of Object.entries(l.tints || {})) if (v) tints[k] = String(v).toLowerCase();
+  const morphs = {};
+  for (const [k, v] of Object.entries({ ...l.body, ...l.face })) if (v > 0.0005) morphs[k] = Math.min(1, +v.toFixed(3));
+  return { v: 1, look: set ? set.id.slice(2) : 'custom', parts, hair: (l.hair || 'h:own').slice(2), tints, morphs };
+}
+function fromRecord(rec) {
+  if (!rec || rec.v !== 1 || !st) return null;
+  const l = defaultLook();
+  l.pieces = (Array.isArray(rec.parts) ? rec.parts : []).filter((id) => cat.get(id)?.kind === 'piece' && !cat.get(id).base);
+  const h = 'h:' + (rec.hair || 'own');
+  l.hair = cat.get(h)?.kind === 'hair' ? h : startHair(l.pieces);
+  const t = rec.tints || {};
+  const hex = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
+  if (hex(t.hair)) l.hairColor = hex(t.hair);
+  l.eye = hex(t.eyes);
+  const tintable = new Set(st.parts.tintable().map((p) => p.id));
+  for (const [k, v] of Object.entries(t)) if (tintable.has(k) && hex(v)) l.tints[k] = hex(v);
+  const bodyNames = new Set(st.manifest.morphs?.body || []);
+  for (const [k, v] of Object.entries(rec.morphs || {})) {
+    if (!(k in zeroMorphs) || typeof v !== 'number' || !(v > 0)) continue;
+    (bodyNames.has(k) ? l.body : l.face)[k] = Math.min(1, v);
+  }
+  return l;
+}
+// The host's saved record: put it on her now (or at load, when her files are not in yet). The open starts from it,
+// so the undo button goes back to what she had on when the room opened.
+function wearSaved(rec) {
+  if (!st || !look) { savedRec = rec; return; }
+  const l = rec ? fromRecord(rec) : null;
+  if (l && keyOf(l) !== keyOf(look)) {
+    look = l;
+    setMorphsNow();
+    applyAll().then(hairThumbsIfStale);
+  }
+  start = clone(look);
+  lastSent = JSON.stringify(toRecord(look));
+}
+function sendLook() {
+  clearTimeout(saveTimer); saveTimer = 0;
+  if (!st || !look) return;
+  const rec = toRecord(look), json = JSON.stringify(rec);
+  if (json === lastSent) return;
+  lastSent = json;
+  post({ type: 'look', look: rec });
+}
+// Every change ends in paintDock; a slider drag settles before it is sent.
+function saveSoon() { if (!st || !look) return; clearTimeout(saveTimer); saveTimer = setTimeout(sendLook, 350); }
+
 // ============================================================ open and close (the host's sheet)
 // Every open starts on Looks with the whole of her in view.
 function opened() {
@@ -749,18 +811,15 @@ function opened() {
   if (st) st.cam.go(CAM.looks, true);
   paintTabs(); if (st) { paintRack(1); paintDock(); paintCam(); }
 }
-// After a close: what was only tried on comes off, so she is back in the look her tube shows.
+// After a close: what she has on is kept (and sent, in case the last change had not gone yet); the next open starts
+// from it.
 function putBack() {
   if (!st || !look) return;
-  if (dirty()) {
-    look = clone(start);
-    setMorphsNow();
-    applyAll().then(hairThumbsIfStale);
-    try { st.life?.setEmotion(look.mood); } catch { /* fine */ }
-  }
+  sendLook();
+  start = clone(look);
   paintDock();
 }
-$('close').addEventListener('click', () => { pop(2, 0.7, 0.25); post({ type: 'close', reason: 'back' }); });
+$('close').addEventListener('click', () => { pop(2, 0.7, 0.25); sendLook(); post({ type: 'close', reason: 'back' }); });
 $('sound').addEventListener('click', () => { soundTouched = true; soundOn = !soundOn; paintSound(); if (soundOn) pop(0, 1, 0.5); });
 $('undo').innerHTML = ICON.undo; $('dice').innerHTML = ICON.dice;
 $('undo').addEventListener('click', () => { if (!st) return; look = clone(start); tweenMorphs(); try { st.life?.setEmotion(look.mood); } catch { /* fine */ } afterChange(null, null, null); pop(2, 0.8, 0.3); });
@@ -786,8 +845,11 @@ post({ type: 'ready', protocol: 1 });
   }
   buildCatalogue();
   for (const n of [...(st.manifest.morphs?.body || []), ...(st.manifest.morphs?.face || [])]) if (st.morphs.hasMorph(n)) zeroMorphs[n] = 0;
-  start = defaultLook();
-  look = clone(start);
+  // she opens in the saved look when the host has one (init may come before her files are in)
+  look = fromRecord(savedRec) || defaultLook();
+  start = clone(look);
+  lastSent = JSON.stringify(toRecord(look));
+  savedRec = null;
   setMorphsNow();
   try { st.life?.setEmotion(look.mood); } catch { /* fine */ }
   $('veil-bar').style.width = '90%';

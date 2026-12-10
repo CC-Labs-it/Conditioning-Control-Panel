@@ -434,6 +434,19 @@ namespace ConditioningControlPanel.Models
             set { _rainLook = value ?? ""; OnPropertyChanged(); }
         }
 
+        private string _avatar3dLook = "";
+        /// <summary>
+        /// What the 3D companion wears (owner 2026-12-10): the LOOK RECORD, JSON per
+        /// Services/Companion/Avatar3dLookRecord (<c>{"v":1,"look","parts","hair","tints","morphs"}</c>), written by
+        /// the dressing room page through its host. Empty = her start look (the one her tube clips show). Kept on
+        /// this machine and in the settings backup; no server copy yet.
+        /// </summary>
+        public string Avatar3dLook
+        {
+            get => _avatar3dLook;
+            set { _avatar3dLook = value ?? ""; OnPropertyChanged(); }
+        }
+
         private string _chessLook = "";
         /// <summary>
         /// What the player's chess men wear (7.2 shop, Services/PieceByPiece/PbpLookRules), JSON

@@ -71,10 +71,21 @@ export function createStage(canvas, opts) {
   rig.add(side); rig.add(side.target);
 
   // Ground: a shadow catcher plus a faint warm disc that fades out.
+  // The catcher reaches past her whole shadow: the key comes in about 31 degrees above the floor, so a 1.82 m figure
+  // throws her head's shadow about 3 m behind her feet. The old 1.6 m disc cut her shadow at the hips with the disc's
+  // rim, which reads as a straight chop on the floor (owner screenshot, 2026-12-10). The shadow now fades out softly
+  // between SHADOW_FADE[0] and SHADOW_FADE[1] metres from her feet instead of stopping at an edge.
   const ground = new THREE.Group();
   ground.name = '__ground';
-  const shadowDisc = new THREE.Mesh(new THREE.CircleGeometry(1.6, 64),
-    new THREE.ShadowMaterial({ color: 0x000000, opacity: 0.42, transparent: true, depthWrite: false }));
+  const shadowMat = new THREE.ShadowMaterial({ color: 0x000000, opacity: 0.42, transparent: true, depthWrite: false });
+  shadowMat.onBeforeCompile = (sh) => {
+    sh.uniforms.shadowFade = { value: new THREE.Vector2(SHADOW_FADE[0], SHADOW_FADE[1]) };
+    sh.vertexShader = 'varying vec2 vGroundXY;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvGroundXY = position.xy;');
+    sh.fragmentShader = 'uniform vec2 shadowFade;\nvarying vec2 vGroundXY;\n' + sh.fragmentShader.replace(
+      'gl_FragColor = vec4( color, opacity * ( 1.0 - getShadowMask() ) );',
+      'gl_FragColor = vec4( color, opacity * ( 1.0 - getShadowMask() ) * ( 1.0 - smoothstep( shadowFade.x, shadowFade.y, length( vGroundXY ) ) ) );');
+  };
+  const shadowDisc = new THREE.Mesh(new THREE.CircleGeometry(SHADOW_FADE[1] + 0.05, 96), shadowMat);
   shadowDisc.rotation.x = -Math.PI / 2;
   shadowDisc.receiveShadow = true;
   shadowDisc.renderOrder = -2;
@@ -89,6 +100,9 @@ export function createStage(canvas, opts) {
 
   return { renderer, scene, lights: { key, fill, rim, rim2, side, rig, scene }, ground, envTex, pmrem };
 }
+
+// Where the floor shadow starts fading and where it is gone, in metres from her feet (the ground's centre).
+const SHADOW_FADE = [1.7, 3.6];
 
 // Aim the rig at the figure and fit the key's shadow box to it.
 // Round 2: beauty clamshell. A big soft key nearly frontal and a little above eye level, a soft fill from below
@@ -122,9 +136,13 @@ export function fitRig(lights, center, height, tune) {
   rim2.position.set(center.x + 1.8 * s, center.y + 1.2 * s, center.z - 2.4 * s);
   rim2.intensity = L.Lrim2;
   if (lights.scene) lights.scene.environmentIntensity = L.Lenv;
+  // The key's shadow box, seen down the key's direction and centred on her middle: wide enough for her arms flung
+  // out and tall enough for her arms over her head in a jump on heels (the farthest any room or tube clip reaches is
+  // about 0.75 m to a side and 2.3 m up), with room to spare for the soft PCF edge. 2048 texels over 2.2 m keeps a
+  // texel near 1 mm, so the wider box costs no sharpness.
   const cam = key.shadow.camera;
-  cam.left = -0.75 * s; cam.right = 0.75 * s; cam.top = 1.15 * s; cam.bottom = -1.15 * s;
-  cam.near = 0.5; cam.far = 8 * s;
+  cam.left = -1.1 * s; cam.right = 1.1 * s; cam.top = 1.6 * s; cam.bottom = -1.35 * s;
+  cam.near = 0.3; cam.far = 9 * s;
   cam.updateProjectionMatrix();
 }
 
