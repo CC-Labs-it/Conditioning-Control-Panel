@@ -51,6 +51,22 @@ namespace ConditioningControlPanel
             catch { try { onFinished?.Invoke(); } catch { } return Noop; }
         }
 
+        /// <summary>Optional: <see cref="PlayStoppable"/> for a sound held in memory (a file decrypted from an encrypted
+        /// pack, never written to disk). Arguments: the bytes, a name for the recent-sounds log, volume, tag, onStarted,
+        /// onFinished.</summary>
+        public static volatile Func<byte[], string, float, string, Action<TimeSpan>?, Action?, Action?>? PlayStoppableBytesProvider;
+
+        /// <summary><see cref="PlayStoppable"/> for <paramref name="data"/> in memory. Without a provider nothing plays:
+        /// onFinished fires at once and the stop is a no-op.</summary>
+        public static Action PlayStoppableBytes(byte[] data, string name, float volume, string tag = "audio",
+                                                Action<TimeSpan>? onStarted = null, Action? onFinished = null)
+        {
+            var p = PlayStoppableBytesProvider;
+            if (p is null || data is null || data.Length == 0) { try { onFinished?.Invoke(); } catch { } return Noop; }
+            try { return p(data, name, volume, tag, onStarted, onFinished) ?? Noop; }
+            catch { try { onFinished?.Invoke(); } catch { } return Noop; }
+        }
+
         // WPF AudioService.cs:889: zero stays silent; positive levels use the 1.5 curve and 5% floor.
         public static float SoundGain(int volumePercent, int masterVolume)
         {

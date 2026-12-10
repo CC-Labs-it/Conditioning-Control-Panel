@@ -108,6 +108,19 @@ namespace ConditioningControlPanel.Avalonia.Helpers
                 : new Uri($"{Scheme}:///{p}", UriKind.Absolute);
         }
 
+        /// <summary>The pack folder of her recorded sounds (the dressing room's <c>sfx/</c>, shared with the tube's clips).</summary>
+        internal const string SoundPrefix = Avatar3dPack.RoomPrefix + "sfx/";
+
+        /// <summary>One of her recorded sounds (<paramref name="name"/> a plain <c>.mp3</c> name, Core
+        /// <see cref="ClipSound.IsSoundName"/>), decrypted into memory; null when the name is not plain or the pack lacks it.</summary>
+        internal static byte[]? ReadSound(string? name)
+        {
+            if (!ClipSound.IsSoundName(name) || Pack is not { } pack || !pack.Has(SoundPrefix + name)) return null;
+            try { using var data = pack.ReadToMemory(SoundPrefix + name); return data.ToArray(); }
+            catch (Exception ex) when (ex is IOException or System.Security.Cryptography.CryptographicException or UnauthorizedAccessException)
+            { Serilog.Log.Debug(ex, "3D avatar sound {Name} could not be read", name); return null; }
+        }
+
         /// <summary>The dressing room set is in the pack (its manifest and model).</summary>
         internal static bool HasRoom => Pack is { } pack
             && pack.Has(Avatar3dPack.RoomPrefix + "manifest.json") && pack.Has(Avatar3dPack.RoomPrefix + "avatar.glb");

@@ -282,8 +282,6 @@ function pop(i = 0, rate = 1, vol = 0.5, delay = 0) {
   const go = () => { const a = POPS[i % 3].cloneNode(); a.volume = vol; a.preservesPitch = false; a.playbackRate = rate; a.play().catch(() => {}); };
   if (delay) setTimeout(go, delay); else go();
 }
-// Her own recorded giggles, from her files.
-const GIGGLES = ['giggle_soft.mp3', 'giggle1.mp3', 'giggle3.mp3', 'hehehe.mp3'].map((f) => new URL('../build/sfx/' + f, import.meta.url).href);
 function paintSound() { const b = $('sound'); b.setAttribute('aria-pressed', String(soundOn)); b.innerHTML = soundOn ? ICON.soundOn : ICON.soundOff; b.title = soundOn ? 'Sound on' : 'Sound off'; }
 window.addEventListener('pointerdown', (e) => {
   if (soundTouched || e.target.closest('#sound')) return;
@@ -292,9 +290,16 @@ window.addEventListener('pointerdown', (e) => {
 
 // ============================================================ her reactions
 let lastReact = 0, reactN = 0;
+// Her giggle (owner pick 2026-12-10): the recorded light laugh, hand to her mouth, with one of her nine recorded laughs
+// (acting.json giggleStyles.M, picked by LIFE, never the same one twice in a row). Aloud on every mod while the room's
+// sound is on; with it off she plays the same laugh silent. Returns LIFE's answer for a giggle (its sound and timing).
 function emote(name, withSound = false) {
-  if (!st?.life) return;
-  try { st.life.playEmote(name, withSound && soundOn ? GIGGLES[Math.floor(Math.random() * GIGGLES.length)] : null); } catch (e) { console.warn(e); }
+  if (!st?.life) return null;
+  try {
+    if (name === 'giggle') return st.life.giggle({ sound: withSound && soundOn });
+    st.life.playEmote(name, null);
+  } catch (e) { console.warn(e); }
+  return null;
 }
 function act(name) { if (!st?.life) return; try { st.life.act(name); } catch (e) { console.warn(e); } }
 function react(kind) {
@@ -1115,9 +1120,16 @@ async function revealThenClose() {
   await wait(60);
   if (run !== lookRevealRun) return;
   if (!calm()) { burst(pointFor('dress'), 9); pop(0, 1.2, 0.35); pop(1, 1.5, 0.25, 120); }
-  emote('giggle', true);
-  await wait(gentle ? 750 : 560);
+  await wait(laughHold(emote('giggle', true)));
   if (run === lookRevealRun) closeNow();
+}
+// How long the reveal stays up after her giggle: until her laugh has been heard (the sound starts faceAt into the
+// giggle), at most 2.4 s; with the sound off, as before.
+function laughHold(g) {
+  const base = gentle ? 750 : 560;
+  if (!g || !g.sound) return base;
+  const s = st.life.sounds?.().giggle?.find((x) => x.file === g.sound);
+  return s ? Math.min(2400, Math.max(base, Math.round(((g.faceAt || 0) + s.end) * 1000) + 120)) : base;
 }
 $('close').addEventListener('click', () => {
   if (lookRevealRun) { closeNow(); return; }

@@ -131,6 +131,19 @@ export const EMOTES = {
     label: 'Giggle', dur: 1.9, mouth: 0.75, noBlink: true, track: true, sfx: ['giggle1.mp3', 'giggle2.mp3', 'giggle3.mp3', 'giggle4.mp3', 'giggle7.mp3', 'giggle8.mp3', 'giggle_soft.mp3'],
     run(t, d, k) {
       const s = k.snd;
+      if (!s && k.style) {
+        // lane LAUGH: a style giggle with no measured sound (silent, or a sound not in giggles.json): the laughing face on
+        // the clip alone, a steady half-open smile, never the 5.6 Hz bounce below
+        const e = env(t, d, 0.2, 0.5);
+        k.m('mouthSmileLeft', 0.7 * e); k.m('mouthSmileRight', 0.68 * e);
+        k.m('cheekSquintLeft', 0.55 * e); k.m('cheekSquintRight', 0.55 * e);
+        k.m('eyeSquintLeft', 0.3 * e); k.m('eyeSquintRight', 0.3 * e);
+        k.m('jawOpen', 0.14 * e); k.m('mouthUpperUpLeft', 0.3 * e); k.m('mouthUpperUpRight', 0.3 * e);
+        k.m('mouthLowerDownLeft', 0.12 * e); k.m('mouthLowerDownRight', 0.12 * e);
+        k.m('browInnerUp', 0.2 * e);
+        k.lid(0.06 * e);
+        return;
+      }
       if (s && k.style) {
         // giggle options (acting.json giggleStyles), for the owner to pick from: no per-"ha" shoulder or arm shake.
         // A and C: a recorded body clip carries her; LIFE adds only the laughing face, the mouth on the sound and a
@@ -1224,6 +1237,9 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
   function giggle(how = {}) {
     const GS = acting && acting.giggleStyles;
     if (how.style && GS && GS[how.style]) return giggleStyle(how.style, GS[how.style], how);
+    // lane LAUGH: acting.json giggleDefault names the style every plain giggle plays (the recorded light laugh)
+    const DS = defaultGiggleStyle();
+    if (DS) return giggleStyle(DS, GS[DS], how);
     let url = null;
     if (typeof how.sound === 'string') url = how.sound.includes('/') ? how.sound : sfxBase + how.sound;
     else if (how.sound !== false) { const f = pickSound('giggle', how); if (f) url = sfxBase + f; }
@@ -1240,8 +1256,10 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
     // how.track: the clip whose track drives a silent run (a bake or a capture places the sound itself)
     const f = typeof how.sound === 'string' ? sndName(how.sound) : how.track ? sndName(how.track) : pickFrom(G.sounds || []);
     const silent = how.sound === false || how.sound === null;
-    playEmote('giggle', f ? sfxBase + f : null, { style: name, styleDef: G, noAudio: silent });
-    return { style: name, sound: f && !silent ? f : null, track: f, dur: emote ? emote.dur : 0, body: emote ? emote.bodyId : null };
+    // a full url keeps its own folder (lane LAUGH's candidate page plays sounds from build/sfx-laugh/)
+    const src = typeof how.sound === 'string' && how.sound.includes('/') ? how.sound : f ? sfxBase + f : null;
+    playEmote('giggle', src, { style: name, styleDef: G, noAudio: silent });
+    return { style: name, sound: f && !silent ? f : null, track: f, dur: emote ? emote.dur : 0, body: emote ? emote.bodyId : null, faceAt: emote && emote.bodyId ? (G.faceAt || 0) : 0 };
   }
   function laugh(how = {}) { return act('laugh', { sound: how.sound !== false }); }
   // what goes with what, for a page or a bake: every giggle sound with its length, size and whether the hand comes
@@ -1256,9 +1274,22 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
     return { giggle: giggles, acts: S.acts || {} };
   }
 
+  // lane LAUGH: the style a plain giggle plays (acting.json giggleDefault), or null for the old sound-driven giggle
+  function defaultGiggleStyle() {
+    const GS = acting && !acting.failed && acting.giggleStyles;
+    const id = acting && !acting.failed ? acting.giggleDefault : null;
+    return id && GS && GS[id] ? id : null;
+  }
   function playEmote(name, audioUrl, how = {}) {
     const def = EMOTES[name];
     if (!def) { console.warn('[life] unknown emote', name); return false; }
+    // lane LAUGH: a plain playEmote('giggle', url) from a page (the dressing room's button) plays the default style with
+    // that sound; an act's timed emote (noBody) keeps its own body clip and only borrows the face
+    if (name === 'giggle' && !how.styleDef && !how.noBody && !how.legacy && defaultGiggleStyle()) { // legacy: the old giggle, for comparisons
+      const DS = defaultGiggleStyle();
+      giggleStyle(DS, acting.giggleStyles[DS], { sound: audioUrl === undefined ? true : audioUrl === null ? false : audioUrl });
+      return true;
+    }
     endEmote();
     let url = audioUrl;
     if (url === undefined && opts.defaultSfx && def.sfx && def.sfx.length) { const f = pickSound(name); if (f) url = sfxBase + f; }
@@ -1277,7 +1308,7 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
       // cut so the clip leaves as the sound ends
       const id = layers.body && G.body ? pickClip(G.body) : null;
       if (id) {
-        const to = G.settle || !snd ? G.to : Math.min(G.to != null ? G.to : 1e9, (G.from || 0) + (G.faceAt || 0) + snd.end + (G.tail != null ? G.tail : 0.4));
+        const to = G.settle || G.keep || !snd ? G.to : Math.min(G.to != null ? G.to : 1e9, (G.from || 0) + (G.faceAt || 0) + snd.end + (G.tail != null ? G.tail : 0.4));
         e.clipDur = director.playBody(id, { from: G.from, to, fade: G.fade != null ? G.fade : 0.25, out: G.out, settle: !!G.settle });
         if (e.clipDur) {
           e.bodyId = id; e.headCut = G.headCut || 0; delay = Math.min(G.faceAt || 0, e.clipDur * 0.8);

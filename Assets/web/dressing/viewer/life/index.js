@@ -4,7 +4,7 @@
 //   createLife({ THREE, scene, model, manifest, mixer, getMorph, setMorph, bones })
 //     -> { update(dt), setEmotion(name), playEmote(name, audioUrl?), say(clipUrl, visemeTrackUrl), stopSpeaking(), list() }
 // Extras (additive, optional): camera, options in the argument; lookAt(), setCamera(), setLayer(), layers, preload(),
-// time, state(), act(name, {sound}), giggle({sound, soft, big, hand}), laugh({sound}), sounds(), tracksReady.
+// time, state(), act(name, {sound}), stopAct(), giggle({sound, soft, big, hand}), laugh({sound}), sounds(), tracksReady.
 // Call update(dt) every frame AFTER mixer.update(dt).
 //
 // How it layers on top of everything else:
@@ -95,6 +95,9 @@ export const EMOTIONS = {
   },
 };
 
+// lane TRANCE: the extra face keys an act or a clip entry of acting.json may carry (see clipFace)
+const TRANCE_KEYS = ['faceAdd', 'lid', 'blink', 'blinkSlow', 'drift', 'closedSpan', 'closedEase', 'blinks'];
+
 // Mouth shapes that step back while she talks or giggles, so visemes and emotes read.
 const MOUTH = new Set(['jawOpen', 'jawForward', 'jawLeft', 'jawRight', 'mouthClose', 'mouthFunnel', 'mouthPucker', 'mouthLeft', 'mouthRight',
   'mouthSmileLeft', 'mouthSmileRight', 'mouthFrownLeft', 'mouthFrownRight', 'mouthDimpleLeft', 'mouthDimpleRight', 'mouthStretchLeft',
@@ -128,6 +131,47 @@ export const EMOTES = {
     label: 'Giggle', dur: 1.9, mouth: 0.75, noBlink: true, track: true, sfx: ['giggle1.mp3', 'giggle2.mp3', 'giggle3.mp3', 'giggle4.mp3', 'giggle7.mp3', 'giggle8.mp3', 'giggle_soft.mp3'],
     run(t, d, k) {
       const s = k.snd;
+      if (!s && k.style) {
+        // lane LAUGH: a style giggle with no measured sound (silent, or a sound not in giggles.json): the laughing face on
+        // the clip alone, a steady half-open smile, never the 5.6 Hz bounce below
+        const e = env(t, d, 0.2, 0.5);
+        k.m('mouthSmileLeft', 0.7 * e); k.m('mouthSmileRight', 0.68 * e);
+        k.m('cheekSquintLeft', 0.55 * e); k.m('cheekSquintRight', 0.55 * e);
+        k.m('eyeSquintLeft', 0.3 * e); k.m('eyeSquintRight', 0.3 * e);
+        k.m('jawOpen', 0.14 * e); k.m('mouthUpperUpLeft', 0.3 * e); k.m('mouthUpperUpRight', 0.3 * e);
+        k.m('mouthLowerDownLeft', 0.12 * e); k.m('mouthLowerDownRight', 0.12 * e);
+        k.m('browInnerUp', 0.2 * e);
+        k.lid(0.06 * e);
+        return;
+      }
+      if (s && k.style) {
+        // giggle options (acting.json giggleStyles), for the owner to pick from: no per-"ha" shoulder or arm shake.
+        // A and C: a recorded body clip carries her; LIFE adds only the laughing face, the mouth on the sound and a
+        // small head and chest move on the low-passed loudness. B: no clip; face, narrowed eyes, mouth on the sound,
+        // a small head tilt and one soft shoulder lift for the whole giggle, the body staying in her idle.
+        const B = k.style === 'B';
+        const e = smooth((t - s.onset + 0.14) / 0.14) * smooth((d - t) / s.release);
+        const mo = s.at(t + 0.03) * s.size;
+        const sm = s.soft(t) * s.size;
+        k.m('mouthSmileLeft', 0.7 * e); k.m('mouthSmileRight', 0.68 * e);
+        k.m('cheekSquintLeft', (B ? 0.75 : 0.55) * e); k.m('cheekSquintRight', (B ? 0.75 : 0.55) * e);
+        k.m('eyeSquintLeft', (B ? 0.5 : 0.3) * e); k.m('eyeSquintRight', (B ? 0.5 : 0.3) * e);
+        k.m('jawOpen', (0.08 + 0.3 * mo) * e);
+        k.m('mouthUpperUpLeft', 0.3 * e); k.m('mouthUpperUpRight', 0.3 * e);
+        k.m('mouthLowerDownLeft', (0.1 + 0.18 * mo) * e); k.m('mouthLowerDownRight', (0.1 + 0.18 * mo) * e);
+        k.m('browInnerUp', 0.2 * e);
+        k.lid((B ? 0.12 : 0.06) * e);
+        if (B) {
+          const lift = smooth((t - s.onset + 0.1) / 0.45) * smooth((d - t) / 0.6);
+          k.head(3 * lift + 1.2 * sm, -2 * lift, 5 * lift);
+          k.shoulders(2.2 * lift, 0.6 * lift);
+          k.eyes(0, 1.5 * lift);
+        } else {
+          k.head(2.0 * sm, 0, 0);
+          k.spine(1.2 * sm, 0, 0);
+        }
+        return;
+      }
       if (s) {
         // a known sound (build/sfx/giggles.json): t is the sound's own clock. She starts as the sound starts, each "ha"
         // opens the mouth and lifts the shoulders while it sounds, a silence inside the sound lets her sink back with
@@ -291,9 +335,14 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
     let mx = 0;
     for (let i = 0; i < ev.length; i++) { let sm = 0, c = 0; for (let q = i - W; q <= i + W; q++) if (q >= 0 && q < ev.length) { sm += ev[q]; c++; } slowA[i] = sm / c; mx = Math.max(mx, slowA[i]); }
     if (mx > 0) for (let i = 0; i < ev.length; i++) slowA[i] /= mx;
+    // soft loudness (0.25 s wide, peak 1): for the giggle options, a head and chest move that never buzzes
+    const W2 = Math.round(0.12 * rate), softA = new Float32Array(ev.length);
+    let mx2 = 0;
+    for (let i = 0; i < ev.length; i++) { let sm = 0, c = 0; for (let q = i - W2; q <= i + W2; q++) if (q >= 0 && q < ev.length) { sm += ev[q]; c++; } softA[i] = sm / c; mx2 = Math.max(mx2, softA[i]); }
+    if (mx2 > 0) for (let i = 0; i < ev.length; i++) softA[i] /= mx2;
     const pulses = j.pulses || [];
     const s = { file: f, onset: j.onset || 0, end: j.end || j.duration || 1, duration: j.duration || 1, size: j.size != null ? j.size : 1, maxGap: j.maxGap || 0, release: 0.35, pulses,
-      at: (t) => sample(ev, t), slow: (t) => sample(slowA, t),
+      at: (t) => sample(ev, t), slow: (t) => sample(slowA, t), soft: (t) => sample(softA, t),
       pulse: (t) => { let p = 0; for (const [pt, a] of pulses) p = Math.max(p, a * bump(t, pt - 0.02, 0.09)); return p; } };
     sndCache.set(f, s);
     return s;
@@ -341,6 +390,7 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
   const pickClip = (x) => { for (const id of Array.isArray(x) ? x : x ? [x] : []) if (director.has(id) && !director.isBad(id)) return id; return null; };
   let bodyAct = null; // { id, face, gaze, span, headK } for the clip an act or emote started; acting.clips covers the rest
   const pending = []; // [{ at, fn }] on LIFE's clock
+  let blinkSlowK = 1; // lane TRANCE: blinks run this many times slower while a trance act asks for it
 
   // --- morph availability
   const known = new Set();
@@ -381,6 +431,45 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
       if (b.quaternion.equals(st.last)) b.quaternion.copy(st.pre);
       st.pre.copy(b.quaternion); st.last.copy(b.quaternion);
     }
+  }
+  // --- feet keep (acting.json acts.<name>.spans.<clip>.plant): a clip that travels while it hops is held in place.
+  // The cheer's hops drifted her stance 13 to 25 cm backwards and the clip then dragged the right foot back in one
+  // step; with this the pelvis slides so the midpoint of her feet stays where it was when the act began (sideways and
+  // forward only, never up), weighted by the clip's weight so it fades with the clip. Taken off again next frame.
+  const pelvisB = B(sk.pelvis || 'pelvis'), footLB = B('foot_l'), footRB = B('foot_r');
+  let plant = null; // { id, mid0 } feet midpoint in model space when the act began
+  let plantSt = null; // { pre, last } pelvis positions
+  const pv1 = new THREE.Vector3(), pv2 = new THREE.Vector3(), pv3 = new THREE.Vector3();
+  function feetMid(out) {
+    footLB.getWorldPosition(pv1); footRB.getWorldPosition(pv2);
+    return model.worldToLocal(out.copy(pv1).add(pv2).multiplyScalar(0.5));
+  }
+  function startPlant(id) {
+    if (!pelvisB || !footLB || !footRB) return;
+    model.updateMatrixWorld(true);
+    plant = { id, mid0: feetMid(new THREE.Vector3()) };
+  }
+  function beginPlant() {
+    if (plantSt && pelvisB.position.equals(plantSt.last)) pelvisB.position.copy(plantSt.pre);
+    plantSt = null;
+  }
+  function applyPlant() {
+    if (!plant) return;
+    const w = director.overlayWeight(plant.id);
+    if (w <= 0 && !director.overlays().some((o) => o.id === plant.id)) { plant = null; return; }
+    model.updateMatrixWorld(true);
+    const d = plant.mid0.clone().sub(feetMid(new THREE.Vector3()));
+    d.y = 0;
+    d.multiplyScalar(w);
+    if (d.lengthSq() < 1e-8) return;
+    // model-space offset -> the pelvis parent's space
+    const p0 = pelvisB.getWorldPosition(new THREE.Vector3());
+    const wOff = model.localToWorld(d.clone()).sub(model.localToWorld(pv3.set(0, 0, 0)));
+    const par = pelvisB.parent;
+    const target = par ? par.worldToLocal(p0.clone().add(wOff)) : p0.add(wOff);
+    plantSt = { pre: pelvisB.position.clone(), last: null };
+    pelvisB.position.copy(target);
+    plantSt.last = pelvisB.position.clone();
   }
   function applyBones() {
     model.updateMatrixWorld(true);
@@ -596,6 +685,7 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
       if (blink.next <= 0 && !suppressed) {
         blink.phase = 0;
         blink.tClose = rr(0.065, 0.09); blink.tHold = rr(0.015, 0.045); blink.tOpen = rr(0.12, 0.19);
+        if (blinkSlowK !== 1) { blink.tClose *= blinkSlowK; blink.tHold *= blinkSlowK; blink.tOpen *= blinkSlowK; } // lane TRANCE: heavy, slow blinks
         if (blink.double) { blink.double = false; blink.next = rr(2, 6); }
         else if (rand() < 0.14) { blink.double = true; blink.next = rr(0.18, 0.3); }
         else blink.next = rr(2.0, 6.0) * (rand() < 0.2 ? 0.5 : 1);
@@ -668,6 +758,7 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
     const dt = clamp(dtIn || 0, 0, 0.1);
     time += dt;
     beginBones();
+    beginPlant();
     headAcc = [0, 0, 0]; spineAcc = [0, 0, 0]; shoulderAcc = [0, 0, 0]; breathAcc = 0; eyeAcc = [0, 0]; lidAcc = 0;
     // body clips: the director sets next frame's weights; while a clip carries the body, sway and finger life back off
     director.update(dt, !layers.body);
@@ -682,6 +773,8 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
     // weight of one-shot clips only (the looping idle under them does not count: it is her standing still)
     const ovW = director.overlays().reduce((a, o) => Math.max(a, o.w), 0);
     if (cf.w > 0 && layers.emotion) blendFace(emo, cf);
+    if (cf.xw > 0 && layers.emotion) blendExtra(emo, cf);
+    blinkSlowK = cf.x && cf.x.blinkSlow != null ? lerp(1, cf.x.blinkSlow, cf.xw) : 1;
     let mouthDuck = 1;
     // emote
     let emoteNoBlink = false;
@@ -704,6 +797,7 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
         const k = { m, head: (p, y, r) => head(p * hc, y * hc, r * hc), spine, shoulders, breath: breathK, eyes, lid, loud: -1 };
         bodyK = 1 - 0.7 * cut; // its own body clip does the shoulders and chest
         k.snd = emote.snd;
+        k.style = emote.style || null;
         let raw = -1;
         if (emote.snd) raw = -1; // the track drives her, never the live level
         else if (emote.analyser && !opts.manualClock && !emote.audio.paused) { const lv = analyserLevel(emote.analyser); if (lv >= 0) raw = clamp01(lv * 6); }
@@ -827,7 +921,7 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
         gaze.saccNext = speaking > 0.5 ? rr(0.4, 1.4) : rr(0.6, 2.4);
       }
       gaze.glanceNext -= dt * (layers.emotion ? emo.glance : 1);
-      if (!gaze.glance && gaze.glanceNext <= 0 && !emote && cf.gw < 0.2 && ovW < 0.5) {
+      if (!gaze.glance && gaze.glanceNext <= 0 && !emote && cf.gw < 0.2 && cf.dw < 0.2 && ovW < 0.5) {
         const side = rand() < 0.5 ? -1 : 1;
         gaze.glance = { yaw: side * rr(12, 26), pitch: rr(-12, 5), t: 0, hold: rr(0.6, 1.6) };
         if (rand() < 0.35) triggerBlink(0.05);
@@ -845,7 +939,13 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
         gy = lerp(gy, tg[0] + gaze.sacc[0] * 0.6, gw); gp = lerp(gp, tg[1] + gaze.sacc[1] * 0.6, gw);
         follow *= 1 - Math.max(gw, 0.6 * ovW); // and LIFE stops pulling the head back toward you
       }
-      if (gaze.glance && cf.gw > 0.2) gaze.glance = null;
+      // lane TRANCE: unfocused eyes wander in a slow, slightly flattened circle (drift [degrees, seconds a turn])
+      if (cf.dw > 0 && cf.drift) {
+        const ph = (time / Math.max(0.5, cf.drift[1] || 4)) * 2 * Math.PI;
+        const r = (cf.drift[0] || 0) * cf.dw * (1 - cf.closed);
+        gy += r * Math.cos(ph); gp += 0.6 * r * Math.sin(ph);
+      }
+      if (gaze.glance && (cf.gw > 0.2 || cf.dw > 0.2)) gaze.glance = null;
       if (gaze.glance) {
         const gl = gaze.glance; gl.t += dt;
         if (gl.t < gl.hold) { gy = gl.yaw; gp = gl.pitch; follow = 0.45; }
@@ -915,6 +1015,7 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
     }
 
     applyBones();
+    applyPlant();
     flushMorphs();
   }
 
@@ -926,14 +1027,31 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
     if (bodyAct && bodyAct.id === o.id && bodyAct.run === o.run) return bodyAct;
     return (acting && acting.clips[o.id]) || null;
   }
+  // Lane TRANCE adds (all optional, per act or per clip): faceAdd { morph: value } on top of the face, lid (0..1, the
+  // resting lid instead of the face's), blink (blink-rate factor) and blinkSlow (a blink takes this many times longer),
+  // drift [degrees, seconds a turn]: the eyes circle slowly by that much, closedSpan [from, to] clip seconds: the eyes
+  // close over that span only (eased over closedEase seconds, default 0.35), blinks [clip seconds]: a blink at each.
   function clipFace() {
-    const out = { w: 0, face: null, faceK: 1, gw: 0, gaze: [0, 0], closed: 0 };
+    const out = { w: 0, face: null, faceK: 1, gw: 0, gaze: [0, 0], closed: 0, x: null, xw: 0, dw: 0, drift: null, cw: 0 };
     if (!acting || !layers.body) return out;
     for (const o of director.overlays()) {
       const sp = specFor(o);
       if (!sp) continue;
+      const w0 = o.w;
       let w = o.w;
       if (Array.isArray(sp.span)) w *= smooth((o.clipT - sp.span[0] + 0.3) / 0.3) * smooth((sp.span[1] + 0.3 - o.clipT) / 0.3);
+      if (w0 > out.xw && (sp.faceAdd || sp.lid != null || sp.blink != null || sp.blinkSlow != null)) { out.xw = w0; out.x = sp; }
+      if (Array.isArray(sp.drift) && w0 > out.dw) { out.dw = w0; out.drift = sp.drift; }
+      if (Array.isArray(sp.closedSpan)) {
+        const e = sp.closedEase || 0.35, cs = sp.closedSpan;
+        const c = w0 * smooth((o.clipT - cs[0] + e) / e) * smooth((cs[1] + e - o.clipT) / e);
+        if (c > out.cw) out.cw = c;
+      }
+      if (Array.isArray(sp.blinks) && o.live) {
+        const last = blinkClock.get(o.run);
+        if (last != null) for (const bt of sp.blinks) if ((last < bt && o.clipT >= bt) || (o.held && last > o.clipT && o.clipT >= bt)) triggerBlink(0);
+        blinkClock.set(o.run, o.clipT);
+      }
       if (w <= out.w && w <= out.gw) continue;
       if (sp.face && w > out.w) { out.w = w; out.face = sp.face; out.faceK = sp.faceK != null ? sp.faceK : 1; }
       if (sp.gaze && sp.gaze !== 'you' && w > out.gw) {
@@ -942,8 +1060,11 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
         out.closed = sp.gaze === 'closed' ? w : 0;
       }
     }
+    if (out.cw > out.closed) out.closed = out.cw;
+    if (blinkClock.size > 8) { const live = new Set(director.overlays().map((o) => o.run)); for (const k of blinkClock.keys()) if (!live.has(k)) blinkClock.delete(k); }
     return out;
   }
+  const blinkClock = new Map(); // overlay run -> clip time last frame (acting blinks)
   function blendFace(emo, cf) {
     const f = typeof cf.face === 'string' ? EMOTIONS[cf.face] : { face: cf.face };
     if (!f) return;
@@ -953,6 +1074,14 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
     emo.lid = emo.lid * (1 - w) + w * (f.lid || 0);
     emo.gaze = [emo.gaze[0] * (1 - w) + w * ((f.gaze && f.gaze[0]) || 0), emo.gaze[1] * (1 - w) + w * ((f.gaze && f.gaze[1]) || 0)];
     emo.head = emo.head.map((x) => x * (1 - w)); // the clip carries the head
+  }
+  // lane TRANCE: the extra face keys of the act or clip that plays (weight = the clip's weight)
+  function blendExtra(emo, cf) {
+    const x = cf.x, w = cf.xw;
+    if (!x || w <= 0) return;
+    if (x.faceAdd) for (const [n, v] of Object.entries(x.faceAdd)) emo.face[n] = (emo.face[n] || 0) + w * v;
+    if (x.lid != null) emo.lid = emo.lid * (1 - w) + w * x.lid;
+    if (x.blink != null) emo.blink = emo.blink * (1 - w) + w * x.blink;
   }
 
   // viseme weights at time t: trapezoids around each cue, 60 ms blends, rounding starts early
@@ -1003,11 +1132,17 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
     const a = acting && acting.acts[name];
     if (!a) { console.warn('[life] unknown act', name); return 0; }
     for (let i = pending.length - 1; i >= 0; i--) if (pending[i].act) pending.splice(i, 1);
+    // lane TRANCE: a looping act (acts.<name>.loop, e.g. dazed) holds until stopAct(), another act or a Motion clip;
+    // asking for it again while it holds ends it, so a panel or sheet button toggles it
+    if (a.loop && layers.body) {
+      const cur = director.overlays().find((o) => o.live && o.held && bodyAct && bodyAct.id === o.id && bodyAct.run === o.run && bodyAct.act === name);
+      if (cur) { stopAct(); return 0; }
+    }
     if (a.mood && EMOTIONS[a.mood]) setEmotion(a.mood, { quiet: true });
     const id = layers.body ? pickClip(a.clips || a.clip) : null;
     let dur = 0;
     if (id) {
-      dur = director.playBody(id, { from: a.from, to: a.to, fade: a.fade != null ? a.fade : 0.3, out: a.out });
+      dur = director.playBody(id, spanFor(a, id));
       if (!dur) {
         // not loaded yet: play it as soon as it is (only if nothing else started meanwhile)
         const ask = time;
@@ -1015,16 +1150,16 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
         lastAsk = ask;
         return 0.01;
       }
-      noteAct(a, id);
+      noteAct(a, id, name);
     } else if (a.fallback && EMOTES[a.fallback]) { playEmote(a.fallback, null); return EMOTES[a.fallback].dur; }
     actEmote(a, id, name, how);
     return dur;
   }
   let lastAsk = -1;
   function startAct(a, id, name, how) {
-    const dur = director.playBody(id, { from: a.from, to: a.to, fade: a.fade != null ? a.fade : 0.3, out: a.out });
+    const dur = director.playBody(id, spanFor(a, id));
     if (!dur) return;
-    noteAct(a, id);
+    noteAct(a, id, name);
     actEmote(a, id, name, how);
   }
   function actEmote(a, id, name, how) {
@@ -1036,10 +1171,25 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
     const go = () => playEmote(a.emote, f ? sfxBase + f : null, { noBody: true });
     if (at > 0) pending.push({ at: time + at, fn: go, act: true }); else go();
   }
-  function noteAct(a, id) {
+  // an act's span of its clip: acts.<name>.spans.<clip> (per clip, wins) over the act's own from / to / out
+  function spanFor(a, id) {
+    const sp = (a.spans && a.spans[id]) || {};
+    const pick = (k) => (sp[k] !== undefined ? sp[k] : a[k]);
+    return { from: pick('from'), to: pick('to'), fade: pick('fade') != null ? pick('fade') : 0.3, out: pick('out'), settle: !!pick('settle'), loop: !!pick('loop') };
+  }
+  function noteAct(a, id, name) {
+    const sp = (a.spans && a.spans[id]) || {};
+    if (sp.plant || (a.plant && !a.spans)) startPlant(id); else if (plant) plant = null;
     const o = director.overlays().find((x) => x.id === id && x.live);
     const base = acting.clips[id] || {};
-    bodyAct = { id, run: o ? o.run : null, face: a.face !== undefined ? a.face : base.face, gaze: a.gaze !== undefined ? a.gaze : base.gaze, span: a.span !== undefined ? a.span : base.span, faceK: a.faceK != null ? a.faceK : base.faceK };
+    bodyAct = { id, run: o ? o.run : null, act: name || null, face: a.face !== undefined ? a.face : base.face, gaze: a.gaze !== undefined ? a.gaze : base.gaze, span: a.span !== undefined ? a.span : base.span, faceK: a.faceK != null ? a.faceK : base.faceK };
+    // lane TRANCE: the trance acts' extra face keys (see clipFace), the act's own over the clip's
+    for (const k of TRANCE_KEYS) { const v = a[k] !== undefined ? a[k] : base[k]; if (v !== undefined) bodyAct[k] = v; }
+  }
+  // end a looping (or any) act: the clip fades back into the idle
+  function stopAct(fade = 0.9) {
+    for (let i = pending.length - 1; i >= 0; i--) if (pending[i].act) pending.splice(i, 1);
+    return director.stopOverlay(fade);
   }
   function endEmote() {
     if (!emote) return;
@@ -1085,11 +1235,31 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
   // the matched calls: LIFE picks the sound and the motion together. how.sound: true (default) picks a matching
   // recorded clip, false is silent, a file name or url plays that one.
   function giggle(how = {}) {
+    const GS = acting && acting.giggleStyles;
+    if (how.style && GS && GS[how.style]) return giggleStyle(how.style, GS[how.style], how);
+    // lane LAUGH: acting.json giggleDefault names the style every plain giggle plays (the recorded light laugh)
+    const DS = defaultGiggleStyle();
+    if (DS) return giggleStyle(DS, GS[DS], how);
     let url = null;
     if (typeof how.sound === 'string') url = how.sound.includes('/') ? how.sound : sfxBase + how.sound;
     else if (how.sound !== false) { const f = pickSound('giggle', how); if (f) url = sfxBase + f; }
     playEmote('giggle', url);
     return { sound: url ? sndName(url) : null, dur: emote ? emote.dur : 0, hand: !!(emote && emote.bodyId) };
+  }
+  // a giggle option (acting.json giggleStyles.<A|B|C>): its own sounds and body. With the sound off it plays the
+  // same motion from the same sound's track, silent, so the motion does not change with the switch.
+  function giggleStyle(name, G, how) {
+    // its clip not loaded yet (first press on a page that did not warm it): load it, then play, rather than playing
+    // the option without its body
+    const bid = layers.body && G.body ? pickClip(G.body) : null;
+    if (bid && !director.isReady(bid)) { director.load(bid).then(() => giggleStyle(name, G, how)).catch(() => {}); return { style: name, pending: true }; }
+    // how.track: the clip whose track drives a silent run (a bake or a capture places the sound itself)
+    const f = typeof how.sound === 'string' ? sndName(how.sound) : how.track ? sndName(how.track) : pickFrom(G.sounds || []);
+    const silent = how.sound === false || how.sound === null;
+    // a full url keeps its own folder (lane LAUGH's candidate page plays sounds from build/sfx-laugh/)
+    const src = typeof how.sound === 'string' && how.sound.includes('/') ? how.sound : f ? sfxBase + f : null;
+    playEmote('giggle', src, { style: name, styleDef: G, noAudio: silent });
+    return { style: name, sound: f && !silent ? f : null, track: f, dur: emote ? emote.dur : 0, body: emote ? emote.bodyId : null, faceAt: emote && emote.bodyId ? (G.faceAt || 0) : 0 };
   }
   function laugh(how = {}) { return act('laugh', { sound: how.sound !== false }); }
   // what goes with what, for a page or a bake: every giggle sound with its length, size and whether the hand comes
@@ -1104,22 +1274,49 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
     return { giggle: giggles, acts: S.acts || {} };
   }
 
+  // lane LAUGH: the style a plain giggle plays (acting.json giggleDefault), or null for the old sound-driven giggle
+  function defaultGiggleStyle() {
+    const GS = acting && !acting.failed && acting.giggleStyles;
+    const id = acting && !acting.failed ? acting.giggleDefault : null;
+    return id && GS && GS[id] ? id : null;
+  }
   function playEmote(name, audioUrl, how = {}) {
     const def = EMOTES[name];
     if (!def) { console.warn('[life] unknown emote', name); return false; }
+    // lane LAUGH: a plain playEmote('giggle', url) from a page (the dressing room's button) plays the default style with
+    // that sound; an act's timed emote (noBody) keeps its own body clip and only borrows the face
+    if (name === 'giggle' && !how.styleDef && !how.noBody && !how.legacy && defaultGiggleStyle()) { // legacy: the old giggle, for comparisons
+      const DS = defaultGiggleStyle();
+      giggleStyle(DS, acting.giggleStyles[DS], { sound: audioUrl === undefined ? true : audioUrl === null ? false : audioUrl });
+      return true;
+    }
     endEmote();
     let url = audioUrl;
     if (url === undefined && opts.defaultSfx && def.sfx && def.sfx.length) { const f = pickSound(name); if (f) url = sfxBase + f; }
     // a sound measured in giggles.json drives the emote from its track (only for emotes that read one: the giggle)
     const snd = url && def.track ? sndTrack(url) : null;
-    const e = { name, def, t: 0, dur: def.dur, audio: null, env: null, analyser: null, clipDur: 0, bodyId: null, headCut: 0, audioStarted: false, snd, playing: false, free: false, wait: 0 };
+    const e = { name, def, t: 0, dur: def.dur, audio: null, env: null, analyser: null, clipDur: 0, bodyId: null, headCut: 0, audioStarted: false, snd, playing: false, free: false, wait: 0, style: how.style || null };
     emote = e;
     // the body clip comes from acting.json (emotes.<name>.body); the index aliases (giggle, gasp) only while
     // acting.json is missing. faceAt holds the face and the sound until the clip reaches its moment.
     const ae = acting && !acting.failed ? acting.emotes[name] : null;
     const sc = ae && ae.sound;
     let delay = 0;
-    if (layers.body && !how.noBody && handFits(name, snd)) {
+    const G = how.styleDef;
+    if (G) {
+      // a giggle option: its own body clip (or none), the span from acting.json; a settle span is fixed, any other is
+      // cut so the clip leaves as the sound ends
+      const id = layers.body && G.body ? pickClip(G.body) : null;
+      if (id) {
+        const to = G.settle || G.keep || !snd ? G.to : Math.min(G.to != null ? G.to : 1e9, (G.from || 0) + (G.faceAt || 0) + snd.end + (G.tail != null ? G.tail : 0.4));
+        e.clipDur = director.playBody(id, { from: G.from, to, fade: G.fade != null ? G.fade : 0.25, out: G.out, settle: !!G.settle });
+        if (e.clipDur) {
+          e.bodyId = id; e.headCut = G.headCut || 0; delay = Math.min(G.faceAt || 0, e.clipDur * 0.8);
+          const o = director.overlays().find((x) => x.id === id && x.live);
+          bodyAct = { id, run: o ? o.run : null, face: G.face || 'happy', gaze: G.gaze, span: null, faceK: G.faceK };
+        }
+      }
+    } else if (layers.body && !how.noBody && handFits(name, snd)) {
       if (ae && ae.body) {
         const id = pickClip(ae.body);
         if (id) {
@@ -1149,7 +1346,7 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
         if (cached) { e.env = cached; e.dur = faceDur(Math.max(def.dur * 0.7, cached.duration + 0.35)); }
         decodeEnvelope(url).then((x) => { if (emote === e) { e.env = x; e.dur = faceDur(Math.max(def.dur * 0.7, x.duration + 0.35)); } }).catch(() => {});
       }
-      const a = makeAudio(url);
+      const a = how.noAudio ? null : makeAudio(url);
       if (a) {
         e.audio = a;
         if (snd) {
@@ -1248,6 +1445,9 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
 
   const api = {
     update, setEmotion, playEmote, say, stopSpeaking, list, act, actingReady, giggle, laugh, sounds, tracksReady,
+    stopAct, // lane TRANCE: end a looping act (dazed) or any act, back to the idle
+    // load body clips ahead (a page that wants its first press to play at once)
+    warm: (ids) => Promise.all((ids || []).map((id) => director.load(id).catch(() => null))),
     // extras
     layers,
     setLayer(name, on) { if (name in layers) layers[name] = !!on; return layers; },

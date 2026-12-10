@@ -506,10 +506,15 @@ function shyGlanceLongHair(t, k) {
 // hehehe: the loudest of the pool (motion size 1.0), a giggle, a smiling pause and a second giggle, audible 0.15 to
 // 2.77 s; LIFE ends the face 0.35 s after it. The clip length leaves room for giggle5 (the hand version, 0.1 s later).
 // ?giggle=<file> swaps the recording for a comparison bake.
-export const GIGGLE = { sound: 'hehehe.mp3', at: 0.5 };
+// lane LAUGH (2026-12-10): with acting.json giggleDefault 'M' the giggle is the whole recorded light laugh (4.0 s of clip
+// plus a 0.7 s fade into the idle), the sound 0.7 s into it; the clip is long enough for that whatever the sound.
+// ?giggle=<file>&sfx=<folder> bakes it to another recording's mouth track (the owner's pick from LAUGH's page).
+// lane zlaugh2 (owner pick 2026-12-10): the shipped giggle is the M clip baked to laugh_mmhehe's mouth track; the app
+// plays one of nine recorded laughs with it (clip_timing soundPool), 1.1 s in.
+export const GIGGLE = { sound: 'laugh_mmhehe.mp3', at: 0.4 };
 function giggleClip() {
   return {
-    seed: MOCAP_SEED, rate: 1, seconds: GIGGLE.at + 2.767 + 0.35 + 0.6, blinks: [], body: blinkBody,
+    seed: MOCAP_SEED, rate: 1, seconds: GIGGLE.at + 4.0 + 0.7 + 0.4, blinks: [], body: blinkBody,
     script: [{ t: 0, emotion: 'softSmile' }, { t: GIGGLE.at, giggle: { sound: GIGGLE.sound } }],
     sound: { file: GIGGLE.sound, at: GIGGLE.at },
   };
