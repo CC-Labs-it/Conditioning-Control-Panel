@@ -131,6 +131,15 @@ public sealed class NotificationHistoryBellTests
             Assert.Equal(("09:15", Color.Parse("#FFB347"), "third warning"), rows[1]);
             Assert.Equal(("09:10", Color.Parse("#4CAF50"), "second success"), rows[2]);
             Assert.Equal(("09:05", Color.Parse("#FF69B4"), "first info"), rows[3]);
+            // Evidence still of the list in its own popup window (only when asked for).
+            if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence
+                && TopLevel.GetTopLevel(card) is { } listRoot)
+            {
+                System.IO.Directory.CreateDirectory(evidence);
+                HeadlessRendering.RenderLiveTree(listRoot);
+                using var still = listRoot.CaptureRenderedFrame();
+                still?.Save(System.IO.Path.Combine(evidence, "notification-history-popup.png"));
+            }
 
             // Second click toggles it closed.
             Click(bell);
