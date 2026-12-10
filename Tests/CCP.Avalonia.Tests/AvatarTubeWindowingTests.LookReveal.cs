@@ -1,0 +1,185 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.AvatarTube;
+using ConditioningControlPanel.Models;
+using Xunit;
+
+namespace CCP.Avalonia.Tests;
+
+/// <summary>The look reveal (owner pick 2026-12-10): the tube's answer to the dressing room closing on a new look. The
+/// 3D tube's puff, the drawn tube's dip, the swap at the densest moment, and the cuts (Motion Off, hidden, a detach).</summary>
+public sealed partial class AvatarTubeWindowingTests
+{
+    private sealed class Held : IDisposable
+    {
+        public readonly Action Run; public readonly TimeSpan Delay; public bool Disposed;
+        public Held(Action run, TimeSpan delay) { Run = run; Delay = delay; }
+        public void Dispose() => Disposed = true;
+    }
+
+    private static List<Held> HoldReveals(AvatarTubeWindow tube)
+    {
+        var held = new List<Held>();
+        tube.LookRevealScheduler = (run, delay) => { var h = new Held(run, delay); held.Add(h); return h; };
+        return held;
+    }
+
+    [Fact]
+    public Task LookReveal_TheTubesPuffRisesTheSwapHappensAtItsPeakAndThePuffGoes() => Run3d(detached: false, async (main, tube, rig) =>
+    {
+        var held = HoldReveals(tube);
+        int swaps = 0;
+        tube.PlayLookReveal(() => swaps++);
+        await tube.LookRevealSettled;
+        Assert.Equal("puff", tube.LookRevealPlaying);
+        Assert.NotNull(Layer(tube, "ImgTube3dPuff").Source);
+        Assert.Equal(0, swaps);   // she is not changed before the steam covers her
+        var peak = Assert.Single(held);
+        Assert.Equal(AvatarTubeWindow.LookRevealPeakFrame * 1000.0 / AvatarTubeWindow.LookRevealPuffFps, peak.Delay.TotalMilliseconds, 3);
+
+        peak.Run();
+        Assert.Equal(1, swaps);
+        Assert.Equal("puff", tube.LookRevealPlaying);   // the steam thins out after the swap
+        for (int i = 0; i < 4; i++) rig.Step(tube, 100);   // the stand-in puff has 3 frames
+        Assert.Null(tube.LookRevealPlaying);
+        Assert.Null(Layer(tube, "ImgTube3dPuff").Source);
+        Assert.Equal(1, swaps);   // never twice
+        Assert.Equal("back_attached.webp", tube.Tube3dBackName);   // the chamber's loop was never touched
+    });
+
+    [Fact]
+    public Task LookReveal_MotionOffCutsTheSwapRunsAtOnceAndNothingPlays() => Run3d(detached: false, async (main, tube, rig) =>
+    {
+        var held = HoldReveals(tube);
+        rig.Motion = new(false, 1, false);
+        int swaps = 0;
+        tube.PlayLookReveal(() => swaps++);
+        await tube.LookRevealSettled;
+        Assert.Equal(1, swaps);
+        Assert.Null(tube.LookRevealPlaying);
+        Assert.Empty(held);
+        Assert.Null(Layer(tube, "ImgTube3dPuff").Source);
+    });
+
+    [Fact]
+    public Task LookReveal_GentleOrReducedRunsThePuffAtHalfSpeedSoItsPeakComesLater() => Run3d(detached: false, async (main, tube, rig) =>
+    {
+        var held = HoldReveals(tube);
+        rig.Motion = new(true, 0.5, true);
+        tube.PlayLookReveal(null);
+        await tube.LookRevealSettled;
+        Assert.Equal("puff", tube.LookRevealPlaying);
+        Assert.Equal(2 * AvatarTubeWindow.LookRevealPeakFrame * 1000.0 / AvatarTubeWindow.LookRevealPuffFps, Assert.Single(held).Delay.TotalMilliseconds, 3);
+    });
+
+    [Fact]
+    public Task LookReveal_AHiddenTubeFinishesTheRevealAtOnce() => Run3d(detached: false, async (main, tube, rig) =>
+    {
+        HoldReveals(tube);
+        int swaps = 0;
+        tube.PlayLookReveal(() => swaps++);
+        await tube.LookRevealSettled;
+        tube.Hide();   // panic, fullscreen or dismissed
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, swaps);
+        Assert.Null(tube.LookRevealPlaying);
+        Assert.Null(Layer(tube, "ImgTube3dPuff").Source);
+
+        tube.PlayLookReveal(() => swaps++);   // and while it is hidden none plays
+        Assert.Equal(2, swaps);
+        Assert.Null(tube.LookRevealPlaying);
+    });
+
+    [Fact]
+    public Task LookReveal_ADetachOwnsThePuffLayerAndEndsARevealInFlight() => Run3d(detached: false, async (main, tube, rig) =>
+    {
+        HoldReveals(tube);
+        int swaps = 0;
+        tube.PlayLookReveal(() => swaps++);
+        await tube.LookRevealSettled;
+        ClickMenu(tube, "MenuItemDetach");
+        Assert.Equal(1, swaps);
+        Assert.Null(tube.LookRevealPlaying);
+        await tube.Tube3dSettled;
+        Assert.Equal("detach", tube.Tube3dOneShot);
+        Assert.True(tube.Tube3dPuffPlayer!.IsReady);   // the detach's own puff plays on
+
+        tube.PlayLookReveal(() => swaps++);   // and a reveal never starts over a one-shot
+        Assert.Equal(2, swaps);
+        Assert.Null(tube.LookRevealPlaying);
+    });
+
+    [Fact]
+    public Task LookReveal_TheDrawnTubeDipsHerOutAndBackIn() => Run3d(detached: false, async (main, tube, rig) =>
+    {
+        rig.ModTube = true;   // a mod's own chamber: the drawn tube
+        tube.RefreshTubeGlass();
+        await tube.Tube3dSettled;
+        Assert.False(tube.Tube3dShowing);
+        var held = HoldReveals(tube);
+        tube.LookRevealLevel = () => MotionLevel.Full;
+        int swaps = 0;
+        tube.PlayLookReveal(() => swaps++);
+        var host = tube.FindControl<Grid>("AvatarBounceHost")!;
+        Assert.Equal("dip", tube.LookRevealPlaying);
+        Assert.Equal(0.0, host.GetBaseValue(Visual.OpacityProperty));   // fading out (the transition runs on the clock)
+        Assert.Equal(0, swaps);
+        Assert.Equal(AvatarTubeWindow.LookDipOutMs, Assert.Single(held).Delay.TotalMilliseconds, 3);
+
+        held[0].Run();   // out: the swap, then back in
+        Assert.Equal(1, swaps);
+        Assert.Equal(1.0, host.GetBaseValue(Visual.OpacityProperty));   // fading back in
+        Assert.Equal(2, held.Count);
+        held[1].Run();
+        Assert.Null(tube.LookRevealPlaying);
+        Assert.Null(host.Transitions);
+
+        tube.LookRevealLevel = () => MotionLevel.Off;   // Motion Off: a cut
+        tube.PlayLookReveal(() => swaps++);
+        Assert.Equal(2, swaps);
+        Assert.Null(tube.LookRevealPlaying);
+        Assert.Equal(1, host.Opacity);
+    });
+
+    [Fact]
+    public Task LookWatch_ANewLookIsHandedOutOnceAndOnlyAfterTheRoomCloses() => Run3d(detached: false, (main, tube, rig) =>
+    {
+        bool open = true;
+        var seen = new List<string?>();
+        var savedRoom = Avatar3dLookWatch.RoomOpen;
+        Avatar3dLookWatch.ResetForTests();
+        try
+        {
+            Avatar3dLookWatch.RoomOpen = () => open;
+            Avatar3dLookWatch.Start();
+            Avatar3dLookWatch.Changed += h => seen.Add(h);
+            CoreSettings.Current.Avatar3dLook = "{\"v\":1,\"look\":\"warrior\",\"parts\":[],\"hair\":\"own\",\"tints\":{},\"morphs\":{}}";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(seen);   // saves while the room is down are the room's own
+
+            open = false;
+            Avatar3dLookWatch.Check();   // the room closed
+            Assert.Single(seen);
+            Assert.NotNull(seen[0]);
+            Avatar3dLookWatch.Check();   // nothing new: nothing more
+            Assert.Single(seen);
+
+            CoreSettings.Current.Avatar3dLook = "";   // the account's copy put her back in her start look
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(2, seen.Count);
+            Assert.Null(seen[1]);
+        }
+        finally
+        {
+            Avatar3dLookWatch.ResetForTests();
+            Avatar3dLookWatch.RoomOpen = savedRoom;
+        }
+        return Task.CompletedTask;
+    });
+}

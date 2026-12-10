@@ -283,6 +283,7 @@ public partial class AvatarTubeWindow
     /// <summary>The one-shot's players and the held loop behind them, disposed. The back layer keeps whatever it shows.</summary>
     private void DisposeTube3dShot()
     {
+        FinishLookReveal();   // the look reveal's puff shares the puff layer: a cut or a one-shot ends it first
         var shot = _t3ShotPlayer; var puff = _t3PuffPlayer; var next = _t3NextPlayer;
         _t3ShotPlayer = _t3PuffPlayer = _t3NextPlayer = null;
         // A one-shot on the back layer would leave it empty when it stops: the end state's still goes up first.

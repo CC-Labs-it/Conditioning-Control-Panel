@@ -184,6 +184,8 @@ html, body { background: var(--night); }
 
 /* Gentle visuals (the app's switch, sent in init): nothing travels or bursts, things only fade */
 body.gentle .burst, body.gentle .hint { display: none; }
+/* the reveal on Close: she is the picture, the rack and the stage buttons step back until the sheet goes */
+body.revealing .rack, body.revealing .s-tabs, body.revealing .camrow, body.revealing .actcol, body.revealing .dock { opacity: .25; pointer-events: none; transition: opacity .3s ease; }
 body.gentle .rack.swap > * { animation-name: fade-in; }
 body.gentle .veil.up { transform: none; }
 body.gentle .it.bounce .niche, body.gentle .pin, body.gentle .s-tab.pop { animation-name: fade-in; }

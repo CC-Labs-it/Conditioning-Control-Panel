@@ -1,0 +1,189 @@
+// The look reveal (owner pick 2026-12-10, "a small transition and show what we equip once closed the wardrobe"): when
+// the dressing room closes on a new look, the tube answers with a short reveal in its own spirit. With her 3D tube that
+// is the chamber's own steam puff (the one-shot puff layer, detach_puff.webp) rising over her and thinning out again;
+// on the drawn tube she dips out and back in. The reveal has an IN and an OUT, and whatever changes on her (the baked
+// clips of the new look, when they exist) changes at its densest moment, hidden by it.
+//
+// Until her clips for that look are baked the tube keeps the clips it plays: the reveal then changes nothing on her,
+// and the bake's landing plays the reveal again with the swap (AvatarTubeWindow.LookBake.cs). Motion Off cuts (the swap
+// happens at once, nothing plays), Gentle Visuals only lengthens the dip and runs the puff at the loops' half speed, a
+// hidden tube (panic, fullscreen, dismissed) never plays one and finishes one in flight at once, and a detach or attach
+// one-shot owns the puff layer: it cuts a reveal in flight.
+
+using System;
+using System.Threading.Tasks;
+using Avalonia.Animation;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services.Companion;
+using ConditioningControlPanel.Services.Safety;
+using Serilog;
+
+namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
+
+public partial class AvatarTubeWindow
+{
+    /// <summary>The puff the reveal plays: the detach one-shot's steam, without the pipes.</summary>
+    internal const string LookRevealPuff = "detach_puff.webp";
+
+    /// <summary>The puff's densest frame (measured on her shipped detach_puff.webp: 72 frames at 24 fps, the steam
+    /// peaks at frame 23 and is gone by frame 64). The swap happens there.</summary>
+    internal const int LookRevealPeakFrame = 23, LookRevealPuffFps = 24;
+
+    /// <summary>The drawn tube's dip: out, then back in, before Gentle Visuals lengthens either.</summary>
+    internal const int LookDipOutMs = 260, LookDipInMs = 420;
+
+    /// <summary>Schedules the reveal's swap and the dip's way back (a seam: tests run them by hand).</summary>
+    internal Func<Action, TimeSpan, IDisposable> LookRevealScheduler { get; set; } = (action, delay) => DispatcherTimer.RunOnce(action, delay);
+
+    /// <summary>The motion level the drawn tube's dip reads (a seam).</summary>
+    internal Func<MotionLevel> LookRevealLevel { get; set; } = static () => AmbientFxCanvas.Env.Level;
+
+    private RainClipPlayer? _lookPuffPlayer;
+    private IDisposable? _lookRevealTimer;
+    private Action? _lookRevealSwap;
+    private int _lookRevealGen;
+    private bool _lookRevealWatching;
+
+    /// <summary>"puff" or "dip" while a reveal plays, else null.</summary>
+    internal string? LookRevealPlaying { get; private set; }
+
+    /// <summary>Reveals played so far (tests).</summary>
+    internal int LookReveals { get; private set; }
+
+    /// <summary>The latest reveal's load; tests await it.</summary>
+    internal Task LookRevealSettled { get; private set; } = Task.CompletedTask;
+
+    /// <summary>True when the tube shows the 3D companion's set (the same rule as her dressing room's door, without
+    /// the files): only her look changes are revealed here.</summary>
+    internal bool HerSetOnTube()
+    {
+        try
+        {
+            bool gateOn = RainGateOn();
+            return DressingRoom.DoorOpen(gateOn, gateOn ? V2FolderFor(CoreMods.ActiveModId) : null, CoreSettings.Current?.AvatarGeneration, true);
+        }
+        catch (Exception ex) { Log.Debug("Avatar tube: her set check failed ({Error})", ex.Message); return false; }
+    }
+
+    private void WatchLookReveal()
+    {
+        if (_lookRevealWatching) return;
+        _lookRevealWatching = true;
+        Avatar3dLookWatch.Start();
+        Avatar3dLookWatch.Changed += OnHerLookChanged;
+        PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty && !IsVisible) FinishLookReveal(); };
+    }
+
+    private void ReleaseLookReveal()
+    {
+        if (_lookRevealWatching) Avatar3dLookWatch.Changed -= OnHerLookChanged;
+        _lookRevealWatching = false;
+        FinishLookReveal();
+    }
+
+    /// <summary>She left the room in another look: the reveal, with the swap when her clips for it are ready.</summary>
+    private void OnHerLookChanged(string? look)
+    {
+        if (_avatarSetsClosed || !HerSetOnTube()) return;
+        PlayLookReveal(LookSwapFor(look));
+    }
+
+    /// <summary>
+    /// Plays the reveal and runs <paramref name="swap"/> (may be null) at its densest moment. Motion Off, a hidden
+    /// tube or a one-shot on the puff layer: the swap runs at once and nothing plays. A reveal in flight finishes first
+    /// (its swap runs), so two never stack.
+    /// </summary>
+    internal void PlayLookReveal(Action? swap)
+    {
+        FinishLookReveal();
+        if (_avatarSetsClosed || !IsVisible) { RunSwap(swap); return; }
+        if (_t3On)
+        {
+            var motion = Tube3dMotion();
+            if (!motion.OneShots || _t3Shot != null) { RunSwap(swap); return; }
+            LookRevealSettled = PlayLookPuff(swap, motion.Rate);
+            return;
+        }
+        if (LookRevealLevel() == MotionLevel.Off) { RunSwap(swap); return; }
+        PlayLookDip(swap);
+    }
+
+    private async Task PlayLookPuff(Action? swap, double rate)
+    {
+        int gen = ++_lookRevealGen;
+        LookRevealPlaying = "puff";
+        LookReveals++;
+        _lookRevealSwap = swap;
+        var puff = NewTube3dPlayer(Tube3dPuffImage, loop: false, rate);
+        _lookPuffPlayer = puff;
+        puff.Completed += sender =>
+        {
+            if (!ReferenceEquals(sender, _lookPuffPlayer)) return;
+            FinishLookReveal();
+        };
+        try { await LoadTube3d(puff, LookRevealPuff); }
+        catch (Exception ex) { Log.Debug("Avatar tube: the reveal's puff failed to load ({Error})", ex.Message); }
+        if (gen != _lookRevealGen) return;   // finished meanwhile (hidden, a one-shot, another reveal); its swap ran
+        if (!puff.IsReady) { FinishLookReveal(); return; }   // no puff to hide behind: the swap runs now
+        puff.Reveal();
+        var peak = TimeSpan.FromMilliseconds(LookRevealPeakFrame * 1000.0 / LookRevealPuffFps / (rate > 0 ? rate : 1));
+        _lookRevealTimer = LookRevealScheduler(() => { if (gen == _lookRevealGen) RunPendingSwap(); }, peak);
+    }
+
+    private void PlayLookDip(Action? swap)
+    {
+        if (this.FindControl<Grid>("AvatarBounceHost") is not { } host) { RunSwap(swap); return; }
+        int gen = ++_lookRevealGen;
+        LookRevealPlaying = "dip";
+        LookReveals++;
+        _lookRevealSwap = swap;
+        int outMs = GentleVisuals.FadeMs(LookDipOutMs), inMs = GentleVisuals.RiseMs(GentleVisuals.FadeMs(LookDipInMs));
+        host.Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(outMs) } };
+        host.Opacity = 0;
+        _lookRevealTimer = LookRevealScheduler(() =>
+        {
+            if (gen != _lookRevealGen) return;
+            RunPendingSwap();
+            host.Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(inMs) } };
+            host.Opacity = 1;
+            _lookRevealTimer = LookRevealScheduler(() => { if (gen == _lookRevealGen) FinishLookReveal(); }, TimeSpan.FromMilliseconds(inMs));
+        }, TimeSpan.FromMilliseconds(outMs));
+    }
+
+    /// <summary>Ends a reveal in flight at once: its swap runs if it has not, the puff goes, she is fully back.</summary>
+    internal void FinishLookReveal()
+    {
+        ++_lookRevealGen;
+        _lookRevealTimer?.Dispose(); _lookRevealTimer = null;
+        var puff = _lookPuffPlayer; _lookPuffPlayer = null;
+        if (puff != null)
+        {
+            puff.Dispose();
+            if (_t3PuffPlayer == null) Tube3dPuffImage.Source = null;   // a detach's own puff keeps its layer
+        }
+        if (LookRevealPlaying == "dip" && this.FindControl<Grid>("AvatarBounceHost") is { } host) { host.Transitions = null; host.Opacity = 1; }
+        LookRevealPlaying = null;
+        RunPendingSwap();
+    }
+
+    private void RunPendingSwap()
+    {
+        var swap = _lookRevealSwap; _lookRevealSwap = null;
+        RunSwap(swap);
+    }
+
+    private static void RunSwap(Action? swap)
+    {
+        if (swap == null) return;
+        try { swap(); }
+        catch (Exception ex) { Log.Warning("Avatar tube: her look swap failed ({Error})", ex.Message); }
+    }
+
+    /// <summary>What the reveal swaps for <paramref name="look"/> (a seam until her baked clips exist: nothing, so the
+    /// tube keeps the clips it plays).</summary>
+    internal Func<string?, Action?> LookSwapFor { get; set; } = static _ => null;
+}

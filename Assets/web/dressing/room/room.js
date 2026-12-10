@@ -49,7 +49,7 @@ host?.addEventListener('message', (e) => {
   const m = e.data;
   if (!m || typeof m.type !== 'string') return;
   if (m.type === 'init') { gentle = !!m.gentle; document.body.classList.toggle('gentle', gentle); wearSaved(m.look || null); opened(); }
-  else if (m.type === 'reset') { putBack(); post({ type: 'ready', protocol: 1 }); }
+  else if (m.type === 'reset') { endReveal(); putBack(); post({ type: 'ready', protocol: 1 }); }
 });
 
 // ============================================================ the catalogue, read from her files at load
@@ -819,7 +819,41 @@ function putBack() {
   start = clone(look);
   paintDock();
 }
-$('close').addEventListener('click', () => { pop(2, 0.7, 0.25); sendLook(); post({ type: 'close', reason: 'back' }); });
+// The reveal on Close (owner pick 2026-12-10, "a small transition and show what we equip once closed the wardrobe"):
+// when she leaves in another look than she came in with, the room shows it once before the sheet slides up. The camera
+// pulls back to her whole figure, she turns once round and stars burst on her as she faces front again; then the room
+// closes and the tube answers with its own puff. Gentle visuals: the same pull-back and a slower turn, no stars. Motion
+// Off (reduced motion): it closes at once. A second press of Close, or the host closing the room, ends it at once.
+let revealing = 0;
+const sameLook = (a, b) => !a || !b || JSON.stringify(toRecord(a)) === JSON.stringify(toRecord(b));
+const frames = (n) => new Promise((r) => { const f = () => (n-- <= 0 ? r() : requestAnimationFrame(f)); f(); });
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+function closeNow() { endReveal(); post({ type: 'close', reason: 'back' }); }
+function endReveal() { revealing = 0; document.body.classList.remove('revealing'); }
+async function revealThenClose() {
+  const run = ++revealing;
+  document.body.classList.add('revealing');
+  log('info', 'dressing room: reveal on close');
+  if (st.cam.current?.() !== 'full' || st.cam.moving?.()) {
+    st.cam.go('full');
+    for (let i = 0; i < 60 && st.cam.moving?.(); i++) await frames(1);   // at most a second for the pull-back
+  }
+  if (run !== revealing) return;
+  const turnS = gentle ? 2.2 : 1.5;
+  st.turn(Math.PI * 2, turnS);
+  await wait(turnS * 1000 + 60);   // she faces front again
+  if (run !== revealing) return;
+  if (!calm()) { burst(pointFor('dress'), 9); pop(0, 1.2, 0.35); pop(1, 1.5, 0.25, 120); }
+  emote('giggle', true);
+  await wait(gentle ? 750 : 560);
+  if (run === revealing) closeNow();
+}
+$('close').addEventListener('click', () => {
+  if (revealing) { closeNow(); return; }
+  pop(2, 0.7, 0.25); sendLook();
+  if (reduced || !st || absent || sameLook(look, start)) { closeNow(); return; }
+  revealThenClose().catch((e) => { log('warn', 'dressing room: reveal: ' + (e?.message || e)); closeNow(); });
+});
 $('sound').addEventListener('click', () => { soundTouched = true; soundOn = !soundOn; paintSound(); if (soundOn) pop(0, 1, 0.5); });
 $('undo').innerHTML = ICON.undo; $('dice').innerHTML = ICON.dice;
 $('undo').addEventListener('click', () => { if (!st) return; look = clone(start); tweenMorphs(); try { st.life?.setEmotion(look.mood); } catch { /* fine */ } afterChange(null, null, null); pop(2, 0.8, 0.3); });

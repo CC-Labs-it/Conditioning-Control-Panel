@@ -57,6 +57,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         private static int _session;
         private static bool _closing;
 
+        /// <summary>Raised on the UI thread once the room has closed, for any reason (the tube's look reveal and the
+        /// look bake read the saved look then, never while the room is down).</summary>
+        internal static event Action<string>? Closed;
+
         /// <summary>True while the dressing room is down (or on its way).</summary>
         internal static bool IsOpen => _session != 0;
 
@@ -139,6 +143,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 Log.Information("DressingRoom: closed ({Reason})", reason);
             }
             finally { _closing = false; }
+            try { Closed?.Invoke(reason); }
+            catch (Exception ex) { Log.Debug("DressingRoom: closed hook: {E}", ex.Message); }
         }
 
         /// <summary>PanicSurfaces "dressing-room".</summary>
