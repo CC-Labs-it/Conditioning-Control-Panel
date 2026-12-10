@@ -589,9 +589,17 @@ internal static class DareLook
         b.Margin = new Thickness(8, 0, 0, 0);
         AutomationProperties.SetName(b, text);
         ToolTip.SetTip(b, new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 320 });
-        ToolTip.SetPlacement(b, PlacementMode.Bottom);
-        b.Click += (_, _) => ToolTip.SetIsOpen(b, !ToolTip.GetIsOpen(b));
-        b.PointerExited += (_, _) => ToolTip.SetIsOpen(b, false);
+        // WPF :1000-1002: hovering shows the plain tooltip at the pointer (ToolTipService default Mouse); a click toggles a
+        // pinned copy hung under the "?" with Placement Bottom, left edges level (not Avalonia's centred Bottom).
+        bool pinned = false;
+        b.Click += (_, _) =>
+        {
+            pinned = !pinned;
+            ToolTip.SetIsOpen(b, false);
+            ToolTip.SetPlacement(b, pinned ? WpfPlacement.ModeFor(WpfPlacementMode.Bottom) : PlacementMode.Pointer);
+            if (pinned) ToolTip.SetIsOpen(b, true);
+        };
+        b.PointerExited += (_, _) => { pinned = false; ToolTip.SetIsOpen(b, false); ToolTip.SetPlacement(b, PlacementMode.Pointer); };
         return b;
     }
 

@@ -634,7 +634,7 @@ public sealed class LeashCardsTests
         var header = Find<Grid>(card, "leash-holder-header");
         Assert.Single(Tagged(header, "leash-holder-more"));
         var menu = Menu(card);
-        Assert.Equal(PlacementMode.Bottom, menu.Placement);
+        Assert.Equal(PlacementMode.BottomEdgeAlignedLeft, menu.Placement);   // WPF Bottom: left edges level (lane zdesk2)
         Assert.Equal(2, menu.Items.Count);
         Assert.Equal(Loc.Get("leash_menu_replay"), Assert.IsType<MenuItem>(menu.Items[0]).Header);
         var release = Release(card);
@@ -643,7 +643,7 @@ public sealed class LeashCardsTests
         var tip = Assert.IsType<ToolTip>(ToolTip.GetTip(release));
         Assert.IsType<LeashHelpSlip>(tip.Content);
         Assert.Equal(global::Avalonia.Media.Brushes.Transparent, tip.Background);
-        Assert.Equal(PlacementMode.Right, ToolTip.GetPlacement(release));
+        Assert.Equal(PlacementMode.RightEdgeAlignedTop, ToolTip.GetPlacement(release));   // WPF Right: top edges level (lane zdesk2)
         Assert.Empty(Tagged(card, "leash-release"));   // no Let go button on the card any more
         Click(card, "leash-btn:assign");
         Assert.Single(Tagged(Find<Grid>(card, "leash-holder-header"), "leash-holder-more"));   // the header stays across sheets

@@ -793,7 +793,7 @@
                                                           Margin="10,0,19,0" VerticalAlignment="Center" HorizontalAlignment="Left"
                                                           Foreground="White"/>
                                         <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" WindowManagerAddShadowHint="False"
-                                               Placement="Bottom" Focusable="False">
+                                               fx:WpfPlacement.Mode="Bottom" Focusable="False">
                                             <Border Background="{DynamicResource PanelBgBrush}" BorderBrush="#3A3A5C"
                                                     BorderThickness="1" CornerRadius="0" Margin="0,2,0,0"
                                                     MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}">
@@ -1160,7 +1160,7 @@
                                                            Margin="8,6,25,6" VerticalAlignment="Center" IsHitTestVisible="False"
                                                            IsVisible="{Binding SelectedItem, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static ObjectConverters.IsNull}}"/>
                                                 <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" WindowManagerAddShadowHint="False"
-                                                       Placement="Bottom" Focusable="False">
+                                                       fx:WpfPlacement.Mode="Bottom" Focusable="False">
                                                     <Border Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource PinkBrush}"
                                                             BorderThickness="1" CornerRadius="0" Margin="0,2,0,0"
                                                             MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}">
@@ -1246,7 +1246,7 @@
                                                                   Margin="6,4,18,4" VerticalAlignment="Center" HorizontalAlignment="Left"
                                                                   Foreground="{StaticResource TextLightBrush}"/>
                                                 <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" WindowManagerAddShadowHint="False"
-                                                       Placement="Bottom" Focusable="False">
+                                                       fx:WpfPlacement.Mode="Bottom" Focusable="False">
                                                     <Border Background="{DynamicResource SurfaceBgBrush}" BorderBrush="#3D3D60"
                                                             BorderThickness="1" CornerRadius="0" Margin="0,2,0,0">
                                                         <ScrollViewer MaxHeight="300" ScrollViewer.VerticalScrollBarVisibility="Auto">
@@ -1560,7 +1560,7 @@
                             </Image>
                             <!-- WPF tier hover: left of the badge, above the account menu, never a hit target. -->
                             <Popup x:Name="ProfileTierBadgePopup" PlacementTarget="{Binding #ProfileBubbleTierBadge}"
-                                   Placement="Left" IsLightDismissEnabled="False" IsHitTestVisible="False" Focusable="False">
+                                   fx:WpfPlacement.Mode="Left" IsLightDismissEnabled="False" IsHitTestVisible="False" Focusable="False">
                                 <Image x:Name="ProfileTierBadgeBig" Height="72" Margin="12"
                                        RenderOptions.BitmapInterpolationMode="HighQuality"
                                        RenderTransformOrigin="100%,50%" IsHitTestVisible="False"/>

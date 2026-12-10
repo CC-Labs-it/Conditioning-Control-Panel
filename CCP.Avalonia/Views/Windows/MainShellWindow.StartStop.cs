@@ -12,6 +12,8 @@ using Avalonia.Media;
 using ConditioningControlPanel.Avalonia.Localization;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Services;
+using WpfPlacement = ConditioningControlPanel.Avalonia.Controls.WpfPlacement;
+using WpfPlacementMode = ConditioningControlPanel.Avalonia.Controls.WpfPlacementMode;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
@@ -46,7 +48,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void BtnStartMenu_Click(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
         {
-            if (sender is Button b) b.ContextMenu?.Open(b);
+            // WPF MainWindow.StartStop.cs:150-155: the click hangs the menu under the button (Placement Bottom, left
+            // edges level) and the placement stays for a later right-click, as on WPF; until then it opens at the pointer.
+            if (sender is Button b && b.ContextMenu is { } menu) { WpfPlacement.Apply(menu, WpfPlacementMode.Bottom); menu.Open(b); }
         }
 
         private async void BtnStart_Click(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)

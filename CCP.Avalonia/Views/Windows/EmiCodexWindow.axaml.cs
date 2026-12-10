@@ -87,6 +87,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             _whyText = this.FindControl<TextBlock>("WhyText")!;
             _chapterList = this.FindControl<ListBox>("ChapterList")!;
+            global::ConditioningControlPanel.Avalonia.Controls.WpfItemWheel.ThreeRows(_chapterList);   // WPF ListBox item scrolling: three rows a notch
             _pageScroll = this.FindControl<ScrollViewer>("PageScroll")!;
             _pageBody = this.FindControl<StackPanel>("PageBody")!;
 

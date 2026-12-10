@@ -11,6 +11,8 @@ using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.UI;
 using Serilog;
 using ConditioningControlPanel.Services.Safety;
+using WpfPlacement = ConditioningControlPanel.Avalonia.Controls.WpfPlacement;
+using WpfPlacementMode = ConditioningControlPanel.Avalonia.Controls.WpfPlacementMode;
 
 namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
 {
@@ -320,7 +322,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             {
                 var running = RunningApps();
                 Log.Information("[DND] app picker opened: {Apps}", string.Join(", ", running));
-                var menu = new ContextMenu { Placement = PlacementMode.Bottom, MaxHeight = 420 };
+                var menu = WpfPlacement.Apply(new ContextMenu { MaxHeight = 420 }, WpfPlacementMode.Bottom);   // WPF Bottom: left edges level
                 if (running.Count == 0)
                 {
                     menu.Items.Add(new MenuItem { Header = Loc.Get("set2_dnd_pick_empty"), IsEnabled = false });

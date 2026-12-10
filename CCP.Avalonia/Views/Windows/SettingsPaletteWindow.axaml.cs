@@ -67,6 +67,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _txtPlaceholder = this.FindControl<TextBlock>("TxtPlaceholder")!;
             _txtEmpty = this.FindControl<TextBlock>("TxtEmpty")!;
             _listResults = this.FindControl<ListBox>("ListResults")!;
+            global::ConditioningControlPanel.Avalonia.Controls.WpfItemWheel.ThreeRows(_listResults);   // WPF ListBox item scrolling: three rows a notch
             _panelEmpty = this.FindControl<Control>("PanelEmpty")!;
             _btnTry = this.FindControl<Button>("BtnTry")!;
             _txtTry = this.FindControl<TextBlock>("TxtTry")!;

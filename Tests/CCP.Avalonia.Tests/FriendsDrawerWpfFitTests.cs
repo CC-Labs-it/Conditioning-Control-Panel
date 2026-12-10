@@ -243,7 +243,7 @@ public sealed partial class FriendsDrawerTests
             d.Toggle("u_on");
             Click(d, "friends-action:more");
             var menu = Assert.IsType<ContextMenu>(d.LastMenu);
-            Assert.Equal(PlacementMode.Bottom, menu.Placement);
+            Assert.Equal(PlacementMode.BottomEdgeAlignedLeft, menu.Placement);   // WPF Bottom: left edges level (lane zdesk2)
             Assert.Same(Tagged<Button>(d, "friends-action:more"), menu.PlacementTarget);
             menu.Close();
         }

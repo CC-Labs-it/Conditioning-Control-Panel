@@ -12,6 +12,8 @@ using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using Serilog;
+using WpfPlacement = ConditioningControlPanel.Avalonia.Controls.WpfPlacement;
+using WpfPlacementMode = ConditioningControlPanel.Avalonia.Controls.WpfPlacementMode;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
@@ -109,7 +111,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 {
                     Child = BuildNotificationHistoryList(history),
                     PlacementTarget = btn,
-                    Placement = PlacementMode.BottomEdgeAlignedLeft,
+                    Placement = WpfPlacement.ModeFor(WpfPlacementMode.Bottom),   // WPF :48 Bottom
+                    PlacementConstraintAdjustment = WpfPlacement.Adjust(WpfPlacementMode.Bottom),
                     HorizontalOffset = -300,
                     VerticalOffset = 6,
                     IsLightDismissEnabled = true,   // WPF StaysOpen=false

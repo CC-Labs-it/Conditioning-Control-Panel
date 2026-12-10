@@ -528,6 +528,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 listBox.IsEnabled = false;
             }
 
+            WpfItemWheel.ThreeRows(listBox);   // WPF ListBox item scrolling: three rows a notch
             SettingsPanel.Children.Add(listBox);
 
             // Button row
