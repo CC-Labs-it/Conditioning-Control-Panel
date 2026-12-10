@@ -38,6 +38,7 @@ internal sealed class CrashLog
         Current.Rotate();
         DispatcherShutdownStarted();   // latch the shutdown event before any report needs to read it
         RenderFailureReport.WarmAdapters();   // WPF App.xaml.cs:2540: the crash path only prints the list
+        RenderPassRecovery.Install();   // GAPS row 11: knows every compositor a render throw can leave stuck
         // WPF App.xaml.cs:2618-2631: a terminating fault closes the session file with its footer.
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Current?.DomainFault(e, LogPipeline.WriteSessionFooter);
         TaskScheduler.UnobservedTaskException += Current.TaskFault;
@@ -70,6 +71,8 @@ internal sealed class CrashLog
         if (e.Handled) return;
         e.Handled = true;
         Write("DISPATCHER", e.Exception);
+        // WPF keeps drawing after a render-pass exception; Avalonia's compositor would stop for good (GAPS row 11).
+        RenderPassRecovery.AfterDispatcherFault(e.Exception);
         // WPF App.xaml.cs:2474: desktop quota exhaustion drops a frame, not the app.
         if (e.Exception is System.ComponentModel.Win32Exception quota &&
             (quota.NativeErrorCode == 1816 || quota.NativeErrorCode == 1450 ||
