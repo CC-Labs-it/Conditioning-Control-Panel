@@ -50,6 +50,10 @@ namespace CCP.Core.Vr
         public static async ValueTask<Stream> ConnectPublicAsync(DnsEndPoint endPoint, CancellationToken ct)
         {
             var host = endPoint.Host.Trim('[', ']');
+            // No default proxy on this client, so the CCP_USERDATA_DIR sandbox is kept here, before any DNS lookup
+            // (only public addresses are ever connected to, so a sandbox refuses every upstream fetch).
+            if (global::ConditioningControlPanel.Services.SandboxNet.Active)
+                throw new HttpRequestException("refused: sandbox");
             IPAddress[] addresses = IPAddress.TryParse(host, out var literal)
                 ? new[] { literal }
                 : await Dns.GetHostAddressesAsync(host, ct).ConfigureAwait(false);
