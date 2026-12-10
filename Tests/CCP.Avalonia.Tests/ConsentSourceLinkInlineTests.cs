@@ -22,7 +22,7 @@ namespace CCP.Avalonia.Tests;
 /// </summary>
 public class ConsentSourceLinkInlineTests
 {
-    private const string Sentence = "Want to verify? The source code for this feature is public. ";
+    private const string Sentence = "Want to verify? The source code for this feature is public.";
 
     [Fact]
     public Task WebcamConsentLinkFinishesTheSentence() => Check(() => new WebcamConsentDialog(), "y34-webcam-consent-step2.png");
@@ -45,16 +45,18 @@ public class ConsentSourceLinkInlineTests
             for (int i = 0; i < 3; i++) { dialog.UpdateLayout(); Dispatcher.UIThread.RunJobs(); }
             var link = dialog.FindControl<SafeHyperlinkButton>("LnkSource")!;
             Assert.NotNull(link.NavigateUri);
-            var line = link.FindAncestorOfType<TextBlock>();
-            Assert.NotNull(line);
-            var inlines = line!.Inlines!;
-            Assert.Equal(Sentence, Assert.IsType<Run>(inlines[0]).Text);
-            Assert.Same(link, Assert.IsType<InlineUIContainer>(inlines[1]).Child);
+            var sentence = dialog.FindControl<TextBlock>("TxtSourceSentence")!;
+            Assert.Equal(Sentence, sentence.Text);
             Assert.True(link.IsEffectivelyVisible);
+            // On the sentence's own line, straight after it: same top, starting where the sentence ends.
+            var at = link.TranslatePoint(new Point(0, 0), dialog)!.Value;
+            var end = sentence.TranslatePoint(new Point(sentence.Bounds.Width, 0), dialog)!.Value;
+            Assert.Equal(end.Y, at.Y, 1);
+            Assert.InRange(at.X - end.X, 0, 12);
             if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } dir)
             {
-                dialog.FindControl<ScrollViewer>("PanelStep2")!.ScrollToEnd();   // the sentence sits at the step's foot
-                for (int i = 0; i < 3; i++) { dialog.UpdateLayout(); Dispatcher.UIThread.RunJobs(); }
+                var scroller = dialog.FindControl<ScrollViewer>("PanelStep2")!;   // the sentence sits at the step's foot
+                for (int i = 0; i < 3; i++) { scroller.ScrollToEnd(); dialog.UpdateLayout(); Dispatcher.UIThread.RunJobs(); }
                 Directory.CreateDirectory(dir);
                 HeadlessRendering.RenderLiveTree(dialog);
                 using var frame = dialog.CaptureRenderedFrame();
