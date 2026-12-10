@@ -711,6 +711,8 @@
                                         <TextBox Grid.Column="0"
                                                  x:Name="TxtDeeperSearch" x:FieldModifier="internal"
                                                  Watermark="{loc:Str deeper_hub_search_placeholder}"
+                                                 PlaceholderForeground="{DynamicResource TextMutedBrush}"
+                                                 fx:PlaceholderLook.Left="12"
                                                  Background="{DynamicResource PanelBgBrush}"
                                                  Foreground="{DynamicResource TextLightBrush}"
                                                  CaretBrush="{DynamicResource DeeperAccentBrush}"

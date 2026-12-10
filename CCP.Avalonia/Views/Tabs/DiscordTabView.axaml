@@ -27,7 +27,9 @@
        x:Name on a Transform / ImageBrush -> same rule, same fix; see the ponytail notes below
        Storyboard + RelativeTransform   ->  dropped with the OG border's rotation (ponytail below)
        TextBox placeholder VisualBrush  ->  Watermark (native; the Text="" trigger has no Avalonia
-                                            equivalent and needs none)
+                                            equivalent and needs none). WPF :1114 sets Background
+                                            locally, which outranks its own Style trigger, so WPF never
+                                            draws the #6C6590 hint: a WPF defect, not ported (lane y48).
        MouseLeftButtonUp="…"            ->  PointerReleased="…"
        hover:HoverPop.IsEnabled         ->  unchanged (Controls/HoverPop.cs)
        FontFamily="/Fonts/#Fredoka, …"  ->  "Fredoka, Segoe UI" (bundled, AppFonts)
@@ -868,7 +870,10 @@
                                 </ItemsControl>
 
                                 <!-- Empty pin slots, shown until something is pinned -->
-                                <StackPanel x:Name="ProfilePinnedPlaceholders" Orientation="Horizontal">
+                                <!-- WPF lays out this row wider than the card below about 1190 px of content and its layout clip
+                                     cuts it at the card's inner edge (FrameworkElement.GetLayoutClip); Avalonia has no layout clip,
+                                     so the hint ran on under the Community card. The slots are static plates (no hover lift or glow). -->
+                                <StackPanel x:Name="ProfilePinnedPlaceholders" Orientation="Horizontal" ClipToBounds="True">
                                     <Border Width="88" Height="88" Margin="0,0,10,10" CornerRadius="10"
                                             Background="#26FFFFFF" BorderBrush="#33FFD700" BorderThickness="1">
                                         <fx:IconGlyph Kind="Star" Foreground="#59FFD700" Size="26"
@@ -969,7 +974,7 @@
                                     <Grid ColumnDefinitions="*,Auto">
                                         <TextBox x:Name="TxtProfileSearch" Background="Transparent" BorderThickness="0"
                                                  Foreground="White" Padding="2,0,0,0" MinHeight="0"
-                                                 Watermark="{loc:Str label_search_by_display_name}"
+                                                 Watermark="{loc:Str label_search_by_display_name}" PlaceholderForeground="#6C6590" fx:PlaceholderLook.Left="2"
                                                  FontSize="12" VerticalAlignment="Center" KeyDown="TxtProfileSearch_KeyDown"/>
                                         <Button Grid.Column="1" Background="Transparent" BorderThickness="0"
                                                 Foreground="#FF69B4" FontSize="14" Cursor="Hand" Click="BtnProfileSearch_Click"

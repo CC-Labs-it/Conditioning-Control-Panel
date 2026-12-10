@@ -91,12 +91,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // Toolbar. On WPF these hang off MainWindow only because the markup did; every one of
             // them ends in RebuildLeaderboardView, which is right here.
             var search = this.FindControl<TextBox>("TxtLeaderboardSearch")!;
-            // WPF :811-812: the placeholder at full strength. Fluent's template sets 0.5 on the part itself,
-            // which outranks any style, so the local value goes on once the template is in.
-            search.TemplateApplied += (_, ev) =>
-            {
-                if (ev.NameScope.Find<TextBlock>("PART_Placeholder") is { } placeholder) placeholder.Opacity = 1;
-            };
+            // WPF :811-812: the placeholder at full strength is Controls.PlaceholderLook, for every box.
             // PropertyChanged, not TextChanged: TextChanged does not fire for a Text set from code
             // (proved by instrumenting this ctor), which would have made every future programmatic
             // "clear the search" a silent no-op. The property feed catches both.
