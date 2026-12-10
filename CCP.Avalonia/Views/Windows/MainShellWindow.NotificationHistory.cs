@@ -87,12 +87,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 var history = _notifHistory ?? App.Notifications?.History;
                 var count = history?.Count ?? 0;
+                // WPF :28-32: only the bell's visibility follows the history. An open list is the snapshot
+                // taken when it opened (:46); a toast arriving meanwhile shows on the next open.
                 if (Named<Button>("BtnNotificationHistory") is { } btn)
                     btn.IsVisible = count > 0;
-                if (count == 0)
-                    CloseNotificationHistoryPopup();
-                else if (_notifHistoryPopup is { IsOpen: true } popup && history != null)
-                    popup.Child = BuildNotificationHistoryList(history);
             }
             catch (Exception ex) { Log.Debug("Notification history sync: {E}", ex.Message); }
         }
@@ -115,7 +113,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     HorizontalOffset = -300,
                     VerticalOffset = 6,
                     IsLightDismissEnabled = true,   // WPF StaysOpen=false
-                    ShouldUseOverlayLayer = true,
+                    // WPF draws it in its own popup window (:44). The list stands up to about 490 DIP below
+                    // the title bar, and WorkAreaFit lowers MinHeight to a short work area, so the window's
+                    // overlay layer could clip it; its own popup window cannot.
+                    ShouldUseOverlayLayer = false,
                 };
                 _notifHistoryPopup = popup;
                 ((ISetLogicalParent)popup).SetParent(btn);
@@ -212,7 +213,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     Content = list,
                 },
             };
-            // The overlay popup's logical parent is inside the draggable title bar.
+            // The popup's logical parent is inside the draggable title bar, and a press routes up to it.
             border.AddHandler(InputElement.PointerPressedEvent, (_, e) => e.Handled = true,
                 RoutingStrategies.Bubble, handledEventsToo: true);
             return border;

@@ -117,6 +117,8 @@ public sealed class NotificationHistoryBellTests
             Assert.Equal(PlacementMode.BottomEdgeAlignedLeft, popup.Placement);
             Assert.Equal(-300, popup.HorizontalOffset);
             Assert.Equal(6, popup.VerticalOffset);
+            // WPF draws the list in its own popup window, so a short main window never clips it.
+            Assert.False(popup.ShouldUseOverlayLayer);
             var card = Assert.IsType<Border>(shell.NotificationHistoryPopupContent);
             Assert.Equal(340, card.Width);
             var scroller = Assert.IsType<ScrollViewer>(card.Child);
@@ -168,11 +170,21 @@ public sealed class NotificationHistoryBellTests
             Assert.True(shell.IsNotificationHistoryOpen);
             Assert.Equal(new[] { "live toast one" }, ReadRows(shell).Select(r => r.Text));
 
-            // Background-thread History.Record marshals to UI thread and refreshes the open list.
+            // WPF MainWindow.NotificationHistory.cs:28-46: the open list is the snapshot taken when it opened.
+            // A background-thread Record marshals to the UI thread and keeps the bell, never rebuilds the list.
             await Task.Run(() => App.Notifications.History.Record(
                 new DateTime(2026, 12, 8, 12, 34, 0), NotificationType.Success, "from worker"));
             Dispatcher.UIThread.RunJobs();
 
+            Assert.True(shell.IsNotificationHistoryOpen);
+            Assert.True(bell.IsVisible);
+            Assert.Equal(new[] { "live toast one" }, ReadRows(shell).Select(r => r.Text));
+
+            // The next open takes a fresh snapshot.
+            Click(bell);
+            Dispatcher.UIThread.RunJobs();
+            Click(bell);
+            Dispatcher.UIThread.RunJobs();
             Assert.True(shell.IsNotificationHistoryOpen);
             Assert.Equal(new[] { "from worker", "live toast one" }, ReadRows(shell).Select(r => r.Text));
         }
