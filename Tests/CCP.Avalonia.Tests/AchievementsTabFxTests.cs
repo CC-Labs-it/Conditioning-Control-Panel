@@ -206,8 +206,11 @@ public sealed class AchievementsTabFxTests
         return Task.CompletedTask;
     });
 
+    /// <summary>WPF 7.4.5 never shows the Season Recap re-view: the button and its host start collapsed and the only
+    /// reveal (MainWindow.AchievementsTab.cs:115, BtnLeaderboard_Click) is wired to nothing. Seasons are retired, so a
+    /// saved snapshot changes nothing on the Leaderboard either.</summary>
     [Fact]
-    public Task LeaderboardNavShowsSeasonRecapReviewOnlyWithASnapshot() => AvaloniaTestDispatcher.RunAsync(() =>
+    public Task LeaderboardNavNeverShowsSeasonRecapReview() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         Setup();
         var recaps = Path.Combine(CorePaths.UserData, "season-recaps");
@@ -225,18 +228,19 @@ public sealed class AchievementsTabFxTests
 
             nav.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
-            Assert.False(review.IsVisible);                      // nothing to re-view
+            Assert.False(review.IsEffectivelyVisible);
 
             SeasonRecapStore.Save(new SeasonRecapSnapshot { SeasonKey = "2026-08" });
             nav.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
-            Assert.True(review.IsVisible);
+            Assert.False(review.IsVisible);
+            Assert.False(review.IsEffectivelyVisible);
 
+            // Even a click raised on the hidden button opens no season dialog.
+            var before = shell.OwnedWindows.Count;
             review.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
-            Assert.NotNull(shell.LastSeasonRecap);
-            Assert.True(shell.LastSeasonRecap!.IsVisible);
-            shell.LastSeasonRecap.Close();
+            Assert.Equal(before, shell.OwnedWindows.Count);
         }
         finally
         {

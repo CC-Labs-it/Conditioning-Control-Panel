@@ -116,9 +116,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             this.FindControl<Button>("BtnLeaderboardMonthly")!.Click += (_, _) => _ = SetLeaderboardMode(false);
             this.FindControl<Button>("BtnLeaderboardAllTime")!.Click += (_, _) => _ = SetLeaderboardMode(true);
             this.FindControl<Button>("BtnJumpToMe")!.Click += BtnJumpToMe_Click;
-            // WPF LeaderboardTabView.xaml.cs:235 forwards to the window, which owns the re-view.
-            this.FindControl<Button>("BtnViewSeasonRecap")!.Click += (s, e) =>
-                (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.BtnViewSeasonRecap_Click(s, e);
+            // BtnViewSeasonRecap stays in the markup collapsed inside its collapsed host, as WPF's: in 7.4.5 nothing
+            // shows it (its only reveal, AchievementsTab.cs:115, is wired to nothing) and seasons are retired.
 
             this.FindControl<Button>("BtnRefreshLeaderboard")!.Click += (_, _) => _ = RefreshLeaderboardAsync();
 
@@ -651,8 +650,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             try { OpenDiscordProfile(url); }
             catch (Exception ex) { Log.Warning(ex, "Failed to open Discord profile for a leaderboard entry"); }
         }
-        // BtnViewSeasonRecap is revealed by the shell's BtnLeaderboard_Click (MainShellWindow.AchievementsTab.cs) when a
-        // snapshot exists.
     }
 
     /// <summary>

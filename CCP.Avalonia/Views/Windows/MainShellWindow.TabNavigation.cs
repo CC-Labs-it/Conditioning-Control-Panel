@@ -335,7 +335,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         break;
 
                     // WPF MainWindow.TabNavigation.cs:429: every show re-fetches the board (read-only).
-                    case "leaderboard": _ = Named<Tabs.LeaderboardTabView>("LeaderboardTab")?.RefreshLeaderboardAsync(); RefreshSeasonRecapReview(); break;
+                    // No Season Recap re-view: seasons are retired and WPF 7.4.5 never shows the button.
+                    case "leaderboard": _ = Named<Tabs.LeaderboardTabView>("LeaderboardTab")?.RefreshLeaderboardAsync(); break;
                     // WPF MainWindow.SocialTabs.cs: subscribe and ask for a fresh list (the page folds itself on hide).
                     case "friends": Named<Tabs.FriendsTabView>("FriendsTab")?.OnShown(); break;
                     case "leash": Named<Tabs.LeashTabView>("LeashTab")?.OnShown(); break;
