@@ -176,6 +176,10 @@ public sealed class NavSearchTests
     public Task GameRowUsesTheLaunchersLeashGate() => Run(() => LeashGateCardTests.Run(punished: true, (shell, _, _) =>
     {
         Assert.False(shell.LeashGate!.IsUp);
+        // The palette only opens over the panel (WPF MainWindow.xaml.cs:277 binds it there), and WPF's palette row
+        // raises the gate on that panel (SettingsPaletteWindow.xaml.cs:455), not through the launcher.
+        shell.ShowFromTray();
+        Dispatcher.UIThread.RunJobs();
         SettingsPaletteWindow.Navigate(shell, SettingsPaletteIndex.All.Single(e => e.GameId == "intake"));
         Dispatcher.UIThread.RunJobs();
         Assert.True(shell.IsVisible);
