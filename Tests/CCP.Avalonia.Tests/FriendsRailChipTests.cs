@@ -14,6 +14,8 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
+// Runs alone: the rail chip tests assert keyboard focus and window activation across RunJobs and headless clicks; keyboard focus is one per process, so another class's queued test body that focused a control or activated its window took it (RailCodeInputAfterOwnerReturns, CI 48553636153).
+[Collection(RunsAloneCollection.Name)]
 public sealed partial class FriendsDrawerTests
 {
     // Headless does not transfer activation between windows. Deliver the native callbacks,

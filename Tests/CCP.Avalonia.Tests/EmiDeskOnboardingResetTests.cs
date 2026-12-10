@@ -12,6 +12,8 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
+// Runs alone: the pat count lives in the process-wide EmiState.Current, and the headless MouseDown/MouseUp run every queued job, so another class's EmiTestScope or pat restore swapped or rewrote it between the pat and the assert (CI 48553636153).
+[Collection(RunsAloneCollection.Name)]
 public sealed class EmiDeskOnboardingResetTests
 {
     // WPF EmiDeskWindow.xaml.cs:1603-1608 and EmiDeskService.cs:1392: Ctrl+Shift+Alt+click on her body

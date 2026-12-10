@@ -19,6 +19,8 @@ namespace CCP.Avalonia.Tests;
 
 /// <summary>WPF EmiDock.OnChipClick -> EmiDeskService.Toggle: the dock chip summons her, the chip
 /// again sends her away through the outro, and a switched-off feature never summons.</summary>
+// Runs alone: it asserts the pat count on the process-wide EmiState.Current across headless clicks and awaits, while other EMI classes swap or restore that state.
+[Collection(RunsAloneCollection.Name)]
 public sealed class EmiDeskSummonTests
 {
     [Fact]

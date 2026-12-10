@@ -24,6 +24,8 @@ namespace CCP.Avalonia.Tests;
 
 /// <summary>Lane y3 (9 Dec): EMI's desk against WPF 7.4.5 - the question chips, a hold during a question, a line
 /// over a live channel, the wrong channel on the untouched expiry, and the rest face when the glass closes.</summary>
+// Runs alone: its desk helpers hold an EmiTestScope or an EmiState snapshot across awaits and write the snapshot back into the shared state at the end, which rewrote another test's pat count.
+[Collection(RunsAloneCollection.Name)]
 public sealed class EmiDeskY3ParityTests
 {
     private const string Lines = """{"version":1,"moments":{"desktopFirstBoot":{"priority":3,"pools":["boot"]},"quietHold":{"hold":true,"holdMs":1400,"pools":["quiet"]},"panicPressed":{"hold":true,"holdMs":6000,"pools":["quiet"]}},"pools":{"boot":[{"id":"boot","t":"desktop hello","spice":0}],"quiet":[{"id":"quiet","t":"","spice":0}]}}""";

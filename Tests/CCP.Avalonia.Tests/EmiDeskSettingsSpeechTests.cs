@@ -20,6 +20,8 @@ using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.EmiDesk;
 using Xunit;
 namespace CCP.Avalonia.Tests;
+// Runs alone: InDesk holds an EmiState snapshot across awaits and writes it back into the shared state at the end, which rewrote another test's pat count.
+[Collection(RunsAloneCollection.Name)]
 public sealed class EmiDeskSettingsSpeechTests
 {
     private const string Lines = """{"version":1,"moments":{"firstContact":{"priority":3,"pools":["greeting"],"limit":{"per":"ever","max":1}},"desktopFirstBoot":{"priority":3,"pools":["boot"]},"resized":{"priority":3,"pools":["spicy"]},"panicPressed":{"hold":true,"holdMs":6000,"pools":["quiet"]},"dismissed":{"hold":true,"holdMs":6000,"pools":["sulk"]},"wordless":{"priority":3,"pools":["face"]}},"pools":{"greeting":[{"id":"hello","t":"hello","spice":0}],"boot":[{"id":"boot","t":"desktop hello","spice":0}],"spicy":[{"id":"spicy","t":"high spice","spice":2,"face":"^_~"}],"quiet":[{"id":"quiet","t":"","spice":0}],"sulk":[{"id":"sulk","t":"","spice":0,"face":"T_T"}],"face":[{"id":"face","t":"","spice":0,"face":"o_o"}]}}""";
