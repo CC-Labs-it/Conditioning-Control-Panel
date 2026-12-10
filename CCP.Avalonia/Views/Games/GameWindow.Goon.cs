@@ -324,7 +324,7 @@ internal sealed partial class GameWindow
                 _goonPaint = null;
                 IsReady = true;
                 HookGoonToys();
-                try { Web.FocusPage(); } catch (Exception ex) { Log.Debug("[Game] goon focus: {E}", ex.Message); }
+                try { ActivateAndFocusWeb(this, Web); } catch (Exception ex) { Log.Debug("[Game] goon focus: {E}", ex.Message); }   // WPF GoonHostService.cs:438 FocusWeb
                 Post(InitMessage());   // BootGoonInbox posts the manifest with the inbox once its walk ends (WPF :519)
                 Post(new { type = "fullscreen", on = WindowState == WindowState.FullScreen });
                 if (_goonOptIn && !CoreSettings.Current.OfflineMode) StartGoonMedia();   // WPF StartOnlineMediaFromSettings: a page reload keeps this window's pick

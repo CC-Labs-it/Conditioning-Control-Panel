@@ -151,4 +151,16 @@ public sealed partial class GameWindowTests
         }
         finally { GameWindow.CloseAllForPanic(); }
     }));
+
+    // WPF GoonHostService.cs:438: the page's ready hands it the keyboard (FocusWeb: activate, then focus).
+    [Fact]
+    public void Goon_PageTakesTheKeyboardOnReady() => RunGoonDuck(shell => WithPageFocusProbe(focused =>
+    {
+        shell.LaunchPlayGoon();
+        var w = GameWindow.OpenForTests("goon")!;
+        focused.Clear();
+        w.HandleMessage("{\"type\":\"ready\"}");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains(w.Web, focused);
+    }));
 }
