@@ -204,6 +204,7 @@ public sealed class CounterSheetViewTests
                 sheet.Load(session, new Uri("http://127.0.0.1:9/prizecounter/sheet.html"), () => { }, _ => { });
                 sheet.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
                 Dispatcher.UIThread.RunJobs();
+                sheet.Reveal();   // the page has painted (WPF Reveal)
                 Assert.True(sheet.PageOnScreen);
 
                 veil.IsVisible = true;

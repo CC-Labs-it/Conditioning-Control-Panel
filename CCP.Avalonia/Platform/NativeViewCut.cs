@@ -30,6 +30,54 @@ internal static class NativeViewCut
         return false;
     }
 
+    /// <summary>
+    /// Shape a native view to <paramref name="rects"/> (device pixels in its own window; empty = nothing shows; null = its
+    /// whole window again): the counter sheet's page as it slides, rounded and cut at the bar line (WPF CounterSheetView
+    /// ApplyRegion). Windows: <c>SetWindowRgn</c> on the WebView2 host HWND, as WPF. Linux (X11, and Wayland through
+    /// XWayland): the bounding and input shape of the WebKitGTK window. False when this handle has no window to shape.
+    /// </summary>
+    internal static bool Shape(IPlatformHandle? handle, global::Avalonia.PixelRect[]? rects)
+    {
+        if (handle == null || handle.Handle == IntPtr.Zero) return false;
+        try
+        {
+            if (OperatingSystem.IsWindows() && handle.HandleDescriptor == "HWND")
+                return Win32Overlay.SetWindowRegion(handle.Handle, rects);
+            if (OperatingSystem.IsLinux() && handle.HandleDescriptor == "XID")
+                return rects == null ? X11Shape(handle.Handle, cut: false) : X11ShapeRects(handle.Handle, rects);
+        }
+        catch (Exception ex) { Log.Debug("SheetShape: failed: {E}", ex.Message); }
+        return false;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct XRectangle { public short X, Y; public ushort Width, Height; }
+
+    private static bool X11ShapeRects(IntPtr window, global::Avalonia.PixelRect[] rects)
+    {
+        if (_noDisplay) return false;
+        if (_display == IntPtr.Zero && (_display = XOpenDisplay(IntPtr.Zero)) == IntPtr.Zero) { _noDisplay = true; return false; }
+        int size = Marshal.SizeOf<XRectangle>();
+        var buffer = Marshal.AllocHGlobal(Math.Max(1, rects.Length) * size);
+        try
+        {
+            for (int i = 0; i < rects.Length; i++)
+            {
+                var r = rects[i];
+                Marshal.StructureToPtr(new XRectangle
+                {
+                    X = (short)Math.Clamp(r.X, short.MinValue, short.MaxValue), Y = (short)Math.Clamp(r.Y, short.MinValue, short.MaxValue),
+                    Width = (ushort)Math.Clamp(r.Width, 0, ushort.MaxValue), Height = (ushort)Math.Clamp(r.Height, 0, ushort.MaxValue),
+                }, buffer + i * size, false);
+            }
+            foreach (var kind in new[] { ShapeBounding, ShapeInput })
+                XShapeCombineRectangles(_display, window, kind, 0, 0, buffer, rects.Length, ShapeSet, Unsorted);
+            XFlush(_display);
+            return true;
+        }
+        finally { Marshal.FreeHGlobal(buffer); }
+    }
+
     private const int ShapeBounding = 0, ShapeInput = 2, ShapeSet = 0, Unsorted = 0;
     private static IntPtr _display;
     private static bool _noDisplay;
