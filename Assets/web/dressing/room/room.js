@@ -8,7 +8,9 @@
 // { type:'log', level, msg } { type:'look', look: <record> } (after each settled change, before close, on reset);
 // in { type:'init', gentle, look: <record> | null } on every open, { type:'reset' } after every close.
 import { carrier } from '../../shared/carrier.js';
-import { bootStage, TINTS, HAIR_PRESETS, EYE_PRESETS, START_OUTFIT } from './boot.js';
+import { bootStage, TINTS, HAIR_PRESETS, EYE_PRESETS, START_OUTFIT, timeline, mark, breath } from './boot.js';
+import { createShop, refusalText } from './shop.js';
+import { SKIN_PRESETS, NAIL_PRESETS, LIP_PRESETS, BLUSH_PRESETS, SHADOW_PRESETS } from '../viewer/stage/makeup.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, ...kids) => {
@@ -32,6 +34,8 @@ const ICON = {
   giggle: svg('M12 3.5a8.5 8.5 0 1 0 .01 0M8 10.5c.8-1 1.7-1 2.5 0M13.5 10.5c.8-1 1.7-1 2.5 0M7.8 14c2.4 3.3 6 3.3 8.4 0z'),
   cheer: svg('M12 3.5l2.3 5.2 5.7.6-4.3 3.8 1.3 5.6-5-3-5 3 1.3-5.6L4 9.3l5.7-.6z'),
   tick: svg('M5 12.5l4.5 4.5L19 7.5', { w: 3.4 }),
+  lock: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 11V8.2a4.5 4.5 0 0 1 9 0V11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><rect x="4.5" y="10.5" width="15" height="11" rx="2.5" fill="currentColor"/></svg>',
+  wheel: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 1 10 10H12z" fill="#ff6fb1"/><path d="M22 12a10 10 0 0 1-10 10V12z" fill="#ffc93c"/><path d="M12 22A10 10 0 0 1 2 12h10z" fill="#4fe0a8"/><path d="M2 12A10 10 0 0 1 12 2v10z" fill="#5cc6ff"/></svg>',
   moves: '<svg viewBox="0 0 24 18" aria-hidden="true"><path d="M2 6c3-4 6 4 9 0s6 4 9 0M2 13c3-4 6 4 9 0s6 4 9 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
   hintTurn: '<svg viewBox="0 0 96 44" aria-hidden="true"><path d="M10 26c22-16 54-16 76 0M10 26l1-11M10 26l11 1M86 26l-1-11M86 26l-11 1" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
@@ -48,9 +52,70 @@ const log = (level, msg) => post({ type: 'log', level, msg: String(msg) });
 host?.addEventListener('message', (e) => {
   const m = e.data;
   if (!m || typeof m.type !== 'string') return;
-  if (m.type === 'init') { gentle = !!m.gentle; document.body.classList.toggle('gentle', gentle); wearSaved(m.look || null); opened(); }
-  else if (m.type === 'reset') { putBack(); post({ type: 'ready', protocol: 1 }); }
+  if (m.type === 'init') { gentle = !!m.gentle; document.body.classList.toggle('gentle', gentle); wearSaved(m.look || null); opened(); shop.refresh(); }
+  else if (m.type === 'reset') { endReveal(); putBack(); post({ type: 'ready', protocol: 1 }); }
 });
+// her shop: which pieces are sold, their prices, what the account owns (./shop.js, through the same host)
+const shop = createShop(host);
+shop.onChange(() => { if (st && look) { paintRack(0); paintDock(); } });
+
+// ============================================================ loading behind the scenes (lane zroomload)
+// The page may be loaded before anyone opens the room (the host warms it while the app is idle), and an open may come
+// before she is ready. Until she is, the whole room under the header is the loading card; her stage, the rack and the
+// frame loop stay behind it. The card goes (OUT) only when the page is open, her model, first look and first pictures
+// are in, and her first frames on screen are smooth; then the curtain over the stage rises.
+let isOpen = false;            // init came and no reset since: the room is on screen
+let coreDone = false;          // her model, start look and built-in pictures are in
+let revealed = false, revealing = false;
+let pauseTimer = 0;
+// What is loaded before the card goes, as ?reveal= for measuring: 'core', 'looks' (the Looks tab's pictures too, for
+// at most LOOKS_CAP_MS of card) or 'all'.
+const REVEAL = new URLSearchParams(location.search).get('reveal') || 'looks';
+const LOOKS_CAP_MS = 6000;
+const STEP = {
+  files: ['Fetching her files', 0.04], model: ['Dressing her', 0.5], shaders: ['Dressing her', 0.56], textures: ['Dressing her', 0.64],
+  'first-frame': ['Dressing her', 0.7], look: ['Dressing her', 0.74], pictures: ['Hanging up the clothes', 0.8],
+};
+function cardStep(name, k) {
+  const s = STEP[name];
+  if (s) { $('load-s').textContent = s[0]; k = k ?? s[1]; }
+  if (typeof k === 'number') $('load-bar').style.transform = `scaleX(${Math.max(0.02, Math.min(1, k)).toFixed(3)})`;
+}
+// The first frames on screen: six in a row under 24 ms (or 1.5 s at most; a page the browser hides draws none).
+function smoothFrames() {
+  return new Promise((resolve) => {
+    let last = 0, good = 0, done = false;
+    const end = () => { if (!done) { done = true; resolve(); } };
+    setTimeout(end, 1500);
+    const tick = (t) => { if (done) return; if (last && t - last < 24) good++; else if (last) good = 0; last = t; if (good >= 6) end(); else requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  });
+}
+async function maybeReveal() {
+  if (revealed || revealing || !isOpen || !coreDone || !st) return;
+  revealing = true;
+  st.run(true);
+  await smoothFrames();
+  revealing = false;
+  if (!isOpen) { pauseSoon(); return; }   // closed while her first frames came
+  revealed = true;
+  mark('revealed');
+  cardStep(null, 1);
+  const card = $('load');
+  card.classList.add('out');
+  setTimeout(() => { card.hidden = true; }, calm() ? 700 : 420);
+  setTimeout(() => $('veil').classList.add('up'), calm() ? 0 : 160);
+  if (!calm()) fx.append(html(el('div', 'hint'), ICON.hintTurn));
+  setTimeout(() => document.querySelector('.hint')?.remove(), 4600);
+  document.body.dataset.ready = '1';
+  log('info', `dressing room ready: ${items('piece').length} pieces, ${items('hair').length} hairstyles, ${sets.length} looks`);
+  log('info', 'dressing room load (ms since the page started): ' + timeline.map(([n, ms]) => `${n} ${ms}`).join(', '));
+}
+// After a close the frame loop stops (a kept or warmed page draws nothing while nobody looks); a quick reopen keeps it.
+function pauseSoon() {
+  clearTimeout(pauseTimer);
+  pauseTimer = setTimeout(() => { if (!isOpen && !revealing) st?.run(false); }, 5000);
+}
 
 // ============================================================ the catalogue, read from her files at load
 const SLOT = { top: 'top', bottom: 'bottom', dress: 'dress', full: 'full', legwear: 'legs', legs: 'legs', feet: 'shoes', shoes: 'shoes',
@@ -121,6 +186,9 @@ function buildCatalogue() {
   const own = (m.hair || [])[0];
   cat.set('h:own', { id: 'h:own', hid: null, kind: 'hair', label: own?.label || 'Updo', length: 'short' });
   for (const h of st.hairIndex.items || []) cat.set('h:' + h.id, { id: 'h:' + h.id, hid: h.id, kind: 'hair', label: h.label || h.id, length: h.length || '', moves: !!h.moves });
+  // our own names (./items.json) over the ones her files carry
+  for (const it of cat.values()) { const l = shop.label(it.id); if (l) it.label = l; }
+  for (const s of sets) { const l = s.id.startsWith('s:w:') ? shop.setLabel(s.id.slice(4)) : null; if (l) s.label = l; }
 }
 const items = (kind) => [...cat.values()].filter((i) => i.kind === kind);
 
@@ -132,13 +200,26 @@ function startHair(pieces) {
 }
 function defaultLook() {
   const pieces = [...(sets.find((s) => s.id === 's:' + START_OUTFIT)?.pieces || [])].filter((id) => !cat.get(id).base);
-  return { pieces, hair: startHair(pieces), hairColor: HAIR_PRESETS[0].hex, eye: null, tints: {}, body: {}, face: {}, mood: 'softSmile' };
+  return { pieces, hair: startHair(pieces), hairColor: HAIR_PRESETS[0].hex, eye: null, tints: {}, mk: {}, body: {}, face: {}, mood: 'softSmile' };
 }
 const clone = (o) => JSON.parse(JSON.stringify(o));
 let look = null, start = null;
-const keyOf = (l) => JSON.stringify([[...l.pieces].sort(), l.hair, l.hairColor, l.eye, l.tints, roundMap(l.body), roundMap(l.face), l.mood]);
+const keyOf = (l) => JSON.stringify([[...l.pieces].sort(), l.hair, l.hairColor, l.eye, l.tints, l.mk || {}, roundMap(l.body), roundMap(l.face), l.mood]);
 const roundMap = (m) => Object.fromEntries(Object.entries(m || {}).filter(([, v]) => Math.abs(v) > 0.004).map(([k, v]) => [k, +v.toFixed(2)]).sort());
 const dirty = () => !!look && keyOf(look) !== keyOf(start);
+// What she may keep (owner 2026-12-10): a sold piece or hairstyle the account does not own is only tried on. It comes
+// off when the room saves or closes. What she wore last with nothing only tried on is remembered, so a closed room puts
+// her back in that outfit (a dress tried on over a bought one gives the bought one back), with every colour and shape
+// change kept.
+const tried = (l = look) => [...l.pieces.filter((id) => !shop.mayKeep(id)), ...(shop.mayKeep(l.hair) ? [] : [l.hair])];
+let lastKept = null;           // { pieces, hair } of the last look with nothing only tried on
+function noteKept() { if (look && !tried().length) lastKept = { pieces: [...look.pieces], hair: look.hair }; }
+function kept(l) {
+  const k = clone(l);
+  if (k.pieces.some((id) => !shop.mayKeep(id))) k.pieces = (lastKept?.pieces || k.pieces).filter((id) => shop.mayKeep(id));
+  if (!shop.mayKeep(k.hair)) k.hair = lastKept && shop.mayKeep(lastKept.hair) ? lastKept.hair : 'h:own';
+  return k;
+}
 const worn = (id) => (cat.get(id)?.kind === 'hair' ? look.hair === id : cat.get(id)?.base ? !underReplaced(cat.get(id).slot) : look.pieces.includes(id));
 const underReplaced = (slot) => look.pieces.some((id) => { const s = cat.get(id).slot; return s === slot || s === 'uset'; });
 
@@ -164,6 +245,9 @@ function applySync() {
   heels();
   st.look.setHairColor(look.hairColor);
   if (look.eye) st.look.setEyeColor(look.eye); else st.look.resetEyes?.();
+  const mk = look.mk || {};
+  st.look.setSkinTone?.(mk.skin || null); st.look.setNails?.(mk.nails || null); st.look.setLips?.(mk.lips || null);
+  st.look.setBlush?.(mk.blush || null); st.look.setEyeshadow?.(mk.shadow || null);
   for (const p of st.parts.tintable()) st.parts.setTint(p.id, look.tints[p.id] || null);
 }
 // Everything that swaps a loaded file on her goes through one line, so a picture being taken in the background and
@@ -251,9 +335,12 @@ function burst(p, n = 7) {
 function kick(node, cls = 'kick') { node.classList.remove(cls); void node.offsetWidth; node.classList.add(cls); }
 
 // ============================================================ pictures of the pieces (taken from her, between frames)
+// Each picture is copied off the frame on the GPU in the task that dressed her for it, and scaled and encoded later
+// (boot.js snapAsync), so taking one never stalls a frame for its encode (lane zroomload).
 const thumbs = new Map();
 function setThumb(id, url) {
   if (!url) return;
+  const was = thumbs.get(id);
   thumbs.set(id, url);
   for (const n of document.querySelectorAll(`[data-thumb="${CSS.escape(id)}"]`)) {
     const old = n.querySelector('img');
@@ -262,16 +349,17 @@ function setThumb(id, url) {
     const img = el('img', 'fresh'); img.src = url; img.alt = '';
     n.prepend(img);
   }
+  if (was && was !== url && was.startsWith('blob:')) setTimeout(() => URL.revokeObjectURL(was), 2000);
 }
 function takeShot(view) {
   const g = st.scene.getObjectByName('__ground'), gv = g?.visible;
   if (g) g.visible = false;
-  const url = st.snap(view);
+  const url = st.snapAsync(view);
   if (g) g.visible = gv;
   return url;
 }
 // Built-in pieces, shapes and colours: dress her for the picture, take it, dress her back, all inside one task, so
-// the screen never shows it.
+// the screen never shows it. Returns the picture's promise.
 function snapWith(view, setup) {
   setup?.();
   heels();
@@ -279,21 +367,26 @@ function snapWith(view, setup) {
   applySync();
   return url;
 }
-function builtinThumbs() {
-  for (const it of items('piece').filter((i) => i.src === 'builtin')) {
-    setThumb(it.id, snapWith(VIEW[it.slot] || VIEW.other, () => st.parts.wearSet(it.base ? [] : [it.id])));
-  }
+async function builtinThumbs() {
+  const out = [];
+  const shoot = async (id, view, setup, after) => { out.push(snapWith(view, setup).then((u) => setThumb(id, u))); after?.(); await breath(); };
+  for (const it of items('piece').filter((i) => i.src === 'builtin')) await shoot(it.id, VIEW[it.slot] || VIEW.other, () => st.parts.wearSet(it.base ? [] : [it.id]));
   for (const s of sets.filter((x) => x.pieces.every((id) => cat.get(id).src === 'builtin'))) {
-    setThumb(s.id, snapWith(VIEW.look, () => st.parts.wearSet(s.pieces.filter((id) => !cat.get(id).base))));
+    await shoot(s.id, VIEW.look, () => st.parts.wearSet(s.pieces.filter((id) => !cat.get(id).base)));
   }
-  for (const p of BODY_PRESETS) setThumb('body:' + p.id, snapWith(VIEW.shape, () => { st.parts.wearSet([]); for (const [n, v] of Object.entries({ ...zeroMorphs, ...p.m })) st.morphs.setMorph(n, v); }));
-  setMorphsNow();
-  faceThumbs();
-  setThumb(look.hair, snapWith(VIEW.hair));
+  for (const p of BODY_PRESETS) await shoot('body:' + p.id, VIEW.shape, () => { st.parts.wearSet([]); for (const [n, v] of Object.entries({ ...zeroMorphs, ...p.m })) st.morphs.setMorph(n, v); }, setMorphsNow);
+  await faceThumbs();
+  await shoot(look.hair, VIEW.hair);
+  await Promise.all(out);
 }
-function faceThumbs() {
-  for (const p of FACE_PRESETS) setThumb('face:' + p.id, snapWith({ ...VIEW.face }, () => { for (const [n, v] of Object.entries({ ...zeroMorphs, ...look.body, ...p.m })) st.morphs.setMorph(n, v); }));
-  setMorphsNow();
+async function faceThumbs() {
+  const out = [];
+  for (const p of FACE_PRESETS) {
+    out.push(snapWith({ ...VIEW.face }, () => { for (const [n, v] of Object.entries({ ...zeroMorphs, ...look.body, ...p.m })) st.morphs.setMorph(n, v); }).then((u) => setThumb('face:' + p.id, u)));
+    setMorphsNow();
+    await breath();
+  }
+  await Promise.all(out);
 }
 // A hairstyle or a wear piece has to be on her to be photographed. The file is loaded first; then she is dressed for
 // the picture, photographed and dressed back with no frame drawn in between, so the screen never shows it.
@@ -315,19 +408,56 @@ async function shootHair(hid) {
   return url;
 }
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-// After the curtain lifts, every hairstyle and wear piece is fetched one after another in the background and gets its
-// picture on the way, so a first try-on answers at once.
-async function warmAll() {
-  for (const it of items('piece').filter((i) => i.src === 'wear')) {
-    await inLine(async () => { try { setThumb(it.id, await shootWear(VIEW[it.slot] || VIEW.other, [it.wid])); } catch (e) { console.warn('[room] no picture of', it.id, e); } });
-    await pause(40);
+
+// ----- when background work may run. Hidden (warming before an open, or after a close) or behind the loading card:
+// at once. While she is on screen: in a quiet moment only, nobody touching the room and the camera still, so her frames
+// stay smooth; a job never waits more than about half a minute.
+let lastInput = -1e9;
+for (const t of ['pointerdown', 'wheel', 'keydown']) window.addEventListener(t, () => { lastInput = performance.now(); }, { capture: true, passive: true });
+window.addEventListener('pointermove', (e) => { if (e.buttons) lastInput = performance.now(); }, { capture: true, passive: true });
+const onScreen = () => isOpen && revealed && document.visibilityState !== 'hidden';
+const idle = (ms) => new Promise((r) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => r(), { timeout: ms }) : setTimeout(r, 80)));
+async function quietSlot() {
+  for (let i = 0; i < 40 && onScreen(); i++) {
+    await idle(600);
+    if (!onScreen()) return;
+    if (performance.now() - lastInput > 1600 && !st.cam.moving()) return;
+    await pause(300);
   }
+}
+
+// ----- the warm-up: every hairstyle and wear piece is fetched one after another in the background and gets its
+// picture on the way, so a first try-on answers at once. The tab on screen goes first.
+const jobs = [];
+function queueWarm() {
   for (const s of sets.filter((x) => !thumbs.has(x.id))) {
     const of = s.pieces.map((id) => cat.get(id));
-    await inLine(async () => { try { setThumb(s.id, await shootWear(VIEW.look, of.filter((i) => i.src === 'wear').map((i) => i.wid), of.filter((i) => i.src === 'builtin' && !i.base).map((i) => i.id))); } catch (e) { console.warn(e); } });
-    await pause(40);
+    jobs.push({ tab: 'looks', wids: of.filter((i) => i.src === 'wear').map((i) => i.wid), run: async () => setThumb(s.id, await shootWear(VIEW.look, of.filter((i) => i.src === 'wear').map((i) => i.wid), of.filter((i) => i.src === 'builtin' && !i.base).map((i) => i.id))) });
   }
-  await hairThumbs();
+  for (const it of items('piece').filter((i) => i.src === 'wear')) jobs.push({ tab: 'clothes', wids: [it.wid], run: async () => setThumb(it.id, await shootWear(VIEW[it.slot] || VIEW.other, [it.wid])) });
+  thumbHue = look.hairColor.toLowerCase();
+  for (const it of items('hair').filter((h) => !thumbs.has(h.id))) jobs.push({ tab: 'hair', hid: it.hid, run: async () => setThumb(it.id, await shootHair(it.hid)) });
+}
+const jobsFor = (tab) => jobs.filter((j) => j.tab === tab).length;
+// Nobody is looking (behind the card, or the page warmed before an open): fetch, parse and build the files of these
+// jobs a few at a time first, so the pictures after it are quick.
+async function preloadFor(list) {
+  if (onScreen()) return;
+  await st.addons.preload('wear', list.flatMap((j) => j.wids || []));
+  if (!onScreen()) await st.addons.preload('hair', list.map((j) => j.hid).filter(Boolean));
+}
+// only: run the jobs of that tab and stop (the pictures behind the loading card); until: stop when it says so.
+async function warm({ only = null, until = () => false } = {}) {
+  while (jobs.length && !until()) {
+    if (only && !jobsFor(only)) return;
+    await quietSlot();
+    const want = only || state.tab;
+    let i = jobs.findIndex((j) => j.tab === want);
+    if (i < 0) { if (only) return; i = 0; }
+    const job = jobs.splice(i, 1)[0];
+    await inLine(async () => { try { await job.run(); } catch (e) { console.warn('[room] no picture:', e); } });
+    await breath();
+  }
 }
 // The style cards show her own colour: a new colour takes every picture again.
 let hairRun = 0, thumbHue = null;
@@ -337,6 +467,7 @@ async function hairThumbs() {
   thumbHue = look.hairColor.toLowerCase();
   for (const it of items('hair')) {
     if (run !== hairRun) return;
+    await quietSlot();
     await inLine(async () => { try { setThumb(it.id, await shootHair(it.hid)); } catch (e) { console.warn('[room] no picture of', it.id, e); } });
     await pause(30);
   }
@@ -425,16 +556,26 @@ function niche(id) {
   else n.append(el('span', 'wait'));
   return n;
 }
+// The price on a card: Sparkles, the star the counter uses, and Prime on the two Prime pieces.
+const fmt = (n) => Number(n || 0).toLocaleString('en-US');
+function priceTag(sp, prime = false) {
+  const t = el('span', 'tag' + (prime ? ' prime' : ''));
+  const img = el('img'); img.src = './star.png'; img.alt = '';
+  t.append(img, (prime ? 'Prime ' : '') + fmt(sp));
+  t.title = (prime ? 'For Prime members, ' : '') + fmt(sp) + ' Sparkles';
+  return t;
+}
 function card(it) {
-  const on = worn(it.id);
-  const b = el('button', 'it' + (on ? ' is-on' : '') + (state.fresh.has('pick:' + it.id) ? ' bounce' : ''));
+  const on = worn(it.id), lockd = shop.locked(it.id);
+  const b = el('button', 'it' + (on ? (lockd ? ' is-try' : ' is-on') : '') + (lockd ? ' locked' : '') + (state.fresh.has('pick:' + it.id) ? ' bounce' : ''));
   b.dataset.id = it.id;
   const n = niche(it.id);
   if (state.busy.has(it.id)) n.classList.add('busy');
-  if (on) n.append(html(el('span', 'pin' + (state.fresh.has('pick:' + it.id) ? ' kick' : '')), ICON.tick));
+  if (on) n.append(html(el('span', 'pin' + (lockd ? ' try' : '') + (state.fresh.has('pick:' + it.id) ? ' kick' : '')), ICON.tick));
+  else if (lockd) n.append(html(el('span', 'lk'), ICON.lock));
   if (it.moves) n.append(html(el('span', 'moves'), ICON.moves));
-  b.append(el('span', 'stand', n), el('span', 'meta', el('span', 'nm', it.label)));
-  b.title = it.label;
+  b.append(el('span', 'stand', n), el('span', 'meta', el('span', 'nm', it.label), lockd ? priceTag(shop.priceOf(it.id), shop.primeOnly(it.id)) : null));
+  b.title = lockd ? `${it.label}: try it on here, buy it to keep it` : it.label;
   b.addEventListener('click', () => pick(it.id, b));
   return b;
 }
@@ -455,10 +596,15 @@ function setCard(s) {
   const bare = s.pieces.every((id) => cat.get(id).base);
   const mine = s.pieces.filter((id) => !cat.get(id).base);
   const on = bare ? look.pieces.length === 0 : mine.every((id) => worn(id)) && look.pieces.length === mine.length;
-  const b = el('button', 'it ' + s.fam + (on ? ' is-on' : '') + (state.fresh.has('pick:' + s.id) ? ' bounce' : ''));
+  // a ready-made look costs the pieces of it the account does not own yet
+  const missing = mine.filter((id) => shop.locked(id));
+  const lockd = missing.length > 0;
+  const b = el('button', 'it ' + s.fam + (on ? (lockd ? ' is-try' : ' is-on') : '') + (lockd ? ' locked' : '') + (state.fresh.has('pick:' + s.id) ? ' bounce' : ''));
   const n = niche(s.id);
-  if (on) n.append(html(el('span', 'pin'), ICON.tick));
-  b.append(el('span', 'stand', n), el('span', 'meta', el('span', 'nm', s.label)));
+  if (on) n.append(html(el('span', 'pin' + (lockd ? ' try' : '')), ICON.tick));
+  else if (lockd) n.append(html(el('span', 'lk'), ICON.lock));
+  const tag = lockd ? priceTag(missing.reduce((a, id) => a + shop.priceOf(id), 0), missing.some((id) => shop.primeOnly(id))) : null;
+  b.append(el('span', 'stand', n), el('span', 'meta', el('span', 'nm', s.label), tag));
   b.addEventListener('click', () => {
     look.pieces = [];                 // a ready-made look replaces the whole outfit
     for (const id of s.pieces) putOn(id);
@@ -520,6 +666,27 @@ function rackClothes(rack) {
   if (!any) rack.append(el('p', 'note', 'Nothing of that kind on the rails yet.'));
 }
 
+// Any colour (owner 2026-12-10): the ready colours are free, the colour wheel beside them is for Prime members.
+function wheel(row, cur, presets, onPick) {
+  const custom = !!cur && !presets.some((p) => p.hex.toLowerCase() === String(cur).toLowerCase());
+  if (shop.prime) {
+    const lab = html(el('label', 'sw wheel'), ICON.wheel);
+    lab.title = 'Any colour';
+    lab.setAttribute('aria-pressed', String(custom));
+    if (custom) lab.style.background = cur;
+    const inp = el('input'); inp.type = 'color'; inp.value = custom ? cur : '#ff6fb1';
+    inp.addEventListener('change', () => onPick(inp.value.toLowerCase(), lab));
+    lab.append(inp);
+    return lab;
+  }
+  const b = html(el('button', 'sw wheel locked'), ICON.wheel);
+  b.append(html(el('span', 'lk'), ICON.lock));
+  b.title = 'Any colour is for Prime members';
+  b.addEventListener('click', () => { state.primeNote = row; nopeSoft(b); paintRack(0); });
+  return b;
+}
+const primeNote = (row) => (state.primeNote === row && !shop.prime ? el('p', 'note', 'The colour wheel is for Prime members. Every colour in this row is free.') : null);
+
 function rackHair(rack) {
   const sec0 = el('section', 'sec fam-gold');
   sec0.append(head('Colour', 'fam-gold'));
@@ -530,7 +697,9 @@ function rackHair(rack) {
     s.addEventListener('click', () => { look.hairColor = p.hex; afterChange('hair', null, s, 'hair'); });
     row.append(s);
   }
+  row.append(wheel('hair', look.hairColor, HAIR_PRESETS, (hex, node) => { look.hairColor = hex; afterChange('hair', null, node, 'hair'); }));
   sec0.append(row);
+  const pn = primeNote('hair'); if (pn) sec0.append(pn);
   rack.append(sec0);
 
   const sec = el('section', 'sec fam-pink');
@@ -578,7 +747,29 @@ function presetGrid(list, prefix, bag, onPick, wide = true) {
   }
   return g;
 }
+// Skin and makeup (owner 2026-12-10): ready colours free, the wheel beside them for Prime members.
+function mkSection(rack, title, fam, key, presets, noneLabel, react, cam, slot) {
+  const sec = el('section', 'sec ' + fam);
+  sec.append(head(title, fam));
+  const row = el('div', 'swrow');
+  const cur = look.mk?.[key] || null;
+  const set = (hex, node) => { look.mk = { ...(look.mk || {}) }; if (hex) look.mk[key] = hex; else delete look.mk[key]; afterChange(react, cam, node, slot); };
+  const list = presets[0]?.hex === null ? presets : [{ id: 'none', label: noneLabel, hex: null }, ...presets];
+  for (const p of list) {
+    const s = el('button', 'sw'); s.title = p.label;
+    s.style.background = p.hex || 'linear-gradient(135deg, #f2e2d6 50%, #d8bfae 50%)';
+    s.setAttribute('aria-pressed', String((cur || null) === (p.hex || null)));
+    s.addEventListener('click', () => set(p.hex, s));
+    row.append(s);
+  }
+  row.append(wheel(key, cur, presets.filter((p) => p.hex), (hex, node) => set(hex, node)));
+  sec.append(row);
+  const pn = primeNote(key); if (pn) sec.append(pn);
+  rack.append(sec);
+}
 function rackBody(rack) {
+  mkSection(rack, 'Skin', 'fam-tang', 'skin', SKIN_PRESETS, 'As made', 'piece', 'full', 'dress');
+  mkSection(rack, 'Nails', 'fam-pink', 'nails', NAIL_PRESETS, 'Bare', 'piece', null, 'hands');
   const sec = el('section', 'sec fam-mint');
   sec.append(head('Shape', 'fam-mint'));
   sec.append(presetGrid(BODY_PRESETS, 'body:', 'body', (b) => afterChange('piece', 'full', b, 'dress')));
@@ -606,8 +797,14 @@ function rackFace(rack) {
     return s;
   };
   row.append(mk(null, 'As made'), ...EYE_PRESETS.map((p) => mk(p.hex, p.label)));
+  row.append(wheel('eyes', look.eye, EYE_PRESETS, (hex, node) => { look.eye = hex; afterChange('eyes', 'face', node, 'hair'); }));
   sec0.append(row);
+  const pn = primeNote('eyes'); if (pn) sec0.append(pn);
   rack.append(sec0);
+
+  mkSection(rack, 'Lips', 'fam-pink', 'lips', LIP_PRESETS, 'As made', 'eyes', 'face', 'hair');
+  mkSection(rack, 'Blush', 'fam-tang', 'blush', BLUSH_PRESETS, 'None', 'eyes', 'face', 'hair');
+  mkSection(rack, 'Eyeshadow', 'fam-lilac', 'shadow', SHADOW_PRESETS, 'None', 'eyes', 'face', 'hair');
 
   const moods = (() => { try { const l = st.life?.list(); return (l?.emotions || []).map((e) => { const id = typeof e === 'string' ? e : e.id ?? e.name; const t = String(id).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase(); return { id, label: t.charAt(0).toUpperCase() + t.slice(1) }; }); } catch { return []; } })();
   if (moods.length) {
@@ -672,7 +869,63 @@ function paintRack(dir = 0) {
 }
 
 // ----- under her: put it back (to the look she started in) and surprise me
-function paintDock() { $('undo').hidden = !dirty(); saveSoon(); }
+function paintDock() { $('undo').hidden = !dirty(); noteKept(); paintBuy(); saveSoon(); }
+
+// ----- the buy bar: what she is only trying on, and the button that keeps it (two presses: the price, then Buy)
+let confirming = false, buying = false, buyNote = null;
+function paintBuy() {
+  const bar = $('buybar');
+  const ids = st && look ? tried().filter((id) => shop.locked(id)) : [];
+  if (!ids.length) { bar.hidden = true; confirming = false; buyNote = null; return; }
+  bar.hidden = false;
+  bar.replaceChildren();
+  const name = (id) => cat.get(id)?.label || id;
+  const can = ids.filter((id) => shop.canBuy(id));
+  const total = can.reduce((a, id) => a + shop.priceOf(id), 0);
+  const primeOnly = ids.filter((id) => shop.primeOnly(id) && !shop.prime);
+  bar.append(el('b', null, confirming
+    ? `Spend ${fmt(total)} Sparkles on ${can.map(name).join(', ')}?`
+    : `Trying on, not kept: ${ids.map(name).join(', ')}`));
+  if (!shop.signedIn) bar.append(el('span', 'why', 'Sign in to buy her clothes and keep them.'));
+  else if (can.length) {
+    const row = el('div', 'row');
+    const short = Number.isInteger(shop.sp) && shop.sp < total;
+    if (confirming) {
+      const yes = el('button', 'btn gold', buying ? 'Buying' : 'Buy');
+      yes.disabled = buying;
+      yes.addEventListener('click', buyTried);
+      const no = el('button', 'btn line', 'Not now');
+      no.disabled = buying;
+      no.addEventListener('click', () => { confirming = false; pop(2, 0.9, 0.25); paintBuy(); });
+      row.append(yes, no);
+    } else {
+      const keep = el('button', 'btn gold');
+      const img = el('img'); img.src = './star.png'; img.alt = ''; img.className = 'star';
+      keep.append(`Buy ${can.length === 1 ? name(can[0]) : `all ${can.length}`} for`, img, fmt(total));
+      keep.style.display = 'inline-flex'; keep.style.alignItems = 'center'; keep.style.gap = '6px';
+      keep.disabled = short;
+      keep.addEventListener('click', () => { confirming = true; buyNote = null; pop(0, 1.2, 0.35); paintBuy(); });
+      row.append(keep);
+    }
+    bar.append(row);
+    if (short && !confirming) bar.append(el('span', 'why', `You have ${fmt(shop.sp)} Sparkles, and these cost ${fmt(total)}.`));
+  }
+  if (primeOnly.length) bar.append(el('span', 'why', `Only Prime members can buy the ${primeOnly.map(name).join(' and the ')}.`));
+  // signed in, not Prime-only, and still not buyable: the shop has no row for it (her shop is not open yet)
+  const off = shop.signedIn ? ids.filter((id) => !shop.canBuy(id) && !primeOnly.includes(id)) : [];
+  if (off.length) bar.append(el('span', 'why', `The ${off.map(name).join(' and the ')} ${off.length === 1 ? "is" : "are"} not on sale yet and ${off.length === 1 ? "comes" : "come"} off her when the room closes.`));
+  if (buyNote) bar.append(el('span', 'why', buyNote));
+}
+async function buyTried() {
+  if (buying) return;
+  buying = true; paintBuy();
+  const r = await shop.buyAll(tried().filter((id) => shop.canBuy(id)));
+  buying = false; confirming = false;
+  buyNote = r.ok ? null : refusalText(r.reason);
+  if (r.ok) { pop(0, 1.1, 0.6); burst(pointFor('dress'), 12); react('look'); }
+  else kick($('buybar'), 'nope');
+  paintRack(0); paintDock();
+}
 function paintCam() {
   const row = $('camrow');
   if (!row.children.length) {
@@ -749,6 +1002,7 @@ function shuffle() {
 // Her mood is not part of it. Ids her files do not know are dropped when a record is put on her.
 let savedRec = null;           // a record init brought before her files had loaded
 let lastSent = null, saveTimer = 0;
+const MK_KEYS = ['skin', 'nails', 'lips', 'blush', 'shadow'];   // record tints keys for her skin and makeup
 function toRecord(l) {
   const parts = [...l.pieces];
   const sorted = JSON.stringify([...parts].sort());
@@ -757,6 +1011,7 @@ function toRecord(l) {
   if (l.hairColor) tints.hair = String(l.hairColor).toLowerCase();
   if (l.eye) tints.eyes = String(l.eye).toLowerCase();
   for (const [k, v] of Object.entries(l.tints || {})) if (v) tints[k] = String(v).toLowerCase();
+  for (const k of MK_KEYS) if (l.mk?.[k]) tints[k] = String(l.mk[k]).toLowerCase();
   const morphs = {};
   for (const [k, v] of Object.entries({ ...l.body, ...l.face })) if (v > 0.0005) morphs[k] = Math.min(1, +v.toFixed(3));
   return { v: 1, look: set ? set.id.slice(2) : 'custom', parts, hair: (l.hair || 'h:own').slice(2), tints, morphs };
@@ -771,6 +1026,8 @@ function fromRecord(rec) {
   const hex = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
   if (hex(t.hair)) l.hairColor = hex(t.hair);
   l.eye = hex(t.eyes);
+  l.mk = {};
+  for (const k of MK_KEYS) if (hex(t[k])) l.mk[k] = hex(t[k]);
   const tintable = new Set(st.parts.tintable().map((p) => p.id));
   for (const [k, v] of Object.entries(t)) if (tintable.has(k) && hex(v)) l.tints[k] = hex(v);
   const bodyNames = new Set(st.manifest.morphs?.body || []);
@@ -796,7 +1053,7 @@ function wearSaved(rec) {
 function sendLook() {
   clearTimeout(saveTimer); saveTimer = 0;
   if (!st || !look) return;
-  const rec = toRecord(look), json = JSON.stringify(rec);
+  const rec = toRecord(kept(look)), json = JSON.stringify(rec);   // only what the account may keep is saved
   if (json === lastSent) return;
   lastSent = json;
   post({ type: 'look', look: rec });
@@ -805,21 +1062,69 @@ function sendLook() {
 function saveSoon() { if (!st || !look) return; clearTimeout(saveTimer); saveTimer = setTimeout(sendLook, 350); }
 
 // ============================================================ open and close (the host's sheet)
-// Every open starts on Looks with the whole of her in view.
+// Every open starts on Looks with the whole of her in view. Before she is ready the open shows the loading card.
 function opened() {
+  isOpen = true;
+  clearTimeout(pauseTimer);
   state.tab = 'looks';
   if (st) st.cam.go(CAM.looks, true);
   paintTabs(); if (st) { paintRack(1); paintDock(); paintCam(); }
+  if (revealed) st.run(true); else maybeReveal();
 }
 // After a close: what she has on is kept (and sent, in case the last change had not gone yet); the next open starts
 // from it.
 function putBack() {
+  isOpen = false;
+  pauseSoon();
   if (!st || !look) return;
   sendLook();
+  confirming = false;
+  // what was only tried on comes off, so she is in what she keeps when the room opens again
+  if (tried().length) {
+    look = kept(look);
+    applyAll().then(hairThumbsIfStale);
+  }
   start = clone(look);
   paintDock();
 }
-$('close').addEventListener('click', () => { pop(2, 0.7, 0.25); sendLook(); post({ type: 'close', reason: 'back' }); });
+// The reveal on Close (owner pick 2026-12-10, "a small transition and show what we equip once closed the wardrobe"):
+// when she leaves in another look than she came in with, the room shows it once before the sheet slides up. The camera
+// pulls back to her whole figure, she turns once round and stars burst on her as she faces front again; then the room
+// closes and the tube answers with its own puff. Gentle visuals: the same pull-back and a slower turn, no stars. Motion
+// Off (reduced motion): it closes at once. A second press of Close, or the host closing the room, ends it at once.
+let lookRevealRun = 0;
+const sameLook = (a, b) => !a || !b || JSON.stringify(toRecord(a)) === JSON.stringify(toRecord(b));
+const frames = (n) => new Promise((r) => { const f = () => (n-- <= 0 ? r() : requestAnimationFrame(f)); f(); });
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+function closeNow() { endReveal(); post({ type: 'close', reason: 'back' }); }
+function endReveal() { lookRevealRun = 0; document.body.classList.remove('revealing'); }
+async function revealThenClose() {
+  const run = ++lookRevealRun;
+  document.body.classList.add('revealing');
+  log('info', 'dressing room: reveal on close');
+  if (st.cam.current?.() !== 'full' || st.cam.moving?.()) {
+    st.cam.go('full');
+    for (let i = 0; i < 60 && st.cam.moving?.(); i++) await frames(1);   // at most a second for the pull-back
+  }
+  if (run !== lookRevealRun) return;
+  const turnS = gentle ? 2.2 : 1.5;
+  st.turn(Math.PI * 2, turnS);
+  await wait(turnS * 1000);
+  // she faces front again: on a slow frame rate the turn runs behind the clock, so wait for it (at most as long again)
+  for (const until = performance.now() + turnS * 1000; st.turning?.() && performance.now() < until;) await frames(1);
+  await wait(60);
+  if (run !== lookRevealRun) return;
+  if (!calm()) { burst(pointFor('dress'), 9); pop(0, 1.2, 0.35); pop(1, 1.5, 0.25, 120); }
+  emote('giggle', true);
+  await wait(gentle ? 750 : 560);
+  if (run === lookRevealRun) closeNow();
+}
+$('close').addEventListener('click', () => {
+  if (lookRevealRun) { closeNow(); return; }
+  pop(2, 0.7, 0.25); sendLook();
+  if (reduced || !st || absent || sameLook(look, start)) { closeNow(); return; }
+  revealThenClose().catch((e) => { log('warn', 'dressing room: reveal: ' + (e?.message || e)); closeNow(); });
+});
 $('sound').addEventListener('click', () => { soundTouched = true; soundOn = !soundOn; paintSound(); if (soundOn) pop(0, 1, 0.5); });
 $('undo').innerHTML = ICON.undo; $('dice').innerHTML = ICON.dice;
 $('undo').addEventListener('click', () => { if (!st) return; look = clone(start); tweenMorphs(); try { st.life?.setEmotion(look.mood); } catch { /* fine */ } afterChange(null, null, null); pop(2, 0.8, 0.3); });
@@ -832,17 +1137,19 @@ post({ type: 'ready', protocol: 1 });
 
 (async () => {
   try {
-    st = await bootStage($('canvas'), { onProgress: (k) => { $('veil-bar').style.width = Math.round(k * 80) + '%'; } });
+    st = await bootStage($('canvas'), { onProgress: (k) => cardStep(null, 0.04 + k * 0.44), onStep: (name) => cardStep(name) });
   } catch (e) {
     // Without her files (a build that does not carry them) the room stays quiet: it says so and loads nothing more.
     absent = true;
-    $('veil').classList.add('quiet');
+    $('load').classList.add('quiet');
     paintRack(0);
-    $('veil-t').textContent = e?.notInstalled ? 'Her files are not installed.' : 'She did not load.';
+    $('load-t').textContent = e?.notInstalled ? 'Her files are not installed.' : 'She did not load.';
+    $('load-s').textContent = '';
     log(e?.notInstalled ? 'info' : 'warn', 'dressing room: ' + (e?.message || e));
     document.body.dataset.ready = e?.notInstalled ? 'absent' : 'failed';
     return;
   }
+  await shop.ready;
   buildCatalogue();
   for (const n of [...(st.manifest.morphs?.body || []), ...(st.manifest.morphs?.face || [])]) if (st.morphs.hasMorph(n)) zeroMorphs[n] = 0;
   // she opens in the saved look when the host has one (init may come before her files are in)
@@ -852,8 +1159,9 @@ post({ type: 'ready', protocol: 1 });
   savedRec = null;
   setMorphsNow();
   try { st.life?.setEmotion(look.mood); } catch { /* fine */ }
-  $('veil-bar').style.width = '90%';
+  cardStep('look');
   await applyAll();
+  mark('look');
   st.hooks.add((dt) => {
     if (tween) {
       tween.t = Math.min(1, tween.t + (dt * 1000) / tween.ms);
@@ -864,17 +1172,30 @@ post({ type: 'ready', protocol: 1 });
     // the pool of light under her belongs to the whole-body view: it fades as the camera comes close
     $('pool').style.opacity = String(Math.max(0, Math.min(1, (st.zoomK() - 0.62) / 0.3)));
   });
-  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-  builtinThumbs();
-  $('veil-bar').style.width = '100%';
+  cardStep('pictures');
+  await builtinThumbs();
+  mark('pictures');
   paintTabs(); paintRack(1); paintDock(); paintCam();
   st.controls.addEventListener('start', () => { document.querySelector('.hint')?.remove(); });
   st.controls.addEventListener('end', paintCam);
-  $('veil').classList.add('up');
-  if (!calm()) fx.append(html(el('div', 'hint'), ICON.hintTurn));
-  setTimeout(() => document.querySelector('.hint')?.remove(), 4600);
-  document.body.dataset.ready = '1';
-  log('info', `dressing room ready: ${items('piece').length} pieces, ${items('hair').length} hairstyles, ${sets.length} looks`);
-  await warmAll();
+  queueWarm();
+  // Behind the card, the Looks tab's pictures too, so the first thing on screen is whole; someone waiting on the card
+  // waits for them at most LOOKS_CAP_MS (the rest then arrive in quiet moments).
+  if (REVEAL !== 'core') {
+    const t0 = performance.now(), n0 = Math.max(1, REVEAL === 'all' ? jobs.length : jobsFor('looks'));
+    const left = () => (REVEAL === 'all' ? jobs.length : jobsFor('looks'));
+    await preloadFor(REVEAL === 'all' ? jobs : jobs.filter((j) => j.tab === 'looks'));
+    mark('files');
+    await warm({ only: REVEAL === 'all' ? null : 'looks', until: () => { cardStep(null, 0.8 + 0.18 * (1 - left() / n0)); return REVEAL !== 'all' && isOpen && performance.now() - t0 > LOOKS_CAP_MS; } });
+    mark('looks');
+  }
+  paintRack(0);
+  coreDone = true;
+  document.body.dataset.stage = 'core';
+  maybeReveal();
+  await preloadFor(jobs);
+  await warm();
+  mark('warm');
   document.body.dataset.warm = '1';
+  log('info', 'dressing room warm (ms since the page started): ' + timeline.slice(-3).map(([n, ms]) => `${n} ${ms}`).join(', '));
 })();

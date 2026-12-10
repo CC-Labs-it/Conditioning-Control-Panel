@@ -66,6 +66,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("goon-toys", _ => ConditioningControlPanel.Services.GoonGame.GoonToyCues.Stop()),
             // The 3D companion's dressing room (a try-on page in the panel's counter sheet): cut, like the counter sheet.
             new("dressing-room", _ => Games.DressingRoomHost.CloseForPanic(), () => Games.DressingRoomHost.IsOpen),
+            // Her look bake (a hidden page rendering her tube clips): dropped now, nothing bakes for ten minutes.
+            new("look-bake", _ => Platform.Avatar3dLookBaker.StopForPanic(), () => Platform.Avatar3dLookBaker.Baking != null),
             new("upgrade-intro", MainShellWindow.StopUpgradeIntroForPanic),
             new("deeper-nudge", MainShellWindow.StopVideoEnhanceNudgeForPanic),
             new("online-licence", MainShellWindow.CloseOnlineLicenceCardForPanic),   // stricter, as upgrade-intro: closes unseen, owed next launch

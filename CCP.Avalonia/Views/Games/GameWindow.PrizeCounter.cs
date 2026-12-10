@@ -250,6 +250,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (P("chess.set.") || P("chess.finish.") || P("chess.board.") || P("chess.companion.") || P("chess.banner.") || P("chess.insignia.") || P("prime.banner.")) return "chess";
             if (P("profile.frame.") || P("profile.avatar.") || P("prime.frame.")) return "profile";
             if (P("kart.") || P("prime.paint.") || P("prime.trail.")) return "kart";
+            if (P("av3d.wear.") || P("av3d.hair.")) return "av3d";
             return null;
         }
 

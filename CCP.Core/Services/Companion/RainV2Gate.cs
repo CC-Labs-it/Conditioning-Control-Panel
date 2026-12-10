@@ -38,13 +38,7 @@ namespace ConditioningControlPanel.Services.Companion
 
         /// <summary>True for Rain's clip folder: the embedded name, or an absolute path ending in it (WPF IsRainFolder).</summary>
         public static bool IsRainFolder(string? folder)
-        {
-            if (string.IsNullOrEmpty(folder)) return false;
-            var trimmed = folder.TrimEnd('/', '\\');
-            if (trimmed.Length == 0) return false;
-            var sep = trimmed.LastIndexOfAny(new[] { '/', '\\' });
-            var name = sep >= 0 ? trimmed.Substring(sep + 1) : trimmed;
-            return string.Equals(name, RainFolder, System.StringComparison.OrdinalIgnoreCase);
-        }
+            => !string.IsNullOrEmpty(folder)
+               && string.Equals(folder.TrimEnd('/', '\\').Split('/', '\\')[^1], RainFolder, System.StringComparison.OrdinalIgnoreCase);
     }
 }
