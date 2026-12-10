@@ -1265,15 +1265,6 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
         internal void RefreshTitleDisplay() => RunOnAvatar(UpdateTitleDisplay);
 
-        /// <summary>WPF NeutralTubeTitle (Avatar.cs:944-949): under CCP Default with a single emote set, the
-        /// mod's own companion name; null otherwise (or when the mod names none).</summary>
-        private static string? NeutralTubeTitle()
-        {
-            if (!CoreMods.IsCCPDefault || SingleEmoteSet() == null) return null;
-            var name = CoreMods.Service?.GetCompanionName();
-            return string.IsNullOrWhiteSpace(name) ? null : name;
-        }
-
         private void OnTubeLanguageChanged(object? sender, EventArgs e) => RunOnAvatar(() => { UpdateTitleDisplay(); UpdateGenerationPill(); });
 
         /// <summary>Avatar-set titles, in set order. Loc keys, from AvatarTubeWindow.Avatar.cs.</summary>
