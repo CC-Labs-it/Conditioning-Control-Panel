@@ -124,6 +124,54 @@ public sealed class DeeperPlayerAudioTests
         return Task.CompletedTask;
     });
 
+    // Audit d10 item 1. WPF HandlePlayerEnded (EnhancementPlayerWindow.xaml.cs:1223) unbinds the engine and the
+    // WaveOut is stopped, so IsSessionActive (:2979) is false: an Esc down starts no hold bar and a tap closes the
+    // window (:2965-2973). The clip itself stays held at its end (WindowDropTests); a seek does not wake the session,
+    // a Play does, and strict input still keeps the window.
+    [Fact]
+    public Task EscTapClosesThePlayerOnceTheClipHasEnded() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var open = DeeperLocalAudio.Open;
+        var strict = CoreSettings.Current.StrictLockEnabled;
+        CoreSettings.Current.StrictLockEnabled = false;
+        var audio = new Audio();
+        DeeperLocalAudio.Open = _ => Task.FromResult<IDeeperLocalAudio?>(audio);
+        var win = new EnhancementPlayerWindow(null, null) { LoadWaveformPeaks = NoPeaks };
+        try
+        {
+            win.Show();
+            win.OpenLocalMediaFile("ended.mp3");
+            Assert.True(audio.Playing);
+            audio.End();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(audio.Disposed);
+            Assert.Equal(Loc.Get("deeper_player_status_ended"), win.FindControl<TextBlock>("TxtStatus")!.Text);
+            win.PlayerKey(Key.Right); // a seek after the end leaves WPF's WaveOut stopped
+            Assert.False(audio.Disposed);
+            win.PlayerKey(Key.Escape);
+            Assert.False(win.FindControl<StackPanel>("HoldEscHint")!.IsVisible);
+            CoreSettings.Current.StrictLockEnabled = true;
+            Invoke(win, "EscapeUp");
+            Assert.True(win.IsVisible);
+            CoreSettings.Current.StrictLockEnabled = false;
+            Click(win, "BtnPlayPause"); // a replay is a session again: a tap must not close it
+            Assert.True(audio.Playing);
+            win.PlayerKey(Key.Escape);
+            Assert.True(win.FindControl<StackPanel>("HoldEscHint")!.IsVisible);
+            Invoke(win, "EscapeUp");
+            Assert.True(win.IsVisible);
+            audio.End();
+            Dispatcher.UIThread.RunJobs();
+            win.PlayerKey(Key.Escape);
+            Invoke(win, "EscapeUp");
+            Assert.False(win.IsVisible);
+            Assert.True(audio.Disposed);
+        }
+        finally { win.Close(); DeeperLocalAudio.Open = open; CoreSettings.Current.StrictLockEnabled = strict; }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task KeyboardSeekUpdatesAudioAndPanicKeepsItPaused() => AvaloniaTestDispatcher.RunAsync(() =>
     {

@@ -6,8 +6,8 @@
 // mismatched half-periods are verbatim (3.0dip over 11.5s, 2.0dip over 15.5s), so the path still
 // never repeats on a beat the eye can find and the glyph reads as floating, not as a pendulum.
 //
-// Start and stop are driven by SwitchTabFx: arriving at "deeper" runs it, leaving cancels it and
-// puts the glyph back at 0,0. That replaces WPF's OnDeeperTabVisibilityChanged.
+// Start and pause are driven by SwitchTabFx: arriving at "deeper" runs it, leaving pauses it where it
+// is, as WPF's paused clocks hold it. That replaces WPF's OnDeeperTabVisibilityChanged.
 //
 // WPF's gates are kept: MotionFx.AllowAmbientLoops (AmbientFxCanvas.Env) and DeeperFxOnScreen
 // (active, not minimised; Activated/Deactivated/WindowState re-evaluate it). Deviation: WPF's
@@ -83,22 +83,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>
-        /// Runs the drift while the Deeper tab is the one showing, and parks it flat otherwise.
-        /// Called from SwitchTabFx with the incoming tab key, so leaving the tab stops it.
+        /// Runs the drift while the Deeper tab is the one showing. Called from SwitchTabFx with the
+        /// incoming tab key: leaving the tab pauses it where it is, ambient motion switched off
+        /// parks it flat.
         /// </summary>
         private void ApplyDeeperGlyphDrift(string tab)
         {
             try
             {
-                // WPF DeeperFxOnScreen + MotionFx.AllowAmbientLoops.
-                bool wanted = string.Equals(tab, "deeper", StringComparison.OrdinalIgnoreCase)
-                              && _deeperGlyphDrift != null
-                              && global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowAmbientLoops;
-                if (!wanted) { StopDeeperGlyphDrift(); return; }
-                if (!IsActive || WindowState == WindowState.Minimized)
+                // WPF DeeperFx.cs:97-99: with ambient loops off the drift stops and the glyph goes home.
+                if (_deeperGlyphDrift == null
+                    || !global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowAmbientLoops)
+                { StopDeeperGlyphDrift(); return; }
+                if (!string.Equals(tab, "deeper", StringComparison.OrdinalIgnoreCase)
+                    || !IsActive || WindowState == WindowState.Minimized)
                 {
-                    // WPF DeeperFx.cs:103-111 pauses the clocks where they are while the window is inactive or
-                    // minimised and resumes them from there: the glyph neither snaps home nor jumps on return.
+                    // WPF DeeperFx.cs:101-111 (DeeperFxOnScreen: active, not minimised, the tab visible) pauses the
+                    // clocks where they are and resumes them from there: the glyph neither snaps home nor jumps on return.
                     PauseDeeperGlyphDrift();
                     return;
                 }

@@ -427,10 +427,21 @@ public sealed class AmbientBeatLoopsTests
                 Assert.True(shell.DeeperGlyphDrifting);
                 Assert.Equal(held.Y, drift.Y, 1);   // resumed from its place, not from -3 dip
                 Assert.Equal(held.X, drift.X, 1);
+                // Audit d10 item 7, WPF DeeperFx.cs:101-111: leaving the tab pauses the drift where it is (DeeperFxOnScreen
+                // reads the tab's visibility), so the glyph neither snaps home nor jumps when the tab comes back.
+                Step(time, 1);
+                var left = (drift.X, drift.Y);
                 shell.ShowTab("settings");
                 Dispatcher.UIThread.RunJobs();
                 Assert.False(shell.DeeperGlyphDrifting);
-                Assert.Equal(0, drift.Y);
+                Step(time, 3);
+                Assert.Equal(left, (drift.X, drift.Y));
+                Assert.NotEqual(0, drift.Y);
+                shell.ShowTab("deeper");
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(shell.DeeperGlyphDrifting);
+                Assert.Equal(left.Y, drift.Y, 1);
+                Assert.Equal(left.X, drift.X, 1);
             }
             else Assert.Fail("the Deeper drift never started - the test proves nothing");
 

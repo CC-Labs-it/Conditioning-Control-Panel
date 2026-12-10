@@ -110,7 +110,7 @@ public partial class EnhancementPlayerWindow
         private void SetPlaying(bool playing)
         {
             if (!_valid || _player._isPlaying == playing) return;
-            if (_player._localAudio is { } audio) { if (playing) { _player._audioHeldAtEnd = false; audio.Play(); } else audio.Pause(); }
+            if (_player._localAudio is { } audio) { if (playing) { _player._audioHeldAtEnd = _player._audioEndedIdle = false; audio.Play(); } else audio.Pause(); }
             else if (_player._isVideoMode && _player._videoNavigated)
                 _ = _player._videoBrowser.InvokeScriptAsync(DeeperPreview.Invoke(playing ? "l.play();" : "l.pause();"));
             else return;
