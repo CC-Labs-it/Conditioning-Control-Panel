@@ -85,11 +85,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .veil { position: absolute; inset: 0; z-index: 9; display: grid; place-items: center; transition: transform .7s cubic-bezier(.5, 0, .2, 1), opacity .5s ease .25s;
   background: linear-gradient(90deg, #0000007a, #0000 20%, #0000 80%, #0000007a), repeating-linear-gradient(90deg, #8a1d5a 0 22px, #a8286f 22px 38px, #741648 38px 46px); }
 .veil.up { transform: translateY(-101%); opacity: 0; pointer-events: none; }
-.veil-in { display: grid; justify-items: center; gap: 10px; padding: 18px 26px; background: var(--paper); color: var(--ink); border: var(--o) solid var(--ink); border-radius: 16px; box-shadow: 5px 6px 0 var(--ink); font: 800 15px var(--f-body); }
-.veil-in img { width: 44px; height: 44px; animation: pulse 0.7s ease-in-out infinite alternate; }
-@keyframes pulse { to { transform: scale(1.12); } }
-.veil-in i { width: 170px; height: 12px; border: 2.5px solid var(--ink); border-radius: 999px; overflow: hidden; background: #fff; }
-.veil-in u { display: block; height: 100%; width: 0; background: var(--pink); transition: width .3s ease; }
 /* stage effects */
 .burst { position: absolute; width: 0; height: 0; }
 .burst i { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; background: url(./star.png) center / contain no-repeat; animation: burst-star .62s cubic-bezier(.2, .8, .25, 1) both; }
@@ -145,6 +140,27 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .pin svg { width: 13px; height: 13px; }
 .pin.try { background: var(--bean), var(--gold); }
 .moves { position: absolute; z-index: 2; left: 5px; top: 5px; width: 24px; height: 18px; color: var(--tx-2); opacity: .85; }
+/* her shop: a lock and a price on what the account does not own yet; trying it on is free */
+.lk { position: absolute; z-index: 2; top: 5px; right: 5px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--bean), var(--night-3); color: var(--tx); border: 2.5px solid var(--ink); box-shadow: 2px 2px 0 var(--ink); }
+.lk svg { width: 13px; height: 13px; }
+.it.locked .niche img { filter: drop-shadow(0 0 .8px var(--ink)) drop-shadow(0 0 .8px var(--ink)) saturate(.75) brightness(.88); }
+.it.locked.is-try .niche img { filter: drop-shadow(0 0 .8px var(--ink)) drop-shadow(0 0 .8px var(--ink)) drop-shadow(3px 3px 0 #0006); }
+.tag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px 1px 4px; border: 2px solid var(--ink); border-radius: 999px; background: var(--bean), var(--gold); color: var(--ink); font: 900 12px/1.3 var(--f-body); box-shadow: 1px 2px 0 var(--ink); white-space: nowrap; }
+.tag img { width: 14px; height: 14px; }
+.tag.prime { background: var(--bean), var(--lilac); }
+.buybar { display: grid; justify-items: center; gap: 7px; max-width: min(94%, 480px); padding: 10px 14px 11px; background: var(--paper); color: var(--ink); border: var(--o) solid var(--ink); border-radius: 14px; box-shadow: 4px 5px 0 var(--ink); text-align: center; font: 800 13.5px/1.3 var(--f-body); animation: swap-in .3s cubic-bezier(.2, .8, .25, 1) both; --from: 0px; }
+.buybar .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.buybar .btn { min-height: 40px; }
+.buybar .btn .star { width: 18px; height: 18px; }
+.buybar .why { font: 700 12.5px/1.3 var(--f-body); color: var(--stamp); }
+.buybar.nope { animation: nope .48s ease; }
+.sw.wheel { display: grid; place-items: center; padding: 0; overflow: visible; cursor: pointer; background: var(--night-3); }
+.sw.wheel svg { width: 100%; height: 100%; border-radius: 50%; }
+.sw.wheel[aria-pressed="true"] svg { opacity: 0; }
+.sw.wheel input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; cursor: pointer; }
+.sw.wheel.locked svg { opacity: .55; }
+.sw.wheel .lk { top: auto; right: -7px; bottom: -7px; width: 20px; height: 20px; }
+.sw.wheel .lk svg { width: 11px; height: 11px; opacity: 1; }
 /* colours */
 .swrow { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }
 .sw { width: 36px; height: 36px; border-radius: 50%; border: var(--o) solid var(--ink); padding: 0; box-shadow: 2px 3px 0 var(--ink); position: relative; transition: transform .08s ease; }
@@ -179,12 +195,36 @@ details.more[open] > summary::before { transform: rotate(45deg); }
 html, body { background: var(--night); }
 .sheet { height: 100%; border-radius: 0; }
 .s-gap { flex: 1 1 auto; }
-.veil.quiet .veil-in img { animation: none; opacity: .6; }
-.veil.quiet .veil-in i { display: none; }
 
 /* Gentle visuals (the app's switch, sent in init): nothing travels or bursts, things only fade */
 body.gentle .burst, body.gentle .hint { display: none; }
+/* the reveal on Close: she is the picture, the rack and the stage buttons step back until the sheet goes */
+body.revealing .rack, body.revealing .s-tabs, body.revealing .camrow, body.revealing .actcol, body.revealing .dock { opacity: .25; pointer-events: none; transition: opacity .3s ease; }
 body.gentle .rack.swap > * { animation-name: fade-in; }
 body.gentle .veil.up { transform: none; }
 body.gentle .it.bounce .niche, body.gentle .pin, body.gentle .s-tab.pop { animation-name: fade-in; }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+/* ---------- the loading card (lane zroomload): the room builds behind it; Close in the header always works ---------- */
+.s-head { grid-row: 1; } .s-tabs { grid-row: 2; } .s-main { grid-row: 3; }
+.s-head, .s-tabs, .s-main { grid-column: 1; }   /* the card shares their column instead of pushing them into a second one */
+.load { grid-row: 2 / 4; grid-column: 1; position: relative; z-index: 20; display: grid; place-items: center; transition: opacity .38s ease;
+  background: var(--night) radial-gradient(circle at 2px 2px, #ffffff0f 1.3px, #fff0 1.8px) 0 0 / 24px 24px; }
+.load.out { opacity: 0; pointer-events: none; }
+.load-in { display: grid; justify-items: center; gap: 12px; padding: 26px 36px 24px; background: var(--paper); color: var(--ink); border: var(--o) solid var(--ink);
+  border-radius: 18px; box-shadow: 5px 6px 0 var(--ink); transform: rotate(-.6deg); animation: load-in .42s cubic-bezier(.3, 1.35, .5, 1) both; transition: transform .38s ease; }
+@keyframes load-in { from { opacity: 0; transform: translateY(14px) rotate(-.6deg); } to { opacity: 1; transform: rotate(-.6deg); } }
+.load.out .load-in { transform: translateY(-12px) rotate(-.6deg); }
+.load-coin { width: 74px; height: 74px; border-radius: 50%; display: grid; place-items: center; background: var(--bean), var(--pink); border: var(--o) solid var(--ink); box-shadow: 3px 4px 0 var(--ink); }
+.load-coin svg { width: 50px; height: 50px; fill: none; stroke: var(--ink); stroke-width: 4.2; stroke-linecap: round; stroke-linejoin: round; transform-origin: 50% 16%; animation: sway 2.6s ease-in-out infinite alternate; }
+@keyframes sway { from { transform: rotate(-7deg); } to { transform: rotate(7deg); } }
+.load-in b { font: 900 19px/1.1 var(--f-display); }
+.load-s { font: 700 13px/1.2 var(--f-body); color: var(--ink-soft); min-height: 1.2em; }
+.load-track { display: block; width: 200px; height: 12px; border: 2.5px solid var(--ink); border-radius: 999px; overflow: hidden; background: #fff; }
+.load-track u { display: block; height: 100%; background: var(--pink); transform-origin: 0 50%; transform: scaleX(.02); transition: transform .45s ease; }
+.load.quiet .load-coin svg { animation: none; }
+.load.quiet .load-track, .load.quiet .load-s { display: none; }
+/* Gentle visuals: the card only fades, slower, and the hanger keeps still */
+body.gentle .load { transition-duration: .7s; }
+body.gentle .load-in { animation: fade-in .5s ease both; }
+body.gentle .load.out .load-in { transform: rotate(-.6deg); }
+body.gentle .load-coin svg { animation: none; }

@@ -51,7 +51,7 @@ export async function mountSheet(hostIn, { root, doc = root.ownerDocument, win =
       return res;
     });
   };
-  const shop = createShop({ request, newIdem, tab: init.tab || null, wears: init.wears, rain: init.rainV2 === true });
+  const shop = createShop({ request, newIdem, tab: init.tab || null, wears: init.wears, rain: init.rainV2 === true, av3d: init.avatar3d === true });
   const guard = createPressGuard({ now, focused: typeof doc.hasFocus === 'function' ? doc.hasFocus() : true });
   const view = createView(doc, { t, sheet: init.sheet === true, base, platform, win, later });
   installFront(view, { t, locale: init.locale });

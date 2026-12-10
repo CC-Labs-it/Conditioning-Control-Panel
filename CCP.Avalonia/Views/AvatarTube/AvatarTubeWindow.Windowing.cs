@@ -263,7 +263,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private void SetAttached(bool attached, bool user = false)
         {
             if (_isAttached == attached) return;
-            if (!attached) { RestoreMadeRoom(); ApplyTubeArtFlip(false); }
+            if (!attached) { RestoreMadeRoom(); ApplyTubeArtFlip(false, holdTube3d: user && _t3On); }
             else _makeRoom.Rearm();
             _isAttached = attached;
             _restorePending = false;   // the user's own mode change wins over the saved one

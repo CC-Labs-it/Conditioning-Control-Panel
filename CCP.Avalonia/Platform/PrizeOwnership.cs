@@ -41,7 +41,10 @@ internal static class PrizeOwnership
     {
         if (string.Equals(CoreAccount.UnifiedUserId, account, StringComparison.Ordinal)
             && ownership.Revision > 0 && ownership.HoldsCurrentAccount)   // KnownGrants() over this service
+        {
             RainLookSyncHead.OnAccountReady(account);
+            Avatar3dLookSyncHead.OnAccountReady(account);
+        }
     });
 
     /// <summary>The validate sink over <paramref name="feed"/>. Tests pass their own feed so shared grants stay untouched.</summary>
@@ -51,7 +54,7 @@ internal static class PrizeOwnership
             feed.Apply(requested, answered, prizes, source);
             // WPF ProfileSyncService.ApplyValidatePrizes:585-587: queue after the snapshot, even when absent.
             if (!string.IsNullOrEmpty(requested) && string.Equals(requested, answered, StringComparison.Ordinal))
-                Post(() => RainLookSyncHead.OnAccountReady(requested));
+                Post(() => { RainLookSyncHead.OnAccountReady(requested); Avatar3dLookSyncHead.OnAccountReady(requested); });
         };
 
     private static volatile bool _shutdown;

@@ -289,6 +289,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             _currentAvatarSet = ResolveStartAvatarSet();
             ApplyAvatarSet();
             WatchRainSettings();
+            WatchLookReveal();   // her look changed in the dressing room: the reveal (AvatarTubeWindow.LookReveal.cs)
             WatchLegacyGifVisibility();
             UpdateNavigationArrows();
             CoreMods.ModChanged += OnTubeModChanged;
@@ -374,6 +375,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             _imgAvatar.Source = null;
             ClearPortraitImage();
             CoreMods.ModChanged -= OnTubeModChanged;
+            ReleaseLookReveal();
             ReleaseTube3d();
             CancelAvatarSwitch();
             StopFloatingAnimation(); // WPF Windowing.cs:1507
