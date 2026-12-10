@@ -574,15 +574,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private async void AddPhrase(List<string> phrases, ListBox listBox, TextBlock countText)
         {
-            if (TopLevel.GetTopLevel(this) is not Window owner) return; // no owner to be modal against
+            // WPF :534-538: its own PhraseInputDialog ("Add Phrase", "Enter a new phrase:", Add then Cancel),
+            // owned by the hosting window; with none WPF still shows it, as ShowDialogSafe does.
+            var dialog = new PhraseInputDialog("Add Phrase", "Enter a new phrase:");
+            if (await dialog.ShowDialogSafe<bool?>(TopLevel.GetTopLevel(this) as Window) != true) return;
 
-            // WPF's PhraseInputDialog (a code-built Window at the bottom of the original file) is
-            // not ported: Views/Dialogs/InputDialog is already the same dialog on this head -
-            // title, prompt, text box, Cancel/OK - and it carries the app's loc strings.
-            var dialog = new Dialogs.InputDialog("Add Phrase", "Enter a new phrase:");
-            if (await dialog.ShowDialogSafe<bool?>(owner) != true) return;
-
-            var text = dialog.ResultText;
+            var text = dialog.InputText;
             if (string.IsNullOrWhiteSpace(text)) return;
 
             // If this is the first phrase, clear the placeholder
@@ -635,7 +632,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 SettingsChanged?.Invoke(this, _event);
         }
 
-        private void ImportFromGlobal(List<string> phrases, ListBox listBox, TextBlock countText, bool isSubliminal)
+        private async void ImportFromGlobal(List<string> phrases, ListBox listBox, TextBlock countText, bool isSubliminal)
         {
             // Get enabled phrases from global pool (Dictionary<string, bool>)
             var globalPool = isSubliminal
@@ -646,7 +643,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             if (enabledPhrases == null || enabledPhrases.Count == 0)
             {
-                Notify(Loc.Get("btn_import"), "No enabled phrases found in global settings.", MessageIcon.Information);   // WPF FeatureSettingsPopup.xaml.cs:603
+                // WPF FeatureSettingsPopup.xaml.cs:603: a modal box titled "Import" with the Information icon,
+                // shown even when no window hosts the popup.
+                await ImportNotice(TopLevel.GetTopLevel(this) as Window);
                 return;
             }
 
@@ -667,14 +666,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 SettingsChanged?.Invoke(this, _event);
         }
 
-        /// <summary>WPF's information <c>MessageBox.Show</c>: this head's <see cref="MessageDialog"/>,
-        /// shown owned by whatever window hosts this control. Fire-and-forget, because every caller
-        /// is a notice with nothing gated on the answer; silently dropped with no host window,
-        /// because a notice is not worth stranding an ownerless dialog over.</summary>
-        private void Notify(string title, string message, MessageIcon icon = MessageIcon.None)
-        {
-            if (TopLevel.GetTopLevel(this) is not Window owner) return;
-            _ = MessageDialog.ShowAsync(owner, title, message, icon);
-        }
+        /// <summary>The empty-pool notice (WPF :603). A seam so a test can see it opened and was awaited.</summary>
+        internal Func<Window?, System.Threading.Tasks.Task> ImportNotice = owner => BuildImportNotice().ShowDialogSafe<bool?>(owner);
+
+        internal static MessageDialog BuildImportNotice() =>
+            new(Loc.Get("btn_import"), "No enabled phrases found in global settings.", showCancel: false, icon: MessageIcon.Information);
     }
 }
