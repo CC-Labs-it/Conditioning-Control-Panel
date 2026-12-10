@@ -35,6 +35,7 @@ public sealed class UndertowHostTests
             SuperStageHost.ClickProvider, UndertowOverlay.BlurShowing, CoreSession.IsEngineRunningProvider);
         var bd = (BrainDrainOverlay.Prepare, BrainDrainOverlay.Capture, BrainDrainOverlay.Alpha, BrainDrainOverlay.Screens,
             BrainDrainOverlay.CreatePump, BrainDrainOverlay.InvalidateFrame, BrainDrainOverlay.Raise, BrainDrainOverlay.Below);
+        var platform = (BrainDrainOverlay.FramesAvailable, BrainDrainOverlay.Unmanage);
         var notices = global::ConditioningControlPanel.Avalonia.App.Notifications;
         var all = Environment.GetEnvironmentVariable("CCP_SUPER_ALL");
         Window? owner = null;
@@ -63,6 +64,11 @@ public sealed class UndertowHostTests
             BrainDrainOverlay.Alpha = (w, a) => w.Opacity = a;
             BrainDrainOverlay.Raise = _ => { };
             BrainDrainOverlay.Below = (_, _) => { };
+            // The stub pumps are a desktop that gives frames (Windows, or Linux with a frame source). Unstubbed, a Linux
+            // runner reads FramesAvailable false and the 500 ms Reconcile tears the framed host down mid-test
+            // (BrainDrainOverlay.cs:367), so the canvas had nothing to draw on the Linux shard only.
+            BrainDrainOverlay.FramesAvailable = () => true;
+            BrainDrainOverlay.Unmanage = (_, _) => true;
             BrainDrainOverlay.Screens = _ => new[] { (new PixelRect(0, 0, 800, 600), 1.0, true) };
             owner = new Window(); owner.Show();
             await body(owner, s);
@@ -76,6 +82,7 @@ public sealed class UndertowHostTests
                 SuperStageHost.ClickProvider, UndertowOverlay.BlurShowing, CoreSession.IsEngineRunningProvider) = saved;
             (BrainDrainOverlay.Prepare, BrainDrainOverlay.Capture, BrainDrainOverlay.Alpha, BrainDrainOverlay.Screens,
                 BrainDrainOverlay.CreatePump, BrainDrainOverlay.InvalidateFrame, BrainDrainOverlay.Raise, BrainDrainOverlay.Below) = bd;
+            (BrainDrainOverlay.FramesAvailable, BrainDrainOverlay.Unmanage) = platform;
             global::ConditioningControlPanel.Avalonia.App.Notifications = notices;
             Environment.SetEnvironmentVariable("CCP_SUPER_ALL", all);
             CoreSettings.ServiceProvider = provider;
