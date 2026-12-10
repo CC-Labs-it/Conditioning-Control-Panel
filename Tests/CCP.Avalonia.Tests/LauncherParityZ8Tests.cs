@@ -237,6 +237,20 @@ public sealed class LauncherParityZ8Tests
         public void Step(double ms) => Pulse.Invoke(Instance, new object[] { TimeSpan.FromMilliseconds(ms) });
     }
 
+    // WPF MainWindow.InviteTicket.cs:160-182: the header ticket's tilt walks its keyframes in straight lines (no easing
+    // on an EasingDoubleKeyFrame), and the pop is a 140 ms quadratic-out rise to 1.12 played back on AutoReverse.
+    [Fact]
+    public void Invite_ticket_wobble_follows_the_WPF_curves()
+    {
+        var (tilt, scale) = MainShellWindow.InviteTicketPose(0.0175);
+        Assert.Equal(-8 - 14 * 0.25, tilt, 6);
+        (_, scale) = MainShellWindow.InviteTicketPose(0.070);
+        Assert.Equal(1 + 0.12 * 0.75, scale, 6);
+        (_, scale) = MainShellWindow.InviteTicketPose(0.210);
+        Assert.Equal(1 + 0.12 * 0.75, scale, 6);
+        Assert.Equal((-8.0, 1.0), MainShellWindow.InviteTicketPose(0.420));
+    }
+
     // WPF Tiles.cs:165-172 + LauncherWindow.xaml:88-111 (LauncherIconButton): a 32 px disc on SurfaceBgBrush whose
     // hover turns it ElevatedSurfaceBrush; no Fluent hover or press plate.
     [Fact]
@@ -292,7 +306,6 @@ public sealed class LauncherParityZ8Tests
         }
     }, MotionLevel.Off);
 }
-
 
 /// <summary>WPF App.xaml.cs:4313-4326: a boot with the panel hidden keeps the splash up until the launcher is on screen
 /// (RouteBootSurface first, then CloseSplash), so there is never a moment with neither.</summary>
