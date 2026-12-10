@@ -490,7 +490,7 @@
                          it shows, so the rows never jump between Home and the rest (WPF a3081b58a). -->
                     <Panel Height="24">
                         <Button x:Name="BtnNavBack" Height="22" Margin="6,0,7,2" IsVisible="False"
-                                Cursor="Hand" Click="BtnNavBack_Click" ToolTip.Tip="{loc:Str tooltip_nav_back}">
+                                Cursor="Hand" Click="BtnNavBack_Click" ToolTip.ShowDelay="500" ToolTip.Tip="{loc:Str tooltip_nav_back}">
                             <Button.Styles>
                                 <Style Selector="Button:pointerover /template/ Border">
                                     <Setter Property="Background" Value="#22FF69B4"/>

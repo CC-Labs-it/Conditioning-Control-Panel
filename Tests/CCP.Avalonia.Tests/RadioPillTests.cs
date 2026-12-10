@@ -180,6 +180,12 @@ public sealed class RadioPillTests : IDisposable
                 Directory.CreateDirectory(evidence);
                 using var frame = host.CaptureRenderedFrame();
                 frame?.Save(Path.Combine(evidence, $"radio-list-server-{(serverOn ? "on" : "off")}-{month:00}{day:00}.png"));
+                // The list is its own popup window now (WPF RadioPill.cs:96), so its frame is a second still.
+                if (TopLevel.GetTopLevel(pill._popup.Child) is { } listRoot && !ReferenceEquals(listRoot, host))
+                {
+                    using var list = listRoot.CaptureRenderedFrame();
+                    list?.Save(Path.Combine(evidence, $"radio-list-popup-server-{(serverOn ? "on" : "off")}-{month:00}{day:00}.png"));
+                }
             }
             Assert.True(pill._popup.IsOpen);
             Assert.Equal(winterFirst, (string?)pill._chips.Children.OfType<Border>().First().Tag == RadioCatalog.Winter);
@@ -212,6 +218,7 @@ public sealed class RadioPillTests : IDisposable
             Assert.Equal(allowed, AmbientFxCanvas.Env.AllowTransitions);
             var pill = new RadioPill(svc, () => settings, () => { });
             Assert.IsType<FadePopup>(pill._popup);
+            Assert.False(pill._popup.ShouldUseOverlayLayer);   // its own window, as WPF: a short shell cannot clip it
             Assert.Equal(allowed ? PopupOpenFx.Motion.Fade : PopupOpenFx.Motion.None, PopupOpenFx.GetAnimation(pill._popup));
         }
         finally
@@ -282,4 +289,15 @@ public sealed class RadioPillTests : IDisposable
         }
         finally { host.Close(); svc.Shutdown(); }
     });
+
+    [Fact]
+    public void The_shared_brushes_are_immutable_as_WPF_freezes_them()
+    {
+        // WPF RadioPill.cs Frozen(); a mutable static brush first touched off the UI thread stops every window drawing.
+        var fields = typeof(RadioPill).GetFields(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
+            .Where(f => typeof(global::Avalonia.Media.IBrush).IsAssignableFrom(f.FieldType)).ToList();
+        Assert.True(fields.Count >= 14, "expected the pill's palette, found " + fields.Count);
+        foreach (var f in fields)
+            Assert.IsAssignableFrom<global::Avalonia.Media.IImmutableBrush>(f.GetValue(null));
+    }
 }

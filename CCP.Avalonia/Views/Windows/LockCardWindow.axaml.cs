@@ -19,6 +19,7 @@ using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Speech;
 using ConditioningControlPanel.Services.Safety;
+using ConditioningControlPanel.Services.UI;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
@@ -983,6 +984,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             int consecutiveUnavailable = 0;
             try
             {
+                // WPF :1060-1064: a wake/PTT loop just stood down still holds its capture for a beat (StopWakeLoop
+                // only cancels it), so give it up to 24 x 25 ms to release the mic before the first listen. This head's
+                // wake loop listens on the speech engine or the wake spotter, so both are waited on
+                // (MainShellWindow.VoiceCommands.cs:289 waits the same pair).
+                if (_evictedVoiceInput)
+                    await WaitForMicReleaseAsync(
+                        () => Speech?.IsListening == true || Platform.PulseMicSource.Wake?.IsListening == true,
+                        d => Task.Delay(d, ct), ct);
+
                 while (!_isCompleted && _voiceMode && !ct.IsCancellationRequested)
                 {
                     if (Speech?.IsAvailable != true)
@@ -1045,6 +1055,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (OperationCanceledException) { /* cancelled on close / panic / privacy pill */ }
             catch (Exception ex) { Log.Warning("LockCardWindow: voice solve loop failed: {Error}", ex.Message); }
             finally { StopVoiceSolve(); }
+        }
+
+        internal const int MicReleaseSteps = 24, MicReleaseStepMs = 25;
+
+        /// <summary>WPF :1062-1063: wait while the evicted capture still holds the mic, 25 ms a step, 24 steps at most.
+        /// Returns the steps waited.</summary>
+        internal static async Task<int> WaitForMicReleaseAsync(Func<bool> micHeld, Func<int, Task> delay,
+            System.Threading.CancellationToken ct)
+        {
+            int i = 0;
+            for (; i < MicReleaseSteps && micHeld() && !ct.IsCancellationRequested; i++)
+                await delay(MicReleaseStepMs);
+            return i;
         }
 
         // The engine raises these on the capture thread.
@@ -1162,8 +1185,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <para>What the WPF original did that is deliberately NOT reproduced:</para>
         ///  - the keep-alive pool of realized layered windows and its #494 render-thread deadlock
         ///    workaround, both WPF-specific;
-        ///  - the deferred show across display changes, and the <c>WM_DPICHANGED</c> swallow-hook,
-        ///    Windows-only and simply dropped.
+        ///  - the <c>WM_DPICHANGED</c> swallow-hook, Windows-only and simply dropped.
+        ///
+        /// <para>The deferred show across a display change IS reproduced (WPF :1663-1677): while
+        /// <see cref="DisplayChangeCoordinator.SpawnsSuppressed"/> holds (Screens.Changed, a DPI change,
+        /// WM_DPICHANGED), the show waits 900 ms and retries, at most 6 times, so the card always appears.</para>
         ///
         /// <para>The dead-man's switch IS reproduced (<see cref="Platform.LockCardDeadManSwitch"/>):
         /// every card registers in <see cref="Build"/>, a background thread drops every cover off the
@@ -1176,6 +1202,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// </summary>
         public static void ShowOnAllMonitors(string phrase, int repeats, bool strictMode, bool isTest = false, bool voiceMode = false)
         {
+            // WPF :1663-1677: a display topology / DPI change is mid-flight. Defer briefly rather than drop (a
+            // lock card is a required interaction), with the retries bounded so the card always appears.
+            if (DisplayChangeCoordinator.SpawnsSuppressed && _deferAttempts < DeferMaxAttempts)
+            {
+                _deferAttempts++;
+                _deferTimer?.Dispose();
+                IDisposable? timer = null;
+                timer = DispatcherTimer.RunOnce(() =>
+                {
+                    if (!ReferenceEquals(_deferTimer, timer)) return;   // cancelled by a stop or a newer defer
+                    _deferTimer = null;
+                    ShowOnAllMonitors(phrase, repeats, strictMode, isTest, voiceMode);
+                }, TimeSpan.FromMilliseconds(DeferIntervalMs));
+                _deferTimer = timer;
+                Log.Debug("LockCardWindow: display change in progress - deferring card (attempt {N})", _deferAttempts);
+                return;
+            }
+            CancelDeferredShow();
+
             // A card is already up (a stray overlap: the interaction queue normally keeps cards apart).
             // WPF :1683-1694 takes every visible card down (DismissToPool) and shows the new one in the
             // same queue slot, a card still fading out included. Stricter here: an unsolved strict card
@@ -1268,8 +1313,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>Whether a lock card is on screen. BubbleCountResultWindow's mercy flow polls
-        /// this every 500 ms to learn when the card has been solved.</summary>
-        public static bool IsAnyOpen() => _allWindows.Count > 0;
+        /// this every 500 ms to learn when the card has been solved. A show deferred on a display change
+        /// counts too (WPF :155), so a poller never concludes the card closed before it opened.</summary>
+        public static bool IsAnyOpen() => _allWindows.Count > 0 || _deferTimer != null;
+
+        // WPF :64-66: holds a show while a display change settles; ~5.4 s ceiling, a required card always appears.
+        private static IDisposable? _deferTimer;
+        private static int _deferAttempts;
+        internal const int DeferMaxAttempts = 6;
+        internal const int DeferIntervalMs = 900;
+        internal static bool HasDeferredShow => _deferTimer != null;
+
+        /// <summary>WPF DismissAll / EmergencyRecoveryCleanup (:1259-1261, :1509-1511): a pending deferred show
+        /// is cancelled, so a card can never pop up after "stop everything". True when one was pending.</summary>
+        private static bool CancelDeferredShow()
+        {
+            var pending = _deferTimer;
+            _deferTimer = null;
+            _deferAttempts = 0;
+            pending?.Dispose();
+            return pending != null;
+        }
         /// <summary>Every open card, mirrors included: the z-order reconciler raises them back over a forced pass.</summary>
         internal static IReadOnlyList<LockCardWindow> OpenCards => _allWindows;
 
@@ -1494,6 +1558,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 {
                     // WPF DismissAll (:1256-1285) leaves the queue alone: every stop path resets it first
                     // (InteractionQueue.ForceReset), and a plain dismiss lets the next waiting item start.
+                    // WPF :1259-1261: a show deferred on a display change is cancelled first.
+                    var deferred = CancelDeferredShow();
                     var windows = _allWindows.ToList();
                     _allWindows.Clear();
                     ClearRemoteSnapshot();
@@ -1503,7 +1569,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         try { window.Close(); } catch { }
                         Platform.LockCardDeadManSwitch.Cards.Unregister(window);   // a never-shown card too
                     }
-                    if (windows.Count > 0) Queue.Complete(InteractionQueueCoordinator.InteractionType.LockCard);
+                    // A cancelled deferred show held the slot too (IsAnyOpen); WPF's count guard left it held.
+                    if (windows.Count > 0 || deferred) Queue.Complete(InteractionQueueCoordinator.InteractionType.LockCard);
                 }, DispatcherPriority.Send, System.Threading.CancellationToken.None, TimeSpan.FromSeconds(5));
             }
             catch (TimeoutException)
@@ -1540,6 +1607,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// thread, posted at Send priority by the switch.</summary>
         internal static void EmergencyRecoveryCleanup()
         {
+            CancelDeferredShow();   // WPF :1509-1511
             var windows = _allWindows.ToList();
             _allWindows.Clear();
             ClearRemoteSnapshot();

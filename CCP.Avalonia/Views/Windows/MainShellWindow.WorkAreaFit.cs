@@ -190,6 +190,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private bool _fitWatchWired;
 
+        /// <summary>WPF refits only on a DPI change (MainWindow.WindowChrome.cs:427 QueueWorkAreaFitAfterDpiChange) and at
+        /// first placement: a window dragged to another monitor of the same scale, or a topology change, is left as the
+        /// user and Windows put it. So on Windows only a scaling change refits here. X11 reports one scale for every
+        /// monitor, so a move to a smaller or rotated screen never raises ScalingChanged there: Linux keeps the
+        /// screen-move and topology refits, or the bottom bar could end up off the desktop.</summary>
+        internal static bool RefitsOnScreenMove(bool windows) => !windows;
+
         /// <summary>
         /// First point at which there is a platform window, so the first point at which we can ask
         /// which monitor we are on and what its scale is - the Avalonia twin of the WPF
@@ -216,7 +223,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 {
                     settle.Stop();
                     var now = Screens?.ScreenFromWindow(this);
-                    var moved = now is not null && now.Bounds != _fitScreen?.Bounds;
+                    var moved = RefitsOnScreenMove(OperatingSystem.IsWindows()) && now is not null && now.Bounds != _fitScreen?.Bounds;
                     if (moved) _fitScreen = now;
                     if (moved || scalingPending) FitToCurrentMonitorWorkArea(moved ? "screen-changed" : "scaling-changed");
                     scalingPending = false;
@@ -224,7 +231,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 PositionChanged += (_, __) => { settle.Stop(); settle.Start(); };
                 ScalingChanged += (_, __) => { scalingPending = true; settle.Stop(); settle.Start(); };
                 Closed += (_, _) => settle.Stop();
-                if (Screens is { } screens)
+                if (RefitsOnScreenMove(OperatingSystem.IsWindows()) && Screens is { } screens)
                 {
                     EventHandler changed = (_, _) => FitToCurrentMonitorWorkArea("screens-changed");
                     screens.Changed += changed;
