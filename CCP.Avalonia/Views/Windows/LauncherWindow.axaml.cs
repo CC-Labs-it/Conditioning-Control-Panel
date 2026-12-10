@@ -474,7 +474,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>WPF WalletChip_Click (LauncherWindow.xaml.cs:250): the wallet opens the Prize Counter over the
-        /// launcher, the same door as the panel's SparkleWallet. The counter is its own window; the launcher stays.</summary>
+        /// launcher, the same door as the panel's SparkleWallet: LaunchPrizeCounter slides the sheet down inside this window
+        /// (CounterSheetRules.PickSurface, LauncherWindow.CounterSheet.cs), and a second press closes it.</summary>
         private void WalletChip_Click(object? sender, RoutedEventArgs e)
         {
             try { Games.GameWindow.LaunchPrizeCounter(from: "launcher"); }

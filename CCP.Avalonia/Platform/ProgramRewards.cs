@@ -338,7 +338,7 @@ internal sealed class AppProgramRewardSurfaces : IProgramRewardSurfaces
                 try
                 {
                     var presets = Views.Windows.MainShellWindow.Current?.Named<Views.Tabs.PresetsTabView>("PresetsTab");
-                    presets?.RegisterExternallySavedSession(session, path);   // WPF :466 -> OnSessionAdded: selected, "Session loaded"
+                    presets?.RegisterExternallySavedSession(session, path);   // WPF :466: selected, "Session loaded: {name}"
                 }
                 catch (Exception ex) { Log.Warning(ex, "Program reward session saved but the Sessions list refresh failed"); }
             });

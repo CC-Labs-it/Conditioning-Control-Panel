@@ -439,7 +439,7 @@ Do NOT include any other text before or after the question format. Just the ques
             if (_existing == null) return;
 
             // WPF's Yes/No MessageBox, verbatim - the copy is hardcoded English there too.
-            var confirmed = await MessageDialog.AskYesNoAsync(this, "Delete Category",
+            var confirmed = await MessageDialog.AskConsentAsync(this, "Delete Category",
                 $"Delete the \"{_existing.Name}\" category? This cannot be undone.", MessageIcon.Warning);
             if (!confirmed) return;
 

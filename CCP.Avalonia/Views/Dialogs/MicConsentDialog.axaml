@@ -158,8 +158,7 @@
                         <TextBlock Theme="{StaticResource DlgPromise}">
                             <Run FontWeight="Bold" Foreground="{StaticResource PinkBrush}">• </Run>
                             <Run>By default the mic opens </Run>
-                            <Run FontWeight="Bold">only during a prompt</Run>
-                            <Run>, for a few seconds — not continuously.</Run>
+                            <Run FontWeight="Bold">only during a prompt</Run><Run>, for a few seconds — not continuously.</Run>
                         </TextBlock>
                         <TextBlock Theme="{StaticResource DlgPromise}">
                             <Run FontWeight="Bold" Foreground="{StaticResource PinkBrush}">• </Run>

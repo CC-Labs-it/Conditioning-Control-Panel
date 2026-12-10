@@ -193,8 +193,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             {
                 if (TopLevel.GetTopLevel(this) is not Window owner) return;
                 var label = string.IsNullOrWhiteSpace(preset.Name) ? "this preset" : $"\"{preset.Name}\"";
-                if (!await MessageDialog.AskYesNoAsync(owner, "Delete preset",
-                        $"Delete {label}?\n\nThis removes the preset and all its triggers permanently.", MessageIcon.Warning, defaultNo: true)) return;   // WPF MainWindow.Awareness.cs:1065: YesNo + Warning; stricter: Enter answers No (WPF defaults to Yes)
+                if (!await MessageDialog.AskConsentAsync(owner, "Delete preset",
+                        $"Delete {label}?\n\nThis removes the preset and all its triggers permanently.", MessageIcon.Warning)) return;   // WPF MainWindow.Awareness.cs:1065: YesNo + Warning; stricter: Enter and Escape answer No (WPF defaults to Yes)
 
                 if (Presets.IsInstalled(preset.Id)) Presets.UninstallPreset(preset.Id);
                 CoreSettings.Current.KeywordTriggerPresets?.RemoveAll(p => p.Id == preset.Id);

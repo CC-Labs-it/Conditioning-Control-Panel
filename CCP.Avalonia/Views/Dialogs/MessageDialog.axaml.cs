@@ -70,7 +70,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 cancel.IsDefault = true;
                 Opened += (_, _) => cancel.Focus();
             }
+
+            // The native OK/Cancel box answers Escape with Cancel (IDCANCEL). Its Yes/No box has no cancel
+            // answer, and a relabelled (styled) box assigns none, so only the plain OK/Cancel set takes it.
+            if (showCancel && okText == null && cancelText == null) cancel.IsCancel = true;
+            // The native OK-only box closes on Escape with OK (IDOK); an OK-only box asks nothing.
+            if (!showCancel && okText == null) ok.IsCancel = true;
         }
+
+        /// <summary>A consent ask (webcam, microphone, remote media, Autonomy) or a deletion / reset confirm:
+        /// the twin's Yes/No box and icon, guarded. No is the default and the cancel button, so Enter, Escape,
+        /// the X and a lost owner all answer No; only a click on Yes consents. Where WPF's box defaulted to Yes
+        /// this is stricter on purpose (docs/avalonia-decisions.html, "Consent and deletion asks default to No").</summary>
+        internal static MessageDialog BuildConsent(string title, string message, MessageIcon icon)
+        {
+            var dialog = new MessageDialog(title, message, showCancel: true, defaultToCancel: true,
+                okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"), icon: icon);
+            dialog.FindControl<Button>("BtnCancel")!.IsCancel = true;
+            return dialog;
+        }
+
+        /// <summary><see cref="BuildConsent"/>, shown. True only on a click on Yes. A null or hidden owner is
+        /// swapped by <see cref="OwnedDialog.ShowDialogSafe{T}"/>, never read as consent.</summary>
+        public static async Task<bool> AskConsentAsync(Window? owner, string title, string message, MessageIcon icon)
+            => await BuildConsent(title, message, icon).ShowDialogSafe<bool?>(owner) == true;
 
         // WPF ShowStyledDialog places Yes before No (the box's own order) and assigns neither default.
         internal void UseStyledYesNoOrder()

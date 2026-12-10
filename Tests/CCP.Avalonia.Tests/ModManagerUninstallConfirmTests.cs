@@ -52,6 +52,9 @@ public sealed class ModManagerUninstallConfirmTests
             Assert.Equal(Loc.Get("btn_yes"), (yes.Content as TextBlock)?.Text);
             Assert.Equal(Loc.Get("btn_no"), (no.Content as TextBlock)?.Text);
             Assert.True(Grid.GetColumn(yes) < Grid.GetColumn(no));
+            Assert.True(no.IsDefault);   // row Y34-R: a deletion ask defaults to No here (WPF: Yes)
+            Assert.True(no.IsCancel);
+            Assert.False(yes.IsDefault);
 
             no.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();

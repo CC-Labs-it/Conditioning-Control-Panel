@@ -67,6 +67,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         // (title, message) -> yes; (title, message) -> shown.
         internal Func<string, string, string, Task<string?>> AskText;
         internal Func<string, string, MessageIcon, Task<bool>> Confirm;   // WPF MessageBoxButton.YesNo + its icon
+        internal Func<string, string, MessageIcon, Task<bool>> ConfirmDelete;   // the same, guarded: No is the default
         internal Func<string, string, MessageIcon, Task> Inform;   // WPF MessageBoxButton.OK + its icon
 
         public AssetsTabView()
@@ -85,6 +86,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 return await dlg.ShowDialogSafe<bool?>(TopLevel.GetTopLevel(this) as Window) == true ? dlg.ResultText : null;
             };
             Confirm = (title, msg, icon) => MessageDialog.AskYesNoAsync((TopLevel.GetTopLevel(this) as Window)!, title, msg, icon);
+            ConfirmDelete = (title, msg, icon) => MessageDialog.AskConsentAsync(TopLevel.GetTopLevel(this) as Window, title, msg, icon);
             Inform = (title, msg, icon) => MessageDialog.ShowAsync((TopLevel.GetTopLevel(this) as Window)!, title, msg, icon);
             IsVisibleChanged(this);
             InitializePackCardFx();
@@ -700,7 +702,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             { await Inform(Loc.Get("title_no_preset_selected"), Loc.Get("msg_please_select_a_preset_to_delete"), MessageIcon.Warning); return; }
             if (preset.IsDefault)
             { await Inform(Loc.Get("title_cannot_delete_default"), Loc.Get("msg_cannot_delete_the_default_all_assets_preset"), MessageIcon.Warning); return; }
-            if (!await Confirm(Loc.Get("title_delete_preset"), Loc.GetF("msg_delete_preset_confirm_0", preset.Name), MessageIcon.Warning)) return;
+            if (!await ConfirmDelete(Loc.Get("title_delete_preset"), Loc.GetF("msg_delete_preset_confirm_0", preset.Name), MessageIcon.Warning)) return;
             S.AssetPresets.Remove(preset);
             S.CurrentAssetPresetId = S.AssetPresets.FirstOrDefault(p => p.IsDefault)?.Id;
             CoreSettings.Save();
