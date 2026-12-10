@@ -42,7 +42,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         /// <summary>Cut the game's native view out (true) or put it back (false); false = nothing to shape (tests swap it).</summary>
         internal static Func<WebHost, bool, bool> CutGame { get; set; } =
-            (web, cut) => NativeViewCut.Apply(web.NativeView?.TryGetPlatformHandle(), cut);
+            (web, cut) => NativeViewCut.Apply(web.NativeView?.TryGetPlatformHandle(), cut, TopLevel.GetTopLevel(web)?.TryGetPlatformHandle());
 
         /// <summary>The still budget's timer (tests run it at once).</summary>
         internal static Action<TimeSpan, Action> After { get; set; } = (t, a) => DispatcherTimer.RunOnce(a, t);

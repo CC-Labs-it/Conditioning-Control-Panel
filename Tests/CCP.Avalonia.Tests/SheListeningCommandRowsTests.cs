@@ -74,6 +74,8 @@ public sealed class SheListeningCommandRowsTests
                     shell.SL_Calibrate_Click();
                     var dialog = Assert.Single(shell.OwnedWindows.OfType<MessageDialog>());
                     Assert.Equal(calibration, dialog.FindControl<TextBlock>("TxtMessage")!.Text);
+                    Assert.Equal(MessageIcon.Information, dialog.Icon);   // WPF MainWindow.SheListening.cs:90-91 MessageBoxImage.Information
+                    if (code == "en") CounterSheetViewTests.ShootIf(dialog, "wake-calibrate-no-model.png");
                     dialog.Close();
                 }
             }
