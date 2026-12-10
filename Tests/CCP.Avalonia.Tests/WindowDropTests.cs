@@ -278,19 +278,21 @@ public sealed class WindowDropTests
             player.MouseDown(point, MouseButton.Left); player.MouseUp(point, MouseButton.Left);
             Assert.InRange(first.PositionSeconds, 40, 55);
             first.End();
-            await WaitFor(() => first.Disposed ? player : null);
-            Assert.False(first.Subscribed);
-            Assert.Equal(Loc.Get("deeper_player_status_ended"), player.FindControl<TextBlock>("TxtStatus")!.Text);
+            // WPF HandlePlayerEnded (EnhancementPlayerWindow.xaml.cs:1223-1228): the clip stays loaded at its end and
+            // reads "ended"; a Play replays the same clip, and only Stop or a close lets it go.
+            await WaitFor(() => player.FindControl<TextBlock>("TxtStatus")!.Text == Loc.Get("deeper_player_status_ended") ? player : null);
+            Assert.False(first.Disposed);
+            int plays = first.Plays;
+            Click(player, "BtnPlayPause");
+            Assert.True(first.Playing); Assert.Equal(plays + 1, first.Plays);
+            Click(player, "BtnStop");
+            Assert.True(first.Disposed); Assert.False(first.Playing); Assert.False(first.Subscribed);
             Click(player, "BtnPlayPause");
             await WaitFor(() => opened.Count > 1 && opened[1].Playing ? opened[1] : null);
             Assert.True(opened[1].Playing); Assert.Equal(0, opened[1].PositionSeconds);
-            Click(player, "BtnStop");
-            Assert.True(opened[1].Disposed); Assert.False(opened[1].Playing);
-            Click(player, "BtnPlayPause");
-            await WaitFor(() => opened.Count > 2 && opened[2].Playing ? opened[2] : null);
             player.Close();
-            Assert.True(opened[2].Disposed); Assert.False(opened[2].Playing);
-            Assert.False(opened[2].Subscribed);
+            Assert.True(opened[1].Disposed); Assert.False(opened[1].Playing);
+            Assert.False(opened[1].Subscribed);
         }
         finally { DeeperLocalAudio.Open = original; }
     });
