@@ -2206,5 +2206,12 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Decision: at Motion Full and Reduced, whatever the performance tier, the tile turns and breathes exactly as WPF (<code>MainShellWindow.IntakePassMayTurn</code>). At Motion Off the tile shows the pass card still with no breath, the face WPF parks on when the tile is off screen: an accessibility extra, because Off promises no animation at all. Gentle Visuals and the system's animation-effects switch (Windows &quot;Animation effects&quot; off), which already held the tile on this head by capping the level, keep holding it the same way (a guard and an accessibility extra, never loosened to match WPF). The panel stand-down while the engine, a session or Lockdown runs (AGENTS.md PANEL STANDS DOWN WHILE THE SHOW RUNS) is the only other thing that stills it. Same on Windows and Linux.</li>
 <li>Tests: <code>TabTransitionsTests.IntakePassTileTurnsAtFullAndReducedAndStandsStillAtOff</code>, <code>IntakeTurnSwapsAtTheThinPointAndCtaUsesTheSharedBeat</code>.</li>
 </ul>
+<h2 id="2026-12-10-ai-audio-acknowledges-the-start">2026-12-10: The AI's audio effect reports whether the clip really started (lane z14, audit d6 item 6)</h2>
+<ul>
+<li>Question: WPF <code>App.AiEffects.cs:79-80</code> answers the AI's audio command as soon as <code>AudioService.PlaySound</code> returns a duration above zero; this head's <code>CompanionEffects.PlayAudio</code> waits for the clip's start callback (up to 10 s) and answers false when it never starts. Does the wait hold up anything a player sees?</li>
+<li>Finding: no. <code>CompanionBrain.CommandExecutor</code> runs each command through <code>AiCommandService.ExecuteCommand</code>, which is <code>async void</code>, so the chat reply, the other effects of the same reply and the request line in Live actions all come at once on both heads; the only thing that waits is the follow-up line &quot;did not fire&quot;, which appears only when the clip never started (WPF would never write it there).</li>
+<li>Decision: keep the truthful answer. The clip starts at the same moment as on WPF, the reply is not delayed, and a clip that could not play is reported as such instead of as played. Same on Windows and Linux.</li>
+<li>Tests: <code>Sync7CompanionAudioTests</code>, <code>Sync7AudioTests</code> (the audio surface answers only on a real start).</li>
+</ul>
 </body>
 </html>
