@@ -3,14 +3,6 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.LeashTabView">
-    <!-- Fluent's pointerover would grey the mint pill; it keeps its own colours as FriendsLook.Pill does. -->
-    <UserControl.Styles>
-        <Style Selector="Button#EmptyButton:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#5FFFD0"/>
-            <Setter Property="BorderBrush" Value="#B9FFEA"/>
-            <Setter Property="Foreground" Value="#062A1F"/>
-        </Style>
-    </UserControl.Styles>
     <!-- WPF LeashTabView.xaml:9-16: the "?" explainer sits top right, above the scroller. -->
     <Grid Margin="32,20,32,20" MaxWidth="660" RowDefinitions="Auto,*">
         <Border x:Name="HelpHost" Grid.Row="0" HorizontalAlignment="Right" Margin="0,0,0,8"/>
@@ -20,11 +12,8 @@
                 <StackPanel x:Name="EmptyPanel" HorizontalAlignment="Center" Margin="18,40,18,28">
                     <TextBlock Text="{loc:Str social_leash_empty}" Foreground="{DynamicResource TextMutedBrush}"
                                FontSize="13" TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,0,12"/>
-                    <Button x:Name="EmptyButton" Tag="leash-page-open-friends" HorizontalAlignment="Center"
-                            Background="#5FFFD0" Foreground="#062A1F" BorderBrush="#5FFFD0" BorderThickness="1"
-                            CornerRadius="10" Padding="16,6" Cursor="Hand">
-                        <TextBlock Text="{loc:Str social_leash_empty_open}" FontSize="13" FontFamily="Fredoka, Segoe UI"/>
-                    </Button>
+                    <!-- WPF LeashTabView.xaml:22, .xaml.cs:41-47: the drawer's mint Pill, built in code. -->
+                    <Border x:Name="EmptyButtonHost" HorizontalAlignment="Center"/>
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>

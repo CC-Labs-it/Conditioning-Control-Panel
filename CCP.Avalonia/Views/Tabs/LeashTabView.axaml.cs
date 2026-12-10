@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls.Documents;
+using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Media;
 using ConditioningControlPanel.Localization;
@@ -28,6 +29,9 @@ public partial class LeashTabView : UserControl
 
     internal Button Help { get; }
 
+    /// <summary>The empty page's "open Friends" pill (WPF LeashTabView.EmptyButton).</summary>
+    internal Button EmptyButton { get; }
+
     public LeashTabView() : this(() => LeashHead.Service) { }
     internal LeashTabView(Func<ILeashService?> service, bool asDrawer = false, Func<Window?>? ownerWindow = null)
     {
@@ -43,7 +47,14 @@ public partial class LeashTabView : UserControl
         // WPF LeashTabView.xaml.cs:36, Explain/LeashExplainer.cs:220-234: own to the host window even from a drawer popup.
         Help = LeashExplainWindow.HelpButton("leashed", _owner);
         HelpHost.Child = Help;
+        // WPF LeashTabView.xaml.cs:41-47: FriendsLook.Pill in mint (radius 10, padding 16,6, 13 pt, mint hover), so it
+        // lifts on hover and squishes on press as every drawer pill does.
+        var emptyLabel = new TextBlock { FontFamily = F.Display, FontSize = 13 };
+        emptyLabel.Bind(TextBlock.TextProperty, new Binding("[social_leash_empty_open]") { Source = LocalizationManager.Instance, Mode = BindingMode.OneWay });
+        EmptyButton = F.Pill(emptyLabel, F.Mint, F.MintInk, "leash-page-open-friends", F.Mint, F.Mint);
+        (EmptyButton.CornerRadius, EmptyButton.Padding, EmptyButton.HorizontalAlignment) = (new CornerRadius(10), new Thickness(16, 6, 16, 6), HorizontalAlignment.Center);
         EmptyButton.Click += (_, _) => (TopLevel.GetTopLevel(this) as MainShellWindow)?.ShowTab("friends");
+        EmptyButtonHost.Child = EmptyButton;
         // WPF Controls/Leash/LeashDrawerSection.cs:37-59, 92-111: bind when hosted, release when hidden/detached,
         // and re-subscribe + repaint + report seen when becoming visible again.
         AttachedToVisualTree += (_, _) => { LeashHead.ServiceChanged += OnServiceChanged; OnServiceChanged(); };

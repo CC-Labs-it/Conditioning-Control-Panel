@@ -68,6 +68,33 @@ public sealed class LeashPageTests
             Assert.True(page.ShowingEmpty);
         });
 
+    /// <summary>Lane y46 (audit c34 NOT READ, LeashTabView markup), WPF LeashTabView.xaml.cs:41-47: the empty page's
+    /// button is the drawer's mint Pill (radius 10, padding 16,6, 13 pt, mint hover), so it lifts and squishes as WPF's.</summary>
+    [Fact]
+    public void EmptyPageButtonIsTheDrawersMintPill() =>
+        Run(true, (shell, _, svc) =>
+        {
+            shell.ShowTab("leash");
+            var page = shell.Named<LeashTabView>("LeashTab")!;
+            LeashGateCardTests.Click(Find(page, "leash-cut"));
+            Assert.True(page.ShowingEmpty);
+            var b = Find(page, "leash-page-open-friends");
+            Assert.Same(page.EmptyButton, b);
+            Assert.Contains(ConditioningControlPanel.Avalonia.Views.Controls.FriendsDrawer.PillClass, b.Classes);
+            Assert.Equal(new CornerRadius(10), b.CornerRadius);
+            Assert.Equal(new Thickness(16, 6, 16, 6), b.Padding);
+            Assert.Same(ConditioningControlPanel.Avalonia.Views.Controls.FriendsDrawer.Mint, b.Background);
+            Assert.Same(ConditioningControlPanel.Avalonia.Views.Controls.FriendsDrawer.MintInk, b.Foreground);
+            var label = Assert.IsType<TextBlock>(b.Content);
+            Assert.Equal(13, label.FontSize);
+            Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("social_leash_empty_open"), label.Text);
+            Assert.IsType<ScaleTransform>(b.RenderTransform);
+            shell.ShowTab("leash");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("leash", shell.CurrentTab);
+            FriendsDrawerStills.Save(shell, null, "y46-leash-empty.png");
+        });
+
     [Fact]
     public void VisiblePageRebindsWhenServiceArrivesAndIsDropped() =>
         Run(true, (shell, _, svc) =>
