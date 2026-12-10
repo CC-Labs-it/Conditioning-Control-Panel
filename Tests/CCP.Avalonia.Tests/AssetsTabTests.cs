@@ -176,8 +176,7 @@ public sealed class AssetsTabTests
         var bar = scroll.GetVisualDescendants().OfType<ScrollBar>()
             .Single(b => b.Orientation == global::Avalonia.Layout.Orientation.Vertical);
         Assert.True(bar.IsVisible);
-        Assert.Equal(8, bar.Bounds.Width);
-        Assert.Contains(bar.GetVisualDescendants().OfType<Border>(), b => b.Name == "TrackBg");
+        AssertWpfTreeScrollBar(bar);
         scroll.Offset = default;
         shell.UpdateLayout();
         var row = tree.GetVisualDescendants().OfType<TreeViewItem>().First();
@@ -903,6 +902,99 @@ public sealed class AssetsTabTests
     {
         for (var i = 0; i < 200 && !done(); i++) { Dispatcher.UIThread.RunJobs(); await Task.Yield(); }
         Assert.True(done());
+    }
+
+    // Audit e12 item 3, WPF AssetsTabView.xaml:799-831: the tree's own 14 px bar, a #403949 track at half opacity
+    // (radius 7, 2 px inset), an always-pink thumb (radius 6, 2 px inset), no line or page buttons.
+    private static void AssertWpfTreeScrollBar(ScrollBar bar)
+    {
+        Assert.Equal(14, bar.Bounds.Width, 1);
+        var track = bar.GetVisualDescendants().OfType<Border>().First();
+        Assert.Equal(Color.Parse("#403949"), ((ISolidColorBrush)track.Background!).Color);
+        Assert.Equal(0.5, track.Opacity);
+        Assert.Equal(new CornerRadius(7), track.CornerRadius);
+        Assert.Equal(new Thickness(2), track.Margin);
+        Assert.Empty(bar.GetVisualDescendants().OfType<RepeatButton>());
+        var thumb = bar.GetVisualDescendants().OfType<Thumb>().Single();
+        var face = thumb.GetVisualDescendants().OfType<Border>().First();
+        Assert.True(Application.Current!.TryGetResource("PinkBrush", null, out var pink));
+        Assert.Equal(((ISolidColorBrush)pink!).Color, ((ISolidColorBrush)face.Background!).Color);
+        Assert.Equal(new CornerRadius(6), face.CornerRadius);
+        Assert.Equal(new Thickness(2), face.Margin);
+        ((IPseudoClasses)thumb.Classes).Set(":pointerover", true);
+        ((IPseudoClasses)thumb.Classes).Set(":pressed", true);
+        Assert.Equal(((ISolidColorBrush)pink).Color, ((ISolidColorBrush)face.Background!).Color);   // no hover look
+        ((IPseudoClasses)thumb.Classes).Set(":pointerover", false);
+        ((IPseudoClasses)thumb.Classes).Set(":pressed", false);
+    }
+
+    // Audit e12 items 3 and 5, with a still: the tree's scrollbars and WPF's icon sizes (folder 14, video 36), over
+    // real Scrolller pictures from the local kit when a still is asked for.
+    [Fact]
+    public Task TreeScrollBarsAndIconSizesAreWpfs() => Run(async (shell, tab, s) =>
+    {
+        var assets = ConditioningControlPanel.CorePaths.EffectiveAssets;
+        var kit = "C:/tc-ad/pics/2026-11-26/stills";
+        var real = Directory.Exists(kit) ? Directory.GetFiles(kit).Where(f => f.EndsWith(".jpg") || f.EndsWith(".png")).Take(6).ToArray() : Array.Empty<string>();
+        for (int i = 0; i < 30; i++)
+        {
+            var dir = Path.Combine(assets, "images", $"niche-{i:00}");
+            Directory.CreateDirectory(dir);
+            if (real.Length > 0) File.Copy(real[i % real.Length], Path.Combine(dir, Path.GetFileName(real[i % real.Length])));
+            else Png(Path.Combine(dir, "p.png"));
+        }
+        foreach (var f in real) File.Copy(f, Path.Combine(assets, "images", Path.GetFileName(f)), true);
+        tab.RefreshAssetTree();
+        foreach (var n in tab.AssetTree) n.IsExpanded = true;
+        shell.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+
+        var tree = tab.AssetTreeView;
+        var bar = tree.GetVisualDescendants().OfType<ScrollBar>().Single(b => b.Orientation == global::Avalonia.Layout.Orientation.Vertical);
+        Assert.True(bar.IsVisible);
+        AssertWpfTreeScrollBar(bar);
+        var folder = tree.GetVisualDescendants().OfType<IconGlyph>().First(g => g.Kind == IconKind.Folder);
+        Assert.Equal(14, folder.Size);
+
+        tab.AssetTreeView.SelectedItem = tab.AssetTree.Single(n => n.Name == "images");
+        await tab.ThumbnailLoads;
+        shell.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        SaveStill(shell, "assets-tree-scrollbar-pictures.png");
+
+        tab.LoadVideoThumbnail = _ => Task.FromResult<global::Avalonia.Media.Imaging.Bitmap?>(null);
+        tab.AssetTreeView.SelectedItem = tab.AssetTree.Single(n => n.Name == "videos");
+        await tab.ThumbnailLoads;
+        shell.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        var video = tab.ThumbnailsItemsControl.GetVisualDescendants().OfType<IconGlyph>().First(g => g.Kind == IconKind.Video);
+        Assert.Equal(36, video.Size);
+        SaveStill(shell, "assets-video-placeholder.png");
+    });
+
+    // Audit e12 item 4, WPF MainWindow.AssetsFx.cs:198-203: 1.0 to 0.45 in 0.45 s, sine ease-in-out, auto-reversed,
+    // three beats: each half of a dip eased on its own.
+    [Fact]
+    public void MediaLogPulseEasesEachHalfOfTheDipAsWpf()
+    {
+        var a = AssetsTabView.MediaLogPulseAnimation();
+        Assert.Equal(TimeSpan.FromSeconds(0.45), a.Duration);
+        Assert.Equal(new IterationCount(6), a.IterationCount);
+        Assert.Equal(PlaybackDirection.Alternate, a.PlaybackDirection);
+        Assert.IsType<global::Avalonia.Animation.Easings.SineEaseInOut>(a.Easing);
+        Assert.Equal(2, a.Children.Count);
+        Assert.Equal(1.0, (double)((global::Avalonia.Styling.Setter)a.Children[0].Setters[0]).Value!);
+        Assert.Equal(0.45, (double)((global::Avalonia.Styling.Setter)a.Children[1].Setters[0]).Value!);
+        Assert.Equal(1.0, a.Children[1].Cue.CueValue);
+    }
+
+    private static void SaveStill(Window window, string name)
+    {
+        if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is not { Length: > 0 } dir) return;
+        Directory.CreateDirectory(dir);
+        HeadlessRendering.RenderLiveTree(window);
+        using var frame = window.CaptureRenderedFrame();
+        frame?.Save(Path.Combine(dir, name));
     }
 
     private static void Png(string path)
