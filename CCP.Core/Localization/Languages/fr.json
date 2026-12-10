@@ -3264,6 +3264,8 @@
   "account_merged_retry_hint": "Vos comptes ont été fusionnés. Reconnectez-vous, puis réessayez.",
   "skill_err_purchase_session_expired": "Votre session a expiré. Ouvrez {0} → Compte et reconnectez-vous pour acheter des améliorations.",
   "skill_err_invalid_response": "Réponse du serveur non valide.",
+  "skill_err_purchase_failed": "Échec de l'achat",
+  "skill_err_connection_failed": "Échec de la connexion. Vérifie ta connexion internet.",
   "skill_err_cannot_purchase": "Impossible d'acheter cette compétence",
   "skill_err_settings_unavailable": "Paramètres indisponibles",
   "skill_err_unknown": "Compétence inconnue",

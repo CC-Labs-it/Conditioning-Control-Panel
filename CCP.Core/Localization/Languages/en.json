@@ -4488,6 +4488,8 @@
   "rank_perfect": "Perfect {0}",
   "skill_err_purchase_session_expired": "Your session has expired. Open ⚙️ {0} → Account and sign in again to purchase skills.",
   "skill_err_invalid_response": "Invalid server response",
+  "skill_err_purchase_failed": "Purchase failed",
+  "skill_err_connection_failed": "Connection failed. Please check your internet connection.",
   "skill_err_cannot_purchase": "Cannot purchase this skill",
   "skill_err_settings_unavailable": "Settings unavailable",
   "skill_err_unknown": "Unknown skill",
