@@ -428,7 +428,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to link {Provider}", provider);
-                await Tell(Owner, Loc.Get("account_link_failed_title"), Loc.GetF("account_link_failed_generic", provider) + "\n\n" + ex.Message, MessageIcon.Warning);
+                // WPF MainWindow.Patreon.cs:541/609/785/842 name the provider capitalised here ("Failed to link Patreon account.").
+                var shown = provider == "discord" ? "Discord" : "Patreon";
+                await Tell(Owner, Loc.Get("account_link_failed_title"), Loc.GetF("account_link_failed_generic", shown) + "\n\n" + ex.Message, MessageIcon.Warning);
             }
             finally
             {
@@ -637,7 +639,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 Title = Loc.Get("title_save_data_export"),
                 SuggestedFileName = $"my-data-export-{DateTime.Now:yyyy-MM-dd}.json",
                 DefaultExtension = "json",
-                FileTypeChoices = new[] { new FilePickerFileType("JSON") { Patterns = new[] { "*.json" } } }
+                FileTypeChoices = new[] { new FilePickerFileType("JSON files (*.json)") { Patterns = new[] { "*.json" } } }
             });
 
         private async void BtnExportData_Click(object? sender, RoutedEventArgs e) => await Guard(ExportDataAsync());

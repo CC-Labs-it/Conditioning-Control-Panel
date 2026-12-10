@@ -96,6 +96,8 @@ public partial class PresetsTabView
     {
         base.OnPropertyChanged(change);
         if (change.Property != IsVisibleProperty) return;
+        // WPF PresetsTabView.xaml.cs:76-81: the label inks re-mix on every show, so a mod retheme lands.
+        if (IsVisible) PaintInks();
         // WPF OnPresetsTabVisibilityChanged: DATA BEFORE FX. A session drafted while the tab was hidden
         // joins the rack and "Recent" re-sorts on the files' new dates - all
         // before the stagger animates them in. The shell snaps tabs (no outgoing re-show), so WPF's
