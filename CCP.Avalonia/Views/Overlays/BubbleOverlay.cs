@@ -639,6 +639,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static bool _paused;
 
+        /// <summary>The Pause / Resume seam (App seeds CoreBubbles with it): inline on the UI thread, as WPF's
+        /// PauseAndClear clears in the caller's own call (BubbleService.cs:929-938); posted from any other thread.</summary>
+        internal static void OnUi(Action action)
+        {
+            if (Dispatcher.UIThread.CheckAccess()) action();
+            else Dispatcher.UIThread.Post(action);
+        }
+
         /// <summary>WPF BubbleService.PauseAndClear (BubbleService.cs:929-938), for a Bubble Count round or a mandatory
         /// video: only while the ambient game runs, stop the spawn timer and wipe the field silently (WPF PopAllBubbles:
         /// the egg is cancelled, skin bursts go, no pay and no callbacks). Discord, the windows and the frequency stay.</summary>
