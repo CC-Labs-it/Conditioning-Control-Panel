@@ -15,8 +15,11 @@ namespace ConditioningControlPanel.Services.Companion
     /// </summary>
     public static class RainV2Gate
     {
-        /// <summary>Flip to true to ship Rain V2.</summary>
-        public const bool Enabled = false;
+        /// <summary>On since the 1210 preview (owner 2026-12-10, "Into 1210 for everyone"): the V2 slot holds the bought 3D
+        /// companion, shipped only inside her encrypted pack (<see cref="Avatar3dPack"/>). A build without that pack has
+        /// no V2 slot on the Avalonia head (the tube's PlayableV2Folder). The WPF head ships only Rain's clips, so every
+        /// WPF door reads <see cref="RainDoorsOn"/> and stays shut while the slot is not Rain's.</summary>
+        public const bool Enabled = true;
 
         /// <summary>The gate as code reads it (a property, so a false constant leaves no unreachable code).</summary>
         public static bool On => Enabled;

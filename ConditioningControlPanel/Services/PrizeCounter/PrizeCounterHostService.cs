@@ -158,7 +158,7 @@ internal static partial class PrizeCounterHostService
     /// <summary><c>init.wears</c>: the families this host can put on from the counter. A kart is worn
     /// only in the garage, so only a counter opened from Glassroad lists it; elsewhere the page reads
     /// "Wear it in the garage" and the button only steps back.</summary>
-    internal static string[] WearsFor(string? from) => WearsFor(from, Companion.RainV2Gate.On);
+    internal static string[] WearsFor(string? from) => WearsFor(from, Companion.RainV2Gate.RainDoorsOn);
 
     /// <summary><see cref="WearsFor(string?)"/> with the Rain V2 gate given: off, Rain is never listed.</summary>
     internal static string[] WearsFor(string? from, bool rainOn)
@@ -205,7 +205,7 @@ internal static partial class PrizeCounterHostService
         switch (WearFamily(id))
         {
             case FamilyRain:
-                if (!Companion.RainV2Gate.On) { App.Logger?.Information("PrizeCounter: wear {Id} refused (Rain V2 is off)", id); return "refused"; }
+                if (!Companion.RainV2Gate.RainDoorsOn) { App.Logger?.Information("PrizeCounter: wear {Id} refused (Rain V2 is off)", id); return "refused"; }
                 return HandleWear(new JObject { ["id"] = id }, Companion.RainItemManifest.Shipped, key =>
                 {
                     CloseFor(CloseWear);
@@ -490,7 +490,7 @@ internal static partial class PrizeCounterHostService
                 var idem = m["idem"]?.Type == JTokenType.String ? (string?)m["idem"] : null;
                 _ = System.Threading.Tasks.Task.Run(async () =>
                 {
-                    var rainOn = Companion.RainV2Gate.On;
+                    var rainOn = Companion.RainV2Gate.RainDoorsOn;
                     JObject? reply;
                     if (RefusesBuy(op, body, rainOn)) reply = new JObject { ["ok"] = false, ["reason"] = "unavailable" };
                     else
@@ -651,7 +651,7 @@ internal static partial class PrizeCounterHostService
             motion = MotionWire(s?.MotionLevel ?? Models.MotionLevel.Full, gentle),
             gentle,
             reducedMotion = !osAnim,
-            tab = !Companion.RainV2Gate.On && IsRainId(_tab) ? null : _tab,
+            tab = !Companion.RainV2Gate.RainDoorsOn && IsRainId(_tab) ? null : _tab,
             from = _from,
             wears = WearsFor(_from),
             // What the account wears now in the in-place families (the sheet's Wearing marks), and where the fitting
@@ -661,7 +661,7 @@ internal static partial class PrizeCounterHostService
             platform = "desktop",
             // The V2 avatar's name for the active mod; the lexicon is already filled, this covers page-side copy.
             companion = Companion.CompanionName.ForActiveMod(),
-            rainV2 = Companion.RainV2Gate.On,
+            rainV2 = Companion.RainV2Gate.RainDoorsOn,
         };
     }
 

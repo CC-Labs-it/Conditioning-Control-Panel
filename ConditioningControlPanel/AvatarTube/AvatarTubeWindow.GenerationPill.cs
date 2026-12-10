@@ -34,10 +34,10 @@ namespace ConditioningControlPanel
                 if (pill == null) return;
 
                 // RainV2Gate off (7.2.0): no pill at all, not even its glitch slot.
-                bool hasRow = RainV2Gate.On
+                bool hasRow = RainV2Gate.RainDoorsOn
                     && EmoteGenerationFolder(App.Mods?.ActiveModId, AvatarGenerationRule.V2) != null;
                 bool glitchUp = PossessionGlitchLayer?.Visibility == Visibility.Visible;
-                bool show = AvatarGenerationRule.PillVisible(RainV2Gate.On, hasRow, _portraitMode, glitchUp);
+                bool show = AvatarGenerationRule.PillVisible(RainV2Gate.RainDoorsOn, hasRow, _portraitMode, glitchUp);
                 // The glitch is a blink: keep the pill's slot (Hidden) so the plate does not jump.
                 var target = show ? Visibility.Visible
                            : (hasRow && !_portraitMode && glitchUp) ? Visibility.Hidden
@@ -106,7 +106,7 @@ namespace ConditioningControlPanel
             // A click, never a drag start (Window_MouseLeftButtonDown) or a poke.
             e.Handled = true;
             var s = App.Settings?.Current;
-            if (s == null || _genPillTarget != Visibility.Visible || !RainV2Gate.On) return;
+            if (s == null || _genPillTarget != Visibility.Visible || !RainV2Gate.RainDoorsOn) return;
 
             s.AvatarGeneration = AvatarGenerationRule.Toggle(s.AvatarGeneration);
             try { App.Settings?.Save(); }

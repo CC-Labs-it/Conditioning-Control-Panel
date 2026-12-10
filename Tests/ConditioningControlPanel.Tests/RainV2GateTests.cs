@@ -37,14 +37,24 @@ public class RainV2GateTests
     public void TheGate_IsOneReleaseConstant()
         => Assert.Equal(RainV2Gate.Enabled, RainV2Gate.On);
 
+    /// <summary>1210 (owner 2026-12-10): the gate is on for the Avalonia head's 3D companion, whose clips this head does
+    /// not ship. Every WPF V2 door reads RainDoorsOn (the gate on AND Rain in the V2 slot), so WPF stays as it was.</summary>
+    [Fact]
+    public void ThisHeadsV2DoorsAreRainsOwn()
+    {
+        Assert.Equal(RainV2Gate.On && RainV2Gate.RainHoldsV2, RainV2Gate.RainDoorsOn);
+        foreach (var file in Directory.GetFiles(Path.Combine(RepoRoot(), "ConditioningControlPanel"), "*.cs", SearchOption.AllDirectories))
+            Assert.DoesNotMatch(@"RainV2Gate\.On\b", File.ReadAllText(file));
+    }
+
     [Fact]
     public void GateOff_ThePillNeverShows()
     {
         Assert.False(AvatarGenerationRule.PillVisible(false, modHasV2Row: true, portraitMode: false, glitchUp: false));
         Assert.True(AvatarGenerationRule.PillVisible(true, modHasV2Row: true, portraitMode: false, glitchUp: false));
         var src = Src("AvatarTube", "AvatarTubeWindow.GenerationPill.cs");
-        Assert.Contains("AvatarGenerationRule.PillVisible(RainV2Gate.On,", src);
-        Assert.Contains("bool hasRow = RainV2Gate.On", src);
+        Assert.Contains("AvatarGenerationRule.PillVisible(RainV2Gate.RainDoorsOn,", src);
+        Assert.Contains("bool hasRow = RainV2Gate.RainDoorsOn", src);
     }
 
     [Fact]
@@ -59,7 +69,7 @@ public class RainV2GateTests
         var s = new ConditioningControlPanel.Models.AppSettings { AvatarGeneration = "v2" };
         Assert.Equal(AvatarGenerationRule.V1, AvatarGenerationRule.Effective(s.AvatarGeneration, v2On: false));
         Assert.Equal("v2", s.AvatarGeneration);
-        Assert.Contains("AvatarGenerationRule.Effective(App.Settings?.Current?.AvatarGeneration)",
+        Assert.Contains("AvatarGenerationRule.Effective(App.Settings?.Current?.AvatarGeneration, Services.Companion.RainV2Gate.RainDoorsOn)",
             Src("AvatarTube", "AvatarTubeWindow.CirceEmotes.cs"));
         Assert.Equal("rain_emotes_v1", RainPackPlayback.ResolveTubeFolder(
             AvatarGenerationRule.Effective("v2", v2On: false), "rain_emotes", "abc", _ => null, () => "rain_emotes_v1"));
@@ -90,7 +100,7 @@ public class RainV2GateTests
 
         var src = Src("Services", "PrizeCounter", "PrizeCounterHostService.cs");
         Assert.Contains("reply = HideRain(reply, rainOn);", src);
-        Assert.Contains("!Companion.RainV2Gate.On && IsRainId(_tab) ? null : _tab", src);
+        Assert.Contains("!Companion.RainV2Gate.RainDoorsOn && IsRainId(_tab) ? null : _tab", src);
     }
 
     [Fact]
@@ -127,7 +137,7 @@ public class RainV2GateTests
         Assert.DoesNotContain(PrizeCounterHostService.FamilyRain, PrizeCounterHostService.WearsFor("glassroad", rainOn: false));
         Assert.Contains(PrizeCounterHostService.FamilyRain, PrizeCounterHostService.WearsFor("wallet", rainOn: true));
 
-        if (!RainV2Gate.On)
+        if (!RainV2Gate.RainDoorsOn)
         {
             var opened = PrizeCounterHostService.OpenWardrobe;
             bool called = false;
@@ -147,23 +157,23 @@ public class RainV2GateTests
         // The backstop: Open() returns before the asset install card or the window.
         var host = Src("Services", "Companion", "RainWardrobeHostService.cs");
         int open = host.IndexOf("public static void Open()", StringComparison.Ordinal);
-        int gate = host.IndexOf("if (!RainV2Gate.On)", open, StringComparison.Ordinal);
+        int gate = host.IndexOf("if (!RainV2Gate.RainDoorsOn)", open, StringComparison.Ordinal);
         int install = host.IndexOf("RainAssetInstallWindow.ShowFor", open, StringComparison.Ordinal);
         Assert.True(open > 0 && gate > open && install > gate, "the gate comes first in Open()");
 
-        Assert.Contains("_circeEmoteMode && Services.Companion.RainV2Gate.On", Src("AvatarTube", "AvatarTubeWindow.CirceEmotes.cs"));
-        Assert.Contains("IsRainWardrobeAvailable = Services.Companion.RainV2Gate.On &&",
+        Assert.Contains("_circeEmoteMode && Services.Companion.RainV2Gate.RainDoorsOn", Src("AvatarTube", "AvatarTubeWindow.CirceEmotes.cs"));
+        Assert.Contains("IsRainWardrobeAvailable = Services.Companion.RainV2Gate.RainDoorsOn &&",
             Src("Views", "Controls", "Companion", "Runtime", "CompanionHeroRuntimeVm.cs"));
-        Assert.Contains("if (!Services.Companion.RainV2Gate.On) HelpRainRow.Visibility = Visibility.Collapsed;",
+        Assert.Contains("if (!Services.Companion.RainV2Gate.RainDoorsOn) HelpRainRow.Visibility = Visibility.Collapsed;",
             Src("MainWindow", "MainWindow.Presets.cs"));
-        Assert.Contains("if (RainV2Gate.On && RebakeOwed(", Src("Services", "Companion", "RainLookSync.cs"));
+        Assert.Contains("if (RainV2Gate.RainDoorsOn && RebakeOwed(", Src("Services", "Companion", "RainLookSync.cs"));
     }
 
     [Fact]
     public void GateOff_TheSignedOutWindowHasNoRainArt()
     {
         // The counter hides the Rain bay and the portrait unless the host says otherwise.
-        Assert.Contains("rainV2 = Companion.RainV2Gate.On,", Src("Services", "PrizeCounter", "PrizeCounterHostService.cs"));
+        Assert.Contains("rainV2 = Companion.RainV2Gate.RainDoorsOn,", Src("Services", "PrizeCounter", "PrizeCounterHostService.cs"));
         Assert.Contains("windowShelves(scene.items, { rain: init.rainV2 === true })", File.ReadAllText(Path.Combine(RepoRoot(), "Assets", "web", "prizecounter", "main.js")));
     }
 
@@ -173,6 +183,6 @@ public class RainV2GateTests
         Assert.DoesNotContain(EmiBookDeckShop.Shipping(false), c => c.Id == "rain");
         Assert.Contains(EmiBookDeckShop.Shipping(false), c => c.Id == "prize-counter");
         Assert.Contains(EmiBookDeckShop.Shipping(true), c => c.Id == "rain");
-        Assert.Equal(RainV2Gate.On, EmiBookCards.All.Any(c => c.Id == "rain"));
+        Assert.Equal(RainV2Gate.RainDoorsOn, EmiBookCards.All.Any(c => c.Id == "rain"));
     }
 }

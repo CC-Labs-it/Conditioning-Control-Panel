@@ -8,14 +8,18 @@ namespace CCP.Core.Tests;
 
 public sealed class RainReleaseGateTests
 {
+    /// <summary>1210 (owner 2026-12-10, "Into 1210 for everyone"): the gate is on, a saved "v2" plays the 3D companion
+    /// that holds the V2 slot, and Rain's own doors (her book page among them) stay shut while the slot is not hers.</summary>
     [Fact]
-    public void ShippingGateKeepsSavedV2ButPlaysV1AndOmitsBookPage()
+    public void ShippingGateIsOnForTheNewAvatarAndRainsOwnDoorsStayShut()
     {
-        Assert.False(RainV2Gate.On);
+        Assert.True(RainV2Gate.On);
+        Assert.False(RainV2Gate.RainHoldsV2);
+        Assert.False(RainV2Gate.RainDoorsOn);
         var settings = new AppSettings { AvatarGeneration = "v2" };
-        Assert.Equal("v1", AvatarGenerationRule.Effective(settings.AvatarGeneration));
+        Assert.Equal("v2", AvatarGenerationRule.Effective(settings.AvatarGeneration));
         Assert.Equal("v2", settings.AvatarGeneration);
-        Assert.False(AvatarGenerationRule.PillVisible(RainV2Gate.On, true, false, false));
+        Assert.True(AvatarGenerationRule.PillVisible(RainV2Gate.On, true, false, false));
         Assert.DoesNotContain(EmiBookCards.All, c => c.Id == "rain");
     }
 
