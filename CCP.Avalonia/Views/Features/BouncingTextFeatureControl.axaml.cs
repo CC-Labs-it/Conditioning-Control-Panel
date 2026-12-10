@@ -40,6 +40,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             InitializeComponent(); // generated: loads the XAML and fills the x:Name fields
             SuperBoxMain.Body = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Scrawl();   // the gold box's own rows (WPF SuperRows)
 
+            // WPF FontPickerHelper.cs:246-249 + 283-287 (ApplySelectedFamily): the CLOSED picker shows the chosen
+            // name in its own face. Scoped to the text so sibling icons keep their inherited font (as Subliminal).
+            CmbFont.SelectionBoxItemTemplate = new global::Avalonia.Controls.Templates.FuncDataTemplate<string>((name, _) => new TextBlock
+            {
+                Text = name,
+                FontFamily = CmbFont.Items.OfType<ComboBoxItem>().FirstOrDefault(item => Equals(item.Tag, name))?.FontFamily ?? FontFamily.Default,
+            });
+
             ChkEnable.IsCheckedChanged += ChkEnable_Changed;
             SliderSpeed.ValueChanged += SliderSpeed_Changed;
             SliderSize.ValueChanged += SliderSize_Changed;

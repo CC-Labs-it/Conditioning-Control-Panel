@@ -72,6 +72,10 @@ public static class SuperPageRows
     public static SuperOptionRows Whirlpool()
     {
         var r = new SuperOptionRows(SuperEffect.Vortex, "PoolRows");
+        // WPF SpiralFeatureControl.Pool.cs PoolSpiralRow_Loaded/OnPoolLoomChanged: a spiral the Loom saves or
+        // deletes re-reads the "Spiral" list while the page is up.
+        r.RefreshOn(h => ConditioningControlPanel.Services.Chaos.DtrhLoomStore.Changed += h,
+                    h => ConditioningControlPanel.Services.Chaos.DtrhLoomStore.Changed -= h);
         r.Slider("super_pool_size", WhirlpoolOptions.SizeMin, WhirlpoolOptions.SizeMax, 5,
             s => s.WhirlpoolSize, (s, v) => s.WhirlpoolSize = WhirlpoolOptions.ClampSize(Snap5(v)), s => Pct(s.WhirlpoolSize), smooth: true);
         r.Slider("super_pool_smallest", WhirlpoolOptions.SmallestMin, WhirlpoolOptions.SmallestMax, 5,

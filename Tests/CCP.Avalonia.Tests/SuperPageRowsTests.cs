@@ -182,6 +182,34 @@ public sealed class SuperPageRowsTests
         finally { w.Close(); }
     });
 
+    // z5 NOT READ SuperPageRows: WPF SpiralFeatureControl.Pool.cs reloads the "Spiral" list on DtrhLoomStore.Changed
+    // (PoolSpiralRow_Loaded / OnPoolLoomChanged), so a spiral the Loom saves while the page is up is offered at once,
+    // and one deleted leaves it.
+    [Fact]
+    public void WhirlpoolSpiralListFollowsTheLoomStore() => WithRows(true, service =>
+    {
+        var rows = SuperPageRows.Whirlpool();
+        var w = Show(rows);
+        var slug = "z5-pool-" + Guid.NewGuid().ToString("N")[..8];
+        try
+        {
+            var fold = rows.Children.OfType<MoreFold>().Single();
+            var combo = fold.Children.OfType<Grid>().First(g => (string?)g.Tag == "super_pool_spiral")
+                .Children.OfType<ComboBox>().Single();
+            bool Listed() => combo.Items.OfType<ComboBoxItem>().Any(i => (string?)i.Tag == slug);
+            Assert.False(Listed());
+            Assert.True(ConditioningControlPanel.Services.Chaos.DtrhLoomStore.Save(slug,
+                "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+                Newtonsoft.Json.Linq.JObject.Parse("{\"arms\":3}"), true).Ok);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(Listed());
+            ConditioningControlPanel.Services.Chaos.DtrhLoomStore.Delete(slug);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(Listed());
+        }
+        finally { w.Close(); ConditioningControlPanel.Services.Chaos.DtrhLoomStore.Delete(slug); }
+    });
+
     [Fact]
     public void FreeAccountSeesHostedRowsLockedAndUnhostedRowsFolded() => WithRows(false, _ =>
     {

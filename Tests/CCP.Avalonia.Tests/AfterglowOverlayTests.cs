@@ -152,6 +152,47 @@ public partial class AfterglowOverlayTests
         finally { (SubliminalWhisperShow.Draw, SubliminalWhisperShow.DrawRested) = (draw, rested); }
     });
 
+    // WPF KeywordTriggerService.cs:1838 calls FlashSubliminal() (restCard false): a keyword's subliminal
+    // flash draws its card even while Afterglow runs alone; only Core's ambient tick rests the card.
+    [Fact]
+    public Task AKeywordSubliminalFlashNeverRestsItsCard() => With(premium: true, s =>
+    {
+        var (draw, rested, show) = (SubliminalWhisperShow.Draw, SubliminalWhisperShow.DrawRested, CoreSubliminal.ShowProvider);
+        var saved = (s.SubliminalPool, CoreSession.IsEngineRunningProvider, CoreSession.IsSessionRunningProvider);
+        var log = new List<string>();
+        var engine = new ConditioningControlPanel.Avalonia.Platform.KeywordAudioRuntime();
+        try
+        {
+            Assert.True(AfterglowLineOverlay.RestsCard());
+            SubliminalWhisperShow.Draw = t => log.Add("card " + t);
+            SubliminalWhisperShow.DrawRested = t => log.Add("rested " + t);
+            CoreSubliminal.ShowProvider = SubliminalWhisperShow.Phrase;
+            s.SubliminalPool = new Dictionary<string, bool> { ["no clip for this one"] = true };
+            s.KeywordTriggers = new List<ConditioningControlPanel.Models.KeywordTrigger> { new() { Keyword = "sit", CooldownSeconds = 0,
+                VisualEffect = ConditioningControlPanel.Models.KeywordVisualEffect.SubliminalFlash, HapticEnabled = false, XPAward = 0 } };
+            s.KeywordTriggersEnabled = true; s.KeywordTriggerIgnoreOwnFocus = false;
+            s.KeywordTriggerAppScope = ConditioningControlPanel.Models.AwarenessAppScope.Everywhere;
+            s.KeywordGlobalCooldownSeconds = 0; s.KeywordPerKeywordCooldownSeconds = 0;
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            CoreSession.IsEngineRunningProvider = () => true;
+            CoreSession.IsSessionRunningProvider = () => false;
+            engine.Start();
+            foreach (var ch in "sit") engine.Character(ch);
+            Assert.True(engine.LastDispatch.Wait(TimeSpan.FromSeconds(5)));
+            Assert.Equal(new[] { "card no clip for this one" }, log);
+
+            log.Clear();
+            SubliminalWhisperShow.Phrase("no clip for this one");   // the ambient tick still rests it
+            Assert.Equal(new[] { "rested no clip for this one" }, log);
+        }
+        finally
+        {
+            engine.Stop();
+            (SubliminalWhisperShow.Draw, SubliminalWhisperShow.DrawRested, CoreSubliminal.ShowProvider) = (draw, rested, show);
+            (s.SubliminalPool, CoreSession.IsEngineRunningProvider, CoreSession.IsSessionRunningProvider) = saved;
+        }
+    });
+
     [Fact]
     public Task AFinishedLineReachesTheFogAndClearsWithIt() => With(premium: true, s =>
     {
