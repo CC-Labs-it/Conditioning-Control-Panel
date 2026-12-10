@@ -366,9 +366,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             LastDecode = DecodeThenShow(index, seq, path, bounds, p.Opacity, sessionDiag);
         }
 
+        /// <summary>WPF CornerGifMedia.MaxDecodeDimension / MaxDecodeFrames and AnimatedWebp's 24 MB frame budget.</summary>
+        internal const int MaxDecodeDimension = 512, MaxDecodeFrames = 48;
+        private const long DecodeBudgetBytes = 24L * 1024 * 1024;
+
+        /// <summary>WPF CornerGifMedia.Attach (:162-168): the long edge the frames decode to is the overlay's own
+        /// physical size, never under 64 nor over 512 px.</summary>
+        internal static int DecodeLongSide(PixelRect bounds) => Math.Clamp(Math.Max(bounds.Width, bounds.Height), 64, MaxDecodeDimension);
+
+        /// <summary>WPF CornerGifMedia.Attach -> AnimatedWebp.DecodeFrames (AnimatedWebp.cs:167-245), for the standalone
+        /// slots and the session's overlay alike: at most 48 frames inside 24 MB, strided over the whole loop, played at
+        /// the kept frames' average delay times the stride (a GIF with no usable delay, under 20 ms, plays at 100 ms a
+        /// frame; the result is held to 20..2000 ms). No more than the first 600 source frames are decoded (WPF
+        /// DECODE_CEILING).</summary>
+        internal static (List<Bitmap> Frames, TimeSpan Delay) DecodeCorner(string path, PixelRect bounds) =>
+            SpiralOverlay.Decode(path, DecodeLongSide(bounds), maxFrames: MaxDecodeFrames, maxMemoryBytes: DecodeBudgetBytes,
+                maxDecodedFrames: FlashFrames.DecodeCeiling, averageFrameDelay: true);
+
         private static async Task DecodeThenShow(int index, int seq, string path, PixelRect bounds, double opacity, string? sessionDiag = null)
         {
-            var (frames, delay) = await Task.Run(() => SpiralOverlay.Decode(path, Math.Max(bounds.Width, bounds.Height)));
+            var (frames, delay) = await Task.Run(() => DecodeCorner(path, bounds));
             if (Seq.GetValueOrDefault(index) != seq || frames.Count == 0)
             {
                 if (frames.Count == 0) Log.Warning("CornerGif: no frames decoded from {Path}", CornerGifPlanner.LogWhere(path));
