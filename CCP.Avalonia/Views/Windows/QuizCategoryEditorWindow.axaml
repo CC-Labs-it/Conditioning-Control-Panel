@@ -139,13 +139,13 @@
                                            VerticalAlignment="Center"/>
                             </DockPanel>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
-                                <Button x:Name="BtnPolicyReadFull"
+                                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnPolicyReadFull"
                                         Background="Transparent" Foreground="#E5C76B"
                                         BorderThickness="0" FontSize="11" Cursor="Hand"
                                         Padding="8,4" Margin="0,0,8,0">
                                     <TextBlock Text="{loc:Str prompt_editor_policy_read}"/>
                                 </Button>
-                                <Button x:Name="BtnPolicyGotIt"
+                                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnPolicyGotIt"
                                         Background="#A98E3A" Foreground="White"
                                         BorderThickness="0" FontSize="11" Cursor="Hand"
                                         Padding="12,4">
@@ -162,7 +162,7 @@
                             <TextBlock Text="&#9888;" FontSize="13" Foreground="#E5C76B"
                                        VerticalAlignment="Center" Margin="0,0,8,0"
                                        DockPanel.Dock="Left"/>
-                            <Button x:Name="BtnPolicyReadSlim"
+                            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnPolicyReadSlim"
                                     Background="Transparent" Foreground="#E5C76B"
                                     BorderThickness="0" FontSize="11" Cursor="Hand"
                                     Padding="4,0" VerticalAlignment="Center"

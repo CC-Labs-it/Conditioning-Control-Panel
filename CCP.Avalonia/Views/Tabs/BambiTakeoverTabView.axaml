@@ -822,7 +822,7 @@
                                     <TextBlock x:Name="TxtTakeoverUnlocked" IsVisible="False"/>
                                     <CheckBox x:Name="ChkAutonomySpiral" IsVisible="False"/>
                                     <CheckBox x:Name="ChkAutonomyBubbleCount" IsVisible="False"/>
-                                    <Button x:Name="BtnForceStartAutonomy" IsVisible="False"/>
+                                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnForceStartAutonomy" IsVisible="False"/>
                                     <CheckBox x:Name="ChkAutonomyEnabled" IsVisible="False"/>
                                 </StackPanel>
                             </StackPanel>
@@ -907,7 +907,7 @@
                                FontWeight="Bold" Foreground="{StaticResource TextLightBrush}" HorizontalAlignment="Center"/>
                     <TextBlock Text="{loc:Str gate_premium_subtitle}" FontSize="14"
                                Foreground="{StaticResource TextSecondaryBrush}" HorizontalAlignment="Center" Margin="0,4,0,12"/>
-                    <Button x:Name="BtnGateUnlock" Padding="20,8" Background="{DynamicResource FxGlowBrush}"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnGateUnlock" Padding="20,8" Background="{DynamicResource FxGlowBrush}"
                             Foreground="White" FontWeight="Bold" Cursor="Hand" BorderThickness="0">
                         <fx:IconLabel Key="gate_unlock_with_patreon"/>
                     </Button>

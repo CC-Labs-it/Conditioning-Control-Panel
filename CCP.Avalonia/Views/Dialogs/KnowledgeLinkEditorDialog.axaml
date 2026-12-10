@@ -52,12 +52,12 @@
 
         <!-- Buttons -->
         <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button x:Name="BtnCancel" Width="80" Margin="0,0,10,0"
+            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnCancel" Width="80" Margin="0,0,10,0"
                     Background="{DynamicResource PanelAccentBrush}" Foreground="White" BorderThickness="0"
                     Padding="8" Cursor="Hand">
                 <TextBlock Text="{Binding LocCancel}"/>
             </Button>
-            <Button x:Name="BtnAdd" Width="80"
+            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnAdd" Width="80"
                     Background="{DynamicResource PinkBrush}" Foreground="White" BorderThickness="0"
                     Padding="8" Cursor="Hand">
                 <TextBlock Text="{Binding LocAdd}"/>

@@ -41,8 +41,10 @@ namespace ConditioningControlPanel.Avalonia
                 => Messages.Add($"{source?.GetType().Name}: {messageTemplate}");
             public void Log(LogEventLevel level, string area, object? source, string messageTemplate, params object?[] propertyValues)
             {
-                try { Messages.Add($"{source?.GetType().Name}: {string.Format(messageTemplate.Replace("{Property}", "{0}").Replace("{Path}", "{1}").Replace("{Error}", "{2}"), propertyValues)}"); }
-                catch { Messages.Add($"{source?.GetType().Name}: {messageTemplate}"); }
+                // Avalonia's binding templates name other holes too ({Expression}, {Value}), which a
+                // positional Format cannot fill: list every value after the template instead.
+                var named = source is global::Avalonia.StyledElement { Name: { Length: > 0 } n } ? "#" + n : "";
+                Messages.Add($"{source?.GetType().Name}{named}: {messageTemplate} | {string.Join(" | ", propertyValues ?? Array.Empty<object?>())}");
             }
         }
 
@@ -62,6 +64,10 @@ namespace ConditioningControlPanel.Avalonia
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
             Logger.Sink = _bindingErrors;
+            // App startup seeds the webcam engine (App.axaml.cs:1709) and a render skips startup;
+            // without it every Devices webcam control drew disabled, which WPF never does
+            // (DevicesSettingsSection.xaml sets no IsEnabled and WPF always has its tracker).
+            ConditioningControlPanel.CoreWebcam.IsAvailableProvider ??= () => true;
             _setUp = true;
         }
 

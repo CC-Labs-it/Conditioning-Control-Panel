@@ -99,7 +99,7 @@
                         </TextBlock>
 
                         <!-- "back to me" chip: only up while a searched profile is on screen -->
-                        <Button x:Name="BtnProfileBackToMe" Grid.Column="1"
+                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnProfileBackToMe" Grid.Column="1"
                                 IsVisible="False" Margin="14,2,0,0" Padding="12,4"
                                 Background="#33B478FF" Foreground="#E7DEFF" BorderThickness="0"
                                 FontSize="11" FontWeight="SemiBold" Cursor="Hand"
@@ -127,7 +127,7 @@
                             <TextBlock Grid.Column="0" VerticalAlignment="Center" TextWrapping="Wrap"
                                        Text="{loc:Str profile_link_discord_notice}"
                                        Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"/>
-                            <Button Grid.Column="1" x:Name="BtnProfileLinkNotice"
+                            <Button Theme="{StaticResource Aero2Button}" Grid.Column="1" x:Name="BtnProfileLinkNotice"
                                     Background="#5865F2"
                                     Foreground="White" BorderThickness="0" Padding="15,8" Margin="12,0,0,0"
                                     FontWeight="Bold" FontSize="11" Cursor="Hand"
@@ -402,7 +402,7 @@
                                                        FontFamily="Fredoka, Segoe UI" FontWeight="SemiBold"
                                                        Foreground="White" FontSize="23" TextTrimming="CharacterEllipsis"
                                                        VerticalAlignment="Center"/>
-                                            <Button x:Name="BtnChangeDisplayName" IsVisible="False"
+                                            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnChangeDisplayName" IsVisible="False"
                                                     Width="24" Height="24" Margin="8,2,0,0" Padding="0"
                                                     Background="Transparent" BorderThickness="0"
                                                     Cursor="Hand" VerticalAlignment="Center"
@@ -412,7 +412,7 @@
                                                 <fx:IconGlyph Kind="Edit" Foreground="#B9B0D6" Size="14"
                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                             </Button>
-                                            <Button x:Name="BtnDeleteProfile" IsVisible="False"
+                                            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnDeleteProfile" IsVisible="False"
                                                     Width="24" Height="24" Margin="2,2,0,0" Padding="0"
                                                     Background="Transparent" BorderThickness="0"
                                                     Cursor="Hand" VerticalAlignment="Center"
@@ -606,20 +606,20 @@
                                                  stranger's profile (bug #1113). -->
                                             <!-- Own card, signed in, no Discord linked: the short way to a real picture
                                                  (WPF DiscordTabView.xaml:706-712). Blurple is Discord's. -->
-                                            <Button x:Name="BtnProfileLinkDiscord" IsVisible="False"
+                                            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnProfileLinkDiscord" IsVisible="False"
                                                     Background="#5865F2" Foreground="White" BorderThickness="0"
                                                     Padding="14,6" Margin="0,0,8,0" Cursor="Hand"
                                                     Click="BtnDiscordTabLogin_Click">
                                                 <TextBlock Text="{loc:Str btn_link_discord_2}" FontSize="11" FontWeight="SemiBold"/>
                                             </Button>
-                                            <Button x:Name="BtnProfileCustomize"
+                                            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnProfileCustomize"
                                                     Background="#33B478FF" Foreground="#E7DEFF" BorderThickness="0"
                                                     Padding="14,6" Margin="0,0,8,0" FontSize="11" FontWeight="SemiBold"
                                                     Cursor="Hand" ToolTip.Tip="{loc:Str profile_btn_customize_tip}"
                                                     Click="BtnProfileCustomize_Click">
                                                 <TextBlock Text="{loc:Str profile_btn_customize}" FontSize="11" FontWeight="SemiBold"/>
                                             </Button>
-                                            <Button x:Name="BtnProfilePrivacy"
+                                            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnProfilePrivacy"
                                                     Background="#FF69B4" Foreground="#1A1A2E" BorderThickness="0"
                                                     Padding="14,6" FontSize="11" FontWeight="Bold" Cursor="Hand"
                                                     ToolTip.Tip="{loc:Str profile_btn_privacy_tip}"
@@ -954,7 +954,7 @@
                                                  Foreground="White" Padding="2,0,0,0" MinHeight="0"
                                                  Watermark="{loc:Str label_search_by_display_name}"
                                                  FontSize="12" VerticalAlignment="Center" KeyDown="TxtProfileSearch_KeyDown"/>
-                                        <Button Grid.Column="1" Background="Transparent" BorderThickness="0"
+                                        <Button Theme="{StaticResource Aero2Button}" Grid.Column="1" Background="Transparent" BorderThickness="0"
                                                 Foreground="#FF69B4" FontSize="14" Cursor="Hand" Click="BtnProfileSearch_Click"
                                                 ToolTip.Tip="{loc:Str tooltip_search_profile}"
                                                 AutomationProperties.Name="{loc:Str tooltip_search_profile}">
@@ -964,12 +964,12 @@
                                 </Border>
 
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
-                                    <Button Background="#33FF69B4" Foreground="#FFD7EB"
+                                    <Button Theme="{StaticResource Aero2Button}" Background="#33FF69B4" Foreground="#FFD7EB"
                                             BorderThickness="0" Padding="10,4" Margin="0,0,6,0" FontSize="11"
                                             FontWeight="SemiBold" Cursor="Hand" Click="BtnViewMyProfile_Click">
                                         <TextBlock Text="{loc:Str btn_my_profile}" FontSize="11" FontWeight="SemiBold"/>
                                     </Button>
-                                    <Button Background="#26FFFFFF" Foreground="#B8B1CC"
+                                    <Button Theme="{StaticResource Aero2Button}" Background="#26FFFFFF" Foreground="#B8B1CC"
                                             BorderThickness="0" Padding="10,4" FontSize="11" Cursor="Hand"
                                             Click="BtnClearProfile_Click">
                                         <TextBlock Text="{loc:Str btn_clear}" FontSize="11"/>
@@ -996,7 +996,7 @@
                                     <TextBlock Grid.Column="0" x:Name="TxtProfileSharingSummary"
                                                Foreground="{DynamicResource TextMutedBrush}" FontSize="11" VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis"/>
-                                    <Button Grid.Column="1" x:Name="BtnProfilePrivacyGear"
+                                    <Button Theme="{StaticResource Aero2Button}" Grid.Column="1" x:Name="BtnProfilePrivacyGear"
                                             Background="Transparent" BorderThickness="0" Cursor="Hand"
                                             Padding="6,2" ToolTip.Tip="{loc:Str profile_btn_privacy_tip}"
                                             Click="BtnProfilePrivacy_Click"

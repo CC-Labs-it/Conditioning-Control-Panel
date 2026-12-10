@@ -145,19 +145,19 @@
                     <TextBlock Text="{loc:Str dialog_mod_creator}" Foreground="{DynamicResource PinkBrush}" FontSize="18" FontWeight="Bold"
                                VerticalAlignment="Center"/>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <Button x:Name="BtnHelp"
+                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnHelp"
                                 Background="Transparent" Foreground="{DynamicResource PinkBrush}" FontSize="16" FontWeight="Bold"
                                 BorderThickness="0" Cursor="Hand" Padding="8,2" Width="30" Height="30"
                                 ToolTip.Tip="{loc:Str tooltip_mod_creator_tutorial}"
                                 AutomationProperties.Name="{loc:Str tooltip_mod_creator_tutorial}">
                             <TextBlock Text="?"/>
                         </Button>
-                        <Button x:Name="BtnMinimize"
+                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnMinimize"
                                 Background="Transparent" Foreground="{DynamicResource TextMutedBrush}" FontSize="14"
                                 BorderThickness="0" Cursor="Hand" Padding="8,2" Width="30" Height="30">
                             <TextBlock Text="{loc:Str btn_text}"/>
                         </Button>
-                        <Button x:Name="BtnClose"
+                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnClose"
                                 Background="Transparent" Foreground="{DynamicResource TextMutedBrush}" FontSize="16" FontWeight="Bold"
                                 BorderThickness="0" Cursor="Hand" Padding="8,2" Width="30" Height="30">
                             <TextBlock Text="X"/>

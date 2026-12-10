@@ -66,7 +66,7 @@
                                Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
                                Margin="0,2,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
-                <Button x:Name="BtnDiscordTabLogin" Grid.Column="1"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnDiscordTabLogin" Grid.Column="1"
                         Background="#5865F2" Foreground="White"
                         BorderThickness="0" Padding="15,8" Margin="10,0,0,0" FontWeight="Bold"
                         FontSize="11" Cursor="Hand">

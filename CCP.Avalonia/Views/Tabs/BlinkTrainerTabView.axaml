@@ -310,7 +310,7 @@
                                  StrokeDashArray="4,3"
                                  RadiusX="8" RadiusY="8"
                                  IsHitTestVisible="False"/>
-                      <Button x:Name="BtnBlinkTrainerAddFolderCard"
+                      <Button Theme="{StaticResource Aero2Button}" x:Name="BtnBlinkTrainerAddFolderCard"
                               HorizontalAlignment="Stretch"
                               HorizontalContentAlignment="Center"
                               Padding="12,8"
@@ -546,7 +546,7 @@
                                   Click="BtnBlinkTrainerManageConsent_Click">
                             <TextBlock Text="{loc:Str blink_trainer_consent_manage}" FontSize="11"/>
                           </Button>
-                          <Button x:Name="BtnBlinkTrainerRevokeConsent"
+                          <Button Theme="{StaticResource Aero2Button}" x:Name="BtnBlinkTrainerRevokeConsent"
                                   Margin="8,0,0,0"
                                   Padding="10,4"
                                   IsVisible="False"

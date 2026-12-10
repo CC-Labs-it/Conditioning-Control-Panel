@@ -307,7 +307,7 @@
                                  means no speech head is attached, and this item stays. -->
                             <ComboBoxItem Content="{loc:Str set2_mic_system_default}"/>
                         </ComboBox>
-                        <Button Grid.Column="2" x:Name="BtnMicRefresh"
+                        <Button Theme="{StaticResource Aero2Button}" Grid.Column="2" x:Name="BtnMicRefresh"
                                 Padding="10,3" Background="#33FF69B4" Foreground="White" FontSize="12"
                                 BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1" Cursor="Hand"
                                 VerticalAlignment="Center"

@@ -2508,7 +2508,7 @@
                                  FontSize="16" Padding="12,10"
                                  Margin="0,0,8,0"
                                  KeyDown="TxtEmoteCustomBig_KeyDown"/>
-                        <Button Grid.Column="1" x:Name="BtnEmoteCustomSendBig"
+                        <Button Theme="{StaticResource Aero2Button}" Grid.Column="1" x:Name="BtnEmoteCustomSendBig"
                                 Content="{loc:Str btn_emote_send}"
                                 Click="BtnEmoteCustomSendBig_Click"
                                 Background="{DynamicResource PinkBrush}" Foreground="White"
@@ -2579,7 +2579,7 @@
                                         HorizontalAlignment="Stretch" Padding="18,9" Margin="0,8,0,0"/>
                                 <TextBlock Text="{loc:Str label_how_to_use_the_app}" Foreground="{DynamicResource PinkBrush}" FontSize="18" FontWeight="Bold"
                                            HorizontalAlignment="Center"/>
-                                <Button Content="✕" Click="MainTutorial_Close" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                <Button Theme="{StaticResource Aero2Button}" Content="✕" Click="MainTutorial_Close" HorizontalAlignment="Right" VerticalAlignment="Top"
                                         Background="Transparent" Foreground="#888" FontSize="14" BorderThickness="0" Cursor="Hand"
                                         Margin="0,-5,-5,0"/>
                             </Grid>
