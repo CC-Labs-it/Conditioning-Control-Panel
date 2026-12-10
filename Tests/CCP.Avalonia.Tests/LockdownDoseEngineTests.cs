@@ -256,7 +256,7 @@ public class LockdownDoseEngineTests
     });
 
     [Theory]
-    [InlineData("en", "Nothing running? Lockdown starts the engine and picks features for you. Turn them all off and it picks again, one more each time.")]
+    [InlineData("en", "Nothing running? Lockdown starts the engine and picks features for you\n  (and switches them back on if you turn them all off - one more each time)")]
     [InlineData("de", "Nichts läuft? Lockdown startet die Engine und wählt Features für dich. Schaltest du alle aus, wählt er neu, jedes Mal eins mehr.")]
     [InlineData("es", "¿Nada en marcha? El bloqueo enciende el motor y elige funciones por ti. Si las apagas todas, vuelve a elegir, una más cada vez.")]
     [InlineData("fr", "Rien ne tourne ? Le verrouillage lance le moteur et choisit des fonctions pour toi. Si tu les coupes toutes, il choisit à nouveau, une de plus à chaque fois.")]
@@ -276,9 +276,9 @@ public class LockdownDoseEngineTests
             {
                 loc.SetLanguage(language);
                 var s = new ConditioningControlPanel.Models.AppSettings { LockdownDoseKeeperEnabled = true };
-                Assert.Contains("- " + text + "\n", LockdownTabView.LockdownWarning(20, s, false));
+                Assert.Contains("\n- " + text, LockdownTabView.LockdownWarning(20, s, false));
                 s.LockdownDoseKeeperEnabled = false;
-                Assert.DoesNotContain("- " + text + "\n", LockdownTabView.LockdownWarning(20, s, false));
+                Assert.DoesNotContain("\n- " + text, LockdownTabView.LockdownWarning(20, s, false));
             }
             finally { loc.SetLanguage(previous); }
             return Task.CompletedTask;

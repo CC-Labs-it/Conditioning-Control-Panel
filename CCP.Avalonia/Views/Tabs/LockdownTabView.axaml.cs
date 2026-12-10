@@ -359,14 +359,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (cfg.LockdownDisablePanicKey) warn.Append("- Panic Key will be DISABLED\n");
             // WPF MainWindow.Lab.cs:80; Platform/Win32PanicKey enforces it on Windows only.
             if (windows && cfg.LockdownBlockSystemKeys) warn.Append("- Alt+F4, Alt+Tab, the Windows key and Ctrl+Esc will be BLOCKED\n");
-            if (cfg.LockdownDoseKeeperEnabled)
-                warn.Append("- ").Append(Loc.Get("lockdown_dose_engine_warning")).Append('\n');
             warn.Append("- You CANNOT close the application (minimizing still works)\n");
             warn.Append("- The only escape is waiting for the timer to expire\n");
             warn.Append(windows
                 ? "  (or Ctrl+Alt+Del → Task Manager as a safety valve)"   // WPF's line verbatim
                 : "  (or ending the app from a system monitor / terminal as a safety valve)");
             warn.Append("\n- ").Append(Loc.Get("lockdown_exit_gamble_warning"));
+            // WPF MainWindow.Lab.cs:88-90: the Dose Keeper line follows the gamble.
+            if (cfg.LockdownDoseKeeperEnabled)
+                warn.Append("\n- ").Append(Loc.Get("lockdown_dose_engine_warning"));
             AppendPossessionConsent(warn, cfg, Possession.PossessionAvaloniaHead.HasFullDokiEffects());
             return warn.ToString();
         }
