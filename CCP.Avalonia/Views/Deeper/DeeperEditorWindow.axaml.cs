@@ -3600,7 +3600,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 built.Closed += (_, _) =>
                 {
                     if (ReferenceEquals(BrowserPreview.Parent, built) || BrowserPreview.Parent == null)
-                    { try { RestoreBrowserPreview(built); } catch (Exception ex) { Log.Debug("DeeperEditor: preview re-parent on close failed: {Error}", ex.Message); } try { BrowserPreview.Focus(); } catch { } }
+                    { try { RestoreBrowserPreview(built); } catch (Exception ex) { Log.Debug("DeeperEditor: preview re-parent on close failed: {Error}", ex.Message); } try { BrowserPreview.FocusPage(); } catch { } }
                     if (ReferenceEquals(_previewFullscreenWindow, built)) { _previewFullscreenWindow = null; _isPreviewFullscreen = false; }
                 };
                 using (PreviewMoveOverride?.Invoke() ?? BrowserPreview.BeginReparenting())
@@ -3629,7 +3629,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 _isPreviewFullscreen = false; _ = BrowserPreview?.InvokeScriptAsync(ExitFullscreenJs);
                 RestoreBrowserPreview(host); _previewFullscreenWindow = null;
                 if (closeHost && host != null) try { host.Topmost = false; host.Close(); } catch (Exception ex) { Log.Debug("DeeperEditor: preview fullscreen close failed: {Error}", ex.Message); }
-                try { BrowserPreview?.Focus(); } catch { }
+                try { BrowserPreview?.FocusPage(); } catch { }   // WPF DeeperEditorWindow.xaml.cs:886 wakes the page after the re-parent
             }
             catch (Exception ex) { Log.Error(ex, "DeeperEditor: failed to exit preview fullscreen"); }
             finally { _fsTransitionInFlight = false; }

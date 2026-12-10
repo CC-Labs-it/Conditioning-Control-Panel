@@ -415,12 +415,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             catch (Exception ex) { Log.Debug("WebHost.OnWebMessage: {E}", ex.Message); }
         }
 
-        /// <summary>Return keyboard focus to the native page after a title-bar Escape.</summary>
+        /// <summary>Return keyboard focus to the native page (WPF ChaosWebViewHost.FocusWeb's <c>_web.Focus()</c>). This
+        /// UserControl is not focusable, so a plain <c>Focus()</c> on it reaches nothing: every hand-back comes here.</summary>
         public void FocusPage()
         {
+            PageFocusedForTests?.Invoke(this);
             if (_web != null) _web.Focus();
             else Focus();
         }
+
+        /// <summary>Test seam: observes each page-focus hand-back (headless has no native page to take it).</summary>
+        internal static Action<WebHost>? PageFocusedForTests;
 
         /// <summary>
         /// True when THIS instance built an adapter. <see cref="IsAvailable"/> is the process-wide

@@ -101,6 +101,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _tcWatch.Tick += (_, _) => CheckTcWatch(DateTime.UtcNow);
             _tcWatch.Start();
             WatchTcFeel(true);
+            // WPF TcHostService.cs:148 _host.FocusWeb() at launch: the page's keys work before the first click.
+            Dispatcher.UIThread.Post(() =>
+            {
+                try { if (_tcOpen && !_closing) ActivateAndFocusWeb(this, Web); }
+                catch (Exception ex) { Diag.Swallowed(ex); }
+            }, DispatcherPriority.Loaded);
             Log.Information("TcHost: launched ({Edition})", _tcEdition);
         }
 
@@ -142,7 +148,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     picturesOn: TcPicturesOnNow, sparkles: TcSparklesOn, toys: true, toysConnected: TcToysReady, offlineMode: s.OfflineMode)));
             }
             catch (Exception ex) { Log.Warning("Tc: init post failed: {E}", ex.Message); }
-            try { Web.Focus(); } catch (Exception ex) { Diag.Swallowed(ex); }
+            try { ActivateAndFocusWeb(this, Web); } catch (Exception ex) { Diag.Swallowed(ex); }   // WPF :233 FocusWeb after init
         }
 
         /// <summary>WPF OnPageMessage. Claims every frame: the shell's generic exit/close never applies to this page.</summary>

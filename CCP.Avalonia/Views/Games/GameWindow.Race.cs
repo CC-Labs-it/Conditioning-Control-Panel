@@ -124,7 +124,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                         else if (!on && WindowState == WindowState.FullScreen)
                             WindowState = _raceWindowedState;
                         Post(new { type = "fullscreen", on = WindowState == global::Avalonia.Controls.WindowState.FullScreen });
-                        Web.Focus();
+                        Web.FocusPage();   // WPF SetFullscreen re-activates the window, and its WebView2 keeps the keyboard
                     });
                     return true;
                 case "sfx":
@@ -156,7 +156,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     RaceOpenCloud((string?)o["url"], (bool?)o["front"] != true);
                     return true;
                 case "cloud-start":
-                    RaceQueue(() => { RaceGetCloud().RequestStart(); Web.FocusPage(); });
+                    RaceQueue(() => { RaceGetCloud().RequestStart(); ActivateAndFocusWeb(this, Web); });   // WPF CaucusHostService.cs:1176
                     return true;
                 case "exit":
                     RaceStopTrack();   // WPF CaucusHostService.cs:383

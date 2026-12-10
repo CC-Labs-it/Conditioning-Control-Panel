@@ -277,7 +277,8 @@ internal sealed partial class GameWindow
 
     private void FocusRoom()
     {
-        try { Activate(); Web.Focus(); } catch (Exception ex) { Log.Debug("BackRoom: focus after the counter: {E}", ex.Message); }
+        // WPF :499-501 _host.FocusWeb(): activate, then the keyboard to the page itself (FocusPage, never the UserControl).
+        try { ActivateAndFocusWeb(this, Web); } catch (Exception ex) { Log.Debug("BackRoom: focus after the counter: {E}", ex.Message); }
     }
 
     /// <summary>WPF OnWindowActivated (:641): the counter window and the room are siblings, so a click on the held room

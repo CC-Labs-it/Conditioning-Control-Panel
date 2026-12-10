@@ -96,7 +96,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (main == null || !main.IsVisible || main.WindowState == WindowState.Minimized) return;
             _duckedFrom = main.WindowState;   // a maximised panel comes back maximised
             main.WindowState = WindowState.Minimized;
-            Activate();   // keep the page focused from the first frame
+            FocusIntakePage();   // WPF :283 _host?.FocusWeb(): keep the page focused from the first frame
         }
 
         /// <summary>WPF RestoreMainWindow: only our own duck, and not if the user moved main since.</summary>

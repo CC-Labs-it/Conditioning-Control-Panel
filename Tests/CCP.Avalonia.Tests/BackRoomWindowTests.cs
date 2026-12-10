@@ -481,6 +481,29 @@ public sealed class BackRoomWindowTests
         }
         finally { GameWindow.RoomGrants = oldGrants; }
     });
+    // Audit e6-1, WPF BackRoomHostService.cs:499-501: back from the counter the room takes the keyboard (FocusWeb),
+    // now and once more after the close settles; the WebHost UserControl itself is not focusable.
+    [Fact]
+    public void CounterCloseHandsTheKeyboardBackToTheRoomPage() => Run(() =>
+    {
+        var oldGrants = GameWindow.RoomGrants;
+        var oldProbe = WebHost.PageFocusedForTests;
+        var focused = new List<WebHost>();
+        GameWindow.RoomGrants = () => Array.Empty<string>();
+        WebHost.PageFocusedForTests = focused.Add;
+        try
+        {
+            var room = GameWindow.Launch(GameWindow.BackRoomId)!;
+            room.HandleMessage("{type:'ready'}"); Dispatcher.UIThread.RunJobs();
+            room.HandleMessage("{type:'open-prize-counter',from:'backroom',tab:'backroom'}"); Dispatcher.UIThread.RunJobs();
+            var counter = CounterUnderTest.Now()!;
+            counter.Ready();
+            focused.Clear();
+            counter.HandleMessage("{\"type\":\"close\"}"); Dispatcher.UIThread.RunJobs();
+            Assert.True(focused.FindAll(h => ReferenceEquals(h, room.Web)).Count >= 2);
+        }
+        finally { GameWindow.RoomGrants = oldGrants; WebHost.PageFocusedForTests = oldProbe; }
+    });
     // WPF MainWindow.xaml.cs:1557,1577-1578: a ready foreground room keeps Escape as page pause.
     [Fact]
     public void ReadyForegroundRoomKeepsEscapeBeforeThePanicLadder() => Run(() =>

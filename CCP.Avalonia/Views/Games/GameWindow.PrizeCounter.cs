@@ -52,7 +52,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             Ready = () =>
             {
                 IsReady = true;
-                try { Web.Focus(); } catch (Exception ex) { Log.Debug("PrizeCounter: focus: {E}", ex.Message); }
+                try { Web.FocusPage(); } catch (Exception ex) { Log.Debug("PrizeCounter: focus: {E}", ex.Message); }
             },
         };
 
@@ -92,7 +92,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     (w.Counter.Tab, w.Counter.From) = (tab, string.IsNullOrWhiteSpace(from) ? w.Counter.From : from);   // WPF :320
                     w.ReloadCounter(w.Counter.Opener);
                 }
-                w.Activate(); return w;
+                ActivateAndFocusWeb(w, w.Web);   // WPF :350 _host?.FocusWeb()
+                return w;
             }
             CounterWornItem = null;   // WPF WornItem: cleared at every launch
             // The sheet slides down inside the door window; with no door on screen, or no room under its bar, the window opens.
@@ -107,6 +108,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 w.Load(Server()); w.CenterDefaultFrame(onMain: true); w.Show();
                 // WPF PrizeCounterHostService.cs:412 OwnedByMainWindow.
                 if (Windows.MainShellWindow.Current is { } shell) w.AttachEligibleGameOwner(shell);
+                // WPF :399 _host.FocusWeb() after Show: the shelf takes the keyboard before the first click.
+                var opened = w;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    try { if (!opened._closing) ActivateAndFocusWeb(opened, opened.Web); }
+                    catch (Exception ex) { Log.Debug("PrizeCounter: focus: {E}", ex.Message); }
+                }, DispatcherPriority.Loaded);
                 return w;
             }
             catch (Exception ex)
