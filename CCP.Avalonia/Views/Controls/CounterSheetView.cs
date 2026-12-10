@@ -257,6 +257,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             ShowEdge(false);
             PressChip(true);   // WPF :600
             Apply();
+            RaisePage();   // WPF :597
             if (!_openOnHandOver) AnimateTo(1);
             return _session;
         }
@@ -395,6 +396,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _pageShown = true;
             RefreshPage();
             Dispatcher.UIThread.Post(() => { if (!_waiting && PageOnScreen) HideCard(); }, DispatcherPriority.Background);
+        }
+
+        /// <summary>Raises the page's native view over every other native view in the door window (tests swap it; the default
+        /// is <see cref="ConditioningControlPanel.Avalonia.Platform.NativeViewCut.Raise"/>). A page with no native window has
+        /// nothing to raise.</summary>
+        internal static Action<CounterSheetView, Control> PageRaiser { get; set; } = (sheet, page) =>
+        {
+            if (page is WebHost web)
+                ConditioningControlPanel.Avalonia.Platform.NativeViewCut.Raise(web.NativeView?.TryGetPlatformHandle(), TopLevel.GetTopLevel(sheet)?.TryGetPlatformHandle());
+        };
+
+        /// <summary>WPF RaiseHwnd (CounterSheetView.cs:597, :733-741), on every open: the page goes above any other native view
+        /// in the window (the panel's browser, a video), so one made after the page warmed never draws over the sheet. A native
+        /// view made later sits above the earlier ones on both Windows and X11 (audit e7 item 3).</summary>
+        private void RaisePage()
+        {
+            if (_page is not { } page) return;
+            try { PageRaiser(this, page); }
+            catch (Exception ex) { Log.Debug("PrizeSheet: raise failed: {E}", ex.Message); }
         }
 
         // ============================== the closed page and the browser (WPF OnAmbientChanged :833-840) ==============================

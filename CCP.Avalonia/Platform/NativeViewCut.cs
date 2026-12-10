@@ -50,6 +50,69 @@ internal static class NativeViewCut
         return false;
     }
 
+    /// <summary>
+    /// Put a native view above every other native view in its window (WPF CounterSheetView RaiseHwnd, :733-741: the sheet's
+    /// page over the panel's browser or a video that was made after it). A native view's window sits inside holder windows the
+    /// platform adds; each one from the view up to, never including, <paramref name="top"/> (the window's own handle) goes to
+    /// the top of its siblings, so a later-made web view in the same window no longer draws over it. Windows: <c>SetWindowPos
+    /// HWND_TOP</c> with no move, size or activation, as WPF. Linux (X11, and Wayland through XWayland): <c>XRaiseWindow</c> on
+    /// each child window. Nothing is touched unless the chain reaches <paramref name="top"/>, so the app's own window is never
+    /// restacked against other apps. False when nothing was raised.
+    /// </summary>
+    internal static bool Raise(IPlatformHandle? view, IPlatformHandle? top)
+    {
+        if (view == null || top == null || view.Handle == IntPtr.Zero || top.Handle == IntPtr.Zero) return false;
+        try
+        {
+            if (OperatingSystem.IsWindows() && view.HandleDescriptor == "HWND")
+            {
+                if (ChainBelow(view.Handle, top.Handle, h => GetAncestor(h, GaParent)) is not { } chain) return false;
+                foreach (var h in chain) SetWindowPos(h, IntPtr.Zero /* HWND_TOP */, 0, 0, 0, 0, SwpNoSize | SwpNoMove | SwpNoActivate);
+                return chain.Count > 0;
+            }
+            if (OperatingSystem.IsLinux() && view.HandleDescriptor == "XID")
+            {
+                if (_noDisplay) return false;
+                if (_display == IntPtr.Zero && (_display = XOpenDisplay(IntPtr.Zero)) == IntPtr.Zero) { _noDisplay = true; return false; }
+                if (ChainBelow(view.Handle, top.Handle, X11Parent) is not { } chain) return false;
+                foreach (var w in chain) XRaiseWindow(_display, w);
+                XFlush(_display);
+                return chain.Count > 0;
+            }
+        }
+        catch (Exception ex) { Log.Debug("SheetRaise: failed: {E}", ex.Message); }
+        return false;
+    }
+
+    /// <summary>The windows from <paramref name="start"/> up to, not including, <paramref name="top"/>; null when the walk
+    /// never reaches <paramref name="top"/> (a view not in this window, or a parent the platform will not name).</summary>
+    internal static System.Collections.Generic.List<IntPtr>? ChainBelow(IntPtr start, IntPtr top, Func<IntPtr, IntPtr> parentOf, int max = 16)
+    {
+        var chain = new System.Collections.Generic.List<IntPtr>();
+        for (var h = start; h != IntPtr.Zero && chain.Count <= max; h = parentOf(h))
+        {
+            if (h == top) return chain;
+            chain.Add(h);
+        }
+        return null;
+    }
+
+    private const uint GaParent = 1, SwpNoSize = 0x0001, SwpNoMove = 0x0002, SwpNoActivate = 0x0010;
+    [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+    [DllImport("libX11.so.6")] private static extern int XRaiseWindow(IntPtr display, IntPtr window);
+    [DllImport("libX11.so.6")] private static extern int XQueryTree(IntPtr display, IntPtr window, out IntPtr root, out IntPtr parent, out IntPtr children, out uint count);
+    [DllImport("libX11.so.6")] private static extern int XFree(IntPtr data);
+
+    /// <summary>An X window's parent, or zero at the root (or when the server will not say).</summary>
+    private static IntPtr X11Parent(IntPtr window)
+    {
+        if (XQueryTree(_display, window, out var root, out var parent, out var children, out _) == 0) return IntPtr.Zero;
+        if (children != IntPtr.Zero) XFree(children);
+        return parent == root ? IntPtr.Zero : parent;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct XRectangle { public short X, Y; public ushort Width, Height; }
 
