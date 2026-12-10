@@ -318,8 +318,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _btnNext.Click += BtnNext_Click;
             _cmbWizardLanguage.SelectionChanged += CmbWizardLanguage_SelectionChanged;
             _chkAgeConfirm.IsCheckedChanged += (_, _) => ApplyStepChrome();
-            // WPF AgeConfirmLabel_Click: the sentence is the target too.
-            _txtAgeConfirm.PointerReleased += (_, _) => _chkAgeConfirm.IsChecked = _chkAgeConfirm.IsChecked != true;
+            // WPF AgeConfirmLabel_Click: the sentence is the target too, on the LEFT button only
+            // (FirstRunWizard.xaml:188 MouseLeftButtonUp), so a right or middle click never ticks the 18+ box.
+            _txtAgeConfirm.PointerReleased += AgeConfirmLabel_PointerReleased;
 
             // One handler on the list instead of one inside the DataTemplate: template content has
             // no name scope to FindControl through, and PointerReleased bubbles the same way WPF's
@@ -695,6 +696,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _txtNext.Text = isDefault
                 ? Str("fr8_welcome_enter", "Enter")
                 : StrF("fr8_modpick_enter_with", "Enter with {0}", card!.Name);
+        }
+
+        // ------------------------------------------------------------------ step 1: the gate
+
+        /// <summary>WPF AgeConfirmLabel_Click (FirstRunWizard.xaml.cs:802-806), raised by
+        /// MouseLeftButtonUp only: the sentence toggles the 18+ box on the left button and no other.</summary>
+        private void AgeConfirmLabel_PointerReleased(object? sender, PointerReleasedEventArgs e)
+        {
+            if (e.InitialPressMouseButton != MouseButton.Left) return;
+            _chkAgeConfirm.IsChecked = _chkAgeConfirm.IsChecked != true;
+            e.Handled = true;
         }
 
         // ------------------------------------------------------------------ step 1: language
