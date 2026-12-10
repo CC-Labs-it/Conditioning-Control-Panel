@@ -70,4 +70,16 @@ public sealed class AwarenessHeaderParityTests
             host?.Close(); Dispatcher.UIThread.RunJobs();
         }
     });
+
+    // Lane z14: the pulse chips and fire count read WPF MainWindow.Awareness.cs:185,335-345 in English.
+    [Fact]
+    public void PulseChipsAndCountReadWpfsEnglish()
+    {
+        LocalizationManager.Instance.SetLanguage("en");
+        Assert.Equal("3 fires today", Loc.GetF("awareness_pulse_count", 3));
+        Assert.Equal("Draws a glowing box around the matched word on screen (OCR matches only)", AwarenessTabView.ActionChip("Highlight")!.Value.Tip);
+        Assert.Equal("Makes the avatar comment on the matched word (AI + canned fallback)", AwarenessTabView.ActionChip("AvatarComment")!.Value.Tip);
+        Assert.Equal("Extends the current session by 5 minutes", AwarenessTabView.ActionChip("ExtendSession:5")!.Value.Tip);
+        Assert.Equal("Adds 10 minutes to the Chaster lock", AwarenessTabView.ActionChip("ChasterAddTime:10")!.Value.Tip);
+    }
 }
