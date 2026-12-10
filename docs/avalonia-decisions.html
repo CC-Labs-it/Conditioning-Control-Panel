@@ -2212,6 +2212,12 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Choice: the buttons, their order, the title, the text and the icon are WPF's; the default is No and Escape answers No (<code>MessageDialog.AskConsentAsync</code> / <code>BuildConsent</code>). It covers the remote-media consent asks (Assets picker, launcher media dialog, Glassroad and T&amp;C pictures, the welcome show), the Autonomy asks, the browser webcam tracking ask, the always-on microphone ask, eye tracking start, and every delete, remove, clear, uninstall and reset ask this lane touched. A window close or a lost owner was already No (<code>ShowDialogSafe</code>, a null result). Plain OK/Cancel boxes answer Escape with Cancel, as the native box does; WPF's Yes/No boxes have no Escape answer, and the consent ones here take No.</li>
 <li>Stricter (GUARD): Enter on these asks answers No here and Yes on WPF.</li>
 <li>Tests: <code>MessageDialogConsentTests</code>, <code>AssetsMediaPickerTests.TheRealConsentAskIsYesNoWithAQuestionMark</code>, <code>ModManagerUninstallConfirmTests</code>.</li>
+<h2 id="2026-12-10-ai-audio-acknowledges-the-start">2026-12-10: The AI's audio effect reports whether the clip really started (lane z14, audit d6 item 6)</h2>
+<ul>
+<li>Question: WPF <code>App.AiEffects.cs:79-80</code> answers the AI's audio command as soon as <code>AudioService.PlaySound</code> returns a duration above zero; this head's <code>CompanionEffects.PlayAudio</code> waits for the clip's start callback (up to 10 s) and answers false when it never starts. Does the wait hold up anything a player sees?</li>
+<li>Finding: no. <code>CompanionBrain.CommandExecutor</code> runs each command through <code>AiCommandService.ExecuteCommand</code>, which is <code>async void</code>, so the chat reply, the other effects of the same reply and the request line in Live actions all come at once on both heads; the only thing that waits is the follow-up line &quot;did not fire&quot;, which appears only when the clip never started (WPF would never write it there).</li>
+<li>Decision: keep the truthful answer. The clip starts at the same moment as on WPF, the reply is not delayed, and a clip that could not play is reported as such instead of as played. Same on Windows and Linux.</li>
+<li>Tests: <code>Sync7CompanionAudioTests</code>, <code>Sync7AudioTests</code> (the audio surface answers only on a real start).</li>
 </ul>
 </body>
 </html>

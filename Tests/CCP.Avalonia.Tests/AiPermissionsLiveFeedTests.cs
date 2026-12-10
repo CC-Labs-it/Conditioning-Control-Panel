@@ -466,6 +466,70 @@ public sealed class AiPermissionsLiveFeedTests
         finally { foreach (var owned in owner.OwnedWindows.ToArray()) owned.Close(); owner.Close(); feed.Clear(); }
     });
 
+    /// <summary>WPF MainWindow.Patreon.cs:2012-2029: the "needs a local model" notice and its "set up local" button show
+    /// whenever chat is off or the provider is Cloud, and hide for Local and OpenAI-compatible.</summary>
+    [Fact]
+    public Task NeedsLocalNoticeShowsWhileChatIsOffOrCloudAndFollowsAProviderPick() => Run(service =>
+    {
+        var s = service.Current;
+        var saved = (s.AiChatEnabled, s.CompanionPrompt.AiProvider);
+        s.CompanionPrompt.AiProvider = AiProviderType.Cloud;
+        s.AiChatEnabled = false;
+        var permissions = new AiPermissionsGrid();
+        var owner = new Window { Width = 1100, Height = 1000, Content = new ScrollViewer { Content = permissions } };
+        try
+        {
+            owner.Show();
+            Dispatcher.UIThread.RunJobs();
+            var notice = permissions.FindControl<Border>("LabEffectsNeedsLocalNotice")!;
+            var button = permissions.FindControl<Button>("BtnLabEffectsSetupLocal")!;
+            Assert.True(notice.IsVisible);
+            Assert.True(button.IsEffectivelyVisible);
+            if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+            {
+                Directory.CreateDirectory(evidence);
+                owner.UpdateLayout();
+                using var frame = owner.CaptureRenderedFrame();
+                frame?.Save(Path.Combine(evidence, "AiPermissions-needs-local-notice.png"));
+            }
+
+            s.AiChatEnabled = true;   // Cloud
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(notice.IsVisible);
+
+            s.CompanionPrompt.AiProvider = AiProviderType.Local;
+            s.AiChatEnabled = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(notice.IsVisible);
+
+            s.CompanionPrompt.AiProvider = AiProviderType.OpenAiCompatible;
+            s.AiChatEnabled = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(notice.IsVisible);
+            if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence2)
+            {
+                owner.UpdateLayout();
+                using var frame = owner.CaptureRenderedFrame();
+                frame?.Save(Path.Combine(evidence2, "AiPermissions-local-no-notice.png"));
+            }
+
+            s.AiChatEnabled = false;   // chat off: back
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(notice.IsVisible);
+
+            // The room preview never shows it (WPF: only MainWindow writes it).
+            var preview = new AiPermissionsGrid();
+            preview.UsePreview();
+            Assert.False(preview.FindControl<Border>("LabEffectsNeedsLocalNotice")!.IsVisible);
+        }
+        finally
+        {
+            owner.Close();
+            (s.AiChatEnabled, s.CompanionPrompt.AiProvider) = saved;
+        }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task ActionRowUsesFluentGlyphAndWrappingText() => Run(_ =>
     {

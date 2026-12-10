@@ -92,10 +92,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             RemoteCommands.AutonomyRunning = AutonomyRunning;
             RemoteCommands.AutonomyPanicStop = RemotePanicStopsAutonomy;
             Autonomy.CanPerform = CanPerformAutonomy;
-            // WPF CanTakeAction: never over a fullscreen interaction (InteractionQueue.IsBusy).
-            Autonomy.IsBusy = () => CoreEngine.Video?.IsPlaying == true || LockCardWindow.IsAnyOpen()
-                                    || CoreEngine.BubbleCount?.IsBusy == true || PopQuizWindow.IsAnyOpen()
-                                    || ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.HoldsScreen;
+            Autonomy.IsBusy = IsAutonomyBusy;
             var closed = false;
             Autonomy.Perform = (a, announced) => Dispatcher.UIThread.Post(() =>
             {
@@ -160,6 +157,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private bool AutonomyRunning() => Autonomy.IsEnabled;
 
+        /// <summary>The Takeover video start (a plain mandatory video); tests count it.</summary>
+        internal Action TriggerTakeoverVideo = static () => CoreEngine.Video?.Trigger();
+
+        /// <summary>WPF CanTakeAction (AutonomyService.cs:855-872): never during browser playback
+        /// (ShouldDeferInterruptions) and never over a fullscreen interaction that holds the screen or
+        /// waits for it (InteractionQueue.IsBusy: a queued card, the mandatory video's verdict and
+        /// messages screen). The direct reads stay as this head's extra guard.</summary>
+        internal static bool IsAutonomyBusy()
+        {
+            var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
+            return media.ShouldDeferInterruptions || LockCardWindow.InteractionBusy
+                   || CoreEngine.Video?.IsPlaying == true || LockCardWindow.IsAnyOpen()
+                   || CoreEngine.BubbleCount?.IsBusy == true || PopQuizWindow.IsAnyOpen()
+                   || media.HoldsScreen;
+        }
+
         private bool CanPerformAutonomy(AutonomyActionType a) => a switch
         {
             AutonomyActionType.PinkFilterPulse => PinkFilterOverlay.CanShowTint(this),
@@ -201,7 +214,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         break;
                     case AutonomyActionType.LockCard: CoreLockCard.Show(); break;
                     // No strict override: a Takeover video follows the global StrictLockEnabled (WPF TriggerVideoSafely).
-                    case AutonomyActionType.Video: CoreEngine.Video?.Trigger(); break;
+                    // WPF :1216: skipped while browser media plays, checked again when it runs (after the 2 s announce).
+                    case AutonomyActionType.Video:
+                        if (ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.ShouldDeferInterruptions) break;
+                        TriggerTakeoverVideo();
+                        break;
                     case AutonomyActionType.WebVideo: TriggerAutonomyWebVideo(); break;
                     case AutonomyActionType.StartBubbles:
                         if (_bubblesPulse || BubbleOverlay.IsRunning) break;
