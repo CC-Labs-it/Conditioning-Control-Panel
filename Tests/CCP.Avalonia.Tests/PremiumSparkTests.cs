@@ -300,4 +300,53 @@ public sealed class PremiumSparkTests
             return Task.CompletedTask;
         });
     }
+
+    /// <summary>Lane z31 (WPF PremiumSpark.xaml.cs:563-599, 703-709): a click while the card is parked
+    /// (minimised) bursts into a field that StartLoops clears on restore, so WPF never replays it. The
+    /// restored card here carries exactly the motes an unclicked restore would.</summary>
+    [Fact]
+    public async Task AClickWhileMinimizedIsNotReplayedOnRestore()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Platform();
+            var time = new SteppedTime();
+            var oldTime = BeatLoop.Time;
+            BeatLoop.Time = time;
+            var spark = new PremiumSpark { Pinned = true };
+            var w = new Window { Content = spark, Width = 120, Height = 80 };
+            try
+            {
+                w.Show();
+                Dispatcher.UIThread.RunJobs();
+                spark.Apply(SparkTier.Prime, SparkMotion.Full, true);
+                Assert.True(spark.LoopsRunning);
+
+                int BurstsAfterRestore(bool click)
+                {
+                    w.WindowState = WindowState.Minimized;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.False(spark.LoopsRunning);
+                    spark.Reseed(7);
+                    if (click) spark.OnClick();
+                    w.WindowState = WindowState.Normal;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.True(spark.LoopsRunning);
+                    var n = 0;
+                    foreach (var m in spark.Field.Alive) if (m.Kind == MoteKind.Burst) n++;
+                    return n;
+                }
+
+                var unclicked = BurstsAfterRestore(click: false);
+                Assert.Equal(unclicked, BurstsAfterRestore(click: true));
+            }
+            finally
+            {
+                w.Close();
+                Dispatcher.UIThread.RunJobs();
+                BeatLoop.Time = oldTime;
+            }
+            return Task.CompletedTask;
+        });
+    }
 }
