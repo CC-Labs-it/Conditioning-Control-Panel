@@ -380,7 +380,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 // No network: fail now with the link-failed copy rather than wait out the 5-minute OAuth.
                 if (!await LoginDialog.ProxyReachable(ct))
                 {
-                    await Tell(Owner, Loc.Get("account_link_failed_title"), Loc.GetF("account_link_failed_generic", provider), MessageIcon.Warning);
+                    await Tell(Owner, Loc.Get("account_link_failed_title"), Loc.GetF("account_link_failed_generic", ProviderDisplayName(provider)), MessageIcon.Warning);
                     return;
                 }
                 string? token;
@@ -428,7 +428,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to link {Provider}", provider);
-                await Tell(Owner, Loc.Get("account_link_failed_title"), Loc.GetF("account_link_failed_generic", provider) + "\n\n" + ex.Message, MessageIcon.Warning);
+                await Tell(Owner, Loc.Get("account_link_failed_title"), Loc.GetF("account_link_failed_generic", ProviderDisplayName(provider)) + "\n\n" + ex.Message, MessageIcon.Warning);
             }
             finally
             {
@@ -437,6 +437,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 Refresh();
             }
         }
+
+        /// <summary>WPF MainWindow.Patreon.cs:777, 847 and Browser.cs:1539 name the provider in a failed link
+        /// ("Failed to link Discord account."); the server's own refusal keeps WPF AccountService.cs:482's lowercase id.</summary>
+        internal static string ProviderDisplayName(string provider) => provider switch
+        {
+            "discord" => "Discord",
+            "patreon" => "Patreon",
+            _ => provider,
+        };
 
         // Tests drive a real loopback callback without opening a browser or a provider website.
         internal Action<string>? OpenProviderForTest;

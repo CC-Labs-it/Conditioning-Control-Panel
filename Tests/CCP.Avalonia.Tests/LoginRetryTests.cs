@@ -150,7 +150,8 @@ public sealed class LoginRetryTests
         var link = section.FindControl<Button>("BtnLinkDiscord")!;
         Click(link);
         await Until(() => told != null, "a link-failed message");
-        Assert.Equal(Loc.GetF("account_link_failed_generic", "discord"), told);
+        // WPF MainWindow.Patreon.cs:847: the provider by its display name.
+        Assert.Equal(Loc.GetF("account_link_failed_generic", "Discord"), told); // en: "Failed to link Discord account."
         Assert.False(AccountSeed.Discord!.IsVerifying);
         await Until(() => link.IsEnabled, "the button comes back");
     });
