@@ -817,9 +817,21 @@ namespace ConditioningControlPanel.Services
     /// </summary>
     public sealed partial class AmbientBubbleField
     {
-        /// <summary>WPF MAX_BUBBLES_HOST: the shared-host cap, which is how every bubble renders here.
-        /// Solid mode off is WPF's per-window path, capped at 3 (MAX_BUBBLES).</summary>
-        public static int Cap(AppSettings s) => s.BubbleSharedHost ? 40 : 3;
+        /// <summary>WPF BeginAmbientHostIfEnabled (BubbleService.cs:864-870): the ambient host stands up when "Solid mode"
+        /// is on OR the unified overlay renderer is (WPF Bubble.UseCompositor = App.CompositorEnabled; this head's shared
+        /// host always exists, so the setting alone decides).</summary>
+        public static bool HostWanted(AppSettings s) => s.BubbleSharedHost || s.UnifiedOverlayHost;
+
+        /// <summary>WPF MaxAmbientBubbles (BubbleService.cs:36): 40 while the ambient host is latched, else 3.</summary>
+        public static int Cap(bool hostLatched) => hostLatched ? 40 : 3;
+
+        /// <summary>WPF _ambientHost: latched by the ambient game's Start from <see cref="HostWanted"/> and dropped by its
+        /// Stop (BubbleService.cs:226, :853). A one-shot or a Chaos run never latches it, so a keyword bubble while the
+        /// game is stopped caps at 3, as on WPF.</summary>
+        public bool HostLatched;
+
+        /// <summary>The cap in force now (WPF MaxAmbientBubbles).</summary>
+        public int Cap() => Cap(HostLatched);
 
         /// <summary>WPF Start/RefreshFrequency: BubblesFrequency is per minute.</summary>
         public static TimeSpan SpawnInterval(int perMinute) => TimeSpan.FromMilliseconds(60000.0 / Math.Max(1, perMinute));
@@ -891,7 +903,7 @@ namespace ConditioningControlPanel.Services
             }
         }
 
-        public bool CanSpawn(AppSettings s) => Bubbles.Count < Cap(s);
+        public bool CanSpawn() => Bubbles.Count < Cap();
 
         /// <summary>WPF AwardAmbientPop's pure half: roll lucky (5% for 20x with the lucky_bubbles
         /// skill), draw 5 x multiplier from the daily bucket. A lucky roll that paid nothing gets the

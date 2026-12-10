@@ -262,7 +262,8 @@ public sealed class AmbientBubblesTests
         var s = new AppSettings();
         var f = new AmbientBubbleField();
         var r = new Random(3);
-        while (f.CanSpawn(s)) f.Bubbles.Add(AmbientBubble.Spawn(r, 0, 0, 0, 1920, 50000, 1, s, null, true, MotionLevel.Full));
+        f.HostLatched = true;   // the ambient game latched the shared host (WPF MAX_BUBBLES_HOST)
+        while (f.CanSpawn()) f.Bubbles.Add(AmbientBubble.Spawn(r, 0, 0, 0, 1920, 50000, 1, s, null, true, MotionLevel.Full));
         Assert.Equal(40, f.Bubbles.Count);
         f.Step();
         var before = GC.GetAllocatedBytesForCurrentThread();

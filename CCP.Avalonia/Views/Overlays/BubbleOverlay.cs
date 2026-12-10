@@ -90,7 +90,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static long _frothAsked;
         private static double FrothFresh => BubbleSizing.Scale((BubbleSizing.BaseMinDip + BubbleSizing.BaseMaxDip) / 2,
             CoreSettings.Current.BubblesSize, (CoreMods.ActiveModTokenProvider?.Invoke() as ModManifest)?.BubbleScale) * FrothRules.GlassOfSprite;
-        private static bool FrothOn => _running && !_chaosOpenedWindows && !_oneShotWindows && _chaosPopped == null && _frothStar && CoreSettings.Current.UnifiedOverlayHost;   // WPF BubbleService.Froth.cs:44 Bubble.UseCompositor
+        // WPF BubbleService.Froth.cs:44: the star, the latched ambient host (_ambientHost), no chaos run, the compositor read live.
+        private static bool FrothOn => IsRunning && Field.HostLatched && _chaosPopped == null && _frothStar && CoreSettings.Current.UnifiedOverlayHost;
         private static void HookFroth()
         {
             if (_frothHooked) return;
@@ -470,6 +471,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 _oneShotWindows = false;
                 _chaosOpenedWindows = false;   // the ambient game starts mid-run: it owns the windows now
+                Field.HostLatched = AmbientBubbleField.HostWanted(CoreSettings.Current);   // WPF Start :226, before the first spawn
                 StartSpawning(frequency);
                 return;
             }
@@ -494,6 +496,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
             }
             _running = true;
+            // WPF BeginAmbientHostIfEnabled (BubbleService.cs:226, :864-870): only the ambient game's Start latches the
+            // host (the 40 cap and Froth), read once here before the first spawn; a one-shot or a Chaos run keeps WPF's 3.
+            Field.HostLatched = ambient && AmbientBubbleField.HostWanted(s);
             HookFroth();
             _lastStep = null;
             RefreshFroth();
@@ -572,6 +577,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (stopPayloads) BubblePayloadHost.Stop();
             // WPF Stop returns early when the ambient game is idle, so a chaos-only teardown keeps presence.
             var wasRunning = IsRunning;
+            if (wasRunning || force) Field.HostLatched = false;   // WPF Stop -> EndAmbientHost (:853, :901-904)
             if (!force && _chaosPopped != null && _running)
             {
                 // The ambient game stops mid-run: its bubbles go, the run keeps the windows.
@@ -621,7 +627,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// works with the ambient service stopped, without starting its spawn schedule.</summary>
         internal static void SpawnOnce(Visual host)
         {
-            if (DisplayChangeCoordinator.SpawnsSuppressed || !Field.CanSpawn(CoreSettings.Current)) return;
+            if (DisplayChangeCoordinator.SpawnsSuppressed || !Field.CanSpawn()) return;
             if (!_running)
             {
                 Start(host, null, ambient: false);
@@ -669,7 +675,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static void Spawn()
         {
             var s = CoreSettings.Current;
-            if (!_running || Targets.Count == 0 || DisplayChangeCoordinator.SpawnsSuppressed || !Field.CanSpawn(s)) return;
+            if (!_running || Targets.Count == 0 || DisplayChangeCoordinator.SpawnsSuppressed || !Field.CanSpawn()) return;
             var targets = SpawnTargets(s);
             var i = targets[Field.Random.Next(targets.Count)];
             var a = Targets[i].WorkingArea;
