@@ -6,7 +6,8 @@
        Visibility="Collapsed"           ->  IsVisible="False"
        Panel.ZIndex                     ->  ZIndex
        ToolTip="..." / Border.ToolTip   ->  ToolTip.Tip="..." / <ToolTip.Tip>
-       ToolTipService.*                 ->  dropped; Avalonia has no per-site show/hide durations
+       ToolTipService.InitialShowDelay  ->  ToolTip.ShowDelay
+       ToolTipService.ShowDuration      ->  hover:ToolTipLifetime.Duration (Controls/ToolTipLifetime.cs)
        helpers:EmojiTextBlock / glyphs  ->  fx:IconGlyph (Fluent icons, decision 2026-10-10)
        EmojiToImageSource on an Image   ->  fx:IconGlyph, same decision; tick-legend Paths too
        Button Content="{loc:Str …}"     ->  a TextBlock child (trap 1: "_" is an access key here
@@ -369,7 +370,9 @@
                                                     HorizontalAlignment="Center" VerticalAlignment="Top"
                                                     Padding="7,2,7,2.5" Cursor="Help"
                                                     BorderBrush="#FFF3D0" BorderThickness="1"
-                                                    RenderTransformOrigin="50%,50%">
+                                                    RenderTransformOrigin="50%,50%"
+                                                    ToolTip.ShowDelay="150"
+                                                    hover:ToolTipLifetime.Duration="60000">
                                                 <Border.Background>
                                                     <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
                                                         <GradientStop Color="#FFE49A" Offset="0"/>
@@ -380,8 +383,10 @@
                                                     <DropShadowEffect Color="#000000" BlurRadius="6" OffsetX="0" OffsetY="1" Opacity="0.45"/>
                                                 </Border.Effect>
                                                 <ToolTip.Tip>
-                                                    <TextBlock Text="{loc:Str profile_vat_help_tip}"
-                                                               TextWrapping="Wrap" MaxWidth="320"/>
+                                                    <ToolTip MaxWidth="340">
+                                                        <TextBlock Text="{loc:Str profile_vat_help_tip}"
+                                                                   TextWrapping="Wrap" MaxWidth="320"/>
+                                                    </ToolTip>
                                                 </ToolTip.Tip>
                                                 <TextBlock x:Name="ProfileVatChipText"
                                                            Foreground="#3B2A08" FontSize="9.5" FontWeight="Bold"
@@ -400,7 +405,9 @@
                                                    IsVisible="False" HorizontalAlignment="Center"
                                                    TextAlignment="Center"
                                                    Margin="0,3,0,0" FontFamily="Consolas, Courier New" FontSize="10"
-                                                   FontWeight="Bold" Foreground="{DynamicResource PinkBrush}"/>
+                                                   FontWeight="Bold" Foreground="{DynamicResource PinkBrush}"
+                                                   ToolTip.ShowDelay="200"
+                                                   hover:ToolTipLifetime.Duration="20000"/>
                                     </Grid>
 
                                     <!-- ==== identity ==== -->
@@ -567,7 +574,9 @@
                                                         IsVisible="False" Cursor="Help"
                                                         Padding="8,2,8,2.5" CornerRadius="8" BorderThickness="1"
                                                         Background="#CC1A1226" Margin="10,5,0,0"
-                                                        VerticalAlignment="Center">
+                                                        VerticalAlignment="Center"
+                                                        ToolTip.ShowDelay="150"
+                                                        hover:ToolTipLifetime.Duration="30000">
                                                     <Border.BorderBrush>
                                                         <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
                                                             <GradientStop Color="{DynamicResource PinkColor}" Offset="0"/>
