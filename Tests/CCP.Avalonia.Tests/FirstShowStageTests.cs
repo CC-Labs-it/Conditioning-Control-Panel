@@ -237,6 +237,9 @@ public sealed partial class FirstShowStageTests
             stage.ConsentOverride = (_, _) => { asked++; return Task.FromResult(yes); };
             await WithPictures(stage, new List<string>(), () => stage.Pick("HypnoGoneWild"));
             Assert.Equal(1, asked);
+            // WPF FirstShowDesktopWindow.Pick :181: the ask is owned by the speech card or the stage, never the main window.
+            Assert.True(ReferenceEquals(stage.QuestionOwner, stage.SpeechWindow) || ReferenceEquals(stage.QuestionOwner, stage));
+            Assert.False(ReferenceEquals(stage.QuestionOwner, shell));
             Assert.Equal(yes ? "mixed" : "local", s.MediaSource);
             Assert.Multiple(
                 () => Assert.True(Chip(yes ? "mixed" : "local").IsChecked),

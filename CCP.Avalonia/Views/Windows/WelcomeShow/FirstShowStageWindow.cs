@@ -262,6 +262,8 @@ internal sealed partial class FirstShowStageWindow : Window
     }
     /// <summary>Test seam: the consent card's answer for (title, message). Default: the Assets page's ask.</summary>
     internal Func<string, string, Task<bool>>? ConsentOverride;
+    /// <summary>The window that owned the last remote media ask (tests read it).</summary>
+    internal Window? QuestionOwner { get; private set; }
     private bool _asking;
     /// <summary>
     /// Owner decision 2026-11-06 (option B), the same in both heads (WPF FirstShowDesktopWindow.Pick): a preset's
@@ -282,7 +284,9 @@ internal sealed partial class FirstShowStageWindow : Window
             try
             {
                 var (title, message) = ConditioningControlPanel.Avalonia.Views.Tabs.AssetsTabView.RemoteMediaConsentText();
-                Window owner = _speechWindow.IsVisible ? _speechWindow : (Window?)_main ?? this;
+                // WPF :181: the speech card, else the stage; never the main window, so the ask sits by EMI.
+                Window owner = _speechWindow.IsVisible ? _speechWindow : this;
+                QuestionOwner = owner;
                 yes = ConsentOverride != null ? await ConsentOverride(title, message)
                     : await ConditioningControlPanel.Avalonia.Views.Dialogs.MessageDialog.ConfirmAsync(owner, title, message, okText: Loc.Get("label_yes"));
             }
