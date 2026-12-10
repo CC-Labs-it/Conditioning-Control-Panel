@@ -19,6 +19,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Media.Transformation;
 using ConditioningControlPanel.Controls.Dares;
 
@@ -508,10 +509,14 @@ internal static class DareLook
         public override double Ease(double progress) => (PopScale(progress, k, split) - 0.7) / (0.3 + 0.12 * k);
     }
 
-    public static TextBlock Words(string text, double size, IBrush? fg = null, string? tag = null) => new()
+    /// <summary>WPF :235-245: print words; one line with an ellipsis unless <paramref name="wrap"/>, no margin, centred
+    /// on the row. Every caller sets the wrap and margin its WPF twin sets.</summary>
+    public static TextBlock Words(string text, double size, IBrush? fg = null, string? tag = null, bool wrap = false, FontWeight? weight = null) => new()
     {
-        Text = text, FontFamily = PrintFont, FontWeight = FontWeight.Medium, FontSize = size, Foreground = fg ?? ChalkBrush,
-        TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0), Tag = tag,
+        Text = text, FontFamily = PrintFont, FontWeight = weight ?? FontWeight.Medium, FontSize = size, Foreground = fg ?? ChalkBrush,
+        TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
+        TextTrimming = wrap ? TextTrimming.None : TextTrimming.CharacterEllipsis,
+        VerticalAlignment = VerticalAlignment.Center, Tag = tag,
     };
 
     /// <summary>WPF :248-263: handwriting (Caveat Bold) at line height 1, so Caveat's tall line gap does not
@@ -523,12 +528,41 @@ internal static class DareLook
         HorizontalAlignment = HorizontalAlignment.Center,
     };
 
-    /// <summary>WPF :267: spaced capitals.</summary>
-    public static TextBlock Caps(string text, double size, IBrush fg, FontWeight weight, double trackingEm) => new()
+    /// <summary>WPF :267: spaced capitals that close their spacing to fit a narrow slot (DareCaps :1273-1283).</summary>
+    public static TextBlock Caps(string text, double size, IBrush fg, FontWeight weight, double trackingEm) => new FitCaps(size * trackingEm)
     {
         Text = text.ToUpper(System.Globalization.CultureInfo.CurrentCulture), FontFamily = PrintFont, FontSize = size,
         FontWeight = weight, Foreground = fg, LetterSpacing = size * trackingEm, VerticalAlignment = VerticalAlignment.Center,
     };
+
+    /// <summary>WPF DareCaps (:1248-1312): the tracking is the mockup's letter spacing, shrunk to fit the slot
+    /// (never below zero) when the slot is narrower than the spaced word; one line, never trimmed.</summary>
+    internal sealed class FitCaps(double tracking) : TextBlock
+    {
+        internal double Tracking { get; } = tracking;
+        protected override Type StyleKeyOverride => typeof(TextBlock);
+
+        internal static double Fit(double tracking, double plainWidth, double spacedWidth, double available)
+        {
+            if (double.IsInfinity(available) || spacedWidth <= available || spacedWidth <= plainWidth || tracking <= 0) return tracking;
+            return Math.Max(0, tracking * (available - plainWidth) / (spacedWidth - plainWidth));
+        }
+
+        private double SpacedWidth(double spacing) => new TextLayout(Text ?? "", new Typeface(FontFamily, FontStyle, FontWeight), FontSize,
+            null, letterSpacing: spacing).WidthIncludingTrailingWhitespace;
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            var want = Tracking;
+            if (!double.IsInfinity(availableSize.Width) && (Text?.Length ?? 0) > 1)
+            {
+                var inner = availableSize.Width - Padding.Left - Padding.Right;
+                want = Fit(Tracking, SpacedWidth(0), SpacedWidth(Tracking), inner);
+            }
+            if (!LetterSpacing.Equals(want)) SetCurrentValue(LetterSpacingProperty, want);
+            return base.MeasureOverride(availableSize);
+        }
+    }
 
     /// <summary>WPF :985: the small round (?), its rule in a tooltip, pinned open on click.</summary>
     public static Button Help(string key, IBrush? fg = null)
@@ -577,9 +611,14 @@ internal static class DareLook
         if (helpKey != null) right.Children.Add(Help(helpKey, PrintBrush));
         if (onClose != null)
         {
-            var x = Bare(Icon(IconKind.Dismiss, 18, PrintBrush), "dares-close");
+            // WPF Close (:1007-1019): the cross centred in a 28 x 26 hit area, named and tipped "Close".
+            var cross = Icon(IconKind.Dismiss, 18, PrintBrush);
+            cross.HorizontalAlignment = HorizontalAlignment.Center;
+            cross.VerticalAlignment = VerticalAlignment.Center;
+            var x = Bare(new Grid { Width = 28, Height = 26, Background = Brushes.Transparent, Children = { cross } }, "dares-close");
             x.Margin = new Thickness(6, 0, -6, 0);
             AutomationProperties.SetName(x, Loc.Get("dares_close"));
+            ToolTip.SetTip(x, Loc.Get("dares_close"));
             x.Click += (_, _) => onClose();
             right.Children.Add(x);
         }

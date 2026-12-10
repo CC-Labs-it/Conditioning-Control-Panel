@@ -97,6 +97,41 @@ public class DareLookTests
         Assert.InRange(inked, 30, 80);   // about 5 of every 9 px; a solid rule inks all 100
     });
 
+    // Audit c36 #20, WPF Controls/Dares/DareLook.cs:235-245: plain words are one line with an ellipsis, no margin, unless wrapped.
+    [Fact]
+    public void WordsAreOneTrimmedLineWithNoMarginUnlessWrapped() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        var plain = DareLook.Words("a line", 18);
+        Assert.Equal(TextWrapping.NoWrap, plain.TextWrapping);
+        Assert.Equal(TextTrimming.CharacterEllipsis, plain.TextTrimming);
+        Assert.Equal(default(Thickness), plain.Margin);
+        Assert.Equal(global::Avalonia.Layout.VerticalAlignment.Center, plain.VerticalAlignment);
+        var wrapped = DareLook.Words("a line", 18, wrap: true);
+        Assert.Equal(TextWrapping.Wrap, wrapped.TextWrapping);
+        Assert.Equal(TextTrimming.None, wrapped.TextTrimming);
+    });
+
+    // Audit c36 #19, WPF Controls/Dares/DareLook.cs:1273-1283 (DareCaps): the tracking closes up to fit a narrow slot,
+    // never below zero, and stays the mockup's spacing when there is room.
+    [Fact]
+    public void CapsCloseTheirSpacingToFitANarrowSlot() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        Assert.Equal(3.04, DareLook.FitCaps.Fit(3.04, 100, 130, double.PositiveInfinity));
+        Assert.Equal(3.04, DareLook.FitCaps.Fit(3.04, 100, 130, 140));
+        Assert.Equal(1.52, DareLook.FitCaps.Fit(3.04, 100, 130, 115), 6);
+        Assert.Equal(0, DareLook.FitCaps.Fit(3.04, 100, 130, 80));
+
+        var caps = DareLook.Caps("a long slip title", 19, Brushes.Black, FontWeight.Bold, 0.16);
+        var nominal = 19 * 0.16;
+        caps.Measure(Size.Infinity);
+        Assert.Equal(nominal, caps.LetterSpacing, 6);
+        var roomy = caps.DesiredSize.Width;
+        caps.Measure(new Size(roomy * 0.85, 40));
+        Assert.InRange(caps.LetterSpacing, 0, nominal - 0.01);
+        caps.Measure(new Size(roomy * 2, 40));
+        Assert.Equal(nominal, caps.LetterSpacing, 6);
+    });
+
     // WPF Controls/Dares/DareLook.cs:789: a compact word stamp sets tabular figures.
     [Fact]
     public void WordStampUsesTabularFigures() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
