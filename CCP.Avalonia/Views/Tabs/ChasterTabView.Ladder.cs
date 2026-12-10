@@ -450,21 +450,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             };
         }
 
+        // WPF BeginAnimation hands a transform's property to the newest animation (Scrap.cs:155-182), so a
+        // swing that lands while the settle still runs replaces it; one live tween per transform here too.
+        private DispatcherTimer? _scrapTiltTween, _scrapDropTween;
+        internal DispatcherTimer? ScrapTiltTween => _scrapTiltTween;
+
         /// <summary>Page open: the scrap drops onto its pin and settles.</summary>
-        private void ScrapSettle()
+        internal void ScrapSettle()
         {
+            _scrapTiltTween?.Stop();
+            _scrapDropTween?.Stop();
+            _scrapTiltTween = _scrapDropTween = null;
             if (!Motion) { LadderScrapTilt.Angle = ScrapTiltDegrees; LadderScrapDrop.Y = 0; return; }
-            Tween(380, 0, t => LadderScrapDrop.Y = -10 + 10 * BackOut(t, 0.4));
-            Tween(700, 0, t => LadderScrapTilt.Angle = ScrapTiltDegrees + 6 - 6 * ElasticOut(t, 2, 4));
+            _scrapDropTween = Tween(380, 0, t => LadderScrapDrop.Y = -10 + 10 * BackOut(t, 0.4));
+            _scrapTiltTween = Tween(700, 0, t => LadderScrapTilt.Angle = ScrapTiltDegrees + 6 - 6 * ElasticOut(t, 2, 4));
         }
 
         private void LadderScrap_PointerEntered(object? sender, PointerEventArgs e) => ScrapSwing(ScrapTiltDegrees + 0.9, 300);
 
         // WPF keyframes: to the peak at 45 % (quadratic out), home at 100 % (sine in-out).
-        private void ScrapSwing(double to, int ms)
+        internal void ScrapSwing(double to, int ms)
         {
             if (AmbientFxCanvas.Env.Level != MotionLevel.Full) return;
-            Tween(ms, 0, t => LadderScrapTilt.Angle = t < 0.45
+            _scrapTiltTween?.Stop();
+            _scrapTiltTween = Tween(ms, 0, t => LadderScrapTilt.Angle = t < 0.45
                 ? ScrapTiltDegrees + (to - ScrapTiltDegrees) * (1 - Math.Pow(1 - t / 0.45, 2))
                 : to + (ScrapTiltDegrees - to) * (0.5 - Math.Cos(Math.PI * (t - 0.45) / 0.55) / 2));
         }
