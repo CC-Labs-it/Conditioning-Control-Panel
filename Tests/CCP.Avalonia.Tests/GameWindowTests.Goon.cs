@@ -165,6 +165,34 @@ public sealed partial class GameWindowTests
         finally { GameWindow.GoonUtcNow = old; }
     });
 
+    /// <summary>WPF GoonHostService.cs:1733-1741: a stalled UI thread (VideoDiag.UiStallMs) restarts the paint clock
+    /// rather than relaunching a duel whose heartbeats were only stuck behind the app.</summary>
+    [Fact]
+    public void GoonWatch_UiThreadStallRestartsThePaintClock() => Run((shell, launcher) =>
+    {
+        var (oldNow, oldStall) = (GameWindow.GoonUtcNow, GameWindow.GoonUiStallMs);
+        var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        long stall = 0;
+        GameWindow.GoonUtcNow = () => now;
+        GameWindow.GoonUiStallMs = () => stall;
+        try
+        {
+            var w = new GameWindow(new GameWindow.Game("goon", "launcher_game_goon_title", "goon/index.html"));
+            w.Load(GameWindow.Server()); w.Show(); w.HandleMessage("{\"type\":\"ready\"}");
+            w.HandleMessage("{\"type\":\"heartbeat\",\"paint\":1,\"vis\":\"visible\"}");
+            for (var i = 0; i < 4; i++) { now = now.AddSeconds(5); w.HandleMessage("{\"type\":\"pong\",\"paint\":1,\"vis\":\"visible\"}"); w.CheckGoonWatch(now); }
+            stall = 4000;   // the UI thread itself was stuck: the 20 s frozen figure is not evidence about the page
+            now = now.AddSeconds(5); w.HandleMessage("{\"type\":\"pong\",\"paint\":1,\"vis\":\"visible\"}"); w.CheckGoonWatch(now);
+            Assert.Contains(w, GameWindow.OpenWindowsForTests());
+            stall = 0;
+            for (var i = 0; i < 4; i++) { now = now.AddSeconds(5); w.HandleMessage("{\"type\":\"pong\",\"paint\":1,\"vis\":\"visible\"}"); w.CheckGoonWatch(now); }
+            Assert.Contains(w, GameWindow.OpenWindowsForTests());   // the clock restarted 20 s ago, not 45 s ago
+            GameWindow.CloseAllForPanic();
+            Assert.DoesNotContain(w, GameWindow.OpenWindowsForTests());
+        }
+        finally { (GameWindow.GoonUtcNow, GameWindow.GoonUiStallMs) = (oldNow, oldStall); }
+    });
+
     [Fact]
     public void Goon_SignedInPlayOpensTheGameAndPanicClosesIt() => Run((shell, _) =>
     {

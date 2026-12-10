@@ -113,6 +113,8 @@ internal sealed partial class GameWindow
 
     // WPF GoonHostService.cs:1667-1782: a live page must keep beating and painting.
     internal static Func<DateTime> GoonUtcNow = () => DateTime.UtcNow;
+    /// <summary>WPF GoonHostService.cs:1735 VideoDiag.UiStallMs: the app's own UI-thread stall age. Tests hand theirs.</summary>
+    internal static Func<long> GoonUiStallMs = () => Platform.VideoDiag.UiStallMs;
     // WPF GoonHostService.cs:220,1881-1898: record boot failure and show a warning after closing.
     internal static bool GoonBootFailedThisSession { get; set; }
     internal static Action<Window?, string, string> ShowGoonBootError { get; set; } = DefaultShowGoonBootError;
@@ -688,7 +690,8 @@ internal sealed partial class GameWindow
         if (silent > 20) { RecoverGoon(); return; }
         if (_goonPaint != null)
         {
-            var verdict = GoonHostRules.PaintStallVerdict((now - _goonPaintMove).TotalSeconds, gap, 0);
+            // WPF :1735: a stalled UI thread held the heartbeats back, so the frozen figure restarts instead of recovering.
+            var verdict = GoonHostRules.PaintStallVerdict((now - _goonPaintMove).TotalSeconds, gap, GoonUiStallMs());
             if (verdict == GoonHostRules.PaintStallCall.UiStalled) _goonPaintMove = now;
             else if (verdict == GoonHostRules.PaintStallCall.Stalled) { RecoverGoon(); return; }
         }
