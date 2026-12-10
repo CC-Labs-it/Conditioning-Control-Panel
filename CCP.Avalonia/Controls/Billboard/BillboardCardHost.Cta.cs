@@ -41,9 +41,10 @@ internal sealed partial class BillboardCardHost
         root.RenderTransform = _ctaScale;
         _ctaFace.RenderTransformOrigin = new RelativePoint(0.5, 1, RelativeUnit.Relative);
         _ctaFace.RenderTransform = new TransformGroup { Children = { _ctaSquash, _ctaTravel } };
-        _ctaShine.RenderTransform = _ctaShineMove;
+        // WPF Cta.cs:48: the rectangle stays on the face, so its 9 px corners clip the band, and the BRUSH moves.
         _ctaShine.Fill = new LinearGradientBrush
         {
+            Transform = _ctaShineMove,
             StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
             EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
             GradientStops = { new GradientStop(Colors.Transparent, 0.36),
@@ -174,7 +175,9 @@ internal sealed partial class BillboardCardHost
         _ctaShine.Opacity = shine >= 0 && shine < 0.6 ? 1 : 0;
         double q = Math.Clamp(shine / 0.6, 0, 1);
         q = q < 0.5 ? 2 * q * q : 1 - Math.Pow(-2 * q + 2, 2) / 2;
-        _ctaShineMove.X = (-1.2 + 2.4 * q) * _ctaFace.Bounds.Width;
+        // WPF's RelativeTransform X is a fraction of the shine's own box; this brush transform is in pixels.
+        double shineX = (-1.2 + 2.4 * q) * _ctaShine.Bounds.Width;
+        if (shineX != _ctaShineMove.X) { _ctaShineMove.X = shineX; _ctaShine.InvalidateVisual(); }
         RefreshCtaFx(_ctaOnScreen);
     }
     private static double QuadOut(double p) => 1 - (1 - p) * (1 - p);
