@@ -53,6 +53,13 @@
  * Remote-ness is decided by the URL's ORIGIN, never by the host's name marker: a
  * marker is a hint, an origin is a fact, and only a fact belongs on the road that
  * keeps tainted pixels out of the GPU.
+ *
+ * WEB MODE (the headset build, no desktop app): the browser stand-in hands this
+ * file Scrolller entries already rewritten onto the kit server's same-origin
+ * pass-through (/__remote/<url>, webhost/remoteMedia.js), the web twin of the
+ * app's ccp.assets copies. Same origin is a fact too, so they join the local
+ * pool and the tube may draw them, still named "online<pct>:" and so still
+ * raising "via Scrolller" when shown. Nothing in this file changed for it.
  * ==========================================================================*/
 
 import { isScrolllerEntry, sourceCredit } from './shared/sourceCredit.js';
