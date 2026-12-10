@@ -72,10 +72,13 @@ namespace CCP.Core.Vr
             {
                 case "/__bridge/hello": return await SendJsonAsync(http, 200, headers, Hello(), keep, ct).ConfigureAwait(false);
                 case "/__bridge/accept": return await SendAcceptAsync(http, req, headers, keep, ct).ConfigureAwait(false);
+                case "/__cut/resolve": return await ResolveRouteAsync(http, req, headers, keep, ct).ConfigureAwait(false);
                 case "/__media/manifest.json": return await ManifestAsync(http, headers, keep, ct).ConfigureAwait(false);
                 case "/__dome/subliminals.json": return await PhrasesAsync(http, headers, keep, ct).ConfigureAwait(false);
                 case "/__dome/fyp_stats.json": return await FypStatsAsync(http, headers, keep, ct).ConfigureAwait(false);
             }
+            var pm = PassPath.Match(req.Path);
+            if (pm.Success) return await PassAsync(http, req, headers, pm.Groups[2].Value, pm.Groups[1].Value == "media", keep, ct).ConfigureAwait(false);
             var ownId = VrBridgeRules.OwnIdOfPath(req.Path);
             if (ownId != null) return await OwnFileAsync(http, req, headers, ownId, keep, ct).ConfigureAwait(false);
 
