@@ -8,7 +8,7 @@
 // { type:'log', level, msg } { type:'look', look: <record> } (after each settled change, before close, on reset);
 // in { type:'init', gentle, look: <record> | null } on every open, { type:'reset' } after every close.
 import { carrier } from '../../shared/carrier.js';
-import { bootStage, TINTS, HAIR_PRESETS, EYE_PRESETS, START_OUTFIT } from './boot.js';
+import { bootStage, TINTS, HAIR_PRESETS, EYE_PRESETS, START_OUTFIT, timeline, mark, breath } from './boot.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, ...kids) => {
@@ -51,6 +51,64 @@ host?.addEventListener('message', (e) => {
   if (m.type === 'init') { gentle = !!m.gentle; document.body.classList.toggle('gentle', gentle); wearSaved(m.look || null); opened(); }
   else if (m.type === 'reset') { putBack(); post({ type: 'ready', protocol: 1 }); }
 });
+
+// ============================================================ loading behind the scenes (lane zroomload)
+// The page may be loaded before anyone opens the room (the host warms it while the app is idle), and an open may come
+// before she is ready. Until she is, the whole room under the header is the loading card; her stage, the rack and the
+// frame loop stay behind it. The card goes (OUT) only when the page is open, her model, first look and first pictures
+// are in, and her first frames on screen are smooth; then the curtain over the stage rises.
+let isOpen = false;            // init came and no reset since: the room is on screen
+let coreDone = false;          // her model, start look and built-in pictures are in
+let revealed = false, revealing = false;
+let pauseTimer = 0;
+// What is loaded before the card goes, as ?reveal= for measuring: 'core', 'looks' (the Looks tab's pictures too, for
+// at most LOOKS_CAP_MS of card) or 'all'.
+const REVEAL = new URLSearchParams(location.search).get('reveal') || 'looks';
+const LOOKS_CAP_MS = 6000;
+const STEP = {
+  files: ['Fetching her files', 0.04], model: ['Dressing her', 0.5], shaders: ['Dressing her', 0.56], textures: ['Dressing her', 0.64],
+  'first-frame': ['Dressing her', 0.7], look: ['Dressing her', 0.74], pictures: ['Hanging up the clothes', 0.8],
+};
+function cardStep(name, k) {
+  const s = STEP[name];
+  if (s) { $('load-s').textContent = s[0]; k = k ?? s[1]; }
+  if (typeof k === 'number') $('load-bar').style.transform = `scaleX(${Math.max(0.02, Math.min(1, k)).toFixed(3)})`;
+}
+// The first frames on screen: six in a row under 24 ms (or 1.5 s at most; a page the browser hides draws none).
+function smoothFrames() {
+  return new Promise((resolve) => {
+    let last = 0, good = 0, done = false;
+    const end = () => { if (!done) { done = true; resolve(); } };
+    setTimeout(end, 1500);
+    const tick = (t) => { if (done) return; if (last && t - last < 24) good++; else if (last) good = 0; last = t; if (good >= 6) end(); else requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  });
+}
+async function maybeReveal() {
+  if (revealed || revealing || !isOpen || !coreDone || !st) return;
+  revealing = true;
+  st.run(true);
+  await smoothFrames();
+  revealing = false;
+  if (!isOpen) { pauseSoon(); return; }   // closed while her first frames came
+  revealed = true;
+  mark('revealed');
+  cardStep(null, 1);
+  const card = $('load');
+  card.classList.add('out');
+  setTimeout(() => { card.hidden = true; }, calm() ? 700 : 420);
+  setTimeout(() => $('veil').classList.add('up'), calm() ? 0 : 160);
+  if (!calm()) fx.append(html(el('div', 'hint'), ICON.hintTurn));
+  setTimeout(() => document.querySelector('.hint')?.remove(), 4600);
+  document.body.dataset.ready = '1';
+  log('info', `dressing room ready: ${items('piece').length} pieces, ${items('hair').length} hairstyles, ${sets.length} looks`);
+  log('info', 'dressing room load (ms since the page started): ' + timeline.map(([n, ms]) => `${n} ${ms}`).join(', '));
+}
+// After a close the frame loop stops (a kept or warmed page draws nothing while nobody looks); a quick reopen keeps it.
+function pauseSoon() {
+  clearTimeout(pauseTimer);
+  pauseTimer = setTimeout(() => { if (!isOpen && !revealing) st?.run(false); }, 5000);
+}
 
 // ============================================================ the catalogue, read from her files at load
 const SLOT = { top: 'top', bottom: 'bottom', dress: 'dress', full: 'full', legwear: 'legs', legs: 'legs', feet: 'shoes', shoes: 'shoes',
@@ -251,9 +309,12 @@ function burst(p, n = 7) {
 function kick(node, cls = 'kick') { node.classList.remove(cls); void node.offsetWidth; node.classList.add(cls); }
 
 // ============================================================ pictures of the pieces (taken from her, between frames)
+// Each picture is copied off the frame on the GPU in the task that dressed her for it, and scaled and encoded later
+// (boot.js snapAsync), so taking one never stalls a frame for its encode (lane zroomload).
 const thumbs = new Map();
 function setThumb(id, url) {
   if (!url) return;
+  const was = thumbs.get(id);
   thumbs.set(id, url);
   for (const n of document.querySelectorAll(`[data-thumb="${CSS.escape(id)}"]`)) {
     const old = n.querySelector('img');
@@ -262,16 +323,17 @@ function setThumb(id, url) {
     const img = el('img', 'fresh'); img.src = url; img.alt = '';
     n.prepend(img);
   }
+  if (was && was !== url && was.startsWith('blob:')) setTimeout(() => URL.revokeObjectURL(was), 2000);
 }
 function takeShot(view) {
   const g = st.scene.getObjectByName('__ground'), gv = g?.visible;
   if (g) g.visible = false;
-  const url = st.snap(view);
+  const url = st.snapAsync(view);
   if (g) g.visible = gv;
   return url;
 }
 // Built-in pieces, shapes and colours: dress her for the picture, take it, dress her back, all inside one task, so
-// the screen never shows it.
+// the screen never shows it. Returns the picture's promise.
 function snapWith(view, setup) {
   setup?.();
   heels();
@@ -279,21 +341,26 @@ function snapWith(view, setup) {
   applySync();
   return url;
 }
-function builtinThumbs() {
-  for (const it of items('piece').filter((i) => i.src === 'builtin')) {
-    setThumb(it.id, snapWith(VIEW[it.slot] || VIEW.other, () => st.parts.wearSet(it.base ? [] : [it.id])));
-  }
+async function builtinThumbs() {
+  const out = [];
+  const shoot = async (id, view, setup, after) => { out.push(snapWith(view, setup).then((u) => setThumb(id, u))); after?.(); await breath(); };
+  for (const it of items('piece').filter((i) => i.src === 'builtin')) await shoot(it.id, VIEW[it.slot] || VIEW.other, () => st.parts.wearSet(it.base ? [] : [it.id]));
   for (const s of sets.filter((x) => x.pieces.every((id) => cat.get(id).src === 'builtin'))) {
-    setThumb(s.id, snapWith(VIEW.look, () => st.parts.wearSet(s.pieces.filter((id) => !cat.get(id).base))));
+    await shoot(s.id, VIEW.look, () => st.parts.wearSet(s.pieces.filter((id) => !cat.get(id).base)));
   }
-  for (const p of BODY_PRESETS) setThumb('body:' + p.id, snapWith(VIEW.shape, () => { st.parts.wearSet([]); for (const [n, v] of Object.entries({ ...zeroMorphs, ...p.m })) st.morphs.setMorph(n, v); }));
-  setMorphsNow();
-  faceThumbs();
-  setThumb(look.hair, snapWith(VIEW.hair));
+  for (const p of BODY_PRESETS) await shoot('body:' + p.id, VIEW.shape, () => { st.parts.wearSet([]); for (const [n, v] of Object.entries({ ...zeroMorphs, ...p.m })) st.morphs.setMorph(n, v); }, setMorphsNow);
+  await faceThumbs();
+  await shoot(look.hair, VIEW.hair);
+  await Promise.all(out);
 }
-function faceThumbs() {
-  for (const p of FACE_PRESETS) setThumb('face:' + p.id, snapWith({ ...VIEW.face }, () => { for (const [n, v] of Object.entries({ ...zeroMorphs, ...look.body, ...p.m })) st.morphs.setMorph(n, v); }));
-  setMorphsNow();
+async function faceThumbs() {
+  const out = [];
+  for (const p of FACE_PRESETS) {
+    out.push(snapWith({ ...VIEW.face }, () => { for (const [n, v] of Object.entries({ ...zeroMorphs, ...look.body, ...p.m })) st.morphs.setMorph(n, v); }).then((u) => setThumb('face:' + p.id, u)));
+    setMorphsNow();
+    await breath();
+  }
+  await Promise.all(out);
 }
 // A hairstyle or a wear piece has to be on her to be photographed. The file is loaded first; then she is dressed for
 // the picture, photographed and dressed back with no frame drawn in between, so the screen never shows it.
@@ -315,19 +382,56 @@ async function shootHair(hid) {
   return url;
 }
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-// After the curtain lifts, every hairstyle and wear piece is fetched one after another in the background and gets its
-// picture on the way, so a first try-on answers at once.
-async function warmAll() {
-  for (const it of items('piece').filter((i) => i.src === 'wear')) {
-    await inLine(async () => { try { setThumb(it.id, await shootWear(VIEW[it.slot] || VIEW.other, [it.wid])); } catch (e) { console.warn('[room] no picture of', it.id, e); } });
-    await pause(40);
+
+// ----- when background work may run. Hidden (warming before an open, or after a close) or behind the loading card:
+// at once. While she is on screen: in a quiet moment only, nobody touching the room and the camera still, so her frames
+// stay smooth; a job never waits more than about half a minute.
+let lastInput = -1e9;
+for (const t of ['pointerdown', 'wheel', 'keydown']) window.addEventListener(t, () => { lastInput = performance.now(); }, { capture: true, passive: true });
+window.addEventListener('pointermove', (e) => { if (e.buttons) lastInput = performance.now(); }, { capture: true, passive: true });
+const onScreen = () => isOpen && revealed && document.visibilityState !== 'hidden';
+const idle = (ms) => new Promise((r) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => r(), { timeout: ms }) : setTimeout(r, 80)));
+async function quietSlot() {
+  for (let i = 0; i < 40 && onScreen(); i++) {
+    await idle(600);
+    if (!onScreen()) return;
+    if (performance.now() - lastInput > 1600 && !st.cam.moving()) return;
+    await pause(300);
   }
+}
+
+// ----- the warm-up: every hairstyle and wear piece is fetched one after another in the background and gets its
+// picture on the way, so a first try-on answers at once. The tab on screen goes first.
+const jobs = [];
+function queueWarm() {
   for (const s of sets.filter((x) => !thumbs.has(x.id))) {
     const of = s.pieces.map((id) => cat.get(id));
-    await inLine(async () => { try { setThumb(s.id, await shootWear(VIEW.look, of.filter((i) => i.src === 'wear').map((i) => i.wid), of.filter((i) => i.src === 'builtin' && !i.base).map((i) => i.id))); } catch (e) { console.warn(e); } });
-    await pause(40);
+    jobs.push({ tab: 'looks', wids: of.filter((i) => i.src === 'wear').map((i) => i.wid), run: async () => setThumb(s.id, await shootWear(VIEW.look, of.filter((i) => i.src === 'wear').map((i) => i.wid), of.filter((i) => i.src === 'builtin' && !i.base).map((i) => i.id))) });
   }
-  await hairThumbs();
+  for (const it of items('piece').filter((i) => i.src === 'wear')) jobs.push({ tab: 'clothes', wids: [it.wid], run: async () => setThumb(it.id, await shootWear(VIEW[it.slot] || VIEW.other, [it.wid])) });
+  thumbHue = look.hairColor.toLowerCase();
+  for (const it of items('hair').filter((h) => !thumbs.has(h.id))) jobs.push({ tab: 'hair', hid: it.hid, run: async () => setThumb(it.id, await shootHair(it.hid)) });
+}
+const jobsFor = (tab) => jobs.filter((j) => j.tab === tab).length;
+// Nobody is looking (behind the card, or the page warmed before an open): fetch, parse and build the files of these
+// jobs a few at a time first, so the pictures after it are quick.
+async function preloadFor(list) {
+  if (onScreen()) return;
+  await st.addons.preload('wear', list.flatMap((j) => j.wids || []));
+  if (!onScreen()) await st.addons.preload('hair', list.map((j) => j.hid).filter(Boolean));
+}
+// only: run the jobs of that tab and stop (the pictures behind the loading card); until: stop when it says so.
+async function warm({ only = null, until = () => false } = {}) {
+  while (jobs.length && !until()) {
+    if (only && !jobsFor(only)) return;
+    await quietSlot();
+    const want = only || state.tab;
+    let i = jobs.findIndex((j) => j.tab === want);
+    if (i < 0) { if (only) return; i = 0; }
+    const job = jobs.splice(i, 1)[0];
+    await inLine(async () => { try { await job.run(); } catch (e) { console.warn('[room] no picture:', e); } });
+    await breath();
+  }
 }
 // The style cards show her own colour: a new colour takes every picture again.
 let hairRun = 0, thumbHue = null;
@@ -337,6 +441,7 @@ async function hairThumbs() {
   thumbHue = look.hairColor.toLowerCase();
   for (const it of items('hair')) {
     if (run !== hairRun) return;
+    await quietSlot();
     await inLine(async () => { try { setThumb(it.id, await shootHair(it.hid)); } catch (e) { console.warn('[room] no picture of', it.id, e); } });
     await pause(30);
   }
@@ -805,15 +910,20 @@ function sendLook() {
 function saveSoon() { if (!st || !look) return; clearTimeout(saveTimer); saveTimer = setTimeout(sendLook, 350); }
 
 // ============================================================ open and close (the host's sheet)
-// Every open starts on Looks with the whole of her in view.
+// Every open starts on Looks with the whole of her in view. Before she is ready the open shows the loading card.
 function opened() {
+  isOpen = true;
+  clearTimeout(pauseTimer);
   state.tab = 'looks';
   if (st) st.cam.go(CAM.looks, true);
   paintTabs(); if (st) { paintRack(1); paintDock(); paintCam(); }
+  if (revealed) st.run(true); else maybeReveal();
 }
 // After a close: what she has on is kept (and sent, in case the last change had not gone yet); the next open starts
 // from it.
 function putBack() {
+  isOpen = false;
+  pauseSoon();
   if (!st || !look) return;
   sendLook();
   start = clone(look);
@@ -832,13 +942,14 @@ post({ type: 'ready', protocol: 1 });
 
 (async () => {
   try {
-    st = await bootStage($('canvas'), { onProgress: (k) => { $('veil-bar').style.width = Math.round(k * 80) + '%'; } });
+    st = await bootStage($('canvas'), { onProgress: (k) => cardStep(null, 0.04 + k * 0.44), onStep: (name) => cardStep(name) });
   } catch (e) {
     // Without her files (a build that does not carry them) the room stays quiet: it says so and loads nothing more.
     absent = true;
-    $('veil').classList.add('quiet');
+    $('load').classList.add('quiet');
     paintRack(0);
-    $('veil-t').textContent = e?.notInstalled ? 'Her files are not installed.' : 'She did not load.';
+    $('load-t').textContent = e?.notInstalled ? 'Her files are not installed.' : 'She did not load.';
+    $('load-s').textContent = '';
     log(e?.notInstalled ? 'info' : 'warn', 'dressing room: ' + (e?.message || e));
     document.body.dataset.ready = e?.notInstalled ? 'absent' : 'failed';
     return;
@@ -852,8 +963,9 @@ post({ type: 'ready', protocol: 1 });
   savedRec = null;
   setMorphsNow();
   try { st.life?.setEmotion(look.mood); } catch { /* fine */ }
-  $('veil-bar').style.width = '90%';
+  cardStep('look');
   await applyAll();
+  mark('look');
   st.hooks.add((dt) => {
     if (tween) {
       tween.t = Math.min(1, tween.t + (dt * 1000) / tween.ms);
@@ -864,17 +976,30 @@ post({ type: 'ready', protocol: 1 });
     // the pool of light under her belongs to the whole-body view: it fades as the camera comes close
     $('pool').style.opacity = String(Math.max(0, Math.min(1, (st.zoomK() - 0.62) / 0.3)));
   });
-  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-  builtinThumbs();
-  $('veil-bar').style.width = '100%';
+  cardStep('pictures');
+  await builtinThumbs();
+  mark('pictures');
   paintTabs(); paintRack(1); paintDock(); paintCam();
   st.controls.addEventListener('start', () => { document.querySelector('.hint')?.remove(); });
   st.controls.addEventListener('end', paintCam);
-  $('veil').classList.add('up');
-  if (!calm()) fx.append(html(el('div', 'hint'), ICON.hintTurn));
-  setTimeout(() => document.querySelector('.hint')?.remove(), 4600);
-  document.body.dataset.ready = '1';
-  log('info', `dressing room ready: ${items('piece').length} pieces, ${items('hair').length} hairstyles, ${sets.length} looks`);
-  await warmAll();
+  queueWarm();
+  // Behind the card, the Looks tab's pictures too, so the first thing on screen is whole; someone waiting on the card
+  // waits for them at most LOOKS_CAP_MS (the rest then arrive in quiet moments).
+  if (REVEAL !== 'core') {
+    const t0 = performance.now(), n0 = Math.max(1, REVEAL === 'all' ? jobs.length : jobsFor('looks'));
+    const left = () => (REVEAL === 'all' ? jobs.length : jobsFor('looks'));
+    await preloadFor(REVEAL === 'all' ? jobs : jobs.filter((j) => j.tab === 'looks'));
+    mark('files');
+    await warm({ only: REVEAL === 'all' ? null : 'looks', until: () => { cardStep(null, 0.8 + 0.18 * (1 - left() / n0)); return REVEAL !== 'all' && isOpen && performance.now() - t0 > LOOKS_CAP_MS; } });
+    mark('looks');
+  }
+  paintRack(0);
+  coreDone = true;
+  document.body.dataset.stage = 'core';
+  maybeReveal();
+  await preloadFor(jobs);
+  await warm();
+  mark('warm');
   document.body.dataset.warm = '1';
+  log('info', 'dressing room warm (ms since the page started): ' + timeline.slice(-3).map(([n, ms]) => `${n} ${ms}`).join(', '));
 })();

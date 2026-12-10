@@ -23,6 +23,10 @@ public partial class AvatarTubeWindow
     /// <summary>What a press does (a seam: tests count presses instead of opening a sheet).</summary>
     internal Func<bool> DressingRoomToggle { get; set; } = DressingRoomHost.Toggle;
 
+    /// <summary>The hanger came or went (a seam: tests leave the room's warm-up alone). The host warms the room behind
+    /// the scenes while the hanger shows and the app is idle, and lets a room nobody opens go (DressingRoomHost.DoorShown).</summary>
+    internal Action<bool> DressingDoorChanged { get; set; } = DressingRoomHost.DoorShown;
+
     /// <summary>True while the hanger shows.</summary>
     internal bool DressingDoorShown => this.FindControl<Border>("BtnDressingRoom")?.IsVisible == true;
 
@@ -36,6 +40,7 @@ public partial class AvatarTubeWindow
                                                                  CoreSettings.Current?.AvatarGeneration, DressingFilesInstalled());
             if (hanger.IsVisible == open) return;
             hanger.IsVisible = open;
+            DressingDoorChanged(open);
             if (open) ToolTip.SetTip(hanger, "Dressing room");
             else if (DressingRoomHost.IsOpen) DressingRoomHost.CloseFor(DressingRoomHost.CloseDoorGone);
             RequestInputShape();

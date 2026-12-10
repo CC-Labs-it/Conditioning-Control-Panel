@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.IO;
 using System.Threading.Tasks;
 using Avalonia;
@@ -30,7 +32,8 @@ public class AvatarTubeDressingDoorTests
         var (savedSettings, savedMod) = (CoreSettings.ServiceProvider, CoreMods.ActiveModIdProvider);
         int presses = 0;
         var tube = new AvatarTubeWindow(null) { RainPackRoot = root, RainGateOn = () => true, V2FolderFor = _ => "avatar3d_emotes",
-                                                DressingFilesInstalled = () => true, DressingRoomToggle = () => { presses++; return true; } };
+                                                DressingFilesInstalled = () => true, DressingRoomToggle = () => { presses++; return true; },
+                                                DressingDoorChanged = _ => { } };   // the room's warm-up stays out of these tests
         try
         {
             CoreSettings.ServiceProvider = () => service; CoreMods.ActiveModIdProvider = () => "builtin-bambisleep";
@@ -100,10 +103,16 @@ public class AvatarTubeDressingDoorTests
     [Fact]
     public Task TheDoorGoesWhenThePillGoesBackToClassic() => WithTube(async (tube, service, _) =>
     {
+        var told = new List<bool>();
+        tube.DressingDoorChanged = told.Add;
         await tube.RefreshRainPlayback();
         Assert.True(tube.DressingDoorShown);
         service.Current.AvatarGeneration = "v1";
         await tube.RefreshRainPlayback();
         Assert.False(tube.DressingDoorShown);
+        // the host hears each change once (it warms the room while the hanger shows and lets it go after)
+        Assert.NotEmpty(told);
+        Assert.False(told[^1]);
+        Assert.Equal(told.Count, told.Distinct().Count());
     });
 }

@@ -53,6 +53,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             if (_page != null && _pageUrl == null) Navigate(SheetUrl());
         }
 
+        /// <summary>The dressing room's idle pre-warm (lane zroomload): make the page and load <paramref name="url"/> now,
+        /// hidden, for a later open; its <c>ready</c> waits for that open's init as a warmed counter page does. False when
+        /// the sheet already has a page, is open or sliding, or its window is hidden.</summary>
+        internal bool WarmPageNow(Uri url)
+        {
+            if (_disposed || HasPage || _session != 0 || _down || !DoorWindow.IsVisible) return false;
+            EnsurePage();
+            if (_page == null) return false;
+            Navigate(url);
+            return true;
+        }
+
+        /// <summary>Let the kept page go (its browser process and the memory it holds) while no open holds it, so a room
+        /// nobody opened for a while costs nothing; the next open loads it again. False when it cannot.</summary>
+        internal bool ReleasePage()
+        {
+            if (_disposed || _session != 0 || _down || _page == null) return false;
+            DropPage();
+            return true;
+        }
+
         partial void DropOpen()
         {
             _live = false;

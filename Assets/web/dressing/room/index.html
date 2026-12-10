@@ -27,6 +27,16 @@
     <button class="s-close" id="close">Close</button>
   </header>
   <nav class="s-tabs" id="tabs"></nav>
+  <!-- The loading card: the room builds behind it (her model, first look and first pictures) and it goes once her
+       first frames are smooth. The header stays above it, so Close always works. -->
+  <div class="load" id="load" role="status" aria-live="polite">
+    <div class="load-in">
+      <span class="load-coin" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M32 22v-3.2c0-2.6 5.4-3.4 5.4-8a5.4 5.4 0 0 0-10.8 0M32 22 9.5 40.5c-2.2 1.8-1 5 1.8 5h41.4c2.8 0 4-3.2 1.8-5z"/></svg></span>
+      <b id="load-t">Getting her ready</b>
+      <span class="load-s" id="load-s">Fetching her files</span>
+      <i class="load-track"><u id="load-bar"></u></i>
+    </div>
+  </div>
   <div class="s-main">
     <section class="stage" id="stage">
       <div class="drape"></div>
@@ -41,7 +51,7 @@
           <button class="btn line small" id="dice" title="Surprise me"></button>
         </div>
       </div>
-      <div class="veil" id="veil"><div class="veil-in"><img id="veil-star" src="./star.png" alt=""><b id="veil-t">Getting her ready</b><i id="veil-track"><u id="veil-bar"></u></i></div></div>
+      <div class="veil" id="veil"></div>
     </section>
     <section class="rack" id="rack"></section>
   </div>
