@@ -669,8 +669,9 @@ public sealed partial class FriendsDrawerTests
         var asked = 0;
         d.InvitesRequested += () => asked++;
         Tagged<Button>(d, "friends-add-open")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        Assert.Equal(subscriber, Tagged<WrapPanel>(d, "friends-invite-line")!.IsVisible);
-        Tagged<Button>(d, "friends-invite-link")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(subscriber, Tagged<TextBlock>(d, "friends-invite-line")!.IsVisible);
+        Tagged<TextBlock>(d, "friends-invite-line")!.RaiseEvent(new global::Avalonia.Input.KeyEventArgs
+            { RoutedEvent = global::Avalonia.Input.InputElement.KeyDownEvent, Key = global::Avalonia.Input.Key.Enter });
         Assert.Equal(1, asked);
     });
     // ---- open goon tables (WPF FriendsDrawer.Tables.cs; ConditioningControlPanel.Tests/FriendsDrawerTablesTests) ----
@@ -909,7 +910,7 @@ public sealed partial class FriendsDrawerTests
     });
 
     [Fact]
-    public Task GoonInviteFailedShowsMessageThrowsFloatingWordWhenFoldedAndUnsubscribeStopsTimers() => AvaloniaTestDispatcher.RunAsync(async () =>
+    public Task GoonInviteFailedShowsMessageThrowsFloatingWordWhenFoldedAndTheHoldOutlivesTheFold() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         var oldCode = FriendsInviteCodes.GoonCode;
         var oldCanHost = FriendsInviteCodes.CanHostGoon;
@@ -940,12 +941,12 @@ public sealed partial class FriendsDrawerTests
             Assert.False(timers[0].Disposed);
             Assert.Empty(host.OwnedWindows.OfType<FloatingWord>());
 
-            // Unsubscribe (called on OnClosed / teardown) disposes active _resultTimers immediately.
+            // WPF FriendsDrawer.cs:203-213 (lane y46 item 16): the fold leaves the result's 5 s hold running.
             d.OnClosed();
-            Assert.True(timers[0].Disposed);
+            Assert.False(timers[0].Disposed);
 
-            // Re-opening, starting a room open, then folding before it finishes allocates no new timer post-Unsubscribe,
-            // while still throwing the FloatingWord fallback outside the folded drawer.
+            // Re-opening, starting a room open, then folding before it finishes: WPF ShowNote(timed) words the folded
+            // row too (Pickers.cs:154, ShowTimed :1154), replacing the first hold, and the FloatingWord flies outside.
             d.OnOpened();
             d.Toggle("u_on");
             var waiting = new TaskCompletionSource<(string?, bool)>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -955,7 +956,9 @@ public sealed partial class FriendsDrawerTests
             waiting.SetResult((null, false));
             Assert.Null(await pending);
             Assert.Empty(wire.Sends);
-            Assert.Single(timers); // no new timer allocated after Unsubscribe
+            Assert.Equal(2, timers.Count);
+            Assert.True(timers[0].Disposed);
+            Assert.False(timers[1].Disposed);
             var word = Assert.Single(host.OwnedWindows.OfType<FloatingWord>());
             Assert.Equal(Loc.Get("friends_invite_goon_failed"), word.GetLogicalDescendants().OfType<TextBlock>().Single().Text);
         }

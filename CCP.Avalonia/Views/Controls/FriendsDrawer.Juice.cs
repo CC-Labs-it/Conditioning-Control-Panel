@@ -123,9 +123,40 @@ public sealed partial class FriendsDrawer
         if (k <= 0 || !_avatars.TryGetValue(friendId, out var av)) return;
         var hop = new TranslateTransform();
         av.RenderTransform = hop;
-        var bounce = new BounceEaseOut();
-        Play(av, 560, t => hop.Y = t <= 170 ? -10 * k * QuadOut(t / 170) : -10 * k * (1 - bounce.Ease((t - 170) / 390)));
+        Play(av, 560, t => hop.Y = t <= 170 ? -10 * k * QuadOut(t / 170) : -10 * k * (1 - WpfBounce.EaseOut(Math.Clamp((t - 170) / 390, 0, 1), 2, 3)));
         PlayLinkFx(av, false, Mint, 8);
+    }
+
+    /// <summary>WPF's BounceEase (System.Windows.Media.Animation.BounceEase.EaseInCore), so the hop lands as WPF
+    /// Juice.cs:146-151 does with Bounces = 2, Bounciness = 3; Avalonia's fixed BounceEaseOut has other bounces.
+    /// EaseIn(t): the bounces are arcs whose lengths shrink by the ratio b, summing to
+    /// S = (1 - b^n) / (1 - b) + b^n / 2 units; at u = t·S the arc index is i = floor(log_b(u·(b - 1) + 1)), its span
+    /// [(1 - b^i) / ((1 - b)·S), (1 - b^(i+1)) / ((1 - b)·S)], its height (1/b)^(n - i), and the value is that arc:
+    /// -(h / r²)·(t - mid - r)·(t - mid + r). EaseOut(t) = 1 - EaseIn(1 - t).</summary>
+    internal static class WpfBounce
+    {
+        internal static double EaseIn(double t, int bounces, double bounciness)
+        {
+            double n = Math.Max(0.0, bounces);
+            double b = bounciness;
+            if (b < 1.0 || Math.Abs(b - 1.0) < 1e-12) b = 1.001;
+            double pow = Math.Pow(b, n);
+            double oneMinusB = 1.0 - b;
+            double sumOfUnits = (1.0 - pow) / oneMinusB + pow * 0.5;
+            double unitAtT = t * sumOfUnits;
+            double bounceAtT = Math.Log(-unitAtT * (1.0 - b) + 1.0, b);
+            double start = Math.Floor(bounceAtT);
+            double end = start + 1.0;
+            double startTime = (1.0 - Math.Pow(b, start)) / (oneMinusB * sumOfUnits);
+            double endTime = (1.0 - Math.Pow(b, end)) / (oneMinusB * sumOfUnits);
+            double midTime = (startTime + endTime) * 0.5;
+            double timeRelativeToPeak = t - midTime;
+            double radius = midTime - startTime;
+            double amplitude = Math.Pow(1.0 / b, n - start);
+            return -amplitude / (radius * radius) * (timeRelativeToPeak - radius) * (timeRelativeToPeak + radius);
+        }
+
+        internal static double EaseOut(double t, int bounces, double bounciness) => 1.0 - EaseIn(1.0 - t, bounces, bounciness);
     }
 
     private void OnSnapshot(FriendsSnapshot snap)
