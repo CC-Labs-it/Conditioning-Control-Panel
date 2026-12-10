@@ -34,6 +34,7 @@ public class EmoteCustomBoxThemeTests
                 Assert.True(placeholder.IsVisible);
                 Assert.Equal(FontStyle.Italic, placeholder.FontStyle);
                 Assert.Equal(Color.Parse("#5A5A75"), ((ISolidColorBrush)placeholder.Foreground!).Color);
+                Assert.Equal(1d, placeholder.Opacity);   // WPF Resources/Theme/MainWindow.xaml:1725-1731 sets none
                 box.Text = "typed";
                 Dispatcher.UIThread.RunJobs();
                 Assert.False(placeholder.IsVisible);

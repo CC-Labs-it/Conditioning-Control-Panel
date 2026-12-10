@@ -205,9 +205,10 @@
             <Setter Property="MaxLength" Value="60"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="PlaceholderForeground" Value="#5A5A75"/>
+            <!-- Full strength in that brush in every state is Controls.PlaceholderLook (a style cannot
+                 outrank the 0.5 Fluent's template sets on the part). -->
             <Style Selector="^ /template/ TextBlock#PART_Placeholder">
                 <Setter Property="FontStyle" Value="Italic"/>
-                <Setter Property="Opacity" Value="1"/>
             </Style>
             <Style Selector="^:not(:focus) /template/ Border#PART_BorderElement">
                 <Setter Property="BorderBrush" Value="#3A3A55"/>

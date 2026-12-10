@@ -27,7 +27,9 @@
        x:Name on a Transform / ImageBrush -> same rule, same fix; see the ponytail notes below
        Storyboard + RelativeTransform   ->  dropped with the OG border's rotation (ponytail below)
        TextBox placeholder VisualBrush  ->  Watermark (native; the Text="" trigger has no Avalonia
-                                            equivalent and needs none)
+                                            equivalent and needs none). WPF :1114 sets Background
+                                            locally, which outranks its own Style trigger, so WPF never
+                                            draws the #6C6590 hint: a WPF defect, not ported (lane y48).
        MouseLeftButtonUp="…"            ->  PointerReleased="…"
        hover:HoverPop.IsEnabled         ->  unchanged (Controls/HoverPop.cs)
        FontFamily="/Fonts/#Fredoka, …"  ->  "Fredoka, Segoe UI" (bundled, AppFonts)
@@ -969,7 +971,7 @@
                                     <Grid ColumnDefinitions="*,Auto">
                                         <TextBox x:Name="TxtProfileSearch" Background="Transparent" BorderThickness="0"
                                                  Foreground="White" Padding="2,0,0,0" MinHeight="0"
-                                                 Watermark="{loc:Str label_search_by_display_name}"
+                                                 Watermark="{loc:Str label_search_by_display_name}" PlaceholderForeground="#6C6590"
                                                  FontSize="12" VerticalAlignment="Center" KeyDown="TxtProfileSearch_KeyDown"/>
                                         <Button Grid.Column="1" Background="Transparent" BorderThickness="0"
                                                 Foreground="#FF69B4" FontSize="14" Cursor="Hand" Click="BtnProfileSearch_Click"
