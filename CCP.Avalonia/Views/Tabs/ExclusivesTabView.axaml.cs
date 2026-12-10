@@ -133,7 +133,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// <summary>
         /// WPF Views/Tabs/ExclusivesTabView.xaml.cs:133: Settings &gt; Account &amp; Plans hosts this view inline with
         /// its own header, the tier plates and a link to the Premium page; the spotlight and shelf stay on the
-        /// Premium page. The inner scroller is disabled so the Settings page owns the wheel.
+        /// Premium page. The inner scroller is unhooked (its content lifted out, as WPF does) so the Settings
+        /// page owns the wheel.
         /// </summary>
         public bool PlansMode
         {
@@ -147,9 +148,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 this.FindControl<Control>("InvitesHost")!.IsVisible = value;
                 BindLoc("TxtVaultTitle", value ? "plans_header_title" : "premium_page_title");
                 BindLoc("TxtVaultSub", value ? "plans_header_sub" : "premium_page_sub");
-                this.FindControl<ScrollViewer>("ContentScroll")!.VerticalScrollBarVisibility =
+                var scroll = this.FindControl<ScrollViewer>("ContentScroll")!;
+                scroll.VerticalScrollBarVisibility =
                     value ? global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
                           : global::Avalonia.Controls.Primitives.ScrollBarVisibility.Auto;
+                // WPF ExclusivesTabView.xaml.cs:152-160: lift the content out of the ScrollViewer, so every wheel
+                // notch over the embedded page reaches the Settings page's own scroller.
+                if (value && scroll.Content is Control content && scroll.Parent is Panel host)
+                {
+                    var index = host.Children.IndexOf(scroll);
+                    scroll.Content = null;
+                    host.Children.RemoveAt(index);
+                    host.Children.Insert(index, content);
+                }
             }
         }
 
