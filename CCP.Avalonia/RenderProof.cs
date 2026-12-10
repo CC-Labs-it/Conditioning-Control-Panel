@@ -107,7 +107,9 @@ namespace ConditioningControlPanel.Avalonia
                         window = w;
                         if (double.IsNaN(w.Width) || w.Width < 200) w.Width = 1100;
                         // The mock haptics toast keeps its WPF 240x92; every other frame is unchanged.
-                        if (double.IsNaN(w.Height) || (w.Height < 200 && w is not global::ConditioningControlPanel.Avalonia.Views.Overlays.HapticMockToastWindow)) w.Height = 780;
+                        // A window that sizes its own height (SizeToContent) keeps it: the name dialogs grow past WPF's cut.
+                        if (w.SizeToContent is not (SizeToContent.Height or SizeToContent.WidthAndHeight) &&
+                            (double.IsNaN(w.Height) || (w.Height < 200 && w is not global::ConditioningControlPanel.Avalonia.Views.Overlays.HapticMockToastWindow))) w.Height = 780;
                     }
                     else
                     {
