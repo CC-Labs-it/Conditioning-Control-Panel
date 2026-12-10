@@ -94,13 +94,14 @@ public partial class ModCreatorWindow
             triggerPicker.IsVisible = isNew && triggers.Length > 0;
             idPicker.IsVisible = !isNew && card.OverrideId != null;
             card.Id.IsVisible = isNew || card.OverrideId == null;
+            // WPF Barks.cs:183 and :261: the new-rule id box and the override box with no base list to pick from.
+            card.Id.Watermark = Loc.Get(isNew ? "mod_barks_id_example" : "mod_barks_base_id_hint");
         }
         ShowTrigger();
         card.Override.IsCheckedChanged += (_, _) => ShowTrigger();
         card.Id.Width = 260; card.Id.HorizontalAlignment = HorizontalAlignment.Left;
         card.Trigger.Width = 240; card.Trigger.HorizontalAlignment = HorizontalAlignment.Left;
-        card.Id.Watermark = Loc.Get("mod_barks_id");
-        card.Trigger.Watermark = Loc.Get("mod_barks_trigger");
+        card.Trigger.Watermark = Loc.Get("mod_barks_trigger_example");   // WPF Barks.cs:194
         card.Frame = new Border
         {
             Background = Brush.Parse("#23233F"), BorderBrush = Brush.Parse("#35355A"),
@@ -232,7 +233,7 @@ public partial class ModCreatorWindow
         var text = new TextBox
         {
             Text = original is JObject obj ? obj.Value<string>("text") ?? "" : original.Value<string>() ?? "",
-            Watermark = Loc.Get("mod_barks_line"), Width = 280, Margin = new Thickness(0, 0, 6, 0),
+            Watermark = Loc.Get("mod_barks_line_example"), Width = 280, Margin = new Thickness(0, 0, 6, 0),
         };
         row.Children.Add(text);
         var attach = new Button { Content = Loc.Get("mod_event_attach") };
