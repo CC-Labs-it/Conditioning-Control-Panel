@@ -268,12 +268,18 @@ namespace ConditioningControlPanel.Avalonia.Platform
             {
                 var lifetime = global::Avalonia.Application.Current?.ApplicationLifetime
                     as global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime;
-                await new Views.Dialogs.MessageDialog(ConditioningControlPanel.Localization.Loc.Get("mindwipe_title"), ConditioningControlPanel.Localization.Loc.Get("mindwipe_no_audio_files"), showCancel: false)
-                    .ShowDialogSafe(lifetime?.MainWindow);
+                await BuildNoClipsBox().ShowDialogSafe(lifetime?.MainWindow);
             }
             catch (Exception ex) { Log.Debug(ex, "MindWipe: no-clips box"); }
             finally { _noClipsBoxOpen = false; }
         }
+
+        /// <summary>The box itself: WPF MindWipeService.cs:875-879, title mindwipe_title, text
+        /// mindwipe_no_audio_files, OK only, MessageBoxImage.Warning.</summary>
+        internal static Views.Dialogs.MessageDialog BuildNoClipsBox() =>
+            new(ConditioningControlPanel.Localization.Loc.Get("mindwipe_title"),
+                ConditioningControlPanel.Localization.Loc.Get("mindwipe_no_audio_files"), showCancel: false,
+                icon: Views.Dialogs.MessageIcon.Warning);
 
         private void PlayOnce(long generation)
         {
