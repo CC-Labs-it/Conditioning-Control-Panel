@@ -165,7 +165,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 App.FeatureDayLog?.Rebaseline("welcome-back restore");
                 CoreSettings.Current.LastSeenVersion = CoreReleaseContent.AppVersion;
                 CoreSettings.Save();
-                CoreEngine.Reconcile();
+                // WPF App.xaml.cs:5585-5590 only repaints (ApplySessionSettings = LoadSettings under _isLoading):
+                // a restore stops what the backup clears and never starts a feature (decisions row
+                // 2026-12-10-remember-recall-reconcile, lane z21).
+                CoreEngine.ReconcileStopOnly();
                 Shell()?.AppSettingsPage?.RefreshSections();
             }
             catch (Exception ex)

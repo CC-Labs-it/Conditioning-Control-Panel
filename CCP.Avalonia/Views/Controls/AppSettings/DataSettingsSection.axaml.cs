@@ -161,7 +161,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 DefaultExtension = ".ccpphrases.json",
                 FileTypeChoices = new[]
                 {
-                    new FilePickerFileType(Loc.Get("set2_data_phrase_backup_title")) { Patterns = new[] { "*.ccpphrases.json" } },
+                    new FilePickerFileType("Phrase backup (*.ccpphrases.json)") { Patterns = new[] { "*.ccpphrases.json" } },
                 },
             });
             if (file?.TryGetLocalPath() is not { } path) return;
@@ -193,8 +193,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 AllowMultiple = false,
                 FileTypeFilter = new[]
                 {
-                    new FilePickerFileType(Loc.Get("set2_data_phrase_backup_title")) { Patterns = new[] { "*.ccpphrases.json" } },
-                    new FilePickerFileType("All files") { Patterns = new[] { "*" } },
+                    new FilePickerFileType("Phrase backup (*.ccpphrases.json)") { Patterns = new[] { "*.ccpphrases.json" } },
+                    new FilePickerFileType("All files (*.*)") { Patterns = new[] { "*" } },
                 },
             });
             if (files.Count != 1 || files[0].TryGetLocalPath() is not { } path) return;

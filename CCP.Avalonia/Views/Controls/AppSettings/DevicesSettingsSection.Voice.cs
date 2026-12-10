@@ -114,7 +114,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         }
 
         /// <summary>WPF BtnSetPttKey_Click / CapturePttKey: the next real key is the push-to-talk key; a
-        /// lone modifier keeps waiting. Losing the window cancels, as the pause-key capture here does.</summary>
+        /// lone modifier keeps waiting. As WPF (MainWindow.Autonomy.cs:699-722) losing the window does not cancel
+        /// while the global listener is live (the panic key still reaches its hook); with none (Linux off X11), losing
+        /// the window cancels, so an abandoned in-window capture cannot swallow the panic key's only route, as the
+        /// panic and pause captures do (StartKeyCapture).</summary>
         internal void BtnSetPttKey_Click(object? sender, RoutedEventArgs e)
         {
             if (_capturingPttKey) return;
@@ -122,7 +125,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             _capturingPttKey = true;
             SetButtonLabel(BtnSetPttKey, Loc.Get("rf_btn_press_a_key"));
             top.AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
-            if (top is Window window) window.Deactivated += OnCancel;
+            if (!Platform.KeyCapture.GlobalListenerLive() && top is Window window) window.Deactivated += OnCancel;
             _cancelPttCapture = Detach;
 
             void Detach()

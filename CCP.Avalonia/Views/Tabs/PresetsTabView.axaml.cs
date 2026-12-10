@@ -149,7 +149,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// 30% the zone hue): <c>SdPresetInk</c> for preset chip names (Studio pink) and
         /// <c>SdSessionInk</c> for session row names (SectionHueNotifications blue). Code-built chips
         /// and rows reach them through the tab's themes by DynamicResource; re-mixed each time the
-        /// tab is attached, so a mod retheme lands.
+        /// tab is attached or shown (WPF IsVisibleChanged), so a mod retheme lands.
         /// </summary>
         internal void PaintInks()
         {

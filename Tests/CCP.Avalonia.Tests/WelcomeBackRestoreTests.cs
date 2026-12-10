@@ -307,6 +307,52 @@ public sealed class WelcomeBackRestoreTests
         }
     });
 
+    /// <summary>WPF App.xaml.cs:5585-5590: a welcome-back restore only repaints. With the engine running and Mind Wipe
+    /// plus its loop on in the backup, the restore takes the values and starts neither (lane z21).</summary>
+    [Fact]
+    public Task RestoreWithTheEngineRunningNeverStartsMindWipe() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var saved = (CoreSettings.ServiceProvider, CoreSession.IsSessionRunningProvider, CoreSession.IsEngineRunningProvider,
+            WelcomeBackOffer.Shell, CoreSecrets.RetrieveProvider, CoreSecrets.StoreProvider);
+        var mw = (CoreMindWipe.StartProvider, CoreMindWipe.StartLoopProvider, CoreMindWipe.IsRunningProvider, CoreMindWipe.IsLoopingProvider);
+        var inbox = StartupLadder.Inbox.Items.ToArray();
+        try
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            StartupLadder.ResetForTests();
+            var service = new SettingsService();
+            CoreSettings.ServiceProvider = () => service;
+            service.Current.UnifiedId = "welcome-test";
+            CoreSecrets.RetrieveProvider = _ => null;
+            CoreSecrets.StoreProvider = (_, _) => { };
+            CoreSession.IsSessionRunningProvider = () => false;
+            CoreSession.IsEngineRunningProvider = () => true;
+            WelcomeBackOffer.Shell = () => null;
+            var starts = 0;
+            CoreMindWipe.StartProvider = (_, _) => starts++;
+            CoreMindWipe.StartLoopProvider = _ => starts++;
+            CoreMindWipe.IsRunningProvider = () => false;
+            CoreMindWipe.IsLoopingProvider = () => false;
+            WelcomeBackOffer.ApplyRestore(new AppSettings { MindWipeEnabled = true, MindWipeLoop = true });
+            Assert.Empty(StartupLadder.Inbox.Items);
+            Assert.True(service.Current.MindWipeEnabled);
+            Assert.True(service.Current.MindWipeLoop);
+            Assert.Equal(0, starts);
+            return Task.CompletedTask;
+        }
+        finally
+        {
+            StartupLadder.ResetForTests();
+            (CoreSettings.ServiceProvider, CoreSession.IsSessionRunningProvider, CoreSession.IsEngineRunningProvider,
+                WelcomeBackOffer.Shell, CoreSecrets.RetrieveProvider, CoreSecrets.StoreProvider) = saved;
+            (CoreMindWipe.StartProvider, CoreMindWipe.StartLoopProvider, CoreMindWipe.IsRunningProvider, CoreMindWipe.IsLoopingProvider) = mw;
+            foreach (var item in inbox) StartupLadder.Inbox.Items.Add(item);
+        }
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

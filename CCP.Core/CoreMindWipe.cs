@@ -93,8 +93,9 @@ namespace ConditioningControlPanel
         }
 
         /// <summary>WPF <c>MindWipeRunRule.ApplyToService</c> over the seams: call after anything writes
-        /// <c>MindWipeEnabled</c> or <c>MindWipeLoop</c>.</summary>
-        public static void ApplyRunRule()
+        /// <c>MindWipeEnabled</c> or <c>MindWipeLoop</c>. <paramref name="stopOnly"/> applies only the
+        /// stop half of the plan (the Remember recall, whose WPF twin starts nothing).</summary>
+        public static void ApplyRunRule(bool stopOnly = false)
         {
             var s = CoreSettings.Current;
             var plan = ForFlags(CoreSession.IsEngineRunning, CoreSession.IsSessionRunning, s.MindWipeEnabled,
@@ -102,6 +103,7 @@ namespace ConditioningControlPanel
             var volume = s.MindWipeVolume / 100.0;
             if (plan.Stop) Stop();
             if (plan.StopLoop) StopLoop();
+            if (stopOnly) return;
             if (plan.Start) Start(s.MindWipeFrequency, volume);
             if (plan.StartLoop) StartLoop(volume);
         }

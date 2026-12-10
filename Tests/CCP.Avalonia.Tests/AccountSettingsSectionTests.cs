@@ -784,4 +784,35 @@ public sealed class AccountSettingsSectionTests
         }
     });
 
+    /// <summary>WPF MainWindow.Patreon.cs:842: a link that throws says "Failed to link Discord account." with the
+    /// provider capitalised, then the exception text (lane z21).</summary>
+    [Fact]
+    public Task LinkThatThrowsNamesTheProviderCapitalisedAsWpf() => RunAsync(async (_, section, s, _) =>
+    {
+        s.UnifiedId = "u-test";
+        s.HasLinkedDiscord = false;
+        using var server = new LinkServer(true);
+        AccountSeed.Seed(p => new ProviderSubscription(p, () => s), p => new DiscordAccount(() => p, () => s, server));
+        var oldProbe = LoginDialog.ProxyReachable;
+        var oldTell = AccountSettingsSection.Tell;
+        var bodies = new List<string>();
+        LoginDialog.ProxyReachable = _ => Task.FromResult(true);
+        AccountSettingsSection.Tell = (_, _, body, _) => { bodies.Add(body); return Task.CompletedTask; };
+        section.OpenProviderForTest = _ => throw new InvalidOperationException("boom");
+        try
+        {
+            await section.LinkAsync("discord", section.FindControl<Button>("BtnLinkDiscord")!, "TxtBtnLinkDiscord").WaitAsync(TimeSpan.FromSeconds(15));
+            var body = Assert.Single(bodies);
+            Assert.StartsWith(Loc.GetF("account_link_failed_generic", "Discord") + "\n\n", body);
+            Assert.EndsWith("boom", body);
+            Assert.True(section.FindControl<Button>("BtnLinkDiscord")!.IsEnabled);
+        }
+        finally
+        {
+            LoginDialog.ProxyReachable = oldProbe;
+            AccountSettingsSection.Tell = oldTell;
+            section.OpenProviderForTest = null;
+        }
+    });
+
 }

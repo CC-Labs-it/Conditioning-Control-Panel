@@ -230,4 +230,41 @@ public sealed class DevicesVoiceModesTests
             CoreSettings.SaveImmediate();
         }
     }
+
+    /// <summary>Audit e4 item 4: WPF's push-to-talk capture (MainWindow.Autonomy.cs:699-722) keeps waiting when the
+    /// window loses focus. Here it does the same while the global listener is live; with none (Linux off X11), losing
+    /// the window cancels, so an abandoned capture cannot swallow the in-window panic key.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task PttKeyCaptureSurvivesLosingTheWindowOnlyWithAGlobalListener(bool globalListener) => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var s = CoreSettings.Current;
+        var oldKey = s.SpeechPushToTalkKey;
+        var oldLive = global::ConditioningControlPanel.Avalonia.Platform.KeyCapture.GlobalListenerLive;
+        global::ConditioningControlPanel.Avalonia.Platform.KeyCapture.GlobalListenerLive = () => globalListener;
+        var section = new DevicesSettingsSection();
+        var window = new Window { Content = section };
+        window.Show();
+        try
+        {
+            s.SpeechPushToTalkKey = "F2";
+            section.BtnSetPttKey_Click(null, new RoutedEventArgs());
+            typeof(WindowBase).GetMethod("HandleDeactivated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(window, null);   // the player clicks into another app, then comes back and presses a key
+            window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F7 });
+            Assert.Equal(globalListener ? "F7" : "F2", s.SpeechPushToTalkKey);
+            Assert.IsType<TextBlock>(section.FindControl<Button>("BtnSetPttKey")!.Content);   // the label is back either way
+        }
+        finally
+        {
+            window.Close();
+            global::ConditioningControlPanel.Avalonia.Platform.KeyCapture.GlobalListenerLive = oldLive;
+            s.SpeechPushToTalkKey = oldKey;
+        }
+        return Task.CompletedTask;
+    });
 }
