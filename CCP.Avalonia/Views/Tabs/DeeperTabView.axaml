@@ -162,10 +162,14 @@
 
                     <!-- CENTER: name + meta line -->
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding Name}"
-                                   Foreground="{DynamicResource TextLightBrush}"
-                                   FontSize="13" FontWeight="SemiBold"
-                                   TextTrimming="CharacterEllipsis"/>
+                        <!-- WPF DeeperTabView.xaml:200: the shared VR tag when the row's HypnoTube video has VR. -->
+                        <DockPanel>
+                            <fx:VrTag DockPanel.Dock="Right" IsVisible="{Binding ShowVr}"/>
+                            <TextBlock Text="{Binding Name}"
+                                       Foreground="{DynamicResource TextLightBrush}"
+                                       FontSize="13" FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis"/>
+                        </DockPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
                             <!-- Catalogue submission status pill (pending / published / rejected) -->
                             <Border Background="{Binding SubmissionBadgeBg}"

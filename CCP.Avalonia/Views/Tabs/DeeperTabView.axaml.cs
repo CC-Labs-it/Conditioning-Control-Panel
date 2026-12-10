@@ -624,6 +624,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     isAudio ? (byte)0xB4 : (byte)0xFF)),
                 CreatorDisplay = entry.Creator,
                 ShowCreator = !string.IsNullOrEmpty(entry.Creator),
+                ShowVr = global::ConditioningControlPanel.Avalonia.App.Vr?.Index.HasVr(entry.MediaSource) == true,
                 MediaSourceGlyph = source.Glyph,
                 MediaSourceLabel = source.Label,
                 MediaSourceTooltip = source.Glyph == IconKind.Warning ? Loc.Get("deeper_hub_tip_media_missing") : source.Label,
@@ -759,6 +760,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         public string CreatorDisplay { get; init; } = "";
         public bool ShowCreator { get; init; }
+        /// <summary>WPF DeeperHub ShowVr: the shared VR tag, the row's HypnoTube video has VR in the day's index.</summary>
+        public bool ShowVr { get; init; }
 
         public string MediaSourceLabel { get; init; } = "";
         public string MediaSourceTooltip { get; init; } = "";
