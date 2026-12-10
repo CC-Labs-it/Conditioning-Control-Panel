@@ -74,7 +74,7 @@ public sealed class ProgramsRunViewTests
 
             Assert.True(F<StackPanel>("ProgramsRunPanel").IsEffectivelyVisible);
             Assert.False(F<StackPanel>("ProgramsBrowsePanel").IsVisible);
-            Assert.True(F<Border>("RunReadOnlyNote").IsEffectivelyVisible);
+            Assert.Equal(!OperatingSystem.IsWindows(), F<Border>("RunReadOnlyNote").IsEffectivelyVisible);   // WPF says nothing on Windows
             Assert.Equal(program.Title, F<TextBlock>("TxtRunProgramTitle").Text);
             Assert.Equal(Loc.GetF("programs_day_counter", 2, program.LengthDays), F<TextBlock>("TxtRunDayCounter").Text);
             Assert.Equal($"1 / {program.LengthDays}", F<TextBlock>("TxtRunStatDone").Text);

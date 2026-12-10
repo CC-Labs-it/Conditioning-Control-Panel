@@ -68,8 +68,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>WPF StartSession: the engine start (through the portal wrapper, so the panic key is
-        /// bound first) and the runner start in one step - SessionRunner.Start starts CoreEngine itself.</summary>
-        internal void StartSession(Session session, bool remote = false, Func<bool>? stillCurrent = null)
+        /// bound first) and the runner start in one step - SessionRunner.Start starts CoreEngine itself.
+        /// <paramref name="program"/>: today's program session (WPF StartProgramSession, ProgramsTab.cs:2200-2232).</summary>
+        internal void StartSession(Session session, bool remote = false, Func<bool>? stillCurrent = null, bool program = false)
         {
             var gen = ++_engineGen;
             _pendingUserEngineGen = gen;
@@ -100,6 +101,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         PinkFilterOverlay.Stop();
                         SpiralOverlay.Stop();
                     }
+                    // WPF ProgramsTab.cs:2210-2219: a program start with the engine off stops the pink filter and the
+                    // spiral the engine start held; the session's own settings bring them back (Refresh below).
+                    if (program && !engineWasRunning)
+                    {
+                        PinkFilterOverlay.Stop();
+                        SpiralOverlay.Stop();
+                    }
+                    ProgramStartProbe?.Invoke(session);
                     // WPF StartEngine :444, before StartSessionAsync applies the session: it reads the
                     // player's own video switch, scans off the UI thread and asks once per launch. Every
                     // session start runs it there, the list (Presets.cs:1636), Programs (ProgramsTab.cs:2214)
@@ -136,7 +145,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 {
                     Platform.DareHead.Interrupt();
                     Log.Error(ex, "Failed to start session");
-                    _ = MessageDialog.ShowAsync(this, Loc.Get("title_error"), Loc.GetF("msg_failed_to_start_session", ex.Message));
+                    if (program) ShowProgramSessionStartFailed();   // WPF ProgramsTab.cs:2224-2232: its own words
+                    else _ = MessageDialog.ShowAsync(this, Loc.Get("title_error"), Loc.GetF("msg_failed_to_start_session", ex.Message));
                 }
                 OnSessionTick();   // WPF OnSessionStarted: labels + the feature lock at once, not a second later
             });
@@ -177,6 +187,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         internal Action<Action> ResumeEffect = StartEffect;
+
+        /// <summary>Test seam (P08): called with the session just before the runner starts it, so a test can fail a start.</summary>
+        internal Action<Session>? ProgramStartProbe;
 
         /// <summary>WPF BtnPauseSession_Click: resume at once; a pause asks first (it costs 100 XP)
         /// unless SkipPauseXpWarning. Lockdown refuses the pause, never the resume (LockdownPauseRule).</summary>

@@ -369,10 +369,15 @@
                         <!-- a torn-off wall-calendar sheet, pinned a little crooked -->
                         <!-- WPF :518-560: the sheet is one Grid (rotated as a whole) holding the paper and the pin through it -->
                         <Panel x:Name="Sheet" Margin="0,0,0,6" RenderTransform="rotate(-1.5deg)">
+                        <!-- WPF :523-525: DropShadowEffect (black, blur 14, depth 4 at 315 degrees, 0.45) on the WHOLE sheet body,
+                             torn edge included. No Effect here (the tag bobs over the sheet), so the shadow is a BoxShadow on a
+                             shape the size of the body whose top sits at the teeth's mid-line (the edge spans 0..6 of its 9). -->
+                        <Border x:Name="SheetShadow" Margin="0,3,0,0" Background="Transparent" IsHitTestVisible="False"
+                                BoxShadow="2.83 2.83 14 0 #73000000"/>
                         <StackPanel x:Name="SheetBody">
                             <Path Fill="#FFF3EAD9" Stretch="Fill" Height="9" Margin="0,0,0,-1"
                                   Data="M 0,9 L 0,5 L 6,2 L 12,6 L 18,1 L 25,5 L 31,2 L 38,6 L 44,0 L 51,5 L 57,2 L 64,6 L 70,1 L 77,5 L 83,3 L 90,6 L 96,1 L 100,4 L 100,9 Z"/>
-                            <Border Background="#FFF3EAD9" Padding="10,12,10,10" BoxShadow="2.83 2.83 14 0 #73000000">
+                            <Border Background="#FFF3EAD9" Padding="10,12,10,10">
                                 <StackPanel>
                                 <Border x:Name="GridLines" BorderBrush="#38241A2E" BorderThickness="1,1,0,0" HorizontalAlignment="Left">
                                     <UniformGrid x:Name="Calendar" Columns="8" HorizontalAlignment="Left" VerticalAlignment="Top"/>

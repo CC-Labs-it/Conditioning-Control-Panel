@@ -66,7 +66,7 @@ public sealed class DareMeterHeadTests
     }
 
     [Fact]
-    public void Hooks_count_events_and_AppLive_excludes_paused_session() => AvaloniaTestDispatcher.Run(() =>
+    public void Hooks_count_events_and_AppLive_counts_a_paused_session_as_WPF() => AvaloniaTestDispatcher.Run(() =>
     {
         var savedProviders = (CoreSession.IsEngineRunningProvider, CoreSession.IsSessionRunningProvider, CoreSession.IsSessionPausedProvider);
         var host = new FakeHost();
@@ -94,7 +94,7 @@ public sealed class DareMeterHeadTests
             CoreSession.IsEngineRunningProvider = () => false;
             CoreSession.IsSessionRunningProvider = () => true;
             CoreSession.IsSessionPausedProvider = () => true;
-            Assert.False(DareMeterHead.AppLive().Session);
+            Assert.True(DareMeterHead.AppLive().Session);   // WPF ReadLive reads App.IsSessionRunning, which a pause never clears (audit c36 #21)
 
             BrowserMediaSession.Shared.OnMediaPlaying(120);
             Assert.True(DareMeterHead.AppLive().Video);

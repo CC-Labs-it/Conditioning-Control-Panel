@@ -77,7 +77,16 @@ public sealed class ChasterSweepParityTests
             Assert.Equal(0.9, tab.FindControl<TextBlock>("TxtFactCap1")!.Opacity);
             Assert.Equal(0.9, tab.FindControl<TextBlock>("TxtFactCap2")!.Opacity);
             var sheetPaper = tab.FindControl<StackPanel>("SheetBody")!.Children.OfType<Border>().Single();   // the paper sits in the body since the pin joined the rotated sheet (e56f12fcd0)
-            Assert.Equal(14, sheetPaper.BoxShadow[0].Blur);
+            // WPF :523-525: the shadow falls from the whole body, torn edge included, not from the paper alone (audit c36 #24).
+            Assert.Equal(0, sheetPaper.BoxShadow.Count);
+            var sheetShadow = tab.FindControl<Border>("SheetShadow")!;
+            var sheetPanel = tab.FindControl<Panel>("Sheet")!;
+            Assert.True(sheetPanel.Children.IndexOf(sheetShadow) < sheetPanel.Children.IndexOf(tab.FindControl<StackPanel>("SheetBody")!));
+            Assert.InRange(sheetShadow.Margin.Top, 0.1, 8.9);   // its top edge inside the 9 px torn strip
+            var drop = sheetShadow.BoxShadow[0];
+            Assert.Equal(14, drop.Blur);
+            Assert.Equal(4, System.Math.Round(System.Math.Sqrt(drop.OffsetX * drop.OffsetX + drop.OffsetY * drop.OffsetY), 1));
+            Assert.Equal(Color.FromArgb(0x73, 0, 0, 0), drop.Color);
             Assert.Null(tab.FindControl<Panel>("Sheet")!.Effect);
         }
         finally { w.Close(); }
