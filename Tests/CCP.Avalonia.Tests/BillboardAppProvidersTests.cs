@@ -64,6 +64,14 @@ public sealed class BillboardAppProvidersTests
         AvApp.Quests = quests;
         var runner = AvApp.Sessions = new SessionRunner(new SessionLogService());
         ChasterHead.Service = null;
+        // The Resume provider reads the newest persisted log (WPF ResumeProvider: SessionLogService.LoadRecentLogs).
+        // The test process shares one throwaway profile (TestUserDataProfile), so a class that ran a session of 30 s
+        // or more earlier in the same shard left its log there and the card was already up (Linux shard, both rows).
+        // Park those logs for this test and put them back after it.
+        var logs = runner.SessionLog.LogsFolder;
+        var parked = Directory.CreateTempSubdirectory("ccp-billboard-parked-logs-").FullName;
+        foreach (var f in Directory.Exists(logs) ? Directory.GetFiles(logs, "*.json") : Array.Empty<string>())
+            File.Move(f, Path.Combine(parked, Path.GetFileName(f)));
 
         var shell = new MainShellWindow();
         try
@@ -125,6 +133,12 @@ public sealed class BillboardAppProvidersTests
             BillboardCardHost.Schedule = oldSchedule;
             WaitingSignals.ResetForTests();
             try { Directory.Delete(dir, recursive: true); } catch { }
+            foreach (var f in Directory.GetFiles(parked, "*.json"))
+            {
+                var back = Path.Combine(logs, Path.GetFileName(f));
+                if (!File.Exists(back)) File.Move(f, back);
+            }
+            try { Directory.Delete(parked, recursive: true); } catch { }
         }
         await Task.CompletedTask;
     });
