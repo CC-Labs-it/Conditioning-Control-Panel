@@ -10,6 +10,7 @@
 import { carrier } from '../../shared/carrier.js';
 import { bootStage, TINTS, HAIR_PRESETS, EYE_PRESETS, START_OUTFIT } from './boot.js';
 import { createShop, refusalText } from './shop.js';
+import { SKIN_PRESETS, NAIL_PRESETS, LIP_PRESETS, BLUSH_PRESETS, SHADOW_PRESETS } from '../viewer/stage/makeup.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, ...kids) => {
@@ -141,11 +142,11 @@ function startHair(pieces) {
 }
 function defaultLook() {
   const pieces = [...(sets.find((s) => s.id === 's:' + START_OUTFIT)?.pieces || [])].filter((id) => !cat.get(id).base);
-  return { pieces, hair: startHair(pieces), hairColor: HAIR_PRESETS[0].hex, eye: null, tints: {}, body: {}, face: {}, mood: 'softSmile' };
+  return { pieces, hair: startHair(pieces), hairColor: HAIR_PRESETS[0].hex, eye: null, tints: {}, mk: {}, body: {}, face: {}, mood: 'softSmile' };
 }
 const clone = (o) => JSON.parse(JSON.stringify(o));
 let look = null, start = null;
-const keyOf = (l) => JSON.stringify([[...l.pieces].sort(), l.hair, l.hairColor, l.eye, l.tints, roundMap(l.body), roundMap(l.face), l.mood]);
+const keyOf = (l) => JSON.stringify([[...l.pieces].sort(), l.hair, l.hairColor, l.eye, l.tints, l.mk || {}, roundMap(l.body), roundMap(l.face), l.mood]);
 const roundMap = (m) => Object.fromEntries(Object.entries(m || {}).filter(([, v]) => Math.abs(v) > 0.004).map(([k, v]) => [k, +v.toFixed(2)]).sort());
 const dirty = () => !!look && keyOf(look) !== keyOf(start);
 // What she may keep (owner 2026-12-10): a sold piece or hairstyle the account does not own is only tried on. It comes
@@ -186,6 +187,9 @@ function applySync() {
   heels();
   st.look.setHairColor(look.hairColor);
   if (look.eye) st.look.setEyeColor(look.eye); else st.look.resetEyes?.();
+  const mk = look.mk || {};
+  st.look.setSkinTone?.(mk.skin || null); st.look.setNails?.(mk.nails || null); st.look.setLips?.(mk.lips || null);
+  st.look.setBlush?.(mk.blush || null); st.look.setEyeshadow?.(mk.shadow || null);
   for (const p of st.parts.tintable()) st.parts.setTint(p.id, look.tints[p.id] || null);
 }
 // Everything that swaps a loaded file on her goes through one line, so a picture being taken in the background and
@@ -638,7 +642,29 @@ function presetGrid(list, prefix, bag, onPick, wide = true) {
   }
   return g;
 }
+// Skin and makeup (owner 2026-12-10): ready colours free, the wheel beside them for Prime members.
+function mkSection(rack, title, fam, key, presets, noneLabel, react, cam, slot) {
+  const sec = el('section', 'sec ' + fam);
+  sec.append(head(title, fam));
+  const row = el('div', 'swrow');
+  const cur = look.mk?.[key] || null;
+  const set = (hex, node) => { look.mk = { ...(look.mk || {}) }; if (hex) look.mk[key] = hex; else delete look.mk[key]; afterChange(react, cam, node, slot); };
+  const list = presets[0]?.hex === null ? presets : [{ id: 'none', label: noneLabel, hex: null }, ...presets];
+  for (const p of list) {
+    const s = el('button', 'sw'); s.title = p.label;
+    s.style.background = p.hex || 'linear-gradient(135deg, #f2e2d6 50%, #d8bfae 50%)';
+    s.setAttribute('aria-pressed', String((cur || null) === (p.hex || null)));
+    s.addEventListener('click', () => set(p.hex, s));
+    row.append(s);
+  }
+  row.append(wheel(key, cur, presets.filter((p) => p.hex), (hex, node) => set(hex, node)));
+  sec.append(row);
+  const pn = primeNote(key); if (pn) sec.append(pn);
+  rack.append(sec);
+}
 function rackBody(rack) {
+  mkSection(rack, 'Skin', 'fam-tang', 'skin', SKIN_PRESETS, 'As made', 'piece', 'full', 'dress');
+  mkSection(rack, 'Nails', 'fam-pink', 'nails', NAIL_PRESETS, 'Bare', 'piece', null, 'hands');
   const sec = el('section', 'sec fam-mint');
   sec.append(head('Shape', 'fam-mint'));
   sec.append(presetGrid(BODY_PRESETS, 'body:', 'body', (b) => afterChange('piece', 'full', b, 'dress')));
@@ -670,6 +696,10 @@ function rackFace(rack) {
   sec0.append(row);
   const pn = primeNote('eyes'); if (pn) sec0.append(pn);
   rack.append(sec0);
+
+  mkSection(rack, 'Lips', 'fam-pink', 'lips', LIP_PRESETS, 'As made', 'eyes', 'face', 'hair');
+  mkSection(rack, 'Blush', 'fam-tang', 'blush', BLUSH_PRESETS, 'None', 'eyes', 'face', 'hair');
+  mkSection(rack, 'Eyeshadow', 'fam-lilac', 'shadow', SHADOW_PRESETS, 'None', 'eyes', 'face', 'hair');
 
   const moods = (() => { try { const l = st.life?.list(); return (l?.emotions || []).map((e) => { const id = typeof e === 'string' ? e : e.id ?? e.name; const t = String(id).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase(); return { id, label: t.charAt(0).toUpperCase() + t.slice(1) }; }); } catch { return []; } })();
   if (moods.length) {
@@ -864,6 +894,7 @@ function shuffle() {
 // Her mood is not part of it. Ids her files do not know are dropped when a record is put on her.
 let savedRec = null;           // a record init brought before her files had loaded
 let lastSent = null, saveTimer = 0;
+const MK_KEYS = ['skin', 'nails', 'lips', 'blush', 'shadow'];   // record tints keys for her skin and makeup
 function toRecord(l) {
   const parts = [...l.pieces];
   const sorted = JSON.stringify([...parts].sort());
@@ -872,6 +903,7 @@ function toRecord(l) {
   if (l.hairColor) tints.hair = String(l.hairColor).toLowerCase();
   if (l.eye) tints.eyes = String(l.eye).toLowerCase();
   for (const [k, v] of Object.entries(l.tints || {})) if (v) tints[k] = String(v).toLowerCase();
+  for (const k of MK_KEYS) if (l.mk?.[k]) tints[k] = String(l.mk[k]).toLowerCase();
   const morphs = {};
   for (const [k, v] of Object.entries({ ...l.body, ...l.face })) if (v > 0.0005) morphs[k] = Math.min(1, +v.toFixed(3));
   return { v: 1, look: set ? set.id.slice(2) : 'custom', parts, hair: (l.hair || 'h:own').slice(2), tints, morphs };
@@ -886,6 +918,8 @@ function fromRecord(rec) {
   const hex = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
   if (hex(t.hair)) l.hairColor = hex(t.hair);
   l.eye = hex(t.eyes);
+  l.mk = {};
+  for (const k of MK_KEYS) if (hex(t[k])) l.mk[k] = hex(t[k]);
   const tintable = new Set(st.parts.tintable().map((p) => p.id));
   for (const [k, v] of Object.entries(t)) if (tintable.has(k) && hex(v)) l.tints[k] = hex(v);
   const bodyNames = new Set(st.manifest.morphs?.body || []);

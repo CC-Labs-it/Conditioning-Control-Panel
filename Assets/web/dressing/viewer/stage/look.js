@@ -73,7 +73,7 @@ function skinPatch(mat, u, isFace) {
       reflectedLight.directDiffuse += ( vec3( sPlain ) + sBleed ) * directLight.color * diffuseBRDF * ( 1.0 - F );`);
     const head = `uniform vec3 skinWrap;\nuniform vec3 skinTint;\nuniform float skinSat;\nuniform vec3 skinTone;
 uniform float skinDiffNrm;\nuniform float skinDiffBias;\nuniform float skinRoughMul;
-uniform float lipSat;\nuniform float skinLift;\nuniform float lipRough;\nuniform float lipOn;\nvec3 skinDiffN;\nfloat lipM = 0.0;\n`;
+uniform float lipSat;\nuniform float skinLift;\nuniform float lipRough;\nuniform float lipOn;\nvec3 skinDiffN;\nfloat lipM = 0.0;\n${MAKEUP_HEAD}`;
     let maps = THREE.ShaderChunk.lights_fragment_maps.replace('getIBLIrradiance( geometryNormal )', 'getIBLIrradiance( skinDiffN )');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <lights_physical_pars_fragment>', head + lights)
@@ -91,9 +91,12 @@ uniform float lipSat;\nuniform float skinLift;\nuniform float lipRough;\nuniform
           graded = mix( graded, graded * 0.6 + vec3( 0.09, 0.066, 0.046 ), skinLift * ( 1.0 - smoothstep( 0.03, 0.22, sl ) ) );
           vec3 lips = mix( vec3( sl ), sc, lipSat ) * skinTone;
           diffuseColor.rgb = mix( graded, lips, lipM );
+          ${MAKEUP_MAP.replace('MU_PALM', MU_PALM_EXPR)}
         }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix( min( roughnessFactor * skinRoughMul, 1.0 ), lipRough, lipM );`)
+        roughnessFactor = mix( min( roughnessFactor * skinRoughMul, 1.0 ), lipRough, lipM );
+        roughnessFactor = mix( roughnessFactor, muLipRough, muLipM );
+        roughnessFactor = mix( roughnessFactor, muNailRough, muNailM );`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         #ifdef USE_NORMALMAP_TANGENTSPACE
           vec3 sbN = texture( normalMap, vNormalMapUv, skinDiffBias ).xyz * 2.0 - 1.0;
@@ -105,10 +108,99 @@ uniform float lipSat;\nuniform float skinLift;\nuniform float lipRough;\nuniform
       .replace('#include <lights_fragment_maps>', maps);
     // More specular on the lips: scale the specular colour after it is set up.
     shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>',
-      '#include <lights_fragment_begin>\n        material.specularColor *= mix( 1.0, 2.2, lipM );\n        material.specularColorBlended *= mix( 1.0, 2.2, lipM );');
+      '#include <lights_fragment_begin>\n        material.specularColor *= mix( 1.0, 2.2, lipM ) * ( 1.0 + muLipSpec * muLipM + muNailSpec * muNailM );\n        material.specularColorBlended *= mix( 1.0, 2.2, lipM ) * ( 1.0 + muLipSpec * muLipM + muNailSpec * muNailM );');
   };
-  mat.customProgramCacheKey = () => 'skin-v4' + (isFace ? 'f' : 'b');
+  mat.customProgramCacheKey = () => 'skin-v5' + (isFace ? 'f' : 'b');
 }
+
+// ---------- makeup and skin tone (lane MAKEUP) ----------
+// Uniforms only: every switch is an "on" weight, so with all of them at 0 the colour, roughness and specular above are
+// left exactly as they were. Masks come from the maps she already has, nothing new is loaded:
+//   skin tone  every skin texel is re-expressed around the chosen albedo: its light/dark ratio to the average skin and
+//              part of its own hue shift (flush, lips, creases) are kept, so it reads as skin and not as a tint; the
+//              darkest painted texels (brows, lash line) keep their own colour, only darkened with the tone; palms and
+//              soles stay lighter on darker tones (UV boxes on the body map); the warm light wrap is untouched and
+//              already scales with the albedo.
+//   nails      body map texels that are light and nearly grey: the finger nail islands are painted that way and nothing
+//              else on the body map is (checked on body_base_2k); the toe nails sit on their own small island painted
+//              skin pink, so they are a UV box (found by casting rays at her toes).
+//   lipstick   the existing lip mask (ellipse in the face UVs gated by redness).
+//   blush      two soft ellipses on the cheeks of the face map; eyeshadow two on the upper lids, kept off the brows.
+const MAKEUP_HEAD = `
+uniform vec3 muTone;\nuniform float muToneOn;\nuniform vec3 muRef;\nuniform vec3 muPalm;
+uniform vec3 muNail;\nuniform float muNailOn;\nuniform float muNailRough;\nuniform float muNailSpec;
+uniform vec3 muLip;\nuniform float muLipOn;\nuniform float muLipRough;\nuniform float muLipSpec;
+uniform vec3 muBlush;\nuniform float muBlushOn;\nuniform vec3 muShadow;\nuniform float muShadowOn;\nuniform float muDebug;
+float muNailM = 0.0;\nfloat muLipM = 0.0;
+float muEll( vec2 uv, vec2 c, vec2 r, float soft ) { return 1.0 - smoothstep( 1.0 - soft, 1.0, length( ( uv - c ) / r ) ); }
+float muBox( vec2 uv, vec4 b, float e ) {
+  return smoothstep( b.x - e, b.x + e, uv.x ) * ( 1.0 - smoothstep( b.z - e, b.z + e, uv.x ) )
+       * smoothstep( b.y - e, b.y + e, uv.y ) * ( 1.0 - smoothstep( b.w - e, b.w + e, uv.y ) );
+}
+// a skin colour expressed around the albedo t: its brightness ratio to the reference and 'keep' of its own hue shift
+vec3 muToneOf( vec3 c, vec3 t, float keep ) {
+  float refL = max( dot( muRef, ${LUMA} ), 1e-3 );
+  float L = dot( c, ${LUMA} ) / refL;
+  vec3 dev = ( c / max( muRef, vec3( 1e-3 ) ) ) / max( L, 1e-3 );
+  return t * L * mix( vec3( 1.0 ), dev, keep );
+}
+`;
+const MAKEUP_MAP = `
+{
+  vec3 mc = diffuseColor.rgb;
+  float msat = ( max( sc.r, max( sc.g, sc.b ) ) - min( sc.r, min( sc.g, sc.b ) ) ) / max( max( sc.r, max( sc.g, sc.b ) ), 1e-3 );
+  float mPalm = 0.0, mCheek = 0.0, mLid = 0.0;
+  #ifdef USE_MAP
+    vec2 muv = fract( vMapUv );
+    if ( lipOn > 0.5 ) {
+      mCheek = max( muEll( muv, vec2( 0.288, 0.638 ), vec2( 0.092, 0.062 ), 1.0 ), muEll( muv, vec2( 0.712, 0.638 ), vec2( 0.092, 0.062 ), 1.0 ) );
+      mLid = max( muEll( muv, vec2( 0.366, 0.533 ), vec2( 0.074, 0.03 ), 0.6 ), muEll( muv, vec2( 0.634, 0.533 ), vec2( 0.074, 0.03 ), 0.6 ) );
+    } else {
+      // finger nails: light, nearly grey islands; toe nails: their own small island, painted skin pink, so a UV box
+      muNailM = max( ( 1.0 - smoothstep( 0.17, 0.24, msat ) ) * smoothstep( 0.15, 0.25, sl ), muBox( muv, vec4( 0.638, 0.555, 0.712, 0.780 ), 0.003 ) );
+      mPalm = MU_PALM;
+    }
+  #endif
+  // skin tone
+  float tS = dot( muTone, ${LUMA} ) / max( dot( muRef, ${LUMA} ), 1e-3 );
+  float keep = mix( 0.45, 0.8, clamp( tS, 0.0, 1.0 ) );
+  vec3 tAlb = mix( muTone, muPalm, mPalm * clamp( 1.0 - tS, 0.0, 1.0 ) * 0.42 );
+  // natural lips lean a little mauve and darker on darker tones instead of turning orange
+  vec3 lAlb = tAlb * mix( vec3( 1.0 ), vec3( 0.86, 0.72, 0.8 ), clamp( 1.0 - tS, 0.0, 1.0 ) * lipM );
+  vec3 toned = muToneOf( mc, lAlb, mix( keep, 1.0, lipM ) );
+  float dark = 1.0 - smoothstep( 0.03, 0.22, sl );
+  toned = mix( toned, mc * min( 1.0, 1.15 * tS ), dark * ( 1.0 - lipM ) );
+  // bare nails stay paler than the skin, most of the tone reaches them
+  toned = mix( toned, mc * mix( vec3( 1.0 ), tAlb / max( muRef, vec3( 1e-3 ) ), 0.7 ), muNailM );
+  mc = mix( mc, toned, muToneOn );
+  float mL = dot( mc, ${LUMA} );
+  float skinL = max( dot( mix( muRef, muTone, muToneOn ), ${LUMA} ), 1e-3 );
+  // blush: a hue added at the skin's own brightness, soft
+  vec3 bh = muBlush / max( dot( muBlush, ${LUMA} ), 0.05 );
+  mc = mix( mc, min( mc * bh, vec3( 1.0 ) ), muBlushOn * mCheek * mCheek * 0.42 * ( 1.0 - lipM ) * ( 1.0 - dark ) );
+  // eyeshadow: pigment over the lid, shaded by the lid's own light and dark
+  float lidM = muShadowOn * mLid * smoothstep( 0.03, 0.08, sl ) * 0.88;
+  mc = mix( mc, muShadow * clamp( mL / skinL * 1.35, 0.45, 1.1 ), lidM );
+  // lipstick: the lip texture's shading over the chosen colour
+  muLipM = muLipOn * smoothstep( 0.05, 0.6, lipM );
+  mc = mix( mc, muLip * clamp( dot( sc, ${LUMA} ) / 0.21, 0.5, 1.2 ) * 0.82, muLipM * 0.92 );
+  // nail polish
+  muNailM *= muNailOn;
+  mc = mix( mc, muNail * clamp( sl / 0.5, 0.75, 1.12 ), muNailM );
+  #ifdef USE_MAP
+    if ( muDebug > 0.5 ) mc = muDebug > 1.5 ? vec3( muNailM + mPalm * 0.5, mCheek, mLid + muLipM ) : vec3( vMapUv, 0.0 );
+  #endif
+  diffuseColor.rgb = mc;
+}`;
+// Palms and soles on the body map (u, v from the top: x0, y0, x1, y1), filled in from a UV debug render.
+// Found by casting rays at her skinned hands and feet in the page (palm side toward the thighs, soles from below) and
+// trimmed on the map by the palm creases (the thumb and wrist stay out); the body UVs sit in the second tile (u 1..2), so
+// the test uses fract(uv).
+const PALM_BOXES = [
+  [0.342, 0.358, 0.445, 0.445], [0.652, 0.142, 0.738, 0.232],   // palms
+  [0.826, 0.352, 0.877, 0.455], [0.815, 0.800, 0.870, 0.897],   // soles
+];
+const MU_PALM_EXPR = PALM_BOXES.length ? PALM_BOXES.map((b) => `muBox( muv, vec4( ${b.map((x) => x.toFixed(3)).join(', ')} ), 0.01 )`).reduce((a, b) => `max( ${a}, ${b} )`) : '0.0';
 
 // ---------- hair ----------
 // fringeBelow > 0: this is the blended fringe pass, it draws only what the cut-out core pass left (alpha below it).
@@ -341,6 +433,15 @@ export function createLook(model, manifest, opts = {}) {
     skinSat: { value: T.skinSat }, skinDiffNrm: { value: T.skinDiffNrm }, skinDiffBias: { value: T.skinDiffBias },
     skinRoughMul: { value: T.skinRough }, skinLift: { value: T.skinLift }, lipSat: { value: T.lipSat }, lipRough: { value: T.lipRough },
   };
+  // Makeup and skin tone (lane MAKEUP): one set shared by every skin material of this look, so a bought piece that
+  // wears her body skin (SKIN_BODY in viewer/addons) follows too. Colours are linear; every *On is 0 or 1.
+  const mu = {
+    muTone: { value: v3(0.5, 0.4, 0.36) }, muToneOn: { value: 0 }, muRef: { value: v3(0.5, 0.4, 0.36) }, muPalm: { value: v3(0.5, 0.4, 0.36) },
+    muNail: { value: v3(1, 1, 1) }, muNailOn: { value: 0 }, muNailRough: { value: 0.14 }, muNailSpec: { value: 1.6 },
+    muLip: { value: v3(1, 1, 1) }, muLipOn: { value: 0 }, muLipRough: { value: 0.28 }, muLipSpec: { value: 0.15 },
+    muBlush: { value: v3(1, 1, 1) }, muBlushOn: { value: 0 }, muShadow: { value: v3(1, 1, 1) }, muShadowOn: { value: 0 },
+    muDebug: { value: 0 },
+  };
   const hairU = {
     hairRoot: { value: T.hairRoot }, hairVar: { value: T.hairVar }, hairDebug: { value: 0 },
     hairRootA: { value: T.hairRootA }, hairRootB: { value: T.hairRootB },
@@ -455,7 +556,7 @@ export function createLook(model, manifest, opts = {}) {
         m.envMapIntensity = 0.8;
         if (m.normalScale) m.normalScale.set(T.skinDetail, T.skinDetail);
         if (opts.dev?.skinNormals === false) m.normalMap = null;
-        const u = { ...skinU, skinTone: { value: v3(T.skinBright, T.skinBright, T.skinBright) }, lipOn: { value: isFace ? 1 : 0 } };
+        const u = { ...skinU, ...mu, skinTone: { value: v3(T.skinBright, T.skinBright, T.skinBright) }, lipOn: { value: isFace ? 1 : 0 } };
         m.userData.skinU = u;
         m.userData.isFace = isFace;
         skinMats.push(m);
@@ -546,6 +647,37 @@ export function createLook(model, manifest, opts = {}) {
     }
   }
 
+  // The reference skin for the tone: the face map's average as the skin shader grades it (desaturated, brightened);
+  // the body maps are already scaled to it above. Palms and soles on darker tones lean toward her own fair colour.
+  {
+    const face = skinMats.find((m) => m.userData.isFace && m.map);
+    const fm = face ? meanColor(face.map, true) : null;
+    if (fm) {
+      const l = 0.2126 * fm.r + 0.7152 * fm.g + 0.0722 * fm.b;
+      const g = (c) => (l + (c - l) * T.skinSat) * T.skinBright;
+      mu.muRef.value.set(g(fm.r), g(fm.g), g(fm.b));
+    }
+    mu.muPalm.value.copy(mu.muRef.value).multiply(v3(0.95, 0.86, 0.8));
+  }
+  const makeup = { skin: null, nails: null, lips: null, blush: null, shadow: null };
+  const colorOrNull = (hex) => {
+    if (hex == null || hex === '') return null;
+    const c = new THREE.Color();
+    try { c.set(hex); } catch { return null; }
+    return c; // linear working colour
+  };
+  function setSlot(slot, hex, colU, onU) {
+    const c = colorOrNull(hex);
+    makeup[slot] = c ? '#' + c.getHexString() : null;
+    if (c) colU.value.set(c.r, c.g, c.b);
+    onU.value = c ? 1 : 0;
+  }
+  const setSkinTone = (hex) => setSlot('skin', hex, mu.muTone, mu.muToneOn);
+  const setNails = (hex) => setSlot('nails', hex, mu.muNail, mu.muNailOn);
+  const setLips = (hex) => setSlot('lips', hex, mu.muLip, mu.muLipOn);
+  const setBlush = (hex) => setSlot('blush', hex, mu.muBlush, mu.muBlushOn);
+  const setEyeshadow = (hex) => setSlot('shadow', hex, mu.muShadow, mu.muShadowOn);
+
   // Rig hooks: the hair depth cue follows the head; the lid shadow follows the two eyeball centres.
   let headBone = null; const headLocal = new THREE.Vector3();
   const eyeLocal = [new THREE.Vector3(), new THREE.Vector3()];
@@ -621,6 +753,8 @@ export function createLook(model, manifest, opts = {}) {
 
   return {
     report, setHairColor, hairColor: () => hairHex, setEyeColor, resetEyes, attachRig, update,
+    // lane MAKEUP: hex '#rrggbb' or null (= as made); makeup() gives the current five as hex or null
+    setSkinTone, setNails, setLips, setBlush, setEyeshadow, makeup: () => ({ ...makeup }), makeupUniforms: mu,
     proportions: proportions ? proportions.factors : null,
     skinUniforms: skinU, hairUniforms: hairU, eyeUniforms: eyeU, irisUniforms: eyeU, hairMats, eyeMats, skinMats,
   };
