@@ -77,10 +77,14 @@ public sealed partial class FriendsRailChip : Grid
         Grid.SetColumn(_nameLine, 1);
         Children.AddRange(new Control[] { _face, _nameLine });
         UpdateBadge();
+        // WPF FriendsRailChip.cs:162-173: PlacementMode.Top puts the popup's left edge on the chip's left edge (+4).
+        // Avalonia's Top centres over the target, so the drawer rises from the chip's left edge with TopEdgeAlignedLeft.
+        // WPF folds the drawer from the host's PreviewMouseDown and lets that press go on to the control under it,
+        // so the light dismiss passes its press through, and a press on the chip itself reaches the chip (Toggle folds).
         _popup = new Popup
         {
-            Child = Drawer, Placement = PlacementMode.Top, PlacementTarget = this, HorizontalOffset = 4, VerticalOffset = -6,
-            IsLightDismissEnabled = true,
+            Child = Drawer, Placement = PlacementMode.TopEdgeAlignedLeft, PlacementTarget = this, HorizontalOffset = 4, VerticalOffset = -6,
+            IsLightDismissEnabled = true, OverlayDismissEventPassThrough = true, OverlayInputPassThroughElement = this,
         };
         Children.Add(_popup);
         _popup.Opened += (_, _) => { _face.Background = FriendsDrawer.Raised; DropTopmost(); Platform.FriendsLanding.DrawerOpen(); Drawer.OnOpened(); };
@@ -92,15 +96,15 @@ public sealed partial class FriendsRailChip : Grid
             if (TopLevel.GetTopLevel(this) is LauncherWindow launcher) launcher.OpenPanel(p => p.ShowTab("appsettings"));
             else (TopLevel.GetTopLevel(this) as MainShellWindow)?.ShowTab("appsettings");
         };
+        // WPF FriendsDrawer.cs:495-500, 1082-1086: Sign in and Invite them open the dialog or the card and leave the
+        // drawer to its host-deactivate rule (OnHostDeactivated), never folding it first.
         Drawer.SignInRequested += () =>
         {
-            _popup.IsOpen = false;
             if (TopLevel.GetTopLevel(this) is LauncherWindow launcher) launcher.OpenSignIn();
             else _ = (TopLevel.GetTopLevel(this) as MainShellWindow)?.OpenUnifiedLoginDialog();
         };
         Drawer.InvitesRequested += () =>
         {
-            _popup.IsOpen = false;
             if (TopLevel.GetTopLevel(this) is LauncherWindow launcher) launcher.OpenPanel(p => p.OpenInvitesCard());
             else (TopLevel.GetTopLevel(this) as MainShellWindow)?.OpenInvitesCard();
         };
@@ -119,6 +123,9 @@ public sealed partial class FriendsRailChip : Grid
     private void OnOwnLook() { RefreshFace(); if (IsOpen) Drawer.Render(); }
     internal bool IsOpen => _popup.IsOpen;
     internal void CloseDrawer() => _popup.IsOpen = false;
+    /// <summary>The launcher's panic step (PanicSurfaces "launcher-friends"): fold, and forget the worded results
+    /// and any pending question, which an ordinary fold keeps as WPF does.</summary>
+    internal void CloseDrawerForPanic() { _popup.IsOpen = false; Drawer.ForgetForPanic(); }
 
     /// <summary>The rail trims the name, so the tooltip leads with it in full (WPF UpdateTooltip).</summary>
     /// <summary>WPF UpdateTooltip runs on a language switch too: the tooltip is code-set, so rebuild it.</summary>
@@ -239,8 +246,10 @@ public sealed partial class FriendsRailChip : Grid
         Dispatcher.UIThread.Post(() => { if (target != null) target.Focus(); else Drawer.Focus(); }, DispatcherPriority.Input);
     }
     private void OnHostMoved(object? sender, PixelPointEventArgs e) => _popup.IsOpen = false;
+    // A hidden host (the launcher handing over to the panel) takes its drawer with it, so the drawer never floats
+    // over nothing once the keyboard-focus exception above kept it through the deactivation.
     private void OnHostProperty(object? sender, AvaloniaPropertyChangedEventArgs e)
-    { if (e.Property == Window.WindowStateProperty) _popup.IsOpen = false; }
+    { if (e.Property == Window.WindowStateProperty || (e.Property == IsVisibleProperty && e.NewValue is false)) _popup.IsOpen = false; }
     // WPF FriendsRailChip.cs:231-242: the drawer follows the panel behind other apps.
     private void DropTopmost()
     { if (TopLevel.GetTopLevel(Drawer) is WindowBase popup) popup.Topmost = false; }

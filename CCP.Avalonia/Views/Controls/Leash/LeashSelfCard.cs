@@ -24,7 +24,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Leash;
 
 public sealed class LeashSelfCard : Border
 {
-    private static readonly IBrush Ink = new ImmutableSolidColorBrush(Color.Parse("#0B0716"));
     private readonly Func<ILeashService?> _service;
     private readonly StackPanel _body = new();
     private readonly Canvas _sparks = new() { IsHitTestVisible = false, ClipToBounds = false, Tag = "leash-self-sparks" };
@@ -53,6 +52,8 @@ public sealed class LeashSelfCard : Border
         CornerRadius = new CornerRadius(14);
         Padding = new Thickness(12);
         Margin = new Thickness(0, 4, 0, 6);
+        // WPF LeashSelfCard.cs:44 FriendsLook.Glow(Pink, 18, 0.16): the card's own box shadow, not an Effect.
+        BoxShadow = new BoxShadows(new BoxShadow { Blur = 18, Color = Color.FromArgb(41, 0xFF, 0x5F, 0xB4) });
         Child = new Grid { Children = { _body, _sparks } };
         DetachedFromVisualTree += (_, _) => StopSparks();
         Render();
@@ -81,14 +82,16 @@ public sealed class LeashSelfCard : Border
         Grid.SetColumn(help, 2); head.Children.Add(help);
         _body.Children.Add(head);
 
-        var cut = Button(Loc.Get("leash_cut"), "leash-cut", F.Mint, F.MintInk, IconKind.Cut);
+        // WPF LeashSelfCard.cs:105-113: the mint chunky scissors, first under the name.
+        var cut = LeashLook.Chunky(Loc.Get("leash_cut"), LeashLook.Tone.Mint, "scissors", size: 14);
+        (cut.Tag, cut.Margin, cut.HorizontalAlignment) = ("leash-cut", new Thickness(0, 10, 0, 0), HorizontalAlignment.Stretch);
         ToolTip.SetTip(cut, Loc.Get("leash_cut_tip"));
         cut.Click += async (_, _) => await CutAsync();
         _body.Children.Add(cut); // Always first, enabled, one click, no confirmation or price.
 
         var waiting = new StackPanel { Margin = new Thickness(0, 10, 0, 0), Tag = "leash-self-waiting" };
         var pending = LeashUiRules.PendingGateCount(_me.Pending);
-        if (pending > 0) waiting.Children.Add(Line(IconKind.Flash, Loc.GetF("leash_self_pending", pending), F.Red));
+        if (pending > 0) waiting.Children.Add(Line("bolt", Loc.GetF("leash_self_pending", pending), F.Red));
         if (_me.Assignment is { } a)
         {
             var key = a.Status switch { AssignStatus.Done => "leash_self_task_done", AssignStatus.Missed => "leash_self_task_missed", _ => "leash_self_task_open" };
@@ -96,44 +99,53 @@ public sealed class LeashSelfCard : Border
             // The task-size wording already lives in Core; no second rules copy in this head.
             var sizeKey = LeashUiRules.AssignSizeKey(a.Kind);
             var what = a.Kind == AssignKind.Video ? Loc.Get(sizeKey) : Loc.GetF(sizeKey, a.Size);
-            waiting.Children.Add(Line(IconKind.TaskList, Loc.GetF(key, what, _me.Holder.Name), color, "leash-self-assignment"));
+            waiting.Children.Add(Line("task", Loc.GetF(key, what, _me.Holder.Name), color, "leash-self-assignment"));
             if (LeashAssignRule.OfferWatch(a))
             {
+                // WPF LeashSelfCard.cs:148-158: a gold chunky with the play mark, indented 20.
                 var running = LeashTaskHost.Runner?.RunningAid == a.Aid;
-                var watch = Button(Loc.Get(running ? "leash_self_watching" : "leash_self_watch"), "leash-self-watch", F.Gold, Ink, IconKind.Play);
+                var watch = LeashLook.Chunky(Loc.Get(running ? "leash_self_watching" : "leash_self_watch"), LeashLook.Tone.Gold, "play", size: 12.5);
+                (watch.Tag, watch.Margin, watch.HorizontalAlignment) = ("leash-self-watch", new Thickness(20, 4, 0, 4), HorizontalAlignment.Left);
                 watch.IsEnabled = !running;
-                watch.HorizontalAlignment = HorizontalAlignment.Left;
                 watch.Click += (_, _) => StartWatch(a);
                 waiting.Children.Add(watch);
             }
         }
-        if (_me.Pardons > 0) waiting.Children.Add(Line(IconKind.Cut, Loc.GetF("leash_self_pardons", _me.Pardons), F.Lilac));
-        if (waiting.Children.Count == 0) waiting.Children.Add(Line(IconKind.Heart, Loc.Get("leash_self_clear"), F.Muted));
+        if (_me.Pardons > 0) waiting.Children.Add(Line("scissors", Loc.GetF("leash_self_pardons", _me.Pardons), F.Lilac));
+        if (waiting.Children.Count == 0) waiting.Children.Add(Line("heart", Loc.Get("leash_self_clear"), F.Muted));
         _body.Children.Add(waiting);
 
-        _body.Children.Add(Caption(Loc.Get("leash_self_level")));
-        _body.Children.Add(Segments(new[] { "leash_level_soft", "leash_level_standard", "leash_level_strict" },
-            (int)_me.Intensity, "leash-level", i => _ = SetLevelAsync((LeashIntensity)i)));
-        _body.Children.Add(new LeashLevelHelp(_me.Intensity, lines: true));
+        // WPF LeashSelfCard.cs:187-226: mono captions over segmented switches.
+        var switches = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+        var level = LeashLook.Caption(Loc.Get("leash_self_level"));
+        level.Margin = new Thickness(2, 0, 0, 4);
+        switches.Children.Add(level);
+        switches.Children.Add(LeashLook.Segmented(new[] { Loc.Get("leash_level_soft"), Loc.Get("leash_level_standard"), Loc.Get("leash_level_strict") },
+            (int)_me.Intensity, i => _ = SetLevelAsync((LeashIntensity)i), "leash-level"));
+        switches.Children.Add(new LeashLevelHelp(_me.Intensity, lines: true));
         var quiet = LeashUiRules.DndOn(_me.DndUntil, DateTimeOffset.UtcNow);
-        var quietCaption = Caption(quiet && _me.DndUntil is { } u ? Loc.GetF("leash_self_quiet_until", LeashUiRules.DndUntilText(u)) : Loc.Get("leash_self_quiet"), "leash-self-quiet");
-        if (quiet) quietCaption.Foreground = F.Lilac;
-        _body.Children.Add(quietCaption);
-        _body.Children.Add(Segments(new[] { "leash_dnd_off", "leash_dnd_1h", "leash_dnd_4h", "leash_dnd_today" },
-            quiet ? -1 : 0, "leash-dnd", i => _ = SetDndAsync(i switch { 1 => LeashDnd.OneHour, 2 => LeashDnd.FourHours, 3 => LeashDnd.Today, _ => LeashDnd.Off })));
+        var quietCaption = LeashLook.Caption(quiet && _me.DndUntil is { } u ? Loc.GetF("leash_self_quiet_until", LeashUiRules.DndUntilText(u)) : Loc.Get("leash_self_quiet"),
+            quiet ? F.Lilac : null);
+        (quietCaption.Margin, quietCaption.Tag) = (new Thickness(2, 8, 0, 4), "leash-self-quiet");
+        switches.Children.Add(quietCaption);
+        switches.Children.Add(LeashLook.Segmented(new[] { Loc.Get("leash_dnd_off"), Loc.Get("leash_dnd_1h"), Loc.Get("leash_dnd_4h"), Loc.Get("leash_dnd_today") },
+            quiet ? -1 : 0, i => _ = SetDndAsync(i switch { 1 => LeashDnd.OneHour, 2 => LeashDnd.FourHours, 3 => LeashDnd.Today, _ => LeashDnd.Off }), "leash-dnd", 11.5));
         var cap = new LeashCapSlider(Loc.Get("leash_video_max"), _me.VideoMax, "leash-video-max") { Margin = new Thickness(2, 10, 2, 0) };
         ToolTip.SetTip(cap, Loc.Get("leash_video_max_hint"));
         cap.Committed += m => _ = SetVideoMaxAsync(m);
-        _body.Children.Add(cap);
+        switches.Children.Add(cap);
         // WPF Controls/Leash/LeashSelfCard.cs:220-224; the head owns the hold route, but on Wayland the
         // shortcuts portal may be unbound or unable to report a key release, so point at the button above.
-        _body.Children.Add(Caption(LeashHead.WaylandSession ? Loc.Get("leash_self_cut_wayland")
-            : Loc.GetF("leash_self_hold_hint", LeashHoldToCut.KeyLabel(CoreSettings.Current.PanicKey)), "leash-self-hold"));
+        var hold = LeashLook.Caption(LeashHead.WaylandSession ? Loc.Get("leash_self_cut_wayland")
+            : Loc.GetF("leash_self_hold_hint", LeashHoldToCut.KeyLabel(CoreSettings.Current.PanicKey)), F.Muted);
+        (hold.Margin, hold.TextWrapping, hold.TextTrimming, hold.Tag) = (new Thickness(2, 10, 0, 0), TextWrapping.Wrap, TextTrimming.None, "leash-self-hold");
+        switches.Children.Add(hold);
+        _body.Children.Add(switches);
         if (_me.Stickers.Count > 0)
         {
             // WPF Controls/Leash/LeashSelfCard.cs:248-264: compact shelf, newest first.
             var shelf = new StackPanel { Margin = new Thickness(0, 10, 0, 0), Tag = "leash-shelf" };
-            var caption = Caption(Loc.GetF("leash_self_shelf", _me.Stickers.Count));
+            var caption = LeashLook.Caption(Loc.GetF("leash_self_shelf", _me.Stickers.Count));
             caption.Margin = new Thickness(2, 0, 0, 4);
             shelf.Children.Add(caption);
             var wrap = new WrapPanel();
@@ -148,17 +160,26 @@ public sealed class LeashSelfCard : Border
             _body.Children.Add(shelf);
         }
         // WPF LeashSelfCard.cs:267-299: the local report, read-only, with no guessed week strip.
-        var preview = Button(Loc.GetF(_preview ? "leash_self_preview_hide" : "leash_self_preview", _me.Holder.Name),
-            "leash-preview-toggle", F.Raised, F.Text, IconKind.Eye);
+        // WPF LeashSelfCard.cs:267-280: a quiet outlined pill, the eye and the words in lilac, centred.
+        var eye = LeashLook.Icon("eye", F.Lilac, 13);
+        eye.Margin = new Thickness(0, 0, 6, 0);
+        var previewWords = F.Label(Loc.GetF(_preview ? "leash_self_preview_hide" : "leash_self_preview", _me.Holder.Name), 12, F.Lilac, F.Display);
+        var preview = F.Pill(new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Children = { eye, previewWords } },
+            Brushes.Transparent, F.Lilac, "leash-preview-toggle", F.Line2);
+        (preview.CornerRadius, preview.Padding, preview.Margin) = (new CornerRadius(10), new Thickness(8, 5, 8, 5), new Thickness(0, 10, 0, 0));
+        (preview.HorizontalAlignment, preview.HorizontalContentAlignment) = (HorizontalAlignment.Stretch, HorizontalAlignment.Center);
         preview.Click += (_, _) => { _preview = !_preview; Render(); };
         _body.Children.Add(preview);
         if (_preview)
         {
+            // WPF LeashSelfCard.cs:284-299: the card 8 px under the pill, then a 10.5 Dim note.
             var report = (_service() as LeashService)?.LastReport;
             _body.Children.Add(new LeashHolderCard(new HeldLeash(new LeashPerson("me", Loc.Get("leash_you"), null), true,
                 _me.Intensity, _me.Since, _me.Day, _me.DndUntil, report, Array.Empty<WeekDay>(), _me.Pending, _me.Assignment, 0),
-                () => null, true) { IsHitTestVisible = false, Opacity = 0.92 });
-            _body.Children.Add(Label(Loc.GetF("leash_self_preview_note", _me.Holder.Name), 11, F.Dim));
+                () => null, true) { IsHitTestVisible = false, Opacity = 0.92, Margin = new Thickness(0, 8, 0, 0), Tag = "leash-preview" });
+            var note = F.Label(Loc.GetF("leash_self_preview_note", _me.Holder.Name), 10.5, F.Dim);
+            (note.Margin, note.TextWrapping, note.TextTrimming) = (new Thickness(2, 4, 0, 0), TextWrapping.Wrap, TextTrimming.None);
+            _body.Children.Add(note);
         }
     }
 
@@ -254,10 +275,13 @@ public sealed class LeashSelfCard : Border
         _sparkLoop.Start();
     }
 
-    private static Control Line(IconKind icon, string text, IBrush color, string? tag = null)
+    // WPF LeashSelfCard.cs:177-185: the mockup's line icon, then 12 SemiBold words in the drawer's Segoe UI.
+    private static Control Line(string icon, string text, IBrush color, string? tag = null)
     {
-        var glyph = new IconGlyph { Kind = icon, Size = 13, Foreground = color, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
-        var label = Label(text, 12, color, tag); label.FontWeight = FontWeight.SemiBold;
+        var glyph = LeashLook.Icon(icon, color, 13);
+        (glyph.Margin, glyph.VerticalAlignment) = (new Thickness(0, 0, 7, 0), VerticalAlignment.Center);
+        var label = F.Label(text, 12, color, null, FontWeight.SemiBold);
+        label.Tag = tag;
         var row = new DockPanel { Margin = new Thickness(2, 2, 0, 2) };
         DockPanel.SetDock(glyph, Dock.Left); row.Children.Add(glyph); row.Children.Add(label);
         return row;
@@ -297,30 +321,4 @@ public sealed class LeashSelfCard : Border
         Text = text, FontSize = size, Foreground = color, FontFamily = F.Display,
         TextWrapping = TextWrapping.Wrap, Tag = tag, Margin = new Thickness(2, 2, 0, 2),
     };
-    private static TextBlock Caption(string text, string? tag = null)
-    {
-        var caption = Label(text, 11.5, F.Muted, tag);
-        caption.Margin = new Thickness(2, 10, 0, 4); return caption;
-    }
-    private static Button Button(string text, string tag, IBrush bg, IBrush ink, IconKind? icon = null)
-    {
-        object content = icon is { } k ? F.GlyphContent(k, text, center: true) : text;
-        var b = F.Pill(content, bg, ink, tag, bg, bg == F.Raised ? null : bg);
-        b.HorizontalAlignment = HorizontalAlignment.Stretch;
-        b.Padding = new Thickness(10, 7); b.CornerRadius = new CornerRadius(10);
-        b.Margin = new Thickness(0, 10, 0, 0);
-        return b;
-    }
-    private static Grid Segments(string[] keys, int selected, string tag, Action<int> pick)
-    {
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions(string.Join(",", keys.Select(_ => "*"))) };
-        for (var i = 0; i < keys.Length; i++)
-        {
-            var index = i;
-            var b = Button(Loc.Get(keys[i]), tag + ":" + i, selected == i ? F.Lilac : F.Raised, selected == i ? Ink : F.Text);
-            b.Margin = new Thickness(2, 0); b.Click += (_, _) => pick(index);
-            Grid.SetColumn(b, i); row.Children.Add(b);
-        }
-        return row;
-    }
 }

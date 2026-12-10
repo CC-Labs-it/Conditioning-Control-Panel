@@ -508,7 +508,7 @@ public sealed class FriendsDrawerFoldTests
     });
 
     [Fact]
-    public Task DetachStopsDaresRepaintsResultTimersStopOnCloseAndPostClosePlayLinkFxIsNoOp() => AvaloniaTestDispatcher.RunAsync(async () =>
+    public Task DetachStopsDaresRepaintsResultTimersOutliveTheFoldUndrawnAndPostClosePlayLinkFxIsNoOp() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         var settings = CoreSettings.Current;
         var oldMotion = (settings.MotionLevel, settings.GentleVisuals, UiMotionPreference.OsProbe);
@@ -552,13 +552,14 @@ public sealed class FriendsDrawerFoldTests
             Assert.NotEmpty(timers);
             Assert.All(timers, t => Assert.False(t.Dead[0]));
 
-            // Detaching from the visual tree runs full OnClosed cleanup and disposes _resultTimers.
+            // Detaching from the visual tree runs full OnClosed cleanup; the result's 5 s hold outlives the fold
+            // (WPF FriendsDrawer.cs:203-213 OnClosed leaves _resultTimers alone; lane y46 item 16).
             host.Content = null;
             Dispatcher.UIThread.RunJobs();
-            Assert.All(timers, t => Assert.True(t.Dead[0]));
+            Assert.All(timers, t => Assert.False(t.Dead[0]));
             Assert.DoesNotContain(BeatLoop.Running, l => OwnedByDrawer(l, drawer));
 
-            // Even if a stale timer callback fires late, it must not call Render() or re-subscribe dares.
+            // The hold ending while folded must not call Render() or re-subscribe dares.
             foreach (var (fire, _) in timers) fire();
             var freshBet = Bet("late", me: DareSide.To, state: DareState.Sent, at: FoldNow.AddMinutes(5));
             dares.Push(freshBet);
@@ -606,4 +607,46 @@ public sealed class FriendsDrawerFoldTests
     {
         public void Dispose() => dispose();
     }
+
+    /// <summary>Lane y46 item 17, WPF FriendsDrawer.Dares.cs:175 FriendsLook.Avatar: a dare row shows a friend's full
+    /// https picture, through the drawer's own avatar door (https or a proxy path only, the KnockCard fetch seam);
+    /// a plain http address is never fetched.</summary>
+    [Theory]
+    [InlineData("https://pics.example/fen.png", true)]
+    [InlineData("http://pics.example/fen.png", false)]
+    public Task ADareRowShowsAnHttpsFriendPictureThroughTheDrawerDoor(string url, bool fetched) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var oldDares = FriendsDrawer.DaresSource;
+        var oldFetch = global::ConditioningControlPanel.Avalonia.Views.Overlays.KnockCard.FetchPicture;
+        var asked = new List<string>();
+        FriendsFold.UseMemory();
+        var bet = Bet("pic", me: DareSide.To, state: DareState.Sent, at: FoldNow.AddMinutes(-10)) with { Friend = new DareFriend("f", "Fen", url) };
+        FriendsDrawer.DaresSource = () => new FakeDares(bet);
+        byte[] png;
+        using (var bmp = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(4, 4)))
+        using (var ms = new MemoryStream()) { bmp.Save(ms); png = ms.ToArray(); }
+        global::ConditioningControlPanel.Avalonia.Views.Overlays.KnockCard.FetchPicture = u => { asked.Add(u); return Task.FromResult(png); };
+        var (svc, _) = FriendsDrawerTests.Service();
+        var drawer = new FriendsDrawer(svc);
+        var host = new Window { Width = 360, Height = 640, Content = drawer };
+        try
+        {
+            await svc.RefreshAsync();
+            host.Show();
+            drawer.OnOpened();
+            Assert.Equal(new[] { "pic" }, drawer.DareRowIds);
+            for (int i = 0; i < 20 && fetched && !asked.Contains(url); i++) await Task.Delay(10);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(fetched, asked.Contains(url));
+            var row = Find<Border>(drawer, "dares-row:pic")!;
+            var photo = row.GetLogicalDescendants().OfType<Border>().Any(b => b.Background is ImageBrush);
+            Assert.Equal(fetched, photo);
+        }
+        finally
+        {
+            drawer.OnClosed(); host.Close(); svc.Dispose();
+            FriendsDrawer.DaresSource = oldDares;
+            global::ConditioningControlPanel.Avalonia.Views.Overlays.KnockCard.FetchPicture = oldFetch;
+        }
+    });
 }

@@ -68,6 +68,41 @@ public sealed class LeashPageTests
             Assert.True(page.ShowingEmpty);
         });
 
+    /// <summary>Lane y46 (audit c34 NOT READ, LeashTabView markup), WPF LeashTabView.xaml.cs:41-47: the empty page's
+    /// button is the drawer's mint Pill (radius 10, padding 16,6, 13 pt, mint hover), so it lifts and squishes as WPF's.</summary>
+    [Fact]
+    public void EmptyPageButtonIsTheDrawersMintPill() =>
+        Run(true, (shell, _, svc) =>
+        {
+            shell.ShowTab("leash");
+            var page = shell.Named<LeashTabView>("LeashTab")!;
+            LeashGateCardTests.Click(Find(page, "leash-cut"));
+            Assert.True(page.ShowingEmpty);
+            var b = Find(page, "leash-page-open-friends");
+            Assert.Same(page.EmptyButton, b);
+            Assert.Contains(ConditioningControlPanel.Avalonia.Views.Controls.FriendsDrawer.PillClass, b.Classes);
+            Assert.Equal(new CornerRadius(10), b.CornerRadius);
+            Assert.Equal(new Thickness(16, 6, 16, 6), b.Padding);
+            Assert.Same(ConditioningControlPanel.Avalonia.Views.Controls.FriendsDrawer.Mint, b.Background);
+            Assert.Same(ConditioningControlPanel.Avalonia.Views.Controls.FriendsDrawer.MintInk, b.Foreground);
+            var label = Assert.IsType<TextBlock>(b.Content);
+            Assert.Equal(13, label.FontSize);
+            Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("social_leash_empty_open"), label.Text);
+            Assert.IsType<ScaleTransform>(b.RenderTransform);
+            shell.ShowTab("leash");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("leash", shell.CurrentTab);
+            // Still: an empty page in its own window (this fixture's shell does not lay its tab pages out headless).
+            var alone = new LeashTabView(() => null);
+            var w = new Window { Width = 720, Height = 320, Content = alone, Background = new SolidColorBrush(Color.FromRgb(0x14, 0x0C, 0x24)) };
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(alone.ShowingEmpty);
+            Assert.Contains(ConditioningControlPanel.Avalonia.Views.Controls.FriendsDrawer.PillClass, alone.EmptyButton.Classes);
+            FriendsDrawerStills.Save(w, null, "y46-leash-empty.png");
+            w.Close();
+        });
+
     [Fact]
     public void VisiblePageRebindsWhenServiceArrivesAndIsDropped() =>
         Run(true, (shell, _, svc) =>
@@ -96,10 +131,11 @@ public sealed class LeashPageTests
                 .Select(i => new Sticker(ids[i % ids.Length], new LeashPerson("from-" + i, "Sender " + i, null), DateTimeOffset.UtcNow)).ToArray() });
             var words = page.GetLogicalDescendants().OfType<TextBlock>().ToArray();
             if (hint)
-                // A Wayland desktop gets the button hint instead (LeashSelfCard.cs:109, as LeashPunishTests.cs:42).
+                // A Wayland desktop gets the button hint instead (LeashSelfCard.cs:109, as LeashPunishTests.cs:42). WPF
+                // LeashSelfCard.cs:218-226 draws it as a LeashLook.Caption, upper case (lane y46).
                 Assert.Contains(words, t => t.Text == (LeashHead.WaylandSession ? ConditioningControlPanel.Localization.Loc.Get("leash_self_cut_wayland")
                     : ConditioningControlPanel.Localization.Loc.GetF("leash_self_hold_hint",
-                        LeashHoldToCut.KeyLabel(ConditioningControlPanel.CoreSettings.Current.PanicKey))));
+                        LeashHoldToCut.KeyLabel(ConditioningControlPanel.CoreSettings.Current.PanicKey))).ToUpperInvariant());
             else
             {
                 var wrap = Assert.Single(page.GetLogicalDescendants().OfType<WrapPanel>());

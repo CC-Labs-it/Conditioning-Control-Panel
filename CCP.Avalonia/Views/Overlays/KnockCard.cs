@@ -121,7 +121,7 @@ internal sealed class KnockCard : Window
         Grid.SetColumn(words, 1);
         top.Children.Add(words);
 
-        LaterButton = FriendsDrawer.Pill(new IconGlyph { Kind = IconKind.Dismiss, Size = 10 }, Brushes.Transparent, FriendsDrawer.Muted, "knock-later", hoverBg: Brushes.Transparent);
+        LaterButton = FriendsDrawer.Pill(new IconGlyph { Kind = IconKind.Dismiss, Size = 9 }, Brushes.Transparent, FriendsDrawer.Muted, "knock-later", hoverBg: Brushes.Transparent);
         LaterButton.Padding = new Thickness(5);
         LaterButton.BorderThickness = new Thickness(0);
         LaterButton.VerticalAlignment = VerticalAlignment.Top;
@@ -148,12 +148,14 @@ internal sealed class KnockCard : Window
         {
             GoButton = FriendsDrawer.Pill(goLabel, FriendsDrawer.Mint, FriendsDrawer.MintInk, "knock-go", FriendsDrawer.Mint, FriendsDrawer.Mint);
             GoButton.Padding = new Thickness(10, 5, 10, 5);
+            ((TextBlock)GoButton.Content!).FontSize = 12.5;   // WPF KnockCard.cs:186
             ((TextBlock)GoButton.Content!).FontWeight = FontWeight.SemiBold;
             GoButton.Click += (_, _) => Fold(KnockOutcome.Go);
             buttons.Children.Add(GoButton);
         }
         NotNowButton = FriendsDrawer.Pill(notNowLabel, Brushes.Transparent, FriendsDrawer.Muted, "knock-not-now", FriendsDrawer.Line2, Brushes.Transparent);
         NotNowButton.Padding = new Thickness(10, 5, 10, 5);
+        ((TextBlock)NotNowButton.Content!).FontSize = 12.5;
         NotNowButton.Margin = new Thickness(GoButton != null ? 6 : 0, 0, 0, 0);
         NotNowButton.Click += (_, _) => Fold(KnockOutcome.NotNow);
         buttons.Children.Add(NotNowButton);

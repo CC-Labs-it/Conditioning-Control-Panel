@@ -171,7 +171,9 @@ public sealed partial class FriendsDrawer
         };
         ToolTip.SetTip(row, string.Join("\n", DareSlipRules.Sentence(bet, Loc.Get).Select(l => l.Plain)));
         var g = new Grid { ColumnDefinitions = new ColumnDefinitions("30,*,Auto") };
-        var av = Overlays.KnockCard.BuildAvatar(bet.Friend.Name, bet.Friend.AvatarUrl, 28);   // WPF :135
+        // WPF FriendsDrawer.Dares.cs:175 FriendsLook.Avatar: a proxy path or a full https picture, through this
+        // drawer's own avatar door (PaintPhotoAsync: the proxy base or https only, the KnockCard fetch seam, the cache).
+        var av = Avatar(bet.Friend.Name, 28, null, null, bet.Friend.AvatarUrl);
         av.VerticalAlignment = VerticalAlignment.Top;
         g.Children.Add(av);
 

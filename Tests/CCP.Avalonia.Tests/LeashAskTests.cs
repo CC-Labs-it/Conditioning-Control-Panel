@@ -163,6 +163,19 @@ public sealed class LeashAskTests
             Gradient(cut.Background, "#1F3A33", "#172A26");
             Assert.Equal(Color.Parse("#285D4F"), Assert.IsAssignableFrom<ISolidColorBrush>(cut.BorderBrush).Color);
             Assert.Equal(new Thickness(1), cut.BorderThickness);
+            // Lane y46 (z18 note), WPF LeashSnapCard.cs:59-62: the chain is centred in its clip, 6 px either side.
+            var chain = Tagged<Canvas>(snap, "leash-snap-chain");
+            Assert.Equal(new Thickness(6, 0, 6, 0), chain.Margin);
+            Assert.Equal(global::Avalonia.Layout.HorizontalAlignment.Center, chain.HorizontalAlignment);
+            Assert.Equal(global::Avalonia.Layout.VerticalAlignment.Center, chain.VerticalAlignment);
+            if (FriendsDrawerStills.Dir != null)
+            {
+                var sw = new Window { Width = 420, SizeToContent = SizeToContent.Height, Content = snap, Background = new SolidColorBrush(Color.FromRgb(0x14, 0x0C, 0x24)) };
+                sw.Show();
+                Dispatcher.UIThread.RunJobs();
+                FriendsDrawerStills.Save(sw, null, "y46-snap-card.png");
+                sw.Close();
+            }
         });
 
     [Fact]

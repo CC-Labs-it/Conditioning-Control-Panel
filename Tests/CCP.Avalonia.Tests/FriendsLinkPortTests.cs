@@ -55,6 +55,9 @@ public sealed class FriendsLinkPortTests
     }
     private static T? Tag<T>(Control root, string tag) where T : Control => root.GetLogicalDescendants().OfType<T>().FirstOrDefault(c => c.Tag as string == tag);
     private static void Click(Control root, string tag) => Tag<Button>(root, tag)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    // The new-link words are a Hyperlink inside running text (WPF Link.cs:76-95): Enter on the line follows it.
+    private static void PressLink(Control root, string lineTag) => Tag<TextBlock>(root, lineTag)!.RaiseEvent(
+        new global::Avalonia.Input.KeyEventArgs { RoutedEvent = global::Avalonia.Input.InputElement.KeyDownEvent, Key = global::Avalonia.Input.Key.Enter });
     private static async Task Until(Func<bool> done)
     {
         var end = DateTime.UtcNow.AddSeconds(10);
@@ -82,15 +85,15 @@ public sealed class FriendsLinkPortTests
             drawer = new FriendsDrawer(null, asPage: true)
             { CopyText = text => { copied = text; return Task.FromResult(true); } };
             Assert.Null(drawer.Service);
-            var newLink = Tag<Button>(drawer, "friends-new-link")!;
+            var newLink = Tag<TextBlock>(drawer, "friends-new-link-line")!;
             var (svc, wire) = Service();
             FriendsHead.Service = svc;
             drawer.OnOpened();
             drawer.ToggleAddBox(true);
             Assert.Same(svc, drawer.Service);
-            Assert.Same(newLink, Tag<Button>(drawer, "friends-new-link"));
+            Assert.Same(newLink, Tag<TextBlock>(drawer, "friends-new-link-line"));
             Assert.True(newLink.IsEnabled);
-            Click(drawer, "friends-new-link");
+            PressLink(drawer, "friends-new-link-line");
             await Until(() => copied != null);
             Assert.Equal(FriendsLinkRules.UrlFor(Token), copied);
             Assert.Equal(new[] { "link_revoke", "link" }, wire.Ops.Where(o => o is "link_revoke" or "link"));
@@ -107,7 +110,7 @@ public sealed class FriendsLinkPortTests
         var drawer = new FriendsDrawer(svc);
         Assert.NotNull(Tag<Button>(drawer, "friends-copy-link"));
         drawer.ToggleAddBox(true);
-        Assert.NotNull(Tag<Button>(drawer, "friends-new-link"));
+        Assert.NotNull(Tag<TextBlock>(drawer, "friends-new-link-line"));
         var box = Tag<TextBox>(drawer, "friends-code-box")!;
         box.Text = "Add me: (https://app.cclabs.app/f/FAKEFAKEFAKE).";
         await Until(() => box.Text == Token);
@@ -148,7 +151,7 @@ public sealed class FriendsLinkPortTests
         Assert.Equal(2, wire.Ops.Count(o => o == "link")); // every press asks the server
         wire.TokenBody = "TESTTESTTEST";
         drawer.ToggleAddBox(true);
-        Click(drawer, "friends-new-link");
+        PressLink(drawer, "friends-new-link-line");
         await Until(() => copied.Count == 3);
         Assert.Equal(FriendsLinkRules.UrlFor(wire.TokenBody), copied.Last());
         Assert.Equal(new[] { "link_revoke", "link" }, wire.Ops.TakeLast(2));
@@ -245,9 +248,8 @@ public sealed class FriendsLinkPortTests
             Dispatcher.UIThread.RunJobs();
             using var frame = host.CaptureRenderedFrame();
             Assert.NotNull(frame);
-            foreach (var tag in new[] { "friends-copy-link", "friends-new-link" })
+            foreach (var (tag, button) in new (string, Control)[] { ("friends-copy-link", Tag<Button>(drawer, "friends-copy-link")!), ("friends-new-link-line", Tag<TextBlock>(drawer, "friends-new-link-line")!) })
             {
-                var button = Tag<Button>(drawer, tag)!;
                 Assert.True(button.Focusable);
                 Assert.True(button.Bounds.Width > 0);
                 var point = button.TranslatePoint(new Point(button.Bounds.Width, 0), drawer);
