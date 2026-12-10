@@ -388,13 +388,6 @@
         <Style Selector="Button.lbdiscord:pointerover /template/ Border#Bd">
             <Setter Property="Background" Value="#337788FF"/>
         </Style>
-
-        <!-- WPF :811-812: the search placeholder is TextDimBrush at full strength, hovered or focused alike
-             (Fluent's own placeholder is a half-opacity grey that changes on hover). -->
-        <Style Selector="TextBox#TxtLeaderboardSearch /template/ TextBlock#PART_Placeholder">
-            <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}"/>
-            <Setter Property="Opacity" Value="1"/>
-        </Style>
     </UserControl.Styles>
 
     <Grid>
@@ -483,7 +476,7 @@
                 <Border Grid.Column="3" CornerRadius="8" Padding="9,5" MinWidth="170" VerticalAlignment="Center" Margin="0,0,10,0"
                         Background="{DynamicResource AccentTintedBgBrush}" BorderBrush="{DynamicResource PanelAccentBrush}" BorderThickness="1">
                     <TextBox x:Name="TxtLeaderboardSearch" FontSize="12"
-                             Watermark="{loc:Str lb_search_placeholder}"
+                             Watermark="{loc:Str lb_search_placeholder}" PlaceholderForeground="{DynamicResource TextDimBrush}"
                              Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0"
                              CaretBrush="{DynamicResource PinkBrush}"
                              Foreground="{DynamicResource TextLightBrush}" VerticalContentAlignment="Center"/>
