@@ -59,6 +59,7 @@
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         xmlns:companion="clr-namespace:ConditioningControlPanel.Services.Companion;assembly=CCP.Core"
         xmlns:plat="clr-namespace:ConditioningControlPanel.Avalonia.Platform"
+        xmlns:snow="clr-namespace:ConditioningControlPanel.Avalonia.Views.Overlays"
         x:Class="ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow" FontFamily="Segoe UI"
         x:CompileBindings="False"
         Title="Conditioning Control Panel"
@@ -91,16 +92,16 @@
             <Setter Property="Template">
                 <ControlTemplate TargetType="Button">
                     <Grid Background="Transparent">
-                        <Border x:Name="NavActiveFill" Background="{TemplateBinding Background}"
+                        <Border x:Name="NavActiveFill" snow:SnowEdges.Plate="True" Background="{TemplateBinding Background}"
                                 CornerRadius="0,12,12,0" Margin="0,0,4,0" Opacity="0" IsHitTestVisible="False"/>
-                        <Border x:Name="NavHover" Background="#14FFFFFF"
+                        <Border x:Name="NavHover" snow:SnowEdges.Plate="True" Background="#14FFFFFF"
                                 CornerRadius="0,12,12,0" Margin="0,0,4,0" Opacity="0" IsHitTestVisible="False"/>
                         <ContentPresenter Margin="0,1,0,0" Content="{TemplateBinding Content}"
                                           ContentTemplate="{TemplateBinding ContentTemplate}"
                                           HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
-                        <Border x:Name="NavFocusRing" BorderBrush="#E6FFFFFF" BorderThickness="2" CornerRadius="10"
+                        <Border x:Name="NavFocusRing" snow:SnowEdges.Plate="True" BorderBrush="#E6FFFFFF" BorderThickness="2" CornerRadius="10"
                                 Margin="6,0,8,0" IsVisible="False" IsHitTestVisible="False"/>
-                        <Border x:Name="NavActiveBar" Width="4" HorizontalAlignment="Left" Margin="0,8"
+                        <Border x:Name="NavActiveBar" snow:SnowEdges.Plate="True" Width="4" HorizontalAlignment="Left" Margin="0,8"
                                 Background="{TemplateBinding BorderBrush}" CornerRadius="0,2,2,0"
                                 IsVisible="False" IsHitTestVisible="False"/>
                     </Grid>

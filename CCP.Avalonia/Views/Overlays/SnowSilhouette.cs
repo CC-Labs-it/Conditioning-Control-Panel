@@ -39,7 +39,8 @@ internal static class SnowSilhouette
         {
             double w = c.Bounds.Width, h = Math.Min(c.Bounds.Height, MaxDrop + 120); if (w < 1 || h < 1 || w > 4000) return null;
             int pw = (int)Math.Ceiling(w), ph = (int)Math.Ceiling(h), stride = pw * 4, maxA = 0;
-            using var rtb = new RenderTargetBitmap(new PixelSize(pw, ph), new Vector(96, 96)); RenderUntransformed(rtb, c);
+            using var rtb = new RenderTargetBitmap(new PixelSize(pw, ph), new Vector(96, 96));
+            using (HidePlates(c)) RenderUntransformed(rtb, c);
             var px = new byte[stride * ph]; var pin = GCHandle.Alloc(px, GCHandleType.Pinned);
             try { rtb.CopyPixels(new PixelRect(0, 0, pw, ph), pin.AddrOfPinnedObject(), px.Length, stride); } finally { pin.Free(); }
             for (int i = 3; i < px.Length; i += 4) if (px[i] > maxA) maxA = px[i];
@@ -75,6 +76,22 @@ internal static class SnowSilhouette
         }
         catch { rtb.Render(c); }
     }
+
+    /// <summary>Hide every visible <see cref="SnowEdges.PlateProperty"/> part under <paramref name="c"/> for one render: its
+    /// opacity goes to 0 at Animation priority (no transition starts, the style and local values stay) and comes back when
+    /// the result is disposed, before the compositor ever sees the change.</summary>
+    internal static IDisposable HidePlates(Control c)
+    {
+        List<IDisposable>? held = null; var stack = new Stack<(Visual Node, int Depth)>(); stack.Push((c, 0)); int seen = 0;
+        while (stack.Count > 0 && seen++ < 600)
+        {
+            var (node, depth) = stack.Pop(); if (!node.IsVisible) continue;
+            if (node is Control k && SnowEdges.GetPlate(k) && k.Opacity > 0 && k.SetValue(Visual.OpacityProperty, 0.0, global::Avalonia.Data.BindingPriority.Animation) is { } undo) { (held ??= new()).Add(undo); continue; }
+            if (depth < 40) foreach (var ch in node.GetVisualChildren()) stack.Push((ch, depth + 1));
+        }
+        return new Restore(held);
+    }
+    private sealed class Restore(List<IDisposable>? held) : IDisposable { public void Dispose() { if (held != null) foreach (var d in held) d.Dispose(); } }
 
     private static void MarkWords(Control c, float[] g)
     {

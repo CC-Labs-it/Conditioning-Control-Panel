@@ -1,0 +1,162 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using CCP.Avalonia.Testing;
+using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Views.Overlays;
+using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Services.Season;
+using SkiaSharp;
+using Xunit;
+
+namespace CCP.Avalonia.Tests;
+
+/// <summary>
+/// Owner, 1210 preview: the settled snow on the lit rail door (Home at start) sat on "an imaginary line above it", a
+/// flat line across the rail slot over the tile's rounded top. Every rail door's snow ground must be the tile's own
+/// visible top (as WPF 7.4.5 draws it), lit or not. Set <c>CCP_SNOW_PROOF</c> to a folder for a still of the rail.
+/// </summary>
+public sealed class WinterRailGroundTests
+{
+    private static readonly string[] Doors = { "DoorHome", "DoorStudio", "DoorCompanion", "DoorPlay", "DoorSocial", "DoorYou", "DoorLibrary", "DoorSettings" };
+
+    [Fact]
+    public void Every_rail_door_settles_its_snow_on_the_tile_top() => AvaloniaTestDispatcher.Run(() =>
+    {
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        var s = CoreSettings.Current; (s.WinterLook, s.WinterSnowfall, s.WinterHeavySnow, s.GentleVisuals) = (true, true, false, false);
+        WinterSeason.AllowAmbientLoopsProvider = () => true;
+        var win = new MainShellWindow { Width = 1100, Height = 780 };
+        try
+        {
+            win.Show(); Dispatcher.UIThread.RunJobs();
+            var layer = win.FindControl<Grid>("RootGrid")!.Children.OfType<WinterLayer>().Single();
+            double now = 50; layer.Clock = () => now;
+            layer.Wake(show: true);
+            for (int i = 0; i < 90; i++) { now += 1 / 30.0; layer.Tick(1 / 30f); Dispatcher.UIThread.RunJobs(); }
+
+            var report = new StringBuilder();
+            int checkedDoors = 0;
+            foreach (var name in Doors)
+            {
+                if (win.FindControl<Button>(name) is not { IsEffectivelyVisible: true } door) continue;
+                var ledge = layer.Ledges.FirstOrDefault(l => ReferenceEquals(l.Key, door));
+                Assert.True(ledge != null, name + " carries no snow ledge");
+                var tb = SnowEdges.BoundsIn(Tile(door), layer);
+                var db = SnowEdges.BoundsIn(door, layer);
+                float ground = ledge!.Y + ledge.G(ledge.CellAt((float)tb.Center.X));
+                int beside = 0;
+                for (int cell = 0; cell < ledge.N; cell++)
+                {
+                    float x = ledge.X0 + cell * ledge.CellW;
+                    bool slot = (x > db.Left + 1 && x < tb.Left - 6) || (x > tb.Right + 6 && x < db.Right - 6);
+                    if (slot && !float.IsNaN(ledge.G(cell))) beside++;
+                }
+                report.AppendLine($"{name}: active={door.Classes.Contains("active")} door=({db.Left:F1},{db.Top:F1})-({db.Right:F1}) tile=({tb.Left:F1},{tb.Top:F1})-({tb.Right:F1}) groundAtCentre={ground:F1} slotCellsWithGround={beside}");
+                Assert.False(float.IsNaN(ground), name + ": no ground under the tile's centre");
+                Assert.True(Math.Abs(ground - tb.Top) <= 1.5, $"{name}: snow rests at {ground:F1}, the tile top is {tb.Top:F1}");
+                Assert.True(beside == 0, $"{name}: {beside} cells of the empty slot beside the tile carry snow ground (the imaginary line)");
+                checkedDoors++;
+            }
+            Assert.True(checkedDoors >= 7, "rail doors found: " + checkedDoors);
+
+            var dir = Environment.GetEnvironmentVariable("CCP_SNOW_PROOF");
+            if (!string.IsNullOrEmpty(dir))
+            {
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(Path.Combine(dir, "rail-ground.txt"), report.ToString());
+                // a few seconds of snowfall so the caps show, then the rail
+                for (int i = 0; i < 150; i++) { now += 1 / 30.0; layer.Tick(1 / 30f); if (i % 30 == 0) Dispatcher.UIThread.RunJobs(); }
+                Dispatcher.UIThread.RunJobs();
+                SaveRail(win, layer, dir, "rail");
+            }
+        }
+        finally { win.Close(); Dispatcher.UIThread.RunJobs(); }
+    });
+
+
+    [Fact]
+    public void A_lit_door_reads_its_tile_not_its_row_fill() => AvaloniaTestDispatcher.Run(() =>
+    {
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        var win = new MainShellWindow { Width = 1100, Height = 780 };
+        try
+        {
+            win.Show(); Dispatcher.UIThread.RunJobs();
+            int measured = 0;
+            foreach (var name in Doors)
+            {
+                if (win.FindControl<Button>(name) is not { IsEffectivelyVisible: true } door) continue;
+                foreach (bool lit in new[] { true, false })
+                {
+                    door.Classes.Set("active", lit); Dispatcher.UIThread.RunJobs();
+                    var fill = door.GetVisualDescendants().OfType<Border>().First(b => b.Name == "NavActiveFill");
+                    Assert.Equal(lit ? 1.0 : 0.0, fill.Opacity);
+                    var g = SnowSilhouette.Measure(door);
+                    Assert.True(g != null, name + " measured nothing");
+                    Assert.Equal(lit ? 1.0 : 0.0, fill.Opacity);                 // the plate is back as it was
+                    var t = Tile(door).TransformToVisual(door)!.Value;
+                    var tr = new Rect(Tile(door).Bounds.Size).TransformToAABB(t);
+                    float centre = g![Math.Min(g.Length - 1, (int)tr.Center.X)];
+                    Assert.True(Math.Abs(centre - tr.Top) <= 1.5, $"{name} lit={lit}: ground {centre:F1} at the centre, tile top {tr.Top:F1}");
+                    for (int x = 1; x < g.Length - 6; x++)
+                        if (x < tr.Left - 6 || x > tr.Right + 6)
+                            Assert.True(float.IsNaN(g[x]), $"{name} lit={lit}: column {x} beside the tile reads ground {g[x]:F1}");
+                    measured++;
+                }
+            }
+            Assert.True(measured >= 14, "doors measured: " + measured);
+        }
+        finally { win.Close(); Dispatcher.UIThread.RunJobs(); }
+    });
+
+    [Fact]
+    public void Launcher_tiles_still_when_asked() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var dir = Environment.GetEnvironmentVariable("CCP_SNOW_PROOF");
+        if (string.IsNullOrEmpty(dir)) return;
+        Directory.CreateDirectory(dir);
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        var s = CoreSettings.Current; (s.WinterLook, s.WinterSnowfall, s.WinterHeavySnow, s.GentleVisuals) = (true, true, false, false);
+        WinterSeason.AllowAmbientLoopsProvider = () => true;
+        var win = new LauncherWindow();
+        try
+        {
+            win.Show(); Dispatcher.UIThread.RunJobs();
+            var layer = win.FindControl<Panel>("RootGrid")!.Children.OfType<WinterLayer>().Single();
+            double now = 50; layer.Clock = () => now;
+            layer.Wake(show: true);
+            for (int i = 0; i < 240; i++) { now += 1 / 30.0; layer.Tick(1 / 30f); if (i % 10 == 0) Dispatcher.UIThread.RunJobs(); }
+            Dispatcher.UIThread.RunJobs();
+            using var frame = win.CaptureRenderedFrame()!;
+            frame.Save(Path.Combine(dir, "launcher-full.png"));
+        }
+        finally { win.Close(); Dispatcher.UIThread.RunJobs(); }
+    });
+
+    private static Border Tile(Button door) => ((Panel)door.Content!).Children.OfType<Border>().First(b => b.Tag == null && b.Width == 56);
+
+    private static void SaveRail(Window win, WinterLayer layer, string dir, string name)
+    {
+        using var frame = win.CaptureRenderedFrame()!;
+        string full = Path.Combine(dir, name + "-full.png");
+        frame.Save(full);
+        using var bmp = SKBitmap.Decode(full);
+        if (bmp == null) return;
+        float sc = bmp.Width / (float)win.Bounds.Width;
+        var home = SnowEdges.BoundsIn(win.FindControl<Button>("DoorHome")!, layer);
+        var src = SKRect.Create(0, (float)Math.Max(0, home.Top - 70) * sc, 130 * sc, 330 * sc);
+        int w = (int)(src.Width * 3 / sc), h = (int)(src.Height * 3 / sc);
+        using var surf = SKSurface.Create(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
+        using var paint = new SKPaint { FilterQuality = SKFilterQuality.High };
+        surf.Canvas.DrawBitmap(bmp, src, SKRect.Create(0, 0, w, h), paint);
+        using var img = surf.Snapshot(); using var data = img.Encode(SKEncodedImageFormat.Png, 90);
+        using var fs = File.Create(Path.Combine(dir, name + "-crop3x.png")); data.SaveTo(fs);
+    }
+}
