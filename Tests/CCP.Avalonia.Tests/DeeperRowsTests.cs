@@ -338,7 +338,9 @@ public sealed class DeeperRowsTests
             fake.End();
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(IconKind.Play, editor.PlayPauseGlyph.Kind);
-            Assert.Equal("0:00.0", editor.TxtCurrentTime.Text);
+            // WPF DeeperEditorWindow.xaml.cs:1175 (OnWaveOutPlaybackStopped resets only the glyph) and :1366-1374 (the tick
+            // reads the reader at its end): an audio clip's playhead stays at its end, 1:40.0 (lane z7, 7acb0baf12).
+            Assert.Equal("1:40.0", editor.TxtCurrentTime.Text);
 
             // A start the transport rejects leaves the editor stopped, and the next press tries again.
             fake.Rejects = true;
