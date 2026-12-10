@@ -839,16 +839,34 @@ export function createMedia({ THREE, renderer, search = (typeof location !== 'un
   const isSite = () => { try { return !domeHost().ownFiles; } catch (e) { return false; } };
   const offerNow = () => picturesOffer({ own: ownCount(), remote: remoteCount(), app, site: isSite() });
   let toppingUp = null;
+  // lane OWNLATE: the manifest load() read (its web block is where the app's media reading starts), whether the PC's
+  // own pictures were in it, and a count bumped by every syncOwn so an answer that came after a newer change is not used
+  let loadedM = null;
+  let pcIn = false;
+  let ownGen = 0;
+  /** Lane OWNLATE: an own picture of the CCP app's bridge (core/webhost.js bridgeOwnId gives these ids). */
+  const isPcItem = (it) => !!it && !it.remote && typeof it.id === 'string' && it.id.startsWith('pc/');
+  /** Lane OWNLATE: the app's media reading for the manifest load() read, the PC's web block laid over it (or not). */
+  function readApp(pcWeb) {
+    const base = loadedM && typeof loadedM === 'object' && loadedM.web && typeof loadedM.web === 'object' ? loadedM.web : {};
+    const web = { ...base, ...(pcWeb && typeof pcWeb === 'object' ? pcWeb : {}) };
+    const all = items.concat(parked);
+    const pcts = all.filter((it) => it.remote && it.pct > 0 && it.niche == null).map((it) => it.pct);
+    return readAppMedia({ web }, stats.pool.state, { site: isSite(), remote: all.filter((it) => it.remote).length, remotePct: pcts.length ? Math.max(...pcts) : null });
+  }
 
   const media = {
     /** Fetch the manifest, and (wave 4) the dome pool's first answer. Returns the counts. */
     async load() {
       // wave 12 (slow fill on a Quest 2): the manifest and the pool's first answer are asked for together, not one
       // after the other, so the first page waits for the slower of the two round trips instead of both
-      const mP = domeHost().manifest();
+      const host0 = domeHost();
+      const withPc = host0.base === 'site' && host0.mode === 'bridge';   // lane OWNLATE: the PC's own pictures asked for now
+      const mP = host0.manifest();
       const poolP = fetchPool(0, 0).then((p) => { notePool(p); return p; }, () => { stats.pool.failed++; return null; });
       const m = await mP;
       const pool = await poolP;
+      loadedM = m; pcIn = withPc; ownGen++;
       const on = !!(pool && pool.state && pool.state.live);
       stats.pool.on = on;
       const merged = on ? mergeManifests(m, pool) : m;
@@ -960,6 +978,57 @@ export function createMedia({ THREE, renderer, search = (typeof location !== 'un
       if (dome && typeof dome.emit === 'function') { try { dome.emit('pictures', r); } catch (e) { /* a listener never stops the pick */ } }
       return r;
     },
+    /**
+     * Lane OWNLATE: the CCP app's bridge came on (or went) after load(). On the website the manifest load() read had
+     * none of the PC's own pictures when the bridge was not on yet (it turns on at the Enter press or the trust step),
+     * so they are asked for once here, when it is on, and join the pictures as load() would have given them: the
+     * pictures row offers my media (and both) at once and a stored pick of mine or both takes effect. When the bridge
+     * goes, the PC's own pictures leave and the pick falls back as for any pick no longer offered. The dome hears a
+     * change through its 'pictures' event, as for a pick. Nothing on the kit (it already is the PC). Resolves
+     * { pictures, added, shed, dropped, own } when the set moved, { same: true } when there was nothing to do, or
+     * { superseded: true } when a newer change came first.
+     */
+    async syncOwn() {
+      let h = null;
+      try { h = domeHost(); } catch (e) { h = null; }
+      if (!h || h.base !== 'site') return { same: true };
+      const on = h.mode === 'bridge';
+      if (on === pcIn) return { same: true };
+      pcIn = on;
+      const g = ++ownGen;
+      let pc = null;
+      if (on) {
+        try { pc = h.bridge && typeof h.bridge.manifest === 'function' ? await h.bridge.manifest() : null; } catch (e) { pc = null; }
+        if (g !== ownGen) return { superseded: true };
+        if (!pc) { pcIn = false; stats.pictures.ownFailed = (stats.pictures.ownFailed || 0) + 1; return { same: true }; }
+      }
+      const fresh = pc ? itemsOf(pc).concat(itemsOf(pc.web && pc.web.own)).filter(isPcItem) : [];
+      const before = new Set(items.map((it) => it.id));
+      let all = items.concat(parked);
+      if (!on) { for (const it of all) if (isPcItem(it)) ids.delete(it.id); all = all.filter((it) => !isPcItem(it)); }
+      const have = new Set(all.map((it) => it.id));
+      for (const it of fresh) if (!have.has(it.id)) { all.push(it); have.add(it.id); ids.add(it.id); }
+      // the app's reading and the pick as load() makes them: the counts over every item, then the stored pick while
+      // offered, else the default that mirrors the app
+      source = null; parked = []; items = all;
+      app = readApp(pc ? pc.web : null);
+      source = pickValue(readStoredPictures(storage), offerNow());
+      items = all.filter((it) => sourceAllows(source, it));
+      parked = all.filter((it) => !sourceAllows(source, it));
+      rekind();
+      const added = items.filter((it) => !before.has(it.id));
+      const now = new Set(items.map((it) => it.id));
+      let shed = 0;
+      for (const id of before) if (!now.has(id)) shed++;
+      const dropped = shed ? dropQueued() : 0;
+      stats.pictures.own = { on, pc: fresh.length, shown: items.filter((it) => !it.remote).length };
+      // `pictures` is truthy even with no pick in force, so the dealer keeps what media.showing lets through
+      const r = { pictures: source || 'all', added, shed, dropped, ms: 0, own: ownCount() };
+      if ((added.length || shed) && dome && typeof dome.emit === 'function') { try { dome.emit('pictures', r); } catch (e) { /* a listener never stops this */ } }
+      return r;
+    },
+    /** Lane OWNLATE: whether the PC's own pictures (the CCP app's bridge on the website) are among the items. */
+    get pcOn() { return pcIn; },
     get items() { return items; },
     /** The lanes' picker: [{ id, kind, url, posterUrl, remote }], same-origin and texture-safe. Holds the
      *  Scrolller credit for every remote item until release(id). posterUrl is the item itself for a still or a
