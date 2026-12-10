@@ -66,6 +66,13 @@ public sealed class AppSettingsPresetsZ21Tests
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(painted, Assert.IsAssignableFrom<ISolidColorBrush>(view.Resources["SdPresetInk"]).Color);
             Assert.NotSame(stale, view.Resources["SdSessionInk"]);
+            // Evidence still for the lane report (only when asked for).
+            if (System.Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } dir)
+            {
+                Directory.CreateDirectory(dir);
+                using var frame = window.CaptureRenderedFrame();
+                frame?.Save(Path.Combine(dir, "z21-presets-reshown.png"));
+            }
         }
         finally { window.Close(); }
         return Task.CompletedTask;
