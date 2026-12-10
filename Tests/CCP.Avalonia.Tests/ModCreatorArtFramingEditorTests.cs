@@ -91,7 +91,10 @@ public class ModCreatorArtFramingEditorTests
             var railCard = cards.Single(c => Equals(c.Tag, Rail));
             var readout = railCard.Children.OfType<TextBlock>().Last();
             Assert.Equal("centre 0.5, 0.5  ·  zoom 1.12x", readout.Text);
-            Click(railCard.Children.OfType<Button>().Single());
+            // WPF ArtFraming.cs:467-476: no per-card Reset button; a double-click on the preview resets that card.
+            Assert.Empty(railCard.Children.OfType<Button>());
+            holder.RaiseEvent(new PointerPressedEventArgs(holder, new global::Avalonia.Input.Pointer(global::Avalonia.Input.Pointer.GetNextFreeId(), PointerType.Mouse, true), dialog, at, 0,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None, 2));
             Assert.Equal("auto (centre crop) · nothing written to mod.json", readout.Text);
             dialog.MouseWheel(at, new Vector(0, 1));
             Click(dialog.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Content, "Reset all")));
@@ -107,7 +110,7 @@ public class ModCreatorArtFramingEditorTests
             dialog.MouseDown(at, MouseButton.Left);
             dialog.MouseMove(new Point(at.X + 20, at.Y));
             dialog.MouseUp(new Point(at.X + 20, at.Y), MouseButton.Left);
-            Click(dialog.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Content, "OK")));
+            Click(dialog.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Content, "Done")));
             Dispatcher.UIThread.RunJobs();
             var framing = w.BuildManifestFromForm().ArtFraming![Slot];
             Assert.Single(framing);

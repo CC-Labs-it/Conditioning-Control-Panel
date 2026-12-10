@@ -10,7 +10,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     {
         private readonly Dictionary<string, Dictionary<string, ModArtFraming>> _artFraming = new(StringComparer.OrdinalIgnoreCase);
 
-        private void DropArtFraming(string key) => _artFraming.Remove(key);
+        // WPF ModCreatorWindow.ArtFraming.cs:146-150: the slot's Frame button forgets its label with the framing.
+        private void DropArtFraming(string key)
+        {
+            _artFraming.Remove(key);
+            UpdateFrameButton(key);
+        }
 
         private void PopulateArtFramingFromManifest(ModManifest manifest)
         {
@@ -20,6 +25,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 var key = _imageSlots.Keys.FirstOrDefault(k => string.Equals(k, path, StringComparison.OrdinalIgnoreCase));
                 if (key != null) _artFraming[key] = surfaces;
             }
+            foreach (var slot in _frameButtons.Keys) UpdateFrameButton(slot);   // WPF :780-781
         }
     }
 
