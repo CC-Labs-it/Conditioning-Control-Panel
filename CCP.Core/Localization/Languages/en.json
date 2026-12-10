@@ -467,7 +467,7 @@
   "friends_trail_tip_invite": "Sent, arrived, seen, answered. Invites run out after five minutes.",
   "race_access_locked": "Unlock Racing Thoughts with the demo or any racing pack from the Back Room.",
   "race_access_ready": "Your racing purchase is ready.",
-  "race_cloud_down": "BambiCloud is not answering. Load a file instead.",
+  "race_cloud_down": "bambicloud is not answering, load a file instead",
   "race_track_locked": "This track needs its Racing Thoughts pack.",
   "_comment_intake_pass": "Weekly Intake Pass + punch card (intake onboarding)",
   "awareness_consent_accept": "Open her eyes",
