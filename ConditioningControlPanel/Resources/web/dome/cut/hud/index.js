@@ -1,0 +1,335 @@
+/* ============================================================================
+ * dome/cut/hud/index.js - lane HUD of the cut game (round 3) and lane WAVE
+ * (round 4): the instrument at the foot of the video and the streak mode.
+ *
+ *   mount({ THREE, renderer, scene, world, field, xr, dome, media, cut, boot, shell, params })
+ *     -> { api, frame(dt), dispose() }
+ *
+ * The instrument (one group in the field, never head-locked, low in the view
+ * under the video) is the WAVEFORM in the middle (hud/wave.js the numbers,
+ * hud/waveLook.js the two draws), the SCORE to its left, the STREAK meter to
+ * its right and the SONG line beneath (hud/ui.js, two draws). It shows while
+ * the phase is 'play' (the stream lane's picker, countdown and result card own
+ * the other phases) and reads only the contract:
+ *   the waveform   cut.level (its kicks and curves ahead), cut.grid (its beats
+ *                  when the level knows no kicks, and its sections for the
+ *                  colours), cut.plan and cut.words (the kicks a target ripens
+ *                  on are the tallest), cut.energy (the live sound with no
+ *                  level, the drop), 'onset' (the eye's lag, wave.js), 'drop',
+ *                  and the hits: 'pop', 'cut', 'wordcut' (onBeat lights the
+ *                  gold diamond over the now line) and 'shot' (each hit leaves
+ *                  a dot where it fell against the beat)
+ *   the UI         cut.score and the 'score' event, 'beat', the grid's
+ *                  sections, cut.level (its drops), cut.track (the run's
+ *                  length) and cut.energy (kick, beatPhase)
+ *
+ * The streak mode (hud/streak.js the rules, hud/rush.js the look, three
+ * draws): a streak of STREAK.full hits in a row opens it, every STREAK.stepCuts
+ * more deepen it, and the combo easing down ends it softly. cut.rush
+ * { on, level, since } is written in place every frame (level is the settled
+ * level, 0..1) and 'rush' { on, level } is emitted on the begin, on each
+ * deepening step and on the end. It changes no rule: scoring is the play
+ * lane's.
+ *
+ * Round 8 (lane FAR): a second, quiet score at the TOP LEFT CORNER OF THE
+ * VIDEO (hud/corner.js, one draw), in the room just outside the picture's rim
+ * wherever it hangs (haze/bus.js), thin and in the room's tone at low
+ * strength, ticking brighter only when the score grows; hidden while the
+ * owner records a take. The `ui` option sizes it too.
+ *
+ * Round 9 (lane HOUSE): THE QUIET HUD of theater mode (hud/quiet.js). While
+ * cut.theater is true (read every frame, since the picker sets the mode
+ * between runs without a reload) there is no score, no corner score, no
+ * streak meter, no streak, no gold diamond and no hit marks, and the waveform
+ * draws no target kicks; the song line stays. The waveform starts soft in
+ * every theater mode, one flip of `wave` away from the owner's own pick.
+ *
+ * Options: `ui` full | small | off (default full), `wave` off | soft | bright
+ * (default bright), `rush` soft | strong | off (default soft; off also keeps
+ * cut.rush closed, so nothing else reacts).
+ * Dev knobs for stills: `rushdev=<0..1>` holds the mode open at that level,
+ * `streakdev=<n>` starts the meter at n hits, `wavedev=perfect` lights the
+ * now line's diamond and a shot mark every two seconds.
+ * window.__cut.lanes.hud (api) is numbers and states only.
+ * ==========================================================================*/
+
+import * as kit from '../../../dtrh/engine/xr/ui/index.js';
+import { beatAt } from '../core/contract.js';
+import { lowShare } from '../../core/motion.js';
+import { STREAK, createStreak, rushLevelOf, meterOf, settle, ease } from './streak.js';
+import { MAX_MARKS, songLength, songMarks, packMarks, progressOf } from './song.js';
+import { createUi, UI_CHOICES, UI_DEFAULT, UI_SCALE, LAYOUT, footRiseDeg } from './ui.js';
+import { SHRINK } from '../sync/heart.js';   // round 10 (lane LEVELS): the picture is drawn at this share of its box
+import { createRush, RUSH_CHOICES, RUSH_DEFAULT } from './rush.js';
+import { WAVE, WAVE_CHOICES, WAVE_DEFAULT, createKicks, createTargets, kicksAhead, curvesAhead, hitEnv, sectionAt, hueKeys, neon, createLagEstimate } from './wave.js';
+import { createWaveLook, PARTICLES } from './waveLook.js';
+import { heartDropDeg, heartFaceDeg, hazeBus } from '../haze/bus.js';
+import { createCorner } from './corner.js';   // round 8 (lane FAR): the quiet score at the video's top left corner
+import { tonePalette } from '../sync/tone.js';
+import { createQuietChoice, quietWave, QUIET, hudParts } from './quiet.js';   // round 9 (lane HOUSE): the quiet hud
+
+const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
+const GOLD = '#ffd27a';
+const DEG_R = Math.PI / 180;
+
+export async function mount({ THREE, field, scene, dome, cut, boot, params }) {
+  const host = field || scene;
+  const switches = boot && boot.switches;
+  const canvasFn = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+  const q = params || new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
+
+  const ui = createUi({ THREE, kit, parent: host, createCanvas: canvasFn });
+  const wave = createWaveLook({ THREE, parent: ui.group, dist: LAYOUT.dist });
+  const rush = createRush({ THREE, field: host });
+  const corner = createCorner({ THREE, kit, parent: host, createCanvas: canvasFn });
+  const offs = [];
+
+  let uiChoice = UI_DEFAULT, rushChoice = RUSH_DEFAULT, waveChoice = WAVE_DEFAULT;
+  const waveQuiet = createQuietChoice({ quiet: QUIET.wave, when: quietWave });   // round 9 (lane HOUSE)
+  let waveShown = null;
+  if (switches && switches.option) {
+    uiChoice = switches.option('ui', UI_CHOICES, UI_DEFAULT);
+    rushChoice = switches.option('rush', RUSH_CHOICES, RUSH_DEFAULT);
+    waveChoice = switches.option('wave', WAVE_CHOICES, WAVE_DEFAULT);
+    if (switches.onOption) {
+      offs.push(switches.onOption('ui', (v) => { uiChoice = v; ui.setChoice(v); }));
+      offs.push(switches.onOption('rush', (v) => { rushChoice = v; rush.setChoice(v); if (v === 'off') closeRush(); }));
+      offs.push(switches.onOption('wave', (v) => { waveChoice = WAVE_CHOICES.includes(v) ? v : WAVE_DEFAULT; waveQuiet.flipped(cut.mode); showWave(); }));
+    }
+  }
+  ui.setChoice(uiChoice);
+  rush.setChoice(rushChoice);
+  /** Round 9 (lane HOUSE): the waveform's choice in force: soft in a theater run unless he flipped it there. */
+  function showWave() { const v = waveQuiet.value(cut.mode, waveChoice); if (v !== waveShown) { waveShown = v; wave.setChoice(v); } }
+  showWave();
+  offs.push(cut.on('mode', () => { showWave(); retarget(); if (cut.theater) closeRush(); }));
+
+  // ---------------------------------------------------------------- colours -
+  // the waveform's three hues (middle, body, ends) for the section in force, pushed to neon, walking to the next
+  // section's over about a second
+  let pal = null;
+  const hue = { cur: [[1, 0.85, 0.95], [1, 0.3, 0.7], [0.6, 0.4, 1]], want: [[1, 0.85, 0.95], [1, 0.3, 0.7], [0.6, 0.4, 1]], kind: null };
+  const hexOf = (key) => (key === 'gold' ? GOLD : (pal && pal[key]) || (pal && pal.accent) || '#ff69b4');
+  function aimHues(kind) {
+    const keys = hueKeys(kind);
+    for (let i = 0; i < 3; i++) { const c = neon(hexOf(keys[i]), i === 0 ? 0.7 : 0.6); hue.want[i][0] = c[0]; hue.want[i][1] = c[1]; hue.want[i][2] = c[2]; }
+    hue.kind = kind;
+  }
+  // round 6 (lane TONE): while a section's tone is in force (cut.tone, sync/tone.js) the instrument's glow, its
+  // waveform's hues and the streak's rim are the tone's palette instead of the preset's, repainted on each 'tone'
+  let tonePal = null;
+  const paint = () => {
+    pal = tonePal && cut.tone.index >= 0 ? tonePal : dome && dome.preset && dome.preset.palette;
+    if (pal) { ui.setPalette(pal); rush.setPalette(pal); }
+    aimHues(hue.kind || 'intro');
+  };
+  paint();
+  wave.setGold(neon(GOLD, 0.7));
+  if (dome && dome.on) offs.push(dome.on('preset', paint));
+  offs.push(cut.on('tone', (e) => { if (e && e.a && e.b) { tonePal = tonePalette(e.a, e.b); paint(); } }));
+
+  // ---------------------------------------------------------------- streak --
+  const streak = createStreak();
+  const dev = { level: q.get('rushdev'), count: q.get('streakdev'), wave: q.get('wavedev') };
+  const forced = dev.level != null ? Math.max(0, Math.min(1, num(dev.level, 0))) : null;
+  if (dev.count != null) streak.state.count = Math.max(0, Math.floor(num(dev.count, 0)));
+  const lvl = { x: 0, v: 0 };
+  const S = { footRise: 0, show: 0, fill: 0, target: 0, kick: 0, beatSheen: 0, phaseSeen: false, events: 0, marks: new Float32Array(MAX_MARKS * 4), markN: 0, markList: [], len: 0, lenKey: '' };
+
+  function tell(on, level) { S.events++; cut.emit('rush', { on, level }); }
+  function closeRush() {
+    const ev = streak.reset();
+    if (cut.rush.on || (ev && ev.kind === 'end')) { cut.rush.on = false; tell(false, 0); }
+  }
+  function onScore(s) {
+    if (cut.theater) return;   // round 9 (lane HOUSE): no streak in a theater run
+    const ev = streak.score(s);
+    if (!ev || rushChoice === 'off') return;
+    if (ev.kind === 'begin') { cut.rush.on = true; cut.rush.since = cut.time(); tell(true, ev.level); }
+    else if (ev.kind === 'deepen') tell(true, ev.level);
+    else if (ev.kind === 'end' && cut.rush.on) { cut.rush.on = false; tell(false, 0); }
+  }
+  offs.push(cut.on('score', onScore));
+  offs.push(cut.on('beat', (b) => { if (cut.phase === 'play' && rushChoice !== 'off') rush.beat(!!(b && b.downbeat)); }));
+  offs.push(cut.on('phase', (p) => { if (p !== 'play') closeRush(); }));
+
+  // ---------------------------------------------------------------- song ----
+  function remark() {
+    S.len = songLength(cut.track, cut.level);
+    S.markList = songMarks(cut.grid && cut.grid.sections, S.len, cut.level && cut.level.drops);
+    S.markN = packMarks(S.markList, S.marks);
+    S.lenKey = `${S.len}|${S.markN}`;
+  }
+  for (const ev of ['grid', 'level', 'track']) offs.push(cut.on(ev, remark));
+  remark();
+
+  // ---------------------------------------------------------------- wave ----
+  const W = {
+    kicks: createKicks(cut.level), targets: createTargets(), lag: createLagEstimate(),
+    packed: new Float32Array(WAVE.kicks * 4), kickN: 0, curves: new Float32Array(WAVE.samples * 4), fromLevel: false,
+    marks: new Float32Array(WAVE.marks * 4), markNext: 0, perfect: 0, bloom: 0, hit: 0, morph: 0,
+    lastArrived: -1e9, tE: 0, sec: { index: -1, kind: '', energy: 0.5 }, perfects: 0, shots: 0, arrivals: 0, devNext: 2,
+  };
+  // round 9 (lane HOUSE): in a theater run nothing is there to shoot, so no kick stands taller for a target
+  const retarget = () => W.targets.set(cut.theater ? null : cut.plan, cut.theater ? null : cut.words);
+  offs.push(cut.on('level', (l) => { W.kicks = createKicks(l); W.lag.reset(); }));
+  offs.push(cut.on('plan', retarget));
+  offs.push(cut.on('words', retarget));
+  retarget();
+  offs.push(cut.on('onset', (o) => { if (o && Number.isFinite(o.t)) W.lag.note(cut.time(), o.t); }));
+  offs.push(cut.on('drop', () => { if (cut.phase === 'play') wave.burst(Math.round(PARTICLES.dropBurst * (1 - 0.5 * lowShare())), 0.5, WAVE.halfW * 0.6, 0.2); }));
+  function perfect() { W.perfect = 1; W.perfects++; }
+  const onHit = (e) => { if (e && e.onBeat && !cut.theater) perfect(); };
+  for (const ev of ['pop', 'cut', 'wordcut']) offs.push(cut.on(ev, onHit));
+  // each shot that hit leaves a dot where it fell against the beat: early to the left, late to the right (drawn
+  // three times the window's own scale, so a near miss reads as near and a perfect one sits on the line)
+  function mark(err, onBeat) {
+    const i = W.markNext; W.markNext = (W.markNext + 1) % WAVE.marks;
+    const x = Math.max(-4, Math.min(4, (err / WAVE.windowS) * WAVE.halfW * 3));
+    W.marks[i * 4] = x; W.marks[i * 4 + 1] = 1; W.marks[i * 4 + 2] = onBeat ? 1 : 0;
+  }
+  offs.push(cut.on('shot', (s) => {
+    W.shots++;
+    if (!s || !s.hit || cut.theater) return;   // round 9 (lane HOUSE): no hit marks in a theater run
+    const j = cut.judge(Number.isFinite(s.t) ? s.t : cut.time());
+    mark(j.err, j.onBeat);
+  }));
+  // round 5 (lane TAKE's ask, wired by lane TUNE): each press the owner records leaves the same tick, so he sees his
+  // press land against the beat while he makes a level
+  offs.push(cut.on('tap', (p) => { if (p && Number.isFinite(p.t)) { const j = cut.judge(p.t); mark(j.err, j.onBeat); } }));
+
+  // ---------------------------------------------------------------- frame ---
+  const view = { show: 0, score: 0, fill: 0, full: false, progress: 0, songOn: false, marks: S.marks, markN: 0, ahead: 0.05, kick: 0, beat: 0, rush: 0, quiet: false };
+  const rview = { level: 0, kick: 0, low: 0 };
+  const cview = { show: 0, size: 1, score: 0, face: null, r: 5, tone: null };
+  const wview = { show: 0, songT: 0, kicks: W.packed, kickN: 0, curves: W.curves, hit: 0, bloom: 0, perfect: 0, marks: W.marks, low: 0, morph: 0 };
+
+  function frameWave(dt, t, playing, low) {
+    // the eye time: the room draws the sound when it reaches the ear, so the peaks meet the now line when the kick
+    // is heard (the sync lane's own lag, read off its 'onset' events)
+    const tE = t - W.lag.s;
+    W.tE = tE;
+    W.kickN = kicksAhead(W.kicks, cut.grid, W.targets, tE, W.packed);
+    W.fromLevel = curvesAhead(cut.level, tE, cut.energy, W.curves);
+    W.hit = hitEnv(W.packed, W.kickN);
+    // a kick arriving on the now line: a soft burst of motes (once per kick, never across a seek)
+    for (let k = 0; k < W.kickN; k++) {
+      const a = W.packed[k * 4];
+      if (a > 0 || a < -0.1) continue;
+      const tk = tE + a;
+      if (tk > W.lastArrived + 0.03 && playing) {
+        W.lastArrived = tk; W.arrivals++;
+        const s = W.packed[k * 4 + 1], tg = W.packed[k * 4 + 2] > 0.5;
+        const n = Math.round((PARTICLES.kickBurst[0] + (PARTICLES.kickBurst[1] - PARTICLES.kickBurst[0]) * s) * (tg ? 1 : 0.6) * (1 - 0.5 * low));
+        wave.burst(n, tg ? 0.4 : 0, 1.2, WAVE.halfH * 0.3);
+      }
+    }
+    if (tE < W.lastArrived - 0.5) W.lastArrived = tE - 1;   // a seek back: arrivals start again
+    // the colours walk to the section in force, and drift slowly
+    sectionAt(cut.grid && cut.grid.sections, tE, W.sec);
+    const kind = W.sec.kind || 'intro';
+    if (kind !== hue.kind) aimHues(kind);
+    for (let i = 0; i < 3; i++) for (let c = 0; c < 3; c++) hue.cur[i][c] = ease(hue.cur[i][c], hue.want[i][c], dt, 0.4);
+    wave.setColours(hue.cur[0], hue.cur[1], hue.cur[2]);
+    W.morph += dt * (0.25 + 0.35 * (W.sec.energy || 0.5)) * (1 - 0.5 * low);
+    // the drop blooms over a third of a second and lets go over two
+    const e = cut.energy || {};
+    const bloomTo = Math.max(0, Math.min(1, e.drop || 0)) * (1 - 0.5 * low);
+    W.bloom = ease(W.bloom, bloomTo, dt, bloomTo > W.bloom ? 0.12 : 0.7);
+    W.perfect = Math.max(0, W.perfect - (dt > 0 ? dt / 0.5 : 0));
+    for (let i = 0; i < WAVE.marks; i++) W.marks[i * 4 + 1] = Math.max(0, W.marks[i * 4 + 1] - (dt > 0 ? dt / WAVE.markS : 0));
+    if (dev.wave === 'perfect' && playing && t >= W.devNext) { W.devNext = t + 2; perfect(); mark(0.02, true); }
+
+    wview.show = S.show; wview.songT = tE; wview.kickN = W.kickN; wview.hit = W.hit; wview.bloom = W.bloom;
+    wview.perfect = W.perfect * W.perfect * (3 - 2 * W.perfect); wview.low = low; wview.morph = W.morph;
+    wave.frame(dt, wview);
+  }
+
+  function frame(dt) {
+    if (tonePal && cut.tone.index < 0 && pal === tonePal) paint();   // TONE: the tone let go (a new song): the preset's again
+    const parts = hudParts(cut.theater);   // round 9 (lane HOUSE): the quiet hud, read per frame
+    showWave();
+    const t = cut.time();
+    const playing = cut.phase === 'play';
+    const low = lowShare();
+    S.show = ease(S.show, playing ? 1 : 0, dt, 0.25);
+    // the mode's level: the step's level, settled (a rise of about 0.9 s, a fall of about 1.8 s), or the dev hold
+    const open = rushChoice !== 'off' && (forced != null ? forced > 0 : cut.rush.on);
+    const target = rushChoice === 'off' ? 0 : forced != null ? forced : cut.rush.on ? rushLevelOf(streak.state.step) : 0;
+    settle(lvl, playing || forced != null ? target : 0, dt, STREAK.riseS, STREAK.fallS);
+    if (forced != null && !cut.rush.on && forced > 0) { cut.rush.on = true; cut.rush.since = t; }
+    cut.rush.level = lvl.x;
+    // the meter: charges with each hit, drains softly on a break, full while the mode is open
+    S.target = forced != null && forced > 0 ? 1 : meterOf(streak.state.count);
+    S.fill = ease(S.fill, S.target, dt, S.target > S.fill ? STREAK.meterRiseS / 3 : STREAK.drainS / 3);
+    const e = cut.energy || {};
+    S.kick = Math.max(0, Math.min(1, e.kick || 0));
+    // the beat's phase for the meter's sheen: the sync lane's (drawn when the sound reaches the ear) once it writes
+    // one, else the grid's own
+    if ((e.beatPhase || 0) > 0) S.phaseSeen = true;
+    S.beatSheen = S.phaseSeen ? (e.beatPhase || 0) : beatAt(cut.grid, t).phase;
+    if (`${songLength(cut.track, cut.level)}|${S.markN}` !== S.lenKey) remark();
+
+    // round 6 (lane TUNE): a portrait video hangs lower; the instrument at its foot and the streak's vanishing point
+    // come down with it (haze/bus.js, written by the sync lane's light shell)
+    const drop = heartDropDeg();
+    // round 10 (lane LEVELS): the picture is drawn a tenth smaller about its middle, so its foot rose; the instrument
+    // rises as much and keeps its place under the foot (the streak's vanishing point is the picture's middle: unmoved)
+    S.footRise = footRiseDeg(hazeBus.heart.halfEl / DEG_R, SHRINK);
+    ui.setDrop(drop - S.footRise); rush.setDrop(drop);
+    ui.place(lvl.x, S.kick * (1 - 0.5 * low));
+    view.show = S.show;
+    view.score = (cut.score && cut.score.score) || 0;
+    view.fill = S.fill;
+    view.full = open && lvl.x > 0.05;
+    view.progress = progressOf(t, S.len);
+    view.songOn = S.len > 0;
+    view.markN = S.markN;
+    view.ahead = S.len > 0 ? LAYOUT.aheadS / S.len : 0.05;
+    view.kick = S.kick;
+    view.beat = S.beatSheen;
+    view.rush = lvl.x;
+    view.score = parts.score ? view.score : 0;
+    view.quiet = !parts.score;
+    if (!parts.meter) view.fill = 0;
+    ui.frame(dt, view);
+    // round 8 (lane FAR): the quiet score at the video's top left corner, where the picture hangs now; never while
+    // the owner records a take (nothing is scored then)
+    cview.show = cut.recording || !parts.corner ? 0 : S.show;
+    cview.size = UI_SCALE[uiChoice] || 0;
+    cview.score = view.score;
+    cview.face = heartFaceDeg();
+    cview.r = hazeBus.heart.r;
+    cview.tone = cut.tone;
+    corner.frame(dt, cview);
+    frameWave(dt, t, playing, low);
+
+    rview.level = lvl.x;
+    rview.kick = S.kick;
+    rview.low = low;
+    rush.frame(dt, rview);
+  }
+
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  const liveMarks = () => { let n = 0; for (let i = 0; i < WAVE.marks; i++) if (W.marks[i * 4 + 1] > 0) n++; return n; };
+  const api = {
+    state() {
+      return {
+        ui: uiChoice, rush: rushChoice, wave: waveChoice, waveShown, quiet: !!cut.theater, footRise: +S.footRise.toFixed(2), streak: { count: streak.state.count, step: streak.state.step, on: streak.state.on },
+        mode: { on: cut.rush.on, level: +cut.rush.level.toFixed(3), since: +cut.rush.since.toFixed(2), events: S.events, forced },
+        meter: +S.fill.toFixed(3), song: { len: +S.len.toFixed(2), marks: S.markN, progress: +progressOf(cut.time(), S.len).toFixed(4) },
+        waveform: {
+          kicks: W.kicks ? W.kicks.source : 'grid', kickN: W.kickN, next: W.kickN ? r3(W.packed[0] >= 0 ? W.packed[0] : (W.packed[4] || 99)) : null,
+          targets: W.targets.n, curves: W.fromLevel ? 'level' : 'live', lagMs: Math.round(W.lag.s * 1000), lagReads: W.lag.count,
+          hit: r3(W.hit), bloom: r3(W.bloom), perfects: W.perfects, marks: liveMarks(), shots: W.shots, arrivals: W.arrivals, section: W.sec.kind,
+        },
+        look: { ui: ui.stats(), wave: wave.stats(), rush: rush.stats(), corner: corner.stats() },
+      };
+    },
+  };
+
+  return {
+    api, frame,
+    dispose() { for (const off of offs) { try { off(); } catch (e) { /* ignore */ } } wave.dispose(); ui.dispose(); rush.dispose(); corner.dispose(); },
+  };
+}
