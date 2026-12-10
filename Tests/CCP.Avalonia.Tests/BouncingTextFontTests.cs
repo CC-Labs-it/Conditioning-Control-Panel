@@ -71,6 +71,64 @@ public sealed class BouncingTextFontTests
         return Task.CompletedTask;
     });
 
+    // Audit d8 A2: WPF FontPickerHelper.Populate ends in ApplySelectedFamily (:249, :283-287), so the CLOSED picker
+    // shows the chosen name in its own face, and a new pick repaints it through the settings reload (:209-212).
+    [Fact]
+    public Task Closed_picker_shows_the_chosen_name_in_its_own_face() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var provider = CoreSettings.ServiceProvider;
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        var host = new Window { Width = 720, Height = 1400 };
+        try
+        {
+            service.Current.BouncingTextFont = BouncingTextOverlay.BundledFredoka;
+            var card = new BouncingTextFeatureControl();
+            host.Content = card;
+            host.Show();
+            var cmb = card.FindControl<ComboBox>("CmbFont")!;
+            var sibling = card.FindControl<Button>("BtnEditPhrases")!;
+            var (pickerFace, siblingFace) = (cmb.FontFamily, sibling.FontFamily);
+            AssertClosedPreview(cmb, Assert.IsType<ComboBoxItem>(cmb.SelectedItem));
+
+            var other = cmb.Items.OfType<ComboBoxItem>().Last();
+            cmb.SelectedItem = other;
+            Assert.Equal(other.Tag, service.Current.BouncingTextFont);
+            AssertClosedPreview(cmb, other);
+            Assert.Equal(pickerFace, cmb.FontFamily);       // the face is scoped to the text, as Subliminal's
+            Assert.Equal(siblingFace, sibling.FontFamily);
+
+            cmb.SelectedItem = cmb.Items[0];                // back to Fredoka for the still
+            if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+            {
+                System.IO.Directory.CreateDirectory(evidence);
+                cmb.BringIntoView();
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                using var frame = host.CaptureRenderedFrame();
+                frame?.Save(System.IO.Path.Combine(evidence, "BouncingTextCard-closed-font-picker.png"));
+            }
+        }
+        finally
+        {
+            host.Close();
+            CoreSettings.ServiceProvider = provider;
+        }
+        return Task.CompletedTask;
+    });
+
+    private static void AssertClosedPreview(ComboBox picker, ComboBoxItem selected)
+    {
+        picker.UpdateLayout();
+        Assert.False(picker.IsDropDownOpen);
+        var presenter = global::Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(picker)
+            .OfType<global::Avalonia.Controls.Presenters.ContentPresenter>()
+            .Single(p => Equals(p.Content, selected.Content) && p.ContentTemplate == picker.SelectionBoxItemTemplate);
+        var preview = Assert.IsType<TextBlock>(presenter.Child);
+        Assert.Equal(selected.Content, preview.Text);
+        Assert.Equal(selected.FontFamily, preview.FontFamily);
+    }
+
     // WPF BouncingTextService.MeasureText (:247-273) bounces the box FormattedText.Width gives: trailing spaces excluded.
     [Fact]
     public Task Bounce_box_leaves_out_trailing_spaces() => AvaloniaTestDispatcher.RunAsync(() =>
