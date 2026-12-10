@@ -92,6 +92,50 @@ public sealed class BubbleZ3ParityTests
         }
     });
 
+    /// <summary>A still of the default WPF setup (Solid mode off, the unified renderer on): the field fills past 3.</summary>
+    [Fact]
+    public void A_full_field_with_solid_mode_off_draws_past_three() => AvaloniaTestDispatcher.Run(() =>
+    {
+        EnsureApp();
+        var host = new Window();
+        var s = CoreSettings.Current;
+        var old = (ScreenList.QueryOverride, BubbleOverlay.SkipPlatformChecksForTests, s.BubbleSharedHost, s.UnifiedOverlayHost, s.DualMonitorEnabled);
+        BubbleOverlayWindow? w = null;
+        try
+        {
+            var screens = new[] { MakeScreen(0, true) };
+            ScreenList.QueryOverride = _ => screens;
+            BubbleOverlay.SkipPlatformChecksForTests = true;
+            s.BubbleSharedHost = false; s.UnifiedOverlayHost = true; s.DualMonitorEnabled = false;
+            BubbleOverlay.Image ??= global::ConditioningControlPanel.Avalonia.Helpers.ModArt.TryLoad("bubble.png");
+            host.Show(); BubbleOverlay.Start(host);
+            for (int i = 0; i < 60; i++)
+            {
+                BubbleOverlay.Spawn();
+                for (int k = 0; k < 6; k++) BubbleOverlay.Field.Step();
+            }
+            Assert.InRange(BubbleOverlay.Field.Bubbles.Count, 4, 40);
+            w = new BubbleOverlayWindow(0, new PixelRect(0, 0, 1920, 1080), 1);
+            var layer = (Control)w.Content!;
+            layer.Measure(new Size(1920, 1080));
+            layer.Arrange(new Rect(0, 0, 1920, 1080));
+            using var image = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(1920, 1080));
+            image.Render(layer);
+            if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+            {
+                Directory.CreateDirectory(evidence);
+                image.Save(Path.Combine(evidence, "ambient-field-solid-off-unified-on.png"));
+            }
+        }
+        finally
+        {
+            w?.Close();
+            BubbleOverlay.Stop();
+            (ScreenList.QueryOverride, BubbleOverlay.SkipPlatformChecksForTests, s.BubbleSharedHost, s.UnifiedOverlayHost, s.DualMonitorEnabled) = old;
+            host.Close();
+        }
+    });
+
     // A3. WPF PauseAndClear (BubbleService.cs:929-938) clears in the caller's own call on the UI thread.
     [Fact]
     public void The_pause_seam_clears_the_field_inside_the_callers_call_on_the_ui_thread() => AvaloniaTestDispatcher.Run(() =>
