@@ -30,6 +30,14 @@ internal sealed partial class IntakeHostWindow
     // Keep it native: Show(owner) would also couple Avalonia's managed visibility/lifetime.
     internal void AttachIntakeOwner(Window shell)
     {
+        // WPF IntakeHostService.cs:153 OwnedByMainWindow: on X11 the same restack watch the owned games use
+        // (no transient parent, so the WM never minimizes or hides the run with the panel).
+        var handle = NativeWindowOwner.HandleForTests?.Invoke(this) ?? TryGetPlatformHandle();
+        if (X11Overlay.BackendOf(handle) == OverlayBackend.X11)
+        {
+            Views.Games.GameWindow.AttachX11OwnerRestack(this, shell, () => !_closed, () => IntakeOwnerLinked = false);
+            return;
+        }
         void Refresh()
         {
             bool ownerUp = shell.IsVisible && shell.WindowState != WindowState.Minimized;
