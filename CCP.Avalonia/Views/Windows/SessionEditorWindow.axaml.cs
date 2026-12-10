@@ -253,6 +253,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             // Drag events
             border.PointerPressed += FeatureIcon_PointerPressed;
+            border.PointerMoved += FeatureIcon_PointerMoved;
+            border.PointerReleased += (_, _) => _featurePress = null;
 
             return border;
         }
@@ -288,26 +290,42 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private static readonly DataFormat<string> FeatureIdFormat =
             DataFormat.CreateStringApplicationFormat("FeatureId");
 
-        /// <summary>
-        /// WPF armed a flag here and called DoDragDrop from MouseMove. Avalonia 12's
-        /// <c>DoDragDropAsync</c> only accepts <see cref="PointerPressedEventArgs"/>, so the drag
-        /// starts on press and the flag plus the move handler are gone.
-        /// </summary>
-        private async void FeatureIcon_PointerPressed(object? sender, PointerPressedEventArgs e)
-        {
-            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        /// <summary>The armed press (WPF's <c>_isDragging</c>): Avalonia 12's <c>DoDragDropAsync</c> takes the
+        /// press's <see cref="PointerPressedEventArgs"/>, so it is kept until the pointer moves.</summary>
+        private PointerPressedEventArgs? _featurePress;
 
-            var featureId = (sender as Border)?.Tag as string;
-            if (featureId == null) return;
+        /// <summary>Test seam: the drag itself.</summary>
+        internal Func<PointerPressedEventArgs, IDataTransfer, DragDropEffects, System.Threading.Tasks.Task<DragDropEffects>> FeatureDrag =
+            DragDrop.DoDragDropAsync;
+
+        /// <summary>WPF FeatureIcon_MouseLeftButtonDown (SessionEditorWindow.xaml.cs:242): arm only; the drag
+        /// starts on the first move with the left button still down, so a plain click on a palette icon drags nothing.</summary>
+        private void FeatureIcon_PointerPressed(object? sender, PointerPressedEventArgs e)
+        {
+            _featurePress = null;
+            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+            _featurePress = e;
+            // Or the press bubbles to Window_PointerPressed and the window manager's move-drag takes the pointer.
+            e.Handled = true;
+        }
+
+        /// <summary>WPF FeatureIcon_MouseMove (:247-264): any move with the left button down starts the copy drag.</summary>
+        private async void FeatureIcon_PointerMoved(object? sender, PointerEventArgs e)
+        {
+            if (_featurePress is not { } press) return;
+            if (e.Pointer != press.Pointer || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            {
+                _featurePress = null;
+                return;
+            }
+            _featurePress = null;   // one drag per press
+            if ((sender as Border)?.Tag is not string featureId) return;
 
             var data = new DataTransfer();
             data.Add(DataTransferItem.Create(FeatureIdFormat, featureId));
-
-            // Before the await, or the press bubbles to Window_PointerPressed and the window
-            // manager's move-drag grabs the pointer out from under the drag-and-drop.
             e.Handled = true;
 
-            try { await DragDrop.DoDragDropAsync(e, data, DragDropEffects.Copy); }
+            try { await FeatureDrag(press, data, DragDropEffects.Copy); }
             catch (Exception ex) { Log.Debug(ex, "session editor: feature drag cancelled"); }
         }
 
