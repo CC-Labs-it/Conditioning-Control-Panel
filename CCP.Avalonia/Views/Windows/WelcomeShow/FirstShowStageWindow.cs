@@ -523,7 +523,8 @@ internal sealed partial class FirstShowStageWindow : Window
                 AskVerdict();
             }
         }
-        var level = CoreSettings.Current?.MotionLevel ?? MotionLevel.Full;
+        // WPF :312 MotionFx.Level: the setting capped by Gentle Visuals and the OS animations switch.
+        var level = FirstShowEffects.Motion;
         var m = level == MotionLevel.Off ? 0 : level == MotionLevel.Reduced ? .4 : 1;
         var move = _centered ? Math.Clamp((now - _moveAt) / .85, 0, 1) : 0; move = 1 - Math.Pow(1 - move, 3);
         if (m == 0 && _centered) move = 1;

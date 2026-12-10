@@ -167,7 +167,7 @@ internal sealed partial class FirstShowStageWindow
         }
         _highlight.InvalidateVisual();
         var placement = FirstShowLayout.GuideBody(safe, BodySize(), SpeechSize(), TargetRect);
-        double ease = changedScreen || (CoreSettings.Current?.MotionLevel ?? MotionLevel.Full) == MotionLevel.Off ? 1 : 1 - Math.Exp(-dt * 7);
+        double ease = changedScreen || FirstShowEffects.Motion == MotionLevel.Off ? 1 : 1 - Math.Exp(-dt * 7);
         _x += (placement.Left + placement.Width / 2 - _x) * ease; _y += (placement.Top + placement.Height / 2 - _y) * ease;
     }
 
