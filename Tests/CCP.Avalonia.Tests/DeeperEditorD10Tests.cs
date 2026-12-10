@@ -171,6 +171,116 @@ public sealed class DeeperEditorD10Tests
         return Task.CompletedTask;
     });
 
+    private sealed class EndingMedia : IDeeperLocalAudio
+    {
+        public bool Playing;
+        public int Volume { get; set; }
+        public double DurationSeconds { get; set; } = 95;
+        public double? PlaybackDurationSeconds { get; set; } = 95;
+        public double PositionSeconds { get; set; }
+        public void Play() => Playing = true;
+        public void Pause() => Playing = false;
+        public event Action? Ended;
+        public event Action? Failed { add { } remove { } }
+        public void End() { Playing = false; PositionSeconds = 0; Ended?.Invoke(); }
+        public void Dispose() => Playing = false;
+    }
+
+    // NOT READ part, WPF xaml.cs:1175 + 1366-1374 against :1184-1206: an audio clip that plays to its end keeps the
+    // read-out and the playhead at the end; a local video rewinds to 0.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task MediaEndHoldsAudioAtItsEndAndRewindsVideo(bool video) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var dir = System.IO.Directory.CreateTempSubdirectory("ccp-deeper-d10-end-").FullName;
+        var path = System.IO.Path.Combine(dir, video ? "clip.mp4" : "clip.mp3");
+        System.IO.File.WriteAllBytes(path, new byte[16]);
+        var open = DeeperLocalAudio.Open;
+        var openVideo = DeeperLocalAudio.OpenVideo;
+        var decoder = AudioWaveformCache.Decoder;
+        var fake = new EndingMedia();
+        DeeperLocalAudio.Open = p => Task.FromResult<IDeeperLocalAudio?>(p == path ? fake : null);
+        DeeperLocalAudio.OpenVideo = (p, _) => Task.FromResult<IDeeperLocalAudio?>(p == path ? fake : null);
+        AudioWaveformCache.Decoder = _ => new AudioWaveformResult { Peaks = new[] { 0.4f, 0.8f }, DurationSeconds = 95 };
+        var editor = new DeeperEditorWindow(new Enhancement { MediaType = video ? MediaTypes.Video : MediaTypes.Audio, MediaSource = path }, null);
+        try
+        {
+            editor.Show();
+            Dispatcher.UIThread.RunJobs();
+            for (var i = 0; i < 100 && Field(editor, "_localAudio") is null; i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
+            Assert.Same(fake, Field(editor, "_localAudio"));
+            editor.UpdateLayout();
+            editor.BtnPlayPause.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(fake.Playing);
+            fake.End();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(video ? 0d : 95d, (double)Field(editor, "_currentSeconds")!, 6);
+            Assert.Equal(video ? "0:00.0" : "1:35.0", editor.TxtCurrentTime.Text);
+            if (!video) Assert.True(editor.PlayheadLine.StartPoint.X > 0);
+            // A Play after the end replays (WPF's stopped WaveOut stays silent: a defect not ported).
+            editor.BtnPlayPause.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(fake.Playing);
+        }
+        finally
+        {
+            editor.ForceClose();
+            DeeperLocalAudio.Open = open; DeeperLocalAudio.OpenVideo = openVideo; AudioWaveformCache.Decoder = decoder;
+            System.IO.Directory.Delete(dir, true);
+        }
+    });
+
+    // NOT READ part, WPF xaml.cs:4182-4210 + EnhancementPlayerWindow.ShowOrActivate :136-156: Preview opens the player
+    // even while the main window is hidden in the tray, where this head used to answer "not initialized".
+    [Fact]
+    public Task PreviewOpensThePlayerWhileTheShellIsHidden() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        CoreSettings.Current.PerformanceMode = true;
+        var shell = new global::ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow();
+        var editor = new DeeperEditorWindow(new Enhancement(), null);
+        EnhancementPlayerWindow? opened = null;
+        // The editor loses its owner when the shell hides, so the live app finds the shell as the lifetime's MainWindow.
+        var lifetimeField = typeof(Application).GetFields(BindingFlags.NonPublic | BindingFlags.Instance)
+            .Single(f => typeof(global::Avalonia.Controls.ApplicationLifetimes.IApplicationLifetime).IsAssignableFrom(f.FieldType));
+        var oldLifetime = Application.Current!.ApplicationLifetime;
+        try
+        {
+            lifetimeField.SetValue(Application.Current,
+                new global::Avalonia.Controls.ApplicationLifetimes.ClassicDesktopStyleApplicationLifetime { MainWindow = shell });
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+            editor.Show(shell);
+            Dispatcher.UIThread.RunJobs();
+            shell.DeeperPlayerFactory = () => opened = new EnhancementPlayerWindow(null, null);
+            shell.Hide();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(shell.IsVisible);
+            editor.BtnPreview.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(editor.OwnedWindows.OfType<MessageDialog>());
+            Assert.NotNull(opened);
+            Assert.True(opened!.IsVisible);
+        }
+        finally
+        {
+            lifetimeField.SetValue(Application.Current, oldLifetime);
+            opened?.Close();
+            foreach (var w in editor.OwnedWindows.ToArray()) w.Close();
+            editor.ForceClose();
+            foreach (var w in shell.OwnedWindows.ToArray()) w.Close();
+            shell.Close();
+        }
+        return Task.CompletedTask;
+    });
+
     // Item 3, WPF xaml.cs:4978-4991: clearing the linked media is no undo step and runs no validation pass.
     [Fact]
     public Task ClearingLinkedMediaIsNoUndoStepAndNoValidation() => Run(async (w, model) =>

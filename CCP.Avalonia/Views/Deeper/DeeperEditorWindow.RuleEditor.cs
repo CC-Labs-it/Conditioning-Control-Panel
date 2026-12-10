@@ -1612,7 +1612,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                     if (player.WindowState == WindowState.Minimized) player.WindowState = WindowState.Normal;
                     player.Activate();
                 }
-                else if ((Owner as Views.Windows.MainShellWindow ?? Views.Windows.MainShellWindow.Current) is { IsVisible: true } shell)
+                // WPF EnhancementPlayerWindow.ShowOrActivate (:136-156) opens the player whether or not the main
+                // window is showing (tray); ShowOrActivateDeeperPlayer shows it unowned when the shell is hidden.
+                else if ((Owner as Views.Windows.MainShellWindow ?? Views.Windows.MainShellWindow.Current) is { } shell)
                     player = shell.ShowOrActivateDeeperPlayer();
                 else
                 {
