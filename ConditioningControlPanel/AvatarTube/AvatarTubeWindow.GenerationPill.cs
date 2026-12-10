@@ -108,6 +108,7 @@ namespace ConditioningControlPanel
             var s = App.Settings?.Current;
             if (s == null || _genPillTarget != Visibility.Visible || !RainV2Gate.RainDoorsOn) return;
 
+            s.AvatarGenerationChosen = true;   // the shared settings: a pick here also outlives the Avalonia head's one-time 3D default
             s.AvatarGeneration = AvatarGenerationRule.Toggle(s.AvatarGeneration);
             try { App.Settings?.Save(); }
             catch (Exception ex) { App.Logger?.Debug("Avatar tube: saving the avatar generation failed ({Error})", ex.Message); }

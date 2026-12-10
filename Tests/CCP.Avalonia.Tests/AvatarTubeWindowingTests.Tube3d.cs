@@ -343,6 +343,60 @@ public sealed partial class AvatarTubeWindowingTests
         return Task.CompletedTask;
     });
 
+    /// <summary>Desk run 1210b (2026-12-10): the detached 3D tube's window region. Resting, it is her chamber's painted
+    /// pixels (a little wider, for the loops), so the crop's empty sides leave the window; while the user's one-shot plays,
+    /// pipes and the puff move over the whole crop, so the whole crop stays until it lands, then the cut comes back.</summary>
+    [Fact]
+    public Task Tube3d_TheDetachedWindowRegionKeepsTheWholeCropOnlyWhileTheOneShotPlays() => Run3d(detached: false, async (main, tube, rig) =>
+    {
+        var sent = new System.Collections.Generic.List<PixelRect[]?>();
+        tube.DockRegionWriter = sent.Add;
+        PixelPoint At(double fx, double fy)
+        {
+            var img = Layer(tube, "ImgTube3dBack");
+            var p = img.TranslatePoint(new Point(img.Bounds.Width * fx, img.Bounds.Height * fy), tube)!.Value;
+            return new PixelPoint((int)p.X, (int)p.Y);
+        }
+        ClickMenu(tube, "MenuItemDetach");
+        await tube.Tube3dSettled;
+        Dispatcher.UIThread.RunJobs();
+        tube.ApplyInputShape();
+        Assert.Equal("detach", tube.Tube3dOneShot);
+        var during = Assert.IsType<PixelRect[]>(tube.DockRegion);
+        foreach (var (fx, fy) in new[] { (0.01, 0.01), (0.99, 0.01), (0.01, 0.99), (0.99, 0.99) })
+            Assert.True(TubeInputShape.Hits(during, At(fx, fy).X, At(fx, fy).Y), $"crop point ({fx}, {fy}) clipped while the one-shot plays");
+
+        rig.Step(tube, 100); rig.Step(tube, 100); rig.Step(tube, 100);   // the one-shot lands
+        Assert.Null(tube.Tube3dOneShot);
+        Assert.Null(tube.Tube3dPuffPlayer);
+        Dispatcher.UIThread.RunJobs();   // the landing asked for a new shape
+        var resting = Assert.IsType<PixelRect[]>(tube.DockRegion);
+        Assert.Same(resting, sent[^1]);
+        var body = At(0.5, 0.5);
+        Assert.True(TubeInputShape.Hits(resting, body.X, body.Y), "the chamber's painted middle left the window");
+        double pad = AvatarTubeWindow.Tube3dPaintPad * (tube.RenderScaling > 0 ? tube.RenderScaling : 1);
+        var side = At(0.01, 0.01);   // the stand-in stills paint only the middle half of the crop
+        var herBox = AvatarBoxes(tube);
+        Assert.DoesNotContain(herBox, r => r.Contains(side));   // her own frame (with its motion reach) stays clear of this corner
+        Assert.False(TubeInputShape.Hits(resting, side.X, side.Y), $"the crop's empty corner {side} is still the window (pad {pad})");
+        foreach (var r in tube.InputRects!)
+            Assert.True(TubeInputShape.Hits(resting, r.X + r.Width / 2, r.Y + r.Height / 2), $"input rect {r} left the window");
+    });
+
+    /// <summary>Her visible picture layers' boxes in window px, widened by her motion reach and their glow.</summary>
+    private static System.Collections.Generic.List<PixelRect> AvatarBoxes(AvatarTubeWindow tube)
+    {
+        var list = new System.Collections.Generic.List<PixelRect>();
+        double s = tube.RenderScaling > 0 ? tube.RenderScaling : 1, reach = (AvatarTubeWindow.AvatarMotionReach + 60) * s;
+        foreach (var n in new[] { "ImgAvatarAnimated", "ImgAvatarAnimatedB", "ImgAvatar" })
+            if (tube.FindControl<Image>(n) is { IsVisible: true, Source: not null } img)
+            {
+                var a = img.TranslatePoint(new Point(0, 0), tube)!.Value;
+                list.Add(new PixelRect((int)(a.X * s - reach), (int)(a.Y * s - reach), (int)(img.Bounds.Width * s + 2 * reach), (int)(img.Bounds.Height * s + 2 * reach)));
+            }
+        return list;
+    }
+
     [Fact]
     public void Tube3d_TheRulesBehindIt()
     {

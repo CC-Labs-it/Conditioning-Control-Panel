@@ -460,6 +460,29 @@ namespace ConditioningControlPanel.Models
             set { _avatarGeneration = Services.Companion.AvatarGenerationRule.Normalize(value); OnPropertyChanged(); }
         }
 
+        private bool _avatarGenerationChosen;
+        /// <summary>
+        /// True once the player picked a generation on the tube's Classic | 3D pill (from the 1210 build on). The
+        /// one-time "3D by default" step (<see cref="AvatarGeneration3dDefaultApplied"/>) never overrides a picked
+        /// generation. Absent (false) in older files: a saved "v1" from before this build cannot be told apart from
+        /// the default, so those profiles get 3D once (owner 2026-12-10).
+        /// </summary>
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public bool AvatarGenerationChosen
+        {
+            get => _avatarGenerationChosen;
+            set { _avatarGenerationChosen = value; OnPropertyChanged(); }
+        }
+
+        /// <summary>
+        /// The one-time "3D by default" step ran (owner 2026-12-10): a profile whose generation was never picked on
+        /// the pill moved to "v2" once, at an Avalonia launch (App.RunLaunchMigrations through
+        /// <see cref="Services.Companion.AvatarGenerationRule.ApplyThreeDDefault"/>). The WPF head never runs it and
+        /// plays V1 whatever is saved while Rain's doors are shut (RainV2Gate.RainDoorsOn).
+        /// </summary>
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public bool AvatarGeneration3dDefaultApplied { get; set; }
+
         // Retired with tube EMI (companion pivot, 2026-09-25). Kept only so settings files that
         // carry these keys still load; nothing reads or writes them.
         [Obsolete("Tube EMI was retired as the companion (2026-09-25).")]
