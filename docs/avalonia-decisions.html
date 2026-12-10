@@ -2151,5 +2151,11 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Kept (Scrolller licence, not a parity choice): a remote picture never shows without its credit, so if the carrier cannot hold the credit the pictures it took in are dropped.</li>
 <li>Tests: <code>FlashBubbleChaosFrothTests</code> (<code>A_froth_part_with_no_pick_fires_its_payload_untouched</code>, <code>A_froth_part_whose_face_never_loaded_still_delivers_its_picture_with_the_credit</code>, <code>A_froth_carrier_keeps_a_parts_remote_picture_with_its_credit_delivers_it_and_panic_clears_it</code>).</li>
 </ul>
+<h2 id="2026-12-10-lighter-effects-linux-only">2026-12-10: Settings ▸ Performance ▸ Lighter effects stays, on Linux only (lane y22 c22 #1, recorded by lane y39)</h2>
+<ul>
+<li>Question: WPF 7.4.5 has no Lighter effects row and no CPU-render FX tier (<code>Views/Controls/AppSettings/PerformanceSettingsSection.xaml</code>). Does this head keep its row?</li>
+<li>Decision: on Windows the row is hidden and the tier never applies, whatever the setting or the probe say, so a Windows player sees and gets exactly WPF (<code>SoftwareRender.LinuxTier</code>, <code>PerformanceSettingsSection.axaml.cs:111</code>, 7ade98b346). On Linux the row stays with Auto, On and Off, Auto taking WPF's own Performance mode FX tier only when Skia draws on the CPU: WSLg, virtual machines and some desktops give Avalonia no GPU path, and there the render thread held one core at about 100 % on Home and the launcher (owner report 2026-11-06, &quot;kinda laggy to refresh ... even the marquee is kinda laggy&quot;). WPF never runs on such a machine, so this is a Linux platform answer and not a look of its own: the tier it lends is WPF's Performance mode, and nothing is drawn that WPF does not draw.</li>
+<li>Tests: <code>SoftwareRenderTierTests.LighterEffectsRowAndTierAreLinuxOnly</code>, <code>LighterEffectsSettingDecides</code>, <code>LighterEffectsComboDrivesTheTierLive</code>.</li>
+</ul>
 </body>
 </html>
