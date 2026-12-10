@@ -146,6 +146,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         /// <param name="px">The monitor in virtual-desktop device pixels (the stage's space).</param>
         /// <param name="scale">Device pixels per DIP on that monitor.</param>
+        /// <summary>--render-all (RenderProof): a card on a 1100 x 780 screen at scale 1, wearing Chalk at full motion, its
+        /// first default phrase in the player's subliminal colours and font as ShowStyled flashes it, 1.2 s in (faded up and
+        /// written on, holding). Never started: nothing ticks.</summary>
+        internal StyledSubliminalCard() : this(new PixelRect(0, 0, 1100, 780), 1)
+        {
+            Style = WordStyle.Chalk;
+            Motion = WordMotion.Full;
+            var s = CoreSettings.Current;
+            static SKColor Hex(string? hex, SKColor fallback) => Color.TryParse(hex, out var c) ? new SKColor(c.R, c.G, c.B) : fallback;
+            var text = global::System.Linq.Enumerable.FirstOrDefault(ConditioningControlPanel.CoreMods.GetDefaultSubliminalPool().Keys) ?? "RELAX";
+            Layer.Flash(new[] { new SubliminalLayer.Placement(new SKRectI(0, 0, 1100, 780), 1f) }, text,
+                Hex(s.SubBackgroundColor, SKColors.Black), Hex(s.SubTextColor, new SKColor(255, 0, 255)),
+                Hex(s.SubBorderColor, SKColors.White), s.SubBackgroundTransparent || GentleVisuals.On, 1.0, 2000, 300, 300,
+                SubliminalLayer.ResolveFace(s.SubliminalFont), Style, Motion);
+            Layer.Update(TimeSpan.FromSeconds(1.2));
+            Layer.ClearDirty();
+        }
+
         internal StyledSubliminalCard(PixelRect px, double scale)
         {
             _px = px;

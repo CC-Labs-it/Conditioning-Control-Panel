@@ -50,6 +50,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             try { return global::ConditioningControlPanel.Services.Super.SuperStageHost.Stage.SteamOn; } catch { return false; }
         };
 
+        /// <summary>--render-all (RenderProof): the Pink Filter's flat tint at its defaults (hot pink, 10 %) over the render
+        /// frame. In the app the tint's border hosts this layer; here the layer carries a border of its own as a visual child,
+        /// so the flat fill (nothing worn) or the Two-tone mix (worn) shows where the filter would paint it.</summary>
+        internal PinkTintTwoTone() : this(new Border { IsHitTestVisible = false },
+            new SolidColorBrush(Color.FromArgb((byte)(0.10 * 255), 0xFF, 0x69, 0xB4)))
+        {
+            VisualChildren.Add(_host);
+            LogicalChildren.Add(_host);
+        }
+
         internal PinkTintTwoTone(Border host, SolidColorBrush fill)
         {
             _host = host;

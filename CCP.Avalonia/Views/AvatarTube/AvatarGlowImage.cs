@@ -439,6 +439,33 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private readonly AvatarGlowImage _layer;
         private Transform? _watched;
 
+        /// <summary>--render-all (RenderProof): Rain's first pose (the shipped <c>avatar_pose1.png</c>) 320 DIP tall, with
+        /// the resting glow an animated layer bakes (blur 10, opacity 0.6) painted under her. In the app the layer is this
+        /// control's sibling; here it rides as the underlay's own visual child, so the glow and her frame draw together.</summary>
+        internal AvatarGlowUnderlay() : this(new AvatarGlowImage { Width = 320, Height = 320, Stretch = Stretch.Uniform })
+        {
+            HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center;
+            VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center;
+            var art = global::ConditioningControlPanel.Avalonia.Helpers.ModArt.TryLoadBuiltIn("avatar_pose1.png");
+            _layer.Source = art;
+            VisualChildren.Add(_layer);
+            LogicalChildren.Add(_layer);
+            if (art is null || art.PixelSize.Width <= 0 || art.PixelSize.Height <= 0) return;
+            var ps = art.PixelSize;
+            using var staging = new WriteableBitmap(ps, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+            byte[] px;
+            int stride;
+            using (var fb = staging.Lock())
+            {
+                art.CopyPixels(fb);
+                stride = fb.RowBytes;
+                px = new byte[stride * ps.Height];
+                Marshal.Copy(fb.Address, px, 0, px.Length);
+            }
+            var dipPerPixel = Math.Min(320.0 / ps.Width, 320.0 / ps.Height);
+            _layer.ShowGlow(AvatarGlow.Bake(px, ps.Width, ps.Height, stride, dipPerPixel, AvatarGlow.AnimatedBlurRadius, AvatarGlow.AnimatedOpacity));
+        }
+
         internal AvatarGlowUnderlay(AvatarGlowImage layer)
         {
             _layer = layer;

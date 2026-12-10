@@ -23,6 +23,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>The text typed when Add (or Enter) closed the window.</summary>
         internal string InputText { get; private set; } = "";
 
+        /// <summary>--render-all (RenderProof): the dialog as the segment popup's "+ Add" opens it (FeatureSettingsPopup.AddPhrase).</summary>
+        internal PhraseInputDialog() : this("Add Phrase", "Enter a new phrase:") { }
+
         internal PhraseInputDialog(string title, string prompt)
         {
             Title = title;

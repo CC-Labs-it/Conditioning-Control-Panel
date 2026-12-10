@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media;
+using ConditioningControlPanel.Localization;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows;
 
@@ -18,6 +20,29 @@ internal sealed class Aero2GroupBox : Grid
     internal readonly Border HeaderHost;
     internal readonly GroupFrame Frame;
     internal readonly TextBlock HeaderText;
+
+    /// <summary>--render-all (RenderProof): the Mod Creator's Portraits import box as ModCreatorWindow.PortraitGroup builds
+    /// it (#B0B0B0 header on the #353560 line, padding 10, 620 wide, left), its wrapped help line inside.</summary>
+    internal Aero2GroupBox()
+        : this(Loc.Get("mod_portraits_import_header"),
+            new StackPanel
+            {
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = Loc.Get("mod_portraits_import_help"), Foreground = new SolidColorBrush(Color.Parse("#808080")),
+                        FontSize = 12, Margin = new Thickness(0, 8, 0, 3), TextWrapping = TextWrapping.Wrap,
+                    },
+                },
+            },
+            new SolidColorBrush(Color.Parse("#B0B0B0")), new SolidColorBrush(Color.Parse("#353560")), new Thickness(10))
+    {
+        Margin = new Thickness(0, 4, 0, 10);
+        Width = 620;
+        HorizontalAlignment = HorizontalAlignment.Left;
+        VerticalAlignment = VerticalAlignment.Top;
+    }
 
     public Aero2GroupBox(string header, Control content, IBrush foreground, IBrush borderBrush, Thickness padding)
     {
