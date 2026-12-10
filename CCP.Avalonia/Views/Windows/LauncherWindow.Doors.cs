@@ -722,6 +722,24 @@ public partial class LauncherWindow
         return (v.Title.Color, v.Lens.ScaleX, v.Zoom[v.Front].ScaleX);
     }
 
+    /// <summary>Test seam: the door's reel pictures and the next reel turn (WPF's hold timer firing).</summary>
+    internal (int Front, double Opacity0, double Opacity1, int Z0, int Z1) DoorReel(int index)
+    {
+        var v = _doorViews[index];
+        return (v.Front, v.Layers[0].Opacity, v.Layers[1].Opacity, v.Layers[0].ZIndex, v.Layers[1].ZIndex);
+    }
+
+    internal void SeedDoorReelForTests(int index, IReadOnlyList<IImage> arts)
+    {
+        var v = _doorViews[index];
+        v.Arts.Clear();
+        v.Arts.AddRange(arts);
+        v.ArtAt = 0;
+        v.Layers[v.Front].Source = arts[0];
+    }
+
+    internal void TurnDoorReelsForTests() => OnDoorReelTick();
+
     /// <summary>Test seam: every hover, step-back and entrance part of door <paramref name="index"/>, as painted.</summary>
     internal (double Lift, double Glow, double Tint, double Mask, double Chevron, double Bar, double Scale, double Opacity,
         double X, double Y, double Stamp, string Count) DoorParts(int index)
@@ -977,8 +995,12 @@ public partial class LauncherWindow
             int back = 1 - v.Front;
             v.Layers[back].Source = v.Arts[v.ArtAt];
             v.Layers[back].Opacity = 0;
+            // WPF LauncherDoorCard.OnReelTick (:564-570): the arriving picture is lifted over the leaving one and
+            // fades 0 to 1 on a sine in-out, so every change is a cross-fade, whichever layer was in front.
+            v.Layers[back].ZIndex = 1;
+            v.Layers[v.Front].ZIndex = 0;
             DriftLayer(v, back);
-            v.ReelIn.Go(0, 1, GentleVisuals.FadeMs((int)(DoorReelFadeSeconds * 1000)) / 1000.0, Ease.Linear);
+            v.ReelIn.Go(0, 1, GentleVisuals.FadeMs((int)(DoorReelFadeSeconds * 1000)) / 1000.0, Ease.SineInOut);
         }
         EnsureFxClock();
     }

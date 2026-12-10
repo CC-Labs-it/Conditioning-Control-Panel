@@ -61,7 +61,8 @@ public partial class LauncherWindow
             _dotTime = (_dotTime + dt) % (2 * DotBreathSeconds);
             RunningDot.Opacity = DotMinOpacity + (DotMaxOpacity - DotMinOpacity) * (1 - Math.Cos(Math.PI * _dotTime / DotBreathSeconds)) / 2;
         }
-        if (_fxActive && Env.AmbientAllowedByLevel)
+        // WPF TierBadge.cs:36-63: its own 8 s timer, untouched by the deactivation park; ambient motion gates it.
+        if (FxLive && Env.AmbientAllowedByLevel)
         {
             busy = true;
             if ((_wobbleIn -= dt) <= 0)
