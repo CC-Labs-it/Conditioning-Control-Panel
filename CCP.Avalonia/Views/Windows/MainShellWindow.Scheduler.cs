@@ -42,14 +42,16 @@ public partial class MainShellWindow
         // WPF MainWindow.StartStop.cs:795-874, with the base's indefinite panic hold retained.
         if (action == SchedulerRun.Action.Start && !PanicAftermath.HoldsEngineRestart)
         {
-            if (Tray != null && TrayHostPresent()) { if (IsVisible) _hiddenToTray = true; Hide(); HideAvatarTube(); }
+            // WPF :824/:864 MinimizeToTray() then ShowNotification: the one-time "minimized to tray" notice first.
+            if (Tray != null && TrayHostPresent()) { if (IsVisible) _hiddenToTray = true; Hide(); HideAvatarTube(); NotifyFirstMinimize(); }
+            // WPF's icon is always up here (it just minimised); with no tray host to hide behind, the notice still shows.
             Platform.OsNotifications.Show(Loc.Get("scheduler_started_title"), Loc.Get("scheduler_started_body"));
             if (!CoreEngine.IsRunning) StartEngine(systemInitiated: false);   // WPF :789/:807 StartEngine() defaults to false: Relapse check + empty-library notice run
         }
         else if (action == SchedulerRun.Action.Stop)
         {
             StopEngineKeepingSession();   // WPF :878 StopEngine(): a session it ran keeps counting and completes
-            Platform.OsNotifications.Show(Loc.Get("scheduler_ended_title"), Loc.Get("scheduler_ended_body"));
+            ShowTrayBalloon(Loc.Get("scheduler_ended_title"), Loc.Get("scheduler_ended_body"));   // WPF :880, under its icon rule
         }
     }
 }
