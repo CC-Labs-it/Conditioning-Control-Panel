@@ -26,7 +26,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// every <see cref="WebcamTracker.OnBlink"/>; auto-stops after the configured duration.
     /// Same refusals as <see cref="PinkFilterOverlay"/>: no click-through or no transparency = no overlay.
     /// GIF/WebP session tiles loop using WPF AnimatedWebp timing and limits (WPF BuildTile :543).
-    /// Mix mode prefers same-aspect images among those already shown; WPF warms its cache.
+    /// Mix mode measures every image's aspect in the background from the start (WPF BuildAspectCache) and
+    /// fills the extra cells from the lead's aspect bucket without replacement before any repeat.
     /// </summary>
     internal static class BlinkTrainerSession
     {
@@ -65,7 +66,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
 
         private static readonly List<OverlayWindow> Overlays = new();
-        private static readonly Dictionary<string, double> Aspects = new(StringComparer.OrdinalIgnoreCase);
+        // WPF _aspectCache / _cacheLock: replaced (never cleared in place) on each Start, so a warm-up still
+        // draining from an earlier run fills its own dictionary, not this run's.
+        private static readonly object AspectGate = new();
+        private static Dictionary<string, double> Aspects = new(StringComparer.OrdinalIgnoreCase);
+        private static System.Threading.CancellationTokenSource? _aspectCts;
+        /// <summary>The background aspect warm-up of the current run; tests await it.</summary>
+        internal static System.Threading.Tasks.Task AspectWarmup { get; private set; } = System.Threading.Tasks.Task.CompletedTask;
         private static readonly List<Bitmap> Shown = new();
         private static BlinkTrainerAssetPool? _pool;
         private static string? _last;
@@ -121,6 +128,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
                 _pool = pool;
                 _last = null;
+                StartAspectWarmup(pool);
                 // WPF LabTab.cs:1000: Closing += Stop. X-to-tray hides without raising Closing (WPF #446), so the trainer keeps running in the tray; only a real exit stops it.
                 _owner = TopLevel.GetTopLevel(host) as Window;
                 if (_owner != null) _owner.Closing += OnOwnerClosing;
@@ -196,7 +204,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             Overlays.Clear();
             DisposeShown();
-            Aspects.Clear();
+            try { _aspectCts?.Cancel(); } catch (Exception ex) { Diag.Swallowed(ex); }
+            try { _aspectCts?.Dispose(); } catch (Exception ex) { Diag.Swallowed(ex); }
+            _aspectCts = null;
+            lock (AspectGate) Aspects = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             _pool = null;
             _last = null;
         }
@@ -297,38 +308,92 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (cols == 1 && rows == 1) { ov.Host.Children.Add(Tile(leadPath, lead, Stretch.Uniform, tileDim)); return; }
 
             var grid = new UniformGrid { Columns = cols, Rows = rows };
-            var extras = mix ? MixCandidates(leadPath, aspect) : new List<string>();
-            for (int i = 0; i < cols * rows; i++)
+            var total = cols * rows;
+            var paths = mix ? MixPaths(leadPath, aspect, total) : Enumerable.Repeat(leadPath, total).ToList();
+            var loaded = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase) { [leadPath] = lead };
+            foreach (var p in paths)
             {
-                var bmp = lead;
-                var path = leadPath;
-                if (i > 0 && extras.Count > 0 && Load(extras[(i - 1) % extras.Count]) is { } extra)
+                if (!loaded.TryGetValue(p, out var bmp))
                 {
-                    path = extras[(i - 1) % extras.Count];
-                    bmp = extra;
-                    Shown.Add(extra);
+                    bmp = Load(p);
+                    if (bmp != null) { Shown.Add(bmp); loaded[p] = bmp; }
                 }
-                grid.Children.Add(Tile(path, bmp, Stretch.UniformToFill, tileDim));
+                // WPF BuildTile: a cell whose file fails to load stays empty; here it shows the lead instead of a hole.
+                grid.Children.Add(bmp != null ? Tile(p, bmp, Stretch.UniformToFill, tileDim) : Tile(leadPath, lead, Stretch.UniformToFill, tileDim));
             }
             ov.Host.Children.Add(grid);
         }
 
-        private static List<string> MixCandidates(string leadPath, double leadAspect)
+        /// <summary>WPF ApplyAssetMixed (:472-486): the lead, then (total - 1) cells drawn from the lead's aspect
+        /// bucket (GetCompatibleImages: the bucket when it holds at least two images, else every image) without
+        /// replacement, repeats only once the candidates run out, the lead itself only when there is nothing else.</summary>
+        internal static List<string> MixPaths(string leadPath, double leadAspect, int total)
         {
-            var images = _pool!.Paths.Where(p => !BlinkTrainerAssetPool.IsVideo(p) && !string.Equals(p, leadPath, StringComparison.OrdinalIgnoreCase)).ToList();
-            var bucket = images.Where(p => Aspects.TryGetValue(p, out var a) && Bucket(a) == Bucket(leadAspect)).ToList();
-            var list = bucket.Count >= 2 ? bucket : images;   // WPF GetCompatibleImages fallback
-            return list.OrderBy(_ => Random.Shared.Next()).ToList();
+            var paths = new List<string>(total) { leadPath };
+            var images = _pool?.Paths.Where(p => !BlinkTrainerAssetPool.IsVideo(p)).ToList() ?? new List<string>();
+            List<string> compatible;
+            lock (AspectGate)
+            {
+                var bucket = images.Where(p => Aspects.TryGetValue(p, out var a) && Bucket(a) == Bucket(leadAspect)).ToList();
+                compatible = bucket.Count >= 2 ? bucket : images;
+            }
+            var candidates = compatible.Where(p => !string.Equals(p, leadPath, StringComparison.OrdinalIgnoreCase)).ToList();
+            for (int i = candidates.Count - 1; i > 0; i--)
+            {
+                int j = Random.Shared.Next(i + 1);
+                (candidates[i], candidates[j]) = (candidates[j], candidates[i]);
+            }
+            for (int i = 0; i < total - 1; i++)
+            {
+                if (i < candidates.Count) paths.Add(candidates[i]);
+                else if (candidates.Count > 0) paths.Add(candidates[Random.Shared.Next(candidates.Count)]);
+                else paths.Add(leadPath);
+            }
+            return paths;
         }
 
+        // WPF AspectBucketOf (:670-675).
         private static int Bucket(double aspect) => aspect < 0.85 ? 0 : aspect > 1.15 ? 2 : 1;
+
+        /// <summary>WPF Start :152-165 + BuildAspectCache (:636-652): every image of the pool measured off the UI
+        /// thread from the start, so the first mixed swaps already pick by aspect.</summary>
+        private static void StartAspectWarmup(BlinkTrainerAssetPool pool)
+        {
+            try { _aspectCts?.Cancel(); } catch (Exception ex) { Diag.Swallowed(ex); }
+            _aspectCts = new System.Threading.CancellationTokenSource();
+            var token = _aspectCts.Token;
+            Dictionary<string, double> cache;
+            lock (AspectGate) cache = Aspects = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            var images = pool.Paths.Where(p => !BlinkTrainerAssetPool.IsVideo(p)).ToList();
+            AspectWarmup = System.Threading.Tasks.Task.Run(() =>
+            {
+                foreach (var path in images)
+                {
+                    if (token.IsCancellationRequested) return;
+                    var aspect = MeasureAspect(path);
+                    lock (AspectGate) cache[path] = aspect;
+                }
+            }, token);
+        }
+
+        /// <summary>WPF MeasureImageAspect: the header's width over height; 1.0 when it cannot be read.</summary>
+        internal static double MeasureAspect(string path)
+        {
+            try
+            {
+                using var codec = SKCodec.Create(path);
+                if (codec != null && codec.Info.Height > 0) return (double)codec.Info.Width / codec.Info.Height;
+            }
+            catch (Exception ex) { Log.Debug("BlinkTrainer: could not measure aspect for {Path}: {E}", path, ex.Message); }
+            return 1.0;
+        }
 
         private static Bitmap? Load(string path)
         {
             try
             {
                 var bmp = new Bitmap(path);
-                if (bmp.Size.Height > 0) Aspects[path] = bmp.Size.Width / bmp.Size.Height;
+                if (bmp.Size.Height > 0) lock (AspectGate) Aspects[path] = bmp.Size.Width / bmp.Size.Height;
                 return bmp;
             }
             catch (Exception ex) { Log.Warning(ex, "BlinkTrainer: bitmap load failed for {Path}", path); return null; }
