@@ -10,8 +10,9 @@
 // The chamber never moves between states, so she keeps the ATTACHED layout in both. A user's detach / attach plays the
 // one-shot (pipes reel in or out, a puff of steam) and lands on the other state's loop at frame 0; a move the code makes
 // (chaos run, the egg, a restore, a mod change) cuts straight to the other loop. The loops follow the motion gates:
-// stills while the show runs, with Motion Off or on the CPU path's lighter tier; half speed under Motion Reduced and
-// Gentle Visuals. One-shots stop only for Motion Off. Hidden (panic, fullscreen, dismiss) every player stops.
+// stills with Motion Off or on the CPU path's lighter tier; half speed under Motion Reduced and Gentle Visuals. They keep
+// running while the show runs (owner 2026-12-09, see Tube3dMotionRule). One-shots stop only for Motion Off. Hidden
+// (panic, fullscreen, dismiss) every player stops.
 
 using System;
 using System.Collections.Generic;
@@ -176,6 +177,7 @@ public partial class AvatarTubeWindow
         int gen = ++_t3Gen;
         _t3Shot = null;
         DisposeTube3dShot();
+        RequestInputShape();   // a detached window region is cut to the resting chamber again
         var motion = Tube3dMotion();
         if (!IsVisible || !motion.Loops) { ShowTube3dStills(); return; }
         if (Tube3dBackImage.Source == null) SetTube3dStill(Tube3dBackImage, Tube3dStillName(_t3Detached), back: true);
@@ -214,7 +216,7 @@ public partial class AvatarTubeWindow
         var next = motion.Loops ? NewTube3dPlayer(Tube3dBackImage, loop: true, motion.Rate) : null;
         _t3ShotPlayer = shot; _t3PuffPlayer = puff; _t3NextPlayer = next;
         shot.Completed += OnTube3dShotCompleted;
-        puff.Completed += sender => { if (ReferenceEquals(sender, _t3PuffPlayer)) { _t3PuffPlayer = null; sender.Dispose(); } };
+        puff.Completed += sender => { if (ReferenceEquals(sender, _t3PuffPlayer)) { _t3PuffPlayer = null; sender.Dispose(); RequestInputShape(); } };
         try
         {
             await Task.WhenAll(LoadTube3d(shot, kind + "_back.webp"), LoadTube3d(puff, kind + "_puff.webp"),
@@ -236,6 +238,7 @@ public partial class AvatarTubeWindow
         if (!ReferenceEquals(sender, _t3ShotPlayer)) return;
         _t3Shot = null;
         _t3ShotPlayer = null;
+        RequestInputShape();   // landed: the detached window region is cut to the resting chamber
         var next = _t3NextPlayer; _t3NextPlayer = null;
         var motion = Tube3dMotion();
         if (next is { IsReady: true } && motion.Loops && IsVisible)

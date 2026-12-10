@@ -78,6 +78,7 @@ public class AvatarTubeGenerationPillTests
             tube.FindControl<Grid>("PossessionGlitchLayer")!.IsVisible = true;
             await tube.RefreshRainPlayback(); Assert.False(pill.IsVisible);
             pill.RaiseEvent(LeftPress(pill)); Assert.Equal("v1", service.Current.AvatarGeneration);
+            Assert.False(service.Current.AvatarGenerationChosen);   // an ignored press is no pick
         }
         finally { tube.Close(); }
     });
@@ -102,8 +103,10 @@ public class AvatarTubeGenerationPillTests
             Assert.Equal(MutedLilac, Assert.IsAssignableFrom<ISolidColorBrush>(txtV2.Foreground).Color);
             Assert.NotEqual(MutedLilac, Assert.IsAssignableFrom<ISolidColorBrush>(txtV1.Foreground).Color);
 
+            Assert.False(service.Current.AvatarGenerationChosen);
             var click = LeftPress(pill); pill.RaiseEvent(click);
             Assert.True(click.Handled); Assert.Equal("v2", service.Current.AvatarGeneration); Assert.Equal(packDir, tube.RainFolder);
+            Assert.True(service.Current.AvatarGenerationChosen);   // owner 2026-12-10: a pick outlives the one-time 3D default
             Assert.Equal(Loc.Get("tube_pill_3d_tip"), ToolTip.GetTip(pill));
             Assert.Equal(MutedLilac, Assert.IsAssignableFrom<ISolidColorBrush>(txtV1.Foreground).Color);
             Assert.NotEqual(MutedLilac, Assert.IsAssignableFrom<ISolidColorBrush>(txtV2.Foreground).Color);

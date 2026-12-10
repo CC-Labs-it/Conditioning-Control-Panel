@@ -235,15 +235,102 @@ public sealed partial class AvatarTubeWindowingTests
         Assert.Equal(count, sent.Count);
     });
 
+    /// <summary>Desk run 1210b (2026-12-10, preview 5368eeaaef): a click on the DETACHED tube's empty corner over another
+    /// program never reached it; the tube took it and came to the front. HTTRANSPARENT only reaches this app's own
+    /// windows, and a detached tube had no window region. Now its region is everything that can paint: her, her chamber,
+    /// her plate, and none of the clear corners. Every input rect stays inside it (no click on her is lost) and the
+    /// region is sent through the writer only when it changes.</summary>
     [Fact]
-    public System.Threading.Tasks.Task ADetachedTubeKeepsItsWholeWindow() => Run(detached: true, (main, tube) =>
+    public System.Threading.Tasks.Task ADetachedTubesClearCornersAreCutOutOfTheWindow() => Run(detached: true, (main, tube) =>
     {
+        Dispatcher.UIThread.RunJobs();
         var sent = new List<PixelRect[]?>();
         tube.DockRegionWriter = sent.Add;
         tube.ApplyInputShape();
-        Assert.Null(tube.DockRegion);
-        Assert.Null(sent[^1]);
+        var region = AssertFreeRegion(tube);
+        Assert.True(TubeInputShape.SameRects(region, sent[^1]), "the writer did not get the region");
+        int count = sent.Count;
+        tube.ApplyInputShape();   // unchanged: not sent again
+        Assert.Equal(count, sent.Count);
+
+        // Grow (Ctrl+scroll / the menu): the window and every part of her get bigger, and the region follows.
+        var before = Bounds(region);
+        tube.StepScale(+0.25);
+        Dispatcher.UIThread.RunJobs();
+        tube.ApplyInputShape();
+        var grown = AssertFreeRegion(tube);
+        Assert.True(Bounds(grown).Width > before.Width && Bounds(grown).Height > before.Height, $"region {Bounds(grown)} did not grow past {before}");
+        Assert.True(TubeInputShape.SameRects(grown, sent[^1]), "the writer did not get the region");
     });
+
+    /// <summary>The region follows the mode: attached it is the dock side and the plate (the margin over the shell is
+    /// cut), detached it is her painted shape with the clear corners cut, attached again the dock side.</summary>
+    [Fact]
+    public System.Threading.Tasks.Task TheWindowRegionFollowsAttachAndDetach() => Run(detached: false, (main, tube) =>
+    {
+        Dispatcher.UIThread.RunJobs();
+        var sent = new List<PixelRect[]?>();
+        tube.DockRegionWriter = sent.Add;
+        tube.ApplyInputShape();
+        var seam = Assert.IsType<PixelRect>(tube.InputRect);
+        var dock = Assert.IsType<PixelRect[]>(tube.DockRegion);
+        Assert.True(TubeInputShape.Hits(dock, seam.X + 2, 2), "attached: the dock side's top corner is the tube's window");
+
+        tube.Detach();
+        Dispatcher.UIThread.RunJobs();
+        tube.ApplyInputShape();
+        var free = AssertFreeRegion(tube);
+        Assert.True(TubeInputShape.SameRects(free, sent[^1]), "the writer did not get the region");
+        Assert.False(TubeInputShape.Hits(free, seam.X + 2, 2), "detached: that clear corner is still the tube's window");
+
+        tube.Attach();
+        Dispatcher.UIThread.RunJobs();
+        tube.ApplyInputShape();
+        Assert.NotNull(tube.DockRegion);
+        Assert.True(TubeInputShape.SameRects(tube.DockRegion, sent[^1]), "the writer did not get the region");
+        Assert.True(TubeInputShape.Hits(tube.DockRegion!, Assert.IsType<PixelRect>(tube.InputRect).X + 2, 2));
+    });
+
+    [Fact]
+    public void AFreeRegionIsNeverEmpty()
+    {
+        var window = new PixelRect(0, 0, 100, 200);
+        Assert.Null(TubeInputShape.FreeRegion(new List<PixelRect>(), window));                          // not laid out: keep the window
+        Assert.Null(TubeInputShape.FreeRegion(new List<PixelRect> { new(300, 300, 10, 10) }, window));   // nothing inside it either
+        var cut = Assert.IsType<PixelRect[]>(TubeInputShape.FreeRegion(new List<PixelRect> { new(-5, 190, 20, 20) }, window));
+        Assert.Equal(new PixelRect(0, 190, 15, 10), Assert.Single(cut));
+    }
+
+    /// <summary>The detached region's contract: present, every input rect inside it, her and her plate in it, the
+    /// window's corners and the middle of each side edge out of it.</summary>
+    private static PixelRect[] AssertFreeRegion(AvatarTubeWindow tube)
+    {
+        Assert.True(tube.IsDetached);
+        var region = Assert.IsType<PixelRect[]>(tube.DockRegion);
+        Assert.NotEmpty(region);
+        var input = Assert.IsType<PixelRect[]>(tube.InputRects);
+        foreach (var r in input)
+            foreach (var (x, y) in new[] { (r.X, r.Y), (r.Right - 1, r.Y), (r.X, r.Bottom - 1), (r.Right - 1, r.Bottom - 1), (r.X + r.Width / 2, r.Y + r.Height / 2) })
+                Assert.True(TubeInputShape.Hits(region, x, y), $"input point ({x}, {y}) of {r} is outside the window region");
+        var plate = Center(tube, "TitleBox");
+        Assert.True(TubeInputShape.Hits(region, plate.X, plate.Y), "the plate left the window");
+        var her = new[] { "ImgAvatarAnimated", "ImgAvatarAnimatedB", "ImgAvatar" }
+            .FirstOrDefault(n => global::Avalonia.Controls.ControlExtensions.FindControl<global::Avalonia.Controls.Image>(tube, n) is { IsVisible: true, Source: not null });
+        Assert.NotNull(her);
+        var c = Center(tube, her!);
+        Assert.True(TubeInputShape.Hits(region, c.X, c.Y), $"her centre ({c}) left the window");
+        double s = tube.RenderScaling > 0 ? tube.RenderScaling : 1;
+        int w = (int)Math.Ceiling(tube.ClientSize.Width * s), h = (int)Math.Ceiling(tube.ClientSize.Height * s);
+        foreach (var (x, y) in new[] { (1, 1), (w - 2, 1), (1, h - 2), (w - 2, h - 2), (1, h / 2), (w - 2, h / 2), (w / 2, 1) })
+            Assert.False(TubeInputShape.Hits(region, x, y), $"clear point ({x}, {y}) of a {w}x{h} tube is still its window: {Bounds(region)}");
+        return region;
+    }
+
+    private static PixelRect Bounds(PixelRect[] rects)
+    {
+        int x0 = rects.Min(r => r.X), y0 = rects.Min(r => r.Y), x1 = rects.Max(r => r.Right), y1 = rects.Max(r => r.Bottom);
+        return new PixelRect(x0, y0, x1 - x0, y1 - y0);
+    }
 
     /// <summary>Owner desk run 2026-12-09 (carried from 3777baa2f1): started while another program had the
     /// focus, main opened behind that program and the attached tube stood alone on top of it. On Windows the

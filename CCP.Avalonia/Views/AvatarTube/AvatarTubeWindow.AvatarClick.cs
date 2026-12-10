@@ -164,6 +164,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 OnParked = StopAvatarGlow
             };
             _avatarGlowLoop.Start();
+            RequestInputShape();   // a detached window region makes room for the pulse's wide glow
         }
 
         /// <summary>The pulse's amount at a time: up over the rise (IN), back down over 200 ms (OUT).</summary>
@@ -190,6 +191,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
         private void StopAvatarGlow()
         {
+            if (_avatarGlowLoop != null) RequestInputShape();   // and takes it back after
             _avatarGlowLoop?.Stop();
             _avatarGlowLoop = null;
             _avatarGlowHold?.Dispose();

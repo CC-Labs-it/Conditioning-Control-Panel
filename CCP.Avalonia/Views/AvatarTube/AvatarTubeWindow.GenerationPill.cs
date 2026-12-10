@@ -83,6 +83,7 @@ public partial class AvatarTubeWindow
         var s = CoreSettings.Current;
         if (_avatarSetsClosed || s == null || _genPillTarget != PillVisibility.Visible || !RainGateOn()) return;
         bool watched = ReferenceEquals(s, _rainSettings);
+        s.AvatarGenerationChosen = true;   // a picked generation outlives the one-time 3D default (AvatarGenerationRule.ApplyThreeDDefault)
         s.AvatarGeneration = AvatarGenerationRule.Toggle(s.AvatarGeneration);
         try { CoreSettings.Save(); } catch (Exception ex) { Log.Debug("Avatar tube: saving the avatar generation failed ({Error})", ex.Message); }
         Log.Information("Avatar generation switched to {Generation}.", s.AvatarGeneration);

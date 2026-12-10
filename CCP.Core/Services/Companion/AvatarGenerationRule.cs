@@ -39,6 +39,21 @@ namespace ConditioningControlPanel.Services.Companion
         public static string Toggle(string? generation) => IsV2(generation) ? V1 : V2;
 
         /// <summary>
+        /// "3D by default" (owner 2026-12-10): new players and everyone who never touched the Classic | 3D pill get the
+        /// 3D companion; a generation picked on the pill (<c>AvatarGenerationChosen</c>) stays. Runs once per profile
+        /// (<c>AvatarGeneration3dDefaultApplied</c>) at an Avalonia launch; true when it changed the settings. Only the
+        /// setting moves: a build without her pack has no V2 slot and plays Classic with the pill hidden, Midnight Glass
+        /// and mod tubes keep the drawn chamber, and the WPF head plays V1 while Rain's doors are shut.
+        /// </summary>
+        public static bool ApplyThreeDDefault(Models.AppSettings settings)
+        {
+            if (settings.AvatarGeneration3dDefaultApplied) return false;
+            settings.AvatarGeneration3dDefaultApplied = true;
+            if (!settings.AvatarGenerationChosen) settings.AvatarGeneration = V2;
+            return true;
+        }
+
+        /// <summary>
         /// The emote folder the tube plays. <paramref name="v2Folder"/> is the active mod's v2 row
         /// (null when it has none); it is passed through untouched, so an absolute folder (a baked
         /// look pack) works as well as a bare embedded one. <paramref name="v1Folder"/> is today's
