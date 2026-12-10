@@ -1661,8 +1661,10 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     // (Speech.cs:373) even when canned. Triggers type after their lead-in.
                     if (!trigger) TypeBubble(text, static () => true, slow: preset);
                     else RenderSpeechLinks(_txtSpeech, text);
-                    // WPF AdjustBubbleSize (Speech.cs:857-881): real DIPs now, 14 only for long replies.
-                    _txtSpeech.FontSize = text.Length > 250 ? 14 : 15;
+                    // WPF AdjustBubbleSize (Speech.cs:869-899): real DIPs now, 14 only for long replies (the
+                    // length without markdown link syntax), and the new line starts scrolled to the top.
+                    _txtSpeech.FontSize = SpeechFontSize(MarkdownLink.Replace(text, "$1"));
+                    _speechScroller.Offset = default;
                     if (!_isShowingChatHistory) _speechBubble.MaxWidth = SpeechBubbleMaxWidth;
                     ApplySpeechBubblePlacement();
                     _speechBubble.IsVisible = true;
@@ -1681,6 +1683,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         }
 
         private DispatcherTimer? _listeningDotsTimer;
+
+        /// <summary>WPF AdjustBubbleSize (Speech.cs:869-893): 15 DIP, 14 past 250 characters.</summary>
+        internal static double SpeechFontSize(string text) => text.Length > 250 ? 14 : 15;
 
         /// <summary>
         /// WPF ShowListeningBubble (Speech.cs:702): "she's listening" - the line plus dots animating
@@ -1708,7 +1713,11 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 _aiBadge.IsVisible = false;
                 _policyBadge.IsVisible = false;
                 var baseText = text ?? "";
+                ClearSpeechText();
                 _txtSpeech.Text = baseText;
+                // WPF Speech.cs:782 AdjustBubbleSize(baseText + "..."): the font for its length, scrolled to the top.
+                _txtSpeech.FontSize = SpeechFontSize(baseText + "...");
+                _speechScroller.Offset = default;
                 _speechBubble.MaxWidth = SpeechBubbleMaxWidth;
                 ApplySpeechBubblePlacement();
                 _speechBubble.IsVisible = true;

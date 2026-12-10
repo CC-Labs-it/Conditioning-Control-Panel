@@ -159,7 +159,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             var generation = _triggerAnimationGeneration;
             var plain = System.Text.RegularExpressions.Regex.Replace(text,
                 @"\[([^\]]+)\]\((https?://[^\)]+)\)", "$1", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            _txtSpeech.Text = "";
+            ClearSpeechText();
             if (plain.Length == 0) { RenderTriggerText(text); return; }
             var index = 0;
             var interval = TimeSpan.FromMilliseconds(TypewriterStepMs(plain.Length, slow));
@@ -183,6 +183,14 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         // WPF Speech.cs:3033 PopulateSpeechBubble: the final pass shares the bubble's link builder
         // (AvatarTubeWindow.SpeechLinks.cs).
         private void RenderTriggerText(string text) => RenderSpeechLinks(_txtSpeech, text);
+
+        /// <summary>Empties the bubble's text: the runs and links of the last line (or the muted indicator's
+        /// grey run) are inlines, which a TextBlock draws in place of its Text while there are any.</summary>
+        private void ClearSpeechText()
+        {
+            _txtSpeech.Inlines?.Clear();
+            _txtSpeech.Text = "";
+        }
 
         // WPF IsAvatarVisibleOnScreen (Windowing.cs:2210-2233), read by every bubble (Speech.cs:481).
         // The head's parent visibility handler also hides the dock.

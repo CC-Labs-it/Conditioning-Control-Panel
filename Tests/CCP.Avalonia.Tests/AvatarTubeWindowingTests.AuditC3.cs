@@ -229,4 +229,42 @@ public sealed partial class AvatarTubeWindowingTests
         Dispatcher.UIThread.RunJobs();
         Assert.False(tube.FindControl<Border>("SpeechBubble")!.IsVisible);
     });
+
+    /// <summary>WPF AdjustBubbleSize (Speech.cs:869-899), read whole for this lane: every new line starts
+    /// scrolled to the top, its font is 14 only past 250 characters of text (link syntax not counted), and
+    /// nothing of the last line's inlines (a link, the muted indicator's grey run) shows while it types.</summary>
+    [Fact]
+    public Task NewLineStartsAtTheTopInItsOwnFontWithNoOldRuns() => Run(detached: false, (main, tube) =>
+    {
+        CoreSettings.Current.AvatarEnabled = true;
+        CoreSettings.Current.AvatarMuted = false;
+        var text = tube.FindControl<TextBlock>("TxtSpeech")!;
+        var scroller = tube.FindControl<ScrollViewer>("SpeechScroller")!;
+        var longLine = string.Join(" ", Enumerable.Repeat("a long line that keeps going", 40));
+        tube.GigglePriority(longLine, playSound: false, aiGenerated: false);
+        NoteLine(tube);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(14, text.FontSize);
+        scroller.Offset = new Vector(0, 60);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(scroller.Offset.Y > 0, "the long line scrolls");
+
+        // 240 characters of text, over 250 only with its link syntax: still 15.
+        var linked = new string('x', 230) + " [clip](https://example.com/v)";
+        text.Inlines ??= new global::Avalonia.Controls.Documents.InlineCollection();
+        text.Inlines.Add(new global::Avalonia.Controls.Documents.Run("MUTED"));
+        tube.GigglePriority(linked, playSound: false, aiGenerated: false);
+        Assert.Equal(0, scroller.Offset.Y);
+        Assert.Equal(15, text.FontSize);
+        Assert.True(text.Inlines is null || text.Inlines.Count == 0, "the old run is gone while the line types");
+        // The thinking frame (WPF RenderSpeechBubbleRaw) draws on a clean bubble too.
+        text.Inlines ??= new global::Avalonia.Controls.Documents.InlineCollection();
+        text.Inlines.Add(new global::Avalonia.Controls.Documents.Run("MUTED"));
+        tube.StartThinkingAnimation();
+        Assert.True(text.Inlines is null || text.Inlines.Count == 0, "the thinking phrase draws, not the old run");
+        Assert.False(string.IsNullOrEmpty(text.Text));
+        tube.StopThinkingAnimation();
+        Assert.Equal(15, AvatarTubeWindow.SpeechFontSize(new string('x', 250)));
+        Assert.Equal(14, AvatarTubeWindow.SpeechFontSize(new string('x', 251)));
+    });
 }
