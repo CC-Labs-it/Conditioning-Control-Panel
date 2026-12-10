@@ -640,7 +640,24 @@ public sealed class SessionRunWireTests
                 Assert.True(runner.IsRunning);
                 Assert.True(CoreEngine.IsRunning);
                 Assert.True(shell.IsSessionFeatureLockActive);   // seeded by the runner, not the engine
-                Assert.StartsWith("Wire Test 00:", shell.Named<TextBlock>("TxtStartLabel")!.Text);
+                // WPF: "■ Stop" on OnSessionStarted's #DC3545; the name and clock never reach the button
+                // (UpdateStartButton swapped their labels out), the bar status line carries them.
+                Assert.Equal(Loc.Get("label_stop"), shell.Named<TextBlock>("TxtStartLabel")!.Text);
+                Assert.Equal("■", shell.Named<TextBlock>("TxtStartIcon")!.Text);
+                Assert.Equal(60, shell.Named<TextBlock>("TxtStartLabel")!.Width);
+                Assert.Equal(global::Avalonia.Media.Color.FromRgb(220, 53, 69),
+                    Assert.IsAssignableFrom<global::Avalonia.Media.ISolidColorBrush>(shell.Named<Button>("BtnStart")!.Background).Color);
+                shell.OnSessionTick();   // a tick keeps it
+                Assert.Equal(Loc.Get("label_stop"), shell.Named<TextBlock>("TxtStartLabel")!.Text);
+                Assert.Equal("■", shell.Named<TextBlock>("TxtStartIcon")!.Text);
+                Assert.StartsWith("Wire Test - ", shell.Named<TextBlock>("TxtPresetsStatus")!.Text);
+                if (System.Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence && !directCoreStop)
+                {
+                    System.IO.Directory.CreateDirectory(evidence);
+                    HeadlessFrame.Publish(shell);
+                    using var frame = shell.CaptureRenderedFrame();
+                    frame?.Save(System.IO.Path.Combine(evidence, "StartButton-session.png"));
+                }
                 var presets = shell.Named<PresetsTabView>("PresetsTab")!;
                 var stopLabel = Assert.IsType<TextBlock>(presets.BtnStartSession.Content).Text!;
                 Assert.StartsWith("STOP SESSION (00:", stopLabel);

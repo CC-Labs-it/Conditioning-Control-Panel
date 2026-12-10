@@ -16,6 +16,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Controls.Rows;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
@@ -157,10 +158,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             public TextBlock? TileLabel;
             public Ellipse? TileDot;
 
-            /// <summary>The tile's art layer. Its Background is the shared accent gradient until
-            /// <see cref="RefreshRackArt"/> resolves this module's plate, then an ImageBrush of
-            /// it. Null for the three art-less modules.</summary>
+            /// <summary>The tile's art layer, empty until <see cref="RefreshRackArt"/> resolves this
+            /// module's plate, then an ImageBrush of it. Null for the three art-less modules.</summary>
             public Border? Plate;
+
+            /// <summary>True once the plate holds this module's art. WPF builds the tile only when
+            /// the art decodes (StudioTabView.xaml.cs:944-947), so until then, and for good when it
+            /// never does, the checked row stays the 38 px strip.</summary>
+            public bool TileArt;
 
             /// <summary>The resting strip's 28px chip. Same swap, same fallback - except on a
             /// tiered row, where the livery well owns the background and art must not take it.</summary>
@@ -187,6 +192,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         internal PerimeterCometAdorner? CometFor(string key) => _entries.FirstOrDefault(e => e.Key == key)?.Comet;
         internal Control? HostFor(string key) => EntryFor(key)?.Host;
         internal Ellipse? DotFor(string key) => EntryFor(key)?.DotShape;
+        internal (Grid? Strip, Grid? Tile, TextBlock? TileLabel) RowStatesFor(string key) =>
+            EntryFor(key) is { } e ? (e.Strip, e.Tile, e.TileLabel) : default;
         internal (Border? Strip, Border? Tile, TextBlock? TileLabel) V2PillsFor(string key) =>
             EntryFor(key) is { } e ? (e.V2Pill, e.TileV2Pill, e.TileLabel) : default;
 
@@ -247,16 +254,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             {
                 ChipHueWashBrush.GradientStops[0].Color = WithAlpha(HueRotate(c, 38), 0x40);
                 ChipHueWashBrush.GradientStops[1].Color = WithAlpha(c, 0x1F);
-            });
-
-            // The active tile's plate, for a module whose art does not resolve. On WPF this layer
-            // is the module's feature art behind a fade mask; RefreshRackArt paints that art per
-            // row, and this accent wash is what a row without any wears instead, so the checked
-            // row still reads as a tile rather than as a taller strip.
-            _accentTints.Add(c =>
-            {
-                TilePlateBrush.GradientStops[0].Color = WithAlpha(HueRotate(c, 38), 0x66);
-                TilePlateBrush.GradientStops[1].Color = WithAlpha(c, 0x22);
             });
 
             _accentTints.Add(c => _dotGlowColor = c);
@@ -331,6 +328,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private bool _artLoaded;
         private bool _artEverLoaded;
+
+        /// <summary>Test seam: stands in for the rack's feature-art decode (a null answer = the art
+        /// would not load). Null in the app.</summary>
+        internal static Func<string, Bitmap?>? RackArtLoader;
+
+        // WPF StudioTabView.xaml.cs:204/:361/:760: tile and chip share 256px art.
+        private static Bitmap? DefaultRackArt(string name) => ModArt.TryLoad(name, 256);
         internal bool ArtLoaded => _artLoaded;
 
         private void EnsureRackArt()
@@ -361,8 +365,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 if (e.Art == null) continue;                 // art-less module: nothing to resolve
 
                 Bitmap? bmp;
-                // WPF StudioTabView.xaml.cs:204/:361/:760: tile and chip share 256px art.
-                try { bmp = ModArt.TryLoad("features/" + e.Art, 256); }
+                try { bmp = (RackArtLoader ?? DefaultRackArt)("features/" + e.Art); }
                 catch (Exception ex)
                 {
                     Log.Debug(ex, "[Studio] feature art {Art} would not load", e.Art);
@@ -374,11 +377,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 // fade mask eats the left edge, so the interesting half of a feature plate is the
                 // right one.
                 if (e.Plate != null)
+                {
                     e.Plate.Background = new ImageBrush(bmp)
                     {
                         Stretch = Stretch.UniformToFill,
                         AlignmentX = AlignmentX.Right,
                     };
+                    // The tile exists from here on, as WPF's does once its art decoded.
+                    if (!e.TileArt) { e.TileArt = true; ApplyRowState(e); }
+                }
 
                 // The chip takes the art WHATEVER its tier - WPF's order is art first, then the
                 // tier well only `if (chipArt == null)`, so a tiered module with art (Haptics)
@@ -910,11 +917,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             Grid.SetColumn(chip, 0);
             grid.Children.Add(chip);
 
-            e.Label = new TextBlock
-            {
-                VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-            };
+            // WPF StudioTabView.xaml.cs:833-838, Readable Rows reach (owner 2026-11-25): the row label
+            // look, tinted with the Studio hue. It wraps, never trims; RackEntryStyle's 38 is a
+            // MinHeight so the row grows. The 4 px above and below only shows on a wrapped label: one
+            // line stays inside 38.
+            e.Label = new DoorLabel { HueKey = StudioRackRules.SelectedBarBrushKey, Margin = new Thickness(0, 4, 0, 4) };
             Grid.SetColumn(e.Label, 1);
             grid.Children.Add(e.Label);
 
@@ -1024,10 +1031,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
             // Painted as a Border BACKGROUND, not an Image child: a Border clips its own background
             // to CornerRadius, but does not clip child elements to it.
+            // Empty until RefreshRackArt decodes the module's art; the tile shows only after that.
             var plate = new Border
             {
                 CornerRadius = corners,
-                Background = TilePlateBrush,
                 OpacityMask = TileArtFadeMask,
             };
             e.Plate = plate;
@@ -1039,13 +1046,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 Background = TileScrimBrush,
             });
 
-            e.TileLabel = new TextBlock
+            // The same door label as the resting strip, so a row reads the same picked or not
+            // (WPF StudioTabView.xaml.cs:988-994).
+            e.TileLabel = new DoorLabel
             {
-                FontSize = 13,
-                FontWeight = FontWeight.SemiBold,
-                Foreground = Brushes.White,
-                VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis,
+                HueKey = StudioRackRules.SelectedBarBrushKey,
                 Margin = new Thickness(12, 0, TileLabelInset, 0),
             };
             tile.Children.Add(e.TileLabel);
@@ -1085,7 +1090,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// </summary>
         private static void ApplyRowState(StudioRackEntry e)
         {
-            if (e.Row == null || e.Tile == null) return;   // art-less rows: nothing to swap
+            // Art-less rows, and rows whose art has not decoded (WPF builds no tile then): nothing to swap.
+            if (e.Row == null || e.Tile == null || !e.TileArt) return;
 
             bool on = e.Row.IsChecked == true;
             e.Tile.IsVisible = on;
@@ -1107,7 +1113,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// outline).</summary>
         private static void SetTileComet(StudioRackEntry e, bool on)
         {
-            if (!on || e.Tile == null || !AmbientFxCanvas.Env.AllowTransitions)
+            if (!on || e.Tile == null || !e.TileArt || !AmbientFxCanvas.Env.AllowTransitions)
             {
                 PerimeterCometAdorner.Detach(e.Comet);
                 e.Comet = null;
@@ -1142,12 +1148,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// </summary>
         private readonly LinearGradientBrush ChipHueWashBrush =
             Wash(Color.FromArgb(0x40, 0xFF, 0x7E, 0x6B), Color.FromArgb(0x1F, 0xFF, 0x69, 0xB4),
-                 0, 0, 1, 1);
-
-        /// <summary>The active tile's plate — the accent stand-in for the module's feature art.
-        /// Shared and re-mixed by <see cref="RetintChrome"/>, like the chip wash.</summary>
-        private readonly LinearGradientBrush TilePlateBrush =
-            Wash(Color.FromArgb(0x66, 0xFF, 0x7E, 0x6B), Color.FromArgb(0x22, 0xFF, 0x69, 0xB4),
                  0, 0, 1, 1);
 
         /// <summary>

@@ -133,7 +133,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// <summary>
         /// WPF Views/Tabs/ExclusivesTabView.xaml.cs:133: Settings &gt; Account &amp; Plans hosts this view inline with
         /// its own header, the tier plates and a link to the Premium page; the spotlight and shelf stay on the
-        /// Premium page. The inner scroller is disabled so the Settings page owns the wheel.
+        /// Premium page. The inner scroller is unhooked (its content lifted out, as WPF does) so the Settings
+        /// page owns the wheel.
         /// </summary>
         public bool PlansMode
         {
@@ -147,9 +148,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 this.FindControl<Control>("InvitesHost")!.IsVisible = value;
                 BindLoc("TxtVaultTitle", value ? "plans_header_title" : "premium_page_title");
                 BindLoc("TxtVaultSub", value ? "plans_header_sub" : "premium_page_sub");
-                this.FindControl<ScrollViewer>("ContentScroll")!.VerticalScrollBarVisibility =
+                var scroll = this.FindControl<ScrollViewer>("ContentScroll")!;
+                scroll.VerticalScrollBarVisibility =
                     value ? global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
                           : global::Avalonia.Controls.Primitives.ScrollBarVisibility.Auto;
+                // WPF ExclusivesTabView.xaml.cs:152-160: lift the content out of the ScrollViewer, so every wheel
+                // notch over the embedded page reaches the Settings page's own scroller.
+                if (value && scroll.Content is Control content && scroll.Parent is Panel host)
+                {
+                    var index = host.Children.IndexOf(scroll);
+                    scroll.Content = null;
+                    host.Children.RemoveAt(index);
+                    host.Children.Insert(index, content);
+                }
             }
         }
 
@@ -779,7 +790,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
         }
         public Bitmap? Art { get; }
-        public bool HasArt => Art != null;
         public bool IsAvailable => ExclusivesTabView.IsOnThisBuild(Feature.Key);
         public Cursor Cursor => new(IsAvailable ? StandardCursorType.Hand : StandardCursorType.Arrow);
         public string? UnavailableTip => IsAvailable ? null : Loc.Get("exclusives_not_on_this_build");
@@ -790,7 +800,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             ? App.Mods?.GetTakeoverLabel() ?? Loc.Get(Feature.TitleLocKey)
             : Loc.Get(Feature.TitleLocKey));
         public string Tagline => Loc.Get(Feature.TaglineLocKey);
-        public string Emoji => Feature.Emoji;
 
         public bool HasBadge => Feature.BadgeLocKey != null;
         public string BadgeText => Feature.BadgeLocKey == null ? "" : Loc.Get(Feature.BadgeLocKey);
@@ -798,9 +807,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// <summary>The daily free unlock outranks the padlock.</summary>
         public bool IsLocked => State == ExclusiveGateState.Locked && !FreeToday;
 
-        /// <summary>WPF dims the art to 0.75 under the veil; the glyph fallback keeps its own ratio.</summary>
+        /// <summary>WPF dims the art to 0.75 under the veil.</summary>
         public double ArtOpacity => IsLocked ? 0.75 : 1.0;
-        public double GlyphOpacity => IsLocked ? 0.13 : 0.18;
 
         public bool HasChip => !IsLocked && !FreeToday;
 

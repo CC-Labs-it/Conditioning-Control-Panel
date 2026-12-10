@@ -148,6 +148,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     if (program) ShowProgramSessionStartFailed();   // WPF ProgramsTab.cs:2224-2232: its own words
                     else _ = MessageDialog.ShowAsync(this, Loc.Get("title_error"), Loc.GetF("msg_failed_to_start_session", ex.Message));
                 }
+                // WPF StartSession goes through BtnStart_Click -> StartEngine -> UpdateStartButton (Presets.cs:1636-1638),
+                // so the Start button reads "■ Stop" before the session's red lands; here SessionRunner.Start (or the
+                // remote path's CoreEngine.Start) started the engine without passing UpdateStartButton.
+                UpdateStartButton();
                 OnSessionTick();   // WPF OnSessionStarted: labels + the feature lock at once, not a second later
             });
         }
@@ -340,16 +344,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 remaining, showCountdown, Loc.Get("btn_stop_session_0_1"), Loc.Get("btn_stop_session_2"), pauseMark));
 
             if (!CoreEngine.IsRunning) return;
-            var mName = session.GetModeAwareName();
-            var nameMax = showCountdown ? 14 : 22;
-            var name = mName.Length > nameMax ? mName.Substring(0, nameMax - 3) + "..." : mName;
+            // WPF OnSessionStarted (Presets.cs:2021-2023) paints the Start button Bootstrap danger red. The
+            // name and clock it and OnSessionProgressUpdated (:1898) write go to TxtStartIcon/TxtStartLabel,
+            // which UpdateStartButton (StartStop.cs:1010) has already swapped out of the button, so a WPF
+            // player sees UpdateStartButton's "■ Stop" on that red; the bar status line carries the name
+            // and time on both heads. Owner note: WPF's code means to show them and does not.
             if (Named<Button>("BtnStart") is { } b)
                 b.Bind(BackgroundProperty, new Binding { Source = new SolidColorBrush(Color.FromRgb(220, 53, 69)) });
-            if (Named<TextBlock>("TxtStartIcon") is { } icon) icon.Text = "⏹";
-            Named<TextBlock>("TxtStartLabel")?.Bind(TextBlock.TextProperty, new Binding
-            {
-                Source = SessionClockLabel.StartButton(name, remaining, showCountdown, pauseMark, Loc.Get("label_0_1_2_3"))
-            });
         }
 
         /// <summary>WPF RefreshBarStatus: repaint from the session clock, without saving settings.</summary>
