@@ -28,6 +28,8 @@ namespace ConditioningControlPanel.Services.Season
 
         public bool Airborne => _nChunks > 0 || _nPuffs > 0 || _nMotes > 0;
         internal int Chunks => _nChunks;
+        internal int Puffs => _nPuffs;
+        internal int Motes => _nMotes;
 
         private static bool Live(SnowLedge l) => l.Shown && !l.Occluded && l.Alpha > 0.5f;
 
@@ -180,7 +182,7 @@ namespace ConditioningControlPanel.Services.Season
                         }
                     }
                 }
-                if (gone) _chunks[i] = _chunks[--_nChunks];
+                if (gone) { _chunks[i] = _chunks[--_nChunks]; _chunks[_nChunks] = default; }
             }
 
             for (int i = _nPuffs - 1; i >= 0; i--)
@@ -257,8 +259,24 @@ namespace ConditioningControlPanel.Services.Season
             }
         }
 
+        /// <summary>Drop any chunk, bucket, melt, or plow reference to a forgotten ledge.</summary>
+        public void Forget(SnowLedge l)
+        {
+            if (ReferenceEquals(_plowLedge, l)) _plowLedge = null;
+            for (int i = 0; i < _nChunks; i++)
+                if (ReferenceEquals(_chunks[i].From, l)) _chunks[i].From = null;
+            foreach (var b in _buckets) b.Remove(l);
+            for (int i = _nMelts - 1; i >= 0; i--)
+                if (ReferenceEquals(_melts[i].L, l)) { _melts[i] = _melts[--_nMelts]; _melts[_nMelts] = default; }
+        }
+
         /// <summary>Everything in the air goes (panic, stand-down, parking).</summary>
-        public void Clear() => _nChunks = _nPuffs = _nMotes = 0;
+        public void Clear()
+        {
+            Array.Clear(_chunks, 0, _nChunks);
+            foreach (var b in _buckets) b.Clear();
+            _nChunks = _nPuffs = _nMotes = 0;
+        }
 
         /// <summary>WPF DrawCapImage: the cap that stayed squashes and settles for 1.2 s after a knock (1 = still).</summary>
         public static float WobbleScale(SnowLedge l, double now)
