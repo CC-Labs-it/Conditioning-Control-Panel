@@ -173,8 +173,10 @@ public sealed class CompanionShellEventsTests
         Assert.True(CoreSettings.Current.AvatarEnabled);
         Assert.True(shell.Tube!.IsDetached);
         while (shell.Tube.TypewriterFrame is { } twf) twf();   // presets type slowly (WPF Speech.cs:559)
-        // WPF MainWindow.Companion.cs:302: Giggle("Good morning~!") (audit c19).
-        Assert.Equal("Good morning~!", shell.Tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+        // WPF MainWindow.Companion.cs:296-302: a plain Detach() says its own line first (Windowing.cs:2307,
+        // audit c3 item 1), then Giggle("Good morning~!") (audit c19) waits its turn behind it.
+        Assert.Equal("I'm free! Ctrl+scroll to resize!", shell.Tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+        Assert.Equal("Good morning~!", shell.Tube.NextQueuedSpeech);
     });
 
     [Fact]
