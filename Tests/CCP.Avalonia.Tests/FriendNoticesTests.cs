@@ -323,6 +323,16 @@ public sealed class FriendNoticesTests
             Assert.Contains(Color.FromArgb(0xCC, 0xFF, 0x5F, 0xB4), bars);
             Assert.All(cards, c => Assert.Equal(FriendNotices.CardShadow, c.BoxShadow));
             Assert.All(cards, c => Assert.Equal(new CornerRadius(1), ((StackPanel)c.Child!).Children.OfType<Border>().Single().CornerRadius));
+            if (Directory.Exists("C:/Projects"))
+            {
+                var w = FriendNotices.Current!;
+                w.Advance(600); Dispatcher.UIThread.RunJobs();
+                Directory.CreateDirectory("C:/Projects/ccp-p9-proof/y19");
+                var size = new PixelSize((int)Math.Ceiling(w.Bounds.Width), (int)Math.Ceiling(w.Bounds.Height));
+                using var rtb = new global::Avalonia.Media.Imaging.RenderTargetBitmap(size, new Vector(96, 96));
+                rtb.Render(w);
+                rtb.Save("C:/Projects/ccp-p9-proof/y19/friend-notices.png");
+            }
         }
         finally { FriendNotices.CloseAll(); }
         return Task.CompletedTask;
