@@ -155,6 +155,14 @@ public sealed class NavSearchTests
         finally { PanelDoorLink.OpenLauncherDoor = hook; }
     });
 
+    /// <summary>WPF MainWindow.xaml:463: the search pill's tooltip waits 500 ms (ToolTipService.InitialShowDelay).</summary>
+    [Fact]
+    public Task SearchPillTooltipWaitsHalfASecond() => Shell(shell =>
+    {
+        var pill = shell.Named<Button>("BtnNavSearch")!;
+        Assert.Equal(500, ToolTip.GetShowDelay(pill));
+    });
+
     [Fact]
     public Task PanicClosesThePaletteWithoutConsumingAnEscapePress() => Shell(shell =>
     {
