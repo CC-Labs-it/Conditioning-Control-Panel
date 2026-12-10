@@ -117,10 +117,29 @@ public sealed class TutorialTourTests : IDisposable
             {
                 Assert.False(string.IsNullOrWhiteSpace(s.Title), $"{group.Key}/{s.Id} title");
                 Assert.False(string.IsNullOrWhiteSpace(s.Description), $"{group.Key}/{s.Id} body");
-                Assert.DoesNotContain('—', s.Title + s.Description);
-                Assert.DoesNotContain('–', s.Title + s.Description);
             }
         }
+    }
+
+    /// <summary>Audit c32 item 5: the English a player reads on every card is WPF 7.4.5's, character for character
+    /// (its exclamation marks, em and en dashes included; no decisions row records a punctuation change). Every
+    /// Title, Description, follow-up button and advance value literal, in file order, against WPF's.</summary>
+    [Fact]
+    public void EveryCardTextIsWpfsCharacterForCharacter()
+    {
+        var lit = @"\$?@?""(?:[^""\\\n]|\\.)*""";
+        var prop = new Regex(@"\b(Title|Description|FollowUpButton[123]Text|AdvanceValue)\s*=\s*(" + lit + @"(?:\s*\+\s*" + lit + @")*)");
+        List<string> Texts(string path) => prop.Matches(File.ReadAllText(path))
+            .Select(m => m.Groups[1].Value + "=" + string.Concat(Regex.Matches(m.Groups[2].Value, lit).Select(p => p.Value.TrimStart('$', '@')[1..^1])))
+            .ToList();
+        var wpf = Texts(Path.Combine(RepoRoot(), "ConditioningControlPanel", "Services", "TutorialService.cs"));
+        var here = Texts(Path.Combine(RepoRoot(), "CCP.Avalonia", "Tours", "TutorialService.cs"));
+        Assert.True(wpf.Count > 200, $"only {wpf.Count} WPF texts found");
+        Assert.Equal(wpf, here);
+        // Spot checks on what the head had changed.
+        var steps = TutorialHead.AllSteps().ToList();
+        Assert.Equal("Welcome to Conditioning Control Panel!", steps.First(x => x.Tour == TutorialType.FullTour && x.Step.Id == "welcome").Step.Title);
+        Assert.Contains("(5–300s) — how often", steps.First(x => x.Step.Id == "comp_timing").Step.Description);
     }
 
     /// <summary>A step whose target does not exist on this head is LISTED, never silently lost:
@@ -224,6 +243,15 @@ public sealed class TutorialTourTests : IDisposable
             Assert.Same(shell, overlay.StageWindow);
             var title = Named<TextBlock>(overlay.StageRoot!, "TxtTitle");
             Assert.Equal(CoreTutorial.CurrentStep!.Title, title.Text);
+            // WPF's own card text (audit c32 item 5), as the player reads it.
+            Assert.Equal("Let's quickly cover the basics of Conditioning Control Panel!", Named<TextBlock>(overlay.StageRoot!, "TxtDescription").Text);
+            if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+            {
+                Directory.CreateDirectory(evidence);
+                shell.UpdateLayout();
+                using var frame = shell.CaptureRenderedFrame();
+                frame?.Save(Path.Combine(evidence, "Tutorial-gs_welcome.png"));
+            }
 
             // The step's Icon string is data: a Fluent IconGlyph is drawn, never the emoji text.
             var icon = CoreTutorial.CurrentStep!.Icon;

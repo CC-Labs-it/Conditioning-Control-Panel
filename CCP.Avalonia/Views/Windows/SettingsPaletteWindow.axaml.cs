@@ -389,6 +389,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private static IEffect? _pulsePrevEffect;
         private static DispatcherTimer? _pulseTimer;
 
+        /// <summary>Test seams: the unified sign-in over the panel, and the launcher's own start.</summary>
+        internal static Func<MainShellWindow, System.Threading.Tasks.Task> OpenLogin = shell => shell.OpenUnifiedLoginDialog();
+        internal static Func<MainShellWindow, string, bool> LaunchThroughLauncher = LauncherWindow.LaunchGame;
+
+        /// <summary>WPF SettingsPaletteWindow.LaunchGame (:450-457): a game that needs an account opens the
+        /// unified sign-in over the panel (never the launcher), a pending leash punishment opens its gate,
+        /// anything else starts the way the launcher tile starts it. The palette never opens under Lockdown
+        /// (as WPF :80); this refusal also covers a Lockdown that began while it was up, as the tiles refuse.</summary>
+        internal static void LaunchGame(MainShellWindow shell, string id)
+        {
+            if (MainShellWindow.LockdownActive) { Serilog.Log.Information("Palette: game {Id} refused under Lockdown", id); return; }
+            var card = ConditioningControlPanel.Services.Launcher.LauncherCards.FindAny(id);
+            if (card == null) return;
+            if (card.RequiresAccount && !CoreAccount.IsLoggedIn) { _ = OpenLogin(shell); return; }
+            if (MainShellWindow.LeashBlocksGames) { shell.PresentLeashGateFromLauncher(); return; }
+            LaunchThroughLauncher(shell, id);
+        }
+
         /// <summary>ShowTab is the only navigation API, so a palette hit is indistinguishable
         /// from a rail click.</summary>
         internal static void Navigate(MainShellWindow shell, SettingsPaletteEntry entry)
@@ -398,8 +416,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // A Studio module: the rack's own door (selects the module, then shows the Studio).
                 if (!string.IsNullOrWhiteSpace(entry.RackKey)) { shell.OpenStudioModule(entry.RackKey!); return; }
 
-                // A game: started the way the launcher tile starts it (account ask included).
-                if (!string.IsNullOrWhiteSpace(entry.GameId)) { LauncherWindow.LaunchGame(shell, entry.GameId!); return; }
+                // A game: WPF SettingsPaletteWindow.LaunchGame (:450-457).
+                if (!string.IsNullOrWhiteSpace(entry.GameId)) { LaunchGame(shell, entry.GameId!); return; }
 
                 // The CC Labs row: the launcher itself, the title-bar button's own verb.
                 if (entry.OpensLauncher) { LauncherWindow.BackToLauncher(shell); return; }
@@ -443,12 +461,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
         }
 
+        /// <summary>WPF ResolveFirst (:471) searches the whole window. Here the landed tab is asked first, so a name
+        /// another tab also uses never pulses the hidden copy; anything outside that tab is then found in the
+        /// whole window, as WPF finds it.</summary>
         internal static Control? FindHighlight(MainShellWindow shell, SettingsPaletteEntry entry)
         {
-            var root = string.IsNullOrWhiteSpace(entry.TabKey) ? shell : shell.TabRoot(entry.TabKey);
-            return entry.ElementNames
-                .Select(n => root?.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == n))
-                .FirstOrDefault(c => c != null);
+            var tab = string.IsNullOrWhiteSpace(entry.TabKey) ? null : shell.TabRoot(entry.TabKey);
+            Control? In(Visual? root, string name) =>
+                root?.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == name);
+            return entry.ElementNames.Select(n => In(tab, n)).FirstOrDefault(c => c != null)
+                ?? entry.ElementNames.Select(n => In(shell, n)).FirstOrDefault(c => c != null);
         }
 
         /// <summary>A 2s accent glow around the found control, then gone. Self-removing: the
