@@ -23,6 +23,7 @@ namespace CCP.Avalonia.Tests;
 
 /// <summary>WPF Controls/Leash/LeashSurfaces.cs OnEvent/ShowSnap/NoteCut on this head: the shell's one leash
 /// binding (MainShellWindow.LeashAsks) and the snap in the ask's overlay slot.</summary>
+[Collection(RunsAloneCollection.Name)]
 public sealed class LeashEventsTests
 {
     private sealed class Wire : ILeashApi

@@ -199,7 +199,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             FadeLeavingTab(target);
             foreach (var name in new HashSet<string>(TabPanels.Values))
             {
-                var panel = this.FindControl<Control>(name);
+                var panel = name == target ? this.FindControl<Control>(name) : NamedIfCreated<Control>(name);
                 if (panel is not null) panel.IsVisible = name == target;
             }
             timing?.Mark("visibility");

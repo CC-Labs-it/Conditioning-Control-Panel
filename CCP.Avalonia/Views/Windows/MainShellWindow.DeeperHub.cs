@@ -49,7 +49,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal Func<EnhancementPlayerWindow>? DeeperPlayerFactory;   // test seam: an open failure
         private DispatcherTimer? _deeperDeleteTimer;
 
-        private DeeperTabViewModel? DeeperModel => Named<DeeperTabView>("DeeperTab")?.DataContext as DeeperTabViewModel;
+        private DeeperTabViewModel? DeeperModel => NamedIfCreated<DeeperTabView>("DeeperTab")?.DataContext as DeeperTabViewModel;
 
         /// <summary>Reloads the local index when the Deeper view is attached or the tab opens.</summary>
         private EnhancementLibrary? _deeperLibrary;
@@ -82,12 +82,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         private void OnDeeperLibraryChanged(object? sender, EventArgs e)
-            => Dispatcher.UIThread.Post(() => { if (!_deeperHubClosed && Named<DeeperTabView>("DeeperTab") is { IsVisible: true }) ReloadDeeperLibraryFromDisk(); });
+            => Dispatcher.UIThread.Post(() => { if (!_deeperHubClosed && NamedIfCreated<DeeperTabView>("DeeperTab") is { IsVisible: true }) ReloadDeeperLibraryFromDisk(); });
 
         private void ReloadDeeperLibraryFromDisk()
         {
             if (_deeperHubClosed || _windowClosed) return;
-            if (Named<DeeperTabView>("DeeperTab") is { DataContext: DeeperTabViewModel model } view)
+            if (NamedIfCreated<DeeperTabView>("DeeperTab") is { DataContext: DeeperTabViewModel model } view)
             {
                 model.ReloadLibrary(probeDurations: view.IsVisible);
                 RefreshDeeperPlayView();

@@ -28,7 +28,7 @@ public partial class MainShellWindow
         var muted = CoreSettings.Current.SubAudioMuted;
         // WPF writes the room's one shelf cell (CompanionTab.ChkMuteWhispersCompanion), seated or not.
         var cells = this.GetLogicalDescendants().OfType<WorkshopBehaviorCell>().ToList();
-        if (RoomView()?.WorkshopParts?.Behavior is { } shelf && !cells.Contains(shelf)) cells.Add(shelf);
+        if (RoomViewIfCreated()?.WorkshopParts?.Behavior is { } shelf && !cells.Contains(shelf)) cells.Add(shelf);
         foreach (var cell in cells) cell.SetMuteWhispersChecked(muted);
     }
 }

@@ -26,6 +26,7 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public sealed class LeashPageTests
 {
     private static void Run(bool punished, Action<MainShellWindow, LauncherWindow, LeashService> body) =>

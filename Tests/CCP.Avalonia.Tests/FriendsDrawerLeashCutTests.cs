@@ -20,6 +20,7 @@ namespace CCP.Avalonia.Tests;
 
 /// <summary>Restack b148 (#4001's cut slice): the rail drawer's popup is not the shell window, so its
 /// own-card Cut ends the task, closes the punish window and says so before the service cut, as the shell does.</summary>
+[Collection(RunsAloneCollection.Name)]
 public sealed class FriendsDrawerLeashCutTests
 {
     private static void Init()

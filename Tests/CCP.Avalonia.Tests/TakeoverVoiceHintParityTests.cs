@@ -106,7 +106,7 @@ public sealed class TakeoverVoiceHintParityTests
             var wake = devices.FindControl<CheckBox>("ChkSpeechWakeWord")!;
             var ptt = devices.FindControl<CheckBox>("ChkSpeechPushToTalk")!;
             var voice = tab.FindControl<CheckBox>("ChkAutonomyVoice")!;
-            var presets = shell.GetLogicalDescendants().OfType<PresetsTabView>().Single();
+            var presets = shell.Named<PresetsTabView>("PresetsTab")!;
 
             void Check(string step)
             {

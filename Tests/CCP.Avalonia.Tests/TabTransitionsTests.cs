@@ -292,6 +292,7 @@ public sealed class TabTransitionsTests
         Step(shell, 620);
         var quests = shell.Named<Control>("QuestsTab")!;
         var host = (Panel)quests.Parent!;
+        _ = shell.Named<Control>("AchievementsTab");   // create the cold tab first: only the transition may not add children
         var children = host.Children.Count;
         shell.ShowTab("achievements");
         // WPF ChromeFx.cs:303-339, with logical visibility kept false throughout.

@@ -318,7 +318,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (Named<Button>("BtnPauseSession") is not { } b) return;
             b.IsVisible = true;
             if (Named<TextBlock>("TxtPauseIcon") is { } icon) icon.Text = paused ? "\u25B6" : "\u23F8";
-            Named<Tabs.ProgramsTabView>("ProgramsTab")?.RefreshLiveSessionProgress();
+            NamedIfCreated<Tabs.ProgramsTabView>("ProgramsTab")?.RefreshLiveSessionProgress();
             var count = App.Sessions?.PauseCount ?? 0;
             Binding PauseLabel() => paused || count == 0
                 ? (Binding)new StrExtension(paused ? "tooltip_resume_session" : "tooltip_pause_session_100_xp_penalty_per_pause").ProvideValue(null!)
@@ -336,7 +336,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             RefreshBarStatus();
             RefreshSessionFeatureLock(force: false);
-            Named<Tabs.ProgramsTabView>("ProgramsTab")?.RefreshLiveSessionProgress();
+            NamedIfCreated<Tabs.ProgramsTabView>("ProgramsTab")?.RefreshLiveSessionProgress();
             if (App.Sessions is not { IsRunning: true, CurrentSession: { } session } runner) return;
             // WPF Session/SessionEngine.cs:799,814: ramps reclaim opacity after a voice command.
             PinkFilterOverlay.ApplySessionOpacity(runner.PinkOpacity);
@@ -351,7 +351,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var pauseMark = SessionClockSafety.PauseMark(runner.IsPaused, Loc.Get("label_paused"));
             var remaining = runner.Remaining;
             var showCountdown = CoreSettings.Current.ShowSessionCountdown != false;
-            Named<Tabs.PresetsTabView>("PresetsTab")?.SetSessionButtonLabel(SessionClockLabel.StopButton(
+            NamedIfCreated<Tabs.PresetsTabView>("PresetsTab")?.SetSessionButtonLabel(SessionClockLabel.StopButton(
                 remaining, showCountdown, Loc.Get("btn_stop_session_0_1"), Loc.Get("btn_stop_session_2"), pauseMark));
 
             if (!CoreEngine.IsRunning) return;

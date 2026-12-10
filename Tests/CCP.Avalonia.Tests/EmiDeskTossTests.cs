@@ -18,6 +18,7 @@ namespace CCP.Avalonia.Tests;
 
 /// <summary>WPF EmiDeskWindow.Toss.cs on the Avalonia desk: a real drag picks her up (lift cue,
 /// o_o), a fast one lands as a throw (counted, thud, squash), a slow one as a drop (bump).</summary>
+[Collection(RunsAloneCollection.Name)]
 public sealed class EmiDeskTossTests
 {
     private const BindingFlags Priv = BindingFlags.NonPublic | BindingFlags.Instance;
@@ -53,8 +54,11 @@ public sealed class EmiDeskTossTests
             EmiDeskWindow.TossClock = clock;
 
             desk = new EmiDeskWindow();
+            desk.AliveWaylandOverride = false;
+            desk.AlivePointer = () => null;
             desk.Show();
             Dispatcher.UIThread.RunJobs();
+            desk.StopFidgets();
             var art = (Image)typeof(EmiDeskWindow).GetField("_bodyImage", Priv)!.GetValue(desk)!;
             var idleArt = art.Source;
             Assert.NotNull(idleArt);
@@ -178,8 +182,11 @@ public sealed class EmiDeskTossTests
             EmiDeskWindow.TossMoment = (id, ctx) => moments.Add((id, ctx));
             EmiDeskWindow.TossClock = clock;
             desk = new EmiDeskWindow();
+            desk.AliveWaylandOverride = false;
+            desk.AlivePointer = () => null;
             desk.Show();
             Dispatcher.UIThread.RunJobs();
+            desk.StopFidgets();
             var pickup = typeof(EmiDeskWindow).GetMethod("OnPickedUp", Priv)!;
             var putdown = typeof(EmiDeskWindow).GetMethod("OnPutDown", Priv)!;
             var frame = typeof(EmiDeskWindow).GetMethod("NoteTossFrame", Priv)!;

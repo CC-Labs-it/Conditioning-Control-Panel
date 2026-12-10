@@ -39,7 +39,7 @@ public partial class MainShellWindow
         if (_subscribeStarClosed) return;
         try
         {
-            var room = Named<CompanionTabView>("CompanionTab")?.FindControl<CompanionRoomView>("Room");
+            var room = NamedIfCreated<CompanionTabView>("CompanionTab")?.FindControl<CompanionRoomView>("Room");
             if (room?.FindControl<AiPermissionsGrid>("PermissionsZone") is { } permissions)
             {
                 // WPF #1307: paint the EFFECTIVE switch under the control's loading guard;

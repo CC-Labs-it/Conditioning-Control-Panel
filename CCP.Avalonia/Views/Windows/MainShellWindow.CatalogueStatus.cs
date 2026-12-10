@@ -148,7 +148,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void RefreshCatalogueShareBadges(string kind)
         {
             if (kind is CatalogueKindPresets or CatalogueKindSessions)
-                Named<Tabs.PresetsTabView>("PresetsTab")?.RefreshCatalogueBadges();
+                NamedIfCreated<Tabs.PresetsTabView>("PresetsTab")?.RefreshCatalogueBadges();
         }
 
         /// <summary>WPF CreateCatalogueStatusBadge (MainWindow.PresetIO.cs:295): a small status pill, or

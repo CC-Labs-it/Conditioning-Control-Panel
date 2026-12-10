@@ -64,6 +64,7 @@ public class PatreonLapseReconnectTests
         try
         {
             shell.Show();
+            _ = shell.RoomView();   // the dial and hero live in the cold CompanionTab
             s.AutonomyModeEnabled = s.AutonomyConsentGiven = true;
             s.AwarenessModeEnabled = s.AwarenessConsentGiven = true;
             shell.SyncAwareness();

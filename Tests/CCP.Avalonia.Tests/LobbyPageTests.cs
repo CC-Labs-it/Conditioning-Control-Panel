@@ -27,7 +27,8 @@ namespace CCP.Avalonia.Tests;
 
 public sealed class LobbyPageTests
 {
-    private static T Named<T>(Control parent, string name) where T : Control => parent.FindControl<T>(name)!;
+    private static T Named<T>(Control parent, string name) where T : Control =>
+        parent is MainShellWindow shell ? shell.FindControl<T>(name)! : parent.FindControl<T>(name)!;
 
     [Fact]
     public void EmptyLobbyHasNoFabricatedRowsAndNarrowButtonsSwitchColumns() => Run(() =>

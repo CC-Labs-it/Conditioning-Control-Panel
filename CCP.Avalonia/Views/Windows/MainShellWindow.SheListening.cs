@@ -130,10 +130,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             var s = CoreSettings.Current;
 
-            AppSettingsPage?.FindControl<Controls.AppSettings.DevicesSettingsSection>("SectionDevices")
+            AppSettingsPageIfCreated?.FindControl<Controls.AppSettings.DevicesSettingsSection>("SectionDevices")
                            ?.SyncFromSettings();
 
-            var tab = SheListeningPage;
+            var tab = NamedIfCreated<Tabs.SheListeningTabView>("SheListeningTab");
             if (tab == null) return;
 
             var device = string.IsNullOrWhiteSpace(s.SpeechInputDeviceName)
@@ -164,7 +164,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             UpdateMicPill(); // WPF SheListening.cs:423: every arm/disarm flows through here
             RefreshWakeEngineStatus();
-            var tab = SheListeningPage;
+            var tab = NamedIfCreated<Tabs.SheListeningTabView>("SheListeningTab");
             if (tab == null) return;
 
             var available = CoreSpeech.IsAvailable;
@@ -282,7 +282,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Log.Information("Microphone consent revoked");
             Named<Tabs.BambiTakeoverTabView>("BambiTakeoverTab")?.ClearAutonomyVoiceCheckbox();
             RefreshSheListeningTab();
-            Named<Tabs.BambiTakeoverTabView>("BambiTakeoverTab")?.RefreshAutonomyVoiceHint();   // WPF SheListening.cs:294
+            NamedIfCreated<Tabs.BambiTakeoverTabView>("BambiTakeoverTab")?.RefreshAutonomyVoiceHint();   // WPF SheListening.cs:294
         }
 
         /// <summary>WPF MainWindow.LabTab.cs UpdateMicPill: the title-bar pill is lit whenever the mic is

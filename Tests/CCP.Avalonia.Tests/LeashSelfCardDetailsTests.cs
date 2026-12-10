@@ -13,6 +13,7 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public sealed class LeashSelfCardDetailsTests
 {
     private sealed class Runner : ILeashTaskRunner

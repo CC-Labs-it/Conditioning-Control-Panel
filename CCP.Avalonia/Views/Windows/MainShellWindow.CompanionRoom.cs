@@ -55,7 +55,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void SyncCompanionRoom()
         {
             SyncHero();
-            RoomView()?.SyncZones();
+            RoomViewIfCreated()?.SyncZones();
         }
 
         /// <summary>WPF SetAvatarMuted: persist the shared voice gate, then the live in-memory mute and the tube menu
@@ -311,7 +311,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (App.Brain == null)
                     (App.Ai as ConditioningControlPanel.Services.AIService.AiServiceStrategy)?.ClearLocalHistory();
                 _avatarTubeWindow?.ChatHistory.Clear();
-                RoomView()?.SyncBrain();
+                RoomViewIfCreated()?.SyncBrain();
                 Log.Information("Companion conversation cleared from the Engine Room");
             }
             catch (Exception ex)

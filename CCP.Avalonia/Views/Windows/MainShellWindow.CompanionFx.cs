@@ -80,7 +80,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void PersistCompanionDrawerStatesOnExit()
         {
             var map = CoreSettings.Current?.CompanionSectionOpen;
-            var room = Named<Tabs.CompanionTabView>("CompanionTab")?.FindControl<CompanionRoomView>("Room");
+            var room = RoomViewIfCreated();
             if (map == null || room == null || !_companionDrawersRestored) return;
             room.PersistDrawerStates(map);
             CoreSettings.Save();

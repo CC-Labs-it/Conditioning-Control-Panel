@@ -25,6 +25,7 @@ using IconKind = FluentIcons.Common.Symbol;
 
 namespace CCP.Avalonia.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public sealed class LeashCardsTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;

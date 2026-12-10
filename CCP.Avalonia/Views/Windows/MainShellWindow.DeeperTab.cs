@@ -55,7 +55,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void ApplyEnableDeeper()
         {
             var enabled = CoreSettings.Current.EnableDeeper;
-            if (!enabled && Named<Control>("DeeperTab") is { IsVisible: true }) ShowTab("settings");
+            if (!enabled && NamedIfCreated<Control>("DeeperTab") is { IsVisible: true }) ShowTab("settings");
         }
 
         /// <summary>Show the welcome card when the tutorial opens and it has not been dismissed.</summary>
@@ -63,7 +63,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             try
             {
-                var card = Named<Tabs.DeeperTabView>("DeeperTab")?.FindControl<Border>("DeeperWelcomeCard");
+                var card = NamedIfCreated<Tabs.DeeperTabView>("DeeperTab")?.FindControl<Border>("DeeperWelcomeCard");
                 if (card is null) return;
                 card.IsVisible = !CoreSettings.Current.HasSeenDeeperWelcome;
             }

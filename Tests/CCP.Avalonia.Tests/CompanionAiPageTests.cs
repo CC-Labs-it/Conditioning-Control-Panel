@@ -51,7 +51,7 @@ public sealed class CompanionAiPageTests
             var room = shell.GetLogicalDescendants().OfType<CompanionRoomView>().Single();
             var accordion = room.FindControl<WorkshopAccordion>("WorkshopZone")!;
             var workshop = (WorkshopRuntimeVm)accordion.DataContext!;
-            var page = shell.GetLogicalDescendants().OfType<AiPage>().Single();
+            Assert.Empty(shell.GetLogicalDescendants().OfType<AiPage>());   // a cold tab until its pill opens it
 
             // The default: Workshop drawer closed. The page still gets the cells, and re-reads the
             // Connection settings changed elsewhere (WPF tab.Vm.Sync).
@@ -66,6 +66,7 @@ public sealed class CompanionAiPageTests
             Assert.Single(aiPill.GetLogicalDescendants().OfType<IconGlyph>());
             aiPill.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
+            var page = shell.GetLogicalDescendants().OfType<AiPage>().Single();
             Assert.True(page.IsVisible);
             Assert.Equal("companionai", shell.CurrentTab);
             Assert.All(zones, z => Assert.True(page.IsVisualAncestorOf(z)));
