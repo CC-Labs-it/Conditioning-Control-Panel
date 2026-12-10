@@ -412,6 +412,59 @@ public sealed class BlinkTrainerSessionTests
         });
     }
 
+    /// <summary>WPF BlinkTrainerService.cs:769-784 (#630): every 500 ms the overlay goes back to the top of the
+    /// topmost band without activation, so a mandatory video opened later cannot keep it covered. Stricter here:
+    /// a topmost lock card (or another protected surface) is raised back over it on the same pass, and a protected
+    /// window that is not topmost is never pinned into the band. Stop ends the timer.</summary>
+    [Fact]
+    public void Overlay_ReassertsTopmostEvery500ms_NeverOverAProtectedSurface()
+    {
+        WithSession((_, made) =>
+        {
+            var oldRaise = BlinkTrainerSession.RaiseOverlay;
+            var oldProtected = BlinkTrainerSession.ProtectedWindows;
+            var raised = new List<Window>();
+            var card = new Window { Topmost = true, ShowActivated = false };
+            var plain = new Window { Topmost = false, ShowActivated = false };
+            try
+            {
+                BlinkTrainerSession.RaiseOverlay = raised.Add;
+                BlinkTrainerSession.ProtectedWindows = () => new[] { card, plain };
+                Assert.Null(BlinkTrainerSession.ZOrderTimer);
+                Assert.True(WebcamTracker.Instance.Start());
+                Assert.True(BlinkTrainerSession.Start(new Window()));
+                Assert.NotNull(BlinkTrainerSession.ZOrderTimer);
+                Assert.Equal(TimeSpan.FromMilliseconds(500), BlinkTrainerSession.ZOrderTimer!.Interval);
+                Assert.True(BlinkTrainerSession.ZOrderTimer.IsEnabled);
+                var overlay = Assert.Single(made);
+                overlay.Show();
+                card.Show();
+                plain.Show();
+
+                BlinkTrainerSession.ReassertZOrder();
+                Assert.Equal(new Window[] { overlay, card }, raised);   // the overlay, then the card over it; never `plain`
+
+                raised.Clear();
+                card.Hide();
+                BlinkTrainerSession.ReassertZOrder();
+                Assert.Equal(new Window[] { overlay }, raised);
+
+                BlinkTrainerSession.Stop();
+                Assert.Null(BlinkTrainerSession.ZOrderTimer);
+                raised.Clear();
+                BlinkTrainerSession.ReassertZOrder();
+                Assert.Empty(raised);
+            }
+            finally
+            {
+                BlinkTrainerSession.RaiseOverlay = oldRaise;
+                BlinkTrainerSession.ProtectedWindows = oldProtected;
+                card.Close();
+                plain.Close();
+            }
+        });
+    }
+
     [Fact]
     public void OwnerCloseCancelledToTheTray_StillStopsTheSession()
     {

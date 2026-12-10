@@ -115,6 +115,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
                 Overlays.AddRange(CreateOverlays(host));
                 if (Overlays.Count == 0) { Cleanup(); return Fail(Loc.Get("blink_trainer_error_overlay_create")); }
+                StartZOrderTimer();
                 var opacity = Math.Clamp(s.BlinkTrainerOpacity, 1, 100) / 100.0;
                 foreach (var ov in Overlays) ov.Host.Opacity = opacity;
 
@@ -185,6 +186,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             WebcamTracker.Instance.OnBlink -= HandleBlink;
             _duration?.Stop();
             _duration = null;
+            _zOrder?.Stop();
+            _zOrder = null;
             StopVideo();
             foreach (var ov in Overlays)
             {
@@ -196,6 +199,55 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Aspects.Clear();
             _pool = null;
             _last = null;
+        }
+
+        // ---- z-order re-assert (WPF CreateOverlay SourceInitialized, BlinkTrainerService.cs:769-784, #630) ----
+
+        private static DispatcherTimer? _zOrder;
+        /// <summary>WPF's period: a 500 ms DispatcherTimer per overlay.</summary>
+        internal static readonly TimeSpan ZOrderInterval = TimeSpan.FromMilliseconds(500);
+        internal static DispatcherTimer? ZOrderTimer => _zOrder;
+        /// <summary>Back to the top of the topmost band without activation (WPF SetWindowPos HWND_TOPMOST,
+        /// SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE). Windows: Win32Overlay.Raise; X11: XRaiseWindow on the client
+        /// and its frame. Tests observe it.</summary>
+        internal static Action<Window> RaiseOverlay = w => X11Overlay.Raise(w);
+        /// <summary>Surfaces the re-assert must never leave covered, raised back after every pass: each open lock
+        /// card, the leash panic hold ring and Lockdown's emergency exit when they sit in the topmost band. Stricter
+        /// than WPF, whose 500 ms HWND_TOPMOST could lift the overlay over a lock card. A surface that is not
+        /// topmost is never raised from here (that would pin it into the topmost band).</summary>
+        internal static Func<IEnumerable<Window>> ProtectedWindows = DefaultProtectedWindows;
+
+        private static IEnumerable<Window> DefaultProtectedWindows()
+        {
+            foreach (var w in global::ConditioningControlPanel.Avalonia.Views.Windows.LockCardWindow.OpenCards) yield return w;
+            if (global::ConditioningControlPanel.Avalonia.Views.Controls.Leash.LeashHoldRing.Current is { } ring) yield return ring;
+            if (global::ConditioningControlPanel.Avalonia.Views.Windows.EmergencyExitWindow.Current is { } exit) yield return exit;
+        }
+
+        private static void StartZOrderTimer()
+        {
+            _zOrder?.Stop();
+            _zOrder = new DispatcherTimer { Interval = ZOrderInterval };
+            _zOrder.Tick += (_, _) => ReassertZOrder();
+            _zOrder.Start();
+        }
+
+        /// <summary>One tick: every live overlay back on top, then the protected surfaces over it.</summary>
+        internal static void ReassertZOrder()
+        {
+            if (!IsRunning || Overlays.Count == 0) return;
+            foreach (var ov in Overlays.ToArray())
+            {
+                if (!ov.IsVisible) continue;
+                try { RaiseOverlay(ov); } catch (Exception ex) { Log.Debug("BlinkTrainer: z-order re-assert failed: {E}", ex.Message); }
+            }
+            Window[] guarded;
+            try { guarded = ProtectedWindows().Where(w => w.IsVisible && w.Topmost).ToArray(); }
+            catch (Exception ex) { Log.Debug("BlinkTrainer: protected surfaces unreadable: {E}", ex.Message); return; }
+            foreach (var w in guarded)
+            {
+                try { RaiseOverlay(w); } catch (Exception ex) { Log.Debug("BlinkTrainer: protected raise failed: {E}", ex.Message); }
+            }
         }
 
         /// <summary>WPF HandleBlink: swap, haptic pulse, quest credit.</summary>
