@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Tests for CCP.Core on its own: plain net8.0, no RuntimeIdentifier, no UseWPF, so they run headless on any OS.
+    The port line has a project at this same path (net10.0, many more files); on a cherry-pick there, keep ITS
+    csproj and bring only the test files (the SDK picks up every .cs under this folder). Package versions match
+    Tests/ConditioningControlPanel.Tests.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsPublishable>false</IsPublishable>
+    <AssemblyName>CCP.Core.Tests</AssemblyName>
+    <RootNamespace>CCP.Core.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.10.0" />
+    <PackageReference Include="xunit.v3" Version="3.2.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\CCP.Core\CCP.Core.csproj" />
+  </ItemGroup>
+
+</Project>

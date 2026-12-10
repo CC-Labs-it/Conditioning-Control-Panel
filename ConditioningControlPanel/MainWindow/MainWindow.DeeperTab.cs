@@ -1035,6 +1035,9 @@ namespace ConditioningControlPanel
             switch (result)
             {
                 case LookupResult.Success s:
+                    // A video with VR: read the headset once first, so the toast knows if one is paired.
+                    await WarmVrHeadsetAsync(url, s.Entries).ConfigureAwait(true);
+                    if (ct.IsCancellationRequested) return;
                     ShowCatalogueLookupToast(url, s.Entries);
                     break;
                 case LookupResult.None:
@@ -1074,6 +1077,10 @@ namespace ConditioningControlPanel
             var snapshotEntries = entries;
             var snapshotVideoId = videoId;
 
+            // "See it in VR": a quiet second action on this same toast, never a toast of its own.
+            var (vrLabel, vrAction) = VrToastAction(snapshotVideoId, snapshotEntries,
+                () => string.Equals(_currentCatalogueHtVideoId, snapshotVideoId, StringComparison.Ordinal));
+
             App.Notifications?.Show(message, NotificationType.Info, TimeSpan.FromSeconds(10),
                 actionLabel,
                 () =>
@@ -1095,7 +1102,8 @@ namespace ConditioningControlPanel
                     {
                         OpenCataloguePickerDialog(snapshotEntries, snapshotVideoId);
                     }
-                });
+                },
+                vrLabel, vrAction);
         }
 
         private void OpenCataloguePickerDialog(System.Collections.Generic.List<CatalogueEntry> entries, string? videoId)
@@ -1104,7 +1112,9 @@ namespace ConditioningControlPanel
             {
                 var dlg = new CataloguePickerDialog(entries, videoId) { Owner = this };
                 dlg.ShowDialog();
-                if (dlg.SelectedEntry != null)
+                if (dlg.HeadsetEntry != null)
+                    SendCatalogueEntryToHeadset(dlg.HeadsetEntry, videoId);
+                else if (dlg.SelectedEntry != null)
                 {
                     _ = DownloadAndOpenCatalogueEntryAsync(dlg.SelectedEntry);
                 }

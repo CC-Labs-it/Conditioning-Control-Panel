@@ -98,6 +98,9 @@ namespace ConditioningControlPanel.Services.UI
                 T("gradedintake", "tab_gradedintake", hidden: true),
                 T("lockdown", "tab_lockdown_mode", tier: 1, hidden: true),
                 T("blinktrainer", "tab_blink_trainer", tier: 1, hidden: true),
+                // The VR page (2026-12-10): Prime, reached from the Play wall's VR card, the Premium shelf,
+                // the launcher tile, Ctrl+K and the catalogue toast. Owned here, no pill.
+                T("vr", "vr_title", tier: 2, hidden: true),
             }),
             new NavSection(Social, "nav_section_social", "availablesubjects", new[]
             {

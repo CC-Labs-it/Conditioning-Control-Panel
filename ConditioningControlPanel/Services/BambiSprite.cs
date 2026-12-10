@@ -84,7 +84,7 @@ namespace ConditioningControlPanel.Services
                     : $@"VIDEO: say the exact title and nothing else, e.g. ""Try {exampleTitle}"", in your own voice.";
 
                 return $@"
-CLICKABLE MEDIA - name these often; the app turns them into real links.
+CLICKABLE MEDIA (the app links these). Name one ONLY if they ask for something to watch or hear, or are bored. Greetings and small talk get a real answer, no title.
 
 ==== HOW TO LINK ====
 PLAYLIST: copy its whole markdown line from the list below, brackets AND URL, exactly as printed.

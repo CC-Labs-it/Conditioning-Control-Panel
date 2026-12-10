@@ -55,7 +55,8 @@ internal sealed class FypOnlineCoordinator
         // everything scrolller has — a dozen plausible neighbours (BlurredPorn,
         // censoredcaptions, CensoredHentai, BetaSafePorn...) simply do not exist there.
         new("censored",   "Censored",    new[] { "censoredporn", "Censored_Porn" }),
-        new("bbc",        "BBC",         new[] { "BBCSluts", "interracial_porn", "QOS" }),
+        // Widened 2026-12-07 (owner go): same id, two more communities.
+        new("bbc",        "BBC",         new[] { "BBCSluts", "interracial_porn", "QOS", "BBCparadise", "blacked" }),
         new("goon",       "Goon",        new[] { "GOONED", "GoonCaves", "edging" }),
         new("amateur",    "Amateur",     new[] { "RealGirls", "TittyDrop", "gonewild" }),
         new("relapse",    "Relapse",     new[] { "pornrelapsed", "stillstraightcaptions" }),
@@ -66,6 +67,19 @@ internal sealed class FypOnlineCoordinator
         new("cosplay",    "Cosplay",     new[] { "nsfwcosplay", "cosplaygirls", "CosplayLewd", "cosplaybutts" }),
         // Appended 2026-08-23; new ids go on the END so existing selections keep their order.
         new("beta",       "Beta / SPH",  new[] { "sph", "SmallPenisHumiliation" }),
+        // Appended 2026-12-07 (owner go, handoff-1207/NICHE-ROLLOUT-BRIEF.md), in this order, after beta.
+        new("men",        "Men",         new[] { "MassiveCock", "GaybrosGoneWild", "broslikeus", "TotallyStraight" }),
+        new("femboy",     "Femboy",      new[] { "FemBoys", "FemboyHentai" }),
+        new("trans",      "Trans",       new[] { "GoneWildTrans", "Tgirls", "transporn", "TransGoneWild" }),
+        new("chastity",   "Chastity",    new[] { "SissyChastity", "chastity", "ChastityCouples" }),
+        new("femdom",     "Femdom",      new[] { "femdomgonewild", "Femdom", "femdom_gifs", "FemdomHumiliation" }),
+        new("feet",       "Feet",        new[] { "FootFetish", "Feet_NSFW", "soles", "feet" }),
+        new("bondage",    "Bondage & Fetish", new[] { "BDSMGW", "bdsm", "Bondage", "ShinyPorn", "collared", "petplay", "petgirls" }),
+        new("milf",       "MILF",        new[] { "milf", "amateur_milfs", "maturemilf", "MILFs" }),
+        new("curvy",      "Curvy",       new[] { "curvy", "ThickThighs", "BBW", "pawg" }),
+        new("lingerie",   "Lingerie",    new[] { "thighhighs", "lingerie", "pantyhose", "stockings" }),
+        new("bigtits",    "Big Tits",    new[] { "BigBoobsGW", "hugeboobs", "bigtiddygothgf", "Boobies" }),
+        new("lesbian",    "Lesbian",     new[] { "lesbians", "girlskissing", "dykesgonewild" }),
     };
 
     /// <summary>Consumer id of the For You feed — the tenant that predates multi-tenancy and

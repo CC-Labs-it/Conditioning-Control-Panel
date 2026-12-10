@@ -21,6 +21,7 @@ import { bindAudioControls } from './audio-controls.js';
 import { iconFor, stopIconMotion } from './icons.js';
 import { openFork } from './fork.js';
 import { pictureRow } from './picture-card.js';
+import { nicheRow, themeNames } from './niche-card.js';
 import { openAllowedLink, trimCredits } from './links.js';
 import { mountUsageRing } from './usage-ring.js';
 import { mountDepthBadge } from './depth-badge.js';
@@ -491,6 +492,10 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   }
   function drawPictureRow() {
     $('pics-now').textContent = pictureRow(engine.pictures);
+    /* The pictures choice beside the theme (ui/niche-card.js): only for a host that names its niches. */
+    const niches = nicheRow(engine.pictures, themeNames(engine.run));
+    $('niche-row').hidden = !niches;
+    $('niche-now').textContent = niches || '';
     $('new-run').hidden = !!wakeGate;   // the intro: no run to start over yet
     $('to-menu').hidden = !toMenu || !!wakeGate || !!doc.body?.classList?.contains('mm-on');   // over the menu itself: no row back to it
     options?.refresh();
@@ -509,6 +514,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
     el.wake.addEventListener('click', () => pause());
     el.resume.addEventListener('click', resume);
     $('pics-change').addEventListener('click', () => { if (!engine.suspended) hooks.changePictures?.(drawPictureRow); });
+    $('niche-change').addEventListener('click', () => { if (!engine.suspended) hooks.changeNiches?.(drawPictureRow); });
     audioControls = bindAudioControls(doc, audio, extras, () => engine.save());
     options = mountOptions({ doc, win, caps: init?.caps || {}, hosted: !!engine.host?.isHosted, send: (t, f) => engine.host?.send?.(t, f),
       on: (t, fn) => engine.host?.on?.(t, fn), pictures: engine.pictures, expo: expoAllowed(), identity: init?.identity || null, onChange: () => { if (!el.pause.hidden) drawPictureRow(); } });

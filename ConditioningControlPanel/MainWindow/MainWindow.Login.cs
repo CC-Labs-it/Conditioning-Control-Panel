@@ -328,6 +328,9 @@ namespace ConditioningControlPanel
         /// account-switch clear.</param>
         private void ClearAccountData(bool wipeQuestProgress = false)
         {
+            // The VR home bridge serves this account's pictures, words and stats: it closes first.
+            App.Vr?.SignedOut();
+
             // Tear down SubscribeStar too. It's a third login provider (alongside
             // Patreon/Discord) but the rest of the logout plumbing predates it, so
             // every full-logout path used to clear only Patreon+Discord. Its cached

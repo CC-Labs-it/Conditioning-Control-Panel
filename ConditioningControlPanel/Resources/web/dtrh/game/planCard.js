@@ -82,8 +82,17 @@ export function postFunnel(event, a = '', b = '', env = globalThis, plan = '') {
   return 'none';
 }
 
+/** The row's words, one source for the DOM row below and the headset card (game/xrEnds.js, which shows the
+ *  link's label but opens nothing: a headset has no checkout, so it says where to go instead). */
+export function planRowView({ row, plans } = {}) {
+  const plan = planOf(plans, row && row.key);
+  return { key: plan.key, name: plan.name, url: plan.url, price: plan.price,
+    line: (row && row.line) || DAILY_GIFT_LINE, label: 'Get ' + plan.name };
+}
+
 /** The row's element: one line, one link, the price when there is one. */
 export function buildPlanRow({ doc = globalThis.document, row, plans, env = globalThis } = {}) {
+  const view = planRowView({ row, plans });
   const plan = planOf(plans, row && row.key);
   const box = doc.createElement('div');
   box.className = 'cf-recap-plan';
@@ -91,12 +100,12 @@ export function buildPlanRow({ doc = globalThis.document, row, plans, env = glob
   box.setAttribute('aria-label', plan.name);
   const p = doc.createElement('p');
   p.className = 'cf-recap-plan-line';
-  p.textContent = (row && row.line) || DAILY_GIFT_LINE;
+  p.textContent = view.line;
   box.append(p);
   const a = doc.createElement('a');
   a.className = 'sf-btn sf-btn-ghost cf-recap-plan-btn';
   a.href = plan.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
-  a.textContent = 'Get ' + plan.name;
+  a.textContent = view.label;
   // Hosted (the desktop app): the host opens the checkout. Letting the link open itself there
   // raised a bare WebView2 popup, signed out and outside the host's throttle (review 2026-10-13).
   a.addEventListener('click', (e) => { if (postFunnel('cta_clicked', PLAN_FEATURE, 'patreon', env, plan.key) === 'host' && e && e.preventDefault) e.preventDefault(); });

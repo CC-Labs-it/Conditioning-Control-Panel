@@ -710,6 +710,8 @@ namespace ConditioningControlPanel
         public static CompanionPhraseService CompanionPhrases { get; private set; } = null!;
         public static CatalogueService Catalogue { get; private set; } = null!;
         public static CatalogueLookupService CatalogueLookup { get; private set; } = null!;
+        /// <summary>The VR remote: sends what to open to the player's headset (Services/Vr). Null until startup builds it.</summary>
+        public static Services.Vr.VrService? Vr { get; private set; }
         public static LockdownService Lockdown { get; private set; } = null!;
         /// <summary>The haunted-UI layer that rides a running lockdown (Services/Possession/POSSESSION.md).</summary>
         public static Services.Possession.PossessionDirector? Possession { get; private set; }
@@ -2844,6 +2846,22 @@ namespace ConditioningControlPanel
                 catch (Exception ex) { Logger?.Warning(ex, "Rain pack sweep failed (non-fatal)"); }
             });
             Lockdown = new LockdownService();
+            // The VR remote (2026-12-10): a running headset session ends when Lockdown starts.
+            try
+            {
+                Vr = Services.Vr.VrService.CreateDefault();
+                Vr.Attach(Lockdown);
+                // The home bridge (BRIEF-VRFIRST): it runs while the app is open, signed in with Prime and a headset
+                // is paired, and reads videos through the in-app browser (VrService.Bridge.cs).
+                Vr.Bridge = Services.Vr.VrBridgeHost.CreateDefault(new Services.Vr.VrBridgeSources((id, ct) =>
+                    MainWindowRef is { } mw ? mw.ResolveVrVideoAsync(id, ct)
+                                            : System.Threading.Tasks.Task.FromResult<CCP.Core.Vr.VrVideoInfo?>(null)));
+                Vr.Bridge.Stopped += () => MainWindowRef?.OnVrBridgeStopped();
+                if (Patreon != null) Patreon.TierChanged += (_, _) => _ = Vr?.EvaluateBridgeAsync();
+                Vr.StartBridgeLife();
+                _ = Vr.Index.RefreshAsync();
+            }
+            catch (Exception ex) { Logger?.Warning(ex, "VR remote failed to start (non-fatal)"); }
             // Possession: the haunt that rides the lockdown timer. It only arms when a lockdown starts
             // and LockdownPossessionEnabled is on, so constructing it here costs nothing.
             Possession = new Services.Possession.PossessionDirector(Lockdown, Services.Possession.Effects.PossessionEffectCatalog.CreateAll());
@@ -5920,6 +5938,9 @@ Application State:
             try { Services.Fyp.Online.ScrolllerAwayWatcher.Stop(); } catch (Exception ex) { Diag.Swallowed(ex); }
             try { Services.Fyp.Online.ScrolllerAllowance.Flush(); } catch (Exception ex) { Diag.Swallowed(ex); }
             try { Services.Fyp.Online.ScrolllerDiskCache.Flush(); } catch (Exception ex) { Diag.Swallowed(ex); }
+
+            // The VR home bridge stops listening (bounded wait, before the WebView2 teardown below).
+            try { Vr?.Shutdown(); } catch (Exception ex) { Diag.Swallowed(ex); }
 
             try { SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch (Exception ex) { Diag.Swallowed(ex); }
 

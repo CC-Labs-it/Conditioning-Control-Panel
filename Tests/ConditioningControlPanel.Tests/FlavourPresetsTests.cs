@@ -94,4 +94,12 @@ public class FlavourPresetsTests
         Assert.Contains("sissy", sel.NicheIds);
         Assert.DoesNotContain("hypno", sel.NicheIds);
     }
+
+    [Fact]
+    public void Shiny_keeps_its_subs_custom_instead_of_taking_the_wide_bondage_pack()
+    {
+        var sel = FlavourPresets.Resolve(FlavourPresets.ById("shiny")!, FypOnlineCoordinator.Catalog);
+        Assert.DoesNotContain("bondage", sel.NicheIds);
+        Assert.Contains("ShinyPorn", sel.CustomSubs);
+    }
 }

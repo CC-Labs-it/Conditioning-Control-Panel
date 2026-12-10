@@ -8,10 +8,49 @@
 
 import { createMomentFeel } from './momentFeel.js';
 import { planRowFor, buildPlanRow, postFunnel, PLAN_FEATURE, PLAN_ROW_DELAY_MS } from './planCard.js';
+import { isHosted } from '../bridge.js';
 
 const ART = 'https://ccp.art/';
 
+// ---- the headset seam (VR wave 4), for the post-draft "Ready? :3 -> GO!" beat only ----
+// The headset HUD hears 3 2 1 GO through 'dtrh:feel' count events, but the
+// Ready beat sends none (and must not: a count event would ring the GO chord a
+// second time in the desktop app). So ov.observe(fn) hears (type, data) for it
+// alone: 'open' { surface: 'ready', text: 'Ready? :3' }, 'change' { text: 'GO!',
+// go: true }, then 'close'; ov.snapshot() lists it while it is up. It records
+// and forwards only; inside the desktop app (isHosted) the headset module is
+// never loaded.
+let liveOverlays = null;
+const overlayListeners = new Set();
+/** Hear the live run overlays now (if they exist) and whenever they are built or disposed (null). */
+export function onOverlays(fn) {
+  overlayListeners.add(fn);
+  if (liveOverlays) { try { fn(liveOverlays); } catch (e) { /* ignore */ } }
+  return () => overlayListeners.delete(fn);
+}
+function announceOverlays(o) {
+  liveOverlays = o;
+  for (const fn of overlayListeners) { try { fn(o); } catch (e) { /* a listener must never break the overlays */ } }
+}
+let headsetVoiceLoad = null;
+function loadHeadsetVoice() {
+  if (isHosted || headsetVoiceLoad) return;
+  headsetVoiceLoad = import('./xrVoice.js').then((m) => m.autoInstall()).catch(() => null);
+}
+
 export function createOverlays(hud) {
+  const watchers = new Set();
+  let ready = null;   // the headset seam's copy of the Ready beat while it is up
+  const tell = (type, data) => {
+    if (!watchers.size) return;
+    for (const fn of watchers) { try { fn(type, data); } catch (e) { /* a watcher must never break the overlays */ } }
+  };
+  const readyShows = (text, go) => {
+    const type = ready ? 'change' : 'open';
+    ready = { surface: 'ready', text, go };
+    tell(type, { ...ready });
+  };
+  const readyEnds = () => { if (ready) { ready = null; tell('close', { surface: 'ready' }); } };
   // Feel wave 2: the countdown breath, recap stagger + count-up, edge bloom (game/momentFeel.js).
   const mf = createMomentFeel(hud);
   /** One countdown beat: the eased breath, or the stock CSS beat when the page cannot animate. */
@@ -30,7 +69,7 @@ export function createOverlays(hud) {
   cdNum.className = 'cf-countdown-num';
   cd.appendChild(cdNum);
   let cdTimers = [];
-  const clearCd = () => { for (const t of cdTimers) clearTimeout(t); cdTimers = []; };
+  const clearCd = () => { for (const t of cdTimers) clearTimeout(t); cdTimers = []; readyEnds(); };
 
   /** 3 · 2 · 1 · GO! (or a short lone GO! on restart). onTick fires per beat
    * (the host plays countdown_tick), onGo when the run should begin. */
@@ -75,13 +114,15 @@ export function createOverlays(hud) {
     cdNum.classList.remove('is-go');
     cdNum.textContent = 'Ready? :3';
     beatNum(false);
+    readyShows('Ready? :3', false);
     if (onTick) onTick('ready');
     cdTimers.push(window.setTimeout(() => {
       cdNum.textContent = 'GO!';
       cdNum.classList.add('is-go');
       beatNum(true, 450);
+      readyShows('GO!', true);
       if (onTick) onTick('GO!');
-      cdTimers.push(window.setTimeout(() => { cd.hidden = true; if (onResume) onResume(); }, 450));
+      cdTimers.push(window.setTimeout(() => { cd.hidden = true; readyEnds(); if (onResume) onResume(); }, 450));
     }, 900));
   }
 
@@ -96,6 +137,56 @@ export function createOverlays(hud) {
   let washTimers = [];
   const clearWashTimers = () => { for (const t of washTimers) clearTimeout(t); washTimers = []; };
 
+  // ---- the headset seam for the run's ends (VR wave 5) ----
+  // game/xrEnds.js draws the Surfacing wash, the recap card (payout and plan row
+  // included), the edge bloom and the draft chrome in the world. It reads them
+  // through ends.observe(fn), which hears (type, data) for 'wash' (phase in /
+  // peak / out / done / cancel), 'draft' and 'draft-end' (the DOM fallback
+  // table), 'recap', 'payout' and 'plan', each carrying the very text the DOM
+  // element was given; ends.snapshot() catches a late watcher up. A press in the
+  // headset clicks the DOM control itself, so the same listener runs. The seam
+  // records and forwards only: it changes no DOM and no timing, and with nobody
+  // watching each call costs one size check. onRunEnds (end of this file) hands
+  // watchers the live seam; inside the desktop app the headset module is never loaded.
+  const endsWatchers = new Set();
+  const endsSeen = { wash: null, draft: null, recap: null, payout: null, plan: null };
+  const tellEnds = (type, data) => {
+    if (!endsWatchers.size) return;
+    for (const fn of endsWatchers) { try { fn(type, data); } catch (e) { /* a watcher must never break the overlays */ } }
+  };
+  const endsWash = (d) => {
+    endsSeen.wash = (d.phase === 'done' || d.phase === 'cancel') ? null : { ...(endsSeen.wash || {}), ...d, at: endsNow() };
+    tellEnds('wash', d);
+  };
+  const ends = {
+    observe(fn) {
+      if (typeof fn !== 'function') return () => {};
+      endsWatchers.add(fn);
+      return () => endsWatchers.delete(fn);
+    },
+    /** What a watcher attaching mid-way needs; the recap and table only while their DOM is up. */
+    snapshot() {
+      const now = endsNow();
+      const w = endsSeen.wash;
+      const recapUp = ends.recapUp();
+      return {
+        wash: w ? { ...w, sinceMs: Math.max(0, now - w.at) } : null,
+        draft: ends.draftUp() ? endsSeen.draft : null,
+        recap: recapUp ? endsSeen.recap : null,
+        payout: recapUp ? endsSeen.payout : null,
+        plan: recapUp ? endsSeen.plan : null,
+      };
+    },
+    recapUp: () => !rc.hidden && rc.isConnected !== false,
+    draftUp: () => !dr.hidden && dr.isConnected !== false,
+    /** False once these overlays were disposed (their elements left the page). */
+    alive: () => wash.isConnected !== false,
+    /** The in-tube draft's chrome roots (engine/boonPick.js and chaosRun's draft rooms put a .cf-boonpick in this hud). */
+    draftChromes: () => (hud && hud.getElementsByClassName ? hud.getElementsByClassName('cf-boonpick') : []),
+    /** The edge bloom (game/momentFeel.js observe). */
+    observeMoments: (fn) => mf.observe(fn),
+  };
+
   function showSurfaceWash(onPeak, { inMs = 3400, holdMs = 300, outMs = 1600 } = {}) {
     clearWashTimers();
     wash.hidden = false;
@@ -104,12 +195,15 @@ export function createOverlays(hud) {
     void wash.offsetWidth;
     wash.style.transition = `opacity ${inMs}ms ease-in`;
     wash.style.opacity = '1';
+    endsWash({ phase: 'in', inMs, holdMs, outMs });
     washTimers.push(window.setTimeout(() => {
+      endsWash({ phase: 'peak' });
       if (onPeak) onPeak();
       washTimers.push(window.setTimeout(() => {
         wash.style.transition = `opacity ${outMs}ms ease-out`;
         wash.style.opacity = '0';
-        washTimers.push(window.setTimeout(() => { wash.hidden = true; }, outMs + 80));
+        endsWash({ phase: 'out', outMs });
+        washTimers.push(window.setTimeout(() => { wash.hidden = true; endsWash({ phase: 'done' }); }, outMs + 80));
       }, holdMs));
     }, inMs));
   }
@@ -121,6 +215,7 @@ export function createOverlays(hud) {
     wash.style.transition = 'none';
     wash.style.opacity = '0';
     wash.hidden = true;
+    if (endsSeen.wash) endsWash({ phase: 'cancel' });
   }
 
   // ---- boon draft table ----
@@ -160,11 +255,31 @@ export function createOverlays(hud) {
     const finish = (fn, arg) => {
       clearDraftTimers();
       dr.hidden = true;
+      if (endsSeen.draft) { endsSeen.draft = null; tellEnds('draft-end', {}); }
       if (fn) fn(arg);
+    };
+
+    // the headset seam: the table as the DOM shows it, each control pressed by clicking it
+    let seamCards = [], rr = null, skip = null, auto = null;
+    const tellDraft = () => {
+      if (dr.hidden) return;
+      endsSeen.draft = {
+        title: h.textContent,
+        options: seamCards.map(({ el, b, parts }) => ({
+          id: b.id, curse: !!b.curse, duo: !!(b.requiresAny || b.requiresAll), rarity: (b.rarity || 'Common').toLowerCase(),
+          art: `${ART}boons/${b.id}.png`, name: parts.name.textContent, desc: parts.desc.textContent,
+          flavor: parts.flavor.textContent, tag: parts.tag.textContent, press: () => el.click(),
+        })),
+        reroll: rr && rr.isConnected ? { label: rr.textContent, enabled: !rr.disabled, press: () => rr.click() } : null,
+        resist: skip ? { label: skip.textContent, enabled: true, press: () => skip.click() } : null,
+        auto: auto ? auto.textContent : '',
+      };
+      tellEnds('draft', endsSeen.draft);
     };
 
     const renderOptions = (opts) => {
       row.innerHTML = '';
+      seamCards = [];
       for (const b of opts) {
         const c = document.createElement('button');
         c.type = 'button';
@@ -191,6 +306,7 @@ export function createOverlays(hud) {
         c.append(img, name, desc, flavor, tag);
         c.addEventListener('click', () => finish(onPick, b));
         row.appendChild(c);
+        seamCards.push({ el: c, b, parts: { name, desc, flavor, tag } });
       }
     };
     let currentOptions = options;
@@ -201,7 +317,7 @@ export function createOverlays(hud) {
     card.appendChild(btns);
 
     if (rerollsLeft > 0 && onReroll) {
-      const rr = document.createElement('button');
+      rr = document.createElement('button');
       rr.type = 'button';
       rr.className = 'sf-btn';
       rr.textContent = `🎲 reroll (${rerollsLeft})`;
@@ -213,11 +329,12 @@ export function createOverlays(hud) {
         rr.textContent = `🎲 reroll (${res.rerollsLeft})`;
         if (res.rerollsLeft <= 0) rr.remove();
       });
+      rr.addEventListener('click', tellDraft);   // the headset seam hears the table after the reroll above ran
       btns.appendChild(rr);
     }
 
     if (allowSkip) {
-      const skip = document.createElement('button');
+      skip = document.createElement('button');
       skip.type = 'button';
       skip.className = 'sf-btn';
       skip.textContent = '♥ resist (+1 resistance)';
@@ -226,7 +343,7 @@ export function createOverlays(hud) {
     }
 
     if (autoResumeSec > 0) {
-      const auto = document.createElement('div');
+      auto = document.createElement('div');
       auto.className = 'cf-draft-auto';
       card.appendChild(auto);
       draftCountdown = autoResumeSec;
@@ -243,8 +360,10 @@ export function createOverlays(hud) {
           return;
         }
         auto.textContent = `she chooses for you in ${draftCountdown}s`;
+        tellDraft();
       }, 1000);
     }
+    tellDraft();
   }
 
   // ---- recap ----
@@ -257,13 +376,16 @@ export function createOverlays(hud) {
   rc.appendChild(card);
 
   const DIFF_NAMES = { Easy: 'Gentle', Medium: 'Teasing', Hard: 'Relentless', Extreme: 'Inescapable' };
+  let recapRows = [];   // the headset seam's copy of the card's rows, in order
   const line = (cls, text) => {
     const p = document.createElement('p');
     p.className = cls;
     p.textContent = text;
     card.appendChild(p);
+    recapRows.push({ kind: 'line', cls, text: p.textContent });
     return p;
   };
+  announceEnds(ends);   // here, once the table and the recap exist, so a watcher may read the snapshot at once
 
   let payoutSlot = null;
   let lastScore = 0;
@@ -273,6 +395,7 @@ export function createOverlays(hud) {
   function showRecap(stats, { onAgain, onSurface }) {
     lastScore = stats.score;
     card.innerHTML = '';
+    recapRows = [];
     const h = document.createElement('h2');
     h.textContent = 'you surface…';
     card.appendChild(h);
@@ -326,6 +449,11 @@ export function createOverlays(hud) {
         mirror.appendChild(route);
       }
       card.appendChild(mirror);
+      recapRows.push({
+        kind: 'mirror', head: mh.textContent,
+        chips: (stats.picks || []).map((p) => ({ text: `${p.glyph} ${p.name}`, curse: !!p.curse, toy: !!p.toy })),
+        lines: Array.from(mirror.children).filter((el) => el.tagName === 'P' && el !== mh).map((el) => el.textContent),
+      });
     }
     payoutSlot = document.createElement('div');
     payoutSlot.className = 'cf-recap-payout';
@@ -348,6 +476,14 @@ export function createOverlays(hud) {
     card.appendChild(row);
     rc.hidden = false;
     mf.staggerRows(card);
+    endsSeen.recap = {
+      title: h.textContent, rows: recapRows, tallying: payoutSlot.textContent,
+      again: { label: again.textContent, press: () => again.click() },
+      surface: { label: leave.textContent, press: () => leave.click() },
+    };
+    endsSeen.payout = null;
+    endsSeen.plan = null;
+    tellEnds('recap', endsSeen.recap);
   }
 
   function showPayout(p, opts) {
@@ -361,25 +497,31 @@ export function createOverlays(hud) {
     const xpTotal = Math.round(skilled ? p.finalXp : p.baseXp);
     mf.countUp(l1, xpTotal, xpText, xpText(xpTotal));
     payoutSlot.appendChild(l1);
+    const seamRows = [{ cls: '', total: xpTotal, render: xpText, final: xpText(xpTotal), delay: 0 }];
     if (p.sparksEarned > 0) {
       const l2 = document.createElement('p');
       const sparkText = (v) => `+${v} ✦ emotes earned`;
       mf.countUp(l2, p.sparksEarned, sparkText, sparkText(p.sparksEarned), { delay: 180 });
       payoutSlot.appendChild(l2);
+      seamRows.push({ cls: '', total: p.sparksEarned, render: sparkText, final: sparkText(p.sparksEarned), delay: 180 });
     }
     if (p.rankUp) {
       const l3 = document.createElement('p');
       l3.className = 'cf-recap-rankup';
       l3.textContent = `RANK UP — ${p.rankUp}`;
       payoutSlot.appendChild(l3);
+      seamRows.push({ cls: l3.className, text: l3.textContent });
     }
     if (p.previousBest > 0 && lastScore > p.previousBest) {
       const l4 = document.createElement('p');
       l4.textContent = 'new personal best!';
       payoutSlot.appendChild(l4);
+      seamRows.push({ cls: '', text: l4.textContent });
     }
     mf.staggerRows(payoutSlot, 0);   // the card is already up: the payout rows start at once, one after another
     showPlanRow(p, opts);
+    endsSeen.payout = { rows: seamRows };
+    tellEnds('payout', endsSeen.payout);
   }
 
   /* THE PLAN ROW (brief C10, game/planCard.js): a Daily Gift run's summary gets one calm line and one link,
@@ -398,11 +540,13 @@ export function createOverlays(hud) {
         if (rc.hidden || !box.isConnected) return;
         box.classList.add('is-in');
         postFunnel('gate_shown', PLAN_FEATURE, row.key);
+        endsSeen.plan = endsPlanView({ row, plans: opts && opts.plans });
+        tellEnds('plan', endsSeen.plan);
       }, PLAN_ROW_DELAY_MS);
     } catch (e) { /* the summary stands without it */ }
   }
 
-  return {
+  const api = {
     showCountdown,
     showFinishCountdown,
     showReadyGo,
@@ -415,6 +559,49 @@ export function createOverlays(hud) {
     showPayout,
     hideRecap() { mf.finishCounts(); clearPlan(); rc.hidden = true; payoutSlot = null; },
     isRecapUp: () => !rc.hidden,
-    dispose() { clearPlan(); clearCd(); clearDraftTimers(); clearWashTimers(); cd.remove(); dr.remove(); rc.remove(); wash.remove(); mf.dispose(); },
+    dispose() {
+      clearPlan(); clearCd(); clearDraftTimers(); clearWashTimers(); cd.remove(); dr.remove(); rc.remove(); wash.remove(); mf.dispose();
+      watchers.clear();
+      if (liveOverlays === api) announceOverlays(null);
+    },
+    /** The headset seam: fn(type, data) for the Ready beat only. Returns the unsubscribe. */
+    observe(fn) {
+      if (typeof fn !== 'function') return () => {};
+      watchers.add(fn);
+      return () => watchers.delete(fn);
+    },
+    /** The Ready beat while it is up, for a watcher attaching mid-beat. */
+    snapshot() { return ready ? [{ ...ready }] : []; },
   };
+  announceOverlays(api);
+  loadHeadsetVoice();
+  return api;
+}
+
+// ---- the headset seam for the run's ends (VR wave 5): who hears it, and the lazy load ----
+// Kept at the end of the file, imports included (ES imports may sit anywhere at
+// the top level), so it stays clear of the countdown seam other lanes add above.
+// The headset module loads only on the web page with the browser stand-in host
+// (host=web), never inside the desktop app.
+import { isHosted as endsHosted, hostMode as endsHostMode } from '../bridge.js';
+import { planRowView as endsPlanView } from './planCard.js';
+
+const endsNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+let liveEnds = null;
+const endsListeners = new Set();
+/** Hear the live run-ends seam now (if one exists) and whenever a new one is built. */
+export function onRunEnds(fn) {
+  endsListeners.add(fn);
+  if (liveEnds) { try { fn(liveEnds); } catch (e) { /* ignore */ } }
+  return () => endsListeners.delete(fn);
+}
+function announceEnds(s) {
+  liveEnds = s;
+  for (const fn of endsListeners) { try { fn(s); } catch (e) { /* a listener must never break the overlays */ } }
+  loadHeadsetEnds();
+}
+let headsetEndsLoad = null;
+function loadHeadsetEnds() {
+  if (endsHosted || endsHostMode !== 'web' || headsetEndsLoad) return;
+  headsetEndsLoad = import('./xrEnds.js').then((m) => m.autoInstall()).catch(() => null);
 }
