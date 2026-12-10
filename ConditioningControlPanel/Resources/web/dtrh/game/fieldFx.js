@@ -305,8 +305,22 @@ export function createFieldFx(hud) {
     if (blur) { ctx.shadowBlur = 0; ctx.shadowColor = 'transparent'; }
   }
 
+  // headset seam (VR wave 2): while a headset presents, this flat canvas is unseen;
+  // the buffers keep stepping (the world presenter reads them through peek()) but
+  // nothing is painted here. Never switched off inside the desktop app.
+  let domPaint = true;
+
   function draw(dt) {
     step(dt);
+    if (!domPaint) {
+      // the light pools still glide toward their targets (the same ease the paint loop below runs)
+      for (const b of beams) {
+        if (b.tx == null) continue;
+        const e = Math.min(1, dt * 9);
+        b.x += (b.tx - b.x) * e; b.y += (b.ty - b.y) * e; b.r += (b.tr - b.r) * e;
+      }
+      return;
+    }
     const any = anyActive();
     if (!any && !canvas._dirty) return;
 
@@ -481,6 +495,21 @@ export function createFieldFx(hud) {
   return {
     addBolt, addResidue, addSparkle, setTethers, setInk, setVibe, vibePoint, inResidue, draw,
     setRegionPalette, setAmbient,
+    /** Headset seam: the live buffers, by reference, for the world presenter to read (never to write). */
+    peek(out = {}) {
+      out.bolts = bolts; out.residues = residues; out.trail = trail; out.sparkles = sparkles;
+      out.tethers = tethers; out.ink = inkPts; out.beams = beams; out.ambient = ambient; out.pal = PAL; out.clock = inkClock;
+      return out;
+    },
+    /** Headset seam: false while a headset presents (the canvas is cleared once and left blank). */
+    setDomPaint(on) {
+      domPaint = !!on;
+      if (!domPaint) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        canvas._dirty = false;
+      }
+    },
     /** Biome light pools / current rings (null/[] clears them). Fed at the
      * 0.25s RunTick with TARGET positions; the draw loop eases the visible
      * pools toward them every frame so the sweep glides instead of stepping.
