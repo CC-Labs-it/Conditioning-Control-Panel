@@ -1810,7 +1810,7 @@ public sealed partial class FriendsDrawerTests
         await svc.RefreshAsync();
         d.Render();
         var menu = Tagged<Button>(d, "friends-request-more")!.ContextMenu!;
-        Assert.Equal(global::Avalonia.Controls.PlacementMode.Bottom, menu.Placement);
+        Assert.Equal(global::Avalonia.Controls.PlacementMode.BottomEdgeAlignedLeft, menu.Placement);   // WPF Bottom: left edges level (lane zdesk2)
         var items = menu.ItemsSource!.Cast<MenuItem>().ToList();
         Assert.Equal(new[] { "friends-menu-item:block", "friends-menu-item:report" }, items.Select(i => (string)i.Tag!));
         var reasons = items[1].ItemsSource!.Cast<MenuItem>().ToList();

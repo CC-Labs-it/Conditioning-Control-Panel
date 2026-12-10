@@ -409,6 +409,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             RbItemsSortTime.IsCheckedChanged += ItemsListSort_Changed;
             RbItemsSortKind.IsCheckedChanged += ItemsListSort_Changed;
             ItemsListBox.SelectionChanged += ItemsListBox_SelectionChanged;
+            global::ConditioningControlPanel.Avalonia.Controls.WpfItemWheel.ThreeRows(ItemsListBox);   // WPF ListBox item scrolling: three rows a notch
             ItemsListBox.DoubleTapped += ItemsListBox_DoubleTapped;
             // The per-row delete button lives inside a compiled-binding DataTemplate, whose Click
             // handler would resolve against the row's TimelineListEntry, not this window. Catch it

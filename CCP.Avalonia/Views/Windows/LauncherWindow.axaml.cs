@@ -20,6 +20,8 @@ using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.Launcher;
 using ConditioningControlPanel.Services.Prizes;
 using Serilog;
+using WpfPlacement = ConditioningControlPanel.Avalonia.Controls.WpfPlacement;
+using WpfPlacementMode = ConditioningControlPanel.Avalonia.Controls.WpfPlacementMode;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
@@ -694,7 +696,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try
             {
                 var mods = App.Mods;
-                var menu = new ContextMenu { Placement = PlacementMode.Bottom, MaxHeight = 420 };
+                var menu = WpfPlacement.Apply(new ContextMenu { MaxHeight = 420 }, WpfPlacementMode.Bottom);   // WPF Bottom: left edges level
                 if (mods != null)
                 {
                     var rows = mods.InstalledMods.Values.Select(m => new LauncherModRow(m.Id, m.Name, m.IsBuiltIn));

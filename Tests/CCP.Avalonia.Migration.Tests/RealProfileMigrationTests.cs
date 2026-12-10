@@ -538,7 +538,8 @@ public sealed class RealProfileMigrationTests
                 else if (AwarenessPrivacySeededAtLaunch(key, value, now, original))
                     expect("awareness-privacy-seeded-at-launch");
                 // Expected: an unlaunched profile gets the one-shot Flash decoupling and the legacy companion
-                // start (OG Bambi Sprite), as WPF App.xaml.cs:2612-2624 and 2787 do at launch.
+                // start (OG Bambi Sprite), as WPF App.xaml.cs:2612-2624 and 2787 do at launch, and (owner 2026-12-10) the
+                // one-time 3D default moves a generation never picked on the pill to "v2" (Avalonia only).
                 else if (LaunchMigrationsRan(key, value, now, original))
                     expect("launch-migrations-ran");
                 // Expected: the one-time rescue of an old install folder's media marks the profile done at
@@ -568,9 +569,15 @@ public sealed class RealProfileMigrationTests
             "FlashGazeDisabledByDecoupling" => unmigrated && !wasClickable && now.Type == JTokenType.Boolean && (bool)now,
             "CompanionProgressData" => noProgress && now is JObject map && map.Count == 1 && map[og] != null,
             "ActiveCompanionId" => noProgress && now.Type == JTokenType.Integer && (int)now == (int)CompanionId.OGBambiSprite,
+            // Owner 2026-12-10, "3D by default": a generation never picked on the pill moves to 3D once
+            // (AvatarGenerationRule.ApplyThreeDDefault); a picked one, or a profile that already had the step, stays.
+            "AvatarGeneration" => !IsTrue(before["AvatarGenerationChosen"]) && !IsTrue(before["AvatarGeneration3dDefaultApplied"])
+                && now.Type == JTokenType.String && (string?)now == "v2",
             _ => false,
         };
     }
+
+    private static bool IsTrue(JToken? t) => t is { Type: JTokenType.Boolean } && (bool)t;
 
     private static bool AssetRescueMarkedAtLaunch(string key, JToken original, JToken now, JObject before)
     {

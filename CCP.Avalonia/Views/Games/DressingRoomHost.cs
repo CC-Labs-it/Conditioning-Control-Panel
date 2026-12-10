@@ -1,0 +1,147 @@
+using System;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Views.Controls;
+using ConditioningControlPanel.Services.Companion;
+using ConditioningControlPanel.Services.Safety;
+using Newtonsoft.Json.Linq;
+using Serilog;
+
+namespace ConditioningControlPanel.Avalonia.Views.Games
+{
+    /// <summary>A window with its own dressing-room sheet under its wallet bar (the panel).</summary>
+    internal interface IDressingRoomDoor
+    {
+        /// <summary>The window's dressing-room sheet, in its tree under the wallet bar. Null = none.</summary>
+        CounterSheetView? DressingSheet { get; }
+    }
+
+    /// <summary>
+    /// THE DRESSING ROOM, step one (owner 2026-12-08, ccp-avatar editor/PLAN.md "Build order" 1): the 3D companion's
+    /// live try-on page in the panel's own counter sheet, opened from the hanger on the tube. It is the Prize
+    /// Counter's sheet host (<see cref="CounterSheetView"/>: the same frame, slide, scrim, page bridge and reset), a
+    /// second sheet on the panel with no wallet hole in its scrim, carrying <see cref="DressingRoom.PagePath"/>.
+    /// Nothing is bought or owned and the tube is never touched. What she wears IS saved (owner 2026-12-10): every
+    /// <c>init</c> carries the saved look record (<see cref="Avatar3dLookRecord"/>, <c>AppSettings.Avatar3dLook</c>), and
+    /// the page posts <c>{type:"look", look}</c> after each change and on its <c>reset</c>, which this stores.
+    /// One sheet at a time: opening it closes the counter sheet, and any counter launch closes it
+    /// (GameWindow.LaunchPrizeCounter). It closes on the page's <c>close</c>, the scrim, a second hanger press, the door
+    /// gone (switch off, pill on Classic, files missing), its window hiding or closing, and panic (PanicSurfaces
+    /// "dressing-room"). Escape is never kept for it: with the panic key on Escape the press is
+    /// a full panic, which closes it with everything else.
+    /// </summary>
+    internal static class DressingRoomHost
+    {
+        internal const string CloseBack = "back", ClosePanic = "panic", CloseDoorGone = "door-gone", CloseCounter = "counter";
+
+        /// <summary>The panel (settable for tests).</summary>
+        internal static Func<Window?> PanelDoor { get; set; } = () => Windows.MainShellWindow.Current;
+
+        /// <summary>The page's address (a seam: tests and the render shot never start the asset server).</summary>
+        internal static Func<Uri> PageUrl { get; set; } = () => new Uri(GameWindow.Server().Url(DressingRoom.PagePath));
+
+        /// <summary>Gentle visuals as the page is told it on each open (a seam for tests).</summary>
+        internal static Func<bool> Gentle { get; set; } = () => GentleVisuals.On;
+
+        /// <summary>The saved look record's text (a seam for tests; the app keeps it in the settings).</summary>
+        internal static Func<string?> SavedLook { get; set; } = () => CoreSettings.Current.Avatar3dLook;
+
+        /// <summary>Store a look record's text (a seam for tests; the app writes the settings and saves them).</summary>
+        internal static Action<string> SaveLook { get; set; } = json =>
+        {
+            CoreSettings.Current.Avatar3dLook = json;
+            CoreSettings.Save();
+        };
+
+        private static CounterSheetView? _view;
+        private static int _session;
+        private static bool _closing;
+
+        /// <summary>True while the dressing room is down (or on its way).</summary>
+        internal static bool IsOpen => _session != 0;
+
+        /// <summary>The open sheet's view (tests).</summary>
+        internal static CounterSheetView? OpenView => _session == 0 ? null : _view;
+
+        /// <summary>The hanger: open the room, or close it when it is already down. False = it could not open (no
+        /// panel, no room under the bar).</summary>
+        internal static bool Toggle()
+        {
+            if (IsOpen) { CloseFor(CloseBack); return true; }
+            return Open();
+        }
+
+        /// <summary>Slide the room down in the panel. The panel is brought up first when it is hidden or minimised.</summary>
+        internal static bool Open()
+        {
+            if (IsOpen) return true;
+            if (PanelDoor() is not { } panel || panel is not IDressingRoomDoor door) return false;
+            if (!panel.IsVisible || panel.WindowState == WindowState.Minimized)
+            {
+                try { (panel as Windows.MainShellWindow)?.ShowFromTray(); }
+                catch (Exception ex) { Log.Debug("DressingRoom: panel up: {E}", ex.Message); }
+            }
+            if (door.DressingSheet is not { } view) return false;
+            if (PrizeSheetHost.IsOpen) PrizeSheetHost.CloseFor(ConditioningControlPanel.Services.PrizeCounter.PrizeCounterRules.CloseBack);
+            int session = 0;
+            session = view.Open(why => WantsClose(session, why));
+            if (session == 0) { Log.Information("DressingRoom: no room under the panel's bar"); return false; }
+            (_view, _session) = (view, session);
+            view.KeptPageMessage = m => { if ((string?)m["type"] == "look") StoreLook(m["look"]); };
+            view.Load(session, PageUrl(), () => view.Post(session, new { type = "init", gentle = Gentle(), look = Avatar3dLookRecord.Read(SavedLook()) }), m => OnPage(session, m));
+            try { if (!panel.IsActive) panel.Activate(); } catch (Exception ex) { Log.Debug("DressingRoom: panel forward: {E}", ex.Message); }
+            Log.Information("DressingRoom: sheet down");
+            return true;
+        }
+
+        /// <summary>The page's frames once it is live: <c>close</c> and <c>look</c> (logs are the bridge's). A look also
+        /// counts after its open has closed (<see cref="CounterSheetView.KeptPageMessage"/>): the page sends its last one
+        /// when it hears <c>reset</c>.</summary>
+        private static void OnPage(int session, JObject m)
+        {
+            if ((string?)m["type"] == "look") { StoreLook(m["look"]); return; }
+            if (session != _session) return;
+            if ((string?)m["type"] == "close") Dispatcher.UIThread.Post(() => { if (session == _session) CloseFor(CloseBack); });
+            else Log.Debug("DressingRoom: page message '{Type}'", (string?)m["type"]);
+        }
+
+        /// <summary>Keep the page's look record when it is one and differs from the saved one.</summary>
+        internal static void StoreLook(JToken? look)
+        {
+            var json = Avatar3dLookRecord.ToStored(look);
+            if (json == null) { Log.Debug("DressingRoom: the page's look is not a record"); return; }
+            if (json == (Avatar3dLookRecord.Read(SavedLook())?.ToString(Newtonsoft.Json.Formatting.None))) return;
+            try { SaveLook(json); Log.Debug("DressingRoom: look saved ({Chars} chars)", json.Length); }
+            catch (Exception ex) { Log.Warning("DressingRoom: saving her look failed: {E}", ex.Message); }
+        }
+
+        /// <summary>The sheet asks to go (scrim, its door hid or closed, no room, a dead page): queued, never inside the
+        /// view's own handler.</summary>
+        private static void WantsClose(int session, string why)
+        {
+            if (session == 0 || session != _session) return;
+            Log.Information("DressingRoom: sheet closing ({Why})", why);
+            Dispatcher.UIThread.Post(() => { if (session == _session) CloseFor(why == "scrim" ? CloseBack : why); });
+        }
+
+        /// <summary>Close the room: it slides up on a calm close (the page's Close, the scrim, the hanger) and cuts on
+        /// anything else. The page is kept for the next open and told to put her back.</summary>
+        internal static void CloseFor(string reason)
+        {
+            if (_closing || _session == 0) return;
+            _closing = true;
+            try
+            {
+                var (view, session) = (_view, _session);
+                (_view, _session) = (null, 0);
+                try { view?.Close(session, animate: reason == CloseBack); }
+                catch (Exception ex) { Log.Debug("DressingRoom: sheet close: {E}", ex.Message); }
+                Log.Information("DressingRoom: closed ({Reason})", reason);
+            }
+            finally { _closing = false; }
+        }
+
+        /// <summary>PanicSurfaces "dressing-room".</summary>
+        internal static void CloseForPanic() => CloseFor(ClosePanic);
+    }
+}

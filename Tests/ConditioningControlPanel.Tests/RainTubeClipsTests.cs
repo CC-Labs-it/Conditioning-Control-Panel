@@ -48,7 +48,8 @@ public class RainTubeClipsTests
     {
         foreach (var mod in RainMods)
         {
-            Assert.Equal("rain_emotes", AvatarTubeWindow.EmoteGenerationFolder(mod, "v2"));
+            // Owner 2026-12-08: the V2 row now names the new avatar's folder; Rain's clips stay embedded here.
+            Assert.Equal("avatar3d_emotes", AvatarTubeWindow.EmoteGenerationFolder(mod, "v2"));
             // Not a set: no arrows, no level picker, no set-2 preview.
             Assert.Null(AvatarTubeWindow.EmoteIdleClipUri(mod, 2, installedPath: null));
             Assert.NotNull(AvatarTubeWindow.EmoteIdleClipUri(mod, 1, installedPath: null));

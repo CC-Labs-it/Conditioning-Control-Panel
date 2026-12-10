@@ -64,7 +64,7 @@ public sealed partial class FriendsDrawer
             {
                 Platform.FriendsSfx.Click();
                 var menu = LastMenu = Menu(f);
-                menu.Placement = global::Avalonia.Controls.PlacementMode.Bottom;
+                WpfPlacement.Apply(menu, WpfPlacementMode.Bottom);   // WPF Bottom: left edges level, not centred
                 menu.PlacementTarget = b;
                 menu.Open(b);
             };

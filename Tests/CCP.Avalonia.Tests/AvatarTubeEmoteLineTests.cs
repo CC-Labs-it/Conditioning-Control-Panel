@@ -1,0 +1,308 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Platform;
+using Avalonia.Threading;
+using CCP.Avalonia.Testing;
+using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Helpers;
+using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.AvatarTube;
+using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Companion;
+using ConditioningControlPanel.Services.Safety;
+using SkiaSharp;
+using Xunit;
+
+namespace CCP.Avalonia.Tests;
+
+/// <summary>
+/// Owner 2026-12-08: the new avatar takes the V2 slot, and the tube on this head plays its talking and
+/// emotion clips (WPF AvatarTubeWindow.CirceEmotes.cs). The set here is a temp folder named like the
+/// real one, filled with Rain's six-second clips from the repo under the new names, because her clips
+/// are not in git; the shipped path reads them from an encrypted pack built from that folder. Runs alone:
+/// the pack folder is process-wide.
+/// </summary>
+[Collection(RunsAloneCollection.Name)]
+public class AvatarTubeEmoteLineTests
+{
+    private sealed class Step(Action fire, TimeSpan delay) : IDisposable
+    {
+        public TimeSpan Delay => delay;
+        public bool Cancelled;
+        public void Fire() { if (!Cancelled) fire(); }
+        public void Dispose() => Cancelled = true;
+    }
+
+    private static Task WithEnv(Func<SettingsService, string, Task> body) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        if (Application.Current == null) AppBuilder.Configure<ConditioningControlPanel.Avalonia.App>().WithInterFont()
+            .With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
+            .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var root = Path.Combine(Path.GetTempPath(), "avatar3d-lines-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var service = new SettingsService(Path.Combine(root, "settings.json"));
+        service.Current.AvatarGeneration = "v2"; service.Current.AvatarEnabled = true;
+        var (savedSettings, savedMod) = (CoreSettings.ServiceProvider, CoreMods.ActiveModIdProvider);
+        try { CoreSettings.ServiceProvider = () => service; CoreMods.ActiveModIdProvider = () => "builtin-ccp-default"; await body(service, root); }
+        finally
+        {
+            CoreSettings.ServiceProvider = savedSettings; CoreMods.ActiveModIdProvider = savedMod;
+            for (var i = 0; i < 5 && Directory.Exists(root); i++)
+                try { Directory.Delete(root, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { System.Threading.Thread.Sleep(100); }
+        }
+    });
+
+    private static string RepoAssets()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "Assets", "rain_emotes"))) dir = dir.Parent;
+        return Path.Combine(dir?.FullName ?? throw new InvalidOperationException("repo root not found"), "Assets");
+    }
+
+    /// <summary>A set folder in the new avatar's shape: idle rotation, two talk clips, reactions, a click emote.</summary>
+    private static string WriteSet(string root)
+    {
+        var dir = Path.Combine(root, "avatar3d_emotes"); Directory.CreateDirectory(dir);
+        var rain = Path.Combine(RepoAssets(), "rain_emotes");
+        foreach (var (name, from) in new[] { ("idle", "idle"), ("sway", "shy_sway"), ("talk_a", "talk_a"), ("talk_b", "talk_b"), ("joy", "joy"), ("giggle", "giggle"), ("greeting", "greeting") })
+            File.Copy(Path.Combine(rain, from + ".webp"), Path.Combine(dir, name + ".webp"));
+        File.WriteAllText(Path.Combine(dir, "emotes.json"), """
+            { "fadeMs": 0, "idleRotation": [ { "clip": "idle", "weight": 6 }, { "clip": "sway", "weight": 2 } ],
+              "talking": { "pool": [ "talk_a", "talk_b" ], "maxTalkClips": 3 },
+              "expressive": { "pool": [ "giggle" ] }, "clickEmotes": [ "giggle" ],
+              "talkStartDelayMs": 1000, "talkLeadOutMs": 500, "minClipMs": 2500,
+              "stemPrefix": { "level_up": "joy", "greeting": "greeting" }, "mood": { "proud": "joy" } }
+            """);
+        File.WriteAllText(Path.Combine(dir, "clip_timing.json"), """
+            { "talk_a": { "durationMs": 6000, "speakStartMs": 460, "speakEndMs": 3530 },
+              "talk_b": { "durationMs": 6000, "speakStartMs": 410, "speakEndMs": 3860 } }
+            """);
+        return dir;
+    }
+
+    private static async Task Until(Func<bool> done)
+    {
+        for (var i = 0; i < 120 && !done(); i++) { Dispatcher.UIThread.RunJobs(); await Task.Delay(25); }
+    }
+
+    private const string TenWords = "you did so well today and I am proud of you";
+
+    /// <summary>The release switch shut (tests only now: it ships on): a saved "v2" plays V1 and stays saved.</summary>
+    [Fact]
+    public Task GateOffPlaysV1AndNeverLoadsTheSet() => WithEnv(async (service, root) =>
+    {
+        var set = WriteSet(root);
+        var tube = new AvatarTubeWindow(null) { V2FolderFor = _ => set, RainGateOn = () => false };
+        try
+        {
+            tube.Show(); await tube.RefreshRainPlayback();
+            Assert.Equal("avatar0_emotes", tube.RainFolder);
+            Assert.Equal("v2", service.Current.AvatarGeneration);
+            Assert.Equal(new[] { "talkA", "talkB", "talkC", "talkD", "talkE", "talkF" }, tube.EmoteMapForTests!.TalkPool);
+        }
+        finally { tube.Close(); }
+    });
+
+    /// <summary>Her set on the parity emote line (WPF CirceEmotes.cs:626-860): talk clips join a second into the
+    /// voice, the mood's reaction closes the line, and the clip's end returns the tube to her idle rotation.</summary>
+    [Fact]
+    public Task TheV2SetTalksThenReactsThenReturnsToIdle() => WithEnv(async (service, root) =>
+    {
+        var set = WriteSet(root);
+        long clock = 100_000; var steps = new List<Step>();
+        var tube = new AvatarTubeWindow(null) { V2FolderFor = _ => set, RainGateOn = () => true, RainClock = () => clock };
+        tube.EmoteLineScheduler = (fire, delay) => { var s = new Step(fire, delay); steps.Add(s); return s; };
+        tube.SpeechDelayScheduler = (_, _) => () => { };
+        tube.SpeechAudioPlayer = (_, _, _, done) => done?.Invoke();
+        try
+        {
+            PanicAftermath.EndQuiet();
+            tube.Show(); await tube.RefreshRainPlayback();
+            Assert.Equal(set, tube.RainFolder);
+            var map = tube.EmoteMapForTests!;
+            Assert.Equal(new[] { "talk_a", "talk_b" }, map.TalkPool);
+            Assert.Equal(0, map.FadeMs);
+            await Until(() => tube.RainActivePlayer?.IsReady == true);
+            Assert.Contains(tube.RainClip, new[] { "idle", "sway" });
+
+            clock += 10_000;   // the idle on screen has had its minimum
+            tube.GigglePriority(TenWords, aiGenerated: false, mood: "proud");
+            Dispatcher.UIThread.RunJobs();
+            var start = Assert.Single(steps); Assert.Equal(TimeSpan.FromMilliseconds(1000), start.Delay);
+            steps.Clear(); start.Fire();
+            Assert.True(tube.TalkSequenceActive);
+            await Until(() => (tube.RainClip ?? "").StartsWith("talk_", StringComparison.Ordinal) && tube.RainActivePlayer?.IsReady == true);
+            Assert.StartsWith("talk_", tube.RainClip);
+
+            for (var i = 0; i < 6 && tube.TalkSequenceActive; i++) { var next = steps[^1]; steps.Clear(); next.Fire(); Dispatcher.UIThread.RunJobs(); }
+            Assert.False(tube.TalkSequenceActive);
+            await Until(() => tube.RainClip == "joy" && tube.RainActivePlayer?.IsReady == true);
+            Assert.Equal("joy", tube.RainClip);   // "mood": { "proud": "joy" }
+
+            var reaction = tube.RainActivePlayer!; long late = reaction.FrameStarted + 60_000; reaction.Now = () => late; reaction.Tick(late);
+            await Until(() => tube.RainClip != "joy" && tube.RainActivePlayer?.IsReady == true);
+            Assert.Contains(tube.RainClip, new[] { "idle", "sway" });   // the reaction played once, idle resumed
+
+            // A click plays her click emote; panic mid-line leaves no step behind.
+            clock += 10_000;
+            Assert.True(tube.RainClickEmote());
+            clock += 10_000; steps.Clear();
+            tube.GigglePriority(TenWords, aiGenerated: false, mood: "proud");
+            Dispatcher.UIThread.RunJobs();
+            var pending = Assert.Single(steps);
+            tube.PanicSilence(); Dispatcher.UIThread.RunJobs();
+            Assert.True(pending.Cancelled); Assert.False(tube.EmoteLinePending); Assert.False(tube.TalkSequenceActive);
+        }
+        finally { tube.Close(); PanicAftermath.EndQuiet(); }
+    });
+
+    [Fact]
+    public Task AZeroFadeIsAStraightCutOnTheTwoLayers() => WithEnv(async (service, root) =>
+    {
+        var set = WriteSet(root);
+        var tube = new AvatarTubeWindow(null) { V2FolderFor = _ => set, RainGateOn = () => true };
+        try
+        {
+            tube.Show(); await tube.RefreshRainPlayback();
+            await Until(() => tube.RainActivePlayer?.IsReady == true);
+            var a = tube.FindControl<Image>("ImgAvatarAnimated")!; var b = tube.FindControl<Image>("ImgAvatarAnimatedB")!;
+            (Image incoming, Image outgoing) Layers(string clip) => Equals(a.Tag, clip) ? (a, b) : (b, a);
+
+            await tube.PlayRainClip("joy");
+            var (shown, hidden) = Layers("joy");
+            Assert.Equal("joy", shown.Tag); Assert.True(shown.IsVisible);
+            Assert.Equal(1, shown.Opacity); Assert.Equal(0, hidden.Opacity);   // no clock has run: the cut is already done
+            Assert.NotNull(shown.Source);                                       // her first frame, never an empty layer
+            Assert.Null(shown.Transitions); Assert.Null(hidden.Transitions);
+            Assert.Null(hidden.Source);                                         // the old clip stopped now, no timer left over
+            Assert.False(tube.FindControl<Image>("ImgAvatar")!.IsVisible);      // and the static pose never came back
+
+            await tube.PlayRainClip("giggle");
+            (shown, hidden) = Layers("giggle");
+            Assert.Equal(1, shown.Opacity); Assert.Equal(0, hidden.Opacity); Assert.Null(hidden.Source);
+
+            service.Current.GentleVisuals = true; service.Current.GentleFadeSeconds = 0.75;
+            await tube.PlayRainClip("joy");
+            (shown, _) = Layers("joy");
+            var fade = Assert.IsType<global::Avalonia.Animation.DoubleTransition>(Assert.Single(shown.Transitions!));
+            Assert.Equal(TimeSpan.FromMilliseconds(750), fade.Duration);   // gentle players get their own fade instead of the cut
+        }
+        finally { tube.Close(); }
+    });
+
+    [Fact]
+    public Task RainsPackAndDressingRoomStayShutWhileTheV2SetIsNotHers() => WithEnv(async (service, root) =>
+    {
+        var set = WriteSet(root);
+        var hash = new string('f', 64); var packDir = Path.Combine(root, "packs", hash); Directory.CreateDirectory(packDir);
+        using (var b = new SKBitmap(1, 2)) { b.SetPixel(0, 0, SKColors.HotPink); b.SetPixel(0, 1, SKColors.DeepPink); using var p = b.Encode(SKEncodedImageFormat.Png, 100); File.WriteAllBytes(Path.Combine(packDir, "idle.strip.png"), p.ToArray()); }
+        File.WriteAllText(Path.Combine(packDir, "emotes.json"), "{idleRotation:[{clip:'idle',weight:1}],fadeMs:0}");
+        File.WriteAllText(Path.Combine(packDir, "clip_timing.json"), "{}");
+        File.WriteAllText(Path.Combine(packDir, "manifest.json"), $"{{rev:1,lookHash:'{hash}',clips:{{idle:{{file:'idle.strip.png',frames:2,fps:10,w:1,h:1}}}}}}");
+        service.Current.RainPackHash = hash;
+        var tube = new AvatarTubeWindow(null) { V2FolderFor = _ => set, RainGateOn = () => true, RainPackRoot = Path.Combine(root, "packs") };
+        try
+        {
+            tube.Show(); await tube.RefreshRainPlayback();
+            Assert.Equal(set, tube.RainFolder);   // her baked look never stands in for another avatar
+            tube.UpdateQuickMenuState();
+            Assert.False(tube.FindControl<MenuItem>("MenuItemRainWardrobe")!.IsVisible);
+            Assert.False(tube.RainHoldsV2Slot());
+
+            tube.V2FolderFor = _ => RainV2Gate.RainFolder; await tube.RefreshRainPlayback();
+            Assert.Equal(packDir, tube.RainFolder);
+            tube.UpdateQuickMenuState();
+            Assert.True(tube.FindControl<MenuItem>("MenuItemRainWardrobe")!.IsVisible);
+        }
+        finally { tube.Close(); }
+    });
+
+    private static byte[] Pixels(global::Avalonia.Media.Imaging.Bitmap bitmap)
+    {
+        var size = bitmap.PixelSize; var pixels = new byte[size.Width * size.Height * 4];
+        var handle = System.Runtime.InteropServices.GCHandle.Alloc(pixels, System.Runtime.InteropServices.GCHandleType.Pinned);
+        try { bitmap.CopyPixels(new PixelRect(size), handle.AddrOfPinnedObject(), pixels.Length, size.Width * 4); }
+        finally { handle.Free(); }
+        return pixels;
+    }
+
+    /// <summary>The picker's still: the set's own .webp idle while V1 plays, her idle from the encrypted pack while V2 plays,
+    /// and the classic still when the build carries no pack.</summary>
+    [Fact]
+    public Task ThePickerShowsAWebpIdleAndTheV2StillFromThePack() => WithEnv((service, root) =>
+    {
+        var set1 = Path.Combine(root, "mod", "resources", "emotes", "set1"); Directory.CreateDirectory(set1);
+        File.Copy(Path.Combine(RepoAssets(), "rain_emotes", "idle.webp"), Path.Combine(set1, "idle.webp"));
+        File.WriteAllText(Path.Combine(set1, "emotes.json"), "{}");
+        var mod = new ConditioningControlPanel.Models.ModPackage(new ConditioningControlPanel.Models.ModManifest { Id = "builtin-ccp-default", Name = "Preview" }, Path.Combine(root, "mod"), false);
+        var saved = ConditioningControlPanel.Avalonia.Views.Controls.Companion.CompanionPickerCard.V2GateOn;
+        try
+        {
+            var card = new ConditioningControlPanel.Avalonia.Views.Controls.Companion.CompanionPickerCard();
+            global::Avalonia.Media.Imaging.Bitmap Picture() => Assert.IsType<global::Avalonia.Media.Imaging.Bitmap>(card.FindControl<Image>("ImgPreview")!.Source);
+            byte[] Expected(string file) { using var s = File.OpenRead(file); using var b = global::Avalonia.Media.Imaging.Bitmap.DecodeToWidth(s, 240); return Pixels(b); }
+
+            ConditioningControlPanel.Avalonia.Views.Controls.Companion.CompanionPickerCard.V2GateOn = () => false;
+            card.ShowPreview(mod, global::Avalonia.Media.Colors.HotPink);   // gate shut: the set's own still, a .webp idle
+            Assert.Equal(Expected(Path.Combine(set1, "idle.webp")), Pixels(Picture()));
+
+            ConditioningControlPanel.Avalonia.Views.Controls.Companion.CompanionPickerCard.V2GateOn = () => true;
+            card.ShowPreview(mod, global::Avalonia.Media.Colors.HotPink);   // no pack: the V1 still stays
+            Assert.Equal(Expected(Path.Combine(set1, "idle.webp")), Pixels(Picture()));
+
+            var her = WriteSet(Path.Combine(root, "her"));
+            File.Copy(Path.Combine(RepoAssets(), "rain_emotes", "joy.webp"), Path.Combine(her, "idle.webp"), overwrite: true);   // tell the two apart
+            using (Avatar3dTestPack.Build(her))
+            {
+                card.ShowPreview(mod, global::Avalonia.Media.Colors.HotPink);
+                Assert.Equal(Expected(Path.Combine(her, "idle.webp")), Pixels(Picture()));   // V2 plays: her idle, decrypted
+            }
+        }
+        finally { ConditioningControlPanel.Avalonia.Views.Controls.Companion.CompanionPickerCard.V2GateOn = saved; }
+        return Task.CompletedTask;
+    });
+
+    /// <summary>The registry puts her set in the three mods' V2 slot; the slot plays only when the build carries her
+    /// pack (a build without her source plays the classic avatar with the setting kept), and then every clip her
+    /// map names comes from the pack.</summary>
+    [Fact]
+    public Task TheV2SlotPlaysHerSetOnlyFromHerPack() => WithEnv(async (service, root) =>
+    {
+        foreach (var mod in new[] { "builtin-bambisleep", "builtin-sissyhypno", "builtin-ccp-default" })
+            Assert.Equal("avatar3d_emotes", AvatarTubeWindow.EmoteGenerationFolder(mod, "v2"));
+        Assert.Null(AvatarTubeWindow.EmoteGenerationFolder("builtin-locked", "v2"));
+
+        var tube = new AvatarTubeWindow(null);
+        try
+        {
+            tube.Show(); await tube.RefreshRainPlayback();
+            Assert.Equal("avatar0_emotes", tube.RainFolder);   // no pack: classic, nothing broken
+            Assert.Equal("v2", service.Current.AvatarGeneration);
+            Assert.False(tube.DressingFilesInstalled());
+        }
+        finally { tube.Close(); }
+
+        using var pack = Avatar3dTestPack.Build(WriteSet(Path.Combine(root, "her")));
+        tube = new AvatarTubeWindow(null);
+        try
+        {
+            tube.Show(); await tube.RefreshRainPlayback();
+            Assert.Equal("avatar3d_emotes", tube.RainFolder);
+            var map = tube.EmoteMapForTests!;
+            Assert.Equal(new[] { "talk_a", "talk_b" }, map.TalkPool);
+            Assert.All(map.TalkPool.Concat(map.Idle.Select(i => i.Clip)),
+                clip => Assert.True(ShippedAsset.Exists($"avatar3d_emotes/{clip}.webp"), clip));
+            await Until(() => tube.RainActivePlayer?.IsReady == true);
+            Assert.True(tube.RainActivePlayer!.IsReady);   // a clip decoded from the pack in memory
+            Assert.False(Directory.Exists(Path.Combine(AppContext.BaseDirectory, "Resources", "avatar3d_emotes")));
+            Assert.False(tube.DressingFilesInstalled());   // no room/ in this pack: no hanger
+        }
+        finally { tube.Close(); }
+    });
+}

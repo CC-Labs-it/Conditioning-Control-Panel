@@ -338,4 +338,32 @@ public class WebAssetServerTests
             ConditioningControlPanel.Services.Chaos.DtrhLoomStore.Delete(slug);
         }
     }
+
+    /// <summary>The dressing room's ../build/ (owner 2026-12-08): her files from the private folder, only the model,
+    /// index, texture and sound files DressingRoom.Serves lists; nothing at all when the folder is not set.</summary>
+    [Fact]
+    public void DressingRoomFilesComeOnlyFromHerFolder()
+    {
+        var dir = Directory.CreateTempSubdirectory("ccp-dress-").FullName;
+        var web = Path.Combine(dir, "web");
+        var files = Path.Combine(dir, "her");
+        Directory.CreateDirectory(web);
+        Directory.CreateDirectory(Path.Combine(files, "hair"));
+        Directory.CreateDirectory(Path.Combine(files, "work"));
+        File.WriteAllText(Path.Combine(files, "manifest.json"), "{}");
+        File.WriteAllText(Path.Combine(files, "hair", "index.json"), "{}");
+        File.WriteAllText(Path.Combine(files, "work", "notes.json"), "{}");
+        File.WriteAllText(Path.Combine(dir, "secret.json"), "{}");
+        string? folder = null;
+        using var server = new WebAssetServer(web) { Avatar3dRoot = () => folder };
+        Assert.Null(server.ResolveFile("/dressing/build/manifest.json"));
+        folder = files;
+        Assert.Equal(Path.Combine(files, "manifest.json"), server.ResolveFile("/dressing/build/manifest.json"));
+        Assert.Equal(Path.Combine(files, "hair", "index.json"), server.ResolveFile("/dressing/build/hair/index.json"));
+        Assert.Null(server.ResolveFile("/dressing/build/work/notes.json"));
+        Assert.Null(server.ResolveFile("/dressing/build/hair/missing.glb"));
+        Assert.Null(server.ResolveFile("/dressing/build/../secret.json"));
+        Assert.Null(server.ResolveFile("/dressing/build/hair/%2e%2e/%2e%2e/secret.json"));
+        Assert.Null(server.ResolveFile("/dressing/build/"));
+    }
 }

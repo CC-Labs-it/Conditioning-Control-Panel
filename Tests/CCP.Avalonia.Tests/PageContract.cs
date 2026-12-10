@@ -22,7 +22,9 @@ internal static class PageContract
         var js = $"globalThis.location = new URL({JsonConvert.ToString(Origin + "/" + page + "?ccp_t=t")}); globalThis.window ??= globalThis;"
             + $"let s = ''; process.stdin.on('data', d => s += d).on('end', async () => {{ const m = await import({JsonConvert.ToString(file)});"
             + $" process.stdout.write(JSON.stringify(await ({call})(m, JSON.parse(s)) ?? null)); }});";
-        var psi = new ProcessStartInfo("node") { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        var utf8 = new System.Text.UTF8Encoding(false);   // node reads UTF-8; .NET otherwise writes the console code page (437 on CI once QRCoder registers code pages)
+        var psi = new ProcessStartInfo("node") { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardInputEncoding = utf8, StandardOutputEncoding = utf8, StandardErrorEncoding = utf8 };
         foreach (var a in new[] { "--input-type=module", "-e", js }) psi.ArgumentList.Add(a);
         Process p;
         try { p = Process.Start(psi)!; }

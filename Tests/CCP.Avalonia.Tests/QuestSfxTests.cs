@@ -22,6 +22,9 @@ using AvApp = ConditioningControlPanel.Avalonia.App;
 
 namespace CCP.Avalonia.Tests;
 
+/// <summary>Runs alone: the card is measured against the shell after RunJobs, and a test body another class queued on the
+/// shared UI thread can switch the shell tab in that gap (CI: TranslatePoint returned null, the card left the tree).</summary>
+[Collection(RunsAloneCollection.Name)]
 public sealed class QuestSfxTests
 {
     [Fact]

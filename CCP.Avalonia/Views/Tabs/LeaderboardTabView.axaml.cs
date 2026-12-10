@@ -33,10 +33,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     ///
     /// The row Discord chip opens the subject's Discord profile and a row double-click opens their card, as on WPF.
     ///
-    /// Dropped: LstLeaderboard_PreviewMouseWheel and its ScrollViewer/row-pitch measuring. Its
-    /// whole reason was that WPF's VirtualizingPanel.ScrollUnit=Pixel - forced on so "Jump to me"
-    /// could centre a row - dropped the wheel step to 48dip. Avalonia's ListBox virtualizes in
-    /// pixels natively and has no such regression, so there is nothing to undo.
+    /// The wheel walks the roster three measured rows a notch (WPF LstLeaderboard_PreviewMouseWheel,
+    /// LeaderboardTabView.xaml.cs:185-242, <see cref="OnRosterWheel"/>): WPF's pixel scrolling would
+    /// otherwise give 48 DIP a notch, barely one row, and so does this head's plain wheel step
+    /// (Controls/WpfWheelStep), so the handler is ported, not dropped.
     ///
     /// LeaderboardItemTemplateSelector has no port: Avalonia picks a DataTemplate by DataType, so
     /// the two typed templates in the .axaml do the selector's whole job.
@@ -85,6 +85,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 e.Container.Focusable = !isBand;
                 e.Container.IsHitTestVisible = !isBand;
             };
+            // WPF LeaderboardTabView.xaml:964 PreviewMouseWheel: on the way down, before the list's own viewer.
+            _roster.AddHandler(global::Avalonia.Input.InputElement.PointerWheelChangedEvent, OnRosterWheel, global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
             _podium = this.FindControl<ItemsControl>("PodiumHost")!;
             _empty = this.FindControl<TextBlock>("TxtLeaderboardEmpty")!;
 
@@ -588,6 +590,37 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         // "Jump to me" (BtnJumpToMe_Click) lives in LeaderboardTabView.JumpToMe.cs, as WPF MainWindow.Leaderboard.cs:108-712.
+
+        /// <summary>WPF LeaderboardTabView.xaml.cs:185-201: three measured rows a notch (Delta / 120 there, one
+        /// notch = 1 here); a held modifier is left alone (Ctrl+wheel and Shift+wheel are not ours to eat).</summary>
+        private void OnRosterWheel(object? sender, global::Avalonia.Input.PointerWheelEventArgs e)
+        {
+            try
+            {
+                if (e.Handled || e.Delta.Y == 0) return;
+                if (e.KeyModifiers != global::Avalonia.Input.KeyModifiers.None) return;
+                if (global::Avalonia.VisualTree.VisualExtensions.FindDescendantOfType<ScrollViewer>(_roster) is not { } scroller) return;
+                var step = e.Delta.Y * 3.0 * RosterRowPitch();
+                scroller.Offset = scroller.Offset.WithY(scroller.Offset.Y - step);   // coerced into the scrollable range
+                e.Handled = true;
+            }
+            catch (Exception ex)
+            {
+                // Never let a wheel notch take the tab down; the worst case is the plain step.
+                Log.Debug(ex, "Leaderboard wheel scroll failed");
+            }
+        }
+
+        /// <summary>WPF LeaderboardTabView.xaml.cs:222-242: the tallest of the first twelve realised rows, 52 when
+        /// none is realised or all are slivers.</summary>
+        internal double RosterRowPitch()
+        {
+            double pitch = 0;
+            var scan = Math.Min(_roster.ItemCount, 12);
+            for (int i = 0; i < scan; i++)
+                if (_roster.ContainerFromIndex(i) is { } c && c.Bounds.Height > pitch) pitch = c.Bounds.Height;
+            return pitch > 12 ? pitch : 52;
+        }
 
         /// <summary>MainWindow.Leaderboard.cs:1412.</summary>
         private static string FormatCompact(double value) =>

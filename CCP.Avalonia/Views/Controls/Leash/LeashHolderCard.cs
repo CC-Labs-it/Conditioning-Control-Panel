@@ -510,7 +510,7 @@ public sealed class LeashHolderCard : Border
             Content = new LeashHelpSlip(LeashHelpCatalog.Get(LeashHelpCatalog.LetGoId)!, h.Who.Name),
             Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(0, 0, 8, 10),
         });
-        ToolTip.SetPlacement(release, PlacementMode.Right);
+        WpfPlacement.ApplyToolTip(release, WpfPlacementMode.Right);   // WPF LeashHelpSlip.cs:570 Right: top edges level, not centred
         ToolTip.SetShowDelay(release, 250);
         var tipTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
         ReleaseHelpTimer = tipTimer;
@@ -524,7 +524,7 @@ public sealed class LeashHolderCard : Border
         release.Click += (_, _) => LeashCutConfirmWindow.Confirm(
             Loc.GetF("leash_release_confirm_title", h.Who.Name), Loc.GetF("leash_release_confirm_body", h.Who.Name),
             Loc.Get("leash_release_confirm_yes"), Loc.Get("leash_cut_confirm_no"), "leash-release-confirm", () => _ = Release(h.Who));
-        var menu = new ContextMenu { Placement = PlacementMode.Bottom, Items = { replay, release } };
+        var menu = WpfPlacement.Apply(new ContextMenu { Items = { replay, release } }, WpfPlacementMode.Bottom);   // WPF :277 Bottom
         // WPF LeashHolderCard.cs:267-272: a 22 px round "…" (13, Muted) on Transparent, 4 px after the "?".
         var more = F.Pill(new TextBlock { Text = "…", FontSize = 13, Foreground = F.Muted, HorizontalAlignment = HorizontalAlignment.Center },
             Brushes.Transparent, F.Muted, "leash-holder-more", Brushes.Transparent);

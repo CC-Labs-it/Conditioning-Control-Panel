@@ -3,7 +3,12 @@
 // X11 gets the shape as an XFixes input region. Windows gets the same rects through a WM_NCHITTEST
 // hook (Win32Overlay.HookTube): outside them the tube answers HTTRANSPARENT, so a click on
 // her clear margin reaches the shell's rail underneath (owner, 2026-12-08), as WPF's layered tube
-// let it through. The other native calls below are X11-only (they return false off X11).
+// let it through. HTTRANSPARENT only reaches this app's own windows, so the tube also gets a real
+// window REGION: attached, the dock side and the plate (the margin over the shell is cut); detached,
+// every part that can paint (her chamber's art, her frames with their glow and motion reach, the
+// plate and the cards), so a click on her clear corners over ANOTHER program reaches that program,
+// as WPF's layered tube passed it (desk run 1210b, 2026-12-10). The other native calls below are
+// X11-only (they return false off X11); X11's input shape already passes clicks to every client.
 
 using System;
 using System.Collections.Generic;
@@ -39,8 +44,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private PixelRect[]? _appliedShape;
         private bool _shapePending;
 
-        /// <summary>The attached tube's window region (window px) as last computed; null = the whole
-        /// window (detached, or no dock cut). See <see cref="TubeInputShape.DockRegion"/>.</summary>
+        /// <summary>The tube's window region (window px) as last computed; null = the whole window (not laid
+        /// out yet, or attached with no dock cut). Attached: <see cref="TubeInputShape.DockRegion"/>; detached:
+        /// <see cref="TubeInputShape.FreeRegion"/> over everything that can paint.</summary>
         internal PixelRect[]? DockRegion { get; private set; }
 
         /// <summary>Test seam: observes the window region instead of handing it to user32.</summary>
@@ -64,6 +70,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     AvatarGlowUnderlay.Mount(layer);   // its glow, painted just under it
                     layer.UnionCellsChanged += RequestInputShape;
                 }
+            ScalingChanged += (_, _) => RequestInputShape();   // a DPI change moves every px of the region
             Win32Overlay.HookTube(this, () => IsVisible ? InputRects : null, OnTubeZOrderMoved);   // the tube's only native hook (see HookTube)
             if (_parentWindow != null) _parentWindow.Activated += OnParentActivated;
             GameActivity.HostActiveChanged += OnHostActiveChanged;
@@ -224,32 +231,114 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             double s = RenderScaling > 0 ? RenderScaling : 1;
             var window = new PixelRect(0, 0, (int)Math.Ceiling(ClientSize.Width * s), (int)Math.Ceiling(ClientSize.Height * s));
             var rects = new List<PixelRect>(256);
+            // Everything that can PAINT, for the detached tube's window region: a region clips the drawing as
+            // well as the mouse, so it is wider than the input shape (her glow and motion reach, the 3D crop
+            // while a one-shot moves in it, effect shadows), never narrower.
+            var paint = new List<PixelRect>(256);
 
             if (_imgTubeFrame.IsVisible && WindowBox(_imgTubeFrame, s) is { } slot)
             {
                 if (_imgTubeFrame.Source is Bitmap art)
                 {
                     var dest = TubeInputShape.UniformFit(new Size(art.PixelSize.Width, art.PixelSize.Height), slot);
-                    if (TubeArtMask.For(art) is { } mask) TubeInputShape.AddArt(rects, mask, dest, _tubeArtFlipped);
-                    else TubeInputShape.AddBox(rects, dest);
+                    if (TubeArtMask.For(art) is { } mask)
+                    {
+                        TubeInputShape.AddArt(rects, mask, dest, _tubeArtFlipped);
+                        TubeInputShape.AddArt(paint, mask, dest, _tubeArtFlipped);   // static art: alpha <= Floor is haze WPF scrubs too
+                    }
+                    else { TubeInputShape.AddBox(rects, dest); TubeInputShape.AddBox(paint, dest); }
                 }
             }
+            AddTube3dShape(rects, s);   // the 3D tube's pixels in the drawing's place (AvatarTubeWindow.Tube3d.cs)
+            AddTube3dPaint(paint, s);
 
             // The title plate is opaque and can reach past the dock seam: the window region keeps it whole.
             var solid = new List<PixelRect>(1);
             if (this.FindControl<Viewbox>("ContentViewbox")?.Child is Panel canvas)
                 foreach (var child in canvas.Children)
                 {
-                    if (!child.IsVisible || child == _imgTubeFrame) continue;
-                    if (child.Name == "TubeMotes") continue;   // decorative, inside the glass
-                    if (child == _avatarBorder) { AddAvatar(rects, s); continue; }
-                    if (WindowBox(child, s) is not { } box) continue;
-                    TubeInputShape.AddBox(rects, box);
-                    if (child.Name == "TitleBox") TubeInputShape.AddBox(solid, box);
+                    if (!child.IsVisible || child == _imgTubeFrame || IsTube3dLayer(child)) continue;
+                    if (child.Name == "TubeMotes")   // decorative, inside the glass: never input, but it paints
+                    {
+                        if (WindowBox(child, s) is { } motes) TubeInputShape.AddBox(paint, motes);
+                        continue;
+                    }
+                    if (child == _avatarBorder) { AddAvatar(rects, s); AddAvatarPaint(paint, s); continue; }
+                    // The title plate (pill, hanger) is opaque: past the dock seam it is drawn over the
+                    // shell, so the dock cut must not hand its clicks to the shell (TubeInputShape.Finish).
+                    if (WindowBox(child, s) is { } box)
+                    {
+                        TubeInputShape.AddBox(child.Name == "TitleBox" ? solid : rects, box);
+                        TubeInputShape.AddBox(paint, box.Inflate(EffectReach(child) * s));
+                    }
                 }
 
-            DockRegion = _isAttached && InputRect is { } dock ? TubeInputShape.DockRegion(window, dock, solid) : null;
-            return TubeInputShape.Finish(rects, window, _isAttached ? InputRect : null);
+            DockRegion = _isAttached
+                ? (InputRect is { } dock ? TubeInputShape.DockRegion(window, dock, solid) : null)
+                : TubeInputShape.FreeRegion(paint, window);
+            return TubeInputShape.Finish(rects, window, _isAttached ? InputRect : null, solid);
+        }
+
+        /// <summary>How far her picture can move from where the region was measured, in DIP: the reply's
+        /// double bounce (15 up), the idle bob (4 either way) and the click squash (1.5 % of her height),
+        /// with room to spare because the region is measured at whatever point of those motions it is.</summary>
+        internal const double AvatarMotionReach = 40;
+
+        /// <summary>Her layers for the window region: each picture's whole frame with its glow grid (never the
+        /// per-cell mask: a clip's next frame may reach past the frames seen so far), plus her motion reach, plus
+        /// the click pulse's wide glow while it shows (<see cref="AvatarGlow.PulseBlurRadius"/>).</summary>
+        private void AddAvatarPaint(List<PixelRect> into, double s)
+        {
+            if (!_avatarBorder.IsVisible || _avatarBorder.Child is not Panel host) return;
+            if (host.Name == "ClickBounceHost" && this.FindControl<Panel>("AvatarBounceHost") is { } bounce) host = bounce;
+            double pad = (AvatarMotionReach + (_avatarGlowLoop != null ? AvatarGlow.PulseBlurRadius : 0)) * s;
+            foreach (var layer in host.Children)
+            {
+                if (!layer.IsVisible || layer is Image { Source: null } || layer is AvatarGlowUnderlay) continue;   // the underlay paints on its layer's grid
+                if (layer is Panel { Children.Count: 0 }) continue;
+                Rect? box = null;
+                if (layer is Image image && LayerFrame(image) is { } frame)
+                    box = AvatarLayerCells(image) is { } cells ? WindowRect(image, cells.GridRect(frame), s)
+                        : WindowRect(image, frame.Inflate(EffectReach(image)), s);
+                box ??= WindowBox(layer, s) is { } b ? b.Inflate(EffectReach(layer) * s) : null;
+                if (box is { } r) TubeInputShape.AddBox(into, r.Inflate(pad));
+            }
+        }
+
+        /// <summary>DIP the 3D chamber's loops may paint past their still (lights and steam wisps on the glass edge).</summary>
+        internal const double Tube3dPaintPad = 4;
+
+        /// <summary>The 3D tube's layers for the window region. Resting: the current state's back still, the glass
+        /// and the steam still, each a little wider (<see cref="Tube3dPaintPad"/>), so the empty corners of the
+        /// crop (above the detached cap, where the pipes were) leave the window. While a one-shot or its puff
+        /// plays, pipes and steam move over the whole crop, so the whole crop stays until they land.</summary>
+        private void AddTube3dPaint(List<PixelRect> into, double s)
+        {
+            if (!_t3On || !Tube3dBackImage.IsVisible || WindowBox(Tube3dBackImage, s) is not { } dest) return;
+            if (_t3Shot != null || _t3PuffPlayer != null) { TubeInputShape.AddBox(into, dest); return; }
+            bool any = false;
+            foreach (var name in new[] { Tube3dStillName(_t3Detached), "glass.png", "still_steam.png" })
+                if (Tube3dBitmap(name) is { } art && TubeArtMask.For(art) is { } mask)
+                {
+                    TubeInputShape.AddArt(into, mask, dest, pad: Tube3dPaintPad * s);
+                    any = true;
+                }
+            if (!any) TubeInputShape.AddBox(into, dest);
+        }
+
+        /// <summary>How far a control's drop shadows (its own or a descendant's) paint past its box, in DIP.</summary>
+        internal static double EffectReach(Visual control)
+        {
+            double reach = 0;
+            void Take(Visual v)
+            {
+                if (v.Effect is global::Avalonia.Media.DropShadowEffect d)
+                    reach = Math.Max(reach, d.BlurRadius + Math.Max(Math.Abs(d.OffsetX), Math.Abs(d.OffsetY)));
+                else if (v.Effect is global::Avalonia.Media.BlurEffect blur) reach = Math.Max(reach, blur.Radius);
+            }
+            Take(control);
+            foreach (var v in global::Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(control)) Take(v);
+            return reach;
         }
 
         /// <summary>The avatar Border is margin-sized (most of the canvas), so it is her drawn layers

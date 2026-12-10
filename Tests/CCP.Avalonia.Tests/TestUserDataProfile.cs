@@ -27,6 +27,9 @@ internal static class TestUserDataProfile
         // In the winter window a shown shell would offer the holiday card; HolidayCardTests drive it themselves.
         ConditioningControlPanel.Avalonia.Platform.HolidayCardHead.Disabled = true;
         ConditioningControlPanel.Avalonia.Platform.YearOneCardHead.Disabled = true;
+        // The 3D companion's encrypted pack: a cut PC's build carries it in Resources/avatar3d, CI's does not. Every test
+        // sees the build without her unless it builds its own pack (Avatar3dTestPack), so both read the same.
+        ConditioningControlPanel.Avalonia.Helpers.Avatar3dShipped.PackFolder = () => Path.Combine(Root, "no-avatar3d-pack");
         // The runner's Windows "Animation effects" flag (off on CI) must not cap every motion test to Reduced.
         ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe = () => true;
         // The CPU-path lighter tier is Linux-only (no row and no tier on Windows, as WPF); its tests drive

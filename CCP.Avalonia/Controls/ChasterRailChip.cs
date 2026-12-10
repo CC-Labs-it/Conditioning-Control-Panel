@@ -196,7 +196,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             };
             _peek = new Popup
             {
-                PlacementTarget = this, Placement = PlacementMode.Right, VerticalOffset = -40, HorizontalOffset = 6,
+                PlacementTarget = this, Placement = WpfPlacement.ModeFor(WpfPlacementMode.Right), PlacementConstraintAdjustment = WpfPlacement.Adjust(WpfPlacementMode.Right), VerticalOffset = -40, HorizontalOffset = 6,   // WPF ChasterRailChip.cs:311 Right: top edges level
                 IsLightDismissEnabled = false, Focusable = false, IsHitTestVisible = false,
                 Child = _peekCard = new Border
                 {

@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -299,5 +300,73 @@ public sealed class RadioPillTests : IDisposable
         Assert.True(fields.Count >= 14, "expected the pill's palette, found " + fields.Count);
         foreach (var f in fields)
             Assert.IsAssignableFrom<global::Avalonia.Media.IImmutableBrush>(f.GetValue(null));
+    }
+
+    /// <summary>Desk run 1210 item 3 (lane zdesk1, still 03-radio-open.png): WPF Placement=Bottom (RadioPill.cs:98) puts the
+    /// list's left edge under the pill's left edge, where Avalonia's Bottom centred it about 55 DIP further left; at a
+    /// screen edge WPF slides it on screen and puts it above the pill, never flips it sideways or shrinks it.</summary>
+    [Fact]
+    public void The_list_opens_left_aligned_under_the_pill_as_WPF_Bottom() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var svc = MakeService(new FakePlayer(), new AppSettings { OfflineMode = true }, tracks: ("b1", "Bambi One", "bimbo"));
+        var settings = new AppSettings { OfflineMode = true };
+        var pill = new RadioPill(svc, () => settings, () => { }, () => false) { HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left, Margin = new global::Avalonia.Thickness(300, 10, 0, 0) };
+        var host = new Window { Content = new StackPanel { Children = { pill } }, Width = 900, Height = 600, Position = new global::Avalonia.PixelPoint(100, 100),
+            Background = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(global::Avalonia.Media.Color.FromRgb(20, 18, 28)) };
+        try
+        {
+            host.Show(); Dispatcher.UIThread.RunJobs();
+            Assert.Equal(PlacementMode.BottomEdgeAlignedLeft, pill._popup.Placement);
+            var adjust = global::Avalonia.Controls.Primitives.PopupPositioning.PopupPositionerConstraintAdjustment.SlideX
+                | global::Avalonia.Controls.Primitives.PopupPositioning.PopupPositionerConstraintAdjustment.SlideY
+                | global::Avalonia.Controls.Primitives.PopupPositioning.PopupPositionerConstraintAdjustment.FlipY;
+            Assert.Equal(adjust, pill._popup.PlacementConstraintAdjustment);
+
+            Press(pill._now, host); Dispatcher.UIThread.RunJobs();
+            Assert.True(pill._popup.IsOpen);
+            var card = (Border)pill._popup.Child!;
+            for (int i = 0; i < 3; i++) { (TopLevel.GetTopLevel(card) ?? host).UpdateLayout(); Dispatcher.UIThread.RunJobs(); }
+            var pillAt = pill.PointToScreen(new global::Avalonia.Point(0, 0));
+            var pillBottom = pill.PointToScreen(new global::Avalonia.Point(0, pill.Bounds.Height));
+            var cardAt = card.PointToScreen(new global::Avalonia.Point(0, 0));
+            Assert.Equal(pillAt.X, cardAt.X);                    // left edges line up (Avalonia's Bottom centred the list under the pill)
+            Assert.InRange(cardAt.Y, pillBottom.Y, pillBottom.Y + 4);   // under the pill (headless draws the list in the overlay layer)
+            card.Transitions = null; card.Opacity = 1;   // a still is one frame: settle the 150 ms fade-in
+            SaveStill(host, TopLevel.GetTopLevel(card) as TopLevel, "C:/Projects/ccp-p9-proof/zdesk1/03-radio-open-left-aligned.png");
+        }
+        finally { pill._popup.IsOpen = false; host.Close(); svc.Shutdown(); }
+    });
+
+    private static void SaveStill(TopLevel main, TopLevel? popup, string path)
+    {
+        if (!Directory.Exists("C:/Projects")) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var parts = new System.Collections.Generic.List<(SkiaSharp.SKBitmap Bmp, global::Avalonia.PixelPoint At)>();
+        try
+        {
+            void Add(TopLevel t)
+            {
+                if (t.Bounds.Width < 1) return;
+                double k = t.RenderScaling > 0 ? t.RenderScaling : 1;
+                using var rtb = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new global::Avalonia.PixelSize((int)Math.Ceiling(t.Bounds.Width * k), (int)Math.Ceiling(t.Bounds.Height * k)), new global::Avalonia.Vector(96 * k, 96 * k));
+                rtb.Render(t);
+                using var ms = new MemoryStream();
+                rtb.Save(ms);
+                parts.Add((SkiaSharp.SKBitmap.Decode(ms.ToArray()), t.PointToScreen(new global::Avalonia.Point(0, 0))));
+            }
+            Add(main);
+            if (popup != null) Add(popup);
+            int x0 = parts.Min(p => p.At.X), y0 = parts.Min(p => p.At.Y);
+            int x1 = parts.Max(p => p.At.X + p.Bmp.Width), y1 = parts.Max(p => p.At.Y + p.Bmp.Height);
+            using var bg = new SkiaSharp.SKBitmap(x1 - x0, y1 - y0, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Premul);
+            using (var canvas = new SkiaSharp.SKCanvas(bg))
+            {
+                canvas.Clear(new SkiaSharp.SKColor(20, 18, 28));
+                foreach (var (bmp, at) in parts) canvas.DrawBitmap(bmp, at.X - x0, at.Y - y0);
+            }
+            using var png = bg.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+            File.WriteAllBytes(path, png.ToArray());
+        }
+        finally { foreach (var (bmp, _) in parts) bmp.Dispose(); }
     }
 }

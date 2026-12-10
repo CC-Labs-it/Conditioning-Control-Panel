@@ -133,7 +133,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }, RoutingStrategies.Bubble, handledEventsToo: true);
                 _onlineHover = new Popup
                 {
-                    Child = holder, PlacementTarget = OnlinePill, Placement = PlacementMode.Bottom,
+                    Child = holder, PlacementTarget = OnlinePill,   // WPF MainWindow.OnlineMeter.cs:232 Bottom, left edges level
+                    Placement = WpfPlacement.ModeFor(WpfPlacementMode.Bottom), PlacementConstraintAdjustment = WpfPlacement.Adjust(WpfPlacementMode.Bottom),
                     IsLightDismissEnabled = false, Focusable = false, Topmost = false, ShouldUseOverlayLayer = true,
                 };
                 if (OnlinePill.Parent is Panel host) host.Children.Add(_onlineHover);

@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -174,6 +175,32 @@ public sealed class LeaderboardJumpToMeTests
         var row = (ListBoxItem)list.ContainerFromItem(tab.RankedPage!.Entries!.Single(r => r.UnifiedId == "jm40"))!;
         time.Advance(.13);
         Assert.Equal(0, row.GetVisualDescendants().OfType<Border>().First(b => b.Name == "LbRowCard").BoxShadow.Count);
+    });
+
+    /// <summary>Desk run 1210 item 6 (lane zdesk1): WPF LeaderboardTabView.xaml.cs:185-242 walks the roster three
+    /// measured rows a notch; a held modifier leaves the notch to the list's own viewer (48 DIP, WPF's step).</summary>
+    [Fact]
+    public Task The_wheel_walks_the_roster_three_rows_a_notch() => Run(async (tab, window, _) =>
+    {
+        await Load(tab, window, Board(60, null, null));
+        var list = tab.FindControl<ListBox>("LstLeaderboard")!;
+        var sv = list.GetVisualDescendants().OfType<ScrollViewer>().First();
+        var row = list.ContainerFromIndex(4)!;
+        double pitch = tab.RosterRowPitch();
+        Assert.True(pitch > 12 && pitch != 52, $"pitch {pitch}");
+        Assert.Equal(Enumerable.Range(0, 12).Select(i => list.ContainerFromIndex(i)?.Bounds.Height ?? 0).Max(), pitch, 6);
+        PointerWheelEventArgs Wheel(double dy, KeyModifiers mods = KeyModifiers.None) =>
+            new(row, new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true), window, default, 0, default, mods, new Vector(0, dy));
+
+        var notch = Wheel(-1);
+        row.RaiseEvent(notch);
+        Assert.True(notch.Handled);
+        Assert.Equal(3 * pitch, sv.Offset.Y, 3);
+        row.RaiseEvent(Wheel(1));
+        Assert.Equal(0, sv.Offset.Y, 3);
+
+        row.RaiseEvent(Wheel(-1, KeyModifiers.Control));
+        Assert.Equal(ConditioningControlPanel.Avalonia.Controls.WpfWheelStep.WpfStep, sv.Offset.Y, 3);
     });
 
     private static async Task Load(LeaderboardTabView tab, Window window, string board)

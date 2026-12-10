@@ -71,7 +71,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private Control[] DragSurfaces() => new Control[]
         {
             // Not the speech bubble: it is its own window now (WPF's bubble window is no drag surface).
-            _avatarBorder, this.FindControl<Border>("TitleBox")!, _imgTubeFrame,
+            _avatarBorder, this.FindControl<Border>("TitleBox")!, _imgTubeFrame, Tube3dBackImage,
         };
 
         private void InitWindowing()
@@ -186,6 +186,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             if (e.Property == ClientSizeProperty || e.Property == WindowStateProperty) UpdatePosition();
         }
 
+        /// <summary>The user's own detach / attach (the hero card's chip): with the 3D tube it plays the one-shot.</summary>
         public void ToggleDetached() { if (_isAttached) Detach(); else Attach(); }
 
         /// <summary>WPF MenuItemAttach_Click (ChatInput.cs:999-1016): bring main back first.</summary>
@@ -240,11 +241,12 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         });
 
         /// <summary>WPF Detach (Windowing.cs:2260-2307): a hand-made detach says so; the automatic ones
-        /// (a Chaos run, the bubble egg) call <see cref="SetAttached"/> and stay quiet, as WPF's silent: true.</summary>
+        /// (a Chaos run, the bubble egg) call <see cref="SetAttached"/> and stay quiet, as WPF's silent: true.
+        /// The user's detach plays the 3D tube's one-shot; code moves call SetAttached directly and cut.</summary>
         public void Detach() => RunOnAvatar(() =>
         {
             if (!_isAttached) return;
-            SetAttached(false);
+            SetAttached(false, user: true);
             Giggle("I'm free! Ctrl+scroll to resize!");
         });
 
@@ -252,13 +254,13 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         public void Attach() => RunOnAvatar(() =>
         {
             if (_isAttached) return;
-            SetAttached(true);
+            SetAttached(true, user: true);
             Giggle("Back home~");
         });
 
         /// <summary>WPF Detach/Attach (Windowing.cs:2182-2319): detach frees her where she is and makes
         /// her topmost; attach drops topmost and snaps back beside main. Both persist the mode.</summary>
-        private void SetAttached(bool attached)
+        private void SetAttached(bool attached, bool user = false)
         {
             if (_isAttached == attached) return;
             if (!attached) { RestoreMadeRoom(); ApplyTubeArtFlip(false); }
@@ -267,7 +269,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             _restorePending = false;   // the user's own mode change wins over the saved one
             // WPF Windowing.cs:2352-2359: attach resets her to the base size (not saved).
             if (attached && _currentScale != 1.0) { _currentScale = 1.0; ApplyScale(); }
-            RefreshTubeGlass();
+            _t3UserToggle = user;   // the 3D tube plays its one-shot only for the user's own toggle
+            try { RefreshTubeGlass(); }
+            finally { _t3UserToggle = false; }
             RefreshTubeLayout();
             ApplyModeChrome();
             if (attached)
@@ -297,6 +301,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             var cursor = new Cursor(_isAttached ? StandardCursorType.Arrow : StandardCursorType.SizeAll);
             foreach (var c in DragSurfaces()) c.Cursor = cursor;
             _imgTubeFrame.IsHitTestVisible = !_isAttached;
+            Tube3dBackImage.IsHitTestVisible = !_isAttached;   // the 3D tube's body is a drag surface when free, as the drawing is
             if (this.FindControl<MenuItem>("MenuItemDetach") is { } d) d.IsVisible = _isAttached;
             if (this.FindControl<MenuItem>("MenuItemAttach") is { } a) a.IsVisible = !_isAttached;
             foreach (var n in new[] { "MenuItemShrink", "MenuItemGrow", "MenuItemDismiss" })

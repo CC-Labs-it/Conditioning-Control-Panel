@@ -232,6 +232,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             catch (Exception ex) { Log.Debug("PrizeSheet: focus: {E}", ex.Message); }
         }
 
+        /// <summary>A frame from the kept page while no open holds it (after a close, during its reset): the dressing
+        /// room's last look arrives this way. Null = such frames are dropped, as before.</summary>
+        internal Action<JObject>? KeptPageMessage { get; set; }
+
         private bool _earlyReady;
 
         /// <summary>NativeWebView gives no message source: take frames only from the completed page document, and hold
@@ -275,6 +279,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 return;
             }
             if (_live) _onMessage?.Invoke(o);
+            else KeptPageMessage?.Invoke(o);
         }
 
         /// <summary>After a close (CONTRACT "Reuse"): a page that served the open is told to start over; one still

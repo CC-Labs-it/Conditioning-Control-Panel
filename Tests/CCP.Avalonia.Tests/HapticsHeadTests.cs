@@ -20,7 +20,11 @@ using Xunit;
 namespace CCP.Avalonia.Tests;
 
 /// <summary>Haptics on this head through <see cref="CoreHaptics"/>, only against in-process fakes
-/// (MockProviderV2, an Intiface address nobody listens on) - never a real toy.</summary>
+/// (MockProviderV2, an Intiface address nobody listens on) - never a real toy.
+/// Runs alone: keyboard focus is one per process, and every Dispatcher.UIThread.RunJobs() here also runs the
+/// test bodies other classes have queued on the shared UI thread. One of them showing a window or focusing a
+/// control in that gap blurred the nickname box mid-test, which committed " Desk" early (CI, Windows shard).</summary>
+[Collection(RunsAloneCollection.Name)]
 public sealed class HapticsHeadTests
 {
     [Fact]

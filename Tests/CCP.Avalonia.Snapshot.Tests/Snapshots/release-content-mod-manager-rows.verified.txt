@@ -1645,7 +1645,6 @@
                 Padding: 14,6,14,6,
                 ContextMenu: {
                   Type: ContextMenu,
-                  Placement: Top,
                   SelectedIndex: -1,
                   Selection: {
                     Source: [

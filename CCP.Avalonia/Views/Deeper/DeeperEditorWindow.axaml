@@ -60,7 +60,7 @@
                                               RecognizesAccessKey="True" VerticalAlignment="Center" HorizontalAlignment="Center"/>
                         </Border>
                         <Popup Name="PART_Popup" WindowManagerAddShadowHint="False" IsLightDismissEnabled="False"
-                               IsOpen="{TemplateBinding IsSubMenuOpen, Mode=TwoWay}" Placement="BottomEdgeAlignedLeft" VerticalOffset="2">
+                               IsOpen="{TemplateBinding IsSubMenuOpen, Mode=TwoWay}" fx:WpfPlacement.Mode="Bottom" VerticalOffset="2">
                             <Border Background="{DynamicResource DarkerBgBrush}" BorderBrush="{DynamicResource DeeperAccentBrush}"
                                     BorderThickness="2" CornerRadius="8" Padding="4">
                                 <ScrollViewer Theme="{StaticResource FluentMenuScrollViewer}"
@@ -111,7 +111,7 @@
                             </Grid>
                         </Border>
                         <Popup Name="PART_Popup" WindowManagerAddShadowHint="False" IsLightDismissEnabled="False"
-                               IsOpen="{TemplateBinding IsSubMenuOpen, Mode=TwoWay}" Placement="RightEdgeAlignedTop" HorizontalOffset="-2">
+                               IsOpen="{TemplateBinding IsSubMenuOpen, Mode=TwoWay}" fx:WpfPlacement.Mode="Right" HorizontalOffset="-2">
                             <Border Background="{DynamicResource DarkerBgBrush}" BorderBrush="{DynamicResource DeeperAccentBrush}"
                                     BorderThickness="2" CornerRadius="8" Padding="4">
                                 <ScrollViewer Theme="{StaticResource FluentMenuScrollViewer}"
@@ -470,7 +470,7 @@
 
                 <!-- Change-media popup: file vs URL -->
                 <Popup x:Name="MediaChangePopup" PlacementTarget="{Binding #BtnLinkedMediaChange}"
-                       Placement="Bottom" IsLightDismissEnabled="True">
+                       fx:WpfPlacement.Mode="Bottom" IsLightDismissEnabled="True">
                     <Border Background="{DynamicResource DarkerBgBrush}"
                             BorderBrush="{DynamicResource DeeperAccentBrush}" BorderThickness="2"
                             CornerRadius="6" Padding="6">
@@ -641,7 +641,8 @@
                                     Foreground="{DynamicResource DeeperAccentBrush}"
                                     BorderBrush="{DynamicResource DeeperAccentBrush}" BorderThickness="1">
                                 <Button.Flyout>
-                                    <MenuFlyout FlyoutPresenterTheme="{StaticResource HeroEffectMenuPresenter}" FlyoutPresenterClasses="heroEffect">
+                                    <MenuFlyout FlyoutPresenterTheme="{StaticResource HeroEffectMenuPresenter}" FlyoutPresenterClasses="heroEffect"
+                                                fx:WpfPlacement.Mode="Bottom">
                                         <MenuItem x:Name="HeroEffectHaptic" Header="Haptic"/>
                                         <MenuItem x:Name="HeroEffectFlash" Header="Flash"/>
                                         <MenuItem x:Name="HeroEffectBubble" Header="Bubble"/>
@@ -1490,7 +1491,7 @@
                                Foreground="{DynamicResource DeeperAccentBrush}"/>
                 </Button>
                 <!-- WPF DeeperEditorWindow.xaml:1778: shared, dismissible reference popup. -->
-                <fx:FadePopup x:Name="EditorHelpPopup" Placement="Bottom" IsLightDismissEnabled="True" fx:PopupOpenFx.Animation="Fade"
+                <fx:FadePopup x:Name="EditorHelpPopup" fx:WpfPlacement.Mode="Bottom" IsLightDismissEnabled="True" fx:PopupOpenFx.Animation="Fade"
                        ShouldUseOverlayLayer="True">
                     <Border Background="{DynamicResource DarkerBgBrush}"
                             BorderBrush="{DynamicResource DeeperAccentBrush}" BorderThickness="1"
@@ -1516,7 +1517,7 @@
                            ToolTip.Tip="{loc:Str deeper_editor_tt_validation}"/>
                 <fx:FadePopup x:Name="ValidationDetailsPopup" fx:PopupOpenFx.Animation="Fade"
                        PlacementTarget="{Binding #TxtValidationSummary}"
-                       Placement="Top" IsLightDismissEnabled="True">
+                       fx:WpfPlacement.Mode="Top" IsLightDismissEnabled="True">
                     <Border Background="{DynamicResource DarkerBgBrush}"
                             BorderBrush="{DynamicResource DeeperAccentBrush}" BorderThickness="1"
                             CornerRadius="6" Padding="12,10"

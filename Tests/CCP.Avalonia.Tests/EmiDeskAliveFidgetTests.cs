@@ -17,6 +17,8 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
+// Runs alone: its EmiTestScope stays installed across Task.Delay awaits, so a test that ran in that gap patted and read the scope's fresh EmiState instead of its own.
+[Collection(RunsAloneCollection.Name)]
 public class EmiDeskAliveFidgetTests
 {
     private static T Field<T>(EmiDeskWindow d, string n) =>

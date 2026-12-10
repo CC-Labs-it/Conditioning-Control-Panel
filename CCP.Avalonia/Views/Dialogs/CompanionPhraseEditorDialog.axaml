@@ -141,7 +141,7 @@
                         <Popup x:Name="PART_Popup" WindowManagerAddShadowHint="False"
                                IsOpen="{TemplateBinding IsDropDownOpen, Mode=TwoWay}"
                                MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}"
-                               PlacementTarget="Background" IsLightDismissEnabled="True" InheritsTransform="True">
+                               PlacementTarget="Background" fx:WpfPlacement.Mode="Bottom" IsLightDismissEnabled="True" InheritsTransform="True">
                             <Border Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource PinkBrush}"
                                     BorderThickness="1" CornerRadius="0" Margin="0,2,0,0">
                                 <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}" VerticalScrollBarVisibility="Auto">
@@ -243,7 +243,7 @@
                         <StackPanel>
                             <!-- GroupStyle.HeaderTemplate. WPF built "Name (ItemCount)" out of four
                                  Runs; PhraseGroup.Header is the same string, formed once. -->
-                            <Border Background="#20203C" CornerRadius="6,6,0,0" Padding="10,8" Margin="0,8,0,0">
+                            <Border Classes="phrasehead" Background="#20203C" CornerRadius="6,6,0,0" Padding="10,8" Margin="0,8,0,0">
                                 <TextBlock FontSize="13" FontWeight="SemiBold" Foreground="#FF69B4"
                                            Text="{Binding Header}"/>
                             </Border>

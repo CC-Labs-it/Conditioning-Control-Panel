@@ -96,6 +96,46 @@ public class LaunchMigrationsTests
         finally { CoreSettings.ServiceProvider = oldProvider; root.Delete(true); }
     }
 
+    /// <summary>Owner 2026-12-10, "3D by default": the launch moves a generation never picked on the pill to 3D once and
+    /// saves; a Classic picked on the pill stays; a second launch writes nothing.</summary>
+    [Fact]
+    public void LaunchGivesThreeDToAGenerationNeverPickedAndKeepsAPickedClassic()
+    {
+        var root = Directory.CreateTempSubdirectory("ccp-launch-3d");
+        try
+        {
+            var assets = Path.Combine(root.FullName, "assets");
+            var file = Path.Combine(root.FullName, "settings.json");
+            File.WriteAllText(file, """{"AvatarGeneration":"v1","MigratedFlashClickableDecoupling":true}""");
+            var settings = new SettingsService(file);
+            settings.Current.CompanionProgressData[(int)CompanionId.OGBambiSprite] = CompanionProgress.CreateNew(CompanionId.OGBambiSprite);
+            AvApp.RunLaunchMigrations(settings, assets, root.FullName);
+            Assert.Equal("v2", settings.Current.AvatarGeneration);
+            Assert.True(settings.HasPendingSave);
+            Assert.True(settings.TrySaveImmediate());
+            Assert.Equal("v2", new SettingsService(file).Current.AvatarGeneration);
+
+            // The player picks Classic on the pill: it stays through every later launch, and they write nothing.
+            settings.Current.AvatarGenerationChosen = true;
+            settings.Current.AvatarGeneration = "v1";
+            Assert.True(settings.TrySaveImmediate());
+            var next = new SettingsService(file);
+            AvApp.RunLaunchMigrations(next, assets, root.FullName);
+            Assert.Equal("v1", next.Current.AvatarGeneration);
+            Assert.False(next.HasPendingSave);
+
+            // A profile that picked Classic before its first launch of this build keeps it too.
+            File.WriteAllText(file, """{"AvatarGeneration":"v1","AvatarGenerationChosen":true,"MigratedFlashClickableDecoupling":true}""");
+            var picked = new SettingsService(file);
+            picked.Current.CompanionProgressData[(int)CompanionId.OGBambiSprite] = CompanionProgress.CreateNew(CompanionId.OGBambiSprite);
+            AvApp.RunLaunchMigrations(picked, assets, root.FullName);
+            Assert.Equal("v1", picked.Current.AvatarGeneration);
+            Assert.True(picked.Current.AvatarGeneration3dDefaultApplied);
+            picked.TrySaveImmediate();
+        }
+        finally { root.Delete(true); }
+    }
+
     // WPF App.xaml.cs:2612-2633: the migration reads the saved FlashClickable before the crash heal puts the
     // journal's value back. A session left clicking on (journal: off) must keep gaze pop and linger on.
     [Fact]

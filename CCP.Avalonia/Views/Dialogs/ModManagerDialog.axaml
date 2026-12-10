@@ -291,7 +291,7 @@
                             HorizontalAlignment="Right" Theme="{StaticResource CcpBtn}" FontSize="14" Padding="14,6">
                         <TextBlock Text="..."/>
                         <Button.ContextMenu>
-                            <ContextMenu x:Name="MoreMenu" Classes="modMore" Placement="Top">
+                            <ContextMenu x:Name="MoreMenu" Classes="modMore">
                                 <MenuItem x:Name="BtnInstall" Header="{loc:Str btn_install_from_file}"/>
                                 <MenuItem x:Name="BtnExport" Header="{loc:Str btn_export_current}"/>
                                 <Separator x:Name="SepModActions"/>

@@ -59,6 +59,7 @@
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         xmlns:companion="clr-namespace:ConditioningControlPanel.Services.Companion;assembly=CCP.Core"
         xmlns:plat="clr-namespace:ConditioningControlPanel.Avalonia.Platform"
+        xmlns:snow="clr-namespace:ConditioningControlPanel.Avalonia.Views.Overlays"
         x:Class="ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow" FontFamily="Segoe UI"
         x:CompileBindings="False"
         Title="Conditioning Control Panel"
@@ -91,16 +92,16 @@
             <Setter Property="Template">
                 <ControlTemplate TargetType="Button">
                     <Grid Background="Transparent">
-                        <Border x:Name="NavActiveFill" Background="{TemplateBinding Background}"
+                        <Border x:Name="NavActiveFill" snow:SnowEdges.Plate="True" Background="{TemplateBinding Background}"
                                 CornerRadius="0,12,12,0" Margin="0,0,4,0" Opacity="0" IsHitTestVisible="False"/>
-                        <Border x:Name="NavHover" Background="#14FFFFFF"
+                        <Border x:Name="NavHover" snow:SnowEdges.Plate="True" Background="#14FFFFFF"
                                 CornerRadius="0,12,12,0" Margin="0,0,4,0" Opacity="0" IsHitTestVisible="False"/>
                         <ContentPresenter Margin="0,1,0,0" Content="{TemplateBinding Content}"
                                           ContentTemplate="{TemplateBinding ContentTemplate}"
                                           HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
-                        <Border x:Name="NavFocusRing" BorderBrush="#E6FFFFFF" BorderThickness="2" CornerRadius="10"
+                        <Border x:Name="NavFocusRing" snow:SnowEdges.Plate="True" BorderBrush="#E6FFFFFF" BorderThickness="2" CornerRadius="10"
                                 Margin="6,0,8,0" IsVisible="False" IsHitTestVisible="False"/>
-                        <Border x:Name="NavActiveBar" Width="4" HorizontalAlignment="Left" Margin="0,8"
+                        <Border x:Name="NavActiveBar" snow:SnowEdges.Plate="True" Width="4" HorizontalAlignment="Left" Margin="0,8"
                                 Background="{TemplateBinding BorderBrush}" CornerRadius="0,2,2,0"
                                 IsVisible="False" IsHitTestVisible="False"/>
                     </Grid>
@@ -793,7 +794,7 @@
                                                           Margin="10,0,19,0" VerticalAlignment="Center" HorizontalAlignment="Left"
                                                           Foreground="White"/>
                                         <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" WindowManagerAddShadowHint="False"
-                                               Placement="Bottom" Focusable="False">
+                                               fx:WpfPlacement.Mode="Bottom" Focusable="False">
                                             <Border Background="{DynamicResource PanelBgBrush}" BorderBrush="#3A3A5C"
                                                     BorderThickness="1" CornerRadius="0" Margin="0,2,0,0"
                                                     MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}">
@@ -1160,7 +1161,7 @@
                                                            Margin="8,6,25,6" VerticalAlignment="Center" IsHitTestVisible="False"
                                                            IsVisible="{Binding SelectedItem, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static ObjectConverters.IsNull}}"/>
                                                 <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" WindowManagerAddShadowHint="False"
-                                                       Placement="Bottom" Focusable="False">
+                                                       fx:WpfPlacement.Mode="Bottom" Focusable="False">
                                                     <Border Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource PinkBrush}"
                                                             BorderThickness="1" CornerRadius="0" Margin="0,2,0,0"
                                                             MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}">
@@ -1246,7 +1247,7 @@
                                                                   Margin="6,4,18,4" VerticalAlignment="Center" HorizontalAlignment="Left"
                                                                   Foreground="{StaticResource TextLightBrush}"/>
                                                 <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" WindowManagerAddShadowHint="False"
-                                                       Placement="Bottom" Focusable="False">
+                                                       fx:WpfPlacement.Mode="Bottom" Focusable="False">
                                                     <Border Background="{DynamicResource SurfaceBgBrush}" BorderBrush="#3D3D60"
                                                             BorderThickness="1" CornerRadius="0" Margin="0,2,0,0">
                                                         <ScrollViewer MaxHeight="300" ScrollViewer.VerticalScrollBarVisibility="Auto">
@@ -1560,7 +1561,7 @@
                             </Image>
                             <!-- WPF tier hover: left of the badge, above the account menu, never a hit target. -->
                             <Popup x:Name="ProfileTierBadgePopup" PlacementTarget="{Binding #ProfileBubbleTierBadge}"
-                                   Placement="Left" IsLightDismissEnabled="False" IsHitTestVisible="False" Focusable="False">
+                                   fx:WpfPlacement.Mode="Left" IsLightDismissEnabled="False" IsHitTestVisible="False" Focusable="False">
                                 <Image x:Name="ProfileTierBadgeBig" Height="72" Margin="12"
                                        RenderOptions.BitmapInterpolationMode="HighQuality"
                                        RenderTransformOrigin="100%,50%" IsHitTestVisible="False"/>
@@ -2671,7 +2672,7 @@
                                     </Grid>
                                 </Border>
 
-                                <!-- WPF MainWindow.xaml:2979-3015: Prize Counter, then Rain (only while RainV2Gate.On),
+                                <!-- WPF MainWindow.xaml:2979-3015: Prize Counter, then Rain (only while RainV2Gate.RainDoorsOn: Rain holds the V2 slot),
                                      after Avatar and before the Modding guide. -->
                                 <!-- Prize Counter -->
                                 <Border Background="{DynamicResource SurfaceBgBrush}" CornerRadius="8" Padding="12" Margin="0,0,0,8">
@@ -2686,7 +2687,7 @@
                                     </Grid>
                                 </Border>
 
-                                <Border x:Name="HelpRainRow" IsVisible="{x:Static companion:RainV2Gate.On}"
+                                <Border x:Name="HelpRainRow" IsVisible="{x:Static companion:RainV2Gate.RainDoorsOn}"
                                         Background="{DynamicResource SurfaceBgBrush}" CornerRadius="8" Padding="12" Margin="0,0,0,8">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
                                         <fx:IconGlyph Kind="Wand" Size="22" Margin="0,0,12,0" VerticalAlignment="Center"/>

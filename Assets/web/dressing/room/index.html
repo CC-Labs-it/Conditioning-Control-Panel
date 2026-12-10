@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dressing room</title>
+<link rel="stylesheet" href="./room.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "../viewer/vendor/three/build/three.module.js",
+    "three/addons/": "../viewer/vendor/three/addons/"
+  }
+}
+</script>
+</head>
+<body>
+<!-- The dressing room inside the panel's counter sheet. Nothing here is bought or owned and the tube is never changed;
+     what she wears is saved by the host as her look record (room.js, Core Avatar3dLookRecord). Her files are not in
+     this folder: the host serves them under ../build/ from a private folder, and without them the page only says they
+     are not installed. -->
+<div class="sheet" id="sheet">
+  <header class="s-head">
+    <h1 class="s-title">Dressing room</h1>
+    <span class="s-gap"></span>
+    <button class="s-ico" id="sound" aria-pressed="false" title="Sound"></button>
+    <button class="s-close" id="close">Close</button>
+  </header>
+  <nav class="s-tabs" id="tabs"></nav>
+  <div class="s-main">
+    <section class="stage" id="stage">
+      <div class="drape"></div>
+      <div class="pool" id="pool"></div>
+      <canvas id="canvas"></canvas>
+      <div class="fx" id="fx"></div>
+      <div class="camrow" id="camrow"></div>
+      <div class="actcol" id="actcol"></div>
+      <div class="dock" id="dock">
+        <div class="dock-row">
+          <button class="btn line small" id="undo" title="Put it back"></button>
+          <button class="btn line small" id="dice" title="Surprise me"></button>
+        </div>
+      </div>
+      <div class="veil" id="veil"><div class="veil-in"><img id="veil-star" src="./star.png" alt=""><b id="veil-t">Getting her ready</b><i id="veil-track"><u id="veil-bar"></u></i></div></div>
+    </section>
+    <section class="rack" id="rack"></section>
+  </div>
+</div>
+<script type="module" src="./room.js"></script>
+</body>
+</html>

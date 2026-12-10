@@ -120,15 +120,17 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
     {
         /// <summary>The mask's runs mapped onto <paramref name="dest"/> (the picture's drawn rect in
         /// window px), rounded OUTWARDS so a painted edge on a fractional pixel still takes the click.
-        /// Set <paramref name="flipX"/> when the image is horizontally mirrored.</summary>
-        internal static void AddArt(List<PixelRect> into, TubeArtMask mask, Rect dest, bool flipX = false)
+        /// Set <paramref name="flipX"/> when the image is horizontally mirrored; <paramref name="pad"/> (px) widens
+        /// every run on all sides (the window region's room for a loop that paints a little past its still).</summary>
+        internal static void AddArt(List<PixelRect> into, TubeArtMask mask, Rect dest, bool flipX = false, double pad = 0)
         {
             if (mask.Width <= 0 || mask.Height <= 0 || dest.Width <= 0 || dest.Height <= 0) return;
             double sx = dest.Width / mask.Width, sy = dest.Height / mask.Height;
             foreach (var r in mask.Runs)
             {
                 double x = flipX ? dest.X + (mask.Width - r.X1) * sx : dest.X + r.X0 * sx;
-                AddBox(into, new Rect(x, dest.Y + r.Y0 * sy, (r.X1 - r.X0) * sx, (r.Y1 - r.Y0) * sy));
+                var box = new Rect(x, dest.Y + r.Y0 * sy, (r.X1 - r.X0) * sx, (r.Y1 - r.Y0) * sy);
+                AddBox(into, pad > 0 ? box.Inflate(pad) : box);
             }
         }
 
@@ -169,16 +171,27 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         }
 
         /// <summary>Every rect cut to <paramref name="clip"/> (the attached dock cut, #1847) and to the
-        /// window; empties dropped. Overlaps are fine: XFixesCreateRegion unions them.</summary>
-        internal static PixelRect[] Finish(List<PixelRect> rects, PixelRect window, PixelRect? clip)
+        /// window; empties dropped. Overlaps are fine: XFixesCreateRegion unions them.
+        /// <paramref name="solid"/> rects are opaque controls (the title plate with its pill and hanger):
+        /// they are cut to the window only. The dock cut exists for her CLEAR margin over the shell; a
+        /// plate that reaches past the seam is painted over the shell, so it takes its own clicks and
+        /// hover there (desk run app8, 2026-12-08: the widened pill pushed the hanger past the seam and
+        /// its clicks and hover fell through to the shell).</summary>
+        internal static PixelRect[] Finish(List<PixelRect> rects, PixelRect window, PixelRect? clip, IReadOnlyList<PixelRect>? solid = null)
         {
             var bound = clip is { } c ? Intersect(window, c) : window;
-            var result = new List<PixelRect>(rects.Count);
+            var result = new List<PixelRect>(rects.Count + (solid?.Count ?? 0));
             foreach (var r in rects)
             {
                 var cut = Intersect(r, bound);
                 if (cut.Width > 0 && cut.Height > 0) result.Add(cut);
             }
+            if (solid != null)
+                foreach (var r in solid)
+                {
+                    var cut = Intersect(r, window);
+                    if (cut.Width > 0 && cut.Height > 0) result.Add(cut);
+                }
             return result.ToArray();
         }
 
@@ -200,6 +213,24 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     if (cut.Width > 0 && cut.Height > 0) result.Add(cut);
                 }
             return result.ToArray();
+        }
+
+        /// <summary>The DETACHED tube's window region on Windows: every part that can paint, cut to the window.
+        /// The hit-test hook's HTTRANSPARENT never reaches another program, so over another program's window
+        /// her clear corners took its clicks and the press activated (and dragged) the tube (desk run 1210b,
+        /// 2026-12-10). WPF's layered tube passed every clear pixel to whatever was under it; a region takes the
+        /// clear corners out of the window, so they do here too. A region also clips the drawing, which is why
+        /// <paramref name="paint"/> holds everything that can paint, never only the input shape. Nothing laid out
+        /// yet gives null (the whole window): an empty region would make her invisible.</summary>
+        internal static PixelRect[]? FreeRegion(IReadOnlyList<PixelRect> paint, PixelRect window)
+        {
+            var result = new List<PixelRect>(paint.Count);
+            foreach (var r in paint)
+            {
+                var cut = Intersect(r, window);
+                if (cut.Width > 0 && cut.Height > 0) result.Add(cut);
+            }
+            return result.Count == 0 ? null : result.ToArray();
         }
 
         private static PixelRect Intersect(PixelRect a, PixelRect b)

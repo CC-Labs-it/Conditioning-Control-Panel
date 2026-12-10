@@ -1107,6 +1107,7 @@ namespace ConditioningControlPanel.Avalonia
                 (ConditioningControlPanel.Services.ShopCosmeticsRegistry.AllAvatarIds(), ConditioningControlPanel.Services.ShopCosmeticsRegistry.FrameIds());
             Controls.ButtonAccessibleName.Install();   // a panel-content button is not read as its type name
             Controls.PlaceholderLook.Install();        // WPF's placeholders are opaque, one brush in every state
+            Controls.WpfWheelStep.Install();           // a wheel notch moves a plain ScrollViewer 48 DIP, as WPF
 
             // Load the language table before any view binds a string. The WPF head does this in
             // App.OnStartup; every head must, because LocalizationManager holds no language until
@@ -2471,6 +2472,8 @@ namespace ConditioningControlPanel.Avalonia
                     if (s.ActivePersonalityPresetId != prevPreset || (s.CompanionPrompt?.UseCustomPrompt == true) != prevCustom)
                         changed = true;
                 }
+                // Owner 2026-12-10, "3D by default": once per profile, a generation never picked on the pill moves to 3D.
+                if (ConditioningControlPanel.Services.Companion.AvatarGenerationRule.ApplyThreeDDefault(s)) changed = true;
                 if (changed) settings.Save();
                 // WPF App.xaml.cs:2798 retries legacy personality migration on every launch; saves only on a change.
                 new ConditioningControlPanel.Services.PersonalityService().MigrateFromLegacy(s, saveWhenUnchanged: false);
