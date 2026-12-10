@@ -2220,5 +2220,12 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Decision: keep the truthful answer. The clip starts at the same moment as on WPF, the reply is not delayed, and a clip that could not play is reported as such instead of as played. Same on Windows and Linux.</li>
 <li>Tests: <code>Sync7CompanionAudioTests</code>, <code>Sync7AudioTests</code> (the audio surface answers only on a real start).</li>
 </ul>
+<h2 id="2026-12-10-scheduler-launch-check">2026-12-10: The Scheduler's launch check respects a stop by hand and a running engine (lane z16, audit e1 item 7; WPF defect not ported)</h2>
+<ul>
+<li>Question: WPF <code>CheckSchedulerOnStartup</code> (<code>MainWindow.StartStop.cs:811-830</code>) runs once, 60 s after launch, and inside the window calls <code>StartEngine()</code> with no look at <code>_isRunning</code> or <code>_manuallyStoppedDuringSchedule</code>. A player who pressed START during that minute gets every feature started a second time over the running engine, and one who pressed Stop inside the window has the engine started again behind their back, which the 30 s tick itself never does (<code>:851</code>). Does this head copy that?</li>
+<li>Decision: no. <code>SchedulerRun.CheckOnStartup</code> returns nothing after a stop by hand inside the window, and <code>MainShellWindow.ApplySchedulerAction</code> starts the engine only when it is off (<code>MainShellWindow.Scheduler.cs</code>); a panic in the grace minute also wins (<code>PanicAftermath.HoldsEngineRestart</code>). Everything else is WPF's: the same window rule, the tray hide and the "Scheduler Active" notice, and the auto-started mark, so the window's end stops the engine as WPF does. Same on Windows and Linux (with no tray host on Linux the panel stays up and the notice still shows).</li>
+<li>Stricter (GUARD): a stop by hand in the first minute holds here and is undone on WPF.</li>
+<li>Tests: Core <code>SchedulerRunTests.PanicBeforeFirstTickOrGraceCallbackBlocksStartUntilWindowExit</code>, <code>SchedulerPanicTests</code>.</li>
+</ul>
 </body>
 </html>
