@@ -2206,5 +2206,11 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Decision: at Motion Full and Reduced, whatever the performance tier, the tile turns and breathes exactly as WPF (<code>MainShellWindow.IntakePassMayTurn</code>). At Motion Off the tile shows the pass card still with no breath, the face WPF parks on when the tile is off screen: an accessibility extra, because Off promises no animation at all. Gentle Visuals and the system's animation-effects switch (Windows &quot;Animation effects&quot; off), which already held the tile on this head by capping the level, keep holding it the same way (a guard and an accessibility extra, never loosened to match WPF). The panel stand-down while the engine, a session or Lockdown runs (AGENTS.md PANEL STANDS DOWN WHILE THE SHOW RUNS) is the only other thing that stills it. Same on Windows and Linux.</li>
 <li>Tests: <code>TabTransitionsTests.IntakePassTileTurnsAtFullAndReducedAndStandsStillAtOff</code>, <code>IntakeTurnSwapsAtTheThinPointAndCtaUsesTheSharedBeat</code>.</li>
 </ul>
+<h2 id="2026-12-10-video-forcecleanup-idle-presence">2026-12-10: A force-stopped mandatory video sets the Discord presence back to idle (lane z4, audit d4 B3 / c9 item 10; WPF defect not ported)</h2>
+<ul>
+<li>WPF <code>VideoService.ForceCleanup</code> (<code>Services/Video/VideoService.cs:2714-2747</code>) closes the clip and releases the queue slot but never touches the presence; only <code>Cleanup</code> (<code>:8110-8123</code>) and the next <code>PlayVideo</code> (<code>:3198</code>) do. After a wedge rescue, a session switch or a stack-guard ForceCleanup while the engine keeps running, WPF's Discord status stays on "Watching" with no video on screen until some other feature writes it (panic hides this because its engine stop rewrites it).</li>
+<li>Decision: this head sets the idle presence when its ForceCleanup actually closed a clip (<code>MandatoryVideoScheduler.ForceCleanup</code>), so the status never claims a video that is gone. The bubble half of the same method is the 2026-09-30 grace pause and output heal row.</li>
+<li>Tests: <code>DiscordActivityCallersTests.VideoPublishesAtPlaybackAndRestoresFlashOrIdle</code>.</li>
+</ul>
 </body>
 </html>

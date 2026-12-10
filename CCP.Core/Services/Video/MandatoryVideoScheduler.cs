@@ -924,7 +924,8 @@ namespace ConditioningControlPanel.Services
                 catch (Exception ex) { Log.Warning(ex, "VideoService: close failed"); }
                 if (!heldReplay) return;
             }
-            // Deviation: WPF ForceCleanup leaves the presence on "Watching"; a closed clip is not watched.
+            // Deviation (decisions 2026-12-10-video-forcecleanup-idle-presence): WPF ForceCleanup leaves the presence
+            // on "Watching"; a closed clip is not watched.
             CoreDiscord.Service?.SetIdleActivity();
             if (_running) CoreBubbles.Resume();   // Stop() clears _running first: no resume after an engine stop
         }
