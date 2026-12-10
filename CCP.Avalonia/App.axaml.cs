@@ -692,10 +692,11 @@ namespace ConditioningControlPanel.Avalonia
                 }
                 return;
             }
-            // WPF EffectPayload.cs:297-307: the audio payload reuses the subliminal whisper.
+            // WPF EffectPayloadFiring.cs:46, 166: both payloads call FlashSubliminal(), whose card always
+            // shows (never rested by Super Afterglow running alone; only the ambient tick rests it).
             if (payload is Services.Chaos.SubliminalPayload or Services.Chaos.AudioPayload)
             {
-                if (CoreSubliminal.PickPhrase() is { } phrase) CoreSubliminal.ShowProvider?.Invoke(phrase);
+                Views.Overlays.SubliminalWhisperShow.FlashOneShot();
                 return;
             }
             if (payload is Services.Chaos.OverlayPayload overlay)

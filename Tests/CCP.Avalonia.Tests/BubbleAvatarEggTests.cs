@@ -132,7 +132,7 @@ public sealed class BubbleAvatarEggTests
         var oldAudio = CoreAudio.PlayOneShotProvider; var oldOverride = CoreModArt.AudioOverridePathProvider;
         var oldMaster = CoreSettings.Current.MasterVolume; var oldBubbleVolume = CoreSettings.Current.BubblesVolume;
         var oldChecks = BubbleOverlay.SkipPlatformChecksForTests;
-        var oldPool = CoreSettings.Current.SubliminalPool; var oldShow = CoreSubliminal.ShowProvider;
+        var oldPool = CoreSettings.Current.SubliminalPool; var oldShow = CoreSubliminal.ShowProvider; var oldOneShot = SubliminalWhisperShow.OneShot;
         var oldDay = CoreSettings.Current.AmbientBubbleXpDayKey; var oldPaid = CoreSettings.Current.AmbientBubbleXpPaidToday;
         var avatar = new BubbleAvatarEgg.Avatar((_, _) => Task.CompletedTask, () => Task.CompletedTask, (_, _) => { });
         var egg = new BubbleAvatarEgg(() => true, () => avatar, BubbleOverlay.Field.Bubbles, new Hit(),
@@ -146,7 +146,8 @@ public sealed class BubbleAvatarEggTests
             CoreModArt.AudioOverridePathProvider = _ => soundPath;
             CoreAudio.PlayOneShotProvider = (_, volume, _, _, _) => volumes.Add(volume);
             CoreSettings.Current.SubliminalPool = new Dictionary<string, bool> { ["test"] = true };
-            CoreSubliminal.ShowProvider = _ => delivered++;
+            CoreSubliminal.ShowProvider = _ => { };
+            SubliminalWhisperShow.OneShot = _ => delivered++;   // WPF FlashSubliminal(): the one-shot route
             BubbleOverlay.Popped += Popped;
             BubbleOverlay.SkipPlatformChecksForTests = true; BubbleOverlay.EggOverride = egg;
             host.Show(); BubbleOverlay.Start(host);
@@ -160,7 +161,7 @@ public sealed class BubbleAvatarEggTests
         {
             BubbleOverlay.Stop(); BubbleOverlay.EggOverride = null; BubbleOverlay.Popped -= Popped;
             BubbleOverlay.SkipPlatformChecksForTests = oldChecks;
-            CoreSettings.Current.SubliminalPool = oldPool; CoreSubliminal.ShowProvider = oldShow;
+            CoreSettings.Current.SubliminalPool = oldPool; CoreSubliminal.ShowProvider = oldShow; SubliminalWhisperShow.OneShot = oldOneShot;
             CoreSettings.Current.MasterVolume = oldMaster; CoreSettings.Current.BubblesVolume = oldBubbleVolume;
             CoreAudio.PlayOneShotProvider = oldAudio; CoreModArt.AudioOverridePathProvider = oldOverride;
             System.IO.File.Delete(soundPath);
