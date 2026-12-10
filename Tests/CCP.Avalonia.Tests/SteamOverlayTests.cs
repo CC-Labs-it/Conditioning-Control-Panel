@@ -52,9 +52,11 @@ public class SteamOverlayTests
             Assert.IsType<Border>(tint.Content);
             Assert.False(SteamOverlay.On);
 
+            // The fog draws over the flat tint (two layers in WPF); the tint steps aside only behind its veil.
             SuperStageHost.SteamSurface(true);
             Assert.True(SteamOverlay.On);
-            var fog = Assert.IsType<SteamCanvas>(tint.Content);
+            var fog = Assert.IsType<SteamCanvas>(tint.Steam);
+            Assert.Contains(tint.Flat, ((Panel)tint.Content!).Children);
 
             // The picture is Core's; here it only has to draw a monitor's field without throwing.
             SuperStageHost.Stage.SteamOn = true;
@@ -67,6 +69,7 @@ public class SteamOverlayTests
             SuperStageHost.SteamSurface(false);
             Assert.False(SteamOverlay.On);
             Assert.IsType<Border>(tint.Content);
+            Assert.Null(tint.Steam);
 
             // Closing the tint tells the stage, and the stage finds no surface to keep the fog on.
             SuperStageHost.SteamSurface(true);

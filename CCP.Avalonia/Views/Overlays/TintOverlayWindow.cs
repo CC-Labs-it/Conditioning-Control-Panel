@@ -124,14 +124,35 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }, DispatcherPriority.Background);
         }
 
-        /// <summary>Super Steam: swap the flat wash for the fog and back. The flat brush keeps
-        /// following <see cref="SetTint"/> underneath, so the wash is right the moment the fog leaves.</summary>
+        /// <summary>Super Steam: the fog draws over the flat wash, which stays under it (WPF SteamLayer and
+        /// PinkTintLayer are two layers in one slot). The wash steps aside behind its own veil only while Steam really
+        /// replaces it (<see cref="PinkFilterOverlay.PushStepAside"/>); during a weekly try or a hold both show.</summary>
         public void SetSteam(bool on)
         {
             if (on == (_steam != null)) return;
-            if (on) Content = _steam = new SteamCanvas(_px, _scale);
-            else { _steam = null; Content = _flat; }
+            Content = null;   // the wash moves between the window and the stack
+            if (on)
+            {
+                _steam = new SteamCanvas(_px, _scale);
+                _stack = new Grid { IsHitTestVisible = false, Children = { _flat, _steam } };
+                Content = _stack;
+            }
+            else
+            {
+                _steam = null;
+                _stack?.Children.Clear();
+                _stack = null;
+                Content = _flat;
+            }
         }
+
+        private Grid? _stack;
+
+        /// <summary>Tests: the fog over the wash while Steam is on, else null.</summary>
+        internal SteamCanvas? Steam => _steam;
+
+        /// <summary>Tests: the flat wash (always present, under the fog while Steam is on).</summary>
+        internal Border Flat => _flat;
 
         /// <summary>The fog moved: draw it again.</summary>
         public void InvalidateSteam() => _steam?.InvalidateVisual();
