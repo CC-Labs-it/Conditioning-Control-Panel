@@ -85,7 +85,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private Size _crackFit;
 
         private static readonly Color SparkPink = Color.FromRgb(0xFF, 0x8F, 0xD0);
-        private static readonly Color SparkDust = Color.FromRgb(0xE8, 0xDC, 0xE4);
+        internal static readonly Color SparkDust = Color.FromRgb(0xE8, 0xDC, 0xE4);
 
         /// <summary>Make this flash a card (WPF FlashService.AttachDeck :2726). Grows the window by
         /// <paramref name="padPx"/> on each edge; the host places it with <see cref="GlowPadPx"/>.</summary>

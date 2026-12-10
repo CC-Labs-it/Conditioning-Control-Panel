@@ -206,6 +206,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal bool DrewBack { get; private set; }
         internal float DrewBandPx { get; private set; }
 
+        /// <summary>--render-all (RenderProof): the face layer of the sample Deck card (FlashOverlayWindow.DeckSample, two
+        /// flips in, never shown). It paints what the profile wears: with no bought look worn the stock card draws nothing
+        /// here (WPF FlashLayer.cs:747-757), and the whole worn card is the FlashDeckCard still.</summary>
+        internal DeckLookLayer() : this(FlashOverlayWindow.DeckSample(), sparks: false) { }
+
         internal DeckLookLayer(FlashOverlayWindow owner, bool sparks)
         {
             _owner = owner;

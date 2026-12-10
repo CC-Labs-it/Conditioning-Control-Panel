@@ -30,6 +30,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal int Count { get; private set; }
         internal ReadOnlySpan<Dot> Dots => _dots.AsSpan(0, Count);
 
+        /// <summary>--render-all (RenderProof): a flip's puff a tenth of a second out, with the crack's dust falling from
+        /// up and left of the centre, laid out as FlashOverlayWindow.DrawDeckSparks lays it (Core FlickerShatter.SwapSparks,
+        /// motion Full, a fixed seed), about the middle of the render frame.</summary>
+        internal DeckSparkDots() : this(32)
+        {
+            var sparks = global::ConditioningControlPanel.Services.Flash.FlickerShatter.SwapSparks(
+                global::ConditioningControlPanel.Models.MotionLevel.Full, new Random(7), 8, -60, -40);
+            global::ConditioningControlPanel.Services.Flash.FlickerShatter.StepSparks(sparks, 0.1);
+            const double cx = 550, cy = 390;
+            foreach (var sp in sparks)
+            {
+                var a = sp.Alpha;
+                if (a <= 0) continue;
+                if (sp.Mote) Add(cx + sp.X, cy + sp.Y, 0.8 + 0.7 * a, SampleColour(FlashOverlayWindow.SparkDust, a * 0.55), additive: false);
+                else Add(cx + sp.X, cy + sp.Y, 1 + 2.2 * a, SampleColour(Colors.White, a), additive: true);
+            }
+        }
+
+        private static SKColor SampleColour(Color c, double alpha) => new(c.R, c.G, c.B, (byte)Math.Clamp(alpha * 255, 0, 255));
+
         internal DeckSparkDots(int capacity)
         {
             _dots = new Dot[Math.Max(1, capacity)];

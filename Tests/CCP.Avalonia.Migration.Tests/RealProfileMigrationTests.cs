@@ -541,6 +541,11 @@ public sealed class RealProfileMigrationTests
                 // start (OG Bambi Sprite), as WPF App.xaml.cs:2612-2624 and 2787 do at launch.
                 else if (LaunchMigrationsRan(key, value, now, original))
                     expect("launch-migrations-ran");
+                // Expected: the one-time rescue of an old install folder's media marks the profile done at
+                // launch, whether or not it found anything to copy, as WPF App.xaml.cs:2725 starts and
+                // :6286-6342 (MigrateAssetsToUserFolder) sets it, unless a custom assets folder exists.
+                else if (AssetRescueMarkedAtLaunch(key, value, now, original))
+                    expect("asset-rescue-marked-at-launch");
                 else yield return "value changed: " + key;
                 continue;
             }
@@ -565,6 +570,15 @@ public sealed class RealProfileMigrationTests
             "ActiveCompanionId" => noProgress && now.Type == JTokenType.Integer && (int)now == (int)CompanionId.OGBambiSprite,
             _ => false,
         };
+    }
+
+    private static bool AssetRescueMarkedAtLaunch(string key, JToken original, JToken now, JObject before)
+    {
+        if (key != "HasMigratedAssetsToUserFolder") return false;
+        bool wasUnset = original.Type == JTokenType.Null || (original.Type == JTokenType.Boolean && !(bool)original);
+        var custom = (string?)before["CustomAssetsPath"];
+        bool customFolder = !string.IsNullOrWhiteSpace(custom) && Directory.Exists(custom);
+        return wasUnset && !customFolder && now.Type == JTokenType.Boolean && (bool)now;
     }
 
     private static bool AwarenessPrivacySeededAtLaunch(string key, JToken original, JToken now, JObject before)

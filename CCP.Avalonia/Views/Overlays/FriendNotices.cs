@@ -55,7 +55,27 @@ internal sealed class FriendNotices : Window
     internal static readonly BoxShadows CardShadow = BoxShadows.Parse("0 5 18 0 #80000000");
     /// <summary>WPF FriendNotices.cs:348: the time bar is lilac, pink only for a pink poke, both at 0xCC.</summary>
     internal static IBrush BarBrush(NoticeKind kind, bool pink) => kind == NoticeKind.Poke && pink ? PinkBar : LilacBar;
-    internal FriendNotices() {
+    /// <summary>--render-all (RenderProof): the corner stack with one poke on it, as FriendsLanding.ShowPoke words it
+    /// ("poked you:" and the "hi" preset's word, the Poke back pill), sent forty seconds ago with a third of its six-second
+    /// bar run down, settled (no entrance). The live stack is the private constructor, which Present uses.</summary>
+    internal FriendNotices() : this(live: true)
+    {
+        var at = DateTimeOffset.UtcNow.AddSeconds(-40);
+        var poke = new FriendNotice(NoticeKind.Poke, "sample", "Mira", at, 6000);
+        var (up, _) = Stack.Add(poke);
+        Stack.Tick(2000);
+        _looks[up] = new NoticeLook
+        {
+            Line = Loc.Get("friends_notice_poked"),
+            Word = Loc.Get("friends_poke_hi"),
+            ActionLabel = Loc.Get("friends_notice_poke_back"),
+            Act = _ => { },
+        };
+        Rebuild();
+    }
+    // The live stack: empty until Present hands it a notice. The flag only tells it from the render constructor.
+    private FriendNotices(bool live) {
+        _ = live;
         WindowDecorations = WindowDecorations.None;
         Background = Brushes.Transparent;
         TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
@@ -92,7 +112,7 @@ internal sealed class FriendNotices : Window
     internal static void Present(Window? anchor, FriendNotice notice, NoticeLook look) {
         if (_closing) return;
         try {
-            var w = Current ??= new FriendNotices();
+            var w = Current ??= new FriendNotices(live: true);
             w._anchor = anchor ?? w._anchor;
             var (up, folded) = w.Stack.Add(notice);
             foreach (var evicted in w.Stack.TakeEvicted()) w.Leave(evicted, false, true);

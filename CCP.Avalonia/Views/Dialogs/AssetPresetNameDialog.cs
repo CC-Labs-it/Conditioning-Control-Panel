@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using ConditioningControlPanel.Localization;
 
 namespace ConditioningControlPanel.Avalonia.Views.Dialogs
 {
@@ -21,6 +22,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
 
         /// <summary>The name typed when Save closed the window.</summary>
         internal string ResultText { get; private set; } = "";
+
+        /// <summary>--render-all (RenderProof): the dialog as Assets' Save Preset opens it with one preset saved already.</summary>
+        internal AssetPresetNameDialog() : this(Loc.Get("title_save_asset_preset"), Loc.GetF("label_asset_preset_default_0", 1)) { }
 
         internal AssetPresetNameDialog(string title, string defaultName)
         {
