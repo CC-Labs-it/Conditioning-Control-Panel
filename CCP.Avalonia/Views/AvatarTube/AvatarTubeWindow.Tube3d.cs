@@ -9,7 +9,8 @@
 //
 // The chamber never moves between states, so she keeps the ATTACHED layout in both. A user's detach / attach plays the
 // one-shot (pipes reel in or out, a puff of steam) and lands on the other state's loop at frame 0; a move the code makes
-// (chaos run, the egg, a restore, a mod change) cuts straight to the other loop. The loops follow the motion gates:
+// (chaos run, the egg, a restore, a mod change) cuts straight to the other loop. Docked on main's right every layer is
+// mirrored about her centre, as the drawn frame is (ApplyTubeArtFlip, AvatarTubeWindow.ArtBounds.cs); her clip is not. The loops follow the motion gates:
 // stills with Motion Off or on the CPU path's lighter tier; half speed under Motion Reduced and Gentle Visuals. They keep
 // running while the show runs (owner 2026-12-09, see Tube3dMotionRule). One-shots stop only for Motion Off. Hidden
 // (panic, fullscreen, dismiss) every player stops.
@@ -90,7 +91,7 @@ public partial class AvatarTubeWindow
     private Image Tube3dPuffImage => _t3PuffImg ??= this.FindControl<Image>("ImgTube3dPuff")!;
     private Image Tube3dGlassImage => _t3GlassImg ??= this.FindControl<Image>("ImgTube3dGlass")!;
 
-    private bool _t3On, _t3Detached, _t3UserToggle, _t3Watching;
+    private bool _t3On, _t3Detached, _t3UserToggle, _t3Watching, _t3FlipHeld;
     private string? _t3Shot, _t3BackName;
     private RainClipPlayer? _t3BackPlayer, _t3SteamPlayer, _t3ShotPlayer, _t3PuffPlayer, _t3NextPlayer;
     private int _t3Gen;
@@ -163,7 +164,7 @@ public partial class AvatarTubeWindow
             EnterTube3dState();
             return true;
         }
-        if (detached == _t3Detached) return true;   // a repaint in place: the layers already show this state
+        if (detached == _t3Detached) { if (_t3Shot == null) ReleaseTube3dFlipHold(); return true; }   // a repaint in place: the layers already show this state
         _t3Detached = detached;
         if (_t3UserToggle && _t3Shot == null && IsVisible && Tube3dMotion().OneShots) _t3Pending = PlayTube3dShot(detached ? "detach" : "attach");
         else EnterTube3dState();   // a code move, a second toggle mid-shot, or Motion Off: a straight cut
@@ -177,6 +178,7 @@ public partial class AvatarTubeWindow
         int gen = ++_t3Gen;
         _t3Shot = null;
         DisposeTube3dShot();
+        ReleaseTube3dFlipHold();   // a detach from a right dock that did not play (or was cut) drops its mirror now
         RequestInputShape();   // a detached window region is cut to the resting chamber again
         var motion = Tube3dMotion();
         if (!IsVisible || !motion.Loops) { ShowTube3dStills(); return; }
@@ -238,6 +240,7 @@ public partial class AvatarTubeWindow
         if (!ReferenceEquals(sender, _t3ShotPlayer)) return;
         _t3Shot = null;
         _t3ShotPlayer = null;
+        ReleaseTube3dFlipHold();   // landed free: the detached tube reads unmirrored, as WPF's does
         RequestInputShape();   // landed: the detached window region is cut to the resting chamber
         var next = _t3NextPlayer; _t3NextPlayer = null;
         var motion = Tube3dMotion();
@@ -348,6 +351,7 @@ public partial class AvatarTubeWindow
         ++_t3Gen;
         _t3Shot = null;
         StopTube3dPlayers();
+        ReleaseTube3dFlipHold();
         foreach (var img in new[] { Tube3dBackImage, Tube3dSteamImage, Tube3dPuffImage, Tube3dGlassImage }) { img.Source = null; img.IsVisible = false; }
         _t3BackName = null;
         foreach (var bitmap in _t3Bitmaps.Values) bitmap.Dispose();
@@ -365,13 +369,14 @@ public partial class AvatarTubeWindow
 
     /// <summary>The 3D tube's solid pixels for the input shape: the current state's back still and the glass, on the
     /// back layer's box. The chamber is the attached one in both states, so a detached tube's empty corners pass
-    /// clicks through and the body takes them. Right-dock art is not mirrored, as with the drawing.</summary>
+    /// clicks through and the body takes them. Mirrored on a right dock, as the layers are drawn (the box comes through
+    /// their transform, the mask runs are reflected inside it).</summary>
     private void AddTube3dShape(List<PixelRect> rects, double s)
     {
         if (!_t3On || !Tube3dBackImage.IsVisible || WindowBox(Tube3dBackImage, s) is not { } dest) return;
         bool any = false;
         foreach (var name in new[] { Tube3dStillName(_t3Detached), "glass.png" })
-            if (Tube3dBitmap(name) is { } art && TubeArtMask.For(art) is { } mask) { TubeInputShape.AddArt(rects, mask, dest); any = true; }
+            if (Tube3dBitmap(name) is { } art && TubeArtMask.For(art) is { } mask) { TubeInputShape.AddArt(rects, mask, dest, IsTube3dArtFlipped); any = true; }
         if (!any) TubeInputShape.AddBox(rects, dest);
     }
 
