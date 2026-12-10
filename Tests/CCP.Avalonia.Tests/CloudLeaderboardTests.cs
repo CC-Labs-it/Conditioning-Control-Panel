@@ -499,6 +499,48 @@ public sealed partial class AccountSeedTests
         }
     }
 
+    // WPF MainWindow.Leaderboard.cs:785-797 + 809-846: a board switch repaints the pill, theme, header and Level/Peak
+    // label at once; the roster is rebuilt only when the fetch succeeds (:997-1005), so a failed fetch leaves the last
+    // board's rows (their columns and order) up.
+    [Fact]
+    public async Task LeaderboardTab_AFailedSwitchLeavesTheLastBoardsRowsUntouched()
+    {
+        var (oldClient, oldId) = (LeaderboardTabView.NewClient, CoreAccount.UnifiedUserId);
+        var oldOffline = CoreSettings.Current.OfflineMode;
+        try
+        {
+            LeaderboardTabView.NewClient = () => new LeaderboardClient(new BoardWire());
+            (CoreAccount.UnifiedUserId, CoreSettings.Current.OfflineMode) = ("u7", false);
+            await AvaloniaTestDispatcher.RunAsync(async () =>
+            {
+                if (global::Avalonia.Application.Current is null)
+                    global::Avalonia.AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                        .WithInterFont().With(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Options())
+                        .ConfigureFonts(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Register).UseSkia().UseHeadless(new global::Avalonia.Headless.AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                        .SetupWithoutStarting();
+                LocalizationManager.Instance.SetLanguage("en");
+                var tab = new LeaderboardTabView();
+                await tab.RefreshLeaderboardAsync();                       // the All-Time board
+                List<LeaderboardRow> Podium() => ((IEnumerable<LeaderboardRow>)tab.FindControl<ItemsControl>("PodiumHost")!.ItemsSource!).ToList();
+                var before = Podium();
+                Assert.Equal(new[] { "u2", "u7", "u1" }, before.Select(r => r.UnifiedId)); // all-time order, #1 centred
+                Assert.All(before, r => Assert.True(r.IsAllTimeView));
+
+                LeaderboardTabView.NewClient = () => new LeaderboardClient(new FailWire());
+                await tab.SetLeaderboardMode(false);
+                Assert.Equal(Loc.Get("social_lb_month_title"), tab.FindControl<TextBlock>("TxtLeaderboardSeason")!.Text);
+                Assert.Equal("Server returned InternalServerError", tab.FindControl<TextBlock>("TxtLeaderboardStatus")!.Text);
+                var after = Podium();
+                Assert.Equal(before.Select(r => r.UnifiedId), after.Select(r => r.UnifiedId));
+                Assert.All(after, r => Assert.True(r.IsAllTimeView));       // the rows still read as the board they are
+            });
+        }
+        finally
+        {
+            (LeaderboardTabView.NewClient, CoreAccount.UnifiedUserId, CoreSettings.Current.OfflineMode) = (oldClient, oldId, oldOffline);
+        }
+    }
+
     [Fact]
     public async Task LeaderboardTab_OneFetchInFlight_AndAModeSwitchMidFetchRefetchesTheNewBoard()
     {

@@ -186,19 +186,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         /// <summary>
         /// Switch boards and re-fetch (the two boards are different server slices), resetting the sort to rank so the
-        /// podium and the bands line up with the ranks (MainWindow.Leaderboard.cs:778 BtnLeaderboardMode_Click).
+        /// podium and the bands line up with the ranks (MainWindow.Leaderboard.cs:785-797 BtnLeaderboardMode_Click).
+        /// The click repaints the pill, the theme, the header title and the Level/Peak label (UpdateLeaderboardModeButtons
+        /// :809-846, which calls the tab's SetLeaderboardMode); the roster is NOT touched until the fetch succeeds
+        /// (:997-1005), so a failed fetch leaves the last board's rows, columns and order up, as WPF does.
         /// </summary>
         internal Task SetLeaderboardMode(bool isAllTime)
         {
             if (IsAllTimeMode == isAllTime) return Task.CompletedTask;
             IsAllTimeMode = isAllTime;
-            foreach (var row in _ranked) row.IsAllTimeView = isAllTime;
             _sortKey = "rank";
             UpdateModeButtons();
             UpdateLeaderboardTheme();
             RefreshSeasonHeader();
             ApplyModeLabels();
-            RebuildLeaderboardView();
             return RefreshLeaderboardAsync();
         }
 
