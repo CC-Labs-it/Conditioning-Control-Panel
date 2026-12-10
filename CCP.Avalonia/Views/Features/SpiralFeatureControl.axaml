@@ -142,7 +142,7 @@
                         Margin="0,0,0,10">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <fx:IconGlyph Brand="Spiral" VerticalAlignment="Center"/>
-                        <TextBlock Text="THE LOOM — weave your own spiral" VerticalAlignment="Center"/>
+                        <TextBlock Text="THE LOOM - weave your own spiral" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
 
@@ -151,7 +151,7 @@
                         Theme="{DynamicResource OutlineButton}" HorizontalAlignment="Stretch"
                         Padding="12,10"
                         Margin="0,0,0,10">
-                    <fx:IconLabel Kind="Image" Text="CORNER GIFs — pin a GIF to a screen corner"/>
+                    <fx:IconLabel Kind="Image" Text="CORNER GIFs - pin a GIF to a screen corner"/>
                 </Button>
 
                 <!-- Select GIF (browse anywhere) -->
