@@ -2293,5 +2293,12 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>The welcome-back cloud restore (<code>CCP.Avalonia/Platform/WelcomeBackOffer.cs</code> ApplyRestore) follows the same rule: WPF <code>App.xaml.cs:5585-5590</code> only repaints after the swap, so this head calls <code>ReconcileStopOnly</code> there too. The manual restore on Settings reconciles nothing, as on WPF.</li>
 <li>Tests: Core <code>CoreEngineTests.ReconcileStopOnly_stops_cleared_features_and_never_starts_mind_wipe</code>; <code>RememberButtonTests.ClickSnapshotsThenRecallsRightClickResavesSessionRefuses</code> (Mind Wipe and its loop recalled with the engine running: nothing starts); <code>WelcomeBackRestoreTests.RestoreWithTheEngineRunningNeverStartsMindWipe</code>.</li>
 </ul>
+<h2 id="2026-12-10-stored-id-is-not-a-sign-in">2026-12-10: A stored account id with no token and no signed-in provider is not a sign-in (lane z10, audit c5 item 3 and d2 item 5; stricter, kept)</h2>
+<ul>
+<li>Question: WPF counts a player as signed in whenever <code>UnifiedId</code> is stored (<code>MainWindow.Login.cs:371</code> <code>!string.IsNullOrEmpty(UnifiedId) || App.IsLoggedIn</code>) and restores that id at launch with nothing to prove it (<code>App.xaml.cs:2728-2735</code>). On Linux with no Secret Service the auth token is gone after a restart, so the panel would read signed in while every server call fails. Does this head copy that?</li>
+<li>Decision: no. <code>AccountSeed.RestoreSession</code> (<code>CCP.Avalonia/Platform/AccountSeed.cs:159-172</code>) restores the stored id only when an auth token or a signed-in provider (Patreon, Discord, SubscribeStar) can prove it, or a merged sign-in is pending, and <code>UpdateQuickLoginUI</code> (<code>MainShellWindow.Login.cs:39-40</code>) reads <code>CoreAccount.IsLoggedIn</code> alone. The stored id is still kept as <code>LastKnownUnifiedId</code>, so a later sign-in to another account still wipes the old account's local progression as on WPF. Same on Windows and Linux.</li>
+<li>Stricter: a stored id with nothing behind it reads signed out here (the sign-in button shows), and signed in on WPF.</li>
+<li>Tests: <code>AccountSeedTests.RestoreSession_NeedsSomethingToProveIt_AndA404SignsOut</code>.</li>
+</ul>
 </body>
 </html>
