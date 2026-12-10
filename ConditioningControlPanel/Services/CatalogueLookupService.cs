@@ -116,7 +116,7 @@ namespace ConditioningControlPanel.Services
                             // storage path. Don't rename without also updating CataloguePickerDialog.xaml.
                             ThumbnailPath: item["thumbnail_url"]?.ToString(),
                             FileUrl: item["file_url"]?.ToString() ?? ""
-                        ));
+                        ) { Vr = Services.Vr.VrCaps.Parse(item["vr"]) });
                     }
                     catch (Exception itemEx)
                     {
@@ -389,7 +389,11 @@ namespace ConditioningControlPanel.Services
         string HtUrl,
         string? ThumbnailPath,
         string FileUrl
-    );
+    )
+    {
+        /// <summary>What this video offers in the VR headset (API: the entry's "vr" field); null = no VR.</summary>
+        public Services.Vr.VrCaps? Vr { get; init; }
+    }
 
     public abstract record DownloadResult
     {
