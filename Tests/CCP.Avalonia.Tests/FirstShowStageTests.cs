@@ -60,6 +60,26 @@ public sealed partial class FirstShowStageTests
         return Task.CompletedTask;
     });
 
+    /// <summary>WPF FirstShowDesktopWindow.SpeechSize :382-392: the card wears a scroller only while its content is
+    /// taller than the screen; a normal line has none, and the scroller goes again when the next line fits.</summary>
+    [Fact]
+    public Task TheSpeechCardScrollsOnlyOnOverflow() => Run(stage =>
+    {
+        var say = typeof(FirstShowStageWindow).GetMethod("Say", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        double t = S.GreetAfter + .1; stage.Clock = () => t;
+        stage.Frame();
+        t += .2; stage.Frame();
+        Assert.True(stage.SpeechShown);
+        Assert.False(stage.SpeechScrolls);
+        say.Invoke(stage, new object[] { string.Join("\n", Enumerable.Repeat("a line of EMI", 400)), false });
+        t += .2; stage.Frame();
+        Assert.True(stage.SpeechScrolls);
+        say.Invoke(stage, new object[] { Loc.Get("first_show_greeting"), false });
+        t += .2; stage.Frame();
+        Assert.False(stage.SpeechScrolls);
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task OpensPlaysTheScriptAndStopHandsEmiBack() => Run(stage =>
     {
