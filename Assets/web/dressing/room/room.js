@@ -274,8 +274,13 @@ function tweenMorphs(ms = 380) {
 }
 function setMorphsNow() { const to = morphTarget(); for (const [n, v] of Object.entries(to)) st.morphs.setMorph(n, v); tween = null; }
 
-// ============================================================ sound: the app's own bubble pops, on from the first click
-let soundOn = false, soundTouched = false;
+// ============================================================ sound: the app's own bubble pops, on unless the player muted them
+// The switch changes only when the player presses the switch itself, and the page keeps that choice for the next open
+// (desk1210c: a first click anywhere in the page used to switch the sound on, over a mute the player had chosen). Every
+// pop follows a press in the page, so the default of on never needs an autoplay unlock.
+const SOUND_KEY = 'ccp.dressingRoom.sound';
+let soundOn = (() => { try { return localStorage.getItem(SOUND_KEY) !== 'off'; } catch { return true; } })();
+function keepSound() { try { localStorage.setItem(SOUND_KEY, soundOn ? 'on' : 'off'); } catch { /* not kept: on again next open */ } }
 const POPS = ['Pop.mp3', 'Pop2.mp3', 'Pop3.mp3'].map((f) => { const a = new Audio('./sfx/' + f); a.preload = 'auto'; return a; });
 function pop(i = 0, rate = 1, vol = 0.5, delay = 0) {
   if (!soundOn) return;
@@ -285,10 +290,6 @@ function pop(i = 0, rate = 1, vol = 0.5, delay = 0) {
 // Her own recorded giggles, from her files.
 const GIGGLES = ['giggle_soft.mp3', 'giggle1.mp3', 'giggle3.mp3', 'hehehe.mp3'].map((f) => new URL('../build/sfx/' + f, import.meta.url).href);
 function paintSound() { const b = $('sound'); b.setAttribute('aria-pressed', String(soundOn)); b.innerHTML = soundOn ? ICON.soundOn : ICON.soundOff; b.title = soundOn ? 'Sound on' : 'Sound off'; }
-window.addEventListener('pointerdown', (e) => {
-  if (soundTouched || e.target.closest('#sound')) return;
-  soundTouched = true; soundOn = true; paintSound();
-}, { capture: true });
 
 // ============================================================ her reactions
 let lastReact = 0, reactN = 0;
@@ -1125,7 +1126,7 @@ $('close').addEventListener('click', () => {
   if (reduced || !st || absent || sameLook(look, start)) { closeNow(); return; }
   revealThenClose().catch((e) => { log('warn', 'dressing room: reveal: ' + (e?.message || e)); closeNow(); });
 });
-$('sound').addEventListener('click', () => { soundTouched = true; soundOn = !soundOn; paintSound(); if (soundOn) pop(0, 1, 0.5); });
+$('sound').addEventListener('click', () => { soundOn = !soundOn; keepSound(); paintSound(); if (soundOn) pop(0, 1, 0.5); });
 $('undo').innerHTML = ICON.undo; $('dice').innerHTML = ICON.dice;
 $('undo').addEventListener('click', () => { if (!st) return; look = clone(start); tweenMorphs(); try { st.life?.setEmotion(look.mood); } catch { /* fine */ } afterChange(null, null, null); pop(2, 0.8, 0.3); });
 $('dice').addEventListener('click', shuffle);
