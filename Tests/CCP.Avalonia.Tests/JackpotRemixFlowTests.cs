@@ -387,5 +387,24 @@ public class JackpotRemixFlowTests
         }
     });
 
+    /// <summary>WPF TryShowRemixAsync -> LoadImageAsync (FlashService.cs:1084, :1201-1290): a remix decodes with the
+    /// flash rules, not the spiral ones. A 121-frame 500 px loop of 20 and 40 ms frames keeps 31 frames inside the
+    /// 30 MB budget (every 4th) and plays them at the kept frames' average delay times the stride (4 x 32.9 ms), where
+    /// the spiral decode kept up to 60 and timed them off the first frame alone.</summary>
+    [Fact]
+    public Task ARemixDecodesWithTheFlashFrameRules() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var fixture = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Here())!, "..", "..", "Assets/web/dtrh/assets/bubbles/effects/spirals/sp1.gif"));
+        var (frames, delay) = FlashOverlay.DecodeRemix(fixture, new AppSettings { ImageScale = 100 });
+        try
+        {
+            Assert.Equal(31, frames.Count);
+            Assert.Equal(500, frames[0].PixelSize.Width);
+            Assert.Equal(4 * 1020.0 / 31, delay.TotalMilliseconds, 3);   // kept delays sum to 1020 ms
+        }
+        finally { foreach (var f in frames) f.Dispose(); }
+        return Task.CompletedTask;
+    });
+
     private static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
 }
