@@ -153,6 +153,49 @@ public class MergedAccountRecoveryReviewTests
         }
     });
 
+    /// <summary>Lane z25 (audit e9 E9-2): WPF App.EnsureAuthTokenAsync at launch (App.xaml.cs:4781-4828, :4887, :4954). A
+    /// signed-in provider with no unified id mints the V2 identity and token through /v2/auth/&lt;provider&gt;, Patreon first;
+    /// Discord asks only when Patreon did not mint; nothing marks a merged swap; offline mode asks nothing.</summary>
+    [Theory]
+    [InlineData("patreon", false)]
+    [InlineData("discord", false)]
+    [InlineData(null, false)]
+    [InlineData("patreon", true)]
+    public Task StartupMintsTheV2IdentityForASignedInProviderWithoutOne(string? provider, bool offline) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var saved = new MergedRecoveryState();
+        Setup();
+        var secrets = new Dictionary<string, string?>();
+        secrets["patreon_auth"] = JsonConvert.SerializeObject(new PatreonTokenData { AccessToken = "provider", ExpiresAt = DateTime.UtcNow.AddDays(1) });
+        secrets["discord_auth"] = JsonConvert.SerializeObject(new DiscordTokenData { AccessToken = "discord", ExpiresAt = DateTime.UtcNow.AddDays(1) });
+        CoreSecrets.RetrieveProvider = key => secrets.GetValueOrDefault(key);
+        CoreSecrets.StoreProvider = (key, value) => secrets[key] = value;
+        var settings = CoreSettings.Current;
+        (settings.UnifiedId, settings.AuthToken, settings.OfflineMode, settings.MergedSignInPending) = (null, null, offline, false);
+        CoreAccount.UnifiedUserId = null;
+        var wire = new Wire(provider);
+        AccountSeed.NewV2 = () => new V2AuthService(() => settings, wire);
+        AccountSeed.Sync = null;
+        Assert.True(AccountSeed.Seed(p => new ProviderSubscription(p, () => settings),
+            p => new DiscordAccount(() => p, () => settings)));
+        AccountSeed.RestoreSession();
+        Assert.True(AccountSeed.Patreon!.IsAuthenticated && AccountSeed.Discord!.IsAuthenticated);
+
+        await MergedAccountRecoveryHead.EnsureAuthTokenAsync();
+
+        var minted = provider != null && !offline;
+        var expected = offline ? Array.Empty<string>() : provider == "patreon" ? new[] { "/v2/auth/patreon" } : new[] { "/v2/auth/patreon", "/v2/auth/discord" };
+        Assert.Equal(expected, wire.Paths.Where(p => p.StartsWith("/v2/auth/")));
+        Assert.Equal(minted ? "u_canon123" : null, CoreAccount.UnifiedUserId);
+        Assert.Equal(minted ? "u_canon123" : null, settings.UnifiedId);
+        Assert.Equal(minted ? "canonical-token" : null, settings.AuthToken);
+        Assert.False(settings.MergedSignInPending);
+        // Held: a second launch with both in hand asks nothing.
+        wire.Paths.Clear();
+        await MergedAccountRecoveryHead.EnsureAuthTokenAsync();
+        if (minted) Assert.Empty(wire.Paths);
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
