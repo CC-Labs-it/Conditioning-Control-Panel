@@ -81,6 +81,7 @@ import { createMine } from '../core/mine.js';
 import { createMenuShots } from './menuShots.js';
 import { createBridge, pairFromSearch, searchWithoutPair, okFromSearch, BRIDGE } from '../core/bridge.js';
 import { installBridgeDoor } from './bridgeDoor.js';
+import { followOwn } from './ownLate.js';
 import { createLinkFlow, PAIR } from './link.js';
 import { mountLinkPanel } from './linkPanel.js';
 
@@ -185,6 +186,7 @@ async function main() {
 
   // ---- the room, once: the niche preset, the media, the shell and the dealer ----
   let presets = null;
+  const wordsOnAtStart = bridge.on;   // lane OWNLATE: whether the words below are read through the CCP app's bridge
   try { presets = await installPresets({ dome, switches }); } catch (e) { dbg.error = 'presets: ' + (e && e.message); }
   dome.on('preset', (p) => {
     if (!p || !p.palette) return;
@@ -313,6 +315,19 @@ async function main() {
     catch (e) { help = null; dbg.helped = 'threw: ' + String(e && e.message || e).slice(0, 80); console.error('[house] help failed to mount', e); }
   }
   if (presets) presets.start();
+  // ---- lane OWNLATE: the player's own pictures and words when the CCP app's bridge comes on after the load ----
+  // (./ownLate.js) On the website the bridge mostly turns on at the Enter press or after the trust step, after the
+  // manifest and the words were read: each change to on asks the PC once, each drop takes the PC's pictures away.
+  let ownLate = null;
+  if (domeHost().base === 'site') {
+    ownLate = followOwn({ bridge, media, presets, wordsOnAtStart,
+      onPictures: () => {
+        // a dome that had no picture at the load (no Scrolller consent on the site) is dealt now
+        if (!dealer && shell.tiles && media.items.length) { dfeed.append(media.items); wire(shell.tiles); }
+      },
+      onOffer: () => { if (help && typeof help.refreshOptions === 'function') help.refreshOptions(); } });
+    ownLate.check();
+  }
   let away = null;
   try { away = installAwayLine({ THREE, kit, xr, dome }); } catch (e) { away = null; }
 
@@ -540,7 +555,7 @@ async function main() {
   window.addEventListener('pagehide', () => {
     try { dfeed.flush(); } catch (e) { /* ignore */ }
     remote.stop();
-    for (const h of [modes.drift, modes.cut, doors, linkCard, linkFlow, away, help, listen, sent, bridgeDoor]) { try { if (h && h.dispose) h.dispose(); } catch (e) { /* ignore */ } }
+    for (const h of [modes.drift, modes.cut, doors, linkCard, linkFlow, away, help, listen, sent, bridgeDoor, ownLate]) { try { if (h && h.dispose) h.dispose(); } catch (e) { /* ignore */ } }
     flat.dispose();
     audio.dispose();
     hum.dispose();
@@ -583,7 +598,7 @@ async function main() {
         tiles: shell.tiles ? shell.tiles.tiles.length : 0, dealt: dealer && dealer.counts ? dealer.counts.dealt : 0,
         seen: ['c1', 'c2', 'c3', 'c4'].filter((id) => house.seen(id)),
         remote: remote.stats(), listen: listen.stats(), sent: sent ? sent.state() : null,
-        host: domeHost().mode, bridge: bridge.stats(), bridgeDoor: bridgeDoor.state(),
+        host: domeHost().mode, bridge: bridge.stats(), bridgeDoor: bridgeDoor.state(), ownLate: ownLate ? ownLate.stats() : null,
         link: { band: doors.link, flow: linkFlow.stats(), card: linkCard.state() },
         tear: { ...tear, log: flog.stats() },
         // lane MINE: the pictures and words picks, counts only (never a phrase, a file name or an address)
