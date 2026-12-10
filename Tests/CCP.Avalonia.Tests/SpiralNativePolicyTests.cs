@@ -53,6 +53,23 @@ public sealed class SpiralNativePolicyTests
     [Fact]
     public void NonWindowsHandlesAreLeftAlone() => SpiralWebView2Policy.Attach(null);
 
+    // WPF SpiralEmbedView.cs:180: no default context menu on the embed. The remote embed page is not one
+    // of our local pages, so before this the WebKitGTK menu (Back, Reload) opened on a right-click.
+    [Fact]
+    public Task TheEmbedRefusesTheEngineContextMenuOnWebKit() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var page = new Uri(ConditioningControlPanel.Services.Descent.SpiralEmbedBridge.BuildUrl("map"));
+        var plain = new WebHost { ScriptInvoker = _ => Task.FromResult<string?>(null) };
+        Assert.False(plain.SuppressesContextMenu(page));
+        var host = new WebHost { ScriptInvoker = _ => Task.FromResult<string?>(null) };
+        using var embed = new SpiralEmbedView("map") { CreateHost = () => host };
+        embed.Start();
+        Assert.True(host.SuppressDefaultContextMenu);
+        Assert.True(host.SuppressesContextMenu(page));
+        return Task.CompletedTask;
+    });
+
     // WPF SpiralEmbedView.cs:229-233 and Dispose: a dead browser fails the embed once, and teardown
     // leaves no hook on the host.
     [Fact]

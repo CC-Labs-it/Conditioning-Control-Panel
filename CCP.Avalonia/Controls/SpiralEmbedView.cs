@@ -47,6 +47,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 _web.Background = Background;
                 _web.AllowNavigation = SpiralEmbedBridge.AllowsNavigation;
                 _web.InjectCarrier = true;
+                // WPF SpiralEmbedView.cs:180 AreDefaultContextMenusEnabled = false, on WebKitGTK too.
+                _web.SuppressDefaultContextMenu = true;
                 // WPF SpiralEmbedView.cs:178-190,229-233: browser chrome off on the Windows core, and a dead
                 // browser process fails the embed (the host's one native failure watch, Windows and Linux).
                 _web.ConfigureNative = Platform.SpiralWebView2Policy.Attach;
@@ -97,7 +99,11 @@ namespace ConditioningControlPanel.Avalonia.Controls
                     break;
             }
             // Context-menu, accelerator, zoom, status and error-page switches are set on the native
-            // Windows core (Platform/SpiralWebView2Policy); a WebKit document-created carrier is still unported.
+            // Windows core (Platform/SpiralWebView2Policy). On WebKitGTK the carrier is installed at document
+            // start by InjectCarrier (WebHost.PrepareScrolllerGate -> Platform/WebViewCarrier), the engine
+            // menu is refused by SuppressDefaultContextMenu, WebKitGTK has no status bar or browser
+            // accelerators of its own, and a failed load never shows WebKit's error page because Fail()
+            // drops the host for the badge (WPF :216-223).
         }
 
         public void PostState(DescentBlock? block)
