@@ -347,7 +347,9 @@ public class HomeBrowserEnhanceTests
         const string drive = "fire('playing',{target:v});fire('pointerdown',{isTrusted:false});fire('playing',{target:v});var early=sent.length;" +
             "fire('keydown',{isTrusted:true});v.paused=true;fire('playing',{target:v});v.paused=false;fire('playing',{target:v});fire('playing',{target:v});" +
             "console.log(JSON.stringify({early:early,sent:sent}));";
-        var psi = new System.Diagnostics.ProcessStartInfo("node") { RedirectStandardInput = true, RedirectStandardOutput = true, UseShellExecute = false };
+        var utf8 = new System.Text.UTF8Encoding(false);   // same code-page trap as PageContract.Run
+        var psi = new System.Diagnostics.ProcessStartInfo("node") { RedirectStandardInput = true, RedirectStandardOutput = true, UseShellExecute = false,
+            StandardInputEncoding = utf8, StandardOutputEncoding = utf8 };
         System.Diagnostics.Process? node;
         try { node = System.Diagnostics.Process.Start(psi); }
         catch (System.ComponentModel.Win32Exception e) { throw new InvalidOperationException("Node.js 24 is required for the browser resume script test.", e); }
