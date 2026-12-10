@@ -269,7 +269,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 () =>
                 {
                     if (shell == null || presets?.RevealSession(sessionId) is not { } found) return;
+                    // WPF RevealSessionInLibrary (SessionIO.cs:1925-1950) shows the page first and then scrolls the
+                    // row into view; a row scrolled while its page was hidden never moves, so reveal again on screen.
                     shell.ShowTab("presets");
+                    shell.UpdateLayout();
+                    presets.RevealSession(sessionId);
                     shell.BtnStartSession_Click(found);
                 });
         }
