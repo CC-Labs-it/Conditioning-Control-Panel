@@ -28,9 +28,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls;
 public sealed partial class FriendsDrawer
 {
     private static readonly IBrush Ground = Rgb(0x10, 0x0A, 0x1E);
-    // Base poke chip + invite tile look (FriendsPickerAppearanceTests pins them to WPF); immutable as in #6296.
-    private static readonly IBrush ButtonBg = Rgb(0x1C, 0x12, 0x33),
-        PokeInk = Rgb(0x2A, 0x0A, 0x1C);
     // WPF 67fadbf70f DareLook.Gold: the watch stamps' edge.
     private static readonly Color StampGold = DareLook.ToneColor(DareTone.Sp);
 
@@ -38,6 +35,8 @@ public sealed partial class FriendsDrawer
     private string? _picker;
     private string _watchTab = "flavour";
     internal string? OpenPicker => _picker;
+    /// <summary>The card's More menu as last opened (tests read its placement).</summary>
+    internal ContextMenu? LastMenu { get; private set; }
 
     /// <summary>Opens a picker in a friend's card (the suite's way to press an action).</summary>
     internal void OpenPickerFor(string friendId, string picker) { (_openId, _confirm, _picker) = (friendId, null, picker); Render(); }
@@ -60,7 +59,15 @@ public sealed partial class FriendsDrawer
             var text = Loc.Get("friends_action_" + act);
             var b = DareLook.PressTile(DareLook.Labelled(DareLook.Block(kind, hue), text), hue, act != "more" && _picker == act, "friends-action:" + act, text);
             b.Margin = grid.Children.Count % 2 == 0 ? new Thickness(0, 0, 3, 6) : new Thickness(3, 0, 0, 6);
-            if (act == "more") b.Click += (_, _) => { Platform.FriendsSfx.Click(); Menu(f).Open(b); };   // WPF FriendsDrawer.cs:686
+            // WPF FriendsDrawer.cs:734-741: the menu opens under the More tile (PlacementTarget = more, Bottom), not at the pointer.
+            if (act == "more") b.Click += (_, _) =>
+            {
+                Platform.FriendsSfx.Click();
+                var menu = LastMenu = Menu(f);
+                menu.Placement = global::Avalonia.Controls.PlacementMode.Bottom;
+                menu.PlacementTarget = b;
+                menu.Open(b);
+            };
             else b.Click += (_, _) => { Platform.FriendsSfx.Click(); _picker = _picker == act ? null : act; Render(); };
             grid.Children.Add(b);
         }
@@ -80,14 +87,12 @@ public sealed partial class FriendsDrawer
         var wrap = new WrapPanel { Tag = "friends-picker:poke", Margin = new Thickness(0, 0, -8, -8) };
         foreach (var id in PokeSet.Shipped)
         {
-            var chip = Chip(Loc.Get("friends_poke_" + id), "friends-poke:" + id);
-            // WPF FriendsDrawer.Pickers.cs:31-45, DareLook.cs:172,797: compact stamp on the Video tone edge.
-            chip.CornerRadius = new CornerRadius(6);
-            chip.BorderBrush = Rgb(0xCC, 0x3D, 0x7A);
-            // Fluent reads these per button on :pointerover / :pressed.
-            foreach (var state in new[] { "PointerOver", "Pressed" })
-                (chip.Resources["ButtonBackground" + state], chip.Resources["ButtonForeground" + state], chip.Resources["ButtonBorderBrush" + state]) = (Pink, PokeInk, Pink);
-            chip.Click += async (_, _) => { PlayLinkFx(chip, false, Pink); await PokeAsync(f.Id, id); };
+            // WPF FriendsDrawer.Pickers.cs:31-46: DareLook.Choice(compact, edge = Video tone), a light word stamp on a
+            // CC3D7A edge with its 4 px base, 15 px bold print in CardInk, pressing 2.5 px down, margin 0,0,8,8.
+            Button chip = null!;
+            chip = DareLook.Choice(Loc.Get("friends_poke_" + id), DareLook.ToneColor(DareTone.Video), null,
+                () => { PlayLinkFx(chip, false, Pink); _ = PokeAsync(f.Id, id); }, "friends-poke:" + id, compact: true);
+            chip.HorizontalAlignment = HorizontalAlignment.Left;
             wrap.Children.Add(chip);
         }
         return wrap;
@@ -143,27 +148,36 @@ public sealed partial class FriendsDrawer
         return grid;
     }
 
+    /// <summary>WPF FriendsDrawer.Pickers.cs:104-129: a game tile in the card's family, the picture inset on a light
+    /// face (58 px, a 4 px rounded clip), the name in 15 px bold print under it, on a teal Minutes ledge
+    /// (DareLook.PressTile, padding 4: hover whitens, a press pushes it down); a tile this account cannot use
+    /// wears an Ink padlock block (locked stays visible).</summary>
     private static Button InviteTile(string id, string art, bool locked)
     {
         var sp = new StackPanel();
-        var picture = new Grid { Height = 64, ClipToBounds = true };
         if (Art(art) is { } pic)
-            picture.Children.Add(new Image { Source = pic, Stretch = Stretch.UniformToFill, Height = 64 });
-        if (locked)
-            picture.Children.Add(new Border { Tag = "friends-invite-lock:" + id, Background = Rgb(0x3A, 0x1D, 0x78), CornerRadius = new CornerRadius(5),
-                Width = 24, Height = 24, Margin = new Thickness(4), HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Top, Child = new IconGlyph { Kind = IconKind.LockClosed, Size = 15, Foreground = Brushes.White } });
-        sp.Children.Add(new Border { Height = 64, CornerRadius = new CornerRadius(9, 9, 0, 0), ClipToBounds = true, Child = picture });
-        var t = Label(Loc.Get("friends_invite_" + id), 12.5, Text, Display);
-        t.Margin = new Thickness(8, 5, 8, 6);
+        {
+            var holder = new Grid { Height = 58 };
+            holder.Children.Add(new Image { Source = pic, Stretch = Stretch.UniformToFill, Height = 58 });
+            if (locked)
+            {
+                var badge = DareLook.Block(DareLook.Icon(IconKind.LockClosed, 15, Brushes.White), DareLook.Ink, 24);
+                (badge.HorizontalAlignment, badge.VerticalAlignment, badge.Margin, badge.Tag) =
+                    (HorizontalAlignment.Right, VerticalAlignment.Top, new Thickness(0, 4, 4, 0), "friends-invite-lock:" + id);
+                holder.Children.Add(badge);
+            }
+            sp.Children.Add(new Border { Height = 58, CornerRadius = new CornerRadius(4), ClipToBounds = true, Child = holder, Tag = "friends-invite-art" });
+        }
+        var name = Loc.Get("friends_invite_" + id);
+        // WPF DareLook.Words(name, 15, CardInk, weight: Bold): one line, trimmed.
+        var t = new TextBlock
+        {
+            Text = name, FontFamily = DareLook.PrintFont, FontSize = 15, FontWeight = FontWeight.Bold, Foreground = DareLook.CardInkBrush,
+            TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(3, 4, 3, 1),
+        };
         sp.Children.Add(t);
-        var b = Pill(sp, ButtonBg, Text, "friends-invite:" + id, Line2);
-        (b.CornerRadius, b.Padding, b.HorizontalAlignment, b.HorizontalContentAlignment) =
-            (new CornerRadius(10), new Thickness(0), HorizontalAlignment.Stretch, HorizontalAlignment.Stretch);
-        b.Resources["ButtonBorderBrushPointerOver"] = b.Resources["ButtonBorderBrushPressed"] = Lilac;
-        b.PointerEntered += (_, _) => { if (b.IsEnabled) b.BorderBrush = Lilac; };
-        b.PointerExited += (_, _) => b.BorderBrush = Line2;
-        return b;
+        return DareLook.PressTile(sp, DareLook.ToneColor(DareTone.Minutes), false, "friends-invite:" + id, name, new Thickness(4));
     }
 
     private static readonly Dictionary<string, Bitmap?> ArtCache = new();
@@ -367,13 +381,6 @@ public sealed partial class FriendsDrawer
         foreach (var (text, _) in words) text.FontSize = size;
     }
 
-    private static Button Chip(string text, string tag)
-    {
-        var chip = Pill(text, ButtonBg, Text, tag, Line2);
-        (chip.CornerRadius, chip.Padding, chip.Margin) = (new CornerRadius(999), new Thickness(11, 5, 11, 5), new Thickness(0, 0, 6, 6));
-        return chip;
-    }
-
     /// <summary>WPF ShowResult: worded in the row; a drawer that folded while the send was out says it outside.</summary>
     private void ShowResult(string friendId, SendResult r)
     {
@@ -388,15 +395,14 @@ public sealed partial class FriendsDrawer
     private void ShowNote(string friendId, string key)
     {
         if (_resultTimers.Remove(friendId, out var previous)) previous.Dispose();
-        if (_unsubscribed) { _results.Remove(friendId); return; }
-        _results[friendId] = (Loc.Get(key), true);
-        Render();
+        _results[friendId] = (Loc.Get(key), true);   // WPF ShowNote (Pickers.cs:448-450), folded or not
+        RenderUnlessFolded();
     }
 
     private void ClearNote(string friendId)
     {
         if (_resultTimers.Remove(friendId, out var previous)) previous.Dispose();
-        if (_results.Remove(friendId) && !_unsubscribed) Render();
+        if (_results.Remove(friendId)) RenderUnlessFolded();
     }
 }
 

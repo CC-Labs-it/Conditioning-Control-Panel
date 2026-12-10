@@ -141,6 +141,18 @@ internal static class DareLook
         return g;
     }
 
+    /// <summary>WPF :826 Block(FrameworkElement, Color, double): the same rounded square around a caller's
+    /// mark (the invite tile's padlock in Ink, 24 px).</summary>
+    public static Control Block(Control icon, Color hue, double size = 26)
+    {
+        var g = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
+        g.Children.Add(new Border { Background = new SolidColorBrush(hue), CornerRadius = new CornerRadius(5) });
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        g.Children.Add(icon);
+        return g;
+    }
+
     /// <summary>WPF :843: a block, then bold print that wraps: a tile's content.</summary>
     public static Control Labelled(Control block, string text, double size = 16)
     {
