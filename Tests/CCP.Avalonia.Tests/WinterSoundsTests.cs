@@ -199,6 +199,56 @@ public sealed class WinterSoundsTests
         finally { sounds.Dispose(); File.Delete(file); }
     }
 
+    /// <summary>WPF WinterSounds._panicUntil (:68, Panic :366-377, Reevaluate :240-262, Cue :199, OnMutedChanged :188):
+    /// a panic holds the winter shots stopped for one minute; a season change inside the hold stops them again, and
+    /// a winter cue or a flip of the winter mute ends the hold. This head's stop is never weaker than WPF's.</summary>
+    [Theory]
+    [InlineData("expire")]
+    [InlineData("cue")]
+    [InlineData("mute")]
+    public void PanicHoldsTheShotsForAMinuteUntilAWinterTouch(string end)
+    {
+        using var sc = new Scope(new DateTime(2026, 12, 20));
+        var clock = new Clock();
+        var (sounds, player, file) = Make(sc, clock);
+        try
+        {
+            using (sounds)
+            {
+                Assert.False(sounds.PanicHeld);
+                SeasonCues.RaiseGiftOpened();
+                WinterSeason.RaisePanic();
+                Assert.Equal(1, player.Stops);
+                Assert.True(sounds.PanicHeld);
+                clock.Now += TimeSpan.FromSeconds(59);
+                WinterSeason.RaiseChanged();
+                Assert.True(sounds.PanicHeld);
+                if (end == "expire")
+                {
+                    clock.Now += TimeSpan.FromSeconds(2);
+                    Assert.False(sounds.PanicHeld);
+                }
+                else if (end == "cue")
+                {
+                    SeasonCues.RaiseGiftOpened();
+                    Assert.False(sounds.PanicHeld);
+                    Assert.Equal(2, player.Played.Count);
+                    // The new shot is no longer held: a season change that keeps the gates open leaves it ringing.
+                    WinterSeason.RaiseChanged();
+                    Assert.Equal(1, player.Stops);
+                }
+                else
+                {
+                    WinterAudio.Muted = true;
+                    Assert.False(sounds.PanicHeld);
+                    WinterAudio.Muted = false;
+                    Assert.Equal(2, player.Played.Count);   // the tink
+                }
+            }
+        }
+        finally { File.Delete(file); }
+    }
+
     [Fact]
     public void AFinishedCueIsNotStoppedOnPanic()
     {
