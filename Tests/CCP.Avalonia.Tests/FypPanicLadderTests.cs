@@ -738,7 +738,15 @@ public sealed class FypPanicLadderTests
                 (GameWindow.FypGhostSupport, GameWindow.FypGhostButtonConfigure, GameWindow.FypGhostMirror,
                     GameWindow.FypGhostNow, GameWindow.FypGhostStartTick, GameWindow.FypGhostMirrorRefresh) = old;
                 CoreSettings.ServiceProvider = oldProvider;
-                Directory.Delete(settingsDir, true);
+                // The shell's close (and the panic it ran) leave a debounced save armed on this private service; its
+                // thread-pool write held settings.json.<guid>.tmp open while the folder was deleted (CI IOException).
+                // Sealing disarms the debounce and waits out a write already in flight, so no writer is left.
+                service.SealForReset();
+                for (int attempt = 0; ; attempt++)
+                {
+                    try { Directory.Delete(settingsDir, true); break; }
+                    catch (IOException) when (attempt < 20) { System.Threading.Thread.Sleep(50); }   // a scanner's brief handle
+                }
             }
         });
 

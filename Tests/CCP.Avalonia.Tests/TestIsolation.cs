@@ -229,6 +229,12 @@ internal sealed class ProcessStateSnapshot
     };
     private readonly Dictionary<string, byte[]> _files = new();
     private Action? _restoreSuperTierEvents;
+    // The app resources' own (top-level) entries. A shell repaints the mod theme there (MainShellWindow
+    // RefreshThemeAwareElements writes TransparentPink*, PinkBrush, PanelBg... over the authored Colors.xaml and
+    // Brushes.xaml, which live in merged dictionaries), so one shell opened on CCP Default (#E84393) left every
+    // later test reading its tint instead of the authored #FF69B4 (ChasterMenuLimitsTests, ProgramsWpfParityC36Tests,
+    // red only when such a shell ran first in the process).
+    private List<KeyValuePair<object, object?>>? _appResources;
 
     private static readonly JsonSerializerSettings Json = new()
     {
@@ -279,6 +285,7 @@ internal sealed class ProcessStateSnapshot
     {
         var s = new ProcessStateSnapshot();
         s._restoreSuperTierEvents = AccountSeed.CaptureSuperTierEvents();
+        if (global::Avalonia.Application.Current?.Resources is { } appRes) s._appResources = appRes.ToList();
         foreach (var m in Members.Value) s._statics.Add((m, Get(m)));
         var overlay = ConditioningControlPanel.Avalonia.Views.Overlays.MandatoryVideoOverlay.Instance;
         foreach (var m in OverlayMembers) s._overlay.Add((m, Get(m, overlay)));
@@ -294,6 +301,13 @@ internal sealed class ProcessStateSnapshot
     internal void Restore()
     {
         _restoreSuperTierEvents?.Invoke();
+        if (_appResources is { } kept && global::Avalonia.Application.Current?.Resources is { } appRes)
+        {
+            var before = kept.ToDictionary(e => e.Key, e => e.Value);
+            foreach (var key in appRes.Keys.Where(k => !before.ContainsKey(k)).ToList()) appRes.Remove(key);
+            foreach (var (key, value) in before)
+                if (!appRes.TryGetValue(key, out var now) || !ReferenceEquals(now, value)) appRes[key] = value;
+        }
         foreach (var (m, value) in _statics)
         {
             var now = Get(m);

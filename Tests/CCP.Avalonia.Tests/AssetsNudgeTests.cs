@@ -65,7 +65,11 @@ public sealed class AssetsNudgeTests
         var startHere = File.ReadAllText(Path.Combine(root, "CCP.Avalonia", "Views", "Windows", "MainShellWindow.StartHere.cs"));
         Assert.Contains("ShowStartHereCard(() => OfferAssetsNudgeIfNeeded(freshInstall: true))", startHere);
         var nudge = File.ReadAllText(Path.Combine(root, "CCP.Avalonia", "Views", "Windows", "MainShellWindow.AssetsNudge.cs"));
-        Assert.Contains("PresentOrInbox(", nudge);
+        // The passive path (WPF Dispatcher.BeginInvoke(PresentOrInbox)): since df6738e9ee the offer goes through
+        // StartupLadder.PostOffer, which keeps the panic generation and still ends in PresentOrInbox.
+        Assert.Contains("Platform.StartupLadder.PostOffer(", nudge);
+        var ladder = File.ReadAllText(Path.Combine(root, "CCP.Avalonia", "Platform", "StartupLadder.cs"));
+        Assert.Matches(@"void PostOffer\(InboxItem item[^)]*\)\s*\{[^}]*if \(generation == PresentationGeneration\) PresentOrInbox\(item\);", ladder);
         Assert.DoesNotContain("ShowDialog", nudge);
         var axaml = File.ReadAllText(Path.Combine(root, "CCP.Avalonia", "Views", "Windows", "AssetsNudgeCard.axaml"));
         Assert.Contains("ShowActivated=\"False\"", axaml);
