@@ -171,6 +171,40 @@ public sealed partial class AccountSeedTests
         }
     }
 
+    /// <summary>WPF LeaderboardTabView.xaml:811-812: the search placeholder is TextDimBrush at full strength,
+    /// not Fluent's half-opacity grey (NOT READ pass, lane y41).</summary>
+    [Fact]
+    public async Task LeaderboardSearchPlaceholderIsWpfsDimText()
+    {
+        var oldOffline = CoreSettings.Current.OfflineMode;
+        try
+        {
+            CoreSettings.Current.OfflineMode = true;
+            await AvaloniaTestDispatcher.RunAsync(() =>
+            {
+                if (Application.Current is null)
+                    global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                        .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+                var tab = new LeaderboardTabView();
+                var host = new Window { Width = 1200, Height = 900, Content = tab };
+                try
+                {
+                    host.Show();
+                    Dispatcher.UIThread.RunJobs();
+                    host.UpdateLayout();
+                    var search = tab.FindControl<TextBox>("TxtLeaderboardSearch")!;
+                    var placeholder = search.GetVisualDescendants().OfType<TextBlock>().First(t => t.Name == "PART_Placeholder");
+                    Assert.True(tab.TryFindResource("TextDimBrush", tab.ActualThemeVariant, out var dim));
+                    Assert.Equal(((ISolidColorBrush)dim!).Color, ((ISolidColorBrush)placeholder.Foreground!).Color);
+                    Assert.Equal(1d, placeholder.Opacity);
+                }
+                finally { host.Close(); }
+                return Task.CompletedTask;
+            });
+        }
+        finally { CoreSettings.Current.OfflineMode = oldOffline; }
+    }
+
     [Fact]
     public async Task LeaderboardThemeRepaintsThePopulatedBoardWithoutModFetch()
     {
