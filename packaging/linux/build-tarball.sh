@@ -135,6 +135,11 @@ if [ -n "$pointers" ]; then
   exit 1
 fi
 
+# The bought 3D companion ships only as her encrypted pack (Resources/avatar3d/*.bin, from Assets/avatar3d_pack when a
+# cut PC built it with tools/avatar3d-pack); CI has none and the tarball runs without her. Never a raw file of hers.
+# CCP_AVATAR3D_REQUIRED=1 refuses a tarball without her pack.
+"$py" "$root/tools/avatar3d-pack/ship.py" check "$pub" ${CCP_AVATAR3D_REQUIRED:+--require} >&2
+
 mkdir -p "$out"
 tar=$out/ConditioningControlPanel-$ver-linux-x64.tar.gz
 # Reproducible: sorted names, fixed owner and mtime, no gzip timestamp. Modes are set here, not read from disk:
