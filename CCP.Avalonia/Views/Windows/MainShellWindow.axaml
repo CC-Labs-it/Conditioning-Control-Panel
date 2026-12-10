@@ -2022,6 +2022,10 @@
                 <views:LockdownTabView x:Name="LockdownTab" Margin="10,5,10,10" IsVisible="False" />
 
 
+                <!-- VR page ("vr", 2026-12-10): the Quest headset's remote, Prime. Wiring in MainShellWindow.Vr*.cs. -->
+                <views:VrTabView x:Name="VrTab" Margin="10,5,10,10" IsVisible="False" />
+
+
                 <!-- Blink Trainer Tab — Patreon premium feature, flagship webcam experience.
                      Promoted from Lab Webcam Games card in v5.9.8. Phase A: scaffold + header only. -->
                 <views:BlinkTrainerTabView x:Name="BlinkTrainerTab" Margin="10,5,10,10" IsVisible="False" />

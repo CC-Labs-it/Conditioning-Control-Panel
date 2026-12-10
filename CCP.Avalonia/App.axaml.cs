@@ -113,6 +113,9 @@ namespace ConditioningControlPanel.Avalonia
         public static IntakePassService IntakePass { get; } = new();
         internal static IntakePunchCardService? IntakePunchCard { get; set; }
 
+        /// <summary>WPF App.Vr: the VR remote (CCP.Core Services/Vr), with its home bridge. Null until startup builds it.</summary>
+        internal static ConditioningControlPanel.Services.Vr.VrService? Vr { get; private set; }
+
         /// <summary>HT-URL lookup + download (WPF App.CatalogueLookup). The shell registers the opener.</summary>
         internal static CatalogueLookup CatalogueLookup { get; set; } = new(
             () => Services.Deeper.DeeperLocalLibrary.DefaultFolder, CoreReleaseContent.AppVersion, OnUiThread);
@@ -1174,6 +1177,7 @@ namespace ConditioningControlPanel.Avalonia
                 // nothing: it arms only when a lockdown starts with LockdownPossessionEnabled on.
                 try { Possession = global::ConditioningControlPanel.Avalonia.Possession.PossessionAvaloniaHead.Install(lockdown); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "Possession install failed (non-fatal)"); }
+                StartVr(lockdown);
                 lockdown.LockdownDeactivated += () =>
                 {
                     try { Quests?.TrackLockdownCompleted(lockdown.LastActiveDuration); }
@@ -2096,6 +2100,46 @@ namespace ConditioningControlPanel.Avalonia
                 terminate: terminate ?? (_ => { Serilog.Log.CloseAndFlush(); System.Diagnostics.Process.GetCurrentProcess().Kill(); }),
                 graceMs: graceMs);
 
+        /// <summary>WPF App.xaml.cs:2849 (feat/vr-bridge-hook): the VR remote, built once Lockdown exists, so a running
+        /// headset session ends when Lockdown starts. The home bridge runs while the app is open, signed in with Prime and a
+        /// headset is paired, and reads videos through the shell's VR page panel (MainShellWindow.Vr.Bridge.cs).</summary>
+        private static void StartVr(LockdownService lockdown)
+        {
+            try
+            {
+                var vr = ConditioningControlPanel.Services.Vr.VrService.CreateDefault();
+                ConditioningControlPanel.Services.Vr.VrService.Current = vr;
+                ConditioningControlPanel.Services.Vr.VrIndexService.Catalogue = CatalogueLookup;
+                vr.Attach(lockdown);
+                vr.Bridge = ConditioningControlPanel.Services.Vr.VrBridgeHost.CreateDefault(
+                    new ConditioningControlPanel.Services.Vr.VrBridgeSources(ResolveVrVideoOnShellAsync));
+                vr.Bridge.Stopped += () => Dispatcher.UIThread.Post(() => VrShell()?.OnVrBridgeStopped());
+                // WPF: Patreon.TierChanged re-checks the bridge; here any account change does, and the 60 s beat catches the rest.
+                CoreAccount.UnifiedIdentityChanged += (_, _) => _ = Vr?.EvaluateBridgeAsync();
+                if (Platform.AccountSeed.Patreon is { } patreon) patreon.TierChanged += (_, _) => _ = Vr?.EvaluateBridgeAsync();
+                if (Platform.AccountSeed.SubscribeStar is { } substar) substar.TierChanged += (_, _) => _ = Vr?.EvaluateBridgeAsync();
+                Vr = vr;
+                vr.StartBridgeLife();
+                _ = vr.Index.RefreshAsync();
+            }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "VR remote failed to start (non-fatal)"); }
+        }
+
+        /// <summary>The bridge's resolver: the shell's VR page opens the video's page, visible and muted. Null with no shell.</summary>
+        private static async Task<CCP.Core.Vr.VrVideoInfo?> ResolveVrVideoOnShellAsync(string id, CancellationToken ct)
+        {
+            var shell = await Dispatcher.UIThread.InvokeAsync(VrShell);
+            return shell == null ? null : await shell.ResolveVrVideoAsync(id, ct).ConfigureAwait(false);
+        }
+
+        /// <summary>UI thread: the panel window, even while the launcher is the lifetime's main window.</summary>
+        private static Views.Windows.MainShellWindow? VrShell()
+        {
+            if (Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) return null;
+            return desktop.MainWindow as Views.Windows.MainShellWindow
+                   ?? System.Linq.Enumerable.FirstOrDefault(System.Linq.Enumerable.OfType<Views.Windows.MainShellWindow>(desktop.Windows));
+        }
+
         private void OnDesktopExit(object? sender, ControlledApplicationLifetimeExitEventArgs e)
         {
             Views.Games.LinuxRaceHost.Current?.Dispose();
@@ -2103,6 +2147,9 @@ namespace ConditioningControlPanel.Avalonia
             _exiting = true;
             Platform.LoginStreakHead.Stop();
             ClearEngineCrashOnExit();
+
+            // WPF App.OnExit:5942: the VR home bridge stops listening (bounded wait, before any web view teardown).
+            try { Vr?.Shutdown(); } catch (Exception ex) { Serilog.Log.Debug(ex, "VR bridge shutdown failed"); }
 
             // WPF App.OnExit:5965: haptics FIRST and synchronously (bounded ~2 s). A Lovense level has no
             // server-side watchdog, so a toy not countermanded here keeps running after the app is gone.

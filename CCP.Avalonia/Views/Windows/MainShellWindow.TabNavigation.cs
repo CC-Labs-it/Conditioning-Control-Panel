@@ -98,6 +98,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             ["appsettings"] = "AppSettingsTab",  ["spiral"] = "SpiralTab",
             ["premium"] = "ExclusivesTab", ["chaster"] = "ChasterTab",
             ["friends"] = "FriendsTab",          ["leash"] = "LeashTab",
+            // WPF MainWindow.Vr.cs RegisterVrTab: the VR page, a hidden Play-section page (Prime).
+            ["vr"] = "VrTab",
             // Nav rework zone pills (WPF MainWindow.TabNavigation.cs:521/572/666): places inside a page.
             ["playeyes"] = "PlayTab", ["playsessions"] = "PlayTab", ["folders"] = "AssetsTab", ["ramp"] = "StudioTab",
             // WPF 5681c132a: v2 collapses the room, so these three are pages of their own (MainWindow.CompanionTabs.cs).
@@ -294,6 +296,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         }
                         break;
                     case "lockdown": MaybeShowFeatureIntro("lockdown"); break;
+                    // WPF MainWindow.Vr.cs OnShown: repaint, start the heartbeat, refresh the index.
+                    case "vr": OnVrPageShown(); break;
                     case "blinktrainer":
                         // WPF refreshes on every ShowTab. Coming from another tab the view's own
                         // IsVisible hook already did; only a re-visit of the visible page needs it.
