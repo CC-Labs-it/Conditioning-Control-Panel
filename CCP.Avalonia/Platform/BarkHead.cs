@@ -475,6 +475,8 @@ internal static class BarkHead
         // WPF ChaosLessons.cs:187 -> BarkService.cs:583 NotifyChaosFirstTime (#3505).
         Services.Chaos.ChaosLessons.GiftGivenBark = () => e.Raise("ChaosGiftGiven");
         Services.Chaos.ChaosLessons.FirstTimeBark = id => e.Raise("ChaosFirstTime", c => c.Set("bonus_id", id));
+        // WPF App.xaml.cs:2905 -> BarkService.cs:579 NotifyChaosLessonComplete: a finished Chaos lesson.
+        Services.Chaos.ChaosLessons.LessonBark = id => e.Raise("ChaosLessonComplete", c => c.Set("lesson_id", id));
         CoreBark.ChaosDraftAutopick = () => e.Raise("ChaosDraftAutopick");
         CoreBark.ChaosRankUp = rank => e.Raise("ChaosRankUp", c => c.Set("rank", rank));
         CoreBark.ChaosResultsShown = (score, best, pbDelta, isPb, defused, detonated, bestCombo, difficulty) =>
