@@ -199,12 +199,13 @@ public sealed class WhirlpoolOverlayTests
                 using var font = new SKFont(SKTypeface.Default, 15);
                 c.DrawRect(0, 600 - 46, 800, 46, back);
                 c.DrawText(caption, 10, 600 - 27, font, label);
-                c.DrawText("picture via Scrolller", 10, 600 - 9, font, label);
+                c.DrawText($"picture via Scrolller  (spiral opacity 70%, painted {w.Spiral.Opacity:F2})", 10, 600 - 9, font, label);
                 Directory.CreateDirectory("C:/Projects/ccp-p9-proof/z12");
                 using var png = surface.Snapshot().Encode(SKEncodedImageFormat.Png, 100);
                 File.WriteAllBytes(Path.Combine("C:/Projects/ccp-p9-proof/z12", name), png.ToArray());
             }
 
+            s.SpiralOpacity = 70;   // the default 15 % paints at 0.015 (SpiralFrames.Paint): too faint for a still
             for (int i = 0; i < 300; i++) SuperStageHost.Stage.Pool.Step(1 / 30.0, 400, 300, 0, 1, 600);
             Assert.Equal(0, SpiralOverlay.Veil);
             Save("z12-r1-switch-on-pool-replaces-spiral.png", "Unified renderer ON + Whirlpool: the spiral steps aside, the pool draws at the cursor");
