@@ -137,10 +137,12 @@ public sealed partial class AccountSeedTests
                 Assert.True(F<Border>("OgBannerBadge").IsVisible);
                 Assert.Equal(Loc.Get("label_no_achievements_yet"), Text("TxtNoAchievements"));
 
-                // Another trainer: partial name, board row now, lookup (badges, presence, tiles) after.
+                // Another trainer: partial name, board row now, lookup (badges, presence, tiles) after. The app's board
+                // is All-Time on a fresh run (WPF LeaderboardService.CurrentMode), so Nyx stands fourth on it.
+                Assert.Contains(wire.Seen, r => r.Contains("season=all-time"));
                 await tab.OpenProfileAsync("ny");
                 Assert.Equal("Nyx", Text("TxtProfileViewerName"));
-                Assert.Equal(("29", "#3", $"{90.0:F1}k", "9 / "), (Text("TxtProfileViewerLevel"), Text("TxtProfileViewerRank"),
+                Assert.Equal(("29", "#4", $"{90.0:F1}k", "9 / "), (Text("TxtProfileViewerLevel"), Text("TxtProfileViewerRank"),
                     Text("TxtProfileViewerXp"), Text("TxtProfileViewerAchievements")[..4]));
                 Assert.False(F<Border>("OgBannerBadge").IsVisible);
                 for (var i = 0; i < 50 && !wire.Seen.Any(r => r.Contains("/user/lookup")); i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
@@ -156,17 +158,23 @@ public sealed partial class AccountSeedTests
                 await tab.OpenProfileAsync("nobody_by_that_name");
                 Assert.False(F<Grid>("ProfileCardWrapper").IsVisible);
                 Assert.True(F<Border>("NoProfileSelected").IsVisible);
-                // One board GET for the own card and all three searches: the board is cached for 60 s.
+                // One board GET for the own card and all three searches: WPF searches the app's board and fetches
+                // only while it holds no rows (MainWindow.Browser.cs:1924-1930).
                 Assert.Single(wire.Seen, r => r.Contains("/v3/leaderboard"));
 
-                // Offline: nothing on the wire, a fresh tab finds nobody and your card is local with no rank.
+                // Offline: nothing on the wire. The board is the app's, so a fresh tab still finds Nyx on it.
                 s.OfflineMode = true;
                 var seen = wire.Seen.Count;
                 var offline = new DiscordTabView();
                 await offline.OpenProfileAsync("Nyx");
-                Assert.True(offline.FindControl<Border>("NoProfileSelected")!.IsVisible);
-                await offline.ViewMyProfileAsync();
-                Assert.Equal("#-", offline.FindControl<TextBlock>("TxtProfileViewerRank")!.Text);
+                Assert.Equal("Nyx", offline.FindControl<TextBlock>("TxtProfileViewerName")!.Text);
+                // With no board at all, nobody is found and your card is local with no rank.
+                global::ConditioningControlPanel.Avalonia.Platform.LeaderboardCache.ResetForTests();
+                var empty = new DiscordTabView();
+                await empty.OpenProfileAsync("Nyx");
+                Assert.True(empty.FindControl<Border>("NoProfileSelected")!.IsVisible);
+                await empty.ViewMyProfileAsync();
+                Assert.Equal("#-", empty.FindControl<TextBlock>("TxtProfileViewerRank")!.Text);
                 Assert.Equal(seen, wire.Seen.Count);
 
                 // Me-first and a double-click search in flight together share ONE board GET.
@@ -244,8 +252,12 @@ public sealed partial class AccountSeedTests
                 Assert.True(card.IsEffectivelyVisible);                          // the Profile tab is up
                 Assert.Equal(name, card.FindControl<TextBox>("TxtProfileSearch")!.Text);
                 Assert.Equal(name, card.FindControl<TextBlock>("TxtProfileViewerName")!.Text);
-                // The double-click search costs one card board GET.
-                Assert.Equal(boardTabGets + 1, BoardGets());
+                // WPF MainWindow.Leaderboard.cs:938-955: the search looks on the board that was clicked (the app's one
+                // board, here All-Time), so it costs no GET and the card carries that board's standing.
+                Assert.Equal(boardTabGets, BoardGets());
+                Assert.Contains(wire.Seen, r => r.Contains("season=all-time"));
+                Assert.DoesNotContain(wire.Seen, r => r.Contains("/v3/leaderboard") && !r.Contains("season=all-time"));
+                Assert.Equal(TrainerCardText.Rank(((LeaderboardRow)row.DataContext!).Rank), card.FindControl<TextBlock>("TxtProfileViewerRank")!.Text);
                 w.Close();
 
                 // Offline, a card with no board of its own searches the Leaderboard tab's last ranked page (WPF's cache).
@@ -293,7 +305,8 @@ public sealed partial class AccountSeedTests
                 Assert.True(card.FindControl<Border>("NoProfileSelected")!.IsVisible);
                 w.Close();
 
-                // A board search that finishes after logout must not show a card.
+                // A board search that finishes after logout must not show a card (a fresh run: the board is empty).
+                global::ConditioningControlPanel.Avalonia.Platform.LeaderboardCache.ResetForTests();
                 wire.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 var w2 = new global::ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow();
                 var pending = w2.ProfilePage!.OpenProfileAsync("Nyx");

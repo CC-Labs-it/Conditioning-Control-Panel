@@ -110,9 +110,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             ProfilePatreonTierBanner.IsVisible = access && ImgPatreonTierBanner.Source != null;
         }
 
-        private LeaderboardPage<LeaderboardRow>? _board;
-        private Task<LeaderboardPage<LeaderboardRow>?>? _boardFetch;
-        private DateTime _boardAt;
         private int _cardRequest;   // newest request wins; an older one finishing late draws nothing
         internal void InvalidateProfileRequests() => _cardRequest++;
         private bool _meFirstDone;
@@ -154,40 +151,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             ProfileCardWrapper.IsVisible = false;
         }
 
-        /// <summary>WPF searches LeaderboardService's cached board. This tab keeps its own monthly board for 60 s (one
-        /// GET shared by every search in that window, including an in-flight one); offline fetches nothing and searches the
-        /// last board it saw, else the Leaderboard tab's last ranked page, as WPF searches its shared cache.</summary>
-        private async Task<LeaderboardRow?> FindOnBoardAsync(string name)
+        /// <summary>WPF Browser.cs:1914-1987 SearchAndDisplayProfile / RefreshAndSearchAsync: the app's one board
+        /// (<see cref="Platform.LeaderboardCache"/>, All-Time by default or the board last fetched), fetched only when
+        /// it holds no rows yet; offline searches whatever it holds. WPF answers a search on an empty board with the
+        /// plate at once and draws the card when the fetch lands; here the search waits for that fetch, so "My
+        /// Profile" never swaps your own card for the "search for a user" plate (a WPF defect).</summary>
+        private static async Task<LeaderboardRow?> FindOnBoardAsync(string name)
         {
-            if (!CoreSettings.Current.OfflineMode)
-            {
-                if (_boardFetch == null || DateTime.UtcNow - _boardAt > TimeSpan.FromSeconds(60))
-                {
-                    _boardAt = DateTime.UtcNow;
-                    _boardFetch = FetchBoardAsync();
-                }
-                var fetch = _boardFetch;
-                var page = await fetch;
-                if (page != null) _board = page;
-                else if (_boardFetch == fetch) _boardFetch = null; // a failed fetch is not cached
-            }
-            return TrainerCardText.Find(Board?.Entries, name);
+            if (Platform.LeaderboardCache.Entries.Count == 0) await Platform.LeaderboardCache.RefreshAsync();
+            return TrainerCardText.Find(Platform.LeaderboardCache.Entries, name);
         }
 
-        private LeaderboardPage<LeaderboardRow>? Board =>
-            _board ?? Host?.Named<LeaderboardTabView>("LeaderboardTab")?.RankedPage;
-
-        private static async Task<LeaderboardPage<LeaderboardRow>?> FetchBoardAsync()
-        {
-            try
-            {
-                var (page, _) = await LeaderboardTabView.NewClient().FetchAsync<LeaderboardRow>("monthly", CoreAccount.UnifiedUserId, DateTime.UtcNow);
-                if (page?.Entries == null) return null;
-                page.Entries = LeaderboardClient.Rank(page.Entries, false);
-                return page;
-            }
-            catch (Exception ex) { Log.Warning(ex, "Trainer Card board fetch failed"); return null; }
-        }
+        private static LeaderboardPage<LeaderboardRow>? Board => Platform.LeaderboardCache.Page;
 
         /// <summary>WPF DisplayOwnProfile: local settings and achievement progress, rank from the last board.</summary>
         internal void DisplayOwnProfile()

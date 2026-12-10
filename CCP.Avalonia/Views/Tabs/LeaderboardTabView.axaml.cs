@@ -305,8 +305,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         // The board (read-only)
         // ------------------------------------------------------------------
 
-        /// <summary>Tests only: the client every refresh uses.</summary>
-        internal static Func<LeaderboardClient> NewClient = () => new LeaderboardClient();
+        /// <summary>Tests only: the client every refresh uses. A new wire starts from an empty app board, as a new run
+        /// of the app does (<see cref="Platform.LeaderboardCache"/>).</summary>
+        internal static Func<LeaderboardClient> NewClient
+        {
+            get => _newClient;
+            set { _newClient = value; Platform.LeaderboardCache.ResetForTests(); }
+        }
+        private static Func<LeaderboardClient> _newClient = () => new LeaderboardClient();
 
         private LeaderboardPage<LeaderboardRow>? _page;
 
@@ -336,25 +342,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 // lands in the catch below, as it does on WPF (the push itself never throws on the wire).
                 await SyncBeforeRefresh();
                 status.Text = Loc.Get("label_loading_2");
-                // WPF LeaderboardService.RefreshAsync: offline returns false with no error text.
-                var (page, error) = CoreSettings.Current.OfflineMode
-                    ? (null, null)
-                    : await NewClient().FetchAsync<LeaderboardRow>(allTime ? "all-time" : "monthly",
-                        CoreAccount.UnifiedUserId, DateTime.UtcNow);
-                // The board was switched mid-fetch: this slice belongs to the other mode, fetch again below.
-                if (IsAllTimeMode != allTime) { stale = true; return; }
-                if (page == null)
+                // WPF App.Leaderboard.RefreshAsync(sortBy, _leaderboardMode): the app's one board, which the
+                // Profile tab's search and the header pills read too. Offline returns false and leaves the error alone.
+                var mode = allTime ? "all-time" : "monthly";
+                var success = await Platform.LeaderboardCache.RefreshAsync(mode);
+                // The board was switched mid-fetch, or a refresh already running fetched the other board: fetch again below.
+                if (IsAllTimeMode != allTime || (success && Platform.LeaderboardCache.CurrentMode != mode)) { stale = true; return; }
+                if (!success || Platform.LeaderboardCache.Page is not { } page)
                 {
-                    status.Text = error ?? Loc.Get("label_failed_to_load");
+                    // WPF MainWindow.Leaderboard.cs:1021: "Request timed out", the exception's message, "Server
+                    // returned X" or "Invalid response from server"; offline keeps whatever the last refresh said.
+                    status.Text = Platform.LeaderboardCache.LastRefreshError ?? Loc.Get("label_failed_to_load");
                     return;
                 }
                 _page = page;
                 // The header stat pills read the last page (WPF App.Leaderboard, MainWindow.UiUpdates.cs:570-607).
-                Windows.MainShellWindow.NoteLeaderboardPage(page);
                 (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.UpdateStatPills();
                 _ranked.Clear();
                 _ranked.AddRange(LeaderboardClient.Rank(page.Entries!, allTime));
-                var mode = allTime ? "all-time" : "monthly";
                 // Materialize every delta before recording: otherwise virtualized rows read their own new ranks.
                 foreach (var row in _ranked)
                     row.ApplyRankDelta(string.IsNullOrEmpty(row.UnifiedId) ? null
