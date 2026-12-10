@@ -101,11 +101,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             session = view.Open(why => WantsClose(session, why));
             if (session == 0) return false;
             (_view, _session, _game) = (view, session, game);
+            // WPF TryLaunchSheet (PrizeCounterHostService.Sheet.cs:108-109): the page gets the keyboard as the sheet opens, and a
+            // game's sheet (its page may be cold, made on this press) once more when its page first answers; a wallet door's
+            // ready, and the ready of a reload, take nothing (a player who went to another app meanwhile is left there).
+            bool focusOnReady = game != null;
             var counter = _counter = new PrizeCounterSession(m => view.Post(session, m), () => _closing || _session != session,
-                CloseFor, opener => Reload(view, session, opener), () => view.DoorWindow)
+                CloseFor, opener => { Reload(view, session, opener); view.FocusPage(session); },   // WPF SignInFromPage PrizeCounterHostService.cs:590-591
+                () => view.DoorWindow)
             {
                 From = from, Tab = tab,
-                Ready = () => view.FocusPage(session),
+                Ready = () => { if (!focusOnReady) return; focusOnReady = false; view.FocusPage(session); },
                 DecorateInit = init => Decorate(view, init, game != null),
                 Other = m => OnStarFrame(view, session, m),
             };
@@ -116,6 +121,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             Reload(view, session, FriendsHead.Identity()?.UnifiedId);
             // A door behind the user's other apps (EMI's options) comes forward, never left behind someone else's app.
             try { if (!view.DoorWindow.IsActive) view.DoorWindow.Activate(); } catch (Exception ex) { Log.Debug("PrizeCounter: door forward: {E}", ex.Message); }
+            view.FocusPage(session);   // WPF Sheet.cs:109 _host.FocusWeb()
             Log.Information("PrizeCounter: sheet down from {From} on {Tab}{Over}", from, tab ?? "(first)", game != null ? " over the game" : "");
             return true;
         }

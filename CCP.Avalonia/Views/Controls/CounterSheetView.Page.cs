@@ -221,9 +221,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         /// <summary>The player is looking at this open sheet: its door is the active window.</summary>
         public bool IsForeground(int session) => session != 0 && session == _session && DoorWindow.IsVisible && DoorWindow.IsActive;
 
+        /// <summary>Times an open asked for the page's keyboard (tests: WPF FocusWeb's moments).</summary>
+        internal int FocusAsks { get; private set; }
+
         public void FocusPage(int session)
         {
             if (session == 0 || session != _session) return;
+            FocusAsks++;
             try { if (!DoorWindow.IsActive) DoorWindow.Activate(); (_page as WebHost)?.FocusPage(); }
             catch (Exception ex) { Log.Debug("PrizeSheet: focus: {E}", ex.Message); }
         }
