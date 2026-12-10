@@ -17,6 +17,8 @@ using Avalonia.Media.Immutable;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.UI;
+using WpfPlacement = ConditioningControlPanel.Avalonia.Controls.WpfPlacement;
+using WpfPlacementMode = ConditioningControlPanel.Avalonia.Controls.WpfPlacementMode;
 
 namespace ConditioningControlPanel.Avalonia.Views.Controls
 {
@@ -66,7 +68,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             };
             global::Avalonia.Automation.AutomationProperties.SetAutomationId(button, "NavStripHelp");
             ToolTip.SetShowDelay(button, 60);
-            ToolTip.SetPlacement(button, PlacementMode.Bottom);
+            WpfPlacement.ApplyToolTip(button, WpfPlacementMode.Bottom);   // WPF :55 Bottom: left edges level, not centred
             button.PointerEntered += (_, _) => face.Background = HelpHover;
             // The card closes when the pointer or the focus leaves.
             button.PointerExited += (_, _) => { face.Background = Brushes.Transparent; ToolTip.SetIsOpen(button, false); };
@@ -171,7 +173,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 BorderBrush = new SolidColorBrush(NavStripRules.WithAlpha(_hue, 0.85)), BorderThickness = new Thickness(1.5), Child = body };
             var popup = new Popup
             {
-                PlacementTarget = target, Placement = PlacementMode.Bottom, VerticalOffset = 8,
+                PlacementTarget = target, Placement = WpfPlacement.ModeFor(WpfPlacementMode.Bottom), VerticalOffset = 8,   // WPF :170 Bottom
+                PlacementConstraintAdjustment = WpfPlacement.Adjust(WpfPlacementMode.Bottom),
                 IsLightDismissEnabled = true,
                 Child = card,
             };

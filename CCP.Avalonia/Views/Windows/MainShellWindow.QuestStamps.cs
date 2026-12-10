@@ -599,7 +599,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _stampPopup = new Popup
             {
                 PlacementTarget = host,
-                Placement = PlacementMode.Bottom,
+                Placement = WpfPlacement.ModeFor(WpfPlacementMode.Bottom),   // WPF Bottom: left edges level, not centred
+                PlacementConstraintAdjustment = WpfPlacement.Adjust(WpfPlacementMode.Bottom),
                 // WPF MainWindow.QuestStamps.cs:809-811. Avalonia 12 hands the child's Margin to the popup
                 // positioner (PopupRoot.ArrangeSetBounds, OverlayPopupHost.ArrangeOverride), so the 24 px shadow
                 // room never moves the card: the offsets are WPF's own, with no margin compensation.

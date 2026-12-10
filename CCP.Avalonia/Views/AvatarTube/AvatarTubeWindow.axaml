@@ -117,6 +117,17 @@
             <Setter Property="CornerRadius" Value="8"/>
             <Setter Property="Padding" Value="4"/>
         </Style>
+        <!-- WPF AvatarTubeWindow.xaml:383-384: the tube's submenus fly out Placement Right, HorizontalOffset -2, no
+             vertical offset (the app-wide rows use Inputs.xaml's +4 / -6, InputMenus.axaml). Fluent binds the
+             horizontal offset to this resource in its template, so the menu carries its own copy. -->
+        <Style Selector="ContextMenu">
+            <Style.Resources>
+                <x:Double x:Key="MenuFlyoutSubItemPopupHorizontalOffset">-2</x:Double>
+            </Style.Resources>
+        </Style>
+        <Style Selector="ContextMenu MenuItem /template/ Popup#PART_Popup">
+            <Setter Property="VerticalOffset" Value="0"/>
+        </Style>
         <Style Selector="ContextMenu Separator">
             <Setter Property="Height" Value="1"/>
             <Setter Property="Margin" Value="8,4"/>

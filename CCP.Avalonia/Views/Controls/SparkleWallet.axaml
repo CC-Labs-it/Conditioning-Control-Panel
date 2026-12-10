@@ -77,7 +77,7 @@
             <Border.RenderTransform><TranslateTransform/></Border.RenderTransform>
             <TextBlock x:Name="GainText" Foreground="#FFE8A9" FontSize="10" FontWeight="Bold"/>
         </Border>
-        <Popup x:Name="InvitePopup" PlacementTarget="{Binding #WalletButton}" Placement="Bottom"
+        <Popup x:Name="InvitePopup" PlacementTarget="{Binding #WalletButton}" fx:WpfPlacement.Mode="Bottom"
                VerticalOffset="7" IsLightDismissEnabled="True" OverlayDismissEventPassThrough="True">
             <local:SparkleWalletInviteCard x:Name="InviteCard"/>
         </Popup>
@@ -86,7 +86,7 @@
         <Button x:Name="HelpButton" Theme="{StaticResource HelpButtonStyle}" Width="17" Height="17"
                 HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,5,0"
                 Background="#33201F2E" BorderBrush="#B982B5" Foreground="#F2DDF0"/>
-        <Popup x:Name="HelpPopup" PlacementTarget="{Binding #WalletButton}" Placement="Bottom"
+        <Popup x:Name="HelpPopup" PlacementTarget="{Binding #WalletButton}" fx:WpfPlacement.Mode="Bottom"
                VerticalOffset="7" IsLightDismissEnabled="True" OverlayDismissEventPassThrough="True">
             <local:SparkleWalletHelpCard x:Name="HelpCard"/>
         </Popup>

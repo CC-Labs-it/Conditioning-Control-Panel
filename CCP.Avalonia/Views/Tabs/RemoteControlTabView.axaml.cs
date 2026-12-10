@@ -51,6 +51,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             _isLoading = false;
 
             LstRemoteCommandLog.ItemsSource = _log;
+            global::ConditioningControlPanel.Avalonia.Controls.WpfItemWheel.ThreeRows(LstRemoteCommandLog);   // WPF ListBox item scrolling: three rows a notch
             var r = Relay.Value;
             EventHandler connected = (_, _) => Dispatcher.UIThread.Post(() => { UpdateRemoteStatus(r.ControllerConnected); UpdateDirectoryListingStatus(); });
             EventHandler<string> received = (_, a) => Dispatcher.UIThread.Post(() => AppendRemoteCommandLog(a));

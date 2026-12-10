@@ -23,6 +23,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
         {
             InitializeComponent();
             LstKnowledgeLinks.ItemsSource = _links;
+            global::ConditioningControlPanel.Avalonia.Controls.WpfItemWheel.ThreeRows(LstKnowledgeLinks);   // WPF ListBox item scrolling: three rows a notch
             _links.CollectionChanged += (_, _) => UpdateEmpty();
             UpdateEmpty();
             BtnAddKnowledgeLink.Click += async (_, _) => await AddAsync();

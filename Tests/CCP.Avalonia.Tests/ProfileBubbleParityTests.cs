@@ -114,7 +114,7 @@ public sealed class ProfileBubbleParityTests : IDisposable
             var popup = shell.FindControl<Popup>("ProfileTierBadgePopup");
             Assert.NotNull(popup);
             Assert.True(popup!.IsOpen);
-            Assert.Equal(PlacementMode.Left, popup.Placement);
+            Assert.Equal(PlacementMode.LeftEdgeAlignedTop, popup.Placement);   // WPF Left: top edges level (lane zdesk2)
             Assert.Equal(-4, popup.HorizontalOffset);
             Assert.Equal(-46, popup.VerticalOffset);
             Assert.False(popup.IsHitTestVisible);

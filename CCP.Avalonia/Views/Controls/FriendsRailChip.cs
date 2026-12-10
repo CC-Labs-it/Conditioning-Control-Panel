@@ -18,6 +18,8 @@ using Avalonia.VisualTree;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.Friends;
+using WpfPlacement = ConditioningControlPanel.Avalonia.Controls.WpfPlacement;
+using WpfPlacementMode = ConditioningControlPanel.Avalonia.Controls.WpfPlacementMode;
 
 namespace ConditioningControlPanel.Avalonia.Views.Controls;
 
@@ -83,7 +85,7 @@ public sealed partial class FriendsRailChip : Grid
         // so the light dismiss passes its press through, and a press on the chip itself reaches the chip (Toggle folds).
         _popup = new Popup
         {
-            Child = Drawer, Placement = PlacementMode.TopEdgeAlignedLeft, PlacementTarget = this, HorizontalOffset = 4, VerticalOffset = -6,
+            Child = Drawer, Placement = WpfPlacement.ModeFor(WpfPlacementMode.Top), PlacementConstraintAdjustment = WpfPlacement.Adjust(WpfPlacementMode.Top), PlacementTarget = this, HorizontalOffset = 4, VerticalOffset = -6,
             IsLightDismissEnabled = true, OverlayDismissEventPassThrough = true, OverlayInputPassThroughElement = this,
         };
         Children.Add(_popup);

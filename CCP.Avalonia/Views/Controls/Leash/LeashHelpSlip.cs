@@ -25,6 +25,8 @@ using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.Leash;
 using Serilog;
 using F = ConditioningControlPanel.Avalonia.Views.Controls.FriendsDrawer;
+using WpfPlacement = ConditioningControlPanel.Avalonia.Controls.WpfPlacement;
+using WpfPlacementMode = ConditioningControlPanel.Avalonia.Controls.WpfPlacementMode;
 
 namespace ConditioningControlPanel.Avalonia.Views.Controls.Leash;
 
@@ -593,7 +595,8 @@ public static class LeashHelpButton
                 // Overlay layer where the platform allows it, never topmost (WPF drops the flag by hand).
                 _popup = new Popup
                 {
-                    Child = Holder, Placement = PlacementMode.Bottom, PlacementTarget = _b, IsLightDismissEnabled = false,
+                    Child = Holder, Placement = WpfPlacement.ModeFor(WpfPlacementMode.Bottom), PlacementConstraintAdjustment = WpfPlacement.Adjust(WpfPlacementMode.Bottom), PlacementTarget = _b,   // WPF :633 Bottom, left edges level
+                    IsLightDismissEnabled = false,
                     Focusable = false, ShouldUseOverlayLayer = true, Topmost = false,
                 };
                 // A popup opens only once it is in the logical tree (HelpPopover does the same).

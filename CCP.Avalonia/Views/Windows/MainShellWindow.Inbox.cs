@@ -13,6 +13,8 @@ using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Controls;
 using Serilog;
+using WpfPlacement = ConditioningControlPanel.Avalonia.Controls.WpfPlacement;
+using WpfPlacementMode = ConditioningControlPanel.Avalonia.Controls.WpfPlacementMode;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
@@ -96,7 +98,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 {
                     Child = flyout,
                     PlacementTarget = btn,
-                    Placement = PlacementMode.Bottom,
+                    // WPF MainWindow.Inbox.cs:94 Bottom: the flyout's left edge 300 DIP left of the glyph's left edge.
+                    Placement = WpfPlacement.ModeFor(WpfPlacementMode.Bottom),
+                    PlacementConstraintAdjustment = WpfPlacement.Adjust(WpfPlacementMode.Bottom),
                     HorizontalOffset = -300,
                     VerticalOffset = 6,
                     IsLightDismissEnabled = true,   // WPF StaysOpen=false

@@ -152,6 +152,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             _phraseList.AddHandler(Button.ClickEvent, PhraseList_RowButtonClick);
             _phraseList.AddHandler(InputElement.PointerPressedEvent, PhraseList_PointerPressed);
             _phraseList.AddHandler(InputElement.LostFocusEvent, PhraseList_LostFocus);
+            // WPF's grouped ListBox scrolls by items (CanContentScroll, VirtualizingPanel grouping): a notch moves three
+            // rows, a group header counting as one, as on any WPF list with item scrolling.
+            if (_phraseList.Parent is ScrollViewer phraseScroll)
+                WpfItemWheel.ThreeRows(phraseScroll, () => global::Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(_phraseList).OfType<Border>()
+                    .Where(b => b.Classes.Contains("phraserow") || b.Classes.Contains("phrasehead")));
         }
 
         private void PopulateCategoryFilter()

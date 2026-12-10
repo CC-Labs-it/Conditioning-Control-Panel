@@ -639,7 +639,7 @@
                 </StackPanel>
 
                 <!-- The player's own raffle card (WPF :1107-1150). Hover opens, click pins, outside click / deactivate closes. -->
-                <Popup x:Name="LadderPopup" PlacementTarget="{Binding #AddedClock}" Placement="Bottom" VerticalOffset="8" IsLightDismissEnabled="False"
+                <Popup x:Name="LadderPopup" PlacementTarget="{Binding #AddedClock}" fx:WpfPlacement.Mode="Bottom" VerticalOffset="8" IsLightDismissEnabled="False"
                        PointerEntered="LadderPopup_PointerEntered" PointerExited="LadderPopup_PointerExited">
                     <Border x:Name="LadderCard" Width="360" Background="#F7201636" BorderBrush="#88FF6B8A" BorderThickness="1.5"
                             CornerRadius="16" Padding="14,12,14,12" RenderTransformOrigin="50%,0%">
@@ -874,7 +874,7 @@
         <Canvas x:Name="BurstHost" IsHitTestVisible="False" ClipToBounds="True">
             <fx:AmbientFxCanvas x:Name="BurstLayer" Width="560" Height="560" IsHitTestVisible="False"/>
         </Canvas>
-        <Popup x:Name="Trailer" Placement="Bottom" VerticalOffset="6" IsLightDismissEnabled="False">
+        <Popup x:Name="Trailer" fx:WpfPlacement.Mode="Bottom" VerticalOffset="6" IsLightDismissEnabled="False">
             <Border x:Name="TrailerCard" Width="320" Background="#FF1A1230" BorderBrush="{DynamicResource GlassBorderBrush}"
                     BorderThickness="1" Padding="8" PointerEntered="Trailer_PointerEntered" PointerExited="Trailer_PointerExited">
                 <p:VisualLayerManager EnableAdornerLayer="True">

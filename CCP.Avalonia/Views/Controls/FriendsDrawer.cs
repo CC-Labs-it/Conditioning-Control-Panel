@@ -718,7 +718,7 @@ public sealed partial class FriendsDrawer : Border
             AutomationProperties.SetName(more, Loc.Get("friends_action_more"));
             more.ContextMenu = RequestMenu(r);
             // WPF FriendsDrawer.cs:799-817: the "more" pill opens the request menu below itself.
-            more.ContextMenu.Placement = global::Avalonia.Controls.PlacementMode.Bottom;
+            WpfPlacement.Apply(more.ContextMenu, WpfPlacementMode.Bottom);   // WPF Bottom: left edges level, not centred
             more.Click += (_, _) => { FriendsSfx.Click(); more.ContextMenu.Open(more); };
             buttons.Children.Add(accept);
             buttons.Children.Add(decline);

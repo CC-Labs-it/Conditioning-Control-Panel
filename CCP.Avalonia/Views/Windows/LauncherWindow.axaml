@@ -333,7 +333,7 @@
                                        VerticalAlignment="Center" MaxWidth="180" TextTrimming="CharacterEllipsis"/>
                             <Image x:Name="TierBadge" Height="20" Margin="6,0,0,0" IsVisible="False"
                                    PointerEntered="TierBadge_PointerEntered" PointerExited="TierBadge_PointerExited"/>
-                            <Popup x:Name="TierBadgePopup" PlacementTarget="TierBadge" Placement="Bottom"
+                            <Popup x:Name="TierBadgePopup" PlacementTarget="TierBadge" fx:WpfPlacement.Mode="Bottom"
                                    IsHitTestVisible="False">
                                 <Image x:Name="TierBadgeBig" Height="72" Margin="12" IsHitTestVisible="False"/>
                             </Popup>
@@ -510,7 +510,7 @@
             </Button>
             <!-- WPF LauncherWindow.Lobby.cs:66-86, 131-141: the drop is a popup over the chip holding a glass card of
                  up to six table rows and "Open lobby"; LauncherWindow.Lobby.cs fills it. -->
-            <Popup x:Name="LobbyDrop" PlacementTarget="LobbyChip" Placement="TopEdgeAlignedLeft" VerticalOffset="-8" IsLightDismissEnabled="True">
+            <Popup x:Name="LobbyDrop" PlacementTarget="LobbyChip" fx:WpfPlacement.Mode="Top" VerticalOffset="-8" IsLightDismissEnabled="True">
                 <Border x:Name="LobbyDropShell" Width="380" CornerRadius="16" Padding="12" Background="#F2160B22"
                         BorderBrush="#40FFFFFF" BorderThickness="1">
                     <StackPanel x:Name="LobbyDropRows"/>

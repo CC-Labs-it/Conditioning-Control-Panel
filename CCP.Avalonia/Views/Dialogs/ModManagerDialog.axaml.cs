@@ -91,6 +91,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             AvaloniaXamlLoader.Load(this);
 
             _modList = this.FindControl<ListBox>("ModList")!;
+            global::ConditioningControlPanel.Avalonia.Controls.WpfItemWheel.ThreeRows(_modList);   // WPF ListBox item scrolling: three rows a notch
             _detailsPanel = this.FindControl<StackPanel>("DetailsPanel")!;
             _txtModName = this.FindControl<TextBlock>("TxtModName")!;
             _txtModAuthor = this.FindControl<TextBlock>("TxtModAuthor")!;
@@ -726,7 +727,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         private void BtnMore_Click()
         {
             if (_btnMore.ContextMenu is not { } menu) return;
-            menu.Placement = PlacementMode.Top;
+            WpfPlacement.Apply(menu, WpfPlacementMode.Top);   // WPF ModManagerDialog.xaml.cs:735 Top: left edges level, not centred
             menu.Open(_btnMore);
         }
 

@@ -114,7 +114,7 @@ public sealed class ChasterTrailerTests {
         void Hover(Control row) => w.MouseMove(row.TranslatePoint(new Point(20, row.Bounds.Height / 2), w)!.Value);
         Assert.Equal(320, tab.FindControl<Border>("TrailerCard")!.Width);
         Assert.Equal(190, tab.FindControl<Grid>("TrailerPlate")!.Height);
-        Assert.Equal(PlacementMode.Bottom, tab.FindControl<Popup>("Trailer")!.Placement);
+        Assert.Equal(PlacementMode.BottomEdgeAlignedLeft, tab.FindControl<Popup>("Trailer")!.Placement);   // WPF Bottom: left edges level (lane zdesk2)
         var open = tab.TrailerOpenTimer; var close = tab.TrailerCloseTimer;
         Assert.Equal(TimeSpan.FromMilliseconds(150), open.Interval); // WPF ChasterTabView.xaml.cs open delay
         Assert.Equal(TimeSpan.FromMilliseconds(140), close.Interval); // WPF close grace
