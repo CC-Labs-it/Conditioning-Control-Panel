@@ -236,4 +236,26 @@ public sealed class LauncherParityZ8Tests
         public readonly object Instance = Activator.CreateInstance(Base, nonPublic: true)!;
         public void Step(double ms) => Pulse.Invoke(Instance, new object[] { TimeSpan.FromMilliseconds(ms) });
     }
+
+    // WPF Tiles.cs:165-172 + LauncherWindow.xaml:88-111 (LauncherIconButton): a 32 px disc on SurfaceBgBrush whose
+    // hover turns it ElevatedSurfaceBrush; no Fluent hover or press plate.
+    [Fact]
+    public void Tile_shortcut_hovers_to_the_elevated_surface() => Run(shell =>
+    {
+        var w = OpenLauncher(shell);
+        w.OpenDoorPage(LauncherDoor.Games);
+        Dispatcher.UIThread.RunJobs();
+        var btn = w.FindControl<UniformGrid>("GamesGrid")!.GetVisualDescendants().OfType<Button>().First(b => Equals(b.Tag, "tile-shortcut"));
+        Assert.Same(w.FindResource("LauncherIconButton"), btn.Theme);
+        Assert.Equal((32.0, 32.0), (btn.Width, btn.Height));
+        var bg = btn.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "Bg");
+        Assert.Same(w.FindResource("SurfaceBgBrush"), bg.Background);
+        Hover(btn, true);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Same(w.FindResource("ElevatedSurfaceBrush"), bg.Background);
+        Save(w, "z8-shortcut-hover.png");
+        Hover(btn, false);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Same(w.FindResource("SurfaceBgBrush"), bg.Background);
+    }, MotionLevel.Off);
 }

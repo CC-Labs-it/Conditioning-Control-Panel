@@ -38,6 +38,29 @@
             </Style>
         </ControlTheme>
 
+        <!-- WPF LauncherIconButton (LauncherWindow.xaml:88-111): the round icon button on the tiles; the
+             hover lifts its disc to ElevatedSurfaceBrush, nothing else moves. -->
+        <ControlTheme x:Key="LauncherIconButton" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Width" Value="32"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="16">
+                        <ContentPresenter x:Name="Cp" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          Foreground="{TemplateBinding Foreground}"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#Bg">
+                <Setter Property="Background" Value="{DynamicResource ElevatedSurfaceBrush}"/>
+            </Style>
+        </ControlTheme>
         <!-- A tile's Play: outline at rest, the tile's colour floods in on hover. The tile sets
              Background (the fill), BorderBrush and Foreground. -->
         <ControlTheme x:Key="LauncherPlay" TargetType="Button">
