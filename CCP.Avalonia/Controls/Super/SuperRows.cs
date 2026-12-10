@@ -68,7 +68,14 @@ public sealed class SuperOptionRows : StackPanel
     /// (BrainDrainFeatureControl.xaml:417-441, BouncingTextFeatureControl.xaml Scrawl rows).</summary>
     public double SliderSide { get; init; } = 14;
     private readonly List<Action> _refresh = new();
+    private readonly List<(Action<Action> Add, Action<Action> Remove)> _sources = new();
+    private Action? _onSource;
     private bool _loading;
+
+    /// <summary>One more signal that re-reads these rows while they are on screen. WPF hooks the Whirlpool's
+    /// spiral list to <c>DtrhLoomStore.Changed</c> (SpiralFeatureControl.Pool.cs PoolSpiralRow_Loaded), so a
+    /// spiral the Loom just saved is in the list at once.</summary>
+    public void RefreshOn(Action<Action> add, Action<Action> remove) => _sources.Add((add, remove));
 
     /// <summary>Runs after the rows re-read (a page dims a dependent row here).</summary>
     public event Action? Refreshed;
@@ -88,6 +95,8 @@ public sealed class SuperOptionRows : StackPanel
         SuperAccess.Changed += OnAccessChanged;
         LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
         if (CoreSettings.Service is { } svc) svc.CurrentReplaced += OnReplaced;
+        _onSource ??= () => Ui(Refresh);
+        foreach (var (add, _) in _sources) add(_onSource);
         Refresh();
     }
 
@@ -96,6 +105,7 @@ public sealed class SuperOptionRows : StackPanel
         SuperAccess.Changed -= OnAccessChanged;
         LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
         if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= OnReplaced;
+        if (_onSource != null) foreach (var (_, remove) in _sources) remove(_onSource);
         base.OnDetachedFromVisualTree(e);
     }
 
