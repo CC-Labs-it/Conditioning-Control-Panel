@@ -72,12 +72,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         private System.Threading.CancellationTokenSource? _crumbFadeRun;
         internal System.Threading.Tasks.Task CrumbFadeCompletion { get; private set; } = System.Threading.Tasks.Task.CompletedTask;
         internal double CrumbOpacity => _crumbPanel.Opacity;
-        // Gap 3, not WPF's PillGap 6: a free account's Companion
-        // tray (three locked pills with tier signs) ran 18 px under the help button at the default 1469 px strip
-        // once the room title crumb grew (NavRehomeShellTests.TheTrayEndsBeforeTheHelpButtonAt1469AndSettingsHidesIt). Measured
-        // again with Segoe UI back (type faces 2026-12-09): gap 6 still ends the tray 2.5 px under the help button, so
-        // the extra 2.5 px is not the label face (both heads now set it in Segoe UI 14.5 SemiBold).
-        private readonly StackPanel _pillRow = new() { Orientation = Orientation.Horizontal, Spacing = 3 };
+        // WPF SectionTabStrip PillGap 6 (each pill after the first carries a 6 px left margin).
+        private readonly StackPanel _pillRow = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
         private readonly Border _track;
         private readonly Panel _trayHost;
         private readonly Border _accentLine = new() { Height = 2, CornerRadius = new CornerRadius(1), Opacity = 0.85 };
@@ -173,17 +169,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _crumbSep.Bind(TextBlock.ForegroundProperty, _crumbSep.GetResourceObservable("TextMutedBrush"));
             _crumbPage.Bind(TextBlock.ForegroundProperty, _crumbPage.GetResourceObservable("TextLightBrush"));
             _crumbSection.Click += (_, e) => { e.Handled = true; if (_section != null) SectionRequested?.Invoke(_section); };
-            // Right margin 5, not WPF's 9: Skia lays Companion's crumb + tray 2.5 px wider than WPF,
-            // and at the default 1469 px strip the tray then ran under the help button
-            // (NavRehomeShellTests.TheTrayEndsBeforeTheHelpButtonAt1469AndSettingsHidesIt).
+            // WPF SectionTabStrip.xaml CrumbPanel Margin 4,0,9,0.
             var crumb = _crumbPanel = new StackPanel
             {
                 Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(4, 0, 5, 0), Children = { _crumbSection, _crumbSep, _crumbPage },
+                Margin = new Thickness(4, 0, 9, 0), Children = { _crumbSection, _crumbSep, _crumbPage },
             };
             _track = new Border
             {
-                CornerRadius = new CornerRadius(21), Padding = new Thickness(4), MinHeight = 50,   // WPF has 49 (38 + 2 x 4 + 2 x 1.5), but a pill row lays out 50 here, so 50 keeps the row still when Settings hides the tray (SectionTabStripShellTests.TrayLabelsAndCrumbMatchWpf)
+                CornerRadius = new CornerRadius(21), Padding = new Thickness(4), MinHeight = 49,   // WPF SectionTabStrip.xaml:59-63: 38 + 2 x 4 + 2 x 1.5 = 49
+                // WPF lays the main window out unrounded, so the 1.5 rim stays 1.5; Avalonia's layout rounding
+                // turned each side into 2 and the track into 50. Unrounded here as in WPF (PageDepthTests.TheBarStillFits1469).
+                UseLayoutRounding = false,
                 BorderThickness = new Thickness(1.5), BorderBrush = new SolidColorBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF)),
                 Background = new SolidColorBrush(Color.FromArgb(0x12, 0xFF, 0xFF, 0xFF)),
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
