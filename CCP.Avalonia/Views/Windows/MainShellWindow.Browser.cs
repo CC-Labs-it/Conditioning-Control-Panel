@@ -585,7 +585,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 var s = CoreSettings.Current;
                 var currentName = s.UserDisplayName ?? "";
                 var dialog = new Dialogs.DisplayNameDialog(isChangeName: true, currentName: currentName);
-                if (!await dialog.ShowDialog<bool>(this)) return;
+                if (await dialog.ShowDialogSafe<bool?>(this) != true) return;   // a hidden panel still gets the ask (OwnedDialog)
 
                 var newName = dialog.DisplayName;
                 if (string.Equals(newName, currentName, StringComparison.Ordinal)) return;
@@ -622,7 +622,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Button?[] doors = { ProfilePage?.FindControl<Button>("BtnDeleteProfile"), AppSettingsPage?.SectionData.BtnDeleteAccount };
             try
             {
-                if (!await new Dialogs.DisplayNameDialog("delete").ShowDialog<bool>(this)) return;
+                // ShowDialogSafe: a hidden or lost owner still gets the ask, and a close without DELETE is No.
+                if (await new Dialogs.DisplayNameDialog("delete").ShowDialogSafe<bool?>(this) != true) return;
 
                 foreach (var d in doors) if (d != null) d.IsEnabled = false;
                 var (success, error) = await CoreAccount.DeleteAccountAsync();
