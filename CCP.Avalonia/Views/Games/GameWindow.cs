@@ -899,6 +899,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             ClearGoonPendingForPanic();
             CloseGoonBootErrorForPanic();
             _dtrhPanicEpoch++; // also cancels a recovery whose Closed callback re-enters panic
+            _arcademyPanicEpoch++; // a queued Arcademy recovery never relaunches after panic (GameWindow.Arcademy.cs)
             // A counter sheet inside a game window goes with the game, for panic, before its window does (as the counter
             // window did, being one of these windows): a wear its page queued never lands after panic.
             if (PrizeSheetHost.OpenGame != null) PrizeSheetHost.CloseForPanic();
