@@ -721,7 +721,7 @@ public sealed class MandatoryVideoBrowserTests
 
     [Theory]
     [InlineData(false, false, 4, true)]    // media error before playing: LibVLC replay, the file is marked
-    [InlineData(false, false, 0, true)]    // engine failure before playing: LibVLC replay, the engine stands down
+    [InlineData(false, false, 0, true)]    // session failure before playing: LibVLC replay, the engine stays for the next clip (WPF blameFile: false)
     [InlineData(true, false, 100, false)]  // mid-clip: the clip ends
     [InlineData(true, true, 0, true)]      // mid-clip under strict, not the file: the lock holds via LibVLC
     [InlineData(true, true, 4, false)]     // mid-clip under strict, a bad file: the clip ends
@@ -741,7 +741,8 @@ public sealed class MandatoryVideoBrowserTests
         Assert.Null(o.Browser);
         Assert.False(BrowserVideoSurface.SessionActive);
         Assert.Equal(code is >= 1 and <= 4 or 100, BrowserUnsafeVideoCache.Contains(rig.Clip));
-        Assert.Equal(code == 0, BrowserVideoSurface.StoodDown);
+        // WPF BrowserVideoEngine.IsAvailable (:208): neither a page error nor a file-blaming one stands the engine down.
+        Assert.False(BrowserVideoSurface.StoodDown);
         Assert.Equal(replays, o.Sink != null);                          // the same clip on LibVLC
         Assert.Equal(replays, o.Windows.Count == 1 && rig.Video.IsPlaying);
         if (replays)
@@ -751,6 +752,32 @@ public sealed class MandatoryVideoBrowserTests
         }
         rig.Video.Stop();
         Assert.Equal(rig.Ducks, rig.Unducks);
+        Assert.Empty(o.Windows);
+    });
+
+    /// <summary>y31: a player page that never loaded (the 20 s start deadline with no navigation) is the head's form of
+    /// WPF's dead browser environment (BrowserVideoEngine.cs:206-208): the clip replays on LibVLC and the engine stands
+    /// down for the rest of the run, the file is not blamed. A page that loaded and then failed leaves the engine up
+    /// (BrowserFailureFallsBackOrEnds, code 0).</summary>
+    [Fact]
+    public Task APlayerPageThatNeverLoadedStandsTheEngineDown() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        try { _ = new LibVlcAudio("--aout=dummy"); }
+        catch (Exception e) { Assert.Skip("libvlc not available: " + e.Message); }
+        var o = MandatoryVideoOverlay.Instance;
+        await rig.Open(strict: false);
+        var page = o.Browser!.Views[0];
+        Assert.False(page.PageLoaded);
+        typeof(BrowserVideoSurface).GetMethod("Fail", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(page, new object[] { false });   // what the start deadline runs
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(o.Browser);
+        Assert.True(BrowserVideoSurface.StoodDown);
+        Assert.False(BrowserUnsafeVideoCache.Contains(rig.Clip));
+        Assert.Equal(0, BrowserVideoSurface.ProcessFailures);
+        Assert.True(o.Sink != null && rig.Video.IsPlaying);              // the same clip on LibVLC
+        rig.Video.Stop();
         Assert.Empty(o.Windows);
     });
 
