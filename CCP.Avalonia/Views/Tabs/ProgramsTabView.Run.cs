@@ -22,8 +22,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     /// The run view: the enrollment in <see cref="AvApp.Programs"/> drawn the way WPF
     /// MainWindow.ProgramsTab.cs:539-1450 and :1978-1998 draw it. Every lifecycle door is live (greyed
     /// while the service IsReadOnly); the ritual picker shows only once ProgramCapabilities.RitualsAvailable.
-    /// A day the program clock has moved past without a rollover (a
-    /// read-only service, or the minute poll not yet run) is labelled "last saved" (<see cref="IsSnapshotStale"/>).
+    /// A day the program clock has moved past on a run this head can never roll over (a read-only service, or
+    /// a program with a task it cannot raise) is labelled "last saved" (<see cref="RolloverHeld"/>,
+    /// <see cref="IsSnapshotStale"/>); every other run reads as WPF's "today".
     /// The ignition rig lives in ProgramsTabView.Ignition.cs (programs slice 5).
     /// </summary>
     public partial class ProgramsTabView
@@ -44,6 +45,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// </summary>
         internal static bool IsSnapshotStale(ProgramEnrollment enrollment, DateTime localNow) =>
             ProgramClock.ProgramDate(localNow, enrollment.DayBoundaryHour) != enrollment.CurrentDayDate.Date;
+
+        /// <summary>True when no rollover can ever move this run here: the file is read-only, or the program has a
+        /// required task this head cannot raise (EvaluateRollover returns early for both).</summary>
+        internal static bool RolloverHeld(ProgramService svc, ProgramDefinition program) =>
+            svc.IsReadOnly || ProgramService.UnavailableReason(program, CoreProgram.IsTaskAvailable) != null;
 
         // ---- wiring (WPF :113-190): TodayChanged / Lapsed / Graduated -> one marshalled refresh ----
 
@@ -91,8 +97,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (!IsVisible || VisualRoot is null) { SyncIgnition(); return; }
             _programFxSuppressed = false;
             var enrollment = AvApp.Programs?.ActiveEnrollment;
-            var boundaryCrossed = _builtStale is { } built && enrollment != null &&
-                                  built != IsSnapshotStale(enrollment, Clock.GetLocalNow().DateTime);
+            var boundaryCrossed = _builtStale is { } built && enrollment != null && AvApp.Programs?.ActiveProgram is { } shown &&
+                                  built != (RolloverHeld(AvApp.Programs, shown) && IsSnapshotStale(enrollment, Clock.GetLocalNow().DateTime));
             var runWasVisible = Find<StackPanel>("ProgramsRunPanel").IsVisible;
             if (_refreshPending || boundaryCrossed) RefreshPrograms();
             if (runWasVisible && Find<StackPanel>("ProgramsRunPanel").IsVisible) StartRunEntrance();
@@ -151,7 +157,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 if (run && !runWasVisible && IsVisible && VisualRoot is not null) StartRunEntrance();
                 // A newer build's file: nothing here may write it, so every lifecycle door greys.
                 var readOnly = svc?.IsReadOnly == true;
-                Find<Border>("RunReadOnlyNote").IsVisible = !browse && readOnly;
+                // WPF greys the doors and says nothing (ApplyProgramsReadOnly); the note's "only advance in the
+                // Windows app" is a Linux line (programs 3a row), so Windows shows exactly what WPF shows.
+                Find<Border>("RunReadOnlyNote").IsVisible = !browse && readOnly && !OperatingSystem.IsWindows();
                 Find<Button>("BtnProgramWithdraw").IsEnabled = !readOnly;
                 Find<Button>("BtnProgramLapsedWithdraw").IsEnabled = !readOnly;
                 // Restart greys (with the reason) for a program this head cannot finish, like CanEnroll.
@@ -174,7 +182,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var chapter = svc.TodayChapter;
             var accent = RunAccent(program, chapter, enrollment);
             ComputeHeat(program, enrollment, svc.Today);
-            var stale = IsSnapshotStale(enrollment, Clock.GetLocalNow().DateTime);
+            // "Last saved" only where this head can never roll the day over (a read-only file, or a run of a
+            // program it cannot finish: decisions programs-run-1 and 3a). A paused run, a rollover held for a
+            // session in flight or the minute poll's gap is WPF's "today" with WPF's closes line (:823, :1342-1364).
+            var stale = RolloverHeld(svc, program) && IsSnapshotStale(enrollment, Clock.GetLocalNow().DateTime);
             _builtStale = stale;
 
             Find<Border>("RunAccentBar").Background = accent;
