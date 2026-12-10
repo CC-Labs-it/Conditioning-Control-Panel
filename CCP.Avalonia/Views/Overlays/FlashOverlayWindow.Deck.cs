@@ -126,8 +126,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     },
                 },
             };
-            _crackUnder = new Path { Stroke = Brushes.Black, IsVisible = false };
-            CrackLine = new Path { Stroke = Brushes.White, IsVisible = false };
+            // WPF FlashLayer.cs:212 _ringPaint: both crack strokes end in a round cap.
+            _crackUnder = new Path { Stroke = Brushes.Black, StrokeLineCap = PenLineCap.Round, IsVisible = false };
+            CrackLine = new Path { Stroke = Brushes.White, StrokeLineCap = PenLineCap.Round, IsVisible = false };
             _deckFx = new Canvas
             {
                 ClipToBounds = true, IsHitTestVisible = false,
