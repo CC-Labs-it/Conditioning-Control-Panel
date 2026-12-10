@@ -292,3 +292,39 @@ public sealed class LauncherParityZ8Tests
         }
     }, MotionLevel.Off);
 }
+
+
+/// <summary>WPF App.xaml.cs:4313-4326: a boot with the panel hidden keeps the splash up until the launcher is on screen
+/// (RouteBootSurface first, then CloseSplash), so there is never a moment with neither.</summary>
+[Collection(RunsAloneCollection.Name)]
+public sealed class LauncherBootSplashOrderTests
+{
+    [Fact]
+    public Task The_launcher_is_up_before_the_splash_starts_to_fade() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        LifecycleTestPump.Setup();
+        var (front, boot) = (App.BringToFront, App.BootLauncher);
+        var splash = SplashScreen.ShowOnOwnThread()!;
+        var shell = new Window();
+        var launcher = new Window();
+        bool? splashUpWhenLauncherCame = null;
+        try
+        {
+            App.BringToFront = _ => { };
+            App.BootLauncher = () => launcher;
+            shell.Opened += (_, _) => { shell.Hide(); launcher.Show(); splashUpWhenLauncherCame = splash.IsVisible; };
+            var start = App.StartBehindSplash(splash, async step => await step(0.5, "x"), () => shell);
+            await LifecycleTestPump.UntilAsync(() => start.IsCompleted, "Startup did not complete.");
+            await start;
+            Assert.True(splashUpWhenLauncherCame);
+            Assert.True(launcher.IsVisible);
+            await LifecycleTestPump.UntilAsync(() => !splash.IsVisible, "The splash fade did not close its window.");
+            Assert.True(launcher.IsVisible);
+        }
+        finally
+        {
+            (App.BringToFront, App.BootLauncher) = (front, boot);
+            splash.CloseImmediate(); shell.Close(); launcher.Close(); Dispatcher.UIThread.RunJobs();
+        }
+    });
+}
