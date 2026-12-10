@@ -690,6 +690,53 @@ public sealed class AvatarTubeFinishTests
         Assert.Equal(expected, AvatarTubeWindow.AvatarSetTitle(1)); // WPF Avatar.cs:938
     });
 
+    /// <summary>WPF NeutralTubeTitle (Avatar.cs:544-551, 944-953): CCP Default on the single animated
+    /// avatar names the tube after the mod's neutral companion, hides the level and labels every
+    /// Look that way; another mod, or CCP Default with a second emote set, keeps the legacy titles.</summary>
+    [Fact]
+    public Task CcpDefaultTubeReadsTheNeutralCompanionNameLikeWpf() => Run((_, tube, change) =>
+    {
+        var nameSource = AvatarTubeWindow.CompanionNameSource;
+        var root = Path.Combine(Path.GetTempPath(), "ccp-neutral-title-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            AvatarTubeWindow.CompanionNameSource = () => "Companion";
+            var title = tube.FindControl<TextBlock>("TxtAvatarTitle")!;
+            var level = tube.FindControl<TextBlock>("TxtAvatarLevel")!;
+            var bunny = CompanionDefinition.GetById(CompanionId.CultBunny).GetDisplayName(CoreSettings.Current.SlutModeEnabled);
+
+            change(new ModPackage(new ModManifest { Id = BuiltInMods.CCPDefaultId }, null, false));
+            tube.RefreshTitleDisplay();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("COMPANION", title.Text);
+            Assert.False(level.IsVisible);
+            Assert.Equal("Companion", AvatarTubeWindow.AvatarSetTitle(1));
+            Assert.Equal("Companion", AvatarTubeWindow.AvatarSetTitle(4));
+
+            AvatarTubeWindow.CompanionNameSource = () => " ";   // blank name: WPF falls through
+            Assert.Equal(CoreMods.MakeModAware(bunny), AvatarTubeWindow.AvatarSetTitle(4));
+            AvatarTubeWindow.CompanionNameSource = () => "Companion";
+
+            // A second emote set in the installed folder keeps the picker and its titles.
+            var set2 = Path.Combine(root, "resources", "emotes", "set2");
+            Directory.CreateDirectory(set2);
+            File.WriteAllText(Path.Combine(set2, "emotes.json"), "{}");
+            change(new ModPackage(new ModManifest { Id = BuiltInMods.CCPDefaultId }, root, false));
+            Assert.Equal(CoreMods.MakeModAware(bunny), AvatarTubeWindow.AvatarSetTitle(4));
+
+            change(new ModPackage(new ModManifest { Id = BuiltInMods.BambiSleepId }, null, false));
+            tube.RefreshTitleDisplay();
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotEqual("COMPANION", title.Text);
+            Assert.Equal(CoreMods.MakeModAware(bunny), AvatarTubeWindow.AvatarSetTitle(4));
+        }
+        finally
+        {
+            AvatarTubeWindow.CompanionNameSource = nameSource;
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    });
+
     [Fact]
     public Task DetachedZoomUsesCtrlWheelAndArrowKeysAndStopsAtLimits() => Run((_, tube, _) =>
     {

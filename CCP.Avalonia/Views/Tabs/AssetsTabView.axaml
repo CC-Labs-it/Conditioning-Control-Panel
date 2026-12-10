@@ -27,8 +27,8 @@
                                                convert, and pack:// is WPF-only). Null placeholders.
        pack://…/Resources/discord.png       -> a text glyph; this head ships no image assets yet
        hover:HoverPop.IsEnabled             -> unchanged (Controls/HoverPop.cs)
-       ScrollBar restyle in .Resources      -> dropped; Fluent's scrollbars draw, and a full ScrollBar
-                                               ControlTheme belongs in Theme/, which this layer owns none of
+       ScrollBar restyle in .Resources      -> the same template as a ScrollBar style in TreeView.Styles; the
+                                               horizontal track runs left to right (WPF reverses both axes)
        GridSplitter                         -> same control, ResizeDirection stated explicitly
        TxtThumbnailsEmpty                   -> toggled from code-behind (ShowEmpty), as WPF does from MainWindow
        Click / MouseEnter / SelectionChanged-> handled in the code-behind (the WPF one forwards to MainWindow);
@@ -692,6 +692,35 @@
                                   ScrollViewer.HorizontalScrollBarVisibility="Auto"
                                   ScrollViewer.VerticalScrollBarVisibility="Visible">
                             <TreeView.Styles>
+                                <!-- WPF AssetsTabView.xaml:799-831: this tree's own scrollbars, 14 px, a #403949 track at
+                                     half opacity with a 2 px inset and radius 7, an always-pink thumb (radius 6, 2 px
+                                     inset), no line or page buttons. -->
+                                <Style Selector="ScrollBar">
+                                    <Setter Property="Background" Value="Transparent"/>
+                                    <Setter Property="Template">
+                                        <ControlTemplate TargetType="ScrollBar">
+                                            <Grid Background="Transparent">
+                                                <Border Background="#403949" CornerRadius="7" Opacity="0.5" Margin="2"/>
+                                                <Track x:Name="PART_Track" Orientation="{TemplateBinding Orientation}"
+                                                       Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                                                       Value="{TemplateBinding Value, Mode=TwoWay}"
+                                                       ViewportSize="{TemplateBinding ViewportSize}">
+                                                    <Thumb Background="{DynamicResource PinkBrush}" Cursor="Hand">
+                                                        <Thumb.Template>
+                                                            <ControlTemplate TargetType="Thumb">
+                                                                <Border Background="{TemplateBinding Background}"
+                                                                        CornerRadius="6" Margin="2"/>
+                                                            </ControlTemplate>
+                                                        </Thumb.Template>
+                                                    </Thumb>
+                                                </Track>
+                                            </Grid>
+                                        </ControlTemplate>
+                                    </Setter>
+                                </Style>
+                                <Style Selector="ScrollBar:vertical"><Setter Property="Width" Value="14"/></Style>
+                                <Style Selector="ScrollBar:vertical /template/ Track#PART_Track"><Setter Property="IsDirectionReversed" Value="True"/></Style>
+                                <Style Selector="ScrollBar:horizontal"><Setter Property="Height" Value="14"/></Style>
                                 <Style Selector="TreeViewItem" x:DataType="models:AssetTreeItem">
                                     <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
                                     <Setter Property="FontSize" Value="12"/>
@@ -712,9 +741,9 @@
                                         <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}"
                                                   IsThreeState="False" Click="FolderCheckBox_Click"
                                                   VerticalAlignment="Center" Margin="0,0,4,0"/>
-                                        <fx:IconGlyph Kind="Folder" Size="12" Margin="0,0,4,0" VerticalAlignment="Center"
+                                        <fx:IconGlyph Kind="Folder" Size="14" Margin="0,0,4,0" VerticalAlignment="Center"
                                                       IsVisible="{Binding !IsPackRoot}"/>
-                                        <fx:IconGlyph Kind="Box" Size="12" Margin="0,0,4,0" VerticalAlignment="Center"
+                                        <fx:IconGlyph Kind="Box" Size="14" Margin="0,0,4,0" VerticalAlignment="Center"
                                                       IsVisible="{Binding IsPackRoot}"/>
                                         <TextBlock Text="{Binding Name}" VerticalAlignment="Center"/>
                                         <TextBlock Text="{Binding FileCountDisplay}"
@@ -766,7 +795,7 @@
                                                             <!-- Video placeholder icon (shows when IsVideo and no thumbnail) -->
                                                             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
                                                                         IsVisible="{Binding IsVideo}">
-                                                                <fx:IconGlyph Kind="Video" Size="26" HorizontalAlignment="Center"/>
+                                                                <fx:IconGlyph Kind="Video" Size="36" HorizontalAlignment="Center"/>
                                                                 <TextBlock Text="{loc:Str label_video}" FontSize="9"
                                                                            Foreground="{DynamicResource TextMutedBrush}"
                                                                            HorizontalAlignment="Center" Margin="0,4,0,0"/>
