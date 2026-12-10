@@ -16,12 +16,13 @@ internal sealed partial class GameWindow
 
     // WPF OwnedByMainWindow=true game hosts on origin/main: JustDropHostService:134, FypHostService:105,
     // PrizeCounterHostService:412, GlassroadHostService:118, CaucusHostService:203, BackRoomHostService:372
-    // (shared with BreakoutHostService:10), GoonHostService:313, ArcademyHostService:314, DtrhHostService:210, PieceByPieceHostService:211.
+    // (shared with BreakoutHostService:10), GoonHostService:313, ArcademyHostService:314, DtrhHostService:210, PieceByPieceHostService:211,
+    // TcHostService:128.
     internal static bool IsOwnedByMainWindow(string id) => id.ToLowerInvariant() switch
     {
         JustDropId or FypId or PrizeCounterId or GlassroadId
             or "raceclassic" or "backroom" or "breakout" or BreakoutDemoId
-            or "goon" or "arcademy" or DtrhId or PbpId => true,
+            or "goon" or "arcademy" or DtrhId or PbpId or TcId => true,
         _ => false,
     };
 
