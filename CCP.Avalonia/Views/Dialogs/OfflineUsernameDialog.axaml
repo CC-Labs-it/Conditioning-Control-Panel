@@ -2,13 +2,15 @@
        ResizeMode="NoResize" / WindowStyle="None" -> CanResize="False" / SystemDecorations="None"
        AllowsTransparency="False"                 -> dropped (Avalonia default)
        KeyDown="..." / Click="..."                -> wired in the constructor
-     Buttons carry a TextBlock child rather than Content (CLAUDE.md trap 1). -->
+     Buttons carry a TextBlock child rather than Content (CLAUDE.md trap 1).
+     Height 300 as WPF: the 0/30 counter sits in a star row WPF gives 0 px, so it and the Grid clip to
+     their bounds as WPF's layout clip does (probe of WPF 7.4.5, 2026-12-10). -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         x:Class="ConditioningControlPanel.Avalonia.Views.Dialogs.OfflineUsernameDialog"
         Title="{loc:Str dialog_choose_your_offline_username}"
-        Height="320" Width="450"
+        Height="300" Width="450"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource DarkerBgBrush}"
         CanResize="False"
@@ -19,7 +21,7 @@
     </Window.Resources>
 
     <Border BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1" CornerRadius="0">
-        <Grid Margin="20">
+        <Grid Margin="20" ClipToBounds="True">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
@@ -59,18 +61,18 @@
                      MaxLength="30"/>
 
             <!-- Character count -->
-            <TextBlock x:Name="TxtCharCount" Grid.Row="4" Text="{loc:Str label_0_30_characters}"
+            <TextBlock x:Name="TxtCharCount" Grid.Row="4" Text="{loc:Str label_0_30_characters}" ClipToBounds="True"
                        Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,5,0,0"
                        HorizontalAlignment="Right" VerticalAlignment="Top"/>
 
             <!-- Buttons -->
             <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,15,0,0">
-                <Button x:Name="BtnCancel" Width="90" Padding="10,10" Margin="0,0,10,0"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnCancel" Width="90" Padding="10,10" Margin="0,0,10,0"
                         Background="#555577" Foreground="White" BorderThickness="0"
                         Cursor="Hand" FontSize="13" FontWeight="SemiBold">
                     <TextBlock Text="{loc:Str btn_cancel}"/>
                 </Button>
-                <Button x:Name="BtnConfirm" Width="90" Padding="10,10"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnConfirm" Width="90" Padding="10,10"
                         Background="{DynamicResource PinkBrush}" Foreground="White"
                         BorderThickness="0" FontWeight="Bold" FontSize="13"
                         Cursor="Hand" IsEnabled="False">

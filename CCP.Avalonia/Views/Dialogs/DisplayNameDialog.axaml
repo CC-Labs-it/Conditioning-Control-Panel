@@ -1,8 +1,10 @@
 <!-- PORTED from ConditioningControlPanel/Dialogs/DisplayNameDialog.xaml. Deviations, all forced:
        ResizeMode="NoResize" / WindowStyle="None" -> CanResize="False" / SystemDecorations="None"
        AllowsTransparency="False"                 -> dropped (Avalonia default)
-       Height="240"                               -> 280: the star row holding the 0/20 counter, plus the WPF-height TextBox (2026-11-06)
-                                                     collapsed to nothing under Linux font metrics
+       Height="240" kept: WPF lays the 0/20 counter in a star row that gets 0 px (2.24 px in required mode)
+                                                     and, with the warning panel shown, cuts the buttons row at 219 px (probe of
+                                                     WPF 7.4.5, 2026-12-10). The Grid and the star-row texts clip to their bounds as
+                                                     WPF's layout clip does, so both heads show the same window.
        KeyDown="..." / Click="..."                -> wired in the constructor
        Window.Resources PinkBrush/DarkPinkBrush   -> dropped. PinkBrush re-declared the global
                                                      brush with the same colour; DarkPinkBrush was
@@ -16,7 +18,7 @@
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         x:Class="ConditioningControlPanel.Avalonia.Views.Dialogs.DisplayNameDialog"
         Title="{loc:Str dialog_choose_your_display_name}"
-        Height="280" Width="450"
+        Height="240" Width="450"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource DarkerBgBrush}"
         CanResize="False"
@@ -41,7 +43,7 @@
     </Window.Resources>
 
     <Border BorderBrush="{StaticResource PinkBrush}" BorderThickness="1" CornerRadius="0">
-        <Grid Margin="20">
+        <Grid Margin="20" ClipToBounds="True">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
@@ -80,12 +82,12 @@
                      MaxLength="20"/>
 
             <!-- Character count -->
-            <TextBlock x:Name="TxtCharCount" Grid.Row="4" Text="{loc:Str label_0_20_characters}"
+            <TextBlock x:Name="TxtCharCount" Grid.Row="4" Text="{loc:Str label_0_20_characters}" ClipToBounds="True"
                        Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,5,0,0"
                        HorizontalAlignment="Right" VerticalAlignment="Top"/>
 
             <!-- WPF DisplayNameDialog.xaml:76-82: required-mode status and close. -->
-            <TextBlock x:Name="TxtStatus" Grid.Row="4" IsVisible="False"
+            <TextBlock x:Name="TxtStatus" Grid.Row="4" IsVisible="False" ClipToBounds="True"
                        Foreground="{StaticResource WarningBrush}" FontSize="11" Margin="0,5,60,0"
                        TextWrapping="Wrap" VerticalAlignment="Top"/>
             <Button x:Name="BtnClose" Grid.Row="0" IsVisible="False" Theme="{StaticResource BareGlyphButton}"
@@ -97,12 +99,12 @@
             </Button>
             <!-- Buttons -->
             <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,15,0,0">
-                <Button x:Name="BtnCancel" Width="90" Padding="10,10" Margin="0,0,10,0"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnCancel" Width="90" Padding="10,10" Margin="0,0,10,0"
                         Background="{DynamicResource PanelAccentBrush}" Foreground="White" BorderThickness="0"
                         Cursor="Hand" FontSize="13">
                     <TextBlock Text="{loc:Str btn_cancel}"/>
                 </Button>
-                <Button x:Name="BtnConfirm" Width="90" Padding="10,10"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnConfirm" Width="90" Padding="10,10"
                         Background="{StaticResource PinkBrush}" Foreground="White"
                         BorderThickness="0" FontWeight="Bold" FontSize="13"
                         Cursor="Hand" IsEnabled="False">
