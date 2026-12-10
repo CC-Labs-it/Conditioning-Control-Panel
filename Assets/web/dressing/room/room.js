@@ -841,7 +841,10 @@ async function revealThenClose() {
   if (run !== revealing) return;
   const turnS = gentle ? 2.2 : 1.5;
   st.turn(Math.PI * 2, turnS);
-  await wait(turnS * 1000 + 60);   // she faces front again
+  await wait(turnS * 1000);
+  // she faces front again: on a slow frame rate the turn runs behind the clock, so wait for it (at most as long again)
+  for (const until = performance.now() + turnS * 1000; st.turning?.() && performance.now() < until;) await frames(1);
+  await wait(60);
   if (run !== revealing) return;
   if (!calm()) { burst(pointFor('dress'), 9); pop(0, 1.2, 0.35); pop(1, 1.5, 0.25, 120); }
   emote('giggle', true);

@@ -204,7 +204,7 @@ export async function bootStage(canvas, { onProgress = () => {} } = {}) {
 
   const api = {
     THREE, manifest, hairIndex, wearIndex, renderer, scene, camera, cam, controls, parts, look, morphs, addons, life, bones,
-    hooks, settleHeels, turn, zoomK, project, snap, height, mixer,
+    hooks, settleHeels, turn, turning: () => !!spin, zoomK, project, snap, height, mixer,
   };
   window.dressing = api;
   return api;

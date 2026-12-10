@@ -42,12 +42,21 @@ public sealed partial class AvatarTubeWindowingTests
         await tube.LookRevealSettled;
         Assert.Equal("puff", tube.LookRevealPlaying);
         Assert.NotNull(Layer(tube, "ImgTube3dPuff").Source);
-        Assert.Equal(0, swaps);   // she is not changed before the steam covers her
-        var peak = Assert.Single(held);
-        Assert.Equal(AvatarTubeWindow.LookRevealPeakFrame * 1000.0 / AvatarTubeWindow.LookRevealPuffFps, peak.Delay.TotalMilliseconds, 3);
+        Assert.Equal(0, swaps);   // she is not changed before she has faded into the haze
+        var host = tube.FindControl<Grid>("AvatarBounceHost")!;
+        double peakMs = AvatarTubeWindow.LookRevealPeakFrame * 1000.0 / AvatarTubeWindow.LookRevealPuffFps;
+        var fadeOut = Assert.Single(held);   // her fade starts so that it bottoms out on the vent's densest frame
+        Assert.Equal(peakMs - AvatarTubeWindow.LookDipOutMs, fadeOut.Delay.TotalMilliseconds, 3);
+        Assert.Equal(1.0, host.Opacity);
+        fadeOut.Run();
+        Assert.Equal(0.0, host.GetBaseValue(Visual.OpacityProperty));
+        Assert.Equal(0, swaps);
+        var peak = held[^1];
+        Assert.Equal(AvatarTubeWindow.LookDipOutMs, peak.Delay.TotalMilliseconds, 3);
 
         peak.Run();
         Assert.Equal(1, swaps);
+        Assert.Equal(1.0, host.GetBaseValue(Visual.OpacityProperty));   // back in, in her new look
         Assert.Equal("puff", tube.LookRevealPlaying);   // the steam thins out after the swap
         for (int i = 0; i < 4; i++) rig.Step(tube, 100);   // the stand-in puff has 3 frames
         Assert.Null(tube.LookRevealPlaying);
@@ -78,7 +87,10 @@ public sealed partial class AvatarTubeWindowingTests
         tube.PlayLookReveal(null);
         await tube.LookRevealSettled;
         Assert.Equal("puff", tube.LookRevealPlaying);
-        Assert.Equal(2 * AvatarTubeWindow.LookRevealPeakFrame * 1000.0 / AvatarTubeWindow.LookRevealPuffFps, Assert.Single(held).Delay.TotalMilliseconds, 3);
+        var fadeOut = Assert.Single(held);
+        fadeOut.Run();
+        Assert.Equal(2 * AvatarTubeWindow.LookRevealPeakFrame * 1000.0 / AvatarTubeWindow.LookRevealPuffFps,
+            fadeOut.Delay.TotalMilliseconds + held[^1].Delay.TotalMilliseconds, 3);   // her fade still bottoms out on the peak
     });
 
     [Fact]
@@ -215,7 +227,9 @@ public sealed partial class AvatarTubeWindowingTests
             await tube.LookRevealSettled;
             Assert.Equal("puff", tube.LookRevealPlaying);
             Assert.Null(Avatar3dShipped.Look);
-            Assert.Single(held).Run();
+            Assert.Single(held).Run();               // she fades out
+            Assert.Null(Avatar3dShipped.Look);
+            held[^1].Run();                          // the vent's peak: the swap
             Assert.Equal(hash, Avatar3dShipped.Look?.Hash);
             Assert.Equal(1, replays);
             Assert.Null(tube.BakedLookSwap(hash));   // worn already

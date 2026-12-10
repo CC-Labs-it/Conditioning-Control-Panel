@@ -1,8 +1,9 @@
 // The look reveal (owner pick 2026-12-10, "a small transition and show what we equip once closed the wardrobe"): when
-// the dressing room closes on a new look, the tube answers with a short reveal in its own spirit. With her 3D tube that
-// is the chamber's own steam puff (the one-shot puff layer, detach_puff.webp) rising over her and thinning out again;
-// on the drawn tube she dips out and back in. The reveal has an IN and an OUT, and whatever changes on her (the baked
-// clips of the new look, when they exist) changes at its densest moment, hidden by it.
+// the dressing room closes on a new look, the tube answers with a short reveal in its own spirit. With her 3D tube the
+// chamber's pipes vent their steam (the one-shot puff layer, detach_puff.webp, which plays over the pipes only) and she
+// fades into the chamber's haze and back out of it, the bottom of her fade on the vent's densest frame; on the drawn
+// tube she dips out and back in. The reveal has an IN and an OUT, and whatever changes on her (the baked clips of the
+// new look, when they exist) changes while she is faded out.
 //
 // Until her clips for that look are baked the tube keeps the clips it plays: the reveal then changes nothing on her,
 // and the bake's landing plays the reveal again with the swap (AvatarTubeWindow.LookBake.cs). Motion Off cuts (the swap
@@ -29,8 +30,8 @@ public partial class AvatarTubeWindow
     /// <summary>The puff the reveal plays: the detach one-shot's steam, without the pipes.</summary>
     internal const string LookRevealPuff = "detach_puff.webp";
 
-    /// <summary>The puff's densest frame (measured on her shipped detach_puff.webp: 72 frames at 24 fps, the steam
-    /// peaks at frame 23 and is gone by frame 64). The swap happens there.</summary>
+    /// <summary>The puff's densest frame (measured on her shipped detach_puff.webp: 72 frames at 24 fps, the pipes'
+    /// steam peaks at frame 23 and is gone by frame 64). Her fade bottoms out and the swap happens there.</summary>
     internal const int LookRevealPeakFrame = 23, LookRevealPuffFps = 24;
 
     /// <summary>The drawn tube's dip: out, then back in, before Gentle Visuals lengthens either.</summary>
@@ -47,6 +48,9 @@ public partial class AvatarTubeWindow
     private Action? _lookRevealSwap;
     private int _lookRevealGen;
     private bool _lookRevealWatching;
+
+    /// <summary>The reveal's puff player while one plays (the desk proof steps it by hand).</summary>
+    internal RainClipPlayer? LookPuffPlayer => _lookPuffPlayer;
 
     /// <summary>"puff" or "dip" while a reveal plays, else null.</summary>
     internal string? LookRevealPlaying { get; private set; }
@@ -131,8 +135,29 @@ public partial class AvatarTubeWindow
         if (gen != _lookRevealGen) return;   // finished meanwhile (hidden, a one-shot, another reveal); its swap ran
         if (!puff.IsReady) { FinishLookReveal(); return; }   // no puff to hide behind: the swap runs now
         puff.Reveal();
-        var peak = TimeSpan.FromMilliseconds(LookRevealPeakFrame * 1000.0 / LookRevealPuffFps / (rate > 0 ? rate : 1));
-        _lookRevealTimer = LookRevealScheduler(() => { if (gen == _lookRevealGen) RunPendingSwap(); }, peak);
+        // the steam sits over the pipes only: she fades into the chamber's haze so that her fade bottoms out on the
+        // vent's densest frame, changes there, and comes back while the steam thins
+        double peakMs = LookRevealPeakFrame * 1000.0 / LookRevealPuffFps / (rate > 0 ? rate : 1);
+        int outMs = GentleVisuals.FadeMs(LookDipOutMs), inMs = GentleVisuals.RiseMs(GentleVisuals.FadeMs(LookDipInMs));
+        var host = this.FindControl<Grid>("AvatarBounceHost");
+        _lookRevealTimer = LookRevealScheduler(() =>
+        {
+            if (gen != _lookRevealGen) return;
+            FadeHer(host, 0, outMs);
+            _lookRevealTimer = LookRevealScheduler(() =>
+            {
+                if (gen != _lookRevealGen) return;
+                RunPendingSwap();
+                FadeHer(host, 1, inMs);
+            }, TimeSpan.FromMilliseconds(outMs));
+        }, TimeSpan.FromMilliseconds(Math.Max(0, peakMs - outMs)));
+    }
+
+    private static void FadeHer(Grid? host, double to, int ms)
+    {
+        if (host == null) return;
+        host.Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(ms) } };
+        host.Opacity = to;
     }
 
     private void PlayLookDip(Action? swap)
@@ -166,7 +191,7 @@ public partial class AvatarTubeWindow
             puff.Dispose();
             if (_t3PuffPlayer == null) Tube3dPuffImage.Source = null;   // a detach's own puff keeps its layer
         }
-        if (LookRevealPlaying == "dip" && this.FindControl<Grid>("AvatarBounceHost") is { } host) { host.Transitions = null; host.Opacity = 1; }
+        if (LookRevealPlaying != null && this.FindControl<Grid>("AvatarBounceHost") is { } host) { host.Transitions = null; host.Opacity = 1; }
         LookRevealPlaying = null;
         RunPendingSwap();
     }
