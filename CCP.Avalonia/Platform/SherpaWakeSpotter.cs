@@ -187,7 +187,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
             lock (_gate)
             {
                 if (_disposed || SherpaWakeService.FindModel(_root) is not { } model) return (null, Loc.Get("she_wake_cal_no_model"));
-                if (_active || !mic.HasDevice) return (null, Loc.Get("she_wake_cal_busy"));
+                // WPF SherpaWakeService.cs:397-402: no capture device says so before the busy check.
+                if (!mic.HasDevice) return (null, Loc.Get("she_wake_cal_no_mic"));
+                if (_active) return (null, Loc.Get("she_wake_cal_busy"));
                 (m, _active) = (model, true);
             }
             var says = new List<float[]>(); var ambient = new List<float>(); var cur = new List<float>();

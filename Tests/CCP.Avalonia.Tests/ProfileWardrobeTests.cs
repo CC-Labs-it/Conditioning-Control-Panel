@@ -222,6 +222,18 @@ public sealed class ProfileWardrobeTests
             var stage = Assert.IsType<ImageBrush>(editor.FindControl<Border>("StageBanner")!.Background);
             Assert.NotNull(stage.Source);
             Assert.Equal(AlignmentY.Top, stage.AlignmentY);
+            // Lane z25 (audit e9 Part B): with no avatar the bubble is WPF's 45 degree pink to lilac gradient,
+            // EndPoint (cos 45, sin 45) as WPF's angle constructor sets it (WardrobeEditorDialog.xaml.cs:119-121).
+            var fallback = editor.GetLogicalDescendants().OfType<Border>()
+                .Select(b => b.Background).OfType<LinearGradientBrush>().Single(g => g.GradientStops[0].Color == Color.Parse("#FF69B4"));
+            Assert.Equal(0.7071, fallback.EndPoint.Point.X, 4);
+            Assert.Equal(0.7071, fallback.EndPoint.Point.Y, 4);
+            if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } dir)
+            {
+                editor.Show();
+                LeashAskTests.SaveStill(editor, "wardrobe-editor-fallback-avatar.png");
+                editor.Close();
+            }
             return Task.CompletedTask;
         });
     }

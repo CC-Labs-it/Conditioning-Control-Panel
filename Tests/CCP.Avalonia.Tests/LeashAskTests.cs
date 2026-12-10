@@ -184,6 +184,7 @@ public sealed class LeashAskTests
             // WPF LeashExplainCard.cs:127-128: the bullets carry the drawn eye and scissors glyphs (LeashExplainArt.cs:174-191).
             Assert.Contains(Tagged<Grid>(card, "leash-explain-line:see").Children, c => (string?)c.Tag == "leash-explain-glyph:eye");
             Assert.Contains(Tagged<Grid>(card, "leash-explain-line:cut").Children, c => (string?)c.Tag == "leash-explain-glyph:scissors");
+            SaveStill(ask, "leash-ask-explainer-bullets.png");
             Assert.Equal(Loc.Get(LeashLevelGuide.TaglineKey(LeashIntensity.Standard)), Tagged<TextBlock>(card, "leash-guide-tagline").Text);
             Assert.False(Tagged<ScrollViewer>(card, "leash-guide-table").IsVisible);
             LeashGateCardTests.Click(Tagged<Button>(card, "leash-guide-toggle"));
@@ -218,6 +219,16 @@ public sealed class LeashAskTests
             Assert.False(ask.IsVisible);
             Assert.True(CoreSettings.Current.LeashIntroSeenLeashed);
         });
+
+    /// <summary>Lane z25 (row Z18-R): a headless still when CCP_TEST_EVIDENCE_DIR is set, for the eye.</summary>
+    internal static void SaveStill(global::Avalonia.Controls.Window window, string name)
+    {
+        if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is not { Length: > 0 } dir) return;
+        System.IO.Directory.CreateDirectory(dir);
+        HeadlessRendering.RenderLiveTree(window);
+        using var frame = global::Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(window);
+        frame?.Save(System.IO.Path.Combine(dir, name));
+    }
 
     [Fact]
     public void AskHelpOpensTheLeashedExplainer() =>

@@ -1623,6 +1623,8 @@ namespace ConditioningControlPanel.Avalonia
                     Dispatcher.UIThread.Post(async () =>
                     {
                         await Platform.AccountSeed.InitializeAsync();
+                        // WPF App.xaml.cs:4887, 4954: a signed-in provider with no V2 identity or token mints one first.
+                        await Platform.MergedAccountRecoveryHead.EnsureAuthTokenAsync();
                         await Platform.AccountSeed.ValidateRestoredSessionAsync();
                         (desktop.MainWindow as Views.Windows.MainShellWindow)?.UpdateQuickLoginUI();
                     });

@@ -66,6 +66,7 @@ public sealed class LeashPunishTests
                 Assert.Contains("Fredoka", words.FontFamily.ToString());
                 Assert.False(b.Focusable);
             }
+            LeashAskTests.SaveStill(LeashPunishWindow.Current!, "leash-punish-head.png");
         }
         finally { LeashPunishWindow.CloseNow(); }
     });

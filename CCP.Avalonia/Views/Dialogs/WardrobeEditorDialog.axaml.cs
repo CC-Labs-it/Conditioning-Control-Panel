@@ -148,10 +148,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             // The avatar bubble: the hero's 104px circle + pink ring, at stage scale.
             IBrush avatarBrush = avatar != null
                 ? new ImageBrush(avatar) { Stretch = Stretch.UniformToFill }
+                // WPF new LinearGradientBrush(pink, lilac, 45): StartPoint 0,0, EndPoint (cos 45, sin 45), so the
+                // lilac is reached at 0.7071 of the way and the far corner stays lilac.
                 : new LinearGradientBrush
                 {
                     StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-                    EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+                    EndPoint = new RelativePoint(Math.Cos(Math.PI / 4), Math.Sin(Math.PI / 4), RelativeUnit.Relative),
                     GradientStops = { new GradientStop(Color.Parse("#FF69B4"), 0), new GradientStop(Color.Parse("#B478FF"), 1) }
                 };
 
