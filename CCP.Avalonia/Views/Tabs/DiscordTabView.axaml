@@ -870,7 +870,10 @@
                                 </ItemsControl>
 
                                 <!-- Empty pin slots, shown until something is pinned -->
-                                <StackPanel x:Name="ProfilePinnedPlaceholders" Orientation="Horizontal">
+                                <!-- WPF lays out this row wider than the card below about 1190 px of content and its layout clip
+                                     cuts it at the card's inner edge (FrameworkElement.GetLayoutClip); Avalonia has no layout clip,
+                                     so the hint ran on under the Community card. The slots are static plates (no hover lift or glow). -->
+                                <StackPanel x:Name="ProfilePinnedPlaceholders" Orientation="Horizontal" ClipToBounds="True">
                                     <Border Width="88" Height="88" Margin="0,0,10,10" CornerRadius="10"
                                             Background="#26FFFFFF" BorderBrush="#33FFD700" BorderThickness="1">
                                         <fx:IconGlyph Kind="Star" Foreground="#59FFD700" Size="26"
