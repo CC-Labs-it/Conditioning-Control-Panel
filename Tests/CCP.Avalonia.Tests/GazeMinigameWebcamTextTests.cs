@@ -42,3 +42,19 @@ public sealed class YesNoBoxTests
         Assert.False(no.IsDefault);
     }
 }
+
+/// <summary>Audit c31 item 14: the 16-point calibration's "inaccurate, try again?" is WPF's Yes/No box
+/// (Windows/WebcamCalibrationWindow.xaml.cs:389-397), same title and text.</summary>
+public sealed class CalibrationInaccuratePromptTests
+{
+    [Fact]
+    public void InaccuratePrompt_IsWpfsYesNoBox() => AvaloniaTestDispatcher.Run(() =>
+    {
+        LabWebcamStatusTests.Setup();
+        Assert.Equal("Calibration inaccurate", ConditioningControlPanel.Avalonia.Views.Windows.WebcamCalibrationWindow.InaccurateTitle);
+        Assert.StartsWith("This calibration came out very inaccurate", ConditioningControlPanel.Avalonia.Views.Windows.WebcamCalibrationWindow.InaccurateText);
+        Assert.EndsWith("\n\nTry the calibration again?", ConditioningControlPanel.Avalonia.Views.Windows.WebcamCalibrationWindow.InaccurateText);
+        YesNoBoxTests.AssertYesNo(YesNoBox.Build(ConditioningControlPanel.Avalonia.Views.Windows.WebcamCalibrationWindow.InaccurateTitle,
+            ConditioningControlPanel.Avalonia.Views.Windows.WebcamCalibrationWindow.InaccurateText));
+    });
+}

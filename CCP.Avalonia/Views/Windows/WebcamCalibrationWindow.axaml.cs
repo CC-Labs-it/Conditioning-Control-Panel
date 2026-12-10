@@ -343,10 +343,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (fit.TooInaccurate)
             {
                 Log.Warning("WebcamCalibration: fit residual too high — rms_x={Rx:F0}, rms_y={Ry:F0} DIPs; prompting redo", fit.RmsX, fit.RmsY);
-                bool redo = await Dialogs.MessageDialog.ConfirmAsync(this, "Calibration inaccurate",
-                    "This calibration came out very inaccurate — the dots didn't line up, so eye tracking would be unreliable.\n\n" +
-                    "For a better result: good, even lighting; avoid glare on glasses (or try without them); keep your head still and look right at each dot.\n\n" +
-                    "Try the calibration again?", okText: ConditioningControlPanel.Localization.Loc.Get("btn_yes"));
+                // WPF WebcamCalibrationWindow.xaml.cs:389-397: a Yes/No MessageBox.
+                bool redo = await Dialogs.YesNoBox.AskAsync(this, InaccurateTitle, InaccurateText);
                 if (_cancelled) return;
                 if (redo) { WantsRecalibrate = true; Close(false); return; }
                 Log.Information("WebcamCalibration: user kept low-quality calibration despite high residual");
@@ -456,6 +454,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // ─────────────────────────────────────────────────────────────────────
 
         internal const string LegacyNoticeKey = "recalibrate-multimonitor";
+
+        internal const string InaccurateTitle = "Calibration inaccurate";
+        internal const string InaccurateText =
+            "This calibration came out very inaccurate — the dots didn't line up, so eye tracking would be unreliable.\n\n" +
+            "For a better result: good, even lighting; avoid glare on glasses (or try without them); keep your head still and look right at each dot.\n\n" +
+            "Try the calibration again?";
 
         /// <summary>Shows the dialog, re-opening while the user asks to recalibrate; true when a
         /// calibration was accepted. Opens on the calibrated monitor (WPF ApplyCalibrationScreenPlacement).</summary>
