@@ -653,6 +653,16 @@ public sealed class WallpaperEngineTests
         Assert.Null(WindowsWallpaperPlatform.DesktopLossReason(0, 0, new[] { @"C:\a.jpg", @"c:\A.JPG" }));
     }
 
+    /// <summary>WPF WallpaperService.cs:654 WindowsDefaultWallpaper: the first neutral cover for an online picture.</summary>
+    [Fact]
+    public void Windows_neutral_cover_is_the_stock_Windows_picture()
+    {
+        var platform = new WindowsWallpaperPlatform(new FakeWin32());
+        var expected = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Web", "Wallpaper", "Windows", "img0.jpg");
+        Assert.Equal(expected, ((IWallpaperPlatform)platform).NeutralPicture());
+        Assert.Null(((IWallpaperPlatform)new FakeDesk()).NeutralPicture());
+    }
+
     [Fact]
     public void Windows_reads_a_WPF_breadcrumb_with_its_saved_fit()
     {

@@ -19,6 +19,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 : null;
 
         /// <summary>WPF constructor's Mount: the sheet is in the tree from the start (its warm-up waits for the window).</summary>
-        private void MountCounterSheet() => _ = ((Games.ICounterSheetDoor)this).CounterSheet;
+        private void MountCounterSheet()
+        {
+            if (((Games.ICounterSheetDoor)this).CounterSheet is { } sheet && this.FindControl<Control>("LockdownVeil") is { IsVisible: true })
+                sheet.SetVeiled(true);   // a veil already up when the sheet mounts (HookVeil runs first)
+        }
     }
 }

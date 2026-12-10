@@ -164,8 +164,7 @@
                         <TextBlock Theme="{StaticResource DlgPromise}">
                             <Run FontWeight="Bold" Foreground="{StaticResource PinkBrush}">• </Run>
                             <Run>The webcam light is </Run>
-                            <Run FontWeight="Bold">on whenever this feature is active</Run>
-                            <Run>, controlled by Windows itself — we cannot hide it.</Run>
+                            <Run FontWeight="Bold">on whenever this feature is active</Run><Run>, controlled by Windows itself — we cannot hide it.</Run>
                         </TextBlock>
                         <TextBlock Theme="{StaticResource DlgPromise}">
                             <Run FontWeight="Bold" Foreground="{StaticResource PinkBrush}">• </Run>

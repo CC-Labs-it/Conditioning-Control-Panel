@@ -70,7 +70,7 @@
                            FontSize="12" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap"
                            HorizontalAlignment="Center" TextAlignment="Center" Margin="0,0,0,10"/>
 
-                <Button x:Name="BtnRefresh"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnRefresh"
                         Padding="14,8" HorizontalAlignment="Center"
                         Background="{DynamicResource AccentTintedBgBrush}" Foreground="{DynamicResource PinkBrush}"
                         BorderThickness="0" FontSize="12" FontWeight="Bold" Cursor="Hand">
@@ -79,7 +79,7 @@
             </StackPanel>
 
             <!-- Close -->
-            <Button x:Name="BtnClose" Grid.Row="2"
+            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnClose" Grid.Row="2"
                     Padding="20,8" HorizontalAlignment="Right"
                     Background="Transparent" Foreground="{DynamicResource TextMutedBrush}"
                     BorderThickness="0" Cursor="Hand">

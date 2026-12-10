@@ -51,13 +51,13 @@ public sealed partial class GameWindowTests
         try
         {
             launcher.Hide(); shell.Show(); shell.Position = new PixelPoint(1800, 100);
-            var game = GameWindow.Launch("breakoutdemo")!;
+            var game = GameWindow.Launch("loom")!;   // a default-frame game (the room host games centre on the panel)
             Assert.Equal(850, game.Width); Assert.Equal(425, game.Height);
             Assert.Equal(new PixelPoint(1750, 75), game.Position);
             Assert.Equal(WindowStartupLocation.Manual, game.WindowStartupLocation);
             GameWindow.CloseAllForPanic(); Assert.False(game.IsVisible);
             shell.Hide(); launcher.Show(); launcher.Position = new PixelPoint(1800, 100); launcher.Activate();
-            var launched = GameWindow.Launch("breakoutdemo")!;
+            var launched = GameWindow.Launch("loom")!;
             Assert.Equal(850, launched.Width); Assert.Equal(425, launched.Height);
             Assert.Equal(new PixelPoint(1750, 75), launched.Position);
         }
@@ -85,7 +85,7 @@ public sealed partial class GameWindowTests
             typeof(WindowBase).GetMethod("HandleDeactivated", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
                 .Invoke(launcher, null);
             Assert.True(launcher.IsVisible); Assert.True(shell.IsVisible); Assert.False(launcher.IsActive);
-            var game = counter ? GameWindow.LaunchPrizeCounter("glassroad")! : GameWindow.Launch("breakoutdemo")!;   // a game door: wallet doors get the sheet
+            var game = counter ? GameWindow.LaunchPrizeCounter("glassroad")! : GameWindow.Launch("loom")!;   // a game door: wallet doors get the sheet
             Assert.Equal(1700, game.Width); Assert.Equal(850, game.Height);
             if (!counter) Assert.Equal(new PixelPoint(1750, 75), game.Position);
             else
@@ -117,6 +117,44 @@ public sealed partial class GameWindowTests
                 (int)Math.Round(Math.Clamp(100 + (size.Height * shell.RenderScaling - 765) / 2, 0, 135))), game.Position);
         }
         finally { ScreenList.QueryOverride = old; lifetimeField.SetValue(Application.Current, previousLifetime); }
+    });
+
+    // WPF BackRoomHostService.cs:371-374 (one host for the room, Breakout and the demo, CenterOnMainWindow = true) and
+    // ChaosWebViewHost.cs:560-592: the 85 % frame sits on the panel's centre, clamped to the virtual screen.
+    [Theory]
+    [InlineData("breakoutdemo")]
+    [InlineData("breakout")]
+    public void BreakoutAndItsDemoCentreOnThePanelClampedToTheVirtualScreen(string id) => Run((shell, launcher) =>
+    {
+        var old = ScreenList.QueryOverride;
+        var oldLab = ConditioningControlPanel.CoreEntitlement.HasLabProvider;
+        var lifetimeField = typeof(Application).GetField("_applicationLifetime", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var previousLifetime = lifetimeField.GetValue(Application.Current);
+        lifetimeField.SetValue(Application.Current, new global::Avalonia.Controls.ApplicationLifetimes.ClassicDesktopStyleApplicationLifetime
+            { MainWindow = shell, ShutdownMode = ShutdownMode.OnExplicitShutdown });
+        ScreenList.QueryOverride = _ => new[] { DefaultFrameScreen(new PixelRect(0, 0, 1600, 900), true) };
+        ConditioningControlPanel.CoreEntitlement.HasLabProvider = () => true;
+        try
+        {
+            launcher.Hide(); shell.Show(); shell.Position = new PixelPoint(300, 60);
+            var game = GameWindow.Launch(id)!;
+            var size = shell.FrameSize ?? shell.ClientSize;
+            Assert.Equal(1360, game.Width); Assert.Equal(765, game.Height);
+            Assert.Equal(new PixelPoint((int)Math.Round(Math.Clamp(300 + (size.Width * shell.RenderScaling - 1360) / 2, 0, 240)),
+                (int)Math.Round(Math.Clamp(60 + (size.Height * shell.RenderScaling - 765) / 2, 0, 135))), game.Position);
+            GameWindow.CloseAllForPanic(); Assert.False(game.IsVisible);
+            // A panel half off the bottom-right edge cannot push the game out of reach.
+            shell.Position = new PixelPoint(1500, 800);
+            var clamped = GameWindow.Launch(id)!;
+            Assert.Equal(new PixelPoint(240, 135), clamped.Position);
+            Assert.Equal(WindowStartupLocation.Manual, clamped.WindowStartupLocation);
+            GameWindow.CloseAllForPanic(); Assert.False(clamped.IsVisible);
+        }
+        finally
+        {
+            ConditioningControlPanel.CoreEntitlement.HasLabProvider = oldLab;
+            ScreenList.QueryOverride = old; lifetimeField.SetValue(Application.Current, previousLifetime);
+        }
     });
 
     [Fact]

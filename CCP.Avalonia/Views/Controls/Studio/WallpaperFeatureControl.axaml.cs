@@ -196,17 +196,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
             var s = CoreSettings.Current;
             var gen = ++_hintGen;
             var mode = s.CollageMode;
-            if (mode != WallpaperMode.Dynamic && global::ConditioningControlPanel.Avalonia.Platform.WallpaperHead.UnsupportedDesktop is { } desktop)
-            {
-                ShowHint(Loc.GetF("hint_wallpaper_desktop_unsupported", desktop));
-                return;
-            }
+            // WPF RefreshHint :201: nothing is said while the wallpaper is off; every reason shows once it is on.
             if (!s.CollageWallpaperEnabled) { ShowHint(null); return; }
 
             var engine = Engine;
             if (mode == WallpaperMode.Dynamic && (engine == null || engine.DynamicUnavailable))
             {
                 ShowHint(Loc.Get("hint_wallpaper_dynamic_unavailable"));
+                return;
+            }
+            // Linux only (Windows never sets it): the desktop has no setter CCP can write and put back, so this is
+            // the same place WPF says "desktop kept" for a slideshow.
+            if (mode != WallpaperMode.Dynamic && global::ConditioningControlPanel.Avalonia.Platform.WallpaperHead.UnsupportedDesktop is { } desktop)
+            {
+                ShowHint(Loc.GetF("hint_wallpaper_desktop_unsupported", desktop));
                 return;
             }
             if (engine == null) { ShowHint(null); return; }   // a sandbox run: nothing to check against

@@ -735,7 +735,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             if (_selectedMod == null) return;
             if (_selectedMod.IsBuiltIn || App.Mods == null) return;
 
-            var confirmed = await MessageDialog.AskYesNoAsync(   // WPF :744-748, YesNo + Warning
+            var confirmed = await MessageDialog.AskConsentAsync(   // WPF :744-748, YesNo + Warning; No is the default here
                 this,
                 Loc.Get("title_confirm_uninstall"),
                 Loc.GetF("msg_confirm_uninstall_mod", _selectedMod.Name),

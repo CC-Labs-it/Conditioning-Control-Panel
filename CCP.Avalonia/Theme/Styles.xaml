@@ -786,7 +786,7 @@
                             RecognizesAccessKey="True"
                             Content="{TemplateBinding Content}"
                             ContentTemplate="{TemplateBinding ContentTemplate}"
-                            IsVisible="{TemplateBinding Content, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                            IsVisible="{TemplateBinding Content, Converter={x:Static theme:WpfContentConverters.HasContent}}"
                             HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                             VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
         </Grid>

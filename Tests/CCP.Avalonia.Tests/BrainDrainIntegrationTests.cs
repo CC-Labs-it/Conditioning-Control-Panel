@@ -30,11 +30,16 @@ public sealed class BrainDrainIntegrationTests
         var previous = global::ConditioningControlPanel.Avalonia.App.Notifications;
         global::ConditioningControlPanel.Avalonia.App.Notifications = new();
         Window? owner = null;
+        var platform = (BrainDrainOverlay.FramesAvailable, BrainDrainOverlay.Unmanage);
         try { owner = Setup(supported); await test(owner); }
         finally
         {
             try { BrainDrainOverlay.CloseAll(); owner?.Close(); }
-            finally { global::ConditioningControlPanel.Avalonia.App.Notifications = previous; }
+            finally
+            {
+                global::ConditioningControlPanel.Avalonia.App.Notifications = previous;
+                (BrainDrainOverlay.FramesAvailable, BrainDrainOverlay.Unmanage) = platform;
+            }
         }
     });
     private static Window Setup(bool supported = true)
@@ -52,6 +57,10 @@ public sealed class BrainDrainIntegrationTests
         var owner = new Window { Content = notices, Tag = notices }; owner.Show();
         CoreSession.IsEngineRunningProvider = () => true; var settings = CoreSettings.Current; settings.BrainDrainEnabled = true; settings.BrainDrainBlurStrength = 100; settings.DualMonitorEnabled = true; settings.BrainDrainKeepPicturesClear = false;
         BrainDrainOverlay.Prepare = _ => supported; BrainDrainOverlay.Capture = (_, _) => true;
+        // A desktop that gives frames, as on Windows: the stub pumps some tests hand in are frames, and a Linux runner
+        // (no X11 composer, no portal) otherwise reads FramesAvailable false and every Reconcile tears those hosts down
+        // (BrainDrainOverlay.cs:367); Unmanage would then ask an X server the runner does not have.
+        BrainDrainOverlay.FramesAvailable = () => true; BrainDrainOverlay.Unmanage = (_, _) => true;
         BrainDrainOverlay.Alpha = (w, a) => w.Opacity = a;
         BrainDrainOverlay.Screens = _ => new[] {
             (new PixelRect(0, 0, 800, 600), 1.0, true),

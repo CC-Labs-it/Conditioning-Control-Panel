@@ -35,7 +35,18 @@ public class ChaosRabbitSpriteTests
         return image.GetPixel(120, 120);
     }
 
-    // WPF BubbleService.cs:3423-3434: variant sprites replace the tint; sweepers fall back to darter.
+    /// <summary>No variant sprite: the shared bubble image with the spec's tint over it (WPF BubbleService.cs:3596-3599 and
+    /// :5119-5134, a radial HotPink at alpha 150 to 90 painted at 0.55, drawn OVER the image since a6cd5e511d). At the
+    /// centre that is the blue generic pulled about a quarter toward #FF69B4 (#421BEB on both runners).</summary>
+    private static void AssertTintedGeneric(SKColor px)
+    {
+        Assert.Equal(255, px.Alpha);
+        Assert.InRange(px.Red, (byte)0x30, (byte)0x58);
+        Assert.InRange(px.Green, (byte)0x10, (byte)0x2A);
+        Assert.InRange(px.Blue, (byte)0xDC, (byte)0xF4);
+    }
+
+    // WPF BubbleService.cs:3584-3599: variant sprites replace the tint; sweepers fall back to darter.
     [Theory]
     [InlineData(true, true)]
     [InlineData(true, false)]
@@ -71,10 +82,12 @@ public class ChaosRabbitSpriteTests
             rabbit.Screen = 0; rabbit.X = rabbit.Y = 70; rabbit.Size = 100; rabbit.Angle = 0; rabbit.Scale = 1;
             renderWindow.Show(); renderWindow.UpdateLayout();
             var normalPixel = Sample(renderWindow);
-            Assert.Equal(darter ? SKColors.Red : SKColors.Blue, normalPixel);
+            if (darter) Assert.Equal(SKColors.Red, normalPixel);   // a variant sprite draws untinted
+            else AssertTintedGeneric(normalPixel);
             rabbit.Spec = new EffectBubbleSpec { IsDarter = true, IsSweeper = true, VariantId = "darter", SizePx = 100 };
             var sweeperPixel = Sample(renderWindow);
-            Assert.Equal(sweeper ? SKColors.Lime : darter ? SKColors.Red : SKColors.Blue, sweeperPixel);
+            if (sweeper || darter) Assert.Equal(sweeper ? SKColors.Lime : SKColors.Red, sweeperPixel);
+            else AssertTintedGeneric(sweeperPixel);
         }
         finally
         {

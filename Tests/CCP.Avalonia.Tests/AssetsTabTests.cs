@@ -371,6 +371,7 @@ public sealed class AssetsTabTests
         tab.AskText = (_, _, def) => Task.FromResult<string?>("Mine");
         tab.Inform = (title, _, _) => { told.Add(title); return Task.CompletedTask; };
         tab.Confirm = (_, _, _) => Task.FromResult(true);
+        tab.ConfirmDelete = (_, _, _) => Task.FromResult(true);
         var resets = 0;
         var oldReset = AssetPresetService.OnlineChannelsReset;
         AssetPresetService.OnlineChannelsReset = () => resets++;

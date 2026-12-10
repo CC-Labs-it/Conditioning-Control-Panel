@@ -16,12 +16,13 @@ internal sealed partial class GameWindow
 
     // WPF OwnedByMainWindow=true game hosts on origin/main: JustDropHostService:134, FypHostService:105,
     // PrizeCounterHostService:412, GlassroadHostService:118, CaucusHostService:203, BackRoomHostService:372
-    // (shared with BreakoutHostService:10), GoonHostService:313, ArcademyHostService:314, DtrhHostService:210, PieceByPieceHostService:211.
+    // (shared with BreakoutHostService:10), GoonHostService:313, ArcademyHostService:314, DtrhHostService:210, PieceByPieceHostService:211,
+    // TcHostService:128.
     internal static bool IsOwnedByMainWindow(string id) => id.ToLowerInvariant() switch
     {
         JustDropId or FypId or PrizeCounterId or GlassroadId
             or "raceclassic" or "backroom" or "breakout" or BreakoutDemoId
-            or "goon" or "arcademy" or DtrhId or PbpId => true,
+            or "goon" or "arcademy" or DtrhId or PbpId or TcId => true,
         _ => false,
     };
 
@@ -74,6 +75,44 @@ internal sealed partial class GameWindow
         else NativeWindowOwner.ResyncRenderVisibility(this, Web.NativeView?.TryGetPlatformHandle());
     }
 
+    /// <summary>The X11 form of WPF's native ownership (ChaosWebViewHost.AttachMainWindowGlue): the window stays above
+    /// the panel through the WM restack request and closes with it, keeping its own taskbar entry. Shared by the game
+    /// windows and the Graded Intake (IntakeHostWindow.Owner.cs).</summary>
+    internal static void AttachX11OwnerRestack(Window game, Window shell, Func<bool> glued, Action detached)
+    {
+        void QueueRestack() => Dispatcher.UIThread.Post(() =>
+        {
+            if (glued() && game.IsVisible && game.WindowState != WindowState.Minimized &&
+                shell.IsVisible && shell.WindowState != WindowState.Minimized)
+                RestackGameAboveOwner(game, shell);
+        }, DispatcherPriority.Background);
+        void Activated(object? sender, EventArgs e) => QueueRestack();
+        void Changed(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property == WindowStateProperty || e.Property == IsVisibleProperty) QueueRestack();
+        }
+        // A raise of an already active panel need not emit Activated. Recheck the WM's
+        // stacking order while open, even without focus or state changes.
+        var watch = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        watch.Tick += (_, _) => QueueRestack();
+        watch.Start();
+        void X11OwnerClosed(object? sender, EventArgs e) => game.Close();
+        shell.Activated += Activated;
+        shell.PropertyChanged += Changed;
+        game.PropertyChanged += Changed;
+        shell.Closed += X11OwnerClosed;
+        game.Closed += (_, _) =>
+        {
+            detached();
+            watch.Stop();
+            shell.Activated -= Activated;
+            shell.PropertyChanged -= Changed;
+            game.PropertyChanged -= Changed;
+            shell.Closed -= X11OwnerClosed;
+        };
+        QueueRestack();
+    }
+
     // WPF ChaosWebViewHost.AttachMainWindowGlue (:917-968, :1206-1231): ownership is useful only while main is up.
     // Show(owner) would also couple Avalonia's managed visibility and lifetime.
     internal void AttachJustDropOwner(Window shell)
@@ -86,37 +125,7 @@ internal sealed partial class GameWindow
         var handle = NativeWindowOwner.HandleForTests?.Invoke(this) ?? TryGetPlatformHandle();
         if (X11Overlay.BackendOf(handle) == OverlayBackend.X11)
         {
-            void QueueRestack() => Dispatcher.UIThread.Post(() =>
-            {
-                if (_glueAttached && !_closing && !_glueSuspended && IsVisible && WindowState != WindowState.Minimized &&
-                    shell.IsVisible && shell.WindowState != WindowState.Minimized)
-                    RestackGameAboveOwner(this, shell);
-            }, DispatcherPriority.Background);
-            void Activated(object? sender, EventArgs e) => QueueRestack();
-            void Changed(object? sender, AvaloniaPropertyChangedEventArgs e)
-            {
-                if (e.Property == WindowStateProperty || e.Property == IsVisibleProperty) QueueRestack();
-            }
-            // A raise of an already active panel need not emit Activated. Recheck the WM's
-            // stacking order while open, even without focus or state changes.
-            var watch = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
-            watch.Tick += (_, _) => QueueRestack();
-            watch.Start();
-            void X11OwnerClosed(object? sender, EventArgs e) => Close();
-            shell.Activated += Activated;
-            shell.PropertyChanged += Changed;
-            PropertyChanged += Changed;
-            shell.Closed += X11OwnerClosed;
-            Closed += (_, _) =>
-            {
-                _glueAttached = false;
-                watch.Stop();
-                shell.Activated -= Activated;
-                shell.PropertyChanged -= Changed;
-                PropertyChanged -= Changed;
-                shell.Closed -= X11OwnerClosed;
-            };
-            QueueRestack();
+            AttachX11OwnerRestack(this, shell, () => _glueAttached && !_closing && !_glueSuspended, () => _glueAttached = false);
             return;
         }
 

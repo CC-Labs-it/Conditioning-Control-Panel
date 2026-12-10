@@ -68,8 +68,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>WPF StartSession: the engine start (through the portal wrapper, so the panic key is
-        /// bound first) and the runner start in one step - SessionRunner.Start starts CoreEngine itself.</summary>
-        internal void StartSession(Session session, bool remote = false, Func<bool>? stillCurrent = null)
+        /// bound first) and the runner start in one step - SessionRunner.Start starts CoreEngine itself.
+        /// <paramref name="program"/>: today's program session (WPF StartProgramSession, ProgramsTab.cs:2200-2232).</summary>
+        internal void StartSession(Session session, bool remote = false, Func<bool>? stillCurrent = null, bool program = false)
         {
             var gen = ++_engineGen;
             _pendingUserEngineGen = gen;
@@ -100,6 +101,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         PinkFilterOverlay.Stop();
                         SpiralOverlay.Stop();
                     }
+                    // WPF ProgramsTab.cs:2210-2219: a program start with the engine off stops the pink filter and the
+                    // spiral the engine start held; the session's own settings bring them back (Refresh below).
+                    if (program && !engineWasRunning)
+                    {
+                        PinkFilterOverlay.Stop();
+                        SpiralOverlay.Stop();
+                    }
+                    ProgramStartProbe?.Invoke(session);
                     // WPF StartEngine :444, before StartSessionAsync applies the session: it reads the
                     // player's own video switch, scans off the UI thread and asks once per launch. Every
                     // session start runs it there, the list (Presets.cs:1636), Programs (ProgramsTab.cs:2214)
@@ -136,8 +145,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 {
                     Platform.DareHead.Interrupt();
                     Log.Error(ex, "Failed to start session");
-                    _ = MessageDialog.ShowAsync(this, Loc.Get("title_error"), Loc.GetF("msg_failed_to_start_session", ex.Message));
+                    if (program) ShowProgramSessionStartFailed();   // WPF ProgramsTab.cs:2224-2232: its own words
+                    else _ = MessageDialog.ShowAsync(this, Loc.Get("title_error"), Loc.GetF("msg_failed_to_start_session", ex.Message));
                 }
+                // WPF StartSession goes through BtnStart_Click -> StartEngine -> UpdateStartButton (Presets.cs:1636-1638),
+                // so the Start button reads "■ Stop" before the session's red lands; here SessionRunner.Start (or the
+                // remote path's CoreEngine.Start) started the engine without passing UpdateStartButton.
+                UpdateStartButton();
                 OnSessionTick();   // WPF OnSessionStarted: labels + the feature lock at once, not a second later
             });
         }
@@ -177,6 +191,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         internal Action<Action> ResumeEffect = StartEffect;
+
+        /// <summary>Test seam (P08): called with the session just before the runner starts it, so a test can fail a start.</summary>
+        internal Action<Session>? ProgramStartProbe;
 
         /// <summary>WPF BtnPauseSession_Click: resume at once; a pause asks first (it costs 100 XP)
         /// unless SkipPauseXpWarning. Lockdown refuses the pause, never the resume (LockdownPauseRule).</summary>
@@ -327,16 +344,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 remaining, showCountdown, Loc.Get("btn_stop_session_0_1"), Loc.Get("btn_stop_session_2"), pauseMark));
 
             if (!CoreEngine.IsRunning) return;
-            var mName = session.GetModeAwareName();
-            var nameMax = showCountdown ? 14 : 22;
-            var name = mName.Length > nameMax ? mName.Substring(0, nameMax - 3) + "..." : mName;
+            // WPF OnSessionStarted (Presets.cs:2021-2023) paints the Start button Bootstrap danger red. The
+            // name and clock it and OnSessionProgressUpdated (:1898) write go to TxtStartIcon/TxtStartLabel,
+            // which UpdateStartButton (StartStop.cs:1010) has already swapped out of the button, so a WPF
+            // player sees UpdateStartButton's "■ Stop" on that red; the bar status line carries the name
+            // and time on both heads. Owner note: WPF's code means to show them and does not.
             if (Named<Button>("BtnStart") is { } b)
                 b.Bind(BackgroundProperty, new Binding { Source = new SolidColorBrush(Color.FromRgb(220, 53, 69)) });
-            if (Named<TextBlock>("TxtStartIcon") is { } icon) icon.Text = "⏹";
-            Named<TextBlock>("TxtStartLabel")?.Bind(TextBlock.TextProperty, new Binding
-            {
-                Source = SessionClockLabel.StartButton(name, remaining, showCountdown, pauseMark, Loc.Get("label_0_1_2_3"))
-            });
         }
 
         /// <summary>WPF RefreshBarStatus: repaint from the session clock, without saving settings.</summary>
@@ -367,6 +381,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         internal Func<TimeSpan, Task> SessionSummaryDelay = delay => Task.Delay(delay);
 
+        /// <summary>WPF MainWindow.Presets.cs:1767: the video host's teardown is still running.</summary>
+        internal Func<bool> SessionSummaryCleaning = () => Overlays.MandatoryVideoOverlay.Instance.RecapCleaning;
+
+        /// <summary>WPF MainWindow.Presets.cs:1804-1805: a clip is playing or a browser video session is up.</summary>
+        internal Func<bool> SessionSummaryVideoUp = () => CoreEngine.Video?.IsPlaying == true
+            || Overlays.MandatoryVideoOverlay.Instance.RecapBrowserSessionActive;
+
+        /// <summary>WPF MainWindow.Presets.cs:1773-1776: cleaning, playing, a browser session or open video windows.</summary>
+        internal bool SessionSummaryVideoBusy() => SessionSummaryCleaning() || SessionSummaryVideoUp()
+            || Overlays.MandatoryVideoOverlay.Instance.RecapHasOpenWindows;
+
         internal void OnSessionLogReady(object? sender, SessionLogReadyEventArgs e)
         {
             if (_windowClosed || _exitRequested) return;
@@ -380,15 +405,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 RefreshTakeawayShelf();
                 try
                 {
-                    await SessionSummaryPresentation.WaitForVideoAsync(
-                        () => CoreEngine.Video?.IsPlaying == true, SessionSummaryDelay,
-                        () => _windowClosed || _exitRequested);
+                    // WPF MainWindow.Presets.cs:1767-1789: 200 ms tries while the video side is busy, 15 at most,
+                    // 50 while a teardown is still running.
+                    await SessionSummaryPresentation.WaitForVideoAsync(SessionSummaryVideoBusy, SessionSummaryCleaning,
+                        SessionSummaryDelay, () => _windowClosed || _exitRequested);
                     if (_windowClosed || _exitRequested) return;
                     var dialog = new SessionCompleteWindow(log);
                     // WPF MainWindow.Presets.cs:1790 (#1303): under a lock card, pop quiz or Bubble
                     // Count cover the recap opens passive - non-modal, not activated - and only one.
-                    // WPF MainWindow.Presets.cs:1784: recheck playback after waiting; timeout stays passive.
-                    var passive = SessionSummaryPresentation.Decide(CoreEngine.Video?.IsPlaying == true, LockCardWindow.IsAnyOpen(),
+                    // WPF MainWindow.Presets.cs:1804-1805: recheck playback and the browser session after
+                    // waiting; timeout stays passive.
+                    var passive = SessionSummaryPresentation.Decide(SessionSummaryVideoUp(), LockCardWindow.IsAnyOpen(),
                         PopQuizWindow.IsAnyOpen(), BubbleCountWindow.IsAnyOpen()) == SessionSummaryPresentation.Mode.Passive;
                     dialog.Topmost = !passive;   // WPF MainWindow.Presets.cs:1799
                     if (passive)

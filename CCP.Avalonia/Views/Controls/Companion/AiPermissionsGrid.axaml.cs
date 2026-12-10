@@ -56,6 +56,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
             SliderMaxHapticIntensity.Value = 0.6;
             TxtMaxHapticIntensity.Text = "60%";
             ChkChatMemoryEnabled.IsChecked = true;
+            LabEffectsNeedsLocalNotice.IsVisible = false;   // WPF: only MainWindow ever shows it
+            WatchSettings(null);
         }
 
         public AiPermissionsGrid()
@@ -82,6 +84,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
         {
             base.OnAttachedToVisualTree(e);
             if (!_isPreview && CoreSettings.Service is { } svc) svc.CurrentReplaced += OnCurrentReplaced;
+            if (!_isPreview) WatchSettings(CoreSettings.Current);
             if (global::ConditioningControlPanel.Avalonia.Platform.AccountSeed.Patreon is { } p) p.TierChanged += OnTierChanged;
             if (global::ConditioningControlPanel.Avalonia.Platform.AccountSeed.SubscribeStar is { } ss) ss.TierChanged += OnTierChanged;
             // WPF OnGraceClosed -> UpdateUnlockablesVisibility: a closed grace is not a TierChanged, same repaint.
@@ -105,6 +108,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
         protected override void OnDetachedFromVisualTree(global::Avalonia.VisualTreeAttachmentEventArgs e)
         {
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= OnCurrentReplaced;
+            WatchSettings(null);
             if (global::ConditioningControlPanel.Avalonia.Platform.AccountSeed.Patreon is { } p) p.TierChanged -= OnTierChanged;
             if (global::ConditioningControlPanel.Avalonia.Platform.AccountSeed.SubscribeStar is { } ss) ss.TierChanged -= OnTierChanged;
             global::ConditioningControlPanel.Avalonia.Platform.AccountSeed.GraceClosed -= RepaintEntitlement;
@@ -112,7 +116,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
         }
 
         // A cloud restore or a factory reset swaps the instance; repaint from it, on the UI thread.
-        private void OnCurrentReplaced() => Dispatcher.UIThread.Post(SyncFromSettings);
+        private void OnCurrentReplaced() => Dispatcher.UIThread.Post(() =>
+        {
+            if (!_isPreview && this.IsAttachedToVisualTree()) WatchSettings(CoreSettings.Current);
+            SyncFromSettings();
+        });
 
         /// <summary>
         /// WPF's <c>MainWindow.SyncLabEffectPermsUI</c>: paint every control from the stored
@@ -149,6 +157,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
                 TxtMaxHapticIntensity.Text = $"{(int)(p.MaxAiHapticIntensity * 100)}%";
 
                 ChkChatMemoryEnabled.IsChecked = p.ChatMemoryEnabled;
+
+                SyncNeedsLocalNotice();
             }
             catch (Exception ex)
             {
@@ -158,6 +168,40 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
             {
                 _isLoading = false;
             }
+        }
+
+        /// <summary>WPF MainWindow.Patreon.cs:2012-2029 UpdateAiBrainPills: the "needs a local model" notice and its
+        /// button show whenever chat is off or the provider is Cloud (only Local and OpenAI-compatible run effects).</summary>
+        internal void SyncNeedsLocalNotice()
+        {
+            if (_isPreview) return;
+            var s = CoreSettings.Current;
+            var p = s.CompanionPrompt;
+            if (p == null) return;
+            LabEffectsNeedsLocalNotice.IsVisible = !(s.AiChatEnabled && ProviderSupportsEffects(p.AiProvider));
+        }
+
+        internal static bool ProviderSupportsEffects(global::ConditioningControlPanel.Models.AiProviderType provider)
+            => provider is global::ConditioningControlPanel.Models.AiProviderType.Local
+                or global::ConditioningControlPanel.Models.AiProviderType.OpenAiCompatible;
+
+        // WPF re-reads the notice only on a Companion tab visit and after the wizard, so a provider pick on the same
+        // page left it stale; here every provider pick (it always writes AiChatEnabled) repaints it, after the
+        // provider itself is written.
+        private void OnSettingChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(global::ConditioningControlPanel.Models.AppSettings.AiChatEnabled))
+                Dispatcher.UIThread.Post(SyncNeedsLocalNotice);
+        }
+
+        private global::ConditioningControlPanel.Models.AppSettings? _watched;
+
+        private void WatchSettings(global::ConditioningControlPanel.Models.AppSettings? next)
+        {
+            if (ReferenceEquals(_watched, next)) return;
+            if (_watched != null) _watched.PropertyChanged -= OnSettingChanged;
+            _watched = next;
+            if (_watched != null) _watched.PropertyChanged += OnSettingChanged;
         }
 
         /// <summary>
@@ -204,7 +248,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
         {
             if (_isPreview) return;
             if (TopLevel.GetTopLevel(this) is not Window owner) return;
-            if (!await Dialogs.MessageDialog.AskYesNoAsync(owner, Loc.Get("btn_forget_everything"),
+            if (!await Dialogs.MessageDialog.AskConsentAsync(owner, Loc.Get("btn_forget_everything"),
                     Loc.Get("dialog_forget_everything_prompt"), Dialogs.MessageIcon.Warning)) return;
             try
             {

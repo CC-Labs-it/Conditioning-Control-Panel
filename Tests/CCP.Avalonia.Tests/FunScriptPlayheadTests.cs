@@ -71,8 +71,12 @@ public sealed class FunScriptPlayheadTests
     {
         Assert.Matches(@"_busy = _offering = false;\s*RemoteMediaOffer\.FlushPending\(\);",
             Src("Platform", "AppUpdater.cs"));
-        Assert.Matches(@"BeginFirstLaunchQuiet\(TimeSpan\.FromMinutes\(10\)\);\s*Platform\.RemoteMediaOffer\.FlushPending\(\);",
-            Src("Views", "Windows", "FirstRunWizard.axaml.cs"));
+        // 4fcd8ba2e5 (audit c28 item 12): the wizard's own tail flushes nothing, as WPF FirstRunWizard.xaml.cs:525; the
+        // ladder that ran the wizard as a modal flushes the parked offer when it closes, and only when panic did not close
+        // it (the StartupLadder finally pinned in the test above).
+        var wizard = Src("Views", "Windows", "FirstRunWizard.axaml.cs");
+        Assert.Matches(@"BeginFirstLaunchQuiet\(TimeSpan\.FromMinutes\(10\)\);", wizard);
+        Assert.DoesNotContain("RemoteMediaOffer.FlushPending(", wizard);
     }
 
     [Fact]
@@ -124,7 +128,8 @@ public sealed class FunScriptPlayheadTests
         // This lane's overlay hooks (WPF VideoService.cs:3410/7944): start after Play, stop before the player stops.
         var player = Src("Views", "Overlays", "MandatoryVideoOverlay.cs");
         // #4663 starts the enhancement sidecar between Play and the script hook; the hook still follows Play.
-        Assert.Matches(@"_player\.Play\(_media\);\s*(?:BeginEnhancement\(path\);\s*)?try\s*\{\s*CoreHaptics\.Service\?\.FunScript.OnVideoStarted\(path\)", player);
+        // 93e340a794 logs "Play() returned" right after Play, as WPF VideoService.cs:4054 does (strings are blanked above).
+        Assert.Matches(@"_player\.Play\(_media\);\s*(?:VideoDiag\.Log\([\s,]*\);\s*)?(?:BeginEnhancement\(path\);\s*)?try\s*\{\s*CoreHaptics\.Service\?\.FunScript.OnVideoStarted\(path\)", player);
         // The teardown stops the native player through the playback seam (IMandatoryPlayback.Stop).
         var stopHook = player.IndexOf("FunScript.OnVideoStopped()", System.StringComparison.Ordinal);
         Assert.True(stopHook >= 0 && stopHook < player.IndexOf("playback.Stop()", System.StringComparison.Ordinal));

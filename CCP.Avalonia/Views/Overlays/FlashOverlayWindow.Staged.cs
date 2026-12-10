@@ -103,9 +103,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 VerticalAlignment = VerticalAlignment.Top,
                 IsHitTestVisible = false,
                 IsVisible = false,
-                Opacity = DisplayedAlpha,
                 Children = { _root },
             };
+            _root.Opacity = DisplayedAlpha;   // the flash's alpha fades the picture tree, never the slot (ApplyAlpha)
             (_stageLease, _stageWindow, _stageBounds, _stageScaling) = (lease, stage, screen, k);
             // WPF draws a compositor flash's credit as bare shadowed words (FlashLayer.DrawCredit); the pill is the
             // classic window's (FlashService.cs:2057-2067). Legacy solid mode keeps the pill, as WPF's !useLayer.
@@ -155,10 +155,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (_slot != null && (change.Property == WidthProperty || change.Property == HeightProperty)) PlaceSlot();
         }
 
-        /// <summary>The flash's own alpha: the stage slot's opacity, or the window's compositor alpha.</summary>
+        /// <summary>The flash's own alpha: staged, the picture tree's opacity inside its slot (a pop's sparks ride the
+        /// slot beside it at their own alpha, as WPF FlashLayer.cs:826-840 draws them outside the item's faded draw);
+        /// classic, the window's compositor alpha.</summary>
         private void ApplyAlpha(double alpha)
         {
-            if (_slot != null) _slot.Opacity = alpha;
+            if (_slot != null) _root.Opacity = alpha;
             else X11Overlay.SetOpacity(this, alpha);
         }
 

@@ -399,8 +399,11 @@
                             </Button>
                         </StackPanel>
                     </StackPanel>
-                    <!-- Three live numbers and a slim XP bar, read from the settings the panel's chips use. -->
-                    <StackPanel Grid.Row="2" VerticalAlignment="Center" Margin="32,18,32,18">
+                    <!-- Three live numbers and a slim XP bar, read from the settings the panel's chips use. At the
+                         minimum height the row is shorter than the strip: WPF keeps it centred and clips it to the
+                         row (LauncherWindow.xaml:552, layout clipping), so it never runs under the Launch button. -->
+                    <fx:CentredSlotClip x:Name="StatsSlot" Grid.Row="2" Margin="32,18,32,18">
+                    <StackPanel x:Name="StatsStrip" VerticalAlignment="Center">
                         <UniformGrid Columns="3">
                             <StackPanel>
                                 <TextBlock x:Name="StatLevel" Text="1" Classes="stat"/>
@@ -423,6 +426,7 @@
                         <TextBlock x:Name="XpCaption" Margin="0,8,0,0" FontSize="11" HorizontalAlignment="Right"
                                    Foreground="{DynamicResource TextMutedBrush}"/>
                     </StackPanel>
+                    </fx:CentredSlotClip>
                     <StackPanel Grid.Row="3" Margin="32,0,32,26">
                         <Button x:Name="PanelCta" Theme="{StaticResource LauncherCta}" Click="PanelCta_Click">
                             <TextBlock x:Name="PanelCtaText" Text="{loc:Str launcher_panel_launch}"/>
@@ -439,7 +443,8 @@
             <!-- the games: two columns or three by the column's width (LauncherGridLayout) -->
             <!-- Declutter 2026-11-15 (WPF feat/declutter-doors): the column opens on two door cards and no
                  tiles; a door's page wears Back and the door's name over the old scroller and grid. -->
-            <Grid x:Name="GamesColumn" Grid.Column="2" RowDefinitions="Auto,*">
+            <!-- WPF LauncherWindow.xaml:587 ClipToBounds: a door's glow and hover lift stop at the column's edge. -->
+            <Grid x:Name="GamesColumn" Grid.Column="2" RowDefinitions="Auto,*" ClipToBounds="True">
                 <StackPanel x:Name="DoorPageHeader" Orientation="Horizontal" IsVisible="False">
                     <Button x:Name="DoorBack" Theme="{StaticResource LauncherLink}" VerticalAlignment="Center"
                             Margin="5,-3,6,0" Click="DoorBack_Click">

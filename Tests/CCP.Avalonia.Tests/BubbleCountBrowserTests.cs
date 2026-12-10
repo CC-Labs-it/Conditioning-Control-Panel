@@ -342,7 +342,8 @@ public sealed class BubbleCountBrowserTests {
         Send(browser, "error", code: 4); // first failure wins before dispatcher drain
         global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         Assert.Equal(unsafeFile, BrowserUnsafeVideoCache.Contains(game.Clip));
-        Assert.Equal(!unsafeFile, BrowserVideoSurface.StoodDown);
+        // WPF OnBrowserFailure (BubbleCountWindow.xaml.cs:1070-1079): a loaded page's error never stands the engine down.
+        Assert.False(BrowserVideoSurface.StoodDown);
         Assert.Equal(!unsafeFile, BrowserVideoGate.ShouldUseBrowser(game.Clip));
         Assert.Equal(1, game.Completed);
         Assert.Equal(0, game.Skipped);
@@ -372,7 +373,30 @@ public sealed class BubbleCountBrowserTests {
         Assert.Empty(BubbleCountWindow.OpenWindows);
         Assert.Empty(BubbleCountResultWindow.OpenWindows);
         Assert.False(BrowserUnsafeVideoCache.Contains(game.Clip));
-        Assert.Equal(!nativeClose, BrowserVideoSurface.StoodDown);
+        // The page navigated, then its start script failed: WPF "surface init failed" (:942, blameFile: false) leaves
+        // the engine up for the next clip.
+        Assert.False(BrowserVideoSurface.StoodDown);
+    });
+    /// <summary>y39: a player page that never navigated before the 20 s start deadline is this head's form of WPF's dead
+    /// browser environment (BrowserVideoEngine.IsAvailable :206-208), the same rule the mandatory video overlay keeps:
+    /// the game ends once, the file is not blamed and the engine stands down.</summary>
+    [Fact]
+    public Task APlayerPageThatNeverLoadedStandsTheEngineDown() => AvaloniaTestDispatcher.RunAsync(() => {
+        EnsureApp();
+        using var game = new BrowserGame();
+        BubbleCountWindow.ShowOnAllMonitors(game.Clip, BubbleCountScheduler.Difficulty.Easy, true,
+            ok => { Assert.False(ok); game.Completed++; });
+        var primary = Assert.Single(BubbleCountWindow.OpenWindows);
+        var browser = primary.Browser!;
+        Assert.False(browser.PageLoaded);
+        typeof(BrowserVideoSurface).GetMethod("Fail", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(browser, new object[] { false });
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, game.Completed);
+        Assert.True(BrowserVideoSurface.StoodDown);
+        Assert.Equal(0, BrowserVideoSurface.ProcessFailures);
+        Assert.False(BrowserUnsafeVideoCache.Contains(game.Clip));
+        Assert.Empty(BubbleCountWindow.OpenWindows);
+        return Task.CompletedTask;
     });
     [Theory]
     [InlineData(false, "Escape")]

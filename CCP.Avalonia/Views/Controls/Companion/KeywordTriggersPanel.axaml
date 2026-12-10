@@ -220,12 +220,12 @@
 
             <!-- ==================== ACTIONS ==================== -->
             <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                <Button x:Name="BtnAddKeywordTrigger" Background="{DynamicResource PinkBrush}"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnAddKeywordTrigger" Background="{DynamicResource PinkBrush}"
                         Foreground="White" FontWeight="Bold" FontSize="11" Padding="12,6"
                         BorderThickness="0" Cursor="Hand">
                     <TextBlock Text="{loc:Str btn_add_trigger}"/>
                 </Button>
-                <Button x:Name="BtnImportFromCustomTriggers" Background="#353550"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnImportFromCustomTriggers" Background="#353550"
                         Foreground="#A0A0A0" FontSize="11" Padding="12,6" Margin="8,0,0,0"
                         BorderThickness="0" Cursor="Hand">
                     <TextBlock Text="{loc:Str btn_import_from_trigger_mode}"/>

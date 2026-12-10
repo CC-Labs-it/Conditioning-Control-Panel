@@ -57,8 +57,9 @@ public partial class MainShellWindow
             if (spiralKey != _rampSpiralKey) { _rampSpiralKey = spiralKey; Views.Overlays.SpiralOverlay.Refresh(this); }
         }
         if (!complete) return;
-        Platform.OsNotifications.Show(ConditioningControlPanel.Localization.Loc.Get("dialog_session_complete"),
-            ConditioningControlPanel.Localization.Loc.Get("ramp_complete_stopping")); // WPF :785, before stop
+        // WPF StartStop.cs:801, before the stop: the tray balloon, under its icon rule (hidden or leashed only).
+        ShowTrayBalloon(ConditioningControlPanel.Localization.Loc.Get("dialog_session_complete"),
+            ConditioningControlPanel.Localization.Loc.Get("ramp_complete_stopping"));
         StopEngine();
     }
 }

@@ -92,7 +92,7 @@ internal sealed partial class GameWindow
             {
                 var (title, message) = AssetsTabView.RemoteMediaConsentText();
                 yes = TcAskConsent != null ? await TcAskConsent()
-                    : await MessageDialog.AskYesNoAsync(this, title, message, MessageIcon.Question);
+                    : await MessageDialog.AskConsentAsync(this, title, message, MessageIcon.Question);
                 if (!_tcOpen || _closing) return;   // panic during the question: nothing starts
             }
             // The page treats its first echo as the answer, so this press answers below, after both writes.

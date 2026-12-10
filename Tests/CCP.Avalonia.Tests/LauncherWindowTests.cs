@@ -708,7 +708,8 @@ public sealed class LauncherWindowTests
                 Key = "lockdown-boot-hold-test", Open = () => offered = true,
             });
             Assert.False(offered);
-            Assert.Single(ConditioningControlPanel.Avalonia.Platform.StartupLadder.Inbox.Items);
+            // The held offer is filed, never opened. A launch intro parked by the same hold may sit beside it.
+            Assert.Single(ConditioningControlPanel.Avalonia.Platform.StartupLadder.Inbox.Items, i => i.Key == "lockdown-boot-hold-test");
         }
         finally { ld.Deactivate(); }
     }, pumpUntilIdle: false);
@@ -1880,5 +1881,45 @@ public sealed class LauncherWindowTests
             chip.CloseDrawer();
             Dispatcher.UIThread.RunJobs();
         }
+    });
+
+    /// <summary>The part of <paramref name="c"/> that can draw: its window rect cut by every clipping ancestor.</summary>
+    private static Rect VisibleRect(Control c, TopLevel top)
+    {
+        var p = c.TranslatePoint(new Point(0, 0), top)!.Value;
+        var r = new Rect(p, c.Bounds.Size);
+        for (var a = c.GetVisualParent(); a != null && a != top; a = a.GetVisualParent())
+            if (a.ClipToBounds && a is Control ac && ac.TranslatePoint(new Point(0, 0), top) is { } ap)
+                r = r.Intersect(new Rect(ap, ac.Bounds.Size));
+        return r;
+    }
+
+    /// <summary>GAPS Y10-R: at the launcher's minimum 1000x680 the stats row is shorter than the three numbers and the
+    /// XP bar. WPF (LauncherWindow.xaml:552, VerticalAlignment Center in a star row) keeps the strip centred and clips
+    /// it to the row (layout clipping), so nothing of it reaches the Launch button; this head used to lay it on past
+    /// the row and draw the labels and the bar under the button. At 1280x800 it fits and sits centred in its row.</summary>
+    [Theory]
+    [InlineData(1000, 680, true)]
+    [InlineData(1280, 800, false)]
+    public void TheStatsStripStaysInItsRowAndCentred(int width, int height, bool overflows) => Run(_ =>
+    {
+        var lw = new LauncherWindow { Width = width, Height = height };
+        try
+        {
+            lw.Show();
+            for (int i = 0; i < 3; i++) { Dispatcher.UIThread.RunJobs(); lw.UpdateLayout(); }
+            var strip = (Control)lw.FindControl<Border>("XpTrack")!.GetVisualParent()!;
+            var slot = (Control)strip.GetVisualParent()!;
+            var cta = lw.FindControl<Button>("PanelCta")!;
+            Assert.Equal(overflows, strip.DesiredSize.Height > slot.Bounds.Height + 0.5);
+            var ctaTop = cta.TranslatePoint(new Point(0, 0), lw)!.Value.Y;
+            var visible = VisibleRect(strip, lw);
+            Assert.True(visible.Bottom <= ctaTop + 0.5, $"strip draws to {visible.Bottom:0.#}, Launch starts at {ctaTop:0.#}");
+            // Centred like WPF: the strip's middle is its row's middle, whether it fits or overhangs.
+            var stripMid = strip.TranslatePoint(new Point(0, strip.Bounds.Height / 2), lw)!.Value.Y;
+            var rowMid = slot.TranslatePoint(new Point(0, slot.Bounds.Height / 2), lw)!.Value.Y;
+            Assert.InRange(stripMid - rowMid, -1, 1);
+        }
+        finally { lw.Close(); }
     });
 }

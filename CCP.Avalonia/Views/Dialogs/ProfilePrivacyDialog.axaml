@@ -52,13 +52,13 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <!-- Discord-specific CTA: blurple is allowed here. -->
-                <Button x:Name="BtnJoinDiscord" Grid.Column="0"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnJoinDiscord" Grid.Column="0"
                         Background="#5865F2" Foreground="White" BorderThickness="0"
                         Padding="15,10" FontWeight="Bold" FontSize="12" Cursor="Hand"
                         HorizontalAlignment="Left">
                     <TextBlock Text="{loc:Str btn_join_discord_server}"/>
                 </Button>
-                <Button x:Name="BtnClose" Grid.Column="1"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnClose" Grid.Column="1"
                         Background="#FF69B4" Foreground="Black" BorderThickness="0"
                         Padding="24,10" FontWeight="Bold" FontSize="12" Cursor="Hand">
                     <TextBlock Text="{loc:Str btn_close}"/>

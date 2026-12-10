@@ -166,7 +166,7 @@
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
                                             <!-- HIDDEN (pending removal): the classic AI quiz. Handler left intact
                                                  so it can be re-shown by deleting one attribute if the intake regresses. -->
-                                            <Button x:Name="BtnStartQuiz" Cursor="Hand" IsVisible="False"
+                                            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnStartQuiz" Cursor="Hand" IsVisible="False"
                                                     Background="{DynamicResource SecondaryBrush}" Foreground="White"
                                                     BorderThickness="0" Padding="12,8" CornerRadius="8"
                                                     Click="BtnStartQuiz_Click">
@@ -174,7 +174,7 @@
                                             </Button>
                                             <!-- "Graded Intake": drafts a themed session from a banded-descent run.
                                                  The page's primary (and only visible) action. -->
-                                            <Button x:Name="BtnStartIntake" Cursor="Hand"
+                                            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnStartIntake" Cursor="Hand"
                                                     Background="{DynamicResource SecondaryBrush}" Foreground="White"
                                                     BorderThickness="0" Padding="18,10" CornerRadius="8"
                                                     ToolTip.Tip="A banded descent that drafts a personalised session from how you answer (Beta)."
@@ -317,7 +317,7 @@
                                                    FontSize="13" FontWeight="Bold"/>
                                     </Grid>
 
-                                    <Button x:Name="BtnTestPopQuiz" Cursor="Hand"
+                                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnTestPopQuiz" Cursor="Hand"
                                             Background="{DynamicResource SecondaryBrush}" Foreground="White"
                                             BorderThickness="0" Padding="12,8" CornerRadius="8"
                                             HorizontalAlignment="Left" Margin="0,8,0,0"

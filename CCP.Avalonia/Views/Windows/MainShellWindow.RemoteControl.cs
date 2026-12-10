@@ -399,10 +399,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             SetRemoteOverlayCadence();
         }
 
-        /// <summary>WPF NotifyRemoteControllerJoined (:1481): the tray balloon (here the OS notification).</summary>
+        /// <summary>WPF NotifyRemoteControllerJoined (:1553-1561): the tray balloon (here the OS notification), under
+        /// WPF's icon rule, so it never shows with the panel on screen and no leash.</summary>
         private void NotifyRemoteControllerJoined()
         {
-            try { Platform.OsNotifications.Show(Loc.Get("title_remote_controller_joined"), Loc.Get("msg_remote_controller_joined")); }
+            try { ShowTrayBalloon(Loc.Get("title_remote_controller_joined"), Loc.Get("msg_remote_controller_joined")); }
             catch (Exception ex) { Serilog.Log.Debug("Remote controller notice failed: {Error}", ex.Message); }
             if (WindowState == WindowState.Minimized || !IsVisible)
                 try { RemoteJoinAttention(this); }

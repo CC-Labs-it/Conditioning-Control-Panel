@@ -94,9 +94,15 @@ public sealed class HelpPopoverTests
                 Assert.Contains("Automatically start conditioning", bold);
                 Assert.Contains("free and relaxed", bold);
                 Assert.Contains("every 30 seconds", bold);
-                Assert.Contains("What it does", texts);
+                Assert.Contains("What It Does", texts);   // WPF HelpTooltipBuilder.cs:121 literal
                 Assert.Contains("Tips", texts);
-                Assert.Contains("How it works", texts);
+                Assert.Contains("How It Works", texts);   // WPF :185 literal
+                if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+                {
+                    Directory.CreateDirectory(evidence);
+                    using var still = host.CaptureRenderedFrame();
+                    still?.Save(Path.Combine(evidence, "HelpPopover-card.png"));
+                }
 
                 // Deliberate pre-fix receipt: detach the still-open host and then reattach it
                 // without Clear. The panel-hosting implementation throws while the ancestor is
@@ -144,6 +150,13 @@ public sealed class HelpPopoverTests
                 await Task.Delay(320);
                 Dispatcher.UIThread.RunJobs();
                 Assert.True(HelpPopover.IsOpen(button), "pinned card closed on pointer leave");
+                // WPF HelpPopover.cs:429-436: a press inside the card renders in the popup's own HWND and never reaches
+                // the window's click-away handler, so the card stays up and stays pinned.
+                var inside = popup!.TranslatePoint(new Point(popup.Bounds.Width / 2, popup.Bounds.Height / 2), host);
+                Assert.True(inside.HasValue);
+                ClickAt(host, inside!.Value);
+                Assert.True(HelpPopover.IsOpen(button), "a click inside the card closed it");
+                Assert.True(HelpPopover.IsPinned(button), "a click inside the card unpinned it");
                 Click(host, button);
                 Assert.False(HelpPopover.IsOpen(button));
                 Assert.False(HelpPopover.IsPinned(button));

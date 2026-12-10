@@ -72,7 +72,7 @@
                          Background="{DynamicResource PanelBgBrush}" Foreground="White"
                          BorderBrush="{DynamicResource DeeperAccentTransparent40Brush}"
                          Padding="10,8" FontSize="13"/>
-                <Button x:Name="BtnBrowse" Grid.Column="1"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnBrowse" Grid.Column="1"
                         Padding="14,8" Margin="8,0,0,0" Cursor="Hand"
                         Background="{DynamicResource DeeperAccentTransparent20Brush}"
                         Foreground="{DynamicResource DeeperAccentSoftBrush}"
@@ -95,7 +95,7 @@
                            Foreground="{DynamicResource TextDimBrush}" FontSize="11"
                            Margin="0,0,0,6"/>
                 <StackPanel Orientation="Horizontal">
-                    <Button x:Name="BtnLocalVideoTutorial"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnLocalVideoTutorial"
                             ToolTip.Tip="{loc:Str deeper_tutorial_local_video_tooltip}"
                             Padding="10,6" Margin="0,0,8,0" Cursor="Hand" FontSize="11"
                             Background="Transparent"
@@ -104,7 +104,7 @@
                             BorderThickness="1">
                         <fx:IconLabel Key="deeper_tutorial_local_video_btn"/>
                     </Button>
-                    <Button x:Name="BtnLocalAudioTutorial"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnLocalAudioTutorial"
                             ToolTip.Tip="{loc:Str deeper_tutorial_local_audio_tooltip}"
                             Padding="10,6" Margin="0,0,8,0" Cursor="Hand" FontSize="11"
                             Background="Transparent"
@@ -113,7 +113,7 @@
                             BorderThickness="1">
                         <fx:IconLabel Key="deeper_tutorial_local_audio_btn"/>
                     </Button>
-                    <Button x:Name="BtnTryHypnoTubeTutorial"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnTryHypnoTubeTutorial"
                             ToolTip.Tip="{loc:Str deeper_tutorial_ht_tooltip}"
                             Padding="10,6" Cursor="Hand" FontSize="11"
                             Background="{DynamicResource DeeperAccentTransparent20Brush}"
@@ -126,12 +126,12 @@
             </StackPanel>
 
             <StackPanel Grid.Row="8" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-                <Button x:Name="BtnCancel" Width="90" Padding="10,8" Margin="0,0,10,0"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnCancel" Width="90" Padding="10,8" Margin="0,0,10,0"
                         Background="{DynamicResource PanelAccentBrush}" Foreground="White" BorderThickness="0"
                         Cursor="Hand">
                     <TextBlock Text="{loc:Str btn_cancel}"/>
                 </Button>
-                <Button x:Name="BtnCreate" Width="120" Padding="10,8"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnCreate" Width="120" Padding="10,8"
                         Background="{DynamicResource DeeperAccentBrush}" Foreground="White"
                         BorderThickness="0" FontWeight="Bold"
                         Cursor="Hand">

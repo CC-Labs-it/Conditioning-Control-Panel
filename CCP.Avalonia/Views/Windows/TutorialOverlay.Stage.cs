@@ -295,12 +295,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }, DispatcherPriority.Background);
         }
 
-        // WPF TutorialOverlay.OnKeyDown: Escape abandons the tour. Tunnelled on the HOST window, since
-        // the card never takes keyboard focus. WPF only saw Escape while its overlay had focus, so an
-        // Escape typed into one of the host's text boxes stays with that box.
+        // WPF TutorialOverlay.OnKeyDown (:200-207): Escape abandons the tour. WPF hands its overlay the
+        // keyboard after every step (:531-535), so an Escape skips even while a text box was in use.
+        // Tunnelled on the HOST window, since the card never takes keyboard focus. The panic key never
+        // comes through here: it is read by the global hooks (Win32PanicKey, X11PanicKey, the portal)
+        // straight into MainShellWindow.HandlePanicKeyPress, so marking this Escape handled cannot
+        // swallow a panic press.
         private void OnStageKeyDown(object? sender, KeyEventArgs e)
         {
-            if (e.Key != Key.Escape || _closed || e.Source is TextBox) return;
+            if (e.Key != Key.Escape || _closed) return;
             SkipTutorial();
             e.Handled = true;
         }

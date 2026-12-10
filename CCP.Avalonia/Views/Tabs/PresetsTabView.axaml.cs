@@ -428,33 +428,36 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// <summary>Replaces the offline built-in source with an already-loaded manager. Loading
         /// stays in App's desktop composition so constructing a view for render/nav never touches
         /// the user's session folders.</summary>
-        /// <summary>WPF MainWindow.RegisterExternallySavedSession (#614): a session written to CustomSessions
-        /// after startup (the Graded Intake draft) joins the library and the rack now, not next launch.</summary>
-        /// A program reward passes <paramref name="announce"/> false: WPF's hop (MainWindow.SessionIO.cs:90-131)
-        /// only adds the row, it never moves the selection or writes a status line.
-        internal void RegisterExternallySavedSession(Session session, string filePath, bool announce = true)
+        /// <summary>WPF MainWindow.RegisterExternallySavedSession (#614, MainWindow.SessionIO.cs:90-131): a session written
+        /// to CustomSessions after startup (a Graded Intake draft, a program reward) joins the library and the rack now,
+        /// not next launch. A new one goes through AddNewSession's SessionAdded hop (OnSessionAdded :139-153): it is
+        /// selected and the drop zone reads "Session loaded: {name}". One the library already knows only repaints.</summary>
+        internal void RegisterExternallySavedSession(Session session, string filePath)
         {
             var lib = SessionLibrary();
-            var keep = _selectedSession;
-            if (lib.GetSession(session.Id) == null) lib.AddNewSession(session, filePath);
-            UseSessionManager(lib);
-            if (!announce)
-            {
-                if (keep != null && lib.GetSession(keep.Id) is { } still) SelectSession(still);
-                return;
-            }
-            SelectSession(lib.GetSession(session.Id) ?? session);
-            ShowDropZoneStatus($"Session loaded: {session.Name}", isError: false);
+            if (lib.GetSession(session.Id) != null) { ReloadSessionLibrary(lib); return; }
+            lib.AddNewSession(session, filePath);
+            OnSessionAdded(lib, session);
         }
 
         internal void SaveEditorSession(Session session, string filePath)
         {
             var lib = SessionLibrary();
             lib.AddNewSession(session, filePath);
-            UseSessionManager(lib);
-            SelectSession(session);
+            OnSessionAdded(lib, session);
+        }
+
+        /// <summary>WPF OnSessionAdded (MainWindow.SessionIO.cs:139-153): select the new session, repaint, say so.</summary>
+        private void OnSessionAdded(SessionManager lib, Session session)
+        {
+            ReloadSessionLibrary(lib);
+            SelectSession(lib.GetSession(session.Id) ?? session);
             ShowDropZoneStatus($"Session loaded: {session.Name}", isError: false);
         }
+
+        /// <summary>WPF RepaintSessionRack after a library change (delete, save, import: SessionIO.cs:1855-1883): the
+        /// rack is rebuilt, the selected session stays selected and its revealed spoilers stay revealed.</summary>
+        private void ReloadSessionLibrary(SessionManager lib) => UseSessionManager(lib, keepSelection: true);
 
         /// <summary>WPF MainWindow/MainWindow.CompanionAsks.cs:14-30: preserve order and recheck the live rack.</summary>
         internal IReadOnlyList<ConditioningControlPanel.Services.Companion.Asks.AskOption> CompanionSessionOptions() =>
@@ -504,12 +507,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             return found;
         }
 
-        internal void UseSessionManager(SessionManager manager)
+        internal void UseSessionManager(SessionManager manager) => UseSessionManager(manager, keepSelection: false);
+
+        /// <param name="keepSelection">True for a library change under the same manager: the selected session (if it
+        /// is still in the library) stays selected, and RefreshLocalizedDetails keeps its spoilers as they were.</param>
+        private void UseSessionManager(SessionManager manager, bool keepSelection)
         {
             ArgumentNullException.ThrowIfNull(manager);
             _sessionManager = manager;
             _availableSessions = manager.AllSessions.ToArray();
-            _selectedSession = null;
+            _selectedSession = keepSelection && _selectedSession is { } kept ? manager.GetSession(kept.Id) : null;
             RackSourceChips.Children.Clear();
             RackDifficultyChips.Children.Clear();
             SessionRackPanel.Children.Clear();
@@ -719,7 +726,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private async void BtnDeletePreset_Click(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
         {
             if (_selectedPreset is not { IsDefault: false } preset || Shell is not { } owner) return;
-            if (await Dialogs.MessageDialog.AskYesNoAsync(owner, Loc.Get("title_delete_preset"),
+            if (await Dialogs.MessageDialog.AskConsentAsync(owner, Loc.Get("title_delete_preset"),
                     Loc.GetF("msg_delete_preset_confirm_0", preset.Name), Dialogs.MessageIcon.Warning))
                 DeletePreset(preset);
         }
@@ -851,7 +858,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 Child = line,
             };
             PrepareChipFx(chip);
-            chip.PointerPressed += (_, e) => { SelectPreset(preset); e.Handled = true; };
+            chip.PointerPressed += (_, e) =>   // WPF MainWindow.Presets.cs:386 MouseLeftButtonDown: the left button only
+            {
+                if (!e.GetCurrentPoint(chip).Properties.IsLeftButtonPressed) return;
+                SelectPreset(preset);
+                e.Handled = true;
+            };
             return chip;
         }
 
@@ -1170,7 +1182,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 IsTabStop = true,
                 Child = grid,
             };
-            row.PointerPressed += SessionRow_PointerPressed;
+            row.PointerReleased += SessionRow_PointerReleased;
             row.KeyDown += SessionRow_KeyDown;
             CardTransforms(row);
             row.PointerEntered += (_, _) => { LiftSessionRow(row, true); AttachRowSweep(row); };
@@ -1240,9 +1252,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 ? fallback
                 : CoreMods.MakeModAware(localized);
 
-        private void SessionRow_PointerPressed(object? sender, PointerPressedEventArgs e)
+        /// <summary>WPF SessionIO.cs:311 MouseLeftButtonUp: a row selects when the left button is let go over it.
+        /// Enter / Space on a focused row (below) is this head's keyboard reach, kept.</summary>
+        private void SessionRow_PointerReleased(object? sender, PointerReleasedEventArgs e)
         {
-            if (sender is not Border row || !e.GetCurrentPoint(row).Properties.IsLeftButtonPressed)
+            if (sender is not Border row || e.InitialPressMouseButton != MouseButton.Left)
                 return;
             if (row.Tag is not Session session) return;
 
@@ -1288,7 +1302,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 $"session_{session.Id}_corner_gif_desc", session.CornerGifDescription);
 
             // WPF MainWindow.SessionIO.cs:927-972 (SelectSession).
-            TxtDetailTitle.Text = $"{(string.IsNullOrWhiteSpace(session.Icon) ? "🎬" : session.Icon)} {SessionName(session)}";
+            TxtDetailTitle.Text = $"{session.Icon} {SessionName(session)}";   // WPF :927, a session with no icon shows none
             TxtDetailSubtitle.Text = SessionTimelineLine(session);
             TxtSessionDuration.Text = Loc.GetF("label_0_minutes", session.DurationMinutes);
             var multiplier = SessionXp.Multiplier(CoreSettings.Current?.PlayerLevel ?? 1);
@@ -1525,9 +1539,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var lib = SessionLibrary();
             if (!lib.DeleteSession(lib.GetSession(session.Id) ?? session)) return;
             var wasSelected = _selectedSession?.Id == session.Id;
-            var keep = wasSelected ? null : _selectedSession;
-            UseSessionManager(lib);
-            if (keep != null && lib.GetSession(keep.Id) is { } again) SelectSession(again);
+            ReloadSessionLibrary(lib);   // another selected session keeps its revealed spoilers (WPF :1866-1880)
             if (wasSelected)
             {
                 TxtDetailTitle.Text = Loc.Get("label_select_a_session");
@@ -1547,9 +1559,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var lib = SessionLibrary();
             var (success, message, session) = lib.ImportSession(filePath);
             if (!success) { ShowDropZoneStatus($"Failed: {message}", isError: true); return; }
-            UseSessionManager(lib);
-            if (session != null) SelectSession(session);
-            ShowDropZoneStatus($"Session loaded: {session?.Name}", isError: false);
+            if (session != null) OnSessionAdded(lib, session);
+            else
+            {
+                ReloadSessionLibrary(lib);
+                ShowDropZoneStatus($"Session loaded: {session?.Name}", isError: false);
+            }
             Serilog.Log.Information("Session imported via drag-drop: {Name}", session?.Name);
         }
 

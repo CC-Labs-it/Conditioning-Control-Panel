@@ -124,6 +124,54 @@ public sealed class DeeperPlayerAudioTests
         return Task.CompletedTask;
     });
 
+    // Audit d10 item 1. WPF HandlePlayerEnded (EnhancementPlayerWindow.xaml.cs:1223) unbinds the engine and the
+    // WaveOut is stopped, so IsSessionActive (:2979) is false: an Esc down starts no hold bar and a tap closes the
+    // window (:2965-2973). The clip itself stays held at its end (WindowDropTests); a seek does not wake the session,
+    // a Play does, and strict input still keeps the window.
+    [Fact]
+    public Task EscTapClosesThePlayerOnceTheClipHasEnded() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var open = DeeperLocalAudio.Open;
+        var strict = CoreSettings.Current.StrictLockEnabled;
+        CoreSettings.Current.StrictLockEnabled = false;
+        var audio = new Audio();
+        DeeperLocalAudio.Open = _ => Task.FromResult<IDeeperLocalAudio?>(audio);
+        var win = new EnhancementPlayerWindow(null, null) { LoadWaveformPeaks = NoPeaks };
+        try
+        {
+            win.Show();
+            win.OpenLocalMediaFile("ended.mp3");
+            Assert.True(audio.Playing);
+            audio.End();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(audio.Disposed);
+            Assert.Equal(Loc.Get("deeper_player_status_ended"), win.FindControl<TextBlock>("TxtStatus")!.Text);
+            win.PlayerKey(Key.Right); // a seek after the end leaves WPF's WaveOut stopped
+            Assert.False(audio.Disposed);
+            win.PlayerKey(Key.Escape);
+            Assert.False(win.FindControl<StackPanel>("HoldEscHint")!.IsVisible);
+            CoreSettings.Current.StrictLockEnabled = true;
+            Invoke(win, "EscapeUp");
+            Assert.True(win.IsVisible);
+            CoreSettings.Current.StrictLockEnabled = false;
+            Click(win, "BtnPlayPause"); // a replay is a session again: a tap must not close it
+            Assert.True(audio.Playing);
+            win.PlayerKey(Key.Escape);
+            Assert.True(win.FindControl<StackPanel>("HoldEscHint")!.IsVisible);
+            Invoke(win, "EscapeUp");
+            Assert.True(win.IsVisible);
+            audio.End();
+            Dispatcher.UIThread.RunJobs();
+            win.PlayerKey(Key.Escape);
+            Invoke(win, "EscapeUp");
+            Assert.False(win.IsVisible);
+            Assert.True(audio.Disposed);
+        }
+        finally { win.Close(); DeeperLocalAudio.Open = open; CoreSettings.Current.StrictLockEnabled = strict; }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task KeyboardSeekUpdatesAudioAndPanicKeepsItPaused() => AvaloniaTestDispatcher.RunAsync(() =>
     {
@@ -271,11 +319,23 @@ public sealed class DeeperPlayerAudioTests
             Assert.Equal("1:40", win.FindControl<TextBlock>("TxtTotal")!.Text);
             win.UpdateLayout();
             var waveform = win.FindControl<Canvas>("WaveformCanvas")!;
-            var halfway = waveform.TranslatePoint(new Point(waveform.Bounds.Width * 0.5, 20), win)!.Value;
+            // WPF EnhancementPlayerWindow.xaml:474-475: the canvas has no Background, so with no waveform
+            // drawn a press on the empty pane hits nothing and the clip stays where it was.
+            var empty = waveform.TranslatePoint(new Point(waveform.Bounds.Width * 0.5, 20), win)!.Value;
+            win.MouseDown(empty, global::Avalonia.Input.MouseButton.Left);
+            win.MouseUp(empty, global::Avalonia.Input.MouseButton.Left);
+            Assert.Equal(30, first.PositionSeconds, 3);
+            // Drawn full-height bars (WPF RenderWaveform, one 1.2 px stroke a column) take the press and seek.
+            typeof(EnhancementPlayerWindow).GetField("_peaks", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(win, Enumerable.Repeat(1f, 4000).ToArray());
+            Invoke(win, "RenderWaveform");
+            win.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+            var midY = waveform.Bounds.Height / 2;
+            var halfway = waveform.TranslatePoint(new Point(waveform.Bounds.Width * 0.5, midY), win)!.Value;
             win.MouseDown(halfway, global::Avalonia.Input.MouseButton.Left);
             win.MouseUp(halfway, global::Avalonia.Input.MouseButton.Left);
             Assert.Equal(50, first.PositionSeconds, 3);
-            var point = waveform.TranslatePoint(new Point(waveform.Bounds.Width * 0.25, 20), win)!.Value;
+            var point = waveform.TranslatePoint(new Point(waveform.Bounds.Width * 0.25, midY), win)!.Value;
             win.MouseDown(point, global::Avalonia.Input.MouseButton.Left);
             win.MouseUp(point, global::Avalonia.Input.MouseButton.Left);
             Assert.Equal(25, first.PositionSeconds, 3);

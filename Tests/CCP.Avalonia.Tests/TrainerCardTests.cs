@@ -52,6 +52,111 @@ public sealed partial class AccountSeedTests
         }
     }
 
+    // WPF Browser.cs:1665-1682 + 1924-1931: "My Profile" on an empty board draws your own card at once and the fetch
+    // swaps in your row; off the fetched board your own card stays (WPF's plate there is a defect, decisions row
+    // 2026-12-10). A plain Search on an empty board changes nothing until the fetch lands (:1958-1986), and a row whose
+    // display_name came back null reads "Unknown" (:2280).
+    [Fact]
+    public async Task TrainerCard_MyProfileOnAnEmptyBoard_DrawsYourCardAtOnce_AndKeepsItOffTheBoard()
+    {
+        var s = CoreSettings.Current;
+        var old = (s.OfflineMode, s.UserDisplayName, s.PlayerLevel, LeaderboardTabView.NewClient, CoreAccount.UnifiedUserId);
+        var wire = new CardWire();
+        try
+        {
+            LeaderboardTabView.NewClient = () => new LeaderboardClient(wire);
+            CoreAccount.UnifiedUserId = "u9";
+            (s.UserDisplayName, s.OfflineMode, s.PlayerLevel) = ("Nyx", false, 5);
+            await AvaloniaTestDispatcher.RunAsync(async () =>
+            {
+                if (global::Avalonia.Application.Current is null)
+                    global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                        .UseSkia().UseHeadless(new global::Avalonia.Headless.AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                        .SetupWithoutStarting();
+                LocalizationManager.Instance.SetLanguage("en");
+                var tab = new DiscordTabView();
+                T F<T>(string n) where T : Control => tab.FindControl<T>(n)!;
+
+                // On the board: your own card at once, your board row once the fetch lands.
+                wire.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var me = tab.ViewMyProfileAsync();
+                Assert.True(F<Grid>("ProfileCardWrapper").IsVisible);
+                Assert.False(F<Border>("NoProfileSelected").IsVisible);
+                Assert.Equal("Nyx", F<TextBlock>("TxtProfileViewerName").Text);
+                Assert.Equal("5", F<TextBlock>("TxtProfileViewerLevel").Text);                         // local stats
+                wire.Gate.SetResult();
+                await me;
+                Assert.Equal("29", F<TextBlock>("TxtProfileViewerLevel").Text);                       // the board row
+
+                // Off the fetched board: your own card stays, never the plate.
+                global::ConditioningControlPanel.Avalonia.Platform.LeaderboardCache.ResetForTests();
+                s.UserDisplayName = "not_on_board";
+                await tab.ViewMyProfileAsync();
+                Assert.True(F<Grid>("ProfileCardWrapper").IsVisible);
+                Assert.False(F<Border>("NoProfileSelected").IsVisible);
+                Assert.Equal("not_on_board", F<TextBlock>("TxtProfileViewerName").Text);
+
+                // A plain Search on an empty board leaves the screen alone until the fetch answers, then the plate.
+                global::ConditioningControlPanel.Avalonia.Platform.LeaderboardCache.ResetForTests();
+                wire.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var search = tab.SearchAsync("nobody_by_that_name");
+                Assert.True(F<Grid>("ProfileCardWrapper").IsVisible);
+                wire.Gate.SetResult();
+                await search;
+                Assert.False(F<Grid>("ProfileCardWrapper").IsVisible);
+                Assert.True(F<Border>("NoProfileSelected").IsVisible);
+
+                // A null display name reads WPF's "Unknown" and asks no lookup.
+                s.OfflineMode = true;
+                tab.DisplayProfileEntry(new LeaderboardRow { DisplayName = null! });
+                Assert.Equal("Unknown", F<TextBlock>("TxtProfileViewerName").Text);
+
+                if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+                {
+                    // Your own card, off the board (offline here, so nothing is fetched).
+                    s.UserDisplayName = "not_on_board";
+                    await tab.ViewMyProfileAsync();
+                    var host = new Window { Width = 1100, Height = 820, Content = tab };
+                    try
+                    {
+                        host.Show();
+                        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                        System.IO.Directory.CreateDirectory(evidence);
+                        using var frame = host.CaptureRenderedFrame();
+                        frame?.Save(System.IO.Path.Combine(evidence, "TrainerCard-my-profile-off-board.png"));
+                    }
+                    finally { host.Close(); }
+                }
+            });
+        }
+        finally
+        {
+            global::ConditioningControlPanel.Avalonia.Platform.LeaderboardCache.ResetForTests();
+            (s.OfflineMode, s.UserDisplayName, s.PlayerLevel, LeaderboardTabView.NewClient, CoreAccount.UnifiedUserId) = old;
+        }
+    }
+
+    // WPF DiscordTabView.xaml:436-437 (chip 150 ms / 60 s, tip MaxWidth 340), :477-478 (readout 200 ms / 20 s),
+    // :655-656 (Descent receipt 150 ms / 30 s).
+    [Fact]
+    public Task TrainerCard_VatAndReceiptTooltipsKeepWpfsTimings() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (global::Avalonia.Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new global::Avalonia.Headless.AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var tab = new DiscordTabView();
+        foreach (var (name, delay, duration) in new[] { ("ProfileVatChip", 150, 60000), ("ProfileVatReadout", 200, 20000), ("ProfileDescentReceipt", 150, 30000) })
+        {
+            var c = tab.FindControl<Control>(name)!;
+            Assert.Equal(delay, ToolTip.GetShowDelay(c));
+            Assert.Equal(duration, global::ConditioningControlPanel.Avalonia.Controls.ToolTipLifetime.GetDuration(c));
+        }
+        var tip = Assert.IsType<ToolTip>(ToolTip.GetTip(tab.FindControl<Control>("ProfileVatChip")!));
+        Assert.Equal(340, tip.MaxWidth);
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public async Task TrainerCard_ArtAndPatreon()
     {

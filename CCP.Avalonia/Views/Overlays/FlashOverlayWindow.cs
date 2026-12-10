@@ -471,7 +471,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 _sparks = new Canvas { IsHitTestVisible = false };
                 for (var i = 0; i < FlashExit.SparkCount(exit); i++)
                     _sparks.Children.Add(new global::Avalonia.Controls.Shapes.Ellipse { Fill = new SolidColorBrush(Color.FromRgb(0xFF, 0x69, 0xB4)) });
-                _root.Children.Add(_sparks);
+                // WPF FlashLayer.cs:564, 785, 826-840 draws each spark at its own alpha, after and outside the item's
+                // faded draw. Staged, the sparks ride the slot beside the faded picture tree (ApplyAlpha fades _root);
+                // a classic window can only fade as a whole, so Apply divides the window's alpha back out.
+                (_slot is { } slot ? slot.Children : _root.Children).Add(_sparks);
             }
         }
 
@@ -556,7 +559,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     var r = sp.RadiusPx;
                     dot.IsVisible = sp.Alpha > 0 && r > 0.2;
                     dot.Width = dot.Height = 2 * r;
-                    dot.Opacity = Math.Clamp(sp.Alpha, 0, 1);
+                    dot.Opacity = SparkOpacity(sp.Alpha, _slot != null, _alpha * Math.Clamp(s.Alpha, 0, 1));
                     Canvas.SetLeft(dot, cx + sp.Dx * sp.Distance * half - r);
                     Canvas.SetTop(dot, cy + sp.Dy * sp.Distance * half - r);
                 }
@@ -564,6 +567,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (Deck is { } deck && Exit is { } leaving)
                 ApplyDeckPose(FlickerDeck.Settle(FlickerDeck.Sample(deck, DeckLevel), leaving.ElapsedSec));
             SetDisplayedAlpha(_alpha * Math.Clamp(s.Alpha, 0, 1));
+        }
+
+        /// <summary>A pop spark's own opacity, as WPF draws it (FlashLayer.cs:838, the spark's alpha alone). Staged, the
+        /// sparks sit outside the faded tree, so that is the spark's alpha. A classic window fades as a whole at
+        /// <paramref name="windowAlpha"/>, so the spark is drawn at its alpha over the window's: exact while the window
+        /// is at least as opaque as the spark (always at the default 100 % flash opacity), capped at the window's own
+        /// alpha below that.</summary>
+        internal static double SparkOpacity(double sparkAlpha, bool staged, double windowAlpha)
+        {
+            var a = Math.Clamp(sparkAlpha, 0, 1);
+            if (staged) return a;
+            return windowAlpha <= 0 ? 0 : Math.Min(1, a / windowAlpha);
         }
 
         /// <summary>WPF SpawnFlashWindow glow (FlashService.cs:1881-1967; values from FlashFxRules): a

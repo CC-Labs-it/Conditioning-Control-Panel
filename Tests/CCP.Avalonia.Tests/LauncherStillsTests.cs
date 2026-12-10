@@ -52,6 +52,7 @@ public sealed class LauncherStillsTests
             {
                 shell.Show();
                 Dispatcher.UIThread.RunJobs();
+                var notes = new List<string>();
                 foreach (var (w, h) in new[] { (1280, 800), (1000, 680) })
                 {
                     Assert.True(LauncherWindow.BackToLauncher(shell));
@@ -61,10 +62,19 @@ public sealed class LauncherStillsTests
                     l.Width = w; l.Height = h;
                     l.SeatDoorPage(null);
                     Shoot(l, dir, $"doors-{w}x{h}.png");
-                    l.SeatDoorPage(LauncherDoor.Games);
-                    Shoot(l, dir, $"games-{w}x{h}.png");
                     l.SeatDoorPage(LauncherDoor.Tools);
                     Shoot(l, dir, $"tools-{w}x{h}.png");
+                    // The Games page overflows: the first time, the window grows once to seat every row (WPF
+                    // GrowToFitTiles, capped at the screen's work area). Shot as grown, then set back to the size
+                    // under test, where it no longer grows (once per window) and the page scrolls.
+                    l.SeatDoorPage(LauncherDoor.Games);
+                    for (int i = 0; i < 3; i++) { Dispatcher.UIThread.RunJobs(); l.UpdateLayout(); }
+                    var wa = l.Screens.ScreenFromWindow(l)?.WorkingArea;
+                    notes.Add($"{w}x{h}: games page opened, window now {l.Bounds.Width:0}x{l.Bounds.Height:0}, screen work area {wa}");
+                    if (Math.Abs(l.Bounds.Height - h) > 0.5)
+                        Shoot(l, dir, $"games-grown-from-{w}x{h}-to-{l.Bounds.Width:0}x{l.Bounds.Height:0}.png");
+                    l.Width = w; l.Height = h;
+                    Shoot(l, dir, $"games-{w}x{h}.png");
                     l.SeatDoorPage(null);
                     // The lobby drop on a fresh launcher, its poll faked before it shows (as LauncherWindowTests do).
                     l.Hide();
@@ -86,6 +96,7 @@ public sealed class LauncherStillsTests
                     l.Hide();
                     Dispatcher.UIThread.RunJobs();
                 }
+                File.WriteAllLines(Path.Combine(dir, "launcher-sizes.txt"), notes);
             }
             finally
             {

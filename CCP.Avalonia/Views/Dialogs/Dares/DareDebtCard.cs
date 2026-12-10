@@ -124,8 +124,8 @@ public sealed class DareDebtCard : Window
     {
         Frame(Loc.Get("dares_debt_title"), null);
         OweLine();
-        if (_bet.Debt?.RetryUsed == true) _inner.Children.Add(DareLook.Words(Loc.Get("dares_debt_retry"), 17, DareLook.WarnOnCardBrush, "dares-debt-retry"));
-        var soft = DareLook.Words(Loc.Get("dares_debt_soft"), 17, DareLook.CardInkBrush, "dares-debt-soft");
+        if (_bet.Debt?.RetryUsed == true) _inner.Children.Add(Line(Loc.Get("dares_debt_retry"), DareLook.WarnOnCardBrush, "dares-debt-retry"));
+        var soft = Line(Loc.Get("dares_debt_soft"), DareLook.CardInkBrush, "dares-debt-soft");
         soft.Opacity = 0.7;
         _inner.Children.Add(soft);
         var row = new WrapPanel { Margin = new(0, 14, 0, 0), Tag = "dares-debt-buttons" };
@@ -168,7 +168,7 @@ public sealed class DareDebtCard : Window
         else
         {
             Frame(Loc.Get("dares_ld_startup_title"), null);
-            var body = DareLook.Words(Loc.Get("dares_ld_startup_body"), 20, DareLook.CardInkBrush, "dares-consent-startup");
+            var body = DareLook.Words(Loc.Get("dares_ld_startup_body"), 20, DareLook.CardInkBrush, "dares-consent-startup", wrap: true);
             body.Margin = default;   // WPF :178
             _inner.Children.Add(body);
         }
@@ -179,12 +179,20 @@ public sealed class DareDebtCard : Window
         DareLook.CardIn(_slip);
     }
 
+    /// <summary>WPF Line (:134-140): a wrapped 17 print line, 8 above.</summary>
+    private static TextBlock Line(string text, global::Avalonia.Media.IBrush fg, string tag)
+    {
+        var t = DareLook.Words(text, 17, fg, tag, wrap: true);
+        t.Margin = new global::Avalonia.Thickness(0, 8, 0, 0);
+        return t;
+    }
+
     /// <summary>WPF :190-203: one consent line, a 7 px ink disc and the words in print at line height 30.</summary>
     private static Control Bullet(string text)
     {
         var g = new Grid { ColumnDefinitions = new("Auto,*"), Margin = new(0, 3, 0, 3) };
         g.Children.Add(new Ellipse { Width = 7, Height = 7, Fill = DareLook.InkBrush, VerticalAlignment = VerticalAlignment.Top, Margin = new(2, 11, 12, 0) });
-        var t = DareLook.Words(text, 21, DareLook.CardInkBrush);
+        var t = DareLook.Words(text, 21, DareLook.CardInkBrush, wrap: true);
         t.Margin = default;
         t.LineHeight = 30;
         Grid.SetColumn(t, 1);
@@ -206,7 +214,7 @@ public sealed class DareDebtCard : Window
         {
             FriendsSfx.Denied();
             BuildCard();
-            _inner.Children.Add(DareLook.Words(Loc.Get(DareCardRules.ActKey(r)), 17, DareLook.WarnOnCardBrush, "dares-debt-result"));
+            _inner.Children.Add(Line(Loc.Get(DareCardRules.ActKey(r)), DareLook.WarnOnCardBrush, "dares-debt-result"));
             return r;
         }
         // The Lockdown takes the screen now; the card steps out of its way at once.
@@ -217,7 +225,11 @@ public sealed class DareDebtCard : Window
         Frame(Loc.Get("dares_debt_title"), null);
         OweLine();
         _slip.Children.Add(DareLook.Stamp(Loc.Get(op == DareOp.Renounce ? "dares_stamp_renounced" : "dares_stamp_paid"), grey: op == DareOp.Renounce));
-        _inner.Children.Add(DareLook.Words(text, 20, DareLook.GoodOnCardBrush, "dares-debt-result"));
+        {
+            var done = Line(text, DareLook.GoodOnCardBrush, "dares-debt-result");
+            done.FontSize = 20;   // WPF :236
+            _inner.Children.Add(done);
+        }
         var close = DareLook.Act(Loc.Get("dares_close"), null, false, () => DareLook.FadeOutThen(this, Close), "dares-done", onCard: true);
         close.Margin = new(0, 14, 0, 0);   // WPF :239
         _inner.Children.Add(close);

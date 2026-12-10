@@ -157,6 +157,32 @@ public sealed class HomeMarqueeTests
         return Task.CompletedTask;
     });
 
+    /// <summary>WPF never restarts the strip on a language change (only MarqueeCanvas.SizeChanged, Marquee.cs:693, and
+    /// RefreshAmbientMotion, UiUpdates.cs:2399): the scroll keeps its place through a switch.</summary>
+    [Fact]
+    public Task ALanguageSwitchLeavesTheStripWhereItWas() => WithShell((w, dash) =>
+    {
+        var time = new SteppedTime();
+        BeatLoop.Time = time;
+        var s = CoreSettings.Current;
+        (s.MotionLevel, s.PerformanceMode, s.MarqueeMessage) = (MotionLevel.Full, false, "Good night");
+        var language = LocalizationManager.Instance.CurrentLanguage;
+        dash.StartMarqueeAnimation();
+        var strip = dash.Marquee;
+        time.Advance(TimeSpan.FromSeconds(0.5));
+        BeatLoop.StepAll();
+        Assert.Equal(-40, strip.Transform.X, 3);
+        try
+        {
+            LocalizationManager.Instance.SetLanguage(language == "de" ? "fr" : "de");
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(strip.IsScrolling);
+            Assert.Equal(-40, strip.Transform.X, 3);
+        }
+        finally { LocalizationManager.Instance.SetLanguage(language); Dispatcher.UIThread.RunJobs(); }
+        return Task.CompletedTask;
+    });
+
     /// <summary>WPF StartMarqueeAnimation (:1139): 80 px/s on the beat, looping one segment; the ambient gate parks it.</summary>
     [Fact]
     public Task MarqueeScrollsOnTheBeatAndParksUnderTheGate() => WithShell((w, dash) =>

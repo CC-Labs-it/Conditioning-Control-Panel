@@ -77,6 +77,38 @@ public sealed class InputChromeThemeTests
         return Task.CompletedTask;
     });
 
+    private sealed class PresenterErrors : global::Avalonia.Logging.ILogSink
+    {
+        public readonly System.Collections.Concurrent.ConcurrentBag<object?> Sources = new();
+        public bool IsEnabled(global::Avalonia.Logging.LogEventLevel level, string area) => area == global::Avalonia.Logging.LogArea.Binding;
+        public void Log(global::Avalonia.Logging.LogEventLevel level, string area, object? source, string messageTemplate) => Sources.Add(source);
+        public void Log(global::Avalonia.Logging.LogEventLevel level, string area, object? source, string messageTemplate, params object?[] propertyValues) => Sources.Add(source);
+    }
+
+    [Fact]
+    public Task CheckBoxContentThatIsNotAStringStillBindsItsGap() => Run(window =>
+    {
+        // WPF Inputs.xaml:262-267 drops the 8 px gap only for null or "" content. The phrase editor's On/Off switch
+        // (CompanionPhraseEditorDialog.axaml EnableChk) holds a Panel; StringConverters.IsNotNullOrEmpty answered
+        // UnsetValue for it, one binding error per row in the render, and the presenter kept a default it never set.
+        var old = global::Avalonia.Logging.Logger.Sink;
+        var sink = new PresenterErrors();
+        global::Avalonia.Logging.Logger.Sink = sink;
+        try
+        {
+            var panel = new CheckBox { HorizontalAlignment = HorizontalAlignment.Left, Content = new Panel { Width = 20, Height = 10 } };
+            window.Content = panel;
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var presenter = Part<ContentPresenter>(panel, "PART_ContentPresenter");
+            Assert.True(presenter.IsVisible);
+            Assert.Equal(18 + 8 + 20, panel.Bounds.Width);
+            Assert.DoesNotContain(sink.Sources, s => ReferenceEquals(s, presenter));
+        }
+        finally { global::Avalonia.Logging.Logger.Sink = old; }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task ListBoxRowsUseTheAccentSelectionUnlessTheListBringsItsOwn() => Run(window =>
     {

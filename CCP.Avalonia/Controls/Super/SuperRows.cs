@@ -176,30 +176,37 @@ public sealed class SuperOptionRows : StackPanel
     }
 
     /// <summary>A slider row; <paramref name="set"/> gets the raw value and clamps it in Core. <paramref name="owned"/>
-    /// marks the slider as a dose a running session owns (WPF <c>feat:SessionLock.Owned="True"</c> on the same row).</summary>
+    /// marks the slider as a dose a running session owns (WPF <c>feat:SessionLock.Owned="True"</c> on the same row).
+    /// <paramref name="smooth"/>: a WPF slider with no <c>IsSnapToTickEnabled</c> (Deck reach, Steam, Whirlpool size, Lights
+    /// Down, Undertow): the thumb drags smoothly and only the stored and shown value snaps; the thumb is set back to the
+    /// stored value on the next load, never under the player's own drag. The arrow keys keep <paramref name="step"/>.</summary>
     public Grid Slider(string key, double min, double max, double step, Func<AppSettings, double> get,
-        Action<AppSettings, double> set, Func<AppSettings, string> text, bool tip = true, Panel? into = null, double large = 0, bool owned = false)
+        Action<AppSettings, double> set, Func<AppSettings, string> text, bool tip = true, Panel? into = null, double large = 0, bool owned = false,
+        bool smooth = false)
     {
         var slider = new global::Avalonia.Controls.Slider
         {
             Minimum = min, Maximum = max, SmallChange = step, LargeChange = large > 0 ? large : step,
-            TickFrequency = step, IsSnapToTickEnabled = true, Margin = new Thickness(SliderSide, 0), VerticalAlignment = VerticalAlignment.Center,
+            TickFrequency = step, IsSnapToTickEnabled = !smooth, Margin = new Thickness(SliderSide, 0), VerticalAlignment = VerticalAlignment.Center,
         };
         var value = new RowValue();
         var look = SuperRowLooks.For(key);
         var row = Row(key, tip, slider, value, into, out var label);
         if (owned) SessionLock.SetOwned(slider, true);
+        var dragging = false;
         slider.ValueChanged += (_, e) =>
         {
             if (_loading) return;
             set(CoreSettings.Current, e.NewValue);
             CoreSettings.Save();
-            Refresh();
+            dragging = smooth;
+            try { Refresh(); }
+            finally { dragging = false; }
         };
         _refresh.Add(() =>
         {
             var s = CoreSettings.Current;
-            slider.Value = get(s);
+            if (!dragging) slider.Value = get(s);
             value.Text = text(s);
             value.Unit = look?.UnitKey is { } unit ? Loc.Get(unit) : string.Empty;
             label.Value = (look?.Value ?? SuperRowValue.None) switch

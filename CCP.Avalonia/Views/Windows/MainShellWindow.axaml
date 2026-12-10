@@ -205,9 +205,10 @@
             <Setter Property="MaxLength" Value="60"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="PlaceholderForeground" Value="#5A5A75"/>
+            <!-- Full strength in that brush in every state is Controls.PlaceholderLook (a style cannot
+                 outrank the 0.5 Fluent's template sets on the part). -->
             <Style Selector="^ /template/ TextBlock#PART_Placeholder">
                 <Setter Property="FontStyle" Value="Italic"/>
-                <Setter Property="Opacity" Value="1"/>
             </Style>
             <Style Selector="^:not(:focus) /template/ Border#PART_BorderElement">
                 <Setter Property="BorderBrush" Value="#3A3A55"/>
@@ -517,7 +518,7 @@
                     </Panel>
                     <!-- THE SEARCH PILL: the same Toggle Ctrl+K uses; the keycap lives in the tooltip. -->
                     <Button x:Name="BtnNavSearch" Height="26" Margin="6,0,7,4"
-                            Cursor="Hand" Click="BtnNavSearch_Click" ToolTip.Tip="{loc:Str tooltip_nav_search}">
+                            Cursor="Hand" Click="BtnNavSearch_Click" ToolTip.ShowDelay="500" ToolTip.Tip="{loc:Str tooltip_nav_search}">
                         <Button.Styles>
                             <Style Selector="Button:pointerover /template/ Border#SearchPillBg">
                                 <Setter Property="Background" Value="#22FF69B4"/>
@@ -2567,10 +2568,10 @@
                         <TextBox Grid.Column="0" x:Name="TxtEmoteCustomBig"
                                  Watermark="{loc:Str watermark_emote_custom}"
                                  Theme="{StaticResource EmoteCustomTextBoxStyle}"
-                                 FontSize="16" Padding="12,10"
+                                 FontSize="16" Padding="12,10" fx:PlaceholderLook.Left="12"
                                  Margin="0,0,8,0"
                                  KeyDown="TxtEmoteCustomBig_KeyDown"/>
-                        <Button Grid.Column="1" x:Name="BtnEmoteCustomSendBig"
+                        <Button Theme="{StaticResource Aero2Button}" Grid.Column="1" x:Name="BtnEmoteCustomSendBig"
                                 Content="{loc:Str btn_emote_send}"
                                 Click="BtnEmoteCustomSendBig_Click"
                                 Background="{DynamicResource PinkBrush}" Foreground="White"
@@ -2641,7 +2642,7 @@
                                         HorizontalAlignment="Stretch" Padding="18,9" Margin="0,8,0,0"/>
                                 <TextBlock Text="{loc:Str label_how_to_use_the_app}" Foreground="{DynamicResource PinkBrush}" FontSize="18" FontWeight="Bold"
                                            HorizontalAlignment="Center"/>
-                                <Button Content="✕" Click="MainTutorial_Close" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                <Button Theme="{StaticResource Aero2Button}" Content="✕" Click="MainTutorial_Close" HorizontalAlignment="Right" VerticalAlignment="Top"
                                         Background="Transparent" Foreground="#888" FontSize="14" BorderThickness="0" Cursor="Hand"
                                         Margin="0,-5,-5,0"/>
                             </Grid>
@@ -2677,33 +2678,6 @@
                                                        Foreground="{DynamicResource TextMutedBrush}" FontSize="11" TextWrapping="Wrap"/>
                                         </StackPanel>
                                         <Button x:Name="BtnHelpWhatMovedRow" Grid.Column="2" Content="{loc:Str whatmoved_show}" Click="BtnWhatMovedReplay_Click"
-                                                Theme="{StaticResource SmallPinkButton}" VerticalAlignment="Center"/>
-                                    </Grid>
-                                </Border>
-
-                                <!-- WPF MainWindow.xaml:2946. Rain V2 stays out of 7.2.0. -->
-                                <!-- Prize Counter (WPF MainWindow.xaml:2900-2912) -->
-                                <Border Background="{DynamicResource SurfaceBgBrush}" CornerRadius="8" Padding="12" Margin="0,0,0,8">
-                                    <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <fx:IconGlyph x:Name="PrizeCounterHelpIcon" Kind="Sparkle" Variant="Filled" Size="22" Margin="0,0,12,0" VerticalAlignment="Center"/>
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                            <TextBlock Text="{loc:Str help_counter_title}" Foreground="{DynamicResource PinkBrush}" FontSize="13" FontWeight="SemiBold"/>
-                                            <TextBlock Text="{loc:Str help_counter_sub}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" TextWrapping="Wrap"/>
-                                        </StackPanel>
-                                        <Button x:Name="BtnHelpPrizeCounter" Grid.Column="2" Content="{loc:Str help_read_btn}"
-                                                Theme="{StaticResource SmallPinkButton}" VerticalAlignment="Center"/>
-                                    </Grid>
-                                </Border>
-
-                                <Border x:Name="HelpRainRow" IsVisible="{x:Static companion:RainV2Gate.On}"
-                                        Background="{DynamicResource SurfaceBgBrush}" CornerRadius="8" Padding="12" Margin="0,0,0,8">
-                                    <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <fx:IconGlyph Kind="Wand" Size="22" Margin="0,0,12,0" VerticalAlignment="Center"/>
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                            <TextBlock Text="{loc:Str help_rain_title}" Foreground="{DynamicResource PinkBrush}" FontSize="13" FontWeight="SemiBold"/>
-                                            <TextBlock Text="{loc:Str help_rain_sub}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" TextWrapping="Wrap"/>
-                                        </StackPanel>
-                                        <Button x:Name="BtnHelpRain" Grid.Column="2" Content="{loc:Str help_read_btn}"
                                                 Theme="{StaticResource SmallPinkButton}" VerticalAlignment="Center"/>
                                     </Grid>
                                 </Border>
@@ -2866,6 +2840,34 @@
                                             <TextBlock Text="{loc:Str label_interacting_detaching_resizing_evolution_stag}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" TextWrapping="Wrap"/>
                                         </StackPanel>
                                         <Button x:Name="BtnTutorialAvatar" Grid.Column="2" Content="{loc:Str btn_start_guide}" Click="BtnTutorialAvatar_Click"
+                                                Theme="{StaticResource SmallPinkButton}" VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+
+                                <!-- WPF MainWindow.xaml:2979-3015: Prize Counter, then Rain (only while RainV2Gate.On),
+                                     after Avatar and before the Modding guide. -->
+                                <!-- Prize Counter -->
+                                <Border Background="{DynamicResource SurfaceBgBrush}" CornerRadius="8" Padding="12" Margin="0,0,0,8">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <fx:IconGlyph x:Name="PrizeCounterHelpIcon" Kind="Sparkle" Variant="Filled" Size="22" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock Text="{loc:Str help_counter_title}" Foreground="{DynamicResource PinkBrush}" FontSize="13" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{loc:Str help_counter_sub}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <Button x:Name="BtnHelpPrizeCounter" Grid.Column="2" Content="{loc:Str help_read_btn}"
+                                                Theme="{StaticResource SmallPinkButton}" VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+
+                                <Border x:Name="HelpRainRow" IsVisible="{x:Static companion:RainV2Gate.On}"
+                                        Background="{DynamicResource SurfaceBgBrush}" CornerRadius="8" Padding="12" Margin="0,0,0,8">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <fx:IconGlyph Kind="Wand" Size="22" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock Text="{loc:Str help_rain_title}" Foreground="{DynamicResource PinkBrush}" FontSize="13" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{loc:Str help_rain_sub}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <Button x:Name="BtnHelpRain" Grid.Column="2" Content="{loc:Str help_read_btn}"
                                                 Theme="{StaticResource SmallPinkButton}" VerticalAlignment="Center"/>
                                     </Grid>
                                 </Border>

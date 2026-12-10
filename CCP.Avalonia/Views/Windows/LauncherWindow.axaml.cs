@@ -474,7 +474,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>WPF WalletChip_Click (LauncherWindow.xaml.cs:250): the wallet opens the Prize Counter over the
-        /// launcher, the same door as the panel's SparkleWallet. The counter is its own window; the launcher stays.</summary>
+        /// launcher, the same door as the panel's SparkleWallet: LaunchPrizeCounter slides the sheet down inside this window
+        /// (CounterSheetRules.PickSurface, LauncherWindow.CounterSheet.cs), and a second press closes it.</summary>
         private void WalletChip_Click(object? sender, RoutedEventArgs e)
         {
             try { Games.GameWindow.LaunchPrizeCounter(from: "launcher"); }
@@ -571,8 +572,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void RefreshSpReadout(bool countUp = false)
         {
-            int sp = CoreSettings.Current.SkillPoints;
-            SpChip.IsVisible = sp >= 0 && CoreAccount.IsLoggedIn;
+            // WPF Choreo.cs:620-627: the header wallet rule (the DEBUG shop preview shows its own wallet, signed in or not).
+            var wallet = MainShellWindow.HeaderWalletValue(CoreSettings.Current.SkillPoints);
+            int sp = wallet.Value;
+#if DEBUG
+            if (wallet.PreviewMark) ToolTip.SetTip(SpChip, "Preview wallet");   // WPF :625, plain literal (DEBUG chrome)
+#endif
+            SpChip.IsVisible = wallet.Show;
             if (!SpChip.IsVisible) { _spTween.On = false; _spShown = double.NaN; return; }
             // WPF Choreo.cs:630-638: stars are landing or owed, so they count the chip up (LauncherWindow.SparkleFly.cs)
             // and the show's count-up stops where they start.

@@ -22,6 +22,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+        xmlns:ctl="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         x:Class="ConditioningControlPanel.Avalonia.Views.Windows.ModCreatorWindow"
         Title="{loc:Str dialog_mod_creator}"
         Height="750" Width="1100"
@@ -131,6 +132,19 @@
         </ControlTheme>
     </Window.Resources>
 
+    <Window.Styles>
+        <!-- WPF ModCreatorWindow.xaml.cs:484-512: a field's hint is its own text in #606080 at full strength
+             while the field is empty and unfocused, and clears the moment the field takes focus. The text
+             browser's search keeps its #9A9AB8 hint while focused (ModCreatorWindow.TextList.cs:145-148, 194),
+             so it opts out with the hintStays class. Full strength itself is Controls.PlaceholderLook. -->
+        <Style Selector="TextBox">
+            <Setter Property="PlaceholderForeground" Value="#606080"/>
+        </Style>
+        <Style Selector="TextBox:not(.hintStays)">
+            <Setter Property="ctl:PlaceholderLook.HideWhileFocused" Value="True"/>
+        </Style>
+    </Window.Styles>
+
     <Border Background="#1A1A2E" CornerRadius="12" BorderBrush="{DynamicResource PinkBrush}" BorderThickness="2">
         <Grid>
             <Grid.RowDefinitions>
@@ -145,19 +159,19 @@
                     <TextBlock Text="{loc:Str dialog_mod_creator}" Foreground="{DynamicResource PinkBrush}" FontSize="18" FontWeight="Bold"
                                VerticalAlignment="Center"/>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <Button x:Name="BtnHelp"
+                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnHelp"
                                 Background="Transparent" Foreground="{DynamicResource PinkBrush}" FontSize="16" FontWeight="Bold"
                                 BorderThickness="0" Cursor="Hand" Padding="8,2" Width="30" Height="30"
                                 ToolTip.Tip="{loc:Str tooltip_mod_creator_tutorial}"
                                 AutomationProperties.Name="{loc:Str tooltip_mod_creator_tutorial}">
                             <TextBlock Text="?"/>
                         </Button>
-                        <Button x:Name="BtnMinimize"
+                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnMinimize"
                                 Background="Transparent" Foreground="{DynamicResource TextMutedBrush}" FontSize="14"
                                 BorderThickness="0" Cursor="Hand" Padding="8,2" Width="30" Height="30">
                             <TextBlock Text="{loc:Str btn_text}"/>
                         </Button>
-                        <Button x:Name="BtnClose"
+                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnClose"
                                 Background="Transparent" Foreground="{DynamicResource TextMutedBrush}" FontSize="16" FontWeight="Bold"
                                 BorderThickness="0" Cursor="Hand" Padding="8,2" Width="30" Height="30">
                             <TextBlock Text="X"/>

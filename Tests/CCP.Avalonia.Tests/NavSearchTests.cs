@@ -155,6 +155,14 @@ public sealed class NavSearchTests
         finally { PanelDoorLink.OpenLauncherDoor = hook; }
     });
 
+    /// <summary>WPF MainWindow.xaml:463: the search pill's tooltip waits 500 ms (ToolTipService.InitialShowDelay).</summary>
+    [Fact]
+    public Task SearchPillTooltipWaitsHalfASecond() => Shell(shell =>
+    {
+        var pill = shell.Named<Button>("BtnNavSearch")!;
+        Assert.Equal(500, ToolTip.GetShowDelay(pill));
+    });
+
     [Fact]
     public Task PanicClosesThePaletteWithoutConsumingAnEscapePress() => Shell(shell =>
     {
@@ -176,6 +184,10 @@ public sealed class NavSearchTests
     public Task GameRowUsesTheLaunchersLeashGate() => Run(() => LeashGateCardTests.Run(punished: true, (shell, _, _) =>
     {
         Assert.False(shell.LeashGate!.IsUp);
+        // The palette only opens over the panel (WPF MainWindow.xaml.cs:277 binds it there), and WPF's palette row
+        // raises the gate on that panel (SettingsPaletteWindow.xaml.cs:455), not through the launcher.
+        shell.ShowFromTray();
+        Dispatcher.UIThread.RunJobs();
         SettingsPaletteWindow.Navigate(shell, SettingsPaletteIndex.All.Single(e => e.GameId == "intake"));
         Dispatcher.UIThread.RunJobs();
         Assert.True(shell.IsVisible);

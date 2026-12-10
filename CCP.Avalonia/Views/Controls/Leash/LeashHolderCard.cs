@@ -470,7 +470,9 @@ public sealed class LeashHolderCard : Border
         }
         foreach (var (id, title) in FriendsInviteCodes.CatalogueWatches().Take(5))
             panel.Children.Add(LeashCardUi.Action(title, "leash-video:" + id, () => send(new("catalogue", id, title))));
-        var box = new TextBox { Tag = "leash-ht-box", PlaceholderText = Loc.Get("leash_video_ht_hint") };
+        // WPF Controls/Leash/LeashHolderCard.cs:692: the hint is the box's tooltip; the box draws no placeholder.
+        var box = new TextBox { Tag = "leash-ht-box" };
+        ToolTip.SetTip(box, Loc.Get("leash_video_ht_hint"));
         var go = LeashCardUi.Action(Loc.Get("leash_send"), "leash-video-send", () => send(new("ht", FriendsDrawerRules.NormaliseHtId(box.Text), null)));
         go.IsEnabled = false;
         // Text property, not TextChanged (raised a frame later): same as FriendsDrawer.Pickers.

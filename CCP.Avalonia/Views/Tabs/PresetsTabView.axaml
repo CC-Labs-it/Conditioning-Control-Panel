@@ -751,7 +751,8 @@
                                      Width="150" Height="26" MinHeight="0" FontSize="11" Padding="7,0"
                                      VerticalContentAlignment="Center"
                                      VerticalAlignment="Center" Theme="{StaticResource FocusGlowTextBox}"
-                                     PlaceholderText="{loc:Str rack_search_watermark}"/>
+                                     PlaceholderText="{loc:Str rack_search_watermark}"
+                                     PlaceholderForeground="{DynamicResource TextDimBrush}" fx:PlaceholderLook.Left="10"/>
                           </StackPanel>
                         </fx:SplitRowPanel>
 

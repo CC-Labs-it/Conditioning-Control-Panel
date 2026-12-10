@@ -612,7 +612,7 @@
                                FontWeight="Bold" Foreground="{StaticResource TextLightBrush}" HorizontalAlignment="Center"/>
                     <TextBlock Text="Support to unlock voice control." FontSize="14"
                                Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" Margin="0,4,0,12"/>
-                    <Button x:Name="BtnSL_GateUnlock" Padding="20,8" Background="{DynamicResource FxGlowBrush}"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnSL_GateUnlock" Padding="20,8" Background="{DynamicResource FxGlowBrush}"
                             Foreground="White" FontWeight="Bold" Cursor="Hand" BorderThickness="0">
                         <fx:IconLabel Kind="LockOpen" Text="Unlock with Patreon"/>
                     </Button>

@@ -99,7 +99,7 @@ public sealed class ExclusivesVaultTests
                 Assert.True(rows.Single(r => r.Feature.Key == "fyp").IsLocked);
                 Assert.False(rows.Single(r => r.Feature.Key == "backroom").IsLocked);
                 Assert.True(rows.Single(r => r.Feature.Key == "gradedintake").IsLocked);
-                Assert.True(rows.Single(r => r.Feature.Key == "haptics").HasArt);
+                Assert.NotNull(rows.Single(r => r.Feature.Key == "haptics").Art);
                 Assert.True(view.FindControl<Border>("SpotVeil")!.IsVisible);
 
                 // The Back Room is hosted on this head (WPF MainWindow.Exclusives.cs:236): no "not on this build" tip.

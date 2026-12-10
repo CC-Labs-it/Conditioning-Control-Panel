@@ -73,7 +73,7 @@ public sealed class SkillPurchase
             if (!response.IsSuccessStatusCode)
             {
                 if (response.StatusCode == HttpStatusCode.Unauthorized) return (false, Loc.GetF("skill_err_purchase_session_expired", Loc.Get("nav_door_settings")));
-                var error = Loc.Get("dialog_purchase_failed") + $" ({(int)response.StatusCode})";
+                var error = Loc.GetF("msg_export_server_error_0", response.StatusCode);   // WPF ProfileSyncService.cs:3990,3996: "Server error: {StatusCode}", the enum name
                 try { error = JsonConvert.DeserializeObject<PurchaseSkillResponse>(json)?.Error ?? error; }
                 catch (JsonException) { }
                 return (false, error);
@@ -85,10 +85,10 @@ public sealed class SkillPurchase
                 {
                     if (SyncBeforeRetry is { } sync && await sync())
                         return settings.UnifiedId == id ? await RequestAsync(settings, skill, afterSync: true) : (false, Loc.Get("skill_err_login_required"));
-                    return (false, result.Error ?? Loc.Get("dialog_purchase_failed"));
+                    return (false, result.Error ?? Loc.Get("skill_err_purchase_failed"));
                 }
                 if (SparklePoints.AdoptAfterRefusal(settings.SkillPoints, result.SkillPoints, skill.Cost) is { } adopted) { global::ConditioningControlPanel.Services.Prizes.SparklesLedger.Write(settings, adopted, global::ConditioningControlPanel.Services.Prizes.SparkleSource.SkillTree); Save(); }
-                return (false, result.Error ?? Loc.Get("dialog_purchase_failed"));
+                return (false, result.Error ?? Loc.Get("skill_err_purchase_failed"));
             }
             if (result.SkillPoints.HasValue) global::ConditioningControlPanel.Services.Prizes.SparklesLedger.Write(settings, result.SkillPoints.Value, global::ConditioningControlPanel.Services.Prizes.SparkleSource.SkillTree);
             if (result.UnlockedSkills != null) settings.UnlockedSkills = (settings.UnlockedSkills ?? new List<string>()).Union(result.UnlockedSkills).ToList();
@@ -99,7 +99,7 @@ public sealed class SkillPurchase
             Save();
             return (true, null);
         }
-        catch (Exception ex) { Log.Error(ex, "Skill purchase request failed"); return (false, Loc.Get("wizard_connect_failed")); }
+        catch (Exception ex) { Log.Error(ex, "Skill purchase request failed"); return (false, Loc.Get("skill_err_connection_failed")); }   // WPF ProfileSyncService.cs:4071
     }
     private sealed class PurchaseSkillResponse
     {

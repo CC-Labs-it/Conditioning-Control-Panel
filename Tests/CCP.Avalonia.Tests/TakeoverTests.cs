@@ -333,6 +333,48 @@ public sealed class TakeoverTests
         }
     });
 
+    /// <summary>WPF AutonomyService.cs:860-872: CanTakeAction waits on InteractionQueue.IsBusy (a claim or a queued
+    /// item the direct reads miss) and on browser playback; :1216: a Takeover video is skipped at perform time while
+    /// browser media plays.</summary>
+    [Fact]
+    public Task BusyCountsTheSharedQueueAndAVideoDefersToBrowserPlaybackAtPerformTime() => WithArmedShell((shell, _) =>
+    {
+        var s = CoreSettings.Current;
+        var protect = s.ProtectBrowserVideoPlayback;
+        var shared = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
+        var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared = new();
+        var videos = 0;
+        shell.TriggerTakeoverVideo = () => videos++;
+        try
+        {
+            Assert.False(shell.Autonomy.IsBusy());
+            // A web-video claim holds the shared slot with no browser session and nothing on screen yet.
+            LockCardWindow.BeginWebVideoTakeover();
+            Assert.False(media.HoldsScreen);
+            Assert.True(LockCardWindow.InteractionBusy);
+            Assert.True(shell.Autonomy.IsBusy());
+            LockCardWindow.EndWebVideo();
+            Assert.False(shell.Autonomy.IsBusy());
+
+            shell.PerformAutonomy(AutonomyActionType.Video);
+            Assert.Equal(1, videos);
+
+            s.ProtectBrowserVideoPlayback = true;
+            media.OnMediaPlaying(120);
+            Assert.True(media.ShouldDeferInterruptions);
+            Assert.True(shell.Autonomy.IsBusy());
+            shell.PerformAutonomy(AutonomyActionType.Video, announced: true);
+            Assert.Equal(1, videos);   // skipped, as WPF TriggerVideoSafely
+        }
+        finally
+        {
+            media.OnMediaStopped("test");
+            ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared = shared;
+            LockCardWindow.EndWebVideo();
+            s.ProtectBrowserVideoPlayback = protect;
+        }
+    });
+
     [Fact]
     public Task CountdownBindsOnOpenDrainsAndRetiresOnPanicAndClose() => WithArmedShell((shell, _) =>
     {

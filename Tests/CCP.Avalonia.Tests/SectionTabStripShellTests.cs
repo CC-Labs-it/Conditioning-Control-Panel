@@ -133,6 +133,10 @@ public sealed class SectionTabStripShellTests
                 strip.Show(NavSections.Play, "play");
                 w.UpdateLayout();
                 var height = ((Control)strip.TrayHost.Parent!).Bounds.Height;
+                // WPF SectionTabStrip.xaml:59-63 and PageDepthTests.TheBarStillFits1469: a 38 px pill row
+                // in 2 x 4 padding and a 2 x 1.5 rim is a 49 px track.
+                Assert.Equal(49, strip.Track.Bounds.Height, 3);
+                Assert.All(strip.PillKeys, k => Assert.Equal(38, strip.PillFor(k)!.Bounds.Height, 3));
                 var separator = strip.CrumbSeparator;
                 var page = strip.CrumbPage;
                 Assert.Equal(separator.FindResource("TextMutedBrush"), separator.Foreground);

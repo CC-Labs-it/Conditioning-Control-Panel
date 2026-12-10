@@ -55,6 +55,9 @@ internal static class LightsDownOverlay
     private static DispatcherTimer? _timer;
     private static double _last, _due, _gazeX, _gazeY, _gazeAt = double.NegativeInfinity;
     private static bool _gazeHooked, _accessHooked;
+    /// <summary>A floating dim opened at the video's start before any video window was up: its order under the video is
+    /// read and asked for in the frame the first float is revealed, not at the next restack beat.</summary>
+    private static bool _stackOnFirstFloat;
     private static uint _halo = LightsDownRun.FallbackHalo;
 
     /// <summary>Test seams: the switch (Core SuperAccess), the cursor (desktop px), opening a floating dim,
@@ -65,9 +68,33 @@ internal static class LightsDownOverlay
     internal static Func<Window, IReadOnlyList<TopLevel>, LightsDownStack> Stack = X11Overlay.StackUnder;
     internal static Func<MandatoryVideoOverlay, Window, IReadOnlyList<(PixelRect Bounds, double Scale)>> FloatScreens =
         (v, reference) => v.LightsDownScreens(reference);
-    /// <summary>Whether a floating dim can open at the video's start, as WPF's does: on Windows (a window under the video
-    /// in the topmost band needs no mapped video). X11 waits for the first revealed float.</summary>
-    internal static Func<Window, bool> OpensAtStart = w => X11Overlay.BackendOf(w.TryGetPlatformHandle()) == OverlayBackend.Win32;
+    /// <summary>Whether a floating dim can open at the video's start, as WPF's does: on any desktop backend (Windows, X11).
+    /// Before the video window is up the dim is not stacked against it (<see cref="TryOpen"/>); the order is read and
+    /// asked for in the frame the first float is revealed. Headless and Wayland-only have no backend and never open.</summary>
+    internal static Func<Window, bool> OpensAtStart = w => OpensAtStartOn(BackendFor(w));
+
+    internal static bool OpensAtStartOn(OverlayBackend backend) => backend is OverlayBackend.Win32 or OverlayBackend.X11;
+
+    /// <summary>The app's platform when the video window has no native handle yet: the main window's.</summary>
+    internal static Func<OverlayBackend> AppBackend = () =>
+        (Application.Current?.ApplicationLifetime as global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow is { } main
+            ? X11Overlay.BackendOf(main.TryGetPlatformHandle()) : OverlayBackend.None;
+
+    /// <summary>The platform a dim against <paramref name="video"/> opens on: the video window's own, or the app's while
+    /// that window has no native handle yet (both live in one process on one platform).</summary>
+    internal static OverlayBackend BackendFor(Window video)
+    {
+        var b = X11Overlay.BackendOf(video.TryGetPlatformHandle());
+        return b != OverlayBackend.None ? b : AppBackend();
+    }
+
+    /// <summary>Whether the dim can be stacked under <paramref name="video"/> now. Not before the video window is up:
+    /// X11 restacks only mapped windows, and Windows needs the video's handle. A dim opened earlier is shown first, so the
+    /// video's own later show lands it above (topmost band, newest on top), and the first frame with a revealed float
+    /// reads the order and asks for it (<see cref="KeepUnder"/>), refusing if the window manager will not keep it.</summary>
+    internal static bool StacksNow(Window video, OverlayBackend backend) => backend == OverlayBackend.Win32
+        ? video.TryGetPlatformHandle() is { Handle: var vid } && vid != IntPtr.Zero
+        : video.IsVisible;
 
     internal static bool Running => _run != null;
     internal static LightsDownRun? RunForTest => _run;
@@ -79,7 +106,7 @@ internal static class LightsDownOverlay
         Func<Window, bool>? eligible = null, Func<Window, bool>? clickThrough = null,
         Func<Window, bool>? transparent = null, Func<Window, Window, bool>? below = null, Control? content = null)
     {
-        var backend = X11Overlay.BackendOf(video.TryGetPlatformHandle());
+        var backend = BackendFor(video);
         eligible ??= _ => EligibleBackend(backend, () => X11Overlay.IsAvailable && X11Overlay.IsCompositing);
         // Windows: WS_EX_TRANSPARENT|WS_EX_NOACTIVATE|WS_EX_LAYERED through the style callback, set before the
         // window shows (WPF LightsDownOverlay.cs:107-111); a layered transparent window passes clicks to every
@@ -88,10 +115,11 @@ internal static class LightsDownOverlay
         transparent ??= w => w.ActualTransparencyLevel != WindowTransparencyLevel.None;
         // Windows: the dim goes directly under the video in the topmost band, as WPF KeepBelow does
         // (LightsDownOverlay.cs:180-199); X11 asks the WM to lift the video over the dim.
-        below ??= (w, v) => backend == OverlayBackend.Win32
+        // Opened at the video's start before the video window is up, the order waits for the first revealed float (StacksNow).
+        below ??= (w, v) => !StacksNow(v, backend) || (backend == OverlayBackend.Win32
             ? w.TryGetPlatformHandle() is { Handle: var dim } && dim != IntPtr.Zero
                 && v.TryGetPlatformHandle() is { Handle: var vid } && vid != IntPtr.Zero && Win32Overlay.StackBelow(dim, vid)
-            : X11Overlay.RestackAbove(v, w);
+            : X11Overlay.RestackAbove(v, w));
         // A WM that ignores restacking (WSLg) leaves the last-mapped dim window over the video. Windows keeps
         // the order itself (SetWindowPos is synchronous), so that X11 probe does not apply there.
         if (!eligible(video) || (backend != OverlayBackend.Win32 && X11Overlay.WmCannotKeepAbove)) return false;
@@ -155,11 +183,14 @@ internal static class LightsDownOverlay
         Refused = null;
         if (!floating && !OpenLayers(video)) { Stop(); return; }
         // WPF TryStart (LightsDownService.cs:78-82) opens a floating dim on every video screen at VideoStarted, before any
-        // floating window is revealed, so the edges start dimming at once and the holes open as the windows appear. On
-        // Windows that is had here, against the (not yet revealed) video window; X11 waits for the first revealed float in
-        // Frame, because its compositing check and the restack need a mapped video window.
-        if (floating && video.LightsDownReference is { } reference && OpensAtStart(reference)
-            && !OpenFloating(video, reference)) { Refuse("the dim window could not open safely"); return; }
+        // floating window is revealed, so the edges start dimming at once and the holes open as the windows appear. Here
+        // too, on Windows and X11, against the (not yet revealed) video window; the order under the video is read and
+        // asked for in the frame the first float shows (TryOpen cannot stack under a window that is not up).
+        if (floating && video.LightsDownReference is { } reference && OpensAtStart(reference))
+        {
+            if (!OpenFloating(video, reference)) { Refuse("the dim window could not open safely"); return; }
+            _stackOnFirstFloat = true;
+        }
         Clock.Restart();
         _last = 0;
         _due = LightsDownRun.FrameSeconds(false);   // the first frame a step in, as WPF's
@@ -250,6 +281,7 @@ internal static class LightsDownOverlay
         }
         Dims.Clear();
         _run = null;
+        _stackOnFirstFloat = false;
         Clock.Reset();
     }
 
@@ -324,7 +356,10 @@ internal static class LightsDownOverlay
                 Videos.Add((RuntimeHelpers.GetHashCode(w), new LightsDownRect(px.X, px.Y, px.Width, px.Height)));
             if (run.AccentDue(now)) _halo = LightsDownRun.HaloFor(CoreMods.AccentColorHex);
             run.StepFloating(dt, Screens, Videos, follow, cursor, eyes, tune, gentle, motion, _halo);
-            if (Dims.Count > 0 && run.RestackDue(now) && !KeepUnder(v)) return;
+            // A dim opened at the start before any video was up takes its order in the frame the first float shows.
+            bool firstFloat = _stackOnFirstFloat && Floats.Count > 0;
+            if (firstFloat) _stackOnFirstFloat = false;
+            if (Dims.Count > 0 && (firstFloat || run.RestackDue(now)) && !KeepUnder(v)) return;
         }
         else
         {

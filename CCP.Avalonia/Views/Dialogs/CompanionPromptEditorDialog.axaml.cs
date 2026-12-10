@@ -260,7 +260,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         {
             // These two strings are hardcoded English in the WPF original, not loc keys; ported as
             // literals rather than inventing key names no catalogue carries.
-            var confirmed = await MessageDialog.AskYesNoAsync(this, "Reset All Prompts",
+            var confirmed = await MessageDialog.AskConsentAsync(this, "Reset All Prompts",
                 "Put every box back to your companion's own text?\n\nThis cannot be undone.", MessageIcon.Warning);
             if (!confirmed) return;
 

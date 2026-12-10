@@ -70,6 +70,17 @@ public sealed class WindowsWallpaperPlatform : IWallpaperPlatform
 
     public WindowsWallpaperPlatform(IWin32Desktop desk) => _desk = desk;
 
+    /// <summary>WPF WindowsDefaultWallpaper (WallpaperService.cs:654): %WINDIR%\Web\Wallpaper\Windows\img0.jpg.</summary>
+    internal Func<string?> WindowsDefault = () =>
+    {
+        try { return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Web", "Wallpaper", "Windows", "img0.jpg"); }
+        catch { return null; }
+    };
+
+    /// <summary>WPF Deactivate :268: Windows' own default picture is the first cover for an online picture that cannot
+    /// stay set when the user's own wallpaper cannot come back (licence 3.4).</summary>
+    public string? NeutralPicture() => WindowsDefault();
+
     private sealed record Snapshot(string Backend, string Path, string? Style);
 
     // ---------------------------------------------------------------- capture

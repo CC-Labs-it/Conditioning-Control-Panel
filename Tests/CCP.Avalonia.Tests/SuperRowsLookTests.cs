@@ -149,6 +149,50 @@ public sealed class SuperRowsLookTests
         Assert.Equal(EmblemSubject.Bubble, LabelOf(pool, "super_pool_drags_bubbles").Subject);
     });
 
+    /// <summary>WPF FlashFeatureControl.xaml:509 (no IsSnapToTickEnabled) + FlashFeatureControl.Deck.cs:92-100: the Deck
+    /// reach thumb drags smoothly while the stored and shown value snaps to 5; the thumb only goes back to the stored
+    /// value on the next load. The same holds for every WPF Super slider written without a snap (Steam, Whirlpool size,
+    /// smallest and every, Lights Down, Undertow). The arrow keys keep their 5 step here (keyboard reach).</summary>
+    [Fact]
+    public void SmoothSlidersDragFreelyAndStoreTheSnappedValue() => WithLitRows(service =>
+    {
+        var deck = SuperPageRows.Deck();
+        deck.Refresh();
+        Slider SliderOf(Control rows, string key) =>
+            rows.GetLogicalDescendants().OfType<Grid>().First(g => (string?)g.Tag == key).Children.OfType<Slider>().Single();
+        RowValue ValueOf(Control rows, string key) =>
+            rows.GetLogicalDescendants().OfType<Grid>().First(g => (string?)g.Tag == key).Children.OfType<RowValue>().Single();
+        var reach = SliderOf(deck, "super_deck_reach");
+        Assert.False(reach.IsSnapToTickEnabled);
+        Assert.True(SliderOf(deck, "super_deck_fewest").IsSnapToTickEnabled);   // WPF :485 snaps
+        reach.Value = 103.4;
+        Assert.Equal(103.4, reach.Value, 3);                     // the thumb stays under the pointer
+        Assert.Equal(105, service.Current.DeckBreakReach);       // stored snapped (DeckOptions.SnapReach)
+        Assert.Equal("105%", ValueOf(deck, "super_deck_reach").Text);
+        reach.RaiseEvent(new global::Avalonia.Input.KeyEventArgs
+        {
+            RoutedEvent = global::Avalonia.Input.InputElement.KeyDownEvent, Key = global::Avalonia.Input.Key.Right,
+        });
+        Assert.Equal(108.4, reach.Value, 3);                     // one arrow press = 5
+        Assert.Equal(110, service.Current.DeckBreakReach);
+        deck.Refresh();                                          // a reload sets the thumb to the stored value
+        Assert.Equal(110, reach.Value, 3);
+
+        foreach (var (make, keys) in new (Func<SuperOptionRows>, string[])[]
+        {
+            (SuperPageRows.Steam, new[] { "super_steam_reach", "super_steam_size", "super_steam_return", "super_steam_drift" }),
+            (SuperPageRows.Whirlpool, new[] { "super_pool_size", "super_pool_smallest", "super_pool_every" }),
+            (SuperPageRows.LightsDown, new[] { "super_lights_darkness", "super_lights_dim_speed", "super_lights_return_speed" }),
+            (SuperPageRows.Undertow, new[] { "super_undertow_size", "super_undertow_shrink", "super_undertow_widen" }),
+        })
+        {
+            var rows = make();
+            foreach (var key in keys) Assert.False(SliderOf(rows, key).IsSnapToTickEnabled, key);
+        }
+        var afterglow = SuperPageRows.Afterglow();
+        Assert.True(SliderOf(afterglow, "super_afterglow_words").IsSnapToTickEnabled);   // WPF snaps these
+    });
+
     [Fact]
     public void FrothRowsWearTheirWpfEmblems() => WithLitRows(_ =>
     {

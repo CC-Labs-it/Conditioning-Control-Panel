@@ -371,6 +371,52 @@ public sealed class CompanionEffectsTests
         });
     }
 
+    /// <summary>WPF LockCardService.cs:216-223: with no lock card phrase enabled every card is refused, the AI's
+    /// included (App.AiEffects.cs:54 goes through ShowLockCard); a queued AI card meets the same check when it comes up.</summary>
+    [Fact]
+    public void AiLockCardIsRefusedWhenNoPhraseIsEnabled()
+    {
+        var (provider, lab) = (CoreSettings.ServiceProvider, CoreAccount.HasLabAccessProvider);
+        AvaloniaTestDispatcher.Run(() =>
+        {
+            if (global::Avalonia.Application.Current is null)
+                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            var service = new SettingsService();
+            CoreSettings.ServiceProvider = () => service;
+            service.Current.CompanionPrompt.AllowAiToControlEffects = true;
+            CoreAccount.HasLabAccessProvider = () => true;
+            var saved = service.Current.LockCardPhrases;
+            try
+            {
+                CompanionEffects.Seed();
+                Assert.NotEmpty(LockCardScheduler.EnabledPhrases());
+                service.Current.LockCardPhrases = new() { ["one"] = false, ["two"] = false };
+                Assert.False(MantraLockScreenCommand.Surface!("the AI's own phrase", 1));
+                Assert.False(LockCardWindow.IsAnyOpen());
+
+                // Queued behind an open card while phrases were on; switched off before it came up: dropped.
+                service.Current.LockCardPhrases = new() { ["one"] = true, ["two"] = false };
+                Assert.True(MantraLockScreenCommand.Surface!("first", 1));
+                Assert.True(MantraLockScreenCommand.Surface!("queued", 1));
+                Assert.Equal(1, InteractionQueueCoordinator.Shared.QueuedCount);
+                service.Current.LockCardPhrases["one"] = false;
+                LockCardWindow.Primary!.Close();
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(LockCardWindow.IsAnyOpen());
+            }
+            finally
+            {
+                service.Current.LockCardPhrases = saved;
+                LockCardWindow.ForceCloseAll();
+                InteractionQueueCoordinator.Shared.ForceReset();
+                Dispatcher.UIThread.RunJobs();
+                (CoreSettings.ServiceProvider, CoreAccount.HasLabAccessProvider) = (provider, lab);
+            }
+        });
+    }
+
     [Fact]
     public void RefusedSpiralLeavesTheSavedSettingsAlone()
     {

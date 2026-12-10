@@ -80,7 +80,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// remembers it so the next launch is built in the mode the player left.</summary>
         internal void ApplyFullscreen(bool on)
         {
-            WindowState = on ? WindowState.FullScreen : WindowState.Normal;
+            SetPageFullscreen(on);
             var real = WindowState == WindowState.FullScreen;
             Post(new { type = "fullscreen", on = real });
             var settings = CoreSettings.Current;

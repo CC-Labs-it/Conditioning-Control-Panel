@@ -284,9 +284,14 @@ internal static class X11PanicKey
                 if (evType == XI_RawButtonPress) { RouteCountdownPress(evType, keycode); continue; }
 
                 Resolve();
+                var videoTook = false;
                 RouteRawKeys(evType == XI_RawKeyPress, keycode, escapeCode, ref escapeDown,
-                    () => QueueVideoEscape(eventTime), onPress, pauseCode, _boundCode, ref pauseDown, Win32Input.QueuePause);
+                    () => videoTook = QueueVideoEscape(eventTime), onPress, pauseCode, _boundCode, ref pauseDown, Win32Input.QueuePause);
                 if (evType == XI_RawKeyRelease) continue;
+                // WPF MainWindow.xaml.cs:928-964: the Settings capture takes the next key in any (X11) client,
+                // unless the unfocused video took this Esc (:891-907 returns first).
+                if (!videoTook && KeyCapture.AnyArmed)
+                    KeyCapture.Offer(CaptureNameOf(keycode, n => KeycodeOf(display, n)), KeyCapture.Route.Listener);
                 RouteAltTab(keycode, tabCode, () => IsAltKeyDown(display, leftAltCode, rightAltCode));
                 var keyword = KeywordPress;
                 RouteKeyword(keycode, keyword == null ? null : code => keyword(display, code));
@@ -304,6 +309,18 @@ internal static class X11PanicKey
                 Log.Warning(ex, "Panic key: listener event failed");
             }
         }
+    }
+
+    /// <summary>The stored key name (WPF <c>Key.ToString()</c>) for a raw keycode, for the Settings capture: the first
+    /// Windows key name whose keysym sits on that key in the active layout (the inverse of the panic key's own
+    /// lookup, so the captured name arms this same key). "Print" is passed over: X's Print keysym is the Print
+    /// Screen key, which Windows names Snapshot. Null for a key no Windows key name reaches on this layout.</summary>
+    internal static string? CaptureNameOf(int keycode, Func<string, int> keycodeOf)
+    {
+        if (keycode <= 0) return null;
+        foreach (var name in ConditioningControlPanel.Input.VirtualKeys.CanonicalNames)
+            if (name != "Print" && keycodeOf(name) == keycode) return name;
+        return null;
     }
 
     internal static void RouteRawKeys(bool press, int code, int escapeCode, ref bool escapeDown,

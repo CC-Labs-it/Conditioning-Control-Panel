@@ -334,7 +334,7 @@
                                    VerticalAlignment="Center"/>
                     </Grid>
 
-                    <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    <Button Theme="{StaticResource Aero2Button}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                             Background="Transparent" Foreground="{DynamicResource PinkBrush}"
                             BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1"
                             Padding="8,5" Cursor="Hand"
@@ -355,8 +355,9 @@
                     <ToggleButton Grid.Column="1" Theme="{StaticResource HapticRowHeaderButton}"
                                   IsChecked="{Binding IsExpanded, Mode=TwoWay}">
                         <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-                            <TextBlock Grid.Column="0" Text="{Binding Icon}" FontSize="13"
-                                       VerticalAlignment="Center" Margin="0,0,9,0"/>
+                            <!-- WPF :375 a 15 px Twemoji image of the row's emoji; IconMap's icon (decision 2026-10-10) -->
+                            <fx:IconGlyph Grid.Column="0" Emoji="{Binding Icon}" Size="15"
+                                          VerticalAlignment="Center" Margin="0,0,9,0"/>
                             <TextBlock Grid.Column="1" Text="{Binding Label}" Theme="{StaticResource HapticRowLabel}"
                                        Classes.rowoff="{Binding !RowEnabled}"/>
                             <Border Grid.Column="2" Theme="{StaticResource HapticValuePill}"
@@ -433,7 +434,8 @@
         <DataTemplate x:Key="HapticRoutingGroupTemplate" x:DataType="hx:HapticRoutingGroupVm">
             <StackPanel Margin="0,0,0,12">
                 <StackPanel Orientation="Horizontal" Margin="2,0,0,4">
-                    <TextBlock Text="{Binding Icon}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <!-- WPF :460 a 13 px Twemoji image of the group's emoji; IconMap's icon (decision 2026-10-10) -->
+                    <fx:IconGlyph Emoji="{Binding Icon}" Size="13" VerticalAlignment="Center" Margin="0,0,6,0"/>
                     <TextBlock Text="{Binding Title}" Foreground="{StaticResource TabHueBrush}"
                                FontSize="10" FontWeight="Bold" VerticalAlignment="Center"/>
                 </StackPanel>
@@ -477,10 +479,10 @@
         <StackPanel Margin="6,2,18,22" MaxWidth="1280" HorizontalAlignment="Stretch"
                     Grid.IsSharedSizeScope="True" rows:RowHue.Hue="#B47BFF">
 
-            <!-- Interactive controls + translucent premium gate. The hero lives INSIDE
-                 HapticsContentGrid: the master enable rides the hero pill, and the WPF Patreon
-                 gate dims + un-hit-tests this grid, so a hero parked outside it would hand free
-                 users a live master toggle sitting on top of the veil. -->
+            <!-- Interactive controls + the translucent gate. The hero lives INSIDE
+                 HapticsContentGrid: the gate (MainShellWindow.Patreon.cs, asking HapticsAccess, open to
+                 every account since 2026-11-11, so it never closes today) dims + un-hit-tests this grid,
+                 so a hero parked outside it would hand a closed account a live master toggle on top of the veil. -->
             <Grid>
                 <Grid x:Name="HapticsContentGrid">
                     <StackPanel>
@@ -575,8 +577,9 @@
                                     <StackPanel Margin="16,10,16,10">
 
                                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                            <TextBlock Text="&#x1F50C;" FontSize="15" VerticalAlignment="Center"
-                                                       Margin="0,0,8,0"/>
+                                            <!-- WPF :638 a 16 px Twemoji plug image; IconMap's plug (decision 2026-10-10) -->
+                                            <fx:IconGlyph Kind="PlugDisconnected" Size="16" VerticalAlignment="Center"
+                                                          Margin="0,0,8,0"/>
                                             <TextBlock Text="{loc:Str label_haptic_connection}" Theme="{StaticResource HapticCardTitle}"/>
                                         </StackPanel>
 
@@ -601,13 +604,13 @@
                                         <!-- connect + panic. The stop is never gated behind a
                                              confirmation and never subtle. -->
                                         <Grid ColumnDefinitions="Auto,*,Auto">
-                                            <Button x:Name="BtnHapticConnect" Grid.Column="0"
+                                            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnHapticConnect" Grid.Column="0"
                                                     Background="{DynamicResource PinkBrush}"
                                                     Foreground="White" BorderThickness="0" Padding="18,7"
                                                     Cursor="Hand" Click="BtnHapticConnect_Click">
                                                 <TextBlock Text="{loc:Str btn_connect}" FontSize="13" FontWeight="Bold"/>
                                             </Button>
-                                            <Button x:Name="BtnHapticPanic" Grid.Column="2"
+                                            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnHapticPanic" Grid.Column="2"
                                                     Background="#B3202A" Foreground="White" BorderBrush="#FF6B6B"
                                                     BorderThickness="1" Padding="16,7"
                                                     Cursor="Hand" Click="BtnHapticPanic_Click"
@@ -734,7 +737,7 @@
                                                         <rows:RowLabel Text="{loc:Str setting_auto_connect_on_startup}" Emblem="Power"
                                                                        IsOn="{Binding #ChkHapticAutoConnect.IsChecked}"/>
                                                     </CheckBox>
-                                                    <Button x:Name="BtnHapticTest" Grid.Column="1"
+                                                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnHapticTest" Grid.Column="1"
                                                             Background="{DynamicResource SurfaceBgBrush}"
                                                             Foreground="White" BorderBrush="{DynamicResource PinkBrush}"
                                                             BorderThickness="1" Padding="14,6"
@@ -761,8 +764,9 @@
                                     <StackPanel Margin="16,10,16,10">
 
                                         <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
-                                            <TextBlock Text="&#x1F39A;" FontSize="15" VerticalAlignment="Center"
-                                                       Margin="0,0,8,0"/>
+                                            <!-- WPF :847 a 16 px Twemoji slider image; IconMap's slider (decision 2026-10-10) -->
+                                            <fx:IconGlyph Kind="Options" Size="16" VerticalAlignment="Center"
+                                                          Margin="0,0,8,0"/>
                                             <TextBlock Text="{loc:Str haptics_feel}" Theme="{StaticResource HapticCardTitle}"/>
                                         </StackPanel>
                                         <TextBlock Text="{loc:Str haptics_feel_sub}" Foreground="{DynamicResource TextMutedBrush}"
@@ -843,8 +847,9 @@
                                 <StackPanel Margin="16,10,16,10">
                                     <Grid Margin="0,0,0,2">
                                         <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="&#x1F9F8;" FontSize="15" VerticalAlignment="Center"
-                                                       Margin="0,0,8,0"/>
+                                            <!-- WPF :938 a 16 px Twemoji teddy image; Fluent Teddy (IconMap, decision 2026-10-10) -->
+                                            <fx:IconGlyph Kind="Teddy" Size="16" VerticalAlignment="Center"
+                                                          Margin="0,0,8,0"/>
                                             <TextBlock Text="{loc:Str haptics_your_toys}" Theme="{StaticResource HapticCardTitle}"/>
                                         </StackPanel>
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -881,7 +886,7 @@
                                             <TextBlock Text="{loc:Str haptics_no_toys_sub}" Foreground="{DynamicResource TextMutedBrush}"
                                                        FontSize="12" HorizontalAlignment="Center" TextAlignment="Center"
                                                        TextWrapping="Wrap" MaxWidth="520" Margin="0,3,0,0"/>
-                                            <Button HorizontalAlignment="Center"
+                                            <Button Theme="{StaticResource Aero2Button}" HorizontalAlignment="Center"
                                                     Margin="0,10,0,0" Background="{DynamicResource PinkBrush}" Foreground="White"
                                                     BorderThickness="0" Padding="16,7"
                                                     Cursor="Hand" Click="BtnHapticsHelp_Click">
@@ -894,8 +899,8 @@
                         </Border>
 
                         <!-- ============ TIER 2 + TIER 3 - THE TWO DOORS ============
-                             HapticsFeatureBox keeps its name (the WPF Patreon gate disables it
-                             wholesale for free users); it is an invisible wrapper around the only
+                             HapticsFeatureBox keeps its name (the HapticsAccess gate disables it
+                             wholesale when closed, never since toys went free); it is an invisible wrapper around the only
                              two things left on the page. -->
                         <Border x:Name="HapticsFeatureBox"
                                 Background="Transparent" BorderThickness="0" Padding="0" Margin="0">
@@ -1324,7 +1329,7 @@
                                                             </Grid>
                                                         </Grid>
 
-                                                        <Button x:Name="BtnDspReset"
+                                                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnDspReset"
                                                                 HorizontalAlignment="Left"
                                                                 Margin="0,10,0,0" Background="Transparent"
                                                                 Foreground="{DynamicResource PinkBrush}" BorderBrush="{DynamicResource PinkBrush}"
@@ -1381,7 +1386,7 @@
                                                                 Theme="{StaticResource PinkSlider}" Minimum="5" Maximum="100" Value="60"
                                                                 Margin="0,3,0,0" ValueChanged="SliderPatternIntensity_Changed"/>
 
-                                                        <Button x:Name="BtnPatternPlay" Margin="0,12,0,0"
+                                                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnPatternPlay" Margin="0,12,0,0"
                                                                 Background="{DynamicResource PinkBrush}" Foreground="White"
                                                                 BorderThickness="0" Padding="14,7"
                                                                 Cursor="Hand" Click="BtnPatternPlay_Click">
@@ -1417,19 +1422,21 @@
                     </StackPanel>
                 </Grid>
 
-                <!-- Translucent gating overlay (only for free users). Last sibling of the root
-                     grid, so it covers the hero + the settings + the doors. Name and click handler
-                     are load-bearing: the WPF Patreon gate calls RefreshPremiumGate(HapticsGate). -->
+                <!-- Translucent gating overlay, shown only while HapticsAccess is closed: toys are free for
+                     every account since 2026-11-11 (HapticsAccess.IsOpen), so it stays hidden on both heads.
+                     Last sibling of the root grid, so it would cover the hero, the settings and the doors.
+                     MainShellWindow.Patreon.cs finds it by name (WPF MainWindow.Patreon.cs:279). -->
                 <Border x:Name="HapticsGate" IsVisible="False"
                         Background="#99000010" BorderBrush="{StaticResource VelvetCardBorderBrush}" BorderThickness="2"
                         CornerRadius="14" IsHitTestVisible="True">
                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <TextBlock Text="&#x1F512;" FontSize="46" HorizontalAlignment="Center"/>
+                        <!-- WPF :1575 a 52 px Twemoji padlock image; the gate padlock every page wears (decision 2026-10-10) -->
+                        <fx:IconGlyph Kind="LockClosed" Variant="Filled" Size="52" HorizontalAlignment="Center" Foreground="{DynamicResource IconTier1Brush}"/>
                         <TextBlock Text="{loc:Str gate_premium_locked}" FontSize="22"
                                    FontWeight="Bold" Foreground="{StaticResource TextLightBrush}" HorizontalAlignment="Center"/>
                         <TextBlock Text="{loc:Str gate_premium_subtitle}" FontSize="14"
                                    Foreground="{StaticResource TextSecondaryBrush}" HorizontalAlignment="Center" Margin="0,4,0,12"/>
-                        <Button Click="BtnGateUnlock_Click" Padding="20,8" Background="{DynamicResource FxGlowBrush}"
+                        <Button Theme="{StaticResource Aero2Button}" Click="BtnGateUnlock_Click" Padding="20,8" Background="{DynamicResource FxGlowBrush}"
                                 Foreground="White" Cursor="Hand" BorderThickness="0">
                             <TextBlock Text="{loc:Str gate_unlock_with_patreon}" FontWeight="Bold"/>
                         </Button>

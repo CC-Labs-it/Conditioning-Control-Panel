@@ -122,7 +122,7 @@ public class PanicAftermathTests
         Assert.Equal(new System.Collections.Generic.SortedDictionary<string, int>(StringComparer.Ordinal)
         {
             ["CCP.Avalonia/Views/Windows/MainShellWindow.ProgramsTab.cs"] = 1,    // Avalonia "Start today's session" (WPF ProgramsTab.cs:2214)
-            ["CCP.Avalonia/Views/Windows/MainShellWindow.SessionRun.cs"] = 1,     // Avalonia: the user's Resume (WPF BtnPauseSession_Click)
+            ["CCP.Avalonia/Views/Windows/MainShellWindow.SessionRun.cs"] = 2,     // Avalonia: the user's Resume (WPF BtnPauseSession_Click), and the user's confirmed session start with the engine off and no controller holding START (WPF Presets.cs:1636 -> BtnStart_Click -> StartEngineFromUser)
             ["CCP.Avalonia/Views/Windows/MainShellWindow.StartStop.cs"] = 1,      // Avalonia StartEngineFromUser
             ["ConditioningControlPanel/MainWindow/MainWindow.Presets.cs"] = 1,     // the user's Resume with the engine on
             ["ConditioningControlPanel/MainWindow/MainWindow.StartStop.cs"] = 1,   // StartEngineFromUser

@@ -16,9 +16,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
     /// Both read the settings the hosted control writes.</para>
     ///
     /// <para>PORTED from ConditioningControlPanel/Views/Controls/Studio/RampRackPanel.xaml.cs.
-    /// Deviations: <c>ISettingsRebindable</c> / <c>RebindToCurrentSettings</c> are dropped - the
-    /// ported <see cref="Features.IntensityRampFeatureControl"/> has no settings hook to rebind
-    /// yet - and <c>OnLoaded</c> is gone with them, since its whole body was the help attach.</para>
+    /// Deviations: no <c>ISettingsRebindable</c> pass-through: the rack's CurrentReplaced fan-out
+    /// (StudioTabView.OnSettingsCurrentReplaced) rebinds <see cref="Inner"/> directly, so a cloud restore reaches
+    /// the shown Ramp page as on WPF (StudioRackRebindTests, PanelRamp). <c>OnLoaded</c> is gone, since its whole
+    /// body was the help attach, which runs in the constructor.</para>
     /// </summary>
     public partial class RampRackPanel : UserControl
     {

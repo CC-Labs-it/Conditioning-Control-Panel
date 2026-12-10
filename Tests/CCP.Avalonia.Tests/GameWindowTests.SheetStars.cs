@@ -38,6 +38,9 @@ public sealed partial class GameWindowTests
             (s.MotionLevel, s.SkillPoints) = (MotionLevel.Full, 100);
             launcher.RefreshAccount();
             launcher.Activate();
+            // RED-1: the chip counts up from 0 on show (WPF LauncherWindow.Choreo.cs:89, :618-638, 0.9 s), so a read
+            // before the frame clock has run catches a number on its way up ("0", "31"). Land it first, as SparkleFlight does.
+            launcher.StepFx(1);
             launcher.FindControl<Button>("SpChip")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             var view = ReadySheet(sent);
             Assert.True((bool)sent.Single(o => (string?)o["type"] == "init")["walletFly"]!);
@@ -57,14 +60,17 @@ public sealed partial class GameWindowTests
                 CounterSheetViewTests.ShootIf(launcher, "star-flight-sheet.png");
             layer.FrameAt(SheetStarPlan.MaxEndMs);
             Assert.Equal(0, layer.StarsInAir);
+            launcher.StepFx(0.2);   // WPF SparkleFly.cs:54: each landing reaches the number on a 0.12 s odometer
             Assert.Equal("160", Readout(launcher));
 
             // wallet-land alone (a page that draws every star itself): the chip counts and settles on the last.
             SparklesLedger.Write(s, 200, SparkleSource.CounterBuy);
             Dispatcher.UIThread.RunJobs();
             view.HandleMessage("{\"type\":\"wallet-land\",\"k\":0.5}");
+            launcher.StepFx(0.2);
             Assert.Equal("180", Readout(launcher));
             view.HandleMessage("{\"type\":\"wallet-land\",\"k\":1}");
+            launcher.StepFx(0.2);
             Assert.Equal("200", Readout(launcher));
         }
         finally { (CoreAudio.PlayStoppableProvider, s.LauncherSoundEnabled) = (oldStop, oldSound); }

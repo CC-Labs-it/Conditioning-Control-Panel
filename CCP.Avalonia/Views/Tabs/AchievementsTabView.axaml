@@ -144,7 +144,7 @@
                    RecognizesAccessKey is set, so it never bit the original. Any localized string
                    containing an underscore hits this - including every fallback that shows the
                    raw key. A TextBlock child opts out of access-key parsing entirely. -->
-              <Button x:Name="BtnVisitPatreon" Background="#FF424D" Foreground="White"
+              <Button x:Name="BtnVisitPatreon" Theme="{StaticResource Aero2Button}" Background="#FF424D" Foreground="White"
                       BorderThickness="0" Padding="18,8" Margin="0,15,0,0" Cursor="Hand"
                       HorizontalAlignment="Center" Click="BtnVisitPatreon_Click">
                 <TextBlock Text="{loc:Str btn_visit_patreon}"/>

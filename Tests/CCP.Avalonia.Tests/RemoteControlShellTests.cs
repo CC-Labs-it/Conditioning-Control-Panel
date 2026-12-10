@@ -729,9 +729,10 @@ public sealed class RemoteControlShellTests
             await relay.PollOnceAsync();
             Dispatcher.UIThread.RunJobs();
 
-            // WPF NotifyRemoteControllerJoined (:1481): the join raises the OS notification (via the seam, never D-Bus).
+            // WPF NotifyRemoteControllerJoined (:1553-1561) is a tray balloon, and WPF's icon is down while the panel
+            // is on screen and unleashed, so nothing shows here (TrayNoticeVisibilityTests covers the tucked-away case).
             lock (notified)
-                Assert.Equal(new[] { $"{Loc.Get("title_remote_controller_joined")}|{Loc.Get("msg_remote_controller_joined")}" }, notified);
+                Assert.Empty(notified);
 
             Assert.Equal(0, attention); // visible joins notify without flashing or restoring
             shell.WindowState = WindowState.Minimized; // Hide()+Show() threw "Cannot re-show a closed window" headless

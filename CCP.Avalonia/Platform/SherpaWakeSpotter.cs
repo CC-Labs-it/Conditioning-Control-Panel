@@ -256,7 +256,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     bool Fires(IDisposable spk, float[] audio)
                     {
                         using var stream = _createStream(spk);
-                        return _decode(spk, stream, audio) || _decode(spk, stream, new float[16000 / 3]); // trailing silence flushes
+                        return _decode(spk, stream, audio) || _decode(spk, stream, new float[16000 / 3]) // trailing silence flushes
+                               || Finish(spk, stream);
                     }
                     for (int k = 0; k < caught.Length && !ct.IsCancellationRequested; k++)
                     {
@@ -286,6 +287,20 @@ namespace ConditioningControlPanel.Avalonia.Platform
             var spotter = (KeywordSpotter)engine;
             var online = (OnlineStream)stream;
             online.AcceptWaveform(16000, samples);
+            while (spotter.IsReady(online))
+            {
+                spotter.Decode(online);
+                if (!string.IsNullOrEmpty(spotter.GetResult(online).Keyword)) return true;
+            }
+            return false;
+        }
+
+        // WPF SherpaWakeService.SpotFires (:674-690): the sweep marks the input finished, so the last
+        // partial frames are decoded too. A test's stand-in engine has nothing to finish.
+        private static bool Finish(IDisposable engine, IDisposable stream)
+        {
+            if (engine is not KeywordSpotter spotter || stream is not OnlineStream online) return false;
+            online.InputFinished();
             while (spotter.IsReady(online))
             {
                 spotter.Decode(online);

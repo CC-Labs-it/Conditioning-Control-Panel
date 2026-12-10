@@ -272,12 +272,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             ShowAvatarTube();
         }
 
-        // WPF MainWindow.RemoteControl.cs:1542: hide without closing the active run.
+        // WPF MainWindow.RemoteControl.cs:1546: hide without closing the active run. It is TrayIconService.MinimizeToTray
+        // (:180), so the first tuck of the run also carries the one-time "minimized to tray" notice.
         internal void MinimizeToTrayForChaos()
         {
             _hiddenToTray = true;
             Hide();
             HideAvatarTube();   // WPF hides an attached tube through the parent's IsVisibleChanged.
+            NotifyFirstMinimizeOnceConfirmed();
+        }
+
+        /// <summary>The first-minimize notice for a hide that does not wait on the tray: only behind a confirmed
+        /// icon, asked off the UI thread (a Linux watcher can take seconds), and only if still hidden.</summary>
+        private async void NotifyFirstMinimizeOnceConfirmed()
+        {
+            if (_shownFirstMinimizeNotification) return;
+            try
+            {
+                var held = _trayHostSeam is { } seam ? seam() : await Task.Run(ProbeTrayItem) == TrayItemState.Held;
+                if (held && !IsVisible && !_windowClosed) NotifyFirstMinimize();
+            }
+            catch (Exception ex) { Serilog.Log.Debug("First-minimize notice: {E}", ex.Message); }
         }
 
         /// <summary>WPF MainWindow.Launcher.cs:28 and Notifications/TrayIconService.cs:180: keep the engine alive, suppress the balloon only at boot.</summary>
@@ -421,7 +436,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         // no. Once up, it or a name picker is an owned dialog, and hiding one skips the question.
                         // A splash is owned too and soon gone, so this waits rather than gives up.
                         var asking = !CoreSettings.Current.HasAcceptedAgeVerification || OwnedWindows.Count > 0;
-                        if (!asking) { if (IsVisible) { HideForLauncher(quiet: true); _hiddenToTray = true; } return; }
+                        // WPF MainWindow.xaml.cs:3858 MinimizeToTray(): the one-time "minimized to tray" notice
+                        // comes with the StartMinimized hide (only the launcher's boot tuck is quiet).
+                        if (!asking) { if (IsVisible) { HideForLauncher(quiet: true); _hiddenToTray = true; NotifyFirstMinimize(); } return; }
                     }
                     await Task.Delay(TimeSpan.FromSeconds(1));
                 }

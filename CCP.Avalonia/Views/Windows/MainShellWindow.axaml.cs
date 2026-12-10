@@ -157,8 +157,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             InitializeProfileBubble(); // MainShellWindow.ProfileBubble.cs (WPF MainWindow ctor): face + reactions
             InitializeProfileVat();
             InitializeProfileFx();     // MainShellWindow.ProfileFx.cs: search glow + OG border loop gate
-            InitializeDailyGiftRows();
-            InitializeLapseRows();   // MainShellWindow.LapseRows.cs (WPF MainWindow.Inbox.cs MaybePostLapseRow)
+            InitializeLapseRows();   // MainShellWindow.LapseRows.cs: every conversion row (WPF MainWindow.Inbox.cs MaybePostConversionRows)
             InitializeInboxBadge(); // MainShellWindow.Inbox.cs (WPF MainWindow.Inbox.cs:27)
             WireNotificationHistory(); // MainShellWindow.NotificationHistory.cs (WPF MainWindow.xaml.cs:3767)
             InitializeIntakePassNudge();

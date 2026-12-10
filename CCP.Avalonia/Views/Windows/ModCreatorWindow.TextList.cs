@@ -36,7 +36,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 browser.Children.Add(title);
                 browser.Children.Add(new TextBlock { Text = Loc.Get("mod_text_browser_help"), FontSize = 11,
                     Foreground = Brush.Parse("#9A9AB8"), TextWrapping = TextWrapping.Wrap });
-                var search = new TextBox { PlaceholderText = Loc.Get("mod_text_search") };
+                // WPF ModCreatorWindow.TextList.cs:145-148: the hint is #9A9AB8 and stays while the box is focused.
+                var search = new TextBox { PlaceholderText = Loc.Get("mod_text_search"), PlaceholderForeground = Brush.Parse("#9A9AB8") };
+                ConditioningControlPanel.Avalonia.Controls.PlaceholderLook.SetLeft(search, 10);   // WPF TextList.cs:148: the overlay hint at Margin 10
+                search.Classes.Add("hintStays");
                 ModCreatorEditSignal.MarkPassive(search);
                 var rows = new ListBox { Height = 220 };
                 rows.AddHandler(KeyDownEvent, (_, e) =>

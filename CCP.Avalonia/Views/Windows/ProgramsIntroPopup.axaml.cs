@@ -26,9 +26,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// folder. That is deliberate rather than lazy - see the note on ShowIfFirstTime.
     ///
     /// PORTED from ConditioningControlPanel/Windows/ProgramsIntroPopup.xaml.cs. Deviations:
-    ///  - <c>ShowIfFirstTime</c> reads CoreSettings / CoreMods and the built-in library; it does
-    ///    not read App.Programs (load-only on this head, docs/avalonia-decisions.html 2026-10-09).
-    ///    Routed through Platform.StartupLadder, so the quiet window parks it as an Inbox row.
+    ///  - <c>ShowIfFirstTime</c> reads CoreSettings / CoreMods and the live App.Programs library,
+    ///    as WPF PickFeaturedProgram does. Routed through Platform.StartupLadder, so the quiet window parks it as an Inbox row.
     ///  - <c>PreviewKeyDown</c> -&gt; <c>KeyDown</c>; <c>DragMove()</c> -&gt; <c>BeginMoveDrag(e)</c>.
     /// </summary>
     public partial class ProgramsIntroPopup : Window
@@ -117,11 +116,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
         }
 
-        /// <summary>The program themed on the active mod, else the first in the library.</summary>
-        private static ProgramDefinition? PickFeaturedProgram()
+        /// <summary>WPF PickFeaturedProgram (ProgramsIntroPopup.xaml.cs:135-158): the program themed on the
+        /// active mod, else the first in the LIVE library (mod and catalogue programs included); the
+        /// built-in list only while the service has not started.</summary>
+        internal static ProgramDefinition? PickFeaturedProgram()
         {
-            var library = BuiltInPrograms.All();
-            if (library.Count == 0) return null;
+            var library = App.Programs?.Library;
+            if (library is not { Count: > 0 }) library = BuiltInPrograms.All();
+            if (library is not { Count: > 0 }) return null;
             var modId = CoreMods.ActiveModId;
             return library.FirstOrDefault(p => string.Equals(p.ModId, modId, StringComparison.OrdinalIgnoreCase))
                    ?? library[0];

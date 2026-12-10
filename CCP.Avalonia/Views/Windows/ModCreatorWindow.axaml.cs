@@ -2688,7 +2688,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // ─── Reset ───────────────────────────────────────────────
         private async void BtnReset_Click()
         {
-            var confirmed = await MessageDialog.AskYesNoAsync(this, Loc.Get("title_confirm_reset"),
+            var confirmed = await MessageDialog.AskConsentAsync(this, Loc.Get("title_confirm_reset"),
                 Loc.Get("msg_reset_all_fields_to_defaults_this_cannot_be_u"), MessageIcon.Warning);   // WPF ModCreatorWindow.xaml.cs:2687 YesNo + Warning
             if (!confirmed) return;
 

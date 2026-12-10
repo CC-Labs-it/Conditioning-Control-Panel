@@ -6,7 +6,8 @@
        Visibility="Collapsed"           ->  IsVisible="False"
        Panel.ZIndex                     ->  ZIndex
        ToolTip="..." / Border.ToolTip   ->  ToolTip.Tip="..." / <ToolTip.Tip>
-       ToolTipService.*                 ->  dropped; Avalonia has no per-site show/hide durations
+       ToolTipService.InitialShowDelay  ->  ToolTip.ShowDelay
+       ToolTipService.ShowDuration      ->  hover:ToolTipLifetime.Duration (Controls/ToolTipLifetime.cs)
        helpers:EmojiTextBlock / glyphs  ->  fx:IconGlyph (Fluent icons, decision 2026-10-10)
        EmojiToImageSource on an Image   ->  fx:IconGlyph, same decision; tick-legend Paths too
        Button Content="{loc:Str …}"     ->  a TextBlock child (trap 1: "_" is an access key here
@@ -26,7 +27,9 @@
        x:Name on a Transform / ImageBrush -> same rule, same fix; see the ponytail notes below
        Storyboard + RelativeTransform   ->  dropped with the OG border's rotation (ponytail below)
        TextBox placeholder VisualBrush  ->  Watermark (native; the Text="" trigger has no Avalonia
-                                            equivalent and needs none)
+                                            equivalent and needs none). WPF :1114 sets Background
+                                            locally, which outranks its own Style trigger, so WPF never
+                                            draws the #6C6590 hint: a WPF defect, not ported (lane y48).
        MouseLeftButtonUp="…"            ->  PointerReleased="…"
        hover:HoverPop.IsEnabled         ->  unchanged (Controls/HoverPop.cs)
        FontFamily="/Fonts/#Fredoka, …"  ->  "Fredoka, Segoe UI" (bundled, AppFonts)
@@ -99,7 +102,7 @@
                         </TextBlock>
 
                         <!-- "back to me" chip: only up while a searched profile is on screen -->
-                        <Button x:Name="BtnProfileBackToMe" Grid.Column="1"
+                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnProfileBackToMe" Grid.Column="1"
                                 IsVisible="False" Margin="14,2,0,0" Padding="12,4"
                                 Background="#33B478FF" Foreground="#E7DEFF" BorderThickness="0"
                                 FontSize="11" FontWeight="SemiBold" Cursor="Hand"
@@ -127,7 +130,7 @@
                             <TextBlock Grid.Column="0" VerticalAlignment="Center" TextWrapping="Wrap"
                                        Text="{loc:Str profile_link_discord_notice}"
                                        Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"/>
-                            <Button Grid.Column="1" x:Name="BtnProfileLinkNotice"
+                            <Button Theme="{StaticResource Aero2Button}" Grid.Column="1" x:Name="BtnProfileLinkNotice"
                                     Background="#5865F2"
                                     Foreground="White" BorderThickness="0" Padding="15,8" Margin="12,0,0,0"
                                     FontWeight="Bold" FontSize="11" Cursor="Hand"
@@ -369,7 +372,9 @@
                                                     HorizontalAlignment="Center" VerticalAlignment="Top"
                                                     Padding="7,2,7,2.5" Cursor="Help"
                                                     BorderBrush="#FFF3D0" BorderThickness="1"
-                                                    RenderTransformOrigin="50%,50%">
+                                                    RenderTransformOrigin="50%,50%"
+                                                    ToolTip.ShowDelay="150"
+                                                    hover:ToolTipLifetime.Duration="60000">
                                                 <Border.Background>
                                                     <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
                                                         <GradientStop Color="#FFE49A" Offset="0"/>
@@ -380,8 +385,10 @@
                                                     <DropShadowEffect Color="#000000" BlurRadius="6" OffsetX="0" OffsetY="1" Opacity="0.45"/>
                                                 </Border.Effect>
                                                 <ToolTip.Tip>
-                                                    <TextBlock Text="{loc:Str profile_vat_help_tip}"
-                                                               TextWrapping="Wrap" MaxWidth="320"/>
+                                                    <ToolTip MaxWidth="340">
+                                                        <TextBlock Text="{loc:Str profile_vat_help_tip}"
+                                                                   TextWrapping="Wrap" MaxWidth="320"/>
+                                                    </ToolTip>
                                                 </ToolTip.Tip>
                                                 <TextBlock x:Name="ProfileVatChipText"
                                                            Foreground="#3B2A08" FontSize="9.5" FontWeight="Bold"
@@ -400,7 +407,9 @@
                                                    IsVisible="False" HorizontalAlignment="Center"
                                                    TextAlignment="Center"
                                                    Margin="0,3,0,0" FontFamily="Consolas, Courier New" FontSize="10"
-                                                   FontWeight="Bold" Foreground="{DynamicResource PinkBrush}"/>
+                                                   FontWeight="Bold" Foreground="{DynamicResource PinkBrush}"
+                                                   ToolTip.ShowDelay="200"
+                                                   hover:ToolTipLifetime.Duration="20000"/>
                                     </Grid>
 
                                     <!-- ==== identity ==== -->
@@ -410,7 +419,7 @@
                                                        FontFamily="Fredoka, Segoe UI" FontWeight="SemiBold"
                                                        Foreground="White" FontSize="23" TextTrimming="CharacterEllipsis"
                                                        VerticalAlignment="Center"/>
-                                            <Button x:Name="BtnChangeDisplayName" IsVisible="False"
+                                            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnChangeDisplayName" IsVisible="False"
                                                     Width="24" Height="24" Margin="8,2,0,0" Padding="0"
                                                     Background="Transparent" BorderThickness="0"
                                                     Cursor="Hand" VerticalAlignment="Center"
@@ -420,7 +429,7 @@
                                                 <fx:IconGlyph Kind="Edit" Foreground="#B9B0D6" Size="14"
                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                             </Button>
-                                            <Button x:Name="BtnDeleteProfile" IsVisible="False"
+                                            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnDeleteProfile" IsVisible="False"
                                                     Width="24" Height="24" Margin="2,2,0,0" Padding="0"
                                                     Background="Transparent" BorderThickness="0"
                                                     Cursor="Hand" VerticalAlignment="Center"
@@ -567,7 +576,9 @@
                                                         IsVisible="False" Cursor="Help"
                                                         Padding="8,2,8,2.5" CornerRadius="8" BorderThickness="1"
                                                         Background="#CC1A1226" Margin="10,5,0,0"
-                                                        VerticalAlignment="Center">
+                                                        VerticalAlignment="Center"
+                                                        ToolTip.ShowDelay="150"
+                                                        hover:ToolTipLifetime.Duration="30000">
                                                     <Border.BorderBrush>
                                                         <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
                                                             <GradientStop Color="{DynamicResource PinkColor}" Offset="0"/>
@@ -614,20 +625,20 @@
                                                  stranger's profile (bug #1113). -->
                                             <!-- Own card, signed in, no Discord linked: the short way to a real picture
                                                  (WPF DiscordTabView.xaml:706-712). Blurple is Discord's. -->
-                                            <Button x:Name="BtnProfileLinkDiscord" IsVisible="False"
+                                            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnProfileLinkDiscord" IsVisible="False"
                                                     Background="#5865F2" Foreground="White" BorderThickness="0"
                                                     Padding="14,6" Margin="0,0,8,0" Cursor="Hand"
                                                     Click="BtnDiscordTabLogin_Click">
                                                 <TextBlock Text="{loc:Str btn_link_discord_2}" FontSize="11" FontWeight="SemiBold"/>
                                             </Button>
-                                            <Button x:Name="BtnProfileCustomize"
+                                            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnProfileCustomize"
                                                     Background="#33B478FF" Foreground="#E7DEFF" BorderThickness="0"
                                                     Padding="14,6" Margin="0,0,8,0" FontSize="11" FontWeight="SemiBold"
                                                     Cursor="Hand" ToolTip.Tip="{loc:Str profile_btn_customize_tip}"
                                                     Click="BtnProfileCustomize_Click">
                                                 <TextBlock Text="{loc:Str profile_btn_customize}" FontSize="11" FontWeight="SemiBold"/>
                                             </Button>
-                                            <Button x:Name="BtnProfilePrivacy"
+                                            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnProfilePrivacy"
                                                     Background="#FF69B4" Foreground="#1A1A2E" BorderThickness="0"
                                                     Padding="14,6" FontSize="11" FontWeight="Bold" Cursor="Hand"
                                                     ToolTip.Tip="{loc:Str profile_btn_privacy_tip}"
@@ -859,7 +870,10 @@
                                 </ItemsControl>
 
                                 <!-- Empty pin slots, shown until something is pinned -->
-                                <StackPanel x:Name="ProfilePinnedPlaceholders" Orientation="Horizontal">
+                                <!-- WPF lays out this row wider than the card below about 1190 px of content and its layout clip
+                                     cuts it at the card's inner edge (FrameworkElement.GetLayoutClip); Avalonia has no layout clip,
+                                     so the hint ran on under the Community card. The slots are static plates (no hover lift or glow). -->
+                                <StackPanel x:Name="ProfilePinnedPlaceholders" Orientation="Horizontal" ClipToBounds="True">
                                     <Border Width="88" Height="88" Margin="0,0,10,10" CornerRadius="10"
                                             Background="#26FFFFFF" BorderBrush="#33FFD700" BorderThickness="1">
                                         <fx:IconGlyph Kind="Star" Foreground="#59FFD700" Size="26"
@@ -960,9 +974,9 @@
                                     <Grid ColumnDefinitions="*,Auto">
                                         <TextBox x:Name="TxtProfileSearch" Background="Transparent" BorderThickness="0"
                                                  Foreground="White" Padding="2,0,0,0" MinHeight="0"
-                                                 Watermark="{loc:Str label_search_by_display_name}"
+                                                 Watermark="{loc:Str label_search_by_display_name}" PlaceholderForeground="#6C6590" fx:PlaceholderLook.Left="2"
                                                  FontSize="12" VerticalAlignment="Center" KeyDown="TxtProfileSearch_KeyDown"/>
-                                        <Button Grid.Column="1" Background="Transparent" BorderThickness="0"
+                                        <Button Theme="{StaticResource Aero2Button}" Grid.Column="1" Background="Transparent" BorderThickness="0"
                                                 Foreground="#FF69B4" FontSize="14" Cursor="Hand" Click="BtnProfileSearch_Click"
                                                 ToolTip.Tip="{loc:Str tooltip_search_profile}"
                                                 AutomationProperties.Name="{loc:Str tooltip_search_profile}">
@@ -972,12 +986,12 @@
                                 </Border>
 
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
-                                    <Button Background="#33FF69B4" Foreground="#FFD7EB"
+                                    <Button Theme="{StaticResource Aero2Button}" Background="#33FF69B4" Foreground="#FFD7EB"
                                             BorderThickness="0" Padding="10,4" Margin="0,0,6,0" FontSize="11"
                                             FontWeight="SemiBold" Cursor="Hand" Click="BtnViewMyProfile_Click">
                                         <TextBlock Text="{loc:Str btn_my_profile}" FontSize="11" FontWeight="SemiBold"/>
                                     </Button>
-                                    <Button Background="#26FFFFFF" Foreground="#B8B1CC"
+                                    <Button Theme="{StaticResource Aero2Button}" Background="#26FFFFFF" Foreground="#B8B1CC"
                                             BorderThickness="0" Padding="10,4" FontSize="11" Cursor="Hand"
                                             Click="BtnClearProfile_Click">
                                         <TextBlock Text="{loc:Str btn_clear}" FontSize="11"/>
@@ -1004,7 +1018,7 @@
                                     <TextBlock Grid.Column="0" x:Name="TxtProfileSharingSummary"
                                                Foreground="{DynamicResource TextMutedBrush}" FontSize="11" VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis"/>
-                                    <Button Grid.Column="1" x:Name="BtnProfilePrivacyGear"
+                                    <Button Theme="{StaticResource Aero2Button}" Grid.Column="1" x:Name="BtnProfilePrivacyGear"
                                             Background="Transparent" BorderThickness="0" Cursor="Hand"
                                             Padding="6,2" ToolTip.Tip="{loc:Str profile_btn_privacy_tip}"
                                             Click="BtnProfilePrivacy_Click"

@@ -114,32 +114,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         /// </summary>
         private async void LinkManualDownload_Click()
         {
-            // BrowserLauncher's two steps, and the second one is the point: Launcher REPORTS
-            // failure rather than throwing when nothing handles the URI (no xdg-open, no default
-            // browser), so the result is checked as well as the exception and the link still
-            // reaches the clipboard on a machine with no usable browser.
-            var opened = false;
+            // WPF UpdateNotificationDialog.xaml.cs:76 BrowserLauncher.OpenUrlOrPrompt(..., "open the download page"):
+            // Launcher REPORTS failure rather than throwing when nothing handles the URI (no xdg-open,
+            // no default browser), so the link then reaches the clipboard and a box says so.
             try
             {
-                opened = await Platform.ExternalOpener.OpenAsync(this, ReleasesPageUrl);
+                await MessageDialog.OpenUrlOrPromptAsync(this, ReleasesPageUrl, "open the download page");
             }
             catch (Exception ex)
             {
                 Log.Warning(ex, "Failed to open the releases page");
-            }
-
-            if (opened) return;
-
-            Log.Warning("Could not open the releases page; copying the link instead");
-            try
-            {
-                if (Clipboard is not null) await Clipboard.SetTextAsync(ReleasesPageUrl);
-            }
-            catch (Exception ex)
-            {
-                // The clipboard can be held by another app - say nothing, the dialog stays open
-                // and the automatic install is still one button away.
-                Log.Warning(ex, "Failed to copy the releases link to the clipboard");
             }
         }
 

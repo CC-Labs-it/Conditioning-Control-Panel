@@ -1104,6 +1104,7 @@ namespace ConditioningControlPanel.Avalonia
             ConditioningControlPanel.Services.PlayerLook.KnownIdsProvider = () =>
                 (ConditioningControlPanel.Services.ShopCosmeticsRegistry.AllAvatarIds(), ConditioningControlPanel.Services.ShopCosmeticsRegistry.FrameIds());
             Controls.ButtonAccessibleName.Install();   // a panel-content button is not read as its type name
+            Controls.PlaceholderLook.Install();        // WPF's placeholders are opaque, one brush in every state
 
             // Load the language table before any view binds a string. The WPF head does this in
             // App.OnStartup; every head must, because LocalizationManager holds no language until
@@ -1546,8 +1547,8 @@ namespace ConditioningControlPanel.Avalonia
                 // WPF App.xaml.cs:494: the weekly Graded Intake pass. Its TierChanged hooks are
                 // attached by AccountSeed.Seed() below, once the providers exist.
                 CoreEntitlement.IntakePassAvailableProvider = () => IntakePass.IsPassAvailable;
-                // WPF App.xaml.cs:2875/2941: the one HapticService, gated (premium / daily free) in its
-                // mixer. Connects only to what the user runs (Intiface at ButtplugUrl, Lovense Remote).
+                // WPF App.xaml.cs:2875/2941: the one HapticService; its mixer asks HapticsAccess, open to every
+                // account since 2026-11-11 (toys are free). Connects only to what the user runs (Intiface at ButtplugUrl, Lovense Remote).
                 // WPF App.xaml.cs:3218: seed the clock before constructing the haptic service.
                 SeedHapticPlaybackTime();
                 SeedHapticsMoment();   // before AutoConnect below, so its hapticsConnected reaches EMI

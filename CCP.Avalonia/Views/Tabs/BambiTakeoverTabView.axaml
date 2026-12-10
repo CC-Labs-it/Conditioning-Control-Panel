@@ -610,7 +610,7 @@
                                                                    VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="10,0,0,0"/>
                                                     </Grid>
 
-                                                    <fx:ScrolllerCreditLine x:Name="TxtWallpaperCredit" IsVisible="False"
+                                                    <fx:ScrolllerCreditLine x:Name="TxtWallpaperCredit" IsVisible="False" Opacity="1"
                                                         FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2,0,0"/>
 
                                                     <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
@@ -822,7 +822,7 @@
                                     <TextBlock x:Name="TxtTakeoverUnlocked" IsVisible="False"/>
                                     <CheckBox x:Name="ChkAutonomySpiral" IsVisible="False"/>
                                     <CheckBox x:Name="ChkAutonomyBubbleCount" IsVisible="False"/>
-                                    <Button x:Name="BtnForceStartAutonomy" IsVisible="False"/>
+                                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnForceStartAutonomy" IsVisible="False"/>
                                     <CheckBox x:Name="ChkAutonomyEnabled" IsVisible="False"/>
                                 </StackPanel>
                             </StackPanel>
@@ -907,7 +907,7 @@
                                FontWeight="Bold" Foreground="{StaticResource TextLightBrush}" HorizontalAlignment="Center"/>
                     <TextBlock Text="{loc:Str gate_premium_subtitle}" FontSize="14"
                                Foreground="{StaticResource TextSecondaryBrush}" HorizontalAlignment="Center" Margin="0,4,0,12"/>
-                    <Button x:Name="BtnGateUnlock" Padding="20,8" Background="{DynamicResource FxGlowBrush}"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnGateUnlock" Padding="20,8" Background="{DynamicResource FxGlowBrush}"
                             Foreground="White" FontWeight="Bold" Cursor="Hand" BorderThickness="0">
                         <fx:IconLabel Key="gate_unlock_with_patreon"/>
                     </Button>

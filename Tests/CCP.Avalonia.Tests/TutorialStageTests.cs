@@ -186,8 +186,10 @@ public sealed class TutorialStageTests
         Assert.Same(target, host.FocusManager?.GetFocusedElement()); // Escape reached the host while target kept focus
     });
 
+    // WPF TutorialOverlay.xaml.cs:200-207, 531-535: the overlay takes the keyboard after every step, so an Escape
+    // skips the tour even from a text box.
     [Fact]
-    public Task EscapeInsideAHostTextBoxStaysWithTheTextBox() => WithHost((host, overlay, _, _, index) =>
+    public Task EscapeInsideAHostTextBoxSkipsTheTourToo() => WithHost((host, overlay, _, _, _) =>
     {
         var box = new TextBox { Width = 120 };
         ((Canvas)host.Content!).Children.Add(box);
@@ -195,9 +197,8 @@ public sealed class TutorialStageTests
         box.Focus();
         host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, "");
         Dispatcher.UIThread.RunJobs();
-        Assert.True(CoreTutorial.IsActive);
-        Assert.True(overlay.IsOnStage);
-        Assert.Equal(index, CoreTutorial.CurrentStepIndex);
+        Assert.False(CoreTutorial.IsActive);
+        PumpUntil(() => !overlay.IsOnStage);
     });
     private static void PumpUntil(Func<bool> done)
     {

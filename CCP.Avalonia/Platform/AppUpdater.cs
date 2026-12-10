@@ -442,7 +442,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 var info = await ManualCheck(true);
                 if (info?.IsNewer == true)
                 {
-                    Shell?.ShowUpdatePill(info.Version);
+                    // WPF App.xaml.cs:5957-5988 goes straight to the offer and leaves the pill alone.
                     _busy = false;
                     await OfferAsync(owner, info);
                 }
