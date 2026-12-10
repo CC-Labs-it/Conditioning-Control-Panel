@@ -297,33 +297,9 @@ public sealed class LeashGateCard : Grid
         return b;
     }
 
-    // WPF LeashLook.cs:187-205: (path data, filled, stroke width) per icon in a 24 unit box; the ones the gate draws.
-    private static readonly Dictionary<string, (string Data, bool Fill, double Stroke)[]> Icons = new()
-    {
-        ["lock"] = new[] { ("M8,10 L16,10 A3,3 0 0 1 19,13 L19,18 A3,3 0 0 1 16,21 L8,21 A3,3 0 0 1 5,18 L5,13 A3,3 0 0 1 8,10 Z", true, 0.0), ("M8,10 V7 A4,4 0 0 1 16,7 V10", false, 2.4) },
-        ["eye"] = new[] { ("M2,12 C2,12 6,5 12,5 C18,5 22,12 22,12 C22,12 18,19 12,19 C6,19 2,12 2,12 Z", false, 2.0), ("M8.8,12 A3.2,3.2 0 1 0 15.2,12 A3.2,3.2 0 1 0 8.8,12 Z", true, 0.0) },
-        ["scissors"] = new[] { ("M3,6 A3,3 0 1 0 9,6 A3,3 0 1 0 3,6 Z", false, 2.0), ("M3,18 A3,3 0 1 0 9,18 A3,3 0 1 0 3,18 Z", false, 2.0), ("M8.5,7.5 L20,18 M8.5,16.5 L20,6", false, 2.0) },
-        ["star"] = new[] { ("M12,2 L15,8.5 L22,9.3 L16.8,14.1 L18.2,21.1 L12,17.6 L5.8,21 L7.2,14 L2,9.3 L9,8.5 Z", true, 0.0) },
-        ["play"] = new[] { ("M7,4 V20 L20,12 Z", true, 0.0) },
-        ["bubble"] = new[] { ("M3,12 A8,8 0 1 0 19,12 A8,8 0 1 0 3,12 Z", false, 2.0), ("M6,9 A2,2 0 1 0 10,9 A2,2 0 1 0 6,9 Z", true, 0.0) },
-        ["panic"] = new[] { ("M12,2 A10,10 0 1 0 12.01,2 Z", false, 2.2), ("M12,7 V13 M12,16.5 V17", false, 2.6) },
-        ["clock"] = new[] { ("M12,2 A10,10 0 1 0 12.01,2 Z", false, 2.0), ("M12,6 V12 L16,14", false, 2.2) },
-    };
-
-    /// <summary>WPF LeashLook.Icon (:207-227): the drawn icon in a 24 box, scaled to <paramref name="size"/>.</summary>
-    internal static Control Icon(string name, IBrush brush, double size)
-    {
-        var canvas = new Canvas { Width = 24, Height = 24 };
-        if (Icons.TryGetValue(name, out var parts))
-            foreach (var (data, fill, stroke) in parts)
-            {
-                var p = new Path { Data = Geometry.Parse(data), StrokeJoin = PenLineJoin.Round, StrokeLineCap = PenLineCap.Round };
-                if (fill) p.Fill = brush;
-                else { p.Stroke = brush; p.StrokeThickness = stroke; }
-                canvas.Children.Add(p);
-            }
-        return new Viewbox { Width = size, Height = size, Child = canvas, Tag = "leash-icon:" + name };
-    }
+    /// <summary>WPF LeashLook.Icon (:207-227): the drawn icon in a 24 box, scaled to <paramref name="size"/>; one
+    /// table for every leash card (<see cref="LeashLook.Icon"/>).</summary>
+    internal static Control Icon(string name, IBrush brush, double size) => LeashLook.Icon(name, brush, size);
 
     private Control ProgressView(Punishment p)
     {

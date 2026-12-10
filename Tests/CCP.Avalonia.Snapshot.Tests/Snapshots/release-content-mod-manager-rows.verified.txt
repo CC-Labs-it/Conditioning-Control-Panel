@@ -66,6 +66,8 @@
               {
                 Type: Button,
                 Content: X,
+                Background: Transparent,
+                BorderThickness: 0,
                 FontSize: 16.0,
                 FontWeight: Bold,
                 Foreground: {
@@ -78,6 +80,7 @@
                   }
                 },
                 Padding: 8,2,8,2,
+                Cursor: {},
                 Width: 30.0,
                 Height: 30.0,
                 HorizontalAlignment: Right,
@@ -854,11 +857,9 @@
                                         Type: StackPanel,
                                         Children: [
                                           {
-                                            Type: TextBlock,
+                                            Type: RowLabel,
                                             Margin: 0,0,0,3,
-                                            Theme: {
-                                              Type: ControlTheme
-                                            }
+                                            VerticalAlignment: Center
                                           },
                                           {
                                             Type: ComboBox,
@@ -892,11 +893,9 @@
                                         Type: StackPanel,
                                         Children: [
                                           {
-                                            Type: TextBlock,
+                                            Type: RowLabel,
                                             Margin: 0,0,0,3,
-                                            Theme: {
-                                              Type: ControlTheme
-                                            }
+                                            VerticalAlignment: Center
                                           },
                                           {
                                             Type: ComboBox,
@@ -1223,6 +1222,7 @@
                                     CornerRadius: 11,11,11,11,
                                     Child: {
                                       Type: TextBlock,
+                                      FontFamily: Segoe UI Symbol,
                                       FontSize: 11.0,
                                       Foreground: {
                                         Type: SolidColorBrush,
@@ -1723,7 +1723,7 @@
   },
   Background: Transparent,
   Width: 860.0,
-  Height: 698.0,
+  Height: 716.0,
   MinHeight: 580.0,
   IsVisible: true
 }

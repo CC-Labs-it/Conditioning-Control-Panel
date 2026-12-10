@@ -233,7 +233,9 @@ public sealed class WindowDropTests
     {
         private readonly string _dir = Directory.CreateTempSubdirectory("ccp-drop-wave-").FullName;
         private readonly Func<string, AudioWaveformResult>? _decoder = AudioWaveformCache.Decoder;
-        public WaveformFixture() => AudioWaveformCache.Decoder = _ => new AudioWaveformResult { Peaks = new[] { 0.5f }, DurationSeconds = 95 };
+        // A decoded track has thousands of peaks, one bar per pixel, so a press on the drawn waveform lands on a bar (the
+        // canvas takes no press on its empty pane, WPF EnhancementPlayerWindow.xaml:474-475, lane q11 6fcd527a9e).
+        public WaveformFixture() => AudioWaveformCache.Decoder = _ => new AudioWaveformResult { Peaks = Enumerable.Repeat(0.5f, 4000).ToArray(), DurationSeconds = 95 };
         public string File(string name) { var path = Path.Combine(_dir, name); System.IO.File.WriteAllBytes(path, new byte[16]); return path; }
         public void Dispose() { AudioWaveformCache.Decoder = _decoder; Directory.Delete(_dir, true); }
     }
@@ -274,7 +276,8 @@ public sealed class WindowDropTests
             first.PositionSeconds = 12;
             await WaitFor(() => player.FindControl<TextBlock>("TxtCurrent")!.Text == "0:12" ? player : null);
             var canvas = player.FindControl<Canvas>("WaveformCanvas")!;
-            var point = canvas.TranslatePoint(new Point(canvas.Bounds.Width / 2, 2), player)!.Value;
+            await WaitFor(() => player.FindControl<global::Avalonia.Controls.Shapes.Path>("WaveformPath")!.Data != null ? player : null);
+            var point = canvas.TranslatePoint(new Point(canvas.Bounds.Width / 2, canvas.Bounds.Height / 2), player)!.Value;   // on the drawn bars
             player.MouseDown(point, MouseButton.Left); player.MouseUp(point, MouseButton.Left);
             Assert.InRange(first.PositionSeconds, 40, 55);
             first.End();

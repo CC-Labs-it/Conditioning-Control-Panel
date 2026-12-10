@@ -169,15 +169,18 @@ public sealed class SpiralFinishTests
         });
 
     [Fact]
-    public Task Other_game_stays_open_after_browser_failure()
+    public Task Arcademy_relaunches_once_after_browser_failure()
         => Run(() =>
         {
-            // "loom", "breakoutdemo" (Breakout), and "backroom" close on browser failure;
-            // "arcademy" does not hook BrowserProcessFailed and stays open.
+            // "loom", "breakoutdemo" (Breakout) and "backroom" close on browser failure. The Arcademy does not just close:
+            // WPF ArcademyHostService.cs:321,5964-5984 (Recover) tears the dead window down and relaunches it once per
+            // session (74c01f7279), so a fresh Arcademy window stands in for the dead one.
             var oldLab = CoreEntitlement.HasLabProvider;
             var oldAudio = CoreSettings.Current.AudioOnlySession;
+            var oldRetry = GameWindow.ArcademyRelaunchedOnce;
             CoreEntitlement.HasLabProvider = () => true;
             CoreSettings.Current.AudioOnlySession = false;
+            GameWindow.ArcademyRelaunchedOnce = false;
             try
             {
                 var game = GameWindow.Launch("arcademy")!;
@@ -185,8 +188,10 @@ public sealed class SpiralFinishTests
                 game.Closed += (_, _) => closed = true;
                 game.Web.OnBrowserProcessFailed();
                 Dispatcher.UIThread.RunJobs();
-                Assert.False(closed);
-                Assert.Same(game, GameWindow.OpenForTests("arcademy"));
+                Assert.True(closed);
+                var fresh = Assert.IsType<GameWindow>(GameWindow.OpenForTests("arcademy"));
+                Assert.NotSame(game, fresh);
+                Assert.True(GameWindow.ArcademyRelaunchedOnce);
                 return Task.CompletedTask;
             }
             finally
@@ -194,6 +199,7 @@ public sealed class SpiralFinishTests
                 GameWindow.CloseAllForPanic();
                 CoreEntitlement.HasLabProvider = oldLab;
                 CoreSettings.Current.AudioOnlySession = oldAudio;
+                GameWindow.ArcademyRelaunchedOnce = oldRetry;
             }
         });
 

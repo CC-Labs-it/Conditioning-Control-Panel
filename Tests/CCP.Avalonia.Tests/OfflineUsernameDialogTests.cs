@@ -43,10 +43,10 @@ public sealed class OfflineUsernameDialogTests
             }
 
             Assert.Equal(450, dialog.Width);
-            // WPF Height="300" overflows its own rows (its TextBox insets Padding twice, Inputs.xaml:347, so the box is
-            // about 62 px and the buttons are cut 20 px at the bottom); 90455ad2da gave this card the 20 px. A WPF
-            // defect, not ported: the still shows the buttons whole.
-            Assert.Equal(320, dialog.Height);
+            // WPF OfflineUsernameDialog.xaml:6 Height="300". Lane q11 (f6e32579c2) sizes the card to its content over a
+            // 300 floor, so English, which fits, opens at WPF's 300; a longer language grows just enough to keep the
+            // buttons whole (NameDialogSizeTests pins every language).
+            Assert.Equal(300, dialog.Height);
             var box = dialog.FindControl<TextBox>("TxtUsername")!;
             var confirm = dialog.FindControl<Button>("BtnConfirm")!;
             box.Text = " a ";

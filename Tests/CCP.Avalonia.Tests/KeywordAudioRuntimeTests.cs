@@ -1299,7 +1299,8 @@ public sealed class KeywordAudioRuntimeTests
         view.RefreshAwarenessPulseFeed();
         var row = Assert.IsType<Border>(Assert.Single(feed.Children));
         Assert.Contains(row.GetLogicalDescendants().OfType<IconGlyph>(), g => g.Kind == IconKind.Speaker2);
-        Assert.Equal(ConditioningControlPanel.Localization.Loc.GetF("awareness_pulse_count", 1), view.FindControl<TextBlock>("TxtAwarenessFireCount")!.Text);
+        // WPF MainWindow.Awareness.cs:185: one fire reads "1 fire today" (the singular key, lane z25), never "1 fires today".
+        Assert.Equal("1 fire today", view.FindControl<TextBlock>("TxtAwarenessFireCount")!.Text);
         Assert.Equal(IconKind.Speaker2, AwarenessTabView.ActionChip("PlayAudio")!.Value.Kind);
         Assert.Null(AwarenessTabView.ActionChip("AddXp"));
         Assert.Equal("2m ago", AwarenessTabView.FormatTimeAgo(new DateTime(2026, 1, 1, 12, 0, 0), new DateTime(2026, 1, 1, 12, 2, 5)));

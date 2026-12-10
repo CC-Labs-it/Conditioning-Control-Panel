@@ -136,8 +136,12 @@ public sealed class MainShellChromeC5Tests
         if (shell.OnlinePill is { } shown) { shown.IsVisible = true; Dispatcher.UIThread.RunJobs(); Still(shell, shown, "c5-online-pill-spent", 8); }
         shell.OpenOnlineHover(spent);
         var body = shell.OnlineHoverBody!;
-        Assert.Equal(new Thickness(0, 6, 0, 0), Assert.IsType<Border>(body.Parent).Margin);
-        Assert.Equal(new Thickness(0, 4, 0, 0), Assert.Single(body.Children.OfType<Button>()).Margin);
+        // WPF :221: the transparent holder's Padding 0,6,0,0 puts the card 6 px under the pill (audit-c23 3a44605381 moved
+        // this head from a card Margin to WPF's holder Padding); WPF :298: "See plans" Margin 0,10,0,0.
+        var card = Assert.IsType<Border>(body.Parent);
+        Assert.Equal(new Thickness(0), card.Margin);
+        Assert.Equal(new Thickness(0, 6, 0, 0), Assert.IsType<Border>(card.Parent).Padding);
+        Assert.Equal(new Thickness(0, 10, 0, 0), Assert.Single(body.Children.OfType<Button>()).Margin);
         var help = body.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Tag, "online-help-open"));
         Assert.Equal(16 * 0.62, help.GetLogicalDescendants().OfType<TextBlock>().Single().FontSize, 3);
 

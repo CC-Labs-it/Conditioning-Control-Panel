@@ -489,6 +489,9 @@ public sealed class LanguageSelectorTests
         settings.Current.LauncherSkipToPanel = true;
         // This is a returning profile, so the one-time install-date repair has already run.
         settings.Current.InstallDate = "2021-01-01";
+        // A returning profile has also run the one-time asset rescue: WPF App.xaml.cs:2725 MigrateAssetsToUserFolder
+        // (Platform/LegacyAssetMigration on Windows, lane z29) sets this flag and saves once on a profile that never ran it.
+        settings.Current.HasMigratedAssetsToUserFolder = true;
         // A current-version profile has no upgrade bookkeeping (WPF MainWindow.Marquee.cs:311-325).
         // Versionless startup is separately exercised by FeatureIntroUpgradeTests.
         var version = typeof(App).Assembly.GetName().Version!; // the provider is seeded only by StartApp

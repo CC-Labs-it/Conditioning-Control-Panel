@@ -34,7 +34,11 @@ list_expected() { dotnet test "$project" -c Release --no-build --list-tests | gr
 # Runs one filter; sets status and total.
 run_filter() {
   local out; out=$(mktemp)
-  if dotnet test "$project" -c Release --no-build --filter "$1" 2>&1 | tee "$out"; then status=0; else status=$?; fi
+  # A test that waits forever fails the shard in minutes and is named, instead of a silent job cancelled hours
+  # later (run 48514141092: Windows shard 1 printed nothing from 09:48 until the cancel at 11:25). Blame-hang
+  # aborts the testhost when no test has finished for the timeout and prints the test that was running; no dump.
+  if dotnet test "$project" -c Release --no-build --filter "$1" \
+      --blame-hang --blame-hang-timeout "${CCP_TEST_HANG_TIMEOUT:-10m}" --blame-hang-dump-type none 2>&1 | tee "$out"; then status=0; else status=$?; fi
   total=$(grep -oE 'Total: +[0-9]+' "$out" | grep -oE '[0-9]+' | tail -1 || true)
   rm -f "$out"
 }
