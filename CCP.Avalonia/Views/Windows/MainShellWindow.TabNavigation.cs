@@ -9,7 +9,10 @@
 //   - Transition choreography lives in MainShellWindow.TabTransitions.cs. Season shimmer,
 //     skill-tree air and vault motion park with IsVisible. RefreshEntitlementVeils owns the
 //     tab half of UpdatePatreonUI, AccountSettingsSection owns its account half.
-//   - AvailableSubjects StopPolling/LeaveLobbyTab await the unported directory + lobby lifecycle.
+//   - AvailableSubjects StopPolling/LeaveLobbyTab (WPF :391-392): the lobby lease WPF takes in
+//     EnterLobbyTab and drops in LeaveLobbyTab (MainWindow.Lobby.cs:83-96) is taken and dropped by
+//     AvailableSubjectsTabView.SyncWatch on the page's own visibility (LobbyPageTests). StopPolling is a
+//     WPF dead path: nothing in WPF calls AvailableSubjectsService.StartPolling, so it never polls.
 //     (WPF BtnPresets_Click's RefreshPresetsList is dead: no XAML names the handler.)
 //     The FIVE that do not are restored in OnTabShown below:
 //       * StudioTab.OnTabShown() for "studio" and StudioTab.FocusRackEntry("haptics") for the

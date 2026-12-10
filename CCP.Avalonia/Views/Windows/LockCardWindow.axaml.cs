@@ -122,7 +122,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private int _lastInputLength;     // previous TxtInput.Text length, for the growth fail-safe
         private bool _sawTextInput;       // the text-input handler already credited this change
 
-        // Achievement tracking (kept so the counters the stubbed services want are already correct).
+        // Achievement tracking: CompleteCard hands these to App.Achievements, App.Quests and the Chaster
+        // typo tab, as WPF LockCardWindow.xaml.cs:917-924 does.
         private DateTime _startTime;
         private int _totalErrors;
         private int _totalCharsTyped;

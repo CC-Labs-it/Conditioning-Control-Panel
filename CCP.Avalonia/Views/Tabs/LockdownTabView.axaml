@@ -490,8 +490,9 @@
 
                                                  The press animation is the :pressed style at the
                                                  top of this file plus the transition below; the
-                                                 idle ember pulse needs LockdownPhotosafe and is
-                                                 stubbed in the code-behind.
+                                                 idle ember pulse is UpdateEmergencyExitPulse in
+                                                 the code-behind (WPF LockdownTabView.xaml.cs:267),
+                                                 held still under LockdownPhotosafe.
 
                                                  The art is the mushroom dome,
                                                  deliberately cropped clear of any baked-in

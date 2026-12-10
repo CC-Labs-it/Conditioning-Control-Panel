@@ -836,10 +836,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         /// Avalonia's ShowDialog is async and throws on an owner that is not on screen, so the
         /// visibility guard is the twin of WPF's implicit "Owner is showing".
         ///
-        /// <para>That window still carries its own stubs (several panel partials, audio preview,
-        /// art framing) and says so in its own notes. Opening it is still the right call: every
-        /// section it cannot edit is visibly absent rather than misreported, and its save path
-        /// writes a real mod.json.</para>
+        /// <para>Every WPF panel partial of that window has its twin here (Advanced, Barks, Draft,
+        /// Emotes with Core EmoteSetValidation, EventAudio with its audio preview, Mantras,
+        /// Personalities, Pools, Portraits, TextList, UiArt, and ArtFraming with its editor), and its
+        /// save path writes a real mod.json.</para>
         /// </summary>
         private async void BtnCreate_Click()
         {

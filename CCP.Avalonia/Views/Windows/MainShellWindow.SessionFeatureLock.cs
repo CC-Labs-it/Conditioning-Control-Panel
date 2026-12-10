@@ -28,8 +28,9 @@
 //
 // WHAT IS NOT, and why - not one of these is "wired when a service moves to Core":
 //   - ApplySessionLockToFeaturePopup's OTHER caller: _activeFeaturePopupContent, the dashboard
-//     tile popup. The popup host is MainShellWindow.TakeoverUi.cs / FeatureSettingsPopup, still a
-//     stub, so nothing sets that field and the painter is called for the rack only.
+//     tile popup. A WPF dead path: only ShowFeaturePopup (WPF MainWindow.Presets.cs:962-1000) sets
+//     that field and nothing calls it (every dashboard tile opens its Studio module instead,
+//     Presets.cs:1085-1093), so the painter is called for the rack only, as on WPF in practice.
 //   - SetToggleLock's ToolTipService.ShowOnDisabled has no Avalonia twin to need: Avalonia shows
 //     a ToolTip on a disabled control already, which is the whole reason WPF needed the flag.
 //

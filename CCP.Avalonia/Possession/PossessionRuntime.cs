@@ -15,15 +15,11 @@
 // Panic: every live runtime registers itself; PanicSurfaces "possession" calls UndoAllLive, which
 // returns every touched control's own transform and origin at once.
 //
-// Still WPF-only (later slices):
-//   possession-head-b: the shell host (MainWindow.Possession.cs walk: Possession.Role opt-in,
-//     InferLeafRole, size/placement filter, display names, the two overlay canvases), the Lockdown
-//     lifecycle (rungs from the timer, cadence NextDelay/FirstDelay, intensity/photosafe settings,
-//     scenes), EmberAttribution charge + Ghost, PossessionEvents tripwires, Warden,
-//     PossessionAudio, PossessionRemember, bark naming of IsBig effects.
-//   possession-head-c: the remaining effects - crack, dissolve, fall, ghost cursor, glitch portrait,
-//     melt, misroute, relabel, reorder doors, room warp, steal card, swap, toast, toggle lie,
-//     xp drain (opacity effects clamp to [0,1], P82).
+// The later slices have landed: the shell host and the Lockdown lifecycle run through the Core
+// PossessionDirector with this head's PossessionAvaloniaHead.cs (attribution EmberAttribution.cs, ghost
+// PossessionGhost.cs, Warden.cs, PossessionReactive.cs; PossessionAudio, PossessionRemember and the
+// tripwires live in CCP.Core/Services/Possession), the three scenes sit beside this file, and every
+// other WPF effect is under Effects/ (opacity effects clamp to [0,1], P82).
 
 using System;
 using System.Collections.Generic;

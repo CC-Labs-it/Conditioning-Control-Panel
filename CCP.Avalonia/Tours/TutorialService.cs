@@ -17,7 +17,9 @@ using Visual = global::Avalonia.Visual;
 // id, target name, tab key and order is WPF's. What this head changes is only how a step reaches the
 // app: TutorialHeadHooks (shell, demos, folder reveal) and the three prep helpers.
 //
-// not ported: EMI narrating a tour (WPF Services/EmiDesk/EmiTourNarrator.cs is not in Core).
+// EMI narrating a tour (WPF Services/EmiDesk/EmiTourNarrator.cs, attached in MainWindow.Settings.cs:570)
+// is ported as Tours/EmiTourPresence.cs, attached and detached by TutorialHead.StartOnShellAsync
+// (EmiTourPresenceTests): moments on EMI's one bus with her shipped lines, nothing spoken aloud.
 namespace ConditioningControlPanel.Avalonia.Tours
 {
     public enum TutorialStepPosition { Top, Bottom, Left, Right, Center }

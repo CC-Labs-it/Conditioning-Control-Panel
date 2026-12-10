@@ -27,8 +27,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
     /// chrome region.
     ///
     /// <para>Ported from WPF EmiDeskWindow and its partials. The frame clock drives the shared
-    /// chain table; pixel faces, art, body moves/FX, bubble/voice, alive and prop hosts remain
-    /// named ponytail stubs. EmiDeskService owns the real summon/dismiss path.</para>
+    /// chain table; the face is EmiFace.cs, and the alive poll, bubble, voice, props, pat, toss,
+    /// glass, ring, topmost and desk items are this class's sibling partials, each named for its WPF
+    /// twin. WPF's Tube.cs (SuspendForTube/ResumeFromTube) is a dead path there: SetTubeEmiVisible has
+    /// no caller (EmiDeskService.cs:21-23). EmiDeskService owns the real summon/dismiss path.</para>
     ///
     /// <para><b>Windowing.</b> WPF's recipe was AllowsTransparency + WindowStyle None + Topmost +
     /// ShowActivated false + <c>WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE</c> via
@@ -1813,8 +1815,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         // PORTED from ConditioningControlPanel/Windows/EmiDesk/EmiDeskWindow.React.cs, the physical
         // half of her reactions: the squash on a click and the drag wobble. It lands in THIS file
         // rather than a sibling partial because every call site is already here and both effects
-        // own transform slots this file builds. The PAT half of React.cs stays a stub - a pat is a
-        // chain, and no chain can run on this head yet (see PetFromClick below).
+        // own transform slots this file builds. The PAT half of React.cs is PetFromClick below (the
+        // poke ladder, cooldown, chime and pat feedback) with EmiDeskWindow.Pat.cs.
         //
         // Why raw animations and not chains, unchanged from the original: touch feedback must be
         // UNCONDITIONAL and instant, and a line engine that says "not now" would eat the one bit of
@@ -2691,17 +2693,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             if (_fxSweepTimer != null) { _fxSweepTimer.Stop(); _fxSweepTimer.Tick -= OnFxSweepDue; _fxSweepTimer = null; }
         }
 
-        // ---------------------------------------------------------------- sibling-partial stubs
+        // ---------------------------------------------------------------- sibling-partial entry points
 
-        // Everything below lives in one of the seven OTHER partials of the WPF class, none of which
-        // is part of this layer. Each is kept as a named no-op so the ported half of the widget
-        // still reads as the same code and the later layers have the exact call sites to fill in.
-        // React.cs and Fx.cs are no longer among them: both are real, above.
+        // The call sites below reach into the WPF class's OTHER partials. Every one of them is real
+        // on this head now (Alive.cs, Pat.cs, Props.cs and the rest beside this file); React.cs and
+        // Fx.cs live above.
 
-        /// <summary>ponytail: EmiDeskWindow.Alive.cs - the 100 ms gaze/idle poll. Starts with her.</summary>
+        /// <summary>WPF EmiDeskWindow.Alive.cs:151 StartAlive - the 100 ms gaze/idle poll
+        /// (EmiDeskWindow.Alive.cs StartGaze here). Starts with her.</summary>
         private void StartAlive() { _patPokes.Reset(); StartGaze(); }
 
-        /// <summary>ponytail: EmiDeskWindow.Alive.cs - stops the poll when she goes.</summary>
+        /// <summary>WPF EmiDeskWindow.Alive.cs:183 StopAlive - stops the poll and drops the prop when she goes.</summary>
         private void StopAlive() { UnhookPropLockdown(); HideProp(false); StopPatFeedback(); _patPokes.Reset(); StopGaze(); }
 
         /// <summary>WPF React.cs:119: the click pat shares the hover cooldown and books each poke.</summary>

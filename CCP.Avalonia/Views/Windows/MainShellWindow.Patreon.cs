@@ -1,6 +1,9 @@
 // WPF MainWindow.Patreon.cs: subscription gates, live tier rises and voice audio controls.
 // Account and companion editors live in their owning controls.
-// Community prompt transport and checkout/conversion follow-up remain unported.
+// Community prompts (WPF :2353-2500 Refresh/Deactivate/Browse/Import/Export) are ported in
+// Controls/Companion/Runtime/WorkshopCommunityCell.axaml.cs and MakeHerYoursView; the conversion rows WPF
+// MaybePostConversionRows posts (Inbox.cs:164: lapse, relock, pass-ends, member hello, post code) are
+// MainShellWindow.LapseRows.cs, DailyGiftRows.cs and Inbox.cs.
 
 using System.Linq;
 using Avalonia;
@@ -60,7 +63,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF MainWindow.Patreon.cs:92, over the shared Core flag pass. Skipped while the seam is
         /// unseeded: WPF never runs it before App.Patreon exists, and a head that cannot read the account
         /// must not wipe a patron's settings. Keyword and window awareness reconcile below and the lapse
-        /// stops mantra chant and Takeover; OCR and the haptics mixer remain follow-ups here.</summary>
+        /// stops mantra chant and Takeover; the keyword engine, its screen OCR and the keyboard source stop
+        /// through KeywordTriggerHead.Sync (WPF :187-189).</summary>
         private bool _lapseUnsaved;   // cleared in memory, not yet written by an entitlement event
 
         private void EnforceEntitlementLapse(bool persist)

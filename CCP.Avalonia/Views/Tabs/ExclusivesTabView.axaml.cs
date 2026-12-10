@@ -34,7 +34,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     /// <c>RoundClipOnResize</c> - WPF's ClipToBounds is rectangular, so a rounded host needed clip
     /// geometry tracked against every resize; an Avalonia Border clips its child to its own
     /// CornerRadius, so the helper has no work left. Its two other callers were MainWindow's card
-    /// builder, which is not ported either.</para>
+    /// builder, whose cards are this view's ExclusiveCardRow / ExclusiveGroupRow templates (RefreshVault).</para>
     /// </summary>
     public partial class ExclusivesTabView : UserControl
     {
