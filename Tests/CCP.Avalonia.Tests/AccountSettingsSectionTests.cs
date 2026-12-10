@@ -653,6 +653,55 @@ public sealed class AccountSettingsSectionTests
             }
         });
     }
+    private sealed class NoChaster : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
+    }
+
+    /// <summary>Audit c29 item 1: WPF AccountSettingsSection.xaml.cs:226 opens the consent page through
+    /// BrowserLauncher.OpenUrlOrPrompt(url, "link Chaster"): with no browser the link is copied and a box says so.
+    /// The consent page here is the loopback stand-in (no real Chaster), the launch and the box are seams.</summary>
+    [Fact]
+    public Task ChasterLinkWithNoBrowserCopiesTheConsentLinkAndSaysSo() => RunAsync(async (shell, section, s, _) =>
+    {
+        var (oldService, oldApi) = (ChasterHead.Service, Environment.GetEnvironmentVariable(ChasterHead.EnvVar));
+        var (oldLaunch, oldPrompt, oldRefused) = (MessageDialog.LaunchLink, MessageDialog.LinkCopiedPrompt, MessageDialog.LinkRefused);
+        var dir = Directory.CreateTempSubdirectory("ccp-account-chaster-").FullName;
+        var prompted = new TaskCompletionSource<(Window Owner, string Url, string? Purpose)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tokens = new SecretChasterTokenStore();   // backed by this harness's in-memory secrets
+        var chaster = new ConditioningControlPanel.Services.Chaster.ChasterService(
+            new ConditioningControlPanel.Services.Chaster.ChasterClient(new NoChaster()), tokens, Path.Combine(dir, "chaster_tab.json"),
+            () => new ConditioningControlPanel.Services.Chaster.ChasterOptions(false, null, new HashSet<string>()));
+        try
+        {
+            Environment.SetEnvironmentVariable(ChasterHead.EnvVar, "http://127.0.0.1:47899");
+            MessageDialog.LaunchLink = (_, _) => Task.FromResult(false);
+            MessageDialog.LinkRefused = _ => false;
+            MessageDialog.LinkCopiedPrompt = (owner, url, purpose) => { prompted.TrySetResult((owner, url, purpose)); return Task.CompletedTask; };
+            tokens.Clear();
+            ChasterHead.Service = chaster;
+            section.OnSectionShown();
+            Dispatcher.UIThread.RunJobs();
+            Click(section, "BtnChasterLink");
+            var p = await prompted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Same(shell, p.Owner);
+            Assert.Equal("link Chaster", p.Purpose);
+            Assert.StartsWith("http://127.0.0.1:47899/", p.Url);
+        }
+        finally
+        {
+            chaster.CancelLink();
+            Dispatcher.UIThread.RunJobs();
+            ChasterHead.Service = oldService;
+            chaster.Dispose();
+            tokens.Clear();
+            Environment.SetEnvironmentVariable(ChasterHead.EnvVar, oldApi);
+            (MessageDialog.LaunchLink, MessageDialog.LinkCopiedPrompt, MessageDialog.LinkRefused) = (oldLaunch, oldPrompt, oldRefused);
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    });
+
     private sealed class LinkServer(bool success) : HttpMessageHandler
     {
         internal readonly List<string> Paths = new();

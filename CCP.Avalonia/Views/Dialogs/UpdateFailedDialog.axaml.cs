@@ -106,29 +106,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         {
             ManualDownloadRequested = true;
 
-            // The WPF path went through BrowserLauncher, whose last resort was the clipboard, so
-            // a machine with no usable browser still got the link. Same two steps here - and note
-            // the launcher REPORTS failure rather than throwing when nothing handles the URI
-            // (no xdg-open, no default browser), which is exactly the case that needs the
-            // fallback, so the result is checked as well as the exception.
-            var opened = false;
+            // WPF UpdateFailedDialog.xaml.cs:85 BrowserLauncher.OpenUrlOrPrompt(..., "open the download page"):
+            // a machine with no usable browser gets the link on the clipboard and a box saying so,
+            // before this dialog closes. The launcher REPORTS failure rather than throwing when nothing
+            // handles the URI (no xdg-open, no default browser), so the result is what is checked.
             try
             {
-                opened = await Platform.ExternalOpener.OpenAsync(this, ReleasesPageUrl);
+                await MessageDialog.OpenUrlOrPromptAsync(this, ReleasesPageUrl, "open the download page");
             }
             catch (Exception ex)
             {
                 Log.Warning(ex, "Failed to open the download page");
-            }
-
-            if (!opened)
-            {
-                Log.Warning("Could not open the download page; copying the link instead");
-                try
-                {
-                    if (Clipboard is not null) await Clipboard.SetTextAsync(ReleasesPageUrl);
-                }
-                catch { /* clipboard may be locked by another app */ }
             }
 
             Close(true);

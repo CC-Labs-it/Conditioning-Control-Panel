@@ -1546,8 +1546,8 @@ namespace ConditioningControlPanel.Avalonia
                 // WPF App.xaml.cs:494: the weekly Graded Intake pass. Its TierChanged hooks are
                 // attached by AccountSeed.Seed() below, once the providers exist.
                 CoreEntitlement.IntakePassAvailableProvider = () => IntakePass.IsPassAvailable;
-                // WPF App.xaml.cs:2875/2941: the one HapticService, gated (premium / daily free) in its
-                // mixer. Connects only to what the user runs (Intiface at ButtplugUrl, Lovense Remote).
+                // WPF App.xaml.cs:2875/2941: the one HapticService; its mixer asks HapticsAccess, open to every
+                // account since 2026-11-11 (toys are free). Connects only to what the user runs (Intiface at ButtplugUrl, Lovense Remote).
                 // WPF App.xaml.cs:3218: seed the clock before constructing the haptic service.
                 SeedHapticPlaybackTime();
                 SeedHapticsMoment();   // before AutoConnect below, so its hapticsConnected reaches EMI

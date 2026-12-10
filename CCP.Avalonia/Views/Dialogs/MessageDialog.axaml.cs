@@ -121,6 +121,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 lead + Loc.GetF("msg_browser_link_copied", url), MessageIcon.Information);
         }
 
+        /// <summary>Test seam: the launch half (ExternalOpener.OpenAsync, which already runs WPF's browser fallbacks).</summary>
+        internal static System.Func<TopLevel?, string, Task<bool>> LaunchLink = Platform.ExternalOpener.OpenAsync;
+        /// <summary>Test seam: the failure half (<see cref="ShowLinkCopiedAsync"/>).</summary>
+        internal static System.Func<Window, string, string?, Task> LinkCopiedPrompt = ShowLinkCopiedAsync;
+        /// <summary>True when the sandbox, not the browser, refused the link: no clipboard write and no prompt,
+        /// as <c>SafeHyperlinkButton.Refused</c>. Test seam.</summary>
+        internal static System.Func<string, bool> LinkRefused = url => !Platform.ExternalOpener.Allowed(url);
+
+        /// <summary>WPF BrowserLauncher.OpenUrlOrPrompt whole (Helpers/BrowserLauncher.cs:62-82): open
+        /// <paramref name="url"/>; when no browser takes it, copy it and say so in a box owned by
+        /// <paramref name="top"/>'s window. True when the browser opened.</summary>
+        public static async Task<bool> OpenUrlOrPromptAsync(TopLevel? top, string? url, string? purpose = null)
+        {
+            if (string.IsNullOrWhiteSpace(url) || LinkRefused(url)) return false;
+            if (await LaunchLink(top, url)) return true;
+            if (top is Window owner) await LinkCopiedPrompt(owner, url, purpose);
+            else
+            {
+                Serilog.Log.Warning("Could not open a link and no window to explain it in; copying it");
+                try { if (top?.Clipboard is { } c) await c.SetTextAsync(url); } catch { /* clipboard may be locked */ }
+            }
+            return false;
+        }
+
         /// <summary>Asks the user something. True only on OK - Cancel and the X both answer false.</summary>
         /// <param name="defaultToCancel">
         /// Puts Enter on Cancel instead of OK, for a question where the safe answer is "no": the

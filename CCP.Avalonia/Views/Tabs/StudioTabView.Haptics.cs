@@ -17,8 +17,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// <summary>
         /// The haptics enable lives on the nested <c>AppSettings.Haptics</c> object, which raises
         /// no INPC of its own, so the shared settings listener never sees it move. Hook the page's
-        /// master box instead, additively: the page owns the real handler (premium gate and its
-        /// revert included). Once-only, from Loaded.
+        /// master box instead, additively: the page owns the real handler (the HapticsAccess door, open to
+        /// every account since 2026-11-11, and its revert). Once-only, from Loaded.
         /// </summary>
         private void HookHapticsModule()
         {

@@ -367,8 +367,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             _ => "chaster_ladder_why_other",
         };
 
-        // WPF opens ChasterRaffle.RulesUrl (a static page, not an API) or copies it.
-        private void LnkRaffleRules_Click(object? sender, RoutedEventArgs e) => _ = OpenAsync(ChasterRaffle.RulesUrl);
+        // WPF ChasterTabView.Ladder.cs:393 opens ChasterRaffle.RulesUrl (a static page, not an API) or copies it and says so.
+        private void LnkRaffleRules_Click(object? sender, RoutedEventArgs e) => _ = OpenAsync(ChasterRaffle.RulesUrl, Loc.Get("chaster_raffle_rules"));
 
         // ============================== the scrap (WPF ChasterTabView.Scrap.cs) ==============================
 
