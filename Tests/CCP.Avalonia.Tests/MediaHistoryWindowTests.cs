@@ -572,4 +572,60 @@ public sealed class MediaHistoryWindowTests
         }
         return Task.CompletedTask;
     });
+
+    /// <summary>WPF MediaHistoryWindow.xaml:232-237: the source line is a read-only box capped at 54 px that
+    /// scrolls, so a long link that wraps past three lines can still be read to its end and selected.</summary>
+    [Fact]
+    public Task MediaLog_long_source_link_scrolls_inside_its_54px_box() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<App>()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var dir = Directory.CreateTempSubdirectory("ccp-mhw-").FullName;
+        var history = new MediaHistoryService(Path.Combine(dir, "media_history.json"));
+        var before = App.MediaHistory;
+        MediaHistoryWindow? w = null;
+        try
+        {
+            App.MediaHistory = history;
+            var url = "https://cdn.example.com/" + string.Concat(Enumerable.Repeat("a-very-long-path-segment/", 24)) + "x.jpg";
+            // Evidence runs only: real pictures from the local kit sit under the link, so the list shows real thumbs.
+            var evidence = System.Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR");
+            var kit = @"C:\tc-ad\pics\2026-11-26\stills";
+            if (!string.IsNullOrEmpty(evidence) && Directory.Exists(kit))
+                history.RecordImages(Directory.GetFiles(kit, "*.jpg").Take(4).ToArray());
+            history.RecordImages(new[] { url });
+            w = new MediaHistoryWindow();
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            w.FindControl<ListBox>("MediaList")!.SelectedIndex = 0;
+            Dispatcher.UIThread.RunJobs();
+            var path = w.FindControl<SelectableTextBlock>("PreviewPath")!;
+            var scroll = Assert.IsType<ScrollViewer>(path.Parent);
+            Assert.Equal(54, scroll.MaxHeight);
+            Assert.Equal(global::Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, scroll.VerticalScrollBarVisibility);
+            Assert.Contains("x.jpg", path.Text);
+            w.UpdateLayout();
+            Assert.True(scroll.Bounds.Height <= 54);
+            Assert.True(scroll.Extent.Height > scroll.Viewport.Height);   // the rest of the link is a scroll away
+            if (!string.IsNullOrEmpty(evidence))
+            {
+                Directory.CreateDirectory(evidence);
+                for (int i = 0; i < 20; i++) { Dispatcher.UIThread.RunJobs(); System.Threading.Thread.Sleep(50); }   // thumbs decode
+                HeadlessRendering.RenderLiveTree(w);
+                using var frame = w.CaptureRenderedFrame();
+                frame?.Save(Path.Combine(evidence, "MediaLog-long-link.png"));
+            }
+        }
+        finally
+        {
+            w?.Close();
+            App.MediaHistory = before;
+            history.Dispose();
+            Dispatcher.UIThread.RunJobs();
+            Directory.Delete(dir, true);
+        }
+        return Task.CompletedTask;
+    });
 }

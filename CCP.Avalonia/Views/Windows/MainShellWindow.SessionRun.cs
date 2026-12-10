@@ -381,6 +381,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         internal Func<TimeSpan, Task> SessionSummaryDelay = delay => Task.Delay(delay);
 
+        /// <summary>WPF MainWindow.Presets.cs:1767: the video host's teardown is still running.</summary>
+        internal Func<bool> SessionSummaryCleaning = () => Overlays.MandatoryVideoOverlay.Instance.RecapCleaning;
+
+        /// <summary>WPF MainWindow.Presets.cs:1804-1805: a clip is playing or a browser video session is up.</summary>
+        internal Func<bool> SessionSummaryVideoUp = () => CoreEngine.Video?.IsPlaying == true
+            || Overlays.MandatoryVideoOverlay.Instance.RecapBrowserSessionActive;
+
+        /// <summary>WPF MainWindow.Presets.cs:1773-1776: cleaning, playing, a browser session or open video windows.</summary>
+        internal bool SessionSummaryVideoBusy() => SessionSummaryCleaning() || SessionSummaryVideoUp()
+            || Overlays.MandatoryVideoOverlay.Instance.RecapHasOpenWindows;
+
         internal void OnSessionLogReady(object? sender, SessionLogReadyEventArgs e)
         {
             if (_windowClosed || _exitRequested) return;
@@ -394,15 +405,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 RefreshTakeawayShelf();
                 try
                 {
-                    await SessionSummaryPresentation.WaitForVideoAsync(
-                        () => CoreEngine.Video?.IsPlaying == true, SessionSummaryDelay,
-                        () => _windowClosed || _exitRequested);
+                    // WPF MainWindow.Presets.cs:1767-1789: 200 ms tries while the video side is busy, 15 at most,
+                    // 50 while a teardown is still running.
+                    await SessionSummaryPresentation.WaitForVideoAsync(SessionSummaryVideoBusy, SessionSummaryCleaning,
+                        SessionSummaryDelay, () => _windowClosed || _exitRequested);
                     if (_windowClosed || _exitRequested) return;
                     var dialog = new SessionCompleteWindow(log);
                     // WPF MainWindow.Presets.cs:1790 (#1303): under a lock card, pop quiz or Bubble
                     // Count cover the recap opens passive - non-modal, not activated - and only one.
-                    // WPF MainWindow.Presets.cs:1784: recheck playback after waiting; timeout stays passive.
-                    var passive = SessionSummaryPresentation.Decide(CoreEngine.Video?.IsPlaying == true, LockCardWindow.IsAnyOpen(),
+                    // WPF MainWindow.Presets.cs:1804-1805: recheck playback and the browser session after
+                    // waiting; timeout stays passive.
+                    var passive = SessionSummaryPresentation.Decide(SessionSummaryVideoUp(), LockCardWindow.IsAnyOpen(),
                         PopQuizWindow.IsAnyOpen(), BubbleCountWindow.IsAnyOpen()) == SessionSummaryPresentation.Mode.Passive;
                     dialog.Topmost = !passive;   // WPF MainWindow.Presets.cs:1799
                     if (passive)
