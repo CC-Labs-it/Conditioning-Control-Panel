@@ -158,6 +158,26 @@ public sealed class ConversationPageTests
             if (System.Environment.GetEnvironmentVariable("CCP_CONVERSATION_RENDER") is { Length: > 0 } png)
                 shell.CaptureRenderedFrame()?.Save(png);
 
+            // Audit d9 item 2: WPF's Refresh also re-synced the memory sheet (_room.MemoryVm.Sync). The sheet's
+            // values now live on Companion > AI; they must read the account in force when that page shows.
+            brain.EnsureCurrentAccount();
+            brain.Memory.AddFact("loves the rain", MemoryFactKind.Preference, source: ConditioningControlPanel.Services.Companion.Brain.MemoryFact.SourceApp);
+            brain.Memory.UpdateProfileSignal(MemoryStore.KeyPreferredName, "Ash");
+            static (string[] Facts, string Name) AiPageReads(MainShellWindow host)
+            {
+                var ai = host.GetLogicalDescendants().OfType<AiPage>().Single();
+                var diary = ai.GetLogicalDescendants().OfType<MemoryDiaryView>().Single();
+                var name = ai.GetLogicalDescendants().OfType<PreferredNameEditor>().Single();
+                return (diary.ViewModel!.Facts.Where(f => !f.IsDormant).Select(f => f.Text).ToArray(), name.NameBox.Text ?? "");
+            }
+            shell.ShowTab("companionai");
+            Dispatcher.UIThread.RunJobs();
+            var before = AiPageReads(shell);
+            Assert.Equal(new[] { "loves the rain" }, before.Facts);
+            Assert.Equal("Ash", before.Name);
+            shell.ShowTab("companion");
+            Dispatcher.UIThread.RunJobs();
+
             // An account switch (CoreAccount.UnifiedIdentityChanged) drops the other account's thread and draft.
             page.Vm.Draft = "half typed";
             CoreAccount.UnifiedUserId = "conv-B";
@@ -172,6 +192,10 @@ public sealed class ConversationPageTests
             // Companion > AI carries the preferred-name editor above the diary; clicking Save writes the profile.
             shell.ShowTab("companionai");
             Dispatcher.UIThread.RunJobs();
+            // The other account's diary and name are gone; nothing on the page still shows account A.
+            var after = AiPageReads(shell);
+            Assert.Empty(after.Facts);
+            Assert.Equal("", after.Name);
             var editor = shell.GetLogicalDescendants().OfType<AiPage>().Single()
                 .GetLogicalDescendants().OfType<PreferredNameEditor>().Single();
             editor.NameBox.Text = "  Kim   Rose ";
