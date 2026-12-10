@@ -37,6 +37,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
 
         private DispatcherTimer? _blink;
         private bool _introPlayed;
+        private static bool IsV2 => global::ConditioningControlPanel.Services.Companion.CompanionExperience.IsV2Enabled;
         private AwarenessPrivacyViewModel? _observed;
 
         public AwarenessPrivacyView()
@@ -116,6 +117,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
             Observe(ViewModel);
             WipeConfirm.Bind(ViewModel?.WipeCommand);
             if (IsEffectivelyVisible) StartRefresh();
+            // WPF AwarenessPrivacyView.xaml.cs:72: under v2 a load while hidden does not spend the intro; the
+            // next load on screen plays it.
+            if (IsV2 && !IsEffectivelyVisible) return;
             // Normal, never Loaded — DispatcherPriority.Loaded is starved in this app.
             Dispatcher.UIThread.Post(() =>
             {
@@ -179,7 +183,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
         /// <summary>Sweeps the dormant block's shimmer once. No-op when Train 2 is live.</summary>
         public void PlayIntro()
         {
-            if (!IsLoaded) return;
+            // WPF AwarenessPrivacyView.xaml.cs:194: under v2 a card that is not on screen never sweeps.
+            if (!IsLoaded || (IsV2 && !IsEffectivelyVisible)) return;
             if (!(ViewModel?.IsDormant ?? false)) return;
             var host = this.FindControl<Border>("DormantHost");
             var shimmer = this.FindControl<Border>("DormantShimmer");
