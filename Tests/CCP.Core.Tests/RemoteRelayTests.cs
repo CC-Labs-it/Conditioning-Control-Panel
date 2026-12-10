@@ -792,6 +792,27 @@ public sealed class RemoteRelayTests
         finally { CoreBouncingText.IsRunningProvider = saved; }
     }
 
+    // WPF RemoteControlService.cs:922: "session" is App.IsSessionRunning (a preset, program, remote or leash
+    // session), never the bare engine a plain Start runs.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Status_lists_session_only_while_a_session_runs(bool sessionRunning)
+    {
+        var saved = CoreSession.IsSessionRunningProvider;
+        try
+        {
+            CoreSession.IsSessionRunningProvider = () => sessionRunning;
+            var f = new FakeRelay();
+            using var r = Relay(f);
+            await r.StartAsync("full");
+            await r.PushStatusNowAsync();
+            var active = f.Seen.Last(x => x.Path == "/v2/remote/status").Body["active_services"]!.Values<string>().ToArray();
+            Assert.Equal(sessionRunning, active.Contains("session"));
+        }
+        finally { CoreSession.IsSessionRunningProvider = saved; }
+    }
+
     [Fact]
     public void A_sandbox_never_reaches_the_real_relay()
     {

@@ -181,6 +181,9 @@ public sealed class LeashAskTests
             var card = ask.Card;
             Assert.Equal(new[] { OfferId }, seen); // Seen once, however many surfaces show it.
             Assert.Equal(Loc.GetF("leash_explain_leashed_cut", "F10"), Tagged<Grid>(card, "leash-explain-line:cut").Children.OfType<TextBlock>().Single().Text);
+            // WPF LeashExplainCard.cs:127-128: the bullets carry the drawn eye and scissors glyphs (LeashExplainArt.cs:174-191).
+            Assert.Contains(Tagged<Grid>(card, "leash-explain-line:see").Children, c => (string?)c.Tag == "leash-explain-glyph:eye");
+            Assert.Contains(Tagged<Grid>(card, "leash-explain-line:cut").Children, c => (string?)c.Tag == "leash-explain-glyph:scissors");
             Assert.Equal(Loc.Get(LeashLevelGuide.TaglineKey(LeashIntensity.Standard)), Tagged<TextBlock>(card, "leash-guide-tagline").Text);
             Assert.False(Tagged<ScrollViewer>(card, "leash-guide-table").IsVisible);
             LeashGateCardTests.Click(Tagged<Button>(card, "leash-guide-toggle"));

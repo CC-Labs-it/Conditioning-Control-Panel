@@ -635,7 +635,7 @@ namespace ConditioningControlPanel.Services
             if (CoreHaptics.Service?.IsConnected == true) list.Add("haptics");   // WPF 7b22ece8c: trigger_haptic will land
             if (!s.PanicKeyEnabled) list.Add("no_panic");
             if (RemoteCommands.AutonomyRunning?.Invoke() == true) list.Add("autonomy");
-            if (CoreEngine.IsRunning) list.Add("session");
+            if (CoreSession.IsSessionRunning) list.Add("session");   // WPF RemoteControlService.cs:922 App.IsSessionRunning: a session, not the bare engine
             if (CoreFlash.IsRunning) list.Add("flash_loop");
             if (CoreEngine.Video?.IsRunning == true) list.Add("video_loop");
             if (CoreSubliminal.IsRunning) list.Add("subliminal_loop");

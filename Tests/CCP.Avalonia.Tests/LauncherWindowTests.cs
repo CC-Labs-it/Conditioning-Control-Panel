@@ -665,6 +665,38 @@ public sealed class LauncherWindowTests
         Assert.Equal("https://example.invalid/#new", opened);
     });
 
+    /// <summary>WPF MainWindow.ClaimRemoteSubjectAsync (MainWindow.RemoteControl.cs:499-512): the lobby is
+    /// refreshed only after a claim brought a session url back; a refused or failed claim asks nothing more.</summary>
+    [Fact]
+    public void LobbyClaimRefreshesTheLobbyOnlyAfterAUrlCameBack() => Run(shell =>
+    {
+        var rounds = 0;
+        var launcher = new LauncherWindow();
+        typeof(LauncherWindow).GetField("_panel", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(launcher, shell);
+        launcher.CreateLobby = () => new LobbyPoll(new LobbyTimer(), () => true, () => Array.Empty<Friend>(),
+            () => Task.FromResult(PbpLobbyReply.Empty), () => Task.FromResult(OpenTablesReply.Empty),
+            () => { rounds++; return Task.FromResult(((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true)); });
+        launcher.ReadLobbyGates = () => LobbyGates.From(true, true, true);
+        launcher.OpenLobbyUrl = _ => true;
+        var join = typeof(LauncherWindow).GetMethod("JoinLobbyRow", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var row = new LobbyRow { Game = LobbyGame.Remote, State = LobbyRowState.Open, Key = "subject" };
+        try
+        {
+            launcher.Show();
+            Dispatcher.UIThread.RunJobs();
+            var before = rounds;
+            launcher.ClaimLobbySubject = (_, _) => Task.FromResult<string?>(null);
+            join.Invoke(launcher, new object[] { row });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(before, rounds);
+            launcher.ClaimLobbySubject = (_, _) => Task.FromResult<string?>("https://example.invalid/#pin");
+            join.Invoke(launcher, new object[] { row });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(before + 1, rounds);
+        }
+        finally { launcher.Close(); }
+    });
+
     [Fact]
     public void HiddenBoot_ConcealsTheWholeWindowUntilRoutingCompletes() => Run(shell =>
     {
