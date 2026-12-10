@@ -73,6 +73,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             InitializeComponent();
             PrivacyPanel = new ProfilePrivacyPanel();
             PrivacyPanel.PrivacyChanged += RefreshPrivacyActions;
+            // WPF Browser.cs:1501/1525/1545: a link, a failed link or a Discord sign-out that leaves an account repaints
+            // the tab and your own card; a sign-out that ends the account has already cleared the card (ClearAccountData).
+            PrivacyPanel.DiscordActionFinished += () =>
+            {
+                if (CoreAccount.IsLoggedIn) UpdateDiscordTabUI();
+                else RefreshPrivacyActions();
+            };
             AttachedToVisualTree += (_, _) => { RefreshPrivacyActions(); CoreMods.ModChanged += OnArtModChanged; PaintStatBadges(); };
             DetachedFromVisualTree += (_, _) => CoreMods.ModChanged -= OnArtModChanged;
             PaintStatBadges();
@@ -122,11 +129,34 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (!ProfileCardWrapper.IsVisible) _ = ViewMyProfileAsync();
         }
 
+        /// <summary>WPF MainWindow.Browser.cs:1556 UpdateDiscordTabUI, run on every Profile tab show, after a sign-in,
+        /// a Discord link or a Discord sign-out that leaves an account, and after the share prompt's Yes: the link
+        /// prompts and sharing switches repaint, your own name goes in the search box, and your own card is drawn
+        /// again from local stats (a search still in flight is dropped, so it cannot land over it).</summary>
+        internal void UpdateDiscordTabUI()
+        {
+            RefreshPrivacyActions();
+            PrivacyPanel.RefreshPrivacy();
+            Host?.RefreshProfileShareButton();
+            // WPF Browser.cs:1638-1644: pre-fill the search bar with your own name.
+            if (OwnDisplayName() is { Length: > 0 } name) TxtProfileSearch.Text = name;
+            InvalidateProfileRequests();
+            DisplayOwnProfile();
+        }
+
+        /// <summary>WPF Browser.cs:1639-1640, 1668-1669, 2546-2549, 2589-2592: the unified name, else Discord's custom
+        /// name, else Discord's name, else Patreon's. A null-only fallback, as WPF's <c>??</c> chain.</summary>
+        internal static string? OwnDisplayName() =>
+            CoreSettings.Current.UserDisplayName
+            ?? Platform.AccountSeed.Discord?.CustomDisplayName
+            ?? Platform.AccountSeed.Discord?.DisplayName
+            ?? Platform.AccountSeed.Patreon?.DisplayName;
+
         /// <summary>WPF BtnViewMyProfile_Click: your board row when you are on it, else the local card.</summary>
         internal async Task ViewMyProfileAsync()
         {
             var req = ++_cardRequest;
-            var name = CoreSettings.Current.UserDisplayName;
+            var name = OwnDisplayName();
             var entry = string.IsNullOrEmpty(name) ? null : await FindOnBoardAsync(name);
             if (req != _cardRequest) return;
             if (entry != null) DisplayProfileEntry(entry); else DisplayOwnProfile();
@@ -250,7 +280,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // WPF ResolveProfilePictureUnavailable: a failed lookup must not leave the slot Pending forever.
             if (lookup == null) { Host?.ResolveProfilePictureUnavailable(); return; }
             SetOnline(lookup.IsOnline, lookup.IsOnline ? "Online" : "Offline");
-            var own = string.Equals(name, CoreSettings.Current.UserDisplayName, StringComparison.OrdinalIgnoreCase);
+            // WPF Browser.cs:2546-2550, 2589-2594: "this card is me" reads the whole own-name chain.
+            var own = OwnDisplayName() is { Length: > 0 } me && string.Equals(name, me, StringComparison.OrdinalIgnoreCase);
             // WPF Browser.cs:2504: the server's picture, else your own Discord one on your own card.
             Host?.LoadProfilePicture(!string.IsNullOrEmpty(lookup.AvatarUrl) ? lookup.AvatarUrl : own ? OwnPictureUrl() : null);
             if (own)
@@ -435,8 +466,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (_viewingOwn)
                 ShowDiscordAction(CoreSettings.Current.AllowDiscordDm
                     ? (_profileEntry != null ? _profileEntry.DiscordId : Platform.AccountSeed.Discord?.UserId) : null,
+                    // WPF Browser.cs:2086-2087: your unified name, else Discord's custom name, else the raw Discord id.
                     _profileEntry != null ? _profileEntry.DisplayName
-                        : CoreSettings.Current.UserDisplayName ?? Platform.AccountSeed.Discord?.CustomDisplayName);
+                        : CoreSettings.Current.UserDisplayName ?? Platform.AccountSeed.Discord?.CustomDisplayName
+                          ?? Platform.AccountSeed.Discord?.UserId);
         }
 
         private void ShowDiscordAction(string? id, string? label)
@@ -454,8 +487,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// WPF — that handler drives BtnDiscordTabLogin on the long-lived panel instance.</summary>
         private async void BtnDiscordTabLogin_Click(object? sender, RoutedEventArgs e)
         {
+            // The panel's DiscordActionFinished repaints the tab afterwards (WPF Browser.cs:1545 UpdateDiscordTabUI).
             await PrivacyPanel.LoginAsync(Host);
-            RefreshPrivacyActions();   // WPF Browser.cs:1536 UpdateDiscordTabUI after the link attempt
         }
 
         /// <summary>Opens the relocated sharing controls, exactly as the WPF handler does

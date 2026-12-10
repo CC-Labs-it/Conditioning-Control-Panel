@@ -161,6 +161,8 @@ public sealed class ProfileBubbleTests
         var s = service.Current;
         s.MotionLevel = MotionLevel.Full;
         s.PerformanceMode = false;
+        // Every Profile show redraws your own card (WPF UpdateDiscordTabUI), so the OG card is your own one.
+        s.IsSeason0Og = true;
         var time = new SteppedTime();
         global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.Time = time;
         var shell = new MainShellWindow();

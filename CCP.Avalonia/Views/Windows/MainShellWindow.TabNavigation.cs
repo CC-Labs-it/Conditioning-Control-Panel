@@ -317,7 +317,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     // WPF DiscordTabView IsVisibleChanged -> MainWindow.ProfileFx.cs:OnProfileTabVisibilityChanged
                     // (incoming tab): sharing footer, share-button gate, me-first, OG loop + card stagger.
                     // Its vat poll half runs from the page's IsVisible hook (MainShellWindow.ProfileVat.cs).
-                    case "discord": UpdateProfileSharingSummary(); RefreshProfileShareButton(); ProfilePage?.EnsureProfileMeFirst(); OnProfileTabShownFx(); MaybeShowFeatureIntro("profile-hub", "discord"); break;
+                    // WPF TabNavigation.cs:641 UpdateDiscordTabUI on every show: your own name in the search box and your
+                    // own card with fresh stats. Me-first runs after it, so (as on WPF) it never finds the card empty.
+                    case "discord": UpdateProfileSharingSummary(); RefreshProfileShareButton(); ProfilePage?.UpdateDiscordTabUI(); ProfilePage?.EnsureProfileMeFirst(); OnProfileTabShownFx(); MaybeShowFeatureIntro("profile-hub", "discord"); break;
 
                     // WPF MainWindow.TabNavigation.cs:292/367: throttled share-status polls on tab open.
                     case "presets":

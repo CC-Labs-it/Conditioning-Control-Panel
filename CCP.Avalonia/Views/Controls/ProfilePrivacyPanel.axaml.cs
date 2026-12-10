@@ -45,6 +45,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         internal event System.Action? PrivacyChanged;
 
+        /// <summary>The Discord button's sign-in, link or sign-out has finished, whatever its outcome (WPF
+        /// BtnDiscordTabLogin_Click ends every path that keeps an account in UpdateDiscordTabUI).</summary>
+        internal event System.Action? DiscordActionFinished;
+
         private bool _paintingLocal;
 
         // Adapted from parity/trunk 4f739180ca68a1e45f62c70a78d2bfbd0f1afcc0.
@@ -122,7 +126,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 await DiscordAction(shell);
             }
             catch (System.Exception ex) { Serilog.Log.Warning(ex, "Privacy panel Discord action failed"); }
-            finally { RefreshPrivacy(); }
+            finally { RefreshPrivacy(); DiscordActionFinished?.Invoke(); }
         }
 
         private bool _paintingPresence;

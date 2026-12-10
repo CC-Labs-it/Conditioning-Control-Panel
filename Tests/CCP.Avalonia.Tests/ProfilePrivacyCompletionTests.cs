@@ -143,6 +143,110 @@ public sealed class ProfilePrivacyCompletionTests
         return Task.CompletedTask;
     });
 
+    /// <summary>WPF MainWindow.Browser.cs:2080-2089: your own card's chip reads your unified name, else Discord's custom
+    /// name, else the raw Discord id; this head said "Message on Discord" when both names were empty.</summary>
+    [Fact]
+    public Task OwnCardChipFallsBackToTheRawDiscordId() => Run((shell, tab) =>
+    {
+        var s = CoreSettings.Current;
+        s.AllowDiscordDm = true;
+        s.UserDisplayName = null;
+        AccountSeed.Discord!.CustomDisplayName = null;
+        tab.DisplayOwnProfile();
+        var label = tab.FindControl<TextBlock>("TxtProfileDiscordId")!;
+        Assert.True(tab.FindControl<Button>("BtnProfileDiscord")!.IsVisible);
+        Assert.Equal("123456", label.Text);
+        AccountSeed.Discord.CustomDisplayName = "Custom";
+        tab.DisplayOwnProfile();
+        Assert.Equal("Custom", label.Text);
+        s.UserDisplayName = "me";
+        tab.DisplayOwnProfile();
+        Assert.Equal("me", label.Text);
+        return Task.CompletedTask;
+    });
+
+    /// <summary>WPF MainWindow.Browser.cs:1556-1648 UpdateDiscordTabUI runs on EVERY Profile tab show (and the header
+    /// bubble's click is a ShowTab("discord")): your own name goes in the search box and your own card is drawn again
+    /// with fresh stats, even over someone else's card. A Discord link that keeps the account does the same.</summary>
+    [Fact]
+    public Task EveryProfileTabShowPrefillsYourNameAndRedrawsYourOwnCard() => Run(async (shell, tab) =>
+    {
+        var s = CoreSettings.Current;
+        var oldLogin = CoreAccount.IsLoggedInProvider;
+        try
+        {
+            s.OfflineMode = true;
+            s.UserDisplayName = "me";
+            s.PlayerLevel = 5;
+            shell.Show();
+            shell.ShowTab("discord");
+            var search = tab.FindControl<TextBox>("TxtProfileSearch")!;
+            var name = tab.FindControl<TextBlock>("TxtProfileViewerName")!;
+            var level = tab.FindControl<TextBlock>("TxtProfileViewerLevel")!;
+            Assert.Equal(("me", "me", "5"), (search.Text, name.Text, level.Text));
+
+            tab.DisplayProfileEntry(new LeaderboardRow { DisplayName = "other", Level = 40 });
+            search.Text = "other";
+            s.PlayerLevel = 7;
+            shell.ShowTab("achievements");
+            shell.ShowTab("discord");
+            Assert.Equal(("me", "me", "7"), (search.Text, name.Text, level.Text));
+
+            // Same-tab re-show (the header bubble click while the Profile tab is up).
+            tab.DisplayProfileEntry(new LeaderboardRow { DisplayName = "other", Level = 40 });
+            shell.ShowTab("discord");
+            Assert.Equal("me", name.Text);
+
+            // A Discord link (or failed link) that leaves you signed in repaints the tab (WPF Browser.cs:1525/1545).
+            CoreAccount.IsLoggedInProvider = () => true;
+            tab.PrivacyPanel.DiscordAction = _ => Task.CompletedTask;
+            tab.DisplayProfileEntry(new LeaderboardRow { DisplayName = "other", Level = 40 });
+            search.Text = "";
+            await tab.PrivacyPanel.LoginAsync(shell);
+            Assert.Equal(("me", "me"), (search.Text, name.Text));
+
+            // A sign-out that ends the account leaves the cleared card alone (WPF ClearAccountData).
+            CoreAccount.IsLoggedInProvider = () => false;
+            shell.ClearProfileViewer();
+            await tab.PrivacyPanel.LoginAsync(shell);
+            Assert.False(tab.FindControl<Grid>("ProfileCardWrapper")!.IsVisible);
+        }
+        finally { CoreAccount.IsLoggedInProvider = oldLogin; }
+    });
+
+    /// <summary>WPF Browser.cs:1639-1640, 1667-1669, 2546-2549, 2589-2592: "My Profile", the search pre-fill and "this
+    /// card is me" all read the unified name, else Discord's custom name, else Discord's name, else Patreon's.</summary>
+    [Fact]
+    public Task MyProfileFindsYouUnderYourDiscordNameWhenNoUnifiedNameIsSet() => Run(async (shell, tab) =>
+    {
+        var s = CoreSettings.Current;
+        s.OfflineMode = true;
+        s.UserDisplayName = null;
+        AccountSeed.Discord!.CustomDisplayName = "Custom";
+        Assert.Equal("Custom", DiscordTabView.OwnDisplayName());
+        try
+        {
+            LeaderboardCache.SeedForTests(new LeaderboardPage<LeaderboardRow>
+            {
+                Entries = new() { new() { DisplayName = "Someone", TotalXpEarned = 900, Level = 3 }, new() { DisplayName = "Custom", TotalXpEarned = 100, Level = 12 } },
+            });
+            shell.Show();
+            shell.ShowTab("discord");
+            Assert.Equal("Custom", tab.FindControl<TextBox>("TxtProfileSearch")!.Text);
+            await tab.ViewMyProfileAsync();
+            Assert.Equal(("Custom", "12", "#2"), (tab.FindControl<TextBlock>("TxtProfileViewerName")!.Text,
+                tab.FindControl<TextBlock>("TxtProfileViewerLevel")!.Text, tab.FindControl<TextBlock>("TxtProfileViewerRank")!.Text));
+            if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+            {
+                System.IO.Directory.CreateDirectory(evidence);
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                using var frame = shell.CaptureRenderedFrame();
+                frame?.Save(System.IO.Path.Combine(evidence, "Profile-my-profile-discord-name.png"));
+            }
+        }
+        finally { LeaderboardCache.ResetForTests(); }
+    });
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
