@@ -44,8 +44,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// </summary>
     internal static partial class FlashOverlay
     {
-        // FlashService.ResolveFlashCap on the default (compositor) path.
-        private const int MaxConcurrent = 30;
+        // FlashService.ResolveFlashCap (:75-76): 30 on a shared host (the unified renderer or solid mode), 10 for
+        // classic per-flash windows.
+        private const int MaxConcurrent = 30, MaxConcurrentWindows = 10;
         private const int StaggerMs = 300;
 
         internal sealed class HostedFlash
@@ -1093,9 +1094,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             ? TimeSpan.FromMilliseconds(FlashStayRule.SafetyLifetimeMs)
             : TimeSpan.FromMilliseconds((durationMs ?? s.FlashDuration * 1000) + 1000);
 
-        /// <summary>WPF FlashService.cs:1692: the shared-host cap (30), 40 while flashes stay.</summary>
-        internal static int Cap(AppSettings s, bool ambient) => FlashStayRule.OnScreen(
-            FlashStayRule.Cap(MaxConcurrent, Stays(s, ambient), sharedHost: true), s.HydraLimit, Stays(s, ambient));
+        /// <summary>WPF FlashService.cs:696-707 and :1704-1713: the shared-host cap (30, or 40 while flashes stay) when
+        /// the unified renderer or solid mode is on, else the classic windows' 10 (stay or not); the player's Max on
+        /// screen under it unless the flash stays.</summary>
+        internal static int Cap(AppSettings s, bool ambient)
+        {
+            var shared = s.UnifiedOverlayHost || s.FlashSolidMode;
+            var stay = Stays(s, ambient);
+            return FlashStayRule.OnScreen(FlashStayRule.Cap(shared ? MaxConcurrent : MaxConcurrentWindows, stay, sharedHost: shared),
+                s.HydraLimit, stay);
+        }
 
         /// <summary>WPF FlashService.cs:696-706: with stay on and the screen full, the ambient tick
         /// skips whole (picture and whisper) and waits for a pop.</summary>
