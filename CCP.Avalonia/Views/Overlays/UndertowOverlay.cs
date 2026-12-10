@@ -6,6 +6,7 @@ using Avalonia.Platform;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Skia;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.Super;
 using ConditioningControlPanel.Services.Super.Draw;
@@ -57,13 +58,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static bool On { get; private set; }
         private static bool _polled, _wasDown;
 
+        /// <summary>The width in device pixels of the monitor under the cursor at the last step (WPF
+        /// <c>_undertowScreenWidth</c>): every monitor's lens is drawn with it (BrainDrainLayer.cs:507). Under <see cref="Gate"/>.</summary>
+        internal static double ScreenWidth { get; private set; } = 1920;
+
+        /// <summary>The button that widens the lens: the LEFT button only, as WPF's mouse hook (BrainDrainLayer.cs:479,
+        /// <c>LeftDown</c>); the Whirlpool's restless kick keeps either button (<c>SuperStageHost.ClickProvider</c>).
+        /// Tests swap it; never the desk's real mouse there.</summary>
+        internal static Func<(bool Down, bool Tapped)?> ClickProvider { get; set; } = SuperPointer.LeftClick;
+
         /// <summary>WPF UpdateUndertow's switch: the blur is up and Core says Undertow is lit.
-        /// Tier through <see cref="SuperAccess"/> only, so a free account never lights it.</summary>
+        /// Tier through <see cref="SuperAccess"/> only, so a free account never lights it. The lens lives only in the
+        /// compositor's drain (WPF BrainDrainLayer.cs:399-400): a run on the legacy route (the "Unified overlay
+        /// renderer" switch off when it started, <see cref="BrainDrainOverlay.RunOnStage"/>) is a plain blur.</summary>
         internal static bool Lit()
         {
             try
             {
-                return BlurShowing() && SuperBase.UndertowLit(SuperAccess.IsOn(SuperEffect.Undertow),
+                return BlurShowing() && BrainDrainOverlay.RunOnStage && SuperBase.UndertowLit(SuperAccess.IsOn(SuperEffect.Undertow),
                     SuperAccess.IsSelected(SuperEffect.Undertow), TimedDrain());
             }
             catch { return false; }
@@ -99,19 +111,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 State.Tuning = UndertowOptions.Tuning(s.UndertowLensSize, s.UndertowShrinkSpeed, s.UndertowClickWiden);
                 var motion = Motion();
                 double w = Math.Max(1, screenWidth);
+                ScreenWidth = w;
                 bool changed = UndertowLens.Step(State, Math.Max(0, dt), c.X, c.Y, w, motion);
                 if (PollClick()) { UndertowLens.Click(State, c.X, c.Y, w, motion); changed = true; }
                 return changed;
             }
         }
 
-        /// <summary>A press since the last step (never swallowed: the stage's pointer seam only looks).
+        /// <summary>A left press since the last step (never swallowed: the pointer seam only looks).
         /// The first poll after the lens lit only clears, so an old press never widens it. On X11
-        /// either button counts and a press shorter than one step can be missed (L0 notes); WPF
-        /// hooks the left button only.</summary>
+        /// a press shorter than one step can be missed (no "pressed since" latch there, L0 notes).</summary>
         private static bool PollClick()
         {
-            if (SuperStageHost.ClickProvider() is not { } b) return false;
+            if (ClickProvider() is not { } b) return false;
             bool first = !_polled;
             _polled = true;
             bool pressed = !first && (b.Tapped || (b.Down && !_wasDown));
@@ -163,6 +175,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private readonly SKPaint _paint = new() { FilterQuality = SKFilterQuality.Low };   // bilinear, as WPF
         private readonly float[] _w = new float[24], _k = new float[24], _p = new float[3];
         private SKImage? _frame;
+
+        /// <summary>The width the lens is drawn at: the cursor monitor's for every monitor, as WPF draws it
+        /// (<c>_undertowScreenWidth</c>, BrainDrainLayer.cs:507); the render sample keeps its own. Under the gate.</summary>
+        private double LensWidth => _sample != null ? _px.Width : UndertowOverlay.ScreenWidth;
 
         /// <summary>The blur's draw alpha (WPF BrainDrainLayer.AlphaFor), 0..255.</summary>
         internal byte Alpha { get; set; } = 255;
@@ -233,7 +249,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     var motion = _sample != null ? UndertowMotion.Full : UndertowOverlay.Motion();
                     var wave = UndertowOverlay.WavesOn ? Wave(state, dest, motion) : null;
                     DrewWave = wave != null;
-                    try { _painter.Draw(canvas, state, _frame, dest, _paint, _px.Width, motion, _scale, wave); }
+                    try { _painter.Draw(canvas, state, _frame, dest, _paint, LensWidth, motion, _scale, wave); }
                     finally { wave?.Shader?.Dispose(); wave?.Dispose(); }
                 }
                 finally { canvas.Restore(); }
@@ -245,7 +261,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private SKPaint? Wave(UndertowState s, SKRect dest, UndertowMotion motion)
         {
             var fx = UndertowOverlay.WaveEffect();
-            if (fx == null || _frame == null || !UndertowDraw.FillWaves(s, _px.Width, motion, _scale, _w, _k, _p)) return null;
+            if (fx == null || _frame == null || !UndertowDraw.FillWaves(s, LensWidth, motion, _scale, _w, _k, _p)) return null;
             var m = SKMatrix.CreateScale(dest.Width / _frame.Width, dest.Height / _frame.Height)
                 .PostConcat(SKMatrix.CreateTranslation(dest.Left, dest.Top));
             using var src = _frame.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, m);

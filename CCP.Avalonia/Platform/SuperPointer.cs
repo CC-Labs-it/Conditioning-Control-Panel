@@ -48,6 +48,27 @@ internal static class SuperPointer
         return null;
     }
 
+    /// <summary>The left button only, (held now, pressed since the last read): Super Undertow widens its lens on a
+    /// left press, as WPF's mouse hook takes <c>LeftDown</c> only (BrainDrainLayer.cs:479). Null where no desktop
+    /// pointer is readable. UI thread.</summary>
+    internal static (bool Down, bool Tapped)? LeftClick()
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows()) return FromLeftKey(GetAsyncKeyState);
+            if (OperatingSystem.IsLinux()) return FromX11(X11Pointer.Read(out _, leftOnly: true)?.Pressed);
+        }
+        catch (Exception ex) { Serilog.Log.Debug("SuperPointer: left click read failed: {E}", ex.Message); }
+        return null;
+    }
+
+    /// <summary>The left button's high bit is held, its low bit is a tap; the right button never counts.</summary>
+    internal static (bool Down, bool Tapped) FromLeftKey(Func<int, short> key)
+    {
+        short l = key(VK_LBUTTON);
+        return ((l & 0x8000) != 0, (l & 0x0001) != 0);
+    }
+
     /// <summary>WPF's rule, pure for tests: either button's high bit is held, either low bit is a tap.</summary>
     internal static (bool Down, bool Tapped) FromKeys(Func<int, short> key)
     {
