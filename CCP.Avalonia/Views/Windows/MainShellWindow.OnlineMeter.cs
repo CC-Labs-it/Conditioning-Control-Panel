@@ -191,7 +191,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 if (Named<Tabs.AssetsTabView>("AssetsTab") is not { } tab) return;
                 tab.RemoteMediaBlock.BringIntoView();
-                global::ConditioningControlPanel.Avalonia.Views.Controls.Leash.LeashHelpButton.Pin(tab.OnlineHelpButton);
+                // WPF MainWindow.OnlineMeter.cs:353: pinned only when the "?" is on screen. The card lives in RemoteMediaDetails
+                // (WPF AssetsTabView.xaml:350), which the tab folds away while the media source is local.
+                if (tab.OnlineHelp is { IsEffectivelyVisible: true } help)
+                    global::ConditioningControlPanel.Avalonia.Views.Controls.Leash.LeashHelpButton.Pin(help);
             }, DispatcherPriority.Loaded);
         }
 

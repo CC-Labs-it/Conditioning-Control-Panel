@@ -374,8 +374,10 @@ public sealed class OnlineMeterSurfaceTests
         {
             shell.Show();
             var tab = shell.FindControl<AssetsTabView>("AssetsTab")!;
-            // The meter card sits inside RemoteMediaDetails (WPF AssetsTabView.xaml:350), shown once remote media is in play.
-            tab.RemoteMediaDetails.IsVisible = true;
+            // The meter only shows with online media in play (OnlineMeterRules: IncludesOnline), and its card sits inside
+            // RemoteMediaDetails (WPF AssetsTabView.xaml:350), which ShowTab("assets") re-syncs from the media source.
+            CoreSettings.Current.RemoteMediaConsented = true;
+            CoreSettings.Current.MediaSource = "mixed";
             tab.PaintOnlineMeter(State(42), DateTime.Now, DateTime.Now.AddHours(1));
             shell.OpenOnlineHelp();
             Dispatcher.UIThread.RunJobs();
@@ -388,6 +390,28 @@ public sealed class OnlineMeterSurfaceTests
             Assert.True(LeashHelpButton.IsOpen(help));
             Assert.Contains(Assert.IsType<OnlineMediaHelpSlip>(LeashHelpButton.Slip(help)).GetLogicalDescendants().OfType<TextBlock>(),
                 t => t.Text == Loc.Get("online_help_cache"));
+        }
+        finally { shell.Close(); }
+        return Task.CompletedTask;
+    });
+
+    /// <summary>WPF MainWindow.OnlineMeter.cs:353: with the media source local the remote block is folded away, so the
+    /// help entry point switches to Assets and pins nothing (no stale pin waiting on a hidden "?").</summary>
+    [Fact]
+    public Task HelpEntryPointPinsNothingWhileTheSourceIsLocal() => Run(() =>
+    {
+        var shell = new MainShellWindow();
+        try
+        {
+            CoreSettings.Current.MediaSource = "local";
+            shell.Show();
+            var tab = shell.FindControl<AssetsTabView>("AssetsTab")!;
+            tab.PaintOnlineMeter(State(42), DateTime.Now, DateTime.Now.AddHours(1));
+            shell.OpenOnlineHelp();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(tab.RemoteMediaDetails.IsVisible);
+            Assert.False(LeashHelpButton.IsPinned(tab.OnlineHelp!));
+            Assert.False(LeashHelpButton.IsOpen(tab.OnlineHelp!));
         }
         finally { shell.Close(); }
         return Task.CompletedTask;
