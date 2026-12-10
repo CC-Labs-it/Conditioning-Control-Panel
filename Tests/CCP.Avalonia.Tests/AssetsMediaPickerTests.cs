@@ -198,7 +198,8 @@ public sealed class AssetsMediaPickerTests
     }));
 
     /// <summary>audit-c23 item 3: the real ask is WPF's MessageBoxButton.YesNo with MessageBoxImage.Question
-    /// (MainWindow.Assets.cs:2401), Yes first and the default; No leaves the source and consent alone.</summary>
+    /// (MainWindow.Assets.cs:2401), Yes first; No leaves the source and consent alone. Row Y34-R: a consent ask, so
+    /// No is the default and the cancel answer here (WPF defaults to Yes), and Enter or Escape never consent.</summary>
     [Fact]
     public Task TheRealConsentAskIsYesNoWithAQuestionMark() => AvaloniaTestDispatcher.RunAsync(() => WithView(async (view, s) =>
     {
@@ -213,7 +214,9 @@ public sealed class AssetsMediaPickerTests
         Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("btn_yes"), (yes.Content as TextBlock)?.Text);
         Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("btn_no"), (no.Content as TextBlock)?.Text);
         Assert.True(Grid.GetColumn(yes) < Grid.GetColumn(no));
-        Assert.True(yes.IsDefault);
+        Assert.False(yes.IsDefault);
+        Assert.True(no.IsDefault);
+        Assert.True(no.IsCancel);
         no.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Dispatcher.UIThread.RunJobs();
         await view.LastPickerTask;
