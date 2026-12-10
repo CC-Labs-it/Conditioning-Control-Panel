@@ -725,6 +725,10 @@ public sealed class BrowserInitialHomeTests
             {
                 // Proof still of the Home browser card (lane z32).
                 System.IO.Directory.CreateDirectory("C:/Projects/ccp-p9-proof/z32");
+                // Unfold the browser so the slot (and the prompt standing in it) is on screen.
+                page.FindControl<Button>("BtnFoldBrowser")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                for (var i = 0; i < 5; i++) { Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); }
+                page.SyncBrowserPrompt();
                 Dispatcher.UIThread.RunJobs();
                 using var frame = shell.CaptureRenderedFrame();
                 frame?.Save("C:/Projects/ccp-p9-proof/z32/browser-prompt-hypnotube.png");
