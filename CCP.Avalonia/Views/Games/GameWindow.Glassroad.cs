@@ -83,6 +83,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             PrizeOwnership.Changed += OnGlassroadOwned;
             _grHaptics = CoreHaptics.Service;
             if (_grHaptics != null) _grHaptics.ConnectionChanged += OnGlassroadToys;
+            // WPF :132 _host.FocusWeb() at launch: steering keys work before the first click. The Linux race shell owns its
+            // own window and takes the keyboard itself on its ready (LinuxRaceHost.Receive).
+            Dispatcher.UIThread.Post(() =>
+            {
+                try { if (_grOpen && !_closing && RaceShell == null) ActivateAndFocusWeb(this, Web); }
+                catch (Exception ex) { Diag.Swallowed(ex); }
+            }, DispatcherPriority.Loaded);
             try { GlassroadNoteEvent(ConditioningControlPanel.Models.SeasonFeatureKeys.ToDayLogEvent(
                 ConditioningControlPanel.Models.SeasonFeatureKeys.Race3d)!); } catch (Exception ex) { Diag.Swallowed(ex); }
             try { FriendsHead.Service?.EnterActivity(PresenceActivity.Race); } catch (Exception ex) { Diag.Swallowed(ex); }
@@ -167,7 +174,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                         _grLastBeatUtc = DateTime.UtcNow;
                         _grPinged = false;
                         PostGlassroadInit(); FlushRaceRooms();
-                        try { Web.Focus(); } catch (Exception ex) { Diag.Swallowed(ex); }
+                        // WPF :216 OnPageReady FocusWeb; the Linux shell focuses itself on this ready (LinuxRaceHost.Receive).
+                        if (RaceShell == null) ActivateAndFocusWeb(this, Web);
                         return true;
                     case "heartbeat":
                     case "pong":
@@ -247,7 +255,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 if (focus)
                 {
                     if (RaceShell != null) RaceShell.Focus();
-                    else { Activate(); Web.Focus(); }
+                    else ActivateAndFocusWeb(this, Web);   // WPF :348 FocusWeb
                 }
             }
             catch (Exception ex) { Log.Debug("Glassroad: counter return failed: {E}", ex.Message); }
@@ -307,11 +315,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 string reply = "";
                 try
                 {
-                    using var request = new HttpRequestMessage(method == "POST" ? HttpMethod.Post : HttpMethod.Get, target);
-                    if (method == "POST") request.Content = new StringContent(signedBody, Encoding.UTF8, "application/json");
-                    if (!string.IsNullOrEmpty(token)) request.Headers.Add("X-Auth-Token", token);
-                    request.Headers.Add("X-Client-Version", CoreReleaseContent.AppVersion);
-                    using var response = await http.SendAsync(request).ConfigureAwait(false);
+                    // WPF GlassroadHostService.cs:37-38,397-400: the shared relay request, on a client that gives up after 20 s.
+                    using var request = PbpNetRelay.Build(target, method, signedPath, signedBody, token, CoreReleaseContent.AppVersion);
+                    using var timeout = new System.Threading.CancellationTokenSource(GlassroadNetTimeout);
+                    using var response = await http.SendAsync(request, timeout.Token).ConfigureAwait(false);
                     status = (int)response.StatusCode;
                     reply = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
                     GlassroadMergedRecovery(status, reply);
@@ -324,6 +331,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 Dispatcher.UIThread.Post(() => ReplyGlassroadNet(id, status, reply));
             });
         }
+
+        /// <summary>WPF GlassroadHostService.cs:37 (its own HttpClient, Timeout 20 s); the chess client here waits 30 s.</summary>
+        internal static readonly TimeSpan GlassroadNetTimeout = TimeSpan.FromSeconds(20);
 
         private void ReplyGlassroadNet(string id, int status, string body)
             { if (!_closing) Post(new { type = "net-reply", id, status, body }); }

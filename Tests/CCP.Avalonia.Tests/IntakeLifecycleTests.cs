@@ -504,6 +504,32 @@ public sealed class IntakeLifecycleTests
         return Task.CompletedTask;
     });
 
+    // Audit e6-1, WPF IntakeHostService.cs:283 (after the duck) and :340 (ready, before init): FocusWeb hands the
+    // page the keyboard, so its inputs work before the first click.
+    [Fact]
+    public Task TheDuckAndThePagesReadyHandTheKeyboardToThePage() => WithCleanState(() =>
+    {
+        var previous = IntakeHostWindow.FocusPageForTests;
+        var order = new List<string>();
+        var focused = new List<WebHost>();
+        IntakeHostWindow.FocusPageForTests = w => { focused.Add(w); order.Add("focus"); };
+        var main = new Window();
+        try
+        {
+            main.Show();
+            var intake = GradedIntakeTabView.OpenIntake(main, duckMain: true);
+            Assert.Equal(WindowState.Minimized, main.WindowState);
+            Assert.Contains(intake.Web, focused);
+            order.Clear();
+            intake.Posted += json => order.Add((string)JObject.Parse(json)["type"]!);
+            intake.HandleMessage("{\"type\":\"ready\"}");
+            Assert.Equal(new[] { "focus", "init", "fullscreen" }, order);
+            intake.Close();
+        }
+        finally { IntakeHostWindow.FocusPageForTests = previous; main.Close(); }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task ASilentPageRelaunchesOnceWindowedThenGivesUp() => WithCleanState(() =>
     {

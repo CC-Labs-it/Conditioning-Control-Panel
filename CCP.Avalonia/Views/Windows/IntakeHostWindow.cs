@@ -149,6 +149,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 case "ready":   // WPF ChaosWebViewHost "ready" -> IntakeHostService.OnPageReady
                     _pageReady = true;
                     Run.Beat(Now);
+                    try { FocusIntakePage(); }   // WPF OnPageReady (:340): the page's inputs work from the first frame
+                    catch (Exception ex) { Log.Debug("IntakeHost: focus on ready: {E}", ex.Message); }
                     SendInit();
                     break;
                 case "heartbeat":

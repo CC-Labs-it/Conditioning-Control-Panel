@@ -391,7 +391,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>WPF OnPageReady (:271): init, then the manifest.</summary>
         private void OnDtrhPageReady()
         {
-            try { Web.Focus(); }   // Escape (pause / hold-to-exit) works from the first frame
+            try { ActivateAndFocusWeb(this, Web); }   // WPF :278 FocusWeb: Escape (pause / hold-to-exit) works from the first frame
             catch (Exception ex) { Log.Debug("DtrhHost: focus: {E}", ex.Message); }
             Post(DtrhInitMessage());
             _dtrhMeta ??= new DtrhMetaBridge(false, Post);

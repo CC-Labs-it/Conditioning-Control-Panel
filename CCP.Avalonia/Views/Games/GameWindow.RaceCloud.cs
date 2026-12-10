@@ -33,7 +33,7 @@ internal sealed partial class GameWindow
             {
                 var cloud = RaceGetCloud();
                 string? landing = RaceCloudSite.IsSiteUri(url) ? url : null;
-                if (background) { cloud.ShowInBackground(landing); Web.FocusPage(); }
+                if (background) { cloud.ShowInBackground(landing); ActivateAndFocusWeb(this, Web); }   // WPF CaucusHostService.cs:1138 FocusWeb = Activate + focus
                 else cloud.ShowOrFocus(landing);
             }
             catch (Exception ex)
@@ -91,7 +91,7 @@ internal sealed partial class GameWindow
                     if (_raceCloudRefused || !RacingAccess.CanLaunch) { SetRaceCloudPaused(true); break; }
                     if (_raceCloudClock == null || !ReferenceEquals(_raceClock, _raceCloudClock)) break;
                     _raceCloudClock.Update(_raceCloudClock.PositionSec, true, _raceCloudClock.DurationSec);
-                    if (!_raceRun.IsActive) { RacePostTrack(new { type = "cloud-run" }); RaceQueue(() => Web.FocusPage()); }
+                    if (!_raceRun.IsActive) { RacePostTrack(new { type = "cloud-run" }); RaceQueue(() => ActivateAndFocusWeb(this, Web)); }   // WPF :1265
                     StartRaceTrackClock();
                     PostRaceClock();
                     break;

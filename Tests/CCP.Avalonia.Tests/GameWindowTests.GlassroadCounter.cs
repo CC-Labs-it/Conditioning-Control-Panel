@@ -11,6 +11,11 @@ namespace CCP.Avalonia.Tests;
 
 public sealed partial class GameWindowTests
 {
+    // WPF GlassroadHostService.cs:37: the race's net relay gives up after 20 s (the chess client's 30 s is not its ceiling).
+    [Fact]
+    public void Glassroad_NetRelayGivesUpAfterTwentySeconds() =>
+        Assert.Equal(System.TimeSpan.FromSeconds(20), GameWindow.GlassroadNetTimeout);
+
     [Fact]
     public void Glassroad_CounterDoor_ReturnsOwnedAndPanicClosesBoth() => RunGlassroad((shell, _, _) =>
     {
