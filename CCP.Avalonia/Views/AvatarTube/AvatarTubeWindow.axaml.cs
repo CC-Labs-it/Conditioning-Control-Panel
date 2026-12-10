@@ -492,6 +492,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             CancelTriggerAnimation();   // the log owns the bubble: no typing tick may write into it
             _cancelSpeechDelay();   // WPF ChatInput.cs:475 _speechDelayTimer.Stop (the queue stays)
             _cancelSpeechDelay = NoSpeechDelay;
+            // WPF ChatInput.cs:476-477: the log ends the thinking dots and the wait for the reply.
+            StopThinkingAnimation();
+            _isWaitingForAi = false;
             _isGiggling = false;
 
             _isShowingChatHistory = true;
@@ -1408,7 +1411,10 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             ClearStaleSpeechLatch();   // WPF Speech.cs:1612-1614: the one beat still running once she is wedged
             if (!IsSpeechReady()) return;
             if (!ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced() && TrySpeakOwnVoiceLine()) return;
-            Platform.BarkHead.Engine?.DispatchIdle();
+            // WPF Speech.cs:1660-1661: with no bark engine the preset phrases are the fallback (the same
+            // mod-aware pool the double-click and no-AI replies use, so CCP Default never borrows Bambi lines).
+            if (Platform.BarkHead.Engine is { } engine) engine.DispatchIdle();
+            else Giggle(RandomBambiPhrase(), unprompted: true);
         }
 
         private string? _lastOwnVoiceLine;
@@ -1738,7 +1744,11 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 _listeningDotsTimer = null;
                 if (!_isListeningBubble) return;
                 _isListeningBubble = false;
+                // WPF Speech.cs:825-827: CollapseSpeechBubble, then the gap starts and the next queued line follows.
                 _speechBubble.IsVisible = false;
+                _isMouseOverSpeechBubble = false;
+                _lastSpeechEndTime = SpeechNow;
+                ProcessNextSpeech();
             });
         }
 
