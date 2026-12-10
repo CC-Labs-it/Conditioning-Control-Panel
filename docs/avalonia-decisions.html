@@ -2246,5 +2246,11 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Choice: a WPF defect (a "Reset All" that keeps some values), not ported. This head sets the FX rows back to their default (<code>ModCreatorWindow.axaml.cs</code> ResetForm, the four <code>FxRowDefault</code> lines) and the counter to 8, as a fresh window has them. Named to the owner in the lane z22 hand-back.</li>
 <li>Tests: none new; the reset path is covered by <code>ModCreatorMessagesTests.ResetClearsAllElevenAndForgetsTheLoadedBlock</code> for the message fields.</li>
 </ul>
+<h2 id="2026-12-10-mod-creator-barks-kept-differences">2026-12-10: Mod Creator Barks, four places this head stays stricter than WPF (lane z17, audit e5 part A)</h2>
+<ul>
+<li>Question: WPF's Barks panel (Windows/ModCreatorWindow.Barks.cs) re-links a loaded voice line by plain <code>Path.Combine</code>, so an <code>audio</code> of <code>"../x.mp3"</code> reads and later writes a file outside <code>companion_audio</code> (:346-348, :576-580); it reads priority, cooldown and chance with <code>Value&lt;int&gt;</code> / <code>Value&lt;double&gt;</code>, which throw on a JSON <code>null</code> and stop the whole bark load (:318-320); removing a line or card leaves its preview playing with no button left to stop it (:157-161, :424-428); and the invalid-conditions box (:555-562) also pops up from the silent draft autosave.</li>
+<li>Choice: WPF defects, not ported. This head links and copies only a bare file name (<code>IsBareBarkFileName</code>), reads a null numeric field as absent and keeps the null in the backing store, stops the preview owned by a removed line or card (<code>StopBarkPreviewIn</code>), and shows the invalid-conditions box only on a real export (<code>WriteSideFilesTo</code>, not <code>WriteSideFilesForDraft</code>). Everything else in the section is WPF's. Named to the owner in the lane z17 hand-back.</li>
+<li>Tests: <code>ModCreatorBarksTests.LoadRetainsUnknownRuleFieldsConditionsAudioAndMissingReferencesAndReplacesOldState</code>, <code>NullNumericFieldsLoadWithoutAbortingAndPreserveOverrides</code>, <code>LoadedBarkPreviewUsesSharedPanicStop</code>.</li>
+</ul>
 </body>
 </html>
