@@ -771,7 +771,7 @@ namespace ConditioningControlPanel.Services
                 case Chaos.ChaosMotion.RainDown:
                     Y += _speed * ts * _frothDrift; X = _startX + offset; exited = Y > _bottom; break;
                 case Chaos.ChaosMotion.RoamBounce:
-                    X += _vx * ts; Y += _vy * ts;
+                    X += _vx * ts * _frothDrift; Y += _vy * ts * _frothDrift;   // WPF BubbleService.cs:4270-4271
                     if (X < _left) { X = _left; _vx = Math.Abs(_vx); }
                     else if (X > _right) { X = _right; _vx = -Math.Abs(_vx); }
                     double topB = _top + Size + 50, botB = _bottom - Size - 50;
