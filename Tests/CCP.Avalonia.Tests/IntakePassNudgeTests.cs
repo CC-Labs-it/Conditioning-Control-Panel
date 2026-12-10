@@ -107,6 +107,34 @@ public sealed class IntakePassNudgeTests
         return Task.CompletedTask;
     });
 
+    /// <summary>WPF Marquee.cs:1054 ChaosWebViewHost.AnyHostActive counts Rain's wardrobe (RainWardrobeHostService
+    /// is a ChaosWebViewHost window): the nudge waits, and keeps its slot, until the wardrobe is gone.</summary>
+    [Fact]
+    public Task RainWardrobeKeepsTheNudgeAndItsSlotUntilClose() => Run(() =>
+    {
+        StartupLadder.BeginFirstLaunchQuiet(TimeSpan.FromMinutes(10));
+        var old = RainWardrobeHost.Active;
+        var shell = new MainShellWindow();
+        var host = new RainWardrobeHost(System.IO.Path.Combine(AppContext.BaseDirectory, "Resources", "web"), System.IO.Path.GetTempPath());
+        try
+        {
+            shell.Show();
+            RainWardrobeHost.Active = host;
+            host.Window.Show();
+            shell.CheckIntakePassNudge();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(StartupLadder.Inbox.Items);
+
+            host.Dispose();
+            Assert.Null(RainWardrobeHost.Active);
+            shell.CheckIntakePassNudge();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("intake-pass:" + Week, Assert.Single(StartupLadder.Inbox.Items).Key);
+        }
+        finally { host.Dispose(); RainWardrobeHost.Active = old; shell.Close(); }
+        return Task.CompletedTask;
+    });
+
     [Theory]
     [InlineData("breakoutdemo")]
     [InlineData("race")]
