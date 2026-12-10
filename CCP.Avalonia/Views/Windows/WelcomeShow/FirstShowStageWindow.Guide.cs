@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
@@ -15,9 +16,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.WelcomeShow;
 
 /// <summary>PORTED from ConditioningControlPanel/Services/FirstShow/FirstShowDesktopWindow.Guide.cs: after the verdict,
 /// "Show me around" walks the real app through Core <see cref="S.WelcomeSteps"/>, ringing each named control with
-/// <see cref="FirstShowHighlight"/> while EMI stands beside it (<see cref="FirstShowLayout.GuideBody"/>). Head
-/// difference: WPF stretched the stage over the virtual desktop; an Avalonia window across monitors of different
-/// scale does not lay out, so the stage follows the target monitor, or the app monitor when there is no target.</summary>
+/// <see cref="FirstShowHighlight"/> while EMI stands beside it (<see cref="FirstShowLayout.GuideBody"/>). The stage
+/// stretches over the virtual desktop as WPF's does (<see cref="SpansDesktop"/>); only on a Linux desktop whose monitors
+/// differ in scale does it follow the target monitor, or the app monitor when there is no target.</summary>
 internal sealed partial class FirstShowStageWindow
 {
     private readonly FirstShowHighlight _highlight = new();
@@ -68,19 +69,46 @@ internal sealed partial class FirstShowStageWindow
         NextGuideStep();
     }
 
-    // WPF Guide.cs :44-47 spans the desktop; this head uses one monitor at a time.
+    /// <summary>Test seams: the display list, and whether the guide stage spans it (default <see cref="SpansDesktop"/>).</summary>
+    internal Func<IReadOnlyList<Screen>>? GuideScreensOverride;
+    internal Func<bool>? GuideSpansDesktopOverride;
+
+    /// <summary>WPF Guide.cs:44-47 stretches the guide stage over the whole virtual desktop, so EMI glides after the app
+    /// window from monitor to monitor. Windows does the same here. On Linux one X11 window carries one scale, so the
+    /// stage spans the desktop only while every monitor shares it; with mixed scales it follows one monitor at a time
+    /// (avalonia-decisions.html, "Welcome show guide stage on mixed-scale Linux desktops").</summary>
+    internal bool SpansDesktop(IReadOnlyList<Screen> all) => GuideSpansDesktopOverride?.Invoke()
+        ?? (OperatingSystem.IsWindows() || all.All(s => s.Scaling == all[0].Scaling));
+
     private bool FollowGuideScreen()
     {
         try
         {
+            var all = GuideScreensOverride?.Invoke() ?? Screens?.All ?? (IReadOnlyList<Screen>)Array.Empty<Screen>();
+            if (all.Count > 0 && SpansDesktop(all))
+            {
+                var desktop = all[0].Bounds;
+                foreach (var s in all.Skip(1)) desktop = desktop.Union(s.Bounds);
+                // Windows: the stage's own DPI, re-read every frame, so a DPI change after the stretch is re-applied.
+                double spanScale = OperatingSystem.IsWindows() && RenderScaling > 0 ? RenderScaling : all[0].Scaling > 0 ? all[0].Scaling : 1;
+                PlaceStage(desktop, spanScale);
+                return false;   // EMI keeps her spot and glides, as on WPF's one desktop-wide stage
+            }
             if (GuideScreen() is not { } screen) return false;
-            double scale = screen.Scaling > 0 ? screen.Scaling : 1;
-            if (screen.Bounds == _screenPx && scale == _scale) return false;
-            _screenPx = screen.Bounds; _scale = scale;
-            Position = _screenPx.Position; Width = _screenPx.Width / scale; Height = _screenPx.Height / scale;
-            return true;
+            return PlaceStage(screen.Bounds, screen.Scaling > 0 ? screen.Scaling : 1);
         }
         catch (Exception ex) { Log.Debug(ex, "First show guide: could not follow the app window"); return false; }
+    }
+
+    /// <summary>Moves the stage to <paramref name="px"/>; EMI's stage coordinates are carried over so she stays put on screen.</summary>
+    private bool PlaceStage(PixelRect px, double scale)
+    {
+        if (px == _screenPx && scale == _scale) return false;
+        var keep = ToScreen(_x, _y);
+        _screenPx = px; _scale = scale;
+        Position = px.Position; Width = px.Width / scale; Height = px.Height / scale;
+        _x = (keep.X - px.X) / scale; _y = (keep.Y - px.Y) / scale;
+        return true;
     }
 
     private void NextGuideStep()

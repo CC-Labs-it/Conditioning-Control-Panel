@@ -2150,5 +2150,12 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Kept (Scrolller licence, not a parity choice): a remote picture never shows without its credit, so if the carrier cannot hold the credit the pictures it took in are dropped.</li>
 <li>Tests: <code>FlashBubbleChaosFrothTests</code> (<code>A_froth_part_with_no_pick_fires_its_payload_untouched</code>, <code>A_froth_part_whose_face_never_loaded_still_delivers_its_picture_with_the_credit</code>, <code>A_froth_carrier_keeps_a_parts_remote_picture_with_its_credit_delivers_it_and_panic_clears_it</code>).</li>
 </ul>
+<h2 id="2026-12-10-welcome-guide-stage-desktop">2026-12-10: The welcome show's guide stage spans the virtual desktop, as WPF; mixed-scale Linux follows one monitor (wave p9 y34, audit c28 item 11)</h2>
+<ul>
+<li>WPF <code>FirstShowDesktopWindow.Guide.cs:44-47</code> stretches the guide stage over the whole virtual desktop once "Show me around" starts, and EMI glides after the app window from monitor to monitor on that one stage. This head followed one monitor at a time and EMI jumped between screens.</li>
+<li>Decision: on Windows the stage spans the union of every display, sized with the stage's own DPI, re-read each frame so a DPI change after the stretch is re-applied; EMI's position is carried across the stretch so she glides, as on WPF. On Linux the same span is used while every monitor shares one scale. An X11 window carries a single scale, so on a desktop whose monitors differ in scale the stage keeps following the target monitor (or the app monitor without a target), as before, and EMI still steps from screen to screen there.</li>
+<li>Still needs a real desktop: a two-monitor Windows run with mixed DPI, and a two-monitor X11 run, both owed to a person.</li>
+<li>Tests: <code>FirstShowStageTests.GuideStageSpansTheVirtualDesktop</code>, <code>GuideFollowsShellBetweenMonitors</code> (the mixed-scale path).</li>
+</ul>
 </body>
 </html>

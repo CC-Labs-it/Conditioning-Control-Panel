@@ -53,6 +53,7 @@ public sealed partial class FirstShowStageTests
             var second = Display(new PixelRect(-1920, -200, 1920, 1200), 1.5);
             stage.GuideScreenOverride = () => shell.Position.X < 0 ? second : first;
             stage.GuideScreenFromPointOverride = _ => shell.Position.X < 0 ? second : first;
+            stage.GuideSpansDesktopOverride = () => false;   // the Linux mixed-scale path (scales 1 and 1.5 here)
             double t = S.GreetAfter + .1; stage.Clock = () => t; stage.Frame();
             async Task WaitForSpeech()
             {
@@ -123,6 +124,79 @@ public sealed partial class FirstShowStageTests
             t += .05; stage.Frame();
             Assert.Equal(first.Bounds.Position, stage.Position);
             Assert.Equal(1920, stage.Width);
+        }
+        finally
+        {
+            FirstShowService.Stop(); FirstShowService.RequireClickThrough = true;
+            EmiDeskService.Instance.Window?.ShutDown();
+            foreach (var o in shell?.OwnedWindows.ToList() ?? new()) o.Close();
+            shell?.RequestExit(); Dispatcher.UIThread.RunJobs();
+            service.SaveImmediate(); CoreSettings.ServiceProvider = old;
+        }
+    });
+
+    /// <summary>WPF FirstShowDesktopWindow.Guide.cs:44-47: "Show me around" stretches the stage over the whole virtual
+    /// desktop and keeps it there, so EMI follows the app window across monitors on one stage; a Linux desktop of mixed
+    /// scales is the one place it follows a single monitor instead.</summary>
+    [Fact]
+    public Task GuideStageSpansTheVirtualDesktop() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        var service = new SettingsService();
+        var old = CoreSettings.ServiceProvider;
+        CoreSettings.ServiceProvider = () => service;
+        MainShellWindow? shell = null;
+        try
+        {
+            CoreSettings.Current.Welcomed = true;
+            CoreSettings.Current.HasAcceptedAgeVerification = true;
+            CoreSettings.Current.MotionLevel = MotionLevel.Off;
+            CoreSettings.Current.MasterVolume = 0;
+            FirstShowService.RequireClickThrough = false;
+            shell = new MainShellWindow { OpenWelcomeShow = _ => false, Position = new PixelPoint(100, 100) };
+            shell.Show(); Dispatcher.UIThread.RunJobs();
+            Assert.True(FirstShowService.Open(shell));
+            var stage = FirstShowService.Window!;
+            var template = stage.Screens.All.First();
+            Screen Display(PixelRect bounds, double scale)
+            {
+                var screen = (Screen)typeof(object).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(template, null)!;
+                typeof(Screen).GetProperty(nameof(Screen.Bounds))!.SetValue(screen, bounds);
+                typeof(Screen).GetProperty(nameof(Screen.WorkingArea))!.SetValue(screen, bounds);
+                typeof(Screen).GetProperty(nameof(Screen.Scaling))!.SetValue(screen, scale);
+                return screen;
+            }
+            double scale = stage.RenderScaling > 0 ? stage.RenderScaling : 1;
+            var first = Display(new PixelRect(0, 0, 1920, 1080), scale);
+            var second = Display(new PixelRect(-1920, -200, 1920, 1200), scale);
+            Assert.True(stage.SpansDesktop(new[] { first, second }));   // one scale: every platform spans
+            // Mixed scales: Windows spans as WPF; a Linux X11 window carries one scale, so there it follows one monitor.
+            Assert.Equal(OperatingSystem.IsWindows(), stage.SpansDesktop(new[] { first, Display(second.Bounds, scale * 1.5) }));
+            stage.GuideScreensOverride = () => new[] { first, second };
+            stage.GuideSpansDesktopOverride = () => true;
+            stage.GuideScreenOverride = () => shell.Position.X < 0 ? second : first;
+            stage.GuideScreenFromPointOverride = _ => shell.Position.X < 0 ? second : first;
+            stage.GuidePointToScreenOverride = (control, point) =>
+            {
+                var local = control.TranslatePoint(point, shell) ?? point;
+                return new PixelPoint((int)Math.Round(shell.Position.X + local.X), (int)Math.Round(shell.Position.Y + local.Y));
+            };
+            double t = S.GreetAfter + .1; stage.Clock = () => t; stage.Frame();
+            Assert.Equal(first.Bounds.Position, stage.Position);   // the show itself stays on the primary screen
+            stage.Start(); t += S.Length + .1; stage.Frame();
+            Click(stage, 0); Click(stage, 0);                      // "liked", "show me around"
+            await Until(() => { t += .05; stage.Frame(); return stage.HighlightTarget != null; });
+            var desktop = new PixelRect(-1920, -200, 3840, 1280);
+            Assert.Equal(desktop.Position, stage.Position);
+            Assert.Equal(desktop.Width / scale, stage.Width, 3);
+            Assert.Equal(desktop.Height / scale, stage.Height, 3);
+            Assert.InRange(stage.GuideBodyCenter.X, 0, 1920);
+            shell.Position = new PixelPoint(-1800, -100);
+            Dispatcher.UIThread.RunJobs();
+            t += .05; stage.Frame(); Dispatcher.UIThread.RunJobs();
+            Assert.Equal(desktop.Position, stage.Position);         // the stage stays put; EMI crosses it
+            Assert.InRange(stage.GuideBodyCenter.X, -1920, 0);
+            Assert.NotNull(stage.HighlightTarget);
         }
         finally
         {
