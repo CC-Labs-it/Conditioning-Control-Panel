@@ -197,11 +197,14 @@
 
                     <!-- CENTER: name + meta line -->
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding Name}"
-                                   ToolTip="{Binding Name}"
-                                   Foreground="{DynamicResource TextLightBrush}"
-                                   FontSize="13" FontWeight="SemiBold"
-                                   TextTrimming="CharacterEllipsis"/>
+                        <DockPanel>
+                            <ctrls:VrTag DockPanel.Dock="Right" Visibility="{Binding ShowVr}"/>
+                            <TextBlock Text="{Binding Name}"
+                                       ToolTip="{Binding Name}"
+                                       Foreground="{DynamicResource TextLightBrush}"
+                                       FontSize="13" FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis"/>
+                        </DockPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
                             <!-- Catalogue submission status pill (pending / published / rejected) -->
                             <Border Background="{Binding SubmissionBadgeBg}"

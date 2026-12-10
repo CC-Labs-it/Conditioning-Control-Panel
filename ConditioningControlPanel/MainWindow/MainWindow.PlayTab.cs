@@ -141,6 +141,7 @@ namespace ConditioningControlPanel
                 SetLockband(tab.PlayLockLockdown, TierGate.RequiresPremium(Loc.Get("tab_lockdown_mode")));
                 SetLockband(tab.PlayLockBlink, TierGate.RequiresPremium(Loc.Get("tab_blink_trainer")));
                 SetLockband(tab.PlayLockFyp, TierGate.RequiresPremium(Loc.Get("tab_fyp"), "fyp"));
+                SetLockband(tab.PlayLockVr, TierGate.RequiresLab(Loc.Get("vr_title")));
                 // --- FREE TODAY re-stamps ---------------------------------------------------
                 RefreshPlayFreeStamps(tab);
 

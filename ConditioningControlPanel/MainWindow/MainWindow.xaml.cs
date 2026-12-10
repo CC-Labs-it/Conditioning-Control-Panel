@@ -3439,6 +3439,7 @@ namespace ConditioningControlPanel
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var nameBox = MakePoolTextBox(name, isUrl: false);
             nameBox.ToolTip = Loc.Get("tooltip_video_link_name_optional");
@@ -3448,6 +3449,11 @@ namespace ConditioningControlPanel
             var urlBox = MakePoolTextBox(url, isUrl: true);
             Grid.SetColumn(urlBox, 2);
             row.Children.Add(urlBox);
+
+            // The shared VR tag when this HypnoTube video has VR in the day's index.
+            var vrTag = Controls.VrTag.For(false);
+            Grid.SetColumn(vrTag, 3);
+            row.Children.Add(vrTag);
 
             // Preview: open the link externally so the user can check it (HTTPS only).
             var openBtn = new Button
@@ -3475,7 +3481,7 @@ namespace ConditioningControlPanel
                     catch (Exception ex) { App.Logger?.Warning(ex, "Failed to open video link preview on {Host}", Services.Logging.UrlLog.Host(u)); }
                 }
             };
-            Grid.SetColumn(openBtn, 3);
+            Grid.SetColumn(openBtn, 4);
             row.Children.Add(openBtn);
 
             var removeBtn = new Button
@@ -3501,7 +3507,7 @@ namespace ConditioningControlPanel
                 PersistVideoLinks();
                 UpdateNoVideoLinksPlaceholder();
             };
-            Grid.SetColumn(removeBtn, 4);
+            Grid.SetColumn(removeBtn, 5);
             row.Children.Add(removeBtn);
 
             // Host validation: grey the row and flip the preview glyph to a warning when the URL is
@@ -3527,6 +3533,7 @@ namespace ConditioningControlPanel
                 openBtn.ToolTip = invalid
                     ? "Not a valid http(s) link — this row won't be saved."
                     : Loc.Get("tooltip_preview_video_link");
+                vrTag.Visibility = valid && App.Vr?.Index.HasVr(u) == true ? Visibility.Visible : Visibility.Collapsed;
             }
             urlBox.TextChanged += (_, _) => UpdateRowValidity();
 

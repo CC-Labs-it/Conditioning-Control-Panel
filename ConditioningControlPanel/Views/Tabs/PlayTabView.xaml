@@ -718,6 +718,56 @@
                             </Grid>
                         </Border>
                     </Grid>
+                    <!-- VR (2026-12-10): the Quest headset's remote, Prime. The empty half of this row
+                         was free, so the card costs the wall no height. Opens the VR page, which
+                         keeps every choice visible below Prime under its own Prime card. -->
+                    <Grid x:Name="SlotVr" x:FieldModifier="internal">
+                        <Border Style="{StaticResource PlayCardT2}">
+                            <Grid>
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    <Border Grid.Row="0" Style="{StaticResource PlayCardArtPlate}" Height="168">
+                                        <Grid>
+                                            <Border CornerRadius="16,16,0,0">
+                                                <Border.Background>
+                                                    <ImageBrush ImageSource="pack://application:,,,/Resources/features/vr.png" Stretch="UniformToFill"/>
+                                                </Border.Background>
+                                            </Border>
+                                            <Border CornerRadius="16,16,0,0">
+                                                <Border.Background>
+                                                    <LinearGradientBrush StartPoint="0,1" EndPoint="0,0">
+                                                        <GradientStop Color="{DynamicResource SurfaceBg}" Offset="0"/>
+                                                        <GradientStop Color="Transparent" Offset="0.9"/>
+                                                    </LinearGradientBrush>
+                                                </Border.Background>
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+                                    <TextBlock Grid.Row="1" Text="{loc:Str vr_title}" Style="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
+                                    <TextBlock Grid.Row="2" Text="{loc:Str pl6_card_blurb_vr}" Style="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
+                                    <Button Grid.Row="3" x:Name="BtnPlayVr" x:FieldModifier="internal" Content="{loc:Str btn_open}" Cursor="Hand"
+                                            HorizontalAlignment="Left" Padding="16,8"
+                                            Background="{DynamicResource AccentGradientBrush}" Foreground="White"
+                                            BorderThickness="0" FontWeight="Bold" FontSize="13"
+                                            Click="BtnPlayVr_Click">
+                                        <Button.Resources><Style TargetType="Border"><Setter Property="CornerRadius" Value="10"/></Style></Button.Resources>
+                                    </Button>
+                                </Grid>
+                                <Border x:Name="PlayLockVr" x:FieldModifier="internal" Style="{StaticResource PlayLockBandT2}" Margin="-22">
+                                    <StackPanel VerticalAlignment="Center">
+                                        <helpers:EmojiTextBlock Text="🔒" Style="{StaticResource PlayLockGlyph}"/>
+                                        <TextBlock Text="{loc:Str hm3_rail_lock_t2}" Style="{StaticResource PlayLockTeaserT2}"/>
+                                    </StackPanel>
+                                </Border>
+                                <fx:TierBadge Style="{StaticResource PlayTierBadge}" Tier="2"/>
+                            </Grid>
+                        </Border>
+                    </Grid>
                 </UniformGrid>
 
                 <!-- ===================== ZONE: EYES =====================
