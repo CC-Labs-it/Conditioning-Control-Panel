@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using ConditioningControlPanel.Helpers;
 using ConditioningControlPanel.Services.Chaos;
+using ConditioningControlPanel.Services.Companion;
 using ConditioningControlPanel.Services.Fyp.Online;
 using ConditioningControlPanel.Services.GoonGame;
 using ConditioningControlPanel.Services.Quiz;
@@ -45,7 +46,9 @@ public sealed class WebAssetServer : IDisposable
                 if (_shared != null) return _shared;
                 _shared = new WebAssetServer(Path.Combine(AppContext.BaseDirectory, "Resources", "web"),
                     Path.Combine(CorePaths.UserData, "web-asset-port.txt"))
-                    { AssetsRoot = () => CorePaths.EffectiveAssets, ContentRoot = () => ContentLocator.ContentWebRoot };
+                    { AssetsRoot = () => CorePaths.EffectiveAssets, ContentRoot = () => ContentLocator.ContentWebRoot,
+                      Avatar3dRoot = ConditioningControlPanel.Services.Companion.DressingRoom.FilesFolder,
+                      Avatar3dPackSource = () => ConditioningControlPanel.Avalonia.Helpers.Avatar3dShipped.Pack };
                 // Every host's frames point Scrolller media at this server's relay origin (Core ScrolllerRelay.RewriteJson).
                 ScrolllerRelay.Relay = (_shared.RelayOrigin, _shared.Token);
                 return _shared;
@@ -80,6 +83,7 @@ public sealed class WebAssetServer : IDisposable
         [".ico"] = "image/x-icon", [".mp3"] = "audio/mpeg", [".ogg"] = "audio/ogg", [".wav"] = "audio/wav",
         [".m4v"] = "video/mp4", [".m4a"] = "audio/mp4", [".mp4"] = "video/mp4", [".webm"] = "video/webm", [".woff"] = "font/woff",
         [".woff2"] = "font/woff2", [".ttf"] = "font/ttf", [".wasm"] = "application/wasm",
+        [".glb"] = "model/gltf-binary", [".ktx2"] = "image/ktx2",
     };
 
     HttpListener _listener = new(), _relayListener = new();
@@ -286,6 +290,7 @@ public sealed class WebAssetServer : IDisposable
     void Serve(HttpListenerContext ctx)
     {
         if (!Admit(ctx, out _)) return;
+        if (TryServeAvatar3d(ctx)) return;
         var path = ResolveFile(ctx.Request.Url!.AbsolutePath, ctx.Request.QueryString[PresetQuery]);
         if (path == null) { ctx.Response.StatusCode = 404; return; }
         // A Scrolller copy (DtRH's .temp/ccp_temp_remote_*) is no-store: the engine's disk cache must never keep a
@@ -419,6 +424,61 @@ public sealed class WebAssetServer : IDisposable
         }
     }
 
+    /// <summary>
+    /// The dressing room's <c>../build/</c> from her encrypted pack (Core <see cref="Avatar3dPack"/>), when no private
+    /// folder is set (that dev override wins and <see cref="ResolveFile"/> serves it). Only what
+    /// <see cref="DressingRoom.Serves"/> lists; each file is decrypted as it streams (never whole, never to disk) and
+    /// sent no-store, so the engine's disk cache never keeps a clear copy of her model or textures.
+    /// False when the URL is not hers (the caller goes on); true once answered, a 404 included.
+    /// </summary>
+    bool TryServeAvatar3d(HttpListenerContext ctx)
+    {
+        var rel = Uri.UnescapeDataString(ctx.Request.Url!.AbsolutePath).TrimStart('/');
+        if (!rel.StartsWith(DressingFilesPrefix, StringComparison.Ordinal)) return false;
+        if (Avatar3dRoot?.Invoke() is { Length: > 0 }) return false;
+        rel = rel[DressingFilesPrefix.Length..];
+        var path = Avatar3dPack.RoomPrefix + rel;
+        if (!DressingRoom.Serves(rel) || Avatar3dPackSource?.Invoke() is not { } pack || !pack.Has(path))
+        {
+            ctx.Response.StatusCode = 404;
+            return true;
+        }
+        var req = ctx.Request;
+        var res = ctx.Response;
+        long length = pack.LengthOf(path);
+        res.ContentType = Types.GetValueOrDefault(Path.GetExtension(rel), "application/octet-stream");
+        res.Headers.Add("Cache-Control", "no-store");
+        res.Headers.Add("X-Content-Type-Options", "nosniff");
+        res.Headers.Add("Referrer-Policy", "no-referrer");
+        res.Headers.Add("Accept-Ranges", "bytes");
+        long from = 0, to = length - 1;
+        if (ParseRange(req.Headers["Range"], length) is { } r)
+        {
+            if (r.From < 0) { res.StatusCode = 416; res.Headers.Add("Content-Range", $"bytes */{length}"); return true; }
+            (from, to) = r;
+            res.StatusCode = 206;
+            res.Headers.Add("Content-Range", $"bytes {from}-{to}/{length}");
+        }
+        res.ContentLength64 = Math.Max(0, to - from + 1);
+        if (req.HttpMethod != "GET" || length == 0) return true;
+        using var plain = pack.OpenRead(path);
+        var buf = new byte[81920];
+        for (long skip = from; skip > 0;)   // CBC streams forward: a range start is read past
+        {
+            int n = plain.Read(buf, 0, (int)Math.Min(buf.Length, skip));
+            if (n <= 0) return true;
+            skip -= n;
+        }
+        for (long left = to - from + 1; left > 0;)
+        {
+            int n = plain.Read(buf, 0, (int)Math.Min(buf.Length, left));
+            if (n <= 0) break;
+            res.OutputStream.Write(buf, 0, n);
+            left -= n;
+        }
+        return true;
+    }
+
     /// <summary>WPF maps <c>https://ccp.spirals/</c> as a virtual host; Avalonia serves saved Loom GIFs at
     /// <c>/__spirals__/</c> on this server, so rewrite Arcademy's spiral URL checks without touching vendored web files.</summary>
     string? RewriteArcademySpiralScript(string path)
@@ -476,6 +536,16 @@ public sealed class WebAssetServer : IDisposable
 
     /// <summary>Downloaded audio-web mirror; read on every request so a pack installed during a run is available.</summary>
     public string? RainAssetsRoot { get; init; }
+
+    /// <summary>Her files for the dressing room (DressingRoom.FilesFolder), read per request; null = not served.</summary>
+    public Func<string?>? Avatar3dRoot { get; init; }
+
+    /// <summary>Her shipped encrypted pack (Helpers.Avatar3dShipped.Pack); its <c>room/</c> serves the dressing room when
+    /// <see cref="Avatar3dRoot"/> names no folder. Null = not served.</summary>
+    public Func<Avatar3dPack?>? Avatar3dPackSource { get; init; }
+
+    /// <summary>URL prefix of the dressing room's files (DressingRoom.FilesPrefix).</summary>
+    public const string DressingFilesPrefix = ConditioningControlPanel.Services.Companion.DressingRoom.FilesPrefix;
     public Func<string?>? ContentRoot { get; init; }
 
     /// <summary>Creator mod dtrh root behind <c>ccp.mod/</c>, captured when the race page opens (WPF CaucusHostService.cs:177-179
@@ -551,6 +621,17 @@ public sealed class WebAssetServer : IDisposable
             if (RainAssetsRoot == null || rel is not ("avatar.glb" or "pelvis-data.js")) return null;
             root = Path.GetFullPath(RainAssetsRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             if (HoldsUserData(root)) return null;
+        }
+        // The dressing room's ../build/: her files from the private folder DressingRoom names, read-only, and only the
+        // files DressingRoom.Serves lists (no listing, no tube renders, no work files). Not set: never served.
+        if (rel.StartsWith(DressingFilesPrefix, StringComparison.Ordinal))
+        {
+            rel = rel[DressingFilesPrefix.Length..];
+            if (Avatar3dRoot?.Invoke() is not { Length: > 0 } files || !ConditioningControlPanel.Services.Companion.DressingRoom.Serves(rel)) return null;
+            root = Path.GetFullPath(files).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (HoldsUserData(root)) return null;
+            var file = Path.GetFullPath(Path.Combine(root, rel));
+            return Inside(file, root) && File.Exists(file) && LinksStayInside(file, root) ? file : null;
         }
         bool raceMod = rel.StartsWith("ccp.mod/", StringComparison.Ordinal);
         if (raceMod)

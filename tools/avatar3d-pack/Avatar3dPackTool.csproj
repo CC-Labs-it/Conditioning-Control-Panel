@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Writes the bought 3D companion's encrypted pack (Core Avatar3dPack) from her private source folders.
+       Run on the cut PC only; her source never enters git. See Program.cs for the arguments. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\CCP.Core\CCP.Core.csproj" />
+  </ItemGroup>
+
+</Project>

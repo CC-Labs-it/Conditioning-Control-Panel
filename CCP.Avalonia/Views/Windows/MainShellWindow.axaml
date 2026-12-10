@@ -2847,7 +2847,7 @@
                                     </Grid>
                                 </Border>
 
-                                <!-- WPF MainWindow.xaml:2979-3015: Prize Counter, then Rain (only while RainV2Gate.On),
+                                <!-- WPF MainWindow.xaml:2979-3015: Prize Counter, then Rain (only while RainV2Gate.RainDoorsOn: Rain holds the V2 slot),
                                      after Avatar and before the Modding guide. -->
                                 <!-- Prize Counter -->
                                 <Border Background="{DynamicResource SurfaceBgBrush}" CornerRadius="8" Padding="12" Margin="0,0,0,8">
@@ -2862,7 +2862,7 @@
                                     </Grid>
                                 </Border>
 
-                                <Border x:Name="HelpRainRow" IsVisible="{x:Static companion:RainV2Gate.On}"
+                                <Border x:Name="HelpRainRow" IsVisible="{x:Static companion:RainV2Gate.RainDoorsOn}"
                                         Background="{DynamicResource SurfaceBgBrush}" CornerRadius="8" Padding="12" Margin="0,0,0,8">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
                                         <fx:IconGlyph Kind="Wand" Size="22" Margin="0,0,12,0" VerticalAlignment="Center"/>

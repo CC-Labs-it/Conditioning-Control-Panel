@@ -8,6 +8,8 @@ namespace ConditioningControlPanel.Avalonia.Helpers
     /// Resolves shipped runtime art and media from loose <c>Resources/</c> next to the executable
     /// first, falling back to embedded <c>avares://CCP.Avalonia/Resources/</c> assets when present.
     /// Keeps large media out of the compiled assembly so unused packs do not bloat DLL memory maps.
+    /// The 3D companion's two folders (<c>avatar3d_emotes/</c>, <c>avatar3d_tube/</c>) are answered by her encrypted pack
+    /// alone (<see cref="Avatar3dShipped"/>): a loose or embedded copy of them is never read.
     /// </summary>
     internal static class ShippedAsset
     {
@@ -43,7 +45,7 @@ namespace ConditioningControlPanel.Avalonia.Helpers
         internal static string? TryResolveDiskPath(string? pathOrUri)
         {
             var rel = NormalizeRelative(pathOrUri);
-            if (rel == null) return null;
+            if (rel == null || Avatar3dShipped.Owns(rel)) return null;
             var full = Path.Combine(AppContext.BaseDirectory, "Resources", rel.Replace('/', Path.DirectorySeparatorChar));
             return File.Exists(full) ? full : null;
         }
@@ -58,6 +60,7 @@ namespace ConditioningControlPanel.Avalonia.Helpers
         {
             var rel = NormalizeRelative(pathOrUri);
             if (rel == null) return false;
+            if (Avatar3dShipped.Owns(rel)) return Avatar3dShipped.Exists(rel);
             if (TryResolveDiskPath(rel) != null) return true;
             var uri = ToAvaresUri(rel);
             return uri != null && AssetLoader.Exists(uri);
@@ -67,6 +70,7 @@ namespace ConditioningControlPanel.Avalonia.Helpers
         {
             var rel = NormalizeRelative(pathOrUri);
             if (rel == null) return null;
+            if (Avatar3dShipped.Owns(rel)) return Avatar3dShipped.TryOpen(rel);
             if (TryResolveDiskPath(rel) is { } disk)
                 return File.OpenRead(disk);
             var uri = ToAvaresUri(rel);
@@ -80,6 +84,7 @@ namespace ConditioningControlPanel.Avalonia.Helpers
         {
             var rel = NormalizeRelative(pathOrUri);
             if (rel == null) return null;
+            if (Avatar3dShipped.Owns(rel)) return Avatar3dShipped.ResolveUri(rel);
             if (TryResolveDiskPath(rel) is { } disk)
                 return new Uri(disk, UriKind.Absolute);
             var uri = ToAvaresUri(rel);

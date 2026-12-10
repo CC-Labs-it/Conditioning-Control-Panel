@@ -454,8 +454,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
                 IsCompanionEnabled = IsCompanionShown;
                 IsMuted = s.AvatarMuted;
                 ChatShortcutHint = AvatarTube.AvatarTubeWindow.FormatChatShortcut();
-                // WPF CompanionHeroRuntimeVm.SyncCore: RainV2Gate.On && a V2 emote folder. The gate is off in this
-                // release and this head ships no wardrobe host, so the live hero shows no wardrobe chip.
+                // WPF CompanionHeroRuntimeVm.SyncCore: RainV2Gate.On && a V2 emote folder. That chip is Rain's wardrobe,
+                // shut while the V2 slot holds the 3D companion (RainDoorsOn false), and this head ships no wardrobe host.
                 IsRainWardrobeAvailable = false;
 
                 bool aiOn = s.AiChatEnabled;

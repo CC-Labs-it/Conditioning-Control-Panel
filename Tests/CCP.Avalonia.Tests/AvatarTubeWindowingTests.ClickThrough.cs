@@ -160,6 +160,48 @@ public sealed partial class AvatarTubeWindowingTests
         tube.OnParentActivated(null, EventArgs.Empty);
         Assert.Equal(new[] { "tube" }, calls);   // no bubble up, nothing to carry
     });
+    /// <summary>Desk run app8 (2026-12-08): the "Classic | 3D" pill widened the plate and pushed the dressing room's
+    /// hanger past the dock seam, over the shell's left edge. The dock cut (#1847) treated everything past the seam
+    /// as her clear margin, so a click or hover on the painted coin went to the shell (its padlock card, then a tab).
+    /// The plate is opaque: the coin's whole disc and both pill segments answer as the tube's, past the seam too.</summary>
+    [Fact]
+    public System.Threading.Tasks.Task ThePlatesHangerAndPillTakeTheirOwnClicksPastTheDockSeam() => Run(detached: false, (main, tube) =>
+    {
+        global::Avalonia.Controls.ControlExtensions.FindControl<global::Avalonia.Controls.Border>(tube, "BtnAvatarGeneration")!.IsVisible = true;
+        global::Avalonia.Controls.ControlExtensions.FindControl<global::Avalonia.Controls.Border>(tube, "BtnDressingRoom")!.IsVisible = true;
+        Dispatcher.UIThread.RunJobs();
+        tube.ApplyInputShape();
+        var rects = tube.InputRects;
+        Assert.NotNull(rects);
+
+        var seam = Assert.IsType<PixelRect>(tube.InputRect);   // the attached dock cut
+        var hanger = Box(tube, "BtnDressingRoom");
+        Assert.True(hanger.Right > seam.Right, $"hanger {hanger} sits inside the seam {seam}: the test no longer covers the overlap");
+
+        foreach (var name in new[] { "BtnDressingRoom", "BtnAvatarGeneration", "PillSegV1", "PillSegV2" })
+        {
+            var b = Box(tube, name);
+            foreach (var (x, y) in new[] { (b.X + b.Width / 2, b.Y + b.Height / 2), (b.X + 1, b.Y + 1), (b.Right - 2, b.Y + 1),
+                                           (b.X + 1, b.Bottom - 2), (b.Right - 2, b.Bottom - 2), (b.Right - 2, b.Y + b.Height / 2) })
+                Assert.False(Win32Overlay.PassesThrough(rects, x, y), $"{name} point ({x}, {y}) of {b} passes to the shell");
+        }
+
+        // The cut still holds for her clear margin: a point past the seam below the plate goes to the shell.
+        var plate = Box(tube, "TitleBox");
+        int below = Math.Min(plate.Bottom + 40, (int)Math.Round(tube.Height) - 2);
+        if (below > plate.Bottom && seam.Right + 5 < (int)Math.Round(tube.Width))
+            Assert.True(Win32Overlay.PassesThrough(rects, seam.Right + 5, below), "the clear margin past the seam is kept by the tube");
+    });
+
+    /// <summary>A control's laid-out box in the tube window's px.</summary>
+    private static PixelRect Box(AvatarTubeWindow tube, string name)
+    {
+        var c = global::Avalonia.Controls.ControlExtensions.FindControl<global::Avalonia.Controls.Control>(tube, name)!;
+        var a = c.TranslatePoint(new Point(0, 0), tube)!.Value;
+        var b = c.TranslatePoint(new Point(c.Bounds.Width, c.Bounds.Height), tube)!.Value;
+        return new PixelRect((int)Math.Ceiling(a.X), (int)Math.Ceiling(a.Y), (int)Math.Floor(b.X - a.X), (int)Math.Floor(b.Y - a.Y));
+    }
+
     /// <summary>Owner desk run 2026-12-09 (carried from 2568ebb7da without the 3D avatar work): with a web sheet
     /// open, the strip of the sheet under her clear margin took no clicks. The hook's pass-through reaches this
     /// app's own windows only, and the sheet is a web view (another process). Attached, the margin is cut out of

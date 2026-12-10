@@ -68,7 +68,11 @@ public class TubeEmoteLineTests
     {
         var registry = File.ReadAllText(Path.Combine(RepoRoot(), "Assets", "avatar_emotes_registry.json"));
         var (sets, generations) = AvatarGenerationRule.ParseRegistry(registry);
-        Assert.Equal(RegistryFolders.OrderBy(f => f), sets.Select(s => s.folder).Concat(generations.Select(g => g.folder)).Distinct().OrderBy(f => f));
+        // The bought 3D companion's set holds the V2 slot (owner 2026-12-08, Rain's rows left the registry; her clips still
+        // ship loose for Rain's own doors) and ships only inside her encrypted pack (Avatar3dPackShippingTests).
+        Assert.Equal(RegistryFolders.Where(f => f != RainV2Gate.RainFolder).Append(Avatar3dShipped.EmotesFolder).OrderBy(f => f),
+            sets.Select(s => s.folder).Concat(generations.Select(g => g.folder)).Distinct().OrderBy(f => f));
+        Assert.False(Directory.Exists(Path.Combine(AppContext.BaseDirectory, "Resources", Avatar3dShipped.EmotesFolder)));
 
         var output = Path.Combine(AppContext.BaseDirectory, "Resources");
         foreach (var folder in RegistryFolders)

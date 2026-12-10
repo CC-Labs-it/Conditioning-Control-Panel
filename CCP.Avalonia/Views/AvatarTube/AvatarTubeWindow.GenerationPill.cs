@@ -13,7 +13,7 @@ using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
 
-/// <summary>Port of WPF AvatarTubeWindow.GenerationPill.cs:29-128: the tube's V1 | V2 pill.</summary>
+/// <summary>Port of WPF AvatarTubeWindow.GenerationPill.cs:29-128: the tube's pill, reading "Classic | 3D" on this head.</summary>
 public partial class AvatarTubeWindow
 {
     private enum PillVisibility { Visible, Hidden, Collapsed }
@@ -29,12 +29,13 @@ public partial class AvatarTubeWindow
         {
             var pill = this.FindControl<Border>("BtnAvatarGeneration");
             if (pill == null) return;
-            bool gateOn = RainGateOn(), hasRow = gateOn && EmoteGenerationFolder(CoreMods.ActiveModId, AvatarGenerationRule.V2) != null;
+            bool gateOn = RainGateOn(), hasRow = gateOn && V2FolderFor(CoreMods.ActiveModId) != null;
             bool glitchUp = _possessionGlitchLayer?.IsVisible == true;
             bool show = AvatarGenerationRule.PillVisible(gateOn, hasRow, IsPortraitMode, glitchUp);
             // The glitch is a blink: keep the pill's layout slot (Hidden) so the plate does not jump.
             var target = show ? PillVisibility.Visible : (hasRow && !IsPortraitMode && glitchUp) ? PillVisibility.Hidden : PillVisibility.Collapsed;
             PaintGenerationPill(pill);
+            UpdateDressingRoomDoor();
             if (_genPillTarget == target) return;
             _genPillTarget = target;
             FadeGenerationPill(pill, target);
@@ -64,7 +65,7 @@ public partial class AvatarTubeWindow
         bool v2 = AvatarGenerationRule.IsV2(CoreSettings.Current.AvatarGeneration);
         PaintPillSegment(this.FindControl<Border>("PillSegV1")!, this.FindControl<TextBlock>("PillTxtV1")!, on: !v2);
         PaintPillSegment(this.FindControl<Border>("PillSegV2")!, this.FindControl<TextBlock>("PillTxtV2")!, on: v2);
-        ToolTip.SetTip(pill, Loc.Get(v2 ? "tube_pill_v2_tip" : "tube_pill_v1_tip"));
+        ToolTip.SetTip(pill, Loc.Get(v2 ? "tube_pill_3d_tip" : "tube_pill_classic_tip"));
     }
 
     private static void PaintPillSegment(Border seg, TextBlock txt, bool on)

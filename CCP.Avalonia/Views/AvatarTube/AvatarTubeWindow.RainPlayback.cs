@@ -32,8 +32,16 @@ public partial class AvatarTubeWindow
     internal int RainFailureCount => _rainFailures;
     internal int RainVersion => _rainVersion;
     internal string RainPackRoot { get; set; } = Path.Combine(CorePaths.UserData, "rain-packs");
-    /// <summary>The release switch (Core RainV2Gate, off in this release); tests open it to drive the V2 path.</summary>
+    /// <summary>The release switch (Core RainV2Gate, on since the 1210 preview); tests close it to drive the V1 path.</summary>
     internal Func<bool> RainGateOn { get; set; } = static () => RainV2Gate.On;
+    /// <summary>The active mod's V2 folder from the registry, only while that set ships (her encrypted pack, or Rain's
+    /// loose clips): a build without her source has no V2 slot, so the pill stays hidden and a saved "v2" plays the
+    /// classic avatar. Tests point it at Rain's folder to drive her packs.</summary>
+    internal Func<string?, string?> V2FolderFor { get; set; } = static mod => PlayableV2Folder(EmoteGenerationFolder(mod, AvatarGenerationRule.V2));
+
+    /// <summary><paramref name="folder"/> when its emotes.json ships (Helpers.ShippedAsset: loose, or her pack), else null.</summary>
+    internal static string? PlayableV2Folder(string? folder)
+        => folder != null && (Path.IsPathRooted(folder) || Helpers.ShippedAsset.Exists($"{folder}/emotes.json")) ? folder : null;
     internal string? RainFolder => _rainFolder;
     internal string? RainClip => _rainClip;
     internal RainClipPlayer? RainActivePlayer => _rainPlayers[_rainLayer];
@@ -61,13 +69,16 @@ public partial class AvatarTubeWindow
     private string? ResolveRainReaction(string emotionLineId, string? mood = null) => _emoteMap == null ? null
         : EmoteLinePlan.ResolveReaction(_emoteMap, emotionLineId, mood);
     internal async Task RefreshRainPlayback() {
+        SyncTube3d();   // the pill or the slot may have brought or taken away her 3D tube
         StopRainPlayback();
         StopLegacyGif();
         if (_avatarSetsClosed) return;
         try {
-            var v2 = EmoteGenerationFolder(CoreMods.ActiveModId, AvatarGenerationRule.V2);
+            var v2 = V2FolderFor(CoreMods.ActiveModId);
+            var generation = AvatarGenerationRule.Effective(CoreSettings.Current.AvatarGeneration, RainGateOn());
             // WPF CirceEmotes.cs:169: RainV2Gate off, a saved "v2" plays V1 and stays saved.
-            _rainFolder = RainPackPlayback.ResolveTubeFolder(AvatarGenerationRule.Effective(CoreSettings.Current.AvatarGeneration, RainGateOn()), v2, CoreSettings.Current.RainPackHash,
+            // A baked look is Rain's: it plays only while the V2 slot holds her clips.
+            _rainFolder = RainPackPlayback.ResolveTubeFolder(generation, v2, RainV2Gate.IsRainFolder(v2) ? CoreSettings.Current.RainPackHash : null,
                 hash => (_rainPack = RainPackReader.TryRead(RainPackRoot, hash))?.Folder, ResolveV1EmoteFolder);
             UpdateGenerationPill();
             if (_rainFolder == null) { if (!IsPortraitMode) await LoadLegacyGifAsync(_currentAvatarSet); return; }
@@ -166,10 +177,22 @@ public partial class AvatarTubeWindow
             return;
         }
         _rainFailures = 0; _rainClip = clip; _rainClipStarted = RainClock(); _rainLayer = next; image.Tag = clip; ApplyTubeLayoutOffsets(); _poseTimer.Stop(); _imgAvatar.IsVisible = false; PauseFloatingForRain();
+        // Gentle Visuals only lengthens: for those players a set's 0 becomes their gentle fade length.
         int fade = ConditioningControlPanel.Services.Safety.GentleVisuals.FadeMs(Math.Max(0, (int?)_rainMap["fadeMs"] ?? 1000));
+        _rainFade?.Dispose(); _rainFade = null;
+        if (fade <= 0)
+        {
+            // A straight cut, for a set whose clips start and end on one shared pose (owner 2026-12-08).
+            // The new layer already shows its first frame (the player put it up while the layer sat at
+            // opacity 0), so both layers swap in this one dispatcher turn: no empty frame, no static
+            // pose, no transition to wait for, and the old clip stops now instead of on a timer.
+            image.Transitions = outgoing.Transitions = null;
+            image.IsVisible = true; image.Opacity = 1; outgoing.Opacity = 0;
+            _rainPlayers[1 - next]?.Stop();
+            return;
+        }
         image.Transitions = outgoing.Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(fade) } };
         image.IsVisible = true; image.Opacity = 1; outgoing.Opacity = 0;
-        _rainFade?.Dispose();
         _rainFade = DispatcherTimer.RunOnce(() => { if (version == _rainVersion) _rainPlayers[1 - next]?.Stop(); }, TimeSpan.FromMilliseconds(fade));
     }
     // WPF CirceClickEmote (CirceEmotes.cs:866): a click plays one click emote per 3 s, then idle resumes.

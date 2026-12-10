@@ -62,7 +62,10 @@ public sealed class RainWardrobeHostTests
             var door = tube.FindControl<MenuItem>("MenuItemRainWardrobe")!;
             // WPF IsRainLookActive (CirceEmotes.cs:306) and the click (:317) read RainV2Gate, off in this release: no door, no window.
             Assert.False(door.IsVisible); door.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Assert.Null(RainWardrobeHost.Active);
-            tube.RainGateOn = () => true; tube.UpdateQuickMenuState(); Assert.True(door.IsVisible); Assert.Equal("section_rain_wardrobe", Assert.IsType<ConditioningControlPanel.Avalonia.Controls.IconLabel>(door.Header).Key);
+            // Gate on, but the V2 slot holds the new avatar (owner 2026-12-08): her dressing room stays shut.
+            tube.RainGateOn = () => true; tube.UpdateQuickMenuState(); Assert.False(door.IsVisible);
+            door.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Assert.Null(RainWardrobeHost.Active);
+            tube.V2FolderFor = RainPlaybackTests.RainSlot; tube.UpdateQuickMenuState(); Assert.True(door.IsVisible); Assert.Equal("section_rain_wardrobe", Assert.IsType<ConditioningControlPanel.Avalonia.Controls.IconLabel>(door.Header).Key);
             var menu = tube.FindControl<ContextMenu>("AvatarContextMenu")!;
             var mute = tube.FindControl<MenuItem>("MenuItemMute"); Assert.NotNull(mute);
             Assert.Equal(menu.Items.IndexOf(mute) + 1, menu.Items.IndexOf(door));
