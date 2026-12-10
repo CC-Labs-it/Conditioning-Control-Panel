@@ -51,7 +51,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             CoreSettings.Current.Avatar3dLook = json;
             CoreSettings.Save();
+            Platform.Avatar3dLookSyncHead.NoteLocalChange();   // the account's copy follows (owner 2026-12-10)
         };
+
+        /// <summary>What this account may wear of a record (a seam for tests; the app clamps to its grants, and keeps
+        /// the record whole while the grants are unknown).</summary>
+        internal static Func<JObject?, JObject?> Clamp { get; set; } = DressingRoomShop.ClampForAccount;
+
+        /// <summary>The saved look as the page is handed it: read and clamped to what the account owns.</summary>
+        internal static JObject? LookForPage() => Clamp(Avatar3dLookRecord.Read(SavedLook()));
 
         private static CounterSheetView? _view;
         private static int _session;
@@ -87,8 +95,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             session = view.Open(why => WantsClose(session, why));
             if (session == 0) { Log.Information("DressingRoom: no room under the panel's bar"); return false; }
             (_view, _session) = (view, session);
+            DressingRoomShop.Start();
             view.KeptPageMessage = m => { if ((string?)m["type"] == "look") StoreLook(m["look"]); };
-            view.Load(session, PageUrl(), () => view.Post(session, new { type = "init", gentle = Gentle(), look = Avatar3dLookRecord.Read(SavedLook()) }), m => OnPage(session, m));
+            view.Load(session, PageUrl(), () => view.Post(session, new { type = "init", gentle = Gentle(), look = LookForPage() }), m => OnPage(session, m));
             try { if (!panel.IsActive) panel.Activate(); } catch (Exception ex) { Log.Debug("DressingRoom: panel forward: {E}", ex.Message); }
             Log.Information("DressingRoom: sheet down");
             return true;
@@ -101,6 +110,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             if ((string?)m["type"] == "look") { StoreLook(m["look"]); return; }
             if (session != _session) return;
+            if (_view is { } view && DressingRoomShop.Handle(m, f => { if (session == _session) view.Post(session, f); })) return;
             if ((string?)m["type"] == "close") Dispatcher.UIThread.Post(() => { if (session == _session) CloseFor(CloseBack); });
             else Log.Debug("DressingRoom: page message '{Type}'", (string?)m["type"]);
         }
@@ -108,7 +118,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>Keep the page's look record when it is one and differs from the saved one.</summary>
         internal static void StoreLook(JToken? look)
         {
-            var json = Avatar3dLookRecord.ToStored(look);
+            // what was only tried on is never kept: a sold piece the account does not own comes off before saving
+            var json = Avatar3dLookRecord.ToStored(Clamp(Avatar3dLookRecord.Normalize(look)));
             if (json == null) { Log.Debug("DressingRoom: the page's look is not a record"); return; }
             if (json == (Avatar3dLookRecord.Read(SavedLook())?.ToString(Newtonsoft.Json.Formatting.None))) return;
             try { SaveLook(json); Log.Debug("DressingRoom: look saved ({Chars} chars)", json.Length); }
@@ -134,11 +145,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             {
                 var (view, session) = (_view, _session);
                 (_view, _session) = (null, 0);
+                DressingRoomShop.Stop();
                 try { view?.Close(session, animate: reason == CloseBack); }
                 catch (Exception ex) { Log.Debug("DressingRoom: sheet close: {E}", ex.Message); }
                 Log.Information("DressingRoom: closed ({Reason})", reason);
             }
             finally { _closing = false; }
+        }
+
+        /// <summary>Her look came from the account's copy (another PC saved one): an open room puts it on her. UI thread.</summary>
+        internal static void Refresh()
+        {
+            if (_session == 0 || _view is not { } view) return;
+            view.Post(_session, new { type = "init", gentle = Gentle(), look = LookForPage() });
         }
 
         /// <summary>PanicSurfaces "dressing-room".</summary>

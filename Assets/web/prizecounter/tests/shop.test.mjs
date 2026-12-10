@@ -30,7 +30,8 @@ const loadFocused = async (shop) => { const out = await shop.load(); shop.intent
 
 test('readState: house tab order, unknown tabs dropped, bad rows kept as holes, 4 bays x 9 slots', () => {
   const st = readState({ ...SAMPLE, tabs: [...SAMPLE.tabs].reverse().concat([{ id: 'mystery', shelves: [] }]) });
-  assert.deepEqual(st.tabs.map((t) => t.id), TAB_ORDER);
+  // her two tabs need a host that sends init.avatar3d (tests/av3d-tabs.test.mjs)
+  assert.deepEqual(st.tabs.map((t) => t.id), TAB_ORDER.filter((id) => !id.startsWith('av3d')));
   assert.equal(st.sp, 1850); assert.equal(st.tier, 1); assert.equal(st.week, '2026-W44'); assert.equal(st.catalogVersion, 'cv-sample-1');
   const wide = readState(body([{ id: 'kart', shelves: Array.from({ length: 6 }, () => ({ rows: [row('a'), { nope: 1 }, ...Array.from({ length: 10 }, (_, i) => row(`x${i}`))] })) }]));
   assert.equal(wide.tabs[0].shelves.length, 4);

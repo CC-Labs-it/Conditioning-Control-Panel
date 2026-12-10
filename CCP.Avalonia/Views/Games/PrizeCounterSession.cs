@@ -106,10 +106,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     if (relay == null || string.IsNullOrEmpty(reqId)) return;
                     var (op, body, generation) = ((string?)o["op"], o["body"] as JObject, Generation);
                     var idem = o["idem"]?.Type == JTokenType.String ? (string?)o["idem"] : null;
+                    var herTabs = DressingRoomShop.CounterTabsShow();   // her rows sell only while her tabs show
                     _ = Task.Run(async () =>
                     {
                         var rainOn = RainV2Gate.RainDoorsOn;   // Rain wear and prices: the gate on and Rain in the V2 slot
-                        var reply = PrizeCounterRules.RefusesBuy(op, body, rainOn) ? PrizeCounterRelay.Refusal("unavailable")
+                        var reply = PrizeCounterRules.RefusesBuy(op, body, rainOn) || DressingRoomShop.CounterRefuses(op, body, herTabs)
+                            ? PrizeCounterRelay.Refusal("unavailable")
                             : PrizeCounterRules.HideRain(await relay.RelayAsync(op, body, idem).ConfigureAwait(false), rainOn);
                         Dispatcher.UIThread.Post(() => { if (generation == Generation && !_gone()) _post(new { type = "reply", reqId, body = reply }); });
                     });
@@ -175,6 +177,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>WPF RouteWear (:202): a kart from the garage closes back to it (<see cref="GameWindow.CounterWornItem"/>),
         /// elsewhere it waits for the garage; desk, chess and profile are worn in place and the page hears
         /// <c>worn {id, ok}</c>; anything else is refused. UI thread.</summary>
+        /// <summary>Tests: <see cref="RouteWear"/> as a wear frame from the page reaches it (UI thread).</summary>
+        internal void RouteWearForTest(string? id) => RouteWear(id, From);
+
         private void RouteWear(string? id, string? from)
         {
             GameWindow.CounterWornItem = null;
@@ -188,6 +193,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 case "desk": WearInPlace(id!, GameWindow.CounterWearDesk, "desk"); return;
                 case "chess": WearInPlace(id!, GameWindow.CounterWearChess, "chess"); return;
                 case "profile": WearInPlace(id!, GameWindow.CounterWearProfile, "profile"); return;
+                case "av3d":
+                    // her pieces are put on in her dressing room: it slides down in the counter's place (it closes the
+                    // counter itself) and opens on her saved look, which keeps what the account owns
+                    if (!DressingRoomShop.CounterTabsShow()) { Log.Information("PrizeCounter: wear {Id} refused (her tabs are hidden)", id); return; }
+                    Log.Information("PrizeCounter: wear {Id} opens her dressing room", id);
+                    OpenDressingRoom();
+                    return;
                 default:
                     Log.Information("PrizeCounter: wear {Id} refused (nothing to wear)", id ?? "(none)");
                     return;
@@ -203,6 +215,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (!_gone()) _post(new { type = "worn", id, ok });
         }
 
+        /// <summary>What Wear on one of her pieces does (a seam: tests count the opens).</summary>
+        internal static Action OpenDressingRoom { get; set; } = static () => DressingRoomHost.Open();
+
+        /// <summary>Her tabs as the page names them ('av3d' clothes, 'av3d-hair') or one of her rows.</summary>
+        internal static bool IsHerTab(string? tab) => tab is "av3d" or "av3d-hair" || DressingRoomShop.IsHerRow(tab);
+
         internal static bool IsProfileWearId(string? wearId) =>
             wearId != null && (wearId.StartsWith("profile.frame.", StringComparison.Ordinal) ||
                 wearId.StartsWith("profile.avatar.", StringComparison.Ordinal) ||
@@ -217,6 +235,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             var s = CoreSettings.Current;
             var id = FriendsHead.Identity();
             int sp = s.SkillPoints;
+            var herTabs = DressingRoomShop.CounterTabsShow();
 #if DEBUG
             if (GameWindow.CounterPreviewOn()) sp = GameWindow.CounterPreview().Sp;   // WPF :636: preview's own wallet, never the real one
 #endif
@@ -228,12 +247,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     .ToDictionary(k => k, k => Loc.Get(k), StringComparer.Ordinal),
                 motion = PrizeCounterRules.MotionWire(s.MotionLevel, GentleVisuals.On),
                 gentle = GentleVisuals.On, reducedMotion = !UiMotionPreference.AnimationsEnabled,   // WPF :535 ClientAreaAnimation
-                tab = !RainV2Gate.RainDoorsOn && PrizeCounterRules.IsRainId(Tab) ? null : Tab,
-                from = From, wears = GameWindow.CounterWearsFor(From),
+                tab = (!RainV2Gate.RainDoorsOn && PrizeCounterRules.IsRainId(Tab)) || (!herTabs && IsHerTab(Tab)) ? null : Tab,
+                from = From, wears = herTabs ? GameWindow.CounterWearsFor(From).Append("av3d").ToArray() : GameWindow.CounterWearsFor(From),
                 // WPF :659: what the account wears now in the in-place families (the sheet's Wearing marks).
                 worn = WornNow(),
                 goes = ShownPlaces.Goes(From, s.EmiDeskEnabled), platform = "desktop",
                 companion = CompanionName.ForActiveMod(), rainV2 = RainV2Gate.RainDoorsOn,
+                // the 3D companion's two tabs (the page splits the server's one 'av3d' tab into clothes and hair)
+                avatar3d = herTabs,
             });
             // WPF BuildInit (:606): a Studio look row's locked chip (CONTRACT "Studio doors"): the page opens on that
             // item, this open only.

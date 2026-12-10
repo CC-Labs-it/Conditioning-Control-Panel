@@ -136,6 +136,9 @@ namespace ConditioningControlPanel.Services
             // Rain look sync state: what THIS PC owes the server and last agreed with it (WPF ProfileSyncService).
             nameof(AppSettings.RainLookPushOwed),
             nameof(AppSettings.RainLookAgreedUtc),
+            // The 3D companion's look sync state, the same rule.
+            nameof(AppSettings.Avatar3dLookPushOwed),
+            nameof(AppSettings.Avatar3dLookAgreedUtc),
             // What THIS PC last saw of each account's wallet net: on another PC it would invent or hide a spend.
             nameof(AppSettings.WalletNetSeen),
             // The one-time "online media is official" note: this PC saw it, not the account.
@@ -218,6 +221,8 @@ namespace ConditioningControlPanel.Services
             restored.ProfileEquipPushOwed = current.ProfileEquipPushOwed;
             restored.RainLookPushOwed = current.RainLookPushOwed;
             restored.RainLookAgreedUtc = current.RainLookAgreedUtc;
+            restored.Avatar3dLookPushOwed = current.Avatar3dLookPushOwed;
+            restored.Avatar3dLookAgreedUtc = current.Avatar3dLookAgreedUtc;
             restored.WalletNetSeen = current.WalletNetSeen;
             restored.ConsentOwnedAccount = current.ConsentOwnedAccount;
             restored.ConsentOwnedFields = current.ConsentOwnedFields;

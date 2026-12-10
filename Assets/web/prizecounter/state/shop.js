@@ -5,7 +5,7 @@
  *   windowShelves  what a signed-out counter shows behind its sign-in button (the art, greyed, no prices)
  * intent() and confirm() answer what changed: { tab, focus, card, close, effects, owned, buy, wear, prime, signIn }. */
 
-export const TAB_ORDER = ['rain-clothes', 'rain-hair', 'kart', 'chess', 'profile', 'desk', 'prime', 'backroom'];
+export const TAB_ORDER = ['av3d', 'av3d-hair', 'rain-clothes', 'rain-hair', 'kart', 'chess', 'profile', 'desk', 'prime', 'backroom'];
 export const BAYS = 4, SLOTS = 9;
 const int = (v, d = 0) => (Number.isFinite(Number(v)) ? Math.trunc(Number(v)) : d);
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
@@ -24,16 +24,38 @@ const RAIN_PORTRAIT = 'profile.avatar.rain-portrait';
 const isRainTab = (id) => String(id).startsWith('rain-');
 const isRainRow = (r) => obj(r) && typeof r.id === 'string' && (r.id.startsWith('rain.') || r.id === RAIN_PORTRAIT);
 
+/* The 3D companion's pieces: the server sends one tab, 'av3d', with her clothes and her hairstyles on shelves longer
+ * than a bay. The page lays them out as two tabs, clothes ('av3d') and hair ('av3d-hair'), nine to a bay, in the
+ * server's order. Only a host that sends init.avatar3d true (her pack installed, her V2 slot) shows them. */
+const isAv3dRow = (r) => obj(r) && typeof r.id === 'string' && r.id.startsWith('av3d.');
+const AV3D_HAIR = 'av3d.hair.';
+function av3dTabs(t) {
+  const rows = (Array.isArray(t.shelves) ? t.shelves : []).flatMap((s) => (obj(s) && Array.isArray(s.rows) ? s.rows : []))
+    .map(readRow).filter((r) => r && r.id.startsWith('av3d.'));
+  const bays = (list) => {
+    const out = [];
+    for (let i = 0; i < list.length && out.length < BAYS; i += SLOTS) out.push({ rows: list.slice(i, i + SLOTS) });
+    return out;
+  };
+  return [{ id: 'av3d', shelves: bays(rows.filter((r) => !r.id.startsWith(AV3D_HAIR))) },
+    { id: 'av3d-hair', shelves: bays(rows.filter((r) => r.id.startsWith(AV3D_HAIR))) }].filter((x) => x.shelves.length);
+}
+
 /** The state body -> the page's state, or null. Unknown tabs are dropped; known ones come in TAB_ORDER. With `rain` false
  * (Rain V2 waits for its release; only a host sending init.rainV2 true shows her, and the website and the phone never do)
  * her tabs go, even empty ones, and her rows read as holes so slots keep the server's layout. */
-export function readState(body, { rain = true } = {}) {
+export function readState(body, { rain = true, av3d = false } = {}) {
   if (!obj(body) || body.ok !== true || !Array.isArray(body.tabs)) return null;
   const byId = new Map();
   for (const t of body.tabs) {
-    if (!obj(t) || !TAB_ORDER.includes(t.id) || byId.has(t.id) || (!rain && isRainTab(t.id))) continue;
+    if (obj(t) && t.id === 'av3d') {
+      if (av3d && !byId.has('av3d')) for (const x of av3dTabs(t)) byId.set(x.id, x);
+      continue;
+    }
+    if (!obj(t) || !TAB_ORDER.includes(t.id) || t.id === 'av3d-hair' || byId.has(t.id) || (!rain && isRainTab(t.id))) continue;
     const shelves = (Array.isArray(t.shelves) ? t.shelves : []).slice(0, BAYS)
-      .map((s) => ({ rows: (obj(s) && Array.isArray(s.rows) ? s.rows : []).slice(0, SLOTS).map((r) => (!rain && isRainRow(r) ? null : readRow(r))) }));
+      .map((s) => ({ rows: (obj(s) && Array.isArray(s.rows) ? s.rows : []).slice(0, SLOTS)
+        .map((r) => ((!rain && isRainRow(r)) || isAv3dRow(r) ? null : readRow(r))) }));
     byId.set(t.id, { id: t.id, shelves });
   }
   const p = obj(body.prizes) || {};
@@ -101,6 +123,7 @@ export function windowShelves(items, { rain = false } = {}) {
 export function wearFamily(id) {
   const s = String(id || ''), p = (x) => s.startsWith(x);
   if (p('rain.')) return 'rain';
+  if (p('av3d.')) return 'av3d';
   if (p('desk.hat.') || p('desk.toy.')) return 'desk';
   if (p('chess.set.') || p('chess.finish.') || p('chess.board.') || p('chess.companion.') || p('chess.banner.') || p('chess.insignia.') || p('prime.banner.')) return 'chess';
   if (p('profile.frame.') || p('profile.avatar.') || p('prime.frame.')) return 'profile';
@@ -127,8 +150,9 @@ const IN_PLACE = ['desk', 'chess', 'profile'];
 
 const RETRY = { busy: 'shop_note_retry', offline: 'shop_note_retry', timeout: 'shop_note_retry', signed_out: 'shop_note_signed_out' };
 
-/** deps: { request(op, body, idem) -> body, newIdem(), tab? (init.tab), wears? (init.wears), rain? (init.rainV2 === true), now? }. request may answer {ok,status,body} too. */
-export function createShop({ request, newIdem, tab: startTab = null, wears = undefined, rain = true, now = () => new Date().toISOString() }) {
+/** deps: { request(op, body, idem) -> body, newIdem(), tab? (init.tab), wears? (init.wears), rain? (init.rainV2 === true),
+ * av3d? (init.avatar3d === true), now? }. request may answer {ok,status,body} too. */
+export function createShop({ request, newIdem, tab: startTab = null, wears = undefined, rain = true, av3d = false, now = () => new Date().toISOString() }) {
   let st = null, tab = 0, foc = null, card = null, status = 'idle';
   const send = (op, body, idem) => Promise.resolve().then(() => request(op, body, idem)).catch(() => null)
     .then((res) => (obj(res) && obj(res.body) && 'status' in res ? res.body : res) || { ok: false, reason: 'offline' });
@@ -190,7 +214,7 @@ export function createShop({ request, newIdem, tab: startTab = null, wears = und
     async load() {
       status = 'loading';
       const res = await send('shop-state');
-      const next = readState(res, { rain });
+      const next = readState(res, { rain, av3d });
       if (!next) { status = res.reason === 'signed_out' ? 'signed_out' : 'offline'; return { status }; }
       replace(next); status = 'ready';
       return { status, tab: tabView(), focus: focusView(), card: cardView() };
@@ -259,7 +283,7 @@ export function createShop({ request, newIdem, tab: startTab = null, wears = und
           if (Number.isFinite(Number(res.sp))) st.sp = Math.max(0, int(res.sp));
           c.forced = { face: 'short', action: null, short: Math.max(1, row ? row.priceSp - st.sp : 1) };
         } else {   // stock_changed and catalog_changed carry a fresh state; bad_input, idem_mismatch and anything new read it again
-          const next = (reason === 'stock_changed' || reason === 'catalog_changed') && readState({ ok: true, ...(obj(res.state) || res) }, { rain });
+          const next = (reason === 'stock_changed' || reason === 'catalog_changed') && readState({ ok: true, ...(obj(res.state) || res) }, { rain, av3d });
           if (next) replace(next); else await shop.load();
           out.tab = tabView(); out.focus = focusView();
           if (open && card) openCard(c.itemId, next ? 'shop_note_changed' : 'shop_note_try_again');

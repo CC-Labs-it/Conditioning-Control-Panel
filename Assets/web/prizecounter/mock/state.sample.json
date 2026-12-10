@@ -166,6 +166,56 @@
      ]
     }
    ]
+  },
+  {
+   "id": "av3d",
+   "shelves": [
+    {
+     "rows": [
+      {"id":"av3d.wear.zara-top","tier":"S","priceSp":120,"grants":["cos.av3d.wear.zara-top"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.zara-bottom","tier":"S","priceSp":120,"grants":["cos.av3d.wear.zara-bottom"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.bikini-top","tier":"S","priceSp":120,"grants":["cos.av3d.wear.bikini-top"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.bikini-bottom","tier":"S","priceSp":120,"grants":["cos.av3d.wear.bikini-bottom"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.choker-evie","tier":"S","priceSp":120,"grants":["cos.av3d.wear.choker-evie"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.earrings-riley","tier":"S","priceSp":120,"grants":["cos.av3d.wear.earrings-riley"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.sandals-naomi","tier":"M","priceSp":360,"grants":["cos.av3d.wear.sandals-naomi"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.flats-eden","tier":"M","priceSp":360,"grants":["cos.av3d.wear.flats-eden"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.shoes-dakota","tier":"M","priceSp":360,"grants":["cos.av3d.wear.shoes-dakota"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.boots-kiera","tier":"M","priceSp":360,"grants":["cos.av3d.wear.boots-kiera"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.boots-shay","tier":"M","priceSp":360,"grants":["cos.av3d.wear.boots-shay"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.boots-monica","tier":"M","priceSp":360,"grants":["cos.av3d.wear.boots-monica"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.boots-maddy","tier":"M","priceSp":360,"grants":["cos.av3d.wear.boots-maddy"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.naomi-top","tier":"M","priceSp":360,"grants":["cos.av3d.wear.naomi-top"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.naomi-jeans","tier":"M","priceSp":360,"grants":["cos.av3d.wear.naomi-jeans"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.shay-top","tier":"M","priceSp":360,"grants":["cos.av3d.wear.shay-top"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.shay-shorts","tier":"M","priceSp":360,"grants":["cos.av3d.wear.shay-shorts"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.ashley-top","tier":"M","priceSp":360,"grants":["cos.av3d.wear.ashley-top"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.ashley-skirt","tier":"M","priceSp":360,"grants":["cos.av3d.wear.ashley-skirt"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.kiera-jumper","tier":"M","priceSp":360,"grants":["cos.av3d.wear.kiera-jumper"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.kiera-skirt","tier":"M","priceSp":360,"grants":["cos.av3d.wear.kiera-skirt"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.harness-collar","tier":"M","priceSp":360,"grants":["cos.av3d.wear.harness-collar"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.harness-ruffle","tier":"M","priceSp":360,"grants":["cos.av3d.wear.harness-ruffle"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.riley-dress","tier":"L","priceSp":730,"grants":["cos.av3d.wear.riley-dress"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.monica-dress","tier":"L","priceSp":730,"grants":["cos.av3d.wear.monica-dress"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.eden-dress","tier":"L","priceSp":730,"grants":["cos.av3d.wear.eden-dress"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.dakota-dress","tier":"L","priceSp":730,"grants":["cos.av3d.wear.dakota-dress"],"owned":null,"sale":"on"},
+      {"id":"av3d.wear.latex-suit","tier":"L","priceSp":730,"grants":["cos.av3d.wear.latex-suit"],"needs":"prime","owned":null,"sale":"on"},
+      {"id":"av3d.wear.leather-catsuit","tier":"L","priceSp":730,"grants":["cos.av3d.wear.leather-catsuit"],"needs":"prime","owned":null,"sale":"on"},
+      {"id":"av3d.hair.lyra","tier":"M","priceSp":360,"grants":["cos.av3d.hair.lyra"],"owned":null,"sale":"on"},
+      {"id":"av3d.hair.vera","tier":"M","priceSp":360,"grants":["cos.av3d.hair.vera"],"owned":null,"sale":"on"},
+      {"id":"av3d.hair.rosie","tier":"M","priceSp":360,"grants":["cos.av3d.hair.rosie"],"owned":null,"sale":"on"},
+      {"id":"av3d.hair.lelanie","tier":"M","priceSp":360,"grants":["cos.av3d.hair.lelanie"],"owned":null,"sale":"on"},
+      {"id":"av3d.hair.ashley","tier":"M","priceSp":360,"grants":["cos.av3d.hair.ashley"],"owned":null,"sale":"on"},
+      {"id":"av3d.hair.nadia","tier":"M","priceSp":360,"grants":["cos.av3d.hair.nadia"],"owned":null,"sale":"on"},
+      {"id":"av3d.hair.riley","tier":"M","priceSp":360,"grants":["cos.av3d.hair.riley"],"owned":null,"sale":"on"},
+      {"id":"av3d.hair.naomi","tier":"M","priceSp":360,"grants":["cos.av3d.hair.naomi"],"owned":null,"sale":"on"},
+      {"id":"av3d.hair.annika","tier":"M","priceSp":360,"grants":["cos.av3d.hair.annika"],"owned":null,"sale":"on"},
+      {"id":"av3d.hair.madeline","tier":"M","priceSp":360,"grants":["cos.av3d.hair.madeline"],"owned":null,"sale":"on"},
+      {"id":"av3d.hair.quinn","tier":"M","priceSp":360,"grants":["cos.av3d.hair.quinn"],"owned":null,"sale":"on"},
+      {"id":"av3d.hair.glinda","tier":"M","priceSp":360,"grants":["cos.av3d.hair.glinda"],"owned":null,"sale":"on"}
+     ]
+    }
+   ]
   }
  ]
 }

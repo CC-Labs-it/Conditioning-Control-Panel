@@ -53,7 +53,9 @@ test('every mock row has art (or is a retired id) and lands on a real slot and t
   for (const tab of state.tabs) {
     for (const p of layoutTab(tab.shelves)) {
       // Game-rendered chess products use 2D pictures; the old 3D window keeps an empty slot and tag.
-      const sheetOnly = p.id.startsWith('chess.finish.') || p.id.startsWith('chess.board.') || p.id === 'chess.companion.emi';
+      // The 3D companion's pieces are pictures from her pack, on the sheet only (the old 3D window never shows her).
+      const sheetOnly = p.id.startsWith('chess.finish.') || p.id.startsWith('chess.board.') || p.id === 'chess.companion.emi'
+        || p.id.startsWith('av3d.');
       assert.ok(ids.has(p.id) || p.id in manifest.retired || sheetOnly, `${tab.id}: no art for ${p.id}`);
       assert.ok(manifest.shelf.nodes.includes(p.slotNode));
       assert.ok(manifest.shelf.nodes.includes(p.tagNode));
