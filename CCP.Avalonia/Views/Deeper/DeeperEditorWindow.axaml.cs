@@ -1092,7 +1092,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 if (_localAudio != audio) return;
                 _isPlaying = false;
                 _playheadTimer?.Stop();
-                _currentSeconds = 0;
+                // WPF: a video's VLC end rewinds to 0 (OnVlcEndReached, xaml.cs:1184-1206); an audio clip's WaveOut
+                // end leaves the reader, the read-out and the playhead at the end (OnWaveOutPlaybackStopped :1175
+                // only resets the glyph; PlayheadTimer_Tick :1366-1374 keeps reading CurrentTime). A Play after the
+                // end replays from the start here, where WPF's stopped WaveOut stays silent (WPF defect, not ported).
+                _currentSeconds = video ? 0 : _totalSeconds;
                 TxtCurrentTime.Text = FormatTime(_currentSeconds);
                 UpdatePlayheadPosition();
                 PlayPauseGlyph.Kind = IconKind.Play;
