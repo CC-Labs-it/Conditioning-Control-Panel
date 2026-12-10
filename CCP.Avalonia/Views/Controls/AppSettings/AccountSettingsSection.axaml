@@ -6,8 +6,10 @@
        Visibility="Collapsed"        ->  IsVisible="False"
        Content="{loc:Str btn_x}"     ->  a <TextBlock> child (Avalonia parses "_" in Content as an
                                          access key and every loc key here is snake_case)
-       x:FieldModifier="internal"    ->  dropped; the MainWindow partials that poke these fields
-                                         are not ported. x:Names are kept.
+       x:FieldModifier="internal"    ->  dropped; what the WPF MainWindow partials wrote into these
+                                         fields (UpdatePatreonUI, UpdateDiscordUI,
+                                         UpdateSubscribeStarUI, UpdateAccountLinkingUI) is painted
+                                         by this section's own Refresh(). x:Names are kept.
 
      Every card is painted from code (Refresh() in the code-behind) from AccountSeed/CoreAccount. -->
 <UserControl xmlns="https://github.com/avaloniaui"

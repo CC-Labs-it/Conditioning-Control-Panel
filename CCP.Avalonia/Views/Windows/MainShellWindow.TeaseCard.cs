@@ -15,14 +15,13 @@
 // bug the WPF file's own comment says this app has shipped before. When JustDropService lands,
 // this is one line: `=> JustDropService.DoorAvailable`.
 //
-// SetTierBadge (MainShellWindow.Presets.cs, still a stub) is not needed for the teased state: it
-// exists to CLEAR the pill when a feature is allowed, and a tease is never allowed, so the write is
-// unconditional here. When the reveal path arrives it should go back through that helper.
+// SetTierBadge (WPF MainWindow.Presets.cs:1454) is not needed for the teased state: it exists to
+// CLEAR the pill when a feature is allowed, and a tease is never allowed, so the write is
+// unconditional here.
 //
-// NO CALLER YET. WPF paints from RefreshMosaicTierBadges (MainWindow.Presets.cs) and again from
-// ApplyJustDropDoorVisibility (MainShellWindow.JustDrop.cs, still head-side); the click arrives
-// from Views/Tabs/SettingsTabView.axaml.cs:296's CardJustDrop_Click, which is an empty forwarding
-// stub. Each is one line, in a file this layer does not own.
+// NO CALLER, ON PURPOSE (WPF dead path): WPF retired the tile and MainWindow.TeaseCard.cs in
+// 16592323b2 ("the Deeper editor takes the Just Drop tile's slot"); neither head's dashboard has a
+// CardJustDrop any more, so these members are never reached and no player sees the tease.
 
 using System;
 using Avalonia.Controls;

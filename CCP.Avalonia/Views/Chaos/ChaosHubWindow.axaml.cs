@@ -42,7 +42,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
     ///    (<see cref="ChaosUnlockCardLayer"/>).
     ///  - <c>BuildBench</c> is inlined over Core <c>ChaosBench</c>; first-open reveal flashes
     ///    live in ChaosHubWindow.Reveals.cs; reveal visibility clamps are <c>ApplyReveals</c>, and
-    ///    the CCP_CHAOS_DEBUG strip remains unported.
+    ///    the CCP_CHAOS_DEBUG strip is not carried: a developer surface WPF builds only under that
+    ///    environment variable (WPF ChaosHubWindow.Debug.cs:10-21), never on a player's launch.
     ///  - The menu flipbook and WPF's ApplyBreath motion live in ChaosHubWindow.Menu.cs; the Skia fog,
     ///    per-frame glint masks, blooms, sheen and twinkles draw in <see cref="ChaosHubMenuFx"/> and the
     ///    logo's in <see cref="ChaosHubLogoFx"/>, both behind Enhanced FX as in WPF and held still at

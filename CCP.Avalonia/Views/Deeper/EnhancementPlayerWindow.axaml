@@ -33,6 +33,12 @@
         DragDrop.AllowDrop="True">
 
     <Window.Resources>
+      <ResourceDictionary>
+        <!-- WPF EnhancementPlayerWindow.xaml:62-130: the dark accent-tinted ScrollBar re-skin, the same
+             chrome as the editor's, shared in DeeperScrollBarTheme.axaml. -->
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceInclude Source="avares://CCP.Avalonia/Views/Deeper/DeeperScrollBarTheme.axaml"/>
+        </ResourceDictionary.MergedDictionaries>
         <!-- Filter pill — single-select toggle for the event log filter strip.
              ponytail: local copy of ConditioningControlPanel/Views/Deeper/EnhancementPlayerWindow.xaml:EventFilterPill,
              hoist when a second view needs it. A ControlTheme replaces the theme wholesale, so the
@@ -72,16 +78,12 @@
                 <Setter Property="Opacity" Value="0.85"/>
             </Style>
         </ControlTheme>
+      </ResourceDictionary>
     </Window.Resources>
 
     <Window.Styles>
         <!-- Shared WPF rounded themes. Setting Theme preserves each control's local theme/template. -->
         <Style Selector="Button"><Setter Property="Theme" Value="{StaticResource DeeperRoundButton}"/></Style>
-        <!-- ponytail: the WPF DeeperScrollBarRepeat/Thumb/ScrollBar re-skin is dropped; Avalonia's
-             Fluent scrollbar is already a thin dark overlay bar rather than WPF's white Windows
-             chrome, which is the whole reason that style existed. Port it if the accent tint is
-             actually missed. -->
-
         <!-- HeaderText / DimText from Window.Resources. TextBlock is not templated, so these are
              safe as property-only. -->
         <Style Selector="TextBlock.headerText">

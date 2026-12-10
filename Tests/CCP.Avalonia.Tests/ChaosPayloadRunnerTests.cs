@@ -23,7 +23,7 @@ public sealed class ChaosPayloadRunnerTests
     {
         var src = File.ReadAllText(Path.Combine(RepoRoot(), "CCP.Avalonia/App.axaml.cs")).ReplaceLineEndings("\n");
         var start = src.IndexOf("internal static void FireChaosPayload(", StringComparison.Ordinal);
-        var end = src.IndexOf("no effect runner on this head yet", start, StringComparison.Ordinal);
+        var end = src.IndexOf("not fired: unknown payload type", start, StringComparison.Ordinal);
         Assert.True(start > 0 && end > start);
         var body = src[start..end];
         var kinds = typeof(EffectPayload).Assembly.GetTypes()

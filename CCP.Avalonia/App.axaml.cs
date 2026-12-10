@@ -595,7 +595,10 @@ namespace ConditioningControlPanel.Avalonia
         /// The brain is built after the mod service, so its callback reads Brain lazily as WPF does.
         /// The shared prompt prefix is also invalidated when a mod changes its content. BarkHead and
         /// CompanionHead seed their own hooks later; portrait and Arcademy hooks stay unseeded.
-        /// ponytail: the remaining startup services and global hotkeys are the follow-up lane.
+        /// The other startup services are built in OnFrameworkInitializationCompleted below; WPF's global
+        /// hotkeys (GlobalHotkeyService: chat, camera, quick recalibration, EMI) are registered from
+        /// MainShellWindow.SessionIO / .CameraHotkey / .QuickRecal and EmiDeskService (Platform/Win32*Hotkey,
+        /// Portal*Hotkey), and the panic key is Win32PanicKey / X11PanicKey.
         /// </summary>
         internal static void StartMods()
         {
@@ -765,7 +768,8 @@ namespace ConditioningControlPanel.Avalonia
                     Views.Overlays.BubblePayloadHost.BrainDrainMelt(meltHost);
                 return;
             }
-            Serilog.Log.Information("Chaos payload {Payload} not fired: no effect runner on this head yet", payload.DisplayName);
+            // WPF EffectPayloadFiring.cs:15-27 has no default case: an unknown payload type does nothing.
+            Serilog.Log.Information("Chaos payload {Payload} not fired: unknown payload type", payload.DisplayName);
         }
 
         /// <summary>The companion's conversational spine (WPF App.Brain, App.xaml.cs:2690): the same Core

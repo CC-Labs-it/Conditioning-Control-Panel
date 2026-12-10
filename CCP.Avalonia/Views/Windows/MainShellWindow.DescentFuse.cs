@@ -3,7 +3,8 @@
 // Plus the live zero opener of WPF Services/Descent/DescentShowDirector.cs:130-170.
 //
 // Zero handling and the bounded post-zero retry are in MainShellWindow.DescentFuseShows.cs. The
-// shows themselves are retired on both heads (DescentFuseWindow.ShowsRetired); room SFX remain a follow-up.
+// shows themselves are retired on both heads (DescentFuseWindow.ShowsRetired, WPF DescentFuseWindow.xaml.cs:173),
+// so their room sounds play on neither.
 using System;
 using System.ComponentModel;
 using Avalonia.Controls;

@@ -669,12 +669,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             try { _errorWatch?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Navigation error signal cleanup failed"); } finally { _errorWatch = null; }
         }
 
+        /// <summary>WebKitGTK only: no engine context menu on any page this host shows, the stand-in for
+        /// WebView2's <c>AreDefaultContextMenusEnabled = false</c> on a decorative surface (WPF
+        /// SpiralEmbedView.cs:180). Read on every right-click; Windows takes the switch through
+        /// <see cref="ConfigureNative"/>.</summary>
+        internal bool SuppressDefaultContextMenu { get; set; }
+
+        /// <summary>The WebKitGTK context-menu rule: our own local pages (never the home browser), or every
+        /// page when <see cref="SuppressDefaultContextMenu"/> is set.</summary>
+        internal bool SuppressesContextMenu(Uri? uri) =>
+            SuppressDefaultContextMenu || Platform.WebAssetServer.SuppressSharedContextMenu(uri, !GateScrolller);
+
         private void ApplyNativeSettings(NativeWebView native, IPlatformHandle? handle)
         {
             if (!ReferenceEquals(_web, native)) return;
             handle ??= native.TryGetPlatformHandle();
             Platform.WebKitContextPin.Pin(handle);   // no SIGABRT in exit() (WebKitContextPin)
-            try { _localContextMenu ??= Platform.LocalPageContextMenu.Attach(handle, uri => Platform.WebAssetServer.SuppressSharedContextMenu(uri, !GateScrolller)); }
+            try { _localContextMenu ??= Platform.LocalPageContextMenu.Attach(handle, SuppressesContextMenu); }
             catch (Exception ex) { Log.Debug(ex, "Local context menu hook failed"); }
             if (ConfigureNative is not { } configure) return;
             try { configure(handle); }

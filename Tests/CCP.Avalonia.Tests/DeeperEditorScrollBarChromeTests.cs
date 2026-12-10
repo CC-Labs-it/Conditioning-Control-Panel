@@ -31,6 +31,26 @@ public sealed class DeeperEditorScrollBarChromeTests
         viewer.GetVisualDescendants().OfType<ScrollBar>()
             .Single(b => b.Name == name && b.TemplatedParent == viewer);
 
+    /// <summary>The chrome is merged from the one shared DeeperScrollBarTheme.axaml into the window's
+    /// OWN resources (implicit ScrollBar key included), never defined twice.</summary>
+    private static void AssertWindowCarriesTheTheme(Window window)
+    {
+        Assert.True(window.Resources.TryGetResource("DeeperScrollBarRepeat", null, out var repeat));
+        Assert.IsType<ControlTheme>(repeat);
+        Assert.True(window.Resources.TryGetResource("DeeperScrollBarThumb", null, out var thumb));
+        Assert.IsType<ControlTheme>(thumb);
+        Assert.True(window.Resources.TryGetResource(typeof(ScrollBar), null, out var bar));
+        Assert.IsType<ControlTheme>(bar);
+    }
+
+    private static void SaveStill(Window window, string name)
+    {
+        if (System.Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is not { Length: > 0 } dir) return;
+        System.IO.Directory.CreateDirectory(dir);
+        using var frame = window.CaptureRenderedFrame();
+        frame?.Save(System.IO.Path.Combine(dir, name));
+    }
+
     private static void AssertHoverAndPressOpacity(Window host, Thumb thumb, Border bd, object expectedBrush)
     {
         Assert.Same(expectedBrush, bd.Background);
@@ -74,9 +94,8 @@ public sealed class DeeperEditorScrollBarChromeTests
             editor.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
 
-            Assert.IsType<ControlTheme>(editor.Resources["DeeperScrollBarRepeat"]);
-            Assert.IsType<ControlTheme>(editor.Resources["DeeperScrollBarThumb"]);
-            Assert.IsType<ControlTheme>(editor.Resources[typeof(ScrollBar)]);
+            AssertWindowCarriesTheTheme(editor);
+            SaveStill(editor, "deeper-editor-scrollbar.png");
 
             var accentBrush = editor.FindResource("DeeperAccentBrush")!;
             var trackBrush = editor.FindResource("DeeperLaneSeparatorBrush")!;
@@ -150,6 +169,48 @@ public sealed class DeeperEditorScrollBarChromeTests
             Assert.Equal(beforeX + timelineScroll.SmallChange.Width, timelineScroll.Offset.X);
         }
         finally { editor.ForceClose(); }
+        return Task.CompletedTask;
+    });
+
+    /// <summary>WPF EnhancementPlayerWindow.xaml:62-130 re-skins the player's ScrollBars exactly as the
+    /// editor's; this head used to leave the player on the Fluent bar.</summary>
+    [Fact]
+    public Task PlayerEventLogScrollBarUsesDeeperAccentChrome() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var player = new EnhancementPlayerWindow(null, null);
+        try
+        {
+            player.Show();
+            var events = player.FindControl<ScrollViewer>("EventScroll")!;
+            for (Visual? v = events; v is not null && v != player; v = v.GetVisualParent())
+                if (v is Control c) c.IsVisible = true;
+            events.Content = new Border { Height = 2000 };
+            Dispatcher.UIThread.RunJobs();
+            player.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            AssertWindowCarriesTheTheme(player);
+            var accentBrush = player.FindResource("DeeperAccentBrush")!;
+            var trackBrush = player.FindResource("DeeperLaneSeparatorBrush")!;
+
+            var vBar = Bar(events, "PART_VerticalScrollBar");
+            vBar.ApplyTemplate();
+            Assert.Equal(8, vBar.Bounds.Width);
+            var trackBg = vBar.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "TrackBg");
+            Assert.Same(trackBrush, trackBg.Background);
+            Assert.Equal(0.4, trackBg.Opacity, 3);
+            Assert.True(vBar.GetVisualDescendants().OfType<Track>().Single(t => t.Name == "PART_Track").IsDirectionReversed);
+
+            var thumb = vBar.GetVisualDescendants().OfType<Thumb>().Single(t => t.Name == "ThumbElement");
+            Assert.Equal(6, thumb.MinWidth);
+            Assert.Equal(30, thumb.MinHeight);
+            var bd = thumb.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "Bd");
+            Assert.Equal(new CornerRadius(4), bd.CornerRadius);
+            SaveStill(player, "deeper-player-scrollbar.png");
+            AssertHoverAndPressOpacity(player, thumb, bd, accentBrush);
+        }
+        finally { player.Close(); }
         return Task.CompletedTask;
     });
 

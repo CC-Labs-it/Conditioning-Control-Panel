@@ -404,7 +404,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>WPF's <c>_browser.NavigationCompleted</c> handler (MainWindow.Browser.cs:132-160),
-        /// minus the unported audio-sync service injection. Forwarded by
+        /// whose audio-sync injection (WPF :145-159) runs from the same NavigationFinished in
+        /// MainShellWindow.BrowserAudioSync.cs (AudioSyncNavigationFinished). Forwarded by
         /// SettingsTabView from its WebHost with the LIVE url, so a link clicked inside the page
         /// is looked up too, not just the URL we asked for.</summary>
         internal void OnBrowserNavigationCompleted(Uri url)

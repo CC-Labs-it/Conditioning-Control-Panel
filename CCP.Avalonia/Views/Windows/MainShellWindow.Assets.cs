@@ -21,7 +21,8 @@
 // Nested patch-note wheels forward through Helpers/ParentWheel.cs:12 (keyword list: KeywordTriggersPanel.OnTriggerListWheel), matching WPF
 // Assets.cs:444-457. Quests' horizontal-only viewer already bubbles vertical wheel input.
 // The pack strip is unreachable in WPF (MainWindow.xaml.cs:205, PacksSectionEnabled = false).
-// Its cards, download/activate/upgrade, links, callbacks and preview rotation remain unported.
+// Its cards, download/activate/upgrade, links, callbacks and preview rotation are therefore not carried:
+// no WPF player ever sees them (WPF dead path).
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
 {

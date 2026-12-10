@@ -7,8 +7,9 @@
 // runtime calls it from the window's frame clock. Same curves (cubic ease out/in, sine ping-pong),
 // no Animation objects (P82).
 //
-// Not ported (possession-head-b/c): the ember charge + attribution (EmberAttribution, Ghost) and the
-// remaining effects - see PossessionRuntime.cs.
+// The ember charge and attribution are ported in EmberAttribution.cs (built by
+// PossessionAvaloniaHead.cs:225, charged before every effect at :107), the ghost in PossessionGhost.cs,
+// and the other effects under Effects/ plus Dodge, Typo, Rewrite and GlyphRot beside this file.
 
 using System;
 using System.Collections.Generic;

@@ -43,11 +43,11 @@
      a snake_case loc key is exactly trap 1, so the caption is a named TextBlock inside the button.
 
      The today-node halo and day-complete ignite run through the shared beat in Ignition.cs,
-     replacing the WPF DataTemplate storyboards. Task-card completion pop remains a follow-up.
+     replacing the WPF DataTemplate storyboards. The task-card completion pop (WPF :1277-1321, card
+     0.93 -> 1 over 350 ms and tick 0.2 -> 1 over 420 ms) is CelebrateTasks in ProgramsTabView.CompletionFx.cs.
 
-     The browse panel is the only visible state in this layer. It reads Core's BuiltInPrograms.All()
-     catalogue, lets the user select a definition for read-only details, and keeps all execution
-     panels hidden until the later enrollment/session layer supplies real state. -->
+     The browse panel reads Core's BuiltInPrograms.All() catalogue; enrollment, the day map, today's
+     tasks and the run controls are driven from App.Programs in ProgramsTabView.Run.cs. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:hover="clr-namespace:ConditioningControlPanel.Avalonia.Controls"

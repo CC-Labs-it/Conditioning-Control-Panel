@@ -6,8 +6,8 @@
                                       -> SystemDecorations="None" + TransparencyLevelHint="Transparent"
        <Storyboard> resources         -> dropped. Avalonia has no Storyboard; the five here are all
                                          begun from code (pulse / shake / letter-pulse / wrong-shake
-                                         / glow), and every trigger for them is a MantraService
-                                         event, which this port stubs. See the code-behind.
+                                         / glow) on MantraService events, and the code-behind steps
+                                         each one as a tween on the frame clock (Pulse, Shake).
        RadialGradientBrush 0.5,0.5 /
        RadiusX="0.7"                  -> "50%,50%" / "70%" plus an explicit GradientOrigin. A bare
                                          pair is ABSOLUTE pixels in Avalonia, which collapses the
