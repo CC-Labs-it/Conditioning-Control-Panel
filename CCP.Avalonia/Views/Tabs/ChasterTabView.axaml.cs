@@ -475,16 +475,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             var chaster = ChasterHead.Service;
             // A sandbox never opens the real chaster.app: the same rule as the consent page.
-            if (ChasterHead.BrowserUrl(ChasterWebLinks.For(chaster?.IsLinked == true ? chaster.Lock : null)) is { } url) _ = OpenAsync(url);
+            if (ChasterHead.BrowserUrl(ChasterWebLinks.For(chaster?.IsLinked == true ? chaster.Lock : null)) is { } url) _ = OpenAsync(url, "Chaster");   // WPF :963
         }
 
-        /// <summary>WPF BrowserLauncher.OpenUrlOrPrompt: on failure the link goes to the clipboard.</summary>
-        private async Task OpenAsync(string url)
-        {
-            var top = TopLevel.GetTopLevel(this);
-            if (await Platform.ExternalOpener.OpenAsync(top, url)) return;
-            try { if (top?.Clipboard is { } c) await c.SetTextAsync(url); } catch { }
-        }
+        /// <summary>WPF BrowserLauncher.OpenUrlOrPrompt: on failure the link goes to the clipboard and a box says
+        /// where it went (msg_browser_no_default_for + msg_browser_link_copied).</summary>
+        internal Task OpenAsync(string url, string purpose) =>
+            Dialogs.MessageDialog.OpenUrlOrPromptAsync(TopLevel.GetTopLevel(this), url, purpose);
 
         // ---- link ----
 
@@ -506,7 +503,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 var outcome = await chaster.LinkAsync(url =>
                 {
                     // A sandbox never opens the real consent page: only its loopback stand-in.
-                    if (ChasterHead.BrowserUrl(url) is { } open) Dispatcher.UIThread.Post(() => _ = OpenAsync(open));
+                    if (ChasterHead.BrowserUrl(url) is { } open) Dispatcher.UIThread.Post(() => _ = OpenAsync(open, "link Chaster"));   // WPF :923
                     else Serilog.Log.Information("[Chaster] sandboxed profile without a loopback {Var}: consent page not opened", ChasterHead.EnvVar);
                 });
                 var note = outcome switch

@@ -365,11 +365,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             using var cts = _linkCts = new System.Threading.CancellationTokenSource();
             var ct = cts.Token;
             var top = TopLevel.GetTopLevel(this);
+            // WPF PatreonService.cs:112 / DiscordService.cs:71 open the OAuth page through BrowserLauncher.OpenUrlOrPrompt:
+            // no browser = the link is copied and a box says so (a sandbox refusal stays silent).
+            var purpose = provider == "discord" ? "sign in with Discord" : "sign in with Patreon";
             Action<string> open = OpenProviderForTest ?? (url =>
-            {
-                if (Platform.ExternalOpener.Allowed(url))
-                    global::Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = Platform.ExternalOpener.OpenAsync(top, url));
-            });
+                global::Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = MessageDialog.OpenUrlOrPromptAsync(top, url, purpose)));
             try
             {
                 // No network: fail now with the link-failed copy rather than wait out the 5-minute OAuth.
@@ -478,11 +478,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 {
                     Find<Button>("BtnChasterLink").IsEnabled = false;
                     var top = TopLevel.GetTopLevel(this);
-                    // A sandbox never opens the real consent page: only its loopback stand-in.
+                    // A sandbox never opens the real consent page: only its loopback stand-in. WPF :226
+                    // BrowserLauncher.OpenUrlOrPrompt(url, "link Chaster"): no browser = copied, and a box says so.
                     await chaster.LinkAsync(url =>
                     {
                         if (ChasterHead.BrowserUrl(url) is { } u)
-                            global::Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = Platform.ExternalOpener.OpenAsync(top, u));
+                            global::Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = Dialogs.MessageDialog.OpenUrlOrPromptAsync(top, u, "link Chaster"));
                     });
                 }
             }

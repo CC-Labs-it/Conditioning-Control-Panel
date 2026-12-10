@@ -73,7 +73,8 @@ public partial class MainShellWindow
         {
             Key = "conv:" + rowKey, Glyph = global::ConditioningControlPanel.Avalonia.Controls.IconMap.LapseKey, Title = title, Summary = body,
             Open = () => Dialogs.InboxNoticeCard.Present(this, title, body, Loc.Get("pass_ends_action"),
-                () => ExternalOpener.Open("https://app.cclabs.app/crypto")),
+                // WPF MainWindow.Inbox.cs:204 BrowserLauncher.OpenUrlOrPrompt: no browser = copied, and a box says so.
+                () => _ = Dialogs.MessageDialog.OpenUrlOrPromptAsync(this, "https://app.cclabs.app/crypto")),
         });
         return true;
     }
