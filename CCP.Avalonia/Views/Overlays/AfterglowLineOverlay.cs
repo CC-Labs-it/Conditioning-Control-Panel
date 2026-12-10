@@ -140,8 +140,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             catch (Exception ex) { Log.Debug("Afterglow line: {E}", ex.Message); }
         }
 
-        /// <summary>One line, on the primary monitor of the app's content target (two copies of a mantra
-        /// building at once read as noise).</summary>
+        /// <summary>One line (two copies of a mantra building at once read as noise), on the first monitor of the
+        /// app's content target in the desktop's own screen order: WPF's layer claims the first engine host that
+        /// passes the target (AfterglowLineLayer.cs:56, PrimaryOnlyUnlessDualMonitor), and the engine keeps its hosts
+        /// in <c>Screen.AllScreens</c> order (CompositorEngine.cs:416-431), the order <see cref="ScreenList"/> reads.</summary>
         private static bool EnsureSurface()
         {
             if (_lease != null) return true;
@@ -152,7 +154,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var primary = Math.Max(0, screens.ToList().FindIndex(x => x.IsPrimary));
             var want = PinkFilterOverlay.ResolveScreenIndices(Services.UI.MonitorTarget.FollowGlobal, s.GlobalTargetMonitor, s.DualMonitorEnabled, screens.Count, primary);
             if (want.Length == 0) return false;
-            var screen = screens[want.Contains(primary) ? primary : want[0]];
+            var screen = screens[want[0]];
             var lease = SharedOverlayHost.Acquire(screen.Bounds);
             if (lease == null)
             {
@@ -178,7 +180,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static void ReadLook()
         {
-            var (r, g, b) = PinkFilterOverlay.EffectiveColor();
+            var (r, g, b) = PinkFilterOverlay.LastColor;   // WPF reads PinkTintLayer.LastLook (AfterglowLineLayer.cs:139)
             Volatile.Write(ref _glow, (uint)new SKColor(r, g, b));
             _face = AfterglowLineDraw.FaceFor(CoreSettings.Current.SubliminalFont);
         }
