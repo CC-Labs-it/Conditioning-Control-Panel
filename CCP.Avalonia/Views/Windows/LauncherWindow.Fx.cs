@@ -50,7 +50,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private static readonly double[] ShakeY = { 0, -0.6, 0.5, -0.35, 0.2, -0.1, 0, 0 };
 
         /// <summary>WPF's easings: Quadratic/Cubic In and Out, and BackEase Out with its <see cref="Tween.Amp"/>.</summary>
-        private enum Ease { QuadOut, QuadIn, Linear, CubicOut, CubicIn, BackOut }
+        private enum Ease { QuadOut, QuadIn, Linear, CubicOut, CubicIn, BackOut, SineInOut }
 
         /// <summary>One eased value: WPF's DoubleAnimation(To, Duration) with its easing (quadratic out by default).</summary>
         private struct Tween
@@ -82,6 +82,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Ease.CubicIn => u * u * u,
                 Ease.CubicOut => 1 - v * v * v,
                 Ease.BackOut => 1 - (v * v * v - v * Math.Max(0, amp) * Math.Sin(Math.PI * v)),
+                // WPF SineEase EaseInOut (the door reel's cross-fade).
+                Ease.SineInOut => (1 - Math.Cos(Math.PI * u)) / 2,
                 _ => 1 - v * v,
             };
         }
