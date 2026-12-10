@@ -67,6 +67,39 @@ public sealed class ShopProfileTests
         return Task.CompletedTask;
     });
 
+    /// <summary>WPF Dialogs/ProfileCustomizeDialog.xaml.cs:287-296: every avatar tile, preset or shop, is painted
+    /// UniformToFill (a shop avatar was a plain Uniform brush here, letterboxed inside its circle).</summary>
+    [Fact]
+    public Task EveryAvatarTileFillsItsCircle() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var old = PrizeOwnership.IsGranted;
+        ProfileCustomizeDialog? dialog = null;
+        try
+        {
+            PrizeOwnership.IsGranted = _ => true;
+            dialog = new ProfileCustomizeDialog(new ProfileCosmetics(), null);
+            var brushes = dialog.FindControl<WrapPanel>("AvatarHost")!.Children
+                .SelectMany(tile => global::Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(tile).OfType<Border>())
+                .Select(b => b.Background).OfType<global::Avalonia.Media.ImageBrush>().ToList();
+            Assert.True(brushes.Count >= ShopCosmeticsRegistry.Avatars.Count(i => !i.Gift));
+            Assert.NotEmpty(brushes);
+            Assert.All(brushes, b => Assert.Equal(global::Avalonia.Media.Stretch.UniformToFill, b.Stretch));
+            if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+            {
+                System.IO.Directory.CreateDirectory(evidence);
+                dialog.Show();
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                dialog.FindControl<WrapPanel>("AvatarHost")!.Children.Last().BringIntoView();
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                using var frame = dialog.CaptureRenderedFrame();
+                frame?.Save(System.IO.Path.Combine(evidence, "ProfileCustomize-avatar-tiles.png"));
+            }
+        }
+        finally { dialog?.Close(); PrizeOwnership.IsGranted = old; }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task FrameGeometryAndWireLooks_ClearUnknownArt() => AvaloniaTestDispatcher.RunAsync(() =>
     {

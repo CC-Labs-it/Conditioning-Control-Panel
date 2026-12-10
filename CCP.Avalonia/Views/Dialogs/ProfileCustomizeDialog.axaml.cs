@@ -219,7 +219,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             {
                 if (HiddenGift(item)) continue;
                 if (ModArt.AvatarPreset(item.Id) is not { } image) continue;
-                var tile = BuildAvatarTile(item.Id, Loc.Get(item.NameKey), new ImageBrush(image));
+                // WPF ProfileCustomizeDialog.xaml.cs:287-296 paints every avatar tile UniformToFill, shop ones too.
+                var tile = BuildAvatarTile(item.Id, Loc.Get(item.NameKey), new ImageBrush(image) { Stretch = Stretch.UniformToFill });
                 LockShopTile(tile, item);
                 _avatarHost.Children.Add(tile);
             }
