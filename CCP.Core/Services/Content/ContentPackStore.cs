@@ -412,8 +412,11 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>
         /// WPF App.CleanupStaleTempFiles (App.xaml.cs:915, crash recovery): delete leftover
-        /// <c>ccp_temp_*</c> decrypts in each given folder (WPF: <c>&lt;assets&gt;/.temp</c> and system temp).
-        /// Only that prefix, never pack content. Returns the count deleted; never throws.
+        /// <c>ccp_temp_*</c> decrypts in each given folder (WPF: <c>&lt;assets&gt;/.temp</c> and system temp),
+        /// plus WPF's other two leftovers there (App.xaml.cs:1066-1078): a composed wallpaper a crash left
+        /// (<c>ccp_collage_*</c>; <c>ccp_original_wallpaper</c> stays, the restore breadcrumb can still need it) and a
+        /// haptics video download (<c>haptic_video_*</c>). Only those prefixes, never pack content. Returns the count
+        /// deleted; never throws.
         /// </summary>
         public static int SweepStaleTemps(params string?[] dirs)
         {
@@ -423,8 +426,9 @@ namespace ConditioningControlPanel.Services
                 if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
                 try
                 {
-                    foreach (var file in Directory.GetFiles(dir, "ccp_temp_*"))
-                        try { File.Delete(file); deleted++; } catch { }
+                    foreach (var prefix in new[] { "ccp_temp_*", "ccp_collage_*", "haptic_video_*" })
+                        foreach (var file in Directory.GetFiles(dir, prefix))
+                            try { File.Delete(file); deleted++; } catch { }
                 }
                 catch (Exception ex) { Log.Debug("ContentPacks: stale temp sweep of {Dir} failed: {E}", dir, ex.Message); }
             }
