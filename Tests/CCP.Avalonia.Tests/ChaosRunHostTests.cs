@@ -153,7 +153,7 @@ public sealed class ChaosRunHostTests
                 var b = BubbleOverlay.Field.Bubbles.First(x => x.Spec != null && !x.Spec.IsPrism);
                 Assert.Equal(live, b.Spec!.IsLive);
                 Assert.Equal(System.Math.Round(b.Size * (live ? 1.75 : 1.25)), b.HitSize);
-                Assert.Equal(b.Spec.SizePx, b.Size);
+                Assert.Equal(AmbientBubble.SpecSize(b.Spec.SizePx), b.Size);   // WPF BubbleService.cs:3434
                 ChaosRunHost.State!.Config.HitboxScale = 2;
                 BubbleOverlay.Field.Bubbles.Clear();
                 ChaosRunHost.SpawnTick();
