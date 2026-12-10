@@ -111,10 +111,27 @@ public partial class PromoCardWindow
 
     private Control FramePreview()
     {
-        IBrush face = new SolidColorBrush(Color.FromRgb(0x3A, 0x23, 0x50));
-        try { if (_holiday!.AvatarImage() is { } img) face = new ImageBrush(img) { Stretch = Stretch.UniformToFill }; } catch { }
+        IBrush face = AvatarFace(_holiday!);
         double avatar = FrameBox * AvatarShare;
         return new Grid { Width = FrameBox, Height = FrameBox, Margin = new Thickness(0, 0, 14, 0), Children = { new Ellipse { Width = avatar, Height = avatar, Fill = face, Stroke = new SolidColorBrush(Color.FromRgb(0xFF, 0x69, 0xB4)), StrokeThickness = Math.Max(1, avatar * 0.0288), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }, YearOneFrame() } };
+    }
+
+    /// <summary>WPF FramePreview (PromoCardWindow.YearOne.cs:276-298): the player's face inside the Year One frame, the picture
+    /// already in memory first, else the avatar file (decoded 256 wide), else a plum disc.</summary>
+    internal static IBrush AvatarFace(Platform.HolidayCardModel model)
+    {
+        IBrush face = new SolidColorBrush(Color.FromRgb(0x3A, 0x23, 0x50));
+        try
+        {
+            if (model.AvatarImage() is { } image) return new ImageBrush(image) { Stretch = Stretch.UniformToFill };
+            if (model.Avatar() is { Length: > 0 } path)
+            {
+                using var file = System.IO.File.OpenRead(path);
+                return new ImageBrush(Bitmap.DecodeToWidth(file, 256)) { Stretch = Stretch.UniformToFill };
+            }
+        }
+        catch (Exception ex) { Serilog.Log.Debug("Year One avatar: {E}", ex.Message); }
+        return face;
     }
 
     /// <summary>WPF PromoCardWindow.YearOne.cs:307-310: the Year One frame lives on the preview (ProfileFrameArt).</summary>
