@@ -2240,5 +2240,11 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Linux limit: a desktop with no screensaver service, no Mutter, no X11 session, no ext-idle-notify and no IdleHint (a bare Wayland compositor without the idle protocol) gives this head nothing to read; it then counts lock and sleep only, as before.</li>
 <li>Tests: <code>LinuxScreenBlankTests</code> (fake ActiveChanged, PowerSaveMode, DPMS, idle edges, the v1 idle request), <code>ScrolllerAwayHostTests</code>, Core <code>ScrolllerAwayRuleTests</code>.</li>
 </ul>
+<h2 id="2026-12-10-mod-creator-reset-all-clears-fx">2026-12-10: Mod Creator Reset All clears the FX rows and the custom-set counter (lane z22, audit e10 item 14)</h2>
+<ul>
+<li>Question: WPF's Reset All (ModCreatorWindow.xaml.cs:2698-2774) puts every theme colour back but leaves the four FX rows (Mist, Particle, Glow, Flash Tint) on whatever the author typed, and never sets the custom avatar set counter back to 8, so the next "+ Add Custom Avatar Set" after a reset numbers on from the old mod.</li>
+<li>Choice: a WPF defect (a "Reset All" that keeps some values), not ported. This head sets the FX rows back to their default (<code>ModCreatorWindow.axaml.cs</code> ResetForm, the four <code>FxRowDefault</code> lines) and the counter to 8, as a fresh window has them. Named to the owner in the lane z22 hand-back.</li>
+<li>Tests: none new; the reset path is covered by <code>ModCreatorMessagesTests.ResetClearsAllElevenAndForgetsTheLoadedBlock</code> for the message fields.</li>
+</ul>
 </body>
 </html>
