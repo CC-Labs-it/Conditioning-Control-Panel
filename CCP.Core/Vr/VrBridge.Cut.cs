@@ -137,13 +137,14 @@ namespace CCP.Core.Vr
         // ---------------------------------------------------------------- pass-through ----------------------------
         private static readonly string[] PassedHeaders = { "Content-Type", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag" };
 
-        /// <summary>/__cut/media/&lt;id&gt; and /__cut/poster/&lt;id&gt;: the address the open page gave, streamed, never
-        /// stored. Range passed on (media), no referrer, the app's user agent; a 403 or 410 (the signed link ran out)
-        /// resolves the page once more and tries again.</summary>
+        /// <summary>/__cut/media/&lt;id&gt;: the address the open page gave, streamed, never stored. Range passed on, no
+        /// referrer, the app's user agent; a 403 or 410 (the signed link ran out) resolves the page once more and tries
+        /// again. /__cut/poster/&lt;id&gt; goes to <see cref="PosterAsync"/> and never resolves (lane POSTER).</summary>
         private async Task<bool> PassAsync(VrHttpConnection http, VrHttpRequest req, List<KeyValuePair<string, string>> headers,
                                            string id, bool media, bool keep, CancellationToken ct)
         {
-            Interlocked.Increment(ref media ? ref Stats.mediaRequests : ref Stats.posterRequests);
+            if (!media) return await PosterAsync(http, headers, id, keep, ct).ConfigureAwait(false);
+            Interlocked.Increment(ref Stats.mediaRequests);
             var range = media ? VrBridgeRules.CleanRange(req.Header("Range")) : null;
             for (int attempt = 0; attempt < 2; attempt++)
             {
@@ -208,12 +209,15 @@ namespace CCP.Core.Vr
         }
 
         /// <summary>One GET to an allowed host; redirects followed only to allowed hosts, at most three. Answers the
-        /// response with its headers read (the body still streaming), or null when refused.</summary>
-        internal async Task<HttpResponseMessage?> SendUpstreamAsync(Uri url, string? range, string accept, CancellationToken ct)
+        /// response with its headers read (the body still streaming), or null when refused. <paramref name="allowed"/>
+        /// replaces the HypnoTube rule for every hop (lane POSTER: a catalogue thumbnail stays on its own host).</summary>
+        internal async Task<HttpResponseMessage?> SendUpstreamAsync(Uri url, string? range, string accept, CancellationToken ct,
+                                                                    Func<Uri, bool>? allowed = null)
         {
+            allowed ??= VrBridgeRules.IsAllowedUpstream;
             for (int hop = 0; hop <= MaxRedirects; hop++)
             {
-                if (!VrBridgeRules.IsAllowedUpstream(url)) return null;
+                if (!allowed(url)) return null;
                 using var msg = new HttpRequestMessage(HttpMethod.Get, url);
                 if (!string.IsNullOrWhiteSpace(_options.UserAgent)) msg.Headers.TryAddWithoutValidation("User-Agent", _options.UserAgent);
                 msg.Headers.TryAddWithoutValidation("Accept", accept);

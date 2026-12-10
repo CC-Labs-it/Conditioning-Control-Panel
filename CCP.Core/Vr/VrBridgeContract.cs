@@ -27,6 +27,12 @@ namespace CCP.Core.Vr
 
         /// <summary>The desktop FYP stats file text, or null.</summary>
         string? GetFypStatsJson();
+
+        /// <summary>Lane POSTER: the catalogue thumbnail the app already knows for a HypnoTube id (the VR index's
+        /// <c>thumbnail_url</c>, else the catalogue lookup on CCP's own server), as an https address; null when the app
+        /// has none. Never opens or reads a HypnoTube page: a thumbnail is not a reason to load one. Added after the
+        /// first release of this contract, so a host that does not answer it has no thumbnails (404).</summary>
+        Task<Uri?> GetPosterUrlAsync(string videoId, CancellationToken ct) => Task.FromResult<Uri?>(null);
     }
 
     /// <summary>What the open page gave for one video. MediaUrl and PosterUrl must be https on hypnotube.com or one

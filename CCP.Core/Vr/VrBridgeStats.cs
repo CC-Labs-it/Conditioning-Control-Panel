@@ -7,7 +7,7 @@ namespace CCP.Core.Vr
     {
         internal long connections, tlsFailures, requests, unauthorized, refused, notFound, resolves, resolveFailures,
             mediaRequests, mediaBytes, posterRequests, posterBytes, upstreamErrors, upstreamRetries, manifests,
-            ownRequests, ownBytes, phrases, fypStats, hellos, accepts;
+            ownRequests, ownBytes, phrases, fypStats, hellos, accepts, posterFetches;
 
         public long Connections => Interlocked.Read(ref connections);
         public long TlsFailures => Interlocked.Read(ref tlsFailures);
@@ -21,6 +21,8 @@ namespace CCP.Core.Vr
         public long MediaBytes => Interlocked.Read(ref mediaBytes);
         public long PosterRequests => Interlocked.Read(ref posterRequests);
         public long PosterBytes => Interlocked.Read(ref posterBytes);
+        /// <summary>Lane POSTER: thumbnails fetched from their host (the rest came from memory); never a page read.</summary>
+        public long PosterFetches => Interlocked.Read(ref posterFetches);
         public long UpstreamErrors => Interlocked.Read(ref upstreamErrors);
         public long UpstreamRetries => Interlocked.Read(ref upstreamRetries);
         public long Manifests => Interlocked.Read(ref manifests);
@@ -36,7 +38,7 @@ namespace CCP.Core.Vr
         public override string ToString()
             => $"connections {Connections} (tls failures {TlsFailures}), requests {Requests}, unauthorized {Unauthorized}, "
              + $"refused {Refused}, not found {NotFound}, resolves {Resolves} (failed {ResolveFailures}), "
-             + $"media {MediaRequests} ({MediaBytes} bytes), posters {PosterRequests} ({PosterBytes} bytes), "
+             + $"media {MediaRequests} ({MediaBytes} bytes), posters {PosterRequests} ({PosterBytes} bytes, {PosterFetches} fetched), "
              + $"upstream errors {UpstreamErrors}, retries {UpstreamRetries}, manifests {Manifests}, "
              + $"own files {OwnRequests} ({OwnBytes} bytes), phrases {Phrases}, fyp stats {FypStats}, hellos {Hellos}, accepts {Accepts}";
     }

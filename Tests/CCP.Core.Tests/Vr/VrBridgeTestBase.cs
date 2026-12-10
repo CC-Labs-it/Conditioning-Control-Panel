@@ -77,6 +77,9 @@ namespace CCP.Core.Tests.Vr
             public readonly List<VrOwnFile> Files = new();
             public readonly ConcurrentQueue<string> Resolved = new();
             public Func<string, Uri?> MediaFor = id => new Uri($"https://media.hypnotube.com/videos/{id}.mp4?sig=abc");
+            /// <summary>Lane POSTER: the catalogue thumbnail the app knows (CCP's own storage, never a HypnoTube page).</summary>
+            public Func<string, Uri?> PosterFor = id => new Uri($"https://thumbs.catalogue.example/enhancements/thumbnails/{id}.jpg");
+            public readonly ConcurrentQueue<string> PosterAsked = new();
             public string? Stats;
 
             public string Add(string name, VrOwnKind kind, int bytes)
@@ -99,6 +102,27 @@ namespace CCP.Core.Tests.Vr
             public IReadOnlyList<VrOwnFile> GetOwnFiles() => Files.ToList();
             public IReadOnlyList<string> GetActivePhrases() => new[] { "good", " ", "deeper" };
             public string? GetFypStatsJson() => Stats;
+
+            public Task<Uri?> GetPosterUrlAsync(string videoId, CancellationToken ct)
+            {
+                PosterAsked.Enqueue(videoId);
+                return Task.FromResult(PosterFor(videoId));
+            }
+        }
+
+        /// <summary>A host from before lane POSTER: it does not answer GetPosterUrlAsync (the interface default).</summary>
+        protected sealed class OldSources : IVrBridgeSources
+        {
+            public readonly ConcurrentQueue<string> Resolved = new();
+            public Task<VrVideoInfo?> ResolveVideoAsync(string videoId, CancellationToken ct)
+            {
+                Resolved.Enqueue(videoId);
+                return Task.FromResult<VrVideoInfo?>(null);
+            }
+            public VrMediaSettings GetMediaSettings() => new("local", false, false);
+            public IReadOnlyList<VrOwnFile> GetOwnFiles() => Array.Empty<VrOwnFile>();
+            public IReadOnlyList<string> GetActivePhrases() => Array.Empty<string>();
+            public string? GetFypStatsJson() => null;
         }
 
         public sealed record Seen(string Host, string? Range, Uri? Referrer, string UserAgent);
@@ -108,6 +132,9 @@ namespace CCP.Core.Tests.Vr
             public readonly ConcurrentQueue<Seen> Requests = new();
             public bool ForbidFirst;
             public Uri? RedirectTo;
+            /// <summary>Lane POSTER: the catalogue thumbnail host answers a redirect here, or this status.</summary>
+            public Uri? PosterRedirectTo;
+            public HttpStatusCode? PosterStatus;
             private int _count;
 
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -122,8 +149,18 @@ namespace CCP.Core.Tests.Vr
                     red.Headers.Location = RedirectTo;
                     return Task.FromResult(red);
                 }
+                if (u.Host.StartsWith("thumbs."))
+                {
+                    if (PosterRedirectTo != null)
+                    {
+                        var red = new HttpResponseMessage(HttpStatusCode.Found);
+                        red.Headers.Location = PosterRedirectTo;
+                        return Task.FromResult(red);
+                    }
+                    if (PosterStatus != null) return Task.FromResult(new HttpResponseMessage(PosterStatus.Value));
+                }
                 var data = Enumerable.Range(0, 1000).Select(i => (byte)i).ToArray();
-                var poster = u.Host.StartsWith("cdn.");
+                var poster = u.Host.StartsWith("cdn.") || u.Host.StartsWith("thumbs.");
                 HttpResponseMessage res;
                 if (range == "bytes=10-19")
                 {

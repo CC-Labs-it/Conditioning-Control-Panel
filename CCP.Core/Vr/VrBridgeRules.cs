@@ -177,6 +177,17 @@ namespace CCP.Core.Vr
             => u != null && u.IsAbsoluteUri && u.Scheme == Uri.UriSchemeHttps && string.IsNullOrEmpty(u.UserInfo)
                && u.IsDefaultPort && IsAllowedHost(u.Host);
 
+        /// <summary>Lane POSTER: a catalogue thumbnail the app handed over may be fetched when it is https on the default
+        /// port, with no user info, on a host NAME (never an address literal); the connect rule still refuses any host that
+        /// resolves to a private address.</summary>
+        public static bool IsAllowedPosterUrl(Uri? u)
+            => u != null && u.IsAbsoluteUri && u.Scheme == Uri.UriSchemeHttps && string.IsNullOrEmpty(u.UserInfo)
+               && u.IsDefaultPort && Uri.CheckHostName(u.IdnHost) == UriHostNameType.Dns && u.IdnHost.Contains('.');
+
+        /// <summary>A redirect from a catalogue thumbnail is followed only on the thumbnail's own host.</summary>
+        public static bool IsSamePosterHost(Uri? u, string host)
+            => IsAllowedPosterUrl(u) && string.Equals(u!.IdnHost.TrimEnd('.'), host.TrimEnd('.'), StringComparison.OrdinalIgnoreCase);
+
         private static readonly Regex BareId = new(@"^\d{1,9}$", RegexOptions.CultureInvariant);
         private static readonly Regex PatternA = new(@"^/video/(\d{1,9})(?:[/.\-]|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         private static readonly Regex PatternB = new(@"^/video/.+-(\d{1,9})\.html$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
