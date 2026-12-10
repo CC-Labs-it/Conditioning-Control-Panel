@@ -30,6 +30,34 @@ import { MOTION, RING_FLASH_FROM_MS, RING_BRINK_MS, popWordFor,
   TEASE_CENTER_PULL, CHAPERONE_ORBIT_RADIUS, CHAPERONE_ORBIT_GAP, CHAPERONE_ORBIT_PERIOD_SEC } from './variants.js';
 import { makeSfxPlayer } from '../engine/audioBus.js';
 import { getLevel } from '../engine/audioLevels.js';
+import { isHosted } from '../bridge.js';
+
+// ---- the headset seam (VR wave 2) ----
+// In an immersive WebXR session only the WebGL canvas reaches the headset, so
+// game/xrField.js draws this field in the world. It READS the field through one
+// port per field (live bubbles, logos, ink, the physics knobs, the flags) and
+// presses bubbles through the very verbs the DOM listeners call; it never keeps
+// a second simulation. The port touches no DOM by itself, and with nobody
+// listening each tap costs one size check. onChaosField(fn) hands watchers the
+// live port (null when the field is disposed). Inside the desktop app
+// (isHosted) the headset module is never loaded.
+let liveFieldPort = null;
+const fieldListeners = new Set();
+/** Hear the live field's port now (if one exists) and whenever one is built or disposed (null). */
+export function onChaosField(fn) {
+  fieldListeners.add(fn);
+  if (liveFieldPort) { try { fn(liveFieldPort); } catch (e) { /* ignore */ } }
+  return () => fieldListeners.delete(fn);
+}
+function announceField(port) {
+  liveFieldPort = port;
+  for (const fn of fieldListeners) { try { fn(port); } catch (e) { /* a listener must never break the field */ } }
+}
+let headsetFieldLoad = null;
+function loadHeadsetField() {
+  if (isHosted || headsetFieldLoad) return;
+  headsetFieldLoad = import('./xrField.js').then((m) => m.autoInstall()).catch(() => null);
+}
 
 const SFX_BASE = '/dtrh/assets/bubbles/sfx/';
 const POP_SFX = ['Pop.mp3', 'Pop2.mp3', 'Pop3.mp3'];
@@ -159,12 +187,22 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
   const W = () => window.innerWidth, H = () => window.innerHeight;
   let curX = W() / 2, curY = H() / 2;
   window.addEventListener('pointermove', onPointerMove, { passive: true });
+  // headset seam: a ray-driven pointer (e.dtrhXr, never set inside the app) is read
+  // where its ray meets the headset's play shell, in this field's own px
+  let xrCursorFromRay = null;
+  const xrTaps = new Set();
+  function xrTap(type, data) { for (const fn of xrTaps) { try { fn(type, data); } catch (err) { /* ignore */ } } }
   function onPointerMove(e) {
+    if (xrCursorFromRay && e.dtrhXr) {
+      const c = xrCursorFromRay(e.dtrhXr);
+      if (c) { curX = c.x; curY = c.y; return; }
+    }
     curX = e.clientX; curY = e.clientY;
   }
 
   // ---- float text -----------------------------------------------------------
   function floatText(text, x, y, cls) {
+    if (xrTaps.size) xrTap('float', { text, x, y, cls: cls || '' });
     const el = document.createElement('div');
     el.className = `cf-pop ${cls || ''}`;
     el.textContent = text;
@@ -259,6 +297,7 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
       escort: null,           // (on a chaperone live) its orbiting escort
       orbit: null,            // (on the escort) { host, angle }
       enraged: false,
+      look: dis,              // (headset seam) the Incognito disguise this bubble wears, or null
     };
 
     // motion setup
@@ -334,14 +373,17 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
     // is NOT event-driven: fallNav's canvas pointer-capture retargets every
     // enter/move during a mouse hold, so the buzz runs as a per-frame proximity
     // sweep in update() instead - same pattern as the Wand's ink trail.)
-    wrap.addEventListener('pointerenter', () => {
-      if (b.state !== 'live' || held || inputLocked) return;
-      if (b.spec.kind === 'brittle') tryShatter(b);
-    });
+    wrap.addEventListener('pointerenter', () => enterOn(b));
 
     live.add(b);
     layer.appendChild(wrap);
     return b;
+  }
+
+  /** The cursor arrived over a bubble (DOM pointerenter, or the headset ray). */
+  function enterOn(b) {
+    if (b.state !== 'live' || held || inputLocked) return;
+    if (b.spec.kind === 'brittle') tryShatter(b);
   }
 
   /** Route a primary press on a bubble to its verb. */
@@ -436,6 +478,7 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
     if (!b.channel || !b.channel.felt) return;   // a click is not a hold: no event, no ring
     const t = Math.min(1, b.channel.elapsed / DEFUSE_HOLD_MS);
     holdFeel('end', t, how);
+    if (xrTaps.size) xrTap('holdRing', { x: b.x, y: b.y, size: b.size, how, t });
     if (holdRings >= HOLD_RING_CAP) return;
     const el = document.createElement('div');
     el.className = how === 'defused' ? 'cf-hold-ring cf-hold-ring--in' : 'cf-hold-ring cf-hold-ring--out';
@@ -480,6 +523,7 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
   function sparkleBurst(x, y, kind, size = 110) {
     const tint = burstTint;
     burstTint = null;
+    if (xrTaps.size) xrTap('burst', { x, y, kind, size, tint });
     const rich = kind === 'golden' || kind === 'droplet' || kind === 'heart' || kind === 'prism';
     const snap = kind === 'live';
     const col = burstColor(kind);
@@ -901,6 +945,7 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
    * Blindfold's dimmed bubbles back to full opacity as it passes over them.
    * It reveals - it never pops; the hand does the taking. */
   function sonarAt(x, y, radiusPx) {
+    if (xrTaps.size) xrTap('ripple', { x, y, r: radiusPx, lifeMs: 620, sonar: true });
     const ring = document.createElement('div');
     ring.className = 'cf-ripple cf-ripple--sonar';
     ring.style.left = `${x}px`;
@@ -1091,6 +1136,7 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
    * treatsOnly = the Size Queen snap ring. Tease/Brittle/freeze/rabbits stay
    * cursor-only; hits land as the ring passes each bubble. */
   function castRipple(x, y, radiusPx, lifeMs, { treatsOnly = false } = {}) {
+    if (xrTaps.size) xrTap('ripple', { x, y, r: radiusPx, lifeMs, sonar: false });
     const ring = document.createElement('div');
     ring.className = 'cf-ripple';
     ring.style.left = `${x}px`;
@@ -1494,6 +1540,9 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
   }
 
   function dispose() {
+    if (liveFieldPort === xrPort) announceField(null);
+    xrTaps.clear();
+    xrCursorFromRay = null;
     clearAll();
     window.removeEventListener('pointermove', onPointerMove);
     window.removeEventListener('dtrh:feel', onFeel);
@@ -1540,7 +1589,35 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
     return true;
   }
 
-  return {
+  // ---- the headset port (see the seam note at the top) ----
+  // Read-only views of the live state plus the field's own input verbs. The
+  // presenter calls press / release / enter exactly where the DOM listeners
+  // call pressOn / endChannel / the pointerenter handler.
+  const xrPort = {
+    live, dvds, ink, phys, fx,
+    get held() { return held; },
+    get frozen() { return frozen; },
+    get inputLocked() { return inputLocked; },
+    view(out = {}) { out.w = W(); out.h = H(); return out; },
+    cursor: () => ({ x: curX, y: curY }),
+    setCursor(x, y) { curX = x; curY = y; },
+    /** fn(dtrhXr) -> {x, y} | null: where a ray-driven pointer sits on the field (null hands back the clientX/Y). */
+    setCursorFromRay(fn) { xrCursorFromRay = typeof fn === 'function' ? fn : null; },
+    press: (b, x, y) => pressOn(b, x, y),
+    release: (b) => endChannel(b, false),
+    enter: (b) => enterOn(b),
+    /** Hear the field's own effect calls: float (+N words), burst, holdRing, ripple. Returns an unsubscribe. */
+    listen(fn) { xrTaps.add(fn); return () => xrTaps.delete(fn); },
+    /** While a headset presents, the unseen DOM field stands aside: hidden, and no press can land on it. */
+    setDomShown(on) {
+      const v = on ? '' : 'hidden';
+      layer.style.visibility = v;
+      fxLayer.style.visibility = v;
+      if (fx && typeof fx.setDomPaint === 'function') fx.setDomPaint(!!on);
+    },
+  };
+
+  const api = {
     highlightDiscovery,
     spawn,
     update,
@@ -1669,4 +1746,7 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
       return { x: bx, y: by, kind: 'treat' };
     },
   };
+  announceField(xrPort);
+  loadHeadsetField();
+  return api;
 }
