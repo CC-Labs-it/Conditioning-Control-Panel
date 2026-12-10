@@ -170,13 +170,26 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal static LibVLC CreateVideoEngine(string[] options, Func<string[], LibVLC> create, Action<LibVLC, string, string> setAgent)
         { var engine = create(options); setAgent(engine, "Conditioning Control Panel", "CCP"); return engine; }
         internal static LibVLC CreateIsolatedVideo() => VideoFactory(_sharedOptions);
+        /// <summary>The options the shared engine was opened with, which every isolated video engine reuses.</summary>
+        internal static string[] SharedOptions => _sharedOptions;
+
+        /// <summary>The shared engine's options. WPF opens its one video engine with <c>--no-video-title-show</c>
+        /// (VideoService.cs:940-945, DualMonitorVideoService.cs:345-346), so no player writes the clip's file name
+        /// over the picture; here every player (Spiral, Flash clip, inline loops, Bubble Count, Help, Mini player,
+        /// Media history, Blink trainer, clip art) runs on this engine or an isolated one built from these options.</summary>
+        internal static string[] EngineOptions(string[] options, bool windows)
+        {
+            var effective = WithOutput(options, windows).Append("--quiet");
+            if (!options.Contains("--no-video-title-show")) effective = effective.Append("--no-video-title-show");
+            return effective.ToArray();
+        }
 
         /// <summary>Throws when libvlc is not installed; the caller then leaves CoreAudio unseeded.</summary>
         public LibVlcAudio(params string[] options)
         {
             InitializeNative();
             // No global --no-video: video shares this instance. Audio media opt out per item instead.
-            var effectiveOptions = WithOutput(options, OperatingSystem.IsWindows()).Append("--quiet").ToArray();
+            var effectiveOptions = EngineOptions(options, OperatingSystem.IsWindows());
             var vlc = new LibVLC(effectiveOptions);
             if (Shared == null) { _sharedOptions = effectiveOptions; Shared = vlc; }
             if (OperatingSystem.IsLinux()) Log.Information("[Audio] libVLC {Version} loaded from {File}", vlc.Version, LibVlcNative.Loaded ?? "default probing");

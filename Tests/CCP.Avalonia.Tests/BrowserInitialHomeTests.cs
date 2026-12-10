@@ -685,7 +685,7 @@ public sealed class BrowserInitialHomeTests
     });
 
     [Theory]
-    [InlineData("label_click_to_load_browser")]
+    [InlineData("label_click_to_connect_to_0")]
     [InlineData("label_browser_disabled_in_offline_mode")]
     [InlineData("label_browser_popped_out_nclick_to_focus_window")]
     public Task PromptUsesBareCopyAndKeepsItsLanguageBinding(string key) => Run((shell, page, host, mod) =>
@@ -697,14 +697,50 @@ public sealed class BrowserInitialHomeTests
         var prompt = page.FindControl<TextBlock>("BrowserLoadingText")!;
         var loc = LocalizationManager.Instance;
         var language = loc.CurrentLanguage;
+        string Expected() => key == "label_click_to_connect_to_0" ? IconText.BareLoc(key, "HypnoTube") : IconText.BareLoc(key);
         try
         {
             loc.SetLanguage("en");
-            Assert.Equal(IconText.BareLoc(key), prompt.Text);
+            Assert.Equal(Expected(), prompt.Text);
             loc.SetLanguage("de");
-            Assert.Equal(IconText.BareLoc(key), prompt.Text);
+            Assert.Equal(Expected(), prompt.Text);
         }
         finally { loc.SetLanguage(language); }
+    });
+
+    // WPF RefreshBrowserLoadingText (MainWindow.xaml.cs:2813-2823): the resting prompt names the site, the selected
+    // BambiCloud radio first, then the mod's own site name, else HypnoTube; never the XAML's "Click to load browser".
+    [Fact]
+    public Task RestingPromptNamesTheSiteAsWpf() => Run((shell, page, host, mod) =>
+    {
+        host.ScriptInvoker = _ => Task.FromResult<string?>(null); // an available, not-yet-loaded engine
+        var prompt = page.FindControl<TextBlock>("BrowserLoadingText")!;
+        var language = LocalizationManager.Instance.CurrentLanguage;
+        try
+        {
+            LocalizationManager.Instance.SetLanguage("en");
+            page.SyncBrowserPrompt();
+            Assert.Equal("Click to connect to HypnoTube", prompt.Text);
+            if (System.IO.Directory.Exists("C:/Projects"))
+            {
+                // Proof still of the Home browser card (lane z32).
+                System.IO.Directory.CreateDirectory("C:/Projects/ccp-p9-proof/z32");
+                // Unfold the browser so the slot (and the prompt standing in it) is on screen.
+                page.FindControl<Button>("BtnFoldBrowser")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                for (var i = 0; i < 5; i++) { Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); }
+                page.SyncBrowserPrompt();
+                Dispatcher.UIThread.RunJobs();
+                using var frame = shell.CaptureRenderedFrame();
+                frame?.Save("C:/Projects/ccp-p9-proof/z32/browser-prompt-hypnotube.png");
+            }
+            mod.SiteName = "Velvet Tube";
+            page.SyncBrowserPrompt();
+            Assert.Equal("Click to connect to Velvet Tube", prompt.Text);
+            page.FindControl<RadioButton>("RbBambiCloud")!.IsChecked = true;
+            page.SyncBrowserPrompt();
+            Assert.Equal("Click to connect to BambiCloud", prompt.Text);
+        }
+        finally { LocalizationManager.Instance.SetLanguage(language); }
     });
 
     [Fact]
@@ -721,7 +757,7 @@ public sealed class BrowserInitialHomeTests
         Assert.Null(host.Source);
         Assert.True(prompt.IsVisible);
         Assert.False(host.IsVisible);
-        Assert.Equal(IconText.BareLoc("label_click_to_load_browser"), prompt.Text);
+        Assert.Equal(IconText.BareLoc("label_click_to_connect_to_0", "HypnoTube"), prompt.Text);
         page.OnBrowserPromptClick();
         Assert.Equal(mod.DefaultUrl, host.Source!.AbsoluteUri);
     });
@@ -1134,7 +1170,7 @@ public sealed class BrowserInitialHomeTests
         Assert.Single(timeouts);
         timeouts[0]();
         Assert.True(host.HasEngine);
-        Assert.Equal(IconText.BareLoc("label_click_to_load_browser"), page.FindControl<TextBlock>("BrowserLoadingText")!.Text);
+        Assert.Equal(IconText.BareLoc("label_click_to_connect_to_0", "HypnoTube"), page.FindControl<TextBlock>("BrowserLoadingText")!.Text);
     });
 
     private sealed class Watch(Action dispose) : IDisposable

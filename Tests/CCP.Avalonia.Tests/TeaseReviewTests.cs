@@ -27,6 +27,7 @@ public sealed class TeaseReviewTests
     public Task Tease_payloads_reach_the_production_dispatcher(string kind) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         var (firer, flash, show, pool) = (EffectPayload.Firer, AvApp.FireChaosFlash, CoreSubliminal.ShowProvider, CoreSettings.Current.SubliminalPool);
+        var oneShot = SubliminalWhisperShow.OneShot;
         var (pinkChecks, spiralChecks, washChecks) = (PinkFilterOverlay.SkipPlatformChecksForTests, SpiralOverlay.SkipPlatformChecksForTests, ChaosFlashOverlay.SkipPlatformChecksForTests);
         try
         {
@@ -40,7 +41,8 @@ public sealed class TeaseReviewTests
             var p = new FlashPayload { Strength = 50 }; if (kind == "flash") { Touch(p); var expected = p.ResolveBurst(CoreSettings.Current);
                 Assert.Equal(((int?)expected.Amount, (int?)expected.DurationMs, (int?)expected.Size), sent); }
             string? phrase = null; CoreSettings.Current.SubliminalPool = new Dictionary<string, bool> { ["test phrase"] = true };
-            CoreSubliminal.ShowProvider = value => phrase = value;
+            CoreSubliminal.ShowProvider = _ => { };
+            SubliminalWhisperShow.OneShot = value => phrase = value;   // WPF FlashSubliminal(): the one-shot route
             if (kind == "sub") { Touch(new SubliminalPayload()); Assert.Equal("test phrase", phrase); }
             PinkFilterOverlay.SkipPlatformChecksForTests = true; SpiralOverlay.SkipPlatformChecksForTests = true;
             if (kind == "pink") { Touch(new OverlayPayload("pink_filter") { Strength = 50 });
@@ -57,6 +59,7 @@ public sealed class TeaseReviewTests
         {
             ChaosRunHost.ForceShutdown(); PinkFilterOverlay.Stop(); SpiralOverlay.Stop();
             (EffectPayload.Firer, AvApp.FireChaosFlash, CoreSubliminal.ShowProvider, CoreSettings.Current.SubliminalPool) = (firer, flash, show, pool);
+            SubliminalWhisperShow.OneShot = oneShot;
             (PinkFilterOverlay.SkipPlatformChecksForTests, SpiralOverlay.SkipPlatformChecksForTests, ChaosFlashOverlay.SkipPlatformChecksForTests) = (pinkChecks, spiralChecks, washChecks);
         }
         return Task.CompletedTask;

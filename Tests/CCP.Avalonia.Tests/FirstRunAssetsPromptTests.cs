@@ -250,6 +250,29 @@ public class FirstRunAssetsPromptTests
         }
     }
 
+    // WPF MainWindow.xaml.cs:4113-4128: the English a player reads is WPF's MessageBox text, character for character.
+    [Fact]
+    public void Prompt_english_is_wpf_text()
+    {
+        var dir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../CCP.Core/Localization/Languages"));
+        var json = JObject.Parse(File.ReadAllText(Path.Combine(dir, "en.json")));
+        Assert.Equal("Choose Content Folder", (string?)json["first_run_assets_title"]);
+        Assert.Equal(
+            "Welcome to Conditioning Control Panel!\n\n" +
+            "Would you like to choose a custom folder for your content?\n\n" +
+            "This folder will store:\n" +
+            "  • Your images and videos\n" +
+            "  • Downloaded content packs\n\n" +
+            "Choosing a custom folder is recommended if you want to:\n" +
+            "  • Keep content on a different drive\n" +
+            "  • Preserve content across reinstalls\n\n" +
+            "Starting from nothing? People share content packs daily on our Discord\n" +
+            "(the Get Packs button in the Assets tab takes you there), or the app can\n" +
+            "stream media from Reddit instead - see \"Where your media comes from\".\n\n" +
+            "You can always change this later in Settings > Assets.",
+            (string?)json["first_run_assets_body"]);
+    }
+
     // The age gate and the first-run wizard are StartupLadder modals (the base retired IsAgeGatePending, see
     // 48aca433cb): they open after the ladder's settle, which runs on the stepped test clock.
     private static void SettleLadder()

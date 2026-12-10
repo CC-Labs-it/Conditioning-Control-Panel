@@ -622,9 +622,10 @@ public sealed class TakeoverTests
         var (clock, require) = (TakeoverAnnouncerOverlay.Clock, TakeoverAnnouncerOverlay.UsePlatform);
         TakeoverAnnouncerOverlay.Clock = () => now;
         TakeoverAnnouncerOverlay.UsePlatform = false;
-        var (flash, sub) = (CoreFlash.ShowProvider, CoreSubliminal.ShowProvider);
+        var (flash, sub, oneShot) = (CoreFlash.ShowProvider, CoreSubliminal.ShowProvider, SubliminalWhisperShow.OneShot);
         CoreFlash.ShowProvider = () => { };   // performable actions the scheduler can pick (P04), drawn by nothing
         CoreSubliminal.ShowProvider = _ => { };
+        SubliminalWhisperShow.OneShot = _ => { };
         try
         {
             shell.PerformAutonomy(AutonomyActionType.Flash, announced: false);
@@ -673,7 +674,30 @@ public sealed class TakeoverTests
         {
             TakeoverAnnouncerOverlay.CloseActive();
             (TakeoverAnnouncerOverlay.Clock, TakeoverAnnouncerOverlay.UsePlatform) = (clock, require);
-            (CoreFlash.ShowProvider, CoreSubliminal.ShowProvider) = (flash, sub);
+            (CoreFlash.ShowProvider, CoreSubliminal.ShowProvider, SubliminalWhisperShow.OneShot) = (flash, sub, oneShot);
+        }
+    });
+
+    /// <summary>GAPS Z5-R. WPF AutonomyService.cs:1040 calls FlashSubliminal() (restCard false): a Takeover
+    /// Subliminal is a one-shot whose card always shows, never Core's ambient show, which rests the card while
+    /// Super Afterglow runs alone (the one-shot draw itself is pinned in AfterglowOverlayTests).</summary>
+    [Fact]
+    public Task TakeoverSubliminalIsAOneShotNeverTheAmbientShow() => WithArmedShell((shell, _) =>
+    {
+        var s = CoreSettings.Current;
+        var (sub, oneShot, pool) = (CoreSubliminal.ShowProvider, SubliminalWhisperShow.OneShot, s.SubliminalPool);
+        var calls = new System.Collections.Generic.List<string>();
+        try
+        {
+            s.SubliminalPool = new System.Collections.Generic.Dictionary<string, bool> { ["takeover phrase"] = true };
+            CoreSubliminal.ShowProvider = text => calls.Add("ambient " + text);
+            SubliminalWhisperShow.OneShot = text => calls.Add("one-shot " + text);
+            shell.PerformAutonomy(AutonomyActionType.Subliminal);
+            Assert.Equal(new[] { "one-shot takeover phrase" }, calls);
+        }
+        finally
+        {
+            (CoreSubliminal.ShowProvider, SubliminalWhisperShow.OneShot, s.SubliminalPool) = (sub, oneShot, pool);
         }
     });
 

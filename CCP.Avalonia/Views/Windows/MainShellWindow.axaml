@@ -86,6 +86,8 @@
             <Setter Property="Height" Value="72"/>
             <Setter Property="HorizontalAlignment" Value="Stretch"/>
             <Setter Property="Cursor" Value="Hand"/>
+            <!-- WPF MainWindow.xaml:69 ToolTipService.InitialShowDelay 500 on every section row. -->
+            <Setter Property="ToolTip.ShowDelay" Value="500"/>
             <Setter Property="Template">
                 <ControlTemplate TargetType="Button">
                     <Grid Background="Transparent">

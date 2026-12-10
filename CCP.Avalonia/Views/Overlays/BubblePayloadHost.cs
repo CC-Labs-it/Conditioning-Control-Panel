@@ -317,8 +317,9 @@ internal static class BubblePayloadHost
                 // WPF EffectPayload.cs:104-108: a bubble that showed a picture delivers that picture.
                 FlashOverlay.TriggerOwned(host!, amount, duration, size, p.Ambient, null, delivery: FlashOverlay.DeliveryOf(p));
                 break;
+            // WPF EffectPayloadFiring.cs:46 FlashSubliminal(): the card always shows, even under Afterglow alone.
             case SubliminalPayload:
-                if (CoreSubliminal.PickPhrase() is { } phrase) CoreSubliminal.ShowProvider?.Invoke(phrase);
+                SubliminalWhisperShow.FlashOneShot();
                 break;
             case AudioPayload:
                 FireWhisper(host);

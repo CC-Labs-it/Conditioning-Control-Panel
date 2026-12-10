@@ -207,7 +207,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 else DrawOwned(phrase, restCard);
             }
 
-            bool rest = AfterglowLineOverlay.RestsCard();
+            // WPF EffectPayloadFiring.cs:166 Audio() is FlashSubliminal() (restCard false): the card always
+            // shows, even while Super Afterglow runs alone; the word still leaves its ghost.
+            const bool rest = false;
             AfterglowLineOverlay.WordShown(text);
             if (PlayLinkedClip(text, bubbleOwned: true, alive: Alive))
             {
@@ -279,6 +281,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         /// <summary>WPF FlashPhrase: Core's ambient scheduler calls this for every show.</summary>
         public static void Phrase(string text) => Phrase(text, mayRest: true);
+
+        /// <summary>WPF <c>SubliminalService.FlashSubliminal()</c> (restCard false): one pool phrase whose card
+        /// always shows, even while Super Afterglow runs alone. The chaos and bubble Subliminal payloads
+        /// (WPF EffectPayloadFiring.cs:46, 166) and the Takeover Subliminal action (AutonomyService.cs:1040)
+        /// call it; nothing fires before the head has wired Core's subliminal show.</summary>
+        internal static void FlashOneShot()
+        {
+            if (CoreSubliminal.ShowProvider == null) return;
+            if (CoreSubliminal.PickPhrase() is { } phrase) OneShot(phrase);
+        }
+
+        /// <summary>The draw step of <see cref="FlashOneShot"/>; test seam.</summary>
+        internal static Action<string> OneShot = text => Phrase(text, mayRest: false);
 
         /// <summary>WPF FlashPhrase with its restCard flag: <paramref name="mayRest"/> false is WPF
         /// <c>FlashSubliminal()</c> (the quiz roll), whose card always shows.</summary>

@@ -12,7 +12,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays;
 
 /// <summary>WPF MainWindow.Enhancements.OnLuckyProc: one reusable toast, top-centre of the
 /// primary work area, 200 ms in, held 3 s after the last proc, 300 ms out (Gentle: 300 ms floor in, longer out). No game interruption.
-/// WPF MainWindow/MainWindow.Enhancements.cs:2109-2279. Labels are mod-aware and shared by flash and bubble procs.</summary>
+/// WPF MainWindow/MainWindow.Enhancements.cs:2111-2261, shared by flash and bubble procs. The words are WPF's literal
+/// "LUCKY!" and "{N}x XP!" (:2140, :2175, in every language); the proc label only picks the gold or pink accent.</summary>
 internal sealed class LuckyFlashToast : Window
 {
     internal static LuckyFlashToast? Active { get; private set; }
@@ -82,12 +83,12 @@ internal sealed class LuckyFlashToast : Window
         if (decision == LuckyToastRule.Decision.Skip) return;
         var w = Active ?? new LuckyFlashToast();
         var color = procType.Contains("Flash") ? Color.FromRgb(0xFF, 0xD7, 0x00) : Color.FromRgb(0xFF, 0x69, 0xB4);
-        w._title.Text = procType;
+        w._title.Text = "LUCKY!";
         w._title.Foreground = w._body.BorderBrush = new SolidColorBrush(color);
         var glow = Color.FromArgb(204, color.R, color.G, color.B);
         w._shadow.Background = new SolidColorBrush(glow);
         w._shadow.BoxShadow = new BoxShadows(new BoxShadow { Blur = 30, Color = glow });
-        w._multiplier.Text = ConditioningControlPanel.Localization.Loc.GetF("lucky_xp_multiplier", multiplier);
+        w._multiplier.Text = $"{multiplier}x XP!";
         w._lastProc = FlashOverlay.Clock.GetTimestamp();
         w._refresh = decision == LuckyToastRule.Decision.Refresh;
         var content = (Control)w.Content!;
@@ -111,6 +112,7 @@ internal sealed class LuckyFlashToast : Window
     }
 
     internal string MultiplierText => _multiplier.Text ?? "";
+    internal string TitleText => _title.Text ?? "";
     internal IBrush? Accent => _body.BorderBrush;
 
     internal void Tick()

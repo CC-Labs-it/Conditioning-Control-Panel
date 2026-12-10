@@ -1245,9 +1245,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
 
         /// <summary>Audit d4 (VideoService.cs:937-945): WPF opens its video engine with <c>--no-video-title-show</c>, so a clip
-        /// never opens with its file name written over the picture. The shared engine here carries only the audio output
-        /// (other heads pin its options), so each mandatory player turns the title off itself; without it LibVLC blends the
-        /// name into the frame it hands the overlay for the first five seconds. <c>--no-osd</c>, mouse and keyboard events
+        /// never opens with its file name written over the picture. The engine here now carries the same flag
+        /// (<see cref="LibVlcAudio.EngineOptions"/>, GAPS Z4-R), and each mandatory player also turns the title off itself;
+        /// without either LibVLC blends the name into the frame it hands the overlay for the first five seconds. <c>--no-osd</c>, mouse and keyboard events
         /// need nothing here: no LibVLC interface or hotkey module runs, and the frames go to our own window.</summary>
         internal static MediaPlayer Untitled(MediaPlayer player)
         {
