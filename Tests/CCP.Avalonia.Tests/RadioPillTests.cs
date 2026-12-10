@@ -298,6 +298,6 @@ public sealed class RadioPillTests : IDisposable
             .Where(f => typeof(global::Avalonia.Media.IBrush).IsAssignableFrom(f.FieldType)).ToList();
         Assert.True(fields.Count >= 14, "expected the pill's palette, found " + fields.Count);
         foreach (var f in fields)
-            Assert.IsAssignableFrom<global::Avalonia.Media.Immutable.IImmutableBrush>(f.GetValue(null));
+            Assert.IsAssignableFrom<global::Avalonia.Media.IImmutableBrush>(f.GetValue(null));
     }
 }
