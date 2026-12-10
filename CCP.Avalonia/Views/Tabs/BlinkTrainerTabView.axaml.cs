@@ -744,7 +744,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     if (!await tracker.StartAsync())
                     {
                         await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("blink_trainer_quick_recal_start_failed_title"),
-                            Loc.GetF("blink_trainer_quick_recal_start_failed_body", tracker.LastError?.TrimEnd('.') ?? "Error"));
+                            Loc.GetF("blink_trainer_quick_recal_start_failed_body", tracker.State));   // WPF MainWindow.BlinkTrainer.cs:1418
                         Refresh();
                         return;
                     }
@@ -782,8 +782,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         /// <summary>WPF ToggleWebcamTrackingAsync (MainWindow.BlinkTrainer.cs:310): stop if running;
-        /// else consent dialog when stale, then start off the UI thread. A failed start says why
-        /// (OpenCV missing, no camera) instead of silently staying off.</summary>
+        /// else consent dialog when stale, then start off the UI thread. A failed start is told by the
+        /// loading splash, as on WPF.</summary>
         internal async void BtnBlinkTrainerStartStopTracker_Click(object? sender, RoutedEventArgs e)
         {
             try
@@ -798,13 +798,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     Refresh();
                     if (!WebcamConsent.IsCurrent(CoreSettings.Current)) return;
                 }
-                BtnBlinkTrainerStartStopTracker.IsEnabled = false;
+                // WPF ToggleWebcamTrackingAsync (:350-353): the button stays as it is while the camera opens and a
+                // failure raises no dialog of its own; the loading splash says why (MainShellWindow.WebcamSplash).
                 bool started = await tracker.StartAsync();
                 if (started) Platform.WebcamTracker.HoldCameraOff(false);
-                BtnBlinkTrainerStartStopTracker.IsEnabled = true;
                 RefreshTrackerButton();
-                if (!started && tracker.LastError != null)
-                    await Dialogs.MessageDialog.ShowAsync(owner, "Webcam tracking", tracker.LastError);
             }
             catch (Exception ex) { Log.Warning(ex, "Blink Trainer tracker toggle failed"); }
         }
