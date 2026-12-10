@@ -5,8 +5,10 @@
 // about 2 DIP, blurred with a separable Gaussian (sigma = BlurRadius / 3, the kernel WPF truncates at the
 // radius), tinted pink at 0.6 and kept per frame index. AvatarGlowUnderlay, a sibling just under the layer,
 // draws that small bitmap stretched under her frame through the layer's own transform and opacity, so it
-// rides her crossfade, visibility and scale exactly as an Effect would. Measured on the shipped clips (192x309 GIF frames): 108x167 cells, about 0.3 ms to bake a
-// frame the first time, then a cached copy (18 KB a frame).
+// rides her crossfade, visibility and scale exactly as an Effect would. Each frame bakes once per clip
+// load and is cached by frame index (cost measured by AvatarTubeProofStills, numbers in lane-y5.log).
+// A click (WPF ChatInput.cs:116-142) crossfades this resting glow into a wide one (blur 60, opacity 1)
+// baked from the same cells on 4x coarser ones, so the pulse needs no Effect either.
 //
 // The same cells decide which pixels take the mouse (WPF's layered window gives a click to every pixel
 // painted with alpha above zero, glow included): a cell is hit when her alpha or the glow is above
@@ -40,12 +42,30 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         internal TubeArtMask Mask = null!;
         /// <summary>255 per hit cell (the union of a clip's frames is ORed from these).</summary>
         internal byte[] Hit = Array.Empty<byte>();
+        /// <summary>The glow's Gaussian sigma in cells and the opacity it was baked at.</summary>
+        internal double Sigma, Opacity;
+        /// <summary>The click pulse's wide glow for this frame, baked the first time a pulse shows it.</summary>
+        internal AvatarGlowWide? Wide;
 
         /// <summary>The padded grid's rect for a frame drawn at <paramref name="frame"/> (any space).</summary>
         internal Rect GridRect(Rect frame)
         {
             double kx = frame.Width / SourceWidth, ky = frame.Height / SourceHeight;
             return new Rect(frame.X - Pad * Cell * kx, frame.Y - Pad * Cell * ky, Cols * Cell * kx, Rows * Cell * ky);
+        }
+    }
+
+    /// <summary>A frame's click-pulse glow: coarse cells that cover the frame's grid plus <see cref="PadFine"/> frame cells a side.</summary>
+    internal sealed class AvatarGlowWide
+    {
+        internal int Cols, Rows, Factor, PadFine;
+        internal byte[] Glow = Array.Empty<byte>();
+
+        /// <summary>Where the coarse grid lands, given where the frame's own grid is drawn.</summary>
+        internal Rect GridRect(Rect fineGrid, int fineCols, int fineRows)
+        {
+            double cw = fineGrid.Width / fineCols, ch = fineGrid.Height / fineRows;
+            return new Rect(fineGrid.X - PadFine * cw, fineGrid.Y - PadFine * ch, Cols * Factor * cw, Rows * Factor * ch);
         }
     }
 
@@ -94,7 +114,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     if (a > max[i]) max[i] = a;
                 }
             }
-            var result = new AvatarGlowCells { Cols = cols, Rows = rows, Pad = reach, Cell = cell, SourceWidth = width, SourceHeight = height };
+            var result = new AvatarGlowCells { Cols = cols, Rows = rows, Pad = reach, Cell = cell, SourceWidth = width, SourceHeight = height, Sigma = sigma, Opacity = opacity };
             var hit = new byte[cols * rows];
             for (int i = 0; i < hit.Length; i++) if (max[i] > TubeArtMask.Floor) hit[i] = 255;
             if (sigma > 0)
@@ -156,6 +176,40 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     dst[y * cols + x] = acc;
                 }
             return dst;
+        }
+
+        /// <summary>WPF ChatInput.cs:121-141: a click pulses the layer's shadow up to BlurRadius 60 at opacity 1.</summary>
+        internal const double PulseBlurRadius = 60, PulseOpacity = 1.0;
+        /// <summary>The wide glow is blurred on cells this many times coarser than the frame's (it is a 60 DIP haze).</summary>
+        internal const int WideFactor = 4;
+
+        /// <summary>
+        /// The click pulse's glow for one baked frame: the frame's own glow (blur 10) blurred again so the two
+        /// Gaussians compose to blur 60 (sigma adds in squares), on 4x coarser cells, brought to opacity 1.
+        /// No pixels are read again, so a frame costs well under a millisecond the first time and nothing after.
+        /// </summary>
+        internal static AvatarGlowWide? Widen(AvatarGlowCells fine)
+        {
+            if (fine.Glow is not { } glow || !(fine.Sigma > 0) || !(fine.Opacity > 0)) return null;
+            int f = WideFactor;
+            double target = fine.Sigma * (PulseBlurRadius / AnimatedBlurRadius);
+            double extra = Math.Sqrt(target * target - fine.Sigma * fine.Sigma) / f;   // in coarse cells
+            int reach = (int)Math.Ceiling(3 * extra);
+            int cols0 = (fine.Cols + f - 1) / f, rows0 = (fine.Rows + f - 1) / f;
+            int cols = cols0 + 2 * reach, rows = rows0 + 2 * reach;
+            var coarse = new float[cols * rows];
+            for (int y = 0; y < fine.Rows; y++)
+            {
+                int row = (y / f + reach) * cols + reach;
+                for (int x = 0; x < fine.Cols; x++)
+                    coarse[row + x / f] += glow[y * fine.Cols + x];
+            }
+            float k = (float)(PulseOpacity / fine.Opacity / (f * f));
+            for (int i = 0; i < coarse.Length; i++) coarse[i] *= k;
+            var blurred = GaussianBlur(coarse, cols, rows, extra, reach);
+            var wide = new byte[cols * rows];
+            for (int i = 0; i < wide.Length; i++) wide[i] = (byte)Math.Clamp((int)Math.Round(blurred[i]), 0, 255);
+            return new AvatarGlowWide { Cols = cols, Rows = rows, Glow = wide, Factor = f, PadFine = reach * f };
         }
 
         /// <summary>Writes glow alpha as premultiplied pink BGRA into a framebuffer of the grid's size.</summary>
@@ -261,8 +315,43 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 using (var fb = _glowBitmap.Lock()) AvatarGlow.Paint(glow, fb.Address, fb.RowBytes, cells.Cols, cells.Rows);
             }
             MergeUnion(cells);
+            if (GlowPulse > 0) PaintWide();
             Underlay.InvalidateVisual();
             FrameCellsChanged?.Invoke();
+        }
+
+        private WriteableBitmap? _wideBitmap;
+        private AvatarGlowWide? _wideShown;
+
+        /// <summary>0 = the resting glow; 1 = the click pulse's peak (blur 60, opacity 1). The underlay
+        /// crossfades the frame's resting glow into its wide glow by this amount: no Effect is involved.</summary>
+        internal double GlowPulse { get; private set; }
+
+        /// <summary>True while the wide glow is drawn (a pulse is under way on a frame that has a glow).</summary>
+        internal bool HasPulseGlow => HasGlow && GlowPulse > 0 && _wideBitmap != null && _wideShown != null;
+
+        internal void SetGlowPulse(double amount)
+        {
+            amount = double.IsNaN(amount) ? 0 : Math.Clamp(amount, 0, 1);
+            if (amount == GlowPulse) return;
+            GlowPulse = amount;
+            if (amount > 0) PaintWide();
+            else { _wideBitmap?.Dispose(); _wideBitmap = null; _wideShown = null; }
+            Underlay.InvalidateVisual();
+        }
+
+        private void PaintWide()
+        {
+            if (_cells is not { } cells) return;
+            var wide = cells.Wide ??= AvatarGlow.Widen(cells);   // cached on the frame's cells, so per frame index
+            if (wide == null || ReferenceEquals(wide, _wideShown)) return;
+            if (_wideBitmap == null || _wideBitmap.PixelSize.Width != wide.Cols || _wideBitmap.PixelSize.Height != wide.Rows)
+            {
+                _wideBitmap?.Dispose();
+                _wideBitmap = new WriteableBitmap(new PixelSize(wide.Cols, wide.Rows), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+            }
+            using (var fb = _wideBitmap.Lock()) AvatarGlow.Paint(wide.Glow, fb.Address, fb.RowBytes, wide.Cols, wide.Rows);
+            _wideShown = wide;
         }
 
         private void MergeUnion(AvatarGlowCells cells)
@@ -302,8 +391,18 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// (the underlay pushes this layer's transform first). Image.Render is sealed in Avalonia 12.</summary>
         internal void RenderGlow(DrawingContext context)
         {
-            if (HasGlow && _cells is { } cells && FrameRect() is { Width: > 0 } frame)
-                context.DrawImage(_glowBitmap!, new Rect(0, 0, cells.Cols, cells.Rows), cells.GridRect(frame));
+            if (!HasGlow || _cells is not { } cells || FrameRect() is not { Width: > 0 } frame) return;
+            var grid = cells.GridRect(frame);
+            if (!HasPulseGlow)
+            {
+                context.DrawImage(_glowBitmap!, new Rect(0, 0, cells.Cols, cells.Rows), grid);
+                return;
+            }
+            double a = GlowPulse;
+            using (context.PushOpacity(1 - a))
+                context.DrawImage(_glowBitmap!, new Rect(0, 0, cells.Cols, cells.Rows), grid);
+            using (context.PushOpacity(a))
+                context.DrawImage(_wideBitmap!, new Rect(0, 0, _wideShown!.Cols, _wideShown.Rows), _wideShown.GridRect(grid, cells.Cols, cells.Rows));
         }
 
         /// <summary>The sibling that paints this layer's glow under it.</summary>
@@ -323,6 +422,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         {
             _cells = null; UnionCells = null; _union = null;
             _glowBitmap?.Dispose(); _glowBitmap = null;
+            _wideBitmap?.Dispose(); _wideBitmap = null; _wideShown = null; GlowPulse = 0;
             Underlay.InvalidateVisual();
             UnionCellsChanged?.Invoke();
         }

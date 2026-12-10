@@ -127,18 +127,37 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             _clickBounceScale = null;
         }
 
-        // WPF ChatInput.cs:116-142: pulse the active image shadow, then restore it.
+        // WPF ChatInput.cs:116-142: pulse the active image shadow (blur 20 -> 60, opacity 0.6 -> 1 over 200 ms,
+        // auto-reversed, FillBehavior Stop), then restore it. A still pose pulses its own DropShadowEffect; an
+        // animated layer has no Effect here (its glow is baked, AvatarGlowImage), so the pulse crossfades that
+        // baked glow into a wide one. Gentle visuals stretch the rise to the 300 ms floor.
         private BeatLoop? _avatarGlowLoop;
         private IDisposable? _avatarGlowHold;
         private DropShadowEffect? _avatarGlow;
+        private AvatarGlowImage[]? _avatarGlowLayers;
+        private double _avatarGlowRiseMs = 200;
+        internal const double AvatarGlowFallMs = 200;
 
         private void PulseAvatarGlow()
         {
             StopAvatarGlow();
             var avatar = CurrentPortraitImage();
-            if (avatar?.Effect is not DropShadowEffect original) return;
-            _avatarGlow = new DropShadowEffect { Color = original.Color, BlurRadius = 20, Opacity = 0.6, OffsetX = original.OffsetX, OffsetY = original.OffsetY };
-            _avatarGlowHold = avatar.SetValue(Visual.EffectProperty, _avatarGlow, BindingPriority.Animation);
+            if (avatar == null) return;
+            _avatarGlowRiseMs = ConditioningControlPanel.Services.Safety.GentleVisuals.RiseMs(200);
+            if (avatar is AvatarGlowImage)
+            {
+                // Both crossfade layers, so a clip swap mid-pulse keeps the pulse on the layer fading in.
+                var layers = new List<AvatarGlowImage>();
+                foreach (var name in new[] { "ImgAvatarAnimated", "ImgAvatarAnimatedB" })
+                    if (this.FindControl<AvatarGlowImage>(name) is { } layer) layers.Add(layer);
+                _avatarGlowLayers = layers.ToArray();
+            }
+            else if (avatar.Effect is DropShadowEffect original)
+            {
+                _avatarGlow = new DropShadowEffect { Color = original.Color, BlurRadius = 20, Opacity = 0.6, OffsetX = original.OffsetX, OffsetY = original.OffsetY };
+                _avatarGlowHold = avatar.SetValue(Visual.EffectProperty, _avatarGlow, BindingPriority.Animation);
+            }
+            else return;
             _avatarGlowLoop = new BeatLoop(avatar, seconds => StepAvatarGlow(seconds * 1000))
             {
                 OnParked = StopAvatarGlow
@@ -146,13 +165,26 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             _avatarGlowLoop.Start();
         }
 
+        /// <summary>The pulse's amount at a time: up over the rise (IN), back down over 200 ms (OUT).</summary>
+        internal static double AvatarGlowAmount(double milliseconds, double riseMs)
+        {
+            if (milliseconds <= 0) return 0;
+            if (milliseconds <= riseMs) return Math.Clamp(milliseconds / riseMs, 0, 1);
+            return Math.Clamp((riseMs + AvatarGlowFallMs - milliseconds) / AvatarGlowFallMs, 0, 1);
+        }
+
         internal void StepAvatarGlow(double milliseconds)
         {
-            if (_avatarGlow == null) return;
-            if (milliseconds >= 400) { StopAvatarGlow(); return; }
-            double amount = Math.Clamp(milliseconds <= 200 ? milliseconds / 200 : (400 - milliseconds) / 200, 0, 1);
-            _avatarGlow.BlurRadius = 20 + 40 * amount;
-            _avatarGlow.Opacity = 0.6 + 0.4 * amount;
+            if (_avatarGlow == null && _avatarGlowLayers == null) return;
+            if (milliseconds >= _avatarGlowRiseMs + AvatarGlowFallMs) { StopAvatarGlow(); return; }
+            double amount = AvatarGlowAmount(milliseconds, _avatarGlowRiseMs);
+            if (_avatarGlow != null)
+            {
+                _avatarGlow.BlurRadius = 20 + 40 * amount;
+                _avatarGlow.Opacity = 0.6 + 0.4 * amount;
+            }
+            if (_avatarGlowLayers != null)
+                foreach (var layer in _avatarGlowLayers) layer.SetGlowPulse(amount);
         }
 
         private void StopAvatarGlow()
@@ -162,6 +194,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             _avatarGlowHold?.Dispose();
             _avatarGlowHold = null;
             _avatarGlow = null;
+            if (_avatarGlowLayers != null)
+                foreach (var layer in _avatarGlowLayers) layer.SetGlowPulse(0);
+            _avatarGlowLayers = null;
         }
 
         private static readonly IBrush MutedIndicatorBrush = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(180, 180, 200));
