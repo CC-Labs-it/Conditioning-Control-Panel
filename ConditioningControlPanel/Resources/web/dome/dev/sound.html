@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>dome - sound and menu bench (lane C)</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "/dtrh/vendor/three/three.module.min.js",
+      "three/addons/": "/dtrh/vendor/three/addons/"
+    }
+  }
+  </script>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+    canvas { display: block; }
+    #bench-log { position: fixed; left: 8px; top: 8px; color: #ffdef0; font: 12px/1.4 monospace; white-space: pre; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <div id="bench-log">dome sound bench: loading</div>
+  <script type="module" src="./sound.js"></script>
+</body>
+</html>
