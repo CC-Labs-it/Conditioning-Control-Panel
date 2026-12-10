@@ -47,6 +47,9 @@ public sealed class DevicesDiagnosticsTests
                 await Assert.IsAssignableFrom<Task>(section.WebcamDebugStartTask).WaitAsync(TimeSpan.FromSeconds(60));
                 Assert.False(tracker.IsStarting);
                 Assert.True(button.IsEnabled);
+                // WPF MainWindow.LabTab.cs:539 names the tracker's State, never the engine's error text.
+                Assert.Contains($"Start() returned false. State={tracker.State}. See logs/app.log.", log.Text);
+                Assert.DoesNotContain("test camera unavailable", log.Text);
             }
             finally
             {

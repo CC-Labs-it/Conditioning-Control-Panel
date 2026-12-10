@@ -546,7 +546,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 try { started = await StartWebcamDebug(); }
                 finally { BtnWebcamDebugStart.IsEnabled = true; RefreshWebcamStartLabel(); }
                 if (started) Platform.WebcamTracker.HoldCameraOff(false);
-                AppendWebcamDebugLog(started ? "Start() returned true — capture thread launching." : $"Start() returned false. {tracker.LastError}");
+                AppendWebcamDebugLog(started ? "Start() returned true — capture thread launching." : $"Start() returned false. State={tracker.State}. See logs/app.log.");   // WPF MainWindow.LabTab.cs:539
             }
             catch (Exception ex) { Log.Warning(ex, "Webcam debug start failed"); }
         }
@@ -586,7 +586,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 var startedHere = false;
                 if (!IsWebcamRunning())
                 {
-                    if (!await StartWebcamDebug()) { AppendWebcamDebugLog($"Couldn't start tracking. {tracker.LastError}"); return; }
+                    if (!await StartWebcamDebug()) { AppendWebcamDebugLog($"Couldn't start tracking. State={tracker.State}."); return; }
                     startedHere = true;
                     RefreshWebcamStartLabel();
                 }
@@ -640,7 +640,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             bool startedHere = false;
             if (!tracker.IsRunning)
             {
-                if (!await tracker.StartAsync()) { AppendWebcamDebugLog($"Couldn't start tracking. {tracker.LastError}"); return; }
+                if (!await tracker.StartAsync()) { AppendWebcamDebugLog($"Couldn't start tracking. State={tracker.State}."); return; }
                 startedHere = true;
                 RefreshWebcamStartLabel();
             }
