@@ -116,8 +116,9 @@ public partial class EnhancementPlayerWindow {
         e.Handled = PlayerKey(e.Key, e.KeyModifiers.HasFlag(KeyModifiers.Shift), !_pressed.Add(e.Key));
     }
     private void OnPlayerKeyUp(object? sender, KeyEventArgs e) { if ((sender as Window)?.FocusManager?.GetFocusedElement() is TextBox) return; _pressed.Remove(e.Key); if (e.Key == Key.Escape) { EscapeUp(); e.Handled = true; } }
-    // WPF EnhancementPlayerWindow.xaml.cs:2964-2968: paused audio and a running engine remain active sessions.
-    private bool IsSessionActive => _videoNavigated || _isPlaying || _localAudio != null || _deeperHost?.IsRunning == true;
+    // WPF EnhancementPlayerWindow.xaml.cs:2976-2980: paused audio and a running engine remain active sessions; a clip
+    // that played to its end (WPF HandlePlayerEnded:1223, WaveOut stopped) does not, so an Esc tap closes the idle player.
+    private bool IsSessionActive => _videoNavigated || _isPlaying || (_localAudio != null && !_audioEndedIdle) || _deeperHost?.IsRunning == true;
     private void EscapeUp() {
         CancelEscHold(); _pressed.Remove(Key.Escape);
         if (!_escapeConsumed && !StrictInput && !IsSessionActive) Close();
