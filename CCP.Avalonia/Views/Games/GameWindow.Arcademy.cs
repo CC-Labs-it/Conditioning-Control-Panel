@@ -60,6 +60,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             GameWindow? w;
             lock (Open) w = Open.FirstOrDefault(x => x.Spec.Id == "arcademy");
             if (w == null) return false;
+            _arcademyPanicEpoch++;   // a recovery queued before this press never relaunches (RecoverArcademy)
             // WPF MainWindow.xaml.cs:1729 closes the counter before the game handoff.
             var counter = OpenCounterWindow();
             if (ConditioningControlPanel.Services.Safety.PanicPolicy.CounterClosesBeforeHandOff(counter != null, true))
@@ -121,6 +122,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             // Linux adapters have no autoplay-policy switch, so the grant is projected only on Windows.
             Web.WindowsBrowserArguments = "--autoplay-policy=no-user-gesture-required";
             Web.WindowsUserDataFolder = System.IO.Path.Combine(CorePaths.UserData, "browser_data_avalonia_arcademy");
+            // WPF ArcademyHostService.cs:321,5964 OnProcessFailed -> Recover("process-failed:<kind>"): every kind, before or
+            // after ready. A subscriber also arms the web host's failure watch (WebHost.AttachFailureWatch).
+            Web.BrowserProcessFailed += () => RecoverArcademy("process-failed");
             _arcademyMeta = new ArcademyMetaStore(Post);
             void Changed() => Dispatcher.UIThread.Post(() => { if (!_closing && _arcademyMeta != null) Post(_arcademyMeta.SnapshotMessage()); });
             ArcademySyncService.Attach(_arcademyMeta, Changed);
@@ -684,14 +688,32 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (_closing || _shellExiting || !IsReady) return "idle";
             if (_arcademyRecovering) return "recovering";
             if ((now - _arcademyLastBeat).TotalSeconds <= (_arcademyClassActive ? 12 : 20)) return "ok";
+            return RecoverArcademy("heartbeat-silent");
+        }
+
+        /// <summary>Bumped by every panic that reaches the Arcademy (its own suspend rung and the games' close pass).</summary>
+        private static int _arcademyPanicEpoch;
+
+        /// <summary>WPF Recover (ArcademyHostService.cs:5966-5984): tear down on the next dispatcher turn and relaunch once
+        /// per session through the gates, so a lapsed entitlement gets no free second window. Kept stricter than WPF: a
+        /// panic pressed after the recovery was queued, or a run still held by a panic suspend, closes without the
+        /// relaunch (a fresh page would play again after panic), and a window already on its way out is left to close.</summary>
+        internal string RecoverArcademy(string reason)
+        {
+            if (_closing || _shellExiting) return "idle";
+            if (_arcademyRecovering) return "recovering";
             _arcademyRecovering = true;
+            int panicEpoch = _arcademyPanicEpoch;
             Dispatcher.UIThread.Post(() =>
             {
                 if (_closing || _shellExiting) return;
-                bool retry = !ArcademyRelaunchedOnce;
+                bool panicked = panicEpoch != _arcademyPanicEpoch || _arcademyPanicSuspended;
+                bool retry = !panicked && !ArcademyRelaunchedOnce;
                 if (retry) ArcademyRelaunchedOnce = true;
+                Log.Warning("ArcademyHost: recovery ({Reason}) - {Action}", reason,
+                    retry ? "relaunching once" : panicked ? "closing after panic" : "giving up");
                 Close();
-                if (retry)
+                if (retry && panicEpoch == _arcademyPanicEpoch)
                 {
                     ArcademyNextLaunchDev = _arcademyDevDoor;   // WPF :5981 Launch(devDoor: _devDoor)
                     try { LaunchWindow(Spec); }

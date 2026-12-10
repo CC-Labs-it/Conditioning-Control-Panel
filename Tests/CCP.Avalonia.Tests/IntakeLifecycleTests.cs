@@ -100,6 +100,56 @@ public sealed class IntakeLifecycleTests
         return Task.CompletedTask;
     });
 
+    // WPF IntakeHostService.cs:153 OwnedByMainWindow on X11: the games' restack watch keeps the run above the panel
+    // (never a transient parent, so it is not minimized with it), it closes with the panel, and stops on close.
+    [Fact]
+    public Task X11IntakeRestacksAbovePanelAndClosesWithIt() => WithCleanState(() =>
+    {
+        var get = NativeWindowOwner.HandleForTests;
+        var restack = global::ConditioningControlPanel.Avalonia.Views.Games.GameWindow.RestackGameAboveOwner;
+        NativeWindowOwner.HandleForTests = _ => new PlatformHandle(new IntPtr(42), "XID");
+        var main = new Window();
+        main.Show();
+        int calls = 0;
+        IntakeHostWindow? intake = null;
+        bool mainClosed = false;
+        global::ConditioningControlPanel.Avalonia.Views.Games.GameWindow.RestackGameAboveOwner = (game, shell) =>
+        {
+            Assert.Same(intake, game);
+            Assert.Same(main, shell);
+            calls++;
+            return true;
+        };
+        try
+        {
+            intake = GradedIntakeTabView.OpenIntake(main, duckMain: false);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(calls > 0);
+            calls = 0;
+            main.Activate();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(calls > 0);
+            main.WindowState = WindowState.Minimized;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(WindowState.Normal, intake.WindowState);
+            main.WindowState = WindowState.Normal;
+            main.Close();
+            mainClosed = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(IntakeHostWindow.Snapshot());
+            calls = 0;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, calls);
+        }
+        finally
+        {
+            if (!mainClosed) main.Close();
+            NativeWindowOwner.HandleForTests = get;
+            global::ConditioningControlPanel.Avalonia.Views.Games.GameWindow.RestackGameAboveOwner = restack;
+        }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task OwnerCascadeIsVetoedAndResyncsController() => WithCleanState(() =>
     {

@@ -234,7 +234,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 }
                 else window.Load(Server(), room);
                 if (spec.Id == JustDropId) window.CenterJustDrop(panel ?? Windows.MainShellWindow.Current ?? (global::Avalonia.Visual)window);
-                else window.CenterDefaultFrame(onMain: spec.Id == BackRoomId);
+                // WPF BackRoomHostService.cs:371-374: one host for the room, Breakout and the demo, CenterOnMainWindow = true.
+                else window.CenterDefaultFrame(onMain: IsRoomHostGame(spec.Id));
                 window.Show();
                 if (spec.Id == "goon") window.DuckGoonPanel(panel ?? Windows.MainShellWindow.Current, duckMainWindow);
                 // WPF ChaosWebViewHost.cs:904-1013 AttachMainWindowGlue: the shop window is owned by the panel.
@@ -898,6 +899,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             ClearGoonPendingForPanic();
             CloseGoonBootErrorForPanic();
             _dtrhPanicEpoch++; // also cancels a recovery whose Closed callback re-enters panic
+            _arcademyPanicEpoch++; // a queued Arcademy recovery never relaunches after panic (GameWindow.Arcademy.cs)
             // A counter sheet inside a game window goes with the game, for panic, before its window does (as the counter
             // window did, being one of these windows): a wear its page queued never lands after panic.
             if (PrizeSheetHost.OpenGame != null) PrizeSheetHost.CloseForPanic();
