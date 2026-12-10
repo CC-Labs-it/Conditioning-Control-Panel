@@ -57,6 +57,9 @@ public static class LauncherCards
         new("dtrh", "features/dtrh.png", "▼", 0x8CF5C8),
         new("arcademy", "features/arcademy.png", "★", 0xFF69B4),
         new("goon", "features/goon_game_tile.png", "●", 0x76C893),
+        // VR (2026-12-10): a panel page, not a window, Prime. Below Prime the tile wears the padlock and still opens
+        // the page, which shows the Prime card over its locked choices; the game itself runs in the headset.
+        new("vr", "features/vr.png", "◉", 0x5FE3FF, IsNew: true),
         new("intake", "features/lab_quiz_hero.png", "❓", 0x8E7CF2),
     };
 

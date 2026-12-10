@@ -299,6 +299,15 @@ namespace ConditioningControlPanel.Models
             },
             new()
             {
+                // The VR page (2026-12-10): a remote for the Quest headset, opened as a panel page.
+                Key = "vr", Emoji = "🥽", Tier = 2,
+                TitleLocKey = "vr_title", TaglineLocKey = "exclusives_tag_vr",
+                ArtResource = "Resources/features/vr.png",
+                BadgeLocKey = "exclusives_badge_new",
+                Gate = LabGate,
+            },
+            new()
+            {
                 // A switch, not a window: the card opens the Play wall, where the switch lives.
                 Key = "focusgaze", Emoji = "👀", Tier = 2,
                 TitleLocKey = "label_focus_gaze", TaglineLocKey = "exclusives_tag_focusgaze",

@@ -886,6 +886,8 @@ namespace ConditioningControlPanel.Services
                  "sessions intake for you lockdown deeper sessions play");
             Pill("playeyes", "nav_tab_eyes", "👁️", "nav_door_play",
                  "eyes gaze focus gaze blink trainer webcam eye tracking");
+            Pill("vr", "vr_title", "🥽", "nav_door_play",
+                 "vr virtual reality headset quest meta oculus hypnodrome dome drift play in vr send to headset pair");
             Pill("ramp", "nav_tab_ramp", "📈", "nav_door_studio",
                  "scheduler ramp intensity ramp schedule timer auto start starts by itself volume gets quiet");
 
@@ -964,6 +966,7 @@ namespace ConditioningControlPanel.Services
             Game("breakout", "🧱", "breakout brick breaker bricks paddle");
             Game("breakoutdemo", "🧱", "breakout demo brick breaker free bricks");
             Game("intake", "📝", "intake graded intake quiz");
+            Game("vr", "🥽", "vr virtual reality headset quest hypnodrome dome");
         }
     }
 }
