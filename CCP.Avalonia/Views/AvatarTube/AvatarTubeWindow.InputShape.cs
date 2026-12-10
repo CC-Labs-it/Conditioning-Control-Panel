@@ -110,6 +110,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             if (Windows.PopQuizWindow.IsOpen || Windows.QuizWindow.IsOpen) return;
             if (SuppressSelfRaiseForGameHost) { SinkToMainZOrder(); return; }
             if (main.WindowState == WindowState.Minimized || !main.IsVisible || !CoreSettings.Current.AvatarEnabled) return;
+            // A launcher boot builds the panel hidden and never activates it in WPF (ShowHiddenForBoot); an
+            // activation then must not bring her up before the launcher has decided.
+            if (main is Windows.MainShellWindow { BuildingHiddenForBoot: true }) return;
             if (!IsVisible && !_hiddenForChaos) Show();
             if (!IsVisible) return;
             UpdatePosition();
