@@ -850,6 +850,17 @@ public sealed class CompanionBarkHeadTests
         finally { tube.Close(); lifetimeField.SetValue(Application.Current, lifetime); }
     });
 
+    [Fact] // WPF App.xaml.cs:2905 and BarkService.cs:579: a finished lesson reaches the rules with its id.
+    public void LessonBarkPassesTheLessonIdToTheEngine() => WithSeamsRestored(_ =>
+    {
+        Seeded(Rule("ChaosLessonComplete", "lesson done", ("lesson_id", "combo")), out var spoken);
+        Assert.NotNull(ConditioningControlPanel.Services.Chaos.ChaosLessons.LessonBark);
+        ConditioningControlPanel.Services.Chaos.ChaosLessons.LessonBark!("defuse");
+        Assert.Null(spoken());
+        ConditioningControlPanel.Services.Chaos.ChaosLessons.LessonBark!("combo");
+        Assert.Equal("lesson done", spoken());
+    });
+
     [Fact] // WPF ChaosLessons.cs:187 and BarkService.cs:583 (#3505).
     public void FirstTimeBarkPassesTheBonusIdToTheEngine() => WithSeamsRestored(_ =>
     {
@@ -1028,6 +1039,7 @@ public sealed class CompanionBarkHeadTests
         var leaderboard = CoreBark.LeaderboardViewed;
         var firstTimeBark = ConditioningControlPanel.Services.Chaos.ChaosLessons.FirstTimeBark;
         var giftGivenBark = ConditioningControlPanel.Services.Chaos.ChaosLessons.GiftGivenBark;
+        var lessonBark = ConditioningControlPanel.Services.Chaos.ChaosLessons.LessonBark;
         var emi = (ConditioningControlPanel.Services.EmiDesk.EmiBarkBridge.DeskFire, ConditioningControlPanel.Services.EmiDesk.EmiBarkBridge.VideoTitleProbe);
         // Seed points the bridge at the real desk, whose holds land on the shared line engine.
         using var emiScope = new EmiTestScope();
@@ -1045,6 +1057,7 @@ public sealed class CompanionBarkHeadTests
             CoreBark.LeaderboardViewed = leaderboard;
             ConditioningControlPanel.Services.Chaos.ChaosLessons.FirstTimeBark = firstTimeBark;
             ConditioningControlPanel.Services.Chaos.ChaosLessons.GiftGivenBark = giftGivenBark;
+            ConditioningControlPanel.Services.Chaos.ChaosLessons.LessonBark = lessonBark;
             (ConditioningControlPanel.Services.EmiDesk.EmiBarkBridge.DeskFire, ConditioningControlPanel.Services.EmiDesk.EmiBarkBridge.VideoTitleProbe) = emi;
             (s.AvatarEnabled, s.BarkChatSuppressionMs) = (state.AvatarEnabled, state.BarkChatSuppressionMs);
             s.BarkVariantRotation.Clear();

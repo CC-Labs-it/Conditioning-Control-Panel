@@ -403,4 +403,22 @@ public sealed class PackMediaPoolTests : IDisposable
         Assert.False(File.Exists(Path.Combine(temp, "ccp_temp_old.png")));
         Assert.True(File.Exists(Path.Combine(temp, "keep.png")));
     }
+
+    [Fact]
+    public void StartupSweep_AlsoTakesWpfsCollageAndHapticVideoLeftovers()
+    {
+        // WPF App.CleanupStaleTempFiles (App.xaml.cs:1066-1078): a crash-left collage and haptics download go too;
+        // the original-wallpaper breadcrumb stays.
+        var temp = Path.Combine(_root, ".temp");
+        Directory.CreateDirectory(temp);
+        File.WriteAllText(Path.Combine(temp, "ccp_collage_abc.jpg"), "x");
+        File.WriteAllText(Path.Combine(temp, "haptic_video_1.tmp"), "x");
+        File.WriteAllText(Path.Combine(temp, "ccp_original_wallpaper.jpg"), "x");
+
+        Assert.Equal(2, ContentPackStore.SweepStaleTemps(temp));
+
+        Assert.False(File.Exists(Path.Combine(temp, "ccp_collage_abc.jpg")));
+        Assert.False(File.Exists(Path.Combine(temp, "haptic_video_1.tmp")));
+        Assert.True(File.Exists(Path.Combine(temp, "ccp_original_wallpaper.jpg")));
+    }
 }

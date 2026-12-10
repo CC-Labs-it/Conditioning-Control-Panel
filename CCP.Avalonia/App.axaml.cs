@@ -1094,6 +1094,7 @@ namespace ConditioningControlPanel.Avalonia
 
             AvaloniaXamlLoader.Load(this);
             ConditioningControlPanel.Services.Chaos.ChaosRunState.IconResolver = Views.Chaos.ChaosBoonBarArt.Resolve;
+            SeedChaosRunModel();
             Views.Chaos.ChaosStoryCards.WireDirector();   // WPF App.xaml.cs:509-513: the Madam's voice and story cards
             Platform.FontGuard.Startup.Verify(Resources, OperatingSystem.IsWindows()); // before any window, including the splash
             // Fluent names Inter for every control (ContentControlThemeFontFamily "fonts:Inter#Inter, $Default"), so the
@@ -1281,6 +1282,18 @@ namespace ConditioningControlPanel.Avalonia
             settings.PendingPresetReinstalls.Clear();
         }
 
+        /// <summary>
+        /// WPF App.xaml.cs:505,507: the Chaos run's XP multiplier is the skill tree's (results card, bark and payout
+        /// show it; ProgressionBank already pays it), and the variant catalogue fills a run with no saved list. WPF adds
+        /// the live event's boost, which neither head ever receives (0 here, as Enhancements and DtRH read it).
+        /// </summary>
+        internal static void SeedChaosRunModel()
+        {
+            ConditioningControlPanel.Services.Chaos.ChaosRunState.SkillMultProvider =
+                () => global::ConditioningControlPanel.Models.SkillTreeRules.GetTotalXpMultiplier(CoreSettings.Current, DateTime.Now.Hour, 0.0);
+            ConditioningControlPanel.Services.Chaos.ChaosRunConfig.AllVariantIds = ConditioningControlPanel.Services.Chaos.ChaosBubbleVariants.AllIds;
+        }
+
         internal static void InitializeChaos()
         {
             // WPF App.xaml.cs:2427,2827. Settings must be loaded before selecting the save slot.
@@ -1398,6 +1411,13 @@ namespace ConditioningControlPanel.Avalonia
                 catch (Exception ex) { Serilog.Log.Warning(ex, "Session settings heal failed (non-fatal)"); }
                 try { InstallDateRecorder.EnsureRecorded(Settings, CorePaths.UserData, AppDomain.CurrentDomain.BaseDirectory); }
                 catch (Exception ex) { Serilog.Log.Debug(ex, "Install date recording failed"); }
+                // WPF App.xaml.cs:2725: the one-time rescue of an old install folder's media, off the UI thread.
+                if (OperatingSystem.IsWindows())
+                {
+                    var migrationAssets = DefaultAssetsRoot;
+                    _ = Task.Run(() => Platform.LegacyAssetMigration.Run(Settings, AppDomain.CurrentDomain.BaseDirectory,
+                        migrationAssets, CorePaths.UserData));
+                }
                 // WPF App.xaml.cs:2571-2577: the installer's Content Folder pick (Windows), then the custom
                 // folder's subdirs (#391), before anything resolves the assets folder.
                 Platform.InstallerAssetsPath.Apply(Settings);
@@ -1425,6 +1445,8 @@ namespace ConditioningControlPanel.Avalonia
                 CorePaths.EffectiveAssetsProvider = ResolveEffectiveAssetsPath;
                 Services.Chaos.EffectPayload.Firer = FireChaosPayload;
                 LocalizationManager.Instance.SetLanguage(Settings.Current.Language);
+                // WPF App.xaml.cs:3652: every Core flip of PanicKeyEnabled repaints the Settings box.
+                LockdownService.PanicKeyUiSync = Views.Controls.AppSettings.DevicesSettingsSection.SyncNoPanicState;
                 // WPF App.xaml.cs:3088: a run killed mid-lockdown gets its real panic key and Strict
                 // Lock back from lockdown_recovery.json before anything reads them.
                 LockdownService.RecoverIfNeeded();
@@ -1729,6 +1751,14 @@ namespace ConditioningControlPanel.Avalonia
                 var sandboxed = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CCP_USERDATA_DIR"));
                 try { ContentPackStore.SweepStaleTemps(Path.Combine(CorePaths.EffectiveAssets, ".temp"), sandboxed ? null : Path.GetTempPath()); }
                 catch (Exception ex) { Serilog.Log.Debug("Stale pack temp sweep failed: {E}", ex.Message); }
+                // WPF App.xaml.cs:1083-1093 (the last installer download) and :2645-2655 UpdateService.CleanupOldPackages
+                // (legacy Velopack temp, old single-file extraction folders) in the background. Never in a sandbox.
+                if (!sandboxed)
+                {
+                    Platform.StaleCaches.SweepUpdateDownloads(Platform.AppUpdater.DownloadDir);
+                    var exeName = Path.GetFileNameWithoutExtension(Environment.ProcessPath);
+                    _ = Task.Run(() => Platform.StaleCaches.CleanupOldPackages(Path.GetTempPath(), exeName));
+                }
                 try
                 {
                     StartContentPacks(new ContentPackStore(), Environment.GetEnvironmentVariable("CCP_USERDATA_DIR"),
