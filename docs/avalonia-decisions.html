@@ -2212,5 +2212,11 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Decision: this head sets the idle presence when its ForceCleanup actually closed a clip (<code>MandatoryVideoScheduler.ForceCleanup</code>), so the status never claims a video that is gone. The bubble half of the same method is the 2026-09-30 grace pause and output heal row.</li>
 <li>Tests: <code>DiscordActivityCallersTests.VideoPublishesAtPlaybackAndRestoresFlashOrIdle</code>.</li>
 </ul>
+<h2 id="2026-12-10-video-browser-credit-floating-libvlc">2026-12-10: Credited and floating mandatory clips play on LibVLC, not in the browser engine (lane z4, audit d4 NOT READ, VideoService.Browser.cs)</h2>
+<ul>
+<li>WPF <code>StartBrowserVideoPlayback</code> (<code>Services/Video/VideoService.Browser.cs:110-176</code>) plays a floating window and a clip with a Scrolller credit inside the page, which draws the drift, the buttons and the credit card itself (<code>:150-176</code>, <code>:700-747</code>).</li>
+<li>Decision: on this head the native web view paints over every Avalonia control in its window, so the floating chrome and the credit card could not show over it; <code>MandatoryVideoOverlay.BrowserFits</code> and <code>TryStartBrowser</code> keep those two kinds on LibVLC, where the same chrome, credit and timing rules run (attention targets and Gentle Visuals are drawn in the page, as on WPF). The player sees the same clip, chrome and credit; only the decoder differs.</li>
+<li>Tests: <code>MandatoryVideoBrowserTests.CreditedClipUsesVisibleBadgeAndPanicClosesIt</code> (a credited clip stays on LibVLC with its badge shown).</li>
+</ul>
 </body>
 </html>
