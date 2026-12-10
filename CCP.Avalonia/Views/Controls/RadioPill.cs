@@ -60,7 +60,8 @@ public sealed class RadioPill : Border
         var listCard = new Border { Background = ListBg, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(10), Width = 360, Margin = new Thickness(0, 4, 0, 0), Child = new StackPanel { Children = { _chips, volRow, scroll } } };
         listCard.PointerPressed += (_, e) => e.Handled = true;
         // Non-light-dismiss stays open in the title bar; caret toggle, outside press or window deactivation closes it.
-        _popup = new FadePopup { Child = listCard, PlacementTarget = this, Placement = PlacementMode.Bottom, IsLightDismissEnabled = false, Topmost = false, ShouldUseOverlayLayer = true };
+        // Its own popup window, as WPF (RadioPill.cs:96): WorkAreaFit can make the shell shorter than the ~400 DIP list.
+        _popup = new FadePopup { Child = listCard, PlacementTarget = this, Placement = PlacementMode.Bottom, IsLightDismissEnabled = false, Topmost = false, ShouldUseOverlayLayer = false };
         // WPF RadioPill.cs:102: PopupAnimation Fade when MotionFx.AllowTransitions holds as the pill is built (150 ms in and out).
         if (AmbientFxCanvas.Env.AllowTransitions) PopupOpenFx.SetAnimation(_popup, PopupOpenFx.Motion.Fade);
         // A list on its way out reads closed, as WPF's IsOpen does during its fade: a second press reopens it.
@@ -197,5 +198,7 @@ public sealed class RadioPill : Border
         return b;
     }
     private static bool IsLeft(Control c, PointerPressedEventArgs e) => e.GetCurrentPoint(c).Properties.IsLeftButtonPressed;
-    private static IBrush Hex(string hex) => new SolidColorBrush(Color.Parse(hex));
+    // WPF RadioPill.cs Frozen(): shared static brushes are immutable here, or a first touch off the UI thread
+    // (the static PlaylistName runs the type initialiser) leaves brushes no window can render (AGENTS.md 1209 trap).
+    private static IBrush Hex(string hex) => new SolidColorBrush(Color.Parse(hex)).ToImmutable();
 }
