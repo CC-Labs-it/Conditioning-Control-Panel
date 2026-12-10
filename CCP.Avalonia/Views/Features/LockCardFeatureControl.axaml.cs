@@ -262,7 +262,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             if (_isLoading) return;
             var s = CoreSettings.Current;
             var on = ChkVoiceMode.IsChecked ?? false;
-            if (s.LockCardVoiceMode == on) return;
+            // WPF ChkVoiceMode_Changed (LockCardFeatureControl.xaml.cs:250-277) has no early return: a saved LockCardVoiceMode
+            // with no mic consent loads the box OFF (:72), and ticking it must still ask (as ChkAutonomyVoice_Changed, #3969).
+            if (s.LockCardVoiceMode == on && (!on || s.MicConsentGiven)) return;
 
             if (on && !s.MicConsentGiven)
             {
