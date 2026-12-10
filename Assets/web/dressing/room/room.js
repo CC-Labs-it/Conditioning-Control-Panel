@@ -1092,35 +1092,35 @@ function putBack() {
 // pulls back to her whole figure, she turns once round and stars burst on her as she faces front again; then the room
 // closes and the tube answers with its own puff. Gentle visuals: the same pull-back and a slower turn, no stars. Motion
 // Off (reduced motion): it closes at once. A second press of Close, or the host closing the room, ends it at once.
-let revealing = 0;
+let lookRevealRun = 0;
 const sameLook = (a, b) => !a || !b || JSON.stringify(toRecord(a)) === JSON.stringify(toRecord(b));
 const frames = (n) => new Promise((r) => { const f = () => (n-- <= 0 ? r() : requestAnimationFrame(f)); f(); });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 function closeNow() { endReveal(); post({ type: 'close', reason: 'back' }); }
-function endReveal() { revealing = 0; document.body.classList.remove('revealing'); }
+function endReveal() { lookRevealRun = 0; document.body.classList.remove('revealing'); }
 async function revealThenClose() {
-  const run = ++revealing;
+  const run = ++lookRevealRun;
   document.body.classList.add('revealing');
   log('info', 'dressing room: reveal on close');
   if (st.cam.current?.() !== 'full' || st.cam.moving?.()) {
     st.cam.go('full');
     for (let i = 0; i < 60 && st.cam.moving?.(); i++) await frames(1);   // at most a second for the pull-back
   }
-  if (run !== revealing) return;
+  if (run !== lookRevealRun) return;
   const turnS = gentle ? 2.2 : 1.5;
   st.turn(Math.PI * 2, turnS);
   await wait(turnS * 1000);
   // she faces front again: on a slow frame rate the turn runs behind the clock, so wait for it (at most as long again)
   for (const until = performance.now() + turnS * 1000; st.turning?.() && performance.now() < until;) await frames(1);
   await wait(60);
-  if (run !== revealing) return;
+  if (run !== lookRevealRun) return;
   if (!calm()) { burst(pointFor('dress'), 9); pop(0, 1.2, 0.35); pop(1, 1.5, 0.25, 120); }
   emote('giggle', true);
   await wait(gentle ? 750 : 560);
-  if (run === revealing) closeNow();
+  if (run === lookRevealRun) closeNow();
 }
 $('close').addEventListener('click', () => {
-  if (revealing) { closeNow(); return; }
+  if (lookRevealRun) { closeNow(); return; }
   pop(2, 0.7, 0.25); sendLook();
   if (reduced || !st || absent || sameLook(look, start)) { closeNow(); return; }
   revealThenClose().catch((e) => { log('warn', 'dressing room: reveal: ' + (e?.message || e)); closeNow(); });
