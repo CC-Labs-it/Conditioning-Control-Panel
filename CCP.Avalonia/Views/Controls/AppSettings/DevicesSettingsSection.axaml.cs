@@ -90,7 +90,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced += OnCurrentReplaced;
             OnSectionShown();
             _loading = true;
-            ChkWebcamDebugCursor.IsChecked = Overlays.GazeDebugCursor.Active != null;
+            ChkWebcamDebugCursor.IsChecked = Overlays.GazeDebugCursor.Active != null
+                && Overlays.GazeDebugCursor.IsShowing(Overlays.GazeDebugCursor.DebugToggleKey);
             _loading = false;
             if (Overlays.GazeDebugCursor.Active is { } cursor) cursor.Closed += CursorClosed;
             _lockdown = LockdownService.Current;
@@ -345,7 +346,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             }
             else
             {
-                Overlays.GazeDebugCursor.CloseActive();
+                // WPF MainWindow.LabTab.cs:1316 Hide("debug-toggle"): a calibration verify holding the cursor keeps it.
+                if (Overlays.GazeDebugCursor.Active is { } shown) shown.Closed -= CursorClosed;
+                Overlays.GazeDebugCursor.Hide(Overlays.GazeDebugCursor.DebugToggleKey);
                 AppendWebcamDebugLog(Loc.Get("set2_cursor_hidden"));
             }
         }
@@ -370,7 +373,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         // WPF LabTab diagnostics: subscriptions belong to this visible section, never the singleton.
         private bool _diagnosticsSubscribed, _gazeSet, _monitorPopulating;
         private int _blinks, _mouths, _tongues;
-        private WebcamTrackingState _debugState;
         private string _face = "—";
         private GazeSide _gaze;
 
@@ -379,15 +381,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             if (_diagnosticsSubscribed == subscribe) return;
             _diagnosticsSubscribed = subscribe;
             var t = Platform.WebcamTracker.Instance;
-            if (subscribe) { _debugState = t.State; t.OnFaceFound += DebugFaceFound; t.OnFaceLost += DebugFaceLost; t.OnBlink += DebugBlink; t.OnMouthOpen += DebugMouth; t.OnTongueOut += DebugTongue; t.OnGazeSide += DebugGaze; t.StateChanged += DebugState; }
-            else { t.OnFaceFound -= DebugFaceFound; t.OnFaceLost -= DebugFaceLost; t.OnBlink -= DebugBlink; t.OnMouthOpen -= DebugMouth; t.OnTongueOut -= DebugTongue; t.OnGazeSide -= DebugGaze; t.StateChanged -= DebugState; }
+            if (subscribe) { t.OnFaceFound += DebugFaceFound; t.OnFaceLost += DebugFaceLost; t.OnBlink += DebugBlink; t.OnMouthOpen += DebugMouth; t.OnTongueOut += DebugTongue; t.OnGazeSide += DebugGaze; t.OnTrackingStateChanged += DebugState; }
+            else { t.OnFaceFound -= DebugFaceFound; t.OnFaceLost -= DebugFaceLost; t.OnBlink -= DebugBlink; t.OnMouthOpen -= DebugMouth; t.OnTongueOut -= DebugTongue; t.OnGazeSide -= DebugGaze; t.OnTrackingStateChanged -= DebugState; }
         }
-        private void DebugState()
+        /// <summary>WPF _onDebugStateChanged (MainWindow.LabTab.cs:669-678): a line for every tracking-state event the
+        /// tracker raises, and the Start label back on Stopped, Error, CameraInUse and CameraDenied.</summary>
+        internal void DebugState(WebcamTrackingState state)
         {
-            var state = Platform.WebcamTracker.Instance.State;
-            if (_debugState == state) return;
-            _debugState = state;
             AppendWebcamDebugLog($"State → {state}");
+            if (state is WebcamTrackingState.Stopped or WebcamTrackingState.Error
+                or WebcamTrackingState.CameraInUse or WebcamTrackingState.CameraDenied)
+                BtnWebcamDebugStart.Content = "Start tracking";
         }
         private void DebugFaceFound() { _face = "yes"; PaintDebugCounters(); AppendWebcamDebugLog("Face FOUND"); }
         private void DebugFaceLost() { _face = "lost"; PaintDebugCounters(); AppendWebcamDebugLog("Face LOST"); }
@@ -555,12 +559,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                     AppendWebcamDebugLog("Consent granted.");
                 }
                 ResetDebugCounters();
-                BtnWebcamDebugStart.IsEnabled = false;
+                // WPF StartWebcamOffUiThreadAsync (MainWindow.LabTab.cs:550-567): the log line, then the status line
+                // reads Starting at once; the button stays clickable as WPF's does; a Start() that throws is logged.
+                Helpers.WebcamStatusPresentation.Paint(this, "LabTrackerDot", "TxtWebcamDebugStatus", WebcamTrackingState.Starting);
                 bool started;
                 try { started = await StartWebcamLoggedAsync(StartWebcamDebug); }
-                finally { BtnWebcamDebugStart.IsEnabled = true; RefreshWebcamStartLabel(); }
+                finally { RefreshWebcamStartLabel(); }
                 if (started) Platform.WebcamTracker.HoldCameraOff(false);
-                AppendWebcamDebugLog(started ? "Start() returned true — capture thread launching." : $"Start() returned false. State={tracker.State}. See logs/app.log.");   // WPF MainWindow.LabTab.cs:539
+                // WPF :535, :539: the failure line names the tracker state, never the error text.
+                AppendWebcamDebugLog(started ? "Start() returned true — capture thread launching." : $"Start() returned false. State={tracker.State}. See logs/app.log.");
             }
             catch (Exception ex) { Log.Warning(ex, "Webcam debug start failed"); }
         }

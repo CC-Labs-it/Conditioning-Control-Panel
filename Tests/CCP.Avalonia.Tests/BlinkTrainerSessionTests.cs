@@ -412,6 +412,95 @@ public sealed class BlinkTrainerSessionTests
         });
     }
 
+    /// <summary>WPF BlinkTrainerService Start :152-165, BuildAspectCache :636-652 and ApplyAssetMixed :472-486:
+    /// every image's aspect is measured in the background from the start, and mix mode fills the extra cells from
+    /// the lead's aspect bucket without replacement, repeating only once the bucket runs out.</summary>
+    [Fact]
+    public async System.Threading.Tasks.Task MixMode_WarmsEveryAspect_AndSamplesTheBucketWithoutReplacement()
+    {
+        await WithSessionAsync(async (dir, _) =>
+        {
+            void Png(string name, int w, int h)
+            {
+                using var wb = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+                wb.Save(Path.Combine(dir, name));
+            }
+            File.Delete(Path.Combine(dir, "a.png"));
+            foreach (var n in new[] { "p0.png", "p1.png", "p2.png", "p3.png" }) Png(n, 90, 160);
+            Png("w1.png", 160, 90);
+            Png("w2.png", 160, 90);
+            Assert.True(WebcamTracker.Instance.Start());
+            Assert.True(BlinkTrainerSession.Start(new Window()));
+            await BlinkTrainerSession.AspectWarmup.WaitAsync(TimeSpan.FromSeconds(10));
+            var lead = Path.Combine(dir, "p0.png");
+            var portraits = new[] { "p1.png", "p2.png", "p3.png" }.Select(n => Path.Combine(dir, n)).OrderBy(p => p).ToArray();
+            Assert.Equal(90.0 / 160, BlinkTrainerSession.MeasureAspect(lead), 3);
+            for (int run = 0; run < 12; run++)
+            {
+                var four = BlinkTrainerSession.MixPaths(lead, 90.0 / 160, 4);
+                Assert.Equal(lead, four[0]);
+                Assert.Equal(portraits, four.Skip(1).OrderBy(p => p).ToArray());   // the bucket, each once, never a landscape
+
+                var seven = BlinkTrainerSession.MixPaths(lead, 90.0 / 160, 7);
+                Assert.Equal(portraits, seven.Skip(1).Take(3).OrderBy(p => p).ToArray());   // no repeat before the bucket is spent
+                Assert.All(seven.Skip(4), p => Assert.Contains(p, portraits));
+            }
+        });
+    }
+
+    /// <summary>WPF BlinkTrainerService.cs:769-784 (#630): every 500 ms the overlay goes back to the top of the
+    /// topmost band without activation, so a mandatory video opened later cannot keep it covered. Stricter here:
+    /// a topmost lock card (or another protected surface) is raised back over it on the same pass, and a protected
+    /// window that is not topmost is never pinned into the band. Stop ends the timer.</summary>
+    [Fact]
+    public void Overlay_ReassertsTopmostEvery500ms_NeverOverAProtectedSurface()
+    {
+        WithSession((_, made) =>
+        {
+            var oldRaise = BlinkTrainerSession.RaiseOverlay;
+            var oldProtected = BlinkTrainerSession.ProtectedWindows;
+            var raised = new List<Window>();
+            var card = new Window { Topmost = true, ShowActivated = false };
+            var plain = new Window { Topmost = false, ShowActivated = false };
+            try
+            {
+                BlinkTrainerSession.RaiseOverlay = raised.Add;
+                BlinkTrainerSession.ProtectedWindows = () => new[] { card, plain };
+                Assert.Null(BlinkTrainerSession.ZOrderTimer);
+                Assert.True(WebcamTracker.Instance.Start());
+                Assert.True(BlinkTrainerSession.Start(new Window()));
+                Assert.NotNull(BlinkTrainerSession.ZOrderTimer);
+                Assert.Equal(TimeSpan.FromMilliseconds(500), BlinkTrainerSession.ZOrderTimer!.Interval);
+                Assert.True(BlinkTrainerSession.ZOrderTimer.IsEnabled);
+                var overlay = Assert.Single(made);
+                overlay.Show();
+                card.Show();
+                plain.Show();
+
+                BlinkTrainerSession.ReassertZOrder();
+                Assert.Equal(new Window[] { overlay, card }, raised);   // the overlay, then the card over it; never `plain`
+
+                raised.Clear();
+                card.Hide();
+                BlinkTrainerSession.ReassertZOrder();
+                Assert.Equal(new Window[] { overlay }, raised);
+
+                BlinkTrainerSession.Stop();
+                Assert.Null(BlinkTrainerSession.ZOrderTimer);
+                raised.Clear();
+                BlinkTrainerSession.ReassertZOrder();
+                Assert.Empty(raised);
+            }
+            finally
+            {
+                BlinkTrainerSession.RaiseOverlay = oldRaise;
+                BlinkTrainerSession.ProtectedWindows = oldProtected;
+                card.Close();
+                plain.Close();
+            }
+        });
+    }
+
     [Fact]
     public void OwnerCloseCancelledToTheTray_StillStopsTheSession()
     {
