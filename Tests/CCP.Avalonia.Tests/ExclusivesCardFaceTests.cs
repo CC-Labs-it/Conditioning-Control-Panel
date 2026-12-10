@@ -28,13 +28,13 @@ public sealed class ExclusivesCardFaceTests
         Assert.Equal(3, groups.Count);
         Assert.All(cards, t =>
         {
-            Assert.Equal("Fredoka, Segoe UI", t.FontFamily.ToString());
+            Assert.Equal(new[] { "Fredoka", "Segoe UI" }, t.FontFamily.FamilyNames);
             Assert.Equal(15, t.FontSize);
             Assert.Equal(FontWeight.SemiBold, t.FontWeight);
         });
         Assert.All(groups, t =>
         {
-            Assert.Equal("Fredoka, Segoe UI", t.FontFamily.ToString());
+            Assert.Equal(new[] { "Fredoka", "Segoe UI" }, t.FontFamily.FamilyNames);
             Assert.Equal(22, t.FontSize);
             Assert.Equal(FontWeight.SemiBold, t.FontWeight);
         });
@@ -43,7 +43,7 @@ public sealed class ExclusivesCardFaceTests
             System.IO.Directory.CreateDirectory(evidence);
             view.FindControl<ItemsControl>("ExclusivesShelf")!.BringIntoView();
             Dispatcher.UIThread.RunJobs();
-            using var frame = ((Window)view.GetVisualRoot()!).CaptureRenderedFrame();
+            using var frame = ((Window)TopLevel.GetTopLevel(view)!).CaptureRenderedFrame();
             frame?.Save(System.IO.Path.Combine(evidence, "Exclusives-shelf.png"));
         }
     });
