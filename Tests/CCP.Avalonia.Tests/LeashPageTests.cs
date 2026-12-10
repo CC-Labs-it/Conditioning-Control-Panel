@@ -92,7 +92,15 @@ public sealed class LeashPageTests
             shell.ShowTab("leash");
             Dispatcher.UIThread.RunJobs();
             Assert.Equal("leash", shell.CurrentTab);
-            FriendsDrawerStills.Save(shell, null, "y46-leash-empty.png");
+            // Still: an empty page in its own window (this fixture's shell does not lay its tab pages out headless).
+            var alone = new LeashTabView(() => null);
+            var w = new Window { Width = 720, Height = 320, Content = alone, Background = new SolidColorBrush(Color.FromRgb(0x14, 0x0C, 0x24)) };
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(alone.ShowingEmpty);
+            Assert.Contains(ConditioningControlPanel.Avalonia.Views.Controls.FriendsDrawer.PillClass, alone.EmptyButton.Classes);
+            FriendsDrawerStills.Save(w, null, "y46-leash-empty.png");
+            w.Close();
         });
 
     [Fact]
