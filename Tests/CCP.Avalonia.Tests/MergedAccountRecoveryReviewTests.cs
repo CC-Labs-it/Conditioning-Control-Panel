@@ -242,7 +242,7 @@ public class MergedAccountRecoveryReviewTests
             AccountSeed.RestoreSession();
             Assert.True(CoreAccount.IsLoggedIn && CoreAccount.UnifiedUserId == "u_canon123" && settings.AuthToken == null);
             Assert.True(StartupLadder.Inbox.Contains("merged-account-signin:u_canon123"));
-            Assert.Equal(Loc.Get("btn_link_discord"), discord.Text); // WPF MainWindow.Login.cs:56 UpdateDiscordUI
+            Assert.Equal(Loc.Get("btn_link_discord_2"), discord.Text); // WPF MainWindow.Login.cs:56 UpdateDiscordUI -> Patreon.cs:649 "Link Discord" (c22 #3)
         }
         finally
         {
