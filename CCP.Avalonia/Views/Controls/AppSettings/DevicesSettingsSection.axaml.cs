@@ -515,6 +515,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
 
         /// <summary>WPF BtnWebcamDebugStart_Click (MainWindow.LabTab.cs:495): stop if running; else
         /// consent when stale, then start off the UI thread and log the outcome.</summary>
+        /// <summary>WPF StartWebcamOffUiThreadAsync (MainWindow.LabTab.cs:550-567): every Settings start logs that it is
+        /// starting, and a start that throws logs "Start() threw: ..." and counts as a false start, so the caller's
+        /// State line follows (:539, :779, :1156, :1213).</summary>
+        private async Task<bool> StartWebcamLoggedAsync(Func<Task<bool>> start)
+        {
+            AppendWebcamDebugLog("Starting webcam (camera open + model load can take a few seconds)…");
+            try { return await start(); }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Settings: webcam Start() threw");
+                AppendWebcamDebugLog($"Start() threw: {ex.Message}");
+                return false;
+            }
+        }
+
         private void BtnWebcamDebugStart_Click(object? sender, RoutedEventArgs e) =>
             WebcamDebugStartTask = StartWebcamDebugAsync();
 
@@ -540,10 +555,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                     AppendWebcamDebugLog("Consent granted.");
                 }
                 ResetDebugCounters();
-                AppendWebcamDebugLog("Starting webcam (camera open + model load can take a few seconds)…");
                 BtnWebcamDebugStart.IsEnabled = false;
                 bool started;
-                try { started = await StartWebcamDebug(); }
+                try { started = await StartWebcamLoggedAsync(StartWebcamDebug); }
                 finally { BtnWebcamDebugStart.IsEnabled = true; RefreshWebcamStartLabel(); }
                 if (started) Platform.WebcamTracker.HoldCameraOff(false);
                 AppendWebcamDebugLog(started ? "Start() returned true — capture thread launching." : $"Start() returned false. State={tracker.State}. See logs/app.log.");   // WPF MainWindow.LabTab.cs:539
@@ -586,7 +600,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 var startedHere = false;
                 if (!IsWebcamRunning())
                 {
-                    if (!await StartWebcamDebug()) { AppendWebcamDebugLog($"Couldn't start tracking. State={tracker.State}."); return; }
+                    if (!await StartWebcamLoggedAsync(StartWebcamDebug)) { AppendWebcamDebugLog($"Couldn't start tracking. State={tracker.State}."); return; }
                     startedHere = true;
                     RefreshWebcamStartLabel();
                 }
@@ -640,7 +654,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             bool startedHere = false;
             if (!tracker.IsRunning)
             {
-                if (!await tracker.StartAsync()) { AppendWebcamDebugLog($"Couldn't start tracking. State={tracker.State}."); return; }
+                if (!await StartWebcamLoggedAsync(() => tracker.StartAsync())) { AppendWebcamDebugLog($"Couldn't start tracking. State={tracker.State}."); return; }
                 startedHere = true;
                 RefreshWebcamStartLabel();
             }
