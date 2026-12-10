@@ -592,7 +592,7 @@ public sealed class LeashIncomingAskTests
                 var hint = page.GetLogicalDescendants().OfType<TextBlock>().Single(t => t.Tag as string == "leash-self-hold");
                 var expected = OperatingSystem.IsLinux() ? Loc.Get("leash_self_cut_wayland")
                     : Loc.GetF("leash_self_hold_hint", LeashHoldToCut.KeyLabel(CoreSettings.Current.PanicKey));
-                Assert.Equal(expected, hint.Text);
+                Assert.Equal(expected.ToUpperInvariant(), hint.Text);   // WPF LeashLook.Caption upper-cases (LeashSelfCard.cs:220)
                 Assert.NotEqual("leash_self_cut_wayland", hint.Text);
                 var cut = page.GetLogicalDescendants().OfType<Button>().Single(b => b.Tag as string == "leash-cut");
                 LeashGateCardTests.Click(cut);
@@ -693,7 +693,7 @@ public sealed class LeashIncomingAskTests
                 shell.ShowTab("leash");
                 var page = shell.Named<LeashTabView>("LeashTab")!;
                 var hint = page.GetLogicalDescendants().OfType<TextBlock>().Single(t => t.Tag as string == "leash-self-hold");
-                Assert.Equal(Loc.GetF("leash_self_hold_hint", label), hint.Text);
+                Assert.Equal(Loc.GetF("leash_self_hold_hint", label).ToUpperInvariant(), hint.Text);   // WPF LeashLook.Caption upper-cases
             }
             finally
             {

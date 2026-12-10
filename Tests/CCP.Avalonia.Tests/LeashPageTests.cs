@@ -96,10 +96,11 @@ public sealed class LeashPageTests
                 .Select(i => new Sticker(ids[i % ids.Length], new LeashPerson("from-" + i, "Sender " + i, null), DateTimeOffset.UtcNow)).ToArray() });
             var words = page.GetLogicalDescendants().OfType<TextBlock>().ToArray();
             if (hint)
-                // A Wayland desktop gets the button hint instead (LeashSelfCard.cs:109, as LeashPunishTests.cs:42).
+                // A Wayland desktop gets the button hint instead (LeashSelfCard.cs:109, as LeashPunishTests.cs:42). WPF
+                // LeashSelfCard.cs:218-226 draws it as a LeashLook.Caption, upper case (lane y46).
                 Assert.Contains(words, t => t.Text == (LeashHead.WaylandSession ? ConditioningControlPanel.Localization.Loc.Get("leash_self_cut_wayland")
                     : ConditioningControlPanel.Localization.Loc.GetF("leash_self_hold_hint",
-                        LeashHoldToCut.KeyLabel(ConditioningControlPanel.CoreSettings.Current.PanicKey))));
+                        LeashHoldToCut.KeyLabel(ConditioningControlPanel.CoreSettings.Current.PanicKey))).ToUpperInvariant());
             else
             {
                 var wrap = Assert.Single(page.GetLogicalDescendants().OfType<WrapPanel>());

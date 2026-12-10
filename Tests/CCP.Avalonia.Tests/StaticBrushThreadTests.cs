@@ -198,7 +198,9 @@ public sealed class StaticBrushThreadTests
             typeof(FriendsDrawer), typeof(InvitePanel), typeof(LeashAskCard),
             typeof(LeashExplainWindow), typeof(LeashGateCard), typeof(LeashHolderCard),
             typeof(LeashSelfCard), typeof(SectionTabStrip));
-        Assert.Equal(58, collected.Brushes.Count);   // + FriendsDrawer.Ground (dare picker ground, immutable), + LeashHolderCard.SheetBack (sheet card, immutable)
+        Assert.Equal(59, collected.Brushes.Count);   // + FriendsDrawer.Ground (dare picker ground, immutable), + LeashHolderCard.SheetBack (sheet card, immutable)
+        // lane y46, all immutable: + FriendsDrawer.PanelRing, - ButtonBg / PokeInk (DareLook stamps now), + LeashHolderCard
+        // HelpFill / HelpRim / Shade, - LeashSelfCard.Ink (LeashLook chunkies).
         Assert.Empty(collected.Pens);
         Assert.Empty(collected.Drawings);
         RenderCollectedOnDispatcher(collected, () =>

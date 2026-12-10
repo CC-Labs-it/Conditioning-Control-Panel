@@ -161,7 +161,11 @@ public sealed class LeashCardsTests
         var card = new LeashHolderCard(held, () => null);
         Assert.Equal("30", Find<TextBlock>(card, "leash-ring-figure").Text);
         Assert.Equal(360, Find<global::Avalonia.Controls.Shapes.Arc>(card, "leash-ring-arc").SweepAngle);
-        Assert.Contains(Find<Border>(card, "leash-fig-quests").GetLogicalDescendants().OfType<TextBlock>(), t => t.Text == "2/3");
+        // WPF LeashHolderCard.cs:362-368: "2" big, "/3" a smaller Dim run after it.
+        var quests = Find<Border>(card, "leash-fig-quests").GetLogicalDescendants().OfType<TextBlock>().Single(t => t.Inlines is { Count: 2 });
+        var runs = quests.Inlines!.OfType<global::Avalonia.Controls.Documents.Run>().ToArray();
+        Assert.Equal(("2", "/3"), (runs[0].Text, runs[1].Text));
+        Assert.Equal(runs[0].FontSize * 0.7, runs[1].FontSize, 3);
         Assert.Equal(7, Find<global::Avalonia.Controls.Primitives.UniformGrid>(card, "leash-week").Children.Count);
         Assert.Equal(Loc.GetF("leash_task_open", Loc.Get("leash_assign_video_n")), Find<TextBlock>(card, "leash-holder-task").Text);
         Assert.DoesNotContain(card.GetLogicalDescendants().OfType<Border>(), t => t.Tag as string == "leash-fig-lock");

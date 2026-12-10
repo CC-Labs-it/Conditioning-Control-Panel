@@ -163,7 +163,8 @@ public partial class LeashTabView : UserControl
         var av = F.Avatar(o.From.Name, 34, null, o.From.Look, o.From.AvatarUrl);
         av.Margin = new Thickness(0, 0, 8, 0);
         g.Children.Add(av);
-        var t = new TextBlock { FontSize = 12.5, Foreground = F.Text, FontFamily = F.Display, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        // WPF LeashDrawerSection.cs:184 sets no font: the drawer's inherited Segoe UI (MainWindow.xaml:28, LauncherWindow.xaml:22).
+        var t = new TextBlock { FontSize = 12.5, Foreground = F.Text, FontFamily = F.Body, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
         t.Inlines = new InlineCollection
         {
             new Run(o.From.Name) { Foreground = F.Gold, FontWeight = FontWeight.SemiBold },
@@ -177,7 +178,8 @@ public partial class LeashTabView : UserControl
             StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
             GradientStops = { new GradientStop(Color.Parse("#FFE3A0"), 0), new GradientStop(Color.Parse("#FFCF6B"), 1) },
         };
-        var look = F.Pill(Loc.Get("leash_offer_look"), gold, LeashAskCard.Ink, "leash-offer-look", new SolidColorBrush(Color.Parse("#33FFFFFF")));
+        // WPF LeashLook.cs:97-98: the gold body is also its hover (FriendsLook.Pill's hoverBg), never the purple wash.
+        var look = F.Pill(Loc.Get("leash_offer_look"), gold, LeashAskCard.Ink, "leash-offer-look", new SolidColorBrush(Color.Parse("#33FFFFFF")), gold);
         look.Padding = new Thickness(8, 7);
         look.CornerRadius = new CornerRadius(11);
         if (look.Content is TextBlock label) label.FontWeight = FontWeight.SemiBold;
