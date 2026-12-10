@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hypnodrome</title>
+    <!-- The FYP dome, a headset page served by the VR kit (C:/wt-vr-kit/dome/serve-dome.mjs). The desktop app never
+         loads it. three.js is the DtRH vendored r169, with the same import map as dtrh/index.html.
+         Wave 12: every title it shows reads "Hypnodrome" (the address /vr/dome and the file names stay). -->
+    <script type="importmap">
+    {
+      "imports": {
+        "three": "/dtrh/vendor/three/three.module.min.js",
+        "three/addons/": "/dtrh/vendor/three/addons/"
+      }
+    }
+    </script>
+    <style>
+      /* --dome-ink and --dome-pale follow the preset's palette (main.js, on every 'preset') */
+      html, body { margin: 0; height: 100%; background: var(--dome-ink, #1c1020); overflow: hidden; transition: background-color 1s; }
+      canvas#dome { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+      /* wave 9: the note is the title, with a fill line under it fed by main.js's fill marks (dome/onboard) */
+      #note {
+        position: fixed; left: 50%; top: 22px; transform: translateX(-50%); z-index: 50; text-align: center;
+        color: var(--dome-pale, rgb(255, 236, 244)); transition: color 1s;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); pointer-events: none; white-space: nowrap;
+      }
+      #note-title { font: 800 30px system-ui, sans-serif; letter-spacing: 0.16em; text-shadow: 0 0 18px rgba(232, 67, 147, 0.7), 0 1px 2px rgba(0, 0, 0, 0.6); }
+      #note-fill { margin-top: 6px; font: 500 14px system-ui, sans-serif; opacity: 0.78; letter-spacing: 0.02em; }
+      /* wave 10: a failed VR start (core/startError.js); selectable, so the text can be copied as well as shot */
+      #start-error {
+        position: fixed; left: 50%; top: 104px; transform: translateX(-50%); z-index: 55; box-sizing: border-box;
+        width: min(720px, calc(100vw - 32px)); padding: 12px 16px; border-radius: 8px; text-align: center;
+        color: var(--dome-pale, rgb(255, 236, 244)); background: rgba(10, 4, 14, 0.92); border: 1px solid rgba(255, 255, 255, 0.22);
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); pointer-events: auto; user-select: text; -webkit-user-select: text; cursor: text;
+      }
+      #start-error[hidden] { display: none; }
+      #start-error [data-part="hint"] { margin-top: 6px; font: 500 14px system-ui, sans-serif; }
+      #start-error [data-part="hint"][hidden] { display: none; }
+      #start-error [data-part="line"] { font: 600 16px system-ui, sans-serif; letter-spacing: 0.02em; }
+      #start-error [data-part="raw"] { margin-top: 8px; font: 13px ui-monospace, Consolas, 'Courier New', monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+      #start-error [data-part="facts"] { margin-top: 8px; font: 12px ui-monospace, Consolas, 'Courier New', monospace; opacity: 0.8; overflow-wrap: anywhere; }
+    </style>
+  </head>
+  <body>
+    <canvas id="dome"></canvas>
+    <div id="note"><div id="note-title">hypnodrome</div><div id="note-fill">waking up</div></div>
+    <div id="start-error" hidden><div data-part="line"></div><div data-part="hint" hidden></div><div data-part="raw"></div><div data-part="facts"></div></div>
+    <!-- session.js reuses this button and shows it once immersive-vr is offered -->
+    <button id="enter-vr" type="button" hidden>Enter VR</button>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

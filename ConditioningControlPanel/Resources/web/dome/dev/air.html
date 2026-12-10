@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dome air bench (lane B)</title>
+  <!-- Lane B's test bench for the FYP dome's air (dome/air/index.js): a renderer, a scene, the DtRH
+       headset session with a stand-in nav, createDome(), a world group and a small media stand-in,
+       and keys that fake focus, depth, dim and stick events. Never loaded by the desktop app. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "/dtrh/vendor/three/three.module.min.js",
+      "three/addons/": "/dtrh/vendor/three/addons/"
+    }
+  }
+  </script>
+  <style>
+    html, body { margin: 0; height: 100%; background: #07040b; overflow: hidden; color: #eee;
+      font: 13px/1.4 system-ui, 'Segoe UI', sans-serif; }
+    canvas { display: block; width: 100%; height: 100%; }
+    #air-keys { position: fixed; left: 10px; top: 8px; opacity: .7; pointer-events: none; white-space: pre; }
+  </style>
+</head>
+<body>
+  <canvas id="air-canvas"></canvas>
+  <div id="air-keys">dome air bench - F focus  D dim  [ ] depth  arrows stick  B beat  P pop  1-8 payload  O floor look  T tilt  S surface</div>
+  <script type="module" src="./air.js"></script>
+</body>
+</html>
