@@ -517,7 +517,7 @@
                     </Panel>
                     <!-- THE SEARCH PILL: the same Toggle Ctrl+K uses; the keycap lives in the tooltip. -->
                     <Button x:Name="BtnNavSearch" Height="26" Margin="6,0,7,4"
-                            Cursor="Hand" Click="BtnNavSearch_Click" ToolTip.Tip="{loc:Str tooltip_nav_search}">
+                            Cursor="Hand" Click="BtnNavSearch_Click" ToolTip.ShowDelay="500" ToolTip.Tip="{loc:Str tooltip_nav_search}">
                         <Button.Styles>
                             <Style Selector="Button:pointerover /template/ Border#SearchPillBg">
                                 <Setter Property="Background" Value="#22FF69B4"/>

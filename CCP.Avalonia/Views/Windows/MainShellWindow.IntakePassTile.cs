@@ -12,7 +12,12 @@
 // turns (105, 115, 130, 150, 560 ms, the last one eased), the face swapping at each thin point.
 // Flip and CTA breath use the existing shared BeatLoop. Leaving Home, minimising, a state
 // change or Motion Off parks them immediately; no dispatcher/animation loop keeps composing.
-// Motion Off (no ambient loops) shows the card still, as WPF's off-screen branch does.
+// WPF turns the tile and breathes the CTA with no motion check at all (UiUpdates.cs:1467-1482,
+// 1604-1639), so Motion Full and Reduced turn it here too, whatever the performance tier. What stills
+// it: Motion Off (an accessibility extra, docs/avalonia-decisions.html "Intake pass tile under Motion
+// Off"), Gentle Visuals and the system's animation-effects switch (holds this head already had), which
+// show the card still as WPF's off-screen branch does, and the panel stand-down while the show runs
+// (engine, session or Lockdown: AGENTS.md PANEL STANDS DOWN WHILE THE SHOW RUNS).
 //
 // The click (SettingsTabView.IntakePassFace_MouseLeftButtonDown) and the (?) popover content
 // (MainShellWindow.HelpButtons.cs) were already live.
@@ -117,9 +122,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 ApplyIntakePassFaceState();
 
                 var onScreen = dash.IsVisible && dash.IsEffectivelyVisible && WindowState != WindowState.Minimized;
-                if (!onScreen || !AmbientFxCanvas.Env.AllowAmbientLoops)
+                if (!onScreen || !IntakePassMayTurn)
                 {
-                    // A hidden page or Motion Off: the card, still. Nothing turns.
+                    // A hidden page, Motion Off or the show on screen: the card, still. Nothing turns.
                     CancelIntakePassSpin();
                     SetIntakePassFace(true);
                     return;
@@ -138,9 +143,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (dash.FindControl<Border>("LogoFaceLogo") is { } logo) logo.IsVisible = !showCard;
             IntakePassShowingCard = showCard;
             if (showCard && dash.IsEffectivelyVisible && WindowState != WindowState.Minimized
-                && AmbientFxCanvas.Env.AllowAmbientLoops) StartIntakePassCtaPulse();
+                && IntakePassMayTurn) StartIntakePassCtaPulse();
             else StopIntakePassCtaPulse();
         }
+
+        /// <summary>The tile's own gate (see the file header): not Motion Off, and not while the show is on
+        /// screen. Unlike <c>AllowAmbientLoops</c> it ignores the player's Reduced choice and the performance
+        /// tier, which WPF's tile never reads. Gentle Visuals and the system's "animation effects" switch,
+        /// which already held it here (both cap the level), keep holding it: a guard and an accessibility
+        /// extra, never loosened to match WPF.</summary>
+        internal static bool IntakePassMayTurn =>
+            CoreSettings.Current.MotionLevel != MotionLevel.Off
+            && !CoreSettings.Current.GentleVisuals
+            && Platform.UiMotionPreference.AnimationsEnabled
+            && !AmbientFxCanvas.Env.PanelQuiet;
 
         /// <summary>WPF ApplyIntakePassFaceState: the niche art and the state's copy.</summary>
         private void ApplyIntakePassFaceState()

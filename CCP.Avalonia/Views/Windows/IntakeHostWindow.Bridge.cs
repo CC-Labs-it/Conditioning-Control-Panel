@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Chaos;
 using ConditioningControlPanel.Services.Content;
@@ -135,10 +136,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try
             {
                 Post(new { type = "kept-escape" });   // WPF CaucusHostService.KeptEscapeType
-                Web.Focus();
+                // WPF ChaosWebViewHost.FocusWeb (cs:881-889): activate the window, then the native page
+                // takes the keyboard (the WebHost UserControl itself is not focusable).
+                Activate();
+                if (FocusPageForTests != null) FocusPageForTests(Web); else Web.FocusPage();
             }
             catch (Exception ex) { Log.Debug("IntakeHost: kept Escape post failed: {E}", ex.Message); }
         }
+
+        /// <summary>Test seam: observes the page-focus hand-back (headless has no native page to focus).</summary>
+        internal static Action<WebHost>? FocusPageForTests;
 
         /// <summary>The panic key's first step, before anything aborts the capture: cancel each say-it loop so
         /// an aborted listen is never read as silence and the mic never reopens. The page is told "stopped",

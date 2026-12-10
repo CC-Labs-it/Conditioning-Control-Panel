@@ -54,14 +54,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private WindowState? _pageWindowedState;
 
-        // WPF ChaosWebViewHost.cs:1661 routes page fullscreen through SetFullscreen: one window mode,
-        // so a page exit always leaves fullscreen, even one the host entered (then to a titled window).
+        // WPF ChaosWebViewHost.SetFullscreen (cs:602-614), reached from the page's fullscreen-set and
+        // from native page fullscreen (cs:1661) alike: one window mode. The same mode is a no-op;
+        // entering remembers whether the frame was maximized (CaptureWindowedFrame), leaving puts a
+        // maximized frame back maximized and anything else Normal (ApplyWindowMode cs:369-378), and a
+        // real change activates the window (InputEnabled) so the page keeps the keyboard.
         private void SetPageFullscreen(bool on)
         {
             if (on == (WindowState == WindowState.FullScreen)) return;
             var next = on ? WindowState.FullScreen : _pageWindowedState ?? WindowState.Normal;
-            _pageWindowedState = on ? WindowState : null;
+            _pageWindowedState = on ? (WindowState == WindowState.Maximized ? WindowState.Maximized : WindowState.Normal) : null;
             WindowState = next;
+            try { Activate(); } catch (Exception ex) { Log.Debug("IntakeHost.SetFullscreen: {E}", ex.Message); }
         }
 
         public IntakeHostWindow()
@@ -70,6 +74,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Width = 1280;
             Height = 800;
             Views.Games.GameWindow.CenterDefaultFrame(this);
+            // WPF ChaosWebViewHost.cs:254-260, 283: window, grid and the web view's default background are
+            // black, so nothing theme-coloured shows before the page paints (WebHost binds its Background
+            // to the native view's).
+            Background = global::Avalonia.Media.Brushes.Black;
+            Web.Background = global::Avalonia.Media.Brushes.Black;
             Web.EnvironmentRequested += Views.Games.GameWindow.ConfigureHostedPageMotion;
             Content = Web;
             Web.WindowsBrowserArguments = "--autoplay-policy=no-user-gesture-required";

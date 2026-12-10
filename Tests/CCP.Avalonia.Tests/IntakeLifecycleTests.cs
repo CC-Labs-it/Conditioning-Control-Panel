@@ -272,6 +272,16 @@ public sealed class IntakeLifecycleTests
         return Task.CompletedTask;
     });
 
+    // WPF ChaosWebViewHost.cs:254-260, 283: black before the page paints.
+    [Fact]
+    public Task IntakeWindowAndPageAreBlackBeforeThePagePaints() => WithCleanState(() =>
+    {
+        var intake = GradedIntakeTabView.OpenIntake(null, duckMain: false);
+        Assert.Equal(global::Avalonia.Media.Colors.Black, Assert.IsAssignableFrom<global::Avalonia.Media.ISolidColorBrush>(intake.Background).Color);
+        Assert.Equal(global::Avalonia.Media.Colors.Black, Assert.IsAssignableFrom<global::Avalonia.Media.ISolidColorBrush>(intake.Web.Background).Color);
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task IntakeEnablesAutoplay() => WithCleanState(() =>
     {
@@ -439,6 +449,58 @@ public sealed class IntakeLifecycleTests
         second.HandleMessage("{\"type\":\"fullscreen-set\",\"on\":false}");
         Assert.NotEqual(WindowState.FullScreen, second.WindowState);
         Assert.False(CoreSettings.Current.IntakeFullscreen);
+        return Task.CompletedTask;
+    });
+
+    // WPF ChaosWebViewHost.SetFullscreen: same mode = nothing; leaving puts a maximized frame back
+    // maximized; a real change activates the window.
+    [Fact]
+    public Task LeavingFullscreenKeepsMaximizedAndTheSameModeIsANoOp() => WithCleanState(() =>
+    {
+        CoreSettings.Current.IntakeFullscreen = false;
+        var intake = GradedIntakeTabView.OpenIntake(null, duckMain: false);
+        intake.WindowState = WindowState.Maximized;
+        int activations = 0;
+        Dispatcher.UIThread.RunJobs();
+        intake.Activated += (_, _) => activations++;
+
+        intake.HandleMessage("{\"type\":\"fullscreen-set\",\"on\":false}");   // already windowed: untouched
+        Assert.Equal(WindowState.Maximized, intake.WindowState);
+        Assert.Equal(0, activations);
+
+        intake.HandleMessage("{\"type\":\"fullscreen-set\",\"on\":true}");
+        Assert.Equal(WindowState.FullScreen, intake.WindowState);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(activations >= 1);
+
+        intake.HandleMessage("{\"type\":\"fullscreen-set\",\"on\":false}");
+        Assert.Equal(WindowState.Maximized, intake.WindowState);             // a maximized frame comes back maximized
+
+        intake.WindowState = WindowState.Normal;
+        intake.HandleMessage("{\"type\":\"fullscreen-set\",\"on\":true}");
+        intake.HandleMessage("{\"type\":\"fullscreen-set\",\"on\":false}");
+        Assert.Equal(WindowState.Normal, intake.WindowState);
+        return Task.CompletedTask;
+    });
+
+    // WPF IntakeHostService.PostKeptEscape: post kept-escape, then FocusWeb hands the native page the
+    // keyboard (here WebHost.FocusPage, the call the game windows use).
+    [Fact]
+    public Task AKeptEscapeHandsTheKeyboardBackToThePage() => WithCleanState(() =>
+    {
+        var previous = IntakeHostWindow.FocusPageForTests;
+        var order = new List<string>();
+        WebHost? focused = null;
+        IntakeHostWindow.FocusPageForTests = w => { focused = w; order.Add("focus"); };
+        try
+        {
+            var intake = GradedIntakeTabView.OpenIntake(null, duckMain: false);
+            intake.Posted += json => order.Add((string)JObject.Parse(json)["type"]!);
+            intake.PostKeptEscape();
+            Assert.Same(intake.Web, focused);
+            Assert.Equal(new[] { "kept-escape", "focus" }, order);
+        }
+        finally { IntakeHostWindow.FocusPageForTests = previous; }
         return Task.CompletedTask;
     });
 

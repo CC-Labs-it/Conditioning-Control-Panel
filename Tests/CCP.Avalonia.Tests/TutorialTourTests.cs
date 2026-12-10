@@ -213,6 +213,113 @@ public sealed class TutorialTourTests : IDisposable
         Assert.Equal(FluentIcons.Common.Symbol.Sparkle, TutorialOverlay.IconFor(">").Kind);       // ASCII marks are not drawn as text
     }
 
+    /// <summary>The tour's Escape (WPF TutorialOverlay.OnKeyDown) takes the window's key event, from a text box too, but
+    /// the panic key never travels that route: the global hook's press reaches MainShellWindow.HandlePanicKeyPress
+    /// with a tour on screen and ends it, Escape bound as the panic key or not.</summary>
+    [Fact]
+    public Task TheToursEscapeNeverSwallowsAPanicPress() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        var s = CoreSettings.Current;
+        bool perfBefore = s.PerformanceMode;
+        var keyBefore = (s.PanicKey, s.PanicKeyEnabled, s.PanicOverridesAll);
+        s.PerformanceMode = true;
+        (s.PanicKey, s.PanicKeyEnabled, s.PanicOverridesAll) = ("Escape", true, false);
+        var panicBefore = PanicSurfaces.All;
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+            TutorialHead.Seed();
+            TutorialHead.ResetForTests();
+            TutorialHeadHooks.ShellProvider = () => shell;
+
+            // The window route: an Escape typed into a text box ends the tour and is marked handled.
+            CoreTutorial.Start("ShortWalk");
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(CoreTutorial.IsActive);
+            var box = new TextBox();
+            var key = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, Source = box };
+            shell.RaiseEvent(key);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(key.Handled);
+            Assert.False(CoreTutorial.IsActive);
+
+            // The hook route: the same physical press reaches the panic handler, which ends a running tour itself.
+            CoreTutorial.Start("ShortWalk");
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(CoreTutorial.IsActive);
+            shell.HandlePanicKeyPress(DateTime.Now);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(CoreTutorial.IsActive);
+            Assert.Null(ShellOverlay());
+        }
+        finally
+        {
+            TutorialHead.ResetForTests();
+            PanicSurfaces.All = panicBefore;
+            shell.Close();
+            Dispatcher.UIThread.RunJobs();
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            (s.PanicKey, s.PanicKeyEnabled, s.PanicOverridesAll) = keyBefore;
+            s.PerformanceMode = perfBefore;
+            CoreSettings.ServiceProvider = null;
+        }
+        return Task.CompletedTask;
+    });
+
+    /// <summary>WPF MainWindow.Settings.cs:549: the tour's "presets" step shows the page AND rebuilds its list, so a
+    /// preset saved since the page last drew is on screen when the step points at it.</summary>
+    [Fact]
+    public Task ThePresetsStepShowsAFreshList() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        var s = CoreSettings.Current;
+        bool perfBefore = s.PerformanceMode;
+        s.PerformanceMode = true;
+        var shell = new MainShellWindow();
+        var fresh = new ConditioningControlPanel.Models.Preset { Name = "y47 fresh preset" };
+        try
+        {
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+            TutorialHead.Seed();
+            TutorialHead.ResetForTests();
+            TutorialHeadHooks.ShellProvider = () => shell;
+            CoreTutorial.Start("ShortWalk");
+            Dispatcher.UIThread.RunJobs();
+            var panel = shell.Named<PresetsTabView>("PresetsTab")!.FindControl<WrapPanel>("PresetCardsPanel")!;
+            shell.ShowTab("presets");    // the page has drawn its list once (and spent any queued arrival refresh)
+            Dispatcher.UIThread.RunJobs();
+            shell.ShowTab("settings");
+            Dispatcher.UIThread.RunJobs();
+            s.UserPresets.Add(fresh);
+            Assert.DoesNotContain(panel.Children, c => c is Border { Tag: string id } && id == fresh.Id);
+            var go = (Action?)typeof(TutorialService).GetMethod("ResolveTabAction",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .Invoke(TutorialHead.Service, new object[] { "presets" });
+            Assert.NotNull(go);
+            go!();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains(panel.Children, c => c is Border { Tag: string id } && id == fresh.Id);
+        }
+        finally
+        {
+            s.UserPresets.Remove(fresh);
+            TutorialHead.ResetForTests();
+            shell.Close();
+            Dispatcher.UIThread.RunJobs();
+            s.PerformanceMode = perfBefore;
+            CoreSettings.ServiceProvider = null;
+        }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task ATourStartsStepsClosesAndPanicEndsIt() => AvaloniaTestDispatcher.RunAsync(() =>
     {

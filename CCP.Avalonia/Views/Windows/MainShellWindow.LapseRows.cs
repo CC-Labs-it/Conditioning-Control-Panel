@@ -26,11 +26,11 @@ public partial class MainShellWindow
     {
         void Reading()
         {
-            if (Dispatcher.UIThread.CheckAccess()) MaybePostLapseRow();
-            else Dispatcher.UIThread.Post(MaybePostLapseRow);
+            if (Dispatcher.UIThread.CheckAccess()) MaybePostConversionRows();
+            else Dispatcher.UIThread.Post(MaybePostConversionRows);
         }
-        void Extras() { if (IsVisible) MaybePostLapseRow(); }
-        void Focused(object? sender, EventArgs e) => MaybePostLapseRow();
+        void Extras() { if (IsVisible) MaybePostConversionRows(); }
+        void Focused(object? sender, EventArgs e) => MaybePostConversionRows();
         AccountSeed.TierReadingApplied += Reading;
         AccountSeed.ProfileExtrasApplied += Extras;
         Activated += Focused;

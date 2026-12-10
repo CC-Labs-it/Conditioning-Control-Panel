@@ -169,6 +169,22 @@ public sealed class LapseInboxTests
         return Task.CompletedTask;
     });
 
+    /// <summary>WPF MainWindow.Inbox.cs:170-176: one pass files gift use, lapse, relock, pass ends, member hello in
+    /// that order, so a reading that owes both files the lapse row before the member hello (newest first in the Inbox).</summary>
+    [Fact]
+    public Task OneReadingFilesTheLapseRowBeforeTheMemberHello() => Run((shell, clock, opened) =>
+    {
+        CoreSettings.Current.PatreonMember = true;   // a Patreon free member with no paid access
+        AccountSeed.ApplyTierReading(1, "test");
+        Dispatcher.UIThread.RunJobs();
+        var keys = StartupLadder.Inbox.Items.Select(i => i.Key).ToList();
+        var lapse = keys.IndexOf("conv:lapse_warn_3");
+        var hello = keys.IndexOf("conv:" + ConditioningControlPanel.Services.Startup.Conversion.ConversionRules.KeyFreeMemberHello);
+        Assert.True(lapse >= 0 && hello >= 0, string.Join(",", keys));
+        Assert.True(hello < lapse, string.Join(",", keys));   // filed after the lapse row
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task LiveCoverageSuppresses_ThenAnEndedWindowPostsTheClosedRow() => Run((shell, clock, opened) =>
     {
