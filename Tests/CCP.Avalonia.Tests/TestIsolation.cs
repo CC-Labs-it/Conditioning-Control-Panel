@@ -281,7 +281,17 @@ internal sealed class ProcessStateSnapshot
         };
     }
 
+    // A test body that takes or restores its own snapshot may run on the xUnit worker. The app resources and
+    // the settings change handlers belong to the Avalonia UI thread ("a different thread owns it"), so both
+    // halves run there; on that thread already (the assembly hook) they run inline.
     internal static ProcessStateSnapshot Take(bool repairLateWrites = true)
+    {
+        ProcessStateSnapshot? taken = null;
+        CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() => taken = TakeOnUiThread(repairLateWrites));
+        return taken!;
+    }
+
+    private static ProcessStateSnapshot TakeOnUiThread(bool repairLateWrites)
     {
         var s = new ProcessStateSnapshot();
         s._restoreSuperTierEvents = AccountSeed.CaptureSuperTierEvents();
@@ -298,7 +308,9 @@ internal sealed class ProcessStateSnapshot
         return s;
     }
 
-    internal void Restore()
+    internal void Restore() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(RestoreOnUiThread);
+
+    private void RestoreOnUiThread()
     {
         _restoreSuperTierEvents?.Invoke();
         if (_appResources is { } kept && global::Avalonia.Application.Current?.Resources is { } appRes)
