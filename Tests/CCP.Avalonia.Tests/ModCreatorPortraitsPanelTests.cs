@@ -41,7 +41,9 @@ public sealed class ModCreatorPortraitsPanelTests
 
     private static object? Call(ModCreatorWindow w, string name, params object[] args) => typeof(ModCreatorWindow).GetMethod(name, Flags)!.Invoke(w, args);
     private static T Get<T>(ModCreatorWindow w, string name) => (T)typeof(ModCreatorWindow).GetField(name, Flags)!.GetValue(w)!;
-    private static string Texts(Control root) => string.Join("\n", root.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text));
+    // A validation line is icon + Run inlines (lane z24); read its runs when it has no plain Text.
+    private static string Texts(Control root) => string.Join("\n", root.GetLogicalDescendants().OfType<TextBlock>()
+        .Select(t => t.Inlines is { Count: > 0 } inlines ? string.Concat(inlines.OfType<global::Avalonia.Controls.Documents.Run>().Select(r => r.Text)) : t.Text));
     private static void Click(ModCreatorWindow w, string key) => w.GetLogicalDescendants().OfType<Button>()
         .First(b => Equals(b.Content, Loc.Get(key))).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     private static string Skin(string root, string name, params string[] pngs)
@@ -57,17 +59,16 @@ public sealed class ModCreatorPortraitsPanelTests
     {
         var empty = Path.Combine(root, "empty.json");
         File.WriteAllText(empty, "{\"skins\":[],\"emotions\":{}}");
-        Assert.False((bool)Call(w, "ImportPortraitManifest", empty)!);
+        // WPF Portraits.cs:218-232: the refusal is a box (its text returned here), never a status bar line.
+        Assert.Equal(Loc.Get("mod_portraits_import_empty"), Call(w, "ImportPortraitManifest", empty));
         Assert.Null(Get<object?>(w, "_portraitManifestJson"));
-        Assert.Equal(Loc.Get("mod_portraits_import_empty"), Get<TextBlock>(w, "_txtStatus").Text);
         File.WriteAllText(empty, "{");
-        Assert.False((bool)Call(w, "ImportPortraitManifest", empty)!);
-        Assert.StartsWith(Loc.GetF("mod_portraits_import_bad", "").TrimEnd(), Get<TextBlock>(w, "_txtStatus").Text);
+        Assert.StartsWith(Loc.GetF("mod_portraits_import_bad", "").TrimEnd(), (string)Call(w, "ImportPortraitManifest", empty)!);
 
         Skin(root, "base", "happy.png");
         var file = Path.Combine(root, "avatar_manifest.json");
         File.WriteAllText(file, "{\"character\":\"Rin\",\"skins\":[{\"id\":\"base\",\"dir\":\"base\"},{\"id\":\"gone\",\"dir\":\"gone\"}],\"emotions\":{\"happy\":{\"portraits\":[{\"file\":\"happy.png\"},{\"file\":\"lost.png\"}]}},\"lines\":{\"a\":{\"emotion\":\"happy\"}},\"extra\":1}");
-        Assert.True((bool)Call(w, "ImportPortraitManifest", file)!);
+        Assert.Null(Call(w, "ImportPortraitManifest", file));
         var summary = Get<TextBlock>(w, "_portraitImportSummary");
         Assert.True(summary.IsVisible);
         Assert.Equal(Loc.GetF("mod_portraits_summary", "Rin", 2, 1, 1, root), summary.Text);
@@ -75,8 +76,8 @@ public sealed class ModCreatorPortraitsPanelTests
         Assert.Contains(Loc.GetF("mod_portraits_found", 1), validation);
         Assert.Contains(Loc.GetF("mod_portraits_file_missing", "base", "happy", "lost.png"), validation);
         Assert.Contains(Loc.GetF("mod_portraits_skin_missing", "gone", "gone"), validation);
-        Assert.False(Get<Border>(w, "_portraitAuthorGroup").IsEnabled);
-        Assert.True(Get<Border>(w, "_portraitImportGroup").IsEnabled);
+        Assert.False(Get<Control>(w, "_portraitAuthorGroup").IsEnabled);
+        Assert.True(Get<Control>(w, "_portraitImportGroup").IsEnabled);
         // Import mode exports the source JSON unchanged, so fields the editor cannot show survive.
         var output = Path.Combine(root, "out");
         Call(w, "WritePortraitsTo", output);
@@ -86,29 +87,25 @@ public sealed class ModCreatorPortraitsPanelTests
         Click(w, "mod_portraits_clear");
         Assert.False(summary.IsVisible);
         Assert.Empty(Get<StackPanel>(w, "_portraitValidationPanel").Children);
-        Assert.True(Get<Border>(w, "_portraitAuthorGroup").IsEnabled);
+        Assert.True(Get<Control>(w, "_portraitAuthorGroup").IsEnabled);
     });
 
     [Fact]
     public void SimpleAuthorChecksFoldersShowsThumbnailsAndExportsGeneratedManifest() => Run((w, root) =>
     {
-        var status = Get<TextBlock>(w, "_txtStatus");
-        Assert.False((bool)Call(w, "AddPortraitSkin", Path.GetPathRoot(root)!)!);
-        Assert.Equal(Loc.Get("mod_portraits_drive_root"), status.Text);
-        Assert.False((bool)Call(w, "AddPortraitSkin", Skin(root, "nopng"))!);
-        Assert.Equal(Loc.Get("mod_portraits_no_png"), status.Text);
+        Assert.Equal(Loc.Get("mod_portraits_drive_root"), Call(w, "AddPortraitSkin", Path.GetPathRoot(root)!));
+        Assert.Equal(Loc.Get("mod_portraits_no_png"), Call(w, "AddPortraitSkin", Skin(root, "nopng")));
         var a = Skin(root, "outfit", "neutral.png", "Happy.png");
-        Assert.True((bool)Call(w, "AddPortraitSkin", a)!);
-        Assert.False((bool)Call(w, "AddPortraitSkin", Skin(Path.Combine(root, "x"), "OUTFIT", "neutral.png"))!);
-        Assert.Equal(Loc.GetF("mod_portraits_duplicate", "OUTFIT"), status.Text);
-        Assert.True((bool)Call(w, "AddPortraitSkin", Skin(root, "beach", "sad.png"))!);
+        Assert.Null(Call(w, "AddPortraitSkin", a));
+        Assert.Equal(Loc.GetF("mod_portraits_duplicate", "OUTFIT"), Call(w, "AddPortraitSkin", Skin(Path.Combine(root, "x"), "OUTFIT", "neutral.png")));
+        Assert.Null(Call(w, "AddPortraitSkin", Skin(root, "beach", "sad.png")));
 
         var skins = Get<StackPanel>(w, "_portraitSkinsPanel");
         Assert.Equal(2, skins.Children.Count);
         var first = (Control)skins.Children[0];
         Assert.All(first.GetLogicalDescendants().OfType<Image>(), i => { Assert.Equal(64, i.Height); Assert.NotNull(i.Source); });
         Assert.Contains("happy", Texts(first));
-        Assert.False(Get<Border>(w, "_portraitImportGroup").IsEnabled);
+        Assert.False(Get<Control>(w, "_portraitImportGroup").IsEnabled);
         var idle = Get<ComboBox>(w, "_portraitIdleCombo");
         Assert.Equal(new[] { "happy", "neutral", "sad" }, idle.ItemsSource!.Cast<string>());
         Assert.Equal("neutral", idle.SelectedItem);
@@ -117,7 +114,7 @@ public sealed class ModCreatorPortraitsPanelTests
         first.GetLogicalDescendants().OfType<TextBox>().First().Text = "Main look";
 
         var second = (Control)skins.Children[1];
-        second.GetLogicalDescendants().OfType<Button>().First(b => Equals(b.Content, Loc.Get("mod_barks_remove"))).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        second.GetLogicalDescendants().OfType<Button>().First(b => Equals(global::Avalonia.Automation.AutomationProperties.GetName(b), Loc.Get("mod_barks_remove"))).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Single(skins.Children);
         Assert.Equal(new[] { "happy", "neutral" }, idle.ItemsSource!.Cast<string>());
 
@@ -133,11 +130,11 @@ public sealed class ModCreatorPortraitsPanelTests
 
         Call(w, "ClearSideFileState");
         Assert.Empty(skins.Children);
-        Assert.True(Get<Border>(w, "_portraitImportGroup").IsEnabled);
+        Assert.True(Get<Control>(w, "_portraitImportGroup").IsEnabled);
         Call(w, "LoadSideFilesFrom", output);
         Assert.True(Get<TextBlock>(w, "_portraitImportSummary").IsVisible);
         Assert.Contains(Loc.GetF("mod_portraits_found", 2), Texts(Get<StackPanel>(w, "_portraitValidationPanel")));
-        Assert.False(Get<Border>(w, "_portraitAuthorGroup").IsEnabled);
+        Assert.False(Get<Control>(w, "_portraitAuthorGroup").IsEnabled);
     });
 
     [Fact]
