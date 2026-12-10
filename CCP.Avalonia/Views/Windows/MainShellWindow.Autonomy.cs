@@ -209,9 +209,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 {
                     case AutonomyActionType.WallpaperShuffle: _ = TriggerWallpaperChangeAsync(); break;
                     case AutonomyActionType.Flash: CoreFlash.ShowProvider?.Invoke(); break;
-                    case AutonomyActionType.Subliminal:
-                        if (CoreSubliminal.PickPhrase() is { } phrase) CoreSubliminal.ShowProvider?.Invoke(phrase);
-                        break;
+                    // WPF AutonomyService.cs:1040 FlashSubliminal(): the card always shows, even under Afterglow alone.
+                    case AutonomyActionType.Subliminal: SubliminalWhisperShow.FlashOneShot(); break;
                     case AutonomyActionType.LockCard: CoreLockCard.Show(); break;
                     // No strict override: a Takeover video follows the global StrictLockEnabled (WPF TriggerVideoSafely).
                     // WPF :1216: skipped while browser media plays, checked again when it runs (after the 2 s announce).

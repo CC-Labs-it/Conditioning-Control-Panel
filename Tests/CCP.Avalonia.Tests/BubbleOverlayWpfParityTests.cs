@@ -62,7 +62,7 @@ public sealed class BubbleOverlayWpfParityTests
         var host = new Window();
         var shown = new List<(string Text, Color Color)>();
         var old = (ChaosRunHost.PopText, BubbleOverlay.SkipPlatformChecksForTests, CoreAudio.PlayOneShotProvider);
-        var oldShow = CoreSubliminal.ShowProvider;
+        var (oldShow, oldOneShot) = (CoreSubliminal.ShowProvider, SubliminalWhisperShow.OneShot);
         try
         {
             ChaosRunHost.PopText = (_, _, text, color) => shown.Add((text, color));
@@ -82,6 +82,7 @@ public sealed class BubbleOverlayWpfParityTests
             // WPF Bubble.Pop :4890: a trigger bubble's pop flashes ChaosBubbleVariants.PopWordFor in its tint.
             shown.Clear();
             CoreSubliminal.ShowProvider = _ => { };
+            SubliminalWhisperShow.OneShot = _ => { };
             var popped = new AmbientBubble
             {
                 Size = 120, X = 300, Y = 300, AmbientTrigger = true,
@@ -95,7 +96,7 @@ public sealed class BubbleOverlayWpfParityTests
         {
             BubbleOverlay.Stop();
             (ChaosRunHost.PopText, BubbleOverlay.SkipPlatformChecksForTests, CoreAudio.PlayOneShotProvider) = old;
-            CoreSubliminal.ShowProvider = oldShow;
+            (CoreSubliminal.ShowProvider, SubliminalWhisperShow.OneShot) = (oldShow, oldOneShot);
             host.Close();
         }
     });

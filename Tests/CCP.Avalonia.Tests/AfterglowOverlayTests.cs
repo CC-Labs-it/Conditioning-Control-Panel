@@ -193,6 +193,43 @@ public partial class AfterglowOverlayTests
         }
     });
 
+    // GAPS Z5-R. WPF EffectPayloadFiring.cs:46 Subliminal() and :166 Audio() call FlashSubliminal() (restCard
+    // false), for a chaos run's pops and a bubble's pop alike: the card shows even while Afterglow runs alone.
+    [Theory]
+    [InlineData("chaos", "subliminal"), InlineData("chaos", "audio"), InlineData("bubble", "subliminal"), InlineData("bubble", "audio")]
+    public Task AOneShotSubliminalPayloadNeverRestsItsCard(string route, string kind) => With(premium: true, s =>
+    {
+        var (draw, rested, show, pool) = (SubliminalWhisperShow.Draw, SubliminalWhisperShow.DrawRested, CoreSubliminal.ShowProvider, s.SubliminalPool);
+        var bubbleHost = BubblePayloadHost.HostProvider;
+        var log = new List<string>();
+        try
+        {
+            Assert.True(AfterglowLineOverlay.RestsCard());
+            SubliminalWhisperShow.Draw = t => log.Add("card " + t);
+            SubliminalWhisperShow.DrawRested = t => log.Add("rested " + t);
+            CoreSubliminal.ShowProvider = SubliminalWhisperShow.Phrase;
+            BubblePayloadHost.HostProvider = () => null;
+            s.SubliminalPool = new Dictionary<string, bool> { ["no clip for this one"] = true };
+            ConditioningControlPanel.Services.Chaos.EffectPayload payload = kind == "audio"
+                ? new ConditioningControlPanel.Services.Chaos.AudioPayload()
+                : new ConditioningControlPanel.Services.Chaos.SubliminalPayload();
+            if (route == "chaos") ConditioningControlPanel.Avalonia.App.FireChaosPayload(payload);
+            else BubblePayloadHost.Fire(payload);
+            Assert.Equal(new[] { "card no clip for this one" }, log);
+            Assert.Equal(1, AfterglowLineOverlay.Count);   // the word still leaves its ghost
+
+            log.Clear();
+            SubliminalWhisperShow.Phrase("no clip for this one");   // the ambient tick still rests it
+            Assert.Equal(new[] { "rested no clip for this one" }, log);
+        }
+        finally
+        {
+            SubliminalWhisperShow.StopBubbleWhisper();
+            BubblePayloadHost.HostProvider = bubbleHost;
+            (SubliminalWhisperShow.Draw, SubliminalWhisperShow.DrawRested, CoreSubliminal.ShowProvider, s.SubliminalPool) = (draw, rested, show, pool);
+        }
+    });
+
     [Fact]
     public Task AFinishedLineReachesTheFogAndClearsWithIt() => With(premium: true, s =>
     {
