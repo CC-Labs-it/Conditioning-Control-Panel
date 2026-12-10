@@ -102,6 +102,7 @@ Views/Windows/PromoCardWindow.Art.cs :: var star = new Path :: path: D6 art - fo
 Views/Windows/PromoCardWindow.Art.cs :: Data = Geometry.Parse("M 50,0 L 63,37 :: path: D6 art - the same promo card sparkle shape, not an icon slot (WPF PromoCardWindow.Art.cs:184)
 Views/Windows/PromoCardWindow.axaml.cs :: g.Children.Add(new Path { Data = Geometry.Parse(corner) :: path: D6 art - peeled sticker corner of the promo code pill (shadow and paper), not an icon slot (WPF PromoCardWindow.Parts.cs:117)
 Views/Windows/PromoCardWindow.axaml.cs :: g.Children.Add(new Path { Data = Geometry.Parse(corner) :: path: D6 art - peeled sticker corner of the promo code pill (shadow and paper), not an icon slot (WPF PromoCardWindow.Parts.cs:117)
+Views/Windows/PromoCardWindow.axaml :: <Path x:Name="CloseCross" :: path: D6 art - the hand-inked round-cap cross on the promo card's paper close coin, drawn as WPF draws it (WPF PromoCardWindow.xaml:148), lane y28
 Views/Deeper/DeeperEditorWindow.RuleEditor.cs :: _curvePath = new Path :: path: D6 art - rule-editor curve
 Views/Deeper/DeeperEditorWindow.RuleEditor.cs :: canvas.Children.Add(new Path :: path: D6 art - rule-editor keyframe curve (one site)
 Views/Deeper/DeeperEditorWindow.axaml :: <Path x:Name="WaveformPath" :: path: D6 art - waveform

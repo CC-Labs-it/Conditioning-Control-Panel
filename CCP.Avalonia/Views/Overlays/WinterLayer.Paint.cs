@@ -57,6 +57,7 @@ public sealed partial class WinterLayer
 
     internal float LightsAlpha => _aLights;
     internal float FrostAlpha => _aFrost;
+    internal float TwinkleAlpha => _aTwinkle;
     internal IReadOnlyList<LightString> Strings { get { lock (_gate) { if (_stringsDirty) RebuildStrings(); return _strings.ToArray(); } } }
 
     internal int FrostHoleSum(int k) { lock (_gate) return _wipe[k]?.Sum(b => (int)b) ?? 0; }
@@ -285,7 +286,8 @@ public sealed partial class WinterLayer
         cv.Flush();
     }
 
-    /// <summary>Panic (WPF WinterLayer.cs:133) and detach: the dressing is gone at once. Detach also frees the art.</summary>
+    /// <summary>Parking and detach: the dressing is gone at once. Detach also frees the art. (Panic zeroes the lights and
+    /// the frost itself and leaves the twinkle, WPF WinterLayer.cs:133.)</summary>
     private void ClearDress(bool dispose)
     {
         lock (_gate)

@@ -720,7 +720,9 @@ public sealed class BrowserInitialHomeTests
         Assert.True(prompt.IsVisible);
         Assert.Equal(IconText.BareLoc("label_browser_crashed_restart"), prompt.Text);
         Assert.Equal(IconText.BareLoc("label_disconnected"), IconText.Bare(status.Text));
-        Assert.Equal(global::Avalonia.Media.Color.FromRgb(255, 107, 107), ((global::Avalonia.Media.SolidColorBrush)status.Foreground!).Color);
+        // WPF MainWindow.Browser.cs:193-194: the crash line reads "Disconnected" in (230,80,80), not the failure red
+        Assert.Contains("SettingsTab.TxtBrowserStatus.Foreground = new SolidColorBrush(Color.FromRgb(230, 80, 80));", WpfMotionParityTests.Wpf("MainWindow/MainWindow.Browser.cs"));
+        Assert.Equal(global::Avalonia.Media.Color.FromRgb(230, 80, 80), ((global::Avalonia.Media.ISolidColorBrush)status.Foreground!).Color);
         Assert.False(host.IsVisible);
         Dispatcher.UIThread.RunJobs();
         using var frame = shell.CaptureRenderedFrame();

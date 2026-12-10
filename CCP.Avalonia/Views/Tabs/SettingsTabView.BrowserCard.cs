@@ -407,10 +407,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private bool BrowserStatusLoading() => string.Equals(IconText.Bare(TxtBrowserStatus.Text).Trim(),
             IconText.BareLoc("label_loading").Trim(), StringComparison.OrdinalIgnoreCase);
 
-        private void SetBrowserFailure(string key)
+        internal static readonly global::Avalonia.Media.Color FailureRed = global::Avalonia.Media.Color.FromRgb(255, 107, 107), CrashRed = global::Avalonia.Media.Color.FromRgb(230, 80, 80);
+
+        private void SetBrowserFailure(string key, global::Avalonia.Media.Color? color = null)
         {
             TxtBrowserStatus.Bind(TextBlock.TextProperty, LocBinding(key));
-            TxtBrowserStatus.Foreground = new global::Avalonia.Media.SolidColorBrush(global::Avalonia.Media.Color.FromRgb(255, 107, 107));
+            TxtBrowserStatus.Foreground = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(color ?? FailureRed);
         }
 
         /// <summary>WPF BrowserLoadingText_Click: initially load the mod's default. Subsequent Reload uses the selected

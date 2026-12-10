@@ -39,7 +39,7 @@ internal static class SnowSilhouette
         {
             double w = c.Bounds.Width, h = Math.Min(c.Bounds.Height, MaxDrop + 120); if (w < 1 || h < 1 || w > 4000) return null;
             int pw = (int)Math.Ceiling(w), ph = (int)Math.Ceiling(h), stride = pw * 4, maxA = 0;
-            using var rtb = new RenderTargetBitmap(new PixelSize(pw, ph), new Vector(96, 96)); rtb.Render(c);
+            using var rtb = new RenderTargetBitmap(new PixelSize(pw, ph), new Vector(96, 96)); RenderUntransformed(rtb, c);
             var px = new byte[stride * ph]; var pin = GCHandle.Alloc(px, GCHandleType.Pinned);
             try { rtb.CopyPixels(new PixelRect(0, 0, pw, ph), pin.AddrOfPinnedObject(), px.Length, stride); } finally { pin.Free(); }
             for (int i = 3; i < px.Length; i += 4) if (px[i] > maxA) maxA = px[i];
@@ -50,6 +50,32 @@ internal static class SnowSilhouette
         }
         catch { return null; }
     }
+    // Avalonia's RenderTargetBitmap.Render(visual) = ImmediateRenderer.Render(context, visual) (internal), which draws the visual
+    // through its own RenderTransform; reached by reflection so the transform can be undone first. Missing: plain Render.
+    private static readonly System.Reflection.MethodInfo? ImmediateRender = typeof(Visual).Assembly
+        .GetType("Avalonia.Rendering.ImmediateRenderer")?
+        .GetMethod("Render", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static, null,
+            new[] { typeof(global::Avalonia.Media.DrawingContext), typeof(Visual) }, null);
+
+    /// <summary>WPF SnowSilhouette.Measure (VisualBrush over the element's own box) reads the UNtransformed picture: a card
+    /// lifted, pressed or popped by its RenderTransform keeps its contour, and the edge's bounds (SnowEdges.BoundsIn) carry
+    /// the transform. Here the render goes through the transform, so a 20 px press read as a 20 px lower contour and the
+    /// snow sank into the card; the inverse is pushed first so the picture is the untransformed one.</summary>
+    internal static void RenderUntransformed(RenderTargetBitmap rtb, Visual c)
+    {
+        var t = c.RenderTransform?.Value;
+        if (t is not { } v || v.IsIdentity || ImmediateRender == null) { rtb.Render(c); return; }
+        var o = c.RenderTransformOrigin.ToPixels(c.Bounds.Size);
+        var m = Matrix.CreateTranslation(-o.X, -o.Y) * v * Matrix.CreateTranslation(o.X, o.Y);
+        if (!m.TryInvert(out var inverse)) { rtb.Render(c); return; }
+        try
+        {
+            using var ctx = rtb.CreateDrawingContext();
+            using (ctx.PushTransform(inverse)) ImmediateRender.Invoke(null, new object[] { ctx, c });
+        }
+        catch { rtb.Render(c); }
+    }
+
     private static void MarkWords(Control c, float[] g)
     {
         float[]? scale = null; var stack = new Stack<(Visual Node, int Depth)>(); stack.Push((c, 0)); int seen = 0;

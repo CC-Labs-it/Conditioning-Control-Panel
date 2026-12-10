@@ -63,6 +63,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Func<DateTimeOffset>? now, IReadOnlyList<IImage?>? stickers, Platform.HolidayCardModel? holiday)
         {
             InitializeComponent();
+            // WPF PromoCardWindow.xaml.cs constructor: Opacity = 0 before the first frame, so the card never flashes in
+            // opaque for a frame before PlayIn's fade starts
+            Opacity = 0;
             _id = id;
             _promo = promo;
             _holiday = holiday;
@@ -116,13 +119,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 {
                     var k = Math.Max(0.6, (wa.Height - 16) / Bounds.Height);
                     Fit.LayoutTransform = new ScaleTransform(k, k);
+                    UpdateLayout();
                 }
+                // WPF PromoCardWindow.xaml.cs:118-133 FitAndCentre: always centred on the working area after the shrink
+                // (a shrunk card sized itself after CenterScreen placed it, so it sat high and to the left)
+                Position = CentreIn(screen.WorkingArea, Bounds.Size, screen.Scaling);
             }
             if (_promo.EndsAt != null) { TickCountdown(); _countdownTimer.Start(); }
             StartArt();
             if (_holiday != null) StartHoliday();
             PlayIn();
         }
+
+        /// <summary>WPF FitAndCentre (PromoCardWindow.xaml.cs:129-132): the card's top-left in device pixels, centred on the
+        /// working area and never above or left of it.</summary>
+        internal static PixelPoint CentreIn(PixelRect wa, Size dip, double scaling) => new(
+            wa.X + (int)Math.Max(0, (wa.Width - dip.Width * scaling) / 2),
+            wa.Y + (int)Math.Max(0, (wa.Height - dip.Height * scaling) / 2));
 
         // WPF 7.4.5 numbers (PromoCardWindow.xaml.cs:141-148, PromoCardWindow.Parts.cs:178-202, PromoCardWindow.Holiday.cs:327-333).
         internal const int EntranceFadeMs = 300, SettleMs = 460, RowPopMs = 360, RowFadeMs = 200, HoverMs = 200;
@@ -197,9 +210,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void DrawCountdown(TimeSpan left)
         {
             CountdownPanel.Children.Clear();
-            var stamp = new Grid { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 12), RenderTransform = TransformOperations.Parse("rotate(-2deg)") };
-            stamp.Children.Add(new Border { Background = new SolidColorBrush(Color.FromArgb(0x33, 0, 0, 0)), CornerRadius = new CornerRadius(4), RenderTransform = TransformOperations.Parse("translate(1px, 2px)") });
+            // WPF PromoCardWindow.Parts.cs:212-221: the tag and its shadow each turn -2 degrees about their own top-left corner
+            // (WPF's default origin; Avalonia's is the centre), the shadow then moves 1,2; the stamp itself does not turn.
+            var stamp = new Grid { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 12) };
+            stamp.Children.Add(new Border { Background = new SolidColorBrush(Color.FromArgb(0x33, 0, 0, 0)), CornerRadius = new CornerRadius(4),
+                RenderTransformOrigin = RelativePoint.TopLeft, RenderTransform = new TransformGroup { Children = { new RotateTransform(-2), new TranslateTransform(1, 2) } } });
             stamp.Children.Add(new Border { Background = Brushes.White, CornerRadius = new CornerRadius(4), Padding = new Thickness(8, 3, 8, 2),
+                HorizontalAlignment = HorizontalAlignment.Center, RenderTransformOrigin = RelativePoint.TopLeft, RenderTransform = new RotateTransform(-2),
                 Child = Text(Loc.Get("promo_ends_in").ToUpperInvariant(), Mono, 12, FontWeight.Bold, Stamp, default) });
             CountdownPanel.Children.Add(stamp);
 

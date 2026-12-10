@@ -25,7 +25,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             }
             _browserCrashed = true;
             _browserStartupFailed = false;
-            SetBrowserFailure("label_disconnected");
+            SetBrowserFailure("label_disconnected", CrashRed); // WPF :194 paints the crash line (230,80,80), the failures (255,107,107)
             SyncBrowserPrompt();
         }
 
