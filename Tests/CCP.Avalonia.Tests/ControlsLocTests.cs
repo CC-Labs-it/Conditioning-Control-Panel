@@ -292,9 +292,9 @@ public sealed class ControlsLocTests
                 Press(dev, "BtnWebcamRevokeConsent"); AssertMsg(host, "blink_trainer_consent_revoke_confirm_title", "BtnCancel");
                 Press(upd, "BtnViewPatchNotes"); var wn = Assert.Single(host.OwnedWindows.OfType<WhatsNewDialog>());
                 Assert.Equal(Loc.Get("upgrade_notes_tour_button"), wn.FindControl<TextBlock>("TourLabel")!.Text); Click(wn, "BtnOk"); Dispatcher.UIThread.RunJobs();
-                Press(data, "BtnExportPhrases"); Assert.Equal(Loc.Get("set2_data_phrase_backup_title"), state.SaveOpts!.FileTypeChoices![0].Name);
+                Press(data, "BtnExportPhrases"); Assert.Equal("Phrase backup (*.ccpphrases.json)", state.SaveOpts!.FileTypeChoices![0].Name) /* WPF MainWindow.PresetIO.cs:71, an English literal in every language */;
                 AssertMsg(host, "title_export_failed", "BtnOk");
-                Press(data, "BtnImportPhrases"); Assert.Equal(Loc.Get("set2_data_phrase_backup_title"), state.OpenOpts!.FileTypeFilter![0].Name);
+                Press(data, "BtnImportPhrases"); Assert.Equal("Phrase backup (*.ccpphrases.json)", state.OpenOpts!.FileTypeFilter![0].Name) /* WPF MainWindow.PresetIO.cs:102 */;
                 AssertMsg(host, null, "BtnCancel", "btn_import", "btn_cancel");
                 return Task.CompletedTask;
             });

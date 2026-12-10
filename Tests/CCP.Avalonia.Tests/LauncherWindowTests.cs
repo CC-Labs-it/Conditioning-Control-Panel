@@ -351,6 +351,10 @@ public sealed class LauncherWindowTests
             finally { CoreAudio.PlayOneShotProvider = oldShot; }
             Assert.DoesNotContain("launcher-click", cues);
             Assert.False(launcher.LobbyDropPopup.IsOpen);
+            // A player pressing Enter on the chip has the launcher active; headless focus lands only in the active
+            // window, and a window left by an earlier test in the same shard can still hold it (passes alone, red in CI).
+            launcher.Activate();
+            Dispatcher.UIThread.RunJobs();
             chip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });   // a Button clicks on Enter
             Dispatcher.UIThread.RunJobs();
             Assert.True(launcher.LobbyDropPopup.IsOpen);
