@@ -511,7 +511,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // Barks, Mantras, Event Audio, Portraits and Emotes are wired below. In the WPF head these three aggregate hooks let export write each
         // panel's side files into the .ccpmod resources tree, let load repopulate the panels from
         // an extracted tree, and let reset clear them.
-        private async Task WriteSideFilesTo(string resourcesDir) { var badBarkConditions = WriteBarksTo(resourcesDir); if (badBarkConditions.Count > 0) await MessageDialog.ShowAsync(this, Loc.Get("mod_barks_conditions_title"), Loc.GetF("mod_barks_conditions_invalid", string.Join(", ", badBarkConditions)), MessageIcon.Warning); WriteEventAudioTo(resourcesDir); WriteEmotesTo(resourcesDir); WritePortraitsTo(resourcesDir); var skipped = WriteMantrasTo(resourcesDir); if (skipped.Count > 0) await MessageDialog.ShowAsync(this, Loc.Get("mod_mantra_skipped_title"), MantraSkippedMessage(skipped), MessageIcon.Warning); }
+        private async Task WriteSideFilesTo(string resourcesDir) { var badBarkConditions = WriteBarksTo(resourcesDir); if (badBarkConditions.Count > 0) await MessageDialog.ShowAsync(this, Loc.Get("mod_barks_conditions_title"), Loc.GetF("mod_barks_conditions_invalid", string.Join("\n  ", badBarkConditions)), MessageIcon.Warning); WriteEventAudioTo(resourcesDir); WriteEmotesTo(resourcesDir); WritePortraitsTo(resourcesDir); var skipped = WriteMantrasTo(resourcesDir); if (skipped.Count > 0) await MessageDialog.ShowAsync(this, Loc.Get("mod_mantra_skipped_title"), MantraSkippedMessage(skipped), MessageIcon.Warning); }
         /// <summary>Dialog-free synchronous side-file copy for draft saves and restore snapshots. Returns false if an emote copy failed.</summary>
         private bool WriteSideFilesForDraft(string resourcesDir) { WriteBarksTo(resourcesDir); WriteMantrasTo(resourcesDir); WriteEventAudioTo(resourcesDir); WritePortraitsTo(resourcesDir); return WriteEmotesTo(resourcesDir); }
         private void LoadSideFilesFrom(string resourcesDir) { LoadBarksFrom(resourcesDir); _ = LoadMantrasFrom(resourcesDir); LoadEventAudioFrom(resourcesDir); LoadEmotesFrom(resourcesDir); LoadPortraitsFrom(resourcesDir); }
@@ -2722,7 +2722,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 try { Directory.Delete(tempDir, recursive: true); } catch { }
 
                 await OnDraftExportedAsync();
-                _txtStatus.Text = BarkExportStatus(Loc.GetF("mod_exported_filename", Path.GetFileName(savePath)));
+                _txtStatus.Text = Loc.GetF("mod_exported_filename", Path.GetFileName(savePath));
                 if (showDialogs)
                     await MessageDialog.ShowAsync(this, Loc.Get("title_export_complete"),
                         Loc.GetF("msg_mod_exported_successfully", savePath), MessageIcon.Information);

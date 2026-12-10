@@ -262,13 +262,11 @@
                                            Foreground="{DynamicResource PinkBrush}"/>
                             </Border>
                         </LayoutTransformControl>
-                        <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="12.5" Foreground="#CCCCE0" TextWrapping="Wrap">
-                            <Run Text="{loc:Str online_official_title}" FontSize="14" FontWeight="SemiBold" Foreground="#F0F0F5"/>
-                            <Run Text="   "/>
-                            <Run Text="{loc:Str online_official_body}"/>
-                            <Run Text=" "/>
-                            <Run x:Name="TxtOnlineOfficialPlan" Foreground="#E0B0FF"/>
-                        </TextBlock>
+                        <!-- The Runs touch, as WPF AssetsTabView.xaml:302-305: a line break between inlines is a space. -->
+                        <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="12.5" Foreground="#CCCCE0" TextWrapping="Wrap"><Run
+                            Text="{loc:Str online_official_title}" FontSize="14" FontWeight="SemiBold" Foreground="#F0F0F5"/><Run
+                            Text="   "/><Run Text="{loc:Str online_official_body}"/><Run Text=" "/><Run
+                            x:Name="TxtOnlineOfficialPlan" Foreground="#E0B0FF"/></TextBlock>
                         <Button x:Name="BtnOnlineOfficialNice" Grid.Column="2" Theme="{StaticResource SmallPinkButton}"
                                 VerticalAlignment="Center" Padding="16,6" FontSize="13" Margin="16,0,0,0">
                             <TextBlock Text="{loc:Str online_official_nice}"/>
@@ -320,8 +318,7 @@
                                 </Border>
                             </DockPanel>
                             <TextBlock x:Name="TxtOnlineMeterLine" Margin="0,5,0,0" FontSize="11.5" TextWrapping="Wrap" Foreground="#A7A7C1">
-                                <Run x:Name="TxtOnlineMeterSummary"/><Run x:Name="TxtOnlineMeterUpsell" Foreground="#E0B0FF"/><Run x:Name="OnlinePlansSpace"/>
-                                <InlineUIContainer>
+                                <Run x:Name="TxtOnlineMeterSummary"/><Run x:Name="TxtOnlineMeterUpsell" Foreground="#E0B0FF"/><Run x:Name="OnlinePlansSpace"/><InlineUIContainer>
                                     <Button x:Name="BtnOnlineSeePlans" Content="{loc:Str online_see_plans}" Cursor="Hand"
                                             Padding="0" MinHeight="0" MinWidth="0" FontSize="11.5" FontWeight="SemiBold"
                                             Foreground="{DynamicResource PinkBrush}" IsVisible="False">
