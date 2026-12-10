@@ -42,6 +42,7 @@ public sealed class ShellCopyPortTests
             Dispatcher.UIThread.RunJobs();
             var back = shell.Named<Button>("BtnNavBack")!;
             Assert.False(back.IsVisible);            // nowhere to go back to on the dashboard
+            Assert.Equal(500, ToolTip.GetShowDelay(back));   // WPF MainWindow.xaml:433 InitialShowDelay, as the search pill
 
             shell.ShowTab("studio");
             Assert.True(back.IsVisible);
