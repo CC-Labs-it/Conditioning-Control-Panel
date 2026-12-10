@@ -197,6 +197,12 @@ public sealed partial class AccountSeedTests
                     Assert.True(tab.TryFindResource("TextDimBrush", tab.ActualThemeVariant, out var dim));
                     Assert.Equal(((ISolidColorBrush)dim!).Color, ((ISolidColorBrush)placeholder.Foreground!).Color);
                     Assert.Equal(1d, placeholder.Opacity);
+                    if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+                    {
+                        System.IO.Directory.CreateDirectory(evidence);
+                        using var frame = host.CaptureRenderedFrame();
+                        frame?.Save(System.IO.Path.Combine(evidence, "Leaderboard-search-placeholder.png"));
+                    }
                 }
                 finally { host.Close(); }
                 return Task.CompletedTask;

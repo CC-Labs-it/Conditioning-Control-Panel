@@ -110,6 +110,23 @@ public sealed partial class AccountSeedTests
                 s.OfflineMode = true;
                 tab.DisplayProfileEntry(new LeaderboardRow { DisplayName = null! });
                 Assert.Equal("Unknown", F<TextBlock>("TxtProfileViewerName").Text);
+
+                if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+                {
+                    // Your own card, off the board (offline here, so nothing is fetched).
+                    s.UserDisplayName = "not_on_board";
+                    await tab.ViewMyProfileAsync();
+                    var host = new Window { Width = 1100, Height = 820, Content = tab };
+                    try
+                    {
+                        host.Show();
+                        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                        System.IO.Directory.CreateDirectory(evidence);
+                        using var frame = host.CaptureRenderedFrame();
+                        frame?.Save(System.IO.Path.Combine(evidence, "TrainerCard-my-profile-off-board.png"));
+                    }
+                    finally { host.Close(); }
+                }
             });
         }
         finally
