@@ -149,11 +149,13 @@ internal sealed class LeashTaskHost : ILeashTaskHost, IDisposable
     }
     // ---- sessions ----
     public bool SessionRunning => App.Sessions?.IsRunning == true;
-    /// <summary>WPF StartSessionFromRemote with BuildSession: false when the player is already in a session.</summary>
+    /// <summary>WPF StartSessionFromRemote with BuildSession (AppLeashTaskHost.cs:118-128): false when the player
+    /// is already in a session. Remote-started like WPF (MainWindow.RemoteControl.cs:1331 marks it controller-owned),
+    /// so a remote teardown ends it and a user start's Dares resume is not run for it.</summary>
     public bool StartSession(PunishKind kind, int minutes)
     {
-        if (App.Sessions is not { IsRunning: false } || MainShellWindow.Current is not { } shell) return false;
-        try { shell.StartSession(BuildSession(kind, minutes)); return true; }
+        if (App.Sessions is not { IsRunning: false } || Shell() is not { } shell) return false;
+        try { shell.StartSession(BuildSession(kind, minutes), remote: true); return true; }
         catch (Exception ex) { Serilog.Log.Warning("Leash session failed: {E}", ex.Message); return false; }
     }
     /// <summary>WPF MainWindow.StopLeashSession: only the leash's own session (ids leash_*).</summary>

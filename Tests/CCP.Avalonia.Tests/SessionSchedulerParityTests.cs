@@ -211,6 +211,51 @@ public sealed class SessionSchedulerParityTests
         }
     });
 
+    /// <summary>WPF AppLeashTaskHost.StartSession (AppLeashTaskHost.cs:118-128) is StartSessionFromRemote, which marks
+    /// the run controller-owned (MainWindow.RemoteControl.cs:1331): IsSessionRemoteStarted reads true, so a remote
+    /// teardown ends it like any remote start (audit e3 E3-2).</summary>
+    [Fact]
+    public void ALeashSessionStartsAsARemoteStartedSession() => AvaloniaTestDispatcher.Run(() =>
+    {
+        EnsureApp();
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        QuietEffects(service.Current);
+        service.Current.MandatoryVideosEnabled = false;
+        var shell = new MainShellWindow();
+        var runner = AvApp.Sessions = new SessionRunner(new SessionLogService());
+        var seam = ConditioningControlPanel.Avalonia.Platform.LeashTaskHost.Shell;
+        var host = new ConditioningControlPanel.Avalonia.Platform.LeashTaskHost();
+        try
+        {
+            shell.Show();
+            CoreEngine.StoppedHook = shell.OnEngineStopped;
+            shell.SchedulerNow = () => InWindow;
+            ConditioningControlPanel.Avalonia.Platform.LeashTaskHost.Shell = () => shell;
+            Assert.True(host.StartSession(ConditioningControlPanel.Services.Leash.PunishKind.Pink, 5));
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(runner.IsRunning);
+            Assert.StartsWith("leash_", runner.CurrentSession?.Id);
+            Assert.True(shell.IsSessionRemoteStarted);
+            // A second start while that one runs is refused, as WPF's SessionRunning check.
+            Assert.False(host.StartSession(ConditioningControlPanel.Services.Leash.PunishKind.Pink, 5));
+        }
+        finally
+        {
+            ConditioningControlPanel.Avalonia.Platform.LeashTaskHost.Shell = seam;
+            host.Dispose();
+            foreach (var w in shell.OwnedWindows.ToArray()) w.Close();
+            runner.Stop();
+            CoreEngine.StoppedHook = null;
+            CoreEngine.Stop();
+            AvApp.Sessions = null;
+            CoreSession.IsSessionRunningProvider = null;
+            shell.Close();
+            Dispatcher.UIThread.RunJobs();
+            CoreSettings.ServiceProvider = null;
+        }
+    });
+
     [Fact]
     public Task OnlyTheStartPressClearsTheSchedulersManualStop() => AvaloniaTestDispatcher.RunAsync(() =>
     {
