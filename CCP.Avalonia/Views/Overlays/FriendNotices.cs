@@ -209,17 +209,20 @@ internal sealed class FriendNotices : Window
             words.Children.Add(line);
             if (look.ActionLabel != null && look.Act != null)
             {
-                var act = FriendsDrawer.Pill(look.ActionLabel, FriendsDrawer.Mint, Brushes.Black, "friend-notice-action", hoverBg: FriendsDrawer.Mint);
-                act.Focusable = false;
+                // WPF FriendNotices.cs:327-330, 414-438: a plain mint pill, 102A22 SemiBold Display 12, padding 12,4,
+                // radius 8, left, with no hover change and no lift (its template has neither).
+                var act = NoticePill(new TextBlock { Text = look.ActionLabel, FontFamily = FriendsDrawer.Display, FontSize = 12, FontWeight = FontWeight.SemiBold },
+                    FriendsDrawer.Mint, ActionInk, "friend-notice-action");
+                act.HorizontalAlignment = HorizontalAlignment.Left;
                 act.Margin = new Thickness(0, 7, 0, 0);
                 act.Click += (_, e) => { e.Handled = true; Dismiss(n, true); };
                 words.Children.Add(act);
             }
             Grid.SetColumn(words, 1);
             grid.Children.Add(words);
-            var close = FriendsDrawer.Pill(new IconGlyph { Kind = IconKind.Dismiss, Size = 10 },
-                Brushes.Transparent, FriendsDrawer.Muted, "friend-notice-close");
-            close.Focusable = false;
+            // WPF FriendNotices.cs:343-351: the 9 pt chrome cross, Muted, padding 5, on the same plain pill.
+            var close = NoticePill(new IconGlyph { Kind = IconKind.Dismiss, Size = 9, Foreground = FriendsDrawer.Muted }, Brushes.Transparent, FriendsDrawer.Muted, "friend-notice-close");
+            close.Padding = new Thickness(5);
             close.VerticalAlignment = VerticalAlignment.Top;
             ToolTip.SetTip(close, Loc.Get("friends_notice_close"));
             AutomationProperties.SetName(close, Loc.Get("friends_notice_close"));
@@ -281,5 +284,23 @@ internal sealed class FriendNotices : Window
         }
         if (!_enterFolded) _enterCard.Opacity = Math.Min(1, _enterMs / riseMs);
         if (_enterMs >= Math.Max(full ? slideMs : 0, _enterFolded ? 0 : riseMs)) { _enterCard = null; _enterShift = null; }
+    }
+
+    private static readonly IBrush ActionInk = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(0x10, 0x2A, 0x22));
+
+    /// <summary>WPF FriendNotices.Pill (:414-438): a radius 8 face, its background the same at rest, hover and press,
+    /// centred content, a hand, never focusable; no lift.</summary>
+    private static Button NoticePill(Control content, IBrush bg, IBrush fg, string tag)
+    {
+        var b = new Button
+        {
+            Content = content, Background = bg, Foreground = fg, BorderThickness = new Thickness(0), BorderBrush = Brushes.Transparent,
+            CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 4, 12, 4), Tag = tag, Focusable = false,
+            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+            Cursor = new Cursor(StandardCursorType.Hand),
+        };
+        foreach (var state in new[] { "PointerOver", "Pressed" })
+            (b.Resources["ButtonBackground" + state], b.Resources["ButtonForeground" + state], b.Resources["ButtonBorderBrush" + state]) = (bg, fg, Brushes.Transparent);
+        return b;
     }
 }
