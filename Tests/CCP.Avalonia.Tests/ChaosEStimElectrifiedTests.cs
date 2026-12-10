@@ -247,9 +247,11 @@ public class ChaosEStimElectrifiedTests
         Assert.Equal(0, ChaosRunHost.BodyBuzzHopCount);
         BubbleOverlay.HoldChaos(false);
 
-        // AmbientTrigger is never zapped; pending hop is dropped if field is held before it lands.
+        // A dashboard trigger bubble conducts like any chainable bubble (WPF EStimBurstAt :461 pools Bubble.IsChainable,
+        // :3141, which never excludes an ambient trigger; this head since ce8dd4561b), so both bubbles get a hop. Every
+        // pending hop is dropped if the field is held before it lands: neither pops.
         ChaosRunHost.ElectrifiedVictim(new Point(0, 0));
-        Assert.Equal(1, ChaosRunHost.BodyBuzzHopCount);
+        Assert.Equal(2, ChaosRunHost.BodyBuzzHopCount);
         BubbleOverlay.HoldChaos(true);
         for (var end = DateTime.UtcNow.AddSeconds(5); ChaosRunHost.BodyBuzzHopCount > 0 && DateTime.UtcNow < end;) await Task.Delay(15);
         Assert.False(target.Popping);
@@ -263,7 +265,7 @@ public class ChaosEStimElectrifiedTests
         BubbleOverlay.Press(clickSrc, 0, 0);
         ChaosRunHost.ElectrifiedVictim(new Point(0, 0));
         Assert.Equal(1, BubbleOverlay.EStimHopCount);
-        Assert.Equal(1, ChaosRunHost.BodyBuzzHopCount);
+        Assert.Equal(2, ChaosRunHost.BodyBuzzHopCount);   // the trigger bubble and the target, as above
         BubbleOverlay.ClearChaos();
         Assert.Equal(0, BubbleOverlay.EStimHopCount);
         Assert.Equal(0, ChaosRunHost.BodyBuzzHopCount);
