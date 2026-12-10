@@ -45,7 +45,7 @@ def check(target, require):
         low = rel.lower()
         if any(low.startswith(d.lower()) for d in RAW_DIRS):
             bad.append(rel)
-        elif low.startswith(PACK_DIR):
+        elif low.startswith(PACK_DIR.lower()):
             if low.endswith(".bin") and "/" not in rel[len(PACK_DIR):]:
                 pack += 1
                 size += n
@@ -68,7 +68,7 @@ def add_to_tarball(src, pack_dir, out):
     if "pack.bin" not in bins:
         print(f"avatar3d: {pack_dir} holds no pack.bin", file=sys.stderr)
         return 1
-    if any(rel.lower().startswith(PACK_DIR) for rel, _ in entries(src)):
+    if any(rel.lower().startswith(PACK_DIR.lower()) for rel, _ in entries(src)):
         print(f"avatar3d: {src} already carries a pack", file=sys.stderr)
         return 1
 
