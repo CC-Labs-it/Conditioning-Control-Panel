@@ -51,7 +51,9 @@ public sealed class EmoteSetValidationTests
         var result = EmoteSetValidation.Inspect(dir);
         Assert.True(result.IsValid);
         Assert.Equal(2, result.GifCount);
-        Assert.Contains(result.Warnings, w => w.Key == "mod_emote_large");
+        // WPF Emotes.cs:338-339: the line names the folder's size.
+        Assert.Contains(result.Warnings, w => w.Key == "mod_emote_large" && w.Arg == EmoteSetValidation.FormatSize(result.TotalBytes));
+        Assert.Equal("50 MB", EmoteSetValidation.FormatSize(EmoteSetValidation.SoftLimitBytes + 1).Replace(',', '.'));
         Assert.Contains(result.Warnings, w => w.Key == "mod_emote_unused" && w.Arg!.Contains("extra"));
         Assert.Contains(result.Warnings, w => w.Key == "mod_emote_no_timing");
         Assert.Contains(result.Warnings, w => w.Key == "mod_emote_no_talk");
@@ -73,9 +75,15 @@ public sealed class EmoteSetValidationTests
             {
                 var value = translations.Value<string>(key);
                 Assert.False(string.IsNullOrWhiteSpace(value), $"{file}: {key}");
-                var expected = Regex.Matches(english.Value<string>(key)!, @"\{\d+(?::[^}]+)?\}").Select(m => m.Value).OrderBy(x => x);
-                var actual = Regex.Matches(value!, @"\{\d+(?::[^}]+)?\}").Select(m => m.Value).OrderBy(x => x);
-                Assert.Equal(expected, actual);
+                var expected = Regex.Matches(english.Value<string>(key)!, @"\{\d+(?::[^}]+)?\}").Select(m => m.Value).OrderBy(x => x).ToList();
+                var actual = Regex.Matches(value!, @"\{\d+(?::[^}]+)?\}").Select(m => m.Value).OrderBy(x => x).ToList();
+                // Lane z23 set the English of mod_emote_large to WPF's line, which names the size ({0}); the nine
+                // translations still say "exceeds 50 MB" without it until the owner decides about them. A translation
+                // may drop that one argument (string.Format ignores it) but never name one English lacks.
+                if (key == "mod_emote_large" && !file.EndsWith("en.json", StringComparison.Ordinal))
+                    Assert.Empty(actual.Except(expected));
+                else
+                    Assert.Equal(expected, actual);
             }
         }
     }

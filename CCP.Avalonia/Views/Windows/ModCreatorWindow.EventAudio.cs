@@ -70,11 +70,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             buttonsRow.Children.Add(importBtn);
             stack.Children.Add(buttonsRow);
         }
+        // WPF leaves every code-built button of this panel unstyled: the stock Aero2 template (Aero2ButtonTheme).
         private Button CreateEventAudioActionButton(string content)
         {
             var accent = CoreMods.AccentColorHex;
             return new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = content,
                 Background = new SolidColorBrush(Color.Parse("#2A2A4A")),
                 Foreground = new SolidColorBrush(Color.Parse(accent)),
@@ -130,6 +132,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             RefreshSlug();
             var attachBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = Loc.Get("mod_event_attach"),
                 Background = new SolidColorBrush(Color.FromRgb(50, 50, 80)),
                 Foreground = Brushes.White,
@@ -155,6 +158,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             row.Children.Add(fileLabel);
             var playBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = new IconGlyph { Kind = IconKind.Play, Size = 10 },
                 [AutomationProperties.NameProperty] = Loc.Get("mod_event_preview"),
                 Width = 24, Height = 24,
@@ -166,6 +170,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 VerticalAlignment = VerticalAlignment.Center,
                 IsVisible = false,
             };
+            ToolTip.SetTip(playBtn, Loc.Get("mod_event_preview"));   // WPF EventAudio.cs:207 "Play preview"
             playBtn.Click += (_, _) =>
             {
                 if (state.FilePath != null)
@@ -184,13 +189,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (filePath != null) ShowFile(filePath);
             attachBtn.Click += async (_, _) =>
             {
-                var files = await PickFilesAsync(Loc.Get("mod_event_pick"), new[] { "*.mp3", "*.mP3", "*.Mp3", "*.MP3" }, multiple: false);
+                // WPF EventAudio.cs:230-234: "MP3 Files|*.mp3" and no All Files entry.
+                var files = await PickFilesAsync(Loc.Get("mod_event_pick"), new[] { "*.mp3", "*.mP3", "*.Mp3", "*.MP3" }, multiple: false, "MP3 Files");
                 if (files.Count == 0) return;
                 ShowFile(files[0]);
                 UpdateStatusBar();
             };
             var removeBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = new IconGlyph { Kind = IconKind.Dismiss, Size = 10 },
                 [AutomationProperties.NameProperty] = Loc.Get("mod_event_remove"),
                 Width = 20, Height = 20,
@@ -211,15 +218,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             row.Children.Add(removeBtn);
             if (flagNonSlugName)
             {
-                container.Children.Add(new TextBlock
+                // WPF EventAudio.cs:268-277: the leading warning sign is a Warning icon (2026-10-10), same colour and size.
+                var flagBrush = new SolidColorBrush(Color.FromRgb(255, 165, 80));
+                var flagIcon = new IconGlyph { Kind = IconKind.Warning, Variant = IconVariant.Filled, Size = 10, Foreground = flagBrush, Margin = new Thickness(0, 1, 3, 0), VerticalAlignment = VerticalAlignment.Top };
+                DockPanel.SetDock(flagIcon, Dock.Left);
+                container.Children.Add(new DockPanel
                 {
-                    Text = Loc.Get("mod_event_flag"),
-                    Foreground = new SolidColorBrush(Color.FromRgb(255, 165, 80)),
-                    FontSize = 10,
-                    TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(2, 2, 0, 0),
                     MaxWidth = 560,
-                    HorizontalAlignment = HorizontalAlignment.Left
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Children =
+                    {
+                        flagIcon,
+                        new TextBlock
+                        {
+                            Text = Loc.Get("mod_event_flag"),
+                            Foreground = flagBrush,
+                            FontSize = 10,
+                            TextWrapping = TextWrapping.Wrap,
+                        },
+                    },
                 });
             }
             _eventAudioRows.Add(state);
