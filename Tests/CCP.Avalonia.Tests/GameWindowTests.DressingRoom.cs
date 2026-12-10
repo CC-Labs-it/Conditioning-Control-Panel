@@ -6,6 +6,7 @@ using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Services.Companion;
 using Newtonsoft.Json.Linq;
 using Xunit;
 
@@ -75,6 +76,75 @@ public sealed partial class GameWindowTests
             DressingRoomHost.CloseForPanic();
             (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl, DressingRoomHost.Gentle, PrizeSheetHost.PanelDoor, PrizeSheetHost.LauncherDoor) =
                 (oldPanel, oldUrl, oldGentle, oldPrizePanel, oldPrizeLauncher);
+        }
+    });
+
+    [Fact]
+    public void DressingRoom_InitCarriesTheSavedLook_ThePagesLookIsKept_EvenAfterTheClose() => RunSheet((shell, launcher, sent) =>
+    {
+        var (oldPanel, oldUrl, oldGentle, oldSaved, oldSave) =
+            (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl, DressingRoomHost.Gentle, DressingRoomHost.SavedLook, DressingRoomHost.SaveLook);
+        string stored = "{\"v\":1,\"look\":\"warrior\",\"parts\":[\"outfit_warrior_top\"],\"hair\":\"own\",\"tints\":{},\"morphs\":{}}";
+        int saves = 0;
+        try
+        {
+            DressingRoomHost.PanelDoor = () => shell;
+            DressingRoomHost.PageUrl = () => new Uri("http://127.0.0.1/dressing/room/index.html");
+            DressingRoomHost.Gentle = () => false;
+            DressingRoomHost.SavedLook = () => stored;
+            DressingRoomHost.SaveLook = json => { stored = json; saves++; };
+            launcher.Hide();
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(DressingRoomHost.Open());
+            var view = DressingRoomHost.OpenView!;
+            view.Posted += json => sent.Add(JObject.Parse(json));
+            view.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            var init = sent.Last(o => (string?)o["type"] == "init");
+            Assert.Equal("warrior", (string?)init["look"]!["look"]);   // she opens in what was saved
+            Assert.Equal("outfit_warrior_top", (string?)init["look"]!["parts"]![0]);
+
+            // a change in the room: the page sends the record, the host keeps it in its one stored form
+            view.HandleMessage("{\"type\":\"look\",\"look\":{\"v\":1,\"look\":\"custom\",\"parts\":[\"w:choker_evie\"],\"hair\":\"monica\",\"tints\":{\"hair\":\"#AABBCC\"},\"morphs\":{\"Body_Athletic\":0.5}}}");
+            Assert.Equal(1, saves);
+            Assert.Contains("\"hair\":\"#aabbcc\"", stored);
+            // the same look again is not saved twice; something that is not a record is never saved
+            view.HandleMessage("{\"type\":\"look\",\"look\":{\"v\":1,\"look\":\"custom\",\"parts\":[\"w:choker_evie\"],\"hair\":\"monica\",\"tints\":{\"hair\":\"#aabbcc\"},\"morphs\":{\"Body_Athletic\":0.5}}}");
+            view.HandleMessage("{\"type\":\"look\",\"look\":{\"v\":7}}");
+            Assert.Equal(1, saves);
+
+            // closed by the scrim or the hanger: the page's last look comes with its reset, after the open is gone
+            DressingRoomHost.CloseFor(DressingRoomHost.CloseBack);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(DressingRoomHost.IsOpen);
+            view.HandleMessage("{\"type\":\"look\",\"look\":{\"v\":1,\"look\":\"pinup\",\"parts\":[\"outfit_pinup_dress\"],\"hair\":\"own\",\"tints\":{},\"morphs\":{}}}");
+            Assert.Equal(2, saves);
+            Assert.Equal("pinup", (string?)Avatar3dLookRecord.Read(stored)!["look"]);
+
+            // the next open hands the page that look
+            sent.Clear();
+            Assert.True(DressingRoomHost.Open());
+            view.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            Dispatcher.UIThread.RunJobs();
+            var again = sent.LastOrDefault(o => (string?)o["type"] == "init");
+            Assert.NotNull(again);
+            Assert.Equal("pinup", (string?)again!["look"]!["look"]);
+
+            // nothing saved yet: init says so with a null look
+            stored = "";
+            DressingRoomHost.CloseForPanic();
+            sent.Clear();
+            Assert.True(DressingRoomHost.Open());
+            view.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(JTokenType.Null, sent.Last(o => (string?)o["type"] == "init")["look"]!.Type);
+        }
+        finally
+        {
+            DressingRoomHost.CloseForPanic();
+            (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl, DressingRoomHost.Gentle, DressingRoomHost.SavedLook, DressingRoomHost.SaveLook) =
+                (oldPanel, oldUrl, oldGentle, oldSaved, oldSave);
         }
     });
 }

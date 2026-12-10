@@ -21,11 +21,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
     /// live try-on page in the panel's own counter sheet, opened from the hanger on the tube. It is the Prize
     /// Counter's sheet host (<see cref="CounterSheetView"/>: the same frame, slide, scrim, page bridge and reset), a
     /// second sheet on the panel with no wallet hole in its scrim, carrying <see cref="DressingRoom.PagePath"/>.
-    /// Nothing is bought, owned or saved and the tube is never touched: the page puts her back on the host's
-    /// <c>reset</c> after every close. One sheet at a time: opening it closes the counter sheet, and any counter
-    /// launch closes it (GameWindow.LaunchPrizeCounter). It closes on the page's <c>close</c>, the scrim, a second
-    /// hanger press, the door gone (switch off, pill on Classic, files missing), its window hiding or closing, and
-    /// panic (PanicSurfaces "dressing-room"). Escape is never kept for it: with the panic key on Escape the press is
+    /// Nothing is bought or owned and the tube is never touched. What she wears IS saved (owner 2026-12-10): every
+    /// <c>init</c> carries the saved look record (<see cref="Avatar3dLookRecord"/>, <c>AppSettings.Avatar3dLook</c>), and
+    /// the page posts <c>{type:"look", look}</c> after each change and on its <c>reset</c>, which this stores.
+    /// One sheet at a time: opening it closes the counter sheet, and any counter launch closes it
+    /// (GameWindow.LaunchPrizeCounter). It closes on the page's <c>close</c>, the scrim, a second hanger press, the door
+    /// gone (switch off, pill on Classic, files missing), its window hiding or closing, and panic (PanicSurfaces
+    /// "dressing-room"). Escape is never kept for it: with the panic key on Escape the press is
     /// a full panic, which closes it with everything else.
     /// </summary>
     internal static class DressingRoomHost
@@ -40,6 +42,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         /// <summary>Gentle visuals as the page is told it on each open (a seam for tests).</summary>
         internal static Func<bool> Gentle { get; set; } = () => GentleVisuals.On;
+
+        /// <summary>The saved look record's text (a seam for tests; the app keeps it in the settings).</summary>
+        internal static Func<string?> SavedLook { get; set; } = () => CoreSettings.Current.Avatar3dLook;
+
+        /// <summary>Store a look record's text (a seam for tests; the app writes the settings and saves them).</summary>
+        internal static Action<string> SaveLook { get; set; } = json =>
+        {
+            CoreSettings.Current.Avatar3dLook = json;
+            CoreSettings.Save();
+        };
 
         private static CounterSheetView? _view;
         private static int _session;
@@ -75,18 +87,32 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             session = view.Open(why => WantsClose(session, why));
             if (session == 0) { Log.Information("DressingRoom: no room under the panel's bar"); return false; }
             (_view, _session) = (view, session);
-            view.Load(session, PageUrl(), () => view.Post(session, new { type = "init", gentle = Gentle() }), m => OnPage(session, m));
+            view.KeptPageMessage = m => { if ((string?)m["type"] == "look") StoreLook(m["look"]); };
+            view.Load(session, PageUrl(), () => view.Post(session, new { type = "init", gentle = Gentle(), look = Avatar3dLookRecord.Read(SavedLook()) }), m => OnPage(session, m));
             try { if (!panel.IsActive) panel.Activate(); } catch (Exception ex) { Log.Debug("DressingRoom: panel forward: {E}", ex.Message); }
             Log.Information("DressingRoom: sheet down");
             return true;
         }
 
-        /// <summary>The page's frames once it is live: only <c>close</c> means anything here (logs are the bridge's).</summary>
+        /// <summary>The page's frames once it is live: <c>close</c> and <c>look</c> (logs are the bridge's). A look also
+        /// counts after its open has closed (<see cref="CounterSheetView.KeptPageMessage"/>): the page sends its last one
+        /// when it hears <c>reset</c>.</summary>
         private static void OnPage(int session, JObject m)
         {
+            if ((string?)m["type"] == "look") { StoreLook(m["look"]); return; }
             if (session != _session) return;
             if ((string?)m["type"] == "close") Dispatcher.UIThread.Post(() => { if (session == _session) CloseFor(CloseBack); });
             else Log.Debug("DressingRoom: page message '{Type}'", (string?)m["type"]);
+        }
+
+        /// <summary>Keep the page's look record when it is one and differs from the saved one.</summary>
+        internal static void StoreLook(JToken? look)
+        {
+            var json = Avatar3dLookRecord.ToStored(look);
+            if (json == null) { Log.Debug("DressingRoom: the page's look is not a record"); return; }
+            if (json == (Avatar3dLookRecord.Read(SavedLook())?.ToString(Newtonsoft.Json.Formatting.None))) return;
+            try { SaveLook(json); Log.Debug("DressingRoom: look saved ({Chars} chars)", json.Length); }
+            catch (Exception ex) { Log.Warning("DressingRoom: saving her look failed: {E}", ex.Message); }
         }
 
         /// <summary>The sheet asks to go (scrim, its door hid or closed, no room, a dead page): queued, never inside the
