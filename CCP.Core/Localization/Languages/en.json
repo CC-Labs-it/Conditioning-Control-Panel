@@ -109,7 +109,7 @@
   "possession_target_ghost_cursor": "the ghost cursor",
   "possession_target_page": "the page",
   "first_run_assets_title": "Choose Content Folder",
-  "first_run_assets_body": "Choose a folder for your images, videos and downloaded packs? You can change it later in Settings > Assets.",
+  "first_run_assets_body": "Welcome to Conditioning Control Panel!\n\nWould you like to choose a custom folder for your content?\n\nThis folder will store:\n  • Your images and videos\n  • Downloaded content packs\n\nChoosing a custom folder is recommended if you want to:\n  • Keep content on a different drive\n  • Preserve content across reinstalls\n\nStarting from nothing? People share content packs daily on our Discord\n(the Get Packs button in the Assets tab takes you there), or the app can\nstream media from Reddit instead - see \"Where your media comes from\".\n\nYou can always change this later in Settings > Assets.",
   "scheduler_started_title": "Scheduler Active",
   "scheduler_started_body": "Session auto-started based on schedule.",
   "scheduler_ended_title": "Scheduler",
