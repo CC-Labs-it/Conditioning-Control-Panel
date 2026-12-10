@@ -1991,18 +1991,66 @@ namespace ConditioningControlPanel
         {
             var startupPath = App.Settings.Current.StartupVideoPath;
 
-            // If a specific video is configured, play that one
-            if (!string.IsNullOrEmpty(startupPath) && System.IO.File.Exists(startupPath))
+            switch (Services.Video.StartupVideoChoice.Decide(startupPath, System.IO.File.Exists))
             {
-                App.Logger?.Information("Playing startup video: {Path}", startupPath);
-                App.Video.PlaySpecificVideo(startupPath, App.Settings.Current.StrictLockEnabled);
+                case Services.Video.StartupVideoPick.Chosen:
+                    App.Logger?.Information("Playing startup video: {Path}", startupPath);
+                    App.Video.PlaySpecificVideo(startupPath!, App.Settings.Current.StrictLockEnabled);
+                    break;
+
+                case Services.Video.StartupVideoPick.ChosenMissing:
+                    // ccp-bugs #1821: say so instead of a silent random pick. The random video still
+                    // plays so the start works; the file name and folder state survive the bug
+                    // report's path scrubber, the full path is for the local log.
+                    App.Logger?.Warning("Startup video not found: {Path} (file {Name}, folder {Folder}) - playing a random one instead",
+                        startupPath, System.IO.Path.GetFileName(startupPath), StartupVideoFolderState(startupPath!));
+                    App.Video.TriggerVideo(silentIfEmpty: true);
+                    FileStartupVideoMissingRow(startupPath!);
+                    break;
+
+                default:
+                    App.Logger?.Information("Playing random startup video");
+                    App.Video.TriggerVideo(silentIfEmpty: true);
+                    break;
             }
-            else
+        }
+
+        private static string StartupVideoFolderState(string path)
+        {
+            try
             {
-                // Play a random video
-                App.Logger?.Information("Playing random startup video");
-                App.Video.TriggerVideo(silentIfEmpty: true);
+                var dir = System.IO.Path.GetDirectoryName(path);
+                return !string.IsNullOrEmpty(dir) && System.IO.Directory.Exists(dir) ? "exists" : "is gone";
             }
+            catch (Exception) { return "unreadable"; } // swallow: a log detail only
+        }
+
+        /// <summary>
+        /// One Inbox row (never a card over the start-up video that is playing): opening it shows a
+        /// small notice with a door to Settings > General. Picking or clearing the video takes it back.
+        /// </summary>
+        private void FileStartupVideoMissingRow(string path)
+        {
+            try
+            {
+                var ladder = App.StartupLadder;
+                if (ladder == null) return;
+                var title = Loc.Get("startup_video_missing_title");
+                var body = Loc.GetF("startup_video_missing_body", System.IO.Path.GetFileName(path));
+                ladder.FileRow(new Services.Startup.InboxItem
+                {
+                    Key = Services.Video.StartupVideoChoice.InboxKey,
+                    Glyph = "\U0001F3AC",
+                    Title = title,
+                    Summary = Summarise(body),
+                    Open = () => InboxNoticeCard.Present(this, title, body, Loc.Get("startup_video_missing_action"), () =>
+                    {
+                        ShowTab("appsettings");
+                        AppSettingsTab?.FocusSection("general");
+                    }),
+                });
+            }
+            catch (Exception ex) { App.Logger?.Warning(ex, "Startup video missing row failed"); }
         }
 
         internal void BtnSelectStartupVideo_Click(object sender, RoutedEventArgs e)
@@ -2019,6 +2067,7 @@ namespace ConditioningControlPanel
                 App.Settings.Current.StartupVideoPath = dialog.FileName;
                 AppSettingsTab.TxtStartupVideo.Text = System.IO.Path.GetFileName(dialog.FileName);
                 App.Settings.Save();
+                App.StartupLadder?.RemoveRow(Services.Video.StartupVideoChoice.InboxKey);
                 App.Logger?.Information("Startup video set to: {Path}", dialog.FileName);
             }
         }
@@ -2028,6 +2077,7 @@ namespace ConditioningControlPanel
             App.Settings.Current.StartupVideoPath = null;
             AppSettingsTab.TxtStartupVideo.Text = Loc.Get("label_random");
             App.Settings.Save();
+            App.StartupLadder?.RemoveRow(Services.Video.StartupVideoChoice.InboxKey);
             App.Logger?.Information("Startup video cleared - will use random");
         }
 
