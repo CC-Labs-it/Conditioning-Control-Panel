@@ -4552,10 +4552,17 @@ export function createChaosGame({ bridge, hostState, runSetup, requestExit, modI
           // defuses lives (rate-capped), flings rabbits. Core mechanic on any
           // run; Sticky Fingers just pays the pop bonus (see onBenignPopped).
           if (ctx.spawner && ctx.spawner.isGrabbing()) {
-            const rect = ctx.spawner.heldCardScreenRect();
-            if (rect) {
-              const hit = field.paddleSweep(rect);
-              if (hit.popped || hit.defused || hit.flung) ctx.spawner.notePaddleInteraction(hit);
+            // headset (VR wave 9): the card's whole face judged from the head, through the same paddleSweep;
+            // null off the headset (and inside the app), where the flat rect below answers as it always did
+            const xh = ctx.spawner.heldCardSweepXR ? ctx.spawner.heldCardSweepXR(field) : null;
+            if (xh) {
+              if (xh.popped || xh.defused || xh.flung) ctx.spawner.notePaddleInteraction(xh);
+            } else {
+              const rect = ctx.spawner.heldCardScreenRect();
+              if (rect) {
+                const hit = field.paddleSweep(rect);
+                if (hit.popped || hit.defused || hit.flung) ctx.spawner.notePaddleInteraction(hit);
+              }
             }
           }
         }

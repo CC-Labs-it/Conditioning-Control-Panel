@@ -18,6 +18,10 @@
  *                   new Scrolller card only extends it, so it never blinks.
  *   hold(key) / drop(key) - a surface with a clear on/off (the race's DOM wall).
  *   clear()       - the run is over: every hold and touch goes at once.
+ *   onTouch(fn)   - hear each touch. Only the web stand-in listens (webhost/host.js):
+ *                   when its tube holds nothing but Scrolller pictures, the first
+ *                   touch of a descent holds the mark until the run ends, since a
+ *                   wall card can outlive the 12 s a touch lasts.
  *
  * DtRH is a trance game: the mark is calm. Opacity only, one 200 ms fade in and
  * out, at every motion level ('off' is "opacity fades only", shared/motion.js).
@@ -77,6 +81,9 @@ export function createCreditClock() {
 function createMark() {
   const clock = createCreditClock();
   let el = null, shown = false, timer = 0;
+  // Web mode only (webhost/host.js): hears every touch, so a descent whose tube holds nothing but Scrolller
+  // pictures can hold the mark for the run. Nobody listens inside the desktop app: one size check a touch.
+  const touchListeners = new Set();
   const hasDom = typeof document !== 'undefined' && !!document.createElement;
 
   function ensure() {
@@ -111,7 +118,13 @@ function createMark() {
   }
 
   return {
-    touch(ms) { clock.touch(Date.now(), ms); sync(); },
+    touch(ms) {
+      clock.touch(Date.now(), ms);
+      sync();
+      if (touchListeners.size) for (const fn of touchListeners) { try { fn(); } catch (e) { /* a listener never breaks the mark */ } }
+    },
+    /** Hear every touch (web mode's run-long hold); returns the unsubscribe function. */
+    onTouch(fn) { touchListeners.add(fn); return () => touchListeners.delete(fn); },
     hold(key) { clock.hold(key); sync(); },
     drop(key) { clock.drop(key); sync(); },
     clear() { clock.clear(); sync(); },

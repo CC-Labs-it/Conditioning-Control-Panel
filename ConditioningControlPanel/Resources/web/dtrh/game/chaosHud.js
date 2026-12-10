@@ -15,6 +15,34 @@ import { HUD_TIPS, upgradeById } from './catalog.js';
 import { motionScale } from '../shared/motion.js';
 import { procLine } from './toyProcs.js';
 import { FLIGHT, flightCount, splitAmount, flightPoint } from './fieldFeel.js';
+import { isHosted } from '../bridge.js';
+
+// ---- the headset seam (VR wave 1) ----
+// The in-world HUD (game/xrHud.js) reads the very calls this DOM HUD renders,
+// through one observer list per HUD: hud.observe(fn) hears (type, data) for
+// update / visible / hidden / announce / toast / toyWake / picks / habits /
+// loadout / clock / toys / gold / bag / weather / biome / biomePing, and
+// hud.snapshot() catches a late watcher up. The seam only records and
+// forwards; it touches no DOM, and with nobody watching each call costs one
+// size check. onChaosHud(fn) hands watchers the live HUD. Inside the desktop
+// app (isHosted) the headset module is never loaded.
+let liveHud = null;
+const hudListeners = new Set();
+/** Hear the live run HUD now (if one exists) and whenever one is built or disposed (null). */
+export function onChaosHud(fn) {
+  hudListeners.add(fn);
+  if (liveHud) { try { fn(liveHud); } catch (e) { /* ignore */ } }
+  return () => hudListeners.delete(fn);
+}
+function announceHud(h) {
+  liveHud = h;
+  for (const fn of hudListeners) { try { fn(h); } catch (e) { /* a listener must never break the HUD */ } }
+}
+let headsetLoad = null;
+function loadHeadsetHud() {
+  if (isHosted || headsetLoad) return;
+  headsetLoad = import('./xrHud.js').then((m) => m.autoInstall()).catch(() => null);
+}
 
 const DEFUSE_COST = 30; // FOCUS bar low-threshold (ChaosTuning.DEFUSE_COST)
 const RIPPLE_COST = 30; // the ripple spends this much focus per cast (chaosRun RIPPLE_FOCUS_COST)
@@ -29,7 +57,7 @@ const ART = 'https://ccp.art/';
 // flat diamond. Distinct expressions (sad / surprised / smile) keep them telling
 // apart even under the colour tint; the standard 🙂 (not the toothy 😀) fronts
 // it. Fully opaque; scales to the font-size it sits in. Replaces the old '✦'.
-const EMOTE_STACK = [
+export const EMOTE_STACK = [
   { glyph: '😢', tint: 'grayscale(1) sepia(1) saturate(6) hue-rotate(2deg) brightness(1.08)',  x: -0.30, r: -15 }, // yellow (back)
   { glyph: '😮', tint: 'grayscale(1) sepia(1) saturate(7) hue-rotate(178deg) brightness(1.02)', x: 0,     r: 0 },   // blue (middle)
   { glyph: '🙂', tint: 'grayscale(1) sepia(1) saturate(7) hue-rotate(300deg) brightness(1.04)', x: 0.30,  r: 15 },  // pink (front)
@@ -58,6 +86,13 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
   let lastSt = null;   // latest update() snapshot - tooltip getters read live values from it
   let lastWx = null;   // latest setWeather() payload
   let lastBiome = null; // latest setBiome() payload (the active region mechanic)
+  // the headset seam's watchers + what a late watcher needs to catch up (see onChaosHud)
+  const watchers = new Set();
+  const seen = { visible: false, hidden: false, picks: [], habits: [], loadout: [], clock: false, gold: 0 };
+  const tell = (type, data) => {
+    if (watchers.size === 0) return;
+    for (const fn of watchers) { try { fn(type, data); } catch (e) { /* a watcher must never break the DOM HUD */ } }
+  };
 
   const mk = (cls, parent) => {
     const d = document.createElement('div');
@@ -244,6 +279,8 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
 
   function bumpGold(delta, total) {
     goldTarget = Math.max(0, total | 0);
+    seen.gold = goldTarget;
+    tell('gold', { delta, total: goldTarget });
     clearTimeout(goldHideT1); clearTimeout(goldHideT2);
     goldRow.style.display = '';
     goldRow.classList.remove('is-fading');
@@ -484,6 +521,8 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
   hud.appendChild(picksWrap);
 
   function setPicks(picks) {
+    seen.picks = Array.isArray(picks) ? picks : [];
+    tell('picks', seen.picks);
     picksWrap.innerHTML = '';
     for (const p of picks) {
       const tile = document.createElement('div');
@@ -513,6 +552,9 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
   function setHabits(ids) {
     habitsRow.innerHTML = '';
     const list = Array.isArray(ids) ? ids : [];
+    seen.habits = list.map((id) => upgradeById(id)).filter(Boolean)
+      .map((u) => ({ id: u.id, glyph: u.glyph || '✦', name: u.name }));
+    tell('habits', seen.habits);
     for (const id of list) {
       const u = upgradeById(id);
       if (!u) continue;
@@ -541,6 +583,8 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
   function setLoadout(items) {
     loadoutRow.innerHTML = '';
     const list = Array.isArray(items) ? items : [];
+    seen.loadout = list;
+    tell('loadout', list);
     for (const it of list) {
       const accent = it.curse ? '255,138,138' : '255,138,194';
       const tile = document.createElement('div');
@@ -588,11 +632,14 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
     const hidden = hud.classList.toggle('dtrh-hud-hidden');
     eyeBtn.classList.toggle('is-off', hidden);
     eyeBtn.textContent = hidden ? '🙈' : '👁';
+    seen.hidden = hidden;
+    tell('hidden', hidden);
   });
   hud.appendChild(eyeBtn);
 
   function updateToys(toys, status) {
     lastToys = toys;
+    tell('toys', toys);
     if (!toys.length) { dock.innerHTML = ''; toyEls.clear(); return; }
     // prune buttons for toys no longer in the dock (a consumable was spent/removed)
     const live = new Set(toys.map((t) => t.id));
@@ -650,6 +697,7 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
   annWrap.className = 'cf-announce-wrap';
   hud.appendChild(annWrap);
   function announce(text, kind = 'depth', holdMs = 2000, { artKey = null, artUrl = null, artBig = false, subText = null, hint = null } = {}) {
+    tell('announce', { text, kind, holdMs, artKey, artUrl, artBig, subText, hint });
     while (annWrap.children.length >= 2) annWrap.firstChild.remove();
     const el = document.createElement('div');
     el.className = `cf-announce cf-announce--${kind}`;
@@ -696,6 +744,7 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
   toastWrap.className = 'cf-toast-wrap';
   hud.appendChild(toastWrap);
   function toast(text) {
+    tell('toast', text);
     while (toastWrap.children.length >= 4) toastWrap.firstChild.remove();
     const el = document.createElement('div');
     el.className = 'cf-toast';
@@ -710,6 +759,7 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
   wakeWrap.className = 'cf-wake-wrap';
   hud.appendChild(wakeWrap);
   function toyWake({ glyph, name, x, y } = {}) {
+    tell('toyWake', { glyph, name });
     while (wakeWrap.children.length >= 2) wakeWrap.firstChild.remove();
     const el = document.createElement('div');
     el.className = 'cf-wake';
@@ -751,7 +801,7 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
 
   const fmtClock = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
-  return {
+  const api = {
     announce,
     toast,
     toyWake,
@@ -764,6 +814,8 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
     setClock(has) {
       clockTime.style.display = has ? '' : 'none';
       clockRow.classList.toggle('has-watch', !!has);
+      seen.clock = !!has;
+      tell('clock', seen.clock);
     },
     updateToys,
     bumpGold,
@@ -797,11 +849,13 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
       const rippleReady = st.focus >= rippleCost;
       rippleRow.textContent = rippleReady ? '🌊 ripple READY · right-click' : `🌊 ${rippleCost} focus`;
       rippleRow.classList.toggle('is-ready', rippleReady);
+      tell('update', st);
     },
     /** Wave 2: show/hide the weather chip. wx = { glyph, name, desc,
      * forecast: 'glyph NAME' | null, rerollable: bool } or null to hide. */
     setWeather(wx) {
       lastWx = wx || null;
+      tell('weather', lastWx);
       if (!wx) {
         weatherRow.style.display = 'none';
         weatherRow.classList.remove('is-reroll');
@@ -815,6 +869,7 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
      * object ({ glyph, name, tagline }) or null to hide (classic/no-biome runs). */
     setBiome(b) {
       lastBiome = b || null;
+      tell('biome', lastBiome);
       if (!b) { biomeRow.style.display = 'none'; return; }
       biomeRow.style.display = '';
       if (b.id) {
@@ -831,6 +886,7 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
      * actually does something, so the event reads as "the biome did that". */
     biomePing() {
       if (biomeRow.style.display === 'none') return;
+      tell('biomePing');
       biomeRow.classList.remove('is-ping');
       void biomeRow.offsetWidth;
       biomeRow.classList.add('is-ping');
@@ -928,6 +984,8 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
     // img (no material PNGs ship in Part 1 - flyArtToSlot's error handler would
     // remove it mid-flight). The bag chip is shown up front so the dest rect exists.
     flyMaterialToBag(mat, fromPos, delta, runTotal) {
+      // told at the grab, not at the DOM flight's landing: the headset HUD must not wait on window rAF
+      tell('bag', { mat, delta, runTotal });
       try {
         bagMat.textContent = (mat && mat.glyph) || '❔';
         bagCount.textContent = `×${Math.max(0, (runTotal | 0) - (delta | 0))}`;   // pre-arrival count
@@ -979,8 +1037,32 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
         prevCombo = null; tips.hideNow(); // next run's first update() sets the baseline silently
       }
       syncEmbers();
+      seen.visible = !!v;
+      if (!v) seen.hidden = false;
+      tell('visible', seen.visible);
+    },
+    /** The headset seam: fn(type, data) for every call above that changes what the run HUD shows.
+     * Returns the unsubscribe function. */
+    observe(fn) {
+      if (typeof fn !== 'function') return () => {};
+      watchers.add(fn);
+      return () => watchers.delete(fn);
+    },
+    /** What a watcher attaching mid-run needs: the latest values behind every readout. */
+    snapshot() {
+      return {
+        st: lastSt, visible: seen.visible, hidden: seen.hidden, picks: seen.picks, habits: seen.habits,
+        loadout: seen.loadout, clock: seen.clock, toys: lastToys, gold: seen.gold, weather: lastWx, biome: lastBiome,
+      };
+    },
+    /** The weather chip's click (Mood Ring reroll), for a headset button. Same guard as the DOM chip,
+     * which only takes clicks while it offers a reroll. */
+    clickWeather() {
+      if (lastWx && lastWx.rerollable && onWeatherClick) onWeatherClick();
     },
     dispose() {
+      watchers.clear();
+      if (liveHud === api) announceHud(null);
       clearTimeout(pulseTimer);
       clearTimeout(goldHideT1); clearTimeout(goldHideT2);
       clearTimeout(bagHideT1); clearTimeout(bagHideT2);
@@ -993,4 +1075,7 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
       picksWrap.remove(); dock.remove(); eyeBtn.remove(); heatTint.remove();
     },
   };
+  announceHud(api);
+  loadHeadsetHud();
+  return api;
 }

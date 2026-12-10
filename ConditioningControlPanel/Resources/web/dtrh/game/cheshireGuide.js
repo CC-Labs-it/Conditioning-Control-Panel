@@ -31,6 +31,10 @@
 
 import { CHESHIRE } from '../assets/vn/cheshire_script.js';
 import { S } from '../engine/settings.js';
+import { isHosted, hostMode } from '../bridge.js';
+
+/** webhost/meta.js TUTORIAL_SKIP_EVENT (the browser host fires it after a skip; spelled here, never imported). */
+const TUTORIAL_SKIP_EVENT = 'dtrh:tutorial-skip';
 
 export const TUTORIAL_STAGE = {
   NEW: 0,          // nothing seen
@@ -436,12 +440,26 @@ export function createCheshireGuide(opts) {
     log('cheshire: onboarding reset -> arc rewound');
   }
 
+  /** The browser host's "skip the tutorial" (webhost/meta.js skip-tutorial, the headset menu's row): onReset's
+   * twin the other way. The save already holds ARC_DONE; the arc jumps there now and any scene stops. Heard only
+   * on the web page with the browser host; the desktop app never registers the listener. */
+  function onSkip() {
+    cancelToken++; hubRunning = false;
+    stage = ARC_DONE;
+    schedule = null;
+    fired.clear();
+    try { vn.cancel(); } catch (e) { /* ignore */ }
+    log('cheshire: tutorial skipped -> ARC_DONE');
+  }
+  const skipOn = !isHosted && hostMode === 'web' && typeof window !== 'undefined' && typeof window.addEventListener === 'function';
+  if (skipOn) window.addEventListener(TUTORIAL_SKIP_EVENT, onSkip);
+
   const api = {
     onRunStarted, onRunEnded, tick, onEvent,
     suppressLessons, handleDiscovery, happyBeat, onReset,
     hub,
     stage: () => stage,
-    dispose() { hub.dispose(); schedule = null; },
+    dispose() { hub.dispose(); schedule = null; if (skipOn) window.removeEventListener(TUTORIAL_SKIP_EVENT, onSkip); },
   };
 
   // dev seam: --dtrh-m2test exposes the arc position + a stage jogger

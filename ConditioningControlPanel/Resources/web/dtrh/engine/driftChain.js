@@ -19,7 +19,7 @@ import { modDrift } from '../modContent.js';
 import { isMuted, onMuteChange } from '../shared/audioMute.js';
 import { audioUrl, altSrcFor } from '../shared/audioSrc.js';
 import { getLevel, onLevels } from './audioLevels.js';
-import { getAudioCtx, getMasterOut, makeSfxPlayer } from './audioBus.js';
+import { getAudioCtx, getMasterOut, makeSfxPlayer, voiceBus } from './audioBus.js';
 
 const BASE = '/dtrh/assets/barks/';
 const SFX_BASE = '/dtrh/assets/bubbles/sfx/';
@@ -42,6 +42,30 @@ const SENSORY_DEPTH_REF = 4000; // depth where the sensory weighting saturates
 const RATE_BASE_SPEED = 6;      // tube speed at which the voice plays at 1.0x
 const RATE_MAX_SPEED = 30;      // tube speed at which the voice hits its ceiling
 const RATE_MAX = 1.43;          // +43% tempo flat out (pitch preserved by default)
+
+// ---- the browser host's seam (VR wave 10, lane S) ------------------------------
+// Only webhost/packSound.js calls setDriftHost, and webhost/ is loaded in web mode
+// only, so inside the desktop app `host` keeps its resting values and every check
+// below passes exactly as before. In web mode the chosen niche pack sets:
+//   voice  'sissy' | 'circe' = that voice's lines, in place of the game's own pick
+//          (audioLevels.getVoice, which holds circe back); null = no spoken line
+//          at all; undefined = the game's own pick.
+//   allow  a Set of 'mod/file' keys the host serves (webhost/voiceSubset.js), so
+//          the chain never asks for a clip the website does not carry; null = all.
+const host = { voice: undefined, allow: null };
+const liveChains = new Set();
+export function setDriftHost({ voice, allow } = {}) {
+  host.voice = voice === 'sissy' || voice === 'circe' || voice === null ? voice : undefined;
+  host.allow = allow instanceof Set ? allow : null;
+}
+export function driftHostState() {
+  return { voice: host.voice, allowed: host.allow ? host.allow.size : null };
+}
+/** Is any drift chain speaking a line right now? (webhost/packMusic.js ducks the music under it.) */
+export function driftSpeaking() {
+  for (const c of liveChains) { try { if (c.isSpeaking()) return true; } catch (e) { /* ignore */ } }
+  return false;
+}
 
 export function createDriftChain({ getDepth }) {
   // One shared element: the chain speaks one line at a time. crossOrigin so a
@@ -87,7 +111,9 @@ export function createDriftChain({ getDepth }) {
       const src = ctx.createMediaElementSource(el);
       voiceGain = ctx.createGain();
       voiceGain.gain.value = getLevel('voice');
-      src.connect(voiceGain); voiceGain.connect(getMasterOut() || ctx.destination);
+      // voiceBus is null unless the headset switched its buses on (audioBus.js seam): then the
+      // whisper binds to a unity bus the headset can place by the ear, and nothing else changes.
+      src.connect(voiceGain); voiceGain.connect(voiceBus('whisper') || getMasterOut() || ctx.destination);
       el.volume = 1; // loudness lives in the gain node now
     } catch (e) { voiceGain = null; }
   }
@@ -159,8 +185,10 @@ export function createDriftChain({ getDepth }) {
   // set. Only biome lines are dual-voiced; untagged / region-only entries stay
   // voice-agnostic (the shipped backbone corpus). Fed by setVoice from chaosRun.
   let curVoice = 'sissy';
+  const voiceNow = () => (host.voice === undefined ? curVoice : host.voice);
   const inRegion = (b) => (!b.region || b.region === curRegion)
-    && (!b.biome || (b.biome === curBiome && (b.mod || 'sissy') === curVoice));
+    && (!b.biome || (b.biome === curBiome && (b.mod || 'sissy') === voiceNow()))
+    && (!host.allow || host.allow.has(keyOf(b)));
   function setRegion(n) { curRegion = (n | 0) || 0; }
   function setBiome(id) { curBiome = id || null; }
   // Voice swap. Only biome lines are dual-voiced; the shared backbone is sissy
@@ -174,6 +202,7 @@ export function createDriftChain({ getDepth }) {
     const next = v === 'circe' ? 'circe' : 'sissy';
     if (next === curVoice) return;
     curVoice = next;
+    if (host.voice !== undefined) return;   // the browser host's pack holds the voice: nothing audible changes
     if (!started || disposed || document.hidden || isMuted()) return;
     const cur = currentBark;
     if (!cur) return;
@@ -190,6 +219,7 @@ export function createDriftChain({ getDepth }) {
   }
 
   function pick(poolId) {
+    if (host.voice === null) return null;   // the browser host's pack has no voice: no line at all
     const pool = poolSrc(poolId);
     if (!pool || !pool.length) return null;
     let eligible = pool.map((_, i) => i).filter((i) => inRegion(pool[i]) && keyOf(pool[i]) !== lastKey);
@@ -197,7 +227,7 @@ export function createDriftChain({ getDepth }) {
     // them over the shared (sissy) backbone so the circe toggle is actually
     // heard - fall back to the backbone only when no circe line fits the
     // current biome (between biomes / classic runs), rather than going silent.
-    if (curVoice === 'circe') {
+    if (voiceNow() === 'circe') {
       const circeElig = eligible.filter((i) => pool[i].biome);
       if (circeElig.length) eligible = circeElig;
     }
@@ -420,6 +450,7 @@ export function createDriftChain({ getDepth }) {
   function dispose() {
     stop();
     disposed = true;
+    liveChains.delete(api);
     clearInterval(watchdog);
     offMute();
     offLevels();
@@ -434,5 +465,7 @@ export function createDriftChain({ getDepth }) {
   // read-only state for the ?e2e hook
   const debugState = () => ({ started, blocksLeft, region: curRegion, biome: curBiome, voice: curVoice, speaking: !el.paused, routed: !!voiceGain, duck });
 
-  return { start, stop, setSpeed, setDuck, setRegion, setBiome, setVoice, isSpeaking, dispose, debugState };
+  const api = { start, stop, setSpeed, setDuck, setRegion, setBiome, setVoice, isSpeaking, dispose, debugState };
+  liveChains.add(api);
+  return api;
 }

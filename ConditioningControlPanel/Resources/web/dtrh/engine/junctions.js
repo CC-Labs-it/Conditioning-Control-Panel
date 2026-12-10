@@ -59,6 +59,8 @@ import { RADIUS, FOG_COLOR, FOG_DENSITY } from './tunnel.js';
 import { makeGlowTex, makeFrameTex, makeNamePanelTex } from './powerupDrops.js';
 import { intToHex } from './settings.js';
 import { loadTexture } from '../shared/assets.js';
+import { Q } from '../shared/quality.js';
+import { buildMergedShatter, writeMergedShatter } from './xr/shatter.js';   // headset only (Q.xr): one-draw shatter
 
 const ART = 'https://ccp.art/';   // power-up card art CDN (matches powerupDrops.js)
 
@@ -668,6 +670,7 @@ export function createJunctions({ scene, layout, nav, tunnel, spawner }) {
         ? new THREE.Color(reward.frameCol).lerp(new THREE.Color(0xffffff), 0.35).getHex()
         : (reward.kind === 'consumable' ? 0xa9f0e6 : 0xe0b3ff));
     const group = new THREE.Group();
+    group.name = 'junction-door';   // a family for lane C's census (headset draw counts)
     group.position.copy(pos);
     group.quaternion.copy(quat);
     group.scale.setScalar(PRIZE_SCALE);
@@ -836,6 +839,7 @@ export function createJunctions({ scene, layout, nav, tunnel, spawner }) {
       extensions: { derivatives: true }, // fwidth() line AA (core on WebGL2)
     });
     const tube = new THREE.Mesh(tubeGeo, mat);
+    tube.name = 'junction-vein';
     scene.add(tube);
 
     // everything seated at the mouth (seal disc, media card) faces back down the
@@ -850,6 +854,7 @@ export function createJunctions({ scene, layout, nav, tunnel, spawner }) {
     const sealGeo = new THREE.CircleGeometry(VEIN_RADIUS * 0.95, 32);
     const sealMat = new THREE.MeshBasicMaterial({ color: 0x140a16, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
     const seal = new THREE.Mesh(sealGeo, sealMat);
+    seal.name = 'junction-seal';
     seal.position.copy(mouth).addScaledVector(dir, 0.2);
     seal.quaternion.copy(mouthQuat);
     scene.add(seal);
@@ -867,12 +872,14 @@ export function createJunctions({ scene, layout, nav, tunnel, spawner }) {
     const endDiscGeo = new THREE.CircleGeometry(VEIN_RADIUS * 1.02, 24);
     const endDiscMat = new THREE.MeshBasicMaterial({ color: fogCol().clone(), side: THREE.DoubleSide });
     const endDisc = new THREE.Mesh(endDiscGeo, endDiscMat);
+    endDisc.name = 'junction-end';
     endDisc.position.copy(endPos);
     endDisc.lookAt(endPos.clone().addScaledVector(endTan, -1));
     scene.add(endDisc);
     const endRingGeo = new THREE.RingGeometry(VEIN_RADIUS * 0.96, RADIUS * 1.2, 32);
     const endRingMat = new THREE.MeshBasicMaterial({ color: fogCol().clone(), side: THREE.DoubleSide });
     const endRing = new THREE.Mesh(endRingGeo, endRingMat);
+    endRing.name = 'junction-end';
     endRing.position.copy(endPos);
     endRing.quaternion.copy(endDisc.quaternion);
     scene.add(endRing);
@@ -977,6 +984,7 @@ export function createJunctions({ scene, layout, nav, tunnel, spawner }) {
       extensions: { derivatives: true }, // fwidth() line AA (core on WebGL2)
     });
     const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'junction-room';
     mesh.position.copy(C);
     scene.add(mesh);
     return { mesh, geo, mat };
@@ -1013,6 +1021,7 @@ export function createJunctions({ scene, layout, nav, tunnel, spawner }) {
       depthWrite: false, depthTest: false, side: THREE.DoubleSide,
     });
     const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'junction-title';
     mesh.renderOrder = 900;
     mesh.position.copy(C).addScaledVector(dir, G.roomR * 0.72);
     mesh.lookAt(park);   // face the camera's park just inside the entry
@@ -1038,6 +1047,7 @@ export function createJunctions({ scene, layout, nav, tunnel, spawner }) {
     // above the title (0.42 at 0.72R): the row crowns the room like a marquee
     const dir = mean.clone().add(new THREE.Vector3(0, 0.80, 0)).normalize();
     const group = new THREE.Group();
+    group.name = 'junction-biomes';
     group.position.copy(C).addScaledVector(dir, G.roomR * 0.72);
     group.lookAt(park);   // children (plane +Z) face the camera's park
     scene.add(group);
@@ -1178,10 +1188,30 @@ export function createJunctions({ scene, layout, nav, tunnel, spawner }) {
     const sc = new THREE.Vector3(); wm.decompose(new THREE.Vector3(), new THREE.Quaternion(), sc);
     const w = sc.x, h = sc.y;
     const grp = new THREE.Group();
+    grp.name = 'junction-shatter';
     grp.applyMatrix4(wm);
     grp.scale.set(1, 1, 1); // shards carry their own sizes; strip the plane scale
     const N = 4, sw = w / N, sh = h / N;
     const shards = [];
+    if (Q.xr) {   // headset: the same 16 shards in ONE draw instead of 16 (32 with two passes) per eye
+      const merged = buildMergedShatter(THREE, tex, N, sw, sh);
+      grp.add(merged.mesh);
+      for (let iy = 0; iy < N; iy++) {
+        for (let ix = 0; ix < N; ix++) {
+          const pivot = new THREE.Object3D();   // a shard's transform only; the merged mesh draws it
+          pivot.position.set((ix - (N - 1) / 2) * sw, (iy - (N - 1) / 2) * sh, 0);
+          const vel = new THREE.Vector3((ix - (N - 1) / 2) + (Math.random() - 0.5), (iy - (N - 1) / 2) + (Math.random() - 0.5), (Math.random() - 0.3) * 2)
+            .multiplyScalar(0.9);
+          shards.push({ mesh: pivot, mat: merged.mat, geo: null, vel, spin: (Math.random() - 0.5) * 8 });
+        }
+      }
+      writeMergedShatter(merged, shards);
+      scene.add(grp);
+      shatters.push({ grp, shards, merged, life: 0, dur: 0.6, card: vein.card });
+      if (vein.card && vein.card.hide) vein.card.hide();
+      vein.card = null;
+      return;
+    }
     for (let iy = 0; iy < N; iy++) {
       for (let ix = 0; ix < N; ix++) {
         const g = new THREE.PlaneGeometry(sw * 0.92, sh * 0.92);
@@ -1217,8 +1247,10 @@ export function createJunctions({ scene, layout, nav, tunnel, spawner }) {
         sh.mesh.rotation.z += sh.spin * dt;
         sh.mat.opacity = 1 - k;
       }
+      if (s.merged) writeMergedShatter(s.merged, s.shards);
       if (k >= 1) {
-        for (const sh of s.shards) { sh.geo.dispose(); sh.mat.dispose(); }
+        if (s.merged) { s.merged.geo.dispose(); s.merged.mat.dispose(); }
+        else for (const sh of s.shards) { sh.geo.dispose(); sh.mat.dispose(); }
         scene.remove(s.grp);
         if (s.card && s.card.dispose) { try { s.card.dispose(); } catch (e) { /* ignore */ } }
         shatters.splice(i, 1);

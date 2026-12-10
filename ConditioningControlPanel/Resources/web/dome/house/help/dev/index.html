@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hypnodrome help lane</title>
+    <!-- Lane HELP's own look page: the real Drift (dome/main.js) with a stand-in house from the contract, so the cards,
+         the options menu, the pause look and the Y chip can be seen before lane HOUSE lands. Never linked; the house
+         page (dome/house/index.html) is the real one. -->
+    <script type="importmap">
+    { "imports": { "three": "/dtrh/vendor/three/three.module.min.js", "three/addons/": "/dtrh/vendor/three/addons/" } }
+    </script>
+    <style>
+      html, body { margin: 0; height: 100%; background: #1c1020; overflow: hidden; }
+      canvas#dome { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+      #note { display: none; }
+      #start-error[hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <canvas id="dome"></canvas>
+    <div id="note"><div id="note-title">hypnodrome</div><div id="note-fill"></div></div>
+    <div id="start-error" hidden><div data-part="line"></div><div data-part="raw"></div><div data-part="facts"></div></div>
+    <button id="enter-vr" type="button" hidden>Enter VR</button>
+    <script type="module" src="./dev.js"></script>
+  </body>
+</html>

@@ -20,6 +20,7 @@ import { getLevel } from './audioLevels.js';
 import { makeSfxPlayer } from './audioBus.js';
 import { pickExit, runExit } from './flashExit.js';
 import { motionLevel } from '../shared/motion.js';
+import { isHosted, hostMode } from '../bridge.js';
 
 const BASE = '/dtrh/assets/bubbles/';
 
@@ -79,6 +80,41 @@ const pick = (arr) => arr[(Math.random() * arr.length) | 0];
 const lerp = (a, b, t) => a + (b - a) * t;
 const now = () => performance.now() / 1000;
 
+// ---- the headset seam (VR wave 8) ----
+// In an immersive WebXR session only the WebGL canvas reaches the eyes, so every effect this file draws
+// into the DOM (a veil's wash or overlay, a flash clip, a whispered word) is invisible there. The world
+// version (game/xrVeil.js) is fed by one source: field.observe(fn) hears (type, data) for overlay, wash,
+// canvasGlitch, clip, clipEnd, word and clear, carrying the very values the DOM element was given and who
+// asked for it (origin 'veil' for a tunnel crossing, 'pop' for a popped bubble, 'burst' for the payload's
+// flash burst). The seam only forwards: it touches no DOM and changes no timing, and with nobody watching
+// each call site costs one size check and builds nothing. onBubblesFx(fn) hands watchers the live field
+// (null once it is disposed). The headset module is loaded only on the web page with the browser stand-in
+// host (host=web), never inside the desktop app.
+let liveFx = null;
+const fxListeners = new Set();
+/** Hear the live bubble field's seam now (if one exists) and whenever one is built or disposed (null). */
+export function onBubblesFx(fn) {
+  fxListeners.add(fn);
+  if (liveFx) { try { fn(liveFx); } catch (e) { /* ignore */ } }
+  return () => fxListeners.delete(fn);
+}
+function announceFx(f) {
+  liveFx = f;
+  for (const fn of fxListeners) { try { fn(f); } catch (e) { /* a listener must never break the field */ } }
+}
+let headsetVeilLoad = null;
+function loadHeadsetVeil() {
+  if (isHosted || hostMode !== 'web' || headsetVeilLoad) return;
+  headsetVeilLoad = import('../game/xrVeil.js').then((m) => m.autoInstall()).catch(() => null);
+}
+/** How long each rh-fx wash runs when this file leaves it to its CSS animation (styles.css). */
+const FX_CSS_MS = { 'rh-fx-flash': 5000, 'rh-fx-glitch': 420, 'rh-fx-prism': 900, 'rh-fx-drain': 5000 };
+/** Which effect each DOM class draws (rh-fx-flash is the pink wash: the pink veil, a flash with no media, a jackpot). */
+const FX_KIND = { 'rh-fx-spiralvid': 'spiral', 'rh-fx-glitchvid': 'glitch', 'rh-fx-flash': 'pink', 'rh-fx-glitch': 'glitch',
+  'rh-fx-drain': 'braindrain', 'rh-fx-prism': 'prism' };
+const GLITCH_CANVAS_MS = 420;   // .rh-canvas-glitch runs 0.42 s
+const WORD_MS = 500;            // .rh-sublim-word runs 0.5 s
+
 // SFX go through the shared WebAudio player (audioBus.makeSfxPlayer): decoded
 // AudioBuffers on the one fall-wide context are near-free to fire on the pop
 // frame, overlap naturally, and - unlike element clones - actually respect the
@@ -116,6 +152,14 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
   hud.appendChild(fx);
 
   let score = 0, combo = 0, lastPop = -999;
+
+  // the headset seam's watchers (see onBubblesFx); every call site checks watchers.size first
+  const watchers = new Set();
+  const tell = (type, data) => {
+    for (const fn of watchers) { try { fn(type, data); } catch (e) { /* a watcher must never break the DOM layer */ } }
+  };
+  let fxOrigin = 'pop';   // who asked for the effect firing now: triggerVeil sets 'veil' around its fireEffect
+  let clipSeq = 0;
 
   // ---- bubble pool ---------------------------------------------------------
   const live = new Set();
@@ -213,7 +257,7 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
   // type replaces the old one; DIFFERENT types stack (that stacking is the
   // "effect chain" the director listens for).
   const overlays = new Map();
-  function overlayVideo(src, cls, maxMs, loop, fxop) {
+  function overlayVideo(src, cls, maxMs, loop, fxop, origin = fxOrigin) {
     const prev = overlays.get(cls);
     if (prev) { window.clearTimeout(prev.timer); releasePlayer(prev.v); prev.v.remove(); overlays.delete(cls); }
     const v = document.createElement('video');
@@ -222,6 +266,7 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
     v.src = src;
     v.muted = true; v.autoplay = true; v.loop = !!loop; v.playsInline = true;
     fx.appendChild(v);
+    if (watchers.size) tell('overlay', { cls, kind: FX_KIND[cls], src, video: true, loop: !!loop, opacity: fxop == null ? null : fxop, durMs: maxMs, origin });
     const rec = { v, timer: 0 };
     overlays.set(cls, rec);
     const finish = () => {
@@ -237,7 +282,7 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
 
   // Same slot as overlayVideo but for a still/gif image (custom spiral drops).
   // An <img> animates its gif natively - no decoding needed at this layer.
-  function overlayImage(src, cls, maxMs, fxop) {
+  function overlayImage(src, cls, maxMs, fxop, origin = fxOrigin) {
     const prev = overlays.get(cls);
     if (prev) { window.clearTimeout(prev.timer); releasePlayer(prev.v); prev.v.remove(); overlays.delete(cls); }
     const el = document.createElement('img');
@@ -245,6 +290,7 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
     if (fxop != null) el.style.setProperty('--fxop', String(fxop));
     el.src = src;
     fx.appendChild(el);
+    if (watchers.size) tell('overlay', { cls, kind: FX_KIND[cls], src, video: false, loop: false, opacity: fxop == null ? null : fxop, durMs: maxMs, origin });
     const rec = { v: el, timer: 0 };
     overlays.set(cls, rec);
     rec.timer = window.setTimeout(() => {
@@ -261,7 +307,7 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
   // callers fall back to the built-in CSS flash. No bundled flash clips ship.
   const hasFlashMedia = () => !!(media && media.hasUserMedia && media.hasUserMedia());
   const FLASH_LIVE_CAP = mobile ? 3 : 20; // cap concurrent flash-clip decoders (raised so the 'flash gifs' slider can reach 10 + hydra children; phones stay conservative)
-  function spawnFlash(gen) {
+  function spawnFlash(gen, origin = fxOrigin) {
     if (flashLive.size >= FLASH_LIVE_CAP) return; // too many decoders live: skip this one
     // Flash bubbles draw from the PLAYER's own media pool (no bundled clips ship).
     // Resolve a URL async, then build the clickable clip; an empty pool spawns
@@ -272,13 +318,13 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
       || (has && media.drawKind && Math.random() < 0.6 && media.drawKind('video'))
       || (has && media.draw ? media.draw() : null);
     if (!picked || !picked.acquire) return;
-    picked.acquire().then((a) => { if (a && a.url) buildFlashClip(gen, picked.kind, a.url); }).catch(() => {});
+    picked.acquire().then((a) => { if (a && a.url) buildFlashClip(gen, picked.kind, a.url, origin); }).catch(() => {});
   }
 
   // Build one clickable flash clip from a resolved user-media URL. A video plays
   // once and ends; an image just holds for the timeout. Both share the hydra pop +
   // ripple-fling teardown (releasePlayer no-ops on the <img>).
-  function buildFlashClip(gen, kind, url) {
+  function buildFlashClip(gen, kind, url, origin = fxOrigin) {
     if (flashLive.size >= FLASH_LIVE_CAP) return;   // re-check: the acquire resolved async
     const isLoop = kind === 'loop';              // a moving picture: loops for the whole hold
     const isVideo = kind === 'video' || isLoop;
@@ -289,18 +335,24 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
     const sizeVw = (gen >= 2 ? 19 : gen === 1 ? 26 : 34) * 0.7 * S.gifSize; // 30% smaller base (bubbles + tube-zone flashes)
     v.style.setProperty('--w', `${sizeVw.toFixed(1)}vw`);
     v.style.setProperty('--gifop', String(S.gifOpacity));
-    v.style.left = `${rand(16, 84)}%`;
-    v.style.top = `${rand(22, 78)}%`;
+    const left = rand(16, 84), top = rand(22, 78);
+    v.style.left = `${left}%`;
+    v.style.top = `${top}%`;
     fx.appendChild(v);
     flashLive.add(v);
+    const id = watchers.size ? ++clipSeq : 0;   // the headset seam's handle on this clip (0 = nobody watching)
+    if (id) tell('clip', { id, kind, url, el: v, gen, widthVw: sizeVw, left, top, opacity: S.gifOpacity, durMs: FLASH_MAX_MS, origin });
+    let told = false;
+    const tellEnd = () => { if (id && !told) { told = true; if (watchers.size) tell('clipEnd', { id }); } };
 
     let timer = 0, done = false;
-    const finish = () => { if (done) return; done = true; window.clearTimeout(timer); releasePlayer(v); v.remove(); flashLive.delete(v); };
+    const finish = () => { if (done) return; done = true; window.clearTimeout(timer); releasePlayer(v); v.remove(); flashLive.delete(v); tellEnd(); };
     v._flashFinish = finish;   // the ripple's fling reuses this exact teardown
     // How it leaves (flashExit.js): a pop draws a style, running out of time is the soft fade.
     const leave = (style) => {
       if (done || v._leaving || v._flung) return;
       v._leaving = true;
+      tellEnd();
       if (isVideo) { try { v.pause(); } catch (e) { /* ignore */ } }   // hold the frame it leaves on
       runExit(v, style, { level: motionLevel(), done: finish });
     };
@@ -331,21 +383,22 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
         // apart too: even off the pop frame, two cold decoder starts landing on
         // the SAME frame is its own skip on phones
         if (mobile) {
-          window.setTimeout(() => { if (!frozen) spawnFlash(gen + 1); }, 60);
-          window.setTimeout(() => { if (!frozen) spawnFlash(gen + 1); }, 220);
-        } else { spawnFlash(gen + 1); spawnFlash(gen + 1); }
+          window.setTimeout(() => { if (!frozen) spawnFlash(gen + 1, origin); }, 60);
+          window.setTimeout(() => { if (!frozen) spawnFlash(gen + 1, origin); }, 220);
+        } else { spawnFlash(gen + 1, origin); spawnFlash(gen + 1, origin); }
       }
     });
     if (isVideo) v.play().catch(() => {});
   }
 
-  function simpleFx(cls, ms, fxop) {
+  function simpleFx(cls, ms, fxop, origin = fxOrigin) {
     const old = fx.querySelector('.' + cls);   // same wash refreshes; different ones stack
     if (old) old.remove();
     const el = document.createElement('div');
     el.className = `rh-fx ${cls}`;
     if (fxop != null) el.style.setProperty('--fxop', String(fxop));
     fx.appendChild(el);
+    if (watchers.size) tell('wash', { cls, kind: FX_KIND[cls], opacity: fxop == null ? null : fxop, durMs: ms || FX_CSS_MS[cls] || 0, origin });
     if (ms) window.setTimeout(() => el.remove(), ms);
     else el.addEventListener('animationend', () => el.remove(), { once: true });
   }
@@ -358,6 +411,7 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
   function flashWords(n) {
     const words = activeWords();
     if (!words.length) return; // every word switched off: nothing to whisper
+    const origin = fxOrigin;
     for (let i = 0; i < n; i++) {
       window.setTimeout(() => {
         const word = pick(words);
@@ -365,6 +419,7 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
         el.className = 'rh-sublim-word';
         el.textContent = word;
         fx.appendChild(el);
+        if (watchers.size) tell('word', { word, durMs: WORD_MS, origin });
         el.addEventListener('animationend', () => el.remove(), { once: true });
         // whisper the matching trigger drop as the word flashes (built-in words
         // only; custom words have no drop and flash silently)
@@ -379,6 +434,7 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
     // phones right as you pop. Skip it on mobile; the glitch wash overlay still fires.
     if (mobile) return;
     canvas.classList.add('rh-canvas-glitch');
+    if (watchers.size) tell('canvasGlitch', { durMs: GLITCH_CANVAS_MS, origin: fxOrigin });
     window.setTimeout(() => canvas.classList.remove('rh-canvas-glitch'), 420);
   }
 
@@ -388,7 +444,7 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
         if (hasFlashMedia()) {
           // phones: push the clip's decoder cold-start off the pop frame, so
           // the pop animation + sfx land clean and the video joins a beat later
-          if (mobile) window.setTimeout(() => { if (!frozen && !paused) spawnFlash(0); }, 60);
+          if (mobile) { const origin = fxOrigin; window.setTimeout(() => { if (!frozen && !paused) spawnFlash(0, origin); }, 60); }
           else spawnFlash(0);
         } else simpleFx('rh-fx-flash', 0, S.pinkOpacity);   // no user media: abstract CSS flash
         playVoice(FLASH_VOICES);
@@ -416,9 +472,10 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
           // pulls a looping user VIDEO if the pool has one, else the CSS glitch.
           const vid = (!mobile && hasFlashMedia() && media.drawKind) ? media.drawKind('video') : null;
           if (vid && vid.acquire) {
+            const origin = fxOrigin;
             vid.acquire()
-              .then((a) => { if (a && a.url) overlayVideo(a.url, 'rh-fx-glitchvid', FLASH_MAX_MS, true, 0.3 * S.glitch); else simpleFx('rh-fx-glitch'); })
-              .catch(() => simpleFx('rh-fx-glitch'));
+              .then((a) => { if (a && a.url) overlayVideo(a.url, 'rh-fx-glitchvid', FLASH_MAX_MS, true, 0.3 * S.glitch, origin); else simpleFx('rh-fx-glitch', undefined, undefined, origin); })
+              .catch(() => simpleFx('rh-fx-glitch', undefined, undefined, origin));
           } else simpleFx('rh-fx-glitch');
         }
         break;
@@ -457,6 +514,7 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
       el.textContent = word;
       fx.appendChild(el);
       el.addEventListener('animationend', () => el.remove(), { once: true });
+      if (watchers.size) tell('word', { word, durMs: WORD_MS, origin: 'veil' });
     }
     const drop = SUBLIMINAL_DROPS[dropSlug(word)];
     if (drop) audio.play(DROP_BASE + drop, getLevel('drops'));
@@ -466,7 +524,9 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
   // them on its own held/running state instead (scene.js onVeilPass).
   function triggerVeil(kind, force = false) {
     if ((paused && !force) || frozen) return;
-    fireEffect(kind);            // the wash/overlay (+ director boost via onEffect)
+    fxOrigin = 'veil';           // the headset seam names what it hears as a crossing
+    try { fireEffect(kind); }    // the wash/overlay (+ director boost via onEffect)
+    finally { fxOrigin = 'pop'; }
     const word = getVeilWords()[kind];
     if (word) flashDrop(word);   // the snap: whispered drop + flashed word, in sync
   }
@@ -481,7 +541,7 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
     const count = Math.max(1, (n != null ? n : S.flashCount) | 0);
     for (let i = 0; i < count; i++) {
       // stagger cold <video> starts so N decoders don't all land on one frame
-      window.setTimeout(() => { if (!frozen) spawnFlash(0); }, i * (mobile ? 120 : 55));
+      window.setTimeout(() => { if (!frozen) spawnFlash(0, 'burst'); }, i * (mobile ? 120 : 55));
     }
   }
 
@@ -626,6 +686,7 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
 
   // ---- fill / population ---------------------------------------------------
   function clearAll() {
+    if (watchers.size && flashLive.size) tell('clear', { clips: flashLive.size });
     for (const rec of live) rec.wrap.remove();
     live.clear();
     for (const v of flashLive) { releasePlayer(v); v.remove(); }
@@ -710,7 +771,14 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
   setIntensity(0);
   scheduleEntrance();
 
+  // the headset seam: watchers hear every effect from here on; the web page loads the world version
+  const seam = { observe(fn) { watchers.add(fn); return () => watchers.delete(fn); } };
+  announceFx(seam);
+  loadHeadsetVeil();
+
   function dispose() {
+    if (liveFx === seam) announceFx(null);
+    watchers.clear();
     clearEntrance();
     window.clearInterval(topupTimer);
     canvas.classList.remove('rh-canvas-glitch');
