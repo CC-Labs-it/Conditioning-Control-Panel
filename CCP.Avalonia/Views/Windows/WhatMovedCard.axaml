@@ -35,7 +35,7 @@
             <Grid>
                 <TextBlock Text="{loc:Str whatmoved_title}" FontSize="24" FontWeight="ExtraBold"
                            Foreground="{DynamicResource PinkBrush}"/>
-                <Button x:Name="BtnX" HorizontalAlignment="Right" AutomationProperties.Name="{loc:Str btn_close}"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnX" HorizontalAlignment="Right" AutomationProperties.Name="{loc:Str btn_close}"
                         VerticalAlignment="Top" Background="Transparent" Foreground="#99FFFFFF"
                         BorderThickness="0" FontSize="13" Cursor="Hand" Padding="4,0">
                     <fx:IconGlyph Kind="Dismiss" Size="13"/>

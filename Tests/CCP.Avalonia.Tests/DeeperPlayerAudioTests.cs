@@ -271,11 +271,23 @@ public sealed class DeeperPlayerAudioTests
             Assert.Equal("1:40", win.FindControl<TextBlock>("TxtTotal")!.Text);
             win.UpdateLayout();
             var waveform = win.FindControl<Canvas>("WaveformCanvas")!;
-            var halfway = waveform.TranslatePoint(new Point(waveform.Bounds.Width * 0.5, 20), win)!.Value;
+            // WPF EnhancementPlayerWindow.xaml:474-475: the canvas has no Background, so with no waveform
+            // drawn a press on the empty pane hits nothing and the clip stays where it was.
+            var empty = waveform.TranslatePoint(new Point(waveform.Bounds.Width * 0.5, 20), win)!.Value;
+            win.MouseDown(empty, global::Avalonia.Input.MouseButton.Left);
+            win.MouseUp(empty, global::Avalonia.Input.MouseButton.Left);
+            Assert.Equal(30, first.PositionSeconds, 3);
+            // Drawn full-height bars (WPF RenderWaveform, one 1.2 px stroke a column) take the press and seek.
+            typeof(EnhancementPlayerWindow).GetField("_peaks", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(win, Enumerable.Repeat(1f, 4000).ToArray());
+            Invoke(win, "RenderWaveform");
+            win.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+            var midY = waveform.Bounds.Height / 2;
+            var halfway = waveform.TranslatePoint(new Point(waveform.Bounds.Width * 0.5, midY), win)!.Value;
             win.MouseDown(halfway, global::Avalonia.Input.MouseButton.Left);
             win.MouseUp(halfway, global::Avalonia.Input.MouseButton.Left);
             Assert.Equal(50, first.PositionSeconds, 3);
-            var point = waveform.TranslatePoint(new Point(waveform.Bounds.Width * 0.25, 20), win)!.Value;
+            var point = waveform.TranslatePoint(new Point(waveform.Bounds.Width * 0.25, midY), win)!.Value;
             win.MouseDown(point, global::Avalonia.Input.MouseButton.Left);
             win.MouseUp(point, global::Avalonia.Input.MouseButton.Left);
             Assert.Equal(25, first.PositionSeconds, 3);

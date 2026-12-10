@@ -68,7 +68,7 @@
         <!-- WPF AccountSettingsSection.xaml (main 2ecd886350): a prepaid pass code (crypto on the website, or a gift)
              is redeemed here. One quiet link under the tier card; the box it opens also takes the weekly post code.
              TextBlock content: a Button would read an underscore in the label as an access key. -->
-        <Button x:Name="BtnRedeemCode" Background="Transparent" Foreground="{DynamicResource TextSecondaryBrush}"
+        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnRedeemCode" Background="Transparent" Foreground="{DynamicResource TextSecondaryBrush}"
                 BorderThickness="0" Padding="4,2" Margin="0,-4,0,12" FontSize="12" HorizontalAlignment="Left"
                 Cursor="Hand" Click="BtnRedeemCode_Click">
             <TextBlock Text="{loc:Str pass_redeem_door}"/>
@@ -96,7 +96,7 @@
                         <TextBlock x:Name="TxtPatreonTier" Text="{loc:Str label_login_to_unlock_exclusive_features}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"/>
                     </StackPanel>
 
-                    <Button x:Name="BtnPatreonLogin" Grid.Column="1"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnPatreonLogin" Grid.Column="1"
                             Background="#FF424D" Foreground="White"
                             BorderThickness="0" Padding="15,8"
                             FontWeight="Bold" FontSize="12"
@@ -126,7 +126,7 @@
                         <TextBlock x:Name="TxtSubscribeStarTier" Text="{loc:Str label_login_to_unlock_exclusive_features}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"/>
                     </StackPanel>
 
-                    <Button x:Name="BtnSubscribeStarLogin" Grid.Column="1"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnSubscribeStarLogin" Grid.Column="1"
                             Background="#009E8F" Foreground="White"
                             BorderThickness="0" Padding="15,8"
                             FontWeight="Bold" FontSize="12"
@@ -156,7 +156,7 @@
                         <TextBlock x:Name="TxtDiscordInfo" Text="{loc:Str label_link_discord_for_community_features}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"/>
                     </StackPanel>
 
-                    <Button x:Name="BtnDiscordLogin" Grid.Column="1"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnDiscordLogin" Grid.Column="1"
                             Background="#5865F2" Foreground="White"
                             BorderThickness="0" Padding="15,8"
                             FontWeight="Bold" FontSize="12"
@@ -185,14 +185,14 @@
                                    TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button x:Name="BtnChasterOpen"
+                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnChasterOpen"
                                 Background="Transparent" Foreground="{DynamicResource TextLightBrush}"
                                 BorderBrush="#FF6B8A" BorderThickness="1" Padding="12,7" Margin="0,0,8,0"
                                 FontWeight="Bold" FontSize="12" Cursor="Hand"
                                 Click="BtnChasterOpen_Click">
                             <TextBlock Text="{loc:Str chaster_account_open}"/>
                         </Button>
-                        <Button x:Name="BtnChasterLink"
+                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnChasterLink"
                                 Background="#FF6B8A" Foreground="White"
                                 BorderThickness="0" Padding="15,8"
                                 FontWeight="Bold" FontSize="12" Cursor="Hand"
@@ -224,7 +224,7 @@
                                Margin="0,0,0,10" IsVisible="False"/>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                        <Button x:Name="BtnLinkPatreon"
+                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnLinkPatreon"
                                 Background="#FF424D" Foreground="White"
                                 BorderThickness="0" Padding="15,8" Margin="0,0,10,0"
                                 FontWeight="Bold" FontSize="12"
@@ -232,7 +232,7 @@
                                 Click="BtnLinkPatreon_Click">
                             <fx:IconLabel x:Name="TxtBtnLinkPatreon" Key="btn_link_patreon"/>
                         </Button>
-                        <Button x:Name="BtnLinkDiscord"
+                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnLinkDiscord"
                                 Background="#5865F2" Foreground="White"
                                 BorderThickness="0" Padding="15,8"
                                 FontWeight="Bold" FontSize="12"
@@ -260,7 +260,7 @@
                                Foreground="{DynamicResource TextMutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10"/>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                        <Button x:Name="BtnBackupSettingsNow"
+                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnBackupSettingsNow"
                                 Background="{DynamicResource SecondaryBrush}" Foreground="White"
                                 BorderThickness="0" Padding="15,8" Margin="0,0,10,0"
                                 FontWeight="Bold" FontSize="12"
@@ -269,7 +269,7 @@
                             <fx:IconLabel x:Name="TxtBtnBackupSettingsNow" Key="btn_backup_now" Kind="Cloud"/>
 
                         </Button>
-                        <Button x:Name="BtnRestoreSettings"
+                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnRestoreSettings"
                                 Background="Transparent" Foreground="{DynamicResource SecondaryBrush}"
                                 BorderBrush="{DynamicResource SecondaryBrush}" BorderThickness="1" Padding="15,8"
                                 FontWeight="Bold" FontSize="12"
@@ -307,7 +307,7 @@
                                TextWrapping="Wrap" Margin="0,2,0,12"/>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                        <Button x:Name="BtnExportData"
+                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnExportData"
                                 Background="#555" Foreground="White"
                                 BorderThickness="0" Padding="15,8" Margin="0,0,10,0"
                                 FontWeight="Bold" FontSize="12"
@@ -315,7 +315,7 @@
                                 Click="BtnExportData_Click">
                             <TextBlock x:Name="TxtBtnExportData" Text="{loc:Str btn_export_my_data}"/>
                         </Button>
-                        <Button x:Name="BtnPrivacyPolicy"
+                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnPrivacyPolicy"
                                 Background="Transparent" Foreground="{DynamicResource TextMutedBrush}"
                                 BorderBrush="#555" BorderThickness="1" Padding="15,8"
                                 FontWeight="Bold" FontSize="12"
@@ -341,7 +341,7 @@
                     <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" Margin="0,6,0,0">
                         <Run Text="{loc:Str section_patreon_unlocks}"/> <Run x:Name="RunPatreonFeatures" Text="{loc:Str section_ai_chat_window_awareness_slut_mode_takeover}" Foreground="{DynamicResource TextLightBrush}"/>
                     </TextBlock>
-                    <Button x:Name="BtnVisitPatreon"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnVisitPatreon"
                             Background="{DynamicResource SecondaryBrush}" Foreground="White"
                             BorderThickness="0" Padding="15,8" Margin="0,10,0,0"
                             HorizontalAlignment="Left" FontSize="12"

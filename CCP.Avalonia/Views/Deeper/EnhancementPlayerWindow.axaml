@@ -371,7 +371,9 @@
                     Background="{DynamicResource DeeperLaneCanvasBrush}"
                     BorderBrush="{DynamicResource DeeperAccentTransparent40Brush}" BorderThickness="1"
                     CornerRadius="4" Height="80" VerticalAlignment="Top">
-                <Canvas x:Name="WaveformCanvas" ClipToBounds="True" Background="Transparent">
+                <!-- WPF EnhancementPlayerWindow.xaml:474-475: no Background, so only the drawn waveform
+                     bars take a press (a seek); a press on the empty pane does nothing. -->
+                <Canvas x:Name="WaveformCanvas" ClipToBounds="True">
                     <Path x:Name="WaveformPath" Stroke="{DynamicResource DeeperAccentBrush}"
                           StrokeThickness="1.2" StrokeLineCap="Round"/>
                     <Line x:Name="PlayheadLine" StartPoint="0,0" EndPoint="0,0"

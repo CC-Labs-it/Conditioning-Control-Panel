@@ -59,7 +59,7 @@
         <Grid Margin="0,0,0,5">
             <TextBlock Text="{Binding LocInstalledPrompts}" Theme="{StaticResource CmpCellHintStyle}"
                        VerticalAlignment="Center"/>
-            <Button x:Name="BtnRefreshPrompts"
+            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnRefreshPrompts"
                     HorizontalAlignment="Right" Background="Transparent"
                     Foreground="{DynamicResource TextMutedBrush}" BorderThickness="0"
                     FontSize="10.5" Padding="6,1" Cursor="Hand">

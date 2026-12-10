@@ -146,7 +146,7 @@
                               Theme="{StaticResource RowComboBoxStyle}"
                               Margin="6,0" VerticalAlignment="Center" HorizontalAlignment="Stretch"
                               ToolTip.Tip="{loc:Str tooltip_audio_output_device}"/>
-                    <Button Grid.Column="2" x:Name="BtnAudioOutputRefresh"
+                    <Button Theme="{StaticResource Aero2Button}" Grid.Column="2" x:Name="BtnAudioOutputRefresh"
                             ToolTip.Tip="{loc:Str set2_tooltip_audio_output_refresh}"
                             AutomationProperties.Name="{loc:Str set2_tooltip_audio_output_refresh}"
                             Padding="10,3" Background="#33FF69B4" Foreground="White" FontSize="12"
@@ -159,14 +159,14 @@
 
                 <!-- Actions: diagnostics + the layered-audio mixer (#659) -->
                 <StackPanel Orientation="Horizontal">
-                    <Button x:Name="BtnTestAudio"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnTestAudio"
                             ToolTip.Tip="{loc:Str set2_tooltip_test_audio}"
                             Background="#33FF69B4" Foreground="White" FontSize="11" Padding="12,5"
                             BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1" Cursor="Hand"
                             Margin="0,0,8,0">
                         <TextBlock Text="{loc:Str set2_btn_test_audio}"/>
                     </Button>
-                    <Button x:Name="BtnAudioLayers"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnAudioLayers"
                             Click="BtnAudioLayers_Click"
                             ToolTip.Tip="{loc:Str tooltip_audio_layers}"
                             Background="#33FF69B4" Foreground="White" FontSize="11" Padding="12,5"

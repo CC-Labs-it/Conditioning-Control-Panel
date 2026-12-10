@@ -124,7 +124,7 @@
                     <TextBlock Text="{loc:Str wardrobe_editor_flip}"/>
                 </CheckBox>
 
-                <Button x:Name="BtnResetItem" Grid.Column="5"
+                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnResetItem" Grid.Column="5"
                         Background="#33FFFFFF" Foreground="#E7DEFF" BorderThickness="0"
                         Padding="12,5" FontSize="11" Cursor="Hand">
                     <TextBlock Text="{loc:Str wardrobe_editor_reset}"/>
@@ -134,12 +134,12 @@
 
         <!-- ================= footer ================= -->
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-            <Button x:Name="BtnCancel"
+            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnCancel"
                     Background="#33FFFFFF" Foreground="White" BorderThickness="0"
                     Padding="18,8" Margin="0,0,10,0" FontSize="12" Cursor="Hand">
                 <TextBlock Text="{loc:Str btn_cancel}"/>
             </Button>
-            <Button x:Name="BtnSave"
+            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnSave"
                     Background="#5EC8F2" Foreground="#1A1A2E" FontWeight="Bold" BorderThickness="0"
                     Padding="18,8" FontSize="12" Cursor="Hand">
                 <TextBlock Text="{loc:Str btn_save}"/>

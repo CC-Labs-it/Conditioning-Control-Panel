@@ -238,7 +238,7 @@
                   </Border>
                   <TextBlock Grid.Row="1" Text="{loc:Str launcher_game_breakoutdemo_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
                   <TextBlock Grid.Row="2" Text="{loc:Str launcher_game_breakoutdemo_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
-                  <Button Grid.Row="3" x:Name="BtnPlayBreakoutDemo" Cursor="Hand" HorizontalAlignment="Left" Padding="16,8" CornerRadius="10" Background="{DynamicResource AccentGradientBrush}" Foreground="White" BorderThickness="0" FontWeight="Bold" FontSize="13"
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayBreakoutDemo" Cursor="Hand" HorizontalAlignment="Left" Padding="16,8" CornerRadius="10" Background="{DynamicResource AccentGradientBrush}" Foreground="White" BorderThickness="0" FontWeight="Bold" FontSize="13"
                           Click="BtnPlayBreakoutDemo_Click">
                     <TextBlock Text="{loc:Str launcher_play}"/>
                   </Button>
@@ -259,7 +259,7 @@
                   </Border>
                   <TextBlock Grid.Row="1" Text="{loc:Str launcher_game_breakout_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
                   <TextBlock Grid.Row="2" Text="{loc:Str launcher_game_breakout_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
-                  <Button Grid.Row="3" x:Name="BtnPlayBreakout" Cursor="Hand" HorizontalAlignment="Left" Padding="16,8" CornerRadius="10" Background="{DynamicResource AccentGradientBrush}" Foreground="White" BorderThickness="0" FontWeight="Bold" FontSize="13"
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayBreakout" Cursor="Hand" HorizontalAlignment="Left" Padding="16,8" CornerRadius="10" Background="{DynamicResource AccentGradientBrush}" Foreground="White" BorderThickness="0" FontWeight="Bold" FontSize="13"
                           Click="BtnPlayBreakout_Click">
                     <TextBlock Text="{loc:Str launcher_play}"/>
                   </Button>
@@ -286,7 +286,7 @@
                 <TextBlock Grid.Row="1" Text="{loc:Str launcher_game_goon_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
                 <TextBlock Grid.Row="2" Text="{loc:Str launcher_game_goon_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
                 <!-- Enabled and tooltip come from SetGameDoor: Goon is registered (Views/Games/GameWindow.Goon.cs). -->
-                <Button Grid.Row="3" x:Name="BtnPlayGoon" Click="BtnPlayGoon_Click" HorizontalAlignment="Left" Padding="16,8" CornerRadius="10" Background="{DynamicResource AccentGradientBrush}" Foreground="White" BorderThickness="0" FontWeight="Bold" FontSize="13"
+                <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayGoon" Click="BtnPlayGoon_Click" HorizontalAlignment="Left" Padding="16,8" CornerRadius="10" Background="{DynamicResource AccentGradientBrush}" Foreground="White" BorderThickness="0" FontWeight="Bold" FontSize="13"
                         ToolTip.ShowOnDisabled="True">
                   <TextBlock Text="{loc:Str launcher_play}"/>
                 </Button>
@@ -303,7 +303,7 @@
                   </Border>
                   <TextBlock Grid.Row="1" Text="{loc:Str launcher_game_piecebypiece_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
                   <TextBlock Grid.Row="2" Text="{loc:Str launcher_game_piecebypiece_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
-                  <Button Grid.Row="3" x:Name="BtnPlayChess" Cursor="Hand" HorizontalAlignment="Left" Padding="16,8" CornerRadius="10" Background="{DynamicResource AccentGradientBrush}" Foreground="White" BorderThickness="0" FontWeight="Bold" FontSize="13"
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayChess" Cursor="Hand" HorizontalAlignment="Left" Padding="16,8" CornerRadius="10" Background="{DynamicResource AccentGradientBrush}" Foreground="White" BorderThickness="0" FontWeight="Bold" FontSize="13"
                           Click="BtnPlayChess_Click">
                     <TextBlock Text="{loc:Str launcher_play}"/>
                   </Button>
@@ -324,7 +324,7 @@
                   </Border>
                   <TextBlock Grid.Row="1" Text="{loc:Str launcher_game_backroom_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
                   <TextBlock Grid.Row="2" Text="{loc:Str launcher_game_backroom_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
-                  <Button Grid.Row="3" x:Name="BtnPlayBackRoom" Click="BtnPlayBackRoom_Click" IsEnabled="False" ToolTip.Tip="{loc:Str exclusives_not_on_this_build}" ToolTip.ShowOnDisabled="True"
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayBackRoom" Click="BtnPlayBackRoom_Click" IsEnabled="False" ToolTip.Tip="{loc:Str exclusives_not_on_this_build}" ToolTip.ShowOnDisabled="True"
                           HorizontalAlignment="Left" Padding="16,8" CornerRadius="10"
                           Background="{DynamicResource AccentGradientBrush}" Foreground="White"
                           BorderThickness="0" FontWeight="Bold" FontSize="13">
@@ -344,7 +344,7 @@
                   </Border>
                   <TextBlock Grid.Row="1" Text="{loc:Str launcher_game_dtrh_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
                   <TextBlock Grid.Row="2" Text="{loc:Str launcher_game_dtrh_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
-                  <Button Grid.Row="3" x:Name="BtnPlayDtrh" Cursor="Hand" HorizontalAlignment="Left" Padding="16,8" CornerRadius="10" Background="{DynamicResource AccentGradientBrush}" Foreground="White" BorderThickness="0" FontWeight="Bold" FontSize="13" Click="BtnPlayDtrh_Click">
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayDtrh" Cursor="Hand" HorizontalAlignment="Left" Padding="16,8" CornerRadius="10" Background="{DynamicResource AccentGradientBrush}" Foreground="White" BorderThickness="0" FontWeight="Bold" FontSize="13" Click="BtnPlayDtrh_Click">
                     <TextBlock Text="{loc:Str launcher_play}"/>
                   </Button>
                 </Grid>
@@ -368,7 +368,7 @@
                   </Border>
                   <TextBlock Grid.Row="1" Text="{loc:Str launcher_game_arcademy_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
                   <TextBlock Grid.Row="2" Text="{loc:Str launcher_game_arcademy_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
-                  <Button Grid.Row="3" x:Name="BtnPlayArcademy" Click="BtnPlayArcademy_Click"
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayArcademy" Click="BtnPlayArcademy_Click"
                           HorizontalAlignment="Left" Padding="16,8" CornerRadius="10"
                           Background="{DynamicResource AccentGradientBrush}" Foreground="White"
                           BorderThickness="0" FontWeight="Bold" FontSize="13">
@@ -394,7 +394,7 @@
                   </Border>
                   <TextBlock Grid.Row="1" Text="{loc:Str launcher_game_race_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
                   <TextBlock Grid.Row="2" Text="{loc:Str launcher_game_race_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
-                  <Button Grid.Row="3" x:Name="BtnPlayRacingThoughts" Click="BtnPlayRacingThoughts_Click"
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayRacingThoughts" Click="BtnPlayRacingThoughts_Click"
                           HorizontalAlignment="Left" Padding="16,8" CornerRadius="10"
                           Background="{DynamicResource AccentGradientBrush}" Foreground="White"
                           BorderThickness="0" FontWeight="Bold" FontSize="13">
@@ -420,7 +420,7 @@
                 </Border>
                 <TextBlock Grid.Row="1" Text="{loc:Str launcher_game_raceclassic_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
                 <TextBlock Grid.Row="2" Text="{loc:Str launcher_game_raceclassic_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
-                <Button Grid.Row="3" x:Name="BtnPlayRacingThoughtsClassic" Click="BtnPlayRacingThoughtsClassic_Click"
+                <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayRacingThoughtsClassic" Click="BtnPlayRacingThoughtsClassic_Click"
                         HorizontalAlignment="Left" Padding="16,8" CornerRadius="10"
                         Background="{DynamicResource AccentGradientBrush}" Foreground="White"
                         BorderThickness="0" FontWeight="Bold" FontSize="13">
@@ -438,7 +438,7 @@
                   </Border>
                   <TextBlock Grid.Row="1" Text="{loc:Str nav_door_webapp}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
                   <TextBlock Grid.Row="2" Text="{loc:Str play_card_webapp_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
-                  <Button Grid.Row="3" x:Name="BtnPlayWebApp" Click="BtnPlayWebApp_Click"
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayWebApp" Click="BtnPlayWebApp_Click"
                           HorizontalAlignment="Left" Padding="16,8" CornerRadius="10"
                           Background="{DynamicResource AccentGradientBrush}" Foreground="White"
                           BorderThickness="0" FontWeight="Bold" FontSize="13">
@@ -482,7 +482,7 @@
                   <TextBlock Grid.Row="2" Text="{loc:Str pl6_card_blurb_remote}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
                   <!-- Navigation only. The waiver, the login check and the deferred revert all live
                        on that page; a second enable path here would be a second gate. -->
-                  <Button Grid.Row="3" x:Name="BtnPlayRemoteControl" Cursor="Hand"
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayRemoteControl" Cursor="Hand"
                           HorizontalAlignment="Left" Padding="16,8" CornerRadius="10"
                           Background="{DynamicResource AccentGradientBrush}" Foreground="White"
                           BorderThickness="0" FontWeight="Bold" FontSize="13"
@@ -528,7 +528,7 @@
                 <TextBlock x:Name="TxtWebcamStatusChipPlay" Text="{loc:Str rf_webcam_stopped}"
                            Foreground="{DynamicResource TextMutedBrush}" FontFamily="Consolas, Courier New" FontSize="11"/>
               </StackPanel>
-              <Button Grid.Column="2" x:Name="BtnOpenDeviceSettings"
+              <Button Theme="{StaticResource Aero2Button}" Grid.Column="2" x:Name="BtnOpenDeviceSettings"
                       Padding="12,6" CornerRadius="8" VerticalAlignment="Center" Cursor="Hand"
                       Background="Transparent" Foreground="{DynamicResource PinkBrush}"
                       BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1" FontSize="11" FontWeight="SemiBold"
@@ -575,7 +575,7 @@
                   </StackPanel>
                   <TextBlock Grid.Row="2" Text="{loc:Str label_gaze_minigame_description}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
                   <StackPanel Grid.Row="3">
-                    <Button x:Name="BtnPlayGazeMinigame"
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnPlayGazeMinigame"
                             ToolTip.Tip="{loc:Str tooltip_gaze_minigame_open}" HorizontalAlignment="Left"
                             Padding="16,8" CornerRadius="10" Background="{DynamicResource AccentGradientBrush}" Foreground="White"
                             BorderThickness="0" FontWeight="Bold" FontSize="13" Cursor="Hand"
@@ -694,7 +694,7 @@
                     <TextBlock Text="{loc:Str tab_blink_trainer}" Theme="{StaticResource PlayCardTitle}"/>
                   </StackPanel>
                   <TextBlock Grid.Row="2" Text="{loc:Str pl6_card_blurb_blink}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
-                  <Button Grid.Row="3" x:Name="BtnPlayBlinkTrainer" Cursor="Hand"
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayBlinkTrainer" Cursor="Hand"
                           HorizontalAlignment="Left" Padding="16,8" CornerRadius="10"
                           Background="{DynamicResource AccentGradientBrush}" Foreground="White"
                           BorderThickness="0" FontWeight="Bold" FontSize="13"
@@ -759,7 +759,7 @@
                     <StackPanel Orientation="Horizontal">
                       <!-- Every state navigates. Refusing the click here would hide the
                            explanation the page's four-state gate exists to give. -->
-                      <Button x:Name="BtnPlayGradedIntake" Cursor="Hand"
+                      <Button Theme="{StaticResource Aero2Button}" x:Name="BtnPlayGradedIntake" Cursor="Hand"
                               Padding="16,8" CornerRadius="10" Background="{DynamicResource AccentGradientBrush}" Foreground="White"
                               BorderThickness="0" FontWeight="Bold" FontSize="13"
                               Click="BtnPlayGradedIntake_Click">
@@ -767,7 +767,7 @@
                       </Button>
                       <!-- The pass is handed out by the Home logo tile's flip ceremony, so "where
                            do I get one" has exactly one honest answer. Shown only when Available. -->
-                      <Button x:Name="BtnPlayIntakePassHome"
+                      <Button Theme="{StaticResource Aero2Button}" x:Name="BtnPlayIntakePassHome"
                               Cursor="Hand" IsVisible="False"
                               Margin="10,0,0,0" Padding="14,8" CornerRadius="9" Background="Transparent"
                               Foreground="{DynamicResource PinkBrush}" BorderBrush="{DynamicResource PinkBrush}"
@@ -815,7 +815,7 @@
                   </Border>
                   <TextBlock Grid.Row="1" Text="{loc:Str tab_fyp}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
                   <TextBlock Grid.Row="2" Text="{loc:Str pl6_card_blurb_fyp}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
-                  <Button Grid.Row="3" x:Name="BtnPlayFyp" Cursor="Hand"
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayFyp" Cursor="Hand"
                           HorizontalAlignment="Left" Padding="16,8" CornerRadius="10"
                           Background="{DynamicResource AccentGradientBrush}" Foreground="White"
                           BorderThickness="0" FontWeight="Bold" FontSize="13"
@@ -861,7 +861,7 @@
                   <!-- Navigation only. The duration dial, the double warning and
                        App.Lockdown.Activate stay on that page - this card must not be a second way
                        to take someone's keys away for an hour. -->
-                  <Button Grid.Row="3" x:Name="BtnPlayLockdown" Cursor="Hand"
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayLockdown" Cursor="Hand"
                           HorizontalAlignment="Left" Padding="16,8" CornerRadius="10"
                           Background="{DynamicResource AccentGradientBrush}" Foreground="White"
                           BorderThickness="0" FontWeight="Bold" FontSize="13"
@@ -921,7 +921,7 @@
                 </StackPanel>
                 <TextBlock Text="{loc:Str pl6_loom_blurb}" Theme="{StaticResource PlayCardBlurb}" MaxWidth="560" HorizontalAlignment="Left"/>
               </StackPanel>
-              <Button Grid.Column="2" x:Name="BtnPlayLoom" Cursor="Hand"
+              <Button Theme="{StaticResource Aero2Button}" Grid.Column="2" x:Name="BtnPlayLoom" Cursor="Hand"
                       VerticalAlignment="Center" Margin="0,0,24,0" Padding="18,9" CornerRadius="9"
                       Background="Transparent" Foreground="{DynamicResource PinkBrush}"
                       BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1" FontWeight="SemiBold" FontSize="12"

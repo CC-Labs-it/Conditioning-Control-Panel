@@ -163,7 +163,7 @@
                                            VerticalAlignment="Center"/>
                                 <!-- Opens the Wardrobe editor (drag/resize/rotate/flip) on THIS
                                      dialog's draft - Save here still commits everything at once. -->
-                                <Button x:Name="BtnArrange"
+                                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnArrange"
                                         Margin="10,0,0,0" Background="#335EC8F2" Foreground="#5EC8F2"
                                         BorderThickness="0" Padding="10,4" FontSize="10" FontWeight="Bold"
                                         Cursor="Hand" ToolTip.Tip="{loc:Str profile_customize_arrange_tip}">
@@ -212,17 +212,17 @@
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <Button x:Name="BtnReset" Grid.Column="0"
+            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnReset" Grid.Column="0"
                     Background="#26FFFFFF" Foreground="#B8B1CC" BorderThickness="0"
                     Padding="14,9" FontSize="12" Cursor="Hand">
                 <TextBlock Text="{loc:Str profile_customize_reset}"/>
             </Button>
-            <Button x:Name="BtnCancel" Grid.Column="2"
+            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnCancel" Grid.Column="2"
                     Background="{DynamicResource PanelAccentBrush}" Foreground="White" BorderThickness="0"
                     Padding="20,9" Margin="0,0,10,0" FontSize="12" Cursor="Hand">
                 <TextBlock Text="{loc:Str btn_cancel}"/>
             </Button>
-            <Button x:Name="BtnSave" Grid.Column="3"
+            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnSave" Grid.Column="3"
                     Background="#FF69B4" Foreground="#1A1A2E" BorderThickness="0"
                     Padding="24,9" FontWeight="Bold" FontSize="12" Cursor="Hand">
                 <TextBlock Text="{loc:Str profile_customize_save}"/>

@@ -53,7 +53,7 @@
              Engine Room (design §6) — which is deliberately unglamorous and has no room for a
              help chip. Collapsed, exactly like the other kept-hidden compat elements, so
              SetHelpContent keeps working and nothing renders. -->
-        <Button x:Name="HelpBtnAiChat"
+        <Button Theme="{StaticResource Aero2Button}" x:Name="HelpBtnAiChat"
                 Tag="AiChat" IsVisible="False" IsHitTestVisible="False"/>
         <v2:ConversationPage x:Name="Conversation"
                              AutomationProperties.AutomationId="CompanionConversationPage"/>

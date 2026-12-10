@@ -334,7 +334,7 @@
                                    VerticalAlignment="Center"/>
                     </Grid>
 
-                    <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    <Button Theme="{StaticResource Aero2Button}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                             Background="Transparent" Foreground="{DynamicResource PinkBrush}"
                             BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1"
                             Padding="8,5" Cursor="Hand"
@@ -604,13 +604,13 @@
                                         <!-- connect + panic. The stop is never gated behind a
                                              confirmation and never subtle. -->
                                         <Grid ColumnDefinitions="Auto,*,Auto">
-                                            <Button x:Name="BtnHapticConnect" Grid.Column="0"
+                                            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnHapticConnect" Grid.Column="0"
                                                     Background="{DynamicResource PinkBrush}"
                                                     Foreground="White" BorderThickness="0" Padding="18,7"
                                                     Cursor="Hand" Click="BtnHapticConnect_Click">
                                                 <TextBlock Text="{loc:Str btn_connect}" FontSize="13" FontWeight="Bold"/>
                                             </Button>
-                                            <Button x:Name="BtnHapticPanic" Grid.Column="2"
+                                            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnHapticPanic" Grid.Column="2"
                                                     Background="#B3202A" Foreground="White" BorderBrush="#FF6B6B"
                                                     BorderThickness="1" Padding="16,7"
                                                     Cursor="Hand" Click="BtnHapticPanic_Click"
@@ -737,7 +737,7 @@
                                                         <rows:RowLabel Text="{loc:Str setting_auto_connect_on_startup}" Emblem="Power"
                                                                        IsOn="{Binding #ChkHapticAutoConnect.IsChecked}"/>
                                                     </CheckBox>
-                                                    <Button x:Name="BtnHapticTest" Grid.Column="1"
+                                                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnHapticTest" Grid.Column="1"
                                                             Background="{DynamicResource SurfaceBgBrush}"
                                                             Foreground="White" BorderBrush="{DynamicResource PinkBrush}"
                                                             BorderThickness="1" Padding="14,6"
@@ -886,7 +886,7 @@
                                             <TextBlock Text="{loc:Str haptics_no_toys_sub}" Foreground="{DynamicResource TextMutedBrush}"
                                                        FontSize="12" HorizontalAlignment="Center" TextAlignment="Center"
                                                        TextWrapping="Wrap" MaxWidth="520" Margin="0,3,0,0"/>
-                                            <Button HorizontalAlignment="Center"
+                                            <Button Theme="{StaticResource Aero2Button}" HorizontalAlignment="Center"
                                                     Margin="0,10,0,0" Background="{DynamicResource PinkBrush}" Foreground="White"
                                                     BorderThickness="0" Padding="16,7"
                                                     Cursor="Hand" Click="BtnHapticsHelp_Click">
@@ -1329,7 +1329,7 @@
                                                             </Grid>
                                                         </Grid>
 
-                                                        <Button x:Name="BtnDspReset"
+                                                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnDspReset"
                                                                 HorizontalAlignment="Left"
                                                                 Margin="0,10,0,0" Background="Transparent"
                                                                 Foreground="{DynamicResource PinkBrush}" BorderBrush="{DynamicResource PinkBrush}"
@@ -1386,7 +1386,7 @@
                                                                 Theme="{StaticResource PinkSlider}" Minimum="5" Maximum="100" Value="60"
                                                                 Margin="0,3,0,0" ValueChanged="SliderPatternIntensity_Changed"/>
 
-                                                        <Button x:Name="BtnPatternPlay" Margin="0,12,0,0"
+                                                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnPatternPlay" Margin="0,12,0,0"
                                                                 Background="{DynamicResource PinkBrush}" Foreground="White"
                                                                 BorderThickness="0" Padding="14,7"
                                                                 Cursor="Hand" Click="BtnPatternPlay_Click">
@@ -1436,7 +1436,7 @@
                                    FontWeight="Bold" Foreground="{StaticResource TextLightBrush}" HorizontalAlignment="Center"/>
                         <TextBlock Text="{loc:Str gate_premium_subtitle}" FontSize="14"
                                    Foreground="{StaticResource TextSecondaryBrush}" HorizontalAlignment="Center" Margin="0,4,0,12"/>
-                        <Button Click="BtnGateUnlock_Click" Padding="20,8" Background="{DynamicResource FxGlowBrush}"
+                        <Button Theme="{StaticResource Aero2Button}" Click="BtnGateUnlock_Click" Padding="20,8" Background="{DynamicResource FxGlowBrush}"
                                 Foreground="White" Cursor="Hand" BorderThickness="0">
                             <TextBlock Text="{loc:Str gate_unlock_with_patreon}" FontWeight="Bold"/>
                         </Button>
