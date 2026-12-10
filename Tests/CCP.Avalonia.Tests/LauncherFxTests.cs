@@ -223,6 +223,21 @@ public sealed class LauncherFxTests
         Assert.False(w.FindControl<Popup>("TierBadgePopup")!.IsOpen);
     });
 
+    // WPF TierBadge.cs:36-63: the wobble runs on its own 8 s timer, which the deactivation park (Fx.cs:200-219) never
+    // stops; only ambient motion and the badge being on screen gate it. So a launcher behind another app still wobbles.
+    [Fact]
+    public void Badge_KeepsWobblingWhileTheLauncherIsNotFocused() => Run(MotionLevel.Full, (_, w, _) =>
+    {
+        var badge = w.FindControl<Image>("TierBadge")!;
+        badge.Source = w.FindControl<Panel>("PanelArtPlate")!.Children.OfType<Image>().First().Source;
+        badge.IsVisible = true;
+        w.UpdateLayout();
+        w.OnFxActivated(false);
+        bool wobbled = false;
+        for (int i = 0; i < 450; i++) { w.StepFx(0.02); wobbled |= ((RotateTransform)badge.RenderTransform!).Angle != 0; }
+        Assert.True(wobbled);
+    });
+
     [Fact]
     public void RunningDot_BreathesOnlyWithAmbientMotion_AndIdleDims() => Run(MotionLevel.Full, (shell, w, _) =>
     {
