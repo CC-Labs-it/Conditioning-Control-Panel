@@ -54,7 +54,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Stricter than WPF MainWindow.Patreon.cs:1544: panic discards pending trigger edits.
             new("workshop-trigger-editor", _ => Controls.Companion.WorkshopAccordion.CloseTriggerEditorForPanic()),
             new("awareness-observer", _ => App.StopAwarenessObserverForPanic()),   // stricter than WPF: the v2 poll stops
-            new("awareness-companion", sh => sh?.Named<Tabs.AwarenessTabView>("AwarenessTab")?.StopCompanionPrivacyForPanic()), // hosted card clocks and armed wipe
+            new("awareness-companion", sh => sh?.NamedIfCreated<Tabs.AwarenessTabView>("AwarenessTab")?.StopCompanionPrivacyForPanic()), // hosted card clocks and armed wipe
             new("tour", _ => Tours.TutorialHead.OnPanic()),                // a guided tour ends by the abandon route (never latched as walked)
             new("nav-window-confirm", sh => { sh?.PageStrip?.CloseConfirm(); sh?.PageStrip?.StopNoteForPanic(); }),
             // WPF GameSurfaces.cs:53-55 backroom/breakout: every web game window (Views/Games/GameWindow).
@@ -79,7 +79,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("wake-calibration", sh => sh?.CancelWakeCalibration()),   // stricter than WPF, which never cancelled it: the mic closes now
             // decisions "Panic <-> mic": capture and the command chain end first; WPF :1553 FirstShowService.Stop() before CancelPendingAi.
             // WPF ConversationPage.xaml.cs:42 cancels on unload; keep the old lane's stricter explicit panic stop.
-            new("companion-conversation", sh => sh?.Named<Tabs.CompanionTabView>("CompanionTab")
+            new("companion-conversation", sh => sh?.NamedIfCreated<Tabs.CompanionTabView>("CompanionTab")
                 ?.FindControl<Controls.Companion.V2.ConversationPage>("Conversation")?.StopForPanic()),
             new("ai-followups", _ => MainShellWindow.CancelPendingAi(), After: ["voice-capture", "first-show"]),
             // WPF MainWindow.xaml.cs:1732: standalone Lab minigames first; the engine stop never reaches them.
@@ -128,7 +128,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("keyword-triggers", sh =>
             {
                 if (!Platform.KeywordTriggerHead.SwitchOffForPanic()) return;
-                var tab = sh?.Named<Tabs.AwarenessTabView>("AwarenessTab");
+                var tab = sh?.NamedIfCreated<Tabs.AwarenessTabView>("AwarenessTab");
                 tab?.SyncAwarenessTabUi();
                 tab?.KeywordPanel?.SyncFromSettings();
             }),
@@ -147,9 +147,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // bubbles, pink filter), pop quizzes and open lock cards.
             // programs 3a (P06, docs/avalonia-decisions.html): today's program session ENDS, not pauses, so
             // a panic never leaves a program run holding the screen; foreign sessions stay paused below.
-            new("program-moments", sh => sh?.Named<Tabs.ProgramsTabView>("ProgramsTab")?.StopProgramMomentsForPanic()),
+            new("program-moments", sh => sh?.NamedIfCreated<Tabs.ProgramsTabView>("ProgramsTab")?.StopProgramMomentsForPanic()),
             new("program-session", sh => { if (sh != null) sh.EndProgramSessionQuietly("panic"); else App.Programs?.StopProgramSessionIfRunning("panic"); }),
-            new("programs-fx", sh => sh?.Named<Tabs.ProgramsTabView>("ProgramsTab")?.StopProgramFxForPanic()),
+            new("programs-fx", sh => sh?.NamedIfCreated<Tabs.ProgramsTabView>("ProgramsTab")?.StopProgramFxForPanic()),
             // WPF MainWindow.xaml.cs:2121 Step("video", ForceCleanup): ends the run outright (a looping short clip
             // included), first in the media block and before the tail's StopEngine.
             new("mandatory-video", _ => Overlays.MandatoryVideoOverlay.Instance.Scheduler.ForceCleanup()),

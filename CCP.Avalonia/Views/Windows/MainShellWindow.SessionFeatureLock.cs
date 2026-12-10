@@ -178,7 +178,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// </summary>
         private void ApplySessionLockToStudioRack()
         {
-            var rack = StudioRack;
+            var rack = StudioRackIfCreated;
             if (rack is null) return;
 
             foreach (var panel in rack.HostedFeaturePanels)
@@ -189,12 +189,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// the Awareness master, and the Haptics master (a Studio rack page here).</summary>
         private void ApplySessionLockToTabs(bool locked, string? reason)
         {
-            foreach (var tab in new Control?[] { Named<UserControl>("GradedIntakeTab"), Named<UserControl>("AwarenessTab"), StudioRack?.HapticsPanel })
+            foreach (var tab in new Control?[] { NamedIfCreated<UserControl>("GradedIntakeTab"), NamedIfCreated<UserControl>("AwarenessTab"), StudioRackIfCreated?.HapticsPanel })
             {
                 if (tab is null) continue;
                 foreach (var owned in Views.Features.SessionLock.FindOwnedControls(tab))
                     SetToggleLock(owned, locked, reason);
             }
+        }
+
+        private void ApplySessionLockToSingleTab(Control? tab)
+        {
+            if (tab is null || !IsSessionFeatureLockActive) return;
+            var reason = SessionFeatureLockReason;
+            foreach (var owned in Views.Features.SessionLock.FindOwnedControls(tab))
+                SetToggleLock(owned, true, reason);
         }
 
         /// <summary>

@@ -126,6 +126,10 @@ namespace ConditioningControlPanel.Services
         /// <summary>A playing clip has closed, including attention retries and forced cleanup.
         /// WPF VideoService.Cleanup:7950; fires once after the host closes and IsPlaying clears.</summary>
         public event Action? VideoEnded;
+        /// <summary>True from a non-mercy attention-check replay close until the replacement clip starts or the replay aborts.</summary>
+        public bool AttentionReplayPending { get; private set; }
+        /// <summary>Raised when a pending attention-check replay aborts instead of starting a replacement clip.</summary>
+        public event Action? VideoSequenceAborted;
         // WPF Cleanup's VideoEnded (natural end, Esc, mercy), when a reaction title path is available.
         public event Action<string>? VideoFinished;
         public event Action? VideoCancelled;
@@ -187,7 +191,13 @@ namespace ConditioningControlPanel.Services
             if (_cascadeChaosToken == token) DropDefer();
             if (_bubbleChaosToken == token) { Dispose(ref _bubbleWait); _bubbleChaosToken = 0; _waitEndsRun = false; }
             if (_playingChaosToken == token) ForceCleanup();
-            else if (retry && !_playing) { _retryGeneration++; Penalties = 0; if (!Services.Safety.PanicAftermath.TriggersSilenced()) { CoreBubbles.Resume(); if (_running) ScheduleNext(); } }
+            else if (retry && !_playing)
+            {
+                _retryGeneration++;
+                Penalties = 0;
+                AbortPendingReplay();
+                if (!Services.Safety.PanicAftermath.TriggersSilenced()) { CoreBubbles.Resume(); if (_running) ScheduleNext(); }
+            }
         }
 
         private int _segmentToken, _retryChaosToken;
@@ -707,6 +717,7 @@ namespace ConditioningControlPanel.Services
                 {
                 // WPF VideoService.cs:3218-3225,3404-3410: a refused or replaced clip never starts its hooks.
                 if (!_playing || generation != _retryGeneration) return;
+                AttentionReplayPending = false;
                 _floatingRun = _host.FloatingRunOpen && _host.IsFloating(strict);
                 if (_running && _floatingRun && _host.FloatingUp > 0)
                     ScheduleNext(FloatingJoinDelay());
@@ -750,9 +761,23 @@ namespace ConditioningControlPanel.Services
             catch (Exception ex) { Log.Debug("VideoFinished handler failed: {Error}", ex.Message); }
         }
 
+        private void RaiseVideoSequenceAborted()
+        {
+            try { VideoSequenceAborted?.Invoke(); }
+            catch (Exception ex) { Log.Debug("VideoSequenceAborted handler failed: {Error}", ex.Message); }
+        }
+
+        private void AbortPendingReplay()
+        {
+            if (!AttentionReplayPending) return;
+            AttentionReplayPending = false;
+            RaiseVideoSequenceAborted();
+        }
+
         private void AfterEnd()
         {
             Penalties = 0;
+            AbortPendingReplay();
             CoreBubbles.Resume();   // WPF Cleanup: App.Bubbles?.Resume() - not before a verdict replay
             if (_running && CoreSettings.Current.FlashEnabled)
             {
@@ -832,6 +857,7 @@ namespace ConditioningControlPanel.Services
             var gen = ++_retryGeneration;
             if (!mercy && retryToken != 0) { _retryChaosToken = retryToken; _playingChaosToken = 0; } // The verdict close is not the end of this run.
             var path = _completionTitlePath;
+            if (!mercy) AttentionReplayPending = true;
             if (mercy) FinishCleanly(); else Finish();
             _host.ShowMessage(mercy ? AttentionVerdict.Mercy : verdict, mercy ? 2500 : 2000, () =>
             {
@@ -912,6 +938,7 @@ namespace ConditioningControlPanel.Services
             // Deviation: WPF leaves bubbles paused here (its panic stops the engine too); this head's
             // fall-open panic force-stops the clip alone, and must not leave the field held forever.
             var finished = Finish(cancelled: true);
+            AbortPendingReplay();
             if (generation == _retryGeneration)
             {
                 try { VideoForceStopped?.Invoke(); }
@@ -953,6 +980,16 @@ namespace ConditioningControlPanel.Services
             FinishedChaosToken = _playingChaosToken;
             _playingChaosToken = 0;
             IsStrict = false;
+            var showingPath = ShowingPath;
+            double duration = 0;
+            try { duration = _host.GetPrimaryDurationSeconds(); }
+            catch (Exception ex) { Log.Debug("VideoService: duration read failed: {Error}", ex.Message); }
+            if (duration <= 0 && showingPath != null)
+            {
+                try { duration = DurationOf?.Invoke(showingPath) ?? 0; }
+                catch (Exception ex) { Log.Debug("VideoService: fallback duration lookup failed: {Error}", ex.Message); }
+            }
+            if (!double.IsFinite(duration) || duration < 0) duration = 0;
             ShowingPath = null;
             double watched = 0;
             try { watched = _host.CloseAll(); }
@@ -964,7 +1001,7 @@ namespace ConditioningControlPanel.Services
                 try { _host.FinishFreeze(cancelled); }
                 catch (Exception ex) { Log.Warning(ex, "Video Freeze cleanup failed"); }
             }
-            if (watched >= 1.0) CoreProgression.TrackVideoWatched(watched);
+            if (watched >= 1.0) CoreProgression.TrackVideoWatched(watched, duration);
             // WPF CloseAll (VideoService.cs:7916): every teardown path stops the vibe and the funscript.
             _ = CoreHaptics.Service?.StopVideoBackgroundVibeAsync();
             try { CoreHaptics.Service?.FunScript.OnVideoStopped(); }

@@ -65,8 +65,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// The body lives in ExclusivesTabView.RefreshVault.</summary>
         internal void RefreshExclusivesTab()
         {
-            Named<Tabs.ExclusivesTabView>("ExclusivesTab")?.RefreshVault();
-            AppSettingsPage?.SectionAccount.PlansView.RefreshVault();   // WPF MainWindow/MainWindow.Exclusives.cs:960 repaints every built view, the Plans copy too (and its throttled invites read)
+            NamedIfCreated<Tabs.ExclusivesTabView>("ExclusivesTab")?.RefreshVault();
+            AppSettingsPageIfCreated?.SectionAccount.PlansView.RefreshVault();   // WPF MainWindow/MainWindow.Exclusives.cs:960 repaints every built view, the Plans copy too (and its throttled invites read)
         }
 
         /// <summary>WPF OpenExclusiveFeature (main 2e9080399): each card opens the door the launcher or the Play

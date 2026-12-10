@@ -46,8 +46,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 SetVisible(settings?.FindControl<Button>("BtnUnifiedLogin"), !isLoggedIn);
                 SetVisible(settings?.FindControl<Border>("LoggedInStatusPanel"), isLoggedIn);
 
-                SetVisible(Named<Tabs.QuestsTabView>("QuestsTab")?.FindControl<Border>("QuestsLoginOverlay"), !isLoggedIn);
-                SetVisible(Named<Tabs.EnhancementsTabView>("EnhancementsTab")?.FindControl<Border>("EnhancementsLoginOverlay"), !isLoggedIn);
+                SetVisible(NamedIfCreated<Tabs.QuestsTabView>("QuestsTab")?.FindControl<Border>("QuestsLoginOverlay"), !isLoggedIn);
+                SetVisible(NamedIfCreated<Tabs.EnhancementsTabView>("EnhancementsTab")?.FindControl<Border>("EnhancementsLoginOverlay"), !isLoggedIn);
 
                 if (isLoggedIn && settings?.FindControl<TextBlock>("TxtLoggedInName") is { } name)
                     name.Text = s.IsSeason0Og ? $"⭐ {displayName}" : displayName;
@@ -56,21 +56,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 UpdateLevelDisplay();
                 if (keepAnnouncement) RelocaliseBannerSlot();
                 else UpdateBannerWelcomeMessage(); // WPF Login.cs:123/328: sign-in/out must replace the previous account's line.
-                Named<Tabs.DiscordTabView>("DiscordTab")?.RefreshPrivacyActions();
+                NamedIfCreated<Tabs.DiscordTabView>("DiscordTab")?.RefreshPrivacyActions();
                 RefreshProfileBubble();   // WPF UpdateXPBarLoginState: the bubble paints the same identity
                 // WPF UpdatePatreonUI -> RefreshEntitlementVeils: an account change moves every veil.
                 RefreshEntitlementVeils(persist: accountChanged);
-                Named<Tabs.BlinkTrainerTabView>("BlinkTrainerTab")?.RepaintEntitlement();
-                Named<Tabs.AchievementsTabView>("AchievementsTab")?.RefreshAll();
-                Named<Tabs.CompanionTabView>("CompanionTab")?.FindControl<Controls.Companion.CompanionRoomView>("Room")?.SyncBrain();
+                NamedIfCreated<Tabs.BlinkTrainerTabView>("BlinkTrainerTab")?.RepaintEntitlement();
+                NamedIfCreated<Tabs.AchievementsTabView>("AchievementsTab")?.RefreshAll();
+                RoomViewIfCreated()?.SyncBrain();
                 // WPF Login.cs:322-330: an account change repaints the effective companion effect switch even with
                 // no TierChanged (a cached Lab grant ends at logout). The saved choice is never written (#3920).
-                if (accountChanged && RoomView()?.FindControl<Controls.Companion.AiPermissionsGrid>("PermissionsZone") is { } permissions)
+                if (accountChanged && RoomViewIfCreated()?.FindControl<Controls.Companion.AiPermissionsGrid>("PermissionsZone") is { } permissions)
                 {
                     permissions.SyncFromSettings();
                     permissions.ApplyTierGate();
                 }
-                AppSettingsPage?.SectionAccount.RefreshTierBadge();
+                AppSettingsPageIfCreated?.SectionAccount.RefreshTierBadge();
                 // WPF Patreon.cs:294: the pass is per-account, so sign-in/out moves the intake door.
                 App.IntakePass.RaiseChanged();
             }
@@ -98,7 +98,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (await dialog.ShowDialogSafe<bool>(owner ?? this) && dialog.Result is not null)
             {
                 UpdateQuickLoginUI(accountChanged: true);
-                ProfilePage?.UpdateDiscordTabUI();   // WPF MainWindow.Login.cs:122
+                ProfilePageIfCreated?.UpdateDiscordTabUI();   // WPF MainWindow.Login.cs:122
                 var profileRefresh = RefreshAfterLoginAsync(dialog.ProfileLoad);
                 // WPF MainWindow.Login.cs:207-209: the required name comes before every other post-login prompt.
                 await AskDisplayNameAfterSignIn(owner ?? this, dialog.Result.DisplayName, dialog.Result.ServerNeedsDisplayName);
@@ -126,8 +126,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void RepaintLoadedProfile()
         {
             UpdateQuickLoginUI();
-            Named<Tabs.QuestsTabView>("QuestsTab")?.RefreshQuestUI();
-            Named<Tabs.EnhancementsTabView>("EnhancementsTab")?.Repaint();
+            NamedIfCreated<Tabs.QuestsTabView>("QuestsTab")?.RefreshQuestUI();
+            NamedIfCreated<Tabs.EnhancementsTabView>("EnhancementsTab")?.Repaint();
         }
 
         /// <summary>WPF BtnQuickLogout_Click (AccountSeed.Logout carries the pre-logout sync and progression clear).</summary>
@@ -183,9 +183,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (await _achievementSharingPrompt.ShowDialogSafe<bool?>(this) != true) return;
                 s.DiscordShareAchievements = true;
                 CoreSettings.Save();
-                if (ProfilePage?.PrivacyPanel.FindControl<CheckBox>("ChkDiscordTabShareAchievements") is { } checkbox)
+                if (ProfilePageIfCreated?.PrivacyPanel.FindControl<CheckBox>("ChkDiscordTabShareAchievements") is { } checkbox)
                     checkbox.IsChecked = true;
-                ProfilePage?.UpdateDiscordTabUI();   // WPF MainWindow.Patreon.cs:918
+                ProfilePageIfCreated?.UpdateDiscordTabUI();   // WPF MainWindow.Patreon.cs:918
                 UpdateProfileSharingSummary();
             }
             finally { _achievementSharingPrompt = null; _achievementShareOfferUp = false; }

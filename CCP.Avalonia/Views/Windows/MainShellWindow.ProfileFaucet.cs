@@ -19,7 +19,7 @@ public partial class MainShellWindow
     private double _faucetBudget;
     private int _faucetPours, _faucetRungs;
     private DateTime _faucetDay;
-    private T? FaucetControl<T>(string name) where T : Control => ProfilePage?.FindControl<T>(name);
+    private T? FaucetControl<T>(string name) where T : Control => ProfilePageIfCreated?.FindControl<T>(name);
     private void ApplyFaucetReading() // WPF MainWindow.ProfileVat.cs:268-334. Read server truth through the shared hold.
     {
         var glass = VatGlass;

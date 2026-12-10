@@ -46,7 +46,7 @@ public sealed class ReleaseEvidenceTests : IDisposable
         Write("packaging/linux/share/applications/test.desktop", "fixture desktop");
         // The script also ships the launcher, the race engine check and its notices (restack b29: the trunk's
         // build-tarball.sh copies them under set -e, so a fixture without them stops the build).
-        foreach (var shipped in new[] { "packaging/linux/conditioning-control-panel.sh", "packaging/linux/rt-engine-check.sh", "packaging/linux/RT-ENGINE-NOTICES.txt" })
+        foreach (var shipped in new[] { "packaging/linux/conditioning-control-panel.sh", "packaging/linux/rt-engine-check.sh", "packaging/linux/RT-ENGINE-NOTICES.txt", "tools/avatar3d-pack/ship.py" })
             Write(shipped, File.ReadAllText(Path.Combine(Repo(), shipped)));
         // The notices step (restack b47, includes #4610) reads the restored packages: every listed package is named
         // and the four with upstream licence files carry them, so the fixture restores those too.

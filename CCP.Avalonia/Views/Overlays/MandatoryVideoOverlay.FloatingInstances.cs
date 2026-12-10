@@ -430,8 +430,11 @@ internal sealed partial class MandatoryVideoOverlay
         // WPF FloatingInstances.cs:417-430: a grace pause always ends in a resume, and the resume closes every
         // screen's card (WPF VideoService.cs:6325-6335); the joined windows play on, the grace spent.
         ResumeFromGrace("the first window closed");
+        var duration = GetPrimaryDurationSeconds();
+        if (duration <= 0 && !string.IsNullOrEmpty(_source))
+            duration = (Scheduler.DurationOf == LengthOf ? TryCachedLengthOf(_source) : Scheduler.DurationOf?.Invoke(_source)) ?? 0;
         var watched = ClosePrimary(retire: true);
-        if (watched >= 1) CoreProgression.TrackVideoWatched(watched);   // WPF CreditInstance (:779-797)
+        if (watched >= 1) CoreProgression.TrackVideoWatched(watched, duration);   // WPF CreditInstance (:779-797)
         Log.Information("VideoService: floating window closed ({Reason}), {Left} left", reason, FloatingUp);
         ApplyAudioFocus();
         if (endRun && FloatingUp == 0 && Scheduler.IsPlaying) Scheduler.End();
@@ -452,14 +455,21 @@ internal sealed partial class MandatoryVideoOverlay
         _floaters.Remove(f);
         f.Watch?.Stop();
         f.Fade?.Dispose();
+        double duration = 0;
         try
         {
             SampleInstance(f);
+            if (f.Playback is { Length: > 0 } lenPlayback) duration = lenPlayback.Length / 1000.0;
             if (watchedToEnd && CoreSettings.Current.VideoMaxDurationSeconds <= 0 && f.Playback is { Length: > 0 } p)
                 f.PlayedMs = Math.Max(f.PlayedMs, p.Length - f.StartMs);
         }
         catch (Exception ex) { Log.Debug("VideoService: floating position read failed - {Error}", ex.Message); }
-        if (f.PlayedMs >= 1000) CoreProgression.TrackVideoWatched(f.PlayedMs / 1000.0);
+        if (duration <= 0 && !string.IsNullOrEmpty(f.Clip))
+        {
+            try { duration = (Scheduler.DurationOf == LengthOf ? TryCachedLengthOf(f.Clip) : Scheduler.DurationOf?.Invoke(f.Clip)) ?? 0; }
+            catch (Exception ex) { Log.Debug("VideoService: floating duration lookup failed - {Error}", ex.Message); }
+        }
+        if (f.PlayedMs >= 1000) CoreProgression.TrackVideoWatched(f.PlayedMs / 1000.0, duration);
         if (watchedToEnd) App.ChasterNote("video");
         if (f.Surface is { } surface)
         {

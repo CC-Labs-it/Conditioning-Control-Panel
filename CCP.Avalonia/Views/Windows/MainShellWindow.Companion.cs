@@ -70,12 +70,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             else Dispatcher.UIThread.Post(Apply);
         }
 
-        private bool CompanionRoomVisible => Named<Control>("CompanionTab")?.IsVisible == true;
+        private bool CompanionRoomVisible => NamedIfCreated<Control>("CompanionTab")?.IsVisible == true;
 
         private void RefreshCompanionCards()
         {
             SyncHero();
-            RoomView()?.RefreshRoster();
+            RoomViewIfCreated()?.RefreshRoster();
         }
 
         // WPF MainWindow.Companion.cs:35-45: only ordinary awards require the room to be visible.

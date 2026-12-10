@@ -37,27 +37,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void RefreshEntitlementVeils(bool persist)
         {
             EnforceEntitlementLapse(persist);
-            Named<Tabs.AvailableSubjectsTabView>("AvailableSubjectsTab")?.Repaint();
+            NamedIfCreated<Tabs.AvailableSubjectsTabView>("AvailableSubjectsTab")?.Repaint();
             RefreshTierDependentViews();
-            var haptics = StudioRack?.HapticsPanel;
+            ApplyHapticsEntitlement(StudioRackIfCreated);
+
+            RefreshPremiumGate(NamedIfCreated<Control>("BambiTakeoverTab"), "BambiTakeoverGate", "takeover");
+            RefreshPremiumGate(NamedIfCreated<Control>("RemoteControlTab"), "RemoteControlGate", "remote");
+            RefreshPremiumGate(NamedIfCreated<Control>("AwarenessTab"), "AwarenessGate", "awareness");
+            RefreshLockdownGate();
+            RefreshPremiumGate(NamedIfCreated<Control>("SheListeningTab"), "SheListeningGate", "voice");
+            try { NamedIfCreated<Tabs.PlayTabView>("PlayTab")?.RefreshPlayCards(); }
+            catch (System.Exception ex) { Serilog.Log.Debug("RefreshPlayCards: {E}", ex.Message); } // WPF MainWindow.PlayTab.cs:121
+        }
+
+        private static void ApplyHapticsEntitlement(Tabs.StudioTabView? studio)
+        {
+            var haptics = studio?.HapticsPanel;
+            if (haptics is null) return;
             var hapticsOpen = ConditioningControlPanel.Services.Haptics.HapticsAccess.IsOpen;
-            if (haptics?.FindControl<Control>("HapticsContentGrid") is { } grid)
+            if (haptics.FindControl<Control>("HapticsContentGrid") is { } grid)
             {
                 grid.Opacity = hapticsOpen ? 1.0 : 0.3;
                 grid.IsHitTestVisible = hapticsOpen;
             }
             foreach (var box in new[] { "HapticsConnectionBox", "HapticsFeatureBox" })
-                if (haptics?.FindControl<Control>(box) is { } b) b.IsEnabled = hapticsOpen;
-
-            RefreshPremiumGate(Named<Control>("BambiTakeoverTab"), "BambiTakeoverGate", "takeover");
+                if (haptics.FindControl<Control>(box) is { } b) b.IsEnabled = hapticsOpen;
             // Toys are free: the padlock veil is never drawn, whatever the tier.
-            if (haptics?.FindControl<Control>("HapticsGate") is { } hapticsGate) hapticsGate.IsVisible = !hapticsOpen;
-            RefreshPremiumGate(Named<Control>("RemoteControlTab"), "RemoteControlGate", "remote");
-            RefreshPremiumGate(Named<Control>("AwarenessTab"), "AwarenessGate", "awareness");
-            RefreshLockdownGate();
-            RefreshPremiumGate(Named<Control>("SheListeningTab"), "SheListeningGate", "voice");
-            try { Named<Tabs.PlayTabView>("PlayTab")?.RefreshPlayCards(); }
-            catch (System.Exception ex) { Serilog.Log.Debug("RefreshPlayCards: {E}", ex.Message); } // WPF MainWindow.PlayTab.cs:121
+            if (haptics.FindControl<Control>("HapticsGate") is { } hapticsGate) hapticsGate.IsVisible = !hapticsOpen;
         }
 
         /// <summary>WPF MainWindow.Patreon.cs:92, over the shared Core flag pass. Skipped while the seam is
@@ -115,9 +121,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (cleared.Count == 0) return;
                 SyncAwareness();
                 SyncHero();
-                Named<Tabs.BambiTakeoverTabView>("BambiTakeoverTab")?.SyncFromSettings();
-                Named<Tabs.AwarenessTabView>("AwarenessTab")?.SyncAwarenessTabUi();
-                StudioRack?.HapticsPanel.LoadHapticsSettingsToUi();   // haptics Enabled may just have been cleared
+                NamedIfCreated<Tabs.BambiTakeoverTabView>("BambiTakeoverTab")?.SyncFromSettings();
+                NamedIfCreated<Tabs.AwarenessTabView>("AwarenessTab")?.SyncAwarenessTabUi();
+                StudioRackIfCreated?.HapticsPanel.LoadHapticsSettingsToUi();   // haptics Enabled may just have been cleared
                 RefreshSheListeningTab();   // "voice" / "voice-mic" may just have been cleared
             }
             catch (System.Exception ex) { Serilog.Log.Warning(ex, "EnforceEntitlementLapse failed"); }
@@ -129,7 +135,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// every entitlement pass and on each Lockdown start/end (InitializeLockdownGreys), so it returns after.</summary>
         internal void RefreshLockdownGate()
         {
-            var tab = Named<Control>("LockdownTab");
+            var tab = NamedIfCreated<Control>("LockdownTab");
             RefreshPremiumGate(tab, "LockdownGate");
             if (tab?.FindControl<Control>("LockdownGate") is { } g
                 && !ConditioningControlPanel.Services.LockdownExitRule.ShowsPremiumVeil(CoreEntitlement.HasPremium, LockdownActive))
@@ -290,7 +296,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (closed) return;   // a repaint queued before Close is dropped, as in MainShellWindow.SubscribeStar.cs (P41)
                 // WPF OnPatreonTierChanged: Programs rebuilds on a tier change only, not on every navigation. A SubscribeStar
                 // change rebuilds it once, in InitializeSubscribeStarDependents (WPF OnSubscribeStarTierChanged).
-                if (ReferenceEquals(sender, patreon)) Named<Tabs.ProgramsTabView>("ProgramsTab")?.RefreshPrograms();
+                if (ReferenceEquals(sender, patreon)) NamedIfCreated<Tabs.ProgramsTabView>("ProgramsTab")?.RefreshPrograms();
                 // WPF ProgramsTab.cs:469-478: the Dashboard's Today card refreshes with every Programs refresh,
                 // even while Programs is hidden (#3920).
                 SettingsPage?.RefreshProgramTodayCard();
@@ -307,7 +313,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // WPF OnGraceClosed: the veils repaint from App.axaml.cs; Programs gate on the same entitlement at build time.
             void GraceClosed()
             {
-                Named<Tabs.ProgramsTabView>("ProgramsTab")?.RefreshPrograms();
+                NamedIfCreated<Tabs.ProgramsTabView>("ProgramsTab")?.RefreshPrograms();
                 SettingsPage?.RefreshProgramTodayCard();
                 RefreshProfileBubble();   // WPF OnGraceClosed (MainWindow.Patreon.cs:1206)
                 // WPF UpdatePatreonUI (MainWindow.Patreon.cs:452,471-481): the intake gate and every weekly-pass surface repaint.
@@ -382,7 +388,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         internal void RefreshTierDependentViews()
         {
-            var takeover = Named<Tabs.BambiTakeoverTabView>("BambiTakeoverTab");
+            var takeover = NamedIfCreated<Tabs.BambiTakeoverTabView>("BambiTakeoverTab");
             var unlocked = CoreEntitlement.HasPremium || CoreEntitlement.IsFreeToday("takeover");
             if (takeover?.FindControl<Control>("AutonomyLocked") is { } locked) locked.IsVisible = !unlocked;
             if (takeover?.FindControl<Control>("AutonomyUnlocked") is { } open) open.IsVisible = unlocked;

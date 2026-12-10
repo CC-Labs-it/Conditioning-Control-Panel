@@ -77,11 +77,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Deactivated += OnPr4aFxWindowStateish;
                 PropertyChanged += OnPr4aFxWindowProperty;
 
-                HookPr4aTab(Named<Control>("BlinkTrainerTab"));
-                HookPr4aTab(Named<Control>("SheListeningTab"));
-                HookPr4aTab(Named<Control>("AwarenessTab"));
-                HookPr4aTab(StudioRack);
-                HookPr4aTab(StudioRack?.HapticsPanel);
+                HookPr4aTab(NamedIfCreated<Control>("BlinkTrainerTab"));
+                HookPr4aTab(NamedIfCreated<Control>("SheListeningTab"));
+                HookPr4aTab(NamedIfCreated<Control>("AwarenessTab"));
+                HookPr4aTab(StudioRackIfCreated);
+                HookPr4aTab(StudioRackIfCreated?.HapticsPanel);
                 AmbientFxCanvas.Env.MotionGateChanged += ApplyPr4aFxLoops;
 
                 CoreMods.ModChanged += OnPr4aModChanged;
@@ -267,7 +267,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void SetBlinkTrainerStatusPulse(bool running)
         {
             EnsurePr4aFx();
-            var tab = Named<Control>("BlinkTrainerTab");
+            var tab = NamedIfCreated<Control>("BlinkTrainerTab");
             SetStatusPulse(tab?.FindControl<Control>("BlinkTrainerStatusDot"),
                 tab?.FindControl<Border>("BlinkTrainerStatusGlow"), running);
         }
@@ -276,7 +276,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void SetHapticsStatusPulse(bool connected)
         {
             EnsurePr4aFx();
-            var tab = StudioRack?.HapticsPanel;
+            var tab = StudioRackIfCreated?.HapticsPanel;
             SetStatusPulse(tab?.FindControl<Control>("HapticStatusDot"),
                 tab?.FindControl<Border>("HapticStatusGlow"), connected);
         }
@@ -285,7 +285,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void SetSheListeningStatusPulse(bool armed)
         {
             EnsurePr4aFx();
-            var tab = Named<Control>("SheListeningTab");
+            var tab = NamedIfCreated<Control>("SheListeningTab");
             SetStatusPulse(tab?.FindControl<Control>("SL_StatusDot"),
                 tab?.FindControl<Border>("SL_StatusGlow"), armed, large: true);
         }
@@ -294,7 +294,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void SetAwarenessStatusPulse(bool live)
         {
             EnsurePr4aFx();
-            var tab = Named<Control>("AwarenessTab");
+            var tab = NamedIfCreated<Control>("AwarenessTab");
             SetStatusPulse(tab?.FindControl<Control>("AwarenessStatusDot"),
                 tab?.FindControl<Border>("AwarenessStatusGlow"), live);
         }

@@ -51,8 +51,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         }
 
         /// <summary>WPF OnVideoStarted/OnVideoEnded (:959-1009): hold the page under a covering video, then give it
-        /// the keyboard back. shortcut: VideoEnded also fires before an attention replay, so the page runs under the
-        /// verdict card; needs a sequence-end event on MandatoryVideoScheduler.</summary>
+        /// the keyboard back. Held across attention-check replays while AttentionReplayPending is true, and released
+        /// by VideoSequenceAborted if the replay aborts.</summary>
         private void PostDtrhVideoState(bool on) => Dispatcher.UIThread.Post(() =>
         {
             try

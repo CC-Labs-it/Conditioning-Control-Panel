@@ -185,25 +185,37 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _syncingLanguageSelectors = true;
             try
             {
-                Select(Named<ComboBox>("CmbLanguagePill"));
-                var general = AppSettingsPage?.FindControl<GeneralSettingsSection>("SectionGeneral");
-                Select(general?.LanguageSelector);
+                SelectLanguageOption(Named<ComboBox>("CmbLanguagePill"), langCode);
+                if (AppSettingsPageIfCreated is { } appSettings)
+                    SyncGeneralLanguageSelector(appSettings, langCode);
             }
             finally
             {
                 _syncingLanguageSelectors = false;
             }
+        }
 
-            void Select(ComboBox? combo)
+        private void SyncGeneralLanguageSelector(Tabs.AppSettingsTabView appSettings, string langCode)
+        {
+            var wasSyncing = _syncingLanguageSelectors;
+            _syncingLanguageSelectors = true;
+            try
             {
-                if (combo is null) return;
-                foreach (var item in combo.Items)
+                var general = appSettings.FindControl<GeneralSettingsSection>("SectionGeneral");
+                SelectLanguageOption(general?.LanguageSelector, langCode);
+            }
+            finally { _syncingLanguageSelectors = wasSyncing; }
+        }
+
+        private static void SelectLanguageOption(ComboBox? combo, string langCode)
+        {
+            if (combo is null) return;
+            foreach (var item in combo.Items)
+            {
+                if (item is ComboBoxItem cbi && (cbi.Tag as string) == langCode)
                 {
-                    if (item is ComboBoxItem cbi && (cbi.Tag as string) == langCode)
-                    {
-                        combo.SelectedItem = cbi;
-                        return;
-                    }
+                    combo.SelectedItem = cbi;
+                    return;
                 }
             }
         }

@@ -179,7 +179,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _ = System.Threading.Tasks.Task.Run(() => releaseContent.EnsureBaselineAsync());
 
             // WPF App.KeywordPresets.NotifyVisibilityChanged: themed presets show only under their mod.
-            Named<Tabs.AwarenessTabView>("AwarenessTab")?.RefreshAwarenessPresetCards();
+            NamedIfCreated<Tabs.AwarenessTabView>("AwarenessTab")?.RefreshAwarenessPresetCards();
 
             InitializeModSelector();
             LoadLogo();   // WPF MainWindow.xaml.cs:3127

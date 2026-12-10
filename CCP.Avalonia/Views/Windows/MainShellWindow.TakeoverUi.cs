@@ -45,7 +45,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
                 EnsurePr4aFx();
 
-                var tab = Named<Control>("BambiTakeoverTab");
+                var tab = NamedIfCreated<Control>("BambiTakeoverTab");
                 if (tab == null) return;
 
                 // The orb owns its own colour and its own dormant/active look; all this has to tell
@@ -129,14 +129,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF OnSpeechPartial.</summary>
         internal void ShowVoiceHeard(string? text)
         {
-            if (Named<Control>("BambiTakeoverTab")?.FindControl<TextBlock>("TxtVoiceHeard") is { } t)
+            if (NamedIfCreated<Control>("BambiTakeoverTab")?.FindControl<TextBlock>("TxtVoiceHeard") is { } t)
                 t.Text = string.IsNullOrWhiteSpace(text) ? "I heard: …" : $"I heard: {text}";
         }
 
         /// <summary>WPF SetVoiceLevel: speech RMS ~0..0.2 fills the bar; the orb brightens off it.</summary>
         internal void SetVoiceLevel(double level)
         {
-            var tab = Named<Control>("BambiTakeoverTab");
+            var tab = NamedIfCreated<Control>("BambiTakeoverTab");
             if (tab?.FindControl<Border>("VoiceLevelFill")?.RenderTransform is ScaleTransform st)
                 st.ScaleX = Math.Min(1.0, Math.Max(0.0, level / 0.2));
             tab?.FindControl<TakeoverOrb>("TakeoverOrbFx")?.SetEnergy(level);
@@ -217,7 +217,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>Puts the live voice panel away (Takeover OFF, or the verdict's dwell ending).</summary>
         private void HideVoicePanel()
         {
-            var panel = Named<Control>("BambiTakeoverTab")?.FindControl<Border>("VoiceLivePanel");
+            var panel = NamedIfCreated<Control>("BambiTakeoverTab")?.FindControl<Border>("VoiceLivePanel");
             if (panel != null) panel.IsVisible = false;
         }
     }

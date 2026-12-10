@@ -1206,8 +1206,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var spent = _capSpent + (_cutClock == null ? played : _cutClock.PlayedMs / 1000.0 + PlayedSkew);
                 // WPF DispatchVoutHeal -> CloseAll -> FinalizeWatchCredit credits each attempt.
                 var muted = _userMuted;
+                var duration = GetPrimaryDurationSeconds();
+                if (duration <= 0 && !string.IsNullOrEmpty(_source))
+                    duration = (Scheduler.DurationOf == LengthOf ? TryCachedLengthOf(_source) : Scheduler.DurationOf?.Invoke(_source)) ?? 0;
                 var watched = ClosePrimary(retire: true);
-                if (watched >= 1) CoreProgression.TrackVideoWatched(watched);
+                if (watched >= 1) CoreProgression.TrackVideoWatched(watched, duration);
                 _userMuted = muted;
                 Play(_path, _strict);
                 _capSpent = spent;   // the replay continues the clip's max-length cap (BUG-7NAKK79CZ2)
