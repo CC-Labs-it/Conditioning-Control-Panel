@@ -901,12 +901,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
             var body = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
             if (!_art.TryGetValue(skill.Id, out var bitmap)) _art[skill.Id] = bitmap = ModArt.TryLoad($"skills/{skill.Id}.png", 312);
-            // 44x30 is the 3:2 the skills/ art is drawn at. Without art, the skill's icon by id (IconMap.ForSkill).
-            Control icon = bitmap != null
-                ? new Image { Source = bitmap, Width = 44, Height = 30, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center }
-                : IconGlyph.Of(IconMap.ForSkill(skill.Id), skill.Icon, 18);
-            icon.Margin = new Thickness(0, 0, 8, 0);
-            body.Children.Add(icon);
+            // 44x30 is the 3:2 the skills/ art is drawn at. Without art the column stays empty: WPF falls back to
+            // EmojiImage.Get(skill.Icon), and every secret's Icon is an emoji PAIR that Twemoji has no file for, so
+            // nothing is drawn there (MainWindow.Enhancements.cs:1873-1891).
+            if (bitmap != null)
+                body.Children.Add(new Image
+                {
+                    Source = bitmap, Width = 44, Height = 30, Stretch = Stretch.Uniform,
+                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0),
+                });
 
             var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(stack, 1);
