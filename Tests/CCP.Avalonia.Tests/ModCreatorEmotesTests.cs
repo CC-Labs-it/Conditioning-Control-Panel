@@ -41,6 +41,13 @@ public sealed class ModCreatorEmotesTests
     private static T Field<T>(object row, string name) => (T)row.GetType().GetField(name)!.GetValue(row)!;
     private static void Add(ModCreatorWindow w) => w.GetLogicalDescendants().OfType<Button>()
         .First(b => Equals(b.Content, Loc.Get("mod_emote_add"))).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    // The issue lines are inlines since lane z23 (WPF Emotes.cs:354-379): runs, icons and line breaks.
+    private static string Lines(TextBlock t) => string.Concat(t.Inlines!.Select(i => i switch
+    {
+        global::Avalonia.Controls.Documents.Run r => r.Text,
+        global::Avalonia.Controls.Documents.LineBreak => "\n",
+        _ => "",
+    }));
     private static string Set(string root, string name, string map)
     {
         var dir = Path.Combine(root, name); Directory.CreateDirectory(dir);
@@ -58,7 +65,7 @@ public sealed class ModCreatorEmotesTests
         Add(w); Add(w);
         Hook(w, "SetEmoteFolder", Rows(w)[0]!, bad); Hook(w, "SetEmoteFolder", Rows(w)[1]!, good);
         Assert.False(Field<bool>(Rows(w)[0]!, "Valid"));
-        Assert.Contains("missing.gif", Field<TextBlock>(Rows(w)[0]!, "Issues").Text);
+        Assert.Contains("missing.gif", Lines(Field<TextBlock>(Rows(w)[0]!, "Issues")));
         Assert.True(Field<bool>(Rows(w)[1]!, "Valid"));
         var output = Path.Combine(root, "out"); Hook(w, "WriteSideFilesTo", output);
         Assert.False(Directory.Exists(Path.Combine(output, "emotes", "set1")));
@@ -99,7 +106,7 @@ public sealed class ModCreatorEmotesTests
         var dir = Set(root, "small", "{}");
         using (var file = File.Create(Path.Combine(dir, "idle.gif"))) file.SetLength(1022);
         Add(w); Hook(w, "SetEmoteFolder", Rows(w)[0]!, dir);
-        Assert.Equal("1 GIFs, 1 KB", Field<TextBlock>(Rows(w)[0]!, "Stats").Text);
+        Assert.Equal("1 GIF clip(s), 1 KB", Field<TextBlock>(Rows(w)[0]!, "Stats").Text);   // WPF Emotes.cs:350
     });
 
     [Fact]
@@ -155,7 +162,7 @@ public sealed class ModCreatorEmotesTests
         second.SelectedIndex = 0;
         Assert.Equal(1, second.SelectedIndex);
         var first = Field<Border>(Rows(w)[0]!, "Frame");
-        first.GetLogicalDescendants().OfType<Button>().First(b => Equals(b.Content, Loc.Get("mod_barks_remove")))
+        first.GetLogicalDescendants().OfType<Button>().First(b => Equals(ToolTip.GetTip(b), "Remove this emote set"))
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Add(w);
         Assert.Equal(0, Field<ComboBox>(Rows(w)[1]!, "Set").SelectedIndex);
@@ -168,7 +175,7 @@ public sealed class ModCreatorEmotesTests
         LocalizationManager.Instance.SetLanguage("de");
         var bad = Set(root, "bad", "{mood:{happy:'missing'}}");
         Hook(w, "SetEmoteFolder", Rows(w)[0]!, bad);
-        var text = Field<TextBlock>(Rows(w)[0]!, "Issues").Text!;
+        var text = Lines(Field<TextBlock>(Rows(w)[0]!, "Issues"));
         Assert.Contains(Loc.GetF("mod_emote_clips_missing", "missing.gif"), text);
         Assert.DoesNotContain("Missing clips", text);
     });
