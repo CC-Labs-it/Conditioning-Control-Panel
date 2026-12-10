@@ -259,12 +259,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         /// <summary>WPF <c>OverlayService.PushStepAside</c>: the spiral steps aside while the Whirlpool
         /// really replaces it, unless something else holds the overlay (a voice hold, a timed pop, a
-        /// session ramp). A spiral not on screen snaps, so a fresh show never flashes. UI thread.</summary>
+        /// session ramp). A spiral not on screen snaps, so a fresh show never flashes. UI thread.
+        /// Only the compositor's spiral steps aside on WPF (OverlayService.cs:286-306, the layer exists only on the
+        /// compositor GIF route, :1668): with the "Unified overlay renderer" switch off (no pool draws then, the stage's
+        /// EngineUp asks the same switch) or a video spiral (WPF keeps its MediaElement windows), it keeps drawing.</summary>
         internal static void PushStepAside()
         {
             bool held = VoiceOpacity.HasValue || HasTimedPayload || App.Sessions?.SpiralOpacity != null;
-            _stepAside = ConditioningControlPanel.Services.Super.SuperStepAside.Hides(
-                ConditioningControlPanel.Services.Super.SuperAccess.ReplacesBase(ConditioningControlPanel.Services.Super.SuperEffect.Vortex), held);
+            bool replaces = false;
+            try
+            {
+                replaces = UnifiedRenderer.On && !(_wantedPath is { } p && IsVideo(p))
+                    && ConditioningControlPanel.Services.Super.SuperAccess.ReplacesBase(ConditioningControlPanel.Services.Super.SuperEffect.Vortex);
+            }
+            catch (Exception ex) { Log.Debug("Spiral: step-aside read failed: {E}", ex.Message); }
+            _stepAside = ConditioningControlPanel.Services.Super.SuperStepAside.Hides(replaces, held);
             if (!IsShowing) Veil = _stepAside ? 0 : 1;
             else if (!VeilSettled) WhirlpoolOverlay.Start();
         }
