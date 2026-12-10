@@ -39,6 +39,8 @@ public sealed partial class FlickerDeckOverlayTests
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
         var s = CoreSettings.Current;
         var saved = (s.FlashShatterEnabled, s.FlashDraggable, s.MotionLevel, s.GentleVisuals, s.CorruptionMode, s.FlashExitStyle);
+        var savedUnified = s.UnifiedOverlayHost;
+        s.UnifiedOverlayHost = true;
         var old = (FlashOverlay.Clock, FlashOverlay.DeckOn, FlashOverlay.DeckPicture, FlashOverlay.DeckDecode, FlashOverlay.Rng, PrizeOwnership.IsGranted,
             UiMotionPreference.OsProbe, UiMotionPreference.CacheStamp);
         var (oldInput, oldAssets) = (FlashOverlay.DeckInput, CorePaths.EffectiveAssetsProvider);
@@ -57,6 +59,7 @@ public sealed partial class FlickerDeckOverlayTests
         {
             FlashOverlay.CloseAll(final: false);
             (s.FlashShatterEnabled, s.FlashDraggable, s.MotionLevel, s.GentleVisuals, s.CorruptionMode, s.FlashExitStyle) = saved;
+            s.UnifiedOverlayHost = savedUnified;
             (FlashOverlay.Clock, FlashOverlay.DeckOn, FlashOverlay.DeckPicture, FlashOverlay.DeckDecode, FlashOverlay.Rng, PrizeOwnership.IsGranted,
                 UiMotionPreference.OsProbe, UiMotionPreference.CacheStamp) = old;
             (FlashOverlay.DeckInput, CorePaths.EffectiveAssetsProvider) = (oldInput, oldAssets);
@@ -242,6 +245,28 @@ public sealed partial class FlickerDeckOverlayTests
         // (Core FlickerDeck.Applies ignores both); it breaks cards its own way.
         s.FlashShatterEnabled = true;
         PrizeOwnership.IsGranted = _ => true;
+        Assert.NotEqual(0, FlashOverlay.AttachDeck(w, new PixelRect(0, 0, W, H), 1, clickable: true));
+        Assert.NotNull(w.Deck);
+        w.Close();
+    });
+
+    /// <summary>WPF FlashService.cs:2739-2743 passes window.UsesLayer, true only on the compositor path
+    /// (:1702, :1769-1770; App.CompositorEnabled = the Unified overlay renderer switch), and window.PreviewV2:
+    /// with the switch off, or for an authored Back Room burst, a clickable flash stays a plain pop-on-click flash.</summary>
+    [Fact]
+    public Task The_unified_renderer_switch_off_or_a_back_room_burst_leaves_the_flash_plain() => OnUi((s, _) =>
+    {
+        var w = new FlashOverlayWindow(Solid(255, 0, 0));
+        s.UnifiedOverlayHost = false;
+        Assert.False(UnifiedRenderer.On);
+        Assert.Equal(0, FlashOverlay.AttachDeck(w, new PixelRect(0, 0, W, H), 1, clickable: true));
+        Assert.Null(w.Deck);
+        Assert.Null(w.DeckInputPx);
+        s.UnifiedOverlayHost = true;
+        w.PreviewV2 = true;
+        Assert.Equal(0, FlashOverlay.AttachDeck(w, new PixelRect(0, 0, W, H), 1, clickable: true));
+        Assert.Null(w.Deck);
+        w.PreviewV2 = false;
         Assert.NotEqual(0, FlashOverlay.AttachDeck(w, new PixelRect(0, 0, W, H), 1, clickable: true));
         Assert.NotNull(w.Deck);
         w.Close();

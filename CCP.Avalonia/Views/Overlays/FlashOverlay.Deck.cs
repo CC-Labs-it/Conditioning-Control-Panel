@@ -62,13 +62,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static long _lastDeckTick;
         private static bool _deckSwitchHooked;
 
-        /// <summary>WPF AttachDeck (:2726): a clickable flash becomes a card when Super is on and nothing
-        /// owned acts on the same click. Returns the margin (px) the window grew by, 0 when it stays plain.</summary>
+        /// <summary>WPF AttachDeck (:2734-2743): a clickable flash becomes a card when Super is on and nothing
+        /// owned acts on the same click. Returns the margin (px) the window grew by, 0 when it stays plain.
+        /// Only a compositor flash is ever a card on WPF (window.UsesLayer, :1702 and :1769-1770, true only
+        /// under the "Unified overlay renderer" switch), so with that switch off every flash stays plain here
+        /// too; and an authored Back Room burst (PreviewV2) is never a card.</summary>
         internal static int AttachDeck(FlashOverlayWindow w, PixelRect rect, double scaling, bool clickable)
         {
             var s = CoreSettings.Current;
             var owned = PrizeOwnership.OwnsFlashV2();
-            if (!FlickerDeck.Applies(DeckOn(), usesLayer: true, clickable, previewV2: false, w.IsRemix, w.IsNatasha,
+            if (!FlickerDeck.Applies(DeckOn(), usesLayer: UnifiedRenderer.On, clickable, w.PreviewV2, w.IsRemix, w.IsNatasha,
                     dragOwnedOn: s.FlashDraggable && owned, shatterOwnedOn: s.FlashShatterEnabled && owned))
                 return 0;
             // Fewest / Most flips (ccp-bugs #1636): unset ends follow the older single slider (WPF :2744).
