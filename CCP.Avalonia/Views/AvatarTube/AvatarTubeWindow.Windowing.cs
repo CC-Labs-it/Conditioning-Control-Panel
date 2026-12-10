@@ -385,15 +385,55 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             CoreSettings.Save();
         }
 
-        /// <summary>WPF CalculateScaleFactor: size the canvas to the work area she opens on.</summary>
+        /// <summary>The work area (px) and scaling of the monitor a window is on, or null (a seam: tests stand in for a
+        /// desk of two monitors).</summary>
+        internal Func<Window, (PixelRect Work, double Scaling)?> TubeMonitorOf { get; set; } = static w =>
+            (w.Screens.ScreenFromWindow(w) ?? w.Screens.Primary) is { } sc ? (sc.WorkingArea, sc.Scaling) : null;
+
+        /// <summary>The fit for a monitor: WPF CalculateScaleFactor, 85 % of its work area's height and 30 % of its
+        /// width in DIPs, 0.4 to 1.</summary>
+        internal static double FitScaleFor(PixelRect work, double scaling)
+        {
+            if (!(scaling > 0)) scaling = 1;
+            return TubeWindowMath.FitScale(work.Width / scaling, work.Height / scaling);
+        }
+
+        /// <summary>The art scale the canvas is fitted with (tests).</summary>
+        internal double FitScaleFactor => _scaleFactor;
+
+        /// <summary>WPF CalculateScaleFactor: size the canvas to the work area of the monitor she is ON (WPF measures the
+        /// tube's own monitor at load and again after every DPI change it swallowed). Attached that is main's monitor, as
+        /// she docks beside main; detached it is her own (it was main's here, so a detached tube on another monitor than
+        /// main changed size on every show).</summary>
         private void FitToScreen()
         {
-            var screen = Screens.ScreenFromWindow(_parentWindow?.PlatformImpl != null ? _parentWindow : this) ?? Screens.Primary;
-            if (screen == null) return;
-            var wa = screen.WorkingArea;
-            _scaleFactor = TubeWindowMath.FitScale(wa.Width / screen.Scaling, wa.Height / screen.Scaling);
+            var who = _isAttached && _parentWindow?.PlatformImpl != null ? _parentWindow : this;
+            if (TubeMonitorOf(who) is not { } monitor) return;
+            SetFit(FitScaleFor(monitor.Work, monitor.Scaling));
+        }
+
+        private void SetFit(double fit)
+        {
+            _scaleFactor = fit;
             Width = DesignWidth * _scaleFactor * _currentScale;
             Height = DesignHeight * _scaleFactor * _currentScale;
+        }
+
+        /// <summary>Attached, she docks on main's monitor: when main is on another monitor than the canvas was fitted to,
+        /// it is fitted again before she docks. The first fit ran while main still stood on the monitor it opened on
+        /// (desk run 1210d: main placed on the 1.25x primary, then moved to the 1x left monitor; she docked there at the
+        /// primary's fit, 614x804 px, and took the left monitor's own fit, 504x660 px, only at the next show, after the
+        /// launcher, which read as her shrinking). WPF's tube is 504 px wide on that monitor too: its DPI refit after the
+        /// move measures the monitor she is on. True when the size changed.</summary>
+        private bool RefitToParentMonitor(Window main)
+        {
+            if (TubeMonitorOf(main) is not { } monitor) return false;
+            double fit = FitScaleFor(monitor.Work, monitor.Scaling);
+            if (Math.Abs(fit - _scaleFactor) < 0.0005) return false;
+            Log.Information("AvatarTube: fitted again for main's monitor: scale {Old:F3} -> {New:F3} (work {W}x{H} px at {S:F2}x)",
+                _scaleFactor, fit, monitor.Work.Width, monitor.Work.Height, monitor.Scaling);
+            SetFit(fit);
+            return true;
         }
 
         private PixelSize TubePixelSize => PixelSize.FromSize(new Size(Width, Height), DesktopScaling);
@@ -418,6 +458,13 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 if (_avatarSetsClosed || !IsVisible || PlatformImpl == null || _possessionHome != null || _eggHome != null
                     || _applyingRoom || !_isAttached || p.PlatformImpl == null
                     || p.WindowState == WindowState.Minimized) return;
+            }
+            // Main on another monitor than the canvas was fitted to: fit it again first, so she docks at the size of the
+            // monitor she docks on. Not while a WM moves main (parentAt): its final PositionChanged comes here again.
+            if (parentAt == null && RefitToParentMonitor(p))
+            {
+                FlushArtLayout();
+                if (_avatarSetsClosed || !IsVisible || PlatformImpl == null || !_isAttached) return;
             }
             var pr = new PixelRect(parentAt ?? p.Position, PixelSize.FromSize(p.ClientSize, p.DesktopScaling));
             if (pr.Width <= 0 || pr.Height <= 0) return;

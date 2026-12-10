@@ -122,15 +122,16 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// window px), rounded OUTWARDS so a painted edge on a fractional pixel still takes the click.
         /// Set <paramref name="flipX"/> when the image is horizontally mirrored; <paramref name="pad"/> (px) widens
         /// every run on all sides (the window region's room for a loop that paints a little past its still).</summary>
-        internal static void AddArt(List<PixelRect> into, TubeArtMask mask, Rect dest, bool flipX = false, double pad = 0)
+        internal static void AddArt(List<PixelRect> into, TubeArtMask mask, Rect dest, bool flipX = false, double pad = 0, double? padY = null)
         {
             if (mask.Width <= 0 || mask.Height <= 0 || dest.Width <= 0 || dest.Height <= 0) return;
             double sx = dest.Width / mask.Width, sy = dest.Height / mask.Height;
+            double py = padY ?? pad;   // a separate pad up and down (her bounce and bob move her up and down, hardly sideways)
             foreach (var r in mask.Runs)
             {
                 double x = flipX ? dest.X + (mask.Width - r.X1) * sx : dest.X + r.X0 * sx;
                 var box = new Rect(x, dest.Y + r.Y0 * sy, (r.X1 - r.X0) * sx, (r.Y1 - r.Y0) * sy);
-                AddBox(into, pad > 0 ? box.Inflate(pad) : box);
+                AddBox(into, pad > 0 || py > 0 ? box.Inflate(new Thickness(Math.Max(0, pad), Math.Max(0, py))) : box);
             }
         }
 
@@ -231,6 +232,31 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 if (cut.Width > 0 && cut.Height > 0) result.Add(cut);
             }
             return result.Count == 0 ? null : result.ToArray();
+        }
+
+        /// <summary>The ATTACHED tube's window region on Windows: what can paint on the dock side of the seam (her
+        /// chamber's art, her picture, the cards), plus the opaque plates whole (<paramref name="solid"/>). The dock-side
+        /// rect alone kept the clear glass-free area away from main (the far side and the top of the window, over
+        /// whatever program sits beside the tube) in the window, where the hook's HTTRANSPARENT reaches no other program
+        /// (desk run 1210d, 2026-12-10). Nothing laid out on the dock side yet gives the dock rect (or the whole window
+        /// with no dock cut), never an empty region.</summary>
+        internal static PixelRect[]? AttachedRegion(IReadOnlyList<PixelRect> paint, PixelRect window, PixelRect? clip, IReadOnlyList<PixelRect>? solid)
+        {
+            var bound = clip is { } c ? Intersect(window, c) : window;
+            var result = new List<PixelRect>(paint.Count + (solid?.Count ?? 0));
+            foreach (var r in paint)
+            {
+                var cut = Intersect(r, bound);
+                if (cut.Width > 0 && cut.Height > 0) result.Add(cut);
+            }
+            if (result.Count == 0) return clip is { } dock ? DockRegion(window, dock, solid) : null;
+            if (solid != null)
+                foreach (var r in solid)
+                {
+                    var cut = Intersect(r, window);
+                    if (cut.Width > 0 && cut.Height > 0) result.Add(cut);
+                }
+            return result.ToArray();
         }
 
         private static PixelRect Intersect(PixelRect a, PixelRect b)
