@@ -485,9 +485,9 @@ internal sealed partial class FirstShowStageWindow : Window
     {
         _choices.Children.Clear(); _serious = false; _playing = true; _ending = false; _beat = -1;
         _stage.Background = Brushes.Transparent; _showStart = Clock(); AddButton(Text("stop"), Close);
-        // WPF :236 asks IsScrolllerMedia of each file; this head's show keeps its own temp names, and every
-        // non-bundled picture came from the Scrolller feed (DefaultFetch).
-        Credit.SetShown(!_bundled && _files.Count > 0);
+        // WPF :280 asks IsScrolllerMedia of each file: only a show holding a Scrolller copy (the device cache's
+        // remote-copy prefix, CopyFromDeviceCacheAsync) carries "via Scrolller"; a picture fetched from elsewhere does not.
+        Credit.SetShown(!_bundled && _files.Exists(ScrolllerCreditRules.IsScrolllerMedia));
     }
     // WPF Frame :239-318.
     internal void Frame()

@@ -110,7 +110,9 @@ public sealed partial class FirstShowStageTests
         Assert.Equal(Loc.Get("first_show_warning") + S.PanicLabel(CoreSettings.Current.PanicKey) + " " + Loc.Get("first_show_panicHint"), stage.SpeechText);
         stage.ChoiceButtons[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));   // "ready"
         Assert.True(stage.Playing);
-        Assert.Equal(!bundled, stage.Credit.Shown);   // WPF FirstShowDesktopWindow :236: "via Scrolller" only on fetched pictures
+        // WPF FirstShowDesktopWindow :280 credits per file (IsScrolllerMedia): these stand-ins are plain downloads,
+        // not Scrolller copies, so neither show carries "via Scrolller" (the Scrolller case is the test below).
+        Assert.False(stage.Credit.Shown);
         t += S.FlashAt + .01; stage.Frame();
         Assert.True(played.Count(p => p == "chip_pop.mp3") >= 2, string.Join(",", played));   // the beat's cue + a picture flash
         t += S.Length; stage.Frame();
@@ -332,12 +334,44 @@ public sealed partial class FirstShowStageTests
                 fetched.Add(preset);
                 return Task.FromResult<IReadOnlyList<FypAssetManifest.Entry>>(pics.Select(p => new FypAssetManifest.Entry { Url = p }).ToList());
             };
-            stage.Download = (url, ct) => FirstShowStageWindow.SaveCapped(File.OpenRead(url), ct);
+            stage.Download = ScrolllerCopy;   // a preset's pictures are Scrolller's: copies carry the device cache's prefix
             double t = S.GreetAfter + .1; stage.Clock = () => t; stage.Frame();
             await body();
         }
         finally { FirstShowPresets.LicenceOn = licence; FirstShowPresets.ShareSpent = spent; }
     }
+
+    /// <summary>A local stand-in saved as the show's Scrolller copy would be (the remote-copy prefix).</summary>
+    private static async Task<string?> ScrolllerCopy(string url, System.Threading.CancellationToken ct)
+    {
+        var saved = await FirstShowStageWindow.SaveCapped(File.OpenRead(url), ct);
+        if (saved == null) return null;
+        var named = Path.Combine(Path.GetDirectoryName(saved)!, ConditioningControlPanel.Services.Fyp.Online.ScrolllerDiskCache.TempPrefix + Path.GetFileName(saved));
+        File.Move(saved, named);
+        return named;
+    }
+
+    /// <summary>WPF FirstShowDesktopWindow Start :280 credits per file: one Scrolller copy among plain downloads
+    /// carries the mark; none, and the show stays unmarked.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task TheCreditFollowsTheFilesNotTheSource(bool oneFromScrolller) => Run(async stage =>
+    {
+        var (licence, spent) = (FirstShowPresets.LicenceOn, FirstShowPresets.ShareSpent);
+        FirstShowPresets.LicenceOn = () => true; FirstShowPresets.ShareSpent = () => false;
+        try
+        {
+            var pics = Enumerable.Range(0, 4).Select(i => ContentLocator.Resolve(Path.Combine("Resources", "web", "backroom", "stations", "slot", "fallback", $"gif{i}.webp"))).ToArray();
+            stage.FetchFeed = (_, _, _) => Task.FromResult<IReadOnlyList<FypAssetManifest.Entry>>(pics.Select(p => new FypAssetManifest.Entry { Url = p }).ToList());
+            int n = 0;
+            stage.Download = (url, ct) => oneFromScrolller && n++ == 0 ? ScrolllerCopy(url, ct) : FirstShowStageWindow.SaveCapped(File.OpenRead(url), ct);
+            double t = S.GreetAfter + .1; stage.Clock = () => t; stage.Frame();
+            await stage.Load("censored");
+            AssertWarningThenStart(stage, credited: oneFromScrolller);
+        }
+        finally { FirstShowPresets.LicenceOn = licence; FirstShowPresets.ShareSpent = spent; }
+    });
 
     private static void AssertWarningThenStart(FirstShowStageWindow stage, bool credited)
     {
