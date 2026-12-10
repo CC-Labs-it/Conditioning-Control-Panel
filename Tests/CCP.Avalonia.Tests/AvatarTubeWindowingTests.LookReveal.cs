@@ -1,13 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.AvatarTube;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services.Companion;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -181,5 +184,53 @@ public sealed partial class AvatarTubeWindowingTests
             Avatar3dLookWatch.RoomOpen = savedRoom;
         }
         return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task LookBake_ABakedLookSwapsInAtThePuffAndHerStartLookGoesBackToTheShippedClips() => Run3d(detached: false, async (main, tube, rig) =>
+    {
+        var held = HoldReveals(tube);
+        var root = Path.Combine(rig.Dir, "looks");
+        var savedRoot = Avatar3dLookBaker.CacheRoot;
+        var savedLook = Avatar3dLookWatch.SavedLook;
+        Avatar3dLookBaker.CacheRoot = () => root;
+        int replays = 0;
+        tube.LookReplay = () => replays++;
+        const string record = "{\"v\":1,\"look\":\"warrior\",\"parts\":[\"outfit_warrior_top\"],\"hair\":\"own\",\"tints\":{},\"morphs\":{}}";
+        var hash = Avatar3dLookHash.Of(record)!;
+        try
+        {
+            Assert.Null(tube.BakedLookSwap(hash));   // not baked yet: she keeps the clips she plays
+            Assert.Null(tube.BakedLookSwap(null));   // already on the shipped clips
+            var w = new Avatar3dLookCache(root).Begin(hash);
+            w.Add("emotes/idle.webp", new byte[] { 1, 2, 3 });
+            Assert.Null(tube.BakedLookSwap(hash));   // a bake still running is never worn
+            w.Complete();
+
+            // the bake lands for the look she wears: the reveal plays again, and the swap waits for the puff's peak
+            Avatar3dLookWatch.SavedLook = () => record;
+            tube.OnHerLookBaked(new string('c', 32));   // another look's bake: nothing
+            Assert.Null(tube.LookRevealPlaying);
+            tube.OnHerLookBaked(hash);
+            await tube.LookRevealSettled;
+            Assert.Equal("puff", tube.LookRevealPlaying);
+            Assert.Null(Avatar3dShipped.Look);
+            Assert.Single(held).Run();
+            Assert.Equal(hash, Avatar3dShipped.Look?.Hash);
+            Assert.Equal(1, replays);
+            Assert.Null(tube.BakedLookSwap(hash));   // worn already
+
+            var back = tube.BakedLookSwap(null);     // she leaves the room in her start look again
+            Assert.NotNull(back);
+            back!();
+            Assert.Null(Avatar3dShipped.Look);
+            Assert.Equal(2, replays);
+        }
+        finally
+        {
+            Avatar3dLookBaker.CacheRoot = savedRoot;
+            Avatar3dLookWatch.SavedLook = savedLook;
+            Avatar3dShipped.WearLook(null, null);
+        }
     });
 }

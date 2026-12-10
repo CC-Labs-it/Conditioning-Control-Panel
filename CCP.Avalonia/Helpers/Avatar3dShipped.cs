@@ -64,13 +64,49 @@ namespace ConditioningControlPanel.Avalonia.Helpers
             return null;
         }
 
+        // ---- the look she wears (owner pick 2026-12-10, "local bake on close"): her tube clips baked on this PC for the
+        // look she left the dressing room in, from that look's encrypted pack (Core Avatar3dLookCache). Only clips come
+        // from it; a clip it lacks, emotes.json and clip_timing.json stay the shipped ones, so the tube's code paths
+        // and timings do not change. Null = her start look: everything shipped.
+
+        private static (string Hash, Avatar3dPack Pack)? _look;
+
+        /// <summary>The look pack whose clips the tube plays now, or null for the shipped clips.</summary>
+        internal static (string Hash, Avatar3dPack Pack)? Look { get { lock (Gate) return _look; } }
+
+        /// <summary>Wear a baked look's clips (null = the shipped ones). The tube's next clip load picks them up.</summary>
+        internal static void WearLook(string? hash, Avatar3dPack? pack)
+        {
+            lock (Gate) _look = hash != null && pack != null && Avatar3dLookHash.IsWellFormed(hash) ? (hash, pack) : null;
+        }
+
+        /// <summary>Prefix of a baked look's file in a <see cref="Scheme"/> URI: <c>look/&lt;hash&gt;/emotes/idle.webp</c>.</summary>
+        internal const string LookUriPrefix = "look/";
+
+        /// <summary>A shipped clip path's place in the worn look's pack, when that pack holds it.</summary>
+        private static (Avatar3dPack Pack, string Path, string Hash)? LookFile(string? packPath)
+        {
+            if (packPath == null || !packPath.StartsWith(Avatar3dPack.EmotesPrefix, StringComparison.Ordinal)
+                || !packPath.EndsWith(".webp", StringComparison.Ordinal) || Look is not { } look || !look.Pack.Has(packPath)) return null;
+            return (look.Pack, packPath, look.Hash);
+        }
+
         internal static bool Exists(string rel) => PackPath(rel) is { } p && Pack?.Has(p) == true;
 
         internal static Stream? TryOpen(string rel)
-            => PackPath(rel) is { } p && Pack is { } pack && pack.Has(p) ? pack.ReadToMemory(p) : null;
+        {
+            if (PackPath(rel) is not { } p) return null;
+            if (LookFile(p) is { } lf) return lf.Pack.ReadToMemory(lf.Path);
+            return Pack is { } pack && pack.Has(p) ? pack.ReadToMemory(p) : null;
+        }
 
         internal static Uri? ResolveUri(string rel)
-            => PackPath(rel) is { } p && Pack?.Has(p) == true ? new Uri($"{Scheme}:///{p}", UriKind.Absolute) : null;
+        {
+            if (PackPath(rel) is not { } p || Pack?.Has(p) != true) return null;   // a clip the shipped set lacks never plays
+            return LookFile(p) is { } lf
+                ? new Uri($"{Scheme}:///{LookUriPrefix}{lf.Hash}/{p}", UriKind.Absolute)
+                : new Uri($"{Scheme}:///{p}", UriKind.Absolute);
+        }
 
         /// <summary>The dressing room set is in the pack (its manifest and model).</summary>
         internal static bool HasRoom => Pack is { } pack
@@ -82,6 +118,15 @@ namespace ConditioningControlPanel.Avalonia.Helpers
             if (string.Equals(source.Scheme, Scheme, StringComparison.OrdinalIgnoreCase))
             {
                 var path = Uri.UnescapeDataString(source.AbsolutePath).TrimStart('/');
+                if (path.StartsWith(LookUriPrefix, StringComparison.Ordinal))
+                {
+                    // a baked look's clip: from that look's pack while she wears it, else the shipped clip of that name
+                    var rest = path[LookUriPrefix.Length..];
+                    int slash = rest.IndexOf('/');
+                    var hash = slash > 0 ? rest[..slash] : "";
+                    path = slash > 0 ? rest[(slash + 1)..] : rest;
+                    if (Look is { } look && look.Hash == hash && look.Pack.Has(path)) return look.Pack.ReadToMemory(path);
+                }
                 return Pack is { } pack && pack.Has(path) ? pack.ReadToMemory(path)
                     : throw new FileNotFoundException("Not in the 3D avatar pack", path);
             }

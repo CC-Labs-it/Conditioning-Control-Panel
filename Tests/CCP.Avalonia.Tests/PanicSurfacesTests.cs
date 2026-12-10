@@ -324,6 +324,7 @@ public sealed class PanicSurfacesTests
         "games",
         "goon-toys",
         "dressing-room",
+        "look-bake",
         "rain-wardrobe",
         "upgrade-intro",
         "home-profile-notice",

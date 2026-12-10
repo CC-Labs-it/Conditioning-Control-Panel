@@ -75,12 +75,13 @@ public partial class AvatarTubeWindow
         _lookRevealWatching = true;
         Avatar3dLookWatch.Start();
         Avatar3dLookWatch.Changed += OnHerLookChanged;
+        WatchLookBake();
         PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty && !IsVisible) FinishLookReveal(); };
     }
 
     private void ReleaseLookReveal()
     {
-        if (_lookRevealWatching) Avatar3dLookWatch.Changed -= OnHerLookChanged;
+        if (_lookRevealWatching) { Avatar3dLookWatch.Changed -= OnHerLookChanged; ReleaseLookBake(); }
         _lookRevealWatching = false;
         FinishLookReveal();
     }
@@ -89,7 +90,7 @@ public partial class AvatarTubeWindow
     private void OnHerLookChanged(string? look)
     {
         if (_avatarSetsClosed || !HerSetOnTube()) return;
-        PlayLookReveal(LookSwapFor(look));
+        PlayLookReveal((LookSwapFor ?? BakedLookSwap)(look));
     }
 
     /// <summary>
@@ -183,7 +184,7 @@ public partial class AvatarTubeWindow
         catch (Exception ex) { Log.Warning("Avatar tube: her look swap failed ({Error})", ex.Message); }
     }
 
-    /// <summary>What the reveal swaps for <paramref name="look"/> (a seam until her baked clips exist: nothing, so the
-    /// tube keeps the clips it plays).</summary>
-    internal Func<string?, Action?> LookSwapFor { get; set; } = static _ => null;
+    /// <summary>What the reveal swaps for <paramref name="look"/> (a seam; null = <see cref="BakedLookSwap"/>: her baked
+    /// clips for that look when they exist, the shipped ones for her start look, else nothing and she keeps hers).</summary>
+    internal Func<string?, Action?>? LookSwapFor { get; set; }
 }
