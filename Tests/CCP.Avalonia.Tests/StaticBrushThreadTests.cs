@@ -122,7 +122,7 @@ public sealed class StaticBrushThreadTests
         AvaloniaTestDispatcher.Run(ShellTestPlatform.Ensure);
         var collected = CollectStaticResourcesOffDispatcher(
             typeof(SuperBox), typeof(SuperCorner), typeof(ChasterRailChip), typeof(ChasterReceiptView),
-            typeof(GazeCursorTrailControl), typeof(LanguageFlag), typeof(DiscordHouseArt),
+            typeof(LanguageFlag), typeof(DiscordHouseArt),
             typeof(WebAppHouseArt), typeof(RemixHouseArt), typeof(WheelArtView), typeof(EmberAttribution));
         Assert.NotEmpty(collected.Brushes);
         Assert.NotEmpty(collected.Pens);
@@ -247,7 +247,7 @@ public sealed class StaticBrushThreadTests
                 pens.Add(line);
             });
 
-        Assert.Equal(27, collected.Brushes.Count);   // + BubbleOverlay Brittle CrackBrush and BrittleGlow (Brittle glass port); + the Froth rim gold and glow
+        Assert.Equal(23, collected.Brushes.Count);   // - the gaze cursor's four Avalonia brushes: it draws WPF's Skia sprite now (audit c31 item 16)   // + BubbleOverlay Brittle CrackBrush and BrittleGlow (Brittle glass port); + the Froth rim gold and glow
         // The tint lost its 3 px ring (WPF has none); + the two Froth rim pens. The fuse ring cache fills as other
         // tests draw live bubbles, so its entries are counted as they stand (the count was order-dependent before).
         var fuseCache = (System.Collections.IDictionary)typeof(BubbleOverlayWindow)
@@ -255,7 +255,7 @@ public sealed class StaticBrushThreadTests
         // The echo ring's pen cache fills the same way when an earlier test drew an echo bubble (seen red in a batch, green alone).
         var echoPens = (System.Collections.IDictionary)typeof(BubbleOverlayWindow).GetNestedType("Layer", BindingFlags.NonPublic)!
             .GetField("EchoPens", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
-        Assert.Equal(5 + fuseCache.Count + echoPens.Count, collected.Pens.Count);
+        Assert.Equal(4 + fuseCache.Count + echoPens.Count, collected.Pens.Count);   // - the gaze cursor rim pen (Skia now)
         Assert.Empty(collected.Drawings);
 
         RenderCollectedOnDispatcher(collected, () =>

@@ -55,7 +55,6 @@ public sealed class GazeDebugCursorLockTintTests
             }
             if (release != "stop") gaze.Tick();
             Check(false, pink);
-            Assert.Equal(pink, new GazeCursorTrailControl().TrailColor);
         }
         finally
         {

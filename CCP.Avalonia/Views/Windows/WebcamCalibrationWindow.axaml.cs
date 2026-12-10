@@ -27,10 +27,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     ///
     /// Same timing, retries, messages and gesture checks as WPF. Deviations: Escape, a tracker stop
     /// (panic, revoke) or the X before the save restores the previously live calibration (WPF leaves the
-    /// unsaved candidate live); the redo prompt
-    /// is ConfirmAsync (Yes / Cancel); Close(bool) for DialogResult; Screens.ScreenFromWindow for the monitor.
-    /// Verify's and the bubble test's live cursor is a pink dot in this window (WPF: GazeDebugCursorService's
-    /// overlay, with shared Core trail rules). The bubble test's rules are Core BubbleAccuracyTest, shared with WPF.
+    /// unsaved candidate live); Close(bool) for DialogResult; Screens.ScreenFromWindow for the monitor.
+    /// Verify's and the bubble test's live cursor is the shared gaze cursor overlay, held by the keys WPF uses
+    /// (GazeDebugCursor "calibration-verify" / "calibration-bubbletest"), so it also shows off this window on another
+    /// monitor. The bubble test's rules are Core BubbleAccuracyTest, shared with WPF.
     /// The ring pulse and the bubble pop are stepped on the window clock: Avalonia's Animation cannot target a Transform.
     /// </summary>
     public partial class WebcamCalibrationWindow : Window
@@ -71,16 +71,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private readonly Border _verifyPanel;
         private readonly TextBlock _txtVerifyStatus;
         private readonly Button _btnVerifyAccuracy;
-        private readonly Ellipse _verifyCursor;
-        private readonly GazeCursorTrailControl _verifyTrail;
-        private int _trailToken;
         private Action? _gestureUnsubscribe;
-        private bool _trailRunning;
-        private Point? _trailPosition;
 
         private DispatcherTimer? _ringPulse;
         private int _verifyCountdownSecondsLeft, _verifyToken;
-        private bool _verifyGazeSubscribed;
         private bool _completedOk;
 
         // Per-dot iris samples tagged with the head pose at that frame, and the session's poses.
@@ -136,8 +130,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _verifyPanel = this.FindControl<Border>("VerifyPanel")!;
             _txtVerifyStatus = this.FindControl<TextBlock>("TxtVerifyStatus")!;
             _btnVerifyAccuracy = this.FindControl<Button>("BtnVerifyAccuracy")!;
-            _verifyCursor = this.FindControl<Ellipse>("VerifyCursor")!;
-            _verifyTrail = this.FindControl<GazeCursorTrailControl>("VerifyTrail")!;
 
             // FindControl is constrained to Control, so the named ScaleTransform is reached through
             // its owner's RenderTransform (authored in this file, so Single() is deterministic).
@@ -208,6 +200,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _introDone.TrySetResult(false);
             StopRingPulse();
             StopVerifyCountdown();
+            // WPF Window_Closed (:179-187): Esc closes without the button handlers, so both cursor keys are released here.
+            Overlays.GazeDebugCursor.Hide(Overlays.GazeDebugCursor.VerifyKey);
+            Overlays.GazeDebugCursor.Hide(Overlays.GazeDebugCursor.BubbleTestKey);
             // At once, not on the bubble loop's next tick: nothing may steer the cursor after a panic.
             if (_bubbleTestRunning) { Tracker.OnGazeMove -= OnBubbleTestGaze; Tracker.ClearGazeAttractor(); }
             if (!_subscribed) return;
@@ -479,11 +474,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF: calibration, Quick Recal and tracker test all use the user's monitor choice.</summary>
         internal static void PlaceOnCalibratedScreen(Window window) => Platform.WebcamScreens.Place(window);
 
-        /// <summary>WPF: the live cursor for 15 s (re-click restarts the countdown), on the window's clock.</summary>
+        /// <summary>WPF BtnVerifyAccuracy_Click (:513-546): the live cursor for 15 s (re-click restarts the countdown), on
+        /// the window's clock.</summary>
         private async void BtnVerifyAccuracy_Click()
         {
             int token = ++_verifyToken;
-            if (!_verifyGazeSubscribed) { Tracker.OnGazeMove += OnVerifyGaze; _verifyGazeSubscribed = true; }
+            Overlays.GazeDebugCursor.Show(Overlays.GazeDebugCursor.VerifyKey);
             _verifyCountdownSecondsLeft = 15;
             UpdateVerifyCountdownUi();
             _btnVerifyAccuracy.IsEnabled = false;
@@ -496,57 +492,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
         }
 
-        internal void OnVerifyGaze(Point p)
-        {
-            if (_cancelled || (!_verifyGazeSubscribed && !_bubbleTestRunning)) return;
-            _trailPosition = p;
-            _verifyTrail.History.Tick(0, (p.X, p.Y));
-            _verifyTrail.InvalidateVisual();
-            if (!_trailRunning) { _trailRunning = true; Tracker.OnFaceLost += HideCursor; RunTrail(++_trailToken); }
-            Canvas.SetLeft(_verifyCursor, p.X - _verifyCursor.Width / 2);
-            Canvas.SetTop(_verifyCursor, p.Y - _verifyCursor.Height / 2);
-            _verifyCursor.IsVisible = true;
-        }
-
-        private async void RunTrail(int token)
-        {
-            long last = Time.GetTimestamp();
-            while (token == _trailToken)
-            {
-                await Delay(16);
-                if (token != _trailToken) return;
-                long now = Time.GetTimestamp();
-                bool changed = _verifyTrail.History.Tick(Time.GetElapsedTime(last, now).TotalSeconds,
-                    _trailPosition is { } p ? (p.X, p.Y) : null);
-                last = now;
-                if (changed) _verifyTrail.InvalidateVisual(); // an idle, empty trail costs no frame
-            }
-        }
-
-        private void HideCursor()
-        {
-            _trailPosition = null;
-            _verifyTrail.History.Clear();
-            _verifyTrail.InvalidateVisual();
-            _verifyCursor.IsVisible = false;
-        }
-
-        private void StopTrail()
-        {
-            _trailToken++;
-            _trailRunning = false;
-            Tracker.OnFaceLost -= HideCursor;
-            HideCursor();
-        }
-
         private void UpdateVerifyCountdownUi() =>
             _txtVerifyStatus.Text = $"Move your eyes around — the pink dot should track them. {_verifyCountdownSecondsLeft}s left.";
 
         private void StopVerifyCountdown()
         {
             _verifyToken++;
-            if (_verifyGazeSubscribed) { Tracker.OnGazeMove -= OnVerifyGaze; _verifyGazeSubscribed = false; }
-            StopTrail();
+            Overlays.GazeDebugCursor.Hide(Overlays.GazeDebugCursor.VerifyKey);
             _btnVerifyAccuracy.IsEnabled = true;
             _txtVerifyStatus.Text = "Click Verify to preview accuracy with a live gaze cursor, or close when ready.";
         }
@@ -570,6 +522,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _verifyPanel.IsVisible = false;
             _shortcutHintBanner.IsVisible = false;
             _bubbleTestPanel.IsVisible = true;
+            Overlays.GazeDebugCursor.Show(Overlays.GazeDebugCursor.BubbleTestKey);   // WPF :831
             Tracker.OnGazeMove += OnBubbleTestGaze;
 
             string summary;
@@ -583,7 +536,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 Tracker.OnGazeMove -= OnBubbleTestGaze;
                 Tracker.ClearGazeAttractor();
-                StopTrail();
+                Overlays.GazeDebugCursor.Hide(Overlays.GazeDebugCursor.BubbleTestKey);   // WPF :848
                 _bubbleTestPanel.IsVisible = false;
                 _bubbleTestRunning = false;
             }
@@ -598,7 +551,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             _bubbleGaze = p;
             _bubbleGazeAt = Time.GetTimestamp();
-            OnVerifyGaze(p);   // WPF shows the gaze cursor for the test
         }
 
         private async Task<string> RunBubbleTestAsync()

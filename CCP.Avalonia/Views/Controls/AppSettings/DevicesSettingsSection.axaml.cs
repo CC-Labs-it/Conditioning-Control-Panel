@@ -90,7 +90,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced += OnCurrentReplaced;
             OnSectionShown();
             _loading = true;
-            ChkWebcamDebugCursor.IsChecked = Overlays.GazeDebugCursor.Active != null;
+            ChkWebcamDebugCursor.IsChecked = Overlays.GazeDebugCursor.Active != null
+                && Overlays.GazeDebugCursor.IsShowing(Overlays.GazeDebugCursor.DebugToggleKey);
             _loading = false;
             if (Overlays.GazeDebugCursor.Active is { } cursor) cursor.Closed += CursorClosed;
             _lockdown = LockdownService.Current;
@@ -345,7 +346,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             }
             else
             {
-                Overlays.GazeDebugCursor.CloseActive();
+                // WPF MainWindow.LabTab.cs:1316 Hide("debug-toggle"): a calibration verify holding the cursor keeps it.
+                if (Overlays.GazeDebugCursor.Active is { } shown) shown.Closed -= CursorClosed;
+                Overlays.GazeDebugCursor.Hide(Overlays.GazeDebugCursor.DebugToggleKey);
                 AppendWebcamDebugLog(Loc.Get("set2_cursor_hidden"));
             }
         }
