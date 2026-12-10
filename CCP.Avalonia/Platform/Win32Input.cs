@@ -40,20 +40,7 @@ internal static class Win32Input
             try { LockdownService.Current?.NotifyEscapeAttempt(EscapeKinds.SystemKey); }
             catch (Exception ex) { Log.Debug(ex, "Lockdown system-key tripwire failed"); }
         });
-        Win32PanicKey.KeyDown += (vk, _) =>
-        {
-            // WPF MainWindow.xaml.cs:934-947: Alt+Tab while the engine runs, never under Lockdown.
-            if (vk == VirtualKeys.Tab && CoreEngine.IsRunning && !MainShellWindow.LockdownActive
-                && Win32PanicKey.AltDown)
-                App.Achievements?.TrackAltTab();
-            OnPauseKeyDown(vk);
-            if (vk != VirtualKeys.Escape || _escDown) return;   // a held Esc is one press here too
-            _escDown = true;
-            // WPF MainWindow.xaml.cs:858-874 decides at the press: a lock card or the palette open NOW owns
-            // this Esc, even if its own handler closes it before EscapeDoor runs. One path with X11
-            // (X11PanicKey.QueueVideoEscape posts EscapeDoor, which re-checks on the UI thread).
-            X11PanicKey.QueueVideoEscape();
-        };
+        Win32PanicKey.KeyDown += (vk, name) => OnHookKeyDown(vk, name, () => Win32PanicKey.AltDown);
         Win32PanicKey.KeyUp += (vk, _) =>
         {
             if (vk == VirtualKeys.Escape) _escDown = false;
@@ -61,6 +48,31 @@ internal static class Win32Input
         };
         return Win32PanicKey.Start(() => CoreSettings.Current.PanicKey, () => OnPanicPress(onPanicPress));
     }
+
+    /// <summary>Every key down the hook sees, on the listener thread (internal so a test drives it without a hook).
+    /// WPF OnGlobalKeyPressed's order: the unfocused video's Esc, then (Lockdown aside) Alt+Tab, then the
+    /// Settings capture of the panic or pause key, in any app (MainWindow.xaml.cs:928-964).</summary>
+    internal static void OnHookKeyDown(int vk, string? name, Func<bool> altDown)
+    {
+        // WPF MainWindow.xaml.cs:934-947: Alt+Tab while the engine runs, never under Lockdown.
+        if (vk == VirtualKeys.Tab && CoreEngine.IsRunning && !MainShellWindow.LockdownActive && altDown())
+            App.Achievements?.TrackAltTab();
+        OnPauseKeyDown(vk);
+        var videoTook = false;
+        if (vk == VirtualKeys.Escape && !_escDown)   // a held Esc is one press here too
+        {
+            _escDown = true;
+            // WPF MainWindow.xaml.cs:858-874 decides at the press: a lock card or the palette open NOW owns
+            // this Esc, even if its own handler closes it before EscapeDoor runs. One path with X11
+            // (X11PanicKey.QueueVideoEscape posts EscapeDoor, which re-checks on the UI thread).
+            videoTook = X11PanicKey.QueueVideoEscape();
+        }
+        // WPF :891-907 returns before the capture branches when the unfocused video took the Esc.
+        if (!videoTook) KeyCapture.Offer(name, KeyCapture.Route.Listener);
+    }
+
+    /// <summary>Test seam: forget a held Esc.</summary>
+    internal static void ResetEscapeForTest() => _escDown = false;
 
     /// <summary>One press of the bound panic key, on the listener thread (WPF OnGlobalKeyPressed's panic
     /// branch, MainWindow.xaml.cs:921-951). Reads only, then queues; never works here.</summary>
