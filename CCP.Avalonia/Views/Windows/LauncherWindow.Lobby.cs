@@ -351,7 +351,8 @@ public partial class LauncherWindow
         string? url = null;
         try { url = await ClaimLobbySubject(key, token); }
         catch (OperationCanceledException) { }
-        if (!string.IsNullOrEmpty(url) && !token.IsCancellationRequested && !MainShellWindow.LockdownActive) OpenLobbyUrl(url);
+        if (string.IsNullOrEmpty(url)) return;   // WPF :501: no claim, no lobby refresh (a 409 re-fetches its own list only)
+        if (!token.IsCancellationRequested && !MainShellWindow.LockdownActive) OpenLobbyUrl(url);
         _ = _lobby?.RefreshAsync();
     }
     internal static void CancelLobbyClaimForPanic()
