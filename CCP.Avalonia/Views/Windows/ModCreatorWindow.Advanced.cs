@@ -216,7 +216,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             var delBtn = new Button
             {
-                Content = new ConditioningControlPanel.Avalonia.Controls.IconGlyph { Kind = IconKind.Dismiss, Size = 16 },
+                Theme = Aero2ButtonTheme,
+                Content = new ConditioningControlPanel.Avalonia.Controls.IconGlyph { Kind = IconKind.Dismiss, Size = 12 },   // the same WPF × at 16 as the phrase and replacement rows
                 Foreground = Brush.Parse("#FF6B6B"),
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),

@@ -30,7 +30,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             ("intake/pass_card_bambi.png", "mod_art_slot_intake_pass_card_bambi"), ("intake/pass_card_sissy.png", "mod_art_slot_intake_pass_card_sissy"),
             ("intake/pass_card_circe.png", "mod_art_slot_intake_pass_card_circe"), ("intake/pass_card_drone.png", "mod_art_slot_intake_pass_card_drone"),
         };
-        // WPF ModCreatorWindow.UiArt.cs:39-109, 114-190: slot order and shared image plumbing.
+        // WPF ModCreatorWindow.UiArt.cs:104-133: slot order, the five descriptions (their English is en.json's
+        // mod_art_intro / _nav_help / _play_help / _vault_help / _cards_help, WPF's text; the Frame paragraph is
+        // part of mod_art_intro there) and the shared image plumbing.
         private void BuildUiArtSection()
         {
             var panel = CreateSectionPanel("uiart");
@@ -38,7 +40,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             panel.Child = stack;
             stack.Children.Add(CreateSectionHeader(Loc.Get("mod_art_title")));
             stack.Children.Add(CreateSectionDescription(Loc.Get("mod_art_intro")));
-            stack.Children.Add(CreateSectionDescription(Loc.Get("mod_art_frame_intro")));
             stack.Children.Add(CreateSubHeader(Loc.Get("mod_art_nav_title")));
             stack.Children.Add(CreateSectionDescription(Loc.Get("mod_art_nav_help")));
             stack.Children.Add(BuildUiArtSlotWrap(NavDoorSlots, 100, 100));

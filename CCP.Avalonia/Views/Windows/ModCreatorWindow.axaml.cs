@@ -427,6 +427,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 var btn = new Button
                 {
+                    Theme = Aero2ButtonTheme,
                     Content = key switch { "uiart" => Loc.Get("mod_art_title"), "eventaudio" => Loc.Get("mod_event_title"), "mantras" => Loc.Get("pl6_mantra_title"), "emotes" => Loc.Get("mod_emote_title"), _ => label },
                     Tag = key,
                     HorizontalContentAlignment = HorizontalAlignment.Left,
@@ -603,6 +604,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         private ControlTheme DarkTextBoxTheme => (ControlTheme)this.FindResource("DarkTextBox")!;
+
+        /// <summary>
+        /// A code-built WPF button with no Style keeps the stock Aero2 template, whose hover paints
+        /// #BEE6FD / #3C7FB1 over whatever Background the code set (sidebar, "+ Add", Browse, the row
+        /// play / clear / remove buttons). Styles.xaml Aero2Button is that template; a button WPF
+        /// gives a Style (SecondaryButton, ActionButton) takes that theme instead.
+        /// </summary>
+        private ControlTheme Aero2ButtonTheme => (ControlTheme)this.FindResource("Aero2Button")!;
 
         /// <summary>
         /// The WPF version faked a watermark with Tag + GotFocus/LostFocus + a dimmed Foreground,
@@ -953,6 +962,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Add Custom Set button
             var addBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = "+ Add Custom Avatar Set",
                 Background = new SolidColorBrush(Color.Parse("#2A2A4A")),
                 Foreground = BrushFromHex(AccentColorHex),
@@ -1018,6 +1028,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var capturedContainer = container;
             var removeBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = new IconLabel { Kind = IconKind.Dismiss, Text = Loc.Get("mod_barks_remove"), Spacing = 4 },
                 Background = Brushes.Transparent,
                 Foreground = new SolidColorBrush(Color.FromRgb(255, 100, 100)),
@@ -1112,6 +1123,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             var addVoiceBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = "+ Add Voice Lines",
                 Background = new SolidColorBrush(Color.Parse("#2A2A4A")),
                 Foreground = BrushFromHex(AccentColorHex),
@@ -1124,7 +1136,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             };
             addVoiceBtn.Click += async (_, _) =>
             {
-                var files = await PickFilesAsync("Select voice line audio files", AudioPatterns, multiple: true);
+                var files = await PickFilesAsync("Select voice line audio files", AudioPatterns, multiple: true, "Audio Files", allFiles: true);
                 foreach (var file in files)
                     AddVoiceLineRow(file);
                 if (files.Count > 0) UpdateStatusBar();
@@ -1178,6 +1190,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Play button
             var playBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = new IconGlyph { Kind = IconKind.Play, Variant = IconVariant.Filled, Size = 12 },
                 [AutomationProperties.NameProperty] = Loc.Get("mod_event_preview"),
                 Width = 28,
@@ -1198,6 +1211,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Browse button
             var browseBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = Loc.Get("btn_browse"),
                 Background = new SolidColorBrush(Color.FromRgb(50, 50, 80)),
                 Foreground = Brushes.White,
@@ -1209,7 +1223,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             };
             browseBtn.Click += async (_, _) =>
             {
-                var files = await PickFilesAsync($"Select audio for {displayName}", AudioPatterns, multiple: false);
+                var files = await PickFilesAsync($"Select audio for {displayName}", AudioPatterns, multiple: false, "Audio Files", allFiles: true);
                 if (files.Count > 0)
                     SetAudioSlot(resourceKey, files[0]);
             };
@@ -1219,6 +1233,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Clear button
             var clearBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = new IconGlyph { Kind = IconKind.Dismiss, Size = 10 },
                 [AutomationProperties.NameProperty] = "Clear",
                 Width = 24,
@@ -1296,7 +1311,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Play button
             var playBtn = new Button
             {
-                Content = new IconGlyph { Kind = IconKind.Play, Variant = IconVariant.Filled, Size = 12 },
+                Theme = Aero2ButtonTheme,
+                Content = new IconGlyph { Kind = IconKind.Play, Variant = IconVariant.Filled, Size = 10 },
                 [AutomationProperties.NameProperty] = "Play preview",
                 Width = 24,
                 Height = 24,
@@ -1334,6 +1350,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Remove button
             var removeBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = new IconGlyph { Kind = IconKind.Dismiss, Size = 9 },
                 [AutomationProperties.NameProperty] = "Remove",
                 Width = 20,
@@ -1382,7 +1399,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var generation = _previewGeneration;
             _activePlayButton = playBtn;
             PreviewOwners.Add(this);
-            playBtn.Content = new IconGlyph { Kind = IconKind.Stop, Size = 11 };
+            // WPF swaps the text to the stop glyph at the button's own FontSize (12 on a slot, 10 on a voice line).
+            playBtn.Content = new IconGlyph { Kind = IconKind.Stop, Size = playBtn.FontSize };
             playBtn.Foreground = new SolidColorBrush(Color.FromRgb(255, 100, 100));
             _stopPreview = CoreAudio.PlayStoppable(path, 1f, "modcreator-preview", onFinished: () =>
                 global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
@@ -1399,7 +1417,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _stopPreview = null;
             if (_activePlayButton is { } button)
             {
-                button.Content = new IconGlyph { Kind = IconKind.Play, Variant = IconVariant.Filled, Size = 12 };
+                button.Content = new IconGlyph { Kind = IconKind.Play, Variant = IconVariant.Filled, Size = button.FontSize };
                 button.Foreground = new SolidColorBrush(Color.FromRgb(100, 200, 100));
                 _activePlayButton = null;
             }
@@ -1494,6 +1512,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             var addLinkBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = "+ Add Video Link",
                 Background = new SolidColorBrush(Color.Parse("#2A2A4A")),
                 Foreground = BrushFromHex(AccentColorHex),
@@ -1520,20 +1539,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var nameBox = CreateDarkTextBox();
             nameBox.Text = name;
             nameBox.Tag = "VideoName";
-            nameBox.HorizontalAlignment = HorizontalAlignment.Stretch;
             Grid.SetColumn(nameBox, 0);
             row.Children.Add(nameBox);
 
             var urlBox = CreateDarkTextBox();
             urlBox.Text = url;
             urlBox.Tag = "VideoUrl";
-            urlBox.HorizontalAlignment = HorizontalAlignment.Stretch;
             urlBox.Foreground = new SolidColorBrush(Color.FromRgb(100, 200, 255));
             Grid.SetColumn(urlBox, 2);
             row.Children.Add(urlBox);
 
             var removeBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = new IconGlyph { Kind = IconKind.Dismiss, Size = 10 },
                 [AutomationProperties.NameProperty] = "Remove",
                 Width = 24,
@@ -1750,6 +1768,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             var delBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = new IconGlyph { Kind = IconKind.Dismiss, Size = 12 },
                 [AutomationProperties.NameProperty] = "Remove",
                 Foreground = new SolidColorBrush(Color.Parse("#FF6B6B")),
@@ -1875,6 +1894,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             var delBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = new IconGlyph { Kind = IconKind.Dismiss, Size = 12 },
                 [AutomationProperties.NameProperty] = "Remove",
                 Foreground = new SolidColorBrush(Color.Parse("#FF6B6B")),
@@ -1918,9 +1938,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             // Hint image (dimmed default). WPF called ModResourceResolver.ResolveImage, which
             // cannot move to Core - it decodes to a WPF ImageSource. Helpers.ModArt.TryLoad is
-            // this head's split of it: CoreModArt.OverridePath, then our own avares:// copy. Null
-            // is normal here - the head ships only a slice of achievements/ and skills/, so most
-            // badge slots legitimately have no hint.
+            // this head's split of it: CoreModArt.OverridePath, the nav twin, then the loose Resources/ copy
+            // (ShippedAsset). Every slot key ships on both heads except intake/pass_card.png, which neither
+            // ships, so that one slot shows no hint on either (ModCreatorPart1LookTests pins it).
             var hintImage = new Image
             {
                 Opacity = 0.2,
@@ -1955,6 +1975,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Clear button
             var clearBtn = new Button
             {
+                Theme = Aero2ButtonTheme,
                 Content = new IconGlyph { Kind = IconKind.Dismiss, Size = 12 },
                 [AutomationProperties.NameProperty] = "Clear",
                 Foreground = new SolidColorBrush(Color.Parse("#FF6B6B")),
@@ -2085,13 +2106,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch { /* invalid image file */ }
         }
 
-        // WPF ModCreatorWindow.xaml.cs:1977-2007: reject mismatches, then confirm over 4 MB.
+        // WPF ModCreatorWindow.xaml.cs:2005-2031: reject mismatches with Core's text (the no-extension case
+        // included), then confirm over 4 MB.
         private async Task<bool> PassesImageSlotChecks(string key, string filePath)
         {
-            if (ModImageSlotRules.DescribeExtensionMismatch(key, filePath) != null)
+            var mismatch = ModImageSlotRules.DescribeExtensionMismatch(key, filePath);
+            if (mismatch != null)
             {
-                await MessageDialog.ShowAsync(this, Loc.Get("mod_art_wrong_title"),
-                    Loc.GetF("mod_art_wrong", Path.GetFileName(filePath), Path.GetExtension(key)), MessageIcon.Warning);
+                await MessageDialog.ShowAsync(this, Loc.Get("mod_art_wrong_title"), mismatch, MessageIcon.Warning);
                 return false;
             }
             long size;
@@ -2135,8 +2157,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var patterns = string.IsNullOrEmpty(ext)
                 ? new[] { "*.png", "*.jpg", "*.jpeg", "*.gif", "*.bmp", "*.webp" }
                 : new[] { "*" + ext };
+            // WPF :2070-2072: "PNG Files|*.png|All Files|*.*", or "Image Files|...|All Files|*.*".
+            var filterName = string.IsNullOrEmpty(ext) ? "Image Files" : $"{ext.TrimStart('.').ToUpperInvariant()} Files";
 
-            var files = await PickFilesAsync($"Select image for {Path.GetFileName(key)}", patterns, multiple: false);
+            var files = await PickFilesAsync($"Select image for {Path.GetFileName(key)}", patterns, multiple: false, filterName, allFiles: true);
             if (files.Count > 0)
                 await SetImageSlot(key, files[0]);
         }
@@ -2151,8 +2175,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>
         /// WPF's OpenFileDialog (Microsoft.Win32) has no place in a cross-platform head.
         /// StorageProvider is the Avalonia-native equivalent and needs no package.
+        /// <paramref name="filterName"/> is WPF's filter label ("Audio Files", "PNG Files"); without one the
+        /// filter is named after the title. <paramref name="allFiles"/> adds WPF's second "All Files|*.*" entry.
         /// </summary>
-        private async Task<IReadOnlyList<string>> PickFilesAsync(string title, string[] patterns, bool multiple)
+        private async Task<IReadOnlyList<string>> PickFilesAsync(string title, string[] patterns, bool multiple,
+            string? filterName = null, bool allFiles = false)
         {
             var top = GetTopLevel(this);
             if (top == null) return Array.Empty<string>();
@@ -2161,13 +2188,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 Title = title,
                 AllowMultiple = multiple,
-                FileTypeFilter = new[] { new FilePickerFileType(title) { Patterns = patterns } },
+                FileTypeFilter = PickerFilters(title, patterns, filterName, allFiles),
             });
 
             return picked.Select(f => f.TryGetLocalPath())
                          .Where(p => !string.IsNullOrEmpty(p))
                          .Select(p => p!)
                          .ToList();
+        }
+
+        internal static FilePickerFileType[] PickerFilters(string title, string[] patterns, string? filterName, bool allFiles)
+        {
+            var main = new FilePickerFileType(filterName ?? title) { Patterns = patterns };
+            // "*.*" is WPF's all-files pattern on Windows; a GTK or portal picker reads it as "has a dot", so "*" there.
+            return allFiles
+                ? new[] { main, new FilePickerFileType("All Files") { Patterns = new[] { OperatingSystem.IsWindows() ? "*.*" : "*" } } }
+                : new[] { main };
         }
 
         // ─── Color Picker ────────────────────────────────────────
@@ -2602,7 +2638,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 SuggestedFileName = $"{manifest.Id}.ccpmod",
                 FileTypeChoices = new[]
                 {
-                    new FilePickerFileType("CCP Mod Files") { Patterns = new[] { "*.ccpmod" } },
+                    new FilePickerFileType("CCP Mod Files (*.ccpmod)") { Patterns = new[] { "*.ccpmod" } },   // WPF :2541
                 },
             });
             var savePath = target?.TryGetLocalPath();
@@ -2711,7 +2747,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // ─── Load ────────────────────────────────────────────────
         private async void BtnLoad_Click()
         {
-            var picked = await PickFilesAsync("Load Mod Package", new[] { "*.ccpmod" }, multiple: false);
+            var picked = await PickFilesAsync("Load Mod Package", new[] { "*.ccpmod" }, multiple: false, "CCP Mod Files (*.ccpmod)", allFiles: true);
             if (picked.Count == 0) return;
 
             try
