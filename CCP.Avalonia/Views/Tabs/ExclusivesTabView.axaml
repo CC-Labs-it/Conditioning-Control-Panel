@@ -311,13 +311,10 @@
                                          the veil, each on its own). -->
                                     <Border ClipToBounds="True" CornerRadius="12">
                                     <Grid>
-                                        <!-- art -->
+                                        <!-- art; a card whose art does not load keeps an empty art area, as WPF's
+                                             null Image source does (MainWindow.Exclusives.cs:588-596) -->
                                         <Image x:Name="CardArt" Source="{Binding Art}" Stretch="UniformToFill"
                                                Opacity="{Binding ArtOpacity}" RenderTransformOrigin="50%,50%"/>
-                                        <TextBlock Text="{Binding Emoji}" FontSize="76" Opacity="{Binding GlyphOpacity}"
-                                                   IsVisible="{Binding !HasArt}"
-                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                   Margin="0,0,0,34"/>
 
                                         <!-- bottom plate: gradient scrim + title + tagline -->
                                         <Border VerticalAlignment="Bottom" Padding="12,26,12,10">

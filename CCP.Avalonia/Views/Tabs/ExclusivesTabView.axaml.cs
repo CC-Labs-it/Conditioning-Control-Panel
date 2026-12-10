@@ -779,7 +779,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
         }
         public Bitmap? Art { get; }
-        public bool HasArt => Art != null;
         public bool IsAvailable => ExclusivesTabView.IsOnThisBuild(Feature.Key);
         public Cursor Cursor => new(IsAvailable ? StandardCursorType.Hand : StandardCursorType.Arrow);
         public string? UnavailableTip => IsAvailable ? null : Loc.Get("exclusives_not_on_this_build");
@@ -790,7 +789,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             ? App.Mods?.GetTakeoverLabel() ?? Loc.Get(Feature.TitleLocKey)
             : Loc.Get(Feature.TitleLocKey));
         public string Tagline => Loc.Get(Feature.TaglineLocKey);
-        public string Emoji => Feature.Emoji;
 
         public bool HasBadge => Feature.BadgeLocKey != null;
         public string BadgeText => Feature.BadgeLocKey == null ? "" : Loc.Get(Feature.BadgeLocKey);
@@ -798,9 +796,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// <summary>The daily free unlock outranks the padlock.</summary>
         public bool IsLocked => State == ExclusiveGateState.Locked && !FreeToday;
 
-        /// <summary>WPF dims the art to 0.75 under the veil; the glyph fallback keeps its own ratio.</summary>
+        /// <summary>WPF dims the art to 0.75 under the veil.</summary>
         public double ArtOpacity => IsLocked ? 0.75 : 1.0;
-        public double GlyphOpacity => IsLocked ? 0.13 : 0.18;
 
         public bool HasChip => !IsLocked && !FreeToday;
 
