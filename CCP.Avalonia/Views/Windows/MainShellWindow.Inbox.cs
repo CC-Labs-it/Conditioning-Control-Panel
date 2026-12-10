@@ -27,10 +27,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void InitializeInboxBadge()
         {
-            var poll = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
-            poll.Tick += async (_, _) => await CheckPostCode();
-            Opened += async (_, _) => { poll.Start(); await CheckPostCode(); };
-            Closed += (_, _) => { _postCodeClosed = true; poll.Stop(); StopCapWatch(); };
+            // The post code check runs with the conversion rows (WPF MainWindow.Inbox.cs:176): on focus, after a
+            // tier reading and after the extras, at most every 30 minutes (Core PostCodeFlow).
+            Closed += (_, _) => { _postCodeClosed = true; StopCapWatch(); };
             var inbox = StartupLadder.Inbox.Items;
             inbox.CollectionChanged += OnInboxCollectionChanged;
             Closed += (_, _) => inbox.CollectionChanged -= OnInboxCollectionChanged;
@@ -43,7 +42,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private readonly PostCodeFlow _postCodeFlow = new();
         private bool _postCodeClosed;
 
-        private async System.Threading.Tasks.Task CheckPostCode()
+        internal async System.Threading.Tasks.Task CheckPostCode()
         {
             try
             {

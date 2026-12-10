@@ -14,20 +14,28 @@ public partial class MainShellWindow
     internal static Func<string, bool>? GiftIsFreeToday;
     internal static Func<DateTime> GiftToday = () => DateTime.Today;
 
-    private void InitializeDailyGiftRows()
+    /// <summary>WPF MainWindow.Inbox.cs:164-180 MaybePostConversionRows: every conversion row in WPF's order
+    /// (gift use, lapse, relock, pass ends, member hello), one save, then the post code check. Wired on focus,
+    /// after a server tier reading and after the focus read's extras (MainShellWindow.LapseRows.cs, WPF
+    /// MainWindow.Patreon.cs:1308-1311) and after the lapse pass (WPF Patreon.cs:246). Never throws.</summary>
+    internal void MaybePostConversionRows()
     {
-        Activated += (_, _) => DailyGiftFocus();
-        // WPF MaybePostConversionRows also runs after a server reading: the focus read's member flag lands late.
-        void Extras() { if (IsVisible) DailyGiftFocus(); }
-        Platform.AccountSeed.ProfileExtrasApplied += Extras;
-        Platform.AccountSeed.TierReadingApplied += DailyGiftFocus;
-        Closed += (_, _) =>
+        try
         {
-            Platform.AccountSeed.ProfileExtrasApplied -= Extras;
-            Platform.AccountSeed.TierReadingApplied -= DailyGiftFocus;
-        };
+            if (CoreSettings.Service == null) return;
+            var s = CoreSettings.Current;
+            var dirty = NoteDailyGiftUse(s);
+            dirty |= PostLapseRow(s);
+            dirty |= MaybePostRelockRow(s);
+            dirty |= PostPassEndsRow(s);
+            dirty |= MaybePostMemberHello(s);
+            if (dirty) CoreSettings.Save();
+            _ = CheckPostCode();
+        }
+        catch (Exception ex) { Serilog.Log.Warning(ex, "[Inbox] conversion rows failed"); }
     }
 
+    /// <summary>The Daily Gift rows alone (tests); the app runs them through <see cref="MaybePostConversionRows"/>.</summary>
     internal void DailyGiftFocus()
     {
         var s = CoreSettings.Current;

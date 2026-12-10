@@ -21,7 +21,6 @@ public class PostCodeDialog : Window
 {
     private static PostCodeDialog? _open;
     internal static PostCodeDialog? Open => _open;
-    internal static PostCodeDialog? Notice { get; private set; }
     internal Func<string?, Task<PostCodeRedeem>> Send = code => PostCodeApi.RedeemAsync(code);
     internal Func<string, Task<CryptoPassRedeem>> SendPass = code => CryptoPassApi.RedeemAsync(code);
     private static readonly IBrush Pink = Brush.Parse("#FF69B4"), Good = Brush.Parse("#7FD8A6"), Warn = Brush.Parse("#FFB347");
@@ -31,7 +30,7 @@ public class PostCodeDialog : Window
     private readonly PostCodeFlow _flow = new();
     private bool _closed;
     internal PostCodeDialog() : this(false) { }
-    internal PostCodeDialog(bool notice, string? body = null, Window? owner = null, bool passDoor = false)
+    internal PostCodeDialog(bool passDoor)
     {
         Title = "CC Labs";
         Width = 400;
@@ -44,14 +43,14 @@ public class PostCodeDialog : Window
         TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
         PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && CanDrag(e.Source)) { try { BeginMoveDrag(e); } catch (InvalidOperationException) { } } };
         var stack = new StackPanel();
-        _code.IsVisible = !notice; _code.Margin = new Thickness(0, 14, 0, 0);
+        _code.Margin = new Thickness(0, 14, 0, 0);
         _code.Background = Brush.Parse("#252542"); _code.Foreground = _code.CaretBrush = Brushes.White;
         _code.BorderBrush = Pink; _code.BorderThickness = new Thickness(1); _code.Padding = new Thickness(8, 6); _code.FontSize = 15;
-        _redeem.Content = Loc.Get(notice ? "conv_postcode_enter" : "conv_postcode_redeem"); _redeem.Margin = new Thickness(0, notice ? 16 : 12, 0, 0);
+        _redeem.Margin = new Thickness(0, 12, 0, 0);
         _redeem.FontSize = 14; _redeem.Background = Pink; _redeem.Foreground = Brushes.White; _redeem.Padding = new Thickness(14, 9); _redeem.Cursor = new Cursor(StandardCursorType.Hand);
         if (Application.Current?.TryFindResource("SmallPinkButton", out var theme) == true && theme is ControlTheme t) _redeem.Theme = t;
-        stack.Children.Add(new TextBlock { Text = Loc.Get(notice ? "conv_postcode_title" : passDoor ? "pass_redeem_door" : "conv_postcode_dialog_title"), Foreground = Brushes.White, FontWeight = FontWeight.SemiBold, FontSize = 17, TextWrapping = TextWrapping.Wrap });
-        stack.Children.Add(new TextBlock { Text = notice ? body : Loc.Get(passDoor ? "pass_dialog_hint" : "conv_postcode_hint"), FontSize = 13, Margin = new Thickness(0, notice ? 8 : 6, 0, 0), Foreground = Brush.Parse("#E0E0E0"), TextWrapping = TextWrapping.Wrap });
+        stack.Children.Add(new TextBlock { Text = Loc.Get(passDoor ? "pass_redeem_door" : "conv_postcode_dialog_title"), Foreground = Brushes.White, FontWeight = FontWeight.SemiBold, FontSize = 17, TextWrapping = TextWrapping.Wrap });
+        stack.Children.Add(new TextBlock { Text = Loc.Get(passDoor ? "pass_dialog_hint" : "conv_postcode_hint"), FontSize = 13, Margin = new Thickness(0, 6, 0, 0), Foreground = Brush.Parse("#E0E0E0"), TextWrapping = TextWrapping.Wrap });
         stack.Children.Add(_code);
         stack.Children.Add(_redeem);
         stack.Children.Add(_status);
@@ -60,28 +59,33 @@ public class PostCodeDialog : Window
         stack.Children.Add(close);
         Content = new Border { Background = Brush.Parse("#151528"), CornerRadius = new CornerRadius(14), BorderBrush = Pink,
             BorderThickness = new Thickness(1.5), Margin = new Thickness(12), Padding = new Thickness(22, 18, 22, 16), Child = stack };
-        _redeem.Click += (_, _) => { if (notice) { Close(); Present(owner!); } else _ = Redeem(); };
+        _redeem.Click += (_, _) => _ = Redeem();
         KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape) Close();
             else if (e.Key == Key.Enter) { e.Handled = true; _redeem.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); }
         };
-        Opened += (_, _) => { if (notice) _redeem.Focus(); else _code.Focus(); };
-        Closed += (_, _) => { _closed = true; if (ReferenceEquals(_open, this)) _open = null; if (ReferenceEquals(Notice, this)) Notice = null; };
+        Opened += (_, _) => _code.Focus();
+        Closed += (_, _) => { _closed = true; if (ReferenceEquals(_open, this)) _open = null; };
     }
     internal static bool CanDrag(object? source) => source is Control c && !c.GetSelfAndVisualAncestors().Any(x => x is Button or TextBox or TextBlock { Name: "CloseLink" }) && !c.GetSelfAndLogicalAncestors().Any(x => x is Button or TextBox or TextBlock { Name: "CloseLink" });
-    internal static void Offer(Window owner, string body) => StartupLadder.PresentOrInbox(new InboxItem
+    /// <summary>WPF MainWindow.Inbox.cs:415-426 PostPostCodeRow: the row opens an InboxNoticeCard (title, body, "Enter
+    /// code"), and only that button opens the redeem box.</summary>
+    internal static void Offer(Window owner, string body)
     {
-        Key = "conv:" + PostCodeFlow.RowKey, Glyph = PostCodeFlow.Glyph, Title = Loc.Get("conv_postcode_title"), Summary = body,
-        Open = () => { Notice?.Close(); Notice = new NoticeCard(body, owner); if (owner.IsVisible) Notice.Show(owner); else Notice.Show(); },
-    });
-    private sealed class NoticeCard(string body, Window owner) : PostCodeDialog(true, body, owner), IPassiveStartupSurface { }
+        var title = Loc.Get("conv_postcode_title");
+        StartupLadder.PresentOrInbox(new InboxItem
+        {
+            Key = "conv:" + PostCodeFlow.RowKey, Glyph = PostCodeFlow.Glyph, Title = title, Summary = body,
+            Open = () => InboxNoticeCard.Present(owner, title, body, Loc.Get("conv_postcode_enter"), () => Present(owner)),
+        });
+    }
     /// <param name="passDoor">True from Settings > Account (WPF main 2ecd886350): titled for any code. Either
     /// way a pass code (CCP-PRIME-3M-...) typed here is redeemed as a pass.</param>
     public static void Present(Window owner, bool passDoor = false)
     {
         _open?.Close();
-        _open = new PostCodeDialog(false, null, null, passDoor);
+        _open = new PostCodeDialog(passDoor);
         if (owner.IsVisible) _open.Show(owner); else _open.Show();
     }
     internal async Task Redeem()
