@@ -7,6 +7,7 @@ namespace CCP.Avalonia.Tests;
 
 /// <summary>WPF MainWindow/MainWindow.Leash.cs:176-179 ReadLeashWorld: the gate stands back while the launcher
 /// holds the panel, and a panic snooze outlasts the hold's release.</summary>
+[Collection(RunsAloneCollection.Name)]
 public sealed class LeashGateHooksTests
 {
     [Fact]

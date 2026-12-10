@@ -211,6 +211,69 @@ public sealed class RealProfileMigrationTests
     }
 
     [Fact]
+    public void ComparisonRejectsUnrelatedGreetingAndBarkMutations()
+    {
+        var recent = DateTime.UtcNow.ToString("o", System.Globalization.CultureInfo.InvariantCulture);
+        var before = new JObject
+        {
+            ["LastSeenUtc"] = JValue.CreateNull(),
+            ["BarkVariantRotation"] = new JObject { ["existing_rule"] = new JArray("existing_line") },
+            ["BarkLifetimeFired"] = new JArray("existing_once"),
+            ["LastAnnouncedStreakMilestone"] = 0,
+            ["CurrentStreak"] = 7,
+            ["TotalSessions"] = 0,
+        };
+
+        var validGreeting = (JObject)before.DeepClone();
+        validGreeting["LastSeenUtc"] = recent;
+        validGreeting["BarkVariantRotation"]!["greeting_first"] = new JArray("greeting_first:0");
+        validGreeting["BarkLifetimeFired"] = new JArray("existing_once", "ms_streak_7");
+        validGreeting["LastAnnouncedStreakMilestone"] = 7;
+        Assert.Empty(CompareSettings(before, validGreeting, _ => { }));
+
+        var validIdle = (JObject)before.DeepClone();
+        validIdle["BarkVariantRotation"]!["tut_start_idle"] = new JArray("tut_start_idle:0");
+        validIdle["BarkLifetimeFired"] = new JArray("existing_once", "tut_start_idle");
+        Assert.Empty(CompareSettings(before, validIdle, _ => { }));
+
+        // Greeting rotation/streak changes without LastSeenUtc stamped in this run must fail.
+        var noLastSeen = (JObject)before.DeepClone();
+        noLastSeen["BarkVariantRotation"]!["greeting_first"] = new JArray("greeting_first:0");
+        Assert.Contains("value changed: BarkVariantRotation", CompareSettings(before, noLastSeen, _ => { }));
+
+        var noLastSeenLifetime = (JObject)before.DeepClone();
+        noLastSeenLifetime["BarkLifetimeFired"] = new JArray("existing_once", "ms_streak_7");
+        Assert.Contains("value changed: BarkLifetimeFired", CompareSettings(before, noLastSeenLifetime, _ => { }));
+
+        // Unrelated rule IDs must fail even when LastSeenUtc is stamped.
+        var unrelatedRule = (JObject)before.DeepClone();
+        unrelatedRule["LastSeenUtc"] = recent;
+        unrelatedRule["BarkVariantRotation"]!["unrelated_rule"] = new JArray("line:0");
+        unrelatedRule["BarkLifetimeFired"] = new JArray("existing_once", "unrelated_once");
+        var unrelatedFailures = CompareSettings(before, unrelatedRule, _ => { }).ToArray();
+        Assert.Contains("value changed: BarkVariantRotation", unrelatedFailures);
+        Assert.Contains("value changed: BarkLifetimeFired", unrelatedFailures);
+
+        // Dropping an existing rotation or lifetime entry must fail.
+        var droppedEntries = (JObject)before.DeepClone();
+        droppedEntries["LastSeenUtc"] = recent;
+        droppedEntries["BarkVariantRotation"] = new JObject { ["greeting_first"] = new JArray("greeting_first:0") };
+        droppedEntries["BarkLifetimeFired"] = new JArray("ms_streak_7");
+        var droppedFailures = CompareSettings(before, droppedEntries, _ => { }).ToArray();
+        Assert.Contains("value changed: BarkVariantRotation", droppedFailures);
+        Assert.Contains("value changed: BarkLifetimeFired", droppedFailures);
+
+        // Stale or future LastSeenUtc must fail.
+        var staleSeen = (JObject)before.DeepClone();
+        staleSeen["LastSeenUtc"] = "2020-01-01T00:00:00Z";
+        Assert.Contains("value changed: LastSeenUtc", CompareSettings(before, staleSeen, _ => { }));
+
+        var futureSeen = (JObject)before.DeepClone();
+        futureSeen["LastSeenUtc"] = DateTime.UtcNow.AddHours(1).ToString("o", System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Contains("value changed: LastSeenUtc", CompareSettings(before, futureSeen, _ => { }));
+    }
+
+    [Fact]
     public void EvidenceRejectsVideoVolumeResetAndChangedOpaqueFiles()
     {
         var before = new JObject { ["VideoVolume"] = 63 };
@@ -547,6 +610,11 @@ public sealed class RealProfileMigrationTests
                 // :6286-6342 (MigrateAssetsToUserFolder) sets it, unless a custom assets folder exists.
                 else if (AssetRescueMarkedAtLaunch(key, value, now, original))
                     expect("asset-rescue-marked-at-launch");
+                // Expected: AvatarTubeWindow.Greeting.cs fires ShowGreeting() on a 2s timer after Opened
+                // (stamping LastSeenUtc and raising AppOpened / StreakMilestone), and ActivityIdleSource
+                // ticks every 10s (raising IdleStateChanged on an idle CI runner).
+                else if (LaunchGreetingFired(key, value, now, original, saved))
+                    expect("launch-greeting-fired");
                 else yield return "value changed: " + key;
                 continue;
             }
@@ -586,6 +654,121 @@ public sealed class RealProfileMigrationTests
         var custom = (string?)before["CustomAssetsPath"];
         bool customFolder = !string.IsNullOrWhiteSpace(custom) && Directory.Exists(custom);
         return wasUnset && !customFolder && now.Type == JTokenType.Boolean && (bool)now;
+    }
+
+    private static readonly HashSet<string> GreetingBarkIds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "greeting_first", "greeting_soon", "greeting_back", "greeting_while", "greeting_long",
+        "mobile_greeting", "mobile_voicenote_intro",
+    };
+
+    private static readonly HashSet<string> StreakMilestoneBarkIds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ms_streak_7", "ms_streak_14", "ms_streak_30", "ms_streak_60", "ms_streak_100", "ms_streak_365",
+    };
+
+    private static bool LaunchGreetingFired(string key, JToken original, JToken now, JObject before, JObject saved)
+    {
+        bool greetingStamped = LastSeenUtcStampedThisRun(before, saved);
+        int sessions = saved["TotalSessions"]?.Type == JTokenType.Integer ? (int)saved["TotalSessions"]! : 0;
+        bool IdleRuleAllowed(string id) =>
+            string.Equals(id, "idle", StringComparison.OrdinalIgnoreCase)
+            || (string.Equals(id, "tut_start_idle", StringComparison.OrdinalIgnoreCase) && sessions <= 3);
+        bool RuleAllowed(string id) =>
+            (greetingStamped && (GreetingBarkIds.Contains(id) || StreakMilestoneBarkIds.Contains(id)))
+            || IdleRuleAllowed(id);
+
+        switch (key)
+        {
+            case "LastSeenUtc":
+                if (!IsRecentRunUtc(now, out var stamped)) return false;
+                return original.Type == JTokenType.Null
+                    || (TryParseUtcTimestamp(original, out var prev) && stamped > prev);
+
+            case "LastAnnouncedStreakMilestone":
+                if (!greetingStamped || original.Type != JTokenType.Integer || now.Type != JTokenType.Integer) return false;
+                int streak = saved["CurrentStreak"]?.Type == JTokenType.Integer ? (int)saved["CurrentStreak"]! : 0;
+                return ConditioningControlPanel.Services.Companion.AbsenceGreeting.StreakMilestone(streak, (int)original).Latch is { } expected
+                    && (int)now == expected;
+
+            case "BarkVariantRotation":
+                if (original is not JObject wasMap || now is not JObject nowMap || nowMap.Count < wasMap.Count) return false;
+                foreach (var prop in wasMap.Properties())
+                {
+                    if (nowMap[prop.Name] is not JArray nowArr || prop.Value is not JArray wasArr) return false;
+                    if (JToken.DeepEquals(wasArr, nowArr)) continue;
+                    if (!RuleAllowed(prop.Name) || !IsNonEmptyStringExtension(wasArr, nowArr)) return false;
+                }
+                foreach (var prop in nowMap.Properties())
+                {
+                    if (wasMap.ContainsKey(prop.Name)) continue;
+                    if (!RuleAllowed(prop.Name) || prop.Value is not JArray addedArr || addedArr.Count == 0
+                        || !addedArr.All(e => e.Type == JTokenType.String && !string.IsNullOrWhiteSpace((string?)e)))
+                        return false;
+                }
+                return true;
+
+            case "BarkLifetimeFired":
+                if (original is not JArray wasFired || now is not JArray nowFired || nowFired.Count <= wasFired.Count) return false;
+                if (!wasFired.All(o => nowFired.Any(n => JToken.DeepEquals(o, n)))) return false;
+                foreach (var item in nowFired)
+                {
+                    if (wasFired.Any(o => JToken.DeepEquals(o, item))) continue;
+                    if (item.Type != JTokenType.String || (string?)item is not { Length: > 0 } id) return false;
+                    bool allowed = (greetingStamped && StreakMilestoneBarkIds.Contains(id))
+                        || (string.Equals(id, "tut_start_idle", StringComparison.OrdinalIgnoreCase) && sessions <= 3);
+                    if (!allowed) return false;
+                }
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    private static bool IsNonEmptyStringExtension(JArray wasArr, JArray nowArr)
+    {
+        if (nowArr.Count < wasArr.Count) return false;
+        if (!wasArr.All(o => nowArr.Any(n => JToken.DeepEquals(o, n)))) return false;
+        return nowArr.Where(n => !wasArr.Any(o => JToken.DeepEquals(o, n)))
+            .All(n => n.Type == JTokenType.String && !string.IsNullOrWhiteSpace((string?)n));
+    }
+
+    private static bool LastSeenUtcStampedThisRun(JObject before, JObject saved)
+    {
+        if (!IsRecentRunUtc(saved["LastSeenUtc"], out var nowUtc)) return false;
+        var prev = before["LastSeenUtc"];
+        if (prev == null || prev.Type == JTokenType.Null) return true;
+        return TryParseUtcTimestamp(prev, out var prevUtc) && nowUtc > prevUtc;
+    }
+
+    private static bool IsRecentRunUtc(JToken? token, out DateTime utc)
+    {
+        if (!TryParseUtcTimestamp(token, out utc)) return false;
+        var now = DateTime.UtcNow;
+        return utc >= now.AddMinutes(-5) && utc <= now.AddMinutes(1);
+    }
+
+    private static bool TryParseUtcTimestamp(JToken? token, out DateTime utc)
+    {
+        utc = default;
+        if (token is { Type: JTokenType.Date })
+        {
+            var dt = token.ToObject<DateTime>();
+            if (dt.Kind == DateTimeKind.Unspecified) return false;
+            utc = dt.ToUniversalTime();
+            return true;
+        }
+        if (token is { Type: JTokenType.String } && (string?)token is { Length: > 0 } text && OffsetDate.IsMatch(text))
+        {
+            if (DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.RoundtripKind, out var dto))
+            {
+                utc = dto.UtcDateTime;
+                return true;
+            }
+        }
+        return false;
     }
 
     private static bool AwarenessPrivacySeededAtLaunch(string key, JToken original, JToken now, JObject before)
