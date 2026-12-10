@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Her tube clips</title>
+<style>
+  html, body { margin: 0; background: transparent; overflow: hidden; }
+  #tube { display: block; width: 768px; height: 1236px; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "../viewer/vendor/three/build/three.module.js", "three/addons/": "../viewer/vendor/three/addons/" } }
+</script>
+</head>
+<body>
+<!-- The look bake (owner pick 2026-12-10, "local bake on close"): renders the 3D companion's tube clips for the look she
+     wears, frame by frame on the host's request, in a hidden web view the app opens only while it bakes. Never shown,
+     never makes a sound. Her files come from ../build/ as in the dressing room (the app serves them from her encrypted
+     pack); the clips the host writes are encrypted before they touch the disk. -->
+<canvas id="tube" width="768" height="1236"></canvas>
+<script type="module" src="./bake.js"></script>
+</body>
+</html>
