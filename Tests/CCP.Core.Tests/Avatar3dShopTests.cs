@@ -110,6 +110,7 @@ public class Avatar3dShopTests
         Assert.Equal(T2, copy.UpdatedUtc);
         Assert.False(Avatar3dLookSync.ReadEquip("{\"ok\":true,\"equip\":{\"avatar3d\":null}}")!.Value.Present);
         Assert.Null(Avatar3dLookSync.ReadEquip("{\"ok\":false,\"reason\":\"unavailable\"}"));
+        Assert.Null(Avatar3dLookSync.ReadEquip("{\"ok\":true,\"equip\":{\"updatedAt\":\"2026-12-10T20:05:00Z\",\"looks\":{}}}"));   // switch off: no key, no news
     }
 
     [Fact]

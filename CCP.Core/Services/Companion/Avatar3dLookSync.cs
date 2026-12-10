@@ -70,6 +70,8 @@ namespace ConditioningControlPanel.Services.Companion
             }
             catch (JsonException) { return null; }
             if (o.Value<bool?>("ok") != true || o["equip"] is not JObject equip) return null;
+            // No key at all is "no news" (the server leaves it out while SHOP_AV3D is off); only a null is "none saved".
+            if (equip.Property(Family) == null) return null;
             var at = RainLookSync.ReadTime(equip["updatedAt"]);
             return equip[Family] is JObject rec && Avatar3dLookRecord.ToStored(rec) is { } stored
                 ? new Avatar3dEquipCopy(true, stored, at)
