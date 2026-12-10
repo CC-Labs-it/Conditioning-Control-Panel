@@ -598,6 +598,52 @@ public sealed class TabTransitionsTests
         }
     });
 
+    /// <summary>WPF UiUpdates.cs:1467-1482, 1604-1639 turn the pass tile with no motion or tier check: Full and
+    /// Reduced turn here too, Performance mode included. Motion Off (decisions row) and the show on screen
+    /// (the panel stand-down) are the two things that still it.</summary>
+    [Theory]
+    [InlineData(MotionLevel.Full, false, false, true)]
+    [InlineData(MotionLevel.Reduced, false, false, true)]
+    [InlineData(MotionLevel.Reduced, true, false, true)]
+    [InlineData(MotionLevel.Off, false, false, false)]
+    [InlineData(MotionLevel.Full, false, true, false)]   // Gentle Visuals keeps holding it (a guard)
+    public Task IntakePassTileTurnsAtFullAndReducedAndStandsStillAtOff(MotionLevel level, bool performance, bool gentle, bool turns)
+    {
+        var saved = (CoreAccount.IsLoggedInProvider, CoreAccount.HasPremiumAccessProvider);
+        var savedGentle = CoreSettings.Current.GentleVisuals;
+        return Run(shell =>
+        {
+            try
+            {
+                shell.ShowTab("settings");
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(turns, shell.IntakePassLoopRunning);
+                if (!turns) Assert.True(shell.IntakePassShowingCard);
+
+                ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SetShowRunning(true);
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(shell.IntakePassLoopRunning);
+                Assert.True(shell.IntakePassShowingCard);
+                ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SetShowRunning(false);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(turns, shell.IntakePassLoopRunning);
+            }
+            finally
+            {
+                ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SetShowRunning(false);
+                (CoreAccount.IsLoggedInProvider, CoreAccount.HasPremiumAccessProvider) = saved;
+                CoreSettings.Current.GentleVisuals = savedGentle;
+            }
+        }, _ =>
+        {
+            CoreAccount.IsLoggedInProvider = () => true;
+            CoreAccount.HasPremiumAccessProvider = () => false;
+            CoreSettings.Current.MotionLevel = level;
+            CoreSettings.Current.PerformanceMode = performance;
+            CoreSettings.Current.GentleVisuals = gentle;
+        });
+    }
+
     [Fact]
     public Task NavigationFromAnyDoorCountsForEmisRingAndUnknownKeysDoNot() => Run(shell =>
     {
