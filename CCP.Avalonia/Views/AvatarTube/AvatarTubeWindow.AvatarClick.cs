@@ -152,12 +152,13 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     if (this.FindControl<AvatarGlowImage>(name) is { } layer) layers.Add(layer);
                 _avatarGlowLayers = layers.ToArray();
             }
-            else if (avatar.Effect is DropShadowEffect original)
+            else
             {
+                // The still pose's own glow (xaml), pulsed as on the base; nothing new carries an Effect here.
+                if (avatar.Effect is not DropShadowEffect original) return;
                 _avatarGlow = new DropShadowEffect { Color = original.Color, BlurRadius = 20, Opacity = 0.6, OffsetX = original.OffsetX, OffsetY = original.OffsetY };
                 _avatarGlowHold = avatar.SetValue(Visual.EffectProperty, _avatarGlow, BindingPriority.Animation);
             }
-            else return;
             _avatarGlowLoop = new BeatLoop(avatar, seconds => StepAvatarGlow(seconds * 1000))
             {
                 OnParked = StopAvatarGlow

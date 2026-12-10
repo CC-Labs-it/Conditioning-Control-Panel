@@ -148,9 +148,20 @@ public sealed class TubeClickGlowTests
     [Fact]
     public Task ClickPulsesTheAnimatedLayersBakedGlowWithoutAnEffect() => AvaloniaTestDispatcher.RunAsync(() =>
     {
+        // Gentle Visuals reads the settings SERVICE (GentleVisuals.On): with none seeded it is always off.
+        var oldProvider = CoreSettings.ServiceProvider;
+        var dir = System.IO.Directory.CreateTempSubdirectory("tube-glow-");
+        var service = new ConditioningControlPanel.Services.SettingsService(System.IO.Path.Combine(dir.FullName, "settings.json"));
+        CoreSettings.ServiceProvider = () => service;
         var settings = CoreSettings.Current;
         var enabled = settings.AvatarEnabled;
         var gentle = settings.GentleVisuals;
+        // The pulse's beat reads a stepped clock: under load a real frame could land past its 400 ms and end it.
+        var previousTime = BeatLoop.Time;
+        var clock = new SteppedTime();
+        BeatLoop.Time = clock;
+        double since = 0;
+        void At(double ms) { clock.Advance(TimeSpan.FromMilliseconds(ms - since)); since = ms; BeatLoop.StepAll(); }
         settings.AvatarEnabled = true;
         settings.GentleVisuals = false;
         var shell = new MainShellWindow();
@@ -159,9 +170,15 @@ public sealed class TubeClickGlowTests
             shell.Show();
             Dispatcher.UIThread.RunJobs();
             var tube = Assert.IsType<ConditioningControlPanel.Avalonia.Views.AvatarTube.AvatarTubeWindow>(shell.Tube);
+            // On screen first: a hidden tube parks the pulse's beat loop, which ends the pulse (BeatLoop.OnParked),
+            // and showing it settles the portrait, so the layer is set up after.
+            CoreSettings.Current.GentleVisuals = false;
+            if (!tube.IsVisible) tube.Show();
+            Dispatcher.UIThread.RunJobs();
             var layer = tube.FindControl<ConditioningControlPanel.Avalonia.Views.AvatarTube.AvatarGlowImage>("ImgAvatarAnimatedB")!;
             tube.FindControl<Image>("ImgAvatarAnimated")!.IsVisible = false;
             layer.IsVisible = true;
+            layer.Transitions = null;   // a clip crossfade in flight would ease the opacity set below
             layer.Opacity = 1;
             using var bitmap = new WriteableBitmap(new PixelSize(40, 60), new Vector(96, 96));
             layer.Source = bitmap;
@@ -170,44 +187,49 @@ public sealed class TubeClickGlowTests
             Assert.True(layer.HasGlow);
             Assert.Null(layer.Effect);
 
-            tube.HandleAvatarClick();
+            tube.HandleAvatarClick(); since = 0;
+            Assert.True(layer.IsEffectivelyVisible);
             Assert.Null(layer.Effect);
-            tube.StepAvatarGlow(100);
+            At(100);
             Assert.Equal(0.5, layer.GlowPulse, 3);
             Assert.True(layer.HasPulseGlow);
-            tube.StepAvatarGlow(200);
+            At(200);
             Assert.Equal(1, layer.GlowPulse, 3);
-            tube.StepAvatarGlow(300);
+            At(300);
             Assert.Equal(0.5, layer.GlowPulse, 3);
-            tube.StepAvatarGlow(400);
+            At(400);
             Assert.Equal(0, layer.GlowPulse);
             Assert.False(layer.HasPulseGlow);
             Assert.True(layer.HasGlow);   // the resting glow stays
             Assert.Null(layer.Effect);
 
-            tube.HandleAvatarClick();
-            tube.StepAvatarGlow(200);
+            tube.HandleAvatarClick(); since = 0;
+            At(200);
             PanicSurfaces.All.Single(x => x.Id == "tube-speech").Stop(shell);
             Assert.Equal(0, layer.GlowPulse);
             tube.StepAvatarGlow(250);
             Assert.Equal(0, layer.GlowPulse);
 
-            settings.GentleVisuals = true;
-            tube.HandleAvatarClick();
-            tube.StepAvatarGlow(200);
+            CoreSettings.Current.GentleVisuals = true;   // the live settings object (the shell may have swapped it)
+            tube.HandleAvatarClick(); since = 0;
+            At(200);
             Assert.True(layer.GlowPulse < 0.7, $"gentle rise reached {layer.GlowPulse} at 200 ms");
-            tube.StepAvatarGlow(300);
+            At(300);
             Assert.Equal(1, layer.GlowPulse, 3);
-            tube.StepAvatarGlow(500);
+            At(500);
             Assert.Equal(0, layer.GlowPulse);
         }
         finally
         {
             ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
             settings.GentleVisuals = gentle;
+            CoreSettings.Current.GentleVisuals = gentle;
             shell.MarkExitRequestedForTest();
             shell.Close();
             settings.AvatarEnabled = enabled;
+            BeatLoop.Time = previousTime;
+            CoreSettings.ServiceProvider = oldProvider;
+            try { dir.Delete(true); } catch { }
         }
         return Task.CompletedTask;
     });
