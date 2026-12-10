@@ -21,6 +21,8 @@ namespace CCP.Avalonia.Tests;
 public sealed class Y20ProofStillsTests
 {
     private const string ProofDir = "C:/Projects/ccp-p9-proof/y20/after";
+    /// <summary>One reviewed SFW still from the local Scrolller capture kit (list.json, 2026-11-26); local file only.</summary>
+    private const string KitPicture = "C:/tc-ad/pics/2026-11-26/stills/bikinis_60135667.jpg";
 
     internal static void Save(Control c, string name)
     {
@@ -99,14 +101,30 @@ public sealed class Y20ProofStillsTests
     [Fact]
     public Task CreditChipAndOnlineBlockStills() => Run(async () =>
     {
-        var badge = new ScrolllerCreditBadge();
-        var host = new Window { Width = 200, Height = 60, Content = badge };
+        // The chip stands over whatever the show puts on screen, so the still puts it on a real Scrolller picture from the
+        // reviewed local kit (owner capture rule); nothing is fetched here, and without the kit the dark ground stays.
+        var badge = new ScrolllerCreditBadge { Margin = new Thickness(0, 0, 8, 8) };
+        var stage = new Panel { Width = 360, Height = 240, Background = new global::Avalonia.Media.SolidColorBrush(global::Avalonia.Media.Color.Parse("#0D0D1A")) };
+        Bitmap? picture = null;
+        if (File.Exists(KitPicture))
+        {
+            picture = new Bitmap(KitPicture);
+            stage.Children.Add(new Image { Source = picture, Stretch = global::Avalonia.Media.Stretch.UniformToFill });
+        }
+        stage.Children.Add(badge);
+        var host = new Window { Width = 360, Height = 240, Content = stage };
         host.Show();
         badge.SetShown(true);
         await Task.Delay(ScrolllerCreditBadge.FadeMs * 3);   // past the fade-in
         Dispatcher.UIThread.RunJobs();
-        Save(badge, "ScrolllerCreditBadge.png");
+        // The headless clock may not have run the transition: the still shows the badge at rest, as after its fade-in.
+        badge.Transitions = null;
+        badge.Opacity = ScrolllerCreditBadge.ShownOpacity;
+        Assert.True(badge.IsVisible);
+        host.UpdateLayout();
+        Save(stage, "ScrolllerCreditBadge.png");
         host.Close();
+        picture?.Dispose();
 
         var tab = new AssetsTabView();
         var win = new Window { Width = 900, Height = 1100, Content = new ScrollViewer { Content = tab } };
@@ -114,9 +132,15 @@ public sealed class Y20ProofStillsTests
         tab.FindControl<Control>("OnlineOfficialNote")!.IsVisible = true;
         tab.FindControl<Control>("RemoteMediaDetails")!.IsVisible = true;
         tab.OnlineMeterCard.IsVisible = true;
+        // A live day share, as the meter shows with online media in play (42 % used, official, Free plan).
+        tab.PaintOnlineMeter(ConditioningControlPanel.Services.Fyp.Online.OnlineMeterRules.For("mixed", true, true, 42, false, ConditioningControlPanel.Services.Fyp.Online.ScrolllerPlan.Free, true, false),
+            DateTime.Now, DateTime.Now.AddHours(5));
         Dispatcher.UIThread.RunJobs();
+        tab.FindControl<Control>("OnlineOfficialNote")!.IsVisible = true;
+        tab.FindControl<Control>("RemoteMediaDetails")!.IsVisible = true;
         tab.OnlineMeterCard.IsVisible = true;   // the meter paint may fold it again with no live state; this still is about its place
         Dispatcher.UIThread.RunJobs();
+        win.UpdateLayout();
         Save(tab.FindControl<Control>("OnlineOfficialNote")!, "OnlineOfficialNote-stamp.png");
         Save(tab.FindControl<Control>("RemoteMediaDetails")!, "RemoteMediaDetails-meter-first.png");
         win.Close();
