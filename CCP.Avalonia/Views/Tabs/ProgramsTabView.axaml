@@ -42,12 +42,13 @@
      WPF (Content = Loc.Get("btn_program_pause"/"..._resume")), and a Button Content string carrying
      a snake_case loc key is exactly trap 1, so the caption is a named TextBlock inside the button.
 
-     The today-node halo and day-complete ignite run through the shared beat in Ignition.cs,
-     replacing the WPF DataTemplate storyboards. Task-card completion pop remains a follow-up.
+     The today-node halo and day-complete ignite run through the shared beat in Ignition.cs, and the
+     task card's JustCompleted pop (WPF :1281-1321: card 0.93 to 1 in 0.35 s, BackEase 0.6; tick chip
+     0.2 to 1 in 0.42 s, BackEase 0.9) runs in CompletionFx.cs with the same numbers, replacing the WPF
+     DataTemplate storyboards.
 
-     The browse panel is the only visible state in this layer. It reads Core's BuiltInPrograms.All()
-     catalogue, lets the user select a definition for read-only details, and keeps all execution
-     panels hidden until the later enrollment/session layer supplies real state. -->
+     Four panels as on WPF: browse (the service's library as cards, Enroll their only door), run,
+     lapsed and graduated, picked and revealed by ProgramsTabView.Run.cs RefreshPrograms. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:hover="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
