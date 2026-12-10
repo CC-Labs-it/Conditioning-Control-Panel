@@ -137,6 +137,36 @@ public sealed class MandatoryVideoAuditD4Tests
         Assert.DoesNotContain("!_gracePaused && !PrimaryPaused) target?.Hit()", src);
     }
 
+    /// <summary>d4 B2: WPF FloatingFirstFrame.Decide (Floating/FloatingSpawn.cs:35-44) runs on the page's HTML "playing"
+    /// event, which a slow remote clip does not raise while it buffers, so the window is skipped 4 s after the page took
+    /// the load and never shown black. LibVLC says Playing while it still buffers with a still clock: that is not
+    /// "playing" yet, so the clip is skipped at the budget; once the clock moves it counts from when it began to.</summary>
+    [Fact]
+    public void A_buffering_clip_with_a_still_clock_is_skipped_at_the_budget()
+    {
+        long? at = null; long advanced = 0, last = -1;
+        foreach (var ms in new long[] { 0, 250, 500, 1000, 2000, 3000, 3999, 4000 })
+        {
+            MandatoryVideoOverlay.NoteRevealProgress(true, ms, 0, ref at, ref advanced, ref last);   // Playing, clock at 0
+            var verdict = ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.DecideFirstFrame(false,
+                at is { } a ? ms - a : null, advanced, ms);
+            Assert.Equal(ms < 4000 ? ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.FirstFrameVerdict.Wait
+                : ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.FirstFrameVerdict.Skip, verdict);
+        }
+        Assert.Null(at);
+
+        // The clock starts moving at 3.5 s: playing from then (back-dated by the step), shown at the budget.
+        (at, advanced, last) = (null, 0, -1);
+        MandatoryVideoOverlay.NoteRevealProgress(true, 3250, 0, ref at, ref advanced, ref last);
+        MandatoryVideoOverlay.NoteRevealProgress(true, 3500, 0, ref at, ref advanced, ref last);
+        MandatoryVideoOverlay.NoteRevealProgress(true, 3750, 250, ref at, ref advanced, ref last);
+        Assert.Equal(3500, at);
+        Assert.Equal(250, advanced);
+        MandatoryVideoOverlay.NoteRevealProgress(true, 4000, 300, ref at, ref advanced, ref last);
+        Assert.Equal(ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.FirstFrameVerdict.Reveal,
+            ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.DecideFirstFrame(false, 4000 - at, advanced, 4000));
+    }
+
     internal static string RepoRoot()
     {
         var dir = AppContext.BaseDirectory;

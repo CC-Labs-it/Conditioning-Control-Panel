@@ -1249,13 +1249,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private long? _revealPlayingAtMs;
         private long _revealAdvancedMs, _revealLastTimeMs = -1;
 
+        /// <remarks>Audit d4 B2: WPF's "playing" is the page's HTML <c>playing</c> event (FloatingInstances.cs:663-667),
+        /// which a slow remote clip does not raise until it has data to play, so such a clip is skipped 4 s after the page
+        /// took the load (FloatingFirstFrame.Decide), never shown black. LibVLC reports Playing as soon as the stream opens
+        /// and then sits buffering with its clock still, so here a clip counts as playing only once its played time moves
+        /// (back-dated to when it began to move); a playing state with a still clock is skipped at the budget as WPF.</remarks>
         internal static void NoteRevealProgress(bool playing, long readyMs, long timeMs, ref long? playingAtMs, ref long advancedMs, ref long lastTimeMs)
         {
             if (!playing) return;
-            playingAtMs ??= readyMs;
             // Played time only (WPF's page reports playedMs, :687): a jump of over a second between two polls is a
             // seek (the random start, a cut), not progress.
-            if (timeMs >= 0 && lastTimeMs >= 0 && timeMs - lastTimeMs is > 0 and <= 1000) advancedMs += timeMs - lastTimeMs;
+            if (timeMs >= 0 && lastTimeMs >= 0 && timeMs - lastTimeMs is > 0 and <= 1000 and var step)
+            {
+                playingAtMs ??= readyMs - step;
+                advancedMs += step;
+            }
             if (timeMs >= 0) lastTimeMs = timeMs;
         }
 
