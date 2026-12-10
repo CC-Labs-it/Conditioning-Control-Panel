@@ -214,7 +214,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
 
             // WPF MainWindow.Marquee.cs:135-154 uses this shared name rule and copy.
-            // AccountSeed.RestoreSession:91-104: a stored id alone is not a session on this head.
+            // AccountSeed.RestoreSession: a stored id alone is not a session on this head (decisions row
+            // 2026-12-10 "Home header banner"), so the signed-in line asks IsLoggedIn, not the stored id.
             var displayName = Services.NeedsDisplayNameRule.FirstName(s.UserDisplayName,
                 Platform.AccountSeed.Patreon?.DisplayName, Platform.AccountSeed.Discord?.DisplayName);
             secondary.Text = displayName is not null

@@ -645,6 +645,28 @@ public sealed class BrowserInitialHomeTests
         Assert.Equal(requests + 1, host.NavigationRequests);
     });
 
+    // WPF BrowserLoadingText_Click (MainWindow.Browser.cs:287-290) runs InitializeBrowserAsync, which returns at once
+    // for a running browser: the popped-out prompt only names the ⧉ button, and clicking the prompt does nothing.
+    [Fact]
+    public Task PoppedOutPromptClickLeavesThePopoutAlone() => Run((shell, page, host, mod) =>
+    {
+        shell.BtnPopOutBrowser_Click(page, new global::Avalonia.Interactivity.RoutedEventArgs());
+        Assert.True(shell.IsBrowserPoppedOut);
+        var popout = Assert.IsAssignableFrom<Window>(TopLevel.GetTopLevel(host));
+        Assert.NotSame(shell, popout);
+        Dispatcher.UIThread.RunJobs();
+        int raised = 0;
+        popout.Activated += (_, _) => raised++;
+        var requests = host.NavigationRequests;
+        page.OnBrowserPromptClick();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, raised); // the pop-out was not raised over the panel
+        Assert.True(shell.IsBrowserPoppedOut);
+        Assert.Equal(requests, host.NavigationRequests);
+        popout.Close();
+        Dispatcher.UIThread.RunJobs();
+    });
+
     [Fact]
     public Task FirstPopoutUsesTheModsExactDefaultWithoutASecondNavigation() => Run((shell, page, host, mod) =>
     {

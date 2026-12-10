@@ -416,11 +416,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         /// <summary>WPF BrowserLoadingText_Click: initially load the mod's default. Subsequent Reload uses the selected
-        /// site's home, behind the offline gate (WPF #867).</summary>
+        /// site's home, behind the offline gate (WPF #867). While the page lives in the pop-out or the fullscreen
+        /// window the prompt only names where it went: WPF's click lands in InitializeBrowserAsync, which returns at
+        /// once for a running browser (MainWindow.Browser.cs:280-290 and its _browserInitialized guard), and the
+        /// copy sends the player to the ⧉ button instead.</summary>
         internal void OnBrowserPromptClick()
         {
-            if (Shell?.IsBrowserPoppedOut == true || Shell?.BrowserTakeoverWindow != null) Shell.BtnPopOutBrowser_Click(this, new RoutedEventArgs());
-            else if (BrowserWebHost.Source == null) Shell?.LoadInitialBrowserHome();
+            if (Shell?.IsBrowserPoppedOut == true || Shell?.BrowserTakeoverWindow != null) return;
+            if (BrowserWebHost.Source == null) Shell?.LoadInitialBrowserHome();
             else Shell?.BtnReloadBrowser_Click(this, new RoutedEventArgs());
         }
 
