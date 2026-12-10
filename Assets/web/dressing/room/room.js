@@ -806,6 +806,9 @@ function paintBuy() {
     if (short && !confirming) bar.append(el('span', 'why', `You have ${fmt(shop.sp)} Sparkles, and these cost ${fmt(total)}.`));
   }
   if (primeOnly.length) bar.append(el('span', 'why', `Only Prime members can buy the ${primeOnly.map(name).join(' and the ')}.`));
+  // signed in, not Prime-only, and still not buyable: the shop has no row for it (her shop is not open yet)
+  const off = shop.signedIn ? ids.filter((id) => !shop.canBuy(id) && !primeOnly.includes(id)) : [];
+  if (off.length) bar.append(el('span', 'why', `The ${off.map(name).join(' and the ')} ${off.length === 1 ? "is" : "are"} not on sale yet and ${off.length === 1 ? "comes" : "come"} off her when the room closes.`));
   if (buyNote) bar.append(el('span', 'why', buyNote));
 }
 async function buyTried() {
