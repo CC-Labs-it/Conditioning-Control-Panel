@@ -177,6 +177,7 @@ namespace ConditioningControlPanel
         partial void RegisterCompanionTabs();
         partial void RegisterRehomeTabs();
         partial void RegisterPremiumTab();
+        partial void RegisterVrTab();
 
         private bool _laneTabsRegistered;
 
@@ -189,6 +190,7 @@ namespace ConditioningControlPanel
             try { RegisterCompanionTabs(); } catch (Exception ex) { App.Logger?.Warning(ex, "RegisterCompanionTabs failed"); }
             try { RegisterRehomeTabs(); } catch (Exception ex) { App.Logger?.Warning(ex, "RegisterRehomeTabs failed"); }
             try { RegisterPremiumTab(); } catch (Exception ex) { App.Logger?.Warning(ex, "RegisterPremiumTab failed"); }
+            try { RegisterVrTab(); } catch (Exception ex) { App.Logger?.Warning(ex, "RegisterVrTab failed"); }
         }
 
         /// <summary>Collapse the shown lane page (part of ShowTab's collapse-all).</summary>
@@ -209,25 +211,34 @@ namespace ConditioningControlPanel
         private bool ShowLaneTab(string key)
         {
             if (!_navTabHosts.TryGetValue(key, out var host)) return false;
-            if (!_navTabViews.TryGetValue(key, out var view))
-            {
-                try { view = host.Create(); }
-                catch (Exception ex)
-                {
-                    App.Logger?.Error(ex, "NavTab {Key} failed to build", key);
-                    return false;
-                }
-                if (view == null) return false;
-                if (view.Margin == default) view.Margin = new Thickness(10, 5, 10, 10);
-                _navTabViews[key] = view;
-                LaneTabHost.Children.Add(view);
-            }
+            var view = BuildLaneTab(key);
+            if (view == null) return false;
             view.Visibility = Visibility.Visible;
             _shownLaneTab = key;
             AnimateTabIn(view);
             try { host.OnShown?.Invoke(view); }
             catch (Exception ex) { App.Logger?.Warning(ex, "NavTab {Key} OnShown failed", key); }
             return true;
+        }
+
+        /// <summary>The lane page for <paramref name="key"/>, built (collapsed, into LaneTabHost) on first use without
+        /// showing it; null when the key is not registered or the view could not be built.</summary>
+        private FrameworkElement? BuildLaneTab(string key)
+        {
+            if (!_navTabHosts.TryGetValue(key, out var host)) return null;
+            if (_navTabViews.TryGetValue(key, out var view)) return view;
+            try { view = host.Create(); }
+            catch (Exception ex)
+            {
+                App.Logger?.Error(ex, "NavTab {Key} failed to build", key);
+                return null;
+            }
+            if (view == null) return null;
+            if (view.Margin == default) view.Margin = new Thickness(10, 5, 10, 10);
+            view.Visibility = Visibility.Collapsed;
+            _navTabViews[key] = view;
+            LaneTabHost.Children.Add(view);
+            return view;
         }
 
         /// <summary>
