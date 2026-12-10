@@ -53,7 +53,7 @@ public sealed class CompanionAwarenessAccessTests
             var accordion = room.FindControl<WorkshopAccordion>("WorkshopZone")!;
             var workshop = (WorkshopRuntimeVm)accordion.DataContext!;
             var privacy = room.FindControl<AwarenessPrivacyView>("AwarenessZone")!;
-            var awareness = shell.GetLogicalDescendants().OfType<AwarenessTabView>().Single();
+            var awareness = shell.Named<AwarenessTabView>("AwarenessTab")!;   // a cold tab: Named creates it
             var privacyHost = awareness.FindControl<ContentControl>("CompanionPrivacyHost")!;
             var tuningHost = awareness.FindControl<ContentControl>("CompanionTuningHost")!;
 #if DEBUG

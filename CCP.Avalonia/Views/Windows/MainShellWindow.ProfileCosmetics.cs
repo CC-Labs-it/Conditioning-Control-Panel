@@ -242,8 +242,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 try
                 {
                     if (PlatformImpl == null || ConditioningControlPanel.Services.Safety.PanicAftermath.PanicCount != panicBefore || !IsVisible) return;
-                    if (_profileViewingSelf && ProfilePage?.IsVisible == true)
-                        ProfilePage.ProfileHeroAvatar?.Pulse(p);
+                    if (_profileViewingSelf && ProfilePageIfCreated is { IsVisible: true } profile)
+                        profile.ProfileHeroAvatar?.Pulse(p);
                 }
                 catch (Exception ex) { Log.Debug("PulseOwnAvatarSoon: {E}", ex.Message); }
             };
@@ -255,7 +255,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             _avatarPulseTimer?.Stop();
             _avatarPulseTimer = null;
-            ProfilePage?.ProfileHeroAvatar?.StopPulse();
+            ProfilePageIfCreated?.ProfileHeroAvatar?.StopPulse();
         }
 
         /// <summary>A dead click at the cap reads as a broken tile, so the unlock summary says why for 2.5 s.</summary>

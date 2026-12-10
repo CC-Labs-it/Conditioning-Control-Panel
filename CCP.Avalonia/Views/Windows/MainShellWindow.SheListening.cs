@@ -282,7 +282,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Log.Information("Microphone consent revoked");
             Named<Tabs.BambiTakeoverTabView>("BambiTakeoverTab")?.ClearAutonomyVoiceCheckbox();
             RefreshSheListeningTab();
-            Named<Tabs.BambiTakeoverTabView>("BambiTakeoverTab")?.RefreshAutonomyVoiceHint();   // WPF SheListening.cs:294
+            NamedIfCreated<Tabs.BambiTakeoverTabView>("BambiTakeoverTab")?.RefreshAutonomyVoiceHint();   // WPF SheListening.cs:294
         }
 
         /// <summary>WPF MainWindow.LabTab.cs UpdateMicPill: the title-bar pill is lit whenever the mic is

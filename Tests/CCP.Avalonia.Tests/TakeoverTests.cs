@@ -46,6 +46,7 @@ public sealed class TakeoverTests
             s.AutonomyResumeOnStartup = false;
             var shell = new MainShellWindow();
             shell.Show();
+            _ = shell.Named<Control>("BambiTakeoverTab");   // the status lines below live in this cold tab
             Border Pill() => shell.GetVisualDescendants().OfType<Border>().First(b => b.Name == "TakeoverActivePill");
             string? Text(string name) => shell.GetLogicalDescendants().OfType<TextBlock>().First(t => t.Name == name).Text;
             LockdownService? ld = null;
@@ -163,7 +164,7 @@ public sealed class TakeoverTests
                 Assert.False(PinkFilterOverlay.PulseHold);
 
                 // Voice hint (WPF RefreshAutonomyVoiceHint): off, then on with no speech engine.
-                var tab = shell.GetLogicalDescendants().OfType<global::ConditioningControlPanel.Avalonia.Views.Tabs.BambiTakeoverTabView>().First();
+                var tab = shell.Named<global::ConditioningControlPanel.Avalonia.Views.Tabs.BambiTakeoverTabView>("BambiTakeoverTab")!;   // a cold tab: Named creates it
                 var hint = tab.GetLogicalDescendants().OfType<TextBlock>().First(x => x.Name == "TxtAutonomyVoiceHint");
                 s.AutonomyCanTriggerVoiceCommand = false;
                 tab.RefreshAutonomyVoiceHint();

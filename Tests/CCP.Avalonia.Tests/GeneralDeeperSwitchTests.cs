@@ -40,7 +40,7 @@ public sealed class GeneralDeeperSwitchTests
                 w.Show();
                 Dispatcher.UIThread.RunJobs();
 
-                var general = w.GetLogicalDescendants().OfType<GeneralSettingsSection>().First();
+                var general = w.Named<Control>("AppSettingsTab")!.GetLogicalDescendants().OfType<GeneralSettingsSection>().First();
                 var box = general.FindControl<CheckBox>("ChkEnableDeeper")!;
                 box.IsChecked = true;   // the user turns Deeper on
                 Dispatcher.UIThread.RunJobs();

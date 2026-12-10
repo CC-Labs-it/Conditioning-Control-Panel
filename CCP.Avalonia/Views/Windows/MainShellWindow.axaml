@@ -1957,6 +1957,8 @@
             <Grid x:Name="TabContentGrid" Grid.Row="1">
                 <!-- Main Content - Settings Tab (eager home surface; cold tabs materialize lazily in MainShellWindow.LazyTabs.cs) -->
                 <views:SettingsTabView x:Name="SettingsTab" Margin="10,5,10,2" />
+                <!-- Eager: QuestsTabView owns the quest-completion voice, popup and burst, which fire on any tab -->
+                <views:QuestsTabView x:Name="QuestsTab" Margin="10,5,10,10" IsVisible="False" />
             </Grid>
         </Grid>
 

@@ -40,9 +40,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 ShopCosmeticsRegistry.FrameIds(), ShopCosmeticsRegistry.Grants(), Platform.PrizeOwnership.KnownGrants());
         }
 
+        // An own-card apply that ran before the cold DiscordTab existed is replayed when it materializes.
+        private bool _ownWardrobeApplied;
+
         /// <summary>Your own loadout, straight from settings (WPF ApplyOwnProfileCosmetics, wardrobe half).</summary>
         internal void ApplyOwnProfileWardrobe()
         {
+            _ownWardrobeApplied = true;
             try
             {
                 var cosmetics = SanitizeOwnWardrobe(CoreSettings.Current.ProfileCosmetics);

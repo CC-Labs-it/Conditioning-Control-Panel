@@ -41,6 +41,11 @@ public sealed class LazyTabInstantiationTests
             Assert.NotNull(home);
             Assert.True(home!.IsVisible);
             Assert.Empty(shell.MaterializedLazyTabs);
+            // Quests stays eager: its view announces a completion (voice, popup, burst) from any tab.
+            Assert.NotNull(shell.NamedIfCreated<QuestsTabView>("QuestsTab"));
+            // Only the MainShellWindow-typed FindControl materializes; a Control-typed lookup or a tree walk sees no cold tab.
+            Assert.Null(global::Avalonia.Controls.ControlExtensions.FindControl<LeaderboardTabView>(shell, "LeaderboardTab"));
+            Assert.Empty(shell.MaterializedLazyTabs);
 
             shell.RefreshEntitlementVeils();
             shell.RefreshSessionFeatureLock();
@@ -55,6 +60,23 @@ public sealed class LazyTabInstantiationTests
             shell.Close();
             Dispatcher.UIThread.RunJobs();
         }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task AClosedShellNeverMaterializesAColdTab() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        var shell = new MainShellWindow();
+        shell.Show();
+        Dispatcher.UIThread.RunJobs();
+        shell.Close();
+        Dispatcher.UIThread.RunJobs();
+
+        // A lookup posted before Close must not build a tab whose static subscriptions never detach.
+        Assert.Null(shell.FindControl<LeaderboardTabView>("LeaderboardTab"));
+        Assert.Null(shell.Named<AwarenessTabView>("AwarenessTab"));
+        Assert.Empty(shell.MaterializedLazyTabs);
         return Task.CompletedTask;
     });
 

@@ -18,7 +18,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new(StringComparer.Ordinal)
             {
                 ["PresetsTab"] = (() => new Tabs.PresetsTabView(), TabDefaultMargin),
-                ["QuestsTab"] = (() => new Tabs.QuestsTabView(), TabDefaultMargin),
                 ["AchievementsTab"] = (() => new Tabs.AchievementsTabView(), TabDefaultMargin),
                 ["CompanionTab"] = (() => new Tabs.CompanionTabView(), TabDefaultMargin),
                 ["CompanionPersonalityTab"] = (() => new Controls.Companion.Pages.PersonalityPage(), TabDefaultMargin),
@@ -85,7 +84,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private Control? MaterializeLazyTab(string name)
         {
-            if (!LazyTabFactories.TryGetValue(name, out var entry)) return null;
+            // A closed shell never builds a tab: its attach-time static subscriptions would never be detached.
+            if (_windowClosed || !LazyTabFactories.TryGetValue(name, out var entry)) return null;
 
             var tab = entry.Create();
             tab.Name = name;
@@ -127,7 +127,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                             RefreshProfileSpiralPlate();
                             RefreshProfileShareButton();
                             discord.RefreshPrivacyActions();
-                            if (_profileViewingSelf && Platform.AccountSeed.Sync?.Loaded == true)
+                            if (_profileViewingSelf && (_ownWardrobeApplied || Platform.AccountSeed.Sync?.Loaded == true))
                                 ApplyOwnProfileWardrobe();
                             if (CoreSettings.Current.OfflineMode)
                             {
@@ -184,12 +184,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                             }
                             if (IsSessionFeatureLockActive) ApplySessionLockToStudioRack();
                         }
-                        break;
-
-                    case "QuestsTab":
-                        if (tab is Tabs.QuestsTabView quests)
-                            quests.PaintDepthQuests(Controls.NavStripRules.Accent(_washSection ?? Services.UI.NavSections.You));
-                        SetVisible(tab.FindControl<Border>("QuestsLoginOverlay"), !CoreAccount.IsLoggedIn);
                         break;
 
                     case "EnhancementsTab":
