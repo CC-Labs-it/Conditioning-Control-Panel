@@ -23,8 +23,8 @@
 //   SliderPopQuizFrequency_ValueChanged, BtnTestPopQuiz_Click, against CoreSettings with the
 //   `_isLoading` guard). Restoring them HERE would be a second copy no click can reach.
 //   RefreshGradedIntakeGate / SetGradedIntakeGateCopy / EnsureIntakePassHooked / BtnStartIntake_Click
-//   live in GradedIntakeTabView now (IntakePassService moved to Core); only the launch
-//   (IntakeHostService) is still missing.
+//   live in GradedIntakeTabView now (IntakePassService moved to Core), and so does the launch
+//   (WPF IntakeHostService: GradedIntakeTabView OpenIntake / OnSessionDrafted, the "Run it now" toast).
 //
 //   THE ACTIVITY LAUNCHERS are all "new SomeWindow(...).Show()" over a service: quiz, intake,
 //   bureau, goon, chaos, arcademy, the FYP feed. Windows and services both, so both blocked -
