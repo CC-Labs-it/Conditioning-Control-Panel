@@ -89,10 +89,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 try
                 {
                     Named<Tabs.PresetsTabView>("PresetsTab")?.ApplyCornerGifOption(session);   // WPF StartSession :1588
-                    // WPF Presets.cs:1616-1622 -> StartStop.cs:345-350: before session overrides.
-                    if (!CoreEngine.IsRunning && !RemoteControllerConnected && !CoreSettings.Current.AudioOnlySession)
-                        WarnIfFlashLibraryEmpty();
-                    StartEngineRamp(); // WPF Presets.cs:1618: capture user values before session overrides.
+                    // WPF gives the empty-library notice (StartStop.cs:319) and the ramp (:406) only from StartEngine, which
+                    // a session start reaches only with the engine off: the list through BtnStart_Click, which returns
+                    // while a controller holds START (Presets.cs:1636, StartStop.cs:43); Programs through
+                    // StartEngineFromUser (ProgramsTab.cs:2214); a remote or leash start through StartEngine()
+                    // (RemoteControl.cs:1316-1319, AppLeashTaskHost.cs:124). Both run before the session's overrides.
+                    if (SessionStartReachesStartEngine(CoreEngine.IsRunning, remote, program, RemoteControllerConnected))
+                    {
+                        if (!CoreSettings.Current.AudioOnlySession) WarnIfFlashLibraryEmpty();
+                        StartEngineRamp();   // captures the player's own values before the session's overrides
+                    }
                     _suppressSessionSummaryUntil = DateTime.MinValue;
                     bool engineWasRunning = CoreEngine.IsRunning;
                     if (remote && !engineWasRunning)
@@ -155,6 +161,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 OnSessionTick();   // WPF OnSessionStarted: labels + the feature lock at once, not a second later
             });
         }
+
+        /// <summary>True when WPF's session start goes through StartEngine (engine off; the list's BtnStart_Click
+        /// returns while a controller is connected, a program, remote or leash start does not ask).</summary>
+        internal static bool SessionStartReachesStartEngine(bool engineRunning, bool remote, bool program, bool controllerConnected)
+            => !engineRunning && (remote || program || !controllerConnected);
 
         /// <summary>WPF BtnStopSession_Click / the BtnStart_Click session branch: same body, own keys.</summary>
         internal async Task ConfirmStopSession(string titleKey, string bodyKey, string yesKey, string noKey)
