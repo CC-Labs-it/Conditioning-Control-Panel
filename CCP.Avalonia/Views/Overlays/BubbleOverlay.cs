@@ -1377,7 +1377,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 b = AmbientBubble.SpawnChaos((random ?? Field.Random), 0, 0, 0, 1920, 1080, 1, spec, row);
             else
             {
-                var i = (random ?? Field.Random).Next(Targets.Count);
+                // WPF PickScreenFor (BubbleService.cs:1639-1644): a run plays on the HUD's screen, the primary, even with
+                // dual-monitor flashes on; a pinned spawn lands on the screen holding its point.
+                var i = PrimaryTarget();
                 if (spec.SpawnAtPxX is double x && spec.SpawnAtPxY is double y)
                 {
                     for (var n = 0; n < Targets.Count; n++)
@@ -1403,6 +1405,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             ChaosRunHost.RefreshRippleInput();
             RequestFrame();
             return b;
+        }
+
+        /// <summary>WPF Screen.PrimaryScreen for a Chaos spawn: the primary's target, opening its window when the monitor
+        /// target left it out; the first target when the screens cannot be read.</summary>
+        internal static int PrimaryTarget()
+        {
+            int t = Targets.FindIndex(x => x.IsPrimary);
+            if (t >= 0 || _spawnHost == null) return Math.Max(0, t);
+            try
+            {
+                foreach (var sc in ScreenList.Enumerate(_spawnHost))
+                    if (sc.IsPrimary) return Math.Max(0, OpenTarget(sc, CoreSettings.Current));
+            }
+            catch (Exception ex) { Log.Debug("chaos primary screen: {E}", ex.Message); }
+            return 0;
         }
 
         /// <summary>WPF Bubble.Pop with a spec: anchor the pop point, start the burst, hand it to the run.</summary>
