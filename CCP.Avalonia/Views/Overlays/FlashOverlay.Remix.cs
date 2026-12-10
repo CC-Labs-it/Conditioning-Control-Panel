@@ -73,7 +73,7 @@ internal static partial class FlashOverlay
         var director = EnsureRemix();
         var path = director.TakeForFlash();
         if (path == null) return false;
-        var (frames, delay) = await Task.Run(() => SpiralOverlay.Decode(path, maxFrames: 60));
+        var (frames, delay) = await Task.Run(() => DecodeRemix(path, s));
         if (frames.Count == 0) { director.LoadFailed(path); return false; }
         director.Consumed(path);   // frames are in memory now; the file is spent
         bool Retired() => _closed || generation != Volatile.Read(ref _generation) || owner?.IsCancellationRequested == true;
@@ -100,6 +100,12 @@ internal static partial class FlashOverlay
             hydraGeneration: 0, done: () => FinishOwnedBurst(generation, owner), inheritMotion: null, timing: timing, owner: owner, suppressHaptic: suppressHaptic);
         return true;
     }
+
+    /// <summary>WPF TryShowRemixAsync decodes the remix with the ordinary flash loader (LoadImageAsync, FlashService.cs:1084
+    /// and :1201-1290): the flash frame rules (at most 60 frames inside 30 MB, a ceiling stride over the loop, the flash
+    /// delay rule, the 4096x4096 source guard) at the tier's decode size (ComputeDecodeMaxDim).</summary>
+    internal static (List<Bitmap> Frames, TimeSpan Delay) DecodeRemix(string path, AppSettings s) =>
+        SpiralOverlay.Decode(path, ComputeDecodeMaxDim(s), flash: true, maxSourcePixels: FlashFrames.MaxSourcePixels);
 
     /// <summary>The one decode a remix's copies share, keyed by its first frame; the last copy to close (or to be
     /// dropped before it showed) disposes every frame.</summary>
