@@ -2314,5 +2314,11 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>None of the four loosens a guard; each only keeps a value local. The 2026-10-22 row's "copied unchanged" means the WPF list itself, these four sit on top of it.</li>
 <li>Tests: <code>CloudSettingsBackupTests.SecretsAreExcludedByName</code>, <code>LabEntitlementIsNeverUploadedAndRestoreKeepsLocalWindow</code>, <code>RestoreNormalizesRelativeAssetsAndKeepsLocalTriggerPresetsAndTierReading</code>, <code>ExcludesEverythingTheWpfBackupExcludesAndKeepsItLocalOnRestore</code>.</li>
 </ul>
+<h2 id="2026-12-10-ask-card-promised-only-when-one-follows">2026-12-10: The companion promises an ask card only when one can follow (lane z13, audit d9 item 1; WPF defect not ported)</h2>
+<ul>
+<li>Question: WPF seeds <code>ConversationDelivery.AskCardsShown = _ =&gt; true</code> (<code>App.xaml.cs:3152</code>), so whenever the user's line asks for ideas (<code>WantsMedia</code> / <code>WantsActivity</code>) and the asks switch is on, the model is told &quot;a choice card with buttons appears under your reply&quot; and is barred from naming anything itself. <code>CompanionAskService.OfferForRequest</code> then builds nothing when there is no video pool, no game and no session to offer, or when the head is busy (lock card, mandatory video, Lockdown, a session running), so the WPF companion says &quot;here's a card&quot; and none appears.</li>
+<li>Decision: WPF defect, not ported. This head seeds <code>AskCardsShown</code> with <code>CompanionAskService.Instance.CanOfferFor</code> (<code>CCP.Avalonia/App.axaml.cs</code> <code>SeedCompanionTubeSeams</code>, <code>CCP.Core/Services/Companion/Asks/CompanionAskService.cs</code>): the card promise goes to the model only when a card will really follow; otherwise the reply carries the ordinary AVAILABLE NOW list as on WPF's no-card path. Whenever a card can follow, the prompt and the card equal WPF's. Same on Windows and Linux.</li>
+<li>Tests: <code>TubeChatParityTests.NoCardIsPromisedWhenNoneCanFollow</code> (nothing to build, busy with a lock card, a mandatory video or Lockdown: no promise; a session to offer and nothing busy: the promise).</li>
+</ul>
 </body>
 </html>

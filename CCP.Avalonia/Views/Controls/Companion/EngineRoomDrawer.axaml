@@ -294,7 +294,8 @@
 
             <Border Theme="{StaticResource CmpInsetPanelStyle}" Margin="0,12,0,0"
                     IsVisible="{ReflectionBinding ShowLiveActions}">
-                <!-- No wheel relay ported (WPF has one); relies on ScrollViewer chaining at the capped edge - untested. -->
+                <!-- WPF's CompanionWheelRelay is ScrollViewer chaining here: a notch spent at either end
+                     of this list scrolls the page (CompanionWheelRelayParityTests). -->
                 <ItemsControl x:Name="LiveActionsFeed" ItemsSource="{ReflectionBinding LiveActions}"
                               Theme="{StaticResource CmpVirtualizedItemsControlStyle}" MaxHeight="140">
                     <ItemsControl.ItemTemplate>
