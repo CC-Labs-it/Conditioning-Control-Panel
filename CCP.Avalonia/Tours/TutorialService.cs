@@ -726,7 +726,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                 {
                     Id = "welcome",
                     Icon = "~",
-                    Title = "Welcome to Conditioning Control Panel",
+                    Title = "Welcome to Conditioning Control Panel!",
                     Description = "Everything lives behind seven doors down the left. This quick tour opens each " +
                                   "one so you know where things are.\n\n" +
                                   "You can replay it any time from the ? button in the title bar.",
@@ -738,7 +738,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Icon = "<3",
                     Title = "Meet Your Companion",
                     Description = "Your avatar companion lives in the tube! Click her to chat, right-click for quick options. " +
-                                  "She evolves as you level up.",
+                                  "She evolves as you level up!",
                     TextPosition = TutorialStepPosition.Center
                 },
                 new TutorialStep
@@ -858,7 +858,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Icon = "?",
                     Title = "Need Help?",
                     Description = "Click the ? button anytime to see detailed guides for each feature. " +
-                                  "You can also start focused tutorials for individual doors.",
+                                  "You can also start focused tutorials for individual doors!",
                     TargetElementName = "BtnMainHelp",
                     TextPosition = TutorialStepPosition.Left
                 },
@@ -884,7 +884,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Id = "gs_welcome",
                     Icon = "~",
                     Title = "Getting Started",
-                    Description = "Let's quickly cover the basics of Conditioning Control Panel.",
+                    Description = "Let's quickly cover the basics of Conditioning Control Panel!",
                     TextPosition = TutorialStepPosition.Center
                 },
                 new TutorialStep
@@ -903,7 +903,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Icon = "?",
                     Title = "Hover for Help",
                     Description = "Hover over any slider, checkbox, or button to see a tooltip explaining what it does. " +
-                                  "This is the fastest way to learn.",
+                                  "This is the fastest way to learn!",
                     TextPosition = TutorialStepPosition.Center
                 },
                 new TutorialStep
@@ -927,7 +927,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                 {
                     Id = "gs_done",
                     Icon = "<3",
-                    Title = "You're Ready",
+                    Title = "You're Ready!",
                     Description = "That's the basics! Open the seven doors on the left to discover the rest, " +
                                   "or click the ? button for detailed guides on each one.",
                     TextPosition = TutorialStepPosition.Center
@@ -1263,7 +1263,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                                   "• Per Hour: How many flash events per hour\n" +
                                   "• Images: How many images per flash event\n" +
                                   "• Clickable: Click to dismiss or click-through\n" +
-                                  "• Hydra Mode: Clicking spawns more images.",
+                                  "• Hydra Mode: Clicking spawns more images!",
                     // Phase 3: the dashboard flash card is a Studio shortcut now; the real
                     // controls live on the rack. "FlashSection" was the dead LegacyDashboardHost
                     // Border - the spotlight degraded to a centred card.
@@ -1375,11 +1375,11 @@ namespace ConditioningControlPanel.Avalonia.Tours
                 {
                     Id = "set_done",
                     Icon = "✓",
-                    Title = "Settings Complete",
+                    Title = "Settings Complete!",
                     Description = "Now you know all the settings! Remember:\n" +
                                   "• Hover over any control for details\n" +
                                   "• Use 'Test Now' buttons to preview effects\n" +
-                                  "• Save your setup as a Preset.",
+                                  "• Save your setup as a Preset!",
                     TextPosition = TutorialStepPosition.Center
                 }
             };
@@ -1417,7 +1417,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Description = "Sessions are timed experiences with scripted effects.\n" +
                                   "• Click a session to see details\n" +
                                   "• Sessions bypass level requirements\n" +
-                                  "• Great for trying new features.",
+                                  "• Great for trying new features!",
                     RequiresTab = "presets",
                     TextPosition = TutorialStepPosition.Center
                 },
@@ -1546,7 +1546,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Id = "ach_intro",
                     Icon = "🏆",
                     Title = "Achievements Guide",
-                    Description = "Unlock achievements by reaching milestones.",
+                    Description = "Unlock achievements by reaching milestones!",
                     RequiresTab = "achievements",
                     TextPosition = TutorialStepPosition.Center
                 },
@@ -1571,7 +1571,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Title = "Viewing Achievements",
                     Description = "Click on any achievement tile to see details.\n" +
                                   "Locked achievements show hints on how to unlock them.\n" +
-                                  "Try to collect them all.",
+                                  "Try to collect them all!",
                     RequiresTab = "achievements",
                     TextPosition = TutorialStepPosition.Center
                 }
@@ -1603,7 +1603,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Title = "Meet Your Companion",
                     Description = "This tab is where she lives.\n\n" +
                                   "She's the voice in your speech bubbles, the personality behind your AI chats, " +
-                                  "and the one keeping score of your XP. There's a lot in here - let's walk it together.",
+                                  "and the one keeping score of your XP. There's a lot in here — let's walk it together.",
                     RequiresTab = "companion",
                     TextPosition = TutorialStepPosition.Center
                 },
@@ -1628,7 +1628,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Title = "Five Companions",
                     Description = "There are five companions, and each one gives you a different XP bonus " +
                                   "(Pink Filter, Autonomy, XP Drain, Strict Mode, Session Completion).\n\n" +
-                                  "The Switch chip opens the Workshop on her roster - your XP for each is tracked separately.",
+                                  "The Switch chip opens the Workshop on her roster — your XP for each is tracked separately.",
                     RequiresTab = "companion",
                     TargetElementName = "HeroZone",
                     TextPosition = TutorialStepPosition.Right,
@@ -1638,7 +1638,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                 {
                     Id = "comp_roster",
                     Icon = "🎭",
-                    Title = "The Roster - Two Clicks",
+                    Title = "The Roster — Two Clicks",
                     Description = "The roster lives in the Workshop, at the bottom of the page. " +
                                   "Two different clicks live on each card:\n\n" +
                                   "• Click the card itself → switch to that companion.\n" +
@@ -1654,7 +1654,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Id = "comp_chat_shortcut",
                     Icon = "💬",
                     Title = "Chat Hotkey",
-                    Description = "She has a global hotkey for chat - Ctrl+T by default, anywhere on your machine.\n\n" +
+                    Description = "She has a global hotkey for chat — Ctrl+T by default, anywhere on your machine.\n\n" +
                                   "The hero's Chat button shows the live combo; this is where you rebind it, " +
                                   "in the Workshop's Behavior shelf. Useful when Ctrl+T collides with " +
                                   "another app you use a lot.",
@@ -1669,9 +1669,9 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Icon = "👁",
                     Title = "Avatar Window Controls",
                     Description = "Three quick chips on her card:\n\n" +
-                                  "• The eye chip - pop her on or off your screen.\n" +
-                                  "• The speaker chip - silence her speech and sound effects.\n" +
-                                  "• Detach - float her free of the main window so you can drag her anywhere.",
+                                  "• The eye chip — pop her on or off your screen.\n" +
+                                  "• The speaker chip — silence her speech and sound effects.\n" +
+                                  "• Detach — float her free of the main window so you can drag her anywhere.",
                     RequiresTab = "companion",
                     TargetElementName = "HeroZone",
                     TextPosition = TutorialStepPosition.Top
@@ -1681,7 +1681,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Id = "comp_customize",
                     Icon = "🎨",
                     Title = "Personality Editor",
-                    Description = "\"Make her yours\" is the front door to her personality - preset chips, " +
+                    Description = "\"Make her yours\" is the front door to her personality — preset chips, " +
                                   "the spice switch, and who she currently is.\n\n" +
                                   "The quiet links at the bottom of that card - View compiled prompt, Fork & edit " +
                                   "by hand, Community prompts - open the full editor.",
@@ -1715,9 +1715,9 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Icon = "📡",
                     Title = "Pick a Provider",
                     Description = "Three modes:\n\n" +
-                                  "• Off - no AI, just her phrase library.\n" +
-                                  "• Cloud - easiest. Talks to our proxy. Free for signed-in users.\n" +
-                                  "• Local - runs Ollama on your own machine. Fully private, but you install Ollama once.\n\n" +
+                                  "• Off — no AI, just her phrase library.\n" +
+                                  "• Cloud — easiest. Talks to our proxy. Free for signed-in users.\n" +
+                                  "• Local — runs Ollama on your own machine. Fully private, but you install Ollama once.\n\n" +
                                   "Pick Local and the model name + host fields appear below, along with a Setup wizard " +
                                   "that walks you through Ollama install.",
                     RequiresTab = "companion",
@@ -1733,7 +1733,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Description = "Turning the provider above to Cloud or Local switches on her AI replies. " +
                                   "The Workshop holds the rest of her tuning:\n\n" +
                                   "• Idle chatter, bubble duration and trigger phrases.\n" +
-                                  "• Awareness fine-tuning - the cooldowns that stop her spamming. The eye dial in " +
+                                  "• Awareness fine-tuning — the cooldowns that stop her spamming. The eye dial in " +
                                   "\"What she can see\" is what turns the watching on.",
                     RequiresTab = "companion",
                     TargetElementName = "WorkshopZone",
@@ -1746,7 +1746,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Icon = "🌶",
                     Title = "Slut Mode",
                     Description = "The flame switch on \"Make her yours\" flips her to the spicier " +
-                                  "personality variant - same companion, dirtier mouth.\n\n" +
+                                  "personality variant — same companion, dirtier mouth.\n\n" +
                                   "Toggle on or off whenever; it doesn't change her level or XP.",
                     RequiresTab = "companion",
                     TargetElementName = "PersonalityZone",
@@ -1760,7 +1760,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Id = "comp_ai_locked",
                     Icon = "🔒",
                     Title = "Login Unlocks AI",
-                    Description = "Chatting with her needs a login - that is what the veil on " +
+                    Description = "Chatting with her needs a login — that is what the veil on " +
                                   "\"Talk to her\" is.\n\n" +
                                   "Discord login or Patreon login both work, and everything else on this page - " +
                                   "her barks, her diary, her personality - is already yours. Once you're in, " +
@@ -1777,8 +1777,8 @@ namespace ConditioningControlPanel.Avalonia.Tours
                 Icon = "⏱",
                 Title = "How Often, How Long",
                 Description = "Two timing sliders in the Workshop's Behavior shelf:\n\n" +
-                              "• Idle Giggle Interval (5-300s) - how often she chimes in unprompted.\n" +
-                              "• Bubble Duration (1-10s) - how long each speech bubble stays on screen.\n\n" +
+                              "• Idle Giggle Interval (5–300s) — how often she chimes in unprompted.\n" +
+                              "• Bubble Duration (1–10s) — how long each speech bubble stays on screen.\n\n" +
                               "If she feels too chatty, raise the giggle interval. If you can't read fast enough, " +
                               "raise the bubble duration.",
                 RequiresTab = "companion",
@@ -1791,7 +1791,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                 Id = "comp_triggers",
                 Icon = "⚡",
                 Title = "Trigger Mode",
-                Description = "Trigger Mode rotates a list of phrases at a fixed interval - handy for mantra-style " +
+                Description = "Trigger Mode rotates a list of phrases at a fixed interval — handy for mantra-style " +
                               "drilling without typing anything yourself.\n\n" +
                               "Flip it on and a panel appears with the rotation interval and an Edit Triggers button " +
                               "where you can add or remove phrases.",
@@ -1806,10 +1806,10 @@ namespace ConditioningControlPanel.Avalonia.Tours
                 Icon = "📚",
                 Title = "Phrases & Community Prompts",
                 Description = "Three more shelves in the Workshop:\n\n" +
-                              "• Manage Phrases - her speech bubble library, with on/off per phrase.\n" +
-                              "• Phrase Presets - save a phrase config and load it later.\n" +
-                              "• Community Prompts - Browse / Import / Export AI personalities other users have made.\n" +
-                              "• Hypnotube Links - comma-separated video URLs she's allowed to suggest (2000-char cap).",
+                              "• Manage Phrases — her speech bubble library, with on/off per phrase.\n" +
+                              "• Phrase Presets — save a phrase config and load it later.\n" +
+                              "• Community Prompts — Browse / Import / Export AI personalities other users have made.\n" +
+                              "• Hypnotube Links — comma-separated video URLs she's allowed to suggest (2000-char cap).",
                 RequiresTab = "companion",
                 TargetElementName = "BtnManagePhrases",
                 PrepareTargetWindowAction = CompanionTutorialPrep.ExpandWorkshop,
@@ -1824,7 +1824,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                               "• Want to replay this tour? The 🎓 button next to the page title runs it again.\n" +
                               "• It's also in the ? menu (top-right) under Companion.\n" +
                               "• Most controls have hover tooltips with extra detail.\n\n" +
-                              "Click Finish - go play.",
+                              "Click Finish — go play.",
                 RequiresTab = "companion",
                 TextPosition = TutorialStepPosition.Center
             });
@@ -1919,7 +1919,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Id = "ava_intro",
                     Icon = "💗",
                     Title = "Avatar Companion Guide",
-                    Description = "Everything about your avatar companion.",
+                    Description = "Everything about your avatar companion!",
                     TextPosition = TutorialStepPosition.Center
                 },
                 new TutorialStep
@@ -1996,8 +1996,8 @@ namespace ConditioningControlPanel.Avalonia.Tours
                 {
                     Id = "mod_welcome",
                     Icon = "\uD83D\uDD27",
-                    Title = "Welcome to the Mod Creator",
-                    Description = "This tool lets you build a complete mod visually - no manual file editing needed.\n\n" +
+                    Title = "Welcome to the Mod Creator!",
+                    Description = "This tool lets you build a complete mod visually \u2014 no manual file editing needed.\n\n" +
                                   "We'll walk through each tab so you know exactly what everything does. " +
                                   "You can reopen this guide anytime with the ? button in the title bar.",
                     TextPosition = TutorialStepPosition.Center
@@ -2007,7 +2007,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Id = "mod_tab_info",
                     Icon = "\u2139",
                     Title = "Info",
-                    Description = "Start here - give your mod a name, author, version, and description.\n\n" +
+                    Description = "Start here \u2014 give your mod a name, author, version, and description.\n\n" +
                                   "Add a preview image that shows in the mod manager so people know what your mod looks like at a glance.",
                     RequiresTab = "mod:info",
                     TextPosition = TutorialStepPosition.Center
@@ -2038,7 +2038,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Icon = "\uD83C\uDFC6",
                     Title = "Achievements",
                     Description = "Drag and drop custom achievement icons onto each slot. These replace the default badges.\n\n" +
-                                  "Leave slots empty to keep the originals - you only need to replace what you want to change.",
+                                  "Leave slots empty to keep the originals \u2014 you only need to replace what you want to change.",
                     RequiresTab = "mod:achievements",
                     TextPosition = TutorialStepPosition.Center
                 },
@@ -2087,7 +2087,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Id = "mod_tab_triggers",
                     Icon = "\uD83D\uDCA5",
                     Title = "Triggers",
-                    Description = "Customize trigger text - what happens on Freeze, Reset, Collapse, and Autonomy events.\n\n" +
+                    Description = "Customize trigger text \u2014 what happens on Freeze, Reset, Collapse, and Autonomy events.\n\n" +
                                   "Type your own text for each trigger to match your mod's theme.",
                     RequiresTab = "mod:triggers",
                     TextPosition = TutorialStepPosition.Center
@@ -2107,7 +2107,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Id = "mod_tab_phrases",
                     Icon = "\uD83D\uDCAC",
                     Title = "Phrases",
-                    Description = "The big one! Add phrases for every situation - greetings, idle chatter, gaming, browsing, level ups, and more.\n\n" +
+                    Description = "The big one! Add phrases for every situation \u2014 greetings, idle chatter, gaming, browsing, level ups, and more.\n\n" +
                                   "Click a category to expand it, then add as many phrases as you want. " +
                                   "The companion picks randomly from your list.",
                     RequiresTab = "mod:phrases",
@@ -2119,7 +2119,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Icon = "\uD83D\uDD04",
                     Title = "Text Replacements",
                     Description = "Find-and-replace across the entire UI. Map words to your mod's equivalent.\n\n" +
-                                  "These apply everywhere automatically - every label, phrase, and message gets substituted.",
+                                  "These apply everywhere automatically \u2014 every label, phrase, and message gets substituted.",
                     RequiresTab = "mod:replacements",
                     TextPosition = TutorialStepPosition.Center
                 },
@@ -2151,7 +2151,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Icon = "\uD83D\uDC41",
                     Title = "The Awareness Engine",
                     Description = "The Awareness Engine watches your screen and your typing for keywords " +
-                                  "you choose, then reacts - a sound, a glow, a praise line from your companion, " +
+                                  "you choose, then reacts \u2014 a sound, a glow, a praise line from your companion, " +
                                   "anything you want.\n\n" +
                                   "Let's walk through it by setting up a simple \"good boy\" clicker.",
                     RequiresTab = "awareness",
@@ -2173,7 +2173,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Id = "aw_pulse",
                     Icon = "\uD83D\uDCE1",
                     Title = "Live Pulse Feed",
-                    Description = "Every time a keyword fires, it lands here - your live receipt.\n\n" +
+                    Description = "Every time a keyword fires, it lands here \u2014 your live receipt.\n\n" +
                                   "If you're ever wondering \"did the engine actually catch that?\", " +
                                   "this feed tells you in real time. We'll come back here in a moment.",
                     RequiresTab = "awareness",
@@ -2187,7 +2187,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Title = "Screen OCR",
                     Description = "Screen OCR scans your monitors every few seconds and reads the text on them.\n\n" +
                                   "This is how the engine catches words on web pages, chat windows, " +
-                                  "captions, anything visible - even if you didn't type it yourself.\n\n" +
+                                  "captions, anything visible \u2014 even if you didn't type it yourself.\n\n" +
                                   "It runs entirely on your computer. Nothing is sent anywhere.",
                     RequiresTab = "awareness",
                     TargetElementName = "ChkAwarenessOcr",
@@ -2199,7 +2199,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Icon = "\u2328",
                     Title = "Keyboard Watching",
                     Description = "Keyboard mode watches what you type, even outside this app.\n\n" +
-                                  "Either source works on its own - you can use OCR, keyboard, or both at once. " +
+                                  "Either source works on its own \u2014 you can use OCR, keyboard, or both at once. " +
                                   "Most people leave both on.",
                     RequiresTab = "awareness",
                     TargetElementName = "ChkAwarenessKeyboard",
@@ -2234,11 +2234,11 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Id = "aw_scroll_note",
                     Icon = "\uD83D\uDCDC",
                     Title = "What About Scrolling?",
-                    Description = "When you scroll a page, OCR sees the same words again - you might worry that " +
+                    Description = "When you scroll a page, OCR sees the same words again \u2014 you might worry that " +
                                   "scrolling would spam the engine with false fires.\n\n" +
                                   "It doesn't. The engine waits for a word to stay in the same spot for two scans " +
                                   "before counting it. Scrolling, redraws, and cursor movement are filtered out automatically.\n\n" +
-                                  "There's nothing here for you to configure - it just works.",
+                                  "There's nothing here for you to configure \u2014 it just works.",
                     RequiresTab = "awareness",
                     TargetElementName = "AwarenessPulseFeed",
                     TextPosition = TutorialStepPosition.Bottom
@@ -2263,7 +2263,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Description = "Same-word cooldown = the gap before the same keyword can fire again.\n\n" +
                                   "If \"good boy\" appears five times on a page, only the first one fires. " +
                                   "Other keywords can still fire normally during that window.\n\n" +
-                                  "Crank both cooldowns up if you ever feel overloaded - it's the gentlest way to dial things back.",
+                                  "Crank both cooldowns up if you ever feel overloaded \u2014 it's the gentlest way to dial things back.",
                     RequiresTab = "awareness",
                     TargetElementName = "SliderAwarenessSameWordCooldown",
                     TextPosition = TutorialStepPosition.Top
@@ -2273,7 +2273,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Id = "aw_demo_fire",
                     Icon = "\u2728",
                     Title = "Watch It Catch a Word",
-                    Description = "Watch the pulse feed - the engine just simulated a fire for the word \"good boy\".\n\n" +
+                    Description = "Watch the pulse feed \u2014 the engine just simulated a fire for the word \"good boy\".\n\n" +
                                   "That's exactly what happens when OCR or your keyboard catches one of your keywords " +
                                   "in real life. If your companion is attached, she may have said something too.",
                     RequiresTab = "awareness",
@@ -2292,7 +2292,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Title = "Preset Packs",
                     Description = "The easiest way to start: install a preset pack.\n\n" +
                                   "Each pack bundles a set of keywords and the responses that fire when they're caught. " +
-                                  "The Puppy Pet pack already includes \"good boy\" with a clicker sound and a praise line - " +
+                                  "The Puppy Pet pack already includes \"good boy\" with a clicker sound and a praise line \u2014 " +
                                   "pick it if you want a one-click clicker setup, or browse the others.",
                     RequiresTab = "awareness",
                     TargetElementName = "AwarenessPresetItems",
@@ -2305,7 +2305,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Title = "Highlight Glow",
                     Description = "When a keyword is caught on-screen, the engine paints a glow around it " +
                                   "so you actually see the recognition happen.\n\n" +
-                                  "Pick a color you like - pink by default. The \"visible in screen capture\" toggle " +
+                                  "Pick a color you like \u2014 pink by default. The \"visible in screen capture\" toggle " +
                                   "decides whether OBS / streaming software sees the glow too.",
                     RequiresTab = "awareness",
                     TargetElementName = "AwarenessHighlightColorPanel",
@@ -2316,7 +2316,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Id = "aw_advanced",
                     Icon = "\uD83D\uDD27",
                     Title = "Your Keyword Triggers",
-                    Description = "This panel is your keyword list - every word the engine listens for, and what " +
+                    Description = "This panel is your keyword list \u2014 every word the engine listens for, and what " +
                                   "it does when it catches one.\n\n" +
                                   "Want more control (swap the clicker sound, change the praise line, add XP per " +
                                   "fire, send time to a Chaster lock)? The \"Customize individual triggers " +
@@ -2339,7 +2339,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Description = "Each row in the editor is one keyword, with a stack of responses below it:\n\n" +
                                   "\uD83D\uDD0A sound clip   \u2728 glow   \uD83D\uDCAC avatar line   \u2B50 XP\n" +
                                   "\uD83D\uDCF3 haptic   \u23F1 extend session   \uD83D\uDD12 Chaster time\n\n" +
-                                  "Add, remove, retune any of them - your changes save the moment you close.\n\n" +
+                                  "Add, remove, retune any of them \u2014 your changes save the moment you close.\n\n" +
                                   "We'll pop the editor open with the Puppy preset for you when you finish this tour.",
                     RequiresTab = "awareness",
                     TextPosition = TutorialStepPosition.Center
@@ -2350,10 +2350,10 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Icon = "\u2764",
                     Title = "You're Set",
                     Description = "That's the whole tour.\n\n" +
-                                  "\u2022 Privacy: nothing leaves your machine - OCR runs locally on Windows.\n" +
+                                  "\u2022 Privacy: nothing leaves your machine \u2014 OCR runs locally on Windows.\n" +
                                   "\u2022 Feeling overloaded later? Raise the two cooldown sliders.\n" +
                                   "\u2022 Want this tour again? It's in the ? button at the top right.\n\n" +
-                                  "Click Finish - the editor will open so you can play.",
+                                  "Click Finish \u2014 the editor will open so you can play.",
                     TextPosition = TutorialStepPosition.Center
                 }
             };
