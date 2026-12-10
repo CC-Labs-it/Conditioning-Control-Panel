@@ -20,66 +20,35 @@ namespace ConditioningControlPanel.Services
         /// <summary>
         /// Current application version - UPDATE THIS WHEN BUMPING VERSION
         /// </summary>
-        public const string AppVersion = "7.4.6";
+        public const string AppVersion = "7.4.7";
 
         /// <summary>
         /// Patch notes for the current version - UPDATE THIS WHEN BUMPING VERSION
         /// These are shown in the update dialog and can be used when GitHub release notes are unavailable.
         /// </summary>
-        public const string CurrentPatchNotes = @"v7.4.6 - The Naughty List
+        public const string CurrentPatchNotes = @"v7.4.7 - The Naughty List
 
-a small patch for 7.4.5 with three fixes and an old look for your companion. the new things come first, and everything 7.4.5, 7.4.4 and 7.4.3 brought is recapped under them for anyone who skipped those.
+the Hypnodrome leaves the screen and goes into your Quest headset with this one, for Prime, with the CCP app on your PC doing the heavy lifting. the new things come first, and everything the 7.4.6 pre-release brought is recapped under them for anyone who skipped it.
 
-NEW IN 7.4.6
+VR IN YOUR HEADSET (PRIME)
+- the panel has a new VR page. open app.cclabs.app/vr in the headset's browser and type the code the headset shows into the VR page on your PC to pair the two, and only ever type a code your own headset shows you, because that code signs the headset in to your account.
+- once the headset is paired you can pick from the VR page on your PC or from inside the headset: Watch puts Drift or a catalogue session around you, and Play starts one of the 48 levels, each with its own picture in the list.
+- when the headset plays a catalogue video, that video's HypnoTube page opens on your PC in plain view and muted while the headset plays the video, so keep the CCP app open while you are under.
+- the headset and the PC need to share a Wi-Fi or a router, because sessions, levels and your own pictures play from the CCP app on your PC. Drift needs no video, so it works straight away.
+- catalogue videos that have a VR version wear a VR tag, and the launcher, the Play page and Exclusives all have a door to the VR page.
+- the panic key stops the headset too, and VR waits while a Lockdown runs.
+
+NEW IN 7.4.7
+- twelve new picture niches from Scrolller show up in every picture picker: Men, Femboy, Trans, Chastity, Femdom, Feet, Bondage & Fetish, MILF, Curvy, Lingerie, Big Tits and Lesbian. BBC now pulls from more places than before.
+- Terms & Conditioning has a Niches row in its Options, where you can keep the theme's own pictures, add up to three of CCP's niches beside them, or untick Keep to see only the niches you picked.
+- the companion on the Bambi mod answers small talk again instead of handing you a video for every hello, and still names one when you ask for something to watch or hear.
+- when the companion's AI cannot be reached, its comments on your screen pause for a couple of minutes and a little longer after each miss, and its simple lines fill the gap until the AI answers again.
+
+FROM 7.4.6
 - the Whirlpool's spirals are drawn close to the size they fill on your screen instead of being blown up from a small picture, so a pool that has grown big stays crisp on a 1440p or 4K monitor. the work is shared over your PC's cores, and a slower PC quietly settles on a smaller size so the show keeps its pace.
 - Neon Tube is back as a free pick on the Companion tab, under Midnight Glass: the original tube with its neon pipes and pink rim, for anyone who missed it. it is off until you switch it on, and only one glass is worn at a time.
 - Mandatory Videos: ""Loop short videos"" and ""Fill the minimum with other videos"" now say they only work full screen, and they grey out while Floating is picked, because a floating video plays once.
-- if the start-up video you chose has been moved or deleted, Settings now says it was not found and asks you to pick it again, and the Inbox gets one note with a door to that setting. a random video still plays so the start is never empty.
-
-FROM 7.4.5
-- opening EMI's present no longer ends in a stuttering noise: the winter sounds had a fast audio line of their own that tripped over itself, and they now play like every other sound in the app.
-
-FROM 7.4.4
-- the app stays smooth when a lot is on screen: bubbles on the classic renderer pop on the first click again, and the frame rate under a busy show went from about 22 to about 72 on our test PC.
-- the winter dressing and the panel's logo and backdrop hold still while a session, the engine or a Lockdown runs, so the show gets the whole machine.
-- a freeze in the app no longer holds up your mouse everywhere else.
-- the Graded Intake no longer says the mic is busy when the wake word was just letting go of it.
-- everything that listens to your voice works straight after install: the speech model comes with the installer now, so there is nothing to download and unpack by hand.
-- floating videos cost less while they move.
-- a running Lockdown now shows how to leave it, and the Dares cards stop saying the panic key ends one early.
-- Terms & Conditioning 1.0.1: the map stopped pointing somewhere you can no longer go.
-
-FROM 7.4.3, IN CASE YOU MISSED IT
-
-EMI is keeping a list this year, and she checks it every day you open the panel. sit still, stare at the snow, pop what she hangs in front of you, and there is a present waiting each day until the year runs out.
-
-TERMS & CONDITIONING
-- the game is 1.0 now, and the notepad on its main menu confesses what changed.
-
-BEING GOOD FOR EMI
-- EMI, in a hat like the logo, wraps a gift every day of the season and leaves it in the title bar with Sparkles inside, one a day while signed in. some days she is more generous than others.
-- a holiday card arrives once, carrying her thank-you for a year of doing as you were told.
-
-SNOW ON EVERYTHING
-- winter runs until 6 January, then packs itself up. snow settles on the buttons and tiles of the panel and launcher while you stare, frost creeps in from the corners and lights hang along the top.
-- a click knocks the snow off and frost wipes away where your pointer goes, so fidgeting shows.
-- a Baubles bubble skin is free for everyone: pick it on the Bubbles page beside Soap.
-- the Winter card in Settings switches the whole look, falling snow, heavier snow and winter sounds. falling snow holds still during a session or with Gentle visuals on.
-
-A RADIO TO KEEP YOU UNDER
-- a radio lives in the title bar all year: the game's lo-fi stations, a Mix of them all and, for now, Winter Holidays with new Christmas songs.
-- it starts on the station that fits your mod until you pick one, then remembers yours. it never starts itself, and pauses for a session and returns after.
-- songs outside the installer download on first play and stay on your PC, and Offline Mode keeps to the ones you have.
-- one mute button covers the radio and every winter sound, the launcher's speaker included.
-
-FIXES
-- fullscreen web videos show on every content screen you picked again.
-- Wallpaper Save goes to the wallpapers folder in your CCP assets, and Dynamic says why it has nothing to save.
-- the in-app browser takes fullscreen, takeover and audio sync requests from the page itself only, never an ad or frame.
-- toy audio sync listens only to Hypnotube and BambiCloud, over public https, up to 1.5 GB.
-- EMI's desk bubble no longer buzzes under her greeting.
-- the app is about 300 MB smaller, and an update clears about 240 MB of old files earlier installs left behind.
-- the Mod Creator links to the full modding guide.";
+- if the start-up video you chose has been moved or deleted, Settings now says it was not found and asks you to pick it again, and the Inbox gets one note with a door to that setting. a random video still plays so the start is never empty.";
 
         private const string GitHubOwner = "CC-Labs-it";
         private const string GitHubRepo = "Conditioning-Control-Panel";
