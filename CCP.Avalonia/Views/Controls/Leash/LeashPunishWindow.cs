@@ -83,13 +83,13 @@ internal sealed class LeashPunishWindow : Window
         words.Children.Add(_hint);
         head.Children.Add(words);
         var buttonBg = new SolidColorBrush(Color.FromRgb(0x1C, 0x12, 0x33));
-        var cut = HeadButton(IconKind.Cut, Loc.Get("leash_cut"), F.Mint, buttonBg, "leash-punish-cut", F.Mint);
+        var cut = HeadButton(Loc.Get("leash_cut"), F.Mint, buttonBg, "leash-punish-cut", F.Mint);
         ToolTip.SetTip(cut, Loc.Get("leash_cut_tip"));
         cut.Margin = new Thickness(8, 0, 6, 0);
         cut.Click += (_, _) => CutFromWindow();
         Grid.SetColumn(cut, 1);
         head.Children.Add(cut);
-        var fs = HeadButton(IconKind.FullScreenMaximize, Loc.Get("leash_punish_fullscreen"), F.Text, buttonBg, "leash-punish-fullscreen", F.Line2);
+        var fs = HeadButton(Loc.Get("leash_punish_fullscreen"), F.Text, buttonBg, "leash-punish-fullscreen", F.Line2);
         ToolTip.SetTip(fs, Loc.Get("leash_punish_fullscreen_key"));
         fs.Click += (_, _) => ToggleFullscreen();
         Grid.SetColumn(fs, 2);
@@ -109,14 +109,10 @@ internal sealed class LeashPunishWindow : Window
         Content = _root;
         AddHandler(KeyDownEvent, (_, e) => { if (e.Key == Key.F11) { ToggleFullscreen(); e.Handled = true; } }, RoutingStrategies.Tunnel);
     }
-    private static Button HeadButton(IconKind icon, string text, IBrush fg, IBrush bg, string tag, IBrush border)
+    /// <summary>WPF LeashPunishWindow.cs:109-127: FriendsLook.Pill with a plain string, so the words alone, Display 13.</summary>
+    private static Button HeadButton(string text, IBrush fg, IBrush bg, string tag, IBrush border)
     {
-        var sp = new StackPanel { Orientation = Orientation.Horizontal };
-        var g = IconGlyph.Of(icon, IconVariant.Regular, null, 13);
-        (g.Foreground, g.Margin) = (fg, new Thickness(0, 0, 5, 0));
-        sp.Children.Add(g);
-        sp.Children.Add(F.Label(text, 12, fg, F.Display));
-        var b = F.Pill(sp, bg, fg, tag, border);
+        var b = F.Pill(new TextBlock { Text = text, FontFamily = F.Display, FontSize = 13, Foreground = fg, VerticalAlignment = VerticalAlignment.Center }, bg, fg, tag, border);
         // Never takes focus from the page: Space/Enter must not reach it while the video plays (WPF Focusable=false).
         (b.Focusable, b.Padding, b.Cursor) = (false, new Thickness(10, 3, 10, 3), F.Hand());
         return b;
@@ -298,8 +294,21 @@ internal sealed class LeashPunishWindow : Window
     /// back exactly where it was.</summary>
     private void Shake(double amp)
     {
-        if (WindowState is WindowState.Maximized or WindowState.FullScreen) return;   // Position is ignored there
-        var origin = Position;
+        Action<int> move;
+        if (WindowState is WindowState.Maximized or WindowState.FullScreen)
+        {
+            // Position is ignored there. WPF (LeashPunishWindow.cs:367-383) moves the HWND with SetWindowPos even
+            // when maximised, so on Windows the native window moves the same way; X11 and Wayland leave a
+            // maximised or full-screen frame to the window manager, so it stays still there.
+            if (!OperatingSystem.IsWindows() || TryGetPlatformHandle()?.Handle is not { } hwnd || hwnd == IntPtr.Zero
+                || !GetWindowRect(hwnd, out var r)) return;
+            move = dx => SetWindowPos(hwnd, IntPtr.Zero, r.Left + dx, r.Top, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
+        }
+        else
+        {
+            var origin = Position;
+            move = dx => Position = new PixelPoint(origin.X + dx, origin.Y);
+        }
         _shake?.Stop();
         const double ms = 420;
         // On the shared beat (AmbientBeatLoopsTests ratchet), not a private 16 ms timer.
@@ -307,7 +316,7 @@ internal sealed class LeashPunishWindow : Window
         {
             var t = sec * 1000;
             var dx = t >= ms ? 0 : (int)Math.Round(amp * (1 - t / ms) * Math.Sin(t / ms * Math.PI * 9));
-            try { Position = new PixelPoint(origin.X + dx, origin.Y); } catch { }
+            try { move(dx); } catch { }
             if (t >= ms) _shake?.Stop();
         });
         _shake.Start();
@@ -346,4 +355,13 @@ internal sealed class LeashPunishWindow : Window
   try { navigator.mediaSession.setActionHandler(a, function(){ if (v && !ended) v.play(); }); } catch (e) {} });
   } catch (e) {} document.addEventListener('DOMContentLoaded', tick); tick(); setInterval(tick, 400);
 })();";
+
+    // WPF LeashPunishWindow.cs:455-464: the shake's native move (Windows only, see Shake).
+    private const uint SwpNoSize = 0x0001, SwpNoZOrder = 0x0004, SwpNoActivate = 0x0010;
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct NativeRect { public int Left, Top, Right, Bottom; }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect rect);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
 }
