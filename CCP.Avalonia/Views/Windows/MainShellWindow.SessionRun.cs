@@ -138,6 +138,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     Log.Error(ex, "Failed to start session");
                     _ = MessageDialog.ShowAsync(this, Loc.Get("title_error"), Loc.GetF("msg_failed_to_start_session", ex.Message));
                 }
+                // WPF StartSession goes through BtnStart_Click -> StartEngine -> UpdateStartButton (Presets.cs:1636-1638),
+                // so the Start button reads "■ Stop" before the session's red lands; here SessionRunner.Start (or the
+                // remote path's CoreEngine.Start) started the engine without passing UpdateStartButton.
+                UpdateStartButton();
                 OnSessionTick();   // WPF OnSessionStarted: labels + the feature lock at once, not a second later
             });
         }
