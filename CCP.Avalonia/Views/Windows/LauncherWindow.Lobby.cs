@@ -84,7 +84,9 @@ public partial class LauncherWindow
     private bool _openTablesHooked;
     private Border? _openTablesBadge;
 
-    /// <summary>WPF LauncherWindow.OpenTables.cs:32-56: the badge for a playable Goon tile, null for every other tile.</summary>
+    /// <summary>WPF LauncherWindow.OpenTables.cs:32-56: the badge for a playable Goon tile, null for every other tile. It is
+    /// built visible as WPF's is, so a count already known when the tiles are built arrives with its tile; only a badge
+    /// that appears later staggers in on its own (OpenTables.cs:95-100).</summary>
     private Border? OpenTablesBadgeFor(string id, bool show)
     {
         if (id != "goon") return null;
@@ -94,7 +96,7 @@ public partial class LauncherWindow
             Background = new SolidColorBrush(Color.FromRgb(0xFF, 0x5F, 0xA2)), CornerRadius = new CornerRadius(10),
             Padding = new Thickness(9, 2, 9, 3), Margin = new Thickness(10, 10, 0, 0),
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-            IsHitTestVisible = false, IsVisible = false, Tag = "launcher-open-tables", RenderTransform = new TranslateTransform(),
+            IsHitTestVisible = false, Tag = "launcher-open-tables", RenderTransform = new TranslateTransform(),
             Child = new TextBlock { FontSize = 12, FontWeight = FontWeight.Bold, FontFamily = new FontFamily("Fredoka, Segoe UI"),
                 Foreground = new SolidColorBrush(Color.FromRgb(0x2A, 0x06, 0x18)) },
         };

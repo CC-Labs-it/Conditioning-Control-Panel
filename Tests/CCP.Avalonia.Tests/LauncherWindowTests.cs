@@ -126,6 +126,56 @@ public sealed class LauncherWindowTests
         }
     });
 
+    // WPF LauncherWindow.OpenTables.cs:36-55, 92-101: the badge is built visible, so a count already known when the tiles
+    // are built shows at once with its tile; only a badge that appears later staggers in by itself.
+    [Fact]
+    public void GoonTile_KnownCountArrivesWithItsTile_LaterOneStaggersIn() => Run(shell =>
+    {
+        var games = ConditioningControlPanel.Avalonia.Views.Games.GameWindow.Games;
+        var had = games.Remove("goon", out var old);
+        var (oldFetch, oldNow) = (GoonOpenTables.Fetch, GoonOpenTables.UtcNow);
+        var clock = DateTime.UtcNow.AddHours(1);
+        OpenTablesReply Tables(int n) => new(true, true, Enumerable.Range(0, n).Select(i => new OpenTable("T" + i, "n", 1, null, false, null, false, 0, false, 0)).ToArray(), null);
+        var reply = Tables(3);
+        try
+        {
+            CoreSettings.Current.MotionLevel = MotionLevel.Full;
+            games["goon"] = new("goon", "launcher_game_goon_title", "goon/index.html");
+            CoreAccount.IsLoggedInProvider = () => true;
+            GoonOpenTables.UtcNow = () => clock;
+            GoonOpenTables.Fetch = _ => Task.FromResult(reply);
+            GoonOpenTables.RefreshAsync().GetAwaiter().GetResult();
+            LauncherWindow.BackToLauncher(shell);
+            shell.StepLauncherFade(1);
+            Dispatcher.UIThread.RunJobs();
+            var w = Seat(LauncherWindow.Instance!);
+            Border Badge() => w.FindControl<UniformGrid>("GamesGrid")!.GetVisualDescendants().OfType<Border>()
+                .Single(b => Equals(b.Tag, "launcher-open-tables"));
+            Assert.True(Badge().IsVisible);
+            Assert.Null(Badge().Transitions);
+            Assert.Equal(1, Badge().Opacity);
+            void Refresh(int n)
+            {
+                reply = Tables(n);
+                clock = clock.AddMinutes(1);
+                GoonOpenTables.RefreshAsync().GetAwaiter().GetResult();
+                Dispatcher.UIThread.RunJobs();
+            }
+            Refresh(0);
+            Assert.False(Badge().IsVisible);
+            Refresh(1);
+            Assert.True(Badge().IsVisible);
+            Assert.NotNull(Badge().Transitions);   // a badge that appears later staggers in
+        }
+        finally
+        {
+            (GoonOpenTables.Fetch, GoonOpenTables.UtcNow) = (oldFetch, oldNow);
+            GoonOpenTables.ResetForTests();
+            games.Remove("goon");
+            if (had) games["goon"] = old!;
+        }
+    });
+
     private sealed class LobbyTimer : IUiTimer
     {
         public TimeSpan Interval { get; set; }
