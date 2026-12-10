@@ -176,12 +176,18 @@
                     </StackPanel>
                 </Border>
 
-                <TextBlock Theme="{StaticResource DlgBody}" Margin="0,18,0,0" Foreground="#B8B8C8"
-                           Text="Want to verify? The source code for this feature is public."/>
-                <ctl:SafeHyperlinkButton x:Name="LnkSource" Padding="0" Foreground="{StaticResource PinkBrush}"
-                                 NavigateUri="https://github.com/CC-Labs-it/Conditioning-Control-Panel/blob/main/ConditioningControlPanel/Services/Webcam/WebcamTrackingService.cs">
-                    <TextBlock Text="View on GitHub →" FontSize="14"/>
-                </ctl:SafeHyperlinkButton>
+                <!-- WPF WebcamConsentDialog.xaml:177-182: the link finishes the sentence on its line. An InlineUIContainer here drew the
+                     link above the text and clipped the line (LineHeight 22), so the line is a WrapPanel: one line
+                     at this dialog's fixed width, as WPF's. -->
+                <WrapPanel Margin="0,18,0,0">
+                    <TextBlock x:Name="TxtSourceSentence" Theme="{StaticResource DlgBody}" Foreground="#B8B8C8" TextWrapping="NoWrap"
+                               Text="Want to verify? The source code for this feature is public."/>
+                    <ctl:SafeHyperlinkButton x:Name="LnkSource" Padding="0" Margin="4,0,0,0" MinHeight="0" VerticalAlignment="Top"
+                                     Foreground="{StaticResource PinkBrush}"
+                                     NavigateUri="https://github.com/CC-Labs-it/Conditioning-Control-Panel/blob/main/ConditioningControlPanel/Services/Webcam/WebcamTrackingService.cs">
+                        <TextBlock Text="View on GitHub →" FontSize="14" LineHeight="22"/>
+                    </ctl:SafeHyperlinkButton>
+                </WrapPanel>
             </StackPanel>
         </ScrollViewer>
 
