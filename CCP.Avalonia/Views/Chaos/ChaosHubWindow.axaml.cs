@@ -534,10 +534,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _txtRank.Text = LiveRank;
             // mirror onto the main-menu chips (plain text; the animated balance lives on the top bar)
             _menuRank.Text = LiveRank;
-            _menuSparks.Text = Live.Sparks.ToString("N0");
-            _menuGold.Text = Live.Gold.ToString("N0");
+            _menuSparks.Text = MenuChipNumber(Live.Sparks);
+            _menuGold.Text = MenuChipNumber(Live.Gold);
             RefreshTabBadges();   // every balance change re-counts what the shelves can sell
         }
+
+        /// <summary>WPF ChaosHubWindow.xaml.cs:210: the menu chips print the plain number (no group
+        /// separator); only the animated top bar and the stats sheet use N0.</summary>
+        internal static string MenuChipNumber(int value) => value.ToString(System.Globalization.CultureInfo.CurrentCulture);
 
         /// <summary>Signposting on the shop tabs: a small count of what's buyable RIGHT NOW
         /// (drops purchases on the Toybox, gold purchases on the Looking Glass) — the answer
@@ -1093,9 +1097,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 if (rankLocked)
                 {
                     // Mystery: hide the cost too — show only the depth gate.
-                    var held = BuyButton(Glyphed(13, IconKind.LockClosed, $"{b.RankFloor}"), b.Id, false, BoonUnlock_Click);
-                    ToolTip.SetTip(held, RankLockedTip + "\n" + RankSpecifics(b.RankFloor));
-                    right.Children.Add(held);
+                    right.Children.Add(RankHeldButton(b.RankFloor, b.Id, BoonUnlock_Click));
                 }
                 else if (ChaosMeta.IsAccessoryScriptLocked(b.Id))
                 {
@@ -1133,7 +1135,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             return ShelfCard(grid, active, unlocked, BoonAccent);
         }
 
-        private Button BuyButton(Control label, string id, bool afford, EventHandler<RoutedEventArgs> onClick)
+        /// <summary>WPF ChaosHubWindow.xaml.cs:728-731: a boon below the player's depth shows only the rank it
+        /// waits for, disabled, and its hover names the gate even though the button is off.</summary>
+        internal static Button RankHeldButton(string rankFloor, string id, EventHandler<RoutedEventArgs> onClick)
+        {
+            var held = BuyButton(Glyphed(13, IconKind.LockClosed, rankFloor), id, false, onClick);
+            ToolTip.SetTip(held, RankLockedTip + "\n" + RankSpecifics(rankFloor));
+            ToolTip.SetShowOnDisabled(held, true);
+            return held;
+        }
+
+        private static Button BuyButton(Control label, string id, bool afford, EventHandler<RoutedEventArgs> onClick)
         {
             var btn = new Button
             {
@@ -1525,7 +1537,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         {
             _improvementsHost.Children.Clear();
             _improvementsHost.Children.Add(GoldBalanceLine());
-            foreach (var item in ChaosBench.Items) _improvementsHost.Children.Add(BenchRow(item));
+            foreach (var item in ChaosBench.Items) _improvementsHost.Children.Add(BenchRow(item, BenchBuy));
             foreach (var name in ChaosBench.ReservedRows) _improvementsHost.Children.Add(HazyRow(name, RevealWallTip));
             if (ChaosMeta.AtLeast(ChaosRank.Devoted))
                 foreach (var name in ChaosBench.ClaimedReservedRows) _improvementsHost.Children.Add(HazyRow(name, BottomTip));
@@ -1536,11 +1548,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         {
             _herCornerHost.Children.Clear();
             _herCornerHost.Children.Add(GoldBalanceLine());
-            foreach (var item in ChaosBench.Items.Take(2)) _herCornerHost.Children.Add(BenchRow(item));
+            foreach (var item in ChaosBench.Items.Take(2)) _herCornerHost.Children.Add(BenchRow(item, BenchBuy));
             // WPF (Reveals.cs:91) gates the card on RevealIds.HerCorner, retired in the v3 gold
             // cutover, so it never opens on a real save.
             _herCornerCard.IsVisible = RevealService.IsUnlocked(RevealIds.HerCorner);
         }
+
+        private static readonly IBrush HazyBg = new ImmutableSolidColorBrush(Color.FromRgb(0x1E, 0x1B, 0x38));
 
         private const string DeeperTip = "she'll sell this to someone deeper.";
         private const string BottomTip = "the bottom is not where you think it is.";
@@ -1560,7 +1574,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         /// <summary>One bench row in its current state: hazy (reveal-gated), rank-locked,
         /// owned, or for sale.</summary>
-        private Border BenchRow(ChaosBenchItem item)
+        internal static Border BenchRow(ChaosBenchItem item, Action<string> buyItem)
         {
             if (ChaosBench.IsHazy(item)) return HazyRow("???", RevealWallTip);
             bool owned = ChaosBench.IsOwned(item), rankShort = ChaosBench.IsRankShort(item);
@@ -1622,13 +1636,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     Background = afford ? new SolidColorBrush(goldColor) : new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
                     Foreground = afford ? Brushes.Black : new SolidColorBrush(Color.FromRgb(0x88, 0xA0, 0xA0)),
                     BorderThickness = new Thickness(0),
-                    FontSize = 11.5,
+                    FontSize = 12,   // WPF Bench.cs:142
                     FontWeight = FontWeight.Bold,
                     Cursor = new Cursor(StandardCursorType.Hand),
                     CornerRadius = new CornerRadius(9),
                     VerticalAlignment = VerticalAlignment.Center,
                 };
-                buy.Click += (_, _) => BenchBuy(item.Id);
+                buy.Click += (_, _) => buyItem(item.Id);
                 right = buy;
             }
             Grid.SetColumn(right, 2);
@@ -1638,8 +1652,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             {
                 Child = grid,
                 Background = RowBg,
-                BorderBrush = new SolidColorBrush(Color.FromArgb(owned ? (byte)70 : (byte)30, 0xE8, 0xB4, 0x43)),
-                BorderThickness = new Thickness(2),
+                // WPF Bench.cs:158-160: a 1 px gold rim, 45 alpha until sewn.
+                BorderBrush = new SolidColorBrush(Color.FromArgb(owned ? (byte)70 : (byte)45, 0xE8, 0xB4, 0x43)),
+                BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(8),
                 Padding = new Thickness(10),
                 Margin = new Thickness(0, 0, 0, 6),
@@ -1653,7 +1668,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         }
 
         /// <summary>A name on the bench with nothing behind it yet.</summary>
-        private static Border HazyRow(string name, string tip)
+        internal static Border HazyRow(string name, string tip)
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             row.Children.Add(new IconGlyph { Kind = IconKind.CircleHint, Size = 14, Opacity = 0.5, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center });
@@ -1661,13 +1676,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             var border = new Border
             {
                 Child = row,
-                Background = RowBg,
+                // WPF Bench.cs:181-190: a darker 1 px card, dimmer than a sellable row.
+                Background = HazyBg,
                 BorderBrush = new SolidColorBrush(Color.FromArgb(20, 0xE8, 0x43, 0x93)),
-                BorderThickness = new Thickness(2),
+                BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(8),
                 Padding = new Thickness(10, 8, 10, 8),
                 Margin = new Thickness(0, 0, 0, 6),
-                Opacity = 0.7,
+                Opacity = 0.55,
             };
             ChaosOverlayWindow.ChaosTips.AttachCard(border, name, tip);   // WPF Bench.cs:196
             return border;

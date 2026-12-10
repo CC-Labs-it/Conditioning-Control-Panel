@@ -1063,7 +1063,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             {
                 if (CoreModArt.HasOverride("tube.png") || CoreModArt.HasOverride("tube2.png")) return false;
                 if (CoreSettings.Current.TubeMidnightGlass != true) return false;
-                return global::ConditioningControlPanel.Services.Arcademy.ArcademyMetaStore.WalletOwnsOnDisk(
+                // WPF Windowing.cs:2053 WalletOwnsSku: an open Arcademy's live wallet before the saved file.
+                return global::ConditioningControlPanel.Avalonia.Views.Games.GameWindow.ArcademyWalletOwnsSku(
                     global::ConditioningControlPanel.Services.Arcademy.ArcademyEconomy.SkuTubeMidnight);
             }
             catch { return false; }
