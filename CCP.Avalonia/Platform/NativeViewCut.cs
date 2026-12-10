@@ -12,19 +12,28 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 /// fire the page's own visibilitychange handlers). Windows: <c>SetWindowRgn</c> with an empty region on the WebView2 host
 /// HWND, exactly as WPF does. Linux (X11, and Wayland through XWayland, the only way this head runs there): an empty
 /// bounding and input shape on the WebKitGTK window the adapter reparents into ours (XShape, libXext).
+/// <para>
+/// WPF shapes the web view's HWND, a direct child of the window. Avalonia hosts every native view inside a holder window of
+/// its own (Win32NativeControlHost.DumbWindow / X11NativeControlHost.DumbWindow, the attachment's <c>_holder</c>, with the
+/// view moved to its (0, 0) at the same size), and that holder is the direct child here: shaped alone, the view would leave
+/// the holder whole over the window, taking the clicks the scrim should get. So given the window's own handle (<c>top</c>),
+/// every window from the view up to, never including, the window gets the same shape; without it, or when the walk does not
+/// reach it, the view's own window alone, as before.
+/// </para>
 /// </summary>
 internal static class NativeViewCut
 {
     /// <summary>True when the view was cut (or put back); false when this platform handle has no native window to shape.</summary>
-    internal static bool Apply(IPlatformHandle? handle, bool cut)
+    internal static bool Apply(IPlatformHandle? handle, bool cut, IPlatformHandle? top = null)
     {
         if (handle == null || handle.Handle == IntPtr.Zero) return false;
         try
         {
             if (OperatingSystem.IsWindows() && handle.HandleDescriptor == "HWND")
-                return Win32Overlay.SetWindowRegion(handle.Handle, cut ? Array.Empty<global::Avalonia.PixelRect>() : null);
-            if (OperatingSystem.IsLinux() && handle.HandleDescriptor == "XID")
-                return X11Shape(handle.Handle, cut);
+                return Every(ShapeTargets(handle.Handle, top, h => GetAncestor(h, GaParent)),
+                    h => Win32Overlay.SetWindowRegion(h, cut ? Array.Empty<global::Avalonia.PixelRect>() : null));
+            if (OperatingSystem.IsLinux() && handle.HandleDescriptor == "XID" && EnsureDisplay())
+                return Every(ShapeTargets(handle.Handle, top, X11Parent), w => X11Shape(w, cut));
         }
         catch (Exception ex) { Log.Debug("GameCut: {What} failed: {E}", cut ? "cut" : "uncut", ex.Message); }
         return false;
@@ -33,21 +42,42 @@ internal static class NativeViewCut
     /// <summary>
     /// Shape a native view to <paramref name="rects"/> (device pixels in its own window; empty = nothing shows; null = its
     /// whole window again): the counter sheet's page as it slides, rounded and cut at the bar line (WPF CounterSheetView
-    /// ApplyRegion). Windows: <c>SetWindowRgn</c> on the WebView2 host HWND, as WPF. Linux (X11, and Wayland through
-    /// XWayland): the bounding and input shape of the WebKitGTK window. False when this handle has no window to shape.
+    /// ApplyRegion). Windows: <c>SetWindowRgn</c> on the WebView2 host HWND and its holder, as WPF on its child HWND. Linux
+    /// (X11, and Wayland through XWayland): the bounding and input shape of the WebKitGTK window and its holder. False when
+    /// this handle has no window to shape.
     /// </summary>
-    internal static bool Shape(IPlatformHandle? handle, global::Avalonia.PixelRect[]? rects)
+    internal static bool Shape(IPlatformHandle? handle, global::Avalonia.PixelRect[]? rects, IPlatformHandle? top = null)
     {
         if (handle == null || handle.Handle == IntPtr.Zero) return false;
         try
         {
             if (OperatingSystem.IsWindows() && handle.HandleDescriptor == "HWND")
-                return Win32Overlay.SetWindowRegion(handle.Handle, rects);
-            if (OperatingSystem.IsLinux() && handle.HandleDescriptor == "XID")
-                return rects == null ? X11Shape(handle.Handle, cut: false) : X11ShapeRects(handle.Handle, rects);
+                return Every(ShapeTargets(handle.Handle, top, h => GetAncestor(h, GaParent)), h => Win32Overlay.SetWindowRegion(h, rects));
+            if (OperatingSystem.IsLinux() && handle.HandleDescriptor == "XID" && EnsureDisplay())
+                return Every(ShapeTargets(handle.Handle, top, X11Parent),
+                    w => rects == null ? X11Shape(w, cut: false) : X11ShapeRects(w, rects));
         }
         catch (Exception ex) { Log.Debug("SheetShape: failed: {E}", ex.Message); }
         return false;
+    }
+
+    /// <summary>The windows a shape goes on: the view and every holder up to, not including, <paramref name="top"/>; the view
+    /// alone when there is no top or the walk never reaches it.</summary>
+    internal static System.Collections.Generic.IReadOnlyList<IntPtr> ShapeTargets(IntPtr view, IPlatformHandle? top, Func<IntPtr, IntPtr> parentOf)
+        => top != null && top.Handle != IntPtr.Zero && ChainBelow(view, top.Handle, parentOf) is { Count: > 0 } chain ? chain : new[] { view };
+
+    private static bool Every(System.Collections.Generic.IReadOnlyList<IntPtr> windows, Func<IntPtr, bool> shape)
+    {
+        bool all = true;
+        foreach (var w in windows) all &= shape(w);
+        return all;
+    }
+
+    private static bool EnsureDisplay()
+    {
+        if (_noDisplay) return false;
+        if (_display == IntPtr.Zero && (_display = XOpenDisplay(IntPtr.Zero)) == IntPtr.Zero) { _noDisplay = true; return false; }
+        return true;
     }
 
     /// <summary>
@@ -70,10 +100,8 @@ internal static class NativeViewCut
                 foreach (var h in chain) SetWindowPos(h, IntPtr.Zero /* HWND_TOP */, 0, 0, 0, 0, SwpNoSize | SwpNoMove | SwpNoActivate);
                 return chain.Count > 0;
             }
-            if (OperatingSystem.IsLinux() && view.HandleDescriptor == "XID")
+            if (OperatingSystem.IsLinux() && view.HandleDescriptor == "XID" && EnsureDisplay())
             {
-                if (_noDisplay) return false;
-                if (_display == IntPtr.Zero && (_display = XOpenDisplay(IntPtr.Zero)) == IntPtr.Zero) { _noDisplay = true; return false; }
                 if (ChainBelow(view.Handle, top.Handle, X11Parent) is not { } chain) return false;
                 foreach (var w in chain) XRaiseWindow(_display, w);
                 XFlush(_display);

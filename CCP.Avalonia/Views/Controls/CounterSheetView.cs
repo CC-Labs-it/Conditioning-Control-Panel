@@ -481,7 +481,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         /// <summary>Shapes a native page (tests swap it). False = this platform or this page refuses a shape: the page then shows
         /// only at rest and the waiting card slides in its place. A page with no native window needs no shape.</summary>
         internal static Func<Control, global::Avalonia.PixelRect[], bool> PageShaper { get; set; } = (page, rects) =>
-            page is not WebHost web || ConditioningControlPanel.Avalonia.Platform.NativeViewCut.Shape(web.NativeView?.TryGetPlatformHandle(), rects);
+            page is not WebHost web || ConditioningControlPanel.Avalonia.Platform.NativeViewCut.Shape(web.NativeView?.TryGetPlatformHandle(), rects, TopLevel.GetTopLevel(web)?.TryGetPlatformHandle());
 
         /// <summary>Put the page and the card on screen for this moment: the page where it should show and its shape holds
         /// (or it is at rest), the card while this open waits or wherever the page cannot travel.</summary>

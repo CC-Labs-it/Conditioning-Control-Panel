@@ -65,4 +65,28 @@ public sealed class CounterSheetRaiseTests
         Assert.Null(NativeViewCut.ChainBelow(P(5), P(3), Up));   // a loop ends the walk
         Assert.False(NativeViewCut.Raise(null, null));
     }
+
+    private sealed class FakeHandle(IntPtr h, string descriptor) : global::Avalonia.Platform.IPlatformHandle
+    {
+        public IntPtr Handle { get; } = h;
+        public string? HandleDescriptor => descriptor;
+    }
+
+    /// <summary>NOT READ NativeViewCut (lane z20): WPF cuts and shapes the web view's HWND, a DIRECT child of the window
+    /// (GameCounterSheet.cs Cut, CounterSheetView.cs ApplyRegion). Avalonia hosts a native view inside a holder window of its
+    /// own (Win32NativeControlHost / X11NativeControlHost DumbWindow, the attachment's _holder), so the holder is the direct
+    /// child here and gets the same shape as the view; a view whose walk never reaches the window keeps the old one-window cut.</summary>
+    [Fact]
+    public void TheShapeCoversTheViewAndItsHolderUpToTheWindow()
+    {
+        IntPtr P(int n) => new(n);
+        var parents = new Dictionary<IntPtr, IntPtr> { [P(1)] = P(2), [P(2)] = P(3), [P(3)] = P(4) };
+        IntPtr Up(IntPtr h) => parents.TryGetValue(h, out var p) ? p : IntPtr.Zero;
+
+        Assert.Equal(new[] { P(1), P(2) }, NativeViewCut.ShapeTargets(P(1), new FakeHandle(P(3), "HWND"), Up));
+        Assert.Equal(new[] { P(1) }, NativeViewCut.ShapeTargets(P(1), null, Up));
+        Assert.Equal(new[] { P(1) }, NativeViewCut.ShapeTargets(P(1), new FakeHandle(P(9), "HWND"), Up));
+        Assert.False(NativeViewCut.Shape(null, null, new FakeHandle(P(3), "HWND")));
+        Assert.False(NativeViewCut.Apply(new FakeHandle(P(1), "NSView"), cut: true, new FakeHandle(P(3), "NSView")));
+    }
 }
