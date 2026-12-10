@@ -141,6 +141,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         RefreshPremiumGate(tab, "BambiTakeoverGate", "takeover");
                         RefreshTierDependentViews();
                         UpdateAutonomyButtonState(Autonomy.IsEnabled);
+                        SetTakeoverActiveUi(Autonomy.IsEnabled);
                         if (tab is Tabs.BambiTakeoverTabView takeover) takeover.SyncFromSettings();
                         break;
 

@@ -126,4 +126,54 @@ public sealed class LazyTabInstantiationTests
         }
         return Task.CompletedTask;
     });
+
+    [Fact]
+    public Task TakeoverActivatedWhileColdReplaysActiveStatusOnOpen() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        var s = CoreSettings.Current;
+        var prevConsent = s.AutonomyConsentGiven;
+        var prevResume = s.AutonomyResumeOnStartup;
+        var prevEnabled = s.AutonomyModeEnabled;
+        var prevPremium = CoreEntitlement.HasPremiumProvider;
+        s.AutonomyConsentGiven = true;
+        s.AutonomyResumeOnStartup = false;
+        CoreEntitlement.HasPremiumProvider = () => true;
+        MainShellWindow? shell = null;
+        try
+        {
+            shell = new MainShellWindow();
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(shell.MaterializedLazyTabs);
+
+            Assert.True(shell.SetAutonomyEnabled(true));
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(shell.Autonomy.IsEnabled);
+            shell.ShowVoiceHeard("hello");
+            shell.SetVoiceLevel(0.1);
+            Assert.Empty(shell.MaterializedLazyTabs);
+
+            shell.ShowTab("bambitakeover");
+            Dispatcher.UIThread.RunJobs();
+
+            var tab = shell.NamedIfCreated<BambiTakeoverTabView>("BambiTakeoverTab");
+            Assert.NotNull(tab);
+            Assert.Equal("● ACTIVE", tab!.FindControl<TextBlock>("TxtTakeoverStatus")?.Text);
+            Assert.Equal(
+                ConditioningControlPanel.Localization.Loc.Get("takeover_status_sub_active"),
+                tab.FindControl<TextBlock>("TxtTakeoverStatusSub")?.Text);
+        }
+        finally
+        {
+            shell?.SetAutonomyEnabled(false);
+            shell?.Close();
+            Dispatcher.UIThread.RunJobs();
+            CoreEntitlement.HasPremiumProvider = prevPremium;
+            s.AutonomyConsentGiven = prevConsent;
+            s.AutonomyResumeOnStartup = prevResume;
+            s.AutonomyModeEnabled = prevEnabled;
+        }
+        return Task.CompletedTask;
+    });
 }
