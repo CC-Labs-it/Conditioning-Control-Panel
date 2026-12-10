@@ -452,7 +452,12 @@ process.stdin.on('data', d => raw += d).on('end', () => {
 });";
         string RunNode(string[] args, string stdin)
         {
-            var psi = new System.Diagnostics.ProcessStartInfo("node") { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            // Node reads stdin as UTF-8. Left unset, .NET writes stdin in the console code page once any test has
+            // run QRCoder (its static constructor registers CodePagesEncodingProvider): on an en-US runner that is
+            // 437, which writes the section sign in shell.js as 0x15, and JSON.parse refuses a control character.
+            var utf8 = new System.Text.UTF8Encoding(false);
+            var psi = new System.Diagnostics.ProcessStartInfo("node") { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+                StandardInputEncoding = utf8, StandardOutputEncoding = utf8, StandardErrorEncoding = utf8 };
             foreach (var a in args) psi.ArgumentList.Add(a);
             System.Diagnostics.Process p;
             try { p = System.Diagnostics.Process.Start(psi)!; }
