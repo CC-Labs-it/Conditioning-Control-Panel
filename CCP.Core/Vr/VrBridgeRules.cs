@@ -96,6 +96,28 @@ namespace CCP.Core.Vr
             return normalisedAllowed.Contains(origin) ? u : null;
         }
 
+        /// <summary>The marker the accept page adds to its return address (lane PCUX and lane HSUX's shared seam): the
+        /// headset page sees <c>bridgeok=1</c> in its query and connects on its own.</summary>
+        public const string BridgeOkParam = "bridgeok";
+
+        /// <summary>The return address with <c>bridgeok=1</c> in its query: any earlier bridgeok pair is replaced, every
+        /// other pair and the fragment are kept as they were.</summary>
+        public static Uri WithBridgeOk(Uri back)
+        {
+            var b = new UriBuilder(back);
+            var kept = new List<string>();
+            foreach (var pair in b.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var eq = pair.IndexOf('=');
+                var name = eq < 0 ? pair : pair.Substring(0, eq);
+                if (!string.Equals(name, BridgeOkParam, StringComparison.OrdinalIgnoreCase)) kept.Add(pair);
+            }
+            kept.Add(BridgeOkParam + "=1");
+            b.Query = string.Join("&", kept);
+            if (b.Uri.IsDefaultPort) b.Port = -1;
+            return b.Uri;
+        }
+
         // ---------------------------------------------------------------- Range -----------------------------------
         public enum RangeKind { Whole, Partial, Unsatisfiable }
 

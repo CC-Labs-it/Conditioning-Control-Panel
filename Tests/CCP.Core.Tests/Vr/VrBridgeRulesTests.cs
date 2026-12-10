@@ -88,6 +88,14 @@ namespace CCP.Core.Tests.Vr
         }
 
         [Theory]
+        [InlineData("https://app.cclabs.app/vr", "https://app.cclabs.app/vr?bridgeok=1")]
+        [InlineData("https://app.cclabs.app/vr/dome?cut=1", "https://app.cclabs.app/vr/dome?cut=1&bridgeok=1")]
+        [InlineData("https://app.cclabs.app/vr/dome?bridgeok=0&cut=1#play", "https://app.cclabs.app/vr/dome?cut=1&bridgeok=1#play")]
+        [InlineData("https://app.cclabs.app:8443/vr?BRIDGEOK=1", "https://app.cclabs.app:8443/vr?bridgeok=1")]
+        public void The_return_address_gains_the_bridgeok_marker_once_and_keeps_the_rest(string back, string marked)
+            => Assert.Equal(marked, VrBridgeRules.WithBridgeOk(new Uri(back)).AbsoluteUri);
+
+        [Theory]
         [InlineData(null, 1000, (int)VrBridgeRules.RangeKind.Whole, 0, 999)]
         [InlineData("bytes=0-", 1000, (int)VrBridgeRules.RangeKind.Partial, 0, 999)]
         [InlineData("bytes=100-199", 1000, (int)VrBridgeRules.RangeKind.Partial, 100, 199)]

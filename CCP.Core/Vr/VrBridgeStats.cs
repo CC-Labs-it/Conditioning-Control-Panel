@@ -7,7 +7,7 @@ namespace CCP.Core.Vr
     {
         internal long connections, tlsFailures, requests, unauthorized, refused, notFound, resolves, resolveFailures,
             mediaRequests, mediaBytes, posterRequests, posterBytes, upstreamErrors, upstreamRetries, manifests,
-            ownRequests, ownBytes, phrases, fypStats;
+            ownRequests, ownBytes, phrases, fypStats, hellos, accepts;
 
         public long Connections => Interlocked.Read(ref connections);
         public long TlsFailures => Interlocked.Read(ref tlsFailures);
@@ -28,12 +28,16 @@ namespace CCP.Core.Vr
         public long OwnBytes => Interlocked.Read(ref ownBytes);
         public long Phrases => Interlocked.Read(ref phrases);
         public long FypStats => Interlocked.Read(ref fypStats);
+        /// <summary>Authorised /__bridge/hello answers: the headset page reached this PC (lane PCUX: the PC's checklist).</summary>
+        public long Hellos => Interlocked.Read(ref hellos);
+        /// <summary>Accept pages served: the headset trusted this PC's certificate (lane PCUX).</summary>
+        public long Accepts => Interlocked.Read(ref accepts);
 
         public override string ToString()
             => $"connections {Connections} (tls failures {TlsFailures}), requests {Requests}, unauthorized {Unauthorized}, "
              + $"refused {Refused}, not found {NotFound}, resolves {Resolves} (failed {ResolveFailures}), "
              + $"media {MediaRequests} ({MediaBytes} bytes), posters {PosterRequests} ({PosterBytes} bytes), "
              + $"upstream errors {UpstreamErrors}, retries {UpstreamRetries}, manifests {Manifests}, "
-             + $"own files {OwnRequests} ({OwnBytes} bytes), phrases {Phrases}, fyp stats {FypStats}";
+             + $"own files {OwnRequests} ({OwnBytes} bytes), phrases {Phrases}, fyp stats {FypStats}, hellos {Hellos}, accepts {Accepts}";
     }
 }

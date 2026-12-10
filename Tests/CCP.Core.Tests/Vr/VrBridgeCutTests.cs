@@ -52,6 +52,25 @@ namespace CCP.Core.Tests.Vr
         }
 
         [Fact]
+        public async Task A_resolve_made_ahead_at_send_time_answers_the_headsets_first_resolve_without_a_second_page_read()
+        {
+            Assert.True(await _bridge.ResolveAheadAsync("52730"));
+            Assert.Single(_sources.Resolved);
+
+            var (r, j) = await Json("/__cut/resolve?id=52730");
+            Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+            Assert.Equal("/__cut/media/52730", j.GetProperty("media").GetString());
+            Assert.Single(_sources.Resolved);          // the held page read answered the headset at once
+
+            await _client.SendAsync(Get("/__cut/resolve?id=52730"));
+            Assert.Equal(2, _sources.Resolved.Count);  // taken once: a later resolve reads the page again, as before
+
+            Assert.False(await _bridge.ResolveAheadAsync("not-an-id"));
+            _sources.MediaFor = _ => null;
+            Assert.False(await _bridge.ResolveAheadAsync("9"));
+        }
+
+        [Fact]
         public async Task Media_passes_through_with_range_no_referrer_and_the_apps_user_agent()
         {
             await _client.SendAsync(Get("/__cut/resolve?id=52730"));

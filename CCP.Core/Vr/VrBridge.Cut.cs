@@ -22,6 +22,33 @@ namespace CCP.Core.Vr
         private readonly Dictionary<string, Task<Held?>> _inflight = new(StringComparer.Ordinal);
         private readonly object _resolveLock = new();
         private readonly SemaphoreSlim _resolveGate = new(1, 1);   // one page open in the app's browser at a time
+        // ids resolved ahead at send time (lane PCUX): the headset's first resolve of one is answered from the held page read
+        private readonly Dictionary<string, DateTime> _ahead = new(StringComparer.Ordinal);
+        /// <summary>How long a resolve made ahead at send time answers the headset's first resolve (the intent's life).</summary>
+        internal static readonly TimeSpan AheadFor = TimeSpan.FromMinutes(10);
+
+        /// <summary>Lane PCUX: the host resolves a video at SEND time (the HypnoTube page opens visible and muted on the PC
+        /// then), and the bridge keeps that answer so the headset's first resolve of the id is answered at once instead of
+        /// reading the page again. True when the page gave an address on HypnoTube.</summary>
+        public async Task<bool> ResolveAheadAsync(string videoId, CancellationToken ct = default)
+        {
+            var id = VrBridgeRules.VideoIdOf(videoId);
+            if (id == null) return false;
+            var held = await ResolveAsync(id).WaitAsync(ct).ConfigureAwait(false);
+            if (held == null) return false;
+            lock (_resolveLock) _ahead[id] = DateTime.UtcNow;
+            return true;
+        }
+
+        /// <summary>The held answer for an id resolved ahead and not yet asked for (taken once), or null.</summary>
+        private Held? TakeAhead(string id)
+        {
+            lock (_resolveLock)
+            {
+                if (!_ahead.Remove(id, out var at) || DateTime.UtcNow - at > AheadFor) return null;
+                return _held.TryGetValue(id, out var held) ? held : null;
+            }
+        }
         // ---------------------------------------------------------------- resolve ---------------------------------
         /// <summary>One resolve per id at a time, one page open at a time; the answer is held (memory only) for the
         /// pass-through. Null when the host could not read the page or gave an address off HypnoTube.</summary>
@@ -78,7 +105,7 @@ namespace CCP.Core.Vr
                 Interlocked.Increment(ref Stats.refused);
                 return await SendJsonAsync(http, 400, headers, Error("not a HypnoTube video address or id"), keep, ct).ConfigureAwait(false);
             }
-            var held = await ResolveAsync(id).ConfigureAwait(false);
+            var held = TakeAhead(id) ?? await ResolveAsync(id).ConfigureAwait(false);
             if (held == null) return await SendJsonAsync(http, 502, headers, Error("resolve failed"), keep, ct).ConfigureAwait(false);
             Interlocked.Increment(ref Stats.resolves);
             return await SendJsonAsync(http, 200, headers, ResolveJson(id, held.Info), keep, ct).ConfigureAwait(false);

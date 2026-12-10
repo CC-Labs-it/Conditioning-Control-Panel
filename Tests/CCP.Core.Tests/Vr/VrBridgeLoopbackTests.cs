@@ -97,12 +97,55 @@ namespace CCP.Core.Tests.Vr
             Assert.Equal(HttpStatusCode.OK, r.StatusCode);
             Assert.StartsWith("text/html", r.Content.Headers.ContentType!.ToString());
             Assert.Contains("The CCP app on this PC is connected", html);
-            Assert.Contains("href=\"https://app.cclabs.app/vr/dome?cut=1\"", html);
+            Assert.Contains("href=\"https://app.cclabs.app/vr/dome?cut=1&amp;bridgeok=1\"", html);
             Assert.DoesNotContain("!", html.Replace("<!DOCTYPE", ""));
 
             var evil = Uri.EscapeDataString("https://evil.example/");
             var r2 = await _client.SendAsync(Get($"/__bridge/accept?t={_bridge.Token}&return={evil}", token: false, origin: null));
-            Assert.DoesNotContain("evil", await r2.Content.ReadAsStringAsync());
+            var evilHtml = await r2.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("evil", evilHtml);
+            Assert.DoesNotContain("<script", evilHtml);
+            Assert.DoesNotContain("http-equiv", evilHtml);
+            Assert.Equal(2, _bridge.Stats.Accepts);
+        }
+
+        [Fact]
+        public async Task The_accept_page_goes_back_by_itself_with_the_bridgeok_marker_under_its_own_nonce()
+        {
+            var back = Uri.EscapeDataString("https://app.cclabs.app/vr?play=1");
+            var r = await _client.SendAsync(Get($"/__bridge/accept?t={_bridge.Token}&return={back}", token: false, origin: null));
+            var html = await r.Content.ReadAsStringAsync();
+            var csp = r.Headers.GetValues("Content-Security-Policy").Single();
+
+            // The script runs only under the nonce the header names, and nothing else may run.
+            var nonce = System.Text.RegularExpressions.Regex.Match(csp, "script-src 'nonce-([A-Za-z0-9_-]+)'").Groups[1].Value;
+            Assert.True(nonce.Length >= 32);
+            Assert.Contains("default-src 'none'", csp);
+            Assert.Contains($"<script nonce=\"{nonce}\">setTimeout(function(){{location.replace(\"https://app.cclabs.app/vr?play=1\\u0026bridgeok=1\")}},1500)</script>", html);
+            // The meta refresh backs the script up, and the link stays as the last fallback.
+            Assert.Contains("<meta http-equiv=\"refresh\" content=\"3;url=https://app.cclabs.app/vr?play=1&amp;bridgeok=1\">", html);
+            Assert.Contains(">Back to the hypnodrome</a>", html);
+
+            // A second visit gets a fresh nonce.
+            var r2 = await _client.SendAsync(Get($"/__bridge/accept?t={_bridge.Token}&return={back}", token: false, origin: null));
+            Assert.DoesNotContain(nonce, r2.Headers.GetValues("Content-Security-Policy").Single());
+        }
+
+        [Fact]
+        public void A_return_address_cannot_break_out_of_the_accept_pages_script()
+        {
+            var html = VrBridge.AcceptHtml(new Uri("https://app.cclabs.app/vr?x=%3C/script%3E%3Cscript%3Ealert(1)%3C/script%3E"), "n0nce");
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<script"));
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "</script>"));
+        }
+
+        [Fact]
+        public async Task Hello_is_counted_for_the_pcs_checklist()
+        {
+            Assert.Equal(0, _bridge.Stats.Hellos);
+            await Json("/__bridge/hello");
+            await _client.SendAsync(Get("/__bridge/hello", token: false));   // refused: not counted
+            Assert.Equal(1, _bridge.Stats.Hellos);
         }
 
         // ------------------------------------------------------------------ own library ----------------------------

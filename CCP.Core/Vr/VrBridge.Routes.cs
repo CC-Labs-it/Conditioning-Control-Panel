@@ -70,7 +70,9 @@ namespace CCP.Core.Vr
 
             switch (req.Path)
             {
-                case "/__bridge/hello": return await SendJsonAsync(http, 200, headers, Hello(), keep, ct).ConfigureAwait(false);
+                case "/__bridge/hello":
+                    Interlocked.Increment(ref Stats.hellos);
+                    return await SendJsonAsync(http, 200, headers, Hello(), keep, ct).ConfigureAwait(false);
                 case "/__bridge/accept": return await SendAcceptAsync(http, req, headers, keep, ct).ConfigureAwait(false);
                 case "/__cut/resolve": return await ResolveRouteAsync(http, req, headers, keep, ct).ConfigureAwait(false);
                 case "/__media/manifest.json": return await ManifestAsync(http, headers, keep, ct).ConfigureAwait(false);
@@ -115,30 +117,60 @@ namespace CCP.Core.Vr
             return keep;
         }
 
-        // Words on the accept page are PROPOSALS for the owner (lane CORE report).
+        // Words on the accept page are PROPOSALS for the owner (lane CORE report; the auto-return words lane PCUX).
         internal const string AcceptHeading = "The CCP app on this PC is connected";
-        internal const string AcceptLine = "Press back to return to the hypnodrome.";
+        internal const string AcceptLine = "This page goes back to the hypnodrome by itself in a moment, and the button below does the same if the page stays here.";
+        internal const string AcceptLineNoReturn = "Press back in the headset browser to return to the hypnodrome.";
         internal const string AcceptLink = "Back to the hypnodrome";
 
+        /// <summary>How long the accept page stays before it goes back by itself (lane PCUX: "about 1.5 s").</summary>
+        internal const int AcceptReturnMs = 1500;
+        /// <summary>The meta refresh that backs the script up, in whole seconds.</summary>
+        internal const int AcceptFallbackSeconds = 3;
+
+        /// <summary>The accept page (lane PCUX, BRIEF-UX): the certificate was just trusted, so the page goes back to the
+        /// headset page by itself after <see cref="AcceptReturnMs"/> with <c>bridgeok=1</c> added to the return address,
+        /// and that page connects on its own. The link stays as the fallback; a meta refresh backs the script up.</summary>
         private async Task<bool> SendAcceptAsync(VrHttpConnection http, VrHttpRequest req, List<KeyValuePair<string, string>> headers,
                                                  bool keep, CancellationToken ct)
         {
+            Interlocked.Increment(ref Stats.accepts);
             var back = VrBridgeRules.ReturnUrl(req.QueryValue("return"), _origins);
-            var link = back == null ? "" : $"<p><a href=\"{WebUtility.HtmlEncode(back.AbsoluteUri)}\">{AcceptLink}</a></p>";
-            var html = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">"
-                     + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>CCP app connected</title>"
-                     + "<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;"
-                     + "background:#15121c;color:#f3eef8;font:20px/1.5 system-ui,sans-serif;text-align:center}"
-                     + "main{max-width:32em;padding:2em}a{color:#f6b6d8;font-size:1.2em}</style></head><body><main>"
-                     + $"<h1>{AcceptHeading}</h1><p>{AcceptLine}</p>{link}</main></body></html>";
-            var body = Encoding.UTF8.GetBytes(html);
+            var nonce = back == null ? null : VrBridgeRules.NewToken();
+            var body = Encoding.UTF8.GetBytes(AcceptHtml(back, nonce));
             headers.Add(new("Content-Type", "text/html; charset=utf-8"));
-            headers.Add(new("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"));
+            var script = nonce == null ? "" : $"; script-src 'nonce-{nonce}'";
+            headers.Add(new("Content-Security-Policy", $"default-src 'none'; style-src 'unsafe-inline'{script}; base-uri 'none'; form-action 'none'"));
             headers.Add(new("Referrer-Policy", "no-referrer"));
             await http.WriteHeadAsync(200, headers, body.Length, keep, ct).ConfigureAwait(false);
             await http.Stream.WriteAsync(body, ct).ConfigureAwait(false);
             await http.Stream.FlushAsync(ct).ConfigureAwait(false);
             return keep;
+        }
+
+        /// <summary>The accept page's HTML. With a return address: the marked address (<c>bridgeok=1</c>) behind a timed
+        /// <c>location.replace</c> under <paramref name="nonce"/>, a meta refresh and the link. Without one: the press-back line.</summary>
+        internal static string AcceptHtml(Uri? back, string? nonce)
+        {
+            var marked = back == null ? null : VrBridgeRules.WithBridgeOk(back);
+            var href = marked == null ? null : WebUtility.HtmlEncode(marked.AbsoluteUri);
+            var head = new StringBuilder("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">")
+                .Append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>CCP app connected</title>");
+            if (href != null) head.Append($"<meta http-equiv=\"refresh\" content=\"{AcceptFallbackSeconds};url={href}\">");
+            head.Append("<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;")
+                .Append("background:#15121c;color:#f3eef8;font:20px/1.5 system-ui,sans-serif;text-align:center}")
+                .Append("main{max-width:32em;padding:2em}a{display:inline-block;margin-top:.5em;padding:.6em 1.2em;border-radius:12px;")
+                .Append("background:#f6b6d8;color:#15121c;font-weight:700;text-decoration:none;font-size:1.1em}</style></head><body><main>")
+                .Append($"<h1>{AcceptHeading}</h1>");
+            if (marked == null) return head.Append($"<p>{AcceptLineNoReturn}</p></main></body></html>").ToString();
+            head.Append($"<p>{AcceptLine}</p><p><a href=\"{href}\">{AcceptLink}</a></p></main>");
+            if (nonce != null)
+            {
+                // The address as a JSON string: quotes, angle brackets and slashes escaped, so it cannot close the script.
+                var js = JsonSerializer.Serialize(marked.AbsoluteUri);
+                head.Append($"<script nonce=\"{nonce}\">setTimeout(function(){{location.replace({js})}},{AcceptReturnMs})</script>");
+            }
+            return head.Append("</body></html>").ToString();
         }
 
         private async Task<bool> PhrasesAsync(VrHttpConnection http, List<KeyValuePair<string, string>> headers, bool keep, CancellationToken ct)
