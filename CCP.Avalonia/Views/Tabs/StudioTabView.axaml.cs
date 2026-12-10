@@ -16,6 +16,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Controls.Rows;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
@@ -187,6 +188,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         internal PerimeterCometAdorner? CometFor(string key) => _entries.FirstOrDefault(e => e.Key == key)?.Comet;
         internal Control? HostFor(string key) => EntryFor(key)?.Host;
         internal Ellipse? DotFor(string key) => EntryFor(key)?.DotShape;
+        internal (Grid? Strip, Grid? Tile, TextBlock? TileLabel) RowStatesFor(string key) =>
+            EntryFor(key) is { } e ? (e.Strip, e.Tile, e.TileLabel) : default;
         internal (Border? Strip, Border? Tile, TextBlock? TileLabel) V2PillsFor(string key) =>
             EntryFor(key) is { } e ? (e.V2Pill, e.TileV2Pill, e.TileLabel) : default;
 
@@ -910,11 +913,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             Grid.SetColumn(chip, 0);
             grid.Children.Add(chip);
 
-            e.Label = new TextBlock
-            {
-                VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-            };
+            // WPF StudioTabView.xaml.cs:833-838, Readable Rows reach (owner 2026-11-25): the row label
+            // look, tinted with the Studio hue. It wraps, never trims; RackEntryStyle's 38 is a
+            // MinHeight so the row grows. The 4 px above and below only shows on a wrapped label: one
+            // line stays inside 38.
+            e.Label = new DoorLabel { HueKey = StudioRackRules.SelectedBarBrushKey, Margin = new Thickness(0, 4, 0, 4) };
             Grid.SetColumn(e.Label, 1);
             grid.Children.Add(e.Label);
 
@@ -1039,13 +1042,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 Background = TileScrimBrush,
             });
 
-            e.TileLabel = new TextBlock
+            // The same door label as the resting strip, so a row reads the same picked or not
+            // (WPF StudioTabView.xaml.cs:988-994).
+            e.TileLabel = new DoorLabel
             {
-                FontSize = 13,
-                FontWeight = FontWeight.SemiBold,
-                Foreground = Brushes.White,
-                VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis,
+                HueKey = StudioRackRules.SelectedBarBrushKey,
                 Margin = new Thickness(12, 0, TileLabelInset, 0),
             };
             tile.Children.Add(e.TileLabel);
