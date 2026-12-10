@@ -708,7 +708,8 @@ public sealed class LauncherWindowTests
                 Key = "lockdown-boot-hold-test", Open = () => offered = true,
             });
             Assert.False(offered);
-            Assert.Single(ConditioningControlPanel.Avalonia.Platform.StartupLadder.Inbox.Items);
+            // The held offer is filed, never opened. A launch intro parked by the same hold may sit beside it.
+            Assert.Single(ConditioningControlPanel.Avalonia.Platform.StartupLadder.Inbox.Items, i => i.Key == "lockdown-boot-hold-test");
         }
         finally { ld.Deactivate(); }
     }, pumpUntilIdle: false);
