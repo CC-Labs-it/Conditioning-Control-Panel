@@ -52,12 +52,14 @@ public sealed class WallpaperFeatureControlTests
 
     private static void Save(Window w, string name)
     {
-        if (!Directory.Exists("C:/Projects")) return;
-        Directory.CreateDirectory(ProofDir);
+        // A lane's own evidence folder when it names one, else the page's first proof folder.
+        var dir = Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence ? evidence : ProofDir;
+        if (!Directory.Exists("C:/Projects") && dir == ProofDir) return;
+        Directory.CreateDirectory(dir);
         var size = new PixelSize((int)Math.Ceiling(w.Bounds.Width), (int)Math.Ceiling(w.Bounds.Height));
         using var rtb = new RenderTargetBitmap(size, new Vector(96, 96));
         rtb.Render(w);
-        rtb.Save(Path.Combine(ProofDir, name));
+        rtb.Save(Path.Combine(dir, name));
     }
 
     /// <summary>Runs <paramref name="body"/> on a fresh settings service, putting settings.json back after.</summary>
@@ -259,8 +261,10 @@ public sealed class WallpaperFeatureControlTests
                     var hint = page.FindControl<TextBlock>("TxtWpHint")!;
                     // WPF RefreshHint :201: off says nothing, as for a slideshow desktop on Windows.
                     Assert.False(hint.IsVisible);
+                    Save(w, "WallpaperFeatureControl-linux-unsupported-off.png");
                     s.CollageWallpaperEnabled = true;
                     Dispatcher.UIThread.RunJobs();
+                    Save(w, "WallpaperFeatureControl-linux-unsupported-on.png");
                     Assert.True(hint.IsVisible, "switched on: the page says why nothing changes");
                     Assert.Equal(ConditioningControlPanel.Localization.Loc.GetF("hint_wallpaper_desktop_unsupported", "sway"), hint.Text);
                     Assert.Contains("sway", hint.Text);
