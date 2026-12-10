@@ -147,4 +147,71 @@ public sealed partial class GameWindowTests
                 (oldPanel, oldUrl, oldGentle, oldSaved, oldSave);
         }
     });
+
+    /// <summary>Lane zroomload (owner 2026-12-10, "load behind the scenes"): the hanger showing warms the room hidden
+    /// once the show is off the screen, a press then opens that page with no second load, and a room nobody opens is let
+    /// go after ReleaseAfter (the next press loads it again).</summary>
+    [Fact]
+    public void DressingRoom_WarmsBehindTheScenes_OpensWithoutALoad_LetsAnUnusedRoomGo() => RunSheet((shell, launcher, sent) =>
+    {
+        var (oldPanel, oldUrl, oldAllowed, oldSchedule) = (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl, DressingRoomHost.WarmAllowed, DressingRoomHost.Schedule);
+        var steps = new List<(TimeSpan After, Action Step)>();
+        bool allowed = false;
+        try
+        {
+            DressingRoomHost.PanelDoor = () => shell;
+            DressingRoomHost.PageUrl = () => new Uri("http://127.0.0.1/dressing/room/index.html");
+            DressingRoomHost.WarmAllowed = () => allowed;
+            DressingRoomHost.Schedule = (after, step) => { steps.Add((after, step)); return null; };
+            launcher.Hide();
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+            var view = ((IDressingRoomDoor)shell).DressingSheet!;
+            Assert.Equal(0, view.PageLoads);   // mounted without a warm of its own (that one loads the counter's page)
+            Assert.False(view.WarmPending);
+
+            DressingRoomHost.DoorShown(true);
+            var warm = Assert.Single(steps);
+            Assert.Equal(DressingRoomHost.WarmAfter, warm.After);
+            steps.Clear();
+            warm.Step();                       // the show is on screen: nothing loads, it tries again later
+            Assert.Equal(0, view.PageLoads);
+            var retry = Assert.Single(steps);
+            steps.Clear();
+            allowed = true;
+            retry.Step();
+            Assert.Equal(1, view.PageLoads);   // loaded hidden; nobody opened it
+            Assert.False(DressingRoomHost.IsOpen);
+            var release = Assert.Single(steps);
+            Assert.Equal(DressingRoomHost.ReleaseAfter, release.After);
+            steps.Clear();
+
+            // the warm page says ready; the press takes it as it stands and the open hears init
+            view.Posted += json => sent.Add(JObject.Parse(json));
+            view.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            Assert.True(DressingRoomHost.Open());
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, view.PageLoads);
+            Assert.Contains(sent, o => (string?)o["type"] == "init");
+            release.Step();                    // a release armed before the open never takes an open room
+            Assert.True(DressingRoomHost.IsOpen);
+            DressingRoomHost.DoorShown(true);  // nor does a warm-up
+            steps.Single(s => s.After == DressingRoomHost.WarmAfter).Step();
+            Assert.Equal(1, view.PageLoads);
+            steps.Clear();
+
+            // closed and not opened again: the page goes after ReleaseAfter; the next press loads it again
+            DressingRoomHost.CloseFor(DressingRoomHost.ClosePanic);
+            var afterClose = Assert.Single(steps, s => s.After == DressingRoomHost.ReleaseAfter);
+            afterClose.Step();
+            Assert.True(DressingRoomHost.Open());
+            Assert.Equal(2, view.PageLoads);
+        }
+        finally
+        {
+            DressingRoomHost.CloseForPanic();
+            DressingRoomHost.DoorShown(false);
+            (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl, DressingRoomHost.WarmAllowed, DressingRoomHost.Schedule) = (oldPanel, oldUrl, oldAllowed, oldSchedule);
+        }
+    });
 }

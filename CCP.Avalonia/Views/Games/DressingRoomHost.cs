@@ -94,7 +94,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             int session = 0;
             session = view.Open(why => WantsClose(session, why));
             if (session == 0) { Log.Information("DressingRoom: no room under the panel's bar"); return false; }
-            (_view, _session) = (view, session);
+            (_view, _session, _kept) = (view, session, view);
+            StopTimer(ref _releaseTimer);
             DressingRoomShop.Start();
             view.KeptPageMessage = m => { if ((string?)m["type"] == "look") StoreLook(m["look"]); };
             view.Load(session, PageUrl(), () => view.Post(session, new { type = "init", gentle = Gentle(), look = LookForPage() }), m => OnPage(session, m));
@@ -149,6 +150,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 try { view?.Close(session, animate: reason == CloseBack); }
                 catch (Exception ex) { Log.Debug("DressingRoom: sheet close: {E}", ex.Message); }
                 Log.Information("DressingRoom: closed ({Reason})", reason);
+                ArmRelease(view);
             }
             finally { _closing = false; }
         }
@@ -162,5 +164,83 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         /// <summary>PanicSurfaces "dressing-room".</summary>
         internal static void CloseForPanic() => CloseFor(ClosePanic);
+
+        // ============================== loading behind the scenes (lane zroomload) ==============================
+        // Owner 2026-12-10 ("the framerate is super slow when loading the dressing page, we might wanna load behind the
+        // scenes and have a loading page"): the page shows its own loading card until she is ready (room.js), and the
+        // room is warmed before the first press. When the hanger shows and the app is idle (no engine, session or
+        // Lockdown on screen) the panel's dressing sheet loads the page hidden, so a press opens it at once; the page
+        // builds her there and draws nothing until it is opened. A room not opened for ReleaseAfter (after its warm-up
+        // or its last close) lets its page go, browser and memory with it; the next press then opens it cold, behind its
+        // loading card. A released room is warmed again only when the hanger shows anew.
+
+        /// <summary>How long the hanger shows before the room is warmed, and how long a kept room waits unused before it
+        /// is let go.</summary>
+        internal static readonly TimeSpan WarmAfter = TimeSpan.FromSeconds(15), ReleaseAfter = TimeSpan.FromMinutes(10);
+
+        /// <summary>Whether a warm-up may start now (a seam for tests): never while the show is on screen.</summary>
+        internal static Func<bool> WarmAllowed { get; set; } = () => !ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.PanelQuiet;
+
+        /// <summary>Starts a one-shot timer (a seam: tests run the step at once or count it).</summary>
+        internal static Func<TimeSpan, Action, IDisposable?> Schedule { get; set; } = static (after, step) =>
+        {
+            var t = new DispatcherTimer { Interval = after };
+            t.Tick += (_, _) => { t.Stop(); step(); };
+            t.Start();
+            return new TimerStop(t);
+        };
+
+        private sealed class TimerStop(DispatcherTimer t) : IDisposable { public void Dispose() => t.Stop(); }
+
+        private static IDisposable? _warmTimer, _releaseTimer;
+        private static bool _doorShown;
+        private static CounterSheetView? _kept;   // the sheet whose page this host warmed or opened
+
+        private static void StopTimer(ref IDisposable? timer) { timer?.Dispose(); timer = null; }
+
+        /// <summary>The tube's hanger came or went (AvatarTubeWindow.UpdateDressingRoomDoor). Shown: warm the room after
+        /// <see cref="WarmAfter"/>. Gone: no warm-up, and a kept room is let go after <see cref="ReleaseAfter"/>.</summary>
+        internal static void DoorShown(bool shown)
+        {
+            _doorShown = shown;
+            StopTimer(ref _warmTimer);
+            if (shown) _warmTimer = Schedule(WarmAfter, WarmStep);
+            else if (!IsOpen) ArmRelease(_kept);
+        }
+
+        /// <summary>The warm-up's step: load the page hidden in the panel's sheet, or try again later when the show is on
+        /// screen or the panel is hidden (a hidden window has no room to load into).</summary>
+        internal static void WarmStep()
+        {
+            _warmTimer = null;
+            if (!_doorShown || IsOpen) return;
+            if (!WarmAllowed() || PanelDoor() is not { IsVisible: true } panel || panel.WindowState == WindowState.Minimized)
+            {
+                _warmTimer = Schedule(TimeSpan.FromMinutes(1), WarmStep);
+                return;
+            }
+            if (panel is not IDressingRoomDoor door || door.DressingSheet is not { } view) return;
+            try
+            {
+                if (!view.WarmPageNow(PageUrl())) return;   // it has a page already (warm, kept or open)
+                Log.Information("DressingRoom: warming the room in the background");
+                _kept = view;
+                ArmRelease(view);
+            }
+            catch (Exception ex) { Log.Debug("DressingRoom: warm-up: {E}", ex.Message); }
+        }
+
+        private static void ArmRelease(CounterSheetView? view)
+        {
+            StopTimer(ref _releaseTimer);
+            if (view == null) return;
+            _releaseTimer = Schedule(ReleaseAfter, () =>
+            {
+                _releaseTimer = null;
+                if (IsOpen) return;
+                try { if (view.ReleasePage()) Log.Information("DressingRoom: let the room go (not opened for {Min} minutes)", (int)ReleaseAfter.TotalMinutes); }
+                catch (Exception ex) { Log.Debug("DressingRoom: release: {E}", ex.Message); }
+            });
+        }
     }
 }
