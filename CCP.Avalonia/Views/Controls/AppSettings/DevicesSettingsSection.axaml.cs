@@ -97,6 +97,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             _lockdown = LockdownService.Current;
             if (_lockdown != null) { _lockdown.LockdownActivated += OnLockdownChanged; _lockdown.LockdownDeactivated += OnLockdownChanged; }
             ApplyLockdownHold();
+            Attached.Add(this);
+        }
+
+        /// <summary>Sections on screen now; only the UI thread touches the set.</summary>
+        private static readonly System.Collections.Generic.HashSet<DevicesSettingsSection> Attached = new();
+
+        /// <summary>
+        /// WPF MainWindow.SyncNoPanicState (MainWindow.xaml.cs:2391-2409), seeded as <c>LockdownService.PanicKeyUiSync</c>
+        /// (App.xaml.cs:3652): Lockdown on and off, its crash recovery, a remote "enable panic" and a leash cut flip
+        /// <c>PanicKeyEnabled</c> behind the box, which then repaints at once instead of on the next visit. The global
+        /// hook half of WPF's method has nothing to do here: this head's panic hook reads the setting on every key.
+        /// </summary>
+        internal static void SyncNoPanicState()
+        {
+            if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(SyncNoPanicState); return; }
+            foreach (var section in System.Linq.Enumerable.ToArray(Attached)) section.PaintNoPanic();
+        }
+
+        private void PaintNoPanic()
+        {
+            var was = _loading;
+            _loading = true;
+            try { ChkNoPanic.IsChecked = !CoreSettings.Current.PanicKeyEnabled; }
+            finally { _loading = was; }
         }
 
         /// <summary>WPF RefreshDeviceSettingsLists: tabs stay attached when hidden, so attachment alone
@@ -144,6 +168,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             if (Overlays.GazeDebugCursor.Active is { } cursor) cursor.Closed -= CursorClosed;
             if (_lockdown != null) { _lockdown.LockdownActivated -= OnLockdownChanged; _lockdown.LockdownDeactivated -= OnLockdownChanged; _lockdown = null; }
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= OnCurrentReplaced;
+            Attached.Remove(this);
             base.OnDetachedFromVisualTree(e);
         }
 
