@@ -220,6 +220,8 @@ public sealed class AvatarTubeProofStills
             void Add(Window w)
             {
                 if (!w.IsVisible || w.Content is not Control root || root.Bounds.Width < 1) return;
+                // A still is one frame: settle the bubble's 160 ms fade-in (headless runs no transition clock).
+                if (root.Transitions != null) { root.Transitions = null; root.Opacity = 1; }
                 double k = w.RenderScaling > 0 ? w.RenderScaling : 1;
                 var size = new PixelSize((int)Math.Ceiling(root.Bounds.Width * k), (int)Math.Ceiling(root.Bounds.Height * k));
                 using var rtb = new RenderTargetBitmap(size, new Vector(96 * k, 96 * k));
