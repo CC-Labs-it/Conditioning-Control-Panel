@@ -193,8 +193,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (Named<Tabs.AssetsTabView>("AssetsTab") is not { } tab) return;
                 tab.RemoteMediaBlock.BringIntoView();
                 // WPF MainWindow.OnlineMeter.cs:353: pinned only when the "?" is on screen. The card lives in RemoteMediaDetails
-                // (WPF AssetsTabView.xaml:350), which the tab folds away while the media source is local.
-                if (tab.OnlineHelp is { IsEffectivelyVisible: true } help)
+                // (WPF AssetsTabView.xaml:350), which the tab folds away while the media source is local. WPF's IsVisible is
+                // false for a control not in a shown tree; Avalonia's IsEffectivelyVisible stays true on a "?" whose folded
+                // ContentControl was never measured (no template, so no visual parent), so the visual tree is asked too.
+                if (tab.OnlineHelp is { IsEffectivelyVisible: true } help && TopLevel.GetTopLevel(help) is not null)
                     global::ConditioningControlPanel.Avalonia.Views.Controls.Leash.LeashHelpButton.Pin(help);
             }, DispatcherPriority.Loaded);
         }
