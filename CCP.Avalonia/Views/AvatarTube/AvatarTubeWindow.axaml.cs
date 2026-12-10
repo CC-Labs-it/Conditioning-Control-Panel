@@ -643,6 +643,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// caption (UpdateTitleDisplay) upper-cases the companion branch of this.</summary>
         internal static string AvatarSetTitle(int setNumber)
         {
+            if (NeutralTubeTitle() is { } neutral) return neutral;   // WPF Avatar.cs:953
             if (CoreMods.ActiveModPackage?.Manifest.CustomAvatarSets?.FirstOrDefault(c => c.SetNumber == setNumber) is { } custom
                 && !string.IsNullOrWhiteSpace(custom.Label)) // WPF Avatar.cs:938 falls through
                 return CoreMods.MakeModAware(custom.Label);
@@ -1197,6 +1198,14 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// </summary>
         private void UpdateTitleDisplay()
         {
+            // WPF Avatar.cs:544-551: CCP Default wears the house animated avatar under its own neutral
+            // companion name, never the legacy level titles the Bambi / Sissy set carries.
+            if (NeutralTubeTitle() is { } neutral)
+            {
+                _txtAvatarTitle.Text = neutral.ToUpperInvariant();
+                _txtAvatarLevel.IsVisible = false;
+                return;
+            }
             if (IsPortraitMode && _portrait != null) { UpdatePortraitTitle(); return; }
             var companionId = CompanionForAvatarSet(_currentAvatarSet);
             if (companionId.HasValue)
