@@ -9,7 +9,10 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Collections;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Data;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -469,31 +472,48 @@ public static class LeashHelpButton
         b.Focusable = false;   // WPF: never takes focus, so Enter/Escape stay with the card and panic.
         b.HorizontalContentAlignment = HorizontalAlignment.Center;
         b.VerticalContentAlignment = VerticalAlignment.Center;
-        b.Cursor = new Cursor(StandardCursorType.Help);
-        var ctl = new Controller(b, slip);
-        Controllers.AddOrUpdate(b, ctl);
-        b.Click += (_, e) => { e.Handled = true; ctl.TogglePin(); };
+        // WPF :433-447: the Pill's own hand cursor (only the badged row icon wears the help cursor).
+        Wire(b, slip);
         return b;
     }
 
-    // WPF LeashHelpSlip.cs:515: the row icon opens the slip and carries its small corner badge.
+    private static Controller Wire(Button b, Func<Control> slip)
+    {
+        var ctl = new Controller(b, slip);
+        Controllers.AddOrUpdate(b, ctl);
+        b.Click += (_, e) => { e.Handled = true; ctl.TogglePin(); };
+        return ctl;
+    }
+
+    private static readonly IBrush BadgeRim = new ImmutableSolidColorBrush(Color.FromArgb(0xAA, 0xB9, 0x9C, 0xFF));
+
+    // WPF LeashHelpSlip.cs:455-497: the row icon is its own "?": a bare ContentPresenter button (no pill, no hover
+    // wash, no lift), the help cursor, and a small badge on the icon's top-right corner (rim 0xAA, "?" nudged up 1).
     internal static Button Badged(Control face, LeashHelpEntry entry, Func<string> theirName)
     {
-        var b = Create(entry, theirName);
-        Controllers.GetValue(b, _ => throw new InvalidOperationException()).StopOnPanic = true;
-        var cell = new Grid { Background = Brushes.Transparent, Children = { face } };
+        var cell = new Grid { Background = Brushes.Transparent, ClipToBounds = false, Children = { face } };
         cell.Children.Add(new Border
         {
             Tag = "leash-slip-badge", Width = 11, Height = 11, CornerRadius = new CornerRadius(5.5),
-            Background = Badge, BorderBrush = BadgeLine, BorderThickness = new Thickness(1),
+            Background = Badge, BorderBrush = BadgeRim, BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, -6.6, -3.3, 0), IsHitTestVisible = false,
             Child = new TextBlock { Text = "?", FontFamily = F.Display, FontWeight = FontWeight.Bold,
-                FontSize = 8, Foreground = F.Lilac, HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center },
+                FontSize = 11 * 0.72, Foreground = F.Lilac, HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -1, 0, 0) },
         });
-        b.Content = cell; b.Background = Brushes.Transparent; b.BorderThickness = new Thickness(0);
-        b.VerticalAlignment = VerticalAlignment.Center;
+        var b = new Button
+        {
+            Content = cell, Focusable = false, Cursor = new Cursor(StandardCursorType.Help), VerticalAlignment = VerticalAlignment.Center,
+            Tag = "leash-slip-help:" + entry.Id, Padding = new Thickness(0), MinWidth = 0, MinHeight = 0,
+            ClipToBounds = false,
+            Template = new FuncControlTemplate<Button>((_, _) => new ContentPresenter
+            {
+                Name = "PART_ContentPresenter", ClipToBounds = false,
+                [~ContentPresenter.ContentProperty] = new TemplateBinding(ContentControl.ContentProperty),
+            }),
+        };
+        Wire(b, () => new LeashHelpSlip(entry, theirName())).StopOnPanic = true;
         return b;
     }
 

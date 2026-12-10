@@ -440,8 +440,15 @@ public sealed class LeashCardsTests
             var help = row.GetLogicalDescendants().OfType<Button>().Single(b => (b.Tag as string)?.StartsWith("leash-slip-help:") == true);
             var icon = Assert.Single(help.GetLogicalDescendants().OfType<IconGlyph>());
             Assert.Equal(kind, icon.Kind); Assert.Equal(color, icon.Foreground);
-            Assert.Single(help.GetLogicalDescendants().OfType<Border>().Where(b => (string?)b.Tag == "leash-slip-badge"));
+            var badge = Assert.Single(help.GetLogicalDescendants().OfType<Border>().Where(b => (string?)b.Tag == "leash-slip-badge"));
             Assert.False(help.Focusable);
+            // Lane y46 (z18 note), WPF LeashHelpSlip.cs:455-497: a bare ContentPresenter button, not a pill (no hover wash,
+            // no lift), the help cursor, and the badge rim at 0xAA with its "?" nudged up 1.
+            Assert.DoesNotContain(FriendsDrawer.PillClass, help.Classes);
+            Assert.Null(help.RenderTransform);
+            Assert.Equal(new global::Avalonia.Input.Cursor(global::Avalonia.Input.StandardCursorType.Help).ToString(), help.Cursor?.ToString());
+            Assert.Equal(global::Avalonia.Media.Color.FromArgb(0xAA, 0xB9, 0x9C, 0xFF), ((global::Avalonia.Media.ISolidColorBrush)badge.BorderBrush!).Color);
+            Assert.Equal(new global::Avalonia.Thickness(0, -1, 0, 0), ((TextBlock)badge.Child!).Margin);
         }
         Click(card, "leash-btn:assign");
         Check("leash-row:assign:Minutes", IconKind.Clock, FriendsDrawer.Gold);
@@ -458,6 +465,27 @@ public sealed class LeashCardsTests
         Check("leash-row:reward:praise", IconKind.Heart, FriendsDrawer.Pink);
         Check("leash-row:reward:pardon", IconKind.Cut, FriendsDrawer.Lilac);
         Check("leash-row:reward:credit", IconKind.LockClosed, FriendsDrawer.Mint);
+        if (FriendsDrawerStills.Dir != null)
+        {
+            var w = new Window { Width = 340, Height = 900, Content = card, Background = FriendsDrawer.Foot, SizeToContent = SizeToContent.Height };
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            // WPF :455-497: the badge hangs outside the icon's box, so nothing between it and the card may clip it.
+            var badge = card.GetLogicalDescendants().OfType<Border>().First(b => (string?)b.Tag == "leash-slip-badge");
+            for (var v = global::Avalonia.VisualTree.VisualExtensions.GetVisualParent(badge); v != null && !ReferenceEquals(v, card);
+                 v = global::Avalonia.VisualTree.VisualExtensions.GetVisualParent(v))
+                Assert.False(v.ClipToBounds, $"{v.GetType().Name} {(v as Control)?.Tag} clips the row badge");
+            FriendsDrawerStills.Save(w, null, "y46-holder-badged-rows.png");
+            w.Close();
+        }
+    });
+
+    [Fact] // Lane y46 (z18 note), WPF LeashHelpSlip.cs:433-447: the plain "?" is a FriendsLook.Pill, so it wears the hand.
+    public void PlainHelpButtonWearsThePillsHandCursor() => Run(() =>
+    {
+        var help = LeashHelpButton.Create(LeashHelpCatalog.Get("tug")!, () => "Vex");
+        Assert.Contains(FriendsDrawer.PillClass, help.Classes);
+        Assert.Equal(new global::Avalonia.Input.Cursor(global::Avalonia.Input.StandardCursorType.Hand).ToString(), help.Cursor?.ToString());
     });
 
     [Fact] // A panic closes the new badge slip through the existing leash-task surface.
