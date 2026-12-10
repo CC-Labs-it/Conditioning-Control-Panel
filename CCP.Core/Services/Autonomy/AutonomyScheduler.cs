@@ -380,10 +380,15 @@ namespace ConditioningControlPanel.Services
             var action = Pick(candidates, MoodAt(now.Hour), s.AutonomyIntensity, Rng);
             if (action is not { } a) { Log.Warning("Autonomy: no action this head can perform is enabled"); return; }
 
-            if (Rng.Next(100) < s.AutonomyAnnouncementChance && AnnouncementPhrases.TryGetValue(a, out var phrases))
+            // WPF ExecuteAutonomousAction :906-941: the roll is for every action. An action with no
+            // phrase (Spoken Mantra) says nothing, but still waits the 2 s and shows its banner.
+            if (Rng.Next(100) < s.AutonomyAnnouncementChance)
             {
-                var phrase = phrases[Rng.Next(phrases.Length)];
-                try { AnnouncementMade?.Invoke(this, phrase); } catch { }
+                if (AnnouncementPhrases.TryGetValue(a, out var phrases))
+                {
+                    var phrase = phrases[Rng.Next(phrases.Length)];
+                    try { AnnouncementMade?.Invoke(this, phrase); } catch { }
+                }
                 _pending = (a, now.AddSeconds(2), _generation);
             }
             else Run(a, announced: false);
