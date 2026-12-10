@@ -590,6 +590,11 @@ public sealed class MediaHistoryWindowTests
         {
             App.MediaHistory = history;
             var url = "https://cdn.example.com/" + string.Concat(Enumerable.Repeat("a-very-long-path-segment/", 24)) + "x.jpg";
+            // Evidence runs only: real pictures from the local kit sit under the link, so the list shows real thumbs.
+            var evidence = System.Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR");
+            var kit = @"C:\tc-ad\pics\2026-11-26\stills";
+            if (!string.IsNullOrEmpty(evidence) && Directory.Exists(kit))
+                history.RecordImages(Directory.GetFiles(kit, "*.jpg").Take(4).ToArray());
             history.RecordImages(new[] { url });
             w = new MediaHistoryWindow();
             w.Show();
@@ -604,6 +609,14 @@ public sealed class MediaHistoryWindowTests
             w.UpdateLayout();
             Assert.True(scroll.Bounds.Height <= 54);
             Assert.True(scroll.Extent.Height > scroll.Viewport.Height);   // the rest of the link is a scroll away
+            if (!string.IsNullOrEmpty(evidence))
+            {
+                Directory.CreateDirectory(evidence);
+                for (int i = 0; i < 20; i++) { Dispatcher.UIThread.RunJobs(); System.Threading.Thread.Sleep(50); }   // thumbs decode
+                HeadlessRendering.RenderLiveTree(w);
+                using var frame = w.CaptureRenderedFrame();
+                frame?.Save(Path.Combine(evidence, "MediaLog-long-link.png"));
+            }
         }
         finally
         {
