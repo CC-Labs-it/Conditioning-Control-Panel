@@ -14,6 +14,8 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
+// Runs alone: its headless click pats the process-wide EmiState.Current and its finally writes the count back after Task.Delay awaits, which moved other tests' pat counts.
+[Collection(RunsAloneCollection.Name)]
 public sealed class EmiDeskMoveTests
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
