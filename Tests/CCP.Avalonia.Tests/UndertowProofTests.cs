@@ -36,7 +36,7 @@ public sealed class UndertowProofTests
         var provider = CoreSettings.ServiceProvider;
         var service = new SettingsService();
         var saved = (CoreEntitlement.HasPremiumProvider, SuperAccess.TryingProvider, SuperStageHost.CursorProvider,
-            SuperStageHost.ClickProvider, UndertowOverlay.BlurShowing);
+            SuperStageHost.ClickProvider, UndertowOverlay.BlurShowing, UndertowOverlay.ClickProvider);
         var all = Environment.GetEnvironmentVariable("CCP_SUPER_ALL");
         try
         {
@@ -50,6 +50,7 @@ public sealed class UndertowProofTests
             SuperAccess.TryingProvider = () => null;
             SuperStageHost.CursorProvider = () => (400, 300);
             SuperStageHost.ClickProvider = () => (false, false);
+            UndertowOverlay.ClickProvider = () => (false, false);
             UndertowOverlay.BlurShowing = () => true;
             UndertowOverlay.Stop();
             body(s);
@@ -58,7 +59,7 @@ public sealed class UndertowProofTests
         {
             UndertowOverlay.Stop();
             (CoreEntitlement.HasPremiumProvider, SuperAccess.TryingProvider, SuperStageHost.CursorProvider,
-                SuperStageHost.ClickProvider, UndertowOverlay.BlurShowing) = saved;
+                SuperStageHost.ClickProvider, UndertowOverlay.BlurShowing, UndertowOverlay.ClickProvider) = saved;
             Environment.SetEnvironmentVariable("CCP_SUPER_ALL", all);
             CoreSettings.ServiceProvider = provider;
             LocalizationManager.Instance.SetLanguage(language);

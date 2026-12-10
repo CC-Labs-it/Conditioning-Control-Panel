@@ -10,6 +10,7 @@ using Avalonia.Platform;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Skia;
 using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Controls.Fx;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Services.Safety;
 using ConditioningControlPanel.Services.Super;
@@ -24,7 +25,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// Steam on this head: the pink filter's Super look (WPF <c>Services/Compositor/SteamLayer</c>).
     /// The rules and the picture are Core's (<see cref="SuperStageHost"/>, <see cref="SteamDraw"/>,
     /// <see cref="SteamWordsDraw"/>); this class seeds the stage's seams, steps it on a 30 fps clock
-    /// and swaps the tint windows' flat wash for a <see cref="SteamCanvas"/> while the fog is on.
+    /// and lays a <see cref="SteamCanvas"/> over the tint windows' flat wash while the fog is on; the wash steps
+    /// aside behind its veil only while Steam really replaces it (<see cref="PinkFilterOverlay.PushStepAside"/>).
     ///
     /// <para><b>Rides the tint windows on purpose.</b> They already carry the two refusals that
     /// matter (click-through and per-pixel transparency, <see cref="PinkFilterOverlay"/>), the
@@ -64,8 +66,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>The fog is what the tint windows draw right now.</summary>
         internal static bool On { get; private set; }
 
-        /// <summary>The Gentle visuals fade in, 0..1 (1 while Gentle is off): a fresh fog rises from
-        /// nothing over <see cref="GentleVisuals.FadeSeconds"/>, as WPF SteamLayer (GentleFades). Off and
+        /// <summary>The Gentle visuals fade in, 0..1 (1 while Gentle is off): a fresh fog layer, words included, rises
+        /// from nothing over <see cref="GentleVisuals.FadeSeconds"/>, as WPF SteamLayer (GentleFades). Off and
         /// panic cut, as the Whirlpool does here: the Core stage drops the fog field the moment Steam goes off.</summary>
         internal static double ShowAlpha { get; private set; } = 1;
 
@@ -128,6 +130,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <c>SteamLayer.Hide</c> does.</summary>
         private static void Set(bool on)
         {
+            bool was = On;
             On = on;
             if (!on) AfterglowLineOverlay.ClearFogLine();
             foreach (var w in PinkFilterOverlay.Shown) w.SetSteam(on);
@@ -135,14 +138,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (on)
             {
                 StepVersion++;
-                if (_timer == null)
+                if (!was)
                 {
-                    _last = 0;
+                    // WPF SteamLayer GentleFades: a fresh fog layer rises from nothing, words and all.
                     ShowAlpha = GentleVisuals.On ? 0 : 1;
                     ReadLook();
-                    _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render, Tick);
-                    _timer.Start();
                 }
+                StartTimer();
                 var canvases = SnapshotCanvases();
                 if (canvases.Length > 0)
                 {
@@ -154,14 +156,42 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             else
             {
-                if (_timer != null)
-                {
-                    _timer.Stop();
-                    _timer = null;
-                }
                 foreach (var c in SnapshotCanvases()) c.ResetTickSnapshot();
+                // Panic or the engine stop: the tint goes with the fog, nothing left to fade back.
+                if (!SuperStageHost.EngineUp()) PinkFilterOverlay.SnapVeil();
+            }
+            if (!on && PinkFilterOverlay.VeilSettled) StopTimer();
+            SyncStageClock();
+            // The flat tint steps aside while the fog replaces it, and comes back from behind its veil after. Last: the
+            // Super read can re-enter the stage's Sync (a settings swap raises every effect), so nothing of this switch
+            // runs after it. No tint on screen, nothing to veil: the tint's own show pushes before it maps.
+            if (PinkFilterOverlay.IsShowing)
+            {
+                PinkFilterOverlay.PushStepAside();
+                if (!PinkFilterOverlay.VeilSettled) StartTimer();
             }
         }
+
+        /// <summary>The flat tint's veil needs the clock (it steps on Steam's tick, WPF PinkTintLayer.Update).</summary>
+        internal static void WakeVeil() => StartTimer();
+
+        private static void StartTimer()
+        {
+            if (_timer != null) return;
+            _last = 0;
+            _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render, Tick);
+            _timer.Start();
+        }
+
+        private static void StopTimer()
+        {
+            if (_timer == null) return;
+            _timer.Stop();
+            _timer = null;
+        }
+
+        /// <summary>True while the Steam tick runs (the fog, or the flat tint's veil moving).</summary>
+        internal static bool IsTicking => _timer != null;
 
         private static void Tick(object? sender, EventArgs e)
         {
@@ -170,22 +200,82 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 long now = Stopwatch.GetTimestamp();
                 double dt = _last == 0 ? 0 : Math.Min((now - _last) / (double)Stopwatch.Frequency, 0.1);
                 _last = now;
-                _poolAge += dt;
-                if (ShowAlpha < 1) ShowAlpha = GentleVisuals.On ? Math.Min(1, ShowAlpha + dt / GentleVisuals.FadeSeconds) : 1;
-                if (_poolAge > 50) ReadPool();
-                ReadLook();
-                var canvases = SnapshotCanvases();
-                lock (Gate)
+                if (On)
                 {
-                    SuperStageHost.Step();
-                    T += dt;
-                    StepVersion++;
-                    foreach (var c in canvases) c.PublishFromUiTickLocked();
+                    _poolAge += dt;
+                    if (ShowAlpha < 1) ShowAlpha = GentleVisuals.On ? Math.Min(1, ShowAlpha + dt / GentleVisuals.FadeSeconds) : 1;
+                    if (_poolAge > 50) ReadPool();
+                    ReadLook();
+                    var canvases = SnapshotCanvases();
+                    lock (Gate)
+                    {
+                        // The stage clock steps the stage every frame while it runs (WPF SteamLayer.Update); else here.
+                        if (!StageClockRunning) SuperStageHost.Step();
+                        T += dt;
+                        StepVersion++;
+                        foreach (var c in canvases) c.PublishFromUiTickLocked();
+                    }
+                    foreach (var w in PinkFilterOverlay.Shown) w.InvalidateSteam();
+                    PinkFilterOverlay.InvalidateHostedSteam();
+                    // WPF's 500 ms reconciler re-asks every tick: a hold that ended or a lapse moves the tint.
+                    if (PinkFilterOverlay.IsShowing) PinkFilterOverlay.PushStepAside();
                 }
-                foreach (var w in PinkFilterOverlay.Shown) w.InvalidateSteam();
-                PinkFilterOverlay.InvalidateHostedSteam();
+                PinkFilterOverlay.StepVeil(dt);
+                if (!On && PinkFilterOverlay.VeilSettled) StopTimer();
             }
             catch (Exception ex) { Log.Debug("Steam: tick failed: {E}", ex.Message); }
+        }
+
+        // ---- the stage clock (audit d5 A5: pool rest detection) ----
+        // WPF steps the shared stage on every engine frame at the display's refresh (SteamLayer.Update and
+        // WhirlpoolLayer.Update call SuperStageHost.Step, CompositorEngine.cs:248), and the stage smooths the cursor
+        // speed 0.3 a step (SuperStageHost.cs:137), so how fast a stopped cursor reads as resting (the pool takes the
+        // spot, the cursor stops wiping) follows the frame rate. The fog and the pool still repaint about 30 times a
+        // second on their own ticks; only the step rides every frame of a Super surface's window.
+        private static FrameClock? _stageClock;
+        private static Visual? _stageOwner;
+        private static long _lastStageFrame;
+
+        /// <summary>The frame clock stepped the stage within the last 100 ms, so the 30 fps ticks leave the step to it.
+        /// A window whose frames stop coming (closed, hidden, a headless run) hands the step straight back to them.</summary>
+        internal static bool StageClockRunning => _stageClock != null && _lastStageFrame != 0
+            && Stopwatch.GetElapsedTime(_lastStageFrame).TotalSeconds < 0.1;
+
+        /// <summary>The every-frame stage clock exists (tests).</summary>
+        internal static bool StageClockArmed => _stageClock != null;
+
+        /// <summary>Start the every-frame stage step while the fog or the pool is up, stop it when both are gone. UI thread.</summary>
+        internal static void SyncStageClock()
+        {
+            bool want = On || WhirlpoolOverlay.On;
+            var owner = want ? StageClockOwner() : null;
+            if (_stageClock != null && ReferenceEquals(owner, _stageOwner)) return;
+            _stageClock?.Stop();
+            _stageClock = null;
+            _stageOwner = null;
+            _lastStageFrame = 0;
+            if (owner == null) return;   // nothing up, or no surface on screen yet: the 30 fps ticks step the stage
+            _stageOwner = owner;
+            _stageClock = new FrameClock(owner) { Interval = TimeSpan.Zero };
+            _stageClock.Tick += (_, _) =>
+            {
+                try
+                {
+                    lock (Gate) SuperStageHost.Step();
+                    _lastStageFrame = Stopwatch.GetTimestamp();
+                }
+                catch (Exception ex) { Log.Debug("Super stage: frame step failed: {E}", ex.Message); }
+            };
+            _stageClock.Start();
+        }
+
+        /// <summary>A window the fog or the pool draws in: its frames pace the stage step.</summary>
+        private static Visual? StageClockOwner()
+        {
+            Visual? v = PinkFilterOverlay.Shown.Count > 0 ? PinkFilterOverlay.Shown[0]
+                : PinkFilterOverlay.HostedShown.Count > 0 ? PinkFilterOverlay.HostedShown[0].Root
+                : SpiralOverlay.PulseOwner;
+            return v != null && TopLevel.GetTopLevel(v) != null ? v : null;
         }
 
         private static void ReadLook()
@@ -225,6 +315,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             public double Strength;
             public string? Font;
             public bool SteamOn;
+            /// <summary>The Gentle visuals fade-in of the whole layer, fog and words (WPF BaseLayer.VisibilityAlpha).</summary>
+            public double ShowAlpha = 1;
             /// <summary>Two-tone (shop look, WPF SteamLayer.cs:123-137): this slot's own mix grid and colour ramp,
             /// filled on the UI tick, read by the render thread only after the slot is handed over.</summary>
             public bool TwoTone;
@@ -341,7 +433,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var pool = SteamOverlay.Pool;
             var look = SteamOverlay.Look;
             double showAlpha = SteamOverlay.ShowAlpha;
-            double strength = PinkComfortLimit.FogStrength(SteamOptions.Strength(look.Opacity)) * showAlpha;
+            // WPF SteamLayer.Render: the fog at its own strength; the Gentle fade-in is the layer's alpha (below).
+            double strength = PinkComfortLimit.FogStrength(SteamOptions.Strength(look.Opacity));
             // WPF SteamLayer.cs:122-137: the filter's own colour always (the shop sells no fog colours); the worn
             // Two-tone adds its second colour, moving through the fog on the mix's shared clock (still at motion Off,
             // half at Reduced and under Gentle visuals, whose level cap the motion level already carries). The worn
@@ -386,6 +479,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             slot.Colour = colour;
             slot.Strength = strength;
             slot.Font = set.SubliminalFont;
+            slot.ShowAlpha = showAlpha;
             slot.SteamOn = true;
 
             lock (_snapGate)
@@ -431,7 +525,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (_gone) return;
                 var bounds = new SKRect(rect.Left, rect.Top, rect.Right, rect.Bottom);
 
-                canvas.Save();
+                if (slot.ShowAlpha <= 0) return;
+                int saved = canvas.Save();
+                // WPF CompositorEngine.DrawLayers (:516-522): a layer fading in under Gentle visuals draws through one
+                // alpha layer, so the words rise with the fog and never pop in over it. At 1 there is no layer.
+                if (slot.ShowAlpha < 1)
+                {
+                    using var fade = new SKPaint { Color = SKColors.White.WithAlpha((byte)Math.Round(slot.ShowAlpha * 255)) };
+                    canvas.SaveLayer(fade);
+                }
                 try
                 {
                     canvas.Scale((float)(1 / _scale));
@@ -457,7 +559,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                         ConditioningControlPanel.Services.Looks.WornWordStyle.Current,
                         ConditioningControlPanel.Services.Looks.WornWordStyle.Motion);
                 }
-                finally { canvas.Restore(); }
+                finally { canvas.RestoreToCount(saved); }
             }
         }
 

@@ -2265,5 +2265,12 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Stricter (GUARD): a stop by hand in the first minute holds here and is undone on WPF.</li>
 <li>Tests: Core <code>SchedulerRunTests.PanicBeforeFirstTickOrGraceCallbackBlocksStartUntilWindowExit</code>, <code>SchedulerPanicTests</code>.</li>
 </ul>
+<h2 id="2026-12-10-afterglow-off-clears-fog-line">2026-12-10: The Afterglow star going off clears the fog's line (wave p9 z11, audit d5 A7)</h2>
+<ul>
+<li>Question: a finished Afterglow line is written across the Steam fog (WPF <code>SteamLayer.Line</code>, Core <code>SteamWords.Line</code>, SteamWords.cs:131). WPF clears that line only when the fog itself hides (<code>SteamLayer.Hide</code>); <code>AfterglowLineLayer.StopAll</code>, the star going off, clears the line along the bottom but leaves the last mantra in the fog, so a player who switched Afterglow off keeps seeing its words in the fog until Steam goes off.</li>
+<li>Choice: the star going off, panic and the fog going off all clear the fog's line here (<code>AfterglowLineOverlay.ClearFogLine</code>, AfterglowLineOverlay.cs:118-123, and <code>SteamOverlay.Set</code> on off, SteamOverlay.cs:135). Every other part of the line and the fog is WPF's.</li>
+<li>WPF defect, not ported: <code>SteamLayer.Line</code> surviving the Afterglow star going off.</li>
+<li>Tests: <code>AfterglowOverlayTests.AFinishedLineReachesTheFogAndClearsWithIt</code> (the fog off, panic and the star off each clear the line).</li>
+</ul>
 </body>
 </html>

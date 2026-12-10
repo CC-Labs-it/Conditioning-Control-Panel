@@ -213,4 +213,44 @@ public partial class AfterglowOverlayTests
                 if (pixels.GetPixelColor(x, y).Alpha > 0) lit++;
         Assert.True(lit > 0, "the sample line paints near the bottom");
     }
+
+    private static global::Avalonia.Platform.Screen ScreenAt(int x, bool primary)
+    {
+        var s = Screen();
+        typeof(global::Avalonia.Platform.Screen).GetProperty("Bounds")!.SetValue(s, new PixelRect(x, 0, 800, 600));
+        typeof(global::Avalonia.Platform.Screen).GetProperty("WorkingArea")!.SetValue(s, new PixelRect(x, 0, 800, 600));
+        typeof(global::Avalonia.Platform.Screen).GetProperty("IsPrimary")!.SetValue(s, primary);
+        return s;
+    }
+
+    /// <summary>Audit d5 A5: WPF's line claims the first engine host that passes the content target
+    /// (AfterglowLineLayer.cs:56), hosts kept in the desktop's screen order (CompositorEngine.cs:416-431): with both
+    /// monitors targeted and the primary second in that order, the line sits on the first, not on the primary.</summary>
+    [Fact]
+    public Task TheLineSitsOnTheFirstTargetedMonitorInScreenOrder() => With(premium: true, s =>
+    {
+        s.DualMonitorEnabled = true;
+        s.GlobalTargetMonitor = ConditioningControlPanel.Services.UI.MonitorTarget.FollowGlobal;
+        ScreenList.QueryOverride = _ => new[] { ScreenAt(0, primary: false), ScreenAt(800, primary: true) };
+        AfterglowLineOverlay.WordShown("deeper");
+        var band = Assert.Single(AfterglowLineOverlay.ActiveTextRects());
+        Assert.InRange(band.X, 0, 799);
+    });
+
+    /// <summary>Audit d5 A5: the glow wears the colour the pink filter was last told to show (WPF PinkTintLayer.LastLook,
+    /// read live on every render, AfterglowLineLayer.cs:139), so a recolour while words are up moves the glow.</summary>
+    [Fact]
+    public Task TheGlowFollowsTheLastShownTintLive() => With(premium: true, _ =>
+    {
+        var w = new TintOverlayWindow();
+        PinkFilterOverlay.Paint(w, 10, 200, 30, 0.3);
+        AfterglowLineOverlay.WordShown("deeper");
+        AfterglowLineOverlay.Step(0.05);
+        Assert.Equal(new SKColor(10, 200, 30), AfterglowLineOverlay.Glow);
+        PinkFilterOverlay.Paint(w, 40, 60, 250, 0.3);
+        AfterglowLineOverlay.Step(0.05);
+        Assert.Equal(new SKColor(40, 60, 250), AfterglowLineOverlay.Glow);
+        Assert.Equal(((byte)40, (byte)60, (byte)250), PinkFilterOverlay.LastColor);
+        w.Close();
+    });
 }

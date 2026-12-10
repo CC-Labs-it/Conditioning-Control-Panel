@@ -38,4 +38,21 @@ public class SuperPointerTests
         Assert.Equal((true, false), SuperPointer.FromX11(true)!.Value);
         Assert.Equal((false, false), SuperPointer.FromX11(false)!.Value);
     }
+
+    /// <summary>Audit d5 A3: WPF's Undertow hook takes LeftDown only (BrainDrainLayer.cs:479), so the lens has its own
+    /// left-button seam; the restless Whirlpool keeps either button (the stage seam above).</summary>
+    [Fact]
+    public void UndertowWidensOnTheLeftButtonOnly()
+    {
+        Assert.Equal(nameof(SuperPointer.LeftClick), UndertowOverlay.ClickProvider.Method.Name);
+        static short Key(int vk, short left, short right) => vk == 0x01 ? left : vk == 0x02 ? right : (short)0;
+        Assert.Equal((false, false), SuperPointer.FromLeftKey(vk => Key(vk, 0, 0)));
+        Assert.Equal((true, false), SuperPointer.FromLeftKey(vk => Key(vk, unchecked((short)0x8000), 0)));
+        Assert.Equal((false, true), SuperPointer.FromLeftKey(vk => Key(vk, 0x0001, 0)));
+        // The right button, held or tapped, never widens the lens.
+        Assert.Equal((false, false), SuperPointer.FromLeftKey(vk => Key(vk, 0, unchecked((short)0x8001))));
+        // X11: the left-only mask (Button1), never Button3.
+        Assert.True(X11Pointer.ButtonDown(1u << 8, leftOnly: true));
+        Assert.False(X11Pointer.ButtonDown(1u << 10, leftOnly: true));
+    }
 }

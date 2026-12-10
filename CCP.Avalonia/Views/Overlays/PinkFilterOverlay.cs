@@ -104,7 +104,79 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// so no slider, preset, session, mod, ramp, pulse, voice hold or Deeper band upstream can paint
         /// past it. Other TintOverlayWindow users (bubble payload wash, Pink Rush) are not the filter.</summary>
         internal static void Paint(TintOverlayWindow w, byte r, byte g, byte b, double opacity)
-            => w.SetTint(r, g, b, PinkComfortLimit.Apply(opacity));
+        {
+            _lastPaint = (r, g, b, opacity);
+            // The Accessibility limit, then the Steam step-aside veil (WPF PinkTintLayer.Render :147:
+            // PinkComfortLimit.Apply(_opacity) * SuperStepAside.Ease(_veil)); the veil only ever lowers it.
+            w.SetTint(r, g, b, PinkComfortLimit.Apply(opacity) * VeilEase);
+        }
+
+        /// <summary>The strength the flat wash paints at (the hosted tint's path; the windows go through <see cref="Paint"/>).</summary>
+        private static double Veiled(double opacity) => PinkComfortLimit.Apply(opacity) * VeilEase;
+
+        /// <summary>The veil through its smoothstep, 0..1.</summary>
+        internal static double VeilEase => ConditioningControlPanel.Services.Super.SuperStepAside.Ease(Veil);
+
+        // The colour and steady strength last painted, so a veil step repaints without re-deciding the holds.
+        private static (byte R, byte G, byte B, double Opacity) _lastPaint = (255, 105, 180, 0);
+
+        /// <summary>The colour the filter was last told to show (WPF <c>PinkTintLayer.LastLook</c>, set in SetTint): hot pink
+        /// until the tint first shows, then the last shown colour even after the filter goes off. Afterglow's glow wears it.</summary>
+        internal static (byte R, byte G, byte B) LastColor { get { var l = _lastPaint; return (l.R, l.G, l.B); } }
+
+        /// <summary>WPF <c>PinkTintLayer</c>'s step-aside veil: 1 = the flat tint fully drawn, 0 = stepped aside for
+        /// Steam (Super only). WPF fades it over <see cref="ConditioningControlPanel.Services.Super.SuperStepAside.FadeSecondsFor"/>
+        /// (0.45 s, 0.9 s at Reduced, 0.12 s at Motion Off) and draws it through its smoothstep.</summary>
+        internal static double Veil { get; private set; } = 1;
+        private static bool _stepAside;
+        internal static bool VeilSettled => Veil == (_stepAside ? 0 : 1);
+
+        /// <summary>WPF <c>OverlayService.PushStepAside</c> (OverlayService.cs:295-306): the flat tint steps aside
+        /// while Steam really replaces it (<c>SuperAccess.ReplacesBase(Creep)</c>: the star on, a real unlock, never a
+        /// weekly try) and nobody else holds the overlay: a timed pop, a voice / remote / Deeper sustained hold or a
+        /// session ramp keep it drawn. Only the compositor's tint steps aside on WPF (no Steam without it), so with the
+        /// "Unified overlay renderer" switch off the tint never does here either. A tint not on screen snaps, so a fresh
+        /// show under Super only starts hidden and never flashes. UI thread, cheap, idempotent.</summary>
+        internal static void PushStepAside()
+        {
+            bool held = VoiceOpacity.HasValue || HasTimedPayload || App.Sessions?.PinkOpacity != null;
+            bool replaces = false;
+            try
+            {
+                replaces = UnifiedRenderer.On && ConditioningControlPanel.Services.Super.SuperAccess.ReplacesBase(
+                    ConditioningControlPanel.Services.Super.SuperEffect.Creep);
+            }
+            catch (Exception ex) { Log.Debug("Pink filter: step-aside read failed: {E}", ex.Message); }
+            _stepAside = ConditioningControlPanel.Services.Super.SuperStepAside.Hides(replaces, held);
+            if (!IsShowing) { Veil = _stepAside ? 0 : 1; return; }
+            if (!VeilSettled) SteamOverlay.WakeVeil();
+        }
+
+        /// <summary>One tick of the veil (WPF PinkTintLayer.Update on the engine tick), on Steam's clock.</summary>
+        internal static void StepVeil(double dt)
+        {
+            if (VeilSettled) return;
+            Veil = ConditioningControlPanel.Services.Super.SuperStepAside.Step(Veil, _stepAside, dt,
+                ConditioningControlPanel.Services.Super.SuperStepAside.FadeSecondsFor(
+                    ConditioningControlPanel.Services.Super.SuperStepAside.LevelProvider()));
+            RepaintVeil();
+        }
+
+        /// <summary>Panic or the engine stop took Steam down with the tint: no fade back, the veil is simply up again.</summary>
+        internal static void SnapVeil()
+        {
+            _stepAside = false;
+            if (Veil == 1) return;
+            Veil = 1;
+            RepaintVeil();
+        }
+
+        private static void RepaintVeil()
+        {
+            var (r, g, b, o) = _lastPaint;
+            foreach (var w in Windows) Paint(w, r, g, b, o);
+            PaintHosted(r, g, b, o);
+        }
 
         // The voice hold (WPF "go pink" 40% floor) is the steady level while it lasts; a Takeover pulse
         // still interpolates from its captured endpoints.
@@ -158,20 +230,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             internal HostedTint(SharedOverlayHost.Lease lease, Grid root, Border flat, SolidColorBrush fill, PixelRect bounds, double scale)
                 => (Lease, Root, Flat, Fill, Bounds, Scale) = (lease, root, flat, fill, bounds, scale);
 
+            /// <summary>The fog draws over the flat wash, which stays (WPF: SteamLayer and PinkTintLayer are two layers in
+            /// the same slot); the wash steps aside behind its veil only while Steam replaces it (<see cref="PushStepAside"/>).</summary>
             internal void SetSteam(bool on)
             {
                 if (on == (Steam != null)) return;
                 if (on)
                 {
                     Steam = new SteamCanvas(Bounds, Scale);
-                    Flat.IsVisible = false;
                     Root.Children.Add(Steam);
                 }
                 else
                 {
                     Root.Children.Remove(Steam!);
                     Steam = null;
-                    Flat.IsVisible = true;
                 }
             }
 
@@ -205,7 +277,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static void PaintHosted(byte r, byte g, byte b, double opacity)
         {
-            var c = Color.FromArgb((byte)(Math.Clamp(PinkComfortLimit.Apply(opacity), 0, 1) * 255), r, g, b);
+            _lastPaint = (r, g, b, opacity);
+            var c = Color.FromArgb((byte)(Math.Clamp(Veiled(opacity), 0, 1) * 255), r, g, b);
             for (var i = 0; i < Hosted.Count; i++)
             {
                 Hosted[i].Fill.Color = c;
@@ -287,6 +360,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var wantHosted = s.UnifiedOverlayHost && ConfigureWindowForTests == null;
             if (IsShowing && _hostMode == wantHosted && layout.SequenceEqual(_shownOn))
             {
+                PushStepAside();   // WPF ApplyPinkOpacityDirect :1409: a hold that took or moved the tint shows it even under Super only
                 foreach (var w in Windows) Paint(w, r, g, b, opacity);
                 PaintHosted(r, g, b, opacity);
                 if (_hostedFade != null)
@@ -301,6 +375,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
 
             CloseWindows();
+            // WPF GetPinkLayer :254: a first show under Super only starts hidden (nothing is on screen yet, so the veil snaps).
+            PushStepAside();
 
             // Checked BEFORE anything is created, not only inside Accept: without this, a slider
             // drag on a platform that cannot do click-through flashes a topmost full-screen window
@@ -357,7 +433,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             var lease = SharedOverlayHost.Acquire(sc.Bounds, syncTint: false);
             if (lease == null) return false;
-            var fill = new SolidColorBrush(Color.FromArgb((byte)(Math.Clamp(PinkComfortLimit.Apply(opacity), 0, 1) * 255), r, g, b));
+            _lastPaint = (r, g, b, opacity);
+            var fill = new SolidColorBrush(Color.FromArgb((byte)(Math.Clamp(Veiled(opacity), 0, 1) * 255), r, g, b));
             var flat = new Border { Background = fill, IsHitTestVisible = false };
             flat.Child = new PinkTintTwoTone(flat, fill);   // the filter wears the shop Two-tone (WPF PinkTintLayer.WearsLooks)
             var root = new Grid { IsHitTestVisible = false, ZIndex = HostedZIndex(), Children = { flat } };

@@ -66,6 +66,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             foreach (var w in SpiralOverlay.Shown) w.SetPool(on);
             SpiralOverlay.SetHostedPool(on);
             SpiralOverlay.PushStepAside();
+            SteamOverlay.SyncStageClock();
             if (on)
             {
                 if (!was)
@@ -125,7 +126,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var set = CoreSettings.Current;
                 lock (SteamOverlay.Gate)
                 {
-                    if (!SteamOverlay.On) SuperStageHost.Step();
+                    if (!SteamOverlay.On && !SteamOverlay.StageClockRunning) SuperStageHost.Step();   // the stage clock steps every frame (WPF WhirlpoolLayer.Update)
                     var pool = stage.Pool;
                     Look.Step(dt, pool.Size > WhirlpoolLook.NothingSize, GentleVisuals.On, set.WhirlpoolSpiral,
                         set.WhirlpoolNewEvery, WhirlpoolLook.FindSaved);

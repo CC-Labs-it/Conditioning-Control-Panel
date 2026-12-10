@@ -12,6 +12,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Controls.Fx;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Models;
@@ -45,14 +46,15 @@ internal static class BrainDrainOverlay
         App.Notifications.Show(Loc.Get("brain_drain_capture_failed"), NotificationType.Warning, TimeSpan.FromSeconds(12));
     }
     /// <summary>The run's fixed look handed to a pump: the tier's downscale and the melt flag.</summary>
-    internal readonly record struct PumpLook(int Downscale, bool Melt);
+    /// <param name="NoiseShort">The melt's noise cell basis: the run's first monitor's capture short edge (WPF slots[0]).</param>
+    internal readonly record struct PumpLook(int Downscale, bool Melt, int NoiseShort = 0);
     /// <summary>One frame source per monitor. Windows grabs the desktop through GDI; Linux hands the pump this desktop's
     /// own frames (<see cref="DesktopFrames"/>: X11 composed without our overlays, or the ScreenCast portal), and the
     /// pump blurs and melts what it hands over (Core <c>BrainDrainFrameFx</c>).</summary>
     internal static Func<PixelRect, TimeSpan, PumpLook, BrainDrainCapturePump?> CreatePump = (bounds, interval, look) => DesktopFrames.OnWindows()
-        ? new BrainDrainCapturePump(bounds, interval, look.Downscale, look.Melt)
+        ? new BrainDrainCapturePump(bounds, interval, look.Downscale, look.Melt, look.NoiseShort)
         : DesktopFrames.Source is { } source
-            ? new BrainDrainCapturePump(() => source.Capture(bounds, look.Downscale), interval, look.Downscale, look.Melt)
+            ? new BrainDrainCapturePump(() => source.Capture(bounds, look.Downscale), interval, look.Downscale, look.Melt, look.NoiseShort)
             : null;
     /// <summary>True where the drain draws frames of its own (Windows, and Linux with a frame source). Those frames win over
     /// KWin's blur-behind where both exist, so the picture, the melt, the strength curve and the Undertow lens match WPF
@@ -138,6 +140,12 @@ internal static class BrainDrainOverlay
 
     // ---- the run (WPF OverlayService.StartBrainDrainBlur / BrainDrainLayer.Start) ----
     private static bool? _runMelt;          // fixed for one run, null while no run
+    private static bool? _runOnStage;       // the route, fixed for one run: WPF reads UseCompositor once per StartBrainDrainBlur
+    /// <summary>WPF StartBrainDrainBlur (OverlayService.cs:2399-2470) picks its route once per run: with the "Unified
+    /// overlay renderer" switch on the compositor <c>BrainDrainLayer</c> (the melt and Super Undertow live only there,
+    /// BrainDrainLayer.cs:399-400), off the legacy per-monitor window, a plain blur that ignores the melt flag (:2336-2341)
+    /// and has no lens. This run's route, or the switch when no run is up.</summary>
+    internal static bool RunOnStage => _runOnStage ?? UnifiedRenderer.On;
     private static int _adHocIntensity = 50; // strength a timed or sustained drain started the run at (WPF opacity x 100)
     private static int? _rampIntensity;     // WPF _rampBrainDrainOpacity: a Deeper band holds the strength
     private static int _timedHolds;         // WPF _timedBrainDrainHolds
@@ -233,6 +241,7 @@ internal static class BrainDrainOverlay
             // SetActive: "a re-show mid fade-out climbs from where it is"), never from nothing.
             _fadingOut = false;
             _runMelt = melt;
+            _runOnStage = UnifiedRenderer.On;   // a fresh StartBrainDrainBlur reads the route again
             _adHocIntensity = Math.Clamp(intensity, 1, 200);
             RearmPumps();
             NoteEmiOn(_adHocIntensity, melt);   // WPF fires brainDrainOn on every start; the fade-out fired brainDrainOff
@@ -241,6 +250,7 @@ internal static class BrainDrainOverlay
         else if (Hosts.Count == 0)
         {
             _runMelt = melt;
+            _runOnStage = UnifiedRenderer.On;
             _adHocIntensity = Math.Clamp(intensity, 1, 200);
         }
     }
@@ -249,8 +259,20 @@ internal static class BrainDrainOverlay
     private static (TimeSpan Interval, PumpLook Look) RunLook(AppSettings s)
     {
         var tier = AmbientFxCanvas.Env.CurrentTier;
+        int downscale = BrainDrainLook.Downscale(tier);
         return (TimeSpan.FromSeconds(1.0 / BrainDrainLook.Fps(tier, s.BrainDrainHighRefresh)),
-            new PumpLook(BrainDrainLook.Downscale(tier), _runMelt == true));
+            new PumpLook(downscale, _runMelt == true && RunOnStage, _firstMonitor is { } m ? NoiseShortFor(m, downscale) : 0));
+    }
+
+    // The run's first target monitor: WPF's one pump sizes the melt noise off its first slot for every monitor.
+    private static PixelRect? _firstMonitor;
+
+    /// <summary>WPF BrainDrainCapturePump.CreateSlot (:379-380) then EnsureNoiseTile (:659): the first monitor's capture is
+    /// 1/downscale of it in even sizes, at least 2 px, and its short edge sizes the noise cells.</summary>
+    internal static int NoiseShortFor(PixelRect monitor, int downscale)
+    {
+        int d = Math.Max(1, downscale);
+        return Math.Min(Math.Max(2, (monitor.Width / d) & ~1), Math.Max(2, (monitor.Height / d) & ~1));
     }
 
     /// <summary>New pumps on the live hosts for the run's look (WPF BrainDrainLayer.Start: StopPump, then a new pump);
@@ -375,10 +397,12 @@ internal static class BrainDrainOverlay
         if (targets.Length == 0 && screens.Count > 0) targets = new[] { screens[0] };
         bool fresh = Hosts.Count == 0 && !_recreating;
         _runMelt ??= s.BrainDrainMeltEnabled;   // a run the player's own feature starts takes the Melting switch
+        _runOnStage ??= UnifiedRenderer.On;
         // WPF OverlayService.cs:2985-3023: retain full physical bounds and scaling.
         if (Hosts.Count != targets.Length || Hosts.Where((w, i) => i < targets.Length && (!Equals(w.Tag, targets[i]) || w.Position != targets[i].Bounds.Position)).Any())
         {
             TearDownHosts(); _retryAfterUtc = utcNow.AddSeconds(_retrySeconds); _retrySeconds = Math.Min(_retrySeconds * 2, 60); // WPF :3803-3810,3858-3872.
+            _firstMonitor = targets.Length > 0 ? targets[0].Bounds : null;
             // WPF BrainDrainLayer.cs:128-134 and PerformanceProfile.cs:111-126: capture rate and downscale per tier.
             var (interval, look) = RunLook(s);
             foreach (var screen in targets)
@@ -594,10 +618,53 @@ internal static class BrainDrainOverlay
             finally { frame.Dispose(); }
         }
         // WPF BrainDrainLayer.Update: Undertow steps once a tick while the pump runs, and a repaint is due only for
-        // a new frame (WPF BrainDrainCapturePump.cs:529 publishes every frame) or a lens that moved (#853).
-        bool lens = StepUndertow();
+        // a new frame (WPF BrainDrainCapturePump.cs:529 publishes every frame) or a lens that moved (#853). While the
+        // lens is lit its own clock steps it every frame (below); this beat only lights it.
+        bool lens = !LensClockRunning && StepUndertow();
+        SyncLensClock();
         foreach (var state in Frames.Values)
             if (lens || fresh.Contains(state.Canvas)) InvalidateFrame(state.Canvas);
+    }
+
+    // ---- the lens clock (audit d5 A4) ----
+    // WPF steps Undertow and repaints a moved lens on every engine frame, at the display's refresh
+    // (CompositorEngine.cs:248, BrainDrainLayer.cs:344, 454-461), while the capture pump keeps its own 30 or 60 fps.
+    // Here the lit lens rides a frame clock on the drain host's own window (every composed frame of it), so it
+    // follows the cursor at the window's frame rate; the capture pump and the 30 fps frame beat are untouched.
+    private static FrameClock? LensClock;
+    private static long _lastLensFrame;
+
+    /// <summary>The lens clock stepped the lens within the last 100 ms. A host whose frames stop coming (a closed or
+    /// hidden window, a headless run) hands the lens straight back to the frame beat.</summary>
+    internal static bool LensClockRunning => LensClock != null && _lastLensFrame != 0
+        && System.Diagnostics.Stopwatch.GetElapsedTime(_lastLensFrame).TotalSeconds < 0.1;
+
+    /// <summary>The lens clock exists (tests).</summary>
+    internal static bool LensClockArmed => LensClock != null;
+
+    private static void SyncLensClock()
+    {
+        if (!UndertowOverlay.On || Frames.Count == 0) { StopLensClock(); return; }
+        if (LensClock != null) return;
+        LensClock = new FrameClock(Frames.Values.First().Canvas) { Interval = TimeSpan.Zero };
+        LensClock.Tick += (_, _) => LensFrame();
+        LensClock.Start();
+    }
+
+    /// <summary>One display frame of the lit lens: step it, repaint every monitor only when it moved. Internal for tests.</summary>
+    internal static void LensFrame()
+    {
+        _lastLensFrame = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (StepUndertow())
+            foreach (var state in Frames.Values) InvalidateFrame(state.Canvas);
+        if (!UndertowOverlay.On) StopLensClock();
+    }
+
+    private static void StopLensClock()
+    {
+        LensClock?.Stop();
+        LensClock = null;
+        _lastLensFrame = 0;
     }
 
     /// <summary>One Undertow step on the monitor under the cursor (WPF ScreenWidthAt); true when the lens moved.</summary>
@@ -618,7 +685,7 @@ internal static class BrainDrainOverlay
     {
         if (Hosts.Count > 0 || !BubblePayloadHost.MeltActive) NoteEmiOff();
         TearDownHosts();
-        _runMelt = null; _rampIntensity = null; _sustained = false;
+        _runMelt = null; _runOnStage = null; _rampIntensity = null; _sustained = false;
         _fadingOut = false; _fade = 1; StopFadeBeat();
     }
 
@@ -627,6 +694,7 @@ internal static class BrainDrainOverlay
     {
         FirstFrameWatchdog.Stop(); _receivedFrame = false;
         FrameBeat?.Stop(); FrameBeat = null;
+        StopLensClock();
         StopFadeBeat();   // its owner is one of the hosts closing here
         foreach (var state in Frames.Values)
         {
