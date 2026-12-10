@@ -288,6 +288,13 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
     return shot.toDataURL(type, 0.86);
   }
 
+  function blankPicture(g, w, h) {
+    try {
+      const d = g.getImageData(0, 0, w, h).data;
+      for (let i = 3; i < d.length; i += 28) if (d[i]) return false;   // every 7th pixel's alpha
+      return true;
+    } catch { return false; }
+  }
   // The same picture without stalling the page (lane zroomload): the frame is copied on the GPU in this task (so she can
   // be dressed back at once), then scaled and encoded later, off the frame; resolves to an object URL (or null).
   // Where createImageBitmap is missing it falls back to snap.
@@ -315,8 +322,12 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
     return copy.then((bmp) => new Promise((resolve) => {
       const c = document.createElement('canvas');
       c.width = w; c.height = h;
-      c.getContext('2d').drawImage(bmp, 0, 0, w, h);
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(bmp, 0, 0, w, h);
       bmp.close?.();
+      // her stage clears to transparent: a picture with not one drawn pixel is an empty one (a canvas the page did not
+      // draw), and the room queues it again instead of keeping it (lane zfix5)
+      if (blankPicture(g, w, h)) { resolve(null); return; }
       c.toBlob((b) => resolve(b ? URL.createObjectURL(b) : null), type, 0.86);
     })).catch(() => null);
   }

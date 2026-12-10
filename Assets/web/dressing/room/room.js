@@ -99,6 +99,7 @@ async function maybeReveal() {
   revealing = false;
   if (!isOpen) { pauseSoon(); return; }   // closed while her first frames came
   revealed = true;
+  lastInput = performance.now();   // the pictures still owed wait for a quiet moment after her first seconds on screen (lane zfix5)
   mark('revealed');
   cardStep(null, 1);
   const card = $('load');
@@ -373,26 +374,25 @@ function snapWith(view, setup) {
   applySync();
   return url;
 }
+// Built-in pictures are taken at once when the canvas draws; on a page the host keeps hidden (its pre-warm) they wait
+// in the queue as jobs, and one that comes back empty goes back into the queue (lane zfix5).
 async function builtinThumbs() {
-  const out = [];
-  const shoot = async (id, view, setup, after) => { out.push(snapWith(view, setup).then((u) => setThumb(id, u))); after?.(); await breath(); };
-  for (const it of items('piece').filter((i) => i.src === 'builtin')) await shoot(it.id, VIEW[it.slot] || VIEW.other, () => st.parts.wearSet(it.base ? [] : [it.id]));
-  for (const s of sets.filter((x) => x.pieces.every((id) => cat.get(id).src === 'builtin'))) {
-    await shoot(s.id, VIEW.look, () => st.parts.wearSet(s.pieces.filter((id) => !cat.get(id).base)));
-  }
-  for (const p of BODY_PRESETS) await shoot('body:' + p.id, VIEW.shape, () => { st.parts.wearSet([]); for (const [n, v] of Object.entries({ ...zeroMorphs, ...p.m })) st.morphs.setMorph(n, v); }, setMorphsNow);
-  await faceThumbs();
-  await shoot(look.hair, VIEW.hair);
-  await Promise.all(out);
-}
-async function faceThumbs() {
-  const out = [];
-  for (const p of FACE_PRESETS) {
-    out.push(snapWith({ ...VIEW.face }, () => { for (const [n, v] of Object.entries({ ...zeroMorphs, ...look.body, ...p.m })) st.morphs.setMorph(n, v); }).then((u) => setThumb('face:' + p.id, u)));
-    setMorphsNow();
+  const out = [], later = [];
+  const shoot = async (id, tab, view, setup, after) => {
+    const shot = () => { const u = snapWith(view, setup); after?.(); return u; };
+    if (!canSnap()) { later.push({ tab, id, shot, tries: 0 }); return; }
+    out.push(shot().then((u) => (u ? setThumb(id, u) : jobs.push({ tab, id, shot, tries: 1 }))));
     await breath();
+  };
+  for (const it of items('piece').filter((i) => i.src === 'builtin')) await shoot(it.id, 'clothes', VIEW[it.slot] || VIEW.other, () => st.parts.wearSet(it.base ? [] : [it.id]));
+  for (const s of sets.filter((x) => x.pieces.every((id) => cat.get(id).src === 'builtin'))) {
+    await shoot(s.id, 'looks', VIEW.look, () => st.parts.wearSet(s.pieces.filter((id) => !cat.get(id).base)));
   }
+  for (const p of BODY_PRESETS) await shoot('body:' + p.id, 'body', VIEW.shape, () => { st.parts.wearSet([]); for (const [n, v] of Object.entries({ ...zeroMorphs, ...p.m })) st.morphs.setMorph(n, v); }, setMorphsNow);
+  for (const p of FACE_PRESETS) await shoot('face:' + p.id, 'face', { ...VIEW.face }, () => { for (const [n, v] of Object.entries({ ...zeroMorphs, ...look.body, ...p.m })) st.morphs.setMorph(n, v); }, setMorphsNow);
+  await shoot(look.hair, 'hair', VIEW.hair);
   await Promise.all(out);
+  jobs.unshift(...later);
 }
 // A hairstyle or a wear piece has to be on her to be photographed. The file is loaded first; then she is dressed for
 // the picture, photographed and dressed back with no frame drawn in between, so the screen never shows it.
@@ -415,6 +415,25 @@ async function shootHair(hid) {
 }
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// ----- when a picture can be taken at all (lane zfix5, desk1210d): the host pre-warms the room with its web view hidden
+// and unsized, so the canvas is 2 by 2 and the page draws nothing; every picture taken then came back empty and was
+// dropped for good. Pictures wait until the canvas draws (the room shown), and the jobs stay queued until then.
+const canvasEl = $('canvas');
+const canSnap = () => document.visibilityState !== 'hidden' && canvasEl.width >= 8 && canvasEl.height >= 8;
+let snapWaiters = [], snapPoll = 0;
+function wakeSnaps() {
+  if (!snapWaiters.length) return;
+  if (!canSnap()) { clearTimeout(snapPoll); snapPoll = setTimeout(wakeSnaps, 1000); return; }
+  clearTimeout(snapPoll);
+  const w = snapWaiters; snapWaiters = [];
+  for (const r of w) r();
+}
+// the stage's own resize sets the canvas size after this page's observers run, so look a moment later
+const wakeSoon = () => setTimeout(wakeSnaps, 60);
+document.addEventListener('visibilitychange', wakeSoon);
+new ResizeObserver(wakeSoon).observe(canvasEl);
+const whenSnap = () => (canSnap() ? Promise.resolve() : new Promise((r) => { snapWaiters.push(r); wakeSoon(); }));
+
 // ----- when background work may run. Hidden (warming before an open, or after a close) or behind the loading card:
 // at once. While she is on screen: in a quiet moment only, nobody touching the room and the camera still, so her frames
 // stay smooth; a job never waits more than about half a minute.
@@ -436,13 +455,15 @@ async function quietSlot() {
 // picture on the way, so a first try-on answers at once. The tab on screen goes first.
 const jobs = [];
 function queueWarm() {
+  const queued = new Set(jobs.map((j) => j.id));
   for (const s of sets.filter((x) => !thumbs.has(x.id))) {
     const of = s.pieces.map((id) => cat.get(id));
-    jobs.push({ tab: 'looks', wids: of.filter((i) => i.src === 'wear').map((i) => i.wid), run: async () => setThumb(s.id, await shootWear(VIEW.look, of.filter((i) => i.src === 'wear').map((i) => i.wid), of.filter((i) => i.src === 'builtin' && !i.base).map((i) => i.id))) });
+    if (queued.has(s.id)) continue;
+    jobs.push({ tab: 'looks', id: s.id, tries: 0, wids: of.filter((i) => i.src === 'wear').map((i) => i.wid), shot: () => shootWear(VIEW.look, of.filter((i) => i.src === 'wear').map((i) => i.wid), of.filter((i) => i.src === 'builtin' && !i.base).map((i) => i.id)) });
   }
-  for (const it of items('piece').filter((i) => i.src === 'wear')) jobs.push({ tab: 'clothes', wids: [it.wid], run: async () => setThumb(it.id, await shootWear(VIEW[it.slot] || VIEW.other, [it.wid])) });
+  for (const it of items('piece').filter((i) => i.src === 'wear')) jobs.push({ tab: 'clothes', id: it.id, tries: 0, wids: [it.wid], shot: () => shootWear(VIEW[it.slot] || VIEW.other, [it.wid]) });
   thumbHue = look.hairColor.toLowerCase();
-  for (const it of items('hair').filter((h) => !thumbs.has(h.id))) jobs.push({ tab: 'hair', hid: it.hid, run: async () => setThumb(it.id, await shootHair(it.hid)) });
+  for (const it of items('hair').filter((h) => !thumbs.has(h.id) && !queued.has(h.id))) jobs.push({ tab: 'hair', id: it.id, tries: 0, hid: it.hid, shot: () => shootHair(it.hid) });
 }
 const jobsFor = (tab) => jobs.filter((j) => j.tab === tab).length;
 // Nobody is looking (behind the card, or the page warmed before an open): fetch, parse and build the files of these
@@ -453,17 +474,43 @@ async function preloadFor(list) {
   if (!onScreen()) await st.addons.preload('hair', list.map((j) => j.hid).filter(Boolean));
 }
 // only: run the jobs of that tab and stop (the pictures behind the loading card); until: stop when it says so.
+// A hidden page takes no picture: behind the card (only) it goes on without them, the jobs stay queued; the background
+// run waits until the room is shown, and until her reveal is over. An empty picture goes back into the queue (three
+// tries; a page hidden while it was taken does not count one).
+const MAX_TRIES = 3;
+let heldSaid = false;
 async function warm({ only = null, until = () => false } = {}) {
   while (jobs.length && !until()) {
     if (only && !jobsFor(only)) return;
+    if (!canSnap()) {
+      if (only) return;
+      if (!heldSaid) { heldSaid = true; document.body.dataset.held = '1'; log('info', `dressing room: ${jobs.length} pictures wait until the room is shown`); }
+      await whenSnap();
+      continue;
+    }
+    if (!only && isOpen && !revealed) { await pause(120); continue; }   // her first frames on screen go first
     await quietSlot();
+    if (!canSnap()) continue;
     const want = only || state.tab;
     let i = jobs.findIndex((j) => j.tab === want);
     if (i < 0) { if (only) return; i = 0; }
     const job = jobs.splice(i, 1)[0];
-    await inLine(async () => { try { await job.run(); } catch (e) { console.warn('[room] no picture:', e); } });
+    await inLine(async () => {
+      let url = null;
+      try { url = await job.shot(); } catch (e) { console.warn('[room] no picture:', e); }
+      if (url) { setThumb(job.id, url); return; }
+      if (!canSnap()) jobs.unshift(job);                       // hidden while it was taken: as good as untried
+      else if (++job.tries < MAX_TRIES) jobs.push(job);
+      else log('warn', 'dressing room: no picture of ' + job.id);
+    });
     await breath();
   }
+}
+// Started again whenever a job comes back to the queue after the first run ended.
+let pumping = null;
+function pump() {
+  if (!pumping) pumping = warm().finally(() => { pumping = null; if (jobs.length && coreDone) pump(); });
+  return pumping;
 }
 // The style cards show her own colour: a new colour takes every picture again.
 let hairRun = 0, thumbHue = null;
@@ -473,8 +520,15 @@ async function hairThumbs() {
   thumbHue = look.hairColor.toLowerCase();
   for (const it of items('hair')) {
     if (run !== hairRun) return;
+    await whenSnap();
+    if (run !== hairRun) return;
     await quietSlot();
-    await inLine(async () => { try { setThumb(it.id, await shootHair(it.hid)); } catch (e) { console.warn('[room] no picture of', it.id, e); } });
+    await inLine(async () => {
+      let url = null;
+      try { url = await shootHair(it.hid); } catch (e) { console.warn('[room] no picture of', it.id, e); }
+      if (url) setThumb(it.id, url);
+      else if (coreDone && !jobs.some((j) => j.id === it.id)) { jobs.push({ tab: 'hair', id: it.id, tries: 1, hid: it.hid, shot: () => shootHair(it.hid) }); pump(); }
+    });
     await pause(30);
   }
 }
@@ -1207,7 +1261,8 @@ post({ type: 'ready', protocol: 1 });
   document.body.dataset.stage = 'core';
   maybeReveal();
   await preloadFor(jobs);
-  await warm();
+  await pump();
+  while (jobs.length) await pump();   // a job that came back while the run ended
   mark('warm');
   document.body.dataset.warm = '1';
   log('info', 'dressing room warm (ms since the page started): ' + timeline.slice(-3).map(([n, ms]) => `${n} ${ms}`).join(', '));
