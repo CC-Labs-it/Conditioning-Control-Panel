@@ -73,8 +73,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
 
         public IBrush RuleLabelBrush => Res("DeeperAccentSoftBrush");
 
-        public bool HasRuleLabel => !string.IsNullOrEmpty(RuleLabel);
-
         // "Open in editor" only makes sense when we know which rule fired. Hidden in v1 since the
         // engine stream doesn't carry the rule id back — see the WPF mission report.
         public bool HasRuleId => !string.IsNullOrEmpty(RuleId);

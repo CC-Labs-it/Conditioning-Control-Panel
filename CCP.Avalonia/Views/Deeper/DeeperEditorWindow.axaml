@@ -375,7 +375,7 @@
 
                 <!-- Project (JSON) -->
                 <Grid Grid.Column="0" ColumnDefinitions="Auto,*,Auto,Auto,Auto" RowDefinitions="Auto,Auto">
-                    <fx:IconGlyph Grid.Row="0" Grid.Column="0" Kind="Document" Size="14"
+                    <fx:IconGlyph Grid.Row="0" Grid.Column="0" Kind="Document" Size="15"
                                VerticalAlignment="Center" Margin="0,0,6,0"/>
                     <TextBlock Grid.Row="0" Grid.Column="1" x:Name="TxtLinkedJsonName"
                                Foreground="{DynamicResource TextLightBrush}"
@@ -387,7 +387,7 @@
                                 Orientation="Horizontal" VerticalAlignment="Center"
                                 Margin="8,0,0,0"
                                 IsVisible="{Binding #BrowserPreview.IsVisible}">
-                        <fx:IconGlyph Kind="Search" Size="12" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                        <fx:IconGlyph Kind="Search" Size="13" VerticalAlignment="Center" Margin="0,0,4,0"/>
                         <Button x:Name="BtnPreviewZoomOut"
                                 ToolTip.Tip="{loc:Str deeper_zoom_out_tt}"
                                 Width="22" Height="22" Padding="0" FontSize="13" FontWeight="Bold"
@@ -416,7 +416,7 @@
                             Foreground="{DynamicResource DeeperAccentBrush}"
                             BorderBrush="{DynamicResource DeeperAccentTransparent40Brush}" BorderThickness="1"
                             AutomationProperties.Name="{loc:Str deeper_editor_linked_open_folder_tt}">
-                        <fx:IconGlyph Kind="FolderOpen" Size="14"/>
+                        <fx:IconGlyph Kind="FolderOpen" Size="12"/>
                     </Button>
                     <Button Grid.Row="0" Grid.Column="4" x:Name="BtnLinkedJsonSwap"
                             ToolTip.Tip="{loc:Str deeper_editor_tip_linked_swap_json}"
@@ -435,7 +435,7 @@
                 <!-- Linked media -->
                 <Grid Grid.Column="2" ColumnDefinitions="Auto,Auto,*,Auto,Auto" RowDefinitions="Auto,Auto">
                     <fx:IconGlyph Grid.Row="0" Grid.Column="0" x:Name="TxtLinkedMediaIcon"
-                               Kind="Video" Size="14"
+                               Kind="Video" Size="13"
                                VerticalAlignment="Center" Margin="0,0,4,0"
                                Foreground="{DynamicResource DeeperAccentSoftBrush}"/>
                     <fx:IconGlyph Grid.Row="0" Grid.Column="1" x:Name="TxtLinkedMediaStatus"
@@ -579,7 +579,7 @@
                                     BorderBrush="{DynamicResource DeeperAccentBrush}" BorderThickness="1"
                                     FontSize="13"
                                     AutomationProperties.Name="{loc:Str deeper_editor_tt_play}">
-                                <fx:IconGlyph x:Name="PlayPauseGlyph" x:FieldModifier="internal" Kind="Play" Variant="Filled" Size="14"/>
+                                <fx:IconGlyph x:Name="PlayPauseGlyph" x:FieldModifier="internal" Kind="Play" Variant="Filled" Size="13"/>
                             </Button>
                             <TextBlock x:Name="TxtCurrentTime" DockPanel.Dock="Left"
                                        Text="0:00" Foreground="{DynamicResource TextLightBrush}"
@@ -672,7 +672,7 @@
                                         BorderThickness="0,0,1,1" Padding="6,2"
                                         ToolTip.Tip="{loc:Str deeper_editor_tt_lane_regions}">
                                     <DockPanel LastChildFill="True">
-                                        <fx:IconGlyph DockPanel.Dock="Left" Kind="Grid" Size="12"
+                                        <fx:IconGlyph DockPanel.Dock="Left" Kind="Grid" Size="11"
                                                    Foreground="{DynamicResource DeeperAccentBrush}"
                                                    VerticalAlignment="Center" Margin="0,0,4,0"/>
                                         <TextBlock x:Name="TxtRegionsLaneCount" DockPanel.Dock="Right"
@@ -692,7 +692,7 @@
                                         BorderThickness="0,0,1,1" Padding="6,2"
                                         ToolTip.Tip="{loc:Str deeper_editor_tt_lane_effects}">
                                     <DockPanel LastChildFill="True">
-                                        <fx:IconGlyph DockPanel.Dock="Left" Kind="Sparkle" Size="12"
+                                        <fx:IconGlyph DockPanel.Dock="Left" Kind="Sparkle" Size="13"
                                                    VerticalAlignment="Center" Margin="0,0,4,0"/>
                                         <TextBlock x:Name="TxtEffectsLaneCount" DockPanel.Dock="Right"
                                                    Foreground="{DynamicResource TextDimBrush}"
@@ -711,7 +711,7 @@
                                         BorderThickness="0,0,1,0" Padding="6,2"
                                         ToolTip.Tip="{loc:Str deeper_editor_tt_lane_haptics}">
                                     <DockPanel LastChildFill="True">
-                                        <fx:IconGlyph DockPanel.Dock="Left" Kind="PhoneVibrate" Size="12"
+                                        <fx:IconGlyph DockPanel.Dock="Left" Kind="PhoneVibrate" Size="13"
                                                    VerticalAlignment="Center" Margin="0,0,4,0"/>
                                         <TextBlock x:Name="TxtHapticsLaneCount" DockPanel.Dock="Right"
                                                    Foreground="{DynamicResource TextDimBrush}"
@@ -812,7 +812,7 @@
                                       ToolTip.Tip="{loc:Str deeper_editor_tt_metadata_drawer}">
                             <DockPanel LastChildFill="True">
                                 <fx:IconGlyph x:Name="MetadataDrawerChevron" DockPanel.Dock="Left"
-                                           Kind="ChevronRight" Size="11"
+                                           Kind="ChevronRight" Size="10"
                                            Foreground="{DynamicResource DeeperAccentBrush}"
                                            VerticalAlignment="Center" Margin="0,0,8,0"/>
                                 <TextBlock x:Name="TxtMetadataDrawerSubtitle" DockPanel.Dock="Right"
@@ -908,7 +908,7 @@
                                     <RadioButton x:Name="RbItemsSortKind"
                                                  Content="Kind"
                                                  GroupName="ItemsListSort"
-                                                 ToolTip.Tip="Group by item kind (rules, regions, haptics, effects)"
+                                                 ToolTip.Tip="Group by item kind (rules · regions · haptics · effects)"
                                                  Foreground="{DynamicResource TextLightBrush}"
                                                  FontSize="10" VerticalAlignment="Center"/>
                                 </StackPanel>
@@ -1426,7 +1426,7 @@
                                     <TextBlock Text="Times to say it correctly" Theme="{StaticResource EditorLabel}"/>
                                     <ComboBox x:Name="CmbSpeakReps" Theme="{StaticResource EditorComboBox}"
                                               HorizontalAlignment="Stretch"
-                                              ToolTip.Tip="How many correct reps are required (1-5).">
+                                              ToolTip.Tip="How many correct reps are required (1–5).">
                                         <ComboBoxItem Content="1" Tag="1"/>
                                         <ComboBoxItem Content="2" Tag="2"/>
                                         <ComboBoxItem Content="3" Tag="3"/>
@@ -1451,7 +1451,7 @@
                                     <TextBlock Text="Praise (on correct)" Theme="{StaticResource EditorLabel}"/>
                                     <TextBox x:Name="TxtSpeakCorrect" Theme="{StaticResource EditorTextBox}"
                                              MaxLength="40"
-                                             />
+                                             ToolTip.Tip="Flashed after each correct rep."/>
                                     <TextBlock Text="Scold (on miss)" Theme="{StaticResource EditorLabel}"/>
                                     <TextBox x:Name="TxtSpeakIncorrect" Theme="{StaticResource EditorTextBox}"
                                              MaxLength="40"

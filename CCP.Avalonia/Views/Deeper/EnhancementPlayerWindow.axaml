@@ -103,7 +103,7 @@
              Status pill states: Live (playing) / Loaded (paused) / Empty (nothing)
              ===================================================================== -->
         <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,10">
-            <fx:IconGlyph DockPanel.Dock="Left" Kind="Water" Size="20"
+            <fx:IconGlyph DockPanel.Dock="Left" Kind="Water" Size="24"
                           Foreground="{DynamicResource DeeperAccentBrush}"
                           VerticalAlignment="Center" Margin="0,0,8,0"/>
             <TextBlock DockPanel.Dock="Left" Text="{loc:Str deeper_player_title}"
@@ -146,7 +146,7 @@
                         Width="36" Height="36" CornerRadius="6"
                         Background="{DynamicResource DeeperHubAudioBadgeBgBrush}"
                         Margin="0,0,10,0">
-                    <fx:IconGlyph x:Name="MediaTypeIcon" Kind="MusicNote2" Size="18"
+                    <fx:IconGlyph x:Name="MediaTypeIcon" Kind="MusicNote2" Size="20"
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
 
@@ -175,7 +175,7 @@
                     <StackPanel x:Name="BrowserZoomCluster" Orientation="Horizontal"
                                 VerticalAlignment="Center" Margin="0,0,8,0"
                                 IsVisible="False">
-                        <fx:IconGlyph Kind="Search" Size="12"
+                        <fx:IconGlyph Kind="Search" Size="13"
                                       VerticalAlignment="Center" Margin="0,0,4,0"/>
                         <Button x:Name="BtnZoomOut"
                                 ToolTip.Tip="{loc:Str deeper_zoom_out_tt}"
@@ -251,7 +251,7 @@
                                         Foreground="{DynamicResource TextLightBrush}"
                                         BorderThickness="0">
                                     <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <fx:IconGlyph Kind="Document" Size="12" VerticalAlignment="Center"/>
+                                        <fx:IconGlyph Kind="Document" Size="11" VerticalAlignment="Center"/>
                                         <TextBlock Text="{loc:Str deeper_player_pick_enh}"/>
                                     </StackPanel>
                                 </Button>
@@ -263,7 +263,7 @@
                                         Foreground="{DynamicResource TextLightBrush}"
                                         BorderThickness="0">
                                     <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <fx:IconGlyph Kind="Globe" Size="12" VerticalAlignment="Center"/>
+                                        <fx:IconGlyph Kind="Globe" Size="11" VerticalAlignment="Center"/>
                                         <TextBlock Text="{loc:Str deeper_player_load_url}"/>
                                     </StackPanel>
                                 </Button>
@@ -276,7 +276,7 @@
                                         BorderThickness="0"
                                         IsVisible="False">
                                     <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <fx:IconGlyph Kind="Sparkle" Size="12" VerticalAlignment="Center"/>
+                                        <fx:IconGlyph Kind="Sparkle" Size="11" VerticalAlignment="Center"/>
                                         <TextBlock Text="{loc:Str deeper_player_create_new_btn}"/>
                                     </StackPanel>
                                 </Button>
@@ -289,7 +289,7 @@
                                         BorderThickness="0"
                                         IsVisible="False">
                                     <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <fx:IconGlyph Kind="Dismiss" Size="12" VerticalAlignment="Center"/>
+                                        <fx:IconGlyph Kind="Dismiss" Size="11" VerticalAlignment="Center"/>
                                         <TextBlock Text="{loc:Str deeper_player_unload}"/>
                                     </StackPanel>
                                 </Button>
@@ -449,7 +449,7 @@
                         <Run Text="{loc:Str deeper_player_tip_shortcuts}"/>
                     </TextBlock>
                 </ToolTip.Tip>
-                <fx:IconGlyph x:Name="TxtPlayPauseGlyph" Kind="Play" Variant="Filled" Size="16"/>
+                <fx:IconGlyph x:Name="TxtPlayPauseGlyph" Kind="Play" Variant="Filled" Size="15"/>
             </Button>
             <Button x:Name="BtnStop" DockPanel.Dock="Left"
                     ToolTip.Tip="{loc:Str deeper_player_tip_stop}"
@@ -459,7 +459,7 @@
                     Foreground="{DynamicResource DeeperAccentBrush}"
                     BorderBrush="{DynamicResource DeeperAccentBrush}" BorderThickness="1"
                     FontSize="13">
-                <fx:IconGlyph Kind="Stop" Variant="Filled" Size="14"/>
+                <fx:IconGlyph Kind="Stop" Variant="Filled" Size="13"/>
             </Button>
             <TextBlock x:Name="TxtCurrent" DockPanel.Dock="Left"
                        Text="0:00" Foreground="{DynamicResource TextLightBrush}"
@@ -477,7 +477,7 @@
             <StackPanel x:Name="VolumePanel" DockPanel.Dock="Right"
                         Orientation="Horizontal" VerticalAlignment="Center"
                         Margin="12,0,0,0">
-                <fx:IconGlyph Kind="Speaker2" Size="13"
+                <fx:IconGlyph Kind="Speaker2" Size="14"
                               VerticalAlignment="Center" Margin="0,0,4,0"/>
                 <Slider x:Name="SliderVolume"
                         Width="90" Minimum="0" Maximum="100" Value="80"
@@ -501,7 +501,7 @@
                     IsVisible="False">
                 <!-- "⧉ Pop out": ⧉ has no Fluent twin in IconMap, so the icon is drawn here beside the bare label. -->
                 <StackPanel Orientation="Horizontal" Spacing="6">
-                    <fx:IconGlyph Kind="Open" Size="12" VerticalAlignment="Center"/>
+                    <fx:IconGlyph Kind="Open" Size="11" VerticalAlignment="Center"/>
                     <TextBlock Text="{loc:Str companion_v2_popout}" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
@@ -535,7 +535,7 @@
 
                 <!-- Filter strip -->
                 <DockPanel LastChildFill="False" Margin="10,6,10,4">
-                    <fx:IconGlyph DockPanel.Dock="Left" Kind="Clipboard" Size="12"
+                    <fx:IconGlyph DockPanel.Dock="Left" Kind="Clipboard" Size="13"
                                   VerticalAlignment="Center" Margin="0,0,6,0"/>
                     <TextBlock DockPanel.Dock="Left"
                                Text="{loc:Str deeper_player_event_log}"
@@ -600,7 +600,7 @@
                             Background="Transparent"
                             Foreground="{DynamicResource TextMutedBrush}"
                             BorderThickness="0">
-                        <fx:IconGlyph Kind="Delete" Size="11"/>
+                        <fx:IconGlyph Kind="Delete" Size="10"/>
                     </Button>
                 </DockPanel>
 
@@ -620,21 +620,19 @@
                                         <fx:IconGlyph Grid.Column="1" Kind="{Binding IconGlyph}"
                                                       Foreground="{Binding IconBrush}" HorizontalAlignment="Left"
                                                       Size="10" VerticalAlignment="Center"/>
-                                        <!-- WPF used two <Run>s in one TextBlock; Avalonia's Run is
-                                             not addressable per-brush as cleanly, and two TextBlocks
-                                             trim identically. -->
-                                        <StackPanel Grid.Column="2" Orientation="Horizontal"
-                                                    VerticalAlignment="Center" Margin="2,0,0,0">
-                                            <TextBlock Text="{Binding RuleLabel}"
-                                                       Foreground="{Binding RuleLabelBrush}"
-                                                       FontWeight="SemiBold"
-                                                       FontFamily="Consolas, Courier New" FontSize="10"
-                                                       IsVisible="{Binding HasRuleLabel}"/>
-                                            <TextBlock Text="{Binding Description}"
-                                                       Foreground="{DynamicResource TextLightBrush}"
-                                                       FontFamily="Consolas, Courier New" FontSize="10"
-                                                       TextTrimming="CharacterEllipsis"/>
-                                        </StackPanel>
+                                        <!-- WPF EnhancementPlayerWindow.xaml:733-743: one TextBlock, two Runs, so the
+                                             whole line trims with one ellipsis inside its column (a horizontal
+                                             StackPanel measured the text unbounded and never trimmed). -->
+                                        <TextBlock Grid.Column="2" TextWrapping="NoWrap"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   FontFamily="Consolas, Courier New" FontSize="10"
+                                                   VerticalAlignment="Center" Margin="2,0,0,0">
+                                            <Run Text="{Binding RuleLabel, Mode=OneWay}"
+                                                 Foreground="{Binding RuleLabelBrush}"
+                                                 FontWeight="SemiBold"/>
+                                            <Run Text="{Binding Description, Mode=OneWay}"
+                                                 Foreground="{DynamicResource TextLightBrush}"/>
+                                        </TextBlock>
                                         <Button Grid.Column="3"
                                                 Tag="{Binding RuleId}"
                                                 ToolTip.Tip="{loc:Str deeper_player_tip_event_open}"
