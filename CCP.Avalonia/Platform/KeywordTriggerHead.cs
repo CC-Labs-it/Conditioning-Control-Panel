@@ -544,6 +544,8 @@ internal sealed class KeywordAudioRuntime
     internal Action<double> AddXp = amount => CoreProgression.AddXP(amount, "KeywordTrigger");
     /// <summary>Test seam; null runs <see cref="FireVisual"/>.</summary>
     internal Action<KeywordVisualEffect, string>? Visual;
+    /// <summary>WPF FlashSubliminal(): the keyword's pool phrase, its card never rested by Afterglow; test seam.</summary>
+    internal Action<string> OneShotSubliminal = text => Views.Overlays.SubliminalWhisperShow.Phrase(text, mayRest: false);
     /// <summary>WPF BubbleService.SpawnOnce through the shell window; test seam.</summary>
     internal Action BubbleEffect = () =>
     {
@@ -649,7 +651,10 @@ internal sealed class KeywordAudioRuntime
             switch (effect)
             {
                 case KeywordVisualEffect.SubliminalFlash:
-                    if (CoreSubliminal.PickPhrase() is { } phrase) CoreSubliminal.ShowProvider?.Invoke(phrase);
+                    // WPF :1838 App.Subliminal.FlashSubliminal(): a one-shot whose card always shows,
+                    // even while Super Afterglow runs alone (only the ambient tick rests its card).
+                    if (CoreSubliminal.ShowProvider != null && CoreSubliminal.PickPhrase() is { } phrase)
+                        OneShotSubliminal(phrase);
                     break;
                 case KeywordVisualEffect.ExactSubliminal:
                     // WPF FlashSubliminalCustom: trimmed, capped and tag-free, haptic lead-in, 10 XP.

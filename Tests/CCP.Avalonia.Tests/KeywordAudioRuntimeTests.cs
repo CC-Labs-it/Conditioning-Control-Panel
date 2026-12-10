@@ -1608,7 +1608,8 @@ public sealed class KeywordAudioRuntimeTests
         try
         {
             CoreFlash.ShowProvider = () => calls.Add("flash");
-            CoreSubliminal.ShowProvider = text => calls.Add("sub:" + text);
+            CoreSubliminal.ShowProvider = text => calls.Add("ambient:" + text);   // never the keyword's route
+            engine.OneShotSubliminal = text => calls.Add("sub:" + text);          // WPF FlashSubliminal(), card always drawn
             s.SubliminalPool = new() { ["pool phrase"] = true };
             engine.BubbleEffect = () => calls.Add("bubble");
             engine.Haptic = (_, _) => calls.Add("haptic");
