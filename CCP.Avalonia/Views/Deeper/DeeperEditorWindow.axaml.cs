@@ -3184,7 +3184,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         {
             if (string.IsNullOrEmpty(_enhancement?.MediaSource)) return;
             if (!await MessageDialog.ConfirmAsync(this, "Deeper",
-                    Loc.Get("deeper_editor_linked_clear_confirm"), icon: MessageIcon.Warning)) return;
+                    Loc.Get("deeper_editor_linked_clear_confirm"), defaultToCancel: true, icon: MessageIcon.Warning)) return;   // WPF OKCancel + Warning; Cancel is the default here
             PushUndoSnapshot();
             _enhancement!.MediaSource = "";
             MarkDirty();

@@ -570,7 +570,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 return;
             }
 
-            var confirm = await MessageDialog.AskYesNoAsync(this, "Remove Selected",
+            var confirm = await MessageDialog.AskConsentAsync(this, "Remove Selected",
                 $"Remove {selected.Count} selected phrase(s)?\n\nBuilt-in phrases and bark lines will be hidden (can be restored by clearing settings).\nCustom phrases will be permanently deleted.", MessageIcon.Warning);
             if (!confirm) return;
 

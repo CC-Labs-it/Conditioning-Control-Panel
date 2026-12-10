@@ -681,7 +681,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// through the Cleared event, as WPF's does).</summary>
         internal async System.Threading.Tasks.Task ClearAsync()
         {
-            if (await Dialogs.MessageDialog.AskYesNoAsync(this, Loc.Get("dialog_media_log"), Loc.Get("confirm_clear_media_log"), Dialogs.MessageIcon.Question))   // WPF MediaHistoryWindow.xaml.cs:546
+            if (await Dialogs.MessageDialog.AskConsentAsync(this, Loc.Get("dialog_media_log"), Loc.Get("confirm_clear_media_log"), Dialogs.MessageIcon.Question))   // WPF MediaHistoryWindow.xaml.cs:546
                 App.MediaHistory?.Clear();
         }
 

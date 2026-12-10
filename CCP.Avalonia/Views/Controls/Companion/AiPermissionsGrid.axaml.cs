@@ -204,7 +204,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
         {
             if (_isPreview) return;
             if (TopLevel.GetTopLevel(this) is not Window owner) return;
-            if (!await Dialogs.MessageDialog.AskYesNoAsync(owner, Loc.Get("btn_forget_everything"),
+            if (!await Dialogs.MessageDialog.AskConsentAsync(owner, Loc.Get("btn_forget_everything"),
                     Loc.Get("dialog_forget_everything_prompt"), Dialogs.MessageIcon.Warning)) return;
             try
             {
