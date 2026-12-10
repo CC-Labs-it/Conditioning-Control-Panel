@@ -25,6 +25,9 @@ public interface IWallpaperPlatform
     /// <summary>Set <paramref name="path"/> with a fit of CCP's own (#1544); <see cref="Models.WallpaperFit.Windows"/>
     /// leaves the user's fit alone. The snapshot taken before carries the user's fit back on restore.</summary>
     bool Apply(string path, Models.WallpaperFit fit) => Apply(path);
+    /// <summary>WPF WindowsDefaultWallpaper (WallpaperService.cs:654): the system's own stock picture, the first choice
+    /// to cover an online picture when the user's own cannot come back; null where the platform has none.</summary>
+    string? NeutralPicture() => null;
 }
 public sealed partial class WallpaperHost
 {
@@ -78,24 +81,9 @@ public sealed partial class WallpaperHost
         // image in over it.
         if (_collageRunning) return false;
         if (!IsActive && !string.IsNullOrEmpty(Settings().WallpaperOriginalPath)) Restore(once: true);
-        var custom = Settings().WallpaperSourceFolder;
-        var folder = Directory.Exists(custom) ? custom : Path.Combine(CorePaths.EffectiveAssets, "wallpapers");
-        var pool = Directory.Exists(folder) ? Directory.GetFiles(folder)
-            .Where(p => Extensions.Contains(Path.GetExtension(p).ToLowerInvariant())).ToArray() : [];
-        if (pool.Length == 0 && allowRemoteFill) _offerRemote?.Invoke();
-        if (allowRemoteFill) KickRemoteFill(); // WPF :197, :352: never waits on a download
-        string[] remote;
-        lock (_remote) remote = RemoteEnabled() ? _remote.ToArray() : [];
-        if (pool.Length == 0 && remote.Length == 0)
-        {
-            if (allowRemoteFill) lock (_remote) _pending = !IsActive && RemoteEnabled(); // WPF :211
-            return false;
-        }
-        // WPF PickImage :412: online draws remote, mixed rolls the ratio; an empty side falls back to the other.
-        var s = Settings();
-        var useRemote = remote.Length > 0 && (pool.Length == 0 || s.MediaSource == "online"
-            || (s.MediaSource == "mixed" && Roll(100) < s.RemoteMediaRatio));
-        if (useRemote) pool = remote;
+        // WPF Activate :138-172, in its order: the desktop check and the capture come before the scan, the remote
+        // fill and the empty-library offer, so a desktop that cannot be put back never starts a download or an offer.
+        string? captured = null;
         if (!IsActive)
         {
             // WPF Activate :138 (#1584): a slideshow, Spotlight or a picture per monitor cannot be put back with one
@@ -105,9 +93,42 @@ public sealed partial class WallpaperHost
                 Log.Warning("Wallpaper: Takeover wallpaper skipped: {Why} on the desktop", lost);
                 return false;
             }
-            _original = _platform.Capture();
-            if (string.IsNullOrWhiteSpace(_original)) return false;
-            Settings().WallpaperOriginalPath = _original;
+            captured = _platform.Capture();
+            if (string.IsNullOrWhiteSpace(captured)) return false;
+        }
+        var custom = Settings().WallpaperSourceFolder;
+        var folder = Directory.Exists(custom) ? custom : Path.Combine(CorePaths.EffectiveAssets, "wallpapers");
+        var pool = Directory.Exists(folder) ? Directory.GetFiles(folder)
+            .Where(p => Extensions.Contains(Path.GetExtension(p).ToLowerInvariant())).ToArray() : [];
+        string[] remote;
+        bool remoteCold;
+        lock (_remote)
+        {
+            // The snapshot and the retry flag are taken under the lock the fill adds its files under (WPF holds _lock
+            // across Activate, so its fill waits): a fill that lands now is either in this snapshot or sees the flag.
+            // Taken apart, a quick fill could land between them and its retry was lost, or land before the snapshot
+            // and turn a cold start into an at-once write (CI red WallpaperRemotePoolTests, 9 Dec).
+            remote = RemoteEnabled() ? _remote.ToArray() : [];
+            remoteCold = _remote.Count == 0;
+            if (pool.Length == 0 && remote.Length == 0 && allowRemoteFill) _pending = !IsActive && RemoteEnabled(); // WPF :211
+        }
+        if (allowRemoteFill) KickRemoteFill(); // WPF :194, :353: never waits on a download
+        if (pool.Length == 0 && remote.Length == 0)
+        {
+            // WPF :196-208: the online offer and EMI's empty-library line only when an activation found BOTH pools
+            // empty; a warm online pool over an empty folder says nothing.
+            if (allowRemoteFill && !IsActive && remoteCold) _offerRemote?.Invoke();
+            return false;
+        }
+        // WPF PickImage :412: online draws remote, mixed rolls the ratio; an empty side falls back to the other.
+        var s = Settings();
+        var useRemote = remote.Length > 0 && (pool.Length == 0 || s.MediaSource == "online"
+            || (s.MediaSource == "mixed" && Roll(100) < s.RemoteMediaRatio));
+        if (useRemote) pool = remote;
+        if (!IsActive)
+        {
+            _original = captured;
+            Settings().WallpaperOriginalPath = captured!;
             CoreSettings.SaveImmediate(); // Before the first write, including crash recovery (#692).
         }
         var choices = pool.Where(p => p != _current).ToArray();
@@ -138,7 +159,7 @@ public sealed partial class WallpaperHost
         if (!ok && ScrolllerCreditRules.IsScrolllerMedia(_current))
         {
             // WPF :258,314: no usable original while an online picture is up. It may not stay set (licence 3.4).
-            var neutral = NeutralPath();
+            var neutral = NeutralPath(_platform.NeutralPicture(), CorePaths.UserData);
             if (neutral != null && _platform.Apply(neutral)) { _current = neutral; IsActive = false; }
             Log.Warning("Wallpaper: no usable original to restore, a neutral picture replaces the online one");
         }
@@ -268,13 +289,17 @@ public sealed partial class WallpaperHost
         try { ReleaseRemote(file); }
         catch (Exception ex) { Log.Debug("Wallpaper: temp release failed: {Error}", ex.Message); }
     }
-    /// <summary>WPF NeutralWallpaperPath :674: a plain dark picture written once beside the user data.</summary>
-    private static string? NeutralPath()
+    /// <summary>WPF NeutralWallpaperPath :663: the system's own default picture when it is there, else a plain dark
+    /// picture written once into <paramref name="fallbackDir"/>. Null when neither can be had (the desktop is then left
+    /// as it is, never cleared).</summary>
+    internal static string? NeutralPath(string? systemDefault, string? fallbackDir)
     {
         try
         {
-            var path = Path.Combine(CorePaths.UserData, "wallpaper-neutral.bmp");
-            if (!File.Exists(path)) { Directory.CreateDirectory(CorePaths.UserData); File.WriteAllBytes(path, SolidBmp(16, 16, 0x22, 0x20, 0x24)); }
+            if (!string.IsNullOrEmpty(systemDefault) && File.Exists(systemDefault)) return systemDefault;
+            if (string.IsNullOrEmpty(fallbackDir)) return null;
+            var path = Path.Combine(fallbackDir, "wallpaper-neutral.bmp");
+            if (!File.Exists(path)) { Directory.CreateDirectory(fallbackDir); File.WriteAllBytes(path, SolidBmp(16, 16, 0x22, 0x20, 0x24)); }
             return path;
         }
         catch { return null; }
