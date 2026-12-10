@@ -83,11 +83,15 @@
     "B": { "label": "Giggle B", "body": null,
            "sounds": ["giggle1.mp3", "giggle2.mp3", "giggle3.mp3", "giggle7.mp3", "giggle8.mp3", "giggle_soft.mp3", "hehehe.mp3"] },
     "C": { "label": "Giggle C", "body": "as_laugh_big_f_gesture", "from": 1.9, "to": 3.2, "settle": true, "out": 0.7, "faceAt": 0.35, "headCut": 0.8, "face": "happy",
-           "sounds": ["giggle7.mp3", "giggle2.mp3", "giggle1.mp3", "giggle3.mp3"] }
+           "sounds": ["giggle7.mp3", "giggle2.mp3", "giggle1.mp3", "giggle3.mp3"] },
+    "M": { "label": "Giggle (recorded light laugh)", "_about": "lane LAUGH 2026-12-10: the whole recorded light laugh, never cut to the sound (keep): she leans in, the hand comes to her mouth (clip 2.7 s), her head goes back laughing (2.8 to 3.9), she comes forward smiling (4.3 to 4.9), the hand drops (5.0 to 5.4) and she settles into the idle. No shoulder or arm pulse from LIFE. The sound starts 0.7 s in, as the hand reaches her mouth. sounds: the owner's pool of nine (2026-12-10, final), one at random per giggle, never the same one twice in a row.",
+           "body": "as_laugh_light_f_gesture", "from": 2.0, "to": 6.0, "keep": true, "fade": 0.3, "out": 0.7, "faceAt": 0.7, "headCut": 0.6, "face": "happy",
+           "sounds": ["laugh_mmhehe.mp3", "laugh_hehe.mp3", "laugh_chuckle.mp3", "giggle1_matched.mp3", "giggle3_matched.mp3", "laugh2_mmhehe.mp3", "laugh2_mhm.mp3", "laugh2_quiet_cutA.mp3", "laugh2_stifled_cutA.mp3"] }
   },
+  "giggleDefault": "M",
   "sounds": {
     "_about": "Giggle sync (lane LIFE): which recorded clip in build/sfx goes with which motion. Lengths and loudness come from build/sfx/giggles.json. giggle.pool: every giggle sound; LIFE plays each from its own track, with the hand at her mouth only when the sound is long and steady enough (emotes.giggle.sound: at least handMin seconds audible, no silence longer than handMaxGap; the hand clip is cut to end tail seconds after the sound). acts.<act>.<clip>: the sounds allowed with that clip and when the sound starts (seconds into the act); a clip with no entry plays its act silent.",
-    "giggle": { "pool": ["giggle1.mp3", "giggle2.mp3", "giggle3.mp3", "giggle4.mp3", "giggle5.mp3", "giggle7.mp3", "giggle8.mp3", "giggle_soft.mp3", "hehehe.mp3"] },
+    "giggle": { "pool": ["laugh_mmhehe.mp3", "laugh_hehe.mp3", "laugh_chuckle.mp3", "giggle1_matched.mp3", "giggle3_matched.mp3", "laugh2_mmhehe.mp3", "laugh2_mhm.mp3", "laugh2_quiet_cutA.mp3", "laugh2_stifled_cutA.mp3"] },
     "acts": {
       "laugh": {
         "as_laugh_big_f_gesture":   { "sounds": ["giggle5.mp3"], "at": 0.75 },

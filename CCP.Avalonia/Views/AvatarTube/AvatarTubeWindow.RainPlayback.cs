@@ -178,6 +178,7 @@ public partial class AvatarTubeWindow
             return;
         }
         _rainFailures = 0; _rainClip = clip; _rainClipStarted = RainClock(); _rainLayer = next; image.Tag = clip; ApplyTubeLayoutOffsets(); _poseTimer.Stop(); _imgAvatar.IsVisible = false; PauseFloatingForRain();
+        ArmClipSound(clip, version);   // her giggle's laugh, timed to the clip (AvatarTubeWindow.ClipSound.cs)
         // Gentle Visuals only lengthens: for those players a set's 0 becomes their gentle fade length.
         int fade = ConditioningControlPanel.Services.Safety.GentleVisuals.FadeMs(Math.Max(0, (int?)_rainMap["fadeMs"] ?? 1000));
         _rainFade?.Dispose(); _rainFade = null;
@@ -207,6 +208,7 @@ public partial class AvatarTubeWindow
         if (pool.Count == 0) return false;
         _rainClickTick = now;
         StopTalkSequence();   // WPF :880: a click interrupts any in-flight spoken line
+        _lineHeldSilent = false;   // her own click: the clip's sound may play
         RequestRainClip(pool[_random.Next(pool.Count)]);
         return true;
     }
@@ -232,6 +234,7 @@ public partial class AvatarTubeWindow
     }
     private void StopRainPlayback() {
         StopTalkSequence(); _emoteMap = null; _emoteAudioLeadInMs = 0;   // WPF LeaveCirceEmoteMode (CirceEmotes.cs:470)
+        CancelClipSound();
         ++_rainVersion; ++_rainHoldVersion; _rainLoading = false; _rainFade?.Dispose(); _rainHold?.Dispose(); _rainFade = _rainHold = null; _rainPending = null; _rainFailures = 0;
         foreach (var player in _rainPlayers) player?.Dispose();
         Array.Clear(_rainPlayers);

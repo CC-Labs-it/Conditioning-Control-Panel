@@ -1902,7 +1902,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             var name = $"giggle{1 + _random.Next(4)}.MP3";
             var path = CoreModArt.AudioOverridePath(name)
                        ?? System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Resources", "sounds", name);
-            if (File.Exists(path)) CoreAudio.PlayOneShot(path, curvedVolume * 0.5f, "bubble-fallback");
+            if (!File.Exists(path)) return;
+            NoteCannedGiggle();
+            CoreAudio.PlayOneShot(path, curvedVolume * 0.5f, "bubble-fallback");
         }
 
         private void PlayGiggleSound(float curvedVolume, string? soundCaller = null)
@@ -1914,6 +1916,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             var path = CoreModArt.OverridePath($"sounds/{name}")
                        ?? System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Resources", "sounds", name);
             if (!File.Exists(path)) return;
+            NoteCannedGiggle();
             _stopSpoken();   // as above: one clip at a time, so panic's single stop reaches it
             _stopSpoken = CoreAudio.PlayStoppable(path, curvedVolume * 0.7f, string.IsNullOrEmpty(soundCaller) ? "giggle" : "giggle (" + soundCaller + ")");
         }

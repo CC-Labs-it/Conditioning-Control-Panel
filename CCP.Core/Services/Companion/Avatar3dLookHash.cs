@@ -20,7 +20,7 @@ namespace ConditioningControlPanel.Services.Companion
     {
         /// <summary>Bump when the baked clips change for the same look (the bake page, its framing, the clip set or
         /// the encode): every kept look then misses and is baked again.</summary>
-        public const int BakeRevision = 1;
+        public const int BakeRevision = 2;   // 2: the giggle is the recorded light laugh (lane zlaugh2, 2026-12-10)
 
         /// <summary>Hex characters in a name.</summary>
         public const int Length = 32;

@@ -24,6 +24,9 @@ public sealed class EmoteMap
     public Dictionary<string, string> Mood { get; } = new(StringComparer.OrdinalIgnoreCase);
     public List<string> ClickEmotes { get; } = new();
     public Dictionary<string, (int StartMs, int EndMs, int DurMs)> Timing { get; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>A clip that plays a recorded sound with it (clip_timing.json <c>soundStartMs</c> with <c>soundPool</c>, or
+    /// a single <c>sound</c>): when the sound starts in the clip and the files to pick one from (<see cref="ClipSound"/>).</summary>
+    public Dictionary<string, (int StartMs, IReadOnlyList<string> Pool)> ClipSounds { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Known { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -88,9 +91,12 @@ public sealed class EmoteMap
             {
                 foreach (var p in JObject.Parse(timingJson).Properties())
                     if (p.Value is JObject o && !p.Name.StartsWith("_", StringComparison.Ordinal))
+                    {
                         m.Timing[p.Name] = ((int?)o["speakStartMs"] ?? 0, (int?)o["speakEndMs"] ?? 0, (int?)o["durationMs"] ?? 0);
+                        if (ClipSound.Read(o) is { } sound) m.ClipSounds[p.Name] = sound;
+                    }
             }
-            catch (Newtonsoft.Json.JsonException) { m.Timing.Clear(); }   // WPF ReadEmoteJson: unreadable = absent
+            catch (Newtonsoft.Json.JsonException) { m.Timing.Clear(); m.ClipSounds.Clear(); }   // WPF ReadEmoteJson: unreadable = absent
         }
 
         m.Expressive = m.Expressive.Where(clipExists).Distinct().ToList();
