@@ -63,6 +63,51 @@ public sealed class MindWipeTests
         finally { (MindWipePlayer.DiscoverClips, MindWipePlayer.NoClipsWarning) = (discover, warn); }
     });
 
+    // Audit d8 A4: WPF PlayAudioNow (MindWipeService.cs:739-757) raises MindWipeTriggered right after PlayAudio
+    // returns, so its bark, tube reaction and memory credit also fire for a wipe that never sounded (output
+    // suppressed :760, a build that throws :799-804, a stop that wins :813). That is a WPF defect, not ported:
+    // here the event fires once per one-shot that really started, never for a muted endpoint, a failed build or a loop.
+    [Fact]
+    public void Triggered_fires_only_for_a_one_shot_that_really_plays() => Run((player, voices, clock) =>
+    {
+        var fired = 0;
+        void Count() => fired++;
+        MindWipePlayer.Triggered += Count;
+        var old = CoreAudio.IsOutputSuppressedProvider;
+        try
+        {
+            player.TriggerOnce();
+            Assert.Equal(1, fired);
+
+            CoreAudio.IsOutputSuppressedProvider = () => true;
+            player.TriggerOnce();
+            Assert.Equal(1, fired);
+            CoreAudio.IsOutputSuppressedProvider = old;
+
+            var failed = new MindWipePlayer((path, volume, loop, ended) => null, (path, ended) => null);
+            failed.TriggerOnce();
+            Assert.Equal(1, fired);
+
+            player.StartLoop(0.5);
+            Assert.Equal(1, fired);
+            player.StopLoop();
+        }
+        finally { MindWipePlayer.Triggered -= Count; CoreAudio.IsOutputSuppressedProvider = old; }
+    });
+
+    // Audit d8 A1: WPF MindWipeService.cs:875-879 shows the no-clips box with MessageBoxImage.Warning on every
+    // unattended path (Autonomy, the voice command, the gaze reward, a keyword trigger), OK only.
+    [Fact]
+    public Task No_clips_box_carries_the_warning_icon_and_ok_only() =>
+        AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            var box = MindWipePlayer.BuildNoClipsBox();
+            Assert.Equal(global::ConditioningControlPanel.Avalonia.Views.Dialogs.MessageIcon.Warning, box.Icon);
+            Assert.False(box.FindControl<Button>("BtnCancel")!.IsVisible);
+            Assert.Equal(global::ConditioningControlPanel.Localization.Loc.Get("mindwipe_title"), box.Title);
+            return Task.CompletedTask;
+        });
+
     // Restack b84 (#3811): the bug report's recent sounds name a mind wipe clip, one-shot and loop.
     [Fact]
     public void PlayedClipsReachTheRecentSoundsRing() => Run((player, voices, clock) =>
