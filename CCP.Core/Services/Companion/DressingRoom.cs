@@ -43,7 +43,7 @@ namespace ConditioningControlPanel.Services.Companion
             catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or IOException) { return null; }
         }
 
-        private static readonly string[] Folders = { "hair", "wear", "anims", "sfx" };
+        private static readonly string[] Folders = { "hair", "wear", "anims", "sfx", "shop" };   // shop: her pieces' Prize Counter pictures
         private static readonly string[] FileTypes = { ".glb", ".json", ".jpg", ".jpeg", ".png", ".webp", ".ktx2", ".mp3" };
 
         /// <summary>

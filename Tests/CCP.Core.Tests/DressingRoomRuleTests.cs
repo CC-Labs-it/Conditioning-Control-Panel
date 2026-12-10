@@ -52,6 +52,8 @@ public class DressingRoomRuleTests
     [InlineData("wear/top/tex/base.webp", true)]
     [InlineData("anims/idle.glb", true)]
     [InlineData("sfx/giggle1.mp3", true)]
+    [InlineData("shop/av3d.wear.latex-suit.webp", true)]
+    [InlineData("shop/notes.txt", false)]
     [InlineData("", false)]
     [InlineData("hair/", false)]
     [InlineData("hair", false)]

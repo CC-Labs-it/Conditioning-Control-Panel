@@ -19,8 +19,13 @@ export const PICTURED = Object.freeze([
 ]);
 const HAS = new Set(PICTURED);
 
+/** The 3D companion's pieces are photographed on her by her own dressing room and ship inside her encrypted pack; the
+ * asset server answers them under the room's files (DressingRoom.Serves, folder shop/). */
+const AV3D = /^av3d\.(wear|hair)\.[a-z0-9-]+$/;
+
 /** The picture file for an item id (relative to the prizecounter root), or null. */
-export const pictureOf = (id) => (HAS.has(id) ? `sheet/art/items/${id}.webp` : null);
+export const pictureOf = (id) => (HAS.has(id) ? `sheet/art/items/${id}.webp`
+  : AV3D.test(String(id)) ? `../dressing/build/shop/${id}.webp` : null);
 
 /** artOf with the rendered pictures first: { kind: 'pic', src } for a pictured id, else exactly artOf's answer. */
 export function itemArt(id, index, family, base = './') {

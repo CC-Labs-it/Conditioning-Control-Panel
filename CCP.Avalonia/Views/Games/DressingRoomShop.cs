@@ -102,5 +102,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>Her saved look as this account may wear it (unknown grants keep it as saved).</summary>
         internal static JObject? ClampForAccount(JObject? record)
             => record == null ? null : Avatar3dShop.Clamp(record, Avatar3dCatalog.Shipped, PrizeOwnership.KnownGrants());
+
+        /// <summary>Whether the Prize Counter shows her two tabs (clothes, hair) and wears her pieces (a seam): the 3D
+        /// switch on, the active mod's V2 slot holding her (not Rain) and her room's files installed. Unlike the hanger
+        /// the pill may be on Classic, so a player can shop for her before switching to her.</summary>
+        internal static Func<bool> CounterTabsShow { get; set; } = static () =>
+        {
+            try
+            {
+                var v2 = Views.AvatarTube.AvatarTubeWindow.PlayableV2Folder(
+                    Views.AvatarTube.AvatarTubeWindow.EmoteGenerationFolder(CoreMods.ActiveModId, AvatarGenerationRule.V2));
+                return CounterTabsRule(RainV2Gate.On, v2, DressingRoom.FilesFolder() != null || Helpers.Avatar3dShipped.HasRoom);
+            }
+            catch (Exception ex) { Log.Debug("DressingRoom: counter tab check failed ({E})", ex.Message); return false; }
+        };
+
+        internal static bool CounterTabsRule(bool gateOn, string? v2Folder, bool roomInstalled)
+            => gateOn && !string.IsNullOrEmpty(v2Folder) && !RainV2Gate.IsRainFolder(v2Folder) && roomInstalled;
+
+        /// <summary>One of her shop rows (<c>av3d.wear.*</c>, <c>av3d.hair.*</c>).</summary>
+        internal static bool IsHerRow(string? id) => id != null && id.StartsWith("av3d.", StringComparison.Ordinal);
+
+        /// <summary>A counter request the host refuses while her tabs are hidden: a buy of one of her rows.</summary>
+        internal static bool CounterRefuses(string? op, JObject? body, bool tabsShow)
+            => !tabsShow && op == "shop-buy" && IsHerRow(body?["itemId"]?.Type == JTokenType.String ? (string?)body["itemId"] : null);
     }
 }

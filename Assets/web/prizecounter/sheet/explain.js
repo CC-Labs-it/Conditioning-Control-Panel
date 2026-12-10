@@ -18,6 +18,7 @@ const PREFIX = [
   ['profile.frame.', 'profile_frame'], ['prime.frame.', 'profile_frame'], ['profile.avatar.', 'profile_avatar'],
   ['desk.hat.', 'desk_hat'], ['desk.toy.', 'desk_toy'],
   ['rain.dress.', 'rain_clothes'], ['rain.suit.', 'rain_clothes'], ['rain.hair.', 'rain_hair'], ['rain.acc.', 'rain_acc'],
+  ['av3d.wear.', 'rain_clothes'], ['av3d.hair.', 'rain_hair'],
 ];
 
 /** Family lines: tip, does (null = the item's own desc key), at (where), use (how to turn it on or wear it). */
@@ -94,12 +95,14 @@ export const TAB_TIPS = {
   accessories: 'shop_sheet_tip_tab_accessories', games: 'shop_sheet_tip_tab_games', you: 'shop_sheet_tip_tab_you',
   prime: 'shop_sheet_tip_tab_prime', backroom: 'shop_sheet_tip_tab_backroom', owned: 'shop_sheet_tip_tab_owned',
   'rain-clothes': 'shop_sheet_tip_rain_clothes', 'rain-hair': 'shop_sheet_tip_rain_hair',
+  av3d: 'shop_sheet_tip_rain_clothes', 'av3d-hair': 'shop_sheet_tip_rain_hair',
 };
 /** The shelf signs (a section key: an effect slot, a state tab), and the front page's own signs. */
 export const SIGN_TIPS = {
   bubble: 'shop_sheet_sign_bubble', card: 'shop_sheet_sign_card', behind: 'shop_sheet_sign_behind', fog: 'shop_sheet_sign_fog', word: 'shop_sheet_sign_word',
   kart: 'shop_sheet_sign_kart', chess: 'shop_sheet_sign_chess', profile: 'shop_sheet_sign_profile', desk: 'shop_sheet_sign_desk', prime: 'shop_sheet_sign_prime',
   backroom: 'shop_sheet_sign_backroom', 'rain-clothes': 'shop_sheet_tip_rain_clothes', 'rain-hair': 'shop_sheet_tip_rain_hair',
+  av3d: 'shop_sheet_tip_rain_clothes', 'av3d-hair': 'shop_sheet_tip_rain_hair',
   gift: 'shop_sheet_help_gift', save: 'shop_sheet_help_saving', rcpt: 'shop_sheet_sign_receipt', can: 'shop_sheet_help_can_buy',
 };
 /** The shop's own mechanics, one line each, behind a small "?" (or a hover on the thing itself). */
