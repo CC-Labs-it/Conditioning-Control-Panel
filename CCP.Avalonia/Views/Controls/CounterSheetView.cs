@@ -54,7 +54,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         /// <summary>WPF RevealCap / RevealAfterReply (:70-73): the longest a warm page's reveal waits for its first shop
         /// answer, and the two frames it gets to paint once that answer is posted.</summary>
-        internal static readonly TimeSpan RevealCap = TimeSpan.FromMilliseconds(150), RevealAfterReply = TimeSpan.FromMilliseconds(40);
+        internal const int RevealCapMs = 150, RevealAfterReplyMs = 40;   // one-shot holds, never a frame loop
+        internal static readonly TimeSpan RevealCap = TimeSpan.FromMilliseconds(RevealCapMs), RevealAfterReply = TimeSpan.FromMilliseconds(RevealAfterReplyMs);
 
         private readonly Control _bar;
         private readonly string _from;
