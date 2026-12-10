@@ -50,11 +50,16 @@ public sealed class Avatar3dPack
     private readonly string _folder;
     private readonly Dictionary<string, (string File, long Length)> _files;
 
-    private Avatar3dPack(string folder, Dictionary<string, (string, long)> files)
+    private Avatar3dPack(string folder, Dictionary<string, (string, long)> files, bool partial)
     {
         _folder = folder;
         _files = files;
+        IsPartial = partial;
     }
+
+    /// <summary>True for a pack still being written on this PC (a look bake that has not finished): its index lists
+    /// what is in so far. Shipped packs are never partial.</summary>
+    public bool IsPartial { get; }
 
     /// <summary>The folder the pack was opened from.</summary>
     public string Folder => _folder;
@@ -99,7 +104,7 @@ public sealed class Avatar3dPack
                 if (!IsSafePath(path) || !IsStoredName(file) || length < 0) return null;
                 files[path!] = (file!, length);
             }
-            return new Avatar3dPack(Path.GetFullPath(folder), files);
+            return new Avatar3dPack(Path.GetFullPath(folder), files, (bool?)root["partial"] == true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException
                                        or JsonException or InvalidDataException or ArgumentException)
@@ -197,7 +202,7 @@ public sealed class Avatar3dPack
         using var hmac = new HMACSHA256(key);
         foreach (var (path, file) in sources)
         {
-            var stored = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes("file:" + path)), 0, 10).ToLowerInvariant() + ".bin";
+            var stored = StoredName(hmac, path);
             var dest = Path.Combine(outDir, stored);
             using (var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, CopyBufferBytes, FileOptions.SequentialScan))
             using (var output = new FileStream(dest, FileMode.CreateNew, FileAccess.Write, FileShare.None, CopyBufferBytes))
@@ -214,6 +219,28 @@ public sealed class Avatar3dPack
             EncryptTo(input, output, key);
         packBytes += new FileInfo(indexPath).Length;
         return new BuildResult(sources.Count, plainBytes, packBytes);
+    }
+
+    /// <summary>The obfuscated file name of <paramref name="path"/> in every pack (the build's and a look bake's).</summary>
+    internal static string StoredName(HMACSHA256 hmac, string path)
+        => Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes("file:" + path)), 0, 10).ToLowerInvariant() + ".bin";
+
+    /// <summary>The pack key (the look bake's writer encrypts with it too).</summary>
+    internal static byte[] Key => CachedKey.Value;
+
+    /// <summary>Encrypts <paramref name="input"/> into <paramref name="output"/>: a fresh IV, then AES-256-CBC (PKCS7).</summary>
+    internal static void Encrypt(Stream input, Stream output) => EncryptTo(input, output, CachedKey.Value);
+
+    /// <summary>An encrypted index for <paramref name="entries"/> (path, stored name, plain length).</summary>
+    internal static void WriteIndex(string indexPath, IEnumerable<(string Path, string File, long Length)> entries, bool partial)
+    {
+        var index = new JArray();
+        foreach (var (path, file, length) in entries) index.Add(new JObject { ["p"] = path, ["f"] = file, ["n"] = length });
+        var root = new JObject { ["v"] = FormatVersion, ["files"] = index };
+        if (partial) root["partial"] = true;
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(root.ToString(Formatting.None)));
+        using var output = new FileStream(indexPath, FileMode.Create, FileAccess.Write, FileShare.None);
+        EncryptTo(input, output, CachedKey.Value);
     }
 
     private static IEnumerable<string> TopFiles(string dir)

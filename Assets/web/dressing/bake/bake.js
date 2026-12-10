@@ -149,6 +149,10 @@ async function prepare(rec) {
   // ---- bought pieces: the add-ons stand her at the right height while one is on (their shoes carry lifts and heel
   // shapes); without one the built-in heels lift her, as in the shipped set
   const plainChildren = new Set(model.children);
+  // the add-ons hide the body parts a bought piece replaces; framing puts them back for a moment
+  const bodyHidden = new Set();
+  const hideBody = parts.hideBody;
+  parts.hideBody = (id, hide) => { if (hide) bodyHidden.add(id); else bodyHidden.delete(id); hideBody(id, hide); };
   const baseY = model.position.y;
   const { createAddons } = await import('../viewer/addons/addons.js');
   const addons = createAddons({ scene, model, manifest, parts, look, morphs, opts: { ...opts, hairMove: true } });
@@ -307,6 +311,8 @@ async function prepare(rec) {
     const keepY = model.position.y;
     const hidden = model.children.filter((c) => !plainChildren.has(c) && c.visible);
     for (const c of hidden) c.visible = false;
+    const covered = [...bodyHidden];
+    for (const id of covered) hideBody(id, false);
     for (const n of morphNames) morphs.setMorph(n, 0);
     parts.wearSet(parts.outfitSet(DEFAULT_LOOK.id));
     for (const [n, v] of Object.entries(DEFAULT_LOOK.morphs || {})) morphs.setMorph(n, v);
@@ -316,6 +322,7 @@ async function prepare(rec) {
     parts.wearSet(worn, true);
     for (const [n, v] of keepM) morphs.setMorph(n, v);
     for (const c of hidden) c.visible = true;
+    for (const id of covered) hideBody(id, true);
     model.updateMatrixWorld(true);
     return b;
   }
