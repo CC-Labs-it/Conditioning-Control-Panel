@@ -34,11 +34,14 @@ public class ChaosRabbitTrailFeedTests
             ChaosRunHost.PopText = (_, _, label, _) => labels.Add(label); rabbit.X = rabbit.Y = 500; var origin = BubbleOverlay.CenterPx(rabbit); BubbleOverlay.TriggerPlayerRipple(new Point(origin.X - 40, origin.Y), 100, 128); BubbleOverlay.StepPlayerRipples(); Assert.False(rabbit.Spanked); BubbleOverlay.StepPlayerRipples(); Assert.True(rabbit.Spanked); Assert.False(rabbit.Popping); Assert.Equal(1, rabbit.SpankGrowth); Assert.Single(labels, "GESCHLEUDERT");
             var victim = new AmbientBubble { X = rabbit.X, Y = rabbit.Y, Size = 10, Spec = new EffectBubbleSpec() }; BubbleOverlay.Field.Bubbles.Add(victim); BubbleOverlay.TickDarterSweeps(); Assert.True(victim.Popping); Assert.Equal(1, treats); BubbleOverlay.Field.Bubbles.Remove(victim); treats = 0;
             BubbleOverlay.TriggerPlayerRipple(new Point(origin.X + 40, origin.Y), 100, 128); BubbleOverlay.StepPlayerRipples(); BubbleOverlay.StepPlayerRipples(); double oldX = rabbit.X; rabbit.Step(); Assert.Equal(oldX - 9 * ChaosTuning.RIPPLE_FLING_SPEED_MULT * ChaosTuning.FIELD_PACE, rabbit.X, 6); // e587d7196c: every step at WPF's FIELD_PACE (BubbleService.cs:2640) Assert.Single(labels, "GESCHLEUDERT");
-            ChaosFieldFxOverlay.CloseActive(); rabbit.X = 30; rabbit.Y = -10; BubbleOverlay.StepRabbitTrails();
+            // WPF BubbleService.cs:3433-3434: a spec'd bubble is never under 60 DIPs (15688285e5), so the rabbit's spec 20 draws at
+            // 60; place it by its centre (40, 0), as the 20 DIP rabbit this test was written for sat at X 30.
+            double half = rabbit.Size / 2;
+            ChaosFieldFxOverlay.CloseActive(); rabbit.X = 40 - half; rabbit.Y = -half; BubbleOverlay.StepRabbitTrails();
             var dots = new List<FieldFxPrim>(); var fx = Assert.IsType<ChaosFieldFxOverlay>(ChaosFieldFxOverlay.Active);
             fx.Model.Frame(0, dots); Assert.Single(dots, p => p.Kind == FieldFxKind.TrailDot && !p.Warm);
-            rabbit.X = 69; BubbleOverlay.StepRabbitTrails(); fx.Model.Frame(0, dots); Assert.Single(dots);
-            rabbit.X = 70; BubbleOverlay.StepRabbitTrails(); fx.Model.Frame(0, dots); Assert.Equal(2, dots.Count);
+            rabbit.X = 79 - half; BubbleOverlay.StepRabbitTrails(); fx.Model.Frame(0, dots); Assert.Single(dots);
+            rabbit.X = 80 - half; BubbleOverlay.StepRabbitTrails(); fx.Model.Frame(0, dots); Assert.Equal(2, dots.Count);
             AmbientBubble Add(double x, EffectBubbleSpec spec) {
                 var b = new AmbientBubble { X = x - 10, Y = -10, Size = 20, Spec = spec, FuseRemainingMs = 5000, FuseTotalMs = 5000 };
                 BubbleOverlay.Field.Bubbles.Add(b); return b;
@@ -65,7 +68,7 @@ public class ChaosRabbitTrailFeedTests
             t = t.AddSeconds(2.01); BubbleOverlay.StepRabbitTrails(); Assert.Empty(BubbleOverlay.RabbitTrails[rabbit].Points);
             state.RabbitTrailSec = 0;
             var sweeper = BubbleOverlay.SpawnChaos(new EffectBubbleSpec { IsDarter = true, IsSweeper = true, SizePx = 20, LifetimeMs = 8000, DarterSpeed = 9 }, new Random(7));
-            sweeper.X = 190; sweeper.Y = -10;
+            sweeper.X = 200 - sweeper.Size / 2; sweeper.Y = -sweeper.Size / 2;   // centre (200, 0), as the 20 DIP sweeper's X 190
             var boonOffTreat = Add(200, new EffectBubbleSpec());
             BubbleOverlay.StepRabbitTrails(); Assert.False(boonOffTreat.Popping);
             fx.Model.Frame(2010, dots); Assert.Contains(dots, p => p.Kind == FieldFxKind.TrailDot && p.Warm);
