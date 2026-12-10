@@ -25,6 +25,7 @@ public sealed partial class GameWindowTests
         internal bool Block;
         internal bool Cancelled;
         internal Action? Delivered;
+        internal TaskCompletionSource? Gate;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Calls.Add((request.Method.Method, request.RequestUri!.PathAndQuery,
@@ -37,6 +38,7 @@ public sealed partial class GameWindowTests
                 try { await Task.Delay(Timeout.Infinite, ct); }
                 catch (OperationCanceledException) { Cancelled = true; throw; }
             }
+            if (Gate != null) await Gate.Task;
             if (ownership) return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(new JObject
                 { ["ok"] = true, ["prizes"] = new JObject { ["revision"] = 1, ["grants"] = new JArray(Grants) } }.ToString()) };
             Delivered?.Invoke();
@@ -50,8 +52,10 @@ public sealed partial class GameWindowTests
         Assert.True(task.IsCompletedSuccessfully);
         Dispatcher.UIThread.RunJobs();
     }
+    /// <summary>c25 item 3 (WPF Wardrobe.cs:30-45): the board reads no grants of its own (no /v2/shop/state from the board, at
+    /// boot or on a clock); its page gets the app's ownership and every change to it, and an identity change clears them.</summary>
     [Fact]
-    public void ChessWardrobe_StartupReadsGrants_AndIdentityChangesClearThem() => RunBoard(() =>
+    public void ChessWardrobe_GrantsComeFromTheAppsOwnership_AndIdentityChangesClearThem() => RunBoard(() =>
     {
         var old = (GameWindow.PbpHttpClient, GameWindow.PbpServerBase, CoreAccount.UnifiedUserId, CoreSecrets.RetrieveProvider);
         using var transport = new EquipHttp { Grants = new[] { "cos.chess.set.royal-capes" } };
@@ -64,32 +68,24 @@ public sealed partial class GameWindowTests
             CoreSecrets.RetrieveProvider = n => n == CoreSecrets.AuthToken ? "test-token" : null;
             CoreSettings.Current.OfflineMode = false;
             CoreSettings.Current.UnifiedId = CoreAccount.UnifiedUserId = "first";
+            PrizeOwnership.ApplySnapshot("first", 1, new[] { "cos.chess.set.royal-capes" });
+            Dispatcher.UIThread.RunJobs();
             CoreSettings.Current.ChessLook = PbpLookRules.Write(new ChessLook("chess.set.royal-capes", null, null), 0);
             var w = GameWindow.Launch(GameWindow.PbpId)!;
             w.PbpOsAnimations = () => Task.FromResult(true);
             var frames = new List<JObject>();
             w.Posted += json => frames.Add(JObject.Parse(json));
             w.HandleMessage("{\"type\":\"ready\"}");
-            FinishEquip(w.PbpOwnershipPending);
+            FinishEquip(w.PbpEquipPending);
+            FinishEquip(w.PbpStockPending);
             Assert.True(PrizeOwnership.IsGranted("cos.chess.set.royal-capes"));
             Assert.Equal("chess.set.royal-capes", (string?)frames.Last(f => (string?)f["type"] == "pbp:look")["look"]!["set"]);
-            Assert.Contains(transport.Calls, c => c.Method == "GET" && c.Path == "/v2/shop/state?unified_id=first");
-            transport.Grants = Array.Empty<string>();
+            Assert.DoesNotContain(transport.Calls, c => c.Path == "/v2/shop/state?unified_id=first");   // no board-side grants read
             CoreSettings.Current.UnifiedId = CoreAccount.UnifiedUserId = "second";
             Dispatcher.UIThread.RunJobs();
-            FinishEquip(w.PbpOwnershipPending);
             Assert.False(PrizeOwnership.IsGranted("cos.chess.set.royal-capes"));
             Assert.Empty(frames.Last(f => (string?)f["type"] == "owned")["grants"]!);
             Assert.Equal(JTokenType.Null, frames.Last(f => (string?)f["type"] == "pbp:look")["look"]!["set"]!.Type);
-            transport.BlockOwnership = true;
-            CoreSettings.Current.UnifiedId = CoreAccount.UnifiedUserId = "third";
-            Dispatcher.UIThread.RunJobs();
-            var pending = w.PbpOwnershipPending;
-            CoreAccount.UnifiedUserId = CoreSettings.Current.UnifiedId = null;
-            Dispatcher.UIThread.RunJobs();
-            FinishEquip(pending);
-            Assert.True(transport.Cancelled);
-            Assert.Empty(frames.Last(f => (string?)f["type"] == "owned")["grants"]!);
             w.Close();
             var observers = (Delegate?)typeof(CoreAccount).GetField("UnifiedIdentityChanged", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null);
             Assert.DoesNotContain(observers?.GetInvocationList() ?? Array.Empty<Delegate>(), d => ReferenceEquals(d.Target, w));
@@ -99,6 +95,54 @@ public sealed partial class GameWindowTests
             Assert.Equal(count, (transport.Calls.Count, frames.Count));
         }
         finally { GameWindow.CloseAllForPanic(); PrizeOwnership.ResetHeld(); (GameWindow.PbpHttpClient, GameWindow.PbpServerBase, CoreAccount.UnifiedUserId, CoreSecrets.RetrieveProvider) = old; }
+    });
+    /// <summary>c27 items 1-2 / c25 items 1-2 (WPF Wardrobe.cs:73-108): Wear from the counter puts on any of the six slots
+    /// (finish, board and companion too), with no board open it still saves with the push owed and PUTs at once, and a PUT
+    /// in flight when the board closes still lands and clears the owed flag.</summary>
+    [Fact]
+    public void ChessWardrobe_CounterWearsEverySlot_PutsWithNoBoard_AndAPutOutlivesTheBoard() => RunBoard(() =>
+    {
+        var old = (GameWindow.PbpHttpClient, GameWindow.PbpServerBase, PrizeOwnership.IsGranted, CoreAccount.UnifiedUserId, CoreSecrets.RetrieveProvider);
+        using var transport = new EquipHttp { Reply = "{\"ok\":true}" };
+        using var http = new HttpClient(transport);
+        try
+        {
+            PrizeOwnership.ResetHeld();
+            GameWindow.PbpHttpClient = () => http;
+            GameWindow.PbpServerBase = () => "http://equip.test";
+            PrizeOwnership.IsGranted = _ => true;
+            CoreSecrets.RetrieveProvider = n => n == CoreSecrets.AuthToken ? "test-token" : null;
+            CoreSettings.Current.UnifiedId = CoreAccount.UnifiedUserId = "test-user";
+            CoreSettings.Current.OfflineMode = false;
+            CoreSettings.Current.ChessLook = PbpLookRules.Write(ChessLook.Empty, 1);
+            foreach (var slot in new[] { "set", "banner", "insignia", "finish", "board", "companion" })
+            {
+                var id = PbpLookRules.Catalog[slot][^1];
+                Assert.True(GameWindow.WearChessItemFromCounter(id), slot);
+                Assert.True(PbpLookRules.IsOwed(CoreSettings.Current.ChessLook), slot);   // local first, push owed
+                FinishEquip(GameWindow.PbpEquipPut);
+                Assert.Equal("PUT", transport.Calls[^1].Method);
+                Assert.Equal(id, (string?)JObject.Parse(transport.Calls[^1].Body)["value"]![slot]);
+                Assert.False(PbpLookRules.IsOwed(CoreSettings.Current.ChessLook), slot);   // landed with no board open
+            }
+            var w = GameWindow.Launch(GameWindow.PbpId)!;
+            w.PbpOsAnimations = () => Task.FromResult(true);
+            w.HandleMessage("{\"type\":\"ready\"}");
+            FinishEquip(w.PbpEquipPending);
+            transport.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            w.HandleMessage("{\"type\":\"pbp:look\",\"look\":{\"set\":null}}");
+            var put = GameWindow.PbpEquipPut;
+            Assert.False(put.IsCompleted);
+            GameWindow.CloseAllForPanic();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(transport.Cancelled);   // the board's close does not drop the pick in flight
+            transport.Gate.SetResult();
+            FinishEquip(put);
+            Assert.Null(PbpLookRules.Read(CoreSettings.Current.ChessLook).Look.Set);
+            Assert.NotNull(PbpLookRules.Read(CoreSettings.Current.ChessLook).Look.Finish);   // PagePick keeps what the page did not send
+            Assert.False(PbpLookRules.IsOwed(CoreSettings.Current.ChessLook));
+        }
+        finally { transport.Gate?.TrySetResult(); PrizeOwnership.ResetHeld(); (GameWindow.PbpHttpClient, GameWindow.PbpServerBase, PrizeOwnership.IsGranted, CoreAccount.UnifiedUserId, CoreSecrets.RetrieveProvider) = old; }
     });
     [Theory]
     [InlineData(200, "{bad")]
@@ -158,7 +202,7 @@ public sealed partial class GameWindowTests
             Assert.False(PbpLookRules.IsOwed(CoreSettings.Current.ChessLook));
             Assert.Equal("PUT", transport.Calls.Last().Method);
             Assert.True(JToken.DeepEquals(saved.ToJObject(), JObject.Parse(transport.Calls.Last().Body)["value"]));
-            Assert.Equal(JTokenType.Null, frames[^1]["look"]!["set"]!.Type);
+            Assert.Equal(JTokenType.Null, frames.Last(f => (string?)f["type"] == "pbp:look")["look"]!["set"]!.Type);
             // A successful old delivery must not acknowledge a newer pick, even with the same look.
             transport.Delivered = () => { var (look, at) = PbpLookRules.Read(CoreSettings.Current.ChessLook);
                 CoreSettings.Current.ChessLook = PbpLookRules.Write(look, at + 1, owed: true); };
@@ -175,12 +219,7 @@ public sealed partial class GameWindowTests
             var count = transport.Calls.Count;
             w.HandleMessage("{\"type\":\"open-prize-counter\",\"tab\":\"chess\"}");
             Assert.Equal(count, transport.Calls.Count);
-            transport.Block = true;
-            PrizeOwnership.IsGranted = _ => true;
-            w.HandleMessage("{\"type\":\"pbp:look\",\"look\":{\"banner\":\"prime.banner.arena\"}}");
             GameWindow.CloseAllForPanic();
-            FinishEquip(w.PbpEquipPending);
-            Assert.True(transport.Cancelled);
             var posted = frames.Count;
             PrizeOwnership.ApplySnapshot("test-user", 2, Array.Empty<string>());
             Dispatcher.UIThread.RunJobs();

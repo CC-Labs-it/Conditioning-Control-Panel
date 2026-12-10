@@ -20,7 +20,11 @@ internal sealed class HolidayCardModel
     public Func<YearOnePresent?> Present { get; init; } = () => null;
     public bool StartOnPresent { get; init; }
     public Action? PresentShown { get; init; }
+    /// <summary>The avatar as a picture already in memory (the panel's own); wins over <see cref="Avatar"/>.</summary>
     public Func<IImageBrushSource?> AvatarImage { get; init; } = () => null;
+    /// <summary>The player's avatar picture file for the frame preview (WPF HolidayCardModel.Avatar; null: a plain disc). The live
+    /// card leaves it unset, as WPF's does; a render or test hands one in.</summary>
+    public Func<string?> Avatar { get; init; } = () => null;
     /// <summary>A picture for the Year One Deck preview (WPF HolidayCardModel.DeckFace); the live card keeps its plain card,
     /// as WPF's does (previews never show the player's media), a render or test hands one in.</summary>
     public Func<string?> DeckFace { get; init; } = () => null;

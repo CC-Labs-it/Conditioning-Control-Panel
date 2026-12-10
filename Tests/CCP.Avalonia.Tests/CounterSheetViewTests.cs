@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -8,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Models;
@@ -170,6 +172,68 @@ public sealed class CounterSheetViewTests
             finally
             {
                 ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SetShowRunning(false);
+                (CounterSheetView.PageBrowserVisibility, CounterSheetView.PageFactory) = (oldTell, oldPage);
+                d.Window.Close();
+            }
+        });
+    });
+
+    /// <summary>GUARD (audit c27 item 8, WPF LauncherWindow.xaml.cs:71-72): a sheet mounted under a Lockdown veil keeps no
+    /// z-index of its own, so the veil stays the top layer over its scrim, frame and card; and while the veil is up the sheet's
+    /// page (a native view that would draw over any managed layer) is hidden and hidden to its browser, then back when it falls.</summary>
+    [Fact]
+    public void ASheetUnderTheLockdownVeilNeverDrawsOrShowsItsPageOverIt() => AvaloniaTestDispatcher.Run(() =>
+    {
+        Platform();
+        WithMotion(MotionLevel.Off, () =>
+        {
+            var (oldTell, oldPage) = (CounterSheetView.PageBrowserVisibility, CounterSheetView.PageFactory);
+            var told = new List<bool>();
+            var d = MakeDoor();
+            try
+            {
+                CounterSheetView.PageFactory = _ => new Border { Background = Brushes.Transparent };
+                CounterSheetView.PageBrowserVisibility = (_, shown) => told.Add(shown);
+                var veil = new Border { Background = Brushes.Black, IsVisible = false };
+                d.Root.Children.Add(veil);
+                var sheet = CounterSheetView.Mount(d.Window, d.Root, d.Bar, CounterSheetRules.FromLauncher, () => d.Chip,
+                    insertAt: d.Root.Children.IndexOf(veil));
+                Assert.Equal(0, sheet.ZIndex);   // only the panel asks for 9990
+                Assert.True(d.Root.Children.IndexOf(sheet) < d.Root.Children.IndexOf(veil));
+                int session = sheet.Open(_ => { });
+                sheet.Load(session, new Uri("http://127.0.0.1:9/prizecounter/sheet.html"), () => { }, _ => { });
+                sheet.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+                Dispatcher.UIThread.RunJobs();
+                sheet.Reveal();   // the page has painted (WPF Reveal)
+                Assert.True(sheet.PageOnScreen);
+
+                veil.IsVisible = true;
+                sheet.SetVeiled(true);
+                Dispatcher.UIThread.RunJobs();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(sheet.PageOnScreen);
+                Assert.False(told[^1]);
+                // What the window shows where the sheet is: the veil's own black, never the sheet's scrim, ground or card.
+                HeadlessRendering.RenderLiveTree(d.Window);
+                using (var frame = d.Window.CaptureRenderedFrame()!)
+                using (var fb = frame.Lock())
+                {
+                    int at = 400 * fb.RowBytes + 500 * 4;
+                    var px = (System.Runtime.InteropServices.Marshal.ReadByte(fb.Address, at), System.Runtime.InteropServices.Marshal.ReadByte(fb.Address, at + 1),
+                        System.Runtime.InteropServices.Marshal.ReadByte(fb.Address, at + 2));
+                    Assert.Equal(((byte)0, (byte)0, (byte)0), px);
+                }
+                ShootIf(d.Window, "sheet-under-veil.png");
+
+                veil.IsVisible = false;
+                sheet.SetVeiled(false);
+                Assert.True(sheet.PageOnScreen);
+                Assert.True(told[^1]);
+                sheet.Close(session, animate: false);
+            }
+            finally
+            {
                 (CounterSheetView.PageBrowserVisibility, CounterSheetView.PageFactory) = (oldTell, oldPage);
                 d.Window.Close();
             }

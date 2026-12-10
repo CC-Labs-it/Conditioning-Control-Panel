@@ -15,62 +15,20 @@ using Serilog;
 namespace ConditioningControlPanel.Avalonia.Views.Games;
 internal sealed partial class GameWindow
 {
-    // WPF PieceByPieceHostService.Wardrobe.cs:61-78, 154-208. The counter door is in GameWindow.Pbp.cs.
-    private readonly CancellationTokenSource _pbpEquipLifetime = new();
-    private readonly SemaphoreSlim _pbpEquipWrites = new(1, 1);
+    // WPF PieceByPieceHostService.Wardrobe.cs:30-78, 85-108, 180-235. The counter door is in GameWindow.Pbp.cs.
+    // The /v2/equip PUT is static, as WPF's: a pick sends it at once from any door (the board's wardrobe, the counter's
+    // Wear with or without a board open) and it finishes after the board window closes; the owed flag stays the guard.
+    private static readonly SemaphoreSlim PbpEquipWrites = new(1, 1);
     internal Task PbpEquipPending { get; private set; } = Task.CompletedTask;
     internal Task PbpStockPending { get; private set; } = Task.CompletedTask;
-    private CancellationTokenSource? _pbpOwnershipLifetime;
-    private DateTime _pbpOwnershipDue;
-    internal Task PbpOwnershipPending { get; private set; } = Task.CompletedTask;
-    private void CancelPbpOwnership()
-    { try { _pbpOwnershipLifetime?.Cancel(); } catch (ObjectDisposedException) { } }
+    /// <summary>The last chess look PUT sent from any door (tests).</summary>
+    internal static Task PbpEquipPut { get; private set; } = Task.CompletedTask;
+    // WPF has no board-side grants read: the page's grants come from the app's ownership (fed by the wallet read) and are
+    // re-sent on every ownership change (WPF Wardrobe.cs:30-45). An identity change clears what the last account held.
     private void OnPbpIdentityChanged(object? sender, EventArgs e)
     {
-        CancelPbpOwnership();
         PrizeOwnership.ResetHeld();
         OnPbpGrantsChanged();
-        _pbpOwnershipDue = DateTime.MinValue;
-        Dispatcher.UIThread.Post(RefreshPbpOwnership);
-    }
-    private void RefreshPbpOwnership()
-    {
-        if (_closing || !_pbpOpen || !IsReady || DateTime.UtcNow < _pbpOwnershipDue) return;
-        _pbpOwnershipDue = DateTime.UtcNow.AddMinutes(10);
-        PbpOwnershipPending = ReadPbpOwnership();
-    }
-    // WPF PrizeCounterHostService.RefreshWalletInBackground: read grants without opening a shop.
-    private async Task ReadPbpOwnership()
-    {
-        var id = FriendsHead.Identity();
-        var url = PbpServerBase()?.TrimEnd('/');
-        if (id == null || id.Value.UnifiedId != CoreAccount.UnifiedUserId || string.IsNullOrEmpty(url)) return;
-        CancelPbpOwnership();
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_pbpEquipLifetime.Token);
-        _pbpOwnershipLifetime = lifetime;
-        lifetime.CancelAfter(TimeSpan.FromSeconds(12));
-        var ct = lifetime.Token;
-        try
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get, url + "/v2/shop/state?unified_id=" + Uri.EscapeDataString(id.Value.UnifiedId));
-            request.Headers.Add(PbpNetRelay.TokenHeader, id.Value.Token);
-            using var response = await PbpHttpClient().SendAsync(request, ct).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode) { if (!ct.IsCancellationRequested && CoreAccount.UnifiedUserId == id.Value.UnifiedId) _pbpOwnershipDue = DateTime.UtcNow.AddSeconds(30); return; }
-            var body = JObject.Parse(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                if (ct.IsCancellationRequested || _closing || CoreAccount.UnifiedUserId != id.Value.UnifiedId) return;
-                _pbpOwnershipDue = DateTime.UtcNow.AddSeconds(30);
-                if (body["ok"]?.Type != JTokenType.Boolean || !(bool)body["ok"]!
-                    || body["prizes"] is not JObject prizes || prizes["revision"]?.Type != JTokenType.Integer
-                    || prizes["grants"] is not JArray grants) return;
-                PrizeOwnership.ApplySnapshot(id.Value.UnifiedId, (long)prizes["revision"]!,
-                    grants.Where(g => g.Type == JTokenType.String).Values<string>().Select(g => g!).ToArray());
-                _pbpOwnershipDue = DateTime.UtcNow.AddMinutes(10);
-            });
-        }
-        catch (Exception ex) { Log.Debug("PieceByPiece: ownership read failed: {E}", ex.Message); if (!_pbpEquipLifetime.IsCancellationRequested && CoreAccount.UnifiedUserId == id.Value.UnifiedId && ReferenceEquals(_pbpOwnershipLifetime, lifetime)) _pbpOwnershipDue = DateTime.UtcNow.AddSeconds(30); }
-        finally { if (ReferenceEquals(_pbpOwnershipLifetime, lifetime)) _pbpOwnershipLifetime = null; }
     }
     private static string[] PbpChessGrants() => PbpLookRules.Catalog.Values.SelectMany(v => v)
         .Select(PbpLookRules.GrantOf).Where(PrizeOwnership.IsGranted).ToArray();
@@ -92,7 +50,7 @@ internal sealed partial class GameWindow
         var token = PbpAuthToken();
         var url = PbpServerBase()?.TrimEnd('/');
         if (string.IsNullOrEmpty(uid) || string.IsNullOrEmpty(token) || string.IsNullOrEmpty(url)) return;
-        var ct = _pbpEquipLifetime.Token;
+        var ct = CancellationToken.None;   // WPF PullStockAsync: never cancelled, posts only to an open board
         try
         {
             using var request = PrizeCounterRelay.BuildRequest(PrizeCounterRelay.OpState, (uid, token), null, null, url);
@@ -107,14 +65,24 @@ internal sealed partial class GameWindow
         }
         catch (Exception ex) { Log.Debug("PieceByPiece: stock pull failed: {E}", ex.Message); }
     }
+    /// <summary>WPF OnLookPicked (Wardrobe.cs:62): an older page can change clothes without clearing a finish, board or
+    /// companion it does not send (PagePick); clamp, save locally with the push owed, PUT at once.</summary>
     private void PickPbpLook(JObject message)
     {
+        if (message["look"] is not JObject pick) return;
         var s = CoreSettings.Current;
-        var look = PbpLookRules.Clamp(PbpLookRules.Normal(message["look"]), PbpChessGrants());
-        if (PbpLookRules.Read(s.ChessLook).Look == look && !string.IsNullOrEmpty(s.ChessLook)) return;
+        var (was, _) = PbpLookRules.Read(s.ChessLook);
+        var look = PbpLookRules.PagePick(pick, was, PbpChessGrants());
+        if (was == look && !string.IsNullOrEmpty(s.ChessLook)) return;
+        PbpEquipPending = SaveAndPushPbpLook(look);
+    }
+    /// <summary>WPF SaveAndPush (Wardrobe.cs:73): local first with the push owed, then the PUT clears the flag.</summary>
+    private static Task SaveAndPushPbpLook(ChessLook look)
+    {
+        var s = CoreSettings.Current;
         s.ChessLook = PbpLookRules.Write(look, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), owed: true);
         try { CoreSettings.Service?.Save(); } catch (Exception ex) { Diag.Swallowed(ex); }
-        PbpEquipPending = PutPbpEquip(look);
+        return PbpEquipPut = PutPbpEquip(look);
     }
     /// <summary>WPF PieceByPieceHostService.Wardrobe.cs:85: wear an owned chess item from the counter.</summary>
     internal static bool WearChessItemFromCounter(string itemId)
@@ -129,22 +97,25 @@ internal sealed partial class GameWindow
         lock (Open) board = Open.FirstOrDefault(w => w.Spec.Id == PbpId && w._pbpOpen && !w._closing);
         if (!was.Equals(look) || string.IsNullOrEmpty(s.ChessLook))
         {
-            s.ChessLook = PbpLookRules.Write(look, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), owed: true);
-            try { CoreSettings.Service?.Save(); } catch (Exception ex) { Diag.Swallowed(ex); }
-            if (board != null) board.PbpEquipPending = board.PutPbpEquip(look);
+            var put = SaveAndPushPbpLook(look);   // WPF :93: saved and PUT whether a board is open or not
+            if (board != null) board.PbpEquipPending = put;
         }
         board?.PostPbpWardrobe();
         Log.Information("PieceByPiece: wearing {Id} from the counter", itemId);
         return true;
     }
-    private static bool WearsChessSlot(ChessLook look, string slot, string id) => slot switch
+    /// <summary>WPF Wears (Wardrobe.cs:99): all six slots the board draws.</summary>
+    internal static bool WearsChessSlot(ChessLook look, string slot, string id) => slot switch
     {
         "set" => look.Set == id,
         "banner" => look.Banner == id,
         "insignia" => look.Insignia == id,
+        "finish" => look.Finish == id,
+        "board" => look.Board == id,
+        "companion" => look.Companion == id,
         _ => false,
     };
-    private HttpRequestMessage PbpEquipRequest(HttpMethod method, string url, string uid, string token, ChessLook look)
+    private static HttpRequestMessage PbpEquipRequest(HttpMethod method, string url, string uid, string token, ChessLook look)
     {
         var request = new HttpRequestMessage(method, url + "/v2/equip" +
             (method == HttpMethod.Get ? "?unified_id=" + Uri.EscapeDataString(uid) : ""));
@@ -160,7 +131,7 @@ internal sealed partial class GameWindow
         var token = PbpAuthToken();
         var url = PbpServerBase()?.TrimEnd('/');
         if (string.IsNullOrEmpty(uid) || string.IsNullOrEmpty(token) || string.IsNullOrEmpty(url)) return;
-        var ct = _pbpEquipLifetime.Token;
+        var ct = CancellationToken.None;   // WPF PullEquipAsync: an adoption lands even after the board closes
         try
         {
             using var request = PbpEquipRequest(HttpMethod.Get, url, uid, token, ChessLook.Empty);
@@ -170,7 +141,7 @@ internal sealed partial class GameWindow
             ChessLook? push = null;
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                if (ct.IsCancellationRequested || _closing || CoreAccount.UnifiedUserId != uid) return;
+                if (CoreAccount.UnifiedUserId != uid) return;
                 var s = CoreSettings.Current;
                 var (local, localAt) = PbpLookRules.Read(s.ChessLook);
                 var (look, adopt, shouldPush) = PbpLookRules.Reconcile(local, localAt, server, at, PbpLookRules.IsOwed(s.ChessLook));
@@ -178,25 +149,27 @@ internal sealed partial class GameWindow
                 {
                     s.ChessLook = PbpLookRules.Write(look, at);
                     try { CoreSettings.Service?.Save(); } catch (Exception ex) { Diag.Swallowed(ex); }
-                    PostPbpWardrobe();
+                    if (!_closing) PostPbpWardrobe();
                 }
                 else if (shouldPush) push = look;
             });
-            if (push is {} value && CoreAccount.UnifiedUserId == uid) await PutPbpEquip(value).ConfigureAwait(false);
+            if (push is {} value && CoreAccount.UnifiedUserId == uid) await (PbpEquipPut = PutPbpEquip(value)).ConfigureAwait(false);
         }
         catch (Exception ex) { Log.Debug("PieceByPiece: equip pull kept local look: {E}", ex.Message); }
     }
-    private async Task PutPbpEquip(ChessLook look)
+    /// <summary>WPF PutEquipAsync (Wardrobe.cs:213): static and never cancelled, so a pick made just before the board
+    /// closes still lands; a landed PUT clears the owed flag only while the same account still holds the same look.</summary>
+    private static async Task PutPbpEquip(ChessLook look)
     {
         var sent = CoreSettings.Current.ChessLook;
         var uid = CoreAccount.UnifiedUserId;
         var token = PbpAuthToken();
         var url = PbpServerBase()?.TrimEnd('/');
         if (string.IsNullOrEmpty(uid) || string.IsNullOrEmpty(token) || string.IsNullOrEmpty(url)) return;
-        var ct = _pbpEquipLifetime.Token;
+        var ct = CancellationToken.None;
         try
         {
-            await _pbpEquipWrites.WaitAsync(ct).ConfigureAwait(false);
+            await PbpEquipWrites.WaitAsync(ct).ConfigureAwait(false);
             try
             {
                 if (CoreAccount.UnifiedUserId != uid) return;
@@ -206,7 +179,7 @@ internal sealed partial class GameWindow
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
                     var s = CoreSettings.Current;
-                    if (ct.IsCancellationRequested || _closing || CoreAccount.UnifiedUserId != uid
+                    if (CoreAccount.UnifiedUserId != uid
                         || s.ChessLook != sent || !PbpLookRules.IsOwed(sent)) return;
                     var (now, at) = PbpLookRules.Read(sent);
                     if (now != look) return;
@@ -214,7 +187,7 @@ internal sealed partial class GameWindow
                     try { CoreSettings.Service?.Save(); } catch (Exception ex) { Diag.Swallowed(ex); }
                 });
             }
-            finally { _pbpEquipWrites.Release(); }
+            finally { PbpEquipWrites.Release(); }
         }
         catch (Exception ex) { Log.Debug("PieceByPiece: equip push kept local look: {E}", ex.Message); }
     }

@@ -83,6 +83,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 RefreshUpdateChip();
                 var rising = on && !LockdownVeil.IsVisible;
                 LockdownVeil.IsVisible = on;
+                _counterSheet?.SetVeiled(on);   // GUARD: the sheet's native page never shows through the veil (audit c27 item 8)
                 if (on) { CancelLobbyClaim(); LobbyDrop.IsOpen = false; }
                 if (rising) LockdownVeil.Focus();   // nothing under the veil keeps focus
                 if (on && IsVisible && WindowState != WindowState.Minimized && AmbientFxCanvas.Env.AmbientAllowedByLevel)

@@ -38,6 +38,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         internal static Func<Uri> SheetUrl { get; set; } = () => new Uri(GameWindow.Server().Url("prizecounter/sheet.html"));
 
         private bool HasPage => _page != null;
+
+        /// <summary>WPF <c>_core != null</c>: the page exists and was sent to its document (the warm-up or an open loaded it).</summary>
+        private bool PageLoaded => _page != null && _pageUrl != null;
         private int _loads;
 
         /// <summary>Page loads so far (WPF _loads): a warm page taken by the first open is not loaded again (tests).</summary>
@@ -57,12 +60,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _pending.Clear();
         }
 
-        /// <summary>The sheet is down (or the door was resized while down): a live page shows, the wallet moves.</summary>
-        partial void OnLanded()
-        {
-            if (_live) ShowPage(true);
-            PostWalletAt();
-        }
+        /// <summary>The sheet is down (or the door was resized while down): the wallet moves (WPF Finish :662, OnResized :781).</summary>
+        partial void OnLanded() => PostWalletAt();
 
         private (int X, int Y)? _walletSent;
 
@@ -177,6 +176,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                     if (_pageReady) Dispatcher.UIThread.Post(() => HandOver(session));
                     return;
                 }
+                // WPF :343-344: opened again while the last open was still sliding up: that page starts over now, no load.
+                if (CounterSheetRules.NeedsReset(_pageReady, _used)) { SendReset(); return; }
                 if (_resetting) return;   // its ready hands it over
             }
             Navigate(url);
@@ -192,7 +193,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _pending.Clear();
             try { _onReady?.Invoke(); } catch (Exception ex) { Log.Debug("PrizeSheet: ready hook: {E}", ex.Message); }
             foreach (var json in held) Send(json);
-            if (_p >= 1 && !_clock.IsEnabled) ShowPage(true);
+            // WPF :360-363: a warm page paints its shelves once its first shop answer lands; the reveal waits for that answer
+            // plus two frames, never longer than RevealCap (then it slides anyway). A sheet that already slid on the waiting
+            // card hands over to the page the same way.
+            if (_openOnHandOver || _waiting) HoldReveal(RevealCap);
         }
 
         public void Post(int session, object msg)
@@ -200,6 +204,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             if (session == 0 || session != _session) return;
             var json = JsonConvert.SerializeObject(msg);
             if (_live) Send(json); else _pending.Add(json);
+            if (json.StartsWith("{\"type\":\"reply\"", StringComparison.Ordinal)) OnReplyPosted();
         }
 
         private void Send(string json)
@@ -271,7 +276,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         {
             if (_page == null || _session != 0) return;
             _fresh = true;
-            if (!CounterSheetRules.NeedsReset(_pageReady, _used)) return;
+            if (CounterSheetRules.NeedsReset(_pageReady, _used)) SendReset();
+        }
+
+        private void SendReset()
+        {
+            if (_page == null) return;
             (_pageReady, _used, _resetting) = (false, false, true);
             Send("{\"type\":\"reset\"}");
             _resetWatch.Stop();
@@ -284,6 +294,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _resetWatch.Stop();
             if (!_resetting || _pageUrl == null) return;
             Log.Information("PrizeSheet: the {From} page did not answer its reset, loading it again", _from);
+            // WPF :483: an open held for its hand-over is never held for a whole load: it slides on the waiting card.
+            if (_openOnHandOver) { _openOnHandOver = false; _waiting = true; _pageShown = false; ShowCard(); AnimateTo(1); }
             Navigate(_pageUrl);
         }
 
@@ -303,7 +315,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             (_pageReady, _fresh, _live, _used, _resetting, _earlyReady) = (false, false, false, false, false, false);
             _resetWatch.Stop();
             PageShownToBrowserNow = null;
+            _pageShown = false;
+            (_shapeKey, PageShapeNow) = ((-1, -1, -1), null);
             if (page == null) return;
+            RefreshPage();
             _pageSlot.Children.Remove(page);
             (page as IDisposable)?.Dispose();
         }

@@ -432,6 +432,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             UnwireAppEvents();
             CancelGreeting();
             _window?.StopDeskEquipment();
+            EmiDeskWindow.StopClosedDeskEquipment();
             StopAvatarVoiceHold();
             Disarm();
         }

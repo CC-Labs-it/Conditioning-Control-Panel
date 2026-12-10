@@ -13,7 +13,7 @@
             <Setter Property="Cursor" Value="Hand"/>
         </Style>
     </UserControl.Styles>
-    <Border Width="310" VerticalAlignment="Top" Background="#24182E" BorderBrush="#C996C3" BorderThickness="1" CornerRadius="14" Padding="17">
+    <Border Width="310" VerticalAlignment="Top" KeyboardNavigation.TabNavigation="Cycle" Background="#24182E" BorderBrush="#C996C3" BorderThickness="1" CornerRadius="14" Padding="17">
         <StackPanel>
             <Grid>
                 <TextBlock Text="EMI" Foreground="#FF9BCD" FontWeight="Bold" VerticalAlignment="Center"/>

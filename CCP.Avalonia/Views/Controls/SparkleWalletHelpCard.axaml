@@ -23,7 +23,7 @@
             <Setter Property="Padding" Value="12,8"/>
         </Style>
     </UserControl.Styles>
-    <Border Width="360" VerticalAlignment="Top" Background="#24182E" BorderBrush="#C996C3" BorderThickness="1" CornerRadius="14" Padding="17">
+    <Border Width="360" VerticalAlignment="Top" KeyboardNavigation.TabNavigation="Cycle" Background="#24182E" BorderBrush="#C996C3" BorderThickness="1" CornerRadius="14" Padding="17">
         <StackPanel>
             <TextBlock Text="{loc:Str sparkle_help_title}" Foreground="#FF9BCD" FontWeight="Bold" FontSize="15" TextWrapping="Wrap"/>
             <TextBlock Text="{loc:Str sparkle_help_intro}" TextWrapping="Wrap" Foreground="#F7E5F3" FontSize="13" Margin="0,8,0,10"/>
