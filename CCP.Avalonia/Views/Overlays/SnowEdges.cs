@@ -13,6 +13,13 @@ public static class SnowEdges
     public static readonly AttachedProperty<bool?> LedgeProperty = AvaloniaProperty.RegisterAttached<Control, bool?>("Ledge", typeof(SnowEdges));
     public static void SetLedge(Control d, bool? value) => d.SetValue(LedgeProperty, value);
     public static bool? GetLedge(Control d) => d.GetValue(LedgeProperty);
+    /// <summary>A backdrop the snow ground reads THROUGH (owner, 1210 preview: the lit rail door's snow sat on "an imaginary
+    /// line above" the Home tile, the top of the row's faint active fill). <see cref="SnowSilhouette.Measure"/> leaves a plate
+    /// out of the picture it reads, so the ground is the art in front of it; the plate still draws as before. WPF 7.4.5 reads
+    /// the same fill as ground (WPF SnowSilhouette.Measure renders the whole button, NavActiveFill at alpha 0x33 included).</summary>
+    public static readonly AttachedProperty<bool> PlateProperty = AvaloniaProperty.RegisterAttached<Control, bool>("Plate", typeof(SnowEdges));
+    public static void SetPlate(Control d, bool value) => d.SetValue(PlateProperty, value);
+    public static bool GetPlate(Control d) => d.GetValue(PlateProperty);
     public const double MinWidth = 40, MinHeight = 40; public const int MaxEdges = 160;
     internal readonly record struct Found(Control Element, Rect Bounds, Rect Clip);
     internal readonly record struct Cand(Rect B, bool Forced, bool Button);

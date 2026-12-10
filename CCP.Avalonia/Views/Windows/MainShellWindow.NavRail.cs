@@ -404,6 +404,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     GradientStops = { new GradientStop(WithAlpha(row.Hue, NavSpurEdgeAlpha), 0), new GradientStop(WithAlpha(row.Hue, NavSpurRingAlpha), 1) },
                 },
             };
+            // the spur, bar, fill, hover and focus ring are the row, not the coin: snow rests on the tile (SnowEdges.Plate)
+            Views.Overlays.SnowEdges.SetPlate(row.Spur, true);
             kids.Insert(0, row.Spur);
             row.Tint = new Border { Tag = "navtint", Width = 52, Height = 52, CornerRadius = new CornerRadius(13), IsHitTestVisible = false };
             kids.Insert(row.Art is { } art ? kids.IndexOf(art) + 1 : kids.Count, row.Tint);
