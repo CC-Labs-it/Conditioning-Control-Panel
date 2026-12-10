@@ -76,6 +76,10 @@ internal static class GameSurfaces
         new(Tc.TcHostService.GameId, () => Tc.TcHostService.IsActive, Tc.TcHostService.Close),
         // Rain's wardrobe (7.2): a normal window, not a game, but a WebView2 surface panic must close.
         new("rain-wardrobe", () => Companion.RainWardrobeHostService.IsActive, Companion.RainWardrobeHostService.Close),
+        // The VR remote (2026-12-10): the player's headset, sent from the VR page. Up while its heartbeat
+        // says it is inside a session; the close tells it to stop (POST /api/vr/stop, reason panic) on a
+        // worker, so a panic press never waits on the network. The headset's own exit stays local.
+        new("vr", () => App.Vr?.HeadsetInside == true, () => App.Vr?.StopFor(Vr.VrWire.StopPanic)),
     };
 
     /// <summary>True while any of them is on screen. Read BEFORE the stop pass closes them. Never
