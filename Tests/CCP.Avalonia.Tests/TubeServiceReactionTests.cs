@@ -401,4 +401,20 @@ public class TubeServiceReactionTests
         }
         return Task.CompletedTask;
     });
+
+    /// <summary>The English a player reads is WPF's literal (Reactions.cs:358, 388, 592), character for character.</summary>
+    [Fact]
+    public void ReactionLinesReadAsWpfInEnglish()
+    {
+        var loc = LocalizationManager.Instance;
+        var language = loc.CurrentLanguage;
+        try
+        {
+            loc.SetLanguage("en");
+            Assert.Equal("Ooh! Pretty spir-rals...", loc.Get("avatar_video_announcement"));
+            Assert.Equal("Good girl! So smart!", loc.Get("avatar_bubble_count_win"));
+            Assert.Equal("Hi! Bambi is here now~", Loc.GetF("avatar_companion_switch_greeting", "Bambi"));
+        }
+        finally { loc.SetLanguage(language); }
+    }
 }
