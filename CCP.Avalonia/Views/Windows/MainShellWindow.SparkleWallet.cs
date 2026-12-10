@@ -74,15 +74,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal static Func<int> WalletPreviewSp { get; set; } = () => global::ConditioningControlPanel.Services.PrizeCounter.ShopPreviewBackend.Shared.Sp;
 #endif
 
-        /// <summary>WPF MainWindow.SparkleWallet.cs:100 HeaderWalletValue: the real balance, or in the DEBUG shop
-        /// preview the preview's own wallet (never negative, never the real balance).</summary>
-        internal static int WalletDisplayBalance(int real)
+        /// <summary>WPF MainWindow.SparkleWallet.cs:100 HeaderWalletValue (Core <c>SheetHostRules.HeaderWallet</c>): what a header
+        /// wallet shows, the real balance signed in, or in the DEBUG shop preview the preview's own wallet, shown signed in or
+        /// not, marked (never negative, never the real balance).</summary>
+        internal static (bool Show, int Value, bool PreviewMark) HeaderWalletValue(int real)
         {
+            bool preview = false; int previewSp = 0;
 #if DEBUG
-            if (WalletPreviewOn()) return Math.Max(0, WalletPreviewSp());
+            if (WalletPreviewOn()) { preview = true; previewSp = WalletPreviewSp(); }
 #endif
-            return Math.Max(0, real);
+            return global::ConditioningControlPanel.Services.PrizeCounter.SheetHostRules.HeaderWallet(preview, CoreAccount.IsLoggedIn, real, previewSp);
         }
+
+        internal static int WalletDisplayBalance(int real) => HeaderWalletValue(real).Value;
 
         internal void RefreshSparkleWalletBalance()
         {

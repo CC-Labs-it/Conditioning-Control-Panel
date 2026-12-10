@@ -571,8 +571,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void RefreshSpReadout(bool countUp = false)
         {
-            int sp = CoreSettings.Current.SkillPoints;
-            SpChip.IsVisible = sp >= 0 && CoreAccount.IsLoggedIn;
+            // WPF Choreo.cs:620-627: the header wallet rule (the DEBUG shop preview shows its own wallet, signed in or not).
+            var wallet = MainShellWindow.HeaderWalletValue(CoreSettings.Current.SkillPoints);
+            int sp = wallet.Value;
+#if DEBUG
+            if (wallet.PreviewMark) ToolTip.SetTip(SpChip, "Preview wallet");   // WPF :625, plain literal (DEBUG chrome)
+#endif
+            SpChip.IsVisible = wallet.Show;
             if (!SpChip.IsVisible) { _spTween.On = false; _spShown = double.NaN; return; }
             // WPF Choreo.cs:630-638: stars are landing or owed, so they count the chip up (LauncherWindow.SparkleFly.cs)
             // and the show's count-up stops where they start.
