@@ -646,7 +646,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 Title = Loc.Get("title_save_data_export"),
                 SuggestedFileName = $"my-data-export-{DateTime.Now:yyyy-MM-dd}.json",
                 DefaultExtension = "json",
-                FileTypeChoices = new[] { new FilePickerFileType("JSON") { Patterns = new[] { "*.json" } } }
+                FileTypeChoices = new[] { new FilePickerFileType("JSON files (*.json)") { Patterns = new[] { "*.json" } } }
             });
 
         private async void BtnExportData_Click(object? sender, RoutedEventArgs e) => await Guard(ExportDataAsync());
