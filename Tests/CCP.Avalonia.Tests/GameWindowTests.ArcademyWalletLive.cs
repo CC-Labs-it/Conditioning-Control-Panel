@@ -13,10 +13,11 @@ public sealed partial class GameWindowTests
     [Fact]
     public void Arcademy_MidnightGlassReadsTheOpenArcademysLiveWallet()
     {
-        var s = CoreSettings.Current;
-        bool oldGlass = s.TubeMidnightGlass;
         ArcademyReadyFrames(null, (w, _) =>
         {
+            // Inside the harness: Run seeds its own settings, so read CoreSettings here.
+            var s = CoreSettings.Current;
+            bool oldGlass = s.TubeMidnightGlass;
             var store = w.ArcademyMetaForTests!;
             var before = store.WalletSnapshot();
             try
