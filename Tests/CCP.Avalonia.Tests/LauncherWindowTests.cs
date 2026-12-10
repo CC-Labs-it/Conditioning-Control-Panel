@@ -26,6 +26,7 @@ namespace CCP.Avalonia.Tests;
 
 /// <summary>Launcher slice 1: the shell's back-to-client door, the cards this head can open, and
 /// the close rule (WPF LauncherHost, decided by Core LauncherRules).</summary>
+[Collection(RunsAloneCollection.Name)]
 public sealed class LauncherWindowTests
 {
     private static void Run(Action<MainShellWindow> body, bool pumpUntilIdle = true)

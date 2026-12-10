@@ -23,6 +23,7 @@ using Xunit;
 namespace CCP.Avalonia.Tests;
 
 /// <summary>WPF LeashTabView + LeashDrawerSection parity on Social &gt; Leash.</summary>
+[Collection(RunsAloneCollection.Name)]
 public sealed class LeashTabViewTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;

@@ -21,6 +21,7 @@ namespace CCP.Avalonia.Tests;
 
 /// <summary>WPF Controls/Leash/LeashSurfaces.cs:230-245 and Explain/LeashExplainer.cs:220-234:
 /// drawer Look and help own their windows to the drawer OwnerWindow rather than opening unowned from PopupRoot.</summary>
+[Collection(RunsAloneCollection.Name)]
 public sealed class LeashDrawerOwnerTests
 {
     private const string OfferId = "0123456789abcdef";

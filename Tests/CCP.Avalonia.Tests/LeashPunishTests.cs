@@ -24,6 +24,7 @@ namespace CCP.Avalonia.Tests;
 /// AppLeashTaskHost, LeashPunishWindow): from a launcher tile, the gate's main button starts the task on the Core
 /// LeashTaskRunner; finishing it completes the punishment and the gate stays down; a panic parks the task and closes
 /// the caged video window. The real Core LeashService on a no-network wire; the features behind the runner are faked.</summary>
+[Collection(RunsAloneCollection.Name)]
 public sealed class LeashPunishTests
 {
     [Theory]

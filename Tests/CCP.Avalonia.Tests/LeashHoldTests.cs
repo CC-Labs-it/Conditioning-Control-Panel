@@ -25,6 +25,7 @@ namespace CCP.Avalonia.Tests;
 /// <summary>feat-leash-receipts-hold (WPF MainWindow.Leash.cs:308-358, LeashHoldRing.cs, LeashCutConfirmWindow.cs,
 /// LeashHolderCard.cs SentSection): holding the panic key on a leash shows 5..1, a release before five seconds
 /// never asks or cuts, five seconds asks, only Yes cuts; the panic itself still fires on the first press.</summary>
+[Collection(RunsAloneCollection.Name)]
 public sealed class LeashHoldTests
 {
     private sealed class Clock : TimeProvider
