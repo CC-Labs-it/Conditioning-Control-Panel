@@ -52,6 +52,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 ["modcreator"] = (() => false, panel => panel.OpenModManagerFromLauncher()),
                 [Games.GameWindow.JustDropId] = (() => false, _ => Games.GameWindow.Launch(Games.GameWindow.JustDropId)),
                 ["loom"] = (() => false, _ => Games.GameWindow.Launch("loom")),
+                // WPF LauncherCatalogue G("vr") (feat/vr-bridge-hook): the VR page, Prime padlock; locked still opens the
+                // page, which shows its Prime card over the locked choices.
+                ["vr"] = (() => !CoreEntitlement.HasLab, panel => panel.ShowTab("vr")),
             };
 
         /// <summary>The window a card opens: the one Breakout card plays the full game when the account holds

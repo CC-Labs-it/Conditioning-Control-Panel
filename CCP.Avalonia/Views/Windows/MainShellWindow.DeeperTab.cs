@@ -175,7 +175,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Log.Warning(ex, "[Catalogue] Lookup threw unexpectedly"); return; }
             if (ct.IsCancellationRequested) return;
             // None / InvalidUrl / NetworkError: silent by design.
-            if (result is LookupResult.Success s) ShowCatalogueLookupToast(url, s.Entries);
+            if (result is LookupResult.Success s)
+            {
+                // A video with VR: read the headset once first, so the toast knows if one is paired (WPF :1038).
+                await WarmVrHeadsetAsync(url, s.Entries);
+                if (ct.IsCancellationRequested) return;
+                ShowCatalogueLookupToast(url, s.Entries);
+            }
         }
 
         private void ShowCatalogueLookupToast(string url, System.Collections.Generic.List<CatalogueEntry> entries)
@@ -184,6 +190,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var videoId = HtUrlHelper.TryExtractHtVideoId(url);
             _currentCatalogueHtVideoId = videoId;
             var one = entries.Count == 1;
+            // "See it in VR": a quiet second action on this same toast, never a toast of its own (WPF :1080).
+            var (vrLabel, vrAction) = VrToastAction(videoId, entries,
+                () => string.Equals(_currentCatalogueHtVideoId, videoId, StringComparison.Ordinal));
             App.Notifications.Show(
                 one ? Loc.Get("catalogue_lookup_toast_one") : string.Format(Loc.Get("catalogue_lookup_toast_many_fmt"), entries.Count),
                 Helpers.NotificationType.Info, TimeSpan.FromSeconds(10),
@@ -198,7 +207,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     }
                     if (one) _ = DownloadAndOpenCatalogueEntryAsync(entries[0]);
                     else OpenCataloguePickerDialog(entries, videoId);
-                });
+                },
+                vrLabel, vrAction);
         }
 
         private async void OpenCataloguePickerDialog(System.Collections.Generic.List<CatalogueEntry> entries, string? videoId)
@@ -207,7 +217,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 var dlg = new Dialogs.CataloguePickerDialog(entries, videoId);
                 await dlg.ShowDialogSafe<bool>(this);
-                if (dlg.SelectedEntry != null) await DownloadAndOpenCatalogueEntryAsync(dlg.SelectedEntry);
+                if (dlg.HeadsetEntry != null) SendCatalogueEntryToHeadset(dlg.HeadsetEntry, videoId);
+                else if (dlg.SelectedEntry != null) await DownloadAndOpenCatalogueEntryAsync(dlg.SelectedEntry);
             }
             catch (Exception ex) { Log.Warning(ex, "[Catalogue] Picker dialog threw"); }
         }

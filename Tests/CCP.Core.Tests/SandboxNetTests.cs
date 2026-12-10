@@ -157,13 +157,15 @@ public sealed class SandboxNetTests
     /// <summary>The guard covers a client only while it leaves the proxy alone. A client that opts out
     /// (UseProxy = false, its own Proxy) must be routed through SandboxNet first, so this names it. A line
     /// (UseProxy = false, its own Proxy) must be routed through SandboxNet first, so this names it.
-    /// VideoDownloader.cs is exempt: its connect callback refuses in the sandbox itself (tested below).</summary>
+    /// VideoDownloader.cs and the VR bridge's VrBridgeNet.cs are exempt: their connect callbacks refuse in the
+    /// sandbox themselves (tested below).</summary>
     [Fact]
     public void NoProductCodeOptsOutOfTheDefaultProxy()
     {
         var optOut = new Regex(@"\bUseProxy\b|\.Proxy\s*=|\bProxy\s*=\s*new\b|new\s+WebProxy\b");
         var hits = Scan(new[] { "CCP.Core", "CCP.Avalonia", "ConditioningControlPanel", "CCP.VR" }, "*.cs", optOut)
-            .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}VideoDownloader.cs:"));
+            .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}VideoDownloader.cs:"))
+            .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}Vr{Path.DirectorySeparatorChar}VrBridgeNet.cs:"));
         Assert.Empty(hits);
     }
 
@@ -177,5 +179,18 @@ public sealed class SandboxNetTests
         using var downloader = new ConditioningControlPanel.Services.Audio.VideoDownloader();
         var refused = await Assert.ThrowsAsync<ConditioningControlPanel.Services.Audio.DownloadRefusedException>(() => downloader.DownloadAsync(url));
         Assert.Equal("sandbox", refused.Reason);
+    }
+
+    /// <summary>The VR bridge's upstream client opts out of the proxy too, so its public-address connect refuses a
+    /// sandboxed fetch before any lookup (the unresolvable subdomain would end in a DNS error otherwise).</summary>
+    [Theory]
+    [InlineData("hypnotube.com")]
+    [InlineData("sandbox-probe-no-dns.hypnotube.com")]
+    [InlineData("8.8.8.8")]
+    public async Task VrBridgeUpstreamRefusesInTheSandboxBeforeDns(string host)
+    {
+        var refused = await Assert.ThrowsAsync<System.Net.Http.HttpRequestException>(async () =>
+            await CCP.Core.Vr.VrBridgeNet.ConnectPublicAsync(new System.Net.DnsEndPoint(host, 443), default));
+        Assert.Equal("refused: sandbox", refused.Message);
     }
 }

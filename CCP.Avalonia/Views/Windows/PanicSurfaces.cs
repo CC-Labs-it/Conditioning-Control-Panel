@@ -53,6 +53,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("nav-window-confirm", sh => sh?.PageStrip?.CloseConfirm()),
             // WPF GameSurfaces.cs:53-55 backroom/breakout: every web game window (Views/Games/GameWindow).
             new("games", _ => { Platform.RaceEngineDownload.Cancel(); Games.GameWindow.CloseAllForPanic(); }, Games.GameWindow.IsAnyOpen),
+            // WPF GameSurfaces.cs "vr" (feat/vr-bridge-hook): the player's headset. Up while its heartbeat says it is inside a
+            // session; the stop tells it to leave (POST /api/vr/stop, reason panic) on a worker and closes the home bridge, so
+            // a panic press never waits on the network. The headset's own exit stays local to it.
+            new("vr", _ => App.Vr?.StopFor(ConditioningControlPanel.Services.Vr.VrWire.StopPanic), () => App.Vr?.HeadsetInside == true),
             new("upgrade-intro", MainShellWindow.StopUpgradeIntroForPanic),
             new("deeper-nudge", MainShellWindow.StopVideoEnhanceNudgeForPanic),
             new("online-licence", MainShellWindow.CloseOnlineLicenceCardForPanic),   // stricter, as upgrade-intro: closes unseen, owed next launch

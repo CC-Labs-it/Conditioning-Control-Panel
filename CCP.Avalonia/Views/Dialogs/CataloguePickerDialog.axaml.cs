@@ -52,6 +52,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
     {
         public CatalogueEntry? SelectedEntry { get; private set; }
 
+        /// <summary>WPF HeadsetEntry: the row whose "Send to headset" was pressed (a video with VR), instead of a download.</summary>
+        public CatalogueEntry? HeadsetEntry { get; private set; }
+
         private readonly ItemsControl _entriesList;
 
         /// <summary>Render/design constructor: sample data so --render-view can draw the dialog.</summary>
@@ -139,6 +142,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             var grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             // Thumbnail (or placeholder when the server didn't send one).
             grid.Children.Add(BuildThumbnail(entry));
@@ -154,7 +158,40 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 FontWeight = FontWeight.SemiBold,
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
-            textStack.Children.Add(title);
+            if (entry.Vr != null)
+            {
+                // WPF CataloguePickerDialog.xaml.cs:119: the VR tag beside the title, and a quiet "Send to headset" on the right.
+                var titleRow = new DockPanel();
+                var tag = VrTag.For(true);
+                DockPanel.SetDock(tag, Dock.Right);
+                titleRow.Children.Add(tag);
+                titleRow.Children.Add(title);
+                textStack.Children.Add(titleRow);
+
+                var send = new Button
+                {
+                    Content = new TextBlock { Text = Loc.Get("vr_picker_send") },
+                    Cursor = new Cursor(StandardCursorType.Hand),
+                    Padding = new Thickness(12, 6, 12, 6),
+                    Margin = new Thickness(12, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Background = Brushes.Transparent,
+                    Foreground = Res("TextLightBrush"),
+                    BorderBrush = Res("DeeperAccentTransparent40Brush"),
+                    BorderThickness = new Thickness(1),
+                    FontWeight = FontWeight.SemiBold,
+                };
+                send.Click += (_, e) =>
+                {
+                    e.Handled = true;
+                    HeadsetEntry = entry;
+                    SelectedEntry = null;
+                    Close(true);
+                };
+                Grid.SetColumn(send, 2);
+                grid.Children.Add(send);
+            }
+            else textStack.Children.Add(title);
 
             var byline = new TextBlock
             {

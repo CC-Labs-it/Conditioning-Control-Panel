@@ -712,10 +712,10 @@ public sealed class LauncherWindowTests
 
         // Declutter 2026-11-15: the launcher opens on its two doors and no tiles; the Games door's page holds
         // the destinations this head has: the one Breakout card, Piece by Piece, Racing Thoughts and Down the
-        // Rabbit Hole game hosts, then the intake tab.
+        // Rabbit Hole game hosts, the VR page, then the intake tab.
         Assert.Empty(Tiles(launcher));
         Seat(launcher);
-        Assert.Equal(new[] { "breakout", "piecebypiece", "race", "raceclassic", "dtrh", "intake" }, Tiles(launcher));
+        Assert.Equal(new[] { "breakout", "piecebypiece", "race", "raceclassic", "dtrh", "vr", "intake" }, Tiles(launcher));
         var tile = launcher.FindControl<UniformGrid>("GamesGrid")!.Children[^1];
         Assert.Contains(Loc.Get("launcher_game_intake_title"), Texts(tile));
         Assert.Contains(Loc.Get("launcher_play"), Texts(tile));
@@ -763,12 +763,14 @@ public sealed class LauncherWindowTests
         CoreAccount.IsLoggedInProvider = () => true;
         LauncherWindow.BackToLauncher(shell);
         Dispatcher.UIThread.RunJobs();
+        // The door's own tiles can be the first overflow: with the VR card the Games door holds seven, three
+        // rows, which may already grow the window once as the page seats. Either way the window grows once.
+        double old = LauncherWindow.Instance!.Bounds.Height;
         var w = Seat(LauncherWindow.Instance!);
         var grid = w.FindControl<UniformGrid>("GamesGrid")!;
-        // One tile fits: the block sits centred (WPF FitTiles).
+        // The door's tiles fit after at most that one grow: the block sits centred (WPF FitTiles).
         Assert.Equal(global::Avalonia.Layout.VerticalAlignment.Center, grid.VerticalAlignment);
         for (int i = 0; i < 8; i++) grid.Children.Add(new Border());
-        double old = w.Bounds.Height;
         w.SeatGrid();
         double grown = w.Height;
         Assert.True(grown > old + 1, $"{old} -> {grown}");

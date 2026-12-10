@@ -580,6 +580,9 @@ internal static class AccountSeed
     /// and the quest file goes too (ClearAccountData(wipeQuestProgress: true)).</param>
     internal static async Task Logout(bool accountDeleted = false)
     {
+        // WPF MainWindow.Login.cs ClearAccountData: the VR home bridge serves this account's pictures, words and stats,
+        // so it closes first.
+        App.Vr?.SignedOut();
         if (!accountDeleted && Sync is { Loaded: true } sync) await sync.PushAsync("pre-logout", waitForGate: true);
         Sync?.StopHeartbeat();
         SecretStore.ClearFailed = false;

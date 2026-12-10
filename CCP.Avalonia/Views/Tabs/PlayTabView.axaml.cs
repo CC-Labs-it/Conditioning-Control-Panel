@@ -122,6 +122,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             ("PlayGoonHeroPlate",     "features/goon_game_tile.png",    Stretch.UniformToFill, 512),
             ("PlayChessHeroPlate",    "features/piecebypiece.png",      Stretch.UniformToFill, null),
             ("PlayRemoteHeroPlate",   "features/remote_control.png",    Stretch.UniformToFill, 768),
+            ("PlayVrHeroPlate",       "features/vr.png",                Stretch.UniformToFill, 768),
             ("PlayGazeHeroPlate",     "features/lab_gaze_hero.png",     Stretch.UniformToFill, 512),
             ("PlayFocusHeroPlate",    "features/lab_focusgaze_hero.png",Stretch.UniformToFill, 512),
             ("PlayBlinkHeroPlate",    "features/blink_trainer.png",     Stretch.UniformToFill, 512),
@@ -242,6 +243,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 PlayLockLockdown.IsVisible = !TierGate.RequiresPremium(Loc.Get("tab_lockdown_mode")).Allowed;
                 PlayLockBlink.IsVisible = !TierGate.RequiresPremium(Loc.Get("tab_blink_trainer")).Allowed;
                 PlayLockFyp.IsVisible = !TierGate.RequiresPremium(Loc.Get("tab_fyp"), "fyp").Allowed;
+                PlayLockVr.IsVisible = !TierGate.RequiresLab(Loc.Get("vr_title")).Allowed;   // WPF MainWindow.PlayTab.cs:144
                 PlayLockDtrh.IsVisible = Games.GameWindow.DtrhLocked();
 
                 // FREE TODAY (WPF :145): only on a door that is otherwise shut - an owner gets no gift.
@@ -326,6 +328,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         // ---- TOGETHER --------------------------------------------------------------------
 
         private void BtnPlayRemoteControl_Click(object? sender, RoutedEventArgs e) => Owner?.ShowTab("remotecontrol");
+
+        private void BtnPlayVr_Click(object? sender, RoutedEventArgs e) => Owner?.ShowTab(ConditioningControlPanel.Services.Vr.VrWire.PanelTabKey);
 
         // ---- EYES ------------------------------------------------------------------------
 
