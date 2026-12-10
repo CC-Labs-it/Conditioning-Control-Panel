@@ -53,7 +53,8 @@ public sealed class CounterSheetPageTests
             Assert.Empty(got);
             sheet.HandleMessage("\"{\\\"type\\\":\\\"ready\\\",\\\"protocol\\\":1}\"");   // the string carrier's wrapped frame
             Assert.Equal(1, readies);
-            Assert.Equal(new[] { "init", "reply" }, sent.ConvertAll(o => (string)o["type"]!));
+            // WPF HandOver (CounterSheetView.cs:356-359): the queued frames first, then the ready hook's init (audit e7 item 4).
+            Assert.Equal(new[] { "reply", "init" }, sent.ConvertAll(o => (string)o["type"]!));
             Assert.True(sheet.IsPageReady(first));
             sheet.HandleMessage("{\"type\":\"request\",\"reqId\":\"q\"}");
             Assert.Equal(new[] { "request" }, got);

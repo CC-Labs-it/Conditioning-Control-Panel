@@ -189,10 +189,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _live = true;
             _used = true;
             _walletSent = WalletAt();   // init carries it
+            // WPF :356-359: the frames queued for this open go first, then the ready hook's init (audit e7 item 4). The page
+            // makes its own listeners (sheet/main.js onWalletAt, onWorn) only once its init lands, so on WPF a frame queued
+            // before the hand-over reaches the page before its mount; the same order here keeps that true for any frame.
             var held = _pending.ToArray();
             _pending.Clear();
-            try { _onReady?.Invoke(); } catch (Exception ex) { Log.Debug("PrizeSheet: ready hook: {E}", ex.Message); }
             foreach (var json in held) Send(json);
+            try { _onReady?.Invoke(); } catch (Exception ex) { Log.Debug("PrizeSheet: ready hook: {E}", ex.Message); }
             // WPF :360-363: a warm page paints its shelves once its first shop answer lands; the reveal waits for that answer
             // plus two frames, never longer than RevealCap (then it slides anyway). A sheet that already slid on the waiting
             // card hands over to the page the same way.
