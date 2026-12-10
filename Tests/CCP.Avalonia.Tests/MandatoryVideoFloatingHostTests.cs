@@ -854,11 +854,11 @@ public sealed class MandatoryVideoFloatingHostTests
         var newest = o.Floaters[1];
         newest.Surface.Buttons.Mute.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.True(o.UserMuted && o.PlayerVolume == 0, "a joined window's button mutes the shared volume");
-        Assert.All(o.Floaters, f => Assert.Equal(IconKind.SpeakerMute, f.Surface.Buttons.MuteGlyph.Kind));
+        Assert.All(o.Floaters, f => Assert.True(f.Surface.Buttons.ShowsMuted));
         Assert.False(decoders[2].AudioOff, "the audio focus stays a separate track-level switch");
         newest.Surface.Buttons.Mute.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.True(!o.UserMuted && o.PlayerVolume == Sound(), "pressed again, the sound is back");
-        Assert.All(o.Floaters, f => Assert.Equal(IconKind.Speaker2, f.Surface.Buttons.MuteGlyph.Kind));
+        Assert.All(o.Floaters, f => Assert.False(f.Surface.Buttons.ShowsMuted));
 
         var middle = o.Floaters[0].Window;   // the middle window takes the sound, then the newest closes
         middle.MouseDown(new Point(5, 5), MouseButton.Left);
@@ -878,10 +878,10 @@ public sealed class MandatoryVideoFloatingHostTests
         o.OnNaturalVideoEnd();   // the first window goes: the joined one carries the run
         var left = Assert.Single(o.Floaters);
         Assert.True(o.UserMuted && o.PlayerVolume == 0);
-        Assert.Equal(IconKind.SpeakerMute, left.Surface.Buttons.MuteGlyph.Kind);
+        Assert.True(left.Surface.Buttons.ShowsMuted);
         left.Surface.Buttons.Mute.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.True(!o.UserMuted && o.PlayerVolume == Sound(), "the remaining window restores the sound");
-        Assert.Equal(IconKind.Speaker2, left.Surface.Buttons.MuteGlyph.Kind);
+        Assert.False(left.Surface.Buttons.ShowsMuted);
     });
 
     // WPF VideoService.cs:6444-6456: a Resume card on every screen holding a floating window, kept when its host closes.

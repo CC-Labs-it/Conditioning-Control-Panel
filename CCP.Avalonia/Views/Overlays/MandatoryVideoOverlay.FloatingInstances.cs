@@ -191,7 +191,7 @@ internal sealed partial class MandatoryVideoOverlay
             {
                 if (LibVlcAudio.Shared is not { } vlc) { CloseInstance(f, "LibVLC is not available", endRun: false); return false; }
                 var s = CoreSettings.Current;
-                var player = f.Player = new MediaPlayer(vlc) { EnableHardwareDecoding = s.VideoForceHardwareDecoding };
+                var player = f.Player = Untitled(new MediaPlayer(vlc) { EnableHardwareDecoding = s.VideoForceHardwareDecoding });
                 f.Playback = new NativeMandatoryPlayback(player);
                 f.Playback.SetAudioOff(true);   // WPF :534-535 (WatchInstance re-applies once the track exists)
                 f.VolumeHeld = true;   // until the volume re-applied after Play lands (WPF VideoService.cs:4007-4015)
