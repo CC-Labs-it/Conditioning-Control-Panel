@@ -329,8 +329,8 @@
                                                 </LinearGradientBrush>
                                             </Border.Background>
                                             <StackPanel>
-                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold"
-                                                           FontSize="15" Foreground="White">
+                                                <TextBlock Name="CardTitle" Text="{Binding Title}" FontFamily="Fredoka, Segoe UI"
+                                                           FontWeight="SemiBold" FontSize="15" Foreground="White">
                                                     <TextBlock.Effect>
                                                         <DropShadowEffect Color="{DynamicResource VaultAccentColor}" BlurRadius="10"
                                                                           OffsetX="0" OffsetY="0" Opacity="0.7"/>
@@ -444,7 +444,7 @@
                                                    Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality"/>
                                         </Grid>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Title}"
+                                            <TextBlock Name="GroupTitle" Text="{Binding Title}" FontFamily="Fredoka, Segoe UI"
                                                        FontSize="22" FontWeight="SemiBold" Foreground="{Binding HueBrush}"/>
                                             <TextBlock Text="{Binding Sub}" FontSize="12.5" Foreground="#C8E6E0F5"
                                                        TextWrapping="Wrap" Margin="0,1,0,0"/>
