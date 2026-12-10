@@ -570,6 +570,59 @@ public class HomeBrowserEnhanceTests
         }
     }
 
+    /// <summary>WPF AudioService.PlaySound (:829-833) keeps ONE clip slot and stops it first: a Deeper play-audio
+    /// clip (RealActionDispatcher.cs:159) and the companion's Audio effect (App.AiEffects.cs:80) stop each other, and
+    /// StopSound (KillAllAudio on panic, App.xaml.cs:1958; a session pause, SessionEngine.cs:548) stops either.</summary>
+    [Fact]
+    public Task DeeperAndCompanionClipsShareWpfsOneSoundSlot() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        ChatThresholdLinksTests.Setup();
+        var (live, stoppable, playback, stopSound) = (BrowserEnhancementDispatcher.LiveClipPlayer, CoreAudio.PlayStoppableProvider,
+            global::ConditioningControlPanel.Avalonia.CompanionEffects.PlayAudioClip, CoreAudio.StopSoundProvider);
+        var path = Path.GetTempFileName();
+        var deeperVoices = new List<FakeVoice>();
+        var companionVoices = new List<FakeVoice>();
+        try
+        {
+            CoreAudio.StopSoundProvider = global::ConditioningControlPanel.Avalonia.CompanionEffects.StopAudio;
+            CoreAudio.PlayStoppableProvider = (_, _, _, _, _) => () => { };
+            BrowserEnhancementDispatcher.LiveClipPlayer = () => (_, _, _) => { var v = new FakeVoice(); deeperVoices.Add(v); return v; };
+            global::ConditioningControlPanel.Avalonia.CompanionEffects.PlayAudioClip = (_, _, started, _) =>
+            {
+                var v = new FakeVoice(); companionVoices.Add(v); started(TimeSpan.FromSeconds(1)); return v;
+            };
+            using var source = new WebHostVideoTimeSource(new WebHost());
+            var ctx = new EnhancementDispatchContext(new Enhancement(), source, 0, null);
+            var dispatcher = new BrowserEnhancementDispatcher();
+            var action = new PlayAudioAction { Path = path, Volume = 50 };
+
+            // StopSound stops a Deeper clip (panic, session pause).
+            await dispatcher.DispatchAsync(action, ctx);
+            CoreAudio.StopSound();
+            Assert.True(deeperVoices[0].Disposed);
+
+            // A companion clip displaces a playing Deeper clip.
+            await dispatcher.DispatchAsync(action, ctx);
+            Assert.True(await global::ConditioningControlPanel.Avalonia.CompanionEffects.PlayAudio("recorded.mp3"));
+            Assert.True(deeperVoices[1].Disposed);
+            Assert.False(companionVoices[0].Disposed);
+
+            // A Deeper clip displaces a playing companion clip.
+            await dispatcher.DispatchAsync(action, ctx);
+            Assert.True(companionVoices[0].Disposed);
+            Assert.False(deeperVoices[2].Disposed);
+            dispatcher.ResetOverlayBands();
+            Assert.True(deeperVoices[2].Disposed);
+        }
+        finally
+        {
+            global::ConditioningControlPanel.Avalonia.CompanionEffects.StopAudio();
+            (BrowserEnhancementDispatcher.LiveClipPlayer, CoreAudio.PlayStoppableProvider) = (live, stoppable);
+            (global::ConditioningControlPanel.Avalonia.CompanionEffects.PlayAudioClip, CoreAudio.StopSoundProvider) = (playback, stopSound);
+            File.Delete(path);
+        }
+    });
+
     private sealed class FakeVoice : MindWipePlayer.IVoice
     {
         public float Last;

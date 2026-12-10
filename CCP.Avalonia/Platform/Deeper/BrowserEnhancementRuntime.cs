@@ -52,10 +52,14 @@ internal sealed class BrowserEnhancementDispatcher : IActionDispatcher, IEnhance
 
     private void PlayAudio(string path, int volumePercent, bool duckOtherAudio)
     {
+        if (_retired || CoreAudio.PlayStoppableProvider == null) return;
+        // WPF AudioService.cs:833 StopSound first: the one clip slot, a companion Audio clip included.
+        CompanionEffects.StopAudio();
+        Action? slot = null;
         lock (_audioGate)
         {
             if (_retired || CoreAudio.PlayStoppableProvider == null) return;
-            foreach (var previous in _audioStops.ToArray()) { try { previous(); } catch { } } // WPF AudioService.cs:833 StopSound first
+            foreach (var previous in _audioStops.ToArray()) { try { previous(); } catch { } }
             var ducked = duckOtherAudio && CoreSettings.Current.AudioDuckingEnabled;
             if (ducked) CoreAudio.Duck(CoreSettings.Current.DuckingLevel);
             var generation = CoreAudio.DuckGeneration;
@@ -74,7 +78,7 @@ internal sealed class BrowserEnhancementDispatcher : IActionDispatcher, IEnhance
                     if (finished) return;
                     finished = true;
                     settings.PropertyChanged -= Follow;
-                    if (stop != null) _audioStops.Remove(stop);
+                    if (stop != null) { _audioStops.Remove(stop); CompanionEffects.LeaveSoundSlot(stop); }
                     if (ducked) CoreAudio.Unduck(generation);
                 }
             }
@@ -89,7 +93,12 @@ internal sealed class BrowserEnhancementDispatcher : IActionDispatcher, IEnhance
             }
             else stopPlayer = CoreAudio.PlayStoppable(path, gain, "deeper", onFinished: Finish);
             stop = () => { try { stopPlayer(); } finally { Finish(); } };
-            if (!finished) _audioStops.Add(stop);
+            if (!finished) { _audioStops.Add(stop); slot = stop; }
+        }
+        if (slot != null)
+        {
+            CompanionEffects.TakeSoundSlot(slot);   // outside the gate: a displaced clip may take another
+            lock (_audioGate) if (!_audioStops.Contains(slot)) CompanionEffects.LeaveSoundSlot(slot);   // it ended meanwhile
         }
     }
 
