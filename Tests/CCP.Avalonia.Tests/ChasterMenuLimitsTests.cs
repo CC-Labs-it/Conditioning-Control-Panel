@@ -316,7 +316,14 @@ public sealed class ChasterMenuLimitsTests
         Dispatcher.UIThread.RunJobs();
         Mark("hovered");
         var hoverRow = items[1].GetVisualDescendants().OfType<Border>().Single(b => b.Name == "Bd");
-        Assert.Equal(Color.Parse("#20FF69B4"), Assert.IsAssignableFrom<ISolidColorBrush>(hoverRow.Background).Color);
+        // TransparentPink20 (WPF Colors.xaml:45 #20FF69B4) is re-tinted by a mod theme exactly like pink40 above
+        // (WPF MainWindow.xaml.cs:2617, this head MainShellWindow.ModSwitch.cs:317): CCP Default's player sees #20E84393.
+        // Read the live key, which depends on which class opened a shell first, and pin its 0x20 alpha.
+        Assert.True(Application.Current!.TryGetResource("TransparentPink20", null, out var pink20));
+        var accent20 = Assert.IsType<Color>(pink20);
+        Assert.Equal(0x20, accent20.A);
+        Assert.Equal(Color.FromRgb(accent40.R, accent40.G, accent40.B), Color.FromRgb(accent20.R, accent20.G, accent20.B));
+        Assert.Equal(accent20, Assert.IsAssignableFrom<ISolidColorBrush>(hoverRow.Background).Color);
         Assert.Equal(Colors.Black, Assert.IsAssignableFrom<ISolidColorBrush>(items[1].Foreground).Color);
         if (evidence != null && popup.Child is Control list)
         {
