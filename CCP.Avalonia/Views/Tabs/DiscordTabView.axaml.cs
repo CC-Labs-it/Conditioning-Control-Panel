@@ -152,12 +152,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             ?? Platform.AccountSeed.Discord?.DisplayName
             ?? Platform.AccountSeed.Patreon?.DisplayName;
 
-        /// <summary>WPF BtnViewMyProfile_Click: your board row when you are on it, else the local card.</summary>
+        /// <summary>WPF BtnViewMyProfile_Click (Browser.cs:1665-1682): your board row when you are on it, else the local
+        /// card. On an empty board WPF's search answers false at once (:1924-1931), so your own card is drawn straight
+        /// away and the fetch then swaps in your row. When the fetched board does not hold you (rank above 200) WPF
+        /// replaces your own card with the "search for a user" plate (:1977-1985); that is a WPF defect, not ported:
+        /// your own card stays (docs/avalonia-decisions.html, 2026-12-10 "My Profile keeps your own card").</summary>
         internal async Task ViewMyProfileAsync()
         {
             var req = ++_cardRequest;
             var name = OwnDisplayName();
-            var entry = string.IsNullOrEmpty(name) ? null : await FindOnBoardAsync(name);
+            if (string.IsNullOrEmpty(name)) { DisplayOwnProfile(); return; }
+            if (Platform.LeaderboardCache.Entries.Count == 0) DisplayOwnProfile();
+            var entry = await FindOnBoardAsync(name);
             if (req != _cardRequest) return;
             if (entry != null) DisplayProfileEntry(entry); else DisplayOwnProfile();
         }
@@ -183,9 +189,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         /// <summary>WPF Browser.cs:1914-1987 SearchAndDisplayProfile / RefreshAndSearchAsync: the app's one board
         /// (<see cref="Platform.LeaderboardCache"/>, All-Time by default or the board last fetched), fetched only when
-        /// it holds no rows yet; offline searches whatever it holds. WPF answers a search on an empty board with the
-        /// plate at once and draws the card when the fetch lands; here the search waits for that fetch, so "My
-        /// Profile" never swaps your own card for the "search for a user" plate (a WPF defect).</summary>
+        /// it holds no rows yet; offline searches whatever it holds. On an empty board WPF leaves the screen as it is
+        /// while the fetch runs and then draws the card or the plate (:1958-1986); offline the refresh returns at once,
+        /// so the plate is at once there and here. One difference, stricter: a search made while a board fetch is
+        /// already running waits for it (<see cref="Platform.LeaderboardCache.RefreshAsync"/>) instead of showing the
+        /// plate for a trainer who is on the board.</summary>
         private static async Task<LeaderboardRow?> FindOnBoardAsync(string name)
         {
             if (Platform.LeaderboardCache.Entries.Count == 0) await Platform.LeaderboardCache.RefreshAsync();
@@ -241,7 +249,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             ApplyIdentityBadges(isOwn && AccountSeed.Discord?.IsStaff == true, isOwn ? AccountSeed.Discord?.StaffRole : null, isOwn && CoreAccount.IsWhitelisted);
             ApplyPatreon(isOwn ? s.PatreonTier : entry.PatreonTier,
                 isOwn ? s.PatreonTier >= 1 || CoreAccount.IsWhitelisted : entry.IsPatreon && entry.PatreonTier >= 1);
-            TxtProfileViewerName.Text = entry.DisplayName;
+            // WPF Browser.cs:2280: a row whose display_name came back null reads "Unknown" (WPF's literal).
+            TxtProfileViewerName.Text = entry.DisplayName ?? "Unknown";
             ShowOwnActions(isOwn, entry);
             // WPF MainWindow.Browser.cs:2263 uses the server identity for every leaderboard card.
             ShowDiscordAction(entry.DiscordId, entry.DisplayName);
@@ -258,14 +267,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // entry.Xp is lifetime; the meter wants progress inside the level.
             Host?.SetProfileViewingSelf(isOwn);
             // WPF Browser.cs:2237: the picture rides on the lookup below, so the empty slot is Pending (#847).
-            Host?.LoadProfilePicture(null, pending: entry.DisplayName.Length > 0 && !s.OfflineMode);
+            Host?.LoadProfilePicture(null, pending: !string.IsNullOrEmpty(entry.DisplayName) && !s.OfflineMode);
             // WPF Browser.cs:2290: the board row carries no cosmetics - yours from settings, theirs stripped until the lookup.
             if (isOwn) Host?.ApplyOwnProfileWardrobe();
             else Host?.ApplyViewedProfileWardrobe(null);
             SetXpMeter(entry.Level, XpCurve.GetCurrentLevelXP(entry.Level, entry.Xp, s.DescentEpoch));
             Host?.UpdateProfileShowcase(entry.AchievementsCount, FreeTotal(),
                 isOwn ? App.Achievements?.Progress?.UnlockedAchievements : null);
-            if (entry.DisplayName.Length > 0 && !s.OfflineMode) _ = RefreshProfileViewerAsync(entry.DisplayName);
+            if (!string.IsNullOrEmpty(entry.DisplayName) && !s.OfflineMode) _ = RefreshProfileViewerAsync(entry.DisplayName);
         }
 
         /// <summary>WPF RefreshProfileViewerAsync: GET /user/lookup, drawn only while the same user is still on screen.</summary>

@@ -166,6 +166,27 @@ public class SkillPurchaseTests : IDisposable
         }
         finally { LocalizationManager.Instance.SetLanguage(language); }
     }
+    // WPF ProfileSyncService.cs:3982-3983 and :4004: the English a player reads on an expired session and a
+    // bodiless reply, character for character (the gear emoji, no closing period).
+    [Fact]
+    public async Task EnglishFailuresReadAsWpf()
+    {
+        var language = LocalizationManager.Instance.CurrentLanguage;
+        LocalizationManager.Instance.SetLanguage("en");
+        try
+        {
+            var door = Loc.Get("nav_door_settings");
+            var (service, http, _) = Make(Settings(Skill.Cost));
+            http.Answers.Enqueue(Json(HttpStatusCode.Unauthorized, "{}"));
+            Assert.Equal($"Your session has expired. Open ⚙️ {door} → Account and sign in again to purchase skills.",
+                (await service.PurchaseSkillAsync(Skill.Id)).Error);
+            (service, http, _) = Make(Settings(Skill.Cost));
+            http.Answers.Enqueue(Json(HttpStatusCode.OK, "null"));
+            Assert.Equal("Invalid server response", (await service.PurchaseSkillAsync(Skill.Id)).Error);
+        }
+        finally { LocalizationManager.Instance.SetLanguage(language); }
+    }
+
     [Fact]
     public void LifetimeSpendOnlyRises()
     {

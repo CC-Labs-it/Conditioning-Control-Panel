@@ -2171,5 +2171,11 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Owed: a look at the slide on a real Windows desktop and on a Linux X11 session.</li>
 <li>Tests: <code>CounterSheetTravelTests</code>, <code>CounterSheetViewTests.ASheetUnderTheLockdownVeilNeverDrawsOrShowsItsPageOverIt</code>, <code>LockdownVeilTests.LauncherVeil_StaysOverTheCounterSheet_AndHidesItsPage</code>.</li>
 </ul>
+<h2 id="2026-12-10-my-profile-keeps-own-card">2026-12-10: "My Profile" keeps your own card when you are not on the fetched board (wave p9 y41, audit c30 D2; WPF defect not ported)</h2>
+<ul>
+<li>WPF <code>MainWindow.Browser.cs:1665-1682</code> draws your own card at once when the board is empty (the search answers false while it fetches, <code>:1924-1931</code>), then <code>RefreshAndSearchAsync</code> (<code>:1958-1986</code>) swaps it for your board row, or, when the fetched board (200 rows) does not hold you, for the &quot;search for a user&quot; plate. A player who pressed &quot;My Profile&quot; watches their own card vanish into an empty search plate.</li>
+<li>Decision: this head draws your own card at once on an empty board exactly as WPF, swaps in your board row when the fetch finds it, and otherwise keeps your own card (redrawn with the fetched board's rank) instead of the plate (<code>DiscordTabView.ViewMyProfileAsync</code>). A plain Search is unchanged and matches WPF: on an empty board the screen stays as it is until the fetch answers, then the card or the plate. Same on Windows and Linux.</li>
+<li>Tests: <code>AccountSeedTests.TrainerCard_MyProfileOnAnEmptyBoard_DrawsYourCardAtOnce_AndKeepsItOffTheBoard</code>.</li>
+</ul>
 </body>
 </html>

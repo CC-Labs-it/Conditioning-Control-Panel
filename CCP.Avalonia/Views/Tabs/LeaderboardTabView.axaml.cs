@@ -91,6 +91,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // Toolbar. On WPF these hang off MainWindow only because the markup did; every one of
             // them ends in RebuildLeaderboardView, which is right here.
             var search = this.FindControl<TextBox>("TxtLeaderboardSearch")!;
+            // WPF :811-812: the placeholder at full strength. Fluent's template sets 0.5 on the part itself,
+            // which outranks any style, so the local value goes on once the template is in.
+            search.TemplateApplied += (_, ev) =>
+            {
+                if (ev.NameScope.Find<TextBlock>("PART_Placeholder") is { } placeholder) placeholder.Opacity = 1;
+            };
             // PropertyChanged, not TextChanged: TextChanged does not fire for a Text set from code
             // (proved by instrumenting this ctor), which would have made every future programmatic
             // "clear the search" a silent no-op. The property feed catches both.
@@ -186,19 +192,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         /// <summary>
         /// Switch boards and re-fetch (the two boards are different server slices), resetting the sort to rank so the
-        /// podium and the bands line up with the ranks (MainWindow.Leaderboard.cs:778 BtnLeaderboardMode_Click).
+        /// podium and the bands line up with the ranks (MainWindow.Leaderboard.cs:785-797 BtnLeaderboardMode_Click).
+        /// The click repaints the pill, the theme, the header title and the Level/Peak label (UpdateLeaderboardModeButtons
+        /// :809-846, which calls the tab's SetLeaderboardMode); the roster is NOT touched until the fetch succeeds
+        /// (:997-1005), so a failed fetch leaves the last board's rows, columns and order up, as WPF does.
         /// </summary>
         internal Task SetLeaderboardMode(bool isAllTime)
         {
             if (IsAllTimeMode == isAllTime) return Task.CompletedTask;
             IsAllTimeMode = isAllTime;
-            foreach (var row in _ranked) row.IsAllTimeView = isAllTime;
             _sortKey = "rank";
             UpdateModeButtons();
             UpdateLeaderboardTheme();
             RefreshSeasonHeader();
             ApplyModeLabels();
-            RebuildLeaderboardView();
             return RefreshLeaderboardAsync();
         }
 
