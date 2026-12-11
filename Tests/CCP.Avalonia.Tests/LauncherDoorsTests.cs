@@ -98,7 +98,7 @@ public sealed class LauncherDoorsTests
         Assert.Equal(LauncherDoor.Games, w.OpenDoor);
         // WPF LauncherCatalogue.Build: the Back Room, Terms & Conditioning, one Breakout card, then every game WPF lists
         // (the Arcademy and Goon included: WPF LauncherCatalogue.cs:298, 330).
-        Assert.Equal(new[] { "backroom", "tc", "breakout", "piecebypiece", "race", "raceclassic", "dtrh", "arcademy", "goon", "intake" }, Tiles(w));
+        Assert.Equal(new[] { "backroom", "tc", "breakout", "piecebypiece", "race", "raceclassic", "dtrh", "arcademy", "goon", "vr", "intake" }, Tiles(w));
         Assert.True(w.FindControl<StackPanel>("DoorPageHeader")!.IsVisible);
         Assert.Equal(Loc.Get("launcher_section_games"), w.FindControl<TextBlock>("GamesEyebrow")!.Text);
         Assert.Empty(w.DoorButtons);
@@ -142,7 +142,7 @@ public sealed class LauncherDoorsTests
     {
         var w = OpenLauncher(shell);
         var games = w.DoorButtons[0];
-        Assert.Equal(Loc.Get("launcher_section_games") + ", " + string.Format(Loc.Get("launcher_door_count_games"), 10),
+        Assert.Equal(Loc.Get("launcher_section_games") + ", " + string.Format(Loc.Get("launcher_door_count_games"), 11),
             AutomationProperties.GetName(games));
         Assert.Equal("LauncherDoor_games", AutomationProperties.GetAutomationId(games));
         Assert.Equal("LauncherDoor_tools", AutomationProperties.GetAutomationId(w.DoorButtons[1]));

@@ -43,6 +43,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // account's unspent weekly pass); locked still opens the tab's gate.
                 ["intake"] = (() => !App.IntakePass.CanStartIntake,
                               panel => panel.ShowTab("gradedintake")),
+                // VR (WPF 7.4.7 LauncherCatalogue.cs:311): a panel page, not a window. Prime only; below Prime the tile
+                // wears the padlock (LabOk) and the click still opens the page, which shows the Prime card over its
+                // locked choices. The game itself runs in the headset, so no window is ever active.
+                ["vr"] = (VrLocked, panel => panel.ShowTab(ConditioningControlPanel.Services.Vr.VrWire.PanelTabKey)),
                 // WPF BreakoutHostService.LaunchDemo: free, no account; Play opens it via LaunchGameWindow.
                 ["breakoutdemo"] = (() => false, _ => Games.GameWindow.Launch("breakoutdemo")),
                 // Declutter 2026-11-15: ONE Breakout card, the full game for whoever holds it and the demo for
@@ -81,6 +85,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     && ConditioningControlPanel.Services.TierGate.RequiresLab(Loc.Get("launcher_game_breakout_title")).Allowed;
             }
             catch (Exception ex) { Log.Debug(ex, "[Launcher] breakout gate probe failed"); return false; }
+        }
+
+        /// <summary>WPF LauncherCatalogue :312 <c>!LabOk("launcher_game_vr_title", null)</c>: the padlock below Lab. A gate
+        /// that cannot be read shows the padlock (WPF LabOk catches to false).</summary>
+        internal static bool VrLocked()
+        {
+            try { return !ConditioningControlPanel.Services.TierGate.RequiresLab(Loc.Get("launcher_game_vr_title")).Allowed; }
+            catch (Exception ex) { Log.Debug(ex, "[Launcher] lab probe failed"); return true; }
         }
 
         /// <summary>WPF LauncherCatalogue :298 <c>!LabOk("launcher_game_arcademy_title", null)</c>: the padlock

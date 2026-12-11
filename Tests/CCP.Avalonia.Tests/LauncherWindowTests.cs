@@ -1096,10 +1096,10 @@ public sealed class LauncherWindowTests
 
         // Declutter 2026-11-15: the launcher opens on its two doors and no tiles; the Games door's page holds
         // WPF's destinations (LauncherCatalogue.Build): the Back Room, Terms & Conditioning, the one Breakout card, Piece by
-        // Piece, Racing Thoughts, Down the Rabbit Hole, the Arcademy and Goon game hosts, then the intake tab.
+        // Piece, Racing Thoughts, Down the Rabbit Hole, the Arcademy and Goon game hosts, then the VR page and the intake tab (WPF 7.4.7).
         Assert.Empty(Tiles(launcher));
         Seat(launcher);
-        Assert.Equal(new[] { "backroom", "tc", "breakout", "piecebypiece", "race", "raceclassic", "dtrh", "arcademy", "goon", "intake" }, Tiles(launcher));
+        Assert.Equal(new[] { "backroom", "tc", "breakout", "piecebypiece", "race", "raceclassic", "dtrh", "arcademy", "goon", "vr", "intake" }, Tiles(launcher));
         var tile = launcher.FindControl<UniformGrid>("GamesGrid")!.Children[^1];
         Assert.Contains(Loc.Get("launcher_game_intake_title"), Texts(tile));
         Assert.Contains(Loc.Get("launcher_play"), Texts(tile));
@@ -1181,7 +1181,7 @@ public sealed class LauncherWindowTests
         var lab = CoreEntitlement.HasLabProvider;
         try
         {
-            Assert.Equal(new[] { "backroom", "tc", "breakoutdemo", "breakout", "piecebypiece", "race", "raceclassic", "dtrh", "arcademy", "goon", "intake" },
+            Assert.Equal(new[] { "backroom", "tc", "breakoutdemo", "breakout", "piecebypiece", "race", "raceclassic", "dtrh", "arcademy", "goon", "vr", "intake" },
                 LauncherWindow.VisibleCards.Select(c => c.Id).ToArray());
             Assert.False(LauncherWindow.Destinations["backroom"].Locked());
             CoreEntitlement.HasLabProvider = () => false;
