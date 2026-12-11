@@ -306,7 +306,9 @@ export function mountHelp({
     if (key === 'help') { showCard(helpCardFor(house.where, house.session), 'help'); closeOptions('row', { thenPending: false }); return; }
     if (key === 'menu') { closeOptions('row', { thenPending: false }); try { openDomeMenu(); } catch (e) { /* the menu is the dome's */ } return; }
     if (key === 'doors') { closeOptions('row', { thenPending: false }); S.pending = null; house.go('doors'); return; }
-    if (key === 'exit') { closeOptions('row', { thenPending: false }); S.pending = null; house.exit(); }
+    if (key === 'exit') { closeOptions('row', { thenPending: false }); S.pending = null; house.exit(); return; }
+    // lane DOME: any other row is a provider's plain row (the Session screen's reset): it applies, the menu stays open
+    if (mine && typeof mine.pick === 'function') { try { mine.pick(key); } catch (e) { /* the provider's own fault */ } if (S.options) optionsPanel(); }
   }
 
   // ---- the device the player holds (lane ONBOARD) ----
@@ -376,6 +378,15 @@ export function mountHelp({
   }
   if (dome && typeof dome.on === 'function') offs.push(dome.on('button', onButton));
   else if (xr && typeof xr.on === 'function') offs.push(xr.on('button', onButton));
+  // lane OWNLATE: what the pictures and words rows offer can move while the menu is open (the CCP app's bridge came on
+  // or went, house/ownLate.js): the open menu is drawn again with the new rows, as a device change does above
+  function refreshOpenOptions() {
+    if (!S.options) return false;
+    const before = opts;
+    const o = optionsPanel();
+    if (o && o !== before) { put(o.panel, 'options'); if (presenting()) o.panel.bindRays(xr); }
+    return true;
+  }
 
   function onKey(e) {
     if (!e || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -507,6 +518,8 @@ export function mountHelp({
     panels: livePanels,
     get card() { return S.card; },
     get optionsOpen() { return S.options; },
+    /** Lane OWNLATE: the open options menu drawn again when its rows' offers moved (nothing when it is closed). */
+    refreshOptions: () => { try { return refreshOpenOptions(); } catch (e) { return false; } },
     get pending() { return S.pending ? S.pending.id : null; },
     stats: () => ({
       card: S.card, cardWhy: S.cardWhy, options: S.options, pending: S.pending ? S.pending.id : null, chip: chipWanted(),

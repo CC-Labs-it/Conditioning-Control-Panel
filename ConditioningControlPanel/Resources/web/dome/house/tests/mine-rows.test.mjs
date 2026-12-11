@@ -155,3 +155,31 @@ test('the panel\'s own press: a choice not offered is not pressable, an offered 
   assert.ok(ids.has('words:preset') && ids.has('words:mine'), 'both words choices were pressable');
   assert.ok(!ids.has('pictures:scrolller') && !ids.has('pictures:both'), 'Scrolller and both, held back for consent, never were');
 });
+
+// Lane DOME (2026-12-11): the Session screen's rows ride on the same provider (cut/sync/screenFit.js withFitRows)
+test('in a Session the screen rows follow the pictures and words rows, a pick moves the screen, the reset row puts it back', async () => {
+  const F = await import('../../cut/sync/screenFit.js');
+  const store = F.createFitStore({ storage: memStore() });
+  const c = { t: 100 };
+  const xr = fakeXr();
+  const house = createHouse({ storage: memStore() });
+  const base = fakeMine();
+  const mine = F.withFitRows(base, store);
+  const help = mountHelp({ THREE, kit, house, dome: { on: () => () => {} }, xr, camera: new THREE.PerspectiveCamera(), createCanvas: stubCanvas, now: () => c.t,
+    onFrame: () => () => {}, keyTarget: null, flatPointer: false, session: null, userAgent: '', tear: { hot: true, grey: true }, mine });
+  const run = (s, dt = 0.05) => { for (let k = 0; k < Math.round(s / dt); k++) { c.t += dt; help.frame(dt); } };
+  const keys = optionRows('session', { mine: mine.rows({ where: 'session', session: 'deeper' }) }).map((r) => r.key);
+  assert.deepEqual(keys, ['close', 'help', 'pictures', 'words', 'screenDistance', 'screenSize', 'screenTilt', 'screenReset', 'doors', 'exit']);
+  assert.ok(!optionRows('play', { mine: mine.rows({ where: 'play' }) }).some((r) => r.key.startsWith('screen')), 'never in Play');
+  house.go('session');
+  help.openOptions('test');
+  run(0.5);
+  assert.equal(help.choose('screenDistance', 'far'), true);
+  assert.equal(store.get().distance, 'far');
+  assert.deepEqual(base.st.picks, [], 'the screen picks never reach the pictures and words provider');
+  texts.length = 0;
+  help.pick('screenReset');
+  run(0.2);
+  assert.deepEqual(store.get(), F.FIT_DEFAULT);
+  assert.equal(help.stats().options, true, 'the menu stays open after the reset');
+});
