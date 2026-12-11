@@ -1,10 +1,11 @@
+// Moved from Tests/ConditioningControlPanel.Tests (lane zvr, 2026-12-11) with the VR services it tests: it runs on Linux too.
 using System;
 using System.Threading;
 using System.Threading.Tasks;
 using ConditioningControlPanel.Services.Vr;
 using Xunit;
 
-namespace ConditioningControlPanel.Tests;
+namespace CCP.Core.Tests.Vr;
 
 /// <summary>
 /// A video queued from this PC (Open in VR, VR first, BRIEF-VRFIRST): its steps from the intent's answer, the heartbeat

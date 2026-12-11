@@ -451,7 +451,7 @@
         </UniformGrid>
 
         <!-- ===================== ZONE: TOGETHER =====================
-             One card now (WPF :457). Columns stays at 2 so the Remote card keeps its half width. -->
+             Remote Control and VR (WPF :640), each a half-width card. -->
         <Grid Margin="2,4,2,8" ColumnDefinitions="Auto,*">
           <TextBlock Grid.Column="0" Text="{loc:Str rf_play_zone_together}" Theme="{StaticResource PlayZoneTag}"/>
           <Border Grid.Column="1" Theme="{StaticResource PlayZoneRule}"/>
@@ -502,6 +502,47 @@
                     <TextBlock Text="{loc:Str hm3_rail_lock_t1}" Theme="{StaticResource PlayLockTeaser}"/>
                   </StackPanel>
                 </Border>
+              </Grid>
+            </Border>
+          </Grid>
+          <!-- VR (WPF PlayTabView.xaml:721, 2026-12-10): the Quest headset's remote, Prime. The empty half of this row
+               was free, so the card costs the wall no height. Opens the VR page, which keeps every choice visible
+               below Prime under its own Prime card. -->
+          <Grid x:Name="SlotVr">
+            <Border Theme="{StaticResource PlayCardT2}"
+                    fx:TierFxBorder.Tier="2" fx:TierFxBorder.RimThickness="3">
+              <Grid>
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                  <Border Grid.Row="0" Theme="{StaticResource PlayCardArtPlate}" Height="168">
+                    <Grid>
+                      <Border x:Name="PlayVrHeroPlate" CornerRadius="16,16,0,0"/>
+                      <Border CornerRadius="16,16,0,0">
+                        <Border.Background>
+                          <LinearGradientBrush StartPoint="0%,100%" EndPoint="0%,0%">
+                            <GradientStop Color="{DynamicResource SurfaceBg}" Offset="0"/>
+                            <GradientStop Color="Transparent" Offset="0.9"/>
+                          </LinearGradientBrush>
+                        </Border.Background>
+                      </Border>
+                    </Grid>
+                  </Border>
+                  <TextBlock Grid.Row="1" Text="{loc:Str vr_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
+                  <TextBlock Grid.Row="2" Text="{loc:Str pl6_card_blurb_vr}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayVr" Cursor="Hand"
+                          HorizontalAlignment="Left" Padding="16,8" CornerRadius="10"
+                          Background="{DynamicResource AccentGradientBrush}" Foreground="White"
+                          BorderThickness="0" FontWeight="Bold" FontSize="13"
+                          Click="BtnPlayVr_Click">
+                    <TextBlock Text="{loc:Str btn_open}"/>
+                  </Button>
+                </Grid>
+                <Border x:Name="PlayLockVr" Theme="{StaticResource PlayLockBandT2}" Margin="-22">
+                  <StackPanel VerticalAlignment="Center">
+                    <fx:IconGlyph Kind="LockClosed" Foreground="{DynamicResource IconTier1Brush}" Theme="{StaticResource PlayLockGlyph}"/>
+                    <TextBlock Text="{loc:Str hm3_rail_lock_t2}" Theme="{StaticResource PlayLockTeaserT2}"/>
+                  </StackPanel>
+                </Border>
+                <fx:TierBadge Theme="{StaticResource PlayTierBadge}" Tier="2"/>
               </Grid>
             </Border>
           </Grid>
@@ -595,7 +636,7 @@
                 <Border x:Name="PlayLockGaze"
                         Theme="{StaticResource PlayLockBandT2}" Margin="-22">
                   <StackPanel VerticalAlignment="Center">
-                    <fx:IconGlyph Kind="Beaker" Foreground="{DynamicResource IconTier2Brush}" Theme="{StaticResource PlayLockGlyph}"/>
+                    <fx:IconGlyph Kind="Beaker" Foreground="{DynamicResource IconTier1Brush}" Theme="{StaticResource PlayLockGlyph}"/>
                     <TextBlock Text="{loc:Str hm3_rail_lock_t2}" Theme="{StaticResource PlayLockTeaserT2}"/>
                   </StackPanel>
                 </Border>
@@ -658,7 +699,7 @@
                 <Border x:Name="PlayLockFocusGaze"
                         Theme="{StaticResource PlayLockBandT2}" Margin="-22">
                   <StackPanel VerticalAlignment="Center">
-                    <fx:IconGlyph Kind="Beaker" Foreground="{DynamicResource IconTier2Brush}" Theme="{StaticResource PlayLockGlyph}"/>
+                    <fx:IconGlyph Kind="Beaker" Foreground="{DynamicResource IconTier1Brush}" Theme="{StaticResource PlayLockGlyph}"/>
                     <TextBlock Text="{loc:Str hm3_rail_lock_t2}" Theme="{StaticResource PlayLockTeaserT2}"/>
                   </StackPanel>
                 </Border>

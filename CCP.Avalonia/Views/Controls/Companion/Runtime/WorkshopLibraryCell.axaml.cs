@@ -104,7 +104,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
 
         private (TextBox NameBox, TextBox UrlBox) AddRow(string name, string url)
         {
-            var row = new Grid { Margin = new Thickness(0, 0, 0, 4), ColumnDefinitions = new ColumnDefinitions("*,8,2*,Auto,Auto") };
+            var row = new Grid { Margin = new Thickness(0, 0, 0, 4), ColumnDefinitions = new ColumnDefinitions("*,8,2*,Auto,Auto,Auto") };
 
             var nameBox = MakeBox(name, isUrl: false);
             ToolTip.SetTip(nameBox, Loc.Get("tooltip_video_link_name_optional"));
@@ -114,6 +114,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
             Grid.SetColumn(urlBox, 2);
             row.Children.Add(urlBox);
 
+            // The shared VR tag when this HypnoTube video has VR in the day's index (WPF AddVideoLinkRow).
+            var vrTag = VrTag.For(false);
+            Grid.SetColumn(vrTag, 3);
+            row.Children.Add(vrTag);
+
             // Preview: open the link externally so the user can check it (HTTPS only).
             var openBtn = MakeGlyphButton(IconKind.Open, UrlBrush, Loc.Get("tooltip_preview_video_link"));
             openBtn.Click += (_, _) =>
@@ -122,7 +127,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
                 if (Uri.TryCreate(u, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
                     _ = Platform.ExternalOpener.OpenAsync(TopLevel.GetTopLevel(this), u);
             };
-            Grid.SetColumn(openBtn, 3);
+            Grid.SetColumn(openBtn, 4);
             row.Children.Add(openBtn);
 
             var removeBtn = MakeGlyphButton(IconKind.Delete, RemoveBrush, Loc.Get("tooltip_remove_video_link"));
@@ -134,7 +139,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
                 Persist();
                 UpdatePlaceholder();
             };
-            Grid.SetColumn(removeBtn, 4);
+            Grid.SetColumn(removeBtn, 5);
             row.Children.Add(removeBtn);
 
             // Grey the row and flip the preview glyph to a warning when the URL is present but not
@@ -151,6 +156,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
                 ToolTip.SetTip(openBtn, invalid ? "Not a valid http(s) link — this row won't be saved."
                                                 : Loc.Get("tooltip_preview_video_link"));
                 AutomationProperties.SetName(openBtn, ToolTip.GetTip(openBtn) as string);
+                vrTag.IsVisible = u.Length > 0 && !invalid && App.Vr?.Index.HasVr(u) == true;
             }
             urlBox.TextChanged += (_, _) => UpdateValidity();
             nameBox.LostFocus += (_, _) => Persist();

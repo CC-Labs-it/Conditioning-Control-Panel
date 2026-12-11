@@ -1,3 +1,5 @@
+// Moved to CCP.Core on the port line (lane zvr, 2026-12-11) from ConditioningControlPanel/Services/Vr: both heads
+// share it. App.* locators became Core seams (Serilog Log, CoreSettings, CorePaths, CoreAccount, LockdownService.Current).
 using System;
 using System.Net.Http;
 using System.Text;
@@ -5,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using Serilog;
 
 namespace ConditioningControlPanel.Services.Vr
 {
@@ -41,8 +44,8 @@ namespace ConditioningControlPanel.Services.Vr
         private static HttpClient Build()
         {
             var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-            http.DefaultRequestHeaders.Add("X-Client-Version", UpdateService.AppVersion);
-            http.DefaultRequestHeaders.UserAgent.ParseAdd($"ConditioningControlPanel/{UpdateService.AppVersion}");
+            http.DefaultRequestHeaders.Add("X-Client-Version", CoreReleaseContent.AppVersion);
+            http.DefaultRequestHeaders.UserAgent.ParseAdd($"ConditioningControlPanel/{CoreReleaseContent.AppVersion}");
             return http;
         }
 
@@ -51,8 +54,8 @@ namespace ConditioningControlPanel.Services.Vr
 
         private static (string, string)? DefaultCredential()
         {
-            var token = App.Settings?.Current?.AuthToken;
-            var uid = App.UnifiedUserId;
+            var token = CoreSettings.HasProvider ? CoreSettings.Current.AuthToken : null;
+            var uid = CoreAccount.UnifiedUserId;
             if (string.IsNullOrEmpty(token) || string.IsNullOrEmpty(uid)) return null;
             return (token!, uid!);
         }
@@ -115,13 +118,13 @@ namespace ConditioningControlPanel.Services.Vr
                 var text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
                 var result = Classify((int)resp.StatusCode, text);
                 if (!result.Ok)
-                    App.Logger?.Information("[VR] {Path} answered {Status} ({Outcome})", path, (int)resp.StatusCode, result.Outcome);
+                    Log.Information("[VR] {Path} answered {Status} ({Outcome})", path, (int)resp.StatusCode, result.Outcome);
                 return result;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
-                App.Logger?.Information("[VR] {Path} failed: {Kind}", path, ex.GetType().Name);
+                Log.Information("[VR] {Path} failed: {Kind}", path, ex.GetType().Name);
                 return new VrResult(VrOutcome.Network);
             }
         }

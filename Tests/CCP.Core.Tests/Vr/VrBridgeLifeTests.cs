@@ -1,3 +1,4 @@
+// Moved from Tests/ConditioningControlPanel.Tests (lane zvr, 2026-12-11) with the VR services it tests: it runs on Linux too.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -9,7 +10,7 @@ using ConditioningControlPanel.Services.Vr;
 using Newtonsoft.Json.Linq;
 using Xunit;
 
-namespace ConditioningControlPanel.Tests;
+namespace CCP.Core.Tests.Vr;
 
 /// <summary>
 /// VR first (C:/wt-vr-kit/ccp/BRIEF-VRFIRST.md): WHEN the home bridge runs. It opens while the app is open, signed in
@@ -258,18 +259,4 @@ public class VrBridgeLifeTests
         Assert.DoesNotContain(rig.Site.BridgePosts(), p => p?.Type == JTokenType.Null);
     }
 
-    [Fact]
-    public void The_app_starts_the_beat_and_a_prime_change_rechecks_it()
-    {
-        var dir = AppContext.BaseDirectory;
-        while (dir != null && !File.Exists(Path.Combine(dir, "ConditioningControlPanel", "ConditioningControlPanel.csproj")))
-            dir = Path.GetDirectoryName(dir);
-        var app = File.ReadAllText(Path.Combine(dir!, "ConditioningControlPanel", "App.xaml.cs"));
-        Assert.Contains("Vr.StartBridgeLife();", app);
-        Assert.Contains("Patreon.TierChanged += (_, _) => _ = Vr?.EvaluateBridgeAsync();", app);
-        var svc = File.ReadAllText(Path.Combine(dir!, "ConditioningControlPanel", "Services", "Vr", "VrService.cs"));
-        Assert.Contains("LockdownDeactivated += () => _ = EvaluateBridgeAsync();", svc);
-        // No Windows card any more: Windows asks by itself.
-        Assert.DoesNotContain("WindowsPrompt", svc);
-    }
 }

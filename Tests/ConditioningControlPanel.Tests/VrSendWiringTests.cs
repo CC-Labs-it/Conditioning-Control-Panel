@@ -87,7 +87,7 @@ public class VrSendWiringTests
         Assert.Contains("vr.UnpairAsync()", unpair);
         Assert.Contains("EndVrPlaying();", unpair);
         Assert.Contains("vr_unpair_ok", unpair);
-        var client = File.ReadAllText(Path.Combine(root, "ConditioningControlPanel", "Services", "Vr", "VrRemoteClient.cs"));
+        var client = File.ReadAllText(Path.Combine(root, "CCP.Core", "Vr", "VrRemoteClient.cs"));
         Assert.Contains("\"/api/vr/unpair\"", client);
     }
 

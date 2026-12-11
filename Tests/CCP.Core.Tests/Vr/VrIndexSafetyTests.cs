@@ -1,17 +1,16 @@
+// Moved from Tests/ConditioningControlPanel.Tests (lane zvr, 2026-12-11) with the VR services it tests: it runs on Linux too.
 using System;
 using System.Linq;
-using ConditioningControlPanel.Services.Safety;
 using ConditioningControlPanel.Services.Vr;
 using Xunit;
 
-namespace ConditioningControlPanel.Tests;
+namespace CCP.Core.Tests.Vr;
 
 /// <summary>
 /// The VR remote's index (which catalogue videos have VR, cached a day) and its safety half: the
-/// panic registry's "vr" surface, when a stop is worth a call, and Gentle Visuals in every intent.
-/// In the GameSurfaces collection because other classes there swap the registry.
+/// panic registry's "vr" surface (that fact stays with the WPF registry, VrWiringScanTests), when a stop is worth a
+/// call, and Gentle Visuals in every intent.
 /// </summary>
-[Collection(GameSurfacesCollection.Name)]
 public class VrIndexSafetyTests
 {
     [Fact]
@@ -52,10 +51,6 @@ public class VrIndexSafetyTests
         Assert.True(VrService.ShouldSendStop(false, VrHeadset.Unknown with { Paired = true }));
         Assert.True(VrService.ShouldSendStop(false, VrHeadset.Unknown with { State = VrHeadsetState.Idle }));
     }
-
-    [Fact]
-    public void The_panic_registry_knows_the_headset()
-        => Assert.Contains("vr", GameSurfaces.Ids());
 
     [Fact]
     public void Gentle_visuals_ride_in_every_intent_the_page_builds()
