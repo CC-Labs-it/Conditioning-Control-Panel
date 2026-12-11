@@ -49,6 +49,7 @@
 import { onWarren } from './warren.js';
 import * as WR from '../engine/xr/warren/index.js';
 import { createNicheCard } from '../engine/xr/ui/nicheCard.js';
+import { headsetWords } from '../engine/xr/ui/words.js';
 
 const { WARREN_LAYOUT: LAYOUT, WARREN_SIZE: SIZE, WARREN_TIMING: TIMING, WARREN_LOOK: LOOK, MONO, rgbaOf } = WR;
 export { LAYOUT as WARREN_LAYOUT, TIMING as WARREN_TIMING };
@@ -63,7 +64,7 @@ const smooth = (u) => { const x = clamp01(u); return x * x * (3 - 2 * x); };
 export function headsetHint(s, { tutorial = true } = {}) {
   let out = String(s == null ? '' : s).replace(/\s*·\s*hold ESC to wake up/i, '');
   if (!tutorial) out = out.replace(/^your first descent is a gentle one\.\s*she.ll show you the verbs\.\s*/i, '');
-  return out;
+  return headsetWords(out);   // wave 12: a mouse gesture in the hint reads as the headset's
 }
 
 /** Wave 10 (lane M): the menu rows the headset adds to the Warren's dock, and their copy. */
@@ -340,8 +341,9 @@ export function createXrWarren({ THREE, kit, xr = null, source = null, images = 
       }
       if (ch.dropHint) {
         const hh = Math.round(T('small') * 1.6);
-        const hw = Math.min(inner, Math.ceil(WR.measure(ctx, ch.dropHint.label, WR.fontStr(T('small'), LOOK.dropHint.weight)) * 1.15) + px(30));
-        S.add(WR.glowButton({ x: (PW - hw) / 2, y, w: hw, h: hh, label: ch.dropHint.label, size: 'small',
+        const dropLabel = headsetWords(ch.dropHint.label);   // wave 12: "click the spiral" reads as the headset's gesture
+        const hw = Math.min(inner, Math.ceil(WR.measure(ctx, dropLabel, WR.fontStr(T('small'), LOOK.dropHint.weight)) * 1.15) + px(30));
+        S.add(WR.glowButton({ x: (PW - hw) / 2, y, w: hw, h: hh, label: dropLabel, size: 'small',
           weight: LOOK.dropHint.weight, color: LOOK.dropHint.color, hoverColor: LOOK.dropHint.hoverColor,
           glow: LOOK.dropHint.glow, glowBlur: 10, letterSpacing: LOOK.dropHint.letterSpacing, radius: 10,
           hoverBg: 'rgba(232,67,147,0.12)', onPress: () => pressItem(ch.dropHint) }));
@@ -488,8 +490,8 @@ export function createXrWarren({ THREE, kit, xr = null, source = null, images = 
         const verbH = Math.round(T('small') * 1.4);
         if (r.verb) {
           const font = WR.fontStr(T('small'), 700, false, MONO);
-          const vw = Math.ceil(WR.measure(ctx, r.verb, font)) + px(8) * 2;
-          const verb = r.verb;
+          const verb = headsetWords(r.verb);   // wave 12: RIGHT-CLICK reads GRIP in the headset
+          const vw = Math.ceil(WR.measure(ctx, verb, font)) + px(8) * 2;
           const at = cy;
           blocks.push({ y: at, h: verbH, draw: (c, y0) => {
             plate(c, colX, y0, vw, verbH, { radius: 6 * CSS_PX, fill: rgbaOf(r.color, 0.2), ring: rgbaOf(r.color, 0.6), ringWidth: 1 * CSS_PX });
@@ -497,7 +499,7 @@ export function createXrWarren({ THREE, kit, xr = null, source = null, images = 
           } });
           cy += verbH + px(4);
         }
-        const lines = WR.wrapRuns(ctx, [{ text: r.head, bold: true }, { text: r.rest, bold: false }],
+        const lines = WR.wrapRuns(ctx, [{ text: headsetWords(r.head), bold: true }, { text: headsetWords(r.rest), bold: false }],
           { px: paraPx, weight: 500, boldWeight: 700, maxW: colW });
         const at = cy;
         blocks.push({ y: at, h: lines.length * paraLine, draw: (c, y0) => WR.drawLines(c, lines, colX, y0,

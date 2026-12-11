@@ -44,7 +44,7 @@ import { createMetaStore, tutorialOpen, TUTORIAL_SKIP_EVENT } from './meta.js';
 import { provideHostMenu, hostMenuChanged } from '../engine/xr/ui/hostMenu.js';
 import { dealRun, computePayout, buildRunSetup, normalizeSettings } from './runConfig.js';
 import { ensureVirtualHosts } from './vhost.js';
-import { routeRemote } from './remoteMedia.js';
+import { routeRemote, clipsFromLoops } from './remoteMedia.js';
 import { webhostConfig } from './config.js';
 import { sourceCredit } from '../shared/sourceCredit.js';
 import { createSfxRouter } from './sfxRouter.js';
@@ -232,10 +232,13 @@ export function createWebHost({ deliver }) {
   // (webhost/remoteMedia.js has the why).
   function routeManifest(raw) {
     const manifest = raw && typeof raw === 'object' ? raw : { images: [], videos: [], skipped: 0, truncated: false };
-    const routed = routeRemote(manifest, cfg.remote);
+    // the website's feed has gif clips but no plain clip: its loops double as the video doors' clips (remoteMedia.js
+    // clipsFromLoops, wave 12); the doubled entries are the same Scrolller rows, so they count as neither local nor new
+    const routed = clipsFromLoops(routeRemote(manifest, cfg.remote));
+    const doubled = routed.clipsFromLoops | 0;
     dbg.media = {
-      images: routed.images.length, videos: routed.videos.length,
-      local: routed.images.length + routed.videos.length - routed.routed, scrolller: routed.routed,
+      images: routed.images.length, videos: routed.videos.length, clipsFromLoops: doubled,
+      local: routed.images.length + routed.videos.length - doubled - routed.routed, scrolller: routed.routed,
       scrolllerState: (manifest.web && manifest.web.scrolllerState) || null,
     };
     if (routed.dropped) dbg.media.dropped = routed.dropped;

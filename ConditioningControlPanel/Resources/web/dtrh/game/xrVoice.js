@@ -58,6 +58,7 @@ import { VOICE_LAYOUT, VOICE_FADES, HOLD_ORDER, VOICE_HINTS, VOICE_COLORS as VC,
 import { paragraph } from '../engine/xr/voice/text.js';
 import { createCatchAll } from '../engine/xr/voice/catchAll.js';
 import { finder, readPause, readSkip } from '../engine/xr/voice/domSurfaces.js';
+import { headsetWords as hw } from '../engine/xr/ui/words.js';   // wave 12: the headset names its own gestures
 
 /** Which source tells which surface. */
 export const SURFACE_SOURCE = Object.freeze({
@@ -303,9 +304,10 @@ export function createXrVoice({ THREE, kit, xr, sources = {}, doc = (typeof docu
     w.storyProp.set({ key: { prop: c.prop || null } });
     const hasSub = !!(c.sub);
     const bodyH = w.storySub.y - w.storyText.y;
+    // wave 12: the headset's gesture words; the typed prefix (a string) is mapped too, so the typewriter keeps its place
     w.storyText.set({ h: hasSub ? bodyH : (w.storyHint.y - w.storyText.y - px(4)),
-      key: { text: c.text || '', typed: c.typed == null ? null : c.typed, color: null } });
-    w.storySub.set({ visible: hasSub, key: { text: c.sub || '', typed: null, color: null } });
+      key: { text: hw(c.text || ''), typed: c.typed == null ? null : hw(String(c.typed)), color: null } });
+    w.storySub.set({ visible: hasSub, key: { text: hw(c.sub || ''), typed: null, color: null } });
     w.storyHint.set({ text: VOICE_HINTS[id] || '' });
     fig.want = c.figure || null;
     fig.speaker = c.speaker || '';
@@ -321,9 +323,9 @@ export function createXrVoice({ THREE, kit, xr, sources = {}, doc = (typeof docu
     w.lessonKicker.set({ text: String(c.kicker || '').toUpperCase(), color: `rgb(${accent})`, glow: `rgba(${accent}, 0.7)`,
       glowBlur: 14 });
     w.lessonGlyph.set({ text: c.glyph || '', glow: `rgba(${accent}, 0.6)`, glowBlur: 18 });
-    w.lessonName.set({ text: c.name || '', glow: `rgba(${accent}, 0.4)`, glowBlur: 22 });
-    w.lessonDesc.set({ key: { text: c.desc || '', typed: null, color: null } });
-    w.lessonFlavor.set({ visible: !!c.flavor, key: { text: c.flavor || '', typed: null, color: null } });
+    w.lessonName.set({ text: hw(c.name || ''), glow: `rgba(${accent}, 0.4)`, glowBlur: 22 });
+    w.lessonDesc.set({ key: { text: hw(c.desc || ''), typed: null, color: null } });
+    w.lessonFlavor.set({ visible: !!c.flavor, key: { text: hw(c.flavor || ''), typed: null, color: null } });
   }
 
   function applyPause() {

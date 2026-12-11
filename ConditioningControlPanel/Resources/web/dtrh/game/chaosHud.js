@@ -17,6 +17,14 @@ import { procLine } from './toyProcs.js';
 import { FLIGHT, flightCount, splitAmount, flightPoint } from './fieldFeel.js';
 import { isHosted } from '../bridge.js';
 
+// VR wave 12: a CSS animation here restarts with a forced layout (read offsetWidth between removing and adding its
+// class). In a headset session the page's DOM is never seen, and on a busy screen that layout walks every bubble, so
+// the e-stim moment (a pulse, a punch and an emote bump for each pop it chains) paid it several times a frame.
+// While window.__dtrhVR.presenting (set only by engine/xr/session.js, which is never loaded inside the desktop app)
+// the read is skipped; everywhere else it runs exactly as before.
+const headsetPresenting = () => { try { return !!(window.__dtrhVR && window.__dtrhVR.presenting); } catch (e) { return false; } };
+function restartAnim(el) { if (!headsetPresenting()) void el.offsetWidth; }
+
 // ---- the headset seam (VR wave 1) ----
 // The in-world HUD (game/xrHud.js) reads the very calls this DOM HUD renders,
 // through one observer list per HUD: hud.observe(fn) hears (type, data) for
@@ -190,7 +198,7 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
   }
   const ensureTicker = () => { if (!tickerRaf) tickerRaf = requestAnimationFrame(runTicker); };
   const pulseEmotes = () => {
-    emoteVal.classList.remove('is-gain'); void emoteVal.offsetWidth; emoteVal.classList.add('is-gain');
+    emoteVal.classList.remove('is-gain'); restartAnim(emoteVal); emoteVal.classList.add('is-gain');
   };
   function setEmotes(target) {
     const t = Math.max(0, target | 0);
@@ -287,9 +295,9 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
     const land = () => {
       if (delta > 0) {
         goldDelta.textContent = `+${delta | 0}`;
-        goldDelta.classList.remove('is-pop'); void goldDelta.offsetWidth; goldDelta.classList.add('is-pop');
+        goldDelta.classList.remove('is-pop'); restartAnim(goldDelta); goldDelta.classList.add('is-pop');
       }
-      goldRow.classList.remove('is-bump'); void goldRow.offsetWidth; goldRow.classList.add('is-bump');
+      goldRow.classList.remove('is-bump'); restartAnim(goldRow); goldRow.classList.add('is-bump');
       ensureTicker();
     };
     // Gold tipped by a pop flies from that pop; the chip bumps when the coin lands.
@@ -312,9 +320,9 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
     bagRow.classList.remove('is-fading');
     if (delta > 0) {
       bagDelta.textContent = `+${delta | 0}`;
-      bagDelta.classList.remove('is-pop'); void bagDelta.offsetWidth; bagDelta.classList.add('is-pop');
+      bagDelta.classList.remove('is-pop'); restartAnim(bagDelta); bagDelta.classList.add('is-pop');
     }
-    bagRow.classList.remove('is-bump'); void bagRow.offsetWidth; bagRow.classList.add('is-bump');
+    bagRow.classList.remove('is-bump'); restartAnim(bagRow); bagRow.classList.add('is-bump');
     bagHideT1 = window.setTimeout(() => {
       bagRow.classList.add('is-fading');
       bagHideT2 = window.setTimeout(() => { bagRow.style.display = 'none'; bagRow.classList.remove('is-fading'); }, 480);
@@ -370,7 +378,7 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
   let glowShown = -1;
   function tierBloom() {
     badgeGlow.classList.remove('is-bloom');
-    void badgeGlow.offsetWidth;
+    restartAnim(badgeGlow);
     badgeGlow.classList.add('is-bloom');
     clearTimeout(bloomTimer);
     bloomTimer = window.setTimeout(() => badgeGlow.classList.remove('is-bloom'), TIER_BLOOM_MS + 40);
@@ -415,12 +423,12 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
     badgeCore.style.setProperty('--punch-scale', String(1.16 + curTier * 0.05));
     badgeCore.style.setProperty('--punch-rot', `${(Math.random() * 10 - 5).toFixed(1)}deg`);
     badgeCore.classList.remove('is-punch', 'is-break', 'is-crack');
-    void badgeCore.offsetWidth;
+    restartAnim(badgeCore);
     badgeCore.classList.add('is-punch');
   }
   function breakFx(hard) {
     badgeCore.classList.remove('is-punch', 'is-break', 'is-crack');
-    void badgeCore.offsetWidth;
+    restartAnim(badgeCore);
     badgeCore.classList.add(hard ? 'is-break' : 'is-crack');
   }
 
@@ -788,7 +796,7 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
   function pulse(rgb, strength) {
     pulseEl.style.background = `radial-gradient(ellipse at center, transparent 40%, rgba(${rgb},${Math.min(0.55, strength)}) 100%)`;
     pulseEl.classList.remove('is-on');
-    void pulseEl.offsetWidth; // restart the fade animation
+    restartAnim(pulseEl); // restart the fade animation
     pulseEl.classList.add('is-on');
     clearTimeout(pulseTimer);
     pulseTimer = window.setTimeout(() => pulseEl.classList.remove('is-on'), 450);
@@ -888,17 +896,17 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
       if (biomeRow.style.display === 'none') return;
       tell('biomePing');
       biomeRow.classList.remove('is-ping');
-      void biomeRow.offsetWidth;
+      restartAnim(biomeRow);
       biomeRow.classList.add('is-ping');
     },
     flashFocus() {
       focusBar.classList.remove('cf-focus-flash');
-      void focusBar.offsetWidth;
+      restartAnim(focusBar);
       focusBar.classList.add('cf-focus-flash');
     },
     flashShields() {
       shieldRow.classList.remove('cf-shield-flash');
-      void shieldRow.offsetWidth;
+      restartAnim(shieldRow);
       shieldRow.classList.add('cf-shield-flash');
     },
     // A shield emblem pops at screen-centre then flies into the shields slot, so a
@@ -931,8 +939,8 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
           el.style.opacity = String(1 - 0.2 * kk);
           if (k < 1) { requestAnimationFrame(step); return; }
           el.remove();
-          shieldRow.classList.remove('cf-shield-flash'); void shieldRow.offsetWidth; shieldRow.classList.add('cf-shield-flash');
-          shieldRow.classList.remove('cf-shield-bounce'); void shieldRow.offsetWidth; shieldRow.classList.add('cf-shield-bounce');
+          shieldRow.classList.remove('cf-shield-flash'); restartAnim(shieldRow); shieldRow.classList.add('cf-shield-flash');
+          shieldRow.classList.remove('cf-shield-bounce'); restartAnim(shieldRow); shieldRow.classList.add('cf-shield-bounce');
         };
         requestAnimationFrame(step);
       } catch (e) { /* ignore */ }
@@ -974,7 +982,7 @@ export function createChaosHud(hud, { onToyUse, onWeatherClick, isSuppressed } =
           el.style.opacity = String(1 - 0.3 * kk);
           if (k < 1) { requestAnimationFrame(step); return; }
           el.remove();
-          dest.classList.remove('cf-slot-flash'); void dest.offsetWidth; dest.classList.add('cf-slot-flash');
+          dest.classList.remove('cf-slot-flash'); restartAnim(dest); dest.classList.add('cf-slot-flash');
         };
         requestAnimationFrame(step);
       } catch (e) { /* ignore */ }
