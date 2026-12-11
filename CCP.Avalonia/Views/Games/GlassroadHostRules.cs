@@ -3,6 +3,8 @@
 // meets a twin when feat/glassroad-a lands on port/7.2. The window glue is GameWindow.Glassroad.cs.
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Services.Glassroad;
 using ConditioningControlPanel.Services.PieceByPiece;
 using ConditioningControlPanel.Services.Safety;
@@ -106,6 +108,60 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             var o = new JObject { ["type"] = "owned", ["grants"] = KartGrants(grants) };
             if (!string.IsNullOrEmpty(wear)) o["wear"] = wear;
             return o;
+        }
+
+        /// <summary>Renderer override sent in <c>caps.forceRenderer</c>: null by default so WebGPU/auto-select works
+        /// on capable GPUs, or "webgl2" only when software rendering or an explicit WebGL2 fallback is requested.</summary>
+        internal static string? SelectForceRenderer(bool swRender, string? forceWebgl2Env, string? swRenderEnv, bool forceWebgl2Fallback = false) =>
+            swRender || forceWebgl2Fallback || forceWebgl2Env == "1" || swRenderEnv == "1" ? "webgl2" : null;
+
+        private static bool IsIntegratedAmdApu(uint deviceId) => deviceId is
+            0x13c0 or 0x164e or 0x15bf or 0x15c8 or 0x1900 or 0x1681 or 0x1638 or 0x1636 or 0x164c or 0x15d8 or 0x15dd or 0x163f;
+
+        private static bool IsDiscreteIntelArc(uint deviceId) =>
+            (deviceId >= 0x5690 && deviceId <= 0x56bf) || (deviceId >= 0xe200 && deviceId <= 0xe21f);
+
+        internal static bool IsDiscreteGpu(RenderBudget.LinuxGpuDevice gpu) =>
+            !gpu.IsVirtual && (gpu.VendorId == 0x10de
+                || (gpu.VendorId == 0x1002 && !IsIntegratedAmdApu(gpu.DeviceId))
+                || (gpu.VendorId == 0x8086 && IsDiscreteIntelArc(gpu.DeviceId)));
+
+        /// <summary>Builds <c>caps.hw</c> for Racing Thoughts adaptive quality scaling.</summary>
+        internal static JObject HardwareCaps(
+            RenderBudget.LinuxHardwareCapabilities? hw,
+            bool swRender,
+            bool shmCompositor,
+            int? displayHz,
+            int fallbackCores = 0)
+        {
+            bool effectiveSw = swRender || hw?.VirtualGpuOnly == true || hw?.SoftwareWebKitOrGlEnv == true;
+            RenderBudget.LinuxGpuDevice? best = null;
+            if (hw?.Gpus is { Count: > 0 } gpus)
+            {
+                best = gpus.FirstOrDefault(IsDiscreteGpu);
+                if (best is not { VendorId: not 0 })
+                    best = gpus.FirstOrDefault(g => !g.IsVirtual);
+                if (best is not { VendorId: not 0 })
+                    best = gpus[0];
+            }
+            bool discrete = !effectiveSw && best is { } b && IsDiscreteGpu(b);
+            int cores = hw?.ProcessorCount is > 0 ? hw.ProcessorCount : Math.Max(1, fallbackCores > 0 ? fallbackCores : Environment.ProcessorCount);
+            long ramMb = hw != null && hw.MemTotalKb > 0 ? hw.MemTotalKb / 1024 : 0;
+            string profile = effectiveSw || hw?.NeedsLighterEffects == true
+                ? "low"
+                : discrete ? "desktop-high" : "desktop-igpu";
+            return new JObject
+            {
+                ["cores"] = cores,
+                ["ramMb"] = ramMb,
+                ["gpuVendor"] = best is { VendorId: not 0 } v ? $"0x{v.VendorId:x4}" : JValue.CreateNull(),
+                ["gpuDevice"] = best is { VendorId: not 0 } d ? $"0x{d.DeviceId:x4}" : JValue.CreateNull(),
+                ["discreteGpu"] = discrete,
+                ["swRender"] = effectiveSw,
+                ["shmCompositor"] = shmCompositor,
+                ["displayHz"] = displayHz is > 0 ? displayHz.Value : JValue.CreateNull(),
+                ["profile"] = profile,
+            };
         }
 
         /// <summary>The <c>gentle</c> block: the player's fade (off = the page's own 600 ms), the 300 ms rise

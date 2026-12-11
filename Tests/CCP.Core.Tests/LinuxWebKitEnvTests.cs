@@ -114,4 +114,27 @@ public sealed class LinuxWebKitEnvTests
         Assert.Null(LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(n => n == LinuxWebKitEnv.ForceShm ? "0" : null, p => p == "/sys/module/nvidia"));
         Assert.Null(LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(n => n == LinuxWebKitEnv.DisplayRefreshThrottleFps ? "30" : null, p => p == "/sys/module/nvidia"));
     }
+
+    [Theory]
+    [InlineData(500, 60, "100")]
+    [InlineData(144, 60, "72")]
+    [InlineData(120, 60, "60")]
+    [InlineData(240, 60, "60")]
+    [InlineData(60, 60, "60")]
+    [InlineData(360, 60, "60")]
+    [InlineData(165, 60, "165")]
+    [InlineData(50, 60, null)]
+    [InlineData(0, 60, null)]
+    public void HighRateThrottlePicksSmallestCleanDivisorAtOrAboveTarget(int refreshHz, int minTarget, string? expected) =>
+        Assert.Equal(expected, LinuxWebKitEnv.ChooseHighRateThrottleFps(refreshHz, minTarget));
+
+    [Fact]
+    public void HighRateThrottleDefaultNeverFallsBackTo20FpsAndRespectsUserOverride()
+    {
+        Assert.Equal("100", LinuxWebKitEnv.HighRateThrottleFpsDefault(_ => null, p => p == "/sys/module/nvidia", 500));
+        Assert.Equal("72", LinuxWebKitEnv.HighRateThrottleFpsDefault(_ => null, p => p == "/sys/module/nvidia", 144));
+        Assert.Null(LinuxWebKitEnv.HighRateThrottleFpsDefault(_ => null, p => p == "/sys/module/nvidia", null));
+        Assert.Null(LinuxWebKitEnv.HighRateThrottleFpsDefault(_ => null, p => p == "/sys/module/amdgpu", 500));
+        Assert.Null(LinuxWebKitEnv.HighRateThrottleFpsDefault(n => n == LinuxWebKitEnv.DisplayRefreshThrottleFps ? "125" : null, p => p == "/sys/module/nvidia", 500));
+    }
 }

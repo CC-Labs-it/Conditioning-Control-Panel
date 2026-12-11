@@ -5,6 +5,7 @@ import { Mesh, SphereGeometry, MeshBasicNodeMaterial, BackSide, Color } from 'th
 import { uniform, positionLocal, normalize, vec2, vec3, float, sin, cos, abs, fract, floor,
   mix, smoothstep, max, min, dot, length, fwidth, pow } from 'three/tsl';
 import { AFTERIMAGE_STYLES, pickAfterimageStyle, createAfterimageState } from './afterimageBackdropState.js';
+import { Q } from './quality.js';
 export { AFTERIMAGE_STYLES } from './afterimageBackdropState.js';
 
 const wave = x => sin(x).mul(.5).add(.5);
@@ -16,10 +17,11 @@ function noise(p) {
   return mix(mix(dot(gradient(i), f), dot(gradient(i.add(vec2(1, 0))), f.sub(vec2(1, 0))), u.x),
     mix(dot(gradient(i.add(vec2(0, 1))), f.sub(vec2(0, 1))), dot(gradient(i.add(1)), f.sub(1)), u.x), u.y);
 }
-function fbm(point, phone) {
+function fbm(point, tier) {
   let p = point, value = float(0), amplitude = .58;
-  // The atlas uses four octaves. Three retain its broad fluid identity; phones use two.
-  for (let i = 0; i < (phone ? 2 : 3); i++) {
+  // The atlas uses four octaves. High keeps three; mid and phone use two.
+  const octaves = tier === 'high' ? 3 : 2;
+  for (let i = 0; i < octaves; i++) {
     value = value.add(noise(p).mul(amplitude));
     p = vec2(p.x.mul(1.62).sub(p.y.mul(1.17)), p.x.mul(1.17).add(p.y.mul(1.62))).add(vec2(13.6, 8.1));
     amplitude *= .49;
@@ -36,8 +38,9 @@ function thread(coordinate, width = .06) {
   return float(1).sub(smoothstep(width, aa.add(width), distance));
 }
 
-function granules(p, phone, gate) {
-  const q = p.mul(phone ? 105 : 190), cell = floor(q), seed = hash(cell);
+function granules(p, tier, gate) {
+  const density = tier === 'phone' ? 105 : tier === 'mid' ? 140 : 190;
+  const q = p.mul(density), cell = floor(q), seed = hash(cell);
   const centre = vec2(seed.mul(.66).add(.17), fract(seed.mul(7.73)).mul(.66).add(.17));
   const radius = seed.mul(.065).add(.025), distance = length(fract(q).sub(centre));
   const aa = max(length(fwidth(q)), .025);
@@ -45,7 +48,8 @@ function granules(p, phone, gate) {
 }
 
 /** Each family retains its own path law, spatial density and colour register from dense-atlas. */
-function denseField(id, x, y, t, bass, mid, high, phone) {
+function denseField(id, x, y, t, bass, mid, high, tier) {
+  const phone = tier === 'phone', isMid = tier === 'mid';
   let a = y, b = x, lines = float(0), mass = float(0), tint = float(.5), grains = float(.5), colour = null;
   if (id === 'velvet-aurora') {
     // Four silk folds, 64 engraved fibers per fold, with broad particle currents between them.
@@ -57,7 +61,7 @@ function denseField(id, x, y, t, bass, mid, high, phone) {
       const width = max(abs(spread).mul(thick), .007);
       const f = off.div(width).add(.5), envelope = smoothstep(0, .09, f).mul(float(1).sub(smoothstep(.88, 1, f)));
       const body = pow(max(sin(f.mul(Math.PI)), 0), 3).mul(envelope);
-      lines = lines.add(thread(f.mul(phone ? 35 : 64)).mul(body).mul(.65));
+      lines = lines.add(thread(f.mul(phone ? 35 : isMid ? 48 : 64)).mul(body).mul(.65));
       mass = mass.add(body.mul(.11));
       grains = grains.add(float(1).sub(smoothstep(.025, .16, abs(off))).mul(.45));
     }
@@ -69,7 +73,7 @@ function denseField(id, x, y, t, bass, mid, high, phone) {
       .sub(sin(x.mul(12).sub(y.mul(4)).sub(t.mul(.832))).mul(bass.mul(.033).add(.035)))
       .sub(sin(x.mul(24).add(y.mul(14)).add(t.mul(.338))).mul(.022));
     const near = wave(a.mul(17).add(t.mul(.312)));
-    lines = thread(a.mul(phone ? 62 : 108)).mul(near.mul(.55).add(.3));
+    lines = thread(a.mul(phone ? 62 : isMid ? 84 : 108)).mul(near.mul(.55).add(.3));
     mass = pow(near, 5).mul(.12); grains = near.mul(.9).add(.12);
     b = x.sub(t.mul(.008)); tint = wave(a.mul(5).add(t.mul(.143)));
   } else if (id === 'neon-mycelium') {
@@ -79,7 +83,7 @@ function denseField(id, x, y, t, bass, mid, high, phone) {
       .sub(sin(x.mul(13.5).add(t.mul(.79)).add(phase.mul(1.3))).mul(bass.mul(.035).add(.055)))
       .sub(sin(x.mul(29).sub(t.mul(1.1)).add(phase.mul(.7))).mul(.019));
     b = x.add(sin(x.mul(9).sub(t.mul(.43)).add(phase)).mul(.032));
-    lines = thread(a.mul(phone ? 36 : 53)).mul(.74)
+    lines = thread(a.mul(phone ? 36 : isMid ? 44 : 53)).mul(.74)
       .add(thread(a.add(b.mul(.62)).mul(19), .035).mul(wave(b.mul(29).sub(t)).mul(.18)));
     mass = thread(a.mul(53), .22).mul(.045); grains = thread(a.mul(53), .18).add(.13);
     tint = wave(y.mul(3).add(a)); b = b.sub(t.mul(.06));
@@ -103,7 +107,7 @@ function denseField(id, x, y, t, bass, mid, high, phone) {
         const r = sin(v.mul(6.6).sub(u.mul(4.3)).add(t.mul(dir * .87)));
         coordinate = v.sub(q.mul(.105)).sub(r.mul(bass.mul(.03).add(.045))).add(t.mul(dir * .008));
       }
-      const count = phone ? 70 : id === 'moire-drift' ? 152 : 134;
+      const count = phone ? 70 : isMid ? 110 : id === 'moire-drift' ? 152 : 134;
       const shine = wave(coordinate.mul(18).sub(t.mul(.8)).add(layer));
       lines = lines.add(thread(coordinate.mul(count), .035).mul(shine.mul(.4).add(.12)));
       mass = mass.add(pow(shine, 8).mul(.028));
@@ -113,9 +117,9 @@ function denseField(id, x, y, t, bass, mid, high, phone) {
   } else if (id === 'chromatic-turbulence') {
     let p = vec2(x.sub(.5), y.sub(.5)).mul(2.2).add(vec2(t.mul(.14), t.mul(-.085)));
     p = p.add(vec2(sin(p.y.mul(1.4).add(t.mul(.34))), cos(p.x.mul(1.15).sub(t.mul(.27)))).mul(.38));
-    const q = vec2(fbm(p.add(vec2(t.mul(.1), 0)), phone), fbm(p.add(vec2(4.7, t.mul(-.115))), phone));
-    const r = vec2(fbm(p.add(q.mul(2.8)).add(vec2(8.3, t.mul(.12))), phone), fbm(p.add(q.mul(2.8)).add(vec2(t.mul(-.1), 2.8)), phone));
-    const flow = p.add(r.mul(bass.mul(.6).add(2.8))).add(q.mul(.65)), field = fbm(flow, phone);
+    const q = vec2(fbm(p.add(vec2(t.mul(.1), 0)), tier), fbm(p.add(vec2(4.7, t.mul(-.115))), tier));
+    const r = vec2(fbm(p.add(q.mul(2.8)).add(vec2(8.3, t.mul(.12))), tier), fbm(p.add(q.mul(2.8)).add(vec2(t.mul(-.1), 2.8)), tier));
+    const flow = p.add(r.mul(bass.mul(.6).add(2.8))).add(q.mul(.65)), field = fbm(flow, tier);
     const ridge = sin(flow.x.mul(.9).add(flow.y.mul(.7)).add(field.mul(7)).add(t.mul(.18)));
     const pigment = field.mul(1.8).add(r.x.mul(.56)).sub(q.y.mul(.31));
     const thin = filament(sin(pigment.mul(mid.mul(5).add(20)).add(flow.y.mul(1.2))), 8);
@@ -130,10 +134,10 @@ function denseField(id, x, y, t, bass, mid, high, phone) {
   } else if (id === 'caustic-drift') {
     const angle = sin(t.mul(.1)).mul(.14), px = x.sub(.5).mul(2.45), py = y.sub(.5).mul(2.45);
     const p = vec2(cos(angle).mul(px).sub(sin(angle).mul(py)), sin(angle).mul(px).add(cos(angle).mul(py))).add(vec2(t.mul(.105), t.mul(.065)));
-    const slow = vec2(fbm(p.mul(.75).add(vec2(t.mul(.12), 5.2)), phone), fbm(p.mul(.75).add(vec2(3.1, t.mul(-.13))), phone));
+    const slow = vec2(fbm(p.mul(.75).add(vec2(t.mul(.12), 5.2)), tier), fbm(p.mul(.75).add(vec2(3.1, t.mul(-.13))), tier));
     let warp = p.add(slow.mul(2.4));
     warp = warp.add(vec2(sin(warp.y.mul(1.3).add(t.mul(.45))), sin(warp.x.mul(1.1).sub(t.mul(.31)))).mul(.52));
-    const n = fbm(warp.mul(1.3).add(vec2(t.mul(.05), t.mul(-.09))), phone);
+    const n = fbm(warp.mul(1.3).add(vec2(t.mul(.05), t.mul(-.09))), tier);
     const ripples = sin(warp.x.mul(3.1).add(warp.y.mul(2)).add(n.mul(7.5)).add(t.mul(.65)))
       .add(sin(warp.x.mul(-2.4).add(warp.y.mul(3.8)).add(n.mul(5)).sub(t.mul(.53))).mul(.55))
       .add(sin(warp.x.mul(5.6).add(warp.y.mul(.7)).add(t.mul(.37)).add(slow.x.mul(5))).mul(.24));
@@ -149,7 +153,8 @@ function denseField(id, x, y, t, bass, mid, high, phone) {
   } else if (id === 'curl-diffusion') {
     // Backtrace the retained curl velocity rather than moving grain over stationary lines.
     let px = x, py = y;
-    for (let k = 0; k < (phone ? 3 : 6); k++) {
+    const curlSteps = phone ? 3 : isMid ? 4 : 6;
+    for (let k = 0; k < curlSteps; k++) {
       const clock = t.mul(.57).sub(k * 1.1);
       const xx = px.add(sin(py.mul(3.1).add(clock.mul(.051))).mul(.28));
       const yy = py.add(sin(px.mul(2.7).sub(clock.mul(.043))).mul(.31));
@@ -158,13 +163,14 @@ function denseField(id, x, y, t, bass, mid, high, phone) {
       px = px.sub(vx.mul(1.1)); py = py.sub(vy.mul(1.1));
     }
     const grain = wave(px.mul(3.7).add(py.mul(6.3)).add(sin(px.mul(4.1).sub(py.mul(2.2))).mul(1.8)));
-    lines = thread(py.mul(phone ? 90 : 160), .035).mul(grain).mul(.6);
+    lines = thread(py.mul(phone ? 90 : isMid ? 120 : 160), .035).mul(grain).mul(.6);
     mass = grain.mul(.035); grains = grain.mul(.7); a = py; b = px; tint = wave(px.add(py));
   } else {
     // Granular current carries independent counterflowing populations through its own velocity law.
-    for (let layer = 0; layer < (phone ? 2 : 3); layer++) {
+    const layers = phone || isMid ? 2 : 3, steps = phone ? 3 : isMid ? 4 : 5;
+    for (let layer = 0; layer < layers; layer++) {
       let px = x, py = y;
-      for (let k = 0; k < (phone ? 3 : 5); k++) {
+      for (let k = 0; k < steps; k++) {
         const clock = t.sub(k), warp = sin(px.mul(3.4).add(py.mul(2.9)).add(clock.mul(.037))).mul(.65);
         const q = px.mul(4.2).sub(py.mul(3.3)).add(warp).add(layer * 1.27);
         const r = py.mul(4.6).add(px.mul(1.9)).add(cos(px.mul(2.1).sub(clock.mul(.043))).mul(.7));
@@ -174,36 +180,41 @@ function denseField(id, x, y, t, bass, mid, high, phone) {
       }
       const cloud = pow(wave(px.mul(5.7).add(py.mul(4.1)).add(sin(py.mul(3.7)).mul(2.1))), 3);
       mass = mass.add(cloud.mul(.055));
-      lines = lines.add(granules(vec2(px, py), phone, cloud).mul(.5));
+      lines = lines.add(granules(vec2(px, py), tier, cloud).mul(.5));
       if (layer === 0) { a = py; b = px; tint = wave(py.mul(2).add(px)); grains = cloud.mul(1.2); }
     }
   }
   return { lines, mass, tint, grains, colour, p: vec2(b, a) };
 }
 
-export function createAfterimageBackdrop({ theme = 'threshold', phone = false, radius = 3000,
+export function createAfterimageBackdrop({ theme = 'threshold', phone = false, quality = null, radius = 3000,
   random = Math.random, style: requested } = {}) {
+  const tier = phone ? 'phone' : quality || (Q.name === 'mid' ? 'mid' : 'high');
   const style = pickAfterimageStyle(random, requested), state = createAfterimageState();
   const uniforms = { time: uniform(7), bass: uniform(0), mid: uniform(0), high: uniform(0), gentle: uniform(0) };
   const d = normalize(positionLocal);
   // Cartesian direction charts have no longitude cut or polar pinch while taking a banked bend.
   const x = d.x.mul(.82).add(d.z.mul(.57)).add(.5), y = d.y.mul(.8).add(.48);
-  const field = denseField(style.id, x, y, uniforms.time, uniforms.bass, uniforms.mid, uniforms.high, phone);
+  const field = denseField(style.id, x, y, uniforms.time, uniforms.bass, uniforms.mid, uniforms.high, tier);
   const tint = mix(rgb(style.colours[0]), rgb(style.colours[1]), smoothstep(.15, .85, field.tint));
   const ink = mix(tint, rgb(style.colours[2]), wave(x.mul(3).add(y.mul(2))).mul(.22));
-  const fine = granules(field.p, phone, min(field.grains, 1.5));
+  const fine = granules(field.p, tier, min(field.grains, 1.5));
   const glow = field.lines.mul(.5).add(field.mass).add(fine.mul(uniforms.high.mul(.22).add(.7)));
   const horizon = smoothstep(.008, .28, abs(d.y)).mul(.62).add(.36);
   // Vivid detail keeps its dark resting field. Gentle retains the previous light budget.
   const quiet = uniforms.gentle.mul(-.74).add(1.3);
   const ground = rgb(theme === 'mainframe' ? '#071719' : theme === 'goonworks' ? '#160a18' : '#0c0b1b');
-  const material = new MeshBasicNodeMaterial({ side: BackSide, depthWrite: false, fog: false });
+  const material = new MeshBasicNodeMaterial({ side: BackSide, depthTest: true, depthWrite: false, fog: false });
   material.name = `afterimage-${style.id}`;
   const light = field.colour ? field.colour.add(ink.mul(fine).mul(.5)) : ink.mul(glow);
   material.colorNode = ground.add(light.mul(horizon).mul(quiet));
-  const geometry = new SphereGeometry(radius, phone ? 24 : 40, phone ? 16 : 28);
+  const sphereRadius = Math.max(701, radius);
+  const segsW = tier === 'phone' ? 24 : tier === 'mid' ? 32 : 40;
+  const segsH = tier === 'phone' ? 16 : tier === 'mid' ? 22 : 28;
+  const geometry = new SphereGeometry(sphereRadius, segsW, segsH);
   const object = new Mesh(geometry, material);
-  object.name = `afterimage-backdrop-${style.id}`; object.frustumCulled = false; object.renderOrder = -2;
+  // Render after opaque world and webMediaScreens cutouts (0) for early-Z, before all transparent passes (>= 0.2).
+  object.name = `afterimage-backdrop-${style.id}`; object.frustumCulled = false; object.renderOrder = 0.1;
   let disposed = false;
   const keys = Object.keys(uniforms);
   const write = () => { for (const key of keys) uniforms[key].value = state.frame[key]; };

@@ -129,6 +129,18 @@ namespace ConditioningControlPanel.Services
             return null;
         }
 
+        /// <summary>Picks the smallest integer divisor of <paramref name="refreshHz"/> at or above
+        /// <paramref name="minTargetFps"/> for isolated high-rate WebKit views (e.g. 500 -> "100", 144 -> "72",
+        /// 120/240/60 -> "60"), or null when no such divisor exists.</summary>
+        public static string? ChooseHighRateThrottleFps(int refreshHz, int minTargetFps = 60)
+        {
+            if (refreshHz <= 0) return null;
+            int min = Math.Max(1, minTargetFps);
+            for (int fps = min; fps <= refreshHz; fps++)
+                if (refreshHz % fps == 0) return fps.ToString(CultureInfo.InvariantCulture);
+            return null;
+        }
+
         /// <summary>The value to set for <see cref="DisplayRefreshThrottleFps"/> when SHM compositing is active, or null.</summary>
         public static string? DisplayRefreshThrottleFpsDefault(Func<string, string?> env, Func<string, bool> exists, int? refreshRateHz = null)
         {
@@ -136,6 +148,17 @@ namespace ConditioningControlPanel.Services
             var shmActive = ForceShmDefault(env, exists) == "1"
                 || (env(ForceShm) == "1" && env(DisableDmabuf) != "1");
             return shmActive ? ChooseDisplayRefreshThrottleFps(refreshRateHz) : null;
+        }
+
+        /// <summary>High-rate throttle for isolated <c>--webkit-race</c> processes: uses
+        /// <see cref="ChooseHighRateThrottleFps"/> when SHM compositing is active and refresh rate is known;
+        /// never falls back to 20 fps.</summary>
+        public static string? HighRateThrottleFpsDefault(Func<string, string?> env, Func<string, bool> exists, int? refreshRateHz = null, int minTargetFps = 60)
+        {
+            if (env(DisplayRefreshThrottleFps) is not null) return null;
+            var shmActive = ForceShmDefault(env, exists) == "1"
+                || (env(ForceShm) == "1" && env(DisableDmabuf) != "1");
+            return shmActive && refreshRateHz is { } hz ? ChooseHighRateThrottleFps(hz, minTargetFps) : null;
         }
     }
 }

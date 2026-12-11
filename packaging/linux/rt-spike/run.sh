@@ -6,6 +6,8 @@
 # downloaded here, WebGL2 and WebGPU), the system Chrome/Chromium and Firefox (the browser fallback).
 # Writes <results>/report.md and <results>.tar.gz: send the tar.gz back.
 # Knobs (env): RACE_SECONDS=45 SIZE=1920x1080 REF=feat/glassroad-a GLASSROAD_DIR=<existing glassroad tree>
+#              SPIKE_MEDIA_DIR="/home/mich/ccp media" (set "" to disable) SPIKE_MEDIA_MODE=atlas (or dom)
+#              SPIKE_QUALITY=high SPIKE_SIM_PROFILE= SPIKE_EXTRA_PARAMS= SPIKE_WEBGPU= (set 0 to skip WebGPU runs)
 #              NO_FLATPAK=1 NO_ELECTRON=1 NO_BROWSERS=1 COURSES="threshold goonworks" OUT=<dir>
 set -u
 KIT="$(cd "$(dirname "$0")" && pwd)"
@@ -16,6 +18,13 @@ RACE_SECONDS="${RACE_SECONDS:-45}"
 SIZE="${SIZE:-1920x1080}"
 REF="${REF:-feat/glassroad-a}"
 COURSES="${COURSES:-threshold goonworks}"
+SPIKE_QUALITY="${SPIKE_QUALITY:-high}"
+SPIKE_MEDIA_MODE="${SPIKE_MEDIA_MODE:-atlas}"
+SPIKE_SIM_PROFILE="${SPIKE_SIM_PROFILE:-}"
+SPIKE_EXTRA_PARAMS="${SPIKE_EXTRA_PARAMS:-}"
+if [ -z "${SPIKE_MEDIA_DIR+x}" ] && [ -d "/home/mich/ccp media" ]; then
+  export SPIKE_MEDIA_DIR="/home/mich/ccp media"
+fi
 PORT=8791
 REPO_URL="https://github.com/CC-Labs-it/Conditioning-Control-Panel.git"
 mkdir -p "$OUT/runs" "$OUT/engine" "$OUT/profiles" "$CACHE"
@@ -87,21 +96,29 @@ else
 fi
 [ -f "$GR/index.html" ] || { say "no game tree at $GR"; exit 2; }
 echo "glassroad: $SHA ($REF)" >> "$OUT/system.txt"
-say "game tree $SHA"
+echo "media dir: ${SPIKE_MEDIA_DIR:-none} (mode: ${SPIKE_MEDIA_MODE:-default})" >> "$OUT/system.txt"
+say "game tree $SHA (media: ${SPIKE_MEDIA_DIR:-none}, mode: ${SPIKE_MEDIA_MODE:-default})"
 
 # 4. the bench server
-"$NODE" "$KIT/bench-server.mjs" --root "$GR" --out "$OUT" --port $PORT >>"$LOG" 2>&1 &
+SERVER_ARGS=(--root "$GR" --out "$OUT" --port "$PORT")
+[ -n "${SPIKE_MEDIA_DIR:-}" ] && SERVER_ARGS+=(--media-dir "$SPIKE_MEDIA_DIR")
+"$NODE" "$KIT/bench-server.mjs" "${SERVER_ARGS[@]}" >>"$LOG" 2>&1 &
 SERVER=$!
 trap 'kill $SERVER 2>/dev/null' EXIT
 for i in $(seq 1 50); do curl -fs "http://127.0.0.1:$PORT/__spike/hashes" >/dev/null 2>&1 && break; sleep 0.2; done
 curl -fs "http://127.0.0.1:$PORT/__spike/hashes" > "$OUT/engine/node-hashes.json" || { say "bench server did not start (see run.log)"; exit 2; }
 
-OPTS='%7B%22renderScale%22%3A1%2C%22quality%22%3A%22high%22%7D'   # {"renderScale":1,"quality":"high"} before boot
+OPTS="%7B%22renderScale%22%3A1%2C%22quality%22%3A%22${SPIKE_QUALITY}%22%7D"   # {"renderScale":1,"quality":"<SPIKE_QUALITY>"} before boot
 W="${SIZE%x*}"; H="${SIZE#*x}"
 
 # one run: $1 = run id, $2 = page params, rest = the command (@URL@ anywhere in an argument becomes the URL, else it is appended)
 case_run() {
   local run="$1" params="$2"; shift 2
+  if [ -n "$SPIKE_MEDIA_MODE" ] && [[ "$params" != *mediaMode=* ]] && [[ "$SPIKE_EXTRA_PARAMS" != *mediaMode=* ]]; then
+    params="$params&mediaMode=$SPIKE_MEDIA_MODE"
+  fi
+  [ -n "$SPIKE_SIM_PROFILE" ] && params="$params&simProfile=$SPIKE_SIM_PROFILE"
+  [ -n "$SPIKE_EXTRA_PARAMS" ] && params="$params&$SPIKE_EXTRA_PARAMS"
   local url="http://127.0.0.1:$PORT/?bot=1&seed=7&spikeRun=$run&spikeSec=$RACE_SECONDS&spikeOpts=$OPTS&$params"
   local args=() hit=0
   for x in "$@"; do if [[ "$x" == *@URL@* ]]; then args+=("${x//@URL@/"$url"}"); hit=1; else args+=("$x"); fi; done
@@ -121,16 +138,29 @@ case_run() {
 }
 
 # 5a. WebKitGTK, system (what the app's web view uses today)
-if python3 -c "import gi; gi.require_version('Gtk','3.0'); gi.require_version('WebKit2','4.1')" 2>/dev/null \
-   || python3 -c "import gi; gi.require_version('Gtk','3.0'); gi.require_version('WebKit2','4.0')" 2>/dev/null; then
+PY_GI=""
+for cand in python3 /usr/bin/python3; do
+  if "$cand" -c "import gi; gi.require_version('Gtk','3.0'); gi.require_version('WebKit2','4.1')" 2>/dev/null \
+     || "$cand" -c "import gi; gi.require_version('Gtk','3.0'); gi.require_version('WebKit2','4.0')" 2>/dev/null; then
+    PY_GI="$cand"; break
+  fi
+done
+if [ -n "$PY_GI" ]; then
+  WK_ENV=()
+  WK_BACKEND="${SPIKE_GDK_BACKEND:-${GDK_BACKEND:-}}"
+  if [ -n "$WK_BACKEND" ]; then
+    WK_ENV=(env GDK_BACKEND="$WK_BACKEND")
+  elif [ -n "${DISPLAY:-}" ]; then
+    WK_ENV=(env GDK_BACKEND=x11)
+  fi
   first=1
   for c in $COURSES; do
     extra=(); sc=""
     [ $first = 1 ] && { extra=(--scrolller-block); sc="&spikeScrolller=check"; first=0; }
-    case_run "wk-$c" "quality=high&track=$c$sc" python3 "$KIT/wk-bench.py" --size "$SIZE" --info "$OUT/engine/wk-$c.info.json" ${extra[@]+"${extra[@]}"} @URL@
+    case_run "wk-$c" "quality=$SPIKE_QUALITY&track=$c$sc" "${WK_ENV[@]}" "$PY_GI" "$KIT/wk-bench.py" --size "$SIZE" --info "$OUT/engine/wk-$c.info.json" ${extra[@]+"${extra[@]}"} @URL@
   done
   # the auto ladder on this box (what a player gets with Quality on Auto)
-  case_run "wk-threshold-auto" "track=threshold" python3 "$KIT/wk-bench.py" --size "$SIZE" --info "$OUT/engine/wk-threshold-auto.info.json" @URL@
+  case_run "wk-threshold-auto" "track=threshold" "${WK_ENV[@]}" "$PY_GI" "$KIT/wk-bench.py" --size "$SIZE" --info "$OUT/engine/wk-threshold-auto.info.json" @URL@
 else
   say "SKIP WebKitGTK system: no python3-gi WebKit2 typelib (Debian/Ubuntu: gir1.2-webkit2-4.1, Fedora: webkit2gtk4.1, Arch: webkit2gtk-4.1)"
   echo "wk: skipped, no typelib" >> "$OUT/system.txt"
@@ -181,10 +211,13 @@ if [ -z "${NO_ELECTRON:-}" ]; then
     fi
   fi
   if [ -x "$EDIR/electron" ]; then
+    ELECTRON_FLAGS=(--no-sandbox)
+    [ -n "${DISPLAY:-}" ] && ELECTRON_FLAGS+=(--ozone-platform=x11)
     for c in $COURSES; do
-      SPIKE_SIZE="$SIZE" SPIKE_INFO="$OUT/engine/electron-gl-$c.info.json" \
-        case_run "electron-gl-$c" "quality=high&track=$c&renderer=webgl2" env SPIKE_SIZE="$SIZE" SPIKE_INFO="$OUT/engine/electron-gl-$c.info.json" "$EDIR/electron" --no-sandbox "$KIT/electron-main.js" @URL@
-      case_run "electron-gpu-$c" "quality=high&track=$c" env SPIKE_WEBGPU=1 SPIKE_SIZE="$SIZE" SPIKE_INFO="$OUT/engine/electron-gpu-$c.info.json" "$EDIR/electron" --no-sandbox "$KIT/electron-main.js" @URL@
+      case_run "electron-gl-$c" "quality=$SPIKE_QUALITY&track=$c&renderer=webgl2" env SPIKE_WEBGPU=0 SPIKE_SIZE="$SIZE" SPIKE_INFO="$OUT/engine/electron-gl-$c.info.json" "$EDIR/electron" "${ELECTRON_FLAGS[@]}" "$KIT/electron-main.js" @URL@
+      if [ "${SPIKE_WEBGPU:-}" != "0" ]; then
+        case_run "electron-gpu-$c" "quality=$SPIKE_QUALITY&track=$c" env SPIKE_WEBGPU=1 SPIKE_SIZE="$SIZE" SPIKE_INFO="$OUT/engine/electron-gpu-$c.info.json" "$EDIR/electron" "${ELECTRON_FLAGS[@]}" "$KIT/electron-main.js" @URL@
+      fi
     done
   else
     say "SKIP Electron"; echo "electron: skipped" >> "$OUT/system.txt"
@@ -193,11 +226,32 @@ fi
 
 # 5d. the browser fallback: the system Chrome/Chromium and Firefox with their own defaults
 if [ -z "${NO_BROWSERS:-}" ]; then
+  CHROME_POS=""
+  if [ -n "${DISPLAY:-}" ] && have xrandr && have python3; then
+    CHROME_POS="$(xrandr --current 2>/dev/null | python3 -c '
+import re, sys
+W, H = int(sys.argv[1]), int(sys.argv[2])
+mons = []
+for line in sys.stdin:
+    if " connected" not in line: continue
+    m = re.search(r"(\d+)x(\d+)\+(-?\d+)\+(-?\d+)", line)
+    if not m: continue
+    w, h, x, y = map(int, m.groups())
+    if w >= h:
+        mons.append({"w": w, "h": h, "x": x, "y": y, "primary": " primary " in line})
+prim = [m for m in mons if m["primary"]]
+target = prim[0] if prim else (sorted(mons, key=lambda m: (m["y"], -(m["x"] + m["w"])))[0] if mons else None)
+if target:
+    print(f"{target[\"x\"] + max(0, (target[\"w\"] - W) // 2)},{target[\"y\"] + max(0, (target[\"h\"] - H) // 2)}")
+' "$W" "$H" 2>/dev/null || true)"
+  fi
   for b in google-chrome-stable google-chrome chromium chromium-browser; do
     if have $b; then
+      CHROME_POS_FLAG=()
+      [ -n "$CHROME_POS" ] && CHROME_POS_FLAG=(--window-position="$CHROME_POS")
       for c in $COURSES; do
-        case_run "chrome-$c" "quality=high&track=$c" $b --user-data-dir="$OUT/profiles/chrome-$c" --mute-audio --no-first-run --no-default-browser-check \
-          --autoplay-policy=no-user-gesture-required --window-size="$W,$H" --window-position=0,0 "--app=@URL@"
+        case_run "chrome-$c" "quality=$SPIKE_QUALITY&track=$c" $b --user-data-dir="$OUT/profiles/chrome-$c" --mute-audio --no-first-run --no-default-browser-check \
+          --autoplay-policy=no-user-gesture-required --window-size="$W,$H" ${CHROME_POS_FLAG[@]+"${CHROME_POS_FLAG[@]}"} "--app=@URL@"
       done
       break
     fi
@@ -207,7 +261,7 @@ if [ -z "${NO_BROWSERS:-}" ]; then
       P="$OUT/profiles/firefox-$c"; mkdir -p "$P"
       printf '%s\n' 'user_pref("media.volume_scale", "0.0");' 'user_pref("browser.shell.checkDefaultBrowser", false);' \
         'user_pref("datareporting.policy.dataSubmissionEnabled", false);' 'user_pref("media.autoplay.default", 0);' > "$P/user.js"
-      case_run "firefox-$c" "quality=high&track=$c" firefox --no-remote --profile "$P" -width "$W" -height "$H" @URL@
+      case_run "firefox-$c" "quality=$SPIKE_QUALITY&track=$c" firefox --no-remote --profile "$P" -width "$W" -height "$H" @URL@
     done
   fi
 fi

@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pickFiles, createLocalLibrary, feedSwitch, sourceMode, nextSource, sourceLabel, loadFilesChoice, saveFilesChoice,
-  MEDIA_SOURCE_KEY, MAX_LIBRARY_FILES, SOURCES, libraryRows, libraryOrigin } from '../host/localLibrary.js';
+  MEDIA_SOURCE_KEY, MAX_LIBRARY_FILES, SOURCES, libraryRows, libraryOrigin, openFolderPicker } from '../host/localLibrary.js';
+import { setDevice, setDeviceFlags } from '../render/deviceClass.js';
 
 const src = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const file = (name, type, size = 10) => ({ name, type, size });
@@ -112,4 +113,131 @@ test('Avalonia own media stays on the hosted loopback origin', () => {
   assert.equal(libraryOrigin('http://localhost:43210', 'http://localhost:43210'), '');
   assert.equal(libraryOrigin('http://example.com:43210', 'http://example.com:43210'), '');
   assert.match(src('boot.js'), /libraryOrigin\(init\.caps\.ownMedia\.mediaOrigin, location\.origin\)/);
+});
+
+test('setRows bounds live <video> elements to prevent GStreamer deadlock and checks real videoWidth > 0', () => {
+  let videosMade = 0, imagesMade = 0;
+  const madeVideos = [];
+  const makeImg = (ready = true) => ({ tagName: 'IMG', complete: ready, naturalWidth: ready ? 320 : 0, error: null, removeAttribute(k) { if (k === 'src') this.src = ''; } });
+  const makeVid = () => {
+    videosMade++;
+    const v = { tagName: 'VIDEO', readyState: 0, videoWidth: 0, videoHeight: 0, error: null, paused: true,
+      pause() { this.paused = true; }, removeAttribute(k) { if (k === 'src') this.src = ''; }, load() {} };
+    madeVideos.push(v);
+    return v;
+  };
+  const O = 'https://ccp.assets';
+  const rows = [
+    ...Array.from({ length: 40 }, (_, i) => ({ url: O + '/videos/v' + i + '.mp4', kind: 'video' })),
+    ...Array.from({ length: 56 }, (_, i) => ({ url: O + '/images/p' + i + '.jpg', kind: 'image' })),
+  ];
+  const sampled = libraryRows({ v: 1, rows }, O, { max: 96 });
+  assert.equal(sampled.length, 96);
+
+  setDevice('desktop'); setDeviceFlags({ shmCompositor: false, swRender: false });
+  const lib = createLocalLibrary({ makeImage: () => { imagesMade++; return makeImg(true); }, makeVideo: makeVid });
+  assert.equal(lib.setRows(sampled, { max: 96 }), 96);
+  assert.equal(lib.count, 96);
+  assert.equal(videosMade, 4, 'desktop bounds live <video> pool to 4 even with 40 video rows');
+  assert.equal(lib.videoPoolSize, 4);
+  assert.equal(imagesMade, 56);
+  // Real videos at readyState 1 with videoWidth 0 are NOT ready yet, while readyState 1 (preload='metadata') with videoWidth > 0 && videoHeight > 0 IS ready (and readyState 2 stays ready).
+  madeVideos[0].readyState = 1; madeVideos[0].videoWidth = 0; madeVideos[0].videoHeight = 0;
+  assert.equal(lib.ready, 56);
+  madeVideos[0].readyState = 1; madeVideos[0].videoWidth = 1280; madeVideos[0].videoHeight = 720;
+  assert.equal(lib.ready, 57);
+  madeVideos[0].readyState = 2;
+  assert.equal(lib.ready, 57);
+  assert.equal(lib.stillFor(0).tagName, 'IMG');
+  lib.clear();
+
+  // shmCompositor / phone bounds video pool to 2
+  videosMade = 0;
+  setDeviceFlags({ shmCompositor: true, swRender: false });
+  assert.equal(lib.setRows(sampled, { max: 96 }), 96);
+  assert.equal(videosMade, 2, 'shmCompositor bounds live <video> pool to 2');
+  lib.clear();
+  setDevice('desktop'); setDeviceFlags({ shmCompositor: false, swRender: false });
+});
+
+test('openFolderPicker supports showDirectoryPicker (skipping dot dirs), webkitdirectory, and file picker fallback', async () => {
+  const picked = [];
+  const dirEntry = (name, entries) => ({ name, kind: 'directory', async *values() { yield* entries; } });
+  const fileEntry = (name, type, size = 100) => ({ name, kind: 'file', async getFile() { return { name, type, size }; } });
+  const rootDir = dirEntry('ccp media', [
+    fileEntry('a.jpg', 'image/jpeg'),
+    fileEntry('.hidden.jpg', 'image/jpeg'),
+    dirEntry('.scrolller-cache', [fileEntry('cached.jpg', 'image/jpeg')]),
+    dirEntry('sub', [fileEntry('b.mp4', 'video/mp4'), fileEntry('notes.txt', 'text/plain')]),
+  ]);
+  const ok = openFolderPicker((files) => picked.push(files), {
+    win: { showDirectoryPicker: async () => rootDir },
+    doc: null,
+  });
+  assert.equal(ok, true);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(picked[0].map((f) => f.name), ['a.jpg', 'b.mp4']);
+
+  // Fallback to webkitdirectory input filtering dot segments
+  const wkPicked = [];
+  const listeners = {};
+  const wkInput = {
+    webkitdirectory: false, style: {}, files: [
+      { name: 'c.png', type: 'image/png', size: 10, webkitRelativePath: 'folder/c.png' },
+      { name: 'x.jpg', type: 'image/jpeg', size: 10, webkitRelativePath: 'folder/.temp/x.jpg' },
+    ],
+    addEventListener(t, fn) { listeners[t] = fn; },
+    click() { listeners.change?.(); },
+    remove() {},
+  };
+  assert.equal(openFolderPicker((files) => wkPicked.push(files), {
+    win: {}, doc: { createElement: () => wkInput, body: { append() {} } },
+  }), true);
+  assert.equal(wkInput.webkitdirectory, true);
+  assert.deepEqual(wkPicked[0].map((f) => f.name), ['c.png']);
+
+  // Fallback to openFilePicker when neither directory API exists
+  const fpListeners = {};
+  const fpInput = { style: {}, files: [{ name: 'd.webp', type: 'image/webp', size: 10 }],
+    addEventListener(t, fn) { fpListeners[t] = fn; }, click() { fpListeners.change?.(); }, remove() {} };
+  const fpPicked = [];
+  assert.equal(openFolderPicker((files) => fpPicked.push(files), {
+    win: {}, doc: { createElement: () => fpInput, body: { append() {} } },
+  }), true);
+  assert.equal(fpInput.multiple, true);
+  assert.equal(fpPicked[0][0].name, 'd.webp');
+});
+
+test('lazy non-DOM mode stores normalized entries without spawning <img>, <video>, or blob URLs', () => {
+  let imagesMade = 0, videosMade = 0, urlsMade = 0;
+  const lib = createLocalLibrary({
+    lazy: true,
+    makeImage: () => { imagesMade++; return fakeEl('IMG'); },
+    makeVideo: () => { videosMade++; return fakeEl('VIDEO'); },
+    createURL: () => { urlsMade++; return 'blob:x'; },
+  });
+  assert.equal(lib.isLazy, true);
+  const kept = lib.setRows([
+    { url: 'https://ccp.assets/a.gif', kind: 'image' },
+    { url: 'https://ccp.assets/b.mp4', kind: 'video', poster: 'https://ccp.assets/p.jpg' },
+  ]);
+  assert.equal(kept, 2);
+  assert.equal(lib.count, 2);
+  const firstEntries = lib.entries;
+  assert.equal(lib.entries, firstEntries, 'entries getter returns cached array reference without re-allocating');
+  assert.equal(firstEntries.length, 2);
+  assert.deepEqual(firstEntries[1], { url: 'https://ccp.assets/b.mp4', kind: 'video', file: null, poster: 'https://ccp.assets/p.jpg' });
+  assert.equal(imagesMade, 0);
+  assert.equal(videosMade, 0);
+  assert.equal(urlsMade, 0);
+
+  const file = { name: 'c.gif', type: 'image/gif', size: 100 };
+  assert.equal(lib.setFiles([file]), 1);
+  assert.notEqual(lib.entries, firstEntries, 'setFiles invalidates cached entries');
+  assert.equal(lib.entries[0].file, file);
+  assert.equal(lib.entries[0].kind, 'image');
+  assert.equal(imagesMade, 0);
+  assert.equal(urlsMade, 0);
+  lib.clear();
+  assert.equal(lib.entries.length, 0);
 });

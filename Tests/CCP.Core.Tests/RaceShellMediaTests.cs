@@ -58,5 +58,26 @@ public class RaceShellMediaTests
         Assert.Equal("https://images.scrolller.com/x.jpg", (string?)rows[4]["url"]);
         var own = RaceShellProtocol.ToShell(JObject.Parse("""{"type":"own-media","v":1,"rows":[{"url":"http://127.0.0.1:4567/ccp.assets/images/me.png","kind":"image"}]}"""), Server);
         Assert.Equal("https://ccp.assets/images/me.png", (string?)own["rows"]![0]!["url"]);
+
+        var folder = RaceShellProtocol.ToShell(JObject.Parse("""
+            {"type":"own-media","v":1,"asked":true,"folderName":"ccp media","rows":[
+            {"url":"http://127.0.0.1:4567/ccp.race-folder/2/sub/pic%201.jpg","kind":"image"},
+            {"url":"http://127.0.0.1:4568/ccp.race-folder/2/other.jpg","kind":"image"}]}
+            """), Server);
+        Assert.Equal("https://ccp.assets/ccp.race-folder/2/sub/pic%201.jpg", (string?)folder["rows"]![0]!["url"]);
+        Assert.Equal("http://127.0.0.1:4568/ccp.race-folder/2/other.jpg", (string?)folder["rows"]![1]!["url"]);
+
+        var atlasAndScrolller = RaceShellProtocol.ToShell(JObject.Parse("""
+            {"type":"scrolller-feed","v":1,"rows":[
+            {"url":"http://127.0.0.1:4567/ccp.race-scrolller/abc.jpg","kind":"image"},
+            {"url":"http://127.0.0.1:4567/ccp.race-atlas/assets/images/me.png?px=256","kind":"image"},
+            {"url":"http://127.0.0.1:4567/ccp.race-atlas/folder/2/clip.mp4?px=512","kind":"image"},
+            {"url":"http://127.0.0.1:4568/ccp.race-atlas/assets/x.png?px=256","kind":"image"}]}
+            """), Server);
+        var atlasRows = (JArray)atlasAndScrolller["rows"]!;
+        Assert.Equal("https://ccp.assets/ccp.race-scrolller/abc.jpg", (string?)atlasRows[0]["url"]);
+        Assert.Equal("https://ccp.assets/ccp.race-atlas/assets/images/me.png?px=256", (string?)atlasRows[1]["url"]);
+        Assert.Equal("https://ccp.assets/ccp.race-atlas/folder/2/clip.mp4?px=512", (string?)atlasRows[2]["url"]);
+        Assert.Equal("http://127.0.0.1:4568/ccp.race-atlas/assets/x.png?px=256", (string?)atlasRows[3]["url"]);
     }
 }

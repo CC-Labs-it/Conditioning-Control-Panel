@@ -103,7 +103,7 @@ public sealed partial class GameWindowTests
         Assert.True(echoed.Wait(5000));
         var init = JObject.Parse(echoed.Result!);
         Assert.Equal("init", (string?)init["type"]);
-        Assert.Equal("webgl2", (string?)init["caps"]!["forceRenderer"]);
+        Assert.Equal(JTokenType.Null, init["caps"]!["forceRenderer"]!.Type);
         Assert.True((bool)init["caps"]!["ownMedia"]!["library"]!);
         Assert.Equal(w.PageUrl.GetLeftPart(UriPartial.Authority), (string?)init["caps"]!["ownMedia"]!["mediaOrigin"]);
         host.Receive(new JObject { ["type"] = "ready" });
@@ -139,7 +139,8 @@ public sealed partial class GameWindowTests
             Assert.Equal("https://ccp.assets", (string?)init["caps"]!["ownMedia"]!["mediaOrigin"]);
             Assert.Equal("https://ccp.assets", (string?)init["caps"]!["scrolller"]!["mediaOrigin"]);
             Assert.Equal("device", (string?)init["caps"]!["scrolller"]!["origin"]);
-            Assert.Equal("webgl2", (string?)init["caps"]!["forceRenderer"]);
+            Assert.Equal(JTokenType.Null, init["caps"]!["forceRenderer"]!.Type);
+            Assert.NotNull(init["caps"]!["hw"]);
             host.Send(new { type = "scrolller-feed", v = 1, rows = new[] { new { url = origin + "/ccp.assets/.temp/a.jpg", kind = "image" } } });
             var feed = p.StandardOutput.ReadLineAsync();
             Assert.True(feed.Wait(5000));
@@ -344,5 +345,36 @@ public sealed partial class GameWindowTests
                 || System.IO.File.ReadAllText($"/proc/{child}/stat").Split(' ')[2] == "Z", 5000));
         }
         finally { host.Dispose(); try { Process.GetProcessById(child).Kill(); } catch { } }
+    });
+
+    [Fact]
+    public void LinuxShell_ForceRendererSetsWebgl2OnlyOnSoftwareFallbackOrExplicitEnv() => RunGlassroad((_, _, _) =>
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var oldLaunch = GameWindow.LaunchRaceShell;
+        var oldSwProbe = ConditioningControlPanel.Avalonia.Platform.SoftwareRender.HardwareProbeForTests;
+        var oldForceEnv = Environment.GetEnvironmentVariable("CCP_RACE_FORCE_WEBGL2");
+        using var p = LinuxRaceHostTests.StartCat();
+        LinuxRaceHost? host = null;
+        try
+        {
+            Environment.SetEnvironmentVariable("CCP_RACE_FORCE_WEBGL2", "1");
+            GameWindow.UseLinuxRaceCard = () => true;
+            GameWindow.LaunchRaceShell = (w, _, _) => System.Threading.Tasks.Task.FromResult<LinuxRaceHost?>(host = new LinuxRaceHost(w, p));
+            GameWindow.Launch(GameWindow.GlassroadId);
+            host!.Receive(new JObject { ["type"] = "shell-loaded", ["displayBackend"] = "x11", ["glRenderer"] = "RTX 4080" });
+            var echoed = p.StandardOutput.ReadLineAsync();
+            Assert.True(echoed.Wait(5000));
+            var init = JObject.Parse(echoed.Result!);
+            Assert.Equal("webgl2", (string?)init["caps"]!["forceRenderer"]);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("CCP_RACE_FORCE_WEBGL2", oldForceEnv);
+            ConditioningControlPanel.Avalonia.Platform.SoftwareRender.HardwareProbeForTests = oldSwProbe;
+            host?.Dispose();
+            GameWindow.LaunchRaceShell = oldLaunch;
+            Dispatcher.UIThread.RunJobs();
+        }
     });
 }

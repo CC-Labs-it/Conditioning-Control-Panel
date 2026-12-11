@@ -1,7 +1,7 @@
 /* Cotton-candy banks and soap bubbles stay fixed in the world, with close parallax.
  * Four shared instanced draws need no extra texture or decoder. */
-import { Group, InstancedMesh, SphereGeometry, MeshBasicNodeMaterial, Object3D, Color } from 'three/webgpu';
-import { vec3, normalize, normalWorld, normalView, positionView, positionGeometry, dot, clamp, mix, sin, float, fwidth, smoothstep } from 'three/tsl';
+import { Group, InstancedMesh, SphereGeometry, MeshBasicNodeMaterial, InstancedBufferAttribute, Color } from 'three/webgpu';
+import { vec3, normalize, normalWorld, normalView, positionView, positionGeometry, positionLocal, dot, clamp, mix, sin, float, fwidth, smoothstep, uniform, instancedBufferAttribute } from 'three/tsl';
 
 export const THRESHOLD_PINKS = Object.freeze(['#ff91cc', '#fff5fc', '#e60087']);
 export function thresholdStoneColour(track, row) {
@@ -48,7 +48,7 @@ export function thresholdAtmosphereLayout(track, { phone = false } = {}) {
 
 export function createThresholdAtmosphere(track, options = {}) {
   const layout = thresholdAtmosphereLayout(track, options), object = new Group(); object.name = 'threshold-pink-atmosphere';
-  const geometry = new SphereGeometry(1, 16, 10), pose = new Object3D(), colour = new Color(), white = new Color('#fff5fc');
+  const geometry = new SphereGeometry(1, 16, 10), colour = new Color(), white = new Color('#fff5fc');
   // Rounded scallops stay inside the original unit sphere and its tested road clearance.
   const cloudGeometry = new SphereGeometry(1, options.phone ? 16 : 24, options.phone ? 10 : 14);
   const vertices = cloudGeometry.attributes.position;
@@ -58,7 +58,16 @@ export function createThresholdAtmosphere(track, options = {}) {
     vertices.setXYZ(i, x * lobe, y * lobe, z * lobe);
   }
   cloudGeometry.computeVertexNormals();
+  const cloudDriftData = new Float32Array(Math.max(1, layout.clouds.length) * 2);
+  for (let i = 0; i < layout.clouds.length; i++) {
+    const row = layout.clouds[i];
+    cloudDriftData[i * 2] = row.phase;
+    cloudDriftData[i * 2 + 1] = 1.2 / (row.r * .7);
+  }
+  const aCloudDrift = instancedBufferAttribute(new InstancedBufferAttribute(cloudDriftData, 2), 'vec2');
+  const uCloudTime = uniform(0), uCloudAmp = uniform(1);
   const clouds = new MeshBasicNodeMaterial({ color: '#ffffff' });
+  clouds.positionNode = positionLocal.add(vec3(0, sin(uCloudTime.add(aCloudDrift.x)).mul(uCloudAmp).mul(aCloudDrift.y), 0));
   const p = positionGeometry, lamp = dot(normalize(normalWorld), normalize(vec3(-.4, .85, .35)));
   const grainPhase = p.x.mul(47).add(sin(p.z.mul(19)).mul(2)).add(p.y.mul(31));
   const grain = sin(grainPhase).mul(float(1).sub(smoothstep(.5, 1.5, fwidth(grainPhase))));
@@ -81,41 +90,92 @@ export function createThresholdAtmosphere(track, options = {}) {
   cloudMesh.name = 'pink-cloud-banks'; bubbleMesh.name = 'floating-soap-bubbles'; glints.name = 'bubble-glints';
   mist.name = 'pink-mist-banks'; object.add(cloudMesh, bubbleMesh, glints, mist);
   layout.clouds.forEach((row, i) => cloudMesh.setColorAt(i, colour.set(THRESHOLD_PINKS[row.colour]).lerp(white, .32)));
-  let time = 0, disposed = false;
-  function place(quiet = false) {
-    layout.clouds.forEach((row, i) => {
-      const drift = quiet ? 0 : Math.sin(time * .16 + row.phase) * 1.2;
-      pose.position.fromArray(row.p); pose.position.y += drift; pose.scale.set(row.r * 1.4, row.r * .7, row.r);
-      pose.updateMatrix(); cloudMesh.setMatrixAt(i, pose.matrix);
-    });
-    layout.bubbles.forEach((row, i) => {
-      const phase = time * .38 + row.phase;
-      pose.position.fromArray(row.p);
-      if (!quiet) { pose.position.y += Math.sin(phase) * 1.1; pose.position.x += Math.cos(phase * .7) * .45; }
-      pose.scale.setScalar(row.r); pose.updateMatrix(); bubbleMesh.setMatrixAt(i, pose.matrix);
-      const bx = pose.position.x, by = pose.position.y, bz = pose.position.z;
-      pose.position.set(bx - row.r * .32, by + row.r * .62, bz - row.r * .62);
-      pose.scale.set(row.r * .11, row.r * .2, row.r * .045); pose.updateMatrix(); glints.setMatrixAt(i * 2, pose.matrix);
-      pose.position.set(bx + row.r * .43, by - row.r * .47, bz + row.r * .71);
-      pose.scale.set(row.r * .065, row.r * .11, row.r * .035); pose.updateMatrix(); glints.setMatrixAt(i * 2 + 1, pose.matrix);
-    });
-    mistRows.forEach((row, i) => {
-      pose.position.fromArray(row.p); pose.position.y -= row.r * .35;
-      if (!quiet) pose.position.y += Math.sin(time * .16 + row.phase) * 1.2;
-      pose.scale.set(row.r * 1.4, row.r * .25, row.r); pose.updateMatrix(); mist.setMatrixAt(i, pose.matrix);
-    });
-    for (const mesh of [cloudMesh, bubbleMesh, glints, mist]) mesh.instanceMatrix.needsUpdate = true;
+
+  const writeBaseMatrix = (arr, i, px, py, pz, sx, sy, sz) => {
+    const b = i * 16;
+    arr[b] = sx; arr[b + 1] = 0; arr[b + 2] = 0; arr[b + 3] = 0;
+    arr[b + 4] = 0; arr[b + 5] = sy; arr[b + 6] = 0; arr[b + 7] = 0;
+    arr[b + 8] = 0; arr[b + 9] = 0; arr[b + 10] = sz; arr[b + 11] = 0;
+    arr[b + 12] = px; arr[b + 13] = py; arr[b + 14] = pz; arr[b + 15] = 1;
+  };
+  const cloudArr = cloudMesh.instanceMatrix.array;
+  for (let i = 0; i < layout.clouds.length; i++) {
+    const row = layout.clouds[i];
+    writeBaseMatrix(cloudArr, i, row.p[0], row.p[1], row.p[2], row.r * 1.4, row.r * .7, row.r);
   }
-  place();
+  cloudMesh.instanceMatrix.needsUpdate = true;
+
+  const bubbleCount = layout.bubbles.length, bBase = new Float32Array(bubbleCount * 5);
+  const bubbleArr = bubbleMesh.instanceMatrix.array, glintArr = glints.instanceMatrix.array;
+  for (let i = 0; i < bubbleCount; i++) {
+    const row = layout.bubbles[i], j = i * 5;
+    bBase[j] = row.p[0]; bBase[j + 1] = row.p[1]; bBase[j + 2] = row.p[2]; bBase[j + 3] = row.r; bBase[j + 4] = row.phase;
+    writeBaseMatrix(bubbleArr, i, row.p[0], row.p[1], row.p[2], row.r, row.r, row.r);
+    writeBaseMatrix(glintArr, i * 2, row.p[0] - row.r * .32, row.p[1] + row.r * .62, row.p[2] - row.r * .62, row.r * .11, row.r * .2, row.r * .045);
+    writeBaseMatrix(glintArr, i * 2 + 1, row.p[0] + row.r * .43, row.p[1] - row.r * .47, row.p[2] + row.r * .71, row.r * .065, row.r * .11, row.r * .035);
+  }
+
+  const mistCount = mistRows.length, mBase = new Float32Array(mistCount * 5), mistArr = mist.instanceMatrix.array;
+  for (let i = 0; i < mistCount; i++) {
+    const row = mistRows[i], j = i * 5;
+    mBase[j] = row.p[0]; mBase[j + 1] = row.p[1] - row.r * .35; mBase[j + 2] = row.p[2]; mBase[j + 3] = row.r; mBase[j + 4] = row.phase;
+    writeBaseMatrix(mistArr, i, mBase[j], mBase[j + 1], mBase[j + 2], row.r * 1.4, row.r * .25, row.r);
+  }
+
+  let time = 0, disposed = false, appliedQuiet = false, sinceBubble = 0, sinceMist = 0;
+  function placeBubbles(quiet = false) {
+    const bPhase = time * .38;
+    for (let i = 0; i < bubbleCount; i++) {
+      const j = i * 5, r = bBase[j + 3], b = i * 16;
+      let bx = bBase[j], by = bBase[j + 1];
+      if (!quiet) {
+        const ph = bPhase + bBase[j + 4];
+        by += Math.sin(ph) * 1.1;
+        bx += Math.cos(ph * .7) * .45;
+      }
+      bubbleArr[b + 12] = bx; bubbleArr[b + 13] = by;
+      const g0 = i * 32, g1 = g0 + 16;
+      glintArr[g0 + 12] = bx - r * .32; glintArr[g0 + 13] = by + r * .62;
+      glintArr[g1 + 12] = bx + r * .43; glintArr[g1 + 13] = by - r * .47;
+    }
+    bubbleMesh.instanceMatrix.needsUpdate = true;
+    glints.instanceMatrix.needsUpdate = true;
+  }
+  function placeMist(quiet = false) {
+    const mPhase = time * .16;
+    for (let i = 0; i < mistCount; i++) {
+      const j = i * 5, b = i * 16;
+      mistArr[b + 13] = mBase[j + 1] + (quiet ? 0 : Math.sin(mPhase + mBase[j + 4]) * 1.2);
+    }
+    mist.instanceMatrix.needsUpdate = true;
+  }
+  function place(quiet = false) {
+    uCloudTime.value = time * .16;
+    uCloudAmp.value = quiet ? 0 : 1;
+    placeBubbles(quiet);
+    placeMist(quiet);
+    appliedQuiet = quiet;
+    sinceBubble = 0;
+    sinceMist = 0;
+  }
+  place(false);
   for (const mesh of [cloudMesh, bubbleMesh, glints, mist]) { mesh.computeBoundingSphere(); mesh.boundingSphere.radius += 4; }
   return { object, layout,
     update(dt, view = {}) {
       if (disposed || view.paused) return;
       const quiet = !!(view.gentle || view.reducedMotion);
-      if (!quiet) time += Math.max(0, Math.min(.1, dt));
-      place(quiet);
+      if (quiet && appliedQuiet) return;
+      const step = Math.max(0, Math.min(.1, dt));
+      if (!quiet) time += step;
+      uCloudTime.value = time * .16;
+      uCloudAmp.value = quiet ? 0 : 1;
+      const flipQuiet = quiet !== appliedQuiet;
+      sinceBubble += step; sinceMist += step;
+      if (flipQuiet || sinceBubble >= 1 / 30) { placeBubbles(quiet); sinceBubble = 0; }
+      if (flipQuiet || sinceMist >= 1 / 15) { placeMist(quiet); sinceMist = 0; }
+      appliedQuiet = quiet;
     },
-    reset() { time = 0; place(); },
+    reset() { time = 0; place(false); },
     dispose() {
       if (disposed) return; disposed = true; object.removeFromParent();
       for (const mesh of [cloudMesh, bubbleMesh, glints, mist]) mesh.dispose();

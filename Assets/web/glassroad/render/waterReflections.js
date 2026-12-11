@@ -3,8 +3,10 @@
 // at warm. Compiling and drawing the whole scene for a 64 px cube cost a second program per material.
 import { CubeCamera, CubeRenderTarget, HalfFloatType, LinearFilter } from 'three/webgpu';
 import { REFLECT_LAYER, assignReflectionLayer } from './reflectionLayer.js';
+import { Q } from './quality.js';
+import { DEVICE } from './deviceClass.js';
 
-export function createWaterReflections({ scene, renderer, exclude, quality='mid', track }={}) {
+export function createWaterReflections({ scene, renderer, exclude, quality='mid', track, shmCompositor, swRender }={}) {
   const three=renderer?.three||renderer, size=quality==='phone'?32:64;
   const target=new CubeRenderTarget(size,{type:HalfFloatType,generateMipmaps:false,minFilter:LinearFilter,magFilter:LinearFilter});
   target.texture.name='water-local-scene-reflection';
@@ -108,9 +110,12 @@ export function createWaterReflections({ scene, renderer, exclude, quality='mid'
       } catch(error){fail(error);return false;}
     },
     update(dt,{paused=false,playerPos,playerS=0,wet=true}={}) {
-      if(paused||disposed||!stats.ready||stats.failed||!wet)return;
+      const liveSw=Boolean(swRender??renderer?.swRender??three?.swRender??DEVICE.swRender);
+      if(quality==='phone'||Q.name==='phone'||liveSw||paused||disposed||!stats.ready||stats.failed||!wet)return;
       elapsed+=Math.max(0,dt);
-      if(elapsed<(quality==='phone'?.4:.16))return;
+      const liveShm=Boolean(shmCompositor??renderer?.shmCompositor??three?.shmCompositor??DEVICE.shmCompositor);
+      const interval=(liveShm||quality==='mid'||Q.name==='mid')?.32:.16;
+      if(elapsed<interval)return;
       elapsed=0;
       try {
         // Hold the probe origin for all six faces, avoiding a different space on each cube side.

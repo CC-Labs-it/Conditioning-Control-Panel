@@ -35,6 +35,8 @@ import {
   luminance, mx_noise_float, mx_worley_noise_float, clamp, normalize, screenCoordinate, floor, fract, dot, sqrt, sign, select, step,
 } from 'three/tsl';
 import { currentArt } from './art.js';
+import { Q } from './quality.js';
+import { DEVICE } from './deviceClass.js';
 import { SCREEN_LOOK as L } from './items/look.js';
 import { screenAmounts, flashPanes, shatterTilt, frostThreshold, shatterPhase, spiralOpen, meterLook, SCREEN_KINDS } from './items/fxmath.js';
 import { HIT_LOOK } from './items/look.js';
@@ -88,6 +90,13 @@ export function createScreenFx(three, art = currentArt()) {
   const K = L.lane;
   const amt = {};
   let clock = 0;
+  let lastTheme = null, lastHitHex = '', lastMeterHex = '', lastBadgeCell = -1;
+  let lastEdgeX = 0, lastFogFill = 0, lastHitK = 0, lastMeterK = 0, lastRemain = 0, lastBadgeS = 1;
+  const fxTier = Q.name === 'phone' || DEVICE.swRender ? 'phone' : (Q.name === 'mid' || DEVICE.shmCompositor) ? 'mid' : 'high';
+  const blurTaps = fxTier === 'phone' ? Math.max(2, Math.ceil(L.blurTaps * 0.5))
+    : fxTier === 'mid' ? Math.max(4, Math.ceil(L.blurTaps * 0.625)) : L.blurTaps;
+  const shatterTaps = fxTier === 'phone' ? Math.max(2, Math.ceil(L.shatterTaps * 0.5))
+    : fxTier === 'mid' ? Math.max(3, Math.ceil(L.shatterTaps * 0.67)) : L.shatterTaps;
   const atmosphere = createAtmosphereClock();
   const payoffAtmosphere = createAtmosphereClock();
 
@@ -125,15 +134,18 @@ export function createScreenFx(three, art = currentArt()) {
         const jit = noiseT ? texture(noiseT, screenCoordinate.div(X.noisePx)).level(0).r.sub(0.5) : null;
         const dz = (x) => (jit ? clamp(x.add(jit.mul(X.ditherEdge).mul(x).mul(x.oneMinus()).mul(4)), 0, 1) : x);
         // the run: fx-melt-flow scrolls down the view (0.5 neutral), long vertical runs, else noise columns
-        const drip = flowT
-          ? texture(flowT, vec2(uv0.x.mul(X.meltFlowTile[0]), uv0.y.mul(X.meltFlowTile[1]).sub(u.t.mul(X.meltFlowUvps)))).r
-          : mx_noise_float(vec2(uv0.x.mul(L.meltCols), u.t.mul(L.meltHz))).mul(0.5).add(0.5);
-        const run = u.melt.mul(smoothstep(0, 1.5, u.runT).mul(L.meltRunUv).add(drip.mul(drip).mul(L.meltDripUv))).mul(A.meltWarp);
-        const wob = u.melt.mul(L.meltWobbleUv * A.meltWarp);
-        const suv = rc.div(toH).add(0.5).add(vec2(
-          sin(uv0.y.mul(14).add(u.t.mul(2.3))).mul(wob),
-          run.negate().add(sin(uv0.x.mul(9).sub(u.t.mul(1.7))).mul(wob)),
-        )).toVar();
+        const suv = rc.div(toH).add(0.5).toVar();
+        If(u.melt.greaterThan(0.0005), () => {
+          const drip = flowT
+            ? texture(flowT, vec2(uv0.x.mul(X.meltFlowTile[0]), uv0.y.mul(X.meltFlowTile[1]).sub(u.t.mul(X.meltFlowUvps)))).r
+            : mx_noise_float(vec2(uv0.x.mul(L.meltCols), u.t.mul(L.meltHz))).mul(0.5).add(0.5);
+          const run = u.melt.mul(smoothstep(0, 1.5, u.runT).mul(L.meltRunUv).add(drip.mul(drip).mul(L.meltDripUv))).mul(A.meltWarp);
+          const wob = u.melt.mul(L.meltWobbleUv * A.meltWarp);
+          suv.addAssign(vec2(
+            sin(uv0.y.mul(14).add(u.t.mul(2.3))).mul(wob),
+            run.negate().add(sin(uv0.x.mul(9).sub(u.t.mul(1.7))).mul(wob)),
+          ));
+        });
         // Shatter: the glass breaks into cells round the middle; cracks grow out (crack), then each piece
         // slides away from the centre a little (slide) and the OUT slides it home
         const crackLine = float(0).toVar();
@@ -155,7 +167,9 @@ export function createScreenFx(three, art = currentArt()) {
           const perG = float(L.shatterRings).div(max(rad, 0.04)), w = perG.mul(L.shatterCrackW);
           crackLine.assign(smoothstep(0, w, f2.sub(f1).sub(u.slide.mul(perG).mul(L.shatterGapW))).oneMinus().mul(grown).mul(u.shatter));
         });
-        const col = sceneTex.sample(suv).rgb.toVar();
+        const warped = u.melt.add(u.shatter).add(u.spiral).greaterThan(0.0005);
+        const col = out.toVar();
+        If(warped, () => { col.assign(sceneTex.sample(suv).rgb); });
         // Melt: the colour channels run apart down the view (read from further up)
         If(u.melt.greaterThan(0), () => {
           const ch = vec2(0, u.melt.mul(L.meltChromaUv * A.meltChroma));
@@ -164,22 +178,25 @@ export function createScreenFx(three, art = currentArt()) {
         // blur: Brain Drain at the edges (creeping in with the amount), Freeze under the frost, Melt everywhere
         const creep = u.drain.oneMinus().mul(L.drainCreep);
         const edge = dz(smoothstep(creep.add(L.drainEdge[0]), creep.add(L.drainEdge[1]), rad));
-        const frostM = frostT ? texture(frostT, uv0).r : null;
-        // the frost front: how far in from the edge this pixel is (0 middle, 1 edge), frozen past the threshold
-        const fe = frostT ? smoothstep(X.frostMask[0], X.frostMask[1], frostM)
-          : smoothstep(L.frostEdge[0], L.frostEdge[1], rad.add(mx_noise_float(c.mul(L.frostNoise)).mul(0.18)));
-        const frost = dz(smoothstep(u.frostThr, u.frostThr.add(L.frostFrontSoft), fe));
+        const frostM = float(0).toVar(), frost = float(0).toVar();
+        If(u.freeze.greaterThan(0.0005), () => {
+          if (frostT) frostM.assign(texture(frostT, uv0).r);
+          // the frost front: how far in from the edge this pixel is (0 middle, 1 edge), frozen past the threshold
+          const fe = frostT ? smoothstep(X.frostMask[0], X.frostMask[1], frostM)
+            : smoothstep(L.frostEdge[0], L.frostEdge[1], rad.add(mx_noise_float(c.mul(L.frostNoise)).mul(0.18)));
+          frost.assign(dz(smoothstep(u.frostThr, u.frostThr.add(L.frostFrontSoft), fe)));
+        });
         If(u.blurOn.greaterThan(0), () => {
           const r = u.drain.mul(edge).mul(L.drainBlur).add(u.melt.mul(L.meltBlur)).add(u.freeze.mul(frost).mul(L.frostBlur))
             .mul(L.blurMaxUv).mul(u.blurMul);
           const sum = col.toVar();
-          for (let i = 0; i < L.blurTaps; i++) {
-            const a = i * 2.399963, d = Math.sqrt((i + 0.5) / L.blurTaps);
+          for (let i = 0; i < blurTaps; i++) {
+            const a = i * 2.399963, d = Math.sqrt((i + 0.5) / blurTaps);
             // Melt stretches the taps down the screen: paint runs, it does not just go soft
             const o = vec2(Math.cos(a) * d, u.melt.mul(L.meltStreak * A.meltStreak).add(1).mul(Math.sin(a) * d));
             sum.addAssign(sceneTex.sample(suv.add(o.mul(r).div(toH))).rgb);
           }
-          col.assign(sum.div(L.blurTaps + 1));
+          col.assign(sum.div(blurTaps + 1));
         });
         If(u.shatter.greaterThan(0), () => {
           // the glass cracks (fx-crack, fixed to the screen): the lines bend the smear taps a little, then
@@ -187,8 +204,8 @@ export function createScreenFx(three, art = currentArt()) {
           const crack = crackT ? texture(crackT, c.mul(X.crackScale).add(0.5)).r.mul(u.shatter) : null;
           if (crack) suv.addAssign(normalize(c.add(0.0001)).div(toH).mul(crack.mul(X.crackRefractUv)));
           const sum = col.toVar(), toC = suv.sub(0.5).mul(u.shatter.mul(L.shatterSmear));
-          for (let i = 1; i <= L.shatterTaps; i++) sum.addAssign(sceneTex.sample(suv.sub(toC.mul(i / L.shatterTaps))).rgb);
-          col.assign(sum.div(L.shatterTaps + 1));
+          for (let i = 1; i <= shatterTaps; i++) sum.addAssign(sceneTex.sample(suv.sub(toC.mul(i / shatterTaps))).rgb);
+          col.assign(sum.div(shatterTaps + 1));
           if (crack) col.assign(mix(col, col.mul(X.crackDark).add(rgb(X.crackTint).mul(X.crackLight)), crack.mul(u.crack)));
           // the cell cracks: dark seams with a faint cool lip, never brighter than the glass beside them
           col.assign(mix(col, col.mul(L.shatterCrackDark).add(rgb(X.crackTint).mul(X.crackLight)), crackLine));
@@ -228,49 +245,57 @@ export function createScreenFx(three, art = currentArt()) {
           }
         });
         // Freeze: frost crystallises in from the edges; facets glint along the advancing front
-        const ice = frostT ? smoothstep(X.frostVeinBand[0], X.frostVeinBand[1], frostM) : abs(mx_noise_float(c.mul(L.frostNoise * 4))).oneMinus().pow(10);
-        const facet = mx_worley_noise_float(c.mul(L.frostCells)), front = frost.mul(frost.oneMinus()).mul(4);
-        const glint = smoothstep(0.02, 0.14, facet).oneMinus().mul(front).mul(L.frostGlint);
-        col.assign(mix(col, rgb(L.frostColour).add(ice.mul(L.frostVeins)).add(facet.mul(0.12)), frost.mul(min(u.freeze.mul(3), 1)).mul(L.frostAlpha)));
-        col.addAssign(vec3(glint).mul(u.freeze));
+        If(u.freeze.greaterThan(0.0005), () => {
+          const ice = frostT ? smoothstep(X.frostVeinBand[0], X.frostVeinBand[1], frostM) : abs(mx_noise_float(c.mul(L.frostNoise * 4))).oneMinus().pow(10);
+          const facet = mx_worley_noise_float(c.mul(L.frostCells)), front = frost.mul(frost.oneMinus()).mul(4);
+          const glint = smoothstep(0.02, 0.14, facet).oneMinus().mul(front).mul(L.frostGlint);
+          col.assign(mix(col, rgb(L.frostColour).add(ice.mul(L.frostVeins)).add(facet.mul(0.12)), frost.mul(min(u.freeze.mul(3), 1)).mul(L.frostAlpha)));
+          col.addAssign(vec3(glint).mul(u.freeze));
+        });
         // A varied Loom field opens from the centre, with a soft dim under Gentle.
-        const reveal = smoothstep(u.spiralR.sub(0.2), u.spiralR.add(0.001), rad).oneMinus().mul(smoothstep(0, L.spiralHole, rad));
-        const spiralCos = cos(spiralAngle), spiralSin = sin(spiralAngle);
-        const spiralUv = vec2(c.x.mul(spiralCos).sub(c.y.mul(spiralSin)), c.x.mul(spiralSin).add(c.y.mul(spiralCos))).mul(.7).add(.5);
-        const bands = texture(loom.texture, loomAtlasUv(spiralUv, spiralStyle)).rgb;
-        const spun = mix(col, bands, reveal.mul(u.spiral).mul(keep).mul(L.spiralFullAlpha));
-        const dim = col.mul(reveal.mul(u.spiral).mul(keep).mul(L.spiralDim).oneMinus());
-        col.assign(mix(spun, dim, u.dimOnly));
+        If(u.spiral.greaterThan(0.0005), () => {
+          const reveal = smoothstep(u.spiralR.sub(0.2), u.spiralR.add(0.001), rad).oneMinus().mul(smoothstep(0, L.spiralHole, rad));
+          const spiralCos = cos(spiralAngle), spiralSin = sin(spiralAngle);
+          const spiralUv = vec2(c.x.mul(spiralCos).sub(c.y.mul(spiralSin)), c.x.mul(spiralSin).add(c.y.mul(spiralCos))).mul(.7).add(.5);
+          const bands = texture(loom.texture, loomAtlasUv(spiralUv, spiralStyle)).rgb;
+          const spun = mix(col, bands, reveal.mul(u.spiral).mul(keep).mul(L.spiralFullAlpha));
+          const dim = col.mul(reveal.mul(u.spiral).mul(keep).mul(L.spiralDim).oneMinus());
+          col.assign(mix(spun, dim, u.dimOnly));
+        });
         // Flash (polish 5): light blooms in from the frame (not in the Gentle corner mode), the picture turns slowly
         // on soft panes at the sides (the second mirrored), and the lane to the kart and the bend stays clear
-        const fk = u.flash.mul(keep), F = L.flashFeather;
-        const radE = length(c.div(vec2(asp.mul(0.5), 0.5)));
-        const frame = smoothstep(L.flashFrame[0], L.flashFrame[1], radE).mul(u.mirror);
-        col.assign(mix(col, rgb(L.flashPaper), frame.mul(fk).mul(L.flashFrameAlpha)));
-        const wx = mix(u.rx, select(uv0.x.lessThan(0.5), u.rx, u.rx.oneMinus()), u.mirror);
-        const half = vec2(u.rw, u.rh).mul(toH), p = uv0.sub(vec2(wx, u.ry)).mul(toH);
-        const q = abs(p).sub(half).add(L.flashRound);
-        const d = length(max(q, 0)).add(min(max(q.x, q.y), 0)).sub(L.flashRound);
-        const inside = dz(smoothstep(-F, F, d).oneMinus());
-        const cu = p.div(half.y.mul(2)), irisAngle = u.t.mul(0.5);
-        const iuv = vec2(cu.x.mul(cos(irisAngle)).sub(cu.y.mul(sin(irisAngle))), cu.x.mul(sin(irisAngle)).add(cu.y.mul(cos(irisAngle)))).mul(0.95).add(0.5);
-        const ic = texture(icon, clamp(iuv, 0, 1));
-        // an ink glow just inside the feathered edge, a faint halo of paper light just outside it
-        const rim = smoothstep(-F * 3, -F * 0.5, d).mul(inside);
-        const pic = mix(mix(rgb(L.flashPaper), ic.rgb, ic.a), rgb(L.flashInk), rim.mul(L.flashRim));
-        const halo = smoothstep(0, F * 4, d).oneMinus().mul(inside.oneMinus());
-        col.assign(mix(col, rgb(L.flashPaper), halo.mul(fk).mul(L.flashHalo)));
-        col.assign(mix(col, pic, inside.mul(fk).mul(L.flashAlpha)));
-        // Blackout: everything outside the iris goes dim
-        const ic0 = uv0.sub(vec2(...L.irisAt)).mul(toH);
-        // fx-iris: white is the aperture (radius irisMaskR of the mask), scaled so it sits at u.iris
-        const open = irisT ? texture(irisT, ic0.mul(X.irisMaskR).div(u.iris).add(0.5)).r.oneMinus()
-          : smoothstep(u.iris.sub(L.irisSoft), u.iris.add(L.irisSoft), length(ic0));
+        If(u.flash.greaterThan(0.0005), () => {
+          const fk = u.flash.mul(keep), F = L.flashFeather;
+          const radE = length(c.div(vec2(asp.mul(0.5), 0.5)));
+          const frame = smoothstep(L.flashFrame[0], L.flashFrame[1], radE).mul(u.mirror);
+          col.assign(mix(col, rgb(L.flashPaper), frame.mul(fk).mul(L.flashFrameAlpha)));
+          const wx = mix(u.rx, select(uv0.x.lessThan(0.5), u.rx, u.rx.oneMinus()), u.mirror);
+          const half = vec2(u.rw, u.rh).mul(toH), p = uv0.sub(vec2(wx, u.ry)).mul(toH);
+          const q = abs(p).sub(half).add(L.flashRound);
+          const d = length(max(q, 0)).add(min(max(q.x, q.y), 0)).sub(L.flashRound);
+          const inside = dz(smoothstep(-F, F, d).oneMinus());
+          const cu = p.div(half.y.mul(2)), irisAngle = u.t.mul(0.5);
+          const iuv = vec2(cu.x.mul(cos(irisAngle)).sub(cu.y.mul(sin(irisAngle))), cu.x.mul(sin(irisAngle)).add(cu.y.mul(cos(irisAngle)))).mul(0.95).add(0.5);
+          const ic = texture(icon, clamp(iuv, 0, 1));
+          // an ink glow just inside the feathered edge, a faint halo of paper light just outside it
+          const rim = smoothstep(-F * 3, -F * 0.5, d).mul(inside);
+          const pic = mix(mix(rgb(L.flashPaper), ic.rgb, ic.a), rgb(L.flashInk), rim.mul(L.flashRim));
+          const halo = smoothstep(0, F * 4, d).oneMinus().mul(inside.oneMinus());
+          col.assign(mix(col, rgb(L.flashPaper), halo.mul(fk).mul(L.flashHalo)));
+          col.assign(mix(col, pic, inside.mul(fk).mul(L.flashAlpha)));
+        });
         // A circular tunnel has no road-shaped exemption and no sharp highlights outside it.
         const shut = tunnelShut();
-        col.assign(mix(col, col.mul(A.tunnelFloor), shut));
-        // a soft rim of light rides the closing iris edge
-        col.addAssign(rgb(L.irisRimColour).mul(open.mul(open.oneMinus()).mul(4).pow(L.irisRimPow).mul(u.black).mul(L.irisRimAlpha * 0.4)));
+        // Blackout: everything outside the iris goes dim
+        If(u.black.greaterThan(0.0005), () => {
+          const ic0 = uv0.sub(vec2(...L.irisAt)).mul(toH);
+          // fx-iris: white is the aperture (radius irisMaskR of the mask), scaled so it sits at u.iris
+          const open = irisT ? texture(irisT, ic0.mul(X.irisMaskR).div(u.iris).add(0.5)).r.oneMinus()
+            : smoothstep(u.iris.sub(L.irisSoft), u.iris.add(L.irisSoft), length(ic0));
+          col.assign(mix(col, col.mul(A.tunnelFloor), shut));
+          // a soft rim of light rides the closing iris edge
+          col.addAssign(rgb(L.irisRimColour).mul(open.mul(open.oneMinus()).mul(4).pow(L.irisRimPow).mul(u.black).mul(L.irisRimAlpha * 0.4)));
+        });
         // the hit: the view's hue swings toward the kind's colour, each pixel keeping its own luminance
         If(u.hitK.greaterThan(0.001), () => {
           const tl = luminance(col), hl = max(luminance(u.hitRgb), 0.05);
@@ -280,7 +305,8 @@ export function createScreenFx(three, art = currentArt()) {
         });
         // never blind: the highlights (rails, racing line) come through sharp, read where Melt and
         // Shatter moved the view so even Melt has no still centre
-        const clear = sceneTex.sample(suv).rgb;
+        const clear = out.toVar();
+        If(warped, () => { clear.assign(sceneTex.sample(suv).rgb); });
         const bright = clear.mul(smoothstep(L.keepBright[0], L.keepBright[1], luminance(clear)).mul(L.keepBrightGain))
           .mul(shut.mul(1 - A.tunnelFloor).oneMinus()).mul(fogOcclusion.oneMinus());
         if (jit) col.addAssign(jit.mul(X.ditherOut));
@@ -314,24 +340,32 @@ export function createScreenFx(three, art = currentArt()) {
   }
 
   function update(screen, dt, aspect, view = {}, payoffFog = null, theme = 'threshold') {
-    u.musicEdgeX.value = Number.isFinite(view.musicEdgeShift) ? Math.max(-.01, Math.min(.01, view.musicEdgeShift)) : 0;
+    const edgeX = Number.isFinite(view.musicEdgeShift) ? Math.max(-.01, Math.min(.01, view.musicEdgeShift)) : 0;
+    if (edgeX !== lastEdgeX) { lastEdgeX = edgeX; u.musicEdgeX.value = edgeX; }
     const a = screenAmounts(screen, amt), m = meterLook(screen);
     const activeSpiral = a.spiral > 0;
     if (activeSpiral && !wasSpiral) spiralStyle.value = spiralSerial++ % 6;
     wasSpiral = activeSpiral;
-    if (!view.paused) spiralAngle.value += Math.max(0, dt || 0) * .45 * a.timeMul * beat.update(dt, view, a.gentle);
-    const fogColours = fogPalette(theme);
-    u.fogFar.value.set(fogColours[0]); u.fogNear.value.set(fogColours[1]);
-    u.fogFill.value = Math.max(atmosphere.update(screen, a.pink, dt, a.timeMul),
-      payoffAtmosphere.update(payoffFog, payoffFog?.k || 0, dt, payoffFog?.params?.gentle ? .5 : 1));
-    u.hitK.value = m.hitK; u.meterK.value = m.meterK; u.remain.value = m.remain; u.badgeS.value = m.badgeS;
-    if (m.hitK > 0) u.hitRgb.value.set(m.hitHex);
-    if (m.meterK > 0) {
-      u.meterRgb.value.set(m.meterHex);
-      const ci = Math.max(0, SCREEN_KINDS.indexOf(screen.kind));
-      u.badgeCell.value.set(ci % 4, (ci / 4) | 0);
+    if (!view.paused && (activeSpiral || dt > 0)) spiralAngle.value += Math.max(0, dt || 0) * .45 * a.timeMul * beat.update(dt, view, a.gentle);
+    if (theme !== lastTheme) {
+      lastTheme = theme;
+      const fogColours = fogPalette(theme);
+      u.fogFar.value.set(fogColours[0]); u.fogNear.value.set(fogColours[1]);
     }
-    const any = a.any || m.hitK > 0 || m.meterK > 0 || u.fogFill.value > .0005;
+    const fogFill = Math.max(atmosphere.update(screen, a.pink, dt, a.timeMul),
+      payoffAtmosphere.update(payoffFog, payoffFog?.k || 0, dt, payoffFog?.params?.gentle ? .5 : 1));
+    if (fogFill !== lastFogFill) { lastFogFill = fogFill; u.fogFill.value = fogFill; }
+    if (m.hitK !== lastHitK) { lastHitK = m.hitK; u.hitK.value = m.hitK; }
+    if (m.meterK !== lastMeterK) { lastMeterK = m.meterK; u.meterK.value = m.meterK; }
+    if (m.remain !== lastRemain) { lastRemain = m.remain; u.remain.value = m.remain; }
+    if (m.badgeS !== lastBadgeS) { lastBadgeS = m.badgeS; u.badgeS.value = m.badgeS; }
+    if (m.hitK > 0 && m.hitHex !== lastHitHex) { lastHitHex = m.hitHex; u.hitRgb.value.set(m.hitHex); }
+    if (m.meterK > 0) {
+      if (m.meterHex !== lastMeterHex) { lastMeterHex = m.meterHex; u.meterRgb.value.set(m.meterHex); }
+      const ci = Math.max(0, SCREEN_KINDS.indexOf(screen.kind));
+      if (ci !== lastBadgeCell) { lastBadgeCell = ci; u.badgeCell.value.set(ci % 4, (ci / 4) | 0); }
+    }
+    const any = a.any || m.hitK > 0 || m.meterK > 0 || fogFill > .0005;
     u.any.value = any ? 1 : 0;
     if (!any) { clock = 0; return; }
     clock += (dt || 0) * Math.min(a.timeMul, payoffFog?.params?.gentle && payoffFog.k > 0 ? .5 : 1);
@@ -357,5 +391,5 @@ export function createScreenFx(three, art = currentArt()) {
     u.rx.value = r.cx; u.ry.value = r.cy + L.flashPop * 0.8 * (1 - Math.min(1, a.flash)); u.rw.value = r.hw * pop; u.rh.value = r.hh * pop;
   }
 
-  return { node, update, bloomGate, dispose() { icon.dispose(); badgeTex.dispose(); loom.dispose(); } };
+  return { node, update, bloomGate, blurTaps, shatterTaps, uniforms: u, dispose() { icon.dispose(); badgeTex.dispose(); loom.dispose(); } };
 }

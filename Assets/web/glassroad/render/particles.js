@@ -39,7 +39,6 @@ import {
 import { S, BOOST } from '../sim/state.js';
 import { LOOK } from './look.js';
 import { Q } from './quality.js';
-import { sparkProfile } from './kartPose.js';
 import { currentArt } from './art.js';
 import { lensDepth, lensScale, lensAlpha } from './lens.js';
 import { LENS } from './lensMath.js';
@@ -47,7 +46,7 @@ import { debrisAlpha, settleY, feelVal, WORLD_FEEL, motionMul } from './worldFee
 import {
   CELLS, GRID, ATLAS_PX, MAX_LOD, FXART_LOOK, FAMILIES, UPRIGHT, ALIGNED, cellIndex, cellInset, legacyShape, sparkFamily, pickCell,
   familyOf, hitFamily, FX2_LOOK, hitColours, juiceLook, juiceHues, burstBoost, gentleGrow, tierShare,
-  p4Look, tierColour, trickKey, BIRTH_LOOK, birthK, birthSize, sparkWidth, ringSlot,
+  p4Look, tierColour, trickKey, BIRTH_LOOK, birthK, birthSize, sparkWidth,
 } from './atlas.js';
 
 export const SHAPE = Object.freeze({ disc: 0, sparkle: 1, petal: 2 });
@@ -134,9 +133,8 @@ export function createParticles(feel, art = currentArt()) {
   }
   const sprite = new Sprite(m);
   sprite.count = 0; sprite.frustumCulled = false; sprite.renderOrder = 2;
-  const BL = BIRTH_LOOK, attrs = [aPos, aCol, aSize, aRot, aVel];
+  const BL = BIRTH_LOOK, attrs = [aPos, aCol, aSize, aRot, aVel], attrsNoVel = attrs.slice(0, 4);
   let widthNow = 1, hw = 0;
-  const alive = (i) => life[i] > 0;
 
   let head = 0, hue = 0;
   const cols = new Map(), info = new Map(), tmp = new Vector3(), dir = new Vector3(), carry = new Vector3();
@@ -158,8 +156,12 @@ export function createParticles(feel, art = currentArt()) {
   /** World-space emit; cell = an atlas cell name (render/atlas.js CELLS). */
   /** hex2: the colour it ends as (a ramp from hex), gr: how much it grows over its life (0 = shrinks as before). */
   function emit(x, y, z, vx, vy, vz, hex, sz, lifeS, cell = 'disc', g = 1, sp = 0, hex2 = null, gr = 0) {
-    const r = ringSlot(head, hw, cap(), alive), i = r.i;
-    head = r.head; hw = r.hw;
+    const c0 = cap();
+    if (hw > c0) hw = c0;
+    if (head >= hw) head = 0;
+    let i;
+    if (hw < c0 && (hw === 0 || life[head] > 0)) { i = hw; hw++; }
+    else { i = head; head = (head + 1) % Math.max(1, hw); }
     const p = aPos.array, cl = aCol.array, k = rgb(hex), ci = cellOf(cell);
     p[i * 3] = x; p[i * 3 + 1] = y; p[i * 3 + 2] = z;
     vel[i * 3] = vx; vel[i * 3 + 1] = vy; vel[i * 3 + 2] = vz;
@@ -216,7 +218,8 @@ export function createParticles(feel, art = currentArt()) {
   /** Polish 3: a drift tier-up: a radial ring of sparks in the new tier colour with white and stars, and a halo. */
   function tierUp(obj, tier, mul) {
     const hex = tierCol(tier);
-    const n = Math.round(J.tierBurst[tier - 1] * mul * more()), v = J.tierBurstSpeedMps, sz = sparkProfile(tier, LOOK).size * big(J.sparkSizeMul) * P4.sparkTierSize[tier - 1];
+    const sIdx = Math.min(Math.max(tier | 0, 1), 3) - 1;
+    const n = Math.round(J.tierBurst[tier - 1] * mul * more()), v = J.tierBurstSpeedMps, sz = LOOK.sparkSizeByTier[sIdx] * big(J.sparkSizeMul) * P4.sparkTierSize[tier - 1];
     for (let k = 0; k < n; k++) {
       const a = (k / n) * 6.283 + rnd(-0.2, 0.2), w = v * rnd(0.6, 1.1), star = at && k % 4 === 0;
       local(obj, Math.cos(a) * LOOK.saucerR, 0.35, Math.sin(a) * LOOK.saucerR, Math.cos(a) * w, rnd(0.5, 2.5), Math.sin(a) * w,
@@ -255,10 +258,11 @@ export function createParticles(feel, art = currentArt()) {
     if (drifting && stage > 0) {
       // the tier-up burst comes from the drift-tier event once the kart has sent one (event below)
       if (stage > (mem.stage | 0) && mem.stage !== undefined && !mem.evTier) tierUp(obj, stage, mul);
-      const pr = sparkProfile(stage, LOOK, mul), ti = Math.min(stage, 3) - 1;
-      mem.carry = (mem.carry || 0) + pr.rate * J.sparkRateMul * P4.sparkTierRate[ti] * tierShare(Q.name, J) * dt;
+      const ti = Math.min(stage, 3) - 1;
+      const sRate = LOOK.sparkRateByTier[ti] * mul, sSize = LOOK.sparkSizeByTier[ti], sPetal = LOOK.sparkPetalByTier[ti];
+      mem.carry = (mem.carry || 0) + sRate * J.sparkRateMul * P4.sparkTierRate[ti] * tierShare(Q.name, J) * dt;
       const n = Math.floor(mem.carry); mem.carry -= n;
-      sparks(obj, n, tierCol(stage), pr.size * sizeMul * P4.sparkTierSize[ti], dieS, LOOK.sparkSpreadMps * J.sparkSpeedMul, pr.petal, stage);
+      sparks(obj, n, tierCol(stage), sSize * sizeMul * P4.sparkTierSize[ti], dieS, LOOK.sparkSpreadMps * J.sparkSpeedMul, sPetal, stage);
       mem.tier = stage;
     } else mem.carry = 0;
     mem.stage = drifting ? stage : 0;
@@ -266,8 +270,8 @@ export function createParticles(feel, art = currentArt()) {
     if (!drifting && mem.tier > 0) {
       // the release burst: the drift-boost event's mini-turbo replaces it once the kart sends those
       if (driftBoost && !mem.evBoost) {
-        const pr = sparkProfile(mem.tier, LOOK);
-        sparks(obj, Math.round(LOOK.burstCount * mul), tierCol(mem.tier), pr.size * 1.2 * sizeMul, dieS * 1.4, LOOK.burstSpreadMps * J.sparkSpeedMul, LOOK.burstPetals, mem.tier);
+        const ti0 = Math.min(Math.max(mem.tier | 0, 1), 3) - 1;
+        sparks(obj, Math.round(LOOK.burstCount * mul), tierCol(mem.tier), LOOK.sparkSizeByTier[ti0] * 1.2 * sizeMul, dieS * 1.4, LOOK.burstSpreadMps * J.sparkSpeedMul, LOOK.burstPetals, mem.tier);
       }
       mem.tier = 0;
     }
@@ -528,7 +532,7 @@ export function createParticles(feel, art = currentArt()) {
     sprite.count = hw;
     if (was <= 0) return;
     // upload only the slots this pass touched (the ones it just cleared above the new mark included)
-    for (const a of at ? attrs : attrs.slice(0, 4)) { a.clearUpdateRanges(); a.addUpdateRange(0, was * a.itemSize); a.needsUpdate = true; }
+    for (const a of at ? attrs : attrsNoVel) { a.clearUpdateRanges(); a.addUpdateRange(0, was * a.itemSize); a.needsUpdate = true; }
   }
   const api = { object: sprite, atlas: !!at, kart, dust, burst, hit, halo, event, debris, update,
     setWake(mul) { wake = Math.max(0, Number.isFinite(mul) ? mul : 1); }, setMotion(m) { motion = m || 'full'; }, get wake() { return wake; }, dispose() { m.dispose(); } };

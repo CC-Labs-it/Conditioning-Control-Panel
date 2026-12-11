@@ -12,10 +12,11 @@
  * serves WebGPU and WebGL2). setInset(null) turns it off; the tone map then runs over both alike.
  */
 import { RenderPipeline, Color, RenderTarget, HalfFloatType, LinearFilter, Vector2, Vector4 } from 'three/webgpu';
-import { pass, uniform, screenUV, smoothstep, mix, vec2, vec3, vec4, clamp, texture, step, abs } from 'three/tsl';
+import { pass, uniform, screenUV, smoothstep, mix, vec2, vec3, vec4, clamp, texture, step, abs, float, Fn, If } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { LOOK } from './look.js';
 import { Q } from './quality.js';
+import { DEVICE } from './deviceClass.js';
 
 // the SCREENFX lane's module; a missing or broken one leaves the plain scene (the race still runs)
 const screenMod = await import('./screenfx.js').catch((e) => { console.warn('[glassroad/post] no screenfx: ' + (e && e.message)); return null; });
@@ -26,27 +27,36 @@ const rgb = (hex) => { const c = new Color(hex); return vec3(c.r, c.g, c.b); };
 const NONE = Object.freeze({ kind: 'none', t: 0, durS: 0, k: 0, strength: 0, prevKind: 'none', prevK: 0,
   params: Object.freeze({ gentle: false, corner: false, dimOnly: false, blurMul: 1, flicker: false, cover: 0, seed: 0, by: -1 }) });
 
-export function createPost(three, scene, camera) {
+export function createPost(three, scene, camera, opts = null) {
   const pipe = new RenderPipeline(three);
-  const u = { strength: uniform(LOOK.bloomStrength), aberration: uniform(0), white: uniform(0), flash: uniform(0), edge: uniform(0), side: uniform(0), submerged: uniform(0), webPictures: uniform(1), speedBlur: uniform(0) };
-  const scenePass = pass(scene, camera, { samples: Q.antialias && !three.backend?.compatibilityMode ? 4 : 0 });
+  let webPicturesActive = opts?.webPicturesActive !== false;
+  const u = { strength: uniform(LOOK.bloomStrength), aberration: uniform(0), white: uniform(0), flash: uniform(0), edge: uniform(0), side: uniform(0), submerged: uniform(0), webPictures: uniform(webPicturesActive ? 1 : 0), speedBlur: uniform(0) };
+  const fallbackSamples = Q.antialias && !three?.backend?.compatibilityMode && !three?.shmCompositor && !DEVICE.shmCompositor && Q.name !== 'phone' ? 4 : 0;
+  const rawSamples = Number.isFinite(opts?.samples) ? opts.samples : Number.isFinite(three?.msaaSamples) ? three.msaaSamples : fallbackSamples;
+  const samples = three?.backend?.compatibilityMode ? 0 : rawSamples;
+  const scenePass = pass(scene, camera, { samples: samples });
   const col = scenePass.getTextureNode('output');
   let screen = null;
   try { screen = screenMod ? screenMod.createScreenFx(three) : null; } catch (e) { console.warn('[glassroad/post] screenfx failed: ' + (e && e.message)); }
-  // feel wave: trauma chromatic aberration (fx.aberrationPx, 0 at rest and under Gentle): red and blue re-read the scene
-  // a few px outward and inward from the centre; the delta rides on whatever the screen effect drew
-  const abUv = screenUV.sub(0.5).mul(u.aberration);
-  const abDelta = vec3(col.sample(screenUV.add(abUv)).r.sub(col.r), 0, col.sample(screenUV.sub(abUv)).b.sub(col.b));
-  const base0 = screen ? screen.node(col) : col.rgb;
-  // speed wave: edge blur (fx.speedBlur, 0 at rest, under Motion off and on the phone tier, where it compiles out):
-  // four taps of the scene stepping toward the centre, the step growing with the distance from it past speedBlurIn
-  // of the half diagonal (the middle third stays sharp); like the aberration it is a delta over the screen effect
-  const blurDelta = Q.name === 'phone' ? null : (() => {
-    const rd = screenUV.sub(0.5), rw = smoothstep(LOOK.speedBlurIn, 1, rd.length().mul(Math.SQRT2)).mul(u.speedBlur).mul(LOOK.speedBlurUv);
-    const tap = (k) => col.sample(screenUV.sub(rd.mul(rw.mul(k)))).rgb;
-    return tap(0.25).add(tap(0.5)).add(tap(0.75)).add(tap(1)).mul(0.25).sub(col.rgb);
+  // feel wave: trauma chromatic aberration (fx.aberrationPx, 0 at rest and under Gentle) and
+  // speed wave: edge blur (fx.speedBlur, 0 at rest, under Motion off and on the phone tier);
+  // col is sampled unconditionally in uniform control flow before any If() branch so col.a is always valid.
+  const base = Fn(() => {
+    const c0 = vec4(col).toVar();
+    const out = (screen ? screen.node(col) : c0.rgb).toVar();
+    If(u.aberration.greaterThan(0.001), () => {
+      const abUv = screenUV.sub(0.5).mul(u.aberration);
+      out.addAssign(vec3(col.sample(screenUV.add(abUv)).r.sub(c0.r), 0, col.sample(screenUV.sub(abUv)).b.sub(c0.b)));
+    });
+    if (Q.name !== 'phone') {
+      If(u.speedBlur.greaterThan(0.001), () => {
+        const rd = screenUV.sub(0.5), rw = smoothstep(LOOK.speedBlurIn, 1, rd.length().mul(Math.SQRT2)).mul(u.speedBlur).mul(LOOK.speedBlurUv);
+        const tap = (k) => col.sample(screenUV.sub(rd.mul(rw.mul(k)))).rgb;
+        out.addAssign(tap(0.25).add(tap(0.5)).add(tap(0.75)).add(tap(1)).mul(0.25).sub(c0.rgb));
+      });
+    }
+    return vec4(out, c0.a);
   })();
-  const base = blurDelta ? base0.add(abDelta).add(blurDelta) : base0.add(abDelta);
   let rim = null;
   try { rim = rimMod ? rimMod.createBoostRim() : null; } catch (e) { console.warn('[glassroad/post] boost rim failed: ' + (e && e.message)); }
   let bloomNode = null, builtBloom = null;
@@ -56,20 +66,41 @@ export function createPost(three, scene, camera) {
   const iu = { on: uniform(0), rect: uniform(new Vector4(0, 0, 1, 1)), rot: uniform(new Vector2(1, 0)), view: uniform(new Vector2(1, 1)) };
   /** The hit cam picture over `out`; `inside` is 1 on the inset (it stays opaque over web picture windows). */
   function insetOver(out) {
-    const p = screenUV.mul(iu.view).sub(iu.rect.xy);
-    const l = vec2(p.x.mul(iu.rot.x).add(p.y.mul(iu.rot.y)), p.y.mul(iu.rot.x).sub(p.x.mul(iu.rot.y)));
-    const inside = step(abs(l.x), iu.rect.z).mul(step(abs(l.y), iu.rect.w)).mul(iu.on);
-    const pic = texture(insetTarget.texture, l.div(iu.rect.zw.mul(2)).add(0.5)).rgb;
-    return { rgb: mix(out, pic, inside), inside };
+    const res = Fn(() => {
+      const rgbOut = vec3(out).toVar();
+      const inside = float(0).toVar();
+      If(iu.on.greaterThan(0.5), () => {
+        const p = screenUV.mul(iu.view).sub(iu.rect.xy);
+        const l = vec2(p.x.mul(iu.rot.x).add(p.y.mul(iu.rot.y)), p.y.mul(iu.rot.x).sub(p.x.mul(iu.rot.y)));
+        const hit = step(abs(l.x), iu.rect.z).mul(step(abs(l.y), iu.rect.w));
+        inside.assign(hit);
+        const pic = texture(insetTarget.texture, l.div(iu.rect.zw.mul(2)).add(0.5)).rgb;
+        rgbOut.assign(mix(rgbOut, pic, hit));
+      });
+      return vec4(rgbOut, inside);
+    })();
+    return { rgb: res.xyz, inside: res.w };
   }
 
   function build() {
     if (bloomNode) { bloomNode.dispose(); bloomNode = null; }
-    let out = base;
+    let out = base.rgb;
     if (Q.bloom) {
       bloomNode = bloom(col, u.strength, LOOK.bloomRadius, LOOK.bloomThreshold);
       bloomNode.setResolutionScale(Q.bloomScale);
-      out = out.add(bloomNode.rgb.mul(screen ? screen.bloomGate() : 1));
+      const nativeUpdateBefore = bloomNode.updateBefore.bind(bloomNode);
+      bloomNode.updateBefore = (frame) => {
+        if (u.strength.value <= 0.001) return;
+        nativeUpdateBefore(frame);
+      };
+      const baseOut = out;
+      out = Fn(() => {
+        const res = vec3(baseOut).toVar();
+        If(u.strength.greaterThan(0.001), () => {
+          res.addAssign(bloomNode.rgb.mul(screen ? screen.bloomGate() : 1));
+        });
+        return res;
+      })();
     }
     const vig = smoothstep(LOOK.vignetteIn, LOOK.vignetteOut, screenUV.sub(0.5).length().mul(Math.SQRT2));
     const sideW = clamp(screenUV.x.sub(0.5).mul(u.side).mul(2).add(1), 0, 1);
@@ -85,7 +116,7 @@ export function createPost(three, scene, camera) {
     // Only display-only world screens write zero alpha. Their DOM pictures sit
     // behind the canvas, so the scene's normal depth test supplies occlusion.
     // Fullscreen effects close those windows instead of letting pictures escape; the hit cam inset is opaque.
-    const alpha = mix(mix(1, col.a, u.webPictures), 1, inset.inside);
+    const alpha = mix(mix(1, base.a, u.webPictures), 1, inset.inside);
     pipe.outputNode = vec4(out.mul(alpha), alpha);
     pipe.needsUpdate = true;
     builtBloom = Q.bloom;
@@ -95,6 +126,7 @@ export function createPost(three, scene, camera) {
   return {
     pipe,
     antialias: Q.antialias,
+    samples,
     /** Reuse the same scene-pass targets, effect nodes and composite pipeline for the next course. */
     setScene(nextScene,nextCamera){
       scene=nextScene;camera=nextCamera;scenePass.scene=nextScene;scenePass.camera=nextCamera;
@@ -143,13 +175,18 @@ export function createPost(three, scene, camera) {
       // px -> uv per unit of centre distance (aberrationPx at the edge of a 1280 px wide frame); 0 = no shift
       u.aberration.value = Math.min(2.5, fx.aberrationPx || 0) / 640;
       const scr = fx.screen;
-      u.webPictures.value = Math.max(scr?.k || 0, scr?.prevK || 0, fx.whiteFade || 0,
-        fx.submerged || 0, fx.fog?.k || 0) > .0001 ? 0 : 1;
+      u.webPictures.value = !webPicturesActive ? 0 : (Math.max(scr?.k || 0, scr?.prevK || 0, fx.whiteFade || 0,
+        fx.submerged || 0, fx.fog?.k || 0) > .0001 ? 0 : 1);
+    },
+    setWebPicturesActive(on) {
+      webPicturesActive = !!on;
+      if (!webPicturesActive) u.webPictures.value = 0;
     },
     /** The composite uniforms (tests read them). */
     uniforms: u,
     /** The boost speed rim (its stats feed the dev debug), or null. */
     get boostRim() { return rim; },
+    get bloomNode() { return bloomNode; },
     /** The hit cam's render target (its picture is drawn into it before render()). */
     inset: { target: insetTarget },
     /** r = { cx, cy, w, h, rotRad } in CSS px with the CSS view size, or null to turn the inset off. */
