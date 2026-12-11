@@ -225,6 +225,47 @@ public sealed class AssetsNudgeTests
 
     private const string ZpopDir = "C:/Projects/ccp-p9-proof/zpop";
 
+    // desk747x: on a calm launch the cards open with the panel, before anyone reaches the hanger. Opening the room
+    // then puts the cards aside, and they come back once the room closes.
+    [Fact]
+    public Task TheCardsStepAsideWhenTheRoomOpensOverThem() => Shell(shell =>
+    {
+        var oldPanel = DressingRoomHost.PanelDoor;
+        var oldUrl = DressingRoomHost.PageUrl;
+        var oldPage = ConditioningControlPanel.Avalonia.Views.Controls.CounterSheetView.PageFactory;
+        try
+        {
+            DressingRoomHost.PanelDoor = () => shell;
+            DressingRoomHost.PageUrl = () => new Uri("http://127.0.0.1/dressing/room/index.html");
+            ConditioningControlPanel.Avalonia.Views.Controls.CounterSheetView.PageFactory = _ => new Border();
+            shell.ShowAssetsNudge();
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotNull(shell.AssetsNudgeCardOpen);
+
+            Assert.True(DressingRoomHost.Open());
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(shell.AssetsNudgeCardOpen);              // no card over the room
+            Assert.NotNull(shell.AssetsNudgeWaitingOnRoom);
+
+            DressingRoomHost.CloseFor(DressingRoomHost.CloseBack);
+            Dispatcher.UIThread.RunJobs();
+            var clock = (ConditioningControlPanel.Avalonia.Platform.StartupLadder.TestClock)ConditioningControlPanel.Avalonia.Platform.StartupLadder.Time;
+            clock.Advance(ConditioningControlPanel.Services.Startup.StartupQueueCore.PassiveSettle);
+            ConditioningControlPanel.Avalonia.Platform.StartupLadder.PumpHeld();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(shell.AssetsNudgeWaitingOnRoom);
+            Assert.NotNull(shell.AssetsNudgeCardOpen);           // back once the room closed
+            shell.AssetsNudgeCardOpen!.Close();
+        }
+        finally
+        {
+            DressingRoomHost.CloseForPanic();
+            DressingRoomHost.PanelDoor = oldPanel;
+            DressingRoomHost.PageUrl = oldUrl;
+            ConditioningControlPanel.Avalonia.Views.Controls.CounterSheetView.PageFactory = oldPage;
+        }
+    });
+
     [Fact]
     public Task HelpReplaysItWithoutSpendingTheOffer() => Shell(shell =>
     {
