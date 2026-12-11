@@ -299,8 +299,10 @@ public sealed class WebAssetServer : IDisposable
         SendFile(ctx, path, Types.GetValueOrDefault(Path.GetExtension(path), "application/octet-stream"),
             requestPath.StartsWith("__goon_recv__/", StringComparison.Ordinal)
             || requestPath.StartsWith("ccp.packs/", StringComparison.Ordinal)
-            || requestPath.StartsWith(TcFolderPrefix, StringComparison.Ordinal)
-                ? "no-store" : CacheControlFor(path));
+                ? "no-store"
+                : requestPath.StartsWith(TcFolderPrefix, StringComparison.Ordinal)
+                    ? "private, max-age=300"
+                    : CacheControlFor(path));
     }
 
     /// <summary>The relay port's rule: its own Host, loopback only, GET / HEAD (and an OPTIONS preflight, answered 204),
@@ -536,11 +538,22 @@ public sealed class WebAssetServer : IDisposable
     internal static volatile string? ExpoFolder;
     public string ExpoBase => $"http://127.0.0.1:{Port}/{ExpoPrefix}";
 
-    /// <summary>Player-picked folder for T&amp;C "Pick a whole folder" (WebKitGTK lacks webkitdirectory).</summary>
+    /// <summary>Player-picked folder for T&amp;C "Pick a whole folder" (WebKitGTK lacks webkitdirectory).
+    /// Each pick bumps <see cref="_tcFolderGen"/> so cached local URLs stay deduplicated within a pick without
+    /// ever serving stale files after the player picks a different folder.</summary>
     public const string TcFolderPrefix = "ccp.tc-folder/";
     internal volatile string? TcFolder;
+    private int _tcFolderGen;
+
+    internal void SetTcFolder(string? folder)
+    {
+        Interlocked.Increment(ref _tcFolderGen);
+        TcFolder = folder;
+    }
+
     public string TcFolderUrl(string rel) =>
-        $"http://127.0.0.1:{Port}/" + TcFolderPrefix + string.Join('/', rel.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString));
+        $"http://127.0.0.1:{Port}/" + TcFolderPrefix + Volatile.Read(ref _tcFolderGen) + "/"
+        + string.Join('/', rel.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString));
 
     /// <summary>Downloaded audio-web mirror; read on every request so a pack installed during a run is available.</summary>
     public string? RainAssetsRoot { get; init; }
@@ -710,6 +723,10 @@ public sealed class WebAssetServer : IDisposable
             if (TcFolder is not { Length: > 0 } picked) return null;
             root = Path.GetFullPath(picked).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             rel = rel[TcFolderPrefix.Length..];
+            int genSlash = rel.IndexOf('/');
+            if (genSlash <= 0 || !int.TryParse(rel[..genSlash], out int gen) || gen != Volatile.Read(ref _tcFolderGen))
+                return null;
+            rel = rel[(genSlash + 1)..];
             if (!MediaTypeSniffer.MediaExtensions.Contains(Path.GetExtension(rel))
                 || rel.Split('/', '\\').Any(seg => seg.StartsWith('.'))
                 || HoldsUserData(root)) return null;
