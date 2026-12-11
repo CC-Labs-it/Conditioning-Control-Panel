@@ -24,6 +24,14 @@ internal static class TestUserDataProfile
         ConditioningControlPanel.Avalonia.Platform.LockCardDeadManSwitch.ProcessKill =
             message => Serilog.Log.Warning("Test host: dead-man's switch kill suppressed ({M})", message);
         ConditioningControlPanel.Avalonia.Platform.Win32Windows.AwarenessDisabled = true;
+        // EMI's gaze polls the desktop cursor every 100 ms: on a Windows runner the real cursor sat over a headless desk,
+        // started an approach perk, and that live chain kept the glass shut (EmiGlassSpiral, EmiGlassBurstRain, EmiRainReview)
+        // and left a chain live after the QA chord (EmiDeskOnboardingReset). EmiDeskAliveTests drive their own pointer.
+        ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiDeskWindow.OsPointer = () => null;
+        // Every glass channel exit rolls the "wrong" channel at 1 in 40 (AfterChannelExit -> MaybeLandWrong); a test that
+        // closes channels and never stubbed the roll found a wrong layer on the glass about one run in fifteen
+        // (EmiRainReviewTests.IdleFlipGlitchesAndPointerActivityClosesIt, lines 65 and 71). Wrong-channel tests set it true.
+        ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiDeskWindow.GlassRollWrong = () => false;
         // In the winter window a shown shell would offer the holiday card; HolidayCardTests drive it themselves.
         ConditioningControlPanel.Avalonia.Platform.HolidayCardHead.Disabled = true;
         ConditioningControlPanel.Avalonia.Platform.YearOneCardHead.Disabled = true;
