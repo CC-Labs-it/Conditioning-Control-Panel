@@ -17,7 +17,7 @@ import { LOOK } from './look.js';
 import { Q } from './quality.js';
 import { currentArt } from './art.js';
 import { atlasOf, atlasCoverage } from './particles.js';
-import { FXART_LOOK, cellIndex, paletteWeights, moteMix, juiceLook, juiceHues, spreadHues } from './atlas.js';
+import { FXART_LOOK, cellIndex, juiceLook, juiceHues, spreadHues } from './atlas.js';
 
 /** Six spectrum colours spread round the wheel (as uniforms), and the colour at a 0..1 wheel position x. */
 function spectrumWheel(hues) {
@@ -71,8 +71,23 @@ export function createMotes(pal, seed = 1, art = currentArt()) {
 
   // the section mix, seen as scene.js hands it to the palette (unless update is given weights)
   let seen = null;
+  const seenWeights = { dawn: 0, deep: 0, afterglow: 0 };
   const set0 = pal && typeof pal.set === 'function' ? pal.set : null;
-  if (set0 && at) pal.set = function set(from, to, t) { seen = paletteWeights(from, to, t); return set0.call(this, from, to, t); };
+  if (set0 && at) pal.set = function set(from, to, t) {
+    const k = Math.max(0, Math.min(1, Number.isFinite(t) ? t : 1));
+    seenWeights.dawn = 0; seenWeights.deep = 0; seenWeights.afterglow = 0;
+    if (Array.isArray(from)) {
+      for (let i = 0; i < from.length; i++) {
+        const id = from[i][0];
+        seenWeights[id] = (seenWeights[id] || 0) + from[i][1] * (1 - k);
+      }
+    } else {
+      seenWeights[from] = (seenWeights[from] || 0) + (1 - k);
+    }
+    seenWeights[to] = (seenWeights[to] || 0) + k;
+    seen = seenWeights;
+    return set0.call(this, from, to, t);
+  };
 
   return {
     object: sprite,
@@ -83,7 +98,14 @@ export function createMotes(pal, seed = 1, art = currentArt()) {
       u.time.value += dt * speed;
       u.density.value = density;
       sprite.count = Math.min(n, Q.motes);
-      if (at && weights) { const k = moteMix(weights, A); u.petal.value = k.petal; u.swirl.value = k.swirl; }
+      if (at && weights) {
+        const ag = Math.max(0, Math.min(1, weights.afterglow || 0));
+        const dp = Math.max(0, Math.min(1, weights.deep || 0));
+        const petal = A.motePetal[0] + (A.motePetal[1] - A.motePetal[0]) * ag;
+        const swirl = A.moteSwirl[0] + (A.moteSwirl[1] - A.moteSwirl[0]) * dp;
+        u.petal.value = petal;
+        u.swirl.value = Math.min(swirl, 1 - petal);
+      }
     },
     dispose() { m.dispose(); if (set0 && pal.set !== set0) pal.set = set0; },
   };

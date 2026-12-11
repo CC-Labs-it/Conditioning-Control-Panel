@@ -47,13 +47,45 @@ export function shortGpu(s) {
   return s.trim().slice(0, 48);
 }
 
-/** Starting tier: `?quality=` wins, then coarse pointer = phone, a WebGL2 fallback = mid, else high. */
-export function pickTier({ override = null, coarse = false, webgl2 = false, gpu = '' } = {}) {
+/** Whether a GPU string or hardware descriptor names a software renderer. */
+export function isSoftwareGpu(gpu = '', hw = null) {
+  return !!(hw?.swRender || /\b(swiftshader|llvmpipe|software|basic render)\b/i.test(String(gpu || '')));
+}
+
+/** Whether a GPU string or hardware descriptor names a verified discrete GPU (excludes generic AMD APUs). */
+export function isDiscreteGpu(gpu = '', hw = null) {
+  if (isSoftwareGpu(gpu, hw) || hw?.shmCompositor) return false;
+  if (hw?.discreteGpu === true) return true;
+  if (hw?.discreteGpu === false) return false;
+  const g = String(gpu || '');
+  if (/\bnvidia\b|\bgeforce\b|\brtx\b|\bgtx\b|\bquadro\b/i.test(g)) return true;
+  if (/\bintel\b/i.test(g) && /\barc\b/i.test(g)) return true;
+  if (/\bapple\s+m\d|\bapple\s+m\b/i.test(g)) return true;
+  // Generic AMD APUs ("AMD Radeon Graphics", "0x1002:0x13c0") stay non-discrete unless an explicit discrete model appears.
+  if (/\b(amd|radeon)\b/i.test(g) && /(\brx\s|\bradeon\s+pro\b|\bvega\b|\brdna\b)/i.test(g)) return true;
+  return false;
+}
+
+/** Whether a GPU string names an integrated GPU (Intel HD/UHD/Iris or generic AMD APU). */
+export function isIntegratedGpu(gpu = '', hw = null) {
+  if (isDiscreteGpu(gpu, hw)) return false;
+  const g = String(gpu || '');
+  if (/intel/i.test(g) && /\b(hd|uhd|iris)\b/i.test(g)) return true;
+  if (/\b0x1002:0x13c0\b/i.test(g)) return true;
+  if (/\b(amd|radeon|radv)\b/i.test(g) && /\b(graphics|610m|680m|780m|raphael|mendocino|renoir|cezanne|rembrandt|picasso|raven)/i.test(g)) return true;
+  return false;
+}
+
+/** Starting tier: `?quality=` wins, then coarse/phone/software = phone, discrete GPU = high (even on WebGL2), iGPU/SHM/WebGL2 = mid, else high. */
+export function pickTier({ override = null, coarse = false, webgl2 = false, gpu = '', hw = null } = {}) {
   if (override && TIERS[override]) return override;
   if (coarse) return 'phone';
-  // an Intel integrated GPU (HD / UHD / Iris) starts on mid: on high the owner's HD Graphics fell to phone
-  // mid-race, and every tier step relinks shaders (owner 2026-10-22, Firefox)
-  if (/intel/i.test(gpu) && /\b(hd|uhd|iris)\b/i.test(gpu)) return 'mid';
+  if (isSoftwareGpu(gpu, hw)) return 'phone';
+  if (hw?.profile === 'phone' || hw?.profile === 'low') return 'phone';
+  if (hw?.shmCompositor) return 'mid';
+  if (hw?.profile === 'desktop-igpu' || hw?.profile === 'laptop') return 'mid';
+  if (isDiscreteGpu(gpu, hw)) return 'high';
+  if (isIntegratedGpu(gpu, hw)) return 'mid';
   return webgl2 ? 'mid' : 'high';
 }
 
@@ -67,18 +99,18 @@ export function p95(values) {
 /** The verdict on one window for one display. A vsynced frame never shows faster than the display interval, so
  *  on a 60 Hz screen "p95 under 12 ms" can never be met and a tier lost to a loading hitch never came back
  *  (polish 4, the owner sat on phone at 59 Hz); and some browsers (Firefox WebGPU) pace rAF unevenly, so a p95
- *  over 1.5 intervals shows up at a steady 60 fps. With a display interval the governor judges the MEAN frame
- *  (down below about 83 percent of the display rate, or a p95 of 3 intervals: real hitches) and steps up when the
- *  mean holds the display rate. Without one (tests, an unknown display) the plan's p95 rule stands. */
+ *  over 1.5 intervals shows up at a steady 60 fps. High-refresh panels (e.g. 500 Hz = 2 ms) floor at 16.0 ms
+ *  so normal 60+ fps frames never trigger false downgrades. */
 export function governorVerdict(buf, rules, displayMs = 0) {
   const p = p95(buf);
-  if (!(displayMs > 0)) return { slow: p > rules.downMs, fast: p < rules.upMs };
+  const pacedDisplayMs = displayMs > 0 ? Math.max(displayMs, 16.0) : 0;
+  if (!(pacedDisplayMs > 0)) return { slow: p > rules.downMs, fast: p < rules.upMs };
   let sum = 0;
   for (const v of buf) sum += v;
   const mean = buf.length ? sum / buf.length : 0;
   return {
-    slow: mean > Math.max(rules.downMs, displayMs * 1.2) || p > displayMs * 3,
-    fast: mean <= Math.max(rules.upMs, displayMs * 1.05) && p <= displayMs * 2,
+    slow: mean > Math.max(rules.downMs, pacedDisplayMs * 1.2) || p > pacedDisplayMs * 3,
+    fast: mean <= Math.max(rules.upMs, pacedDisplayMs * 1.05) && p <= pacedDisplayMs * 2,
   };
 }
 
@@ -136,7 +168,8 @@ export const DYNRES = Object.freeze({ min: 0.6, max: 1, step: 0.05, windowS: 1, 
  * @returns {{ target: number, slow: number }}
  */
 export function dynLines(displayMs, capMs = 0, R = DYNRES) {
-  const disp = displayMs > 0 ? Math.min(displayMs, R.displayMaxMs) : 0;
+  const pacedDisplayMs = displayMs > 0 ? Math.max(displayMs, 16.0) : 0;
+  const disp = pacedDisplayMs > 0 ? Math.min(pacedDisplayMs, R.displayMaxMs) : 0;
   const target = capMs > 0 ? Math.max(capMs, disp || capMs) : disp || 1000 / 60;
   return { target, slow: disp > 0 ? target + disp * R.slowShare : 0 };
 }

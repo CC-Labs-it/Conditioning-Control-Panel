@@ -26,7 +26,8 @@ import { createHostScrolllerFeed } from './host/scrolllerFeed.js';
 import { createDevicePictures, decodeClip, decodeInto } from './host/devicePictures.js';
 import { loadCustomization, saveCustomization, selectedSongCharts } from './host/courseCustomization.js';
 import { nichesFor, isDefault, savePick } from './host/scrolllerNiches.js';
-import { createLocalLibrary, pickFiles, feedSwitch, loadFilesChoice, saveFilesChoice, openFilePicker, libraryRows, libraryOrigin } from './host/localLibrary.js';
+import { createLocalLibrary, pickFiles, feedSwitch, loadFilesChoice, saveFilesChoice, openFilePicker, openFolderPicker, libraryRows, libraryOrigin } from './host/localLibrary.js';
+import { createMediaAtlas } from './render/mediaAtlas.js';
 import { createSubliminalBurst } from './fx/subliminalBurst.js';
 import { loadFeel } from './core/feel.js';
 import { createBus, createQueue } from './core/events.js';
@@ -473,12 +474,17 @@ async function boot(course, options, lifetime, isCurrent) {
   if (deviceOrigin) scrolller.useDeviceOrigin(mediaOrigin, { clips: init.caps.scrolller?.clips === true });
   // "My files" (host/localLibrary.js): the player's own pictures as blob urls, never uploaded; while it is on the
   // Scrolller switch is off, so the host fetches nothing. Kept across courses; only the choice survives a reload.
+  const mediaMode = qs.get('mediaMode') === 'dom' ? 'dom' : 'atlas';
+  shared.library ||= createLocalLibrary({ lazy: mediaMode === 'atlas' });
+  shared.library.setLazy?.(mediaMode === 'atlas');
   const library = shared.library ||= createLocalLibrary();
   // DESKTOP LIBRARY (caps.ownMedia.library): My files shows the app's own ticked pictures, asked once per page
   // (`own-media-list`, answered `own-media` on the host's media origin); a hand pick for a course still wins. A host
   // without the cap (web, phone) never gets the ask, so nothing changes there.
+  const DESKTOP_LIBRARY_MAX = init.caps?.hw?.shmCompositor ? 32 : 96;
   const ownOrigin = init.caps.ownMedia?.library === true ? libraryOrigin(init.caps.ownMedia.mediaOrigin, location.origin) : '';
-  const ownRows = () => (ownOrigin ? libraryRows(shared.ownMedia, ownOrigin) : []);
+  const ownRows = () => (ownOrigin ? libraryRows(shared.ownMedia, ownOrigin, { max: DESKTOP_LIBRARY_MAX }) : []);
+  const ownFolder = () => (ownOrigin && !shared.courseFiles[TRACK_ID]?.length ? (shared.ownMedia ? (shared.ownMedia.folderName || '') : (init.caps.ownMedia?.folderName || '')) : '');
   if (ownOrigin && !shared.ownAsked) { shared.ownAsked = true; shared.bridge.send({ type: 'own-media-list' }); }
   const consentOn = () => scrolller?.consent ?? init.caps.scrolller?.consent === true;
   const coursePick = shared.coursePicks[TRACK_ID] ||= {};
@@ -486,14 +492,15 @@ async function boot(course, options, lifetime, isCurrent) {
   shared.filesOn = coursePick.source === 'files';
   function fillLibrary() {
     const picked = shared.courseFiles[TRACK_ID];
-    if (picked?.length || !shared.filesOn) return library.setFiles(picked || []);
+    if (picked?.length || !shared.filesOn) return library.setFiles(picked || [], { max: DESKTOP_LIBRARY_MAX });
     const rows = ownRows();
-    return rows.length ? library.setRows(rows) : library.setFiles([]);
+    return rows.length ? library.setRows(rows, { max: DESKTOP_LIBRARY_MAX }) : library.setFiles([]);
   }
   fillLibrary();
   const pictures = feedSwitch(() => shared.filesOn ? library : coursePick.source === 'off' ? null : scrolller);
   const view = () => ({ on: consentOn(), track: trackName, niches: nichesFor(track.id), custom: !isDefault(track.id),
-    catalog: scrolller?.catalog, source: shared.filesOn ? 'files' : consentOn() ? 'scrolller' : 'off', files: library.count });
+    catalog: scrolller?.catalog, source: shared.filesOn ? 'files' : consentOn() ? 'scrolller' : 'off', files: library.count,
+    folderName: ownFolder() });
   const refreshMedia = () => { hud.setScrolller(view()); shared.garage?.refreshMedia?.(); };
   function setSource(to, choose = true) {
     if (!['scrolller', 'files', 'off'].includes(to) || (to === 'scrolller' && !scrolller)) return;
@@ -508,10 +515,34 @@ async function boot(course, options, lifetime, isCurrent) {
     }
     refreshMedia();
   }
-  const pick = () => openFilePicker(files => { shared.courseFiles[TRACK_ID] = pickFiles(files); library.setFiles(shared.courseFiles[TRACK_ID]); if (lifetime.alive) refreshMedia(); });
-  // The library answer can land after the course opened: fill an empty My files then, never over a hand pick.
+  const pick = () => openFilePicker(files => { shared.courseFiles[TRACK_ID] = pickFiles(files, { max: DESKTOP_LIBRARY_MAX }); library.setFiles(shared.courseFiles[TRACK_ID], { max: DESKTOP_LIBRARY_MAX }); if (lifetime.alive) refreshMedia(); });
+  const pickFolder = () => {
+    if (init.caps.ownMedia?.folderPicker) { shared.bridge.send({ type: 'own-media-pick' }); return; }
+    const chooser = typeof openFolderPicker === 'function' ? openFolderPicker : openFilePicker;
+    chooser(files => { shared.courseFiles[TRACK_ID] = pickFiles(files, { max: DESKTOP_LIBRARY_MAX }); library.setFiles(shared.courseFiles[TRACK_ID], { max: DESKTOP_LIBRARY_MAX }); if (lifetime.alive) refreshMedia(); });
+  };
+  const clearFolder = () => {
+    delete shared.courseFiles[TRACK_ID];
+    if (init.caps.ownMedia?.folderPicker) { shared.bridge.send({ type: 'own-media-clear-folder' }); return; }
+    library.clear();
+    if (lifetime.alive) refreshMedia();
+  };
+  // The library answer can land after the course opened: fill an empty My files then, never over a hand pick,
+  // unless the player explicitly picked or cleared a folder.
   const onOwnMedia = () => {
-    if (!lifetime.alive || !shared.filesOn || library.count || shared.courseFiles[TRACK_ID]?.length) return;
+    if (!lifetime.alive) return;
+    if (shared.ownMedia?.asked) {
+      if (shared.ownMedia.reason === 'cancelled') return;
+      delete shared.courseFiles[TRACK_ID];
+      if (!shared.filesOn && ownRows().length) {
+        coursePick.source = 'files'; shared.filesOn = true;
+        saveCustomization(shared.coursePicks); saveFilesChoice(true);
+      }
+      if (shared.filesOn) fillLibrary();
+      refreshMedia();
+      return;
+    }
+    if (!shared.filesOn || library.count || shared.courseFiles[TRACK_ID]?.length) return;
     fillLibrary(); refreshMedia();
   };
   if (ownOrigin) { shared.onOwnMedia = onOwnMedia; lifetime.defer(() => { if (shared.onOwnMedia === onOwnMedia) shared.onOwnMedia = null; }); }
@@ -530,6 +561,8 @@ async function boot(course, options, lifetime, isCurrent) {
     }));
   }
   hud.on('scrolller-files', pick);
+  hud.on('scrolller-folder', pickFolder);
+  hud.on('scrolller-clear-folder', clearFolder);
   hud.on('scrolller', e => setSource(e?.source || (e?.on ? 'scrolller' : 'off')));
   hud.on('scrolller-niches', e => {
     savePick(track.id, e?.niches || null);
@@ -590,6 +623,8 @@ async function boot(course, options, lifetime, isCurrent) {
   showLoading('Opening the garage', 0.04);
 
   // the saved display options (frame cap, render scale, quality, fps readout) reach the renderer at boot
+  const wantCanvasAlpha = mediaMode === 'dom' || (qs.get('media') !== '0' && !!init.caps?.scrolller && init.caps.scrolller.origin !== 'device');
+  shared.rendererOpts = { ...(shared.rendererOpts || {}), ...(init.caps.hw ? { hw: init.caps.hw } : null), canvasAlpha: wantCanvasAlpha };
   const renderer = shared.renderer ||= await createRenderer(canvas, { forceRenderer: init.caps.forceRenderer, options: hud.options, platform: init.caps.platform, ...(shared.rendererOpts || {}) });
   if (!lifetime.alive) { renderer.dispose(); return; }
   canvas = renderer.canvas;
@@ -658,15 +693,69 @@ async function boot(course, options, lifetime, isCurrent) {
     dismantleScene(world.scene);
   });
   // A visual review may keep the Loom faces without requesting or displaying private media.
-  const cardMedia = qs.get('media') === '0' ? null : createCardMedia(world.media, { bridge,
+  const mediaDisabled = qs.get('media') === '0';
+  const cardMedia = mediaDisabled ? null : createCardMedia(world.media, { bridge,
     readyCount: renderer.device === 'phone' ? PHONE_READY_CLIPS : Infinity, ...(deviceOrigin ? { local: false } : null) });   // the DEVICE, whatever Quality is pinned
-  if (qs.get('media') !== '0') world.media?.setDisplayFeed(pictures, renderer.canvas);
+  const atlasHandlesSource = () => !mediaDisabled && mediaMode === 'atlas' && (coursePick.source === 'files' || (coursePick.source === 'scrolller' && deviceOrigin));
+  const mediaAtlas = !mediaDisabled && mediaMode === 'atlas' && world.media ? createMediaAtlas({
+    tier: () => renderer.memoryTier,
+    shmCompositor: () => renderer.shmCompositor,
+    swRender: () => renderer.swRender,
+  }) : null;
+  if (mediaAtlas) lifetime.defer(() => mediaAtlas.dispose());
+  const domPictures = feedSwitch(() => atlasHandlesSource() ? null : pictures);
+  if (!mediaDisabled) world.media?.setDisplayFeed(pictures, renderer.canvas);
   // My files and Off win: while either is picked this provider holds nothing and the display route above has the faces.
-  const devicePictures = deviceOrigin && qs.get('media') !== '0' && world.media ? createDevicePictures(world.media, { feed: scrolller,
+  const devicePictures = deviceOrigin && mediaMode === 'dom' && !mediaDisabled && world.media ? createDevicePictures(world.media, { feed: scrolller,
     active: () => !shared.filesOn && coursePick.source === 'scrolller',
     ...(renderer.device === 'phone' ? null : { decode: (url, canvas, o) => decodeInto(url, canvas, { ...o, edge: 1280 }), clip: (url, canvas, o) => decodeClip(url, canvas, { ...o, edge: 1280 }) }) }) : null;
   if (devicePictures) { lifetime.defer(() => devicePictures.dispose()); lifetime.defer(scrolller.subscribe(() => devicePictures.sync())); }
-  world.setItemMediaSource(seed => cardMedia?.sourceForFlash(seed) || devicePictures?.sourceForFlash(seed) || null);
+  let atlasInitPromise = null, syncedLibVer = -1, syncedSource = null, syncedDeviceRows = null, lastAtlasEntries = null, lastAtlasLibVer = -1;
+  function atlasEntriesForSource() {
+    if (!atlasHandlesSource()) return null;
+    if (coursePick.source === 'files') {
+      const local = library.entries || [];
+      if (local.length) return local;
+      // On desktop with 0 local files, fall back to cached Scrolller local disk rows when available.
+      return deviceOrigin && scrolller?.deviceRows?.length ? scrolller.deviceRows : [];
+    }
+    if (coursePick.source === 'scrolller' && deviceOrigin) return scrolller?.deviceRows || [];
+    return null;
+  }
+  function syncAtlasSource(force = false) {
+    const libVer = library.version ?? 0;
+    syncedLibVer = libVer;
+    syncedSource = coursePick.source;
+    syncedDeviceRows = scrolller?.deviceRows || null;
+    const useAtlas = atlasHandlesSource();
+    const useDom = !mediaDisabled && !useAtlas && (coursePick.source === 'scrolller' || (mediaMode === 'dom' && coursePick.source === 'files'));
+    renderer.setWebPicturesActive?.(useDom);
+    if (!mediaAtlas || !world.media) return;
+    if (!useAtlas) {
+      lastAtlasEntries = null;
+      lastAtlasLibVer = -1;
+      mediaAtlas.clear();
+      world.media.setAtlasFeed(null);
+      if (!mediaDisabled) world.media.setDisplayFeed(domPictures, renderer.canvas);
+      return;
+    }
+    if (!mediaDisabled) world.media.setDisplayFeed(null, renderer.canvas);
+    const entries = atlasEntriesForSource() || [];
+    if (force || entries !== lastAtlasEntries || (entries === library.entries && lastAtlasLibVer !== libVer)) {
+      lastAtlasEntries = entries;
+      lastAtlasLibVer = entries === library.entries ? libVer : -1;
+      atlasInitPromise = mediaAtlas.setSources(entries);
+    }
+    world.media.setAtlasFeed(mediaAtlas);
+  }
+  syncAtlasSource(true);
+  hud.on('refresh-cache', () => {
+    bridge.send({ type: 'media-refresh-cache' });
+    if (ownOrigin) shared.bridge.send({ type: 'own-media-list' });
+    syncAtlasSource(true);
+    hud.toast?.('Refreshing media cache');
+  });
+  world.setItemMediaSource(seed => (atlasHandlesSource() && mediaAtlas?.stillFor(seed)) || cardMedia?.sourceForFlash(seed) || devicePictures?.sourceForFlash(seed) || null);
   const subliminalBurst = createSubliminalBurst({ parent: document.body, primary: () => world.primaryColour() });
   effects.screen.params.mediaFlash = true;
   lifetime.defer(() => subliminalBurst.dispose());
@@ -728,8 +817,10 @@ async function boot(course, options, lifetime, isCurrent) {
       sound: (name, opts) => { audio.start(); audio.cue(name, opts); } });
     const mediaFor = id => {
       const saved = shared.coursePicks[id] || {}, local = shared.courseSongs[id];
+      const folderName = id === TRACK_ID ? ownFolder() : (!shared.courseFiles[id]?.length && ownOrigin ? (shared.ownMedia ? (shared.ownMedia.folderName || '') : (init.caps.ownMedia?.folderName || '')) : '');
       return { source: id === TRACK_ID ? view().source : saved.source || (consentOn() ? 'scrolller' : ownOrigin ? 'files' : 'off'),
         files: id === TRACK_ID ? library.count : Math.min(24, shared.courseFiles[id]?.length || 0) || ownRows().length, catalog: scrolller?.catalog || [], scrolllerAvailable: !!scrolller,
+        folderPicker: !!init.caps.ownMedia?.folderPicker, folderName,
         niches: nichesFor(id), custom: !isDefault(id), songs: shared.songRows.map(({id,label}) => ({id,label})),
         songId: local ? 'file' : saved.songId || 'default',
         songName: local?.name || shared.songRows.find(row => row.id === ((saved.songId && saved.songId !== 'default' ? saved.songId : null) || ({threshold:'pink-road',mainframe:'mainframe',keep:'keep',boudoir:'boudoir',goonworks:'goonworks'})[id]))?.label || 'Track default' };
@@ -745,17 +836,30 @@ async function boot(course, options, lifetime, isCurrent) {
       } else if (d.kind === 'source' && ['scrolller', 'files', 'off'].includes(d.source)) {
         if (id === TRACK_ID) setSource(d.source, false); else { saved.source = d.source; if (d.source !== 'files') delete shared.courseFiles[id]; }
       } else if (d.kind === 'files' && d.files?.length) {
-        shared.courseFiles[id] = pickFiles(d.files); saved.source = 'files';
-        if (id === TRACK_ID) library.setFiles(shared.courseFiles[id]);
+        shared.courseFiles[id] = pickFiles(d.files, { max: DESKTOP_LIBRARY_MAX }); saved.source = 'files';
+        if (id === TRACK_ID) library.setFiles(shared.courseFiles[id], { max: DESKTOP_LIBRARY_MAX });
         if (id === TRACK_ID) setSource('files', false);
+      } else if (d.kind === 'folder') {
+        saved.source = 'files';
+        if (id === TRACK_ID) setSource('files', false);
+        pickFolder();
+      } else if (d.kind === 'clear-folder') {
+        delete shared.courseFiles[id];
+        if (id === TRACK_ID) clearFolder();
+        else if (init.caps.ownMedia?.folderPicker) shared.bridge.send({ type: 'own-media-clear-folder' });
       } else if (d.kind === 'song' && (d.songId === 'default' || shared.songRows.some(row => row.id === d.songId))) {
         delete shared.courseSongs[id]; saved.songId = d.songId;
         if (id === TRACK_ID) { pickedSong = null; stopSong(); void menuSong(); }
       } else if (d.kind === 'song-file' && /^audio\//.test(d.file?.type || '')) {
         shared.courseSongs[id] = d.file; saved.songId = 'default';
         if (id === TRACK_ID) { pickedSong = d.file; stopSong(); void menuSong(); }
+      } else if (d.kind === 'refresh-cache') {
+        bridge.send({ type: 'media-refresh-cache' });
+        if (ownOrigin) shared.bridge.send({ type: 'own-media-list' });
+        syncAtlasSource(true);
       }
       saveCustomization(shared.coursePicks); refreshMedia();
+      if (id === TRACK_ID && ['source', 'files', 'folder', 'clear-folder'].includes(d.kind)) syncAtlasSource();
     });
     garage.setVisible(false);
     lifetime.defer(() => { garage.setVisible(false); garage.setHandlers({ action: null, sound: null, changeTrack: null }); });
@@ -774,8 +878,8 @@ async function boot(course, options, lifetime, isCurrent) {
     rise(s) { return this.on ? Math.max(.6, gentle.rise(s)) : s; },
     fade(s) { return this.on ? Math.max(1, gentle.fade(s)) : s; } };
   // The flash canvas is a plain page canvas (never a texture), so the web's display-only Scrolller stills may fill it (never its clips).
-  const cueBurst = createFlashBurst({ source: seed => cardMedia?.sourceForFlash(seed) || devicePictures?.sourceForFlash(seed) || pictures?.stillFor(seed) || null,
-    pool: () => cardMedia?.flashCount || devicePictures?.flashCount || pictures?.stillCount || 0,   // never the same picture twice in one burst
+  const cueBurst = createFlashBurst({ source: seed => (atlasHandlesSource() && mediaAtlas?.stillFor(seed)) || cardMedia?.sourceForFlash(seed) || devicePictures?.sourceForFlash(seed) || pictures?.stillFor(seed) || null,
+    pool: () => (atlasHandlesSource() ? mediaAtlas?.stillCount : 0) || cardMedia?.flashCount || devicePictures?.flashCount || pictures?.stillCount || 0,   // never the same picture twice in one burst
     photosafe, gentle: cueSafety });
   devicePictures?.holdFlash(() => cueBurst.busy);   // a card keeps its picture until it ends
   let cueRunSeen = null, cueRevision = -1;
@@ -1578,6 +1682,12 @@ async function boot(course, options, lifetime, isCurrent) {
         if (!lifetime.alive) return;
       }
       if (qs.get('profileLoad') === '1') debug.readyGraphs = renderer.stats().compiledGraphs;
+      if (syncedLibVer !== (library.version ?? 0) || syncedSource !== coursePick.source || syncedDeviceRows !== (scrolller?.deviceRows || null)) syncAtlasSource();
+      if (atlasInitPromise && mediaAtlas && !mediaAtlas.ready) {
+        showLights('Getting the pictures ready', 0.985);
+        await Promise.race([atlasInitPromise, new Promise(r => setTimeout(r, 4000))]);
+        if (!lifetime.alive) return;
+      }
       if (!isCurrent()) return;
       renderer.beginCourse(); // Covered preparation must not count toward a later quality verdict.
       warmedTier = renderer.tier;
@@ -1613,7 +1723,7 @@ async function boot(course, options, lifetime, isCurrent) {
   else if (options.race) startRace();
   if (BOT && !link) botT = performance.now() + 2500;   // attract: a short look at the menu, then race (never with a lobby)
 
-  let fpsN = 0, fpsT = performance.now(), telT = 0;
+  let fpsN = 0, fpsT = performance.now(), telT = 0, maxFaces = 0;
 
   const DIAG = (location.port === '8790' || location.port === '8792') && (location.hostname === '127.0.0.1' || location.hostname === 'localhost');
 
@@ -1875,6 +1985,7 @@ async function boot(course, options, lifetime, isCurrent) {
     cueBurst.update(frameDt, { paused: frozen, aspect: renderer.aspect, screen: effects.screen,
       flashes: [effects.screen, payoff.flash] });
     // Nothing draws the world in the garage, under the counter or behind the staged warm: sync only, no decode or swap.
+    if (syncedLibVer !== (library.version ?? 0) || syncedSource !== coursePick.source || syncedDeviceRows !== (scrolller?.deviceRows || null)) syncAtlasSource();
     devicePictures?.update(frameDt, frozen || state === 'menu' || lights.covered || !!(deferred && !deferred.done), cueSafety.on || !!feel.get('gentle.on'));
     const wordLive = words && song ? words.update(songS,
       { s: pv[S.s], lat: pv[S.lateral], speedMps: Math.max(0, pv[S.speedPct]) * feel.get('speed.topMps') }) : NO_WORDS;
@@ -1999,7 +2110,18 @@ async function boot(course, options, lifetime, isCurrent) {
       Object.assign(debug, renderer.stats());
       debug.sfx = audio.sfx;
       debug.shadowMode = world.shadows ? world.shadows.mode : 'none';
-      if (bridge.hosted && now - telT >= 5000) { telT = now; bridge.telemetry({ fps: debug.fps, ...renderer.stats() }); }
+      const mediaStats = world.media?.stats?.() || null;
+      const webFaces = mediaStats?.webPictures?.faces || 0;
+      const atlasFaces = mediaStats?.atlasFaces || 0;
+      const faces = atlasFaces || webFaces;
+      if (faces > maxFaces) maxFaces = faces;
+      const mediaReady = atlasHandlesSource() ? (mediaAtlas?.readyCount || 0) : (pictures?.ready || 0);
+      debug.faces = faces; debug.maxFaces = maxFaces; debug.mediaReady = mediaReady;
+      debug.atlasFaces = atlasFaces; debug.mediaMode = mediaMode;
+      if (bridge.hosted && now - telT >= 5000) {
+        telT = now;
+        bridge.telemetry({ fps: debug.fps, ...renderer.stats(), faces, maxFaces, mediaReady, atlasFaces, mediaMode, mediaCount: atlasHandlesSource() ? (mediaAtlas?.totalCount || 0) : (pictures?.count || 0) });
+      }
       // dev server only (node dev/serve.mjs prints it): what the tester's own browser actually runs
       if (DIAG && now - diagT >= 10000) { diagT = now; try { navigator.sendBeacon('/__diag', JSON.stringify({ fps: debug.fps, backend: debug.backend, gpu: debug.gpu, tier: renderer.tier, art: debug.art, song: audio.music ? { chart: debug.chart || null, playing: audio.music.playing, has: !!audio.music.song, t: Math.round(audio.music.songS), ctx: audio.state } : 'no-music', words: words ? words.pops + '/' + words.total : null, colossi: debug.colossi.length, lap: debug.lap, s: Math.round(debug.s || 0), stats: renderer.stats(), w: innerWidth, h: innerHeight, dpr: devicePixelRatio, ua: navigator.userAgent })); } catch { /* best effort */ } }
     }
@@ -2007,6 +2129,7 @@ async function boot(course, options, lifetime, isCurrent) {
   /** GARAGE FIRST: while the lights warm (lights.busy) the frame is the menu's own: input and cards, the menu's
    *  audio, the garage. The world (visibility, camera, render targets, the tier hold) belongs to the warm. */
   function menuFrame(now) {
+    if (syncedLibVer !== (library.version ?? 0) || syncedSource !== coursePick.source || syncedDeviceRows !== (scrolller?.deviceRows || null)) syncAtlasSource();
     if (!renderer.frameDue(now)) return;
     const { frameDt } = clock.frame(now);
     const a = actions.sample();

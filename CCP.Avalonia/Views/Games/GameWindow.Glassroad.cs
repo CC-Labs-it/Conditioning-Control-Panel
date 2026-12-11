@@ -45,8 +45,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal bool GlassroadWatchRunning => _grWatch?.IsEnabled == true;
         private bool _grOpen, _grEarlyInitSent, _grPinged, _grUnresponsive, _grCounterOpen;
         private DateTime _grLastBeatUtc = DateTime.UtcNow, _grLastProgressUtc = DateTime.UtcNow;
+        private DateTime _grLastTelemetryLogUtc = DateTime.MinValue;
         private DateTime? _grLastLoadingUtc;   // #1543: the page's last `loading` frame (a course build may follow)
         private DispatcherTimer? _grWatch;
+        private static readonly Lazy<int?> CachedDisplayHz = new(() =>
+            int.TryParse(Environment.GetEnvironmentVariable("CCP_DISPLAY_REFRESH_HZ"),
+                System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var hz) && hz > 0
+                ? hz
+                : OperatingSystem.IsLinux() ? Program.ProbeDrmRefreshHz() : null);
 
         /// <summary>Test seam: the last net relay; done once its reply is queued on the UI thread.</summary>
         internal Task GlassroadPending { get; private set; } = Task.CompletedTask;
@@ -138,11 +144,37 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 bool online = !string.IsNullOrEmpty(uid) && !string.IsNullOrEmpty(PbpAuthToken());
                 var init = GlassroadHostRules.InitFrame(online ? uid : null, s.UserDisplayName, GlassroadTier(),
                     GentleVisuals.On, s.GentleFadeSeconds, s.GentleSpeed, GlassroadPicturesOn(), PrizeOwnership.Grants, GlassroadToysConnected);
+                var caps = (JObject)init["caps"]!;
                 if (_server != null && PageUrl != null)
-                    init["caps"]!["ownMedia"] = GlassroadOwnMediaSelection.Cap(PageUrl.GetLeftPart(UriPartial.Authority));
+                    caps["ownMedia"] = GlassroadOwnMediaSelection.Cap(
+                        PageUrl.GetLeftPart(UriPartial.Authority),
+                        folderPicker: true,
+                        folderName: CurrentGlassroadFolderName());
+                bool webkitView = RaceShell == null || RaceShell.IsWebKitHelper;
+                bool shmCompositor = webkitView && IsWebKitShmActive();
+                caps["hw"] = GlassroadHostRules.HardwareCaps(
+                    SoftwareRender.CurrentHardwareCapabilities(),
+                    SoftwareRender.FloorActive,
+                    shmCompositor,
+                    CachedDisplayHz.Value);
+                var force = GlassroadHostRules.SelectForceRenderer(
+                    SoftwareRender.FloorActive,
+                    Environment.GetEnvironmentVariable("CCP_RACE_FORCE_WEBGL2"),
+                    Environment.GetEnvironmentVariable("CCP_RACE_SW_RENDER"),
+                    forceWebgl2Fallback: RaceShell?.IsWebKitHelper == true);
+                if (force != null) caps["forceRenderer"] = force;
                 PostNow(init);
             }
             catch (Exception ex) { Log.Debug("Glassroad: init post failed: {E}", ex.Message); }
+        }
+
+        private static bool IsWebKitShmActive()
+        {
+            if (!OperatingSystem.IsLinux()) return false;
+            static bool Exists(string p) => System.IO.File.Exists(p) || System.IO.Directory.Exists(p);
+            return LinuxWebKitEnv.ForceShmDefault(Environment.GetEnvironmentVariable, Exists) == "1"
+                || (Environment.GetEnvironmentVariable(LinuxWebKitEnv.ForceShm) == "1"
+                    && Environment.GetEnvironmentVariable(LinuxWebKitEnv.DisableDmabuf) != "1");
         }
 
         /// <summary>The server's last effective tier, else the entitlement this head knows (display only: the
@@ -200,6 +232,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     case "own-media-list":
                         OnGlassroadOwnMediaList();
                         return true;
+                    case "own-media-pick":
+                        _ = OnGlassroadOwnMediaPickAsync();
+                        return true;
+                    case "own-media-clear-folder":
+                        OnGlassroadOwnMediaClearFolder();
+                        return true;
+                    case "media-refresh-cache":
+                        OnGlassroadRefreshMediaCache();
+                        return true;
+                    case "telemetry":
+                        LogGlassroadTelemetry(o);
+                        return true;
                     case "scrolller-niches":
                         SetGlassroadNiches(o);
                         return true;
@@ -230,6 +274,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 return true;
             }
             return false;
+        }
+
+        private void LogGlassroadTelemetry(JObject o)
+        {
+            var now = DateTime.UtcNow;
+            if ((now - _grLastTelemetryLogUtc).TotalSeconds < 4.0) return;
+            _grLastTelemetryLogUtc = now;
+            var fps = (double?)o["fps"] ?? (double?)o["renderFps"];
+            var frameMs = (double?)o["frameMs"] ?? (double?)o["ms"] ?? (double?)o["displayMs"];
+            var tier = (string?)o["tier"] ?? "?";
+            var backend = (string?)o["backend"] ?? "?";
+            var faces = (int?)o["faces"];
+            var maxFaces = (int?)o["maxFaces"];
+            var scale = (double?)o["renderScale"];
+            var gpu = (string?)o["gpu"];
+            Log.Information("[Glassroad] telemetry: fps={Fps} frameMs={FrameMs} tier={Tier} backend={Backend} scale={Scale} faces={Faces} maxFaces={MaxFaces} gpu={Gpu}",
+                fps is { } f ? Math.Round(f, 1).ToString(System.Globalization.CultureInfo.InvariantCulture) : "?",
+                frameMs is { } ms ? Math.Round(ms, 2).ToString(System.Globalization.CultureInfo.InvariantCulture) : "?",
+                tier, backend,
+                scale is { } sc ? Math.Round(sc, 2).ToString(System.Globalization.CultureInfo.InvariantCulture) : "?",
+                faces?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?",
+                maxFaces?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?",
+                string.IsNullOrEmpty(gpu) ? "?" : gpu);
         }
 
         // WPF GlassroadHostService.cs:321-345: pause the race and keep one close hook.

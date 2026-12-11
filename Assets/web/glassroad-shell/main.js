@@ -24,8 +24,46 @@ function serverRequest(net, server, pathname, search, request) {
   return net.fetch(target.href, { method: request.method, headers });
 }
 
-function windowOptions(ses) {
-  return { width: 1280, height: 800, show: true, webPreferences: { session: ses,
+function displayRect(display) {
+  return display && (display.workArea || display.bounds) ? (display.workArea || display.bounds) : null;
+}
+
+function isHorizontalDisplay(display) {
+  const rect = displayRect(display);
+  return !!rect && rect.width >= rect.height;
+}
+
+function pickHorizontalDisplay(displays, primary) {
+  if (isHorizontalDisplay(primary)) return primary;
+  const list = Array.isArray(displays) ? displays.filter(Boolean) : [];
+  const horizontal = list.filter(isHorizontalDisplay);
+  if (horizontal.length > 0) {
+    horizontal.sort((a, b) => {
+      const ra = displayRect(a);
+      const rb = displayRect(b);
+      if (ra.y !== rb.y) return ra.y - rb.y;
+      return (rb.x + rb.width) - (ra.x + ra.width);
+    });
+    return horizontal[0];
+  }
+  return primary || list[0] || null;
+}
+
+function centeredBoundsOnDisplay(display, desiredWidth = 1280, desiredHeight = 800) {
+  const rect = displayRect(display);
+  if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+  const width = Math.max(1, Math.min(desiredWidth, rect.width));
+  const height = Math.max(1, Math.min(desiredHeight, rect.height));
+  const x = Math.round(rect.x + Math.max(0, (rect.width - width) / 2));
+  const y = Math.round(rect.y + Math.max(0, (rect.height - height) / 2));
+  return { x, y, width, height };
+}
+
+function windowOptions(ses, placement = null) {
+  const bounds = placement
+    ? { width: placement.width, height: placement.height, x: placement.x, y: placement.y, center: false }
+    : { width: 1280, height: 800, center: true };
+  return { ...bounds, show: true, webPreferences: { session: ses,
     preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true,
     nodeIntegration: false, webviewTag: false, devTools: false } };
 }
@@ -73,16 +111,22 @@ function allowedPermission(permission, origin, requestingUrl) {
 
 function isElectronMain(proc) { return !!(proc && proc.versions && proc.versions.electron) && proc.type === 'browser'; }
 
-function start({ app, BrowserWindow, ipcMain, session, net }, io = process) {
-  let win = null, origin = null, launched = false, bridgeReady = false, ended = false;
+function start({ app, BrowserWindow, ipcMain, session, net, screen }, io = process) {
+  let win = null, origin = null, launched = false, bridgeReady = false, ended = false, activePlacement = null;
   let pending = [], buffer = '', sequence = 0, held = false;
   const backend = app.commandLine.getSwitchValue('ozone-platform');
   if (backend !== 'x11' && backend !== 'wayland') { app.quit(); return; }
+  const env = io.env || process.env;
+  const swRender = env.CCP_RACE_SW_RENDER === '1' || env.LIBGL_ALWAYS_SOFTWARE === '1';
   app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
-  // A GPU Chromium blocklists (or none: a VM, a remote desktop) falls back to SwiftShader instead of refusing WebGL2, as
-  // WebView2 falls back to WARP on Windows. Chromium calls it unsafe for untrusted pages; this window only ever loads
-  // the race from its own server (navigation, popups and requests are locked below).
-  app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+  app.commandLine.appendSwitch('ignore-gpu-blocklist');
+  // Software fallback stays gated behind CCP_RACE_SW_RENDER=1 or LIBGL_ALWAYS_SOFTWARE=1 so hardware GPUs
+  // keep full WebGPU/Vulkan/ANGLE acceleration while software VMs still fall back cleanly.
+  if (swRender) app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+  if (!swRender && env.CCP_RACE_FORCE_WEBGL2 !== '1') {
+    app.commandLine.appendSwitch('enable-unsafe-webgpu');
+    app.commandLine.appendSwitch('enable-features', 'Vulkan,WebGPU');
+  }
   const send = message => {
     if (!ended && message && typeof message === 'object' && !Array.isArray(message)) {
       try { io.stdout.write(encode(message)); } catch { stop(); }
@@ -124,13 +168,19 @@ function start({ app, BrowserWindow, ipcMain, session, net }, io = process) {
       if (!raceOrigin(incoming) || !['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 403 });
       return serverRequest(net, url, incoming.pathname, incoming.search, request);
     });
-    // https://ccp.assets/<rel> is the asset server's /ccp.assets/<rel> (its CORS answer lets the page texture it).
+    // https://ccp.assets/<rel> is the asset server's /ccp.assets/<rel>, and https://ccp.assets/ccp.race-folder/<gen>/<rel>
+    // maps straight to /ccp.race-folder/<gen>/<rel> on the asset server (its CORS/token gate stays intact).
     // Any other https request the filter below let through (the room's signed songs) goes out unchanged.
     ses.protocol.handle('https', request => {
       const incoming = new URL(request.url);
       if (!mediaHost(incoming)) return ses.fetch(request, { bypassCustomProtocolHandlers: true });
       if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 403 });
-      return serverRequest(net, url, '/ccp.assets' + incoming.pathname, incoming.search, request);
+      const targetPath = incoming.pathname.startsWith('/ccp.race-folder/')
+        || incoming.pathname.startsWith('/ccp.race-scrolller/')
+        || incoming.pathname.startsWith('/ccp.race-atlas/')
+        ? incoming.pathname
+        : '/ccp.assets' + incoming.pathname;
+      return serverRequest(net, url, targetPath, incoming.search, request);
     });
     ses.setPermissionRequestHandler((contents, permission, callback, details) =>
       callback(contents === win?.webContents && allowedPermission(permission, origin, details?.requestingUrl || contents.getURL())));
@@ -138,7 +188,38 @@ function start({ app, BrowserWindow, ipcMain, session, net }, io = process) {
       contents === win?.webContents && allowedPermission(permission, origin, requestingOrigin));
     ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) =>
       callback({ cancel: !allowedRequest(details.url, origin) }));
-    win = new BrowserWindow(windowOptions(ses));
+    let gpuMeta = null;
+    if (typeof app.getGPUInfo === 'function') {
+      try {
+        const info = await app.getGPUInfo('basic');
+        if (ended) return;
+        const glRenderer = info && info.auxAttributes && info.auxAttributes.glRenderer ? info.auxAttributes.glRenderer : null;
+        const devices = Array.isArray(info && info.gpuDevice)
+          ? info.gpuDevice.map(d => ({ vendorId: d.vendorId, deviceId: d.deviceId, active: !!d.active }))
+          : null;
+        if (glRenderer || (devices && devices.length)) {
+          gpuMeta = {};
+          if (glRenderer) gpuMeta.glRenderer = glRenderer;
+          if (devices && devices.length) gpuMeta.gpuDevice = devices;
+        }
+      } catch {}
+    }
+    let placement = null;
+    if (screen && typeof screen.getAllDisplays === 'function') {
+      try {
+        const displays = screen.getAllDisplays();
+        const primary = typeof screen.getPrimaryDisplay === 'function' ? screen.getPrimaryDisplay() : null;
+        placement = centeredBoundsOnDisplay(pickHorizontalDisplay(displays, primary));
+      } catch {}
+    }
+    activePlacement = placement;
+    win = new BrowserWindow(windowOptions(ses, placement));
+    if (placement && typeof win.setPosition === 'function') {
+      win.setPosition(placement.x, placement.y);
+      win.once('ready-to-show', () => {
+        if (win && !win.isDestroyed()) win.setPosition(placement.x, placement.y);
+      });
+    }
     win.removeMenu();
     const web = win.webContents;
     web.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -159,7 +240,7 @@ function start({ app, BrowserWindow, ipcMain, session, net }, io = process) {
     win.on('blur', () => { held = false; send({ type: 'shell-focus', active: false }); });
     send({ type: 'shell-focus', active: win.isFocused() });
     win.on('closed', stop);
-    web.once('dom-ready', () => send({ type: 'shell-loaded', displayBackend: backend }));
+    web.once('dom-ready', () => send({ type: 'shell-loaded', displayBackend: backend, ...(gpuMeta || {}) }));
     try { await win.loadURL(RACE_ORIGIN + url.pathname + url.search); } catch { stop(); }
   }
 
@@ -172,7 +253,13 @@ function start({ app, BrowserWindow, ipcMain, session, net }, io = process) {
       if (!url) { stop(); return; }
       launched = true; origin = RACE_ORIGIN;
       open(url).catch(stop);
-    } else if (message.type === 'focus') { if (win && !win.isDestroyed()) { win.show(); win.focus(); } }
+    } else if (message.type === 'focus') {
+      if (win && !win.isDestroyed()) {
+        if (activePlacement && typeof win.setPosition === 'function') win.setPosition(activePlacement.x, activePlacement.y);
+        win.show();
+        win.focus();
+      }
+    }
     else if (message.type === 'shell-close') stop();
     else if (typeof message.type === 'string') {
       if (bridgeReady && win && !win.isDestroyed()) win.webContents.send('ccp:host-message', message);
@@ -199,4 +286,4 @@ if (isElectronMain(process)) {
   electron.protocol.registerSchemesAsPrivileged([{ scheme: 'ccp-race', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
   start(electron);
 }
-module.exports = { launchUrl, allowedRequest, allowedPermission, windowOptions, encode, decode, start, isElectronMain };
+module.exports = { launchUrl, allowedRequest, allowedPermission, windowOptions, pickHorizontalDisplay, centeredBoundsOnDisplay, encode, decode, start, isElectronMain };

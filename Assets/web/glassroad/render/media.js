@@ -18,15 +18,15 @@
  */
 import {
   Group, Mesh, InstancedMesh, PlaneGeometry, CylinderGeometry, BufferGeometry, Float32BufferAttribute,
-  InstancedBufferAttribute, CanvasTexture, Texture, SRGBColorSpace, LinearFilter, MeshBasicNodeMaterial, AdditiveBlending,
-  DoubleSide, FrontSide, Matrix4, Vector3, Vector4, Color,
+  InstancedBufferAttribute, CanvasTexture, Texture, DataArrayTexture, SRGBColorSpace, LinearFilter, LinearMipmapLinearFilter, ClampToEdgeWrapping,
+  MeshBasicNodeMaterial, AdditiveBlending, DoubleSide, FrontSide, Matrix4, Vector3, Vector4, Color,
 } from 'three/webgpu';
 import {
-  texture, uv, vec2, vec3, float, uniform, instancedBufferAttribute, attribute, cos, sin, hue, mix, smoothstep,
-  max, abs, fract, pow, fwidth,
+  texture, uv, vec2, vec3, float, int, uniform, instancedBufferAttribute, attribute, cos, sin, hue, mix, smoothstep,
+  max, min, abs, fract, floor, mod, clamp, pow, fwidth,
 } from 'three/tsl';
 import { Q } from './quality.js';
-import { memoryTier } from './deviceClass.js';   // decoder counts budget on the DEVICE, whatever Quality is pinned
+import { DEVICE, memoryTier } from './deviceClass.js';   // decoder counts budget on the DEVICE, whatever Quality is pinned
 import {
   mediaLook, tierOf, roadSamples, placeBillboard, haloSlots, haloPoseInto, tunnelLayout, spinSafeCrop, fitCover,
   createUploadBudget, urlAllowed, creditText, colourOf, slotColour,
@@ -62,6 +62,52 @@ const TAU = Math.PI * 2;
 const M4 = new Matrix4(), VX = new Vector3(), VY = new Vector3(), VZ = new Vector3(), VP = new Vector3(), EYE = new Vector3();
 const SX = new Vector3(), SY = new Vector3(), SZ = new Vector3();
 const ZERO = new Matrix4().makeScale(0, 0, 0);
+
+const videoFrames = new WeakMap();
+function trackVideoFrame(el) {
+  if (!el || typeof el.requestVideoFrameCallback !== 'function') return null;
+  let state = videoFrames.get(el);
+  if (state) return state;
+  state = { hasFrame: false, seq: 0, active: true, handle: 0 };
+  const onFrame = () => {
+    if (!state.active) return;
+    state.hasFrame = true;
+    state.seq++;
+    try { state.handle = el.requestVideoFrameCallback(onFrame); } catch { state.active = false; }
+  };
+  videoFrames.set(el, state);
+  try { state.handle = el.requestVideoFrameCallback(onFrame); } catch { state.active = false; }
+  return state;
+}
+function untrackVideoFrame(el) {
+  const state = el ? videoFrames.get(el) : null;
+  if (!state) return;
+  state.active = false;
+  if (state.handle && typeof el.cancelVideoFrameCallback === 'function') {
+    try { el.cancelVideoFrameCallback(state.handle); } catch { /* ignore */ }
+  }
+  videoFrames.delete(el);
+}
+
+function videoHasDims(el) {
+  return !!el && !el.error && !el.seeking && el.readyState >= 2 && el.videoWidth > 0 && el.videoHeight > 0;
+}
+
+function canUploadSource(el, kind) {
+  if (!el || el.error) return false;
+  if (kind === 'image') {
+    return !!el.complete && el.naturalWidth > 0 && (!('naturalHeight' in el) || el.naturalHeight > 0);
+  }
+  if (kind === 'video') {
+    if (!videoHasDims(el)) return false;
+    if (typeof el.requestVideoFrameCallback === 'function') {
+      const state = videoFrames.get(el);
+      if (state && (!state.hasFrame || el.paused || el.ended)) return false;
+    }
+    return true;
+  }
+  return el.width > 0 && el.height > 0;
+}
 
 // Facing overlays keep depth testing while remaining distinct at long cross-level views.
 function mediaDepthLayer(material, layer = 1) {
@@ -207,7 +253,7 @@ export function createMediaSlots(scene, track, opts = {}) {
   const buildTier = opts.tier || Q.name, T = tierOf(buildTier, M);
   const group = new Group();
   group.name = 'media';
-  const empty = { object: group, slots: [], videoCapacity: 0, setSource: () => false, setDisplayFeed() {}, update() {}, dispose() { if (scene) scene.remove(group); }, stats: () => ({ slots: 0, draws: 0, uploads: 0 }) };
+  const empty = { object: group, slots: [], videoCapacity: 0, setSource: () => false, setDisplayFeed() {}, setAtlasFeed() {}, update() {}, dispose() { if (scene) scene.remove(group); }, stats: () => ({ slots: 0, draws: 0, uploads: 0, atlasFaces: 0 }) };
   if (!layout) { if (scene) scene.add(group); return empty; }
   const samples = opts.samples || roadSamples(track, M.checkStepM);
 
@@ -295,6 +341,56 @@ export function createMediaSlots(scene, track, opts = {}) {
   for (const im of [borders, backs, rims, strips]) { im.frustumCulled = false; group.add(im); if (!N) im.count = 0; }
   borders.renderOrder = 2; strips.renderOrder = 3;
 
+  // ---- preloaded GPU media atlas (Approach B) ----
+  const worldSlots = [];
+  for (const sl of slots) {
+    if (sl.frame === 'card') { sl.atlasIndex = -1; continue; }
+    sl.atlasIndex = worldSlots.length;
+    worldSlots.push(sl);
+  }
+  const worldCount = Math.max(1, worldSlots.length);
+  const atlasCropArr = new Float32Array(worldCount * 4);
+  const atlasMetaArr = new Float32Array(worldCount * 4);
+  const atlasInfoArr = new Float32Array(worldCount * 4);
+  for (let k = 0; k < worldCount; k++) {
+    const sl = worldSlots[k];
+    atlasCropArr.set([0.5, 0.5, 1, 1], k * 4);
+    // Safe defaults [layer=0, cols=1, frames=1, fps=0] so warmAll() never divides by zero.
+    atlasMetaArr.set([0, 1, 1, 0], k * 4);
+    atlasInfoArr.set([sl ? sl.hue0 : 0, sl ? sl.spinDir : 1, sl ? (sl.index * 0.618) % 1 : 0, 0], k * 4);
+  }
+  const atlasCropAttr = new InstancedBufferAttribute(atlasCropArr, 4);
+  const atlasMetaAttr = new InstancedBufferAttribute(atlasMetaArr, 4);
+  const atlasInfoAttr = new InstancedBufferAttribute(atlasInfoArr, 4);
+  const placeholderAtlasData = new Uint8Array(2 * 2 * 4);
+  for (let i = 0; i < placeholderAtlasData.length; i += 4) {
+    placeholderAtlasData[i] = 0x15; placeholderAtlasData[i + 1] = 0x12; placeholderAtlasData[i + 2] = 0x1b; placeholderAtlasData[i + 3] = 0xff;
+  }
+  const isLinuxWebKit = (() => {
+    const ua = String(globalThis.navigator?.userAgent || '');
+    return /Linux/.test(ua) && /AppleWebKit\//.test(ua) && !/(Chrome|Chromium|Edg|Firefox)\//.test(ua);
+  })();
+  const atlasMipmaps = !(DEVICE?.shmCompositor || DEVICE?.swRender || isLinuxWebKit);
+  const placeholderAtlasTex = new DataArrayTexture(placeholderAtlasData, 2, 2, 1);
+  placeholderAtlasTex.flipY = false;
+  placeholderAtlasTex.colorSpace = SRGBColorSpace;
+  placeholderAtlasTex.minFilter = atlasMipmaps ? LinearMipmapLinearFilter : LinearFilter;
+  placeholderAtlasTex.magFilter = LinearFilter;
+  placeholderAtlasTex.anisotropy = atlasMipmaps ? 4 : 1;
+  placeholderAtlasTex.wrapS = ClampToEdgeWrapping;
+  placeholderAtlasTex.wrapT = ClampToEdgeWrapping;
+  placeholderAtlasTex.generateMipmaps = atlasMipmaps;
+  placeholderAtlasTex.needsUpdate = true;
+  const atlasTexNode = texture(placeholderAtlasTex);
+  const atlasTilePx = uniform(256);
+  const atlasMat = atlasMaterial(atlasTexNode, instancedBufferAttribute(atlasCropAttr, 'vec4'),
+    instancedBufferAttribute(atlasMetaAttr, 'vec4'), instancedBufferAttribute(atlasInfoAttr, 'vec4'), atlasTilePx, U, M);
+  const atlasMesh = new InstancedMesh(plane, atlasMat, worldCount);
+  atlasMesh.frustumCulled = false;
+  atlasMesh.name = 'media-atlas';
+  atlasMesh.count = 0;
+  group.add(atlasMesh);
+
   // glass stalks under the billboards
   const bbs = slots.filter((s) => s.stalk);
   let stalks = null;
@@ -313,7 +409,7 @@ export function createMediaSlots(scene, track, opts = {}) {
       const L = VY.length(); VY.normalize();
       VX.set(1, 0, 0); if (Math.abs(VX.dot(VY)) > 0.9) VX.set(0, 0, 1);
       VZ.crossVectors(VX, VY).normalize(); VX.crossVectors(VY, VZ).normalize();
-      M4.makeBasis(VX, VY.clone().multiplyScalar(L), VZ).setPosition(top[0], top[1], top[2]);
+      M4.makeBasis(VX, SY.copy(VY).multiplyScalar(L), VZ).setPosition(top[0], top[1], top[2]);
       stalks.setMatrixAt(i, M4);
     });
     stalks.frustumCulled = false; stalks.name = 'media-stalk'; group.add(stalks);
@@ -437,7 +533,8 @@ export function createMediaSlots(scene, track, opts = {}) {
       if (sharedVideos.size >= videoCapacity()) return false;
       owner = sharedPool.find(p => !p.el);
       if (!owner) return false;
-      owner.el = el; owner.ready = false; owner.uploaded = false; owner.still = still; owner.stale = true;
+      owner.el = el; owner.ready = false; owner.uploaded = false; owner.still = still; owner.stale = true; owner.lastFrameSeq = -1;
+      if (!still) trackVideoFrame(el);
       sharedVideos.set(el, owner);
     }
     owner.refs.add(index); o.shared = owner; o.tex = owner.tex; o.mesh.userData.mediaTex = owner.tex;
@@ -449,22 +546,32 @@ export function createMediaSlots(scene, track, opts = {}) {
     if (!owner) return;
     owner.refs.delete(index);
     if (!owner.refs.size) {
+      if (!owner.still) untrackVideoFrame(owner.el);
       sharedVideos.delete(owner.el); budget.list[owner.src].on = false;
       if (!owner.idleDisposed) owner.tex.dispose();
       clearVideoCanvas(owner); owner.idleDisposed = true;
-      owner.el = null; owner.ready = false; owner.uploaded = false;
+      owner.el = null; owner.ready = false; owner.uploaded = false; owner.lastFrameSeq = -1;
     }
     o.shared = null; o.tex = o.baseTex; o.mesh.userData.mediaTex = o.baseTex;
   }
 
   // ---- placement of every instance (halo slots move, tier changes hide or show) ----
   let shownTier = null;
+  let atlasFeed = null, seenAtlasVersion = -1, atlasDirty = false;
   const hidden = (sl) => (sl.frame === 'billboard' && !sl.phone && tierOf(Q.name, M).phoneOnly);
   function placeSlot(sl) {
     const off = hidden(sl), o = own.get(sl.index), stripH = Math.min(sl.h * M.stripShare, sl.w / 7);
     const im = screenMeshes[sl.p];
-    const active = !!o?.ready;
-    if (off || active) im.setMatrixAt(sl.k, ZERO); else im.setMatrixAt(sl.k, slotMatrix(sl, M4));
+    const active = !!(o?.ready && (o.shared
+      ? (o.shared.uploaded && !o.shared.uploadError && o.shared.tex.image !== o.shared.canvas)
+      : (o.tex?.image && o.tex.image !== blankSource)));
+    const atlasActive = !!(atlasFeed && atlasFeed.ready && sl.atlasIndex >= 0);
+    if (off || active || atlasActive) im.setMatrixAt(sl.k, ZERO); else im.setMatrixAt(sl.k, slotMatrix(sl, M4));
+    if (sl.atlasIndex >= 0 && atlasMesh.count > 0) {
+      if (!atlasActive || off || active) atlasMesh.setMatrixAt(sl.atlasIndex, ZERO);
+      else atlasMesh.setMatrixAt(sl.atlasIndex, slotMatrix(sl, M4));
+      atlasDirty = true;
+    }
     if (off) { for (const x of [borders, backs, rims, strips]) x.setMatrixAt(sl.index, ZERO); }
     else {
       borders.setMatrixAt(sl.index, slotMatrix(sl, M4, { w: sl.w + M.borderM * 2, h: sl.h + M.borderM * 2, lift: -0.06 }));
@@ -489,8 +596,13 @@ export function createMediaSlots(scene, track, opts = {}) {
     const dx = -(sl.w / 2) + stripH * 3.4;
     mesh.matrix.elements[12] += sl.X[0] * dx; mesh.matrix.elements[13] += sl.X[1] * dx; mesh.matrix.elements[14] += sl.X[2] * dx;
   }
+  const flushMeshes = [...screenMeshes, borders, backs, rims, strips];
   function flush() {
-    for (const im of [...screenMeshes, borders, backs, rims, strips]) im.instanceMatrix.needsUpdate = true;
+    for (const im of flushMeshes) im.instanceMatrix.needsUpdate = true;
+    if (atlasDirty && atlasMesh.count > 0) {
+      atlasMesh.instanceMatrix.needsUpdate = true;
+      atlasDirty = false;
+    }
   }
   function placeAll() { for (const sl of slots) placeSlot(sl); flush(); shownTier = Q.name; }
   placeAll();
@@ -542,7 +654,10 @@ export function createMediaSlots(scene, track, opts = {}) {
     }
     const ready = () => {
       if (own.get(sl.index) !== o || o.el !== el) return;
-      const w = el.videoWidth || el.naturalWidth || el.width || 1, h = el.videoHeight || el.naturalHeight || el.height || 1;
+      const canNow = src.kind === 'video' ? videoHasDims(el) : canUploadSource(el, src.kind);
+      if (!canNow) return;
+      const w = src.kind === 'image' ? el.naturalWidth : src.kind === 'video' ? el.videoWidth : el.width;
+      const h = src.kind === 'image' ? (el.naturalHeight ?? w) : src.kind === 'video' ? el.videoHeight : el.height;
       const c = fitCover(w / h, sl.w / sl.h);
       crop.set(c.cx, c.cy, c.sx, c.sy);
       if (o.shared) {
@@ -551,8 +666,9 @@ export function createMediaSlots(scene, track, opts = {}) {
           budget.list[o.shared.src].due = uploadClock;
         }
         // Keep the placeholder until this owner's first budgeted upload, including on phone.
-        o.ready = o.shared.uploaded;
+        o.ready = o.shared.uploaded && !o.shared.uploadError;
       } else {
+        if (!canUploadSource(el, src.kind)) return;
         // r186 keeps an uploaded regular texture's allocation size until disposal.
         if (o.persistent) tex.dispose();
         tex.image = el; tex.needsUpdate = true;
@@ -560,13 +676,28 @@ export function createMediaSlots(scene, track, opts = {}) {
       }
       placeSlot(sl); flush();
     };
+    const onError = () => {
+      if (own.get(sl.index) !== o || o.el !== el) return;
+      o.ready = false;
+      if (!o.shared && o.tex) {
+        o.tex.image = blankSource;
+        o.tex.needsUpdate = true;
+      }
+      placeSlot(sl); flush();
+    };
     own.set(sl.index, o);
     const event = src.kind === 'image' ? 'load' : 'loadeddata';
-    o.unlisten = () => el.removeEventListener?.(event, ready);
-    if (src.kind === 'image') { if (el.complete && el.naturalWidth) ready(); else el.addEventListener('load', ready, { once: true }); }
+    o.unlisten = () => {
+      el.removeEventListener?.(event, ready);
+      if (src.kind === 'video') el.removeEventListener?.('canplay', ready);
+      el.removeEventListener?.('error', onError);
+    };
+    el.addEventListener?.('error', onError, { once: true });
+    if (src.kind === 'image') { if (canUploadSource(el, 'image')) ready(); else el.addEventListener('load', ready, { once: true }); }
     else if (src.kind === 'video') {
       el.addEventListener('loadeddata', ready, { once: true });
-      if (el.readyState >= 2) ready();
+      el.addEventListener('canplay', ready, { once: true });
+      if (videoHasDims(el)) ready();
       playback.retain(el);
     } else ready();
     if (src.kind !== 'image' && !o.shared) o.src = budget.add({ every: 1 / (src.kind === 'video' ? T.videoFps : T.sourceFps), kind: 'own', slot: sl.index });
@@ -646,6 +777,89 @@ export function createMediaSlots(scene, track, opts = {}) {
   const picks = [];
   const haloSlotsOf = haloSpec ? slots.slice(haloStart, haloStart + haloN) : [];
   const flyingSlots = slots.filter(sl => sl.flight);
+  const atlasVideoPosterOnly = opts.atlasVideo === false || (() => {
+    try { return new URLSearchParams(globalThis.location?.search || '').get('atlasVideo') === 'poster'; }
+    catch { return false; }
+  })();
+  const hybridSlots = new Map();
+  const hybridNearest = [];
+  const hybridDrop = [];
+  let hybridTimer = 0;
+  function syncAtlasBindings() {
+    if (!atlasFeed || !atlasFeed.ready || !worldSlots.length) return;
+    for (let k = 0; k < worldSlots.length; k++) {
+      const sl = worldSlots[k];
+      const b = atlasFeed.slotBinding(k);
+      const c = fitCover(b.aspect || 1, sl.w / Math.max(0.01, sl.h));
+      atlasCropArr[k * 4] = c.cx;
+      atlasCropArr[k * 4 + 1] = c.cy;
+      atlasCropArr[k * 4 + 2] = c.sx;
+      atlasCropArr[k * 4 + 3] = c.sy;
+      atlasMetaArr[k * 4] = b.layer || 0;
+      atlasMetaArr[k * 4 + 1] = Math.max(1, b.cols || 1);
+      atlasMetaArr[k * 4 + 2] = Math.max(1, b.frames || 1);
+      atlasMetaArr[k * 4 + 3] = Math.max(0, b.fps || 0);
+    }
+    atlasCropAttr.needsUpdate = true;
+    atlasMetaAttr.needsUpdate = true;
+  }
+  function clearHybridVideos() {
+    if (!hybridSlots.size) return;
+    for (const idx of hybridSlots.keys()) drop(idx);
+    hybridSlots.clear();
+  }
+  function syncHybridVideos(maxDrawM) {
+    const videos = atlasFeed?.videoEntries?.();
+    if (atlasVideoPosterOnly || !videos || !videos.length || !atlasFeed?.ready) {
+      clearHybridVideos();
+      return;
+    }
+    const cap = Math.max(0, videoCapacity());
+    if (!cap) { clearHybridVideos(); return; }
+    hybridNearest.length = 0;
+    for (let k = 0; k < worldSlots.length; k++) {
+      const sl = worldSlots[k];
+      if (hidden(sl)) continue;
+      const b = atlasFeed.slotBinding(k);
+      let vidUrl = '';
+      for (let j = 0; j < videos.length; j++) {
+        if (videos[j].layer === b.layer) { vidUrl = videos[j].url; break; }
+      }
+      if (!vidUrl) continue;
+      const d = Math.hypot(sl.C[0] - EYE.x, sl.C[1] - EYE.y, sl.C[2] - EYE.z);
+      if (d > maxDrawM) continue;
+      if (hybridNearest.length < cap) {
+        hybridNearest.push({ sl, url: vidUrl, d });
+        if (hybridNearest.length === cap) hybridNearest.sort((a, c) => a.d - c.d);
+      } else if (d < hybridNearest[cap - 1].d) {
+        hybridNearest[cap - 1].sl = sl;
+        hybridNearest[cap - 1].url = vidUrl;
+        hybridNearest[cap - 1].d = d;
+        hybridNearest.sort((a, c) => a.d - c.d);
+      }
+    }
+    hybridDrop.length = 0;
+    for (const idx of hybridSlots.keys()) {
+      let keep = false;
+      for (let i = 0; i < hybridNearest.length; i++) {
+        if (hybridNearest[i].sl.index === idx && hybridSlots.get(idx) === hybridNearest[i].url) { keep = true; break; }
+      }
+      if (!keep) hybridDrop.push(idx);
+    }
+    for (let i = 0; i < hybridDrop.length; i++) {
+      const idx = hybridDrop[i];
+      drop(idx);
+      hybridSlots.delete(idx);
+      placeSlot(slots[idx]);
+    }
+    for (let i = 0; i < hybridNearest.length; i++) {
+      const item = hybridNearest[i];
+      if (hybridSlots.get(item.sl.index) === item.url) continue;
+      if (setSource(item.sl.id, { kind: 'video', url: item.url })) {
+        hybridSlots.set(item.sl.index, item.url);
+      }
+    }
+  }
   function update(dt, view = {}) {
     if (view.paused) dt = 0;
     playback.tick();
@@ -660,21 +874,49 @@ export function createMediaSlots(scene, track, opts = {}) {
     U.border.value = M.borderGain * (gentle ? M.borderGentle : 1);
     U.rib.value = M.ribGain * (gentle ? M.ribGentle : 1);
 
+    const Tl = tierOf(Q.name, M);
+    const cam = view.camera;
+    if (cam && cam.position) EYE.copy(cam.position); else if (view.eye) EYE.set(view.eye[0], view.eye[1], view.eye[2]);
+    if (atlasFeed) {
+      atlasFeed.update?.(dt, view);
+      if (atlasFeed.ready) {
+        if (atlasMesh.count !== worldSlots.length || atlasFeed.version !== seenAtlasVersion) {
+          atlasTexNode.value = atlasFeed.texture;
+          atlasTilePx.value = atlasFeed.tilePx || 256;
+          const wasEmpty = atlasMesh.count === 0;
+          atlasMesh.count = worldSlots.length;
+          syncAtlasBindings();
+          seenAtlasVersion = atlasFeed.version;
+          if (wasEmpty) placeAll();
+        }
+        hybridTimer += dt;
+        if (hybridTimer >= 0.5 && dt > 0) {
+          hybridTimer = 0;
+          syncHybridVideos(Tl.drawM);
+        }
+      } else if (atlasMesh.count > 0) {
+        clearHybridVideos();
+        atlasTexNode.value = placeholderAtlasTex;
+        atlasMesh.count = 0;
+        atlasDirty = false;
+        placeAll();
+      }
+    }
+
     // the halo orbits (its slot objects are updated in place so ids and indices hold)
-    if (haloSpec && haloSlotsOf.length) {
+    const haloMoved = !!(haloSpec && haloSlotsOf.length && dt > 0 && scroll > 0);
+    if (haloMoved) {
       orbit = (orbit + dt * (haloSpec.orbitRadps ?? 0.05) * scroll) % TAU;
       // in place (perf, polish 6): a fresh haloSlots() a frame was steady race garbage
       for (let k = 0; k < haloSlotsOf.length; k++) placeSlot(haloPoseInto(haloSpec, haloFrame, haloN, orbit, k, haloSlotsOf[k]));
     }
+    const flyingMoved = !!(flyingSlots.length && dt > 0);
     if (opts.extraSlotsDynamic !== false) for (const sl of opts.extraSlots || []) placeSlot(sl);
-    for (const sl of flyingSlots) placeSlot(moveMainframePanel(sl, clock));
-    if (shownTier !== Q.name) placeAll(); else if (haloSlotsOf.length || flyingSlots.length || (opts.extraSlotsDynamic !== false && opts.extraSlots?.length)) flush();
+    if (flyingMoved) for (const sl of flyingSlots) placeSlot(moveMainframePanel(sl, clock));
+    if (shownTier !== Q.name) placeAll(); else if (haloMoved || flyingMoved || (opts.extraSlotsDynamic !== false && opts.extraSlots?.length) || atlasDirty) flush();
     webScreens?.update(dt, view);
 
     // the shared upload budget: nearest overdue programs and live own sources within drawM
-    const cam = view.camera;
-    if (cam && cam.position) EYE.copy(cam.position); else if (view.eye) EYE.set(view.eye[0], view.eye[1], view.eye[2]);
-    const Tl = tierOf(Q.name, M);
     for (const pg of progs) {
       let d = Infinity;
       for (const sl of pg.slots) if (!own.get(sl.index)?.ready && !hidden(sl)) d = Math.min(d, Math.hypot(sl.C[0] - EYE.x, sl.C[1] - EYE.y, sl.C[2] - EYE.z));
@@ -699,28 +941,40 @@ export function createMediaSlots(scene, track, opts = {}) {
       else if (x.kind === 'shared-video') {
         const owner = x.owner;
         if (owner.ready) {
-          const el = owner.el, width = owner.still ? el.naturalWidth || el.width : el.videoWidth, height = owner.still ? el.naturalHeight || el.height : el.videoHeight;
+          const el = owner.el, stillKind = 'naturalWidth' in el ? 'image' : 'canvas';
+          const width = owner.still ? (el.naturalWidth || el.width || 0) : (el.videoWidth || 0);
+          const height = owner.still ? (el.naturalHeight || el.height || 0) : (el.videoHeight || 0);
           // Upload only a decoded frame: a loop seek or stall keeps the last frame, never a black one.
-          const copied = owner.still ? width > 0 && height > 0 : !el.error && el.readyState >= 2 && width > 0 && height > 0;
+          const copied = canUploadSource(el, owner.still ? stillKind : 'video') && width > 0 && height > 0;
           owner.uploadError = el.error ? 'MediaError' + (el.error.code ? ':' + el.error.code : '') : null;
+          if (owner.uploadError && owner.uploaded) {
+            owner.uploaded = false;
+            clearVideoCanvas(owner);
+            owner.tex.needsUpdate = true;
+            for (const index of owner.refs) { const o = own.get(index); if (o) { o.ready = false; placeSlot(slots[index]); } }
+            flush();
+          }
           if (copied && (owner.tex.image !== el || owner.width !== width || owner.height !== height)) {
             // Retain the warmed sampler graph, but release r186's old-size GPU allocation.
             if (!owner.idleDisposed) owner.tex.dispose();
             owner.idleDisposed = true; owner.tex.image = el; owner.width = width; owner.height = height;
           }
           if (copied && (owner.still || owner.stale)) { owner.stale = false; refitStill(owner); }
-          if (copied) {
+          const frameState = owner.still ? null : videoFrames.get(el);
+          const sameBrowserFrame = !!(frameState && owner.uploaded && owner.lastFrameSeq === frameState.seq);
+          if (copied && !sameBrowserFrame) {
             if (!owner.uploaded) {
               owner.uploaded = true;
               for (const index of owner.refs) { const o = own.get(index); if (o) { o.ready = true; placeSlot(slots[index]); } }
               flush();
             }
+            if (frameState) owner.lastFrameSeq = frameState.seq;
             owner.idleDisposed = false; owner.tex.needsUpdate = true;
             owner.uploads++; uploads++; sharedVideoUploads++; sharedVideoUploadsTotal++;
           }
         }
       }
-      else { const o = own.get(x.slot); if (o && o.ready) { o.tex.needsUpdate = true; uploads++; } }
+      else { const o = own.get(x.slot); if (o && o.ready && canUploadSource(o.el, o.kind)) { o.tex.needsUpdate = true; uploads++; } }
       const due = x.due;
       budget.done(i, uploadClock);
       if (x.kind === 'shared-video') x.due = Math.max(uploadClock, due + x.every);
@@ -728,6 +982,8 @@ export function createMediaSlots(scene, track, opts = {}) {
   }
 
   function dispose() {
+    clearHybridVideos();
+    atlasFeed = null;
     webScreens?.dispose(); webScreens = null;
     for (const i of [...own.keys()]) drop(i);
     playback.dispose();
@@ -735,6 +991,8 @@ export function createMediaSlots(scene, track, opts = {}) {
     persistentSources.clear();
     for (const owner of sharedPool) { if (!owner.idleDisposed) owner.tex.dispose(); clearVideoCanvas(owner); }
     for (const pg of progs) pg.tex.dispose();
+    placeholderAtlasTex.dispose();
+    atlasMat.dispose();
     if (creditTex) creditTex.tex.dispose();
     const pooledMaterials = new Set(sourceMaterials.values());
     group.traverse((o) => { if (o.material && !pooledMaterials.has(o.material)) o.material.dispose(); });
@@ -755,10 +1013,33 @@ export function createMediaSlots(scene, track, opts = {}) {
     setSource,
     swapStill,
     swapSource,
+    /** Preloaded GPU DataArrayTexture atlas for world screens (Approach B). */
+    setAtlasFeed(nextAtlas = null) {
+      if (atlasFeed !== nextAtlas) clearHybridVideos();
+      atlasFeed = nextAtlas || null;
+      seenAtlasVersion = -1;
+      hybridTimer = 1;
+      if (atlasFeed && atlasFeed.ready) {
+        atlasTexNode.value = atlasFeed.texture;
+        atlasTilePx.value = atlasFeed.tilePx || 256;
+        atlasMesh.count = worldSlots.length;
+        syncAtlasBindings();
+        seenAtlasVersion = atlasFeed.version;
+      } else {
+        atlasTexNode.value = placeholderAtlasTex;
+        atlasTilePx.value = 256;
+        atlasMesh.count = 0;
+        atlasDirty = false;
+      }
+      placeAll();
+    },
     /** Browser feed is display-only. Its images and clips must never enter a GPU texture. */
     setDisplayFeed(feed, canvas = globalThis.document?.getElementById('view')) {
       if (!webScreens && feed) webScreens = createWebMediaScreens({ scene, canvas,
-        isVisible: sl => !hidden(sl), maxPlaying: () => maxPlayingFor(memoryTier(Q.name)),
+        isVisible: sl => !hidden(sl),
+        tier: () => memoryTier(Q.name),
+        shmCompositor: () => !!DEVICE?.shmCompositor,
+        maxPlaying: () => (DEVICE?.shmCompositor ? 2 : maxPlayingFor(memoryTier(Q.name))),
         slots: selected.filter(sl => ['billboard', 'halo', 'tunnel'].includes(sl.frame)) });
       webScreens?.setFeed(feed);
     },
@@ -771,7 +1052,21 @@ export function createMediaSlots(scene, track, opts = {}) {
       const worldVideoCounts = Object.fromEntries(['billboard', 'halo', 'tunnel'].map(frame => [frame, {
         selected: selected.filter(sl => sl.frame === frame).length, ready: world.filter(o => o.frame === frame && o.ready).length,
       }]));
+      let atlasFaces = 0;
+      if (atlasFeed?.ready && atlasMesh.count > 0) {
+        for (let k = 0; k < worldSlots.length; k++) {
+          const sl = worldSlots[k];
+          if (hidden(sl)) continue;
+          const o = own.get(sl.index);
+          const live = !!(o?.ready && (o.shared
+            ? (o.shared.uploaded && !o.shared.uploadError && o.shared.tex.image !== o.shared.canvas)
+            : (o.tex?.image && o.tex.image !== blankSource)));
+          if (!live) atlasFaces++;
+        }
+      }
       return { slots: slots.length, programs: progs.length, draws: group.children.filter(c => c.visible).length, uploads, canvasPx: T.canvasPx,
+        atlasFaces,
+        atlas: atlasFeed?.stats?.() || null,
         webPictures: webScreens?.stats() || null,
         readyCardVideos: cards.filter(o => o.ready).length, cardVideoDecoders: new Set(cards.map(o => o.el)).size,
         cardVideoSeconds: cards.map(o => o.el?.currentTime || 0), cardVideoPlayback: playback.snapshot(cards.map(o => o.el)),
@@ -816,6 +1111,27 @@ function ownMaterial(tex, U, M) {
   const crop = uniform(new Vector4(0.5, 0.5, 1, 1)).onObjectUpdate(({ object }) => object.userData.mediaCrop);
   const tuv = crop.xy.add(uv().sub(0.5).mul(crop.zw));
   m.colorNode = mix(vec3(0.42, 0.36, 0.48), texture(tex, tuv).rgb, U.contrast).mul(M.screenGain);
+  return m;
+}
+
+/** Instanced DataArrayTexture billboard shader (WGSL + GLSL safe, flipY = false, top-down sprite cells). */
+export function atlasMaterial(atlasTexNode, crop, meta, info, tilePxUniform, U, M) {
+  const m = mediaDepthLayer(new MeshBasicNodeMaterial({ side: FrontSide }));
+  const baseUv = crop.xy.add(vec2(uv().x.sub(0.5), float(1).sub(uv().y).sub(0.5)).mul(crop.zw));
+  const cols = max(meta.y, float(1));
+  const frames = max(meta.z, float(1));
+  const idx = mod(floor(U.time.mul(meta.w).add(info.z.mul(frames))), frames);
+  const col = mod(idx, cols);
+  const row = floor(idx.div(cols));
+  // 0.5 texel inset for 1x1 stills; 1.5 texels for multi-cell GIF sheets so higher mip levels never bleed across cells.
+  const insetScale = float(0.5).add(min(float(1), max(float(0), cols.sub(1))));
+  const halfTexel = min(float(0.25), insetScale.mul(cols).div(max(tilePxUniform, float(1))));
+  const cellUv = vec2(
+    col.add(clamp(baseUv.x, halfTexel, float(1).sub(halfTexel))).div(cols),
+    row.add(clamp(baseUv.y, halfTexel, float(1).sub(halfTexel))).div(cols),
+  );
+  const sampled = atlasTexNode.sample(cellUv).depth(int(meta.x.add(0.5)));
+  m.colorNode = mix(vec3(0.42, 0.36, 0.48), sampled.rgb, U.contrast).mul(M.screenGain);
   return m;
 }
 

@@ -1,11 +1,13 @@
 import { nichesFor, togglePick, MAX_NICHES } from '../host/scrolllerNiches.js';
-import { SOURCES, sourceLabel, openFilePicker } from '../host/localLibrary.js';
+import { SOURCES, sourceLabel, openFilePicker, openFolderPicker } from '../host/localLibrary.js';
 
 /** Plain text only: catalog and file names never become markup. */
 export function mediaRecap(view = {}, trackId) {
   const labels = new Map((view.catalog || []).map(row => [row.id, row.label]));
   const niches = view.niches || nichesFor(trackId);
-  const pictures = view.source === 'files' ? 'My files' + (view.files ? ' (' + view.files + ')' : ' - choose files')
+  const folder = view.folderName ? ': ' + view.folderName : '';
+  const pictures = view.source === 'files'
+    ? 'My files' + folder + (view.files ? ' (' + view.files + ')' : folder ? '' : ' - choose files')
     : view.source === 'off' ? 'Pictures off' : 'Scrolller: ' + niches.map(id => labels.get(id) || id).join(' + ');
   return { pictures, song: view.songName || 'Track default' };
 }
@@ -38,10 +40,24 @@ export function createCourseMedia({root, mediaFor = () => ({})}) {
       const b = button(rows, sourceLabel(id), () => emit('source', {source:id}), source === id);b.dataset.focus = 'source-' + id;
       if (id === 'scrolller' && view.scrolllerAvailable === false) {b.disabled = true;b.title = 'Scrolller is unavailable on this host';}
     }
+    const refreshBtn = button(dialog.querySelector('.g-media-pictures'), 'Refresh media cache', () => emit('refresh-cache'));
+    refreshBtn.dataset.act = 'refresh-cache';
+    refreshBtn.dataset.focus = 'refresh-cache';
     const files = dialog.querySelector('.g-media-files');
     if (source === 'files') {
-      const note = document.createElement('p');note.textContent = view.files ? view.files + ' files picked. They stay on this device.' : 'Choose pictures or videos. They stay on this device.';files.append(note);
+      const note = document.createElement('p');
+      note.textContent = view.folderName
+        ? 'Folder: ' + view.folderName + (view.files ? ' (' + view.files + ' files)' : '') + '. They stay on this device.'
+        : view.files ? view.files + ' files picked. They stay on this device.' : 'Choose pictures or videos. They stay on this device.';
+      files.append(note);
       button(files, view.files ? 'Change files' : 'Choose files', () => openFilePicker(picked => emit('files', {files:picked}))).dataset.focus = 'files';
+      button(files, view.folderName ? 'Change folder' : 'Choose folder', () => {
+        if (view.folderPicker) emit('folder');
+        else openFolderPicker(picked => emit('files', {files:picked}));
+      }).dataset.focus = 'folder';
+      if (view.folderName) {
+        button(files, 'Clear folder', () => emit('clear-folder')).dataset.focus = 'clear-folder';
+      }
     }
     const nicheBox = dialog.querySelector('.g-media-chips'), picks = view.niches || nichesFor(course.id);
     for (const row of view.catalog || []) button(nicheBox, row.label, () => {
