@@ -754,35 +754,66 @@ namespace ConditioningControlPanel.Services
                     mod_id = GetModThemeId()
                 };
 
-                var request = new HttpRequestMessage(HttpMethod.Post, "/discord/community-webhook")
-                {
-                    Content = JsonContent.Create(payload)
-                };
-                var authToken = App.Settings?.Current?.AuthToken;
-                if (!string.IsNullOrEmpty(authToken))
-                    request.Headers.Add("X-Auth-Token", authToken);
-
-                var response = await _httpClient.SendAsync(request);
-                var responseText = await response.Content.ReadAsStringAsync();
-
-                if (response.IsSuccessStatusCode)
-                {
-                    App.Logger?.Information("Achievement shared to community: {Achievement} ({Status}, {Bytes} bytes)",
-                        achievement.Id, (int)response.StatusCode, responseText?.Length ?? 0);
-                    return true;
-                }
-                else
-                {
-                    App.Logger?.Warning("Achievement share failed: {Status} (body {Bytes} bytes)",
-                        (int)response.StatusCode, responseText?.Length ?? 0);
-                    return false;
-                }
+                return await _communityPacer.RunAsync(() => PostToCommunityAsync(payload, $"Achievement {achievement.Id}"));
             }
             catch (Exception ex)
             {
                 App.Logger?.Error(ex, "Failed to share achievement to community");
                 return false;
             }
+        }
+
+        /// <summary>One account posts to the community channel once every 10 s; unlocks that land together queue here.</summary>
+        private readonly CommunityPostPacer _communityPacer = new();
+
+        /// <summary>
+        /// One attempt at a community post. A fresh request each time (a sent HttpRequestMessage cannot be
+        /// sent again), and a 429 hands its retry_after back so the pacer can wait it out.
+        /// </summary>
+        private async Task<CommunityPostPacer.Outcome> PostToCommunityAsync(object payload, string what)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/discord/community-webhook")
+            {
+                Content = JsonContent.Create(payload)
+            };
+            var authToken = App.Settings?.Current?.AuthToken;
+            if (!string.IsNullOrEmpty(authToken))
+                request.Headers.Add("X-Auth-Token", authToken);
+
+            using var response = await _httpClient.SendAsync(request).ConfigureAwait(false);
+            var responseText = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            var status = (int)response.StatusCode;
+
+            if (response.IsSuccessStatusCode)
+            {
+                App.Logger?.Information("{What} shared to community ({Status}, {Bytes} bytes)",
+                    what, status, responseText?.Length ?? 0);
+                return new CommunityPostPacer.Outcome(true, status, null);
+            }
+
+            var retryAfter = status == 429 ? ReadRetryAfterSeconds(responseText) : null;
+            App.Logger?.Warning("{What} share failed: {Status} (body {Bytes} bytes){Retry}",
+                what, status, responseText?.Length ?? 0,
+                status == 429 ? $", waiting {retryAfter ?? 10} s to try again" : "");
+            return new CommunityPostPacer.Outcome(false, status, retryAfter);
+        }
+
+        /// <summary>The server's 429 body carries <c>retry_after</c> in seconds; null when it is missing or unreadable.</summary>
+        internal static int? ReadRetryAfterSeconds(string? body)
+        {
+            if (string.IsNullOrWhiteSpace(body)) return null;
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(body);
+                if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                    && doc.RootElement.TryGetProperty("retry_after", out var ra)
+                    && ra.ValueKind == System.Text.Json.JsonValueKind.Number
+                    && ra.TryGetDouble(out var seconds)
+                    && seconds >= 0 && seconds < 3600)
+                    return (int)Math.Ceiling(seconds);
+            }
+            catch (System.Text.Json.JsonException) { }
+            return null;
         }
 
         /// <summary>
@@ -807,7 +838,11 @@ namespace ConditioningControlPanel.Services
                 };
 
                 var unifiedId = App.EffectiveUserId;
-                if (string.IsNullOrEmpty(unifiedId)) return false;
+                if (string.IsNullOrEmpty(unifiedId))
+                {
+                    App.Logger?.Warning("Level up share skipped: no unified user id (sharing is on but the account isn't fully linked)");
+                    return false;
+                }
 
                 var payload = new
                 {
@@ -820,29 +855,7 @@ namespace ConditioningControlPanel.Services
                     mod_id = GetModThemeId()
                 };
 
-                var request = new HttpRequestMessage(HttpMethod.Post, "/discord/community-webhook")
-                {
-                    Content = JsonContent.Create(payload)
-                };
-                var authToken = App.Settings?.Current?.AuthToken;
-                if (!string.IsNullOrEmpty(authToken))
-                    request.Headers.Add("X-Auth-Token", authToken);
-
-                var response = await _httpClient.SendAsync(request);
-                var responseText = await response.Content.ReadAsStringAsync();
-
-                if (response.IsSuccessStatusCode)
-                {
-                    App.Logger?.Information("Level up shared to community: Level {Level} ({Status}, {Bytes} bytes)",
-                        level, (int)response.StatusCode, responseText?.Length ?? 0);
-                    return true;
-                }
-                else
-                {
-                    App.Logger?.Warning("Level up share failed: {Status} (body {Bytes} bytes)",
-                        (int)response.StatusCode, responseText?.Length ?? 0);
-                    return false;
-                }
+                return await _communityPacer.RunAsync(() => PostToCommunityAsync(payload, $"Level up {level}"));
             }
             catch (Exception ex)
             {
