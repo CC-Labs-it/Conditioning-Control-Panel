@@ -700,8 +700,10 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
 
   const pointers = [0, 1].map(makePointer);
   // wave 12: the dome's soft cone beam draws each pointer; the line stays (hidden) as the cast's length
-  const beams = createBeams({ THREE, xr, pointers, maxM: RAY_LEN });
-  rig.add(beams.mesh);
+  // merge of wave 12 into the dome line (lane DESCENT-PANIC): the dome page (flicks) draws its own trail beams and hides
+  // these rays itself (dome/air/hands.js), so the cone beam is the Descent's only; a second one would double the dome's
+  const beams = flickMode ? null : createBeams({ THREE, xr, pointers, maxM: RAY_LEN });
+  if (beams) rig.add(beams.mesh);
 
   // wave 12: the shader programs compiled a few frames in, under the entry fade, so the first e-stim (and every
   // later strike) links nothing mid-run (engine/xr/warm.js); ?off=warm skips it
@@ -904,10 +906,11 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
   if (!sharpOff) switches.option('sharp', Object.keys(sharpT.scales), sharpT.fallback, { label: 'sharpness, next session' });
 
   // ---- wave 12: the seat (see SEAT): taken off before the fall moves the rig, put back after ----
-  switches.option('seat', SEAT_CHOICES, SEAT.fallback, { label: 'seat' });
+  // the seat is the fall's; the dome page (flicks) keeps its rig where its own code puts it, with no seat row
+  if (!flickMode) switches.option('seat', SEAT_CHOICES, SEAT.fallback, { label: 'seat' });
   const seatEase = createSpeedEase(0);   // the same critically damped ease as the speed, in metres
   const seatApplied = new THREE.Vector3();
-  const seatWant = () => seatDropM(switches.optionValue('seat'));
+  const seatWant = () => (flickMode ? 0 : seatDropM(switches.optionValue('seat')));
   function seatLift() { rig.position.sub(seatApplied); seatApplied.set(0, 0, 0); }
   function seatDrop(dt) {
     seatEase.aim(seatWant());
@@ -1102,7 +1105,7 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     }
     rig.updateMatrixWorld(true);   // panels the frame listeners moved, before the rays look at them
     updatePointers();
-    try { beams.update(); } catch (err) { note(err); }
+    if (beams) { try { beams.update(); } catch (err) { note(err); } }
     try { handsCore.track(dt, performance.now()); } catch (err) { note(err); }
   }
 
@@ -1125,7 +1128,7 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     offSpeed();
     offRate();
     try { if (ownButton) button.remove(); else button.hidden = true; } catch (_) {}
-    try { beams.dispose(); } catch (_) {}
+    if (beams) { try { beams.dispose(); } catch (_) {} }
     scene.remove(rig);
     hudTex.dispose();
     core = null;

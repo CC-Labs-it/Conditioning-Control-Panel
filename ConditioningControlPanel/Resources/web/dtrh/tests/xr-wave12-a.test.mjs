@@ -104,7 +104,7 @@ class FakeEl {
 }
 const beamMod = await import('../engine/xr/hands/beam.js');
 
-function rigUp() {
+function rigUp(extra = {}) {
   const hadDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
   globalThis.document = { createElement: (t) => new FakeEl(t), documentElement: new FakeEl('html'), body: new FakeEl('body'), hidden: false,
     addEventListener() {}, removeEventListener() {}, querySelectorAll: () => [], querySelector: () => null, getElementById: () => null };
@@ -124,7 +124,7 @@ function rigUp() {
   const line = new THREE.Vector3(3, -2, -40);
   const nav = { rig: null, mount(rig) { this.rig = rig; }, place() { if (this.rig) this.rig.position.copy(line); } };
   const scene = new THREE.Scene();
-  const core = S.installXR({ renderer, scene, camera: new THREE.PerspectiveCamera(), nav, canvas: new FakeEl('canvas'), dbg, knobs });
+  const core = S.installXR({ renderer, scene, camera: new THREE.PerspectiveCamera(), nav, canvas: new FakeEl('canvas'), dbg, knobs, ...extra });
   let t = 0;
   const frames = (n, dt = 1 / 72) => { for (let i = 0; i < n; i++) { t += dt * 1000; core.beginFrame(t, dt); nav.place(); core.afterNav(dt); } };
   const done = () => {
@@ -280,4 +280,19 @@ test('wave 12: the DOM HUD skips its forced layout only while a headset session 
   // engine/xr/session.js (the only writer of __dtrhVR) is loaded only off the desktop app
   const scene = read('engine/scene.js');
   assert.ok(scene.includes('if (!bridge.isHosted) {') && scene.includes("xrMod = await import('./xr/session.js');"));
+});
+
+// Lane DESCENT-PANIC (the merge of wave 12 into the dome line): the dome page passes flicks, draws its own trail beams
+// and hides these rays itself (dome/air/hands.js), and has no fall seat; the Descent keeps both.
+test('merge: the dome page (flicks) gets no second beam and no seat row; the Descent keeps both', () => {
+  const r = rigUp({ flicks: () => {} });
+  try {
+    assert.equal(S.xr.rig.children.find((c) => c.name === 'xr-pointer-beams'), undefined, 'no session beam in the dome');
+    assert.equal(r.dbg.seat().want, 0, 'no seat drop in the dome');
+    assert.ok(!switches.listOptions().some((o) => o && o.name === 'seat'));
+  } finally { r.done(); }
+  const d = rigUp();
+  try {
+    assert.ok(S.xr.rig.children.find((c) => c.name === 'xr-pointer-beams'), 'the Descent keeps the cone beam');
+  } finally { d.done(); }
 });
