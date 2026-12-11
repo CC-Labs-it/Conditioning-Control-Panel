@@ -242,6 +242,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 TxtVideoMaxDur.Text = FormatDuration(s.VideoMaxDurationSeconds);
                 ChkVideoLoopShort.IsChecked = s.MandatoryVideoLoopShortClips;
                 ChkVideoFillShort.IsChecked = s.MandatoryVideoFillShortWithOthers;
+                // WPF 7.4.7 VideoFeatureControl.xaml.cs:69-74 (ccp-bugs #1813): loop and fill work on full-screen
+                // videos only, so both rows grey out while Floating is the pick and the note under each stays up.
+                // View only, the saved settings are never written. The rows carry it: SessionLock owns the toggles.
+                bool minFillEditable = ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.MinFillEditable(s.MandatoryVideoFloating);
+                RowVideoLoopShort.IsEnabled = RowVideoFillShort.IsEnabled = minFillEditable;
+                RowVideoLoopShort.Opacity = RowVideoFillShort.Opacity = minFillEditable ? 1.0 : 0.5;
                 ChkVideoCutRandomStart.IsChecked = s.VideoCutRandomStart;
                 ChkVideoCutRandomStart.IsEnabled = s.VideoMaxDurationSeconds > 0;
                 ChkReplayFailedCheck.IsChecked = s.MandatoryVideoReplayAfterFailedCheck;
