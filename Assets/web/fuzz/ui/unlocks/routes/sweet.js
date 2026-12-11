@@ -6,6 +6,7 @@ import { PLUCKS } from '../../../audio/kit.js';
 import { deck, fill, btnCentre, setLine, meterRow, bar, ring, burst, tone, onDark, docOf, ink } from './kit.js';
 import { ROUTE_COPY } from './copy.js';
 import { themedDraw } from '../../theme-text.js';
+import { isLighter, isShmPaced } from '../../perf.js';
 
 /** Fires on real taps only and answers how long the hands have been off, in game seconds. */
 function restClock(ctx) {
@@ -155,7 +156,8 @@ export default {
       const rest = restClock(ctx), lines = themedDraw(ctx, 'sweet', deck(GLOW_LINES, ctx));
       const mul = () => 1 + Math.min(2, rest.seconds / 60);
       ctx.mod({ fps: (v) => v * mul() });
-      const g = ctx.el('div', 'position:absolute;left:50%;top:150px;width:90vmin;height:90vmin;margin:-45vmin 0 0 -45vmin;border-radius:50%;background:radial-gradient(circle,rgba(255,226,168,.95) 0,rgba(255,154,74,.75) 35%,rgba(255,154,74,0) 70%);transform:scale(.2);opacity:.4;transition:transform .9s linear,opacity .9s;', null, 'wash');
+      const calm = isLighter() || isShmPaced();
+      const g = ctx.el('div', `position:absolute;left:50%;top:150px;width:90vmin;height:90vmin;margin:-45vmin 0 0 -45vmin;border-radius:50%;background:radial-gradient(circle,rgba(255,226,168,.95) 0,rgba(255,154,74,.75) 35%,rgba(255,154,74,0) 70%);transform:scale(.2);opacity:.4;${calm ? '' : 'transition:transform .9s linear,opacity .9s;'}`, null, 'wash');
       const num = ctx.el('b', 'font:700 15px Arial,Helvetica,sans-serif;color:#d9742a;', '', meterRow(ctx));
       let wasHigh = false, n = 0;
       ctx.every(500, () => {
@@ -169,9 +171,9 @@ export default {
       ctx.on('tap', ({ auto }) => {
         if (auto || !wasHigh) return;
         wasHigh = false;
-        g.style.transition = 'transform .25s ease-in,opacity .25s';
+        if (!(isLighter() || isShmPaced())) g.style.transition = 'transform .25s ease-in,opacity .25s';
         g.style.transform = 'scale(.2)'; g.style.opacity = '.4';
-        ctx.after(300, () => { g.style.transition = 'transform .9s linear,opacity .9s'; });
+        if (!(isLighter() || isShmPaced())) ctx.after(300, () => { g.style.transition = 'transform .9s linear,opacity .9s'; });
       });
       return {};
     },
@@ -183,7 +185,7 @@ export default {
       const doc = docOf(ctx), MAX = 10 * 60 * 1000;
       const titles = deck(NAP_LINES.tabTitles, ctx), welcome = themedDraw(ctx, 'away', deck(NAP_LINES.welcome, ctx));
       const tag = ctx.el('div', 'font:12px Arial,Helvetica,sans-serif;color:var(--ink-soft);', ROUTE_COPY.napTag, meterRow(ctx));
-      if (!ctx.gentle) ctx.anim(tag, [{ opacity: 0.4 }, { opacity: 1 }], { duration: 1500, iterations: Infinity, direction: 'alternate' });
+      if (!(ctx.gentle || isLighter() || isShmPaced())) ctx.anim(tag, [{ opacity: 0.4 }, { opacity: 1 }], { duration: 1500, iterations: Infinity, direction: 'alternate' });
       let oldTitle = null;
       const wake = (ms) => {
         if (ms < 15000) return;

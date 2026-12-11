@@ -7,6 +7,7 @@ import { drawFace } from './unlocks/extras/emi-face.js';
 import { PET_MOODS, petSettle, petStart, petTap } from './emi-pet.js';
 import { inEmiSweet } from '../sim/tap-rate.js';
 import { CLOUD_FIRST, cloudGap, nextCloudLabel } from '../data/cloud-lines.js';
+import { isLighter, isShmPaced } from './perf.js';
 
 const SWEET_HOLD_MS = 450;
 
@@ -125,11 +126,11 @@ export function bindButtonFace(button, engine, gentle) {
     emi.face.paint(m.face);
     emi.tag.textContent = m.tag;
     emi.art.dataset.mood = m.id;
-    if (fade && gentle()) emi.art.animate?.([{ opacity: .55 }, { opacity: 1 }], { duration: 240, easing: 'ease-out' });
+    if (fade && gentle() && !(isLighter() || isShmPaced())) emi.art.animate?.([{ opacity: .55 }, { opacity: 1 }], { duration: 240, easing: 'ease-out' });
   }
   function hopEmi(rung) {
     const real = performance.now();
-    if (gentle() || real - hopAt < 120) return;
+    if (gentle() || isLighter() || isShmPaced() || real - hopAt < 120) return;
     hopAt = real;
     const frames = rung >= 4
       ? [{ transform: 'none' }, { transform: 'translateX(-4px) rotate(-6deg) scale(1.06,.92)' }, { transform: 'translateX(4px) rotate(5deg)' }, { transform: 'translateX(-2px) rotate(-2deg)' }, { transform: 'none' }]
@@ -182,6 +183,7 @@ export function bindButtonFace(button, engine, gentle) {
     if (!b) return;
     cloud = next;
     const quiet = gentle(), put = () => { if (!expires && face?.contains(b)) b.textContent = cloud; };
+    if (isLighter() || isShmPaced()) { put(); return; }
     const out = b.animate?.([{ opacity: 1 }, { opacity: 0 }], { duration: quiet ? 700 : 140, easing: 'ease-in', fill: 'forwards' });
     if (!out) { put(); return; }
     out.onfinish = () => { put(); out.cancel(); b.animate([{ opacity: 0 }, { opacity: 1 }], { duration: quiet ? 900 : 220, easing: 'ease-out' }); };

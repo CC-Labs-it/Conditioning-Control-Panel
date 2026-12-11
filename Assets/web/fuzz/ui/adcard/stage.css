@@ -74,3 +74,4 @@
 @media (min-width: 720px) {
   .adc-row button.go { order: 0; flex-basis: auto; }
 }
+body.lighter .adst-ink, body.shm-paced .adst-ink { -webkit-mask-image: none; mask-image: none; }

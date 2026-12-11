@@ -10,6 +10,7 @@
 
 import { docOf, spawn } from './fx.js';
 import { CONFIG } from '../../../data/config.js';
+import { isLighter, isShmPaced } from '../../perf.js';
 
 const INK = '#2a2130';
 const PAPER = '#fffdf5';
@@ -41,11 +42,11 @@ const FILTERS = (() => {
     + `<filter id="wax" x="-20%" y="-20%" width="140%" height="140%">${wob(3, 0.05, 2.2)}<feTurbulence type="fractalNoise" baseFrequency="0.08 1.1" numOctaves="2" seed="6" result="n"/>${mask(-3.2, 2.6)}<feComposite in="s" in2="m" operator="in"/></filter>`
     + `<filter id="line" x="-20%" y="-20%" width="140%" height="140%">${wob(12, 0.06, 2)}<feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="1" seed="5" result="n"/>${mask(-2.4, 2.2)}<feComposite in="s" in2="m" operator="in"/></filter>`;
 })();
-const svg = (body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 108 112"><defs>${FILTERS}</defs>${body}</svg>`;
+const svg = (body, plain = false) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 108 112">${plain ? '' : `<defs>${FILTERS}</defs>`}${body}</svg>`;
 /** Paper cutout under a shape, then crayon fills, then the ink gone over twice. */
-const cutout = (d) => `<g filter="url(#cut)"><path d="${d}" fill="#d8cfb8" stroke="#d8cfb8" stroke-width="13.2" stroke-linejoin="round"/><path d="${d}" fill="${PAPER}" stroke="${PAPER}" stroke-width="12" stroke-linejoin="round"/></g>`;
-const inked = (d, w = 3.4) => `<g filter="url(#line)"><path d="${d}" fill="none" stroke="${INK}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"/><path d="${d}" transform="translate(.7 -.5)" fill="none" stroke="${INK}" stroke-width="${(w * 0.45).toFixed(2)}" stroke-linejoin="round" stroke-linecap="round" opacity=".55"/></g>`;
-const wax = (d, fill, extra = '') => `<g filter="url(#wax)"><path d="${d}" fill="${fill}" ${extra}/></g>`;
+const cutout = (d, plain = false) => `<g${plain ? '' : ' filter="url(#cut)"'}><path d="${d}" fill="#d8cfb8" stroke="#d8cfb8" stroke-width="13.2" stroke-linejoin="round"/><path d="${d}" fill="${PAPER}" stroke="${PAPER}" stroke-width="12" stroke-linejoin="round"/></g>`;
+const inked = (d, w = 3.4, plain = false) => `<g${plain ? '' : ' filter="url(#line)"'}><path d="${d}" fill="none" stroke="${INK}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"/><path d="${d}" transform="translate(.7 -.5)" fill="none" stroke="${INK}" stroke-width="${(w * 0.45).toFixed(2)}" stroke-linejoin="round" stroke-linecap="round" opacity=".55"/></g>`;
+const wax = (d, fill, extra = '', plain = false) => `<g${plain ? '' : ' filter="url(#wax)"'}><path d="${d}" fill="${fill}" ${extra}/></g>`;
 
 /* A box seen a little from the right: front face, side face, lid (front lip, side lip, top), ribbon both ways, bow on top. */
 const FRONT = [[13, 51], [66, 54], [67, 99], [12, 97]];
@@ -56,7 +57,7 @@ const LID_T = [[6, 37], [29, 26], [94, 29], [71, 40]];
 const BODY_OUT = P([[13, 51], [66, 54], [88, 44], [89, 89], [67, 99], [12, 97]]);
 const LID_OUT = P([[6, 37], [29, 26], [94, 29], [94, 43], [72, 55], [7, 53]]);
 
-function bodySvg(c) {
+function bodySvg(c, plain = false) {
   const ribF = P([[34, 52.5], [45, 53], [45.5, 98.4], [34.5, 97.9]]);
   const ribS = P([[66.5, 74], [88.5, 64], [88.7, 72], [66.7, 82]]);
   const shadeS = P(SIDE);
@@ -69,20 +70,20 @@ function bodySvg(c) {
   /* the open mouth, hidden under the lid until it lifts: a dark inside with a lit back wall */
   const mouth = P([[13, 51], [35, 41.5], [88, 44], [66, 54]]);
   const back = P([[13, 51], [35, 41.5], [88, 44], [86, 49], [36, 46.5], [16, 54]]);
-  return svg(cutout(P([[13, 51], [35, 41], [88, 44], [89, 89], [67, 99], [12, 97]]))
+  return svg(cutout(P([[13, 51], [35, 41], [88, 44], [89, 89], [67, 99], [12, 97]]), plain)
     + `<path d="${mouth}" fill="#2b1a33"/>` + `<path d="${back}" fill="${c.a}" opacity=".55"/>` + `<path d="${back}" fill="#1a0f22" opacity=".35"/>`
-    + inked(mouth, 3)
-    + wax(P(FRONT), c.a) + wax(shadeS, c.a)
+    + inked(mouth, 3, plain)
+    + wax(P(FRONT), c.a, '', plain) + wax(shadeS, c.a, '', plain)
     + `<path d="${shadeS}" fill="#1a0f22" opacity=".26"/>`
-    + `<clipPath id="sd"><path d="${shadeS}"/></clipPath><g opacity=".35" clip-path="url(#sd)">${wax(hatch.join(' '), 'none', `stroke="#1a0f22" stroke-width="2.2" stroke-linecap="round"`)}</g>`
-    + wax(ribF, c.b) + wax(ribS, c.b) + `<path d="${ribS}" fill="#1a0f22" opacity=".2"/>`
+    + `<clipPath id="sd"><path d="${shadeS}"/></clipPath><g opacity=".35" clip-path="url(#sd)">${wax(hatch.join(' '), 'none', `stroke="#1a0f22" stroke-width="2.2" stroke-linecap="round"`, plain)}</g>`
+    + wax(ribF, c.b, '', plain) + wax(ribS, c.b, '', plain) + `<path d="${ribS}" fill="#1a0f22" opacity=".2"/>`
     + `<path d="M17 58 Q19 70 17 82" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" opacity=".55"/>`
-    + inked(ribF, 2.4) + inked(ribS, 2.2)
-    + `<g filter="url(#line)">${seal.replace(`fill="${PAPER}"/>`, `fill="${PAPER}" stroke="${INK}" stroke-width="2.6"/>`)}</g>`
-    + inked(P(FRONT)) + inked(P(SIDE)) + inked(BODY_OUT, 3.8));
+    + inked(ribF, 2.4, plain) + inked(ribS, 2.2, plain)
+    + `<g${plain ? '' : ' filter="url(#line)"'}>${seal.replace(`fill="${PAPER}"/>`, `fill="${PAPER}" stroke="${INK}" stroke-width="2.6"/>`)}</g>`
+    + inked(P(FRONT), 3.4, plain) + inked(P(SIDE), 3.4, plain) + inked(BODY_OUT, 3.8, plain), plain);
 }
 
-function lidSvg(c) {
+function lidSvg(c, plain = false) {
   const ribF = P([[33, 38.5], [45, 39], [45.4, 54.4], [33.4, 53.9]]);
   const ribT = P([[33, 38.5], [45, 39], [62, 28.4], [51, 28]]);
   const ribX = P([[17, 31.5], [83, 34.5], [82, 36.6], [16, 33.6]]);
@@ -95,25 +96,25 @@ function lidSvg(c) {
   /* Owner 2026-11-08: no paper strip under the lid. Its cutout is clipped at the lid's bottom edge, so a closed lid sits
    * straight on the body (lid, ink, body) instead of lid, white strip, body. */
   const above = P([[-4, -4], [104, -4], [104, 44], [94, 44], [72, 56], [7, 54], [-4, 54]]);
-  return svg(`<clipPath id="lidcut"><path d="${above}"/></clipPath><g clip-path="url(#lidcut)">${cutout(LID_OUT)}</g>` + cutout(loopL) + cutout(loopR)
-    + wax(P(LID_T), c.a) + `<path d="${P(LID_T)}" fill="#fff" opacity=".22"/>`
-    + wax(P(LID_F), c.a) + wax(P(LID_S), c.a) + `<path d="${P(LID_S)}" fill="#1a0f22" opacity=".26"/>`
-    + wax(ribT, c.b) + wax(ribX, c.b) + wax(ribF, c.b) + wax(ribS, c.b) + `<path d="${ribS}" fill="#1a0f22" opacity=".2"/>`
-    + inked(ribT, 2) + inked(ribX, 2) + inked(ribF, 2.2) + inked(ribS, 2)
-    + inked(P(LID_T), 3) + inked(P(LID_F)) + inked(P(LID_S)) + inked(LID_OUT, 3.8)
-    + wax(tails, c.b) + inked(tails, 2.6)
-    + wax(loopL, c.b) + wax(loopR, c.b) + `<path d="M33 21 Q37 19 42 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".6"/>`
-    + inked(loopL, 3) + inked(loopR, 3)
-    + wax(knot, c.b) + `<path d="${knot}" fill="#1a0f22" opacity=".15"/>` + inked(knot, 2.8));
+  return svg(`<clipPath id="lidcut"><path d="${above}"/></clipPath><g clip-path="url(#lidcut)">${cutout(LID_OUT, plain)}</g>` + cutout(loopL, plain) + cutout(loopR, plain)
+    + wax(P(LID_T), c.a, '', plain) + `<path d="${P(LID_T)}" fill="#fff" opacity=".22"/>`
+    + wax(P(LID_F), c.a, '', plain) + wax(P(LID_S), c.a, '', plain) + `<path d="${P(LID_S)}" fill="#1a0f22" opacity=".26"/>`
+    + wax(ribT, c.b, '', plain) + wax(ribX, c.b, '', plain) + wax(ribF, c.b, '', plain) + wax(ribS, c.b, '', plain) + `<path d="${ribS}" fill="#1a0f22" opacity=".2"/>`
+    + inked(ribT, 2, plain) + inked(ribX, 2, plain) + inked(ribF, 2.2, plain) + inked(ribS, 2, plain)
+    + inked(P(LID_T), 3, plain) + inked(P(LID_F), 3.4, plain) + inked(P(LID_S), 3.4, plain) + inked(LID_OUT, 3.8, plain)
+    + wax(tails, c.b, '', plain) + inked(tails, 2.6, plain)
+    + wax(loopL, c.b, '', plain) + wax(loopR, c.b, '', plain) + `<path d="M33 21 Q37 19 42 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".6"/>`
+    + inked(loopL, 3, plain) + inked(loopR, 3, plain)
+    + wax(knot, c.b, '', plain) + `<path d="${knot}" fill="#1a0f22" opacity=".15"/>` + inked(knot, 2.8, plain), plain);
 }
 
 const urlOf = (s) => `url("data:image/svg+xml,${encodeURIComponent(s)}")`;
 const cache = new Map();
 function art(ctx) {
-  const c = resolve(ctx), key = `${c.a}|${c.b}|${c.ink}`;
+  const c = resolve(ctx), plain = isLighter() || isShmPaced(), key = `${plain ? 1 : 0}|${c.a}|${c.b}|${c.ink}`;
   if (!cache.has(key)) {
     if (cache.size > 8) cache.clear();
-    cache.set(key, { body: urlOf(bodySvg(c)), lid: urlOf(lidSvg(c)), a: c.a, b: c.b });
+    cache.set(key, { body: urlOf(bodySvg(c, plain)), lid: urlOf(lidSvg(c, plain)), a: c.a, b: c.b });
   }
   return cache.get(key);
 }
@@ -154,6 +155,12 @@ function particle(ctx, css, frames, opts) {
   if (!room()) return null;
   const d = spawn(ctx, css);
   live += 1;
+  if (isLighter() || isShmPaced()) {
+    const tf = frames.find((f) => f.transform)?.transform;
+    if (tf) d.style.transform = tf;
+    ctx.after(opts?.duration || 450, () => { d.remove(); live -= 1; });
+    return d;
+  }
   const a = ctx.anim(d, frames, opts);
   a.onfinish = a.oncancel = () => { d.remove(); live -= 1; };
   return d;
@@ -224,10 +231,19 @@ export function createBoxFx(ctx) {
 
     /* ---- WAIT ---- */
     function countdown(ms) {
+      if (isLighter() || isShmPaced()) {
+        fill.style.transform = 'scaleX(0.65)';
+        ctx.after(Math.max(0, ms - 2000), () => { if (!gone) { fill.style.transform = 'scaleX(0.25)'; b.classList.add('late'); } });
+        return;
+      }
       ctx.anim(fill, [{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }], { duration: ms, easing: 'linear', fill: 'forwards' });
       ctx.after(Math.max(0, ms - 2000), () => { if (!gone) b.classList.add('late'); });
     }
     function idle(startMs, endMs) {
+      if (isLighter() || isShmPaced()) {
+        glow.style.opacity = '0.35';
+        return;
+      }
       if (calm(ctx)) {
         /* a slow warm glow behind the lid, no movement */
         ctx.anim(glow, [{ opacity: 0 }, { opacity: 0.45 }], { duration: 1200, delay: 300, fill: 'forwards' });

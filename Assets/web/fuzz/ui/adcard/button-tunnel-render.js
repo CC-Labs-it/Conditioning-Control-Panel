@@ -1,4 +1,5 @@
 import { WALL_FRAGMENT, SCREEN_VERTEX, DUST_VERTEX, DUST_FRAGMENT } from './button-tunnel-shaders.js';
+import { isLighter, isShmPaced } from '../perf.js';
 
 const LENS = 1.42;
 const HALF_TURN = Math.PI;
@@ -150,7 +151,7 @@ export function createTunnelRenderer(doc, host, lite){
     renderer=draw2D(canvas);
   }
   try{
-    const gl=canvas.getContext('webgl',{alpha:true,premultipliedAlpha:false,depth:false,antialias:false,powerPreference:'low-power'});
+    const gl=(lite||isLighter()||isShmPaced())?null:canvas.getContext('webgl',{alpha:true,premultipliedAlpha:false,depth:false,antialias:false,powerPreference:'low-power'});
     if(!gl)useFallback();
     else{
       renderer=drawGL(canvas,gl);
