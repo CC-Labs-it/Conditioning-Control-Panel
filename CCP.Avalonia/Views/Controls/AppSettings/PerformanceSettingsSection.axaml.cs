@@ -80,7 +80,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         /// that one the way Monitors follows this box.</summary>
         private void OnSettingsPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(Models.AppSettings.VideoForceHardwareDecoding))
+            if (e.PropertyName is nameof(Models.AppSettings.VideoForceHardwareDecoding) or nameof(Models.AppSettings.LighterEffects))
                 Dispatcher.UIThread.Post(SyncFromSettings);
         }
 

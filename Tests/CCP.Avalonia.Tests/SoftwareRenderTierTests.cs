@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -264,5 +265,217 @@ public sealed class SoftwareRenderTierTests
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
+    }
+
+    [Fact]
+    public void LinuxDrmAndMemInfoParsersHandleRealSysfsShapes()
+    {
+        Assert.True(RenderBudget.IsDrmCardName("card0"));
+        Assert.True(RenderBudget.IsDrmCardName("card12"));
+        Assert.False(RenderBudget.IsDrmCardName("card0-DP-4"));
+        Assert.False(RenderBudget.IsDrmCardName("renderD128"));
+        Assert.False(RenderBudget.IsDrmCardName("version"));
+
+        Assert.Equal(0x10deu, RenderBudget.ParseHexId("0x10de\n"));
+        Assert.Equal(0x1002u, RenderBudget.ParseHexId("1002"));
+        Assert.Null(RenderBudget.ParseHexId(null));
+
+        var gpus = RenderBudget.ReadLinuxGpus(
+            () => new[] { "card1", "card0-DP-4", "renderD128", "card0", "card2" },
+            (card, file) => (card, file) switch
+            {
+                ("card0", "vendor") => "0x1002\n",
+                ("card0", "device") => "0x13c0\n",
+                ("card0", "boot_vga") => "0\n",
+                ("card1", "vendor") => "0x10de\n",
+                ("card1", "device") => "0x2704\n",
+                ("card1", "boot_vga") => "1\n",
+                _ => null,   // card2 (e.g. vgem/simpledrm without PCI vendor) is ignored
+            });
+        Assert.Equal(2, gpus.Count);
+        Assert.Equal(("card0", 0x1002u, 0x13c0u, false), (gpus[0].CardName, gpus[0].VendorId, gpus[0].DeviceId, gpus[0].BootVga));
+        Assert.Equal(("card1", 0x10deu, 0x2704u, true), (gpus[1].CardName, gpus[1].VendorId, gpus[1].DeviceId, gpus[1].BootVga));
+
+        var (totalKb, availKb) = RenderBudget.ParseMemInfo(
+            "MemTotal:       63408588 kB\nMemFree:        25420644 kB\nMemAvailable:   35415172 kB\n");
+        Assert.Equal(63_408_588L, totalKb);
+        Assert.Equal(35_415_172L, availKb);
+    }
+
+    [Theory]
+    [InlineData("WEBKIT_DISABLE_DMABUF_RENDERER", "1", true)]
+    [InlineData("WEBKIT_DISABLE_COMPOSITING_MODE", "1", true)]
+    [InlineData("LIBGL_ALWAYS_SOFTWARE", "1", true)]
+    [InlineData("GALLIUM_DRIVER", "llvmpipe", true)]
+    [InlineData("MESA_LOADER_DRIVER_OVERRIDE", "swrast", true)]
+    [InlineData("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1", false)]
+    [InlineData("WEBKIT_DISABLE_DMABUF_RENDERER", "0", false)]
+    [InlineData(null, null, false)]
+    public void SoftwareWebKitAndGlEnvProbeDetectsOnlySoftwareModes(string? key, string? value, bool expected)
+    {
+        bool actual = RenderBudget.HasSoftwareWebKitOrGlEnv(k => string.Equals(k, key, StringComparison.Ordinal) ? value : null);
+        Assert.Equal(expected, actual);
+    }
+
+    [Fact]
+    public void DualGpuDesktopWithGpuSkiaDoesNotForceLighterEffectsUnderAuto()
+    {
+        var s = CoreSettings.Current;
+        var savedMode = s.LighterEffects;
+        SoftwareRender.ResetForTests();
+        try
+        {
+            s.LighterEffects = LighterEffectsMode.Auto;
+            SoftwareRender.HardwareProbeForTests = () => RenderBudget.ProbeLinuxHardware(
+                skiaSoftware: false,
+                env: k => k == "WEBKIT_DMABUF_RENDERER_FORCE_SHM" ? "1" : null,
+                listDrmEntries: () => new[] { "card0", "card1", "card1-DP-1", "renderD128" },
+                readDrmDeviceFile: (card, file) => (card, file) switch
+                {
+                    ("card0", "vendor") => "0x1002\n",
+                    ("card0", "device") => "0x13c0\n",
+                    ("card0", "boot_vga") => "0\n",
+                    ("card1", "vendor") => "0x10de\n",
+                    ("card1", "device") => "0x2704\n",
+                    ("card1", "boot_vga") => "1\n",
+                    _ => null,
+                },
+                readMemInfo: () => "MemTotal:       63408588 kB\nMemAvailable:   35415172 kB\n",
+                processorCount: 16);
+
+            Assert.False(SoftwareRender.FloorActive);
+
+            s.LighterEffects = LighterEffectsMode.On;
+            Assert.True(SoftwareRender.FloorActive);
+
+            s.LighterEffects = LighterEffectsMode.Off;
+            Assert.False(SoftwareRender.FloorActive);
+        }
+        finally
+        {
+            SoftwareRender.ResetForTests();
+            s.LighterEffects = savedMode;
+        }
+    }
+
+    [Theory]
+    [InlineData(0x1af4u)] // VirtIO
+    [InlineData(0x15adu)] // VMware
+    [InlineData(0x80eeu)] // VirtualBox
+    [InlineData(0x1234u)] // QEMU/Bochs
+    public void VirtualGpuOnlyActivatesLighterEffectsUnderAutoAndRespectsOff(uint vendorId)
+    {
+        var s = CoreSettings.Current;
+        var savedMode = s.LighterEffects;
+        SoftwareRender.ResetForTests();
+        try
+        {
+            s.LighterEffects = LighterEffectsMode.Auto;
+            SoftwareRender.HardwareProbeForTests = () => new RenderBudget.LinuxHardwareCapabilities(
+                SkiaSoftware: false,
+                SoftwareWebKitOrGlEnv: false,
+                Gpus: new[] { new RenderBudget.LinuxGpuDevice("card0", vendorId, 0x0001, true) },
+                MemTotalKb: 16L * 1024 * 1024,
+                MemAvailableKb: 10L * 1024 * 1024,
+                ProcessorCount: 8);
+
+            Assert.True(SoftwareRender.FloorActive);
+
+            s.LighterEffects = LighterEffectsMode.Off;
+            Assert.False(SoftwareRender.FloorActive);
+        }
+        finally
+        {
+            SoftwareRender.ResetForTests();
+            s.LighterEffects = savedMode;
+        }
+    }
+
+    [Fact]
+    public void ConstrainedHardwareTriggersLighterEffectsUnderAutoWithoutSingleVendorAssumptions()
+    {
+        var s = CoreSettings.Current;
+        var savedMode = s.LighterEffects;
+        SoftwareRender.ResetForTests();
+        try
+        {
+            s.LighterEffects = LighterEffectsMode.Auto;
+            var intelGpu = new[] { new RenderBudget.LinuxGpuDevice("card0", 0x8086u, 0x9a49u, true) };
+            var amdGpu = new[] { new RenderBudget.LinuxGpuDevice("card0", 0x1002u, 0x73ffu, true) };
+
+            // Capable Intel or AMD single-GPU machine -> false
+            SoftwareRender.HardwareProbeForTests = () => new RenderBudget.LinuxHardwareCapabilities(false, false, intelGpu, 16L * 1024 * 1024, 10L * 1024 * 1024, 8);
+            Assert.False(SoftwareRender.FloorActive);
+
+            // Low total RAM (<= 6 GiB) -> true
+            SoftwareRender.HardwareProbeForTests = () => new RenderBudget.LinuxHardwareCapabilities(false, false, amdGpu, 6L * 1024 * 1024, 4L * 1024 * 1024, 8);
+            Assert.True(SoftwareRender.FloorActive);
+
+            // Low available RAM (<= 1.5 GiB) -> true
+            SoftwareRender.HardwareProbeForTests = () => new RenderBudget.LinuxHardwareCapabilities(false, false, amdGpu, 16L * 1024 * 1024, 1024L * 1024, 8);
+            Assert.True(SoftwareRender.FloorActive);
+
+            // Low CPU cores (<= 4) -> true
+            SoftwareRender.HardwareProbeForTests = () => new RenderBudget.LinuxHardwareCapabilities(false, false, intelGpu, 16L * 1024 * 1024, 10L * 1024 * 1024, 4);
+            Assert.True(SoftwareRender.FloorActive);
+
+            // Forced software WebKit/GL env -> true
+            SoftwareRender.HardwareProbeForTests = () => new RenderBudget.LinuxHardwareCapabilities(false, true, amdGpu, 32L * 1024 * 1024, 24L * 1024 * 1024, 16);
+            Assert.True(SoftwareRender.FloorActive);
+
+            // Passthrough VM (virtual GPU + discrete GPU) -> HasHardwareGpu -> false
+            var passthrough = new[]
+            {
+                new RenderBudget.LinuxGpuDevice("card0", 0x1af4u, 0x1050u, false),
+                new RenderBudget.LinuxGpuDevice("card1", 0x10deu, 0x2704u, true),
+            };
+            SoftwareRender.HardwareProbeForTests = () => new RenderBudget.LinuxHardwareCapabilities(false, false, passthrough, 32L * 1024 * 1024, 24L * 1024 * 1024, 16);
+            Assert.False(SoftwareRender.FloorActive);
+        }
+        finally
+        {
+            SoftwareRender.ResetForTests();
+            s.LighterEffects = savedMode;
+        }
+    }
+
+    [Fact]
+    public Task ExternalLighterEffectsPropertyChangeSyncsPerformanceSettingsCombo() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        var s = CoreSettings.Current;
+        var saved = s.LighterEffects;
+        s.LighterEffects = LighterEffectsMode.Auto;
+        Window? w = null;
+        try
+        {
+            var section = new global::ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.PerformanceSettingsSection();
+            w = new Window { Content = section, Width = 700, Height = 1400 };
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            var combo = section.FindControl<ComboBox>("CmbLighterEffects")!;
+            Assert.Equal(0, combo.SelectedIndex);
+
+            s.LighterEffects = LighterEffectsMode.On;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, combo.SelectedIndex);
+
+            s.LighterEffects = LighterEffectsMode.Off;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(2, combo.SelectedIndex);
+        }
+        finally
+        {
+            w?.Close();
+            s.LighterEffects = saved;
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void LinuxGpuResourceCacheFitsInsideDefaultGpuBudget()
+    {
+        Assert.True(RenderBudget.LinuxGpuResourceCacheBytes > 0);
+        Assert.True(RenderBudget.LinuxGpuResourceCacheBytes <= RenderBudget.GpuResourceCacheBytes);
     }
 }
