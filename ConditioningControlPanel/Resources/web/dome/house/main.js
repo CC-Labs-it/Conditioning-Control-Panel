@@ -73,7 +73,7 @@ import { createDoorPictures } from './doorPics.js';
 import { yLineFor } from './yline.js';
 import { mountDrift } from './drift.js';
 import { mountCutMode } from './cutMode.js';
-import { createRemote } from './remote.js';
+import { createRemote, openedFromSearch, searchWithoutIntent } from './remote.js';
 import { installListen, enterButton, createSentLine } from './listen.js';
 import { tearFlags, createFrameLog } from './framelog.js';
 import { warmRayLine } from './warm.js';
@@ -81,7 +81,7 @@ import { createHum } from './hum.js';
 import { createMine } from '../core/mine.js';
 import { createMenuShots } from './menuShots.js';
 import { createBridge, pairFromSearch, searchWithoutPair, okFromSearch, BRIDGE } from '../core/bridge.js';
-import { installBridgeDoor } from './bridgeDoor.js';
+import { installBridgeDoor, BRIDGE_COPY } from './bridgeDoor.js';
 import { followOwn } from './ownLate.js';
 import { createLinkFlow, PAIR } from './link.js';
 import { mountLinkPanel } from './linkPanel.js';
@@ -117,6 +117,22 @@ async function main() {
   const b = await boot({ canvas });
   mark('boot');
   const { THREE, renderer, scene, world, xr, dome, switches, kit } = b;
+  // lane LINK (2026-12-11, Mort's report): the Enter button is live from boot (session.js), but on the website the page
+  // only knows whether the CCP app is there once the lobby below is up and the website first answered. A press before
+  // that entered VR with no bridge, and inside VR the one-time steps cannot run, so a Session then read "need the CCP
+  // app". Until house/bridgeDoor.js takes the press, it waits here, with the lobby's own line.
+  const earlyHold = domeHost().base === 'kit' ? null : (() => {
+    const box = document.getElementById('bridge-door') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'bridge-door' }));
+    box.style.cssText = 'position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:60;box-sizing:border-box;width:min(560px,calc(100vw - 32px));'
+      + 'padding:12px 16px;border-radius:8px;text-align:center;color:rgb(255,236,244);background:rgba(10,4,14,.72);border:1px solid rgba(255,255,255,.22);font:15px system-ui,sans-serif';
+    box.textContent = BRIDGE_COPY.trying;
+    const hold = (e) => { const t = e && e.target; if (t && (t.id === 'enter-vr' || (t.closest && t.closest('#enter-vr')))) { e.stopImmediatePropagation(); e.preventDefault(); } };
+    document.addEventListener('click', hold, true);
+    return { off: () => document.removeEventListener('click', hold, true) };
+  })();
+  // the pick the lobby opened this page for (its id in the address), read once; the address is cleaned at once
+  const openedId = openedFromSearch(location.search);
+  if (openedId) { try { history.replaceState(history.state, '', location.pathname + searchWithoutIntent(location.search) + location.hash); } catch (e) { /* ignore */ } }
   const dbg = { error: null, helped: null, swaps: 0, mounts: { drift: 0, cut: 0 } };
   // lane TEAR: the kit's test switches and its headset frame log (framelog.js); all off on the website
   const tear = tearFlags(typeof location !== 'undefined' ? location.search : '', { site: domeHost().base === 'site' });
@@ -182,6 +198,7 @@ async function main() {
   // lane HSUX: the lobby takes the Enter press while a pick waits on the CCP app (house/bridgeDoor.js); listen comes later
   let listenRef = null;
   const bridgeDoor = installBridgeDoor({ bridge, base: domeHost().base, xr, storage: store, pick: () => (listenRef ? listenRef.pending : null) });
+  if (earlyHold) earlyHold.off();   // lane LINK: the lobby holds the press from here (it waits on the website's first answer)
   if (backFromPc) bridgeDoor.returned();
   window.addEventListener('pageshow', (e) => { if (e && e.persisted) bridgeDoor.back(); });
 
@@ -257,7 +274,8 @@ async function main() {
 
   // ---- the doors' screens ----
   let screen = 'doors';
-  const refuse = (fn) => (...a) => { if (blocked()) { dbg.refused = (dbg.refused || 0) + 1; return; } fn(...a); };
+  // lane LINK: on the flat page no door is taken while the page still waits on the website's first answer about the CCP app
+  const refuse = (fn) => (...a) => { if (blocked() || (!xr.presenting && bridgeDoor.waiting())) { dbg.refused = (dbg.refused || 0) + 1; return; } fn(...a); };
   const doors = mountDoors({ THREE, kit, xr, field, yLine, presets, upload: tear.old ? null : (t) => renderer.initTexture(t), on: {
     door: refuse((name) => { if (name === 'watch') setScreen('watch'); else if (name === 'play') openPicker('play'); }),
     watch: refuse((name) => { if (name === 'drift') enterDrift(); else if (name === 'session') openPicker('session'); }),
@@ -459,10 +477,11 @@ async function main() {
   // lane HSUX: the pick that waited on the Enter button while the player accepted the PC's certificate comes back
   { const kept = bridgeDoor.takePick(); if (kept) listen.onIntent(kept, { first: false }); }
   // lane LOBBY2: the account's live bridge rides on every intent answer, so the PC is found with no send at all
-  remote = createRemote({ storage: store, onIntent: (it, o) => listen.onIntent(it, o),
+  remote = createRemote({ storage: store, opened: openedId, onIntent: (it, o) => listen.onIntent(it, o),
     onBridge: (br, o) => { bridgeDoor.live(br, o); },
     // lane LINKDOOR: signed out (a 401) puts "Link with the CCP app" over the doors; linked, a quiet mark
     onStatus: (st) => {
+      if (st !== 'unknown') bridgeDoor.heard();   // lane LINK: the website answered
       doors.setLink(st === 'signed-out' ? 'offer' : st === 'linked' ? 'linked' : st === 'unknown' && linkFlow.view().phase === 'linked' ? 'linked' : null);
       if (st === 'signed-out') linkFlow.reset();
       else if (st === 'linked' && linkFlow.view().phase !== 'linked') { linkFlow.forget(); if (screen === 'link') setScreen('doors'); }
@@ -472,6 +491,7 @@ async function main() {
   xr.on('start', () => remote.nudge());
   xr.on('end', () => remote.nudge());
   remote.start();
+  bridgeDoor.listening();   // lane LINK: the press waits on the first answer from now, a few seconds at most
 
   // both grips held in a mode: back to the doors (never while the room is held)
   const grips = { left: false, right: false, hold: createGripHold(GRIPS_S) };

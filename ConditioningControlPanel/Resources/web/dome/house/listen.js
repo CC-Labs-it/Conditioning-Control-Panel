@@ -30,12 +30,12 @@
  * ==========================================================================*/
 
 import { MOMENTS } from './contract.js';
-import { REMOTE, intentAction, sentLine, enterLabel, missingLine, noShowLine, gentlePlan } from './remote.js';
+import { REMOTE, intentAction, sentLine, enterLabel, missingLine, noShowLine, gentlePlan, staleIntent } from './remote.js';
 import { buildPill } from './help/hud.js';
 
 export const LINE = Object.freeze({ holdS: 4, fadeS: 0.3, layout: Object.freeze({ az: 0, el: -14, distanceM: 1.0 }), opacity: 0.9 });
 
-export function installListen({ house, xr, presets = null, motion = null, storage = null, actions, line = null, button = null } = {}) {
+export function installListen({ house, xr, presets = null, motion = null, storage = null, actions, line = null, button = null, now = () => Date.now() } = {}) {
   const st = { pending: null, seq: 0, got: 0, stops: 0, noted: 0, armed: 0, landed: 0, missing: 0, plain: 0, said: null };
   const offs = [];
   const nicheName = (id) => {
@@ -94,7 +94,8 @@ export function installListen({ house, xr, presets = null, motion = null, storag
   }
 
   if (xr && typeof xr.on === 'function') {
-    offs.push(xr.on('start', () => { const it = st.pending; st.pending = null; if (it) land(it); }));
+    // lane LINK: a pick that waited on the button past ten minutes is dropped, not landed
+    offs.push(xr.on('start', () => { const it = st.pending; st.pending = null; if (it && staleIntent(it, now())) { st.stale = (st.stale || 0) + 1; label(null); return; } if (it) land(it); }));
     offs.push(xr.on('end', () => { if (st.pending) label(st.label, st.pending); }));
   }
   return {
