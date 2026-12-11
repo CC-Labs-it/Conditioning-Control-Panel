@@ -89,6 +89,9 @@ public sealed class GeneralStartupVideoTests
                 var button = page.FindControl<Button>("BtnSelectStartupVideo")!;
                 var baseline = Path.Combine(Path.GetTempPath(), "previous-startup-video.mp4");
                 var localPath = Path.Combine(Path.GetTempPath(), "picked-startup-video.mp4");
+                // The reseed reads the stored path through the WPF 7.4.7 StartupVideoChoice rule (ccp-bugs #1821), which says
+                // "not found" for a file that is gone, so the baseline is a real file here.
+                File.WriteAllBytes(baseline, Array.Empty<byte>());
                 CoreSettings.Current.StartupVideoPath = baseline;
                 OnUi(page.OnSectionShown);
 
@@ -150,6 +153,7 @@ public sealed class GeneralStartupVideoTests
                 CoreSettings.ServiceProvider = null;
                 CoreSettings.Current.StartupVideoPath = null;
                 try { if (host is not null) OnUi(host.Close); } catch { }
+                try { File.Delete(Path.Combine(Path.GetTempPath(), "previous-startup-video.mp4")); } catch (IOException) { }
                 CoreSettings.ServiceProvider = previousProvider;
             }
         });
@@ -189,6 +193,10 @@ public sealed class GeneralStartupVideoTests
 
                 // Accepted pick: stores the full path, shows only the filename, saves.
                 var picked = Path.Combine(profile, "videos", "trance clip.mp4");
+                // A real picker only returns a file that is there; the reseed below reads it through the WPF 7.4.7
+                // StartupVideoChoice rule, which says "not found" for a file that is gone (ccp-bugs #1821).
+                Directory.CreateDirectory(Path.GetDirectoryName(picked)!);
+                File.WriteAllBytes(picked, Array.Empty<byte>());
                 OnUi(() => page.ApplyPickedStartupVideo(picked));
                 Assert.Equal("trance clip.mp4", label.Text);
                 Assert.Equal(picked, CoreSettings.Current.StartupVideoPath);

@@ -143,7 +143,67 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (!CoreSettings.Current.ForceVideoOnLaunch) return;
             await Task.Delay(StartupVideoDelay);
-            if (!_statPillsClosed) CoreEngine.Video?.TriggerStartup();
+            if (_statPillsClosed) return;
+            // WPF 7.4.7 MainWindow.UiUpdates.cs TriggerStartupVideo (ccp-bugs #1821): the one StartupVideoChoice rule.
+            // The Core trigger plays the chosen file, or a random one when nothing is chosen or the file is gone.
+            var startupPath = CoreSettings.Current.StartupVideoPath;
+            switch (ConditioningControlPanel.Services.Video.StartupVideoChoice.Decide(startupPath, System.IO.File.Exists))
+            {
+                case ConditioningControlPanel.Services.Video.StartupVideoPick.Chosen:
+                    Serilog.Log.Information("Playing startup video: {Path}", startupPath);
+                    CoreEngine.Video?.TriggerStartup();
+                    break;
+
+                case ConditioningControlPanel.Services.Video.StartupVideoPick.ChosenMissing:
+                    // Say so instead of a silent random pick. The random video still plays so the start works; the
+                    // file name and folder state survive the bug report's path scrubber, the full path is for the local log.
+                    Serilog.Log.Warning("Startup video not found: {Path} (file {Name}, folder {Folder}) - playing a random one instead",
+                        startupPath, System.IO.Path.GetFileName(startupPath), StartupVideoFolderState(startupPath!));
+                    CoreEngine.Video?.TriggerStartup();
+                    FileStartupVideoMissingRow(startupPath!);
+                    break;
+
+                default:
+                    Serilog.Log.Information("Playing random startup video");
+                    CoreEngine.Video?.TriggerStartup();
+                    break;
+            }
+        }
+
+        private static string StartupVideoFolderState(string path)
+        {
+            try
+            {
+                var dir = System.IO.Path.GetDirectoryName(path);
+                return !string.IsNullOrEmpty(dir) && System.IO.Directory.Exists(dir) ? "exists" : "is gone";
+            }
+            catch (Exception) { return "unreadable"; } // swallow: a log detail only
+        }
+
+        /// <summary>
+        /// WPF FileStartupVideoMissingRow: one Inbox row (never a card over the start-up video that is playing); opening it
+        /// shows a small notice with a door to Settings > General. Picking or clearing the video takes it back.
+        /// </summary>
+        internal void FileStartupVideoMissingRow(string path)
+        {
+            try
+            {
+                var title = Loc.Get("startup_video_missing_title");
+                var body = Loc.GetF("startup_video_missing_body", System.IO.Path.GetFileName(path));
+                Platform.StartupLadder.Inbox.File(new ConditioningControlPanel.Services.Startup.InboxItem
+                {
+                    Key = ConditioningControlPanel.Services.Video.StartupVideoChoice.InboxKey,
+                    Glyph = "\U0001F3AC",
+                    Title = title,
+                    Summary = Summarise(body),
+                    Open = () => Dialogs.InboxNoticeCard.Present(this, title, body, Loc.Get("startup_video_missing_action"), () =>
+                    {
+                        ShowTab("appsettings");
+                        AppSettingsPage?.FocusSection("general");
+                    }),
+                });
+            }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Startup video missing row failed"); }
         }
 
         // ---- conditioning-time tracker (WPF MainWindow.UiUpdates.cs:746-842) ----
