@@ -194,9 +194,9 @@ public sealed class OnlineMeterSurfaceTests
             Assert.Equal(i, animation.Children[i].Cue.CueValue);
             var setters = animation.Children[i].Setters.OfType<global::Avalonia.Styling.Setter>().ToArray();
             Assert.Equal(i == 0 ? 0.2 : 1.0, setters.Single(s => s.Property == Visual.OpacityProperty).Value);
-            var transform = Assert.IsType<global::Avalonia.Media.Transformation.TransformOperations>(
-                setters.Single(s => s.Property == Visual.RenderTransformProperty).Value);
-            Assert.Equal(i == 0 ? y : 0, transform.Value.M32);
+            var ty = Assert.IsType<double>(
+                setters.Single(s => s.Property == global::Avalonia.Media.TranslateTransform.YProperty).Value);
+            Assert.Equal(i == 0 ? y : 0, ty);
         }
     }
 
@@ -248,9 +248,9 @@ public sealed class OnlineMeterSurfaceTests
                 Assert.Equal(2, animation.Children.Count);
                 Assert.Equal(0.2, animation.Children[0].Setters.OfType<global::Avalonia.Styling.Setter>().Single(s => s.Property == Visual.OpacityProperty).Value);
                 Assert.Equal(1.0, animation.Children[1].Setters.OfType<global::Avalonia.Styling.Setter>().Single(s => s.Property == Visual.OpacityProperty).Value);
-                var transform = Assert.IsType<global::Avalonia.Media.Transformation.TransformOperations>(
-                    animation.Children[0].Setters.OfType<global::Avalonia.Styling.Setter>().Single(s => s.Property == Visual.RenderTransformProperty).Value);
-                Assert.Equal(y, transform.Value.M32);
+                var ty = Assert.IsType<double>(
+                    animation.Children[0].Setters.OfType<global::Avalonia.Styling.Setter>().Single(s => s.Property == global::Avalonia.Media.TranslateTransform.YProperty).Value);
+                Assert.Equal(y, ty);
             }
             tab.PaintOnlineMeter(State(20, official: true), DateTime.Now, DateTime.Now.AddDays(1));
             Assert.Equal(animates ? 1 : 0, calls); // repaint cannot restart it

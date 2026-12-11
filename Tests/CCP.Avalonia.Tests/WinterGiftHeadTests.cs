@@ -123,6 +123,15 @@ public sealed class WinterGiftHeadTests
     }
 
     [Fact]
+    public Task BuildWiggleRunsOnAvaloniaWithoutMissingAnimatorException() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var target = new global::Avalonia.Controls.Border { RenderTransform = new global::Avalonia.Media.RotateTransform() };
+        using var cts = new System.Threading.CancellationTokenSource();
+        global::Avalonia.Threading.DispatcherTimer.RunOnce(cts.Cancel, TimeSpan.FromMilliseconds(20));
+        await WinterGiftButton.BuildWiggle().RunAsync(target, cts.Token);
+    });
+
+    [Fact]
     public Task BusyRetryAndReplayedReceiptCreditTheWalletOnce() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         using var scope = new Scope();
