@@ -36,4 +36,26 @@ public sealed class LinuxWebKitEnvTests
         Assert.Equal("state.restore-props=false", LinuxWebKitEnv.PulsePropDefault(null));
         Assert.Null(LinuxWebKitEnv.PulsePropDefault("media.role=game"));
     }
+
+    [Fact]
+    public void GStreamerHardwareDecodersAreDemotedToFallbackRankUnlessUserSet()
+    {
+        var rank = LinuxWebKitEnv.GstPluginFeatureRankDefault(null);
+        Assert.NotNull(rank);
+        Assert.Contains("nvh264dec:1", rank);
+        Assert.Contains("vah264dec:1", rank);
+        Assert.Contains("v4l2slh264dec:1", rank);
+        Assert.Null(LinuxWebKitEnv.GstPluginFeatureRankDefault(""));
+        Assert.Null(LinuxWebKitEnv.GstPluginFeatureRankDefault("nvh264dec:MAX"));
+    }
+
+    [Theory]
+    [InlineData("/proc/driver/nvidia/version")]
+    [InlineData("/sys/module/nvidia")]
+    public void NvidiaDisablesGStreamerGlSinkUnlessUserSet(string probe)
+    {
+        Assert.Equal("1", LinuxWebKitEnv.DisableGstGlSinkDefault(_ => null, p => p == probe));
+        Assert.Null(LinuxWebKitEnv.DisableGstGlSinkDefault(n => n == LinuxWebKitEnv.DisableGstGlSink ? "0" : null, p => p == probe));
+        Assert.Null(LinuxWebKitEnv.DisableGstGlSinkDefault(_ => null, p => p == "/sys/module/amdgpu"));
+    }
 }

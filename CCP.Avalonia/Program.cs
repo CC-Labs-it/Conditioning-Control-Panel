@@ -26,12 +26,19 @@ namespace ConditioningControlPanel.Avalonia
             // libc only: programs .NET launches (xdg-open, a browser) get .NET's copy and must keep the user's saved volume and mute.
             if (ConditioningControlPanel.Services.LinuxWebKitEnv.PulsePropDefault(Environment.GetEnvironmentVariable(pulse)) is { } props)
                 setenv(pulse, props, 0);
+            var gstRank = ConditioningControlPanel.Services.LinuxWebKitEnv.GstPluginFeatureRank;
+            // libc only: keep WebKitGTK off multi-clip hw video decoder deadlocks without affecting external browsers.
+            if (ConditioningControlPanel.Services.LinuxWebKitEnv.GstPluginFeatureRankDefault(Environment.GetEnvironmentVariable(gstRank)) is { } ranks)
+                setenv(gstRank, ranks, 0);
             var name = ConditioningControlPanel.Services.LinuxWebKitEnv.ForceShm;
             // CCP_NVIDIA_PROBE replaces the probe paths, as in the tarball launcher: the test seam (WebKitEnvStartupTests).
             var seam = Environment.GetEnvironmentVariable("CCP_NVIDIA_PROBE")?.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             static bool Exists(string p) => System.IO.File.Exists(p) || System.IO.Directory.Exists(p);
-            if (ConditioningControlPanel.Services.LinuxWebKitEnv.ForceShmDefault(Environment.GetEnvironmentVariable,
-                    p => seam is null ? Exists(p) : Array.Exists(seam, Exists)) is not { } value) return;
+            bool Probe(string p) => seam is null ? Exists(p) : Array.Exists(seam, Exists);
+            var gstGlSink = ConditioningControlPanel.Services.LinuxWebKitEnv.DisableGstGlSink;
+            if (ConditioningControlPanel.Services.LinuxWebKitEnv.DisableGstGlSinkDefault(Environment.GetEnvironmentVariable, Probe) is { } noGlSink)
+                setenv(gstGlSink, noGlSink, 0);
+            if (ConditioningControlPanel.Services.LinuxWebKitEnv.ForceShmDefault(Environment.GetEnvironmentVariable, Probe) is not { } value) return;
             Environment.SetEnvironmentVariable(name, value);
             setenv(name, value, 0);
         }
@@ -106,6 +113,9 @@ namespace ConditioningControlPanel.Avalonia
                     Console.WriteLine(Format(Environment.GetEnvironmentVariables()[atBridge] as string));
                     Console.WriteLine(Format(new System.Diagnostics.ProcessStartInfo().Environment.TryGetValue(atBridge, out var inherited) ? inherited : null));
                     Console.WriteLine(new System.Diagnostics.ProcessStartInfo().Environment.TryGetValue(ConditioningControlPanel.Services.LinuxWebKitEnv.PulseProp, out var child) ? "=" + child : "unset");
+                    Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.GstPluginFeatureRank));
+                    Console.WriteLine(new System.Diagnostics.ProcessStartInfo().Environment.TryGetValue(ConditioningControlPanel.Services.LinuxWebKitEnv.GstPluginFeatureRank, out var gstChild) ? "=" + gstChild : "unset");
+                    Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.DisableGstGlSink));
                     return 0;
                 }
             }
