@@ -252,15 +252,6 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
     window.setTimeout(go, ms + 400);
   }
 
-  // Lane DESCENT (2026-12-11, a Quest 2 tester: the Descent stopped working after about 15 minutes). An immersive
-  // session renders no page frames, so a script animation (element.animate: the flash card's leave, the ripple's
-  // fling) never finishes there and the document timeline keeps it, and with it its card, after the card is removed:
-  // in the emulated Quest 2 every flash video left about 150 nodes (the video's own inner tree) alive, 16,000 nodes in
-  // five minutes. A card that leaves cancels every animation it still carries, so nothing holds it.
-  function dropAnimations(el) {
-    try { if (el && typeof el.getAnimations === 'function') for (const a of el.getAnimations()) a.cancel(); } catch (e) { /* ignore */ }
-  }
-
   // Chromium caps live media players per page (~75); an element that is just
   // .remove()d keeps its decoder until some eventual GC. Flash clips + effect
   // overlays churn fast enough to exhaust the cap in a long session - after
@@ -372,7 +363,7 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
     const tellEnd = () => { if (id && !told) { told = true; if (watchers.size) tell('clipEnd', { id }); } };
 
     let timer = 0, done = false;
-    const finish = () => { if (done) return; done = true; window.clearTimeout(timer); dropAnimations(v); releasePlayer(v); v.remove(); flashLive.delete(v); tellEnd(); };
+    const finish = () => { if (done) return; done = true; window.clearTimeout(timer); releasePlayer(v); v.remove(); flashLive.delete(v); tellEnd(); };
     v._flashFinish = finish;   // the ripple's fling reuses this exact teardown
     // How it leaves (flashExit.js): a pop draws a style, running out of time is the soft fade.
     const leave = (style) => {
@@ -612,8 +603,6 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
         ], { duration: 1670, easing: 'cubic-bezier(0.2, 0.6, 0.3, 1)', fill: 'forwards' });
         anim.onfinish = () => { if (teardown) teardown(); };
         anim.oncancel = () => { if (teardown) teardown(); };
-        // lane DESCENT: a headset session renders no page frames, so the fling never finishes there; the timer ends it
-        window.setTimeout(() => { if (teardown) teardown(); }, 1670 + 400);
       } catch (e) {
         if (teardown) teardown();   // no WAAPI: just clear it
       }

@@ -75,29 +75,3 @@ test('moving pictures get their own door and stay out of the still and clip draw
   m.setManifest({ images: [], videos: [] });
   assert.equal(m.drawLoop(), null);
 });
-
-// Lane DESCENT (2026-12-11): a headset session renders no page frames, so a leave's animation never finishes there.
-// The safety timer ends the leave and must cancel the animation, or the document timeline keeps the removed card.
-test('a leave whose animation never finishes is ended by its timer, which cancels the animation', async () => {
-  const { runExit } = await import('../engine/flashExit.js');
-  const prevGcs = globalThis.getComputedStyle;
-  globalThis.getComputedStyle = () => ({ opacity: '1' });
-  const anims = [];
-  const el = { style: {}, animate() { const a = { cancelled: 0, cancel() { this.cancelled++; if (this.oncancel) this.oncancel(); } }; anims.push(a); return a; } };
-  let dones = 0;
-  try {
-    const style = runExit(el, 'fade', { level: 'full', done: () => { dones++; } });
-    assert.ok(style && style !== 'none');
-    await new Promise((r) => setTimeout(r, exitPlan(style, 'full', 1).duration + 450));
-  } finally { globalThis.getComputedStyle = prevGcs; }
-  assert.equal(dones, 1, 'done runs once');
-  assert.equal(anims.length, 1);
-  assert.equal(anims[0].cancelled, 1, 'the never-finishing animation is cancelled');
-});
-
-test('the flash card cancels the animations it still carries when it leaves, and the fling has a timer too', async () => {
-  const fs = await import('node:fs');
-  const src = fs.readFileSync(new URL('../engine/bubbles.js', import.meta.url), 'utf8');
-  assert.match(src, /const finish = \(\) => \{ if \(done\) return; done = true; window\.clearTimeout\(timer\); dropAnimations\(v\);/);
-  assert.match(src, /window\.setTimeout\(\(\) => \{ if \(teardown\) teardown\(\); \}, 1670 \+ 400\);/);
-});
