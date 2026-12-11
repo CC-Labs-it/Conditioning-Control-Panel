@@ -142,4 +142,58 @@ public sealed partial class GameWindowTests
         Assert.Equal(0, WebProcessMemoryGuard.ActiveCount);
         Assert.False(WebProcessMemoryGuard.IsRunning);
     });
+
+    [Fact]
+    public void WebMemoryGuard_TriggersSoftPressureAboveSoftLimitWithCooldownWithoutKilling()
+    {
+        WebProcessMemoryGuard.Stop();
+        var (processes, memory, kill, notify, nowMs, cooldown) = (
+            WebProcessMemoryGuard.WebProcesses,
+            WebProcessMemoryGuard.MemoryKb,
+            WebProcessMemoryGuard.Kill,
+            WebProcessMemoryGuard.NotifyPressure,
+            WebProcessMemoryGuard.NowMs,
+            WebProcessMemoryGuard.SoftPressureCooldown);
+        var killed = new List<int>();
+        int pressures = 0;
+        long clock = 100_000;
+        try
+        {
+            var kb = new Dictionary<int, long?> { [21] = WebProcessMemoryGuard.SoftLimitKb + 1 };
+            WebProcessMemoryGuard.WebProcesses = () => kb.Keys;
+            WebProcessMemoryGuard.MemoryKb = pid => kb[pid];
+            WebProcessMemoryGuard.Kill = killed.Add;
+            WebProcessMemoryGuard.NotifyPressure = () => pressures++;
+            WebProcessMemoryGuard.NowMs = () => clock;
+            WebProcessMemoryGuard.SoftPressureCooldown = TimeSpan.FromSeconds(15);
+
+            Assert.Equal(0, WebProcessMemoryGuard.Sweep());
+            Assert.Empty(killed);
+            Assert.Equal(1, pressures);
+
+            // Within cooldown: does not re-trigger.
+            clock += 10_000;
+            Assert.Equal(0, WebProcessMemoryGuard.Sweep());
+            Assert.Equal(1, pressures);
+
+            // Past cooldown: triggers again without killing.
+            clock += 6_000;
+            Assert.Equal(0, WebProcessMemoryGuard.Sweep());
+            Assert.Empty(killed);
+            Assert.Equal(2, pressures);
+
+            // Below soft limit: stays quiet.
+            kb[21] = WebProcessMemoryGuard.SoftLimitKb;
+            clock += 20_000;
+            Assert.Equal(0, WebProcessMemoryGuard.Sweep());
+            Assert.Equal(2, pressures);
+        }
+        finally
+        {
+            (WebProcessMemoryGuard.WebProcesses, WebProcessMemoryGuard.MemoryKb, WebProcessMemoryGuard.Kill,
+                WebProcessMemoryGuard.NotifyPressure, WebProcessMemoryGuard.NowMs, WebProcessMemoryGuard.SoftPressureCooldown) =
+                (processes, memory, kill, notify, nowMs, cooldown);
+            WebProcessMemoryGuard.Stop();
+        }
+    }
 }

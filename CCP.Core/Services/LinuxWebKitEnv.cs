@@ -43,5 +43,35 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>The value to set for <see cref="PulseProp"/>, or null to keep a value the user set.</summary>
         public static string? PulsePropDefault(string? current) => current is null ? NoStreamRestore : null;
+
+        /// <summary>
+        /// GStreamer hardware video decoders (NVIDIA nvcodec, VA-API va/vaapi, V4L2 stateless) sit at PRIMARY+1 (257),
+        /// above software libav (256). Minigames rapidly cycle many short &lt;video&gt; elements inside WebKitWebProcess:
+        /// on NVIDIA each nvcodec clip allocates a ~300 MB CUDA NVDEC context and blocks the WebKit main thread in
+        /// futex_wait for 8 to 67 s on teardown; on hybrid iGPU+dGPU and low-slot VPUs (AMD, Intel, ARM/SoC) hardware
+        /// decoders hit cross-GPU stalls or decoder-slot limits. Demoting them to rank 1 keeps software decoders
+        /// (avdec_*, vpx, openh264) preferred while still allowing hardware decode as a last-resort fallback if no
+        /// software decoder is installed. Applied via libc setenv only so user-launched apps keep full hardware decode.
+        /// </summary>
+        public const string GstPluginFeatureRank = "GST_PLUGIN_FEATURE_RANK";
+        public const string GstLowPriorityHwDecoders =
+            "nvh264dec:1,nvh265dec:1,nvav1dec:1,nvvp9dec:1,nvvp8dec:1,nvmpeg2videodec:1,nvmpeg4videodec:1,nvmpegvideodec:1,nvjpegdec:1,"
+            + "vah264dec:1,vah265dec:1,vaav1dec:1,vavp9dec:1,vavp8dec:1,vajpegdec:1,"
+            + "vaapidecodebin:1,vaapih264dec:1,vaapih265dec:1,vaapivp9dec:1,vaapiav1dec:1,"
+            + "v4l2slh264dec:1,v4l2slh265dec:1,v4l2slvp9dec:1,v4l2slav1dec:1";
+
+        /// <summary>The value to set for <see cref="GstPluginFeatureRank"/>, or null to keep a value the user set.</summary>
+        public static string? GstPluginFeatureRankDefault(string? current) => current is null ? GstLowPriorityHwDecoders : null;
+
+        /// <summary>
+        /// On NVIDIA with WEBKIT_DMABUF_RENDERER_FORCE_SHM=1, GStreamer's GL video sink (gstglcontext) spins up extra
+        /// NVIDIA EGL contexts inside WebKitWebProcess and contends with ThreadedCompositor during rapid &lt;video&gt;
+        /// swaps. Disabling only the GStreamer GL sink keeps WebKit GPU compositing on while avoiding multi-EGL stalls.
+        /// </summary>
+        public const string DisableGstGlSink = "WEBKIT_GST_DISABLE_GL_SINK";
+
+        /// <summary>The value to set for <see cref="DisableGstGlSink"/>, or null to leave the environment alone.</summary>
+        public static string? DisableGstGlSinkDefault(Func<string, string?> env, Func<string, bool> exists) =>
+            env(DisableGstGlSink) is null && Array.Exists(NvidiaProbes, p => exists(p)) ? "1" : null;
     }
 }

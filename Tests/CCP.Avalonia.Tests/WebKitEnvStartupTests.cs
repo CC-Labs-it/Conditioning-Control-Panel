@@ -10,7 +10,7 @@ namespace CCP.Avalonia.Tests;
 // Runs the real Program.Main in a child process so the native setenv never touches this test host.
 public class WebKitEnvStartupTests
 {
-    private static string[] Run(string nvidiaProbe, string? userName, string? userValue, string? userPulseProp = null, string? userAtBridge = null)
+    private static string[] Run(string nvidiaProbe, string? userName, string? userValue, string? userPulseProp = null, string? userAtBridge = null, string? userGstRank = null, string? userGstGlSink = null)
     {
         var dir = AppContext.BaseDirectory;
         var info = new ProcessStartInfo(Path.GetFullPath(Path.Combine(
@@ -31,6 +31,10 @@ public class WebKitEnvStartupTests
         if (userPulseProp != null) info.Environment["PULSE_PROP"] = userPulseProp;
         info.Environment.Remove("NO_AT_BRIDGE");
         if (userAtBridge != null) info.Environment["NO_AT_BRIDGE"] = userAtBridge;
+        info.Environment.Remove("GST_PLUGIN_FEATURE_RANK");
+        if (userGstRank != null) info.Environment["GST_PLUGIN_FEATURE_RANK"] = userGstRank;
+        info.Environment.Remove("WEBKIT_GST_DISABLE_GL_SINK");
+        if (userGstGlSink != null) info.Environment["WEBKIT_GST_DISABLE_GL_SINK"] = userGstGlSink;
         using var proc = Process.Start(info)!;
         var stderr = proc.StandardError.ReadToEndAsync();
         var stdout = proc.StandardOutput.ReadToEnd();
@@ -111,6 +115,38 @@ public class WebKitEnvStartupTests
             var lines = Run(probe, null, null, user);
             Assert.Equal(nvidia ? "unset =1" : "unset unset", lines[0]);
             Assert.Equal(new[] { native, child }, new[] { lines[1], lines[6] });
+        }
+        finally { File.Delete(probe); }
+    }
+
+    [Fact]
+    public void StartupDemotesGStreamerHwDecodersNativelyAndKeepsThemOutOfChildProcesses()
+    {
+        if (!OperatingSystem.IsLinux()) Assert.Skip("GStreamer and the libc environment are Linux only.");
+        var lines = Run("/nonexistent", null, null);
+        Assert.Contains("nvh264dec:1", lines[7]);
+        Assert.Contains("vah264dec:1", lines[7]);
+        Assert.Equal("unset", lines[8]);
+        Assert.Equal("unset", lines[9]);
+
+        var custom = Run("/nonexistent", null, null, userGstRank: "nvh264dec:MAX");
+        Assert.Equal("=nvh264dec:MAX", custom[7]);
+        Assert.Equal("=nvh264dec:MAX", custom[8]);
+    }
+
+    [Theory]
+    [InlineData(true, null, "=1")]
+    [InlineData(false, null, "unset")]
+    [InlineData(true, "0", "=0")]
+    public void StartupDisablesGStreamerGlSinkOnlyOnNvidiaAndKeepsTheUsersValue(bool nvidia, string? user, string expected)
+    {
+        if (!OperatingSystem.IsLinux()) Assert.Skip("WebKitGTK and the libc environment are Linux only.");
+        var probe = Path.GetTempFileName();
+        try
+        {
+            if (!nvidia) File.Delete(probe);
+            var lines = Run(probe, null, null, userGstGlSink: user);
+            Assert.Equal(expected, lines[9]);
         }
         finally { File.Delete(probe); }
     }
