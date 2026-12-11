@@ -73,7 +73,7 @@ public class VrVideoPagePanelTests
         Assert.Contains("!(card != null && card.HasVideo && card.Track == page.VideoId)", send);
         Assert.Contains("if (_vrPageView?.VideoId != videoId) CancelVrResolve();", send);
 
-        foreach (var lang in Directory.GetFiles(Path.Combine(RepoRoot(), "ConditioningControlPanel", "Localization", "Languages"), "*.json"))
+        foreach (var lang in Directory.GetFiles(Path.GetDirectoryName(SourceRoots.FindProductFile("Localization", "Languages", "en.json"))!, "*.json"))
             Assert.Contains("\"vr_page_panel_caption\"", File.ReadAllText(lang));
     }
 

@@ -52,7 +52,8 @@ public class TubeNeonGlassTests
     public void The_art_ships_as_a_resource(string name)
     {
         var root = RepoRoot();
-        var file = Path.Combine(root, "ConditioningControlPanel", "Resources", name);
+        // The port line keeps shipped art under Assets/, linked into the WPF head as Resources\<name>.
+        var file = Path.Combine(root, "Assets", name);
         Assert.True(File.Exists(file), name + " is missing");
         // A real PNG, square 2048 like the other tube panes (the chamber boxes are measured on 2048).
         var head = new byte[24];
@@ -65,7 +66,7 @@ public class TubeNeonGlassTests
         Assert.Equal(2048, h);
 
         var csproj = File.ReadAllText(Path.Combine(root, "ConditioningControlPanel", "ConditioningControlPanel.csproj"));
-        Assert.Contains($"<Resource Include=\"Resources\\{name}\"", csproj);
+        Assert.Contains($"<Resource Include=\"..\\Assets\\{name}\" Link=\"Resources\\{name}\"", csproj);
     }
 
     [Fact]
@@ -80,7 +81,7 @@ public class TubeNeonGlassTests
     [Fact]
     public void Every_language_has_the_row_text()
     {
-        var dir = Path.Combine(RepoRoot(), "ConditioningControlPanel", "Localization", "Languages");
+        var dir = Path.GetDirectoryName(SourceRoots.FindProductFile("Localization", "Languages", "en.json"))!;
         foreach (var f in Directory.GetFiles(dir, "*.json"))
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(f));
@@ -95,7 +96,7 @@ public class TubeNeonGlassTests
     private static string RepoRoot()
     {
         var dir = new DirectoryInfo(System.AppContext.BaseDirectory);
-        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "ConditioningControlPanel", "Resources")))
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "ConditioningControlPanel", "Views")))
             dir = dir.Parent;
         Assert.True(dir != null, "could not locate the repo root");
         return dir!.FullName;

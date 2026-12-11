@@ -85,6 +85,7 @@ globalThis.cancelAnimationFrame = () => {};
 const realSetTimeout = globalThis.setTimeout;
 
 const { createWarren, onWarren } = await import('../game/warren.js');
+const { artBase } = await import('../shared/artBase.js');
 const { createXrWarren, installXrWarren, headsetHint, STATION_NOTE, drainAlpha, WARREN_LAYOUT, WARREN_TIMING } = await import('../game/xrWarren.js');
 const kit = await import('../engine/xr/ui/index.js');
 const WR = await import('../engine/xr/warren/index.js');
@@ -176,7 +177,8 @@ test('the Warren tells its watchers what its chrome renders, with each control\'
   assert.ok(types.includes('chrome') && types.includes('visible'));
   const ch = warren.snapshot().chrome;
   assert.ok(ch, 'a late watcher catches up on the chrome');
-  assert.equal(ch.logo, 'https://ccp.art/hub/logo.png');
+  // The port line serves bundled art through the page's own origin off ccp.game (shared/artBase.js).
+  assert.equal(ch.logo, `${artBase()}hub/logo.png`);
   assert.equal(ch.sub, 'the fall is the easy part.');
   assert.deepEqual(ch.chips.map((c) => c.text), ['Tempted', '✦ 120', '🪙 40']);
   assert.equal(ch.fall.label, 'FALL IN');

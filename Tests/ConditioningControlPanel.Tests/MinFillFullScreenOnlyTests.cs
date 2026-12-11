@@ -66,7 +66,7 @@ public class MinFillFullScreenOnlyTests
     [Fact]
     public void Every_language_has_the_note()
     {
-        var files = Directory.GetFiles(Path.Combine(RepoRoot(), "ConditioningControlPanel", "Localization", "Languages"), "*.json");
+        var files = Directory.GetFiles(Path.GetDirectoryName(SourceRoots.FindProductFile("Localization", "Languages", "en.json"))!, "*.json");
         Assert.Equal(10, files.Length);
         foreach (var file in files)
         {

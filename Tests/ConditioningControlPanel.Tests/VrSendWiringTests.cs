@@ -48,7 +48,7 @@ public class VrSendWiringTests
                      "VideoRows", "OptionsFold", "NichePills", "ChkGentle", "ChkNudge", "vr_descent", "vr_videos_head" })
             Assert.DoesNotContain(gone, xaml);
 
-        var langs = Directory.GetFiles(Path.Combine(root, "ConditioningControlPanel", "Localization", "Languages"), "*.json");
+        var langs = Directory.GetFiles(Path.GetDirectoryName(SourceRoots.FindProductFile("Localization", "Languages", "en.json"))!, "*.json");
         Assert.Equal(10, langs.Length);
         var kept = new[]
         {

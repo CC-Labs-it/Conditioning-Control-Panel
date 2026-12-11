@@ -58,7 +58,7 @@ public class StartupVideoChoiceTests
     [Fact]
     public void Every_language_carries_the_four_lines_with_the_file_name_slot()
     {
-        var files = Directory.GetFiles(Path.Combine(AppDir(), "Localization", "Languages"), "*.json");
+        var files = Directory.GetFiles(Path.GetDirectoryName(SourceRoots.FindProductFile("Localization", "Languages", "en.json"))!, "*.json");
         Assert.Equal(10, files.Length);
         foreach (var file in files)
         {

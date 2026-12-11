@@ -441,7 +441,7 @@ public class VrBridgeHookTests
         var intent = await vr.WithBridgeAsync(VrIntent.Drift(null, false), CancellationToken.None);
         Assert.Null(intent.ToJson()["bridge"]);
 
-        var en = File.ReadAllText(Path.Combine(RepoRoot(), "ConditioningControlPanel", "Localization", "Languages", "en.json"));
+        var en = File.ReadAllText(SourceRoots.FindProductFile("Localization", "Languages", "en.json"));
         foreach (var key in new[] { "vr_bridge_no_lan", "vr_bridge_failed" }) Assert.Contains($"\"{key}\"", en);
     }
 
