@@ -113,6 +113,24 @@ export function placeOf(ref) {
   return livePresenter ? livePresenter.placeInRig(ref) : null;
 }
 
+/**
+ * The ripple's reach by angle (lane DESCENT, 2026-12-11): how far a bubble drawn at `bubble` (rig space, metres) is
+ * from a ripple centred where `centre` lies (rig space, on the reference shell), measured as the angle between the
+ * two as seen from `head`, in the shell's px (radPerPx = the radians one field px spans on plane 0), less the
+ * difference the bubble's drawn size makes against its field size (drawnPx vs sizePx), so chaosField's own rule
+ * `d <= radius + size / 2` reads "the ring's sphere of directions touches what the player sees". Pure; null when
+ * either direction is degenerate.
+ */
+export function rippleReachPx(centre, bubble, head, radPerPx, sizePx, drawnPx) {
+  const cx = centre.x - head.x, cy = centre.y - head.y, cz = centre.z - head.z;
+  const bx = bubble.x - head.x, by = bubble.y - head.y, bz = bubble.z - head.z;
+  const lc = Math.hypot(cx, cy, cz), lb = Math.hypot(bx, by, bz);
+  if (!(lc > 1e-6) || !(lb > 1e-6) || !(radPerPx > 0)) return null;
+  const cos = Math.max(-1, Math.min(1, (cx * bx + cy * by + cz * bz) / (lc * lb)));
+  const angPx = Math.acos(cos) / radPerPx;
+  return angPx - ((drawnPx || 0) - (sizePx || 0)) / 2;
+}
+
 /** Presenter budget: the most bubble slots, life-canvas uploads a frame, spare textures kept per size. */
 export const FIELD_BUDGET = Object.freeze({
   maxSlots: 96,          // live + leaving bubbles drawn at once (the field reaches about 40)
@@ -1063,6 +1081,18 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     if (mounted && d && d.kind === 'emotes' && motion() > 0) fx.emotes(d.x, d.y, d.count);
   }
 
+  // the ripple's reach (lane DESCENT): the ripple's centre on the reference shell and bubble b where it is drawn, by
+  // their angle from the head; a bubble not drawn (or leaving) answers null and keeps the flat distance
+  const _rc = { x: 0, y: 0, z: 0 }, _ra = { az: 0, el: 0 };
+  function rippleReachOf(b, x, y) {
+    const s = byBubble.get(b);
+    if (!s || s.exit || !s.mesh || !view) return null;
+    pxToAngles(x, y, view.w, view.h, _ra);
+    anglesToLocal(_ra.az, _ra.el, R, _rc);
+    const rpp = degPerPx(view.w, view.h) * (Math.PI / 180);
+    const size = Math.max(1, b.size);
+    return rippleReachPx(_rc, s.mesh.position, headL, rpp, size, size * (s.kS || 1));
+  }
   function attachPort() {
     if (!port || !mounted) return;
     port.setDomShown(false);
@@ -1073,6 +1103,7 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
       return c;
     });
     offTap = port.listen(onTap);
+    if (typeof port.setRippleReach === 'function') port.setRippleReach(rippleReachOf);   // lane DESCENT
     const v0 = port.view(_v);
     view = { w: v0.w, h: v0.h };
     fx.resize(view.w, view.h);
@@ -1082,6 +1113,7 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     if (port) {
       for (const p of ptrs.values()) if (p.held) { const b = p.held; p.held = null; try { port.release(b); } catch (e) { /* ignore */ } }
       try { port.setCursorFromRay(null); } catch (e) { /* ignore */ }
+      try { if (typeof port.setRippleReach === 'function') port.setRippleReach(null); } catch (e) { /* ignore */ }
       try { port.setDomShown(true); } catch (e) { /* ignore */ }
     }
     ptrs.clear();

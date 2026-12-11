@@ -967,7 +967,7 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
     }
     for (const b of live) {
       if (b.state !== 'live' || !b.wrap.dataset.dim) continue;
-      const d = Math.hypot(b.x - x, b.y - y);
+      const d = reachOf(b, x, y);
       if (d > radiusPx + b.size / 2) continue;
       window.setTimeout(() => {
         if (b.state !== 'live') return;
@@ -1117,11 +1117,25 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
   const dvdActive = () => dvds.length > 0;
 
   // ---- the Ripple ------------------------------------------------------------------
+  // Lane DESCENT (2026-12-11, a Quest 2 tester: the ripple "feels flat", it missed pops at other depths): in a
+  // headset the bubbles float on depth planes, a far plane drawn as a smaller screen further off, so a bubble's px
+  // is not where it is seen. While a headset presents, game/xrField.js lends the field a reach (setRippleReach):
+  // how far bubble b is from the ripple's centre (x, y) BY ITS ANGLE FROM THE HEAD, in the shell's px, less the
+  // difference its drawn size makes; the ripple then hits a sphere of directions round the head, across every
+  // plane. Without a headset (and for anything the reach cannot place) it is the flat distance, as before.
+  let rippleReach = null;
+  function reachOf(b, x, y) {
+    if (rippleReach) {
+      let d = null;
+      try { d = rippleReach(b, x, y); } catch (e) { d = null; }
+      if (Number.isFinite(d)) return d;
+    }
+    return Math.hypot(b.x - x, b.y - y);
+  }
   /** Any live bubble within reach of (x,y)? The cast is only offered near the field. */
   function nearAny(x, y, reach) {
     for (const b of live) {
-      const dx = b.x - x, dy = b.y - y;
-      if (dx * dx + dy * dy <= reach * reach) return true;
+      if (reachOf(b, x, y) <= reach) return true;
     }
     return false;
   }
@@ -1166,8 +1180,7 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
         && b.spec.kind === 'darter' && b.telegraphLeft <= 0 && !isShielded(b);
       if ((TOY_IMMUNE.has(b.spec.kind) || isShielded(b)) && !isFlingRabbit) continue;
       if (treatsOnly && b.spec.kind === 'live') continue;
-      const dx = b.x - x, dy = b.y - y;
-      const d = Math.hypot(dx, dy);
+      const d = Math.max(0, reachOf(b, x, y));
       if (d <= radiusPx + b.size / 2) {
         // clamp f<=1 so an outer-band hit fires as the ring peaks, not after it ends
         const f = Math.min(1, d / radiusPx);
@@ -1621,6 +1634,8 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
     enter: (b) => enterOn(b),
     /** Hear the field's own effect calls: float (+N words), burst, holdRing, ripple. Returns an unsubscribe. */
     listen(fn) { xrTaps.add(fn); return () => xrTaps.delete(fn); },
+    /** fn(b, x, y) -> px | null: how far a ripple at (x, y) reaches to b, by angle from the head (null: the flat distance). */
+    setRippleReach(fn) { rippleReach = typeof fn === 'function' ? fn : null; },
     /** While a headset presents, the unseen DOM field stands aside: hidden, and no press can land on it. */
     setDomShown(on) {
       const v = on ? '' : 'hidden';

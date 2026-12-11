@@ -894,3 +894,48 @@ test('a pooled living-canvas texture is uploaded as soon as a new bubble takes i
   assert.ok(reused >= 6, `the pooled texture is reused (${reused} of 8)`);
   xf.unmount();
 });
+
+// ---- lane DESCENT (2026-12-11): the ripple hits by angle from the head across the depth planes (a Quest 2 tester: the
+// ripple "feels flat", it missed pops at other depths). rippleReachPx is the pure rule; the field asks the lent reach.
+const { rippleReachPx } = await import('../game/xrField.js');
+const { PLANES } = await import('../engine/xr/field/volume.js');
+const { anglesToLocal } = await import('../engine/xr/field/shell.js');
+const RW = 1280, RH = 720;
+const rRpp = degPerPx(RW, RH) * Math.PI / 180;
+const rHead = { x: 0, y: 0, z: 0 };
+const rAt = (x, y, d, k = 1) => { const a = pxToAngles(x, y, RW, RH, {}); return anglesToLocal(a.az * k, a.el * k, d, {}); };
+
+test('a bubble drawn where the ring is reaches it on every depth plane, though its field px is far away', () => {
+  const centre = rAt(300, 200, SHELL.radiusM);
+  for (const P of PLANES.far) {
+    // the far-plane bubble whose drawn direction is the ripple centre's: its field px is that direction over k
+    const a = pxToAngles(300, 200, RW, RH, {});
+    const bx = RW / 2 + (a.az / P.k) / rRpp, by = RH / 2 - ((a.el / P.k) - SHELL.centreElevDeg * Math.PI / 180) / rRpp;
+    const flat = Math.hypot(bx - 300, by - 200);
+    const drawn = rAt(bx, by, P.d, P.k);
+    const reach = rippleReachPx(centre, drawn, rHead, rRpp, 60, 60 * P.k);
+    assert.ok(flat > 100, `plane d ${P.d}: the flat distance misses (${flat.toFixed(0)} px)`);
+    assert.ok(reach < 1 + 30, `plane d ${P.d}: the angle reaches it (${reach.toFixed(1)} px)`);
+  }
+});
+
+test('on plane 0 the reach is the flat distance (same direction scale), and depth along one direction changes nothing', () => {
+  const centre = rAt(640, 360, SHELL.radiusM);
+  const near = rippleReachPx(centre, rAt(700, 360, 1.3), rHead, rRpp, 40, 40);
+  const far = rippleReachPx(centre, rAt(700, 360, 4.5), rHead, rRpp, 40, 40);
+  assert.ok(Math.abs(near - far) < 1e-6, 'a sphere of directions: depth does not matter');
+  assert.ok(Math.abs(near - 60) < 1.5, `about the flat 60 px (${near.toFixed(2)})`);
+  assert.equal(rippleReachPx(centre, rHead, rHead, rRpp, 40, 40), null, 'a bubble at the head is not placed');
+});
+
+test('the field asks the lent reach in the ripple, its trigger check and the sonar, and the headset lends and takes it back', () => {
+  const field = read('game/chaosField.js');
+  assert.match(field, /setRippleReach\(fn\)/);
+  for (const fn of ['function nearAny', 'function castRipple', 'function sonarAt']) {
+    const body = field.slice(field.indexOf(fn), field.indexOf(fn) + 1600);
+    assert.match(body, /reachOf\(b, x, y\)/, `${fn} uses the reach`);
+  }
+  const xf = read('game/xrField.js');
+  assert.match(xf, /port\.setRippleReach\(rippleReachOf\)/);
+  assert.match(xf, /port\.setRippleReach\(null\)/);
+});
