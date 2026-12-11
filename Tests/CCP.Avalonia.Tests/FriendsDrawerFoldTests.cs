@@ -282,6 +282,7 @@ public sealed class FriendsDrawerFoldTests
                 host.Close();
                 LeashHead.Service = oldLeash;
                 GoonOpenTables.Fetch = oldTables;
+                GoonOpenTables.ResetForTests(); // the never-answering fetch above stays in flight otherwise and hangs the next RefreshAsync caller
                 FriendsFold.UseMemory();
                 svc.Dispose();
                 (settings.MotionLevel, settings.GentleVisuals, UiMotionPreference.OsProbe) = oldMotion;
@@ -414,6 +415,7 @@ public sealed class FriendsDrawerFoldTests
                 FriendsDrawer.DaresSource = oldDares;
                 LeashHead.Service = oldLeash;
                 GoonOpenTables.Fetch = oldTables;
+                GoonOpenTables.ResetForTests(); // the never-answering fetch above stays in flight otherwise and hangs the next RefreshAsync caller
                 FriendsFold.UseMemory();
                 svc.Dispose();
                 (settings.MotionLevel, settings.GentleVisuals, UiMotionPreference.OsProbe) = oldMotion;
@@ -497,6 +499,7 @@ public sealed class FriendsDrawerFoldTests
             FriendsDrawer.DaresSource = oldDares;
             LeashHead.Service = oldLeash;
             GoonOpenTables.Fetch = oldTables;
+            GoonOpenTables.ResetForTests(); // the never-answering fetch above stays in flight otherwise and hangs the next RefreshAsync caller
             FriendsFold.UseMemory();
             svc.Dispose();
             (settings.MotionLevel, settings.GentleVisuals, UiMotionPreference.OsProbe) = oldMotion;
@@ -593,6 +596,7 @@ public sealed class FriendsDrawerFoldTests
             if (host.PlatformImpl != null) host.Close();
             FriendsDrawer.DaresSource = oldDares;
             GoonOpenTables.Fetch = oldTables;
+            GoonOpenTables.ResetForTests(); // the never-answering fetch above stays in flight otherwise and hangs the next RefreshAsync caller
             FriendsFold.UseMemory();
             svc.Dispose();
             (settings.MotionLevel, settings.GentleVisuals, UiMotionPreference.OsProbe) = oldMotion;
