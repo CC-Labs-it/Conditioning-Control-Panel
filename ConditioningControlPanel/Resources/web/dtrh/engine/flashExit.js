@@ -164,7 +164,13 @@ function runShatter(el, plan, done) {
   el.parentNode.appendChild(box);
   el.style.visibility = 'hidden';
   let left = plan.shards.length;
-  const finish = () => { if (box.parentNode) box.remove(); done(); };
+  let finished = false;
+  // lane DESCENT: cancel the shards' animations as they go (a headset session never finishes them; see runExit)
+  const finish = () => {
+    if (finished) return; finished = true;
+    for (const c of Array.from(box.children)) { try { for (const a of c.getAnimations()) a.cancel(); } catch (e) { /* ignore */ } }
+    if (box.parentNode) box.remove(); done();
+  };
   const one = () => { left -= 1; if (left <= 0) finish(); };
   plan.shards.forEach((s, i) => {
     try {
@@ -184,8 +190,11 @@ function runShatter(el, plan, done) {
  * centred kind (`transform: translate(-50%, -50%)`). Never throws.
  */
 export function runExit(el, style, { level = 'full', seed = (Math.random() * 1e6) | 0, done = () => {} } = {}) {
-  let called = false;
-  const end = () => { if (!called) { called = true; done(); } };
+  let called = false, anim = null;
+  // lane DESCENT (2026-12-11): an immersive WebXR session renders no page frames, so the animation below never
+  // finishes there and the safety timer ends the leave; the animation is cancelled then, or the document timeline
+  // keeps it and the removed card with it (about 150 nodes a video in the emulated Quest 2)
+  const end = () => { if (!called) { called = true; if (anim) { try { anim.cancel(); } catch (e) { /* ignore */ } } done(); } };
   try {
     el.style.pointerEvents = 'none';
     let plan = exitPlan(style, level, seed);
@@ -197,6 +206,7 @@ export function runExit(el, style, { level = 'full', seed = (Math.random() * 1e6
     el.style.transformOrigin = plan.origin;
     const a = el.animate(toKeyframes(plan, 'translate(-50%, -50%)', startOp),
       { duration: plan.duration, easing: plan.easing, fill: 'forwards' });
+    anim = a;
     a.onfinish = end; a.oncancel = end;
     setTimeout(end, plan.duration + 300);        // safety net
     return plan.style;
