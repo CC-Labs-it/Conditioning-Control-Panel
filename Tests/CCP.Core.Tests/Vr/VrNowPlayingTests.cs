@@ -1,8 +1,9 @@
+// Moved from Tests/ConditioningControlPanel.Tests (lane zvr, 2026-12-11) with the VR services it tests: it runs on Linux too.
 using System;
 using ConditioningControlPanel.Services.Vr;
 using Xunit;
 
-namespace ConditioningControlPanel.Tests;
+namespace CCP.Core.Tests.Vr;
 
 /// <summary>
 /// VR first (BRIEF-VRFIRST): the VR page's ONE playing card, decided from a send queued on this PC, a video the headset
@@ -10,6 +11,10 @@ namespace ConditioningControlPanel.Tests;
 /// </summary>
 public class VrNowPlayingTests
 {
+    // The head's string table and Drift still (WPF Loc.Get and VrTabView.DriftPicture): keys stand in for words here.
+    private static string Loc(string key) => key;
+    private const string DriftStill = "features/vr.png";
+
     private static readonly DateTime T0 = new(2026, 12, 10, 21, 0, 0, DateTimeKind.Utc);
 
     private static VrHeadset Off => new(true, VrHeadsetState.None, null, null);
@@ -139,11 +144,11 @@ public class VrNowPlayingTests
     [Fact]
     public void The_status_line_says_lockdown_first_then_a_bridge_problem_then_off_or_ready()
     {
-        Assert.Equal(("vr_err_lockdown", true), MainWindow.VrStatusLine(Lobby, lockdown: true, prime: true, "vr_bridge_no_lan"));
-        Assert.Equal(("vr_bridge_no_lan", true), MainWindow.VrStatusLine(Lobby, lockdown: false, prime: true, "vr_bridge_no_lan"));
-        Assert.Equal(("vr_ready", false), MainWindow.VrStatusLine(Lobby, lockdown: false, prime: false, "vr_bridge_no_lan"));
-        Assert.Equal(("vr_ready_off", false), MainWindow.VrStatusLine(Off, lockdown: false, prime: true, null));
-        Assert.Equal(("vr_ready", false), MainWindow.VrStatusLine(Lobby, lockdown: false, prime: true, null));
+        Assert.Equal(("vr_err_lockdown", true), VrPanelRules.StatusLine(Lobby, lockdown: true, prime: true, "vr_bridge_no_lan"));
+        Assert.Equal(("vr_bridge_no_lan", true), VrPanelRules.StatusLine(Lobby, lockdown: false, prime: true, "vr_bridge_no_lan"));
+        Assert.Equal(("vr_ready", false), VrPanelRules.StatusLine(Lobby, lockdown: false, prime: false, "vr_bridge_no_lan"));
+        Assert.Equal(("vr_ready_off", false), VrPanelRules.StatusLine(Off, lockdown: false, prime: true, null));
+        Assert.Equal(("vr_ready", false), VrPanelRules.StatusLine(Lobby, lockdown: false, prime: true, null));
     }
 
     [Fact]
@@ -151,12 +156,12 @@ public class VrNowPlayingTests
     {
         static VrIndexEntry? Find(string? ht) => ht == "9815"
             ? new VrIndexEntry("9815", new VrCaps(true, false, true), "Sissy Virus Installation", "https://example.test/9815.jpg") : null;
-        Assert.Equal(Views.Tabs.VrTabView.DriftPicture, MainWindow.VrPlayingLook(new VrPlayingCard(VrMode.Drift, null, null, VrPlayLine.Playing), Find).Picture);
-        var known = MainWindow.VrPlayingLook(new VrPlayingCard(VrMode.Session, "9815", null, VrPlayLine.Playing), Find);
+        Assert.Equal(DriftStill, VrPanelRules.PlayingLook(new VrPlayingCard(VrMode.Drift, null, null, VrPlayLine.Playing), Find, Loc, DriftStill).Picture);
+        var known = VrPanelRules.PlayingLook(new VrPlayingCard(VrMode.Session, "9815", null, VrPlayLine.Playing), Find, Loc, DriftStill);
         Assert.Equal(("Sissy Virus Installation", "https://example.test/9815.jpg"), known);
-        Assert.Equal("Picked title", MainWindow.VrPlayingLook(new VrPlayingCard(VrMode.Session, "9815", "Picked title", VrPlayLine.Playing), Find).Title);
-        Assert.Equal("HypnoTube 42", MainWindow.VrPlayingLook(new VrPlayingCard(VrMode.Play, "42", null, VrPlayLine.Playing), Find).Title);
-        Assert.Null(MainWindow.VrPlayingLook(new VrPlayingCard(VrMode.Play, null, null, VrPlayLine.Playing), Find).Picture);
-        Assert.Equal("vr_line_connecting", MainWindow.VrPlayLineKey(VrPlayLine.Connecting));
+        Assert.Equal("Picked title", VrPanelRules.PlayingLook(new VrPlayingCard(VrMode.Session, "9815", "Picked title", VrPlayLine.Playing), Find, Loc, DriftStill).Title);
+        Assert.Equal("HypnoTube 42", VrPanelRules.PlayingLook(new VrPlayingCard(VrMode.Play, "42", null, VrPlayLine.Playing), Find, Loc, DriftStill).Title);
+        Assert.Null(VrPanelRules.PlayingLook(new VrPlayingCard(VrMode.Play, null, null, VrPlayLine.Playing), Find, Loc, DriftStill).Picture);
+        Assert.Equal("vr_line_connecting", VrPanelRules.PlayLineKey(VrPlayLine.Connecting));
     }
 }
