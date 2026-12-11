@@ -79,6 +79,7 @@ import { tearFlags, createFrameLog } from './framelog.js';
 import { warmRayLine } from './warm.js';
 import { createHum } from './hum.js';
 import { createMine } from '../core/mine.js';
+import { fitStore, withFitRows } from '../cut/sync/screenFit.js';   // lane DOME: the Session screen's rows in the options menu
 import { createMenuShots } from './menuShots.js';
 import { createBridge, pairFromSearch, searchWithoutPair, okFromSearch, BRIDGE } from '../core/bridge.js';
 import { installBridgeDoor, BRIDGE_COPY } from './bridgeDoor.js';
@@ -314,7 +315,7 @@ async function main() {
   if (helpMod && typeof helpMod.mountHelp === 'function') {
     try {
       help = await helpMod.mountHelp({ THREE, kit, house, dome, field, xr, boot: b, tear: { hot: !tear.old, grey: tear.grey },
-        mine: createMine({ media, presets }) }); dbg.helped = 'mounted';
+        mine: withFitRows(createMine({ media, presets }), fitStore()) }); dbg.helped = 'mounted';
       if (help.addCard) help.addCard('stop', { card: COPY.remote.stop, foot: COPY.remote.stop.foot });   // lane LISTEN: the PC's stop
     }
     catch (e) { help = null; dbg.helped = 'threw: ' + String(e && e.message || e).slice(0, 80); console.error('[house] help failed to mount', e); }
@@ -615,6 +616,7 @@ async function main() {
           return { pictures: p ? p.value : null, own: p ? p.own : null, remote: p ? p.remote : null, app: p ? p.appSource : null, words: w ? w.value : null, ownWords: w ? w.own : null,
             items: media.items.length, ownShown: media.items.filter((it) => !it.remote).length, turns: d ? d.pictures : null, onDome: d ? d.wantedOnDome : null, fullMs: d ? d.fullMs : null };
         } catch (e) { return null; } })(),
+        screenFit: fitStore().stats(),   // lane DOME
         motion: b.motion ? b.motion.level : null, enter: (() => { const e = document.getElementById('enter-vr'); return e ? e.textContent : null; })(),
       };
     },

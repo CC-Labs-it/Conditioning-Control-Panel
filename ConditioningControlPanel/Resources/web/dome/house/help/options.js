@@ -38,7 +38,11 @@ export function optionRows(where, { menuWords = null, mine = null } = {}) {
   const o = COPY.options;
   const rows = [{ key: 'close', label: o.close }, { key: 'help', label: o.help }];
   if (where === 'drift' && typeof menuWords === 'string' && menuWords) rows.push({ key: 'menu', label: menuWords });
-  for (const r of Array.isArray(mine) ? mine : []) if (r && r.kind === 'choice' && Array.isArray(r.choices) && r.choices.length) rows.push(r);
+  for (const r of Array.isArray(mine) ? mine : []) {
+    if (r && r.kind === 'choice' && Array.isArray(r.choices) && r.choices.length) rows.push(r);
+    // lane DOME: a plain row a provider hands over (the Session screen's reset), pressed through the provider's pick
+    else if (r && r.kind === 'action' && r.key && r.label) rows.push({ key: r.key, label: r.label, action: true });
+  }
   rows.push({ key: 'doors', label: o.doors }, { key: 'exit', label: o.exit, exit: true });
   return rows;
 }
@@ -71,7 +75,10 @@ export function optionsLayout(kit, rows, ctx, dev = device()) {
     const it = { ...r, x: m + padX, y, w: W - 2 * m - 2 * padX, h: rowH };
     if (r.kind === 'choice') {
       // lane MINE: the label on the left, one pill per choice, and the hint wrapped under them
-      const labelW = Math.round(it.w * 0.25), pgap = px(10);
+      // lane DOME: a label longer than a quarter of the row takes the room it needs (the pills share the rest)
+      let need = 0;
+      try { if (ctx && ctx.measureText) { ctx.font = fontStr(rowPx, 700); need = ctx.measureText(String(r.label || '')).width + px(16); } } catch (e) { need = 0; }
+      const labelW = Math.round(Math.max(it.w * 0.25, Math.min(it.w * 0.4, need || 0))), pgap = px(10);
       const pw = (it.w - labelW - pgap * r.choices.length) / r.choices.length;
       it.labelW = labelW;
       it.pills = r.choices.map((c, i) => ({ ...c, x: it.x + labelW + pgap + i * (pw + pgap), y, w: pw, h: rowH }));

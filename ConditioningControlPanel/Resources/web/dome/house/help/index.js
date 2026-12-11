@@ -306,7 +306,9 @@ export function mountHelp({
     if (key === 'help') { showCard(helpCardFor(house.where, house.session), 'help'); closeOptions('row', { thenPending: false }); return; }
     if (key === 'menu') { closeOptions('row', { thenPending: false }); try { openDomeMenu(); } catch (e) { /* the menu is the dome's */ } return; }
     if (key === 'doors') { closeOptions('row', { thenPending: false }); S.pending = null; house.go('doors'); return; }
-    if (key === 'exit') { closeOptions('row', { thenPending: false }); S.pending = null; house.exit(); }
+    if (key === 'exit') { closeOptions('row', { thenPending: false }); S.pending = null; house.exit(); return; }
+    // lane DOME: any other row is a provider's plain row (the Session screen's reset): it applies, the menu stays open
+    if (mine && typeof mine.pick === 'function') { try { mine.pick(key); } catch (e) { /* the provider's own fault */ } if (S.options) optionsPanel(); }
   }
 
   // ---- the device the player holds (lane ONBOARD) ----
