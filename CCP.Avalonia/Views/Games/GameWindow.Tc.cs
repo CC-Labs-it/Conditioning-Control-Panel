@@ -57,6 +57,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>Test seam for the page's allow-listed links (Core TcFrameGate.OpenUrl already checked them).</summary>
         internal static Func<string, bool> TcOpenUrl { get; set; } = ExternalOpener.Open;
 
+        /// <summary>Test seam: true when WebKitGTK uses SHM frame transfer (e.g. NVIDIA FORCE_SHM=1), null otherwise.</summary>
+        internal static Func<bool?> TcShmCompositorActive { get; set; } =
+            () => ResolveTcShmCompositor(OperatingSystem.IsLinux(), Environment.GetEnvironmentVariable, File.Exists);
+
+        internal static bool? ResolveTcShmCompositor(bool isLinux, Func<string, string?> env, Func<string, bool> exists)
+            => isLinux && (env(LinuxWebKitEnv.ForceShm) == "1" || LinuxWebKitEnv.ForceShmDefault(env, exists) == "1")
+                ? true
+                : null;
+
+        internal static bool? EffectiveTcShmCompositor(bool linuxTier, bool? rawShmActive, Models.LighterEffectsMode mode)
+        {
+            if (!linuxTier) return null;
+            if (rawShmActive == true) return mode != Models.LighterEffectsMode.Off;
+            return rawShmActive;
+        }
+
         internal bool IsTc => string.Equals(Spec.Id, TcId, StringComparison.OrdinalIgnoreCase);
 
         private bool _tcOpen, _tcFocusHeld;
@@ -144,8 +160,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             {
                 var s = CoreSettings.Current;
                 var caps = TcRules.Caps(_tcEdition, saveSlot: TcSaveSlotOpen, TcExpoCap());
+                bool? lighter = SoftwareRender.LinuxTier ? SoftwareRender.FloorActive : null;
+                bool? oggAudio = TcOggAudioPresent();
+                bool? shmCompositor = EffectiveTcShmCompositor(SoftwareRender.LinuxTier, TcShmCompositorActive(), s.LighterEffects);
+                _tcLastLighter = lighter;
+                _tcLastShmCompositor = shmCompositor;
                 Post(TcMediaInit(TcHostRules.InitFrame(LocalizationManager.Instance.CurrentLanguage, s.MotionLevel, GentleVisuals.On, CoreMods.ActiveModId, caps,
-                    picturesOn: TcPicturesOnNow, sparkles: TcSparklesOn, toys: true, toysConnected: TcToysReady, offlineMode: s.OfflineMode)));
+                    picturesOn: TcPicturesOnNow, sparkles: TcSparklesOn, toys: true, toysConnected: TcToysReady, offlineMode: s.OfflineMode,
+                    lighter: lighter, oggAudio: oggAudio, shmCompositor: shmCompositor)));
             }
             catch (Exception ex) { Log.Warning("Tc: init post failed: {E}", ex.Message); }
             try { ActivateAndFocusWeb(this, Web); } catch (Exception ex) { Diag.Swallowed(ex); }   // WPF :233 FocusWeb after init

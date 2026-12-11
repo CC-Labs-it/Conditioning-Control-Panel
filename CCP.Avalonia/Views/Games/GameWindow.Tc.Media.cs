@@ -39,6 +39,10 @@ internal sealed partial class GameWindow
     /// <summary>Test seam: native folder picker for T&amp;C "Pick a whole folder" (null = StorageProvider).</summary>
     internal Func<Task<string?>>? TcPickFolder;
 
+    /// <summary>Test seam: Linux GStreamer Ogg demuxer probe (<c>libgstogg.so</c>), null off Linux.</summary>
+    internal static Func<bool?> TcOggAudioPresent { get; set; } =
+        () => OperatingSystem.IsLinux() ? LinuxDependencies.GstPluginPresent("libgstogg.so") : null;
+
     /// <summary>Test seam: the library sources (WPF ReadLibrary: the Flash Images disk pool and the ticked videos).</summary>
     internal static Func<IEnumerable<TcOwnMediaRules.Source>> TcLibrarySources = () =>
     {
