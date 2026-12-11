@@ -27,6 +27,16 @@
  * is HELD: not lent again and its "via Scrolller" hold kept, until the pieces
  * are gone, then freed as before. A layer lent anew is told to the deck
  * (cards.js relent), so the new card that wears it is drawn.
+ *
+ * Lane GIFDOORS (owner go 2026-12-11, "stills from gifs on the cards"): a card
+ * may wear a GIF of the pool as well as a still: the GIF's first frame, decoded
+ * once into its layer exactly as a still is (the same cover crop, no upload
+ * after that, nothing plays), and its shatter pieces keep that frame. And no
+ * picture rides two cards in the air while another is to be had: a load takes
+ * a picture no layer holds and none shown since the last round through the
+ * pool (pickFresh), and lend() gives a card a layer whose picture no other card
+ * in the air wears when one is ready. With fewer than two pictures it is as
+ * before.
  * ==========================================================================*/
 
 import { linkOf } from './solidLink.js';
@@ -43,7 +53,7 @@ import { dominantOf } from './cardJuice.js';
  * flash bubble every other bubble ran out (7 cards not dealt for want of a picture); with 18 the second peaks at 17
  * and loses none (tests/birth-play.test.mjs).
  */
-export const PICS = Object.freeze({ layers: 18, w: 576, h: 768, keepReady: 6, inFlight: 3 });
+export const PICS = Object.freeze({ layers: 18, w: 576, h: 768, keepReady: 6, inFlight: 3, kinds: Object.freeze(['still', 'gif']) });
 
 function canvasOf(w, h) {
   if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h);
@@ -67,24 +77,66 @@ export function createPictures({ THREE, media, renderer = null }) {
   const tctx = tiny.getContext('2d', { willReadFrequently: true });
 
   const slots = [];
-  for (let i = 0; i < N; i++) slots.push({ i, state: 'free', id: null, bmp: null, colour: [1, 0.6, 0.8], vivid: [1, 0.75, 0.88] });
-  const st = { picked: 0, loaded: 0, failed: 0, uploads: 0, lent: 0, given: 0, held: 0, empty: 0 };
+  for (let i = 0; i < N; i++) slots.push({ i, state: 'free', id: null, kind: null, lentAt: -1, bmp: null, colour: [1, 0.6, 0.8], vivid: [1, 0.75, 0.88] });
+  const st = { picked: 0, loaded: 0, failed: 0, uploads: 0, lent: 0, given: 0, held: 0, empty: 0, gifFrames: 0, fresh: 0, rounds: 0, inUse: 0, repeats: 0, lentTwice: 0, twiceWhileOthers: 0, kept: 0 };
+  const seen = new Set();   // lane GIFDOORS: the pictures loaded since the last round through the pool
+  let lends = 0;            // a count of lends: each layer remembers when it was last lent
   const justLent = [];   // the layers lent since the last frame(), in order (reused, never reallocated)
   let disposed = false, rest = 0;   // frames to wait after a failed load (a pool with no stills is not asked every frame)
 
   const count = (s) => slots.reduce((n, x) => n + (x.state === s ? 1 : 0), 0);
 
+  // lane GIFDOORS: the ids a layer holds (loading, waiting, ready, on a card or its pieces), and those on cards in the air
+  const idsOf = (pred) => { const out = new Set(); for (const x of slots) if (x.id != null && pred(x)) out.add(x.id); return out; };
+  const inAir = (x) => x.state === 'lent' || x.state === 'held';
+  /** A picture for a layer: one no layer holds and not shown this round; then one no layer holds (a new round);
+   *  then one no card in the air wears; then any (fewer pictures than layers want, or a pool of one). Loads overlap,
+   *  so each answer is checked against what the layers hold when it lands, and asked again if another took it. */
+  async function pickFresh(slot) {
+    const kind = PICS.kinds;
+    const busy = () => idsOf((x) => x !== slot && x.state !== 'free');
+    const air = () => idsOf((x) => x !== slot && inAir(x));
+    const ask = async (avoidOf, ok) => {
+      for (let k = 0; k < 3; k++) {
+        const l = await media.pick({ kind, count: 1, avoid: avoidOf() });
+        const got = (l && l[0]) || null;
+        if (!got) return null;
+        if (ok(got.id)) { seen.add(got.id); slot.id = got.id; return got; }   // claimed at once: an overlapping load sees it
+        try { media.release(got.id); } catch (e) { /* ignore */ }   // taken meanwhile (or a picker that ignores avoid)
+      }
+      return null;
+    };
+    let got = await ask(() => new Set([...busy(), ...seen]), (id) => !busy().has(id) && !seen.has(id));
+    if (!got && seen.size) {
+      seen.clear(); st.rounds++;
+      got = await ask(busy, (id) => !busy().has(id));
+    }
+    if (got) st.fresh++;
+    else {
+      got = await ask(air, (id) => !air().has(id));
+      if (got) st.inUse++;
+      else {
+        const l = await media.pick({ kind, count: 1 });
+        got = (l && l[0]) || null;
+        if (got) { st.repeats++; seen.add(got.id); slot.id = got.id; }
+      }
+    }
+    return got;
+  }
+
   async function loadOne(slot) {
     slot.state = 'loading';
     let got = null;
     try {
-      const list = await media.pick({ kind: 'still', count: 1 });
-      got = list && list[0];
-      if (!got || !got.url) throw new Error('no still');
+      got = await pickFresh(slot);
+      if (!got || !got.url) throw new Error('no picture');
+      slot.id = got.id;
+      slot.kind = got.kind || 'still';
       st.picked++;
       const res = await fetch(got.url, { credentials: 'same-origin' });
       if (!res.ok) throw new Error('still ' + res.status);
       const blob = await res.blob();
+      // a GIF's first frame: createImageBitmap decodes one frame of an animated image, once, as for a still
       const full = await createImageBitmap(blob);
       // cover crop to the card's 3:4, a little above the middle (faces sit high in most pictures)
       const want = W / H, have = full.width / Math.max(1, full.height);
@@ -96,13 +148,14 @@ export function createPictures({ THREE, media, renderer = null }) {
       catch (e) { bmp = null; }
       if (!bmp) { slot.crop = [sx, sy, sw, sh]; bmp = full; } else { slot.crop = null; try { full.close(); } catch (e) { /* ignore */ } }
       if (disposed) { try { bmp.close(); } catch (e) { /* ignore */ } media.release(got.id); return; }
-      slot.bmp = bmp; slot.id = got.id; slot.state = 'staged';
+      slot.bmp = bmp; slot.id = got.id; slot.state = 'staged'; slot.lentAt = -1;
       st.loaded++;
+      if (slot.kind === 'gif') st.gifFrames++;
     } catch (e) {
       st.failed++;
       rest = 45;
       if (got && got.id != null) { try { media.release(got.id); } catch (err) { /* ignore */ } }
-      slot.state = 'free'; slot.id = null; slot.bmp = null;
+      slot.state = 'free'; slot.id = null; slot.kind = null; slot.bmp = null;
     }
   }
 
@@ -150,7 +203,7 @@ export function createPictures({ THREE, media, renderer = null }) {
     } catch (e) {
       st.failed++;
       try { media.release(s.id); } catch (err) { /* ignore */ }
-      s.state = 'free'; s.id = null;
+      s.state = 'free'; s.id = null; s.kind = null;
     }
     try { s.bmp.close(); } catch (e) { /* ignore */ }
     s.bmp = null;
@@ -158,17 +211,36 @@ export function createPictures({ THREE, media, renderer = null }) {
 
   /** A ready picture for a card: { layer, colour } (the layer is lent until giveBack), or null when none is ready. */
   function lend() {
-    const s = slots.find((x) => x.state === 'ready');
+    // lane GIFDOORS: a picture no card in the air wears first; one that does only when no other is ready
+    // (the one lent longest ago, a fresh one before all: with a small library the cards go round its pictures)
+    let s = null, twice = null;
+    for (const x of slots) {
+      if (x.state !== 'ready') continue;
+      if (!slots.some((y) => y !== x && inAir(y) && y.id === x.id)) { if (!s || x.lentAt < s.lentAt) s = x; }
+      else if (!twice || x.lentAt < twice.lentAt) twice = x;
+    }
+    if (!s && twice) {
+      s = twice; st.lentTwice++;
+      // probes: a repeat while the pool held a picture no card in the air wore (it was not decoded and ready in time)
+      const l = media && media.items, airIds = idsOf(inAir);
+      if (l && l.some((it) => PICS.kinds.includes(it.kind) && !airIds.has(it.id))) st.twiceWhileOthers++;
+    }
     if (!s) { st.empty++; return null; }
-    s.state = 'lent'; st.lent++;
+    s.state = 'lent'; st.lent++; s.lentAt = ++lends;
     justLent.push(s.i);
     const cards = link.cards;
     if (cards && typeof cards.relent === 'function') { try { cards.relent(s.i); } catch (e) { /* ignore */ } }
     return { layer: s.i, colour: s.colour };
   }
+  // lane GIFDOORS: a small library (no more pictures than layers) keeps every picture it holds once in a layer
+  const smallPool = () => { const l = media && media.items; if (!l) return false; let n = 0; for (const it of l) if (PICS.kinds.includes(it.kind) && ++n > N) return false; return n > 0; };
   function freeSlot(s) {
+    // lane GIFDOORS: with a small library (smallPool) a picture back from the air stays ready in its layer (its pixels are still
+    // there, its credit hold kept) unless another layer holds it: a picture the pool has nothing to replace with is
+    // not let go only to be loaded again, and the cards go round all of them (lend: the one lent longest ago)
+    if (s.id != null && !slots.some((y) => y !== s && y.state !== 'free' && y.id === s.id) && smallPool()) { s.state = 'ready'; st.kept++; return; }
     try { if (s.id != null) media.release(s.id); } catch (e) { /* ignore */ }
-    s.state = 'free'; s.id = null;
+    s.state = 'free'; s.id = null; s.kind = null;
   }
   /** The card is gone: its layer is free again and its credit hold is let go (held first while its pieces fly). */
   function giveBack(layer) {
@@ -188,7 +260,8 @@ export function createPictures({ THREE, media, renderer = null }) {
   const out = {
     texture: tex, frame, lend, giveBack, warm, isLent, colourOf, justLent,
     get ready() { return count('ready'); },
-    stats: () => ({ ...st, ready: count('ready'), staged: count('staged'), loading: count('loading'), lentNow: count('lent'), heldNow: count('held'), free: count('free') }),
+    stats: () => ({ ...st, ready: count('ready'), staged: count('staged'), loading: count('loading'), lentNow: count('lent'), heldNow: count('held'), free: count('free'),
+      gifNow: slots.filter((x) => x.kind === 'gif' && x.state !== 'free').length, airDistinct: idsOf(inAir).size, airNow: slots.filter(inAir).length }),
     dispose() {
       disposed = true;
       for (const s of slots) {

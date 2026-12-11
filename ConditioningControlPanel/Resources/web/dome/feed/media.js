@@ -1032,9 +1032,11 @@ export function createMedia({ THREE, renderer, search = (typeof location !== 'un
     get items() { return items; },
     /** The lanes' picker: [{ id, kind, url, posterUrl, remote }], same-origin and texture-safe. Holds the
      *  Scrolller credit for every remote item until release(id). posterUrl is the item itself for a still or a
-     *  GIF and null for a video (its first frame is the poster; decode it through a <video>). */
-    async pick({ kind = 'any', count = 1 } = {}) {
-      const list = kind === 'any' ? items : (byKind[kind] || []);
+     *  GIF and null for a video (its first frame is the poster; decode it through a <video>). Lane GIFDOORS: kind
+     *  may be a list (['still', 'gif']), and avoid (a Set of ids) leaves those out: [] when nothing else is left. */
+    async pick({ kind = 'any', count = 1, avoid = null } = {}) {
+      let list = kind === 'any' ? items : Array.isArray(kind) ? kind.flatMap((k) => byKind[k] || []) : (byKind[kind] || []);
+      if (avoid && avoid.size) list = list.filter((it) => !avoid.has(it.id));
       return weightedFrom(list, Math.max(1, count | 0)).map((it) => {
         picked.set(it.id, (picked.get(it.id) || 0) + 1);
         hold(it);
