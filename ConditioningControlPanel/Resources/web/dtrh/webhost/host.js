@@ -38,6 +38,11 @@
  * tutorialOpen, skipTutorial = the meta op skip-tutorial), told again after every
  * save broadcast; and a wake-up reload drops ?autorun=1, so the player wakes in
  * the menu rather than in a fresh descent.
+ *
+ * Lane DESCENT-PANIC (2026-12-11): the CCP app's stop (the PC's panic key)
+ * reaches the Descent through webhost/remoteStop.js, the house's rules from
+ * engine/xr/remote.js: the session ends, every sound stops, the descent holds
+ * and one line on the flat page says why. window.__dtrhHost.remoteStop.stats().
  * ==========================================================================*/
 
 import { createMetaStore, tutorialOpen, TUTORIAL_SKIP_EVENT } from './meta.js';
@@ -50,6 +55,7 @@ import { sourceCredit } from '../shared/sourceCredit.js';
 import { createSfxRouter } from './sfxRouter.js';
 import { installPacks, packInit, packRunConfig } from './packApply.js';
 import { installPackSound, packSoundInit, packSoundMessage } from './packSound.js';
+import { installRemoteStop } from './remoteStop.js';
 
 /** Run-brain states during which the tube shows media cards (the mark is held only in these). */
 const RUN_STATES = new Set(['running', 'drafting']);
@@ -126,6 +132,11 @@ export function createWebHost({ deliver }) {
 
   let storage = null;
   try { storage = window.localStorage; } catch (e) { storage = null; record('no-localstorage', {}); }
+  // Lane DESCENT-PANIC: the CCP app's stop (webhost/remoteStop.js). A real browser only: node tests have no media elements.
+  if (typeof HTMLMediaElement === 'function') {
+    try { dbg.remoteStop = installRemoteStop({ storage, record }); }
+    catch (e) { record('remote-stop-failed', { error: String(e && e.message || e) }); }
+  }
   // every save broadcast also tells the headset menu (engine/xr/ui/hostMenu.js) to read its rows again
   const meta = createMetaStore({ storage, broadcast: (m) => { post(m); hostMenuChanged(); }, log: (kind, data) => record(kind, data) });
 

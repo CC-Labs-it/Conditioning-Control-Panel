@@ -538,6 +538,16 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
     setGamePaused(!gamePaused);
   }
   window.addEventListener('keydown', onKeyDown);
+
+  // Lane DESCENT-PANIC (2026-12-11): the CCP app's stop on the web page (webhost/remoteStop.js sends 'dtrh:hold'). A
+  // live descent is held as a real pause (the hourglass rule does not apply: a stop always freezes the fall), so the
+  // drone, the music box and the parked videos stay down until the player resumes. The desktop app never sends it.
+  function onRemoteHold() {
+    if (!game || !runActive || director.isOver()) return;
+    if (gamePaused && !pauseHeld) setGamePaused(false);   // a soft pause leaves the fall moving: make it a held one
+    setGamePaused(true, true);
+  }
+  if (!bridge.isHosted) window.addEventListener('dtrh:hold', onRemoteHold);
   // The Escape the panel kept as the pause while this page was out of keyboard focus
   // (the title bar clicked): played once as the page's own, unless the real key came too.
   const hostEscape = createHostEscape();
@@ -1106,6 +1116,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
     clearTimeout(resizeTimer);
     window.removeEventListener('resize', onResize);
     window.removeEventListener('keydown', onKeyDown);
+    window.removeEventListener('dtrh:hold', onRemoteHold);
     powerupDrops.dispose();
     hubStations.dispose();
     canvas.removeEventListener('pointerdown', grabPointerDown);

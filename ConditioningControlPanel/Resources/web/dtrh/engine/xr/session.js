@@ -336,6 +336,12 @@ export const xr = {
   // ---- wave 10 (lane F), additive ----
   /** ms on the performance.now() clock, following the XR frame's own time while presenting (createFrameClock). */
   now() { return frameClock.now(); },
+  // ---- lane DESCENT-PANIC (2026-12-11), additive ----
+  /** Ends the immersive session now (the CCP app's stop): true when one was running and was asked to end. */
+  end() {
+    if (!core || typeof core.end !== 'function') return false;
+    try { return core.end(); } catch (err) { noteError(window.__dtrhVR, err); return false; }
+  },
 };
 
 function emit(event, arg) {
@@ -1138,6 +1144,14 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     dispose,
     haptic: (hand, intensity01, ms) => handsCore.haptic(hand, intensity01, ms),
     hands: handsCore,
+    // lane DESCENT-PANIC: xr.end(), the session.end() of the session three holds (the sessionend event runs onXrEnd)
+    end() {
+      const s = renderer.xr.getSession();
+      if (!s) return false;
+      const p = s.end();
+      if (p && typeof p.catch === 'function') p.catch((err) => noteError(window.__dtrhVR, err));
+      return true;
+    },
   };
   return core;
 }
