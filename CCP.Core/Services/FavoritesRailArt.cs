@@ -172,6 +172,7 @@ namespace ConditioningControlPanel.Services
             ["tab.folders"] = Cover("features/mysterybox.png"),             // a box of your own things
             ["tab.playsessions"] = Cover("features/deeper_editor.png"),
             ["tab.playeyes"] = Cover("features/lab_gaze_hero.png"),
+            ["tab.vr"] = Cover("features/vr.png"),                          // the Hypnodrome room in the headset
             ["tab.ramp"] = Cover("features/loom.png"),
 
             // Nav polish (2026-10-06): launcher games and Studio rack modules pin too. Games wear
@@ -187,6 +188,7 @@ namespace ConditioningControlPanel.Services
             ["game.breakout"] = Cover("features/breakout.png"),
             ["game.breakoutdemo"] = Cover("features/breakout.png"),
             ["game.intake"] = Cover("features/lab_quiz_hero.png"),
+            ["game.vr"] = Cover("features/vr.png"),
             ["rack.flash"] = Cover("features/flash.png"),
             ["rack.video"] = Cover("features/mandatory_videos.png"),
             ["rack.subliminal"] = Cover("features/subliminal.png"),

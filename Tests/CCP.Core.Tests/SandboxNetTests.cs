@@ -163,8 +163,20 @@ public sealed class SandboxNetTests
     {
         var optOut = new Regex(@"\bUseProxy\b|\.Proxy\s*=|\bProxy\s*=\s*new\b|new\s+WebProxy\b");
         var hits = Scan(new[] { "CCP.Core", "CCP.Avalonia", "ConditioningControlPanel", "CCP.VR" }, "*.cs", optOut)
-            .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}VideoDownloader.cs:"));
+            .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}VideoDownloader.cs:"))
+            // The VR home bridge upstream (WPF 7.4.7) refuses in the sandbox itself, before DNS (tested below).
+            .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}VrBridgeNet.cs:"));
         Assert.Empty(hits);
+    }
+
+    /// <summary>The VR home bridge upstream opts out of the proxy too, so it refuses a sandboxed connect before DNS.
+    /// The subdomain does not resolve: a lookup ahead of the refusal ends in a socket error, not "sandbox".</summary>
+    [Fact]
+    public async Task VrBridgeUpstreamRefusesInTheSandboxBeforeDns()
+    {
+        var refused = await Assert.ThrowsAsync<HttpRequestException>(async () => await CCP.Core.Vr.VrBridgeNet.ConnectPublicAsync(
+            new DnsEndPoint("sandbox-probe-no-dns.hypnotube.com", 443), System.Threading.CancellationToken.None));
+        Assert.Equal("refused: sandbox", refused.Message);
     }
 
     /// <summary>VideoDownloader opts out of the proxy, so it must refuse a sandboxed download before DNS.

@@ -73,7 +73,11 @@ public class OpenPageRelabelTests
         RowsRender.InLanguage("de", () =>
         {
             Assert.Equal(Loc.Get("label_random"), GeneralSettingsSection.StartupVideoText(null));
-            Assert.Equal(Loc.Get("label_random"), GeneralSettingsSection.StartupVideoText(@"C:\no\such\clip.mp4"));
+            // ccp-bugs #1821: a chosen file that is gone says so (in German here), never "(random)".
+            var missing = GeneralSettingsSection.StartupVideoText(@"C:\no\such\clip.mp4");
+            Assert.Equal(Loc.GetF("startup_video_missing", "clip.mp4"), missing);
+            Assert.StartsWith("Nicht gefunden", missing);
+            Assert.EndsWith("clip.mp4", missing);
             return 0;
         });
         var file = Path.GetTempFileName();

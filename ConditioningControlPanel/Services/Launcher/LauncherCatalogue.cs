@@ -305,6 +305,14 @@ public static class LauncherCatalogue
                 () => GoonGame.GoonHostService.Launch(duckMainWindow: false),
                 () => GoonGame.GoonHostService.IsActive, null),
 
+            // VR (WPF 7.4.7, 2026-12-10): a panel page, not a window. Prime only; below Prime the tile wears the
+            // padlock and the click still opens the page, which shows the Prime card over its locked
+            // choices. The game itself runs in the headset, so IsActive never reports a window.
+            ["vr"] = (Always,
+                () => !LabOk("launcher_game_vr_title", null),
+                () => LauncherHost.OpenPanelTab(Services.Vr.VrWire.PanelTabKey),
+                Never, null),
+
             // Graded Intake: a panel tab, not a window. Locked when the weekly pass is spent and
             // the account is below tier 2; the click still opens the tab, whose gate explains.
             ["intake"] = (Always,
