@@ -36,6 +36,7 @@ import { getAudioCtx, getMasterOut, closeAudioBus, depthDroneLevel } from './aud
 import { S, updateSetting, onSettings, THEME_COLORS, THEME_PRESETS, applyThemePreset, intToHex, hexToInt,
   getLooks, saveLook, clearLook, applyLook, enforceCraftedDefaults } from './settings.js';
 import * as bridge from '../bridge.js';
+import { sharpForDevice } from './deviceProfile.js';   // lane DESCENT: a Quest 2 starts at the softer sharpness
 
 const DRONE_URL = '/dtrh/assets/audio/drone1.mp3'; // Explore uses drift-under-glass; the fall gets its own bed
 const MUSICBOX_URL = '/dtrh/assets/audio/musicbox1.mp3'; // THE BALLERINA's bed (crafted; graceful if absent)
@@ -1040,6 +1041,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
     try {
       xrCore = xrMod.installXR({
         renderer, scene, camera, nav, canvas, dbg: xrDbg, knobs: xrKnobs,
+        sharp: sharpForDevice(typeof navigator !== 'undefined' ? navigator.userAgent : '', xrMod.SHARP_SCALE),
         getSpeed: () => nav.getSpeed(),
         // the clear shows only where the tube is fogged out; on the flat page the
         // CSS gradient shows through it, in a session nothing does, so clear to the fog
