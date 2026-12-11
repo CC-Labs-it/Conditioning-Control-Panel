@@ -193,7 +193,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Platform.StartupLadder.Inbox.File(new ConditioningControlPanel.Services.Startup.InboxItem
                 {
                     Key = ConditioningControlPanel.Services.Video.StartupVideoChoice.InboxKey,
-                    Glyph = "\U0001F3AC",
+                    Glyph = global::ConditioningControlPanel.Avalonia.Controls.IconMap.StartupVideoMissing,
                     Title = title,
                     Summary = Summarise(body),
                     Open = () => Dialogs.InboxNoticeCard.Present(this, title, body, Loc.Get("startup_video_missing_action"), () =>
