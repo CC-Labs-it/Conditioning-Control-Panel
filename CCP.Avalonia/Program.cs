@@ -30,6 +30,10 @@ namespace ConditioningControlPanel.Avalonia
             // libc only: keep WebKitGTK off multi-clip hw video decoder deadlocks without affecting external browsers.
             if (ConditioningControlPanel.Services.LinuxWebKitEnv.GstPluginFeatureRankDefault(Environment.GetEnvironmentVariable(gstRank)) is { } ranks)
                 setenv(gstRank, ranks, 0);
+            var invisibleVideo = ConditioningControlPanel.Services.LinuxWebKitEnv.AllowInvisibleVideoPlayback;
+            // libc only: bypass WebKitGTK managePlayerSuspend() STATE_LOCK deadlock on hidden/preloaded <video> elements.
+            if (ConditioningControlPanel.Services.LinuxWebKitEnv.AllowInvisibleVideoPlaybackDefault(Environment.GetEnvironmentVariable(invisibleVideo)) is { } allowInvisible)
+                setenv(invisibleVideo, allowInvisible, 0);
             var name = ConditioningControlPanel.Services.LinuxWebKitEnv.ForceShm;
             // CCP_NVIDIA_PROBE replaces the probe paths, as in the tarball launcher: the test seam (WebKitEnvStartupTests).
             var seam = Environment.GetEnvironmentVariable("CCP_NVIDIA_PROBE")?.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -116,6 +120,7 @@ namespace ConditioningControlPanel.Avalonia
                     Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.GstPluginFeatureRank));
                     Console.WriteLine(new System.Diagnostics.ProcessStartInfo().Environment.TryGetValue(ConditioningControlPanel.Services.LinuxWebKitEnv.GstPluginFeatureRank, out var gstChild) ? "=" + gstChild : "unset");
                     Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.DisableGstGlSink));
+                    Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.AllowInvisibleVideoPlayback));
                     return 0;
                 }
             }
