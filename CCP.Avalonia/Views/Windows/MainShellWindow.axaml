@@ -2059,6 +2059,9 @@
                 <!-- Remote Control Tab — Patreon premium feature, full redesign with QR pairing -->
                 <views:RemoteControlTabView x:Name="RemoteControlTab" Margin="10,5,10,10" IsVisible="False" />
 
+                <!-- WPF 7.4.7 VrTabView (lane zvr): the VR page, tab key "vr" (MainShellWindow.Vr*.cs). -->
+                <views:VrTabView x:Name="VrTab" Margin="10,5,10,10" IsVisible="False" />
+
 
                 <!-- SP5 layer 3: Available Subjects directory tab. Controller side of
                      remote control. NeonPurple accent throughout. Free-tier; the

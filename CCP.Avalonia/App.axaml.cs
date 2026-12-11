@@ -120,6 +120,10 @@ namespace ConditioningControlPanel.Avalonia
         public static IntakePassService IntakePass { get; } = new();
         internal static IntakePunchCardService? IntakePunchCard { get; set; }
 
+        /// <summary>The VR remote (WPF App.Vr, Core ConditioningControlPanel.Services.Vr since lane zvr): sends what to open to
+        /// the player's headset, runs the home bridge while signed in with Prime and a headset is paired. Null until startup.</summary>
+        internal static ConditioningControlPanel.Services.Vr.VrService? Vr { get; private set; }
+
         /// <summary>HT-URL lookup + download (WPF App.CatalogueLookup). The shell registers the opener.</summary>
         internal static CatalogueLookup CatalogueLookup { get; set; } = new(
             () => Services.Deeper.DeeperLocalLibrary.DefaultFolder, CoreReleaseContent.AppVersion, OnUiThread);
@@ -1478,6 +1482,7 @@ namespace ConditioningControlPanel.Avalonia
                 };
                 try { Platform.DareMeterHead.Start(); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "Dares meter hooks failed to start (non-fatal)"); }
+                StartVr(lockdown);
 
                 // Mod art: the same Core chain WPF's ModResourceResolver walks. Answers from the
                 // active mod once StartMods (below) seeds CoreMods; before that every answer is "no override".
@@ -2060,6 +2065,9 @@ namespace ConditioningControlPanel.Avalonia
                 Platform.AccountSeed.GraceClosed += RepaintVeils;   // WPF MainWindow.OnGraceClosed
                 if (Platform.AccountSeed.Patreon is { } patreonSub) patreonSub.TierChanged += (_, _) => RepaintVeils();
                 if (Platform.AccountSeed.SubscribeStar is { } substarSub) substarSub.TierChanged += (_, _) => RepaintVeils();
+                // WPF App.xaml.cs: Patreon.TierChanged += EvaluateBridgeAsync. A Prime change opens or closes the VR home bridge.
+                if (Platform.AccountSeed.Patreon is { } vrPatreon) vrPatreon.TierChanged += (_, _) => _ = Vr?.EvaluateBridgeAsync();
+                if (Platform.AccountSeed.SubscribeStar is { } vrSubstar) vrSubstar.TierChanged += (_, _) => _ = Vr?.EvaluateBridgeAsync();
                 Views.Controls.Invites.InvitePanel.ArmExpiry(); // WPF MainWindow.Patreon.cs: a running invite week's end repaints
                 // OnLastWindowClose counts overlay windows too: closing the shell must take the
                 // desktop overlays and their schedules down, or the process lives on UI-less.
@@ -2548,6 +2556,8 @@ namespace ConditioningControlPanel.Avalonia
             ExitStep("media and libvlc teardown");
 
             FlushEmiDeskOnExit();   // #5632: appClosing flinch, unwire, then save emi-desk.json now
+            // WPF App.OnExit: the VR home bridge closes (the website hears bridge: null), waited for at most 2 s.
+            try { Vr?.Shutdown(); } catch (Exception ex) { Serilog.Log.Debug(ex, "VR shutdown failed"); }
             try { (((IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!).MainWindow as Views.Windows.MainShellWindow)?.Tray?.Dispose(); } catch { }
 
             // Gaze round players still stopping off-thread finish before exit continues (bounded).

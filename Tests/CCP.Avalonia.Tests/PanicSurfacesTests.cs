@@ -290,6 +290,7 @@ public sealed class PanicSurfacesTests
     private static readonly string[] SafetyCritical =
     {
         "foreground-grab",
+        "vr",   // WPF GameSurfaces "vr": panic stops the headset (lane zvr)
         "scrolller-credit",
         "lights-down",
         "winter",

@@ -101,6 +101,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             ["appsettings"] = "AppSettingsTab",  ["spiral"] = "SpiralTab",
             ["premium"] = "ExclusivesTab", ["chaster"] = "ChasterTab",
             ["friends"] = "FriendsTab",          ["leash"] = "LeashTab",
+            // WPF 7.4.7 MainWindow.Vr.cs RegisterVrTab: the VR page, a hidden Play-section tab (Core NavSections, tier 2).
+            ["vr"] = "VrTab",
             // Nav rework zone pills (WPF MainWindow.TabNavigation.cs:521/572/666): places inside a page.
             ["playeyes"] = "PlayTab", ["playsessions"] = "PlayTab", ["folders"] = "AssetsTab", ["ramp"] = "StudioTab",
             // WPF 5681c132a: v2 collapses the room, so these three are pages of their own (MainWindow.CompanionTabs.cs).
@@ -345,6 +347,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     // WPF MainWindow.SocialTabs.cs: subscribe and ask for a fresh list (the page folds itself on hide).
                     case "friends": Named<Tabs.FriendsTabView>("FriendsTab")?.OnShown(); break;
                     case "leash": Named<Tabs.LeashTabView>("LeashTab")?.OnShown(); break;
+                    // WPF MainWindow.Vr.cs NavTabHost("vr", OnShown: OnVrPageShown): paint, release a panic hold, poll the headset.
+                    case "vr": OnVrPageShown(); break;
 
                     // WPF MainWindow.Exclusives.cs RefreshExclusivesTab "on tab show": gates can move between visits.
                     case "premium": RefreshExclusivesTab(); Named<Tabs.ExclusivesTabView>("ExclusivesTab")?.PlayVaultEntrance(); break;
