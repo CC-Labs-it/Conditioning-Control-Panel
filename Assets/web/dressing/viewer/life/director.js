@@ -117,7 +117,8 @@ export function createDirector({ THREE, model, manifest = {}, mixer, boneNames, 
   function start(id, role, fade, span) {
     const clip = ready.get(id), e = entries.get(id);
     const action = mixer.clipAction(clip);
-    const loop = role === 'base' ? e.loop !== false : false;
+    // lane TRANCE: an act may hold a looping clip over the idle (span.loop, the whole clip repeats) until it is stopped
+    const loop = role === 'base' ? e.loop !== false : !!(span && span.loop);
     action.reset();
     action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
     action.clampWhenFinished = true;
@@ -127,14 +128,18 @@ export function createDirector({ THREE, model, manifest = {}, mixer, boneNames, 
     if (role === 'base' && e.kind === 'idle' && loop) action.time = rand() * clip.duration; // do not start every idle on frame 0
     // a one-shot clip can name where its acting starts and ends ("in" / "out" seconds), so it does not stand still first
     // (lane ACT's acting.json may pick its own span of the clip: span.from / span.to)
-    const sIn = span && span.from != null ? span.from : e.in;
-    const sOut = span && span.to != null ? span.to : e.out;
+    const sIn = loop && role === 'overlay' ? 0 : span && span.from != null ? span.from : e.in;
+    const sOut = loop && role === 'overlay' ? null : span && span.to != null ? span.to : e.out;
     const tIn = role === 'overlay' && sIn > 0 ? Math.min(sIn, clip.duration) : 0;
     const tOut = role === 'overlay' && sOut > tIn ? Math.min(sOut, clip.duration) : clip.duration;
     if (tIn > 0) action.time = tIn;
     action.play();
     const r = { id, kind: e.kind, action, w: 0, target: 1, fade: Math.max(0.05, fade), role, t: 0, dur: Math.max(0.2, tOut - tIn), t0: tIn, run: ++runs,
-      out: span && span.out != null ? span.out : null };
+      out: span && span.out != null ? span.out : null,
+      // settle: the clip stops at its end ("to") and holds that frame while it fades into the idle, so a cut made at a
+      // landing reads as standing up from it instead of the clip moving on underneath the fade
+      settle: !!(span && span.settle),
+      held: role === 'overlay' && loop };
     recs.push(r);
     return r;
   }
@@ -216,8 +221,9 @@ export function createDirector({ THREE, model, manifest = {}, mixer, boneNames, 
     for (const r of recs) {
       if (r.role !== 'overlay') continue;
       r.t += dt;
-      const out = r.out != null ? Math.min(r.out, r.dur * 0.5) : Math.min(0.45, r.dur * 0.3);
-      if (!off && r.target > 0 && r.t >= r.dur - out) {
+      const out = r.out != null ? Math.min(r.out, r.settle ? r.out : r.dur * 0.5) : Math.min(0.45, r.dur * 0.3);
+      if (r.settle && r.t >= r.dur && !r.action.paused) { r.action.time = r.t0 + r.dur; r.action.paused = true; }
+      if (!off && r.target > 0 && !r.held && r.t >= (r.settle ? r.dur : r.dur - out)) {
         release(r, out);
         if (baseR) { baseR.target = 1; baseR.fade = out; }
       }
@@ -289,11 +295,19 @@ export function createDirector({ THREE, model, manifest = {}, mixer, boneNames, 
   const bodyWeight = () => clamp01(recs.reduce((s, r) => s + r.w, 0));
   const overlayWeight = (id) => { const r = recs.find((x) => x.role === 'overlay' && (!id || x.id === id)); return r ? r.w : 0; };
   // every one-shot still on screen (fading ones too): id, weight, seconds since it started, clip time, length
-  const overlays = () => recs.filter((r) => r.role === 'overlay' && (r.w > 0 || r.target > 0)).map((r) => ({ id: r.id, w: r.w, t: r.t, clipT: r.t0 + r.t, dur: r.dur, live: r.target > 0, run: r.run }));
+  const overlays = () => recs.filter((r) => r.role === 'overlay' && (r.w > 0 || r.target > 0)).map((r) => ({ id: r.id, w: r.w, t: r.t, clipT: r.held ? r.action.time : r.t0 + r.t, dur: r.dur, live: r.target > 0, run: r.run, held: !!r.held }));
+  // lane TRANCE: end a held (looping) overlay, or any live one, and bring the idle back
+  function stopOverlay(fade = 0.8) {
+    let n = 0;
+    for (const r of recs) if (r.role === 'overlay' && r.target > 0) { release(r, fade); n++; }
+    if (n && baseR) { baseR.target = 1; baseR.fade = fade; }
+    return n > 0;
+  }
 
   return {
-    update, playClip, setIdleSet, setState, playForEmote, playBody, bodyWeight, overlayWeight, overlays, load, loadAll, indexReady, isBad,
+    update, playClip, setIdleSet, setState, playForEmote, playBody, bodyWeight, overlayWeight, overlays, stopOverlay, load, loadAll, indexReady, isBad,
     has: (id) => entries.has(id),
+    isReady: (id) => ready.has(id),
     setFidgetPool(ids) { fidgetPool = Array.isArray(ids) && ids.length ? ids.slice() : null; if (fidgetNext && fidgetPool && !fidgetPool.includes(fidgetNext)) fidgetNext = null; return fidgetPool; },
     get state() { return state; },
     setFidgets(on) { fidgetsOn = !!on; return fidgetsOn; },

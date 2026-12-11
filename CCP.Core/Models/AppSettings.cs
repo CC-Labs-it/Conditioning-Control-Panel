@@ -6042,6 +6042,31 @@ namespace ConditioningControlPanel.Models
             set { _gentleVisuals = value; OnPropertyChanged(); }
         }
 
+        // ---- VR remote (owner 2026-12-10, C:/wt-vr-kit/ccp/BRIEF.md). Global preferences, never in presets. ----
+        private bool _vrNudgeOn = true;
+        /// <summary>"See it in VR" on the in-app browser's catalogue toast (Services/Vr/VrNudgeRules). The VR page's off switch.</summary>
+        public bool VrNudgeOn { get => _vrNudgeOn; set { _vrNudgeOn = value; OnPropertyChanged(); } }
+
+        private int _vrNudgeShownCount;
+        /// <summary>Times the VR action was offered with no headset paired (capped at three in all).</summary>
+        public int VrNudgeShownCount { get => _vrNudgeShownCount; set { _vrNudgeShownCount = Math.Max(0, value); OnPropertyChanged(); } }
+
+        private DateTime? _vrNudgeLastShownUtc;
+        /// <summary>When the VR action was last offered with no headset paired (at most once a week).</summary>
+        public DateTime? VrNudgeLastShownUtc { get => _vrNudgeLastShownUtc; set { _vrNudgeLastShownUtc = value; OnPropertyChanged(); } }
+
+        private string _vrShow = "plain";
+        /// <summary>The remembered show for a VR session: "plain" (the video) or "deeper" (its Deeper show).</summary>
+        public string VrShow { get => _vrShow; set { _vrShow = Services.Vr.VrWire.NormalizeShow(value); OnPropertyChanged(); } }
+
+        private string _vrDifficulty = "medium";
+        /// <summary>The remembered difficulty for a VR level: easy, medium or hard.</summary>
+        public string VrDifficulty { get => _vrDifficulty; set { _vrDifficulty = Services.Vr.VrWire.NormalizeDifficulty(value); OnPropertyChanged(); } }
+
+        private string? _vrNiche;
+        /// <summary>The headset niche the player picked; null follows the active mod (VrWire.NicheForMod).</summary>
+        public string? VrNiche { get => _vrNiche; set { _vrNiche = Services.Vr.VrWire.NormalizeNiche(value); OnPropertyChanged(); } }
+
         // ---- Winter dressing + CC Labs Radio (owner 2026-12-01, handoff-1201/WINTER-BRIEF.md). Machine-local, never in presets. ----
         private bool _winterLook = true;
         /// <summary>The player's "Winter look" switch. Read through Services/Season/WinterSeason.IsOn.</summary>
@@ -6629,6 +6654,22 @@ namespace ConditioningControlPanel.Models
         {
             get => _tubeMidnightGlass;
             set { _tubeMidnightGlass = value; OnPropertyChanged(); }
+        }
+
+        private bool _tubeNeonGlass = false;
+        /// <summary>
+        /// TUBE GLASS: NEON (2026-12-02) - wear the original tube art (neon pipes, pink-lit rim,
+        /// as shipped before the 7 October 2026 redraw). Free for everyone, no wallet check.
+        ///
+        /// <para>Defaults OFF, so nothing changes for anyone who does not pick it. One glass at a
+        /// time: the Companion tab switches Midnight Glass off when this goes on and back, and mod
+        /// art still outranks both.</para>
+        /// </summary>
+        [JsonProperty]
+        public bool TubeNeonGlass
+        {
+            get => _tubeNeonGlass;
+            set { _tubeNeonGlass = value; OnPropertyChanged(); }
         }
 
         private bool _aiChatEnabled = true;

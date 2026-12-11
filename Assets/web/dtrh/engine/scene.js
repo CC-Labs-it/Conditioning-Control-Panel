@@ -110,12 +110,35 @@ const IS_IOS = /iP(hone|od|ad)/.test(navigator.platform)
 // still fire), the director takes its intensity from the game, and the game's
 // frame()/pause hooks ride the scene loop. Without it, this is The Fall as-is.
 export async function start({ canvas, hud, tier, media, challenge, game = null }) {
-  setQuality(tier); // resolve the Q knobs BEFORE any geometry/material builds
+  // Headset (WebXR): only on the web page, never inside the desktop app. Hosted,
+  // none of this runs and the module is never even fetched. On the web page the
+  // debug object goes up, the browser is asked whether it offers immersive-vr
+  // (capped at 1.5 s), and an offered headset takes the 'xr' quality tier.
+  let xrMod = null, xrDbg = null, xrKnobs = null, headsetOffered = false;
+  if (!bridge.isHosted) {
+    try {
+      xrMod = await import('./xr/session.js');
+      xrKnobs = xrMod.readKnobs(location.search);
+      xrDbg = xrMod.installDebug(xrKnobs);
+      headsetOffered = await xrMod.probeHeadset();
+    } catch (err) {
+      if (xrMod && xrDbg) xrMod.noteError(xrDbg, err);
+      headsetOffered = false;
+    }
+  }
+  let xrCore = null;   // the headset hooks (engine/xr/session.js installXR); null on the flat page and in the app
+  const xrPresenting = () => !!(xrCore && xrCore.presenting);
+  // A presenting headset keeps the world running whatever the 2D page's visibility reports.
+  const pageHidden = () => document.hidden && !xrPresenting();
+
+  setQuality(headsetOffered ? 'xr' : tier); // resolve the Q knobs BEFORE any geometry/material builds
 
   // ---- renderer / scene / camera ------------------------------------------
   // high-performance: ask dual-GPU/phone drivers for the fast GPU profile -
   // this is a fullscreen fill-rate app, not a widget the OS should power-sip
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: Q.antialias, alpha: true, powerPreference: 'high-performance' });
+  // headset proof switch (VR wave 9b, lane C): ?off=msaa drops the multisampling the XR layer takes from this
+  const msaaOff = Q.xr && /[?&]off=[^&#]*\bmsaa\b/i.test(location.search || '');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: Q.antialias && !msaaOff, alpha: true, powerPreference: 'high-performance' });
 
   // Adaptive resolution: the tier caps DPR, then a governor in the frame loop
   // trims the render scale on the fly to hold framerate on weak phones (and
@@ -142,9 +165,11 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
   // ---- tunnel + fog ---------------------------------------------------------
   const layout = buildLoopLayout();
   const tunnel = createTunnel(layout);
+  tunnel.mesh.name = 'tunnel';   // families for lane C's census (headset draw counts)
   scene.add(tunnel.mesh);
 
   const fog = createFog({ layout, cardCenters: [], titleCenters: [] });
+  fog.mesh.name = 'fog';
   scene.add(fog.mesh);
 
   // mood zones + ribbons + sparkles + lightning (deeper = busier)
@@ -226,7 +251,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
   const offDroneMute = onMuteChange((m) => {
     if (!drone) return;
     if (m) { try { drone.pause(); } catch (e) { /* ignore */ } }
-    else if (droneStarted && running && !document.hidden) {
+    else if (droneStarted && running && !pageHidden()) {
       if (droneCtx && droneCtx.state === 'suspended') { const r = droneCtx.resume(); if (r && r.catch) r.catch(() => {}); }
       const p = drone.play(); if (p && p.catch) p.catch(() => {});
     }
@@ -241,7 +266,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
   function musicBoxBroken() { return mboxFailed; }
   function syncMusicBox() {
     const want = !!S.musicBox && droneStarted && !mboxFailed
-      && !isMuted() && !document.hidden && !(gamePaused && pauseHeld);
+      && !isMuted() && !pageHidden() && !(gamePaused && pauseHeld);
     if (want && !mbox) {
       try {
         mbox = new Audio(audioUrl(MUSICBOX_URL));
@@ -460,7 +485,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
       if (v) drift.stop(); else if (!game || runActive) drift.start();
       if (drone && droneStarted) {
         if (v) { try { drone.pause(); } catch (e) { /* ignore */ } }
-        else if (!isMuted() && !document.hidden) {
+        else if (!isMuted() && !pageHidden()) {
           if (droneCtx && droneCtx.state === 'suspended') { const r = droneCtx.resume(); if (r && r.catch) r.catch(() => {}); }
           const p = drone.play(); if (p && p.catch) p.catch(() => {});
         }
@@ -522,21 +547,37 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
   // pointerdown on a card seizes it (spawner pins it ahead of the camera and the
   // fall eases); pointerup/cancel lets it go. This rides ALONGSIDE fallNav's own
   // drag-to-look, so a held card simply stays centered wherever you look.
+  // Aim a picking ray: through the cursor on the flat page (exactly the old
+  // setFromCamera call), along the controller in the headset. The game camera
+  // stays the ray's camera so sprites face the right way for the hit test.
+  function aimRay(rc, v, nx, ny, xp) {
+    if (!xp) { rc.setFromCamera(v.set(nx, ny), camera); return; }
+    rc.ray.copy(xp.ray);
+    rc.camera = camera;
+  }
   function grabPointerDown(e) {
     if (gamePaused || director.isOver()) return;
     if (e.button != null && e.button !== 0) return; // primary button / touch only
     // clicks on UI chrome or a bubble are not grabs
     if (e.target instanceof Element &&
         e.target.closest('.sf-dock, .sf-panel, .sf-results, .sf-pause, .sf-skip, .sf-explore, .sf-uitoggle, .sf-fs-tip, .rh-bubble, .rh-fx-flashclip, .cf-bubble, .cf-hud, .cf-eye-btn, .cf-overlay')) return;
-    const r = canvas.getBoundingClientRect();
-    if (!r.width || !r.height) return;
-    const nx = ((e.clientX - r.left) / r.width) * 2 - 1;
-    const ny = -((e.clientY - r.top) / r.height) * 2 + 1;
+    // A headset ray press (engine/xr/domPointer.js) aims every pick below along the
+    // controller's own ray; spawner picks get a camera sitting on that ray (NDC 0,0).
+    const xp = e.dtrhXr || null;
+    let nx = 0, ny = 0;
+    if (!xp) {
+      const r = canvas.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      nx = ((e.clientX - r.left) / r.width) * 2 - 1;
+      ny = -((e.clientY - r.top) / r.height) * 2 + 1;
+    }
+    const pickCam = xp ? xp.pointerCam : camera;
+    const aim = (rc, v) => aimRay(rc, v, nx, ny, xp);
     // the hub menu is up: a click on a station opens/dives it, a click on empty
     // tube is a "miss" (the game blurs the focused station / closes its panel).
     // The hub owns the pointer entirely - no fall-through to grabs.
     if (hubStations.isBusy()) {
-      _hray.setFromCamera(_hndc.set(nx, ny), camera);
+      aim(_hray, _hndc);
       const stId = hubStations.pick(_hray);   // owns the rules: cards beat portal, ring-only portal
       if (stId) { if (game && game.onStationPick) game.onStationPick(stId); }
       else if (game && game.onStationMiss) game.onStationMiss();
@@ -546,7 +587,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
     if (boonPick && boonPick.isBusy()) {
       const picks = boonPick.getPickables();
       if (picks.length) {
-        _bray.setFromCamera(_bndc.set(nx, ny), camera);
+        aim(_bray, _bndc);
         const hits = _bray.intersectObjects(picks, true);
         for (const h of hits) {
           let o = h.object;
@@ -565,7 +606,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
     if (junctions && junctions.isBusy()) {
       const picks = junctions.getPickables();
       if (picks.length) {
-        _jray.setFromCamera(_jndc.set(nx, ny), camera);
+        aim(_jray, _jndc);
         const hits = _jray.intersectObjects(picks, true);
         let jDist = Infinity, jIdx = null;
         for (const h of hits) {
@@ -584,7 +625,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
             if (ph.length) dOther = Math.min(dOther, ph[0].distance);
           }
           if (spawner.probeGrab) {
-            const ds = spawner.probeGrab(nx, ny, camera);
+            const ds = spawner.probeGrab(nx, ny, pickCam);
             if (ds != null) dOther = Math.min(dOther, ds);
           }
           if (jDist <= dOther) { junctions.pickIndex(jIdx); return; }
@@ -596,7 +637,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
     if (powerupDrops) {
       const picks = powerupDrops.getPickables();
       if (picks.length) {
-        _uray.setFromCamera(_undc.set(nx, ny), camera);
+        aim(_uray, _undc);
         const hits = _uray.intersectObjects(picks, true);
         for (const h of hits) {
           let o = h.object;
@@ -609,7 +650,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
     if (wall && wall.getPickables && !nav.isInVein()) {
       const picks = wall.getPickables();
       if (picks.length) {
-        _pray.setFromCamera(_pndc.set(nx, ny), camera);
+        aim(_pray, _pndc);
         const hits = _pray.intersectObjects(picks, false);
         for (const h of hits) {
           let o = h.object;
@@ -637,7 +678,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
         }
       }
     }
-    spawner.grabAtPointer(nx, ny, camera);
+    spawner.grabAtPointer(nx, ny, pickCam);
   }
   function grabPointerUp() {
     if (_heldPoster) { wall.releasePoster(); nav.setFaceTarget(null); _heldPoster = false; }
@@ -646,12 +687,16 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
   // while a boon draft is open, hover-raycast the cards to drive the caption bar
   // (and while the hub menu is up, hover-lift the aimed station + cursor)
   function boonAimMove(e) {
+    const xp = e.dtrhXr || null;   // headset: hover follows the controller ray
     if (hubStations.isBusy()) {
-      const r0 = canvas.getBoundingClientRect();
-      if (!r0.width || !r0.height) return;
-      const hx = ((e.clientX - r0.left) / r0.width) * 2 - 1;
-      const hy = -((e.clientY - r0.top) / r0.height) * 2 + 1;
-      _hray.setFromCamera(_hndc.set(hx, hy), camera);
+      let hx = 0, hy = 0;
+      if (!xp) {
+        const r0 = canvas.getBoundingClientRect();
+        if (!r0.width || !r0.height) return;
+        hx = ((e.clientX - r0.left) / r0.width) * 2 - 1;
+        hy = -((e.clientY - r0.top) / r0.height) * 2 + 1;
+      }
+      aimRay(_hray, _hndc, hx, hy, xp);
       const aimed = hubStations.pick(_hray);   // same rules as clicking - hover never lies
       hubStations.setAimed(aimed);
       canvas.style.cursor = aimed ? 'pointer' : '';
@@ -661,12 +706,15 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
       if (canvas.style.cursor) canvas.style.cursor = '';   // hub closed mid-hover: drop the hand cursor
       return;
     }
-    const r = canvas.getBoundingClientRect();
-    if (!r.width || !r.height) return;
-    const nx = ((e.clientX - r.left) / r.width) * 2 - 1;
-    const ny = -((e.clientY - r.top) / r.height) * 2 + 1;
+    let nx = 0, ny = 0;
+    if (!xp) {
+      const r = canvas.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      nx = ((e.clientX - r.left) / r.width) * 2 - 1;
+      ny = -((e.clientY - r.top) / r.height) * 2 + 1;
+    }
     const picks = boonPick.getPickables();
-    _bray.setFromCamera(_bndc.set(nx, ny), camera);
+    aimRay(_bray, _bndc, nx, ny, xp);
     const hits = picks.length ? _bray.intersectObjects(picks, true) : [];
     let idx = -1;
     for (const h of hits) {
@@ -740,7 +788,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
     // a run standing down also takes its clip off the stage: parked, it froze there (#1470)
     spawner.setStageClosed(stageClosedFor(!!game, runActive));
     // a soft (un-held) pause leaves the conveyor running - the fall doesn't wait
-    spawner.setPaused((gamePaused && pauseHeld) || document.hidden || (game && !runActive));
+    spawner.setPaused((gamePaused && pauseHeld) || pageHidden() || (game && !runActive));
   }
 
   function setRunActive(on) {
@@ -828,23 +876,52 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
     tier: Q.tier,
   });
 
+  // Two loop drivers, one frame body (step). Inside the app the loop is the same
+  // window rAF loop as always. On the web page three.js drives it through
+  // renderer.setAnimationLoop: window rAF on the flat page, the XR session's own
+  // frame loop while a headset presents (window rAF does not fire in a session).
+  // setAnimationLoop schedules AFTER the callback, so a throw is caught there.
+  const useAnimLoop = !bridge.isHosted;
   function frame() {
     if (!running) return;
     raf = requestAnimationFrame(frame);
-    const rawDt = clock.getDelta();    // real frame period - drives the perf governor
+    step();
+  }
+  function loopFrame(time) {
+    if (!running) return;
+    try { step(time); }
+    catch (err) { if (xrMod) xrMod.noteError(xrDbg, err); console.error(err); }
+  }
+  // While presenting the scene renders straight to the session through the head
+  // camera: post-processing cannot draw into an XR session.
+  function render(presenting) {
+    if (presenting) renderer.render(scene, xrCore.head);
+    else if (composer) composer.render(); else renderer.render(scene, camera);
+  }
+
+  function step(time) {
+    const presenting = xrPresenting();
+    // real frame period - drives the perf governor. Headset (wave 10): while presenting, the delta of the XR frame's
+    // own time instead of the wall clock read in the callback (?off=xrclock gives the wall clock back); the app and
+    // the flat page never present, so there this is the wall clock exactly as before.
+    const wallDt = clock.getDelta();
+    const rawDt = presenting ? xrCore.frameDelta(time, wallDt) : wallDt;
     const dt = Math.min(rawDt, 0.05);  // clamped for a stable simulation step
+    if (presenting) xrCore.beginFrame(time, rawDt);   // the page's rAF callbacks, fade, thumbsticks, fps
 
     if (gamePaused && pauseHeld) { // frozen frame under the pause overlay; ESC resumes
-      if (composer) composer.render(); else renderer.render(scene, camera);
+      if (presenting) xrCore.afterNav(dt);   // the head still looks around a frozen world
+      render(presenting);
       return;
     }
 
     // Adaptive-resolution governor: hold ~55fps by trimming the render scale when
     // frames run long, raising it back toward the tier cap when there's slack.
     // Hysteresis (down <50fps, up >58fps) + a 0.6s cooldown keep it from thrashing.
+    // Paused while a headset presents: the XR layer owns the resolution there.
     perfEMA += (rawDt - perfEMA) * 0.1;
     perfCooldown -= rawDt;
-    if (perfCooldown <= 0 && clock.elapsedTime > 2) {
+    if (!presenting && perfCooldown <= 0 && clock.elapsedTime > 2) {
       perfCooldown = 0.6;
       const fps = 1 / Math.max(perfEMA, 1e-4);
       if (fps < 50 && dprScale > 0.5) { dprScale = Math.max(0.5, dprScale - 0.12); applyDpr(); }
@@ -867,6 +944,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
       nav.setFaceTarget(wall.getHeldWorldPos(_pv)); // then aim at its fresh position
     }
     nav.update(dt);
+    if (presenting) xrCore.afterNav(dt);   // head pose inside the moved rig -> game camera, headLocked, rays
 
     const depth = nav.getDepth();
     const speed = nav.getSpeed();
@@ -911,7 +989,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
       if (droneWatch >= 1) {
         droneWatch = 0;
         syncMusicBox();   // 1Hz self-heal, same cadence as the drone watchdog
-        if (droneStarted && !isMuted() && !document.hidden) {
+        if (droneStarted && !isMuted() && !pageHidden()) {
           if (!drone.paused) { droneKickTries = 0; }
           else if (clock.elapsedTime >= droneKickRest) {
             if (droneKickTries >= 3) { droneKickRest = clock.elapsedTime + 30; droneKickTries = 0; }
@@ -943,13 +1021,49 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
       drift.setSpeed(speed); // whisper tempo tracks the fall speed (up to +30%)
     }
 
-    if (composer) composer.render(); else renderer.render(scene, camera);
+    render(presenting);
   }
-  frame();
+
+  // Headset mode: only on the web page with immersive-vr offered. A failure here
+  // leaves the flat page running with the error in __dtrhVR.lastError.
+  if (xrMod && headsetOffered) {
+    try {
+      xrCore = xrMod.installXR({
+        renderer, scene, camera, nav, canvas, dbg: xrDbg, knobs: xrKnobs,
+        getSpeed: () => nav.getSpeed(),
+        // the clear shows only where the tube is fogged out; on the flat page the
+        // CSS gradient shows through it, in a session nothing does, so clear to the fog
+        onStart: () => { renderer.setClearColor(FOG_COLOR, 1); },
+        onEnd: () => {
+          renderer.setClearColor(0x000000, 0);
+          perfEMA = 1 / 60; perfCooldown = 1.5;   // the governor starts fresh on the flat page
+          clock.getDelta();
+          applyResize();                          // size, aspect and projection back to the window
+          onVisibility();                         // the 2D page may have gone hidden meanwhile
+        },
+      });
+    } catch (err) {
+      xrMod.noteError(xrDbg, err);
+      xrCore = null;
+      renderer.xr.enabled = false;
+    }
+  }
+  // The headset world (VR wave 9): ribs, dust and the lure in the bore, mounted on the session's own events.
+  // Web page, headset tier and an installed session only; a dynamic import the desktop app never reaches.
+  let worldXR = null, worldGone = false;
+  if (xrCore && Q.xr && !bridge.isHosted && bridge.hostMode === 'web') {
+    import('./xr/world/index.js')
+      .then((m) => { if (!worldGone) worldXR = m.mountWorld({ xr: xrMod.xr, scene, layout, tunnel, fog, fx, nav, director, junctions, renderer, camera }); })
+      .catch((err) => xrMod.noteError(xrDbg, err));
+  }
+
+  if (useAnimLoop) { step(); renderer.setAnimationLoop(loopFrame); }
+  else frame();
 
   // ---- resize / visibility ------------------------------------------------------
   let resizeTimer = 0;
   function applyResize() {
+    if (xrPresenting()) return;   // re-run when the session ends
     const w = window.innerWidth, h = window.innerHeight;
     camera.aspect = w / h; camera.updateProjectionMatrix();
     applyDpr(); // re-applies the governed render scale at the new viewport size
@@ -959,8 +1073,8 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
     resizeTimer = setTimeout(applyResize, 150);
   }
   function onVisibility() {
-    if (game) game.setHidden(document.hidden);
-    if (document.hidden) {
+    if (game) game.setHidden(pageHidden());
+    if (pageHidden()) {
       running = false;
       bubbles.setPaused(true);
       syncSpawner(); // parks card + spotlight videos (no hidden-tab audio)
@@ -975,7 +1089,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
         const p = drone.play(); if (p && p.catch) p.catch(() => {});
       }
       syncMusicBox();
-      clock.getDelta(); frame();
+      clock.getDelta(); if (!useAnimLoop) frame();
     }
   }
   window.addEventListener('resize', onResize);
@@ -985,6 +1099,10 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
   function dispose() {
     running = false;
     cancelAnimationFrame(raf);
+    if (useAnimLoop) renderer.setAnimationLoop(null);
+    worldGone = true;
+    if (worldXR) { try { worldXR.dispose(); } catch (e) { /* ignore */ } worldXR = null; }
+    if (xrCore) { try { xrCore.dispose(); } catch (e) { /* ignore */ } xrCore = null; }
     clearTimeout(resizeTimer);
     window.removeEventListener('resize', onResize);
     window.removeEventListener('keydown', onKeyDown);
@@ -1040,6 +1158,9 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
       cardKinds: () => spawner.liveKinds(),
       zone: () => fx.getZone(),
       drift: () => drift.debugState(),
+      dropPowerup: () => powerupDrops.debugDrop(),   // wave 10 probes: a power-up card now, not in 60 to 90 s
+      powerupLive: () => powerupDrops.hasLive(),
+      veilNow: (ahead) => spawner.debugVeil(ahead),   // wave 10 probes: a veil plane now
     };
   }
 

@@ -193,8 +193,13 @@ test('dtrh engine/driftChain dispose calls pause, clears onended, removeAttribut
       offLevels: () => { unleveled++; },
       onVisibility: () => {},
       document: { removeEventListener: (ev) => { if (ev === 'visibilitychange') unvis++; } },
+      // WPF 7.4.7's headset seam: dispose takes the chain off the live list (driftSpeaking).
+      api: {},
+      liveChains: new Set(),
     };
+    ctx.liveChains.add(ctx.api);
     vm.runInNewContext(code.slice(start, end) + '\ndispose();', ctx);
+    assert.equal(ctx.liveChains.size, 0, 'dispose takes the chain off the live list');
     assert.equal(stopped, 1);
     assert.equal(cleared, 1);
     assert.equal(unmuted, 1);

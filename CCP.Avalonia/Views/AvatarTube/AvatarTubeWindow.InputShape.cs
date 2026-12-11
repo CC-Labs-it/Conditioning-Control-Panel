@@ -68,7 +68,18 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 if (this.FindControl<AvatarGlowImage>(name) is { } layer)
                 {
                     AvatarGlowUnderlay.Mount(layer);   // its glow, painted just under it
-                    layer.UnionCellsChanged += RequestInputShape;
+                    layer.UnionCellsChanged += OnAvatarPaintChanged;
+                }
+            // The window region follows her painted cells, so a still pose swap (no layout pass) and a layer coming or
+            // going (a clip crossfade) recompute it at once, before the new picture is drawn cut.
+            foreach (var name in new[] { "ImgAvatar", "ImgAvatarB", "ImgAvatarAnimated", "ImgAvatarAnimatedB" })
+                if (this.FindControl<Image>(name) is { } her)
+                {
+                    bool still = her is not AvatarGlowImage;   // a clip's frames come through UnionCellsChanged
+                    her.PropertyChanged += (_, e) =>
+                    {
+                        if (e.Property == IsVisibleProperty || (still && e.Property == Image.SourceProperty)) OnAvatarPaintChanged();
+                    };
                 }
             ScalingChanged += (_, _) => RequestInputShape();   // a DPI change moves every px of the region
             Win32Overlay.HookTube(this, () => IsVisible ? InputRects : null, OnTubeZOrderMoved);   // the tube's only native hook (see HookTube)
@@ -182,6 +193,16 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             catch (Exception ex) { Log.Debug(ex, "AvatarTube: sink to main z-order failed"); }
         }
 
+        /// <summary>Her clip's union grew (or a new clip started). On Windows the window region is cut to her painted
+        /// pixels and clips her drawing too, so the frame that reached past the region measured so far must not wait a
+        /// dispatcher turn to be drawn whole: the region is recomputed at once. X11's input shape never clips the
+        /// drawing, so it keeps the coalesced recompute.</summary>
+        private void OnAvatarPaintChanged()
+        {
+            if (OperatingSystem.IsWindows() && IsVisible) ApplyInputShape();
+            else RequestInputShape();
+        }
+
         internal void RequestInputShape()
         {
             if (_shapePending) return;
@@ -254,6 +275,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
             // The title plate is opaque and can reach past the dock seam: the window region keeps it whole.
             var solid = new List<PixelRect>(1);
+            var solidPaint = new List<PixelRect>(1);   // the plate as it paints: its shadow band and sheen reach past its box
             if (this.FindControl<Viewbox>("ContentViewbox")?.Child is Panel canvas)
                 foreach (var child in canvas.Children)
                 {
@@ -268,13 +290,18 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     // shell, so the dock cut must not hand its clicks to the shell (TubeInputShape.Finish).
                     if (WindowBox(child, s) is { } box)
                     {
-                        TubeInputShape.AddBox(child.Name == "TitleBox" ? solid : rects, box);
-                        TubeInputShape.AddBox(paint, box.Inflate(EffectReach(child) * s));
+                        bool plate = child.Name == "TitleBox";
+                        TubeInputShape.AddBox(plate ? solid : rects, box);
+                        var painted = PaintBox(child, box, s).Inflate(EffectReach(child) * s);
+                        TubeInputShape.AddBox(paint, painted);
+                        if (plate) TubeInputShape.AddBox(solidPaint, painted);
                     }
                 }
 
+            // Attached and detached alike, the window is only what paints (desk run 1210d): attached it is also cut to
+            // the dock side of the seam, the plate kept whole.
             DockRegion = _isAttached
-                ? (InputRect is { } dock ? TubeInputShape.DockRegion(window, dock, solid) : null)
+                ? TubeInputShape.AttachedRegion(paint, window, InputRect, solidPaint)
                 : TubeInputShape.FreeRegion(paint, window);
             return TubeInputShape.Finish(rects, window, _isAttached ? InputRect : null, solid);
         }
@@ -284,22 +311,45 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// with room to spare because the region is measured at whatever point of those motions it is.</summary>
         internal const double AvatarMotionReach = 40;
 
-        /// <summary>Her layers for the window region: each picture's whole frame with its glow grid (never the
-        /// per-cell mask: a clip's next frame may reach past the frames seen so far), plus her motion reach, plus
-        /// the click pulse's wide glow while it shows (<see cref="AvatarGlow.PulseBlurRadius"/>).</summary>
+        /// <summary>DIP her picture can move sideways from where the region was measured: the click squash grows her
+        /// 1.5 % about her feet (under 4 DIP a side on the widest clip), and a cell of rounding.</summary>
+        internal const double AvatarPaintReachX = 6;
+
+        /// <summary>DIP her picture can move up or down from where the region was measured: the reply's double bounce
+        /// (15 up), the idle bob (4 either way) and the click squash (1.5 % of her height, about 10), whichever point
+        /// of those motions the region was measured at.</summary>
+        internal const double AvatarPaintReachY = 36;
+
+        /// <summary>Her layers for the window region (desk run 1210d: the whole frame plus 40 DIP left a band of empty
+        /// region beside her that took a click over another program). Each picture's painted cells, her glow above the
+        /// floor included, as the input shape reads them: an animated layer gives the union of the clip's frames shown
+        /// so far, and a frame that grows it recomputes the region at once (<see cref="OnAvatarPaintChanged"/>); then a
+        /// margin for her motion, <see cref="AvatarPaintReachX"/> sideways and <see cref="AvatarPaintReachY"/> up and
+        /// down. While the click pulse's wide glow shows (<see cref="AvatarGlow.PulseBlurRadius"/>), in portrait mode
+        /// (its pivot and wobble turn the picture) and for a picture with no cells, the whole frame with its glow grid
+        /// and <see cref="AvatarMotionReach"/> stays, as before.</summary>
         private void AddAvatarPaint(List<PixelRect> into, double s)
         {
             if (!_avatarBorder.IsVisible || _avatarBorder.Child is not Panel host) return;
             if (host.Name == "ClickBounceHost" && this.FindControl<Panel>("AvatarBounceHost") is { } bounce) host = bounce;
-            double pad = (AvatarMotionReach + (_avatarGlowLoop != null ? AvatarGlow.PulseBlurRadius : 0)) * s;
+            bool pulse = _avatarGlowLoop != null;
+            double pad = (AvatarMotionReach + (pulse ? AvatarGlow.PulseBlurRadius : 0)) * s;
             foreach (var layer in host.Children)
             {
                 if (!layer.IsVisible || layer is Image { Source: null } || layer is AvatarGlowUnderlay) continue;   // the underlay paints on its layer's grid
                 if (layer is Panel { Children.Count: 0 }) continue;
                 Rect? box = null;
                 if (layer is Image image && LayerFrame(image) is { } frame)
-                    box = AvatarLayerCells(image) is { } cells ? WindowRect(image, cells.GridRect(frame), s)
+                {
+                    var cells = AvatarLayerCells(image);
+                    if (cells != null && !pulse && !IsPortraitMode && WindowRect(image, cells.GridRect(frame), s) is { } grid)
+                    {
+                        TubeInputShape.AddArt(into, cells.Mask, grid, pad: AvatarPaintReachX * s, padY: AvatarPaintReachY * s);
+                        continue;
+                    }
+                    box = cells != null ? WindowRect(image, cells.GridRect(frame), s)
                         : WindowRect(image, frame.Inflate(EffectReach(image)), s);
+                }
                 box ??= WindowBox(layer, s) is { } b ? b.Inflate(EffectReach(layer) * s) : null;
                 if (box is { } r) TubeInputShape.AddBox(into, r.Inflate(pad));
             }
@@ -324,6 +374,20 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     any = true;
                 }
             if (!any) TubeInputShape.AddBox(into, dest);
+        }
+
+        /// <summary>A control's box widened to every visible descendant's box: a child on a negative margin paints past
+        /// its parent's box (the plate's shadow band 9 DIP under its foot, its sheen 7 DIP either side), and a window
+        /// region cut to the parent's box clipped it (proof render, lane zfix5).</summary>
+        private Rect PaintBox(Control control, Rect box, double s)
+        {
+            double x0 = box.X, y0 = box.Y, x1 = box.Right, y1 = box.Bottom;
+            foreach (var v in global::Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(control))
+            {
+                if (v is not Control { IsVisible: true } c || !c.IsEffectivelyVisible || WindowBox(c, s) is not { } b) continue;
+                x0 = Math.Min(x0, b.X); y0 = Math.Min(y0, b.Y); x1 = Math.Max(x1, b.Right); y1 = Math.Max(y1, b.Bottom);
+            }
+            return new Rect(x0, y0, x1 - x0, y1 - y0);
         }
 
         /// <summary>How far a control's drop shadows (its own or a descendant's) paint past its box, in DIP.</summary>

@@ -137,7 +137,8 @@ public partial class AvatarTubeWindow
         puff.Reveal();
         // the steam sits over the pipes only: she fades into the chamber's haze so that her fade bottoms out on the
         // vent's densest frame, changes there, and comes back while the steam thins
-        double peakMs = LookRevealPeakFrame * 1000.0 / LookRevealPuffFps / (rate > 0 ? rate : 1);
+        // a one-shot delay to the puff's peak frame, not a frame loop
+        double peakMs = TimeSpan.FromSeconds((double)LookRevealPeakFrame / LookRevealPuffFps / (rate > 0 ? rate : 1)).TotalMilliseconds;
         int outMs = GentleVisuals.FadeMs(LookDipOutMs), inMs = GentleVisuals.RiseMs(GentleVisuals.FadeMs(LookDipInMs));
         var host = this.FindControl<Grid>("AvatarBounceHost");
         _lookRevealTimer = LookRevealScheduler(() =>

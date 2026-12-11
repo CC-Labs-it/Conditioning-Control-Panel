@@ -305,4 +305,94 @@ public class AvatarTubeEmoteLineTests
         }
         finally { tube.Close(); }
     });
+
+    /// <summary>Her giggle aloud (owner pick 2026-12-10): the giggle clip names a pool of her recorded laughs and when
+    /// the laugh starts (clip_timing.json); the tube plays one, decrypted from her pack into memory, at that start, never
+    /// the same one twice in a row, only on a mod whose giggle sounds are on, and never once the clip changed or a panic
+    /// came first. The other clips carry no sound.</summary>
+    [Fact]
+    public Task HerGiggleLaughsFromThePackWhereGigglesAreHeard() => WithEnv(async (service, root) =>
+    {
+        service.Current.MasterVolume = 60;
+        var her = WriteSet(Path.Combine(root, "her"));
+        File.WriteAllText(Path.Combine(her, "clip_timing.json"), """
+            { "talk_a": { "durationMs": 6000, "speakStartMs": 460, "speakEndMs": 3530 },
+              "talk_b": { "durationMs": 6000, "speakStartMs": 410, "speakEndMs": 3860 },
+              "giggle": { "durationMs": 6000, "sound": "a.mp3", "soundStartMs": 1100, "soundPool": [ "a.mp3", "b.mp3" ] } }
+            """);
+        var room = Path.Combine(root, "room");
+        Directory.CreateDirectory(Path.Combine(room, "sfx"));
+        File.WriteAllBytes(Path.Combine(room, "sfx", "a.mp3"), new byte[] { 1, 2, 3 });
+        File.WriteAllBytes(Path.Combine(room, "sfx", "b.mp3"), new byte[] { 4, 5, 6, 7 });
+        using var pack = Avatar3dTestPack.Build(her, room: room);
+
+        string mod = "builtin-sissyhypno";
+        var steps = new List<Step>();
+        var played = new List<(byte[] Data, string Name, float Gain)>();
+        int stops = 0;
+        var tube = new AvatarTubeWindow(null) { ClipSoundMod = () => mod };
+        tube.ClipSoundScheduler = (fire, delay) => { var s = new Step(fire, delay); steps.Add(s); return s; };
+        tube.ClipSoundPlayer = (data, name, gain, tag) => { played.Add((data, name, gain)); return () => stops++; };
+        async Task<Step> Giggle()
+        {
+            steps.Clear();
+            await tube.PlayRainClip("giggle");
+            var s = Assert.Single(steps);
+            Assert.Equal(TimeSpan.FromMilliseconds(1100), s.Delay);   // 1.1 s into the clip, where her mouth starts
+            return s;
+        }
+        try
+        {
+            tube.Show(); await tube.RefreshRainPlayback();
+            Assert.Equal("avatar3d_emotes", tube.RainFolder);
+
+            (await Giggle()).Fire();
+            var first = Assert.Single(played);
+            Assert.Equal(File.ReadAllBytes(Path.Combine(room, "sfx", first.Name)), first.Data);   // from her pack, in memory
+            Assert.InRange(first.Gain, 0.01f, 1f);
+            await tube.PlayRainClip("idle");
+            (await Giggle()).Fire();
+            Assert.Equal(2, played.Count);
+            Assert.NotEqual(played[0].Name, played[1].Name);   // never the same laugh twice in a row
+
+            var late = await Giggle();
+            await tube.PlayRainClip("idle");   // she moved on before the laugh's start
+            late.Fire();
+            Assert.Equal(2, played.Count);
+
+            var beforePanic = await Giggle();
+            tube.PanicSilence(); Dispatcher.UIThread.RunJobs();
+            beforePanic.Fire();
+            Assert.Equal(2, played.Count);   // a panic before the start drops it
+
+            (await Giggle()).Fire();
+            Assert.Equal(3, played.Count);
+            int stopsBefore = stops;
+            tube.PanicSilence(); Dispatcher.UIThread.RunJobs();
+            Assert.Equal(stopsBefore + 1, stops);   // a panic cuts a laugh in flight
+
+            foreach (var quiet in new[] { "builtin-ccp-default", "builtin-bambisleep" })
+            {
+                mod = quiet;
+                (await Giggle()).Fire();
+            }
+            Assert.Equal(3, played.Count);   // giggle sounds stay off on CCP Default and the Bambi mods
+
+            mod = "builtin-sissyhypno";
+            service.Current.MasterVolume = 0;
+            (await Giggle()).Fire();
+            Assert.Equal(3, played.Count);   // the app's volume at nothing
+            service.Current.MasterVolume = 60;
+            (await Giggle()).Fire();
+            Assert.Equal(4, played.Count);
+
+            steps.Clear();
+            await tube.PlayRainClip("joy");
+            Assert.Empty(steps);   // only the giggle carries a sound
+        }
+        finally { tube.Close(); }
+        Assert.Equal(new byte[] { 4, 5, 6, 7 }, Avatar3dShipped.ReadSound("b.mp3"));
+        Assert.Null(Avatar3dShipped.ReadSound("../b.mp3"));
+        Assert.Null(Avatar3dShipped.ReadSound("missing.mp3"));
+    });
 }

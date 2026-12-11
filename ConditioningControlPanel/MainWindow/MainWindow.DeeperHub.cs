@@ -73,6 +73,8 @@ namespace ConditioningControlPanel
             // Meta line
             public string CreatorDisplay { get; init; } = "";
             public Visibility ShowCreator { get; init; } = Visibility.Collapsed;
+            /// <summary>The shared VR tag: the row's HypnoTube video has VR in the day's index.</summary>
+            public Visibility ShowVr { get; init; } = Visibility.Collapsed;
 
             public string MediaSourceLabel { get; init; } = "";
             public string MediaSourceGlyph { get; init; } = "";
@@ -243,6 +245,7 @@ namespace ConditioningControlPanel
 
                 CreatorDisplay   = string.IsNullOrEmpty(e.Creator) ? "" : e.Creator,
                 ShowCreator      = string.IsNullOrEmpty(e.Creator) ? Visibility.Collapsed : Visibility.Visible,
+                ShowVr           = App.Vr?.Index.HasVr(e.MediaSource) == true ? Visibility.Visible : Visibility.Collapsed,
 
                 MediaSourceLabel = mediaLabel,
                 MediaSourceGlyph = mediaGlyph,

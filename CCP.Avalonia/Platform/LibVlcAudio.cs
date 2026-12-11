@@ -287,6 +287,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             LayeredAudio.Instance = new LayeredAudio((path, volume) => new LayeredAudio.VlcLayerPlayer(AcquireShared, path, initialVolume: volume, gapless: true));
             CoreAudio.PlayOneShotProvider = (path, volume, tag, started, finished) => PlayOneShot(path, volume, tag, started, finished);
             CoreAudio.PlayStoppableProvider = PlayOneShot;
+            CoreAudio.PlayStoppableBytesProvider = PlayOneShotBytes;
             CoreAudio.IsOutputSuppressedProvider = () => IsOutputSuppressed;
             // Windows ducking is seeded by StartDuckJournal (App start-up only): a probe or test must never
             // lower the desk's real apps.
@@ -316,11 +317,28 @@ namespace ConditioningControlPanel.Avalonia.Platform
         public Action PlayOneShot(string path, float volume, string tag, Action<TimeSpan>? onStarted, Action? onFinished)
         {
             if ((volume <= 0f && !(volume == 0f && tag == "flash-voice")) || string.IsNullOrWhiteSpace(path) || !File.Exists(path)) { Fire(onFinished); return static () => { }; }
-            if (IsOutputSuppressed) { Fire(onFinished); return static () => { }; }
+            return PlayOneShotMedia(() => { var m = new Media(_vlc, path, FromType.FromPath); m.AddOption(NoVideo); return m; }, null, path, volume, tag, onStarted, onFinished);
+        }
+
+        /// <summary><see cref="PlayOneShot"/> for a sound held in memory (her pack's files are decrypted into memory and
+        /// never written to disk): the same player, limits, safety timer, pause and stop. <paramref name="name"/> is what
+        /// the recent-sounds log shows.</summary>
+        public Action PlayOneShotBytes(byte[] data, string name, float volume, string tag, Action<TimeSpan>? onStarted, Action? onFinished)
+        {
+            if (volume <= 0f || data == null || data.Length == 0) { Fire(onFinished); return static () => { }; }
+            var input = new StreamMediaInput(new MemoryStream(data, writable: false));
+            return PlayOneShotMedia(() => new Media(_vlc, input, NoVideo), input, "memory:" + name, volume, tag, onStarted, onFinished);
+        }
+
+        // The one-shot player behind both: makeMedia builds the clip's media, owned (its input) is disposed with it.
+        private Action PlayOneShotMedia(Func<Media> makeMedia, IDisposable? owned, string path, float volume, string tag, Action<TimeSpan>? onStarted, Action? onFinished)
+        {
+            if (IsOutputSuppressed) { owned?.Dispose(); Fire(onFinished); return static () => { }; }
             // WPF AudioService.Playback.cs:215-220: more than ten open clips is a dead endpoint, not a mix.
             if (Interlocked.Increment(ref _oneShotsInFlight) > MaxConcurrentOneShots)
             {
                 Interlocked.Decrement(ref _oneShotsInFlight);
+                owned?.Dispose();
                 NoteOutputFailure(tag);
                 Fire(onFinished);
                 return static () => { };
@@ -328,16 +346,13 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
             Media media;
             MediaPlayer player;
-            try
-            {
-                media = new Media(_vlc, path, FromType.FromPath);
-                media.AddOption(NoVideo);
-                player = new MediaPlayer(media);
-            }
-            catch { Interlocked.Decrement(ref _oneShotsInFlight); throw; }
+            try { media = makeMedia(); }
+            catch { Interlocked.Decrement(ref _oneShotsInFlight); owned?.Dispose(); throw; }
+            try { player = new MediaPlayer(media); }
+            catch { Interlocked.Decrement(ref _oneShotsInFlight); media.Dispose(); owned?.Dispose(); throw; }
             // WPF's zero voice level keeps the clip's clock but cannot leak its samples.
             if (volume == 0f && !player.SetAudioOutput("dummy"))
-            { Interlocked.Decrement(ref _oneShotsInFlight); player.Dispose(); media.Dispose(); Fire(onFinished); return static () => { }; }
+            { Interlocked.Decrement(ref _oneShotsInFlight); player.Dispose(); media.Dispose(); owned?.Dispose(); Fire(onFinished); return static () => { }; }
             // WPF's volume is linear sample gain; LibVLC's is cubic, so 0.5 must land at ~-6 dB, not -18.
             var vol = VlcVolume(volume);
             var done = 0;
@@ -352,7 +367,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 // Never dispose a player from inside its own libvlc event: that deadlocks.
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
-                    try { lock (player) player.Dispose(); media.Dispose(); } catch (Exception ex) { Log.Debug(ex, "[Audio] {Tag} dispose", tag); }
+                    try { lock (player) player.Dispose(); media.Dispose(); owned?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "[Audio] {Tag} dispose", tag); }
                     Fire(onFinished);
                 });
                 return true;

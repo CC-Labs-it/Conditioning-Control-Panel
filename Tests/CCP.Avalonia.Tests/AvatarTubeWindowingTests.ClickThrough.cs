@@ -218,7 +218,8 @@ public sealed partial class AvatarTubeWindowingTests
         Assert.NotNull(region);
         Assert.Same(region, sent[^1]);
         var seam = Assert.IsType<PixelRect>(tube.InputRect);
-        Assert.True(TubeInputShape.Hits(region, seam.X + seam.Width / 2, seam.Y + seam.Height / 2), "the dock side left the window");
+        var her = Center(tube, "ImgAvatar");
+        Assert.True(TubeInputShape.Hits(region, her.X, her.Y), "her centre on the dock side left the window");
         var plate = Center(tube, "TitleBox");
         Assert.True(TubeInputShape.Hits(region, plate.X, plate.Y), "the title plate left the window");
         int width = (int)Math.Round(tube.Width), height = (int)Math.Round(tube.Height);
@@ -274,7 +275,10 @@ public sealed partial class AvatarTubeWindowingTests
         tube.ApplyInputShape();
         var seam = Assert.IsType<PixelRect>(tube.InputRect);
         var dock = Assert.IsType<PixelRect[]>(tube.DockRegion);
-        Assert.True(TubeInputShape.Hits(dock, seam.X + 2, 2), "attached: the dock side's top corner is the tube's window");
+        var her = Center(tube, "ImgAvatar");
+        Assert.True(TubeInputShape.Hits(dock, her.X, her.Y), "attached: her centre left the window");
+        // desk run 1210d: the attached region is what paints on the dock side, so the clear top corner is out too
+        Assert.False(TubeInputShape.Hits(dock, seam.X + 2, 2), "attached: the dock side's clear top corner is still the tube's window");
 
         tube.Detach();
         Dispatcher.UIThread.RunJobs();
@@ -288,7 +292,9 @@ public sealed partial class AvatarTubeWindowingTests
         tube.ApplyInputShape();
         Assert.NotNull(tube.DockRegion);
         Assert.True(TubeInputShape.SameRects(tube.DockRegion, sent[^1]), "the writer did not get the region");
-        Assert.True(TubeInputShape.Hits(tube.DockRegion!, Assert.IsType<PixelRect>(tube.InputRect).X + 2, 2));
+        her = Center(tube, "ImgAvatar");
+        Assert.True(TubeInputShape.Hits(tube.DockRegion!, her.X, her.Y), "attached again: her centre left the window");
+        Assert.False(TubeInputShape.Hits(tube.DockRegion!, Assert.IsType<PixelRect>(tube.InputRect).X + 2, 2));
     });
 
     [Fact]

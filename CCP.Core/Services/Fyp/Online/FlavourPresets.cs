@@ -52,7 +52,8 @@ internal static class FlavourPresets
     /// <summary>
     /// Greedy cover of a flavour's core subs by the catalog: repeatedly take the niche that
     /// covers the most still-uncovered subs (ties go to the niche carrying the fewest subs from
-    /// outside the flavour, then catalog order), until no niche covers anything new. Whatever
+    /// outside the flavour, then catalog order), until no niche covers anything new. A niche
+    /// carrying more subs from outside the flavour than it covers is never taken. Whatever
     /// is left becomes custom subs. Deterministic, so the tile can tell whether it is lit.
     /// </summary>
     public static Selection Resolve(Flavour flavour, IReadOnlyList<FypOnlineCoordinator.Niche> catalog)
@@ -73,6 +74,9 @@ internal static class FlavourPresets
                 int cover = subs.Count(s => left.Contains(s));
                 if (cover == 0) continue;
                 int foreign = subs.Count(s => !own.Contains(s));
+                // A niche that brings in more subs from outside the flavour than it covers is not
+                // this flavour (ShinyPorn sits in the wide Bondage & Fetish pack): leave the sub custom.
+                if (foreign > cover) continue;
                 if (cover > bestCover || (cover == bestCover && foreign < bestForeign))
                 {
                     best = n; bestCover = cover; bestForeign = foreign;

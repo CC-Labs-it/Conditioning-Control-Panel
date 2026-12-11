@@ -76,6 +76,9 @@ namespace ConditioningControlPanel.Views.Tabs
         private void BtnPlayRemoteControl_Click(object sender, RoutedEventArgs e)
             => Owner?.ShowTab("remotecontrol");
 
+        private void BtnPlayVr_Click(object sender, RoutedEventArgs e)
+            => Owner?.ShowTab(Services.Vr.VrWire.PanelTabKey);
+
         // ---- EYES ------------------------------------------------------------------------
 
         private void BtnOpenDeviceSettings_Click(object sender, RoutedEventArgs e)

@@ -66,4 +66,21 @@ public class DressingRoomRuleTests
     [InlineData("hair/readme.txt", false)]
     [InlineData("avatar.blend", false)]
     public void OnlyHerModelFilesAreServed(string relative, bool served) => Assert.Equal(served, DressingRoom.Serves(relative));
+
+    /// <summary>desk1210c: a first click anywhere in the room switched its sound on over the player's mute. The page
+    /// may set the switch only from its stored choice at load and from a press of the switch itself, which keeps it.</summary>
+    [Fact]
+    public void TheRoomSoundSwitchMovesOnlyOnItsOwnPressAndIsKept()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "CCP.Core", "Services")))
+            dir = dir.Parent;
+        Assert.NotNull(dir);
+        var js = File.ReadAllText(Path.Combine(dir!.FullName, "Assets", "web", "dressing", "room", "room.js"));
+
+        var writes = System.Text.RegularExpressions.Regex.Matches(js, @"\bsoundOn\s*=(?!=)");
+        Assert.Equal(2, writes.Count);   // the declaration (from the stored choice) and the switch's own toggle
+        Assert.Contains("let soundOn = (() => { try { return localStorage.getItem(SOUND_KEY) !== 'off';", js);
+        Assert.Contains("$('sound').addEventListener('click', () => { soundOn = !soundOn; keepSound();", js);
+    }
 }

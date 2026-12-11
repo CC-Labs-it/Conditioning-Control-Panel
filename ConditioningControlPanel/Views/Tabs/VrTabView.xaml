@@ -1,0 +1,189 @@
+<UserControl x:Class="ConditioningControlPanel.Views.Tabs.VrTabView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:ConditioningControlPanel.Localization">
+    <!--
+        THE VR PAGE (tab key "vr"), the simple page (owner 2026-12-10, C:/wt-vr-kit/ccp/BRIEF-SIMPLE.md), top to bottom
+        and nothing else: not paired, the pair line, the code box and Pair; paired, one status line and Unpair, then ONE
+        dropdown of every catalogue video with VR (thumbnail and title) with Play and Watch beside it; playing, one card
+        with the video's picture and title, its HypnoTube page visible and muted, and Stop. Prime only; below Prime
+        everything stays visible with the Prime card on top and the buttons locked (locked stays visible).
+        Code-behind: VrTabView.xaml.cs (pure painting); MainWindow.Vr*.cs (the wiring).
+    -->
+    <UserControl.Resources>
+        <Style x:Key="VrCard" TargetType="Border">
+            <Setter Property="CornerRadius" Value="16"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="18"/>
+            <Setter Property="Margin" Value="6"/>
+        </Style>
+        <Style x:Key="VrSend" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="Padding" Value="16,8"/>
+            <Setter Property="Background" Value="{DynamicResource AccentGradientBrush}"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="VrQuiet" TargetType="Button" BasedOn="{StaticResource VrSend}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="12,6"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="10"
+                                BorderBrush="{DynamicResource GlassBorderHoverBrush}" BorderThickness="1"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- One video in the dropdown, in the list and in the closed box alike: its catalogue thumbnail and its title, in
+             light text (the dark house ComboBox, AGENTS.md ComboBox rule). Items are VrTabView.VideoChoice. -->
+        <DataTemplate x:Key="VrVideoItem">
+            <StackPanel Orientation="Horizontal">
+                <Border Width="96" Height="54" CornerRadius="6" ClipToBounds="True" Background="{Binding Picture}"/>
+                <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" MaxWidth="460" Margin="12,0,8,0"
+                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource TextLightBrush}"/>
+            </StackPanel>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="20" MaxWidth="1100">
+
+            <!-- A thin header: a real headset still of the Hypnodrome (dome room, no pictures). No words on it. -->
+            <Border CornerRadius="16" Height="64" Margin="6,0,6,6" ClipToBounds="True">
+                <Border.Background>
+                    <ImageBrush ImageSource="pack://application:,,,/Resources/features/vr.png" Stretch="UniformToFill" AlignmentY="Center"/>
+                </Border.Background>
+            </Border>
+
+            <!-- Prime card: shown only below Prime. Everything under it stays visible and locked. -->
+            <Border x:Name="PrimeCard" Style="{StaticResource VrCard}" BorderBrush="{DynamicResource Tier2DiamondBorderBrush}" BorderThickness="2">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{loc:Str vr_prime_card}" Style="{StaticResource Type.Body}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                    <Button x:Name="BtnPrime" Grid.Column="1" Content="{loc:Str vr_prime_btn}" Style="{StaticResource VrSend}" Margin="14,0,0,0" Click="BtnPrime_Click"/>
+                </Grid>
+            </Border>
+
+            <!-- Not paired: the pair line, the code box and Pair. Paired: one status line and Unpair. -->
+            <Border x:Name="StatusCard" Style="{StaticResource VrCard}">
+                <StackPanel>
+                    <StackPanel x:Name="PairBox">
+                        <TextBlock Text="{loc:Str vr_pair_steps}" Style="{StaticResource Type.CardTitle}" TextWrapping="Wrap"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                            <TextBox x:Name="TxtCode" Width="180" FontSize="18" FontFamily="Consolas, Courier New" CharacterCasing="Upper"
+                                     MaxLength="12" Padding="8,4" VerticalContentAlignment="Center" KeyDown="TxtCode_KeyDown"
+                                     Background="{DynamicResource PanelBgBrush}" Foreground="{DynamicResource TextLightBrush}"
+                                     BorderBrush="{DynamicResource GlassBorderHoverBrush}" CaretBrush="{DynamicResource TextLightBrush}"/>
+                            <Button x:Name="BtnPairGo" Content="{loc:Str vr_pair_go}" Style="{StaticResource VrSend}" Margin="10,0,0,0" Click="BtnPairGo_Click"/>
+                        </StackPanel>
+                        <TextBlock Text="{loc:Str vr_pair_warning}" Foreground="{DynamicResource TextDimBrush}" FontSize="12"
+                                   TextWrapping="Wrap" Margin="0,10,0,0"/>
+                    </StackPanel>
+                    <Grid x:Name="StatusRow" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Ellipse x:Name="HeadsetDot" Width="10" Height="10" Fill="#FF6E6A80" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <TextBlock x:Name="TxtHeadset" Grid.Column="1" Style="{StaticResource Type.CardTitle}"
+                                   VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <Button x:Name="BtnUnpair" Grid.Column="2" Content="{loc:Str vr_btn_unpair}" Style="{StaticResource VrQuiet}"
+                                VerticalAlignment="Center" Margin="12,0,0,0" Visibility="Collapsed" Click="BtnUnpair_Click"/>
+                    </Grid>
+                    <TextBlock x:Name="TxtResult" Visibility="Collapsed" FontSize="13" TextWrapping="Wrap" Margin="0,10,0,0"
+                               Foreground="{DynamicResource TextLightBrush}"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Paired: ONE dropdown of every catalogue video with VR, the chosen video's picture beside it, Play and Watch.
+                 Either button queues the video for the headset, which shows it on its Enter VR line (or switches at once
+                 when it is inside). The dropdown is the house dark ComboBox, so its text is TextLightBrush. -->
+            <Border x:Name="PickerCard" Style="{StaticResource VrCard}" Visibility="Collapsed">
+                <StackPanel>
+                    <Grid x:Name="PickerRow">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="PickThumb" Width="192" Height="108" CornerRadius="10" ClipToBounds="True" Background="#FF1A1A2E"/>
+                        <ComboBox x:Name="VideoPick" Grid.Column="1" Style="{DynamicResource {x:Type ComboBox}}" Margin="16,0,0,0" VerticalAlignment="Center" MinHeight="64"
+                                  MaxDropDownHeight="440" FontSize="14" ItemTemplate="{StaticResource VrVideoItem}"
+                                  Foreground="{DynamicResource TextLightBrush}" SelectionChanged="VideoPick_SelectionChanged"/>
+                        <Button x:Name="BtnPlay" Grid.Column="2" Content="{loc:Str vr_btn_play}" Style="{StaticResource VrSend}"
+                                VerticalAlignment="Center" Margin="12,0,0,0" MinWidth="88" Click="BtnPlay_Click"/>
+                        <Button x:Name="BtnWatch" Grid.Column="3" Content="{loc:Str vr_btn_watch}" Style="{StaticResource VrSend}"
+                                VerticalAlignment="Center" Margin="8,0,0,0" MinWidth="88" Click="BtnWatch_Click"/>
+                    </Grid>
+                    <TextBlock x:Name="TxtNoVideos" Text="{loc:Str vr_videos_empty}" Style="{StaticResource Type.Body}"
+                               Foreground="{DynamicResource TextDimBrush}" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed"/>
+                </StackPanel>
+            </Border>
+
+            <!-- The playing card: what plays in the headset, picked there or queued from here. A video's HypnoTube page
+                 shows under it, visible and muted (owner 2026-12-10); Drift has a picture and no page. -->
+            <Border x:Name="PlayingCard" Style="{StaticResource VrCard}" Visibility="Collapsed" BorderBrush="{DynamicResource GlassBorderHoverBrush}" BorderThickness="2">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="PlayingThumb" Width="160" Height="90" CornerRadius="10" ClipToBounds="True" Background="#FF1A1A2E"/>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="16,0,12,0">
+                            <TextBlock x:Name="TxtPlayingTitle" Style="{StaticResource Type.CardTitle}" TextWrapping="Wrap"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                <Ellipse x:Name="PlayingDot" Width="8" Height="8" VerticalAlignment="Center" Margin="0,0,8,0" Fill="#FF5FE39A"/>
+                                <TextBlock x:Name="TxtPlayingLine" FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource TextLightBrush}"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <Button x:Name="BtnStop" Grid.Column="2" Content="{loc:Str vr_btn_stop}" Style="{StaticResource VrQuiet}"
+                                VerticalAlignment="Center" Click="BtnStop_Click"/>
+                    </Grid>
+                    <StackPanel x:Name="VideoPageCard" Visibility="Collapsed" Margin="0,14,0,0">
+                        <TextBlock Text="{loc:Str vr_page_panel_caption}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8"
+                                   Foreground="{DynamicResource TextDimBrush}"/>
+                        <Border x:Name="VideoPageHost" Width="480" Height="270" HorizontalAlignment="Left" Background="#FF0E0E1A"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

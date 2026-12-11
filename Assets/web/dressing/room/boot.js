@@ -43,7 +43,11 @@ export const breath = () => new Promise((r) => {
   const ch = new MessageChannel(); ch.port1.onmessage = () => r(); ch.port2.postMessage(0);
 });
 
-// Every texture her materials use goes to the GPU, one per task, so no single task holds them all.
+// Every texture her materials use goes to the GPU, one per task, so no single task holds them all. A texture already
+// sent (same version) is skipped without a breath, so this can run again over a whole scene for the few new ones
+// (lane zwarm: her start look's hair and pieces, which come after the boot's upload, were sent inside her first frame
+// on screen; on a warmed page that was the open itself).
+const sent = new WeakMap();
 async function uploadTextures(renderer, scene) {
   const all = new Set();
   scene.traverse((o) => {
@@ -54,7 +58,8 @@ async function uploadTextures(renderer, scene) {
     }
   });
   for (const t of all) {
-    try { renderer.initTexture(t); } catch { /* drawn with the first frame instead */ }
+    if (!t.version || sent.get(t) === t.version) continue;
+    try { renderer.initTexture(t); sent.set(t, t.version); } catch { /* drawn with the first frame instead */ }
     await breath();
   }
 }
@@ -159,7 +164,7 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   // is, so the shadow pass finds the same programs already built.
   const shadowRT = new THREE.WebGLRenderTarget(1, 1);
   const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide };
-  async function prepare(root) {
+  async function prepare(root, { textures = true } = {}) {
     const standIns = new THREE.Group();
     if (renderer.shadowMap.enabled) root.traverse((o) => {
       if (!o.isMesh || !o.castShadow || !o.material || o.customDepthMaterial) return;
@@ -185,6 +190,9 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
     // Each new program's first use (three's uniform and attribute tables) runs here, between frames, not inside the
     // first frame that draws it: measured, that first use cost about a second on her first frame (lane zroomload).
     for (const p of renderer.info.programs) { try { p.getUniforms(); p.getAttributes(); } catch { /* fine */ } }
+    // and its textures go up one per task now (a piece loaded behind the card or while the room is closed), not inside
+    // the first frame that shows it (lane zwarm)
+    if (textures) await uploadTextures(renderer, root);
   }
 
   // ----- frame loop
@@ -192,6 +200,28 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   const hooks = new Set();
   let lifeBroken = false;
   function renderNow() { renderer.render(scene, camera); }
+  // One frame drawn and thrown away (lane zwarm): what is on her now gets its textures, its shadow pass and the GPU's
+  // own per-draw shader variants made before any frame of hers is shown. A hidden page shows nothing of it.
+  function drawOnce() { model.updateMatrixWorld(true); renderNow(); }
+  // Resolves once the GPU has finished everything asked of it so far (a fence polled between tasks, never a blocking
+  // wait); at most about a second.
+  const gl = renderer.getContext();
+  function gpuIdle() {
+    if (typeof gl.fenceSync !== 'function') return Promise.resolve();
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!sync) return Promise.resolve();
+    gl.flush();
+    const t0 = performance.now();
+    return new Promise((resolve) => {
+      const poll = () => {
+        let done = true;
+        try { done = gl.clientWaitSync(sync, 0, 0) !== gl.TIMEOUT_EXPIRED; } catch { /* lost: done */ }
+        if (done || performance.now() - t0 > 1000) { try { gl.deleteSync(sync); } catch { /* fine */ } resolve(); return; }
+        breath().then(poll);
+      };
+      poll();
+    });
+  }
   function frame(time) {
     timer.update(time);
     const dt = Math.min(timer.getDelta(), 0.1);
@@ -202,10 +232,14 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
     cam.update(dt);
     renderNow();
   }
+  let running = false;
   function resize() {
     const w = canvas.clientWidth || 2, h = canvas.clientHeight || 2;
     renderer.setSize(w, h, false);
     cam.resize(w, h);
+    // a new size clears the canvas: while she is on screen draw her again before this frame paints, or the open of a
+    // warmed room (shown and sized at once) paints one empty stage first (lane zwarm)
+    if (running) renderNow();
   }
   new ResizeObserver(resize).observe(canvas);
   resize();
@@ -215,7 +249,7 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   // data exist. The frame loop is the room's to start (run), so the first frame on screen is a smooth one, and a page
   // warmed in the background draws nothing until it is opened.
   onStep('shaders');
-  try { await prepare(scene); } catch (e) { console.warn('[room] shaders:', e); }
+  try { await prepare(scene, { textures: false }); } catch (e) { console.warn('[room] shaders:', e); }
   mark('shaders');
   window.__dbgA = renderer.info.programs.map((p) => p.name + '|' + p.cacheKey.length + '|' + p.cacheKey.slice(0, 400));
   onStep('textures');
@@ -226,7 +260,6 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   await breath();
   mark('first-frame');
   window.__dbgB = renderer.info.programs.map((p) => p.name + '|' + p.cacheKey.length + '|' + p.cacheKey.slice(0, 400));
-  let running = false;
   function run(on) { on = !!on; if (on === running) return; running = on; renderer.setAnimationLoop(on ? frame : null); }
 
   // ----- camera turn (one eased full turn round her) and how far the camera is from the full-body framing
@@ -288,6 +321,21 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
     return shot.toDataURL(type, 0.86);
   }
 
+  // Whether a picture has not one drawn pixel, read from a 48 px copy averaged down from it (lane zwarm: reading the
+  // whole picture back from a CPU canvas cost about 100 ms a picture with her on screen; the small copy is a few).
+  const probe = document.createElement('canvas');
+  probe.width = probe.height = 48;
+  const probeG = probe.getContext('2d', { willReadFrequently: true });
+  probeG.imageSmoothingQuality = 'high';
+  function blankPicture(src) {
+    try {
+      probeG.clearRect(0, 0, 48, 48);
+      probeG.drawImage(src, 0, 0, 48, 48);
+      const d = probeG.getImageData(0, 0, 48, 48).data;
+      for (let i = 3; i < d.length; i += 4) if (d[i]) return false;
+      return true;
+    } catch { return false; }
+  }
   // The same picture without stalling the page (lane zroomload): the frame is copied on the GPU in this task (so she can
   // be dressed back at once), then scaled and encoded later, off the frame; resolves to an object URL (or null).
   // Where createImageBitmap is missing it falls back to snap.
@@ -317,6 +365,9 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
       c.width = w; c.height = h;
       c.getContext('2d').drawImage(bmp, 0, 0, w, h);
       bmp.close?.();
+      // her stage clears to transparent: a picture with not one drawn pixel is an empty one (a canvas the page did not
+      // draw), and the room queues it again instead of keeping it (lane zfix5)
+      if (blankPicture(c)) { resolve(null); return; }
       c.toBlob((b) => resolve(b ? URL.createObjectURL(b) : null), type, 0.86);
     })).catch(() => null);
   }
@@ -324,6 +375,7 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   const api = {
     THREE, manifest, hairIndex, wearIndex, renderer, scene, camera, cam, controls, parts, look, morphs, addons, life, bones,
     hooks, settleHeels, turn, turning: () => !!spin, zoomK, project, snap, snapAsync, run, running: () => running, height, mixer,
+    upload: (root = scene) => uploadTextures(renderer, root), drawOnce, gpuIdle,
   };
   window.dressing = api;
   return api;

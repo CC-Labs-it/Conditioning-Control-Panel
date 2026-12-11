@@ -93,18 +93,24 @@ function smoothFrames() {
 }
 async function maybeReveal() {
   if (revealed || revealing || !isOpen || !coreDone || !st) return;
+  // A room warmed and drawn behind the scenes (warmGpu) opens on her at once: the card and the curtain went when the
+  // warm-up ended, and her first frames have nothing left to build (lane zwarm).
+  const atOnce = stageSet;
   revealing = true;
   st.run(true);
-  await smoothFrames();
+  if (!atOnce) await smoothFrames();
   revealing = false;
   if (!isOpen) { pauseSoon(); return; }   // closed while her first frames came
   revealed = true;
+  lastInput = performance.now();   // the pictures still owed wait for a quiet moment after her first seconds on screen (lane zfix5)
   mark('revealed');
   cardStep(null, 1);
   const card = $('load');
-  card.classList.add('out');
-  setTimeout(() => { card.hidden = true; }, calm() ? 700 : 420);
-  setTimeout(() => $('veil').classList.add('up'), calm() ? 0 : 160);
+  if (!atOnce) {
+    card.classList.add('out');
+    setTimeout(() => { card.hidden = true; }, calm() ? 700 : 420);
+    setTimeout(() => $('veil').classList.add('up'), calm() ? 0 : 160);
+  }
   if (!calm()) fx.append(html(el('div', 'hint'), ICON.hintTurn));
   setTimeout(() => document.querySelector('.hint')?.remove(), 4600);
   document.body.dataset.ready = '1';
@@ -274,27 +280,33 @@ function tweenMorphs(ms = 380) {
 }
 function setMorphsNow() { const to = morphTarget(); for (const [n, v] of Object.entries(to)) st.morphs.setMorph(n, v); tween = null; }
 
-// ============================================================ sound: the app's own bubble pops, on from the first click
-let soundOn = false, soundTouched = false;
+// ============================================================ sound: the app's own bubble pops, on unless the player muted them
+// The switch changes only when the player presses the switch itself, and the page keeps that choice for the next open
+// (desk1210c: a first click anywhere in the page used to switch the sound on, over a mute the player had chosen). Every
+// pop follows a press in the page, so the default of on never needs an autoplay unlock.
+const SOUND_KEY = 'ccp.dressingRoom.sound';
+let soundOn = (() => { try { return localStorage.getItem(SOUND_KEY) !== 'off'; } catch { return true; } })();
+function keepSound() { try { localStorage.setItem(SOUND_KEY, soundOn ? 'on' : 'off'); } catch { /* not kept: on again next open */ } }
 const POPS = ['Pop.mp3', 'Pop2.mp3', 'Pop3.mp3'].map((f) => { const a = new Audio('./sfx/' + f); a.preload = 'auto'; return a; });
 function pop(i = 0, rate = 1, vol = 0.5, delay = 0) {
   if (!soundOn) return;
   const go = () => { const a = POPS[i % 3].cloneNode(); a.volume = vol; a.preservesPitch = false; a.playbackRate = rate; a.play().catch(() => {}); };
   if (delay) setTimeout(go, delay); else go();
 }
-// Her own recorded giggles, from her files.
-const GIGGLES = ['giggle_soft.mp3', 'giggle1.mp3', 'giggle3.mp3', 'hehehe.mp3'].map((f) => new URL('../build/sfx/' + f, import.meta.url).href);
 function paintSound() { const b = $('sound'); b.setAttribute('aria-pressed', String(soundOn)); b.innerHTML = soundOn ? ICON.soundOn : ICON.soundOff; b.title = soundOn ? 'Sound on' : 'Sound off'; }
-window.addEventListener('pointerdown', (e) => {
-  if (soundTouched || e.target.closest('#sound')) return;
-  soundTouched = true; soundOn = true; paintSound();
-}, { capture: true });
 
 // ============================================================ her reactions
 let lastReact = 0, reactN = 0;
+// Her giggle (owner pick 2026-12-10): the recorded light laugh, hand to her mouth, with one of her nine recorded laughs
+// (acting.json giggleStyles.M, picked by LIFE, never the same one twice in a row). Aloud on every mod while the room's
+// sound is on; with it off she plays the same laugh silent. Returns LIFE's answer for a giggle (its sound and timing).
 function emote(name, withSound = false) {
-  if (!st?.life) return;
-  try { st.life.playEmote(name, withSound && soundOn ? GIGGLES[Math.floor(Math.random() * GIGGLES.length)] : null); } catch (e) { console.warn(e); }
+  if (!st?.life) return null;
+  try {
+    if (name === 'giggle') return st.life.giggle({ sound: withSound && soundOn });
+    st.life.playEmote(name, null);
+  } catch (e) { console.warn(e); }
+  return null;
 }
 function act(name) { if (!st?.life) return; try { st.life.act(name); } catch (e) { console.warn(e); } }
 function react(kind) {
@@ -367,26 +379,33 @@ function snapWith(view, setup) {
   applySync();
   return url;
 }
+// Built-in pictures are taken at once when the canvas draws; on a page the host keeps hidden (its pre-warm) they wait
+// in the queue as jobs, and one that comes back empty goes back into the queue (lane zfix5).
 async function builtinThumbs() {
-  const out = [];
-  const shoot = async (id, view, setup, after) => { out.push(snapWith(view, setup).then((u) => setThumb(id, u))); after?.(); await breath(); };
-  for (const it of items('piece').filter((i) => i.src === 'builtin')) await shoot(it.id, VIEW[it.slot] || VIEW.other, () => st.parts.wearSet(it.base ? [] : [it.id]));
-  for (const s of sets.filter((x) => x.pieces.every((id) => cat.get(id).src === 'builtin'))) {
-    await shoot(s.id, VIEW.look, () => st.parts.wearSet(s.pieces.filter((id) => !cat.get(id).base)));
-  }
-  for (const p of BODY_PRESETS) await shoot('body:' + p.id, VIEW.shape, () => { st.parts.wearSet([]); for (const [n, v] of Object.entries({ ...zeroMorphs, ...p.m })) st.morphs.setMorph(n, v); }, setMorphsNow);
-  await faceThumbs();
-  await shoot(look.hair, VIEW.hair);
-  await Promise.all(out);
-}
-async function faceThumbs() {
-  const out = [];
-  for (const p of FACE_PRESETS) {
-    out.push(snapWith({ ...VIEW.face }, () => { for (const [n, v] of Object.entries({ ...zeroMorphs, ...look.body, ...p.m })) st.morphs.setMorph(n, v); }).then((u) => setThumb('face:' + p.id, u)));
-    setMorphsNow();
+  const out = [], later = [];
+  const shoot = async (id, tab, view, setup, after) => {
+    const shot = () => { const u = snapWith(view, setup); after?.(); return u; };
+    // a piece the page cannot photograph yet is still drawn once while it waits (warmGpu); shapes and faces need not be
+    const draw = tab === 'clothes' || tab === 'looks' ? () => drawWith(setup) : null;
+    if (!canSnap()) { later.push({ tab, id, shot, draw, tries: 0 }); return; }
+    out.push(shot().then((u) => (u ? setThumb(id, u) : jobs.push({ tab, id, shot, tries: 1 }))));
     await breath();
+  };
+  for (const it of items('piece').filter((i) => i.src === 'builtin')) await shoot(it.id, 'clothes', VIEW[it.slot] || VIEW.other, () => st.parts.wearSet(it.base ? [] : [it.id]));
+  for (const s of sets.filter((x) => x.pieces.every((id) => cat.get(id).src === 'builtin'))) {
+    await shoot(s.id, 'looks', VIEW.look, () => st.parts.wearSet(s.pieces.filter((id) => !cat.get(id).base)));
   }
+  for (const p of BODY_PRESETS) await shoot('body:' + p.id, 'body', VIEW.shape, () => { st.parts.wearSet([]); for (const [n, v] of Object.entries({ ...zeroMorphs, ...p.m })) st.morphs.setMorph(n, v); }, setMorphsNow);
+  for (const p of FACE_PRESETS) await shoot('face:' + p.id, 'face', { ...VIEW.face }, () => { for (const [n, v] of Object.entries({ ...zeroMorphs, ...look.body, ...p.m })) st.morphs.setMorph(n, v); }, setMorphsNow);
+  await shoot(look.hair, 'hair', VIEW.hair);
   await Promise.all(out);
+  jobs.unshift(...later);
+}
+function drawWith(setup) {
+  setup?.();
+  heels();
+  st.drawOnce();
+  applySync();
 }
 // A hairstyle or a wear piece has to be on her to be photographed. The file is loaded first; then she is dressed for
 // the picture, photographed and dressed back with no frame drawn in between, so the screen never shows it.
@@ -408,6 +427,75 @@ async function shootHair(hid) {
   return url;
 }
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+// The same dressing for a frame drawn and thrown away instead of a picture (warmGpu).
+async function drawWear(wids, builtinIds = []) {
+  const back = st.addons.wear();
+  await setWear(wids);
+  st.parts.wearSet(builtinIds); heels();
+  await setWear(wids);
+  st.drawOnce();
+  applySync();
+  await setWear(back);
+}
+async function drawHair(hid) {
+  const back = st.addons.hair() || 'own';
+  await st.addons.setHair(hid || 'own');
+  st.drawOnce();
+  await st.addons.setHair(back);
+}
+
+// ----- the GPU warm-up of a page that cannot take pictures yet (lane zwarm, desk1210e). The host pre-warms the room
+// hidden and unsized, and such a page draws no frame of its own: everything a first frame needs (her look's textures,
+// the shadow pass, the GPU's own shader variants for each draw, made on first use) was left to the open, so a warmed
+// room opened on an empty sheet for about a second, then the loading card, then her. Here, while nobody looks, she is
+// drawn once in her look and once in every piece and hairstyle waiting for its picture (dressed and dressed back in
+// one task, as for a picture), and each draw waits for the GPU to finish before the next. An open stops it at once;
+// what was not drawn yet is drawn with its picture, as before.
+let gpuWarmed = false, stageSet = false;
+const cannotWarm = () => isOpen || canSnap();
+async function warmGpu() {
+  if (gpuWarmed || cannotWarm()) return;
+  gpuWarmed = true;
+  const t0 = performance.now();
+  let n = 0;
+  await inLine(async () => { if (!cannotWarm()) { st.drawOnce(); n++; } });
+  await st.gpuIdle();
+  for (const job of [...jobs]) {
+    if (cannotWarm()) break;
+    const draw = job.draw || (job.wids ? () => drawWear(job.wids, job.builtin || []) : job.hid !== undefined ? () => drawHair(job.hid) : null);
+    if (!draw) continue;
+    await inLine(async () => { if (cannotWarm()) return; try { await draw(); n++; } catch (e) { console.warn('[room] warm draw:', e); } });
+    await st.gpuIdle();
+  }
+  mark('gpu');
+  log('info', `dressing room: drawn ${n} times behind the scenes in ${Math.round(performance.now() - t0)} ms${cannotWarm() ? ' (cut short by the open)' : ''}`);
+  if (cannotWarm()) return;
+  // Done with nobody looking: the stage is set now, so the open's first paint is her on stage (no card, no curtain).
+  stageSet = true;
+  $('load').hidden = true;
+  const veil = $('veil');
+  veil.classList.add('now', 'up');
+  document.body.dataset.set = '1';
+}
+
+// ----- when a picture can be taken at all (lane zfix5, desk1210d): the host pre-warms the room with its web view hidden
+// and unsized, so the canvas is 2 by 2 and the page draws nothing; every picture taken then came back empty and was
+// dropped for good. Pictures wait until the canvas draws (the room shown), and the jobs stay queued until then.
+const canvasEl = $('canvas');
+const canSnap = () => document.visibilityState !== 'hidden' && canvasEl.width >= 8 && canvasEl.height >= 8;
+let snapWaiters = [], snapPoll = 0;
+function wakeSnaps() {
+  if (!snapWaiters.length) return;
+  if (!canSnap()) { clearTimeout(snapPoll); snapPoll = setTimeout(wakeSnaps, 1000); return; }
+  clearTimeout(snapPoll);
+  const w = snapWaiters; snapWaiters = [];
+  for (const r of w) r();
+}
+// the stage's own resize sets the canvas size after this page's observers run, so look a moment later
+const wakeSoon = () => setTimeout(wakeSnaps, 60);
+document.addEventListener('visibilitychange', wakeSoon);
+new ResizeObserver(wakeSoon).observe(canvasEl);
+const whenSnap = () => (canSnap() ? Promise.resolve() : new Promise((r) => { snapWaiters.push(r); wakeSoon(); }));
 
 // ----- when background work may run. Hidden (warming before an open, or after a close) or behind the loading card:
 // at once. While she is on screen: in a quiet moment only, nobody touching the room and the camera still, so her frames
@@ -430,13 +518,15 @@ async function quietSlot() {
 // picture on the way, so a first try-on answers at once. The tab on screen goes first.
 const jobs = [];
 function queueWarm() {
+  const queued = new Set(jobs.map((j) => j.id));
   for (const s of sets.filter((x) => !thumbs.has(x.id))) {
     const of = s.pieces.map((id) => cat.get(id));
-    jobs.push({ tab: 'looks', wids: of.filter((i) => i.src === 'wear').map((i) => i.wid), run: async () => setThumb(s.id, await shootWear(VIEW.look, of.filter((i) => i.src === 'wear').map((i) => i.wid), of.filter((i) => i.src === 'builtin' && !i.base).map((i) => i.id))) });
+    if (queued.has(s.id)) continue;
+    jobs.push({ tab: 'looks', id: s.id, tries: 0, wids: of.filter((i) => i.src === 'wear').map((i) => i.wid), builtin: of.filter((i) => i.src === 'builtin' && !i.base).map((i) => i.id), shot: () => shootWear(VIEW.look, of.filter((i) => i.src === 'wear').map((i) => i.wid), of.filter((i) => i.src === 'builtin' && !i.base).map((i) => i.id)) });
   }
-  for (const it of items('piece').filter((i) => i.src === 'wear')) jobs.push({ tab: 'clothes', wids: [it.wid], run: async () => setThumb(it.id, await shootWear(VIEW[it.slot] || VIEW.other, [it.wid])) });
+  for (const it of items('piece').filter((i) => i.src === 'wear')) jobs.push({ tab: 'clothes', id: it.id, tries: 0, wids: [it.wid], shot: () => shootWear(VIEW[it.slot] || VIEW.other, [it.wid]) });
   thumbHue = look.hairColor.toLowerCase();
-  for (const it of items('hair').filter((h) => !thumbs.has(h.id))) jobs.push({ tab: 'hair', hid: it.hid, run: async () => setThumb(it.id, await shootHair(it.hid)) });
+  for (const it of items('hair').filter((h) => !thumbs.has(h.id) && !queued.has(h.id))) jobs.push({ tab: 'hair', id: it.id, tries: 0, hid: it.hid, shot: () => shootHair(it.hid) });
 }
 const jobsFor = (tab) => jobs.filter((j) => j.tab === tab).length;
 // Nobody is looking (behind the card, or the page warmed before an open): fetch, parse and build the files of these
@@ -447,17 +537,45 @@ async function preloadFor(list) {
   if (!onScreen()) await st.addons.preload('hair', list.map((j) => j.hid).filter(Boolean));
 }
 // only: run the jobs of that tab and stop (the pictures behind the loading card); until: stop when it says so.
+// A hidden page takes no picture: behind the card (only) it goes on without them, the jobs stay queued; the background
+// run waits until the room is shown, and until her reveal is over. An empty picture goes back into the queue (three
+// tries; a page hidden while it was taken does not count one).
+const MAX_TRIES = 3;
+let heldSaid = false;
 async function warm({ only = null, until = () => false } = {}) {
   while (jobs.length && !until()) {
     if (only && !jobsFor(only)) return;
+    if (!canSnap()) {
+      if (only) return;
+      await warmGpu();
+      if (canSnap()) continue;
+      if (!heldSaid) { heldSaid = true; document.body.dataset.held = '1'; log('info', `dressing room: ${jobs.length} pictures wait until the room is shown (page ${document.visibilityState}, canvas ${canvasEl.width}x${canvasEl.height}, laid out ${canvasEl.clientWidth}x${canvasEl.clientHeight})`); }
+      await whenSnap();
+      continue;
+    }
+    if (!only && isOpen && !revealed) { await pause(120); continue; }   // her first frames on screen go first
     await quietSlot();
+    if (!canSnap()) continue;
     const want = only || state.tab;
     let i = jobs.findIndex((j) => j.tab === want);
     if (i < 0) { if (only) return; i = 0; }
     const job = jobs.splice(i, 1)[0];
-    await inLine(async () => { try { await job.run(); } catch (e) { console.warn('[room] no picture:', e); } });
+    await inLine(async () => {
+      let url = null;
+      try { url = await job.shot(); } catch (e) { console.warn('[room] no picture:', e); }
+      if (url) { setThumb(job.id, url); return; }
+      if (!canSnap()) jobs.unshift(job);                       // hidden while it was taken: as good as untried
+      else if (++job.tries < MAX_TRIES) jobs.push(job);
+      else log('warn', 'dressing room: no picture of ' + job.id);
+    });
     await breath();
   }
+}
+// Started again whenever a job comes back to the queue after the first run ended.
+let pumping = null;
+function pump() {
+  if (!pumping) pumping = warm().finally(() => { pumping = null; if (jobs.length && coreDone) pump(); });
+  return pumping;
 }
 // The style cards show her own colour: a new colour takes every picture again.
 let hairRun = 0, thumbHue = null;
@@ -467,8 +585,15 @@ async function hairThumbs() {
   thumbHue = look.hairColor.toLowerCase();
   for (const it of items('hair')) {
     if (run !== hairRun) return;
+    await whenSnap();
+    if (run !== hairRun) return;
     await quietSlot();
-    await inLine(async () => { try { setThumb(it.id, await shootHair(it.hid)); } catch (e) { console.warn('[room] no picture of', it.id, e); } });
+    await inLine(async () => {
+      let url = null;
+      try { url = await shootHair(it.hid); } catch (e) { console.warn('[room] no picture of', it.id, e); }
+      if (url) setThumb(it.id, url);
+      else if (coreDone && !jobs.some((j) => j.id === it.id)) { jobs.push({ tab: 'hair', id: it.id, tries: 1, hid: it.hid, shot: () => shootHair(it.hid) }); pump(); }
+    });
     await pause(30);
   }
 }
@@ -1065,11 +1190,24 @@ function saveSoon() { if (!st || !look) return; clearTimeout(saveTimer); saveTim
 // Every open starts on Looks with the whole of her in view. Before she is ready the open shows the loading card.
 function opened() {
   isOpen = true;
+  frameProbe();
   clearTimeout(pauseTimer);
   state.tab = 'looks';
   if (st) st.cam.go(CAM.looks, true);
   paintTabs(); if (st) { paintRack(1); paintDock(); paintCam(); }
   if (revealed) st.run(true); else maybeReveal();
+}
+// One log line per open for the desk: when her first frames came after the init, the longest of the first twelve, the
+// canvas size by then, and whether the room was warmed and set behind the scenes (lane zwarm).
+function frameProbe() {
+  const t0 = performance.now(), ts = [];
+  const tick = (t) => {
+    ts.push(t);
+    if (ts.length < 12 && performance.now() - t0 < 4000) { requestAnimationFrame(tick); return; }
+    let worst = 0; for (let i = 1; i < ts.length; i++) worst = Math.max(worst, ts[i] - ts[i - 1]);
+    log('info', `dressing room open: first frame +${Math.round(ts[0] - t0)} ms, longest of the next ${ts.length - 1} ${Math.round(worst)} ms, canvas ${canvasEl.width}x${canvasEl.height}, ${stageSet ? 'set behind the scenes' : gpuWarmed ? 'drawn behind the scenes, not set' : 'not drawn behind the scenes'}, ${revealed ? 'revealed' : 'not revealed yet'}`);
+  };
+  requestAnimationFrame(tick);
 }
 // After a close: what she has on is kept (and sent, in case the last change had not gone yet); the next open starts
 // from it.
@@ -1115,9 +1253,16 @@ async function revealThenClose() {
   await wait(60);
   if (run !== lookRevealRun) return;
   if (!calm()) { burst(pointFor('dress'), 9); pop(0, 1.2, 0.35); pop(1, 1.5, 0.25, 120); }
-  emote('giggle', true);
-  await wait(gentle ? 750 : 560);
+  await wait(laughHold(emote('giggle', true)));
   if (run === lookRevealRun) closeNow();
+}
+// How long the reveal stays up after her giggle: until her laugh has been heard (the sound starts faceAt into the
+// giggle), at most 2.4 s; with the sound off, as before.
+function laughHold(g) {
+  const base = gentle ? 750 : 560;
+  if (!g || !g.sound) return base;
+  const s = st.life.sounds?.().giggle?.find((x) => x.file === g.sound);
+  return s ? Math.min(2400, Math.max(base, Math.round(((g.faceAt || 0) + s.end) * 1000) + 120)) : base;
 }
 $('close').addEventListener('click', () => {
   if (lookRevealRun) { closeNow(); return; }
@@ -1125,7 +1270,7 @@ $('close').addEventListener('click', () => {
   if (reduced || !st || absent || sameLook(look, start)) { closeNow(); return; }
   revealThenClose().catch((e) => { log('warn', 'dressing room: reveal: ' + (e?.message || e)); closeNow(); });
 });
-$('sound').addEventListener('click', () => { soundTouched = true; soundOn = !soundOn; paintSound(); if (soundOn) pop(0, 1, 0.5); });
+$('sound').addEventListener('click', () => { soundOn = !soundOn; keepSound(); paintSound(); if (soundOn) pop(0, 1, 0.5); });
 $('undo').innerHTML = ICON.undo; $('dice').innerHTML = ICON.dice;
 $('undo').addEventListener('click', () => { if (!st) return; look = clone(start); tweenMorphs(); try { st.life?.setEmotion(look.mood); } catch { /* fine */ } afterChange(null, null, null); pop(2, 0.8, 0.3); });
 $('dice').addEventListener('click', shuffle);
@@ -1161,6 +1306,7 @@ post({ type: 'ready', protocol: 1 });
   try { st.life?.setEmotion(look.mood); } catch { /* fine */ }
   cardStep('look');
   await applyAll();
+  await st.upload();   // anything of her look not on the GPU yet goes up now, not inside her first frame (lane zwarm)
   mark('look');
   st.hooks.add((dt) => {
     if (tween) {
@@ -1193,8 +1339,10 @@ post({ type: 'ready', protocol: 1 });
   coreDone = true;
   document.body.dataset.stage = 'core';
   maybeReveal();
+  while (revealing) await pause(120);   // her first frames on screen go first: the files of the rest load after (lane zwarm)
   await preloadFor(jobs);
-  await warm();
+  await pump();
+  while (jobs.length) await pump();   // a job that came back while the run ended
   mark('warm');
   document.body.dataset.warm = '1';
   log('info', 'dressing room warm (ms since the page started): ' + timeline.slice(-3).map(([n, ms]) => `${n} ${ms}`).join(', '));

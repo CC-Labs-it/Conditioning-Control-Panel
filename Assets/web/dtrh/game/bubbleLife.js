@@ -312,6 +312,15 @@ function spriteFor(url) {
 
 // ---- the one clock ----
 const lives = new Set();
+// Headset seam (VR wave 2): game/xrField.js uses a bubble's living canvas as its
+// texture in the world. lifeOf(body) finds the entry; entry.rev counts the frames
+// drawn into it, so the presenter uploads only when the picture moved.
+const byBody = new WeakMap();
+/** The living picture on a bubble body: { canvas, rev, halo, kind } or null. */
+export function lifeOf(body) {
+  const e = body ? byBody.get(body) : null;
+  return e && lives.has(e) ? e : null;
+}
 let raf = 0, last = 0, cost = 0, seq = 0;
 
 function drop(e) {
@@ -343,6 +352,7 @@ function tick(ms) {
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
     ctx.clearRect(-pad, -pad, S + pad * 2, S + pad * 2);
     ctx.drawImage(sp.canvas, 0, 0);
+    e.rev++;
     if (!e.shown) { e.shown = true; e.body.style.backgroundImage = 'none'; }
     e.still = m <= 0;
     if (e.still) continue;
@@ -367,7 +377,9 @@ export function attachLife(body, spec) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     body.insertBefore(canvas, body.firstChild);
-    lives.add({ canvas, ctx, body, kind, halo, tint: halo ? moteTintFor(spec.variantId) : null, k: res / S, sprite: spriteFor(spec.sprite), phase: rnd(++seq * 13) * 20, shown: false, still: false });
+    const entry = { canvas, ctx, body, kind, halo, tint: halo ? moteTintFor(spec.variantId) : null, k: res / S, sprite: spriteFor(spec.sprite), phase: rnd(++seq * 13) * 20, shown: false, still: false, rev: 0 };
+    lives.add(entry);
+    byBody.set(body, entry);
     if (!raf) raf = requestAnimationFrame(tick);
   } catch (_) { /* the still sprite stays */ }
 }

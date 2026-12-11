@@ -38,6 +38,7 @@ public partial class AvatarTubeWindow
         {
             double audioSec = !silent && !string.IsNullOrEmpty(audioPath) ? PortraitAudioDuration(audioPath) : 0;
             int hold = EmoteLinePlan.RemainingHoldMs(map, _rainClip, RainClock() - _rainClipStarted);
+            _lineHeldSilent = silent;   // a line held silent (the show is on) brings no clip sound either
             StartEmoteDecision(EmoteLinePlan.PlanLine(map, emotionLineId, audioPath, text, mood, silent, audioSec, _rainClip, hold, _random));
             return;
         }

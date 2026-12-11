@@ -20,6 +20,9 @@ internal sealed record TcPageFrame(string Type)
     /// <summary><c>achievement</c>: the sticker id (a fixed id, checked).</summary>
     public string? Id { get; init; }
     public IReadOnlyList<string>? Niches { get; init; }
+    /// <summary><c>scrolller-niches</c>: the player's pictures choice beside the theme, checked by
+    /// <see cref="TcMediaRules.ReadPictures"/>; null = the theme's own.</summary>
+    public TcPictures? Pictures { get; init; }
     public double Level { get; init; }
     /// <summary><c>haptic</c>: pulse length in milliseconds.</summary>
     public int Ms { get; init; }
@@ -165,7 +168,9 @@ internal static class TcFrameGate
                         list.Add((string)s!);
                     if (list.Count == 2) break;
                 }
-                return TcGateResult.Ok(new TcPageFrame(type) { Niches = list });
+                // The pictures choice (owner 2026-12-07): catalog ids only, three at most, keep a bool; a malformed
+                // choice reads as the theme's own, it never refuses the theme ask.
+                return TcGateResult.Ok(new TcPageFrame(type) { Niches = list, Pictures = TcMediaRules.ReadPictures(o["pictures"]) });
             }
             case "haptic":
             {
