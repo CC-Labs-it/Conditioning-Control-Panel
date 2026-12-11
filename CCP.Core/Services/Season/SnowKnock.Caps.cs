@@ -21,6 +21,9 @@ namespace ConditioningControlPanel.Services.Season
 
         /// <summary>Landed flakes still melting into their cap.</summary>
         internal int Melts => _nMelts;
+        public bool HasMelts => _nMelts > 0;
+        public bool HasVisuals => Airborne || HasMelts;
+        public bool Plowing(double now) => now < _plowUntil;
 
         /// <summary>WPF SnowScene.Busy: a furrow was ploughed in the last 0.35 s, or a landed flake is still melting.</summary>
         public bool CapsBusy(double now) => now < _plowUntil || _nMelts > 0;
@@ -53,13 +56,14 @@ namespace ConditioningControlPanel.Services.Season
             {
                 ref var m = ref _melts[i];
                 m.Age += dt;
-                if (m.Age >= m.Life || !m.L.Shown) _melts[i] = _melts[--_nMelts];
+                if (m.Age >= m.Life || !m.L.Shown) { _melts[i] = _melts[--_nMelts]; _melts[_nMelts] = default; }
             }
         }
 
         /// <summary>WPF SnowScene.CapNear: the live cap the pointer is over or just above (its snow band, a little below the edge).</summary>
         public static SnowLedge? CapNear(IReadOnlyList<SnowLedge> ledges, float x, float y)
         {
+            if (!float.IsFinite(x) || !float.IsFinite(y)) return null;
             SnowLedge? best = null; float bd = float.MaxValue;
             foreach (var l in ledges)
             {
@@ -79,7 +83,7 @@ namespace ConditioningControlPanel.Services.Season
         /// </summary>
         public void Plow(IReadOnlyList<SnowLedge> ledges, SnowWind wd, float dt, bool calm, double now)
         {
-            if (!wd.PtrOn || dt <= 0) return;
+            if (!wd.PtrOn || dt <= 0) { if (!wd.PtrOn) _plowLedge = null; return; }
             var l = CapNear(ledges, wd.Px, wd.Py);
             if (l == null) { _plowLedge = null; return; }
             float sp = MathF.Sqrt(wd.Pvx * wd.Pvx + wd.Pvy * wd.Pvy);
@@ -138,7 +142,11 @@ namespace ConditioningControlPanel.Services.Season
         private static float Fin(float v, float fallback) => float.IsNaN(v) ? fallback : v;
 
         /// <summary>WPF SnowScene.Clear (melts) and Still (the plough's hold): nothing melting, no furrow pending.</summary>
-        public void ClearCaps() { _nMelts = 0; _plowUntil = 0; _plowLedge = null; _sprayAcc = 0; }
+        public void ClearCaps()
+        {
+            Array.Clear(_melts, 0, _nMelts);
+            _nMelts = 0; _plowUntil = 0; _plowLedge = null; _sprayAcc = 0;
+        }
 
         /// <summary>WPF SnowScene.PaintFront's melts: a landed flake sinks into the surface and fades.</summary>
         public void PaintMelts(SpriteBatch batch, float capsA, SKColor tint)
@@ -148,8 +156,10 @@ namespace ConditioningControlPanel.Services.Season
                 ref var m = ref _melts[i];
                 var l = m.L;
                 float x = l.X0 + m.Frac * l.Width;
+                float sy = l.SurfaceY(x);
+                if (float.IsNaN(sy)) continue;
                 float t = m.Age / m.Life;
-                float y = l.SurfaceY(x) - m.Size * 0.2f * (1 - t);
+                float y = sy - m.Size * 0.2f * (1 - t);
                 batch.Add(m.Sprite, x, y, m.Size * (1 - 0.45f * t), m.Rot, tint.WithAlpha(A(m.A0 * (1 - t) * (1 - t) * l.Alpha * capsA)));
             }
         }
@@ -158,8 +168,9 @@ namespace ConditioningControlPanel.Services.Season
         /// WPF SnowScene.PaintCaps glints: a cap surface catching the light now and then. Only the top tenth of a slow
         /// sine shows, so a glint swells and fades over a fraction of a second and never blinks.
         /// </summary>
-        public static void PaintGlints(SpriteBatch batch, IReadOnlyList<SnowLedge> ledges, float capsA, double now)
+        public static int PaintGlints(SpriteBatch batch, IReadOnlyList<SnowLedge> ledges, float capsA, double now)
         {
+            int drawn = 0;
             foreach (var l in ledges)
             {
                 if (l.Alpha <= 0 || l.Mean() < 2f) continue;
@@ -172,8 +183,10 @@ namespace ConditioningControlPanel.Services.Season
                     if (c < 0 || l.H[c] < 1.5f || float.IsNaN(l.TopAt(c))) continue;
                     float k = (sn - 0.9f) / 0.1f;
                     batch.Add(SnowSprites.Sparkle, x, l.TopAt(c) + l.H[c] * 0.08f - 0.5f, 3 + k * 6, 0.4f, SKColors.White.WithAlpha(A(capsA * l.Alpha * l.Fade * k)));
+                    drawn++;
                 }
             }
+            return drawn;
         }
     }
 }
