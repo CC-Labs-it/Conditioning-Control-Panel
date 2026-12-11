@@ -24,7 +24,7 @@ this file disagree, this file wins until it is amended here first. Shape and hyg
 | `exit` | `reason:'back'\|'key'\|'drop'` | Player left. Host closes after `exit-done`. Allowed before init. |
 | `exit-done` | | Page settled: audio released, save flushed. |
 | `fuzz-ended` | `total, minutes, items, ending, route, dayUtc` | An ending happened (`ending` is its id, `route` the lanes picked). The host prices it (`SparklesClaim result.kind:'medal'`, one a day) and answers `sparkles-receipt`. |
-| `scrolller-niches` | `niches:[id]` | Ask for pictures for the feed panels (same wire as Glassroad CONTRACT 292-325). Ids are the eight theme niches `trance bimbo drone sissy goon chastity censored infection` (the Locked theme is sent as `chastity`): `[]` before Pick a Theme (the host's general hypno mix), `[theme]` after it, `[theme, second]` with a Second Theme. Sent again whenever that list changes (`fork`, `taste2`, a switch); a host serves only those niches' subs, an even mix for two, and treats an unknown id as the general mix. Sub index: handoff-1108/tc-scrolller-niches/index.json (cclabs-web `src/lib/tc-niches.ts`). |
+| `scrolller-niches` | `niches:[id]`, `pictures?:{keep, niches:[id]}` | Ask for pictures for the feed panels (same wire as Glassroad CONTRACT 292-325). Ids are the eight theme niches `trance bimbo drone sissy goon chastity censored infection` (the Locked theme is sent as `chastity`): `[]` before Pick a Theme (the host's general hypno mix), `[theme]` after it, `[theme, second]` with a Second Theme. Sent again whenever that list changes (`fork`, `taste2`, a switch); a host serves only those niches' subs, an even mix for two, and treats an unknown id as the general mix. Sub index: handoff-1108/tc-scrolller-niches/index.json (cclabs-web `src/lib/tc-niches.ts`). `pictures` (owner 2026-12-07) is the player's pictures choice beside the theme, sent only to a host that named its niches in `caps.scrolller.catalog`: `keep:true` adds up to three of those niche ids to the theme's own pictures, `keep:false` shows only them; absent means the theme's own, as before. The theme keeps its words and gameplay either way. |
 | `set-setting` | `key:'media.remoteConsent', value, ask:true` | Only from the player's own press on the consent card. |
 | `set-setting` | `key:'window.fullscreen', value: bool` | Section 3.3. The Options view's Full screen row, only to a host that sent `caps.window.fullscreen`. The host answers `setting` with what the window now is. |
 | `account` | | Section 3.3. The player pressed Account in Options: the host shows its own account page. Only to a host that sent `caps.account`. |
@@ -56,7 +56,7 @@ this file disagree, this file wins until it is amended here first. Shape and hyg
 
 ```
 caps: {
-  scrolller: { consent: bool, origin?: 'device', mediaOrigin?: 'https://ccp.assets', clips?: bool, sessionOptIn?: bool },
+  scrolller: { consent: bool, origin?: 'device', mediaOrigin?: 'https://ccp.assets', clips?: bool, sessionOptIn?: bool, catalog?: [{id, label}] },  // catalog: the niches the pictures choice may offer (ui/picture-choice.js); none = no choice shown
   sparkles: bool,              // host prices the Drop
   words: { bank: 'circe' | 'host', urls?: { [slug]: url } },  // a mod may hand another recorded bank; never TTS
   toys: bool,

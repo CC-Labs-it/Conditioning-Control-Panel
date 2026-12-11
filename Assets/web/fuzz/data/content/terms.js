@@ -237,6 +237,26 @@ export const PICTURE_CARD = Object.freeze({
   rowChange: 'Change',
 });
 
+/** The pictures choice beside the theme (ui/niche-card.js, owner 2026-12-07), only for a host that names its niches in
+ * caps.scrolller.catalog. DRAFT words, not yet seen by the owner. {theme} is the run's theme name, or names. */
+export const NICHE_CARD = Object.freeze({
+  title: '{game}: Addendum B',
+  head: 'Choose your niches',
+  intro: '{theme} keeps its words and its game, and the pictures can come from any niche you like.',
+  introNoTheme: 'Your theme will keep its words and its game, and the pictures can come from any niche you like.',
+  keep: 'Keep the {theme} pictures',
+  keepNoTheme: 'Keep the house mix',
+  keepSub: 'Your picks join them. Untick it to see only your picks.',
+  keepNeedsPick: "Pick a niche first, then you can drop the theme's own.",
+  picks: 'Up to three niches.',
+  full: 'That makes three. Drop one to pick another.',
+  done: 'Done',
+  houseMix: 'the house mix',
+  row: 'Niches: {list}',
+  rowChange: 'Change',
+});
+export const X_LINES_NICHES = Object.freeze(['The X is decorative. Done is right there.', 'Still decorative.']);
+
 /** The Version row in Options and the version on the pause card, only for a host that sends caps.update (the standalone
  * program, CONTRACT.md 3.3). Words approved by the owner unchanged (2026-12-01). */
 export const VERSION_ROW = Object.freeze({

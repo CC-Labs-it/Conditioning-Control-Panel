@@ -53,6 +53,19 @@ namespace ConditioningControlPanel.Services.Awareness
         // moment, which is the same bug wearing a different hat.
         private int _inFlight;
 
+        /// <summary>First pause after a failed model request; each failure in a row doubles it.</summary>
+        public static readonly TimeSpan FailureBackoffStart = TimeSpan.FromMinutes(2);
+
+        /// <summary>The longest pause, so a fixed outage is noticed within half an hour.</summary>
+        public static readonly TimeSpan FailureBackoffMax = TimeSpan.FromMinutes(30);
+
+        // Failed model requests in a row, and when the model may be asked again. Only touched while
+        // _inFlight is held, so no lock. A server outage used to cost one request per screen change
+        // per user (cooldowns burn on delivery, and a failure delivers nothing); now the free bark
+        // covers the pause and the model is asked again once it ends.
+        private int _failStreak;
+        private DateTime _llmPausedUntil = DateTime.MinValue;
+
         public ReactionArbiter(
             ReactionCooldownLedger? cooldowns = null,
             WorthinessScorer? scorer = null,
@@ -104,6 +117,9 @@ namespace ConditioningControlPanel.Services.Awareness
 
                 var now = _clock();
                 bool wantsLlm = frame.Tier >= RarityTier.Uncommon;
+
+                if (wantsLlm && LlmReady && now < _llmPausedUntil)
+                    return Log(frame, TryBark(frame, "llm-backoff", cancellationToken));
 
                 if (wantsLlm && LlmReady)
                 {
@@ -178,6 +194,7 @@ namespace ConditioningControlPanel.Services.Awareness
                         CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
 
                     Serilog.Log.Debug("[AWARE] llm timed out after {Seconds}s", (int)_llmTimeout.TotalSeconds);
+                    NoteFailure();
                     return FallbackBark(frame, "llm-timeout", cancellationToken);
                 }
 
@@ -192,11 +209,22 @@ namespace ConditioningControlPanel.Services.Awareness
                 if (Cancelled(cancellationToken))
                     return ArbiterDecision.Silent("cancelled");
                 Serilog.Log.Warning(ex, "ReactionArbiter: awareness line request failed");
+                NoteFailure();
                 return FallbackBark(frame, "llm-error", cancellationToken);
             }
 
             if (Cancelled(cancellationToken))
                 return ArbiterDecision.Silent("cancelled");
+
+            if (reply.Failed)
+            {
+                NoteFailure();
+                return FallbackBark(frame, "llm-failed", cancellationToken);
+            }
+
+            // Any answer from the model, even a pass or a refusal, means the service is up again.
+            _failStreak = 0;
+            _llmPausedUntil = DateTime.MinValue;
 
             // [PASS]: she had nothing good. Deliver nothing, spend nothing, say so in the log. The
             // "refund" is structural — no cooldown was burned to get here.
@@ -256,6 +284,20 @@ namespace ConditioningControlPanel.Services.Awareness
         /// </summary>
         private ArbiterDecision FallbackBark(ContextFrame frame, string reason, CancellationToken cancellationToken) =>
             Cancelled(cancellationToken) ? ArbiterDecision.Silent("cancelled") : TryBark(frame, reason, cancellationToken);
+
+        /// <summary>
+        /// Starts or lengthens the pause on model requests: 2, 4, 8, 16, then 30 minutes. Logged at
+        /// Information once per failure so a support log shows the outage without the app ids.
+        /// </summary>
+        private void NoteFailure()
+        {
+            _failStreak = Math.Min(_failStreak + 1, 16);
+            var ticks = FailureBackoffStart.Ticks * (1L << Math.Min(_failStreak - 1, 10));
+            var pause = TimeSpan.FromTicks(Math.Min(ticks, FailureBackoffMax.Ticks));
+            _llmPausedUntil = _clock() + pause;
+            Serilog.Log.Information("[AWARE] model request failed ({Streak} in a row); pausing model lines for {Minutes} min",
+                _failStreak, (int)pause.TotalMinutes);
+        }
 
         // ===================== the bark leg =====================
 

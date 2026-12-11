@@ -153,6 +153,7 @@ export function createFx({ scene, layout, tunnelMat, particleFog, threads = true
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
     const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'ribbons';   // a family for lane C's census (headset draw counts)
     scene.add(mesh);
     ribbons.push({ mesh, geo, mat, flow });
   }
@@ -177,6 +178,7 @@ export function createFx({ scene, layout, tunnelMat, particleFog, threads = true
     transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false,
   });
   const sparks = new THREE.Points(sparkGeo, sparkMat);
+  sparks.name = 'sparkles';
   scene.add(sparks);
 
   // ---- lightning -----------------------------------------------------------------
@@ -210,6 +212,7 @@ export function createFx({ scene, layout, tunnelMat, particleFog, threads = true
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
     const line = new THREE.Line(geo, mat);
+    line.name = 'lightning';
     scene.add(line);
     bolts.push({ line, geo, mat, life: 0, dur: rand(0.22, 0.4) });
     flash = Math.min(1.3, flash + 0.9);
@@ -642,6 +645,10 @@ export function createFx({ scene, layout, tunnelMat, particleFog, threads = true
   // Both 0 releases it; the internal ease walks the knobs back down.
   function setSurfacing(melt = 0, drain = 0) { surfMelt = clamp01(melt); surfDrain = clamp01(drain); }
 
+  // Headset seam (engine/xr/world/index.js): the world's dust replaces the sparkles while a session
+  // presents. Nobody else calls it, so on the flat page and in the app the sparkles never change.
+  function setSparklesShown(on) { sparks.visible = !!on; }
+
   function dispose() {
     offSettings();
     worldFeel.dispose();
@@ -690,5 +697,6 @@ export function createFx({ scene, layout, tunnelMat, particleFog, threads = true
     // Four Chambers region grade
     applyRegionGrade, setRegionProgress,
     rebase,
+    setSparklesShown,
   };
 }

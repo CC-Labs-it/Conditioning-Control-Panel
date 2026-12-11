@@ -27,9 +27,10 @@
  * ==========================================================================*/
 
 import * as THREE from 'three';
-import { Q } from '../shared/quality.js';
+import { Q, XR_BUDGET } from '../shared/quality.js';
 import { loadTexture } from '../shared/assets.js';
 import { RADIUS } from './tunnel.js';
+import { isHosted, hostMode } from '../bridge.js';
 
 // How many DISTINCT textures the shared pool holds. Slots sample from these, so
 // this bounds all decode + GPU memory the wall ever costs. Mobile stays lean.
@@ -73,8 +74,35 @@ const LOOP_DIM = 256;
 const LOOP_SPAN_SEC = 4;      // at most this much of the clip is sampled
 
 export function createWallPosters({ scene, layout, media, renderer, camera }) {
+  // The budgets above are fixed at import, before scene.start() runs setQuality, so on the headset they
+  // stayed at the desktop values. The headset's are read here, at create time (VR wave 7, lane K); off the
+  // headset XP is null and P is exactly the module values.
+  const XP = Q.xr ? XR_BUDGET.posters : null;
+  const P = XP || {
+    poolSize: POOL_SIZE, texMaxDim: TEX_MAX_DIM, animMax: ANIM_MAX, animMaxFrames: ANIM_MAX_FRAMES,
+    animUploadsPerTick: ANIM_UPLOADS_PER_TICK, regionMax: REGION_MAX, loopFrames: LOOP_FRAMES,
+  };
   const group = new THREE.Group();
+  if (XP) group.name = 'wall-posters';   // headset: the census books the posters under this family
   scene.add(group);
+
+  // Headset (VR wave 8, lane N): a moving poster's frame capture holds a decoder while it seeks, so it takes
+  // a slot from the page's one decoder budget (engine/xr/video/videoGate.js, the same module the spawner
+  // loads); with none free the poster is a still. XP is only set on the headset tier, which the app never
+  // reaches, so the import never runs there.
+  let vslots = null;
+  if (XP) import('./xr/video/videoGate.js').then((m) => { vslots = m; }).catch(() => { /* no budget: as before */ });
+
+  // Headset (VR wave 9, lane C): the draw census (window.__dtrhVR.gpu) and the comfort guard's feel listener.
+  // This module is the lane's one seam that holds the renderer and the scene; the same gate as above plus web
+  // mode, so inside the app neither module is ever fetched.
+  let census = null, detachComfort = null;
+  if (XP && !isHosted && hostMode === 'web' && renderer) {
+    Promise.all([import('./xr/census.js'), import('./xr/switches.js')]).then(([m, sw]) => {
+      if (!disposed) census = m.mountCensus({ THREE, renderer, scene, familyOff: sw.familyOff });
+    }).catch(() => { /* no census: the page runs as before */ });
+    import('./xr/comfort.js').then((m) => { if (!disposed) detachComfort = m.attachFeel(); }).catch(() => { /* ignore */ });
+  }
 
   const unit = new THREE.PlaneGeometry(1, 1);
   const pool = [];           // shared decoded textures {tex}
@@ -110,7 +138,7 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
     return tex;
   };
   const mkCanvas = (w, h) => {
-    const shrink = Math.min(1, TEX_MAX_DIM / Math.max(w, h));
+    const shrink = Math.min(1, P.texMaxDim / Math.max(w, h));
     const c = document.createElement('canvas');
     c.width = Math.max(2, Math.round(w * shrink));
     c.height = Math.max(2, Math.round(h * shrink));
@@ -191,7 +219,7 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
         fail() { clearTimeout(watchdog); if (!item) resolve(null); },
       };
       gifJobs.set(id, job);
-      try { w.postMessage({ id, buf, maxDim: TEX_MAX_DIM, maxFrames: ANIM_MAX_FRAMES }); }
+      try { w.postMessage({ id, buf, maxDim: P.texMaxDim, maxFrames: P.animMaxFrames }); }
       catch (e) { clearTimeout(watchdog); gifJobs.delete(id); resolve(null); }
     });
   }
@@ -215,20 +243,22 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
   // fast), the rest keep landing; null on any failure.
   async function decodeLoopFrames(url, name) {
     if (typeof createImageBitmap !== 'function') return null;
+    const slot = vslots ? vslots.reserveSlot(false) : null;
+    if (vslots && !slot) return null;   // headset: the decoder budget is full, this poster is a still
     const v = document.createElement('video');
     v.crossOrigin = 'anonymous'; v.muted = true; v.playsInline = true; v.preload = 'auto';
-    const letGo = () => { try { v.removeAttribute('src'); v.load(); } catch (e) { /* ignore */ } };
+    const letGo = () => { try { v.removeAttribute('src'); v.load(); } catch (e) { /* ignore */ } if (slot) slot.free(); };
     v.src = url;
     if (!(await waitFor(v, 'loadeddata', 6000)) || !v.videoWidth || !v.videoHeight) { letGo(); return null; }
     const span = Math.min(LOOP_SPAN_SEC, isFinite(v.duration) && v.duration > 0 ? v.duration : 0);
     if (!(span > 0.2)) { letGo(); return null; }
     const shrink = Math.min(1, LOOP_DIM / Math.max(v.videoWidth, v.videoHeight));
     const w = Math.max(2, Math.round(v.videoWidth * shrink)), h = Math.max(2, Math.round(v.videoHeight * shrink));
-    const durMs = (span * 1000) / LOOP_FRAMES;
+    const durMs = (span * 1000) / P.loopFrames;
     const grab = async (i) => {
       if (i > 0) {
         const seeked = waitFor(v, 'seeked', 1500);
-        try { v.currentTime = (i * span) / LOOP_FRAMES; } catch (e) { return null; }
+        try { v.currentTime = (i * span) / P.loopFrames; } catch (e) { return null; }
         if (!(await seeked)) return null;
       }
       try { return await createImageBitmap(v, { resizeWidth: w, resizeHeight: h, resizeQuality: 'medium' }); }
@@ -245,7 +275,7 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
       anim: { frames: [{ bitmap: first, durMs }], i: 0, nextAt: performance.now() + durMs, dead: false },
     };
     (async () => {
-      for (let i = 1; i < LOOP_FRAMES; i++) {
+      for (let i = 1; i < P.loopFrames; i++) {
         if (item.anim.dead || disposed) break;
         const bmp = await grab(i);
         if (!bmp) break;
@@ -262,7 +292,10 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
   // else is a single first-frame snapshot (near-zero ongoing cost, as before).
   async function decodeOne() {
     // moving pictures first, and with any at hand the wall takes no still at all
-    const loopEntry = media.drawLoop ? media.drawLoop() : null;
+    // headset: stills first, a moving picture XP.loopShare of the time (a capture of one takes a dozen seeks
+    // over the network; the flat rule below would take loops only)
+    const loopTurn = !XP || !(media.stats && media.stats().images > 0) || Math.random() < XP.loopShare;
+    const loopEntry = (media.drawLoop && loopTurn && (!vslots || vslots.canReserve())) ? media.drawLoop() : null;
     if (loopEntry) {
       const got = await loopEntry.acquire();
       const moving = got ? await decodeLoopFrames(got.url, loopEntry.name || null) : null;
@@ -277,7 +310,7 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
       const blob = await (await fetch(acquired.url)).blob();
       const animated = blob.type === 'image/gif'
         || /\.gif(\?|$)/i.test(name || '') || /\.gif(\?|$)/i.test(acquired.url || '');
-      if (animated && animCount() < ANIM_MAX) {
+      if (animated && animCount() < P.animMax) {
         const item = await decodeGifFrames(await blob.arrayBuffer(), name);
         if (item) return item; // worker failed: fall through to a still
       }
@@ -312,7 +345,7 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
       if (a && !a.dead && a.frames.length > 1 && t >= a.nextAt) _due.push(item);
     }
     if (!_due.length) return;
-    const n = Math.min(ANIM_UPLOADS_PER_TICK, _due.length);
+    const n = Math.min(P.animUploadsPerTick, _due.length);
     for (let k = 0; k < n; k++) {
       const item = _due[(animRotate + k) % _due.length];
       const a = item.anim;
@@ -335,7 +368,7 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
     if (poolFilling || !media.hasUserMedia()) return;
     poolFilling = true;
     const pump = () => {
-      while (pool.length + poolInflight < POOL_SIZE && poolInflight < POOL_INFLIGHT) {
+      while (pool.length + poolInflight < P.poolSize && poolInflight < POOL_INFLIGHT) {
         poolInflight += 1;
         decodeOne().then((item) => {
           poolInflight -= 1;
@@ -351,7 +384,7 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
           else pump();
         }).catch(() => { poolInflight -= 1; pump(); });
       }
-      if (pool.length >= POOL_SIZE) poolFilling = false;
+      if (pool.length >= P.poolSize) poolFilling = false;
     };
     pump();
   }
@@ -366,6 +399,10 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
       map: null, transparent: true, opacity: 0.92,
       side: THREE.DoubleSide, depthWrite: true, toneMapped: false,
     });
+    // Headset (VR wave 9, lane C): one draw a poster instead of two. three.js r169 draws a transparent
+    // double-sided material as a back-face pass then a front-face pass; a poster is one flat quad, so one of
+    // the two passes always has nothing to draw and the single pass lays down exactly the same pixels.
+    if (XP) mat.forceSinglePass = true;
     const mesh = new THREE.Mesh(unit, mat);
     mesh.visible = false;
     mesh.renderOrder = -1; // wall dressing draws under the cards/pickups
@@ -508,8 +545,8 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
   // ---- public API ------------------------------------------------------------
   // Region 0 = bare wall (Region I / non-region runs). 1..4 set the ceiling.
   function setRegion(regionIndex) {
-    const i = Math.max(0, Math.min(REGION_MAX.length - 1, regionIndex | 0));
-    targetCount = REGION_MAX[i];
+    const i = Math.max(0, Math.min(P.regionMax.length - 1, regionIndex | 0));
+    targetCount = P.regionMax[i];
     if (targetCount > 0) fillPool();
   }
 
@@ -665,6 +702,8 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
 
   function dispose() {
     disposed = true;
+    if (census) { census.dispose(); census = null; }
+    if (detachComfort) { detachComfort(); detachComfort = null; }
     for (const slot of slots) { slot.mat.dispose(); }
     for (const item of pool) {
       try { item.tex.dispose(); } catch (e) { /* ignore */ }

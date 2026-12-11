@@ -138,9 +138,49 @@ export function closeAudioBus() {
   }
   if (ctx) { try { ctx.close(); } catch (e) { /* ignore */ } ctx = null; }
   master = null;   // died with its context
+  buses.clear();   // so did the headset's voice buses
   if (dipTimer) { clearTimeout(dipTimer); dipTimer = 0; }
   colorHz = depthHz = COLOR_OPEN_HZ; depthDrone = 1;
   dead = false;
+}
+
+// ---- headset seam (VR wave 9, lane S: sound in space) ----------------------
+// Nothing in the desktop app or on the flat page ever calls the two setters
+// below, so `spatialTap` stays null and `busesOn` false, and every voice goes
+// to the master out exactly as before: the seam costs one check per sound.
+// Only game/xrSound.js (web page, headset tier, while a session presents) sets
+// them, to place a sound through engine/xr/audio/space.js.
+//   spatialTap(node, info) -> true when it connected `node` itself (placed);
+//     anything else and the caller connects to the master out as always.
+//   voiceBus(name) -> a unity gain node into the master out that a long-lived
+//     voice (the drift whisper) binds to instead of the master, so the headset
+//     can move it into space and back without touching the voice; null (and
+//     the caller binds to the master as always) until buses are switched on.
+let spatialTap = null;
+let busesOn = false;
+const buses = new Map();   // name -> GainNode
+export function setSpatialTap(fn) { spatialTap = typeof fn === 'function' ? fn : null; }
+export function enableVoiceBuses(on = true) { busesOn = !!on; }
+export function voiceBus(name) {
+  if (!busesOn) return null;
+  let b = buses.get(name);
+  if (b) return b;
+  const c = getAudioCtx();
+  if (!c) return null;
+  try {
+    b = c.createGain();
+    b.gain.value = 1;
+    b.connect(getMasterOut() || c.destination);
+  } catch (e) { return null; }
+  buses.set(name, b);
+  return b;
+}
+/** The bus a voice already bound to (null when it never bound to one). */
+export function peekVoiceBus(name) { return buses.get(name) || null; }
+/** Hand `node` to the headset when it wants it; false means connect to the master out as always. */
+export function tapSpatial(node, info) {
+  if (!spatialTap) return false;
+  try { return spatialTap(node, info) === true; } catch (e) { return false; }
 }
 
 // Overlapping-SFX player over the shared context (pops, chimes, drops...).
@@ -200,7 +240,8 @@ export function makeSfxPlayer() {
             gain.gain.value = vol;
             const node = c.createBufferSource();
             node.buffer = buf;
-            node.connect(gain); gain.connect(getMasterOut() || c.destination);
+            node.connect(gain);
+            if (!(spatialTap && tapSpatial(gain, { kind: 'sfx', src, level: vol, source: node }))) gain.connect(getMasterOut() || c.destination);
             node.start();
             return;
           } catch (e) { /* fall through */ }

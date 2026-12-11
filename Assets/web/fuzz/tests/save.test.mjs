@@ -101,3 +101,13 @@ test('storage helpers swallow errors and forget on demand', () => {
   assert.equal(store(broken, s, createLife()), false);
   assert.equal(SAVE_KEY, 'fuzz.save.v2');
 });
+
+test('the pictures choice is kept in the lifetime save, checked, and absent in an old save', () => {
+  const life = createLife();
+  assert.equal(life.pictures, null);
+  life.pictures = { keep: false, niches: ['feet', 'Bad Id', 'men', 'milf', 'curvy'] };
+  const back = parse(serialize(null, life, {}));
+  assert.deepEqual(back.life.pictures, { keep: false, niches: ['feet', 'men', 'milf'] });
+  const old = createLife(); delete old.pictures;
+  assert.equal(parse(serialize(null, old, {})).life.pictures, null);
+});

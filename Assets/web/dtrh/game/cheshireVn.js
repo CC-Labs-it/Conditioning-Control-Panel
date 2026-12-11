@@ -33,11 +33,40 @@
 
 import { getLevel, onLevels } from '../engine/audioLevels.js';
 import { audioUrl, altSrcFor } from '../shared/audioSrc.js';
+import { isHosted } from '../bridge.js';
 
 // Kill-switch: true = this engine never mounts, chaosRun falls back to the old
 // hubGuide + vnPortrait + lesson cards byte-identically. (See cheshireGuide.js,
 // which gates on the same constant.)
 export const CHESHIRE_DISABLED = false;
+
+// ---- the headset seam (VR wave 4) ----
+// The headset shows only the WebGL canvas, so game/xrVoice.js redraws her three
+// surfaces in the world. vn.observe(fn) hears (type, data) with type 'open',
+// 'change' or 'close' and data = the surface's content (surface 'scene', 'say'
+// or 'overlay', speaker, figure url, prop, text, typed so far, sub, hint) plus,
+// on a held surface, advance(): the very function a click on the page runs.
+// vn.snapshot() lists what is up for a late watcher. The seam only records and
+// forwards; it changes nothing the page shows or does. onCheshireVn(fn) hands
+// watchers the live engine; inside the desktop app (isHosted) the headset
+// module is never loaded.
+let liveVn = null;
+const vnListeners = new Set();
+/** Hear the live Cheshire engine now (if one exists) and whenever one is built or disposed (null). */
+export function onCheshireVn(fn) {
+  vnListeners.add(fn);
+  if (liveVn) { try { fn(liveVn); } catch (e) { /* ignore */ } }
+  return () => vnListeners.delete(fn);
+}
+function announceVn(v) {
+  liveVn = v;
+  for (const fn of vnListeners) { try { fn(v); } catch (e) { /* a listener must never break the engine */ } }
+}
+let headsetVoiceLoad = null;
+function loadHeadsetVoice() {
+  if (isHosted || headsetVoiceLoad) return;
+  headsetVoiceLoad = import('./xrVoice.js').then((m) => m.autoInstall()).catch(() => null);
+}
 
 const ACCENT_A = '255,64,200';   // her magenta
 const ACCENT_B = '64,224,255';   // her cyan
@@ -338,6 +367,29 @@ export function createCheshireVn(hud, opts = {}) {
     try { for (const p of Object.keys(script.poses || {})) poseInfo(p); } catch (e) { /* ignore */ }
   }
 
+  // ---------- the headset seam: what each surface shows, told to the watchers ----------
+  const watchers = new Set();
+  const seen = { scene: null, say: null, overlay: null };   // the content of each surface that is up
+  function propFor(key) {
+    const rec = key ? PROP_ART[key] : null;
+    if (!rec) return null;
+    return { key, img: rec.img || null, emoji: rec.stack ? EMOTE_STACK.map((l) => l.glyph).join('') : (rec.emoji || ''),
+      bubble: rec.bubble || null };
+  }
+  function tell(type, surface, patch) {
+    if (type === 'close') {
+      if (!seen[surface]) return;
+      seen[surface] = null;
+      if (watchers.size) for (const fn of watchers) { try { fn('close', { surface }); } catch (e) { /* never break the page */ } }
+      return;
+    }
+    const opened = !seen[surface];
+    seen[surface] = Object.assign(seen[surface] || { surface, speaker: NAME }, patch);
+    if (!watchers.size) return;
+    const data = { ...seen[surface] };
+    for (const fn of watchers) { try { fn(opened ? 'open' : type, data); } catch (e) { /* never break the page */ } }
+  }
+
   // ---------- one shared voice (mp3 -> analyser aura), vnPortrait's proven graph ----------
   let actx = null, audioEl = null, analyser = null, gain = null, vdata = null,
       voicePlaying = false, voiceEndCb = null;
@@ -486,14 +538,17 @@ export function createCheshireVn(hud, opts = {}) {
   let token = 0;   // bumped by cancel/dispose and every new hold-surface
 
   // ---------- typewriter (punctuation breathes) ----------
-  function typewrite(bodyEl, caretEl, text, tk, isDone) {
+  // onType (the headset seam) hears every string the page puts in the bubble
+  function typewrite(bodyEl, caretEl, text, tk, isDone, onType) {
     return new Promise((res) => {
       bodyEl.textContent = ''; caretEl.classList.remove('ch-off');
       const chars = Array.from(text || ''); let i = 0;
       const step = () => {
         if (tk !== token) { caretEl.classList.add('ch-off'); return res(false); }
-        if (isDone && isDone()) { bodyEl.textContent = text || ''; caretEl.classList.add('ch-off'); return res(true); }
-        bodyEl.textContent = chars.slice(0, i).join('');
+        if (isDone && isDone()) { bodyEl.textContent = text || ''; if (onType) onType(text || '', true); caretEl.classList.add('ch-off'); return res(true); }
+        const shown = chars.slice(0, i).join('');
+        bodyEl.textContent = shown;
+        if (onType) onType(shown, i >= chars.length);
         if (i >= chars.length) { caretEl.classList.add('ch-off'); return res(true); }
         const c = chars[i]; i++;
         const d = /[.,!?…]/.test(c) ? 200 : (c === ' ' ? 30 : 24);
@@ -508,11 +563,14 @@ export function createCheshireVn(hud, opts = {}) {
   let sceneClickArm = 0;
   let sceneAdvance = null;   // pending click resolver
 
-  sceneRoot.addEventListener('pointerdown', () => {
-    if (!sceneRoot.classList.contains('ch-on')) return;
-    if (performance.now() < sceneClickArm) return;
-    if (sceneAdvance) { const a = sceneAdvance; sceneAdvance = null; a(); }
-  });
+  // a click on the scene; the headset seam's advance() runs this same function
+  function sceneTap() {
+    if (!sceneRoot.classList.contains('ch-on')) return false;
+    if (performance.now() < sceneClickArm) return false;
+    if (sceneAdvance) { const a = sceneAdvance; sceneAdvance = null; a(); return true; }
+    return false;
+  }
+  sceneRoot.addEventListener('pointerdown', () => { sceneTap(); });
   const onSceneKey = (e) => {
     if (!sceneUp) return;
     if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return;
@@ -551,9 +609,11 @@ export function createCheshireVn(hud, opts = {}) {
     // out (revealing the live warren beneath) and back, plus a liveness check.
     const ctrl = {
       alive: () => tk === token,
-      async cutawayOut() { sceneRoot.classList.add('ch-cutaway'); await sleep(380); },
-      async cutawayIn() { sceneRoot.classList.remove('ch-cutaway'); await sleep(380); },
+      async cutawayOut() { sceneRoot.classList.add('ch-cutaway'); if (tk === token) tell('change', 'scene', { cutaway: true }); await sleep(380); },
+      async cutawayIn() { sceneRoot.classList.remove('ch-cutaway'); if (tk === token) tell('change', 'scene', { cutaway: false }); await sleep(380); },
     };
+    tell('open', 'scene', { figure: null, pose: null, prop: null, text: '', typed: '', done: false, cutaway: false,
+      hint: 'click ▸', blocking: true, advance: sceneTap });
     try {
       for (const beat of beats) {
         if (tk !== token) { completed = false; break; }
@@ -570,11 +630,14 @@ export function createCheshireVn(hud, opts = {}) {
         fig.classList.remove('ch-fade');
         bubble.classList.remove('ch-dissolve');
         lastPose = beat.pose;
+        tell('change', 'scene', { figure: poseInfo(beat.pose).url, pose: beat.pose || 'base', prop: propFor(beat.prop),
+          text: beat.text || '', typed: '', done: false });
         sceneClickArm = performance.now() + ARM_MS;
         let clicked = false;
         const clickP = new Promise((res) => { sceneAdvance = () => { clicked = true; res(); }; });
         startVoice(voUrl(beat));
-        const typed = typewrite(body, caret, beat.text, tk, () => clicked);
+        const typed = typewrite(body, caret, beat.text, tk, () => clicked,
+          (shown, done) => { if (tk === token) tell('change', 'scene', { typed: shown, done }); });
         // First click: finish the line + cut the voice short. Then wait for a
         // SECOND click (or, on auto-hold beats, the hold playing out) to advance.
         await Promise.race([Promise.all([typed, waitVoice()]), clickP]);
@@ -622,6 +685,7 @@ export function createCheshireVn(hud, opts = {}) {
 
   function hideScene() {
     sceneUp = false;
+    tell('close', 'scene');
     sceneRoot.classList.remove('ch-on');
     sceneRoot.classList.remove('ch-cutaway');   // never leave the root stuck transparent
     $s('.chs-bubble').classList.remove('ch-on');
@@ -665,6 +729,8 @@ export function createCheshireVn(hud, opts = {}) {
         setPose(fig, img, beat.pose);
         setProp($c('.chc-bubble'), beat.prop);
         textEl.textContent = beat.text;
+        tell('change', 'say', { figure: poseInfo(beat.pose).url, pose: beat.pose || 'base', prop: propFor(beat.prop),
+          text: beat.text, typed: beat.text, done: true, blocking: false });
         sayRoot.hidden = false;
         requestAnimationFrame(() => sayRoot.classList.add('ch-on'));
         startGlow();
@@ -682,12 +748,14 @@ export function createCheshireVn(hud, opts = {}) {
         if (beat.onDone) { try { beat.onDone(); } catch (e) { /* ignore */ } }
         if (sayQueue.length) { await sleep(SAY_GAP_MS); continue; }
         sayRoot.classList.remove('ch-on');
+        tell('close', 'say');
         await sleep(760);
       }
     } finally {
       sayActive = false;
       setSpeaking(false);
       sayRoot.classList.remove('ch-on');
+      tell('close', 'say');
       setTimeout(() => { if (!sayActive) sayRoot.hidden = true; }, 760);
     }
   }
@@ -695,6 +763,7 @@ export function createCheshireVn(hud, opts = {}) {
     sayQueue.length = 0;
     setSpeaking(false);
     sayRoot.classList.remove('ch-on');
+    tell('close', 'say');
     setTimeout(() => { if (!sayActive) sayRoot.hidden = true; }, 760);
   }
 
@@ -707,16 +776,20 @@ export function createCheshireVn(hud, opts = {}) {
     if (!overlayUp) return;
     overlayUp = false;
     overlayRoot.classList.remove('ch-on');
+    tell('close', 'overlay');
     fadeVoice(600);
     scheduleResume();
     setTimeout(() => { if (!overlayUp) overlayRoot.hidden = true; }, 920);
     if (overlayResolve) { const r = overlayResolve; overlayResolve = null; r(true); }
   }
-  overlayRoot.addEventListener('pointerdown', () => {
-    if (!overlayRoot.classList.contains('ch-on')) return;
-    if (performance.now() < overlayArm) return;
+  // a click on the card; the headset seam's advance() runs this same function
+  function overlayTap() {
+    if (!overlayRoot.classList.contains('ch-on')) return false;
+    if (performance.now() < overlayArm) return false;
     dismissOverlay();
-  });
+    return true;
+  }
+  overlayRoot.addEventListener('pointerdown', () => { overlayTap(); });
   const onOverlayKey = (e) => {
     if (!overlayUp) return;
     if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return;
@@ -750,8 +823,12 @@ export function createCheshireVn(hud, opts = {}) {
     sceneHold(true);
     startGlow();
     overlayArm = performance.now() + ARM_MS;
+    tell('open', 'overlay', { figure: poseInfo(beat.pose).url, pose: beat.pose || 'base', prop: propFor(beat.prop),
+      text: beat.text, typed: '', done: false, sub: beat.sub || '', hint: 'click to continue ▸', blocking: true,
+      advance: overlayTap });
     startVoice(voUrl(beat));
-    typewrite(body, caret, beat.text, tk, () => !overlayUp);
+    typewrite(body, caret, beat.text, tk, () => !overlayUp,
+      (shown, done) => { if (tk === token && overlayUp) tell('change', 'overlay', { typed: shown, done }); });
     return new Promise((res) => { overlayResolve = res; });
   }
 
@@ -770,6 +847,8 @@ export function createCheshireVn(hud, opts = {}) {
     window.removeEventListener('keydown', onOverlayKey, true);
     try { sceneRoot.remove(); sayRoot.remove(); overlayRoot.remove(); } catch (e) {}
     try { if (actx) { actx.close(); actx = null; } } catch (e) {}
+    watchers.clear();
+    if (liveVn === api) announceVn(null);
   }
 
   const api = {
@@ -778,7 +857,17 @@ export function createCheshireVn(hud, opts = {}) {
     /** True only while a HOLD surface (scene/overlay) owns the world. */
     isHolding: () => sceneUp || overlayUp,
     isSceneUp: () => sceneUp,
+    /** The headset seam: fn(type, data) for every surface that opens, changes or closes. Returns the unsubscribe. */
+    observe(fn) {
+      if (typeof fn !== 'function') return () => {};
+      watchers.add(fn);
+      return () => watchers.delete(fn);
+    },
+    /** What a watcher attaching mid-line needs: the content of every surface that is up. */
+    snapshot() { return Object.values(seen).filter(Boolean).map((c) => ({ ...c })); },
   };
+  announceVn(api);
+  loadHeadsetVoice();
 
   // dev seam: --dtrh-m2test drives the surfaces from the console
   try {
