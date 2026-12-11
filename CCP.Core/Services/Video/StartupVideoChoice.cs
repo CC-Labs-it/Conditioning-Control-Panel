@@ -18,6 +18,7 @@ internal enum StartupVideoPick
 /// drive that is not plugged in used to fall back to a random video without a word, while Settings
 /// still showed the old name. The random fallback stays so the start still works; the missing case
 /// is now its own answer, so the launch can log it and file one Inbox row, and Settings can say so.
+/// Moved to Core unchanged (lane zp746) so the WPF and Avalonia heads and the Core scheduler share the one rule.
 /// </summary>
 internal static class StartupVideoChoice
 {

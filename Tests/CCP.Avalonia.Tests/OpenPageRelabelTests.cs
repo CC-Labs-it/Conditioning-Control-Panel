@@ -238,11 +238,11 @@ public sealed class OpenPageRelabelTests
                 Assert.NotEqual(englishRandom, txt.Text);
             }
 
-            // A missing path also falls back to the localized "(random)" label on language switch.
+            // WPF 7.4.7 (ccp-bugs #1821): a missing path reads "not found, pick it again" in the new language.
             st.StartupVideoPath = Path.Combine(Path.GetTempPath(), "no-such-startup-clip-99999.mp4");
             loc.SetLanguage("de");
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(Loc.Get("label_random"), txt.Text);
+            Assert.Equal(Loc.GetF("startup_video_missing", "no-such-startup-clip-99999.mp4"), txt.Text);
 
             // An existing file keeps its filename across language switches.
             st.StartupVideoPath = tempVideo;

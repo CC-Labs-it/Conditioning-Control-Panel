@@ -45,6 +45,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
             ChkMuteWhispersCompanion.IsCheckedChanged += ChkMuteWhispers_Changed;
             ChkVoiceLinesCompanion.IsCheckedChanged += ChkVoiceLines_Changed;
             ChkTubeMidnightGlass.IsCheckedChanged += ChkTubeMidnightGlass_Changed;
+            ChkTubeNeonGlass.IsCheckedChanged += ChkTubeNeonGlass_Changed;
             ChkPauseBrowserCompanion.IsCheckedChanged +=
                 async (_, _) =>
                 {
@@ -125,6 +126,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
                     global::ConditioningControlPanel.Services.Arcademy.ArcademyEconomy.SkuTubeMidnight);
                 ChkTubeMidnightGlass.IsEnabled = owned;
                 ChkTubeMidnightGlass.IsChecked = owned && s.TubeMidnightGlass;
+                // WPF 7.4.7 WorkshopBehaviorCell.xaml.cs:39: the neon glass is free, so its row is always enabled;
+                // it only mirrors the pick.
+                ChkTubeNeonGlass.IsChecked = s.TubeNeonGlass;
             }
             catch (Exception ex)
             {
@@ -214,11 +218,40 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
         private void ChkTubeMidnightGlass_Changed(object? sender, RoutedEventArgs e)
         {
             if (_isLoading) return;
-            CoreSettings.Current.TubeMidnightGlass = ChkTubeMidnightGlass.IsChecked == true;
+            bool on = ChkTubeMidnightGlass.IsChecked == true;
+            CoreSettings.Current.TubeMidnightGlass = on;
+            if (on) TurnOtherGlassOff(neon: true);
             CoreSettings.Save();
             // Repaint the open tube's glass now, as WPF does. Live is null on a headless render
             // and before the shell builds a tube, which is exactly "nothing to refresh".
             AvatarTube.AvatarTubeWindow.Live?.RefreshTubeGlass();
+        }
+
+        /// <summary>TUBE GLASS: NEON (WPF 7.4.7 WorkshopBehaviorCell.xaml.cs:69). The original tube art, free for
+        /// everyone; saved like the midnight pick and repainted at once. Switching it on switches midnight off.</summary>
+        private void ChkTubeNeonGlass_Changed(object? sender, RoutedEventArgs e)
+        {
+            if (_isLoading) return;
+            bool on = ChkTubeNeonGlass.IsChecked == true;
+            CoreSettings.Current.TubeNeonGlass = on;
+            if (on) TurnOtherGlassOff(neon: false);
+            CoreSettings.Save();
+            AvatarTube.AvatarTubeWindow.Live?.RefreshTubeGlass();
+        }
+
+        /// <summary>One glass at a time (WPF TurnOtherGlassOff): clear the other pick and its toggle without
+        /// re-entering its handler (the loading guard swallows the change it raises).</summary>
+        private void TurnOtherGlassOff(bool neon)
+        {
+            var s = CoreSettings.Current;
+            var was = _isLoading;
+            _isLoading = true;
+            try
+            {
+                if (neon) { s.TubeNeonGlass = false; ChkTubeNeonGlass.IsChecked = false; }
+                else { s.TubeMidnightGlass = false; ChkTubeMidnightGlass.IsChecked = false; }
+            }
+            finally { _isLoading = was; }
         }
     }
 }

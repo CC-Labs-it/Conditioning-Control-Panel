@@ -77,11 +77,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         private void OnLanguageChanged(object? sender, EventArgs e) =>
             global::Avalonia.Threading.Dispatcher.UIThread.Post(RelabelStartupVideo);
 
-        /// <summary>The startup-video line in the current language: the file's name, or "(random)" (WPF 1d6b12dcdb).</summary>
+        /// <summary>
+        /// The startup-video line in the current language (WPF 7.4.7 GeneralSettingsSection.StartupVideoText): the file's
+        /// name, "(random)" when none is chosen, or a "not found, pick it again" note when the chosen file is gone
+        /// (ccp-bugs #1821). Every place that writes the line goes through here.
+        /// </summary>
         internal static string StartupVideoText(string? path)
-            => string.IsNullOrEmpty(path) || !File.Exists(path)
-                ? Loc.Get("label_random")
-                : Path.GetFileName(path);
+            => ConditioningControlPanel.Services.Video.StartupVideoChoice.Decide(path, File.Exists) switch
+            {
+                ConditioningControlPanel.Services.Video.StartupVideoPick.Chosen => Path.GetFileName(path!),
+                ConditioningControlPanel.Services.Video.StartupVideoPick.ChosenMissing =>
+                    Loc.GetF("startup_video_missing", Path.GetFileName(path!)),
+                _ => Loc.Get("label_random"),
+            };
 
         internal void RelabelStartupVideo()
         {
@@ -127,9 +135,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 Set(ChkVidLaunch, s.ForceVideoOnLaunch);
                 Set(ChkEnableDeeper, s.EnableDeeper);
                 Set(ChkShowSessionCountdown, s.ShowSessionCountdown);
-                TxtStartupVideo.Text = string.IsNullOrEmpty(s.StartupVideoPath)
-                    ? Loc.Get("label_random")
-                    : System.IO.Path.GetFileName(s.StartupVideoPath);
+                TxtStartupVideo.Text = StartupVideoText(s.StartupVideoPath);
                 WinterCard.Refresh();
             }
             catch (Exception ex)
@@ -251,6 +257,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             CoreSettings.Current.StartupVideoPath = localPath;
             TxtStartupVideo.Text = Path.GetFileName(localPath);
             CoreSettings.Save();
+            StartupLadder.Inbox.Remove(ConditioningControlPanel.Services.Video.StartupVideoChoice.InboxKey);
             // Filename only: the full path is the user's private library layout.
             Log.Information("Startup video set to {File} (Settings/General)", Path.GetFileName(localPath));
         }
@@ -347,6 +354,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             CoreSettings.Current.StartupVideoPath = null;
             TxtStartupVideo.Text = Loc.Get("label_random");
             CoreSettings.Save();
+            StartupLadder.Inbox.Remove(ConditioningControlPanel.Services.Video.StartupVideoChoice.InboxKey);
             Log.Information("Startup video cleared - will use random");
         }
 
