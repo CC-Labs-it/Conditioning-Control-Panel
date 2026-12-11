@@ -127,7 +127,15 @@ internal static class TcOwnMediaRules
     /// <summary>The <c>own-media</c> answer to <c>own-media-list</c>: no path is shown for the library, and it is never
     /// the answer to a pick (<c>asked:false</c>), so nothing changes source until the player presses Use local files.</summary>
     public static JObject Frame(JArray rows)
-        => new() { ["type"] = "own-media", ["v"] = 1, ["path"] = "", ["rows"] = rows, ["asked"] = false };
+        => Frame(rows, "", asked: false);
+
+    /// <summary>The <c>own-media</c> answer to <c>own-media-list</c> or <c>own-media-pick</c>.</summary>
+    public static JObject Frame(JArray rows, string path, bool asked, string? reason = null)
+    {
+        var o = new JObject { ["type"] = "own-media", ["v"] = 1, ["path"] = path ?? "", ["rows"] = rows, ["asked"] = asked };
+        if (!string.IsNullOrEmpty(reason)) o["reason"] = reason;
+        return o;
+    }
 
     /// <summary>WPF BackRoomMedia.ToAssetsUrl: null for anything outside the mapping.</summary>
     private static string? AssetsUrl(string rootFull, string fileFull, Func<string, string>? urlFor)

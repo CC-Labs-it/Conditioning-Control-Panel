@@ -96,38 +96,27 @@ export function mountOptions({ doc, win = doc?.defaultView, caps = {}, hosted = 
 
   /* ---- the player's folder, kept by the host ---- */
   const folders = folderHost(caps, hosted) && !!pictures?.replaceOwnHosted;
-  const folderRow = $('folder-row'), folderNow = $('folder-now'), folderPick = $('folder-pick');
+  /* ---- the app's own library, kept by the host (a folder host never is one) ---- */
+  const library = !folders && libraryHost(caps, hosted) && !!pictures?.replaceOwnHosted;
+  /* A library host whose browser lacks webkitdirectory (WebKitGTK) can still handle own-media-pick natively. */
+  const folderPick = library && caps?.ownMedia?.pickFolder === true;
+  const folderRow = $('folder-row'), folderNow = $('folder-now'), folderPickBtn = $('folder-pick');
   let folderPath = folders && typeof caps.ownMedia.path === 'string' ? caps.ownMedia.path : '';
   const waiting = new Set();
   const paintFolder = () => { folderNow.textContent = folderPath; folderNow.title = folderPath; };
   function pickFolder(done) {
-    if (!folders) return false;
+    if (!folders && !folderPick) return false;
     if (typeof done === 'function') waiting.add(done);
     send('own-media-pick', {});
     return true;
   }
   folderRow.hidden = !folders;
   if (folders) {
-    folderPick.textContent = C.folder;
-    folderPick.addEventListener('click', (ev) => { if (ev.isTrusted) pickFolder(); });
-    on('own-media', (frame) => {
-      const rows = Array.isArray(frame?.rows) ? frame.rows : [];
-      const asked = frame?.asked === true;   // the answer to a pick; the list at start changes no source
-      let kept = 0;
-      if (rows.length) {
-        kept = pictures.replaceOwnHosted(rows);
-        if (kept) { folderPath = typeof frame.path === 'string' ? frame.path : folderPath; if (asked) pictures.setSource('own'); }
-      }
-      if (asked) { for (const done of [...waiting]) { try { done(kept, frame?.reason || ''); } catch { /* one card's answer never stops the rest */ } } waiting.clear(); }
-      paintFolder();
-      onChange();
-    });
+    folderPickBtn.textContent = C.folder;
+    folderPickBtn.addEventListener('click', (ev) => { if (ev.isTrusted) pickFolder(); });
     paintFolder();
-    send('own-media-list', {});   // a folder remembered from an earlier launch: its files, once the host has read them
   }
 
-  /* ---- the app's own library, kept by the host (a folder host never is one) ---- */
-  const library = !folders && libraryHost(caps, hosted) && !!pictures?.replaceOwnHosted;
   const libraryFrom = library ? libraryOrigin(caps) : '';
   let libraryRows = null;   // null until the host has answered own-media-list
   const libraryWaiting = [];
@@ -144,12 +133,26 @@ export function mountOptions({ doc, win = doc?.defaultView, caps = {}, hosted = 
     libraryWaiting.push(apply);
     return false;
   }
-  if (library) {
+  if (folders || library) {
     on('own-media', (frame) => {
-      libraryRows = Array.isArray(frame?.rows) ? frame.rows : [];
-      for (const apply of libraryWaiting.splice(0)) apply();
+      const asked = frame?.asked === true;   // the answer to a pick; the list at start changes no source
+      const rows = Array.isArray(frame?.rows) ? frame.rows : [];
+      if (library && !asked) {
+        libraryRows = rows;
+        for (const apply of libraryWaiting.splice(0)) apply();
+        return;
+      }
+      if (!folders && !folderPick) return;
+      let kept = 0;
+      if (rows.length) {
+        kept = pictures.replaceOwnHosted(rows);
+        if (kept) { folderPath = typeof frame.path === 'string' ? frame.path : folderPath; if (asked) pictures.setSource('own'); }
+      }
+      if (asked) { for (const done of [...waiting]) { try { done(kept, frame?.reason || ''); } catch { /* one card's answer never stops the rest */ } } waiting.clear(); }
+      if (folders) paintFolder();
+      onChange();
     });
-    send('own-media-list', {});   // the library as the app has it ticked now; nothing changes source until a press
+    send('own-media-list', {});   // remembered folder or ticked library; nothing changes source until a press
   }
 
   /* ---- the host's account page ---- */
@@ -242,6 +245,6 @@ export function mountOptions({ doc, win = doc?.defaultView, caps = {}, hosted = 
   $('options-open').addEventListener('click', open);
   back.addEventListener('click', () => { close(); $('resume')?.focus({ preventScroll: true }); });
 
-  return { open, close, refresh: paintFolder, pickFolder, canPickFolder: folders, useLibrary, canUseLibrary: library,
+  return { open, close, refresh: paintFolder, pickFolder, canPickFolder: folders || folderPick, useLibrary, canUseLibrary: library,
     get isOpen() { return !view.hidden; } };
 }

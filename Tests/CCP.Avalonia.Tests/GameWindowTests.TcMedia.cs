@@ -56,6 +56,7 @@ public sealed partial class GameWindowTests
         Assert.False((bool)caps["scrolller"]!["consent"]!);
         Assert.Null(caps["scrolller"]!["mediaOrigin"]);   // the page then takes its own (127.0.0.1) origin
         Assert.True((bool)caps["ownMedia"]!["library"]!);
+        Assert.True((bool)caps["ownMedia"]!["pickFolder"]!);
         Assert.Null(caps["ownMedia"]!["mediaOrigin"]);
         Assert.Equal(MediaHost.TcLofi, (string?)caps["media"]!["lofi"]);   // 01d2e8489e: the music the installer leaves out
         Assert.Equal(MediaHost.TcPodcast, (string?)caps["media"]!["podcast"]);
@@ -245,6 +246,50 @@ public sealed partial class GameWindowTests
             Assert.Empty((JArray)frame["rows"]!);
         }
         finally { GameWindow.TcLibrarySources = oldSources; }
+    });
+
+    [Fact]
+    public void TcMedia_PickWholeFolderServesNestedMediaAndHandlesCancel() => RunTcMedia((_, w, sent, _) =>
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tc-pick-folder-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var sub = Path.Combine(dir, "nested");
+            var hidden = Path.Combine(dir, ".hidden");
+            Directory.CreateDirectory(sub);
+            Directory.CreateDirectory(hidden);
+            File.WriteAllBytes(Path.Combine(sub, "pic 1.jpg"), new byte[] { 1, 2, 3, 4 });
+            File.WriteAllBytes(Path.Combine(dir, "clip.mp4"), new byte[] { 5, 6, 7 });
+            File.WriteAllBytes(Path.Combine(dir, "notes.txt"), new byte[] { 8, 9 });
+            File.WriteAllBytes(Path.Combine(hidden, "secret.jpg"), new byte[] { 10, 11 });
+
+            w.TcPickFolder = () => Task.FromResult<string?>(dir);
+            w.HandleMessage("{\"type\":\"own-media-pick\"}");
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (!w.TcOwnMediaPending.IsCompleted && DateTime.UtcNow < deadline) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(1); }
+
+            var frame = LastOf(sent, "own-media");
+            Assert.True((bool)frame["asked"]!);
+            Assert.Equal(Path.GetFullPath(dir), (string?)frame["path"]);
+            var rows = (JArray)frame["rows"]!;
+            Assert.Equal(2, rows.Count);
+            Assert.Contains(rows, r => (string?)r["kind"] == "picture" && ((string)r["url"]!).Contains("/ccp.tc-folder/nested/pic%201.jpg"));
+            Assert.Contains(rows, r => (string?)r["kind"] == "clip" && ((string)r["url"]!).EndsWith("/ccp.tc-folder/clip.mp4"));
+
+            w.TcPickFolder = () => Task.FromResult<string?>(null);
+            w.HandleMessage("{\"type\":\"own-media-pick\"}");
+            deadline = DateTime.UtcNow.AddSeconds(10);
+            while (!w.TcOwnMediaPending.IsCompleted && DateTime.UtcNow < deadline) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(1); }
+
+            var cancel = LastOf(sent, "own-media");
+            Assert.True((bool)cancel["asked"]!);
+            Assert.Equal("cancelled", (string?)cancel["reason"]);
+            Assert.Empty((JArray)cancel["rows"]!);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
     });
 
     [Fact]

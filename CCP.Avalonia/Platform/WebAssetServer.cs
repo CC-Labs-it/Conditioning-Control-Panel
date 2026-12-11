@@ -297,7 +297,9 @@ public sealed class WebAssetServer : IDisposable
         // second copy that outlives the copy's 24 h or the off switch (licence 3.4).
         var requestPath = Uri.UnescapeDataString(ctx.Request.Url!.AbsolutePath).TrimStart('/');
         SendFile(ctx, path, Types.GetValueOrDefault(Path.GetExtension(path), "application/octet-stream"),
-            requestPath.StartsWith("__goon_recv__/", StringComparison.Ordinal) || requestPath.StartsWith("ccp.packs/", StringComparison.Ordinal)
+            requestPath.StartsWith("__goon_recv__/", StringComparison.Ordinal)
+            || requestPath.StartsWith("ccp.packs/", StringComparison.Ordinal)
+            || requestPath.StartsWith(TcFolderPrefix, StringComparison.Ordinal)
                 ? "no-store" : CacheControlFor(path));
     }
 
@@ -534,6 +536,12 @@ public sealed class WebAssetServer : IDisposable
     internal static volatile string? ExpoFolder;
     public string ExpoBase => $"http://127.0.0.1:{Port}/{ExpoPrefix}";
 
+    /// <summary>Player-picked folder for T&amp;C "Pick a whole folder" (WebKitGTK lacks webkitdirectory).</summary>
+    public const string TcFolderPrefix = "ccp.tc-folder/";
+    internal volatile string? TcFolder;
+    public string TcFolderUrl(string rel) =>
+        $"http://127.0.0.1:{Port}/" + TcFolderPrefix + string.Join('/', rel.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString));
+
     /// <summary>Downloaded audio-web mirror; read on every request so a pack installed during a run is available.</summary>
     public string? RainAssetsRoot { get; init; }
 
@@ -696,13 +704,23 @@ public sealed class WebAssetServer : IDisposable
             rel = rel[ExpoPrefix.Length..];
             if (rel.Split('/', '\\').Any(seg => seg.StartsWith('.'))) return null;
         }
+        bool tcFolder = !art && rel.StartsWith(TcFolderPrefix, StringComparison.Ordinal);
+        if (tcFolder)
+        {
+            if (TcFolder is not { Length: > 0 } picked) return null;
+            root = Path.GetFullPath(picked).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            rel = rel[TcFolderPrefix.Length..];
+            if (!MediaTypeSniffer.MediaExtensions.Contains(Path.GetExtension(rel))
+                || rel.Split('/', '\\').Any(seg => seg.StartsWith('.'))
+                || HoldsUserData(root)) return null;
+        }
         if (rel.Length == 0 || rel.EndsWith('/')) rel += "index.html";
         if (rel.Contains('\0')) return null;
         var full = Path.GetFullPath(Path.Combine(root, rel));
         if (!Inside(full, root)) return null;
         if (!File.Exists(full))
         {
-            if (art || asset || whisper || expo || raceMod || !ContentLocator.IsIntakeWebAudio(rel) || ContentRoot?.Invoke() is not { Length: > 0 } content)
+            if (art || asset || whisper || expo || tcFolder || raceMod || !ContentLocator.IsIntakeWebAudio(rel) || ContentRoot?.Invoke() is not { Length: > 0 } content)
                 return null;
             root = Path.GetFullPath(content).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             if (HoldsUserData(root)) return null;
