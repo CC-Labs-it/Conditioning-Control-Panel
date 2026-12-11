@@ -14,7 +14,6 @@ using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
-using Avalonia.Media.Transformation;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
@@ -76,6 +75,7 @@ public sealed class WinterGiftButton : Button
 
         (_art, _lid) = DrawPresent();
         _art.RenderTransformOrigin = new RelativePoint(0.5, 0.85, RelativeUnit.Relative);
+        _art.RenderTransform = new RotateTransform();
         Content = _art;
 
         _wiggle = new DispatcherTimer(DispatcherPriority.Normal) { Interval = WiggleEvery };
@@ -185,11 +185,18 @@ public sealed class WinterGiftButton : Button
         if (!WinterGiftHead.Wiggles || _panicHold.IsEnabled) { StopWiggle(); return; }
         _shake?.Cancel();
         _shake = new CancellationTokenSource();
-        _ = BuildWiggle().RunAsync(_art, _shake.Token);
+        _ = RunWiggleAsync(_shake.Token);
+    }
+
+    private async System.Threading.Tasks.Task RunWiggleAsync(CancellationToken ct)
+    {
+        try { await BuildWiggle().RunAsync(_art, ct); }
+        catch (OperationCanceledException) { }
     }
 
     /// <summary>WPF WinterGiftButton.cs:186-192: 640 ms, eight keyframes, SineEase EaseInOut on EACH segment
-    /// (not one curve over the whole 640 ms).</summary>
+    /// (not one curve over the whole 640 ms). Animates RotateTransform.AngleProperty because Avalonia 12 has no
+    /// built-in KeyFrame animator for Visual.RenderTransformProperty.</summary>
     internal static Animation BuildWiggle()
     {
         double[] at = WiggleCues;
@@ -199,7 +206,7 @@ public sealed class WinterGiftButton : Button
             anim.Children.Add(new KeyFrame
             {
                 Cue = new Cue(at[i]),
-                Setters = { new Setter(RenderTransformProperty, TransformOperations.Parse(FormattableString.Invariant($"rotate({deg[i]}deg)"))) },
+                Setters = { new Setter(RotateTransform.AngleProperty, deg[i]) },
             });
         return anim;
     }
