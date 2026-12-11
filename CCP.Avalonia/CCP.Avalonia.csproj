@@ -37,6 +37,15 @@
     <!-- Hot ReadyToRun code goes straight to tier 1: with PGO it first ran instrumented, which put the tab switches
          right after a fast startup ~30% behind (docs/avalonia-perf.html, 2026-11-15 startup ledger line). -->
     <TieredPGO>false</TieredPGO>
+
+    <!-- LibVLC at publish: the VideoLAN.LibVLC.Windows targets add libvlc for x64, x86 AND arm64
+         as Content, and single-file publish packed all three INSIDE the exe (296 MB, 970 entries)
+         that nothing loads: LibVlcAudio.InitializeNative loads <exe dir>\libvlc, the loose copy
+         made by CopyLibVLCAfterPublish below. Off for publish only (`dotnet publish` sets
+         _IsPublishing), so dev and test builds still get bin\...\libvlc\win-x64. -->
+    <VlcWindowsX64Enabled Condition="'$(_IsPublishing)' == 'true'">false</VlcWindowsX64Enabled>
+    <VlcWindowsX86Enabled Condition="'$(_IsPublishing)' == 'true'">false</VlcWindowsX86Enabled>
+    <VlcWindowsArm64Enabled Condition="'$(_IsPublishing)' == 'true'">false</VlcWindowsArm64Enabled>
   </PropertyGroup>
   <ItemGroup>
     <!-- DEBUG shop preview only (CCP_SHOP_PREVIEW=1, CCP.Core ShopPreviewBackend.BundledSample): the
