@@ -4,8 +4,10 @@ using System.IO;
 using System.Linq;
 using Avalonia.Threading;
 using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.BackRoom;
 using ConditioningControlPanel.Services.Launcher;
@@ -307,5 +309,162 @@ public sealed partial class GameWindowTests
             Assert.DoesNotContain(sent, x => (string?)x["type"] == "setting");
         }
         finally { s.MotionLevel = old; }
+    });
+
+    [Fact]
+    public void Tc_InitEmitsCapsLighterOggAudioAndShmCompositorFromLinuxProbes() => RunTc("full", (_, w, sent) =>
+    {
+        var s = CoreSettings.Current;
+        var savedLighter = s.LighterEffects;
+        var savedLinuxTier = SoftwareRender.LinuxTier;
+        var oldOgg = GameWindow.TcOggAudioPresent;
+        var oldShm = GameWindow.TcShmCompositorActive;
+        SoftwareRender.ResetForTests();
+        try
+        {
+            SoftwareRender.LinuxTier = true;
+            SoftwareRender.HardwareProbeForTests = () => new RenderBudget.LinuxHardwareCapabilities(
+                SkiaSoftware: false,
+                SoftwareWebKitOrGlEnv: false,
+                Gpus: new[]
+                {
+                    new RenderBudget.LinuxGpuDevice("card0", 0x1002u, 0x13c0u, false),
+                    new RenderBudget.LinuxGpuDevice("card1", 0x10deu, 0x2704u, true),
+                },
+                MemTotalKb: 64L * 1024 * 1024,
+                MemAvailableKb: 32L * 1024 * 1024,
+                ProcessorCount: 16);
+
+            // Capable dual-GPU desktop under Auto -> lighter: false, missing libgstogg.so -> oggAudio: false, SHM compositor -> true
+            s.LighterEffects = LighterEffectsMode.Auto;
+            GameWindow.TcOggAudioPresent = () => false;
+            GameWindow.TcShmCompositorActive = () => true;
+            w.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            var caps = (JObject)sent.Last(f => (string?)f["type"] == "init")["caps"]!;
+            Assert.False((bool)caps["lighter"]!);
+            Assert.False((bool)caps["oggAudio"]!);
+            Assert.True((bool)caps["shmCompositor"]!);
+
+            // Off on SHM compositor host -> lighter: false AND shmCompositor: false (restores full Off fidelity)
+            s.LighterEffects = LighterEffectsMode.Off;
+            w.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            caps = (JObject)sent.Last(f => (string?)f["type"] == "init")["caps"]!;
+            Assert.False((bool)caps["lighter"]!);
+            Assert.False((bool)caps["shmCompositor"]!);
+
+            // On with SHM active -> lighter: true and shmCompositor: true
+            s.LighterEffects = LighterEffectsMode.On;
+            GameWindow.TcOggAudioPresent = () => true;
+            w.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            caps = (JObject)sent.Last(f => (string?)f["type"] == "init")["caps"]!;
+            Assert.True((bool)caps["lighter"]!);
+            Assert.True((bool)caps["oggAudio"]!);
+            Assert.True((bool)caps["shmCompositor"]!);
+
+            // On with zero-copy Mesa -> shmCompositor omitted
+            GameWindow.TcShmCompositorActive = () => null;
+            w.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            caps = (JObject)sent.Last(f => (string?)f["type"] == "init")["caps"]!;
+            Assert.True((bool)caps["lighter"]!);
+            Assert.Null(caps["shmCompositor"]);
+
+            // Constrained hardware under Auto -> lighter: true; Off -> lighter: false
+            SoftwareRender.HardwareProbeForTests = () => new RenderBudget.LinuxHardwareCapabilities(
+                false, false, new[] { new RenderBudget.LinuxGpuDevice("card0", 0x1af4u, 0x1050u, true) },
+                4L * 1024 * 1024, 2L * 1024 * 1024, 4);
+            s.LighterEffects = LighterEffectsMode.Auto;
+            w.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            Assert.True((bool)sent.Last(f => (string?)f["type"] == "init")["caps"]!["lighter"]!);
+
+            s.LighterEffects = LighterEffectsMode.Off;
+            w.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            Assert.False((bool)sent.Last(f => (string?)f["type"] == "init")["caps"]!["lighter"]!);
+
+            // Off Linux (Windows): lighter, oggAudio, and shmCompositor omitted
+            SoftwareRender.LinuxTier = false;
+            GameWindow.TcOggAudioPresent = () => null;
+            GameWindow.TcShmCompositorActive = () => null;
+            w.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            caps = (JObject)sent.Last(f => (string?)f["type"] == "init")["caps"]!;
+            Assert.Null(caps["lighter"]);
+            Assert.Null(caps["oggAudio"]);
+            Assert.Null(caps["shmCompositor"]);
+        }
+        finally
+        {
+            GameWindow.TcShmCompositorActive = oldShm;
+            GameWindow.TcOggAudioPresent = oldOgg;
+            SoftwareRender.ResetForTests();
+            SoftwareRender.LinuxTier = savedLinuxTier;
+            s.LighterEffects = savedLighter;
+        }
+    });
+
+    [Fact]
+    public void Tc_ResolveShmCompositorMatchesForceShmRules()
+    {
+        Assert.Null(GameWindow.ResolveTcShmCompositor(false, _ => "1", _ => true));
+        Assert.True(GameWindow.ResolveTcShmCompositor(true, k => k == LinuxWebKitEnv.ForceShm ? "1" : null, _ => false));
+        Assert.True(GameWindow.ResolveTcShmCompositor(true, _ => null, p => p == "/sys/module/nvidia"));
+        Assert.Null(GameWindow.ResolveTcShmCompositor(true, k => k == LinuxWebKitEnv.ForceShm ? "0" : null, p => p == "/sys/module/nvidia"));
+        Assert.Null(GameWindow.ResolveTcShmCompositor(true, k => k == LinuxWebKitEnv.DisableDmabuf ? "1" : null, p => p == "/sys/module/nvidia"));
+        Assert.Null(GameWindow.ResolveTcShmCompositor(true, _ => null, _ => false));
+    }
+
+    [Fact]
+    public void Tc_LighterEffectsChangeAndLateDetectionPushLiveSettingUntilClose() => RunTc("small", (_, w, sent) =>
+    {
+        var s = CoreSettings.Current;
+        var savedLighter = s.LighterEffects;
+        var savedLinuxTier = SoftwareRender.LinuxTier;
+        var oldShm = GameWindow.TcShmCompositorActive;
+        SoftwareRender.ResetForTests();
+        try
+        {
+            SoftwareRender.LinuxTier = true;
+            GameWindow.TcShmCompositorActive = () => true;
+            s.LighterEffects = LighterEffectsMode.Auto;
+            w.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            sent.Clear();
+
+            // Switching LighterEffects pushes setting frames for both lighter and shmCompositor
+            s.LighterEffects = LighterEffectsMode.On;
+            Assert.Equal(2, sent.Count);
+            Assert.True((bool)Assert.Single(sent, f => (string?)f["type"] == "setting" && (string?)f["key"] == GameWindow.TcKeyLighter)["value"]!);
+            Assert.True((bool)Assert.Single(sent, f => (string?)f["type"] == "setting" && (string?)f["key"] == GameWindow.TcKeyShmCompositor)["value"]!);
+
+            // Off disables both lighter and shmCompositor live even on an SHM host
+            sent.Clear();
+            s.LighterEffects = LighterEffectsMode.Off;
+            Assert.Equal(2, sent.Count);
+            Assert.False((bool)Assert.Single(sent, f => (string?)f["type"] == "setting" && (string?)f["key"] == GameWindow.TcKeyLighter)["value"]!);
+            Assert.False((bool)Assert.Single(sent, f => (string?)f["type"] == "setting" && (string?)f["key"] == GameWindow.TcKeyShmCompositor)["value"]!);
+
+            // Auto re-enables shmCompositor while keeping lighter false on capable GPU
+            sent.Clear();
+            s.LighterEffects = LighterEffectsMode.Auto;
+            Assert.Equal(2, sent.Count);
+            Assert.False((bool)Assert.Single(sent, f => (string?)f["type"] == "setting" && (string?)f["key"] == GameWindow.TcKeyLighter)["value"]!);
+            Assert.True((bool)Assert.Single(sent, f => (string?)f["type"] == "setting" && (string?)f["key"] == GameWindow.TcKeyShmCompositor)["value"]!);
+
+            // Late Skia CPU detection under Auto pushes updated setting frames live
+            sent.Clear();
+            SoftwareRender.Report(true);
+            Assert.True((bool)Assert.Single(sent, f => (string?)f["type"] == "setting" && (string?)f["key"] == GameWindow.TcKeyLighter)["value"]!);
+            Assert.True((bool)Assert.Single(sent, f => (string?)f["type"] == "setting" && (string?)f["key"] == GameWindow.TcKeyShmCompositor)["value"]!);
+
+            // Closing unhooks both settings and SoftwareRender.Detected
+            w.Close();
+            sent.Clear();
+            s.LighterEffects = LighterEffectsMode.Off;
+            Assert.DoesNotContain(sent, x => (string?)x["type"] == "setting");
+        }
+        finally
+        {
+            GameWindow.TcShmCompositorActive = oldShm;
+            SoftwareRender.ResetForTests();
+            SoftwareRender.LinuxTier = savedLinuxTier;
+            s.LighterEffects = savedLighter;
+        }
     });
 }

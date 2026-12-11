@@ -8,6 +8,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Threading;
 using Avalonia;
@@ -38,9 +40,74 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         /// <summary>
         /// Does the lighter FX tier apply? The dev override, else Settings ▸ Performance ▸ Lighter effects:
-        /// On and Off decide; Auto (the default) follows the probe.
+        /// On and Off decide; Auto (the default) follows the Linux hardware capability probe (Skia CPU,
+        /// software WebKit/GL env, virtual-only DRM GPU, or constrained RAM/CPU).
         /// </summary>
-        internal static bool FloorActive => DevOverride ?? (LinuxTier && Decide(Setting, Active));
+        internal static bool FloorActive => DevOverride ?? (LinuxTier && Decide(Setting, AutoDetected));
+
+        /// <summary>
+        /// Effective Auto detection signal: combines the Skia <see cref="Active"/> probe with the vendor-neutral
+        /// Linux hardware capability probe when armed (or when a test supplies <see cref="HardwareProbeForTests"/>).
+        /// </summary>
+        internal static bool? AutoDetected
+            => CurrentHardwareCapabilities() is { } caps
+                ? (caps.NeedsLighterEffects || Active == true)
+                : Active;
+
+        /// <summary>
+        /// Injectable Linux hardware capability probe for tests (null = probe real sysfs/procfs/env when
+        /// <see cref="Armed"/> and <see cref="OperatingSystem.IsLinux"/> are true).
+        /// </summary>
+        internal static Func<RenderBudget.LinuxHardwareCapabilities?>? HardwareProbeForTests { get; set; }
+
+        private static RenderBudget.LinuxHardwareCapabilities? _linuxHardware;
+        private static bool _linuxHardwareProbed;
+        private static readonly object _linuxHardwareLock = new();
+
+        internal static RenderBudget.LinuxHardwareCapabilities? CurrentHardwareCapabilities()
+        {
+            if (HardwareProbeForTests is { } testProbe)
+            {
+                var caps = testProbe();
+                return caps == null ? null : caps with { SkiaSoftware = caps.SkiaSoftware ?? Active };
+            }
+            if (!Armed || !OperatingSystem.IsLinux()) return null;
+            if (!_linuxHardwareProbed)
+            {
+                lock (_linuxHardwareLock)
+                {
+                    if (!_linuxHardwareProbed)
+                    {
+                        _linuxHardware = ProbeRealLinuxHardware();
+                        _linuxHardwareProbed = true;
+                    }
+                }
+            }
+            return _linuxHardware is { } hw ? hw with { SkiaSoftware = Active } : null;
+        }
+
+        private static RenderBudget.LinuxHardwareCapabilities ProbeRealLinuxHardware()
+        {
+            return RenderBudget.ProbeLinuxHardware(
+                Active,
+                Environment.GetEnvironmentVariable,
+                () =>
+                {
+                    try { return Directory.EnumerateDirectories("/sys/class/drm").Select(Path.GetFileName).OfType<string>(); }
+                    catch { return Array.Empty<string>(); }
+                },
+                (card, file) =>
+                {
+                    try { return File.ReadAllText($"/sys/class/drm/{card}/device/{file}"); }
+                    catch { return null; }
+                },
+                () =>
+                {
+                    try { return File.ReadAllText("/proc/meminfo"); }
+                    catch { return null; }
+                },
+                Environment.ProcessorCount);
+        }
 
         /// <summary>
         /// The lighter tier and its Settings row exist on Linux only (WSLg, VMs and desktops whose Skia draws on
@@ -97,6 +164,16 @@ namespace ConditioningControlPanel.Avalonia.Platform
             if (!Armed || Active != null) return;
             try
             {
+                if (OperatingSystem.IsLinux() && CurrentHardwareCapabilities() is { } caps)
+                {
+                    var gpus = caps.Gpus.Count == 0
+                        ? "none"
+                        : string.Join(", ", caps.Gpus.Select(g => $"{g.CardName}:0x{g.VendorId:x4}:0x{g.DeviceId:x4}{(g.IsVirtual ? "(virt)" : "")}"));
+                    Serilog.Log.Information(
+                        "[FXPERF] Linux hardware probe: gpus=[{Gpus}], ram={RamMb}MB (avail {AvailMb}MB), cpus={Cpus}, swWebKitOrGl={SwEnv}, needsLighter={NeedsLighter}, mode={Mode}",
+                        gpus, caps.MemTotalKb / 1024, caps.MemAvailableKb / 1024, caps.ProcessorCount,
+                        caps.SoftwareWebKitOrGlEnv, caps.NeedsLighterEffects, Setting);
+                }
                 var locator = typeof(AvaloniaObject).Assembly.GetType("Avalonia.AvaloniaLocator");
                 var current = locator?.GetProperty("Current", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null);
                 var get = current?.GetType().GetMethod("GetService", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, new[] { typeof(Type) });
@@ -126,7 +203,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             Active = software;
             Serilog.Log.Information(software
                 ? "[FXPERF] Skia is drawing on the CPU (no GPU); lighter effects {Mode}, applied {Applied} (WPF's Performance mode tier)"
-                : "[FXPERF] Skia is drawing on the GPU (lighter effects {Mode}, applied {Applied})", Setting, DevOverride ?? Decide(Setting, software));
+                : "[FXPERF] Skia is drawing on the GPU (lighter effects {Mode}, applied {Applied})", Setting, FloorActive);
             Detected?.Invoke(software);
             // Every running loop re-reads its gate and budget (FX built before the answer read Quality).
             if (FloorActive) Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
@@ -138,6 +215,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
             Active = null;
             DevOverride = ParseOverride(Environment.GetEnvironmentVariable("CCP_SOFTWARE_RENDER"));
             Armed = false;
+            HardwareProbeForTests = null;
+            lock (_linuxHardwareLock)
+            {
+                _linuxHardware = null;
+                _linuxHardwareProbed = false;
+            }
             Interlocked.Exchange(ref _probeAt, 0);
         }
 

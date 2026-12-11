@@ -39,6 +39,10 @@ internal sealed partial class GameWindow
     /// <summary>Test seam: native folder picker for T&amp;C "Pick a whole folder" (null = StorageProvider).</summary>
     internal Func<Task<string?>>? TcPickFolder;
 
+    /// <summary>Test seam: Linux GStreamer Ogg demuxer probe (<c>libgstogg.so</c>), null off Linux.</summary>
+    internal static Func<bool?> TcOggAudioPresent { get; set; } =
+        () => OperatingSystem.IsLinux() ? LinuxDependencies.GstPluginPresent("libgstogg.so") : null;
+
     /// <summary>Test seam: the library sources (WPF ReadLibrary: the Flash Images disk pool and the ticked videos).</summary>
     internal static Func<IEnumerable<TcOwnMediaRules.Source>> TcLibrarySources = () =>
     {
@@ -260,7 +264,7 @@ internal sealed partial class GameWindow
         _tcPictureAsk = null;
         _tcPictureOffset = 0;
         _tcPicturesOffInWindow = false;
-        if (_server != null) _server.TcFolder = null;
+        _server?.SetTcFolder(null);
     }
 
     /// <summary>WPF OnOwnMediaList (7c9a76bca3): the ticked library, read off the UI thread, one read at a time,
@@ -305,13 +309,14 @@ internal sealed partial class GameWindow
                 return;
             }
             var fullFolder = Path.GetFullPath(folder);
+            server.SetTcFolder(fullFolder);
             var rows = await Task.Run(() =>
             {
                 var sources = EnumerateTcFolderSources(fullFolder);
                 return TcOwnMediaRules.Rows(sources, fullFolder, TcWebpAnimates, TcStat, new Random(), server.TcFolderUrl);
             });
             if (!_tcOpen || _closing) return;
-            server.TcFolder = rows.Count > 0 ? fullFolder : null;
+            if (rows.Count == 0) server.SetTcFolder(null);
             Log.Information("Tc: picked folder answered with {N} files", rows.Count);
             Post(TcOwnMediaRules.Frame(rows, fullFolder, asked: true));
         }

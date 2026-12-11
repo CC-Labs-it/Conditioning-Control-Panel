@@ -2,6 +2,7 @@
 import { mountVolumeSlider } from './volume-slider.js';
 import { phoneTag, phoneToyCss } from './phone-toy.js';  // phone cockpit
 import { readMedia, remoteFile } from '../media-base.js';  // CCP 7.4.3: tracks the host keeps off disk
+import { frameRect } from '../perf.js';
 /* Phone cockpit (handoff-1129/tc-phone-cockpit, owner: "make its waveform bigger with play/pause and skip clearly visible on
  * it, the animation below unchanged"): the pill fills the width, play/pause and skip sit on a tall waveform, the desk art
  * under it is untouched. Back stays on the opened radio. */
@@ -78,7 +79,7 @@ export function mountLofi(ctx) {
     if (!removed) ctx.toast('Lo-fi Radio could not load.');
   });
   ctx.frame((_dt, now) => {
-    if ((host.dock?.visible ?? host.getClientRects().length > 0) && !phoneTag(host)) player?.tick(now, ctx.gentle || ctx.reduced);
+    if ((host.dock?.visible ?? frameRect(host).width > 0) && !phoneTag(host)) player?.tick(now, ctx.gentle || ctx.reduced);
   });
   return { off() { removed = true; player?.destroy(); } };
 }

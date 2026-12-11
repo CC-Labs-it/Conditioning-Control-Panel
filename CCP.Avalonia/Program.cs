@@ -26,14 +26,148 @@ namespace ConditioningControlPanel.Avalonia
             // libc only: programs .NET launches (xdg-open, a browser) get .NET's copy and must keep the user's saved volume and mute.
             if (ConditioningControlPanel.Services.LinuxWebKitEnv.PulsePropDefault(Environment.GetEnvironmentVariable(pulse)) is { } props)
                 setenv(pulse, props, 0);
+            var gstRank = ConditioningControlPanel.Services.LinuxWebKitEnv.GstPluginFeatureRank;
+            // libc only: keep WebKitGTK off multi-clip hw video decoder deadlocks without affecting external browsers.
+            if (ConditioningControlPanel.Services.LinuxWebKitEnv.GstPluginFeatureRankDefault(Environment.GetEnvironmentVariable(gstRank)) is { } ranks)
+                setenv(gstRank, ranks, 0);
+            var invisibleVideo = ConditioningControlPanel.Services.LinuxWebKitEnv.AllowInvisibleVideoPlayback;
+            // libc only: bypass WebKitGTK managePlayerSuspend() STATE_LOCK deadlock on hidden/preloaded <video> elements.
+            if (ConditioningControlPanel.Services.LinuxWebKitEnv.AllowInvisibleVideoPlaybackDefault(Environment.GetEnvironmentVariable(invisibleVideo)) is { } allowInvisible)
+                setenv(invisibleVideo, allowInvisible, 0);
+            var playbin3 = ConditioningControlPanel.Services.LinuxWebKitEnv.UsePlaybin3;
+            // libc only: use playbin3 for local HTTP <video loop> streams (matches blob: URLs, avoids playbin2 queue2/doSeek deadlock).
+            if (ConditioningControlPanel.Services.LinuxWebKitEnv.UsePlaybin3Default(Environment.GetEnvironmentVariable(playbin3)) is { } usePlaybin3)
+                setenv(playbin3, usePlaybin3, 0);
             var name = ConditioningControlPanel.Services.LinuxWebKitEnv.ForceShm;
             // CCP_NVIDIA_PROBE replaces the probe paths, as in the tarball launcher: the test seam (WebKitEnvStartupTests).
             var seam = Environment.GetEnvironmentVariable("CCP_NVIDIA_PROBE")?.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             static bool Exists(string p) => System.IO.File.Exists(p) || System.IO.Directory.Exists(p);
-            if (ConditioningControlPanel.Services.LinuxWebKitEnv.ForceShmDefault(Environment.GetEnvironmentVariable,
-                    p => seam is null ? Exists(p) : Array.Exists(seam, Exists)) is not { } value) return;
+            bool Probe(string p) => seam is null ? Exists(p) : Array.Exists(seam, Exists);
+            var gstGlSink = ConditioningControlPanel.Services.LinuxWebKitEnv.DisableGstGlSink;
+            if (ConditioningControlPanel.Services.LinuxWebKitEnv.DisableGstGlSinkDefault(Environment.GetEnvironmentVariable, Probe) is { } noGlSink)
+                setenv(gstGlSink, noGlSink, 0);
+            var throttleFps = ConditioningControlPanel.Services.LinuxWebKitEnv.DisplayRefreshThrottleFps;
+            int? refreshHz = int.TryParse(Environment.GetEnvironmentVariable("CCP_DISPLAY_REFRESH_HZ"),
+                System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsedHz) && parsedHz > 0
+                ? parsedHz
+                : ProbeDrmRefreshHz(Environment.GetEnvironmentVariable("CCP_DRM_DIR"));
+            // libc only: pace WebKit DisplayLink rAF under ForceShm on high-Hz displays without affecting child processes.
+            if (ConditioningControlPanel.Services.LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(Environment.GetEnvironmentVariable, Probe, refreshHz) is { } fpsVal)
+                setenv(throttleFps, fpsVal, 0);
+            if (ConditioningControlPanel.Services.LinuxWebKitEnv.ForceShmDefault(Environment.GetEnvironmentVariable, Probe) is not { } value) return;
             Environment.SetEnvironmentVariable(name, value);
             setenv(name, value, 0);
+        }
+
+        /// <summary>
+        /// Vendor-neutral, zero-fork Linux probe of active DRM CRTC refresh rates (card0..card7) via libdrm.so.2.
+        /// Returns the highest active refresh rate in Hz, or null when DRM/libdrm is unavailable.
+        /// </summary>
+        internal static int? ProbeDrmRefreshHz(string? drmDir = null)
+        {
+            if (!OperatingSystem.IsLinux()) return null;
+            var dir = string.IsNullOrEmpty(drmDir) ? "/dev/dri" : drmDir;
+            if (!System.IO.Directory.Exists(dir)) return null;
+            if (!System.Runtime.InteropServices.NativeLibrary.TryLoad("libdrm.so.2", out var libdrm)) return null;
+            try
+            {
+                if (!System.Runtime.InteropServices.NativeLibrary.TryGetExport(libdrm, "drmModeGetResources", out var getResPtr)
+                    || !System.Runtime.InteropServices.NativeLibrary.TryGetExport(libdrm, "drmModeFreeResources", out var freeResPtr)
+                    || !System.Runtime.InteropServices.NativeLibrary.TryGetExport(libdrm, "drmModeGetCrtc", out var getCrtcPtr)
+                    || !System.Runtime.InteropServices.NativeLibrary.TryGetExport(libdrm, "drmModeFreeCrtc", out var freeCrtcPtr))
+                    return null;
+
+                var getRes = System.Runtime.InteropServices.Marshal.GetDelegateForFunctionPointer<DrmGetResourcesFn>(getResPtr);
+                var freeRes = System.Runtime.InteropServices.Marshal.GetDelegateForFunctionPointer<DrmFreePtrFn>(freeResPtr);
+                var getCrtc = System.Runtime.InteropServices.Marshal.GetDelegateForFunctionPointer<DrmGetCrtcFn>(getCrtcPtr);
+                var freeCrtc = System.Runtime.InteropServices.Marshal.GetDelegateForFunctionPointer<DrmFreePtrFn>(freeCrtcPtr);
+
+                int maxHz = 0;
+                for (int card = 0; card < 8; card++)
+                {
+                    var path = dir.TrimEnd('/') + "/card" + card;
+                    if (!System.IO.File.Exists(path)) continue;
+                    try
+                    {
+                        using var handle = System.IO.File.OpenHandle(path, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite);
+                        var fd = (int)handle.DangerousGetHandle();
+                        var resPtr = getRes(fd);
+                        if (resPtr == IntPtr.Zero) continue;
+                        try
+                        {
+                            var res = System.Runtime.InteropServices.Marshal.PtrToStructure<DrmModeRes>(resPtr);
+                            if (res.crtcs == IntPtr.Zero || res.count_crtcs <= 0) continue;
+                            for (int i = 0; i < res.count_crtcs; i++)
+                            {
+                                var crtcId = (uint)System.Runtime.InteropServices.Marshal.ReadInt32(res.crtcs, i * sizeof(uint));
+                                var crtcPtr = getCrtc(fd, crtcId);
+                                if (crtcPtr == IntPtr.Zero) continue;
+                                try
+                                {
+                                    var crtc = System.Runtime.InteropServices.Marshal.PtrToStructure<DrmModeCrtc>(crtcPtr);
+                                    if (crtc.mode_valid == 0) continue;
+                                    int hz = crtc.mode.vrefresh > 0
+                                        ? (int)crtc.mode.vrefresh
+                                        : (crtc.mode.htotal > 0 && crtc.mode.vtotal > 0 && crtc.mode.clock > 0
+                                            ? (int)Math.Round(crtc.mode.clock * 1000.0 / ((double)crtc.mode.htotal * crtc.mode.vtotal))
+                                            : 0);
+                                    if (hz > maxHz) maxHz = hz;
+                                }
+                                finally { freeCrtc(crtcPtr); }
+                            }
+                        }
+                        finally { freeRes(resPtr); }
+                    }
+                    catch { }
+                }
+                return maxHz > 0 ? maxHz : null;
+            }
+            catch { return null; }
+            finally { System.Runtime.InteropServices.NativeLibrary.Free(libdrm); }
+        }
+
+        [System.Runtime.InteropServices.UnmanagedFunctionPointer(System.Runtime.InteropServices.CallingConvention.Cdecl)]
+        private delegate IntPtr DrmGetResourcesFn(int fd);
+        [System.Runtime.InteropServices.UnmanagedFunctionPointer(System.Runtime.InteropServices.CallingConvention.Cdecl)]
+        private delegate IntPtr DrmGetCrtcFn(int fd, uint crtcId);
+        [System.Runtime.InteropServices.UnmanagedFunctionPointer(System.Runtime.InteropServices.CallingConvention.Cdecl)]
+        private delegate void DrmFreePtrFn(IntPtr ptr);
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct DrmModeRes
+        {
+            public int count_fbs;
+            public IntPtr fbs;
+            public int count_crtcs;
+            public IntPtr crtcs;
+            public int count_connectors;
+            public IntPtr connectors;
+            public int count_encoders;
+            public IntPtr encoders;
+            public uint min_width, max_width, min_height, max_height;
+        }
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct DrmModeModeInfo
+        {
+            public uint clock;
+            public ushort hdisplay, hsync_start, hsync_end, htotal, hskew;
+            public ushort vdisplay, vsync_start, vsync_end, vtotal, vscan;
+            public uint vrefresh;
+            public uint flags;
+            public uint type;
+            public uint name0, name1, name2, name3, name4, name5, name6, name7;   // 32-byte DRM_DISPLAY_MODE_LEN
+        }
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct DrmModeCrtc
+        {
+            public uint crtc_id;
+            public uint buffer_id;
+            public uint x, y, width, height;
+            public int mode_valid;
+            public DrmModeModeInfo mode;
+            public int gamma_size;
         }
 
         // A broken a11y bus made GTK's ATK bridge crash the app when a web game opened (LinuxWebKitEnv.NoAtBridge).
@@ -106,6 +240,13 @@ namespace ConditioningControlPanel.Avalonia
                     Console.WriteLine(Format(Environment.GetEnvironmentVariables()[atBridge] as string));
                     Console.WriteLine(Format(new System.Diagnostics.ProcessStartInfo().Environment.TryGetValue(atBridge, out var inherited) ? inherited : null));
                     Console.WriteLine(new System.Diagnostics.ProcessStartInfo().Environment.TryGetValue(ConditioningControlPanel.Services.LinuxWebKitEnv.PulseProp, out var child) ? "=" + child : "unset");
+                    Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.GstPluginFeatureRank));
+                    Console.WriteLine(new System.Diagnostics.ProcessStartInfo().Environment.TryGetValue(ConditioningControlPanel.Services.LinuxWebKitEnv.GstPluginFeatureRank, out var gstChild) ? "=" + gstChild : "unset");
+                    Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.DisableGstGlSink));
+                    Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.AllowInvisibleVideoPlayback));
+                    Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.UsePlaybin3));
+                    Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.DisplayRefreshThrottleFps));
+                    Console.WriteLine(new System.Diagnostics.ProcessStartInfo().Environment.TryGetValue(ConditioningControlPanel.Services.LinuxWebKitEnv.DisplayRefreshThrottleFps, out var throttleChild) ? "=" + throttleChild : "unset");
                     return 0;
                 }
             }
@@ -434,7 +575,8 @@ namespace ConditioningControlPanel.Avalonia
                 .LogToTrace()
                 // Home keeps ~85 MB of tile pictures on the GPU; Avalonia's default 28 MB Skia cache
                 // re-uploaded them every frame (Platform/RenderBudget.cs has the trace numbers).
-                .With(new SkiaOptions { MaxGpuResourceSizeBytes = Platform.RenderBudget.GpuResourceCacheBytes });
+                // On Linux, share GPU VRAM with WebKitGTK sub-processes via the 128 MB Linux cap.
+                .With(new SkiaOptions { MaxGpuResourceSizeBytes = OperatingSystem.IsLinux() ? Platform.RenderBudget.LinuxGpuResourceCacheBytes : Platform.RenderBudget.GpuResourceCacheBytes });
             Platform.RenderLoopStormSink.Install();   // a GL failure every render tick: one stack, then a warning a minute
             if (OperatingSystem.IsWindows())
                 builder = builder.With(Win32Options());

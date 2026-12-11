@@ -8,6 +8,7 @@
 using System;
 using System.ComponentModel;
 using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.BackRoom;
@@ -24,9 +25,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>The shared pulse seam (tests swap it); a level of 0 is the stop.</summary>
         internal Action<BackRoomHaptic> TcHaptic = BackRoomHapticDirector.OnHaptic;
 
+        internal const string TcKeyLighter = "lighter";
+        internal const string TcKeyShmCompositor = "shmCompositor";
+
         private HapticService? _tcToys;
         private AppSettings? _tcSettings;
         private SettingsService? _tcSettingsService;
+        private bool? _tcLastLighter;
+        private bool? _tcLastShmCompositor;
+        private bool _tcSoftwareSubscribed;
 
         /// <summary>WPF ToysReady (TcHostService.Feel.cs:30): what <c>caps.toysConnected</c> reports.</summary>
         private static bool TcToysReady => HapticsAccess.IsOpen
@@ -65,13 +72,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             {
                 if (_tcSettings != null) _tcSettings.PropertyChanged -= OnTcSettingChanged;
                 if (_tcSettingsService != null) _tcSettingsService.CurrentReplaced -= OnTcSettingsReplaced;
+                if (_tcSoftwareSubscribed)
+                {
+                    SoftwareRender.Detected -= OnTcSoftwareRenderDetected;
+                    _tcSoftwareSubscribed = false;
+                }
                 _tcSettings = null;
                 _tcSettingsService = null;
-                if (!on) return;
+                if (!on)
+                {
+                    _tcLastLighter = null;
+                    _tcLastShmCompositor = null;
+                    return;
+                }
                 _tcSettings = CoreSettings.Current;
                 _tcSettings.PropertyChanged += OnTcSettingChanged;
                 _tcSettingsService = CoreSettings.Service;
                 if (_tcSettingsService != null) _tcSettingsService.CurrentReplaced += OnTcSettingsReplaced;
+                SoftwareRender.Detected += OnTcSoftwareRenderDetected;
+                _tcSoftwareSubscribed = true;
             }
             catch (Exception ex) { Diag.Swallowed(ex); }
         }
@@ -85,18 +104,46 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             WatchTcFeel(true);
             PushTcSetting(TcFeelRules.KeyGentle);
             PushTcSetting(TcFeelRules.KeyMotion);
+            PushTcLighter(onlyIfChanged: false);
         });
 
         private void OnTcSettingChanged(object? sender, PropertyChangedEventArgs e)
         {
+            // LighterEffects lives strictly in Avalonia (TcFeelRules.KeyFor must stay untouched for WPF).
+            if (e.PropertyName == nameof(AppSettings.LighterEffects))
+            {
+                OnTcUi(() => PushTcLighter(onlyIfChanged: false));
+                return;
+            }
             var key = TcFeelRules.KeyFor(e.PropertyName);
             if (key != null) OnTcUi(() => PushTcSetting(key));
         }
+
+        private void OnTcSoftwareRenderDetected(bool _)
+            => OnTcUi(() => PushTcLighter(onlyIfChanged: true));
 
         private static void OnTcUi(Action a)
         {
             if (Dispatcher.UIThread.CheckAccess()) a();
             else Dispatcher.UIThread.Post(a);
+        }
+
+        private void PushTcLighter(bool onlyIfChanged)
+        {
+            if (!_tcOpen || _closing || !IsReady || !SoftwareRender.LinuxTier) return;
+            try
+            {
+                var s = CoreSettings.Current;
+                bool lighter = SoftwareRender.FloorActive;
+                bool shmCompositor = EffectiveTcShmCompositor(SoftwareRender.LinuxTier, TcShmCompositorActive(), s.LighterEffects) == true;
+                bool changed = _tcLastLighter != lighter || (_tcLastShmCompositor ?? false) != shmCompositor;
+                if (onlyIfChanged && !changed) return;
+                _tcLastLighter = lighter;
+                _tcLastShmCompositor = shmCompositor;
+                Post(TcFeelRules.SettingFrame(TcKeyLighter, lighter));
+                Post(TcFeelRules.SettingFrame(TcKeyShmCompositor, shmCompositor));
+            }
+            catch (Exception ex) { Log.Debug("Tc: setting {Key} push failed: {E}", TcKeyLighter, ex.Message); }
         }
 
         /// <summary>WPF PushSetting (:114): the app's current value for one key.</summary>

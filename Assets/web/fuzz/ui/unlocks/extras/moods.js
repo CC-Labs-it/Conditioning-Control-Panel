@@ -9,6 +9,7 @@ import { moodOf, watchTip } from '../../../sim/moods.js';
 import { getEmi } from './emi.js';
 import { arrive, buyLine } from './emi-unlocks.js';
 import { picker } from './kit.js';
+import { isLighter, isShmPaced } from '../../perf.js';
 
 const EMOJI_FONT = '"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif';
 const contentOf = (id) => MOODS.find((m) => m.id === id);
@@ -45,7 +46,7 @@ export const MOOD_UNLOCKS = {
   /* Pink Day: a blush on the page and a few petals. Gentle keeps the blush. */
   m_pink: mood((ctx) => {
     ctx.el('div', 'position:absolute;inset:0;background:rgba(255,105,180,.1);', null, 'wash');
-    if (ctx.gentle) return;
+    if (ctx.gentle || isLighter() || isShmPaced()) return;
     const { w, h: H } = ctx.bounds();
     const count = w < 760 ? 4 : 7;
     for (let i = 0; i < count; i++) {

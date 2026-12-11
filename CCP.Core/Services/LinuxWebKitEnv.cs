@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 
 namespace ConditioningControlPanel.Services
 {
@@ -43,5 +44,98 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>The value to set for <see cref="PulseProp"/>, or null to keep a value the user set.</summary>
         public static string? PulsePropDefault(string? current) => current is null ? NoStreamRestore : null;
+
+        /// <summary>
+        /// GStreamer hardware video decoders (NVIDIA nvcodec, VA-API va/vaapi, V4L2 stateless) sit at PRIMARY+1 (257),
+        /// above software libav (256). Minigames rapidly cycle many short &lt;video&gt; elements inside WebKitWebProcess:
+        /// on NVIDIA each nvcodec clip allocates a ~300 MB CUDA NVDEC context and blocks the WebKit main thread in
+        /// futex_wait for 8 to 67 s on teardown; on hybrid iGPU+dGPU and low-slot VPUs (AMD, Intel, ARM/SoC) hardware
+        /// decoders hit cross-GPU stalls or decoder-slot limits. Demoting them to rank 1 keeps software decoders
+        /// (avdec_*, vpx, openh264) preferred while still allowing hardware decode as a last-resort fallback if no
+        /// software decoder is installed. Applied via libc setenv only so user-launched apps keep full hardware decode.
+        /// </summary>
+        public const string GstPluginFeatureRank = "GST_PLUGIN_FEATURE_RANK";
+        public const string GstLowPriorityHwDecoders =
+            "nvh264dec:1,nvh265dec:1,nvav1dec:1,nvvp9dec:1,nvvp8dec:1,nvh264sldec:1,nvh265sldec:1,nvav1sldec:1,"
+            + "nvmpeg2videodec:1,nvmpeg4videodec:1,nvmpegvideodec:1,nvjpegdec:1,"
+            + "vah264dec:1,vah265dec:1,vaav1dec:1,vavp9dec:1,vavp8dec:1,vajpegdec:1,vampeg2dec:1,vavp9alphadecodebin:1,"
+            + "vaapidecodebin:1,vaapih264dec:1,vaapih265dec:1,vaapivp9dec:1,vaapivp8dec:1,vaapiav1dec:1,vaapimpeg2dec:1,vaapijpegdec:1,"
+            + "v4l2slh264dec:1,v4l2slh265dec:1,v4l2slvp9dec:1,v4l2slav1dec:1,"
+            + "v4l2h264dec:1,v4l2h265dec:1,v4l2vp8dec:1,v4l2vp9dec:1";
+
+        /// <summary>The value to set for <see cref="GstPluginFeatureRank"/>, or null to keep a value the user set.</summary>
+        public static string? GstPluginFeatureRankDefault(string? current) => current is null ? GstLowPriorityHwDecoders : null;
+
+        /// <summary>
+        /// On NVIDIA with WEBKIT_DMABUF_RENDERER_FORCE_SHM=1, GStreamer's GL video sink (gstglcontext) spins up extra
+        /// NVIDIA EGL contexts inside WebKitWebProcess and contends with ThreadedCompositor during rapid &lt;video&gt;
+        /// swaps; under software GL or disabled DMA-BUF (VMs/Xvfb), gstglcontext also falls back to slow software GL
+        /// texture uploads. Disabling only the GStreamer GL sink keeps WebKit GPU compositing on while avoiding GL stalls.
+        /// </summary>
+        public const string DisableGstGlSink = "WEBKIT_GST_DISABLE_GL_SINK";
+
+        /// <summary>The value to set for <see cref="DisableGstGlSink"/>, or null to leave the environment alone.</summary>
+        public static string? DisableGstGlSinkDefault(Func<string, string?> env, Func<string, bool> exists) =>
+            env(DisableGstGlSink) is null
+            && (Array.Exists(NvidiaProbes, p => exists(p))
+                || env("LIBGL_ALWAYS_SOFTWARE") == "1"
+                || env(DisableDmabuf) == "1")
+                ? "1"
+                : null;
+
+        /// <summary>
+        /// WebKitGTK's MediaPlayerPrivateGStreamer::managePlayerSuspend() automatically suspends/resumes off-screen
+        /// or hidden &lt;video&gt; elements by synchronously calling gst_element_set_state() on the WebKit main thread.
+        /// Under multi-clip minigame workloads (off-screen preloaders, fading screens), that state change deadlocks
+        /// on GStreamer's element STATE_LOCK (pthread_mutex_lock) for 8 to 67 s until WatchDogQueue aborts the web
+        /// process (confirmed in 2026-12-11 WebKitGTK 2.54.4 coredumps). Setting this to "1" bypasses the broken
+        /// visibility suspend/resume path on all GPUs and distros while pages still pause clips explicitly.
+        /// </summary>
+        public const string AllowInvisibleVideoPlayback = "WEBKIT_GST_ALLOW_PLAYBACK_OF_INVISIBLE_VIDEOS";
+
+        /// <summary>The value to set for <see cref="AllowInvisibleVideoPlayback"/>, or null to keep a value the user set.</summary>
+        public static string? AllowInvisibleVideoPlaybackDefault(string? current) => current is null ? "1" : null;
+
+        /// <summary>
+        /// WebKitGTK already uses GStreamer's playbin3 for blob: and mediastream: URLs, but falls back to legacy
+        /// playbin2 for http://127.0.0.1 local asset server URLs. Under looping &lt;video&gt; elements, playbin2 hits
+        /// a 3-thread deadlock between webkitwebsrc (blocked pushing into queue2), doSeek (holding playbin STATE_LOCK
+        /// while waiting in webKitWebSrcEvent -> gst_pad_pause_task), and HTMLMediaElement::pausePlayer on the main
+        /// thread (confirmed via gdb on WebKitGTK 2.54.4 coredump 1233051). Setting WEBKIT_GST_USE_PLAYBIN3=1 puts
+        /// local HTTP videos on the same playbin3 pipeline that blob: videos already use.
+        /// </summary>
+        public const string UsePlaybin3 = "WEBKIT_GST_USE_PLAYBIN3";
+
+        /// <summary>The value to set for <see cref="UsePlaybin3"/>, or null to keep a value the user set.</summary>
+        public static string? UsePlaybin3Default(string? current) => current is null ? "1" : null;
+
+        /// <summary>
+        /// Under WEBKIT_DMABUF_RENDERER_FORCE_SHM=1 on high-Hz monitors (e.g. 500 Hz / 360 Hz / 144 Hz),
+        /// WebKitGTK's DisplayLink runs requestAnimationFrame at full monitor Hz. WebKitGTK 2.54.4 accepts
+        /// WEBKIT_DISPLAY_REFRESH_THROTTLE_FPS only when it evenly divides the display refresh rate; "20"
+        /// divides 60/100/120/180/240/300/360/500 Hz cleanly, cutting WebKitWebProcess main-thread CPU.
+        /// </summary>
+        public const string DisplayRefreshThrottleFps = "WEBKIT_DISPLAY_REFRESH_THROTTLE_FPS";
+
+        private static readonly int[] ThrottleFpsCandidates = { 20, 24, 18, 15, 25, 30, 16, 12, 10 };
+
+        /// <summary>Picks an even divisor near 20 fps for <paramref name="refreshRateHz"/>, or "20" when unknown.</summary>
+        public static string? ChooseDisplayRefreshThrottleFps(int? refreshRateHz)
+        {
+            if (refreshRateHz is not { } hz || hz <= 0) return "20";
+            if (hz <= 24) return null;
+            foreach (var fps in ThrottleFpsCandidates)
+                if (fps < hz && hz % fps == 0) return fps.ToString(CultureInfo.InvariantCulture);
+            return null;
+        }
+
+        /// <summary>The value to set for <see cref="DisplayRefreshThrottleFps"/> when SHM compositing is active, or null.</summary>
+        public static string? DisplayRefreshThrottleFpsDefault(Func<string, string?> env, Func<string, bool> exists, int? refreshRateHz = null)
+        {
+            if (env(DisplayRefreshThrottleFps) is not null) return null;
+            var shmActive = ForceShmDefault(env, exists) == "1"
+                || (env(ForceShm) == "1" && env(DisableDmabuf) != "1");
+            return shmActive ? ChooseDisplayRefreshThrottleFps(refreshRateHz) : null;
+        }
     }
 }

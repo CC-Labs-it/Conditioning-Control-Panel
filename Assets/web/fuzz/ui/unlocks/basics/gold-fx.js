@@ -7,7 +7,7 @@
 
 import { CONFIG } from '../../../data/config.js';
 import { docOf, play, rings, sfx, spawn } from './fx.js';
-import { fixOn, frameRect } from '../../perf.js';
+import { fixOn, frameRect, isLighter, isShmPaced } from '../../perf.js';
 
 const GOLD = '#f6cf3a', GOLD_DEEP = '#d9a10f', GOLD_INK = '#3a2a00', STAMP = '#d42f86';
 const SIZE = 84;
@@ -35,7 +35,7 @@ function boilHand(frame) {
 }
 /** The seed a redraw's hand starts over from once the silhouette is set (owner 2026-11-08, sketchbook boil). */
 const takeSeed = (base, frame) => 4099 + base * 131 + frame * 7919;
-function crayonStarSvg(frame = 0) {
+function crayonStarSvg(frame = 0, plain = isLighter() || isShmPaced()) {
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const hand = boilHand(frame), fs = frame * 13;
@@ -79,18 +79,19 @@ function crayonStarSvg(frame = 0) {
   const mask = (k, b) => '<feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 ' + k + ' ' + b + '" result="m"/>';
   const wob = (sd, fr, sc) => '<feTurbulence type="fractalNoise" baseFrequency="' + fr + '" numOctaves="2" seed="' + sd + '" result="w"/><feDisplacementMap in="SourceGraphic" in2="w" scale="' + sc + '" xChannelSelector="R" yChannelSelector="G" result="s"/>';
   const grain = (id, sd, fr, sc, k, b) => '<filter id="' + id + '" x="-20%" y="-20%" width="140%" height="140%">' + wob(sd, fr, sc) + '<feTurbulence type="fractalNoise" baseFrequency="0.5 1.6" numOctaves="2" seed="' + (sd + 3) + '" result="n"/>' + mask(k, b) + '<feComposite in="s" in2="m" operator="in"/></filter>';
-  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 -6 112 112"><defs>'
-    + '<filter id="cut" x="-20%" y="-20%" width="140%" height="140%"><feTurbulence type="turbulence" baseFrequency="0.05" numOctaves="2" seed="' + (4 + fs) + '" result="w"/><feDisplacementMap in="SourceGraphic" in2="w" scale="6" xChannelSelector="R" yChannelSelector="G"/></filter>'
-    + grain('wax', 7 + fs, 0.06, 3, -2.6, 2.1) + grain('wax2', 9 + fs, 0.08, 3.5, -3.2, 2.3) + grain('line', 11 + fs, 0.07, 2.6, -2.4, 2.05)
-    + '<mask id="in"><path d="' + d + '" fill="#fff" stroke="#fff" stroke-width="5" stroke-linejoin="round"/></mask></defs>'
-    + '<g filter="url(#cut)"><path d="' + d + '" fill="#d8cfb8" stroke="#d8cfb8" stroke-width="19" stroke-linejoin="round"/><path d="' + d + '" fill="#fffdf5" stroke="#fffdf5" stroke-width="17.5" stroke-linejoin="round"/></g>'
-    + '<g mask="url(#in)">'
-    + '<g filter="url(#wax)"><path d="' + d + '" fill="#ffe27a" opacity=".3"/></g>'
-    + '<g filter="url(#wax)"><path d="' + zig(0.55, 5.6, 40, 10) + '" fill="none" stroke="#f7c21a" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round"/></g>'
-    + '<g filter="url(#wax2)" opacity=".45"><path d="' + zig(0.2, 13, 30, 18) + '" fill="none" stroke="#eb9f0c" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/></g>'
-    + '<g filter="url(#wax2)" opacity=".55"><path d="' + zig(1.9, 11, 26, 20) + '" fill="none" stroke="#fff3b0" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></g>'
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 -6 112 112">'
+    + (plain ? '' : '<defs>'
+      + '<filter id="cut" x="-20%" y="-20%" width="140%" height="140%"><feTurbulence type="turbulence" baseFrequency="0.05" numOctaves="2" seed="' + (4 + fs) + '" result="w"/><feDisplacementMap in="SourceGraphic" in2="w" scale="6" xChannelSelector="R" yChannelSelector="G"/></filter>'
+      + grain('wax', 7 + fs, 0.06, 3, -2.6, 2.1) + grain('wax2', 9 + fs, 0.08, 3.5, -3.2, 2.3) + grain('line', 11 + fs, 0.07, 2.6, -2.4, 2.05)
+      + '<mask id="in"><path d="' + d + '" fill="#fff" stroke="#fff" stroke-width="5" stroke-linejoin="round"/></mask></defs>')
+    + '<g' + (plain ? '' : ' filter="url(#cut)"') + '><path d="' + d + '" fill="#d8cfb8" stroke="#d8cfb8" stroke-width="19" stroke-linejoin="round"/><path d="' + d + '" fill="#fffdf5" stroke="#fffdf5" stroke-width="17.5" stroke-linejoin="round"/></g>'
+    + '<g' + (plain ? '' : ' mask="url(#in)"') + '>'
+    + '<g' + (plain ? '' : ' filter="url(#wax)"') + '><path d="' + d + '" fill="#ffe27a" opacity=".3"/></g>'
+    + '<g' + (plain ? '' : ' filter="url(#wax)"') + '><path d="' + zig(0.55, 5.6, 40, 10) + '" fill="none" stroke="#f7c21a" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round"/></g>'
+    + '<g' + (plain ? '' : ' filter="url(#wax2)"') + ' opacity=".45"><path d="' + zig(0.2, 13, 30, 18) + '" fill="none" stroke="#eb9f0c" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/></g>'
+    + '<g' + (plain ? '' : ' filter="url(#wax2)"') + ' opacity=".55"><path d="' + zig(1.9, 11, 26, 20) + '" fill="none" stroke="#fff3b0" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></g>'
     + '</g>'
-    + '<g filter="url(#line)" fill="none" stroke-linecap="round">'
+    + '<g' + (plain ? '' : ' filter="url(#line)"') + ' fill="none" stroke-linecap="round">'
     + '<path d="' + edges(0) + '" stroke="#a65f08" stroke-width="3.4"/>'
     + '<path d="' + edges(1) + '" stroke="#c27a0a" stroke-width="2.2" opacity=".85"/>'
     + '<path d="' + edges(2) + '" stroke="#8f4f06" stroke-width="1.5" opacity=".6"/>'
@@ -98,7 +99,7 @@ function crayonStarSvg(frame = 0) {
 }
 /** Two more hand-drawn stars from the same box of crayons (owner 2026-11-08 approved A, B and C of four):
  * B is filled with quick loops and leaves an edge open, C is rushed and lopsided with strokes well over the lines. */
-function starVariant(o, frame = 0) {
+function starVariant(o, frame = 0, plain = isLighter() || isShmPaced()) {
   let seed = o.seed;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const hand = boilHand(frame), fs = frame * 13, h = (n, a = 2.2) => f1(n + hand(a));
@@ -160,19 +161,20 @@ function starVariant(o, frame = 0) {
   const wob = (sd, fr, sc) => '<feTurbulence type="fractalNoise" baseFrequency="' + fr + '" numOctaves="2" seed="' + sd + '" result="w"/><feDisplacementMap in="SourceGraphic" in2="w" scale="' + sc + '" xChannelSelector="R" yChannelSelector="G" result="s"/>';
   const grain = (id, sd, fr, sc, k, b) => '<filter id="' + id + '" x="-20%" y="-20%" width="140%" height="140%">' + wob(sd, fr, sc) + '<feTurbulence type="fractalNoise" baseFrequency="0.5 1.6" numOctaves="2" seed="' + (sd + 3) + '" result="n"/>' + mask(k, b) + '<feComposite in="s" in2="m" operator="in"/></filter>';
   const fill = o.loops
-    ? '<g filter="url(#wax)"><path d="' + loops(60, o.loops) + '" fill="none" stroke="#f7c21a" stroke-width="4" stroke-linecap="round"/></g>'
-    : '<g filter="url(#wax)"><path d="' + zig(o.ang, o.step, 40, 12) + '" fill="none" stroke="#f7c21a" stroke-width="' + o.sw + '" stroke-linejoin="round" stroke-linecap="round"/></g>';
-  const shade = o.shade ? '<g filter="url(#wax2)" opacity=".8"><clipPath id="sh"><path d="M50 52 L110 52 L110 110 L50 110Z"/></clipPath><path clip-path="url(#sh)" d="' + zig(o.ang + 0.25, 3.8, 40, 6) + '" fill="none" stroke="#e5850a" stroke-width="2.6" stroke-linecap="round"/></g>' : '';
+    ? '<g' + (plain ? '' : ' filter="url(#wax)"') + '><path d="' + loops(60, o.loops) + '" fill="none" stroke="#f7c21a" stroke-width="4" stroke-linecap="round"/></g>'
+    : '<g' + (plain ? '' : ' filter="url(#wax)"') + '><path d="' + zig(o.ang, o.step, 40, 12) + '" fill="none" stroke="#f7c21a" stroke-width="' + o.sw + '" stroke-linejoin="round" stroke-linecap="round"/></g>';
+  const shade = o.shade ? '<g' + (plain ? '' : ' filter="url(#wax2)"') + ' opacity=".8"><clipPath id="sh"><path d="M50 52 L110 52 L110 110 L50 110Z"/></clipPath><path clip-path="url(#sh)" d="' + zig(o.ang + 0.25, 3.8, 40, 6) + '" fill="none" stroke="#e5850a" stroke-width="2.6" stroke-linecap="round"/></g>' : '';
   let lines = '';
   const cols = ['#a65f08', '#c27a0a', '#8f4f06', '#b8690a'];
   for (let k = 0; k < o.passes; k++) lines += '<path d="' + edges(k) + '" stroke="' + (o.ink || cols[k % 4]) + '" stroke-width="' + (o.lw - k * 0.6).toFixed(1) + '" opacity="' + (1 - k * 0.15).toFixed(2) + '"/>';
-  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 -6 112 112"><defs>'
-    + '<filter id="cut" x="-20%" y="-20%" width="140%" height="140%"><feTurbulence type="turbulence" baseFrequency="0.05" numOctaves="2" seed="' + (o.seed + fs) + '" result="w"/><feDisplacementMap in="SourceGraphic" in2="w" scale="6" xChannelSelector="R" yChannelSelector="G"/></filter>'
-    + grain('wax', o.seed + 1 + fs, 0.06, 3, -2.6, 2.1) + grain('wax2', o.seed + 2 + fs, 0.08, 3.5, -3.2, 2.3) + grain('line', o.seed + 4 + fs, 0.07, o.lineWob, -2.4, 2.05)
-    + '<mask id="in"><path d="' + d + '" fill="#fff" stroke="#fff" stroke-width="' + o.spill + '" stroke-linejoin="round"/></mask></defs>'
-    + '<g filter="url(#cut)"><path d="' + d + '" fill="#d8cfb8" stroke="#d8cfb8" stroke-width="' + (o.margin + 1.5) + '" stroke-linejoin="round"/><path d="' + d + '" fill="#fffdf5" stroke="#fffdf5" stroke-width="' + o.margin + '" stroke-linejoin="round"/></g>'
-    + '<g mask="url(#in)"><g filter="url(#wax)"><path d="' + d + '" fill="#ffe27a" opacity="' + o.wash + '"/></g>' + fill + shade + '</g>'
-    + '<g filter="url(#line)" fill="none" stroke-linecap="round">' + lines + '</g></svg>';
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 -6 112 112">'
+    + (plain ? '' : '<defs>'
+      + '<filter id="cut" x="-20%" y="-20%" width="140%" height="140%"><feTurbulence type="turbulence" baseFrequency="0.05" numOctaves="2" seed="' + (o.seed + fs) + '" result="w"/><feDisplacementMap in="SourceGraphic" in2="w" scale="6" xChannelSelector="R" yChannelSelector="G"/></filter>'
+      + grain('wax', o.seed + 1 + fs, 0.06, 3, -2.6, 2.1) + grain('wax2', o.seed + 2 + fs, 0.08, 3.5, -3.2, 2.3) + grain('line', o.seed + 4 + fs, 0.07, o.lineWob, -2.4, 2.05)
+      + '<mask id="in"><path d="' + d + '" fill="#fff" stroke="#fff" stroke-width="' + o.spill + '" stroke-linejoin="round"/></mask></defs>')
+    + '<g' + (plain ? '' : ' filter="url(#cut)"') + '><path d="' + d + '" fill="#d8cfb8" stroke="#d8cfb8" stroke-width="' + (o.margin + 1.5) + '" stroke-linejoin="round"/><path d="' + d + '" fill="#fffdf5" stroke="#fffdf5" stroke-width="' + o.margin + '" stroke-linejoin="round"/></g>'
+    + '<g' + (plain ? '' : ' mask="url(#in)"') + '><g' + (plain ? '' : ' filter="url(#wax)"') + '><path d="' + d + '" fill="#ffe27a" opacity="' + o.wash + '"/></g>' + fill + shade + '</g>'
+    + '<g' + (plain ? '' : ' filter="url(#line)"') + ' fill="none" stroke-linecap="round">' + lines + '</g></svg>';
 }
 const LOOPY = { seed: 31, tilt: 0.08, angJ: 0.16, lop: 6, inner: 17, loops: 6, spill: 7, wash: 0.25, passes: 2, jit: 2.2, over: 2, bow: 4, lw: 3.6, lineWob: 3, margin: 16, gap: 3 };
 const RUSHED = { seed: 53, tilt: -0.12, angJ: 0.3, lop: 12, inner: 20, ang: 1.15, step: 8.5, sw: 5.5, spill: 11, wash: 0.12, passes: 2, jit: 3.5, over: 5, bow: 6, lw: 3.8, lineWob: 4, margin: 18 };
@@ -181,8 +183,15 @@ export { crayonStarSvg, starVariant, LOOPY, RUSHED, BOIL_FRAMES };
 const asUrl = (svg) => `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 /** The three approved stars. Each Golden Button picks one (Math.random: cosmetic, the run's RNG stays untouched) and its
  * catch stars wear the same drawing. Each entry holds BOIL_FRAMES redraws of that star, built once here. */
-const STARS = [(f) => crayonStarSvg(f), (f) => starVariant(LOOPY, f), (f) => starVariant(RUSHED, f)]
+const STARS = [(f) => crayonStarSvg(f, false), (f) => starVariant(LOOPY, f, false), (f) => starVariant(RUSHED, f, false)]
   .map((draw) => Array.from({ length: BOIL_FRAMES }, (_, f) => asUrl(draw(f))));
+let plainStars = null;
+const starsNow = () => {
+  if (!(isLighter() || isShmPaced())) return STARS;
+  plainStars ||= [(f) => crayonStarSvg(f, true), (f) => starVariant(LOOPY, f, true), (f) => starVariant(RUSHED, f, true)]
+    .map((draw) => [asUrl(draw(0))]);
+  return plainStars;
+};
 const STAR = STARS[0][0];
 /* One frame layer shows at a time, held (step-end) for BOIL_S / BOIL_FRAMES, no crossfade. */
 const BOIL_KEYS = `@keyframes fzBoil { 0% { opacity: 1; } ${(100 / BOIL_FRAMES).toFixed(2)}% { opacity: 0; } 100% { opacity: 0; } }`;
@@ -225,6 +234,12 @@ function particle(ctx, css, frames, opts) {
   if (!room()) return null;
   const d = spawn(ctx, css);
   live += 1;
+  if (isLighter() || isShmPaced()) {
+    const tf = frames.find((f) => f.transform)?.transform;
+    if (tf) d.style.transform = tf;
+    ctx.after(opts?.duration || 650, () => { d.remove(); live -= 1; });
+    return d;
+  }
   const a = ctx.anim(d, frames, opts);
   a.onfinish = a.oncancel = () => { d.remove(); live -= 1; };
   return d;
@@ -266,8 +281,9 @@ export function createGoldFx(ctx, { frenzy = 7, deep = 5 } = {}) {
       star.innerHTML = llama;
       b.dataset.llama = '';
     } else {
-      lastStar = Math.floor(Math.random() * STARS.length);
-      boil(star, STARS[lastStar]);
+      const bank = starsNow();
+      lastStar = Math.floor(Math.random() * bank.length);
+      boil(star, bank[lastStar]);
     }
     face.appendChild(star);
     b.append(shade, face);
@@ -522,12 +538,17 @@ export function createGoldFx(ctx, { frenzy = 7, deep = 5 } = {}) {
       chip.style.transform = `translate(${c.r.right + 48}px,${c.y - 20}px)`;
       if (chipLevel < level) {
         sfx(ctx, level >= 3 ? 'sfx/chime3.mp3' : 'sfx/chime2.mp3', 0.3);
-        if (!calm(ctx)) ctx.anim(chip, [{ scale: '.4' }, { scale: '1.25', offset: 0.5 }, { scale: '1' }], { duration: 360, easing: 'ease-out' });
-        else ctx.anim(chip, [{ opacity: 0 }, { opacity: 1 }], { duration: 400 });
+        if (!(isLighter() || isShmPaced())) {
+          if (!calm(ctx)) ctx.anim(chip, [{ scale: '.4' }, { scale: '1.25', offset: 0.5 }, { scale: '1' }], { duration: 360, easing: 'ease-out' });
+          else ctx.anim(chip, [{ opacity: 0 }, { opacity: 1 }], { duration: 400 });
+        }
       }
     } else if (chip.style.display !== 'none') {
-      const out = ctx.anim(chip, [{ opacity: 1 }, { opacity: 0 }], { duration: 300 });
-      out.onfinish = () => { chip.style.display = 'none'; };
+      if (isLighter() || isShmPaced()) chip.style.display = 'none';
+      else {
+        const out = ctx.anim(chip, [{ opacity: 1 }, { opacity: 0 }], { duration: 300 });
+        out.onfinish = () => { chip.style.display = 'none'; };
+      }
     }
     chipLevel = level;
   }

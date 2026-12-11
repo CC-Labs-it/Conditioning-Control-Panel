@@ -744,6 +744,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             NativeWebView? native = null;
             try
             {
+                if (NativeViewFactory is null)
+                    Platform.WebKitContextPin.EnsureConfigured(LinuxChoice == "wpe");
                 native = NativeViewFactory?.Invoke() ?? new NativeWebView();
                 _web = native;
                 // A native child does not inherit the parent's brush (Spiral's no-white-flash sink).

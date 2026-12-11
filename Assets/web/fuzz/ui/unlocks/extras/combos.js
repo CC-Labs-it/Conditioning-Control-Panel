@@ -9,7 +9,7 @@ import { COMBO_COPY as C } from './copy.js';
 import { FONT, captions, cardUp, dockTop, h, pick, picker, roomy, slot } from './kit.js';
 import { sfx } from '../basics/fx.js';
 import { setRich } from '../../rich-text.js';
-import { frameRect } from '../../perf.js';
+import { frameRect, isLighter, isShmPaced } from '../../perf.js';
 
 const discoveries = new WeakMap();
 
@@ -77,7 +77,7 @@ export const COMBO_UNLOCKS = {
   x_dream: combo((ctx) => {
     ctx.css('#counter,#btn-zone{filter:blur(.7px);transition:filter 2s;}');
     const blob = ctx.el('div', 'position:absolute;left:50%;top:20px;width:min(90vw,560px);height:300px;margin-left:calc(min(90vw,560px)/-2);border-radius:50%;background:radial-gradient(closest-side,rgba(255,179,218,.9),rgba(255,179,218,0));', null, 'back');
-    if (!ctx.gentle) ctx.anim(blob, [{ transform: 'scale(.86)', opacity: 0.6 }, { transform: 'scale(1.12)', opacity: 1 }], { duration: 4000, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' });
+    if (!(ctx.gentle || isLighter() || isShmPaced())) ctx.anim(blob, [{ transform: 'scale(.86)', opacity: 0.6 }, { transform: 'scale(1.12)', opacity: 1 }], { duration: 4000, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' });
     const line = picker(ctx, COMBO_LINES.x_dream);
     ctx.say(line());
     ctx.every(31000, () => ctx.say(line()));
@@ -142,7 +142,7 @@ export const COMBO_UNLOCKS = {
     const bars = wide ? 11 : 6;
     for (let i = 0; i < bars; i++) {
       const b = h('i', `position:absolute;left:${6 + i * (wide ? 14 : 12)}px;top:${wide ? 12 : 8}px;width:${wide ? 8 : 7}px;height:${wide ? 54 : 30}px;background:var(--accent);border-radius:3px;transform-origin:50% 50%;`, null, el);
-      if (ctx.gentle) b.style.transform = `scaleY(${0.3 + (i % 3) * 0.2})`;
+      if (ctx.gentle || isLighter() || isShmPaced()) b.style.transform = `scaleY(${0.3 + (i % 3) * 0.2})`;
       else ctx.anim(b, [{ transform: 'scaleY(.2)' }, { transform: 'scaleY(1)' }], { duration: 500 + (i * 83) % 420, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' });
     }
     h('div', `position:absolute;left:0;right:0;bottom:2px;text-align:center;font:600 11px ${FONT};`, AUDIO_DRAMA.title, el);

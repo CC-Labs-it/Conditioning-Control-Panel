@@ -1,7 +1,138 @@
 // The host owns the 36-post library. Keep its already-metered files in this
 // visit's memory, with only a handful of paused browser players decoded ahead.
+import { canUseGifCanvas, createGifCanvas, disposeGifCanvas, isGifCanvas, pauseGifCanvas, resumeGifCanvas } from './gif-canvas.js';
+
 const MAX_FILE = 3 * 1024 * 1024;
 const playerLeases = new WeakMap();
+const nodeMotionLeases = new WeakMap();
+
+let motionCap = 3;
+let videoCap = 2;
+let motionSeq = 0;
+const motionActive = new Set();
+
+function activeVideoCount() {
+  let n = 0;
+  for (const e of motionActive) if (e.kind === 'clip') n++;
+  return n;
+}
+
+function findVictim(priority, evictEqual, onlyClips = false) {
+  let victim = null;
+  for (const e of motionActive) {
+    if (onlyClips && e.kind !== 'clip') continue;
+    if (evictEqual ? e.priority > priority : e.priority >= priority) continue;
+    if (!victim || e.priority < victim.priority || (e.priority === victim.priority && e.seq < victim.seq)) victim = e;
+  }
+  return victim;
+}
+
+function trimMotionDecoders() {
+  while (activeVideoCount() > videoCap) {
+    const victim = findVictim(Infinity, true, true);
+    if (!victim) break;
+    motionActive.delete(victim);
+    try { victim.evict?.(); } catch { /* ignore */ }
+  }
+  while (motionActive.size > motionCap) {
+    const victim = findVictim(Infinity, true, false);
+    if (!victim) break;
+    motionActive.delete(victim);
+    try { victim.evict?.(); } catch { /* ignore */ }
+  }
+}
+
+export function setMotionDecoderCap(cap) {
+  const n = Number.isFinite(cap) ? Math.max(1, Math.floor(cap)) : 3;
+  if (n === motionCap) return;
+  motionCap = n;
+  trimMotionDecoders();
+}
+
+export function setVideoDecoderCap(cap) {
+  const n = Number.isFinite(cap) ? Math.max(1, Math.floor(cap)) : 2;
+  if (n === videoCap) return;
+  videoCap = n;
+  trimMotionDecoders();
+}
+
+export function getMotionDecoderCap() { return motionCap; }
+export function getVideoDecoderCap() { return videoCap; }
+export function activeMotionDecoders() { return motionActive.size; }
+export function activeVideoDecoders() { return activeVideoCount(); }
+
+export function canClaimMotion(priority = 2, { evictEqual = true, kind = 'gif' } = {}) {
+  if (kind === 'clip' && activeVideoCount() >= videoCap) {
+    if (priority <= 1 || !findVictim(priority, evictEqual, true)) return false;
+  }
+  if (motionActive.size < motionCap) return true;
+  if (priority <= 1) return false;
+  return Boolean(findVictim(priority, evictEqual, false));
+}
+
+export function claimMotionDecoder({ priority = 2, evict = null, evictEqual = true, kind = 'gif' } = {}) {
+  if (kind === 'clip') {
+    while (activeVideoCount() >= videoCap) {
+      if (priority <= 1) return null;
+      const victim = findVictim(priority, evictEqual, true);
+      if (!victim) return null;
+      motionActive.delete(victim);
+      try { victim.evict?.(); } catch { /* ignore */ }
+    }
+  }
+  while (motionActive.size >= motionCap) {
+    if (priority <= 1) return null;
+    const victim = findVictim(priority, evictEqual, false);
+    if (!victim) return null;
+    motionActive.delete(victim);
+    try { victim.evict?.(); } catch { /* ignore */ }
+  }
+  const entry = { priority, seq: ++motionSeq, evict, kind };
+  motionActive.add(entry);
+  let live = true;
+  return () => {
+    if (!live) return;
+    live = false;
+    motionActive.delete(entry);
+  };
+}
+
+export function hasMotionFor(node) {
+  return Boolean(node && nodeMotionLeases.get(node)?.live);
+}
+
+export function claimMotionFor(node, priority = 2, evict = null, { evictEqual = true, kind = null } = {}) {
+  if (!node) return null;
+  const resolvedKind = kind || (node.tagName === 'VIDEO' ? 'clip' : (node.dataset?.kind || 'gif'));
+  const cur = nodeMotionLeases.get(node);
+  if (cur?.live) {
+    cur.entry.priority = Math.max(cur.entry.priority, priority);
+    if (evict) cur.entry.evict = evict;
+    return cur.release;
+  }
+  const state = { live: true, entry: null, release: null };
+  const release = claimMotionDecoder({ priority, evictEqual, kind: resolvedKind, evict: () => {
+    nodeMotionLeases.delete(node);
+    state.live = false;
+    evict?.();
+  } });
+  if (!release) return null;
+  for (const e of motionActive) state.entry = e;
+  state.release = () => {
+    if (!state.live) return;
+    state.live = false;
+    if (nodeMotionLeases.get(node) === state) nodeMotionLeases.delete(node);
+    release();
+  };
+  nodeMotionLeases.set(node, state);
+  return state.release;
+}
+
+export function releaseMotionFor(node) {
+  const cur = node && nodeMotionLeases.get(node);
+  if (!cur) return;
+  cur.release();
+}
 
 export function createPlayer(doc, row, src = row.url) {
   let node;
@@ -12,6 +143,9 @@ export function createPlayer(doc, row, src = row.url) {
     node.setAttribute('playsinline', '');
     node.disablePictureInPicture = true;
     node.preload = 'auto';
+  } else if (row.kind === 'gif' && canUseGifCanvas(doc, src)) {
+    node = createGifCanvas(doc);
+    node.draggable = false;
   } else {
     node = doc.createElement('img');
     node.alt = '';
@@ -29,10 +163,16 @@ export function mediaReady(node) {
 }
 
 export function releasePlayer(node) {
-  if (node.tagName === 'VIDEO') node.pause();
-  node.removeAttribute('src');
-  if (node.tagName === 'VIDEO') node.load();
-  node.remove();
+  if (!node) return;
+  releaseMotionFor(node);
+  if (isGifCanvas(node)) {
+    disposeGifCanvas(node);
+  } else {
+    if (node.tagName === 'VIDEO') node.pause();
+    node.removeAttribute('src');
+    if (node.tagName === 'VIDEO') node.load();
+    node.remove();
+  }
   playerLeases.get(node)?.();
   playerLeases.delete(node);
 }
@@ -93,7 +233,7 @@ export function createMediaCache(onAvailable, doc = globalThis.document, fetchFi
       node.removeEventListener('error', failed);
       entry.stopWaiting = null;
     };
-    const ready = () => { stop(); wake(); };
+    const ready = () => { stop(); if (entry.cacheBytes && isGifCanvas(node)) pauseGifCanvas(node); wake(); };
     const failed = () => {
       stop(); entry.node = null; entry.decodeFailed = true;
       releasePlayer(node); wake();
@@ -118,7 +258,9 @@ export function createMediaCache(onAvailable, doc = globalThis.document, fetchFi
         continue;
       }
       const photo = e.row.kind === 'picture', group = photo ? 'photos' : 'motion';
-      if (!e.node && !e.decodeFailed && decodes < 2 && used[group] < (photo ? 2 : 4)) {
+      const photoCap = e.cacheBytes ? 2 : 1;
+      const groupMotionCap = e.cacheBytes ? 4 : 0;
+      if (!e.node && !e.decodeFailed && decodes < 2 && used[group] < (photo ? photoCap : groupMotionCap)) {
         used[group]++; decodes++; prepare(e);
       }
     }
@@ -148,7 +290,7 @@ export function createMediaCache(onAvailable, doc = globalThis.document, fetchFi
       if (active) wake();
       else for (const e of entries.values()) {
         e.job?.abort('paused');
-        if (e.stopWaiting) releasePlayer(detach(e));
+        if (e.node) releasePlayer(detach(e));
       }
     },
     clear() {
@@ -166,6 +308,7 @@ export function createMediaCache(onAvailable, doc = globalThis.document, fetchFi
       const entry = entries.get(row.url);
       const lease = acquire(row);
       const node = entry && detach(entry) || createPlayer(owner, row, lease.url);
+      if (isGifCanvas(node)) resumeGifCanvas(node);
       if (entry) entry.last = ++clock;
       playerLeases.set(node, lease.release);
       wake();

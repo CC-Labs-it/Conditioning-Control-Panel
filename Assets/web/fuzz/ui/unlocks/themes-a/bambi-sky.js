@@ -1,4 +1,5 @@
 import { BUBBLE_OPTICS_GLSL, refractBambiRay } from './bambi-atmosphere.js';
+import { isLighter, isShmPaced } from '../../perf.js';
 
 // A single inward-facing projection surface. Both renderers use exactly this
 // mapping, including the alternate path for host media that disallows WebGL.
@@ -71,7 +72,7 @@ function shader(gl,type,text) {
 }
 
 function webglProjection(canvas) {
-  const gl=canvas.getContext('webgl',{alpha:true,antialias:true,depth:false,stencil:false,premultipliedAlpha:false,powerPreference:'low-power'});
+  const gl=canvas.getContext('webgl',{alpha:true,antialias:!(isLighter()||isShmPaced()),depth:false,stencil:false,premultipliedAlpha:false,powerPreference:'low-power'});
   if(!gl) return null;
   const mesh=hemisphere(96,36);
   const vs=shader(gl,gl.VERTEX_SHADER,VERTEX), fs=shader(gl,gl.FRAGMENT_SHADER,FRAGMENT);
@@ -94,16 +95,19 @@ function webglProjection(canvas) {
   const eye=at('uEye'), basis=at('uBasis'), lens=at('uLens'), time=at('uTime');
   gl.uniform1i(at('uProjection'),0);
   gl.clearColor(0,0,0,0);
-  let lastSource=null, lastRevision=-1, tw=0, th=0;
+  let lastSource=null, lastRevision=-1, lastUploadAt=0, tw=0, th=0;
   return {
     draw(source,revision,camera,axes) {
       if(gl.isContextLost()) return false;
-      if(source!==lastSource||revision!==lastRevision) {
-        if(source.width!==tw||source.height!==th||source!==lastSource) {
+      const now=typeof performance!=='undefined'?performance.now():Date.now();
+      const uploadGapMs=isLighter()?160:90;
+      const mustResize=source!==lastSource||source.width!==tw||source.height!==th;
+      if(mustResize || (revision!==lastRevision && now-lastUploadAt>=uploadGapMs)) {
+        if(mustResize) {
           gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,source);
           tw=source.width; th=source.height;
         } else gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,source);
-        lastSource=source; lastRevision=revision;
+        lastSource=source; lastRevision=revision; lastUploadAt=now;
       }
       gl.viewport(0,0,canvas.width,canvas.height); gl.clear(gl.COLOR_BUFFER_BIT);
       gl.uniform3f(eye,camera.x,camera.y,camera.z); gl.uniform4fv(basis,axes);
@@ -270,7 +274,7 @@ export function createBambiSky(host,{projection,gentle=false,reduced=false}={}) 
   const gpuCanvas=layer('canvas'), safeCanvas=layer('canvas'),nativeMediaHost=layer('div');
   for(const el of [gpuCanvas,safeCanvas,nativeMediaHost]) el.setAttribute('aria-hidden','true');
   let gpu=null;
-  try {gpu=webglProjection(gpuCanvas);} catch { /* Shader support varies on embedded and older devices. */ }
+  if(!isLighter()) try {gpu=webglProjection(gpuCanvas);} catch { /* Shader support varies on embedded and older devices. */ }
   const raster=rasterProjection(safeCanvas);
   const camera={x:4,y:1.5,z:8,travelX:4,travelY:1.5,travelZ:8,yaw:.13,pitch:.19,fovY:1.64,time:0,opticalTime:0,width:1,height:1};
   const controls=inputLayer(root,host,camera,events), axes=new Float32Array(4);
@@ -308,18 +312,20 @@ export function createBambiSky(host,{projection,gentle=false,reduced=false}={}) 
     dt=clamp(Number(dt)||0,0,.12);camera.time+=dt;camera.opticalTime=soft?0:camera.time;
     move(dt);drawAge+=dt;
     const w=root.clientWidth,h=root.clientHeight;if(!w||!h) return;
+    const lighter=isLighter();
     if(width!==w||height!==h) {
       camera.width=width=w;camera.height=height=h;
       camera.fovY=Math.min(w<h?1.9:1.68,2*Math.atan(2.65*h/w));
-      for(const [canvas,limit] of [[gpuCanvas,1720],[safeCanvas,1080]]) {
-        const pixelRatio=Math.min(win.devicePixelRatio||1,1.3,limit/Math.max(w,h));
+      for(const [canvas,limit] of [[gpuCanvas,lighter?900:1280],[safeCanvas,lighter?640:900]]) {
+        const pixelRatio=Math.min(win.devicePixelRatio||1,lighter?1:1.15,limit/Math.max(w,h));
         canvas.width=Math.max(1,Math.round(w*pixelRatio));canvas.height=Math.max(1,Math.round(h*pixelRatio));
       }
       drawAge=1;
     }
     const source=projection?.canvas;if(!source?.width||!source.height) return;
     let path=gpu&&!projection.displayOnly&&blockedAtlas!==source?'webgl':'canvas';
-    if(drawAge<(path==='webgl'?1/60:1/24)&&mode===path) return;
+    const minStep = lighter ? 1 / 10 : 1 / 15;
+    if(drawAge<minStep&&mode===path) return;
     drawAge=0;
     if(path==='webgl') {
       try {if(!gpu.draw(source,projection.revision,camera,axes)) path='canvas';}

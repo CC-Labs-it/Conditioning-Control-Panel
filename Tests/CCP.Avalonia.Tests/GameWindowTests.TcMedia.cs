@@ -273,8 +273,8 @@ public sealed partial class GameWindowTests
             Assert.Equal(Path.GetFullPath(dir), (string?)frame["path"]);
             var rows = (JArray)frame["rows"]!;
             Assert.Equal(2, rows.Count);
-            Assert.Contains(rows, r => (string?)r["kind"] == "picture" && ((string)r["url"]!).Contains("/ccp.tc-folder/nested/pic%201.jpg"));
-            Assert.Contains(rows, r => (string?)r["kind"] == "clip" && ((string)r["url"]!).EndsWith("/ccp.tc-folder/clip.mp4"));
+            Assert.Contains(rows, r => (string?)r["kind"] == "picture" && ((string)r["url"]!).Contains("/ccp.tc-folder/") && ((string)r["url"]!).EndsWith("/nested/pic%201.jpg"));
+            Assert.Contains(rows, r => (string?)r["kind"] == "clip" && ((string)r["url"]!).Contains("/ccp.tc-folder/") && ((string)r["url"]!).EndsWith("/clip.mp4"));
 
             w.TcPickFolder = () => Task.FromResult<string?>(null);
             w.HandleMessage("{\"type\":\"own-media-pick\"}");

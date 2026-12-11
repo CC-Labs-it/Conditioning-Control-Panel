@@ -1,4 +1,5 @@
 import { thumbnailKeyReader } from '../../photo-identity.js';
+import { isLighter } from '../../perf.js';
 
 export function mountTranceGallery(ctx) {
   const limit = 4;
@@ -33,7 +34,6 @@ export function mountTranceGallery(ctx) {
         if (entry.retryAfter > Date.now()) continue;
         const image = doc.createElement('img');
         image.alt = '';
-        image.decoding = 'async';
         image.referrerPolicy='strict-origin';
         const lease = ctx.pictures.acquire(entry.row);
         const release = () => { image.removeAttribute('src'); lease.release(); };
@@ -100,7 +100,13 @@ export function mountTranceGallery(ctx) {
   }
   ctx.on('pictures', () => sync(true));
   ctx.on('pictures-added', () => sync(false));
-  ctx.every(9000, () => { void fill(true); });
+  let beat = 0;
+  ctx.every(9000, () => {
+    if (ctx.paused || doc.hidden) return;
+    beat++;
+    if (isLighter() && beat % 2 === 1) return;
+    void fill(true);
+  });
   ctx.cleanup(() => {
     cancel();
     for (const tile of shown.splice(0)) remove(tile);

@@ -30,7 +30,7 @@ export function animateEmiFace(ctx,face,body,visible=()=>true){
  if(ro){ro.observe(body);ctx.cleanup(()=>ro.disconnect());}
  ctx.frame(()=>{
    const now=ctx.state.clock,dt=Math.max(0,Math.min(100,now-lastClock));lastClock=now;
-   if(!visible()||!(ro?shown:body.getClientRects().length))return;
+   if(!visible()||!(ro?shown:frameRect(body).width>0))return;
    const mood=face.dataset.m||'happy',calm=ctx.gentle||ctx.reduced;
    if(mood!==lastMood){lastMood=mood;at=now;}
    const chain=CHAINS[{glee:'glee',annoyed:'sus',rage:'rage',thinking:'thinking'}[mood]];
