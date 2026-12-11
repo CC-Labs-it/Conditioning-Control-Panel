@@ -221,6 +221,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             "catalogue" or "library" => new(IconKind.Book, R), "phrases" => new(IconKind.TextQuote, R),
             "medialog" => new(IconKind.TextBulletList, R), "appsettings" => new(IconKind.Settings, R),
             "lockdown" => new(IconKind.LockClosed, F, Tier1), "gradedintake" => new(IconKind.TicketDiagonal, R),
+            "vr" => new(IconKind.Glasses, R),               // WPF SettingsPaletteIndex glyph: goggles
             _ => null,
         };
 
