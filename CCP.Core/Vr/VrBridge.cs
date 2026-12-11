@@ -4,7 +4,6 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Security;
 using System.Net.Sockets;
-using System.Reflection;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -69,7 +68,7 @@ namespace CCP.Core.Vr
             CertificateSha256 = Convert.ToHexString(SHA256.HashData(cert.RawData));
             _version = !string.IsNullOrWhiteSpace(options.AppVersion)
                 ? options.AppVersion.Trim()
-                : (Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "0.0.0");
+                : global::ConditioningControlPanel.CoreReleaseContent.AppVersion;   // the version the head seeds (core-guards Guard 1)
         }
 
         public static Task<VrBridge> StartAsync(VrBridgeOptions options, IVrBridgeSources sources, CancellationToken ct)
