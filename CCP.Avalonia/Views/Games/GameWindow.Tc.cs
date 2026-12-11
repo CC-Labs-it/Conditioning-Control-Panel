@@ -230,6 +230,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     case "own-media-list":
                         OnTcOwnMediaList();
                         break;
+                    case "own-media-pick":
+                        _ = OnTcOwnMediaPickAsync();
+                        break;
                     case "fuzz-ended":
                         OnTcRunEnded(f);
                         break;

@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Dialogs;
@@ -35,6 +36,9 @@ internal sealed partial class GameWindow
     /// <summary>Test seam: the app's consent question (null = the dialog every picture door uses).</summary>
     internal Func<Task<bool>>? TcAskConsent;
 
+    /// <summary>Test seam: native folder picker for T&amp;C "Pick a whole folder" (null = StorageProvider).</summary>
+    internal Func<Task<string?>>? TcPickFolder;
+
     /// <summary>Test seam: the library sources (WPF ReadLibrary: the Flash Images disk pool and the ticked videos).</summary>
     internal static Func<IEnumerable<TcOwnMediaRules.Source>> TcLibrarySources = () =>
     {
@@ -53,7 +57,7 @@ internal sealed partial class GameWindow
     private IReadOnlyList<string> _tcPictureSubs = Array.Empty<string>();
     private string? _tcPictureAsk;
     private int _tcPictureOffset, _tcPictureVersion;
-    private bool _tcPicturesOffInWindow, _tcOwnListInFlight, _tcWritingSetting;
+    private bool _tcPicturesOffInWindow, _tcOwnListInFlight, _tcOwnPickInFlight, _tcWritingSetting;
     // The settings object this window watches; a cloud restore/reset swaps CoreSettings.Current (Glassroad's rebind).
     private AppSettings? _tcMediaSettings;
     private SettingsService? _tcMediaSettingsService;
@@ -75,7 +79,12 @@ internal sealed partial class GameWindow
     {
         var caps = (JObject)init["caps"]!;
         (caps["scrolller"] as JObject)?.Remove("mediaOrigin");   // rows come from this page's own origin
-        (caps["ownMedia"] as JObject)?.Remove("mediaOrigin");
+        if (caps["ownMedia"] is JObject own)
+        {
+            own.Remove("mediaOrigin");
+            // WebKitGTK does not implement <input webkitdirectory>, so the host opens the native folder dialog.
+            own["pickFolder"] = true;
+        }
         return init;
     }
 
@@ -251,6 +260,7 @@ internal sealed partial class GameWindow
         _tcPictureAsk = null;
         _tcPictureOffset = 0;
         _tcPicturesOffInWindow = false;
+        if (_server != null) _server.TcFolder = null;
     }
 
     /// <summary>WPF OnOwnMediaList (7c9a76bca3): the ticked library, read off the UI thread, one read at a time,
@@ -270,6 +280,83 @@ internal sealed partial class GameWindow
                 Log.Information("Tc: own library answered with {N} files", ((JArray)t.Result["rows"]!).Count);
                 Post(t.Result);
             }).GetTask(), TaskScheduler.Default).Unwrap();
+    }
+
+    /// <summary>Native folder picker for T&amp;C "Pick a whole folder" (own-media-pick). WebKitGTK exposes
+    /// webkitdirectory in DOM but opens a file chooser instead of a directory chooser.</summary>
+    internal Task OnTcOwnMediaPickAsync()
+    {
+        if (_tcOwnPickInFlight || _server is not { } server) return Task.CompletedTask;
+        _tcOwnPickInFlight = true;
+        var run = RunTcOwnMediaPickAsync(server);
+        TcOwnMediaPending = run;
+        return run;
+    }
+
+    private async Task RunTcOwnMediaPickAsync(WebAssetServer server)
+    {
+        try
+        {
+            var folder = TcPickFolder != null ? await TcPickFolder() : await PickTcFolderAsync();
+            if (!_tcOpen || _closing) return;
+            if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+            {
+                Post(TcOwnMediaRules.Frame(new JArray(), "", asked: true, reason: "cancelled"));
+                return;
+            }
+            var fullFolder = Path.GetFullPath(folder);
+            var rows = await Task.Run(() =>
+            {
+                var sources = EnumerateTcFolderSources(fullFolder);
+                return TcOwnMediaRules.Rows(sources, fullFolder, TcWebpAnimates, TcStat, new Random(), server.TcFolderUrl);
+            });
+            if (!_tcOpen || _closing) return;
+            server.TcFolder = rows.Count > 0 ? fullFolder : null;
+            Log.Information("Tc: picked folder answered with {N} files", rows.Count);
+            Post(TcOwnMediaRules.Frame(rows, fullFolder, asked: true));
+        }
+        catch (Exception ex)
+        {
+            Log.Debug("Tc: folder pick failed ({E})", ex.Message);
+            if (_tcOpen && !_closing)
+                Post(TcOwnMediaRules.Frame(new JArray(), "", asked: true, reason: "cancelled"));
+        }
+        finally
+        {
+            _tcOwnPickInFlight = false;
+        }
+    }
+
+    private async Task<string?> PickTcFolderAsync()
+    {
+        var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Pick a folder of pictures or videos",
+            AllowMultiple = false,
+        });
+        return picked.FirstOrDefault()?.TryGetLocalPath();
+    }
+
+    private static List<TcOwnMediaRules.Source> EnumerateTcFolderSources(string folder)
+    {
+        var list = new List<TcOwnMediaRules.Source>();
+        var opts = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
+        };
+        foreach (var path in Directory.EnumerateFiles(folder, "*", opts))
+        {
+            var rel = Path.GetRelativePath(folder, path);
+            if (rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(seg => seg.StartsWith('.')))
+                continue;
+            if (TcOwnMediaRules.Showable(path, video: false))
+                list.Add(new TcOwnMediaRules.Source(path, Video: false));
+            else if (TcOwnMediaRules.Showable(path, video: true))
+                list.Add(new TcOwnMediaRules.Source(path, Video: true));
+        }
+        return list;
     }
 
     /// <summary>WPF ReadLibrary: a failed listing still answers own-media (with no rows), so the page's "Use local files"
