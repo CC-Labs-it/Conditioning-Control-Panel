@@ -19,6 +19,16 @@
 import { lenLabel, cardLine, beatWords, clockLabel, trackLine, MODE_PILLS, DIFF_PILLS, cardShow, POOL_WORDS, PAGE, pageLine } from './flow.js';
 import { WORDS as SCORE_WORDS, scoreLabel, drawStar, drawStarRow } from '../score/look.js';   // pass 15 (lane SCORE)
 
+/** Lane LINK: a line longer than max characters split at the space nearest its middle, else null. */
+export function splitLine(t, max = 70) {
+  const s = String(t || '');
+  if (s.length <= max) return null;
+  const mid = s.length / 2;
+  let at = -1;
+  for (let i = 0; i < s.length; i++) if (s[i] === ' ' && (at < 0 || Math.abs(i - mid) < Math.abs(at - mid))) at = i;
+  return at > 0 ? [s.slice(0, at), s.slice(at + 1)] : null;
+}
+
 export const COPY = Object.freeze({
   pickTitle: 'pick a video',
   pickSub: 'one press on a card starts it. the video is the music and the room.',
@@ -32,7 +42,8 @@ export const COPY = Object.freeze({
   buffering: 'filling the first seconds',
   failed: 'that video would not load',
   // lane PAGE (PROPOSAL, waiting on the owner): the site with no CCP app connected
-  needApp: 'Sessions and Play need the CCP app open on your PC and connected to this headset',
+  // lane LINK (2026-12-11): what to do in plain words
+  needApp: 'Sessions and Play need the CCP app on your PC: open CCP on your PC, go to its VR page, and keep the PC and this headset on the same Wi-Fi',
   retry: 'try again',
   another: 'another',
   again: 'again',
@@ -400,7 +411,11 @@ export function createLoadPanel({ THREE, kit, createCanvas, onRetry, onAnother, 
   const head = panel.add(paint({ x: 0, y: 0, w: W, h: H - rowH - PAD - 40, key: '', draw: (c) => {
     drawText(c, st.failed ? COPY.failed : st.waitStart ? COPY.start : COPY.loading, W / 2, PAD + 50, { px: textPx('title'), weight: 800, color: COLORS.hudText, align: 'center' });
     drawText(c, st.title, W / 2, PAD + 140, { px: textPx('body'), weight: 600, color: '#ffffff', align: 'center', maxW: W - PAD * 2 });
-    drawText(c, st.line, W / 2, PAD + 100 + 80 + 40 + 36 + 40 + 35, { px: textPx('small'), weight: 500, color: COLORS.hudText, alpha: 0.8, align: 'center', maxW: W - PAD * 2 });
+    // lane LINK: a long failure line (the need-the-CCP-app words) takes two lines, the upper one where the hidden meter sat
+    const two = st.failed ? splitLine(st.line) : null;
+    const lineStyle = { px: textPx('small'), weight: 500, color: COLORS.hudText, alpha: 0.8, align: 'center', maxW: W - PAD * 2 };
+    if (two) { drawText(c, two[0], W / 2, PAD + 100 + 80 + 40 + 36 + 40 + 35 - Math.round(textPx('small') * 1.4), lineStyle); drawText(c, two[1], W / 2, PAD + 100 + 80 + 40 + 36 + 40 + 35, lineStyle); }
+    else drawText(c, st.line, W / 2, PAD + 100 + 80 + 40 + 36 + 40 + 35, lineStyle);
   } }));
   const meter = panel.add(bar({ x: PAD * 2, y: PAD + 100 + 80 + 40, w: W - PAD * 4, h: 36, value: 0 }));
   const bw = Math.round(textPx('body') * 5);
