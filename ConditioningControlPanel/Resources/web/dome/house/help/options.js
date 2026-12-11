@@ -188,7 +188,9 @@ export function buildOptionsPanel({ THREE, kit, rows, onPick = null, onChoice = 
   const widgets = [];
   for (const item of L.items) {
     if (item.kind === 'choice') {
-      for (const pill of item.pills) widgets.push(panel.add(pillWidget({ kit, row: item, pill, px: Math.round(L.rowPx * 0.86), valueOf: value,
+      // lane DOME: a row of four pills (the Session screen's) takes a slightly smaller word so the longest fits its pill
+      const pillPx = Math.round(L.rowPx * (item.pills.length > 3 ? 0.76 : 0.86));
+      for (const pill of item.pills) widgets.push(panel.add(pillWidget({ kit, row: item, pill, px: pillPx, valueOf: value,
         onPress: () => { if (onChoice) onChoice(item.key, pill.id); } })));
       continue;
     }
