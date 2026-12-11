@@ -73,5 +73,18 @@ namespace ConditioningControlPanel.Services
         /// <summary>The value to set for <see cref="DisableGstGlSink"/>, or null to leave the environment alone.</summary>
         public static string? DisableGstGlSinkDefault(Func<string, string?> env, Func<string, bool> exists) =>
             env(DisableGstGlSink) is null && Array.Exists(NvidiaProbes, p => exists(p)) ? "1" : null;
+
+        /// <summary>
+        /// WebKitGTK's MediaPlayerPrivateGStreamer::managePlayerSuspend() automatically suspends/resumes off-screen
+        /// or hidden &lt;video&gt; elements by synchronously calling gst_element_set_state() on the WebKit main thread.
+        /// Under multi-clip minigame workloads (off-screen preloaders, fading screens), that state change deadlocks
+        /// on GStreamer's element STATE_LOCK (pthread_mutex_lock) for 8 to 67 s until WatchDogQueue aborts the web
+        /// process (confirmed in 2026-12-11 WebKitGTK 2.54.4 coredumps). Setting this to "1" bypasses the broken
+        /// visibility suspend/resume path on all GPUs and distros while pages still pause clips explicitly.
+        /// </summary>
+        public const string AllowInvisibleVideoPlayback = "WEBKIT_GST_ALLOW_PLAYBACK_OF_INVISIBLE_VIDEOS";
+
+        /// <summary>The value to set for <see cref="AllowInvisibleVideoPlayback"/>, or null to keep a value the user set.</summary>
+        public static string? AllowInvisibleVideoPlaybackDefault(string? current) => current is null ? "1" : null;
     }
 }

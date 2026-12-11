@@ -10,7 +10,7 @@ namespace CCP.Avalonia.Tests;
 // Runs the real Program.Main in a child process so the native setenv never touches this test host.
 public class WebKitEnvStartupTests
 {
-    private static string[] Run(string nvidiaProbe, string? userName, string? userValue, string? userPulseProp = null, string? userAtBridge = null, string? userGstRank = null, string? userGstGlSink = null)
+    private static string[] Run(string nvidiaProbe, string? userName, string? userValue, string? userPulseProp = null, string? userAtBridge = null, string? userGstRank = null, string? userGstGlSink = null, string? userInvisibleVideo = null)
     {
         var dir = AppContext.BaseDirectory;
         var info = new ProcessStartInfo(Path.GetFullPath(Path.Combine(
@@ -35,6 +35,8 @@ public class WebKitEnvStartupTests
         if (userGstRank != null) info.Environment["GST_PLUGIN_FEATURE_RANK"] = userGstRank;
         info.Environment.Remove("WEBKIT_GST_DISABLE_GL_SINK");
         if (userGstGlSink != null) info.Environment["WEBKIT_GST_DISABLE_GL_SINK"] = userGstGlSink;
+        info.Environment.Remove("WEBKIT_GST_ALLOW_PLAYBACK_OF_INVISIBLE_VIDEOS");
+        if (userInvisibleVideo != null) info.Environment["WEBKIT_GST_ALLOW_PLAYBACK_OF_INVISIBLE_VIDEOS"] = userInvisibleVideo;
         using var proc = Process.Start(info)!;
         var stderr = proc.StandardError.ReadToEndAsync();
         var stdout = proc.StandardOutput.ReadToEnd();
@@ -149,5 +151,14 @@ public class WebKitEnvStartupTests
             Assert.Equal(expected, lines[9]);
         }
         finally { File.Delete(probe); }
+    }
+
+    [Theory]
+    [InlineData(null, "=1")]
+    [InlineData("0", "=0")]
+    public void StartupBypassesInvisibleVideoSuspendUnlessUserSet(string? user, string expected)
+    {
+        if (!OperatingSystem.IsLinux()) Assert.Skip("WebKitGTK and the libc environment are Linux only.");
+        Assert.Equal(expected, Run("/nonexistent", null, null, userInvisibleVideo: user)[10]);
     }
 }

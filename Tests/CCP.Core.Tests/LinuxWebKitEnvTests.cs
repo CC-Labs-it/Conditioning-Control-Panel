@@ -58,4 +58,12 @@ public sealed class LinuxWebKitEnvTests
         Assert.Null(LinuxWebKitEnv.DisableGstGlSinkDefault(n => n == LinuxWebKitEnv.DisableGstGlSink ? "0" : null, p => p == probe));
         Assert.Null(LinuxWebKitEnv.DisableGstGlSinkDefault(_ => null, p => p == "/sys/module/amdgpu"));
     }
+
+    [Fact]
+    public void InvisibleVideoSuspendDeadlockIsBypassedUnlessUserSet()
+    {
+        Assert.Equal("1", LinuxWebKitEnv.AllowInvisibleVideoPlaybackDefault(null));
+        Assert.Null(LinuxWebKitEnv.AllowInvisibleVideoPlaybackDefault("0"));
+        Assert.Null(LinuxWebKitEnv.AllowInvisibleVideoPlaybackDefault(""));
+    }
 }
