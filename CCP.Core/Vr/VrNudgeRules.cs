@@ -1,3 +1,5 @@
+// Moved to CCP.Core on the port line (lane zvr, 2026-12-11) from ConditioningControlPanel/Services/Vr: both heads
+// share it. App.* locators became Core seams (Serilog Log, CoreSettings, CorePaths, CoreAccount, LockdownService.Current).
 using System;
 
 namespace ConditioningControlPanel.Services.Vr
@@ -11,7 +13,7 @@ namespace ConditioningControlPanel.Services.Vr
     /// window is needed. The rules:</para>
     /// <list type="bullet">
     /// <item>Never a second toast and never a sound: the action only ever rides on the catalogue toast
-    /// that was already going to show (<see cref="MainWindow"/> ShowCatalogueLookupToast), so this class
+    /// that was already going to show (the head's ShowCatalogueLookupToast), so this class
     /// answers "add the button or not" and has no way to raise anything of its own.</item>
     /// <item>Only on a catalogue video that has VR (<see cref="VrCaps.Any"/>).</item>
     /// <item>Never while the engine or a session runs, and never during Lockdown.</item>

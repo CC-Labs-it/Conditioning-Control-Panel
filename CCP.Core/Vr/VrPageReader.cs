@@ -1,3 +1,5 @@
+// Moved to CCP.Core on the port line (lane zvr, 2026-12-11) from ConditioningControlPanel/Services/Vr: both heads
+// share it. App.* locators became Core seams (Serilog Log, CoreSettings, CorePaths, CoreAccount, LockdownService.Current).
 using System;
 using System.Globalization;
 using System.Threading;
@@ -73,6 +75,27 @@ namespace ConditioningControlPanel.Services.Vr
     iso: iso
   };
 })()";
+
+        /// <summary>
+        /// The same read for an engine whose script call does not hand back JSON for an object (WebKitGTK answers the
+        /// raw value): the answer is stringified in the page, so WebView2 answers a JSON string literal and WebKitGTK the
+        /// text itself; <see cref="UnwrapAnswer"/> turns either into the object text <see cref="Parse"/> reads.
+        /// </summary>
+        public static readonly string StringifiedScript = "JSON.stringify(" + Script + ")";
+
+        /// <summary>The answer of <see cref="StringifiedScript"/> on either engine as the object's JSON text, or null.</summary>
+        public static string? UnwrapAnswer(string? answer)
+        {
+            if (string.IsNullOrWhiteSpace(answer)) return null;
+            var t = answer!.Trim();
+            if (t.Length > 0 && t[0] == '"')
+            {
+                try { t = JToken.Parse(t).Type == JTokenType.String ? (string?)JToken.Parse(t) ?? "" : t; }
+                catch (JsonException) { return null; }
+            }
+            t = t.Trim();
+            return t.Length == 0 || t == "null" || t == "undefined" ? null : t;
+        }
 
         /// <summary>
         /// The script's answer (ExecuteScriptAsync's JSON) as the bridge's video info, or null when the

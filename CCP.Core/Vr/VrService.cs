@@ -1,7 +1,10 @@
+// Moved to CCP.Core on the port line (lane zvr, 2026-12-11) from ConditioningControlPanel/Services/Vr: both heads
+// share it. App.* locators became Core seams (Serilog Log, CoreSettings, CorePaths, CoreAccount, LockdownService.Current).
 using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using Serilog;
 
 namespace ConditioningControlPanel.Services.Vr
 {
@@ -45,8 +48,12 @@ namespace ConditioningControlPanel.Services.Vr
             Index = index;
         }
 
+        /// <summary>The app's VR remote for Core readers (the bridge sources' thumbnail read); each head sets it once
+        /// at startup beside its own App.Vr. Null in tests and before startup.</summary>
+        public static VrService? Current { get; set; }
+
         public static VrService CreateDefault() =>
-            new(new VrRemoteClient(), new VrIndexService(Path.Combine(App.UserDataPath, "vr", "index.json")));
+            new(new VrRemoteClient(), new VrIndexService(Path.Combine(CorePaths.UserData, "vr", "index.json")));
 
         /// <summary>Hooks Lockdown: a headset session ends when Lockdown starts. Called once from App.</summary>
         public void Attach(LockdownService? lockdown)
@@ -62,9 +69,9 @@ namespace ConditioningControlPanel.Services.Vr
         public VrHeadset Headset => _headset;
 
         /// <summary>Prime, the same bar as every Prime door (TierGate.RequiresLab, whitelist included).</summary>
-        public static bool IsPrime => App.Patreon?.HasLabAccess == true;
+        public static bool IsPrime => CoreAccount.HasLabAccess;
 
-        public static bool LockdownOn => App.Lockdown?.IsActive == true;
+        public static bool LockdownOn => LockdownService.Current?.IsActive == true;
 
         /// <summary>True while a fresh heartbeat says the headset is inside a VR session: the panic
         /// registry's "vr" surface reads this.</summary>
@@ -93,7 +100,7 @@ namespace ConditioningControlPanel.Services.Vr
             }
 
             _sentThisRun = true;
-            App.Logger?.Information("[VR] sent {Mode} (gentle {Gentle})", VrWire.ModeWord(intent.Mode), intent.Gentle);
+            Log.Information("[VR] sent {Mode} (gentle {Gentle})", VrWire.ModeWord(intent.Mode), intent.Gentle);
             var state = VrHeadset.ParseState(result.Body?["headset"]?.ToString());
             SetHeadset(_headset with { Paired = _headset.Paired || state != VrHeadsetState.None, State = state });
             KeepWatching(TimeSpan.FromMinutes(3));
@@ -108,7 +115,7 @@ namespace ConditioningControlPanel.Services.Vr
             var result = await Client.ClaimAsync(code, ct).ConfigureAwait(false);
             if (result.Ok)
             {
-                App.Logger?.Information("[VR] headset paired");
+                Log.Information("[VR] headset paired");
                 SetHeadset(_headset with { Paired = true });
                 KeepWatching(TimeSpan.FromMinutes(2));
             }
@@ -122,7 +129,7 @@ namespace ConditioningControlPanel.Services.Vr
         {
             var result = await Client.UnpairAsync(ct).ConfigureAwait(false);
             if (!result.Ok) return result;
-            App.Logger?.Information("[VR] headset unpaired");
+            Log.Information("[VR] headset unpaired");
             StopBridge("unpair");
             SetHeadset(VrHeadset.Unknown);
             return result;
@@ -149,9 +156,9 @@ namespace ConditioningControlPanel.Services.Vr
                 try
                 {
                     var r = await Client.StopAsync(reason).ConfigureAwait(false);
-                    App.Logger?.Information("[VR] stop ({Reason}) sent: {Outcome}", reason, r.Outcome);
+                    Log.Information("[VR] stop ({Reason}) sent: {Outcome}", reason, r.Outcome);
                 }
-                catch (Exception ex) { App.Logger?.Information("[VR] stop ({Reason}) failed: {Kind}", reason, ex.GetType().Name); }
+                catch (Exception ex) { Log.Information("[VR] stop ({Reason}) failed: {Kind}", reason, ex.GetType().Name); }
             });
         }
 
@@ -164,14 +171,14 @@ namespace ConditioningControlPanel.Services.Vr
                 try
                 {
                     var r = await Client.StopAsync(VrWire.StopUser).ConfigureAwait(false);
-                    App.Logger?.Information("[VR] stop (user) sent: {Outcome}", r.Outcome);
+                    Log.Information("[VR] stop (user) sent: {Outcome}", r.Outcome);
                 }
-                catch (Exception ex) { App.Logger?.Information("[VR] stop (user) failed: {Kind}", ex.GetType().Name); }
+                catch (Exception ex) { Log.Information("[VR] stop (user) failed: {Kind}", ex.GetType().Name); }
             });
         }
 
         /// <summary>Sign-out: the bridge closes (and says so to the website while the account is still known)
-        /// before the account's data is cleared (MainWindow.ClearAccountData).</summary>
+        /// before the account's data is cleared (WPF MainWindow.ClearAccountData, Avalonia the sign-out path).</summary>
         public void SignedOut() => StopBridge("sign-out");
 
         /// <summary>App exit: the bridge closes and is waited for, briefly (App.OnExit).</summary>
@@ -226,7 +233,7 @@ namespace ConditioningControlPanel.Services.Vr
                     await Task.Delay(PollGap).ConfigureAwait(false);
                 }
             }
-            catch (Exception ex) { App.Logger?.Debug("[VR] watch loop ended: {E}", ex.Message); }
+            catch (Exception ex) { Log.Debug("[VR] watch loop ended: {E}", ex.Message); }
             finally { Interlocked.Exchange(ref _watching, 0); }
         }
 
@@ -240,7 +247,7 @@ namespace ConditioningControlPanel.Services.Vr
             // Paired or unpaired: the bridge opens or closes with it.
             if (pairedFlip) _ = EvaluateBridgeAsync();
             try { HeadsetChanged?.Invoke(next); }
-            catch (Exception ex) { App.Logger?.Debug("[VR] HeadsetChanged handler threw: {E}", ex.Message); }
+            catch (Exception ex) { Log.Debug("[VR] HeadsetChanged handler threw: {E}", ex.Message); }
         }
 
         // ---- the remembered choices ----
@@ -248,7 +255,7 @@ namespace ConditioningControlPanel.Services.Vr
         /// <summary>The niche to send: the player's pick, else the active mod's (VrWire.NicheForMod).</summary>
         public static string CurrentNiche()
         {
-            var s = App.Settings?.Current;
+            var s = CoreSettings.HasProvider ? CoreSettings.Current : null;
             return VrWire.NormalizeNiche(s?.VrNiche) ?? VrWire.NicheForMod(s?.ActiveModId);
         }
 
@@ -257,10 +264,10 @@ namespace ConditioningControlPanel.Services.Vr
         public static VrIntent DriftIntent() => VrIntent.Drift(CurrentNiche(), Gentle);
 
         public static VrIntent SessionIntent(string ht, string? title = null) =>
-            VrIntent.Session(ht, App.Settings?.Current?.VrShow, CurrentNiche(), Gentle, title);
+            VrIntent.Session(ht, CoreSettings.HasProvider ? CoreSettings.Current.VrShow : null, CurrentNiche(), Gentle, title);
 
         public static VrIntent PlayIntent(string ht, string? title = null) =>
-            VrIntent.PlayLevel(ht, App.Settings?.Current?.VrDifficulty, CurrentNiche(), Gentle, title);
+            VrIntent.PlayLevel(ht, CoreSettings.HasProvider ? CoreSettings.Current.VrDifficulty : null, CurrentNiche(), Gentle, title);
 
         /// <summary>True once the headset state has been read from the server this run.</summary>
         public bool HeadsetKnown => _headsetReadUtc != DateTime.MinValue;

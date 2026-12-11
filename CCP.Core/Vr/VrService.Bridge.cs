@@ -1,6 +1,9 @@
+// Moved to CCP.Core on the port line (lane zvr, 2026-12-11) from ConditioningControlPanel/Services/Vr: both heads
+// share it. App.* locators became Core seams (Serilog Log, CoreSettings, CorePaths, CoreAccount, LockdownService.Current).
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Serilog;
 
 namespace ConditioningControlPanel.Services.Vr
 {
@@ -70,7 +73,7 @@ namespace ConditioningControlPanel.Services.Vr
                 }
                 await EvaluateBridgeAsync(repost: true).ConfigureAwait(false);
             }
-            catch (Exception ex) { App.Logger?.Debug("[VR bridge] beat failed: {E}", ex.Message); }
+            catch (Exception ex) { Log.Debug("[VR bridge] beat failed: {E}", ex.Message); }
             finally { Interlocked.Exchange(ref _bridgeTicking, 0); }
         }
 
@@ -97,7 +100,7 @@ namespace ConditioningControlPanel.Services.Vr
                 if (repost) await PostBridgeAsync(link).ConfigureAwait(false);
                 else await PostBridgeIfNewAsync(link).ConfigureAwait(false);
             }
-            catch (Exception ex) { App.Logger?.Debug("[VR bridge] evaluate failed: {E}", ex.Message); }
+            catch (Exception ex) { Log.Debug("[VR bridge] evaluate failed: {E}", ex.Message); }
         }
 
         /// <summary>Closes the bridge and tells the website so, while the account is still known (the credential is
@@ -118,7 +121,7 @@ namespace ConditioningControlPanel.Services.Vr
             if (post == null) return;
             var left = wait - (DateTime.UtcNow - started);
             try { post.Wait(left > TimeSpan.FromMilliseconds(300) ? left : TimeSpan.FromMilliseconds(300)); }
-            catch (Exception ex) { App.Logger?.Debug("[VR bridge] exit post: {E}", ex.Message); }
+            catch (Exception ex) { Log.Debug("[VR bridge] exit post: {E}", ex.Message); }
         }
 
         private Task PostBridgeIfNewAsync(VrBridgeLink link) =>
@@ -136,9 +139,9 @@ namespace ConditioningControlPanel.Services.Vr
             try
             {
                 var r = await Client.PostBridgeAsync(link).ConfigureAwait(false);
-                if (!r.Ok) App.Logger?.Information("[VR bridge] address post ({What}): {Outcome}", link == null ? "stopped" : "running", r.Outcome);
+                if (!r.Ok) Log.Information("[VR bridge] address post ({What}): {Outcome}", link == null ? "stopped" : "running", r.Outcome);
             }
-            catch (Exception ex) { App.Logger?.Information("[VR bridge] address post failed: {Kind}", ex.GetType().Name); }
+            catch (Exception ex) { Log.Information("[VR bridge] address post failed: {Kind}", ex.GetType().Name); }
         }
     }
 }
