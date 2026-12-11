@@ -66,4 +66,12 @@ public sealed class LinuxWebKitEnvTests
         Assert.Null(LinuxWebKitEnv.AllowInvisibleVideoPlaybackDefault("0"));
         Assert.Null(LinuxWebKitEnv.AllowInvisibleVideoPlaybackDefault(""));
     }
+
+    [Fact]
+    public void Playbin3IsEnabledForLocalHttpVideosUnlessUserSet()
+    {
+        Assert.Equal("1", LinuxWebKitEnv.UsePlaybin3Default(null));
+        Assert.Null(LinuxWebKitEnv.UsePlaybin3Default("0"));
+        Assert.Null(LinuxWebKitEnv.UsePlaybin3Default(""));
+    }
 }
