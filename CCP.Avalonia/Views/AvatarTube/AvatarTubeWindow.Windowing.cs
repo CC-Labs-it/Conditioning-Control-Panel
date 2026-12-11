@@ -484,9 +484,18 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 // the old right edge reflected, 2c - (tubeW - rightInset) (WPF Windowing.cs:876-889).
                 mirroredLeftInset = Math.Max(0, (int)Math.Round(2 * axisPx - (size.Width - measuredRight)) - daylight);
             }
-            var parent = parentAt != null ? ToBox(pr) : MakeRoom(ToBox(pr), work, size.Width - leftInset - rightInset);
+            // The name plate stays on the monitor too (owner, 2026-12-11): it is wider than the 3D chamber and never
+            // mirrored, so it counts on the dock's outer side only, and make-room clears its whole width.
+            int? plateLeft = null, plateRight = null;
+            int roomWidth = size.Width - leftInset - rightInset;
+            if (TryMeasurePlateInsetsPx(out var pl, out var prr))
+            {
+                (plateLeft, plateRight) = (pl, prr);
+                roomWidth = size.Width - Math.Min(leftInset, pl) - Math.Min(rightInset, prr);
+            }
+            var parent = parentAt != null ? ToBox(pr) : MakeRoom(ToBox(pr), work, roomWidth);
             var plan = TubeDockPlacement.Place(parent, size.Width, size.Height, leftInset, rightInset,
-                (int)Math.Round(VerticalOffset * art), ToBox(work), mirroredLeftInset);
+                (int)Math.Round(VerticalOffset * art), ToBox(work), mirroredLeftInset, plateLeft, plateRight);
             ApplyTubeArtFlip(plan.Side == DockSide.Right);
             var nextPos = new PixelPoint(plan.Left, plan.Top);
             if (Position != nextPos) Position = nextPos;

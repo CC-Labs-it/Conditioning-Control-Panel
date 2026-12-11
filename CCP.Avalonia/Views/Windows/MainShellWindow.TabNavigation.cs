@@ -256,8 +256,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         timing?.Mark("settings-session-lock");
                         RefreshIntakePassTile();
                         timing?.Mark("settings-intake");
-                        MaybeShowFeatureIntro("daily-free", "settings");
-                        timing?.Mark("settings-intro");
+                        // No "Today's Free Feature" card on the way in (owner, 2026-12-11): the Dashboard box says it.
                         break;
                     case "progression": RefreshFavoritesRail(reuseChips: true); break; // WPF TabNavigation.cs:308 (RefreshDashboardRail)
                     case "studio": StudioRack?.OnTabShown(); RefreshSessionFeatureLock(); MaybeShowFeatureIntro("studio-rack", "studio"); break;
@@ -391,20 +390,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Serilog.Log.Warning(ex, "Feature intro hook failed for {Key}", key); }
         }
 
-        /// <summary>Latched once the Dashboard's cards have been queued (one settle per launch).</summary>
-        private bool _dashboardIntroQueued;
-
-        /// <summary>WPF OnDashboardTabVisibilityChanged (MainWindow.TabNavigation.cs:1131): the app
-        /// LANDS on the Dashboard with no ShowTab behind it, so its two cards are queued from the
-        /// view's visibility instead. Called by SettingsTabView.</summary>
+        /// <summary>WPF OnDashboardTabVisibilityChanged (MainWindow.TabNavigation.cs:1131): the fold's backstop. Called
+        /// by SettingsTabView. A DELIBERATE DIFFERENCE from WPF (owner survey, 2026-12-11): WPF queues two launch cards
+        /// here, "Today's Free Feature" (daily-free) and "One Account" (the web app and the one shared account); this
+        /// head queues neither, so no card, and no Inbox row standing in for one, at launch. The daily free feature
+        /// keeps working and keeps its Dashboard box.</summary>
         internal void OnDashboardTabVisibilityChanged(bool visible)
         {
             if (visible) ResettleBrowserFold();   // WPF :1135, the fold's backstop
-            if (!visible || _dashboardIntroQueued) return;
-            if (CoreSession.IsSessionRunning) return; // re-shown mid-session, not a launch
-            _dashboardIntroQueued = true;
-            FeatureIntroPopup.ShowWhenStartupSettles("daily-free", this, NavDoorForTab("settings"));
-            FeatureIntroPopup.ShowWhenStartupSettles("one-account", this, NavDoorForTab("settings"));
         }
 
         /// <summary>The rail section that owns a tab (WPF NavDoorForTab, now the NavSections table):
