@@ -25,7 +25,7 @@ namespace CCP.Avalonia.Tests;
 public sealed partial class FirstShowStageTests
 {
     [Fact]
-    public Task AFreshInstallHoldsTheDashboardCardsBehindTheWizardAndInboxesThem() => AvaloniaTestDispatcher.RunAsync(async () =>
+    public Task AFreshInstallOpensNoDashboardCardOverTheWizardOrTheShow() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         Setup();
         StartupLadder.ResetForTests();
@@ -53,7 +53,7 @@ public sealed partial class FirstShowStageTests
 
             Assert.Empty(cards);
             Assert.DoesNotContain("daily-free", CoreSettings.Current.SeenFeatureIntros);
-            Assert.False(StartupLadder.Inbox.Contains("intro:daily-free"));   // held, not filed: the ladder is only busy
+            Assert.False(StartupLadder.Inbox.Contains("intro:daily-free"));
 
             wizard.FindControl<CheckBox>("ChkAgeConfirm")!.IsChecked = true;
             wizard.FindControl<Button>("BtnNext")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -64,10 +64,12 @@ public sealed partial class FirstShowStageTests
             for (int i = 0; i < 10; i++) { Dispatcher.UIThread.RunJobs(); await Task.Yield(); }
 
             // Drained into the first-launch quiet window: rows the user opens when they want them.
-            Assert.True(StartupLadder.Inbox.Contains("intro:daily-free"));
-            Assert.True(StartupLadder.Inbox.Contains("intro:one-account"));
+            // Owner survey 2026-12-11: this head queues neither launch card (a deliberate difference from WPF), so
+            // nothing pops over the show and no row stands in for them either.
+            Assert.False(StartupLadder.Inbox.Contains("intro:daily-free"));
+            Assert.False(StartupLadder.Inbox.Contains("intro:one-account"));
             Assert.Empty(cards);
-            Assert.DoesNotContain("daily-free", CoreSettings.Current.SeenFeatureIntros);   // still owed
+            Assert.DoesNotContain("daily-free", CoreSettings.Current.SeenFeatureIntros);
         }
         finally
         {

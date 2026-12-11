@@ -9,6 +9,7 @@ using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.Skia;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
@@ -127,12 +128,37 @@ public sealed class FeatureIntroWiringTests
     }, "lockdown");
 
     [Fact]
-    public Task LaunchingOnTheDashboardQueuesDailyFreeAndHoldsOneAccount() => Run((opened, shell) =>
+    public Task LaunchingOnTheDashboardOpensNeitherTheFreeFeatureNorTheOneAccountCard() => Run((opened, shell) =>
     {
-        // The shell lands on the Dashboard with no ShowTab behind it: attach alone queued the cards.
-        Assert.Equal(FeatureIntros.All["daily-free"].Title, CardTitle(opened));
-        Assert.Contains("daily-free", CoreSettings.Current.SeenFeatureIntros);
-        Assert.DoesNotContain("one-account", CoreSettings.Current.SeenFeatureIntros);
+        // Owner survey 2026-12-11 (a deliberate difference from WPF, which queues both here): the shell lands on the
+        // Dashboard and no "Today's Free Feature" card and no "One Account" (web app + one shared account) card opens,
+        // and neither is filed as an Inbox row in its place.
+        void AssertNone()
+        {
+            Assert.Empty(opened.OfType<FeatureIntroPopup>());
+            Assert.DoesNotContain("daily-free", CoreSettings.Current.SeenFeatureIntros);
+            Assert.DoesNotContain("one-account", CoreSettings.Current.SeenFeatureIntros);
+            Assert.False(StartupLadder.Inbox.Contains("intro:daily-free"));
+            Assert.False(StartupLadder.Inbox.Contains("intro:one-account"));
+        }
+        AssertNone();
+        if (System.IO.Directory.Exists("C:/Projects"))
+        {
+            System.IO.Directory.CreateDirectory("C:/Projects/ccp-p9-proof/zpop");
+            using var frame = shell.CaptureRenderedFrame();
+            frame?.Save("C:/Projects/ccp-p9-proof/zpop/dashboard-launch-no-free-feature-no-one-account.png");
+        }
+        // Walking back onto the Dashboard does not bring the free-feature card either.
+        ClickNav(shell, null, () => shell.ShowTab("studio"));
+        ClickNav(shell, null, () => shell.ShowTab("settings"));
+        Assert.Equal("settings", shell.CurrentTab);
+        shell.OnDashboardTabVisibilityChanged(true);
+        Dispatcher.UIThread.RunJobs();
+        AssertNone();
+        // The daily free feature keeps its Dashboard box.
+        var box = shell.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == "MysteryFlipHost");
+        Assert.NotNull(box);
+        Assert.True(box!.IsEffectivelyVisible);
     }, "daily-free", "one-account");
 
     [Fact]
@@ -229,10 +255,20 @@ public sealed class FeatureIntroWiringTests
         };
         try
         {
-            // Dashboard launch opened one-account; no browser -> link-copied fallback dialog, then retire banner.
+            // The card no longer opens at launch (owner 2026-12-11); its CTA is still pinned when it is shown.
+            // No browser -> link-copied fallback dialog, then retire banner.
             seen.Remove(MainShellWindow.WebBannerSeenKey);
+            Assert.Empty(opened.OfType<FeatureIntroPopup>());
+            FeatureIntroPopup.ShowIfFirstTime("one-account", shell, null);
+            Dispatcher.UIThread.RunJobs();
             var popup = Assert.Single(opened.OfType<FeatureIntroPopup>());
             Assert.Equal(FeatureIntros.All["one-account"].Title, popup.FindControl<TextBlock>("TxtTitle")?.Text);
+            if (System.IO.Directory.Exists("C:/Projects"))
+            {
+                System.IO.Directory.CreateDirectory("C:/Projects/ccp-p9-proof/zpop");
+                using var frame = popup.CaptureRenderedFrame();
+                frame?.Save("C:/Projects/ccp-p9-proof/zpop/removed-from-launch-one-account-card.png");
+            }
             popup.FindControl<Button>("BtnAction")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
 

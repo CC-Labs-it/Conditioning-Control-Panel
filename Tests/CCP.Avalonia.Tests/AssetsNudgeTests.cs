@@ -10,6 +10,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
@@ -157,6 +158,73 @@ public sealed class AssetsNudgeTests
         finally { ConditioningControlPanel.Avalonia.Platform.StartupLadder.Time = oldTime; }
     });
 
+    /// <summary>Owner 2026-12-11 (desk747w obs-no-videos-guide-over-room.png): an empty library offers the nudge at
+    /// launch, and with the dressing room down it walked the panel to Library > Assets behind the room and floated its
+    /// first card over the room. It now waits: nothing opens, nothing is spent and the panel stays where it was while
+    /// the room is down; the room's close starts it. A panic close files it as an Inbox row instead.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task TheNudgeWaitsForTheDressingRoomToClose(bool panic) => Shell(shell =>
+    {
+        var oldPanel = DressingRoomHost.PanelDoor;
+        var oldUrl = DressingRoomHost.PageUrl;
+        var oldPage = ConditioningControlPanel.Avalonia.Views.Controls.CounterSheetView.PageFactory;
+        try
+        {
+            DressingRoomHost.PanelDoor = () => shell;
+            DressingRoomHost.PageUrl = () => new Uri("http://127.0.0.1/dressing/room/index.html");
+            ConditioningControlPanel.Avalonia.Views.Controls.CounterSheetView.PageFactory = _ => new Border();   // no web engine
+            shell.ShowTab("settings");
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(DressingRoomHost.Open());
+            Dispatcher.UIThread.RunJobs();
+            SaveFrame(shell, $"room-open-before-offer{(panic ? "-panic" : "")}.png", ZpopDir);
+
+            CoreSettings.Current.AssetsNudgeShown = false;
+            shell.OfferAssetsNudgeIfNeeded(freshInstall: true);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(shell.AssetsNudgeCardOpen);                 // no card over the room
+            Assert.Equal("settings", shell.CurrentTab);             // the panel was not walked to Assets behind it
+            Assert.False(CoreSettings.Current.AssetsNudgeShown);    // nothing spent
+            Assert.NotNull(shell.AssetsNudgeWaitingOnRoom);
+            Assert.True(DressingRoomHost.IsOpen);
+            SaveFrame(shell, $"room-open-offer-waits{(panic ? "-panic" : "")}.png", ZpopDir);
+
+            if (panic) DressingRoomHost.CloseForPanic();
+            else DressingRoomHost.CloseFor(DressingRoomHost.CloseBack);
+            Dispatcher.UIThread.RunJobs();
+            var clock = (ConditioningControlPanel.Avalonia.Platform.StartupLadder.TestClock)ConditioningControlPanel.Avalonia.Platform.StartupLadder.Time;
+            clock.Advance(ConditioningControlPanel.Services.Startup.StartupQueueCore.PassiveSettle);
+            ConditioningControlPanel.Avalonia.Platform.StartupLadder.PumpHeld();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(shell.AssetsNudgeWaitingOnRoom);
+
+            if (panic)
+            {
+                Assert.Null(shell.AssetsNudgeCardOpen);   // nothing pops after a panic
+                Assert.False(CoreSettings.Current.AssetsNudgeShown);
+                Assert.True(ConditioningControlPanel.Avalonia.Platform.StartupLadder.Inbox.Contains("intro:assetsnudge"));
+                return;
+            }
+            var card = shell.AssetsNudgeCardOpen;
+            Assert.NotNull(card);                      // the room closed: the cards start
+            Assert.True(CoreSettings.Current.AssetsNudgeShown);
+            Assert.Equal(AssetsNudgePlan.Steps[0].Tab, shell.CurrentTab);
+            SaveComposite(shell, card!, "room-closed-nudge-starts.png", ZpopDir);
+            card!.Close();
+        }
+        finally
+        {
+            DressingRoomHost.CloseForPanic();
+            DressingRoomHost.PanelDoor = oldPanel;
+            DressingRoomHost.PageUrl = oldUrl;
+            ConditioningControlPanel.Avalonia.Views.Controls.CounterSheetView.PageFactory = oldPage;
+        }
+    });
+
+    private const string ZpopDir = "C:/Projects/ccp-p9-proof/zpop";
+
     [Fact]
     public Task HelpReplaysItWithoutSpendingTheOffer() => Shell(shell =>
     {
@@ -187,19 +255,19 @@ public sealed class AssetsNudgeTests
         Assert.False(CoreSettings.Current.AssetsNudgeShown);
     });
 
-    private static void SaveFrame(Window w, string name)
+    private static void SaveFrame(Window w, string name, string dir = ProofDir)
     {
         if (!Directory.Exists("C:/Projects")) return;
-        Directory.CreateDirectory(ProofDir);
+        Directory.CreateDirectory(dir);
         using var frame = w.CaptureRenderedFrame();
-        frame?.Save(Path.Combine(ProofDir, name));
+        frame?.Save(Path.Combine(dir, name));
     }
 
     /// <summary>The panel's frame with the card's frame drawn where the card sits on screen.</summary>
-    private static void SaveComposite(Window shell, Window card, string name)
+    private static void SaveComposite(Window shell, Window card, string name, string dir = ProofDir)
     {
         if (!Directory.Exists("C:/Projects")) return;
-        Directory.CreateDirectory(ProofDir);
+        Directory.CreateDirectory(dir);
         using var back = shell.CaptureRenderedFrame();
         if (back == null || card.Content is not Control root) return;
         // The card's own pixels with their alpha (a headless frame of a transparent window paints
@@ -215,7 +283,7 @@ public sealed class AssetsNudgeTests
             ctx.DrawImage(back, new Rect(0, 0, back.PixelSize.Width, back.PixelSize.Height));
             ctx.DrawImage(front, new Rect(dx, dy, front.PixelSize.Width, front.PixelSize.Height));
         }
-        rtb.Save(Path.Combine(ProofDir, name));
+        rtb.Save(Path.Combine(dir, name));
     }
 
     private static string RepoRoot()
