@@ -10,7 +10,7 @@ namespace CCP.Avalonia.Tests;
 // Runs the real Program.Main in a child process so the native setenv never touches this test host.
 public class WebKitEnvStartupTests
 {
-    private static string[] Run(string nvidiaProbe, string? userName, string? userValue, string? userPulseProp = null, string? userAtBridge = null, string? userGstRank = null, string? userGstGlSink = null, string? userInvisibleVideo = null, string? userPlaybin3 = null, string? userLibglSoftware = null, string? userThrottleFps = null, string? refreshHz = null)
+    private static string[] Run(string nvidiaProbe, string? userName, string? userValue, string? userPulseProp = null, string? userAtBridge = null, string? userGstRank = null, string? userGstGlSink = null, string? userInvisibleVideo = null, string? userPlaybin3 = null, string? userLibglSoftware = null, string? userThrottleFps = null, string? refreshHz = null, bool webkitRace = false)
     {
         var dir = AppContext.BaseDirectory;
         var info = new ProcessStartInfo(Path.GetFullPath(Path.Combine(
@@ -21,6 +21,7 @@ public class WebKitEnvStartupTests
                      "--runtimeconfig", Path.Combine(dir, "CCP.Avalonia.Tests.runtimeconfig.json") })
             info.ArgumentList.Add(a);
         info.ArgumentList.Add(Path.Combine(dir, "CCP.Avalonia.dll"));
+        if (webkitRace) info.ArgumentList.Add("--webkit-race");
         info.ArgumentList.Add("--webkit-env-check");
         info.Environment["CCP_USERDATA_DIR"] = Path.Combine(Path.GetTempPath(), "ccp-webkit-env-" + Guid.NewGuid().ToString("N"));
         info.Environment["CCP_NVIDIA_PROBE"] = "/nonexistent " + nvidiaProbe;
@@ -230,5 +231,30 @@ public class WebKitEnvStartupTests
             var hz = ConditioningControlPanel.Avalonia.Program.ProbeDrmRefreshHz();
             if (hz is { } active) Assert.InRange(active, 24, 1000);
         }
+    }
+
+    [Theory]
+    [InlineData("500", "=20", "=100")]
+    [InlineData("144", "=24", "=72")]
+    [InlineData("120", "=20", "=60")]
+    [InlineData(null, "=20", "unset")]
+    public void WebKitRaceFlagUsesHighRateThrottleWhileMainProcessStaysAtDefault(string? refreshHz, string expectedMainThrottle, string expectedRaceThrottle)
+    {
+        if (!OperatingSystem.IsLinux()) Assert.Skip("WebKitGTK and the libc environment are Linux only.");
+        var probe = Path.GetTempFileName();
+        try
+        {
+            var mainLines = Run(probe, null, null, refreshHz: refreshHz ?? "500", webkitRace: false);
+            Assert.Equal(expectedMainThrottle, mainLines[12]);
+
+            var raceLines = Run(probe, null, null, refreshHz: refreshHz, webkitRace: true);
+            Assert.Equal("unset =1", raceLines[0]);
+            Assert.Equal("=1", raceLines[9]);
+            Assert.Equal("=1", raceLines[10]);
+            Assert.Equal("=1", raceLines[11]);
+            Assert.Equal(expectedRaceThrottle, raceLines[12]);
+            Assert.Equal("unset", raceLines[13]);
+        }
+        finally { File.Delete(probe); }
     }
 }

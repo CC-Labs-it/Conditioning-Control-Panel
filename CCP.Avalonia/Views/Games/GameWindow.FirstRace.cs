@@ -121,6 +121,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// shown and keeps the whole Glassroad session; Post and the page frames travel by the shell's pipe.</summary>
         internal LinuxRaceHost? RaceShell { get; private set; }
         internal static Func<GameWindow, Uri, CancellationToken, Task<LinuxRaceHost?>> LaunchRaceShell = LinuxRaceHost.TryLaunchAsync;
+        internal static Func<GameWindow, Uri, CancellationToken, Task<LinuxRaceHost?>> LaunchWebKitRaceHelper = LinuxRaceHost.TryLaunchWebKitRaceAsync;
         internal Task RaceLaunchPending { get; private set; } = Task.CompletedTask;
         private CancellationTokenSource? _raceLaunch;
         private bool IsRaceLaunching => _raceLaunch != null;
@@ -227,9 +228,72 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             CancelRaceFetch();
             _raceCard = false;
+            var server = Server();
+            var firstRoom = _raceRooms.TryPeek(out var room) ? room : null;
+            var url = new Uri(server.Url(Spec.Page, RaceQuery(Spec, firstRoom)));
+            var cancel = new CancellationTokenSource();
+            var token = cancel.Token;
+            _raceLaunch = cancel;
+            Task<LinuxRaceHost?> launch;
+            try { launch = LaunchWebKitRaceHelper(this, url, token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested || _closing) { ClearRaceLaunch(cancel); return; }
+            catch (Exception ex) { ClearRaceLaunch(cancel); Serilog.Log.Warning(ex, "Glassroad: webkit race helper failed, using in-process view"); FallbackInProcess(server, firstRoom); return; }
+            if (launch.IsCompleted)
+            {
+                ClearRaceLaunch(cancel);
+                try
+                {
+                    if (launch.GetAwaiter().GetResult() is { } shell)
+                    {
+                        if (firstRoom != null) _raceRooms.Dequeue();
+                        AttachRaceShell(shell, server, url, firstRoom);
+                        if (IsVisible) Hide();
+                        return;
+                    }
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested || _closing) { return; }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Glassroad: webkit race helper failed, using in-process view"); }
+                FallbackInProcess(server, firstRoom);
+                return;
+            }
+            _shellRoom = firstRoom;
+            RaceLaunchPending = FinishWebKitRaceAsync(launch, cancel, server, url, firstRoom);
+        }
+
+        private async Task FinishWebKitRaceAsync(Task<LinuxRaceHost?> launch, CancellationTokenSource cancel, WebAssetServer server, Uri url, string? room)
+        {
+            var token = cancel.Token;
+            try
+            {
+                var shell = await launch;
+                ClearRaceLaunch(cancel);
+                if (token.IsCancellationRequested || _closing) { shell?.Dispose(); return; }
+                if (shell != null)
+                {
+                    if (room != null && _raceRooms.TryPeek(out var peek) && peek == room) _raceRooms.Dequeue();
+                    AttachRaceShell(shell, server, url, room);
+                    if (IsVisible) Hide();
+                    return;
+                }
+                FallbackInProcess(server, room);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested || _closing) { ClearRaceLaunch(cancel); }
+            catch (Exception ex)
+            {
+                ClearRaceLaunch(cancel);
+                Serilog.Log.Warning(ex, "Glassroad: webkit race helper failed, using in-process view");
+                if (!token.IsCancellationRequested && !_closing) FallbackInProcess(server, room);
+            }
+            finally { ClearRaceLaunch(cancel); }
+        }
+
+        private void FallbackInProcess(WebAssetServer server, string? room)
+        {
+            if (_closing) return;
+            if (room != null && _raceRooms.TryPeek(out var peek) && peek == room) _raceRooms.Dequeue();
             Content = Web;
             OpenGlassroad();
-            Load(Server());
+            Load(server, room);
         }
     }
 }

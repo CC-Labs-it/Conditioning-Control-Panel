@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
-const { launchUrl, allowedRequest, allowedPermission, windowOptions, encode, decode, start, isElectronMain } = require('../main.js');
+const { launchUrl, allowedRequest, allowedPermission, windowOptions, pickHorizontalDisplay, centeredBoundsOnDisplay, encode, decode, start, isElectronMain } = require('../main.js');
 
 const url = 'http://127.0.0.1:4567/glassroad/index.html?ccp_t=0123456789ABCDEF0123456789ABCDEF&join=room';
 const origin = 'http://127.0.0.1:4567';
@@ -38,8 +38,9 @@ test('only the race page gets gamepad and fullscreen permission', () => {
     assert.equal(allowedPermission(permission, origin, url), false);
 });
 
-function fixture({ ready = Promise.resolve(), failLoad = false, autoDom = true, load = Promise.resolve(), initialFocus = false } = {}) {
+function fixture({ ready = Promise.resolve(), failLoad = false, autoDom = true, load = Promise.resolve(), initialFocus = false, env = {}, getGPUInfo = null, screen = null } = {}) {
   const app = new EventEmitter(); app.commandLine = { getSwitchValue: () => 'x11', appendSwitch: (...args) => { (app.switches ||= []).push(args); } }; app.whenReady = () => ready; app.quit = () => { app.quits++; }; app.quits = 0;
+  if (getGPUInfo) app.getGPUInfo = getGPUInfo;
   const ipcMain = new EventEmitter(), stdin = new PassThrough(), stdout = new PassThrough();
   let output = ''; stdout.on('data', chunk => { output += chunk; });
   const ses = { protocol: { handle: (scheme, cb) => { if (scheme === 'ccp-race') ses.proxy = cb; else ses.handlers[scheme] = cb; } },
@@ -48,7 +49,7 @@ function fixture({ ready = Promise.resolve(), failLoad = false, autoDom = true, 
   const windows = [];
   class Window extends EventEmitter {
     constructor(options) {
-      super(); this.options = options; this.dead = false; this.sent = []; this.muted = [];
+      super(); this.options = options; this.dead = false; this.sent = []; this.muted = []; this.positions = [];
       this.webContents = new EventEmitter(); this.webContents.mainFrame = {};
       this.webContents.setAudioMuted = value => this.muted.push(value);
       this.webContents.setWindowOpenHandler = cb => { this.openHandler = cb; };
@@ -57,6 +58,7 @@ function fixture({ ready = Promise.resolve(), failLoad = false, autoDom = true, 
       windows.push(this);
     }
     removeMenu() { this.menuRemoved = true; }
+    setPosition(x, y) { this.positions.push([x, y]); }
     show() { this.shown = true; }
     focus() { this.focused = true; }
     isFocused() { return initialFocus; }
@@ -64,7 +66,7 @@ function fixture({ ready = Promise.resolve(), failLoad = false, autoDom = true, 
     destroy() { this.dead = true; this.emit('closed'); }
     async loadURL(value) { this.url = value; if (autoDom) this.webContents.emit('dom-ready'); await load; if (failLoad) throw new Error("load failed"); }
   }
-  start({ app, BrowserWindow: Window, ipcMain, session: { fromPartition: (name, opts) => { ses.partition = [name, opts]; return ses; } }, net: { fetch: (target, options) => ({ target, options }) } }, { stdin, stdout });
+  start({ app, BrowserWindow: Window, ipcMain, session: { fromPartition: (name, opts) => { ses.partition = [name, opts]; return ses; } }, net: { fetch: (target, options) => ({ target, options }) }, screen }, { stdin, stdout, env });
   return { app, ipcMain, stdin, stdout, ses, windows, output: () => output.trim().split('\n').filter(Boolean).map(JSON.parse),
     input: m => stdin.write(JSON.stringify(m) + '\n') };
 }
@@ -98,7 +100,14 @@ test('one window, locked navigation, IPC, focus and Escape follow the real handl
   assert.equal(f.windows.length, 1);
   const w = f.windows[0], web = w.webContents, event = { sender: web, senderFrame: web.mainFrame };
   assert.equal(w.menuRemoved, true);
-  assert.equal(w.url, stable + new URL(url).pathname + new URL(url).search); assert.deepEqual(f.app.switches, [['autoplay-policy', 'no-user-gesture-required'], ['enable-unsafe-swiftshader']]);
+  assert.equal(w.options.center, true);
+  assert.equal(w.url, stable + new URL(url).pathname + new URL(url).search);
+  assert.deepEqual(f.app.switches, [
+    ['autoplay-policy', 'no-user-gesture-required'],
+    ['ignore-gpu-blocklist'],
+    ['enable-unsafe-webgpu'],
+    ['enable-features', 'Vulkan,WebGPU']
+  ]);
   assert.deepEqual(f.output(), [{ type: 'shell-focus', active: false }, { type: 'shell-loaded', displayBackend: 'x11' }]);
   f.input({ type: 'focus' }); assert.equal(w.focused, true);
   w.emit('focus'); w.emit('blur');
@@ -305,4 +314,107 @@ test('the shell starts in Electron main even though the default app, not this fi
   assert.equal(isElectronMain({ versions: { node: '22', electron: '45.1.0' }, type: 'renderer' }), false);
   assert.equal(isElectronMain({ versions: { node: '22' } }), false);   // these Node tests: start() is never run by require
   assert.equal(isElectronMain(process), false);
+});
+
+test('GPU switches respect software fallback and force-webgl2 env controls, and shell-loaded reports glRenderer', async () => {
+  const sw = fixture({ env: { CCP_RACE_SW_RENDER: '1' } });
+  assert.deepEqual(sw.app.switches, [
+    ['autoplay-policy', 'no-user-gesture-required'],
+    ['ignore-gpu-blocklist'],
+    ['enable-unsafe-swiftshader']
+  ]);
+
+  const gl2 = fixture({ env: { CCP_RACE_FORCE_WEBGL2: '1' } });
+  assert.deepEqual(gl2.app.switches, [
+    ['autoplay-policy', 'no-user-gesture-required'],
+    ['ignore-gpu-blocklist']
+  ]);
+
+  const gpu = fixture({
+    getGPUInfo: async () => ({
+      auxAttributes: { glRenderer: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4080, OpenGL 4.6)' },
+      gpuDevice: [{ vendorId: 0x10de, deviceId: 0x2704, active: true }]
+    })
+  });
+  gpu.input({ type: 'launch', url }); await turn();
+  const loaded = gpu.output().find(m => m.type === 'shell-loaded');
+  assert.equal(loaded.glRenderer, 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4080, OpenGL 4.6)');
+  assert.deepEqual(loaded.gpuDevice, [{ vendorId: 0x10de, deviceId: 0x2704, active: true }]);
+});
+
+test('picked race folder routes directly to /ccp.race-folder/ without /ccp.assets prefix and preserves token/range/403', async () => {
+  const f = fixture(); f.input({ type: 'launch', url }); await turn();
+  const media = f.ses.handlers.https;
+  const response = media({ url: 'https://ccp.assets/ccp.race-folder/3/sub/clip.mp4', method: 'GET', headers: new Headers({ range: 'bytes=10-20' }) });
+  const target = new URL(response.target);
+  assert.equal(target.origin, origin);
+  assert.equal(target.pathname, '/ccp.race-folder/3/sub/clip.mp4');
+  assert.equal(target.searchParams.get('ccp_t'), '0123456789ABCDEF0123456789ABCDEF');
+  assert.equal(response.options.headers.get('range'), 'bytes=10-20');
+  assert.equal(media({ url: 'https://ccp.assets/ccp.race-folder/3/x.jpg', method: 'POST', headers: new Headers() }).status, 403);
+  assert.equal(allowedRequest('https://ccp.assets/ccp.race-folder/3/sub/clip.mp4', stable), true);
+});
+
+test('pickHorizontalDisplay prefers horizontal primary or top-right horizontal and centers bounds', () => {
+  const verticalLeft = { id: 1, workArea: { x: 0, y: 0, width: 1440, height: 2560 } };
+  const horizontalBottomRight = { id: 2, workArea: { x: 1440, y: 1440, width: 1920, height: 1080 } };
+  const horizontalTopRight = { id: 3, workArea: { x: 1440, y: 0, width: 2560, height: 1400 } };
+
+  const picked = pickHorizontalDisplay([verticalLeft, horizontalBottomRight, horizontalTopRight], verticalLeft);
+  assert.equal(picked.id, 3);
+  assert.deepEqual(centeredBoundsOnDisplay(picked), { x: 2080, y: 300, width: 1280, height: 800 });
+
+  const horizontalPrimary = { id: 4, workArea: { x: 0, y: 0, width: 2560, height: 1440 } };
+  assert.equal(pickHorizontalDisplay([horizontalTopRight, horizontalPrimary], horizontalPrimary).id, 4);
+});
+
+test('BrowserWindow launches centered on chosen horizontal display and repositions on ready-to-show and focus', async () => {
+  const verticalPrimary = { id: 1, workArea: { x: 0, y: 0, width: 1440, height: 2560 } };
+  const horizontalRight = { id: 2, workArea: { x: 1440, y: 0, width: 2560, height: 1400 } };
+  const f = fixture({
+    screen: {
+      getAllDisplays: () => [verticalPrimary, horizontalRight],
+      getPrimaryDisplay: () => verticalPrimary
+    }
+  });
+  f.input({ type: 'launch', url }); await turn();
+  const w = f.windows[0];
+  assert.equal(w.options.x, 2080);
+  assert.equal(w.options.y, 300);
+  assert.equal(w.options.center, false);
+  assert.deepEqual(w.positions, [[2080, 300]]);
+  w.emit('ready-to-show');
+  f.input({ type: 'focus' }); await turn();
+  assert.deepEqual(w.positions, [[2080, 300], [2080, 300], [2080, 300]]);
+});
+
+test('race-atlas and race-scrolller route directly without /ccp.assets prefix and preserve px/token/403', async () => {
+  const f = fixture(); f.input({ type: 'launch', url }); await turn();
+  const media = f.ses.handlers.https;
+
+  const atlasAsset = media({ url: 'https://ccp.assets/ccp.race-atlas/assets/images/a.gif?px=256', method: 'GET', headers: new Headers() });
+  const atlasAssetTarget = new URL(atlasAsset.target);
+  assert.equal(atlasAssetTarget.origin, origin);
+  assert.equal(atlasAssetTarget.pathname, '/ccp.race-atlas/assets/images/a.gif');
+  assert.equal(atlasAssetTarget.searchParams.get('px'), '256');
+  assert.equal(atlasAssetTarget.searchParams.get('ccp_t'), '0123456789ABCDEF0123456789ABCDEF');
+
+  const atlasFolder = media({ url: 'https://ccp.assets/ccp.race-atlas/folder/4/sub/clip.mp4?px=512', method: 'HEAD', headers: new Headers() });
+  const atlasFolderTarget = new URL(atlasFolder.target);
+  assert.equal(atlasFolderTarget.pathname, '/ccp.race-atlas/folder/4/sub/clip.mp4');
+  assert.equal(atlasFolderTarget.searchParams.get('px'), '512');
+  assert.equal(atlasFolder.options.method, 'HEAD');
+
+  const scrolllerRaw = media({ url: 'https://ccp.assets/ccp.race-scrolller/cached.jpg', method: 'GET', headers: new Headers() });
+  assert.equal(new URL(scrolllerRaw.target).pathname, '/ccp.race-scrolller/cached.jpg');
+
+  const scrolllerAtlas = media({ url: 'https://ccp.assets/ccp.race-atlas/scrolller/cached.jpg?px=128', method: 'GET', headers: new Headers() });
+  const scrolllerAtlasTarget = new URL(scrolllerAtlas.target);
+  assert.equal(scrolllerAtlasTarget.pathname, '/ccp.race-atlas/scrolller/cached.jpg');
+  assert.equal(scrolllerAtlasTarget.searchParams.get('px'), '128');
+
+  assert.equal(media({ url: 'https://ccp.assets/ccp.race-atlas/assets/images/a.gif?px=256', method: 'POST', headers: new Headers() }).status, 403);
+  assert.equal(media({ url: 'https://ccp.assets/ccp.race-scrolller/cached.jpg', method: 'DELETE', headers: new Headers() }).status, 403);
+  assert.equal(allowedRequest('https://ccp.assets/ccp.race-atlas/assets/images/a.gif?px=256', stable), true);
+  assert.equal(allowedRequest('https://ccp.assets/ccp.race-scrolller/cached.jpg', stable), true);
 });

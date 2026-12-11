@@ -268,4 +268,89 @@ public sealed partial class GameWindowTests
         Dispatcher.UIThread.RunJobs();
         Assert.False(GameWindow.IsAnyOpen());
     });
+
+    [Fact]
+    public void FirstRace_SlowerUsesWebKitRaceHelperWhenProvidedAndPanicKillsIt() => FirstRace((card, fake) =>
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var oldHelper = GameWindow.LaunchWebKitRaceHelper;
+        using var process = LinuxRaceHostTests.StartCat();
+        using var observer = System.Diagnostics.Process.GetProcessById(process.Id);
+        try
+        {
+            Uri? launchedUrl = null;
+            GameWindow.LaunchWebKitRaceHelper = (w, u, _) =>
+            {
+                launchedUrl = u;
+                return Task.FromResult<LinuxRaceHost?>(new LinuxRaceHost(w, process, launchBackend: "x11", serverOrigin: null, isWebKitHelper: true));
+            };
+            card.HandoffRaceRoom("abcdef123456");
+            Click(card.RaceDownload);
+            Click(card.RaceSlower);
+            Assert.True(fake.Token.IsCancellationRequested);
+            Assert.NotNull(launchedUrl);
+            Assert.Contains("join=abcdef123456", launchedUrl!.Query);
+            Assert.NotNull(card.RaceShell);
+            Assert.True(card.RaceShell!.IsWebKitHelper);
+            Assert.False(card.IsVisible);
+            PanicSurfaces.All.Single(x => x.Id == "games").Stop(null!);
+            Assert.False(GameWindow.IsAnyOpen());
+            Assert.True(observer.WaitForExit(5000));
+        }
+        finally { GameWindow.LaunchWebKitRaceHelper = oldHelper; }
+    });
+
+    [Theory]
+    [InlineData("http://127.0.0.1:4567/glassroad/index.html?ccp_t=0123456789ABCDEF0123456789ABCDEF", true)]
+    [InlineData("http://localhost:4567/glassroad/index.html?ccp_t=abc", false)]
+    [InlineData("https://127.0.0.1:4567/glassroad/index.html?ccp_t=abc", false)]
+    [InlineData("http://127.0.0.1:4567/intake/index.html?ccp_t=abc", false)]
+    [InlineData("file:///glassroad/index.html", false)]
+    public void FirstRace_ValidatesWebKitRaceLaunchUrl(string url, bool valid)
+    {
+        Assert.Equal(valid, ConditioningControlPanel.Avalonia.Program.IsValidWebKitRaceLaunchUrl(url, out _));
+    }
+
+    [Fact]
+    public void FirstRace_PickHorizontalScreen_PrefersHorizontalPrimaryOrTopRightHorizontal()
+    {
+        var verticalLeft = new ConditioningControlPanel.Avalonia.Program.ScreenRect(0, 0, 1440, 2560, true);
+        var horizontalTopRight = new ConditioningControlPanel.Avalonia.Program.ScreenRect(1440, 0, 2560, 1440, false);
+        var horizontalBottomRight = new ConditioningControlPanel.Avalonia.Program.ScreenRect(1440, 1440, 1920, 1080, false);
+
+        var picked = ConditioningControlPanel.Avalonia.Program.PickHorizontalScreen(
+            new[] { verticalLeft, horizontalBottomRight, horizontalTopRight });
+        Assert.Equal(horizontalTopRight, picked);
+
+        var horizontalPrimary = new ConditioningControlPanel.Avalonia.Program.ScreenRect(0, 0, 2560, 1440, true);
+        var secondaryWide = new ConditioningControlPanel.Avalonia.Program.ScreenRect(2560, 0, 1920, 1080, false);
+        Assert.Equal(
+            horizontalPrimary,
+            ConditioningControlPanel.Avalonia.Program.PickHorizontalScreen(new[] { secondaryWide, horizontalPrimary }));
+    }
+
+    [Fact]
+    public void FirstRace_CenterOnScreenRect_CentersWindowInWorkingArea()
+    {
+        var workArea = new ConditioningControlPanel.Avalonia.Program.ScreenRect(1440, 40, 2560, 1400, false);
+        var centered = ConditioningControlPanel.Avalonia.Program.CenterOnScreenRect(workArea, 1.0, 1280, 800);
+        Assert.Equal((2080, 340, 1280d, 800d), centered);
+    }
+
+    [Fact]
+    public void FirstRace_WebKitRaceEscapeState_SuppressesRepeatsAndEmitsUpOnce()
+    {
+        var state = new ConditioningControlPanel.Avalonia.Program.WebKitRaceEscapeState();
+        Assert.Equal(1L, state.OnKeyDown());
+        Assert.Null(state.OnKeyDown());
+        Assert.Null(state.OnKeyDown());
+        Assert.True(state.IsHeld);
+
+        Assert.True(state.OnKeyUp());
+        Assert.False(state.IsHeld);
+        Assert.False(state.OnKeyUp());
+
+        Assert.Equal(2L, state.OnKeyDown());
+        Assert.True(state.IsHeld);
+    }
 }

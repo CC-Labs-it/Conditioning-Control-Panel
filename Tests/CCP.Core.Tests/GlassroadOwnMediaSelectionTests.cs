@@ -32,5 +32,22 @@ public class GlassroadOwnMediaSelectionTests
         var frame = GlassroadOwnMediaSelection.Frame(rows);
         Assert.Equal("own-media", (string?)frame["type"]);
         Assert.Equal(1, (int?)frame["v"]);
+        Assert.False((bool)frame["asked"]!);
+        Assert.Equal("", (string?)frame["folderName"]);
+
+        var picked = GlassroadOwnMediaSelection.Frame(rows, "/home/mich/ccp media/", asked: true, reason: "empty");
+        Assert.True((bool)picked["asked"]!);
+        Assert.Equal("ccp media", (string?)picked["folderName"]);
+        Assert.Equal("empty", (string?)picked["reason"]);
+
+        var cap = GlassroadOwnMediaSelection.Cap(folderPicker: true, folderName: "ccp media");
+        Assert.True((bool)cap["library"]!);
+        Assert.True((bool)cap["folderPicker"]!);
+        Assert.Equal("ccp media", (string?)cap["folderName"]);
+        Assert.True(GlassroadOwnMediaSelection.TryClassify("a.gif", out bool isImg) && isImg);
+        Assert.True(GlassroadOwnMediaSelection.TryClassify("b.mp4", out bool isImg2) && !isImg2);
+        Assert.True(GlassroadOwnMediaSelection.TryClassify("b.mov", out bool isImg3) && !isImg3);
+        Assert.False(GlassroadOwnMediaSelection.TryClassify("c.mp3", out _));
+        Assert.False(GlassroadOwnMediaSelection.TryClassify("d.svg", out _));
     }
 }

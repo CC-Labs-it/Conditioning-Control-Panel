@@ -581,18 +581,61 @@ export function buildWorld(track, feel, { art = null, bus = null, seed = 1, coun
   // tag names match the HUD toasts, minimap and results (hud/format.js racerLabels); rebuilt only
   // when the racer list changes
   let labelsOf = null, labels = [];
+  const EMPTY_ARR = [];
+  const playerPosArr = [0, 0, 0];
+  const defaultPm = { from: 0, to: 0, t: 1 };
+  const gw = [0, 0, 0];
+  const fromWPool = [], palWPool = [], fromW = [], palW = [];
+  const deepIdx = Math.max(0, SKY_PALETTES.indexOf('deep'));
+  const gi = (id) => Math.max(0, SKY_PALETTES.indexOf(id));
   const atmosphereView = { paused: false, gentle: false, reducedMotion: false,
     playerPos: null, songS: NaN, audioReactive: null };
+  const pauseGentleOpts = { gentle: false, paused: false };
+  const contactOpts = { active: false, paused: false, gentle: false };
+  const railOpts = { paused: false, gentle: false, reducedMotion: false };
+  const driveOpts = { speedMps: 0, gentle: false, paused: false };
+  const kartPoseOpts = { glide: false, underwater: 0, paused: false, squash: null, gentle: false,
+    topMps: 30, name: '', tagKind: 'bot', still: false, face: null, rollAdd: 0 };
+  const kartParticleOpts = { mul: 1, slip: 0 };
+  const waterfallKartOpts = { gentle: false, visible: false, paused: false };
+  const underwaterOpts = { karts: karts.list, playerS: 0, playerPos: null, paused: false, gentle: false };
+  const reactiveOpts = { paused: false, gentle: false, song: null, motion: undefined, finalLap: 0, feel };
+  const waterfallOpts = { playerPos: null, gentle: false, paused: false, scroll: 1 };
+  const waterVolOpts = { gentle: false, paused: false, scroll: 1, playerPos: null, playerS: 0 };
+  const keepBackdropOpts = { gentle: false, paused: false, scroll: 1 };
+  const musicRoadOpts = { kartS: 0, gentle: false };
+  const pinkAtmOpts = { gentle: false, paused: false, reducedMotion: false };
+  const boudoirView = { dt: 0, gentle: false, paused: false, beatSong: null, song: null, songS: NaN, audioReactive: null };
+  const boudoirHazardOpts = { gentle: false, paused: false, active: false, dt: 0 };
+  const perfumeOpts = { ready: false, gentle: false, paused: false, active: false, dt: 0 };
+  const spiralOpts = { camera: null, karts: kartPos, player: 0, gentle: false, paused: false, song: null, songS: NaN, audioReactive: null };
+  const mediaOpts = { camera: null, gentle: false, scrollMul: 1, contrastMul: 1, paused: false, song: null, songS: NaN, audioReactive: null };
+  const routeOpts = { gentle: false, paused: false, scroll: 1 };
+  const boostOpts = { paused: false, gentle: false, motion: 'full' };
+  const wordOpts = { paused: false, motion: 'full', gentle: false };
+  const roadWordOpts = { gentle: false, paused: false, reactive: null, motion: 'full' };
+  const phraseOpts = { paused: false, mode: undefined, song: null, songS: NaN, motion: 'full', gentle: false };
+  const airOpts = { paused: false, mode: undefined, gentle: false, kart: null, motion: 'full' };
+  const veilPalette = ['', ''];
+  const veilOpts = { paused: false, gentle: false, bass: 0, palette: veilPalette };
+  const marqueeOpts = { paused: false, gentle: false, songS: NaN, song: null };
+  const cueOpts = { songS: NaN, song: null, kart: null, camera: null, dt: 0, paused: false, gentle: false, speed: 0, solo: true };
+  const cueShiftOpts = { paused: false, bpm: 0, gentle: false, at: null };
+  const cueParticleOpts = { paused: false };
   function update(view) {
-    movingHazards.update(view.raceTimeS ?? 0, { gentle: !!feel.get('gentle.on'), paused: !!view.paused });
-    if (keepGates) keepGates.update(view.raceTimeS ?? 0);
-    if (keepChains) keepChains.update(view.raceTimeS ?? 0);
-    goonworksHazards?.update(view.raceTimeS ?? 0);
+    const gentle = !!feel.get('gentle.on');
+    const paused = !!view.paused;
+    const raceTimeS = view.raceTimeS ?? 0;
+    pauseGentleOpts.gentle = gentle; pauseGentleOpts.paused = paused;
+    movingHazards.update(raceTimeS, pauseGentleOpts);
+    if (keepGates) keepGates.update(raceTimeS);
+    if (keepChains) keepChains.update(raceTimeS);
+    goonworksHazards?.update(raceTimeS);
     const { kart: k, fx } = view;
-    pressContacts.update(view.raceTimeS ?? 0, [k[S.posX], k[S.posY], k[S.posZ]],
-      { active: view.mode === 'race', paused: !!view.paused, gentle: !!feel.get('gentle.on') });
-    trapTicks.update(view.raceTimeS ?? 0, [k[S.posX], k[S.posY], k[S.posZ]],
-      { active: view.mode === 'race', paused: !!view.paused, gentle: !!feel.get('gentle.on') });
+    playerPosArr[0] = k[S.posX]; playerPosArr[1] = k[S.posY]; playerPosArr[2] = k[S.posZ];
+    contactOpts.active = view.mode === 'race'; contactOpts.paused = paused; contactOpts.gentle = gentle;
+    pressContacts.update(raceTimeS, playerPosArr, contactOpts);
+    trapTicks.update(raceTimeS, playerPosArr, contactOpts);
     solo[0].st = k;
     const racers = view.karts && view.karts.length ? view.karts : solo;
     racersNow = racers; nowS = view.timeS || 0;
@@ -603,77 +646,130 @@ export function buildWorld(track, feel, { art = null, bus = null, seed = 1, coun
     }
     const dt = lastT === null ? 0 : clamp(view.timeS - lastT, 0, 0.1);
     lastT = view.timeS;
-    if (isMainframe && submerged && !view.paused) {
+    if (isMainframe && submerged && !paused) {
       const within = immersion(k[S.s], view.camera?.position.y ?? k[S.posY] + 3);
       const target = 0.013 * within;
       scene.fog.density += (target - scene.fog.density) * Math.min(1, dt / 0.5);
     }
     fx.submerged = isMainframe && scene.fog ? scene.fog.density / 0.013 : 0;
     setLensCamera(view.camera);   // the lens rule's view height (render/lens.js) follows the rendering camera
-    const gentle = !!feel.get('gentle.on');
-    railBarrier.update(dt, { paused: !!view.paused, gentle: gentle || !!view.gentle, reducedMotion: !!view.reducedMotion });
+    const viewGentle = gentle || !!view.gentle;
+    const reducedMotion = !!view.reducedMotion;
+    railOpts.paused = paused; railOpts.gentle = viewGentle; railOpts.reducedMotion = reducedMotion;
+    railBarrier.update(dt, railOpts);
     const scroll = gentle ? feel.get('gentle.scrollMul') : 1, contrast = gentle ? feel.get('gentle.contrastMul') : 1;
     // the road and rail patterns stream toward the player at a speed from the kart (spectrum.js flowMps)
-    pal.drive({ speedMps: Math.max(0, k[S.speedPct] || 0) * feel.get('speed.topMps'), gentle, paused: !!view.paused });
+    const topMps = feel.get('speed.topMps');
+    driveOpts.speedMps = Math.max(0, k[S.speedPct] || 0) * topMps; driveOpts.gentle = gentle; driveOpts.paused = paused;
+    pal.drive(driveOpts);
 
     // karts: pose every racer, hide the unused slots; distance to the player picks rival LOD and tags
-    const topMps = feel.get('speed.topMps');
+    const wobbleRad = (fx.wobble || 0) * (feel.get('kart.wobble.maxDeg') || 0) * Math.PI / 180;
+    const stillFlag = motionLevel === 'off' || reducedMotion;
+    kartPoseOpts.paused = paused; kartPoseOpts.gentle = gentle; kartPoseOpts.topMps = topMps; kartPoseOpts.still = stillFlag;
+    waterfallKartOpts.gentle = gentle; waterfallKartOpts.paused = paused;
     for (let i = 0; i < karts.list.length; i++) {
       const r = racers[i], kk = karts.list[i];
-      if (r && r.st && r.meta && r.meta.left) { karts.leave(kk, view.paused ? 0 : dt); continue; }   // online: a seat that left is removed, its tag fades out
+      if (r && r.st && r.meta && r.meta.left) { karts.leave(kk, paused ? 0 : dt); continue; }   // online: a seat that left is removed, its tag fades out
       if (!r || !r.st) { karts.hide(kk); continue; }
       const d0 = i ? Math.hypot(r.st[S.posX] - k[S.posX], r.st[S.posY] - k[S.posY], r.st[S.posZ] - k[S.posZ]) : 0;
       // the HIT CAM's victim (view.focusRacer, render/hitCam.js) counts as near: full pose, face, stun stars
       const d = i && view.focusRacer === i ? Math.min(d0, Q.kartLodM) : d0;
-      karts.pose(kk, r.st, r.fxv, dt, d, { glide: !!r.glide, underwater: r.st[S.respawnPhase] ? 0 : immersion(r.st[S.s], r.st[S.posY] + 0.65), paused: !!view.paused, squash: i ? null : fx.squash || 0, gentle, topMps, name: r.meta ? labels[i] || r.meta.name : '', tagKind: tagKind(r.meta, i), still: motionLevel === 'off' || !!view.reducedMotion, face: glance.face(i, nowS),
-        rollAdd: i || gentle ? 0 : (fx.wobble || 0) * (feel.get('kart.wobble.maxDeg') || 0) * Math.PI / 180 });
+      kartPoseOpts.glide = !!r.glide;
+      kartPoseOpts.underwater = r.st[S.respawnPhase] ? 0 : immersion(r.st[S.s], r.st[S.posY] + 0.65);
+      kartPoseOpts.squash = i ? null : fx.squash || 0;
+      kartPoseOpts.name = r.meta ? labels[i] || r.meta.name : '';
+      kartPoseOpts.tagKind = tagKind(r.meta, i);
+      kartPoseOpts.face = glance.face(i, nowS);
+      kartPoseOpts.rollAdd = i || gentle ? 0 : wobbleRad;
+      karts.pose(kk, r.st, r.fxv, dt, d, kartPoseOpts);
       kk.root.updateMatrixWorld();
       const near = i === 0 || d <= Q.kartLodM;
-      if (near) particles.kart(kk.root, r.st, kk.mem, dt, { mul: i ? LOOK.botSparkMul : 1, slip: (r.fxv && r.fxv.slip) || 0 });
+      if (near) {
+        kartParticleOpts.mul = i ? LOOK.botSparkMul : 1;
+        kartParticleOpts.slip = (r.fxv && r.fxv.slip) || 0;
+        particles.kart(kk.root, r.st, kk.mem, dt, kartParticleOpts);
+      }
       wakes.kart(i, kk.root, r.st, dt, near);
-      if (waterfall) waterfall.kart(i, r.st, dt, { gentle, visible: near, paused: !!view.paused });
+      if (waterfall) { waterfallKartOpts.visible = near; waterfall.kart(i, r.st, dt, waterfallKartOpts); }
       skids.kart(i, kk.root, r.st, near);
     }
-    underwaterFx.update(dt,{karts:karts.list,playerS:k[S.s],playerPos:kart.position,paused:!!view.paused,gentle});
-    skids.update(dt, !!view.paused);
-    const wake = finalLap.step(dt, !!view.paused);
+    underwaterOpts.karts = karts.list; underwaterOpts.playerS = k[S.s];
+    underwaterOpts.playerPos = kart.position; underwaterOpts.paused = paused; underwaterOpts.gentle = gentle;
+    underwaterFx.update(dt, underwaterOpts);
+    skids.update(dt, paused);
+    const wake = finalLap.step(dt, paused);
     particles.setWake(finalLapMods(wake, feel).particleMul); lines.setWake(wake);
     for (const e of pending) juice(e, gentle);
     pending.length = 0;
-    if (stones) stones.update(dt, { gentle, paused: !!view.paused });
+    if (stones) stones.update(dt, pauseGentleOpts);
 
-    const pm = fx.paletteMix || { from: view.sectionIdx, to: view.sectionIdx, t: 1 };
+    let pm = fx.paletteMix;
+    if (!pm) { defaultPm.from = view.sectionIdx; defaultPm.to = view.sectionIdx; pm = defaultPm; }
     // the from side is a weighted blend when a gate came mid-fade (fx/reactions.js shownWeights)
-    const fromW = pm.base ? Object.entries(pm.base).map(([k, w]) => [sec(+k), w]) : [[sec(pm.from), 1]];
+    let fwLen = 0;
+    if (pm.base) {
+      for (const key in pm.base) {
+        const sObj = sec(+key), w = pm.base[key];
+        let fp = fromWPool[fwLen]; if (!fp) { fp = [sObj, w]; fromWPool[fwLen] = fp; } else { fp[0] = sObj; fp[1] = w; }
+        let pp = palWPool[fwLen]; if (!pp) { pp = [sObj.palette, w]; palWPool[fwLen] = pp; } else { pp[0] = sObj.palette; pp[1] = w; }
+        fromW[fwLen] = fp; palW[fwLen] = pp; fwLen++;
+      }
+    } else {
+      const sObj = sec(pm.from);
+      let fp = fromWPool[0]; if (!fp) { fp = [sObj, 1]; fromWPool[0] = fp; } else { fp[0] = sObj; fp[1] = 1; }
+      let pp = palWPool[0]; if (!pp) { pp = [sObj.palette, 1]; palWPool[0] = pp; } else { pp[0] = sObj.palette; pp[1] = 1; }
+      fromW[0] = fp; palW[0] = pp; fwLen = 1;
+    }
+    fromW.length = fwLen; palW.length = fwLen;
     const b = sec(pm.to), t = clamp(pm.t, 0, 1);
-    const mixOf = (get) => lerp(fromW.reduce((acc, [x, w]) => acc + get(x) * w, 0), get(b), t);
-    pal.set(fromW.map(([x, w]) => [x.palette, w]), b.palette, t);
-    const gw = [0, 0, 0], gi = (id) => Math.max(0, SKY_PALETTES.indexOf(id));
-    for (const [x, w] of fromW) gw[gi(x.palette)] += w * (1 - t);
+    pal.set(palW, b.palette, t);
+    gw[0] = 0; gw[1] = 0; gw[2] = 0;
+    let bandAcc = 0, twistAcc = 0, turnAcc = 0;
+    for (let i = 0; i < fwLen; i++) {
+      const x = fromW[i][0], w = fromW[i][1];
+      gw[gi(x.palette)] += w * (1 - t);
+      bandAcc += x.bandSpeed * w;
+      const sx = SKIES[x.sky] || SKIES[FALLBACK_SKY];
+      twistAcc += sx.twist * w;
+      turnAcc += sx.turnRadps * w;
+    }
     gw[gi(b.palette)] += t;
     sky.uniforms.galaxy.value.set(gw[0], gw[1], gw[2]);
-    motes.update(dt, kart.position, moteDensity(gw[gi('deep')], LOOK, gentle), scroll);
-    const band = mixOf((x) => x.bandSpeed) * (fx.bandSpeedMul || 1) * scroll;
+    motes.update(dt, kart.position, moteDensity(gw[deepIdx], LOOK, gentle), scroll);
+    const band = lerp(bandAcc, b.bandSpeed, t) * (fx.bandSpeedMul || 1) * scroll;
     road.uniforms.phase.value = (road.uniforms.phase.value + dt * LOOK.bandScrollMps * band) % LOOK.bandLenM;
     road.uniforms.contrast.value = contrast;
     road.uniforms.sheen.value = gentle ? LOOK.sheenGentle : 1;
-    updateAudioReactiveUniforms(road.uniforms.reactive, view.audioReactive, dt, { paused: !!view.paused, gentle: gentle || !!view.gentle, song: view.beatSong || view.song, motion: view.motion, finalLap: wake, feel });
+    const songAny = view.beatSong || view.song;
+    reactiveOpts.paused = paused; reactiveOpts.gentle = viewGentle; reactiveOpts.song = songAny;
+    reactiveOpts.motion = view.motion; reactiveOpts.finalLap = wake;
+    updateAudioReactiveUniforms(road.uniforms.reactive, view.audioReactive, dt, reactiveOpts);
     // Water and road share one measured music envelope and freeze together on pause.
-    if (road.uniforms.water && !view.paused) road.uniforms.water.t.value += dt * scroll;
-    if (waterfall) waterfall.update(dt, { playerPos: kart.position, gentle, paused: !!view.paused, scroll });
-    waterVolume.update(dt, { gentle, paused: !!view.paused, scroll, playerPos: kart.position, playerS: k[S.s] });
-    keepBackdrop?.update(dt, { gentle, paused: !!view.paused, scroll });
+    if (road.uniforms.water && !paused) road.uniforms.water.t.value += dt * scroll;
+    if (waterfall) {
+      waterfallOpts.playerPos = kart.position; waterfallOpts.gentle = gentle; waterfallOpts.paused = paused; waterfallOpts.scroll = scroll;
+      waterfall.update(dt, waterfallOpts);
+    }
+    waterVolOpts.gentle = gentle; waterVolOpts.paused = paused; waterVolOpts.scroll = scroll;
+    waterVolOpts.playerPos = kart.position; waterVolOpts.playerS = k[S.s];
+    waterVolume.update(dt, waterVolOpts);
+    if (keepBackdrop) {
+      keepBackdropOpts.gentle = gentle; keepBackdropOpts.paused = paused; keepBackdropOpts.scroll = scroll;
+      keepBackdrop.update(dt, keepBackdropOpts);
+    }
     // the song clock (music.songS) drives the music road; with a song the breath below rides its real beats
-    const mf = musicRoad ? musicRoad.update(view.song || null, view.songS, { kartS: k[S.s] || 0, gentle }) : null;
+    musicRoadOpts.kartS = k[S.s] || 0; musicRoadOpts.gentle = gentle;
+    const mf = musicRoad ? musicRoad.update(view.song || null, view.songS, musicRoadOpts) : null;
     // beat breath: a soft swell with no step at the beat (rises over breathRise of the beat, falls to
     // the next); under 10% luminance, so it is not a photosafe transition (owner call, see CONTRACT)
     const ph = mf && mf.on ? mf.beatPhase : view.beat.phase, r = LOOK.beatBreathRise;
     const breath = gentle ? 0 : LOOK.beatBreath * (ph < r ? smoothstep(0, 1, ph / r) : ((1 - ph) / (1 - r)) ** 2);
     road.uniforms.bright.value = (fx.bandBright || 0) + breath;
 
-    const skyOf = (x) => SKIES[x.sky] || SKIES[FALLBACK_SKY];
-    sky.uniforms.twist.value = mixOf((x) => skyOf(x).twist);
-    sky.uniforms.turn.value = (sky.uniforms.turn.value + dt * mixOf((x) => skyOf(x).turnRadps) * scroll) % (Math.PI * 2);
+    const sb = SKIES[b.sky] || SKIES[FALLBACK_SKY];
+    sky.uniforms.twist.value = lerp(twistAcc, sb.twist, t);
+    sky.uniforms.turn.value = (sky.uniforms.turn.value + dt * lerp(turnAcc, sb.turnRadps, t) * scroll) % (Math.PI * 2);
     sky.uniforms.contrast.value = LOOK.skyContrast * contrast;
     sky.uniforms.rescue.value = fx.rescueGlow || 0;
     skyMesh.position.copy(kart.position);
@@ -683,7 +779,7 @@ export function buildWorld(track, feel, { art = null, bus = null, seed = 1, coun
     // pad ring: scale from padRing, brightness from the padGlow envelope (photosafe + Gentle rise)
     const pr = fx.padRing || 0, glow = fx.padGlow || 0;
     pad.uniforms.phase.value = lip.uniforms.phase.value = padPhase;
-    if (!view.paused && pad.uniforms.spiralTurn) pad.uniforms.spiralTurn.value =
+    if (!paused && pad.uniforms.spiralTurn) pad.uniforms.spiralTurn.value =
       (pad.uniforms.spiralTurn.value + dt * .45 * scroll * padBeat.update(dt, view, gentle)) % (Math.PI * 2);
     pad.uniforms.pulse.value = glow;
     if (rampView) rampView.update(padPhase, glow);
@@ -700,10 +796,13 @@ export function buildWorld(track, feel, { art = null, bus = null, seed = 1, coun
     if (countdown) countdown.update(dt, turn, gentle);
     if (finish) finish.update(dt, turn * 0.5, gentle);
     if (scatter) scatter.update(dt, scroll);
-    pinkAtmosphere?.update(dt, { gentle: gentle || !!view.gentle, paused: !!view.paused, reducedMotion: !!view.reducedMotion });
-    atmosphereView.paused = !!view.paused;
-    atmosphereView.gentle = gentle || !!view.gentle;
-    atmosphereView.reducedMotion = !!view.reducedMotion;
+    if (pinkAtmosphere) {
+      pinkAtmOpts.gentle = viewGentle; pinkAtmOpts.paused = paused; pinkAtmOpts.reducedMotion = reducedMotion;
+      pinkAtmosphere.update(dt, pinkAtmOpts);
+    }
+    atmosphereView.paused = paused;
+    atmosphereView.gentle = viewGentle;
+    atmosphereView.reducedMotion = reducedMotion;
     atmosphereView.playerPos = kart.position;
     atmosphereView.songS = view.songS;
     atmosphereView.audioReactive = view.audioReactive;
@@ -713,57 +812,101 @@ export function buildWorld(track, feel, { art = null, bus = null, seed = 1, coun
     if (colossi) colossi.update(dt, scroll);
     if (mainframe) mainframe.update(dt, view, gentle);
     goonworks?.update(dt, view, gentle);
-    boudoirDressing?.update({ ...view, dt, gentle });
-    boudoirHazardView?.update(view.raceTimeS ?? 0, { gentle, paused: !!view.paused, active: view.mode === 'race', dt });
+    if (boudoirDressing) {
+      boudoirView.dt = dt; boudoirView.gentle = gentle; boudoirView.paused = paused;
+      boudoirView.beatSong = view.beatSong; boudoirView.song = view.song; boudoirView.songS = view.songS;
+      boudoirView.audioReactive = view.audioReactive;
+      boudoirDressing.update(boudoirView);
+    }
+    if (boudoirHazardView) {
+      boudoirHazardOpts.gentle = gentle; boudoirHazardOpts.paused = paused;
+      boudoirHazardOpts.active = view.mode === 'race'; boudoirHazardOpts.dt = dt;
+      boudoirHazardView.update(raceTimeS, boudoirHazardOpts);
+    }
     mirrorRoom?.update(dt, view, gentle);
-    perfumeView?.update(view.raceTimeS ?? 0, { ready: view.perfumeReady, gentle, paused: !!view.paused, active: view.mode === 'race', dt });
+    if (perfumeView) {
+      perfumeOpts.ready = view.perfumeReady; perfumeOpts.gentle = gentle; perfumeOpts.paused = paused;
+      perfumeOpts.active = view.mode === 'race'; perfumeOpts.dt = dt;
+      perfumeView.update(raceTimeS, perfumeOpts);
+    }
     rails.uniforms.flow.value = road.uniforms.phase.value;
     if (shadows && view.camera) { view.camera.layers.enable(CATCH_LAYER); view.camera.getWorldDirection(FWD); shadows.update(view.camera.position, FWD); }
 
     if (view.camera) {
       kartPos.length = 0;
       for (const o of kartObjs) if (o.visible) kartPos.push(o.position);
-      if (spirals) spirals.update(dt, { camera: view.camera, karts: kartPos, player: 0, gentle, paused: !!view.paused, song: view.beatSong || view.song, songS: view.songS, audioReactive: view.audioReactive });
-      if (media) media.update(dt, { camera: view.camera, gentle, scrollMul: scroll, contrastMul: contrast, paused: !!view.paused, song: view.beatSong || view.song, songS: view.songS, audioReactive: view.audioReactive });
+      if (spirals) {
+        spiralOpts.camera = view.camera; spiralOpts.gentle = gentle; spiralOpts.paused = paused;
+        spiralOpts.song = songAny; spiralOpts.songS = view.songS; spiralOpts.audioReactive = view.audioReactive;
+        spirals.update(dt, spiralOpts);
+      }
+      if (media) {
+        mediaOpts.camera = view.camera; mediaOpts.gentle = gentle; mediaOpts.scrollMul = scroll;
+        mediaOpts.contrastMul = contrast; mediaOpts.paused = paused;
+        mediaOpts.song = songAny; mediaOpts.songS = view.songS; mediaOpts.audioReactive = view.audioReactive;
+        media.update(dt, mediaOpts);
+      }
     }
-    if (routes) routes.update(dt, { gentle, paused: !!view.paused, scroll });
-    if (edges) edges.update(dt, { gentle, paused: !!view.paused });
+    if (routes) { routeOpts.gentle = gentle; routeOpts.paused = paused; routeOpts.scroll = scroll; routes.update(dt, routeOpts); }
+    if (edges) edges.update(dt, pauseGentleOpts);
     particles.update(dt);
     wakes.update(dt);
     lines.update(dt, k, fx, kart, speedFieldVisibility(k[S.s], goonworks?.plan.layout.tube));
     if (view.mode === 'menu') lines.object.visible = false;
     if (itemVis && view.items) itemVis.update(view.items, dt, racers, view.camera, view);   // visuals read racer .st (CONTRACT-B1 view.karts)
-    boostArches.update(view.items?.arches, { paused: !!view.paused, gentle: gentle || !!view.gentle || !!view.reducedMotion, motion: view.motion || motionLevel });
-    if (wordVis) wordVis.update(view.words || [], view.song || null, dt, {
-      paused: !!view.paused, motion: view.motion || motionLevel, gentle: gentle || !!view.gentle || !!view.reducedMotion });
+    const effGentle = viewGentle || reducedMotion, effMotion = view.motion || motionLevel;
+    boostOpts.paused = paused; boostOpts.gentle = effGentle; boostOpts.motion = effMotion;
+    boostArches.update(view.items?.arches, boostOpts);
+    if (wordVis) {
+      wordOpts.paused = paused; wordOpts.motion = effMotion; wordOpts.gentle = effGentle;
+      wordVis.update(view.words || EMPTY_ARR, view.song || null, dt, wordOpts);
+    }
     if (wordFx) wordFx.update(dt, view.camera);
-    if (roadWords) roadWords.update(view.song || null, view.songS, k, mf, {
-      gentle: gentle || !!view.gentle || !!view.reducedMotion, paused: !!view.paused,
-      reactive: road.uniforms.reactive, motion: view.motion || motionLevel });
-    if (wordRush) wordRush.update(dt, !!view.paused);
-    phraseGates.update(k, dt, { paused: !!view.paused, mode: view.mode, song: view.song, songS: view.songS,
-      motion: view.motion || motionLevel, gentle: gentle || !!view.gentle || !!view.reducedMotion });
-    airWords.update(view.airWords, dt, { paused: !!view.paused, mode: view.mode, gentle, kart: kart.position, motion: motionLevel });
-    veils.update(view.songCues, dt, { paused: !!view.paused, gentle: view.cueGentle ?? gentle,
-      bass: view.audioReactive?.bass || 0, palette: [pal.primaryHex(), pal.accentHex()] });
-    marquees?.update(view.songCues, dt, { paused: !!view.paused, gentle: view.cueGentle ?? gentle, songS: view.songS, song: view.song });
-    const cues = view.songCues || [], cueOpts = { songS: view.songS, song: view.song, kart: k, camera: view.camera, dt,
-      paused: !!view.paused, gentle: view.cueGentle ?? gentle, speed: view.cueSpeed || 0, solo: view.cueSolo !== false };
-    cueShift.update(cues, view.songS, { paused: !!view.paused, bpm: view.song?.bpm || 0, gentle: cueOpts.gentle, at: view.camera?.position });
+    if (roadWords) {
+      roadWordOpts.gentle = effGentle; roadWordOpts.paused = paused;
+      roadWordOpts.reactive = road.uniforms.reactive; roadWordOpts.motion = effMotion;
+      roadWords.update(view.song || null, view.songS, k, mf, roadWordOpts);
+    }
+    if (wordRush) wordRush.update(dt, paused);
+    phraseOpts.paused = paused; phraseOpts.mode = view.mode; phraseOpts.song = view.song;
+    phraseOpts.songS = view.songS; phraseOpts.motion = effMotion; phraseOpts.gentle = effGentle;
+    phraseGates.update(k, dt, phraseOpts);
+    airOpts.paused = paused; airOpts.mode = view.mode; airOpts.gentle = gentle;
+    airOpts.kart = kart.position; airOpts.motion = motionLevel;
+    airWords.update(view.airWords, dt, airOpts);
+    const cueGentle = view.cueGentle ?? gentle;
+    veilPalette[0] = pal.primaryHex(); veilPalette[1] = pal.accentHex();
+    veilOpts.paused = paused; veilOpts.gentle = cueGentle; veilOpts.bass = view.audioReactive?.bass || 0;
+    veils.update(view.songCues, dt, veilOpts);
+    if (marquees) {
+      marqueeOpts.paused = paused; marqueeOpts.gentle = cueGentle;
+      marqueeOpts.songS = view.songS; marqueeOpts.song = view.song;
+      marquees.update(view.songCues, dt, marqueeOpts);
+    }
+    const cues = view.songCues || EMPTY_ARR;
+    cueOpts.songS = view.songS; cueOpts.song = view.song; cueOpts.kart = k; cueOpts.camera = view.camera;
+    cueOpts.dt = dt; cueOpts.paused = paused; cueOpts.gentle = cueGentle;
+    cueOpts.speed = view.cueSpeed || 0; cueOpts.solo = view.cueSolo !== false;
+    cueShiftOpts.paused = paused; cueShiftOpts.bpm = view.song?.bpm || 0;
+    cueShiftOpts.gentle = cueGentle; cueShiftOpts.at = view.camera?.position;
+    cueShift.update(cues, view.songS, cueShiftOpts);
     gantries?.update(cues, cueOpts);
-    cueBar?.update(cues, view.songCueList || [], cueOpts);
+    cueBar?.update(cues, view.songCueList || EMPTY_ARR, cueOpts);
     cueWindows?.update(cues, cueOpts);
     cueGiants.update(cues, cueOpts);
     cueProps?.update(cues, cueOpts);
-    for (const row of view.cueFired || []) {
-      // Crossing a veil throws confetti off it; the install bar shatters into shards in the sky.
-      if (row.kind === 'VEIL' && row.frame) cueParticles.burst('confetti', [row.frame.p[0] + row.frame.n[0] * 3, row.frame.p[1] + row.frame.n[1] * 3, row.frame.p[2] + row.frame.n[2] * 3],
-        { count: 70, dir: row.frame.t, speed: 18, spread: .9, up: 5, size: 1.1, life: 2.4, gentle: cueOpts.gentle });
-      if (row.kind === 'BURST' && row.params?.variant === 'shards' && cueBar)
-        cueParticles.burst('shards', [cueBar.anchor.x, cueBar.anchor.y, cueBar.anchor.z], { count: 160, dir: [0, .2, 0], speed: 34, spread: 1, up: 8,
-          size: 4.5, life: 3.5, gravity: 10, gentle: cueOpts.gentle });
+    if (view.cueFired && view.cueFired.length) {
+      for (const row of view.cueFired) {
+        // Crossing a veil throws confetti off it; the install bar shatters into shards in the sky.
+        if (row.kind === 'VEIL' && row.frame) cueParticles.burst('confetti', [row.frame.p[0] + row.frame.n[0] * 3, row.frame.p[1] + row.frame.n[1] * 3, row.frame.p[2] + row.frame.n[2] * 3],
+          { count: 70, dir: row.frame.t, speed: 18, spread: .9, up: 5, size: 1.1, life: 2.4, gentle: cueOpts.gentle });
+        if (row.kind === 'BURST' && row.params?.variant === 'shards' && cueBar)
+          cueParticles.burst('shards', [cueBar.anchor.x, cueBar.anchor.y, cueBar.anchor.z], { count: 160, dir: [0, .2, 0], speed: 34, spread: 1, up: 8,
+            size: 4.5, life: 3.5, gravity: 10, gentle: cueOpts.gentle });
+      }
     }
-    cueParticles.update(dt, { paused: !!view.paused });
+    cueParticleOpts.paused = paused;
+    cueParticles.update(dt, cueParticleOpts);
   }
 
   let disposed = false;

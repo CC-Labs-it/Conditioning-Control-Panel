@@ -28,15 +28,20 @@ public static class RaceShellProtocol
     /// (main.js), because the page there sits on <c>ccp-race://game</c> and the loopback origin is not its own.</summary>
     public const string MediaOrigin = "https://ccp.assets";
     private const string AssetsPath = "/ccp.assets/";
+    private const string RaceFolderPath = "/ccp.race-folder/";
+    private const string RaceScrolllerPath = "/ccp.race-scrolller/";
+    private const string RaceAtlasPath = "/ccp.race-atlas/";
 
-    /// <summary>A host frame as the shell's page must see it: every library or Scrolller copy url on the asset server
-    /// (<paramref name="serverOrigin"/> + <c>/ccp.assets/</c>) moves to <see cref="MediaOrigin"/>, the init's own-media
-    /// cap names that origin, and a Scrolller cap says it too (boot.js: rows off that one origin are refused, as on
-    /// WPF). Nothing else changes; the frame is copied, never edited in place.</summary>
+    /// <summary>A host frame as the shell's page must see it: every library, picked-folder, persistent Scrolller cache,
+    /// atlas or Scrolller copy url on the asset server (<paramref name="serverOrigin"/> + <c>/ccp.assets/</c>,
+    /// <c>/ccp.race-folder/</c>, <c>/ccp.race-scrolller/</c> or <c>/ccp.race-atlas/</c>) moves to
+    /// <see cref="MediaOrigin"/>, the init's own-media cap names that origin, and a Scrolller cap says it too (boot.js:
+    /// rows off that one origin are refused, as on WPF). Nothing else changes; the frame is copied, never edited in place.</summary>
     public static JObject ToShell(JObject frame, string serverOrigin)
     {
         var copy = (JObject)frame.DeepClone();
-        Rewrite(copy, serverOrigin.TrimEnd('/') + AssetsPath);
+        var baseOrigin = serverOrigin.TrimEnd('/');
+        Rewrite(copy, baseOrigin + AssetsPath, baseOrigin + RaceFolderPath, baseOrigin + RaceScrolllerPath, baseOrigin + RaceAtlasPath);
         if ((string?)copy["type"] == "init" && copy["caps"] is JObject caps)
         {
             if (caps["ownMedia"] is JObject own && own["mediaOrigin"] != null) own["mediaOrigin"] = MediaOrigin;
@@ -45,14 +50,23 @@ public static class RaceShellProtocol
         return copy;
     }
 
-    private static void Rewrite(JToken token, string assetsPrefix)
+    private static void Rewrite(JToken token, string assetsPrefix, string raceFolderPrefix, string raceScrolllerPrefix, string raceAtlasPrefix)
     {
         switch (token)
         {
-            case JObject o: foreach (var p in o.Properties()) Rewrite(p.Value, assetsPrefix); break;
-            case JArray a: foreach (var t in a) Rewrite(t, assetsPrefix); break;
+            case JObject o: foreach (var p in o.Properties()) Rewrite(p.Value, assetsPrefix, raceFolderPrefix, raceScrolllerPrefix, raceAtlasPrefix); break;
+            case JArray a: foreach (var t in a) Rewrite(t, assetsPrefix, raceFolderPrefix, raceScrolllerPrefix, raceAtlasPrefix); break;
             case JValue { Type: JTokenType.String } v when ((string)v!).StartsWith(assetsPrefix, System.StringComparison.Ordinal):
                 v.Value = MediaOrigin + "/" + ((string)v!).Substring(assetsPrefix.Length);
+                break;
+            case JValue { Type: JTokenType.String } v when ((string)v!).StartsWith(raceFolderPrefix, System.StringComparison.Ordinal):
+                v.Value = MediaOrigin + RaceFolderPath + ((string)v!).Substring(raceFolderPrefix.Length);
+                break;
+            case JValue { Type: JTokenType.String } v when ((string)v!).StartsWith(raceScrolllerPrefix, System.StringComparison.Ordinal):
+                v.Value = MediaOrigin + RaceScrolllerPath + ((string)v!).Substring(raceScrolllerPrefix.Length);
+                break;
+            case JValue { Type: JTokenType.String } v when ((string)v!).StartsWith(raceAtlasPrefix, System.StringComparison.Ordinal):
+                v.Value = MediaOrigin + RaceAtlasPath + ((string)v!).Substring(raceAtlasPrefix.Length);
                 break;
         }
     }

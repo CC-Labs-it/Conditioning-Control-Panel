@@ -1,11 +1,11 @@
 /* Two wall views and one approaching shutter view share a two-capture runtime budget. */
 import { Group, Mesh, InstancedMesh, MeshBasicNodeMaterial, BoxGeometry, SphereGeometry, Shape, ShapeGeometry, BufferGeometry, Float32BufferAttribute,
-  Matrix4, Vector2, Vector3, Quaternion, Color } from 'three/webgpu';
+  Matrix4, Vector2, Vector3, Quaternion, Color, Frustum, Box3 } from 'three/webgpu';
 import { reflector, vec2, vec3, vec4, positionWorld, uniform, mix } from 'three/tsl';
 import { getBoudoirLayout } from '../track/boudoir-layout.js';
 import { getBoudoirSetpieces, mirrorGatePhase, releasedMirrorGatePhase, BOUDOIR_HAZARD } from '../track/boudoir-setpieces.js';
 import { Q } from './quality.js';
-import { memoryTier } from './deviceClass.js';
+import { DEVICE, memoryTier } from './deviceClass.js';
 import { machineryBeatAt } from '../track/machineryBeat.js';
 
 export const MIRROR_ROOM = Object.freeze({ sideM: 19.5, heightM: 20, facetWidthM: 15.5, facetHeightM: 15,
@@ -52,16 +52,23 @@ export function buildBoudoirMirrorRoom(track, art, pal, { quality = memoryTier(Q
     }
     return frame;
   }
-  let started = false, frozen = false, enabled = true, elapsed = 0, gentleOn = false, disposed = false, warming = false, frontStation = null, liveCamera = null;
+  let started = false, frozen = false, enabled = true, elapsed = 0, gentleOn = false, disposed = false, warming = false, frontStation = null, liveCamera = null, frameCount = 0;
+  const isPhone = () => quality === 'phone' || Q.name === 'phone' || Boolean(DEVICE.swRender);
+  const isReduced = () => Boolean(DEVICE.shmCompositor) || quality === 'mid' || Q.name === 'mid';
+  const initPhone = isPhone(), initReduced = isReduced();
   const capturePosition = new Vector3(), captureNormal = new Vector3(), captureView = new Vector3();
+  const frustum = new Frustum(), projScreen = new Matrix4(), worldBox = new Box3();
   const gateRows = getBoudoirSetpieces(track).mirrorGates;
   const localCamera = new Vector3(), drawSize = new Vector2(), gateColor = new Color(), batches = [], diagnostics = { mirrors: 0, shutters: 0, reflectionNodes: 3,
-    reflectionPasses: 0, active: true, paused: false, maxTexturePx: quality === 'phone' ? 384 : MIRROR_ROOM.maxTexturePx, targets: [] };
+    reflectionPasses: 0, active: !initPhone, paused: false, maxTexturePx: initPhone || initReduced ? 256 : MIRROR_ROOM.maxTexturePx, targets: [] };
   for (const side of [-1, 1, 0]) {
     const target = new Group(); target.name = 'mirror-plane:' + side;
     target.position.set(side * MIRROR_ROOM.sideM, 0, side ? 0 : -(gateRows[0].s - hall.s0) + .04);
     target.rotation.y = side ? side < 0 ? Math.PI / 2 : -Math.PI / 2 : 0; group.add(target);
-    const node = reflector({ target, resolutionScale: quality === 'phone' ? .25 : .5, bounces: false, samples: 0 });
+    const node = reflector({ target, resolutionScale: initPhone || initReduced ? .25 : .5, bounces: false, samples: 0 });
+    const localBox = side
+      ? new Box3(new Vector3(side * MIRROR_ROOM.sideM - 0.5, 0, -length), new Vector3(side * MIRROR_ROOM.sideM + 0.5, 20, 0))
+      : new Box3(new Vector3(-12, 0, target.position.z - 0.5), new Vector3(12, 16, target.position.z + 0.5));
     // Captures are budgeted, so their UVs must use the captured camera, not the moving screen.
     const captureMatrix = uniform(new Matrix4());
     const clip = captureMatrix.mul(vec4(positionWorld, 1));
@@ -83,23 +90,38 @@ export function buildBoudoirMirrorRoom(track, art, pal, { quality = memoryTier(Q
     base.updateBeforeType = 'render';
     // Cap actual target dimensions as well as scale, including high-DPI desktop windows.
     base._updateResolution = (renderTarget, renderer) => {
-      renderer.getDrawingBufferSize(drawSize); const scale = Math.min(base.resolutionScale, diagnostics.maxTexturePx / Math.max(drawSize.x, drawSize.y));
+      const capPx = isPhone() || isReduced() ? 256 : MIRROR_ROOM.maxTexturePx;
+      diagnostics.maxTexturePx = capPx;
+      const resScale = isPhone() || isReduced() ? .25 : base.resolutionScale;
+      renderer.getDrawingBufferSize(drawSize); const scale = Math.min(resScale, capPx / Math.max(drawSize.x, drawSize.y));
       renderTarget.setSize(Math.max(1, Math.round(drawSize.x * scale)), Math.max(1, Math.round(drawSize.y * scale)));
     };
     base.updateBefore = frame => {
-      const captureHz = gentleOn ? 12 : MIRROR_ROOM.captureHz;
+      const reduced = isReduced();
+      const captureHz = (gentleOn ? 12 : MIRROR_ROOM.captureHz) * (reduced ? 0.5 : 1);
       // The front pane takes one pass; the second alternates wall views. Freezing both
       // walls here retained a side-looking warm capture for an entire shutter approach.
       const wallTurn = Math.floor((elapsed + 1e-6) * captureHz) % 2 ? 1 : -1;
       // Pipeline discovery must never recurse into a real capture. General boot warming also
       // precedes the first world update; the explicit hall warm owns its reflected variants.
-      if (disposed || frame.renderer._isPreCompiling || (!started && !warming) || (!warming && liveCamera && frame.camera !== liveCamera)
+      if (disposed || frame.renderer._isPreCompiling || (!started && !warming) || (!warming && isPhone()) || (!warming && liveCamera && frame.camera !== liveCamera)
         || (!warming && started && (!enabled || frozen || (side ? frontStation !== null && side !== wallTurn : frontStation === null)
-          || (!base.forceUpdate && elapsed - lastCapture < 1 / captureHz)))) return;
+          || (!base.forceUpdate && ((reduced && (frameCount & 1) === 1) || elapsed - lastCapture < 1 / captureHz))))) return;
       capturePosition.setFromMatrixPosition(target.matrixWorld); captureNormal.set(0, 0, 1).transformDirection(target.matrixWorld);
       captureView.setFromMatrixPosition(frame.camera.matrixWorld).sub(capturePosition);
       // Keep the last valid view while a passed shutter fades. Native r186 clears it from behind.
       if (!warming && captureView.dot(captureNormal) <= .01) return;
+      // Skip distant shutter or off-frustum reflectors before touching render targets.
+      if (!warming && started) {
+        if (!side && captureView.lengthSq() > MIRROR_ROOM.nearM * MIRROR_ROOM.nearM) return;
+        if (frame.camera?.projectionMatrix && frame.camera?.matrixWorldInverse) {
+          projScreen.multiplyMatrices(frame.camera.projectionMatrix, frame.camera.matrixWorldInverse);
+          frustum.setFromProjectionMatrix(projScreen);
+          if (!side) { localBox.min.set(-12, 0, target.position.z - 0.5); localBox.max.set(12, 16, target.position.z + 0.5); }
+          worldBox.copy(localBox).applyMatrix4(group.matrixWorld);
+          if (!frustum.intersectsBox(worldBox)) return;
+        }
+      }
       const excluded = [...mirrorMaterials, ...shutterMaterials, backingMat], saved = excluded.map(m => m.visible), renderer = frame.renderer;
       const renderTarget = renderer.getRenderTarget(), mrt = renderer.getMRT(), autoClear = renderer.autoClear;
       const cubeFace = renderer.getActiveCubeFace?.() ?? 0, mipLevel = renderer.getActiveMipmapLevel?.() ?? 0;
@@ -183,9 +205,12 @@ export function buildBoudoirMirrorRoom(track, art, pal, { quality = memoryTier(Q
   function update(dt, view = {}, gentle = false) {
     frozen = !!view.paused; gentleOn = gentle; started = true;
     diagnostics.paused = frozen;
-    if (view.camera?.position) { liveCamera = view.camera; group.worldToLocal(localCamera.copy(view.camera.position)); enabled = mirrorRoomNear(localCamera, length); }
+    const phoneOff = isPhone();
+    if (view.camera?.position) { liveCamera = view.camera; group.worldToLocal(localCamera.copy(view.camera.position)); enabled = !phoneOff && mirrorRoomNear(localCamera, length); }
+    else if (phoneOff) enabled = false;
     diagnostics.active = enabled;
     if (frozen || disposed) return;
+    frameCount++;
     // All three panes at a station share one plane. The approaching glass reflects the
     // actual kart and world, including while it lifts to release a bumped driver.
     const next = gateRows.find(row => row.lane === 0 && localCamera.z + row.s - hall.s0 >= 0
@@ -255,7 +280,7 @@ export function buildBoudoirMirrorRoom(track, art, pal, { quality = memoryTier(Q
   /** overdraw(): called in the same task as every capture frame drawn on the canvas (garage first: the menu's
    *  own frame goes over it, so no warm frame is ever presented). */
   async function warmCapture(renderer, scene, camera, { overdraw = null } = {}) {
-    if (disposed) return;
+    if (disposed || isPhone()) return;
     const quaternion = camera.quaternion.clone(), up = camera.up.clone(), raw = renderer.three;
     const renderTarget = raw.getRenderTarget(), mrt = raw.getMRT(), autoClear = raw.autoClear;
     const pass = renderer.post(scene, camera), look = new Vector3();

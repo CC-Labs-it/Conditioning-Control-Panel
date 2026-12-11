@@ -718,4 +718,46 @@ public sealed partial class GameWindowTests
         }
         finally { (s.PanicKey, s.PanicKeyEnabled) = (oldKey, oldEnabled); }
     });
+
+    [Fact]
+    public void Glassroad_InitIncludesHardwareCapsAndTelemetryIsHandled() => RunGlassroad((_, _, _) =>
+    {
+        var oldProbe = ConditioningControlPanel.Avalonia.Platform.SoftwareRender.HardwareProbeForTests;
+        try
+        {
+            ConditioningControlPanel.Avalonia.Platform.SoftwareRender.HardwareProbeForTests = () =>
+                new ConditioningControlPanel.Avalonia.Platform.RenderBudget.LinuxHardwareCapabilities(
+                    SkiaSoftware: false,
+                    SoftwareWebKitOrGlEnv: false,
+                    Gpus: new[]
+                    {
+                        new ConditioningControlPanel.Avalonia.Platform.RenderBudget.LinuxGpuDevice("card0", 0x1002, 0x13c0),
+                        new ConditioningControlPanel.Avalonia.Platform.RenderBudget.LinuxGpuDevice("card1", 0x10de, 0x2704, BootVga: true),
+                    },
+                    MemTotalKb: 64L * 1024 * 1024,
+                    MemAvailableKb: 32L * 1024 * 1024,
+                    ProcessorCount: 16);
+            var w = GameWindow.Launch(GameWindow.GlassroadId)!;
+            Dispatcher.UIThread.RunJobs();
+            var sent = new List<JObject>();
+            w.Posted += json => sent.Add(JObject.Parse(json));
+            w.Web.OnNavigationCompleted(w.PageUrl);
+            var init = Assert.Single(sent);
+            var hw = init["caps"]!["hw"]!;
+            Assert.Equal(16, (int)hw["cores"]!);
+            Assert.Equal("0x10de", (string?)hw["gpuVendor"]);
+            Assert.Equal("0x2704", (string?)hw["gpuDevice"]);
+            Assert.True((bool)hw["discreteGpu"]!);
+            Assert.Equal("desktop-high", (string?)hw["profile"]);
+            Assert.True((bool)init["caps"]!["ownMedia"]!["folderPicker"]!);
+
+            // Telemetry frames must be handled cleanly without errors or closing the window.
+            w.Web.OnWebMessage("{\"type\":\"telemetry\",\"fps\":120.5,\"frameMs\":8.2,\"tier\":\"high\",\"backend\":\"webgpu\",\"faces\":12,\"maxFaces\":16}");
+            Assert.True(GameWindow.IsAnyOpen());
+        }
+        finally
+        {
+            ConditioningControlPanel.Avalonia.Platform.SoftwareRender.HardwareProbeForTests = oldProbe;
+        }
+    });
 }
