@@ -196,4 +196,86 @@ public sealed partial class GameWindowTests
             WebProcessMemoryGuard.Stop();
         }
     }
+
+    [Fact]
+    public void WebKitMemoryPressure_AppliesPreSpawnSettingsWithZeroKillThresholdAndFrees()
+    {
+        var handle = new IntPtr(0x123456);
+        uint? limit = null;
+        double? conservative = null, strict = null, kill = null, poll = null;
+        var applied = new List<IntPtr>();
+        var freed = new List<IntPtr>();
+        var api = new WebKitContextPin.MemoryPressureApi(
+            () => handle,
+            (s, mb) => { Assert.Equal(handle, s); limit = mb; },
+            (s, v) => { Assert.Equal(handle, s); conservative = v; },
+            (s, v) => { Assert.Equal(handle, s); strict = v; },
+            (s, v) => { Assert.Equal(handle, s); kill = v; },
+            (s, v) => { Assert.Equal(handle, s); poll = v; },
+            applied.Add,
+            freed.Add);
+
+        Assert.True(WebKitContextPin.ConfigureMemoryPressure(api, 3072));
+        Assert.Equal(3072u, limit);
+        Assert.InRange(conservative!.Value, 0.01, 0.99);
+        Assert.InRange(strict!.Value, conservative.Value + 0.01, 0.99);
+        Assert.Equal(0.0, kill);   // never kill Breakout (~2.7 GB) or DtRH (~1.4 GB)
+        Assert.True(poll > 0.0);
+        Assert.Equal(new[] { handle }, applied);
+        Assert.Equal(new[] { handle }, freed);
+
+        // Null handle from webkit_memory_pressure_settings_new degrades cleanly without calling setters or free.
+        var nullApi = new WebKitContextPin.MemoryPressureApi(
+            () => IntPtr.Zero,
+            (_, _) => Assert.Fail("unexpected setter"),
+            (_, _) => Assert.Fail("unexpected setter"),
+            (_, _) => Assert.Fail("unexpected setter"),
+            (_, _) => Assert.Fail("unexpected setter"),
+            (_, _) => Assert.Fail("unexpected setter"),
+            _ => Assert.Fail("unexpected apply"),
+            _ => Assert.Fail("unexpected free"));
+        Assert.False(WebKitContextPin.ConfigureMemoryPressure(nullApi, 3072));
+    }
+
+    [Fact]
+    public void WebKitMemoryPressure_FreesSettingsOnExceptionAndScalesLimitAcrossHostRam()
+    {
+        var handle = new IntPtr(0x654321);
+        var freed = 0;
+        var api = new WebKitContextPin.MemoryPressureApi(
+            () => handle,
+            (_, _) => { },
+            (_, _) => { },
+            (_, _) => { },
+            (_, _) => { },
+            (_, _) => { },
+            _ => throw new InvalidOperationException("boom"),
+            s => { if (s == handle) freed++; });
+
+        Assert.Throws<InvalidOperationException>(() => WebKitContextPin.ConfigureMemoryPressure(api, 2048));
+        Assert.Equal(1, freed);
+
+        Assert.Equal(1024u, WebKitContextPin.ChooseMemoryLimitMb(1024));
+        Assert.Equal(2048u, WebKitContextPin.ChooseMemoryLimitMb(4096));
+        Assert.Equal(3072u, WebKitContextPin.ChooseMemoryLimitMb(65536));
+        Assert.Equal(3072u, WebKitContextPin.ChooseMemoryLimitMb(null));
+        Assert.Equal(64187UL, WebKitContextPin.ParseMemTotalMb(new[] { "MemTotal:       65728264 kB", "MemFree: 100 kB" }));
+        Assert.Null(WebKitContextPin.ParseMemTotalMb(new[] { "MemFree: 100 kB" }));
+    }
+
+    [Fact]
+    public void WebHost_ConfiguresWebKitMemoryPressureBeforeConstructingNativeView()
+    {
+        var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "CCP.Avalonia", "CCP.Avalonia.csproj"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        var source = System.IO.File.ReadAllText(System.IO.Path.Combine(dir!.FullName, "CCP.Avalonia", "Views", "Controls", "WebHost.axaml.cs"));
+        var create = source.IndexOf("private bool CreateNativeView()", StringComparison.Ordinal);
+        Assert.True(create >= 0);
+        var body = source.Substring(create, source.IndexOf("internal void BindNativeBackground(", create, StringComparison.Ordinal) - create);
+        var ensureIdx = body.IndexOf("Platform.WebKitContextPin.EnsureConfigured(", StringComparison.Ordinal);
+        var newIdx = body.IndexOf("new NativeWebView()", StringComparison.Ordinal);
+        Assert.True(ensureIdx >= 0 && newIdx > ensureIdx, "EnsureConfigured must run before new NativeWebView()");
+        Assert.Equal(1, WebKitContextPin.DocumentBrowserCacheModel);   // WEBKIT_CACHE_MODEL_DOCUMENT_BROWSER
+    }
 }

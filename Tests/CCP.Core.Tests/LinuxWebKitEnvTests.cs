@@ -43,8 +43,11 @@ public sealed class LinuxWebKitEnvTests
         var rank = LinuxWebKitEnv.GstPluginFeatureRankDefault(null);
         Assert.NotNull(rank);
         Assert.Contains("nvh264dec:1", rank);
+        Assert.Contains("nvh264sldec:1", rank);
         Assert.Contains("vah264dec:1", rank);
+        Assert.Contains("vavp9alphadecodebin:1", rank);
         Assert.Contains("v4l2slh264dec:1", rank);
+        Assert.Contains("v4l2h264dec:1", rank);
         Assert.Null(LinuxWebKitEnv.GstPluginFeatureRankDefault(""));
         Assert.Null(LinuxWebKitEnv.GstPluginFeatureRankDefault("nvh264dec:MAX"));
     }
@@ -57,6 +60,16 @@ public sealed class LinuxWebKitEnvTests
         Assert.Equal("1", LinuxWebKitEnv.DisableGstGlSinkDefault(_ => null, p => p == probe));
         Assert.Null(LinuxWebKitEnv.DisableGstGlSinkDefault(n => n == LinuxWebKitEnv.DisableGstGlSink ? "0" : null, p => p == probe));
         Assert.Null(LinuxWebKitEnv.DisableGstGlSinkDefault(_ => null, p => p == "/sys/module/amdgpu"));
+    }
+
+    [Theory]
+    [InlineData("LIBGL_ALWAYS_SOFTWARE", "1")]
+    [InlineData(LinuxWebKitEnv.DisableDmabuf, "1")]
+    public void SoftwareOrNoDmabufDisablesGStreamerGlSinkUnlessUserSet(string envVar, string envVal)
+    {
+        Assert.Equal("1", LinuxWebKitEnv.DisableGstGlSinkDefault(n => n == envVar ? envVal : null, _ => false));
+        Assert.Null(LinuxWebKitEnv.DisableGstGlSinkDefault(
+            n => n == LinuxWebKitEnv.DisableGstGlSink ? "0" : (n == envVar ? envVal : null), _ => false));
     }
 
     [Fact]
@@ -73,5 +86,32 @@ public sealed class LinuxWebKitEnvTests
         Assert.Equal("1", LinuxWebKitEnv.UsePlaybin3Default(null));
         Assert.Null(LinuxWebKitEnv.UsePlaybin3Default("0"));
         Assert.Null(LinuxWebKitEnv.UsePlaybin3Default(""));
+    }
+
+    [Theory]
+    [InlineData(null, "20")]
+    [InlineData(60, "20")]
+    [InlineData(120, "20")]
+    [InlineData(240, "20")]
+    [InlineData(360, "20")]
+    [InlineData(500, "20")]
+    [InlineData(144, "24")]
+    [InlineData(165, "15")]
+    [InlineData(75, "15")]
+    [InlineData(24, null)]
+    [InlineData(71, null)]
+    public void DisplayRefreshThrottlePicksCleanDivisorForRefreshRate(int? refreshHz, string? expected) =>
+        Assert.Equal(expected, LinuxWebKitEnv.ChooseDisplayRefreshThrottleFps(refreshHz));
+
+    [Fact]
+    public void DisplayRefreshThrottleAppliesOnlyForForceShmAndRespectsUserOverride()
+    {
+        Assert.Equal("20", LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(_ => null, p => p == "/sys/module/nvidia"));
+        Assert.Equal("24", LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(_ => null, p => p == "/sys/module/nvidia", 144));
+        Assert.Equal("20", LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(n => n == LinuxWebKitEnv.ForceShm ? "1" : null, _ => false));
+        Assert.Null(LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(_ => null, p => p == "/sys/module/amdgpu"));
+        Assert.Null(LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(n => n == LinuxWebKitEnv.DisableDmabuf ? "1" : null, p => p == "/sys/module/nvidia"));
+        Assert.Null(LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(n => n == LinuxWebKitEnv.ForceShm ? "0" : null, p => p == "/sys/module/nvidia"));
+        Assert.Null(LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(n => n == LinuxWebKitEnv.DisplayRefreshThrottleFps ? "30" : null, p => p == "/sys/module/nvidia"));
     }
 }

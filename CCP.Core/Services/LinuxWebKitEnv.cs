@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 
 namespace ConditioningControlPanel.Services
 {
@@ -55,10 +56,12 @@ namespace ConditioningControlPanel.Services
         /// </summary>
         public const string GstPluginFeatureRank = "GST_PLUGIN_FEATURE_RANK";
         public const string GstLowPriorityHwDecoders =
-            "nvh264dec:1,nvh265dec:1,nvav1dec:1,nvvp9dec:1,nvvp8dec:1,nvmpeg2videodec:1,nvmpeg4videodec:1,nvmpegvideodec:1,nvjpegdec:1,"
-            + "vah264dec:1,vah265dec:1,vaav1dec:1,vavp9dec:1,vavp8dec:1,vajpegdec:1,"
-            + "vaapidecodebin:1,vaapih264dec:1,vaapih265dec:1,vaapivp9dec:1,vaapiav1dec:1,"
-            + "v4l2slh264dec:1,v4l2slh265dec:1,v4l2slvp9dec:1,v4l2slav1dec:1";
+            "nvh264dec:1,nvh265dec:1,nvav1dec:1,nvvp9dec:1,nvvp8dec:1,nvh264sldec:1,nvh265sldec:1,nvav1sldec:1,"
+            + "nvmpeg2videodec:1,nvmpeg4videodec:1,nvmpegvideodec:1,nvjpegdec:1,"
+            + "vah264dec:1,vah265dec:1,vaav1dec:1,vavp9dec:1,vavp8dec:1,vajpegdec:1,vampeg2dec:1,vavp9alphadecodebin:1,"
+            + "vaapidecodebin:1,vaapih264dec:1,vaapih265dec:1,vaapivp9dec:1,vaapivp8dec:1,vaapiav1dec:1,vaapimpeg2dec:1,vaapijpegdec:1,"
+            + "v4l2slh264dec:1,v4l2slh265dec:1,v4l2slvp9dec:1,v4l2slav1dec:1,"
+            + "v4l2h264dec:1,v4l2h265dec:1,v4l2vp8dec:1,v4l2vp9dec:1";
 
         /// <summary>The value to set for <see cref="GstPluginFeatureRank"/>, or null to keep a value the user set.</summary>
         public static string? GstPluginFeatureRankDefault(string? current) => current is null ? GstLowPriorityHwDecoders : null;
@@ -66,13 +69,19 @@ namespace ConditioningControlPanel.Services
         /// <summary>
         /// On NVIDIA with WEBKIT_DMABUF_RENDERER_FORCE_SHM=1, GStreamer's GL video sink (gstglcontext) spins up extra
         /// NVIDIA EGL contexts inside WebKitWebProcess and contends with ThreadedCompositor during rapid &lt;video&gt;
-        /// swaps. Disabling only the GStreamer GL sink keeps WebKit GPU compositing on while avoiding multi-EGL stalls.
+        /// swaps; under software GL or disabled DMA-BUF (VMs/Xvfb), gstglcontext also falls back to slow software GL
+        /// texture uploads. Disabling only the GStreamer GL sink keeps WebKit GPU compositing on while avoiding GL stalls.
         /// </summary>
         public const string DisableGstGlSink = "WEBKIT_GST_DISABLE_GL_SINK";
 
         /// <summary>The value to set for <see cref="DisableGstGlSink"/>, or null to leave the environment alone.</summary>
         public static string? DisableGstGlSinkDefault(Func<string, string?> env, Func<string, bool> exists) =>
-            env(DisableGstGlSink) is null && Array.Exists(NvidiaProbes, p => exists(p)) ? "1" : null;
+            env(DisableGstGlSink) is null
+            && (Array.Exists(NvidiaProbes, p => exists(p))
+                || env("LIBGL_ALWAYS_SOFTWARE") == "1"
+                || env(DisableDmabuf) == "1")
+                ? "1"
+                : null;
 
         /// <summary>
         /// WebKitGTK's MediaPlayerPrivateGStreamer::managePlayerSuspend() automatically suspends/resumes off-screen
@@ -99,5 +108,34 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>The value to set for <see cref="UsePlaybin3"/>, or null to keep a value the user set.</summary>
         public static string? UsePlaybin3Default(string? current) => current is null ? "1" : null;
+
+        /// <summary>
+        /// Under WEBKIT_DMABUF_RENDERER_FORCE_SHM=1 on high-Hz monitors (e.g. 500 Hz / 360 Hz / 144 Hz),
+        /// WebKitGTK's DisplayLink runs requestAnimationFrame at full monitor Hz. WebKitGTK 2.54.4 accepts
+        /// WEBKIT_DISPLAY_REFRESH_THROTTLE_FPS only when it evenly divides the display refresh rate; "20"
+        /// divides 60/100/120/180/240/300/360/500 Hz cleanly, cutting WebKitWebProcess main-thread CPU.
+        /// </summary>
+        public const string DisplayRefreshThrottleFps = "WEBKIT_DISPLAY_REFRESH_THROTTLE_FPS";
+
+        private static readonly int[] ThrottleFpsCandidates = { 20, 24, 18, 15, 25, 30, 16, 12, 10 };
+
+        /// <summary>Picks an even divisor near 20 fps for <paramref name="refreshRateHz"/>, or "20" when unknown.</summary>
+        public static string? ChooseDisplayRefreshThrottleFps(int? refreshRateHz)
+        {
+            if (refreshRateHz is not { } hz || hz <= 0) return "20";
+            if (hz <= 24) return null;
+            foreach (var fps in ThrottleFpsCandidates)
+                if (fps < hz && hz % fps == 0) return fps.ToString(CultureInfo.InvariantCulture);
+            return null;
+        }
+
+        /// <summary>The value to set for <see cref="DisplayRefreshThrottleFps"/> when SHM compositing is active, or null.</summary>
+        public static string? DisplayRefreshThrottleFpsDefault(Func<string, string?> env, Func<string, bool> exists, int? refreshRateHz = null)
+        {
+            if (env(DisplayRefreshThrottleFps) is not null) return null;
+            var shmActive = ForceShmDefault(env, exists) == "1"
+                || (env(ForceShm) == "1" && env(DisableDmabuf) != "1");
+            return shmActive ? ChooseDisplayRefreshThrottleFps(refreshRateHz) : null;
+        }
     }
 }

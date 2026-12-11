@@ -275,7 +275,9 @@ internal static class WebProcessMemoryGuard
         catch (Exception ex) { Log.Debug("WebProcessMemoryGuard: kill {Pid} failed: {E}", pid, ex.Message); }
     }
 
-    // shortcut: uses WTF::MemoryPressureHandler mangled C++ exports when present in already-loaded JSC/WebKit; upgrade if WebKitGTK exposes a public runtime purge API.
+    // shortcut: uses WTF::MemoryPressureHandler mangled C++ exports in the UI process (clears UI-side WebBackForwardCache,
+    // WebProcessCache, and ViewSnapshot; does NOT message WebKitWebProcess directly, and animated-GIF leaks are prevented in M4).
+    // Avoids calling webkit_web_context_clear_cache every 15 s (that only wipes NetworkProcess HTTP/disk cache and causes refetch churn).
     private static void NotifyWebKitMemoryPressure()
     {
         if (!OperatingSystem.IsLinux()) return;
