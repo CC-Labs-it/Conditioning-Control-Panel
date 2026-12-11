@@ -86,5 +86,18 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>The value to set for <see cref="AllowInvisibleVideoPlayback"/>, or null to keep a value the user set.</summary>
         public static string? AllowInvisibleVideoPlaybackDefault(string? current) => current is null ? "1" : null;
+
+        /// <summary>
+        /// WebKitGTK already uses GStreamer's playbin3 for blob: and mediastream: URLs, but falls back to legacy
+        /// playbin2 for http://127.0.0.1 local asset server URLs. Under looping &lt;video&gt; elements, playbin2 hits
+        /// a 3-thread deadlock between webkitwebsrc (blocked pushing into queue2), doSeek (holding playbin STATE_LOCK
+        /// while waiting in webKitWebSrcEvent -> gst_pad_pause_task), and HTMLMediaElement::pausePlayer on the main
+        /// thread (confirmed via gdb on WebKitGTK 2.54.4 coredump 1233051). Setting WEBKIT_GST_USE_PLAYBIN3=1 puts
+        /// local HTTP videos on the same playbin3 pipeline that blob: videos already use.
+        /// </summary>
+        public const string UsePlaybin3 = "WEBKIT_GST_USE_PLAYBIN3";
+
+        /// <summary>The value to set for <see cref="UsePlaybin3"/>, or null to keep a value the user set.</summary>
+        public static string? UsePlaybin3Default(string? current) => current is null ? "1" : null;
     }
 }
