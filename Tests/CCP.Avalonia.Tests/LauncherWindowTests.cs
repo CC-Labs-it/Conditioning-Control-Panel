@@ -94,6 +94,7 @@ public sealed class LauncherWindowTests
         var reply = OpenTablesReply.Empty;
         try
         {
+            GoonOpenTables.ResetForTests();
             games["goon"] = new("goon", "launcher_game_goon_title", "goon/index.html");
             CoreAccount.IsLoggedInProvider = () => true;
             GoonOpenTables.UtcNow = () => clock;
@@ -108,7 +109,7 @@ public sealed class LauncherWindowTests
             {
                 reply = new(true, true, Enumerable.Range(0, n).Select(i => new OpenTable("T" + i, "n", 1, null, false, null, false, 0, false, 0)).ToArray(), null);
                 clock = clock.AddMinutes(1);
-                GoonOpenTables.RefreshAsync().GetAwaiter().GetResult();
+                RefreshTablesNow();
                 Dispatcher.UIThread.RunJobs();
             }
             Refresh(2);
@@ -139,12 +140,13 @@ public sealed class LauncherWindowTests
         var reply = Tables(3);
         try
         {
+            GoonOpenTables.ResetForTests();
             CoreSettings.Current.MotionLevel = MotionLevel.Full;
             games["goon"] = new("goon", "launcher_game_goon_title", "goon/index.html");
             CoreAccount.IsLoggedInProvider = () => true;
             GoonOpenTables.UtcNow = () => clock;
             GoonOpenTables.Fetch = _ => Task.FromResult(reply);
-            GoonOpenTables.RefreshAsync().GetAwaiter().GetResult();
+            RefreshTablesNow();
             LauncherWindow.BackToLauncher(shell);
             shell.StepLauncherFade(1);
             Dispatcher.UIThread.RunJobs();
@@ -158,7 +160,7 @@ public sealed class LauncherWindowTests
             {
                 reply = Tables(n);
                 clock = clock.AddMinutes(1);
-                GoonOpenTables.RefreshAsync().GetAwaiter().GetResult();
+                RefreshTablesNow();
                 Dispatcher.UIThread.RunJobs();
             }
             Refresh(0);
@@ -175,6 +177,15 @@ public sealed class LauncherWindowTests
             if (had) games["goon"] = old!;
         }
     });
+
+    /// <summary>The stub fetch answers at once, so a refresh is already done when it returns. Asserted, never waited on:
+    /// blocking the UI thread on a fetch that never answers (one left in flight by another test) hung the Linux shard
+    /// for its whole 10 min budget (runs 48553636153 to 48687785736).</summary>
+    private static void RefreshTablesNow()
+    {
+        var refresh = GoonOpenTables.RefreshAsync();
+        Assert.True(refresh.IsCompleted, "an open-tables refresh was still in flight");
+    }
 
     private sealed class LobbyTimer : IUiTimer
     {

@@ -404,7 +404,7 @@ public sealed class LeashCardsTests
             drawer.ToggleLeash(); svc.Push(Me(TaskVideo), Held()); svc.PushOffer(new LeashOffer(Person, Now, DateTimeOffset.UtcNow.AddMinutes(5)) { Id = "o1" });
             Assert.False(Body().IsVisible);
         }
-        finally { drawer.OnClosed(); ConditioningControlPanel.Services.GoonGame.GoonOpenTables.Fetch = tables; LeashHead.Service = old; ConditioningControlPanel.Services.Friends.FriendsFold.UseMemory(); }
+        finally { drawer.OnClosed(); ConditioningControlPanel.Services.GoonGame.GoonOpenTables.Fetch = tables; ConditioningControlPanel.Services.GoonGame.GoonOpenTables.ResetForTests(); LeashHead.Service = old; ConditioningControlPanel.Services.Friends.FriendsFold.UseMemory(); }
     });
     [Fact] // WPF LeashHolderCard.cs:432-443,505-539,594-645.
     public void HolderActionsUseFourColoredIconCellsAndSheetsHaveLabeledRows() => Run(() =>
