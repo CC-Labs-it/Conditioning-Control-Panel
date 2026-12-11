@@ -4,6 +4,8 @@
  * which compose with any transform an unlock puts on a tile), so the shop never reflows. Gentle and reduced motion keep the
  * colour, and nothing moves. Tiles already buyable when they first draw never jump. */
 
+import { isLighter, isShmPaced } from './perf.js';
+
 export const SHOP_READY_CSS = `
 #shop { width: calc(100% + 24px); max-width: 784px; margin-inline: -12px; padding-inline: 12px; margin-top: -16px; padding-top: 20px; }
 #shop .row.buyable { --buy-a: #f6c544; --buy-b: #ffe48a; z-index: 1; overflow: visible; color: var(--ink); border-color: transparent;
@@ -53,7 +55,7 @@ export function readyStep(was, buyable) {
 
 /** Play one hop on a tile, replacing any hop still running. */
 export function hop(el, kind = 'jump') {
-  if (!el.animate) return null;
+  if (!el.animate || isLighter() || isShmPaced()) return null;
   el.__hop?.cancel();
   const a = el.animate(kind === 'jump' ? JUMP : NUDGE, { duration: kind === 'jump' ? 460 : 380, easing: 'linear' });
   el.__hop = a;

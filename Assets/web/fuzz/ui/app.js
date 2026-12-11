@@ -40,10 +40,11 @@ import { handFor, copyHandFor } from './hands.js';
 import { createTapWindow, emiBell } from '../sim/tap-rate.js';
 import { createAwayClock } from './away.js';
 import { runThemes, themed } from './theme-text.js';
-import { nextFrame, frameRect, viewSize, HEAT, PHONE_SHELL, BUDGET, SAFARI_PINCH } from './perf.js';
+import { nextFrame, frameRect, viewSize, HEAT, PHONE_SHELL, BUDGET, SAFARI_PINCH, LITE, setLighter, setShmPaced } from './perf.js';
+import { setMotionDecoderCap, setVideoDecoderCap } from './media-cache.js';
 import { TAP_POOL, poolTake, poolGive } from './unlocks/basics/fx.js';
 import { createPhoneShell, showPhoneNotice, PHONE_NOTICE_DELAY_MS } from './phone-shell.js';
-import { startLiveBudget, LIVE_BUDGET_CSS } from './live-budget.js';
+import { startLiveBudget, startLighterBudget, LIVE_BUDGET_CSS } from './live-budget.js';
 import { startPile } from './pile.js';
 import { createCockpit } from './cockpit.js';
 import { FLOAT_EDGE } from './cockpit-rules.js';
@@ -92,8 +93,9 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   const LAYERS = { back: 'l-back', wash: 'l-wash', screens: 'l-screens', floaters: 'l-floaters', ticker: 'l-ticker', meters: 'l-meters', banner: 'l-banner', side: 'l-side', over: 'l-over', fx: 'l-fx', toast: 'l-toast', ending: 'l-ending' };
   const cards = createCards(doc, el.cards);
   const motionQuery = win.matchMedia?.('(prefers-reduced-motion: reduce)');
-  let gentleOn = !!extras.gentle, initGentle = !!init.gentle, initReduced = !!init.reduced;
+  let gentleOn = !!extras.gentle, initGentle = !!init.gentle, initReduced = !!init.reduced, lighterOn = !!init.caps?.lighter, shmPaced = !!init.caps?.shmCompositor;
   let engine = null, shop = null, purchaseFeel = null, stage = null;
+  let started = false, lighterBudget = null, desktopSweep = null;
   let particles = 0, dims = { w: win.innerWidth, h: win.innerHeight };
   let lockUntil = 0, swapUntil = 0, toastEl = null, tickerBusy = 0, tickerAnim = null, tickerHeld = false;
   let downTimer = 0, downAt = -Infinity, mainPress = null, rings = null;
@@ -112,6 +114,65 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
     doc.body.classList.toggle('gentle', gentle());
     if (gentle()) { stopIconMotion(doc); purchaseFeel?.clear(); }
   };
+  const ensureDesktopCalmCss = () => {
+    if (shell || doc.getElementById('live-budget-css')) return;
+    const st = doc.createElement('style'); st.id = 'live-budget-css';
+    st.textContent = LIVE_BUDGET_CSS + '\n'
+      + 'body.lighter .adc .bob,body.lighter .adc .vib.buzz,body.lighter .adst-star.boil>i,body.lighter .ck-badge,body.lighter .fz-gold.wink .star,body.lighter .fz-boil.on>i,'
+      + 'body.lighter .dk-chip.dk-new .dk-i,body.lighter #fz-tools .fz-door[data-new] svg.ico,body.lighter #goal .row.ready,body.lighter .ck-tag.ready>.ck-badge,'
+      + 'body.lighter #ps-more,body.lighter #ps-more:not([hidden]),html[data-ck-arrange] body.lighter #ck-pills .dk-chip,body.lighter .gr .tk.offer,body.lighter .gr .tk.skip,body.lighter .gr .pin,'
+      + 'body.lighter .fz-lvl-ready,body.lighter .xq-wob span,body.lighter .mde-tile.deep .mde-face,body.lighter .rs-lane,body.lighter .rs-streak,body.lighter .rs-kart,'
+      + 'body.lighter .lp-spit .lp-head,body.lighter .lp-spit .lp-drop,body.lighter .lp-walk,body.lighter .fz-box.live .tag,body.lighter .fz-box.late .glow,body.lighter .sb-tab.foil:not(.still),'
+      + 'body.lighter #ps-sky .ps-arm.ready::after,body.lighter #cards .rr.settled:not(.calm) :is(.rr-renew,.rr-twinkle,.rr-freetag,.rr-wmain),'
+      + 'body.lighter #main-menu :is(.mm-fly .mm-face,.sd>span,.mm-spiral,.mm-logo,.mm-rows li,.k-wait .mm-tag,.mm-note.unread .mm-dot),body.lighter .td-arrival .td-arrival-spiral,body.lighter .td-wash,'
+      + 'body.lighter [data-stray].stray-glitch strong,body.lighter [data-stray].stray-blip strong,body.lighter [data-stray].stray-fade strong,'
+      + 'body.shm-paced .adc .bob,body.shm-paced .adc .vib.buzz,body.shm-paced .adst-star.boil>i,body.shm-paced .ck-badge,body.shm-paced .fz-gold.wink .star,body.shm-paced .fz-boil.on>i,'
+      + 'body.shm-paced .dk-chip.dk-new .dk-i,body.shm-paced #fz-tools .fz-door[data-new] svg.ico,body.shm-paced #goal .row.ready,body.shm-paced .ck-tag.ready>.ck-badge,'
+      + 'body.shm-paced #ps-more,body.shm-paced #ps-more:not([hidden]),html[data-ck-arrange] body.shm-paced #ck-pills .dk-chip,body.shm-paced .gr .tk.offer,body.shm-paced .gr .tk.skip,body.shm-paced .gr .pin,'
+      + 'body.shm-paced .fz-lvl-ready,body.shm-paced .xq-wob span,body.shm-paced .mde-tile.deep .mde-face,body.shm-paced .rs-lane,body.shm-paced .rs-streak,body.shm-paced .rs-kart,'
+      + 'body.shm-paced .lp-spit .lp-head,body.shm-paced .lp-spit .lp-drop,body.shm-paced .lp-walk,body.shm-paced .fz-box.live .tag,body.shm-paced .fz-box.late .glow,body.shm-paced .sb-tab.foil:not(.still),'
+      + 'body.shm-paced #ps-sky .ps-arm.ready::after,body.shm-paced #cards .rr.settled:not(.calm) :is(.rr-renew,.rr-twinkle,.rr-freetag,.rr-wmain),'
+      + 'body.shm-paced #main-menu :is(.mm-fly .mm-face,.sd>span,.mm-spiral,.mm-logo,.mm-rows li,.k-wait .mm-tag,.mm-note.unread .mm-dot),body.shm-paced .td-arrival .td-arrival-spiral,body.shm-paced .td-wash,'
+      + 'body.shm-paced [data-stray].stray-glitch strong,body.shm-paced [data-stray].stray-blip strong,body.shm-paced [data-stray].stray-fade strong{animation:none!important}\n'
+      + 'body.lighter *,body.shm-paced *{transition:none!important}\n'
+      + 'body.lighter .dk-chip.dk-new::after,body.lighter #fz-tools .fz-door[data-new]::before,'
+      + 'body.shm-paced .dk-chip.dk-new::after,body.shm-paced #fz-tools .fz-door[data-new]::before{animation:none!important;background:none!important}\n'
+      + 'body.lighter .expo-worm,body.shm-paced .expo-worm{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}\n'
+      + 'body.lighter :is(.adst-shade,.fz-box .shade,.fz-gold .shade,#stage>#l-ticker.on,#shop .row.fate .ico,.gr .tk.fate .ico,.stk-art,.stk-art img,.fz-face .tc-emi-body,.fz-face .tc-emi-art[data-sweet] .tc-emi-body,.expo-eyelids::after),'
+      + 'body.shm-paced :is(.adst-shade,.fz-box .shade,.fz-gold .shade,#stage>#l-ticker.on,#shop .row.fate .ico,.gr .tk.fate .ico,.stk-art,.stk-art img,.fz-face .tc-emi-body,.fz-face .tc-emi-art[data-sweet] .tc-emi-body,.expo-eyelids::after){filter:none!important}';
+    doc.head.appendChild(st);
+  };
+  const syncDesktopThrottle = () => {
+    if (!started || shell) return;
+    const tight = lighterOn || shmPaced;
+    if (!HEAT.sweepMs) {
+      desktopSweep?.stop?.();
+      desktopSweep = startLoopSweep({ doc, win, every: 4500, held: () => engine.paused || engine.suspended });
+    }
+    if (tight && !lighterBudget) {
+      ensureDesktopCalmCss();
+      lighterBudget = startLighterBudget({ doc, win, held: () => engine.paused || engine.suspended });
+    } else if (!tight && lighterBudget) {
+      lighterBudget.stop();
+      lighterBudget = null;
+    }
+    if (!HEAT.loopFps && !doc.hidden) { stopFrame(); scheduleFrame(); }
+  };
+  const applyLighter = (next) => {
+    if (next && next.lighter !== undefined) lighterOn = !!next.lighter;
+    if (next && next.shmCompositor !== undefined) shmPaced = !!next.shmCompositor;
+    const tight = lighterOn || shmPaced;
+    setLighter(lighterOn);
+    setShmPaced(shmPaced);
+    setMotionDecoderCap(LITE ? 2 : lighterOn ? 2 : 3);
+    setVideoDecoderCap(LITE || tight ? 1 : 2);
+    doc.body?.classList?.toggle('lighter', lighterOn);
+    doc.body?.classList?.toggle('shm-paced', shmPaced);
+    if (tight) ensureDesktopCalmCss();
+    syncDesktopThrottle();
+    if (typeof win?.CustomEvent === 'function') doc.dispatchEvent?.(new win.CustomEvent('fuzz:calm-change'));
+  };
+  applyLighter();
 
   /* ---- layers ---- */
   function layer(name, side) {
@@ -129,7 +190,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
 
   /* ---- juice: floats, flying lumps, the counter ---- */
   function bumpCounter() {
-    if (gentle() || el.counter.hasAttribute('data-score-heat')) return;
+    if (gentle() || lighterOn || shmPaced || el.counter.hasAttribute('data-score-heat')) return;
     el.counter.animate?.([{ transform: 'scale(1)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1)' }], { duration: 160, easing: 'ease-out' });
   }
 
@@ -146,7 +207,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
 
   /* look: the passive pops' faint variant (ui/passive-pops.js) { opacity, rise, ms }; a tap pop passes none. */
   function float(x, y, text, css = '', look = null) {
-    if (particles >= CONFIG.MAX_PARTICLES) return;
+    if (lighterOn || shmPaced || particles >= CONFIG.MAX_PARTICLES) return;
     particles += 1;
     /* lane FULL (2026-11-30): on the phone a pop is centred on its x, and the bouncing copies hit the screen's edges, so a
        wall hit's "+6.2 ×1.2" stood half off the screen at x -10; there it keeps FLOAT_EDGE px from each side
@@ -164,7 +225,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
    *  a timed toy's win flies bigger, on an arc, and is never dropped for the float cap; gentle and reduced still skip it). */
   function paid(amount, at, owner = '') {
     const toy = toyFlies(owner, PHONE_SHELL) && !!at;
-    if (!at || (particles >= CONFIG.MAX_PARTICLES && !toy) || gentle()) { bumpCounter(); return; }
+    if (!at || lighterOn || shmPaced || (particles >= CONFIG.MAX_PARTICLES && !toy) || gentle()) { bumpCounter(); return; }
     particles += 1;
     const r = frameRect(el.counter);   // this frame's rect (ui/perf.js), no forced layout
     const f = floatNode(toy ? `font-size:${TOY_FLY.px}px;font-weight:700;text-shadow:0 0 3px #000,0 2px 6px #000;` : '');
@@ -185,6 +246,10 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
     el.toast.style.top = `${el.stage.getBoundingClientRect().bottom - 22}px`;
     el.toast.appendChild(t);
     toastEl = t;
+    if (lighterOn || shmPaced) {
+      win.setTimeout(() => { if (t.isConnected) t.remove(); }, 2600);
+      return;
+    }
     t.animate?.([{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], { duration: 2800, fill: 'both' }).finished?.then(() => t.remove(), () => {});
   }
 
@@ -212,8 +277,16 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
     tickerBusy = 1;
     const host = $('l-ticker');
     const s = doc.createElement('span');
-    s.style.cssText = 'position:absolute;left:0;top:0;';
     setRich(s, tickerQ.shift());
+    if (lighterOn || shmPaced) {
+      // Under SHM compositing or lighter mode, avoid multi-second transform/opacity WAAPI animations (which lock ThreadedCompositor at 60 Hz).
+      s.style.cssText = 'position:relative;display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+      host.appendChild(s);
+      const showMs = isPhone(win) ? 5000 : 3500;
+      win.setTimeout(() => { s.remove(); tickerBusy = 0; pumpTicker(); }, showMs);
+      return;
+    }
+    s.style.cssText = 'position:absolute;left:0;top:0;';
     host.appendChild(s);
     const w = host.clientWidth, tw = s.offsetWidth, phone = isPhone(win);
     const a = gentle()
@@ -271,6 +344,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
         scope.cleanups.add(() => { const i = hands.indexOf(onRight); if (i >= 0) hands.splice(i, 1); });
       },
       melt(ms = 4000) {
+        if (lighterOn || shmPaced) return { finished: Promise.resolve(), cancel() {}, pause() {}, play() {} };
         const d = Math.min(8000, ms);
         const frames = gentle()
           ? [{ opacity: 1 }, { opacity: 0.6 }, { opacity: 1 }]
@@ -368,8 +442,13 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
       el.world.inert = true;
       cards.hold(true);   // #cards inert (ui/cards.js), unless its card is one the pause card asked for
     } else {
-      for (const a of frozen) { if (a.playState === 'paused') a.play(); }  // anything cancelled during the pause stays cancelled
+      for (const a of frozen) {
+        if (a.playState !== 'paused') continue;
+        if ((lighterOn || shmPaced) && a.effect?.getTiming?.().iterations === Infinity) continue;
+        a.play();
+      }  // anything cancelled during the pause stays cancelled; infinite loops stay held under calm mode
       frozen = [];
+      lighterBudget?.sweep?.();
       if (tickerHeld || tickerAnim?.playState === 'paused') { tickerHeld = false; tickerAnim?.play(); }   // a finger held on the strip as the pause came
       el.world.inert = worldWasInert;
       cards.hold(false);
@@ -639,6 +718,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   }
   let refreshCursorShop = null;
   function draw(force) {
+    if (force) nextFrame();
     drawCounter();
     const t = win.performance.now();
     if (force || t - lastDraw > 200) { lastDraw = t; shop.draw(); refreshCursorShop?.(); }
@@ -662,20 +742,38 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
      spirals (fx/spiral.js glideSpirals), so the turn still moves on every frame (owner 2026-11-08, judder). With
      hiddenStop the loop stops on a hidden page and starts again when it shows; the away clock pays the gap as before. */
   const loopMs = HEAT.loopFps > 0 ? 1000 / HEAT.loopFps : 0;
-  let rafId = 0, glideAt = 0;
+  let rafId = 0, paceTimer = 0, glideAt = 0, lastRectAt = 0;
+  function scheduleFrame() {
+    if (doc.hidden || rafId || paceTimer) return;
+    if (HEAT.loopFps > 0 || shell?.toyOpen) {
+      rafId = win.requestAnimationFrame(frame);
+      return;
+    }
+    const gap = lighterOn ? 100 : 50;
+    paceTimer = win.setTimeout(() => {
+      paceTimer = 0;
+      if (!doc.hidden && !rafId) rafId = win.requestAnimationFrame(frame);
+    }, gap);
+  }
+  function stopFrame() {
+    if (rafId) { win.cancelAnimationFrame(rafId); rafId = 0; }
+    if (paceTimer) { win.clearTimeout(paceTimer); paceTimer = 0; }
+  }
   function frame(t) {
-    rafId = win.requestAnimationFrame(frame);
+    rafId = 0;
+    if (doc.hidden) return;
     /* A toy open in the phone sheet is never watered down: the page steps at full rate while it is the star. */
-    const stepMs = shell?.toyOpen ? 0 : loopMs;
-    if (stepMs && last && t - last < stepMs - 2) {
+    if (HEAT.loopFps > 0 && !shell?.toyOpen && last && t - last < loopMs - 2) {
+      rafId = win.requestAnimationFrame(frame);
       const gdt = Math.min(100, t - (glideAt || last));
       glideAt = t;
       if (!engine.paused && !engine.suspended && !engine.stopped) glideSpirals(gdt / 1000 * (engine.speedFactor?.() ?? 1));
       return;
     }
     glideAt = 0;
-    // Read the shared FX targets while the page is still clean: one layout pass here, not one per effect (ui/perf.js).
-    nextFrame(); frameRect(el.btn); frameRect(el.counter);
+    // Read the shared FX targets while the page is still clean, cached across desktop frames to avoid Fontconfig layout thrash.
+    if (HEAT.loopFps > 0 || !lastRectAt || t - lastRectAt >= 400) { lastRectAt = t; nextFrame(); }
+    frameRect(el.btn); frameRect(el.counter);
     const dt = last ? t - last : 16;
     last = t;
     const present = !(engine.suspended && engine.suspendReason === 'focus');
@@ -685,6 +783,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
     if (!engine.paused && !engine.suspended && !engine.run.ended) faces?.tick();
     draw(false);
     if (t - lastSave > SAVE_EVERY_MS) { lastSave = t; engine.save(); }
+    scheduleFrame();
   }
 
   const ui = {
@@ -692,7 +791,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
     parts: Object.freeze({ shop: $('shop'), buttonWrap: el.wrap, counter: el.counter, stage: el.stage }),
     bounds: () => dims,
     buttonFor, buttonLocked: () => lockUntil > 0, inPress,
-    pressed() { el.btn.classList.add('down'); mainPress?.down(); downAt = win.performance.now(); clearTimeout(downTimer); downTimer = setTimeout(release, PRESS_TIMER_MS); },
+    pressed() { nextFrame(); el.btn.classList.add('down'); mainPress?.down(); downAt = win.performance.now(); clearTimeout(downTimer); downTimer = setTimeout(release, PRESS_TIMER_MS); },
     holdWorld, holdLate,
     paid, float, toast, say, holdSayRate, draw,
     modal: (spec) => cards.open(spec),
@@ -723,7 +822,13 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
     /** The Options view: its folder pick for the pictures card, and a way straight in for a menu. */
     get options() { return options; },
     openOptions() { pause('key'); if (engine.paused && !el.pause.hidden) options?.open(); },
-    setInit(f) { if (f.gentle !== undefined) initGentle = !!f.gentle; if (f.reduced !== undefined) initReduced = !!f.reduced; applyGentle(); },
+    applyLighter,
+    setInit(f) {
+      if (f.gentle !== undefined) initGentle = !!f.gentle;
+      if (f.reduced !== undefined) initReduced = !!f.reduced;
+      applyGentle();
+      if (f.lighter !== undefined || f.shmCompositor !== undefined) applyLighter(f);
+    },
 
     attach(eng, hooks) {
       engine = eng;
@@ -759,7 +864,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
       if (renewalAllowed()) mountRenewalMenu({ doc, engine, audio, gentle });   // the Renewal menu: pause card door, bonuses, the Sky mid-run (browse)
       applyGentle();
       motionQuery?.addEventListener?.('change', applyGentle);
-      const onResize = () => { dims = { w: win.innerWidth, h: win.innerHeight }; shop.fit(); };
+      const onResize = () => { nextFrame(); dims = { w: win.innerWidth, h: win.innerHeight }; shop.fit(); };
       win.addEventListener('resize', onResize);
       onResize();
       drawCounter();
@@ -768,13 +873,15 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
       shop.fit();
     },
     start() {
+      started = true;
       startAway();
-      rafId = win.requestAnimationFrame(frame);
-      if (HEAT.hiddenStop) doc.addEventListener('visibilitychange', () => {
-        if (doc.hidden) { win.cancelAnimationFrame(rafId); rafId = 0; }
-        else if (!rafId) rafId = win.requestAnimationFrame(frame);
+      scheduleFrame();
+      doc.addEventListener('visibilitychange', () => {
+        if (doc.hidden) stopFrame();
+        else scheduleFrame();
       });
       if (HEAT.sweepMs) startLoopSweep({ doc, win, every: HEAT.sweepMs, held: () => engine.paused || engine.suspended });
+      syncDesktopThrottle();
       /* Rounds eleven and twelve (ui/arrival-guard.js): a card in #cards that arrives inside a burst on the main button takes
          no tap for a moment, on the phone cockpit and on the desktop (owner: "Yes, cards in a burst"). On the cockpit the
          pile also guards the notices it opens (below); the desktop has no pile and its sticker card keeps its corner. */

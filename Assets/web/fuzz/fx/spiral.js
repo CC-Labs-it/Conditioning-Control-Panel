@@ -13,6 +13,7 @@
 
 import { drawSpiral, loopSpanRad, normalizeParams } from '../../arcademy/engine/loom/loomSpiral.js';
 import { spiralBus } from './spiral-bus.js';
+import { isLighter } from '../ui/perf.js';
 
 export const FPS_CAP = 30;
 const BACKING_MAX = 1024;   // canvas pixels: it is stripes, and a phone pays for every one
@@ -44,17 +45,18 @@ export function createSpiral(canvas, { reduced = false, manual = false, ctx = nu
 
   const site = ctx ? spiralBus.site(ctx, canvas, g, {
     label: 'page',
-    warm: true,
+    warm: !ctx.hosted,
     ground: null,
     rates: { morph: 30, hold: 24, drift: 8, fade: 15 },
-    /* The copy out of the field is what costs, and it goes with the area: start near the page's own size, at most 768. The site steps down if a paint runs long. */
-    liveMax: Math.min(768, Math.ceil(Math.max(window.innerWidth, window.innerHeight) * 0.8 * Math.min(2, window.devicePixelRatio || 1))),
+    /* The copy out of the field is what costs, and it goes with the area: bounded to 512 (384 lighter) so SHM copy cost stays low. */
+    liveMax: Math.min(isLighter() ? 384 : 512, Math.ceil(Math.max(window.innerWidth, window.innerHeight) * 0.8 * Math.min(2, window.devicePixelRatio || 1))),
     paintStill: (at) => paint(at),
   }) : null;
 
   function fit() {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const s = Math.min(BACKING_MAX, Math.ceil(Math.max(window.innerWidth, window.innerHeight) * 1.1 * dpr));
+    const dpr = Math.min(isLighter() ? 1 : 1.5, window.devicePixelRatio || 1);
+    const maxBacking = site ? (isLighter() ? 512 : 768) : BACKING_MAX;
+    const s = Math.min(maxBacking, Math.ceil(Math.max(window.innerWidth, window.innerHeight) * 1.1 * dpr));
     if (s === size) return;
     size = s;
     if (site?.live) return;
@@ -71,12 +73,16 @@ export function createSpiral(canvas, { reduced = false, manual = false, ctx = nu
    * new speed (a tap's kick, Faster Spiral's steps) eases in instead of lurching. */
   /* Phone heat: when the page steps at 30 (ui/app.js), the frames between steps call glide(dt), which only turns.
    * The next step(dt) brings the whole time since the last step, so it turns by what is left and runs the bus once. */
-  let ahead = 0;
+  let ahead = 0, turnSpent = 0;
   function draw(dt, turnDt = dt) {
-    turn(turnDt);
     if (site) {
+      turnSpent += turnDt;
+      const turnGap = 1 / (isLighter() ? 10 : 15) - 0.002;
+      if (turnSpent >= turnGap) { turn(Math.min(0.25, turnSpent)); turnSpent = 0; }
       busSpent += dt;
       if (busSpent >= 1 / FPS_CAP - 0.002) { site.speed = shownSpeed; site.frame(Math.min(0.1, busSpent)); busSpent = 0; }
+    } else {
+      turn(turnDt);
     }
   }
   function turn(dt) {

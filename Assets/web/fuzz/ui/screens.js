@@ -3,7 +3,9 @@
  * Media and gameplay use the same pause/suspend lifecycle as other features. */
 
 import { THEME_TASTES } from './unlocks/theme-skins.js';
-import { createPlayer, mediaReady, releasePlayer } from './media-cache.js';
+import { createPlayer, mediaReady, releasePlayer, claimMotionFor, releaseMotionFor, hasMotionFor, canClaimMotion } from './media-cache.js';
+import { isGifCanvas, pauseGifCanvas, resumeGifCanvas, evictGifCanvas } from './gif-canvas.js';
+import { isLighter } from './perf.js';
 import { ROUTE_COPY as C } from './unlocks/routes/copy.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -161,42 +163,164 @@ export function mediaEl(ctx, parent, pic) {
   return node;
 }
 
+function dropStill(m) {
+  if (!m?.__still) return;
+  try { m.__still.width = m.__still.height = 0; } catch {}
+  m.__still.remove();
+  m.__still = null;
+}
+
+function snapshotToCanvas(m, maxEdge = isLighter() ? 480 : 640) {
+  if (!m) return null;
+  const w = m.tagName === 'VIDEO' ? m.videoWidth : (m.naturalWidth || m.width);
+  const h = m.tagName === 'VIDEO' ? m.videoHeight : (m.naturalHeight || m.height);
+  if (!(w > 0 && h > 0) || typeof m.ownerDocument?.createElement !== 'function') return null;
+  const c = m.ownerDocument.createElement('canvas');
+  const g = c.getContext?.('2d');
+  if (!g) return null;
+  const scale = Math.min(1, maxEdge / Math.max(w, h));
+  c.width = Math.max(1, Math.round(w * scale));
+  c.height = Math.max(1, Math.round(h * scale));
+  try { g.drawImage(m, 0, 0, c.width, c.height); } catch { c.width = c.height = 0; return null; }
+  c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;';
+  return c;
+}
+
+function unloadMediaSrc(m) {
+  if (!m) return;
+  if (isGifCanvas(m)) {
+    releaseMotionFor(m);
+    evictGifCanvas(m);
+    return;
+  }
+  const cur = m.getAttribute?.('src') || m.src;
+  if (cur) m.__heldSrc = cur;
+  releaseMotionFor(m);
+  if (m.tagName === 'VIDEO') {
+    try { m.pause?.(); } catch {}
+    m.removeAttribute?.('src');
+    try { m.load?.(); } catch {}
+  } else {
+    m.removeAttribute?.('src');
+  }
+}
+
+function evictMedia(m) {
+  if (!m || !m.isConnected) return;
+  m.__evicted = true;
+  if (isGifCanvas(m)) {
+    evictGifCanvas(m);
+    releaseMotionFor(m);
+    return;
+  }
+  if (!m.__still) {
+    const c = snapshotToCanvas(m);
+    if (c) { m.after?.(c); m.__still = c; }
+  }
+  if (m.style) m.style.visibility = 'hidden';
+  unloadMediaSrc(m);
+}
+
 /** Gone for good: a clip lets go of its decoder at once. */
 export function dropMedia(m) {
   if (!m) return;
-  m.__still?.remove();
-  m.__still = null;
+  dropStill(m);
+  m.__heldSrc = null;
+  m.__evicted = false;
   releasePlayer(m);
 }
 
 const starting = new WeakSet();
 
-/** Play only when nothing holds it: pause, suspend and Gentle all stop a clip. A gif can't be paused, so a still covers it. */
+/** Play only when nothing holds it: pause, suspend and Gentle all stop a clip. A gif can't be paused, so a still covers it and its src is released. */
 export function holdMedia(ctx, m, wanted = true) {
   if (!m) return;
   const stop = ctx.paused || ctx.gentle || ctx.reduced || ctx.state.ended || m.ownerDocument.hidden || !wanted;
   if (m.tagName === 'VIDEO') {
     if (stop) {
       if (!m.paused || starting.has(m)) m.pause();
-    } else if (m.paused && !starting.has(m)) {
+      releaseMotionFor(m);
+      return;
+    }
+    const prio = m.__motionPriority ?? 2;
+    const evictEqual = !m.__evicted && prio >= 3;
+    const hasSrc = Boolean(m.getAttribute?.('src') || m.src);
+    if (!hasSrc && m.__heldSrc) {
+      const lease = claimMotionFor(m, prio, () => evictMedia(m), { evictEqual });
+      if (!lease) return;
+      m.__evicted = false;
+      const src = m.__heldSrc;
+      const reveal = () => {
+        if (!m.isConnected || (m.getAttribute?.('src') || m.src) !== src) return;
+        if (m.style) m.style.visibility = '';
+        dropStill(m);
+      };
+      m.src = src;
+      if (mediaReady(m)) reveal();
+      else m.addEventListener?.('loadeddata', reveal, { once: true });
+    } else if (hasSrc && !hasMotionFor(m)) {
+      const lease = claimMotionFor(m, prio, () => evictMedia(m), { evictEqual });
+      if (!lease) { evictMedia(m); return; }
+      m.__evicted = false;
+    }
+    if (m.paused && !starting.has(m)) {
       starting.add(m);
       m.play().catch(() => {}).finally(() => starting.delete(m));
     }
     return;
   }
-  if (m.dataset.kind !== 'gif') return;
-  if (!stop) { m.style.visibility = ''; m.__still?.remove(); m.__still = null; return; }
-  if (m.__still) return;
-  if (!m.naturalWidth) { m.style.visibility = 'hidden'; return; }
-  const c = m.ownerDocument.createElement('canvas');
-  const scale = Math.min(1, 640 / Math.max(m.naturalWidth, m.naturalHeight));
-  c.width = Math.max(1, Math.round(m.naturalWidth * scale));
-  c.height = Math.max(1, Math.round(m.naturalHeight * scale));
-  c.getContext('2d').drawImage(m, 0, 0, c.width, c.height);
-  c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;';
-  m.after(c);
-  m.__still = c;
+  if (isGifCanvas(m)) {
+    if (stop) {
+      pauseGifCanvas(m);
+      releaseMotionFor(m);
+      return;
+    }
+    const prio = m.__motionPriority ?? 2;
+    const evictEqual = !m.__evicted && prio >= 3;
+    if (!hasMotionFor(m)) {
+      const lease = claimMotionFor(m, prio, () => evictMedia(m), { evictEqual, kind: 'gif' });
+      if (!lease) return;
+      m.__evicted = false;
+    }
+    if (m.style) m.style.visibility = '';
+    resumeGifCanvas(m);
+    return;
+  }
+  if (m.dataset?.kind !== 'gif') return;
+  if (!stop) {
+    const prio = m.__motionPriority ?? 2;
+    const evictEqual = !m.__evicted && prio >= 3;
+    const hasSrc = Boolean(m.getAttribute?.('src') || m.src);
+    if (!hasSrc && m.__heldSrc) {
+      const lease = claimMotionFor(m, prio, () => evictMedia(m), { evictEqual });
+      if (!lease) return;
+      m.__evicted = false;
+      const src = m.__heldSrc;
+      const reveal = () => {
+        if (!m.isConnected || (m.getAttribute?.('src') || m.src) !== src) return;
+        if (m.style) m.style.visibility = '';
+        dropStill(m);
+      };
+      m.src = src;
+      if (mediaReady(m)) reveal();
+      else m.addEventListener?.('load', reveal, { once: true });
+      return;
+    }
+    if (hasSrc && !hasMotionFor(m)) {
+      const lease = claimMotionFor(m, prio, () => evictMedia(m), { evictEqual });
+      if (!lease) { evictMedia(m); return; }
+      m.__evicted = false;
+    }
+    m.style.visibility = '';
+    dropStill(m);
+    return;
+  }
+  if (!m.__still && m.naturalWidth > 0) {
+    const c = snapshotToCanvas(m);
+    if (c) { m.after(c); m.__still = c; }
+  }
   m.style.visibility = 'hidden';
+  unloadMediaSrc(m);
 }
 
 /** Browser visibility changes even while the game's own clock is stopped. */
@@ -210,7 +334,7 @@ export function watchMedia(ctx, doc, sync) {
 
 /** A box that crossfades between media of one kind. A null answer shows the test card, or nothing with card:false.
  *  stillFallback: a motion slot (gif/clip) shows a still when the source has no motion, and asks for motion again next time. */
-export function mediaSlot(ctx, parent, { kind = 'picture', card = true, visible = () => true, stillFallback = false } = {}) {
+export function mediaSlot(ctx, parent, { kind = 'picture', card = true, visible = () => true, stillFallback = false, motionPriority = 2 } = {}) {
   ensureCss(ctx);
   const box = ctx.el('div', '', null, parent);
   box.className = 'scr-slot';
@@ -249,7 +373,12 @@ export function mediaSlot(ctx, parent, { kind = 'picture', card = true, visible 
       lastNiche = niche;
       appended = false;
       requesting = true;
-      let pic = await ctx.pictures.next({ niche, kind, previousUrl: topUrl, allowScrolller: true });
+      const canClaim = canClaimMotion(motionPriority, {
+        evictEqual: motionPriority >= 3 || hasMotionFor(top),
+        kind: kind === 'clip' ? 'clip' : 'gif',
+      });
+      const askKind = kind !== 'picture' && !canClaim ? 'picture' : kind;
+      let pic = await ctx.pictures.next({ niche, kind: askKind, previousUrl: topUrl, allowScrolller: true });
       if (!pic && (kind === 'picture' || stillFallback)) pic = await ctx.pictures.next({ niche, still: true, allowScrolller: true });
       if (mine !== ask || !box.isConnected) return;
       requesting = false;
@@ -258,7 +387,30 @@ export function mediaSlot(ctx, parent, { kind = 'picture', card = true, visible 
         showCard(); return;
       }
       if (pic.url === topUrl) return;
+      if ((pic.kind === 'gif' || pic.kind === 'clip') && !canClaimMotion(motionPriority, {
+        evictEqual: motionPriority >= 3 || (hasMotionFor(top) && (top?.tagName === 'VIDEO' ? 'clip' : 'gif') === pic.kind),
+        kind: pic.kind,
+      })) {
+        pic = (kind === 'picture' || stillFallback || kind === 'mixed') ? await ctx.pictures.next({ niche, still: true, allowScrolller: true }) : null;
+        if (mine !== ask || !box.isConnected) return;
+        if (!pic) { if (!top) showCard(); return; }
+        if (pic.url === topUrl) return;
+      }
       const m = mediaEl(ctx, box, pic);
+      if (pic.kind === 'gif' || pic.kind === 'clip') {
+        // Release top's motion seat before claiming for m so a rotating slot reuses its own seat instead of evicting a sibling.
+        if (hasMotionFor(top)) evictMedia(top);
+        m.__motionPriority = motionPriority;
+        const lease = claimMotionFor(m, motionPriority, () => {
+          if (loading.delete(m)) { cancelTimeout?.(); dropMedia(m); return; }
+          evictMedia(m);
+        }, { evictEqual: motionPriority >= 3, kind: pic.kind });
+        if (!lease) {
+          dropMedia(m);
+          if (!top) showCard();
+          return;
+        }
+      }
       m.style.opacity = '0';
       loading.add(m);
       box.insertBefore(m, credit);
@@ -281,9 +433,25 @@ export function mediaSlot(ctx, parent, { kind = 'picture', card = true, visible 
         shownAt = Date.now();
         sync();
         if (old) {
-          holdMedia(ctx, old, false);
-          retired.add(old);
-          ctx.after(fadeMs + 20, () => { if (retired.delete(old)) dropMedia(old); });
+          const snap = old.__still || snapshotToCanvas(old);
+          if (snap) {
+            if (old.__still === snap) old.__still = null;
+            box.insertBefore(snap, m);
+            dropMedia(old);
+            retired.add(snap);
+            const dropSnap = () => {
+              if (!retired.delete(snap)) return;
+              try { snap.width = snap.height = 0; } catch {}
+              snap.remove();
+            };
+            const win = box.ownerDocument?.defaultView;
+            if (win?.setTimeout) win.setTimeout(dropSnap, fadeMs + 20);
+            else ctx.after(fadeMs + 20, dropSnap);
+          } else {
+            holdMedia(ctx, old, false);
+            retired.add(old);
+            ctx.after(fadeMs + 20, () => { if (retired.delete(old)) dropMedia(old); });
+          }
         }
       };
       const bad = () => {
@@ -303,7 +471,10 @@ export function mediaSlot(ctx, parent, { kind = 'picture', card = true, visible 
     clear() {
       ask++;
       requesting = requested = appended = false;
-      for (const media of [...loading, ...retired]) dropMedia(media);
+      for (const media of [...loading, ...retired]) {
+        if (media?.tagName === 'CANVAS') { try { media.width = media.height = 0; } catch {} media.remove(); }
+        else dropMedia(media);
+      }
       loading.clear(); retired.clear();
       dropMedia(top); top = null; reported = null; topUrl = null; cardEl?.remove(); cardEl = null; credit.textContent = '';
     },
@@ -321,7 +492,7 @@ export function mediaSlot(ctx, parent, { kind = 'picture', card = true, visible 
 
 /** A tab-controlled media object. handle reserves the feed's interior for its own gestures.
  * Old fractional positions migrate once into the shared layout preferences. */
-export function screen(ctx, { kind = null, ratio = 1.1, wide = false, scale = 1, handle = false, niche = 'pretty', every = 0, first = 0, card = true, css = '', place = null, hint = false, key = 'spot', pays = true, edge = undefined, title = undefined, stillFallback = false, open = false, phone = null } = {}) {
+export function screen(ctx, { kind = null, ratio = 1.1, wide = false, scale = 1, handle = false, niche = 'pretty', every = 0, first = 0, card = true, css = '', place = null, hint = false, key = 'spot', pays = true, edge = undefined, title = undefined, stillFallback = false, open = false, phone = null, motionPriority = 2 } = {}) {
   ensureCss(ctx);
   const width = Math.round(Math.min(wide ? 300 : 220, Math.max(140, ctx.bounds().w - 24)) * scale);
   const size = { w: width, h: Math.round(width * ratio) };
@@ -381,7 +552,7 @@ export function screen(ctx, { kind = null, ratio = 1.1, wide = false, scale = 1,
     tag.className = 'scr-tag'; tag.dataset.dockSurface = '';
   }
   if (kind) {
-    const slot = mediaSlot(ctx, body, { kind, card, visible: () => me.visible, stillFallback });
+    const slot = mediaSlot(ctx, body, { kind, card, visible: () => me.visible, stillFallback, motionPriority });
     me.slot = slot;
     const pickNiche = () => themeNiche(themeLists(ctx), typeof niche === 'function' ? niche() : niche, ctx.rng);
     me.next = () => {

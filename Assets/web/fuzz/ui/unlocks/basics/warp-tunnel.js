@@ -38,7 +38,7 @@ void main(){
 export function createTunnelGL(canvas) {
   const gl = canvas.getContext('webgl', { premultipliedAlpha: true, alpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'low-power' });
   if (!gl) return null;
-  let prog = null, loc = null;
+  let prog = null, buf = null, loc = null;
   const build = () => {
     const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
     prog = gl.createProgram();
@@ -47,7 +47,7 @@ export function createTunnelGL(canvas) {
     gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { prog = null; return; }
     gl.useProgram(prog);
-    const buf = gl.createBuffer();
+    buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     const at = gl.getAttribLocation(prog, 'p');
@@ -82,7 +82,12 @@ export function createTunnelGL(canvas) {
       gl.uniform4f(loc.uRings, r[0] || 0, r[1] || 0, r[2] || 0, r[3] || 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
-    dispose() { gl.getExtension('WEBGL_lose_context')?.loseContext(); },
+    dispose() {
+      if (buf) { try { gl.deleteBuffer(buf); } catch {} buf = null; }
+      if (prog) { try { gl.deleteProgram(prog); } catch {} prog = null; }
+      try { gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch {}
+      try { canvas.width = canvas.height = 1; } catch {}
+    },
   };
 }
 

@@ -12,6 +12,7 @@ import { gameRank } from './game-rank.js';
 import { slotEffects } from './slot-effects.js';
 import { sfx } from '../basics/fx.js';
 import { phoneStateOf, watchPhoneState, phoneFit, growRequest } from '../phone-toy.js';  // phone cockpit
+import { frameRect } from '../../perf.js';
 
 // The board keeps its 212 px; Bigger Board (rank 1) fits five smaller cells in it.
 const BOARD = 212, GAP = 5, cellFor = (n) => (BOARD - GAP * (n + 1)) / n;
@@ -279,7 +280,7 @@ export function mountDeepEnd(ctx) {
    * from Submerged. At most one page-wide effect every EFFECT_GAP_MS of play; the rest stay on the board. */
   function highPoint(tier) {
     const now = ctx.state.clock;
-    if (!visible || !root.getClientRects().length || now - lastEffect < EFFECT_GAP_MS) { flashWord(DEPTHS[tier].toUpperCase()); return; }
+    if (!visible || !(frameRect(root).width > 0) || now - lastEffect < EFFECT_GAP_MS) { flashWord(DEPTHS[tier].toUpperCase()); return; }
     lastEffect = now;
     const deepTile = b.tiles.find((t) => t.tier === tier);
     const el = deepTile && views.get(deepTile.id);

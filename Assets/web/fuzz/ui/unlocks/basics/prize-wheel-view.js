@@ -291,10 +291,10 @@ export function createPrizeWheelView(ctx, host, sectors) {
     return image;
   }
   const aura = canvas('tc-wheel-aura', machine.width + padding * 2, machine.height + padding * 2);
-  layer('cabinet');
+  const cabinet = layer('cabinet');
   const face = canvas('tc-wheel-face', machine.width, machine.height);
   const hardware = canvas('tc-wheel-hardware', machine.width, machine.height);
-  layer('trim');
+  const trim = layer('trim');
   const ns = 'http://www.w3.org/2000/svg';
   const input = doc.createElementNS(ns,'svg');
   input.setAttribute('class','tc-wheel-input');
@@ -403,6 +403,9 @@ export function createPrizeWheelView(ctx, host, sectors) {
     dispose() {
       fontObserver.disconnect();
       fields.onload = null;
+      fields.removeAttribute?.('src');
+      cabinet.removeAttribute?.('src');
+      trim.removeAttribute?.('src');
       pictures.clear();
     }
   };

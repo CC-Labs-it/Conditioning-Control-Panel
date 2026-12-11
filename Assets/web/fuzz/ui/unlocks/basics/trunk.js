@@ -18,7 +18,7 @@ import { capsFor, seatPool, STAND_IN_CSS } from '../../phone-caps.js';   // smal
 import { mediaSlot, themeLists, themeNiche } from '../../screens.js';
 import { mountPictureWall } from '../routes/slides.js';   // Wallpaper wears the Wall of Frames (T&C 1.0.1)
 import { createTunnelGL, cssRgb, mixRgb } from './warp-tunnel.js';
-import { HEAT, canvasDpr, fixOn } from '../../perf.js';
+import { HEAT, canvasDpr, fixOn, isLighter, isShmPaced } from '../../perf.js';
 import { BURST_HOLD_MS, burstTiers, createTapWindow } from '../../../sim/tap-rate.js';
 import { dueThisRun, meterMult, METER_CELLS } from '../../../sim/stickers.js';
 import { STICKER_BY_ID } from '../../../data/content/stickers.js';
@@ -381,6 +381,7 @@ export default {
       const start = fresh(ctx) ? 0 : 1;
       // 84 steps of about 0.05 degrees: the eye cannot tell, and the whole page only recomposites a dozen times a second.
       const a = ctx.anim(ctx.world, [{ transform: 'rotate(-2.2deg)', easing: 'ease-in-out' }, { transform: 'rotate(2.2deg)' }], { duration: 7000, iterations: Infinity, direction: 'alternate', easing: 'steps(84, jump-none)', delay: start });
+      if (isLighter() || isShmPaced()) a.pause();
       /* What the lean uncovers: the page itself (owner 2026-11-09, "extend the background": the old spiral-and-pictures wedge read
        * as a slice of something behind the page). The world stops clipping and carries an oversized copy of the body background,
        * so the backdrop turns with the page and still covers every corner of the viewport at the full lean (2.2 degrees needs
@@ -401,8 +402,18 @@ export default {
       ctx.css(`#l-back,#l-wash{transform:scale(var(--tilt-grow,1.08));transform-origin:50% 50%;}`);
       const setGrow = () => docOf(ctx).documentElement.style.setProperty('--tilt-grow', grow());
       setGrow();
-      ctx.every(1000, () => { if (ctx.gentle) a.cancel(); setGrow(); });
-      ctx.cleanup(() => docOf(ctx).documentElement.style.removeProperty('--tilt-grow'));
+      const syncCalm = () => {
+        if (ctx.gentle) a.cancel();
+        else if (isLighter() || isShmPaced()) { if (a.playState === 'running') a.pause(); }
+        else if (a.playState === 'paused') a.play();
+      };
+      ctx.every(1000, () => {
+        syncCalm();
+        setGrow();
+      });
+      const calmDoc = docOf(ctx);
+      calmDoc?.addEventListener?.('fuzz:calm-change', syncCalm);
+      ctx.cleanup(() => { calmDoc?.removeEventListener?.('fuzz:calm-change', syncCalm); calmDoc?.documentElement?.style?.removeProperty('--tilt-grow'); });
       return {};
     },
   },
@@ -498,11 +509,13 @@ export default {
       ctx.every(3000, colours);   // a theme pick or a Second Theme repaints the page; the tunnel follows within seconds
       /* Phone heat (ui/perf.js HEAT, 0 on a desktop): the backing goes through the phone pixel cap (canvasDpr), the
        * tunnel draws at most tunnelFps a second, and a still tunnel draws only when its size or colours change. */
-      const px = HEAT.tunnelPx > 0 ? HEAT.tunnelPx * canvasDpr() : 0.6 * (doc.defaultView.devicePixelRatio || 1);
       let drawn = '';
       const size = () => {
         const { w, h } = ctx.bounds();
-        const k = Math.min(px, 1280 / Math.max(1, w));   // half-ish resolution: soft walls, cheap
+        const lighter = isLighter();
+        const px = HEAT.tunnelPx > 0 ? HEAT.tunnelPx * canvasDpr() : (lighter ? 0.35 : 0.5) * (doc.defaultView.devicePixelRatio || 1);
+        const capW = lighter ? 480 : 768;
+        const k = Math.min(px, capW / Math.max(1, w));   // half-ish resolution: soft walls, cheap
         const W = Math.max(64, Math.round(w * k)), H = Math.max(64, Math.round(h * k));
         if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; drawn = ''; }
       };
@@ -515,17 +528,19 @@ export default {
       };
       [st.cx, st.cy] = aim();
       const draw = () => gl?.draw({ ...st, ...paint, alpha: 1, rings: st.rings.map((r) => r.z) });
-      const drawEvery = HEAT.tunnelFps > 0 ? 1 / HEAT.tunnelFps - 0.002 : 0;
+      const drawEvery = () => {
+        const fps = HEAT.tunnelFps > 0 ? HEAT.tunnelFps : (isLighter() ? 10 : 15);
+        return 1 / fps - 0.002;
+      };
       let sinceDraw = Infinity;
-      const drawDue = (dt) => { sinceDraw += dt; if (sinceDraw < drawEvery) return false; sinceDraw = 0; return true; };
+      const drawDue = (dt) => { sinceDraw += dt; if (sinceDraw < drawEvery()) return false; sinceDraw = 0; return true; };
       if (gl) {
         ctx.after(30, () => { cv.style.opacity = '1'; });
         ctx.frame((dt) => {
-          if (seatOff(cv)) return;   // phone budget (ui/live-budget.js): no seat, no paint; it starts again where it is
+          if (doc.hidden || ctx.paused || seatOff(cv)) return;   // phone/desktop budget: no seat or hidden, no paint
           size();
           if (still()) {
             st.rings.length = 0;
-            if (!drawEvery) { draw(); return; }
             const key = `${cv.width}x${cv.height} ${paint.a} ${paint.b} ${paint.d} ${st.t} ${st.cx} ${st.cy}`;
             if (key !== drawn) { drawn = key; draw(); }
             return;
@@ -541,7 +556,7 @@ export default {
           // a ring leaves the far end (big depth) and rushes out toward the screen edge (small depth)
           for (const r of st.rings) r.z -= dt * r.z * 1.7;
           st.rings = st.rings.filter((r) => r.z > 0.25);
-          if (!drawEvery || drawDue(dt)) draw();
+          if (drawDue(dt)) draw();
         });
       }
       ctx.on('tap', ({ auto }) => {
@@ -550,13 +565,13 @@ export default {
         if (st.rings.length < 4) st.rings.push({ z: 9 });
       });
       ctx.every(14000, () => {
-        if (still() || !gl) return;
+        if (still() || !gl || isLighter() || isShmPaced()) return;
         st.surge = 1;
         ctx.anim(ctx.world, [{ scale: '1' }, { scale: '.988', offset: 0.35 }, { scale: '1' }], { duration: 1400, easing: 'ease-in-out' });
       });
       // The player's pictures pass on the walls: born small at the far end, out past the edge.
       ctx.every(4200, async () => {
-        if (still() || !gl) return;
+        if (still() || !gl || isLighter() || isShmPaced()) return;
         const pic = await ctx.pictures.next({ niche: themeNiche(themeLists(ctx), 'pretty', ctx.rng), still: true, allowScrolller: true });
         if (!pic || !hole.isConnected) return;
         const { w, h } = ctx.bounds();

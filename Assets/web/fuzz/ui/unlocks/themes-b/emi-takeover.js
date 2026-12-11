@@ -18,7 +18,7 @@
  * Wake Up's group stays clear: no EMI is made under it. */
 
 import { bindCopyPets } from './emi-pets.js';
-import { LITE } from '../../perf.js';
+import { LITE, frameRect } from '../../perf.js';
 import * as T from '../../../sim/takeover.js';
 import swarmRows, { liveSwarm } from './emi-swarm.js';
 import { IDLE_FACES, rand, any, CSS, bakeFaces, sprite, controlsRect, hivePictures, HIVE_CHANNELS, hiveChannel, tilesOf } from './emi-kit.js';
@@ -294,7 +294,7 @@ export function emiTakeoverTake(ctx, releaseWorld) {
         live?.advanceEndingUi?.(uiClock * 2);
         uiClock = 0;
         // Keep her counter place visible through the filling grid until every little screen shuts.
-        const digit = [...doc.querySelectorAll('#counter [data-et-digit]')].find(el => el.getClientRects().length);
+        const digit = [...doc.querySelectorAll('#counter [data-et-digit]')].find(el => frameRect(el).width > 0);
         if (digit) {
           const d = digit.getBoundingClientRect(), r = root.getBoundingClientRect();
           const x = d.left-r.left, y = d.top-r.top, right=x+d.width, bottom=y+d.height;
