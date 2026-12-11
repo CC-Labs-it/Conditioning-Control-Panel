@@ -85,6 +85,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .veil { position: absolute; inset: 0; z-index: 9; display: grid; place-items: center; transition: transform .7s cubic-bezier(.5, 0, .2, 1), opacity .5s ease .25s;
   background: linear-gradient(90deg, #0000007a, #0000 20%, #0000 80%, #0000007a), repeating-linear-gradient(90deg, #8a1d5a 0 22px, #a8286f 22px 38px, #741648 38px 46px); }
 .veil.up { transform: translateY(-101%); opacity: 0; pointer-events: none; }
+.veil.now { transition: none; }   /* a room warmed behind the scenes opens with the curtain already up */
 /* stage effects */
 .burst { position: absolute; width: 0; height: 0; }
 .burst i { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; background: url(./star.png) center / contain no-repeat; animation: burst-star .62s cubic-bezier(.2, .8, .25, 1) both; }

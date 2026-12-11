@@ -93,9 +93,12 @@ function smoothFrames() {
 }
 async function maybeReveal() {
   if (revealed || revealing || !isOpen || !coreDone || !st) return;
+  // A room warmed and drawn behind the scenes (warmGpu) opens on her at once: the card and the curtain went when the
+  // warm-up ended, and her first frames have nothing left to build (lane zwarm).
+  const atOnce = stageSet;
   revealing = true;
   st.run(true);
-  await smoothFrames();
+  if (!atOnce) await smoothFrames();
   revealing = false;
   if (!isOpen) { pauseSoon(); return; }   // closed while her first frames came
   revealed = true;
@@ -103,9 +106,11 @@ async function maybeReveal() {
   mark('revealed');
   cardStep(null, 1);
   const card = $('load');
-  card.classList.add('out');
-  setTimeout(() => { card.hidden = true; }, calm() ? 700 : 420);
-  setTimeout(() => $('veil').classList.add('up'), calm() ? 0 : 160);
+  if (!atOnce) {
+    card.classList.add('out');
+    setTimeout(() => { card.hidden = true; }, calm() ? 700 : 420);
+    setTimeout(() => $('veil').classList.add('up'), calm() ? 0 : 160);
+  }
   if (!calm()) fx.append(html(el('div', 'hint'), ICON.hintTurn));
   setTimeout(() => document.querySelector('.hint')?.remove(), 4600);
   document.body.dataset.ready = '1';
@@ -380,7 +385,9 @@ async function builtinThumbs() {
   const out = [], later = [];
   const shoot = async (id, tab, view, setup, after) => {
     const shot = () => { const u = snapWith(view, setup); after?.(); return u; };
-    if (!canSnap()) { later.push({ tab, id, shot, tries: 0 }); return; }
+    // a piece the page cannot photograph yet is still drawn once while it waits (warmGpu); shapes and faces need not be
+    const draw = tab === 'clothes' || tab === 'looks' ? () => drawWith(setup) : null;
+    if (!canSnap()) { later.push({ tab, id, shot, draw, tries: 0 }); return; }
     out.push(shot().then((u) => (u ? setThumb(id, u) : jobs.push({ tab, id, shot, tries: 1 }))));
     await breath();
   };
@@ -393,6 +400,12 @@ async function builtinThumbs() {
   await shoot(look.hair, 'hair', VIEW.hair);
   await Promise.all(out);
   jobs.unshift(...later);
+}
+function drawWith(setup) {
+  setup?.();
+  heels();
+  st.drawOnce();
+  applySync();
 }
 // A hairstyle or a wear piece has to be on her to be photographed. The file is loaded first; then she is dressed for
 // the picture, photographed and dressed back with no frame drawn in between, so the screen never shows it.
@@ -414,6 +427,56 @@ async function shootHair(hid) {
   return url;
 }
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+// The same dressing for a frame drawn and thrown away instead of a picture (warmGpu).
+async function drawWear(wids, builtinIds = []) {
+  const back = st.addons.wear();
+  await setWear(wids);
+  st.parts.wearSet(builtinIds); heels();
+  await setWear(wids);
+  st.drawOnce();
+  applySync();
+  await setWear(back);
+}
+async function drawHair(hid) {
+  const back = st.addons.hair() || 'own';
+  await st.addons.setHair(hid || 'own');
+  st.drawOnce();
+  await st.addons.setHair(back);
+}
+
+// ----- the GPU warm-up of a page that cannot take pictures yet (lane zwarm, desk1210e). The host pre-warms the room
+// hidden and unsized, and such a page draws no frame of its own: everything a first frame needs (her look's textures,
+// the shadow pass, the GPU's own shader variants for each draw, made on first use) was left to the open, so a warmed
+// room opened on an empty sheet for about a second, then the loading card, then her. Here, while nobody looks, she is
+// drawn once in her look and once in every piece and hairstyle waiting for its picture (dressed and dressed back in
+// one task, as for a picture), and each draw waits for the GPU to finish before the next. An open stops it at once;
+// what was not drawn yet is drawn with its picture, as before.
+let gpuWarmed = false, stageSet = false;
+const cannotWarm = () => isOpen || canSnap();
+async function warmGpu() {
+  if (gpuWarmed || cannotWarm()) return;
+  gpuWarmed = true;
+  const t0 = performance.now();
+  let n = 0;
+  await inLine(async () => { if (!cannotWarm()) { st.drawOnce(); n++; } });
+  await st.gpuIdle();
+  for (const job of [...jobs]) {
+    if (cannotWarm()) break;
+    const draw = job.draw || (job.wids ? () => drawWear(job.wids, job.builtin || []) : job.hid !== undefined ? () => drawHair(job.hid) : null);
+    if (!draw) continue;
+    await inLine(async () => { if (cannotWarm()) return; try { await draw(); n++; } catch (e) { console.warn('[room] warm draw:', e); } });
+    await st.gpuIdle();
+  }
+  mark('gpu');
+  log('info', `dressing room: drawn ${n} times behind the scenes in ${Math.round(performance.now() - t0)} ms${cannotWarm() ? ' (cut short by the open)' : ''}`);
+  if (cannotWarm()) return;
+  // Done with nobody looking: the stage is set now, so the open's first paint is her on stage (no card, no curtain).
+  stageSet = true;
+  $('load').hidden = true;
+  const veil = $('veil');
+  veil.classList.add('now', 'up');
+  document.body.dataset.set = '1';
+}
 
 // ----- when a picture can be taken at all (lane zfix5, desk1210d): the host pre-warms the room with its web view hidden
 // and unsized, so the canvas is 2 by 2 and the page draws nothing; every picture taken then came back empty and was
@@ -459,7 +522,7 @@ function queueWarm() {
   for (const s of sets.filter((x) => !thumbs.has(x.id))) {
     const of = s.pieces.map((id) => cat.get(id));
     if (queued.has(s.id)) continue;
-    jobs.push({ tab: 'looks', id: s.id, tries: 0, wids: of.filter((i) => i.src === 'wear').map((i) => i.wid), shot: () => shootWear(VIEW.look, of.filter((i) => i.src === 'wear').map((i) => i.wid), of.filter((i) => i.src === 'builtin' && !i.base).map((i) => i.id)) });
+    jobs.push({ tab: 'looks', id: s.id, tries: 0, wids: of.filter((i) => i.src === 'wear').map((i) => i.wid), builtin: of.filter((i) => i.src === 'builtin' && !i.base).map((i) => i.id), shot: () => shootWear(VIEW.look, of.filter((i) => i.src === 'wear').map((i) => i.wid), of.filter((i) => i.src === 'builtin' && !i.base).map((i) => i.id)) });
   }
   for (const it of items('piece').filter((i) => i.src === 'wear')) jobs.push({ tab: 'clothes', id: it.id, tries: 0, wids: [it.wid], shot: () => shootWear(VIEW[it.slot] || VIEW.other, [it.wid]) });
   thumbHue = look.hairColor.toLowerCase();
@@ -484,7 +547,9 @@ async function warm({ only = null, until = () => false } = {}) {
     if (only && !jobsFor(only)) return;
     if (!canSnap()) {
       if (only) return;
-      if (!heldSaid) { heldSaid = true; document.body.dataset.held = '1'; log('info', `dressing room: ${jobs.length} pictures wait until the room is shown`); }
+      await warmGpu();
+      if (canSnap()) continue;
+      if (!heldSaid) { heldSaid = true; document.body.dataset.held = '1'; log('info', `dressing room: ${jobs.length} pictures wait until the room is shown (page ${document.visibilityState}, canvas ${canvasEl.width}x${canvasEl.height}, laid out ${canvasEl.clientWidth}x${canvasEl.clientHeight})`); }
       await whenSnap();
       continue;
     }
@@ -1125,11 +1190,24 @@ function saveSoon() { if (!st || !look) return; clearTimeout(saveTimer); saveTim
 // Every open starts on Looks with the whole of her in view. Before she is ready the open shows the loading card.
 function opened() {
   isOpen = true;
+  frameProbe();
   clearTimeout(pauseTimer);
   state.tab = 'looks';
   if (st) st.cam.go(CAM.looks, true);
   paintTabs(); if (st) { paintRack(1); paintDock(); paintCam(); }
   if (revealed) st.run(true); else maybeReveal();
+}
+// One log line per open for the desk: when her first frames came after the init, the longest of the first twelve, the
+// canvas size by then, and whether the room was warmed and set behind the scenes (lane zwarm).
+function frameProbe() {
+  const t0 = performance.now(), ts = [];
+  const tick = (t) => {
+    ts.push(t);
+    if (ts.length < 12 && performance.now() - t0 < 4000) { requestAnimationFrame(tick); return; }
+    let worst = 0; for (let i = 1; i < ts.length; i++) worst = Math.max(worst, ts[i] - ts[i - 1]);
+    log('info', `dressing room open: first frame +${Math.round(ts[0] - t0)} ms, longest of the next ${ts.length - 1} ${Math.round(worst)} ms, canvas ${canvasEl.width}x${canvasEl.height}, ${stageSet ? 'set behind the scenes' : gpuWarmed ? 'drawn behind the scenes, not set' : 'not drawn behind the scenes'}, ${revealed ? 'revealed' : 'not revealed yet'}`);
+  };
+  requestAnimationFrame(tick);
 }
 // After a close: what she has on is kept (and sent, in case the last change had not gone yet); the next open starts
 // from it.
@@ -1228,6 +1306,7 @@ post({ type: 'ready', protocol: 1 });
   try { st.life?.setEmotion(look.mood); } catch { /* fine */ }
   cardStep('look');
   await applyAll();
+  await st.upload();   // anything of her look not on the GPU yet goes up now, not inside her first frame (lane zwarm)
   mark('look');
   st.hooks.add((dt) => {
     if (tween) {
@@ -1260,6 +1339,7 @@ post({ type: 'ready', protocol: 1 });
   coreDone = true;
   document.body.dataset.stage = 'core';
   maybeReveal();
+  while (revealing) await pause(120);   // her first frames on screen go first: the files of the rest load after (lane zwarm)
   await preloadFor(jobs);
   await pump();
   while (jobs.length) await pump();   // a job that came back while the run ended
