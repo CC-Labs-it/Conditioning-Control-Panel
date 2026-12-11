@@ -400,24 +400,67 @@ export function createPickPanel({ THREE, kit, createCanvas, onPick, onLen, onRol
   };
 }
 
-/** The loading card: the video's title, a bar for the first seconds, a status line; on a failure, two buttons. */
-export function createLoadPanel({ THREE, kit, createCanvas, onRetry, onAnother, onStart, width = 1500, renderOrder = 1012 }) {
+/** Lane DOME (2026-12-11): a sentence wrapped into lines no wider than maxW at the measure's font (greedy, by words;
+ *  a single word wider than maxW keeps a line of its own). Pure but for measure.measureText. */
+export function wrapWords(measure, text, maxW) {
+  const words = String(text || '').split(/\s+/).filter(Boolean);
+  const lines = [];
+  let cur = '';
+  for (const w of words) {
+    const next = cur ? cur + ' ' + w : w;
+    if (cur && measure.measureText(next).width > maxW) { lines.push(cur); cur = w; } else cur = next;
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+
+/** Lane DOME: the failure card's explanation block holds this many lines at the title's size (the need-the-CCP-app
+ *  words take four); a longer text steps down to the body size, never to the small size LINK's still showed. */
+export const FAIL_LINES = 4;
+
+/**
+ * The failure card's lines for a text: at the title's size when they fit in FAIL_LINES, else at the body size, cut to
+ * what the block holds. -> { px, lineH, lines }. kit gives textPx and fontOf; measure is a 2D context.
+ */
+export function failLines(kit, measure, text, maxW) {
+  const blockH = FAIL_LINES * Math.round(kit.textPx('title') * 1.25);
+  for (const step of ['title', 'body']) {
+    const px = kit.textPx(step), lineH = Math.round(px * 1.25);
+    measure.font = kit.fontOf ? kit.fontOf(px, 600) : `600 ${px}px sans-serif`;
+    const lines = wrapWords(measure, text, maxW);
+    if (lines.length * lineH <= blockH || step === 'body') return { px, lineH, lines: lines.slice(0, Math.max(1, Math.floor(blockH / lineH))) };
+  }
+  return { px: kit.textPx('body'), lineH: Math.round(kit.textPx('body') * 1.25), lines: [] };
+}
+
+/** The loading card: the video's title, a bar for the first seconds, a status line; on a failure, two buttons.
+ *  Lane DOME (2026-12-11, LINK's still of the need-the-CCP-app card): on a failure the explanation is wrapped at the
+ *  title's size (failLines) in a block of FAIL_LINES lines, so every line reads at headset distance; the card is
+ *  wider and taller to hold it, and while loading the bar and its line sit in the middle of that block. */
+export function createLoadPanel({ THREE, kit, createCanvas, onRetry, onAnother, onStart, width = 1800, renderOrder = 1012 }) {
   const { createPanel, button, paint, bar, textPx, COLORS, drawText } = kit;
   const W = width, PAD = 56;
   const rowH = Math.round(textPx('body') * 1.7);
-  const H = PAD + 100 + 80 + 40 + 36 + 40 + 70 + 40 + rowH + PAD;
+  const blockTop = PAD + 200, blockH = FAIL_LINES * Math.round(textPx('title') * 1.25);
+  const H = blockTop + blockH + 40 + rowH + PAD;
   const panel = createPanel({ THREE, createCanvas, width: W, height: H, background: 'card', name: 'cut-load', renderOrder });
   const st = { title: '', line: COPY.fetching, failed: false, waitStart: false };
-  const head = panel.add(paint({ x: 0, y: 0, w: W, h: H - rowH - PAD - 40, key: '', draw: (c) => {
-    drawText(c, st.failed ? COPY.failed : st.waitStart ? COPY.start : COPY.loading, W / 2, PAD + 50, { px: textPx('title'), weight: 800, color: COLORS.hudText, align: 'center' });
+  const meterY = blockTop + Math.round(blockH / 2) - 60;
+  const head = panel.add(paint({ x: 0, y: 0, w: W, h: H - rowH - PAD - 20, key: '', draw: (c) => {
+    drawText(c, st.failed ? COPY.failed : st.waitStart ? COPY.start : COPY.loading, W / 2, PAD + 50, { px: textPx('title'), weight: 800, color: COLORS.hudText, align: 'center', maxW: W - PAD * 2 });
     drawText(c, st.title, W / 2, PAD + 140, { px: textPx('body'), weight: 600, color: '#ffffff', align: 'center', maxW: W - PAD * 2 });
-    // lane LINK: a long failure line (the need-the-CCP-app words) takes two lines, the upper one where the hidden meter sat
-    const two = st.failed ? splitLine(st.line) : null;
-    const lineStyle = { px: textPx('small'), weight: 500, color: COLORS.hudText, alpha: 0.8, align: 'center', maxW: W - PAD * 2 };
-    if (two) { drawText(c, two[0], W / 2, PAD + 100 + 80 + 40 + 36 + 40 + 35 - Math.round(textPx('small') * 1.4), lineStyle); drawText(c, two[1], W / 2, PAD + 100 + 80 + 40 + 36 + 40 + 35, lineStyle); }
-    else drawText(c, st.line, W / 2, PAD + 100 + 80 + 40 + 36 + 40 + 35, lineStyle);
+    if (st.failed) {
+      c.save();
+      const f = failLines(kit, c, st.line, W - PAD * 2);
+      c.restore();
+      const top = blockTop + Math.round((blockH - f.lines.length * f.lineH) / 2);
+      f.lines.forEach((t, i) => drawText(c, t, W / 2, top + i * f.lineH + f.lineH / 2, { px: f.px, weight: 600, color: COLORS.hudText, align: 'center', maxW: W - PAD * 2 }));
+      return;
+    }
+    // loading: the status line under the bar, at the body size
+    drawText(c, st.line, W / 2, meterY + 36 + 70, { px: textPx('body'), weight: 500, color: COLORS.hudText, alpha: 0.85, align: 'center', maxW: W - PAD * 2 });
   } }));
-  const meter = panel.add(bar({ x: PAD * 2, y: PAD + 100 + 80 + 40, w: W - PAD * 4, h: 36, value: 0 }));
+  const meter = panel.add(bar({ x: PAD * 2, y: meterY, w: W - PAD * 4, h: 36, value: 0 }));
   const bw = Math.round(textPx('body') * 5);
   const retry = panel.add(button({ x: W / 2 - bw - 20, y: H - PAD - rowH, w: bw, h: rowH, label: COPY.retry, visible: false, onPress: () => onRetry && onRetry() }));
   const other = panel.add(button({ x: W / 2 + 20, y: H - PAD - rowH, w: bw, h: rowH, label: COPY.another, visible: false, onPress: () => onAnother && onAnother() }));
