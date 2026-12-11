@@ -560,3 +560,52 @@ test('wave 12: the two options are registered, saved through switches, and a cha
   hud.unmount();
   assert.equal(typeof registerHudOptions(null), 'function', 'no switches: the default placement');
 });
+
+// ---- lane DESCENT (2026-12-11): the HUD in the world, lower and further, read by looking down ----
+const { HUD_WORLD, HUD_SPOT_CHOICES, hudInWorld } = await import('../game/xrHud.js');
+const { SHELL } = await import('../engine/xr/field/shell.js');
+
+test('lane DESCENT: hudspot is a third option (head by default), and world panels hang on the cockpit, low and further out', () => {
+  const opts = new Map();
+  const sw = {
+    option(name, choices, fallback, meta) { opts.set(name, { choices, value: fallback, meta }); return fallback; },
+    optionValue(name) { return opts.has(name) ? opts.get(name).value : null; },
+  };
+  const placement = registerHudOptions(sw);
+  assert.deepEqual(opts.get('hudspot').choices, ['head', 'world']);
+  assert.deepEqual([...HUD_SPOT_CHOICES], ['head', 'world']);
+  assert.equal(opts.get('hudspot').value, 'head', 'the head placement stays the default');
+  assert.equal(opts.get('hudspot').meta.label, 'hud place');
+  assert.equal(hudPlacement({ spot: 'nonsense' }).spot, 'head', 'an unknown spot falls back');
+  const xr = fakeXr();
+  const hud = createXrHud({ THREE, kit, xr, source: fakeSource(), win: new EventTarget(), loadImage: () => null,
+    createCanvas: stubCanvas, placement });
+  hud.mount(xr.headLocked);
+  for (const p of Object.values(hud.panels)) assert.equal(p.mesh.parent, xr.headLocked, 'head: every panel rides the head');
+  const head = boxesOf(hud);
+  opts.get('hudspot').value = 'world';
+  hud.tick(1 / 72);
+  const world = boxesOf(hud);
+  const fieldLowest = SHELL.centreElevDeg - SHELL.heightDeg / 2;
+  for (const name of Object.keys(hud.panels)) {
+    const p = hud.panels[name];
+    if (hudInWorld(name, hudPlacement({ spot: 'world' }))) {
+      assert.equal(p.mesh.parent, xr.rigLocked, `${name} stands in the world`);
+      assert.ok(world[name].t < fieldLowest, `${name} sits under the field's lowest edge (top ${world[name].t.toFixed(1)})`);
+      assert.ok(world[name].d > head[name].d, `${name} is further out`);
+      assert.ok(world[name].el < head[name].el, `${name} is lower`);
+      assert.ok(Math.abs(world[name].hDeg - head[name].hDeg) < 0.05, `${name} reads the same size`);
+    } else assert.equal(p.mesh.parent, xr.headLocked, `${name} (a moment) stays with the head`);
+  }
+  // world panels never overlap one another
+  const W = Object.keys(HUD_WORLD).filter((n) => n !== 'distanceM');
+  for (let i = 0; i < W.length; i++) for (let j = i + 1; j < W.length; j++) {
+    const a = world[W[i]], b = world[W[j]];
+    const apart = a.r <= b.l || b.r <= a.l || a.t <= b.b || b.t <= a.b;
+    assert.ok(apart, `${W[i]} and ${W[j]} overlap`);
+  }
+  opts.get('hudspot').value = 'head';
+  hud.tick(1 / 72);
+  for (const p of Object.values(hud.panels)) assert.equal(p.mesh.parent, xr.headLocked, 'back on the head');
+  hud.unmount();
+});

@@ -71,18 +71,45 @@ export const HUD_PLACE = Object.freeze({
 export const HUD_DIST_CHOICES = Object.freeze(Object.keys(HUD_PLACE.distance));
 export const HUD_SPREAD_CHOICES = Object.freeze(Object.keys(HUD_PLACE.spread));
 
-/** The numbers of a placement choice: { k (azimuth factor), kEl (elevation factor), distanceM }. Unknown -> default. */
-export function hudPlacement({ distance = 'default', spread = 'default' } = {}) {
+/*
+ * Lane DESCENT (2026-12-11, tester reports): "the UI should sit in the world, lower, so you look down to read it"
+ * (two testers) and "HUD further away" (a Quest 2 on Wolvic). A third headset option, `hudspot`: `head` (the panels
+ * ride the head's yaw, as since wave 1; the default) or `world` (the readouts stand still in the cockpit, low ahead
+ * and further out, like a desk under the view: the player looks down to read them and up to play). In `world` the
+ * panels HUD_WORLD names mount on xr.rigLocked at its places, which sit below the bubble field's lowest edge (the
+ * field's plane spans at most 35 degrees under its centre at -10, engine/xr/field/shell.js SHELL), so no bubble is
+ * ever behind a world panel and the field's head-yaw keep-out (volume.js HUD_KEEP_OUT) is not needed there. The
+ * announcer and the 3 2 1 GO are moments that must be seen, so they stay with the head in both. The distance and
+ * spread options shape the `head` placement only.
+ */
+export const HUD_SPOT_CHOICES = Object.freeze(['head', 'world']);
+export const HUD_WORLD = Object.freeze({
+  distanceM: 1.8,
+  stats: Object.freeze({ az: -20, el: -55 }),
+  gold: Object.freeze({ az: -40, el: -51 }),
+  bag: Object.freeze({ az: -40, el: -56 }),
+  kit: Object.freeze({ az: 20, el: -56 }),
+  toasts: Object.freeze({ az: 41, el: -53 }),
+  wake: Object.freeze({ az: 0, el: -50 }),
+});
+/** True when panel `name` stands in the world under this placement. */
+export function hudInWorld(name, placement) {
+  return !!(placement && placement.spot === 'world' && HUD_WORLD[name] && typeof HUD_WORLD[name] === 'object');
+}
+
+/** The numbers of a placement choice: { k (azimuth factor), kEl (elevation factor), distanceM, spot }. Unknown -> default. */
+export function hudPlacement({ distance = 'default', spread = 'default', spot = 'head' } = {}) {
   const has = (o, key) => Object.prototype.hasOwnProperty.call(o, key);
   const d = has(HUD_PLACE.distance, distance) ? HUD_PLACE.distance[distance] : HUD_PLACE.distance.default;
   const k = has(HUD_PLACE.spread, spread) ? HUD_PLACE.spread[spread] : HUD_PLACE.spread.default;
-  return { k, kEl: 1 + (k - 1) * HUD_PLACE.elShare, distanceM: d };
+  return { k, kEl: 1 + (k - 1) * HUD_PLACE.elShare, distanceM: d, spot: HUD_SPOT_CHOICES.includes(spot) ? spot : 'head' };
 }
 
-/** Where one panel sits under a placement: { az, el, distanceM }. */
+/** Where one panel sits under a placement: { az, el, distanceM } (round the rig origin for a world panel). */
 export function hudPlace(name, placement = hudPlacement()) {
   const base = HUD_LAYOUT[name];
   if (!base) return null;
+  if (hudInWorld(name, placement)) return { az: HUD_WORLD[name].az, el: HUD_WORLD[name].el, distanceM: HUD_WORLD.distanceM };
   // the centre column (the wake line, the countdown, the announcer) keeps its height: only the sides spread
   return { az: base.az * placement.k, el: base.az === 0 ? base.el : base.el * placement.kEl, distanceM: placement.distanceM };
 }
@@ -188,9 +215,22 @@ export function createXrHud({ THREE, kit, xr = null, source = null, win = (typeo
     if (!panels) return;
     for (const [name, p] of Object.entries(panels)) { const at = hudPlace(name, placeNow); if (at) p.placeAt(at); }
   }
+  // lane DESCENT: a world panel hangs on the cockpit (xr.rigLocked), the rest on the head's parent
+  function parentFor(name) {
+    const world = xr && xr.rigLocked;
+    return hudInWorld(name, placeNow) && world ? world : parent;
+  }
+  function hangAll() {
+    if (!panels) return;
+    for (const [name, p] of Object.entries(panels)) {
+      const into = parentFor(name);
+      if (into && p.mesh.parent !== into) { if (p.mesh.parent) p.mesh.parent.remove(p.mesh); into.add(p.mesh); }
+    }
+  }
   function easePlace(step) {
     const want = wantPlace();
     let moved = false;
+    if (want.spot !== placeNow.spot) { placeNow.spot = want.spot; hangAll(); moved = true; }
     const w0 = 1 / Math.max(0.05, HUD_PLACE.easeS) * 2.2;   // rad/s: about nine tenths of the way in easeS
     const e = Math.exp(-w0 * step);
     for (const key of ['k', 'kEl', 'distanceM']) {
@@ -550,7 +590,7 @@ export function createXrHud({ THREE, kit, xr = null, source = null, win = (typeo
     const built = build();
     panels = built.P; w = built.W;
     parent = into || (xr && xr.headLocked) || null;
-    for (const p of Object.values(panels)) if (parent) parent.add(p.mesh);
+    for (const [name, p] of Object.entries(panels)) { const at = parentFor(name); if (at) at.add(p.mesh); }
     if (xr) panels.kit.bindRays(xr);
     mounted = true;
     if (win && win.addEventListener) win.addEventListener('dtrh:feel', onFeel);
@@ -652,7 +692,8 @@ export function registerHudOptions(sw) {
   if (!sw || typeof sw.option !== 'function') return () => hudPlacement();
   sw.option('huddist', HUD_DIST_CHOICES, 'default', { label: 'hud distance' });
   sw.option('hudspread', HUD_SPREAD_CHOICES, 'default', { label: 'hud spread' });
-  return () => hudPlacement({ distance: sw.optionValue('huddist'), spread: sw.optionValue('hudspread') });
+  sw.option('hudspot', HUD_SPOT_CHOICES, 'head', { label: 'hud place' });   // lane DESCENT: head or world
+  return () => hudPlacement({ distance: sw.optionValue('huddist'), spread: sw.optionValue('hudspread'), spot: sw.optionValue('hudspot') });
 }
 
 /**
