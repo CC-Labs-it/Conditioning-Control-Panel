@@ -48,7 +48,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var paired = vr.Headset.Paired;
             var now = DateTime.UtcNow;
             var allowed = VrNudgeRules.MayOffer(new VrNudgeRules.Inputs(
-                HasVr: true, NudgeOn: s.VrNudgeOn, ShowRunning: Controls.AmbientFxCanvas.Env.ShowRunning,
+                HasVr: true, NudgeOn: s.VrNudgeOn, ShowRunning: global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.ShowRunning,
                 Lockdown: VrService.LockdownOn, Paired: paired,
                 ShownCount: s.VrNudgeShownCount, LastShownUtc: s.VrNudgeLastShownUtc, NowUtc: now));
             if (!allowed) return (null, null);
