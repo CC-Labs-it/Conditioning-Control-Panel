@@ -53,10 +53,14 @@ namespace ConditioningControlPanel
         /// <summary>Seconds of a mandatory video watched (WPF AchievementService.TrackVideoWatched).</summary>
         public static volatile Action<double>? TrackVideoWatchedProvider;
         internal static event Action<double>? VideoWatchCredited;
+        internal static event Action<double, double>? VideoWatchInfoCredited;
 
-        public static void TrackVideoWatched(double seconds)
+        public static void TrackVideoWatched(double seconds) => TrackVideoWatched(seconds, 0);
+
+        public static void TrackVideoWatched(double seconds, double durationSeconds)
         {
             try { VideoWatchCredited?.Invoke(seconds); } catch { }
+            try { VideoWatchInfoCredited?.Invoke(seconds, durationSeconds); } catch { }
             try { TrackVideoWatchedProvider?.Invoke(seconds); } catch { }
         }
 
