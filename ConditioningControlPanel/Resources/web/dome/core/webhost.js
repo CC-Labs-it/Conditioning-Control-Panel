@@ -153,6 +153,8 @@ export function cutRoutes(base, bridge = null) {
     },
     poster: (id) => (!/^\d{1,9}$/.test(String(id)) ? null : on() ? bridge.url('/__cut/poster/' + id) : kit ? '/__cut/poster/' + enc(id) : null),
     headers: () => (on() ? bridge.headers() : {}),
+    // preview bug 2: true when the website says the CCP app runs and its trusted PC does not answer (the load card's line)
+    blocked: () => !!(bridge && typeof bridge.blocked === 'function' && bridge.blocked()),
     // lane LOBBY2: on the site a pick inside VR asks a pairing that did not answer yet once more (bridge.ensure)
     ready: () => (!bridge ? Promise.resolve()
       : !kit && typeof bridge.ensure === 'function' ? bridge.ensure()
@@ -178,6 +180,7 @@ export function resolveDomeHost(raw, { fetchImpl = null } = {}) {
   // host is in mode 'bridge': its routes go to the PC, everything else keeps this host's rules
   let bridge = null;
   const on = () => !!(bridge && bridge.on);
+  let blockedProbe = null;   // preview bug 2: the house's bridge door says whether Windows probably blocks the headset
 
   async function baseManifest() {
     if (!site) {
@@ -222,7 +225,8 @@ export function resolveDomeHost(raw, { fetchImpl = null } = {}) {
   // pairing that did not answer yet once more (cutRoutes ready); without it the pick went straight to "need the CCP app"
   const cut = cutRoutes(site ? 'site' : 'kit', { get on() { return on(); }, url: (p, q) => bridge.url(p, q), headers: () => bridge.headers(),
     whenSettled: () => (bridge && typeof bridge.whenSettled === 'function' ? bridge.whenSettled() : Promise.resolve()),
-    ensure: () => (bridge && typeof bridge.ensure === 'function' ? bridge.ensure() : Promise.resolve(bridge ? bridge.state : 'none')) });
+    ensure: () => (bridge && typeof bridge.ensure === 'function' ? bridge.ensure() : Promise.resolve(bridge ? bridge.state : 'none')),
+    blocked: () => { try { return !!(blockedProbe && blockedProbe()); } catch (e) { return false; } } });
 
   return {
     /** 'kit' | 'site', or 'bridge' while the CCP app's bridge is on (base says which host is under it). */
@@ -230,6 +234,8 @@ export function resolveDomeHost(raw, { fetchImpl = null } = {}) {
     base: site ? 'site' : 'kit',
     /** Lane PAGE: attach the bridge client (core/bridge.js createBridge), or null. */
     setBridge(b) { bridge = b && typeof b === 'object' ? b : null; },
+    /** Preview bug 2: fn() -> whether the website says the CCP app runs while its trusted PC does not answer, or null. */
+    setBlocked(fn) { blockedProbe = typeof fn === 'function' ? fn : null; },
     get bridge() { return bridge; },
     /** Lane PAGE: the cut game's routes (cutRoutes above). */
     cut,

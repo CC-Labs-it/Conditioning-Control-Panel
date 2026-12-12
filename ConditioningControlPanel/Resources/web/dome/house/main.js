@@ -200,6 +200,7 @@ async function main() {
   let listenRef = null;
   const bridgeDoor = installBridgeDoor({ bridge, base: domeHost().base, xr, storage: store, pick: () => (listenRef ? listenRef.pending : null) });
   if (earlyHold) earlyHold.off();   // lane LINK: the lobby holds the press from here (it waits on the website's first answer)
+  domeHost().setBlocked(() => bridgeDoor.blocked());   // preview bug 2: the in-VR load card's Windows line
   if (backFromPc) bridgeDoor.returned();
   window.addEventListener('pageshow', (e) => { if (e && e.persisted) bridgeDoor.back(); });
 

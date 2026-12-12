@@ -368,7 +368,8 @@ export async function mount({ THREE, renderer, scene, field, xr, cut, boot, para
     await routes.ready();
     if (run !== S.run) return;
     const resolveUrl = routes.resolve(target);
-    if (!resolveUrl) { m.needApp = true; return fail(COPY.needApp); }
+    // preview bug 2: when the website says the CCP app runs, the line names the Windows network in place of "open CCP"
+    if (!resolveUrl) { m.needApp = true; m.blocked = typeof routes.blocked === 'function' && routes.blocked(); return fail(m.blocked ? COPY.blocked : COPY.needApp); }
     try {
       const r = await fetch(resolveUrl, { cache: 'no-store', headers: routes.headers() });
       info = await r.json();

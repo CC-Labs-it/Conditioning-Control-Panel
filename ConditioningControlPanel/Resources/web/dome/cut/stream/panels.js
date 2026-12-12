@@ -18,6 +18,7 @@
 
 import { lenLabel, cardLine, beatWords, clockLabel, trackLine, MODE_PILLS, DIFF_PILLS, cardShow, POOL_WORDS, PAGE, pageLine } from './flow.js';
 import { WORDS as SCORE_WORDS, scoreLabel, drawStar, drawStarRow } from '../score/look.js';   // pass 15 (lane SCORE)
+import { BLOCKED_LINE } from '../../core/bridge.js';
 
 /** Lane LINK: a line longer than max characters split at the space nearest its middle, else null. */
 export function splitLine(t, max = 70) {
@@ -44,6 +45,8 @@ export const COPY = Object.freeze({
   // lane PAGE (PROPOSAL, waiting on the owner): the site with no CCP app connected
   // lane LINK (2026-12-11): what to do in plain words
   needApp: 'Sessions and Play need the CCP app on your PC: open CCP on your PC, go to its VR page, and keep the PC and this headset on the same Wi-Fi',
+  // preview bug 2 (owner's pick A): the website says the CCP app runs and the trusted PC does not answer
+  blocked: BLOCKED_LINE,
   retry: 'try again',
   another: 'another',
   again: 'again',
