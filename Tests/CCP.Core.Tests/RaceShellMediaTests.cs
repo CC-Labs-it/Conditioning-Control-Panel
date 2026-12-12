@@ -128,4 +128,32 @@ public class RaceShellMediaTests
             Assert.False(RaceShellProtocol.IsAllowedGamePage(bad), bad ?? "<null>");
         }
     }
+
+    [Fact]
+    public void LaunchFramePreservesLoopbackUrlWhileMediaFramesRewriteBackRoomAssets()
+    {
+        const string launchUrl = "http://127.0.0.1:4567/backroom/index.html?ccp_t=0123456789ABCDEF0123456789ABCDEF";
+        const string relay = "http://127.0.0.1:4600";
+        var launch = JObject.Parse($$"""{"type":"launch","url":"{{launchUrl}}","relay":"{{relay}}"}""");
+        var shellLaunch = RaceShellProtocol.ToShell(launch, Server);
+        Assert.Equal(launchUrl, (string?)shellLaunch["url"]);
+        Assert.Equal(relay, (string?)shellLaunch["relay"]);
+        Assert.NotSame(launch, shellLaunch);
+
+        var deal = RaceShellProtocol.ToShell(JObject.Parse("""
+            {"type":"media-deal","items":[
+            "http://127.0.0.1:4567/backroom/stations/slot/fallback/gif0.webp",
+            "http://127.0.0.1:4567/ccp.assets/images/a.png"]}
+            """), Server);
+        Assert.Equal("ccp-race://game/backroom/stations/slot/fallback/gif0.webp", (string?)deal["items"]![0]);
+        Assert.Equal("https://ccp.assets/images/a.png", (string?)deal["items"]![1]);
+
+        var own = RaceShellProtocol.ToShell(JObject.Parse("""
+            {"type":"own-media","v":1,"rows":[
+            {"url":"http://127.0.0.1:4567/backroom/stations/wheel/fallback/a.png","kind":"image"},
+            {"url":"http://127.0.0.1:4567/ccp.assets/images/me.png","kind":"image"}]}
+            """), Server);
+        Assert.Equal("ccp-race://game/backroom/stations/wheel/fallback/a.png", (string?)own["rows"]![0]!["url"]);
+        Assert.Equal("https://ccp.assets/images/me.png", (string?)own["rows"]![1]!["url"]);
+    }
 }

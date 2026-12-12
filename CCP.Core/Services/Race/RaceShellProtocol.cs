@@ -74,6 +74,8 @@ public static class RaceShellProtocol
     public static JObject ToShell(JObject frame, string serverOrigin)
     {
         var copy = (JObject)frame.DeepClone();
+        // The shell's own launch frame must keep its loopback http://127.0.0.1:<port> URL for launchUrl() validation.
+        if ((string?)copy["type"] == "launch") return copy;
         Rewrite(copy, serverOrigin.TrimEnd('/'));
         if ((string?)copy["type"] == "init" && copy["caps"] is JObject caps)
         {
