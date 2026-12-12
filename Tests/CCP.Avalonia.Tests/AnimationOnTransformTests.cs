@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Animation;
@@ -60,4 +63,50 @@ public sealed class AnimationOnTransformTests
         Assert.ThrowsAny<InvalidCastException>(() => { _ = anim.RunAsync(new RotateTransform()); });
         return Task.CompletedTask;
     });
+
+    /// <summary>The second spelling of the trap (preview bug 32): keyframes that set <c>RenderTransform</c> itself to a
+    /// <c>TransformOperations</c> value. Avalonia has no animator for that property, so the task faults ("No animator
+    /// registered for the property RenderTransform") and, discarded with <c>_ =</c>, lands in the crash log while the
+    /// control never moves. The winter gift present threw this on every wiggle in both testers' logs.</summary>
+    [Fact]
+    public Task KeyframesOnRenderTransformStillFault() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        var anim = new Animation { Duration = TimeSpan.FromMilliseconds(100) };
+        anim.Children.Add(new KeyFrame { Cue = new Cue(1), Setters = { new Setter(Visual.RenderTransformProperty, global::Avalonia.Media.Transformation.TransformOperations.Parse("rotate(10deg)")) } });
+        // If Avalonia ever learns this, the scan below can relax.
+        await Assert.ThrowsAnyAsync<Exception>(() => anim.RunAsync(new global::Avalonia.Controls.Border()));
+    });
+
+    private static readonly Regex CsComments = new(@"//[^\n]*|/\*.*?\*/", RegexOptions.Singleline);
+    private static readonly Regex RenderTransformKeyframe = new(@"new\s+Setter\s*\(\s*(Visual\s*\.\s*)?RenderTransformProperty\b");
+
+    /// <summary>Files that still set RenderTransform from a keyframe. A known fault waiting for its own fix, listed so the
+    /// scan can guard every other file now; take a file off when it moves to BeatLoop or a TransformOperationsTransition.</summary>
+    private static readonly string[] KnownRenderTransformKeyframes =
+    {
+        "Views/Tabs/AssetsTabView.OfficialNoteLanding.cs",   // the official note's landing slide (caught and logged at Debug)
+    };
+
+    /// <summary>No keyframe animation in the Avalonia head sets RenderTransform (preview bug 32). The behaviour pin above
+    /// shows Avalonia refuses it; before this scan nothing read the source for that spelling, which is how
+    /// WinterGiftButton shipped with it.</summary>
+    [Fact]
+    public void NoKeyframeSetsRenderTransform()
+    {
+        var head = Path.Combine(ConditioningControlPanel.Tests.SourceRoots.RepoRoot, "CCP.Avalonia");
+        var sep = Path.DirectorySeparatorChar;
+        var hits = Directory.EnumerateFiles(head, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{sep}obj{sep}") && !f.Contains($"{sep}bin{sep}"))
+            .Where(f => RenderTransformKeyframe.IsMatch(CsComments.Replace(File.ReadAllText(f), "")))
+            .Select(f => Path.GetRelativePath(head, f).Replace('\\', '/'))
+            .ToList();
+        var added = hits.Except(KnownRenderTransformKeyframes).ToList();
+        Assert.True(added.Count == 0, "Keyframes on RenderTransform fault at run time; drive the transform from a BeatLoop: " + string.Join(", ", added));
+        var gone = KnownRenderTransformKeyframes.Except(hits).ToList();
+        Assert.True(gone.Count == 0, "Moved off - remove from the known list: " + string.Join(", ", gone));
+        Assert.Matches(RenderTransformKeyframe, "Setters = { new Setter(RenderTransformProperty, TransformOperations.Parse(\"rotate(9deg)\")) },");
+        Assert.Matches(RenderTransformKeyframe, "new Setter(Visual.RenderTransformProperty, ops)");
+        Assert.DoesNotMatch(RenderTransformKeyframe, "new TransformOperationsTransition { Property = Visual.RenderTransformProperty }");
+    }
 }

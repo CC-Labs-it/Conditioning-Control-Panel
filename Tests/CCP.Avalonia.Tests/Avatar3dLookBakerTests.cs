@@ -217,18 +217,78 @@ public sealed class Avatar3dLookBakerTests : IDisposable
     });
 
     [Fact]
-    public Task APageThatFailsLeavesTheClipsSheHasAndIsNotRetriedThisLaunch() => AvaloniaTestDispatcher.RunAsync(() =>
+    public Task GoingBackToAHalfBakedLookResumesItsBakeAfterTheClipsAlreadyIn() => AvaloniaTestDispatcher.RunAsync(() =>
     {
+        // preview bug 34: a new look's bake used to evict every other look's half-done clips, so trying several looks
+        // in a row restarted each bake from zero
+        var first = _saved;
         var page = StartBake();
-        page.Answer("{\"type\":\"error\",\"msg\":\"her files are not installed\"}");
+        Bake(page, frames: 2);                        // idle is in for the first look
+        _saved = Record("latex");                     // she leaves the room in another look
+        Avatar3dLookBaker.Kick();
+        Assert.True(page.Disposed);
+        var other = StartBake();
+        Assert.Equal(Hash(_saved), Avatar3dLookBaker.Baking);
+        Bake(other, frames: 2);                       // idle is in for the other look too
+
+        _saved = first;                               // and back in the first one
+        Avatar3dLookBaker.Kick();
+        Assert.True(other.Disposed);
+        var again = StartBake();
+        Bake(again);
+        var asked = again.Sent.Where(m => (string?)m["type"] == "frame").Select(m => (string?)m["clip"]).Distinct();
+        Assert.Equal(new[] { "giggle" }, asked);      // idle was kept: the bake picked up where it stopped
+        Assert.Equal(new[] { Hash(first) }, _landed);
+        Assert.NotNull(Avatar3dLookBaker.CompletePack(Hash(first)));
+        Assert.True(Avatar3dLookBaker.Cache.Begin(Hash(Record("latex"))).Has("emotes/idle.webp"));   // the other look keeps its clip for its turn
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task APageThatFailsLeavesTheClipsSheHasAndIsTriedAgainAfterARestThatGrows() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        // preview bug 4: a failed look used to be dropped until the next launch
+        var page = StartBake();
+        page.Answer("{\"type\":\"error\",\"msg\":\"the page stopped\"}");
         Pump(() => page.Disposed);
         Assert.Null(Avatar3dLookBaker.Baking);
         Assert.Empty(_landed);
+        Assert.Null(Avatar3dLookBaker.CompletePack(Hash(_saved)));
+        Avatar3dLookBaker.Kick();
+        Assert.Single(_pages);                        // never at once: no busy loop
+
+        _now += Avatar3dLookBaker.RetryAfter(1) - TimeSpan.FromSeconds(1);
         Avatar3dLookBaker.Kick();
         Assert.Single(_pages);
-        Assert.Null(Avatar3dLookBaker.CompletePack(Hash(_saved)));
+        _now += TimeSpan.FromSeconds(1);              // the rest is over: the next poll tries again
+        var second = StartBake();
+        Assert.Equal(2, _pages.Count);
+
+        // a watchdog (no frame) fails it again: the next rest is longer
+        var watchdog = _held.Single(h => h.Delay == Avatar3dLookBaker.PrepareTimeout);
+        _held.Remove(watchdog); watchdog.Run();
+        Assert.True(second.Disposed);
+        Assert.True(Avatar3dLookBaker.RetryAfter(2) > Avatar3dLookBaker.RetryAfter(1));
+        _now += Avatar3dLookBaker.RetryAfter(1);
+        Avatar3dLookBaker.Kick();
+        Assert.Equal(2, _pages.Count);
+        _now += Avatar3dLookBaker.RetryAfter(2) - Avatar3dLookBaker.RetryAfter(1);
+        var third = StartBake();
+        Bake(third);
+        Assert.Equal(new[] { Hash(_saved) }, _landed);   // it lands in the same launch
+        Assert.NotNull(Avatar3dLookBaker.CompletePack(Hash(_saved)));
         return Task.CompletedTask;
     });
+
+    [Fact]
+    public void TheRestAfterAFailureDoublesAndStopsGrowingAtHalfAnHour()
+    {
+        Assert.Equal(TimeSpan.FromMinutes(2), Avatar3dLookBaker.RetryAfter(1));
+        Assert.Equal(TimeSpan.FromMinutes(4), Avatar3dLookBaker.RetryAfter(2));
+        Assert.Equal(TimeSpan.FromMinutes(16), Avatar3dLookBaker.RetryAfter(4));
+        Assert.Equal(TimeSpan.FromMinutes(30), Avatar3dLookBaker.RetryAfter(5));
+        Assert.Equal(TimeSpan.FromMinutes(30), Avatar3dLookBaker.RetryAfter(50));
+    }
 
     [Fact]
     public void TheTubeReadsABakedLooksClipsAndTheShippedSetForEverythingElse()

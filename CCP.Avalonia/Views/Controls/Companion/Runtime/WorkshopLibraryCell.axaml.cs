@@ -102,9 +102,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
             row.UrlBox.Focus();
         }
 
+        internal const string VrTagColumn = "VideoLinkVrTag";
+
         private (TextBox NameBox, TextBox UrlBox) AddRow(string name, string url)
         {
+            // The VR tag's column is one width on every row (shared in VideoLinkPoolPanel's size scope): a tag that
+            // showed on one row only used to squeeze that row's name and address boxes out of line (preview bug 29).
             var row = new Grid { Margin = new Thickness(0, 0, 0, 4), ColumnDefinitions = new ColumnDefinitions("*,8,2*,Auto,Auto,Auto") };
+            row.ColumnDefinitions[3].SharedSizeGroup = VrTagColumn;
 
             var nameBox = MakeBox(name, isUrl: false);
             ToolTip.SetTip(nameBox, Loc.Get("tooltip_video_link_name_optional"));

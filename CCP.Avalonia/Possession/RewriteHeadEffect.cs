@@ -64,7 +64,8 @@ internal sealed class RewriteHeadEffect : HeadEffect
         if (_content != null && _originalContent != null && _written != null
             && _content.Content is string current && current == _written)
             _content.Content = _originalContent;
-        if (_text != null && _originalText != null && _written != null && _text.Text == _written)
+        if (_text != null && _originalText != null && _written != null
+            && TypoHeadEffect.OwnText(_text) == _written)
             _text.Text = _originalText;
         _content = null;
         _text = null;

@@ -103,24 +103,72 @@ public sealed class WinterGiftHeadTests
     [Fact]
     public void TheWiggleEasesEachKeyframeSegmentAsWpf()
     {
-        var anim = WinterGiftButton.BuildWiggle();
-        Assert.Equal(TimeSpan.FromMilliseconds(640), anim.Duration);
-        Assert.Equal(WinterGiftButton.WiggleCues, System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(anim.Children, k => k.Cue.CueValue)));
-        var ease = Assert.IsType<WinterGiftButton.SegmentSineEase>(anim.Easing);
+        Assert.Equal(640, WinterGiftButton.WiggleMs);
         static double WpfSineInOut(double p) => 0.5 - Math.Cos(Math.PI * p) / 2;
         var cues = WinterGiftButton.WiggleCues;
+        var deg = WinterGiftButton.WiggleDegrees;
+        Assert.Equal(cues.Length, deg.Length);
         for (var i = 1; i < cues.Length; i++)
         {
-            double a = cues[i - 1], b = cues[i];
-            Assert.Equal(a, ease.Ease(a), 9);
-            Assert.Equal(b, ease.Ease(b), 9);
+            double a = cues[i - 1] * 640, b = cues[i] * 640;
+            Assert.Equal(deg[i - 1], WinterGiftButton.WiggleAngle(a), 9);
+            Assert.Equal(deg[i], WinterGiftButton.WiggleAngle(b), 9);
             foreach (var p in new[] { 0.1, 0.25, 0.5, 0.8 })
-                Assert.Equal(a + (b - a) * WpfSineInOut(p), ease.Ease(a + (b - a) * p), 9);
+                Assert.Equal(deg[i - 1] + (deg[i] - deg[i - 1]) * WpfSineInOut(p), WinterGiftButton.WiggleAngle(a + (b - a) * p), 9);
         }
-        // The old curve: one SineEaseInOut over the whole run moves the first segment's quarter point elsewhere.
-        var t = 0.12 + 0.14 * 0.25;
-        Assert.NotEqual(new global::Avalonia.Animation.Easings.SineEaseInOut().Ease(t), ease.Ease(t), 3);
+        Assert.Equal(0, WinterGiftButton.WiggleAngle(700), 9);   // after the last cue the present rests square
     }
+
+    /// <summary>Preview bug 32: the wiggle ran Animation.RunAsync on RenderTransform, which Avalonia refuses, so the
+    /// present never moved and every shake left a faulted task in the crash log. On the beat it swings, settles back
+    /// to rest, and stops when the present leaves the panel.</summary>
+    [Fact]
+    public Task ThePresentShakesOnTheBeatAndSettles() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var scope = new Scope();
+        var time = new SteppedTime();
+        var oldTime = global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.Time;
+        global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.Time = time;
+        Window? w = null;
+        try
+        {
+            await WinterGiftHead.RefreshAsync();
+            Assert.True(WinterGiftHead.Wiggles, "the gate says no wiggle - the test proves nothing");
+            var gift = new WinterGiftButton();
+            var slot = new StackPanel { Children = { gift } };
+            w = new Window { Content = slot, Width = 200, Height = 100 };
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(gift.WiggleArmed);
+
+            void Step(double ms) { time.Advance(TimeSpan.FromMilliseconds(ms)); global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.StepAll(); Dispatcher.UIThread.RunJobs(); }
+
+            gift.WiggleOnce();
+            Assert.True(gift.Shaking);
+            Step(0.12 * 640);                      // first cue: the WPF keyframe swings to -9 degrees
+            Assert.Equal(-9, gift.ShakeAngle, 3);
+            Step((0.26 - 0.12) * 640);             // second cue: +8
+            Assert.Equal(8, gift.ShakeAngle, 3);
+            Step(640);                             // past the end: back at rest, the beat let go
+            Assert.Equal(0, gift.ShakeAngle, 3);
+            Assert.False(gift.Shaking);
+
+            // Leaving the panel mid-shake stops the beat and puts the present back square.
+            gift.WiggleOnce();
+            Step(100);
+            Assert.NotEqual(0, gift.ShakeAngle, 3);
+            slot.Children.Remove(gift);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(gift.Shaking);
+            Assert.Equal(0, gift.ShakeAngle, 3);
+            Assert.False(gift.WiggleArmed);
+        }
+        finally
+        {
+            w?.Close();
+            global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.Time = oldTime;
+        }
+    });
 
     [Fact]
     public Task BusyRetryAndReplayedReceiptCreditTheWalletOnce() => AvaloniaTestDispatcher.RunAsync(async () =>

@@ -111,7 +111,9 @@ public sealed class Avatar3dLookCacheTests : IDisposable
         var t = new DateTime(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc);
         for (int n = 1; n <= 4; n++) Bake(cache, n, t.AddMinutes(n));
         cache.Begin(Look(9)).Add(Clips[0], Clip("baking"));        // a bake in flight
-        cache.Begin(Look(8)).Add(Clips[0], Clip("stale"));         // a bake nobody wants any more
+        cache.Begin(Look(8)).Add(Clips[0], Clip("stale"));         // a bake nobody wants any more, left long ago
+        cache.Touch(Look(8));
+        File.SetLastWriteTimeUtc(Path.Combine(cache.FolderOf(Look(8)), Avatar3dLookCache.StampName), t);
         File.WriteAllText(Path.Combine(_root, "stray.txt"), "x");
         Directory.CreateDirectory(Path.Combine(_root, "not-a-look"));
 
@@ -121,5 +123,63 @@ public sealed class Avatar3dLookCacheTests : IDisposable
         Assert.Equal(new[] { Look(1), Look(3), Look(4), Look(9) }.OrderBy(x => x), cache.Looks().OrderBy(x => x));
         Assert.Empty(Directory.GetFiles(_root));
         Assert.False(Directory.Exists(Path.Combine(_root, "not-a-look")));
+    }
+
+    /// <summary>Leaves a half-baked look (one clip of two in) last baked at <paramref name="baked"/>.</summary>
+    private string HalfBake(Avatar3dLookCache cache, int n, DateTime baked)
+    {
+        cache.Begin(Look(n)).Add(Clips[0], Clip("half" + n));
+        cache.Touch(Look(n));
+        File.SetLastWriteTimeUtc(Path.Combine(cache.FolderOf(Look(n)), Avatar3dLookCache.StampName), baked);
+        return Look(n);
+    }
+
+    [Fact]
+    public void AHalfBakedLookSurvivesAnotherLookStartingAndResumesAfterItsClips()
+    {
+        // preview bug 34: starting look B's bake threw away look A's half-done clips, so going back to A began at zero
+        var cache = new Avatar3dLookCache(_root);
+        HalfBake(cache, 1, DateTime.UtcNow.AddMinutes(-1));
+
+        cache.Evict(null, Look(2));                                 // B starts baking; she wears her start look
+        cache.Begin(Look(2)).Add(Clips[0], Clip("b"));
+
+        Assert.Contains(Look(1), cache.Looks());
+        var again = cache.Begin(Look(1));                           // she goes back to A
+        Assert.True(again.Has(Clips[0]));
+        Assert.False(again.Has(Clips[1]));
+    }
+
+    [Fact]
+    public void WhenTheCapIsReachedTheLeastRecentlyUsedLookGoesHalfBakedOrNot()
+    {
+        var cache = new Avatar3dLookCache(_root);
+        var t = new DateTime(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc);
+        Bake(cache, 1, t.AddMinutes(1));
+        Bake(cache, 2, t.AddMinutes(2));
+        HalfBake(cache, 3, t.AddMinutes(3));
+        HalfBake(cache, 4, t);                                      // the oldest of all
+        Bake(cache, 5, t.AddMinutes(5));
+
+        var removed = cache.Evict();
+
+        Assert.Equal(new[] { Look(1), Look(4) }.OrderBy(x => x), removed.OrderBy(x => x));
+        Assert.Equal(new[] { Look(2), Look(3), Look(5) }.OrderBy(x => x), cache.Looks().OrderBy(x => x));
+        Assert.True(cache.Begin(Look(3)).Has(Clips[0]));           // the half-baked one kept its clip
+    }
+
+    [Fact]
+    public void HalfBakedLooksNeverPushOutTheLookSheWearsOrTheOneBaking()
+    {
+        var cache = new Avatar3dLookCache(_root);
+        var t = new DateTime(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc);
+        Bake(cache, 1, t);                                          // she wears the oldest look
+        HalfBake(cache, 9, t);                                      // and the oldest half-baked one is baking
+        for (int n = 2; n <= 6; n++) HalfBake(cache, n, t.AddMinutes(n));
+
+        cache.Evict(Look(1), Look(9));
+
+        // the worn one counts toward the three, the bake in flight does not
+        Assert.Equal(new[] { Look(1), Look(5), Look(6), Look(9) }.OrderBy(x => x), cache.Looks().OrderBy(x => x));
     }
 }

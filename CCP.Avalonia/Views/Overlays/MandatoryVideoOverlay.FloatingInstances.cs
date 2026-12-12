@@ -351,7 +351,7 @@ internal sealed partial class MandatoryVideoOverlay
         {
             if (f.VolumePlayer == null)
             {
-                f.VolumePlayer = _sessionVolume.Add(value => p.Volume = value, EffectivePlayerVolume);
+                f.VolumePlayer = _sessionVolume.Add(value => p.Volume = LibVlcAudio.VlcVolumeFromPercent(value), EffectivePlayerVolume);   // linear level on LibVLC's cubic scale (preview bug 3)
             }
         }
         if (f.Surface is null) return;   // the reveal holds the sound while the window is still being built

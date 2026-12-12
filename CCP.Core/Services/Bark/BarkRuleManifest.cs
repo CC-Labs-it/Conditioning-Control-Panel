@@ -37,15 +37,23 @@ namespace ConditioningControlPanel.Services.Bark
             int modCount = modPath == null ? 0 : MergeFile(merged, modPath, "mod");
 
             var rules = new List<BarkRule>();
+            int phoneOnly = 0;
             foreach (var obj in merged.Values)
             {
+                // The packs also carry the phone app's lines ("yay, phone time!" on AppOpened); the desktop never
+                // speaks one (preview bug 15). Skipped here because an installed pack cannot be changed.
+                if (IsPhoneOnly(obj.Value<string>("id"))) { phoneOnly++; continue; }
                 try { if (obj.ToObject<BarkRule>() is { } rule && rule.IsValid()) rules.Add(rule); else Log.Warning("BarkRuleManifest: invalid rule after merge"); }
                 catch (Exception ex) { Log.Warning(ex, "BarkRuleManifest: failed to materialize a merged rule"); }
             }
-            Log.Information("BarkRuleManifest: loaded {Total} rules ({Base} base, {Mod} mod-overlay from {Source}; field-level merge)",
-                rules.Count, baseCount, modCount, modSource);
+            Log.Information("BarkRuleManifest: loaded {Total} rules ({Base} base, {Mod} mod-overlay from {Source}; field-level merge; {Phone} phone-only skipped)",
+                rules.Count, baseCount, modCount, modSource, phoneOnly);
             return new BarkRuleSet(rules);
         }
+
+        /// <summary>A rule written for the phone app (its ids start with <c>mobile_</c>).</summary>
+        internal static bool IsPhoneOnly(string? id) =>
+            id != null && id.StartsWith("mobile_", StringComparison.OrdinalIgnoreCase);
 
         private static int MergeFile(Dictionary<string, JObject> merged, string path, string source)
         {

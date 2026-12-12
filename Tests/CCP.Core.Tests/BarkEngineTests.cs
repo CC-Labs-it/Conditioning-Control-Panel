@@ -469,6 +469,44 @@ public sealed class BarkEngineTests : IDisposable
         Directory.Delete(dir, true);
     }
 
+    // Preview bug 15: the shipped mod packs carry the phone app's lines (mobile_greeting on AppOpened: "yay, phone
+    // time!"), and the desktop greeted its own launch with one. The desktop loader never takes a mobile_ rule,
+    // from the base manifest or a mod overlay, whatever pack is installed.
+    [Fact]
+    public void TheDesktopNeverLoadsThePhoneAppsLines()
+    {
+        var dir = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "base.json"),
+                """[{"id":"app_open","trigger":"AppOpened","priority":5,"variant_pool":["desk"]},{"id":"mobile_idle_phone","trigger":"Idle","priority":5,"variant_pool":["pocket"]}]""");
+            File.WriteAllText(Path.Combine(dir, "mod.json"),
+                """[{"id":"mobile_greeting","trigger":"AppOpened","priority":260,"chance":0.4,"variant_pool":["yay, phone time!"]}]""");
+            var set = BarkRuleManifest.Load(Path.Combine(dir, "base.json"), Path.Combine(dir, "mod.json"));
+            Assert.Equal("app_open", Assert.Single(set.AllRules).Id);
+            Assert.Equal("app_open", Assert.Single(set.ForTrigger("AppOpened")).Id);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Theory]
+    [InlineData("builtin-bambisleep")]
+    [InlineData("builtin-sissyhypno")]
+    [InlineData("builtin-locked")]
+    [InlineData("builtin-ccp-default")]
+    public void NoShippedPackGreetsTheDesktopWithAPhoneLine(string mod)
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !Directory.Exists(Path.Combine(root.FullName, "CCP.Core", "Services"))) root = root.Parent;
+        Assert.NotNull(root);
+        var audio = Path.Combine(root!.FullName, "Assets", "sounds", "companion_audio");
+        var modFile = Path.Combine(audio, "mods", mod, "bark_rules.json");
+        Assert.Contains("\"mobile_greeting\"", File.ReadAllText(modFile));   // the pack still carries it
+        var set = BarkRuleManifest.Load(Path.Combine(audio, "bark_rules.json"), modFile);
+        Assert.NotEmpty(set.ForTrigger("AppOpened"));
+        Assert.DoesNotContain(set.AllRules, r => r.Id.StartsWith("mobile_", StringComparison.OrdinalIgnoreCase));
+    }
+
     // Restack b192 (#3998): WPF BarkService.cs:197-200: only the exact value 1 enables the mode at startup.
     [Theory]
     [InlineData("1", true)]

@@ -9,6 +9,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Video;
@@ -74,7 +75,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private void ApplyVolume(LibVLCSharp.Shared.MediaPlayer p)
         {
             PlayerVolume = EffectivePlayerVolume;
-            if (_volumePlayer == null) _volumePlayer = _sessionVolume.Add(value => p.Volume = value, PlayerVolume);
+            // PlayerVolume stays the linear 0-100 level; LibVLC's own scale is cubic, so it gets the same mapping as
+            // every other sound on this head (preview bug 3: the raw product played about 12 to 24 dB too quiet).
+            if (_volumePlayer == null) _volumePlayer = _sessionVolume.Add(value => p.Volume = LibVlcAudio.VlcVolumeFromPercent(value), PlayerVolume);
             else _sessionVolume.Push(PlayerVolume);
         }
 

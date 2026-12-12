@@ -21,7 +21,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// <see cref="IntakeRun"/>; this owns the <see cref="WebHost"/> and the carrier:
     ///   page -&gt; host: <c>window.invokeCSharpAction(json)</c> (engine-injected; web-shim.js treats it
     ///                  as its string carrier) -&gt; <see cref="WebHost.WebMessage"/> -&gt; <see cref="HandleMessage"/>
-    ///   host -&gt; page: <c>window.__ccpRnPush(json)</c> through <see cref="WebHost.InvokeScriptAsync"/>.
+    ///   host -&gt; page: <see cref="WebHost.PostJsonAsync"/>, the carrier the game windows share: the page's
+    ///                  <c>__ccpRnPush</c> on WebKitGTK, a <c>chrome.webview</c> message event on WebView2.
     /// The page is served by <see cref="WebAssetServer"/> (WPF's https://ccp.game virtual host) and the
     /// user's asset library under its <see cref="WebAssetServer.AssetsPrefix"/> (WPF's ccp.assets).
     ///
@@ -90,6 +91,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // The remembered mode belongs to a page-entered fullscreen only; any other exit drops it.
             PropertyChanged += (_, e) => { if (e.Property == WindowStateProperty && WindowState != WindowState.FullScreen) _pageWindowedState = null; };
             Web.WebMessage += OnPageMessage;
+            Web.NavigationStarting += () => _readyDuring = null;
+            Web.NavigationFinished += OnNavigationFinished;
             Web.BrowserProcessFailed += OnBrowserProcessFailed;
             // WPF DisposeAll: a closed window never leaves the mic open.
             Opened += (_, _) =>
@@ -131,8 +134,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// carry no source, so the source is the page the web view last finished navigating to.</summary>
         private void OnPageMessage(string json)
         {
-            if (PageUrl == null || Web.CurrentUrl == null || !IntakeRun.SameDocument(Web.CurrentUrl, PageUrl)) return;
+            if (PageUrl == null) return;
+            if (Web.CurrentUrl == null) { HoldEarlyReady(json); return; }
+            if (!IntakeRun.SameDocument(Web.CurrentUrl, PageUrl)) return;
             HandleMessage(json);
+        }
+
+        private Uri? _readyDuring;   // the navigation to this page that was still loading when its ready arrived
+
+        /// <summary>boot.js says ready once, as its module ends, which is before the first load completes. Keep that
+        /// one frame (GameWindow does the same); everything else sent before the document is confirmed is dropped.</summary>
+        private void HoldEarlyReady(string json)
+        {
+            if (json.Length > 1024 || Web.ActiveNavigation is not { } loading || !IntakeRun.SameDocument(loading, PageUrl!)) return;
+            try { if ((string?)JObject.Parse(json)["type"] == "ready") _readyDuring = loading; }
+            catch (Exception ex) { Log.Debug("IntakeHost: unreadable early page message: {E}", ex.Message); }
+        }
+
+        /// <summary>Answers a held ready once its own navigation succeeds; a failed load drops it.</summary>
+        private void OnNavigationFinished(Uri url, bool ok)
+        {
+            if (_readyDuring is not { } loading || !IntakeRun.SameDocument(url, loading)) return;
+            _readyDuring = null;
+            if (ok && !_closed && PageUrl != null && IntakeRun.SameDocument(url, PageUrl))
+                HandleMessage("{\"type\":\"ready\"}");
         }
 
         /// <summary>One page message (WPF IntakeHostService.OnPageMessage). Only a parsed
@@ -308,14 +333,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>Every host -&gt; page frame, as sent (tests read the bridge from here).</summary>
         internal event Action<string>? Posted;
 
-        /// <summary>Host -&gt; page (WPF ChaosWebViewHost.Post): the page's string carrier entry point.</summary>
+        /// <summary>Host -&gt; page (WPF ChaosWebViewHost.Post). web-shim.js installs __ccpRnPush only without a
+        /// chrome.webview, so a push to that function alone never arrives on Windows.</summary>
         internal void Post(object message)
         {
             // Scrolller media: raw urls for a Windows view WPF's gate answers, the loopback relay otherwise (WebHost.ScrolllerFrame).
             var json = Web.ScrolllerFrame(JsonConvert.SerializeObject(message), PageUrl);
             Posted?.Invoke(json);
-            var literal = JsonConvert.SerializeObject(json);
-            _ = Web.InvokeScriptAsync($"window.__ccpRnPush && window.__ccpRnPush({literal})");
+            _ = Web.PostJsonAsync(json);
         }
     }
 }

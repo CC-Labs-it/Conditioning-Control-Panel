@@ -72,7 +72,7 @@ internal sealed class GlyphRotHeadEffect : HeadEffect
             int i = healing ? _order[count * 2 - 1 - _step] : _order[_step];
             _cells[i] = healing ? _original[i].ToString() : Rot(_original[i]);
             // WPF checks ownership on every paint, not just on undo.
-            if (_text.Text == _written)
+            if (TypoHeadEffect.OwnText(_text) == _written)
             {
                 _written = string.Concat(_cells);
                 _text.Text = _written;
@@ -84,7 +84,7 @@ internal sealed class GlyphRotHeadEffect : HeadEffect
 
     internal override void Release()
     {
-        if (_text != null && _original != null && _written != null && _text.Text == _written)
+        if (_text != null && _original != null && _written != null && TypoHeadEffect.OwnText(_text) == _written)
             _text.Text = _original;
         _text = null;
         _original = _written = null;

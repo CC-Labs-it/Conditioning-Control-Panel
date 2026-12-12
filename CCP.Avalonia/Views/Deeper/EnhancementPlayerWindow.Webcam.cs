@@ -17,7 +17,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper;
 public partial class EnhancementPlayerWindow
 {
     private Enhancement? _webcamEnhancement;
-    private bool _webcamPromptShown, _playerStartedWebcam, _webcamClosed, _webcamStarting, _webcamBannerStarting;
+    // Preview bugs 12 and 27: the banner memory, which also owes one more offer after the camera stops.
+    private readonly DeeperCameraOffer _cameraOffer = new();
+    private bool _webcamWasOn, _webcamStoppedHere;
+    private bool _playerStartedWebcam, _webcamClosed, _webcamStarting, _webcamBannerStarting;
     private Button EyeButton => this.FindControl<Button>("BtnEyeTracking")!;
     private Border CameraBanner => this.FindControl<Border>("WebcamBanner")!;
     private Button CameraEnable => this.FindControl<Button>("WebcamEnable")!;
@@ -43,15 +46,27 @@ public partial class EnhancementPlayerWindow
         base.OnClosed(e);
     }
 
-    private void WebcamStateChanged() => EyeButton.Content = IconLabel.ForKey((WebcamStatus.IsLive(WebcamTracker.Instance.State) || WebcamTracker.Instance.State == WebcamTrackingState.Starting)
-        ? "deeper_player_btn_eye_tracking_stop" : "deeper_player_btn_eye_tracking_start");
+    private void WebcamStateChanged()
+    {
+        bool on = WebcamStatus.IsLive(WebcamTracker.Instance.State) || WebcamTracker.Instance.State == WebcamTrackingState.Starting;
+        EyeButton.Content = IconLabel.ForKey(on ? "deeper_player_btn_eye_tracking_stop" : "deeper_player_btn_eye_tracking_start");
+        // Whatever stopped the camera (the panic key, an error, the hotkey), the next start may ask again;
+        // the player's own eye tracking button is the user's choice and does not.
+        if (_webcamWasOn && !on)
+        {
+            _cameraOffer.CameraStopped(byThisPlayer: _webcamStoppedHere);
+            if (_cameraOffer.ReofferPending) Serilog.Log.Information("[Deeper] camera stopped; the player will offer the camera again at the next start");
+        }
+        if (on) _webcamStoppedHere = false;
+        _webcamWasOn = on;
+    }
 
     private void WebcamTick(object? sender, EventArgs e)
     {
         if (!ReferenceEquals(_webcamEnhancement, _loadedEnhancement))
         {
             _webcamEnhancement = _loadedEnhancement;
-            _webcamPromptShown = false;
+            _cameraOffer.Loaded(_loadedEnhancement);
             CameraBanner.IsVisible = false;
         }
         bool needed = EnhancementCapabilities.NeedsWebcam(_loadedEnhancement);
@@ -64,18 +79,33 @@ public partial class EnhancementPlayerWindow
     {
         if (_isPlaying || (_isVideoMode ? !_videoNavigated : _audioPath == null)) return;
         WebcamTick(null, EventArgs.Empty);
-        if (!EnhancementCapabilities.NeedsWebcam(_loadedEnhancement) || _webcamPromptShown) return;
-        _webcamPromptShown = true;
-        if (WebcamTracker.Instance.IsRunning || WebcamTracker.Instance.IsStarting) return;
+        var settings = CoreSettings.Current;
+        bool shown = _cameraOffer.ShouldOffer(new DeeperCameraOfferContext(
+            NeedsWebcam: EnhancementCapabilities.NeedsWebcam(_loadedEnhancement),
+            CameraOn: WebcamTracker.Instance.IsRunning || WebcamTracker.Instance.IsStarting,
+            ConsentCurrent: WebcamConsent.IsCurrent(settings),
+            CameraHeldOff: settings?.CameraHeldOff == true,
+            ChromeHidden: PlayerChromeHidden()));
+        if (!shown) return;
         CameraText.Text = Loc.Get("deeper_player_webcam_banner_text");
         CameraEnable.IsVisible = true;
         CameraBanner.IsVisible = true;
     }
 
+    /// <summary>The player's controls are out of sight, so a second camera offer waits for a later start: the
+    /// player's own fullscreen window, a Lockdown, or a Takeover web video holding the screen.</summary>
+    private bool PlayerChromeHidden()
+    {
+        if (_videoFullscreenWindow != null) return true;
+        if (LockdownService.Current?.IsActive == true) return true;
+        var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
+        return media.IsTakeover && media.HoldsScreen;
+    }
+
     private async void EyeTracking_Click(object? sender, RoutedEventArgs e)
     {
         var tracker = WebcamTracker.Instance;
-        if (tracker.IsRunning || tracker.IsStarting) { await tracker.StopAsync(); return; }
+        if (tracker.IsRunning || tracker.IsStarting) { _webcamStoppedHere = true; await tracker.StopAsync(); return; }
         string title = IconText.BareLoc("deeper_player_btn_eye_tracking_start");
         if (!WebcamConsent.IsCurrent(CoreSettings.Current))
         {

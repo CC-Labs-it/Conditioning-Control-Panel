@@ -110,7 +110,14 @@ public sealed class Avatar3dLookBakeJobTests : IDisposable
         again.Start(Baking(("idle", 2), ("giggle", 3)));
         Assert.Equal(new[] { "giggle" }, again.Clips.Select(c => c.Name));
         Assert.Contains("idle", again.Skipped);
+        // The ring shows the whole look: idle's 2 frames are in, giggle's 3 are left (preview bug 34).
+        Assert.Equal(2, again.FramesAlreadyIn);
+        Assert.Equal(3, again.FramesTotal);
+        Assert.Equal(2 / 5.0, again.Progress, 6);
+        Assert.True(again.AddFrame(FrameMsg("giggle", 0)));
+        Assert.Equal(3 / 5.0, again.Progress, 6);
         RunAll(again);
+        Assert.Equal(1, again.Progress);
         again.Complete();
         Assert.NotNull(cache.OpenComplete(Look, new[] { "emotes/idle.webp", "emotes/giggle.webp" }));
     }

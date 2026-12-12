@@ -62,6 +62,7 @@ namespace ConditioningControlPanel.Services.Audio
         private bool _durationKnown;
         private CancellationTokenSource? _cts;
         private Task? _backgroundTask;
+        private int _backgroundChunk = -1;   // the chunk _backgroundTask works on (the one _cts cancels)
         private bool _disposed;
         private int _currentlyProcessingChunk = -1;
 
@@ -266,6 +267,14 @@ namespace ConditioningControlPanel.Services.Audio
                 {
                     if (i < _chunks.Count && _chunks[i].State == ChunkState.NotStarted)
                     {
+                        // A chunk still in the works at or before this one, inside the window, is left to
+                        // finish: the next one starts after it. Cancelling it here made a mid-video resume
+                        // ping-pong, the chunk under the playhead and the next one restarting each other on
+                        // every tick (preview bug 33). A chunk the playhead has left (a seek) is cancelled below.
+                        if (_backgroundTask is { IsCompleted: false }
+                            && _backgroundChunk >= currentChunkIndex && _backgroundChunk <= i)
+                            break;
+
                         Log.Information("ChunkManager: Starting chunk {Index} (current time: {Time:F1}s)",
                             i, currentPlaybackTime.TotalSeconds);
 
@@ -273,7 +282,9 @@ namespace ConditioningControlPanel.Services.Audio
                         var chunkToProcess = i;
                         _cts?.Cancel();
                         _cts = new CancellationTokenSource();
-                        _backgroundTask = Task.Run(() => ProcessChunkAsync(chunkToProcess, _cts.Token));
+                        _backgroundChunk = chunkToProcess;
+                        var token = _cts.Token;   // read now: the field may hold a newer source (or none) when the task runs
+                        _backgroundTask = Task.Run(() => ProcessChunkAsync(chunkToProcess, token));
                         break; // Only start one at a time
                     }
                 }
@@ -456,6 +467,7 @@ namespace ConditioningControlPanel.Services.Audio
             _cts?.Dispose();
             _cts = null;
             _backgroundTask = null;
+            _backgroundChunk = -1;
             _currentlyProcessingChunk = -1;
         }
 

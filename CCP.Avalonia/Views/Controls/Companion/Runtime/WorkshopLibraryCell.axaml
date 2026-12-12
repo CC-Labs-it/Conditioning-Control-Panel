@@ -44,7 +44,7 @@
         <Border CornerRadius="7" Padding="6" MinHeight="52" MaxHeight="200" Margin="0,0,0,6"
                 BorderBrush="#22808080" BorderThickness="1" Background="#FF14121F">
             <ScrollViewer x:Name="LinkPoolScroll" VerticalScrollBarVisibility="Auto">
-                <StackPanel x:Name="VideoLinkPoolPanel">
+                <StackPanel x:Name="VideoLinkPoolPanel" Grid.IsSharedSizeScope="True">
                     <TextBlock x:Name="TxtNoVideoLinks" Text="{Binding LocLabelNoVideoLinksYet}"
                                Foreground="#505050" FontSize="10.5" FontStyle="Italic"
                                HorizontalAlignment="Center" Margin="0,12,0,12"/>

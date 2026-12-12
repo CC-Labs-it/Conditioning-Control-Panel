@@ -33,6 +33,7 @@ internal sealed class TypoHeadEffect : HeadEffect
 
     // WPF PossessionEffectBase.cs:271-307: first TextBlock, unbound, at least three chars,
     // no rich inlines. Never write timer text (the role gate is in PossessionRuntime.TryApply).
+    // Text another haunt covers (retitle's override) is refused too: what shows is not the original.
     internal override bool CanApply(Control target)
     {
         var tb = FindText(target);
@@ -41,8 +42,13 @@ internal sealed class TypoHeadEffect : HeadEffect
 
     internal static bool IsRewritable(TextBlock? tb, int minLength) =>
         tb != null && BindingOperations.GetBindingExpressionBase(tb, TextBlock.TextProperty) == null
+        && !tb.IsAnimating(TextBlock.TextProperty)
         && !string.IsNullOrWhiteSpace(tb.Text) && tb.Text.Length >= minLength
         && (tb.Inlines == null || tb.Inlines.Count == 0 || tb.Inlines.Count == 1 && tb.Inlines[0] is Run);
+
+    /// <summary>The label's own text, read under any override. Ownership checks use this: while retitle
+    /// covers the label, Text is the retitle line and hides our own write from us (ccp-bugs 1877).</summary>
+    internal static string? OwnText(TextBlock tb) => tb.GetBaseValue(TextBlock.TextProperty).GetValueOrDefault();
 
     internal static TextBlock? FindText(Visual root, int depth = 0)
     {
@@ -87,7 +93,7 @@ internal sealed class TypoHeadEffect : HeadEffect
     // WPF TypoEffect.cs:81-97: restore only our exact write, never overwrite a newer counter/label.
     internal override void Release()
     {
-        if (_text != null && _original != null && _written != null && _text.Text == _written)
+        if (_text != null && _original != null && _written != null && OwnText(_text) == _written)
             _text.Text = _original;
         _text = null;
         _original = _written = null;
