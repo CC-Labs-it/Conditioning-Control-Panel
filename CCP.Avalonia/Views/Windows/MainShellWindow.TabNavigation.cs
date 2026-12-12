@@ -354,8 +354,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     // WPF MainWindow.TabNavigation.cs:588-593 (AnimateTabIn is the header's ponytail).
                     case "chaster": Named<Tabs.ChasterTabView>("ChasterTab")?.OnTabShown(); break;
                     // WPF MainWindow.TabNavigation.cs:433-438: rescan the library, re-sync presets, AssetsFx entrance.
-                    case "assets": Named<Tabs.AssetsTabView>("AssetsTab")?.OnTabShown(); break;
-                    // WPF :572-581: Library > Folders is a zone of the same page; scroll + glow the chip.
+                    case "assets":
+                        Named<Tabs.AssetsTabView>("AssetsTab")?.SetZoneFocus(null);
+                        Named<Tabs.AssetsTabView>("AssetsTab")?.OnTabShown();
+                        break;
+                    // WPF :572-581: Library > Folders is a zone of the same page; scroll + focus + glow the chip.
                     case "folders":
                         Named<Tabs.AssetsTabView>("AssetsTab")?.OnTabShown();
                         Named<Tabs.AssetsTabView>("AssetsTab")?.ScrollToZone("folders");

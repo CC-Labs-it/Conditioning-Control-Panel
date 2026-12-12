@@ -100,7 +100,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             public TranslateTransform? ArtSlide;
             public Tween ArtX, ArtY, Tint;
             public Color Hue;
-            public Tween Lift, Lean, Shine, Dim;
+            public Tween Lift = new() { From = 1, To = 1 }, Lean, Shine, Dim = new() { From = 1, To = 1 };
             public double PopT = -1, PopPeak;
             public bool Busy => ArtX.On || ArtY.On || Tint.On || Lift.On || Lean.On || Shine.On || Dim.On || PopT >= 0;
         }
@@ -224,6 +224,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 GlowLayer.Background = _glowRest;
                 _glow.On = false; GlowLayer.Opacity = GlowRestOpacity;
                 _shakeT = -1; ShakeSlide.X = ShakeSlide.Y = 0;
+                SettleTile(_cardFx);
                 _cardFx.Dim.On = false; PanelCard.Opacity = 1;
                 _fadeThen = null;
                 ClearTrail();
@@ -272,6 +273,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _shakeT = _ringT = _echoIn = -1;
                 ShakeSlide.X = ShakeSlide.Y = 0;
                 foreach (var r in _rings) r.Opacity = 0;
+                SettleTile(_cardFx);
+                _cardFx.Dim.On = false; PanelCard.Opacity = 1;
                 foreach (var t in _tileFx) SettleTile(t);
                 ParkDepth();
                 _fade.On = false;
@@ -546,7 +549,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 double u = Math.Min(1, t.PopT / PopSeconds), s;
                 if (u < 0.35) { double v = u / 0.35; s = 1 + (t.PopPeak - 1) * (1 - (1 - v) * (1 - v)); }
                 else { double v = (u - 0.35) / 0.65; v = v < 0.5 ? 2 * v * v : 1 - 2 * (1 - v) * (1 - v); s = t.PopPeak + (1 - t.PopPeak) * v; }
-                t.Scale.ScaleX = t.Scale.ScaleY = s * (t.Lift.On ? 1 : t.Lift.To);
+                double rest = t.Lift.On ? 1 : (t.Lift.To > 0 ? t.Lift.To : 1);
+                t.Scale.ScaleX = t.Scale.ScaleY = s * rest;
                 if (u >= 1) t.PopT = -1;
             }
         }

@@ -16,6 +16,7 @@ using ConditioningControlPanel.Services.GoonGame;
 using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Lobby;
@@ -200,7 +201,11 @@ public partial class AvailableSubjectsTabView : UserControl
         if (!ReadGates().SignedIn) { _ = shell.OpenUnifiedLoginDialog(); return; }
         if (!TierGate.DemandPremium(Loc.Get("lobby_game_goon"))) return;
         try { HostGoonTable(); }
-        catch (Exception ex) { Serilog.Log.Warning(ex, "[Lobby] host {Game} failed", LobbyGame.Goon); }
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning(ex, "[Lobby] host {Game} failed", LobbyGame.Goon);
+            Notify("Could not open Goon Game to host.", NotificationType.Warning);
+        }
     }
 
     private void BtnLobbyRow_Click(object? sender, RoutedEventArgs e)
@@ -226,7 +231,11 @@ public partial class AvailableSubjectsTabView : UserControl
             return;
         }
         try { join(row.Key!); }
-        catch (Exception ex) { Serilog.Log.Warning(ex, "[Lobby] join {Game} failed", row.Game); }
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning(ex, "[Lobby] join {Game} failed", row.Game);
+            Notify("Could not join Goon Game table.", NotificationType.Warning);
+        }
     }
 
     /// <summary>WPF MainWindow.Lobby.cs:254-257 and :283-287: sign-in first, then a malformed room id never leaves.</summary>
@@ -238,9 +247,18 @@ public partial class AvailableSubjectsTabView : UserControl
             if (TopLevel.GetTopLevel(this) is MainShellWindow shell) _ = shell.OpenUnifiedLoginDialog();
             return;
         }
-        if (!RaceJoinLink.IsRoomId(row.Key)) { Serilog.Log.Warning("[Lobby] race join refused: bad room id"); return; }
+        if (!RaceJoinLink.IsRoomId(row.Key))
+        {
+            Serilog.Log.Warning("[Lobby] race join refused: bad room id");
+            Notify("Could not join race: invalid room link.", NotificationType.Warning);
+            return;
+        }
         try { OpenRace(row.Key!); }
-        catch (Exception ex) { Serilog.Log.Warning(ex, "[Lobby] join {Game} failed", row.Game); }
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning(ex, "[Lobby] join {Game} failed", row.Game);
+            Notify("Could not join race table.", NotificationType.Warning);
+        }
     }
 
     // One claim client with the launcher (LauncherWindow.Lobby.cs ClaimLobbySubject): honest user agent and
@@ -250,11 +268,17 @@ public partial class AvailableSubjectsTabView : UserControl
         var r = await new RemoteDirectoryClaimClient().ClaimAsync(key);
         return (r.Status, r.SessionUrl);
     };
-    internal Func<string, bool> OpenClaimUrl = Platform.ExternalOpener.Open;
+    private static readonly Func<string, bool> DefaultOpenClaimUrl = Platform.ExternalOpener.Open;
+    internal Func<string, bool> OpenClaimUrl = DefaultOpenClaimUrl;
+    internal Action<string, NotificationType> Notify = (message, type) =>
+    {
+        try { App.Notifications.Show(message, type, TimeSpan.FromSeconds(5)); }
+        catch { }
+    };
 
     /// <summary>WPF MainWindow.Lobby.cs:243-271 and MainWindow.RemoteControl.cs:499-512: sign-in first, the
     /// button rests while the claim runs, the returned session opens in the browser, then the roster refreshes
-    /// (a 409 re-fetches too, so the row flips to playing).</summary>
+    /// (a 409 re-fetches too, so the row flips to playing). Failures notify the user instead of failing silently.</summary>
     internal async Task PressRemoteRow(LobbyCardView card, Button? button)
     {
         var row = card.Row;
@@ -271,12 +295,40 @@ public partial class AvailableSubjectsTabView : UserControl
             var (status, url) = await ClaimRemoteSubject(row.Key!);
             if (status == RemoteClaimStatus.Success && !string.IsNullOrEmpty(url))
             {
-                try { OpenClaimUrl(url); }
+                bool opened = false;
+                try { opened = OpenClaimUrl(url); }
                 catch { Serilog.Log.Warning("[Lobby] failed to open browser for claimed session"); }
+                if (!opened && ReferenceEquals(OpenClaimUrl, DefaultOpenClaimUrl))
+                {
+                    try { opened = await Platform.ExternalOpener.OpenAsync(TopLevel.GetTopLevel(this), url); }
+                    catch { Serilog.Log.Warning("[Lobby] portal browser fallback failed for claimed session"); }
+                }
+                if (!opened) Notify("Could not open your browser for the claimed session.", NotificationType.Warning);
             }
-            if (status is RemoteClaimStatus.Success or RemoteClaimStatus.Conflict) _ = _lobby?.RefreshAsync();
+            else if (status == RemoteClaimStatus.Success)
+            {
+                Notify("Could not join remote session: no session link was returned.", NotificationType.Warning);
+            }
+            else if (status == RemoteClaimStatus.Conflict)
+            {
+                Notify("That table was just claimed by someone else.", NotificationType.Info);
+            }
+            else if (status == RemoteClaimStatus.Merged)
+            {
+                Notify("Account updated. Please try joining again.", NotificationType.Info);
+            }
+            else
+            {
+                Notify("Could not join remote session. Check your connection and try again.", NotificationType.Warning);
+            }
+            if (status is RemoteClaimStatus.Success or RemoteClaimStatus.Conflict or RemoteClaimStatus.Merged)
+                _ = _lobby?.RefreshAsync();
         }
-        catch { Serilog.Log.Warning("[Lobby] Remote claim failed"); }
+        catch
+        {
+            Serilog.Log.Warning("[Lobby] Remote claim failed");
+            Notify("Could not join remote session. Check your connection and try again.", NotificationType.Warning);
+        }
         finally { button?.SetCurrentValue(IsEnabledProperty, card.DoorAvailable); }
     }
 
@@ -354,6 +406,9 @@ public sealed record LobbyCardView
     public string Line { get; }
     public bool Friend { get; }
     public bool HasButton { get; }
+    public bool ShowStatusBadge => !HasButton && Row.State == LobbyRowState.Playing;
+    public string StatusBadgeText => ShowStatusBadge ? "In session" : "";
+    public string? StatusBadgeTip => ShowStatusBadge ? "This session is already in progress and cannot be joined." : null;
     public bool Locked { get; }
     public string ButtonText { get; }
     public double ButtonOpacity { get; }

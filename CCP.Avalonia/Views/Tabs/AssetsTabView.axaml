@@ -83,6 +83,14 @@
         <Style Selector="Border.packCard.external">
             <Setter Property="BorderBrush" Value="#FFA500"/>
         </Style>
+        <Style Selector="Border#ZoneFolders.folders-focused">
+            <Setter Property="BorderBrush" Value="{DynamicResource SectionInkBrush}"/>
+            <Setter Property="BorderThickness" Value="1.5"/>
+        </Style>
+        <Style Selector="Border#AssetBrowserSection.folders-focused">
+            <Setter Property="BorderBrush" Value="{DynamicResource SectionInkBrush}"/>
+            <Setter Property="BorderThickness" Value="1.5"/>
+        </Style>
     </UserControl.Styles>
 
     <Grid x:Name="MediaLayout">

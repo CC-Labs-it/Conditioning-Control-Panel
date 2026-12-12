@@ -111,6 +111,7 @@ internal sealed class PipeWireStream
     private bool _rgb;
     private byte[] _front = Array.Empty<byte>(), _back = Array.Empty<byte>();
     private int _frontW, _frontH;
+    private long _frontSeq;
     private long _lastCopy;
     internal volatile bool Failed;
     internal long Frames;
@@ -160,6 +161,7 @@ internal sealed class PipeWireStream
     {
         if (id != 4 /* SPA_PARAM_Format */ || pod == IntPtr.Zero) return;
         var size = Marshal.ReadInt32(pod, 0);
+        if (size <= 0 || size > 65536) return;
         var bytes = new byte[8 + size];
         Marshal.Copy(pod, bytes, 0, bytes.Length);
         if (SpaPods.ReadVideoFormat(bytes) is not { } f) return;
@@ -182,12 +184,16 @@ internal sealed class PipeWireStream
             var mem = Marshal.ReadIntPtr(d, 24);
             var chunk = Marshal.ReadIntPtr(d, 32);
             if (mem == IntPtr.Zero || chunk == IntPtr.Zero) return;   // an unmapped dmabuf: nothing to read
-            int offset = Marshal.ReadInt32(chunk, 0), stride = Marshal.ReadInt32(chunk, 8), flags = Marshal.ReadInt32(chunk, 12);
-            if ((flags & 1) != 0) return;                              // SPA_CHUNK_FLAG_CORRUPTED
+            int offset = Marshal.ReadInt32(chunk, 0), chunkSize = Marshal.ReadInt32(chunk, 4), stride = Marshal.ReadInt32(chunk, 8), flags = Marshal.ReadInt32(chunk, 12);
+            int maxSize = Marshal.ReadInt32(d, 20);
+            if ((flags & 1) != 0 || offset < 0 || chunkSize <= 0) return;  // SPA_CHUNK_FLAG_CORRUPTED or empty chunk
             int w, h; lock (_gate) { w = _width; h = _height; }
             if (w <= 0 || h <= 0) return;
-            if (stride <= 0) stride = w * 4;
             int row = w * 4;
+            if (stride <= 0) stride = row;
+            if (stride < row) return;
+            long needed = (long)(h - 1) * stride + row;
+            if (chunkSize < needed || (maxSize > 0 && (long)offset + needed > maxSize)) return;
             if (_back.Length != row * h) _back = new byte[row * h];
             var src = mem + offset;
             for (int y = 0; y < h; y++) Marshal.Copy(src + y * stride, _back, y * row, row);
@@ -195,6 +201,7 @@ internal sealed class PipeWireStream
             {
                 (_front, _back) = (_back, _front);
                 (_frontW, _frontH) = (w, h);
+                _frontSeq++;
             }
             _lastCopy = now;
             Interlocked.Increment(ref Frames);
@@ -203,10 +210,14 @@ internal sealed class PipeWireStream
     }
 
     /// <summary>The newest frame box-shrunk into <paramref name="dst"/> (BGRA, opaque); false before the first frame.</summary>
-    internal bool TakeSmall(byte[] dst, int dstW, int dstH)
+    internal bool TakeSmall(byte[] dst, int dstW, int dstH) => TakeSmall(dst, dstW, dstH, out _);
+
+    /// <summary>The newest frame box-shrunk into <paramref name="dst"/> along with its monotonic frame sequence.</summary>
+    internal bool TakeSmall(byte[] dst, int dstW, int dstH, out long frameSeq)
     {
         lock (_gate)
         {
+            frameSeq = _frontSeq;
             if (_frontW <= 0 || _front.Length < _frontW * _frontH * 4) return false;
             DesktopFrameRules.Shrink(_front, _frontW, _frontH, _frontW * 4, _rgb, dst, dstW, dstH);
             return true;
