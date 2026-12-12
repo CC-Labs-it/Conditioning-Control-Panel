@@ -1,16 +1,30 @@
 // Renderer, scene, generated environment, the three-light rig and the ground disc.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { isSoftwareGpu, isIntegratedGpu } from '../../../shared/quality.js';
+import { deviceClass } from '../../../shared/deviceClass.js';
 
 export function createStage(canvas, opts) {
   const renderer = new THREE.WebGLRenderer({
     canvas, antialias: true, alpha: true, premultipliedAlpha: true, powerPreference: 'high-performance',
     preserveDrawingBuffer: !!opts.shot,
   });
-  const low = opts.quality === 'low';
-  // High quality renders at pixel ratio 2 even on a 1x screen (2x supersampling, chosen by side-by-side of the hair
-  // edges against canvas MSAA, an 8x MSAA target and one hair pass; costs about 0.3 ms of GPU). ?ss=1 turns it off.
-  const ss = new URLSearchParams(location.search).get('ss') === '1' ? 1 : 2;
+  let swRender = false, igpu = false;
+  try {
+    const gl = renderer.getContext?.();
+    const dbg = gl?.getExtension?.('WEBGL_debug_renderer_info');
+    if (dbg) {
+      const r = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL);
+      swRender = isSoftwareGpu(r);
+      igpu = isIntegratedGpu(r);
+    }
+  } catch { /* ignore */ }
+  const isPhone = deviceClass() === 'phone';
+  const low = opts.quality === 'low' || swRender;
+  // High quality renders at pixel ratio 2 on capable discrete GPUs for clean hair edges;
+  // step down to 1x on software GPUs, phones, integrated GPUs, or explicit ?ss=1.
+  const ssParam = new URLSearchParams(location.search).get('ss');
+  const ss = ssParam === '1' ? 1 : (ssParam === '2' ? 2 : (low || isPhone || igpu ? 1 : 2));
   renderer.setPixelRatio(low ? 1 : Math.min(Math.max(window.devicePixelRatio || 1, ss), 2));
   renderer.setClearColor(0x000000, 0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;

@@ -198,3 +198,8 @@ test('pixelizer uses LinearSRGBColorSpace RT and skips DataArrayTexture, uAtlas,
     if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;
   }
 });
+
+test('wallPosters bypasses GLSL3 DataArrayTexture atlas on Linux WebKitGTK', () => {
+  const src = readFileSync(new URL('../engine/wallPosters.js', import.meta.url), 'utf8');
+  assert.match(src, /const canAtlas = !isLinuxWebKit &&/);
+});

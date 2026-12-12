@@ -215,8 +215,15 @@ export function createCards(card, { doc = globalThis.document, emit, devices = n
     const src = s.source || (s.on ? 'scrolller' : 'off');   // host/localLibrary.js: Scrolller, My files or Off
     let html = '<div class="c-opt c-niches"><span>Pictures<small>On screens and in flashes</small></span><div class="c-chips">' +
       SOURCES.map((id) => btn('scrolller', sourceLabel(id), 'c-chip' + (src === id ? ' on' : ''), ' data-source="' + id + '" aria-pressed="' + (src === id) + '"')).join('') + '</div></div>';
-    if (src === 'files') html += '<div class="c-opt"><span>Your files<small>' + (s.files ? s.files + ' picked. ' : '') + 'They stay on this device</small></span>' +
-      btn('scrolller-files', s.files ? 'Change' : 'Choose', 'c-tog') + '</div>';
+    if (src === 'files') {
+      const folderLabel = s.folderName ? 'Folder: ' + esc(s.folderName) + '. ' : '';
+      html += '<div class="c-opt"><span>Your files<small>' + folderLabel + (s.files ? s.files + ' picked. ' : '') + 'They stay on this device</small></span>' +
+        '<div class="c-chips">' +
+        btn('scrolller-files', s.files ? 'Change files' : 'Choose files', 'c-tog') +
+        btn('scrolller-folder', s.folderName ? 'Change folder' : 'Choose folder', 'c-tog') +
+        (s.folderName ? btn('scrolller-clear-folder', 'Clear folder', 'c-tog') : '') +
+        '</div></div>';
+    }
     if (src === 'scrolller' && s.catalog) {
       html += '<div class="c-opt c-niches"><span>Pictures on ' + esc(s.track) + '<small>' +
         (s.custom ? 'Your pick for this track' : 'This track\'s picks') + ', up to ' + MAX_NICHES + '</small></span><div class="c-chips">' +
@@ -226,6 +233,8 @@ export function createCards(card, { doc = globalThis.document, emit, devices = n
         }).join('') +
         (s.custom ? btn('niche-reset', 'Track default', 'c-chip c-chip-reset') : '') + '</div></div>';
     }
+    html += '<div class="c-opt"><span>Media cache<small>Reload cached pictures into the world screens</small></span><div class="c-chips">' +
+      btn('refresh-cache', 'Refresh media cache', 'c-tog') + '</div></div>';
     return html;
   }
 
@@ -323,6 +332,18 @@ export function createCards(card, { doc = globalThis.document, emit, devices = n
     }
     if (a === 'scrolller-files') {   // the device's file picker opens inside this click; files never leave the device
       if (host.scrolller) emit('scrolller-files');
+      return;
+    }
+    if (a === 'scrolller-folder') {
+      if (host.scrolller) emit('scrolller-folder');
+      return;
+    }
+    if (a === 'scrolller-clear-folder') {
+      if (host.scrolller) emit('scrolller-clear-folder');
+      return;
+    }
+    if (a === 'refresh-cache') {
+      if (host.scrolller) emit('refresh-cache');
       return;
     }
     if (a === 'niche' && host.scrolller) {   // this track's pick: at least one, at most four
@@ -511,7 +532,8 @@ export function createCards(card, { doc = globalThis.document, emit, devices = n
     setScrolller(state) {
       host.scrolller = state ? { on: state.on === true, track: String(state.track || ''), niches: [...(state.niches || [])],
         custom: !!state.custom, catalog: Array.isArray(state.catalog) ? state.catalog : null,
-        source: SOURCES.includes(state.source) ? state.source : null, files: Math.max(0, state.files | 0) } : null;
+        source: SOURCES.includes(state.source) ? state.source : null, files: Math.max(0, state.files | 0),
+        folderName: typeof state.folderName === 'string' ? state.folderName : '' } : null;
       const box = card.querySelector('.c-scrolller');
       if (!box || !host.scrolller) return;
       const f = doc.activeElement, keep = f && box.contains(f) ? (f.dataset.niche ? '[data-niche="' + f.dataset.niche + '"]'

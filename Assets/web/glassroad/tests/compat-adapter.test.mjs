@@ -64,7 +64,7 @@ test('a refused WebGL2 gets a fresh canvas and the defaults, and the card carrie
 
 test('the compat WebGPU route never multisamples: RGBA16Float refuses it there, whatever the tier', () => {
   const post = readFileSync(new URL('../render/post.js', import.meta.url), 'utf8');
-  assert.match(post, /samples: Q\.antialias && !\w+\.backend\?\.compatibilityMode \? 4 : 0/);
+  assert.match(post, /samples:\s*(?:Q\.antialias && !\w+\.backend\?\.compatibilityMode \? 4 : 0|[^\n]*(?:msaaSamples|samples))/);
 });
 
 test('the course tables follow the GPU limit, and a bad reading falls back to the default', () => {

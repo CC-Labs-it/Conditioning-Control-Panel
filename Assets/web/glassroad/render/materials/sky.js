@@ -24,6 +24,7 @@ import { uniform, positionLocal, normalize, atan, acos, asin, log, sin, mix, smo
   fract, abs, max, min, fwidth, select } from 'three/tsl';
 import { Color } from 'three/webgpu';
 import { LOOK } from '../look.js';
+import { Q } from '../quality.js';
 
 /** An equirect u (atan / 2pi + 0.5) without the meridian seam: the u jumps 1 to 0 at the atan cut, so the
  * pixels there read the coarsest mip in a 1 px line. Two copies cut half a turn apart; each pixel keeps
@@ -58,7 +59,8 @@ export function cleanRamp(stops, x) {
   return out;
 }
 
-export function createSkyMaterial(pal, art = null) {
+export function createSkyMaterial(pal, art = null, { quality = Q.name } = {}) {
+  const isPhone = quality === 'phone', isMid = quality === 'mid';
   const C = { ...SKY_SPECTRUM, ...(LOOK.skySpectrum || {}) };
   if (pal.theme === 'mainframe') Object.assign(C, { cleanStops: ['#20674d', '#245851', '#175669', '#2c8b73'], armGain: 0.5, nebGain: 0.3, hazeGain: 0.4 });
   if (pal.theme === 'boudoir') Object.assign(C, { cleanStops: ['#d8a9c4', '#b999d0', '#f0d2bb', '#d5afdd'], armGain: .2, nebGain: .15, hazeGain: .25 });
@@ -81,10 +83,14 @@ export function createSkyMaterial(pal, art = null) {
   const up = d.y.mul(0.5).add(0.5);
   let ground = mix(pal.col(2), pal.col(0), up).mul(LOOK.skyDim * LOOK.skyGapDim);
   let bands = mix(pal.col(0), pal.col(1), up).mul(LOOK.skyDim);
-  // nebula field: a slow, smooth coordinate over the dome (no seams: plain trig of the direction)
-  const nx = d.x.mul(0.35).add(d.y.mul(0.3)).add(sin(d.z.mul(2.3).add(d.y.mul(1.7))).mul(0.18)).add(sin(d.x.mul(1.3).sub(d.z.mul(0.9))).mul(0.12));
-  const cloud = smoothstep(C.nebCloud[0], C.nebCloud[1], sin(d.x.mul(3.1).add(d.z.mul(2.2))).mul(sin(d.y.mul(2.7).sub(d.x.mul(1.4)))).mul(0.5).add(0.5)
-    .add(sin(d.z.mul(5.3).add(d.y.mul(3.9))).mul(0.15)));
+  // nebula field: a slow, smooth coordinate over the dome (simplified on phone; full on high/mid)
+  const nx = isPhone
+    ? d.x.mul(0.35).add(d.y.mul(0.3))
+    : d.x.mul(0.35).add(d.y.mul(0.3)).add(sin(d.z.mul(2.3).add(d.y.mul(1.7))).mul(0.18)).add(sin(d.x.mul(1.3).sub(d.z.mul(0.9))).mul(0.12));
+  const cloud = isPhone
+    ? smoothstep(C.nebCloud[0], C.nebCloud[1], sin(d.x.mul(3.1).add(d.z.mul(2.2))).mul(0.5).add(0.5))
+    : smoothstep(C.nebCloud[0], C.nebCloud[1], sin(d.x.mul(3.1).add(d.z.mul(2.2))).mul(sin(d.y.mul(2.7).sub(d.x.mul(1.4)))).mul(0.5).add(0.5)
+      .add(sin(d.z.mul(5.3).add(d.y.mul(3.9))).mul(0.15)));
   if (ramp) {
     const neb = ramp(nx.mul(C.nebSpan)).mul(cloud.mul(1 - C.cloudFloor).add(C.cloudFloor)).mul(LOOK.skyDim * LOOK.skyGapDim * C.nebGain * 1.6);
     ground = mix(ground, neb, C.nebMix);
@@ -105,22 +111,20 @@ export function createSkyMaterial(pal, art = null) {
       haze = mix(haze, ramp(nx.mul(C.nebSpan).add(0.35)).mul(lum.mul(C.hazeGain)), C.hazeRecolour);
     }
     ground = ground.add(haze.mul(LOOK.artGalaxyGain).mul(u.contrast)).add(stars.mul(LOOK.artStarGain));
-    // polish 2: parallax star layers. The dome rides with the kart, so these layers are read as if
-    // they hung on spheres round the world origin (radius R): the view ray from the camera meets
-    // them at camera + d * R, so nearer layers slide as you drive. Each layer turns the field to a
-    // fresh orientation and tiles it finer, tinted toward the palette; no time term, no twinkle.
-    const deepStars = art.tex('sky-deep-stars') || art.tex('sky-dawn-stars');
+    // polish 2: parallax star layers (full on high, 1 layer on mid, skipped on phone).
+    const deepStars = !isPhone && (art.tex('sky-deep-stars') || art.tex('sky-dawn-stars'));
     if (deepStars) {
       const S = { ...SKY_DEPTH, ...(LOOK.skyDepth || {}) };
-      S.layers.forEach(([R, tile, gain, tint], i) => {
+      const layers = isMid ? S.layers.slice(0, 1) : S.layers;
+      layers.forEach(([R, tile, gain, tint], i) => {
         const q = normalize(cameraPosition.add(d.mul(R)));
         const r = i % 2 ? vec3(q.z, q.y, q.x.negate()) : vec3(q.x.negate(), q.y, q.z.negate());
         const e = vec2(seamU(atan(r.z, r.x).div(Math.PI * 2).add(0.5)).mul(tile), float(0.5).sub(asin(clamp(r.y, -1, 1)).div(Math.PI)));
         const s = smoothstep(S.floor, 1, texture(deepStars, e).r);
         ground = ground.add(mix(vec3(1, 1, 1), pal.col(i % 3), tint).mul(s.mul(gain)));
       });
-      // the galaxy haze also gets a slow far layer, so the clouds have a near and a far
-      if (S.hazeGain > 0) {
+      // the galaxy haze also gets a slow far layer on high, skipped on mid/phone
+      if (!isMid && S.hazeGain > 0) {
         const q = normalize(cameraPosition.add(d.mul(S.hazeR)));
         const e = vec2(seamU(atan(q.x, q.z).div(Math.PI * 2).add(0.5)), float(0.5).sub(asin(clamp(q.y, -1, 1)).div(Math.PI)));
         let far = vec3(0, 0, 0);

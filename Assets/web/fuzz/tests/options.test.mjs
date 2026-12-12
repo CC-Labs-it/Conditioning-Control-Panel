@@ -178,6 +178,33 @@ test('a library host with pickFolder handles own-media-pick without losing the l
   assert.equal(libKept, 3, 'library rows stay intact after a folder pick');
 });
 
+test('own-media-pick accepts caps.ownMedia.mediaOrigin URLs when hosted in Electron shell (ccp-race://game)', () => {
+  const sent = [], handlers = new Map();
+  const caps = { ownMedia: { library: true, pickFolder: true, mediaOrigin: 'https://ccp.assets' } };
+  const pictures = createPictures({ pageOrigin: 'ccp-race://game' });
+  const view = mountOptions({ doc: fakeDoc(), caps, hosted: true, pictures,
+    send: (t, f) => sent.push([t, f]), on: (t, fn) => { handlers.set(t, fn); return () => {}; } });
+  const answer = (frame) => handlers.get('own-media')?.(frame);
+
+  answer({ type: 'own-media', v: 1, path: '', rows: LIBRARY_ROWS, asked: false });
+  let picked = null;
+  assert.equal(view.pickFolder((n, reason) => { picked = [n, reason]; }), true);
+  assert.deepEqual(sent.map(([t]) => t), ['own-media-list', 'own-media-pick']);
+  answer({
+    type: 'own-media', v: 1, path: '/tmp/pics', asked: true,
+    rows: [
+      { url: 'https://ccp.assets/ccp.tc-folder/sub/x.jpg', name: 'sub/x.jpg', type: 'image/jpeg', size: 12, mtime: 2, kind: 'picture' },
+      { url: 'https://ccp.assets/ccp.tc-folder/sub/y.gif', name: 'sub/y.gif', type: 'image/gif', size: 24, mtime: 3, kind: 'gif' },
+    ],
+  });
+  assert.deepEqual(picked, [2, '']);
+  assert.equal(pictures.source, 'own');
+  assert.equal(pictures.ownFromFolder, true);
+  let libKept = null;
+  assert.equal(view.useLibrary((n) => { libKept = n; }), true);
+  assert.equal(libKept, 3, 'library rows stay intact after an Electron folder pick');
+});
+
 test('a press before the answer waits for it, and an empty library hands the press back to the browser picker', () => {
   const early = mountLibrary(LIBRARY);
   let kept = null;

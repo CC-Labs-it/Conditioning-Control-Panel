@@ -69,6 +69,14 @@ const QX = new Quaternion(), QH = new Quaternion(), QI = new Quaternion(), EU = 
 const UPY = new Vector3(0, 1, 0), FZ = new Vector3(0, 0, 1), RX = new Vector3(1, 0, 0), GC = new Color();
 const BUS_EVENTS = ['bump', 'wall', 'countdown', 'go', 'finish', 'item-hit', 'item-fire', 'item-roll', 'race-result', 'racer-event'];
 const RIM = [0, 0, 0], STAR = [0, 0, 0, 0];
+const POSE_ARG = { topMps: 30, gentle: false, squash: null, spinRad: 0 };
+const REACT_ARG = { gentle: false, lean: 0, fxv: null };
+const SPRAY_POS = [0, 0, 0], SPRAY_COLS = ['', '', '#fff4fa'];
+const SPRAY_IMPACT_OPTS = { colours: SPRAY_COLS, speed: 0, sizeM: 0, lifeS: 0, sparkle: 0.6, petal: 0.2, up: 0, g: 0.4 };
+const SPRAY_STAR_OPTS = { family: 'golden', colours: null, speed: 0, sizeM: 0, lifeS: 0.9, sparkle: 1, up: 1.2, g: 0.15 };
+const SPRAY_SWEAT_OPTS = { family: 'melt', colours: null, speed: 0, sizeM: 0, lifeS: 0.55, sparkle: 0, up: 1.8, g: 1.2 };
+const AURA_POS = [0, 0, 0], AURA_COLS = ['', '#ffffff'];
+const AURA_BURST_OPTS = { colours: AURA_COLS, speed: 0, sizeM: 0, lifeS: 0, sparkle: 0.7, up: 0, g: -0.4 };
 // polish 6 VIEW: every kart root carries the look scale (render/viewMath.js); sprites read at range keep their size
 const KS = KART_VIEW.scale, SPRITE_KEEP = KART_VIEW.keepSprites ? 1 / KS : 1;
 
@@ -429,16 +437,26 @@ export function buildKarts(art, count, greyGeo, { seed = urlSeed(), looks = [] }
       // the item lands: a wide burst in the kind's colour with a few pale sparkles, never a white core (the
       // player's own is half as many and smaller: it bursts right under the camera)
       const c = V.set(0, 0.7 * KS, 0).applyQuaternion(k.root.quaternion).add(k.root.position), H = HIT_LOOK, hex = kindHex(item), me = k.i === 0;
-      particles.burst([c.x, c.y, c.z], Math.max(1, Math.round(n * few * (me ? H.burstPlayerMul : 1))), { colours: [hex, hex, '#fff4fa'],
-        speed: H.burstSpeedMps * (gentle ? 0.7 : 1), sizeM: H.burstSizeM * (me ? H.burstPlayerMul : 1), lifeS: H.burstLifeS, sparkle: 0.6, petal: 0.2, up: H.burstUp, g: 0.4 });
+      SPRAY_POS[0] = c.x; SPRAY_POS[1] = c.y; SPRAY_POS[2] = c.z;
+      SPRAY_COLS[0] = hex; SPRAY_COLS[1] = hex;
+      SPRAY_IMPACT_OPTS.speed = H.burstSpeedMps * (gentle ? 0.7 : 1);
+      SPRAY_IMPACT_OPTS.sizeM = H.burstSizeM * (me ? H.burstPlayerMul : 1);
+      SPRAY_IMPACT_OPTS.lifeS = H.burstLifeS;
+      SPRAY_IMPACT_OPTS.up = H.burstUp;
+      particles.burst(SPRAY_POS, Math.max(1, Math.round(n * few * (me ? H.burstPlayerMul : 1))), SPRAY_IMPACT_OPTS);
       return;
     }
-    const up = V.set(0, RR.sprayUpM * KS, 0).applyQuaternion(k.root.quaternion).add(k.root.position), p = [up.x, up.y, up.z];
+    const up = V.set(0, RR.sprayUpM * KS, 0).applyQuaternion(k.root.quaternion).add(k.root.position);
+    SPRAY_POS[0] = up.x; SPRAY_POS[1] = up.y; SPRAY_POS[2] = up.z;
     const stars = kind === 'stars', me = k.i === 0;
     // the player's own head sprays burst right under the camera: half as many (render/lensMath.js)
-    particles.burst(p, Math.max(1, Math.round(n * few * (me ? 0.5 : 1))), stars
-      ? { family: 'golden', colours: RR.starColours, speed: RR.starSpeedMps, sizeM: RR.starSizeM, lifeS: 0.9, sparkle: 1, up: 1.2, g: 0.15 }
-      : { family: 'melt', colours: RR.sweatColours, speed: RR.sweatSpeedMps, sizeM: RR.sweatSizeM, lifeS: 0.55, sparkle: 0, up: 1.8, g: 1.2 });
+    if (stars) {
+      SPRAY_STAR_OPTS.colours = RR.starColours; SPRAY_STAR_OPTS.speed = RR.starSpeedMps; SPRAY_STAR_OPTS.sizeM = RR.starSizeM;
+      particles.burst(SPRAY_POS, Math.max(1, Math.round(n * few * (me ? 0.5 : 1))), SPRAY_STAR_OPTS);
+    } else {
+      SPRAY_SWEAT_OPTS.colours = RR.sweatColours; SPRAY_SWEAT_OPTS.speed = RR.sweatSpeedMps; SPRAY_SWEAT_OPTS.sizeM = RR.sweatSizeM;
+      particles.burst(SPRAY_POS, Math.max(1, Math.round(n * few * (me ? 0.5 : 1))), SPRAY_SWEAT_OPTS);
+    }
   }
 
   /**
@@ -463,12 +481,14 @@ export function buildKarts(art, count, greyGeo, { seed = urlSeed(), looks = [] }
     root.position.set(st[S.posX], st[S.posY], st[S.posZ]);
     root.quaternion.set(st[S.quatX], st[S.quatY], st[S.quatZ], st[S.quatW]);
     const rig = k.rig, spinOwned = rig && k.dir.cur === 'spin_out';
-    stepPose(p, st, dt, LOOK, { topMps, gentle, squash: rig ? 0 : squash, spinRad: fxv && !spinOwned ? fxv.spinRad || 0 : 0 });
+    POSE_ARG.topMps = topMps; POSE_ARG.gentle = gentle; POSE_ARG.squash = rig ? 0 : squash; POSE_ARG.spinRad = fxv && !spinOwned ? fxv.spinRad || 0 : 0;
+    stepPose(p, st, dt, LOOK, POSE_ARG);
     const sep = rig ? rig.rider.position.distanceTo(rig.rest) : 0;
     for (const [kind, a] of observeKart(r, st, fxv)) { reactTo(r, kind, a, RR, gentle); if (rig) directorEvent(k.dir, kind, a, RIG_T, RN, sep); }
     for (const [kind, a] of k.pend) { prep(k, kind, a, fxv); reactTo(r, kind, a, RR, gentle); if (rig) directorEvent(k.dir, kind, a, RIG_T, RN, sep); }
     k.pend.length = 0;
-    const o = stepReact(r, st, dt, RR, { gentle, lean: p.lean, fxv });
+    REACT_ARG.gentle = gentle; REACT_ARG.lean = p.lean; REACT_ARG.fxv = fxv;
+    const o = stepReact(r, st, dt, RR, REACT_ARG);
     // EMI's air trick on a long jump: out of the cup, a 360, an arm up and a face, back in with a wobble
     const motionOff = still || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
     const ts = k.trickSig, airborne = st[S.airborne] > 0.5;
@@ -591,8 +611,11 @@ export function buildKarts(art, count, greyGeo, { seed = urlSeed(), looks = [] }
     if (n < 1) return;
     a.emitAcc -= n;
     const c = V.set(0, A.upM * 0.6 * KS, 0).applyQuaternion(k.root.quaternion).add(k.root.position);
-    particles.burst([c.x, c.y, c.z], n, { colours: [A.colours[o.aura] || '#ffffff', '#ffffff'], speed: A.moteSpeedMps * 0.6, sizeM: A.moteSizeM,
-      lifeS: A.moteLifeS, sparkle: 0.7, up: A.moteSpeedMps, g: -0.4 });
+    AURA_POS[0] = c.x; AURA_POS[1] = c.y; AURA_POS[2] = c.z;
+    AURA_COLS[0] = A.colours[o.aura] || '#ffffff';
+    AURA_BURST_OPTS.speed = A.moteSpeedMps * 0.6; AURA_BURST_OPTS.sizeM = A.moteSizeM;
+    AURA_BURST_OPTS.lifeS = A.moteLifeS; AURA_BURST_OPTS.up = A.moteSpeedMps;
+    particles.burst(AURA_POS, n, AURA_BURST_OPTS);
   }
 
   /** The head mark: pops in (scale from popIn to 1 with markK), bobs, the swirl turns; above the name tag when one shows. */

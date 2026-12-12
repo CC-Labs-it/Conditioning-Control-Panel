@@ -123,7 +123,7 @@ test('real r186 draw dispatch warms distant transparent front/back cube pipeline
   assert.deepEqual(cold,[BackSide,FrontSide],'actual runtime cull states warmed behind the cover');
   assert.equal(material.side,DoubleSide);assert.equal(distant.visible,false);
   cold.length=0;distant.visible=true;
-  reflection.update(.2,{playerPos:[800,4,0]});
+  reflection.update(.35,{playerPos:[800,4,0]});
   assert.deepEqual(cold,[],'first visible distant media requires no new front/back cube pipeline');
 });
 

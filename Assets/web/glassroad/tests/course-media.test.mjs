@@ -5,6 +5,7 @@ import {mediaRecap,createCourseMedia} from '../hud/courseMedia.js';
 test('course recap names the chosen niches, local files and music without sharing another course default',()=>{
   assert.deepEqual(mediaRecap({source:'scrolller',catalog:[{id:'beta',label:'Beta'}],songName:'My song'},'keep'),{pictures:'Scrolller: Beta + censored',song:'My song'});
   assert.equal(mediaRecap({source:'files',files:4},'threshold').pictures,'My files (4)');
+  assert.equal(mediaRecap({source:'files',files:96,folderName:'ccp media'},'threshold').pictures,'My files: ccp media (96)');
   assert.equal(mediaRecap({source:'files'},'threshold').pictures,'My files - choose files');
   assert.equal(mediaRecap({source:'off'},'threshold').pictures,'Pictures off');
   assert.equal(mediaRecap({source:'scrolller'},'boudoir').pictures,'Scrolller: sissy + bimbo');
@@ -42,4 +43,27 @@ test('customization targets the requested course and emits independent source, n
     {trackId:'boudoir',kind:'song',songId:'boudoir'},
   ]);
   picker.nav('back');assert.equal(picker.open,false);picker.dispose();
+});
+
+test('My files section renders Choose/Change folder and Clear folder controls cleanly', t => {
+  const previousDocument = globalThis.document, previousEvent = globalThis.CustomEvent;
+  globalThis.document = { createElement: element, body: element() };
+  globalThis.CustomEvent = class { constructor(type, options) { this.type = type; Object.assign(this, options); } };
+  t.after(() => { globalThis.document = previousDocument; globalThis.CustomEvent = previousEvent; });
+  const root = element(), events = []; root.dispatchEvent = e => events.push(e.detail);
+  const picker = createCourseMedia({
+    root,
+    mediaFor: () => ({ source: 'files', files: 12, folderPicker: true, folderName: 'ccp media', catalog: [], songs: [] }),
+  });
+  picker.show({ id: 'threshold', name: 'Threshold' });
+  const dialog = root.children[0];
+  const fileBtns = dialog.querySelector('.g-media-files').children.filter(c => c.tag === 'button');
+  assert.deepEqual(fileBtns.map(b => b.textContent), ['Change files', 'Change folder', 'Clear folder']);
+  fileBtns[1].onclick();
+  fileBtns[2].onclick();
+  assert.deepEqual(events, [
+    { trackId: 'threshold', kind: 'folder' },
+    { trackId: 'threshold', kind: 'clear-folder' },
+  ]);
+  picker.dispose();
 });

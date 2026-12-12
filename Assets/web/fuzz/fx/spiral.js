@@ -13,7 +13,7 @@
 
 import { drawSpiral, loopSpanRad, normalizeParams } from '../../arcademy/engine/loom/loomSpiral.js';
 import { spiralBus } from './spiral-bus.js';
-import { isLighter } from '../ui/perf.js';
+import { isLighter, isShmPaced } from '../ui/perf.js';
 
 export const FPS_CAP = 30;
 const BACKING_MAX = 1024;   // canvas pixels: it is stripes, and a phone pays for every one
@@ -76,9 +76,14 @@ export function createSpiral(canvas, { reduced = false, manual = false, ctx = nu
   let ahead = 0, turnSpent = 0;
   function draw(dt, turnDt = dt) {
     if (site) {
-      turnSpent += turnDt;
-      const turnGap = 1 / (isLighter() ? 10 : 15) - 0.002;
-      if (turnSpent >= turnGap) { turn(Math.min(0.25, turnSpent)); turnSpent = 0; }
+      if (isLighter() || isShmPaced()) {
+        turnSpent += turnDt;
+        const turnGap = 1 / (isLighter() ? 10 : 15) - 0.002;
+        if (turnSpent >= turnGap) { turn(Math.min(0.25, turnSpent)); turnSpent = 0; }
+      } else {
+        turnSpent = 0;
+        turn(turnDt);
+      }
       busSpent += dt;
       if (busSpent >= 1 / FPS_CAP - 0.002) { site.speed = shownSpeed; site.frame(Math.min(0.1, busSpent)); busSpent = 0; }
     } else {
