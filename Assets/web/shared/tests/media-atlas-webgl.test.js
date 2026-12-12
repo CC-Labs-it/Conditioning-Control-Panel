@@ -19,6 +19,9 @@ test('deriveMediaAtlasUrl targets /ccp.media-atlas/ and keeps the Racing Thought
   assert.equal(RACE_ATLAS_ROUTE, '/ccp.race-atlas/');
   assert.equal(deriveMediaAtlasUrl('https://ccp.assets/images/a%20b.gif', 512), 'https://ccp.assets/ccp.media-atlas/assets/images/a%20b.gif?px=512');
   assert.equal(deriveMediaAtlasUrl('http://127.0.0.1:8123/ccp.race-folder/4/p.png?ccp_t=x y', 300), 'http://127.0.0.1:8123/ccp.media-atlas/folder/4/p.png?px=256&ccp_t=x%20y');
+  assert.equal(deriveMediaAtlasUrl('http://127.0.0.1:8123/ccp.tc-folder/2/p.gif?ccp_t=abc', 256), 'http://127.0.0.1:8123/ccp.media-atlas/tc-folder/2/p.gif?px=256&ccp_t=abc');
+  assert.equal(deriveMediaAtlasUrl('https://ccp.assets/ccp.tc-folder/2/p.gif', 512), 'https://ccp.assets/ccp.media-atlas/tc-folder/2/p.gif?px=512');
+  assert.equal(deriveMediaAtlasUrl('https://ccp.assets/ccp.race-scrolller/item.jpg', 256), 'https://ccp.assets/ccp.media-atlas/scrolller/item.jpg?px=256');
   assert.equal(deriveMediaAtlasUrl('http://127.0.0.1:8123/ccp.assets/x.mp4', 256, { route: 'ccp.race-atlas' }), 'http://127.0.0.1:8123/ccp.race-atlas/assets/x.mp4?px=256');
   assert.equal(deriveRaceAtlasUrl('https://ccp.assets/x.webp', 128), 'https://ccp.assets/ccp.race-atlas/assets/x.webp?px=128');
   for (const raw of ['blob:https://ccp.game/1', 'data:image/png;base64,AA', 'https://images.scrolller.com/a.jpg', 'https://ccp.assets/', '', null]) {

@@ -62,6 +62,16 @@ export function deriveMediaAtlasUrl(rawUrl, tilePx = 256, { route = MEDIA_ATLAS_
     if (!rest) return null;
     return `${base}folder/${rest}${suffix}`;
   }
+  if (u.pathname.startsWith('/ccp.tc-folder/')) {
+    const rest = u.pathname.slice('/ccp.tc-folder/'.length).replace(/^\/+/, '');
+    if (!rest) return null;
+    return `${base}tc-folder/${rest}${suffix}`;
+  }
+  if (u.pathname.startsWith('/ccp.race-scrolller/')) {
+    const rest = u.pathname.slice('/ccp.race-scrolller/'.length).replace(/^\/+/, '');
+    if (!rest) return null;
+    return `${base}scrolller/${rest}${suffix}`;
+  }
   if (u.pathname.startsWith('/ccp.assets/')) {
     const rest = u.pathname.slice('/ccp.assets/'.length).replace(/^\/+/, '');
     if (!rest) return null;
