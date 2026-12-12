@@ -147,7 +147,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             {
                 var json = JsonConvert.SerializeObject(TcHostRules.Suspend(true, TcHostRules.ReasonPanic));
                 Posted?.Invoke(json);
-                _ = Web.PostJsonAsync(json);
+                DeliverNow(json);
             }
             catch (Exception ex) { Diag.Swallowed(ex); }
             Log.Information("TcHost: closed");

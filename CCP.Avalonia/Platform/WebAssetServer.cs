@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -17,6 +19,7 @@ using ConditioningControlPanel.Services.Quiz;
 using ConditioningControlPanel.Services.PieceByPiece;
 using ConditioningControlPanel.Services;
 using Serilog;
+using SkiaSharp;
 
 using ConditioningControlPanel;
 
@@ -239,6 +242,13 @@ public sealed class WebAssetServer : IDisposable
 
     async Task HandleAsync(HttpListenerContext ctx, bool relay)
     {
+        if (!relay && IsRaceAtlasRequest(ctx.Request.Url))
+        {
+            try { await ServeRaceAtlasAsync(ctx).ConfigureAwait(false); }
+            catch (Exception ex) { Log.Debug(ex, "WebAssetServer: atlas request failed"); }
+            finally { try { ctx.Response.Close(); } catch { } }
+            return;
+        }
         var slots = relay ? _relayInFlight : _inFlight;
         bool held = false;
         try
@@ -287,22 +297,78 @@ public sealed class WebAssetServer : IDisposable
         return true;
     }
 
+    static bool IsCorsMediaPath(string requestPath) =>
+        requestPath.StartsWith(AssetsPrefix, StringComparison.Ordinal)
+        || requestPath.StartsWith(ExpoPrefix, StringComparison.Ordinal)
+        || requestPath.StartsWith(TcFolderPrefix, StringComparison.Ordinal)
+        || requestPath.StartsWith(GlassroadFolderPrefix, StringComparison.Ordinal)
+        || requestPath.StartsWith(GlassroadScrolllerPrefix, StringComparison.Ordinal);
+
     void Serve(HttpListenerContext ctx)
     {
+        var req = ctx.Request;
+        var res = ctx.Response;
+        string rawRequestPath;
+        try { rawRequestPath = Uri.UnescapeDataString(req.Url!.AbsolutePath).TrimStart('/'); }
+        catch { res.StatusCode = 400; return; }
+        if (IsCorsMediaPath(rawRequestPath))
+        {
+            var origin = req.Headers["Origin"];
+            bool allowedOrigin = !string.IsNullOrEmpty(origin) && IsAllowedAtlasOrigin(origin, Port);
+            if (req.HttpMethod == "OPTIONS")
+            {
+                if (!string.Equals(req.UserHostName, $"127.0.0.1:{Port}", StringComparison.OrdinalIgnoreCase))
+                {
+                    res.StatusCode = 404;
+                    return;
+                }
+                if (!IPAddress.IsLoopback(req.RemoteEndPoint.Address) || !allowedOrigin)
+                {
+                    res.StatusCode = 403;
+                    return;
+                }
+                res.Headers.Add("Access-Control-Allow-Origin", origin!);
+                res.Headers.Add("Vary", "Origin");
+                res.Headers.Add("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+                res.Headers.Add("Access-Control-Allow-Headers", "Range, Content-Type");
+                res.Headers.Add("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges");
+                res.StatusCode = 204;
+                return;
+            }
+            if (allowedOrigin)
+            {
+                res.Headers.Add("Access-Control-Allow-Origin", origin!);
+                res.Headers.Add("Vary", "Origin");
+                res.Headers.Add("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges");
+            }
+        }
         if (!Admit(ctx, out _)) return;
         if (TryServeAvatar3d(ctx)) return;
-        var path = ResolveFile(ctx.Request.Url!.AbsolutePath, ctx.Request.QueryString[PresetQuery]);
-        if (path == null) { ctx.Response.StatusCode = 404; return; }
-        // A Scrolller copy (DtRH's .temp/ccp_temp_remote_*) is no-store: the engine's disk cache must never keep a
-        // second copy that outlives the copy's 24 h or the off switch (licence 3.4).
-        var requestPath = Uri.UnescapeDataString(ctx.Request.Url!.AbsolutePath).TrimStart('/');
-        SendFile(ctx, path, Types.GetValueOrDefault(Path.GetExtension(path), "application/octet-stream"),
-            requestPath.StartsWith("__goon_recv__/", StringComparison.Ordinal)
-            || requestPath.StartsWith("ccp.packs/", StringComparison.Ordinal)
+        var path = ResolveFile(req.Url!.AbsolutePath, req.QueryString[PresetQuery]);
+        if (path == null) { res.StatusCode = 404; return; }
+        // A Scrolller copy (DtRH/Glassroad .temp/ccp_temp_remote_* or /ccp.race-scrolller/) is strictly non-cacheable
+        // so browser/engine caches never keep a second copy that outlives the copy's lifetime or off switch (licence 3.4).
+        var requestPath = rawRequestPath;
+        bool isScrolllerFile = requestPath.StartsWith(GlassroadScrolllerPrefix, StringComparison.Ordinal)
+            || DtrhRemoteMedia.IsCopyFile(path);
+        if (isScrolllerFile && !ScrolllerPolicy.Enabled)
+        {
+            res.StatusCode = 403;
+            res.Headers.Add("Cache-Control", ScrolllerNoStoreCacheControl);
+            res.Headers.Add("Pragma", "no-cache");
+            return;
+        }
+        string cacheControl = isScrolllerFile
+            ? ScrolllerNoStoreCacheControl
+            : requestPath.StartsWith("__goon_recv__/", StringComparison.Ordinal)
+              || requestPath.StartsWith("ccp.packs/", StringComparison.Ordinal)
                 ? "no-store"
                 : requestPath.StartsWith(TcFolderPrefix, StringComparison.Ordinal)
+                  || requestPath.StartsWith(GlassroadFolderPrefix, StringComparison.Ordinal)
                     ? "private, max-age=300"
-                    : CacheControlFor(path));
+                    : CacheControlFor(path);
+        SendFile(ctx, path, Types.GetValueOrDefault(Path.GetExtension(path), "application/octet-stream"),
+            cacheControl, noCachePragma: isScrolllerFile);
     }
 
     /// <summary>The relay port's rule: its own Host, loopback only, GET / HEAD (and an OPTIONS preflight, answered 204),
@@ -381,16 +447,17 @@ public sealed class WebAssetServer : IDisposable
                 break;
         }
         if (path == null || !File.Exists(path)) { res.StatusCode = 502; return; }
-        SendFile(ctx, path, ScrolllerRelay.ContentTypeFor(url!), "no-store");
+        SendFile(ctx, path, ScrolllerRelay.ContentTypeFor(url!), ScrolllerNoStoreCacheControl, noCachePragma: true);
     }
 
     /// <summary>Streams one file (or the one byte range asked for) with the house headers.</summary>
-    void SendFile(HttpListenerContext ctx, string path, string contentType, string cacheControl)
+    void SendFile(HttpListenerContext ctx, string path, string contentType, string cacheControl, bool noCachePragma = false)
     {
         var req = ctx.Request;
         var res = ctx.Response;
         res.ContentType = contentType;
         res.Headers.Add("Cache-Control", cacheControl);
+        if (noCachePragma) res.Headers.Add("Pragma", "no-cache");
         res.Headers.Add("X-Content-Type-Options", "nosniff");
         res.Headers.Add("Referrer-Policy", "no-referrer");
         res.Headers.Add("Accept-Ranges", "bytes");
@@ -555,6 +622,741 @@ public sealed class WebAssetServer : IDisposable
         $"http://127.0.0.1:{Port}/" + TcFolderPrefix + Volatile.Read(ref _tcFolderGen) + "/"
         + string.Join('/', rel.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString));
 
+    /// <summary>Player-picked folder for Racing Thoughts "My files" (GlassroadMediaFolder).
+    /// Each pick bumps <see cref="_glassroadFolderGen"/> so cached local URLs stay scoped to the active pick.</summary>
+    public const string GlassroadFolderPrefix = "ccp.race-folder/";
+    internal volatile string? GlassroadFolder;
+    private int _glassroadFolderGen;
+
+    private static readonly HashSet<string> GlassroadAudioExtensions = new(StringComparer.OrdinalIgnoreCase)
+        { ".mp3", ".wav", ".ogg", ".flac", ".m4a", ".aac" };
+
+    internal static bool IsGlassroadFolderMediaExtension(string? ext) =>
+        !string.IsNullOrEmpty(ext) && MediaTypeSniffer.MediaExtensions.Contains(ext) && !GlassroadAudioExtensions.Contains(ext);
+
+    internal void SetGlassroadFolder(string? folder)
+    {
+        Interlocked.Increment(ref _glassroadFolderGen);
+        GlassroadFolder = string.IsNullOrWhiteSpace(folder) ? null : folder;
+    }
+
+    public string GlassroadFolderUrl(string rel) =>
+        $"http://127.0.0.1:{Port}/" + GlassroadFolderPrefix + Volatile.Read(ref _glassroadFolderGen) + "/"
+        + string.Join('/', rel.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString));
+
+    /// <summary>Strict non-cacheable Cache-Control header for every Scrolller-backed response (licence 3.4).</summary>
+    internal const string ScrolllerNoStoreCacheControl = "no-store, no-cache, must-revalidate";
+
+    /// <summary>Legacy route prefix for Scrolller atlas/media serving (strictly non-cacheable, never persisted by Glassroad).</summary>
+    public const string GlassroadScrolllerPrefix = "ccp.race-scrolller/";
+    internal volatile string? GlassroadScrolllerFolder;
+
+    internal void SetGlassroadScrolllerFolder(string? folder)
+    {
+        GlassroadScrolllerFolder = string.IsNullOrWhiteSpace(folder) ? null : folder;
+        if (GlassroadScrolllerFolder == null) ClearScrolllerAtlasCache();
+    }
+
+    public string GlassroadScrolllerUrl(string rel) =>
+        $"http://127.0.0.1:{Port}/" + GlassroadScrolllerPrefix
+        + string.Join('/', rel.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString));
+
+    /// <summary>Host-side pre-decoded WebP sprite-sheet / poster atlas endpoint for Approach B GPU billboards.</summary>
+    public const string RaceAtlasPrefix = "ccp.race-atlas/";
+    /// <summary>The same atlas endpoint for every heavy 3D game (shared/mediaAtlas.js); ccp.race-atlas/ stays Racing Thoughts' alias.</summary>
+    public const string MediaAtlasPrefix = "ccp.media-atlas/";
+    /// <summary>The atlas sub-path after either prefix ("assets/...", "folder/...", "scrolller/..."), or null for any other path.</summary>
+    internal static string? AtlasSubPath(string rel) =>
+        rel.StartsWith(RaceAtlasPrefix, StringComparison.Ordinal) ? rel[RaceAtlasPrefix.Length..]
+        : rel.StartsWith(MediaAtlasPrefix, StringComparison.Ordinal) ? rel[MediaAtlasPrefix.Length..] : null;
+    public string RaceAtlasAssetUrl(string rel, int px = 512) =>
+        $"http://127.0.0.1:{Port}/" + RaceAtlasPrefix + "assets/"
+        + string.Join('/', rel.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString)) + $"?px={px}";
+    public string RaceAtlasFolderUrl(string rel, int px = 512) =>
+        $"http://127.0.0.1:{Port}/" + RaceAtlasPrefix + "folder/" + Volatile.Read(ref _glassroadFolderGen) + "/"
+        + string.Join('/', rel.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString)) + $"?px={px}";
+    public string RaceAtlasScrolllerUrl(string rel, int px = 512) =>
+        $"http://127.0.0.1:{Port}/" + RaceAtlasPrefix + "scrolller/"
+        + string.Join('/', rel.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString)) + $"?px={px}";
+    public string MediaAtlasAssetUrl(string rel, int px = 512) =>
+        $"http://127.0.0.1:{Port}/" + MediaAtlasPrefix + "assets/"
+        + string.Join('/', rel.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString)) + $"?px={px}";
+    public string MediaAtlasFolderUrl(string rel, int px = 512) =>
+        $"http://127.0.0.1:{Port}/" + MediaAtlasPrefix + "folder/" + Volatile.Read(ref _glassroadFolderGen) + "/"
+        + string.Join('/', rel.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString)) + $"?px={px}";
+    public string MediaAtlasTcFolderUrl(string rel, int px = 512) =>
+        $"http://127.0.0.1:{Port}/" + MediaAtlasPrefix + "tc-folder/" + Volatile.Read(ref _tcFolderGen) + "/"
+        + string.Join('/', rel.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString)) + $"?px={px}";
+    public string MediaAtlasScrolllerUrl(string rel, int px = 512) =>
+        $"http://127.0.0.1:{Port}/" + MediaAtlasPrefix + "scrolller/"
+        + string.Join('/', rel.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString)) + $"?px={px}";
+
+    private static readonly SKColor AtlasCabinetBackground = new(0x15, 0x12, 0x1B, 0xFF);
+    private static readonly HashSet<string> RaceAtlasImageExtensions = new(StringComparer.OrdinalIgnoreCase)
+        { ".jpg", ".jpeg", ".png", ".webp", ".gif" };
+    private static readonly HashSet<string> RaceAtlasVideoExtensions = new(StringComparer.OrdinalIgnoreCase)
+        { ".mp4", ".webm", ".mov", ".m4v" };
+
+    internal static bool IsRaceAtlasMediaExtension(string? ext, out bool isVideo)
+    {
+        if (!string.IsNullOrEmpty(ext))
+        {
+            if (RaceAtlasImageExtensions.Contains(ext)) { isVideo = false; return true; }
+            if (RaceAtlasVideoExtensions.Contains(ext)) { isVideo = true; return true; }
+        }
+        isVideo = false;
+        return false;
+    }
+
+    internal sealed record RaceAtlasEntry(
+        byte[] Bytes,
+        string ContentType,
+        int Frames,
+        int Cols,
+        double Fps,
+        string Aspect,
+        int TilePx);
+
+    readonly record struct AtlasCacheKey(string RealPath, long MtimeUtcTicks, long ByteLength, int TilePx, bool IsScrolller);
+
+    const int AtlasCacheCapacity = 96;
+    readonly SemaphoreSlim _atlasInFlight = new(3);
+    readonly object _atlasCacheLock = new();
+    readonly Dictionary<AtlasCacheKey, LinkedListNode<(AtlasCacheKey Key, RaceAtlasEntry Entry)>> _atlasCacheMap = new();
+    readonly LinkedList<(AtlasCacheKey Key, RaceAtlasEntry Entry)> _atlasCacheLru = new();
+
+    internal void ClearScrolllerAtlasCache()
+    {
+        lock (_atlasCacheLock)
+        {
+            var node = _atlasCacheLru.First;
+            while (node != null)
+            {
+                var next = node.Next;
+                if (node.Value.Key.IsScrolller)
+                {
+                    _atlasCacheMap.Remove(node.Value.Key);
+                    _atlasCacheLru.Remove(node);
+                }
+                node = next;
+            }
+        }
+    }
+
+    internal static void ClearSharedScrolllerAtlasCache()
+    {
+        WebAssetServer? server;
+        lock (_sharedLock) server = _shared;
+        server?.ClearScrolllerAtlasCache();
+    }
+
+    internal TimeSpan AtlasDecodeTimeout { get; init; } = TimeSpan.FromMilliseconds(3000);
+    internal Func<string, int, bool, CancellationToken, RaceAtlasEntry?>? AtlasDecodeOverride { get; init; }
+
+    static bool IsRaceAtlasRequest(Uri? url)
+    {
+        if (url == null) return false;
+        try { return AtlasSubPath(Uri.UnescapeDataString(url.AbsolutePath).TrimStart('/')) != null; }
+        catch { return false; }
+    }
+
+    internal static bool IsAllowedAtlasOrigin(string origin, int port)
+    {
+        if (string.Equals(origin, "ccp-race://game", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(origin, "https://ccp.game", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(origin, "https://ccp.assets", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var u) || !string.IsNullOrEmpty(u.UserInfo)) return false;
+        return (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps)
+            && (string.Equals(u.Host, "127.0.0.1", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(u.Host, "localhost", StringComparison.OrdinalIgnoreCase));
+    }
+
+    static void AddRaceAtlasCors(HttpListenerRequest req, HttpListenerResponse res, int port)
+    {
+        var origin = req.Headers["Origin"];
+        if (string.IsNullOrEmpty(origin))
+        {
+            res.Headers.Add("Access-Control-Allow-Origin", "*");
+        }
+        else if (IsAllowedAtlasOrigin(origin, port))
+        {
+            res.Headers.Add("Access-Control-Allow-Origin", origin);
+            res.Headers.Add("Vary", "Origin");
+        }
+        res.Headers.Add("Access-Control-Expose-Headers", "X-Atlas-Frames, X-Atlas-Cols, X-Atlas-Fps, X-Atlas-Aspect, X-Atlas-TilePx, X-Atlas-Credit");
+    }
+
+    bool TryGetAtlasCache(AtlasCacheKey key, out RaceAtlasEntry entry)
+    {
+        lock (_atlasCacheLock)
+        {
+            if (_atlasCacheMap.TryGetValue(key, out var node))
+            {
+                _atlasCacheLru.Remove(node);
+                _atlasCacheLru.AddFirst(node);
+                entry = node.Value.Entry;
+                return true;
+            }
+        }
+        entry = default!;
+        return false;
+    }
+
+    void SetAtlasCache(AtlasCacheKey key, RaceAtlasEntry entry)
+    {
+        lock (_atlasCacheLock)
+        {
+            if (_atlasCacheMap.TryGetValue(key, out var existing))
+            {
+                _atlasCacheLru.Remove(existing);
+                existing.Value = (key, entry);
+                _atlasCacheLru.AddFirst(existing);
+                return;
+            }
+            var node = new LinkedListNode<(AtlasCacheKey Key, RaceAtlasEntry Entry)>((key, entry));
+            _atlasCacheLru.AddFirst(node);
+            _atlasCacheMap[key] = node;
+            while (_atlasCacheLru.Count > AtlasCacheCapacity && _atlasCacheLru.Last is { } last)
+            {
+                _atlasCacheMap.Remove(last.Value.Key);
+                _atlasCacheLru.RemoveLast();
+            }
+        }
+    }
+
+    string? ResolveRaceAtlasFile(string urlPath, string? presetId, out string? realPath, out bool isVideo, out bool isScrolller)
+    {
+        realPath = null;
+        isVideo = false;
+        isScrolller = false;
+        string rel;
+        try { rel = Uri.UnescapeDataString(urlPath).TrimStart('/'); }
+        catch { return null; }
+        if (AtlasSubPath(rel) is not { } sub || rel.Contains('\0') || rel.Contains('\\')) return null;
+
+        string root;
+        string fileRel;
+        bool isAssets = false;
+        if (sub.StartsWith("assets/", StringComparison.Ordinal))
+        {
+            if (AssetsRoot?.Invoke() is not { Length: > 0 } assets) return null;
+            root = Path.GetFullPath(assets).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            fileRel = sub["assets/".Length..];
+            isAssets = true;
+            isScrolller = IsRemoteCopy(fileRel);
+        }
+        else if (sub.StartsWith("folder/", StringComparison.Ordinal))
+        {
+            if (GlassroadFolder is not { Length: > 0 } picked) return null;
+            root = Path.GetFullPath(picked).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            var rest = sub["folder/".Length..];
+            int genSlash = rest.IndexOf('/');
+            if (genSlash <= 0 || !int.TryParse(rest[..genSlash], out int gen) || gen != Volatile.Read(ref _glassroadFolderGen))
+                return null;
+            fileRel = rest[(genSlash + 1)..];
+        }
+        else if (sub.StartsWith("tc-folder/", StringComparison.Ordinal))
+        {
+            if (TcFolder is not { Length: > 0 } tcPicked) return null;
+            root = Path.GetFullPath(tcPicked).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            var rest = sub["tc-folder/".Length..];
+            int genSlash = rest.IndexOf('/');
+            if (genSlash <= 0 || !int.TryParse(rest[..genSlash], out int gen) || gen != Volatile.Read(ref _tcFolderGen))
+                return null;
+            fileRel = rest[(genSlash + 1)..];
+        }
+        else if (sub.StartsWith("scrolller/", StringComparison.Ordinal))
+        {
+            if (GlassroadScrolllerFolder is not { Length: > 0 } scrolllerDir) return null;
+            root = Path.GetFullPath(scrolllerDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            fileRel = sub["scrolller/".Length..];
+            isScrolller = true;
+        }
+        else
+        {
+            return null;
+        }
+
+        if (fileRel.Length == 0 || fileRel.EndsWith('/') || HoldsUserData(root)) return null;
+        var segs = fileRel.Split('/');
+        bool remoteTempCopy = isAssets && IsRemoteCopy(fileRel);
+        if (segs.Any(seg => string.IsNullOrEmpty(seg) || seg.StartsWith('.')) && !remoteTempCopy) return null;
+        if (!IsRaceAtlasMediaExtension(Path.GetExtension(fileRel), out isVideo)) return null;
+
+        var full = Path.GetFullPath(Path.Combine(root, fileRel));
+        if (!Inside(full, root) || !File.Exists(full)) return null;
+
+        bool inside = LinksStayInside(full, root);
+        if (!inside && !(isAssets && LinkedMediaAllowed(full))) return null;
+
+        try { realPath = RealPath(full); }
+        catch { return null; }
+        if (!File.Exists(realPath) || !IsRaceAtlasMediaExtension(Path.GetExtension(realPath), out isVideo)) return null;
+        if (inside)
+        {
+            // Check dot-segments relative to the resolved root so ~/.local/share/... on Linux stays allowed
+            // while any .hidden folder or file inside the root (including via internal symlink) is refused,
+            // except ephemeral Scrolller temp copies (.temp/ccp_temp_remote_*).
+            string realRoot;
+            try { realRoot = RealPath(root.TrimEnd(Path.DirectorySeparatorChar)); }
+            catch { return null; }
+            var relReal = Path.GetRelativePath(realRoot, realPath);
+            if (relReal.Split('/', '\\').Any(seg => seg.StartsWith('.')) && !(isAssets && IsRemoteCopy(relReal))) return null;
+        }
+        else if (realPath.Split('/', '\\').Any(seg => seg.StartsWith('.')))
+        {
+            return null;
+        }
+
+        if (DtrhRemoteMedia.IsCopyFile(realPath) || ScrolllerCreditRules.IsScrolllerMedia(realPath))
+            isScrolller = true;
+
+        if (isAssets && !isScrolller)
+        {
+            var preset = string.IsNullOrEmpty(presetId) ? null : CoreSettings.Current.AssetPresets?.FirstOrDefault(p => p != null && p.Id == presetId);
+            if (!IntakeRun.IsAssetActive(IntakeRun.DisabledAssetSet(preset != null ? preset.DisabledAssetPaths : DisabledAssets()), root, full))
+                return null;
+        }
+        return full;
+    }
+
+    async Task ServeRaceAtlasAsync(HttpListenerContext ctx)
+    {
+        var req = ctx.Request;
+        var res = ctx.Response;
+        if (!string.Equals(req.UserHostName, $"127.0.0.1:{Port}", StringComparison.OrdinalIgnoreCase))
+        {
+            res.StatusCode = 404;
+            return;
+        }
+        if (!IPAddress.IsLoopback(req.RemoteEndPoint.Address))
+        {
+            res.StatusCode = 403;
+            return;
+        }
+        AddRaceAtlasCors(req, res, Port);
+        if (req.HttpMethod == "OPTIONS")
+        {
+            res.Headers.Add("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+            res.Headers.Add("Access-Control-Allow-Headers", "Range, Content-Type");
+            res.StatusCode = 204;
+            return;
+        }
+        if (!Admit(ctx, out _)) return;
+
+        var pxRaw = req.QueryString["px"];
+        int tilePx;
+        if (string.IsNullOrEmpty(pxRaw)) tilePx = 512;
+        else if (pxRaw == "128") tilePx = 128;
+        else if (pxRaw == "256") tilePx = 256;
+        else if (pxRaw == "512") tilePx = 512;
+        else
+        {
+            res.StatusCode = 400;
+            return;
+        }
+
+        if (ResolveRaceAtlasFile(req.Url!.AbsolutePath, req.QueryString[PresetQuery], out var realPath, out bool isVideo, out bool isScrolller) == null
+            || realPath == null)
+        {
+            res.StatusCode = 404;
+            return;
+        }
+
+        if (isScrolller && !ScrolllerPolicy.Enabled)
+        {
+            res.StatusCode = 403;
+            res.Headers.Add("Cache-Control", ScrolllerNoStoreCacheControl);
+            res.Headers.Add("Pragma", "no-cache");
+            return;
+        }
+
+        FileInfo info;
+        try { info = new FileInfo(realPath); }
+        catch { res.StatusCode = 404; return; }
+        if (!info.Exists) { res.StatusCode = 404; return; }
+
+        var key = new AtlasCacheKey(realPath, info.LastWriteTimeUtc.Ticks, info.Length, tilePx, isScrolller);
+        if (!TryGetAtlasCache(key, out var entry))
+        {
+            bool held = false;
+            try
+            {
+                held = await _atlasInFlight.WaitAsync(SlotWait, _closing.Token).ConfigureAwait(false);
+                if (!held)
+                {
+                    res.StatusCode = 503;
+                    res.Headers.Add("Retry-After", "2");
+                    return;
+                }
+                if (!TryGetAtlasCache(key, out entry))
+                {
+                    using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
+                    timeoutCts.CancelAfter(AtlasDecodeTimeout);
+                    try
+                    {
+                        var token = timeoutCts.Token;
+                        entry = await Task.Run(() => DecodeRaceAtlas(realPath, tilePx, isVideo, isScrolller, token), token)
+                            .WaitAsync(token)
+                            .ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        if (_closing.IsCancellationRequested) { res.Abort(); return; }
+                        res.StatusCode = 504;
+                        return;
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Debug("WebAssetServer: atlas decode failed for {Path}: {Err}", realPath, ex.Message);
+                        res.StatusCode = 422;
+                        return;
+                    }
+                    if (entry == null)
+                    {
+                        res.StatusCode = 422;
+                        return;
+                    }
+                    SetAtlasCache(key, entry);
+                }
+            }
+            finally
+            {
+                if (held) _atlasInFlight.Release();
+            }
+        }
+
+        res.StatusCode = 200;
+        res.ContentType = entry.ContentType;
+        if (isScrolller)
+        {
+            // Scrolller atlas copies are strictly non-cacheable and carry the baked "via Scrolller" credit (licence 3.2 + 3.4).
+            res.Headers.Add("Cache-Control", ScrolllerNoStoreCacheControl);
+            res.Headers.Add("Pragma", "no-cache");
+            res.Headers.Add("X-Atlas-Credit", ScrolllerCreditRules.Mark);
+        }
+        else
+        {
+            res.Headers.Add("Cache-Control", "private, max-age=300");
+        }
+        res.Headers.Add("X-Content-Type-Options", "nosniff");
+        res.Headers.Add("Referrer-Policy", "no-referrer");
+        res.Headers.Add("X-Atlas-Frames", entry.Frames.ToString(CultureInfo.InvariantCulture));
+        res.Headers.Add("X-Atlas-Cols", entry.Cols.ToString(CultureInfo.InvariantCulture));
+        res.Headers.Add("X-Atlas-Fps", entry.Fps > 0 ? entry.Fps.ToString("0.###", CultureInfo.InvariantCulture) : "0");
+        res.Headers.Add("X-Atlas-Aspect", entry.Aspect);
+        res.Headers.Add("X-Atlas-TilePx", entry.TilePx.ToString(CultureInfo.InvariantCulture));
+        res.ContentLength64 = entry.Bytes.Length;
+        if (req.HttpMethod == "GET" && entry.Bytes.Length > 0)
+            await res.OutputStream.WriteAsync(entry.Bytes, _closing.Token).ConfigureAwait(false);
+    }
+
+    RaceAtlasEntry? DecodeRaceAtlas(string realPath, int tilePx, bool isVideo, bool isScrolller, CancellationToken ct)
+    {
+        if (AtlasDecodeOverride != null) return AtlasDecodeOverride(realPath, tilePx, isVideo, ct);
+        ct.ThrowIfCancellationRequested();
+        return isVideo ? DecodeVideoAtlas(realPath, tilePx, isScrolller, ct) : DecodeImageOrGifAtlas(realPath, tilePx, isScrolller, ct);
+    }
+
+    /// <summary>Bakes a readable semi-transparent dark bottom strip with "via Scrolller" directly onto
+    /// Scrolller-sourced atlas tiles (licence 3.2 + 3.4), covering every 3D game on WebGL2 and WebGPU.</summary>
+    internal static void DrawScrolllerCreditStrip(SKCanvas canvas, SKRect cellRect)
+    {
+        float w = cellRect.Width;
+        float h = cellRect.Height;
+        if (w < 8f || h < 8f) return;
+        float stripH = Math.Clamp(MathF.Round(h * 0.12f), 8f, 44f);
+        var stripRect = new SKRect(cellRect.Left, cellRect.Bottom - stripH, cellRect.Right, cellRect.Bottom);
+
+        using var barPaint = new SKPaint
+        {
+            Color = new SKColor(0x10, 0x10, 0x14, 0xBD),
+            Style = SKPaintStyle.Fill,
+            IsAntialias = false,
+        };
+        canvas.DrawRect(stripRect, barPaint);
+
+        float fontSize = Math.Max(5f, stripH * 0.62f);
+        using var font = new SKFont(SKTypeface.Default, fontSize)
+        {
+            Subpixel = true,
+            Edging = SKFontEdging.Antialias,
+        };
+        float maxTextW = Math.Max(4f, w * 0.88f);
+        float measured = font.MeasureText(ScrolllerCreditRules.Mark);
+        if (measured > maxTextW && measured > 0.1f)
+        {
+            font.Size = Math.Max(4.5f, fontSize * (maxTextW / measured));
+        }
+
+        using var textPaint = new SKPaint
+        {
+            Color = new SKColor(0xFF, 0xFF, 0xFF, 0xF0),
+            IsAntialias = true,
+        };
+        var metrics = font.Metrics;
+        float baselineY = stripRect.MidY - (metrics.Ascent + metrics.Descent) * 0.5f;
+        canvas.DrawText(ScrolllerCreditRules.Mark, stripRect.MidX, baselineY, SKTextAlign.Center, font, textPaint);
+    }
+
+    static RaceAtlasEntry? EncodeAtlasBitmap(SKBitmap bmp, int frames, int cols, double fps, string aspect, int tilePx)
+    {
+        using var img = SKImage.FromBitmap(bmp);
+        using var webp = img.Encode(SKEncodedImageFormat.Webp, 85);
+        if (webp != null)
+            return new RaceAtlasEntry(webp.ToArray(), "image/webp", frames, cols, fps, aspect, tilePx);
+        using var png = img.Encode(SKEncodedImageFormat.Png, 100);
+        if (png != null)
+            return new RaceAtlasEntry(png.ToArray(), "image/png", frames, cols, fps, aspect, tilePx);
+        return null;
+    }
+
+    static RaceAtlasEntry? DecodeImageOrGifAtlas(string realPath, int tilePx, bool isScrolller, CancellationToken ct)
+    {
+        using var stream = File.OpenRead(realPath);
+        using var codec = SKCodec.Create(stream);
+        if (codec == null) return null;
+        int srcW = codec.Info.Width, srcH = codec.Info.Height;
+        if (srcW <= 0 || srcH <= 0) return null;
+
+        var origin = codec.EncodedOrigin;
+        bool swapsAxes = origin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop
+            or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
+        int natW = swapsAxes ? srcH : srcW;
+        int natH = swapsAxes ? srcW : srcH;
+        string aspect = ((double)natW / natH).ToString("0.####", CultureInfo.InvariantCulture);
+
+        int totalFrames = codec.FrameCount;
+        if (totalFrames > 1)
+            return DecodeAnimatedAtlas(codec, srcW, srcH, aspect, tilePx, totalFrames, isScrolller, ct);
+
+        using var decoded = new SKBitmap(new SKImageInfo(srcW, srcH, SKColorType.Bgra8888, SKAlphaType.Premul));
+        var result = codec.GetPixels(decoded.Info, decoded.GetPixels());
+        if (result != SKCodecResult.Success && result != SKCodecResult.IncompleteInput) return null;
+        ct.ThrowIfCancellationRequested();
+
+        using var tile = new SKBitmap(new SKImageInfo(tilePx, tilePx, SKColorType.Bgra8888, SKAlphaType.Opaque));
+        using (var canvas = new SKCanvas(tile))
+        {
+            canvas.Clear(AtlasCabinetBackground);
+            canvas.Save();
+            ApplyOriginTransform(canvas, origin, tilePx, tilePx);
+            using var img = SKImage.FromBitmap(decoded);
+            var sampling = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None);
+            canvas.DrawImage(img, SKRect.Create(0, 0, tilePx, tilePx), sampling);
+            canvas.Restore();
+            if (isScrolller)
+                DrawScrolllerCreditStrip(canvas, SKRect.Create(0, 0, tilePx, tilePx));
+        }
+        return EncodeAtlasBitmap(tile, frames: 1, cols: 1, fps: 0, aspect: aspect, tilePx: tilePx);
+    }
+
+    static void ApplyOriginTransform(SKCanvas canvas, SKEncodedOrigin origin, float w, float h)
+    {
+        switch (origin)
+        {
+            case SKEncodedOrigin.TopRight:
+                canvas.Scale(-1, 1, w * 0.5f, h * 0.5f);
+                break;
+            case SKEncodedOrigin.BottomRight:
+                canvas.RotateDegrees(180, w * 0.5f, h * 0.5f);
+                break;
+            case SKEncodedOrigin.BottomLeft:
+                canvas.Scale(1, -1, w * 0.5f, h * 0.5f);
+                break;
+            case SKEncodedOrigin.LeftTop:
+                canvas.Scale(-1, 1);
+                canvas.RotateDegrees(90);
+                break;
+            case SKEncodedOrigin.RightTop:
+                canvas.Translate(w, 0);
+                canvas.RotateDegrees(90);
+                break;
+            case SKEncodedOrigin.RightBottom:
+                canvas.Translate(w, h);
+                canvas.Scale(-1, 1);
+                canvas.RotateDegrees(270);
+                break;
+            case SKEncodedOrigin.LeftBottom:
+                canvas.Translate(0, h);
+                canvas.RotateDegrees(270);
+                break;
+        }
+    }
+
+    static RaceAtlasEntry? DecodeAnimatedAtlas(SKCodec codec, int srcW, int srcH, string aspect, int tilePx, int totalFrames, bool isScrolller, CancellationToken ct)
+    {
+        var frameInfos = codec.FrameInfo;
+        int count = Math.Min(totalFrames, frameInfos.Length);
+        if (count <= 1) return null;
+
+        int sampleCount = Math.Min(16, count);
+        var sampleSlots = new Dictionary<int, int>(sampleCount);
+        for (int s = 0; s < sampleCount; s++)
+        {
+            int idx = sampleCount == count ? s : (int)Math.Floor((double)s * count / sampleCount);
+            sampleSlots[idx] = s;
+        }
+
+        int cellPx = tilePx / 4;
+        var info = new SKImageInfo(srcW, srcH, SKColorType.Bgra8888, SKAlphaType.Premul);
+        using var compositor = new SKBitmap(info);
+        using var backup = new SKBitmap(info);
+        using (var c = new SKCanvas(compositor)) c.Clear(SKColors.Transparent);
+
+        using var sheet = new SKBitmap(new SKImageInfo(tilePx, tilePx, SKColorType.Bgra8888, SKAlphaType.Opaque));
+        using var sheetCanvas = new SKCanvas(sheet);
+        sheetCanvas.Clear(AtlasCabinetBackground);
+        var sampling = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None);
+
+        int compositorStateFrame = -1;
+        int backupStateFrame = -1;
+        int totalDurationMs = 0;
+        int lastSampled = 0;
+
+        for (int i = 0; i < count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var fi = frameInfos[i];
+            int dur = fi.Duration <= 10 ? 100 : fi.Duration;
+            totalDurationMs += dur;
+
+            int req = fi.RequiredFrame;
+            bool willRestorePrev = fi.DisposalMethod == SKCodecAnimationDisposalMethod.RestorePrevious;
+            if (willRestorePrev)
+            {
+                using var bc = new SKCanvas(backup);
+                bc.Clear(SKColors.Transparent);
+                bc.DrawBitmap(compositor, 0, 0);
+                backupStateFrame = compositorStateFrame;
+            }
+
+            if (req == -1)
+            {
+                using var cc = new SKCanvas(compositor);
+                cc.Clear(SKColors.Transparent);
+                compositorStateFrame = -1;
+            }
+
+            int priorArg = compositorStateFrame == req ? req : -1;
+            var res = codec.GetPixels(info, compositor.GetPixels(), new SKCodecOptions(i, priorArg));
+            if (res != SKCodecResult.Success && res != SKCodecResult.IncompleteInput)
+            {
+                if (i == 0) return null;
+                break;
+            }
+            compositorStateFrame = i;
+
+            if (sampleSlots.TryGetValue(i, out int slot))
+            {
+                int col = slot % 4;
+                int row = slot / 4;
+                var cellRect = SKRect.Create(col * cellPx, row * cellPx, cellPx, cellPx);
+                using var frameImg = SKImage.FromBitmap(compositor);
+                sheetCanvas.DrawImage(frameImg, cellRect, sampling);
+                if (isScrolller)
+                    DrawScrolllerCreditStrip(sheetCanvas, cellRect);
+                lastSampled = slot + 1;
+            }
+
+            if (willRestorePrev)
+            {
+                using var cc = new SKCanvas(compositor);
+                cc.Clear(SKColors.Transparent);
+                cc.DrawBitmap(backup, 0, 0);
+                compositorStateFrame = backupStateFrame;
+            }
+            else if (fi.DisposalMethod == SKCodecAnimationDisposalMethod.RestoreBackgroundColor)
+            {
+                var nextReq = i + 1 < count ? frameInfos[i + 1].RequiredFrame : -1;
+                if (nextReq == -1)
+                {
+                    using var cc = new SKCanvas(compositor);
+                    cc.Clear(SKColors.Transparent);
+                    compositorStateFrame = -1;
+                }
+                else
+                {
+                    using var cc = new SKCanvas(compositor);
+                    cc.Save();
+                    cc.ClipRect(fi.FrameRect);
+                    cc.Clear(SKColors.Transparent);
+                    cc.Restore();
+                    compositorStateFrame = i;
+                }
+            }
+        }
+
+        if (lastSampled <= 0) return null;
+        double fps = totalDurationMs > 0
+            ? Math.Clamp(Math.Round((double)lastSampled * 1000.0 / totalDurationMs, 3), 0.5, 18.0)
+            : 10.0;
+        int cols = lastSampled > 1 ? 4 : 1;
+        return EncodeAtlasBitmap(sheet, frames: lastSampled, cols: cols, fps: lastSampled > 1 ? fps : 0, aspect: aspect, tilePx: tilePx);
+    }
+
+    static RaceAtlasEntry? DecodeVideoAtlas(string realPath, int tilePx, bool isScrolller, CancellationToken ct)
+    {
+        using var cap = new OpenCvSharp.VideoCapture(realPath);
+        if (!cap.IsOpened()) return null;
+        ct.ThrowIfCancellationRequested();
+
+        using var mat = new OpenCvSharp.Mat();
+        if (!cap.Read(mat) || mat.Empty()) return null;
+        ct.ThrowIfCancellationRequested();
+
+        var mean = OpenCvSharp.Cv2.Mean(mat);
+        double luma = (mean.Val0 + mean.Val1 + mean.Val2) / 3.0;
+        if (luma < 12.0)
+        {
+            double frameCount = cap.FrameCount;
+            if (frameCount > 10)
+            {
+                int targetFrame = Math.Max(1, Math.Min((int)(frameCount * 0.1), 120));
+                cap.Set(OpenCvSharp.VideoCaptureProperties.PosFrames, targetFrame);
+                using var alt = new OpenCvSharp.Mat();
+                if (cap.Read(alt) && !alt.Empty())
+                {
+                    var altMean = OpenCvSharp.Cv2.Mean(alt);
+                    double altLuma = (altMean.Val0 + altMean.Val1 + altMean.Val2) / 3.0;
+                    if (altLuma > luma) alt.CopyTo(mat);
+                }
+            }
+        }
+        ct.ThrowIfCancellationRequested();
+
+        int srcW = mat.Width, srcH = mat.Height;
+        if (srcW <= 0 || srcH <= 0) return null;
+        string aspect = ((double)srcW / srcH).ToString("0.####", CultureInfo.InvariantCulture);
+
+        using var resized = new OpenCvSharp.Mat();
+        OpenCvSharp.Cv2.Resize(mat, resized, new OpenCvSharp.Size(tilePx, tilePx), 0, 0, OpenCvSharp.InterpolationFlags.Linear);
+        using var bgra = new OpenCvSharp.Mat();
+        if (resized.Channels() == 4) resized.CopyTo(bgra);
+        else if (resized.Channels() == 1) OpenCvSharp.Cv2.CvtColor(resized, bgra, OpenCvSharp.ColorConversionCodes.GRAY2BGRA);
+        else OpenCvSharp.Cv2.CvtColor(resized, bgra, OpenCvSharp.ColorConversionCodes.BGR2BGRA);
+
+        using var bmp = new SKBitmap(new SKImageInfo(tilePx, tilePx, SKColorType.Bgra8888, SKAlphaType.Opaque));
+        IntPtr dstPtr = bmp.GetPixels();
+        int dstStride = bmp.RowBytes;
+        int srcStride = (int)bgra.Step();
+        int copyBytes = Math.Min(dstStride, srcStride);
+        IntPtr srcPtr = bgra.Data;
+        var rowBuf = new byte[copyBytes];
+        for (int y = 0; y < tilePx; y++)
+        {
+            Marshal.Copy(IntPtr.Add(srcPtr, y * srcStride), rowBuf, 0, copyBytes);
+            Marshal.Copy(rowBuf, 0, IntPtr.Add(dstPtr, y * dstStride), copyBytes);
+        }
+        if (isScrolller)
+        {
+            using var canvas = new SKCanvas(bmp);
+            DrawScrolllerCreditStrip(canvas, SKRect.Create(0, 0, tilePx, tilePx));
+        }
+        return EncodeAtlasBitmap(bmp, frames: 1, cols: 1, fps: 0, aspect: aspect, tilePx: tilePx);
+    }
+
     /// <summary>Downloaded audio-web mirror; read on every request so a pack installed during a run is available.</summary>
     public string? RainAssetsRoot { get; init; }
 
@@ -589,6 +1391,7 @@ public sealed class WebAssetServer : IDisposable
     {
         var rel = Uri.UnescapeDataString(urlPath).TrimStart('/');
         var root = _root;
+        if (AtlasSubPath(rel) != null) return null;
         // Pack decrypts use a flat generated name, even when the media temp directory is system temp.
         if (rel.StartsWith("ccp.packs/", StringComparison.Ordinal))
         {
@@ -731,13 +1534,39 @@ public sealed class WebAssetServer : IDisposable
                 || rel.Split('/', '\\').Any(seg => seg.StartsWith('.'))
                 || HoldsUserData(root)) return null;
         }
+        bool glassroadFolder = !art && rel.StartsWith(GlassroadFolderPrefix, StringComparison.Ordinal);
+        if (glassroadFolder)
+        {
+            if (GlassroadFolder is not { Length: > 0 } picked) return null;
+            root = Path.GetFullPath(picked).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            rel = rel[GlassroadFolderPrefix.Length..];
+            int genSlash = rel.IndexOf('/');
+            if (genSlash <= 0 || !int.TryParse(rel[..genSlash], out int gen) || gen != Volatile.Read(ref _glassroadFolderGen))
+                return null;
+            rel = rel[(genSlash + 1)..];
+            if (rel.Length == 0 || rel.EndsWith('/')
+                || !IsGlassroadFolderMediaExtension(Path.GetExtension(rel))
+                || rel.Split('/', '\\').Any(seg => seg.StartsWith('.'))
+                || HoldsUserData(root)) return null;
+        }
+        bool glassroadScrolller = !art && rel.StartsWith(GlassroadScrolllerPrefix, StringComparison.Ordinal);
+        if (glassroadScrolller)
+        {
+            if (GlassroadScrolllerFolder is not { Length: > 0 } scrolllerDir) return null;
+            root = Path.GetFullPath(scrolllerDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            rel = rel[GlassroadScrolllerPrefix.Length..];
+            if (rel.Length == 0 || rel.EndsWith('/')
+                || !IsRaceAtlasMediaExtension(Path.GetExtension(rel), out _)
+                || rel.Split('/', '\\').Any(seg => seg.StartsWith('.'))
+                || HoldsUserData(root)) return null;
+        }
         if (rel.Length == 0 || rel.EndsWith('/')) rel += "index.html";
         if (rel.Contains('\0')) return null;
         var full = Path.GetFullPath(Path.Combine(root, rel));
         if (!Inside(full, root)) return null;
         if (!File.Exists(full))
         {
-            if (art || asset || whisper || expo || tcFolder || raceMod || !ContentLocator.IsIntakeWebAudio(rel) || ContentRoot?.Invoke() is not { Length: > 0 } content)
+            if (art || asset || whisper || expo || tcFolder || glassroadFolder || glassroadScrolller || raceMod || !ContentLocator.IsIntakeWebAudio(rel) || ContentRoot?.Invoke() is not { Length: > 0 } content)
                 return null;
             root = Path.GetFullPath(content).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             if (HoldsUserData(root)) return null;

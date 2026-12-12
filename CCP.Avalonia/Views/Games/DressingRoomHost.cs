@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Views.Controls;
@@ -61,9 +63,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>The saved look as the page is handed it: read and clamped to what the account owns.</summary>
         internal static JObject? LookForPage() => Clamp(Avatar3dLookRecord.Read(SavedLook()));
 
+        /// <summary>Whether Linux launches the dressing room in the generalized Electron 3D shell (seam for tests).</summary>
+        internal static Func<bool> UseLinuxShell { get; set; } = () => GameWindow.UseGameShell(GameWindow.DressingId);
+
         private static CounterSheetView? _view;
+        private static GameWindow? _shellWindow;
+        private static CancellationTokenSource? _shellLaunch;
+        private static int _shellGen;
+        private static bool _shellFailedThisRun;
         private static int _session;
         private static bool _closing;
+
+        /// <summary>Pending async Electron shell launch for tests.</summary>
+        internal static Task ShellLaunchPending { get; private set; } = Task.CompletedTask;
+
+        /// <summary>Test helper: resets the per-run shell fallback latch.</summary>
+        internal static void ResetShellFailedForTests() => _shellFailedThisRun = false;
 
         /// <summary>Raised on the UI thread once the room has closed, for any reason (the tube's look reveal and the
         /// look bake read the saved look then, never while the room is down).</summary>
@@ -73,10 +88,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal static event Action? Opened;
 
         /// <summary>True while the dressing room is down (or on its way).</summary>
-        internal static bool IsOpen => _session != 0;
+        internal static bool IsOpen => _session != 0 || _shellWindow != null || _shellLaunch != null;
 
         /// <summary>The open sheet's view (tests).</summary>
         internal static CounterSheetView? OpenView => _session == 0 ? null : _view;
+
+        /// <summary>The open Electron shell session window (tests).</summary>
+        internal static GameWindow? OpenShellWindow => _shellWindow;
 
         /// <summary>The hanger: open the room, or close it when it is already down. False = it could not open (no
         /// panel, no room under the bar).</summary>
@@ -86,10 +104,108 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             return Open();
         }
 
-        /// <summary>Slide the room down in the panel. The panel is brought up first when it is hidden or minimised.</summary>
+        /// <summary>Open the dressing room: on Linux tries the generalized Electron 3D shell first, falling back cleanly
+        /// to the panel's counter sheet when Electron is absent, disabled or fails to start.</summary>
         internal static bool Open()
         {
             if (IsOpen) return true;
+            if (UseLinuxShell() && !_shellFailedThisRun && TryOpenElectronShell()) return true;
+            return OpenInPanelSheet();
+        }
+
+        private static bool TryOpenElectronShell()
+        {
+            if (PrizeSheetHost.IsOpen) PrizeSheetHost.CloseFor(ConditioningControlPanel.Services.PrizeCounter.PrizeCounterRules.CloseBack);
+            var url = PageUrl();
+            var sessionWin = new GameWindow(new GameWindow.Game(GameWindow.DressingId, "dressing_room_title", DressingRoom.PagePath));
+            var gen = ++_shellGen;
+            var cancel = new CancellationTokenSource();
+            _shellLaunch = cancel;
+            Task<LinuxRaceHost?> launch;
+            try { launch = GameWindow.LaunchRaceShell(sessionWin, url, cancel.Token); }
+            catch (Exception ex) { launch = Task.FromException<LinuxRaceHost?>(ex); }
+            if (launch.IsCompleted)
+            {
+                ClearShellLaunch(cancel);
+                LinuxRaceHost? shell = null;
+                try { shell = launch.GetAwaiter().GetResult(); }
+                catch (Exception ex) { Log.Warning(ex, "DressingRoom: Electron shell did not start; falling back to panel sheet"); }
+                if (shell == null) { try { sessionWin.Close(); } catch { } return false; }
+                AttachElectronShell(gen, sessionWin, shell, url);
+                return true;
+            }
+            ShellLaunchPending = FinishElectronShellAsync(gen, sessionWin, launch, cancel, url);
+            return true;
+        }
+
+        private static async Task FinishElectronShellAsync(int gen, GameWindow sessionWin, Task<LinuxRaceHost?> launch, CancellationTokenSource cancel, Uri url)
+        {
+            var token = cancel.Token;
+            LinuxRaceHost? shell = null;
+            try { shell = await launch; }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex) { Log.Warning(ex, "DressingRoom: Electron shell did not start; falling back to panel sheet"); }
+            finally { ClearShellLaunch(cancel); }
+            if (token.IsCancellationRequested || gen != _shellGen)
+            {
+                shell?.Dispose();
+                try { sessionWin.Close(); } catch { }
+                return;
+            }
+            if (shell != null) { AttachElectronShell(gen, sessionWin, shell, url); return; }
+            try { sessionWin.Close(); } catch { }
+            OpenInPanelSheet();
+        }
+
+        private static void AttachElectronShell(int gen, GameWindow sessionWin, LinuxRaceHost shell, Uri url)
+        {
+            _shellWindow = sessionWin;
+            StopTimer(ref _releaseTimer);
+            DressingRoomShop.Start();
+            sessionWin.ShellMessageHandler = m => OnShellPage(gen, sessionWin, m);
+            sessionWin.ShellFailedHandler = () =>
+            {
+                _shellFailedThisRun = true;
+                if (_shellWindow == sessionWin)
+                {
+                    _shellWindow = null;
+                    DressingRoomShop.Stop();
+                }
+                Dispatcher.UIThread.Post(() => { if (!IsOpen) OpenInPanelSheet(); });
+            };
+            sessionWin.Closed += (_, _) =>
+            {
+                if (_shellWindow == sessionWin && !_closing)
+                    Dispatcher.UIThread.Post(() => { if (_shellWindow == sessionWin) CloseFor(CloseBack); });
+            };
+            sessionWin.AttachExternalShell(shell, url);
+            Log.Information("DressingRoom: running in the Electron 3D game shell");
+            try { Opened?.Invoke(); }
+            catch (Exception ex) { Log.Debug("DressingRoom: opened listener: {E}", ex.Message); }
+        }
+
+        private static void OnShellPage(int gen, GameWindow sessionWin, JObject m)
+        {
+            var type = (string?)m["type"];
+            if (type == "look") { StoreLook(m["look"]); return; }
+            if (gen != _shellGen || _shellWindow != sessionWin) return;
+            if (type == "ready")
+            {
+                sessionWin.PostNow(new { type = "init", gentle = Gentle(), look = LookForPage() });
+                return;
+            }
+            if (DressingRoomShop.Handle(m, f => { if (gen == _shellGen && _shellWindow == sessionWin) sessionWin.PostNow(f); })) return;
+            if (type == "close") Dispatcher.UIThread.Post(() => { if (gen == _shellGen && _shellWindow == sessionWin) CloseFor(CloseBack); });
+            else Log.Debug("DressingRoom: shell page message '{Type}'", type);
+        }
+
+        private static void ClearShellLaunch(CancellationTokenSource cancel)
+        {
+            if (_shellLaunch == cancel) { _shellLaunch = null; cancel.Dispose(); }
+        }
+
+        private static bool OpenInPanelSheet()
+        {
             if (PanelDoor() is not { } panel || panel is not IDressingRoomDoor door) return false;
             if (!panel.IsVisible || panel.WindowState == WindowState.Minimized)
             {
@@ -149,13 +265,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// anything else. The page is kept for the next open and told to put her back.</summary>
         internal static void CloseFor(string reason)
         {
-            if (_closing || _session == 0) return;
+            if (_closing || !IsOpen) return;
             _closing = true;
             try
             {
+                _shellGen++;
+                var launchCancel = _shellLaunch;
+                _shellLaunch = null;
+                try { launchCancel?.Cancel(); } catch (AggregateException) { } catch (ObjectDisposedException) { }
+                var shellWin = _shellWindow;
+                _shellWindow = null;
                 var (view, session) = (_view, _session);
                 (_view, _session) = (null, 0);
                 DressingRoomShop.Stop();
+                if (shellWin != null)
+                {
+                    try { shellWin.RaceShell?.Dispose(); }
+                    catch (Exception ex) { Log.Debug("DressingRoom: shell dispose: {E}", ex.Message); }
+                    try { shellWin.Close(); }
+                    catch (Exception ex) { Log.Debug("DressingRoom: shell window close: {E}", ex.Message); }
+                }
                 try { view?.Close(session, animate: reason == CloseBack); }
                 catch (Exception ex) { Log.Debug("DressingRoom: sheet close: {E}", ex.Message); }
                 Log.Information("DressingRoom: closed ({Reason})", reason);
@@ -169,6 +298,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>Her look came from the account's copy (another PC saved one): an open room puts it on her. UI thread.</summary>
         internal static void Refresh()
         {
+            if (_shellWindow is { } shellWin)
+            {
+                shellWin.PostNow(new { type = "init", gentle = Gentle(), look = LookForPage() });
+                return;
+            }
             if (_session == 0 || _view is not { } view) return;
             view.Post(_session, new { type = "init", gentle = Gentle(), look = LookForPage() });
         }
@@ -225,6 +359,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             _warmTimer = null;
             if (!_doorShown || IsOpen) return;
+            // On Linux with the Electron 3D shell installed, skip hidden WebKitGTK pre-warming.
+            if (UseLinuxShell() && !_shellFailedThisRun && LinuxRaceHost.IsElectronInstalled) return;
             if (!WarmAllowed() || PanelDoor() is not { IsVisible: true } panel || panel.WindowState == WindowState.Minimized)
             {
                 _warmTimer = Schedule(TimeSpan.FromMinutes(1), WarmStep);

@@ -334,6 +334,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         // WPF DtrhHostService.ApplyHostFullscreen and ChaosWebViewHost.ApplyWindowMode.
         private void SetDtrhFullscreen(bool on)
         {
+            if (ShellFullscreen(on)) return;
             // A native exit already cleared the flag above; this also covers a missed state event.
             if (_dtrhFullscreen && WindowState != WindowState.FullScreen) _dtrhFullscreen = false;
             if (_dtrhFullscreen == on) return;
@@ -612,8 +613,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 {
                     panel.MinimizeToTrayForChaos();
                     _dtrhTuckedPanel = panel;
-                    Activate();
-                    Web.FocusPage();
+                    ActivateGamePage();
                 }
             }
             catch (Exception ex) { Log.Debug("DtrhHost: minimize main window failed: {E}", ex.Message); }

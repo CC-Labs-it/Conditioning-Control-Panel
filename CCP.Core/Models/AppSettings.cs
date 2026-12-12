@@ -9506,6 +9506,16 @@ namespace ConditioningControlPanel.Models
             set { _glassroadPictures = value; OnPropertyChanged(); }
         }
 
+        private string? _glassroadMediaFolder;
+        /// <summary>Player-picked custom media folder for Racing Thoughts ("My files"), persisted across runs.
+        /// Null or empty uses the global CCP media library.</summary>
+        [JsonProperty("glassroadMediaFolder")]
+        public string? GlassroadMediaFolder
+        {
+            get => _glassroadMediaFolder;
+            set { _glassroadMediaFolder = string.IsNullOrWhiteSpace(value) ? null : value; OnPropertyChanged(); }
+        }
+
         private bool? _tcPictures;
         /// <summary>Terms &amp; Conditioning's own Scrolller yes, like <see cref="GlassroadPictures"/>: true once the
         /// player pressed "Use Scrolller" in the game and the app consent is given, so the game fetches pictures

@@ -560,7 +560,8 @@ namespace ConditioningControlPanel.Avalonia
             launchUri = null;
             if (string.IsNullOrWhiteSpace(raw) || !Uri.TryCreate(raw, UriKind.Absolute, out var uri)) return false;
             if (uri.Scheme != Uri.UriSchemeHttp || !string.Equals(uri.Host, "127.0.0.1", StringComparison.Ordinal)
-                || uri.Port <= 0 || !string.Equals(uri.AbsolutePath, "/glassroad/index.html", StringComparison.Ordinal))
+                || uri.IsDefaultPort || uri.Port <= 0 || !string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Fragment)
+                || !ConditioningControlPanel.Services.Race.RaceShellProtocol.IsAllowedGamePage(uri.AbsolutePath))
                 return false;
             launchUri = uri;
             return true;
@@ -743,9 +744,19 @@ namespace ConditioningControlPanel.Avalonia
             var web = new Views.Controls.WebHost { InjectCarrier = true, HostedPageMotion = true };
             web.AllowNavigation = u => Views.Games.GameWindow.SameOrigin(u, launchUri);
 
+            var title = launchUri.AbsolutePath switch
+            {
+                "/dtrh/index.html" => "Down the Rabbit Hole",
+                "/backroom/index.html" => "The Back Room",
+                "/dressing/room/index.html" => "Dressing Room",
+                "/piecebypiece/index.html" => "Piece by Piece",
+                "/prizecounter/index.html" => "Prize Counter",
+                "/fuzz/index.html" => "Terms & Conditioning",
+                _ => "Racing Thoughts",
+            };
             var window = new global::Avalonia.Controls.Window
             {
-                Title = "Racing Thoughts",
+                Title = title,
                 Width = 1280,
                 Height = 800,
                 WindowStartupLocation = global::Avalonia.Controls.WindowStartupLocation.CenterScreen,
@@ -864,6 +875,21 @@ namespace ConditioningControlPanel.Avalonia
                                 CenterOnHorizontalScreen();
                                 window.Activate();
                                 web.FocusPage();
+                            });
+                        }
+                        else if (type == ConditioningControlPanel.Services.Race.RaceShellProtocol.Reload)
+                        {
+                            global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                            {
+                                if (!closing) web.Navigate(launchUri);
+                            });
+                        }
+                        else if (type == ConditioningControlPanel.Services.Race.RaceShellProtocol.Fullscreen)
+                        {
+                            var on = (bool?)frame["on"] == true;
+                            global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                            {
+                                if (!closing) window.WindowState = on ? global::Avalonia.Controls.WindowState.FullScreen : global::Avalonia.Controls.WindowState.Normal;
                             });
                         }
                         else if (type == "shell-close")
