@@ -32,6 +32,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
         public const string StartHere = "🧭"; // WPF MainWindow.StartHere.cs:34: the first-run offer Inbox row, rendered as CompassNorthwest.
         public const string PossessionRules = "🕶"; // WPF MainWindow.Lab.cs:1122: the warden's rules Inbox row, rendered as Glasses.
+        public const string StartupVideoMissing = "🎬"; // WPF MainWindow start-up video missing Inbox row (7.4.6), rendered as Video.
         private const IconVariant R = IconVariant.Regular, F = IconVariant.Filled;
         private static readonly Dictionary<string, IconEntry> ByGlyph = new();
         private static readonly Dictionary<char, IconKind> ByMdl2 = new();

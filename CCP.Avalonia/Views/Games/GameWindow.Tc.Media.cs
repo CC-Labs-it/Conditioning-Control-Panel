@@ -56,6 +56,10 @@ internal sealed partial class GameWindow
     private IGlassroadPictures? _tcPictures;
     private DispatcherTimer? _tcPicturesTimer;
     private IReadOnlyList<string> _tcStills = Array.Empty<string>(), _tcClips = Array.Empty<string>(), _tcNiches = Array.Empty<string>();
+    // WPF 7.4.7 TcHostService.Media.cs:32-33: the pool's subs and the ask they were drawn for (theme ids plus the
+    // page's pictures choice), so a picked niche's subs are drawn once per changed ask.
+    private IReadOnlyList<string> _tcPictureSubs = Array.Empty<string>();
+    private string? _tcPictureAsk;
     private int _tcPictureOffset, _tcPictureVersion;
     private bool _tcPicturesOffInWindow, _tcOwnListInFlight, _tcOwnPickInFlight, _tcWritingSetting;
     // The settings object this window watches; a cloud restore/reset swaps CoreSettings.Current (Glassroad's rebind).
@@ -168,12 +172,29 @@ internal sealed partial class GameWindow
         Post(TcMediaRules.SettingEcho(on, null));
     }
 
-    /// <summary>WPF OnPictureNiches: the subs come from Core TcMediaRules.ThemeSubs, never from the page.</summary>
+    /// <summary>WPF 7.4.7 OnPictureNiches: theme ids and the pictures choice, already checked by <see cref="TcFrameGate"/>;
+    /// the subs come from Core TcMediaRules.ThemeSubs and the app's niche catalog, never from the page. A picked niche's
+    /// subs are drawn once per changed ask, so a repeat of the same ask (a source switch, a consent press) keeps the pool
+    /// it has.</summary>
     private void SetTcNiches(TcPageFrame f)
     {
-        _tcNiches = f.Niches ?? Array.Empty<string>();
+        var niches = f.Niches ?? Array.Empty<string>();
+        var key = TcPictureAskKey(niches, f.Pictures);
+        if (key != _tcPictureAsk || _tcPictureSubs.Count == 0)
+        {
+            _tcPictureAsk = key;
+            _tcNiches = niches;
+            _tcPictureSubs = TcMediaRules.SubsFor(_tcNiches, f.Pictures);
+        }
         if (TcPicturesOnNow) StartTcPictures();
     }
+
+    /// <summary>WPF AskKey: the theme ids, then "|+" (keep the theme's pictures) or "|=" (only the picks) and the picks.</summary>
+    internal static string TcPictureAskKey(IReadOnlyList<string> niches, TcPictures? p)
+        => string.Join(",", niches) + (p == null ? "" : (p.Keep ? "|+" : "|=") + string.Join(",", p.Niches));
+
+    /// <summary>The subs the pool was last started with (tests read it).</summary>
+    internal IReadOnlyList<string> TcPictureSubs => _tcPictureSubs;
 
     private void StartTcPictures()
     {
@@ -185,7 +206,8 @@ internal sealed partial class GameWindow
                 int version = ++_tcPictureVersion;
                 _tcPictures = TcPoolFactory(snap => OnTcSnapshot(version, snap));
             }
-            _tcPictures.Start(TcMediaRules.SubsFor(_tcNiches).ToList());
+            if (_tcPictureSubs.Count == 0) _tcPictureSubs = TcMediaRules.SubsFor(_tcNiches);
+            _tcPictures.Start(_tcPictureSubs.ToList());
             if (_tcPicturesTimer == null)
             {
                 _tcPicturesTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(90) };
@@ -238,6 +260,8 @@ internal sealed partial class GameWindow
         _tcPicturesTimer?.Stop();
         _tcPicturesTimer = null;
         _tcStills = _tcClips = _tcNiches = Array.Empty<string>();
+        _tcPictureSubs = Array.Empty<string>();
+        _tcPictureAsk = null;
         _tcPictureOffset = 0;
         _tcPicturesOffInWindow = false;
         _server?.SetTcFolder(null);

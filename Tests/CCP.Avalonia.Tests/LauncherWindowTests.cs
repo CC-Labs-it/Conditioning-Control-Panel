@@ -95,6 +95,7 @@ public sealed class LauncherWindowTests
         var reply = OpenTablesReply.Empty;
         try
         {
+            GoonOpenTables.ResetForTests();
             games["goon"] = new("goon", "launcher_game_goon_title", "goon/index.html");
             CoreAccount.IsLoggedInProvider = () => true;
             GoonOpenTables.UtcNow = () => clock;
@@ -109,7 +110,7 @@ public sealed class LauncherWindowTests
             {
                 reply = new(true, true, Enumerable.Range(0, n).Select(i => new OpenTable("T" + i, "n", 1, null, false, null, false, 0, false, 0)).ToArray(), null);
                 clock = clock.AddMinutes(1);
-                GoonOpenTables.RefreshAsync().GetAwaiter().GetResult();
+                RefreshTablesNow();
                 Dispatcher.UIThread.RunJobs();
             }
             Refresh(2);
@@ -140,12 +141,13 @@ public sealed class LauncherWindowTests
         var reply = Tables(3);
         try
         {
+            GoonOpenTables.ResetForTests();
             CoreSettings.Current.MotionLevel = MotionLevel.Full;
             games["goon"] = new("goon", "launcher_game_goon_title", "goon/index.html");
             CoreAccount.IsLoggedInProvider = () => true;
             GoonOpenTables.UtcNow = () => clock;
             GoonOpenTables.Fetch = _ => Task.FromResult(reply);
-            GoonOpenTables.RefreshAsync().GetAwaiter().GetResult();
+            RefreshTablesNow();
             LauncherWindow.BackToLauncher(shell);
             shell.StepLauncherFade(1);
             Dispatcher.UIThread.RunJobs();
@@ -159,7 +161,7 @@ public sealed class LauncherWindowTests
             {
                 reply = Tables(n);
                 clock = clock.AddMinutes(1);
-                GoonOpenTables.RefreshAsync().GetAwaiter().GetResult();
+                RefreshTablesNow();
                 Dispatcher.UIThread.RunJobs();
             }
             Refresh(0);
@@ -176,6 +178,15 @@ public sealed class LauncherWindowTests
             if (had) games["goon"] = old!;
         }
     });
+
+    /// <summary>The stub fetch answers at once, so a refresh is already done when it returns. Asserted, never waited on:
+    /// blocking the UI thread on a fetch that never answers (one left in flight by another test) hung the Linux shard
+    /// for its whole 10 min budget (runs 48553636153 to 48687785736).</summary>
+    private static void RefreshTablesNow()
+    {
+        var refresh = GoonOpenTables.RefreshAsync();
+        Assert.True(refresh.IsCompleted, "an open-tables refresh was still in flight");
+    }
 
     private sealed class LobbyTimer : IUiTimer
     {
@@ -1097,10 +1108,10 @@ public sealed class LauncherWindowTests
 
         // Declutter 2026-11-15: the launcher opens on its two doors and no tiles; the Games door's page holds
         // WPF's destinations (LauncherCatalogue.Build): the Back Room, Terms & Conditioning, the one Breakout card, Piece by
-        // Piece, Racing Thoughts, Down the Rabbit Hole, the Arcademy and Goon game hosts, then the intake tab.
+        // Piece, Racing Thoughts, Down the Rabbit Hole, the Arcademy and Goon game hosts, then the VR page and the intake tab (WPF 7.4.7).
         Assert.Empty(Tiles(launcher));
         Seat(launcher);
-        Assert.Equal(new[] { "backroom", "tc", "breakout", "piecebypiece", "race", "raceclassic", "dtrh", "arcademy", "goon", "intake" }, Tiles(launcher));
+        Assert.Equal(new[] { "backroom", "tc", "breakout", "piecebypiece", "race", "raceclassic", "dtrh", "arcademy", "goon", "vr", "intake" }, Tiles(launcher));
         var tile = launcher.FindControl<UniformGrid>("GamesGrid")!.Children[^1];
         Assert.Contains(Loc.Get("launcher_game_intake_title"), Texts(tile));
         Assert.Contains(Loc.Get("launcher_play"), Texts(tile));
@@ -1182,7 +1193,7 @@ public sealed class LauncherWindowTests
         var lab = CoreEntitlement.HasLabProvider;
         try
         {
-            Assert.Equal(new[] { "backroom", "tc", "breakoutdemo", "breakout", "piecebypiece", "race", "raceclassic", "dtrh", "arcademy", "goon", "intake" },
+            Assert.Equal(new[] { "backroom", "tc", "breakoutdemo", "breakout", "piecebypiece", "race", "raceclassic", "dtrh", "arcademy", "goon", "vr", "intake" },
                 LauncherWindow.VisibleCards.Select(c => c.Id).ToArray());
             Assert.False(LauncherWindow.Destinations["backroom"].Locked());
             CoreEntitlement.HasLabProvider = () => false;

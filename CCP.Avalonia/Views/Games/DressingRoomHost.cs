@@ -69,6 +69,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// look bake read the saved look then, never while the room is down).</summary>
         internal static event Action<string>? Closed;
 
+        /// <summary>Raised on the UI thread once the room has slid down (a guide card over the panel steps aside).</summary>
+        internal static event Action? Opened;
+
         /// <summary>True while the dressing room is down (or on its way).</summary>
         internal static bool IsOpen => _session != 0;
 
@@ -105,6 +108,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             view.Load(session, PageUrl(), () => view.Post(session, new { type = "init", gentle = Gentle(), look = LookForPage() }), m => OnPage(session, m));
             try { if (!panel.IsActive) panel.Activate(); } catch (Exception ex) { Log.Debug("DressingRoom: panel forward: {E}", ex.Message); }
             Log.Information("DressingRoom: sheet down");
+            try { Opened?.Invoke(); }
+            catch (Exception ex) { Log.Debug("DressingRoom: opened listener: {E}", ex.Message); }
             return true;
         }
 

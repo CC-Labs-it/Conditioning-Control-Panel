@@ -159,18 +159,29 @@ namespace ConditioningControlPanel.AvatarTubeLayout
         /// <param name="rightDockLeftInset">Left inset of the art as drawn on a RIGHT dock (mirrored
         /// about her own centre, so it differs from <paramref name="artLeftInset"/> when the glass is
         /// off-centre in the art). Null = the art is not mirrored.</param>
+        /// <param name="plateLeftInset">Transparent px left of the tube's name plate, which is never mirrored (the
+        /// Avalonia head's plate is wider than the 3D chamber, owner 2026-12-11: on a 1680 px monitor its left end went
+        /// off the screen). It counts only on the OUTER side of a dock, the side away from main, so the pipes still
+        /// plug into main. Null = no plate to keep on the monitor (WPF), and the placement is unchanged.</param>
+        /// <param name="plateRightInset">Transparent px right of the name plate.</param>
         public static DockPlan Place(Box parent, int tubeW, int tubeH, int artLeftInset, int artRightInset,
-            int verticalOffset, Box workArea, int? rightDockLeftInset = null)
+            int verticalOffset, Box workArea, int? rightDockLeftInset = null,
+            int? plateLeftInset = null, int? plateRightInset = null)
         {
             double painted = Math.Max(0, tubeW - artLeftInset - artRightInset);
+            // Everything drawn, art and plate, unmirrored (left dock and float): the outer edges that must stay on.
+            int outerLeftInset = Math.Min(artLeftInset, plateLeftInset ?? artLeftInset);
+            int outerRightInset = Math.Min(artRightInset, plateRightInset ?? artRightInset);
 
             // Left dock: painted right edge on main's left edge.
             double leftDock = parent.X - tubeW + artRightInset;
-            bool leftFits = leftDock + artLeftInset >= workArea.X;
+            bool leftFits = leftDock + outerLeftInset >= workArea.X;
             // Right dock: painted left edge on main's right edge (the mirrored art's edge).
             int rightLeftInset = rightDockLeftInset ?? artLeftInset;
             double rightDock = parent.Right - rightLeftInset;
-            bool rightFits = rightDock + rightLeftInset + painted <= workArea.Right;
+            double rightOuter = rightDock + rightLeftInset + painted;
+            if (plateRightInset is int pr) rightOuter = Math.Max(rightOuter, rightDock + tubeW - pr);
+            bool rightFits = rightOuter <= workArea.Right;
 
             double left;
             DockSide side;
@@ -178,11 +189,11 @@ namespace ConditioningControlPanel.AvatarTubeLayout
             else if (rightFits) { left = rightDock; side = DockSide.Right; }
             else
             {
-                // Float: keep the whole painted art on the monitor, nearest to the roomier side.
+                // Float: keep the whole painted art (and the plate) on the monitor, nearest to the roomier side.
                 double roomLeft = parent.X - workArea.X, roomRight = workArea.Right - parent.Right;
                 double wanted = roomRight > roomLeft ? rightDock : leftDock;
-                double minLeft = workArea.X - artLeftInset;
-                double maxLeft = workArea.Right - artLeftInset - painted;
+                double minLeft = workArea.X - outerLeftInset;
+                double maxLeft = workArea.Right - (tubeW - outerRightInset);
                 left = maxLeft < minLeft ? minLeft : Math.Clamp(wanted, minLeft, maxLeft);
                 side = DockSide.Float;
             }

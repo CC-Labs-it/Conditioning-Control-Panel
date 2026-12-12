@@ -16,8 +16,12 @@ public partial class EmiDeskWindow
 {
     private static readonly Random AliveRng = new();
     private DispatcherTimer? _gazeTimer;
-    internal Func<PixelPoint?> AlivePointer = () => OperatingSystem.IsWindows()
+    /// <summary>The desktop cursor a new desk's gaze reads (Win32 on Windows, X11 elsewhere). The Avalonia test
+    /// assembly sets it to "no pointer": the runner's real cursor parked over a headless desk started an approach
+    /// perk, a chain that kept the glass shut and was still live after the QA chord (Windows CI shard 0).</summary>
+    internal static Func<PixelPoint?> OsPointer = () => OperatingSystem.IsWindows()
         ? Win32Overlay.CursorPosition() : X11Pointer.Read()?.At;
+    internal Func<PixelPoint?> AlivePointer = () => OsPointer();
     internal Func<DateTime> AliveUtcNow = () => DateTime.UtcNow;
     internal double AliveGazeX => _gazeShift.X;
     internal double AliveGazeY => _gazeShift.Y;

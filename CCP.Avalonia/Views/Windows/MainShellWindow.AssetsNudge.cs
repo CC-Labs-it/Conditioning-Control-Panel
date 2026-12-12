@@ -37,28 +37,75 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         EmiOffers.LibraryIsEmpty(), LockdownActive, s.StrictLockEnabled))
                     return;
 
-                Platform.StartupLadder.PostOffer(new Services.Startup.InboxItem
-                {
-                    Key = "intro:assetsnudge",
-                    Glyph = "🖼️",
-                    Title = Loc.Get("assetsnudge_inbox_title"),
-                    Summary = Loc.Get("assetsnudge_inbox_summary"),
-                    Open = () =>
-                    {
-                        var live = CoreSettings.Current;
-                        if (!live.AssetsNudgeShown)
-                        {
-                            live.AssetsNudgeShown = true;
-                            CoreSettings.Save();
-                        }
-                        ShowAssetsNudge();
-                    },
-                }, DispatcherPriority.Normal);
+                Platform.StartupLadder.PostOffer(AssetsNudgeItem(), DispatcherPriority.Normal);
             }
             catch (Exception ex)
             {
                 Log.Debug("Assets nudge offer failed: {E}", ex.Message);
             }
+        }
+
+        /// <summary>The offer's Inbox row: opening it waits for the dressing room, spends the flag and opens the cards.</summary>
+        private Services.Startup.InboxItem AssetsNudgeItem()
+        {
+            Services.Startup.InboxItem? item = null;
+            item = new Services.Startup.InboxItem
+            {
+                Key = "intro:assetsnudge",
+                Glyph = "🖼️",
+                Title = Loc.Get("assetsnudge_inbox_title"),
+                Summary = Loc.Get("assetsnudge_inbox_summary"),
+                Open = () =>
+                {
+                    // Owner 2026-12-11: never over the open dressing room. The cards walk the panel to Library >
+                    // Assets behind the room and float over it, so they wait for the room to close.
+                    if (WaitForDressingRoom(item!)) return;
+                    var live = CoreSettings.Current;
+                    if (!live.AssetsNudgeShown)
+                    {
+                        live.AssetsNudgeShown = true;
+                        CoreSettings.Save();
+                    }
+                    ShowAssetsNudge();
+                },
+            };
+            return item;
+        }
+
+        /// <summary>The room opened while the cards were up (desk747x: on a calm launch the cards open with the panel,
+        /// before anyone can reach the hanger): the cards step aside and come back once the room closes.</summary>
+        private void OnDressingRoomOpenedOverAssetsNudge()
+        {
+            if (_assetsNudgeCard is not { } card) return;
+            Log.Information("Assets nudge steps aside for the dressing room");
+            _assetsNudgeCard = null;
+            try { card.Close(); } catch (Exception ex) { Log.Debug("Assets nudge close: {E}", ex.Message); }
+            WaitForDressingRoom(AssetsNudgeItem());
+        }
+
+        /// <summary>The offer waiting on the dressing room, if any (tests).</summary>
+        internal Services.Startup.InboxItem? AssetsNudgeWaitingOnRoom { get; private set; }
+
+        /// <summary>True while the dressing room is down: the offer is held (nothing spent, the panel left where it is)
+        /// and handed back to the startup ladder once the room closes, so it opens then, or becomes an Inbox row when
+        /// something else owns the screen by that time. A panic close files it in the Inbox: nothing pops after a panic.</summary>
+        private bool WaitForDressingRoom(Services.Startup.InboxItem item)
+        {
+            if (!Games.DressingRoomHost.IsOpen) return false;
+            if (AssetsNudgeWaitingOnRoom != null) return true;   // one wait per offer
+            AssetsNudgeWaitingOnRoom = item;
+            Log.Information("Assets nudge waits for the dressing room to close");
+            void OnClosed(string reason)
+            {
+                Games.DressingRoomHost.Closed -= OnClosed;
+                if (!ReferenceEquals(AssetsNudgeWaitingOnRoom, item)) return;
+                AssetsNudgeWaitingOnRoom = null;
+                if (reason == Games.DressingRoomHost.ClosePanic) { Platform.StartupLadder.Inbox.File(item); return; }
+                Platform.StartupLadder.PostOffer(item, DispatcherPriority.Normal);
+            }
+            Games.DressingRoomHost.Closed += OnClosed;
+            Closed += (_, _) => { Games.DressingRoomHost.Closed -= OnClosed; AssetsNudgeWaitingOnRoom = null; };
+            return true;
         }
 
         /// <summary>Opens the cards (owned, non-modal, never activated). One at a time.</summary>
@@ -70,7 +117,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _assetsNudgeCard?.Close();
                 var card = new AssetsNudgeCard(AssetsNudgePlan.Steps, ResolveAssetsNudgeTarget,
                     AssetsNudgePlan.ArrowMoves(CoreSettings.Current.MotionLevel, Platform.UiMotionPreference.AnimationsEnabled));
-                card.Closed += (_, _) => { if (ReferenceEquals(_assetsNudgeCard, card)) _assetsNudgeCard = null; };
+                Action stepAside = OnDressingRoomOpenedOverAssetsNudge;
+                Games.DressingRoomHost.Opened += stepAside;
+                card.Closed += (_, _) =>
+                {
+                    Games.DressingRoomHost.Opened -= stepAside;
+                    if (ReferenceEquals(_assetsNudgeCard, card)) _assetsNudgeCard = null;
+                };
                 _assetsNudgeCard = card;
                 // Owned, so it closes with its owner and never holds the app open at shutdown. Avalonia
                 // refuses a hidden owner (the panel sits behind the launcher at boot) where WPF shows

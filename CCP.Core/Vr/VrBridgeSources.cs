@@ -1,3 +1,5 @@
+// Moved to CCP.Core on the port line (lane zvr, 2026-12-11) from ConditioningControlPanel/Services/Vr: both heads
+// share it. App.* locators became Core seams (Serilog Log, CoreSettings, CorePaths, CoreAccount, LockdownService.Current).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -7,6 +9,7 @@ using System.Threading.Tasks;
 using CCP.Core.Vr;
 using ConditioningControlPanel.Models;
 using Newtonsoft.Json.Linq;
+using Serilog;
 
 namespace ConditioningControlPanel.Services.Vr
 {
@@ -20,7 +23,7 @@ namespace ConditioningControlPanel.Services.Vr
     /// never throws: a failed read answers "nothing", never an exception into the bridge.</para>
     ///
     /// <para>The HypnoTube page is resolved by the host's in-app browser (<see cref="Resolver"/>, set
-    /// by MainWindow: the real page opened visible and muted). This class never fetches a page.</para>
+    /// by the head's main window: the real page opened visible and muted). This class never fetches a page.</para>
     /// </summary>
     public sealed class VrBridgeSources : IVrBridgeSources
     {
@@ -31,14 +34,15 @@ namespace ConditioningControlPanel.Services.Vr
         public Func<string, CancellationToken, Task<VrVideoInfo?>> Resolver { get; }
 
         /// <summary>Settings, own files and the stats path: swappable for tests, the app's own by default.</summary>
-        public Func<AppSettings?> Settings { get; init; } = () => App.Settings?.Current;
+        public Func<AppSettings?> Settings { get; init; } = () => CoreSettings.HasProvider ? CoreSettings.Current : null;
+        /// <summary>The active own-media pool. WPF passes its DtrhAssetManifest.EnumerateActive; the default is Core's port of it.</summary>
         public Func<IEnumerable<(string Full, string Rel, long Bytes, bool IsImage)>> OwnPool { get; init; } =
-            Chaos.DtrhAssetManifest.EnumerateActive;
-        public Func<string> StatsPath { get; init; } = () => Path.Combine(App.UserDataPath, "fyp_stats.json");
+            Chaos.GameMediaManifest.EnumerateActive;
+        public Func<string> StatsPath { get; init; } = () => Path.Combine(CorePaths.UserData, "fyp_stats.json");
 
         /// <summary>Lane POSTER: the VR index's thumbnail for an id (its <c>thumbnail_url</c>), and the catalogue lookup
         /// on CCP's own server for an id the index has no thumbnail for. Neither ever opens a HypnoTube page.</summary>
-        public Func<string, string?> IndexThumbnail { get; init; } = id => App.Vr?.Index.Find(id)?.Thumbnail;
+        public Func<string, string?> IndexThumbnail { get; init; } = id => VrService.Current?.Index.Find(id)?.Thumbnail;
         public Func<string, CancellationToken, Task<(string? Title, string? Thumb)>> CatalogueLookup { get; init; } =
             VrIndexService.LookupTitleAsync;
 
@@ -59,7 +63,7 @@ namespace ConditioningControlPanel.Services.Vr
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
-                App.Logger?.Information("[VR bridge] resolve failed: {Kind}", ex.GetType().Name);
+                Log.Information("[VR bridge] resolve failed: {Kind}", ex.GetType().Name);
                 return null;
             }
         }
@@ -83,7 +87,7 @@ namespace ConditioningControlPanel.Services.Vr
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
-                App.Logger?.Information("[VR bridge] poster lookup failed: {Kind}", ex.GetType().Name);
+                Log.Information("[VR bridge] poster lookup failed: {Kind}", ex.GetType().Name);
                 return null;
             }
         }
@@ -118,7 +122,7 @@ namespace ConditioningControlPanel.Services.Vr
             try { return OwnFilesFrom(OwnPool(), MaxOwnFiles, new Random()); }
             catch (Exception ex)
             {
-                App.Logger?.Information("[VR bridge] own files failed: {Kind}", ex.GetType().Name);
+                Log.Information("[VR bridge] own files failed: {Kind}", ex.GetType().Name);
                 return Array.Empty<VrOwnFile>();
             }
         }

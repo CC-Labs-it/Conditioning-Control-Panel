@@ -1,9 +1,12 @@
+// Moved to CCP.Core on the port line (lane zvr, 2026-12-11) from ConditioningControlPanel/Services/Vr: both heads
+// share it. App.* locators became Core seams (Serilog Log, CoreSettings, CorePaths, CoreAccount, LockdownService.Current).
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using CCP.Core.Vr;
+using Serilog;
 
 namespace ConditioningControlPanel.Services.Vr
 {
@@ -24,7 +27,7 @@ namespace ConditioningControlPanel.Services.Vr
     }
 
     /// <summary>
-    /// The home bridge in the WPF app (App.Vr.Bridge): one start, one stop, one bridge at a time. WHEN it runs is
+    /// The home bridge in the app (VrService.Bridge, both heads): one start, one stop, one bridge at a time. WHEN it runs is
     /// VrService.Bridge.cs (BRIEF-VRFIRST): while the app is open, signed in with Prime and a headset is paired; it
     /// stops on panic (GameSurfaces "vr"), Lockdown, sign-out, exit, unpair and a lost Prime.
     ///
@@ -53,14 +56,14 @@ namespace ConditioningControlPanel.Services.Vr
             new(async ct => new CoreRun(await VrBridge.StartAsync(DefaultOptions(), sources, ct).ConfigureAwait(false)));
 
         public static VrBridgeOptions DefaultOptions() => new(
-            DataDir: Path.Combine(App.UserDataPath, "vr", "bridge"),
+            DataDir: Path.Combine(CorePaths.UserData, "vr", "bridge"),
 #if DEBUG
             AllowedOrigins: WithExtraOrigins(SiteOrigins, Environment.GetEnvironmentVariable("CCP_VR_EXTRA_ORIGINS")),
 #else
             AllowedOrigins: SiteOrigins,
 #endif
             UserAgent: Fyp.Online.ScrolllerSource.HonestUserAgent,
-            AppVersion: UpdateService.AppVersion);
+            AppVersion: CoreReleaseContent.AppVersion);
 
 #if DEBUG
         /// <summary>DEBUG-only test switch (kit end-to-end run): env CCP_VR_EXTRA_ORIGINS, a comma list of https
@@ -99,7 +102,7 @@ namespace ConditioningControlPanel.Services.Vr
             catch (OperationCanceledException) { return false; }
             catch (Exception ex)
             {
-                App.Logger?.Information("[VR bridge] resolve ahead failed: {Kind}", ex.GetType().Name);
+                Log.Information("[VR bridge] resolve ahead failed: {Kind}", ex.GetType().Name);
                 return false;
             }
         }
@@ -128,14 +131,14 @@ namespace ConditioningControlPanel.Services.Vr
                     }
                     _run = run;
                     LastFailure = VrBridgeFailure.None;
-                    App.Logger?.Information("[VR bridge] started");
+                    Log.Information("[VR bridge] started");
                     return new VrBridgeLink(run.BaseUrl, run.Token);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch (Exception ex)
                 {
                     LastFailure = ex is InvalidOperationException ? VrBridgeFailure.NoLanAddress : VrBridgeFailure.Other;
-                    App.Logger?.Warning("[VR bridge] start failed: {Kind}", ex.GetType().Name);
+                    Log.Warning("[VR bridge] start failed: {Kind}", ex.GetType().Name);
                     return null;
                 }
             }
@@ -159,16 +162,16 @@ namespace ConditioningControlPanel.Services.Vr
             var run = Interlocked.Exchange(ref _run, null);
             if (run == null) return;
             try { Task.Run(() => DisposeRunAsync(run, why)).Wait(wait); }
-            catch (Exception ex) { App.Logger?.Debug("[VR bridge] stop on exit: {E}", ex.Message); }
+            catch (Exception ex) { Log.Debug("[VR bridge] stop on exit: {E}", ex.Message); }
         }
 
         private async Task DisposeRunAsync(IVrBridgeRun run, string why)
         {
             try { await run.DisposeAsync().ConfigureAwait(false); }
-            catch (Exception ex) { App.Logger?.Information("[VR bridge] stop failed: {Kind}", ex.GetType().Name); }
-            App.Logger?.Information("[VR bridge] stopped ({Why})", why);
+            catch (Exception ex) { Log.Information("[VR bridge] stop failed: {Kind}", ex.GetType().Name); }
+            Log.Information("[VR bridge] stopped ({Why})", why);
             try { Stopped?.Invoke(); }
-            catch (Exception ex) { App.Logger?.Debug("[VR bridge] Stopped handler threw: {E}", ex.Message); }
+            catch (Exception ex) { Log.Debug("[VR bridge] Stopped handler threw: {E}", ex.Message); }
         }
 
         private sealed class CoreRun : IVrBridgeRun

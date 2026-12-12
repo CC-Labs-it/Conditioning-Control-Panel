@@ -474,7 +474,10 @@ namespace ConditioningControlPanel.Services
         {
             var s = CoreSettings.Current;
             var path = s.StartupVideoPath;
-            return Trigger(s.StrictLockEnabled, !string.IsNullOrEmpty(path) && System.IO.File.Exists(path) ? path : null,
+            // WPF 7.4.7 TriggerStartupVideo (ccp-bugs #1821): the one StartupVideoChoice rule; a chosen file that is gone
+            // plays a random one, and the head that called this logs it and files the Inbox row.
+            var chosen = Video.StartupVideoChoice.Decide(path, System.IO.File.Exists) == Video.StartupVideoPick.Chosen;
+            return Trigger(s.StrictLockEnabled, chosen ? path : null,
                 silentIfEmpty: true, freezeBeforePreroll: !Video.MandatoryVideoPresentation.AttentionChecksApply(
                     s.AttentionChecksEnabled, _host.IsFloating(s.StrictLockEnabled)));
         }

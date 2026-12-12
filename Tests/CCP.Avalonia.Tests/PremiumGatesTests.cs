@@ -23,7 +23,7 @@ public sealed class PremiumGatesTests
     };
 
     private static readonly string[] Bands =
-        { "PlayLockGaze", "PlayLockFocusGaze", "PlayLockRemote", "PlayLockLockdown", "PlayLockBlink", "PlayLockFyp", "PlayLockBreakout", "PlayLockDtrh", "PlayLockArcademy" };
+        { "PlayLockGaze", "PlayLockFocusGaze", "PlayLockRemote", "PlayLockLockdown", "PlayLockBlink", "PlayLockFyp", "PlayLockBreakout", "PlayLockDtrh", "PlayLockArcademy", "PlayLockVr" };
 
     /// <summary>Decision "Entitlement lapse: startup write deferred": navigation/startup clears a lapsed
     /// flag in memory and leaves settings.json alone; the next entitlement event writes it.</summary>
@@ -227,7 +227,7 @@ public sealed class PremiumGatesTests
                 CoreEntitlement.IsFreeTodayProvider = k => k == "remote";
                 Show("playeyes");
                 Assert.False(Stamped("PlayBadgeRemote"));
-                foreach (var b in new[] { "PlayLockGaze", "PlayLockFocusGaze", "PlayLockBreakout" }) Assert.True(Banded(b), b);
+                foreach (var b in new[] { "PlayLockGaze", "PlayLockFocusGaze", "PlayLockBreakout", "PlayLockVr" }) Assert.True(Banded(b), b);
 
                 // Tier 2: every band down.
                 CoreEntitlement.HasLabProvider = () => true;

@@ -226,30 +226,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     : null;
                 double UnflipX(double x) => appliedFlipAxis is { } c ? 2 * c - x : x;
 
-                // Right after Show()/FitToScreen(), PlatformImpl.Resize is posted asynchronously so
-                // ClientSize and ContentViewbox still hold the XAML size (780x1080). Project through
-                // the unscaled design grid into the target (Width, Height) until ClientSize catches up.
-                Visual? designGrid = layer.Parent as Visual;
-                bool pendingResize = designGrid != null
-                    && designGrid.Bounds.Width > 0 && designGrid.Bounds.Height > 0
-                    && !double.IsNaN(Width) && !double.IsNaN(Height) && Width > 0 && Height > 0
-                    && (Math.Abs(ClientSize.Width - Width) > 0.5 || Math.Abs(ClientSize.Height - Height) > 0.5);
-                Visual coordRoot = pendingResize ? designGrid! : this;
-                double viewScale = 1.0, viewOffX = 0.0;
-                if (pendingResize)
-                {
-                    var gridSize = coordRoot.Bounds.Size;
-                    double layoutScale = LayoutHelper.GetLayoutScale(this);
-                    var target = UseLayoutRounding
-                        ? LayoutHelper.RoundLayoutSizeUp(new Size(Width, Height), layoutScale)
-                        : new Size(Width, Height);
-                    viewScale = Math.Min(target.Width / gridSize.Width, target.Height / gridSize.Height);
-                    var arranged = new Size(gridSize.Width * viewScale, gridSize.Height * viewScale);
-                    if (UseLayoutRounding) arranged = LayoutHelper.RoundLayoutSizeUp(arranged, layoutScale);
-                    viewOffX = (target.Width - arranged.Width) / 2.0;
-                    if (UseLayoutRounding) viewOffX = LayoutHelper.RoundLayoutValue(viewOffX, layoutScale);
-                }
-                double ToWindowX(double x) => pendingResize ? viewOffX + x * viewScale : x;
+                var (coordRoot, ToWindowX) = WindowProjection(layer.Parent as Visual);
 
                 var a = layer.TranslatePoint(new Point(UnflipX(offX + minCol * sc), ah / 2), coordRoot);
                 var b = layer.TranslatePoint(new Point(UnflipX(offX + (maxCol + 1) * sc), ah / 2), coordRoot);
@@ -276,6 +253,57 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             catch (Exception ex)
             {
                 Log.Debug(ex, "AvatarTube art bounds skipped");
+                return false;
+            }
+        }
+
+        /// <summary>Right after Show()/FitToScreen(), PlatformImpl.Resize is posted asynchronously so ClientSize and
+        /// ContentViewbox still hold the XAML size (780x1080). Project through the unscaled design grid into the target
+        /// (Width, Height) until ClientSize catches up. Hands back the root to translate into and its x projection.</summary>
+        private (Visual Root, Func<double, double> ToWindowX) WindowProjection(Visual? designGrid)
+        {
+            bool pendingResize = designGrid != null
+                && designGrid.Bounds.Width > 0 && designGrid.Bounds.Height > 0
+                && !double.IsNaN(Width) && !double.IsNaN(Height) && Width > 0 && Height > 0
+                && (Math.Abs(ClientSize.Width - Width) > 0.5 || Math.Abs(ClientSize.Height - Height) > 0.5);
+            if (!pendingResize) return (this, static x => x);
+            var gridSize = designGrid!.Bounds.Size;
+            double layoutScale = LayoutHelper.GetLayoutScale(this);
+            var target = UseLayoutRounding
+                ? LayoutHelper.RoundLayoutSizeUp(new Size(Width, Height), layoutScale)
+                : new Size(Width, Height);
+            double viewScale = Math.Min(target.Width / gridSize.Width, target.Height / gridSize.Height);
+            var arranged = new Size(gridSize.Width * viewScale, gridSize.Height * viewScale);
+            if (UseLayoutRounding) arranged = LayoutHelper.RoundLayoutSizeUp(arranged, layoutScale);
+            double viewOffX = (target.Width - arranged.Width) / 2.0;
+            if (UseLayoutRounding) viewOffX = LayoutHelper.RoundLayoutValue(viewOffX, layoutScale);
+            return (designGrid, x => viewOffX + x * viewScale);
+        }
+
+        /// <summary>Transparent px left and right of the name plate (TitleBox: name, level, Classic | 3D pill, hanger) in
+        /// physical px. The plate is never mirrored and is wider than the 3D chamber, so a dock that keeps only the art
+        /// on the monitor let its left end run off the screen (owner, 2026-12-11, 1680x1050 monitor, tube at x -157).
+        /// WPF measures only the art and her own layer (Windowing.cs:1086-1160), and its plate is wider than its art too.
+        /// False while the plate is hidden or not laid out.</summary>
+        internal bool TryMeasurePlateInsetsPx(out int leftInset, out int rightInset)
+        {
+            leftInset = rightInset = 0;
+            try
+            {
+                if (this.FindControl<Border>("TitleBox") is not { } plate || !plate.IsEffectivelyVisible
+                    || plate.Opacity <= 0 || plate.Bounds.Width <= 0) return false;
+                var (root, toWindowX) = WindowProjection(_imgTubeFrame.Parent as Visual);
+                if (plate.TranslatePoint(default, root) is not { } a
+                    || plate.TranslatePoint(new Point(plate.Bounds.Width, 0), root) is not { } b) return false;
+                double l = Math.Min(toWindowX(a.X), toWindowX(b.X)), r = Math.Max(toWindowX(a.X), toWindowX(b.X));
+                if (r <= l) return false;
+                leftInset = Math.Max(0, (int)Math.Floor(l * DesktopScaling));
+                rightInset = Math.Max(0, (int)Math.Floor(TubePixelSize.Width - r * DesktopScaling));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Debug(ex, "AvatarTube plate bounds skipped");
                 return false;
             }
         }

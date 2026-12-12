@@ -698,6 +698,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 MediaTypeBadgeBg = RowBrush(isAudio ? "DeeperHubAudioBadgeBgBrush" : "DeeperHubVideoBadgeBgBrush", Brushes.Transparent),
                 CreatorDisplay = entry.Creator,
                 ShowCreator = !string.IsNullOrEmpty(entry.Creator),
+                // WPF MainWindow.DeeperHub.cs:248: the shared VR tag when the row's HypnoTube video has VR in the day's index.
+                ShowVr = App.Vr?.Index.HasVr(entry.MediaSource) == true,
                 MediaSourceGlyph = source.Glyph,
                 MediaSourceLabel = source.Label,
                 MediaSourceTooltip = source.Glyph == IconKind.Warning ? Loc.Get("deeper_hub_tip_media_missing") : source.Label,
@@ -834,6 +836,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         public string CreatorDisplay { get; init; } = "";
         public bool ShowCreator { get; init; }
+        /// <summary>The shared VR tag: the row's HypnoTube video has VR in the day's index.</summary>
+        public bool ShowVr { get; init; }
 
         public string MediaSourceLabel { get; init; } = "";
         public string MediaSourceTooltip { get; init; } = "";

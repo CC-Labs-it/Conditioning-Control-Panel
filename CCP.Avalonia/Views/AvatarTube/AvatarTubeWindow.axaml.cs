@@ -1077,6 +1077,30 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             catch { return false; }
         }
 
+        /// <summary>
+        /// TUBE GLASS: NEON (WPF 7.4.7 Windowing.cs:2063 NeonGlassWanted) - the original tube art, free for everyone.
+        /// Only the player's pick governs it; a mod that draws its own tube still wins, like midnight. It is an art
+        /// pick for the drawn (Classic) tube only: unlike Midnight it never sends her 3D tube away, so while the 3D
+        /// tube is up the pick waits and shows the next time the drawn tube does.
+        /// </summary>
+        internal static bool NeonGlassWanted()
+        {
+            try
+            {
+                if (CoreModArt.HasOverride("tube.png") || CoreModArt.HasOverride("tube2.png")) return false;
+                return CoreSettings.Current.TubeNeonGlass == true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// WPF TubeGlassSuffix: which glass to try first, as the file-name suffix (<c>_midnight</c>, <c>_neon</c>) or
+        /// null for the standard pane. Midnight is checked first because it is the bought one; the Companion tab keeps
+        /// the two exclusive, so this order only matters for a hand-edited settings file.
+        /// </summary>
+        internal static string? TubeGlassSuffix(bool midnightWanted, bool neonWanted) =>
+            midnightWanted ? "_midnight" : neonWanted ? "_neon" : null;
+
         // =========================================================================================
         //  Tube glass and avatar art. PORTED from AvatarTubeWindow.Windowing.cs (SetTubeStyle) and
         //  Avatar.cs (LoadAvatarPoses / ApplyAvatarTransform / UpdateTitleDisplay).
@@ -1086,7 +1110,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// Points ImgTubeFrame at tube.png or tube2.png - the mod's replacement if it ships one,
         /// else this head's own shipped copy. A mod that overrides only the attached pane owns both
         /// states (see <see cref="ModOverridesAttachedTubeOnly"/>). When the midnight glass is bought
-        /// and switched on, their <c>*_midnight.png</c> siblings instead; a miss falls back to standard.
+        /// and switched on (or the free neon glass is picked, WPF 7.4.7), their <c>*_midnight.png</c> /
+        /// <c>*_neon.png</c> siblings instead; a miss falls back to standard.
         /// </summary>
         public void SetTubeStyle(bool useAlternative) => RunOnAvatar(() =>
         {
@@ -1096,11 +1121,12 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 if (useAlternative && ModOverridesAttachedTubeOnly()) useAlternative = false;
                 var name = useAlternative ? "tube2.png" : "tube.png";
                 global::Avalonia.Media.Imaging.Bitmap? art = null;
-                if (MidnightGlassWanted())
+                var glass = TubeGlassSuffix(MidnightGlassWanted(), NeonGlassWanted());
+                if (glass != null)
                 {
-                    var midnightName = useAlternative ? "tube2_midnight.png" : "tube_midnight.png";
-                    art = ModArt.TryLoad(midnightName, 780, downscaleOnly: true);
-                    if (art != null) name = midnightName;
+                    var glassName = (useAlternative ? "tube2" : "tube") + glass + ".png";
+                    art = ModArt.TryLoad(glassName, 780, downscaleOnly: true);
+                    if (art != null) name = glassName;
                 }
                 art ??= ModArt.TryLoad(name, 780, downscaleOnly: true);
                 if (art != null) _imgTubeFrame.Source = art;

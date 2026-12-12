@@ -31,6 +31,10 @@ public class PersonalityLegacyMigrationTests
             var seed = new SettingsService(file);
             var s = seed.Current;
             s.MigratedFlashClickableDecoupling = true;
+            // A returning profile has already taken the one-time "3D by default" step (owner 2026-12-10,
+            // AvatarGenerationRule.ApplyThreeDDefault, Avalonia only, its own save covered by AvatarThreeDDefaultTests);
+            // this test is about the WPF personality migration alone.
+            s.AvatarGeneration3dDefaultApplied = true;
             s.CompanionProgressData[(int)CompanionId.OGBambiSprite] =
                 CompanionProgress.CreateNew(CompanionId.OGBambiSprite);
             s.ActivePersonalityPresetId = scenario switch

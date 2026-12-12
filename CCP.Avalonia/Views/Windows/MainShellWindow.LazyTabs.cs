@@ -35,6 +35,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 ["DeeperTab"] = (() => new Tabs.DeeperTabView(), TabDefaultMargin),
                 ["AwarenessTab"] = (() => new Tabs.AwarenessTabView(), TabDefaultMargin),
                 ["RemoteControlTab"] = (() => new Tabs.RemoteControlTabView(), TabDefaultMargin),
+                ["VrTab"] = (() => new Tabs.VrTabView(), TabDefaultMargin),
                 ["AvailableSubjectsTab"] = (() => new Tabs.AvailableSubjectsTabView(), TabDefaultMargin),
                 ["BambiTakeoverTab"] = (() => new Tabs.BambiTakeoverTabView(), TabDefaultMargin),
                 ["LockdownTab"] = (() => new Tabs.LockdownTabView(), TabDefaultMargin),

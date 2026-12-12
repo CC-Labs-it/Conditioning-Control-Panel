@@ -47,7 +47,10 @@ public sealed class AppSettingsRefreshTests
                 CoreWebcam.IsAvailableProvider = () => true;
                 CoreSpeech.EnumerateInputDevicesProvider = () => mics;
                 s.RunOnStartup = false;
-                s.StartupVideoPath = "old.mp4";
+                // Real files: the line reads a gone file as "not found" (WPF 7.4.7 StartupVideoChoice, ccp-bugs #1821).
+                File.WriteAllBytes(Path.Combine(root, "old.mp4"), Array.Empty<byte>());
+                File.WriteAllBytes(Path.Combine(root, "new.mp4"), Array.Empty<byte>());
+                s.StartupVideoPath = Path.Combine(root, "old.mp4");
                 s.PerformanceMode = false;
                 s.PerkEffects = PerkEffectsMode.Full;
                 shell = new MainShellWindow();
@@ -66,7 +69,7 @@ public sealed class AppSettingsRefreshTests
 
                 // Hiding a tab does not detach its controls. These changes happen while it is hidden.
                 shell.ShowTab("settings");
-                s.StartupVideoPath = "new.mp4";
+                s.StartupVideoPath = Path.Combine(root, "new.mp4");
                 s.PerformanceMode = true;
                 s.SuppressPerkNotifications = true;
                 mics = new[] { new SpeechInputDevice(-1, "System default"), new SpeechInputDevice(7, "New microphone") };

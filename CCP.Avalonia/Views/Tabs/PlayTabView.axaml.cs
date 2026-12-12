@@ -124,6 +124,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             ("PlayWebAppHeroPlate", "billboard/webapp.png", Stretch.UniformToFill, 512),
             ("PlayGoonHeroPlate",     "features/goon_game_tile.png",    Stretch.UniformToFill, 512),
             ("PlayChessHeroPlate",    "features/piecebypiece.png",      Stretch.UniformToFill, null),
+            // WPF PlayTabView.xaml:738: a plain pack:// ImageBrush, no decode cap, no mod override (ShippedOnly).
+            ("PlayVrHeroPlate",       "features/vr.png",                Stretch.UniformToFill, null),
             ("PlayRemoteHeroPlate",   "features/remote_control.png",    Stretch.UniformToFill, 768),
             ("PlayGazeHeroPlate",     "features/lab_gaze_hero.png",     Stretch.UniformToFill, 512),
             ("PlayFocusHeroPlate",    "features/lab_focusgaze_hero.png",Stretch.UniformToFill, 512),
@@ -137,7 +139,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// <summary>The plates WPF binds straight to the pack (no mod override, no framing).</summary>
         internal static bool ShippedOnly(string plate) => plate is "PlayBackRoomHeroPlate" or "PlayDtrhHeroPlate"
             or "PlayArcademyHeroPlate" or "PlayRacingThoughtsClassicHeroPlate" or "PlayRacingThoughtsHeroPlate"
-            or "PlayWebAppHeroPlate" or "PlayChessHeroPlate";
+            or "PlayWebAppHeroPlate" or "PlayChessHeroPlate" or "PlayVrHeroPlate";
 
         private void OnModChangedRepaintArt(object? sender, ModPackage? mod) =>
             Dispatcher.UIThread.Post(RefreshHeroArt);
@@ -256,6 +258,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 PlayLockLockdown.IsVisible = !TierGate.RequiresPremium(Loc.Get("tab_lockdown_mode")).Allowed;
                 PlayLockBlink.IsVisible = !TierGate.RequiresPremium(Loc.Get("tab_blink_trainer")).Allowed;
                 PlayLockFyp.IsVisible = !TierGate.RequiresPremium(Loc.Get("tab_fyp"), "fyp").Allowed;
+                PlayLockVr.IsVisible = !TierGate.RequiresLab(Loc.Get("vr_title")).Allowed;
                 PlayLockDtrh.IsVisible = Games.GameWindow.DtrhLocked();
 
                 // FREE TODAY (WPF :145): only on a door that is otherwise shut - an owner gets no gift.
@@ -348,6 +351,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         // ---- TOGETHER --------------------------------------------------------------------
 
         private void BtnPlayRemoteControl_Click(object? sender, RoutedEventArgs e) => Owner?.ShowTab("remotecontrol");
+
+        private void BtnPlayVr_Click(object? sender, RoutedEventArgs e) => Owner?.ShowTab(Services.Vr.VrWire.PanelTabKey);
 
         // ---- EYES ------------------------------------------------------------------------
 

@@ -3676,12 +3676,18 @@ namespace ConditioningControlPanel
             try
             {
                 Vr = Services.Vr.VrService.CreateDefault();
+                Services.Vr.VrService.Current = Vr;   // the Core VR classes read it (lane zvr moved them to CCP.Core)
+                Services.Vr.VrIndexService.CatalogueProvider = () => CatalogueLookup;
                 Vr.Attach(Lockdown);
                 // The home bridge (BRIEF-VRFIRST): it runs while the app is open, signed in with Prime and a headset
                 // is paired, and reads videos through the in-app browser (VrService.Bridge.cs).
                 Vr.Bridge = Services.Vr.VrBridgeHost.CreateDefault(new Services.Vr.VrBridgeSources((id, ct) =>
                     MainWindowRef is { } mw ? mw.ResolveVrVideoAsync(id, ct)
-                                            : System.Threading.Tasks.Task.FromResult<CCP.Core.Vr.VrVideoInfo?>(null)));
+                                            : System.Threading.Tasks.Task.FromResult<CCP.Core.Vr.VrVideoInfo?>(null))
+                {
+                    // WPF keeps its own pool walk (Core's GameMediaManifest is the default for the other head).
+                    OwnPool = Services.Chaos.DtrhAssetManifest.EnumerateActive,
+                });
                 Vr.Bridge.Stopped += () => MainWindowRef?.OnVrBridgeStopped();
                 if (Patreon != null) Patreon.TierChanged += (_, _) => _ = Vr?.EvaluateBridgeAsync();
                 Vr.StartBridgeLife();

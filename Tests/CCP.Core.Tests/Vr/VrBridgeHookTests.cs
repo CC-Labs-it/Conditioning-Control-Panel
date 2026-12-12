@@ -1,3 +1,4 @@
+// Moved from Tests/ConditioningControlPanel.Tests (lane zvr, 2026-12-11) with the VR services it tests: it runs on Linux too.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -10,7 +11,7 @@ using ConditioningControlPanel.Services.Vr;
 using Newtonsoft.Json.Linq;
 using Xunit;
 
-namespace ConditioningControlPanel.Tests;
+namespace CCP.Core.Tests.Vr;
 
 /// <summary>
 /// The WPF side of the CCP home bridge (lane HOOK, C:/wt-vr-kit/ccp/BRIEF-BRIDGE.md): what the bridge
@@ -82,8 +83,8 @@ public class VrBridgeHookTests
             OwnPool = () => new[] { ("C:/m/images/a.png", "images/a.png", 1L, true) },
         };
         Assert.Single(src.GetOwnFiles());
-        var text = File.ReadAllText(Path.Combine(RepoRoot(), "ConditioningControlPanel", "Services", "Vr", "VrBridgeSources.cs"));
-        Assert.Contains("Chaos.DtrhAssetManifest.EnumerateActive", text);
+        var text = File.ReadAllText(Path.Combine(RepoRoot(), "CCP.Core", "Vr", "VrBridgeSources.cs"));
+        Assert.Contains("Chaos.GameMediaManifest.EnumerateActive", text);   // Core's port of WPF DtrhAssetManifest; WPF passes its own (VrWiringScanTests)
         Assert.DoesNotContain("Directory.Enumerate", text);
     }
 
@@ -307,19 +308,6 @@ public class VrBridgeHookTests
             Assert.DoesNotContain(banned, s);
     }
 
-    [Fact]
-    public void The_browser_hook_shows_the_page_in_the_vr_page_panel_and_never_hides_it()
-    {
-        // Owner decision 2026-12-10 ("Show it inside the VR page"): the page shows in the VR page's panel, visible and
-        // muted; VrVideoPagePanelTests holds the panel's own rules. The hook may READ a minimised window (VR first: a pick
-        // made in the headset then shows as a toast), never minimise or hide anything itself.
-        var text = File.ReadAllText(Path.Combine(RepoRoot(), "ConditioningControlPanel", "MainWindow", "MainWindow.Vr.Bridge.cs"));
-        Assert.Contains("view.ShowVideoPage(page)", text);
-        var panel = File.ReadAllText(Path.Combine(RepoRoot(), "ConditioningControlPanel", "Controls", "VrVideoPageView.cs"));
-        Assert.Contains("IsMuted = true", panel);
-        foreach (var banned in new[] { "WindowState = WindowState.Minimized", ".Hide()", "Visibility.Collapsed", "Visibility.Hidden", "new WebView2", "CoreWebView2Environment", "HttpClient", "NavigateToUrlInBrowser(" })
-            Assert.DoesNotContain(banned, text);
-    }
 
     // ---------------------------------------------------------------- the lifecycle
 
@@ -424,24 +412,24 @@ public class VrBridgeHookTests
         var noLan = new VrBridgeHost(_ => throw new InvalidOperationException("no private LAN address on this PC"));
         Assert.Null(await noLan.EnsureStartedAsync());
         Assert.Equal(VrBridgeFailure.NoLanAddress, noLan.LastFailure);
-        Assert.Equal("vr_bridge_no_lan", MainWindow.BridgeFailureKey(noLan));
+        Assert.Equal("vr_bridge_no_lan", VrPanelRules.BridgeFailureKey(noLan));
 
         var broken = new VrBridgeHost(_ => throw new System.Security.Cryptography.CryptographicException("cert"));
         Assert.Null(await broken.EnsureStartedAsync());
         Assert.Equal(VrBridgeFailure.Other, broken.LastFailure);
-        Assert.Equal("vr_bridge_failed", MainWindow.BridgeFailureKey(broken));
+        Assert.Equal("vr_bridge_failed", VrPanelRules.BridgeFailureKey(broken));
 
         var (fine, _) = FakeHost();
         await fine.EnsureStartedAsync();
-        Assert.Null(MainWindow.BridgeFailureKey(fine));
-        Assert.Null(MainWindow.BridgeFailureKey(null));
+        Assert.Null(VrPanelRules.BridgeFailureKey(fine));
+        Assert.Null(VrPanelRules.BridgeFailureKey(null));
 
         // The send still goes out, without the bridge field.
         var vr = ServiceWith(noLan, signedIn: true);
         var intent = await vr.WithBridgeAsync(VrIntent.Drift(null, false), CancellationToken.None);
         Assert.Null(intent.ToJson()["bridge"]);
 
-        var en = File.ReadAllText(SourceRoots.FindProductFile("Localization", "Languages", "en.json"));
+        var en = File.ReadAllText(Path.Combine(RepoRoot(), "CCP.Core", "Localization", "Languages", "en.json"));
         foreach (var key in new[] { "vr_bridge_no_lan", "vr_bridge_failed" }) Assert.Contains($"\"{key}\"", en);
     }
 
@@ -509,18 +497,6 @@ public class VrBridgeHookTests
         }
     }
 
-    [Fact]
-    public void The_app_wires_the_bridge_to_sign_out_exit_and_the_browser()
-    {
-        var root = RepoRoot();
-        var app = File.ReadAllText(Path.Combine(root, "ConditioningControlPanel", "App.xaml.cs"));
-        Assert.Contains("VrBridgeHost.CreateDefault(", app);
-        Assert.Contains("mw.ResolveVrVideoAsync(id, ct)", app);
-        Assert.Contains("Vr?.Shutdown()", app);
-        var login = File.ReadAllText(Path.Combine(root, "ConditioningControlPanel", "MainWindow", "MainWindow.Login.cs"));
-        Assert.Contains("App.Vr?.SignedOut()", login);
-        Assert.Equal(new[] { "https://app.cclabs.app" }, VrBridgeHost.SiteOrigins);
-    }
 
 #if DEBUG
     // ---------------------------------------------------------------- DEBUG-only kit switches

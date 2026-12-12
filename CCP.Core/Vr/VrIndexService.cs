@@ -1,3 +1,5 @@
+// Moved to CCP.Core on the port line (lane zvr, 2026-12-11) from ConditioningControlPanel/Services/Vr: both heads
+// share it. App.* locators became Core seams (Serilog Log, CoreSettings, CorePaths, CoreAccount, LockdownService.Current).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -7,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using Serilog;
 
 namespace ConditioningControlPanel.Services.Vr
 {
@@ -27,7 +30,7 @@ namespace ConditioningControlPanel.Services.Vr
         private static HttpClient Build()
         {
             var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd($"ConditioningControlPanel/{UpdateService.AppVersion}");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd($"ConditioningControlPanel/{CoreReleaseContent.AppVersion}");
             return http;
         }
 
@@ -117,17 +120,17 @@ namespace ConditioningControlPanel.Services.Vr
                 using var resp = await Http.GetAsync(VrWire.BaseUrl + "/api/vr/index", ct).ConfigureAwait(false);
                 if (!resp.IsSuccessStatusCode)
                 {
-                    App.Logger?.Information("[VR] index answered {Status}", (int)resp.StatusCode);
+                    Log.Information("[VR] index answered {Status}", (int)resp.StatusCode);
                     return;
                 }
                 var rows = Parse(await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
                 Apply(rows, DateTime.UtcNow);
                 SaveCache();
-                App.Logger?.Information("[VR] index: {Count} tracks with VR", rows.Count);
+                Log.Information("[VR] index: {Count} tracks with VR", rows.Count);
                 RaiseChanged();
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-            catch (Exception ex) { App.Logger?.Information("[VR] index fetch failed: {Kind}", ex.GetType().Name); }
+            catch (Exception ex) { Log.Information("[VR] index fetch failed: {Kind}", ex.GetType().Name); }
             finally { Interlocked.Exchange(ref _refreshing, 0); }
         }
 
@@ -163,10 +166,14 @@ namespace ConditioningControlPanel.Services.Vr
             RaiseChanged();
         }
 
+        /// <summary>The head's catalogue lookup (WPF App.CatalogueLookup, Avalonia App.CatalogueLookup); null in tests.</summary>
+        public static Func<CatalogueLookup?>? CatalogueProvider { get; set; }
+
         /// <summary>The catalogue lookup as a title source: the first entry's title and thumbnail.</summary>
         public static async Task<(string? Title, string? Thumb)> LookupTitleAsync(string ht, CancellationToken ct)
         {
-            var svc = App.CatalogueLookup;
+            CatalogueLookup? svc;
+            try { svc = CatalogueProvider?.Invoke(); } catch { svc = null; }
             if (svc == null) return (null, null);
             var result = await svc.LookupForUrlAsync("https://hypnotube.com/video/" + ht, ct).ConfigureAwait(false);
             return result is LookupResult.Success s && s.Entries.Count > 0
@@ -177,7 +184,7 @@ namespace ConditioningControlPanel.Services.Vr
         private void RaiseChanged()
         {
             try { Changed?.Invoke(); }
-            catch (Exception ex) { App.Logger?.Debug("[VR] index Changed handler threw: {E}", ex.Message); }
+            catch (Exception ex) { Log.Debug("[VR] index Changed handler threw: {E}", ex.Message); }
         }
 
         // ---- the day-long cache ----
@@ -210,7 +217,7 @@ namespace ConditioningControlPanel.Services.Vr
                     .Select(r => new VrIndexEntry(r.Ht, new VrCaps(r.Session, r.Show, r.Play), r.Title, r.Thumb));
                 Apply(rows, file.FetchedUtc);
             }
-            catch (Exception ex) { App.Logger?.Debug("[VR] index cache unreadable: {E}", ex.Message); }
+            catch (Exception ex) { Log.Debug("[VR] index cache unreadable: {E}", ex.Message); }
         }
 
         private void SaveCache()
@@ -234,7 +241,7 @@ namespace ConditioningControlPanel.Services.Vr
                 Directory.CreateDirectory(Path.GetDirectoryName(_cachePath)!);
                 File.WriteAllText(_cachePath, JsonConvert.SerializeObject(file));
             }
-            catch (Exception ex) { App.Logger?.Debug("[VR] index cache not saved: {E}", ex.Message); }
+            catch (Exception ex) { Log.Debug("[VR] index cache not saved: {E}", ex.Message); }
         }
     }
 }

@@ -119,18 +119,22 @@
                                 <rows:RowValue Grid.Column="5" x:Name="TxtVideoMaxDur" Text="{loc:Str chaster_switch_off}"/>
                             </Grid>
 
-                            <Grid Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_video_loop_short}">
+                            <!-- WPF 7.4.7 (ccp-bugs #1813): loop and fill work on full-screen videos only; both rows grey out while
+                                 Floating is the pick and the note under each says so (MandatoryVideoPresentation.MinFillEditable). -->
+                            <Grid x:Name="RowVideoLoopShort" Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_video_loop_short}">
                                 <rows:RowLabel Text="{loc:Str setting_video_loop_short}" Emblem="Loop"
                                                IsOn="{Binding #ChkVideoLoopShort.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkVideoLoopShort" sessionLock:SessionLock.Owned="True" Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
-                            <TextBlock Text="{loc:Str tooltip_video_loop_short}" FontSize="11" Foreground="{StaticResource TextDimBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
-                            <Grid Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_video_fill_short}">
+                            <TextBlock Text="{loc:Str tooltip_video_loop_short}" FontSize="11" Foreground="{StaticResource TextDimBrush}" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="TxtVideoLoopShortNote" Text="{loc:Str video_minfill_floating_note}" FontSize="11" Foreground="{StaticResource TextDimBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                            <Grid x:Name="RowVideoFillShort" Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_video_fill_short}">
                                 <rows:RowLabel Text="{loc:Str setting_video_fill_short}" Emblem="Link"
                                                IsOn="{Binding #ChkVideoFillShort.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkVideoFillShort" sessionLock:SessionLock.Owned="True" Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
-                            <TextBlock Text="{loc:Str tooltip_video_fill_short}" FontSize="11" Foreground="{StaticResource TextDimBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                            <TextBlock Text="{loc:Str tooltip_video_fill_short}" FontSize="11" Foreground="{StaticResource TextDimBrush}" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="TxtVideoFillShortNote" Text="{loc:Str video_minfill_floating_note}" FontSize="11" Foreground="{StaticResource TextDimBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
 
                             <Grid Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_video_cut_random_start}">
                                 <rows:RowLabel Text="{loc:Str setting_video_cut_random_start}" Emblem="Random"

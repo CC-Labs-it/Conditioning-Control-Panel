@@ -1,10 +1,11 @@
+// Moved from Tests/ConditioningControlPanel.Tests (lane zvr, 2026-12-11) with the VR services it tests: it runs on Linux too.
 using System;
 using System.Linq;
 using ConditioningControlPanel.Services.Vr;
 using Newtonsoft.Json.Linq;
 using Xunit;
 
-namespace ConditioningControlPanel.Tests;
+namespace CCP.Core.Tests.Vr;
 
 /// <summary>
 /// The VR remote's pure half (owner 2026-12-10, C:/wt-vr-kit/ccp/BRIEF.md): the intent body the web
