@@ -39,56 +39,120 @@ public partial class MainShellWindow
         _takeoverAskUntil = Environment.TickCount64 + 5000; // WPF BrowserFullscreenGate.TakeoverAskMs
     }
 
+    // Preview bug 8: every step of the refusal path logs at Information (WPF MainWindow.Browser.cs:1179,2959 logs
+    // the ask and the retry), so the next report shows which branch ran. No line carries an address.
     private void HandleTakeoverFullscreenDenied(string message)
     {
-        if (!_takeoverAsked || Environment.TickCount64 > _takeoverAskUntil || _takeoverRetryHost is not { } host ||
-            !TakeoverFullscreenRetry.ShouldRetryWithGesture(message, _takeoverRetried)) return;
-        _takeoverRetried = true;
-        _ = RetryTakeoverFullscreenAsync(host, _takeoverRetryGeneration);
+        var host = _takeoverRetryHost;
+        var step = TakeoverFullscreenRetry.Decide(message, _takeoverAsked, Environment.TickCount64 > _takeoverAskUntil,
+            host != null, _takeoverRetried);
+        Log.Information("Web takeover fullscreen refusal: {Step}", step);
+        if (step == TakeoverFullscreenRetry.DenyStep.GestureRetry && host != null)
+        {
+            _takeoverRetried = true;
+            _ = RetryTakeoverFullscreenAsync(host, _takeoverRetryGeneration);
+        }
+        // A re-check refusal already has its report from the first refusal.
+        if (step != TakeoverFullscreenRetry.DenyStep.RecheckRefused) ReportTakeoverFullscreenLater(host ?? _browserFullscreenHost, step.ToString());
     }
 
     private async Task RetryTakeoverFullscreenAsync(WebHost host, int generation)
     {
         try
         {
-            if (!_browserFsGate.TakeoverArmed(Environment.TickCount64)) return; // WPF MainWindow.Browser.cs:2952
+            if (!_browserFsGate.TakeoverArmed(Environment.TickCount64)) // WPF MainWindow.Browser.cs:2952
+            { Log.Information("Web takeover fullscreen retry skipped: the takeover is no longer armed"); return; }
             bool gesture = host.CanRetryFullscreenGesture;
-            if (!gesture && !host.CanUseTakeoverFullscreenFallback) { Log.Debug("Takeover fullscreen retry unavailable"); return; }
+            if (!gesture && !host.CanUseTakeoverFullscreenFallback) { Log.Information("Web takeover fullscreen retry skipped: this engine has no gesture retry and no fallback"); return; }
+            bool raised = false;
             if (TakeoverFocusForTest is { } focus) focus(host);
             else
             {
                 if (TopLevel.GetTopLevel(host) is Window window &&
                     TakeoverFullscreenRetry.ShouldRaiseHost(window.IsVisible, window.WindowState == WindowState.Minimized, window.IsActive))
                 {
+                    raised = true;
                     if (OperatingSystem.IsWindows()) Platform.Win32Windows.FocusWindow(window);
                     else window.Activate();
                 }
                 host.FocusPage();
             }
+            var top = TopLevel.GetTopLevel(host) as Window;
+            Log.Information("Web takeover fullscreen: one retry as {Kind:l} (raised = {Raised}, window visible = {Visible}, minimised = {Minimised}, active = {Active})",
+                gesture ? "a user gesture" : "the host fallback", raised, top?.IsVisible, top?.WindowState == WindowState.Minimized, top?.IsActive);
             await TakeoverFocusDelay();
             if (generation != _takeoverRetryGeneration || !ReferenceEquals(host, _takeoverRetryHost) ||
                 !_takeoverAsked || Environment.TickCount64 > _takeoverAskUntil ||
-                !_browserFsGate.TakeoverArmed(Environment.TickCount64)) return; // WPF MainWindow.Browser.cs:2965
+                !_browserFsGate.TakeoverArmed(Environment.TickCount64)) // WPF MainWindow.Browser.cs:2965
+            {
+                Log.Information("Web takeover fullscreen retry dropped after the focus wait: {Why:l}", RetryDropReason(host, generation));
+                return;
+            }
             if (gesture)
             {
                 await host.RetryFullscreenWithGesture(TakeoverFullscreenRetry.EvaluateParams(WebHostTakeover.FullscreenRecheckScript));
+                Log.Information("Web takeover fullscreen: gesture re-check sent");
                 return;
             }
-            if (_browserFullscreenWindow != null || !ReferenceEquals(host, _browserFullscreenHost)) return;
+            if (_browserFullscreenWindow != null || !ReferenceEquals(host, _browserFullscreenHost))
+            { Log.Information("Web takeover fullscreen fallback skipped: {Why:l}", _browserFullscreenWindow != null ? "already fullscreen" : "not the dashboard browser"); return; }
             var result = await host.InvokeScriptAsync(WebHostTakeover.FullscreenFallbackScript);
-            if (!string.Equals(result?.Trim().Trim('"'), "true", StringComparison.OrdinalIgnoreCase)) return;
+            if (!string.Equals(result?.Trim().Trim('"'), "true", StringComparison.OrdinalIgnoreCase))
+            { Log.Information("Web takeover fullscreen fallback refused by the page script (no playable video)"); return; }
             if (generation != _takeoverRetryGeneration || !ReferenceEquals(host, _takeoverRetryHost) ||
                 !_takeoverAsked || Environment.TickCount64 > _takeoverAskUntil ||
                 !_browserFsGate.TakeoverArmed(Environment.TickCount64) || _browserFullscreenWindow != null)
             {
+                Log.Information("Web takeover fullscreen fallback undone: {Why:l}", RetryDropReason(host, generation));
                 await host.InvokeScriptAsync(WebHostTakeover.FullscreenFallbackCleanupScript);
                 return;
             }
             EnterBrowserFullscreen();
             if (_browserFullscreenWindow == null) await host.InvokeScriptAsync(WebHostTakeover.FullscreenFallbackCleanupScript);
             else _takeoverFallbackSession = _browserFullscreenSession;
+            Log.Information("Web takeover fullscreen fallback: host window fullscreen = {Host}", _browserFullscreenWindow != null);
         }
-        catch (Exception ex) { Log.Debug("Takeover fullscreen gesture retry failed: {Error}", ex.Message); }
+        catch (Exception ex) { Log.Warning("Web takeover fullscreen retry failed: {Error}", ex.Message); }
+    }
+
+    private string RetryDropReason(WebHost host, int generation) =>
+        generation != _takeoverRetryGeneration ? (_browserFullscreenWindow != null ? "fullscreen entered meanwhile" : "superseded (navigation, stop, end or a new takeover)")
+        : !ReferenceEquals(host, _takeoverRetryHost) ? "another browser took the takeover"
+        : !_takeoverAsked ? "the ask was cleared"
+        : Environment.TickCount64 > _takeoverAskUntil ? "more than five seconds after the ask"
+        : !_browserFsGate.TakeoverArmed(Environment.TickCount64) ? "the takeover is no longer armed"
+        : _browserFullscreenWindow != null ? "already fullscreen" : "unknown";
+
+    /// <summary>How long after a refusal the final state is read: the focus wait, the re-check and the engine's
+    /// fullscreen switch have all landed by then.</summary>
+    internal TimeSpan TakeoverFullscreenReportDelay = TimeSpan.FromMilliseconds(1500);
+
+    /// <summary>Preview bug 8: one Information line with the outcome of a refusal (host window fullscreen or not,
+    /// page fullscreen or not, the video's size against the page's window). Read-only: it never asks for or
+    /// leaves fullscreen, so Esc, Lockdown's exit and the panic key are untouched.</summary>
+    private void ReportTakeoverFullscreenLater(WebHost? host, string step)
+    {
+        if (host == null) { Log.Information("Web takeover fullscreen final state ({Step:l}): no browser to read", step); return; }
+        global::Avalonia.Threading.DispatcherTimer.RunOnce(() => _ = ReportTakeoverFullscreenAsync(host, step), TakeoverFullscreenReportDelay);
+    }
+
+    private async Task ReportTakeoverFullscreenAsync(WebHost host, string step)
+    {
+        bool hostFullscreen = _browserFullscreenWindow != null && ReferenceEquals(host, _browserFullscreenHost);
+        try
+        {
+            var state = TakeoverFullscreenRetry.ReadPageState(await host.InvokeScriptAsync(TakeoverFullscreenRetry.StateProbeScript));
+            if (state is not { } s)
+            {
+                Log.Information("Web takeover fullscreen final state ({Step:l}): host window fullscreen = {Host}, page unreadable", step, hostFullscreen);
+                return;
+            }
+            Log.Information("Web takeover fullscreen final state ({Step:l}): host window fullscreen = {Host}, page fullscreen = {Page}, " +
+                "video {VideoW}x{VideoH} in window {WindowW}x{WindowH} (fills = {Fills}), page focus = {Focus}, activation = {Activation}, takeover stopped = {Stopped}",
+                step, hostFullscreen, s.PageFullscreen, s.VideoWidth, s.VideoHeight, s.WindowWidth, s.WindowHeight, s.VideoFillsWindow,
+                s.Focus, s.Activation, s.Stopped);
+        }
+        catch (Exception ex) { Log.Information("Web takeover fullscreen final state ({Step:l}): host window fullscreen = {Host}, probe failed: {Error}", step, hostFullscreen, ex.Message); }
     }
 
     // WPF MainWindow.Browser.cs:906-912 posts fsExit on Esc, F11 or double-click. The fallback never enters page
