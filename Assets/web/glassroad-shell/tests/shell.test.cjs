@@ -28,18 +28,22 @@ test('requests stay on the asset server except local blobs, signed-song origin a
     assert.equal(allowedRequest(bad, origin), false, bad);
 });
 
-test('only the race page gets gamepad and fullscreen permission', () => {
+test('only the race page gets gamepad, fullscreen and game-origin pointerLock permission', () => {
   for (const permission of ['gamepad', 'fullscreen']) {
     assert.equal(allowedPermission(permission, origin, url), true);
     assert.equal(allowedPermission(permission, origin, 'https://other.test/'), false);
     assert.equal(allowedPermission(permission, origin, ''), false);
   }
-  for (const permission of ['media', 'geolocation', 'notifications', 'pointerLock', ''])
+  assert.equal(allowedPermission('pointerLock', stable, stable + '/backroom/index.html'), true);
+  assert.equal(allowedPermission('pointerLock', origin, url), false);
+  assert.equal(allowedPermission('pointerLock', stable, 'https://other.test/'), false);
+  assert.equal(allowedPermission('pointerLock', stable, ''), false);
+  for (const permission of ['media', 'geolocation', 'notifications', ''])
     assert.equal(allowedPermission(permission, origin, url), false);
 });
 
-function fixture({ ready = Promise.resolve(), failLoad = false, autoDom = true, load = Promise.resolve(), initialFocus = false, env = {}, getGPUInfo = null, screen = null } = {}) {
-  const app = new EventEmitter(); app.commandLine = { getSwitchValue: () => 'x11', appendSwitch: (...args) => { (app.switches ||= []).push(args); } }; app.whenReady = () => ready; app.quit = () => { app.quits++; }; app.quits = 0;
+function fixture({ ready = Promise.resolve(), failLoad = false, autoDom = true, load = Promise.resolve(), initialFocus = false, env = {}, cliSwitches = [], getGPUInfo = null, screen = null } = {}) {
+  const app = new EventEmitter(); app.commandLine = { getSwitchValue: () => 'x11', hasSwitch: name => cliSwitches.includes(name), appendSwitch: (...args) => { (app.switches ||= []).push(args); } }; app.whenReady = () => ready; app.quit = () => { app.quits++; }; app.quits = 0;
   if (getGPUInfo) app.getGPUInfo = getGPUInfo;
   const ipcMain = new EventEmitter(), stdin = new PassThrough(), stdout = new PassThrough();
   let output = ''; stdout.on('data', chunk => { output += chunk; });
@@ -121,8 +125,10 @@ test('one window, locked navigation, IPC, focus and Escape follow the real handl
   let denied; f.ses.request({ url: 'https://scrolller.com/x' }, result => { denied = result.cancel; }); assert.equal(denied, true);
   let allowed; f.ses.request({ url: stable + '/glassroad/boot.js' }, result => { allowed = !result.cancel; }); assert.equal(allowed, true);
   let permission; f.ses.permit(web, 'gamepad', result => { permission = result; }, { requestingUrl: stable + '/glassroad/index.html' }); assert.equal(permission, true);
+  f.ses.permit(web, 'pointerLock', result => { permission = result; }, { requestingUrl: stable + '/backroom/index.html' }); assert.equal(permission, true);
   f.ses.permit(web, 'media', result => { permission = result; }, { requestingUrl: url }); assert.equal(permission, false);
   assert.equal(f.ses.check(web, 'fullscreen', stable), true); assert.equal(f.ses.check({}, 'fullscreen', origin), false);
+  assert.equal(f.ses.check(web, 'pointerLock', stable), true); assert.equal(f.ses.check(web, 'pointerLock', 'https://other.test'), false);
   assert.deepEqual(w.sent, []); web.emit('did-finish-load');
   f.ipcMain.emit('ccp:bridge-ready', { ...event, senderFrame: {} }); assert.deepEqual(w.sent, []);
   f.ipcMain.emit('ccp:bridge-ready', event); f.ipcMain.emit('ccp:bridge-ready', event);
@@ -275,11 +281,14 @@ test('persistent origin proxies each run to its own authenticated server', async
   assert.equal(first.windows[0].url, second.windows[0].url);
   assert.ok(first.windows[0].url.startsWith(stable + '/'));
   for (const [f, port] of [[first, '4567'], [second, '7654']]) {
-    const response = f.ses.proxy({ url: stable + '/glassroad/boot.js?x=1', method: 'GET', headers: new Headers() });
+    const response = f.ses.proxy({ url: stable + '/glassroad/boot.js?x=1', method: 'GET',
+      headers: new Headers({ origin: stable, range: 'bytes=0-3' }) });
     const target = new URL(response.target);
     assert.equal(target.port, port);
     assert.equal(target.pathname, '/glassroad/boot.js');
     assert.equal(target.searchParams.get('ccp_t'), '0123456789ABCDEF0123456789ABCDEF');
+    assert.equal(response.options.headers.get('origin'), null);
+    assert.equal(response.options.headers.get('range'), 'bytes=0-3');
     assert.equal(f.ses.proxy({ url: 'ccp-race://other/x', method: 'GET', headers: new Headers() }).status, 403);
     assert.equal(f.ses.proxy({ url: stable + '/x', method: 'POST', headers: new Headers() }).status, 403);
   }
@@ -327,6 +336,12 @@ test('GPU switches respect software fallback and force-webgl2 env controls, and 
 
   const gl2 = fixture({ env: { CCP_RACE_FORCE_WEBGL2: '1' } });
   assert.deepEqual(gl2.app.switches, [
+    ['autoplay-policy', 'no-user-gesture-required'],
+    ['ignore-gpu-blocklist']
+  ]);
+
+  const gl2Switch = fixture({ cliSwitches: ['force-webgl2'] });
+  assert.deepEqual(gl2Switch.app.switches, [
     ['autoplay-policy', 'no-user-gesture-required'],
     ['ignore-gpu-blocklist']
   ]);
@@ -509,5 +524,11 @@ test('shell-fullscreen toggles window fullscreen and media host forwards Origin/
   assert.equal(opt.options.method, 'OPTIONS');
   assert.equal(opt.options.headers.get('origin'), stable);
   assert.equal(new URL(opt.target).pathname, '/ccp.media-atlas/assets/images/a.png');
+  const atlasGet = media({
+    url: 'https://ccp.assets/ccp.media-atlas/assets/images/a.png?px=256',
+    method: 'GET',
+    headers: new Headers({ origin: stable }),
+  });
+  assert.equal(atlasGet.options.headers.get('origin'), stable);
   assert.equal(media({ url: 'https://ccp.assets/ccp.expo/manifest.json', method: 'PUT', headers: new Headers() }).status, 403);
 });

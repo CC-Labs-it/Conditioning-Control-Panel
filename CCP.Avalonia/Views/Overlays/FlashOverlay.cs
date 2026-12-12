@@ -611,7 +611,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var lease = SharedOverlayHost.Acquire(screen.Bounds);
             if (lease == null) return false;
             var unified = CoreSettings.Current.UnifiedOverlayHost;
-            var k = screen.Scaling > 0 ? screen.Scaling : 1;
+            var stage = TopLevel.GetTopLevel(lease.Canvas) as Window;
+            var k = stage is { IsVisible: true, DesktopScaling: > 0 }
+                ? stage.DesktopScaling
+                : (screen.Scaling > 0 ? screen.Scaling : 1);
             var box = new Size(rect.Width / k, rect.Height / k);
             var fit = Stretch.Uniform.CalculateSize(box, bmp.Size);
             var r = FlashCorners.Resolve(CoreSettings.Current.FlashRoundedCorners, PrizeOwnership.OwnsFlashV2(), false,
@@ -811,20 +814,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var s0 = CoreSettings.Current;
             var staged = (s0.UnifiedOverlayHost || s0.FlashSolidMode) && SharedOverlayHost.CanUseHost
                 && w.TryStage(screen, scaling, rect, s0.UnifiedOverlayHost);
-            var pad = w.ApplyGlow(glow, scaling);
+            var effectiveScaling = staged && w.DesktopScaling > 0 ? w.DesktopScaling : (scaling > 0 ? scaling : 1);
+            var pad = w.ApplyGlow(glow, effectiveScaling);
             w.ApplyCorners(FlashCorners.Resolve(CoreSettings.Current.FlashRoundedCorners, PrizeOwnership.OwnsFlashV2(), glow.HasGlow,
-                Math.Min(rect.Width, rect.Height) / (scaling > 0 ? scaling : 1), dpiScale: 1.0));
+                Math.Min(rect.Width, rect.Height) / effectiveScaling, dpiScale: 1.0));
             // Click on (WPF FlashService.cs:1765): the window keeps its input and never takes focus
             // (passive); off: exactly the click-through recipe above.
             if (clickable) w.MakeClickable(() => Pop(w), () => DeckPress(w));
-            AttachDeck(w, rect, scaling, clickable);
+            AttachDeck(w, rect, effectiveScaling, clickable);
             pad = w.GlowPadPx;
             var winRect = new PixelRect(rect.X - pad, rect.Y - pad, rect.Width + 2 * pad, rect.Height + 2 * pad);
             if (staged)
             {
-                var k = scaling > 0 ? scaling : 1;
-                w.Width = winRect.Width / k;
-                w.Height = winRect.Height / k;
+                w.Width = winRect.Width / effectiveScaling;
+                w.Height = winRect.Height / effectiveScaling;
                 w.Position = winRect.Position;
             }
             else if (!Present(w, winRect, clickable))
@@ -842,7 +845,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Active.Add(entry);
             EnsurePoolTick();
             w.ApplyCorners(CoreSettings.Current.FlashRoundedCorners, OwnsMotion, glow.HasGlow,
-                rect.Width / scaling, rect.Height / scaling);
+                rect.Width / effectiveScaling, rect.Height / effectiveScaling);
             if (w.IsNatasha) w.AttachNatashaRing();
             w.Show();
             SubliminalOverlay.RestackStages(); // CompositorLayers: Flash (30) stays under a hosted subliminal card (40)

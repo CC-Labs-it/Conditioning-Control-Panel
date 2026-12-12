@@ -479,7 +479,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 root.Transitions = new Transitions { new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromSeconds(GentleVisuals.FadeSeconds) } };
             }
             lease.Canvas.Children.Add(root);
-            var entry = new HostedSpiral(lease, root, image, bounds, scale > 0 ? scale : 1);
+            var stageScale = TopLevel.GetTopLevel(lease.Canvas) is Window stage && stage.DesktopScaling > 0
+                ? stage.DesktopScaling : (scale > 0 ? scale : 1);
+            var entry = new HostedSpiral(lease, root, image, bounds, stageScale);
             if (WhirlpoolOverlay.On) entry.SetPool(true);
             Hosted.Add(entry);
             root.Opacity = 1;
@@ -742,16 +744,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             try
             {
                 using var codec = SKCodec.Create(path);
-                if (codec is null) return (frames, TimeSpan.FromMilliseconds(50));
+                if (codec is null) return (frames, TimeSpan.FromMilliseconds(100));
                 // WPF AnimatedWebp.cs:175: refuse an oversized canvas (>4096x4096 for flashes) before allocating it.
                 var sourceCap = maxSourcePixels > 0 ? maxSourcePixels : (flash ? FlashFrames.MaxSourcePixels : 0);
                 if (sourceCap > 0 && (codec.Info.Width <= 0 || codec.Info.Height <= 0 ||
                     (long)codec.Info.Width * codec.Info.Height > sourceCap))
-                    return (frames, TimeSpan.FromMilliseconds(50));
+                    return (frames, TimeSpan.FromMilliseconds(100));
                 var count = Math.Max(1, codec.FrameCount);
                 var info = codec.FrameInfo;
                 var plan = SpiralFrames.Plan(codec.Info.Width, codec.Info.Height, count,
-                    codec.FrameCount > 0 ? codec.FrameInfo[0].Duration : 50);
+                    codec.FrameCount > 0 ? codec.FrameInfo[0].Duration : 100);
                 var decodeCount = count;
                 if (flash)
                 {
@@ -771,7 +773,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 {
                     // Cascade frames are budgeted at their displayed size, not their source size.
                     plan = SpiralFrames.Plan(plan.Width, plan.Height, count,
-                        codec.FrameCount > 0 ? codec.FrameInfo[0].Duration : 50);
+                        codec.FrameCount > 0 ? codec.FrameInfo[0].Duration : 100);
                     long bytesPerFrame = (long)plan.Width * plan.Height * 4;
                     int memoryFrames = (int)Math.Max(10, maxMemoryBytes / Math.Max(1, bytesPerFrame));
                     maxFrames = maxFrames > 0 ? Math.Min(maxFrames, memoryFrames) : memoryFrames;
@@ -780,7 +782,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (!flash && maxFrames > 0 && plan.Frames > maxFrames)
                 {
                     var step = (int)Math.Ceiling(count / (double)maxFrames);
-                    plan.DelayMs = plan.DelayMs / plan.Step * step;
                     (plan.Frames, plan.Step) = (maxFrames, step);
                 }
                 var full = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
@@ -788,6 +789,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 using var scaled = new SKBitmap(new SKImageInfo(plan.Width, plan.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
                 long keptMs = 0;
                 var keptTimed = 0;
+                long visitedMs = 0;
+                var visitedCount = 0;
                 for (var i = 0; i < decodeCount && (frameDurations != null
                     ? i < (long)plan.Frames * plan.Step : frames.Count < plan.Frames); i++)
                 {
@@ -797,13 +800,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     var required = i < info.Length ? info[i].RequiredFrame : -1;
                     var r = codec.GetPixels(full, canvas.GetPixels(), new SKCodecOptions(i, required == i - 1 ? i - 1 : -1));
                     if (r != SKCodecResult.Success && r != SKCodecResult.IncompleteInput) break;
+                    var rawMs = i < info.Length ? info[i].Duration : 100;
+                    var normalizedMs = SpiralFrames.NormalizeDelayMs(rawMs);
+                    visitedMs += normalizedMs;
+                    visitedCount++;
                     if (frameDurations != null)
                     {
                         // A sampled frame holds for the sum of the source frames it replaces.
                         // Unlike ambient spirals, round GIFs keep long holds and unequal delays.
                         if (i % plan.Step == 0) frameDurations.Add(TimeSpan.Zero);
-                        var ms = i < info.Length ? info[i].Duration : 100;
-                        frameDurations[^1] += TimeSpan.FromMilliseconds(ms > 0 ? ms : 100);
+                        frameDurations[^1] += TimeSpan.FromMilliseconds(normalizedMs);
                     }
                     if (i % plan.Step != 0) continue;
                     if (i < info.Length && info[i].Duration > 0) { keptMs += info[i].Duration; keptTimed++; }
@@ -813,13 +819,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
                 cancellationToken.ThrowIfCancellationRequested();
                 Log.Information("Spiral: decoded {Count} frames ({W}x{H}) from {Path}", frames.Count, plan.Width, plan.Height, CornerGifPlanner.LogWhere(path));
-                double delay = flash ? FlashFrames.DelayMs(keptMs, keptTimed, plan.Step) : plan.DelayMs;
-                if (!flash && averageFrameDelay)
+                double delay;
+                if (flash)
                 {
-                    // WPF AnimatedWebp.cs:235-244: average the kept frames, then account for the stride.
-                    double average = keptTimed > 0 ? (double)keptMs / keptTimed : 100;
-                    if (average < 20) average = 100;
-                    delay = Math.Clamp(average * plan.Step, 20, 2000);
+                    delay = FlashFrames.DelayMs(keptMs, keptTimed, plan.Step);
+                }
+                else
+                {
+                    double average = visitedCount > 0 ? (double)visitedMs / visitedCount : 100.0;
+                    delay = Math.Clamp(average * plan.Step, 20.0, 2000.0);
                 }
                 return (frames, TimeSpan.FromMilliseconds(delay));
             }
@@ -834,7 +842,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 // A duration is recorded before its bitmap; drop it if that bitmap threw.
                 if (frameDurations?.Count > frames.Count)
                     frameDurations.RemoveRange(frames.Count, frameDurations.Count - frames.Count);
-                return (frames, TimeSpan.FromMilliseconds(50));
+                return (frames, TimeSpan.FromMilliseconds(100));
             }
         }
     }

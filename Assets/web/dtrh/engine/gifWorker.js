@@ -55,8 +55,14 @@ async function decode({ id, buf, maxDim, maxFrames }) {
   if (!wctx || !sctx) { self.postMessage({ id, error: 'no 2d context in worker' }); return; }
 
   let prevDisposal = 0, prevInfo = null;
-  for (let idx = 0; idx < count; idx++) {
-    if (cancelled.has(id)) return;
+  let sampleSlot = 0;
+  let nextSampleIdx = 0;
+  let pending = null;
+  for (let idx = 0; idx < total; idx++) {
+    if (cancelled.has(id)) {
+      if (pending) { try { pending.bitmap.close(); } catch {} }
+      return;
+    }
     if (prevDisposal === 2 && prevInfo) {
       for (let row = 0; row < prevInfo.height; row++) {
         const at = ((prevInfo.y + row) * w0 + prevInfo.x) * 4;
@@ -66,12 +72,27 @@ async function decode({ id, buf, maxDim, maxFrames }) {
     const info = reader.frameInfo(idx);
     reader.decodeAndBlitFrameRGBA(idx, rgba);
     prevDisposal = info.disposal; prevInfo = info;
-    wctx.putImageData(idata, 0, 0);
-    sctx.clearRect(0, 0, sw, sh);
-    sctx.drawImage(work, 0, 0, sw, sh);
-    const bitmap = await createImageBitmap(scratch);
-    const durMs = Math.max(20, (info.delay || 10) * 10);
-    self.postMessage({ id, frame: { bitmap, durMs }, w: sw, h: sh, aspect }, [bitmap]);
+    const frameDur = info.delay <= 1 ? 100 : info.delay * 10;
+    if (idx === nextSampleIdx && sampleSlot < count) {
+      if (pending) {
+        self.postMessage({ id, frame: pending, w: sw, h: sh, aspect }, [pending.bitmap]);
+      }
+      wctx.putImageData(idata, 0, 0);
+      sctx.clearRect(0, 0, sw, sh);
+      sctx.drawImage(work, 0, 0, sw, sh);
+      const bitmap = await createImageBitmap(scratch);
+      pending = { bitmap, durMs: frameDur };
+      sampleSlot++;
+      nextSampleIdx = sampleSlot >= count
+        ? total
+        : (count === total ? sampleSlot : Math.min(total - 1, Math.floor((sampleSlot * total) / count)));
+    } else if (pending) {
+      pending.durMs += frameDur;
+    }
+  }
+  if (pending) {
+    if (cancelled.has(id)) { try { pending.bitmap.close(); } catch {} return; }
+    self.postMessage({ id, frame: pending, w: sw, h: sh, aspect }, [pending.bitmap]);
   }
   self.postMessage({ id, done: true });
 }

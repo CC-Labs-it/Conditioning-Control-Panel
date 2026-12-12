@@ -88,6 +88,7 @@ internal static class X11Overlay
     [DllImport(LibX11)] private static extern int XFree(IntPtr data);
     [DllImport(LibX11)] private static extern int XMapWindow(IntPtr display, IntPtr window);
     [DllImport(LibX11)] private static extern int XUnmapWindow(IntPtr display, IntPtr window);
+    [DllImport(LibX11)] private static extern int XMoveResizeWindow(IntPtr display, IntPtr window, int x, int y, uint width, uint height);
     [DllImport(LibX11)] private static extern int XGetWindowProperty(IntPtr display, IntPtr window, IntPtr property,
         long offset, long length, bool delete, IntPtr reqType, out IntPtr actualType, out int actualFormat,
         out ulong nItems, out ulong bytesAfter, out IntPtr prop);
@@ -386,7 +387,77 @@ internal static class X11Overlay
         var scale = BoundsScaling(window, bounds);
         window.Width = bounds.Width / scale;
         window.Height = bounds.Height / scale;
+        TrackPhysicalBounds(window, bounds);
         return ok;
+    }
+
+    private sealed class PhysicalBoundsState
+    {
+        internal PixelRect Bounds;
+        internal bool Hooked;
+        internal bool Reconciling;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Window, PhysicalBoundsState> TrackedBounds = new();
+
+    /// <summary>
+    /// On real X11 (where <see cref="TryGetXid"/> succeeds), Avalonia windows on XWayland can map with
+    /// <c>DesktopScaling == 1</c> while <c>Screen.Scaling &gt; 1</c>. Keep <see cref="BoundsScaling"/> pre-map
+    /// (preserving mixed-DPI Windows placement and headless tests), and reconcile DIP geometry against
+    /// <c>window.DesktopScaling</c> plus native X11 geometry once mapped and on scaling changes.
+    /// </summary>
+    internal static void TrackPhysicalBounds(Window window, PixelRect bounds)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0 || !TryGetXid(window, out _)) return;
+        var state = TrackedBounds.GetOrCreateValue(window);
+        state.Bounds = bounds;
+        if (!state.Hooked)
+        {
+            state.Hooked = true;
+            window.Opened += (_, _) => ReconcilePhysicalBounds(window);
+            window.ScalingChanged += (_, _) =>
+            {
+                if (window.IsVisible && !ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.SpawnsSuppressed)
+                    ReconcilePhysicalBounds(window);
+            };
+        }
+        if (window.IsVisible) ReconcilePhysicalBounds(window);
+    }
+
+    internal static void ReconcilePhysicalBounds(Window window)
+    {
+        if (!TrackedBounds.TryGetValue(window, out var state) || state.Reconciling) return;
+        var bounds = state.Bounds;
+        if (bounds.Width <= 0 || bounds.Height <= 0 || !TryGetXid(window, out var xid)) return;
+        state.Reconciling = true;
+        try
+        {
+            var scale = window.DesktopScaling > 0 ? window.DesktopScaling : 1.0;
+            window.Position = bounds.Position;
+            window.Width = bounds.Width / scale;
+            window.Height = bounds.Height / scale;
+            MoveResizeX11(xid, bounds);
+        }
+        finally { state.Reconciling = false; }
+    }
+
+    internal static bool MoveResize(TopLevel window, PixelRect bounds)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0 || !TryGetXid(window, out var xid)) return false;
+        return MoveResizeX11(xid, bounds);
+    }
+
+    private static bool MoveResizeX11(IntPtr xid, PixelRect bounds)
+    {
+        lock (Gate)
+        {
+            if (!EnsureDisplay()) return false;
+            _xErrored = false;
+            XMoveResizeWindow(_display, xid, bounds.X, bounds.Y,
+                (uint)Math.Max(1, bounds.Width), (uint)Math.Max(1, bounds.Height));
+            XSync(_display, false);
+            return !_xErrored;
+        }
     }
 
     /// <summary>The DIP factor <see cref="SetOverrideRedirect(Window, PixelRect, bool, bool)"/> sizes a

@@ -12,6 +12,10 @@ export const hasDom = () => (typeof document !== 'undefined' && !!document.creat
 export const hasWindow = () => (typeof window !== 'undefined');
 export const nowMs = () => ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now());
 
+import { canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas } from '../../shared/gif-canvas.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
+
 /** Create an element with class + optional style/text. Returns null with no DOM. */
 export function el(tag, cls, styles) {
   if (!hasDom()) return null;
@@ -212,6 +216,11 @@ export function plateEl(url, cls, o = {}) {
 export function mediaEl(url, cls) {
   if (!hasDom()) return null;
   const video = isVideoUrl(url);
+  if (!video && url && ANIM_IMG_RE.test(String(url)) && canUseGifCanvas(document, url)) {
+    const n = createGifCanvas(document, url);
+    if (cls) n.className = cls;
+    return n;
+  }
   const n = document.createElement(video ? 'video' : 'img');
   if (cls) n.className = cls;
   if (video) {
@@ -301,13 +310,18 @@ export function createTimers() {
     if (!node) return;
     nodes.delete(node);
     forgetVideo(node);                       // give the decoder back to the budget
+    if (isGifCanvas(node)) { try { disposeGifCanvas(node); } catch { /* ignore */ } }
     try { if (node.parentNode) node.parentNode.removeChild(node); } catch { /* ignore */ }
   }
   function kill() {
     for (const id of timeouts) clearTimeout(id);
     for (const id of intervals) clearInterval(id);
     for (const h of rafs) { try { h.cancel(); } catch { /* ignore */ } }
-    for (const n of nodes) { forgetVideo(n); try { if (n.parentNode) n.parentNode.removeChild(n); } catch { /* ignore */ } }
+    for (const n of nodes) {
+      forgetVideo(n);
+      if (isGifCanvas(n)) { try { disposeGifCanvas(n); } catch { /* ignore */ } }
+      try { if (n.parentNode) n.parentNode.removeChild(n); } catch { /* ignore */ }
+    }
     timeouts = new Set(); intervals = new Set(); rafs = new Set(); nodes = new Set();
   }
   return {

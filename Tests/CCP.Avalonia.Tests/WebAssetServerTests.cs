@@ -521,8 +521,8 @@ public class WebAssetServerTests
             Assert.Equal(HttpStatusCode.OK, res.StatusCode);
             Assert.Equal("4", Assert.Single(res.Headers.GetValues("X-Atlas-Frames")));
             Assert.Equal("4", Assert.Single(res.Headers.GetValues("X-Atlas-Cols")));
-            int fps = int.Parse(Assert.Single(res.Headers.GetValues("X-Atlas-Fps")), CultureInfo.InvariantCulture);
-            Assert.InRange(fps, 4, 18);
+            double fps = double.Parse(Assert.Single(res.Headers.GetValues("X-Atlas-Fps")), CultureInfo.InvariantCulture);
+            Assert.InRange(fps, 0.5, 18.0);
             Assert.Equal("256", Assert.Single(res.Headers.GetValues("X-Atlas-TilePx")));
 
             var bytes = await res.Content.ReadAsByteArrayAsync();
@@ -904,6 +904,59 @@ public class WebAssetServerTests
                 }
                 catch { }
             }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    static byte[] MakeTestGifWithDelaysCs(params int[] delaysCs)
+    {
+        var ms = new MemoryStream();
+        void W(params byte[] b) => ms.Write(b, 0, b.Length);
+        void W16(ushort v) { ms.WriteByte((byte)(v & 0xFF)); ms.WriteByte((byte)(v >> 8)); }
+        W(0x47, 0x49, 0x46, 0x38, 0x39, 0x61);
+        W16(2); W16(2);
+        W(0x80, 0x00, 0x00);
+        W(255, 0, 0, 0, 255, 0);
+        W(0x21, 0xFF, 0x0B);
+        W(System.Text.Encoding.ASCII.GetBytes("NETSCAPE2.0"));
+        W(0x03, 0x01, 0x00, 0x00, 0x00);
+        foreach (var cs in delaysCs)
+        {
+            W(0x21, 0xF9, 0x04, 0x04);
+            W16((ushort)cs);
+            W(0x00, 0x00);
+            W(0x2C); W16(0); W16(0); W16(2); W16(2); W(0x00);
+            W(0x02, 0x03, 0x04, 0x00, 0x05, 0x00);
+        }
+        W(0x3B);
+        return ms.ToArray();
+    }
+
+    [Fact]
+    public async Task MediaAtlas_NormalizesShortGifDelaysAndPreservesSlowFractionalFps()
+    {
+        var dir = Directory.CreateTempSubdirectory("ccp-atlas-fps-").FullName;
+        try
+        {
+            var web = Directory.CreateDirectory(Path.Combine(dir, "web")).FullName;
+            var assets = Directory.CreateDirectory(Path.Combine(dir, "assets")).FullName;
+            // 4 frames x 1 cs (10 ms) -> normalized to 100 ms each (total 400 ms -> 10 fps, not 18 fps)
+            File.WriteAllBytes(Path.Combine(assets, "short.gif"), MakeTestGifWithDelaysCs(1, 1, 1, 1));
+            // 4 frames x 150 cs (1500 ms) -> total 6000 ms -> 4 * 1000 / 6000 = 0.667 fps (< 4 fps floor)
+            File.WriteAllBytes(Path.Combine(assets, "slow.gif"), MakeTestGifWithDelaysCs(150, 150, 150, 150));
+
+            using var server = new WebAssetServer(web) { AssetsRoot = () => assets, DisabledAssets = () => null };
+            using var http = Client();
+
+            var shortRes = await http.GetAsync(server.MediaAtlasAssetUrl("short.gif", 128) + $"&ccp_t={server.Token}");
+            Assert.Equal(HttpStatusCode.OK, shortRes.StatusCode);
+            var shortFps = double.Parse(Assert.Single(shortRes.Headers.GetValues("X-Atlas-Fps")), CultureInfo.InvariantCulture);
+            Assert.Equal(10.0, shortFps, 2);
+
+            var slowRes = await http.GetAsync(server.MediaAtlasAssetUrl("slow.gif", 128) + $"&ccp_t={server.Token}");
+            Assert.Equal(HttpStatusCode.OK, slowRes.StatusCode);
+            var slowFps = double.Parse(Assert.Single(slowRes.Headers.GetValues("X-Atlas-Fps")), CultureInfo.InvariantCulture);
+            Assert.InRange(slowFps, 0.65, 0.70);
         }
         finally { Directory.Delete(dir, true); }
     }

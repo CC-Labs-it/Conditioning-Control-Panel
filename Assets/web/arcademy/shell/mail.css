@@ -451,3 +451,4 @@ html.arc-reduced .arc-mail-item:hover { transform:none; }
   .arc-letter[data-paper="note"] { --mail-tilt:0deg; }
   .arc-mail-item:hover { transform:none; }
 }
+html.ae-shm .arc-mailchip { backdrop-filter:none; -webkit-backdrop-filter:none; }

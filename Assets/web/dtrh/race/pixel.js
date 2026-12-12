@@ -132,10 +132,14 @@ const BLIT_FRAG = `
   void main() {
     vec4 c = texture2D(tDiffuse, vUv);
     #ifdef WRITE_DEPTH
-      float z = texture2D(tDepth, vUv).r;
+      float z = clamp(texture2D(tDepth, vUv).r, 0.0, 1.0);
       gl_FragDepth = z;
-      float dist = -perspectiveDepthToViewZ(z, uNear, uFar);
-      c.rgb = mix(c.rgb, uFogColor, smoothstep(uFade.x, uFade.y, dist));
+      if (z >= 0.99999) {
+        c.rgb = uFogColor;
+      } else {
+        float dist = -perspectiveDepthToViewZ(z, uNear, uFar);
+        c.rgb = mix(c.rgb, uFogColor, smoothstep(uFade.x, uFade.y, dist));
+      }
     #endif
     gl_FragColor = vec4(c.rgb, 1.0);
     #include <colorspace_fragment>
@@ -174,6 +178,7 @@ export function createPixelizer({ renderer, canvas, block = pixelDefault(), log 
     if (rt.depthTexture) rt.depthTexture.dispose();
     rt.dispose(); rt = null; rtW = rtH = 0;
   }
+  const halfFloatOk = !!(caps.isWebGL2 && (renderer.extensions?.has?.('EXT_color_buffer_float') || renderer.extensions?.has?.('EXT_color_buffer_half_float')));
   function ensureTarget() {
     const tw = Math.max(1, Math.ceil(w / cur)), th = Math.max(1, Math.ceil(h / cur));
     if (rt && tw === rtW && th === rtH) return;
@@ -182,7 +187,8 @@ export function createPixelizer({ renderer, canvas, block = pixelDefault(), log 
     const depthTexture = depthOk ? new THREE.DepthTexture(tw, th, THREE.UnsignedIntType) : null;
     rt = new THREE.WebGLRenderTarget(tw, th, {
       minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false,
-      depthBuffer: true, stencilBuffer: false, depthTexture, colorSpace: THREE.SRGBColorSpace,
+      type: halfFloatOk ? THREE.HalfFloatType : THREE.UnsignedByteType,
+      depthBuffer: true, stencilBuffer: false, depthTexture, colorSpace: THREE.LinearSRGBColorSpace,
     });
     blitMat.uniforms.tDiffuse.value = rt.texture;
     blitMat.uniforms.tDepth.value = depthTexture;
@@ -281,7 +287,7 @@ export function createPixelizer({ renderer, canvas, block = pixelDefault(), log 
   // ---- textures ----------------------------------------------------------------------------
   /** Apply the current mode to one texture (remembers its original filters the first time). */
   function filterTexture(tex) {
-    if (!tex || !tex.isTexture) return;
+    if (!tex || !tex.isTexture || tex.isDataArrayTexture || tex.isData3DTexture || tex.isRenderTargetTexture || tex.userData?.noPixelFilter) return;
     const ud = tex.userData || (tex.userData = {});
     if (!ud.pxOrig) ud.pxOrig = { mag: tex.magFilter, min: tex.minFilter, mip: tex.generateMipmaps };
     const o = ud.pxOrig;
@@ -300,7 +306,10 @@ export function createPixelizer({ renderer, canvas, block = pixelDefault(), log 
       const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
       for (const m of mats) {
         for (const k of MAP_KEYS) if (m[k]) filterTexture(m[k]);
-        if (m.uniforms) for (const u of Object.values(m.uniforms)) if (u && u.value && u.value.isTexture) filterTexture(u.value);
+        if (m.uniforms) for (const [k, u] of Object.entries(m.uniforms)) {
+          if (k === 'uAtlas' || k === 'uMirrorTex') continue;
+          if (u && u.value && u.value.isTexture) filterTexture(u.value);
+        }
       }
     });
   }

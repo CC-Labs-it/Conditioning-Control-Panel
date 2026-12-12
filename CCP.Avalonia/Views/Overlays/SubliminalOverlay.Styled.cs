@@ -66,7 +66,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
 
             var s = CoreSettings.Current;
-            var k = scaling > 0 ? scaling : 1;
+            var stageScale = TopLevel.GetTopLevel(lease.Canvas) is Window stage && stage.IsVisible && stage.DesktopScaling > 0
+                ? stage.DesktopScaling : (scaling > 0 ? scaling : 1);
+            var k = stageScale;
             var card = new StyledSubliminalCard(bounds, k) { ZIndex = CompositorLayers.Subliminal, Style = style, Motion = motion };
             try
             {
@@ -137,6 +139,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal readonly SubliminalLayer Layer = new(() => { });
         private readonly PixelRect _px;
         private readonly double _scale;
+        private volatile float _renderScale;
         private FrameClock? _clock;
         private long _last;
         private bool _stopped;
@@ -168,6 +171,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             _px = px;
             _scale = scale > 0 ? scale : 1;
+            _renderScale = (float)_scale;
             IsHitTestVisible = false;
             Focusable = false;
         }
@@ -228,7 +232,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Stop();
         }
 
-        public override void Render(DrawingContext context) => context.Custom(new Op(this, new Rect(Bounds.Size)));
+        protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            base.OnAttachedToVisualTree(e);
+            RefreshRenderScale();
+        }
+
+        private void RefreshRenderScale()
+        {
+            var rs = TopLevel.GetTopLevel(this) is Window w && w.IsVisible && w.DesktopScaling > 0
+                ? w.DesktopScaling
+                : (TopLevel.GetTopLevel(this)?.RenderScaling is > 0 and var s ? s : _scale);
+            _renderScale = (float)(rs > 0 ? rs : 1);
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            RefreshRenderScale();
+            context.Custom(new Op(this, new Rect(Bounds.Size)));
+        }
 
         /// <summary>Render thread. The canvas arrives in the stage's DIPs; the layer draws in the monitor's
         /// virtual-desktop pixels, so scale back and move the monitor's origin to the stage's corner.</summary>
@@ -237,7 +259,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             canvas.Save();
             try
             {
-                canvas.Scale((float)(1 / _scale));
+                canvas.Scale(1f / _renderScale);
                 canvas.Translate(-_px.X, -_px.Y);
                 Layer.Render(canvas, new SKRectI(_px.X, _px.Y, _px.Right, _px.Bottom), _scale, TimeSpan.Zero);
             }

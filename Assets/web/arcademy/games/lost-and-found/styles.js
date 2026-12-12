@@ -483,14 +483,14 @@ export const CSS = [
   'html.ae-touch .g-lf-tile::after { display:none; }',
   'html.ae-touch .g-lf-tile { contain:paint; }',
   /* Frosted chrome turns solid - a live blur behind glass is the phone tax. */
-  'html.ae-touch .g-lf-hud .chip { backdrop-filter:none; -webkit-backdrop-filter:none;',
+  'html.ae-touch .g-lf-hud .chip, html.ae-shm .g-lf-hud .chip { backdrop-filter:none; -webkit-backdrop-filter:none;',
   '  background:rgba(20,20,43,.94); }',
-  'html.ae-touch .g-lf-foot .arc-peekbtn { backdrop-filter:none; -webkit-backdrop-filter:none;',
+  'html.ae-touch .g-lf-foot .arc-peekbtn, html.ae-shm .g-lf-foot .arc-peekbtn { backdrop-filter:none; -webkit-backdrop-filter:none;',
   '  background:rgba(37,37,66,.97); }',
-  'html.ae-touch .g-lf-foot .chip { backdrop-filter:none; -webkit-backdrop-filter:none;',
+  'html.ae-touch .g-lf-foot .chip, html.ae-shm .g-lf-foot .chip { backdrop-filter:none; -webkit-backdrop-filter:none;',
   '  background:rgba(20,20,43,.94); }',
   /* The ceremony dim blurred the WHOLE wall behind it; paint carries the dim. */
-  'html.ae-touch .g-lf-dim { backdrop-filter:none; -webkit-backdrop-filter:none;',
+  'html.ae-touch .g-lf-dim, html.ae-shm .g-lf-dim { backdrop-filter:none; -webkit-backdrop-filter:none;',
   '  background:rgba(20,20,43,.78); }',
   /* The ghost cursor: drop-shadow on a moving node, and the lure keyframed it. */
   'html.ae-touch .g-lf-ghost { filter:none; }',

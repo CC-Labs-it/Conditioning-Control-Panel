@@ -485,7 +485,7 @@ ${sh.fragmentShader}`.replace('#include <emissivemap_fragment>', `#include <emis
       if (rel > DOT_BEHIND && rel < DOT_FAR) k = rel < DOT_NEAR ? 0 : (rel - DOT_NEAR) / (DOT_FAR - DOT_NEAR);
       if (k === airK[i]) continue;
       airK[i] = k;
-      airDots.setMatrixAt(i, _m.copy(airBase[i]).scale(_s.setScalar(Math.max(k, 0.0001))));
+      airDots.setMatrixAt(i, _m.copy(airBase[i]).scale(_s.setScalar(k <= 0 ? 0 : k)));
       adirty = true;
     }
     if (adirty) airDots.instanceMatrix.needsUpdate = true;

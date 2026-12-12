@@ -33,6 +33,29 @@ namespace ConditioningControlPanel.Services.Audio
         }
 
         /// <summary>
+        /// Merges live ducks and parked/carried-over entries without overwriting colliding keys
+        /// (PulseAudio sink-input indices can be reused across launches): live ducks keep their
+        /// exact keys, and any colliding parked entry is placed under an unused negative key.
+        /// </summary>
+        public static Dictionary<int, T> ToPersistUnique<T>(IReadOnlyDictionary<int, T> ducked, IReadOnlyDictionary<int, T> parked)
+        {
+            var all = new Dictionary<int, T>(ducked.Count + parked.Count);
+            foreach (var kv in ducked) all[kv.Key] = kv.Value;
+            var nextAlt = -1;
+            foreach (var kv in parked)
+            {
+                if (!all.ContainsKey(kv.Key))
+                {
+                    all[kv.Key] = kv.Value;
+                    continue;
+                }
+                while (all.ContainsKey(nextAlt) || parked.ContainsKey(nextAlt)) nextAlt--;
+                all[nextAlt--] = kv.Value;
+            }
+            return all;
+        }
+
+        /// <summary>
         /// ccp-bugs #1531 ("Discord stays almost muted after a session, I have to reset the Windows
         /// mixer"): the original volume a duck sweep stores for one live session, or null to leave
         /// that session alone.

@@ -139,4 +139,34 @@ public sealed class SharedOverlayHostTests
         }
         finally { w.Close(); ScreenList.QueryOverride = savedScreens; }
     });
+
+    [Fact]
+    public void ActiveStagesWithTarget_TracksTargetPxAndClearsOnClose() => AvaloniaTestDispatcher.Run(() =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var (configure, raise, videos) = (SharedOverlayHost.Configure, SharedOverlayHost.Raise, SharedOverlayHost.LiveVideos);
+        var bounds = new PixelRect(1440, 1404, 3328, 1872);
+        SharedOverlayHost.Lease? lease = null;
+        try
+        {
+            SharedOverlayHost.Configure = (w, _) => { w.Width = 100; w.Height = 100; return true; };
+            SharedOverlayHost.Raise = _ => true;
+            SharedOverlayHost.LiveVideos = () => Array.Empty<Window>();
+            lease = SharedOverlayHost.Acquire(bounds);
+            Assert.NotNull(lease);
+            var active = Assert.Single(SharedOverlayHost.ActiveStagesWithTarget());
+            var stage = Assert.IsType<SharedOverlayStageWindow>(active.Window);
+            Assert.Equal(bounds, active.TargetPx);
+            Assert.Equal(bounds, stage.TargetPx);
+
+            lease!.Dispose();
+            lease = null;
+            Assert.Empty(SharedOverlayHost.ActiveStagesWithTarget());
+        }
+        finally
+        {
+            lease?.Dispose();
+            (SharedOverlayHost.Configure, SharedOverlayHost.Raise, SharedOverlayHost.LiveVideos) = (configure, raise, videos);
+        }
+    });
 }

@@ -210,7 +210,7 @@ export function createMediaAtlas({
     return /Linux/.test(ua) && /AppleWebKit\//.test(ua) && !/(Chrome|Chromium|Edg|Firefox)\//.test(ua);
   })();
   const isShmOrSw = readShm() || readSw() || isLinuxWebKit;
-  const cfg = atlasTierConfig(readTier(), { shmCompositor: readShm(), swRender: readSw() });
+  const cfg = atlasTierConfig(readTier(), { shmCompositor: isShmOrSw, swRender: readSw() });
   const tilePx = cfg.tilePx;
   const maxLayers = cfg.maxLayers;
   const layerBytes = tilePx * tilePx * 4;
@@ -353,7 +353,8 @@ export function createMediaAtlas({
             const fh = frame.displayHeight || frame.codedHeight || tilePx;
             aspect = fw / Math.max(1, fh);
           }
-          if (frame.duration > 0) durationUsSum += frame.duration;
+          const dUs = frame.duration > 10000 ? frame.duration : 100000;
+          durationUsSum += dUs;
           const col = slot % cols;
           const row = Math.floor(slot / cols);
           gifCtx.drawImage(frame, col * cellPx, row * cellPx, cellPx, cellPx);
@@ -366,7 +367,7 @@ export function createMediaAtlas({
       const avgSec = durationUsSum > 0 ? (durationUsSum / sampled) / 1e6 : 0.1;
       const scaleStep = total / sampled;
       const rawFps = 1 / Math.max(0.03, avgSec * scaleStep);
-      const fps = Math.max(4, Math.min(cfg.maxFps, Math.round(rawFps)));
+      const fps = Math.max(0.5, Math.min(cfg.maxFps, Math.round(rawFps * 100) / 100));
       const raw = gifCtx.getImageData(0, 0, tilePx, tilePx).data;
       const rgba = raw instanceof Uint8Array ? new Uint8Array(raw) : Uint8Array.from(raw);
       const { maxAlpha, nonBgPixels, channelSpan } = inspectRgbaHealth(rgba);
@@ -510,7 +511,7 @@ export function createMediaAtlas({
     if (!res || !res.ok) throw new Error('atlas http ' + (res?.status || 0));
     const frames = Math.max(1, Math.min(16, Math.round(headerNum(res.headers, 'x-atlas-frames', 1))));
     const cols = Math.max(1, Math.min(4, Math.round(headerNum(res.headers, 'x-atlas-cols', frames > 1 ? 4 : 1))));
-    const fps = frames > 1 ? Math.max(1, Math.min(cfg.maxFps, headerNum(res.headers, 'x-atlas-fps', 10))) : 0;
+    const fps = frames > 1 ? Math.max(0.5, Math.min(cfg.maxFps, headerNum(res.headers, 'x-atlas-fps', 10))) : 0;
     const aspect = Math.max(0.1, Math.min(10, headerNum(res.headers, 'x-atlas-aspect', 1)));
     const blob = await res.blob();
     let bmp = null;

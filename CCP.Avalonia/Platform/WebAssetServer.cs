@@ -697,7 +697,7 @@ public sealed class WebAssetServer : IDisposable
         string ContentType,
         int Frames,
         int Cols,
-        int Fps,
+        double Fps,
         string Aspect,
         int TilePx);
 
@@ -977,7 +977,7 @@ public sealed class WebAssetServer : IDisposable
         res.Headers.Add("Referrer-Policy", "no-referrer");
         res.Headers.Add("X-Atlas-Frames", entry.Frames.ToString(CultureInfo.InvariantCulture));
         res.Headers.Add("X-Atlas-Cols", entry.Cols.ToString(CultureInfo.InvariantCulture));
-        res.Headers.Add("X-Atlas-Fps", entry.Fps.ToString(CultureInfo.InvariantCulture));
+        res.Headers.Add("X-Atlas-Fps", entry.Fps > 0 ? entry.Fps.ToString("0.###", CultureInfo.InvariantCulture) : "0");
         res.Headers.Add("X-Atlas-Aspect", entry.Aspect);
         res.Headers.Add("X-Atlas-TilePx", entry.TilePx.ToString(CultureInfo.InvariantCulture));
         res.ContentLength64 = entry.Bytes.Length;
@@ -992,7 +992,7 @@ public sealed class WebAssetServer : IDisposable
         return isVideo ? DecodeVideoAtlas(realPath, tilePx, ct) : DecodeImageOrGifAtlas(realPath, tilePx, ct);
     }
 
-    static RaceAtlasEntry? EncodeAtlasBitmap(SKBitmap bmp, int frames, int cols, int fps, string aspect, int tilePx)
+    static RaceAtlasEntry? EncodeAtlasBitmap(SKBitmap bmp, int frames, int cols, double fps, string aspect, int tilePx)
     {
         using var img = SKImage.FromBitmap(bmp);
         using var webp = img.Encode(SKEncodedImageFormat.Webp, 85);
@@ -1107,8 +1107,7 @@ public sealed class WebAssetServer : IDisposable
         {
             ct.ThrowIfCancellationRequested();
             var fi = frameInfos[i];
-            int dur = fi.Duration > 0 ? fi.Duration : 80;
-            if (dur < 20) dur = 20;
+            int dur = fi.Duration <= 10 ? 100 : fi.Duration;
             totalDurationMs += dur;
 
             int req = fi.RequiredFrame;
@@ -1175,9 +1174,9 @@ public sealed class WebAssetServer : IDisposable
         }
 
         if (lastSampled <= 0) return null;
-        int fps = totalDurationMs > 0
-            ? Math.Clamp((int)Math.Round((double)lastSampled * 1000.0 / totalDurationMs), 4, 18)
-            : 12;
+        double fps = totalDurationMs > 0
+            ? Math.Clamp(Math.Round((double)lastSampled * 1000.0 / totalDurationMs, 3), 0.5, 18.0)
+            : 10.0;
         int cols = lastSampled > 1 ? 4 : 1;
         return EncodeAtlasBitmap(sheet, frames: lastSampled, cols: cols, fps: lastSampled > 1 ? fps : 0, aspect: aspect, tilePx: tilePx);
     }

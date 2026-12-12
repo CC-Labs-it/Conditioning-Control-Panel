@@ -224,6 +224,13 @@ function armTouchClass(html) {
   } catch (e) { /* never fatal */ }
 }
 
+const isLinuxWebKit = () => {
+  try {
+    const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+    return /Linux/.test(ua) && /AppleWebKit\//.test(ua) && !/(Chrome|Chromium|Edg|Firefox)\//.test(ua);
+  } catch { return false; }
+};
+
 function paintRoot() {
   try {
     const html = typeof document !== 'undefined' && document.documentElement;
@@ -235,6 +242,7 @@ function paintRoot() {
       html.classList.remove(MOBILE_CLASS);
       // ae-touch stays if it was ever armed - see the block comment above.
     }
+    if (isLinuxWebKit()) html.classList.add('ae-shm');
     if (typeof html.setAttribute === 'function') html.setAttribute('data-arc-orient', orientation());
   } catch (e) { /* the DOM double has no classList - never fatal */ }
 }

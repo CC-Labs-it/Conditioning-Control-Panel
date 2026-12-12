@@ -86,10 +86,12 @@ internal sealed class LinuxRaceHost : IDisposable
     internal static void ConfigureShellEnvironment(
         IDictionary<string, string?> env,
         RenderBudget.LinuxHardwareCapabilities? hw,
-        bool softwareRender)
+        bool softwareRender,
+        bool forceWebgl2 = false)
     {
         // Inheriting ELECTRON_RUN_AS_NODE=1 makes Electron abort immediately on Chromium flags.
         env.Remove("ELECTRON_RUN_AS_NODE");
+        if (forceWebgl2) SetIfUnset(env, "CCP_RACE_FORCE_WEBGL2", "1");
         bool sw = softwareRender || (env.TryGetValue("CCP_RACE_SW_RENDER", out var swVal) && swVal == "1");
         if (sw)
         {
@@ -129,7 +131,9 @@ internal sealed class LinuxRaceHost : IDisposable
         cancellationToken.ThrowIfCancellationRequested();
         var start = new ProcessStartInfo("/usr/bin/setsid") { UseShellExecute = false, RedirectStandardInput = true,
             RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
-        ConfigureShellEnvironment(start.Environment, SoftwareRender.CurrentHardwareCapabilities(), SoftwareRender.FloorActive);
+        var forceWebgl2 = window.Spec.Id != GameWindow.GlassroadId
+            && !string.Equals(Environment.GetEnvironmentVariable("CCP_RACE_WEBGPU"), "1", StringComparison.Ordinal);
+        ConfigureShellEnvironment(start.Environment, SoftwareRender.CurrentHardwareCapabilities(), SoftwareRender.FloorActive, forceWebgl2);
         // setsid execs without forking: this child's pid is its process group, never CCP's group.
         foreach (var arg in new[] { enginePath, "--ozone-platform=" + LaunchBackend, probeArg, shellPath }) if (arg != null) start.ArgumentList.Add(arg);
         var process = new Process { StartInfo = start };
@@ -249,7 +253,23 @@ internal sealed class LinuxRaceHost : IDisposable
             catch { }
             finally { Kill(pipeEnded: true); Dispatcher.UIThread.Post(Dispose); }
         });
-        _ = Task.Run(async () => { try { var b = new char[1024]; while (await _process.StandardError.ReadAsync(b, 0, b.Length) != 0) { } } catch { } });
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                const int maxLoggedLines = 32;
+                const int maxLineChars = 512;
+                int logged = 0;
+                while (await _process.StandardError.ReadLineAsync() is { } errLine)
+                {
+                    if (logged >= maxLoggedLines || string.IsNullOrWhiteSpace(errLine)) continue;
+                    logged++;
+                    var trimmed = errLine.Length > maxLineChars ? errLine[..maxLineChars] + "..." : errLine;
+                    Serilog.Log.Warning("[GameShell:{Game}] stderr: {Line}", _window.Spec.Id, trimmed);
+                }
+            }
+            catch { }
+        });
         return this;
     }
     internal void CheckPanicKey() { if (UnsupportedPanicKey) Dispose(); }

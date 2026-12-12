@@ -123,7 +123,7 @@ import {
   densityMultFor, seedDues, optionWeight, PLAYTEST, POOL_KEYS, POOL_BY_KEY, PULSE_MS, STINGS,
   MEDIA_TEMPLATES, CUE_KEY,
 } from './vigil.js';
-import { createMontage, createLedger, hideTruthNode, mediaElFor, isAnimatedUrl, releaseVideo } from './montage.js';
+import { createMontage, createLedger, hideTruthNode, mediaElFor, isAnimatedUrl, releaseMedia } from './montage.js';
 import { compositeFor, hardGates, flavorXp } from './grade.js';
 import { makeTaggedRoll } from '../../core/rng.js';
 
@@ -1615,17 +1615,24 @@ export default {
 
     function releaseTreeVideos(root) {
       if (!root) return;
-      releaseVideo(root);
+      releaseMedia(root);
       try {
         if (typeof root.querySelectorAll === 'function') {
-          for (const v of root.querySelectorAll('video')) releaseVideo(v);
+          for (const v of root.querySelectorAll('video, canvas')) releaseMedia(v);
           return;
         }
         for (const k of Array.from(root.children || [])) releaseTreeVideos(k);
       } catch (e) { /* noop */ }
     }
 
-    /** One preview box. `mediaElFor` mints an <img> or a muted looping <video>;
+    const isLinuxWebKit = () => {
+      try {
+        const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+        return /Linux/.test(ua) && /AppleWebKit\//.test(ua) && !/(Chrome|Chromium|Edg|Firefox)\//.test(ua);
+      } catch (e) { return false; }
+    };
+
+    /** One preview box. `mediaElFor` mints an <img>, gif-canvas, or muted looping <video>;
      *  the box is aria-hidden, pointer-inert decoration inside its button. */
     function faceBox(cls, url, kind) {
       const box = el('div', cls);
@@ -1633,14 +1640,10 @@ export default {
       if (kind) box.setAttribute('data-media', kind);
       try {
         /* THE STILL THUMB (phone fx diet, measured 2026-08-28): a spiral
-         * option's face on touch is the gif's first frame in a small canvas
-         * (spirals.js spiralStillThumb), not the animated <img> - three 500px
-         * gifs decoding behind the question were a third of what held the
-         * phone profile at 33fps. Same seam as the montage's coarse grid
-         * (ctx.platform.isTouch); the loom's data-url thumbs, every other
-         * face, and desktop keep mediaElFor byte for byte. */
+         * option's face on touch (or Linux WebKit SHM) is the gif's first frame
+         * in a small canvas (spirals.js spiralStillThumb), not a live decode. */
         const touch = !!(ctx.platform && ctx.platform.isTouch);
-        const still = (touch && kind === 'spiral' && typeof url === 'string' && url.indexOf('data:') !== 0
+        const still = ((touch || isLinuxWebKit()) && kind === 'spiral' && typeof url === 'string' && url.indexOf('data:') !== 0
           && spirals && typeof spirals.spiralStillThumb === 'function')
           ? spirals.spiralStillThumb(url, 192) : null;
         const m = still || mediaElFor(url);

@@ -329,6 +329,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private readonly PixelRect _px;
         private readonly string _fieldKey;
         private readonly double _scale;
+        private volatile float _renderScale;
         private readonly SteamDraw _fog = new();
         private readonly SteamWords _words = new();
         private readonly SteamWordsDraw _wordsDraw = new();
@@ -361,6 +362,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _px = px;
             _fieldKey = new System.Drawing.Rectangle(px.X, px.Y, px.Width, px.Height).ToString();
             _scale = scale > 0 ? scale : 1;
+            _renderScale = (float)_scale;
             IsHitTestVisible = false;
         }
 
@@ -368,12 +370,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// 1280x720 monitor at scale 1. Internal, so no production caller ships the sample.</summary>
         internal SteamCanvas() : this(new PixelRect(0, 0, 1280, 720), 1) { }
 
+        private void RefreshRenderScale()
+        {
+            var rs = TopLevel.GetTopLevel(this) is Window w && w.IsVisible && w.DesktopScaling > 0
+                ? w.DesktopScaling
+                : (TopLevel.GetTopLevel(this)?.RenderScaling is > 0 and var s ? s : _scale);
+            _renderScale = (float)(rs > 0 ? rs : 1);
+        }
+
         public override void Render(DrawingContext context)
-            => context.Custom(new Op(this, new Rect(Bounds.Size)));
+        {
+            RefreshRenderScale();
+            context.Custom(new Op(this, new Rect(Bounds.Size)));
+        }
 
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
             base.OnAttachedToVisualTree(e);
+            RefreshRenderScale();
             SteamOverlay.RegisterCanvas(this);
             if (SteamOverlay.On)
             {
@@ -410,6 +424,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private void PublishLocked(bool fromTick)
         {
+            if (fromTick) RefreshRenderScale();
             var rect = new System.Drawing.Rectangle(_px.X, _px.Y, _px.Width, _px.Height);
             SuperStageHost.NoteScreen(rect, _scale);
             var slot = _slots[_writeIdx];
@@ -538,7 +553,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
                 try
                 {
-                    canvas.Scale((float)(1 / _scale));
+                    canvas.Scale(1f / _renderScale);
                     canvas.Translate(-rect.X, -rect.Y);
                     if (rebuildFog)
                     {

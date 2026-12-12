@@ -882,3 +882,4 @@ html.arc-mobile[data-arc-orient="portrait"] .arm-hot.arm-exit .arm-hot-tag {
   border-radius: 8px;
   font-size: 42px;
 }
+html.ae-shm .arm-plate { backdrop-filter: none; -webkit-backdrop-filter: none; }

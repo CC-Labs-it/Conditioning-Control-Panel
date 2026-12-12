@@ -2521,7 +2521,11 @@ namespace ConditioningControlPanel.Avalonia
         /// background thread, so a normal exit simply ends it.</summary>
         internal static void ArmExitBackstop(Action<int>? terminate = null, int graceMs = ExitBackstopMs)
             => global::ConditioningControlPanel.Services.Reset.UiThreadExit.Begin(0,
-                () => Serilog.Log.Warning("Exit still running after {Ms} ms at step {Step}; killing the process", graceMs, _exitStep),
+                () =>
+                {
+                    Serilog.Log.Warning("Exit still running after {Ms} ms at step {Step}; killing the process", graceMs, _exitStep);
+                    try { Platform.LibVlcAudio.Instance?.RestoreDucksForBackstop(1500); } catch { }
+                },
                 exit: _ => { },   // the lifetime is already exiting; only the backstop is wanted
                 terminate: terminate ?? (_ => { Platform.LogPipeline.WriteSessionFooter(); System.Diagnostics.Process.GetCurrentProcess().Kill(); }),
                 graceMs: graceMs);
@@ -2549,6 +2553,9 @@ namespace ConditioningControlPanel.Avalonia
             _achievementEffectsTimer?.Stop();
             try { SaveAchievementsOnExit(_achievementSaveTimer, Achievements); } catch { /* the store logs write failures */ }
             ArmExitBackstop();
+            // ccp-bugs #1879: restore other apps' ducked audio first after arming the backstop and before
+            // wallpaper/video/playlist teardown so a stalled player disposal cannot leave apps ducked.
+            try { Platform.LibVlcAudio.Instance?.RestoreDucksOnExit(); } catch { }
             // WPF App.xaml.cs:5936 restores the desktop before slow teardown.
             // The collage first, then the Takeover picture; then WPF StopAndFlush's wait for the moving one.
             try { Platform.WallpaperHead.Service?.ShutdownAsync().Wait(TimeSpan.FromSeconds(3)); } catch { }

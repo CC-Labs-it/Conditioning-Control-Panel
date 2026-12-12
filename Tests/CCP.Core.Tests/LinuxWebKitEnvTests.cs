@@ -89,30 +89,33 @@ public sealed class LinuxWebKitEnvTests
     }
 
     [Theory]
-    [InlineData(null, "20")]
-    [InlineData(60, "20")]
-    [InlineData(120, "20")]
-    [InlineData(240, "20")]
-    [InlineData(360, "20")]
-    [InlineData(500, "20")]
-    [InlineData(144, "24")]
-    [InlineData(165, "15")]
-    [InlineData(75, "15")]
+    [InlineData(null, null)]
     [InlineData(24, null)]
+    [InlineData(60, null)]
     [InlineData(71, null)]
+    [InlineData(75, null)]
+    [InlineData(120, "60")]
+    [InlineData(144, "72")]
+    [InlineData(165, "55")]
+    [InlineData(240, "60")]
+    [InlineData(350, "70")]
+    [InlineData(351, "117")]
+    [InlineData(360, "60")]
+    [InlineData(500, "100")]
     public void DisplayRefreshThrottlePicksCleanDivisorForRefreshRate(int? refreshHz, string? expected) =>
         Assert.Equal(expected, LinuxWebKitEnv.ChooseDisplayRefreshThrottleFps(refreshHz));
 
     [Fact]
     public void DisplayRefreshThrottleAppliesOnlyForForceShmAndRespectsUserOverride()
     {
-        Assert.Equal("20", LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(_ => null, p => p == "/sys/module/nvidia"));
-        Assert.Equal("24", LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(_ => null, p => p == "/sys/module/nvidia", 144));
-        Assert.Equal("20", LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(n => n == LinuxWebKitEnv.ForceShm ? "1" : null, _ => false));
-        Assert.Null(LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(_ => null, p => p == "/sys/module/amdgpu"));
-        Assert.Null(LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(n => n == LinuxWebKitEnv.DisableDmabuf ? "1" : null, p => p == "/sys/module/nvidia"));
-        Assert.Null(LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(n => n == LinuxWebKitEnv.ForceShm ? "0" : null, p => p == "/sys/module/nvidia"));
-        Assert.Null(LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(n => n == LinuxWebKitEnv.DisplayRefreshThrottleFps ? "30" : null, p => p == "/sys/module/nvidia"));
+        Assert.Null(LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(_ => null, p => p == "/sys/module/nvidia"));
+        Assert.Equal("100", LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(_ => null, p => p == "/sys/module/nvidia", 500));
+        Assert.Equal("72", LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(_ => null, p => p == "/sys/module/nvidia", 144));
+        Assert.Equal("60", LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(n => n == LinuxWebKitEnv.ForceShm ? "1" : null, _ => false, 120));
+        Assert.Null(LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(_ => null, p => p == "/sys/module/amdgpu", 500));
+        Assert.Null(LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(n => n == LinuxWebKitEnv.DisableDmabuf ? "1" : null, p => p == "/sys/module/nvidia", 500));
+        Assert.Null(LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(n => n == LinuxWebKitEnv.ForceShm ? "0" : null, p => p == "/sys/module/nvidia", 500));
+        Assert.Null(LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(n => n == LinuxWebKitEnv.DisplayRefreshThrottleFps ? "30" : null, p => p == "/sys/module/nvidia", 500));
     }
 
     [Theory]

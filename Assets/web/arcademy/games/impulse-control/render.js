@@ -74,6 +74,9 @@
 
 import { ensureStyle } from './style.js';
 import { createTube2D } from './tube2d.js';
+import { canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas, pauseGifCanvas, resumeGifCanvas } from '../../../shared/gif-canvas.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
 
 const FLAVOR_SRC = {
   flash: './assets/flash.png',
@@ -283,21 +286,31 @@ export function createRender(o = {}) {
     /* a faded-out video keeps decoding unless it is told to stop */
     if (isVideoEl(act) && !bgHeld) {
       try { const p = act.play(); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch (e) { /* noop */ }
+    } else if (isGifCanvas(act) && !bgHeld) {
+      try { resumeGifCanvas(act); } catch (e) { /* noop */ }
     }
     if (isVideoEl(idle)) { try { idle.pause(); } catch (e) { /* noop */ } }
+    else if (isGifCanvas(idle)) { try { pauseGifCanvas(idle); } catch (e) { /* noop */ } }
   }
-  /* The two bg slots recycle: a slot holds an <img> until a video url needs it
-     to be a <video> (and back), swapped IN PLACE so the depth/veil layers above
+  /* The two bg slots recycle: a slot holds an <img> until a video/gif url needs it
+     to be a <video> or gif-canvas (and back), swapped IN PLACE so the depth/veil layers above
      keep their order. The crossfade contract is unchanged either way - same
      class, same .on toggle, same opacity ride, so style.js and applyBg treat
      both element kinds identically. */
-  function bgSlotFor(slot, wantVideo) {
+  function bgSlotFor(slot, wantKind) {
     const key = slot === 0 ? 'bgA' : 'bgB';
     const cur = nodes[key];
-    if (!cur || isVideoEl(cur) === wantVideo) return cur;
-    const next = el(wantVideo ? 'video' : 'img', 'g-ic-bg-img', null);
+    const curKind = isVideoEl(cur) ? 'video' : (isGifCanvas(cur) ? 'gif' : 'img');
+    if (!cur || curKind === wantKind) return cur;
+    const next = wantKind === 'gif'
+      ? (() => {
+        const c = createGifCanvas(doc);
+        c.className = 'g-ic-bg-img';
+        return c;
+      })()
+      : el(wantKind === 'video' ? 'video' : 'img', 'g-ic-bg-img', null);
     if (!next) return cur;
-    if (wantVideo) {
+    if (wantKind === 'video') {
       try {
         next.muted = true; next.loop = true; next.autoplay = true;
         next.playsInline = true;
@@ -309,9 +322,18 @@ export function createRender(o = {}) {
     try {
       if (cur.parentNode) cur.parentNode.replaceChild(next, cur);
       else if (nodes.bg) nodes.bg.appendChild(next);
-      else return cur;
-    } catch (e) { return cur; }
-    try { if (isVideoEl(cur)) { cur.pause(); cur.removeAttribute('src'); cur.load(); } } catch (e) { /* noop */ }
+      else {
+        if (isGifCanvas(next)) { try { disposeGifCanvas(next); } catch (e) { /* noop */ } }
+        return cur;
+      }
+    } catch (e) {
+      if (isGifCanvas(next)) { try { disposeGifCanvas(next); } catch (ex) { /* noop */ } }
+      return cur;
+    }
+    try {
+      if (isVideoEl(cur)) { cur.pause(); cur.removeAttribute('src'); cur.load(); }
+      else if (isGifCanvas(cur)) { disposeGifCanvas(cur); }
+    } catch (e) { /* noop */ }
     nodes[key] = next;
     return next;
   }
@@ -320,25 +342,34 @@ export function createRender(o = {}) {
     if (!u || !nodes.bgA) return;
     const idleSlot = bgActive === 0 ? 1 : 0;
     const wantVideo = VIDEO_RE.test(String(u));
-    const next = bgSlotFor(idleSlot, wantVideo);
+    const wantGif = !wantVideo && ANIM_IMG_RE.test(String(u)) && canUseGifCanvas(doc, u);
+    const wantKind = wantVideo ? 'video' : (wantGif ? 'gif' : 'img');
+    const next = bgSlotFor(idleSlot, wantKind);
     if (!next) return;
     const flip = () => { bgActive = idleSlot; applyBg(); };
     try {
       let done = false;
       const ok = () => { if (!done) { done = true; flip(); } };
-      next.onerror = () => { done = true; };
-      if (wantVideo) {
-        next.onloadeddata = ok;
+      if (wantKind === 'gif') {
+        next.addEventListener('load', ok, { once: true });
+        next.addEventListener('error', () => { done = true; }, { once: true });
         next.src = u;
-        if (!bgHeld) {
-          try { const p = next.play(); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch (e) { /* autoplay refusal keeps the old backdrop */ }
-        }
-        if (next.readyState >= 2) ok();
-      } else {
-        next.onload = ok;
-        next.src = u;
-        /* a cached image may never fire onload under some webviews */
         if (next.complete) ok();
+      } else {
+        next.onerror = () => { done = true; };
+        if (wantVideo) {
+          next.onloadeddata = ok;
+          next.src = u;
+          if (!bgHeld) {
+            try { const p = next.play(); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch (e) { /* autoplay refusal keeps the old backdrop */ }
+          }
+          if (next.readyState >= 2) ok();
+        } else {
+          next.onload = ok;
+          next.src = u;
+          /* a cached image may never fire onload under some webviews */
+          if (next.complete) ok();
+        }
       }
     } catch (e) { /* keep the old backdrop */ }
   }
@@ -410,11 +441,18 @@ export function createRender(o = {}) {
          Snap the bubble out and let the flourish carry the whole exit. */
       const bub = nodes.bubble;
       if (bub) { bub.classList.remove('on', 'pop'); bub.classList.add('gone'); }
-      const img = doc.createElement('img');
+      const srcUrl = url(FLAVOR_SRC.spiral);
+      const useGif = ANIM_IMG_RE.test(srcUrl) && canUseGifCanvas(doc, srcUrl);
+      const img = useGif ? createGifCanvas(doc, srcUrl) : doc.createElement('img');
       img.className = 'g-ic-flourish-img';
-      img.src = url(FLAVOR_SRC.spiral);
+      if (!useGif) img.src = srcUrl;
       nodes.flourish.appendChild(img);
-      setTimeout(() => { try { img.remove(); } catch (e) { /* noop */ } }, reduced ? 240 : 1000);
+      setTimeout(() => {
+        try {
+          if (isGifCanvas(img)) disposeGifCanvas(img);
+          else img.remove();
+        } catch (e) { /* noop */ }
+      }, reduced ? 240 : 1000);
     } catch (e) { /* noop */ }
   }
 
@@ -659,6 +697,8 @@ export function createRender(o = {}) {
         if (bgHeld) act.pause();
         else { const p = act.play(); if (p && typeof p.catch === 'function') p.catch(() => {}); }
       } catch (e) { /* noop */ }
+    } else if (isGifCanvas(act)) {
+      try { if (bgHeld) pauseGifCanvas(act); else resumeGifCanvas(act); } catch (e) { /* noop */ }
     }
     tubeCall('suspend', on);
   }
@@ -667,7 +707,10 @@ export function createRender(o = {}) {
     /* release any backdrop decoder before the stage goes */
     for (const key of ['bgA', 'bgB']) {
       const n = nodes[key];
-      try { if (isVideoEl(n)) { n.pause(); n.removeAttribute('src'); n.load(); } } catch (e) { /* noop */ }
+      try {
+        if (isVideoEl(n)) { n.pause(); n.removeAttribute('src'); n.load(); }
+        else if (isGifCanvas(n)) { disposeGifCanvas(n); }
+      } catch (e) { /* noop */ }
     }
     try { if (tube) tube.destroy(); } catch (e) { /* noop */ }
     tube = null;

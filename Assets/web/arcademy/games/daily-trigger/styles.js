@@ -472,7 +472,8 @@ html.ae-touch .g-dt-mq .mq-t,html.ae-touch .g-dt-mq .mq-r,
 html.ae-touch .g-dt-mq .mq-b,html.ae-touch .g-dt-mq .mq-l{animation-timing-function:steps(6)}
 @keyframes g-dt-mqflash-t{0%{opacity:1}100%{opacity:var(--g-dt-mqa,.25)}}
 /* HUD chips: no live blur behind glass, so the glass turns solid instead */
-html.ae-touch .g-dt-hud .chip{backdrop-filter:none;-webkit-backdrop-filter:none;
+html.ae-touch .g-dt-hud .chip,
+html.ae-shm .g-dt-hud .chip{backdrop-filter:none;-webkit-backdrop-filter:none;
   background:color-mix(in srgb, var(--navy,#1A1A2E), transparent 6%)}
 /* the chalk whisper wrote itself in with a blur ramp: opacity-only twin */
 html.ae-touch .g-dt-whisper{animation:g-dt-whisperin-t 3.4s ease-in-out both}

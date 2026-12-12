@@ -414,6 +414,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
                 w.PlaceOn(sc);   // after override-redirect: geometry set while managed is replayed stale by KWin (X11Overlay.SetOverrideRedirect)
                 w.Show();
+                X11Overlay.ReconcilePhysicalBounds(w);
                 if (!SkipPlatformChecksForTests && !Accept(w)) { CloseWindows(); return; }
                 Windows.Add(w);
                 if (GentleWindows)

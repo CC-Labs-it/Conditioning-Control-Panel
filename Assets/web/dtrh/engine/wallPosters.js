@@ -171,7 +171,11 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
 
   // GPU Media Atlas (WebGL2): single DataArrayTexture with hardware mipmaps + /ccp.media-atlas/
   // and zero per-frame texImage2D uploads. Falls back cleanly to the legacy CanvasTexture pool on WebGL1.
-  const canAtlas = !!(renderer && renderer.capabilities && renderer.capabilities.isWebGL2
+  const isLinuxWebKit = (() => {
+    const ua = String(globalThis.navigator?.userAgent || '');
+    return /Linux/.test(ua) && /AppleWebKit\//.test(ua) && !/(Chrome|Chromium|Edg|Firefox)\//.test(ua);
+  })();
+  const canAtlas = !isLinuxWebKit && !!(renderer && renderer.capabilities && renderer.capabilities.isWebGL2
     && typeof THREE.DataArrayTexture === 'function' && THREE.GLSL3);
   let swRender = false;
   if (canAtlas) {
@@ -183,13 +187,19 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
   }
   const atlas = canAtlas ? createMediaAtlas({
     tier: Q.tier === 'mobile' ? 'phone' : (Q.xr ? 'mid' : 'high'),
+    shmCompositor: isLinuxWebKit,
     swRender,
     atlasRoute: MEDIA_ATLAS_ROUTE,
     minInitialReady: 4,
     turnS: 12,
   }) : null;
+  if (atlas && atlas.texture) {
+    atlas.texture.userData = atlas.texture.userData || {};
+    atlas.texture.userData.noPixelFilter = true;
+  }
   const atlasFallbackTex = atlas ? (() => {
     const t = new THREE.DataTexture(new Uint8Array([21, 18, 27, 255]), 1, 1);
+    t.userData = { noPixelFilter: true };
     t.needsUpdate = true;
     return t;
   })() : null;
@@ -530,6 +540,9 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
       transparent: true,
       side: THREE.DoubleSide,
       depthWrite: true,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
       toneMapped: false,
       uniforms: {
         uAtlas: { value: atlas.texture },
@@ -545,7 +558,9 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
       },
     }) : new THREE.MeshBasicMaterial({
       map: null, transparent: true, opacity: 0.92,
-      side: THREE.DoubleSide, depthWrite: true, toneMapped: false,
+      side: THREE.DoubleSide, depthWrite: true,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      toneMapped: false,
     });
     // Headset (VR wave 9, lane C): one draw a poster instead of two. three.js r169 draws a transparent
     // double-sided material as a back-face pass then a front-face pass; a poster is one flat quad, so one of
@@ -884,7 +899,7 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
         if (liveCount > targetCount) {          // over ceiling: retire this one
           slot.active = false;
           slot.mesh.visible = false;
-          slot.mat.map = null;
+          if (!atlas) slot.mat.map = null;
           slot.mirrorMap = undefined;
           liveCount -= 1;
         } else {                                 // re-throw ahead into the fog
@@ -893,7 +908,7 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
           else {                                 // fork gate: retire; fill-in re-adds after
             slot.active = false;
             slot.mesh.visible = false;
-            slot.mat.map = null;
+            if (!atlas) slot.mat.map = null;
             slot.mirrorMap = undefined;
             liveCount -= 1;
           }

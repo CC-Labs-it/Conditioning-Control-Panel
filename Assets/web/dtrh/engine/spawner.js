@@ -666,7 +666,8 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
       canvas.height = Math.max(2, Math.round(h0 * shrink));
       const ctx = canvas.getContext('2d');
       ctx.drawImage(image, 0, 0, canvas.width, canvas.height); // show frame 0 now
-      const dur0 = image.duration ? image.duration / 1000 : 100;
+      const durRaw0 = image.duration ? image.duration / 1000 : 100;
+      const dur0 = (durRaw0 <= 10 ? 100 : durRaw0) * (total / Math.max(1, count));
       // cache frame 0 at the shrunk size so the loop can redraw it later
       const bitmap0 = await frameToBitmap(image, canvas.width, canvas.height);
       image.close();
@@ -681,7 +682,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
         i: 0, nextAt: performance.now() + Math.max(20, dur0),
       };
       // decode the rest in the background, then release the decoder
-      if (count > 1) decodeGifFrames(anim, canvas.width, canvas.height, count);
+      if (count > 1) decodeGifFrames(anim, canvas.width, canvas.height, count, total);
       else { try { dec.close(); } catch (e) { /* ignore */ } anim.dec = null; }
       return {
         kind: 'gif', tex, canvas, ctx, anim, aspect: w0 / h0,
@@ -699,13 +700,16 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
   // Background pass: decode frames 1..count-1 into the cached filmstrip, then
   // close the decoder. Whatever frames land keep the gif animating; a card that
   // despawns mid-decode sets anim.dead and we bail (and free the bitmaps).
-  async function decodeGifFrames(anim, w, h, count) {
+  async function decodeGifFrames(anim, w, h, count, total = count) {
     try {
-      for (let idx = 1; idx < count; idx++) {
+      const stride = total / Math.max(1, count);
+      for (let slot = 1; slot < count; slot++) {
         if (anim.dead || !anim.dec) return;
+        const idx = count === total ? slot : Math.min(total - 1, Math.floor((slot * total) / count));
         const { image } = await anim.dec.decode({ frameIndex: idx });
         if (anim.dead) { image.close(); return; }
-        const durMs = image.duration ? image.duration / 1000 : 100;
+        const rawMs = image.duration ? image.duration / 1000 : 100;
+        const durMs = (rawMs <= 10 ? 100 : rawMs) * stride;
         const bitmap = await frameToBitmap(image, w, h);
         image.close();
         if (anim.dead) { try { bitmap.close(); } catch (e) { /* ignore */ } return; }
@@ -748,7 +752,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
       scratch.height = Math.max(2, Math.round(h0 * shrink));
       const sctx = scratch.getContext('2d');
       let prevDisposal = 0, prevInfo = null;
-      const decodeFrame = async (idx) => {
+      const compositeFrame = (idx) => {
         if (prevDisposal === 2 && prevInfo) {
           for (let row = 0; row < prevInfo.height; row++) {
             const at = ((prevInfo.y + row) * w0 + prevInfo.x) * 4;
@@ -758,14 +762,17 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
         const info = reader.frameInfo(idx);
         reader.decodeAndBlitFrameRGBA(idx, rgba);
         prevDisposal = info.disposal; prevInfo = info;
+        return info.delay <= 1 ? 100 : info.delay * 10;
+      };
+      const snapshotFrame = async (durMs) => {
         wctx.putImageData(idata, 0, 0);
         sctx.clearRect(0, 0, scratch.width, scratch.height);
         sctx.drawImage(work, 0, 0, scratch.width, scratch.height);
         // snapshot is taken synchronously, so reusing scratch is safe
         const bitmap = await createImageBitmap(scratch);
-        return { bitmap, durMs: Math.max(20, (info.delay || 10) * 10) };
+        return { bitmap, durMs };
       };
-      const f0 = await decodeFrame(0);
+      const f0 = await snapshotFrame(compositeFrame(0));
       const canvas = document.createElement('canvas');
       canvas.width = scratch.width; canvas.height = scratch.height;
       const ctx = canvas.getContext('2d');
@@ -782,15 +789,26 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
       if (count > 1) {
         (async () => {
           try {
-            for (let idx = 1; idx < count; idx++) {
+            let sampleSlot = 1;
+            let nextSampleIdx = count === total ? 1 : Math.min(total - 1, Math.floor(total / count));
+            for (let idx = 1; idx < total; idx++) {
               if (anim.dead) return;
               // macrotask yield: LZW-decoding a big frame takes a few ms, and
               // several gifs can be prefetching at once - never stack them
               await new Promise((r) => setTimeout(r));
               if (anim.dead) return;
-              const f = await decodeFrame(idx);
-              if (anim.dead) { try { f.bitmap.close(); } catch (e) { /* ignore */ } return; }
-              anim.frames.push(f);
+              const frameDur = compositeFrame(idx);
+              if (idx === nextSampleIdx && sampleSlot < count) {
+                const f = await snapshotFrame(frameDur);
+                sampleSlot++;
+                nextSampleIdx = sampleSlot >= count
+                  ? total
+                  : (count === total ? sampleSlot : Math.min(total - 1, Math.floor((sampleSlot * total) / count)));
+                if (anim.dead) { try { f.bitmap.close(); } catch (e) { /* ignore */ } return; }
+                anim.frames.push(f);
+              } else if (anim.frames.length > 0) {
+                anim.frames[anim.frames.length - 1].durMs += frameDur;
+              }
             }
           } catch (e) { /* keep whatever frames we captured - the gif still loops */ }
           finally { anim.complete = true; }

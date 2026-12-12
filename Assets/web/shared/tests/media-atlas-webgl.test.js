@@ -61,3 +61,82 @@ test('createMediaAtlas fetches pre-decoded tiles on its atlasRoute and falls bac
   assert.ok(asked.includes('https://ccp.assets/pics/a.png'), 'the raw url is the fallback');
   atlas.dispose();
 });
+
+function fakeCanvasFactory(w = 256, h = 256) {
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < rgba.length; i += 4) {
+    rgba[i] = 240; rgba[i + 1] = 20; rgba[i + 2] = 60; rgba[i + 3] = 255;
+  }
+  return (cw = w, ch = h) => ({
+    width: cw,
+    height: ch,
+    getContext: () => ({
+      fillStyle: '',
+      fillRect() {},
+      drawImage() {},
+      getImageData: (_x, _y, gw, gh) => ({ data: gw === w && gh === h ? rgba : new Uint8ClampedArray(gw * gh * 4).fill(200) }),
+    }),
+  });
+}
+
+test('mediaAtlas preserves sub-4 fractional X-Atlas-Fps, normalizes 10ms ImageDecoder frames, and honors Linux WebKit UA', async () => {
+  const makeCanvas = fakeCanvasFactory(256, 256);
+  const atlas = createMediaAtlas({
+    tier: 'mid',
+    document: null,
+    makeCanvas,
+    createImageBitmap: async () => ({ width: 256, height: 256, close() {} }),
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      headers: new Map([
+        ['x-atlas-frames', '4'],
+        ['x-atlas-cols', '4'],
+        ['x-atlas-fps', '0.667'],
+        ['x-atlas-aspect', '1'],
+      ]),
+      blob: async () => new Blob([new Uint8Array([1, 2, 3])]),
+    }),
+  });
+  await atlas.setSources([{ url: 'https://ccp.assets/pics/slow.gif', kind: 'image' }]);
+  assert.equal(atlas.ready, true);
+  assert.equal(atlas.slotBinding(0).fps, 0.667);
+  atlas.dispose();
+
+  // ImageDecoder path: <= 10 ms (10000 us) frames normalize to 100 ms (10 fps), not 15 fps
+  class FakeImageDecoder {
+    constructor() { this.tracks = { ready: Promise.resolve(), selectedTrack: { frameCount: 2 } }; }
+    async decode() { return { image: { displayWidth: 64, displayHeight: 64, duration: 10000, close() {} } }; }
+    close() {}
+  }
+  const gifAtlas = createMediaAtlas({
+    tier: 'mid',
+    document: null,
+    makeCanvas,
+    ImageDecoder: FakeImageDecoder,
+    fetch: async (url) => String(url).includes('/ccp.media-atlas/')
+      ? { ok: false, status: 404, headers: new Map(), blob: async () => new Blob([]) }
+      : { ok: true, status: 200, headers: new Map(), blob: async () => new Blob([new Uint8Array([1, 2, 3])], { type: 'image/gif' }) },
+  });
+  await gifAtlas.setSources([{ url: 'https://ccp.assets/pics/fast.gif', kind: 'image' }]);
+  assert.equal(gifAtlas.ready, true);
+  assert.equal(gifAtlas.slotBinding(0).fps, 10);
+  gifAtlas.dispose();
+
+  // Linux WebKitGTK UA triggers shmCompositor mipmap bypass even when shmCompositor option is omitted
+  const prevNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)' },
+  });
+  try {
+    const wk = createMediaAtlas({ tier: 'high', document: null });
+    assert.equal(wk.texture.generateMipmaps, false);
+    assert.equal(wk.texture.minFilter, THREE.LinearFilter);
+    assert.equal(wk.tilePx, 256);
+    wk.dispose();
+  } finally {
+    if (prevNav) Object.defineProperty(globalThis, 'navigator', prevNav);
+    else delete globalThis.navigator;
+  }
+});

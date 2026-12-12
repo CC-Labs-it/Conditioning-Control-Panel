@@ -378,3 +378,18 @@ body.ix-backdrop-live .intake-screen {
   background: rgba(37, 37, 66, 0.35);
   transition: background .6s ease;
 }
+
+/* Linux WebKitGTK SHM compositor: disable backdrop-filter readback + blur */
+html.ix-shm .intake-beat,
+html.ix-shm .intake-opt,
+html.ix-shm .intake-beat input[type="text"],
+html.ix-shm .intake-done,
+html.ix-shm .intake-fatal,
+html.ix-shm .intake-overlay,
+html.ix-shm .intake-briefing,
+html.ix-shm .intake-consent-card,
+html.ix-shm .intake-routeblock,
+html.ix-shm .intake-cert {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}

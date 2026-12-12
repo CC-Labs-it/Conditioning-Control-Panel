@@ -31,14 +31,14 @@ function raceOrigin(u) { return u.protocol === 'ccp-race:' && u.host === 'game' 
 function mediaHost(u) { return u.protocol === 'https:' && u.host === MEDIA_HOST && !u.username && !u.password; }
 function mediaTarget(pathname) { return MEDIA_PATHS.some(p => pathname.startsWith(p)) ? pathname : '/ccp.assets' + pathname; }
 // The asset server url for a path on it, with the run's token (the server's gate) and the player's range.
-function serverRequest(net, server, pathname, search, request) {
+function serverRequest(net, server, pathname, search, request, forwardOrigin = true) {
   const target = new URL(server.origin);
   target.pathname = pathname; target.search = search;
   target.searchParams.set('ccp_t', server.searchParams.get('ccp_t'));
   const headers = new Headers();
   const range = request.headers.get('range');
   if (range) headers.set('range', range);
-  const reqOrigin = request.headers.get('origin');
+  const reqOrigin = forwardOrigin ? request.headers.get('origin') : null;
   if (reqOrigin) headers.set('origin', reqOrigin);
   return net.fetch(target.href, { method: request.method, headers });
 }
@@ -135,7 +135,11 @@ function allowedRequest(raw, origin, relay = null) {
 }
 
 function allowedPermission(permission, origin, requestingUrl) {
-  if (permission !== 'gamepad' && permission !== 'fullscreen') return false;
+  if (permission === 'pointerLock') {
+    if (origin !== RACE_ORIGIN) return false;
+  } else if (permission !== 'gamepad' && permission !== 'fullscreen') {
+    return false;
+  }
   try { const u = new URL(requestingUrl); return origin === RACE_ORIGIN ? raceOrigin(u) : u.origin === origin; } catch { return false; }
 }
 
@@ -154,12 +158,15 @@ function start({ app, BrowserWindow, ipcMain, session, net, screen }, io = proce
   if (backend !== 'x11' && backend !== 'wayland') { app.quit(); return; }
   const env = io.env || process.env;
   const swRender = env.CCP_RACE_SW_RENDER === '1' || env.LIBGL_ALWAYS_SOFTWARE === '1';
+  const forceWebgl2 = env.CCP_RACE_FORCE_WEBGL2 === '1'
+    || (typeof app.commandLine.hasSwitch === 'function' && app.commandLine.hasSwitch('force-webgl2'));
+  const wantWebgpu = !swRender && !forceWebgl2;
   app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
   app.commandLine.appendSwitch('ignore-gpu-blocklist');
   // Software fallback stays gated behind CCP_RACE_SW_RENDER=1 or LIBGL_ALWAYS_SOFTWARE=1 so hardware GPUs
   // keep full WebGPU/Vulkan/ANGLE acceleration while software VMs still fall back cleanly.
   if (swRender) app.commandLine.appendSwitch('enable-unsafe-swiftshader');
-  if (!swRender && env.CCP_RACE_FORCE_WEBGL2 !== '1') {
+  if (wantWebgpu) {
     app.commandLine.appendSwitch('enable-unsafe-webgpu');
     app.commandLine.appendSwitch('enable-features', 'Vulkan,WebGPU');
   }
@@ -202,7 +209,8 @@ function start({ app, BrowserWindow, ipcMain, session, net, screen }, io = proce
     ses.protocol.handle('ccp-race', request => {
       const incoming = new URL(request.url);
       if (!raceOrigin(incoming) || !['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 403 });
-      return serverRequest(net, url, incoming.pathname, incoming.search, request);
+      // Strip Origin on same-origin ccp-race:// page/module fetches so WebAssetServer serves ES modules without CORS aborts.
+      return serverRequest(net, url, incoming.pathname, incoming.search, request, false);
     });
     // https://ccp.assets/<rel> is the asset server's /ccp.assets/<rel>, and https://ccp.assets/ccp.race-folder/<gen>/<rel>
     // maps straight to /ccp.race-folder/<gen>/<rel> on the asset server (its CORS/token gate stays intact).

@@ -110,22 +110,27 @@ namespace ConditioningControlPanel.Services
         public static string? UsePlaybin3Default(string? current) => current is null ? "1" : null;
 
         /// <summary>
-        /// Under WEBKIT_DMABUF_RENDERER_FORCE_SHM=1 on high-Hz monitors (e.g. 500 Hz / 360 Hz / 144 Hz),
+        /// Under WEBKIT_DMABUF_RENDERER_FORCE_SHM=1 on high-Hz monitors (e.g. 500 Hz / 350 Hz / 144 Hz),
         /// WebKitGTK's DisplayLink runs requestAnimationFrame at full monitor Hz. WebKitGTK 2.54.4 accepts
-        /// WEBKIT_DISPLAY_REFRESH_THROTTLE_FPS only when it evenly divides the display refresh rate; "20"
-        /// divides 60/100/120/180/240/300/360/500 Hz cleanly, cutting WebKitWebProcess main-thread CPU.
+        /// WEBKIT_DISPLAY_REFRESH_THROTTLE_FPS only when it evenly divides the display refresh rate and sits
+        /// strictly below it. Target >= 60 fps (or 50..59 fallback above 100 Hz such as 165 -> 55) so
+        /// interactive WebKitGTK games (arcademy, intake, goon, raceclassic) stay smooth without 500 Hz SHM spin.
         /// </summary>
         public const string DisplayRefreshThrottleFps = "WEBKIT_DISPLAY_REFRESH_THROTTLE_FPS";
 
-        private static readonly int[] ThrottleFpsCandidates = { 20, 24, 18, 15, 25, 30, 16, 12, 10 };
-
-        /// <summary>Picks an even divisor near 20 fps for <paramref name="refreshRateHz"/>, or "20" when unknown.</summary>
+        /// <summary>Picks the smallest integer divisor of <paramref name="refreshRateHz"/> strictly below
+        /// <paramref name="refreshRateHz"/> targeting >= 60 fps (with 50..59 fallback above 100 Hz), or null
+        /// when already <= 60 Hz or unknown.</summary>
         public static string? ChooseDisplayRefreshThrottleFps(int? refreshRateHz)
         {
-            if (refreshRateHz is not { } hz || hz <= 0) return "20";
-            if (hz <= 24) return null;
-            foreach (var fps in ThrottleFpsCandidates)
-                if (fps < hz && hz % fps == 0) return fps.ToString(CultureInfo.InvariantCulture);
+            if (refreshRateHz is not { } hz || hz <= 60) return null;
+            for (int fps = 60; fps < hz; fps++)
+                if (hz % fps == 0) return fps.ToString(CultureInfo.InvariantCulture);
+            if (hz > 100)
+            {
+                for (int fps = 59; fps >= 50; fps--)
+                    if (hz % fps == 0) return fps.ToString(CultureInfo.InvariantCulture);
+            }
             return null;
         }
 

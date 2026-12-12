@@ -68,6 +68,9 @@ import { spiralPalette } from '../core/palette.js';
 import { recordSpiral } from '../core/spiralLog.js';
 import { noteMedia } from '../core/mediaLog.js';
 import { tintColorOptions } from './optionTint.js';
+import { canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas } from '../../shared/gif-canvas.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
 
 /* ----------------------------------------------------------------------------
  * CAPTCHA item family (Verify* mechanics) — lazy, guarded layer load.
@@ -670,7 +673,16 @@ function fadeLayerIn(node, inMs) {
 function fadeLayerOutRemove(node, outMs, removeMs) {
   try { if (node && node.dataset) node.dataset.ibFadingOut = '1'; } catch (_e) {}
   let removed = false;
-  const kill = () => { if (removed) return; removed = true; try { node.remove(); } catch (_e) {} };
+  const kill = () => {
+    if (removed) return; removed = true;
+    try {
+      if (node && typeof node.querySelectorAll === 'function') {
+        const list = node.querySelectorAll('canvas');
+        for (let i = 0; i < list.length; i++) if (isGifCanvas(list[i])) disposeGifCanvas(list[i]);
+      }
+    } catch (_e) {}
+    try { node.remove(); } catch (_e) {}
+  };
   try {
     node.style.transition = 'opacity ' + (outMs || 800) + 'ms ease';
     node.style.opacity = '0';
@@ -1316,10 +1328,12 @@ export function createBeats({ root, effects, audio, steering, reward, caps, back
             try {
               if (!gifs.length) return;
               const g = gifs[Math.floor(Math.random() * gifs.length)];
-              const im = document.createElement('img');
+              const useGif = ANIM_IMG_RE.test(String(g || '')) && canUseGifCanvas(document, g);
+              const im = useGif ? createGifCanvas(document, g) : document.createElement('img');
               im.className = 'ixev-gifflash';
-              im.src = g; im.alt = ''; im.draggable = false;
+              if (!useGif) { im.src = g; im.alt = ''; im.draggable = false; }
               rootEl.appendChild(im);
+              if (useGif) after(() => { try { disposeGifCanvas(im); } catch (_e) {} }, 1050);
             } catch (_e) {}
           }, 180);
           // 4) close the window (abort) — ~1.2s total
@@ -2238,7 +2252,9 @@ export function createBeats({ root, effects, audio, steering, reward, caps, back
           wrap.appendChild(cv);
           card.appendChild(wrap);
 
-          let img = new Image();
+          const srcUrl = gifs[(Math.random() * gifs.length) | 0];
+          const useGif = ANIM_IMG_RE.test(String(srcUrl || '')) && canUseGifCanvas(document, srcUrl);
+          let img = useGif ? createGifCanvas(document) : new Image();
           let timer = 0;
           let killed = false;
           const draw = () => {
@@ -2280,17 +2296,23 @@ export function createBeats({ root, effects, audio, steering, reward, caps, back
             if (killed) return;
             killed = true;
             if (timer) { try { clearInterval(timer); } catch (_e) {} timer = 0; }
-            try { if (img) { img.onload = null; img.onerror = null; img.src = ''; } } catch (_e) {}
+            try {
+              if (img) {
+                if (isGifCanvas(img)) disposeGifCanvas(img);
+                else { img.onload = null; img.onerror = null; img.src = ''; }
+              }
+            } catch (_e) {}
             img = null;
             try { wrap.remove(); } catch (_e) {}
           };
-          img.onerror = kill;
-          img.onload = () => {
+          const onImgLoad = () => {
             if (killed) return;
             draw();
             if (!reduced) timer = setInterval(draw, CORRUPT_GIF_FRAME_MS);
           };
-          try { img.src = gifs[(Math.random() * gifs.length) | 0]; } catch (_e) { kill(); return noop; }
+          img.addEventListener('error', kill, { once: true });
+          img.addEventListener('load', onImgLoad, { once: true });
+          try { img.src = srcUrl; } catch (_e) { kill(); return noop; }
           return kill;
         } catch (_e) { return noop; }
       }
@@ -2451,10 +2473,17 @@ export function createBeats({ root, effects, audio, steering, reward, caps, back
       // teardown in cleanups[]. On import failure: emits a seam-log and calls
       // onFail() so the caller can restore/retire its own fallback visual.
       function mountLoomSpiral(host, alpha, onFail) {
-        let cancelled = false, raf = 0, canvas = null;
+        let cancelled = false, raf = 0, canvas = null, field = null;
         cleanups.push(() => {
           cancelled = true;
           if (raf) { try { cancelAnimationFrame(raf); } catch (_e) {} raf = 0; }
+          try {
+            if (field && field.gl) {
+              const lose = field.gl.getExtension('WEBGL_lose_context');
+              if (lose) lose.loseContext();
+            }
+          } catch (_e) {}
+          field = null;
           // NOTE: the canvas is intentionally NOT removed here. Every caller
           // wraps it in a fullscreen layer that fades OUT and self-removes
           // (fadeLayerOutRemove), so the last painted frame stays visible
@@ -2484,7 +2513,6 @@ export function createBeats({ root, effects, audio, steering, reward, caps, back
             if (!ctx) { canvas = null; return; }
             host.appendChild(canvas);
             // separate offscreen WebGL field (null -> pure-2D fallback path)
-            let field = null;
             try {
               const off = document.createElement('canvas');
               off.width = w; off.height = h;
@@ -3586,9 +3614,10 @@ export function createBeats({ root, effects, audio, steering, reward, caps, back
             // noteMedia rides the pick (core/mediaLog.js) so the archive can
             // list the backdrop among the run's issued payloads.
             const g = noteMedia(gifPool[Math.floor(Math.random() * gifPool.length)], 'gif');
-            const gimg = document.createElement('img');
+            const useGif = ANIM_IMG_RE.test(String(g || '')) && canUseGifCanvas(document, g);
+            const gimg = useGif ? createGifCanvas(document, g) : document.createElement('img');
             gimg.className = 'ib-breathgif';
-            gimg.src = g; gimg.alt = ''; gimg.draggable = false;
+            if (!useGif) { gimg.src = g; gimg.alt = ''; gimg.draggable = false; }
             back.appendChild(gimg);
           } else {
             // no gifs -> low-alpha spiral; if that import fails too, drop the
@@ -4392,6 +4421,15 @@ const IB_CSS = `
   .ib-q { font-size: 30px; }
   .ib-btn, .ib-opt { font-size: 20px; padding: 17px 18px; }
   .ib-mantra-say { font-size: 32px; }
+}
+
+html.ix-shm .ib-card,
+html.ix-shm .ib-btn,
+html.ix-shm .ib-opt,
+html.ix-shm .ib-mantra-input,
+html.ix-shm .ib-bubble {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 `;
 

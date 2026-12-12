@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading.Tasks;
@@ -12,8 +13,11 @@ using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Services.Race;
 using Newtonsoft.Json.Linq;
+using Serilog.Core;
+using Serilog.Events;
 using Xunit;
 namespace CCP.Avalonia.Tests;
+[Collection(RunsAloneCollection.Name)]
 public sealed class LinuxRaceHostTests
 {
     internal static Process StartCat(string program = "/bin/cat") => Process.Start(new ProcessStartInfo("/usr/bin/setsid", program) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true })!;
@@ -95,6 +99,103 @@ public sealed class LinuxRaceHostTests
         Assert.False(swEnv.ContainsKey("ELECTRON_RUN_AS_NODE"));
         Assert.Equal("1", swEnv["CCP_RACE_SW_RENDER"]);
         Assert.False(swEnv.ContainsKey("__NV_PRIME_RENDER_OFFLOAD"));
+        Assert.False(env.ContainsKey("CCP_RACE_FORCE_WEBGL2"));
+
+        // Non-WebGPU games get CCP_RACE_FORCE_WEBGL2=1 unless already set by the user
+        var webgl2Env = new Dictionary<string, string?>();
+        LinuxRaceHost.ConfigureShellEnvironment(webgl2Env, dualNvidia, softwareRender: false, forceWebgl2: true);
+        Assert.Equal("1", webgl2Env["CCP_RACE_FORCE_WEBGL2"]);
+        Assert.Equal("1", webgl2Env["__NV_PRIME_RENDER_OFFLOAD"]);
+
+        var overrideEnv = new Dictionary<string, string?> { ["CCP_RACE_FORCE_WEBGL2"] = "0" };
+        LinuxRaceHost.ConfigureShellEnvironment(overrideEnv, dualNvidia, softwareRender: false, forceWebgl2: true);
+        Assert.Equal("0", overrideEnv["CCP_RACE_FORCE_WEBGL2"]);
+    }
+
+    [Fact]
+    public async Task StartReading_LogsBoundedStderrLinesWithoutDroppingStdout()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        await AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            if (Application.Current is null)
+                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia()
+                    .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+
+            TopLevelFrameSource.ResetSharedBeatsForTests();
+            var oldLogger = Serilog.Log.Logger;
+            var sink = new StderrLogCapture();
+            Serilog.Log.Logger = new Serilog.LoggerConfiguration().MinimumLevel.Warning().WriteTo.Sink(sink).CreateLogger();
+            var win = new GameWindow(GameWindow.Games[GameWindow.BackRoomId]);
+            win.ShellFailedHandler = () => { };
+            var start = new ProcessStartInfo("/usr/bin/setsid")
+            {
+                UseShellExecute = false,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+            };
+            start.ArgumentList.Add("/bin/sh");
+            start.ArgumentList.Add("-c");
+            start.ArgumentList.Add(
+                "printf '{\"type\":\"shell-loaded\",\"displayBackend\":\"x11\"}\\n'; " +
+                "printf '\\n   \\n' >&2; " +
+                "i=1; while [ $i -le 40 ]; do " +
+                "  if [ $i -eq 1 ]; then printf 'err-01-%0600d\\n' 0 >&2; " +
+                "  else printf 'err-%02d\\n' $i >&2; fi; " +
+                "  i=$((i+1)); " +
+                "done; " +
+                "cat >/dev/null");
+            var proc = Process.Start(start)!;
+            LinuxRaceHost? host = null;
+            try
+            {
+                host = new LinuxRaceHost(win, proc, x11Listening: () => true, launchBackend: "x11");
+                host.StartReading();
+
+                var deadline = DateTime.UtcNow.AddSeconds(5);
+                while (DateTime.UtcNow < deadline && (sink.Events.Count < 32 || host.IsAlive))
+                {
+                    if (sink.Events.Count >= 32)
+                    {
+                        proc.StandardInput.Close();
+                        Dispatcher.UIThread.RunJobs();
+                        if (!host.IsAlive) break;
+                    }
+                    await Task.Delay(25);
+                    Dispatcher.UIThread.RunJobs();
+                }
+
+                var stderrEvents = System.Linq.Enumerable.ToArray(sink.Events);
+                Assert.Equal(32, stderrEvents.Length);
+                var lines = Array.ConvertAll(stderrEvents, e => ((ScalarValue)e.Properties["Line"]).Value as string ?? "");
+                Assert.All(lines, line => Assert.False(string.IsNullOrWhiteSpace(line)));
+                Assert.StartsWith("err-01-", lines[0], StringComparison.Ordinal);
+                Assert.EndsWith("...", lines[0], StringComparison.Ordinal);
+                Assert.Equal(515, lines[0].Length);
+                Assert.Equal("err-32", lines[31]);
+            }
+            finally
+            {
+                try { if (!proc.HasExited) proc.StandardInput.Close(); } catch { }
+                host?.Dispose();
+                win.Close();
+                GameWindow.ResetShellFailedGamesForTests();
+                Serilog.Log.Logger = oldLogger;
+                TopLevelFrameSource.ResetSharedBeatsForTests();
+            }
+        });
+    }
+
+    private sealed class StderrLogCapture : ILogEventSink
+    {
+        internal readonly ConcurrentQueue<LogEvent> Events = new();
+        public void Emit(LogEvent logEvent)
+        {
+            if (logEvent.Level == LogEventLevel.Warning && logEvent.MessageTemplate.Text.StartsWith("[GameShell:", StringComparison.Ordinal))
+                Events.Enqueue(logEvent);
+        }
     }
 
     [Fact]

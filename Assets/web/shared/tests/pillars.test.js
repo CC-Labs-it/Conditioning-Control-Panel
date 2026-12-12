@@ -58,6 +58,9 @@ test('shared pillar sources stay renderer-agnostic and game-free', () => {
   const atlas = readFileSync(new URL('../mediaAtlas.js', import.meta.url), 'utf8');
   assert.match(atlas, /from 'three';/, 'bare three: the page importmap picks the WebGL or WebGPU build');
   assert.doesNotMatch(atlas, /three\/webgpu/);
+  assert.match(atlas, /Math\.max\(0\.5,/, 'GIF atlas fps preserves sub-4 slow animations down to 0.5 fps');
+  assert.match(atlas, /frame\.duration > 10000 \? frame\.duration : 100000/, 'GIF frame delays <= 10 ms normalize to 100 ms');
+  assert.match(atlas, /isLinuxWebKit/, 'Linux WebKitGTK bypasses DataArrayTexture mipmaps');
   for (const f of ['quality.js', 'deviceClass.js', 'mediaBudget.js', 'gif-canvas.js', 'scrolllerFeed.js', 'scrolllerMark.js', 'loomField.js', 'loomSpiral.js']) {
     const s = readFileSync(new URL('../' + f, import.meta.url), 'utf8');
     assert.doesNotMatch(s, /from ['"]three/, f + ' needs no three.js');

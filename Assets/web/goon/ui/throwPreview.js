@@ -56,6 +56,9 @@
  * ==========================================================================*/
 
 import { GoonPayloadKind } from '../core/contracts.js';
+import { canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas } from '../../shared/gif-canvas.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
 
 /** The wire prefix exec/media.js keys peer artifacts by. Frozen with the spec. */
 export const XFER_TAG_PREFIX = 'xfer:';
@@ -405,8 +408,9 @@ export function createPreview({ kind, payload = null, cls = 'gg-throw-live', gif
   if (!res) return null;
 
   const isVideo = res.mediaKind === 'video';
+  const useGif = !isVideo && ANIM_IMG_RE.test(res.url) && canUseGifCanvas(d, res.url);
   let node = null;
-  try { node = d.createElement(isVideo ? 'video' : 'img'); } catch (_e) { node = null; }
+  try { node = useGif ? createGifCanvas(d) : d.createElement(isVideo ? 'video' : 'img'); } catch (_e) { node = null; }
   if (!node) { res.release(); return null; }
   node.className = cls;
 
@@ -424,7 +428,7 @@ export function createPreview({ kind, payload = null, cls = 'gg-throw-live', gif
       node.setAttribute('playsinline', '');
       node.setAttribute('loop', '');
     } catch (_e) { /* stub DOM */ }
-  } else {
+  } else if (!useGif) {
     try { node.alt = ''; node.decoding = 'async'; } catch (_e) { /* stub DOM */ }
   }
 
@@ -454,7 +458,9 @@ export function createPreview({ kind, payload = null, cls = 'gg-throw-live', gif
     if (dead) return;
     dead = true;
     clearInterval(sampleTimer);
-    if (isVideo) {
+    if (isGifCanvas(node)) {
+      try { disposeGifCanvas(node); } catch (_e) { /* ignore */ }
+    } else if (isVideo) {
       // exec/videos.js's teardown, verbatim: a <video> that keeps its src keeps
       // its decoder, and the node being gone does not release either.
       try { if (typeof node.pause === 'function') node.pause(); } catch (_e) { /* ignore */ }

@@ -955,7 +955,8 @@ html.ae-touch .g-de-tile.is-gone{filter:none}
 html.ae-touch .g-de-stage[data-phase="resurface"] .g-de-tile{filter:brightness(1.5)}
 html.ae-touch .g-de-bd-lens::before,html.ae-touch .g-de-bd-lens::after{
   mix-blend-mode:normal;opacity:.55}
-html.ae-touch .g-de-p-glitch.is-on{backdrop-filter:none;-webkit-backdrop-filter:none}
+html.ae-touch .g-de-p-glitch.is-on,
+html.ae-shm .g-de-p-glitch.is-on{backdrop-filter:none;-webkit-backdrop-filter:none}
 /* the merge ceremony, transform/opacity only: the glyph still POPS, it just
    stops asking for a brightness pass on the frame the new name lands. */
 html.ae-touch .g-de-tile.is-merged .g-de-glyph{animation:g-de-glyphpop-t .42s ease-out 1}

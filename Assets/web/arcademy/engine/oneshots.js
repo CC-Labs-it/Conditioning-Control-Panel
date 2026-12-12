@@ -63,7 +63,10 @@ import {
   burstCountForHeat, burstOpacityForHeat,
 } from './curves.js';
 import { rand, pickFrom, hasDom, mediaEl, budgetedKind, isVideoUrl, isGifUrl, plateEl } from './util.js';
+import { canUseGifCanvas, createGifCanvas } from '../../shared/gif-canvas.js';
 import { createEscapeGuard } from './escape.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
 
 /** The ceiling on a lengthened sub_flash. A word that outlives this stops being
  *  a subliminal and becomes a caption; the class asking about it still has to
@@ -160,8 +163,9 @@ export function createOneshots(ctx) {
       if (wantImage) {
         const url = opts.url || ctx.assetUrlSync('still');
         if (url) {
-          const img = document.createElement('img');
-          img.src = url;
+          const useGif = ANIM_IMG_RE.test(String(url)) && canUseGifCanvas(document, url);
+          const img = useGif ? createGifCanvas(document, url) : document.createElement('img');
+          if (!useGif) img.src = url;
           img.className = 'ae-sub ae-sub-' + variant.name;
           return img;
         }

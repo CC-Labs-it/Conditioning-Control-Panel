@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Services.Audio;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -228,7 +229,7 @@ public sealed class DuckRecoveryTests : IDisposable
     }
 
     [Fact]
-    public void LaunchRestoresARestartedAppByNameAndDropsTheJournal()
+    public void LaunchRestoresARestartedAppByNameAndRetainsUnlandedEntries()
     {
         DuckRecovery.SavePulse(Journal, new Dictionary<int, DuckRecovery.PulseStream>
         {
@@ -243,7 +244,132 @@ public sealed class DuckRecoveryTests : IDisposable
         audio.RecoverDucks();
         audio.Drain();
         Assert.Equal(new[] { "set-sink-input-volume 12 60000 60000" }, sets);   // never our own stream
+        var remaining = DuckRecovery.LoadPulse(Journal);
+        var gone = Assert.Single(remaining);
+        Assert.Equal(8, gone.Key);
+        Assert.Equal((4343, "gone-app"), (gone.Value.Pid, gone.Value.Name));
+        Assert.Equal(new[] { "50000", "50000" }, gone.Value.Volumes);
+    }
+
+    [Fact]
+    public void LaunchRecoveryRetainsUnlandedEntriesAcrossLaunchesUntilAppReturnsAndDeletesFile()
+    {
+        var gonePid = Environment.ProcessId == 4343 ? 4344 : 4343;
+        var goneRestartedPid = Environment.ProcessId == 6666 ? 6667 : 6666;
+        DuckRecovery.SavePulse(Journal, new Dictionary<int, DuckRecovery.PulseStream>
+        {
+            [7] = new(SpotifyPid, "spotify", new[] { "60000", "60000" }),
+            [8] = new(gonePid, "gone-app", new[] { "50000", "50000" }),
+        });
+        var listing = "[]";
+        var sets = new List<string>();
+        var audio = new LibVlcAudio(args => args.StartsWith("-f json") ? listing : Record(sets, args), Journal);
+
+        // Launch 1: neither app is playing -> both entries remain on disk
+        audio.RecoverDucks();
+        audio.Drain();
+        Assert.Empty(sets);
+        Assert.Equal(2, DuckRecovery.LoadPulse(Journal).Count);
+
+        // Launch 2: spotify starts playing -> spotify lands and is removed, gone-app stays
+        listing = "[" + Stream(12, RestartedSpotifyPid, "spotify", 13107) + "]";
+        audio.RecoverDucks();
+        audio.Drain();
+        Assert.Equal(new[] { "set-sink-input-volume 12 60000 60000" }, sets);
+        var afterSecond = DuckRecovery.LoadPulse(Journal);
+        Assert.Equal("gone-app", Assert.Single(afterSecond).Value.Name);
+
+        // Launch 3: gone-app returns -> restored and journal deleted
+        sets.Clear();
+        listing = "[" + Stream(20, goneRestartedPid, "gone-app", 10000) + "]";
+        audio.RecoverDucks();
+        audio.Drain();
+        Assert.Equal(new[] { "set-sink-input-volume 20 50000 50000" }, sets);
         Assert.False(File.Exists(Journal));
+    }
+
+    [Fact]
+    public void RecoverPulsePreservesAllEntriesWhenPactlFails()
+    {
+        DuckRecovery.SavePulse(Journal, new Dictionary<int, DuckRecovery.PulseStream>
+        {
+            [7] = new(SpotifyPid, "spotify", new[] { "60000", "60000" }),
+        });
+        int restored = DuckRecovery.RecoverPulse(Journal, _ => throw new InvalidOperationException("pulse unavailable"), Environment.ProcessId);
+        Assert.Equal(0, restored);
+        Assert.Equal("spotify", Assert.Single(DuckRecovery.LoadPulse(Journal)).Value.Name);
+    }
+
+    [Fact]
+    public void CarriedOverUnlandedEntryDoesNotCollideWhenSameSinkInputIndexIsReusedByAnotherApp()
+    {
+        var firefoxPid = Environment.ProcessId == 7777 ? 7778 : 7777;
+        DuckRecovery.SavePulse(Journal, new Dictionary<int, DuckRecovery.PulseStream>
+        {
+            [7] = new(SpotifyPid, "spotify", new[] { "60000", "60000" }),
+        });
+        var listing = "[" + Stream(7, firefoxPid, "firefox", 65536) + "]";
+        var sets = new List<string>();
+        var audio = new LibVlcAudio(args => args.StartsWith("-f json") ? listing : Record(sets, args), Journal);
+        ConditioningControlPanel.CoreSettings.Current.MasterVolume = 100;
+
+        try
+        {
+            audio.RecoverDucks();
+            audio.Drain();
+            Assert.Empty(sets);
+
+            // PulseAudio reused sink-input index 7 for firefox; ducking firefox must NOT overwrite spotify's recovery entry.
+            audio.Duck(80);
+            audio.Drain();
+            var duringDuck = DuckRecovery.LoadPulse(Journal);
+            Assert.Equal(2, duringDuck.Count);
+            Assert.Equal("firefox", duringDuck[7].Name);
+            var carried = Assert.Single(duringDuck, kv => kv.Key < 0 && kv.Value.Name == "spotify");
+            Assert.Equal(new[] { "60000", "60000" }, carried.Value.Volumes);
+
+            // Unducking restores firefox on index 7 while preserving spotify's carried entry.
+            sets.Clear();
+            audio.Unduck(-1);
+            audio.Drain();
+            Assert.Equal(new[] { "set-sink-input-volume 7 65536 65536" }, sets);
+            var afterUnduck = DuckRecovery.LoadPulse(Journal);
+            var stillOwed = Assert.Single(afterUnduck);
+            Assert.Equal("spotify", stillOwed.Value.Name);
+            Assert.Equal(new[] { "60000", "60000" }, stillOwed.Value.Volumes);
+        }
+        finally { audio.Shutdown(); }
+    }
+
+    [Fact]
+    public void ToPersistUnique_KeepsLiveKeysAndRelocatesCollidingParkedEntries()
+    {
+        var live = new Dictionary<int, string> { [7] = "firefox" };
+        var parked = new Dictionary<int, string> { [7] = "spotify", [-1] = "vlc" };
+        var merged = DuckRecoveryRule.ToPersistUnique(live, parked);
+        Assert.Equal(3, merged.Count);
+        Assert.Equal("firefox", merged[7]);
+        Assert.Equal("vlc", merged[-1]);
+        Assert.Equal("spotify", merged[-2]);
+    }
+
+    [Fact]
+    public void RestoreDucksForBackstop_RestoresLiveAndJournalledStreamsWithinBudget()
+    {
+        var listing = "[" + Stream(7, SpotifyPid, "spotify", 65536) + "]";
+        var sets = new List<string>();
+        var audio = new LibVlcAudio(args => args.StartsWith("-f json") ? listing : Record(sets, args), Journal);
+        ConditioningControlPanel.CoreSettings.Current.MasterVolume = 100;
+        try
+        {
+            audio.Duck(80);
+            audio.Drain();
+            sets.Clear();
+            audio.RestoreDucksForBackstop(1500);
+            Assert.Equal(new[] { "set-sink-input-volume 7 65536 65536" }, sets);
+            Assert.False(File.Exists(Journal));
+        }
+        finally { audio.Shutdown(); }
     }
 
     [Fact]

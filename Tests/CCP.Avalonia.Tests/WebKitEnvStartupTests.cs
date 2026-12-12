@@ -197,11 +197,12 @@ public class WebKitEnvStartupTests
     }
 
     [Theory]
-    [InlineData(true, null, null, null, "=20", "unset")]
-    [InlineData(true, null, "144", null, "=24", "unset")]
-    [InlineData(false, null, null, null, "unset", "unset")]
-    [InlineData(true, "60", null, null, "=60", "=60")]
-    [InlineData(true, null, null, "WEBKIT_DISABLE_DMABUF_RENDERER", "unset", "unset")]
+    [InlineData(true, null, null, null, "unset", "unset")]
+    [InlineData(true, null, "144", null, "=72", "unset")]
+    [InlineData(true, null, "500", null, "=100", "unset")]
+    [InlineData(false, null, "500", null, "unset", "unset")]
+    [InlineData(true, "60", "500", null, "=60", "=60")]
+    [InlineData(true, null, "500", "WEBKIT_DISABLE_DMABUF_RENDERER", "unset", "unset")]
     public void StartupThrottlesDisplayRefreshOnlyForForceShmAndKeepsOutOfChildProcesses(
         bool nvidia, string? userThrottle, string? refreshHz, string? disableName, string expectedNative, string expectedChild)
     {
@@ -234,10 +235,10 @@ public class WebKitEnvStartupTests
     }
 
     [Theory]
-    [InlineData("500", "=20", "=100")]
-    [InlineData("144", "=24", "=72")]
-    [InlineData("120", "=20", "=60")]
-    [InlineData(null, "=20", "unset")]
+    [InlineData("500", "=100", "=100")]
+    [InlineData("144", "=72", "=72")]
+    [InlineData("120", "=60", "=60")]
+    [InlineData(null, "=100", "unset")]
     public void WebKitRaceFlagUsesHighRateThrottleWhileMainProcessStaysAtDefault(string? refreshHz, string expectedMainThrottle, string expectedRaceThrottle)
     {
         if (!OperatingSystem.IsLinux()) Assert.Skip("WebKitGTK and the libc environment are Linux only.");

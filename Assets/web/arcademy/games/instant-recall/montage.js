@@ -95,6 +95,7 @@
 
 import { makeTaggedRoll } from '../../core/rng.js';
 import { adoptVideo } from '../../engine/util.js';
+import { canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas } from '../../../shared/gif-canvas.js';
 
 export const MONTAGE = Object.freeze({
   /** Target CELL count by tier, before the density multiplier and before the
@@ -206,6 +207,7 @@ export function solveGrid(o = {}) {
  * -------------------------------------------------------------------------- */
 const VIDEO_EXT_RE = /\.(mp4|webm|m4v)(\?|#|$)/i;
 const GIF_RE = /\.gif(\?|#|$)/i;
+const ANIM_IMG_RE = /\.(gif|webp|apng)(\?|#|$)/i;
 
 export function isVideoUrl(url) { return VIDEO_EXT_RE.test(String(url || '')); }
 export function isGifUrl(url) { return GIF_RE.test(String(url || '')); }
@@ -226,6 +228,19 @@ export function releaseVideo(node) {
   try { node._irReleasing = true; } catch (e) { /* ignore */ }
   try { node.pause?.(); } catch (e) { /* ignore */ }
   try { node.removeAttribute?.('src'); node.load?.(); } catch (e) { /* ignore */ }
+}
+
+export function releaseMedia(node) {
+  if (!node) return;
+  releaseVideo(node);
+  if (isGifCanvas(node)) {
+    try { disposeGifCanvas(node); } catch (e) { /* ignore */ }
+  }
+}
+
+function useGifCanvasFor(url) {
+  return !isVideoUrl(url) && ANIM_IMG_RE.test(String(url || ''))
+    && typeof document !== 'undefined' && canUseGifCanvas(document, url);
 }
 
 /** Build the media element for a url. Never throws; broken media self-removes. */
@@ -257,6 +272,19 @@ export function mediaElFor(url) {
     }
     return v;
   }
+  if (useGifCanvasFor(url)) {
+    const gc = createGifCanvas(document);
+    if (!gc) return null;
+    gc.className = 'g-ir-media';
+    try { gc.setAttribute('draggable', 'false'); } catch (e) { /* DOM double */ }
+    if (typeof gc.addEventListener === 'function') {
+      gc.addEventListener('error', () => {
+        try { disposeGifCanvas(gc); } catch (e) { /* ignore */ }
+      }, { once: true });
+    }
+    gc.src = url;
+    return gc;
+  }
   const img = el('img', 'g-ir-media');
   if (!img) return null;
   img.alt = '';
@@ -272,32 +300,34 @@ export function mediaElFor(url) {
 }
 
 /** Paint a url into a face, RECYCLING the existing element when the kind
- *  matches (a re-mint per repaint is an allocation storm for <img> and a whole
- *  media-player teardown for <video>). */
+ *  matches (a re-mint per repaint is an allocation storm for <img>, a
+ *  buffer churn for gif-canvas, and a whole media-player teardown for <video>). */
 export function paintFace(face, url) {
   if (!face || !face.appendChild) return null;
   const kids = face.children || [];
   const existing = kids.length ? kids[0] : null;
   if (existing && existing._irUrl === url) return existing;
   if (!url) {
-    if (existing) { releaseVideo(existing); try { existing.remove(); } catch (e) { /* ignore */ } }
+    if (existing) { releaseMedia(existing); try { existing.remove(); } catch (e) { /* ignore */ } }
     return null;
   }
   if (existing) {
-    const wantVid = isVideoUrl(url);
-    const isVid = String(existing.tagName || '').toUpperCase() === 'VIDEO';
-    if (wantVid === isVid) {
+    const wantKind = isVideoUrl(url) ? 'video' : (useGifCanvasFor(url) ? 'gif' : 'img');
+    const curKind = String(existing.tagName || '').toUpperCase() === 'VIDEO'
+      ? 'video'
+      : (isGifCanvas(existing) ? 'gif' : 'img');
+    if (wantKind === curKind) {
       existing._irUrl = url;
       try {
         existing.src = url;
-        if (isVid) {
+        if (curKind === 'video') {
           if (existing.load) existing.load();
           if (existing.play) { const p = existing.play(); if (p && p.catch) p.catch(() => {}); }
         }
         return existing;
       } catch (e) { /* fall through to replace */ }
     }
-    releaseVideo(existing);
+    releaseMedia(existing);
     try { existing.remove(); } catch (e) { /* ignore */ }
   }
   const media = mediaElFor(url);
@@ -939,7 +969,7 @@ export function createMontage(o = {}) {
       if (tile.faces) {
         for (const f of tile.faces) {
           if (!f || !f.children) continue;
-          for (const k of Array.from(f.children)) releaseVideo(k);
+          for (const k of Array.from(f.children)) releaseMedia(k);
         }
       }
       tile.node = null;

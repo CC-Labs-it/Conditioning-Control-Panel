@@ -99,9 +99,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             var b = screen.Bounds;
             var scale = screen.Scaling > 0 ? screen.Scaling : 1.0;
+            var effectiveScale = IsVisible && Platform.X11Overlay.MoveResize(this, b)
+                ? (DesktopScaling > 0 ? DesktopScaling : 1.0)
+                : scale;
             Position = new PixelPoint(b.X, b.Y);
-            Width = b.Width / scale;
-            Height = b.Height / scale;
+            Width = b.Width / effectiveScale;
+            Height = b.Height / effectiveScale;
             _px = b;
             _scale = scale;
         }
@@ -121,6 +124,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 w.Position = new PixelPoint(px.X, px.Y);
                 w.Width = px.Width / scale;
                 w.Height = px.Height / scale;
+                Platform.X11Overlay.MoveResize(w, px);
             }, DispatcherPriority.Background);
         }
 

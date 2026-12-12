@@ -62,6 +62,7 @@ const IXH_CSS = `
 }
 .ixh-scrim { position: absolute; inset: 0; background: rgba(12, 8, 20, .72);
   -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px); }
+html.ix-shm .ixh-scrim { -webkit-backdrop-filter: none; backdrop-filter: none; }
 .ixh-panel {
   position: relative;
   width: min(760px, calc(100vw - 36px));

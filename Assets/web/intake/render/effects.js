@@ -69,6 +69,9 @@ import { depthToChannels, clampToCaps, clampIntensity, RewardKind, lerp, clamp01
 import { spiralPalette, harvestOpen } from '../core/palette.js';
 import { recordSpiral } from '../core/spiralLog.js';
 import { noteMedia } from '../core/mediaLog.js';
+import { canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas } from '../../shared/gif-canvas.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
 
 /* ----------------------------------------------------------------------------
  * PURE MAPPING — clamped channel vector -> concrete render numbers.
@@ -604,7 +607,8 @@ const CSS = `
   100%{transform:translateY(150vh) scale(1);opacity:0;}}
 @media (prefers-reduced-motion: reduce){
   .ixfx-sub,.ixfx-bubble,.ixfx-particle{transition:none;}
-}`;
+}
+html.ix-shm .ixfx-gdrain{backdrop-filter:none;-webkit-backdrop-filter:none;}`;
 
 function ensureStyles() {
   if (typeof document === 'undefined') return;
@@ -808,6 +812,15 @@ export function createEffects({ root, caps, media, theme } = {}) {
     // decrement per node keeps the shared ref-count exactly balanced. Clearing
     // the marker makes a double-remove idempotent (can't double-decrement).
     if (el && el._ixBackdrop) { el._ixBackdrop = false; backdropRef(false); }
+    if (el) {
+      if (isGifCanvas(el)) { try { disposeGifCanvas(el); } catch (_e) {} }
+      else if (typeof el.querySelectorAll === 'function') {
+        try {
+          const list = el.querySelectorAll('canvas');
+          for (let i = 0; i < list.length; i++) if (isGifCanvas(list[i])) disposeGifCanvas(list[i]);
+        } catch (_e) {}
+      }
+    }
     try { if (el && el.parentNode) el.parentNode.removeChild(el); } catch (_e) {}
   }
   /** Decrement the shared see-through-card ref-count the moment a fullscreen
@@ -1007,13 +1020,14 @@ export function createEffects({ root, caps, media, theme } = {}) {
     enterMs = Math.max(enterMs || 0, GIF_FADE_IN_MS);
     exitMs  = Math.max(exitMs  || 0, GIF_FADE_OUT_MS);
     try {
-      const el = document.createElement('img');
+      const useGif = ANIM_IMG_RE.test(String(url || '')) && canUseGifCanvas(document, url);
+      const el = useGif ? createGifCanvas(document) : document.createElement('img');
       el.className = 'ixfx-gif';
-      el.decoding = 'async';
+      if (!useGif) el.decoding = 'async';
       el.setAttribute('aria-hidden', 'true');
       el._ixMedia = true;
       mediaLiveCount++;
-      el.onerror = () => removeNode(el); // bad URL -> silently gone
+      el.addEventListener('error', () => removeNode(el), { once: true }); // bad URL -> silently gone
       el.style.width = sizePx + 'px';
       el.style.maxWidth = '46vw';
       el.style.maxHeight = '46vh';
@@ -1064,9 +1078,10 @@ export function createEffects({ root, caps, media, theme } = {}) {
       wrap.style.height = Math.round(w * 1.05) + 'px';
       wrap.style.left = (15 + Math.random() * 58) + '%';
       wrap.style.top  = (14 + Math.random() * 52) + '%';
-      const img = document.createElement('img');
-      img.decoding = 'async';
-      img.onerror = () => removeNode(wrap);
+      const useGif = ANIM_IMG_RE.test(String(url || '')) && canUseGifCanvas(document, url);
+      const img = useGif ? createGifCanvas(document) : document.createElement('img');
+      if (!useGif) img.decoding = 'async';
+      img.addEventListener('error', () => removeNode(wrap), { once: true });
       img.src = url;
       wrap.appendChild(img);
       layer.appendChild(wrap);
@@ -1716,6 +1731,7 @@ export function createEffects({ root, caps, media, theme } = {}) {
   }
   function removeAmbientNode(el) {
     if (ambNodes.delete(el)) ambLive = Math.max(0, ambLive - 1);
+    if (el && isGifCanvas(el)) { try { disposeGifCanvas(el); } catch (_e) {} }
     try { if (el && el.parentNode) el.parentNode.removeChild(el); } catch (_e) {}
   }
   function killAmbient() {
@@ -1738,14 +1754,15 @@ export function createEffects({ root, caps, media, theme } = {}) {
     mountAmbient();
     if (!ambRoot) return;
     try {
-      const el = document.createElement('img');
+      const url = pickOf(ambientPool());
+      const useGif = ANIM_IMG_RE.test(String(url || '')) && canUseGifCanvas(document, url);
+      const el = useGif ? createGifCanvas(document) : document.createElement('img');
       el.className = 'ixfx-amb';
-      el.decoding = 'async';
-      el.loading = 'lazy';
+      if (!useGif) { el.decoding = 'async'; el.loading = 'lazy'; }
       el.setAttribute('aria-hidden', 'true');
-      el.onerror = () => removeAmbientNode(el); // bad URL -> silently gone
+      el.addEventListener('error', () => removeAmbientNode(el), { once: true }); // bad URL -> silently gone
       el.style.width = (18 + Math.random() * 16) + 'vmin';
-      el.src = pickOf(ambientPool()); // lazy: assigned only at spawn time
+      el.src = url; // lazy: assigned only at spawn time
       ambRoot.appendChild(el);
       ambNodes.add(el);
       ambLive++;
@@ -2283,16 +2300,17 @@ export function createEffects({ root, caps, media, theme } = {}) {
 
     let el;
     try {
-      el = document.createElement('img');
+      const useGif = ANIM_IMG_RE.test(String(url || '')) && canUseGifCanvas(document, url);
+      el = useGif ? createGifCanvas(document) : document.createElement('img');
       el.className = 'ixfx-burst';
-      el.decoding = 'async';
+      if (!useGif) el.decoding = 'async';
       el.setAttribute('aria-hidden', 'true');
       el._ixBurst = true; burstLiveCount++;      // burst layer's own leak-guard counter
       el.style.width = sizeVmin.toFixed(2) + 'vmin';
       el.style.height = 'auto';
       el.style.left = leftPct.toFixed(2) + '%';
       el.style.top = topPct.toFixed(2) + '%';
-      el.onerror = () => cleanup();              // bad url -> vanish, free the slot
+      el.addEventListener('error', () => cleanup(), { once: true }); // bad url -> vanish, free the slot
       el.src = url;
       burstRoot.appendChild(el);
     } catch (_e) {
@@ -2565,15 +2583,16 @@ export function createEffects({ root, caps, media, theme } = {}) {
     const fallS = GIFRAIN_FALL_MIN_S + Math.random() * GIFRAIN_FALL_SPAN_S;
     let el;
     try {
-      el = document.createElement('img');
+      const useGif = ANIM_IMG_RE.test(String(url || '')) && canUseGifCanvas(document, url);
+      el = useGif ? createGifCanvas(document) : document.createElement('img');
       el.className = 'ixfx-rain';
-      el.decoding = 'async';
+      if (!useGif) el.decoding = 'async';
       el.setAttribute('aria-hidden', 'true');
       el._ixRain = true; rainLiveCount++;     // rain layer's own leak-guard counter
       el.style.left = (4 + Math.random() * 80).toFixed(2) + 'vw';
       el.style.setProperty('--ixfx-fall', fallS.toFixed(2) + 's');
       el.style.setProperty('--ixfx-rain-a', String(alpha));
-      el.onerror = () => removeNode(el);      // bad url -> vanish, free the slot
+      el.addEventListener('error', () => removeNode(el), { once: true }); // bad url -> vanish, free the slot
       el.src = url;
       rainRoot.appendChild(el);
     } catch (_e) {
