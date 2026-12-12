@@ -155,6 +155,92 @@ public sealed class AudioChunkPipelineTests : IDisposable
         Assert.False(File.Exists(calls[0].Path)); // the cached video goes with the manager
     }
 
+    /// <summary>A decoder for the buffering tests: chunk 0 decodes at once, every other chunk counts its starts and
+    /// holds until the test opens its gate, giving up when its token is cancelled as the real decoder does.</summary>
+    private sealed class HeldDecoder
+    {
+        public readonly Dictionary<int, int> Starts = new();
+        public readonly Dictionary<int, int> Cancelled = new();
+        public readonly System.Threading.ManualResetEventSlim Gate = new(false);
+        private readonly System.Threading.SemaphoreSlim _entered = new(0);
+
+        public float[] Decode(string path, TimeSpan start, TimeSpan end, System.Threading.CancellationToken ct)
+        {
+            var index = (int)(start.TotalSeconds / 60);
+            var samples = new float[44100];
+            for (int i = 0; i < samples.Length; i++) samples[i] = (float)Math.Sin(i * 0.05) * 0.8f;
+            if (index == 0) return samples;
+            lock (Starts) Starts[index] = Starts.GetValueOrDefault(index) + 1;
+            _entered.Release();
+            try { Gate.Wait(ct); }
+            catch (OperationCanceledException) { lock (Starts) Cancelled[index] = Cancelled.GetValueOrDefault(index) + 1; throw; }
+            return samples;
+        }
+
+        public bool WaitEntered(int ms = 5000) => _entered.Wait(ms);
+        public int StartsOf(int index) { lock (Starts) return Starts.GetValueOrDefault(index); }
+        public int CancelsOf(int index) { lock (Starts) return Cancelled.GetValueOrDefault(index); }
+    }
+
+    private static void WaitUntil(Func<bool> done, string what)
+        => Assert.True(System.Threading.SpinWait.SpinUntil(done, 5000), what);
+
+    /// <summary>Preview bug 33 (SOD's log, 16:30:11): a web video that resumes at 1,030 s starts with the chunk under
+    /// the playhead and the next one both unprocessed. Each playback tick started whichever of the two was not yet
+    /// running and cancelled the other, so chunks 3 and 4 restarted each other every tick (273 starts in a minute).
+    /// The running chunk is the one under the playhead: it is left to finish, and the next chunk starts after it.</summary>
+    [Fact]
+    public async Task AResumeMidVideo_RunsTheChunkUnderThePlayheadOnce_ThenTheNextOne()
+    {
+        var decoder = new HeldDecoder();
+        using var chunks = new ChunkManager(Settings(), decoder.Decode);
+        chunks.Initialize(_baseUrl + "/v.mp4", TimeSpan.FromSeconds(600));
+        await chunks.StartFirstChunkAsync(TestContext.Current.CancellationToken);
+        Assert.True(chunks.IsFirstChunkReady);
+
+        var resume = TimeSpan.FromSeconds(200);   // chunk 3 of 60 s chunks, chunk 4 not started either
+        chunks.CheckBufferAndProcess(resume);
+        Assert.True(decoder.WaitEntered(), "chunk 3 never started - the test proves nothing");
+        for (int tick = 1; tick <= 12; tick++)   // the page reports the playhead about every 33 ms
+        {
+            await Task.Delay(35, TestContext.Current.CancellationToken);
+            chunks.CheckBufferAndProcess(resume + TimeSpan.FromMilliseconds(33 * tick));
+        }
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.Equal(1, decoder.StartsOf(3));
+        Assert.Equal(0, decoder.CancelsOf(3));
+        Assert.Equal(0, decoder.StartsOf(4));
+
+        decoder.Gate.Set();
+        WaitUntil(() => chunks.IsChunkReady(3), "chunk 3 never finished");
+        chunks.CheckBufferAndProcess(resume + TimeSpan.FromSeconds(1));
+        WaitUntil(() => chunks.IsChunkReady(4), "chunk 4 never followed");
+        Assert.Equal(1, decoder.StartsOf(3));
+        Assert.Equal(1, decoder.StartsOf(4));
+    }
+
+    /// <summary>The other half of bug 33: a seek far away still cancels the chunk being worked on, which the playhead
+    /// has left, and starts the chunk under the new position.</summary>
+    [Fact]
+    public async Task ASeekAway_CancelsTheChunkThePlayheadLeft()
+    {
+        var decoder = new HeldDecoder();
+        using var chunks = new ChunkManager(Settings(), decoder.Decode);
+        chunks.Initialize(_baseUrl + "/v.mp4", TimeSpan.FromSeconds(600));
+        await chunks.StartFirstChunkAsync(TestContext.Current.CancellationToken);
+
+        chunks.CheckBufferAndProcess(TimeSpan.FromSeconds(200));
+        Assert.True(decoder.WaitEntered(), "chunk 3 never started");
+        chunks.CheckBufferAndProcess(TimeSpan.FromSeconds(400));   // the user jumped to chunk 6
+        Assert.True(decoder.WaitEntered(), "chunk 6 never started");
+        Assert.Equal(1, decoder.CancelsOf(3));
+        Assert.Equal(1, decoder.StartsOf(6));
+        Assert.False(chunks.IsChunkReady(3));
+
+        decoder.Gate.Set();
+        WaitUntil(() => chunks.IsChunkReady(6), "chunk 6 never finished");
+    }
+
     [Fact]
     public async Task EmptyDecode_LeavesTheChunkNotReady_AndRaisesNoChunkReady()
     {
