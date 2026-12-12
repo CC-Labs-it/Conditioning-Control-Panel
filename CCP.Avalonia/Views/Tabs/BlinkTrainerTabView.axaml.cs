@@ -781,26 +781,53 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             finally { OnSessionStateChanged(); }
         }
 
-        /// <summary>WPF ToggleWebcamTrackingAsync (MainWindow.BlinkTrainer.cs:310): stop if running;
-        /// else consent dialog when stale, then start off the UI thread. A failed start is told by the
-        /// loading splash, as on WPF.</summary>
+        private bool _trackerStopInFlight;
+        private bool _trackerConsentOpen;
+
+        /// <summary>WPF ToggleWebcamTrackingAsync (MainWindow.BlinkTrainer.cs:310): stop if running or
+        /// starting; else consent dialog when stale, then start off the UI thread. A failed start is told
+        /// by the loading splash, as on WPF.</summary>
         internal async void BtnBlinkTrainerStartStopTracker_Click(object? sender, RoutedEventArgs e)
         {
+            if (_trackerStopInFlight || _trackerConsentOpen) return;
             try
             {
                 var tracker = Platform.WebcamTracker.Instance;
-                if (tracker.IsRunning) { await tracker.StopAsync(); Platform.WebcamTracker.HoldCameraOff(true); RefreshTrackerButton(); return; }
+                if (tracker.IsRunning || tracker.IsStarting)
+                {
+                    _trackerStopInFlight = true;
+                    RefreshTrackerButton();
+                    try
+                    {
+                        await tracker.StopAsync();
+                        Platform.WebcamTracker.HoldCameraOff(true);
+                    }
+                    finally
+                    {
+                        _trackerStopInFlight = false;
+                        RefreshTrackerButton();
+                    }
+                    return;
+                }
                 if (TopLevel.GetTopLevel(this) is not Window owner) return;
                 if (!WebcamConsent.IsCurrent(CoreSettings.Current))
                 {
-                    var dlg = new Dialogs.WebcamConsentDialog();
-                    await dlg.ShowDialogSafe(owner);
-                    Refresh();
-                    if (!WebcamConsent.IsCurrent(CoreSettings.Current)) return;
+                    _trackerConsentOpen = true;
+                    try
+                    {
+                        var dlg = new Dialogs.WebcamConsentDialog();
+                        await dlg.ShowDialogSafe(owner);
+                        Refresh();
+                        if (!WebcamConsent.IsCurrent(CoreSettings.Current)) return;
+                    }
+                    finally { _trackerConsentOpen = false; }
                 }
-                // WPF ToggleWebcamTrackingAsync (:350-353): the button stays as it is while the camera opens and a
-                // failure raises no dialog of its own; the loading splash says why (MainShellWindow.WebcamSplash).
-                bool started = await tracker.StartAsync();
+                // WPF ToggleWebcamTrackingAsync (:350-353): a failure raises no dialog of its own;
+                // the loading splash says why (MainShellWindow.WebcamSplash). While starting, flip
+                // the button to "Stop tracker" so clicking again cancels the in-flight camera open.
+                var startTask = tracker.StartAsync();
+                RefreshTrackerButton();
+                bool started = await startTask;
                 if (started) Platform.WebcamTracker.HoldCameraOff(false);
                 RefreshTrackerButton();
             }
@@ -811,8 +838,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private void RefreshTrackerButton()
         {
             (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.Named<DeeperTabView>("DeeperTab")?.RefreshWebcamColumn();
+            var tracker = Platform.WebcamTracker.Instance;
+            BtnBlinkTrainerStartStopTracker.IsEnabled = !_trackerStopInFlight;
             if (BtnBlinkTrainerStartStopTracker.Content is TextBlock tb)
-                tb.Text = Platform.WebcamTracker.Instance.IsRunning ? "Stop tracker" : "Start tracker";
+                tb.Text = (tracker.IsRunning || tracker.IsStarting) ? "Stop tracker" : "Start tracker";
         }
     }
 }

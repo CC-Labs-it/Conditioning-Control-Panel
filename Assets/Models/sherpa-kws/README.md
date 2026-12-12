@@ -24,8 +24,9 @@ reliability.
    <https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models>
    (Direct: search that page for `sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2`.)
 
-2. **Unpack the model files into this folder.** `SherpaWakeService.FindModel()` resolves them by name,
-   so either layout works (files directly here, or in a single nested folder):
+2. **Unpack the model files into this folder** (or on Linux/read-only installs, into
+   `~/.local/share/ConditioningControlPanel/Models/sherpa-kws/`). `SherpaWakeService.FindModel()`
+   resolves them by name, so either layout works (files directly here, or in a single nested folder):
    ```
    Resources/Models/sherpa-kws/
      encoder-*.onnx     (int8 variant preferred if both are present)

@@ -324,6 +324,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         return;
                     }
                     busyTries = 0;
+                    Log.Information("IntakeHostService: speech #{Id} result matched={Matched} score={Score:0.00} loud={Loud} timedOut={TimedOut} chars={Chars}",
+                        id, res.Matched, res.Score, res.LoudEnough, res.TimedOut, res.Transcript?.Length ?? 0);
                     if (res.Matched)
                     {
                         PostSpeechEvent(id, "final", new { matched = true, transcript = res.Transcript, score = res.Score, loudEnough = res.LoudEnough });

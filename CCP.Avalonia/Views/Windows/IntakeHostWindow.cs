@@ -308,14 +308,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>Every host -&gt; page frame, as sent (tests read the bridge from here).</summary>
         internal event Action<string>? Posted;
 
-        /// <summary>Host -&gt; page (WPF ChaosWebViewHost.Post): the page's string carrier entry point.</summary>
+        /// <summary>Host -&gt; page (WPF ChaosWebViewHost.Post): the page's string carrier entry point,
+        /// with a chrome.webview MessageEvent fallback for Windows WebView2 where web-shim.js binds
+        /// window.chrome.webview instead of defining window.__ccpRnPush.</summary>
         internal void Post(object message)
         {
             // Scrolller media: raw urls for a Windows view WPF's gate answers, the loopback relay otherwise (WebHost.ScrolllerFrame).
             var json = Web.ScrolllerFrame(JsonConvert.SerializeObject(message), PageUrl);
             Posted?.Invoke(json);
             var literal = JsonConvert.SerializeObject(json);
-            _ = Web.InvokeScriptAsync($"window.__ccpRnPush && window.__ccpRnPush({literal})");
+            _ = Web.InvokeScriptAsync(
+                $"(function(j){{try{{if(typeof window.__ccpRnPush==='function'){{window.__ccpRnPush(j);return;}}" +
+                $"var w=window.chrome&&window.chrome.webview;if(w&&w.dispatchEvent)w.dispatchEvent(new MessageEvent('message',{{data:JSON.parse(j)}}));}}catch(e){{}}}})({literal});");
         }
     }
 }
