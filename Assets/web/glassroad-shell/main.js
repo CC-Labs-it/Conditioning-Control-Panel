@@ -1,7 +1,8 @@
 'use strict';
 
-// The first stdin line is {type:'launch', url: WebAssetServer.Url(...)}. Later lines
-// are page frames or focus commands. stdout is reserved for protocol frames.
+// The Linux Electron 3D game shell (Racing Thoughts and every GAME_PAGES game; the folder keeps its glassroad-shell name).
+// The first stdin line is {type:'launch', url: WebAssetServer.Url(...), relay?}. Later lines
+// are page frames or focus/reload/close commands. stdout is reserved for protocol frames.
 // EOF closes the window.
 const path = require('node:path');
 const ROOM = 'glassroad-room.cclabs-race.workers.dev';
@@ -10,9 +11,25 @@ const RACE_ORIGIN = 'ccp-race://game';
 // WPF's media host (RaceShellProtocol.MediaOrigin): the app's library files and its own Scrolller copies, served from
 // the asset server's /ccp.assets/ under the run's token. The page never reaches scrolller.com itself.
 const MEDIA_HOST = 'ccp.assets';
+// Server paths https://ccp.assets passes through unchanged (RaceShellProtocol.MediaPaths); any other path is /ccp.assets/<path>.
+const MEDIA_PATHS = ['/ccp.race-folder/', '/ccp.race-scrolller/', '/ccp.race-atlas/', '/ccp.media-atlas/', '/ccp.expo/', '/ccp.tc-folder/'];
+// The pages this shell runs (GameWindow.GameShellGames on the host), each with its own persistent profile so page storage
+// survives between sessions as on the in-process view. Racing Thoughts keeps WPF's browser_data_glassroad-shaped profile.
+const GAME_PAGES = new Map([
+  ['/glassroad/index.html', 'persist:glassroad-race'],
+  ['/dtrh/index.html', 'persist:ccp-dtrh'],
+  ['/backroom/index.html', 'persist:ccp-backroom'],
+  ['/piecebypiece/index.html', 'persist:ccp-piecebypiece'],
+  ['/prizecounter/index.html', 'persist:ccp-prizecounter'],
+  ['/fuzz/index.html', 'persist:ccp-fuzz'],
+  ['/dressing/room/index.html', 'persist:ccp-dressing'],
+]);
+// The Scrolller relay listener's relayed media (ScrolllerRelay.PathPrefix; its token rides in the path).
+const RELAY_PATH = '/scrolller-media/';
 
 function raceOrigin(u) { return u.protocol === 'ccp-race:' && u.host === 'game' && !u.username && !u.password; }
 function mediaHost(u) { return u.protocol === 'https:' && u.host === MEDIA_HOST && !u.username && !u.password; }
+function mediaTarget(pathname) { return MEDIA_PATHS.some(p => pathname.startsWith(p)) ? pathname : '/ccp.assets' + pathname; }
 // The asset server url for a path on it, with the run's token (the server's gate) and the player's range.
 function serverRequest(net, server, pathname, search, request) {
   const target = new URL(server.origin);
@@ -21,6 +38,8 @@ function serverRequest(net, server, pathname, search, request) {
   const headers = new Headers();
   const range = request.headers.get('range');
   if (range) headers.set('range', range);
+  const reqOrigin = request.headers.get('origin');
+  if (reqOrigin) headers.set('origin', reqOrigin);
   return net.fetch(target.href, { method: request.method, headers });
 }
 
@@ -84,15 +103,26 @@ function launchUrl(raw) {
     const u = new URL(raw);
     const tokens = u.searchParams.getAll('ccp_t');
     return u.protocol === 'http:' && u.hostname === '127.0.0.1' && u.port &&
-      !u.username && !u.password && !u.hash && u.pathname === '/glassroad/index.html' &&
+      !u.username && !u.password && !u.hash && GAME_PAGES.has(u.pathname) &&
       tokens.length === 1 && /^[A-Fa-f0-9]{32}$/.test(tokens[0]) ? u : null;
   } catch { return null; }
 }
 
-function allowedRequest(raw, origin) {
+// The launch's relay origin: http://127.0.0.1:<port> and nothing more, else none.
+function relayOrigin(raw) {
+  if (typeof raw !== 'string') return null;
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'http:' && u.hostname === '127.0.0.1' && u.port && !u.username && !u.password &&
+      u.pathname === '/' && !u.search && !u.hash && raw === u.origin ? u.origin : null;
+  } catch { return null; }
+}
+
+function allowedRequest(raw, origin, relay = null) {
   try {
     const u = new URL(raw);
     if (origin === RACE_ORIGIN && raceOrigin(u)) return true;
+    if (relay && u.origin === relay && u.protocol === 'http:' && u.pathname.startsWith(RELAY_PATH)) return true;
     if (u.origin === origin && u.protocol === 'http:') return true;
     // The page uses local blob pictures and signed room songs; online races use
     // the room's WebSocket (NET.md sections 1 and 14). Neither is a navigation.
@@ -111,8 +141,14 @@ function allowedPermission(permission, origin, requestingUrl) {
 
 function isElectronMain(proc) { return !!(proc && proc.versions && proc.versions.electron) && proc.type === 'browser'; }
 
+// The launch page itself again (a reload or a query change); every other navigation is refused.
+function samePage(raw, launch) {
+  try { const u = new URL(raw); return !!launch && raceOrigin(u) && u.pathname === launch.pathname; } catch { return false; }
+}
+
 function start({ app, BrowserWindow, ipcMain, session, net, screen }, io = process) {
   let win = null, origin = null, launched = false, bridgeReady = false, ended = false, activePlacement = null;
+  let launchPage = null, relay = null;
   let pending = [], buffer = '', sequence = 0, held = false;
   const backend = app.commandLine.getSwitchValue('ozone-platform');
   if (backend !== 'x11' && backend !== 'wayland') { app.quit(); return; }
@@ -160,8 +196,8 @@ function start({ app, BrowserWindow, ipcMain, session, net, screen }, io = proce
   async function open(url) {
     await app.whenReady();
     if (ended) return;
-    // Persistent, as WPF's browser_data_glassroad profile: page storage survives between races.
-    const ses = session.fromPartition('persist:glassroad-race', { cache: false });
+    // Persistent per game, as WPF's browser_data_<game> profiles: page storage survives between sessions.
+    const ses = session.fromPartition(GAME_PAGES.get(url.pathname), { cache: false });
     // Keep Chromium's origin fixed while every request still passes the server's per-run token gate.
     ses.protocol.handle('ccp-race', request => {
       const incoming = new URL(request.url);
@@ -174,20 +210,15 @@ function start({ app, BrowserWindow, ipcMain, session, net, screen }, io = proce
     ses.protocol.handle('https', request => {
       const incoming = new URL(request.url);
       if (!mediaHost(incoming)) return ses.fetch(request, { bypassCustomProtocolHandlers: true });
-      if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 403 });
-      const targetPath = incoming.pathname.startsWith('/ccp.race-folder/')
-        || incoming.pathname.startsWith('/ccp.race-scrolller/')
-        || incoming.pathname.startsWith('/ccp.race-atlas/')
-        ? incoming.pathname
-        : '/ccp.assets' + incoming.pathname;
-      return serverRequest(net, url, targetPath, incoming.search, request);
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return new Response(null, { status: 403 });
+      return serverRequest(net, url, mediaTarget(incoming.pathname), incoming.search, request);
     });
     ses.setPermissionRequestHandler((contents, permission, callback, details) =>
       callback(contents === win?.webContents && allowedPermission(permission, origin, details?.requestingUrl || contents.getURL())));
     ses.setPermissionCheckHandler((contents, permission, requestingOrigin) =>
       contents === win?.webContents && allowedPermission(permission, origin, requestingOrigin));
     ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) =>
-      callback({ cancel: !allowedRequest(details.url, origin) }));
+      callback({ cancel: !allowedRequest(details.url, origin, relay) }));
     let gpuMeta = null;
     if (typeof app.getGPUInfo === 'function') {
       try {
@@ -223,8 +254,13 @@ function start({ app, BrowserWindow, ipcMain, session, net, screen }, io = proce
     win.removeMenu();
     const web = win.webContents;
     web.setWindowOpenHandler(() => ({ action: 'deny' }));
+    // A page reloading itself (T&C's main menu, a new run) stays; anything else is refused, as on the in-process view.
     for (const event of ['will-navigate', 'will-frame-navigate', 'will-redirect'])
-      web.on(event, e => e.preventDefault());
+      web.on(event, (e, raw) => { if (!samePage(e?.url || raw, launchPage)) e.preventDefault(); });
+    // A new document re-runs the preload: host frames wait for its bridge-ready again.
+    web.on('did-start-navigation', (e, raw, inPlace, mainFrame) => {
+      if ((e?.isMainFrame ?? mainFrame) && !(e?.isSameDocument ?? inPlace)) bridgeReady = false;
+    });
     web.on('will-attach-webview', e => e.preventDefault());
     web.on('render-process-gone', stop);
     // A hung page only waits (#1543): the host marks it busy, as WPF does on WebView2's report.
@@ -251,7 +287,7 @@ function start({ app, BrowserWindow, ipcMain, session, net, screen }, io = proce
     if (!launched) {
       const url = message.type === 'launch' && launchUrl(message.url);
       if (!url) { stop(); return; }
-      launched = true; origin = RACE_ORIGIN;
+      launched = true; origin = RACE_ORIGIN; launchPage = url; relay = relayOrigin(message.relay);
       open(url).catch(stop);
     } else if (message.type === 'focus') {
       if (win && !win.isDestroyed()) {
@@ -261,6 +297,12 @@ function start({ app, BrowserWindow, ipcMain, session, net, screen }, io = proce
       }
     }
     else if (message.type === 'shell-close') stop();
+    else if (message.type === 'shell-fullscreen') {
+      if (win && !win.isDestroyed()) win.setFullScreen(message.on === true);
+    }
+    else if (message.type === 'shell-reload') {
+      if (win && !win.isDestroyed()) { bridgeReady = false; win.loadURL(RACE_ORIGIN + launchPage.pathname + launchPage.search).catch(stop); }
+    }
     else if (typeof message.type === 'string') {
       if (bridgeReady && win && !win.isDestroyed()) win.webContents.send('ccp:host-message', message);
       else if (pending.length < 256) pending.push(message);
@@ -286,4 +328,4 @@ if (isElectronMain(process)) {
   electron.protocol.registerSchemesAsPrivileged([{ scheme: 'ccp-race', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
   start(electron);
 }
-module.exports = { launchUrl, allowedRequest, allowedPermission, windowOptions, pickHorizontalDisplay, centeredBoundsOnDisplay, encode, decode, start, isElectronMain };
+module.exports = { GAME_PAGES, MEDIA_PATHS, launchUrl, relayOrigin, samePage, allowedRequest, allowedPermission, windowOptions, pickHorizontalDisplay, centeredBoundsOnDisplay, encode, decode, start, isElectronMain };

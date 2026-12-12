@@ -45,7 +45,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             if (!IsReady || _closing) return;
             Post(new { type = "pbp:escape" });
-            Web.FocusPage();
+            FocusGamePage();
         }
 
         internal const string PbpId = "piecebypiece";
@@ -116,7 +116,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (_pbpOpen) return;
             _pbpOpen = true;
             // WPF PieceByPieceHostService.cs:230-232: keys work before the first click.
-            Dispatcher.UIThread.Post(() => { if (!_closing) Web.FocusPage(); }, DispatcherPriority.Loaded);
+            Dispatcher.UIThread.Post(() => { if (!_closing) FocusGamePage(); }, DispatcherPriority.Loaded);
             PrizeOwnership.GrantsChanged += OnPbpGrantsChanged;
             CoreAccount.UnifiedIdentityChanged += OnPbpIdentityChanged;
             _pbpLastBeatUtc = _pbpLastProgressUtc = DateTime.UtcNow;
@@ -225,7 +225,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (!_pbpOpen || _closing) return;
             PostPbpWardrobe();
             PbpStockPending = PullPbpStock();
-            if (PbpLookRules.CounterHandsFocusBack(reason)) { Activate(); Web.FocusPage(); }
+            if (PbpLookRules.CounterHandsFocusBack(reason)) ActivateGamePage();
         }
 
         /// <summary>The web engine reads the OS motion preference on both platforms. Tests supply the same answer.</summary>
@@ -233,6 +233,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         private async Task<bool> ReadPbpOsAnimations()
         {
+            // When running in the Electron shell the in-process WebHost was never navigated; default animations on as WPF does.
+            if (RaceShell != null) return true;
             var result = await Web.InvokeScriptAsync("!window.matchMedia('(prefers-reduced-motion: reduce)').matches");
             // No engine / no answer: WPF's failed OS read also defaults to animations enabled.
             return !string.Equals(Unwrap(result ?? ""), "false", StringComparison.OrdinalIgnoreCase);
@@ -245,7 +247,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _pbpLastBeatUtc = _pbpLastProgressUtc = DateTime.UtcNow;
             _pbpPinged = false;
             // WPF PieceByPieceHostService.cs:284: focus the native child, not its wrapper.
-            try { Web.FocusPage(); } catch (Exception ex) { Diag.Swallowed(ex); }
+            try { FocusGamePage(); } catch (Exception ex) { Diag.Swallowed(ex); }
             return _pbpBootFrames ??= PostPbpBootFrames();
         }
 

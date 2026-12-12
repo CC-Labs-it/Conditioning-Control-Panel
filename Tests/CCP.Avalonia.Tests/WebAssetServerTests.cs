@@ -799,4 +799,112 @@ public class WebAssetServerTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public async Task MediaAtlas_AliasServesAssetsFoldersTcFolderScrolllerAndWindowsWebView2Origins()
+    {
+        var dir = Directory.CreateTempSubdirectory("ccp-media-atlas-").FullName;
+        try
+        {
+            var web = Directory.CreateDirectory(Path.Combine(dir, "web")).FullName;
+            // Dot-prefixed parent mimics Linux ~/.local/share/ConditioningControlPanel/assets
+            var assets = Directory.CreateDirectory(Path.Combine(dir, ".local", "share", "ccp", "assets")).FullName;
+            var hiddenInside = Directory.CreateDirectory(Path.Combine(assets, ".hidden")).FullName;
+            var raceFolder = Directory.CreateDirectory(Path.Combine(dir, "picked-race")).FullName;
+            var tcFolder = Directory.CreateDirectory(Path.Combine(dir, "picked-tc")).FullName;
+            var scrolller = Directory.CreateDirectory(Path.Combine(dir, ".local", "share", "ccp", "scrolller-cache")).FullName;
+            var png = MakePng(16, 16, (_, _) => SKColors.CornflowerBlue);
+
+            File.WriteAllBytes(Path.Combine(assets, "pic.png"), png);
+            File.WriteAllBytes(Path.Combine(hiddenInside, "secret.png"), png);
+            File.WriteAllText(Path.Combine(assets, "vector.svg"), "<svg/>");
+            File.WriteAllBytes(Path.Combine(raceFolder, "race.png"), png);
+            File.WriteAllBytes(Path.Combine(tcFolder, "tc.png"), png);
+            File.WriteAllBytes(Path.Combine(scrolller, "cached.png"), png);
+
+            using var server = new WebAssetServer(web) { AssetsRoot = () => assets, DisabledAssets = () => null };
+            server.SetGlassroadFolder(raceFolder);
+            server.SetTcFolder(tcFolder);
+            server.SetGlassroadScrolllerFolder(scrolller);
+            using var http = Client();
+            var origin = $"http://127.0.0.1:{server.Port}";
+
+            // All 4 sub-routes under /ccp.media-atlas/ work (including ~/.local parent on Linux)
+            foreach (var url in new[]
+            {
+                server.MediaAtlasAssetUrl("pic.png", 256) + $"&ccp_t={server.Token}",
+                server.MediaAtlasFolderUrl("race.png", 128) + $"&ccp_t={server.Token}",
+                server.MediaAtlasTcFolderUrl("tc.png", 128) + $"&ccp_t={server.Token}",
+                server.MediaAtlasScrolllerUrl("cached.png", 256) + $"&ccp_t={server.Token}",
+            })
+            {
+                var r = await http.GetAsync(url);
+                Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+                Assert.Equal("1", Assert.Single(r.Headers.GetValues("X-Atlas-Frames")));
+            }
+
+            // Stale tc-folder generation, dot-folder inside root, SVG, and missing token stay refused
+            Assert.Equal(HttpStatusCode.NotFound,
+                (await http.GetAsync($"{origin}/ccp.media-atlas/tc-folder/9999/tc.png?px=128&ccp_t={server.Token}")).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound,
+                (await http.GetAsync($"{origin}/ccp.media-atlas/assets/.hidden/secret.png?px=128&ccp_t={server.Token}")).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound,
+                (await http.GetAsync($"{origin}/ccp.media-atlas/assets/vector.svg?px=128&ccp_t={server.Token}")).StatusCode);
+            // Fresh client with no token/cookie is rejected with 403; client with cookie from prior query-token auth succeeds
+            using (var unauth = Client())
+                Assert.Equal(HttpStatusCode.Forbidden,
+                    (await unauth.GetAsync($"{origin}/ccp.media-atlas/assets/pic.png?px=128")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK,
+                (await http.GetAsync($"{origin}/ccp.media-atlas/assets/pic.png?px=128")).StatusCode);
+
+            // Windows WebView2 (https://ccp.game, https://ccp.assets), Linux Electron (ccp-race://game), and loopback origins get CORS
+            foreach (var allowedOrigin in new[] { "ccp-race://game", "https://ccp.game", "https://ccp.assets", $"http://127.0.0.1:{server.Port}", "http://localhost:8080" })
+            {
+                Assert.True(WebAssetServer.IsAllowedAtlasOrigin(allowedOrigin, server.Port), allowedOrigin);
+                var req = new HttpRequestMessage(HttpMethod.Get, server.MediaAtlasAssetUrl("pic.png", 128) + $"&ccp_t={server.Token}");
+                req.Headers.TryAddWithoutValidation("Origin", allowedOrigin);
+                var res = await http.SendAsync(req);
+                Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+                Assert.Equal(allowedOrigin, Assert.Single(res.Headers.GetValues("Access-Control-Allow-Origin")));
+
+                // Raw /ccp.assets/ also returns CORS for allowed origins (Electron https://ccp.assets & WebView2)
+                var rawReq = new HttpRequestMessage(HttpMethod.Get, server.AssetUrl("pic.png") + $"?ccp_t={server.Token}");
+                rawReq.Headers.TryAddWithoutValidation("Origin", allowedOrigin);
+                var rawRes = await http.SendAsync(rawReq);
+                Assert.Equal(HttpStatusCode.OK, rawRes.StatusCode);
+                Assert.Equal(allowedOrigin, Assert.Single(rawRes.Headers.GetValues("Access-Control-Allow-Origin")));
+            }
+
+            // Foreign origin never gets Access-Control-Allow-Origin and fails OPTIONS preflight on /ccp.assets/
+            Assert.False(WebAssetServer.IsAllowedAtlasOrigin("https://evil.example", server.Port));
+            Assert.False(WebAssetServer.IsAllowedAtlasOrigin("http://user@127.0.0.1:4567", server.Port));
+            var evilReq = new HttpRequestMessage(HttpMethod.Get, server.MediaAtlasAssetUrl("pic.png", 128) + $"&ccp_t={server.Token}");
+            evilReq.Headers.TryAddWithoutValidation("Origin", "https://evil.example");
+            var evilRes = await http.SendAsync(evilReq);
+            Assert.False(evilRes.Headers.Contains("Access-Control-Allow-Origin"));
+
+            var evilOpt = new HttpRequestMessage(HttpMethod.Options, server.AssetUrl("pic.png"));
+            evilOpt.Headers.TryAddWithoutValidation("Origin", "https://evil.example");
+            Assert.Equal(HttpStatusCode.Forbidden, (await http.SendAsync(evilOpt)).StatusCode);
+
+            var goodOpt = new HttpRequestMessage(HttpMethod.Options, server.AssetUrl("pic.png"));
+            goodOpt.Headers.TryAddWithoutValidation("Origin", "ccp-race://game");
+            var goodOptRes = await http.SendAsync(goodOpt);
+            Assert.Equal(HttpStatusCode.NoContent, goodOptRes.StatusCode);
+            Assert.Equal("ccp-race://game", Assert.Single(goodOptRes.Headers.GetValues("Access-Control-Allow-Origin")));
+
+            // Internal symlink pointing to .hidden inside assets root is still blocked
+            if (OperatingSystem.IsLinux())
+            {
+                try
+                {
+                    File.CreateSymbolicLink(Path.Combine(assets, "sneaky.png"), Path.Combine(hiddenInside, "secret.png"));
+                    Assert.Equal(HttpStatusCode.NotFound,
+                        (await http.GetAsync(server.MediaAtlasAssetUrl("sneaky.png", 128) + $"&ccp_t={server.Token}")).StatusCode);
+                }
+                catch { }
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }
