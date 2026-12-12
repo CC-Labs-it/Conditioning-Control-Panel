@@ -7074,7 +7074,7 @@
   "set2_devices_webcam_title": "Webcam & eye tracking",
   "set2_devices_webcam_sub": "local · on-device",
   "set2_devices_blink_recal": "Blink to recalibrate",
-  "tooltip_devices_blink_recal": "Blink hard six times in about three seconds and everything stops, then you are offered a recalibration.",
+  "tooltip_devices_blink_recal": "Blink hard six times in about three seconds and everything stops, then you are offered a recalibration. The six-blink stop only works while the webcam is on.",
   "tooltip_devices_cam_pick": "Which capture device blink and gaze tracking use. If your webcam's in-use light stays dark, you probably have a virtual camera picked (OBS, Snap and the like). Switch it here, then hit Start.",
   "tooltip_devices_cam_refresh": "Look for connected cameras again.",
   "btn_devices_privacy_info": "Privacy info",

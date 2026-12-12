@@ -172,13 +172,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         media.OnMediaPlaying(Num("seconds"));
                         break;
                     case "fsAsk":
-                        if (_browserFsGate.NoteTakeoverAsk(Environment.TickCount64)) // WPF MainWindow.Browser.cs:1177
-                            NoteTakeoverFullscreenAsk();
+                    {
+                        var live = _browserFsGate.NoteTakeoverAsk(Environment.TickCount64); // WPF MainWindow.Browser.cs:1177
+                        if (live) NoteTakeoverFullscreenAsk();
+                        // WPF :1179 logs the ask; preview bug 8 had no line for it.
+                        Log.Information("Web takeover asks for fullscreen (armed = {Armed}, retry host = {Host})", live, _takeoverRetryHost != null);
                         break;
+                    }
                     case "fsDenied":
-                        Log.Warning("Web takeover fullscreen refused by the page: {Reason}", Str("reason"));
+                    {
+                        bool? Flag(string key) => o.TryGetProperty(key, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : null;
+                        Log.Warning("Web takeover fullscreen refused by the page: {Reason} (activation = {Activation}, visibility = {Visibility}, connected = {Connected}, focus = {Focus})",
+                            Str("reason"), Flag("activation"), Str("visibility"), Flag("connected"), Flag("focus"));
                         HandleTakeoverFullscreenDenied(JsonSerializer.Serialize(o));
                         break;
+                    }
                     // Ends the takeover only; the page may keep playing for the user.
                     case "fsExit":
                         // WPF :1196-1200: held during a takeover's enter, the user did not leave.

@@ -6513,7 +6513,7 @@
   "set2_devices_webcam_title": "Webcam y seguimiento ocular",
   "set2_devices_webcam_sub": "local · en tu equipo",
   "set2_devices_blink_recal": "Parpadea para recalibrar",
-  "tooltip_devices_blink_recal": "Parpadea fuerte seis veces en unos tres segundos y todo se detiene, y luego se te ofrece recalibrar.",
+  "tooltip_devices_blink_recal": "Parpadea fuerte seis veces en unos tres segundos y todo se detiene, y luego se te ofrece recalibrar. La parada de seis parpadeos solo funciona mientras la webcam está encendida.",
   "tooltip_devices_cam_pick": "Qué dispositivo de captura usan el seguimiento de parpadeo y de mirada. Si la luz de tu webcam sigue apagada, seguramente tengas una cámara virtual seleccionada (OBS, Snap y similares). Cámbiala aquí y luego dale a Start.",
   "tooltip_devices_cam_refresh": "Vuelve a buscar cámaras conectadas.",
   "btn_devices_privacy_info": "Privacidad",

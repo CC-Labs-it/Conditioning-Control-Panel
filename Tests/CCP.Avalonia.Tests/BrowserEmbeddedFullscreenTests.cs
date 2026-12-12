@@ -393,6 +393,155 @@ public sealed class BrowserEmbeddedFullscreenTests
         finally { media.OnMediaStopped("test"); }
     });
 
+    private const string TakeoverAsk = "{\"type\":\"fsAsk\"}";
+    private const string TakeoverDenied = "{\"type\":\"fsDenied\",\"reason\":\"TypeError: not granted\",\"activation\":false}";
+    private const string RecheckDenied = "{\"type\":\"fsDenied\",\"reason\":\"recheck TypeError: not granted\",\"activation\":false}";
+    private const string NothingFullscreen = "{\"fs\":false,\"vw\":640,\"vh\":360,\"ww\":1920,\"wh\":1080,\"focus\":false,\"act\":false,\"stopped\":false}";
+
+    private static void PumpUntil(Func<bool> done)
+    {
+        for (int i = 0; i < 400 && !done(); i++) { Dispatcher.UIThread.RunJobs(); System.Threading.Thread.Sleep(5); }
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    /// <summary>Preview bug 8, owner's option A: on WebView2 (the gesture engine) the gesture re-check goes first,
+    /// and when the page refuses it too, the host takes the screen with the same fallback WebKit uses; every exit
+    /// that leaves the WebKit fallback leaves this one the same way, back into the card with the page restored.
+    /// Lockdown's end stops the engine, which is the engine-stop row.</summary>
+    [Theory]
+    [InlineData("escape")]
+    [InlineData("page-escape")]
+    [InlineData("video-ended")]
+    [InlineData("takeover-stop")]
+    [InlineData("engine-stop")]
+    [InlineData("panic")]
+    public Task WebView2RefusedRecheckTakesTheHostFallbackAndEveryExitLeavesIt(string exit) => WithShell(false, (shell, page, host, _) =>
+    {
+        var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
+        try
+        {
+            media.ReplaceSession(ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Autonomy, takeover: true);
+            media.OnMediaPlaying(60);
+            var scripts = new List<string>();
+            int gestures = 0;
+            host.FullscreenGestureInvoker = _ => { gestures++; return Task.CompletedTask; };
+            host.ScriptInvoker = script => { scripts.Add(script); return Task.FromResult<string?>(script == WebHostTakeover.FullscreenFallbackScript ? "true" : null); };
+            shell.TakeoverFocusForTest = _ => { };
+            shell.TakeoverFocusDelay = () => Task.CompletedTask;
+            shell.TakeoverReportSchedule = (_, _) => { };              // this row is about the re-check trigger
+            shell.ArmTakeoverGestureRetry(host);
+            shell.OnBrowserMediaMessage(TakeoverAsk);
+            shell.OnBrowserMediaMessage(TakeoverDenied);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, gestures);                                     // the gesture goes first
+            Assert.Null(shell.BrowserTakeoverWindow);
+            Assert.DoesNotContain(WebHostTakeover.FullscreenFallbackScript, scripts);
+            shell.OnBrowserMediaMessage(RecheckDenied);
+            Dispatcher.UIThread.RunJobs();
+            var window = shell.BrowserTakeoverWindow;
+            Assert.NotNull(window);
+            Assert.Single(scripts, s => s == WebHostTakeover.FullscreenFallbackScript);
+            Assert.Equal(WindowState.FullScreen, window!.WindowState);
+            shell.OnBrowserMediaMessage(RecheckDenied);                      // a second refusal never runs it again
+            Dispatcher.UIThread.RunJobs();
+            Assert.Single(scripts, s => s == WebHostTakeover.FullscreenFallbackScript);
+            switch (exit)
+            {
+                case "escape": window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape }); break;
+                case "page-escape": host.OnWebMessage("ccp_browser_fullscreen_off"); break;
+                case "video-ended": shell.OnBrowserMediaMessage("{\"type\":\"fsExit\"}"); break;   // the page's 'ended' handler posts it
+                case "takeover-stop": shell.EndWebVideoTakeover(); break;
+                case "engine-stop": shell.OnEngineStopped(); break;
+                default: PanicSurfaces.StopAll("webview2 fallback test", shell); break;
+            }
+            Dispatcher.UIThread.RunJobs();
+            AssertBackInCard(shell, page, host, window);
+            Assert.Contains(scripts, s => s.Contains("__ccpTakeoverFallbackExit"));
+        }
+        finally { media.OnMediaStopped("test"); }
+    });
+
+    /// <summary>Option A's second trigger: when the gesture re-check neither lands nor answers, the final-state probe
+    /// finds nothing fullscreen and the host takes the fallback, once for the takeover even when refused again.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task WebView2ProbeFindingNothingFullscreenTakesTheFallbackOnce(bool pageAcceptsFallback) => WithShell(false, (shell, page, host, _) =>
+    {
+        var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
+        try
+        {
+            media.ReplaceSession(ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Autonomy, takeover: true);
+            media.OnMediaPlaying(60);
+            var scripts = new List<string>();
+            host.FullscreenGestureInvoker = _ => Task.CompletedTask;    // the re-check runs and nothing answers
+            host.ScriptInvoker = script =>
+            {
+                lock (scripts) scripts.Add(script);
+                return Task.FromResult<string?>(
+                    script == ConditioningControlPanel.Services.Browser.TakeoverFullscreenRetry.StateProbeScript ? System.Text.Json.JsonSerializer.Serialize(NothingFullscreen)
+                    : script == WebHostTakeover.FullscreenFallbackScript ? (pageAcceptsFallback ? "true" : "false") : null);
+            };
+            int Fallbacks() { lock (scripts) return scripts.Count(s => s == WebHostTakeover.FullscreenFallbackScript); }
+            int Probes() { lock (scripts) return scripts.Count(s => s == ConditioningControlPanel.Services.Browser.TakeoverFullscreenRetry.StateProbeScript); }
+            shell.TakeoverFocusForTest = _ => { };
+            shell.TakeoverFocusDelay = () => Task.CompletedTask;
+            shell.TakeoverReportSchedule = (run, _) => Dispatcher.UIThread.Post(run);
+            shell.ArmTakeoverGestureRetry(host);
+            shell.OnBrowserMediaMessage(TakeoverAsk);
+            shell.OnBrowserMediaMessage(TakeoverDenied);
+            PumpUntil(() => Fallbacks() > 0);
+            Assert.Equal(1, Fallbacks());
+            Assert.Equal(pageAcceptsFallback, shell.BrowserTakeoverWindow != null);
+            shell.OnBrowserMediaMessage(TakeoverDenied);                     // a later refusal and its probe
+            PumpUntil(() => Probes() >= 2);
+            Assert.Equal(1, Fallbacks());
+            if (pageAcceptsFallback)
+            {
+                var window = shell.BrowserTakeoverWindow!;
+                PanicSurfaces.StopAll("webview2 probe fallback test", shell);
+                Dispatcher.UIThread.RunJobs();
+                AssertBackInCard(shell, page, host, window);
+            }
+        }
+        finally { media.OnMediaStopped("test"); }
+    });
+
+    /// <summary>Option A never runs when the page's own fullscreen was granted: the re-check enters through the
+    /// engine's native signal and the probe then finds the host window fullscreen.</summary>
+    [Fact]
+    public Task WebView2GrantedPageFullscreenNeverTakesTheFallback() => WithShell(false, (shell, page, host, _) =>
+    {
+        var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
+        try
+        {
+            media.ReplaceSession(ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Autonomy, takeover: true);
+            media.OnMediaPlaying(60);
+            var scripts = new List<string>();
+            host.FullscreenGestureInvoker = _ => { host.OnNativeFullscreenEntered(); return Task.CompletedTask; };
+            host.ScriptInvoker = script =>
+            {
+                lock (scripts) scripts.Add(script);
+                return Task.FromResult<string?>(script == ConditioningControlPanel.Services.Browser.TakeoverFullscreenRetry.StateProbeScript
+                    ? System.Text.Json.JsonSerializer.Serialize("{\"fs\":true,\"vw\":1920,\"vh\":1080,\"ww\":1920,\"wh\":1080}")
+                    : script == WebHostTakeover.FullscreenFallbackScript ? "true" : null);
+            };
+            bool Probed() { lock (scripts) return scripts.Contains(ConditioningControlPanel.Services.Browser.TakeoverFullscreenRetry.StateProbeScript); }
+            shell.TakeoverFocusForTest = _ => { };
+            shell.TakeoverFocusDelay = () => Task.CompletedTask;
+            shell.TakeoverReportSchedule = (run, _) => Dispatcher.UIThread.Post(run);
+            shell.ArmTakeoverGestureRetry(host);
+            shell.OnBrowserMediaMessage(TakeoverAsk);
+            shell.OnBrowserMediaMessage(TakeoverDenied);
+            DrainFs();
+            Assert.NotNull(shell.BrowserTakeoverWindow);                   // entered through the page's fullscreen
+            shell.OnBrowserMediaMessage(RecheckDenied);                      // a late re-check refusal changes nothing
+            PumpUntil(Probed);
+            lock (scripts) Assert.DoesNotContain(WebHostTakeover.FullscreenFallbackScript, scripts);
+        }
+        finally { media.OnMediaStopped("test"); }
+    });
+
     [Fact]
     public Task NativeFullscreenExitLeavesTakeoverToThePage() => WithShell(false, (shell, _, host, _) =>
     {
