@@ -5,8 +5,9 @@
 // tube she dips out and back in. The reveal has an IN and an OUT, and whatever changes on her (the baked clips of the
 // new look, when they exist) changes while she is faded out.
 //
-// Until her clips for that look are baked the tube keeps the clips it plays: the reveal then changes nothing on her,
-// and the bake's landing plays the reveal again with the swap (AvatarTubeWindow.LookBake.cs). Motion Off cuts (the swap
+// Until her clips for that look are baked the tube keeps the clips it plays and plays no reveal (a reveal that changed
+// nothing read as "she reloaded the default", preview bug 4); the bake's landing plays the reveal with the swap
+// (AvatarTubeWindow.LookBake.cs). Motion Off cuts (the swap
 // happens at once, nothing plays), Gentle Visuals only lengthens the dip and runs the puff at the loops' half speed, a
 // hidden tube (panic, fullscreen, dismissed) never plays one and finishes one in flight at once, and a detach or attach
 // one-shot owns the puff layer: it cuts a reveal in flight.
@@ -90,11 +91,13 @@ public partial class AvatarTubeWindow
         FinishLookReveal();
     }
 
-    /// <summary>She left the room in another look: the reveal, with the swap when her clips for it are ready.</summary>
-    private void OnHerLookChanged(string? look)
+    /// <summary>She left the room in another look: the reveal with the swap when her clips for it are ready. With no
+    /// clips to swap in yet nothing plays (preview bug 4: a reveal that changed nothing read as "she reloaded the
+    /// default"); the bake's landing plays the reveal with the swap (<see cref="OnHerLookBaked"/>).</summary>
+    internal void OnHerLookChanged(string? look)
     {
         if (_avatarSetsClosed || !HerSetOnTube()) return;
-        PlayLookReveal((LookSwapFor ?? BakedLookSwap)(look));
+        if ((LookSwapFor ?? BakedLookSwap)(look) is { } swap) PlayLookReveal(swap);
     }
 
     /// <summary>

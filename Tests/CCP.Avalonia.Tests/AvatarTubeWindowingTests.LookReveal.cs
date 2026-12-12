@@ -163,6 +163,30 @@ public sealed partial class AvatarTubeWindowingTests
     });
 
     [Fact]
+    public Task LookReveal_LeavingTheRoomInALookWithNoBakedClipsPlaysNoReveal() => Run3d(detached: false, async (main, tube, rig) =>
+    {
+        // preview bug 4: the reveal played with nothing to swap in, so she came back in the default look and the
+        // player read it as "the tube reloaded the default"
+        HoldReveals(tube);
+        var look = new string('a', 32);
+        tube.LookSwapFor = _ => null;                 // not baked yet
+        tube.OnHerLookChanged(look);
+        await tube.LookRevealSettled;
+        Assert.Equal(0, tube.LookReveals);
+        Assert.Null(tube.LookRevealPlaying);
+        Assert.Null(Layer(tube, "ImgTube3dPuff").Source);
+
+        int swaps = 0;
+        tube.LookSwapFor = _ => () => swaps++;        // baked already: the reveal plays and swaps
+        tube.OnHerLookChanged(look);
+        await tube.LookRevealSettled;
+        Assert.Equal(1, tube.LookReveals);
+        Assert.Equal("puff", tube.LookRevealPlaying);
+        tube.FinishLookReveal();
+        Assert.Equal(1, swaps);
+    });
+
+    [Fact]
     public Task LookWatch_ANewLookIsHandedOutOnceAndOnlyAfterTheRoomCloses() => Run3d(detached: false, (main, tube, rig) =>
     {
         bool open = true;
