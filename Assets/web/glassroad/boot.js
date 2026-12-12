@@ -714,10 +714,7 @@ async function boot(course, options, lifetime, isCurrent) {
   function atlasEntriesForSource() {
     if (!atlasHandlesSource()) return null;
     if (coursePick.source === 'files') {
-      const local = library.entries || [];
-      if (local.length) return local;
-      // On desktop with 0 local files, fall back to cached Scrolller local disk rows when available.
-      return deviceOrigin && scrolller?.deviceRows?.length ? scrolller.deviceRows : [];
+      return library.entries || [];
     }
     if (coursePick.source === 'scrolller' && deviceOrigin) return scrolller?.deviceRows || [];
     return null;

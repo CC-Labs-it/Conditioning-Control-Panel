@@ -449,15 +449,16 @@ public sealed partial class GameWindowTests
     });
 
     [Fact]
-    public void GlassroadPictures_PersistentScrolllerCacheServesImmediatelyFallbackAndRefreshes() => RunGlassroad("1", (_, _, _) =>
+    public void GlassroadPictures_NeverWritesOnDiskScrolllerCacheAndNeverFallsBackFromMyFiles() => RunGlassroad("1", (_, _, _) =>
     {
         var s = CoreSettings.Current;
         var old = (s.GlassroadPictures, s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode, s.GlassroadMediaFolder);
         var (factory, oldHost, oldCacheDir) = (GameWindow.GlassroadPoolFactory, GlassroadHostRules.LinuxHostOverride, GameWindow.GlassroadScrolllerCacheDirOverride);
         var prevAssets = CorePaths.EffectiveAssetsProvider;
-        var cacheDir = Directory.CreateTempSubdirectory("gr-scrolller-persist-");
+        var cacheDir = Directory.CreateTempSubdirectory("gr-scrolller-legacy-");
         var emptyAssets = Directory.CreateTempSubdirectory("gr-empty-assets-");
-        var tempSourceDir = Directory.CreateTempSubdirectory("gr-scrolller-src-");
+        var tempSourceDir = Path.Combine(emptyAssets.FullName, ".temp");
+        Directory.CreateDirectory(tempSourceDir);
         var pools = new List<PicturePool>();
         try
         {
@@ -468,16 +469,15 @@ public sealed partial class GameWindowTests
             (s.GlassroadPictures, s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode, s.GlassroadMediaFolder) =
                 (true, "online", true, false, false, null);
 
-            // Seed >= 16 persisted files on disk to simulate returning launch
-            for (int i = 0; i < GameWindow.GlassroadScrolllerMinPool; i++)
-                File.WriteAllBytes(Path.Combine(cacheDir.FullName, $"seed_{i:D2}.jpg"), new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 });
+            // Seed leftover files from an older build to verify they are NEVER served to My files and ARE cleaned safely.
+            File.WriteAllBytes(Path.Combine(cacheDir.FullName, "legacy_01.jpg"), new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 });
 
             var w = GameWindow.Launch(GameWindow.GlassroadId)!;
             Dispatcher.UIThread.RunJobs();
             var sent = new List<JObject>();
             w.Posted += json => sent.Add(JObject.Parse(json));
 
-            // Empty local library falls back to persistent Scrolller cache via /ccp.race-scrolller/
+            // Empty local library MUST stay empty and MUST NEVER silently fall back to Scrolller.
             w.HandleMessage("{\"type\":\"own-media-list\"}");
             Assert.True(System.Threading.SpinWait.SpinUntil(() =>
             {
@@ -487,32 +487,32 @@ public sealed partial class GameWindowTests
             w.GlassroadOwnPending.GetAwaiter().GetResult();
             Dispatcher.UIThread.RunJobs();
 
-            var fallbackOwn = sent.Last(o => (string?)o["type"] == "own-media");
-            var fallbackRows = (JArray)fallbackOwn["rows"]!;
-            Assert.Equal(GameWindow.GlassroadScrolllerMinPool, fallbackRows.Count);
-            Assert.All(fallbackRows, r => Assert.Contains("/ccp.race-scrolller/", (string)r["url"]!));
-            Assert.Empty(pools); // Healthy cache satisfied startup without redundant downloads
+            var ownFrame = sent.Last(o => (string?)o["type"] == "own-media");
+            var ownRows = (JArray)ownFrame["rows"]!;
+            Assert.Empty(ownRows);
+            Assert.Equal("empty", (string?)ownFrame["reason"]);
+            Assert.Empty(pools);
 
-            // Refresh media cache clears old files and starts a fresh download wave
+            // Refresh media cache cleans any legacy leftover disk cache and starts a fresh ephemeral Scrolller pool.
             w.HandleMessage("{\"type\":\"media-refresh-cache\"}");
             Dispatcher.UIThread.RunJobs();
-            Assert.Empty(Directory.EnumerateFiles(cacheDir.FullName));
+            Assert.False(Directory.Exists(cacheDir.FullName));
             var pool = Assert.Single(pools);
 
-            // Snapshot with real file on disk persists into cacheDir and emits /ccp.race-scrolller/ URL
-            var realDownload = Path.Combine(tempSourceDir.FullName, "fresh.jpg");
-            File.WriteAllBytes(realDownload, new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 });
+            // Snapshot with ephemeral .temp/ccp_temp_remote_* file serves via /ccp.assets/.temp/... and NEVER creates a disk cache folder.
+            var ephemeralDownload = Path.Combine(tempSourceDir, "ccp_temp_remote_fresh.jpg");
+            File.WriteAllBytes(ephemeralDownload, new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 });
             pool.Snapshot(new GoonOnlineMedia.Snapshot("ready", pool.Channels,
-                new[] { new GoonOnlineMedia.Item("fresh", "https://cdn.example/fresh.jpg", realDownload) },
+                new[] { new GoonOnlineMedia.Item("fresh", "https://images.scrolller.com/fresh.jpg", ephemeralDownload) },
                 Array.Empty<GoonOnlineMedia.Item>(), 1, 1));
             Dispatcher.UIThread.RunJobs();
 
             var feed = sent.Last(o => (string?)o["type"] == "scrolller-feed");
             var feedRows = (JArray)feed["rows"]!;
             Assert.Single(feedRows);
-            Assert.Contains("/ccp.race-scrolller/", (string)feedRows[0]["url"]!);
-            Assert.Single(Directory.EnumerateFiles(cacheDir.FullName)
-                .Where(f => !Path.GetFileName(f).StartsWith('.')));
+            Assert.Contains("/ccp.assets/.temp/ccp_temp_remote_fresh.jpg", (string)feedRows[0]["url"]!);
+            Assert.DoesNotContain("/ccp.race-scrolller/", (string)feedRows[0]["url"]!);
+            Assert.False(Directory.Exists(cacheDir.FullName), "Glassroad must never write a persistent on-disk Scrolller cache");
         }
         finally
         {
@@ -522,158 +522,49 @@ public sealed partial class GameWindowTests
             GameWindow.GlassroadScrolllerCacheDirOverride = oldCacheDir;
             CorePaths.EffectiveAssetsProvider = prevAssets;
             (s.GlassroadPictures, s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode, s.GlassroadMediaFolder) = old;
-            try { cacheDir.Delete(true); } catch { }
+            try { if (Directory.Exists(cacheDir.FullName)) cacheDir.Delete(true); } catch { }
             try { emptyAssets.Delete(true); } catch { }
-            try { tempSourceDir.Delete(true); } catch { }
         }
     });
 
     [Fact]
-    public void GlassroadPictures_ScrolllerCacheEnforcesStrict24HourTtlOnBootTimerRepullAndProtectsUserMedia() => RunGlassroad("1", (_, _, _) =>
+    public void GlassroadPictures_LegacyScrolllerCleanupProtectsUserMediaFolders() => RunGlassroad("1", (_, _, _) =>
     {
         var s = CoreSettings.Current;
-        var old = (s.GlassroadPictures, s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode, s.GlassroadMediaFolder);
-        var (factory, oldHost, oldCacheDir, oldNow) = (
-            GameWindow.GlassroadPoolFactory,
-            GlassroadHostRules.LinuxHostOverride,
-            GameWindow.GlassroadScrolllerCacheDirOverride,
-            GameWindow.GlassroadScrolllerUtcNow);
-        var prevAssets = CorePaths.EffectiveAssetsProvider;
-        var cacheDir = Directory.CreateTempSubdirectory("gr-scrolller-ttl-");
+        var prevFolder = s.GlassroadMediaFolder;
+        var oldCacheDir = GameWindow.GlassroadScrolllerCacheDirOverride;
+        var cacheDir = Directory.CreateTempSubdirectory("gr-scrolller-legacy-clean-");
         var userMediaDir = Directory.CreateTempSubdirectory("gr-user-media-keep-");
-        var emptyAssets = Directory.CreateTempSubdirectory("gr-empty-assets-ttl-");
-        var tempDownloadDir = Directory.CreateTempSubdirectory("gr-dl-ttl-");
-        var pools = new List<PicturePool>();
         try
         {
-            var fakeNow = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
-            GameWindow.GlassroadScrolllerUtcNow = () => fakeNow;
-            GameWindow.GlassroadScrolllerCacheDirOverride = () => cacheDir.FullName;
-            CorePaths.EffectiveAssetsProvider = () => emptyAssets.FullName;
-            GlassroadHostRules.LinuxHostOverride = false;
-            GameWindow.GlassroadPoolFactory = cb => { var p = new PicturePool(cb); pools.Add(p); return p; };
-
             var userOwnedFile = Path.Combine(userMediaDir.FullName, "personal.jpg");
             File.WriteAllBytes(userOwnedFile, new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 });
-            File.SetLastWriteTimeUtc(userOwnedFile, fakeNow.AddDays(-30));
             s.GlassroadMediaFolder = userMediaDir.FullName;
 
-            var dlOld = Path.Combine(tempDownloadDir.FullName, "old.jpg");
-            var dlYoung = Path.Combine(tempDownloadDir.FullName, "young.jpg");
-            File.WriteAllBytes(dlOld, new byte[] { 1, 2, 3 });
-            File.WriteAllBytes(dlYoung, new byte[] { 4, 5, 6 });
+            var legacyFile = Path.Combine(cacheDir.FullName, "old.jpg");
+            File.WriteAllBytes(legacyFile, new byte[] { 1, 2, 3 });
 
-            var relOld = GameWindow.PersistScrolllerCacheFile(dlOld, "https://cdn.example/old.jpg", cacheDir.FullName)!;
-            Assert.NotNull(relOld);
-
-            // Re-persisting an existing entry at +20h must NOT extend its 24h lifetime!
-            fakeNow = fakeNow.AddHours(20);
-            Assert.Equal(relOld, GameWindow.PersistScrolllerCacheFile(dlOld, "https://cdn.example/old.jpg", cacheDir.FullName));
-            var relYoung = GameWindow.PersistScrolllerCacheFile(dlYoung, "https://cdn.example/young.jpg", cacheDir.FullName)!;
-
-            // At +25h: old.jpg is 25h old (expired), young.jpg is 5h old (fresh) -> boot sweep deletes only old.jpg!
-            fakeNow = fakeNow.AddHours(5);
+            // Pointing override at a dedicated legacy cache folder cleans it safely without touching user media.
+            GameWindow.GlassroadScrolllerCacheDirOverride = () => cacheDir.FullName;
             ConditioningControlPanel.Avalonia.Platform.ScrolllerHead.SweepAll();
-            Assert.False(File.Exists(Path.Combine(cacheDir.FullName, relOld)));
-            Assert.True(File.Exists(Path.Combine(cacheDir.FullName, relYoung)));
+            Assert.False(File.Exists(legacyFile));
+            Assert.False(Directory.Exists(cacheDir.FullName));
             Assert.True(File.Exists(userOwnedFile));
 
-            // Launch GameWindow with Scrolller on and empty GlassroadMediaFolder fallback
-            s.GlassroadMediaFolder = null;
-            (s.GlassroadPictures, s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode) =
-                (true, "online", true, false, false);
-            var w = GameWindow.Launch(GameWindow.GlassroadId)!;
-            Dispatcher.UIThread.RunJobs();
-            var sent = new List<JObject>();
-            w.Posted += json => sent.Add(JObject.Parse(json));
-
-            w.HandleMessage("{\"type\":\"own-media-list\"}");
-            Assert.True(System.Threading.SpinWait.SpinUntil(() =>
-            {
-                Dispatcher.UIThread.RunJobs();
-                return w.GlassroadOwnPending.IsCompleted;
-            }, 10000));
-            w.GlassroadOwnPending.GetAwaiter().GetResult();
-            Dispatcher.UIThread.RunJobs();
-
-            var initialPoolCount = pools.Count;
-            Assert.Single((JArray)sent.Last(o => (string?)o["type"] == "own-media")["rows"]!);
-
-            // Advance clock another +24h while session is open and trigger the running timer tick:
-            // young.jpg expires, cache clears, feed/own-media clear expired URLs, and fresh pool repull starts!
-            fakeNow = fakeNow.AddHours(24);
-            w.OnGlassroadPicturesTimerTick();
-            Dispatcher.UIThread.RunJobs();
-
-            Assert.False(File.Exists(Path.Combine(cacheDir.FullName, relYoung)));
-            Assert.Empty((JArray)sent.Last(o => (string?)o["type"] == "scrolller-feed")["rows"]!);
-            Assert.Empty((JArray)sent.Last(o => (string?)o["type"] == "own-media")["rows"]!);
-            Assert.True(pools.Count > initialPoolCount, "Expected fresh Scrolller pool repull after 24h expiry");
-
-            // Fresh download snapshot repopulates both scrolller-feed and own-media so shaders/atlas rebuild!
-            var freshDl = Path.Combine(tempDownloadDir.FullName, "reloaded.jpg");
-            File.WriteAllBytes(freshDl, new byte[] { 7, 8, 9 });
-            pools.Last().Snapshot(new GoonOnlineMedia.Snapshot("ready", pools.Last().Channels,
-                new[] { new GoonOnlineMedia.Item("reloaded", "https://cdn.example/reloaded.jpg", freshDl) },
-                Array.Empty<GoonOnlineMedia.Item>(), 1, 1));
-            Dispatcher.UIThread.RunJobs();
-            Assert.Single((JArray)sent.Last(o => (string?)o["type"] == "scrolller-feed")["rows"]!);
-            Assert.Single((JArray)sent.Last(o => (string?)o["type"] == "own-media")["rows"]!);
-
-            // User-owned media remains untouched even after ScrolllerHead.PurgeAll!
-            s.GlassroadMediaFolder = userMediaDir.FullName;
+            // Even if override ever pointed at the user media folder itself, IsProtectedUserFolder refuses to touch it.
+            GameWindow.GlassroadScrolllerCacheDirOverride = () => userMediaDir.FullName;
+            Assert.True(GameWindow.IsProtectedUserFolder(userMediaDir.FullName));
+            Assert.Equal(0, GameWindow.PurgeAllGlassroadScrolllerCache());
             ConditioningControlPanel.Avalonia.Platform.ScrolllerHead.PurgeAll("test");
             Assert.True(File.Exists(userOwnedFile));
         }
         finally
         {
             GameWindow.CloseAllForPanic();
-            GameWindow.GlassroadPoolFactory = factory;
-            GlassroadHostRules.LinuxHostOverride = oldHost;
             GameWindow.GlassroadScrolllerCacheDirOverride = oldCacheDir;
-            GameWindow.GlassroadScrolllerUtcNow = oldNow;
-            CorePaths.EffectiveAssetsProvider = prevAssets;
-            (s.GlassroadPictures, s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode, s.GlassroadMediaFolder) = old;
-            try { cacheDir.Delete(true); } catch { }
+            s.GlassroadMediaFolder = prevFolder;
+            try { if (Directory.Exists(cacheDir.FullName)) cacheDir.Delete(true); } catch { }
             try { userMediaDir.Delete(true); } catch { }
-            try { emptyAssets.Delete(true); } catch { }
-            try { tempDownloadDir.Delete(true); } catch { }
-        }
-    });
-
-    [Fact]
-    public void GlassroadPictures_ScrolllerManifestExpiredTimestampOverridesFresherFileMtime() => RunGlassroad("1", (_, _, _) =>
-    {
-        var (oldCacheDir, oldNow) = (GameWindow.GlassroadScrolllerCacheDirOverride, GameWindow.GlassroadScrolllerUtcNow);
-        var cacheDir = Directory.CreateTempSubdirectory("gr-scrolller-manifest-");
-        try
-        {
-            var fakeNow = new DateTime(2026, 12, 11, 16, 0, 0, DateTimeKind.Utc);
-            GameWindow.GlassroadScrolllerCacheDirOverride = () => cacheDir.FullName;
-            GameWindow.GlassroadScrolllerUtcNow = () => fakeNow;
-
-            var cachedFile = Path.Combine(cacheDir.FullName, "copied_recently.jpg");
-            File.WriteAllBytes(cachedFile, new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 });
-            // Simulate a newer filesystem mtime (1h old), while manifest records download >24h ago.
-            File.SetLastWriteTimeUtc(cachedFile, fakeNow.AddHours(-1));
-
-            var manifest = new JObject
-            {
-                ["copied_recently.jpg"] = fakeNow.AddHours(-25).ToString("O", System.Globalization.CultureInfo.InvariantCulture),
-            };
-            File.WriteAllText(
-                Path.Combine(cacheDir.FullName, GameWindow.GlassroadScrolllerIndexFile),
-                manifest.ToString(Newtonsoft.Json.Formatting.None));
-
-            int deleted = GameWindow.SweepExpiredGlassroadScrolllerCache();
-            Assert.Equal(1, deleted);
-            Assert.False(File.Exists(cachedFile));
-        }
-        finally
-        {
-            GameWindow.GlassroadScrolllerCacheDirOverride = oldCacheDir;
-            GameWindow.GlassroadScrolllerUtcNow = oldNow;
-            try { cacheDir.Delete(true); } catch { }
         }
     });
 }
