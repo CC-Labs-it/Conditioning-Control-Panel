@@ -53,7 +53,17 @@ internal sealed class PortalFrameSource : IDesktopFrameSource, IDisposable
     private readonly Timer _idle;
     private readonly ConcurrentDictionary<PixelRect, byte[]> _shown = new();
     private readonly ConcurrentDictionary<PixelRect, byte[]> _lastDesktop = new();
+    private readonly ConcurrentDictionary<PixelRect, long> _lastStreamFrame = new();
     private readonly ConcurrentDictionary<PixelRect, byte> _monitors = new();
+
+    /// <summary>Register the full physical monitor topology so partial portal shares never map one monitor's stream onto another.</summary>
+    internal void SetMonitors(IEnumerable<PixelRect> monitors)
+    {
+        var next = monitors.ToArray();
+        if (next.Length == 0) return;
+        _monitors.Clear();
+        foreach (var m in next) _monitors[m] = 0;
+    }
 
     /// <summary>Where the portal's restore token is kept (the grant, not a picture).</summary>
     internal static Func<string> TokenPath = () => Path.Combine(CorePaths.UserData, "screencast-restore-token");
@@ -126,17 +136,29 @@ internal sealed class PortalFrameSource : IDesktopFrameSource, IDisposable
         int i = DesktopFrameRules.MatchStream(rects, (monitor.X, monitor.Y, monitor.Width, monitor.Height), seen);
         if (i < 0) return null;
         var (w, h) = DesktopFrameRules.SmallSize(monitor.Width, monitor.Height, downscale);
+        int len = w * h * 4;
         var pool = ArrayPool<byte>.Shared;
-        var pixels = pool.Rent(w * h * 4);
-        if (!session.Streams[i].Stream.TakeSmall(pixels, w, h)) { pool.Return(pixels); return null; }
-        // Take our host back out of the picture (it was drawn over the desktop at the hosts' opacity).
+        var pixels = pool.Rent(len);
+        if (!session.Streams[i].Stream.TakeSmall(pixels, w, h, out long seq)) { pool.Return(pixels); return null; }
+        // If no new PipeWire frame arrived since the last tick, keep the last desktop estimate so we never
+        // repeatedly unblend a stale capture against a newer overlay frame.
+        if (_lastStreamFrame.TryGetValue(monitor, out long prevSeq) && prevSeq == seq
+            && _lastDesktop.TryGetValue(monitor, out var cached) && cached.Length == len)
+        {
+            Buffer.BlockCopy(cached, 0, pixels, 0, len);
+            return new BrainDrainCapturePump.Frame(w, h, pixels, pool);
+        }
+        _lastStreamFrame[monitor] = seq;
+        // Take our host back out of the picture using damped unblending so PipeWire lag or fractional
+        // scaling cannot trigger positive-feedback RGB oscillation.
         _shown.TryGetValue(monitor, out var shown);
+        _lastDesktop.TryGetValue(monitor, out var last);
         (double, double, double)? lens = Lens() is { } l ? ((l.X - monitor.X) / downscale, (l.Y - monitor.Y) / downscale, l.R / downscale) : null;
-        var exact = new byte[w * h * 4];
+        var exact = new byte[len];
         Buffer.BlockCopy(pixels, 0, exact, 0, exact.Length);
         if (shown != null && shown.Length == exact.Length
-            && !DesktopFrameRules.Unblend(exact, shown, BrainDrainOverlay.ShownAlpha, w, h, lens)
-            && _lastDesktop.TryGetValue(monitor, out var last) && last.Length == exact.Length)
+            && !DesktopFrameRules.UnblendDamped(exact, shown, last, BrainDrainOverlay.ShownAlpha, w, h, lens)
+            && last != null && last.Length == exact.Length)
             exact = last;   // the host covers the desktop completely (a slam pulse): keep the last desktop we saw
         _lastDesktop[monitor] = exact;
         Buffer.BlockCopy(exact, 0, pixels, 0, exact.Length);
@@ -196,7 +218,8 @@ internal sealed class PortalFrameSource : IDesktopFrameSource, IDisposable
             fd.SetHandleAsInvalid();   // PipeWire owns it now
             s.Pw = new PipeWireStream.Connection(raw);
             foreach (var (node, rect) in streams) s.Streams.Add((rect, s.Pw.Open(node)));
-            Log.Information("Desktop frames: ScreenCast portal sharing {Count} monitor(s)", s.Streams.Count);
+            Log.Information("Desktop frames: ScreenCast portal sharing {Count} monitor(s) [{Rects}]", s.Streams.Count,
+                string.Join(", ", s.Streams.Select(st => $"{st.Rect.X},{st.Rect.Y} {st.Rect.W}x{st.Rect.H}")));
             _backoffMs = 5000;
             lock (_gate) _session = s;
         }
@@ -232,7 +255,7 @@ internal sealed class PortalFrameSource : IDesktopFrameSource, IDisposable
             if (_session == null || Environment.TickCount64 - Interlocked.Read(ref _lastUse) < 3000) return;
             s = _session; _session = null;
         }
-        _shown.Clear(); _lastDesktop.Clear();
+        _shown.Clear(); _lastDesktop.Clear(); _lastStreamFrame.Clear();
         _ = CloseSession(s);
     }
 

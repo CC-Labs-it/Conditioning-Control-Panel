@@ -402,6 +402,8 @@ internal static class BrainDrainOverlay
         if (Hosts.Count != targets.Length || Hosts.Where((w, i) => i < targets.Length && (!Equals(w.Tag, targets[i]) || w.Position != targets[i].Bounds.Position)).Any())
         {
             TearDownHosts(); _retryAfterUtc = utcNow.AddSeconds(_retrySeconds); _retrySeconds = Math.Min(_retrySeconds * 2, 60); // WPF :3803-3810,3858-3872.
+            if (!DesktopFrames.OnWindows() && DesktopFrames.Source is PortalFrameSource portal)
+                portal.SetMonitors(screens.Select(sc => sc.Bounds));
             _firstMonitor = targets.Length > 0 ? targets[0].Bounds : null;
             // WPF BrainDrainLayer.cs:128-134 and PerformanceProfile.cs:111-126: capture rate and downscale per tier.
             var (interval, look) = RunLook(s);
