@@ -14,7 +14,7 @@ function fixture(t) {
   const root = canonical(fs.mkdtempSync(path.join(os.tmpdir(), 'ccp-shell-packaging-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   for (const file of ['Version.props', 'ContentPackSounds.props',
-    'ConditioningControlPanel/ConditioningControlPanel.csproj', 'CCP.Avalonia/CCP.Avalonia.csproj']) {
+    'CCP.Avalonia/CCP.Avalonia.csproj']) {
     const dest = path.join(root, file); fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.copyFileSync(path.join(repo, file), dest);
   }
@@ -41,28 +41,12 @@ function items(root, project, name, extra = [], at = root) {
   return JSON.parse(r.stdout).Items[name].map(x => path.relative(base, canonical(x.FullPath)).replaceAll('\\', '/').toLowerCase());
 }
 
-test('WPF build content excludes the entire Electron shell while retaining Glassroad', t => {
-  const root = fixture(t), content = items(root, 'ConditioningControlPanel/ConditioningControlPanel.csproj', 'Content');
-  assert.ok(content.includes('assets/web/glassroad/index.html'), content.join('\n'));
-  assert.ok(!content.some(x => x.startsWith('assets/web/glassroad-shell/')), content.join('\n'));
-});
-
 test('items() matches when MSBuild sees another spelling of the fixture root', t => {
   const root = fixture(t), alias = root + '-alias';
   fs.symlinkSync(root, alias, 'junction');
   t.after(() => fs.rmSync(alias, { force: true }));
-  const content = items(root, 'ConditioningControlPanel/ConditioningControlPanel.csproj', 'Content', [], alias);
+  const content = items(root, 'CCP.Avalonia/CCP.Avalonia.csproj', 'Content', [], alias);
   assert.ok(content.includes('assets/web/glassroad/index.html'), content.join('\n'));
-});
-
-test('WPF publish does not copy the shell back into the installer', t => {
-  const root = fixture(t), published = path.join(root, 'published');
-  const files = items(root, 'ConditioningControlPanel/ConditioningControlPanel.csproj', 'WebFiles',
-    ['-target:CopyContentAfterPublish', '-p:PublishDir=' + published + path.sep]);
-  assert.ok(files.includes('assets/web/glassroad/index.html'), files.join('\n'));
-  assert.ok(!files.some(x => x.startsWith('assets/web/glassroad-shell/')), files.join('\n'));
-  assert.ok(fs.existsSync(path.join(published, 'Resources/web/glassroad/index.html')));
-  assert.ok(!fs.existsSync(path.join(published, 'Resources/web/glassroad-shell')));
 });
 
 test('Avalonia includes the two shell entry points and excludes notes and tests', t => {

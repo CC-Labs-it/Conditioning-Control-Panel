@@ -136,43 +136,20 @@ set_force_*.js
 # Mod packages (built artifacts, too large for git)
 *.ccpmod
 
-# DroneMod contents distributed separately (avatars, sounds, scripts, etc.)
-ConditioningControlPanel/DroneMod/*
-
-# ...except the canonical drone-mode.ccpmod package, which is shipped as a
-# bundled built-in mod (see ConditioningControlPanel.csproj + ModService.ExtractBundledBuiltInMods).
-!ConditioningControlPanel/DroneMod/drone-mode.ccpmod
-
-# ...and the Locked mode resources bundle, likewise shipped as a bundled
-# built-in mod (see ConditioningControlPanel.csproj + ModService.ExtractBundledResourceMods).
-!ConditioningControlPanel/LockedMod/locked-resources.ccpmod
-
-# ...and the Infection Control package (Miss Jenny), likewise a bundled built-in
-# delivered via the mod-infection content pack (ModService.ExtractBundledBuiltInMods).
-!ConditioningControlPanel/InfectionMod/infection-control.ccpmod
-
-# MSBuild temp files
-*_wpftmp.csproj
+# ...except the canonical built-in mod archives packaged by scripts/build-content-packs.ps1
+!Assets/packs/DroneMod/drone-mode.ccpmod
+!Assets/packs/LockedMod/locked-resources.ccpmod
+!Assets/packs/InfectionMod/infection-control.ccpmod
 
 # Environment and secrets
 *.env
 *.env.*
 nul
 
-# Avatar-emote production tooling (private generation pipeline — Kling prompts,
-# seeds, scratch GIFs). The produced Resources\*_emotes\ assets ARE committed; the
+# Avatar-emote production tooling (private generation pipeline: Kling prompts,
+# seeds, scratch GIFs). The produced Assets\*_emotes\ assets ARE committed; the
 # scripts that make them are not. See tools/avatar-emotes/README.md (local only).
 tools/
-
-# ...except the Bureau pack-indexer (builds packs-index.json / bureau-catalogue.json
-# for the labeling game — no secrets, meant to be re-runnable by anyone).
-!ConditioningControlPanel/tools/
-ConditioningControlPanel/tools/*
-!ConditioningControlPanel/tools/pack-indexer/
-!ConditioningControlPanel/tools/asset_gen/
-!ConditioningControlPanel/tools/bark/
-!ConditioningControlPanel/tools/GenerateAwarenessSounds/
-!ConditioningControlPanel/tools/racechart/
 
 # Redistributables (re-downloadable from Microsoft; do not bloat the repo).
 # VC_redist.x64.exe is 25 MB and build-installer.bat fetches it on demand.

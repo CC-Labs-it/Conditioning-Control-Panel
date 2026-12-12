@@ -144,8 +144,6 @@ public sealed class WinterFrostLightsTests
     [Fact]
     public void WipedFrost_HealsSlowlyWhileStoodDown_OnTheSlowClock() => AvaloniaTestDispatcher.Run(() =>
     {
-        var wpf = WpfMotionParityTests.Wpf("Services/Season/WinterLayer.cs");
-        Assert.Contains("if (_aFrost > 0 && HealFrost(now, dt)) _dirty = true;", wpf);
         using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
         double now = 10; var layer = Calm(scope, () => now);
         using (var surf = SKSurface.Create(new SKImageInfo(640, 360, SKColorType.Bgra8888, SKAlphaType.Premul))) layer.Draw(surf, surf.Canvas); // builds the frost
@@ -162,8 +160,6 @@ public sealed class WinterFrostLightsTests
     [Fact]
     public void FarDust_DrawsUnderTheLightStrings_AsWpfPaintsIt() => AvaloniaTestDispatcher.Run(() =>
     {
-        var wpf = WpfMotionParityTests.Wpf("Services/Season/WinterLayer.Paint.cs");
-        Assert.True(wpf.IndexOf("_scene.PaintBack(e.Surface, cv);", StringComparison.Ordinal) < wpf.IndexOf("if (_aLights > 0) foreach (var st in _strings) DrawString(", StringComparison.Ordinal));
         using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
         double now = 10; var layer = Calm(scope, () => now);
         const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;

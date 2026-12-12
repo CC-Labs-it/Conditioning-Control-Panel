@@ -132,10 +132,6 @@ public sealed class HeaderQuestStampsTests
         Dispatcher.UIThread.RunJobs();
         Assert.Contains(Cell(shell, "d0").Children, c => c is IconGlyph { Kind: FluentIcons.Common.Symbol.Checkmark });
         Assert.Contains(popup.Child.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "done");
-        // WPF MainWindow.QuestStamps.cs:674: Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 8, ShadowDepth = 2 }
-        // (Direction 315, Opacity 1 by default), baked under the crisp tick rather than run live under the fading card.
-        Assert.Contains("Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 8, ShadowDepth = 2 }",
-            WpfMotionParityTests.Wpf("MainWindow/MainWindow.QuestStamps.cs"));
         var tickShadow = popup.Child.GetVisualDescendants().OfType<Image>().Single(g => Equals(g.Tag, "stamp-tick-shadow"));
         Assert.True(tickShadow.IsEffectivelyVisible);
         Assert.NotNull(tickShadow.Source);
@@ -218,8 +214,6 @@ public sealed class HeaderQuestStampsTests
             c => Assert.NotEmpty(c.Children.OfType<Rectangle>().First().StrokeDashArray!));
         var ghostCard = Hover(shell, "w").Child!;
         var ghostName = ghostCard.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "No weekly quest yet");
-        // WPF :851 blanks the icon's text but keeps its 6 px right margin, so the ghost title sits 6 px in
-        Assert.Contains("_stampPopIcon!.Text = \"\";", WpfMotionParityTests.Wpf("MainWindow/MainWindow.QuestStamps.cs"));
         Assert.Equal(6, ghostName.TranslatePoint(new Point(0, 0), ghostName.Parent as Visual ?? ghostName)!.Value.X, 1);
         AvApp.Quests = null;
         shell.InitializeQuestStamps();

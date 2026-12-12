@@ -6,14 +6,12 @@ One shared engine (`CCP.Core`) serves every platform head in this repository: Wi
 
 ```
 ConditioningControlPanel.sln
-  CCP.Core/                             net10.0          shared engine (no UI toolkit, no Win32)
-  CCP.Avalonia/                         net10.0          cross-platform desktop head (Windows + Linux)
-  CCP.VR/                               net10.0          VR head (Quest / Steam Frame)
-  CCP.LinuxSmoke/                       net10.0          headless Core proof
-  Tests/CCP.Core.Tests/                 net10.0          engine test suite
-  ConditioningControlPanel/             net10.0-windows  legacy WPF head (retired in the final cutover PR)
-  Tests/ConditioningControlPanel.Tests/ net10.0-windows  legacy WPF test suite (retired in the final cutover PR)
-Tests/CCP.Avalonia.Tests/               net10.0          Avalonia head test suite (run directly)
+  CCP.Core/               net10.0  shared engine (no UI toolkit, no Win32)
+  CCP.Avalonia/           net10.0  cross-platform desktop head (Windows + Linux)
+  CCP.VR/                 net10.0  VR head (Quest / Steam Frame)
+  CCP.LinuxSmoke/         net10.0  headless Core proof
+  Tests/CCP.Core.Tests/   net10.0  engine test suite
+Tests/CCP.Avalonia.Tests/ net10.0  Avalonia head test suite (run directly)
 ```
 
 - **Code placement**: Put business logic, rules, models, math, protocol, and persistence shapes in `CCP.Core`. Put rendering, windows, device access, and OS calls in the head behind a `CCP.Core` interface.
@@ -26,19 +24,17 @@ Tests/CCP.Avalonia.Tests/               net10.0          Avalonia head test suit
 - Keep `<NoWarn>CA1416</NoWarn>` out of `CCP.Core` so Windows-only APIs fail loudly.
 - `RootNamespace` is `ConditioningControlPanel` in both `CCP.Core` and `CCP.Avalonia`; `CCP.Core` exposes `InternalsVisibleTo` for heads and tests.
 - Run `bash .github/scripts/core-guards.sh` after Core edits; it catches forbidden APIs (`DllImport`, `pack://`, `Microsoft.Win32`, `ProtectedData`, `Registry`, `GetManifestResourceStream`, `GetExecutingAssembly`, `typeof(X).Assembly`, `Assembly.GetEntryAssembly`, `using System.Windows`) and enforces a strict file:line ratchet.
-- Keep embedded resources in the same assembly as the type that loads them, use `CorePaths` and Serilog's static `Log`, and resolve source paths in tests via `SourceRoots`.
+- Keep embedded resources in the same assembly as the type that loads them, use `CorePaths` and Serilog's static `Log`, and resolve source paths in tests via `Tests/Shared/SourceRoots.cs`.
 
 ## Build, Test, and Hygiene
 
 ```bash
-bash .github/scripts/core-guards.sh                                             # forbidden-API guard on CCP.Core
-dotnet build CCP.Avalonia/CCP.Avalonia.csproj -c Release                        # Linux Avalonia head + Core
-dotnet build CCP.Avalonia/CCP.Avalonia.csproj -c Release -r win-x64 --no-self-contained  # Windows cross-build proof
+bash .github/scripts/core-guards.sh                          # forbidden-API guard on CCP.Core
+dotnet build ConditioningControlPanel.sln -c Release         # Core + Avalonia + VR + LinuxSmoke + Core.Tests
+dotnet build CCP.Avalonia/CCP.Avalonia.csproj -c Release -r win-x64   # Windows cross-build proof
 dotnet test Tests/CCP.Core.Tests/CCP.Core.Tests.csproj
 dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj
 ```
-
-- While `ConditioningControlPanel/` remains in `ConditioningControlPanel.sln` before the final WPF cutover PR, building the full `.sln` on Linux requires `-p:EnableWindowsTargeting=true -p:ValidateExecutableReferencesMatchSelfContained=false`.
 
 - **Behavior runners**:
   - `dotnet run --project CCP.LinuxSmoke/CCP.LinuxSmoke.csproj -c Release` (Core headless proof; verify any new check returns non-zero when broken).
@@ -63,7 +59,7 @@ dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj
 
 ## Safety and Style Guardrails
 
-- **Scrolller licence and 24-hour TTL**: Preserve the 24-hour expiry (`SCROLLLER_TTL_MS` in `Assets/web/shared/scrolllerFeed.js`, `CCP.Core/Services/Fyp/Online/ScrolllerDiskCache.cs`) strictly inside the dedicated Scrolller cache directory. Keep Glassroad Scrolller media ephemeral with no persistent on-disk cache (`PurgeAllGlassroadScrolllerCache` in `CCP.Avalonia/Views/Games/GameWindow.GlassroadPictures.cs` cleans any leftover folder and stays guarded by `IsProtectedUserFolder` so user media folders are never modified or deleted).
+- **Strict 24-hour legal Scrolller TTL**: Preserve the 24-hour expiry (`SCROLLLER_TTL_MS` in `Assets/web/shared/scrolllerFeed.js`, `CCP.Core/Services/Fyp/Online/ScrolllerDiskCache.cs`, `GlassroadScrolllerMaxAge` in `CCP.Avalonia/Views/Games/GameWindow.GlassroadPictures.cs`) strictly inside the dedicated Scrolller cache directory. Guard every sweep and purge with `IsProtectedUserFolder` so user media folders are never modified or deleted.
 - **Cross-hardware compatibility**: Keep shared pillars, atlas CORS (`IsAllowedAtlasOrigin`), and builds working across Windows (`CCP.Avalonia` WebView2 D3D12 WebGPU + ANGLE WebGL2), Linux (Electron 3D shell on X11/Wayland with PRIME offload and WebKitGTK fallback), and phones/web (client-side decode fallback when `/ccp.media-atlas/` is absent).
 - **ASCII punctuation**: Punctuate with commas, colons, parentheses, or ASCII hyphens (`-`). Never write em dashes (`U+2014`) or en dashes (`U+2013`) in code, comments, docs, or commit messages.
 

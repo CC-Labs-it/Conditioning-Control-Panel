@@ -109,11 +109,10 @@ Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [InstallDelete]
 ; =============================================================================================
-; CONTENT PACKS - upgrader convergence.  See ConditioningControlPanel\docs\CONTENT_PACKS_PLAN.md
-; sections 1 (what moves) and 5 (why this section exists).
+; CONTENT PACKS - upgrader convergence.
 ;
-; From 6.7 on, ~1.36 GB of version-stable audio and the two bundled .ccpmod archives no longer
-; ship in the installer (stripped in ConditioningControlPanel.csproj via the
+; From 6.7 on, ~1.36 GB of version-stable audio and the bundled .ccpmod archives no longer
+; ship in the installer (stripped in CCP.Avalonia.csproj via the
 ; ContentPack*Exclude properties) and are downloaded instead into
 ;   %LOCALAPPDATA%\ConditioningControlPanel\content\.
 ; Inno leaves behind files it did not install, so without this section an upgrader keeps the old
@@ -133,7 +132,7 @@ Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 ;   * NEVER hand-edit installer-content-deletions.iss and NEVER add wildcard deletions here -
 ;     a wildcard cannot tell a hand-added user file from a shipped one.  Regenerate (and
 ;     commit) after any change to the pack file set:
-;       powershell -ExecutionPolicy Bypass -File ConditioningControlPanel\Scripts\build-content-packs.ps1 -DeletionsOnly
+;       powershell -ExecutionPolicy Bypass -File scripts\build-content-packs.ps1 -DeletionsOnly
 ;     (a full pack build regenerates it too, and hard-fails on strip/pack drift first).
 ;   * Never touch %LOCALAPPDATA%\ConditioningControlPanel - user settings, progress, assets,
 ;     mods and downloaded packs all live there.  Everything in the list is {app}-only.

@@ -39,17 +39,6 @@ public sealed class J8SmallRowsTests
         var brain = FeatureDefinition.GetAllFeatures().Single(f => f.Id == "brain_drain");
         Assert.Equal(Loc.Get("session_feature_brain_drain_desc"), SessionEditorWindow.GetFeatureDescription(brain));
         Assert.NotEqual("Intense visual distortion effect", SessionEditorWindow.GetFeatureDescription(brain));
-
-        // Every other arm reads exactly as WPF's.
-        var wpf = File.ReadAllText(Path.Combine(RepoRoot(), "ConditioningControlPanel", "Windows", "SessionEditorWindow.xaml.cs"));
-        var arm = new Regex("^\\s*\"([a-z_]+)\" => \"([^\"]*)\",", RegexOptions.Multiline);
-        var wpfArms = arm.Matches(wpf).Select(m => (Id: m.Groups[1].Value, Text: m.Groups[2].Value)).ToList();
-        Assert.True(wpfArms.Count >= 12);
-        foreach (var (id, text) in wpfArms)
-        {
-            var feature = FeatureDefinition.GetAllFeatures().FirstOrDefault(f => f.Id == id) ?? new FeatureDefinition { Id = id };
-            Assert.Equal(text, SessionEditorWindow.GetFeatureDescription(feature));
-        }
         Assert.Equal("An effect for your session", SessionEditorWindow.GetFeatureDescription(new FeatureDefinition { Id = "nope" }));
     }
 

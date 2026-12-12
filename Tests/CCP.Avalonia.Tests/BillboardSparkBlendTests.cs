@@ -12,8 +12,6 @@ public sealed class BillboardSparkBlendTests
     [Fact]
     public void Sparks_add_their_light_like_WPF()
     {
-        Assert.Contains("using var paint = new SKPaint { IsAntialias = true, BlendMode = SKBlendMode.Plus };",
-            WpfMotionParityTests.Wpf("Controls/Billboard/BillboardCardHost.Fx.cs"));
         using var surface = SKSurface.Create(new SKImageInfo(20, 20, SKColorType.Bgra8888, SKAlphaType.Premul));
         surface.Canvas.Clear(new SKColor(0x40, 0x10, 0x30));
         var half = Color.FromArgb(128, 200, 40, 120);
