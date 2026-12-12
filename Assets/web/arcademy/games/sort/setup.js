@@ -42,6 +42,9 @@
 
 import { SETUP_LEX } from './setup-lex.js';
 import { adoptVideo } from '../../engine/util.js';
+import { canUseGifCanvas, createGifCanvas } from '../../../shared/gif-canvas.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
 
 /* ---------------------------------------------------------------- data --- */
 
@@ -941,6 +944,9 @@ export function createSetupDoor(o) {
           attr(media, 'playsinline', 'true'); attr(media, 'autoplay', 'true');
           media.src = row.url;
           try { const p = media.play(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* noop */ }
+        } else if (ANIM_IMG_RE.test(String(row.url)) && typeof document !== 'undefined' && canUseGifCanvas(document, row.url)) {
+          media = createGifCanvas(document, row.url);
+          media.className = 'g-sort-gmedia';
         } else {
           media = el('img', 'g-sort-gmedia');
           attr(media, 'alt', '');

@@ -64,6 +64,19 @@
 
 import { GRADIENTS, HUES, PLAYTEST } from './constants.js';
 import { el, clamp, shuffle } from './util.js';
+import { canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas } from '../../../shared/gif-canvas.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
+const useGifCanvasFor = (url) => ANIM_IMG_RE.test(String(url || ''))
+  && typeof document !== 'undefined' && canUseGifCanvas(document, url);
+function releaseLookMedia(node) {
+  if (!node) return;
+  if (isGifCanvas(node)) { try { disposeGifCanvas(node); } catch (e) { /* ignore */ } return; }
+  if (String(node.tagName || '').toUpperCase() === 'VIDEO') {
+    try { node.pause?.(); } catch (e) { /* ignore */ }
+    try { node.removeAttribute?.('src'); node.load?.(); } catch (e) { /* ignore */ }
+  }
+}
 
 /** Marquee period band, seconds. drift 0 -> slow, drift 1 -> fast. */
 const DUR_SLOW_SEC = 44;
@@ -236,6 +249,19 @@ export function mediaElFor(url, o) {
     }
     return v;
   }
+  if (useGifCanvasFor(url)) {
+    const gc = createGifCanvas(document);
+    if (!gc) return null;
+    gc.className = 'g-lf-media';
+    try { gc.setAttribute('draggable', 'false'); } catch (e) { /* ignore */ }
+    if (typeof gc.addEventListener === 'function') {
+      gc.addEventListener('error', () => {
+        try { disposeGifCanvas(gc); } catch (e) { /* ignore */ }
+      }, { once: true });
+    }
+    gc.src = url;
+    return gc;
+  }
   const img = el('img', 'g-lf-media');
   if (!img) return null;
   img.alt = '';
@@ -298,7 +324,7 @@ export function paintLook(host, look) {
   const existing = (skin.children && skin.children.length) ? skin.children[0] : null;
   if (existing && existing._lfUrl === look.url) return skin;
   if (!look.url) {
-    if (existing) { try { existing.remove(); } catch (e) { /* ignore */ } }
+    if (existing) { releaseLookMedia(existing); try { existing.remove(); } catch (e) { /* ignore */ } }
     return skin;
   }
   /* RECYCLE the media element when the kind matches (0821 smoothness pass).
@@ -308,19 +334,20 @@ export function paintLook(host, look) {
    * IPC round-trip and the single most stall-prone thing a swap can do.
    * Setting .src on the existing element is the same visual result. */
   if (existing) {
-    const wantVid = isVideoUrl(look.url);
-    const isVid = existing.tagName === 'VIDEO';
-    if (wantVid === isVid) {
+    const wantKind = isVideoUrl(look.url) ? 'video' : (useGifCanvasFor(look.url) ? 'gif' : 'img');
+    const curKind = existing.tagName === 'VIDEO' ? 'video' : (isGifCanvas(existing) ? 'gif' : 'img');
+    if (wantKind === curKind) {
       existing._lfUrl = look.url;
       try {
         existing.src = look.url;
-        if (isVid) {
+        if (curKind === 'video') {
           if (existing.load) existing.load();
           if (existing.play) { const p = existing.play(); if (p && p.catch) p.catch(() => {}); }
         }
         return skin;
       } catch (e) { /* fall through to replace */ }
     }
+    releaseLookMedia(existing);
     try { existing.remove(); } catch (e) { /* ignore */ }
   }
   const media = mediaElFor(look.url, { low: (host._lfRep | 0) > 0 });

@@ -19,6 +19,7 @@ const GAME_PAGES = new Map([
   ['/glassroad/index.html', 'persist:glassroad-race'],
   ['/dtrh/index.html', 'persist:ccp-dtrh'],
   ['/backroom/index.html', 'persist:ccp-backroom'],
+  ['/backroom/stations/breakout/play.html', 'persist:ccp-breakout'],
   ['/piecebypiece/index.html', 'persist:ccp-piecebypiece'],
   ['/prizecounter/index.html', 'persist:ccp-prizecounter'],
   ['/fuzz/index.html', 'persist:ccp-fuzz'],
@@ -163,6 +164,12 @@ function start({ app, BrowserWindow, ipcMain, session, net, screen }, io = proce
   const wantWebgpu = !swRender && !forceWebgl2;
   app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
   app.commandLine.appendSwitch('ignore-gpu-blocklist');
+  // Under XWayland + mixed/high-Hz displays, Chromium's GPU SwapBuffers blocks on X11 VSync and caps 3D/WebGPU
+  // games at ~43-58 FPS even with 2-3 ms frame times. Disabling GPU VSync (while keeping Chromium's frame-rate
+  // limiter intact) restores smooth rAF pacing without tearing on Wayland compositors. CCP_RACE_VSYNC=1 opts out.
+  if (!swRender && backend === 'x11' && env.CCP_RACE_VSYNC !== '1') {
+    app.commandLine.appendSwitch('disable-gpu-vsync');
+  }
   // Software fallback stays gated behind CCP_RACE_SW_RENDER=1 or LIBGL_ALWAYS_SOFTWARE=1 so hardware GPUs
   // keep full WebGPU/Vulkan/ANGLE acceleration while software VMs still fall back cleanly.
   if (swRender) app.commandLine.appendSwitch('enable-unsafe-swiftshader');

@@ -295,7 +295,7 @@ export const CSS = [
   '  overflow:hidden; border-radius:8px; border:1px solid var(--pink-deep);',
   '  box-shadow:0 0 18px rgba(255,105,180,.4);',
   '  animation:g-lf-chromejit .13s steps(2) 1; }',
-  '.g-lf-chromeglitch img { width:100%; height:100%; object-fit:cover; display:block;',
+  '.g-lf-chromeglitch img, .g-lf-chromeglitch canvas { width:100%; height:100%; object-fit:cover; display:block;',
   '  filter:saturate(1.35) contrast(1.15); }',
   '@keyframes g-lf-chromejit {',
   '  0% { transform:translate(1px,-1px) skewX(2deg); }',

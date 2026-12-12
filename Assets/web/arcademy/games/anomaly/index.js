@@ -80,6 +80,11 @@ import {
 import { compositeFor, hardGates, flavorXp, median } from './grade.js';
 import { AN_LEX } from './lex.js';
 import { makeTaggedRoll } from '../../core/rng.js';
+import { canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas } from '../../../shared/gif-canvas.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
+const useGifCanvasFor = (url) => ANIM_IMG_RE.test(String(url || ''))
+  && typeof document !== 'undefined' && canUseGifCanvas(document, url);
 
 const GAME_KEY = 'anomaly';
 
@@ -567,11 +572,21 @@ export default {
     }
     /** Rebound on every repaint: a recycled node carries the OLD url's closure. */
     function bindMediaError(node, url) {
+      if (!node) return;
+      if (isGifCanvas(node) && typeof node.addEventListener === 'function') {
+        try { node.addEventListener('error', () => mediaBroke(url), { once: true }); } catch (e) { /* ignore */ }
+        return;
+      }
       try { node.onerror = () => mediaBroke(url); } catch (e) { /* ignore */ }
     }
 
     function releaseVideo(node) {
-      if (!node || String(node.tagName || '').toUpperCase() !== 'VIDEO') return;
+      if (!node) return;
+      if (isGifCanvas(node)) {
+        try { disposeGifCanvas(node); } catch (e) { /* noop */ }
+        return;
+      }
+      if (String(node.tagName || '').toUpperCase() !== 'VIDEO') return;
       try { node.onerror = null; } catch (e) { /* noop */ }
       try { node.pause?.(); } catch (e) { /* noop */ }
       try { node.removeAttribute?.('src'); node.load?.(); } catch (e) { /* noop */ }
@@ -579,6 +594,14 @@ export default {
 
     function makeMedia(url) {
       const video = isVideoUrl(url);
+      if (!video && useGifCanvasFor(url)) {
+        const node = createGifCanvas(document);
+        node.className = 'g-an-media';
+        bindMediaError(node, url);
+        try { node.setAttribute('draggable', 'false'); } catch (e) { /* ignore */ }
+        node.src = url;
+        return node;
+      }
       const node = document.createElement(video ? 'video' : 'img');
       node.className = 'g-an-media';
       bindMediaError(node, url);
@@ -638,6 +661,7 @@ export default {
      *  matches (the L&F paintLook lesson: a <video> teardown is an IPC
      *  round trip, and 9 of them per round would hitch the class). */
     function paintGrid(url) {
+      const wantGif = !!url && !isVideoUrl(url) && useGifCanvasFor(url);
       const want = url ? (isVideoUrl(url) ? 'video' : 'img') : 'plain';
       mediaMode = want;
       lastUrl = url || '';
@@ -649,7 +673,10 @@ export default {
           if (existing) { releaseVideo(existing); try { existing.remove(); } catch (e) { /* noop */ } mediaEls[i] = null; }
           continue;
         }
-        if (existing && existing.tagName === (want === 'video' ? 'VIDEO' : 'IMG')) {
+        const canRecycle = existing && (want === 'video'
+          ? existing.tagName === 'VIDEO'
+          : (wantGif ? isGifCanvas(existing) : (existing.tagName === 'IMG' && !isGifCanvas(existing))));
+        if (canRecycle) {
           try {
             bindMediaError(existing, url);
             existing.src = url;

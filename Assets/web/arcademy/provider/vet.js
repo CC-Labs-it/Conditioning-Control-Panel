@@ -135,7 +135,8 @@ export function createVetter(o = {}) {
       if (settled) return;
       settled = true;
       try { clearTimeout(timer); } catch (e) { /* noop */ }
-      try { if (img) { img.onload = null; img.onerror = null; } } catch (e) { /* noop */ }
+      try { if (img) { img.onload = null; img.onerror = null; img.src = ''; } } catch (e) { /* noop */ }
+      img = null;
       resolveFn(v);
     };
     try {

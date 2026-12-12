@@ -87,6 +87,9 @@
 
 import { makeRng } from '../../core/rng.js';
 import { capForTier, rungForStreak, ringMsFor } from './chain.js';
+import { canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas } from '../../../shared/gif-canvas.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
 
 export const TRICKSTER = Object.freeze({
   /** Dealt slots per class, by tier. Tier 1 deals nothing at all. */
@@ -574,21 +577,31 @@ export function create(o) {
     setVar(ghostNode, '--sort-ghost-r', rot + 'deg');
     /* NEVER a second decode (trap 36): a video ghost is its drawn back alone. */
     if (card && card.url && !isVideoUrl(card.url, card.mime)) {
-      const img = el('img', '');
+      const useGif = ANIM_IMG_RE.test(String(card.url)) && typeof document !== 'undefined' && canUseGifCanvas(document, card.url);
+      const img = useGif ? createGifCanvas(document) : el('img', '');
       if (img) {
-        img.alt = '';
-        setAttr(img, 'decoding', 'async');
+        if (!useGif) {
+          img.alt = '';
+          setAttr(img, 'decoding', 'async');
+        }
         setAttr(img, 'draggable', 'false');
         if (typeof img.addEventListener === 'function') {
-          img.addEventListener('error', () => drop(img));
+          img.addEventListener('error', () => {
+            if (isGifCanvas(img)) { try { disposeGifCanvas(img); } catch (e) { /* noop */ } }
+            drop(img);
+          });
         }
         img.src = card.url;
+        ghostNode._ghostMedia = img;
         ghostNode.appendChild(img);
       }
     }
     try { host.appendChild(ghostNode); } catch (e) { /* noop */ }
     const mine = ghostNode;
-    after(TRICKSTER.GHOST_MS + 80, () => { if (ghostNode === mine) { drop(mine); ghostNode = null; } });
+    after(TRICKSTER.GHOST_MS + 80, () => {
+      if (mine._ghostMedia && isGifCanvas(mine._ghostMedia)) { try { disposeGifCanvas(mine._ghostMedia); } catch (e) { /* noop */ } }
+      if (ghostNode === mine) { drop(mine); ghostNode = null; }
+    });
   }
   function killGhost() {
     ghostAlive = false;

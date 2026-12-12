@@ -692,7 +692,9 @@ export function createAssets(options = {}) {
         while (warmHeld.size > WARM_HELD_MAX) {
           const oldest = warmHeld.keys().next().value;
           if (oldest == null) break;
+          const oldImg = warmHeld.get(oldest);
           warmHeld.delete(oldest);
+          try { if (oldImg) { oldImg.onload = null; oldImg.onerror = null; oldImg.src = ''; } } catch { /* noop */ }
         }
         try {
           img.decoding = 'async';
@@ -1722,7 +1724,7 @@ export function createAssets(options = {}) {
       warmDoneUrls.clear();
       warmQueue.length = 0;
       for (const img of warmHeld.values()) {
-        try { img.onload = null; img.onerror = null; } catch { /* noop */ }
+        try { img.onload = null; img.onerror = null; img.src = ''; } catch { /* noop */ }
       }
       warmHeld.clear();
       warmFlight = 0;

@@ -15,8 +15,7 @@ void main() {
 const ATLAS_FRAG = `
 precision highp float;
 precision highp sampler2DArray;
-out vec4 pc_fragColor;
-#define gl_FragColor pc_fragColor
+out vec4 fragColor;
 uniform sampler2DArray uAtlas;
 uniform float uTime;
 uniform float uStill;
@@ -56,8 +55,7 @@ void main() {
     );
     rgb = texture(uAtlas, vec3(cellUv, floor(uMeta.x + 0.5))).rgb;
   }
-  gl_FragColor = vec4(rgb, uOpacity * mask);
-  #include <colorspace_fragment>
+  fragColor = linearToOutputTexel(vec4(rgb, uOpacity * mask));
 }
 `;
 

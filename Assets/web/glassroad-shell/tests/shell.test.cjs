@@ -42,8 +42,8 @@ test('only the race page gets gamepad, fullscreen and game-origin pointerLock pe
     assert.equal(allowedPermission(permission, origin, url), false);
 });
 
-function fixture({ ready = Promise.resolve(), failLoad = false, autoDom = true, load = Promise.resolve(), initialFocus = false, env = {}, cliSwitches = [], getGPUInfo = null, screen = null } = {}) {
-  const app = new EventEmitter(); app.commandLine = { getSwitchValue: () => 'x11', hasSwitch: name => cliSwitches.includes(name), appendSwitch: (...args) => { (app.switches ||= []).push(args); } }; app.whenReady = () => ready; app.quit = () => { app.quits++; }; app.quits = 0;
+function fixture({ ready = Promise.resolve(), failLoad = false, autoDom = true, load = Promise.resolve(), initialFocus = false, env = {}, cliSwitches = [], backend = 'x11', getGPUInfo = null, screen = null } = {}) {
+  const app = new EventEmitter(); app.commandLine = { getSwitchValue: () => backend, hasSwitch: name => cliSwitches.includes(name), appendSwitch: (...args) => { (app.switches ||= []).push(args); } }; app.whenReady = () => ready; app.quit = () => { app.quits++; }; app.quits = 0;
   if (getGPUInfo) app.getGPUInfo = getGPUInfo;
   const ipcMain = new EventEmitter(), stdin = new PassThrough(), stdout = new PassThrough();
   let output = ''; stdout.on('data', chunk => { output += chunk; });
@@ -110,6 +110,7 @@ test('one window, locked navigation, IPC, focus and Escape follow the real handl
   assert.deepEqual(f.app.switches, [
     ['autoplay-policy', 'no-user-gesture-required'],
     ['ignore-gpu-blocklist'],
+    ['disable-gpu-vsync'],
     ['enable-unsafe-webgpu'],
     ['enable-features', 'Vulkan,WebGPU']
   ]);
@@ -337,11 +338,25 @@ test('GPU switches respect software fallback and force-webgl2 env controls, and 
   const gl2 = fixture({ env: { CCP_RACE_FORCE_WEBGL2: '1' } });
   assert.deepEqual(gl2.app.switches, [
     ['autoplay-policy', 'no-user-gesture-required'],
-    ['ignore-gpu-blocklist']
+    ['ignore-gpu-blocklist'],
+    ['disable-gpu-vsync']
   ]);
 
   const gl2Switch = fixture({ cliSwitches: ['force-webgl2'] });
   assert.deepEqual(gl2Switch.app.switches, [
+    ['autoplay-policy', 'no-user-gesture-required'],
+    ['ignore-gpu-blocklist'],
+    ['disable-gpu-vsync']
+  ]);
+
+  const vsyncOptOut = fixture({ env: { CCP_RACE_FORCE_WEBGL2: '1', CCP_RACE_VSYNC: '1' } });
+  assert.deepEqual(vsyncOptOut.app.switches, [
+    ['autoplay-policy', 'no-user-gesture-required'],
+    ['ignore-gpu-blocklist']
+  ]);
+
+  const wayland = fixture({ backend: 'wayland', env: { CCP_RACE_FORCE_WEBGL2: '1' } });
+  assert.deepEqual(wayland.app.switches, [
     ['autoplay-policy', 'no-user-gesture-required'],
     ['ignore-gpu-blocklist']
   ]);
@@ -442,6 +457,12 @@ const pageFor = game => `${origin}/${game}/index.html?ccp_t=${token}`;
 test('every heavy 3D game page launches, each in its own persistent profile; other pages never', async () => {
   for (const game of games) assert.equal(launchUrl(pageFor(game)).pathname, `/${game}/index.html`, game);
   assert.equal(launchUrl(`${origin}/dressing/room/index.html?ccp_t=${token}`).pathname, '/dressing/room/index.html');
+  assert.equal(launchUrl(`${origin}/backroom/stations/breakout/play.html?desktop=1&ccp_t=${token}`).pathname, '/backroom/stations/breakout/play.html');
+  const bf = fixture();
+  bf.input({ type: 'launch', url: `${origin}/backroom/stations/breakout/play.html?desktop=1&ccp_t=${token}` });
+  await turn();
+  assert.deepEqual(bf.ses.partition, ['persist:ccp-breakout', { cache: false }]);
+  assert.equal(bf.windows[0].url, `${stable}/backroom/stations/breakout/play.html?desktop=1&ccp_t=${token}`);
   for (const bad of ['intake/index.html', 'dtrh/race.html', 'dtrh/index.html/../loom.html', 'fyp/index.html', 'dressing/bake/index.html'])
     assert.equal(launchUrl(`${origin}/${bad}?ccp_t=${token}`), null, bad);
   const partitions = new Set();

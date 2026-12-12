@@ -63,6 +63,7 @@ function withBitmapSlot(fn) {
 }
 
 export const isGifCanvas = (node) => controllers.has(node);
+export const activeGifCanvasCount = () => activeTickers.size;
 
 function sameOriginFetchable(doc, url) {
   if (!url) return false;
@@ -359,6 +360,8 @@ export function createGifCanvas(doc, initialSrc = '') {
   let complete = false;
   let naturalW = 0, naturalH = 0;
   let disposed = false, paused = false, evicted = false;
+  let seenConnected = canvas.isConnected === true;
+  const createdAt = performance.now();
   let abortCtrl = null, loadSeq = 0;
 
   let gifData = null, gifMeta = null;
@@ -374,7 +377,15 @@ export function createGifCanvas(doc, initialSrc = '') {
 
   const ticker = {
     tick(now) {
-      if (disposed || paused || evicted || now + 4 < nextFrameAt) return;
+      if (disposed || paused || evicted) return;
+      if (canvas.isConnected === true) {
+        seenConnected = true;
+      } else if (canvas.isConnected === false && (seenConnected || now - createdAt > 15000)) {
+        // Detached from DOM without explicit disposeGifCanvas: release buffers and stop ticking.
+        disposeSelf();
+        return;
+      }
+      if (now + 4 < nextFrameAt) return;
       const tickFloor = isLighter() ? 125 : 80;
       if (gifMeta && gifMeta.frames.length > 1) {
         frameIndex = (frameIndex + 1) % gifMeta.frames.length;
@@ -460,6 +471,7 @@ export function createGifCanvas(doc, initialSrc = '') {
 
   function scheduleNextGif() {
     clearTimerOnly();
+    if (canvas.isConnected === true) seenConnected = true;
     if (disposed || paused || evicted || !gifMeta || gifMeta.frames.length <= 1) return;
     const f = gifMeta.frames[frameIndex];
     const wait = Math.max(isLighter() ? 125 : 80, f?.delayMs || 100);
@@ -490,6 +502,7 @@ export function createGifCanvas(doc, initialSrc = '') {
 
   function scheduleNextWebp(seq) {
     clearTimerOnly();
+    if (canvas.isConnected === true) seenConnected = true;
     if (disposed || paused || evicted || !webpMeta || seq !== loadSeq) return;
     const f = webpMeta.frames[frameIndex];
     const wait = Math.max(isLighter() ? 125 : 80, f?.delayMs || 100);
@@ -615,6 +628,15 @@ export function createGifCanvas(doc, initialSrc = '') {
     origRemAttr?.(name);
   };
 
+  function disposeSelf() {
+    if (disposed) return;
+    disposed = true;
+    currentSrc = '';
+    clearAll();
+    controllers.delete(canvas);
+    try { canvas.remove?.(); } catch {}
+  }
+
   controllers.set(canvas, {
     pause() {
       paused = true;
@@ -637,14 +659,7 @@ export function createGifCanvas(doc, initialSrc = '') {
       if (gifMeta && gifMeta.frames.length > 1) scheduleNextGif();
       else if (webpMeta && webpMeta.frames.length > 1) scheduleNextWebp(loadSeq);
     },
-    dispose() {
-      if (disposed) return;
-      disposed = true;
-      currentSrc = '';
-      clearAll();
-      controllers.delete(canvas);
-      canvas.remove();
-    },
+    dispose: disposeSelf,
   });
 
   if (initialSrc) canvas.src = initialSrc;

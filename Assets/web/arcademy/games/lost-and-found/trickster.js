@@ -38,6 +38,9 @@
 
 import { makeRng } from '../../core/rng.js';
 import { el, clamp } from './util.js';
+import { canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas } from '../../../shared/gif-canvas.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
 
 export const TRICKSTER = Object.freeze({
   /** Dealt card events per class, by tier (the House budget: 2 -> 8). */
@@ -221,9 +224,10 @@ export function createTrickster(o) {
     node.style.top = (rect.top - base.top) + 'px';
     node.style.width = rect.width + 'px';
     node.style.height = rect.height + 'px';
-    const img = el('img');
+    const useGif = ANIM_IMG_RE.test(String(url)) && typeof document !== 'undefined' && canUseGifCanvas(document, url);
+    const img = useGif ? createGifCanvas(document) : el('img');
     if (img) {
-      img.alt = '';
+      if (!useGif) img.alt = '';
       img.setAttribute('draggable', 'false');
       img.src = url;
       node.appendChild(img);
@@ -234,7 +238,10 @@ export function createTrickster(o) {
     // "did you see that?" into "did I hear that?" - it is the flicker's own
     // voice, not a second event.
     if (sounds()) cue('decoy', 0.35);
-    timers.after(TRICKSTER.CHROME_MS, () => { try { node.remove(); } catch (e) { /* ignore */ } });
+    timers.after(TRICKSTER.CHROME_MS, () => {
+      if (img && isGifCanvas(img)) { try { disposeGifCanvas(img); } catch (e) { /* ignore */ } }
+      try { node.remove(); } catch (e) { /* ignore */ }
+    });
     say('trickster: chrome flicker');
     if (roll('seen') < TRICKSTER.SEEN_TAUNT_CHANCE) {
       opts.announce(t('lf_trick_seen', 'Did you see that?'), 1600);
