@@ -202,6 +202,7 @@ internal static class Avatar3dLookBaker
         var cache = Cache;
         cache.Evict(Avatar3dShipped.Look?.Hash, hash);
         var run = new Run { Hash = hash, Record = record, Writer = cache.Begin(hash) };
+        cache.Touch(hash);   // a half-baked look is kept by when it was last picked (preview bug 34)
         _run = run;
         var page = PageFactory(PageUrl(), json => Dispatcher.UIThread.Post(() => OnPage(run, json)));
         if (page == null) { _run = null; return; }

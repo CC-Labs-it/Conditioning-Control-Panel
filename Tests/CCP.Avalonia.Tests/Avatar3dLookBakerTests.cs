@@ -217,6 +217,34 @@ public sealed class Avatar3dLookBakerTests : IDisposable
     });
 
     [Fact]
+    public Task GoingBackToAHalfBakedLookResumesItsBakeAfterTheClipsAlreadyIn() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        // preview bug 34: a new look's bake used to evict every other look's half-done clips, so trying several looks
+        // in a row restarted each bake from zero
+        var first = _saved;
+        var page = StartBake();
+        Bake(page, frames: 2);                        // idle is in for the first look
+        _saved = Record("latex");                     // she leaves the room in another look
+        Avatar3dLookBaker.Kick();
+        Assert.True(page.Disposed);
+        var other = StartBake();
+        Assert.Equal(Hash(_saved), Avatar3dLookBaker.Baking);
+        Bake(other, frames: 2);                       // idle is in for the other look too
+
+        _saved = first;                               // and back in the first one
+        Avatar3dLookBaker.Kick();
+        Assert.True(other.Disposed);
+        var again = StartBake();
+        Bake(again);
+        var asked = again.Sent.Where(m => (string?)m["type"] == "frame").Select(m => (string?)m["clip"]).Distinct();
+        Assert.Equal(new[] { "giggle" }, asked);      // idle was kept: the bake picked up where it stopped
+        Assert.Equal(new[] { Hash(first) }, _landed);
+        Assert.NotNull(Avatar3dLookBaker.CompletePack(Hash(first)));
+        Assert.True(Avatar3dLookBaker.Cache.Begin(Hash(Record("latex"))).Has("emotes/idle.webp"));   // the other look keeps its clip for its turn
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task APageThatFailsLeavesTheClipsSheHasAndIsTriedAgainAfterARestThatGrows() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         // preview bug 4: a failed look used to be dropped until the next launch
