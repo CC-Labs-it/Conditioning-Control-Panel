@@ -229,6 +229,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <summary>WPF's linear sample gain (0-1) as LibVLC's cubic 0-100 volume: 0.5 lands at about -6 dB.</summary>
         internal static int VlcVolume(float gain) => (int)Math.Round(Math.Cbrt(Math.Clamp(gain, 0f, 1f)) * 100);
 
+        /// <summary><see cref="VlcVolume"/> for a 0-100 level (the video players' master x video product, WPF's linear scale).</summary>
+        internal static int VlcVolumeFromPercent(int percent) => VlcVolume(percent / 100f);
+
         /// <summary>Media.Parse, resumed on the thread pool. LibVLCSharp completes the parse inside libvlc's
         /// ParsedChanged callback, on libvlc's own thread while it still walks the media's listeners. A caller
         /// with no synchronization context then runs its continuation right there, and disposing the media in

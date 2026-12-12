@@ -99,7 +99,7 @@ public sealed class BubbleCountAudioRoutingTests
         {
             Set(game, "_gameCompleted", false); playerField.SetValue(null, player);
             CoreSettings.Current.MasterVolume = 37; CoreSettings.Current.AudioOutputDeviceId = "saved-device";
-            game.RouteAudio = (actual, volume) => { Assert.Same(player, actual); Assert.Equal(37, volume); Assert.Equal("saved-device", CoreSettings.Current.AudioOutputDeviceId); calls++; };
+            game.RouteAudio = (actual, volume) => { Assert.Same(player, actual); Assert.Equal(72, volume); /* master 37 on LibVLC's cubic scale (preview bug 3) */ Assert.Equal("saved-device", CoreSettings.Current.AudioOutputDeviceId); calls++; };
             var playing = game.NativePlayingHandler(player);
             playing(); playing();
             if (terminal == "close") Set(game, "_closed", true);
