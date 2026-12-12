@@ -6,8 +6,10 @@
 //   5. keyboard/pointer input reaching the page (reported live)
 // Results go back over the bridge as {type:'spike-result', name, ok, detail}.
 
+import { carrier } from '../shared/carrier.js';
+
 const logEl = document.getElementById('log');
-const bridge = window.chrome?.webview;
+const bridge = carrier(window);
 
 function report(name, ok, detail) {
   const line = `${ok ? 'PASS' : 'FAIL'}  ${name}  ${detail}`;

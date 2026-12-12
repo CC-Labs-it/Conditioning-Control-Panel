@@ -12,5 +12,5 @@ test('standalone page answers the host close and finishes its own exit', () => {
 });
 
 test('a preview link never replaces a hosted player checkpoint', () => {
-  assert.match(read('./station.js'), /previewRun = globalThis\.chrome\?\.webview \? null : previewCheckpoint\(q\)/);
+  assert.match(read('./station.js'), /previewRun = desktopHosted\(\) \? null : previewCheckpoint\(q\)/);
 });

@@ -24,6 +24,8 @@
  * No DOM at import: node can hold every decision here.
  * ==========================================================================*/
 
+import { carrier } from '../../../shared/carrier.js';
+
 export const PLAN_FALLBACK = Object.freeze({
   basic: Object.freeze({ name: 'Basic', url: 'https://www.patreon.com/checkout/CodeBambi?rid=27604786' }),
   prime: Object.freeze({ name: 'Prime', url: 'https://www.patreon.com/checkout/CodeBambi?rid=27681505' }),
@@ -88,6 +90,6 @@ export function postFunnel(event, a, b, { hosted = false, send = null, env = glo
 
 /** The webview's own post, when there is one: the bridge module is boot's, so the row talks straight to it. */
 export function hostSend(env = globalThis) {
-  const wv = env && env.chrome && env.chrome.webview;
+  const wv = carrier(env || null);
   return wv && typeof wv.postMessage === 'function' ? (m) => wv.postMessage(m) : null;
 }

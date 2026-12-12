@@ -7,6 +7,8 @@
 //   (fallback), and without applyMode:true the page keeps the old autosave (viewer.js decides).
 
 /** Every visible string in one table: a later loc lane lifts it whole. English only for the preview. */
+import { carrier } from '../shared/carrier.js';
+
 export const STR = {
   wearing: 'WEARING',
   owned: 'OWNED',
@@ -260,7 +262,7 @@ export function createShop({ items, isLocked = () => false, post = () => {}, nam
 
 /** Listen for host frames on the WPF webview; `onChange(kind, data)` after the shop took one. */
 export function listenToHost(win, shop, onChange) {
-  const webview = win && win.chrome && win.chrome.webview;
+  const webview = carrier(win || null);
   if (!webview || typeof webview.addEventListener !== 'function') return false;
   webview.addEventListener('message', event => { const kind = shop.handle(event && event.data); if (kind) onChange(kind, event.data); });
   return true;

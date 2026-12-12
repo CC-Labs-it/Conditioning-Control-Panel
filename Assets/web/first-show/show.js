@@ -1,3 +1,4 @@
+import { carrier } from '../shared/carrier.js';
 import { createClock, duration, beats } from './timeline.mjs';
 import { createFace } from '../arcademy/emi/face.js';
 import { createVox } from '../arcademy/emi/vox.js';
@@ -20,7 +21,7 @@ let flashIndex = 0, mediaRequest = 0, loadingMedia = Promise.resolve(), selected
 let width = innerWidth, height = innerHeight, currentBeat = -1, beatTime = 0, reactionAt = -5, reactionPower = 1, faceText = '', cursor = {x:0,y:0}, glance = 0, nextTrail = 0, pointerPop = false;
 let speechAt=-10, popAt=-10, bodyPose='', lookX=0, lookY=0;
 const vox = createVox({ log() {} });
-const send = data => window.chrome?.webview?.postMessage(data);
+const send = data => carrier(window)?.postMessage(data);
 const motion = () => config.motion === 'off' ? 0 : config.motion === 'reduced' ? .4 : 1;
 const clamp = v => Math.max(0, Math.min(1, v));
 const ease = t => 1-(1-clamp(t))**3;
