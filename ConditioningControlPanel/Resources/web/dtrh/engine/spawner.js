@@ -2038,7 +2038,7 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
       if (runTime < FIRST_CARD_SEC) nextCardDepth = Math.max(nextCardDepth, camDepth + (xon ? ahead - 4 : gap));
       let budget = runTime < FIRST_CARD_SEC ? 0 : B.spawnPerFrame;
       while (budget > 0 && nextCardDepth < camDepth + ahead &&
-             live.length + spawning < (XC ? XC.maxLive : MAX_LIVE_CARDS)) {
+             live.length - (xon ? xc.lingering : 0) + spawning < (XC ? XC.maxLive : MAX_LIVE_CARDS)) {   // a card falling away behind (wave 12) is not live ahead
         const d = nextCardDepth;
         nextCardDepth += gap + rand(-CARD_GAP_JITTER, CARD_GAP_JITTER) * (xon ? 0.5 : 1);
         budget -= 1;
@@ -2219,10 +2219,15 @@ export function createSpawner({ scene, layout, media, renderer, camera, onCardAp
           if (s.out >= 1 || k < 0.05) { removeCard(i); continue; }
         }
       }
-      // despawn behind the camera
-      if (rec.depth < camDepth - (rec.xrSeat && xon ? XC.despawnBehind : DESPAWN_BEHIND)) {
+      // despawn behind the camera (headset, wave 12: a seated still lingers, falling away behind, and fades out;
+      // engine/xr/cards/wallCards.js behindM / lingerFade, never reached off a headset)
+      if (rec.depth < camDepth - (rec.xrSeat && xon ? xc.behindM(rec, camDepth) : DESPAWN_BEHIND)) {
         if (rec.pickup && rec.onPickupGone) { try { rec.onPickupGone(rec); } catch (e) { /* ignore */ } }
         removeCard(i); continue;
+      }
+      if (rec.xrSeat && xon) {   // (never above a fade already under way, such as a junction's)
+        const lf = xc.lingerFade(rec, camDepth);
+        if (lf != null && lf < 1) setCardFade(rec, rec.fadeMats ? Math.min(lf, rec.contentMat.opacity) : lf);
       }
 
       if (rec.billboard) {

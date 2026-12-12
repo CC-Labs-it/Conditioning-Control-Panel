@@ -231,7 +231,11 @@ export function createWallCardsXR({ layout, xr, fieldOf = null }) {
     toHead.multiplyScalar(1 / dist);
     const near = Math.min(1, Math.max(0, (C.turnFarDist - dist) / (C.turnFarDist - C.turnNearDist)));
     const k = C.turnFar + (C.turnNear - C.turnFar) * near;
-    face.copy(f.tangent).multiplyScalar(-(1 - k)).addScaledVector(toHead, k).normalize();
+    // wave 12: once the card is behind the head (falling away), it turns from facing back up the tube to facing
+    // down it, so it still shows its picture to a player who turns round; a card ahead keeps its pose exactly
+    const al = toHead.dot(f.tangent);
+    const back = al <= -BEHIND.turnBand ? -1 : al >= BEHIND.turnBand ? 1 : smoothSign(al / BEHIND.turnBand);
+    face.copy(f.tangent).multiplyScalar(back * (1 - k)).addScaledVector(toHead, k).normalize();
     if (SLABS && s.yaw) {
       // Rodrigues about the tube's up: mirrored left and right, so both walls show their inner side
       const psi = s.side * (s.yaw + TURN.swingDeg * Math.sin(clock * TURN.swingHz * 2 * Math.PI + s.yawPh)) * D2R;
@@ -475,7 +479,30 @@ export function createWallCardsXR({ layout, xr, fieldOf = null }) {
   }
 
   /** Hand a card back to the flat spawner exactly as it built it. */
+  // ---- wave 12: pictures fall away behind (an admin: "watch them fall away behind") ----
+  const lingering = new Set();
+  const fallAwayOn = !familyOff('fallaway');
+  /** A seated still picture may linger behind; a clip or a loop keeps the old line (its decoder is wanted ahead). */
+  const lingerable = (rec) => fallAwayOn && !!rec && rec.kind === 'image' && !rec.videoEl && !rec.loopEl && !rec.gifAnim
+    && !rec.pickup && !rec.isSpotlight && !rec.melting && !!rec.contentMat;
+  /**
+   * How far behind the head this seated card may go before it leaves (the spawner's despawn line), in its own units.
+   * A still that passes the old line while fewer than BEHIND.maxLinger linger keeps falling away to BEHIND.keepM.
+   */
+  function behindM(rec, camDepth) {
+    if (lingering.has(rec)) return BEHIND.keepM;
+    if (!lingerable(rec) || camDepth - rec.depth < C.despawnBehind || lingering.size >= BEHIND.maxLinger) return C.despawnBehind;
+    lingering.add(rec);
+    return BEHIND.keepM;
+  }
+  /** The opacity of a lingering card: full, then eased out over its last BEHIND.fadeM; null for a card not lingering. */
+  function lingerFade(rec, camDepth) {
+    if (!lingering.has(rec)) return null;
+    return behindFade(camDepth - rec.depth);
+  }
+
   function release(rec) {
+    lingering.delete(rec);
     if (rec === held) { held = null; if (dbg) dbg.held = false; }
     const s = rec && rec.xrSeat;
     if (!s) return;
@@ -517,7 +544,8 @@ export function createWallCardsXR({ layout, xr, fieldOf = null }) {
 
   return {
     presenting: () => !!(xr && xr.presenting),
-    step, seat, place, turn, tick, release, stand, veilFade,
+    step, seat, place, turn, tick, release, stand, veilFade, behindM, lingerFade,
+    get lingering() { return lingering.size; },
     holdStart, hold: holdStep, isHeld, letGo, sweepHeld,
     speed: () => v,
     resetSpeed: () => { lastDepth = null; },
@@ -525,6 +553,28 @@ export function createWallCardsXR({ layout, xr, fieldOf = null }) {
 }
 
 export { CARD_DEPTH };
+
+/**
+ * Wave 12: a still picture that passes the head keeps falling away behind it, seen if the player turns round, to
+ * keepM units behind, fading over its last fadeM; at most maxLinger at once, and a lingering card never counts
+ * against the live card budget (the spawner's gate), so the cards ahead come as before. A card is about three draws
+ * (glow, picture, body), culled while out of view: at most nine more draws, only while the player looks back, and
+ * a 3.2 m card spans 30 degrees at 6 m and under 13 at 15 m. turnBand is the width (in cos of the angle off the
+ * tube) of the turn from facing up the tube to facing down it as the card goes by. ?off=fallaway: gone at 6 units.
+ */
+export const BEHIND = Object.freeze({ keepM: 24, fadeM: 8, maxLinger: 3, turnBand: 0.35 });
+/** A lingering card's opacity `past` units behind the head (1 until keepM - fadeM, then eased to 0 at keepM). */
+export function behindFade(past) {
+  const u = (Number(past) - (BEHIND.keepM - BEHIND.fadeM)) / BEHIND.fadeM;
+  if (!(u > 0)) return 1;
+  if (u >= 1) return 0;
+  return 1 - u * u * (3 - 2 * u);
+}
+/** -1 to 1, eased (a smoothstep of x from -1 to 1). */
+function smoothSign(x) {
+  const u = Math.max(0, Math.min(1, (x + 1) / 2));
+  return 2 * (u * u * (3 - 2 * u)) - 1;
+}
 
 /** Wave 10: a veil plane's opacity factor at `d` metres from the eye: 1 from VEIL_NEAR.startM out, 0 at endM (just past the near plane), eased between. */
 export const VEIL_NEAR = Object.freeze({ startM: 1.5, endM: 0.15 });

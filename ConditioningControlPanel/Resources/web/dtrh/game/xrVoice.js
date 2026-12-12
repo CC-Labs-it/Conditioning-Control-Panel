@@ -53,11 +53,26 @@ import { onCheshireVn } from './cheshireVn.js';
 import { onLessonCard } from './lessonCard.js';
 import { onVnPortrait } from './vnPortrait.js';
 import { onOverlays } from './overlays.js';
-import { VOICE_LAYOUT, VOICE_FADES, HOLD_ORDER, VOICE_HINTS, VOICE_COLORS as VC, VOICE_RADII, VOICE_HUB_LAYOUT, VOICE_HUB }
+import { VOICE_LAYOUT as KIT_VOICE_LAYOUT, VOICE_FADES, HOLD_ORDER, VOICE_HINTS, VOICE_COLORS as VC, VOICE_RADII, VOICE_HUB_LAYOUT, VOICE_HUB }
   from '../engine/xr/voice/look.js';
 import { paragraph } from '../engine/xr/voice/text.js';
 import { createCatchAll } from '../engine/xr/voice/catchAll.js';
 import { finder, readPause, readSkip } from '../engine/xr/voice/domSurfaces.js';
+import { headsetWords as hw } from '../engine/xr/ui/words.js';   // wave 12: the headset names its own gestures
+
+/*
+ * Lane DESCENT (2026-12-11, a Quest 2 tester on Wolvic): the Cheshire's corner line sat too far off to the side and
+ * the skip-video button "awkwardly close". The Descent places those two itself, over the kit's VOICE_LAYOUT (which
+ * stays as it is for anything else that reads it): the corner line nearer the centre of view and a little higher,
+ * still under the line of sight and inside the field's middle keep-out (engine/xr/field/volume.js HUD_KEEP_OUT, clear
+ * to 1.6 m), and the skip button half a metre further out at the same angle, so it reads the same size and the ray
+ * takes it just as easily.
+ */
+export const DESCENT_VOICE_PLACE = Object.freeze({
+  say: Object.freeze({ az: -4, el: -31, distanceM: 1.3 }),
+  skip: Object.freeze({ az: 0, el: -18, distanceM: 1.5 }),
+});
+export const VOICE_LAYOUT = Object.freeze({ ...KIT_VOICE_LAYOUT, ...DESCENT_VOICE_PLACE });
 
 /** Which source tells which surface. */
 export const SURFACE_SOURCE = Object.freeze({
@@ -303,9 +318,10 @@ export function createXrVoice({ THREE, kit, xr, sources = {}, doc = (typeof docu
     w.storyProp.set({ key: { prop: c.prop || null } });
     const hasSub = !!(c.sub);
     const bodyH = w.storySub.y - w.storyText.y;
+    // wave 12: the headset's gesture words; the typed prefix (a string) is mapped too, so the typewriter keeps its place
     w.storyText.set({ h: hasSub ? bodyH : (w.storyHint.y - w.storyText.y - px(4)),
-      key: { text: c.text || '', typed: c.typed == null ? null : c.typed, color: null } });
-    w.storySub.set({ visible: hasSub, key: { text: c.sub || '', typed: null, color: null } });
+      key: { text: hw(c.text || ''), typed: c.typed == null ? null : hw(String(c.typed)), color: null } });
+    w.storySub.set({ visible: hasSub, key: { text: hw(c.sub || ''), typed: null, color: null } });
     w.storyHint.set({ text: VOICE_HINTS[id] || '' });
     fig.want = c.figure || null;
     fig.speaker = c.speaker || '';
@@ -321,9 +337,9 @@ export function createXrVoice({ THREE, kit, xr, sources = {}, doc = (typeof docu
     w.lessonKicker.set({ text: String(c.kicker || '').toUpperCase(), color: `rgb(${accent})`, glow: `rgba(${accent}, 0.7)`,
       glowBlur: 14 });
     w.lessonGlyph.set({ text: c.glyph || '', glow: `rgba(${accent}, 0.6)`, glowBlur: 18 });
-    w.lessonName.set({ text: c.name || '', glow: `rgba(${accent}, 0.4)`, glowBlur: 22 });
-    w.lessonDesc.set({ key: { text: c.desc || '', typed: null, color: null } });
-    w.lessonFlavor.set({ visible: !!c.flavor, key: { text: c.flavor || '', typed: null, color: null } });
+    w.lessonName.set({ text: hw(c.name || ''), glow: `rgba(${accent}, 0.4)`, glowBlur: 22 });
+    w.lessonDesc.set({ key: { text: hw(c.desc || ''), typed: null, color: null } });
+    w.lessonFlavor.set({ visible: !!c.flavor, key: { text: hw(c.flavor || ''), typed: null, color: null } });
   }
 
   function applyPause() {

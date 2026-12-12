@@ -36,6 +36,7 @@ import { getAudioCtx, getMasterOut, closeAudioBus, depthDroneLevel } from './aud
 import { S, updateSetting, onSettings, THEME_COLORS, THEME_PRESETS, applyThemePreset, intToHex, hexToInt,
   getLooks, saveLook, clearLook, applyLook, enforceCraftedDefaults } from './settings.js';
 import * as bridge from '../bridge.js';
+import { sharpForDevice } from './deviceProfile.js';   // lane DESCENT: a Quest 2 starts at the softer sharpness
 
 const DRONE_URL = '/dtrh/assets/audio/drone1.mp3'; // Explore uses drift-under-glass; the fall gets its own bed
 const MUSICBOX_URL = '/dtrh/assets/audio/musicbox1.mp3'; // THE BALLERINA's bed (crafted; graceful if absent)
@@ -538,6 +539,16 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
     setGamePaused(!gamePaused);
   }
   window.addEventListener('keydown', onKeyDown);
+
+  // Lane DESCENT-PANIC (2026-12-11): the CCP app's stop on the web page (webhost/remoteStop.js sends 'dtrh:hold'). A
+  // live descent is held as a real pause (the hourglass rule does not apply: a stop always freezes the fall), so the
+  // drone, the music box and the parked videos stay down until the player resumes. The desktop app never sends it.
+  function onRemoteHold() {
+    if (!game || !runActive || director.isOver()) return;
+    if (gamePaused && !pauseHeld) setGamePaused(false);   // a soft pause leaves the fall moving: make it a held one
+    setGamePaused(true, true);
+  }
+  if (!bridge.isHosted) window.addEventListener('dtrh:hold', onRemoteHold);
   // The Escape the panel kept as the pause while this page was out of keyboard focus
   // (the title bar clicked): played once as the page's own, unless the real key came too.
   const hostEscape = createHostEscape();
@@ -1030,6 +1041,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
     try {
       xrCore = xrMod.installXR({
         renderer, scene, camera, nav, canvas, dbg: xrDbg, knobs: xrKnobs,
+        sharp: sharpForDevice(typeof navigator !== 'undefined' ? navigator.userAgent : '', xrMod.SHARP_SCALE),
         getSpeed: () => nav.getSpeed(),
         // the clear shows only where the tube is fogged out; on the flat page the
         // CSS gradient shows through it, in a session nothing does, so clear to the fog
@@ -1106,6 +1118,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
     clearTimeout(resizeTimer);
     window.removeEventListener('resize', onResize);
     window.removeEventListener('keydown', onKeyDown);
+    window.removeEventListener('dtrh:hold', onRemoteHold);
     powerupDrops.dispose();
     hubStations.dispose();
     canvas.removeEventListener('pointerdown', grabPointerDown);

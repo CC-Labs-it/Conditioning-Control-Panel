@@ -61,6 +61,7 @@ import { ORDER, LAYOUT as PAYLOAD_LAYOUT, TIMING as PAYLOAD_TIMING } from './xrP
 import { motionLevel } from '../shared/motion.js';
 import * as F from '../engine/xr/fx/index.js';
 import { familyOff } from '../engine/xr/switches.js';
+import { createPictureGaze, picOffset, PIC_GAZE } from '../engine/xr/fx/spiral.js';
 
 /** Timings in ms. DOM values are named; where the headset softens one, the comment says so. */
 export const VEIL_TIMING = Object.freeze({
@@ -440,17 +441,22 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = null, loa
     if (!tile) { stats.clipsSkipped++; return; }
     let aspect = 1;
     try { aspect = tile.show(img); } catch (e) { W.pool.release(tile); stats.stillFailed++; return; }
-    const d = VEIL_LAYOUT.clip.distanceM;
+    const d = Math.max(W.picGaze ? PIC_GAZE.minDistM : 0, VEIL_LAYOUT.clip.distanceM);
     F.screenToAngles(setup.left / 100, setup.top / 100, ang);
+    // wave 12: the clip hangs on the pictures' gaze anchor, drawn in round the centre of the view, and follows the
+    // gaze while it shows (?off=picfollow brings back wave 10's landing by the gaze, then standing in the world)
+    const host = W.picGaze ? W.picGaze.group : rig();
+    if (host && tile.mesh.parent !== host) host.add(tile.mesh);
+    if (W.picGaze) { ang.az = picOffset(ang.az); ang.el = picOffset(ang.el); stats.clipsAtGaze++; }
     // wave 10 (lane Y): a gate's clip lands where the player looks at that moment (the DOM's place taken round the
     // gaze, then left standing in the world), not straight down the tube where a player looking aside never saw it.
     // ?off=veilgaze brings back the tube's own straight ahead.
-    if (setup.kind === 'veil' && !familyOff('veilgaze') && gazeAngles(gaze)) {
+    else if (setup.kind === 'veil' && !familyOff('veilgaze') && gazeAngles(gaze)) {
       ang.az -= gaze.yaw;
       ang.el = Math.max(-VEIL_LAYOUT.clip.maxElDeg, Math.min(VEIL_LAYOUT.clip.maxElDeg, ang.el + gaze.pitch));
       stats.clipsAtGaze++;
     }
-    const deg = Math.max(VEIL_LAYOUT.clip.minDeg, (setup.widthVw / 100) * F.SCREEN.hSpanDeg);
+    const deg = Math.min(W.picGaze ? PIC_GAZE.maxDeg : Infinity, Math.max(VEIL_LAYOUT.clip.minDeg, (setup.widthVw / 100) * F.SCREEN.hSpanDeg));
     let w = F.spanAt(deg, d), h = w / Math.max(0.2, aspect);
     const maxH = F.spanAt(VEIL_LAYOUT.clip.maxHeightVh * F.SCREEN.vSpanDeg, d);
     if (h > maxH) { h = maxH; w = h * aspect; }
@@ -522,6 +528,7 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = null, loa
   function mount() {
     if (mounted) return;
     gen++;
+    clipPresses(source, false);
     const looks = veilLooks(accent || defaultAccent());
     const shellGeo = new THREE.SphereGeometry(VEIL_LAYOUT.washRadiusM, 32, 16);
     const quadGeo = new THREE.PlaneGeometry(1, 1);
@@ -543,7 +550,9 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = null, loa
     // wave 10: the veil's clips are layer 1 of the stepped tiles, above and nearer than every payload tile (?off=flashfix)
     const pool = F.createTilePool({ THREE, max: MAX_TILES, geometry: quadGeo, alphaMap: mask, createCanvas, renderOrder: ORDER.tile, parent: rig(),
       layer: 1, stepped: !familyOff('flashfix') });
-    W = { shellGeo, quadGeo, shells, looks, mask, pool, picMap: null, picVideo: null };
+    const picGaze = familyOff('picfollow') ? null : createPictureGaze({ THREE, name: 'xr-veil-pic-gaze' });
+    if (picGaze && rig()) rig().add(picGaze.group);
+    W = { shellGeo, quadGeo, shells, looks, mask, pool, picGaze, picT: 0, picMap: null, picVideo: null };
     mounted = true;
     poolIdleAt = 0;
     surf.next = 0;
@@ -554,10 +563,12 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = null, loa
     if (!mounted) return;
     mounted = false;
     gen++;
+    clipPresses(source, true);
     releasePic();
     W.shells.pic.dispose();
     for (const k of WASH_KINDS) W.shells[k].dispose();
     W.pool.dispose();
+    if (W.picGaze && W.picGaze.group.parent) W.picGaze.group.parent.remove(W.picGaze.group);
     try { W.mask.dispose(); } catch (e) { /* ignore */ }
     try { W.shellGeo.dispose(); } catch (e) { /* ignore */ }
     try { W.quadGeo.dispose(); } catch (e) { /* ignore */ }
@@ -591,8 +602,16 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = null, loa
   function setSource(src) {
     if (offSource) { try { offSource(); } catch (e) { /* ignore */ } offSource = null; }
     const next = src || null;
-    if (next !== source) { source = next; reset(); }
+    if (next !== source) { clipPresses(source, true); source = next; reset(); if (mounted) clipPresses(source, false); }
     if (source && typeof source.observe === 'function') offSource = source.observe(handle);
+  }
+  /**
+   * The flash clips' DOM presses (wave 12, the ghosts): off while the headset presents, since a clip is not where
+   * the headset draws it and an unseen clip ate the ray presses meant for the world behind it (?off=clipguard keeps them).
+   */
+  function clipPresses(src, on) {
+    if (!src || typeof src.setClipPresses !== 'function' || (!on && familyOff('clipguard'))) return;
+    try { src.setClipPresses(on); } catch (e) { /* ignore */ }
   }
   /** The payload layer, read for the Surfacing only (src.surfacing(out) -> { melt, drain } or null). */
   function setSurfacing(src) { surf.src = src || null; surf.next = 0; }
@@ -641,6 +660,13 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = null, loa
 
     // the clips
     const tiles = W.pool.tiles;
+    if (W.picGaze) {   // wave 12: on the gaze while no clip shows, then eased after the head
+      let showing = false;
+      for (let i = 0; i < tiles.length && !showing; i++) showing = tiles[i].active && tiles[i].mesh.visible;
+      const pdt = W.picT ? Math.max(0, Math.min(0.1, (t - W.picT) / 1000)) : 0;
+      W.picT = t;
+      W.picGaze.step(headObj(), pdt, motionNow(), showing);
+    }
     let live = 0;
     for (let i = 0; i < tiles.length; i++) {
       const tl = tiles[i];

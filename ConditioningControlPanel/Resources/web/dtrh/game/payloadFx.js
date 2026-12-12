@@ -42,7 +42,8 @@ const WORDS = ['quiet', 'drop', 'sink', 'obey', 'deeper', 'blank', 'melt', 'pink
 const pick = (a) => a[(Math.random() * a.length) | 0];
 // The niche pack's words (webhost/packApply.js sets them through engine/settings.js, web mode only). With no pack in
 // force, which is always so inside the desktop app and in the race, the built-in pool answers exactly as before.
-const packWord = () => { const a = getHostWords() ? activeWords() : null; return a && a.length ? pick(a) : pick(WORDS); };
+// exported (VR wave 12) so the headset's whisper bubble whispers a word from the same pool; nothing on the flat page changes
+export const packWord = () => { const a = getHostWords() ? activeWords() : null; return a && a.length ? pick(a) : pick(WORDS); };
 const packThought = () => { const h = getHostWords(); return h && h.thoughts.length ? pick(h.thoughts) : pick(WORDS).toUpperCase(); };
 
 // hard caps so a dense wave can never flood the DOM with clips/flashes

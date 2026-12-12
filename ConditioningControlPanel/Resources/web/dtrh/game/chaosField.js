@@ -192,6 +192,12 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
   let xrCursorFromRay = null;
   const xrTaps = new Set();
   function xrTap(type, data) { for (const fn of xrTaps) { try { fn(type, data); } catch (err) { /* ignore */ } } }
+  // False only while a headset presents (setDomShown(false), game/xrField.js; never inside the app). The page's
+  // effect nodes are unseen there, the headset draws its own from the taps above, and the page's CSS animations
+  // do not run in an immersive session, so a node that leaves on animationend would stay for the whole run and
+  // every style pass would pay for the pile (a 20 minute run ended near 15 frames a second, admin test,
+  // 2026-12-06). While it is false no effect node is built at all.
+  let domFxOn = true;
   function onPointerMove(e) {
     if (xrCursorFromRay && e.dtrhXr) {
       const c = xrCursorFromRay(e.dtrhXr);
@@ -203,6 +209,7 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
   // ---- float text -----------------------------------------------------------
   function floatText(text, x, y, cls) {
     if (xrTaps.size) xrTap('float', { text, x, y, cls: cls || '' });
+    if (!domFxOn) return;
     const el = document.createElement('div');
     el.className = `cf-pop ${cls || ''}`;
     el.textContent = text;
@@ -479,7 +486,7 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
     const t = Math.min(1, b.channel.elapsed / DEFUSE_HOLD_MS);
     holdFeel('end', t, how);
     if (xrTaps.size) xrTap('holdRing', { x: b.x, y: b.y, size: b.size, how, t });
-    if (holdRings >= HOLD_RING_CAP) return;
+    if (!domFxOn || holdRings >= HOLD_RING_CAP) return;
     const el = document.createElement('div');
     el.className = how === 'defused' ? 'cf-hold-ring cf-hold-ring--in' : 'cf-hold-ring cf-hold-ring--out';
     el.style.left = `${b.x}px`;
@@ -524,6 +531,7 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
     const tint = burstTint;
     burstTint = null;
     if (xrTaps.size) xrTap('burst', { x, y, kind, size, tint });
+    if (!domFxOn) return;
     const rich = kind === 'golden' || kind === 'droplet' || kind === 'heart' || kind === 'prism';
     const snap = kind === 'live';
     const col = burstColor(kind);
@@ -602,6 +610,7 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
     // Told to the page; the HUD no longer flies emotes into the wallet (owner, 2026-10-12).
     try { window.dispatchEvent(new CustomEvent('dtrh:field', { detail: { kind: 'emotes', x, y, count: earned } })); } catch (err) { /* ignore */ }
     if (motionOff()) return;   // still: the wallet just updates, nothing rains
+    if (!domFxOn) return;      // a headset presents: it rains its own from the event above
     const n = shardCount(Math.min(30, Math.ceil(earned * motionScale())), liveRain, RAIN_CAP);
     for (let i = 0; i < n; i++) {
       const em = pickOf(EMORAIN);
@@ -946,17 +955,19 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
    * It reveals - it never pops; the hand does the taking. */
   function sonarAt(x, y, radiusPx) {
     if (xrTaps.size) xrTap('ripple', { x, y, r: radiusPx, lifeMs: 620, sonar: true });
-    const ring = document.createElement('div');
-    ring.className = 'cf-ripple cf-ripple--sonar';
-    ring.style.left = `${x}px`;
-    ring.style.top = `${y}px`;
-    ring.style.setProperty('--r', `${radiusPx}px`);
-    ring.style.setProperty('--life', '620ms');
-    fxLayer.appendChild(ring);
-    ring.addEventListener('animationend', () => ring.remove(), { once: true });
+    if (domFxOn) {
+      const ring = document.createElement('div');
+      ring.className = 'cf-ripple cf-ripple--sonar';
+      ring.style.left = `${x}px`;
+      ring.style.top = `${y}px`;
+      ring.style.setProperty('--r', `${radiusPx}px`);
+      ring.style.setProperty('--life', '620ms');
+      fxLayer.appendChild(ring);
+      ring.addEventListener('animationend', () => ring.remove(), { once: true });
+    }
     for (const b of live) {
       if (b.state !== 'live' || !b.wrap.dataset.dim) continue;
-      const d = Math.hypot(b.x - x, b.y - y);
+      const d = reachOf(b, x, y);
       if (d > radiusPx + b.size / 2) continue;
       window.setTimeout(() => {
         if (b.state !== 'live') return;
@@ -1106,11 +1117,25 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
   const dvdActive = () => dvds.length > 0;
 
   // ---- the Ripple ------------------------------------------------------------------
+  // Lane DESCENT (2026-12-11, a Quest 2 tester: the ripple "feels flat", it missed pops at other depths): in a
+  // headset the bubbles float on depth planes, a far plane drawn as a smaller screen further off, so a bubble's px
+  // is not where it is seen. While a headset presents, game/xrField.js lends the field a reach (setRippleReach):
+  // how far bubble b is from the ripple's centre (x, y) BY ITS ANGLE FROM THE HEAD, in the shell's px, less the
+  // difference its drawn size makes; the ripple then hits a sphere of directions round the head, across every
+  // plane. Without a headset (and for anything the reach cannot place) it is the flat distance, as before.
+  let rippleReach = null;
+  function reachOf(b, x, y) {
+    if (rippleReach) {
+      let d = null;
+      try { d = rippleReach(b, x, y); } catch (e) { d = null; }
+      if (Number.isFinite(d)) return d;
+    }
+    return Math.hypot(b.x - x, b.y - y);
+  }
   /** Any live bubble within reach of (x,y)? The cast is only offered near the field. */
   function nearAny(x, y, reach) {
     for (const b of live) {
-      const dx = b.x - x, dy = b.y - y;
-      if (dx * dx + dy * dy <= reach * reach) return true;
+      if (reachOf(b, x, y) <= reach) return true;
     }
     return false;
   }
@@ -1137,14 +1162,16 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
    * cursor-only; hits land as the ring passes each bubble. */
   function castRipple(x, y, radiusPx, lifeMs, { treatsOnly = false } = {}) {
     if (xrTaps.size) xrTap('ripple', { x, y, r: radiusPx, lifeMs, sonar: false });
-    const ring = document.createElement('div');
-    ring.className = 'cf-ripple';
-    ring.style.left = `${x}px`;
-    ring.style.top = `${y}px`;
-    ring.style.setProperty('--r', `${radiusPx}px`);
-    ring.style.setProperty('--life', `${lifeMs}ms`);
-    fxLayer.appendChild(ring);
-    ring.addEventListener('animationend', () => ring.remove(), { once: true });
+    if (domFxOn) {
+      const ring = document.createElement('div');
+      ring.className = 'cf-ripple';
+      ring.style.left = `${x}px`;
+      ring.style.top = `${y}px`;
+      ring.style.setProperty('--r', `${radiusPx}px`);
+      ring.style.setProperty('--life', `${lifeMs}ms`);
+      fxLayer.appendChild(ring);
+      ring.addEventListener('animationend', () => ring.remove(), { once: true });
+    }
 
     const hits = [];
     for (const b of live) {
@@ -1153,8 +1180,7 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
         && b.spec.kind === 'darter' && b.telegraphLeft <= 0 && !isShielded(b);
       if ((TOY_IMMUNE.has(b.spec.kind) || isShielded(b)) && !isFlingRabbit) continue;
       if (treatsOnly && b.spec.kind === 'live') continue;
-      const dx = b.x - x, dy = b.y - y;
-      const d = Math.hypot(dx, dy);
+      const d = Math.max(0, reachOf(b, x, y));
       if (d <= radiusPx + b.size / 2) {
         // clamp f<=1 so an outer-band hit fires as the ring peaks, not after it ends
         const f = Math.min(1, d / radiusPx);
@@ -1608,11 +1634,15 @@ export function createChaosField({ hud, fx, canChannel, onBenignPopped, onFreeze
     enter: (b) => enterOn(b),
     /** Hear the field's own effect calls: float (+N words), burst, holdRing, ripple. Returns an unsubscribe. */
     listen(fn) { xrTaps.add(fn); return () => xrTaps.delete(fn); },
+    /** fn(b, x, y) -> px | null: how far a ripple at (x, y) reaches to b, by angle from the head (null: the flat distance). */
+    setRippleReach(fn) { rippleReach = typeof fn === 'function' ? fn : null; },
     /** While a headset presents, the unseen DOM field stands aside: hidden, and no press can land on it. */
     setDomShown(on) {
       const v = on ? '' : 'hidden';
       layer.style.visibility = v;
       fxLayer.style.visibility = v;
+      domFxOn = !!on;
+      if (!on) fxLayer.textContent = '';   // what was mid-air when the session began would never leave (see domFxOn)
       if (fx && typeof fx.setDomPaint === 'function') fx.setDomPaint(!!on);
     },
   };

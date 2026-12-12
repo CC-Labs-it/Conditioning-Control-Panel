@@ -38,18 +38,24 @@
  * tutorialOpen, skipTutorial = the meta op skip-tutorial), told again after every
  * save broadcast; and a wake-up reload drops ?autorun=1, so the player wakes in
  * the menu rather than in a fresh descent.
+ *
+ * Lane DESCENT-PANIC (2026-12-11): the CCP app's stop (the PC's panic key)
+ * reaches the Descent through webhost/remoteStop.js, the house's rules from
+ * engine/xr/remote.js: the session ends, every sound stops, the descent holds
+ * and one line on the flat page says why. window.__dtrhHost.remoteStop.stats().
  * ==========================================================================*/
 
 import { createMetaStore, tutorialOpen, TUTORIAL_SKIP_EVENT } from './meta.js';
 import { provideHostMenu, hostMenuChanged } from '../engine/xr/ui/hostMenu.js';
 import { dealRun, computePayout, buildRunSetup, normalizeSettings } from './runConfig.js';
 import { ensureVirtualHosts } from './vhost.js';
-import { routeRemote } from './remoteMedia.js';
+import { routeRemote, clipsFromLoops } from './remoteMedia.js';
 import { webhostConfig } from './config.js';
 import { sourceCredit } from '../shared/sourceCredit.js';
 import { createSfxRouter } from './sfxRouter.js';
 import { installPacks, packInit, packRunConfig } from './packApply.js';
 import { installPackSound, packSoundInit, packSoundMessage } from './packSound.js';
+import { installRemoteStop } from './remoteStop.js';
 
 /** Run-brain states during which the tube shows media cards (the mark is held only in these). */
 const RUN_STATES = new Set(['running', 'drafting']);
@@ -126,6 +132,11 @@ export function createWebHost({ deliver }) {
 
   let storage = null;
   try { storage = window.localStorage; } catch (e) { storage = null; record('no-localstorage', {}); }
+  // Lane DESCENT-PANIC: the CCP app's stop (webhost/remoteStop.js). A real browser only: node tests have no media elements.
+  if (typeof HTMLMediaElement === 'function') {
+    try { dbg.remoteStop = installRemoteStop({ storage, record }); }
+    catch (e) { record('remote-stop-failed', { error: String(e && e.message || e) }); }
+  }
   // every save broadcast also tells the headset menu (engine/xr/ui/hostMenu.js) to read its rows again
   const meta = createMetaStore({ storage, broadcast: (m) => { post(m); hostMenuChanged(); }, log: (kind, data) => record(kind, data) });
 
@@ -232,10 +243,13 @@ export function createWebHost({ deliver }) {
   // (webhost/remoteMedia.js has the why).
   function routeManifest(raw) {
     const manifest = raw && typeof raw === 'object' ? raw : { images: [], videos: [], skipped: 0, truncated: false };
-    const routed = routeRemote(manifest, cfg.remote);
+    // the website's feed has gif clips but no plain clip: its loops double as the video doors' clips (remoteMedia.js
+    // clipsFromLoops, wave 12); the doubled entries are the same Scrolller rows, so they count as neither local nor new
+    const routed = clipsFromLoops(routeRemote(manifest, cfg.remote));
+    const doubled = routed.clipsFromLoops | 0;
     dbg.media = {
-      images: routed.images.length, videos: routed.videos.length,
-      local: routed.images.length + routed.videos.length - routed.routed, scrolller: routed.routed,
+      images: routed.images.length, videos: routed.videos.length, clipsFromLoops: doubled,
+      local: routed.images.length + routed.videos.length - doubled - routed.routed, scrolller: routed.routed,
       scrolllerState: (manifest.web && manifest.web.scrolllerState) || null,
     };
     if (routed.dropped) dbg.media.dropped = routed.dropped;

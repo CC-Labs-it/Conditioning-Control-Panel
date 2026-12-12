@@ -381,7 +381,7 @@ test('the setup sheet: FALL IN, difficulty with the lock marked, lengths, dice a
   xr.emit('start'); p.mount(); frames(p, 30);
   const S = p.panels.sheet;
   const labels = S.widgets.map(labelOf).filter(Boolean);
-  for (const l of ['FALL IN', '↑ click the spiral (or here) to drop in', 'Gentle', 'Teasing', 'Inescapable 🔒', '4 min', '∞ endless',
+  for (const l of ['FALL IN', '↑ trigger the spiral (or here) to drop in' /* wave 12: the headset's word */, 'Gentle', 'Teasing', 'Inescapable 🔒', '4 min', '∞ endless',
     '🎲 surprise me', 'quick']) assert.ok(labels.includes(l), l);
   assert.equal(find(S, 'Inescapable 🔒').props.alpha, 0.45, 'the locked segment is marked like .is-locked');
   assert.equal(find(S, 'Gentle').props.bg, WR.WARREN_LOOK.segOn.bg, 'the picked one wears .is-on');
@@ -404,7 +404,7 @@ test('the setup sheet: FALL IN, difficulty with the lock marked, lengths, dice a
   // the hint drops the keyboard clause; the waiting line replaces the controls
   const hintWidget = S.widgets.find((w) => w.kind === 'paint' && w.props.key && String(w.props.key).includes('descents finished'));
   assert.ok(hintWidget);
-  assert.equal(hintWidget.props.key, '3 descents finished · click the hole to fall');
+  assert.equal(hintWidget.props.key, '3 descents finished · trigger the hole to fall', 'wave 12: the headset names its trigger');
   source.send('chrome', { ...ch, waiting: 'she opens the hole…', fall: null, dropHint: null, diffs: [], lengths: [], roll: null, presets: [] });
   p.tick(1 / 72);
   assert.ok(find(S, 'she opens the hole…'));
@@ -655,9 +655,10 @@ test('calm: every panel eases in and out over 300 ms and nothing jumps in one fr
 });
 
 test('the hint line drops only the keyboard\'s hold-ESC clause', () => {
-  assert.equal(headsetHint('3 descents finished · click the hole to fall · hold ESC to wake up'), '3 descents finished · click the hole to fall');
+  // wave 12: the hint also names the headset's trigger where the page says click
+  assert.equal(headsetHint('3 descents finished · click the hole to fall · hold ESC to wake up'), '3 descents finished · trigger the hole to fall');
   assert.equal(headsetHint('your first descent is a gentle one. she’ll show you the verbs. click the hole to fall.'),
-    'your first descent is a gentle one. she’ll show you the verbs. click the hole to fall.');
+    'your first descent is a gentle one. she’ll show you the verbs. trigger the hole to fall.');
   assert.equal(headsetHint(null), '');
 });
 
@@ -829,8 +830,8 @@ test('skip the tutorial: a dock row while it is ahead, one press asks the host, 
 
 test('the hint drops her promise to show the verbs once the tutorial is skipped, and wraps instead of cutting', () => {
   const first = 'your first descent is a gentle one. she’ll show you the verbs. click the hole to fall.';
-  assert.equal(headsetHint(first, { tutorial: false }), 'click the hole to fall.');
-  assert.equal(headsetHint(first, { tutorial: true }), first);
+  assert.equal(headsetHint(first, { tutorial: false }), 'trigger the hole to fall.');   // wave 12: the headset's word
+  assert.equal(headsetHint(first, { tutorial: true }), first.replace('click', 'trigger'));
   const menu = fakeMenu(true);
   const { p, xr, source } = makeMenuPresenter({ menu, snap: { visible: true, chrome: chromeRecord({ hint: first }) } });
   xr.emit('start'); p.mount(); frames(p, 10);
@@ -845,7 +846,7 @@ test('the hint drops her promise to show the verbs once the tutorial is skipped,
   drawn.length = 0;
   p.panels.sheet.redraw();
   const after = drawn.map((x) => x.text).join(' ');
-  assert.ok(!after.includes('verbs') && after.includes('click the hole to fall.'));
+  assert.ok(!after.includes('verbs') && after.includes('trigger the hole to fall.'));
   p.unmount();
 });
 

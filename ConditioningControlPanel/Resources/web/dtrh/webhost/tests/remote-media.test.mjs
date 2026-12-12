@@ -181,3 +181,56 @@ test('a session already presenting at install mounts at once; a broken mark sour
   bare.tick(1);
   assert.equal(bare.state().mounted, false);
 });
+
+// ---- VR wave 12, lane A: no videos on the website ----
+// The website's feed (scripts/dtrh-vr-web-ext/host/index.js toManifest over the campus provider's PICTURE and GIF
+// pages) names every moving thing online100:loop:<id> and hands over no plain clip, so the video doors drew null.
+const { clipsFromLoops } = await import('../remoteMedia.js');
+const relay = (u) => '/api/backroom/m?u=' + encodeURIComponent(u);
+const siteFeed = {
+  images: [{ name: 'online100:a.jpg', url: CDN_IMG }],
+  videos: [
+    { name: 'online100:loop:b.mp4', url: 'https://v.scrolller.com/b/b-640x360.mp4' },
+    { name: 'online100:loop:c.mp4', url: 'https://v.scrolller.com/c/c-640x360.mp4' },
+  ],
+};
+
+test('wave 12: on the site shape, before the fix, no video door can draw (the cause)', () => {
+  const src = createHostMediaSource();
+  src.setManifest(routeRemote(siteFeed, relay));
+  assert.equal(src.stats().videos, 0);
+  assert.equal(src.loopCount(), 2);
+  for (let i = 0; i < 20; i++) {
+    assert.equal(src.drawKind('video'), null);
+    assert.equal(src.drawDom('video'), null);
+  }
+});
+
+test('wave 12: clipsFromLoops lists each loop again as a plain clip, so every video door draws one, still online', () => {
+  const routed = clipsFromLoops(routeRemote(siteFeed, relay));
+  assert.equal(routed.clipsFromLoops, 2);
+  assert.equal(routed.videos.length, 4);
+  assert.deepEqual(routed.videos.slice(2).map((e) => e.name), ['online100:b.mp4', 'online100:c.mp4']);
+  assert.equal(routed.videos[2].url, routed.videos[0].url, 'the same relay url, nothing new fetched');
+  const src = createHostMediaSource();
+  src.setManifest(routed);
+  assert.equal(src.stats().videos, 2);
+  assert.equal(src.loopCount(), 2, 'the moving pictures keep their own pool');
+  for (let i = 0; i < 20; i++) {
+    const k = src.drawKind('video');
+    assert.ok(k && k.kind === 'video' && k.online, 'drawKind video: the Private Show and the tube cards');
+    const d = src.drawDom('video');
+    assert.ok(d && d.kind === 'video' && d.online, 'drawDom video: the WATCH bubble');
+  }
+});
+
+test('wave 12: a manifest with a plain clip, or with no loops, is handed on untouched', () => {
+  const kit = routeRemote(manifest);   // the kit's shape: one loop and one plain clip
+  const k = clipsFromLoops(kit);
+  assert.equal(k.clipsFromLoops, 0);
+  assert.deepEqual(k.videos, kit.videos);
+  const none = clipsFromLoops(routeRemote({ images: siteFeed.images, videos: [] }, relay));
+  assert.equal(none.clipsFromLoops, 0);
+  assert.equal(none.videos.length, 0);
+  assert.equal(clipsFromLoops(null).clipsFromLoops, 0);
+});

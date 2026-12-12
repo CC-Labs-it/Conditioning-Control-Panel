@@ -434,3 +434,178 @@ test('the real chaos HUD feeds the headset HUD end to end', () => {
   dom.dispose();
   inst.dispose();
 });
+
+// ---- VR wave 12, lane A: the player places the HUD (distance near / default / far, spread narrow / default / wide) ----
+const { HUD_PLACE, HUD_DIST_CHOICES, HUD_SPREAD_CHOICES, hudPlacement, hudPlace, registerHudOptions } = await import('../game/xrHud.js');
+
+/** Each panel's angular box seen from the head (degrees) and its distance. */
+function boxesOf(hud) {
+  const out = {};
+  for (const [name, p] of Object.entries(hud.panels)) {
+    const v = p.mesh.position;
+    const d = v.length();
+    const az = Math.atan2(v.x, -v.z) * 180 / Math.PI, el = Math.asin(v.y / d) * 180 / Math.PI;
+    const wDeg = 2 * Math.atan(p.widthM * p.mesh.scale.x / 2 / d) * 180 / Math.PI;
+    const hDeg = 2 * Math.atan(p.heightM * p.mesh.scale.y / 2 / d) * 180 / Math.PI;
+    out[name] = { az, el, d, wDeg, hDeg, l: az - wDeg / 2, r: az + wDeg / 2, b: el - hDeg / 2, t: el + hDeg / 2 };
+  }
+  return out;
+}
+
+test('wave 12: every placement keeps each panel whole, off the line of sight, apart from the others and the same size', () => {
+  const sizes = {};
+  for (const distance of HUD_DIST_CHOICES) {
+    for (const spread of HUD_SPREAD_CHOICES) {
+      const hud = createXrHud({ THREE, kit, xr: fakeXr(), source: fakeSource(), win: new EventTarget(), loadImage: () => null,
+        createCanvas: stubCanvas, placement: () => hudPlacement({ distance, spread }) });
+      hud.mount(new THREE.Group());
+      const B = boxesOf(hud);
+      const names = Object.keys(B);
+      for (const n of names) {
+        const b = B[n];
+        assert.ok(b.d >= 0.6, `${distance}/${spread} ${n} at ${b.d} m`);
+        assert.ok(Math.abs(b.d - HUD_PLACE.distance[distance]) < 1e-6, `${n} sits at the chosen distance`);
+        assert.ok(Math.hypot(b.az, b.el) >= 8, `${distance}/${spread} ${n} is ${Math.hypot(b.az, b.el).toFixed(1)} degrees off the line of sight`);
+        // the same angular size wherever it is: readable at every distance
+        const key = n;
+        if (!sizes[key]) sizes[key] = { w: b.wDeg, h: b.hDeg };
+        assert.ok(Math.abs(sizes[key].w - b.wDeg) < 0.05 && Math.abs(sizes[key].h - b.hDeg) < 0.05, `${n} keeps its angular size`);
+      }
+      // no two panels overlap (the announcer and the countdown take turns, never at once)
+      for (let i = 0; i < names.length; i++) {
+        for (let j = i + 1; j < names.length; j++) {
+          const a = B[names[i]], c = B[names[j]];
+          const pair = [names[i], names[j]].sort().join('+');
+          if (pair === 'announce+countdown') continue;
+          const overlap = a.l < c.r && c.l < a.r && a.b < c.t && c.b < a.t;
+          assert.ok(!overlap, `${distance}/${spread}: ${names[i]} and ${names[j]} overlap`);
+        }
+      }
+      assert.ok(B.stats.az < 0 && B.kit.az > 0, 'stats left, kit right');
+      hud.unmount();
+    }
+  }
+});
+
+test('wave 12: no placement sits behind a bubble it draws over (the field\'s HUD floor stays nearer than the panel nowhere)', async () => {
+  const { hudFloor } = await import('../engine/xr/field/volume.js');
+  const SIDE = ['stats', 'gold', 'bag', 'kit', 'toasts'];
+  let worst = Infinity, at = '';
+  for (const distance of HUD_DIST_CHOICES) {
+    for (const spread of HUD_SPREAD_CHOICES) {
+      const hud = createXrHud({ THREE, kit, xr: fakeXr(), source: fakeSource(), win: new EventTarget(), loadImage: () => null,
+        createCanvas: stubCanvas, placement: () => hudPlacement({ distance, spread }) });
+      hud.mount(new THREE.Group());
+      const B = boxesOf(hud);
+      for (const n of SIDE) {
+        const b = B[n];
+        // sample the panel's face: the field may put a bubble (radius 0) no nearer than hudFloor there
+        for (let i = 0; i <= 8; i++) {
+          for (let j = 0; j <= 4; j++) {
+            const az = b.l + (b.r - b.l) * i / 8, el = b.b + (b.t - b.b) * j / 4;
+            const floor = hudFloor(az, el, 0, 0);
+            const gap = floor - b.d;   // > 0: every bubble there is behind the panel
+            if (gap < worst) { worst = gap; at = `${distance}/${spread} ${n} at az ${az.toFixed(1)} el ${el.toFixed(1)}: floor ${floor.toFixed(2)} m, panel ${b.d} m`; }
+          }
+        }
+      }
+      hud.unmount();
+    }
+  }
+  assert.ok(worst >= 0, `a bubble can sit in front of the HUD: ${at}`);
+});
+
+test('wave 12: the default sits closer to the middle and deeper than wave 11, and the laser still draws over it', () => {
+  const def = hudPlacement();
+  assert.equal(def.distanceM, HUD_PLACE.distance.default);
+  assert.ok(def.distanceM > 1.0 && def.distanceM < 1.6, 'deeper than 1 m, still nearer than the field keeps clear behind the HUD (1.6 m)');
+  assert.ok(Math.abs(hudPlace('stats', def).az) < 22 && Math.abs(hudPlace('kit', def).az) < 22, 'nearer the middle');
+  assert.ok(hudPlacement({ distance: 'far' }).distanceM <= 1.6, 'far stays inside the field\'s clear space');
+  assert.ok(hudPlace('stats', hudPlacement({ spread: 'wide' })).az <= -22, 'wide is at least as wide as wave 11 (the Quest 2 admin)');
+  assert.deepEqual(hudPlacement({ distance: 'nonsense', spread: 42 }), def, 'unknown choices fall back');
+  const hud = make(fakeSource());
+  hud.mount(new THREE.Group());
+  for (const p of Object.values(hud.panels)) assert.ok(p.mesh.renderOrder < 45, 'under the laser (session.js draws it at 45)');
+  hud.unmount();
+});
+
+test('wave 12: the two options are registered, saved through switches, and a change eases in live (no jump)', () => {
+  const opts = new Map();
+  const sw = {
+    option(name, choices, fallback, meta) { opts.set(name, { choices, value: fallback, meta }); return fallback; },
+    optionValue(name) { return opts.has(name) ? opts.get(name).value : null; },
+  };
+  const placement = registerHudOptions(sw);
+  assert.deepEqual(opts.get('huddist').choices, ['near', 'default', 'far']);
+  assert.deepEqual(opts.get('hudspread').choices, ['narrow', 'default', 'wide']);
+  assert.equal(opts.get('huddist').meta.label, 'hud distance');
+  assert.equal(opts.get('hudspread').meta.label, 'hud spread');
+  const hud = createXrHud({ THREE, kit, xr: fakeXr(), source: fakeSource(), win: new EventTarget(), loadImage: () => null,
+    createCanvas: stubCanvas, placement });
+  hud.mount(new THREE.Group());
+  const before = boxesOf(hud);
+  opts.get('huddist').value = 'far';
+  opts.get('hudspread').value = 'narrow';
+  hud.tick(1 / 72);
+  const one = boxesOf(hud);
+  const want = hudPlacement({ distance: 'far', spread: 'narrow' });
+  const span = want.distanceM - before.stats.d;
+  assert.ok(one.stats.d > before.stats.d && one.stats.d - before.stats.d < span * 0.2, 'one frame moves it only a little');
+  for (let i = 0; i < 72 * 2; i++) hud.tick(1 / 72);
+  const after = boxesOf(hud);
+  assert.ok(Math.abs(after.stats.d - want.distanceM) < 1e-3, 'it lands on the new distance');
+  assert.ok(Math.abs(after.stats.az - hudPlace('stats', want).az) < 0.05, 'and the new spread');
+  // every HUD panel follows
+  for (const n of Object.keys(after)) assert.ok(Math.abs(after[n].d - want.distanceM) < 1e-3, n);
+  hud.unmount();
+  assert.equal(typeof registerHudOptions(null), 'function', 'no switches: the default placement');
+});
+
+// ---- lane DESCENT (2026-12-11): the HUD in the world, lower and further, read by looking down ----
+const { HUD_WORLD, HUD_SPOT_CHOICES, hudInWorld } = await import('../game/xrHud.js');
+const { SHELL } = await import('../engine/xr/field/shell.js');
+
+test('lane DESCENT: hudspot is a third option (head by default), and world panels hang on the cockpit, low and further out', () => {
+  const opts = new Map();
+  const sw = {
+    option(name, choices, fallback, meta) { opts.set(name, { choices, value: fallback, meta }); return fallback; },
+    optionValue(name) { return opts.has(name) ? opts.get(name).value : null; },
+  };
+  const placement = registerHudOptions(sw);
+  assert.deepEqual(opts.get('hudspot').choices, ['head', 'world']);
+  assert.deepEqual([...HUD_SPOT_CHOICES], ['head', 'world']);
+  assert.equal(opts.get('hudspot').value, 'head', 'the head placement stays the default');
+  assert.equal(opts.get('hudspot').meta.label, 'hud place');
+  assert.equal(hudPlacement({ spot: 'nonsense' }).spot, 'head', 'an unknown spot falls back');
+  const xr = fakeXr();
+  const hud = createXrHud({ THREE, kit, xr, source: fakeSource(), win: new EventTarget(), loadImage: () => null,
+    createCanvas: stubCanvas, placement });
+  hud.mount(xr.headLocked);
+  for (const p of Object.values(hud.panels)) assert.equal(p.mesh.parent, xr.headLocked, 'head: every panel rides the head');
+  const head = boxesOf(hud);
+  opts.get('hudspot').value = 'world';
+  hud.tick(1 / 72);
+  const world = boxesOf(hud);
+  const fieldLowest = SHELL.centreElevDeg - SHELL.heightDeg / 2;
+  for (const name of Object.keys(hud.panels)) {
+    const p = hud.panels[name];
+    if (hudInWorld(name, hudPlacement({ spot: 'world' }))) {
+      assert.equal(p.mesh.parent, xr.rigLocked, `${name} stands in the world`);
+      assert.ok(world[name].t < fieldLowest, `${name} sits under the field's lowest edge (top ${world[name].t.toFixed(1)})`);
+      assert.ok(world[name].d > head[name].d, `${name} is further out`);
+      assert.ok(world[name].el < head[name].el, `${name} is lower`);
+      assert.ok(Math.abs(world[name].hDeg - head[name].hDeg) < 0.05, `${name} reads the same size`);
+    } else assert.equal(p.mesh.parent, xr.headLocked, `${name} (a moment) stays with the head`);
+  }
+  // world panels never overlap one another
+  const W = Object.keys(HUD_WORLD).filter((n) => n !== 'distanceM');
+  for (let i = 0; i < W.length; i++) for (let j = i + 1; j < W.length; j++) {
+    const a = world[W[i]], b = world[W[j]];
+    const apart = a.r <= b.l || b.r <= a.l || a.t <= b.b || b.t <= a.b;
+    assert.ok(apart, `${W[i]} and ${W[j]} overlap`);
+  }
+  opts.get('hudspot').value = 'head';
+  hud.tick(1 / 72);
+  for (const p of Object.values(hud.panels)) assert.equal(p.mesh.parent, xr.headLocked, 'back on the head');
+  hud.unmount();
+});
