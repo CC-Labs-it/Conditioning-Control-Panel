@@ -3850,7 +3850,12 @@ export function createBeats({ root, effects, audio, steering, reward, caps, back
                 // past that gate: a whisper the host judged too quiet stays a miss.
                 const ok = m.matched === true
                         || (m.loudEnough !== false && !!phrase && matchMantra(heard, phrase));
-                if (ok || !phrase) { sid = 0; setLive(false); commitSaid(heard || phrase); return; }
+                if (ok || !phrase) {
+                  sid = 0; setLive(false);
+                  const accepted = (m.matched === true && phrase && !matchMantra(heard, phrase)) ? phrase : (heard || phrase);
+                  commitSaid(accepted);
+                  return;
+                }
                 misses++;
                 reject(mic, m.loudEnough === false ? 'louder — say it again' : 'almost — say it again');
                 // Three misses: keep listening, but put the keyboard right there too.

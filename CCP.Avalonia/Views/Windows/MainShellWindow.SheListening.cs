@@ -350,12 +350,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void CancelWakeCalibration() { _refreshAfterWakeCal = false; try { _wakeCalCts?.Cancel(); } catch (ObjectDisposedException) { } }
 
         /// <summary>WPF SL_Calibrate_Click (MainWindow.SheListening.cs:84-140): free the mic, record a few
-        /// "Hey Bambi"s, store the chosen sensitivity, then re-arm. Progress and the result use the status line.</summary>
+        /// "Hey Bambi"s, store the chosen sensitivity, then re-arm. Progress and the result use the status line.
+        /// Falls back to calibrating the active Vosk engine when optional sherpa-kws ONNX files are absent.</summary>
         internal async void SL_Calibrate_Click()
         {
             var (tab, wake, mic, s) = (SheListeningPage, WakeSpotterOverride ?? Platform.PulseMicSource.Wake, WakeMicOverride ?? Platform.PulseMicSource.Mic, CoreSettings.Current);
+            var speech = WakeSpeechOverride ?? VoiceSpeech;
             if (CalibratingWake || tab == null) return;
-            if (wake?.IsConfigured != true || mic == null)
+            bool useSherpa = wake?.IsConfigured == true && mic != null;
+            bool useVoskFallback = !useSherpa && mic != null && speech?.IsAvailable == true;
+            if (!useSherpa && !useVoskFallback)
             {
                 await Dialogs.MessageDialog.ShowAsync(this, Loc.Get("she_wake_cal_title"), Loc.Get("she_wake_cal_no_model"), Dialogs.MessageIcon.Information);   // WPF MainWindow.SheListening.cs:90-91 OK + Information
                 return;
@@ -374,17 +378,38 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 StopVoiceInput();
                 _wakeCalCts = cts; // after StopVoiceInput, which would cancel it
-                for (int i = 0; i < 20 && (wake.IsListening || VoiceSpeech?.IsListening == true); i++) await System.Threading.Tasks.Task.Delay(25);
+                for (int i = 0; i < 20 && (wake?.IsListening == true || speech?.IsListening == true); i++) await System.Threading.Tasks.Task.Delay(25);
                 lbl.Foreground = new SolidColorBrush(Color.FromRgb(0xC9, 0xA0, 0xFF));
                 lbl.Text = Loc.Get("she_wake_cal_start");
                 var progress = new Progress<(bool Analyze, int Captured)>(p => lbl.Text = p.Analyze
                     ? Loc.Get("she_wake_cal_analyze") : Loc.GetF("she_wake_cal_progress", p.Captured, 5));
-                (double? Threshold, string Message) r;
-                try { r = await wake.CalibrateAsync(mic, s.SpeechWakeBoost, s.SpeechNoiseSuppression, progress, cts.Token); }
-                catch (Exception ex) { Log.Warning(ex, "Wake calibration failed"); r = (null, Loc.Get("she_wake_cal_failed")); }
-                if (r.Threshold is { } t) { s.SpeechWakeThreshold = t; CoreSettings.Save(); }
-                lbl.Foreground = new SolidColorBrush(r.Threshold != null ? Color.FromRgb(0x90, 0xEE, 0x90) : Color.FromRgb(0xFF, 0xB0, 0xB0));
-                lbl.Text = r.Message;
+                if (useSherpa)
+                {
+                    (double? Threshold, string Message) r;
+                    try { r = await wake!.CalibrateAsync(mic!, s.SpeechWakeBoost, s.SpeechNoiseSuppression, progress, cts.Token); }
+                    catch (Exception ex) { Log.Warning(ex, "Wake calibration failed"); r = (null, Loc.Get("she_wake_cal_failed")); }
+                    if (r.Threshold is { } t) { s.SpeechWakeThreshold = t; CoreSettings.Save(); }
+                    lbl.Foreground = new SolidColorBrush(r.Threshold != null ? Color.FromRgb(0x90, 0xEE, 0x90) : Color.FromRgb(0xFF, 0xB0, 0xB0));
+                    lbl.Text = r.Message;
+                }
+                else
+                {
+                    (double? LoudnessThreshold, int Caught, int Total, string Message) r;
+                    try
+                    {
+                        var words = VoiceInputRules.WakeWords(s.SpeechWakeWords);
+                        r = await speech!.CalibrateWakeWithVoskAsync(words, s.SpeechNoiseSuppression, progress, cts.Token);
+                    }
+                    catch (Exception ex) { Log.Warning(ex, "Vosk wake calibration failed"); r = (null, 0, 0, Loc.Get("she_wake_cal_failed")); }
+                    if (r.LoudnessThreshold is { } lt)
+                    {
+                        s.SpeechLoudnessThreshold = lt;
+                        CoreSettings.Save();
+                        tab.SeedMicSensitivity(lt);
+                    }
+                    lbl.Foreground = new SolidColorBrush(r.LoudnessThreshold != null ? Color.FromRgb(0x90, 0xEE, 0x90) : Color.FromRgb(0xFF, 0xB0, 0xB0));
+                    lbl.Text = r.Message;
+                }
             }
             finally
             {

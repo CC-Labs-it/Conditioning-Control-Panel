@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
@@ -35,9 +36,34 @@ namespace ConditioningControlPanel.Services.Speech
         }
 
         public static string ModelRoot => Path.Combine(AppContext.BaseDirectory, "Resources", "Models", "sherpa-kws");
+
+        /// <summary>Search order matching SpeechEngine.DefaultModelRoots: install folder first, then UserData for read-only Linux installs.</summary>
+        public static IReadOnlyList<string> DefaultModelRoots => new[]
+        {
+            ModelRoot,
+            Path.Combine(CorePaths.UserData, "Models", "sherpa-kws"),
+        };
+
         public readonly record struct ModelFiles(string Encoder, string Decoder, string Joiner, string Tokens, string Keywords);
 
-        public static ModelFiles? FindModel(string root)
+        public static ModelFiles? FindModel(string root) => FindModel(root, fallbackKeywords: null);
+
+        public static ModelFiles? FindModel(IEnumerable<string> roots)
+        {
+            var list = roots?.Where(r => !string.IsNullOrWhiteSpace(r)).ToList();
+            if (list == null || list.Count == 0) return null;
+            // Shipped keywords.txt (the 9 "hey bambi" variants) may live in the install root while the
+            // user unpacked the downloaded ONNX weights into UserData/Models/sherpa-kws.
+            string? fallbackKeywords = list
+                .Where(Directory.Exists)
+                .Select(r => { try { return Directory.EnumerateFiles(r, "keywords.txt", SearchOption.AllDirectories).FirstOrDefault(); } catch { return null; } })
+                .FirstOrDefault(f => f != null);
+            foreach (var root in list)
+                if (FindModel(root, fallbackKeywords) is { } found) return found;
+            return null;
+        }
+
+        private static ModelFiles? FindModel(string root, string? fallbackKeywords)
         {
             try
             {
@@ -51,7 +77,7 @@ namespace ConditioningControlPanel.Services.Speech
                 var decoder = Pick("decoder");
                 var joiner = Pick("joiner");
                 var tokens = Directory.EnumerateFiles(root, "tokens.txt", SearchOption.AllDirectories).FirstOrDefault();
-                var keywords = Directory.EnumerateFiles(root, "keywords.txt", SearchOption.AllDirectories).FirstOrDefault();
+                var keywords = Directory.EnumerateFiles(root, "keywords.txt", SearchOption.AllDirectories).FirstOrDefault() ?? fallbackKeywords;
                 return encoder == null || decoder == null || joiner == null || tokens == null || keywords == null
                     ? null : new ModelFiles(encoder, decoder, joiner, tokens, keywords);
             }

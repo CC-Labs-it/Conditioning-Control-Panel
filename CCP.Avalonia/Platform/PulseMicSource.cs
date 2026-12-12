@@ -45,7 +45,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         {
             Wake?.Dispose();
             Mic = mic;
-            Wake = new SherpaWakeSpotter(SherpaWakeService.ModelRoot);
+            Wake = new SherpaWakeSpotter(SherpaWakeService.DefaultModelRoots);
             Speech = engine;
             CoreSpeech.IsAvailableProvider = () => engine.IsAvailable;
             CoreSpeech.HasCaptureDeviceProvider = () => mic.HasDevice;

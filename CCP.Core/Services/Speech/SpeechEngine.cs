@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using ConditioningControlPanel.Localization;
 using Serilog;
 using Newtonsoft.Json.Linq;
 using Vosk;
@@ -382,6 +383,12 @@ namespace ConditioningControlPanel.Services.Speech
                 var matchThreshold = options.MatchThreshold ?? SettingDouble("SpeechMatchThreshold", 0.62);
                 var loudnessThreshold = options.LoudnessThreshold ?? SettingDouble("SpeechLoudnessThreshold", 0.015);
                 var normalizedTarget = Normalize(target);
+                var singlePhrase = !isWakeWord && grammarPhrases.Count == 1 && !string.IsNullOrEmpty(normalizedTarget);
+                var targetWords = normalizedTarget.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                var wakeTargets = isWakeWord && !string.IsNullOrEmpty(normalizedTarget)
+                    ? VoiceInputRules.ExpandWakeVariants(new[] { normalizedTarget })
+                        .Select(Normalize).Where(w => w.Length > 0).Distinct().ToList()
+                    : null;
 
                 // Mic noise front-end (opt-out via settings): high-pass out AC/fan/hum rumble and gate
                 // onset on an adaptive noise floor instead of the fixed loudness threshold alone, so a hot
@@ -390,7 +397,10 @@ namespace ConditioningControlPanel.Services.Speech
                 var nsEnabled = CoreSettings.Current.SpeechNoiseSuppression;
                 var gateFactor = CoreSettings.Current.SpeechNoiseGateFactor;
                 var hpf = nsEnabled ? new HighPassFilter(SampleRate) : null;
-                var gate = nsEnabled ? new NoiseGate(gateFactor) : null;
+                // Keep the initial floor below loudnessThreshold / gateFactor so a quiet studio mic
+                // does not start with an EnterGate above the user's configured sensitivity.
+                var initialFloor = Math.Min(0.006, loudnessThreshold / Math.Max(1.5, gateFactor));
+                var gate = nsEnabled ? new NoiseGate(gateFactor, initialFloor: initialFloor) : null;
 
                 var tcs = new TaskCompletionSource<PhraseResult>(TaskCreationOptions.RunContinuationsAsynchronously);
                 IDisposable? mic = null;
@@ -403,6 +413,9 @@ namespace ConditioningControlPanel.Services.Speech
                 double peakRms = 0;
                 var done = 0;
                 var speechStarted = 0; // flips to 1 on the first above-threshold frame (speech onset)
+                string lastMatchedPartial = "";
+                int matchedPartialSameFrames = 0;
+                int matchedPartialQuietFrames = 0;
                 CancellationTokenSource? timeoutCts = null;
                 CancellationTokenSource? onsetCts = null;
 
@@ -415,21 +428,12 @@ namespace ConditioningControlPanel.Services.Speech
                 PhraseResult Evaluate(string transcript, double confidence, bool timedOut)
                 {
                     var heard = Normalize(transcript);
-                    var score = Similarity(normalizedTarget, heard);
-                    // Wake spotting: also score the LEADING tokens (as many as the wake phrase has) so a
-                    // command chained in the same breath ("hey bambi show me bubbles") doesn't drag the
-                    // whole-string similarity below threshold. The caller parses the trailing command.
-                    if (isWakeWord && !string.IsNullOrEmpty(normalizedTarget))
-                    {
-                        var tn = normalizedTarget.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
-                        var hh = heard.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                        if (hh.Length > tn)
-                            score = Math.Max(score, Similarity(normalizedTarget, string.Join(' ', hh.Take(tn))));
-                    }
-                    // With the adaptive gate on, a phrase must clear whichever is higher: the fixed floor
-                    // or the room-tone-scaled onset gate — so hum can't be mistaken for "said out loud".
+                    var score = ScoreTranscript(normalizedTarget, targetWords, wakeTargets, singlePhrase, heard);
+                    // With the adaptive gate on, a phrase must clear the fixed floor AND either have
+                    // triggered adaptive speech onset during the session or clear the current EnterGate.
                     var loudGate = gate != null ? Math.Max(loudnessThreshold, gate.EnterGate) : loudnessThreshold;
-                    var loud = peakRms >= loudGate;
+                    var loud = peakRms >= loudnessThreshold
+                               && (gate == null || Volatile.Read(ref speechStarted) != 0 || peakRms >= loudGate);
                     return new PhraseResult
                     {
                         Transcript = transcript?.Trim() ?? "",
@@ -471,6 +475,9 @@ namespace ConditioningControlPanel.Services.Speech
                                 if (Volatile.Read(ref done) != 0 || rec == null) return;
                                 if (rec.AcceptWaveform(buffer, bytes))
                                 {
+                                    lastMatchedPartial = "";
+                                    matchedPartialSameFrames = 0;
+                                    matchedPartialQuietFrames = 0;
                                     var (text, conf) = ParseResult(rec.Result());
                                     if (!string.IsNullOrWhiteSpace(text))
                                     {
@@ -479,12 +486,50 @@ namespace ConditioningControlPanel.Services.Speech
                                         // wake-word spotting we keep listening until we actually match.
                                         if (!isWakeWord || result.Matched)
                                             Finish(result);
+                                        else
+                                        {
+                                            peakRms = 0;
+                                            Volatile.Write(ref speechStarted, 0);
+                                        }
                                     }
                                 }
                                 else
                                 {
                                     var partial = ParsePartial(rec.PartialResult());
-                                    if (!string.IsNullOrWhiteSpace(partial)) RaisePartial(partial);
+                                    if (!string.IsNullOrWhiteSpace(partial))
+                                    {
+                                        RaisePartial(partial);
+                                        // Single-phrase verification: when ambient noise or speaker bleed keeps
+                                        // Vosk's silence endpointer from firing, settle once a matching partial
+                                        // stabilizes so the user does not sit until the 10 s timeout.
+                                        if (singlePhrase)
+                                        {
+                                            var partialEval = Evaluate(partial, 1.0, timedOut: false);
+                                            if (partialEval.Matched)
+                                            {
+                                                var normPartial = Normalize(partial);
+                                                matchedPartialSameFrames = normPartial == lastMatchedPartial ? matchedPartialSameFrames + 1 : 1;
+                                                lastMatchedPartial = normPartial;
+                                                matchedPartialQuietFrames = !voiced ? matchedPartialQuietFrames + 1 : 0;
+                                                bool completeMatch = partialEval.Score >= 0.99 && matchedPartialSameFrames >= 4;
+                                                bool settledMatch = matchedPartialSameFrames >= 10 || matchedPartialQuietFrames >= 4;
+                                                if (completeMatch || settledMatch)
+                                                {
+                                                    var (finalText, finalConf) = ParseResult(rec.FinalResult());
+                                                    var finalEval = !string.IsNullOrWhiteSpace(finalText)
+                                                        ? Evaluate(finalText, finalConf, timedOut: false)
+                                                        : partialEval;
+                                                    Finish(finalEval.Matched ? finalEval : partialEval);
+                                                }
+                                            }
+                                            else
+                                            {
+                                                lastMatchedPartial = "";
+                                                matchedPartialSameFrames = 0;
+                                                matchedPartialQuietFrames = 0;
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -566,6 +611,215 @@ namespace ConditioningControlPanel.Services.Speech
                     try { _activeCts?.Dispose(); } catch { }
                     _activeCts = null;
                     RaiseLevel(0);
+                }
+            }
+            finally
+            {
+                IsListening = false;
+                Interlocked.Exchange(ref _sessionActive, 0);
+            }
+        }
+
+        internal static double ScoreTranscript(
+            string normalizedTarget, string[] targetWords, IReadOnlyList<string>? wakeTargets, bool singlePhrase, string heard)
+        {
+            var score = Similarity(normalizedTarget, heard);
+            if (string.IsNullOrEmpty(heard)) return score;
+            var hh = heard.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (wakeTargets != null)
+            {
+                // Wake spotting: match against phonetic variants of the wake word (ExpandWakeVariants)
+                // and their leading tokens so one-breath "hey bambi <command>" clears the wake gate.
+                foreach (var wt in wakeTargets)
+                {
+                    score = Math.Max(score, Similarity(wt, heard));
+                    var tn = wt.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+                    if (hh.Length > tn)
+                        score = Math.Max(score, Similarity(wt, string.Join(' ', hh.Take(tn))));
+                }
+            }
+            else if (singlePhrase && targetWords.Length >= 2 && hh.Length > targetWords.Length)
+            {
+                // Single-phrase verification: repeating the phrase or trailing filler/unk tokens
+                // inside one window must not drag an already-spoken phrase below threshold.
+                int n = targetWords.Length;
+                for (int i = 0; i <= hh.Length - n; i++)
+                    score = Math.Max(score, Similarity(normalizedTarget, string.Join(' ', hh.Skip(i).Take(n))));
+            }
+            return score;
+        }
+
+        /// <summary>
+        /// Fallback wake-word calibration using the active Vosk engine when optional sherpa-kws
+        /// ONNX weights are not installed: records utterances of the wake phrase, verifies Vosk
+        /// recognition against expanded wake variants, and tunes <c>SpeechLoudnessThreshold</c>
+        /// from the user's real voice level vs room floor.
+        /// </summary>
+        public async Task<(double? LoudnessThreshold, int Caught, int Total, string Message)> CalibrateWakeWithVoskAsync(
+            IEnumerable<string> wakeWords, bool highPass, IProgress<(bool Analyze, int Captured)>? progress,
+            CancellationToken ct, int target = 5)
+        {
+            if (_disposed) return (null, 0, 0, Loc.Get("she_wake_cal_no_model"));
+            if (!_mic.HasDevice) return (null, 0, 0, Loc.Get("she_wake_cal_no_mic"));
+            EnsureModel();
+            if (_model == null) return (null, 0, 0, Loc.Get("she_wake_cal_no_model"));
+            if (Interlocked.CompareExchange(ref _sessionActive, 1, 0) != 0)
+                return (null, 0, 0, Loc.Get("she_wake_cal_busy"));
+
+            try
+            {
+                var rawWords = wakeWords?.Where(w => !string.IsNullOrWhiteSpace(w)).Select(Normalize).Where(w => w.Length > 0).Distinct().ToList()
+                    ?? new List<string>();
+                if (rawWords.Count == 0) rawWords.Add("hey bambi");
+                var expanded = VoiceInputRules.ExpandWakeVariants(rawWords).Select(Normalize).Where(w => w.Length > 0).Distinct().ToList();
+                var primaryTarget = rawWords[0];
+                var targetWords = primaryTarget.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                var matchThreshold = SettingDouble("SpeechWakeMatchThreshold", 0.6);
+
+                var says = new List<(byte[] Pcm, double PeakRms)>();
+                var cur = new List<byte>();
+                var preRoll = new Queue<byte[]>();
+                int preRollBytes = 0;
+                const int maxPreRollBytes = SampleRate * 2 * 4 / 5; // 0.8 s
+                var hpf = highPass ? new HighPassFilter(SampleRate) : null;
+                double floor = double.MaxValue, curPeak = 0;
+                int seeded = 0, silentMs = 0, heldBytes = 0;
+                bool speaking = false;
+                var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var cap = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                cap.CancelAfter(TimeSpan.FromSeconds(40));
+                _activeCts = cap;
+                IDisposable? capture = null;
+                var starting = new object();
+
+                void ReleaseMic()
+                {
+                    try { Interlocked.Exchange(ref capture, null)?.Dispose(); } catch { }
+                    IsListening = false;
+                }
+
+                using var reg = cap.Token.Register(() => { lock (starting) { done.TrySetResult(false); ReleaseMic(); } });
+                try
+                {
+                    lock (starting)
+                    {
+                        if (!done.Task.IsCompleted)
+                        {
+                            capture = _mic.Start((buffer, count) =>
+                            {
+                                lock (says)
+                                {
+                                    if (done.Task.IsCompleted || count < 2) return;
+                                    var chunk = new byte[count];
+                                    Buffer.BlockCopy(buffer, 0, chunk, 0, count);
+                                    hpf?.ProcessPcm16(chunk, count);
+                                    double rms = Rms(chunk, count);
+                                    int samples = count / 2;
+                                    if (seeded < 4800)
+                                    {
+                                        floor = Math.Min(floor, rms);
+                                        seeded += samples;
+                                        preRoll.Enqueue(chunk);
+                                        preRollBytes += count;
+                                        while (preRollBytes > maxPreRollBytes && preRoll.Count > 1) preRollBytes -= preRoll.Dequeue().Length;
+                                        if (seeded >= 4800) floor = Math.Clamp(floor, 0.0005, 0.05);
+                                        return;
+                                    }
+                                    if (!speaking) floor = Math.Min(floor * 1.02 + 1e-5, Math.Max(floor, rms));
+                                    if (rms < floor * 1.5) floor = 0.9 * floor + 0.1 * rms;
+                                    double onset = Math.Clamp(floor * 4, 0.006, 0.08);
+                                    if (!speaking)
+                                    {
+                                        if (rms < onset)
+                                        {
+                                            preRoll.Enqueue(chunk);
+                                            preRollBytes += count;
+                                            while (preRollBytes > maxPreRollBytes && preRoll.Count > 1) preRollBytes -= preRoll.Dequeue().Length;
+                                            return;
+                                        }
+                                        speaking = true;
+                                        silentMs = 0;
+                                        curPeak = rms;
+                                        cur.Clear();
+                                        while (preRoll.Count > 0) cur.AddRange(preRoll.Dequeue());
+                                        preRollBytes = 0;
+                                        heldBytes = cur.Count;
+                                    }
+                                    curPeak = Math.Max(curPeak, rms);
+                                    cur.AddRange(chunk);
+                                    silentMs = rms < onset * 0.6 ? silentMs + samples / 16 : 0;
+                                    int spokenMs = (cur.Count - heldBytes) / 32;
+                                    if (silentMs < 480 && spokenMs < 2500) return;
+                                    speaking = false;
+                                    if (spokenMs - silentMs >= 250)
+                                    {
+                                        says.Add((cur.ToArray(), curPeak));
+                                        progress?.Report((false, says.Count));
+                                    }
+                                    if (says.Count >= target) done.TrySetResult(true);
+                                }
+                            });
+                            if (capture != null) IsListening = true;
+                        }
+                    }
+
+                    await done.Task.ConfigureAwait(false);
+                    ReleaseMic();
+                    lock (says) done.TrySetResult(false);
+                    if (ct.IsCancellationRequested) return (null, 0, says.Count, Loc.Get("she_wake_cal_cancelled"));
+                    if (says.Count < 2) return (null, 0, says.Count, Loc.GetF("she_wake_cal_few_heard", says.Count));
+
+                    progress?.Report((true, says.Count));
+                    int caught = 0;
+                    var caughtPeaks = new List<double>();
+                    await Task.Run(() =>
+                    {
+                        var tailSilence = new byte[SampleRate]; // 0.5 s trailing silence to flush Vosk
+                        foreach (var (pcm, peak) in says)
+                        {
+                            if (ct.IsCancellationRequested) break;
+                            using var rec = BuildRecognizer(expanded);
+                            rec.SetWords(true);
+                            bool matched = false;
+                            for (int off = 0; off < pcm.Length; off += 1600)
+                            {
+                                int n = Math.Min(1600, pcm.Length - off);
+                                var slice = new byte[n];
+                                Buffer.BlockCopy(pcm, off, slice, 0, n);
+                                if (rec.AcceptWaveform(slice, n))
+                                {
+                                    var (text, _) = ParseResult(rec.Result());
+                                    if (!string.IsNullOrWhiteSpace(text)
+                                        && ScoreTranscript(primaryTarget, targetWords, expanded, false, Normalize(text)) >= matchThreshold)
+                                    { matched = true; break; }
+                                }
+                            }
+                            if (!matched)
+                            {
+                                rec.AcceptWaveform(tailSilence, tailSilence.Length);
+                                var (text, _) = ParseResult(rec.FinalResult());
+                                if (!string.IsNullOrWhiteSpace(text)
+                                    && ScoreTranscript(primaryTarget, targetWords, expanded, false, Normalize(text)) >= matchThreshold)
+                                    matched = true;
+                            }
+                            if (matched) { caught++; caughtPeaks.Add(peak); }
+                        }
+                    }).ConfigureAwait(false);
+
+                    if (ct.IsCancellationRequested) return (null, caught, says.Count, Loc.Get("she_wake_cal_cancelled"));
+                    if (caught < 2) return (null, caught, says.Count, Loc.GetF("she_wake_cal_few_caught", caught, says.Count));
+
+                    double quietFloor = floor < double.MaxValue ? floor : 0.004;
+                    double minSpoken = caughtPeaks.Min();
+                    double recommended = Math.Clamp(Math.Max(quietFloor * 2.5, minSpoken * 0.35), 0.004, 0.045);
+                    int sensPct = (int)Math.Round(VoiceInputRules.ThresholdToSens(recommended));
+                    return (recommended, caught, says.Count,
+                        $"Calibrated built-in voice: caught {caught}/{says.Count} (mic sensitivity {sensPct}%).");
+                }
+                finally
+                {
+                    ReleaseMic();
+                    _activeCts = null;
                 }
             }
             finally
