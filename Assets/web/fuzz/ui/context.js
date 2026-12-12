@@ -129,8 +129,15 @@ export function makeContext(engine, scope) {
 
   const addEl = (el) => {
     scope.els.add(el);
-    /* A long run makes thousands of short-lived nodes (feed tiles, a wall's fades). What has already left the page need not wait for the unlock. */
-    if (scope.els.size > 2048) for (const e of scope.els) if (!e.isConnected) scope.els.delete(e);
+    /* A long run makes thousands of short-lived nodes (feed tiles, a wall's fades). What has already left the page need not wait for the unlock:
+     * once the list has doubled since its last sweep, the nodes that left are held only weakly, so one put back on the page still leaves with
+     * the unlock. A flat 2048 kept up to 2048 removed nodes alive per unlock, about 30 MB a minute of Chromium's object heap with the whole pile on. */
+    if (scope.els.size > (scope.elsSweep || 64)) {
+      const gone = (scope.elsGone ||= new Set());
+      for (const e of scope.els) if (!e.isConnected) { scope.els.delete(e); if (typeof WeakRef === 'function') gone.add(new WeakRef(e)); }
+      for (const r of gone) if (!r.deref()) gone.delete(r);
+      scope.elsSweep = Math.max(64, scope.els.size * 2);
+    }
     return el;
   };
 
