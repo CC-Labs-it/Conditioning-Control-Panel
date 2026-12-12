@@ -9,7 +9,7 @@ import { makeFeel } from './sim-fake.mjs';
 const hooks = registerHooks({
   resolve(specifier, context, next) {
     const files = { 'three': 'three.webgpu.min.js', 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-    const file = files[specifier] || (specifier.startsWith('three/addons/') ? '../addons/' + specifier.slice(13) : null);
+    const file = files[specifier] || (specifier.startsWith('three/addons/') ? 'addons/' + specifier.slice(13) : null);
     return file ? { url: new URL('../../vendor/three/' + file, import.meta.url).href, shortCircuit: true } : next(specifier, context);
   },
 });
