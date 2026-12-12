@@ -60,7 +60,9 @@ export const CHROME = Object.freeze({
   capRing: 'rgba(255, 255, 255, 0.1)',
   capColor: '#efe7ff',
   capDeg: remDeg(1.2),                   // .cf-boonpick-cap 1.2rem, line-height 1.4
-  capLines: 3,
+  // preview bug 11 (ccp-bugs #1878): "name · rarity — description" takes up to five lines here (measured on every
+  // draft card), so six, never cut; the sheet grows upward and its place below (PLACE.chrome) keeps the buttons put
+  capLines: 6,
   capRadiusCss: 12,
   buttonWCss: 190, buttonGapCss: 12,     // .cf-boonpick-btns gap 12px
   fadeMs: 250,                           // feel-hub.css .cf-boonpick-reroll / -resist transition 0.25 s
@@ -76,6 +78,7 @@ export const TABLE = Object.freeze({
   ring: 'rgba(255, 105, 180, 0.35)',
   artCss: 72,                            // .cf-boon-art, a square here
   nameDeg: remDeg(0.98), descDeg: remDeg(0.76), flavorDeg: remDeg(0.7), tagDeg: remDeg(0.62),
+  descLines: 5,                          // preview bug 11: a boon description takes up to four lines here (was cut at two)
   boon: Object.freeze({ bg: 'rgba(14, 24, 14, 0.88)', ring: 'rgba(156, 232, 160, 0.45)', color: '#e8ffe9' }),   // .cf-boon
   rings: Object.freeze({ uncommon: 'rgba(120, 200, 255, 0.5)', rare: 'rgba(216, 160, 255, 0.6)', duo: 'rgba(255, 215, 0, 0.7)' }),
   sin: Object.freeze({ bg: 'rgba(34, 8, 12, 0.9)', ring: 'rgba(255, 110, 110, 0.65)', color: '#ffe2e2' }),   // .cf-boon--sin
@@ -118,7 +121,9 @@ export const BLOOM = Object.freeze({
 export const PLACE = Object.freeze({
   recap: Object.freeze({ el: -4, distanceM: 1.6 }),
   table: Object.freeze({ el: -4, distanceM: 1.6 }),
-  chrome: Object.freeze({ az: 0, el: -17, distanceM: 1.5 }),
+  // the sheet is placed by its middle: raised by half of what the caption lines past three add, so the buttons stay
+  // at -17 degrees as they were (a line is capDeg x 1.4 degrees)
+  chrome: Object.freeze({ az: 0, el: -17 + ((CHROME.capLines - 3) * CHROME.capDeg * 1.4) / 2, distanceM: 1.5 }),
 });
 
 /** Draw order: the bloom under the HUD (20), the sheets over it, the wash over the sheets (the DOM wash sits on top),

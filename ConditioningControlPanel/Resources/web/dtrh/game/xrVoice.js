@@ -55,7 +55,8 @@ import { onVnPortrait } from './vnPortrait.js';
 import { onOverlays } from './overlays.js';
 import { VOICE_LAYOUT as KIT_VOICE_LAYOUT, VOICE_FADES, HOLD_ORDER, VOICE_HINTS, VOICE_COLORS as VC, VOICE_RADII, VOICE_HUB_LAYOUT, VOICE_HUB }
   from '../engine/xr/voice/look.js';
-import { paragraph } from '../engine/xr/voice/text.js';
+import { paragraph, fitParagraph, growParagraph } from '../engine/xr/voice/text.js';
+import { degOfPx } from '../engine/xr/ui/theme.js';
 import { createCatchAll } from '../engine/xr/voice/catchAll.js';
 import { finder, readPause, readSkip } from '../engine/xr/voice/domSurfaces.js';
 import { headsetWords as hw } from '../engine/xr/ui/words.js';   // wave 12: the headset names its own gestures
@@ -73,6 +74,17 @@ export const DESCENT_VOICE_PLACE = Object.freeze({
   skip: Object.freeze({ az: 0, el: -18, distanceM: 1.5 }),
 });
 export const VOICE_LAYOUT = Object.freeze({ ...KIT_VOICE_LAYOUT, ...DESCENT_VOICE_PLACE });
+
+/*
+ * Preview bug 11 (12 December 2026, ccp-bugs #1878): a Cheshire corner line or a lesson card description that did not
+ * fit its box at the 1.1 degree floor was cut with an ellipsis (190 of the 211 lines of the Cheshire's script in the
+ * corner line, 56 of the 66 codex, verb and power-up descriptions on the lesson card). Those two now grow to their
+ * words instead, never under the floor: the canvases are this tall, a text that fits keeps the old card exactly, and
+ * a longer one grows the card (the corner line upward from where it stands, the lesson card about its middle).
+ * SAY_SHIFT_DEG raises the corner line's place by half of what its taller canvas adds, so its floor stays put.
+ */
+export const VOICE_GROW = Object.freeze({ sayH: 1000, lessonH: 1560 });
+export const SAY_SHIFT_DEG = degOfPx(VOICE_GROW.sayH - 470) / 2;
 
 /** Which source tells which surface. */
 export const SURFACE_SOURCE = Object.freeze({
@@ -120,7 +132,7 @@ export function createXrVoice({ THREE, kit, xr, sources = {}, doc = (typeof docu
   const live = { chesh: null, lesson: null, vn: null, overlays: null, ...sources };
   const offs = {};
   const surfaces = new Map();   // surface id -> { c: content, alpha, closing, from }
-  let panels = null, w = null, catchAll = null, removeCatch = null, mounted = false, t = 0;
+  let panels = null, w = null, lay = null, catchAll = null, removeCatch = null, mounted = false, t = 0;
   const findPause = finder(doc, '.sf-pause');
   const findSkip = finder(doc, '.sf-skip');
   let pauseKey = null, skipLabel = null;
@@ -170,23 +182,51 @@ export function createXrVoice({ THREE, kit, xr, sources = {}, doc = (typeof docu
   }
 
   // ---------------- build ----------------
+  // preview bug 11: one scratch context measures the words that decide how tall the corner line and the lesson card grow
+  let mctx;
+  function measureCtx() {
+    if (mctx !== undefined) return mctx;
+    try {
+      const make = createCanvas || ((cw, ch) => { const c = globalThis.document.createElement('canvas'); c.width = cw; c.height = ch; return c; });
+      mctx = make(16, 16).getContext('2d') || null;
+    } catch (e) { mctx = null; }
+    return mctx;
+  }
+
   function build() {
-    const P = {}, W = {};
+    const P = {}, W = {}, lay = {};
     const PAD = px(12);
 
     // ---- the corner line (say): portrait at the left, compact bubble beside it ----
-    const SAY_W = 1150, SAY_H = 470, sayFigW = 270;
-    P.say = createPanel(panelOpts({ name: 'xr-voice-say', width: SAY_W, height: SAY_H, renderOrder: 22 }));
-    W.sayFig = P.say.add(paint({ x: 0, y: 0, w: sayFigW, h: SAY_H, key: {}, draw: drawFigure }));
+    // preview bug 11: the canvas is VOICE_GROW.sayH tall and the bubble stands on its floor; a line that would be cut
+    // grows the bubble upward (sayLayout), and the panel's place is raised to match (EL_SHIFT), so a line that fits
+    // looks and sits exactly as before
+    const SAY_W = 1150, SAY_H = 470, sayFigW = 270, SAY_MAX = VOICE_GROW.sayH, sayTop = SAY_MAX - SAY_H;
+    P.say = createPanel(panelOpts({ name: 'xr-voice-say', width: SAY_W, height: SAY_MAX, renderOrder: 22 }));
+    W.sayFig = P.say.add(paint({ x: 0, y: sayTop, w: sayFigW, h: SAY_H, key: {}, draw: drawFigure }));
     const sbx = sayFigW - px(10), sby = px(26);
-    W.sayCard = P.say.add(paint({ x: sbx, y: sby, w: SAY_W - sbx, h: SAY_H - sby, key: { fill: VC.sayBg, ring: VC.sayRing,
+    W.sayCard = P.say.add(paint({ x: sbx, y: sayTop + sby, w: SAY_W - sbx, h: SAY_H - sby, key: { fill: VC.sayBg, ring: VC.sayRing,
       radius: VOICE_RADII.say, ringW: 2 }, draw: drawCard }));
-    W.sayProp = P.say.add(paint({ x: SAY_W - px(46), y: 0, w: px(40), h: px(32), key: {}, draw: drawProp }));
-    W.sayName = P.say.add(text({ x: sbx + px(18), y: sby + px(10), w: SAY_W - sbx - px(80), h: Math.round(T('small') * 1.3),
+    W.sayProp = P.say.add(paint({ x: SAY_W - px(46), y: sayTop, w: px(40), h: px(32), key: {}, draw: drawProp }));
+    W.sayName = P.say.add(text({ x: sbx + px(18), y: sayTop + sby + px(10), w: SAY_W - sbx - px(80), h: Math.round(T('small') * 1.3),
       text: '', size: 'small', weight: 800, color: VC.name, glow: VC.nameGlow, glowBlur: 10, letterSpacing: 0.24 }));
     const sayTextY = sby + px(10) + Math.round(T('small') * 1.4);
-    W.sayText = P.say.add(paragraph({ kit, x: sbx + px(18), y: sayTextY, w: SAY_W - sbx - px(36),
-      h: SAY_H - sayTextY - px(12), startPx: T('body'), minPx: T('small'), weight: 600, lineHeight: 1.4, color: VC.text }));
+    const sayFit = { startPx: T('body'), minPx: T('small'), weight: 600, lineHeight: 1.4 };
+    W.sayText = P.say.add(paragraph({ kit, x: sbx + px(18), y: sayTop + sayTextY, w: SAY_W - sbx - px(36),
+      h: SAY_H - sayTextY - px(12), ...sayFit, color: VC.text }));
+    // where each part sits for a bubble `grow` pixels taller than the base (0 = the old layout)
+    lay.say = (grow) => {
+      const top = sayTop - grow;
+      W.sayCard.set({ y: top + sby, h: SAY_H + grow - sby });
+      W.sayProp.set({ y: top });
+      W.sayName.set({ y: top + sby + px(10) });
+      W.sayText.set({ y: top + sayTextY, h: SAY_H - sayTextY - px(12) + grow });
+    };
+    lay.sayGrow = (s) => {
+      const base = SAY_H - sayTextY - px(12);
+      const ctx = measureCtx();
+      return ctx ? growParagraph(ctx, s, W.sayText.w, base, base + sayTop, sayFit).h - base : 0;
+    };
 
     // ---- the story card (scene, full-stop card, portrait beat): a figure beside a text card ----
     const FIG_W = 560, FIG_H = 1000;
@@ -210,8 +250,10 @@ export function createXrVoice({ THREE, kit, xr, sources = {}, doc = (typeof docu
       weight: 600, align: 'right', color: VC.skip, letterSpacing: 0.16 }));
 
     // ---- the lesson card ----
-    const LC_W = 1250, LC_H = 980;
-    P.lesson = createPanel(panelOpts({ name: 'xr-voice-lesson', width: LC_W, height: LC_H, renderOrder: 31 }));
+    // preview bug 11: the canvas is VOICE_GROW.lessonH tall and the card sits in its middle; a description or a
+    // flavour line that would be cut grows the card (lessonLayout), and one that fits looks as it always did
+    const LC_W = 1250, LC_H = 980, LC_MAX = VOICE_GROW.lessonH;
+    P.lesson = createPanel(panelOpts({ name: 'xr-voice-lesson', width: LC_W, height: LC_MAX, renderOrder: 31 }));
     W.lessonCard = P.lesson.add(paint({ x: 0, y: 0, w: LC_W, h: LC_H, key: {}, draw: drawCard }));
     let ly = px(16);
     const kickH = Math.round(T('small') * 1.5);
@@ -228,13 +270,45 @@ export function createXrVoice({ THREE, kit, xr, sources = {}, doc = (typeof docu
     ly += nameH;
     const lHint = Math.round(T('small') * 1.6);
     const lRest = LC_H - ly - lHint - px(14);
-    W.lessonDesc = P.lesson.add(paragraph({ kit, x: px(22), y: ly, w: LC_W - px(44), h: Math.round(lRest * 0.66),
-      startPx: T('body'), minPx: T('small'), weight: 500, lineHeight: 1.5, color: VC.lessonDesc, align: 'center' }));
-    W.lessonFlavor = P.lesson.add(paragraph({ kit, x: px(22), y: ly + Math.round(lRest * 0.68), w: LC_W - px(44),
-      h: Math.round(lRest * 0.32), startPx: T('small'), minPx: T('small'), weight: 500, lineHeight: 1.45,
-      color: VC.lessonFlavor, align: 'center' }));
+    const descH0 = Math.round(lRest * 0.66), flavorGap = Math.round(lRest * 0.68) - descH0, flavorH0 = Math.round(lRest * 0.32);
+    const descFit = { startPx: T('body'), minPx: T('small'), weight: 500, lineHeight: 1.5 };
+    const flavorFit = { startPx: T('small'), minPx: T('small'), weight: 500, lineHeight: 1.45 };
+    W.lessonDesc = P.lesson.add(paragraph({ kit, x: px(22), y: ly, w: LC_W - px(44), h: descH0,
+      ...descFit, color: VC.lessonDesc, align: 'center' }));
+    W.lessonFlavor = P.lesson.add(paragraph({ kit, x: px(22), y: ly + descH0 + flavorGap, w: LC_W - px(44),
+      h: flavorH0, ...flavorFit, color: VC.lessonFlavor, align: 'center' }));
     W.lessonHint = P.lesson.add(text({ x: PAD, y: LC_H - lHint - px(6), w: LC_W - PAD * 2, h: lHint, text: VOICE_HINTS.lesson,
       size: 'small', weight: 600, align: 'center', color: VC.hint, letterSpacing: 0.18 }));
+    // the card in the middle of the canvas: f = { desc, flavor } box heights and the card's height (the old: descH0,
+    // flavorH0, LC_H)
+    lay.lesson = (f) => {
+      const top = Math.round((LC_MAX - f.cardH) / 2);
+      W.lessonCard.set({ y: top, h: f.cardH });
+      W.lessonKicker.set({ y: top + px(16) });
+      W.lessonGlyph.set({ y: top + px(16) + kickH });
+      W.lessonName.set({ y: top + px(16) + kickH + glyphH });
+      W.lessonDesc.set({ y: top + ly, h: f.desc });
+      W.lessonFlavor.set({ y: top + ly + f.desc + flavorGap, h: f.flavor });
+      W.lessonHint.set({ y: top + f.cardH - lHint - px(6) });
+    };
+    lay.lessonBase = { desc: descH0, flavor: flavorH0, cardH: LC_H };
+    lay.lessonFit = (desc, flavor) => {
+      const ctx = measureCtx();
+      const spare = LC_MAX - LC_H;
+      if (!ctx) return lay.lessonBase;
+      if (flavor) {
+        const d = growParagraph(ctx, desc, W.lessonDesc.w, descH0, descH0 + spare, descFit).h;
+        const fl = growParagraph(ctx, flavor, W.lessonFlavor.w, flavorH0, flavorH0 + spare - (d - descH0), flavorFit).h;
+        return { desc: d, flavor: fl, cardH: LC_H + (d - descH0) + (fl - flavorH0) };
+      }
+      // no flavour line: a description that fits keeps its old box; a longer one may use the flavour's room before
+      // the card grows (it used to be cut there)
+      if (!fitParagraph(ctx, desc, W.lessonDesc.w, descH0, descFit).cut) return lay.lessonBase;
+      const room = descH0 + flavorGap + flavorH0;
+      const d = growParagraph(ctx, desc, W.lessonDesc.w, room, room + spare, descFit).h;
+      return { desc: d, flavor: flavorH0, cardH: LC_H + (d - room) };
+    };
+    lay.lesson(lay.lessonBase);
 
     // ---- the pause card (.sf-results-card) with its real buttons ----
     const PZ_W = 1050, PZ_H = 640;
@@ -277,10 +351,11 @@ export function createXrVoice({ THREE, kit, xr, sources = {}, doc = (typeof docu
 
     for (const [name, p] of Object.entries(P)) {
       const at = name === 'storyFigure' ? VOICE_LAYOUT.storyFigure : VOICE_LAYOUT[name];
-      p.placeAt(at);
+      // preview bug 11: the corner line's taller canvas stands on the same floor
+      p.placeAt(name === 'say' ? { ...at, el: at.el + SAY_SHIFT_DEG } : at);
       p.setOpacity(0);
     }
-    return { P, W };
+    return { P, W, lay };
   }
 
   // ---------------- apply content to widgets ----------------
@@ -299,6 +374,7 @@ export function createXrVoice({ THREE, kit, xr, sources = {}, doc = (typeof docu
     if (!w || !r) return;
     const c = r.c;
     w.sayName.set({ text: c.speaker || '' });
+    if (lay && lay.say) lay.say(lay.sayGrow(c.text || ''));   // preview bug 11: the bubble grows to the whole line
     w.sayText.set({ key: { text: c.text || '', typed: null, color: null } });
     w.sayFig.set({ key: { url: c.figure || null, speaker: c.speaker || '' } });
     w.sayProp.set({ key: { prop: c.prop || null } });
@@ -338,6 +414,7 @@ export function createXrVoice({ THREE, kit, xr, sources = {}, doc = (typeof docu
       glowBlur: 14 });
     w.lessonGlyph.set({ text: c.glyph || '', glow: `rgba(${accent}, 0.6)`, glowBlur: 18 });
     w.lessonName.set({ text: hw(c.name || ''), glow: `rgba(${accent}, 0.4)`, glowBlur: 22 });
+    if (lay && lay.lesson) lay.lesson(lay.lessonFit(hw(c.desc || ''), c.flavor ? hw(c.flavor) : ''));   // preview bug 11
     w.lessonDesc.set({ key: { text: hw(c.desc || ''), typed: null, color: null } });
     w.lessonFlavor.set({ visible: !!c.flavor, key: { text: hw(c.flavor || ''), typed: null, color: null } });
   }
@@ -519,7 +596,7 @@ export function createXrVoice({ THREE, kit, xr, sources = {}, doc = (typeof docu
   function mount() {
     if (mounted) return;
     const built = build();
-    panels = built.P; w = built.W;
+    panels = built.P; w = built.W; lay = built.lay;
     const head = xr.headLocked, rig = xr.rigLocked;
     for (const name of ['say', 'skip', 'ready']) head.add(panels[name].mesh);
     for (const name of ['storyFigure', 'story', 'lesson', 'pause']) rig.add(panels[name].mesh);
@@ -546,7 +623,7 @@ export function createXrVoice({ THREE, kit, xr, sources = {}, doc = (typeof docu
     if (catchAll && catchAll.object3D.parent) catchAll.object3D.parent.remove(catchAll.object3D);
     catchAll = null;
     for (const p of Object.values(panels)) p.dispose();
-    panels = null; w = null;
+    panels = null; w = null; lay = null;
     surfaces.clear();
     pauseKey = null; skipLabel = null; storyShown = null;
     fig.want = null; fig.shown = undefined; fig.alpha = 1;

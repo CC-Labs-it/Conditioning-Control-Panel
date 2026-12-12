@@ -77,6 +77,19 @@ export function fitParagraph(ctx, text, maxW, maxH, { startPx = textPx('body'), 
 }
 
 /**
+ * Preview bug 11 (ccp-bugs #1878): the height a paragraph needs in a box that may grow from minH up to maxH. A text
+ * that fits minH (shrinking toward minPx as fitParagraph does) keeps minH, so it looks as it always did; one that
+ * would be cut there gets the lines it needs at minPx, never more than maxH. Returns { h, cut } (cut only past maxH).
+ */
+export function growParagraph(ctx, text, maxW, minH, maxH, { startPx = textPx('body'), minPx = textPx('small'),
+  weight = 600, lineHeight = 1.42 } = {}) {
+  const f = fitParagraph(ctx, text, maxW, minH, { startPx, minPx, weight, lineHeight });
+  if (!f.cut) return { h: minH, cut: false };
+  const g = fitParagraph(ctx, text, maxW, Math.max(minH, maxH), { startPx: minPx, minPx, weight, lineHeight });
+  return { h: Math.max(minH, Math.min(Math.max(minH, maxH), g.lines.length * g.lineH)), cut: g.cut };
+}
+
+/**
  * Draw a fitted paragraph inside (x, y, w), showing only its first `typed`
  * characters (Infinity = all). align: left | center. Returns the height drawn.
  */

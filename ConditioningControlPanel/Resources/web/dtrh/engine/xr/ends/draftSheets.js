@@ -80,7 +80,7 @@ export function createTableSheet({ THREE, kit, view, createCanvas, loadImage = n
   const PAD = px(18);
   const art = px(TABLE.artCss);
   const rowPad = px(12);
-  const rowH = Math.max(art + rowPad * 2, rowPad * 2 + lineH(TABLE.nameDeg) + lineH(TABLE.descDeg) * 2 + lineH(TABLE.flavorDeg));
+  const rowH = Math.max(art + rowPad * 2, rowPad * 2 + lineH(TABLE.nameDeg) + lineH(TABLE.descDeg) * TABLE.descLines + lineH(TABLE.flavorDeg));
   const rowGap = px(10);
   const titleH = lineH(TABLE.titleDeg) + px(10);
   const btnH = Math.round(textPx('body') * 1.45) + px(14);
@@ -139,7 +139,7 @@ export function createTableSheet({ THREE, kit, view, createCanvas, loadImage = n
     kit.drawText(ctx, o.name, tx, ty + lineH(TABLE.nameDeg) / 2, { px: textPx(TABLE.nameDeg), weight: 800, color: look.color, maxW: tw });
     ty += lineH(TABLE.nameDeg);
     const descFont = fontOf(textPx(TABLE.descDeg), 400);
-    for (const ln of wrapLines(ctx, o.desc, descFont, tw, 2)) {
+    for (const ln of wrapLines(ctx, o.desc, descFont, tw, TABLE.descLines)) {
       kit.drawText(ctx, ln, tx, ty + lineH(TABLE.descDeg) / 2, { px: textPx(TABLE.descDeg), weight: 400, color: look.color, alpha: 0.92, maxW: tw });
       ty += lineH(TABLE.descDeg);
     }

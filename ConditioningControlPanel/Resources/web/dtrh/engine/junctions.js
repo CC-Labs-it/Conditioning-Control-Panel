@@ -61,6 +61,7 @@ import { intToHex } from './settings.js';
 import { loadTexture } from '../shared/assets.js';
 import { Q } from '../shared/quality.js';
 import { buildMergedShatter, writeMergedShatter } from './xr/shatter.js';   // headset only (Q.xr): one-draw shatter
+import { CAPTION, rewardCaptionLayout, drawRewardCaption, cardFit } from './rewardCaption.js';   // preview bug 11
 
 const ART = 'https://ccp.art/';   // power-up card art CDN (matches powerupDrops.js)
 
@@ -189,41 +190,18 @@ const sstep = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * 
 // caption panel under a doorway prize card: bold name in the kind's color
 // (teal consumable / violet passive - powerupDrops' palette) + the wrapped
 // description in white, on a soft dark plate for readability against the vein.
+// Preview bug 11 (ccp-bugs #1878): laid out by engine/rewardCaption.js, which
+// wraps by measured width and never cuts; returns the texture and the layout
+// (the plate's height decides how much the card above it gives up).
 function makeRewardCaptionTex(reward) {
-  const w = 640, h = 200, c = document.createElement('canvas'); c.width = w; c.height = h;
-  const x = c.getContext('2d');
+  const c = document.createElement('canvas'); c.width = CAPTION.w; c.height = CAPTION.baseH;
+  const layout = rewardCaptionLayout(c.getContext('2d'), reward);
+  if (layout.h !== c.height) c.height = layout.h;   // resizing clears the context: drawn after
   // capCol: draft-room boon cards carry their theme color; power-up prizes
   // keep the teal-consumable / violet-passive split
   const col = reward.capCol || (reward.kind === 'consumable' ? '#66e0d0' : '#c178ff');
-  const r = 26;
-  x.beginPath();
-  x.moveTo(r, 4);
-  x.arcTo(w - 4, 4, w - 4, h - 4, r);
-  x.arcTo(w - 4, h - 4, 4, h - 4, r);
-  x.arcTo(4, h - 4, 4, 4, r);
-  x.arcTo(4, 4, w - 4, 4, r);
-  x.closePath();
-  x.fillStyle = 'rgba(12,7,18,0.78)'; x.fill();
-  x.strokeStyle = col; x.globalAlpha = 0.55; x.lineWidth = 3; x.stroke(); x.globalAlpha = 1;
-  x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.font = 'bold 44px "Segoe UI", sans-serif';
-  x.fillStyle = col;
-  x.fillText(`${reward.glyph || '◈'} ${reward.name || ''}`.trim(), w / 2, 44);
-  // wrap the description to at most 2 lines
-  x.font = '27px "Segoe UI", sans-serif';
-  x.fillStyle = 'rgba(255,255,255,0.88)';
-  const words = String(reward.desc || '').split(/\s+/).filter(Boolean);
-  const lines = []; let line = '';
-  for (const wd of words) {
-    if ((line + ' ' + wd).length > 42 && line) { lines.push(line); line = wd; }
-    else line = line ? line + ' ' + wd : wd;
-    if (lines.length === 2) break;
-  }
-  if (line && lines.length < 2) lines.push(line);
-  else if (lines.length === 2 && line) lines[1] = lines[1].slice(0, 39) + '…';
-  const y0 = lines.length > 1 ? 106 : 122;
-  lines.forEach((l, i) => x.fillText(l, w / 2, y0 + i * 38));
-  return new THREE.CanvasTexture(c);
+  drawRewardCaption(c.getContext('2d'), layout, col);
+  return { tex: new THREE.CanvasTexture(c), layout };
 }
 
 // The Journey Rooms: the NEXT room's title, hung as big glowing writing above
@@ -675,7 +653,11 @@ export function createJunctions({ scene, layout, nav, tunnel, spawner }) {
     group.quaternion.copy(quat);
     group.scale.setScalar(PRIZE_SCALE);
     group.userData = { type: 'veinmouth', index };
-    const w = 2.4, h = 3.05, yOff = 0.35; // powerupDrops' portrait card, lifted to make room for the caption
+    // powerupDrops' portrait card (2.4 x 3.05, lifted 0.35 to make room for the caption); preview bug 11: a
+    // description longer than two lines grows the plate and the card gives up the same height (cardFit)
+    const cap = makeRewardCaptionTex(reward);
+    const fit = cardFit(cap.layout);
+    const w = fit.card.w, h = fit.card.h, yOff = fit.card.y;
     const geo = new THREE.PlaneGeometry(1, 1);
     let disposed = false;
 
@@ -704,11 +686,11 @@ export function createJunctions({ scene, layout, nav, tunnel, spawner }) {
     }, undefined, () => { /* keep the name panel */ });   // no id (gold pouch) = name panel only
 
     const capMat = new THREE.MeshBasicMaterial({
-      map: makeRewardCaptionTex(reward), transparent: true,
+      map: cap.tex, transparent: true,
       depthWrite: false, side: THREE.DoubleSide });
     const caption = new THREE.Mesh(geo, capMat);
-    caption.scale.set(2.75, 0.86, 1);
-    caption.position.set(0, yOff - h / 2 - 0.5, 0.02);
+    caption.scale.set(fit.plate.w, fit.plate.h, 1);
+    caption.position.set(0, fit.plate.y, 0.02);
     group.add(caption);
 
     scene.add(group);
