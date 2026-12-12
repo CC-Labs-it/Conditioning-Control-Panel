@@ -90,7 +90,7 @@ structured request only.
 ### Boot sequence (`boot.js`, 2282 lines) — order is load-bearing
 
 `index.html` is a bare shell (canvas `#intake-bg`, `#intake-stage`, `#intake-hud`, `#intake-aside`,
-`#intake-overlay`, `#intake-loader`) with an importmap pointing `three` at `../dtrh/vendor/three/`.
+`#intake-overlay`, `#intake-loader`) with an importmap pointing `three` at `../vendor/three/`.
 `boot.js` is the only module entry.
 
 1. Import-time: DOM handles guarded on `typeof document`; `window.onerror`/`unhandledrejection`/

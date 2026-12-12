@@ -7,13 +7,13 @@ import { createState, S } from '../sim/state.js';
 
 const hooks = registerHooks({ resolve(s, c, next) {
   const files = { three: 'three.webgpu.min.js', 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-  if (files[s]) return { url: new URL('../vendor/three/build/' + files[s], import.meta.url).href, shortCircuit: true };
-  if (s.startsWith('three/addons/')) return { url: new URL('../vendor/' + s, import.meta.url).href, shortCircuit: true };
+  if (files[s]) return { url: new URL('../../vendor/three/' + files[s], import.meta.url).href, shortCircuit: true };
+  if (s.startsWith('three/addons/')) return { url: new URL('../../vendor/' + s, import.meta.url).href, shortCircuit: true };
   return next(s, c);
 } });
 const { Group, Vector3 } = await import('three/webgpu');
-const { GLTFLoader } = await import('../vendor/three/addons/loaders/GLTFLoader.js');
-const { MeshoptDecoder } = await import('../vendor/three/addons/libs/meshopt_decoder.module.js');
+const { GLTFLoader } = await import('../../vendor/three/addons/loaders/GLTFLoader.js');
+const { MeshoptDecoder } = await import('../../vendor/three/addons/libs/meshopt_decoder.module.js');
 const { createItemVisuals } = await import('../render/items/visuals.js');
 hooks.deregister();
 

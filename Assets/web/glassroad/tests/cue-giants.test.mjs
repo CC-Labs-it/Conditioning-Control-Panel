@@ -4,9 +4,9 @@ import { registerHooks } from 'node:module';
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
   if (specifier.startsWith('three/addons/'))
-    return { url: new URL('../vendor/' + specifier, import.meta.url).href, shortCircuit: true };
+    return { url: new URL('../../vendor/' + specifier, import.meta.url).href, shortCircuit: true };
   if (specifier === 'three' || specifier === 'three/webgpu')
-    return { url: new URL('../vendor/three/build/three.webgpu.min.js', import.meta.url).href, shortCircuit: true };
+    return { url: new URL('../../vendor/three/three.webgpu.min.js', import.meta.url).href, shortCircuit: true };
   return next(specifier, context);
 } });
 const { Scene, Box3, Raycaster, Vector3 } = await import('three/webgpu');

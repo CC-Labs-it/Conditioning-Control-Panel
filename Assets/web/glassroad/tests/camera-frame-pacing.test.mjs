@@ -12,7 +12,7 @@ import { S } from '../sim/state.js';
 import { makeFeel } from './sim-fake.mjs';
 
 const hooks = registerHooks({ resolve(name, context, next) {
-  return name === 'three/webgpu' ? { url: new URL('../vendor/three/build/three.webgpu.min.js', import.meta.url).href, shortCircuit: true } : next(name, context);
+  return name === 'three/webgpu' ? { url: new URL('../../vendor/three/three.webgpu.min.js', import.meta.url).href, shortCircuit: true } : next(name, context);
 } });
 const { createChaseCamera } = await import('../render/camera.js');
 hooks.deregister();

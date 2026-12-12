@@ -7,9 +7,9 @@ import { sampleTrack, bodyClear } from '../render/colossiMath.js';
 import { mediaLook } from '../render/mediaMath.js';
 import { fitMainframeBillboard, motionEnvelope } from '../render/mainframeMediaMotion.js';
 const hook = registerHooks({ resolve(s, c, next) {
-  const files = { three: 'build/three.webgpu.min.js', 'three/webgpu': 'build/three.webgpu.min.js', 'three/tsl': 'build/three.tsl.min.js' };
+  const files = { three: 'three.webgpu.min.js', 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
   const path = files[s] || (s.startsWith('three/addons/') ? s.slice(6) : null);
-  return path ? { url: new URL('../vendor/three/' + path, import.meta.url).href, shortCircuit: true } : next(s, c);
+  return path ? { url: new URL('../../vendor/three/' + path, import.meta.url).href, shortCircuit: true } : next(s, c);
 } });
 const { buildMainframeRooms, mainframeRoomSites, mainframeRoomWindows, ROOM_CLEARANCE, roomScreenClear, buildVatOccupant } = await import('../render/mainframeRooms.js');
 const { Group, Bone, Skeleton, SkinnedMesh, BufferGeometry, Float32BufferAttribute, Uint16BufferAttribute, MeshBasicNodeMaterial, Matrix4 } = await import('three/webgpu');

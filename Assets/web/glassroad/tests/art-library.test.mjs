@@ -18,7 +18,7 @@ const mocks = {
 };
 const hooks = registerHooks({ resolve(specifier, context, next) {
   const files = { 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-  if (files[specifier]) return { url: new URL('../vendor/three/build/' + files[specifier], import.meta.url).href, shortCircuit: true };
+  if (files[specifier]) return { url: new URL('../../vendor/three/' + files[specifier], import.meta.url).href, shortCircuit: true };
   if (mocks[specifier]) return { url: data(mocks[specifier]), shortCircuit: true };
   return next(specifier, context);
 } });

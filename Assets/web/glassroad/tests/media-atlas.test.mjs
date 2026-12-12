@@ -6,7 +6,7 @@ import { registerHooks } from 'node:module';
 const hooks = registerHooks({
   resolve(specifier, context, next) {
     const files = { 'three': 'three.webgpu.min.js', 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-    return files[specifier] ? { url: new URL('../vendor/three/build/' + files[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context);
+    return files[specifier] ? { url: new URL('../../vendor/three/' + files[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context);
   },
 });
 
@@ -497,14 +497,14 @@ test('mediaAtlas retains blob: URLs for local File videos until clear/dispose an
     export class NodeBuilder { getUniformBufferLimit() { return 65536; } }
     export const SRGBColorSpace = 'srgb';
   `);
-  const threeFile = new URL('../vendor/three/build/three.webgpu.min.js', import.meta.url).href;
+  const threeFile = new URL('../../vendor/three/three.webgpu.min.js', import.meta.url).href;
   const rHooks = registerHooks({
     resolve(specifier, ctx, next) {
       const parent = (ctx.parentURL || '').split('?')[0];
       if (parent.endsWith('/render/renderer.js') && specifier === './post.js') return { url: postModule, shortCircuit: true };
       if ((parent.endsWith('/render/renderer.js') || parent.endsWith('/render/instancePrograms.js')) && (specifier === 'three/webgpu' || specifier === 'three')) return { url: gpuModule, shortCircuit: true };
       if (specifier === 'three' || specifier === 'three/webgpu') return { url: threeFile, shortCircuit: true };
-      if (specifier === 'three/tsl') return { url: new URL('../vendor/three/build/three.tsl.min.js', import.meta.url).href, shortCircuit: true };
+      if (specifier === 'three/tsl') return { url: new URL('../../vendor/three/three.tsl.min.js', import.meta.url).href, shortCircuit: true };
       return next(specifier, ctx);
     },
   });

@@ -91,8 +91,8 @@ test('Real shortcut flights clear the dressing-room solids at slow, normal and f
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
   const files = { 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js', three: 'three.webgpu.min.js' };
-  if (files[specifier]) return { url: new URL('../vendor/three/build/' + files[specifier], import.meta.url).href, shortCircuit: true };
-  if (specifier.startsWith('three/addons/')) return { url: new URL('../vendor/three/addons/' + specifier.slice(13), import.meta.url).href, shortCircuit: true };
+  if (files[specifier]) return { url: new URL('../../vendor/three/' + files[specifier], import.meta.url).href, shortCircuit: true };
+  if (specifier.startsWith('three/addons/')) return { url: new URL('../../vendor/three/addons/' + specifier.slice(13), import.meta.url).href, shortCircuit: true };
   return next(specifier, context);
 } });
 const { buildBoudoirDressing } = await import('../render/boudoirDressing.js');

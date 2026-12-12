@@ -11,7 +11,7 @@ import { registerHooks } from 'node:module';
 
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 registerHooks({ resolve(spec, ctx, next) { return spec.startsWith('/dtrh/') ? { url: pathToFileURL(path.join(webRoot, spec)).href, shortCircuit: true } : next(spec, ctx); } });
-const THREE = await import('../../../dtrh/vendor/three/three.module.min.js');
+const THREE = await import('../../../vendor/three/three.module.min.js');
 const { createLights } = await import('../sync/lights.js');
 const { createHeart } = await import('../sync/heart.js');
 const { createSteam } = await import('../haze/steam.js');

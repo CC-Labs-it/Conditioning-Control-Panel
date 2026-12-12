@@ -10,7 +10,7 @@ import { createBus } from '../core/events.js';
 import { phraseLook, gatePulse, gateMote, GATE_AMBIENT, GATE_CAPACITY } from '../render/phraseGateMotion.js';
 const hooks = registerHooks({ resolve(s, c, next) {
   const files = { 'three/tsl': 'three.tsl.min.js', 'three/webgpu': 'three.webgpu.min.js' };
-  return files[s] ? { url: new URL('../vendor/three/build/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
+  return files[s] ? { url: new URL('../../vendor/three/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
 } });
 const { phraseEnvelope, createPhraseGates } = await import('../render/phraseGates.js');
 const { Scene } = await import('three/webgpu');

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 
-const core=readFileSync(new URL('../vendor/three/build/three.core.js',import.meta.url),'utf8');
+const core=readFileSync(new URL('../../vendor/three/three.core.js',import.meta.url),'utf8');
 const start=core.indexOf('let yieldDeadline=0;');
 const end=core.indexOf('function probeAsync',start);
 assert.ok(start>=0&&end>start,'the pinned r186 scheduling helper is present');

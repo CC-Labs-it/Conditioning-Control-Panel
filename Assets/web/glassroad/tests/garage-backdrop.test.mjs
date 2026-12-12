@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
 const hooks = registerHooks({ resolve(specifier, context, next) {
   const names = { 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-  return names[specifier] ? { url: new URL('../vendor/three/build/' + names[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context);
+  return names[specifier] ? { url: new URL('../../vendor/three/' + names[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context);
 } });
 const { Scene } = await import('three/webgpu');
 const { createGarageBackdrop, garageBackdropLayout, GARAGE_BACKDROP } = await import('../render/garageBackdrop.js');

@@ -160,7 +160,7 @@ test('a rear bump after resolution is swept before the next movement and cannot 
 
 test('visible disc geometry has the same road-level opening and closes on the same clock', async () => {
   const hooks = registerHooks({ resolve(specifier, context, next) {
-    if (specifier === 'three/webgpu' || specifier === 'three/tsl') return { url: new URL('../vendor/three/build/' + (specifier.endsWith('tsl') ? 'three.tsl.min.js' : 'three.webgpu.min.js'), import.meta.url).href, shortCircuit: true };
+    if (specifier === 'three/webgpu' || specifier === 'three/tsl') return { url: new URL('../../vendor/three/' + (specifier.endsWith('tsl') ? 'three.tsl.min.js' : 'three.webgpu.min.js'), import.meta.url).href, shortCircuit: true };
     return next(specifier, context);
   } });
   try {
@@ -192,7 +192,7 @@ test('visible disc geometry has the same road-level opening and closes on the sa
 
 test('wheel face colours tile one opaque surface without hidden caps at either viewing side or distance', async () => {
   const hooks = registerHooks({ resolve(specifier, context, next) {
-    if (specifier === 'three/webgpu' || specifier === 'three/tsl') return { url: new URL('../vendor/three/build/' + (specifier.endsWith('tsl') ? 'three.tsl.min.js' : 'three.webgpu.min.js'), import.meta.url).href, shortCircuit: true };
+    if (specifier === 'three/webgpu' || specifier === 'three/tsl') return { url: new URL('../../vendor/three/' + (specifier.endsWith('tsl') ? 'three.tsl.min.js' : 'three.webgpu.min.js'), import.meta.url).href, shortCircuit: true };
     return next(specifier, context);
   } });
   try {

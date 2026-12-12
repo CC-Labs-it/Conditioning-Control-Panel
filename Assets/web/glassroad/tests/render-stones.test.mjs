@@ -14,7 +14,7 @@ import { createGentle } from '../fx/gentle.js';
 // Use the shipped renderer classes, without a DOM, adapter or GPU context (the render-court pattern).
 const hooks = registerHooks({ resolve(specifier, context, next) {
   const files = { 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-  return files[specifier] ? { url: new URL('../vendor/three/build/' + files[specifier], import.meta.url).href, shortCircuit: true }
+  return files[specifier] ? { url: new URL('../../vendor/three/' + files[specifier], import.meta.url).href, shortCircuit: true }
     : next(specifier, context);
 } });
 const { stoneLayout, buildStones, STONE_KIT } = await import('../render/stones.js');

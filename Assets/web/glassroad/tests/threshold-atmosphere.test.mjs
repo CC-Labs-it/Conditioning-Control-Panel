@@ -5,7 +5,7 @@ import { registerHooks } from 'node:module';
 import { loadTrack } from '../track/load.js';
 const hooks = registerHooks({ resolve(name, context, next) {
   const file = { 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' }[name];
-  return file ? { url: new URL('../vendor/three/build/' + file, import.meta.url).href, shortCircuit: true } : next(name, context);
+  return file ? { url: new URL('../../vendor/three/' + file, import.meta.url).href, shortCircuit: true } : next(name, context);
 } });
 const { createThresholdAtmosphere, thresholdAtmosphereLayout, thresholdStoneColour, THRESHOLD_PINKS } = await import('../render/thresholdAtmosphere.js');
 const { stoneLayout, buildStones } = await import('../render/stones.js');

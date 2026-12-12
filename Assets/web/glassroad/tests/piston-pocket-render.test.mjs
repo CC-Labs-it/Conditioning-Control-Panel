@@ -57,7 +57,7 @@ for (const track of tracks) test(track.id + ': road cuts match centered physical
 test('one shared cover draw follows physical slide and recess, holds still, and releases only owned geometry', async () => {
   const hooks = registerHooks({ resolve(id, ctx, next) {
     const path = id === 'three/webgpu' ? 'three.webgpu.min.js' : id === 'three/tsl' ? 'three.tsl.min.js' : null;
-    return path ? { url:new URL('../vendor/three/build/'+path,import.meta.url).href, shortCircuit:true } : next(id,ctx);
+    return path ? { url:new URL('../../vendor/three/'+path,import.meta.url).href, shortCircuit:true } : next(id,ctx);
   } });
   try {
     const { Scene, MeshBasicNodeMaterial } = await import('three/webgpu');

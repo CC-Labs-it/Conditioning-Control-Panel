@@ -4,9 +4,9 @@ import { registerHooks } from 'node:module';
 import { S, BOOST, createState } from '../sim/state.js';
 
 const hooks = registerHooks({ resolve(s, c, next) {
-  const files = { three: 'build/three.webgpu.min.js', 'three/webgpu': 'build/three.webgpu.min.js', 'three/tsl': 'build/three.tsl.min.js' };
+  const files = { three: 'three.webgpu.min.js', 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
   const file = files[s] || (s.startsWith('three/addons/') ? 'addons/' + s.slice(13) : null);
-  return file ? { url: new URL('../vendor/three/' + file, import.meta.url).href, shortCircuit: true } : next(s, c);
+  return file ? { url: new URL('../../vendor/three/' + file, import.meta.url).href, shortCircuit: true } : next(s, c);
 } });
 const { buildKarts } = await import('../render/karts.js');
 const { BoxGeometry } = await import('three/webgpu');

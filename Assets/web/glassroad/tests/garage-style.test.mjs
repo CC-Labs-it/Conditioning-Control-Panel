@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import * as T from '../vendor/three/build/three.webgpu.min.js';
-const three=new URL('../vendor/three/build/three.webgpu.min.js',import.meta.url).href;
-const tsl=readFileSync(new URL('../vendor/three/build/three.tsl.min.js',import.meta.url),'utf8').replaceAll('"three/webgpu"',JSON.stringify(three));
+import * as T from '../../vendor/three/three.webgpu.min.js';
+const three=new URL('../../vendor/three/three.webgpu.min.js',import.meta.url).href;
+const tsl=readFileSync(new URL('../../vendor/three/three.tsl.min.js',import.meta.url),'utf8').replaceAll('"three/webgpu"',JSON.stringify(three));
 const source=readFileSync(new URL('../render/garageStyle.js',import.meta.url),'utf8')
   .replace("'three/webgpu'",JSON.stringify(three)).replace("'three/tsl'",JSON.stringify('data:text/javascript;base64,'+Buffer.from(tsl).toString('base64')));
 const {createGarageStyle}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));

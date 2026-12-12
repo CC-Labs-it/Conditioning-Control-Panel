@@ -46,7 +46,7 @@ test('the enlarged visible weight reaches its new contact lane and stays inside 
   assert.equal(clear.apply(beside, place(track, { s:105, lateral:3.2, speed:40 }), .01), null, 'a kart beside the drawn body is not');
   const hooks = registerHooks({ resolve(specifier, context, next) {
     const file = { 'three/webgpu':'three.webgpu.min.js', 'three/tsl':'three.tsl.min.js' }[specifier];
-    return file ? {url:new URL('../vendor/three/build/'+file,import.meta.url).href,shortCircuit:true} : next(specifier,context);
+    return file ? {url:new URL('../../vendor/three/'+file,import.meta.url).href,shortCircuit:true} : next(specifier,context);
   }});
   try {
     const { Scene, Matrix4, Vector3 } = await import('three/webgpu');

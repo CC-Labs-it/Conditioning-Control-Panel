@@ -189,7 +189,7 @@ test('the single-pass governor switches flat quads once and puts back a material
 // picture was switched gets its two passes back with a program rebuild. Real three.js objects, the spawner's own
 // picture material (map, rounded alphaMap, transparent, alphaTest 0.5, double sided) and slab.js's own names.
 test('the governor leaves every part of a slab card on two passes, and puts back a card that becomes one', async () => {
-  const T = await import(new URL('../vendor/three/three.module.min.js', import.meta.url).href);
+  const T = await import(new URL('../../vendor/three/three.module.min.js', import.meta.url).href);
   const slabSrc = read('engine/xr/cards/slab.js');
   assert.match(slabSrc, /body\.name = 'xr-slab';/, 'slab.js still names its body xr-slab');
   assert.match(slabSrc, /gloss\.name = 'xr-slab-gloss';/, 'and its glass band xr-slab-gloss');
@@ -416,7 +416,7 @@ test('nothing of the census or the comfort guard is imported when the page is ho
 
 // ---- wave 9b: the game's own tags, the zero-alpha skip, the proof switches, the render() clock ---------------
 const { zeroAlphaCandidate, createZeroAlpha } = census;
-const T3 = await import(new URL('../vendor/three/three.module.min.js', import.meta.url).href);
+const T3 = await import(new URL('../../vendor/three/three.module.min.js', import.meta.url).href);
 
 test('familyOf books an unnamed spawner card, pickup or tagged group under the game\'s own tag', () => {
   const sc = makeScene();

@@ -8,12 +8,12 @@ import { setTier } from '../render/quality.js';
 import { setDevice } from '../render/deviceClass.js';
 const hooks = registerHooks({ resolve(specifier, context, next) {
   const file = specifier === 'three/tsl' ? 'three.tsl.min.js' : ['three', 'three/webgpu'].includes(specifier) ? 'three.webgpu.min.js' : null;
-  return file ? { url: new URL('../vendor/three/build/' + file, import.meta.url).href, shortCircuit: true } : next(specifier, context);
+  return file ? { url: new URL('../../vendor/three/' + file, import.meta.url).href, shortCircuit: true } : next(specifier, context);
 } });
-const { GLTFLoader } = await import('../vendor/three/addons/loaders/GLTFLoader.js');
-const { MeshoptDecoder } = await import('../vendor/three/addons/libs/meshopt_decoder.module.js');
-const { clone } = await import('../vendor/three/addons/utils/SkeletonUtils.js');
-const { AnimationMixer, Vector3 } = await import('../vendor/three/build/three.webgpu.min.js');
+const { GLTFLoader } = await import('../../vendor/three/addons/loaders/GLTFLoader.js');
+const { MeshoptDecoder } = await import('../../vendor/three/addons/libs/meshopt_decoder.module.js');
+const { clone } = await import('../../vendor/three/addons/utils/SkeletonUtils.js');
+const { AnimationMixer, Vector3 } = await import('../../vendor/three/three.webgpu.min.js');
 const { createEmiSkin } = await import('../render/emiSkin.js');
 hooks.deregister();
 await MeshoptDecoder.ready;

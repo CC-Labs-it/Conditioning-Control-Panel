@@ -29,7 +29,7 @@ export function logPipelineLinks(three, { Material = null, phase = () => (global
       log.push({ t: Math.round(t0), ms: Math.round((performance.now() - t0) * 10) / 10, phase: phase(), pass: pass(stack), tier: (globalThis.__glassroad && globalThis.__glassroad.tier) || '', shadowType: three.shadowMap && three.shadowMap.type, shadowOn: three.shadowMap && three.shadowMap.enabled,
         object: label(ro.object), objectType: ro.object && ro.object.type, material: (m.type || '') + (m.name ? ' ' + m.name : ''), matId: m.id, born: born.get(m) || '', seenMat: seen.has(m.id), count: ro.object && ro.object.count, geo: ro.geometry && Object.keys(ro.geometry.attributes || {}).join(','),
         target: ro.context && ro.context.renderTarget ? (ro.context.renderTarget.texture && ro.context.renderTarget.texture.name) || 'rt' : 'canvas',
-        stack: stack.split('\n').slice(2, 12).map((l) => l.replace(/https?:\/\/[^/]+\//, '').replace(/vendor\/three\/build\/three\.webgpu\.min\.js/, 'T')).join(' | ') });
+        stack: stack.split('\n').slice(2, 12).map((l) => l.replace(/https?:\/\/[^/]+\//, '').replace(/vendor\/three\/three\.webgpu\.min\.js/, 'T')).join(' | ') });
     }
   };
   return true;

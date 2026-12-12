@@ -83,7 +83,7 @@ test('a switch eases over about a second, lands exactly, and the same palette ag
 });
 
 test('the mounted shell repaints its tiles, steam and backdrop from one preset event', async () => {
-  const THREE = await import('../../dtrh/vendor/three/three.module.min.js');
+  const THREE = await import('../../vendor/three/three.module.min.js');
   const switches = await import('../../dtrh/engine/xr/switches.js');
   const { createDome } = await import('../core/state.js');
   const { mountShell } = await import('../shell/index.js');

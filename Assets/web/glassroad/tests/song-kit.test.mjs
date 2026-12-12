@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 const hooks = registerHooks({ resolve(s, c, next) {
   const files = { 'three': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js', 'three/webgpu': 'three.webgpu.min.js' };
-  if (s.startsWith('three/addons/')) return { url: new URL('../vendor/' + s, import.meta.url).href, shortCircuit: true };
-  return files[s] ? { url: new URL('../vendor/three/build/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
+  if (s.startsWith('three/addons/')) return { url: new URL('../../vendor/' + s, import.meta.url).href, shortCircuit: true };
+  return files[s] ? { url: new URL('../../vendor/three/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
 } });
 const { createCueShift, shiftAmount, SHIFT_PRESETS } = await import('../render/cueShift.js');
 const { createCueBar, barValue } = await import('../render/cueBar.js');

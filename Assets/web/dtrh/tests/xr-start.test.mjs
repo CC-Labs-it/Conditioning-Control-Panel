@@ -13,7 +13,7 @@ import { setUpSession, hideLayers, layerMode, layerPlan, spaceChain, standaloneB
  * says what SteamVR or desktop Chrome really do; the headless emulator run and the owner's PC run are the rest. */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const threePath = path.join(here, '..', 'vendor', 'three', 'three.module.min.js');
+const threePath = path.join(here, '..', '..', 'vendor', 'three', 'three.module.min.js');
 registerHooks({ resolve(spec, ctx, next) { return spec === 'three' ? next(pathToFileURL(threePath).href, ctx) : next(spec, ctx); } });
 
 const PC_CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36';

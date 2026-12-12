@@ -51,7 +51,7 @@ test('the full menu performance agrees at 30 and 120 fps', () => {
 });
 
 test('actual R4 rest hierarchy retains floor heights and resets additive transforms without drift', async () => {
-  const vendor = new URL('../vendor/three/build/three.webgpu.min.js', import.meta.url);
+  const vendor = new URL('../../vendor/three/three.webgpu.min.js', import.meta.url);
   const THREE = await import(vendor.href);
   let source = await fs.readFile(new URL('../render/emiLife.js', import.meta.url), 'utf8');
   source = source.replace("'three/webgpu'", JSON.stringify(vendor.href)).replace("'./emiLifeMath.js'", JSON.stringify(new URL('../render/emiLifeMath.js', import.meta.url).href));

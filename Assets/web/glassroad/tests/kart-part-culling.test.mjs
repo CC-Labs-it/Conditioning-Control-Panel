@@ -3,10 +3,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import * as THREE from '../vendor/three/build/three.core.js';
+import * as THREE from '../../vendor/three/three.core.js';
 
 const runtimeSource = readFileSync(new URL('../render/vehicleLife.js', import.meta.url), 'utf8')
-  .replace("'three/webgpu'", JSON.stringify(new URL('../vendor/three/build/three.core.js', import.meta.url).href))
+  .replace("'three/webgpu'", JSON.stringify(new URL('../../vendor/three/three.core.js', import.meta.url).href))
   .replace("'./vehicleLifeMath.js'", JSON.stringify(new URL('../render/vehicleLifeMath.js', import.meta.url).href))
   .replace("'./feedbackMeter.js'", JSON.stringify(new URL('../render/feedbackMeter.js', import.meta.url).href))
   .replace("'./vehicleAccents.js'", JSON.stringify('data:text/javascript,export function createVehicleAccents(){return null}'));

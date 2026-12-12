@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AnimationMixer, AnimationClip, NumberKeyframeTrack, Object3D, LoopRepeat } from '../vendor/three/build/three.webgpu.min.js';
+import { AnimationMixer, AnimationClip, NumberKeyframeTrack, Object3D, LoopRepeat } from '../../vendor/three/three.webgpu.min.js';
 import { createRigBlend } from '../render/rigBlend.js';
 
 function setup() {

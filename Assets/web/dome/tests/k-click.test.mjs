@@ -30,7 +30,7 @@ if (!globalThis.document) {
   globalThis.document = { createElement: el, documentElement: el(), body: el(), addEventListener() {}, querySelectorAll: () => [] };
 }
 
-const THREE = await import('../../dtrh/vendor/three/three.module.min.js');
+const THREE = await import('../../vendor/three/three.module.min.js');
 const switches = await import('../../dtrh/engine/xr/switches.js');
 const { createDome, ROOM } = await import('../core/state.js');
 const B = await import('../air/flashbatch.js');

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 const hooks=registerHooks({resolve(specifier,context,next){
   const files={'three':'three.webgpu.min.js','three/webgpu':'three.webgpu.min.js','three/tsl':'three.tsl.min.js'};
-  return files[specifier]?{url:new URL('../vendor/three/build/'+files[specifier],import.meta.url).href,shortCircuit:true}:next(specifier,context);
+  return files[specifier]?{url:new URL('../../vendor/three/'+files[specifier],import.meta.url).href,shortCircuit:true}:next(specifier,context);
 }});
 const {WebGLCoordinateSystem,Group,Scene,Mesh,PlaneGeometry,MeshBasicNodeMaterial,Renderer,DoubleSide,BackSide,FrontSide}=await import('three/webgpu');
 const {createWaterReflections}=await import('../render/waterReflections.js');
