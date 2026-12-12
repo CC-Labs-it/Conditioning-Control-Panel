@@ -92,6 +92,22 @@ public class TakeoverFullscreenRetryTests
         Assert.Null(TakeoverFullscreenRetry.ReadPageState("[1,2]"));
     }
 
+    /// <summary>Preview bug 8, option A: on the gesture engine a refusal that the gesture did not fix takes the
+    /// host fallback once; a fullscreen host or page, a stopped takeover and the Linux engine never do.</summary>
+    [Fact]
+    public void HostFallbackOnlyWhenTheGestureDidNotLandAndOnlyOnce()
+    {
+        Assert.True(TakeoverFullscreenRetry.ShouldTakeHostFallback(gestureEngine: true, alreadyTried: false, hostFullscreen: false, pageFullscreen: false, takeoverStopped: false));
+        Assert.False(TakeoverFullscreenRetry.ShouldTakeHostFallback(true, alreadyTried: true, false, false, false));
+        Assert.False(TakeoverFullscreenRetry.ShouldTakeHostFallback(true, false, hostFullscreen: true, false, false));
+        Assert.False(TakeoverFullscreenRetry.ShouldTakeHostFallback(true, false, false, pageFullscreen: true, false));
+        Assert.False(TakeoverFullscreenRetry.ShouldTakeHostFallback(true, false, false, false, takeoverStopped: true));
+        Assert.False(TakeoverFullscreenRetry.ShouldTakeHostFallback(gestureEngine: false, false, false, false, false));
+        // The re-check's refusal is named as such even after the retry, which is when it always arrives.
+        Assert.Equal(TakeoverFullscreenRetry.DenyStep.RecheckRefused, TakeoverFullscreenRetry.Decide(
+            "{\"type\":\"fsDenied\",\"reason\":\"recheck TypeError: not granted\",\"activation\":false}", true, false, true, alreadyRetried: true));
+    }
+
     [Fact]
     public void StateProbeReadsNoAddress()
     {

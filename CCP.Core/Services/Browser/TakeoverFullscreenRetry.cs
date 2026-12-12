@@ -47,12 +47,26 @@ namespace ConditioningControlPanel.Services.Browser
             if (!asked) return DenyStep.NotAsked;
             if (askExpired) return DenyStep.AskExpired;
             if (!hasTakeoverHost) return DenyStep.NoTakeoverHost;
-            if (alreadyRetried) return DenyStep.AlreadyRetried;
             if (string.IsNullOrEmpty(message) || !message.Contains("\"type\":\"fsDenied\"")) return DenyStep.NotADenial;
+            // Before AlreadyRetried: the re-check's own refusal always arrives after the retry, and it is the
+            // signal for the host fallback (option A, preview bug 8).
             if (message.Contains("recheck")) return DenyStep.RecheckRefused;
+            if (alreadyRetried) return DenyStep.AlreadyRetried;
             if (!message.Contains("\"activation\":false")) return DenyStep.PageHadActivation;
             return DenyStep.GestureRetry;
         }
+
+        /// <summary>
+        /// Preview bug 8, owner's option A: on an engine with the gesture retry (WebView2 on Windows), when the
+        /// gesture did not land (the re-check was refused, or the final-state probe finds neither the host window
+        /// nor the page fullscreen), the host takes the screen with the same fallback WebKit uses at once: the
+        /// video stretched by the page script in a fullscreen host window. Never when either is already
+        /// fullscreen, never after the takeover stopped, and once per takeover. Engines without the gesture
+        /// retry (Linux) keep their own immediate fallback, so this answers false there.
+        /// </summary>
+        public static bool ShouldTakeHostFallback(bool gestureEngine, bool alreadyTried, bool hostFullscreen,
+            bool pageFullscreen, bool takeoverStopped)
+            => gestureEngine && !alreadyTried && !hostFullscreen && !pageFullscreen && !takeoverStopped;
 
         /// <summary>Read-only probe run in the takeover page after a refusal: page fullscreen, the first video's
         /// size against the page's window, focus and activation. Returns JSON; no address leaves the page.</summary>
