@@ -113,6 +113,61 @@ public sealed class WorkshopCellsTests
         return Task.CompletedTask;
     });
 
+    /// <summary>Preview bug 29: the VR tag sat in an Auto column of each row's own grid, so the one row that showed it
+    /// squeezed its name and address boxes and the columns stopped lining up. Every row keeps the same name box and
+    /// address box whether its tag shows or not, and the tag stays between the address and the open button.</summary>
+    [Fact]
+    public Task LibraryRowsLineUpWhetherOrNotTheVrTagShows() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        if (CoreMods.Service is null) AvApp.StartMods();
+        var s = CoreSettings.Current;
+        var modId = CoreMods.Service!.ActiveModId;
+        var before = s.VideoLinksByMod;
+        s.VideoLinksByMod = new Dictionary<string, Dictionary<string, string>>
+        {
+            [modId] = new()
+            {
+                ["Plain"] = "https://hypnotube.com/video/plain-1.html",
+                ["With VR"] = "https://hypnotube.com/video/with-vr-2.html",
+                ["Also plain"] = "https://hypnotube.com/video/also-plain-3.html",
+            },
+        };
+        var shell = new MainShellWindow();
+        try
+        {
+            var cell = OpenCell<WorkshopLibraryCell>(shell);
+            Assert.Equal(3, cell.Rows.Count);
+            var vrRow = (Grid)cell.Rows[1].UrlBox.Parent!;
+            var tag = vrRow.Children.OfType<global::ConditioningControlPanel.Avalonia.Controls.VrTag>().Single();
+            tag.IsVisible = true;   // what the day's VR index says for this address (App.Vr is not running here)
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(tag.Bounds.Width > 0, "the tag never laid out - the test proves nothing");
+
+            var first = cell.Rows[0];
+            foreach (var (name, url) in cell.Rows)
+            {
+                Assert.Equal(first.NameBox.Bounds.Width, name.Bounds.Width, 1);
+                Assert.Equal(first.UrlBox.Bounds.X, url.Bounds.X, 1);
+                Assert.Equal(first.UrlBox.Bounds.Width, url.Bounds.Width, 1);
+            }
+            // The tag stays where it was: after the address box, before the open button.
+            var open = vrRow.Children.OfType<Button>().First();
+            Assert.True(tag.Bounds.X >= cell.Rows[1].UrlBox.Bounds.Right && tag.Bounds.Right <= open.Bounds.X,
+                $"tag {tag.Bounds} url {cell.Rows[1].UrlBox.Bounds} open {open.Bounds}");
+        }
+        finally
+        {
+            shell.Close();
+            Dispatcher.UIThread.RunJobs();
+            s.VideoLinksByMod = before;
+            CoreSettings.ServiceProvider = null;
+        }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task RosterShowsLevelsAndRingsTheActiveCompanion() => AvaloniaTestDispatcher.RunAsync(() =>
     {

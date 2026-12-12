@@ -163,6 +163,63 @@ public sealed partial class AvatarTubeWindowingTests
     });
 
     [Fact]
+    public Task LookReveal_LeavingTheRoomInALookWithNoBakedClipsPlaysNoReveal() => Run3d(detached: false, async (main, tube, rig) =>
+    {
+        // preview bug 4: the reveal played with nothing to swap in, so she came back in the default look and the
+        // player read it as "the tube reloaded the default"
+        HoldReveals(tube);
+        var look = new string('a', 32);
+        tube.LookDressingSink = _ => { };             // her line has its own test
+        tube.LookSwapFor = _ => null;                 // not baked yet
+        tube.OnHerLookChanged(look);
+        await tube.LookRevealSettled;
+        Assert.Equal(0, tube.LookReveals);
+        Assert.Null(tube.LookRevealPlaying);
+        Assert.Null(Layer(tube, "ImgTube3dPuff").Source);
+
+        int swaps = 0;
+        tube.LookSwapFor = _ => () => swaps++;        // baked already: the reveal plays and swaps
+        tube.OnHerLookChanged(look);
+        await tube.LookRevealSettled;
+        Assert.Equal(1, tube.LookReveals);
+        Assert.Equal("puff", tube.LookRevealPlaying);
+        tube.FinishLookReveal();
+        Assert.Equal(1, swaps);
+    });
+
+    [Fact]
+    public Task LookReveal_ALookNotBakedYetGetsOneGettingDressedLineAndOnlyThat() => Run3d(detached: false, async (main, tube, rig) =>
+    {
+        // owner pick B for preview bug 4: one line in her bubble when the room closes on a look with no baked clips
+        HoldReveals(tube);
+        var said = new List<string>();
+        tube.LookDressingSink = said.Add;
+        var look = new string('b', 32);
+        tube.LookSwapFor = _ => null;                 // not baked yet
+        tube.OnHerLookChanged(look);
+        Assert.Equal(new[] { ConditioningControlPanel.Localization.Loc.Get("tube_look_dressing_wait") }, said);
+        Assert.NotEqual("tube_look_dressing_wait", said[0]);   // the key resolves to text
+        Assert.Equal(0, tube.LookReveals);
+
+        tube.OnHerLookChanged(null);                  // back to her start look: nothing bakes, nothing said
+        Assert.Single(said);
+
+        ConditioningControlPanel.Services.Safety.PanicAftermath.ArmQuiet();
+        try
+        {
+            tube.OnHerLookChanged(look);              // the quiet after a panic: nothing said
+            Assert.Single(said);
+        }
+        finally { ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet(); }
+
+        tube.LookSwapFor = _ => () => { };            // baked already: the reveal, no line
+        tube.OnHerLookChanged(look);
+        await tube.LookRevealSettled;
+        Assert.Single(said);
+        Assert.Equal(1, tube.LookReveals);
+    });
+
+    [Fact]
     public Task LookWatch_ANewLookIsHandedOutOnceAndOnlyAfterTheRoomCloses() => Run3d(detached: false, (main, tube, rig) =>
     {
         bool open = true;

@@ -596,7 +596,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _gameVlc = vlc;
 
             var player = new MediaPlayer(vlc) { EnableHardwareDecoding = true };
-            player.Volume = Math.Clamp(CoreSettings.Current.MasterVolume, 0, 100);
+            // The master level on LibVLC's cubic scale, as every other sound on this head (preview bug 3).
+            player.Volume = LibVlcAudio.VlcVolumeFromPercent(Math.Clamp(CoreSettings.Current.MasterVolume, 0, 100));
             lock (_nativeStopGate) _player = player;
             var media = new Media(vlc, _videoPath, FromType.FromPath);
             _media = media;
@@ -630,7 +631,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (_closed || _videoEnded || _gameCompleted || _isCleaningUp || !ReferenceEquals(player, _player)) return;
-                    RouteAudio(player, Math.Clamp(CoreSettings.Current.MasterVolume, 0, 100));
+                    RouteAudio(player, LibVlcAudio.VlcVolumeFromPercent(Math.Clamp(CoreSettings.Current.MasterVolume, 0, 100)));
                 });
             };
         }

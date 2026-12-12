@@ -4,6 +4,7 @@ using System.Threading;
 using Avalonia.Threading;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
+using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Platform;
 
@@ -48,7 +49,23 @@ internal sealed class BrainDrainPlayer
             var interval = BrainDrainAudioPolicy.Interval(_settings.BrainDrainHighRefresh);
             _timer = _time.CreateTimer(_ => Tick(interval), null, interval, interval);
         }
+        LogClipPool();
         App.DiscordRpc?.SetBrainDrainActivity();
+    }
+    // WPF BrainDrainService.cs:193-199,243: a tester log says how many clips the audio half can draw
+    // from and at what rate. Counts only: no path reaches the log.
+    private static void LogClipPool()
+    {
+        try
+        {
+            var primary = BrainDrainAudioPolicy.Enumerate(BrainDrainAudioPolicy.AudioFolder).Length;
+            var all = BrainDrainAudioPolicy.Discover(BrainDrainAudioPolicy.AudioFolder, BrainDrainAudioPolicy.LegacyFolder).Length;
+            Log.Information("BrainDrain audio started at intensity {Intensity}%, {Count} clips ({Legacy} from the legacy install folder)",
+                CoreSettings.Current.BrainDrainIntensity, all, all - primary);
+            if (all == 0)
+                Log.Information("BrainDrain: no .mp3/.wav/.ogg files in the assets braindrain folder or the legacy install folder - the audio stays idle");
+        }
+        catch (Exception ex) { Log.Debug(ex, "BrainDrain: clip count failed"); }
     }
     private void Changed(object? sender, PropertyChangedEventArgs e)
     {
@@ -97,10 +114,16 @@ internal sealed class BrainDrainPlayer
                             try { Triggered?.Invoke(this, EventArgs.Empty); } catch { }
                 });
                 // WPF PlayAudio returns early on a suppressed endpoint; the trigger still fires.
-                if (!CoreAudio.IsOutputSuppressed) voice = _prepare(path, () =>
+                if (CoreAudio.IsOutputSuppressed) Log.Information("BrainDrain: audio output suppressed, clip skipped");
+                else
                 {
-                    lock (_gate) if (generation == _generation) { _voice = null; _busy = false; ++_generation; }
-                });
+                    voice = _prepare(path, () =>
+                    {
+                        lock (_gate) if (generation == _generation) { _voice = null; _busy = false; ++_generation; }
+                    });
+                    // WPF BrainDrainService.cs:368: a clip the player cannot open is named in the log.
+                    if (voice == null) Log.Warning("BrainDrain: could not open clip {File}", System.IO.Path.GetFileName(path));
+                }
             }
             bool started = false;
             lock (_gate)
@@ -110,7 +133,8 @@ internal sealed class BrainDrainPlayer
                 if (_running && generation == _generation && voice != null)
                 {
                     voice.Volume = Gain();
-                    if (voice.Play() && _running && generation == _generation)
+                    if (!voice.Play()) Log.Warning("BrainDrain: clip {File} did not start", System.IO.Path.GetFileName(path));
+                    else if (_running && generation == _generation)
                     { _voice = voice; voice = null; started = true; }
                 }
                 if (generation == _generation) _busy = _voice != null;
@@ -121,7 +145,11 @@ internal sealed class BrainDrainPlayer
             if (started) ConditioningControlPanel.Services.Audio.RecentSounds.Shared.Note("braindrain", path,
                 CoreEngine.IsRunning || ConditioningControlPanel.CoreSession.IsSessionRunning, false, DateTime.Now);
         }
-        catch { lock (_gate) if (generation == _generation) _busy = false; }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "BrainDrain: failed to play a clip");   // WPF BrainDrainService.cs:317
+            lock (_gate) if (generation == _generation) _busy = false;
+        }
         finally { voice?.Dispose(); }
     }
     internal void Stop()

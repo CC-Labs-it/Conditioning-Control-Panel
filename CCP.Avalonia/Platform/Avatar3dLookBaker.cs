@@ -28,7 +28,9 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 /// <para>It stays out of the way: one look at a time (the latest one she left the room in), one frame at a time with a
 /// rest as long as the frame took (about half of one core and a sliver of the GPU), the encoding on a low-priority
 /// thread; it stands down (and drops its web view) while the engine, a session or Lockdown runs, while the dressing
-/// room is down, on battery, and for ten minutes after a panic, and picks up again after the clips already in.</para>
+/// room is down, on battery, and for ten minutes after a panic, and picks up again after the clips already in. A bake
+/// that fails (the page errs, or a watchdog fires) is tried again after a rest that doubles each time
+/// (<see cref="RetryAfter"/>), never at once.</para>
 /// </summary>
 internal static class Avatar3dLookBaker
 {
@@ -40,6 +42,17 @@ internal static class Avatar3dLookBaker
 
     /// <summary>How long a bake stays down after a panic.</summary>
     internal static readonly TimeSpan PanicHold = TimeSpan.FromMinutes(10);
+
+    /// <summary>A look whose bake failed is tried again after this, doubled after each failure up to
+    /// <see cref="RetryMax"/> (preview bug 4: a failed look used to wait for the next launch).</summary>
+    internal static readonly TimeSpan RetryFirst = TimeSpan.FromMinutes(2), RetryMax = TimeSpan.FromMinutes(30);
+
+    /// <summary>When a look that failed <paramref name="failures"/> times may be tried again, counted from its last failure.</summary>
+    internal static TimeSpan RetryAfter(int failures)
+    {
+        double minutes = RetryFirst.TotalMinutes * Math.Pow(2, Math.Clamp(failures, 1, 16) - 1);
+        return TimeSpan.FromMinutes(Math.Min(minutes, RetryMax.TotalMinutes));
+    }
 
     // ---- seams (tests replace them; the app's defaults below)
 
@@ -111,7 +124,10 @@ internal static class Avatar3dLookBaker
     private static DateTime _heldUntil;
     private static Task _work = Task.CompletedTask;   // the last frame's encode, which may still write into a pack
     private static IDisposable? _poll;
-    private static readonly HashSet<string> Failed = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, (int Count, DateTime RetryAt)> Failed = new(StringComparer.Ordinal);
+
+    /// <summary>Whether the look failed lately and waits for its next try.</summary>
+    private static bool Resting(string hash) => Failed.TryGetValue(hash, out var f) && Now() < f.RetryAt;
 
     /// <summary>The look's clips are in (UI thread): its name.</summary>
     internal static event Action<string>? Landed;
@@ -172,7 +188,7 @@ internal static class Avatar3dLookBaker
             var hash = Avatar3dLookHash.Of(stored);
             if (_run != null && _run.Hash != hash) Stop("she wears another look");
             if (!MayRun(out var why)) { if (_run != null) Stop(why); return; }
-            if (_run != null || hash == null || Failed.Contains(hash) || !_work.IsCompleted) return;
+            if (_run != null || hash == null || Resting(hash) || !_work.IsCompleted) return;
             if (CompletePack(hash) != null) return;
             var record = Avatar3dLookRecord.Read(stored);
             if (record == null) return;
@@ -186,6 +202,7 @@ internal static class Avatar3dLookBaker
         var cache = Cache;
         cache.Evict(Avatar3dShipped.Look?.Hash, hash);
         var run = new Run { Hash = hash, Record = record, Writer = cache.Begin(hash) };
+        cache.Touch(hash);   // a half-baked look is kept by when it was last picked (preview bug 34)
         _run = run;
         var page = PageFactory(PageUrl(), json => Dispatcher.UIThread.Post(() => OnPage(run, json)));
         if (page == null) { _run = null; return; }
@@ -228,6 +245,7 @@ internal static class Avatar3dLookBaker
                     if (run.Job.Skipped.Count > 0) Log.Debug("Avatar3d bake: shipped clips kept for {Clips}", string.Join(", ", run.Job.Skipped));
                 }
                 catch (Exception ex) { Fail(run, ex.Message); return; }
+                ProgressChanged?.Invoke(run.Hash, run.Job.Progress);   // a resumed look shows its share at once (preview bug 34)
                 Ask(run);
                 break;
             case "frame":
@@ -270,6 +288,7 @@ internal static class Avatar3dLookBaker
             run.Job!.Complete();
             var cache = Cache;
             cache.Touch(run.Hash);
+            Failed.Remove(run.Hash);
             Drop(run);
             cache.Evict(Avatar3dShipped.Look?.Hash, run.Hash);
             Log.Information("Avatar3d bake: look {Look} is baked", run.Hash);
@@ -283,8 +302,11 @@ internal static class Avatar3dLookBaker
     private static void Fail(Run run, string why)
     {
         if (_run != run) return;
-        Log.Warning("Avatar3d bake: look {Look} stopped: {Why}; the tube keeps the clips it plays", run.Hash, why);
-        Failed.Add(run.Hash);   // not again this launch
+        int count = (Failed.TryGetValue(run.Hash, out var before) ? before.Count : 0) + 1;
+        var wait = RetryAfter(count);
+        Failed[run.Hash] = (count, Now() + wait);   // tried again after a rest (the 30 s poll picks it up), never at once
+        Log.Warning("Avatar3d bake: look {Look} stopped: {Why}; the tube keeps the clips it plays, tried again in {Minutes} min (failure {Count})",
+            run.Hash, why, wait.TotalMinutes, count);
         Drop(run);
         ProgressChanged?.Invoke(null, 0);
     }

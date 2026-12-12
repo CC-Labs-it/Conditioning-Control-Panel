@@ -13,8 +13,8 @@ namespace ConditioningControlPanel.Services.Companion
     /// bought files say an end user must not be able to pull them out, and a clip rendered from them is hers too: the app
     /// writes nothing of hers in the clear, the clips go from memory straight into the encrypted files.
     /// <para>A bake writes clip by clip and re-writes its index after each one with a <c>partial</c> mark, so a bake cut by
-    /// a quit, panic or the show resumes after the clips already in. The last <see cref="Keep"/> looks worn are kept
-    /// (about 150 MB); older ones and stale partial bakes go when <see cref="Evict"/> runs. Her start look has no
+    /// a quit, panic, the show or another look resumes after the clips already in. The last <see cref="Keep"/> looks worn
+    /// or baked are kept (about 150 MB), half-baked ones included; older ones go when <see cref="Evict"/> runs. Her start look has no
     /// folder: its clips ship with the app.</para>
     /// </summary>
     public sealed class Avatar3dLookCache
@@ -22,7 +22,7 @@ namespace ConditioningControlPanel.Services.Companion
         /// <summary>The folder under the user's data folder.</summary>
         public const string FolderName = "avatar3d-looks";
 
-        /// <summary>Finished looks kept.</summary>
+        /// <summary>Looks kept besides the one baking, finished or half baked.</summary>
         public const int Keep = 3;
 
         /// <summary>An empty file whose time says when the look was last worn (it holds nothing).</summary>
@@ -49,7 +49,7 @@ namespace ConditioningControlPanel.Services.Companion
         /// <summary>Starts or resumes the bake of the look named <paramref name="hash"/>.</summary>
         public Writer Begin(string hash) => new(FolderOf(hash));
 
-        /// <summary>Marks the look as worn now (eviction keeps the most recently worn).</summary>
+        /// <summary>Marks the look as worn or baked now (eviction keeps the most recently used).</summary>
         public void Touch(string? hash)
         {
             if (!Avatar3dLookHash.IsWellFormed(hash)) return;
@@ -80,28 +80,29 @@ namespace ConditioningControlPanel.Services.Companion
                 : Array.Empty<string>();
 
         /// <summary>
-        /// Keeps the <see cref="Keep"/> most recently worn finished looks and the looks in <paramref name="protect"/> (the
-        /// one she wears, the one baking); every other look, every partial bake not protected and anything else in the
-        /// folder goes. Returns the names removed.
+        /// Keeps the <see cref="Keep"/> most recently used looks, finished or half baked, and the looks in
+        /// <paramref name="protect"/> (the one she wears, the one baking); every other look, every folder with no clip in
+        /// it and anything else in the folder goes. Returns the names removed. A half-baked look stays so that going back
+        /// to it resumes after its clips (preview bug 34: starting one look's bake used to throw away every other look's
+        /// clips); it can only be smaller than a finished one, so the folder never holds more than before.
         /// </summary>
         public IReadOnlyList<string> Evict(params string?[] protect)
         {
             var removed = new List<string>();
             if (!Directory.Exists(Root)) return removed;
             var keep = new HashSet<string>(protect.Where(Avatar3dLookHash.IsWellFormed).Select(h => h!), StringComparer.Ordinal);
-            var finished = new List<(string Hash, DateTime When)>();
+            var kept = new List<(string Hash, DateTime When)>();
             foreach (var dir in Directory.GetDirectories(Root))
             {
                 var name = Path.GetFileName(dir);
                 if (!Avatar3dLookHash.IsWellFormed(name)) { Remove(dir, null, removed); continue; }
                 if (keep.Contains(name)) continue;
-                var pack = Avatar3dPack.Open(dir);
-                if (pack == null || pack.IsPartial) { Remove(dir, name, removed); continue; }
-                finished.Add((name, LastWorn(name) ?? DateTime.MinValue));
+                if (Avatar3dPack.Open(dir) == null) { Remove(dir, name, removed); continue; }
+                kept.Add((name, LastWorn(name) ?? DateTime.MinValue));
             }
             // a protected finished look counts toward the kept ones; a protected bake still running does not
             int room = Math.Max(0, Keep - keep.Count(h => Avatar3dPack.Open(Path.Combine(Root, h)) is { IsPartial: false }));
-            foreach (var (hash, _) in finished.OrderByDescending(f => f.When).ThenBy(f => f.Hash, StringComparer.Ordinal).Skip(room))
+            foreach (var (hash, _) in kept.OrderByDescending(f => f.When).ThenBy(f => f.Hash, StringComparer.Ordinal).Skip(room))
                 Remove(Path.Combine(Root, hash), hash, removed);
             foreach (var file in Directory.GetFiles(Root))
                 try { File.Delete(file); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }

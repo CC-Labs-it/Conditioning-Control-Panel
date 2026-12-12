@@ -1,9 +1,7 @@
 using System;
 using System.Linq;
-using System.Threading;
 using Avalonia;
 using Avalonia.Animation;
-using Avalonia.Animation.Easings;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
@@ -14,9 +12,8 @@ using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
-using Avalonia.Media.Transformation;
-using Avalonia.Styling;
 using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.Season;
@@ -44,7 +41,8 @@ public sealed class WinterGiftButton : Button
     private readonly Canvas _art;
     private readonly Control _lid;
     private readonly DispatcherTimer _wiggle, _panicHold;
-    private CancellationTokenSource? _shake;
+    private BeatLoop? _shake;
+    private RotateTransform? _turn;
     private bool _shown;
     private string? _failNote;
 
@@ -180,59 +178,53 @@ public sealed class WinterGiftButton : Button
 
     // ------------------------------------------------------------------ the wiggle (a short shake, then still)
 
-    private void WiggleOnce()
+    internal bool Shaking => _shake != null;
+    internal double ShakeAngle => _turn?.Angle ?? 0;
+
+    /// <summary>One shake on the panel's 30 fps beat. Animation.RunAsync cannot drive RenderTransform (Avalonia has no
+    /// animator for it: every shake threw into a discarded task and the present never moved, preview bug 32), so the
+    /// beat writes a RotateTransform's angle, settles at 0 and lets go. A hide, a minimise, a detach, a panic or the
+    /// gate closing (Gentle Visuals, motion Off, the panel standing down) ends it square.</summary>
+    internal void WiggleOnce()
     {
         if (!WinterGiftHead.Wiggles || _panicHold.IsEnabled) { StopWiggle(); return; }
-        _shake?.Cancel();
-        _shake = new CancellationTokenSource();
-        _ = BuildWiggle().RunAsync(_art, _shake.Token);
+        StopShake();
+        _turn = new RotateTransform(0);
+        _art.RenderTransform = _turn;
+        _shake = new BeatLoop(_art, StepWiggle) { OnParked = StopShake };
+        _shake.Start();
+    }
+
+    private void StepWiggle(double seconds)
+    {
+        if (_turn == null) return;
+        var ms = seconds * 1000;
+        if (ms >= WiggleMs || !WinterGiftHead.Wiggles) { StopShake(); return; }
+        _turn.Angle = WiggleAngle(ms);
     }
 
     /// <summary>WPF WinterGiftButton.cs:186-192: 640 ms, eight keyframes, SineEase EaseInOut on EACH segment
     /// (not one curve over the whole 640 ms).</summary>
-    internal static Animation BuildWiggle()
-    {
-        double[] at = WiggleCues;
-        double[] deg = { 0, -9, 8, -6, 4, -2, 1, 0 };
-        var anim = new Animation { Duration = TimeSpan.FromMilliseconds(640), Easing = new SegmentSineEase(at) };
-        for (var i = 0; i < at.Length; i++)
-            anim.Children.Add(new KeyFrame
-            {
-                Cue = new Cue(at[i]),
-                Setters = { new Setter(RenderTransformProperty, TransformOperations.Parse(FormattableString.Invariant($"rotate({deg[i]}deg)"))) },
-            });
-        return anim;
-    }
-
+    internal const double WiggleMs = 640;
     internal static readonly double[] WiggleCues = { 0, 0.12, 0.26, 0.40, 0.54, 0.68, 0.82, 1.0 };
+    internal static readonly double[] WiggleDegrees = { 0, -9, 8, -6, 4, -2, 1, 0 };
+    private static readonly (double At, double V)[] WiggleKeys =
+        WiggleCues.Select((cue, i) => (cue * WiggleMs, WiggleDegrees[i])).ToArray();
 
-    /// <summary>WPF's EasingDoubleKeyFrame with SineEase EaseInOut: each segment between two cues is eased on its own
-    /// (0.5 - cos(pi p) / 2 of the segment's progress p). Avalonia keyframes interpolate linearly on the animation's
-    /// progress, so remapping that progress segment by segment gives exactly WPF's per-segment curve.</summary>
-    internal sealed class SegmentSineEase : Easing
-    {
-        private readonly double[] _cues;
-        public SegmentSineEase(double[] cues) => _cues = cues;
-        public override double Ease(double progress)
-        {
-            if (progress <= _cues[0] || progress >= _cues[^1]) return progress;
-            for (var i = 1; i < _cues.Length; i++)
-            {
-                if (progress > _cues[i]) continue;
-                double a = _cues[i - 1], b = _cues[i], span = b - a;
-                if (span <= 0) return b;
-                var p = (progress - a) / span;
-                return a + span * (0.5 - Math.Cos(Math.PI * p) / 2);
-            }
-            return progress;
-        }
-    }
+    /// <summary>The present's angle <paramref name="ms"/> into a shake: WPF's EasingDoubleKeyFrame track.</summary>
+    internal static double WiggleAngle(double ms) => BeatLoop.Keys(ms, WiggleKeys, sine: true);
 
     private void StopWiggle()
     {
         _wiggle.Stop();
-        _shake?.Cancel();
+        StopShake();
+    }
+
+    private void StopShake()
+    {
+        _shake?.Stop();
         _shake = null;
+        _turn = null;
         _art.RenderTransform = null;
     }
 

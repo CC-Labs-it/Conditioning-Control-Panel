@@ -231,7 +231,12 @@ public partial class MainShellWindow
         CancelTakeoverGestureRetry();
         var window = _browserPopoutWindow;
         var page = BrowserPage;
-        if (window == null && (page == null || !page.BrowserContainer.Children.Contains(host))) return;
+        if (window == null && (page == null || !page.BrowserContainer.Children.Contains(host)))
+        {
+            // Preview bug 8: this return was silent, so a log could not tell it from "the page never asked".
+            Serilog.Log.Information("Browser fullscreen skipped: the browser is not in its card (takeover = {Takeover})", takeover);
+            return;
+        }
         var (allScreens, contentScreens) = GlobalContentScreens();
         if (window == null)
         {
@@ -284,6 +289,7 @@ public partial class MainShellWindow
             StartBrowserFullscreenEffectTimer();
             ReassertBrowserFullscreenEffects();
             ShowBrowserFullscreenCopiesLater(window, _browserFullscreenSession);
+            Serilog.Log.Information("Browser entered fullscreen (takeover = {Takeover})", takeover); // WPF MainWindow.Browser.cs:3375
         }
         catch (Exception ex)
         {
