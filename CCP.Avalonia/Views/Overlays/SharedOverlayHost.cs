@@ -60,6 +60,7 @@ internal static class SharedOverlayHost
         w.Width = bounds.Width / scale;
         w.Height = bounds.Height / scale;
         w.Position = bounds.Position;
+        X11Overlay.TrackPhysicalBounds(w, bounds);
         return true;
     }
 
@@ -173,6 +174,9 @@ internal static class SharedOverlayHost
     // WPF ChaosBubbleHostOverlay.GetActiveHandle: only a visible, pinned stage; a Free Desktop stage is never dragged back up.
     internal static IEnumerable<Window> ActivePinnedStages() =>
         Stages.Values.Select(s => s.Window).Where(w => w.IsVisible && w.Topmost).ToArray();
+
+    internal static IEnumerable<(Window Window, PixelRect TargetPx)> ActiveStagesWithTarget() =>
+        Stages.Select(kv => ((Window)kv.Value.Window, kv.Key)).ToArray();
 
     // WPF OverlayService.cs:1003-1009, 3342-3381: the attention layer gets a forced re-raise every 5 s, so a
     // topmost fullscreen app cannot bury it for good. Runs only while a stage is live.
@@ -302,6 +306,7 @@ internal static class SharedOverlayHost
         canvas.Children.CollectionChanged += KeepPicturesPassive;
         var window = new SharedOverlayStageWindow
         {
+            TargetPx = bounds,
             WindowDecorations = WindowDecorations.None,
             TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent },
             Background = Brushes.Transparent, Topmost = Pinned, ShowInTaskbar = false,
@@ -328,4 +333,12 @@ internal static class SharedOverlayHost
         return new Lease(stage);
     }
 }
-internal sealed class SharedOverlayStageWindow : Window { }
+internal sealed class SharedOverlayStageWindow : Window
+{
+    internal PixelRect TargetPx { get; set; }
+
+    public SharedOverlayStageWindow()
+    {
+        ScalingChanged += (_, _) => TintOverlayWindow.RestoreBoundsAfterScaling(this, TargetPx);
+    }
+}

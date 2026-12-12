@@ -25,6 +25,7 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public sealed class FriendLeashOfferTests
 {
     private sealed class Wire : ILeashApi

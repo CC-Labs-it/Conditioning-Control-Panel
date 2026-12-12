@@ -8,6 +8,7 @@ using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Platform.Deeper;
 using ConditioningControlPanel.Avalonia.Views.Controls;
+using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Models.Deeper;
 using ConditioningControlPanel.Services.Deeper;
 using ConditioningControlPanel.Avalonia.Views.Windows;
@@ -278,6 +279,36 @@ public class OverlayZOrderTests
             ConditioningControlPanel.Avalonia.Views.Overlays.PinkFilterOverlay.SkipPlatformChecksForTests = prevSkip;
             CoreSettings.Current.UnifiedOverlayHost = prevUnified;
             host.Close();
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task ReassertBounds_RestoresDriftedStageAndLeavesAlignedOneUntouched() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+
+        var drifted = new SharedOverlayStageWindow { Width = 2576, Height = 1449 };
+        var aligned = new SharedOverlayStageWindow { Width = 3328, Height = 1872 };
+        var target = new PixelRect(1440, 1404, 3328, 1872);
+        var restored = new List<(Window, PixelRect)>();
+        try
+        {
+            drifted.Show();
+            aligned.Show();
+            int moved = OverlayZOrder.ReassertBounds(
+                new[] { ((Window)drifted, target), ((Window)aligned, target) },
+                w => ReferenceEquals(w, drifted) ? new PixelRect(1440, 1404, 2576, 1449) : new PixelRect(1440, 1404, 3327, 1872),
+                (w, px) => restored.Add((w, px)));
+            Assert.Equal(1, moved);
+            Assert.Equal(new[] { ((Window)drifted, target) }, restored);
+        }
+        finally
+        {
+            drifted.Close();
+            aligned.Close();
         }
         return Task.CompletedTask;
     });

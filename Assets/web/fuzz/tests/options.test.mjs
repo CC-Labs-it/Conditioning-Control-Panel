@@ -158,6 +158,26 @@ test('a library host: the list is asked once at start, and only the press switch
   assert.deepEqual(pictures.ownCounts, { picture: 1, gif: 1, clip: 1 });
 });
 
+test('a library host with pickFolder handles own-media-pick without losing the library list', () => {
+  const { view, pictures, sent, answer } = mountLibrary({ ownMedia: { library: true, pickFolder: true, mediaOrigin: 'https://ccp.assets' } });
+  assert.equal(view.canUseLibrary, true);
+  assert.equal(view.canPickFolder, true);
+  answer({ type: 'own-media', v: 1, path: '', rows: LIBRARY_ROWS, asked: false });
+  let picked = null;
+  assert.equal(view.pickFolder((n, reason) => { picked = [n, reason]; }), true);
+  assert.deepEqual(sent.map(([t]) => t), ['own-media-list', 'own-media-pick']);
+  answer({
+    type: 'own-media', v: 1, path: '/tmp/pics', asked: true,
+    rows: [{ url: 'https://ccp.game/ccp.tc-folder/sub/x.jpg', name: 'sub/x.jpg', type: 'image/jpeg', size: 12, mtime: 2, kind: 'picture' }],
+  });
+  assert.deepEqual(picked, [1, '']);
+  assert.equal(pictures.source, 'own');
+  assert.equal(pictures.ownFromFolder, true);
+  let libKept = null;
+  assert.equal(view.useLibrary((n) => { libKept = n; }), true);
+  assert.equal(libKept, 3, 'library rows stay intact after a folder pick');
+});
+
 test('a press before the answer waits for it, and an empty library hands the press back to the browser picker', () => {
   const early = mountLibrary(LIBRARY);
   let kept = null;

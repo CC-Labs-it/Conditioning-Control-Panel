@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
-using Avalonia.Media.Transformation;
+using Avalonia.Media;
 using Avalonia.Styling;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Models;
@@ -60,6 +60,7 @@ public partial class AssetsTabView
         var animation = OfficialNoteEntrance(level);
         try
         {
+            OnlineOfficialNote.RenderTransform ??= new TranslateTransform();
             if (RunOfficialLanding is { } run) await run(animation, landing.Token);
             else await animation.RunAsync(OnlineOfficialNote, landing.Token);
         }
@@ -76,13 +77,12 @@ public partial class AssetsTabView
                 new KeyFrame { Cue = new Cue(0), Setters =
                 {
                     new Setter(OpacityProperty, 0.2),
-                    new Setter(RenderTransformProperty, TransformOperations.Parse(
-                        level == MotionLevel.Full ? "translate(0px, -6px)" : "translate(0px, 0px)")),
+                    new Setter(TranslateTransform.YProperty, level == MotionLevel.Full ? -6.0 : 0.0),
                 } },
                 new KeyFrame { Cue = new Cue(1), Setters =
                 {
                     new Setter(OpacityProperty, 1.0),
-                    new Setter(RenderTransformProperty, TransformOperations.Parse("translate(0px, 0px)")),
+                    new Setter(TranslateTransform.YProperty, 0.0),
                 } },
             },
         };

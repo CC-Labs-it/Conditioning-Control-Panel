@@ -28,7 +28,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>The ticket's server read (tests swap the wire).</summary>
         internal Func<IInviteApi> InviteTicketApi { get; set; } = () => new InviteApi();
 
-        private InvitePanel? InvitesCard => AppSettingsPage?.SectionAccount.PlansView.FindControl<InvitePanel>("InvitesCard");
+        private InvitePanel? InvitesCard => AppSettingsPageIfCreated?.SectionAccount.PlansView.FindControl<InvitePanel>("InvitesCard");
 
         /// <summary>WPF InitializeInviteTicket: one delayed read, then every 30 min and on account change;
         /// every read the invites card makes repaints the ticket too.</summary>
@@ -42,7 +42,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _inviteTicketRefresh.Start();
             _inviteTicketWobble = new DispatcherTimer { Interval = InviteTicketRule.NextWobble(_inviteTicketRng) };
             _inviteTicketWobble.Tick += (_, _) => WobbleInviteTicket();
-            if (InvitesCard is { } card) card.Read += ApplyInviteTicket;
+            if (InvitesCard is { } card) WireInviteTicketCard(card);
             CoreAccount.UnifiedIdentityChanged += OnInviteTicketIdentityChanged;
             // Better than WPF (P01): no wobble ticks while the panel window is hidden.
             PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) SyncInviteWobble(); };
@@ -57,6 +57,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 InvitePanel.CancelExpiry(); // no end-of-week one-shot outlives the shell
             };
         }
+
+        private void WireInviteTicketCard(InvitePanel card) => card.Read += ApplyInviteTicket;
 
         /// <summary>A different account: hide at once, read again once the new identity has settled.</summary>
         private void OnInviteTicketIdentityChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>

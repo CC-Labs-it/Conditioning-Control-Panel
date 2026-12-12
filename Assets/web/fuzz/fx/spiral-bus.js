@@ -14,7 +14,7 @@
 import { createFieldRenderer, projectToV1 } from '../../arcademy/engine/loom/loomField.js';
 import { drawSpiral } from '../../arcademy/engine/loom/loomSpiral.js';
 import { createMorphClock, driftPair, groundOf, isHex, mixHex, morphFrame, smooth } from './spiral-patterns.js';
-import { LITE } from '../ui/perf.js';
+import { LITE, isLighter } from '../ui/perf.js';
 
 export const FADE_S = 3;
 const WARM_AFTER_S = 2;
@@ -224,6 +224,7 @@ export function createBus() {
         const r = opts.rates;
         let rate = Math.max(morphing ? r.morph : 0, fading() ? r.fade : 0, driftOn && !reduced ? r.drift : 0, clock.on && !gentle && !reduced ? r.hold : 0);
         if (gentle) rate = Math.min(rate, 10);
+        else if (isLighter()) rate = Math.min(rate, 12);
         rate *= rateMul;
         spent += dt;
         if (!dirty && (rate <= 0 || spent < 1 / rate)) return;
@@ -238,9 +239,9 @@ export function createBus() {
     };
     function paint() {
       const size0 = lad[Math.min(rung, lad.length - 1)];
-      /* A see-through site on the field reads every pixel back off the GPU to knock the black out: a stall a phone feels on
-       * every repaint. Phones paint those with the Loom's 2D renderer instead, see-through by itself (ui/perf.js LITE). */
-      const noField = seeThrough && LITE;
+      /* A see-through site on the field reads every pixel back off the GPU to knock the black out: a stall on WebKit SHM/phones.
+       * Phones, lighter mode, and hosted app hosts paint those with the Loom's 2D renderer instead, see-through by itself. */
+      const noField = seeThrough && (LITE || isLighter() || !!ctx?.hosted);
       const hasField = !noField && !!getField(size0);
       const size = hasField ? size0 : Math.min(size0, FALLBACK_MAX);
       if (canvas.width !== size) canvas.width = canvas.height = size;

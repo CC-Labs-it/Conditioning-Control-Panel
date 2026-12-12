@@ -12,6 +12,7 @@ using AvApp = ConditioningControlPanel.Avalonia.App;
 
 namespace CCP.Avalonia.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public sealed class LeashMinutesTests
 {
     [Fact]

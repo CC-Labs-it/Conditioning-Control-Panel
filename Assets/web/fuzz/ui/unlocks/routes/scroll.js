@@ -7,6 +7,7 @@ import { deck, burst, ring, railsRoom, fill } from './kit.js';
 import { ROUTE_COPY } from './copy.js';
 import { screen, mediaEl, dropMedia, holdMedia, watchMedia, testCard, themeLists, themeNiche } from '../../screens.js';
 import { mountAutoScroll } from './auto-scroll.js';
+import { isLighter, isShmPaced } from '../../perf.js';
 
 /* The one feed. d_scroll builds it; the later rows hang off it. Module state is reset when d_scroll goes. */
 let feed = null;
@@ -19,7 +20,7 @@ export const FEED_PHONE = Object.freeze({ kind: 'alive', role: 'feed', aspect: M
 
 const isReady = tile => {
   const media = tile?.media;
-  return media?.tagName === 'VIDEO' ? media.readyState >= 2 : !!(media?.complete && media.naturalWidth);
+  return Boolean(media?.__still) || (media?.tagName === 'VIDEO' ? media.readyState >= 2 : !!(media?.complete && media.naturalWidth));
 };
 
 function makeFeed(ctx) {
@@ -84,11 +85,12 @@ function makeFeed(ctx) {
     if (pic) {
       if (t.clip && pic.kind === 'picture') t.clip = false;
       const media = mediaEl(ctx, t.el, pic);
+      if (pic.kind === 'gif' || pic.kind === 'clip') media.__motionPriority = t.n === f.index ? 3 : 2;
       t.url = pic.url;
       t.media = media;
       t.el.insertBefore(media, t.credit);
       media.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;';
-      media.addEventListener(media.tagName === 'IMG' ? 'load' : 'loadeddata', syncClips, { once: true });
+      media.addEventListener(media.tagName === 'VIDEO' ? 'loadeddata' : 'load', syncClips, { once: true });
       media.addEventListener('error', () => {
         if (t.media !== media) return;
         clearTile(t);
@@ -114,7 +116,18 @@ function makeFeed(ctx) {
       ctx.pictures.noteView?.();
     }
     for (const t of f.tiles) {
-      holdMedia(ctx, t.media, on && t === current);
+      if (t.media) {
+        if (t === current) {
+          t.media.__motionPriority = 3;
+          holdMedia(ctx, t.media, on);
+        } else if (t.n === f.index + 1) {
+          t.media.__motionPriority = 2;
+          // Let an incoming prefetched GIF/video decode its first frame before freezing/unloading it.
+          if (!on || isReady(t)) holdMedia(ctx, t.media, false);
+        } else {
+          holdMedia(ctx, t.media, false);
+        }
+      }
       // Keep one incoming tile ready for the swipe. Let its neighbour claim a source first.
       if (on && !t.media && !t.card && (t === current || (t.n === f.index + 1 && (current?.url || current?.card)))) fillTile(t);
     }
@@ -162,6 +175,12 @@ function makeFeed(ctx) {
     if (was) for (const fn of hooks.leave || []) fn(was);
     col.style.transition = ctx.gentle || ctx.reduced ? 'none' : 'transform .28s ease-out';
     f.index += 1;
+    if (was?.media) {
+      holdMedia(ctx, was.media, false);
+      ctx.after(320, () => {
+        if (was.n < f.index && was.media) { dropMedia(was.media); was.media = null; }
+      });
+    }
     f.current().autoReached = !manual;
     if (!manual && f.current().bar) f.current().bar.hidden = true;
     addTile();
@@ -422,7 +441,7 @@ export default {
       const sp = ctx.el('div', 'position:absolute;left:50%;top:10px;margin-left:-11px;width:22px;height:22px;border:3px solid #fff;border-top-color:transparent;border-radius:50%;opacity:0;', null, feed.hud);
       const tag = ctx.el('div', 'position:absolute;left:0;right:0;top:38px;text-align:center;font:11px Arial,Helvetica,sans-serif;color:#ddd;opacity:0;', FEED_LINES.pull, feed.hud);
       let spin = null, busy = false;
-      if (!ctx.gentle) spin = ctx.anim(sp, [{ transform: 'rotate(0)' }, { transform: 'rotate(360deg)' }], { duration: 900, iterations: Infinity, easing: 'linear' });
+      if (!ctx.gentle && !isLighter() && !isShmPaced()) spin = ctx.anim(sp, [{ transform: 'rotate(0)' }, { transform: 'rotate(360deg)' }], { duration: 900, iterations: Infinity, easing: 'linear' });
       void spin;
       listen(ctx, 'drag', (dy) => { sp.style.opacity = String(Math.max(0, Math.min(1, dy / 46))); tag.style.opacity = sp.style.opacity; });
       listen(ctx, 'pull', (p) => {

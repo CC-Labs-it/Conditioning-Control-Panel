@@ -138,6 +138,7 @@ public sealed class QuestSfxTests
         CoreSettings.ServiceProvider = () => settings;
         (settings.Current.Welcomed, settings.Current.HasAcceptedAgeVerification, settings.Current.WhatMovedCardShown,
             settings.Current.AvatarEnabled, settings.Current.MasterVolume) = (true, true, 1, false, 80);
+        settings.Current.AssetsNudgeShown = settings.Current.FirstRunAssetsPromptShown = true;
 
         var soundFile = Path.Combine(dir, "click.mp3");
         File.WriteAllBytes(soundFile, new byte[] { 0x00 });

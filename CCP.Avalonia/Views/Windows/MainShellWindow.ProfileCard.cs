@@ -74,7 +74,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 _profileViewingSelf = isSelf;
 
-                var page = ProfilePage;
+                var page = ProfilePageIfCreated;
                 if (page is null) return;
 
                 var customize = page.FindControl<Button>("BtnProfileCustomize");
@@ -133,7 +133,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             try
             {
-                var page = ProfilePage;
+                var page = ProfilePageIfCreated;
                 if (page is null) return;
 
                 // The two counts can arrive from different universes: your own card passes
@@ -199,7 +199,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             try
             {
-                var text = ProfilePage?.FindControl<TextBlock>("TxtProfileSharingSummary");
+                var text = ProfilePageIfCreated?.FindControl<TextBlock>("TxtProfileSharingSummary");
                 if (text is null) return;
 
                 var s = CoreSettings.Current;
@@ -234,7 +234,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             try
             {
-                var page = ProfilePage;
+                var page = ProfilePageIfCreated;
                 if (page is null) return;
                 await new ProfilePrivacyDialog(page.PrivacyPanel).ShowDialogSafe(this);
             }

@@ -37,10 +37,10 @@ public sealed partial class WinterLayer : Control
     private readonly List<SnowLedge> _ledges = new(); private readonly Dictionary<object, SnowLedge> _byKey = new(); private readonly Dictionary<string, float[]> _mem = new();
     private readonly List<SnowEdges.Found> _found = new(); private readonly Dictionary<Control, (double W, double H, float[] G)> _ground = new();
     private readonly Dictionary<Control, (int Tries, double At)> _retry = new(); private readonly Dictionary<Control, string> _ids = new();
-    private readonly SKPath _cp = new(), _ct = new(); private readonly SKPaint _cf = new() { IsAntialias = true }, _cl = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round }, _ci = new() { IsAntialias = true }, _gpuPaint = new() { IsAntialias = false };
+    private readonly SKPath _cp = new(), _ct = new(); private readonly SKPaint _cf = new() { IsAntialias = true }, _cl = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round, StrokeJoin = SKStrokeJoin.Round }, _ci = new() { IsAntialias = true }, _gpuPaint = new() { IsAntialias = false };
     private readonly BeatLoop _timer; private readonly DispatcherTimer _idle; private DispatcherTimer? _panicTimer; // the fast clock rides the window's shared 30 fps beat (WPF FrameClock 33 ms); _idle is the 250/1000 ms idle clock
     // WPF SnowScene.cs:27 _nextSeed = 17 (an edge with no stable id)
-    private double _last, _panicUntil, _lastWalk = -100, _settleUntil, _showAt = -100; private int _stopGen, _nextSeed = 17;
+    private double _last, _panicUntil, _lastWalk = -100, _settleUntil, _showAt = -100; private int _stopGen, _nextSeed = 17, _glintsDrawn;
     // WPF WinterLayer.cs:533-534,421: an edge whose size changed after the walk ran out of time waits here and is measured a few a tick
     private readonly List<Control> _queue = new(); private readonly HashSet<Control> _queued = new();
     /// <summary>Test seam: scales the walk's measuring budget (WPF WinterLayer.cs:399, 80 ms on a show, 30 ms otherwise).</summary>
@@ -67,6 +67,7 @@ public sealed partial class WinterLayer : Control
     internal bool Airborne { get { lock (_gate) return _knock.Airborne; } }
     internal int Melts { get { lock (_gate) return _knock.Melts; } }
     internal bool PloughBusy { get { lock (_gate) return _knock.CapsBusy(Clock()); } }
+    internal int GlintsDrawn { get { lock (_gate) return _glintsDrawn; } }
     internal float MouseX => _mx;
     internal bool MouseInside => _mouseIn;
 
@@ -129,6 +130,7 @@ public sealed partial class WinterLayer : Control
     internal void PointerAt(float x, float y)
     {
         if (_detached) return;
+        if (!float.IsFinite(x) || !float.IsFinite(y)) return;
         if (Quiet) { _mouseIn = false; return; }
         _mx = x; _my = y; _mouseIn = true;
         bool wiped = _aFrost > 0.5f && WipeFrost(_mx, _my), cap;
@@ -158,7 +160,7 @@ public sealed partial class WinterLayer : Control
         _panicUntil = Clock() + PanicCooldownSecs; _snapIn = false;
         // WPF WinterLayer.cs:128-139 + SnowScene.cs:468-472: the air empties and the caps, lights and frost vanish, the ledges keep
         // their snow; the twinkle is left where it was (WPF :133 zeroes caps, lights and frost only), so the bulbs come back twinkling
-        StopPanicTimer(); StopClocks(); ClearFall(); ClearJuice(); lock (_gate) { _aLights = _aFrost = 0; } _capsA = 0; IsVisible = false; InvalidateVisual();
+        StopPanicTimer(); StopClocks(); ClearFall(); ClearJuice(); lock (_gate) { _aLights = _aFrost = 0; _capsA = 0; } IsVisible = false; InvalidateVisual();
         _panicTimer = new DispatcherTimer(TimeSpan.FromSeconds(Math.Max(0.2, _panicUntil - Clock() + 0.1)), DispatcherPriority.Background, (_, _) => { StopPanicTimer(); Wake(); });
         _panicTimer.Start();
     }
@@ -330,7 +332,7 @@ public sealed partial class WinterLayer : Control
             int before = _ledges.Count, wasFound = 0, nowFound = 0; foreach (var l in _ledges) { if (l.Found) wasFound++; l.Found = false; }
             foreach (var f in _found) if (_ground.TryGetValue(f.Element, out var g)) Saw(f.Element, f.Bounds, f.Clip, SnowEdges.IsCovered(_root, f.Element, f.Bounds), now, g.G, (float)f.Element.Bounds.Height, StableId(f.Element));
             if (_ground.Count > 400) { _ground.Clear(); _retry.Clear(); }
-            for (int i = _ledges.Count - 1; i >= 0; i--) { var l = _ledges[i]; if (now - l.LastSeen <= 30) { if (l.Found) nowFound++; continue; } if (l.StableId != null) { if (_mem.Count > 800) _mem.Clear(); _mem[l.StableId] = l.Snapshot(); } if (l.Key != null) _byKey.Remove(l.Key); l.DisposeCap(); _ledges.RemoveAt(i); }
+            for (int i = _ledges.Count - 1; i >= 0; i--) { var l = _ledges[i]; if (now - l.LastSeen <= 30) { if (l.Found) nowFound++; continue; } if (l.StableId != null) { if (_mem.Count > 800) _mem.Clear(); _mem[l.StableId] = l.Snapshot(); } if (l.Key != null) _byKey.Remove(l.Key); _knock.Forget(l); l.DisposeCap(); _ledges.RemoveAt(i); }
             // WPF WinterLayer.cs:443-446: the page is still changing, or nothing is there yet within 8 s of the window showing: keep walking fast
             if (unsettled || nowFound != wasFound || _ledges.Count != before) _settleUntil = Math.Max(_settleUntil, now + 1.5);
             else if (nowFound == 0 && now - _showAt < 8) _settleUntil = Math.Max(_settleUntil, now + 0.5);
@@ -385,7 +387,7 @@ public sealed partial class WinterLayer : Control
     }
     private void PaintCaps(SKCanvas cv, double now) { float ppd = Math.Max(0.05f, cv.TotalMatrix.ScaleX); int budget = 2; foreach (var l in _ledges) { if (l.Alpha <= 0) continue; bool stale = (l.CapVersion >= 0 && Math.Abs(l.CapPpd - ppd) > 0.001f) || Math.Abs(l.Width - l.CapWidth) > Math.Max(3f, l.CapWidth * 0.06f); if (stale || (l.CapVersion != l.Version && (l.Urgent || (budget > 0 && now - l.CapAt > 0.2)))) { if (!stale && !l.Urgent) budget--; RenderCap(l, ppd, now); } float a = l.Alpha * l.Fade * _capsA; if (l.Cap == null) { l.DisposeOld(); continue; } /* WPF SnowScene.DrawCap (:588-602): a cross-fade runs out its 0.35 s even while the cap draws at nothing */ float t = 1; if (l.CapOld != null) { t = (float)Math.Clamp((now - l.CapSwapAt) / 0.35, 0, 1); if (t >= 1) l.DisposeOld(); else BlitCap(cv, l, l.CapOld, l.CapOldTop, l.CapOldH, l.CapOldLeft, a * (1 - t * t * t)); } BlitCap(cv, l, l.Cap, l.CapTop, l.CapH, l.CapLeft, a * t); }
         // WPF SnowScene.PaintCaps: glints only while snow falls (calm = no snowfall, which also covers Gentle visuals and the stand-down)
-        if (!_falling) return; _batch.Begin(cv); SnowKnock.PaintGlints(_batch, _ledges, _capsA, now); _batch.Flush(); }
+        if (!_falling) return; _batch.Begin(cv); _glintsDrawn += SnowKnock.PaintGlints(_batch, _ledges, _capsA, now); _batch.Flush(); }
     private void BlitCap(SKCanvas cv, SnowLedge l, SKImage img, float capTop, float h, float capLeft, float a) { if (a <= 0) return; cv.Save(); float top = l.Y + capTop; if (!l.Clip.IsEmpty && l.Clip.Width < 1e5) cv.ClipRect(new SKRect(l.Clip.Left, top - 2, l.Clip.Right, top + h + 2)); float wob = SnowKnock.WobbleScale(l, _last); if (wob != 1f) { cv.Translate(0, l.Y); cv.Scale(1, wob); cv.Translate(0, -l.Y); } _ci.Color = SKColors.White.WithAlpha(A(a)); cv.DrawImage(img, new SKRect(l.X0 + capLeft, top, l.X1 - capLeft, top + h), _ci); cv.Restore(); }
     private void RenderCap(SnowLedge l, float ppd, double now)
     {

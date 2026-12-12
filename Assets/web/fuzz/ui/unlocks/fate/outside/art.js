@@ -3,8 +3,12 @@
  * nothing after the first paint); pieces whose colour follows the clock (clouds, hill, sun, moon) are plain inline shapes
  * without filters, cheap to move and recolour. Nothing here touches the DOM at import time. */
 
+import { isLighter, isShmPaced } from '../../../perf.js';
+
 export const INK = '#2a2130';
 export const PAPER = '#fffdf5';
+
+const noFilter = () => isLighter() || isShmPaced();
 
 const FILTERS = (() => {
   const mask = (k, b) => `<feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 ${k} ${b}" result="m"/>`;
@@ -14,20 +18,21 @@ const FILTERS = (() => {
     + `<filter id="line" x="-20%" y="-20%" width="140%" height="140%">${wob(12, 0.06, 2)}<feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="1" seed="5" result="n"/>${mask(-2.4, 2.2)}<feComposite in="s" in2="m" operator="in"/></filter>`;
 })();
 
-const svg = (vb, body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}"><defs>${FILTERS}</defs>${body}</svg>`;
+const svg = (vb, body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}">${noFilter() ? '' : `<defs>${FILTERS}</defs>`}${body}</svg>`;
 export const url = (s) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(s)}`;
-const cutout = (d, w = 12) => `<g filter="url(#cut)"><path d="${d}" fill="#d8cfb8" stroke="#d8cfb8" stroke-width="${w + 1.2}" stroke-linejoin="round"/><path d="${d}" fill="${PAPER}" stroke="${PAPER}" stroke-width="${w}" stroke-linejoin="round"/></g>`;
-const inked = (d, w = 3.4) => `<g filter="url(#line)"><path d="${d}" fill="none" stroke="${INK}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"/><path d="${d}" transform="translate(.7 -.5)" fill="none" stroke="${INK}" stroke-width="${(w * 0.45).toFixed(2)}" stroke-linejoin="round" stroke-linecap="round" opacity=".55"/></g>`;
-const wax = (d, fill, extra = '') => `<g filter="url(#wax)"><path d="${d}" fill="${fill}" ${extra}/></g>`;
+const cutout = (d, w = 12) => `<g${noFilter() ? '' : ' filter="url(#cut)"'}><path d="${d}" fill="#d8cfb8" stroke="#d8cfb8" stroke-width="${w + 1.2}" stroke-linejoin="round"/><path d="${d}" fill="${PAPER}" stroke="${PAPER}" stroke-width="${w}" stroke-linejoin="round"/></g>`;
+const inked = (d, w = 3.4) => `<g${noFilter() ? '' : ' filter="url(#line)"'}><path d="${d}" fill="none" stroke="${INK}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"/><path d="${d}" transform="translate(.7 -.5)" fill="none" stroke="${INK}" stroke-width="${(w * 0.45).toFixed(2)}" stroke-linejoin="round" stroke-linecap="round" opacity=".55"/></g>`;
+const wax = (d, fill, extra = '') => `<g${noFilter() ? '' : ' filter="url(#wax)"'}><path d="${d}" fill="${fill}" ${extra}/></g>`;
 
 /* ---- A Window: 160 x 140, the pane is the hole at PANE ---- */
 export const WIN_W = 160, WIN_H = 140;
 export const PANE = Object.freeze({ x: 15, y: 13, w: 130, h: 98 });
 
-let frameCache = null;
+let frameCache = null, frameCachePlain = null;
 /** The wooden frame, mullions and sill as one picture. The pane is a hole: the sky shows through it. */
 export function windowFrameUrl() {
-  if (frameCache) return frameCache;
+  const plain = noFilter();
+  if (plain ? frameCachePlain : frameCache) return plain ? frameCachePlain : frameCache;
   const { x, y, w, h } = PANE;
   const outer = `M5 4 L155 3 L156 116 L4 117 Z`;
   const hole = `M${x} ${y} L${x + w} ${y + 0.5} L${x + w - 0.5} ${y + h} L${x + 0.5} ${y + h - 0.4} Z`;
@@ -39,7 +44,7 @@ export function windowFrameUrl() {
   const grain = [`M9 20 Q8 60 10 104`, `M151 22 Q152 62 150 106`, `M24 8 Q80 6 138 8`, `M10 121 Q80 119 152 121`].join(' ');
   /* a hook for the latch */
   const latch = `M${midX + 6} ${midY + 7} q4 1 4 5`;
-  frameCache = url(svg('-6 -6 172 152',
+  const built = url(svg('-6 -6 172 152',
     wax(`${outer} ${hole}`, '#c99b6d', 'fill-rule="evenodd"')
     + wax(barV, '#c99b6d') + wax(barH, '#c99b6d')
     + `<path d="${barV}" fill="#5a3a22" opacity=".12"/>`
@@ -51,12 +56,18 @@ export function windowFrameUrl() {
     + inked(`${outer} ${hole}`, 3.4) + inked(barV, 2.4) + inked(barH, 2.4) + inked(sill, 3.2)
     + inked(latch, 2),
   ));
-  return frameCache;
+  if (plain) frameCachePlain = built; else frameCache = built;
+  return built;
 }
 
-let backCache = null;
+let backCache = null, backCachePlain = null;
 /** The paper cutout behind the whole window (drawn under the sky, so the pane stays clear). Same box as the frame. */
 export function windowBackUrl() {
+  const plain = noFilter();
+  if (plain) {
+    backCachePlain ||= url(svg('-6 -6 172 152', cutout('M5 4 L155 3 L156 111 L162 111 L160 128 L0 129 L-2 113 L4 113 Z', 11)));
+    return backCachePlain;
+  }
   backCache ||= url(svg('-6 -6 172 152', cutout('M5 4 L155 3 L156 111 L162 111 L160 128 L0 129 L-2 113 L4 113 Z', 11)));
   return backCache;
 }
@@ -121,7 +132,8 @@ export function star(doc, size = 6) {
 const flyCache = new Map();
 /** A leaf or a scrap of paper, about 26 px. kind: 0 green leaf, 1 yellow leaf, 2 paper scrap. */
 export function flyerUrl(kind = 0) {
-  if (flyCache.has(kind)) return flyCache.get(kind);
+  const key = `${noFilter() ? 1 : 0}:${kind}`;
+  if (flyCache.has(key)) return flyCache.get(key);
   let body;
   if (kind === 2) {
     const d = 'M6 8 L30 4 L33 24 L9 29 Z';
@@ -133,7 +145,7 @@ export function flyerUrl(kind = 0) {
     body = cutout(d, 3) + wax(d, fill) + `<path d="${d}" fill="#1d2a12" opacity=".12"/>` + inked(d, 2.2) + inked(vein, 1.3);
   }
   const u = url(svg('-2 -2 40 38', body));
-  flyCache.set(kind, u);
+  flyCache.set(key, u);
   return u;
 }
 

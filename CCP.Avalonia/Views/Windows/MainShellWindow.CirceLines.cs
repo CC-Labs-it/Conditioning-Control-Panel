@@ -52,7 +52,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (!IsVisible || WindowState == WindowState.Minimized) return;
                 if (CircePicker.Pick(moment, CirceNow()) is not { } key) return;
                 var text = Loc.Get(key);
-                if (Named<Tabs.ChasterTabView>("ChasterTab") is { IsVisible: true } tab) tab.SayLine(text);
+                if (NamedIfCreated<Tabs.ChasterTabView>("ChasterTab") is { IsVisible: true } tab) tab.SayLine(text);
                 else if (Named<ChasterRailChip>("ChasterRail") is { IsVisible: true } rail) CirceSaysAdorner.Show(rail, text);
             }
             catch (Exception ex) { Serilog.Log.Debug("[Chaster] Circe's line: {E}", ex.Message); }

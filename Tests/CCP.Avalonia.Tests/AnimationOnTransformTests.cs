@@ -85,7 +85,7 @@ public sealed class AnimationOnTransformTests
     /// scan can guard every other file now; take a file off when it moves to BeatLoop or a TransformOperationsTransition.</summary>
     private static readonly string[] KnownRenderTransformKeyframes =
     {
-        "Views/Tabs/AssetsTabView.OfficialNoteLanding.cs",   // the official note's landing slide (caught and logged at Debug)
+        // AssetsTabView.OfficialNoteLanding.cs moved onto TranslateTransform.YProperty.
     };
 
     /// <summary>No keyframe animation in the Avalonia head sets RenderTransform (preview bug 32). The behaviour pin above

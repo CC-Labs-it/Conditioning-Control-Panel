@@ -11,7 +11,13 @@ import { createMixer } from './mixer.js';
 export const BUS = Object.freeze({ sfx: 0.18, ambient: 0.12, voice: 0.5, podcast: 0.25 });
 export const PLUCKS = Array.from({ length: 18 }, (_, i) => `assets/audio/pluck/wood_${String(i).padStart(2, '0')}.wav`);
 
-export function createKit({ makeMedia = () => new Audio(), now = () => performance.now() } = {}) {
+const AUDIO_OGG_RE = /((?:^|\/)assets\/audio\/[^?#]*)\.ogg(?=[?#]|$)/i;
+export function preferWavUrl(url) {
+  return typeof url === 'string' ? url.replace(AUDIO_OGG_RE, '$1.wav') : url;
+}
+
+export function createKit({ makeMedia = () => new Audio(), now = () => performance.now(), oggAudio = true } = {}) {
+  const allowOgg = oggAudio !== false;
   let ctx = null, master = null, armed = false;
   let muted = false, quiet = false, held = false, blank = false, rule = false;
   let masterVolume = 1;
@@ -59,12 +65,19 @@ export function createKit({ makeMedia = () => new Audio(), now = () => performan
     return fetch(url).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => (b ? ctx.decodeAudioData(b) : null));
   }
 
-  /* An .ogg (Opus) that this browser cannot decode (older Safari) falls back to the .wav beside it. */
+  /* An .ogg (Opus) that this browser cannot decode (older Safari) falls back to the .wav beside it.
+     When the host reports oggAudio=false, assets/audio/*.ogg rewrites directly to .wav up front. */
   function load(url) {
     if (!buffers.has(url)) {
-      const wav = url.endsWith('.ogg') ? url.slice(0, -4) + '.wav' : null;
-      buffers.set(url, decode(url).catch(() => null).then((buf) => (buf || !wav ? buf : decode(wav))).catch(() => null)
-        .then((buf) => { if (buf) decoded.set(url, buf); return buf; }));
+      const directWav = !allowOgg ? preferWavUrl(url) : url;
+      if (directWav !== url) {
+        buffers.set(url, decode(directWav).catch(() => null)
+          .then((buf) => { if (buf) decoded.set(url, buf); return buf; }));
+      } else {
+        const wav = url.endsWith('.ogg') ? url.slice(0, -4) + '.wav' : null;
+        buffers.set(url, decode(url).catch(() => null).then((buf) => (buf || !wav ? buf : decode(wav))).catch(() => null)
+          .then((buf) => { if (buf) decoded.set(url, buf); return buf; }));
+      }
     }
     return buffers.get(url);
   }
@@ -149,7 +162,7 @@ export function createKit({ makeMedia = () => new Audio(), now = () => performan
     el.addEventListener('pause', () => { if (!held && !s.dead && el.paused) s.wanted = false; });
     el.addEventListener('ended', () => { s.wanted = false; });
     el.addEventListener('volumechange', () => { if (!s.dead) syncStream(s); });
-    el.src = url;
+    el.src = !allowOgg ? preferWavUrl(url) : url;
     streams.add(s);
     syncStream(s);
     playStream(s);

@@ -31,7 +31,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal static string NativeVersion() => VersionInfo.Version;
 
         private readonly object _gate = new();
-        private readonly string _root;
+        private readonly IReadOnlyList<string> _roots;
         private readonly Func<SherpaWakeService.ModelFiles, float, float, IDisposable> _factory;
         private IDisposable? _spotter;
         private string? _fingerprint;
@@ -43,14 +43,19 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private readonly Func<IDisposable, IDisposable> _createStream;
         private readonly Func<IDisposable, IDisposable, float[], bool> _decode;
         internal event EventHandler<bool>? ListeningChanged;
-        internal bool IsConfigured => SherpaWakeService.FindModel(_root) != null;
+        internal bool IsConfigured => SherpaWakeService.FindModel(_roots) != null;
         internal bool IsListening { get { lock (_gate) return _listening; } }
 
         internal SherpaWakeSpotter(string root, Func<SherpaWakeService.ModelFiles, float, float, IDisposable>? factory = null,
             Func<IDisposable, IDisposable>? createStream = null, Func<IDisposable, IDisposable, float[], bool>? decode = null,
             Func<int, (Func<float[], bool> Update, IDisposable Lifetime)?>? vadFactory = null)
+            : this(new[] { root }, factory, createStream, decode, vadFactory) { }
+
+        internal SherpaWakeSpotter(IReadOnlyList<string> roots, Func<SherpaWakeService.ModelFiles, float, float, IDisposable>? factory = null,
+            Func<IDisposable, IDisposable>? createStream = null, Func<IDisposable, IDisposable, float[], bool>? decode = null,
+            Func<int, (Func<float[], bool> Update, IDisposable Lifetime)?>? vadFactory = null)
         {
-            _root = root;
+            _roots = roots;
             _factory = factory ?? BuildSpotter;
             _createStream = createStream ?? (spotter => ((KeywordSpotter)spotter).CreateStream());
             _decode = decode ?? Decode;
@@ -63,7 +68,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             {
                 if (_disposed || !hasDevice) return false;
                 if (_active) return _spotter != null;
-                var model = SherpaWakeService.FindModel(_root);
+                var model = SherpaWakeService.FindModel(_roots);
                 if (model is not { } m) return false;
                 float t = (float)Math.Clamp(threshold, 0.02, 0.6);
                 float b = (float)Math.Clamp(boost, 0.0, 5.0);
@@ -186,7 +191,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             SherpaWakeService.ModelFiles m;
             lock (_gate)
             {
-                if (_disposed || SherpaWakeService.FindModel(_root) is not { } model) return (null, Loc.Get("she_wake_cal_no_model"));
+                if (_disposed || SherpaWakeService.FindModel(_roots) is not { } model) return (null, Loc.Get("she_wake_cal_no_model"));
                 // WPF SherpaWakeService.cs:397-402: no capture device says so before the busy check.
                 if (!mic.HasDevice) return (null, Loc.Get("she_wake_cal_no_mic"));
                 if (_active) return (null, Loc.Get("she_wake_cal_busy"));

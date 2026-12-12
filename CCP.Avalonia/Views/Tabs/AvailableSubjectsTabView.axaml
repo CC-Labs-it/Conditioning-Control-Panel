@@ -101,6 +101,7 @@
      <Button Theme="{StaticResource LobbyJoin}" Grid.Column="2" Click="BtnLobbyRow_Click" IsEnabled="{Binding DoorAvailable}" IsVisible="{Binding HasButton}" Opacity="{Binding ButtonOpacity}" MinWidth="64" Margin="8,0,0,0" VerticalAlignment="Center">
       <StackPanel Orientation="Horizontal" Spacing="4"><fx:IconGlyph Kind="LockClosed" Size="12" IsVisible="{Binding Locked}"/><TextBlock Text="{Binding ButtonText}"/></StackPanel>
      </Button>
+     <TextBlock Grid.Column="2" Text="{Binding StatusBadgeText}" IsVisible="{Binding ShowStatusBadge}" Foreground="{DynamicResource TextSecondaryBrush}" FontFamily="Fredoka, Segoe UI" FontSize="11.5" FontWeight="SemiBold" Opacity="0.72" Margin="8,0,0,0" VerticalAlignment="Center" ToolTip.Tip="{Binding StatusBadgeTip}"/>
     </Grid>
    </Border>
     <!-- WPF AvailableSubjectsTabView.xaml:190: a Rectangle, like the ring, so the card stays the template's one Border -->

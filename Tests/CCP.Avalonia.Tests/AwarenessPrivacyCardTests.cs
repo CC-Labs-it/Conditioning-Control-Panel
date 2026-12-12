@@ -484,6 +484,7 @@ public sealed class AwarenessPrivacyCardTests
         {
             shell.Show();
             Dispatcher.UIThread.RunJobs();
+            _ = shell.RoomView();   // the room's CompanionTab is cold until something reaches it
             var card = shell.GetLogicalDescendants().OfType<AwarenessPrivacyView>().Single();
             // v2: the room is collapsed and the Awareness tab hosts the card (WPF HostCompanionPrivacy).
             shell.ShowTab("awareness");

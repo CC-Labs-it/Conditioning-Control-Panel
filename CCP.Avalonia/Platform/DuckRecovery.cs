@@ -78,24 +78,27 @@ namespace ConditioningControlPanel.Avalonia.Platform
         }
 
         /// <summary>
-        /// Launch: give every journalled stream its original volume back, then drop the journal (as WPF,
-        /// once tried; an app not playing now is not chased). The same PID and name, else the same app
-        /// by name after a restart (DuckRecoveryRule.Match); our own process never.
+        /// Launch: give every journalled stream its original volume back, retaining any unlanded
+        /// entries on disk so apps that were paused or closed at launch are still restored when they
+        /// return. Deletes the journal only when every entry has landed.
         /// </summary>
         internal static int RecoverPulse(string path, Func<string, string> pactl, int ownPid)
         {
             var owed = LoadPulse(path);
             if (owed.Count == 0) { SavePulse(path, owed); return 0; }
             Log.Information("Detected ducking recovery file - restoring {Count} streams from a previous crash", owed.Count);
-            var restored = 0;
+            var landed = new HashSet<int>();
             try
             {
-                restored = RestorePulse(owed, pactl, ownPid).Count;
-                Log.Information("Restored {Count} audio streams from crash recovery", restored);
+                landed = RestorePulse(owed, pactl, ownPid);
+                Log.Information("Restored {Count} audio streams from crash recovery", landed.Count);
             }
             catch (Exception ex) { Log.Warning("Failed to recover ducking state: {Error}", ex.Message); }
-            SavePulse(path, new Dictionary<int, PulseStream>());
-            return restored;
+            var remaining = new Dictionary<int, PulseStream>();
+            foreach (var (index, stream) in owed)
+                if (!landed.Contains(index)) remaining[index] = stream;
+            SavePulse(path, remaining);
+            return landed.Count;
         }
 
         /// <summary>

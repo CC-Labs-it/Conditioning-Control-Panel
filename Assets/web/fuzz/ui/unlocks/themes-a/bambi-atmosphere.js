@@ -1,4 +1,6 @@
 /* Inside a displaced soap-film sphere. All rays, lights, curls and reflection directions use world axes. */
+import { isLighter } from '../../perf.js';
+
 export const BUBBLE_OPTICS_GLSL = `
 vec3 bambiFilmNormal(vec3 ray,vec3 eye,float t) {
   float b = dot(eye,ray);
@@ -319,6 +321,7 @@ export function createBambiAtmosphere(host,{gentle=false,reduced=false}={}) {
   canvas.className='bambi-volume';
   canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
   host.append(canvas);
+  if (isLighter()) return lowDetailVolume(canvas, reduced);
   const gl=canvas.getContext('webgl',{alpha:true,premultipliedAlpha:false,antialias:false,depth:false,stencil:false});
   if (!gl) return lowDetailVolume(canvas,reduced);
   let software;
@@ -335,7 +338,7 @@ export function createBambiAtmosphere(host,{gentle=false,reduced=false}={}) {
     return software;
   }
   const {program,uniform:u,buf,a,noiseTex}=resources;
-  let elapsed=0,dead=false,scale=1,slowSeconds=0;
+  let elapsed=0,dead=false,scale=1,slowSeconds=0,sinceDraw=1;
   function update(dt,cam) {
     if(dead) return;
     if(software) {software.update(dt,cam);return;}
@@ -343,13 +346,18 @@ export function createBambiAtmosphere(host,{gentle=false,reduced=false}={}) {
     const w=cam.width,h=cam.height;
     if(!(w>0&&h>0)) return;
     const delta=Math.max(0, Math.min(.2,dt||0));
+    elapsed+=reduced?0:delta*(gentle ? .55 : 1.);
+    sinceDraw+=delta;
     // Reduce pixel count once frame delivery is slow for several seconds. Avoid oscillating mid-cinematic.
     slowSeconds=Math.max(0,slowSeconds+(delta>1/26?delta:-delta*.55));
     if(slowSeconds>1.65&&scale>.62){scale*=.82;slowSeconds=0;}
-    const ratio = Math.min(.76,850/w,650/h)*scale;
+    const lighter=isLighter();
+    const ratio = Math.min(lighter?.45:.65,(lighter?560:760)/w,(lighter?420:580)/h)*scale;
     const cw=Math.max(1,Math.round(w*ratio)),ch=Math.max(1,Math.round(h*ratio));
-    if(canvas.width!==cw||canvas.height!==ch){canvas.width=cw;canvas.height=ch;}
-    elapsed+=reduced?0:delta*(gentle ? .55 : 1.);
+    const resized=canvas.width!==cw||canvas.height!==ch;
+    if(resized){canvas.width=cw;canvas.height=ch;}
+    if(!resized && dt>0 && sinceDraw<(lighter?1/15:1/24)) return;
+    sinceDraw=0;
     const eye=[cam.x||0,cam.y||0,cam.z||0];
     const world=[cam.travelX??eye[0],cam.travelY??eye[1],cam.travelZ??eye[2]];
     const cp=Math.cos(cam.pitch),sp=Math.sin(cam.pitch),sy=Math.sin(cam.yaw),cy=Math.cos(cam.yaw);
@@ -370,7 +378,8 @@ export function createBambiAtmosphere(host,{gentle=false,reduced=false}={}) {
     if(dead)return;dead=true;
     software?.dispose();
     gl.deleteTexture(noiseTex);gl.deleteBuffer(buf);gl.deleteProgram(program);
-    gl.getExtension('WEBGL_lose_context')?.loseContext();canvas.remove();
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    canvas.width=canvas.height=1;canvas.remove();
   }
   return {update,dispose,available:true};
 }

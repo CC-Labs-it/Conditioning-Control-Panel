@@ -150,6 +150,7 @@ function fromHostInit(m) {
     ai: (m.ai && m.ai.serverBase) ? { serverBase: m.ai.serverBase, authToken: m.ai.authToken || '' } : null,
     hosted: true,
     m2Test: !!c.m2Test,
+    micEnabled: c.micEnabled !== false,
     // Additive (protocol unchanged): host MAY ride reward media + a stable
     // fiction subject id on the same `init` config it already sends.
     media,

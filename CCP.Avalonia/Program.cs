@@ -18,7 +18,7 @@ namespace ConditioningControlPanel.Avalonia
         [System.Runtime.InteropServices.DllImport("libc")] private static extern int setenv(string name, string value, int overwrite);
         [System.Runtime.InteropServices.DllImport("libc")] private static extern IntPtr getenv(string name);
 
-        private static void ApplyWebKitEnv()
+        private static void ApplyWebKitEnv(bool highRateWebKit = false)
         {
             // Freeze .NET's environment snapshot to the clean inherited host environ before libc-only setenv.
             _ = Environment.GetEnvironmentVariables();
@@ -26,14 +26,151 @@ namespace ConditioningControlPanel.Avalonia
             // libc only: programs .NET launches (xdg-open, a browser) get .NET's copy and must keep the user's saved volume and mute.
             if (ConditioningControlPanel.Services.LinuxWebKitEnv.PulsePropDefault(Environment.GetEnvironmentVariable(pulse)) is { } props)
                 setenv(pulse, props, 0);
+            var gstRank = ConditioningControlPanel.Services.LinuxWebKitEnv.GstPluginFeatureRank;
+            // libc only: keep WebKitGTK off multi-clip hw video decoder deadlocks without affecting external browsers.
+            if (ConditioningControlPanel.Services.LinuxWebKitEnv.GstPluginFeatureRankDefault(Environment.GetEnvironmentVariable(gstRank)) is { } ranks)
+                setenv(gstRank, ranks, 0);
+            var invisibleVideo = ConditioningControlPanel.Services.LinuxWebKitEnv.AllowInvisibleVideoPlayback;
+            // libc only: bypass WebKitGTK managePlayerSuspend() STATE_LOCK deadlock on hidden/preloaded <video> elements.
+            if (ConditioningControlPanel.Services.LinuxWebKitEnv.AllowInvisibleVideoPlaybackDefault(Environment.GetEnvironmentVariable(invisibleVideo)) is { } allowInvisible)
+                setenv(invisibleVideo, allowInvisible, 0);
+            var playbin3 = ConditioningControlPanel.Services.LinuxWebKitEnv.UsePlaybin3;
+            // libc only: use playbin3 for local HTTP <video loop> streams (matches blob: URLs, avoids playbin2 queue2/doSeek deadlock).
+            if (ConditioningControlPanel.Services.LinuxWebKitEnv.UsePlaybin3Default(Environment.GetEnvironmentVariable(playbin3)) is { } usePlaybin3)
+                setenv(playbin3, usePlaybin3, 0);
             var name = ConditioningControlPanel.Services.LinuxWebKitEnv.ForceShm;
             // CCP_NVIDIA_PROBE replaces the probe paths, as in the tarball launcher: the test seam (WebKitEnvStartupTests).
             var seam = Environment.GetEnvironmentVariable("CCP_NVIDIA_PROBE")?.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             static bool Exists(string p) => System.IO.File.Exists(p) || System.IO.Directory.Exists(p);
-            if (ConditioningControlPanel.Services.LinuxWebKitEnv.ForceShmDefault(Environment.GetEnvironmentVariable,
-                    p => seam is null ? Exists(p) : Array.Exists(seam, Exists)) is not { } value) return;
+            bool Probe(string p) => seam is null ? Exists(p) : Array.Exists(seam, Exists);
+            var gstGlSink = ConditioningControlPanel.Services.LinuxWebKitEnv.DisableGstGlSink;
+            if (ConditioningControlPanel.Services.LinuxWebKitEnv.DisableGstGlSinkDefault(Environment.GetEnvironmentVariable, Probe) is { } noGlSink)
+                setenv(gstGlSink, noGlSink, 0);
+            var throttleFps = ConditioningControlPanel.Services.LinuxWebKitEnv.DisplayRefreshThrottleFps;
+            int? refreshHz = int.TryParse(Environment.GetEnvironmentVariable("CCP_DISPLAY_REFRESH_HZ"),
+                System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsedHz) && parsedHz > 0
+                ? parsedHz
+                : ProbeDrmRefreshHz(Environment.GetEnvironmentVariable("CCP_DRM_DIR"));
+            // libc only: pace WebKit DisplayLink rAF under ForceShm on high-Hz displays without affecting child processes.
+            var fpsVal = highRateWebKit
+                ? ConditioningControlPanel.Services.LinuxWebKitEnv.HighRateThrottleFpsDefault(Environment.GetEnvironmentVariable, Probe, refreshHz)
+                : ConditioningControlPanel.Services.LinuxWebKitEnv.DisplayRefreshThrottleFpsDefault(Environment.GetEnvironmentVariable, Probe, refreshHz);
+            if (fpsVal is not null)
+                setenv(throttleFps, fpsVal, 0);
+            if (ConditioningControlPanel.Services.LinuxWebKitEnv.ForceShmDefault(Environment.GetEnvironmentVariable, Probe) is not { } value) return;
             Environment.SetEnvironmentVariable(name, value);
             setenv(name, value, 0);
+        }
+
+        /// <summary>
+        /// Vendor-neutral, zero-fork Linux probe of active DRM CRTC refresh rates (card0..card7) via libdrm.so.2.
+        /// Returns the highest active refresh rate in Hz, or null when DRM/libdrm is unavailable.
+        /// </summary>
+        internal static int? ProbeDrmRefreshHz(string? drmDir = null)
+        {
+            if (!OperatingSystem.IsLinux()) return null;
+            var dir = string.IsNullOrEmpty(drmDir) ? "/dev/dri" : drmDir;
+            if (!System.IO.Directory.Exists(dir)) return null;
+            if (!System.Runtime.InteropServices.NativeLibrary.TryLoad("libdrm.so.2", out var libdrm)) return null;
+            try
+            {
+                if (!System.Runtime.InteropServices.NativeLibrary.TryGetExport(libdrm, "drmModeGetResources", out var getResPtr)
+                    || !System.Runtime.InteropServices.NativeLibrary.TryGetExport(libdrm, "drmModeFreeResources", out var freeResPtr)
+                    || !System.Runtime.InteropServices.NativeLibrary.TryGetExport(libdrm, "drmModeGetCrtc", out var getCrtcPtr)
+                    || !System.Runtime.InteropServices.NativeLibrary.TryGetExport(libdrm, "drmModeFreeCrtc", out var freeCrtcPtr))
+                    return null;
+
+                var getRes = System.Runtime.InteropServices.Marshal.GetDelegateForFunctionPointer<DrmGetResourcesFn>(getResPtr);
+                var freeRes = System.Runtime.InteropServices.Marshal.GetDelegateForFunctionPointer<DrmFreePtrFn>(freeResPtr);
+                var getCrtc = System.Runtime.InteropServices.Marshal.GetDelegateForFunctionPointer<DrmGetCrtcFn>(getCrtcPtr);
+                var freeCrtc = System.Runtime.InteropServices.Marshal.GetDelegateForFunctionPointer<DrmFreePtrFn>(freeCrtcPtr);
+
+                int maxHz = 0;
+                for (int card = 0; card < 8; card++)
+                {
+                    var path = dir.TrimEnd('/') + "/card" + card;
+                    if (!System.IO.File.Exists(path)) continue;
+                    try
+                    {
+                        using var handle = System.IO.File.OpenHandle(path, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite);
+                        var fd = (int)handle.DangerousGetHandle();
+                        var resPtr = getRes(fd);
+                        if (resPtr == IntPtr.Zero) continue;
+                        try
+                        {
+                            var res = System.Runtime.InteropServices.Marshal.PtrToStructure<DrmModeRes>(resPtr);
+                            if (res.crtcs == IntPtr.Zero || res.count_crtcs <= 0) continue;
+                            for (int i = 0; i < res.count_crtcs; i++)
+                            {
+                                var crtcId = (uint)System.Runtime.InteropServices.Marshal.ReadInt32(res.crtcs, i * sizeof(uint));
+                                var crtcPtr = getCrtc(fd, crtcId);
+                                if (crtcPtr == IntPtr.Zero) continue;
+                                try
+                                {
+                                    var crtc = System.Runtime.InteropServices.Marshal.PtrToStructure<DrmModeCrtc>(crtcPtr);
+                                    if (crtc.mode_valid == 0) continue;
+                                    int hz = crtc.mode.vrefresh > 0
+                                        ? (int)crtc.mode.vrefresh
+                                        : (crtc.mode.htotal > 0 && crtc.mode.vtotal > 0 && crtc.mode.clock > 0
+                                            ? (int)Math.Round(crtc.mode.clock * 1000.0 / ((double)crtc.mode.htotal * crtc.mode.vtotal))
+                                            : 0);
+                                    if (hz > maxHz) maxHz = hz;
+                                }
+                                finally { freeCrtc(crtcPtr); }
+                            }
+                        }
+                        finally { freeRes(resPtr); }
+                    }
+                    catch { }
+                }
+                return maxHz > 0 ? maxHz : null;
+            }
+            catch { return null; }
+            finally { System.Runtime.InteropServices.NativeLibrary.Free(libdrm); }
+        }
+
+        [System.Runtime.InteropServices.UnmanagedFunctionPointer(System.Runtime.InteropServices.CallingConvention.Cdecl)]
+        private delegate IntPtr DrmGetResourcesFn(int fd);
+        [System.Runtime.InteropServices.UnmanagedFunctionPointer(System.Runtime.InteropServices.CallingConvention.Cdecl)]
+        private delegate IntPtr DrmGetCrtcFn(int fd, uint crtcId);
+        [System.Runtime.InteropServices.UnmanagedFunctionPointer(System.Runtime.InteropServices.CallingConvention.Cdecl)]
+        private delegate void DrmFreePtrFn(IntPtr ptr);
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct DrmModeRes
+        {
+            public int count_fbs;
+            public IntPtr fbs;
+            public int count_crtcs;
+            public IntPtr crtcs;
+            public int count_connectors;
+            public IntPtr connectors;
+            public int count_encoders;
+            public IntPtr encoders;
+            public uint min_width, max_width, min_height, max_height;
+        }
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct DrmModeModeInfo
+        {
+            public uint clock;
+            public ushort hdisplay, hsync_start, hsync_end, htotal, hskew;
+            public ushort vdisplay, vsync_start, vsync_end, vtotal, vscan;
+            public uint vrefresh;
+            public uint flags;
+            public uint type;
+            public uint name0, name1, name2, name3, name4, name5, name6, name7;   // 32-byte DRM_DISPLAY_MODE_LEN
+        }
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct DrmModeCrtc
+        {
+            public uint crtc_id;
+            public uint buffer_id;
+            public uint x, y, width, height;
+            public int mode_valid;
+            public DrmModeModeInfo mode;
+            public int gamma_size;
         }
 
         // A broken a11y bus made GTK's ATK bridge crash the app when a web game opened (LinuxWebKitEnv.NoAtBridge).
@@ -80,11 +217,12 @@ namespace ConditioningControlPanel.Avalonia
         {
             PerfBench.SinceMain.Start();   // --perf-bench startup clock: the first line of Main, by definition
             Platform.MemoryTrim.ConfigureStartup();
+            bool webkitRace = Array.IndexOf(args, "--webkit-race") >= 0;
             if (OperatingSystem.IsLinux())
             {
                 // Freeze .NET's Process.Start env snapshot to the host environ before libc-only setenv adds NO_AT_BRIDGE / FONTCONFIG_FILE.
                 _ = Environment.GetEnvironmentVariables();
-                ApplyWebKitEnv();   // before any thread or WebKitGTK init (LinuxWebKitEnv)
+                ApplyWebKitEnv(highRateWebKit: webkitRace);   // before any thread or WebKitGTK init (LinuxWebKitEnv)
                 DisableAtkBridge();   // before GTK init on the GLib thread
                 HideType1Fonts();   // before Skia or GTK first reads fontconfig
                 // --webkit-env-check prints native getenv values (disable and force-shm on one line, then PULSE_PROP and
@@ -106,6 +244,13 @@ namespace ConditioningControlPanel.Avalonia
                     Console.WriteLine(Format(Environment.GetEnvironmentVariables()[atBridge] as string));
                     Console.WriteLine(Format(new System.Diagnostics.ProcessStartInfo().Environment.TryGetValue(atBridge, out var inherited) ? inherited : null));
                     Console.WriteLine(new System.Diagnostics.ProcessStartInfo().Environment.TryGetValue(ConditioningControlPanel.Services.LinuxWebKitEnv.PulseProp, out var child) ? "=" + child : "unset");
+                    Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.GstPluginFeatureRank));
+                    Console.WriteLine(new System.Diagnostics.ProcessStartInfo().Environment.TryGetValue(ConditioningControlPanel.Services.LinuxWebKitEnv.GstPluginFeatureRank, out var gstChild) ? "=" + gstChild : "unset");
+                    Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.DisableGstGlSink));
+                    Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.AllowInvisibleVideoPlayback));
+                    Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.UsePlaybin3));
+                    Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.DisplayRefreshThrottleFps));
+                    Console.WriteLine(new System.Diagnostics.ProcessStartInfo().Environment.TryGetValue(ConditioningControlPanel.Services.LinuxWebKitEnv.DisplayRefreshThrottleFps, out var throttleChild) ? "=" + throttleChild : "unset");
                     return 0;
                 }
             }
@@ -364,6 +509,9 @@ namespace ConditioningControlPanel.Avalonia
                 return VideoCheck.Run(args[vc + 1], vc + 2 < args.Length ? args[vc + 2] : null);
             }
 
+            if (webkitRace)
+                return RunWebKitRace();
+
             // WPF's single-instance gate: a second launch hands its surface (or none) to the running app
             // and exits; the primary routes it (WPF RouteSurfaceHandoff / LauncherHost.OnBareRelaunch).
             // A handoff that arrives before the shell has opened waits for it (Platform/HandoffQueue).
@@ -407,6 +555,345 @@ namespace ConditioningControlPanel.Avalonia
             return Views.Windows.MainShellWindow.TrayCheck ? Views.Windows.MainShellWindow.TrayCheckExit : 0;
         }
 
+        internal static bool IsValidWebKitRaceLaunchUrl(string? raw, out Uri? launchUri)
+        {
+            launchUri = null;
+            if (string.IsNullOrWhiteSpace(raw) || !Uri.TryCreate(raw, UriKind.Absolute, out var uri)) return false;
+            if (uri.Scheme != Uri.UriSchemeHttp || !string.Equals(uri.Host, "127.0.0.1", StringComparison.Ordinal)
+                || uri.Port <= 0 || !string.Equals(uri.AbsolutePath, "/glassroad/index.html", StringComparison.Ordinal))
+                return false;
+            launchUri = uri;
+            return true;
+        }
+
+        private sealed class WebKitRaceApp : Application
+        {
+            public override void Initialize()
+            {
+                RequestedThemeVariant = global::Avalonia.Styling.ThemeVariant.Dark;
+                Styles.Add(new global::Avalonia.Themes.Fluent.FluentTheme());
+            }
+        }
+
+        internal readonly record struct ScreenRect(int X, int Y, int Width, int Height, bool IsPrimary);
+
+        internal static ScreenRect? PickHorizontalScreen(System.Collections.Generic.IReadOnlyList<ScreenRect>? screens)
+        {
+            if (screens is null || screens.Count == 0) return null;
+            foreach (var s in screens)
+                if (s.IsPrimary && s.Width >= s.Height) return s;
+            ScreenRect? best = null;
+            foreach (var s in screens)
+            {
+                if (s.Width < s.Height) continue;
+                if (best is not { } cur
+                    || s.Y < cur.Y
+                    || (s.Y == cur.Y && (s.X + s.Width) > (cur.X + cur.Width)))
+                    best = s;
+            }
+            if (best is not null) return best;
+            foreach (var s in screens)
+                if (s.IsPrimary) return s;
+            return screens[0];
+        }
+
+        internal static (int X, int Y, double Width, double Height) CenterOnScreenRect(
+            ScreenRect workArea, double scaling, double desiredWidth = 1280, double desiredHeight = 800)
+        {
+            double scale = scaling > 0 ? scaling : 1.0;
+            int pxW = Math.Min(workArea.Width, Math.Max(320, (int)Math.Round(desiredWidth * scale)));
+            int pxH = Math.Min(workArea.Height, Math.Max(240, (int)Math.Round(desiredHeight * scale)));
+            int x = workArea.X + Math.Max(0, (workArea.Width - pxW) / 2);
+            int y = workArea.Y + Math.Max(0, (workArea.Height - pxH) / 2);
+            return (x, y, pxW / scale, pxH / scale);
+        }
+
+        internal sealed class WebKitRaceEscapeState
+        {
+            private bool _held;
+            private long _sequence;
+
+            internal bool IsHeld => _held;
+
+            internal long? OnKeyDown()
+            {
+                if (_held) return null;
+                _held = true;
+                return ++_sequence;
+            }
+
+            internal bool OnKeyUp()
+            {
+                if (!_held) return false;
+                _held = false;
+                return true;
+            }
+        }
+
+        [System.Runtime.InteropServices.UnmanagedFunctionPointer(System.Runtime.InteropServices.CallingConvention.Cdecl)]
+        private delegate int GtkKeyReleaseCallback(IntPtr widget, IntPtr ev, IntPtr userData);
+        [System.Runtime.InteropServices.DllImport("libgobject-2.0.so.0")]
+        private static extern ulong g_signal_connect_data(IntPtr instance, string signal, GtkKeyReleaseCallback handler, IntPtr data, IntPtr destroy, int flags);
+        [System.Runtime.InteropServices.DllImport("libgobject-2.0.so.0")]
+        private static extern void g_signal_handler_disconnect(IntPtr instance, ulong id);
+        [System.Runtime.InteropServices.DllImport("libgobject-2.0.so.0")]
+        private static extern IntPtr g_object_ref(IntPtr obj);
+        [System.Runtime.InteropServices.DllImport("libgobject-2.0.so.0")]
+        private static extern void g_object_unref(IntPtr obj);
+        [System.Runtime.InteropServices.DllImport("libgdk-3.so.0")]
+        private static extern int gdk_event_get_keyval(IntPtr ev, out uint keyval);
+
+        private static IDisposable? TryAttachGtkEscapeRelease(Views.Controls.WebHost web, Action onRelease)
+        {
+            if (!OperatingSystem.IsLinux()) return null;
+            if (web.NativeView?.TryGetPlatformHandle() is not global::Avalonia.Platform.IGtkWebViewPlatformHandle gtk
+                || gtk.WebKitWebView == IntPtr.Zero)
+                return null;
+            try
+            {
+                var view = gtk.WebKitWebView;
+                g_object_ref(view);
+                bool live = true;
+                GtkKeyReleaseCallback cb = (_, ev, _) =>
+                {
+                    if (gdk_event_get_keyval(ev, out var keyval) != 0 && keyval == 0xff1b)
+                        global::Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (live) onRelease(); });
+                    return 0;
+                };
+                var id = g_signal_connect_data(view, "key-release-event", cb, IntPtr.Zero, IntPtr.Zero, 0);
+                if (id == 0) { g_object_unref(view); return null; }
+                return new GtkSignalGuard(() =>
+                {
+                    live = false;
+                    try { g_signal_handler_disconnect(view, id); g_object_unref(view); } catch { }
+                    GC.KeepAlive(cb);
+                });
+            }
+            catch { return null; }
+        }
+
+        private sealed class GtkSignalGuard(Action dispose) : IDisposable
+        {
+            private Action? _dispose = dispose;
+            public void Dispose() => System.Threading.Interlocked.Exchange(ref _dispose, null)?.Invoke();
+        }
+
+        private static int RunWebKitRace()
+        {
+            var firstLine = Console.In.ReadLine();
+            if (string.IsNullOrWhiteSpace(firstLine)) return 2;
+            Newtonsoft.Json.Linq.JObject launchFrame;
+            try { launchFrame = ConditioningControlPanel.Services.Race.RaceShellProtocol.Parse(firstLine); }
+            catch { return 2; }
+            if ((string?)launchFrame["type"] != "launch"
+                || !IsValidWebKitRaceLaunchUrl((string?)launchFrame["url"], out var launchUri)
+                || launchUri == null)
+                return 2;
+
+            var lifetime = new global::Avalonia.Controls.ApplicationLifetimes.ClassicDesktopStyleApplicationLifetime
+            {
+                ShutdownMode = global::Avalonia.Controls.ShutdownMode.OnExplicitShutdown,
+            };
+            var builder = AppBuilder.Configure<WebKitRaceApp>()
+                .UsePlatformDetect()
+                .WithInterFont()
+                .With(Platform.AppFonts.Options())
+                .ConfigureFonts(Platform.AppFonts.Register)
+                .LogToTrace()
+                .With(new SkiaOptions { MaxGpuResourceSizeBytes = OperatingSystem.IsLinux() ? Platform.RenderBudget.LinuxGpuResourceCacheBytes : Platform.RenderBudget.GpuResourceCacheBytes });
+            if (OperatingSystem.IsWindows()) builder = builder.With(Win32Options());
+            if (OperatingSystem.IsLinux()) builder = builder.UseX11().With(X11Options(Environment.GetEnvironmentVariable));
+            builder.SetupWithLifetime(lifetime);
+
+            var stdoutLock = new object();
+            bool closing = false;
+            var escapeState = new WebKitRaceEscapeState();
+            bool loadedSent = false;
+            IDisposable? gtkReleaseGuard = null;
+
+            void Send(object frame)
+            {
+                if (closing) return;
+                try
+                {
+                    var line = Newtonsoft.Json.JsonConvert.SerializeObject(frame);
+                    if (line.Length > ConditioningControlPanel.Services.Race.RaceShellProtocol.MaxLineLength) return;
+                    lock (stdoutLock)
+                    {
+                        if (closing) return;
+                        Console.Out.WriteLine(line);
+                        Console.Out.Flush();
+                    }
+                }
+                catch { }
+            }
+
+            void EmitEscapeDown()
+            {
+                if (escapeState.OnKeyDown() is { } seq)
+                    Send(new { type = ConditioningControlPanel.Services.Race.RaceShellProtocol.Escape, sequence = seq, displayBackend = "x11" });
+            }
+
+            void EmitEscapeUp()
+            {
+                if (escapeState.OnKeyUp())
+                    Send(new { type = ConditioningControlPanel.Services.Race.RaceShellProtocol.EscapeUp });
+            }
+
+            var web = new Views.Controls.WebHost { InjectCarrier = true, HostedPageMotion = true };
+            web.AllowNavigation = u => Views.Games.GameWindow.SameOrigin(u, launchUri);
+
+            var window = new global::Avalonia.Controls.Window
+            {
+                Title = "Racing Thoughts",
+                Width = 1280,
+                Height = 800,
+                WindowStartupLocation = global::Avalonia.Controls.WindowStartupLocation.CenterScreen,
+                Content = web,
+            };
+
+            void CenterOnHorizontalScreen()
+            {
+                try
+                {
+                    var all = window.Screens.All;
+                    if (all == null || all.Count == 0) return;
+                    var primary = window.Screens.Primary;
+                    var rects = new System.Collections.Generic.List<ScreenRect>(all.Count);
+                    var map = new System.Collections.Generic.Dictionary<ScreenRect, global::Avalonia.Platform.Screen>();
+                    foreach (var s in all)
+                    {
+                        var r = new ScreenRect(s.Bounds.X, s.Bounds.Y, s.Bounds.Width, s.Bounds.Height, ReferenceEquals(s, primary) || s.IsPrimary);
+                        rects.Add(r);
+                        map[r] = s;
+                    }
+                    if (PickHorizontalScreen(rects) is { } chosenRect && map.TryGetValue(chosenRect, out var chosen))
+                    {
+                        var wa = chosen.WorkingArea;
+                        var workRect = new ScreenRect(wa.X, wa.Y, wa.Width, wa.Height, chosen.IsPrimary);
+                        var (x, y, w, h) = CenterOnScreenRect(workRect, chosen.Scaling, 1280, 800);
+                        window.WindowStartupLocation = global::Avalonia.Controls.WindowStartupLocation.Manual;
+                        window.Width = w;
+                        window.Height = h;
+                        window.Position = new PixelPoint(x, y);
+                    }
+                }
+                catch { }
+            }
+
+            void Shutdown()
+            {
+                if (closing) return;
+                closing = true;
+                System.Threading.Interlocked.Exchange(ref gtkReleaseGuard, null)?.Dispose();
+                try { if (window.IsVisible) window.Close(); } catch { }
+                try { lifetime.Shutdown(); } catch { }
+            }
+
+            web.NavigationCompleted += _ =>
+            {
+                if (gtkReleaseGuard == null) gtkReleaseGuard = TryAttachGtkEscapeRelease(web, EmitEscapeUp);
+                if (loadedSent) return;
+                loadedSent = true;
+                Send(new { type = ConditioningControlPanel.Services.Race.RaceShellProtocol.Loaded, displayBackend = "x11" });
+            };
+            web.WebMessage += json =>
+            {
+                try
+                {
+                    var obj = Newtonsoft.Json.Linq.JObject.Parse(Views.Games.GameWindow.Unwrap(json));
+                    var type = (string?)obj["type"];
+                    if (string.IsNullOrEmpty(type) || type.StartsWith("shell-", StringComparison.Ordinal)) return;
+                    Send(obj);
+                }
+                catch { }
+            };
+            web.NativeKeyFilter = (key, _) => key == global::Avalonia.Input.Key.Escape;
+            web.NativeKeyDown += (key, _) =>
+            {
+                if (key == global::Avalonia.Input.Key.Escape) EmitEscapeDown();
+            };
+            window.KeyDown += (_, e) =>
+            {
+                if (e.Key == global::Avalonia.Input.Key.Escape && !e.Handled)
+                {
+                    e.Handled = true;
+                    EmitEscapeDown();
+                }
+            };
+            window.KeyUp += (_, e) =>
+            {
+                if (e.Key == global::Avalonia.Input.Key.Escape)
+                    EmitEscapeUp();
+            };
+            window.Opened += (_, _) => CenterOnHorizontalScreen();
+            window.Activated += (_, _) => Send(new { type = ConditioningControlPanel.Services.Race.RaceShellProtocol.Focus, active = true });
+            window.Deactivated += (_, _) =>
+            {
+                EmitEscapeUp();
+                Send(new { type = ConditioningControlPanel.Services.Race.RaceShellProtocol.Focus, active = false });
+            };
+            web.BrowserProcessUnresponsive += () => Send(new { type = ConditioningControlPanel.Services.Race.RaceShellProtocol.Unresponsive });
+            web.BrowserProcessFailed += () => global::Avalonia.Threading.Dispatcher.UIThread.Post(Shutdown);
+            window.Closed += (_, _) => Shutdown();
+
+            using var term = System.Runtime.InteropServices.PosixSignalRegistration.Create(
+                System.Runtime.InteropServices.PosixSignal.SIGTERM, ctx =>
+                {
+                    ctx.Cancel = true;
+                    global::Avalonia.Threading.Dispatcher.UIThread.Post(Shutdown);
+                });
+
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {
+                try
+                {
+                    while (!closing)
+                    {
+                        var line = await Console.In.ReadLineAsync();
+                        if (line is null) break;
+                        if (line.Length == 0) continue;
+                        var frame = ConditioningControlPanel.Services.Race.RaceShellProtocol.Parse(line);
+                        var type = (string?)frame["type"];
+                        if (type == "focus")
+                        {
+                            global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                            {
+                                if (closing) return;
+                                window.Show();
+                                CenterOnHorizontalScreen();
+                                window.Activate();
+                                web.FocusPage();
+                            });
+                        }
+                        else if (type == "shell-close")
+                        {
+                            break;
+                        }
+                        else if (!string.IsNullOrEmpty(type))
+                        {
+                            global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                            {
+                                if (!closing) _ = web.PostJsonAsync(line);
+                            });
+                        }
+                    }
+                }
+                catch { }
+                finally
+                {
+                    global::Avalonia.Threading.Dispatcher.UIThread.Post(Shutdown);
+                }
+            });
+
+            CenterOnHorizontalScreen();
+            window.Show();
+            Send(new { type = ConditioningControlPanel.Services.Race.RaceShellProtocol.Focus, active = window.IsActive });
+            web.Navigate(launchUri);
+            lifetime.Start(Array.Empty<string>());
+            return 0;
+        }
+
         private static int _sigterms;
         internal static void ResetSigterm() => _sigterms = 0;
 
@@ -434,7 +921,8 @@ namespace ConditioningControlPanel.Avalonia
                 .LogToTrace()
                 // Home keeps ~85 MB of tile pictures on the GPU; Avalonia's default 28 MB Skia cache
                 // re-uploaded them every frame (Platform/RenderBudget.cs has the trace numbers).
-                .With(new SkiaOptions { MaxGpuResourceSizeBytes = Platform.RenderBudget.GpuResourceCacheBytes });
+                // On Linux, share GPU VRAM with WebKitGTK sub-processes via the 128 MB Linux cap.
+                .With(new SkiaOptions { MaxGpuResourceSizeBytes = OperatingSystem.IsLinux() ? Platform.RenderBudget.LinuxGpuResourceCacheBytes : Platform.RenderBudget.GpuResourceCacheBytes });
             Platform.RenderLoopStormSink.Install();   // a GL failure every render tick: one stack, then a warning a minute
             if (OperatingSystem.IsWindows())
                 builder = builder.With(Win32Options());

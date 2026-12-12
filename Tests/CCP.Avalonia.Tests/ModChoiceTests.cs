@@ -769,6 +769,8 @@ public sealed class ModChoiceTests
             s.ActiveModId = BuiltInMods.CCPDefaultId;
             s.Welcomed = true;
             s.HasAcceptedAgeVerification = true;
+            s.WhatMovedCardShown = 1;
+            s.AssetsNudgeShown = s.FirstRunAssetsPromptShown = true;
             AvApp.StartMods();
             AvApp.StartReleaseContent(svc);
             shell = new MainShellWindow();

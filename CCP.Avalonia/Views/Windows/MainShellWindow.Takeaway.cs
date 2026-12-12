@@ -29,7 +29,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private TextBlock? _takeawayMoreLabel;
         private IReadOnlyList<JustDropOrdersService.Order> _takeawayOrders = Array.Empty<JustDropOrdersService.Order>();
         internal Task TakeawayLoad { get; private set; } = Task.CompletedTask;
-        private PresetsTabView? TakeawayTab => Named<PresetsTabView>("PresetsTab");
+        private PresetsTabView? TakeawayTab => NamedIfCreated<PresetsTabView>("PresetsTab");
         private T? Takeaway<T>(string name) where T : Control => TakeawayTab?.FindControl<T>(name);
 
         private void HookTakeawayShelf()

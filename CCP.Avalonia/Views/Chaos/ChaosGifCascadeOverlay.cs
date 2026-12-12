@@ -525,7 +525,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (animate)
             {
                 var decoded = SpiralOverlay.Decode(path, px, MaxFrames, maxMemoryBytes: MaxFrameBytes, maxDecodedFrames: MaxDecodedFrames,
-                    maxSourcePixels: MaxSourcePixels, averageFrameDelay: true, cancellationToken: cancellationToken);
+                    maxSourcePixels: MaxSourcePixels, averageFrameDelay: true, cancellationToken: cancellationToken, averageKeptFramesOnly: true);
                 if (decoded.Frames.Count > 0) return decoded;
             }
             try
