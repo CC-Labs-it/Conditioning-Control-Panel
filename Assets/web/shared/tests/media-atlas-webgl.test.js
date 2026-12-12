@@ -1,0 +1,60 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+
+// The WebGL page's importmap: bare 'three' is the WebGL build. (Racing Thoughts' WebGPU side is covered by
+// glassroad/tests/media-atlas.test.mjs through its render/mediaAtlas.js door.)
+const WEBGL_BUILD = new URL('../../vendor/three/three.module.min.js', import.meta.url).href;
+const hooks = registerHooks({
+  resolve(specifier, context, next) {
+    return specifier === 'three' ? { url: WEBGL_BUILD, shortCircuit: true } : next(specifier, context);
+  },
+});
+const THREE = await import('three');
+const { createMediaAtlas, deriveMediaAtlasUrl, deriveRaceAtlasUrl, MEDIA_ATLAS_ROUTE, RACE_ATLAS_ROUTE } = await import('../mediaAtlas.js');
+hooks.deregister();
+
+test('deriveMediaAtlasUrl targets /ccp.media-atlas/ and keeps the Racing Thoughts alias', () => {
+  assert.equal(MEDIA_ATLAS_ROUTE, '/ccp.media-atlas/');
+  assert.equal(RACE_ATLAS_ROUTE, '/ccp.race-atlas/');
+  assert.equal(deriveMediaAtlasUrl('https://ccp.assets/images/a%20b.gif', 512), 'https://ccp.assets/ccp.media-atlas/assets/images/a%20b.gif?px=512');
+  assert.equal(deriveMediaAtlasUrl('http://127.0.0.1:8123/ccp.race-folder/4/p.png?ccp_t=x y', 300), 'http://127.0.0.1:8123/ccp.media-atlas/folder/4/p.png?px=256&ccp_t=x%20y');
+  assert.equal(deriveMediaAtlasUrl('http://127.0.0.1:8123/ccp.assets/x.mp4', 256, { route: 'ccp.race-atlas' }), 'http://127.0.0.1:8123/ccp.race-atlas/assets/x.mp4?px=256');
+  assert.equal(deriveRaceAtlasUrl('https://ccp.assets/x.webp', 128), 'https://ccp.assets/ccp.race-atlas/assets/x.webp?px=128');
+  for (const raw of ['blob:https://ccp.game/1', 'data:image/png;base64,AA', 'https://images.scrolller.com/a.jpg', 'https://ccp.assets/', '', null]) {
+    assert.equal(deriveMediaAtlasUrl(raw, 256), null, String(raw));
+  }
+});
+
+test('on the WebGL build the atlas is a WebGL DataArrayTexture: hardware mipmaps on a GPU, none on shm or software', () => {
+  const hw = createMediaAtlas({ tier: 'high', document: null });
+  assert.ok(hw.texture instanceof THREE.DataArrayTexture, 'the texture class comes from the page build');
+  assert.equal(hw.texture.generateMipmaps, true);
+  assert.equal(hw.texture.minFilter, THREE.LinearMipmapLinearFilter);
+  assert.equal(hw.texture.anisotropy, 4);
+  assert.equal(hw.texture.colorSpace, THREE.SRGBColorSpace);
+  assert.equal(hw.texture.flipY, false);
+  assert.equal(hw.texture.layerUpdates.size, 0, 'the first upload is the whole allocation');
+  hw.dispose();
+  for (const flags of [{ shmCompositor: true }, { swRender: true }]) {
+    const lite = createMediaAtlas({ tier: 'high', document: null, ...flags });
+    assert.equal(lite.texture.generateMipmaps, false, JSON.stringify(flags));
+    assert.equal(lite.texture.minFilter, THREE.LinearFilter);
+    assert.equal(lite.texture.anisotropy, 1);
+    lite.dispose();
+  }
+});
+
+test('createMediaAtlas fetches pre-decoded tiles on its atlasRoute and falls back to client decode on a 404', async () => {
+  const asked = [];
+  const atlas = createMediaAtlas({
+    tier: 'mid', document: null, timeoutMs: 50,
+    fetch: async (url) => { asked.push(String(url)); return { ok: false, status: 404, headers: new Map(), blob: async () => new Blob([]) }; },
+    createImageBitmap: async () => { throw new Error('no decoder in node'); },
+    ImageDecoder: undefined,
+  });
+  await atlas.setSources([{ url: 'https://ccp.assets/pics/a.png', kind: 'image' }]).catch(() => {});
+  assert.ok(asked.some(u => u.startsWith('https://ccp.assets/ccp.media-atlas/assets/pics/a.png?px=')), asked.join(' '));
+  assert.ok(asked.includes('https://ccp.assets/pics/a.png'), 'the raw url is the fallback');
+  atlas.dispose();
+});

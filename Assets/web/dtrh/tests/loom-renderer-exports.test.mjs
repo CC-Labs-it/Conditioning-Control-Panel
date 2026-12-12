@@ -4,16 +4,18 @@ import { readFileSync } from 'node:fs';
 import * as loom from '../shared/loomField.js';
 import * as vendored from '../../arcademy/engine/loom/loomField.js';
 
-test('canonical and vendored Loom expose the renderer API needed by Racing Thoughts', () => {
+test('every Loom path is a door to the one shared implementation', () => {
   for (const key of ['LOOM_GOLDEN_K', 'loomSpanRad', 'loomLayerRotationRad', 'loomHueRows',
-    'loomStyleT', 'loomStyleR', 'loomHelix', 'loomBandAt', 'loomPulseZoom', 'loomWobble', 'loomHueRad']) {
+    'loomStyleT', 'loomStyleR', 'loomHelix', 'loomBandAt', 'loomPulseZoom', 'loomWobble', 'loomHueRad',
+    'createFieldRenderer', 'normalizeParams2']) {
     assert.ok(key in loom, key);
-    assert.ok(key in vendored, key);
+    assert.equal(vendored[key], loom[key], key);
   }
-  const source = readFileSync(new URL('../shared/loomField.js', import.meta.url), 'utf8');
-  const copy = readFileSync(new URL('../../arcademy/engine/loom/loomField.js', import.meta.url), 'utf8');
-  const bandApi = text => text.slice(text.indexOf('// ---- band maths for other renderers'), text.indexOf('// ---- color helpers'));
-  assert.equal(bandApi(copy), bandApi(source));
+  const source = readFileSync(new URL('../../shared/loomField.js', import.meta.url), 'utf8');
+  assert.match(source, /\/\/ ---- band maths for other renderers/);
+  for (const door of ['../shared/loomField.js', '../shared/loomSpiral.js', '../../arcademy/engine/loom/loomField.js', '../../arcademy/engine/loom/loomSpiral.js']) {
+    assert.match(readFileSync(new URL(door, import.meta.url), 'utf8'), /^export \* from '[./]+shared\/loom(Field|Spiral)\.js';$/m, door);
+  }
 });
 
 test('renderer helpers preserve radial mappings and neutral sidecar behavior', () => {

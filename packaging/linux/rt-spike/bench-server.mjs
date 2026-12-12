@@ -1,6 +1,6 @@
 // rt-linux-spike/bench-server.mjs - zero-dependency server for the Racing Thoughts spike (Node 22+).
 // Run: node bench-server.mjs --root <glassroad dir> --out <results dir> [--port 8791] [--media-dir <dir>]
-// Serves the glassroad tree at / and ../arcademy at /arcademy/ (as dev/serve.mjs does), injects spike.js first into
+// Serves the glassroad tree at / and ../arcademy, ../shared, ../vendor at /arcademy/, /shared/, /vendor/ (as dev/serve.mjs does), injects spike.js first into
 // index.html, exposes /__spike/media and /__spike/media-files/<rel> (with HTTP Range) when SPIKE_MEDIA_DIR /
 // --media-dir is configured, and takes the probe's records: POST /__spike/result writes <out>/runs/<run>.json with
 // the engine's memory (PSS of every process under the pid in <out>/current.pid, sampled at each /__spike/mark; Linux /proc only).
@@ -138,6 +138,8 @@ export async function createSpikeServer({ root, out, mediaDir = '', kit = KIT_DE
   const ROOT = resolve(root || '.');
   const OUT = resolve(out || './spike-out');
   const ARCADEMY = resolve(ROOT, '..', 'arcademy');
+  // glassroad's ../../shared (shared pillars) and ../vendor (the one Three.js) imports land on /shared/ and /vendor/
+  const MOUNTS = [['/arcademy/', ARCADEMY], ['/shared/', resolve(ROOT, '..', 'shared')], ['/vendor/', resolve(ROOT, '..', 'vendor')]];
   const MEDIA_DIR = typeof mediaDir === 'string' ? mediaDir.trim() : '';
   await mkdir(join(OUT, 'runs'), { recursive: true });
   const memo = new Map(); // run -> [{ phase, atS, pssMB, procs }]
@@ -270,7 +272,8 @@ export async function createSpikeServer({ root, out, mediaDir = '', kit = KIT_DE
       }
       // static
       let base = ROOT, path = decodeURIComponent(url.pathname);
-      if (path.startsWith('/arcademy/')) { base = ARCADEMY; path = path.slice('/arcademy'.length); }
+      const mount = MOUNTS.find(([pre]) => path.startsWith(pre));
+      if (mount) { base = mount[1]; path = path.slice(mount[0].length - 1); }
       if (path.endsWith('/')) path += 'index.html';
       const file = normalize(join(base, path));
       if (!file.startsWith(base + sep) && file !== base) return send(403, 'text/plain', 'no');
