@@ -7,19 +7,6 @@
 #   Every pattern below compiles cleanly in a net10.0 library and then throws, no-ops, or
 #   silently returns null at runtime on a non-Windows head. The target framework cannot
 #   catch them, so they are caught here instead.
-#
-# GUARD 2 - XAML clr-namespace tripwire.
-#   276 clr-namespace refs in this repo, only 11 carry ";assembly=". A clr-namespace without
-#   ";assembly=" resolves in the LOCAL assembly. Move a XAML-referenced type to CCP.Core and
-#   the app still compiles, then dies at runtime with XamlParseException. Both directions are
-#   checked: an assembly-less prefix must name a type defined under ConditioningControlPanel/,
-#   and a ";assembly=CCP.Core" prefix must name one defined under CCP.Core/. Without the second
-#   half, the remedy this script prints would itself create a permanent blind spot.
-#
-# Deliberately NOT a XAML parser. Known limits: XML comments are stripped, but matching is
-# otherwise textual, so it does not understand nested types, and it accepts either "Foo" or
-# "FooExtension" for "{prefix:Foo}" because WPF appends the Extension suffix for markup
-# extensions. Both are fine - this is a tripwire for moved files, not a type resolver.
 
 set -uo pipefail
 
@@ -27,7 +14,7 @@ set -uo pipefail
 # fail with "No such file or directory" and the script would report success while checking
 # nothing - a guard that fails open is worse than no guard.
 cd "$(dirname "$0")/../.." || exit 1
-for d in CCP.Core ConditioningControlPanel; do
+for d in CCP.Core CCP.Avalonia; do
   [ -d "$d" ] || { echo "FATAL: $d not found - wrong repo root?"; exit 1; }
 done
 
@@ -135,54 +122,6 @@ while IFS= read -r entry; do
   echo "    or an edit above it shifted the line number (correct the number)."
   FAIL=1
 done < "$WORK/baseline.txt"
-
-echo
-echo "== Guard 2: XAML clr-namespace tripwire =="
-
-types_in() {
-  grep -rhoE '\b(class|struct|interface|enum|record)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*' \
-    '--include=*.cs' --exclude-dir=obj --exclude-dir=bin "$1" | awk '{print $2}' | sort -u
-}
-types_in ConditioningControlPanel > "$WORK/app.txt"
-types_in CCP.Core               > "$WORK/core.txt"
-APP_TYPES=$(wc -l < "$WORK/app.txt")
-[ "$APP_TYPES" -gt 0 ] || { echo "FATAL: found 0 types under ConditioningControlPanel/"; exit 1; }
-
-XAML_REFS=0
-while IFS= read -r f; do
-  # Strip XML comments first: a commented-out <local:OldControl/> must not fail the build.
-  perl -0777 -pe 's/<!--.*?-->//gs' "$f" > "$WORK/x.xaml"
-  # prefix<TAB>expected-source, for the two prefix kinds we can resolve.
-  grep -oE 'xmlns:[A-Za-z0-9_]+="clr-namespace:[^"]*"' "$WORK/x.xaml" | sort -u \
-    | sed -E 's/^xmlns:([A-Za-z0-9_]+)="clr-namespace:[^;"]*(;assembly=([^"]*))?"/\1\t\3/' \
-    > "$WORK/prefixes.txt"
-  while IFS=$'\t' read -r p asm; do
-    [ -z "$p" ] && continue
-    case "$asm" in
-      "")         expected="$WORK/app.txt";  where="ConditioningControlPanel/" ;;
-      CCP.Core)   expected="$WORK/core.txt"; where="CCP.Core/" ;;
-      # Third-party / BCL assemblies (PresentationFramework, mscorlib, SkiaSharp, ...) are
-      # somebody else's problem and cannot be resolved from source.
-      *)          continue ;;
-    esac
-    while IFS= read -r t; do
-      [ -z "$t" ] && continue
-      XAML_REFS=$((XAML_REFS + 1))
-      grep -qxF "$t" "$expected" && continue
-      grep -qxF "${t}Extension" "$expected" && continue
-      echo "FAIL $f: '$p:$t' must resolve in $where but $t is not defined there."
-      if [ -z "$asm" ]; then
-        echo "    If it moved to CCP.Core, add ';assembly=CCP.Core' to that xmlns - otherwise the app throws XamlParseException at runtime."
-      else
-        echo "    The xmlns claims CCP.Core but the type is not there - drop ';assembly=CCP.Core' or move the type."
-      fi
-      FAIL=1
-    done < <(grep -oE "\b${p}:[A-Za-z_][A-Za-z0-9_]*" "$WORK/x.xaml" | sed "s/^${p}://" | sort -u)
-  done < "$WORK/prefixes.txt"
-done < <(find ConditioningControlPanel -name '*.xaml' -not -path '*/obj/*' -not -path '*/bin/*')
-
-[ "$XAML_REFS" -gt 0 ] || { echo "FATAL: matched 0 XAML type references - the extraction is broken"; exit 1; }
-echo "checked $XAML_REFS XAML type references against $APP_TYPES app types / $(wc -l < "$WORK/core.txt") Core types"
 
 echo
 [ "$FAIL" -eq 0 ] && echo "All Core guards passed." || echo "Core guards FAILED."

@@ -305,7 +305,6 @@ public sealed class WinterLayerTests
     [Fact]
     public void SettlingPage_IsWalkedTenTimesASecond() => AvaloniaTestDispatcher.Run(() =>
     {
-        Assert.Contains("((_walkSoon || settling) && now - _lastWalk >= 0.1)", WpfMotionParityTests.Wpf("Services/Season/WinterLayer.cs"));
         using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
         var (_, layer) = ShowLayer(scope); double now = 100; layer.Clock = () => now; layer.Tick(0.1f);
         var settle = typeof(WinterLayer).GetField("_settleUntil", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;

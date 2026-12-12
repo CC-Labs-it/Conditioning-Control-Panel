@@ -152,17 +152,11 @@ public class AiCommandAdmissionTests
         Assert.Contains("depth: AiCommandAdmission.FollowUpDepth", src);
         Assert.Contains("PanicQuietProvider?.Invoke()", src);
         Assert.DoesNotContain("depth: 0)", src);
-        // The WPF head seeds its post-panic quiet and panic count into the gate.
-        var wpf = Src("ConditioningControlPanel", "App.AiEffects.cs");
-        Assert.Contains("AiCommandService.PanicQuietProvider = () => Services.Safety.PanicAftermath.TriggersSilenced();", wpf);
-        Assert.Contains("AiCommandService.PanicCountProvider = () => Services.Safety.PanicAftermath.PanicCount;", wpf);
     }
 
     [Fact]
-    public void An_ai_lock_card_follows_the_users_strict_switch_on_both_heads()
+    public void An_ai_lock_card_follows_the_users_strict_switch()
     {
-        Assert.Contains("customStrict: false", Src("ConditioningControlPanel", "App.AiEffects.cs"));
-        Assert.DoesNotContain("customStrict: true", Src("ConditioningControlPanel", "App.AiEffects.cs"));
         Assert.Contains("strictMode: CoreSettings.Current.LockCardStrict", Src("CCP.Avalonia", "CompanionEffects.cs"));
     }
 

@@ -32,9 +32,6 @@ public sealed class PromoCardWindowParityTests
     [Fact]
     public void A_card_is_centred_on_the_working_area_after_the_shrink()
     {
-        var wpf = WpfMotionParityTests.Wpf("Windows/PromoCardWindow.xaml.cs");
-        Assert.Contains("Left = wa.Left + Math.Max(0, (wa.Width - ActualWidth) / 2);", wpf);
-        Assert.Contains("Top = wa.Top + Math.Max(0, (wa.Height - ActualHeight) / 2);", wpf);
         // a 1366 x 728 working area under a 40 px taskbar at the top, 125 %: a 600 x 560 dip card shrunk to fit
         Assert.Equal(new PixelPoint(308, 40 + 7), PromoCardWindow.CentreIn(new PixelRect(0, 40, 1366, 728), new Size(600, 571.2), 1.25));
         // taller than the area: pinned to its top, never above it
@@ -47,9 +44,6 @@ public sealed class PromoCardWindowParityTests
     [Fact]
     public void The_close_coin_has_WPFs_ink_cross_and_the_card_starts_see_through() => Run(() =>
     {
-        var wpf = WpfMotionParityTests.Wpf("Windows/PromoCardWindow.xaml");
-        Assert.Contains("<Path Data=\"M 11,11 L 21,21 M 21,11 L 11,21\"", wpf);
-        Assert.Contains("Opacity = 0;", WpfMotionParityTests.Wpf("Windows/PromoCardWindow.xaml.cs"));
         var card = new PromoCardWindow("a1", "For you", "Message", PromoCardWindowTests.Promo(true), () => Now);
         Assert.Equal(0, card.Opacity);
         var cross = card.FindControl<Path>("CloseCross")!;
@@ -66,9 +60,6 @@ public sealed class PromoCardWindowParityTests
     [Fact]
     public void The_ends_in_tag_turns_about_its_top_left_like_WPF() => Run(() =>
     {
-        var wpf = WpfMotionParityTests.Wpf("Windows/PromoCardWindow.Parts.cs");
-        Assert.Contains("RenderTransform = new RotateTransform(-2), Child = Text(Loc.Get(\"promo_ends_in\")", wpf);
-        Assert.Contains("RenderTransform = new TransformGroup { Children = { new RotateTransform(-2), new TranslateTransform(1, 2) } } });", wpf);
         var card = new PromoCardWindow("a1", "For you", "Message", PromoCardWindowTests.Promo(true), () => Now);
         var stamp = (Grid)card.FindControl<StackPanel>("CountdownPanel")!.Children[0];
         Assert.Null(stamp.RenderTransform);

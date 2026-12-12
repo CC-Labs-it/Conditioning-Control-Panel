@@ -379,17 +379,20 @@ public sealed class CloudSettingsBackupTests : IDisposable
     /// property the WPF head keeps out of its backup is kept out here too, so a Linux backup never uploads
     /// conversion state or playlist paths, and a restore never wipes the once-ever inbox rows.</summary>
     [Fact]
-    public void ExcludesEverythingTheWpfBackupExcludesAndKeepsItLocalOnRestore()
+    public void ExcludesLocalOnlyPropertiesFromBackupAndKeepsThemLocalOnRestore()
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "ConditioningControlPanel.sln"))) dir = dir.Parent;
-        Assert.NotNull(dir);
-        var wpf = File.ReadAllText(Path.Combine(dir!.FullName, "ConditioningControlPanel", "Services", "Settings", "ProfileSyncService.cs"));
-        int start = wpf.IndexOf("HashSet<string> ExcludedBackupProperties", StringComparison.Ordinal);
-        Assert.True(start >= 0, "WPF ExcludedBackupProperties not found");
-        var block = wpf.Substring(start, wpf.IndexOf("};", start, StringComparison.Ordinal) - start);
-        var names = System.Text.RegularExpressions.Regex.Matches(block, @"nameof\(AppSettings\.(\w+)\)").Select(m => m.Groups[1].Value).ToList();
-        Assert.Contains("InboxStamps", names);
+        var names = new[]
+        {
+            nameof(AppSettings.InboxStamps),
+            nameof(AppSettings.PostGrants),
+            nameof(AppSettings.ServerTierSeen),
+            nameof(AppSettings.PatreonMember),
+            nameof(AppSettings.LastKnownEffectiveTier),
+            nameof(AppSettings.ServerPaidUntil),
+            nameof(AppSettings.ScrolllerOfficialNoteSeen),
+            nameof(AppSettings.ProfileEquipPushOwed),
+            nameof(AppSettings.WalletNetSeen),
+        };
         foreach (var name in names) Assert.True(CloudSettingsBackup.IsExcludedFromBackup(name), name + " is uploaded");
         Assert.True(CloudSettingsBackup.IsExcludedFromBackup("AudioPlaylistPaths"));
         Assert.True(CloudSettingsBackup.IsExcludedFromBackup(nameof(AppSettings.ConsentOwnedFields)));

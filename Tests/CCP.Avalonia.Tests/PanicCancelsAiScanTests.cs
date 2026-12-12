@@ -12,10 +12,6 @@ public sealed class PanicCancelsAiScanTests
     [InlineData("CCP.Avalonia/Views/Windows/MainShellWindow.PanicKey.cs", "internal void HandlePanicKeyPress(DateTime now)", "CancelPendingAi();")]
     [InlineData("CCP.Avalonia/Views/Windows/PanicSurfaces.cs", "internal static IReadOnlyList<Surface> All", "MainShellWindow.CancelPendingAi()")]   // tray + voice (PanicSurfacesTests)
     [InlineData("CCP.Core/Services/RemoteControl/RemoteCommands.cs", "public static void StopEffects(bool force", "if (force) Commands.AiCommandService.CancelAll();")]
-    [InlineData("ConditioningControlPanel/MainWindow/MainWindow.xaml.cs", "private void HandlePanicKeyPress()", "CancelPendingAi();")]
-    [InlineData("ConditioningControlPanel/MainWindow/MainWindow.xaml.cs", "private void RunEmergencyPanicTeardown()", "CancelPendingAi();")]
-    [InlineData("ConditioningControlPanel/MainWindow/MainWindow.RemoteControl.cs", "internal bool TriggerPanicFromRemote()", "CancelPendingAi();")]
-    [InlineData("ConditioningControlPanel/Services/RemoteControlService.cs", "private void StopAllRemoteEffects(RemoteEndCause cause)", "if (force) MainWindow.CancelPendingAi();")]   // main 28078c756: RemoteEndCause, force = Panic
     public void PanicRouteCancelsPendingAi(string file, string signature, string call)
     {
         var src = File.ReadAllText(Path.Combine(RepoRoot(), file)).ReplaceLineEndings("\n");   // CRLF checkouts (windows-latest)

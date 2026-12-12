@@ -15,8 +15,8 @@ def registry(installed):
 
 
 class FileAssociationTests(unittest.TestCase):
-    def test_expectations_match_both_installer_scripts(self):
-        for script in ('installer.iss', 'installer-avalonia.iss'):
+    def test_expectations_match_installer_script(self):
+        for script in ('installer-avalonia.iss',):
             with self.subTest(script=script):
                 rows = assoc.script_rows((assoc.REPO / script).read_text(encoding='utf-8'))
                 self.assertEqual(assoc.expected(r'{app}\{#MyAppExeName}'), rows)

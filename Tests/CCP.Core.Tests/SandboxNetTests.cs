@@ -162,7 +162,7 @@ public sealed class SandboxNetTests
     public void NoProductCodeOptsOutOfTheDefaultProxy()
     {
         var optOut = new Regex(@"\bUseProxy\b|\.Proxy\s*=|\bProxy\s*=\s*new\b|new\s+WebProxy\b");
-        var hits = Scan(new[] { "CCP.Core", "CCP.Avalonia", "ConditioningControlPanel", "CCP.VR" }, "*.cs", optOut)
+        var hits = Scan(new[] { "CCP.Core", "CCP.Avalonia", "CCP.VR" }, "*.cs", optOut)
             .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}VideoDownloader.cs:"))
             // The VR home bridge upstream (WPF 7.4.7) refuses in the sandbox itself, before DNS (tested below).
             .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}VrBridgeNet.cs:"));

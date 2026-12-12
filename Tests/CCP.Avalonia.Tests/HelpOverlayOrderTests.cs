@@ -78,7 +78,7 @@ public sealed class HelpOverlayOrderTests
     [Fact]
     public void PrizeCounterAndRainSitBetweenAvatarAndTheModdingGuideAsInWpf()
     {
-        foreach (var file in new[] { "ConditioningControlPanel/MainWindow/MainWindow.xaml", "CCP.Avalonia/Views/Windows/MainShellWindow.axaml" })
+        foreach (var file in new[] { "CCP.Avalonia/Views/Windows/MainShellWindow.axaml" })
         {
             var at = Positions(file);
             for (var i = 1; i < at.Length; i++)

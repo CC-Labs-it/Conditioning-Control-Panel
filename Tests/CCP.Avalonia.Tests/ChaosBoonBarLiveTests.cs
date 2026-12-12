@@ -113,7 +113,7 @@ public sealed class ChaosBoonBarLiveTests
         await AvaloniaTestDispatcher.RunAsync(() =>
         {
             Setup();
-            var source = Path.Combine(RepoRoot(), "ConditioningControlPanel", "assets", "Chaos", "boons");
+            var source = Path.Combine(RepoRoot(), "Assets", "Chaos", "boons");
             var output = Path.Combine(AppContext.BaseDirectory, "assets", "Chaos", "boons");
             var expected = Directory.GetFiles(source, "*.png", SearchOption.AllDirectories)
                 .Select(p => Path.GetRelativePath(source, p))

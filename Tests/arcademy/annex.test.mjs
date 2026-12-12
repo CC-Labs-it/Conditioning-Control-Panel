@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
-import { annexProgress } from '../../ConditioningControlPanel/Resources/web/arcademy/core/annex-progress.js';
+import { annexProgress } from '../../Assets/web/arcademy/core/annex-progress.js';
 
 const roster = Array.from({ length: 10 }, (_, i) => ({ key: String(i) }));
 test('Annex opens at 75 stars, including partial and missing cards', () => {
@@ -68,7 +68,7 @@ async function fixture(file, overrides = {}) {
     './docs.js': { MASCOT_PAGES: [], INTAKE_SHEET: {} }, './charts.js': { renderChart: () => new Node() },
     ...overrides,
   };
-  const url = new URL('../../ConditioningControlPanel/Resources/web/arcademy/annex/' + file, import.meta.url);
+  const url = new URL('../../Assets/web/arcademy/annex/' + file, import.meta.url);
   const mod = new vm.SourceTextModule(await readFile(url, 'utf8'), {context, initializeImportMeta: meta => { meta.url = url.href; }});
   await mod.link(name => new vm.SyntheticModule(Object.keys(deps[name]), function() {
     for (const [k,v] of Object.entries(deps[name])) this.setExport(k,v);
@@ -123,7 +123,7 @@ test('late mask cannot restart departed slide; revisit reuses decoded mask', asy
 });
 
 test('camera feeds undo the campus wide-window pillarbox (no half-tile shift)', async () => {
-  const web = new URL('../../ConditioningControlPanel/Resources/web/arcademy/', import.meta.url);
+  const web = new URL('../../Assets/web/arcademy/', import.meta.url);
   const campus = await readFile(new URL('styles.css', web), 'utf8');
   const cams = await readFile(new URL('annex/cams.css', web), 'utf8');
   // the campus rule the feeds inherit through `campus-plan`

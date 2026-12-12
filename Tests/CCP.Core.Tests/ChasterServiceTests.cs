@@ -162,7 +162,7 @@ public class ChasterServiceTests : IDisposable
     private static string RepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "ConditioningControlPanel", "Localization"))) dir = dir.Parent;
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "CCP.Core", "Localization"))) dir = dir.Parent;
         return dir?.FullName ?? throw new DirectoryNotFoundException("repo root");
     }
 
@@ -225,9 +225,6 @@ public class ChasterServiceTests : IDisposable
 
         Assert.Equal(1, raised);
         Assert.Equal(ChasterService.SafetyHold, service.SafetyHoldRemaining);
-        var chip = File.ReadAllText(Path.Combine(RepoRoot(), "ConditioningControlPanel", "Controls", "ChasterRailChip.cs"));
-        Assert.Contains("chaster.LockChanged += OnServiceChanged;", chip);
-        Assert.Contains("Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(Apply));", chip);
     }
 
     /// <summary>TAB-9. A red flash whose ring ran out still books +5:00 (and the ladder, the rail
@@ -249,8 +246,6 @@ public class ChasterServiceTests : IDisposable
         Assert.False(pop.Unprompted || seen[1].Unprompted);
         Assert.Null(CirceLines.ForBooking(NatashasFavourite.EventId, seen[0]));
         Assert.Equal(CirceMoment.Popped, CirceLines.ForBooking(NatashasFavourite.EventId, seen[1]));
-        var lines = File.ReadAllText(Path.Combine(RepoRoot(), "ConditioningControlPanel", "MainWindow", "MainWindow.CirceLines.cs"));
-        Assert.Contains("CirceLines.ForBooking(eventId, booking)", lines);
     }
 
     [Fact]

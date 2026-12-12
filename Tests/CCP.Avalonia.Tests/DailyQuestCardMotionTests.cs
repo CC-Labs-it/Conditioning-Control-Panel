@@ -129,11 +129,6 @@ public sealed class DailyQuestCardMotionTests
             AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
-        var wpf = WpfMotionParityTests.Wpf("Views/Controls/DailyQuestCard.xaml");
-        Assert.Contains("d:DesignWidth=\"257\" d:DesignHeight=\"320\"", wpf);
-        var header = wpf[..wpf.IndexOf("d:DesignHeight=\"320\">", StringComparison.Ordinal)];
-        Assert.DoesNotContain("MaxWidth=", header);
-        Assert.DoesNotContain("MaxHeight=", header);
         var card = new DailyQuestCard();
         Assert.True(double.IsPositiveInfinity(card.MaxWidth));
         Assert.True(double.IsPositiveInfinity(card.MaxHeight));

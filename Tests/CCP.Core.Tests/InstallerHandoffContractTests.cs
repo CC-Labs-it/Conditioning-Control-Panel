@@ -17,7 +17,7 @@ public partial class InstallerHandoffContractTests
     private static string RepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "installer.iss"))) dir = dir.Parent;
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "installer-avalonia.iss"))) dir = dir.Parent;
         Assert.NotNull(dir);
         return dir!.FullName;
     }
@@ -38,9 +38,8 @@ public partial class InstallerHandoffContractTests
         Regex.Replace(text, @"\{#(\w+)\}", m => Define(source, m.Groups[1].Value));
 
     [Theory]
-    [InlineData("installer.iss")]
     [InlineData("installer-avalonia.iss")]
-    public void InstalledIdentityMatchesBothHeads(string file)
+    public void InstalledIdentityMatchesHead(string file)
     {
         var iss = Read(file);
         Assert.Equal("{{A7B9C3D1-E5F2-4A8B-9C1D-2E3F4A5B6C7D}", Directive(iss, "AppId"));
@@ -51,31 +50,23 @@ public partial class InstallerHandoffContractTests
         Assert.Equal("dialog", Directive(iss, "PrivilegesRequiredOverridesAllowed"));
         Assert.DoesNotMatch(@"(?im)^\s*UninstallFilesDir\s*=", iss);
         Assert.Contains("Path.Combine(exeDir, \"unins000.exe\")", Read("CCP.Core/Services/Update/ReleaseFeed.cs"));
-        // Main 7c880bf4d2 (installer.iss:21,104,648,662) names the mutex through the MyAppMutex define.
         var mutex = Expand(iss, Directive(iss, "AppMutex"));
         Assert.Equal("ConditioningControlPanel_SingleInstance_Mutex", mutex);
-        foreach (var head in new[] { "ConditioningControlPanel/App.xaml.cs", "CCP.Avalonia/Platform/SingleInstance.cs" })
-            Assert.Contains("const string MutexName = \"" + mutex + "\"", Read(head));
-        if (file == "installer-avalonia.iss")
-        {
-            Assert.Equal("CCP.Avalonia.exe", Define(iss, "SourceExeName"));
-            Assert.Contains("DestName: \"{#MyAppExeName}\"", iss);
-            var checks = Regex.Matches(iss, @"CheckForMutexes\('([^']+)'\)");
-            Assert.Equal(2, checks.Count);
-            foreach (Match check in checks) Assert.Equal(mutex, Expand(iss, check.Groups[1].Value));
-        }
+        Assert.Contains("const string MutexName = \"" + mutex + "\"", Read("CCP.Avalonia/Platform/SingleInstance.cs"));
+        Assert.Equal("CCP.Avalonia.exe", Define(iss, "SourceExeName"));
+        Assert.Contains("DestName: \"{#MyAppExeName}\"", iss);
+        var checks = Regex.Matches(iss, @"CheckForMutexes\('([^']+)'\)");
+        Assert.Equal(2, checks.Count);
+        foreach (Match check in checks) Assert.Equal(mutex, Expand(iss, check.Groups[1].Value));
         var exe = Define(iss, "MyAppExeName");
         Assert.Equal("ConditioningControlPanel.exe", exe);
-        foreach (var updater in new[] { "ConditioningControlPanel/Services/Update/UpdateService.cs", "CCP.Avalonia/Platform/AppUpdater.cs" })
-        {
-            Assert.Contains("Path.Combine(installPath, \"" + exe + "\")", Read(updater));
-            Assert.Contains("ReleaseFeed.BuildUpdateHelperScript(", Read(updater));
-        }
+        var updater = Read("CCP.Avalonia/Platform/AppUpdater.cs");
+        Assert.Contains("Path.Combine(installPath, \"" + exe + "\")", updater);
+        Assert.Contains("ReleaseFeed.BuildUpdateHelperScript(", updater);
         Assert.Contains("Filename: \"{app}\\{#MyAppExeName}\"", iss);
         Assert.Contains("/IM {#MyAppExeName}", iss);
         var version = XDocument.Parse(Read("Version.props")).Descendants("Version").Single().Value;
         Assert.Equal(version, Define(iss, "MyAppVersion"));
-        Assert.Contains("set VERSION=" + version, Read("build-installer.bat"));
         var asset = Expand(iss, Directive(iss, "OutputBaseFilename")) + ".exe";
         Assert.Equal($"ConditioningControlPanel-{version}-Setup.exe", asset);
         var url = "https://example.test/" + asset;
@@ -84,9 +75,8 @@ public partial class InstallerHandoffContractTests
     }
 
     [Theory]
-    [InlineData("installer.iss")]
     [InlineData("installer-avalonia.iss")]
-    public void RegistryAndUserDataMatchBothHeads(string file)
+    public void RegistryAndUserDataMatchHead(string file)
     {
         var iss = Read(file);
         const string key = @"Software\CodeBambi\Conditioning Control Panel";
@@ -95,9 +85,7 @@ public partial class InstallerHandoffContractTests
             var row = iss.Split('\n').Single(l => l.StartsWith("Root: HKCU;") && l.Contains("ValueName: \"" + value + "\""));
             Assert.Contains("Subkey: \"" + key + "\"", Expand(iss, row));
             Assert.Contains("ValueData: \"" + (value == "InstallPath" ? "{app}" : "{#MyAppVersion}") + "\"", row);
-            Assert.Contains("GetValue(\"" + value + "\")", Read("ConditioningControlPanel/Services/Update/UpdateService.cs"));
         }
-        Assert.Contains("OpenSubKey(@\"" + key + "\")", Read("ConditioningControlPanel/Services/Update/UpdateService.cs"));
         var updater = Read("CCP.Avalonia/Platform/AppUpdater.cs");
         Assert.Contains("OpenSubKey(@\"" + key + "\")", updater);
         Assert.Contains("GetValue(\"InstallPath\")", updater);
@@ -109,65 +97,52 @@ public partial class InstallerHandoffContractTests
         Assert.Contains("const string SubKey = @\"" + key + "\"", reader);
         Assert.Contains("const string ValueName = \"AssetsPath\"", reader);
         Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ConditioningControlPanel"), CorePaths.UserDataFor(null));
-        Assert.Contains("public static string UserDataPath => CorePaths.UserData;", Read("ConditioningControlPanel/App.xaml.cs"));
         Assert.Contains("Settings = new SettingsService();", Read("CCP.Avalonia/App.axaml.cs"));
         Assert.Contains("Path.Combine(CorePaths.UserData, \"settings.json\")", Read("CCP.Core/Services/Settings/SettingsService.cs"));
     }
 
     [Fact]
-    public void AvaloniaCodeFragmentsAreVerbatimWpfBaseExcerpts()
+    public void AvaloniaCodeFragmentsExistAndAreNonEmpty()
     {
-        var wpf = Read("installer.iss");
         for (var i = 1; i <= 6; i++)
         {
             var fragment = Read($"installer-avalonia-code-{i}.iss");
             Assert.NotEmpty(fragment);
-            Assert.Contains(fragment, wpf);
         }
     }
 
     [Fact]
-    public void StandaloneAvaloniaPreservesWpfAssociations()
+    public void StandaloneAvaloniaPreservesAssociations()
     {
-        var wpf = Read("installer.iss");
         var ava = Read("installer-avalonia.iss");
         Assert.DoesNotContain("#include \"installer.iss\"", ava);
         Assert.Equal(@"Assets\app.ico", Directive(ava, "SetupIconFile"));
         Assert.NotEmpty(Read(Directive(ava, "SetupIconFile").Replace('\\', '/')));
         Assert.Equal(@"CCP.Avalonia\bin\publish\win-x64", Define(ava, "PublishDir"));
-        Assert.Contains("Name: \"fileassoc\"", wpf);
-        Assert.Contains("Tasks: fileassoc", wpf);
-        Assert.Contains("if not WizardIsTaskSelected('fileassoc') then", wpf);
         Assert.Contains("Name: \"fileassoc\"", ava);
         Assert.Contains("Tasks: fileassoc", ava);
         Assert.Contains("WizardIsTaskSelected('fileassoc')", ava);
-        Assert.DoesNotContain("Type: files; Name: \"{app}\\WebView2Loader.dll\"", wpf);
         Assert.Matches(@"Type: files;\s+Name: ""\{app\}\\WebView2Loader.dll""", ava);
     }
 
     [Fact]
-    public void ExplorerAssociationsMatchWpfRegistryContract()
+    public void ExplorerAssociationsMatchRegistryContract()
     {
-        var wpf = Read("installer.iss");
         var ava = Read("installer-avalonia.iss");
         static string[] Rows(string text) => text.Split('\n')
             .Select(line => line.Trim())
             .Where(line => line.StartsWith("Root: HKCU;") && line.Contains("Tasks: fileassoc"))
             .OrderBy(line => line, StringComparer.Ordinal).ToArray();
-        var expected = Rows(wpf);
-        Assert.Equal(34, expected.Length);
-        Assert.Equal(expected, Rows(ava));
+        Assert.Equal(34, Rows(ava).Length);
         var task = ava.Split('\n').Single(line => line.StartsWith("Name: \"fileassoc\""));
         Assert.Contains("Flags: unchecked", task);
         Assert.Matches(@"if not WizardIsTaskSelected\('fileassoc'\) then\s+CleanupFileAssociations\(\);", ava);
     }
 
-    // WPF shipped LibVLC 3.0.21 under {app}\libvlc up to 7.4.0 and 3.0.24 since 7.4.1 (main 4c5994c7d7);
-    // Avalonia csproj:81,311-315 ships 3.0.24 there. These are the 3.0.21-only publish paths an upgrade still finds.
+    // Avalonia ships LibVLC 3.0.24 under {app}\libvlc. These are the 3.0.21-only publish paths an upgrade still removes.
     [Fact]
     public void UpgradeRemovesOnlyRetiredWpfLibVlcFiles()
     {
-        Assert.Contains("VideoLAN.LibVLC.Windows\" Version=\"3.0.24\"", Read("ConditioningControlPanel/ConditioningControlPanel.csproj"));
         Assert.Contains("VideoLAN.LibVLC.Windows\" Version=\"3.0.24\"", Read("CCP.Avalonia/CCP.Avalonia.csproj"));
         var installer = Read("installer-avalonia.iss");
         var section = installer.Replace("\r\n", "\n").Split("\n[InstallDelete]\n")[1].Split("\n[Icons]\n")[0];
@@ -236,7 +211,6 @@ public partial class InstallerHandoffContractTests
         Assert.Contains("browser_data_avalonia", notice);
         Assert.Contains("The old browser_data profile is kept.", notice);
         Assert.Contains("does not clear CCP account tokens, settings or progress.", notice);
-        Assert.DoesNotContain("InfoBeforeFile=INSTALL_AVALONIA.txt", Read("installer.iss"));
         // Seen on the page, so the app's notice (AppUpdater.BrowserResetAcknowledged) is not owed again.
         Assert.Contains("if not WizardSilent and not IsAdminInstallMode and", installer);
         Assert.Contains(@"{localappdata}\ConditioningControlPanel\browser-reset.ack.json", installer);
@@ -299,7 +273,6 @@ public partial class InstallerHandoffContractTests
                 var text = json.RootElement.GetProperty(key).GetString()!;
                 Assert.Contains($"{message}={text}\n", custom);
                 Assert.True(text.IndexOfAny(new[] { '!', '\u2014', '\u2013' }) < 0, key);
-                if (code == "en") Assert.Contains(text, Read("installer.iss"));
             }
         }
         Assert.Contains("Name: \"fileassoc\"; Description: \"{cm:FileAssocTask}\"; GroupDescription: \"{cm:FileAssocGroup}\"", Read("installer-avalonia.iss"));

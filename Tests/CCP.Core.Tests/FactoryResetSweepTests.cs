@@ -84,9 +84,8 @@ public sealed class FactoryResetSweepTests
     }
 
     [Theory]
-    [InlineData("ConditioningControlPanel/Views/Controls/AppSettings/DataSettingsSection.xaml.cs", "private void PerformFactoryReset()")]
     [InlineData("CCP.Avalonia/Views/Controls/AppSettings/DataSettingsSection.axaml.cs", "private bool PerformFactoryReset(out string failure)")]
-    public void Both_heads_seal_move_then_sweep_and_relaunch_past_the_exit_window(string file, string signature)
+    public void Avalonia_head_seals_moves_then_sweeps_and_relaunches_past_the_exit_window(string file, string signature)
     {
         var src = File.ReadAllText(Path.Combine(RepoRoot(), file));
         int start = src.IndexOf(signature, StringComparison.Ordinal);
