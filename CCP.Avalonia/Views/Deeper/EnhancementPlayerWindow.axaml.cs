@@ -1309,6 +1309,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 var playing = parts[2] == "1";
                 if (playing != _isPlaying)
                 {
+                    // Preview bugs 12 and 27: a start from the page (its own controls, an autoplay) is a start too,
+                    // so a reactive enhancement with the camera off gets the same one banner offer as the Play button.
+                    if (playing) OfferWebcamBeforePlay();
                     _isPlaying = playing;
                     _txtPlayPauseGlyph.Kind = playing ? IconKind.Pause : IconKind.Play;
                 }

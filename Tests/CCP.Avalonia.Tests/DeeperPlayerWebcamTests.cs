@@ -383,6 +383,61 @@ public sealed class DeeperPlayerWebcamTests
         return Task.CompletedTask;
     });
 
+    /// <summary>Preview bugs 12 and 27 (Mort's log, 11 December): the panic key closed the camera, and a reactive
+    /// enhancement then played in the already-open player with a dead camera and no banner, because the banner
+    /// was remembered once per loaded enhancement. A camera stopped by anything but the player's own button now
+    /// earns one more offer at the next start; the offer only shows the banner and never opens the camera, and it
+    /// stays away without consent, with the camera held off, and after the player's own stop button.</summary>
+    [Theory]
+    [InlineData("panic", true)]
+    [InlineData("no-consent", false)]
+    [InlineData("held-off", false)]
+    [InlineData("player-button", false)]
+    public Task CameraStoppedAfterTheOfferOffersTheBannerAgain(string how, bool expectBanner) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        var settings = CoreSettings.Current;
+        var old = (settings.WebcamConsentGiven, settings.WebcamConsentVersion, settings.CameraHeldOff, WebcamTracker.SourceFactory, EnhancementHostService.WebcamProvider);
+        var source = new Source();
+        WebcamTracker.SourceFactory = () => source;
+        settings.WebcamConsentGiven = true;
+        settings.WebcamConsentVersion = WebcamConsent.ConsentVersion;
+        settings.CameraHeldOff = false;
+        var player = new EnhancementPlayerWindow(WebcamEnhancement(), null);
+        try
+        {
+            player.Show();
+            PrepareAudio(player);
+            var banner = player.FindControl<Border>("WebcamBanner")!;
+            var eye = player.FindControl<Button>("BtnEyeTracking")!;
+            Assert.True(await WebcamTracker.Instance.StartAsync());
+            await Until(() => (eye.Content as IconLabel)?.Key == "deeper_player_btn_eye_tracking_stop");
+            Play(player);                                   // first start, camera on: asked, nothing shown
+            Assert.False(banner.IsVisible);
+            Play(player);                                   // pause
+            if (how == "no-consent") { settings.WebcamConsentGiven = false; settings.WebcamConsentVersion = ""; }
+            if (how == "held-off") settings.CameraHeldOff = true;
+            if (how == "player-button") Click(eye);
+            else await WebcamTracker.Instance.StopAsync();  // the panic key's StopCameraForPanic does the same
+            await Until(() => !WebcamTracker.Instance.IsRunning && (eye.Content as IconLabel)?.Key == "deeper_player_btn_eye_tracking_start");
+            int opens = source.Opens;
+            Play(player);                                   // the next start of the same enhancement
+            Assert.Equal(expectBanner, banner.IsVisible);
+            await Task.Delay(200);
+            Assert.False(WebcamTracker.Instance.IsRunning || WebcamTracker.Instance.IsStarting);
+            Assert.Equal(opens, source.Opens);              // the offer never opens the camera by itself
+            banner.IsVisible = false;                       // dismissed
+            Play(player); Play(player);                     // pause, play: no nag
+            Assert.False(banner.IsVisible);
+        }
+        finally
+        {
+            player.Close();
+            await WebcamTracker.Instance.StopAsync();
+            (settings.WebcamConsentGiven, settings.WebcamConsentVersion, settings.CameraHeldOff, WebcamTracker.SourceFactory, EnhancementHostService.WebcamProvider) = old;
+        }
+    });
+
     /// <summary>WPF wires one handler (EnhancementPlayerWindow.xaml:604, Click="BtnEyeTracking_Click", :861): the button's
     /// consent, start, stop and label live in EnhancementPlayerWindow.Webcam.cs, and no second code-behind route
     /// (the old logging stub) answers the same click.</summary>
