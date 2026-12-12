@@ -50,8 +50,12 @@ namespace ConditioningControlPanel.Services.Companion
         public int FramesTotal { get; private set; }
         public int FramesDone { get; private set; }
 
-        /// <summary>0..1 over this run's frames (1 when nothing is left).</summary>
-        public double Progress => FramesTotal == 0 ? 1 : (double)FramesDone / FramesTotal;
+        /// <summary>Frames of the clips an earlier run already wrote into this look's pack.</summary>
+        public int FramesAlreadyIn { get; private set; }
+
+        /// <summary>0..1 over the whole look: the clips already in count as done, so a resumed bake starts part way
+        /// (preview bug 34). 1 when nothing is left.</summary>
+        public double Progress => FramesTotal == 0 ? 1 : (double)(FramesAlreadyIn + FramesDone) / (FramesAlreadyIn + FramesTotal);
 
         /// <summary>True once every clip is in.</summary>
         public bool Done => _clip >= _todo.Count;
@@ -71,20 +75,27 @@ namespace ConditioningControlPanel.Services.Companion
             if (_w != Width || _h != Height || _fps != Fps)
                 throw new InvalidDataException($"the page bakes {_w}x{_h} at {_fps} fps, the tube plays {Width}x{Height} at {Fps}");
             var skipped = new List<string>();
+            int alreadyIn = 0;
             foreach (var c in baking["clips"] as JArray ?? new JArray())
             {
                 var name = (string?)c["name"];
                 int frames = (int?)c["frames"] ?? 0;
                 if (string.IsNullOrEmpty(name) || frames <= 0 || frames > 2000 || !IsClipName(name)) continue;
-                if (!_shipped.TryGetValue(name, out int ms) || Avatar3dClipWriter.FrameDurations(frames, _fps).Sum() != ms
-                    || _writer.Has(ClipPrefix + name + ".webp"))
+                if (!_shipped.TryGetValue(name, out int ms) || Avatar3dClipWriter.FrameDurations(frames, _fps).Sum() != ms)
                 {
                     skipped.Add(name);
+                    continue;
+                }
+                if (_writer.Has(ClipPrefix + name + ".webp"))
+                {
+                    skipped.Add(name);
+                    alreadyIn += frames;
                     continue;
                 }
                 _todo.Add((name, frames));
             }
             Skipped = skipped;
+            FramesAlreadyIn = alreadyIn;
             FramesTotal = _todo.Sum(c => c.Frames);
         }
 

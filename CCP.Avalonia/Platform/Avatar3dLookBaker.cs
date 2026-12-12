@@ -245,6 +245,7 @@ internal static class Avatar3dLookBaker
                     if (run.Job.Skipped.Count > 0) Log.Debug("Avatar3d bake: shipped clips kept for {Clips}", string.Join(", ", run.Job.Skipped));
                 }
                 catch (Exception ex) { Fail(run, ex.Message); return; }
+                ProgressChanged?.Invoke(run.Hash, run.Job.Progress);   // a resumed look shows its share at once (preview bug 34)
                 Ask(run);
                 break;
             case "frame":
