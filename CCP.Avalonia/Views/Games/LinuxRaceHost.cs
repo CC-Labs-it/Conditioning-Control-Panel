@@ -15,11 +15,18 @@ using ConditioningControlPanel.Avalonia.Views.Windows;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 namespace ConditioningControlPanel.Avalonia.Views.Games;
-/// <summary>B2 (#3702) step 3: the owned Electron race shell, one process group per race. Its GameWindow is never shown
-/// and keeps the whole Glassroad session (GameWindow.Glassroad.cs); this class only owns the process and its pipe.</summary>
+/// <summary>B2 (#3702) step 3, generalized: the owned Linux Electron 3D game shell (Assets/web/glassroad-shell), one process
+/// group per game session (Racing Thoughts and every GameWindow.GameShellGames page). Its GameWindow is never shown and keeps
+/// the whole game session; this class only owns the process and its pipe. Sessions of different games may run at once.</summary>
 internal sealed class LinuxRaceHost : IDisposable
 {
-    internal static LinuxRaceHost? Current { get; private set; }
+    private static readonly List<LinuxRaceHost> Live = new();
+    /// <summary>The newest live shell (null when none runs).</summary>
+    internal static LinuxRaceHost? Current { get { lock (Live) return Live.Count == 0 ? null : Live[^1]; } }
+    internal static LinuxRaceHost[] All { get { lock (Live) return Live.ToArray(); } }
+    /// <summary>Thread-safe (the panic watchdog calls it off the UI thread): every shell's process group dies.</summary>
+    internal static void KillAll() { foreach (var host in All) host.Kill(); }
+    internal static void DisposeAll() { foreach (var host in All) host.Dispose(); }
     internal static Func<MainShellWindow?> Shell = () => MainShellWindow.Current;
     private readonly GameWindow _window;
     private readonly Process _process;
@@ -36,11 +43,12 @@ internal sealed class LinuxRaceHost : IDisposable
     internal bool IsWebKitHelper { get; }
     internal bool InFront { get; private set; }
     internal bool IsAlive => Volatile.Read(ref _closed) == 0;
-    /// <summary>The race session window while the live shell has focus (TryGamePauseOnEscape's front game).</summary>
-    internal static GameWindow? InFrontWindow => Current is { InFront: true, IsAlive: true } host ? host._window : null;
+    /// <summary>The game session window whose live shell has focus (TryGamePauseOnEscape's front game).</summary>
+    internal static GameWindow? InFrontWindow => All.LastOrDefault(h => h is { InFront: true, IsAlive: true })?._window;
     internal static string? EnginePath => RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64
         ? Path.Combine(RaceEngineFetcher.DefaultRoot, RaceEngineManifest.For(RuntimeInformation.ProcessArchitecture).DirectoryName, "electron") : null;
     internal static string ShellPath => Path.Combine(AppContext.BaseDirectory, "Resources", "web", "glassroad-shell", "main.js");
+    internal static bool IsElectronInstalled => OperatingSystem.IsLinux() && EnginePath is { } engine && File.Exists(engine) && File.Exists(ShellPath);
     internal static string ProbeScriptPath => Path.Combine(AppContext.BaseDirectory, "packaging", "linux", "rt-engine-check.sh");
     internal static Func<string, string, CancellationToken, Task<string?>> ProbeEngine = ProbeEngineAsync;
     // The helper owns the namespace decision and licence gate. Only its documented argument is accepted.
@@ -99,9 +107,9 @@ internal sealed class LinuxRaceHost : IDisposable
             SetIfUnset(env, "VK_LOADER_DRIVERS_SELECT", "*nvidia*");
             return;
         }
-        bool hasAmd = gpus.Any(g => !g.IsVirtual && g.VendorId == 0x1002);
-        bool hasIntel = gpus.Any(g => !g.IsVirtual && g.VendorId == 0x8086);
-        if (hasAmd && hasIntel)
+        bool hasDiscreteAmd = gpus.Any(g => !g.IsVirtual && g.VendorId == 0x1002 && !GlassroadHostRules.IsIntegratedAmdApu(g.DeviceId));
+        bool hasIntegrated = gpus.Any(g => !g.IsVirtual && (g.VendorId == 0x8086 || (g.VendorId == 0x1002 && GlassroadHostRules.IsIntegratedAmdApu(g.DeviceId))));
+        if (hasDiscreteAmd && hasIntegrated)
             SetIfUnset(env, "DRI_PRIME", "1");
     }
 
@@ -129,24 +137,29 @@ internal sealed class LinuxRaceHost : IDisposable
         try
         {
             if (!process.Start()) throw new IOException("Race shell did not start");
-            ConditioningControlPanel.Avalonia.Controls.Fx.TopLevelFrameSource.ExternalRacePaused = true;
-            host = new LinuxRaceHost(window, process, launchBackend: LaunchBackend, serverOrigin: url.GetLeftPart(UriPartial.Authority)) { _pausedFrameClock = 1 };
-            host.Send(new { type = "launch", url = url.AbsoluteUri }); return host.StartReading();
+            host = new LinuxRaceHost(window, process, launchBackend: LaunchBackend, serverOrigin: url.GetLeftPart(UriPartial.Authority));
+            host.Send(LaunchFrame(url)); return host.StartReading();
         }
         catch
         {
-            if (host != null) { host.Kill(); host._watch.Stop(); Current = null; }
-            else
-            {
-                ConditioningControlPanel.Avalonia.Controls.Fx.TopLevelFrameSource.ExternalRacePaused = false;
-                try { kill(process.Id, 9); kill(-process.Id, 9); } catch { }
-            }
+            if (host != null) { host.Kill(); host._watch.Stop(); host.Unlist(); }
+            else try { kill(process.Id, 9); kill(-process.Id, 9); } catch { }
             process.Dispose();
-            throw; // the caller shows the race card with rt_engine_start_failed
+            throw; // the caller shows the race card with rt_engine_start_failed, or the game in-process
         }
     }
 
     internal static Func<(string FileName, string[] Args)?>? WebKitRaceCommand;
+
+    /// <summary>A unit-test process: no real shell or helper is ever spawned from it.</summary>
+    internal static bool InTestHost
+    {
+        get
+        {
+            var entry = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name ?? "";
+            return entry.StartsWith("testhost", StringComparison.OrdinalIgnoreCase) || entry.EndsWith(".Tests", StringComparison.OrdinalIgnoreCase);
+        }
+    }
 
     internal static (string FileName, string[] Args)? ResolveWebKitRaceCommand()
     {
@@ -154,10 +167,7 @@ internal sealed class LinuxRaceHost : IDisposable
         if (!OperatingSystem.IsLinux()
             || global::Avalonia.Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime)
             return null;
-        var entry = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name ?? "";
-        if (entry.StartsWith("testhost", StringComparison.OrdinalIgnoreCase)
-            || entry.EndsWith(".Tests", StringComparison.OrdinalIgnoreCase))
-            return null;
+        if (InTestHost) return null;
         var exe = Environment.ProcessPath;
         if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return null;
         if (Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
@@ -188,19 +198,14 @@ internal sealed class LinuxRaceHost : IDisposable
         try
         {
             if (!process.Start()) throw new IOException("WebKit race helper did not start");
-            ConditioningControlPanel.Avalonia.Controls.Fx.TopLevelFrameSource.ExternalRacePaused = true;
-            host = new LinuxRaceHost(window, process, launchBackend: LaunchBackend, serverOrigin: null, isWebKitHelper: true) { _pausedFrameClock = 1 };
+            host = new LinuxRaceHost(window, process, launchBackend: LaunchBackend, serverOrigin: null, isWebKitHelper: true);
             host.Send(new { type = "launch", url = url.AbsoluteUri });
             return Task.FromResult<LinuxRaceHost?>(host.StartReading());
         }
         catch
         {
-            if (host != null) { host.Kill(); host._watch.Stop(); Current = null; }
-            else
-            {
-                ConditioningControlPanel.Avalonia.Controls.Fx.TopLevelFrameSource.ExternalRacePaused = false;
-                try { kill(process.Id, 9); kill(-process.Id, 9); } catch { }
-            }
+            if (host != null) { host.Kill(); host._watch.Stop(); host.Unlist(); }
+            else try { kill(process.Id, 9); kill(-process.Id, 9); } catch { }
             process.Dispose();
             throw;
         }
@@ -215,8 +220,18 @@ internal sealed class LinuxRaceHost : IDisposable
         _panic = panic ?? (now => Shell()?.HandlePanicKeyPress(now));
         _watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _watch.Tick += (_, _) => CheckPanicKey();
-        _watch.Start(); Current = this;
+        _watch.Start();
+        lock (Live) Live.Add(this);
+        // Any live external game session pauses the panel's ambient clocks; Kill gives the pause back exactly once.
+        _pausedFrameClock = 1;
+        ConditioningControlPanel.Avalonia.Controls.Fx.TopLevelFrameSource.EnterExternalGame();
     }
+    private void Unlist() { lock (Live) Live.Remove(this); }
+    /// <summary>The first stdin frame: the page url and, when the head runs one, the Scrolller relay origin the page may
+    /// load relayed media from (ScrolllerRelay.Relay; the shell refuses every other loopback origin).</summary>
+    internal static object LaunchFrame(Uri url) => ConditioningControlPanel.Services.Fyp.Online.ScrolllerRelay.Relay is { } relay
+        ? new { type = "launch", url = url.AbsoluteUri, relay = relay.Origin }
+        : new { type = "launch", url = url.AbsoluteUri };
     internal LinuxRaceHost StartReading()
     {
         _ = Task.Run(async () =>
@@ -282,14 +297,15 @@ internal sealed class LinuxRaceHost : IDisposable
                 _displayBackend = (string?)frame["displayBackend"]; _backendKnown = true; _loaded = true;
                 LogShellLoaded(frame);
                 if (UnsupportedPanicKey) { Dispose(); break; }
-                _window.PostGlassroadInit(); break;
+                _window.OnGameShellLoaded(); break;
             case RaceShellProtocol.Focus:
                 InFront = (bool?)frame["active"] == true;
+                if (InFront) _window.OnGameShellFocused();
                 // A lost key-up never asks (LeashHold.cs): focus gone mid-hold hands off to the key probe.
                 if (!InFront && _escapeHeld) { _escapeHeld = false; Shell()?.OnRaceEscape(null); }
                 break;
             case RaceShellProtocol.Escape: ReadFrame(frame); break;
-            case RaceShellProtocol.Unresponsive: _window.MarkGlassroadUnresponsive(); break;
+            case RaceShellProtocol.Unresponsive: _window.OnGameShellUnresponsive(); break;
             case RaceShellProtocol.EscapeUp: if (_escapeHeld) { _escapeHeld = false; Shell()?.OnRaceEscape(false); } break;
             default:
                 _window.HandleMessage(frame.ToString(Formatting.None));   // the window's own Glassroad and shell frames
@@ -320,7 +336,8 @@ internal sealed class LinuxRaceHost : IDisposable
             gpuDeviceSummary = frame["gpuDevice"]!.ToString(Formatting.None);
         }
         Serilog.Log.Information(
-            "[Glassroad] shell loaded: backend={Backend} glRenderer={GlRenderer} gpuVendor={GpuVendor} gpuDevice={GpuDevice}",
+            "[GameShell] {Game} shell loaded: backend={Backend} glRenderer={GlRenderer} gpuVendor={GpuVendor} gpuDevice={GpuDevice}",
+            _window.Spec.Id,
             string.IsNullOrEmpty(_displayBackend) ? "?" : _displayBackend,
             string.IsNullOrEmpty(glRenderer) ? "(none)" : glRenderer,
             string.IsNullOrEmpty(gpuVendor) ? "(none)" : gpuVendor,
@@ -328,12 +345,14 @@ internal sealed class LinuxRaceHost : IDisposable
     }
     internal void Pause() => _window.PostKeptEscape();
     internal void Focus() => Send(new { type = "focus" });
+    /// <summary>The page again from its launch url (a reload in place, as WebHost.Navigate(PageUrl) does in-process).</summary>
+    internal void Reload() => Send(new { type = RaceShellProtocol.Reload });
     internal void Send(object frame)
     {
         if (!IsAlive) return;
         var json = frame is string s ? JObject.Parse(s) : JObject.FromObject(frame);
         if (_serverOrigin != null) json = RaceShellProtocol.ToShell(json, _serverOrigin);
-        if ((string?)json["type"] == "init" && json["caps"] is JObject caps)
+        if ((string?)json["type"] == "init" && json["caps"] is JObject caps && _window.Spec.Id == GameWindow.GlassroadId)
         {
             var force = GlassroadHostRules.SelectForceRenderer(
                 SoftwareRender.FloorActive,
@@ -358,19 +377,17 @@ internal sealed class LinuxRaceHost : IDisposable
         // Exact child first, then its isolated group, including orphaned Chromium helpers.
         kill(_pid, 9); kill(-_pid, 9);
         if (Interlocked.Exchange(ref _pausedFrameClock, 0) == 1)
-            ConditioningControlPanel.Avalonia.Controls.Fx.TopLevelFrameSource.ExternalRacePaused = false;
+            ConditioningControlPanel.Avalonia.Controls.Fx.TopLevelFrameSource.ExitExternalGame();
     }
     public void Dispose()
     {
         Kill();
-        if (Interlocked.Exchange(ref _pausedFrameClock, 0) == 1)
-            ConditioningControlPanel.Avalonia.Controls.Fx.TopLevelFrameSource.ExternalRacePaused = false;
         if (_disposed) return;
         _disposed = true; _watch.Stop();
-        if (ReferenceEquals(Current, this)) Current = null;
+        Unlist();
         _process.Dispose();
         if (_escapeHeld) { _escapeHeld = false; Shell()?.OnRaceEscape(null); }
-        try { if (Volatile.Read(ref _closed) == 2) _window.RaceShellFailed(); else _window.Close(); }
-        catch (Exception ex) { Serilog.Log.Debug(ex, "Glassroad: race window close failed"); }
+        try { if (Volatile.Read(ref _closed) == 2) _window.GameShellFailed(); else _window.Close(); }
+        catch (Exception ex) { Serilog.Log.Debug(ex, "GameShell: {Game} session window close failed", _window.Spec.Id); }
     }
 }

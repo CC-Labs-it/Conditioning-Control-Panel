@@ -115,7 +115,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal static string? SelectForceRenderer(bool swRender, string? forceWebgl2Env, string? swRenderEnv, bool forceWebgl2Fallback = false) =>
             swRender || forceWebgl2Fallback || forceWebgl2Env == "1" || swRenderEnv == "1" ? "webgl2" : null;
 
-        private static bool IsIntegratedAmdApu(uint deviceId) => deviceId is
+        internal static bool IsIntegratedAmdApu(uint deviceId) => deviceId is
             0x13c0 or 0x164e or 0x15bf or 0x15c8 or 0x1900 or 0x1681 or 0x1638 or 0x1636 or 0x164c or 0x15d8 or 0x15dd or 0x163f;
 
         private static bool IsDiscreteIntelArc(uint deviceId) =>

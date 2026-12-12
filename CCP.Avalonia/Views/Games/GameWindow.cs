@@ -176,7 +176,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 if (live.IsRace) live.QueueRaceFocus();
                 // WPF PieceByPieceHostService.cs:165 and DtrhHostService.cs:142: reopening returns the page its keyboard too.
                 if (live.Spec.Id == PbpId || live.IsDtrh)
-                    Dispatcher.UIThread.Post(() => { if (!live._closing) live.Web.FocusPage(); }, DispatcherPriority.Loaded);
+                    Dispatcher.UIThread.Post(() => { if (!live._closing) live.FocusGamePage(); }, DispatcherPriority.Loaded);
                 if (live.Spec.Id != spec.Id && IsRoomHostGame(live.Spec.Id))
                 {
                     _ = live.SwitchRoomHostAsync(spec.Id);
@@ -232,19 +232,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     if (raceShell == true) return window;
                     window.ShowRaceCard(room, failed: raceShell == false);
                 }
+                // Linux: the heavy 3D games run in the owned Electron shell, else in-process (GameWindow.GameShell.cs).
+                else if (window.StartGameShell(room, () => window.ShowLaunched(panel, duckMainWindow))) return window;
                 else window.Load(Server(), room);
-                if (spec.Id == JustDropId) window.CenterJustDrop(panel ?? Windows.MainShellWindow.Current ?? (global::Avalonia.Visual)window);
-                // WPF BackRoomHostService.cs:371-374: one host for the room, Breakout and the demo, CenterOnMainWindow = true.
-                else window.CenterDefaultFrame(onMain: IsRoomHostGame(spec.Id));
-                window.Show();
-                if (spec.Id == "goon") window.DuckGoonPanel(panel ?? Windows.MainShellWindow.Current, duckMainWindow);
-                // WPF ChaosWebViewHost.cs:904-1013 AttachMainWindowGlue: the shop window is owned by the panel.
-                // The room too (WPF BackRoomHostService.cs:367-370), so a minimized panel never takes it down.
-                if ((panel ?? Windows.MainShellWindow.Current) is { } shell)
-                {
-                    if (spec.Id == BackRoomId) window.AttachJustDropOwner(shell);
-                    else window.AttachEligibleGameOwner(shell);
-                }
+                window.ShowLaunched(panel, duckMainWindow);
                 return window;
             }
             catch
@@ -433,7 +424,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 SizeChanged += (_, _) => CaptureDtrhWindowedFrame();
                 PropertyChanged += (_, e) => { if (e.Property == WindowStateProperty) OnDtrhWindowStateChanged(); };
             }
-            Opened += (_, _) => { RegisterOpen(this); if (!_memoryGuardAcquired) { _memoryGuardAcquired = true; Platform.WebProcessMemoryGuard.Acquire(); } if (IsRace) StartRace(); if (IsDtrh) StartDtrh(); if (Spec.Id == "arcademy") StartArcademyWatch(); StartBreakoutAccessWatch(); };
+            Opened += (_, _) => { RegisterOpen(this); if (RaceShell == null && !_memoryGuardAcquired) { _memoryGuardAcquired = true; Platform.WebProcessMemoryGuard.Acquire(); } if (IsRace) StartRace(); if (IsDtrh) StartDtrh(); if (Spec.Id == "arcademy") StartArcademyWatch(); StartBreakoutAccessWatch(); };
             Activated += (_, _) => { FunnelPageMessage.OnAppActivated(); ResumeBreakoutAfterPanic(DateTime.Now); };   // WPF's Application.Activated covers every window
             Closing += (_, _) => { _closing = true; _backRoomFx?.CancelAll(); if (IsBreakout) { StopBreakoutHaptic(); StopBreakoutVoice(); } CancelRaceFetch(); CancelRaceLaunch(); };
             // WPF DtrhHostService.cs:1086-1095 (and every ChaosWebViewHost.Dispose, ChaosWebViewHost.cs:1805-1812): the host gives back
@@ -539,12 +530,36 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (spec.Id == PrizeCounterId) WireCounter();
         }
 
+        /// <summary>LaunchWindow's in-process show: frame, Show and the panel's ownership.</summary>
+        private void ShowLaunched(Windows.MainShellWindow? panel, bool duckMainWindow)
+        {
+            if (Spec.Id == JustDropId) CenterJustDrop(panel ?? Windows.MainShellWindow.Current ?? (global::Avalonia.Visual)this);
+            // WPF BackRoomHostService.cs:371-374: one host for the room, Breakout and the demo, CenterOnMainWindow = true.
+            else CenterDefaultFrame(onMain: IsRoomHostGame(Spec.Id));
+            Show();
+            if (Spec.Id == "goon") DuckGoonPanel(panel ?? Windows.MainShellWindow.Current, duckMainWindow);
+            // WPF ChaosWebViewHost.cs:904-1013 AttachMainWindowGlue: the shop window is owned by the panel.
+            // The room too (WPF BackRoomHostService.cs:367-370), so a minimized panel never takes it down.
+            if ((panel ?? Windows.MainShellWindow.Current) is { } shell)
+            {
+                if (Spec.Id == BackRoomId) AttachJustDropOwner(shell);
+                else AttachEligibleGameOwner(shell);
+            }
+        }
+
         private WebAssetServer? _server;
         private Lazy<GameMediaManifest.Manifest>? _library;   // single-flight: concurrent sit-downs share one walk
 
         internal void Load(WebAssetServer server, string? room = null)
         {
             if (Spec.Id == JustDropId) { LoadJustDrop(); return; }
+            PrepareLoad(server, room);
+            Web.Navigate(PageUrl!);
+        }
+
+        /// <summary>Everything Load does before the page is navigated (the game shell navigates its own window).</summary>
+        private void PrepareLoad(WebAssetServer server, string? room)
+        {
             IsReady = false;
             _hasNavigated = false;
             _server = server;
@@ -552,7 +567,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (Spec.Id == "loom") DirectoryForLoom();
             if (Spec.Id == PrizeCounterId) StartCounter(FriendsHead.Identity()?.UnifiedId);
             PageUrl = new Uri(server.Url(Spec.Page, RaceQuery(Spec, room)));
-            Web.Navigate(PageUrl);
         }
 
         private readonly Queue<string> _raceRooms = new();
@@ -635,6 +649,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             try { o = JObject.Parse(Unwrap(json)); }
             catch (Exception ex) { Log.Debug("[Game] {Id}: unreadable page message: {E}", Spec.Id, ex.Message); return; }
             if (WebHost.HandlePageLog(o, Spec.Id)) return;
+            if (ShellMessageHandler is { } shellHandler) { shellHandler(o); return; }
             if (IsTc && HandleTc(o)) return;   // every frame through Core TcFrameGate (GameWindow.Tc.cs)
             bool handled = false;
             if (Spec.Id == "goon") HandleGoonMessage(o, ref handled);

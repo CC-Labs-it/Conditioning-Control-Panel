@@ -132,7 +132,7 @@ internal static class PanicWatchdog
     private static void RunEmergencyTeardown()
     {
         Step("race engine download", RaceEngineDownload.Cancel);
-        Step("Linux race", () => Views.Games.LinuxRaceHost.Current?.Kill());
+        Step("Linux game shells", Views.Games.LinuxRaceHost.KillAll);
         Step("goon toys", ConditioningControlPanel.Services.GoonGame.GoonToyCues.Close); // WPF MainWindow.xaml.cs:1170, before PanicStop
         Step("haptics", () => CoreHaptics.Service?.PanicStop());
         Step("remote haptics", RemoteCommands.StopHaptics);

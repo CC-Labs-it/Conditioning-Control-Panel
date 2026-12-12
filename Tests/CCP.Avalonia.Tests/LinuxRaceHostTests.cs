@@ -69,6 +69,20 @@ public sealed class LinuxRaceHostTests
         Assert.Equal("1", amdEnv["DRI_PRIME"]);
         Assert.False(amdEnv.ContainsKey("__NV_PRIME_RENDER_OFFLOAD"));
 
+        // Discrete AMD paired with AMD 9800X3D iGPU (0x13c0) gets DRI_PRIME=1 to exclude the iGPU
+        var dualAmdApu = dualNvidia with
+        {
+            Gpus = new[]
+            {
+                new RenderBudget.LinuxGpuDevice("card0", 0x1002, 0x13c0, BootVga: true),
+                new RenderBudget.LinuxGpuDevice("card1", 0x1002, 0x744c, BootVga: false),
+            },
+        };
+        var amdApuEnv = new Dictionary<string, string?>();
+        LinuxRaceHost.ConfigureShellEnvironment(amdApuEnv, dualAmdApu, softwareRender: false);
+        Assert.Equal("1", amdApuEnv["DRI_PRIME"]);
+        Assert.False(amdApuEnv.ContainsKey("__NV_PRIME_RENDER_OFFLOAD"));
+
         // Single GPU leaves PRIME vars unset
         var singleEnv = new Dictionary<string, string?>();
         LinuxRaceHost.ConfigureShellEnvironment(singleEnv, dualNvidia with { Gpus = new[] { dualNvidia.Gpus[1] } }, softwareRender: false);
@@ -84,7 +98,7 @@ public sealed class LinuxRaceHostTests
     }
 
     [Fact]
-    public Task ExternalRacePaused_GatesFrameClocksAndResumesWhenCleared() => AvaloniaTestDispatcher.RunAsync(() =>
+    public Task ExternalGamePaused_GatesFrameClocksAndResumesWhenCleared() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         if (Application.Current is null)
             AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia()
@@ -112,7 +126,7 @@ public sealed class LinuxRaceHostTests
             pendingCb!(TimeSpan.FromMilliseconds(100));
             Assert.Equal(1, ticks);
 
-            TopLevelFrameSource.ExternalRacePaused = true;
+            TopLevelFrameSource.ExternalGamePaused = true;
             Assert.True(src.Gated(clock));
             Assert.True(src.IsAsleep);
             Assert.Equal(TimeSpan.MaxValue, src.UntilNextBeat(TimeSpan.FromMilliseconds(150)));
@@ -120,7 +134,7 @@ public sealed class LinuxRaceHostTests
             pendingCb?.Invoke(TimeSpan.FromMilliseconds(200));
             Assert.Equal(beforePaused, ticks);
 
-            TopLevelFrameSource.ExternalRacePaused = false;
+            TopLevelFrameSource.ExternalGamePaused = false;
             Dispatcher.UIThread.RunJobs();
             Assert.False(src.Gated(clock));
             Assert.False(src.IsAsleep);
@@ -131,10 +145,76 @@ public sealed class LinuxRaceHostTests
         }
         finally
         {
-            TopLevelFrameSource.ExternalRacePaused = false;
+            TopLevelFrameSource.ExternalGamePaused = false;
             win.Close();
             TopLevelFrameSource.ResetSharedBeatsForTests();
         }
         return Task.CompletedTask;
     });
+
+    [Fact]
+    public Task EnterExitExternalGame_RefcountsConcurrentSessions() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+
+        TopLevelFrameSource.ResetSharedBeatsForTests();
+        try
+        {
+            Assert.False(TopLevelFrameSource.ExternalGamePaused);
+            Assert.Equal(0, TopLevelFrameSource.ExternalGameSessions);
+
+            TopLevelFrameSource.EnterExternalGame();
+            Assert.True(TopLevelFrameSource.ExternalGamePaused);
+            Assert.Equal(1, TopLevelFrameSource.ExternalGameSessions);
+
+            TopLevelFrameSource.EnterExternalGame();
+            Assert.True(TopLevelFrameSource.ExternalGamePaused);
+            Assert.Equal(2, TopLevelFrameSource.ExternalGameSessions);
+
+            TopLevelFrameSource.ExitExternalGame();
+            Assert.True(TopLevelFrameSource.ExternalGamePaused);
+            Assert.Equal(1, TopLevelFrameSource.ExternalGameSessions);
+
+            TopLevelFrameSource.ExitExternalGame();
+            Assert.False(TopLevelFrameSource.ExternalGamePaused);
+            Assert.Equal(0, TopLevelFrameSource.ExternalGameSessions);
+
+            // Extra exit is a safe no-op
+            TopLevelFrameSource.ExitExternalGame();
+            Assert.False(TopLevelFrameSource.ExternalGamePaused);
+            Assert.Equal(0, TopLevelFrameSource.ExternalGameSessions);
+        }
+        finally
+        {
+            TopLevelFrameSource.ResetSharedBeatsForTests();
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void WebKitRaceLaunchUrl_AcceptsAllSevenHeavy3dGamesAndRejectsOthers()
+    {
+        foreach (var page in RaceShellProtocol.GamePages)
+        {
+            Assert.True(global::ConditioningControlPanel.Avalonia.Program.IsValidWebKitRaceLaunchUrl(
+                $"http://127.0.0.1:4567{page}?ccp_t=0123456789ABCDEF0123456789ABCDEF", out var uri), page);
+            Assert.NotNull(uri);
+        }
+
+        foreach (var bad in new[]
+        {
+            "http://127.0.0.1:4567/intake/index.html",
+            "http://localhost:4567/glassroad/index.html",
+            "https://127.0.0.1:4567/dtrh/index.html",
+            "http://127.0.0.1/dtrh/index.html",
+            "http://127.0.0.1:4567/dressing/bake/index.html",
+            "",
+            null,
+        })
+        {
+            Assert.False(global::ConditioningControlPanel.Avalonia.Program.IsValidWebKitRaceLaunchUrl(bad, out _), bad ?? "<null>");
+        }
+    }
 }

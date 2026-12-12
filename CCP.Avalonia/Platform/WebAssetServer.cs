@@ -297,15 +297,58 @@ public sealed class WebAssetServer : IDisposable
         return true;
     }
 
+    static bool IsCorsMediaPath(string requestPath) =>
+        requestPath.StartsWith(AssetsPrefix, StringComparison.Ordinal)
+        || requestPath.StartsWith(ExpoPrefix, StringComparison.Ordinal)
+        || requestPath.StartsWith(TcFolderPrefix, StringComparison.Ordinal)
+        || requestPath.StartsWith(GlassroadFolderPrefix, StringComparison.Ordinal)
+        || requestPath.StartsWith(GlassroadScrolllerPrefix, StringComparison.Ordinal);
+
     void Serve(HttpListenerContext ctx)
     {
+        var req = ctx.Request;
+        var res = ctx.Response;
+        string rawRequestPath;
+        try { rawRequestPath = Uri.UnescapeDataString(req.Url!.AbsolutePath).TrimStart('/'); }
+        catch { res.StatusCode = 400; return; }
+        if (IsCorsMediaPath(rawRequestPath))
+        {
+            var origin = req.Headers["Origin"];
+            bool allowedOrigin = !string.IsNullOrEmpty(origin) && IsAllowedAtlasOrigin(origin, Port);
+            if (req.HttpMethod == "OPTIONS")
+            {
+                if (!string.Equals(req.UserHostName, $"127.0.0.1:{Port}", StringComparison.OrdinalIgnoreCase))
+                {
+                    res.StatusCode = 404;
+                    return;
+                }
+                if (!IPAddress.IsLoopback(req.RemoteEndPoint.Address) || !allowedOrigin)
+                {
+                    res.StatusCode = 403;
+                    return;
+                }
+                res.Headers.Add("Access-Control-Allow-Origin", origin!);
+                res.Headers.Add("Vary", "Origin");
+                res.Headers.Add("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+                res.Headers.Add("Access-Control-Allow-Headers", "Range, Content-Type");
+                res.Headers.Add("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges");
+                res.StatusCode = 204;
+                return;
+            }
+            if (allowedOrigin)
+            {
+                res.Headers.Add("Access-Control-Allow-Origin", origin!);
+                res.Headers.Add("Vary", "Origin");
+                res.Headers.Add("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges");
+            }
+        }
         if (!Admit(ctx, out _)) return;
         if (TryServeAvatar3d(ctx)) return;
-        var path = ResolveFile(ctx.Request.Url!.AbsolutePath, ctx.Request.QueryString[PresetQuery]);
-        if (path == null) { ctx.Response.StatusCode = 404; return; }
+        var path = ResolveFile(req.Url!.AbsolutePath, req.QueryString[PresetQuery]);
+        if (path == null) { res.StatusCode = 404; return; }
         // A Scrolller copy (DtRH's .temp/ccp_temp_remote_*) is no-store: the engine's disk cache must never keep a
         // second copy that outlives the copy's 24 h or the off switch (licence 3.4).
-        var requestPath = Uri.UnescapeDataString(ctx.Request.Url!.AbsolutePath).TrimStart('/');
+        var requestPath = rawRequestPath;
         SendFile(ctx, path, Types.GetValueOrDefault(Path.GetExtension(path), "application/octet-stream"),
             requestPath.StartsWith("__goon_recv__/", StringComparison.Ordinal)
             || requestPath.StartsWith("ccp.packs/", StringComparison.Ordinal)
@@ -604,6 +647,12 @@ public sealed class WebAssetServer : IDisposable
 
     /// <summary>Host-side pre-decoded WebP sprite-sheet / poster atlas endpoint for Approach B GPU billboards.</summary>
     public const string RaceAtlasPrefix = "ccp.race-atlas/";
+    /// <summary>The same atlas endpoint for every heavy 3D game (shared/mediaAtlas.js); ccp.race-atlas/ stays Racing Thoughts' alias.</summary>
+    public const string MediaAtlasPrefix = "ccp.media-atlas/";
+    /// <summary>The atlas sub-path after either prefix ("assets/...", "folder/...", "scrolller/..."), or null for any other path.</summary>
+    internal static string? AtlasSubPath(string rel) =>
+        rel.StartsWith(RaceAtlasPrefix, StringComparison.Ordinal) ? rel[RaceAtlasPrefix.Length..]
+        : rel.StartsWith(MediaAtlasPrefix, StringComparison.Ordinal) ? rel[MediaAtlasPrefix.Length..] : null;
     public string RaceAtlasAssetUrl(string rel, int px = 512) =>
         $"http://127.0.0.1:{Port}/" + RaceAtlasPrefix + "assets/"
         + string.Join('/', rel.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString)) + $"?px={px}";
@@ -612,6 +661,18 @@ public sealed class WebAssetServer : IDisposable
         + string.Join('/', rel.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString)) + $"?px={px}";
     public string RaceAtlasScrolllerUrl(string rel, int px = 512) =>
         $"http://127.0.0.1:{Port}/" + RaceAtlasPrefix + "scrolller/"
+        + string.Join('/', rel.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString)) + $"?px={px}";
+    public string MediaAtlasAssetUrl(string rel, int px = 512) =>
+        $"http://127.0.0.1:{Port}/" + MediaAtlasPrefix + "assets/"
+        + string.Join('/', rel.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString)) + $"?px={px}";
+    public string MediaAtlasFolderUrl(string rel, int px = 512) =>
+        $"http://127.0.0.1:{Port}/" + MediaAtlasPrefix + "folder/" + Volatile.Read(ref _glassroadFolderGen) + "/"
+        + string.Join('/', rel.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString)) + $"?px={px}";
+    public string MediaAtlasTcFolderUrl(string rel, int px = 512) =>
+        $"http://127.0.0.1:{Port}/" + MediaAtlasPrefix + "tc-folder/" + Volatile.Read(ref _tcFolderGen) + "/"
+        + string.Join('/', rel.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString)) + $"?px={px}";
+    public string MediaAtlasScrolllerUrl(string rel, int px = 512) =>
+        $"http://127.0.0.1:{Port}/" + MediaAtlasPrefix + "scrolller/"
         + string.Join('/', rel.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString)) + $"?px={px}";
 
     private static readonly SKColor AtlasCabinetBackground = new(0x15, 0x12, 0x1B, 0xFF);
@@ -654,14 +715,17 @@ public sealed class WebAssetServer : IDisposable
     static bool IsRaceAtlasRequest(Uri? url)
     {
         if (url == null) return false;
-        try { return Uri.UnescapeDataString(url.AbsolutePath).TrimStart('/').StartsWith(RaceAtlasPrefix, StringComparison.Ordinal); }
+        try { return AtlasSubPath(Uri.UnescapeDataString(url.AbsolutePath).TrimStart('/')) != null; }
         catch { return false; }
     }
 
-    static bool IsAllowedAtlasOrigin(string origin, int port)
+    internal static bool IsAllowedAtlasOrigin(string origin, int port)
     {
-        if (string.Equals(origin, "ccp-race://game", StringComparison.OrdinalIgnoreCase)) return true;
-        if (!Uri.TryCreate(origin, UriKind.Absolute, out var u)) return false;
+        if (string.Equals(origin, "ccp-race://game", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(origin, "https://ccp.game", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(origin, "https://ccp.assets", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var u) || !string.IsNullOrEmpty(u.UserInfo)) return false;
         return (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps)
             && (string.Equals(u.Host, "127.0.0.1", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(u.Host, "localhost", StringComparison.OrdinalIgnoreCase));
@@ -670,13 +734,15 @@ public sealed class WebAssetServer : IDisposable
     static void AddRaceAtlasCors(HttpListenerRequest req, HttpListenerResponse res, int port)
     {
         var origin = req.Headers["Origin"];
-        string allowOrigin = "*";
-        if (!string.IsNullOrEmpty(origin) && IsAllowedAtlasOrigin(origin, port))
+        if (string.IsNullOrEmpty(origin))
         {
-            allowOrigin = origin;
+            res.Headers.Add("Access-Control-Allow-Origin", "*");
+        }
+        else if (IsAllowedAtlasOrigin(origin, port))
+        {
+            res.Headers.Add("Access-Control-Allow-Origin", origin);
             res.Headers.Add("Vary", "Origin");
         }
-        res.Headers.Add("Access-Control-Allow-Origin", allowOrigin);
         res.Headers.Add("Access-Control-Expose-Headers", "X-Atlas-Frames, X-Atlas-Cols, X-Atlas-Fps, X-Atlas-Aspect, X-Atlas-TilePx");
     }
 
@@ -725,9 +791,8 @@ public sealed class WebAssetServer : IDisposable
         string rel;
         try { rel = Uri.UnescapeDataString(urlPath).TrimStart('/'); }
         catch { return null; }
-        if (!rel.StartsWith(RaceAtlasPrefix, StringComparison.Ordinal) || rel.Contains('\0') || rel.Contains('\\')) return null;
+        if (AtlasSubPath(rel) is not { } sub || rel.Contains('\0') || rel.Contains('\\')) return null;
 
-        var sub = rel[RaceAtlasPrefix.Length..];
         string root;
         string fileRel;
         bool isAssets = false;
@@ -745,6 +810,16 @@ public sealed class WebAssetServer : IDisposable
             var rest = sub["folder/".Length..];
             int genSlash = rest.IndexOf('/');
             if (genSlash <= 0 || !int.TryParse(rest[..genSlash], out int gen) || gen != Volatile.Read(ref _glassroadFolderGen))
+                return null;
+            fileRel = rest[(genSlash + 1)..];
+        }
+        else if (sub.StartsWith("tc-folder/", StringComparison.Ordinal))
+        {
+            if (TcFolder is not { Length: > 0 } tcPicked) return null;
+            root = Path.GetFullPath(tcPicked).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            var rest = sub["tc-folder/".Length..];
+            int genSlash = rest.IndexOf('/');
+            if (genSlash <= 0 || !int.TryParse(rest[..genSlash], out int gen) || gen != Volatile.Read(ref _tcFolderGen))
                 return null;
             fileRel = rest[(genSlash + 1)..];
         }
@@ -773,7 +848,20 @@ public sealed class WebAssetServer : IDisposable
         try { realPath = RealPath(full); }
         catch { return null; }
         if (!File.Exists(realPath) || !IsRaceAtlasMediaExtension(Path.GetExtension(realPath), out isVideo)) return null;
-        if (realPath.Split('/', '\\').Any(seg => seg.StartsWith('.'))) return null;
+        if (inside)
+        {
+            // Check dot-segments relative to the resolved root so ~/.local/share/... on Linux stays allowed
+            // while any .hidden folder or file inside the root (including via internal symlink) is refused.
+            string realRoot;
+            try { realRoot = RealPath(root.TrimEnd(Path.DirectorySeparatorChar)); }
+            catch { return null; }
+            var relReal = Path.GetRelativePath(realRoot, realPath);
+            if (relReal.Split('/', '\\').Any(seg => seg.StartsWith('.'))) return null;
+        }
+        else if (realPath.Split('/', '\\').Any(seg => seg.StartsWith('.')))
+        {
+            return null;
+        }
 
         if (isAssets)
         {
@@ -1184,7 +1272,7 @@ public sealed class WebAssetServer : IDisposable
     {
         var rel = Uri.UnescapeDataString(urlPath).TrimStart('/');
         var root = _root;
-        if (rel.StartsWith(RaceAtlasPrefix, StringComparison.Ordinal)) return null;
+        if (AtlasSubPath(rel) != null) return null;
         // Pack decrypts use a flat generated name, even when the media temp directory is system temp.
         if (rel.StartsWith("ccp.packs/", StringComparison.Ordinal))
         {

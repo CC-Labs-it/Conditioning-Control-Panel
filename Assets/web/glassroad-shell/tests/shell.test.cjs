@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
-const { launchUrl, allowedRequest, allowedPermission, windowOptions, pickHorizontalDisplay, centeredBoundsOnDisplay, encode, decode, start, isElectronMain } = require('../main.js');
+const { GAME_PAGES, launchUrl, relayOrigin, samePage, allowedRequest, allowedPermission, windowOptions, pickHorizontalDisplay, centeredBoundsOnDisplay, encode, decode, start, isElectronMain } = require('../main.js');
 
 const url = 'http://127.0.0.1:4567/glassroad/index.html?ccp_t=0123456789ABCDEF0123456789ABCDEF&join=room';
 const origin = 'http://127.0.0.1:4567';
@@ -59,6 +59,7 @@ function fixture({ ready = Promise.resolve(), failLoad = false, autoDom = true, 
     }
     removeMenu() { this.menuRemoved = true; }
     setPosition(x, y) { this.positions.push([x, y]); }
+    setFullScreen(on) { this.fullscreen = on; }
     show() { this.shown = true; }
     focus() { this.focused = true; }
     isFocused() { return initialFocus; }
@@ -417,4 +418,96 @@ test('race-atlas and race-scrolller route directly without /ccp.assets prefix an
   assert.equal(media({ url: 'https://ccp.assets/ccp.race-scrolller/cached.jpg', method: 'DELETE', headers: new Headers() }).status, 403);
   assert.equal(allowedRequest('https://ccp.assets/ccp.race-atlas/assets/images/a.gif?px=256', stable), true);
   assert.equal(allowedRequest('https://ccp.assets/ccp.race-scrolller/cached.jpg', stable), true);
+});
+
+const token = '0123456789ABCDEF0123456789ABCDEF';
+const games = ['glassroad', 'dtrh', 'backroom', 'piecebypiece', 'prizecounter', 'fuzz'];
+const pageFor = game => `${origin}/${game}/index.html?ccp_t=${token}`;
+
+test('every heavy 3D game page launches, each in its own persistent profile; other pages never', async () => {
+  for (const game of games) assert.equal(launchUrl(pageFor(game)).pathname, `/${game}/index.html`, game);
+  assert.equal(launchUrl(`${origin}/dressing/room/index.html?ccp_t=${token}`).pathname, '/dressing/room/index.html');
+  for (const bad of ['intake/index.html', 'dtrh/race.html', 'dtrh/index.html/../loom.html', 'fyp/index.html', 'dressing/bake/index.html'])
+    assert.equal(launchUrl(`${origin}/${bad}?ccp_t=${token}`), null, bad);
+  const partitions = new Set();
+  for (const game of games) {
+    const f = fixture(); f.input({ type: 'launch', url: pageFor(game) }); await turn();
+    assert.deepEqual(f.ses.partition, [GAME_PAGES.get(`/${game}/index.html`), { cache: false }]);
+    assert.equal(f.windows[0].url, `${stable}/${game}/index.html?ccp_t=${token}`);
+    partitions.add(f.ses.partition[0]);
+  }
+  assert.equal(partitions.size, games.length);
+  assert.ok(partitions.has('persist:glassroad-race'));
+});
+
+test('media-atlas, expo and tc-folder pass through the media host; library paths keep the /ccp.assets prefix', async () => {
+  const f = fixture(); f.input({ type: 'launch', url: pageFor('fuzz') }); await turn();
+  const media = f.ses.handlers.https;
+  const get = u => new URL(media({ url: u, method: 'GET', headers: new Headers() }).target);
+  const atlas = get('https://ccp.assets/ccp.media-atlas/assets/images/a.gif?px=256');
+  assert.equal(atlas.pathname, '/ccp.media-atlas/assets/images/a.gif');
+  assert.equal(atlas.searchParams.get('px'), '256');
+  assert.equal(atlas.searchParams.get('ccp_t'), token);
+  assert.equal(get('https://ccp.assets/ccp.expo/manifest.json').pathname, '/ccp.expo/manifest.json');
+  assert.equal(get('https://ccp.assets/ccp.tc-folder/3/a.png').pathname, '/ccp.tc-folder/3/a.png');
+  assert.equal(get('https://ccp.assets/images/ccp.media-atlas/x.png').pathname, '/ccp.assets/images/ccp.media-atlas/x.png');
+  assert.equal(media({ url: 'https://ccp.assets/ccp.media-atlas/assets/a.gif', method: 'POST', headers: new Headers() }).status, 403);
+});
+
+test('the Scrolller relay origin is allowed only when the launch names it, and only for relayed media', async () => {
+  const relay = 'http://127.0.0.1:4600';
+  assert.equal(relayOrigin(relay), relay);
+  for (const bad of [relay + '/', relay + '/x', 'http://localhost:4600', 'https://127.0.0.1:4600', 'http://127.0.0.1', 'http://u@127.0.0.1:4600', 42, null])
+    assert.equal(relayOrigin(bad), null, String(bad));
+  const media = relay + '/scrolller-media/~abc/images/a.jpg';
+  assert.equal(allowedRequest(media, stable), false);
+  assert.equal(allowedRequest(media, stable, relay), true);
+  assert.equal(allowedRequest(relay + '/other', stable, relay), false);
+  assert.equal(allowedRequest('http://127.0.0.1:4601/scrolller-media/~abc/a.jpg', stable, relay), false);
+  const f = fixture(); f.input({ type: 'launch', url: pageFor('piecebypiece'), relay }); await turn();
+  let allowed; f.ses.request({ url: media }, r => { allowed = !r.cancel; }); assert.equal(allowed, true);
+  const g = fixture(); g.input({ type: 'launch', url: pageFor('piecebypiece'), relay: 'http://127.0.0.1:4600/evil' }); await turn();
+  g.ses.request({ url: media }, r => { allowed = !r.cancel; }); assert.equal(allowed, false);
+});
+
+test('a page may reload itself; shell-reload loads the launch page again and waits for a fresh bridge', async () => {
+  const page = pageFor('fuzz');
+  assert.equal(samePage(`${stable}/fuzz/index.html?again=1`, new URL(page)), true);
+  for (const bad of [`${stable}/dtrh/index.html`, 'https://other.test/fuzz/index.html', 'http://127.0.0.1:4567/fuzz/index.html'])
+    assert.equal(samePage(bad, new URL(page)), false, bad);
+  const f = fixture(); f.input({ type: 'launch', url: page }); await turn();
+  const w = f.windows[0], web = w.webContents, event = { sender: web, senderFrame: web.mainFrame };
+  let prevented = false;
+  web.emit('will-navigate', { url: `${stable}/fuzz/index.html`, preventDefault: () => { prevented = true; } }); assert.equal(prevented, false);
+  web.emit('will-navigate', { url: `${stable}/backroom/index.html`, preventDefault: () => { prevented = true; } }); assert.equal(prevented, true);
+  f.ipcMain.emit('ccp:bridge-ready', event);
+  f.input({ type: 'a', n: 1 }); assert.deepEqual(w.sent.at(-1), ['ccp:host-message', { type: 'a', n: 1 }]);
+  web.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+  f.input({ type: 'b', n: 2 }); assert.deepEqual(w.sent.at(-1), ['ccp:host-message', { type: 'a', n: 1 }]);
+  f.ipcMain.emit('ccp:bridge-ready', event); assert.deepEqual(w.sent.at(-1), ['ccp:host-message', { type: 'b', n: 2 }]);
+  w.url = null; f.input({ type: 'shell-reload' }); await turn();
+  assert.equal(w.url, `${stable}/fuzz/index.html?ccp_t=${token}`);
+  f.input({ type: 'c', n: 3 }); assert.deepEqual(w.sent.at(-1), ['ccp:host-message', { type: 'b', n: 2 }]);
+});
+
+test('shell-fullscreen toggles window fullscreen and media host forwards Origin/OPTIONS', async () => {
+  const f = fixture(); f.input({ type: 'launch', url: pageFor('dtrh') }); await turn();
+  const w = f.windows[0];
+  f.input({ type: 'shell-fullscreen', on: true });
+  assert.equal(w.fullscreen, true);
+  f.input({ type: 'shell-fullscreen', on: false });
+  assert.equal(w.fullscreen, false);
+  f.input({ type: 'shell-fullscreen', on: 'yes' });
+  assert.equal(w.fullscreen, false);
+
+  const media = f.ses.handlers.https;
+  const opt = media({
+    url: 'https://ccp.assets/ccp.media-atlas/assets/images/a.png?px=256',
+    method: 'OPTIONS',
+    headers: new Headers({ origin: stable }),
+  });
+  assert.equal(opt.options.method, 'OPTIONS');
+  assert.equal(opt.options.headers.get('origin'), stable);
+  assert.equal(new URL(opt.target).pathname, '/ccp.media-atlas/assets/images/a.png');
+  assert.equal(media({ url: 'https://ccp.assets/ccp.expo/manifest.json', method: 'PUT', headers: new Headers() }).status, 403);
 });
