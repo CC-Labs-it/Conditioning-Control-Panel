@@ -99,6 +99,9 @@ export function createDealer({ media, dfeed, shell, dome, now = () => performanc
   const slots = [];
   const posters = new Map();      // asset id -> { promise, value, refs }
   const prefetched = new Map();   // surfaceKey -> promise of content
+  // lane quest2: the sharp swaps prepared for the watched tile (surfaceKeys); a swap only acts on the watched tile,
+  // so they are released when the gaze moves on (each glance used to leave two 1024 px stills behind until a page turn)
+  let focusPre = [];
   let tiles = null, n = 0;
   let focused = -1, warm = -1;
   let gazeAz = 0, gazeEl = 0;
@@ -380,25 +383,37 @@ export function createDealer({ media, dfeed, shell, dome, now = () => performanc
     counts.swaps++;
     deal(i, cut, { dur: DEAL.swapFadeS, slide: dir === 'back' ? -1 : 1 });
     // load what the next swap either way would deal, before the stick moves again
+    prepareSwaps(i);
+    return cut;
+  }
+
+  /** The sharp next and back of tile i, ready for the stick; kept while i is the watched tile. */
+  function prepareSwaps(i) {
     for (const d of ['next', 'back']) {
       const p = dfeed.peek(i, d);
       if (p && !prefetched.has(p.surfaceKey)) { const pr = prepare(p, true, i); pr.then(warmUp, () => {}); prefetched.set(p.surfaceKey, pr); }
+      if (p && i === focused && !focusPre.includes(p.surfaceKey)) focusPre.push(p.surfaceKey);
     }
-    return cut;
+  }
+  /** Lane quest2: the gaze left the tile; the swaps prepared for it that no swap took are released. */
+  function dropSwaps() {
+    for (const key of focusPre) {
+      const pr = prefetched.get(key);
+      if (pr) { prefetched.delete(key); pr.then(release, () => {}); }
+    }
+    focusPre = [];
   }
 
   function setFocused(i) {
     if (i === focused) return;
+    dropSwaps();
     focused = i;
     clipCounts.focusAt = i >= 0 ? now() : -1;
     clipCounts.movingAt = -1;
     clipCounts.watchedMoving = false;
     if (i >= 0) {
       sharpen(i);
-      for (const d of ['next', 'back']) {
-        const p = dfeed.peek(i, d);
-        if (p && !prefetched.has(p.surfaceKey)) { const pr = prepare(p, true, i); pr.then(warmUp, () => {}); prefetched.set(p.surfaceKey, pr); }
-      }
+      prepareSwaps(i);
     }
   }
 
