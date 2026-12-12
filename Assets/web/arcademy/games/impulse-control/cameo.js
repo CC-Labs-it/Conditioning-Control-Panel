@@ -73,6 +73,9 @@
 
 import { makeRng } from '../../core/rng.js';
 import { IC_LEX } from './lex.js';
+import { canUseGifCanvas, createGifCanvas } from '../../../shared/gif-canvas.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
 
 /* ============================================================================
  * DIALS - every number this deck has, in one block (design plan §5).
@@ -704,8 +707,10 @@ export function createIcCameo(o) {
     const url = got && got.url ? String(got.url) : '';
     if (!url) { setCls(well, 'empty', true); return; }
     const video = isVideoUrl(url);
-    const n = el(video ? 'video' : 'img', 'g-ic-polaroid-media', null);
+    const useGif = !video && ANIM_IMG_RE.test(url) && typeof document !== 'undefined' && canUseGifCanvas(document, url);
+    const n = useGif ? createGifCanvas(document) : el(video ? 'video' : 'img', 'g-ic-polaroid-media', null);
     if (!n) { setCls(well, 'empty', true); return; }
+    if (useGif) n.className = 'g-ic-polaroid-media';
     try {
       if (video) {
         n.muted = true; n.loop = true; n.autoplay = true; n.playsInline = true;
@@ -713,9 +718,11 @@ export function createIcCameo(o) {
         n.setAttribute('autoplay', ''); n.setAttribute('playsinline', '');
         n.setAttribute('preload', 'auto');
         n.disablePictureInPicture = true;
-      } else {
+      } else if (!useGif) {
         n.decoding = 'async';
         n.alt = '';
+        n.setAttribute('draggable', 'false');
+      } else {
         n.setAttribute('draggable', 'false');
       }
     } catch (e) { /* an attribute a webview refuses is not a failure */ }

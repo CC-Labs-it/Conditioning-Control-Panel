@@ -78,6 +78,11 @@ import {
   stakeModeFrom, skinFrom, clamp01,
 } from './shuffle.js';
 import { compositeFor, hardGates, flavorXp } from './grade.js';
+import { canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas } from '../../../shared/gif-canvas.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
+const useGifCanvasFor = (url) => ANIM_IMG_RE.test(String(url || ''))
+  && typeof document !== 'undefined' && canUseGifCanvas(document, url);
 
 const GAME_KEY = 'misdirection';
 
@@ -701,10 +706,14 @@ export default {
       try { for (const k of face.children || []) if (k.classList && k.classList.contains('g-md-media')) cur = k; }
       catch (e) { /* ignore */ }
       const wantVideo = VIDEO_URL_RE.test(String(url || ''));
-      const isVideo = !!(cur && String(cur.tagName || '').toUpperCase() === 'VIDEO');
-      if (cur && wantVideo === isVideo) return cur;
-      if (cur && isVideo) releaseVideo(cur);
-      const next = el(wantVideo ? 'video' : 'img', 'g-md-media');
+      const wantGif = !wantVideo && useGifCanvasFor(url);
+      const wantKind = wantVideo ? 'video' : (wantGif ? 'gif' : 'img');
+      const curKind = !cur ? '' : (String(cur.tagName || '').toUpperCase() === 'VIDEO' ? 'video' : (isGifCanvas(cur) ? 'gif' : 'img'));
+      if (cur && wantKind === curKind) return cur;
+      if (cur && curKind === 'video') releaseVideo(cur);
+      else if (cur && curKind === 'gif') { try { disposeGifCanvas(cur); } catch (e) { /* noop */ } }
+      const next = wantGif ? createGifCanvas(document) : el(wantVideo ? 'video' : 'img', 'g-md-media');
+      if (wantGif) next.className = 'g-md-media';
       armMedia(next, wantVideo);
       try {
         if (cur && typeof face.replaceChild === 'function') face.replaceChild(next, cur);
@@ -735,6 +744,8 @@ export default {
             if (String(k.tagName || '').toUpperCase() === 'VIDEO') {
               releaseVideo(k);
               try { k.remove?.(); } catch (e) { /* noop */ }
+            } else if (isGifCanvas(k)) {
+              try { disposeGifCanvas(k); } catch (e) { /* noop */ }
             } else {
               k.removeAttribute('src');
               try { k.style.setProperty('filter', 'none'); k.style.setProperty('transform', 'none'); } catch (e) { /* noop */ }

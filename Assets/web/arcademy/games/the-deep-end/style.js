@@ -925,7 +925,7 @@ ${glyphRules()}
 .g-de-lite .g-de-bd-rays::before,.g-de-lite .g-de-bd-vortex::before,
 .g-de-lite .g-de-bd-veil::before{animation:none}
 .g-de-lite .g-de-bd{animation:none}
-.g-de-lite img.g-de-media{animation:none}
+.g-de-lite .g-de-media{animation:none}
 .g-de-lite .g-de-tile .g-de-name::after{animation:none;opacity:.35}
 
 /* ---- pass 5: THE TOUCH RUNG (html.ae-touch) ------------------------------

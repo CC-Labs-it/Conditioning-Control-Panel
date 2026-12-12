@@ -152,13 +152,23 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
   const DPR_MIN = Math.min(DPR_CAP, Q.tier === 'mobile' ? 0.75 : 1.0);
   let dprScale = Q.tier === 'mobile' ? 0.8 : 1; // mobile starts conservative, then adapts
   const effectiveDpr = () => Math.max(DPR_MIN, DPR_CAP * dprScale);
-  function applyDpr() {
-    renderer.setPixelRatio(effectiveDpr());
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    if (composer) composer.setSize(window.innerWidth, window.innerHeight);
+  let lastAppliedDpr = effectiveDpr();
+  let lastAppliedW = window.innerWidth;
+  let lastAppliedH = window.innerHeight;
+  function applyDpr(force = false) {
+    const dpr = effectiveDpr();
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    if (!force && Math.abs(dpr - lastAppliedDpr) < 1e-3 && w === lastAppliedW && h === lastAppliedH) return;
+    lastAppliedDpr = dpr;
+    lastAppliedW = w;
+    lastAppliedH = h;
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(w, h);
+    if (composer) composer.setSize(w, h);
   }
-  renderer.setPixelRatio(effectiveDpr());
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(lastAppliedDpr);
+  renderer.setSize(lastAppliedW, lastAppliedH);
   renderer.setClearColor(FOG_COLOR, 1); // opaque tunnel encloses camera; matches WebXR clear
 
   const scene = new THREE.Scene();
@@ -899,6 +909,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
   // While presenting the scene renders straight to the session through the head
   // camera: post-processing cannot draw into an XR session.
   function render(presenting) {
+    if (renderer.getContext?.()?.isContextLost?.()) return;
     if (presenting) renderer.render(scene, xrCore.head);
     else if (composer) composer.render(); else renderer.render(scene, camera);
   }
@@ -1070,7 +1081,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
     if (xrPresenting()) return;   // re-run when the session ends
     const w = window.innerWidth, h = window.innerHeight;
     camera.aspect = w / h; camera.updateProjectionMatrix();
-    applyDpr(); // re-applies the governed render scale at the new viewport size
+    applyDpr(true); // re-applies the governed render scale at the new viewport size
   }
   function onResize() {
     clearTimeout(resizeTimer);

@@ -87,6 +87,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         internal const string BreakoutDemoId = "breakoutdemo";
 
+        static GameWindow()
+        {
+            // Run Breakout in the Linux Electron game shell (main.js GAME_PAGES) so it is not capped by
+            // the main process's 20 FPS WebKitGTK display-refresh throttle. Windows WebView2 stays untouched.
+            GameShellGames.Add("breakout");
+            GameShellGames.Add(BreakoutDemoId);
+        }
+
         private static readonly List<GameWindow> Open = new();
 
         /// <summary>Where pages come from; tests point it at a throwaway root.</summary>

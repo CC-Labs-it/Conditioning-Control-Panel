@@ -98,8 +98,12 @@ internal sealed class LinuxRaceHost : IDisposable
             SetIfUnset(env, "CCP_RACE_SW_RENDER", "1");
             return;
         }
-        if (hw is not { Gpus: var gpus } || gpus.Count <= 1) return;
+        if (hw is not { Gpus: var gpus } || gpus.Count == 0) return;
         bool hasNvidia = gpus.Any(g => !g.IsVirtual && g.VendorId == 0x10de);
+        // On XWayland + NVIDIA (especially high-Hz / mixed-Hz monitors), GLX SwapBuffers blocks on XWayland
+        // VSync and caps 3D shells to ~43-58 FPS even at 2-3 ms frame times. KWin Wayland stays tear-free.
+        if (hasNvidia) SetIfUnset(env, "__GL_SYNC_TO_VBLANK", "0");
+        if (gpus.Count <= 1) return;
         bool hasNonNvidia = gpus.Any(g => !g.IsVirtual && g.VendorId != 0x10de);
         if (hasNvidia && hasNonNvidia)
         {
@@ -367,20 +371,39 @@ internal sealed class LinuxRaceHost : IDisposable
     internal void Focus() => Send(new { type = "focus" });
     /// <summary>The page again from its launch url (a reload in place, as WebHost.Navigate(PageUrl) does in-process).</summary>
     internal void Reload() => Send(new { type = RaceShellProtocol.Reload });
+    internal static void NormalizeShellFrame(JObject json, string gameId, bool isWebKitHelper)
+    {
+        var type = (string?)json["type"];
+        if (type == "init" && json["caps"] is JObject caps)
+        {
+            if (gameId == GameWindow.GlassroadId)
+            {
+                var force = GlassroadHostRules.SelectForceRenderer(
+                    SoftwareRender.FloorActive,
+                    Environment.GetEnvironmentVariable("CCP_RACE_FORCE_WEBGL2"),
+                    Environment.GetEnvironmentVariable("CCP_RACE_SW_RENDER"),
+                    forceWebgl2Fallback: isWebKitHelper);
+                caps["forceRenderer"] = force == null ? JValue.CreateNull() : new JValue(force);
+            }
+            else if (!isWebKitHelper && gameId == GameWindow.TcId)
+            {
+                // The Electron shell uses its own Chromium GPU compositor, never the main process's WebKit SHM path.
+                caps[GameWindow.TcKeyShmCompositor] = false;
+            }
+        }
+        else if (!isWebKitHelper && gameId == GameWindow.TcId
+            && type == "setting" && string.Equals((string?)json["key"], GameWindow.TcKeyShmCompositor, StringComparison.Ordinal))
+        {
+            json["value"] = false;
+        }
+    }
+
     internal void Send(object frame)
     {
         if (!IsAlive) return;
         var json = frame is string s ? JObject.Parse(s) : JObject.FromObject(frame);
         if (_serverOrigin != null) json = RaceShellProtocol.ToShell(json, _serverOrigin);
-        if ((string?)json["type"] == "init" && json["caps"] is JObject caps && _window.Spec.Id == GameWindow.GlassroadId)
-        {
-            var force = GlassroadHostRules.SelectForceRenderer(
-                SoftwareRender.FloorActive,
-                Environment.GetEnvironmentVariable("CCP_RACE_FORCE_WEBGL2"),
-                Environment.GetEnvironmentVariable("CCP_RACE_SW_RENDER"),
-                forceWebgl2Fallback: IsWebKitHelper);
-            caps["forceRenderer"] = force == null ? JValue.CreateNull() : new JValue(force);
-        }
+        NormalizeShellFrame(json, _window.Spec.Id, IsWebKitHelper);
         lock (_writeLock) _writes = _writes.ContinueWith(_ =>
         {
             try { if (IsAlive) { _process.StandardInput.WriteLine(json.ToString(Formatting.None)); _process.StandardInput.Flush(); } }

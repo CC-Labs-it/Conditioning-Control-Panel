@@ -371,7 +371,7 @@ const VEIN_FRAG = `
       around += uFxGlitch * burst * (hash1(band + 17.0) - 0.5) * 0.12;
     }
 
-    float ringCoord = len - scroll;
+    float ringCoord = len + scroll;
     float brW = 1.0 + uFxBreath * 0.5 * sin(uTime * 0.75);
     float ring = lineMask(ringCoord, 0.06 * max(brW, 0.5));
     // chain links (Chain Court): the ring splits into two rails that alternate
@@ -397,7 +397,7 @@ const VEIN_FRAG = `
     float drift = uFxDrift * (6.0 * sin(uTime * 0.16) + 2.0 * sin(uTime * 0.32 + 1.7));
     float helix = 0.0, helix2 = 0.0, waterline = 0.0;
     if (uFxHelix > 0.001) {
-      float hCore = len * 0.8 - scroll * 0.8 + drift;
+      float hCore = len * 0.8 + scroll * 0.8 + drift;
       float h = lineMask(around * 3.0 + hCore, 0.045);
       if (uFxKaleido > 0.001) {
         float aFold = abs(fract(around * 3.0) - 0.5) * 2.0;
@@ -411,7 +411,7 @@ const VEIN_FRAG = `
       helix = uFxHelix * h;
     }
     if (uFxHelix2 > 0.001) {
-      helix2 = uFxHelix2 * lineMask(around * 3.0 - len * 0.8 + scroll * 0.8 - drift * 0.6, 0.035);
+      helix2 = uFxHelix2 * lineMask(around * 3.0 - len * 0.8 - scroll * 0.8 - drift * 0.6, 0.035);
     }
     // waterline fold glow (Mirror Lake): the seam the corridor reflects across
     if (uFxMirrorY > 0.001) {
@@ -444,7 +444,7 @@ const VEIN_FRAG = `
 
     // polka dots (Toybox): brick-offset candy lattice riding the wall
     if (uFxDots > 0.001) {
-      float dl = len * 2.0 - scroll * 0.4;
+      float dl = len * 2.0 + scroll * 0.4;
       float rowId = floor(dl);
       float da = around * 10.0 + 0.5 * mod(rowId, 2.0);
       vec2 dc = vec2(fract(da) - 0.5, fract(dl) - 0.5);
@@ -455,9 +455,9 @@ const VEIN_FRAG = `
     }
     // private browsing (Incognito): faint alpha-checker + crawling redaction bars
     if (uFxChecker > 0.001) {
-      float ch = sin(around * 6.2831 * 6.0) * sin(len * 6.2831 * 1.5 - scroll * 0.63);
+      float ch = sin(around * 6.2831 * 6.0) * sin(len * 6.2831 * 1.5 + scroll * 0.63);
       col *= 1.0 + uFxChecker * 0.12 * ch;
-      float bar = lineMask(len * 0.4 - uTime * 0.05, 0.30);
+      float bar = lineMask(len * 0.4 + uTime * 0.05, 0.30);
       col *= 1.0 - uFxChecker * 0.45 * bar;
     }
     // picture frames (Gallery): gilt frames tiling the corridor wall

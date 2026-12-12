@@ -48,8 +48,7 @@ void main() {
 const ATLAS_FRAG = `
 precision highp float;
 precision highp sampler2DArray;
-out vec4 pc_fragColor;
-#define gl_FragColor pc_fragColor
+out vec4 fragColor;
 uniform sampler2DArray uAtlas;
 uniform sampler2D uMirrorTex;
 uniform float uUseMirror;
@@ -86,8 +85,7 @@ void main() {
     float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
     rgb = mix(rgb, uFogColor, clamp(fogFactor, 0.0, 1.0));
   }
-  gl_FragColor = vec4(rgb, uOpacity);
-  #include <colorspace_fragment>
+  fragColor = linearToOutputTexel(vec4(rgb, uOpacity));
 }
 `;
 

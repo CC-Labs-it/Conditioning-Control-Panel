@@ -32,6 +32,11 @@
  * ==========================================================================*/
 
 import { hash01 } from '../../core/rng.js';
+import { canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas } from '../../../shared/gif-canvas.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
+const useGifCanvasFor = (url) => ANIM_IMG_RE.test(String(url || ''))
+  && typeof document !== 'undefined' && canUseGifCanvas(document, url);
 
 export const WALL = Object.freeze({
   /** The rung the wall first appears at, by grade tier. 0 = end card only. */
@@ -274,6 +279,10 @@ export function createWall(o = {}) {
    *  a request for the document url in some engines. */
   function killImg(img) {
     if (!img) return;
+    if (isGifCanvas(img)) {
+      try { disposeGifCanvas(img); } catch (e) { /* noop */ }
+      return;
+    }
     try { if (typeof img.removeAttribute === 'function') img.removeAttribute('src'); }
     catch (e) { /* DOM double */ }
     try { if (typeof img.remove === 'function') img.remove(); }
@@ -376,14 +385,18 @@ export function createWall(o = {}) {
   }
 
   function start(rec) {
-    const img = el('img', 'g-sort-wall-face');
+    const useGif = useGifCanvasFor(rec.url);
+    const img = useGif ? createGifCanvas(document) : el('img', 'g-sort-wall-face');
     if (!img) return;
+    if (useGif) img.className = 'g-sort-wall-face';
     rec.img = img;
     rec.lane = true;
     lanes += 1;
-    img.alt = '';
+    if (!useGif) {
+      img.alt = '';
+      setAttr(img, 'decoding', 'async');
+    }
     setAttr(img, 'draggable', 'false');
-    setAttr(img, 'decoding', 'async');
     if (typeof img.addEventListener === 'function') {
       img.addEventListener('load', () => settle(rec, true));
       img.addEventListener('error', () => settle(rec, false));
