@@ -218,8 +218,11 @@ export function resolveDomeHost(raw, { fetchImpl = null } = {}) {
   const own = !site || o.ownFiles === true;
   const subset = site && o.voiceSubset === true;
 
+  // preview bug 2 (12 Dec, ccp-bugs #1861): the wrapper carries ensure too, so a Session or Play picked inside VR asks a
+  // pairing that did not answer yet once more (cutRoutes ready); without it the pick went straight to "need the CCP app"
   const cut = cutRoutes(site ? 'site' : 'kit', { get on() { return on(); }, url: (p, q) => bridge.url(p, q), headers: () => bridge.headers(),
-    whenSettled: () => (bridge && typeof bridge.whenSettled === 'function' ? bridge.whenSettled() : Promise.resolve()) });
+    whenSettled: () => (bridge && typeof bridge.whenSettled === 'function' ? bridge.whenSettled() : Promise.resolve()),
+    ensure: () => (bridge && typeof bridge.ensure === 'function' ? bridge.ensure() : Promise.resolve(bridge ? bridge.state : 'none')) });
 
   return {
     /** 'kit' | 'site', or 'bridge' while the CCP app's bridge is on (base says which host is under it). */

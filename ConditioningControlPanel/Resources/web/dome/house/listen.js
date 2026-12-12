@@ -26,17 +26,38 @@
  *     bridge({ url, token }) (lane PAGE: the pairing with the CCP app's bridge, from any pick that carries one),
  *     hasShow(id) -> true | false | null (round 14: false = the video has no Deeper show, a deeper pick plays plain) }
  *   line = { say(text) } (createSentLine below), button = { set(text | null) } (enterButton below)
- *   -> { onIntent(intent, { first }), pending, stats(), dispose() }
+ *   -> { onIntent(intent, { first }), restore() (preview bug 2: the pick kept across a page load), pending, stats(), dispose() }
  * ==========================================================================*/
 
 import { MOMENTS } from './contract.js';
-import { REMOTE, intentAction, sentLine, enterLabel, missingLine, noShowLine, gentlePlan, staleIntent } from './remote.js';
+import { REMOTE, intentAction, sentLine, enterLabel, missingLine, noShowLine, gentlePlan, staleIntent, readIntent } from './remote.js';
 import { buildPill } from './help/hud.js';
 
 export const LINE = Object.freeze({ holdS: 4, fadeS: 0.3, layout: Object.freeze({ az: 0, el: -14, distanceM: 1.0 }), opacity: 0.9 });
 
+/**
+ * Preview bug 2 (12 Dec, ccp-bugs #1861): the pick waiting on the Enter button is also kept in storage, so a page load
+ * between the PC's send and the press (the headset browser loading the page again: a black window and a second Enter VR)
+ * still lands it. The remote never hears that pick again after a load, because its id is stored as taken. Kept at most
+ * keepMs from the first time it armed (the website keeps an intent ten minutes); dropped when it lands, on a stop, and
+ * when a newer pick arrives.
+ */
+export const ARMED = Object.freeze({ key: 'vr-remote:armed', keepMs: 10 * 60 * 1000 });
+
 export function installListen({ house, xr, presets = null, motion = null, storage = null, actions, line = null, button = null, now = () => Date.now() } = {}) {
-  const st = { pending: null, seq: 0, got: 0, stops: 0, noted: 0, armed: 0, landed: 0, missing: 0, plain: 0, said: null };
+  const st = { pending: null, seq: 0, got: 0, stops: 0, noted: 0, armed: 0, landed: 0, missing: 0, plain: 0, said: null, restored: 0 };
+  // preview bug 2: the armed pick in storage ({ it, at }); at is when it first armed, so a load never makes it younger
+  let keptAt = null;
+  const drop = () => { if (typeof storage.removeItem === 'function') storage.removeItem(ARMED.key); else storage.setItem(ARMED.key, ''); };
+  function keep(it) {
+    if (!storage) return;
+    try {
+      if (it) {
+        if (keptAt == null) keptAt = now();
+        storage.setItem(ARMED.key, JSON.stringify({ it, at: keptAt }));
+      } else { keptAt = null; drop(); }
+    } catch (e) { /* private mode: this page keeps it in memory only */ }
+  }
   const offs = [];
   const nicheName = (id) => {
     const list = presets && typeof presets.list === 'function' ? presets.list() : presets && Array.isArray(presets.list) ? presets.list : [];
@@ -83,25 +104,47 @@ export function installListen({ house, xr, presets = null, motion = null, storag
     if (what === 'stop') {
       st.stops++; st.seq++;
       st.pending = null;
+      keep(null);
       label(null);
       actions.stop(it.reason);
       return;
     }
     gentle(it.gentle);
-    if (what === 'arm') { st.armed++; st.pending = it; st.label = enterLabel(it, { nicheName: it.niche ? nicheName(it.niche) : null }); label(st.label, it); return; }
+    if (what === 'arm') {
+      if (st.pending && st.pending.id !== it.id) keptAt = null;   // a newer pick: its own ten minutes
+      st.armed++; st.pending = it; keep(it);
+      st.label = enterLabel(it, { nicheName: it.niche ? nicheName(it.niche) : null }); label(st.label, it); return;
+    }
     st.pending = null;
+    keep(null);
     land(it);
+  }
+
+  /** Preview bug 2: the pick kept from before this page loaded, armed again (once, while fresh); returns it, else null. */
+  function restore() {
+    if (!storage) return null;
+    let j = null;
+    try { j = JSON.parse(storage.getItem(ARMED.key) || 'null'); } catch (e) { j = null; }
+    try { drop(); } catch (e) { /* ignore */ }
+    if (!j || typeof j !== 'object' || !(now() - Number(j.at) < ARMED.keepMs)) return null;
+    const it = readIntent(j.it);
+    if (!it || it.mode === 'stop' || staleIntent(it, now())) return null;
+    st.restored++;
+    keptAt = Number(j.at);
+    onIntent(it, { first: false });
+    return it;
   }
 
   if (xr && typeof xr.on === 'function') {
     // lane LINK: a pick that waited on the button past ten minutes is dropped, not landed
-    offs.push(xr.on('start', () => { const it = st.pending; st.pending = null; if (it && staleIntent(it, now())) { st.stale = (st.stale || 0) + 1; label(null); return; } if (it) land(it); }));
+    offs.push(xr.on('start', () => { const it = st.pending; st.pending = null; if (it) keep(null); if (it && staleIntent(it, now())) { st.stale = (st.stale || 0) + 1; label(null); return; } if (it) land(it); }));
     offs.push(xr.on('end', () => { if (st.pending) label(st.label, st.pending); }));
   }
   return {
     onIntent,
+    restore,
     get pending() { return st.pending; },
-    stats: () => ({ pending: st.pending ? st.pending.mode : null, got: st.got, stops: st.stops, noted: st.noted, armed: st.armed, landed: st.landed, missing: st.missing, plain: st.plain, said: st.said, bridged: st.bridged || 0 }),
+    stats: () => ({ pending: st.pending ? st.pending.mode : null, got: st.got, stops: st.stops, noted: st.noted, armed: st.armed, landed: st.landed, missing: st.missing, plain: st.plain, said: st.said, bridged: st.bridged || 0, restored: st.restored }),
     dispose() { for (const o of offs) { try { o(); } catch (e) { /* ignore */ } } },
   };
 }

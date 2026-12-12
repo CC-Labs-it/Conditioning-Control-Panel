@@ -476,7 +476,8 @@ async function main() {
     } });
   listenRef = listen;
   // lane HSUX: the pick that waited on the Enter button while the player accepted the PC's certificate comes back
-  { const kept = bridgeDoor.takePick(); if (kept) listen.onIntent(kept, { first: false }); }
+  // preview bug 2: else the pick that waited on the Enter button when the page loaded again (listen.js ARMED)
+  { const kept = bridgeDoor.takePick(); if (kept) listen.onIntent(kept, { first: false }); else listen.restore(); }
   // lane LOBBY2: the account's live bridge rides on every intent answer, so the PC is found with no send at all
   remote = createRemote({ storage: store, opened: openedId, onIntent: (it, o) => listen.onIntent(it, o),
     onBridge: (br, o) => { bridgeDoor.live(br, o); },
