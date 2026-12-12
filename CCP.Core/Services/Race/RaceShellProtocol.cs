@@ -79,7 +79,9 @@ public static class RaceShellProtocol
         Rewrite(copy, serverOrigin.TrimEnd('/'));
         if ((string?)copy["type"] == "init" && copy["caps"] is JObject caps)
         {
-            if (caps["ownMedia"] is JObject own && own["mediaOrigin"] != null) own["mediaOrigin"] = MediaOrigin;
+            if (caps["ownMedia"] is JObject own
+                && (own["mediaOrigin"] != null || own["library"]?.Value<bool>() == true || own["pickFolder"]?.Value<bool>() == true))
+                own["mediaOrigin"] = MediaOrigin;
             if (caps["scrolller"] is JObject scrolller) scrolller["mediaOrigin"] = MediaOrigin;
         }
         return copy;

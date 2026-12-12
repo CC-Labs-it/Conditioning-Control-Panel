@@ -156,4 +156,17 @@ public class RaceShellMediaTests
         Assert.Equal("ccp-race://game/backroom/stations/wheel/fallback/a.png", (string?)own["rows"]![0]!["url"]);
         Assert.Equal("https://ccp.assets/images/me.png", (string?)own["rows"]![1]!["url"]);
     }
+
+    [Fact]
+    public void TcInitWithoutMediaOriginGetsMediaHostForLibraryAndPickFolder()
+    {
+        var tcInit = JObject.Parse("""
+            {"type":"init","caps":{"ownMedia":{"library":true,"pickFolder":true},"scrolller":{"consent":true,"origin":"device"}}}
+            """);
+        var shell = RaceShellProtocol.ToShell(tcInit, Server);
+        Assert.Equal("https://ccp.assets", (string?)shell["caps"]!["ownMedia"]!["mediaOrigin"]);
+        Assert.Equal("https://ccp.assets", (string?)shell["caps"]!["scrolller"]!["mediaOrigin"]);
+        Assert.Null(tcInit["caps"]!["ownMedia"]!["mediaOrigin"]);
+        Assert.Null(tcInit["caps"]!["scrolller"]!["mediaOrigin"]);
+    }
 }

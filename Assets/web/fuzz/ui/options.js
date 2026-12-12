@@ -117,7 +117,7 @@ export function mountOptions({ doc, win = doc?.defaultView, caps = {}, hosted = 
     paintFolder();
   }
 
-  const libraryFrom = library ? libraryOrigin(caps) : '';
+  const hostedOrigin = libraryOrigin(caps);
   let libraryRows = null;   // null until the host has answered own-media-list
   const libraryWaiting = [];
   /** "Use local files" on a library host: done(kept) with how many went in, 0 when the app has nothing ticked (the card
@@ -125,7 +125,7 @@ export function mountOptions({ doc, win = doc?.defaultView, caps = {}, hosted = 
   function useLibrary(done) {
     if (!library) return false;
     const apply = () => {
-      const kept = libraryRows?.length ? pictures.replaceOwnHosted(libraryRows, libraryFrom) : 0;
+      const kept = libraryRows?.length ? pictures.replaceOwnHosted(libraryRows, hostedOrigin) : 0;
       if (kept) { pictures.setSource('own'); onChange(); }
       try { done?.(kept); } catch { /* the card's answer never stops the page */ }
     };
@@ -145,7 +145,7 @@ export function mountOptions({ doc, win = doc?.defaultView, caps = {}, hosted = 
       if (!folders && !folderPick) return;
       let kept = 0;
       if (rows.length) {
-        kept = pictures.replaceOwnHosted(rows);
+        kept = pictures.replaceOwnHosted(rows, hostedOrigin);
         if (kept) { folderPath = typeof frame.path === 'string' ? frame.path : folderPath; if (asked) pictures.setSource('own'); }
       }
       if (asked) { for (const done of [...waiting]) { try { done(kept, frame?.reason || ''); } catch { /* one card's answer never stops the rest */ } } waiting.clear(); }

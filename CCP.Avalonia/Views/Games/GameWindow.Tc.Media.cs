@@ -332,9 +332,16 @@ internal sealed partial class GameWindow
         }
     }
 
+    internal IStorageProvider VisibleStorageProvider() =>
+        IsVisible ? StorageProvider
+        : Windows.MainShellWindow.Current is { IsVisible: true } main ? main.StorageProvider
+        : global::Avalonia.Application.Current?.ApplicationLifetime is global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime d
+          && d.Windows.FirstOrDefault(w => w.IsVisible) is { } vis ? vis.StorageProvider
+        : StorageProvider;
+
     private async Task<string?> PickTcFolderAsync()
     {
-        var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        var picked = await VisibleStorageProvider().OpenFolderPickerAsync(new FolderPickerOpenOptions
         {
             Title = "Pick a folder of pictures or videos",
             AllowMultiple = false,

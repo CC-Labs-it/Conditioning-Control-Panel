@@ -492,9 +492,7 @@ internal sealed partial class GameWindow
 
     private async Task<string?> PickGlassroadFolderAsync()
     {
-        var provider = IsVisible ? StorageProvider
-            : Windows.MainShellWindow.Current is { IsVisible: true } main ? main.StorageProvider : StorageProvider;
-        var picked = await provider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        var picked = await VisibleStorageProvider().OpenFolderPickerAsync(new FolderPickerOpenOptions
         {
             Title = "Pick a folder of pictures or videos",
             AllowMultiple = false,
