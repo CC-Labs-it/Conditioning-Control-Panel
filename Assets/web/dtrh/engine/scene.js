@@ -138,7 +138,11 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
   // this is a fullscreen fill-rate app, not a widget the OS should power-sip
   // headset proof switch (VR wave 9b, lane C): ?off=msaa drops the multisampling the XR layer takes from this
   const msaaOff = Q.xr && /[?&]off=[^&#]*\bmsaa\b/i.test(location.search || '');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: Q.antialias && !msaaOff, alpha: true, powerPreference: 'high-performance' });
+  const glCtx = !headsetOffered ? (() => {
+    try { return canvas.getContext('webgl2', { alpha: false, antialias: Q.antialias && !msaaOff, powerPreference: 'high-performance' }); }
+    catch { return null; }
+  })() : null;
+  const renderer = new THREE.WebGLRenderer({ canvas, ...(glCtx ? { context: glCtx } : {}), antialias: Q.antialias && !msaaOff, alpha: false, powerPreference: 'high-performance' });
 
   // Adaptive resolution: the tier caps DPR, then a governor in the frame loop
   // trims the render scale on the fly to hold framerate on weak phones (and
@@ -155,7 +159,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
   }
   renderer.setPixelRatio(effectiveDpr());
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setClearColor(0x000000, 0); // let the CSS gradient show through
+  renderer.setClearColor(FOG_COLOR, 1); // opaque tunnel encloses camera; matches WebXR clear
 
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(FOG_COLOR, FOG_DENSITY);
@@ -1035,7 +1039,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
         // CSS gradient shows through it, in a session nothing does, so clear to the fog
         onStart: () => { renderer.setClearColor(FOG_COLOR, 1); },
         onEnd: () => {
-          renderer.setClearColor(0x000000, 0);
+          renderer.setClearColor(FOG_COLOR, 1);
           perfEMA = 1 / 60; perfCooldown = 1.5;   // the governor starts fresh on the flat page
           clock.getDelta();
           applyResize();                          // size, aspect and projection back to the window

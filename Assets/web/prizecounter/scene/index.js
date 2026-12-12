@@ -23,7 +23,11 @@ const FRAME = { wide: [15.4, 6.2], bay: [3.3, 3.55] };
 const WIDE_HOLD = 0.7;       // seconds on cam_wide before the first ease in
 
 export async function createScene(canvas, { base = './assets/', motion = 'full', guard = createPressGuard({ now: () => performance.now(), focused: true }) } = {}) {
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'default' });
+  const glCtx = (() => {
+    try { return canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' }); }
+    catch { return null; }
+  })();
+  const renderer = new T.WebGLRenderer({ canvas, ...(glCtx ? { context: glCtx } : {}), alpha: false, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.outputColorSpace = T.SRGBColorSpace;
   renderer.toneMapping = T.NeutralToneMapping;

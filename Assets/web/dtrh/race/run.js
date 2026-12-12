@@ -131,7 +131,11 @@ export function createRace({ root, bridge, media, settings = {}, seed = 1, onExi
   const sfx = (name, scale = 0.8) => audio.sfx(name, scale);   // race/audio.js: host legs + in-page beats
 
   // ---- renderer / scene / camera (engine/scene.js pattern, pitch-demo look) ----
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: Q.antialias, alpha: false, powerPreference: 'high-performance' });
+  const glCtx = (() => {
+    try { return canvas.getContext('webgl2', { alpha: false, antialias: Q.antialias, powerPreference: 'high-performance' }); }
+    catch { return null; }
+  })();
+  const renderer = new THREE.WebGLRenderer({ canvas, ...(glCtx ? { context: glCtx } : {}), antialias: Q.antialias, alpha: false, powerPreference: 'high-performance' });
   // the big-pixel look: the world at low resolution, bubbles + wall media crisp on top (race/pixel.js);
   // host settings.pixel / ?pixel=N override, 0 = off; draw-call stats go to the host log every ~5 s
   const pixel = createPixelizer({ renderer, canvas, block: settings.pixel == null ? pixelDefault() : settings.pixel, lite, log: (m) => { if (bridge.log) bridge.log(m); } });

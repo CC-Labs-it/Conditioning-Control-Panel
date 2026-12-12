@@ -46,7 +46,7 @@
   width: var(--pbp-size, 22vmin);
   max-width: 38vmin; max-height: 38vmin;
   border-radius: 10px;
-  filter: drop-shadow(0 0 26px rgba(255, 105, 180, 0.85));
+  box-shadow: 0 0 26px rgba(255, 105, 180, 0.85);
   animation: pbp-flash-pop var(--pbp-dur, 1600ms) ease forwards;
   will-change: transform, opacity;
 }
@@ -62,7 +62,7 @@
   position: absolute; top: -28vh;
   width: var(--pbp-size, 14vmin);
   border-radius: 8px;
-  filter: drop-shadow(0 0 14px rgba(255, 105, 180, 0.7));
+  box-shadow: 0 0 14px rgba(255, 105, 180, 0.7);
   animation: pbp-rain-fall var(--pbp-fall, 3200ms) linear forwards;
   will-change: transform, opacity;
 }

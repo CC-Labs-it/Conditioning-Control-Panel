@@ -31,6 +31,65 @@ import { Q, XR_BUDGET } from '../shared/quality.js';
 import { loadTexture } from '../shared/assets.js';
 import { RADIUS } from './tunnel.js';
 import { isHosted, hostMode } from '../bridge.js';
+import { createMediaAtlas, MEDIA_ATLAS_ROUTE } from '../../shared/mediaAtlas.js';
+import { isSoftwareGpu } from '../../shared/quality.js';
+
+const ATLAS_VERT = `
+out vec2 vUv;
+out float vFogDepth;
+void main() {
+  vUv = uv;
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vFogDepth = -mv.z;
+  gl_Position = projectionMatrix * mv;
+}
+`;
+
+const ATLAS_FRAG = `
+precision highp float;
+precision highp sampler2DArray;
+out vec4 pc_fragColor;
+#define gl_FragColor pc_fragColor
+uniform sampler2DArray uAtlas;
+uniform sampler2D uMirrorTex;
+uniform float uUseMirror;
+uniform float uTime;
+uniform float uTilePx;
+uniform vec4 uMeta;
+uniform float uPhase;
+uniform float uOpacity;
+uniform vec3 uFogColor;
+uniform float uFogDensity;
+in vec2 vUv;
+in float vFogDepth;
+void main() {
+  vec4 sampled;
+  if (uUseMirror > 0.5) {
+    sampled = texture(uMirrorTex, vUv);
+  } else {
+    float cols = max(uMeta.y, 1.0);
+    float frames = max(uMeta.z, 1.0);
+    float idx = frames > 1.5 ? mod(floor(uTime * uMeta.w + uPhase), frames) : 0.0;
+    float col = mod(idx, cols);
+    float row = floor(idx / cols);
+    float insetScale = 0.5 + clamp(cols - 1.0, 0.0, 1.0);
+    float halfTexel = min(0.25, insetScale * cols / max(uTilePx, 1.0));
+    vec2 baseUv = vec2(vUv.x, 1.0 - vUv.y);
+    vec2 cellUv = vec2(
+      (col + clamp(baseUv.x, halfTexel, 1.0 - halfTexel)) / cols,
+      (row + clamp(baseUv.y, halfTexel, 1.0 - halfTexel)) / cols
+    );
+    sampled = texture(uAtlas, vec3(cellUv, floor(uMeta.x + 0.5)));
+  }
+  vec3 rgb = sampled.rgb;
+  if (uFogDensity > 0.0) {
+    float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
+    rgb = mix(rgb, uFogColor, clamp(fogFactor, 0.0, 1.0));
+  }
+  gl_FragColor = vec4(rgb, uOpacity);
+  #include <colorspace_fragment>
+}
+`;
 
 // How many DISTINCT textures the shared pool holds. Slots sample from these, so
 // this bounds all decode + GPU memory the wall ever costs. Mobile stays lean.
@@ -105,10 +164,50 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
   }
 
   const unit = new THREE.PlaneGeometry(1, 1);
-  const pool = [];           // shared decoded textures {tex}
+  const pool = [];           // shared decoded textures {tex} (WebGL1 fallback)
   let poolInflight = 0;
   let poolFilling = false;
   let disposed = false;      // decodes resolving after teardown must not resurrect the pool
+
+  // GPU Media Atlas (WebGL2): single DataArrayTexture with hardware mipmaps + /ccp.media-atlas/
+  // and zero per-frame texImage2D uploads. Falls back cleanly to the legacy CanvasTexture pool on WebGL1.
+  const canAtlas = !!(renderer && renderer.capabilities && renderer.capabilities.isWebGL2
+    && typeof THREE.DataArrayTexture === 'function' && THREE.GLSL3);
+  let swRender = false;
+  if (canAtlas) {
+    try {
+      const gl = renderer.getContext?.();
+      const dbg = gl?.getExtension?.('WEBGL_debug_renderer_info');
+      if (dbg) swRender = isSoftwareGpu(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL));
+    } catch { /* ignore */ }
+  }
+  const atlas = canAtlas ? createMediaAtlas({
+    tier: Q.tier === 'mobile' ? 'phone' : (Q.xr ? 'mid' : 'high'),
+    swRender,
+    atlasRoute: MEDIA_ATLAS_ROUTE,
+    minInitialReady: 4,
+    turnS: 12,
+  }) : null;
+  const atlasFallbackTex = atlas ? (() => {
+    const t = new THREE.DataTexture(new Uint8Array([21, 18, 27, 255]), 1, 1);
+    t.needsUpdate = true;
+    return t;
+  })() : null;
+  const sharedTime = { value: 0 };
+  const sharedTilePx = { value: atlas ? atlas.tilePx : 256 };
+  const sharedFogColor = { value: new THREE.Color(0x220d1e) };
+  const sharedFogDensity = { value: 0 };
+  const sharedMirrorTex = { value: atlasFallbackTex };
+  const sharedUseMirror = { value: 0 };
+  const atlasNamesByUrl = new Map();
+  const rippedTextures = [];
+  let atlasSeeded = false;
+  let atlasPickCursor = 0;
+
+  const setSlotOpacity = (slot, v) => {
+    slot.mat.opacity = v;
+    if (slot.mat.uniforms && slot.mat.uniforms.uOpacity) slot.mat.uniforms.uOpacity.value = v;
+  };
 
   const slots = [];          // { mesh, mat, active, depth }
   let targetCount = 0;       // region ceiling
@@ -365,6 +464,35 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
   // Trickle the pool up to POOL_SIZE (called while a region wants posters). A few
   // in flight at a time so a fresh chamber never fires two dozen decodes at once.
   function fillPool() {
+    if (atlas) {
+      if (atlasSeeded || !media.hasUserMedia()) return;
+      atlasSeeded = true;
+      (async () => {
+        const sources = [];
+        const seen = new Set();
+        const want = Math.min(P.poolSize, atlas.maxLayers);
+        const loopCap = typeof media.drawLoop === 'function' ? Math.max(0, Math.floor(want / 3)) : 0;
+        for (let i = 0; i < want * 2 && sources.length < want && !disposed; i++) {
+          const useLoop = loopCap > 0 && sources.length % 3 === 2 && media.loopCount?.() > 0;
+          const pick = (useLoop ? media.drawLoop() : null) || media.drawKind('image') || media.draw();
+          if (!pick) break;
+          let got = null;
+          try { got = await pick.acquire(); } catch { got = null; }
+          const url = got && got.url;
+          if (got && got.release) { try { got.release(); } catch { /* ignore */ } }
+          if (!url || seen.has(url)) continue;
+          seen.add(url);
+          if (pick.name) atlasNamesByUrl.set(url, pick.name);
+          sources.push({ url, kind: pick.kind === 'video' || pick.kind === 'loop' ? 'video' : 'image' });
+        }
+        if (!disposed && sources.length) {
+          atlas.setSources(sources);
+        } else {
+          atlasSeeded = false;
+        }
+      })().catch(() => { atlasSeeded = false; });
+      return;
+    }
     if (poolFilling || !media.hasUserMedia()) return;
     poolFilling = true;
     const pump = () => {
@@ -395,7 +523,27 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
 
   // ---- slots -----------------------------------------------------------------
   function makeSlot() {
-    const mat = new THREE.MeshBasicMaterial({
+    const mat = atlas ? new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      vertexShader: ATLAS_VERT,
+      fragmentShader: ATLAS_FRAG,
+      transparent: true,
+      side: THREE.DoubleSide,
+      depthWrite: true,
+      toneMapped: false,
+      uniforms: {
+        uAtlas: { value: atlas.texture },
+        uMirrorTex: sharedMirrorTex,
+        uUseMirror: sharedUseMirror,
+        uTime: sharedTime,
+        uTilePx: sharedTilePx,
+        uMeta: { value: new THREE.Vector4(0, 1, 1, 0) },
+        uPhase: { value: Math.random() * 16 },
+        uOpacity: { value: POSTER_OPACITY },
+        uFogColor: sharedFogColor,
+        uFogDensity: sharedFogDensity,
+      },
+    }) : new THREE.MeshBasicMaterial({
       map: null, transparent: true, opacity: 0.92,
       side: THREE.DoubleSide, depthWrite: true, toneMapped: false,
     });
@@ -435,6 +583,29 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
 
   // Throw a slot onto the wall at a fresh depth/angle/roll with a pooled texture.
   function place(slot, depth) {
+    if (atlas) {
+      if (!atlas.ready) { slot.mesh.visible = false; return false; }
+      const pickIdx = (atlasPickCursor++ + ((Math.random() * atlas.readyCount) | 0)) % atlas.readyCount;
+      const b = atlas.slotBinding(pickIdx);
+      slot.depth = depth;
+      slot.angle = rand(0, Math.PI * 2);
+      slot.wallR = RADIUS - WALL_INSET - rand(0, 0.18);
+      slot.roll = rand(-0.5, 0.5);
+      orient(slot, depth);
+      const base = rand(3.6, 5.76);
+      const asp = b.aspect || 1;
+      const w = asp >= 1 ? base : base * asp;
+      const h = asp >= 1 ? base / asp : base;
+      slot.mesh.scale.set(w, h, 1);
+      slot.mat.uniforms.uMeta.value.set(b.layer, b.cols, b.frames, b.fps);
+      slot.atlasIdx = pickIdx;
+      slot.assetName = null;
+      setSlotOpacity(slot, 0);
+      slot.fade = 0;
+      slot.melt = null;
+      slot.mesh.visible = true;
+      return true;
+    }
     const item = anyTex();
     if (!item) { slot.mesh.visible = false; return false; }
     slot.depth = depth;
@@ -454,7 +625,7 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
     // born mid-Mirror-Moment: wear the favorite (the real map waits underneath)
     if (mirror) { slot.mirrorMap = slot.mat.map; slot.mat.map = mirror.tex; }
     slot.mat.needsUpdate = true;
-    slot.mat.opacity = 0;     // tickFades eases it in (the fog alone left a visible pop)
+    setSlotOpacity(slot, 0);     // tickFades eases it in (the fog alone left a visible pop)
     slot.fade = 0;
     slot.melt = null;
     slot.mesh.visible = true;
@@ -492,7 +663,7 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
       if (!slot.active || slot.melt || !(slot.fade < 1)) continue;
       slot.fade = Math.min(1, slot.fade + dt / POSTER_FADE_SEC);
       const k = slot.fade;
-      slot.mat.opacity = POSTER_OPACITY * k * k * (3 - 2 * k);
+      setSlotOpacity(slot, POSTER_OPACITY * k * k * (3 - 2 * k));
     }
   }
 
@@ -502,13 +673,13 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
       slot.melt.t += dt;
       const k = Math.min(1, slot.melt.t / slot.melt.dur);
       slot.mesh.scale.y = Math.max(0.03, slot.melt.h * (1 - k));
-      slot.mat.opacity = 0.92 * (1 - k);
+      setSlotOpacity(slot, 0.92 * (1 - k));
       if (k >= 1) {
         slot.active = false;
         slot.mesh.visible = false;
-        slot.mat.map = null;
+        if (!atlas) slot.mat.map = null;
         slot.mirrorMap = undefined;
-        slot.mat.opacity = 0.92;
+        setSlotOpacity(slot, 0.92);
         slot.melt = null;
         liveCount -= 1;
       }
@@ -522,11 +693,16 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
   function setMirror(url) {
     if (!url) {
       if (!mirror) return;
-      for (const s of slots) {
-        if (s.mirrorMap === undefined) continue;
-        s.mat.map = s.mirrorMap;
-        s.mirrorMap = undefined;
-        s.mat.needsUpdate = true;
+      if (atlas) {
+        sharedUseMirror.value = 0;
+        sharedMirrorTex.value = atlasFallbackTex;
+      } else {
+        for (const s of slots) {
+          if (s.mirrorMap === undefined) continue;
+          s.mat.map = s.mirrorMap;
+          s.mirrorMap = undefined;
+          s.mat.needsUpdate = true;
+        }
       }
       mirror = null;   // texture is owned by the shared assets cache - no dispose
       return;
@@ -534,6 +710,11 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
     if (mirror && mirror.url === url) return;
     if (mirror) setMirror(null);   // swap: restore first
     mirror = { url, tex: loadTexture(url) };   // cached: repeat moments reuse the decode
+    if (atlas) {
+      sharedMirrorTex.value = mirror.tex;
+      sharedUseMirror.value = 1;
+      return;
+    }
     for (const s of slots) {
       if (!s.active || !s.mesh.visible || s.melt) continue;
       s.mirrorMap = s.mat.map;
@@ -570,7 +751,7 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
   function reset() {
     for (const s of slots) {
       s.active = false; s.mesh.visible = false;
-      s.melt = null; s.mirrorMap = undefined; s.mat.opacity = 0.92;
+      s.melt = null; s.mirrorMap = undefined; setSlotOpacity(s, 0.92);
     }
     liveCount = 0;
     addCooldown = 0;
@@ -616,14 +797,23 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
       return null;
     }
     // rip the REAL picture, not the Mirror Moment's borrowed favorite
-    const tex = slot.mirrorMap !== undefined ? slot.mirrorMap : slot.mat.map;
-    if (!tex) return null;
+    let tex = null;
+    if (atlas) {
+      const still = atlas.stillFor(slot.atlasIdx || 0);
+      if (!still) return null;
+      tex = new THREE.CanvasTexture(still);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      rippedTextures.push(tex);
+    } else {
+      tex = slot.mirrorMap !== undefined ? slot.mirrorMap : slot.mat.map;
+      if (!tex) return null;
+    }
     const aspect = slot.mesh.scale.y > 0 ? slot.mesh.scale.x / slot.mesh.scale.y : 1;
     const pos = slot.mesh.getWorldPosition(new THREE.Vector3());   // the paddle eases in from here
     if (_heldSlot === slot) { _heldSlot = null; _heldGap = null; }
     slot.active = false;
     slot.mesh.visible = false;
-    slot.mat.map = null;
+    if (!atlas) slot.mat.map = null;
     slot.mirrorMap = undefined;
     liveCount = Math.max(0, liveCount - 1);
     if (grabHooks && grabHooks.onGrab) { try { grabHooks.onGrab(rec); } catch (e) { /* ignore */ } }
@@ -653,14 +843,26 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
 
   function update(cam, camDepth, dt) {
     if (paused) return;
-    tickPool(dt); // advance any animated (gif) poster textures
+    if (atlas) {
+      sharedTime.value += dt || 0;
+      atlas.update(dt || 0);
+      if (scene.fog && scene.fog.isFogExp2) {
+        sharedFogColor.value.copy(scene.fog.color);
+        sharedFogDensity.value = scene.fog.density;
+      } else {
+        sharedFogDensity.value = 0;
+      }
+    } else {
+      tickPool(dt); // advance any animated (gif) poster textures
+    }
     tickFades(dt); // feel pass: placed posters ease in from the dark
     tickMelts(dt); // THE BIOMES: denied holds drooping off the wall
     // ease the live count toward the region ceiling: add posters gradually (in
     // the fog ahead) and retire extras as they pass behind, so a chamber change
     // breathes in/out instead of snapping.
     addCooldown -= dt;
-    if (liveCount < targetCount && pool.length && addCooldown <= 0) {
+    const hasReady = atlas ? atlas.ready : pool.length > 0;
+    if (liveCount < targetCount && hasReady && addCooldown <= 0) {
       const slot = slots.find((s) => !s.active) || makeSlot();
       slot.active = true;
       const d = safeDepth(camDepth + rand(AHEAD_MIN, AHEAD_MAX), camDepth);
@@ -704,6 +906,12 @@ export function createWallPosters({ scene, layout, media, renderer, camera }) {
     disposed = true;
     if (census) { census.dispose(); census = null; }
     if (detachComfort) { detachComfort(); detachComfort = null; }
+    if (atlas) {
+      atlas.dispose();
+      if (atlasFallbackTex) atlasFallbackTex.dispose();
+      for (const t of rippedTextures) { try { t.dispose(); } catch (e) { /* ignore */ } }
+      rippedTextures.length = 0;
+    }
     for (const slot of slots) { slot.mat.dispose(); }
     for (const item of pool) {
       try { item.tex.dispose(); } catch (e) { /* ignore */ }

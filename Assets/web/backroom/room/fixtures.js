@@ -111,7 +111,7 @@ function createAuras(count) {
 function patchInstancedEmissive(material) {
   material.onBeforeCompile = (s) => {
     s.fragmentShader = s.fragmentShader.replace('vec3 totalEmissiveRadiance = emissive;',
-      'vec3 totalEmissiveRadiance = emissive;\n#if defined(USE_COLOR) || defined(USE_INSTANCING_COLOR)\ntotalEmissiveRadiance *= vColor;\n#endif');
+      'vec3 totalEmissiveRadiance = emissive;\n#if defined(USE_COLOR) || defined(USE_INSTANCING_COLOR)\ntotalEmissiveRadiance *= vColor.rgb;\n#endif');
   };
   material.customProgramCacheKey = () => 'br-bulb';
 }
