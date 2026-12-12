@@ -2863,6 +2863,7 @@
   "tube_pill_3d": "3D",
   "tube_pill_classic_tip": "クラシックアバター。クリックで3Dアバターへ。",
   "tube_pill_3d_tip": "3Dアバター。クリックでクラシックアバターへ。",
+  "tube_look_dressing_wait": "それに着替えるから、数分ちょうだいね。",
   "tube_fit_title": "アバターチューブ調整",
   "tube_fit_subtitle": "このModのアバターがチューブ内でどう収まるかを確認しながら調整します",
   "tube_fit_attached": "固定",

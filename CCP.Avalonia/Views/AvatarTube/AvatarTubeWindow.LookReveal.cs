@@ -6,7 +6,8 @@
 // new look, when they exist) changes while she is faded out.
 //
 // Until her clips for that look are baked the tube keeps the clips it plays and plays no reveal (a reveal that changed
-// nothing read as "she reloaded the default", preview bug 4); the bake's landing plays the reveal with the swap
+// nothing read as "she reloaded the default", preview bug 4); she says one line in her bubble instead ("Give me a couple
+// of minutes to change into that.", owner pick B), and the bake's landing plays the reveal with the swap
 // (AvatarTubeWindow.LookBake.cs). Motion Off cuts (the swap
 // happens at once, nothing plays), Gentle Visuals only lengthens the dip and runs the puff at the loops' half speed, a
 // hidden tube (panic, fullscreen, dismissed) never plays one and finishes one in flight at once, and a detach or attach
@@ -18,7 +19,9 @@ using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.Companion;
 using ConditioningControlPanel.Services.Safety;
@@ -97,7 +100,22 @@ public partial class AvatarTubeWindow
     internal void OnHerLookChanged(string? look)
     {
         if (_avatarSetsClosed || !HerSetOnTube()) return;
-        if ((LookSwapFor ?? BakedLookSwap)(look) is { } swap) PlayLookReveal(swap);
+        if ((LookSwapFor ?? BakedLookSwap)(look) is { } swap) { PlayLookReveal(swap); return; }
+        // owner pick B (preview bug 4): a look with no baked clips yet gets one line in her bubble, text only
+        if (look != null && Avatar3dShipped.Look?.Hash != look) SayGettingDressed();
+    }
+
+    /// <summary>Where the "getting dressed" line goes (a seam: tests catch it; null = her bubble).</summary>
+    internal Action<string>? LookDressingSink { get; set; }
+
+    /// <summary>One preset line in her bubble while her clips for the new look bake: the bubble's own rules decide
+    /// whether it shows (hidden or muted tube, a game, an AI line up), never in the quiet after a panic, and no
+    /// recorded clip goes with it.</summary>
+    private void SayGettingDressed()
+    {
+        if (PanicAftermath.TriggersSilenced()) return;
+        var line = Loc.Get("tube_look_dressing_wait");
+        if (LookDressingSink is { } sink) sink(line); else Giggle(line);
     }
 
     /// <summary>
