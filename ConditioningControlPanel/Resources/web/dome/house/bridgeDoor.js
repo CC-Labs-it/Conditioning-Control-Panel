@@ -40,7 +40,7 @@
  * Every line in BRIDGE_COPY is a PROPOSAL waiting on the owner's words.
  * ==========================================================================*/
 
-import { searchWithoutPair } from '../core/bridge.js';
+import { searchWithoutPair, BLOCKED_LINE } from '../core/bridge.js';
 import { readIntent } from './remote.js';
 import { certStepsOf, currentBrowser, PC_NOTE } from './browser.js';
 
@@ -60,6 +60,8 @@ export const BRIDGE_COPY = Object.freeze({
   denied: 'The headset browser is not allowed to find devices on your network, so it cannot reach the CCP app on your PC. Allow local network access for this site in the browser settings, then press the Enter VR button again.',
   refused: 'The CCP app on your PC was restarted, so the headset needs the video again. On your PC, press Play in VR on the video once more.',
   wrong: 'Something other than the CCP app answered at the address of your PC. On your PC, press Play in VR on the video once more.',
+  // preview bug 2 (owner's pick A): the website says the CCP app runs, the certificate is trusted, the PC does not answer
+  blocked: BLOCKED_LINE,
   nopair: 'The headset cannot find the CCP app on your PC yet. Keep the CCP app open on your PC on its VR page, with the PC and this headset on the same Wi-Fi, and this page finds it by itself.',
   // {who}: 'the headset', or 'the browser' when the page runs on the PC itself; {steps}: browser.js CERT_STEPS
   ask: Object.freeze({
@@ -73,6 +75,9 @@ export const BRIDGE_COPY = Object.freeze({
     button: 'Open the page of the CCP app on my PC',
   }),
 });
+
+/** Preview bug 2: the lost line with a pick, when the website says the CCP app runs (the open-the-app sentence gives way). */
+export const LOST_BLOCKED = 'The headset cannot find the CCP app on your PC. ' + BLOCKED_LINE + ' Then press the Enter VR button again.';
 
 /** Lane HSUX: how long the page trusts that this headset accepted a PC's certificate, the pick's trip, the quiet retry. */
 export const LOBBY = Object.freeze({
@@ -137,7 +142,7 @@ export function lobbyView({ base = 'site', presenting = false, pick = null, brid
       default:
         if (perm === 'denied') return v(BRIDGE_COPY.deniedHome, 'enter');
         if (!asked && perm === 'prompt') return v(BRIDGE_COPY.found, 'ask');
-        if (bridge === 'unreached' && trusted) return v(BRIDGE_COPY.lostHome, 'enter');
+        if (bridge === 'unreached' && trusted) return v(BRIDGE_COPY.lostHome + ' ' + BRIDGE_COPY.blocked, 'enter');   // live is known here
         return v(BRIDGE_COPY.found, 'connect');
     }
   }
@@ -150,6 +155,8 @@ export function lobbyView({ base = 'site', presenting = false, pick = null, brid
     default:   // paired (not tried yet) or unreached
       if (perm === 'denied') return v(BRIDGE_COPY.denied, 'connect');
       if (!asked && perm === 'prompt') return v(BRIDGE_COPY.sent, 'ask');   // only where the browser has that question
+      // preview bug 2: with the website saying the CCP app runs, the line names the Windows network in place of "open the app"
+      if (bridge === 'unreached' && trusted && live === 'known') return v(LOST_BLOCKED, 'connect');
       if (bridge === 'unreached' && trusted) return v(BRIDGE_COPY.lost, 'connect');
       return v(BRIDGE_COPY.sent, 'connect');
   }
@@ -383,6 +390,8 @@ export function installBridgeDoor({ bridge, base = 'site', xr = null, doc = (typ
     },
     render,
     view,
+    /** Preview bug 2: the website says the CCP app runs, the certificate is trusted, and the PC does not answer. */
+    blocked: () => live === 'known' && bridge.state === 'unreached' && trusted(),
     state: () => ({ ...st, step, perm, asked, live, waiting: waiting(), browser: browser ? browser.id : null, trusted: trusted(), box: box ? !box.hidden : null, line: line ? line.textContent : null,
       cardShown: card ? !card.hidden : null }),
     dispose() {

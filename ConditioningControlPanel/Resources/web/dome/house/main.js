@@ -200,6 +200,7 @@ async function main() {
   let listenRef = null;
   const bridgeDoor = installBridgeDoor({ bridge, base: domeHost().base, xr, storage: store, pick: () => (listenRef ? listenRef.pending : null) });
   if (earlyHold) earlyHold.off();   // lane LINK: the lobby holds the press from here (it waits on the website's first answer)
+  domeHost().setBlocked(() => bridgeDoor.blocked());   // preview bug 2: the in-VR load card's Windows line
   if (backFromPc) bridgeDoor.returned();
   window.addEventListener('pageshow', (e) => { if (e && e.persisted) bridgeDoor.back(); });
 
@@ -476,7 +477,8 @@ async function main() {
     } });
   listenRef = listen;
   // lane HSUX: the pick that waited on the Enter button while the player accepted the PC's certificate comes back
-  { const kept = bridgeDoor.takePick(); if (kept) listen.onIntent(kept, { first: false }); }
+  // preview bug 2: else the pick that waited on the Enter button when the page loaded again (listen.js ARMED)
+  { const kept = bridgeDoor.takePick(); if (kept) listen.onIntent(kept, { first: false }); else listen.restore(); }
   // lane LOBBY2: the account's live bridge rides on every intent answer, so the PC is found with no send at all
   remote = createRemote({ storage: store, opened: openedId, onIntent: (it, o) => listen.onIntent(it, o),
     onBridge: (br, o) => { bridgeDoor.live(br, o); },

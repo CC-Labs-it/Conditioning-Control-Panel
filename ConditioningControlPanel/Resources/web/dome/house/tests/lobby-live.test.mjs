@@ -4,7 +4,7 @@
 // timers and a tiny fake DOM only: nothing here touches the network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lobbyView, installBridgeDoor, wantsBridge, BRIDGE_COPY, LOBBY } from '../bridgeDoor.js';
+import { lobbyView, installBridgeDoor, wantsBridge, BRIDGE_COPY, LOBBY, LOST_BLOCKED } from '../bridgeDoor.js';
 import { createRemote, readIntent, readLiveBridge, REMOTE } from '../remote.js';
 import { createBridge } from '../../core/bridge.js';
 import { cutRoutes } from '../../core/webhost.js';
@@ -43,12 +43,13 @@ test('no pick, the CCP app runs: one Enter press, the one-time cards first, then
 
 test('no pick, a real failure: its own line, and the press still goes into VR (Drift works without the CCP app)', () => {
   const k = { live: 'known', asked: true };
-  assert.deepEqual(lobbyView({ ...k, bridge: 'unreached', perm: 'granted', trusted: true }), { line: BRIDGE_COPY.lostHome, card: null, gate: 'enter' });
+  // preview bug 2: the website says the CCP app runs, so the line adds the Windows network sentence
+  assert.deepEqual(lobbyView({ ...k, bridge: 'unreached', perm: 'granted', trusted: true }), { line: BRIDGE_COPY.lostHome + ' ' + BRIDGE_COPY.blocked, card: null, gate: 'enter' });
   assert.deepEqual(lobbyView({ ...k, bridge: 'unreached', perm: 'denied' }), { line: BRIDGE_COPY.deniedHome, card: null, gate: 'enter' });
   assert.equal(lobbyView({ ...k, bridge: 'wrong' }).gate, 'enter');
   assert.equal(lobbyView({ ...k, bridge: 'refused' }).gate, 'enter', 'the app restarted: the poll brings its new address');
   // a pick keeps lane HSUX's rules
-  assert.equal(lobbyView({ ...k, pick: PLAY, bridge: 'unreached', perm: 'granted', trusted: true }).line, BRIDGE_COPY.lost);
+  assert.equal(lobbyView({ ...k, pick: PLAY, bridge: 'unreached', perm: 'granted', trusted: true }).line, LOST_BLOCKED, 'preview bug 2');
   assert.equal(lobbyView({ ...k, pick: PLAY, bridge: 'on' }).line, BRIDGE_COPY.ready);
 });
 
@@ -193,7 +194,7 @@ test('returning, the PC not answering: the line says so and Enter still goes int
   const r = rig({ perm: 'granted', storage });
   await r.door.live(LIVE);
   assert.equal(r.bridge.state, 'unreached');
-  assert.equal(lineOf(r.doc), BRIDGE_COPY.lostHome);
+  assert.equal(lineOf(r.doc), BRIDGE_COPY.lostHome + ' ' + BRIDGE_COPY.blocked);
   assert.equal(r.doc.pressEnter(), true);
 });
 
