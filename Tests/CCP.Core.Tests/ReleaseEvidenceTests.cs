@@ -112,7 +112,7 @@ public sealed class ReleaseEvidenceTests : IDisposable
     {
         Write("Assets/sounds/flashes_audio/MixedCase.mp3", "audio fixture");
         Write("Assets/sounds/flashes_audio/manifest.json", "stays in box");
-        Write("ConditioningControlPanel/DroneMod/drone-mode.ccpmod", "mod fixture");
+        Write("Assets/packs/DroneMod/drone-mode.ccpmod", "mod fixture");
         // Load the actual release functions with PowerShell's parser; avoid executing the
         // full multi-gigabyte release. Windows long-path and parent-path syntax are shimmed off Windows.
         var script = Write("check.ps1", """
@@ -128,7 +128,7 @@ public sealed class ReleaseEvidenceTests : IDisposable
                 }
             }
             $RepoRoot = $Root
-            $ProjectDir = Join-Path $Root 'ConditioningControlPanel'
+            $ProjectDir = Join-Path $Root 'CCP.Avalonia'
             $FixedStamp = [DateTimeOffset]::new(2000,1,1,0,0,0,[TimeSpan]::Zero)
             $ExtraDirIfEmpty = @()
             $spec = @{ Id='fixture'; Folders=@(@{Path='Resources\sounds\flashes_audio'; Ext=@('.mp3')}); Files=@(@{Path='DroneMod\drone-mode.ccpmod'; Entry='packs/drone-mode.ccpmod'}) }
@@ -137,7 +137,7 @@ public sealed class ReleaseEvidenceTests : IDisposable
             New-PackZip $spec (Join-Path $Root 'pack.zip') $files
             Write-InstallerDeletions ([ordered]@{fixture=$files}) (Join-Path $Root 'deletions.iss')
             """);
-        Run("pwsh", root, "-NoProfile", "-File", script, Path.Combine(Repo(), "ConditioningControlPanel/Scripts/build-content-packs.ps1"), root);
+        Run("pwsh", root, "-NoProfile", "-File", script, Path.Combine(Repo(), "scripts/build-content-packs.ps1"), root);
         using var zip = ZipFile.OpenRead(Path.Combine(root, "pack.zip"));
         Assert.Equal(new[] { "Resources/sounds/flashes_audio/MixedCase.mp3", "packs/drone-mode.ccpmod" }, zip.Entries.Select(e => e.FullName));
         using var reader = new StreamReader(zip.Entries[0].Open());

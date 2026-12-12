@@ -1,10 +1,8 @@
 <Project>
-  <!-- The audio that ships as a downloadable content pack, not in-box (docs/CONTENT_PACKS_PLAN.md).
-       Imported by BOTH heads (ConditioningControlPanel.csproj and CCP.Avalonia.csproj) so neither
-       ships more than the other. Relative to the importing project, which sits one level below the
-       repo root in both cases. Drift check: ConditioningControlPanel/Scripts/build-content-packs.ps1
-       mirrors this list in $CsprojStripPatterns and hard-fails the pack build if they disagree -
-       edit both in the same commit. -->
+  <!-- The audio that ships as a downloadable content pack, not in-box.
+       Imported by CCP.Avalonia.csproj. Relative to the importing project, which sits one level below the
+       repo root. Drift check: scripts/build-content-packs.ps1 mirrors this list in $CsprojStripPatterns
+       and hard-fails the pack build if they disagree: edit both in the same commit. -->
   <PropertyGroup>
     <ContentPackSoundsExclude>
       ..\Assets\sounds\flashes_audio\**\*.mp3;

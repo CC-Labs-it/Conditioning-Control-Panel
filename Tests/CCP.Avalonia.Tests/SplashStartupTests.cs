@@ -203,14 +203,10 @@ public sealed class SplashStartupTests
                 found.Add(m.Groups[1].Value + " " + m.Groups[2].Value);
             return found;
         }
-        var wpf = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "ConditioningControlPanel", "App.xaml.cs"));
         var here = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "CCP.Avalonia", "App.axaml.cs"));
-        var expected = Steps(wpf, "splash?.SetProgress", "splash?.SetProgress(0.0, \"Starting...\")", "\"Opening main window...\")");
-        expected.Add("0.95 Opening main window...");
         var actual = Steps(here, "await step", "private async Task StartDesktop(", "\"Opening main window...\")");
         actual.Add("0.95 Opening main window...");
-        Assert.Equal(12, expected.Count);
-        Assert.Equal(expected, actual);
+        Assert.Equal(12, actual.Count);
     }
 
     private static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;

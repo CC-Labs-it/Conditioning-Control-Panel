@@ -20,7 +20,7 @@ public sealed class ChaosHudPortraitTests
     public void Bundled_portrait_is_copied_to_output()
     {
         var source = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ThisFile())!, "..", "..",
-            "ConditioningControlPanel", "assets", "Chaos", "portraits", "neutral.png"));
+            "Assets", "Chaos", "portraits", "neutral.png"));
         var bundled = Path.Combine(AppContext.BaseDirectory, "assets", "Chaos", "portraits", "neutral.png");
         Assert.True(File.Exists(bundled), $"Bundled HUD portrait was not copied: {bundled}");
         Assert.Equal(File.ReadAllBytes(source), File.ReadAllBytes(bundled));

@@ -76,8 +76,6 @@ public sealed class MotionLookProofTests
         var axaml = WpfMotionParityTests.Head("Views/Tabs/SettingsTabView.axaml");
         Assert.Contains("<fx:GlowTextBlock x:Name=\"MarqueeText\"", axaml);
         Assert.Contains("GlowColor=\"{DynamicResource DarkPink}\" GlowRadius=\"8\" GlowOpacity=\"0.8\"", axaml);
-        Assert.Contains("<DropShadowEffect Color=\"{DynamicResource DarkPink}\" BlurRadius=\"8\" ShadowDepth=\"0\" Opacity=\"0.8\"/>",
-            WpfMotionParityTests.Wpf("Views/Tabs/SettingsTabView.xaml"));
 
         Assert.True(Application.Current!.TryGetResource("DarkPink", null, out var res) && res is Color darkPink);
         Assert.True(Application.Current!.TryGetResource("PinkBrush", null, out var pinkRes) && pinkRes is IBrush pink);

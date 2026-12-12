@@ -30,9 +30,6 @@ public sealed class SessionSummaryTrayTests
             AppBuilder.Configure<AvApp>()
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
-        var wpf = WpfMotionParityTests.Wpf("MainWindow/MainWindow.Presets.cs");
-        Assert.Contains("Owner = IsLoaded ? this : null,", wpf);
-        Assert.Contains("dialog.ShowDialog();", wpf);
 
         var app = Application.Current!;
         var oldLifetime = app.ApplicationLifetime;

@@ -122,8 +122,8 @@ public class InstallerPreviewContractTests
     public void ThePreviewHasItsOwnIdentity()
     {
         var pv = Read("installer-preview.iss");
-        var wpf = Read("installer.iss");
-        Assert.NotEqual(Directive(wpf, "AppId"), Directive(pv, "AppId"));
+        var prod = Read("installer-avalonia.iss");
+        Assert.NotEqual(Directive(prod, "AppId"), Directive(pv, "AppId"));
         Assert.Matches(@"^\{\{[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\}$", Directive(pv, "AppId"));
         Assert.Equal("Conditioning Control Panel Preview", Define(pv, "MyAppName"));
         Assert.Equal(@"{autopf}\Conditioning Control Panel Preview", Expand(pv, Directive(pv, "DefaultDirName")));
@@ -133,7 +133,7 @@ public class InstallerPreviewContractTests
         Assert.Equal($"{version}.1210", Expand(pv, Directive(pv, "AppVersion")));
         var setup = Expand(pv, Directive(pv, "OutputBaseFilename"));
         Assert.Equal($"ConditioningControlPanel-Preview-{version}-1210-Setup", setup);
-        Assert.NotEqual(Expand(wpf, Directive(wpf, "OutputBaseFilename")), setup);
+        Assert.NotEqual(Expand(prod, Directive(prod, "OutputBaseFilename")), setup);
         Assert.Equal("CCP.Avalonia.exe", Define(pv, "MyAppExeName"));
         Assert.DoesNotContain("DestName:", pv);
 

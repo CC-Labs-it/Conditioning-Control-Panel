@@ -83,8 +83,6 @@ public sealed class ProgramsRoadmapAwarenessOpenersTests
     [InlineData(false, true, "Badge Earned!")]
     public Task RoadmapMilestoneMessageShowsWithNoVisibleMainWindow(bool track, bool badge, string title) => Run(opened =>
     {
-        var wpf = WpfMotionParityTests.Wpf("MainWindow/MainWindow.Roadmap.cs");
-        Assert.Contains("\"" + title + "\",", wpf);
         var step = new RoadmapStepDefinition("t1", RoadmapTrack.EmptyDoll, 1, "Title", "Objective", "Photo");
         MainShellWindow.OnRoadmapStepCompleted(null,
             new RoadmapStepCompletedEventArgs(step, new RoadmapStepProgress("t1"), track, badge));

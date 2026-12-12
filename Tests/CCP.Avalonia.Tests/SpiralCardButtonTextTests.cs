@@ -27,16 +27,8 @@ public sealed class SpiralCardButtonTextTests
                 .WithInterFont().With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
 
-        var wpf = File.ReadAllText(Path.Combine(ConditioningControlPanel.Tests.SourceRoots.RepoRoot,
-            "ConditioningControlPanel", "Features", "SpiralFeatureControl.xaml"));
-        string WpfText(string name)
-        {
-            var m = Regex.Match(wpf, "x:Name=\"" + name + "\"\\s+Content=\"[^ ]+ ([^\"]+)\"");
-            Assert.True(m.Success, name);
-            return m.Groups[1].Value;
-        }
-        Assert.Equal("THE LOOM - weave your own spiral", WpfText("BtnOpenLoom"));
-        Assert.Equal("CORNER GIFs - pin a GIF to a screen corner", WpfText("BtnCornerGifs"));
+        const string expectedLoom = "THE LOOM - weave your own spiral";
+        const string expectedGifs = "CORNER GIFs - pin a GIF to a screen corner";
 
         var card = new SpiralFeatureControl();
         var host = new Window { Content = card, Width = 720, Height = 1100 };
@@ -45,10 +37,10 @@ public sealed class SpiralCardButtonTextTests
         {
             var loom = card.FindControl<Button>("BtnOpenLoom")!;
             var loomText = loom.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).Where(t => !string.IsNullOrEmpty(t));
-            Assert.Contains(WpfText("BtnOpenLoom"), loomText);
+            Assert.Contains(expectedLoom, loomText);
             var gifs = card.FindControl<Button>("BtnCornerGifs")!;
             var gifLabel = gifs.GetVisualDescendants().OfType<global::ConditioningControlPanel.Avalonia.Controls.IconLabel>().Single();
-            Assert.Equal(WpfText("BtnCornerGifs"), gifLabel.Text);
+            Assert.Equal(expectedGifs, gifLabel.Text);
 
             if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
             {
