@@ -39,6 +39,42 @@ export function atlasTierConfig(tier = 'high', { shmCompositor = false, swRender
 
 export const MEDIA_ATLAS_ROUTE = '/ccp.media-atlas/';
 export const RACE_ATLAS_ROUTE = '/ccp.race-atlas/';
+export const SCROLLLER_CREDIT_MARK = 'via Scrolller';
+
+/** True when rawUrl originates from Scrolller (direct host, relay, ephemeral remote temp copy, or scrolller atlas sub-route). */
+export function isScrolllerMediaUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl || /^(blob|data):/i.test(rawUrl)) return false;
+  try {
+    const u = new URL(rawUrl, globalThis.location?.href || 'https://ccp.assets/');
+    const h = u.hostname.toLowerCase();
+    if (h === 'scrolller.com' || h.endsWith('.scrolller.com')) return true;
+    const p = u.pathname;
+    if (p.startsWith('/scrolller-media/')
+      || p.startsWith('/ccp.race-scrolller/')
+      || p.startsWith('/ccp.media-atlas/scrolller/')
+      || p.startsWith('/ccp.race-atlas/scrolller/')) {
+      return true;
+    }
+    const base = (p.split('/').pop() || '').toLowerCase();
+    return base.startsWith('ccp_temp_remote_');
+  } catch {
+    return false;
+  }
+}
+
+function drawScrolllerCreditStrip(ctx, x, y, w, h) {
+  if (!ctx || !(w >= 8 && h >= 8)) return;
+  const stripH = Math.max(8, Math.min(44, Math.round(h * 0.12)));
+  ctx.fillStyle = 'rgba(16, 16, 20, 0.74)';
+  ctx.fillRect(x, y + h - stripH, w, stripH);
+  if (typeof ctx.fillText !== 'function') return;
+  const fontSize = Math.max(6, Math.round(stripH * 0.6));
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+  ctx.font = `600 ${fontSize}px system-ui, "Segoe UI", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(SCROLLLER_CREDIT_MARK, x + w * 0.5, y + h - stripH * 0.5, w * 0.88);
+}
 
 /**
  * Derive the desktop atlas URL (pre-decoded sprite/poster tiles) for a media URL, on `route`
@@ -258,7 +294,7 @@ export function createMediaAtlas({
    * Synchronous rasterize + still extraction (zero awaits inside, so concurrent workers
    * never interleave across scratchCtx fillRect/drawImage/getImageData).
    */
-  function rasterizeSync(drawable, w = tilePx, h = tilePx, srcW = drawable.width, srcH = drawable.height, aspect = 1, cellCols = 1, { allowFlat = false } = {}) {
+  function rasterizeSync(drawable, w = tilePx, h = tilePx, srcW = drawable.width, srcH = drawable.height, aspect = 1, cellCols = 1, { allowFlat = false, bakeCredit = false } = {}) {
     if (!scratch || !scratchCtx) {
       return { rgba: new Uint8Array(layerBytes), stillCanvas: null, meanLuma: 0, maxAlpha: 255, nonBgPixels: 0, channelSpan: 0 };
     }
@@ -269,6 +305,14 @@ export function createMediaAtlas({
     scratchCtx.fillStyle = ATLAS_BG;
     scratchCtx.fillRect(0, 0, w, h);
     scratchCtx.drawImage(drawable, 0, 0, srcW || w, srcH || h, 0, 0, w, h);
+    if (bakeCredit) {
+      const cols = Math.max(1, cellCols | 0);
+      const cw = w / cols;
+      const ch = h / cols;
+      for (let r = 0; r < cols; r++) {
+        for (let c = 0; c < cols; c++) drawScrolllerCreditStrip(scratchCtx, c * cw, r * ch, cw, ch);
+      }
+    }
     const raw = scratchCtx.getImageData(0, 0, w, h).data;
     const rgba = raw instanceof Uint8Array ? new Uint8Array(raw) : Uint8Array.from(raw);
     const { meanLuma, maxAlpha, nonBgPixels, channelSpan } = inspectRgbaHealth(rgba);
@@ -319,8 +363,9 @@ export function createMediaAtlas({
     }
   }
 
-  async function decodeGifFrames(blob, entry) {
+  async function decodeGifFrames(blob, entry, sourceUrl = '') {
     if (typeof DecoderCtor !== 'function') return null;
+    const bakeCredit = isScrolllerMediaUrl(sourceUrl || entry?.url || '');
     let decoder = null;
     // Use a per-decode local canvas so concurrent workers never overwrite each other across await boundaries.
     let gifCanvas = makeCanvas(tilePx, tilePx);
@@ -358,6 +403,7 @@ export function createMediaAtlas({
           const col = slot % cols;
           const row = Math.floor(slot / cols);
           gifCtx.drawImage(frame, col * cellPx, row * cellPx, cellPx, cellPx);
+          if (bakeCredit) drawScrolllerCreditStrip(gifCtx, col * cellPx, row * cellPx, cellPx, cellPx);
           sampled++;
         } finally {
           frame.close?.();
@@ -427,7 +473,10 @@ export function createMediaAtlas({
           bmp = await bitmapFn(video, { resizeWidth: tilePx, resizeHeight: tilePx, resizeQuality: 'medium' }).catch(() => null);
         }
         try {
-          return rasterizeSync(bmp || video, tilePx, tilePx, bmp ? tilePx : vw, bmp ? tilePx : vh, aspect, 1, { allowFlat: true });
+          return rasterizeSync(bmp || video, tilePx, tilePx, bmp ? tilePx : vw, bmp ? tilePx : vh, aspect, 1, {
+            allowFlat: true,
+            bakeCredit: isScrolllerMediaUrl(url),
+          });
         } finally {
           bmp?.close?.();
         }
@@ -478,8 +527,9 @@ export function createMediaAtlas({
   }
 
   async function decodeImageBlob(blob, entry, sourceUrl = '') {
+    const creditUrl = sourceUrl || entry?.url || '';
     if (isGifSource(entry, blob)) {
-      const animated = await decodeGifFrames(blob, entry);
+      const animated = await decodeGifFrames(blob, entry, creditUrl);
       if (animated) return animated;
     }
     const probe = await decodeImageDimensions(blob);
@@ -488,7 +538,9 @@ export function createMediaAtlas({
       if (typeof bitmapFn === 'function') {
         bmp = await bitmapFn(probe.img, { resizeWidth: tilePx, resizeHeight: tilePx, resizeQuality: 'medium' }).catch(() => null);
       }
-      const { rgba, stillCanvas } = rasterizeSync(bmp || probe.img, tilePx, tilePx, bmp ? tilePx : probe.width, bmp ? tilePx : probe.height, probe.aspect, 1);
+      const { rgba, stillCanvas } = rasterizeSync(bmp || probe.img, tilePx, tilePx, bmp ? tilePx : probe.width, bmp ? tilePx : probe.height, probe.aspect, 1, {
+        bakeCredit: isScrolllerMediaUrl(creditUrl),
+      });
       return {
         rgba,
         aspect: probe.aspect,
@@ -513,6 +565,8 @@ export function createMediaAtlas({
     const cols = Math.max(1, Math.min(4, Math.round(headerNum(res.headers, 'x-atlas-cols', frames > 1 ? 4 : 1))));
     const fps = frames > 1 ? Math.max(0.5, Math.min(cfg.maxFps, headerNum(res.headers, 'x-atlas-fps', 10))) : 0;
     const aspect = Math.max(0.1, Math.min(10, headerNum(res.headers, 'x-atlas-aspect', 1)));
+    const serverCredited = Boolean(res.headers?.get?.('x-atlas-credit'));
+    const bakeCredit = !serverCredited && isScrolllerMediaUrl(rawUrl);
     const blob = await res.blob();
     let bmp = null;
     let out;
@@ -521,11 +575,11 @@ export function createMediaAtlas({
         bmp = await bitmapFn(blob, { resizeWidth: tilePx, resizeHeight: tilePx, resizeQuality: 'medium' }).catch(() => null);
       }
       if (bmp) {
-        out = rasterizeSync(bmp, tilePx, tilePx, bmp.width || tilePx, bmp.height || tilePx, aspect, cols);
+        out = rasterizeSync(bmp, tilePx, tilePx, bmp.width || tilePx, bmp.height || tilePx, aspect, cols, { bakeCredit });
       } else {
         const probe = await decodeImageDimensions(blob);
         try {
-          out = rasterizeSync(probe.img, tilePx, tilePx, probe.width, probe.height, aspect, cols);
+          out = rasterizeSync(probe.img, tilePx, tilePx, probe.width, probe.height, aspect, cols, { bakeCredit });
         } finally {
           try { probe.img.removeAttribute?.('src'); } catch { /* ignore */ }
           revokeURL(probe.url);
@@ -612,6 +666,7 @@ export function createMediaAtlas({
       stillCanvas: tile.stillCanvas || null,
       isVideo: !!tile.isVideo,
       videoUrl: tile.videoUrl || '',
+      credit: isScrolllerMediaUrl(entry.url || tile.videoUrl || '') ? 'scrolller' : '',
       ownedBlobUrl: tile.ownedBlobUrl || '',
       meanLuma,
       zero: maxAlpha === 0,
@@ -761,7 +816,7 @@ export function createMediaAtlas({
       return stillList[Math.abs(Math.trunc(seed)) % stillList.length] || null;
     },
     videoEntries() {
-      return readyLayers.filter((l) => l.isVideo && l.videoUrl).map((l) => ({ layer: l.layer, url: l.videoUrl, aspect: l.aspect }));
+      return readyLayers.filter((l) => l.isVideo && l.videoUrl).map((l) => ({ layer: l.layer, url: l.videoUrl, aspect: l.aspect, credit: l.credit || '' }));
     },
     clear,
     update,

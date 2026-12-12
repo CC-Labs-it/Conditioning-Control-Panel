@@ -11,7 +11,7 @@ const hooks = registerHooks({
   },
 });
 const THREE = await import('three');
-const { createMediaAtlas, deriveMediaAtlasUrl, deriveRaceAtlasUrl, MEDIA_ATLAS_ROUTE, RACE_ATLAS_ROUTE } = await import('../mediaAtlas.js');
+const { createMediaAtlas, deriveMediaAtlasUrl, deriveRaceAtlasUrl, isScrolllerMediaUrl, MEDIA_ATLAS_ROUTE, RACE_ATLAS_ROUTE, SCROLLLER_CREDIT_MARK } = await import('../mediaAtlas.js');
 hooks.deregister();
 
 test('deriveMediaAtlasUrl targets /ccp.media-atlas/ and keeps the Racing Thoughts alias', () => {
@@ -139,4 +139,63 @@ test('mediaAtlas preserves sub-4 fractional X-Atlas-Fps, normalizes 10ms ImageDe
     if (prevNav) Object.defineProperty(globalThis, 'navigator', prevNav);
     else delete globalThis.navigator;
   }
+});
+
+test('isScrolllerMediaUrl identifies Scrolller sources and fallback decode bakes via Scrolller strip only on Scrolller tiles', async () => {
+  assert.equal(SCROLLLER_CREDIT_MARK, 'via Scrolller');
+  for (const url of [
+    'https://images.scrolller.com/abc/pic.jpg',
+    'http://127.0.0.1:8123/scrolller-media/~tok/images/a.jpg',
+    'http://127.0.0.1:8123/ccp.assets/.temp/ccp_temp_remote_1234.jpg',
+    'http://127.0.0.1:8123/ccp.race-scrolller/item.jpg',
+    'http://127.0.0.1:8123/ccp.media-atlas/scrolller/item.jpg?px=256',
+  ]) {
+    assert.equal(isScrolllerMediaUrl(url), true, url);
+  }
+  for (const url of [
+    'http://127.0.0.1:8123/ccp.assets/images/mine.jpg',
+    'http://127.0.0.1:8123/ccp.race-folder/1/mine.png',
+    'http://127.0.0.1:8123/ccp.tc-folder/1/mine.gif',
+    'blob:https://ccp.game/123',
+    '',
+  ]) {
+    assert.equal(isScrolllerMediaUrl(url), false, url);
+  }
+
+  const drawnTexts = [];
+  const baseFactory = fakeCanvasFactory(256, 256);
+  const makeTrackedCanvas = (w = 256, h = 256) => {
+    const c = baseFactory(w, h);
+    const origCtx = c.getContext();
+    const ctx = {
+      ...origCtx,
+      fillText(text) { drawnTexts.push(text); },
+    };
+    return { ...c, getContext: () => ctx };
+  };
+  const atlas = createMediaAtlas({
+    tier: 'mid',
+    document: null,
+    makeCanvas: makeTrackedCanvas,
+    makeImage: () => ({
+      naturalWidth: 256,
+      naturalHeight: 256,
+      set src(_) { queueMicrotask(() => this.onload?.()); },
+      removeAttribute() {},
+    }),
+    createURL: () => 'blob:test/scrolller',
+    revokeURL: () => {},
+    createImageBitmap: async () => ({ width: 256, height: 256, close() {} }),
+    fetch: async (url) => String(url).includes('/ccp.media-atlas/')
+      ? { ok: false, status: 404, headers: new Map(), blob: async () => new Blob([]) }
+      : { ok: true, status: 200, headers: new Map(), blob: async () => new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }) },
+    minInitialReady: 2,
+  });
+  const res = await atlas.setSources([
+    { url: 'http://127.0.0.1:8123/ccp.assets/images/local.png', kind: 'image' },
+    { url: 'http://127.0.0.1:8123/ccp.assets/.temp/ccp_temp_remote_1.png', kind: 'image' },
+  ]);
+  assert.equal(res.ready, 2);
+  assert.deepEqual(drawnTexts, ['via Scrolller']);
+  atlas.dispose();
 });

@@ -821,19 +821,20 @@ export function createMediaSlots(scene, track, opts = {}) {
       const sl = worldSlots[k];
       if (hidden(sl)) continue;
       const b = atlasFeed.slotBinding(k);
-      let vidUrl = '';
+      let vidUrl = '', vidCredit = '';
       for (let j = 0; j < videos.length; j++) {
-        if (videos[j].layer === b.layer) { vidUrl = videos[j].url; break; }
+        if (videos[j].layer === b.layer) { vidUrl = videos[j].url; vidCredit = videos[j].credit || ''; break; }
       }
       if (!vidUrl) continue;
       const d = Math.hypot(sl.C[0] - EYE.x, sl.C[1] - EYE.y, sl.C[2] - EYE.z);
       if (d > maxDrawM) continue;
       if (hybridNearest.length < cap) {
-        hybridNearest.push({ sl, url: vidUrl, d });
+        hybridNearest.push({ sl, url: vidUrl, credit: vidCredit, d });
         if (hybridNearest.length === cap) hybridNearest.sort((a, c) => a.d - c.d);
       } else if (d < hybridNearest[cap - 1].d) {
         hybridNearest[cap - 1].sl = sl;
         hybridNearest[cap - 1].url = vidUrl;
+        hybridNearest[cap - 1].credit = vidCredit;
         hybridNearest[cap - 1].d = d;
         hybridNearest.sort((a, c) => a.d - c.d);
       }
@@ -855,7 +856,7 @@ export function createMediaSlots(scene, track, opts = {}) {
     for (let i = 0; i < hybridNearest.length; i++) {
       const item = hybridNearest[i];
       if (hybridSlots.get(item.sl.index) === item.url) continue;
-      if (setSource(item.sl.id, { kind: 'video', url: item.url })) {
+      if (setSource(item.sl.id, { kind: 'video', url: item.url, credit: item.credit || undefined })) {
         hybridSlots.set(item.sl.index, item.url);
       }
     }
