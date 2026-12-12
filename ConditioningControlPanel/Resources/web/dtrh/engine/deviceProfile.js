@@ -19,6 +19,16 @@ export function isQuest2(ua = '') {
  * The sharpness table for the session: the kit's scales (SHARP_SCALE) with `softer` first on a Quest 2, else null
  * (the session's own table and choice). Never lowers anything but the Quest 2's starting pick.
  */
+/**
+ * Lane quest2 (2026-12-12): the headset panels' canvas density (engine/xr/ui/panel.js setPanelDensity). The kit
+ * draws panels at 48 texels a degree; a Quest 2 shows about 20 pixels a degree and reads them two mip levels down,
+ * so it backs them at half size, a quarter of the memory. Every other device keeps the whole canvas.
+ */
+export const QUEST2_PANEL_DENSITY = 0.5;
+export function panelDensityFor(ua) {
+  return isQuest2(ua) ? QUEST2_PANEL_DENSITY : 1;
+}
+
 export function sharpForDevice(ua, scales) {
   if (!isQuest2(ua) || !scales || typeof scales !== 'object' || !(Number(scales.softer) > 0)) return null;
   return { scales, fallback: 'softer' };

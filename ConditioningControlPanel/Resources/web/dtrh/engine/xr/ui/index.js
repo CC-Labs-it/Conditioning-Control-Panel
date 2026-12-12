@@ -4,7 +4,7 @@
 
 export { LEGIBILITY, PX_PER_M, metresPerDeg, textPx, degOfPx, scaleForDistance, metresOfPx, FONT, CSS_PX,
   COLORS, MULT_TIERS, ANNOUNCE_KINDS, RADII } from './theme.js';
-export { createPanel } from './panel.js';
+export { createPanel, setPanelDensity, panelDensity } from './panel.js';
 export { text, icon, bar, button, list, paint } from './widgets.js';
 export { headsetWords, HEADSET_GESTURE } from './words.js';
 export { plate, drawText, fitText, roundRectPath, fontOf, drawCover, drawContain, imageReady } from './draw.js';

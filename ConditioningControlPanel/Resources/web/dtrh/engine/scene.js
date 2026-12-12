@@ -36,7 +36,7 @@ import { getAudioCtx, getMasterOut, closeAudioBus, depthDroneLevel } from './aud
 import { S, updateSetting, onSettings, THEME_COLORS, THEME_PRESETS, applyThemePreset, intToHex, hexToInt,
   getLooks, saveLook, clearLook, applyLook, enforceCraftedDefaults } from './settings.js';
 import * as bridge from '../bridge.js';
-import { sharpForDevice } from './deviceProfile.js';   // lane DESCENT: a Quest 2 starts at the softer sharpness
+import { sharpForDevice, panelDensityFor } from './deviceProfile.js';   // lane DESCENT: a Quest 2 starts at the softer sharpness
 
 const DRONE_URL = '/dtrh/assets/audio/drone1.mp3'; // Explore uses drift-under-glass; the fall gets its own bed
 const MUSICBOX_URL = '/dtrh/assets/audio/musicbox1.mp3'; // THE BALLERINA's bed (crafted; graceful if absent)
@@ -119,6 +119,11 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
   if (!bridge.isHosted) {
     try {
       xrMod = await import('./xr/session.js');
+      // lane quest2: a Quest 2 backs the headset panels at half density (a quarter of the memory), set before
+      // the kit builds its first panel; every other device keeps the whole canvas
+      try {
+        (await import('./xr/ui/panel.js')).setPanelDensity(panelDensityFor(typeof navigator !== 'undefined' ? navigator.userAgent : ''));
+      } catch (e) { /* the whole canvas, as before */ }
       xrKnobs = xrMod.readKnobs(location.search);
       xrDbg = xrMod.installDebug(xrKnobs);
       headsetOffered = await xrMod.probeHeadset();

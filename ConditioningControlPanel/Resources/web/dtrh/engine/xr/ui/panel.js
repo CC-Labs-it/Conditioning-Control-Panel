@@ -23,6 +23,20 @@ import { plate } from './draw.js';
 
 const DEG = Math.PI / 180;
 
+/* Lane quest2 (2026-12-12): the canvas density. A panel is laid out, hit-tested and sized in design pixels (48
+ * texels a degree); its canvas is backed at `density` times that and drawn through one scale transform, so a
+ * density of 0.5 holds a quarter of the texels and nothing moves. The Descent sets 0.5 on a Quest 2 only
+ * (engine/deviceProfile.js panelDensityFor); every other page and device keeps 1, the canvas they always had. */
+let density = 1;
+/** Set the density for the panels made from now on (0.25 to 1; anything else means 1). */
+export function setPanelDensity(k) {
+  const v = Number(k);
+  density = Number.isFinite(v) && v > 0 ? Math.max(0.25, Math.min(1, v)) : 1;
+  return density;
+}
+/** The density new panels are made at. */
+export function panelDensity() { return density; }
+
 function defaultCanvas(w, h) {
   if (typeof document !== 'undefined' && document.createElement) {
     const c = document.createElement('canvas');
@@ -42,7 +56,8 @@ export function createPanel({ THREE, width, height, name = 'xr-panel', backgroun
   overlay = true, maxHz = 0, createCanvas = defaultCanvas, renderOrder = 20 } = {}) {
   const W = Math.max(2, Math.round(width));
   const H = Math.max(2, Math.round(height));
-  const canvas = createCanvas(W, H);
+  const k = density;
+  const canvas = k === 1 ? createCanvas(W, H) : createCanvas(Math.max(2, Math.round(W * k)), Math.max(2, Math.round(H * k)));
   const ctx = canvas.getContext('2d');
 
   const texture = new THREE.CanvasTexture(canvas);
@@ -73,6 +88,8 @@ export function createPanel({ THREE, width, height, name = 'xr-panel', backgroun
   function invalidate() { dirty = true; }
 
   function redraw() {
+    // below full density the widgets still draw in design pixels; set on every redraw so no widget can undo it
+    if (k !== 1) ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
     ctx.clearRect(0, 0, W, H);
     if (background === 'card') plate(ctx, 0, 0, W, H, { radius: radius * CSS_PX, fill: COLORS.cardBg, ring: COLORS.cardRing });
     else if (background === 'plate') plate(ctx, 0, 0, W, H, { radius: radius * CSS_PX, fill: COLORS.plateBg });
@@ -217,7 +234,7 @@ export function createPanel({ THREE, width, height, name = 'xr-panel', backgroun
 
   const api = {
     name, mesh, canvas, ctx, texture, material, widgets,
-    width: W, height: H,
+    width: W, height: H, density: k,
     get widthM() { return W / PX_PER_M; },
     get heightM() { return H / PX_PER_M; },
     get draws() { return draws; },
