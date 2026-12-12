@@ -80,7 +80,7 @@ test('a deeper pick of a level with no show plays plain, still on its level', ()
 });
 
 // ---------------------------------------------------------------- the house's session card, on the real kit
-const THREE = await import('../../../dtrh/vendor/three/three.module.min.js');
+const THREE = await import('../../../vendor/three/three.module.min.js');
 const kit = await import('../../../dtrh/engine/xr/ui/index.js');
 const { createPickPanel } = await import('../stream/panels.js');
 function stubCanvas(w = 1, h = 1) {

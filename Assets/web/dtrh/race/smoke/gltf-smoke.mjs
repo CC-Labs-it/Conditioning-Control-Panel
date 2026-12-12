@@ -27,7 +27,7 @@ import { registerHooks } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 
-const VENDOR = pathToFileURL(path.resolve(import.meta.dirname, '../../vendor/three/') + path.sep).href;
+const VENDOR = pathToFileURL(path.resolve(import.meta.dirname, '../../../vendor/three/') + path.sep).href;
 registerHooks({
   resolve(spec, ctx, next) {
     if (spec === 'three') return { url: VENDOR + 'three.module.min.js', shortCircuit: true };

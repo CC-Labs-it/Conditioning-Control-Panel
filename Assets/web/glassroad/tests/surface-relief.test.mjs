@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 const hook = registerHooks({ resolve(s, c, next) {
   const files = { 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-  return files[s] ? { url: new URL('../vendor/three/build/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
+  return files[s] ? { url: new URL('../../vendor/three/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
 } });
 const { reliefNormal } = await import('../render/surfaceRelief.js');
 const { createMachineMaterial } = await import('../render/mainframeMaterials.js');

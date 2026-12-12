@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { WebGPURenderer, InstancedInterleavedBuffer, InterleavedBufferAttribute } from '../vendor/three/build/three.webgpu.min.js';
+import { WebGPURenderer, InstancedInterleavedBuffer, InterleavedBufferAttribute } from '../../vendor/three/three.webgpu.min.js';
 import { releaseSceneResources } from '../render/sceneResources.js';
 
 test('retiring node matrix views clears the real backend canonical buffer before a course reuses it', t => {

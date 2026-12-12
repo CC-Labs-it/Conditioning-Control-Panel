@@ -10,7 +10,7 @@ import { installHush } from '../hush.js';
 import * as kit from '../../../dtrh/engine/xr/ui/index.js';
 import { stubCanvas, fakeXr, uvOf } from './fakes.mjs';
 
-const THREE = await import('../../../dtrh/vendor/three/three.module.min.js');
+const THREE = await import('../../../vendor/three/three.module.min.js');
 const HAND = { x: 0.18, y: -0.3, z: -0.3 };
 
 function rig({ name = 'house-doors', low = false, origin = () => HAND } = {}) {

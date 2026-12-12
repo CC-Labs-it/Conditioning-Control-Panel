@@ -8,7 +8,7 @@ import { createMusicFrame } from '../render/musicRoadMath.js';
 import { evaluateColour } from './floor-colour-eval.mjs';
 const hooks = registerHooks({ resolve(s, c, next) {
   const files = { three: 'three.webgpu.min.js', 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-  return files[s] ? { url: new URL('../vendor/three/build/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
+  return files[s] ? { url: new URL('../../vendor/three/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
 } });
 const { Scene, Vector2, Vector3 } = await import('three');
 const { uniform, vec3 } = await import('three/tsl');

@@ -115,7 +115,7 @@
 
 import { makeRng } from '../../core/rng.js';
 
-const VENDOR = '../../vendor/three.module.min.js';
+const VENDOR = '../../../vendor/three/three.module.min.js';
 
 /* GEOMETRY. The camera below is fixed (0,11.4,6.4) / 40deg vertical fov, so the
    frustum's widest reach at the mouth's height y=H_TOP-TUBE_R is ~10.9 units

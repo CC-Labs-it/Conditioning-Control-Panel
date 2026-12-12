@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { loadTrack } from '../track/load.js';
 const hooks = registerHooks({ resolve(specifier, context, next) {
-  return specifier === 'three/webgpu' ? { url: new URL('../vendor/three/build/three.webgpu.min.js', import.meta.url).href, shortCircuit: true } : next(specifier, context);
+  return specifier === 'three/webgpu' ? { url: new URL('../../vendor/three/three.webgpu.min.js', import.meta.url).href, shortCircuit: true } : next(specifier, context);
 } });
 const { buildBoudoirForks, buildForkMeshData, forkPortalDepth, forkSignPlan, FORK_RENDER } = await import('../render/boudoirForks.js');
 const { MeshBasicNodeMaterial, Group } = await import('three/webgpu'); hooks.deregister();

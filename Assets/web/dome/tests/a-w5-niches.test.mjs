@@ -10,7 +10,7 @@ import { createDomeFeed } from '../feed/domeFeed.js';
 import { createClipDeck } from '../feed/clipDeck.js';
 import { NICHE } from '../feed/dealer.js';
 
-const THREE = await import('../../dtrh/vendor/three/three.module.min.js');
+const THREE = await import('../../vendor/three/three.module.min.js');
 function seeded(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
 const remote = (niche, i, kind = 'still') => ({ id: `${niche}/${i}`, kind, url: `/__remote/x-${niche}-${i}`, remote: true, loop: false, pct: 0, niche });
 

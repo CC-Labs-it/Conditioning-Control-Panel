@@ -46,7 +46,7 @@ test('world, pad and HUD library uses all actual Loom silhouettes and removes ev
 test('gear paint shares a bounded real Loom atlas and only decorates an existing cap material', async t => {
   const hooks = registerHooks({ resolve(specifier, context, next) {
     const files = { 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-    return files[specifier] ? { url: new URL('../vendor/three/build/' + files[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context);
+    return files[specifier] ? { url: new URL('../../vendor/three/' + files[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context);
   } });
   t.after(() => hooks.deregister());
   const previous = globalThis.OffscreenCanvas;

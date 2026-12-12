@@ -9,7 +9,7 @@ import { BUBBLE_RAM } from '../core/bubble.js';
 import { fakeTrack, makeFeel, recorder, place, acts, DT } from './sim-fake.mjs';
 const hooks = registerHooks({ resolve(specifier, context, next) {
   const builds = { 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-  return builds[specifier] ? { url: new URL('../vendor/three/build/' + builds[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context);
+  return builds[specifier] ? { url: new URL('../../vendor/three/' + builds[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context);
 } });
 const { shieldCloud } = await import('../render/items/materials.js');
 const { Matrix4, Quaternion, Vector3 } = await import('three/webgpu'); hooks.deregister();

@@ -127,8 +127,8 @@ test('online admission fingerprint includes timed geometry and machinery revisio
 
 test('visible heads, connected rods and bridge slabs share physical poses and dispose their resources', async () => {
   const hooks = registerHooks({ resolve(specifier, context, next) {
-    if (specifier === 'three/webgpu') return { url: new URL('../vendor/three/build/three.webgpu.min.js', import.meta.url).href, shortCircuit: true };
-    if (specifier === 'three/tsl') return { url: new URL('../vendor/three/build/three.tsl.min.js', import.meta.url).href, shortCircuit: true };
+    if (specifier === 'three/webgpu') return { url: new URL('../../vendor/three/three.webgpu.min.js', import.meta.url).href, shortCircuit: true };
+    if (specifier === 'three/tsl') return { url: new URL('../../vendor/three/three.tsl.min.js', import.meta.url).href, shortCircuit: true };
     return next(specifier, context);
   } });
   try {

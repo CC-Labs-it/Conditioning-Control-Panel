@@ -11,7 +11,7 @@ import { createFlipbooks } from '../feed/flipbook.js';
 import { restOrder, REST_ORDER, HERO_ORDER } from '../shell/tiles.js';
 import { DENSITY_CHOICES } from '../shell/layout.js';
 
-const threeUrl = pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'dtrh', 'vendor', 'three', 'three.module.min.js')).href;
+const threeUrl = pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'vendor', 'three', 'three.module.min.js')).href;
 registerHooks({ resolve(spec, ctx, next) { return spec === 'three' ? next(threeUrl, ctx) : next(spec, ctx); } });
 
 /* Wave 6, lane FRAMES: the tearing when things move. The emulator cannot show tearing; these pin what the code does:

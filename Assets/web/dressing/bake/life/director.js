@@ -89,7 +89,7 @@ export function createDirector({ THREE, model, manifest = {}, mixer, boneNames, 
   function loader() {
     if (!GLTFLoaderP) {
       GLTFLoaderP = opts.GLTFLoader ? Promise.resolve(opts.GLTFLoader)
-        : import('three/addons/loaders/GLTFLoader.js').catch(() => import('../vendor/three/addons/loaders/GLTFLoader.js')).then((m) => m.GLTFLoader);
+        : import('three/addons/loaders/GLTFLoader.js').catch(() => import('../../../vendor/three/addons/loaders/GLTFLoader.js')).then((m) => m.GLTFLoader);
     }
     return GLTFLoaderP;
   }

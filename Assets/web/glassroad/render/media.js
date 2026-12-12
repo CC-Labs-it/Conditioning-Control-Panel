@@ -462,7 +462,7 @@ export function createMediaSlots(scene, track, opts = {}) {
   // Every owner exists before shader warmup, even on phone. Faces only change a texture binding.
   const sharedPool = Array.from({ length: MAX_MEDIA_CLIPS }, () => {
     // Frames go straight from the <video> into this regular Texture (the vendored WebGL getImage passes
-    // HTMLVideoElement through, vendor/three/PATCHES.md; WebGPU copies it as an external image). The old 2D
+    // HTMLVideoElement through, ../vendor/three/PATCHES.md; WebGPU copies it as an external image). The old 2D
     // canvas hop made Firefox read every decoded frame back to the CPU (~3 ms per drawImage). A regular
     // Texture keeps the warmed sRGB sampler graph (a VideoTexture changes the WebGL shader). No mipmaps.
     // The 2x2 canvas is only the dark placeholder before the first frame and after the last release.

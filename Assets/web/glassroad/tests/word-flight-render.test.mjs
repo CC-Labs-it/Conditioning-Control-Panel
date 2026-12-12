@@ -10,7 +10,7 @@ import { DT, place, makeFeel, recorder, acts } from './sim-fake.mjs';
 
 const hooks = registerHooks({ resolve(s, context, next) {
   const files = { 'three/tsl': 'three.tsl.min.js', 'three/webgpu': 'three.webgpu.min.js' };
-  return files[s] ? { url: new URL('../vendor/three/build/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, context);
+  return files[s] ? { url: new URL('../../vendor/three/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, context);
 } });
 const { createAirWords } = await import('../render/airWords.js');
 const { Scene, Raycaster, Vector3 } = await import('three/webgpu');

@@ -578,7 +578,7 @@ games/<key>/index.js  one folder per game; games NEVER import each other
                    clear -> fresh seeded board (classSeed|bN) with one-notch escalation, bell = the
                    only end and the NORMAL end, timeout auto-C removed - trap 82)
   impulse-control/ the Drop Tube (pop/withhold)         - lex/schedule/scoring/render/style/tube3d/tube2d
-                   (seeded three.js chute, vendored r185 in ../vendor/; tube2d = no-WebGL ladder)
+                   (seeded three.js chute, shared r186.1 in Assets/web/vendor/three/; tube2d = no-WebGL ladder)
                    + the House Rules decks casino (THE FLOOR: bulb-ring marquee, chime ladder,
                    gate, near-miss staging, jackpot ladder + royal) / pressure (THE SURGE: the
                    STREAK-driven CCP effects ladder + tube/HUD tremor, never the basin) /

@@ -13,7 +13,7 @@ import { setUpSession, hideLayers, layerMode, layerPlan, spaceChain, standaloneB
  * says what SteamVR or desktop Chrome really do; the headless emulator run and the owner's PC run are the rest. */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const threePath = path.join(here, '..', 'vendor', 'three', 'three.module.min.js');
+const threePath = path.join(here, '..', '..', 'vendor', 'three', 'three.module.min.js');
 registerHooks({ resolve(spec, ctx, next) { return spec === 'three' ? next(pathToFileURL(threePath).href, ctx) : next(spec, ctx); } });
 
 const PC_CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36';
@@ -283,15 +283,15 @@ test('a sealed render state on a PC still reaches the XRWebGLLayer path', async 
 });
 
 // ---- what the stand-in rests on, and the kit's wiring --------------------------------------------------------------
-test('the vendored three r169 still decides as the stand-in does', () => {
+test('the shared three r186.1 still decides as the stand-in does', () => {
   const s = fs.readFileSync(threePath, 'utf8');
-  assert.ok(s.includes('!0!==f.xrCompatible&&await e.makeXRCompatible()'), 'makeXRCompatible only without an XR compatible context');
-  assert.ok(s.includes('void 0===i.renderState.layers){'), 'the layer path picked by renderState.layers === undefined, read once');
-  assert.ok(s.includes('d=new XRWebGLLayer(i,e,n),i.updateRenderState({baseLayer:d})'));
-  assert.ok(s.includes('h=new XRWebGLBinding(i,e),u=h.createProjectionLayer(o)'));
-  assert.ok(s.includes('s=await i.requestReferenceSpace(a)'), 'three asks the reference space after it made the layer');
-  assert.ok(s.includes('this.getBaseLayer=function(){return null!==u?u:d}'));
-  assert.ok(s.includes('null!==d&&(t.setRenderTargetFramebuffer(v,d.framebuffer)'), 'the frame loop draws to the base layer whenever one exists');
+  assert.ok(s.includes('!0!==g.xrCompatible&&await t.makeXRCompatible()'), 'makeXRCompatible only without an XR compatible context');
+  assert.ok(s.includes('if(m&&void 0!==r.renderState.layers&&"createProjectionLayer"in XRWebGLBinding.prototype){'), 'the layer path respects renderState.layers === undefined');
+  assert.ok(s.includes('f=new XRWebGLLayer(r,t,n),r.updateRenderState({baseLayer:f})'));
+  assert.ok(s.includes('d=this.getBinding(),u=d.createProjectionLayer(s)'));
+  assert.ok(s.includes('i=await r.requestReferenceSpace(o)'), 'three asks the reference space after it made the layer');
+  assert.ok(s.includes('this.getBaseLayer=function(){return null!==u?u:f}'));
+  assert.ok(s.includes('null!==f&&(e.setRenderTargetFramebuffer(S,f.framebuffer)'), 'the frame loop draws to the base layer whenever one exists');
 });
 
 test('the kit: toggle() sets the session up through start.js and tags the failed step; ?xrlayer= is a knob', async () => {

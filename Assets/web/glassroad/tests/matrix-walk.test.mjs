@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module';
 
 const hooks = registerHooks({ resolve(s, c, next) {
   const files = { 'three/tsl': 'three.tsl.min.js', 'three/webgpu': 'three.webgpu.min.js' };
-  return files[s] ? { url: new URL('../vendor/three/build/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
+  return files[s] ? { url: new URL('../../vendor/three/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
 } });
 const { installMatrixWalk, refreshMatrices, matrixWalkStats, setStaticSubtree } = await import('../render/matrixWalk.js');
 const { Scene, Group, Mesh, LOD, Bone, Matrix4, Vector3, Quaternion, Euler, PerspectiveCamera } = await import('three/webgpu');

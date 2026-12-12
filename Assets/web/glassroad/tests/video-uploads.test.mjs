@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 const hooks = registerHooks({ resolve(specifier, context, next) {
   const files = { 'three': 'three.webgpu.min.js', 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-  return files[specifier] ? { url: new URL('../vendor/three/build/' + files[specifier], import.meta.url).href, shortCircuit: true }
+  return files[specifier] ? { url: new URL('../../vendor/three/' + files[specifier], import.meta.url).href, shortCircuit: true }
     : next(specifier, context);
 } });
 const { Texture, VideoTexture, DataTexture } = await import('three/webgpu');
@@ -52,7 +52,7 @@ test('WebGPU and pages without HTMLVideoElement keep three untouched', () => {
 });
 
 test('the vendored r186 WebGL getImage still answers .data for an unknown source (the holder relies on it)', () => {
-  const src = readFileSync(new URL('../vendor/three/build/three.webgpu.min.js', import.meta.url), 'latin1');
+  const src = readFileSync(new URL('../../vendor/three/three.webgpu.min.js', import.meta.url), 'latin1');
   const body = /function getImage\(e\)\{(return [^}]*)\}class WebGLExtensions/.exec(src);
   assert.ok(body, 'getImage moved: re-check render/videoUploads.js against the new vendor build');
   const getImage = new Function('e', body[1]);

@@ -7,7 +7,7 @@ import { createWaterField } from '../render/waterField.js';
 import { waterBedDepth } from '../render/waterBed.js';
 const hooks = registerHooks({ resolve(specifier, context, next) {
   const files = { 'three': 'three.webgpu.min.js', 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-  return files[specifier] ? { url: new URL('../vendor/three/build/' + files[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context);
+  return files[specifier] ? { url: new URL('../../vendor/three/' + files[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context);
 } });
 const { waterJoinWeight, transitionSupport, waterTransitionEnds, reservoirTransitionEnds, transitionOutlets, buildWaterTransitions } = await import('../render/waterTransitions.js');
 hooks.deregister();

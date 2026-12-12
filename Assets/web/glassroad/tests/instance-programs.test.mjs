@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
-const hooks=registerHooks({resolve(id,ctx,next){return id==='three/webgpu'?{url:new URL('../vendor/three/build/three.webgpu.min.js',import.meta.url).href,shortCircuit:true}:next(id,ctx);}});
+const hooks=registerHooks({resolve(id,ctx,next){return id==='three/webgpu'?{url:new URL('../../vendor/three/three.webgpu.min.js',import.meta.url).href,shortCircuit:true}:next(id,ctx);}});
 const {NodeBuilder}=await import('three/webgpu');
 const {shareInstancePrograms}=await import('../render/instancePrograms.js');
 hooks.deregister();

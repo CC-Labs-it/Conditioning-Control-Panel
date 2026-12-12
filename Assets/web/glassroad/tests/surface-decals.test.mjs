@@ -6,7 +6,7 @@ import { loadTrack } from '../track/load.js';
 import { WATER_VOLUME } from '../render/waterMath.js';
 const hooks = registerHooks({ resolve(specifier, context, next) {
   const name = { 'three/tsl': 'three.tsl.min.js', three: 'three.webgpu.min.js', 'three/webgpu': 'three.webgpu.min.js' }[specifier];
-  return name ? { url: new URL('../vendor/three/build/' + name, import.meta.url).href, shortCircuit: true } : next(specifier,context);
+  return name ? { url: new URL('../../vendor/three/' + name, import.meta.url).href, shortCircuit: true } : next(specifier,context);
 } });
 const { createDecalSampler, clearWordLane } = await import('../render/surfaceDecals.js');
 const { ambientWaterHeight } = await import('../render/waterMotion.js');

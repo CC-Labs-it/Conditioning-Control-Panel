@@ -745,7 +745,7 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
   let rafId = 0, paceTimer = 0, glideAt = 0, lastRectAt = 0;
   function scheduleFrame() {
     if (doc.hidden || rafId || paceTimer) return;
-    if (HEAT.loopFps > 0 || shell?.toyOpen) {
+    if (HEAT.loopFps > 0 || shell?.toyOpen || doc.body?.dataset?.expo) {
       rafId = win.requestAnimationFrame(frame);
       return;
     }

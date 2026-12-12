@@ -4,7 +4,7 @@ import {registerHooks} from 'node:module';
 import {createState,S} from '../sim/state.js';
 import {waterResponse} from '../render/waterResponse.js';
 const hooks=registerHooks({resolve(s,c,next){const files={'three/webgpu':'three.webgpu.min.js','three/tsl':'three.tsl.min.js'};
-  return files[s]?{url:new URL('../vendor/three/build/'+files[s],import.meta.url).href,shortCircuit:true}:next(s,c);}});
+  return files[s]?{url:new URL('../../vendor/three/'+files[s],import.meta.url).href,shortCircuit:true}:next(s,c);}});
 const {createWaterSpray}=await import('../render/waterSpray.js');
 const {createWaterfall}=await import('../render/waterfall.js');
 const {ambientWaterHeight}=await import('../render/waterMotion.js');

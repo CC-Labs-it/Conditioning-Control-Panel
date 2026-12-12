@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { phraseReboundPose } from '../render/kartPose.js';
-import { MeshoptDecoder } from '../vendor/three/addons/libs/meshopt_decoder.module.js';
+import { MeshoptDecoder } from '../../vendor/three/addons/libs/meshopt_decoder.module.js';
 
 test('phrase recoil compresses, stretches, separates three layers and settles with bounded Gentle motion', () => {
   assert.ok(phraseReboundPose(-.04).squash > 0);
@@ -20,12 +20,12 @@ test('phrase recoil compresses, stretches, separates three layers and settles wi
 
 test('accepted R4 native joints separate in model-up and restore the actual animated assembly', async () => {
   const hooks = registerHooks({ resolve(s, context, next) {
-    if (s === 'three' || s === 'three/webgpu') return { url: new URL('../vendor/three/build/three.core.js', import.meta.url).href, shortCircuit: true };
+    if (s === 'three' || s === 'three/webgpu') return { url: new URL('../../vendor/three/three.core.js', import.meta.url).href, shortCircuit: true };
     return next(s, context);
   }});
   try {
-    const { GLTFLoader } = await import('../vendor/three/addons/loaders/GLTFLoader.js');
-    const { AnimationMixer, Vector3 } = await import('../vendor/three/build/three.core.js');
+    const { GLTFLoader } = await import('../../vendor/three/addons/loaders/GLTFLoader.js');
+    const { AnimationMixer, Vector3 } = await import('../../vendor/three/three.core.js');
     const { createPhrasePieces } = await import('../render/phrasePieces.js');
     await MeshoptDecoder.ready;
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);

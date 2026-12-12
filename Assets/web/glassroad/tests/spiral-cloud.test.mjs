@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { loadTrack } from '../track/load.js';
-const hooks=registerHooks({resolve(id,ctx,next){const files={'three/webgpu':'three.webgpu.min.js','three/tsl':'three.tsl.min.js'};return files[id]?{url:new URL('../vendor/three/build/'+files[id],import.meta.url).href,shortCircuit:true}:next(id,ctx);}});
+const hooks=registerHooks({resolve(id,ctx,next){const files={'three/webgpu':'three.webgpu.min.js','three/tsl':'three.tsl.min.js'};return files[id]?{url:new URL('../../vendor/three/'+files[id],import.meta.url).href,shortCircuit:true}:next(id,ctx);}});
 const {cloudAnchors,createSpiralCloud,createSpiralClouds,CLOUD_COLOURS}=await import('../render/spiralCloud.js');
 const {floorStyleAt}=await import('../render/mainframeFloor.js');
 hooks.deregister();

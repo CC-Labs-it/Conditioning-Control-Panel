@@ -26,10 +26,12 @@
  * this file knows which host it is in.
  * ==========================================================================*/
 
+import { carrier } from '../shared/carrier.js';
+
 export const PROTOCOL = 1;
 
 const win = (typeof window !== 'undefined') ? window : null;
-const webview = win && win.chrome && win.chrome.webview;
+const webview = carrier(win);   // WebView2, or the WebKitGTK string carrier in its shape
 
 export const isHosted = !!webview;
 

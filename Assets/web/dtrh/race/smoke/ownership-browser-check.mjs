@@ -19,7 +19,7 @@ const ok = (cond, what) => { if (!cond) { console.error('FAIL ' + what); fails++
 if (!existsSync(CHROME)) { console.error('no chrome at ' + CHROME + ' (set CHROME_PATH)'); process.exit(1); }
 const server = createServer(async (req, res) => {
   const path = decodeURIComponent(req.url.split('?')[0]);
-  if (path === '/ownership.html') { res.writeHead(200, {'content-type':'text/html'}); return res.end(`<!doctype html><html><head><link rel="stylesheet" href="/dtrh/race/menu.css"><script type="importmap">{"imports":{"three":"/dtrh/vendor/three/three.module.min.js","three/addons/":"/dtrh/vendor/three/addons/"}}</script></head><body><div id="race-root"></div></body></html>`); }
+  if (path === '/ownership.html') { res.writeHead(200, {'content-type':'text/html'}); return res.end(`<!doctype html><html><head><link rel="stylesheet" href="/dtrh/race/menu.css"><script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js","three/addons/":"/vendor/three/addons/"}}</script></head><body><div id="race-root"></div></body></html>`); }
   if (path.indexOf('..') >= 0) { res.writeHead(400); return res.end(); }
   try {
     let body = await readFile(join(WEB, path));

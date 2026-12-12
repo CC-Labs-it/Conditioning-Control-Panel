@@ -48,7 +48,7 @@ test('Keep high and mid share desktop assets without loading a second texture ti
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
   const files = { 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-  return files[specifier] ? { url: new URL('../vendor/three/build/' + files[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context);
+  return files[specifier] ? { url: new URL('../../vendor/three/' + files[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context);
 } });
 const { buildKeepFortress } = await import('../render/keepFortress.js');
 const { Matrix4, Vector3 } = await import('three/webgpu');

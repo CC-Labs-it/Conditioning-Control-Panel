@@ -14,7 +14,7 @@ for (const m of ['clearRect', 'fillRect', 'fillText', 'drawImage', 'save', 'rest
 const canvas = (w, h) => ({ width: w, height: h, getContext: () => new Ctx2D() });
 globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; } getContext() { return new Ctx2D(); } };
 
-const THREE = await import('../../../dtrh/vendor/three/three.module.min.js');
+const THREE = await import('../../../vendor/three/three.module.min.js');
 const { createCards, CARD, DECK_CAP, CARD_OPTION } = await import('../play/cards.js');
 const { createBubbles, innerPlace, dropletCount, hitDropletCount, LOOK, SLOTS } = await import('../play/bubbleLook.js');
 const { linkOf } = await import('../play/solidLink.js');

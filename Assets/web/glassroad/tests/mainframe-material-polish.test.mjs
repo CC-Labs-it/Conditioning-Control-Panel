@@ -5,7 +5,7 @@ import { registerHooks } from 'node:module';
 import { loadTrack } from '../track/load.js';
 const hook = registerHooks({ resolve(s, c, next) {
   const files = { 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-  return files[s] ? { url: new URL('../vendor/three/build/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
+  return files[s] ? { url: new URL('../../vendor/three/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
 } });
 const { createMachineMaterial } = await import('../render/mainframeMaterials.js');
 const { createRoadMaterial } = await import('../render/materials/road.js');

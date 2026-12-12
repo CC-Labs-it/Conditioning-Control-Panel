@@ -6,12 +6,12 @@ import { registerHooks } from 'node:module';
 const hooks = registerHooks({
   resolve(specifier, context, next) {
     const files = {
-      'three': 'build/three.webgpu.min.js',
-      'three/webgpu': 'build/three.webgpu.min.js',
-      'three/tsl': 'build/three.tsl.min.js',
+      'three': 'three.webgpu.min.js',
+      'three/webgpu': 'three.webgpu.min.js',
+      'three/tsl': 'three.tsl.min.js',
     };
     const path = files[specifier] || (specifier.startsWith('three/addons/') ? specifier.slice(6) : null);
-    return path ? { url: new URL('../vendor/three/' + path, import.meta.url).href, shortCircuit: true } : next(specifier, context);
+    return path ? { url: new URL('../../vendor/three/' + path, import.meta.url).href, shortCircuit: true } : next(specifier, context);
   },
 });
 

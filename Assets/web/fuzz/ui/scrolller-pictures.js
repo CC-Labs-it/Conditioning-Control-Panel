@@ -1,4 +1,4 @@
-import { deviceRows, feedRows } from '../../glassroad/host/scrolllerFeed.js';
+import { deviceRows, feedRows } from '../../shared/scrolllerFeed.js';
 
 const FEED_CAPACITY = 36;
 

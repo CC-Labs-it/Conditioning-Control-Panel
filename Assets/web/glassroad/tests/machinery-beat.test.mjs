@@ -135,7 +135,7 @@ test('initial Goon rising toys start clear and seek release preserves every toy 
 
 test('rendered press and wheel transforms exactly match song-clock collision, including Gentle and pause',async()=>{
   const hooks=registerHooks({resolve(specifier,context,next){
-    if(specifier==='three/webgpu'||specifier==='three/tsl')return{url:new URL('../vendor/three/build/'+(specifier.endsWith('tsl')?'three.tsl.min.js':'three.webgpu.min.js'),import.meta.url).href,shortCircuit:true};
+    if(specifier==='three/webgpu'||specifier==='three/tsl')return{url:new URL('../../vendor/three/'+(specifier.endsWith('tsl')?'three.tsl.min.js':'three.webgpu.min.js'),import.meta.url).href,shortCircuit:true};
     return next(specifier,context);
   }});
   try{

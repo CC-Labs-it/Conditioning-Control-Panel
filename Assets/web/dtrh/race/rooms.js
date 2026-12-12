@@ -147,7 +147,7 @@ function tintMaskMaterial(map, extra = {}) {
   const m = new THREE.MeshBasicMaterial({ map, vertexColors: true, side: THREE.DoubleSide, ...extra });
   m.onBeforeCompile = (sh) => {
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <map_fragment>', 'vec4 tx = texture2D(map, vMapUv); diffuseColor.rgb *= tx.rgb * mix(vColor, vec3(1.0), step(0.75, tx.a));')
+      .replace('#include <map_fragment>', 'vec4 tx = texture2D(map, vMapUv); diffuseColor.rgb *= tx.rgb * mix(vColor.rgb, vec3(1.0), step(0.75, tx.a));')
       .replace('#include <color_fragment>', '');
   };
   return m;

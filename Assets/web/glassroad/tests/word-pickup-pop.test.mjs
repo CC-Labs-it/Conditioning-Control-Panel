@@ -5,7 +5,7 @@ import { evaluateColour } from './floor-colour-eval.mjs';
 import { B1_CUES } from '../audio/cues-b1.js';
 const hooks = registerHooks({ resolve(specifier, context, next) {
   const files = { three: 'three.webgpu.min.js', 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-  return files[specifier] ? { url: new URL('../vendor/three/build/' + files[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context);
+  return files[specifier] ? { url: new URL('../../vendor/three/' + files[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context);
 } });
 const { Vector2 } = await import('three');
 const { uniform } = await import('three/tsl');
