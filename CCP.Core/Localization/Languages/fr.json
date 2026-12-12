@@ -6512,7 +6512,7 @@
   "set2_devices_webcam_title": "Webcam et suivi du regard",
   "set2_devices_webcam_sub": "local · sur ton appareil",
   "set2_devices_blink_recal": "Cligner pour recalibrer",
-  "tooltip_devices_blink_recal": "Cligne fort six fois en trois secondes environ : tout s'arrête, puis une recalibration t'est proposée.",
+  "tooltip_devices_blink_recal": "Cligne fort six fois en trois secondes environ : tout s'arrête, puis une recalibration t'est proposée. L'arrêt par six clignements ne fonctionne que lorsque la webcam est allumée.",
   "tooltip_devices_cam_pick": "Le périphérique de capture qu'utilisent le suivi du clignement et du regard. Si le voyant de ta webcam reste éteint, tu as sans doute une caméra virtuelle sélectionnée (OBS, Snap et compagnie). Change ici, puis clique sur Start.",
   "tooltip_devices_cam_refresh": "Cherche à nouveau les caméras connectées.",
   "btn_devices_privacy_info": "Confidentialité",

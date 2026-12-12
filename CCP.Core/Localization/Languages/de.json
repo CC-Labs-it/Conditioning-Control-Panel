@@ -6512,7 +6512,7 @@
   "set2_devices_webcam_title": "Webcam & Eye-Tracking",
   "set2_devices_webcam_sub": "lokal · auf deinem Gerät",
   "set2_devices_blink_recal": "Blinzeln zum Neukalibrieren",
-  "tooltip_devices_blink_recal": "Sechsmal in rund drei Sekunden kräftig blinzeln: alles hält an, und dir wird eine Neukalibrierung angeboten.",
+  "tooltip_devices_blink_recal": "Sechsmal in rund drei Sekunden kräftig blinzeln: alles hält an, und dir wird eine Neukalibrierung angeboten. Der Sechs-Blinzel-Stopp funktioniert nur, solange die Webcam eingeschaltet ist.",
   "tooltip_devices_cam_pick": "Welches Aufnahmegerät Blinzel- und Blicktracking benutzen. Bleibt die Betriebsleuchte deiner Webcam dunkel, ist vermutlich eine virtuelle Kamera ausgewählt (OBS, Snap und Konsorten). Hier umstellen, dann auf Start.",
   "tooltip_devices_cam_refresh": "Noch einmal nach angeschlossenen Kameras suchen.",
   "btn_devices_privacy_info": "Datenschutz",

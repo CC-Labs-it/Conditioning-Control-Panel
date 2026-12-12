@@ -6691,7 +6691,7 @@
   "set2_devices_webcam_title": "Webcam e tracciamento oculare",
   "set2_devices_webcam_sub": "in locale · tutto sul PC",
   "set2_devices_blink_recal": "Sbatti le palpebre per ricalibrare",
-  "tooltip_devices_blink_recal": "Sbatti forte le palpebre sei volte in circa tre secondi: tutto si ferma e ti viene proposta una ricalibrazione.",
+  "tooltip_devices_blink_recal": "Sbatti forte le palpebre sei volte in circa tre secondi: tutto si ferma e ti viene proposta una ricalibrazione. Lo stop con sei battiti di palpebre funziona solo mentre la webcam è accesa.",
   "tooltip_devices_cam_pick": "Il dispositivo usato per tracciare sguardo e battiti di ciglia. Se la spia della webcam resta spenta, probabilmente hai scelto una webcam virtuale (OBS, Snap e simili). Cambiala qui, poi premi Avvia.",
   "tooltip_devices_cam_refresh": "Cerca di nuovo le webcam collegate.",
   "btn_devices_privacy_info": "Info privacy",

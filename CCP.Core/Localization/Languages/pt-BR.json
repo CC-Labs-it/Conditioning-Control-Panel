@@ -6512,7 +6512,7 @@
   "set2_devices_webcam_title": "Webcam e rastreamento ocular",
   "set2_devices_webcam_sub": "local · no seu aparelho",
   "set2_devices_blink_recal": "Pisque para recalibrar",
-  "tooltip_devices_blink_recal": "Pisque forte seis vezes em uns três segundos e tudo para, aí você recebe a oferta de recalibrar.",
+  "tooltip_devices_blink_recal": "Pisque forte seis vezes em uns três segundos e tudo para, aí você recebe a oferta de recalibrar. A parada de seis piscadas só funciona enquanto a webcam está ligada.",
   "tooltip_devices_cam_pick": "Qual dispositivo de captura o rastreamento de piscada e de olhar usam. Se a luz de uso da sua webcam fica apagada, provavelmente tem uma câmera virtual selecionada (OBS, Snap e afins). Troque aqui e depois aperte Start.",
   "tooltip_devices_cam_refresh": "Procura de novo pelas câmeras conectadas.",
   "btn_devices_privacy_info": "Privacidade",
