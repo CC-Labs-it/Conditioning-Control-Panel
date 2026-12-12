@@ -27,6 +27,9 @@
 
 import { createLedger, el, button } from '../router.js';
 import { S } from '../strings.js';
+import { canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas } from '../../../shared/gif-canvas.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
 import {
   CONFIRM_ETA_MS, CONFIRM_INPUT_BYTES, FILTERS, GB, LOCAL_ARTIFACT_MAX_BYTES, LOCAL_MAX_BYTES,
   LOCAL_ZIP_MAX_ENTRIES, NEEDS_STATES,
@@ -355,7 +358,13 @@ export function mount(container, ctx) {
 
     const url = (st === 'exempt') ? (item.srcUrl || item.artUrl) : (st === 'ready' ? (item.artUrl || item.srcUrl) : '');
     if (!url) return;                        // queued/working/failed stay grey
-    const img = el('img', { class: 'gg-asset-img', src: url, alt: '', decoding: 'async', loading: 'lazy' });
+    let img;
+    if (ANIM_IMG_RE.test(url) && canUseGifCanvas(document, url)) {
+      img = createGifCanvas(document, url);
+      img.className = 'gg-asset-img';
+    } else {
+      img = el('img', { class: 'gg-asset-img', src: url, alt: '', decoding: 'async', loading: 'lazy' });
+    }
     rec.media = img;
     rec.mediaHost.appendChild(img);
   }
@@ -365,10 +374,14 @@ export function mount(container, ctx) {
     const m = rec.media;
     rec.media = null;
     if (rec.live) { rec.live = false; livePreviews = Math.max(0, livePreviews - 1); }
-    try { if (m.pause) m.pause(); } catch (_e) { /* ignore */ }
-    try { m.removeAttribute('src'); } catch (_e) { /* ignore */ }
-    try { if (m.load) m.load(); } catch (_e) { /* ignore */ }
-    try { m.remove(); } catch (_e) { /* ignore */ }
+    if (isGifCanvas(m)) {
+      try { disposeGifCanvas(m); } catch (_e) { /* ignore */ }
+    } else {
+      try { if (m.pause) m.pause(); } catch (_e) { /* ignore */ }
+      try { m.removeAttribute('src'); } catch (_e) { /* ignore */ }
+      try { if (m.load) m.load(); } catch (_e) { /* ignore */ }
+      try { m.remove(); } catch (_e) { /* ignore */ }
+    }
   }
 
   /* ----------------------------------------------------------- the grid */
@@ -675,7 +688,13 @@ function localMediaCard({ store, ledger, audio, actions, logger }) {
     // word "image" next to a perfectly good thumbnail.
     const previewUrl = it.srcUrl || it.artUrl || '';
     if (previewUrl && it.kind === 'image') {
-      thumb.appendChild(el('img', { src: previewUrl, alt: '', decoding: 'async', loading: 'lazy' }));
+      if (ANIM_IMG_RE.test(previewUrl) && canUseGifCanvas(document, previewUrl)) {
+        const gc = createGifCanvas(document, previewUrl);
+        gc.className = 'gg-asset-img';
+        thumb.appendChild(gc);
+      } else {
+        thumb.appendChild(el('img', { src: previewUrl, alt: '', decoding: 'async', loading: 'lazy' }));
+      }
     } else {
       thumb.appendChild(el('span', { class: 'gg-local-thumb-kind', text: it.kind === 'video' ? 'video' : 'image' }));
     }
@@ -699,6 +718,11 @@ function localMediaCard({ store, ledger, audio, actions, logger }) {
 
   function paint() {
     const locals = (store.items || []).filter((it) => it && String(it.id).indexOf('local:') === 0);
+    if (typeof list.querySelectorAll === 'function') {
+      for (const c of list.querySelectorAll('canvas')) {
+        if (isGifCanvas(c)) { try { disposeGifCanvas(c); } catch (_e) { /* ignore */ } }
+      }
+    }
     list.replaceChildren();
     if (!locals.length) {
       list.appendChild(el('p', { class: 'gg-assets-empty', text: L.empty }));

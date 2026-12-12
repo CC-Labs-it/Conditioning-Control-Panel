@@ -63,6 +63,11 @@
 
 import { makeRng, hash01, shuffled } from '../../core/rng.js';
 import { adoptVideo } from '../../engine/util.js';
+import { canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas } from '../../../shared/gif-canvas.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
+const useGifCanvasFor = (url) => ANIM_IMG_RE.test(String(url || ''))
+  && typeof document !== 'undefined' && canUseGifCanvas(document, url);
 import {
   buildDeck, deckFromRows, rowsFromCards, cacheUsable, wrapQuickPool,
   judge, DECK,
@@ -1416,10 +1421,12 @@ export default {
        * topped the stack as a bare back. Null here means reseat() mints the
        * real <video> the moment the card becomes the top one. */
       if (isVid) return null;
-      const img = el('img', 'g-sort-face');
+      const useGif = useGifCanvasFor(src.url);
+      const img = useGif ? createGifCanvas(document) : el('img', 'g-sort-face');
       if (!img) return null;
-      img.alt = '';
-      try { img.setAttribute('draggable', 'false'); img.setAttribute('decoding', 'async'); }
+      if (useGif) img.className = 'g-sort-face';
+      else img.alt = '';
+      try { img.setAttribute('draggable', 'false'); if (!useGif) img.setAttribute('decoding', 'async'); }
       catch (e) { /* DOM double */ }
       try { img._aeUrl = src.url; } catch (e) { /* noop */ }
       if (typeof img.addEventListener === 'function') {
@@ -1431,6 +1438,9 @@ export default {
     function dropCard(live) {
       if (!live) return;
       freeSlot(live);
+      if (live.face && isGifCanvas(live.face)) {
+        try { disposeGifCanvas(live.face); } catch (e) { /* noop */ }
+      }
       if (live.video) {
         /* dying flag first, same law as killFace: teardown never self-condemns */
         try { if (live.face) live.face._aeDying = true; } catch (e) { /* noop */ }

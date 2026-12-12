@@ -5,8 +5,8 @@ import { readFileSync } from 'node:fs';
 import { loadTrack } from '../track/load.js';
 const hooks = registerHooks({ resolve(s, c, next) {
   const files = { 'three': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js', 'three/webgpu': 'three.webgpu.min.js' };
-  if (s.startsWith('three/addons/')) return { url: new URL('../vendor/' + s, import.meta.url).href, shortCircuit: true };
-  return files[s] ? { url: new URL('../vendor/three/build/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
+  if (s.startsWith('three/addons/')) return { url: new URL('../../vendor/' + s, import.meta.url).href, shortCircuit: true };
+  return files[s] ? { url: new URL('../../vendor/three/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
 } });
 const { createMarquees, createMarqueeSurface, marqueePose } = await import('../render/marquee.js');
 const { createScreenFx } = await import('../render/screenfx.js');

@@ -85,7 +85,7 @@ test('Scrolller pictures reach display-only flashes and world windows, never a t
   assert.doesNotMatch(boot, /setItemMediaSource\([^)]*(scrolller|pictures|library)/i);
   assert.doesNotMatch(boot, /createCardMedia\([^)]*(scrolller|pictures|library)/i);
   assert.match(boot, /setDisplayFeed\(pictures, renderer.canvas\)/);
-  const feed = src('host/scrolllerFeed.js');
+  const feed = src('../shared/scrolllerFeed.js');
   assert.doesNotMatch(feed, /\bfetch\(|Texture|getImageData|toDataURL|crossOrigin/);
   // the flash canvas is a page canvas that is never read back
   assert.doesNotMatch(src('fx/flashMedia.js'), /getImageData|toDataURL|Texture/);

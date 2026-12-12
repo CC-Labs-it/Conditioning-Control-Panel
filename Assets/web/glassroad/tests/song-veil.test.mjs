@@ -6,7 +6,7 @@ import { createEffects } from '../fx/effects.js';
 import { makeFeel } from './sim-fake.mjs';
 const hooks = registerHooks({ resolve(s, c, next) {
   const files = { 'three/tsl': 'three.tsl.min.js', 'three/webgpu': 'three.webgpu.min.js' };
-  return files[s] ? { url: new URL('../vendor/three/build/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
+  return files[s] ? { url: new URL('../../vendor/three/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
 } });
 const { createVeils, veilSize } = await import('../render/veil.js');
 const { createFlashBurst, flashBurstLayout, VEIL_COSMETIC_ONLY } = await import('../fx/flashBurst.js');

@@ -85,7 +85,7 @@ globalThis.OffscreenCanvas = globalThis.OffscreenCanvas || FakeCanvas;
 globalThis.document = globalThis.document || { createElement: () => new FakeCanvas() };
 const webRoot = path.resolve(here, '..', '..', '..');
 registerHooks({ resolve(spec, ctx, next) { return spec.startsWith('/dtrh/') ? { url: pathToFileURL(path.join(webRoot, spec)).href, shortCircuit: true } : next(spec, ctx); } });
-const THREE = await import('../../../dtrh/vendor/three/three.module.min.js');
+const THREE = await import('../../../vendor/three/three.module.min.js');
 const { mount } = await import('../hud/index.js');
 const dome = { preset: { palette: { accent: '#ff69b4', hot: '#ff1493', pale: '#ffe4f1', soft: '#e8c9ff', second: '#8a5cff' } }, on() { return () => {}; } };
 const switches = { option: (n, c, f) => f, onOption: () => () => {} };

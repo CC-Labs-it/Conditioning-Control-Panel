@@ -57,6 +57,12 @@ const dom = {
   aside:   doc && doc.getElementById('intake-aside'),
 };
 if (dom.title) dom.title.textContent = PRODUCT_NAME;
+try {
+  const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+  if (doc && doc.documentElement && /Linux/.test(ua) && /AppleWebKit\//.test(ua) && !/(Chrome|Chromium|Edg|Firefox)\//.test(ua)) {
+    doc.documentElement.classList.add('ix-shm');
+  }
+} catch (_e) { /* non-fatal */ }
 
 // Uncaught errors go to the host log — no devtools in the hosted page.
 if (typeof window !== 'undefined') {

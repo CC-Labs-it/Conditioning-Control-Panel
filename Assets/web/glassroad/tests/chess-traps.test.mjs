@@ -58,9 +58,9 @@ test('Boudoir admission rejects old powder-press physics', async () => {
 
 test('real approved chess art fits trap envelopes, retains paint, pauses and releases only owned resources', async () => {
   const hooks = registerHooks({ resolve(id, ctx, next) {
-    const path = id === 'three' ? 'build/three.webgpu.min.js' : id === 'three/webgpu' ? 'build/three.webgpu.min.js'
-      : id === 'three/tsl' ? 'build/three.tsl.min.js' : id.startsWith('three/addons/') ? id.slice(6) : null;
-    return path ? { url: new URL('../vendor/three/' + path, import.meta.url).href, shortCircuit: true } : next(id, ctx);
+    const path = id === 'three' ? 'three.webgpu.min.js' : id === 'three/webgpu' ? 'three.webgpu.min.js'
+      : id === 'three/tsl' ? 'three.tsl.min.js' : id.startsWith('three/addons/') ? id.slice(6) : null;
+    return path ? { url: new URL('../../vendor/three/' + path, import.meta.url).href, shortCircuit: true } : next(id, ctx);
   } });
   try {
     const { Group, Box3, Vector3 } = await import('three/webgpu');

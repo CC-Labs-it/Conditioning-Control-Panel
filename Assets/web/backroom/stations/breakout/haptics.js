@@ -18,6 +18,8 @@
  * Haptics stay on under reduced motion: a pulse is not motion.
  * ==========================================================================*/
 
+import { carrier } from '../../../shared/carrier.js';
+
 export const GAP_MS = 320;          // about three pulses a second
 export const INTERRUPT_MS = 100;    // even an interrupt waits this long after the last send
 export const NUDGE = 0.05;          // one step of a 0..20 toy; smaller would round to the same level
@@ -90,7 +92,7 @@ export function createScheduler({ gapMs = GAP_MS } = {}) {
 function hostPost(ctx) {
   if (ctx && ctx.bridge && typeof ctx.bridge.send === 'function') return (m) => ctx.bridge.send(m);
   // No bridge on the context (a bare harness): the same webview path bridge.js uses, a no-op on the web.
-  return (m) => { const w = globalThis.chrome && globalThis.chrome.webview; if (w && typeof w.postMessage === 'function') w.postMessage(m); };
+  return (m) => { const w = carrier(); if (w && typeof w.postMessage === 'function') w.postMessage(m); };
 }
 
 export function createHaptics({ ctx = null, reduced = false, enabled = true, clock = null, nav = null, post = null } = {}) {

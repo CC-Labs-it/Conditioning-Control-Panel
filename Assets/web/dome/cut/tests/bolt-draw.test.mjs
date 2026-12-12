@@ -7,7 +7,7 @@ import { createCut } from '../core/contract.js';
 import { seamGraph, createSeamFlow, SEAMS } from '../show/seams.js';
 import { createSeamDraw, SEAM_ORDER } from '../show/boltDraw.js';
 
-const THREE = await import('../../../dtrh/vendor/three/three.module.min.js');
+const THREE = await import('../../../vendor/three/three.module.min.js');
 const INP = { bandOff: () => 0, amount: 1, motion: 1, beatS: 0.47 };
 
 function setup() {

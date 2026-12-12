@@ -5,7 +5,7 @@ import { registerHooks } from 'node:module';
 import { loadTrack } from '../track/load.js';
 const hook = registerHooks({ resolve(name, context, next) {
   const file = { 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' }[name];
-  return file ? { url: new URL('../vendor/three/build/' + file, import.meta.url).href, shortCircuit: true } : next(name, context);
+  return file ? { url: new URL('../../vendor/three/' + file, import.meta.url).href, shortCircuit: true } : next(name, context);
 } });
 const { createCourseAtmosphere } = await import('../render/courseAtmosphere.js');
 const { Group, Vector3 } = await import('three/webgpu');

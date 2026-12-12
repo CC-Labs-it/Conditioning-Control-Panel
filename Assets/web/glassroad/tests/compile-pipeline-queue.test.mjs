@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Renderer, WebGPUBackend, WebGLBackend, Scene, PerspectiveCamera, MeshBasicNodeMaterial } from '../vendor/three/build/three.webgpu.min.js';
+import { Renderer, WebGPUBackend, WebGLBackend, Scene, PerspectiveCamera, MeshBasicNodeMaterial } from '../../vendor/three/three.webgpu.min.js';
 
 globalThis.ProgressEvent ??= class { constructor(type, values) { this.type = type; Object.assign(this, values); } };
 globalThis.requestAnimationFrame ??= callback => setImmediate(() => callback(performance.now()));

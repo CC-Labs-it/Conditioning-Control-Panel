@@ -1027,7 +1027,7 @@ test('shmCompositor throttling, positive DESKTOP_LIGHTER_BUDGET caps, and softwa
   const app = read('ui/app.js');
   const spiral = read('fx/spiral.js');
   const bambi = read('ui/unlocks/themes-a/bambi-projection.js');
-  const gif = read('ui/gif-canvas.js');
+  const gif = read('../shared/gif-canvas.js');
   const basics = read('ui/unlocks/basics.js');
   assert.match(contract, /shmCompositor:\s*bool/);
   assert.match(main, /f\.key === 'shmCompositor'[\s\S]*ui\.applyLighter\(\{\s*shmCompositor:\s*!!f\.value\s*\}\)/);
@@ -1195,7 +1195,8 @@ test('Iteration 4: slowTick paces via setTimeout (no 500Hz rAF), single-canvas W
   assert.equal(texSubs, 0, 'bambi-sky skips rapid texSubImage2D re-uploads inside throttle window');
   sky.dispose();
   assert.match(read('ui/app.js'), /const gap = lighterOn \? 100 : 50/);
-  assert.match(read('ui/gif-canvas.js'), /isLighter\(\) \? 125 : 80/);
+  assert.match(read('../shared/gif-canvas.js'), /isLighter\(\) \? 125 : 80/);
+  assert.match(read('ui/gif-canvas.js'), /setGifCanvasLighter\(isLighter\)/);
 });
 
 test('singleWallSlot calls clearRect before fillRect on revision change and null/consent revocation', async () => {

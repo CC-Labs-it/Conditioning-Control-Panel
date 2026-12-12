@@ -81,7 +81,13 @@ test('hosted by the site: frames go to the exact parent origin, never "*", and o
 test('an allowed parent that never answers init falls back to standalone', async () => {
   const w = fakeWindow({ ancestors: ['https://app.cclabs.app'] });
   const B = await bridgeFor(w);
-  const init = await new Promise((resolve) => B.boot({ onInit: resolve, initTimeoutMs: 20 }));
+  const keepAlive = setTimeout(() => {}, 1000);
+  let init;
+  try {
+    init = await new Promise((resolve) => B.boot({ onInit: resolve, initTimeoutMs: 20 }));
+  } finally {
+    clearTimeout(keepAlive);
+  }
   assert.equal(init.hosted, false);
   assert.deepEqual(init.caps, {});
   assert.equal(B.isHosted, false);

@@ -4,13 +4,13 @@ import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 const hooks = registerHooks({ resolve(specifier, context, next) {
   const files = { 'three': 'three.webgpu.min.js', 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-  return files[specifier] ? { url: new URL('../vendor/three/build/' + files[specifier], import.meta.url).href, shortCircuit: true }
+  return files[specifier] ? { url: new URL('../../vendor/three/' + files[specifier], import.meta.url).href, shortCircuit: true }
     : next(specifier, context);
 } });
 const { WGSLNodeBuilder } = await import('three/webgpu');
 const { isFirefox, concreteFloat, concreteFloatConstants, videoBlitWgsl, createVideoBlit, uploadVideoThroughExternalTexture } = await import('../render/firefoxWebgpu.js');
 hooks.deregister();
-const vendor = readFileSync(new URL('../vendor/three/build/three.webgpu.min.js', import.meta.url), 'latin1');
+const vendor = readFileSync(new URL('../../vendor/three/three.webgpu.min.js', import.meta.url), 'latin1');
 
 test('isFirefox reads the user agent', () => {
   assert.equal(isFirefox({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; rv:158.0) Gecko/20100101 Firefox/158.0' }), true);

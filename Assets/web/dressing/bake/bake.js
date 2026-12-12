@@ -99,7 +99,7 @@ async function prepare(rec) {
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, 40);
 
   const loader = new GLTFLoader();
-  loader.setDRACOLoader(new DRACOLoader().setDecoderPath(new URL('../viewer/vendor/three/addons/libs/draco/gltf/', import.meta.url).href));
+  loader.setDRACOLoader(new DRACOLoader().setDecoderPath(new URL('../../vendor/three/addons/libs/draco/gltf/', import.meta.url).href));
   loader.setMeshoptDecoder(MeshoptDecoder);
   const gltf = await loader.loadAsync(new URL(manifest.glb || 'avatar.glb', BUILD).href);
   const model = gltf.scene;

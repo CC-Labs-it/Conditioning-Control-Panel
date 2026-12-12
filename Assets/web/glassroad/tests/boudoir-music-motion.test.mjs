@@ -42,8 +42,8 @@ test('ribbon arrows travel continuously and in the collision direction through b
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
   const names = { 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js', three: 'three.webgpu.min.js' };
-  if (names[specifier]) return { url: new URL('../vendor/three/build/' + names[specifier], import.meta.url).href, shortCircuit: true };
-  if (specifier.startsWith('three/addons/')) return { url: new URL('../vendor/three/addons/' + specifier.slice(13), import.meta.url).href, shortCircuit: true };
+  if (names[specifier]) return { url: new URL('../../vendor/three/' + names[specifier], import.meta.url).href, shortCircuit: true };
+  if (specifier.startsWith('three/addons/')) return { url: new URL('../../vendor/three/addons/' + specifier.slice(13), import.meta.url).href, shortCircuit: true };
   return next(specifier, context);
 } });
 const { Group } = await import('three/webgpu');

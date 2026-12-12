@@ -7,7 +7,7 @@ import { loadTrack } from '../track/load.js';
 import { getGoonworksLayout } from '../track/goonworks-layout.js';
 
 registerHooks({ resolve(specifier, context, next) {
-  if (specifier === 'three/webgpu' || specifier === 'three/tsl') return { url: new URL('../vendor/three/build/' + (specifier.endsWith('tsl') ? 'three.tsl.min.js' : 'three.webgpu.min.js'), import.meta.url).href, shortCircuit: true };
+  if (specifier === 'three/webgpu' || specifier === 'three/tsl') return { url: new URL('../../vendor/three/' + (specifier.endsWith('tsl') ? 'three.tsl.min.js' : 'three.webgpu.min.js'), import.meta.url).href, shortCircuit: true };
   return next(specifier, context);
 } });
 const T = await import('three/webgpu');

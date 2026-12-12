@@ -5,12 +5,12 @@ import { registerHooks } from 'node:module';
 import { S, createState } from '../sim/state.js';
 
 const hooks = registerHooks({ resolve(s, c, next) {
-  if (s === 'three' || s === 'three/webgpu') return { url: new URL('../vendor/three/build/three.webgpu.min.js', import.meta.url).href, shortCircuit: true };
+  if (s === 'three' || s === 'three/webgpu') return { url: new URL('../../vendor/three/three.webgpu.min.js', import.meta.url).href, shortCircuit: true };
   return next(s, c);
 } });
 const { Group } = await import('three/webgpu');
-const { GLTFLoader } = await import('../vendor/three/addons/loaders/GLTFLoader.js');
-const { MeshoptDecoder } = await import('../vendor/three/addons/libs/meshopt_decoder.module.js');
+const { GLTFLoader } = await import('../../vendor/three/addons/loaders/GLTFLoader.js');
+const { MeshoptDecoder } = await import('../../vendor/three/addons/libs/meshopt_decoder.module.js');
 const { createTethers } = await import('../render/items/tethers.js');
 hooks.deregister();
 

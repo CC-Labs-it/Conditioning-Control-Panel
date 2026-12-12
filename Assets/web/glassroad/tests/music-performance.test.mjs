@@ -122,7 +122,7 @@ test('pause holds fixed storage, silence and mute reset, and song changes or see
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
   const files = { 'three': 'three.webgpu.min.js', 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-  return files[specifier] ? { url: new URL('../vendor/three/build/' + files[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context);
+  return files[specifier] ? { url: new URL('../../vendor/three/' + files[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context);
 } });
 const { createAudioReactiveUniforms, updateAudioReactiveUniforms, disposeAudioReactiveUniforms } = await import('../render/audioReactive.js');
 hooks.deregister();

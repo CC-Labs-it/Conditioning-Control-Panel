@@ -58,6 +58,14 @@ import {
   BOARD_SIZES, BOARD_PAR,
 } from './script.js';
 import { createDvCasino } from './casino.js';
+import {
+  canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas,
+  pauseGifCanvas, resumeGifCanvas,
+} from '../../../shared/gif-canvas.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
+const useGifCanvasFor = (url) => ANIM_IMG_RE.test(String(url || ''))
+  && typeof document !== 'undefined' && canUseGifCanvas(document, url);
 import { createDvTrickster, DV_TRICKSTER } from './trickster.js';
 import { makeTaggedRoll, makeRng, shuffled } from '../../core/rng.js';
 import { adoptVideo } from '../../engine/util.js';
@@ -575,7 +583,15 @@ export default {
     }
 
     function releaseVideo(node) {
-      if (!node || String(node.tagName || '').toUpperCase() !== 'VIDEO') return;
+      if (!node) return;
+      if (isGifCanvas(node)) {
+        try { disposeGifCanvas(node); } catch (e) { /* noop */ }
+        return;
+      }
+      if (String(node.tagName || '').toUpperCase() !== 'VIDEO') {
+        try { node.onerror = null; node.removeAttribute?.('src'); } catch (e) { /* noop */ }
+        return;
+      }
       try { node.pause?.(); } catch (e) { /* noop */ }
       try { node.removeAttribute?.('src'); node.load?.(); } catch (e) { /* noop */ }
     }
@@ -595,6 +611,15 @@ export default {
         node.setAttribute('playsinline', 'true');
         node.setAttribute('preload', 'metadata');
         node.src = url;
+      } else if (url && useGifCanvasFor(url)) {
+        node = createGifCanvas(document);
+        node.className = 'g-dv-face';
+        if (typeof node.addEventListener === 'function') {
+          node.addEventListener('error', () => faceBroke(cell.pairId, url), { once: true });
+        }
+        node.src = url;
+        // Pause while face-down; playFace(cell, true) resumes on preview/flip/match.
+        if (cell.state !== 'up' && cell.state !== 'locked') pauseGifCanvas(node);
       } else if (url) {
         node = el('img', 'g-dv-face');
         node.setAttribute('alt', '');
@@ -612,7 +637,12 @@ export default {
 
     function playFace(cell, on) {
       const f = cell && cell.face;
-      if (!f || f.tagName !== 'VIDEO') return;
+      if (!f) return;
+      if (isGifCanvas(f)) {
+        try { if (on) resumeGifCanvas(f); else pauseGifCanvas(f); } catch (e) { /* ignore */ }
+        return;
+      }
+      if (f.tagName !== 'VIDEO') return;
       try {
         if (on && !posterOnly) { if (typeof f.play === 'function') { const p = f.play(); if (p && p.catch) p.catch(() => {}); } }
         else if (typeof f.pause === 'function') f.pause();
@@ -1241,17 +1271,22 @@ export default {
       const glyph = glyphFor(wearPairId);
       const node = el('div', 'g-dv-lie');
       if (url && !isVideoUrl(url)) {
-        const img = el('img');
-        img.setAttribute('alt', '');
+        const useGif = useGifCanvasFor(url);
+        const img = useGif ? createGifCanvas(document) : el('img');
+        if (!useGif) img.setAttribute('alt', '');
         /* the same glyph floor the video branch below already takes: a lie that
          * renders as a broken-image icon is a tell, and a very unfair one */
-        img.onerror = () => {
+        const onLieErr = () => {
+          releaseVideo(img);
           try { img.remove(); } catch (e) { /* noop */ }
           node.textContent = glyph;
           node.classList.add('glyph');
           faceBroke(wearPairId, url);
         };
+        if (useGif && typeof img.addEventListener === 'function') img.addEventListener('error', onLieErr, { once: true });
+        else img.onerror = onLieErr;
         img.src = url;
+        node._media = img;
         node.appendChild(img);
       } else {
         // a video face lies as its glyph (no 900ms decoder spin-up for a lie)
@@ -1262,7 +1297,11 @@ export default {
       lieNode = node;
     }
     function clearLie() {
-      if (lieNode) { try { lieNode.remove(); } catch (e) { /* noop */ } lieNode = null; }
+      if (lieNode) {
+        if (lieNode._media) releaseVideo(lieNode._media);
+        try { lieNode.remove(); } catch (e) { /* noop */ }
+        lieNode = null;
+      }
       redealLie = null;
     }
 

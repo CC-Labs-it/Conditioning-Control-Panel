@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 const hooks = registerHooks({ resolve(s, c, next) {
   const names = {'three/webgpu':'three.webgpu.min.js','three/tsl':'three.tsl.min.js'};
-  return names[s] ? {url:new URL('../vendor/three/build/'+names[s],import.meta.url).href,shortCircuit:true}:next(s,c);
+  return names[s] ? {url:new URL('../../vendor/three/'+names[s],import.meta.url).href,shortCircuit:true}:next(s,c);
 } });
 const {pickupCardEdgeGeometry,PICKUP_CARD}=await import('../render/items/pickupCards.js');
 const {Mesh,MeshBasicNodeMaterial,Raycaster,Vector3,DoubleSide}=await import('three/webgpu');

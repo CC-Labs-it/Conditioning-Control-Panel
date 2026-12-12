@@ -13,6 +13,8 @@
 // The visible view keeps running: the bake draws through its own renderer and its own mixer,
 // and every bake frame hands the pose back before the next paint.
 
+import { carrier } from '../shared/carrier.js';
+
 export const BAKE = Object.freeze({ scale: 2, grain: 2, colors: 48, smoothColors: 256, alphaCut: 128, fps: 15, w: 384, h: 618, toneMapping: 'AgXToneMapping', exposure: 1 });
 const BAKE_TONE = { AgXToneMapping: 1, ACESFilmicToneMapping: 1, NeutralToneMapping: 1 };
 
@@ -480,7 +482,7 @@ export function createThreeSource(ctx, w, h, options = {}) {
 /** Wire the host messages. ctx as createThreeSource plus post (postHost) and prepare()
  *  (finish any swap transition so the bake sees the settled look). start(request, sink) lets a
  *  desk check outside the app collect the messages (window.wardrobeDebug.bake). */
-export function installBaker(ctx, { makeSource = createThreeSource, webview = globalThis.window?.chrome?.webview } = {}) {
+export function installBaker(ctx, { makeSource = createThreeSource, webview = carrier(globalThis.window || null) } = {}) {
   let current = null;
   const cancel = () => { if (current) current.cancelled = true; };
   async function start(request, post = ctx.post) {

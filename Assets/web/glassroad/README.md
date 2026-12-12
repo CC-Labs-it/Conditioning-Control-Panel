@@ -5,7 +5,7 @@ effect-bubble items, contact and slipstream, places and a results card, pause wi
 screen effects, juice for every kart and the B1 audio mix. On top of Phase A: drift and boost, hop and
 landings, falls and the rescue, the chase camera, the 10 juice beats and the live feel sheet.
 The seam between the B1 lanes is `CONTRACT-B1.md`; Phase A's is `CONTRACT.md`.
-Plain ES modules and an import map; three.js r186 is vendored in `vendor/three/`. No build step.
+Plain ES modules and an import map; three.js r186 is vendored in the shared `../vendor/three/`. No build step.
 
 ## Play locally
 

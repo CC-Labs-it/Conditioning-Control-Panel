@@ -6,7 +6,7 @@ import { loadTrack } from '../track/load.js';
 import { ROAD_LOOK } from '../sim/roadWords.js';
 const hooks = registerHooks({ resolve(specifier, context, next) {
   const name = { 'three/tsl': 'three.tsl.min.js', three: 'three.webgpu.min.js', 'three/webgpu': 'three.webgpu.min.js' }[specifier];
-  return name ? { url: new URL('../vendor/three/build/' + name, import.meta.url).href, shortCircuit: true } : next(specifier, context);
+  return name ? { url: new URL('../../vendor/three/' + name, import.meta.url).href, shortCircuit: true } : next(specifier, context);
 } });
 const { glyphFit, letteringLane, letteringFootprint, roadLetteringProfile } = await import('../render/roadLettering.js');
 hooks.deregister();

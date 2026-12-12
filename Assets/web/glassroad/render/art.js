@@ -15,7 +15,7 @@ import { keepArtPlan } from './keepTheme.js';
 import { phoneModels, phoneModelId } from './phoneModels.js';
 
 const BASE = new URL('../art/', import.meta.url);
-const TRANSCODER = new URL('../vendor/three/addons/libs/basis/', import.meta.url).href;
+const TRANSCODER = new URL('../../vendor/three/addons/libs/basis/', import.meta.url).href;
 const WRAP = { repeat: RepeatWrapping, clamp: ClampToEdgeWrapping };
 
 /** The ids buildWorld asks for; anything else in the manifest stays on disk until a later wave. */

@@ -159,7 +159,7 @@ export function createKart({ scene, layout, reducedMotion = false, pixel = null 
   // the pop target: a faint ring at the pop box, just ahead of the cup, that pulses on a pop.
   // Its own object (not a child of the scaled rig) so it stays in honest pop-box metres.
   const ringMat = new THREE.MeshBasicMaterial({ color: 0xff9bd0, transparent: true, opacity: RING_ALPHA,
-    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    blending: THREE.NormalBlending, depthWrite: false, side: THREE.DoubleSide });
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.88, 1, 48), ringMat);
   ring.frustumCulled = false; ring.renderOrder = 2;
   scene.add(ring);

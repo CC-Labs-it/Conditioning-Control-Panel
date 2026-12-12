@@ -93,6 +93,11 @@ import {
 } from './board.js';
 import { nextMove, baselineLength } from './solver.js';
 import { makeTaggedRoll } from '../../core/rng.js';
+import { canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas } from '../../../shared/gif-canvas.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
+const useGifCanvasFor = (url) => ANIM_IMG_RE.test(String(url || ''))
+  && typeof document !== 'undefined' && canUseGifCanvas(document, url);
 import {
   PLAYTEST, buildPlan, compositeFor, hardGates, flavorXp, parFor, heatFor, cadenceMs,
   gridForTier, scrambleWalkFor, expectedBoardsFor,
@@ -700,17 +705,26 @@ export default {
     /** The clipped viewport: ONE url, n*n offsets, one decoder. */
     function dressTiles() {
       if (!subjectUrl || !state) return;
+      const wantGif = useGifCanvasFor(subjectUrl);
       for (const [id, node] of tileEls) {
         const face = firstChildWith(node, 'g-cp-face');
         if (!face) continue;
         let media = firstChildWith(face, 'g-cp-media');
+        if (media && isGifCanvas(media) !== wantGif) {
+          if (isGifCanvas(media)) { try { disposeGifCanvas(media); } catch (e) { /* noop */ } }
+          try { media.remove?.(); } catch (e) { /* noop */ }
+          media = null;
+        }
         if (!media) {
-          media = el('img', 'g-cp-media');
+          media = wantGif ? createGifCanvas(document) : el('img', 'g-cp-media');
+          if (wantGif) media.className = 'g-cp-media';
           try {
-            media.setAttribute('alt', '');
+            if (!wantGif) {
+              media.setAttribute('alt', '');
+              media.decoding = 'async';
+            }
             media.setAttribute('draggable', 'false');
             media.draggable = false;
-            media.decoding = 'async';
             media.addEventListener('load', () => { if (!dead) node.classList.add('is-loaded'); });
             media.addEventListener('error', () => { if (!dead) mediaBroken(); });
           } catch (e) { /* the double has no img semantics; fine */ }
@@ -727,14 +741,26 @@ export default {
           media.src = subjectUrl;
         } catch (e) { /* ignore */ }
       }
-      if (peekEl && !peekMedia) {
-        peekMedia = el('img', 'g-cp-media');
-        try {
-          peekMedia.setAttribute('alt', '');
-          peekMedia.decoding = 'async';
-          peekMedia.src = subjectUrl;
-        } catch (e) { /* ignore */ }
-        peekEl.appendChild(peekMedia);
+      if (peekEl) {
+        if (peekMedia && isGifCanvas(peekMedia) !== wantGif) {
+          if (isGifCanvas(peekMedia)) { try { disposeGifCanvas(peekMedia); } catch (e) { /* noop */ } }
+          try { peekMedia.remove?.(); } catch (e) { /* noop */ }
+          peekMedia = null;
+        }
+        if (!peekMedia) {
+          peekMedia = wantGif ? createGifCanvas(document) : el('img', 'g-cp-media');
+          if (wantGif) peekMedia.className = 'g-cp-media';
+          try {
+            if (!wantGif) {
+              peekMedia.setAttribute('alt', '');
+              peekMedia.decoding = 'async';
+            }
+            peekMedia.src = subjectUrl;
+          } catch (e) { /* ignore */ }
+          peekEl.appendChild(peekMedia);
+        } else {
+          try { peekMedia.src = subjectUrl; } catch (e) { /* ignore */ }
+        }
       }
     }
 
@@ -747,8 +773,10 @@ export default {
         node.classList.remove('is-loaded');
         const face = firstChildWith(node, 'g-cp-face');
         const media = face && firstChildWith(face, 'g-cp-media');
+        if (media && isGifCanvas(media)) { try { disposeGifCanvas(media); } catch (e) { /* noop */ } }
         if (media && typeof media.remove === 'function') { try { media.remove(); } catch (e) { /* noop */ } }
       }
+      if (peekMedia && isGifCanvas(peekMedia)) { try { disposeGifCanvas(peekMedia); } catch (e) { /* noop */ } }
     }
 
     function firstChildWith(node, cls) {
@@ -1995,6 +2023,13 @@ export default {
         pressure = null;
         if (pool && typeof pool.release === 'function') { try { pool.release(); } catch (e) { /* noop */ } }
         pool = null;
+        for (const [, node] of tileEls) {
+          const face = firstChildWith(node, 'g-cp-face');
+          const media = face && firstChildWith(face, 'g-cp-media');
+          if (media && isGifCanvas(media)) { try { disposeGifCanvas(media); } catch (e) { /* noop */ } }
+        }
+        if (peekMedia && isGifCanvas(peekMedia)) { try { disposeGifCanvas(peekMedia); } catch (e) { /* noop */ } }
+        peekMedia = null;
         tileEls.clear();
         cellEls.length = 0;
         try { ctx.root.textContent = ''; } catch (e) { /* noop */ }

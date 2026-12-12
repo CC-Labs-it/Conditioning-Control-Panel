@@ -10,8 +10,8 @@ import { fakeTrack, place, makeFeel, recorder, acts, DT } from './sim-fake.mjs';
 import { S, BOOST } from '../sim/state.js';
 import { registerHooks } from 'node:module';
 const hooks = registerHooks({ resolve(specifier, context, next) {
-  const map = { 'three': '../vendor/three/build/three.webgpu.min.js', 'three/webgpu': '../vendor/three/build/three.webgpu.min.js', 'three/tsl': '../vendor/three/build/three.tsl.min.js' };
-  if (specifier.startsWith('three/addons/')) return { url: new URL('../vendor/three/addons/' + specifier.slice(13), import.meta.url).href, shortCircuit: true };
+  const map = { 'three': '../../vendor/three/three.webgpu.min.js', 'three/webgpu': '../../vendor/three/three.webgpu.min.js', 'three/tsl': '../../vendor/three/three.tsl.min.js' };
+  if (specifier.startsWith('three/addons/')) return { url: new URL('../../vendor/three/addons/' + specifier.slice(13), import.meta.url).href, shortCircuit: true };
   return map[specifier] ? { url: new URL(map[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context);
 } });
 const { Scene } = await import('three/webgpu');

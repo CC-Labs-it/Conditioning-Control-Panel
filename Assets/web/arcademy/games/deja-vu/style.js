@@ -293,7 +293,7 @@ html.arc-reduced .g-dv-mq{opacity:.16}
 .g-dv-almost{position:absolute;inset:0;z-index:1;pointer-events:none;overflow:hidden;
   display:flex;align-items:center;justify-content:center;border-radius:10px;
   animation:g-dv-almost .62s ease-out both}
-.g-dv-almost img{width:100%;height:100%;object-fit:cover}
+.g-dv-almost img,.g-dv-almost canvas{width:100%;height:100%;object-fit:cover}
 .g-dv-almost.glyph{font-size:clamp(30px,7vmin,76px);line-height:1;
   color:color-mix(in srgb, var(--lav), var(--ink) 40%)}
 @keyframes g-dv-almost{0%{opacity:0;filter:blur(4px)}
@@ -315,7 +315,7 @@ html.arc-reduced .g-dv-mq{opacity:.16}
 .g-dv-lie{position:absolute;inset:0;z-index:1;pointer-events:none;overflow:hidden;
   display:flex;align-items:center;justify-content:center;border-radius:10px;
   background:var(--panel)}
-.g-dv-lie img{width:100%;height:100%;object-fit:cover}
+.g-dv-lie img,.g-dv-lie canvas{width:100%;height:100%;object-fit:cover}
 .g-dv-lie.glyph{font-size:clamp(30px,7vmin,76px);line-height:1;
   color:color-mix(in srgb, var(--ground), var(--lav) 34%);
   background:radial-gradient(80% 80% at 50% 42%,

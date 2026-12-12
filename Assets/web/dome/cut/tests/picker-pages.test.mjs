@@ -40,7 +40,7 @@ test('every level, shortest first; six to a page; the ends stop; the stick maps 
 });
 
 // ---------------------------------------------------------------- the panel, on the real kit
-const THREE = await import('../../../dtrh/vendor/three/three.module.min.js');
+const THREE = await import('../../../vendor/three/three.module.min.js');
 const kit = await import('../../../dtrh/engine/xr/ui/index.js');
 const { createPickPanel } = await import('../stream/panels.js');
 const { createPickHot } = await import('../score/pickHot.js');

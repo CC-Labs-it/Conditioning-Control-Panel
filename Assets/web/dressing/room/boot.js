@@ -82,7 +82,7 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   controls.enablePan = false;
 
   const loader = new GLTFLoader();
-  loader.setDRACOLoader(new DRACOLoader().setDecoderPath(new URL('vendor/three/addons/libs/draco/gltf/', VIEWER).href));
+  loader.setDRACOLoader(new DRACOLoader().setDecoderPath(new URL('../../vendor/three/addons/libs/draco/gltf/', VIEWER).href));
   loader.setMeshoptDecoder(MeshoptDecoder);
   const glbUrl = new URL(manifest.glb || 'avatar.glb', BUILD);
   glbUrl.searchParams.set('v', String(Date.now()));

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
-const hooks=registerHooks({resolve(s,c,next){const files={'three/tsl':'three.tsl.min.js','three/webgpu':'three.webgpu.min.js'};return files[s]?{url:new URL('../vendor/three/build/'+files[s],import.meta.url).href,shortCircuit:true}:next(s,c);}});
+const hooks=registerHooks({resolve(s,c,next){const files={'three/tsl':'three.tsl.min.js','three/webgpu':'three.webgpu.min.js'};return files[s]?{url:new URL('../../vendor/three/'+files[s],import.meta.url).href,shortCircuit:true}:next(s,c);}});
 const {ambientWaterHeight,ambientWaterGradient,WATER_WAVES}=await import('../render/waterMotion.js');
 hooks.deregister();
 

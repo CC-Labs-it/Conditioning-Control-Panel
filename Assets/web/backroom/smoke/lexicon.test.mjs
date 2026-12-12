@@ -20,7 +20,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const BACKROOM = resolve(fileURLToPath(import.meta.url), '../..');
-const EN = resolve(BACKROOM, '../../../Localization/Languages/en.json');
+const EN = resolve(BACKROOM, '../../../CCP.Core/Localization/Languages/en.json');
 const en = JSON.parse(readFileSync(EN, 'utf8'));
 
 const pages = [], data = [];
@@ -41,7 +41,7 @@ const host = [];
     const p = join(dir, n);
     if (statSync(p).isDirectory()) walk(p); else if (/\.cs$/.test(n)) host.push(p);
   }
-})(resolve(BACKROOM, '../../../Services/BackRoom'));
+})(resolve(BACKROOM, '../../../CCP.Core/Services/BackRoom'));
 
 const LIT = String.raw`'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|` + '`' + String.raw`((?:[^` + '`' + String.raw`\\]|\\.)*)` + '`';
 const CALL = new RegExp(String.raw`['"` + '`' + String.raw`](br_(?:slot|cards|roulette|wheel)_[A-Za-z0-9_]+)['"` + '`' + String.raw`]\s*,\s*(?:` + LIT + ')', 'g');

@@ -77,6 +77,7 @@
  *     assets: [...]|null, settings: {...}|null, ownNiches: [...]|null }
  * ==========================================================================*/
 
+import { carrier } from '../../shared/carrier.js';
 import { presetOf, isPresetId, DEFAULT_PRESET_ID } from '../presets/table.js';
 import { PALETTE_ROLES } from './palette.js';
 
@@ -262,7 +263,7 @@ export function resolveInput({ host = null, search = '', stored = { id: null, fr
 /** The bridge WebView2 gives a page, or null in a plain browser. */
 export function hostBridge(win = (typeof window !== 'undefined' ? window : null)) {
   try {
-    const b = win && win.chrome && win.chrome.webview;
+    const b = carrier(win || null);
     return b && typeof b.addEventListener === 'function' ? b : null;
   } catch (e) { return null; }
 }
