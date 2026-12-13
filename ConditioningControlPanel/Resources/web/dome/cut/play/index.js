@@ -742,7 +742,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       if (moved > 1e-4 && moved < 1.5) {
         const stepM = WILD.trailStepM * Math.max(0.6, c.wdist / 2) * (isLow() ? 2.2 : 1);
         const cnt = Math.min(8, Math.max(1, Math.round(moved / stepM)));
-        const size = (0.0045 + 0.0035 * c.scale) * Math.max(1, Math.sqrt(c.wdist / 0.9));
+        const size = (0.0065 + 0.005 * c.scale) * Math.max(1, Math.sqrt(c.wdist / 0.9));
         for (let q = 0; q < cnt; q++) {
           const u = (q + rand()) / cnt, j = CARD.hh * c.scale * 0.55;
           const px = c.wlast.x + mx * u + (rand() - 0.5) * j * c.u.x, py = c.wlast.y + my * u + (rand() - 0.5) * j * c.u.y + (rand() - 0.5) * j * 0.4, pz = c.wlast.z + mz * u + (rand() - 0.5) * j * c.u.z;
