@@ -286,7 +286,9 @@ export function createExpoMedia(ctx, root, camera, dome, { lite = false, rendere
         if (seen.has(url)) { lease?.release?.(); continue; }
         seen.add(url);
         if (lease) atlasLeases.push(lease);
-        entries.push({ url, kind: row.kind === 'clip' ? 'video' : 'image' });
+        // The lease of a cached Scrolller row is a blob: URL, so the row's own credit travels with the entry and
+        // the atlas bakes "via Scrolller" into the layer (the DOM panes drew it as td-run-credit).
+        entries.push({ url, kind: row.kind === 'clip' ? 'video' : 'image', credit: row.credit || '' });
       }
       if (disposed || pictures.source !== srcTag) return;
       if (!entries.length) {

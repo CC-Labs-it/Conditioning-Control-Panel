@@ -62,6 +62,16 @@ export function isScrolllerMediaUrl(rawUrl) {
   }
 }
 
+/**
+ * Does this entry's picture carry the "via Scrolller" strip? The caller's own word wins: a surface that knows the
+ * row came from Scrolller passes `credit` (a blob: lease of a byte-cached Scrolller copy says nothing in its URL).
+ * Otherwise the URL decides. An entry with no credit and a non-Scrolller URL (the player's own files) gets none.
+ */
+export function entryWantsCredit(entry, url = '') {
+  if (entry && typeof entry.credit === 'string' && entry.credit) return true;
+  return isScrolllerMediaUrl(url || entry?.url || '');
+}
+
 function drawScrolllerCreditStrip(ctx, x, y, w, h) {
   if (!ctx || !(w >= 8 && h >= 8)) return;
   const stripH = Math.max(8, Math.min(44, Math.round(h * 0.12)));
@@ -365,7 +375,7 @@ export function createMediaAtlas({
 
   async function decodeGifFrames(blob, entry, sourceUrl = '') {
     if (typeof DecoderCtor !== 'function') return null;
-    const bakeCredit = isScrolllerMediaUrl(sourceUrl || entry?.url || '');
+    const bakeCredit = entryWantsCredit(entry, sourceUrl);
     let decoder = null;
     // Use a per-decode local canvas so concurrent workers never overwrite each other across await boundaries.
     let gifCanvas = makeCanvas(tilePx, tilePx);
@@ -449,7 +459,7 @@ export function createMediaAtlas({
     });
   }
 
-  function decodeVideoPosterSerialized(url) {
+  function decodeVideoPosterSerialized(url, bakeCredit = isScrolllerMediaUrl(url)) {
     const run = () => new Promise((resolve, reject) => {
       const video = makeVideo();
       if (!video) { reject(new Error('video unavailable')); return; }
@@ -475,7 +485,7 @@ export function createMediaAtlas({
         try {
           return rasterizeSync(bmp || video, tilePx, tilePx, bmp ? tilePx : vw, bmp ? tilePx : vh, aspect, 1, {
             allowFlat: true,
-            bakeCredit: isScrolllerMediaUrl(url),
+            bakeCredit,
           });
         } finally {
           bmp?.close?.();
@@ -539,7 +549,7 @@ export function createMediaAtlas({
         bmp = await bitmapFn(probe.img, { resizeWidth: tilePx, resizeHeight: tilePx, resizeQuality: 'medium' }).catch(() => null);
       }
       const { rgba, stillCanvas } = rasterizeSync(bmp || probe.img, tilePx, tilePx, bmp ? tilePx : probe.width, bmp ? tilePx : probe.height, probe.aspect, 1, {
-        bakeCredit: isScrolllerMediaUrl(creditUrl),
+        bakeCredit: entryWantsCredit(entry, creditUrl),
       });
       return {
         rgba,
@@ -566,7 +576,7 @@ export function createMediaAtlas({
     const fps = frames > 1 ? Math.max(0.5, Math.min(cfg.maxFps, headerNum(res.headers, 'x-atlas-fps', 10))) : 0;
     const aspect = Math.max(0.1, Math.min(10, headerNum(res.headers, 'x-atlas-aspect', 1)));
     const serverCredited = Boolean(res.headers?.get?.('x-atlas-credit'));
-    const bakeCredit = !serverCredited && isScrolllerMediaUrl(rawUrl);
+    const bakeCredit = !serverCredited && entryWantsCredit(entry, rawUrl);
     const blob = await res.blob();
     let bmp = null;
     let out;
@@ -625,7 +635,7 @@ export function createMediaAtlas({
             }
           } catch { /* fallback to video element poster capture */ }
         }
-        if (!tile) tile = await decodeVideoPosterSerialized(rawUrl);
+        if (!tile) tile = await decodeVideoPosterSerialized(rawUrl, entryWantsCredit(entry, rawUrl));
         if (tempUrl && tile && tile.videoUrl === tempUrl) {
           tile.ownedBlobUrl = tempUrl;
           keepTempUrl = true;
@@ -666,7 +676,7 @@ export function createMediaAtlas({
       stillCanvas: tile.stillCanvas || null,
       isVideo: !!tile.isVideo,
       videoUrl: tile.videoUrl || '',
-      credit: isScrolllerMediaUrl(entry.url || tile.videoUrl || '') ? 'scrolller' : '',
+      credit: entryWantsCredit(entry, entry.url || tile.videoUrl || '') ? 'scrolller' : '',
       ownedBlobUrl: tile.ownedBlobUrl || '',
       meanLuma,
       zero: maxAlpha === 0,
@@ -690,10 +700,12 @@ export function createMediaAtlas({
       const url = typeof item.url === 'string' ? item.url : '';
       const file = item.file || null;
       const poster = typeof item.poster === 'string' ? item.poster : '';
+      // The caller's credit rides with the entry: a blob: lease of a Scrolller copy cannot be told apart by its URL.
+      const credit = typeof item.credit === 'string' ? item.credit : '';
       const key = url || (file ? `${file.name}:${file.size}:${file.lastModified}` : '');
       if (!key || seen.has(key)) continue;
       seen.add(key);
-      out.push({ url, kind, file, poster });
+      out.push({ url, kind, file, poster, credit });
     }
     return out;
   }
