@@ -12,6 +12,7 @@ import { registerHooks } from 'node:module';
 import { createCut, makeGrid, DIFFICULTY, PLAY } from '../core/contract.js';
 import { spreadBox, spreadPlace, FACE_DEFAULT, SPREAD, inPlanLimit, seedOf, beatsOf, KINDS } from '../sync/plan.js';
 import { faceDeg } from '../sync/heart.js';
+import { tiltFace, FIT_DEFAULT } from '../sync/screenFit.js';   // pass 22: the seated default tilts the face
 import { checkLevel } from '../sync/level.js';
 import { placeInward, dealPlan, planToDeal, dealStats, goneOf, unsteadyBeats, spreadSeedOf, DEAL } from '../sync/deal.js';
 
@@ -214,7 +215,7 @@ test('the sync lane deals the plan at runtime: placed inward on arrival, denser 
     assert.ok(cut.plan, 'the level\'s plan arrived');
     const easy = cut.plan;
     assert.equal(easy.length, 50);
-    const want = placeInward(level.plan, faceDeg(360 / 640, 'far'), spreadSeedOf(level));
+    const want = placeInward(level.plan, tiltFace(faceDeg(360 / 640, 'far'), FIT_DEFAULT), spreadSeedOf(level));
     assert.deepEqual(easy.map((e) => [e.az, e.el]), want.map((e) => [e.az, e.el]), 'placed inward on the video\'s own face');
     // a run starts: nothing changed, nothing dealt again
     const n0 = plans.length;

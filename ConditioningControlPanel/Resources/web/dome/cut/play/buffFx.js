@@ -20,6 +20,7 @@
  * ==========================================================================*/
 
 import { BUFF, BUFF_NAMES, arcAlpha, arcJag, nameLook } from './buff.js';
+import { shapeAlpha } from './readyFx.js';   // pass 22 (lane READY): the Stillness ready's slower arc
 
 const ARC_VERT = /* glsl */`
 attribute float aX;
@@ -83,10 +84,11 @@ export function createArcs({ THREE = null, cap = BUFF.arcs, segs = BUFF.arcSegs 
   let drawn = false;
   let fired = 0, peak = 0, liveN = 0;
 
-  function fire(from, to, seed = 0, low = false) {
+  /** shape (pass 22, lane READY): { inS, lifeS } for a slower arc of its own (the Stillness ready), else the chain's. */
+  function fire(from, to, seed = 0, low = false, shape = null) {
     let k = recs.find((q) => !q.live);
     if (!k) k = recs.reduce((m, q) => (q.age > m.age ? q : m));
-    k.live = true; k.age = 0; k.seed = seed | 0; k.low = !!low;
+    k.live = true; k.age = 0; k.seed = seed | 0; k.low = !!low; k.shape = shape && shape.lifeS > 0 ? shape : null;
     k.from.x = from.x; k.from.y = from.y; k.from.z = from.z;
     k.to.x = to.x; k.to.y = to.y; k.to.z = to.z;
     fired++;
@@ -101,8 +103,8 @@ export function createArcs({ THREE = null, cap = BUFF.arcs, segs = BUFF.arcSegs 
     for (const k of recs) {
       if (!k.live) continue;
       k.age += Math.max(0, dt);
-      const a = arcAlpha(k.age, k.low);
-      if (!(a > 0) && k.age > BUFF.arcInS) { k.live = false; continue; }
+      const a = k.shape ? shapeAlpha(k.age, k.shape) : arcAlpha(k.age, k.low);
+      if (!(a > 0) && k.age > (k.shape ? k.shape.inS : BUFF.arcInS)) { k.live = false; continue; }
       // the straight line, and two ways square to it (one facing the eye) for the jag
       let dx = k.to.x - k.from.x, dy = k.to.y - k.from.y, dz = k.to.z - k.from.z;
       const len = Math.hypot(dx, dy, dz) || 1e-3;

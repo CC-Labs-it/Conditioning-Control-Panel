@@ -66,6 +66,7 @@ import { createToneRoom, seedOf, PINK_WHEEL } from './tone.js';
 import { STILL_CROSS, roomRate } from './room.js';   // pass 20 (lane ROOM): the Stillness's room
 import { planToDeal, dealStats } from './deal.js';   // round 10 (lane LEVELS): the places nearer the middle, the difficulties
 import { faceDeg } from './heart.js';
+import { fitStore, tiltFace } from './screenFit.js';   // pass 22 (lane READY): the seated default and the player's tilt
 import { stretchFits } from '../stream/stretch.js';   // round 14 (lane POOL-B): a level that is one stretch of a longer video
 import { domeHost } from '../../core/webhost.js';   // lane PAGE: the levels' routes (the kit's, or static files)
 /** Round 9 (lane HOUSE): a long pink band leans the room's tone to the pink pair by its strength times lean (a band of
@@ -229,7 +230,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     const aspect = v && v.videoWidth > 0 ? v.videoWidth / Math.max(1, v.videoHeight) : 9 / 16;
     let choice = 'far';
     try { if (look && look.heart && look.heart.stats().screen === 'near') choice = 'near'; } catch (e) { /* the look is optional */ }
-    return faceDeg(aspect, choice);
+    return tiltFace(faceDeg(aspect, choice), fitStore().get());   // pass 22: the spread follows the screen's tilt (the seated default)
   }
   const runLen = () => (cut.track ? (cut.track.capS > 0 ? cut.track.capS : cut.track.duration) : null);
   function liveKey() {

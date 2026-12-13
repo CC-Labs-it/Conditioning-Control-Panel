@@ -41,7 +41,7 @@ async function setup({ values = {}, mode = 'play' } = {}) {
   cut.setTrack({ id: 'x', duration: 60, capS: null });
   cut.setPlan([{ at: 1.58, popAt: 2 }, { at: 3.58, popAt: 4 }]);
   const switches = fakeSwitches(values);
-  const h = await mount({ THREE, field, scene: field, dome, cut, boot: { switches }, params: new URLSearchParams('') });
+  const h = await mount({ THREE, field, scene: field, dome, cut, boot: { switches }, params: new URLSearchParams('board=off') });   // pass 22: today's hud
   return { h, cut, field, switches };
 }
 const visibleDraws = (field) => { let n = 0; field.traverse((o) => { if (o.isMesh && o.visible) { let p = o, vis = true; while (p) { if (!p.visible) vis = false; p = p.parent; } if (vis) n++; } }); return n; };

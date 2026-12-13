@@ -11,9 +11,9 @@ const { pictureSpans, createHeart } = await import('../sync/heart.js');
 const DEG = Math.PI / 180;
 const memory = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), m }; };
 
-test('the usual fit gives back the very spans of the screen choice', () => {
+test('the standard fit gives back the very spans of the screen choice', () => {
   const s = pictureSpans(16 / 9, 'far');
-  assert.equal(F.fitSpans(s, F.FIT_DEFAULT), s);
+  assert.equal(F.fitSpans(s, { distance: 'standard', size: 'standard', tilt: 'standard' }), s);
   assert.equal(F.fitSpans(s, null), s);
   assert.equal(F.fitSpans(s, { distance: 'nonsense' }), s, 'an unknown step is the usual one');
 });
@@ -95,7 +95,9 @@ test('the picture wears a fit when handed one and drops it for null (Play), work
   assert.equal(heart.spans, same, 'the same fit again changes nothing');
   heart.setFit(null);
   assert.deepEqual({ ...heart.spans }, std);
-  heart.setFit(F.FIT_DEFAULT);
+  heart.setFit({ distance: 'standard', size: 'standard', tilt: 'standard' });
   assert.equal(heart.stats().fit, 'standard');
+  heart.setFit(F.FIT_DEFAULT);
+  assert.equal(heart.stats().fit, 'standard|standard|lower', 'pass 22: the seated default is a fit of its own');
   heart.dispose();
 });

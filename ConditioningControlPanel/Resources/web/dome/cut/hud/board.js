@@ -1,0 +1,511 @@
+/* ============================================================================
+ * dome/cut/hud/board.js - the scoreboard over the top band of the video (pass
+ * 22, lane SCORE; design C:/wt-vr-kit/deepcut/DESIGN-22-SCORE.md).
+ *
+ * The owner: "make clear, on the hud and visually, that we are on a streak, or
+ * we lost a streak, or we are using a power up ... we should definitely add
+ * scorepoints that go up and change effects, kinda like the balatro scoreboard
+ * in view on top of the video".
+ *
+ * One board, centred over the picture as it hangs (haze/bus.js heartFaceDeg),
+ * BOARD.inM in front of its face, so every target flying nearer covers it:
+ *   row 1   the total, counting up as the gain chip pours into it
+ *   row 2   a tile "12" labelled "streak", an "x", a tile "x3" labelled
+ *           "depth", the gain chip "+120" (gold when the last hit was on the
+ *           beat)
+ *   row 3   twelve pips toward the Rush (cut.buff.count), or, while a power-up
+ *           runs, its name and its time (newest wins): "stillness" and four
+ *           lights going out one a beat, "chain" / "pierce" / "stream" and a
+ *           bar draining with cut.buff.left, "laser" and its bar (lane BLADE's
+ *           cut.laser, read behind a guard)
+ *   sockets at the two ends: the Stillness charge (left) and the laser's
+ *           charge (right, only once cut.laser exists)
+ * Its look climbs in tiers on the room's LADDER (sync/room.js): x1 outlined
+ * tiles and pale digits; x2-3 the depth tile fills; x4-5 the tile runs hot and
+ * an ember line shows under the tiles; x6-7 low flames behind the tiles and a
+ * gold total; x8 and a Rush taller flames. Never added light: every colour is
+ * normal blended and capped at the room's own luminance (sync/tone.js capLum).
+ * Every change rises over 0.3 s at least; nothing flashes, shakes or sounds.
+ *
+ * Two draws: one shader plate (tiles, pips, bars, sockets, flames) and one kit
+ * text panel (its canvas redrawn only when what it says changes, 24 a second
+ * at most). Nothing allocates per frame.
+ * ==========================================================================*/
+
+import { LADDER, holdLights, ramp } from '../sync/room.js';
+import { capLum, END_CAP, toLin } from '../sync/tone.js';
+import { STILL_LIN } from '../sync/tone.js';
+import { RUSH } from '../core/contract.js';
+import { scoreText, placeFacing } from './ui.js';
+
+export const BOARD = Object.freeze({
+  wDeg: 14, hDeg: 6.2,           // the board, degrees
+  inM: 0.3,                      // metres in front of the picture's face (behind every target)
+  aboveMid: 5,                   // its middle at least this far over the picture's middle ...
+  underTop: 4.5,                 // ... and this far under its top ...
+  capEl: 14,                     // ... but never higher than this (the screen is being lowered: the eyes stay down)
+  totalDeg: 2.6,                 // row 1's digits
+  tileDeg: 1.6, labelDeg: 1.1, chipDeg: 1.4, rowDeg: 1.1,
+  pips: RUSH.hits,               // one pip a hit toward the Rush
+  pourDelayS: 0.3,               // the chip pours on the first beat this long after the last hit, or on the bar line
+  pourS: 0.4,                    // over this long
+  swell: Object.freeze([0.04, 0.04, 0.04, 0.06, 0.08]),   // how much the total swells on a pour, by tier
+  depthSwell: 0.12,              // the depth tile on a step up
+  riseS: 0.3, fallS: 0.3,        // every swell's rise and fall
+  tierUpS: 0.6, tierDownS: 0.8,  // the tiers ease in and out (the ladder's own)
+  lostMin: 4,                    // a lost streak this long or longer reads "streak of N"
+  lostS: 1.6,                    // for this long
+  pipsOutS: 0.6,                 // the pips go out over this long
+  flameDeg: Object.freeze([0, 0, 0, 1.2, 1.8]),            // flames behind the tiles, by tier
+  plateA: 0.88,                  // the dark plate's cover: the digits hold over a bright picture at every tier and tone
+  hushS: 0.3,                    // the board fades out and back over this long while the house is paused (its pill)
+  lostLabelDeg: 0.8,             // "streak of" over the lost count, inside the streak tile
+});
+
+/** Board-local layout in degrees (x right, y up, origin the board's middle). */
+export const BOARD_LAYOUT = Object.freeze({
+  totalY: 1.9,
+  tileY: -0.6, tileH: 2.5, tileW: 3.4, numY: -0.15, labelY: -1.3, lostLabelY: 0.25, lostNumY: -0.8,
+  streakX: -3.6, timesX: -1.35, depthX: 0.9, chipX: 4.1, chipW: 2.6,
+  rowY: -2.5, pipsHalf: 4.4, pipR: 0.2,
+  nameX: -5.2, barX0: -1.2, barX1: 5.2, barR: 0.14, lightsX: Object.freeze([0.0, 1.5, 3.0, 4.5]),
+  sockX: 6.15, sockY: -0.6, sockR: 0.55,
+  emberY: -1.95,
+});
+
+/** The picture's face before the light shell has said (haze/bus.js HEART_DEFAULT at SHRINK, in degrees). */
+const FACE_FALLBACK = Object.freeze({ halfAz: 15.3, halfEl: 27, el: 18, lo: -9, hi: 45 });
+
+/**
+ * Where the board hangs for a picture face (degrees, as heartFaceDeg) at r metres: { az, el, dist } of its middle.
+ * el = max(face.el + aboveMid, min(face.hi - underTop, capEl)). Pure.
+ */
+export function boardPlace(face, r, out = { az: 0, el: 0, dist: 0 }, B = BOARD) {
+  const f = face && Number.isFinite(face.el) && Number.isFinite(face.hi) ? face : FACE_FALLBACK;
+  const R = Number(r) > 1 ? Number(r) : 5;
+  out.az = 0;
+  out.el = Math.max(f.el + B.aboveMid, Math.min(f.hi - B.underTop, B.capEl));
+  out.dist = R - B.inM;
+  return out;
+}
+
+/** The board's tier for a multiplier x: 0 (x1), then one a part of the room's LADDER: 1 (x2-3), 2 (x4-5), 3 (x6-7),
+ *  4 (x8, or any Rush). Pure. */
+export function tierOf(x, rush = false) {
+  if (rush) return 4;
+  const v = Math.floor(Number(x) || 0);
+  if (v >= LADDER.steam[0]) return 4;
+  if (v >= LADDER.floor[0]) return 3;
+  if (v >= LADDER.seams[0]) return 2;
+  if (v >= LADDER.wave[0]) return 1;
+  return 0;
+}
+
+/** A swell's envelope a seconds after it began: up over riseS, down over fallS, 0 outside. Smooth. Pure. */
+export function swellAt(a, riseS = BOARD.riseS, fallS = BOARD.fallS) {
+  if (!(a >= 0) || a >= riseS + fallS) return 0;
+  const u = a < riseS ? a / riseS : 1 - (a - riseS) / fallS;
+  return u * u * (3 - 2 * u);
+}
+
+/**
+ * createBank() -> the gain chip and the total. Each frame step(dt, score, t) with the score booked now; hits add into
+ * the chip, and beat(t, downbeat) pours it into the total on the first beat BOARD.pourDelayS after the last hit, or on
+ * a bar line, over BOARD.pourS. hold(true) keeps it in the chip (a Stillness's release), pourNow() pours it (its last
+ * mark). total + chip always equals the score, so the total is never above it. A lower score is a new run.
+ */
+export function createBank(B = BOARD) {
+  const st = { banked: 0, pour: 0, chip: 0, age: -1, lastHit: -1e9, held: false, due: false, swellAge: -1, pours: 0 };
+  function start() {
+    if (st.age >= 0) { st.banked += st.pour; st.pour = 0; st.age = -1; }
+    if (st.chip <= 0) return false;
+    st.pour = st.chip; st.chip = 0; st.age = 0; st.swellAge = 0; st.pours++;
+    return true;
+  }
+  const bank = {
+    step(dt, score, t) {
+      const s = Math.max(0, Math.floor(Number(score) || 0));
+      const sum = st.banked + st.pour + st.chip;
+      if (s < sum) { st.banked = s; st.pour = 0; st.chip = 0; st.age = -1; st.swellAge = -1; st.held = false; st.due = false; }
+      else if (s > sum) { st.chip += s - sum; st.lastHit = Number.isFinite(t) ? t : st.lastHit; }
+      if (st.due) { st.due = false; st.held = false; start(); }
+      const d = dt > 0 ? dt : 0;
+      if (st.age >= 0) { st.age += d; if (st.age >= B.pourS) { st.banked += st.pour; st.pour = 0; st.age = -1; } }
+      if (st.swellAge >= 0) { st.swellAge += d; if (st.swellAge >= B.riseS + B.fallS) st.swellAge = -1; }
+      return bank;
+    },
+    beat(t, downbeat) {
+      if (st.held || st.chip <= 0) return false;
+      if (downbeat || t - st.lastHit >= B.pourDelayS - 1e-6) return start();
+      return false;
+    },
+    hold(on) { st.held = !!on; },
+    pourNow() { st.due = true; },
+    /** The total as shown (counting up through a pour) and the chip as shown; their sum is the score. */
+    get total() { if (st.age < 0) return st.banked; const u = Math.min(1, st.age / B.pourS); return st.banked + Math.floor(st.pour * (1 - (1 - u) * (1 - u))); },
+    get chip() { return st.banked + st.pour + st.chip - bank.total; },
+    get swell() { return st.swellAge < 0 ? 0 : swellAt(st.swellAge, B.riseS, B.fallS); },
+    get pouring() { return st.age >= 0; },
+    get stats() { return { banked: st.banked, pour: st.pour, chip: st.chip, held: st.held, pours: st.pours }; },
+  };
+  return bank;
+}
+
+/**
+ * What row 3 shows: { kind: 'still' | 'rush' | 'laser' | null, name, k (a bar 0..1), lights (true for the four
+ * lights) }, the newest of the power-ups running (by its since). The laser is lane BLADE's (cut.laser { on, since,
+ * until, left }), read only when it is there. Pure (writes into out).
+ */
+export function powerRow(cut, t, out = { kind: null, name: '', k: 0, lights: false }) {
+  out.kind = null; out.name = ''; out.k = 0; out.lights = false;
+  let best = -Infinity;
+  const S = cut && cut.still, R = cut && cut.buff, L = cut && cut.laser;
+  if (S && S.on && S.since >= best) { best = S.since; out.kind = 'still'; out.name = 'stillness'; out.lights = true; out.k = Math.max(0, Math.min(1, (Number(S.left) || 0) / 4)); }
+  if (R && R.on && R.since >= best) { best = R.since; out.kind = 'rush'; out.name = String(R.kind || 'rush'); out.lights = false; out.k = Math.max(0, Math.min(1, Number(R.left) || 0)); }
+  if (L && L.on && (Number(L.since) || 0) >= best) {
+    best = Number(L.since) || 0; out.kind = 'laser'; out.name = 'laser'; out.lights = false;
+    const span = (Number(L.until) || 0) - (Number(L.since) || 0);
+    out.k = span > 0 && Number.isFinite(t) ? Math.max(0, Math.min(1, ((Number(L.until) || 0) - t) / span))
+      : Math.max(0, Math.min(1, Number(L.left) || 0));
+  }
+  return out;
+}
+
+/**
+ * Where the two charge sockets hang, so lanes READY and BLADE can place their ready cues on them: { left, right },
+ * each { az, el, dist } in degrees and metres (the board's own place plus the socket's offset). Pure.
+ */
+export function boardSockets(face, r, out = { left: { az: 0, el: 0, dist: 0 }, right: { az: 0, el: 0, dist: 0 } }) {
+  const p = boardPlace(face, r);
+  const L = BOARD_LAYOUT;
+  out.left.az = -L.sockX; out.left.el = p.el + L.sockY; out.left.dist = p.dist;
+  out.right.az = L.sockX; out.right.el = p.el + L.sockY; out.right.dist = p.dist;
+  return out;
+}
+
+const VERT = /* glsl */`
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+
+const L = BOARD_LAYOUT;
+const f2 = (v) => Number(v).toFixed(3);
+const FRAG = /* glsl */`
+uniform vec2 uSize;
+uniform float uAlpha, uTier, uDepthSwell, uTime, uFlame, uPipsN, uPow, uPowK, uPowLights, uLost;
+uniform vec4 uLights, uSock;
+uniform vec2 uSockOn;
+uniform vec3 uTone, uHot, uGold, uInk, uPale;
+varying vec2 vUv;
+vec3 C = vec3(0.0);
+float A = 0.0;
+void over(vec3 c, float k) { k = clamp(k, 0.0, 1.0); C = C * (1.0 - k) + c * k; A = A * (1.0 - k) + k; }
+float inside(float d, float soft) { return 1.0 - smoothstep(-soft, soft, d); }
+float sdBox(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+float sdCap(vec2 p, float hl, float r) { p.x = max(abs(p.x) - hl, 0.0); return length(p) - r; }
+float hash(float n) { return fract(sin(n) * 43758.5453); }
+float noise(float x) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(hash(i), hash(i + 1.0), f); }
+void ring(vec2 q, float r, float charge, float ready, float on) {
+  float d = abs(length(q) - r) - 0.07;
+  float rg = inside(d, 0.04) * on;
+  float ang = fract(atan(q.x, q.y) / 6.2831853 + 1.0);
+  float filled = 1.0 - smoothstep(charge - 0.012, charge + 0.012, ang);
+  vec3 cc = mix(uTone, uPale, 0.35 + 0.4 * ready);
+  over(uInk, on * exp(-max(d, 0.0) / 0.3) * 0.3);
+  over(uPale, rg * 0.18);
+  over(cc, rg * filled * (0.7 + 0.3 * ready));
+  over(cc, on * ready * inside(length(q) - r + 0.16, 0.05) * 0.35);
+}
+void main() {
+  vec2 p = (vUv - 0.5) * uSize;
+  // a dark plate under it all, so the digits read over a bright picture (darkens, never lights; the ink is fixed, so no
+  // tier or tone ever lightens it: the tone tints only the tiles, flames and pips drawn over it)
+  float plate = sdBox(p, uSize * 0.5 - vec2(0.25), 0.9);
+  over(uInk, inside(plate, 0.35) * ${f2(BOARD.plateA)});
+
+  float tileY = ${f2(L.tileY)}, tileH = ${f2(L.tileH)} * 0.5, tileW = ${f2(L.tileW)} * 0.5;
+  float hot = smoothstep(1.5, 2.0, uTier);
+  vec3 tileC = mix(uTone, uHot, hot);
+  // flames behind the tiles (tiers 3 and 4), slow (under 2 Hz), in the tile's colour toward gold, never added light
+  if (uFlame > 0.01) {
+    float x0 = ${f2(L.streakX)} - tileW, x1 = ${f2(L.depthX)} + tileW;
+    float top = tileY + tileH;
+    float h = uFlame * (0.55 + 0.45 * noise(p.x * 1.3 + uTime * 0.9)) * (0.8 + 0.2 * noise(p.x * 3.1 - uTime * 1.4));
+    float inX = smoothstep(x0, x0 + 0.6, p.x) * (1.0 - smoothstep(x1 - 0.6, x1, p.x));
+    float u = (p.y - top + 0.4) / max(0.05, h + 0.4);
+    float fl = inX * (1.0 - smoothstep(0.0, 1.0, u)) * smoothstep(-0.1, 0.15, u);
+    over(mix(tileC, uGold, clamp(u * 1.3, 0.0, 1.0)), fl * 0.62);
+  }
+  // the streak tile: an outline, softer while a lost streak reads
+  vec2 sq = p - vec2(${f2(L.streakX)}, tileY);
+  float sd = sdBox(sq, vec2(tileW, tileH), 0.35);
+  over(uInk, inside(sd, 0.05) * 0.3);
+  over(mix(uPale, tileC, 0.5), inside(abs(sd) - 0.05, 0.035) * (0.55 - 0.25 * uLost));
+  // the depth tile: outlined at x1, filled from x2, hot from x4; it swells on a step up
+  vec2 dq = (p - vec2(${f2(L.depthX)}, tileY)) / (1.0 + ${f2(BOARD.depthSwell)} * uDepthSwell);
+  float dd = sdBox(dq, vec2(tileW, tileH), 0.35);
+  float fill = smoothstep(0.5, 1.0, uTier);
+  over(uInk, inside(dd, 0.05) * 0.3);
+  over(tileC, inside(dd, 0.05) * fill * (0.42 + 0.18 * hot));
+  over(mix(uPale, tileC, 0.5 + 0.5 * fill), inside(abs(dd) - 0.05, 0.035) * 0.75);
+  // the ember line under the tiles (x4 and up)
+  float ember = hot * (1.0 - smoothstep(0.0, 0.25, abs(p.y - ${f2(L.emberY)}))) * smoothstep(${f2(L.streakX)} - tileW - 0.2, ${f2(L.streakX)} - tileW + 0.4, p.x) * (1.0 - smoothstep(${f2(L.chipX + L.chipW / 2)} - 0.4, ${f2(L.chipX + L.chipW / 2)} + 0.2, p.x));
+  over(mix(uHot, uGold, 0.35), ember * 0.7);
+  // row 3: twelve pips toward the Rush, or a power-up's time
+  vec2 rq = p - vec2(0.0, ${f2(L.rowY)});
+  float pipsOn = 1.0 - uPow;
+  if (pipsOn > 0.003) {
+    float step = ${f2((2 * L.pipsHalf) / (BOARD.pips - 1))};
+    float i = clamp(floor((rq.x + ${f2(L.pipsHalf)}) / step + 0.5), 0.0, ${f2(BOARD.pips - 1)});
+    vec2 c = vec2(-${f2(L.pipsHalf)} + i * step, 0.0);
+    float pd = length(rq - c) - ${f2(L.pipR)};
+    float lit = clamp(uPipsN - i, 0.0, 1.0);
+    over(uPale, inside(abs(pd) - 0.03, 0.03) * 0.35 * pipsOn);
+    over(mix(uTone, uGold, smoothstep(9.0, 12.0, i)), inside(pd, 0.04) * lit * pipsOn);
+  }
+  if (uPow > 0.003) {
+    if (uPowLights > 0.5) {
+      for (int k = 0; k < 4; k++) {
+        float lx = k == 0 ? ${f2(L.lightsX[0])} : k == 1 ? ${f2(L.lightsX[1])} : k == 2 ? ${f2(L.lightsX[2])} : ${f2(L.lightsX[3])};
+        float lv = k == 0 ? uLights.x : k == 1 ? uLights.y : k == 2 ? uLights.z : uLights.w;
+        float ld = length(rq - vec2(lx, 0.0)) - 0.24;
+        over(uPale, inside(abs(ld) - 0.03, 0.03) * 0.3 * uPow);
+        over(mix(uTone, uPale, 0.4), inside(ld, 0.04) * lv * uPow);
+      }
+    } else {
+      float hl = (${f2(L.barX1)} - ${f2(L.barX0)}) * 0.5, bx = (${f2(L.barX1)} + ${f2(L.barX0)}) * 0.5;
+      vec2 bq = rq - vec2(bx, 0.0);
+      float bd = sdCap(bq, hl, ${f2(L.barR)});
+      float u = (bq.x + hl) / (2.0 * hl);
+      over(uPale, inside(bd, 0.03) * 0.22 * uPow);
+      over(mix(uTone, uGold, 0.5 * smoothstep(3.5, 4.0, uTier)), inside(bd, 0.03) * (1.0 - smoothstep(uPowK - 0.004, uPowK + 0.004, u)) * uPow);
+    }
+  }
+  // the charge sockets at the two ends: the Stillness (left), the laser (right)
+  if (uSockOn.x > 0.003) ring(p - vec2(-${f2(L.sockX)}, ${f2(L.sockY)}), ${f2(L.sockR)}, uSock.x, uSock.y, uSockOn.x);
+  if (uSockOn.y > 0.003) ring(p - vec2(${f2(L.sockX)}, ${f2(L.sockY)}), ${f2(L.sockR)}, uSock.z, uSock.w, uSockOn.y);
+
+  float a = A * uAlpha;
+  if (a < 0.003) discard;
+  gl_FragColor = vec4(C / max(A, 1e-4), a);
+  #include <colorspace_fragment>
+}`;
+
+const GOLD_HEX = '#ffd27a';
+const hexLin = (hex) => { const n = parseInt(String(hex).replace('#', ''), 16); return { r: toLin(((n >> 16) & 255) / 255), g: toLin(((n >> 8) & 255) / 255), b: toLin((n & 255) / 255) }; };
+const GOLD_LIN = Object.freeze(capLum(hexLin(GOLD_HEX), END_CAP));
+const PALE_LIN = Object.freeze(capLum(hexLin('#ffe8f4'), END_CAP * 1.6));
+const INK_LIN = Object.freeze(hexLin('#0e0614'));
+const DEG = Math.PI / 180;
+const MPD = 2 * Math.tan(DEG / 2);   // metres a degree spans at 1 m (the kit's own measure)
+const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+const q = (v, n) => Math.round(v * n) / n;
+
+/**
+ * createBoard({ THREE, kit, parent, createCanvas }) -> { group, plate, text, frame(dt, v), beat(t, downbeat),
+ * stepUp(), lost(was, x), release(), markpop(last), cancel(), stats(), dispose() }. v (read, never kept): { show 0..1,
+ * size (the ui option's scale), score, t, face, r, tone (cut.tone), cut, low 0..1, rate (the room's clock rate),
+ * dev { x, lost, rush, s } }.
+ */
+export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61 }) {
+  const group = new THREE.Group();
+  group.name = 'cut-hud-board';
+  parent.add(group);
+  const U = {
+    uSize: { value: new THREE.Vector2(BOARD.wDeg, BOARD.hDeg) },
+    uAlpha: { value: 0 }, uTier: { value: 0 }, uDepthSwell: { value: 0 }, uTime: { value: 0 }, uFlame: { value: 0 },
+    uPipsN: { value: 0 }, uPow: { value: 0 }, uPowK: { value: 0 }, uPowLights: { value: 0 }, uLost: { value: 0 },
+    uLights: { value: new THREE.Vector4() }, uSock: { value: new THREE.Vector4() }, uSockOn: { value: new THREE.Vector2() },
+    uTone: { value: new THREE.Color(1, 0.41, 0.71) }, uHot: { value: new THREE.Color(1, 0.2, 0.5) },
+    uGold: { value: new THREE.Color(GOLD_LIN.r, GOLD_LIN.g, GOLD_LIN.b) }, uInk: { value: new THREE.Color(INK_LIN.r, INK_LIN.g, INK_LIN.b) },
+    uPale: { value: new THREE.Color(PALE_LIN.r, PALE_LIN.g, PALE_LIN.b) },
+  };
+  const geo = new THREE.PlaneGeometry(BOARD.wDeg * MPD, BOARD.hDeg * MPD);
+  const mat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, depthTest: true });
+  mat.toneMapped = false;
+  const plate = new THREE.Mesh(geo, mat);
+  plate.name = 'cut-hud-board-plate';
+  plate.renderOrder = renderOrder;
+  plate.frustumCulled = false;
+  group.add(plate);
+
+  // ---- the words and numbers: one kit panel the board's size, at 1 m (the group is scaled to the distance)
+  const TPD = kit.textPx(1);   // canvas pixels a degree
+  const PW = Math.round(BOARD.wDeg * TPD), PH = Math.round(BOARD.hDeg * TPD);
+  const panel = kit.createPanel({ THREE, createCanvas, width: PW, height: PH, background: null, name: 'cut-hud-board-text', overlay: false, maxHz: 24 });
+  panel.mesh.renderOrder = renderOrder + 1;
+  panel.mesh.position.z = 0.0015;
+  panel.mesh.scale.setScalar(kit.scaleForDistance(1));
+  group.add(panel.mesh);
+  const X = (deg) => (deg + BOARD.wDeg / 2) * TPD, Y = (deg) => (BOARD.hDeg / 2 - deg) * TPD;
+  const W = {
+    total: 0, totalGold: false, swell: 0, streak: 0, lostWas: 0, lostA: 0, x: 1, dswell: 0, chip: 0, chipGold: false,
+    row: '', rowA: 0, laser: false,
+  };
+  const shade = 'rgba(10, 4, 16, 0.7)';
+  panel.add(kit.paint({ x: 0, y: 0, w: PW, h: PH, key: '', draw: (c) => {
+    const px = (deg) => Math.round(deg * TPD);
+    // row 1: the total
+    kit.drawText(c, scoreText(W.total), X(0), Y(L.totalY), { px: px(BOARD.totalDeg * (1 + W.swell)), weight: 700,
+      color: W.totalGold ? GOLD_HEX : '#fff4fa', align: 'center', glow: shade, glowBlur: px(0.25), shadow: null, maxW: px(BOARD.wDeg - 3.2) });
+    // row 2: the streak tile (or a lost streak, softly), the x, the depth tile, the gain chip
+    if (W.lostA > 0) {
+      // a lost streak, softly: "streak of" over the count, both inside the tile (the count at the tile's own digit size)
+      kit.drawText(c, 'streak of', X(L.streakX), Y(L.lostLabelY), { px: px(BOARD.lostLabelDeg), weight: 500, color: 'rgba(255, 240, 248, 0.78)',
+        align: 'center', glow: shade, glowBlur: px(0.12), shadow: null, alpha: W.lostA, maxW: px(L.tileW - 0.2) });
+      kit.drawText(c, String(W.lostWas), X(L.streakX), Y(L.lostNumY), { px: px(BOARD.tileDeg), weight: 700, color: '#f4e8f0',
+        align: 'center', glow: shade, glowBlur: px(0.15), shadow: null, alpha: W.lostA, maxW: px(L.tileW - 0.4) });
+    } else {
+      kit.drawText(c, String(W.streak), X(L.streakX), Y(L.numY), { px: px(BOARD.tileDeg), weight: 700, color: '#fff4fa', align: 'center', glow: shade, glowBlur: px(0.15), shadow: null, maxW: px(L.tileW - 0.4) });
+      kit.drawText(c, 'streak', X(L.streakX), Y(L.labelY), { px: px(BOARD.labelDeg), weight: 500, color: 'rgba(255, 240, 248, 0.72)', align: 'center', glow: shade, glowBlur: px(0.12), shadow: null, maxW: px(L.tileW - 0.3) });
+    }
+    kit.drawText(c, 'x', X(L.timesX), Y(L.numY), { px: px(BOARD.chipDeg), weight: 600, color: 'rgba(255, 240, 248, 0.8)', align: 'center', glow: shade, glowBlur: px(0.12), shadow: null });
+    kit.drawText(c, 'x' + W.x, X(L.depthX), Y(L.numY), { px: px(BOARD.tileDeg * (1 + BOARD.depthSwell * W.dswell)), weight: 700, color: '#fff4fa', align: 'center', glow: shade, glowBlur: px(0.15), shadow: null, maxW: px(L.tileW - 0.3) });
+    kit.drawText(c, 'depth', X(L.depthX), Y(L.labelY), { px: px(BOARD.labelDeg), weight: 500, color: 'rgba(255, 240, 248, 0.72)', align: 'center', glow: shade, glowBlur: px(0.12), shadow: null, maxW: px(L.tileW - 0.3) });
+    if (W.chip > 0) kit.drawText(c, '+' + scoreText(W.chip), X(L.chipX), Y(L.numY), { px: px(BOARD.chipDeg), weight: 700, color: W.chipGold ? GOLD_HEX : '#fff4fa', align: 'center', glow: shade, glowBlur: px(0.15), shadow: null, maxW: px(L.chipW) });
+    // row 3: the power-up's name (its time is the plate's)
+    if (W.rowA > 0 && W.row) kit.drawText(c, W.row, X(L.nameX), Y(L.rowY), { px: px(BOARD.rowDeg), weight: 600, color: '#fff4fa', align: 'left', glow: shade, glowBlur: px(0.12), shadow: null, alpha: W.rowA, maxW: px(L.barX0 - L.nameX - 0.3) });
+  } }));
+  const widget = panel.widgets[0];
+  widget.hit = () => null;
+
+  const bank = createBank();
+  const pow = { kind: null, name: '', k: 0, lights: false };
+  const lightsWant = new Float32Array(4), lightsNow = new Float32Array(4);
+  const place = { az: 0, el: 0, dist: 0 };
+  const st = {
+    shown: false, alpha: 0, tier: 0, tierCap: 9, sinkUntil: -1, flame: 0, time: 0, pips: 0, pow: 0, row: '', rowKind: null,
+    dswellAge: -1, lostAge: -1, lostWas: 0, lastBeatGold: false, ice: 0, sockL: 0, sockR: 0, key: '', redraws: 0, losts: 0, steps: 0,
+    devLostAt: 4, hush: 0,
+  };
+  // what is drawn: the board's own show times the house pause's hush (the hush runs on real time, frames or not)
+  function applyAlpha() {
+    const a = st.alpha * (1 - st.hush);
+    U.uAlpha.value = a;
+    panel.material.opacity = a;
+    group.visible = st.shown && a > 0.003;
+  }
+  /** The house is paused (its pill "paused: ..." sits where the total is): fade out over BOARD.hushS, back on resume.
+   *  Called every frame with real time, also while the cut's own frames are held. */
+  function hush(dt, on) {
+    const was = st.hush;
+    st.hush = ramp(st.hush, on ? 1 : 0, dt > 0 ? dt : 0, BOARD.hushS, BOARD.hushS);
+    if (st.hush !== was) applyAlpha();
+  }
+  const tone = new THREE.Color(), hot = new THREE.Color();
+
+  function frame(dt, v) {
+    const d = dt > 0 ? dt : 0;
+    const size = Math.max(0, Number(v.size) || 0);
+    const show = Math.max(0, Math.min(1, Number(v.show) || 0));
+    const cut = v.cut || {};
+    const dev = v.dev || {};
+    const t = Number.isFinite(v.t) ? v.t : 0;
+    st.lastT = t;
+    bank.step(d, v.score, t);
+    st.alpha = show;
+    st.shown = size > 0 && show > 0.003;
+    applyAlpha();
+    if (!st.shown) return;
+    const low = Math.max(0, Math.min(1, Number(v.low) || 0));
+    const rate = Number(v.rate) > 0 ? Number(v.rate) : 1;
+    const rushOn = !!(cut.buff && cut.buff.on) || !!dev.rush;
+    const x = dev.x || (cut.mult ? Math.max(1, Math.floor(Number(cut.mult.x) || 1)) : 1);
+    // the tier, eased up over 0.6 s a step and down over 0.8 s; a lost streak sinks it one tier for a moment
+    let want = tierOf(x, rushOn);
+    if (st.sinkUntil > 0) { if (t < st.sinkUntil) want = Math.min(want, st.tierCap); else st.sinkUntil = -1; }
+    st.tier = ramp(st.tier, want, d, BOARD.tierUpS, BOARD.tierDownS);
+    const ti = Math.round(st.tier);
+    // flames (tiers 3 and 4), slower with the room's clock, none in motion low (numbers and colours only)
+    const flameWant = (st.tier >= 3 ? BOARD.flameDeg[3] + (BOARD.flameDeg[4] - BOARD.flameDeg[3]) * Math.max(0, Math.min(1, st.tier - 3)) : BOARD.flameDeg[3] * Math.max(0, st.tier - 2)) * (1 - low);
+    st.flame = ramp(st.flame, flameWant, d, BOARD.tierUpS * 2, BOARD.tierDownS * 2);
+    st.time += d * Math.min(2, rate) * (1 - low);
+    if (st.time > 1000) st.time -= 1000;
+    // the pips toward the Rush: up one pip over 0.3 s, all out over 0.6 s
+    const count = dev.s != null ? Math.min(BOARD.pips, dev.s) : Math.min(BOARD.pips, (cut.buff && cut.buff.count) || 0);
+    st.pips = count > st.pips ? Math.min(count, st.pips + d / BOARD.riseS) : Math.max(count, st.pips - (d * BOARD.pips) / BOARD.pipsOutS);
+    // row 3: the power-up's name and time, newest wins
+    powerRow(cut, t, pow);
+    if (!pow.kind && dev.rush) { pow.kind = 'rush'; pow.name = 'chain'; pow.k = 0.5 + 0.5 * Math.cos(t * 0.4); }
+    if (pow.kind) { st.row = pow.name; st.rowKind = pow.kind; }
+    st.pow = ramp(st.pow, pow.kind ? 1 : 0, d, BOARD.riseS, BOARD.riseS);
+    if (st.pow <= 0) { st.row = ''; st.rowKind = null; }
+    holdLights(pow.kind === 'still', cut.still ? cut.still.left : 0, lightsWant);
+    for (let i = 0; i < 4; i++) lightsNow[i] = ramp(lightsNow[i], lightsWant[i], d, BOARD.riseS, BOARD.riseS);
+    // the depth tile's swell, a lost streak's words
+    if (st.dswellAge >= 0) { st.dswellAge += d; if (st.dswellAge >= BOARD.riseS + BOARD.fallS) st.dswellAge = -1; }
+    if (dev.lost && t >= st.devLostAt) { st.devLostAt = t + 5; lost(14, x); }
+    let lostA = 0;
+    if (st.lostAge >= 0) {
+      st.lostAge += d;
+      const a = st.lostAge, f = BOARD.riseS;
+      if (a >= BOARD.lostS) st.lostAge = -1; else lostA = Math.max(0, Math.min(1, Math.min(a / f, (BOARD.lostS - a) / f)));
+    }
+    // the colours: the room's tone (linear, capped), toward the ice tone in a Stillness, hot toward the tone's far end
+    const ta = (v.tone && v.tone.a) || { r: 1, g: 0.41, b: 0.71 }, tb = (v.tone && v.tone.b) || { r: 0.62, g: 0.36, b: 1 };
+    st.ice = ramp(st.ice, pow.kind === 'still' || (cut.still && cut.still.on) ? 1 : 0, d, BOARD.riseS, 0.6);
+    const ia = STILL_LIN.a, ib = STILL_LIN.b, k = st.ice;
+    tone.setRGB(ta.r + (ia.r - ta.r) * k, ta.g + (ia.g - ta.g) * k, ta.b + (ia.b - ta.b) * k);
+    hot.setRGB(tb.r + (ib.r - tb.r) * k, tb.g + (ib.g - tb.g) * k, tb.b + (ib.b - tb.b) * k);
+    const tc = capLum({ r: tone.r, g: tone.g, b: tone.b }, END_CAP), hc = capLum({ r: hot.r, g: hot.g, b: hot.b }, END_CAP);
+    U.uTone.value.setRGB(tc.r, tc.g, tc.b); U.uHot.value.setRGB(hc.r, hc.g, hc.b);
+    // the sockets: the Stillness charge (left) and the laser's (right, once lane BLADE's cut.laser is there)
+    const S = cut.still || {}, LZ = cut.laser;
+    st.sockL = ramp(st.sockL, 1, d, BOARD.riseS, BOARD.riseS);
+    st.sockR = ramp(st.sockR, LZ ? 1 : 0, d, BOARD.riseS, BOARD.riseS);
+    U.uSock.value.set(S.on || S.catching ? 0 : Number(S.charge) || 0, S.ready ? 1 : 0, LZ && !LZ.on ? Number(LZ.charge) || 0 : 0, LZ && LZ.ready ? 1 : 0);
+    U.uSockOn.value.set(st.sockL, st.sockR);
+
+    // the words and numbers (a redraw only when what they say changes)
+    const dsw = st.dswellAge >= 0 ? swellAt(st.dswellAge) * (1 - low) : 0;
+    W.total = bank.total; W.chip = bank.chip; W.chipGold = st.lastBeatGold; W.totalGold = ti >= 3;
+    W.swell = q(bank.swell * BOARD.swell[Math.max(0, Math.min(4, ti))] * (1 - low), 200);
+    W.streak = dev.s != null ? dev.s : (cut.streak ? cut.streak.n : 0);
+    W.lostWas = st.lostWas; W.lostA = q(lostA, 5); W.x = x; W.dswell = q(dsw, 10);
+    W.row = st.row; W.rowA = q(st.pow, 5);
+    const key = W.total + '|' + W.chip + '|' + W.chipGold + '|' + W.totalGold + '|' + W.swell + '|' + W.streak + '|' + W.lostA + '|' + W.lostWas + '|' + W.x + '|' + W.dswell + '|' + W.row + '|' + W.rowA;
+    if (key !== st.key) { st.key = key; widget.set({ key }); }
+    if (panel.update(nowMs())) st.redraws++;
+    applyAlpha();
+
+    U.uTier.value = st.tier; U.uFlame.value = st.flame; U.uTime.value = st.time;
+    U.uDepthSwell.value = dsw; U.uPipsN.value = st.pips; U.uPow.value = st.pow; U.uPowK.value = pow.kind ? pow.k : U.uPowK.value;
+    U.uPowLights.value = st.rowKind === 'still' ? 1 : 0; U.uLost.value = lostA;
+    U.uLights.value.set(lightsNow[0], lightsNow[1], lightsNow[2], lightsNow[3]);
+    // where: over the picture as it hangs now
+    boardPlace(v.face, v.r, place);
+    placeFacing(group, place.az, place.el, place.dist);
+    group.scale.setScalar(place.dist * size);
+  }
+
+  /** A step up of the multiplier: the depth tile swells. */
+  function stepUp() { st.dswellAge = 0; st.steps++; }
+  /** A streak of was was lost: from BOARD.lostMin it reads "streak of was" and the tier sinks one for a moment. */
+  function lost(was, x) {
+    const n = Math.floor(Number(was) || 0);
+    if (n < BOARD.lostMin) return false;
+    st.lostWas = n; st.lostAge = 0; st.losts++;
+    st.tierCap = Math.max(0, tierOf(x) - 1); st.sinkUntil = (st.lastT || 0) + BOARD.lostS;
+    return true;
+  }
+  return {
+    group, plate, text: panel.mesh, panel, frame, stepUp, hush,
+    lost(was, x, t) { st.lastT = Number.isFinite(t) ? t : st.lastT; return lost(was, x); },
+    beat(t, downbeat) { return bank.beat(t, downbeat); },
+    hit(onBeat) { st.lastBeatGold = !!onBeat; },
+    release() { bank.hold(true); },
+    markpop(last) { if (last) bank.pourNow(); },
+    cancel() { bank.hold(false); },
+    bank,
+    stats() {
+      return { visible: group.visible, draws: group.visible ? 2 : 0, hush: Math.round(st.hush * 100) / 100, alpha: Math.round(U.uAlpha.value * 100) / 100,
+        dswell: Math.round(U.uDepthSwell.value * 100) / 100, tier: Math.round(st.tier * 100) / 100, flame: Math.round(st.flame * 100) / 100,
+        total: bank.total, chip: bank.chip, pips: Math.round(st.pips * 100) / 100, row: st.row, pow: Math.round(st.pow * 100) / 100,
+        losts: st.losts, lost: st.lostAge >= 0 ? 'streak of ' + st.lostWas : null, steps: st.steps, redraws: st.redraws, panelDraws: panel.draws, place: { el: +place.el.toFixed(2), dist: +place.dist.toFixed(2) },
+        sockets: [Math.round(st.sockL * 100) / 100, Math.round(st.sockR * 100) / 100], bank: bank.stats };
+    },
+    dispose() { parent.remove(group); geo.dispose(); mat.dispose(); panel.dispose(); },
+  };
+}

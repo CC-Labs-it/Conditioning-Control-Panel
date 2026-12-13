@@ -37,7 +37,7 @@ async function setup(values = {}) {
   const cut = createCut();
   cut.setGrid(makeGrid({ bpm: 120 }));
   cut.setTrack({ id: 'x', duration: 60, capS: null });
-  const h = await mount({ THREE, field, scene: field, dome, cut, boot: { switches: fakeSwitches(values) }, params: new URLSearchParams('') });
+  const h = await mount({ THREE, field, scene: field, dome, cut, boot: { switches: fakeSwitches(values) }, params: new URLSearchParams('board=off') });   // pass 22: today's hud (the board takes the corner's place)
   return { h, cut, field };
 }
 /** What the light shell writes for a picture of this aspect (sync/lights.js setHeart, from sync/heart.js). */
