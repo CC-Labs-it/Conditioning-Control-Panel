@@ -33,7 +33,14 @@ public sealed class DeeperLibraryRowBrushTests
         try
         {
             var audio = Row(new EnhancementLibraryEntry { Name = "a", MediaType = MediaTypes.Audio, MediaSource = present });
-            Assert.Equal(Color.Parse("#40FF69B4"), ColorOf(audio.MediaTypeBadgeBg));
+            // The audio badge is the theme's own brush, and that brush is the active mod's accent at 0x40: pink on
+            // the default theme. Another test that left a mod theme behind makes the accent differ (red on CI,
+            // 13 December 2026, purple from a mod), and the brush keeps the accent it was first built with, so the
+            // test pins the key and the 0x40 wash, never a literal colour.
+            var app = global::Avalonia.Application.Current!;
+            Assert.True(app.TryGetResource("DeeperHubAudioBadgeBgBrush", app.ActualThemeVariant, out var themed));
+            Assert.Same(themed, audio.MediaTypeBadgeBg);
+            Assert.Equal(0x40, ColorOf(audio.MediaTypeBadgeBg).A);
             Assert.Equal(Color.Parse("#7B5CFF"), ColorOf(audio.MediaSourceBrush));
 
             var url = Row(new EnhancementLibraryEntry { Name = "u", MediaType = MediaTypes.Video, MediaSource = "https://hypnotube.com/video/x" });
