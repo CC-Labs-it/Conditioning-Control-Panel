@@ -379,6 +379,16 @@ $CsprojStripPatterns = @(
     '..\Assets\web\dtrh\assets\**\*.mp3'
 )
 
+# Folders the dtrh catch-all above strips that no desktop code ever reads, so they belong in
+# neither the installer nor a pack. dtrh\assets\packs holds the VR headset's per-niche word clips:
+# only webhost\packSound.js imports webhost\packWords.js, in web mode (the headset build that
+# cclabs-web syncs from Assets\web\dtrh), never in the desktop app. Packing them would move an
+# existing pack's hash (every user downloads it again) and un-stripping would put Bambi clips in
+# the base installer. Paths are relative to the project dir, like the strip patterns.
+$WebOnlyStrippedFolders = @(
+    '..\Assets\web\dtrh\assets\packs'
+)
+
 # ---------------------------------------------------------------------------------------------
 # Deliberate packed-AND-in-box allowlist (TEMPORARY: Circe neutral hotfix overlay)
 # ---------------------------------------------------------------------------------------------
@@ -460,7 +470,24 @@ function Assert-NoStripPackDrift($Resolved) {
         }
     }
 
-    $strippedNotPacked = @($stripped.Keys | Where-Object { -not $packed.ContainsKey($_) })
+    # Web-only folders (see $WebOnlyStrippedFolders): stripped on purpose and packed nowhere, because
+    # no desktop code reads them. A file there in a pack is a contradiction, so that still fails.
+    $webOnly = @($WebOnlyStrippedFolders | ForEach-Object {
+        $dir = [System.IO.Path]::GetFullPath((Join-Path $ProjectDir $_))
+        if (-not (Test-Path -LiteralPath $dir)) {
+            throw "`$WebOnlyStrippedFolders entry '$_' is missing on disk: $dir. Drop the stale entry."
+        }
+        $dir.ToLowerInvariant().TrimEnd('\') + '\'
+    })
+    function Test-WebOnly([string]$p) { foreach ($w in $webOnly) { if ($p.StartsWith($w)) { return $true } }; return $false }
+    $webOnlyPacked = @($packed.Keys | Where-Object { Test-WebOnly $_ })
+    if ($webOnlyPacked.Count) {
+        throw "`$WebOnlyStrippedFolders covers $($webOnlyPacked.Count) packed file(s), e.g. $($webOnlyPacked[0]). " +
+              "A folder is either web-only (packed nowhere) or pack payload: drop the entry or the pack folder."
+    }
+    $webOnlyCount = @($stripped.Keys | Where-Object { Test-WebOnly $_ }).Count
+
+    $strippedNotPacked = @($stripped.Keys | Where-Object { -not $packed.ContainsKey($_) -and -not (Test-WebOnly $_) })
     $packedNotStripped = @($packed.Keys   | Where-Object { -not $stripped.ContainsKey($_) })
 
     if ($strippedNotPacked.Count -or $packedNotStripped.Count) {
@@ -486,7 +513,7 @@ function Assert-NoStripPackDrift($Resolved) {
         throw $msg
     }
 
-    Write-Host ("  strip/pack self-check OK ({0} files stripped by the csproj, all packed exactly once)" -f $stripped.Count) -ForegroundColor DarkGray
+    Write-Host ("  strip/pack self-check OK ({0} files stripped by the csproj, all packed exactly once except {1} web-only)" -f $stripped.Count, $webOnlyCount) -ForegroundColor DarkGray
 
     # The deliberate in-box overlay (see Get-InBoxOverrideSet). Each entry must be real pack
     # payload that the build strips and then re-adds; anything else is a typo or a stale entry.
