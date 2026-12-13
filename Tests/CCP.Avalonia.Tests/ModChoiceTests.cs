@@ -769,6 +769,8 @@ public sealed class ModChoiceTests
             s.ActiveModId = BuiltInMods.CCPDefaultId;
             s.Welcomed = true;
             s.HasAcceptedAgeVerification = true;
+            // An empty library on a calm launch opens the assets nudge (WPF 7.4.5), whose cards walk the panel to Assets.
+            s.AssetsNudgeShown = true;
             AvApp.StartMods();
             AvApp.StartReleaseContent(svc);
             shell = new MainShellWindow();
