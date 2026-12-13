@@ -37,6 +37,9 @@ namespace ConditioningControlPanel.Services.Season
         /// and the scale to draw it with (0.5 to 1, or below 0.5 only under the 8 px level).</summary>
         public static SKRect Pick(int row, float px, out float scale)
         {
+            // The rects are filled by Build, and a batch picks before its first flush reads the atlas: build first,
+            // or the first batch of a process queues empty rects and its sprites never draw.
+            if (_atlas == null) _ = Atlas;
             int l = 0;
             while (l < 3 && Level[l] < px) l++;
             scale = px / Level[l];
