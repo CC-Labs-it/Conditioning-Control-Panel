@@ -231,7 +231,8 @@ export function createFlow(cut, { beatCount, beatTime }) {
    * the edge, 'card' arrived uncut). The streak ends ('streak' lost, with what hit) and the count toward the next Rush
    * starts again. A Rush that runs keeps running on its own clock.
    */
-  function struck(by) {
+  function struck(by, e) {
+    cut.emit('struck', { by, point: e && e.point ? e.point : null });   // pass 29: the shake and the thud hang on this
     if (!buff.on) buff.count = 0;
     if (streak.n > 0) { const was = streak.n; streak.n = 0; cut.emit('streak', { n: 0, dir: 'lost', was, by }); }
   }
@@ -287,9 +288,9 @@ export function createFlow(cut, { beatCount, beatTime }) {
      * Rush end (struck). Nothing in a hold or its catch-up; the multiplier's step down keeps its own rule (none in a
      * Rush, none while the laser runs).
      */
-    edge() {
+    edge(e) {
       if (!live() || still.on || still.catching) return;
-      struck('bubble');
+      struck('bubble', e);
       if (buff.on || laser.on) return;
       lower('down');
     },
@@ -298,9 +299,9 @@ export function createFlow(cut, { beatCount, beatTime }) {
      * toward a Rush end. Nothing in a hold or its catch-up (the field is not the player's then). The multiplier is left
      * alone, as a card that passed always left it.
      */
-    pass() {
+    pass(e) {
       if (!live() || still.on || still.catching) return;
-      struck('card');
+      struck('card', e);
     },
 
     stillStart(hand) {

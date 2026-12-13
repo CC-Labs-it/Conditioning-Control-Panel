@@ -609,10 +609,22 @@ export function shakeAmp(kind, onBeat, choice = 'soft', low = false) {
   const a = (kind === 'pop' ? SHAKE.popM : SHAKE.cutM) * (onBeat ? SHAKE.beatMul : 1) * k;
   return Math.min(SHAKE.maxM * Math.max(1, k), a);
 }
+/**
+ * Pass 29 (the owner: "lets add some screenshake for when the cards or bubble hit us"): the jolt when a target reaches
+ * the player unshot. About three times a shot's jolt and twice as long, so it reads as being hit; the video screen moves
+ * SHAKE.screenK times as much again (a card: about 0.7 degrees at 5 m). As every jolt it moves the field, the room and
+ * the video, never the camera or the rig; none at low motion or with the shake option off.
+ */
+export const STRUCK = Object.freeze({ cardM: 0.010, bubbleM: 0.007, lifeS: 0.32, maxM: 0.02, downK: 0.45 });
+export function struckAmp(by, choice = 'soft', low = false) {
+  if (low) return 0;
+  const k = SHAKE_SIZE[choice] != null ? SHAKE_SIZE[choice] : 1;
+  return Math.min(STRUCK.maxM, (by === 'card' ? STRUCK.cardM : STRUCK.bubbleM) * k);
+}
 /** The jolt's shape over its life: out and back once with a small rebound, zero at 0 and at the end. */
-export function shakeAt(age) {
-  if (!(age > 0) || age >= SHAKE.lifeS) return 0;
-  const u = age / SHAKE.lifeS;
+export function shakeAt(age, life = SHAKE.lifeS) {
+  if (!(age > 0) || !(life > 0) || age >= life) return 0;
+  const u = age / life;
   return Math.sin(u * Math.PI * 2.5) * (1 - u) * (1 - u);
 }
 

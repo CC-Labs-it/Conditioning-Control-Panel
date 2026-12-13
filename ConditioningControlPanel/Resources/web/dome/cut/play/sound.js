@@ -47,6 +47,9 @@
 
 export const POP_FILES = Object.freeze(['/__sounds/bubbles/Pop.mp3', '/__sounds/bubbles/Pop2.mp3', '/__sounds/bubbles/Pop3.mp3']);
 export const SHOT_FILE = '/__dome/sfx/finger-snap.mp3';
+/** Pass 29 (the owner: "and an sfx" for a card or bubble that hits us): CCP's own thud (Resources/sounds/chaos/thud.mp3, 1.0 s, the Chaos game's). */
+export const STRUCK_FILE = '/__sounds/chaos/thud.mp3';
+export const STRUCK_SOUND = Object.freeze({ cardGain: 0.9, bubbleGain: 0.7, cardRate: 1, bubbleRate: 1.25 });
 export const SOUND = Object.freeze({
   popGain: 0.75, cutGain: 0.9, bodyGain: 0.35, cutRate: 1.26, bodyRate: 0.75, beatRate: 1.06, beatGain: 1.15,
   wordRate: 1.5, wordGain: 0.5, shotGain: 0.16, shotRate: 1.12, edgeGain: 0.55, edgeRate: 0.9,
@@ -154,13 +157,13 @@ export function createChimes({ cut, fetchFn = (typeof fetch === 'function' ? fet
 
 export function createSound({ cut, fetchFn = (typeof fetch === 'function' ? fetch.bind(globalThis) : null) }) {
   const buffers = [];
-  let shotBuf = null;
+  let shotBuf = null, struckBuf = null, rawStruck = null, thuds = 0;
   let bus = null, decoding = false, failed = 0, played = 0, shots = 0, next = 0;
   // the files are fetched at once; they are decoded only once the bus's context runs (made by main.js on the first
   // gesture: this lane never makes the context itself)
   let raw = null, rawShot = null;
   const get = (u) => fetchFn(u).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))).catch(() => { failed++; return null; });
-  if (fetchFn) { raw = Promise.all(POP_FILES.map(get)); rawShot = get(SHOT_FILE); }
+  if (fetchFn) { raw = Promise.all(POP_FILES.map(get)); rawShot = get(SHOT_FILE); rawStruck = get(STRUCK_FILE); }
 
   function ensure() {
     if (!cut.audio || !cut.audio.ready) return null;
@@ -172,6 +175,7 @@ export function createSound({ cut, fetchFn = (typeof fetch === 'function' ? fetc
       const dec = (b) => (b ? new Promise((res, rej) => c.decodeAudioData(b.slice(0), res, rej)).catch(() => { failed++; return null; }) : null);
       raw.then((list) => Promise.all(list.map(dec))).then((list) => { for (const b of list) if (b) buffers.push(b); });
       rawShot.then(dec).then((b) => { if (b) shotBuf = b; });
+      rawStruck.then(dec).then((b) => { if (b) struckBuf = b; });
     }
     return c;
   }
@@ -220,9 +224,19 @@ export function createSound({ cut, fetchFn = (typeof fetch === 'function' ? fetc
     return true;
   }
 
+  /** Pass 29: the thud of a target that reached the player unshot (by 'card' | 'bubble': a bubble's is lighter and higher), panned to its side. */
+  function struck(by, pan = 0) {
+    const c = ensure();
+    if (!c || !struckBuf) return false;
+    const card = by === 'card';
+    one(c, struckBuf, card ? STRUCK_SOUND.cardRate : STRUCK_SOUND.bubbleRate, card ? STRUCK_SOUND.cardGain : STRUCK_SOUND.bubbleGain, c.currentTime, Number(pan) || 0);
+    thuds++;
+    return true;
+  }
+
   return {
-    hit, shot, warm: () => ensure(),
-    stats: () => ({ loaded: buffers.length, shotLoaded: !!shotBuf, failed, played, shots, ready: !!(cut.audio && cut.audio.ready) }),
+    hit, shot, struck, warm: () => ensure(),
+    stats: () => ({ loaded: buffers.length, shotLoaded: !!shotBuf, struckLoaded: !!struckBuf, thuds, failed, played, shots, ready: !!(cut.audio && cut.audio.ready) }),
     dispose() { try { if (bus) bus.disconnect(); } catch (e) { /* ignore */ } bus = null; },
   };
 }

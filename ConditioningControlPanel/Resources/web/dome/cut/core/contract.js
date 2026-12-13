@@ -526,6 +526,9 @@
  *                catch-up; a press that hits nothing leaves it alone. The count
  *                toward a Rush (cut.buff.count) follows the same rule. 0 on a
  *                fresh run (no event then)
+ *   'struck'     { by: 'bubble' | 'card', point }  pass 29: a target reached
+ *                the player unshot (never in a hold or its catch-up); the
+ *                play lane shakes the field and plays the thud on it
  *   'streak'     { n, dir: 'up' | 'lost', was, by }  on every hit (up) and
  *                when a streak of one or more is lost (by 'bubble' | 'card')
  *   Knobs (read from the lane's params, else the page address): board=on|off
@@ -898,11 +901,11 @@ export function createCut() {
   };
   // round 12: the rules hear the game's own events first (they are the first listeners), so no lane calls them
   const flow = createFlow(cut, { beatCount, beatTime });
-  cut.on('pop', (e) => { if (!e) return; if (e.by === 'edge') flow.edge(); else if (e.by !== 'beat' && e.by !== 'gaze') flow.hit('pop', !!e.onBeat, e); });
+  cut.on('pop', (e) => { if (!e) return; if (e.by === 'edge') flow.edge(e); else if (e.by !== 'beat' && e.by !== 'gaze') flow.hit('pop', !!e.onBeat, e); });
   cut.on('cut', (e) => { if (e) flow.hit('cut', !!e.onBeat, e); });
   cut.on('bar', (e) => { if (e) flow.hit('cut', !!e.onBeat, e); });   // pass 25: a bar knocked off a barred card is a hit (streak, multiplier, both charges)
   cut.on('wordcut', (e) => { if (e) flow.hit('word', !!e.onBeat, e); });
   cut.on('shot', (e) => { if (e && !e.hit && !e.auto) flow.miss(); });
-  cut.on('miss', (e) => { if (e && e.kind === 'card') flow.pass(); });   // pass 27 (STREAK): a card arrived uncut: the player is hit
+  cut.on('miss', (e) => { if (e && e.kind === 'card') flow.pass(e); });   // pass 27 (STREAK): a card arrived uncut: the player is hit
   return cut;
 }

@@ -190,7 +190,7 @@ import * as switches from '../../../dtrh/engine/xr/switches.js';
 import {
   bookHit, comboEased, ripen, pointAt, bubbleDist, strikeDist, edgeOf, cleanEntry, ownTarget, firstOwnBeat,
   travelEnd, cardPath, growAt, edgeLook, EDGE_S, FLIGHT, aimBall, aimBox, aimR, betterAim, AIM, floatLook, FLOAT, farK, ghostShot,
-  pitchFor, soundDelay, hapticsFor, shakeAmp, shakeAt, SHAKE, sparkCount, clamp01, seeded, RIPEN,
+  pitchFor, soundDelay, hapticsFor, shakeAmp, shakeAt, SHAKE, struckAmp, STRUCK, sparkCount, clamp01, seeded, RIPEN,
   approachEnd, powerAt, approachR, approachAt, flashArrive, POWER,
   farStart, approachShare, flashOut,
 } from './rules.js';
@@ -359,7 +359,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   }
   const markQ = [];   // pass 20 (STILL): the contract's 'markpop' events, played in the frame after the shots move
   const jolts = [];
-  for (let i = 0; i < 4; i++) jolts.push({ live: false, age: 0, amp: 0, x: 0, y: 0, z: 0 });
+  for (let i = 0; i < 4; i++) jolts.push({ live: false, age: 0, amp: 0, life: SHAKE.lifeS, x: 0, y: 0, z: 0 });
   const echoes = [];
   for (let i = 0; i < 6; i++) echoes.push({ live: false, wait: 0, hand: 'right', i: 0, ms: 0 });
   const wordGhosts = [];
@@ -413,6 +413,19 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   }
   readWords(cut.words);
   offs.push(cut.on('words', readWords));
+  // pass 29 (the owner: "screenshake for when the cards or bubble hit us , and an sfx"): a target that reached the
+  // player unshot knocks the field sideways and down, away from the side it came in on, and thuds (CCP's own thud)
+  const _sk = { x: 0, y: 0, z: 0 };
+  const struckSeen = { n: 0, by: '', amp: 0 };
+  offs.push(cut.on('struck', (e) => {
+    if (!e) return;
+    const px = e.point && Number.isFinite(e.point.x) ? e.point.x : 0;
+    const amp = struckAmp(e.by, opt.shake, isLow());
+    _sk.x = px >= 0 ? -1 : 1; _sk.y = -STRUCK.downK; _sk.z = 0;
+    jolt(_sk, amp, STRUCK.lifeS);
+    sound.struck(e.by, px / 0.7);
+    struckSeen.n++; struckSeen.by = e.by; struckSeen.amp = amp;
+  }));
   // pass 25 (TARGETS): the bars of a barred card wear the level's own triggers (the words lane's list), else barred.js's
   const barWordsOf = (list) => { try { cards.setBarWords(Array.isArray(list) ? list : null); } catch (e) { /* the bars stay black */ } };
   barWordsOf(cut.words);
@@ -464,12 +477,12 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     if (!k) k = floats.reduce((m, q) => (q.age > m.age ? q : m));
     k.live = true; k.x = pt.x; k.y = pt.y; k.z = pt.z; k.value = value; k.age = 0; k.beat = beat; k.h = FLOAT.h * FEEL.pointsK * farK(distEye(pt));
   }
-  function jolt(dir, amp) {
+  function jolt(dir, amp, life = SHAKE.lifeS) {
     if (!(amp > 0)) return;
     let k = jolts.find((q) => !q.live);
     if (!k) k = jolts.reduce((m, q) => (q.age > m.age ? q : m));
     const L = Math.hypot(dir.x, dir.y, dir.z) || 1;
-    k.live = true; k.age = 0; k.amp = amp; k.x = dir.x / L; k.y = dir.y / L; k.z = dir.z / L;
+    k.live = true; k.age = 0; k.amp = amp; k.life = life; k.x = dir.x / L; k.y = dir.y / L; k.z = dir.z / L;
   }
   function buzz(kind, onBeat, hand, streak = 0) {
     if (!isHand(hand) || typeof xr.haptic !== 'function') return;
@@ -1877,8 +1890,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     for (const k of jolts) {
       if (!k.live) continue;
       k.age += dt;
-      if (k.age >= SHAKE.lifeS) { k.live = false; continue; }
-      const s = shakeAt(k.age) * k.amp;
+      if (k.age >= k.life) { k.live = false; continue; }
+      const s = shakeAt(k.age, k.life) * k.amp;
       sum.x += k.x * s; sum.y += k.y * s; sum.z += k.z * s;
     }
     pushScreen();
@@ -2495,7 +2508,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
         liveBubbles: bubbles.filter((b) => b.state === 'live').length, liveCards: cardRecs.filter((c) => c.state === 'up').length,
         payload: payload.stats(), lines: lines.stats(), pictures: pics.stats(), sound: sound.stats(), sparks: sprites.count, glyphs: text.count,
         options: { ...opt }, auto, aims: live.aim.map((a) => a.on), floats: floats.filter((f) => f.live).length,
-        shake: Math.round(Math.hypot(sum.x, sum.y, sum.z) * 10000) / 10,
+        shake: Math.round(Math.hypot(sum.x, sum.y, sum.z) * 10000) / 10, struck: { n: struckSeen.n, by: struckSeen.by, ampMm: Math.round(struckSeen.amp * 10000) / 10 },
         // pass 15 (JUICE): the shots drawn (fired, in the air, peak, motes shed) and the screen's own push now (mm)
         shotFx: { ...shots.stats(), now: shots.now() }, flights: flights.filter((f) => f.live).length, screens: screens ? screens.length : 0, juiceK,
         screenMm: Math.round(Math.hypot(sum.x, sum.y, sum.z) * SHAKE.screenK * 10000) / 10,
