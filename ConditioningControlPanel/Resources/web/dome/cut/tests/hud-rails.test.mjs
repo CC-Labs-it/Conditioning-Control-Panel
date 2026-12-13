@@ -10,7 +10,7 @@ import { registerHooks } from 'node:module';
 import { createCut, makeGrid } from '../core/contract.js';
 import { STILL } from '../core/flow.js';
 import { faceDeg } from '../sync/heart.js';
-import { RAILS, railPlace, railLevel, RAIL_AMBER } from '../hud/rails.js';
+import { RAILS, railPlace, railLevel, RAIL_BLUE, RAIL_ORANGE } from '../hud/rails.js';
 import { READY_AIM, READY_SEAM, aimReady, readySeamAz, createReadyAim } from '../play/readyAim.js';
 import { BOARD, boardPlace } from '../hud/board.js';
 
@@ -81,14 +81,16 @@ test('the aim: the left hand reads the Stillness, the right the Laser; the tint 
   a.step(0.25, cut); assert.equal(a.k[0], 1); assert.equal(a.k[1], 1);
   a.step(0.1, cut, false); assert.ok(a.k[0] < 1 && a.k[0] > 0.6, 'out of play: falls over 0.3 s');
   assert.ok(READY_AIM.riseS >= 0.3);
-  // the colour: toward amber for the left, toward the laser's colour for the right, the pointer takes the larger
+  // the colour (pass 24, lane CUES): toward blue for the left (the slow-mo), toward orange for the right (the Laser),
+  // whatever the niche's second colour; the pointer takes the larger
   const out = [0, 0, 0], base = [255, 255, 255], laser = [140, 90, 255];
   a.step(1, cut);
-  a.colour(0, laser, base, out); assert.ok(out[2] < 150, 'amber: little blue');
-  a.colour(1, laser, base, out); assert.ok(out[0] < 200 && out[2] > 240, 'the laser\'s colour');
-  // the rail's amber is the aim's amber (linear vs sRGB of the same hex, capped)
-  assert.ok(RAIL_AMBER.r > RAIL_AMBER.g && RAIL_AMBER.g > RAIL_AMBER.b);
-  assert.equal(READY_AIM.amber[0], 255);
+  a.colour(0, laser, base, out); assert.ok(out[2] > 240 && out[0] < 120, 'blue');
+  a.colour(1, laser, base, out); assert.ok(out[0] > 240 && out[2] < 100, 'orange, not the niche\'s second colour');
+  // the rails' colours are the aim's (linear vs sRGB of the same hex, capped)
+  assert.ok(RAIL_BLUE.b > RAIL_BLUE.g && RAIL_BLUE.g > RAIL_BLUE.r);
+  assert.ok(RAIL_ORANGE.r > RAIL_ORANGE.g && RAIL_ORANGE.g > RAIL_ORANGE.b);
+  assert.equal(READY_AIM.blue[2], 255); assert.equal(READY_AIM.orange[0], 255);
 });
 
 test('the aim ring sits at the aim point, its size an angle to the eye, steady when motion is low, and none when not ready', () => {
@@ -104,7 +106,7 @@ test('the aim ring sits at the aim point, its size an angle to the eye, steady w
   const deg = (r, d) => (Math.atan(r / d) * 180) / Math.PI;
   assert.ok(Math.abs(deg(rings[0][3], 3) - deg(rings[1][3], 6)) < 1e-6, 'the same angle near and far');
   assert.ok(deg(rings[0][3], 3) > 0.7 && deg(rings[0][3], 3) < 1.3, 'about a degree');
-  assert.deepEqual(rings[0].slice(5, 8), READY_AIM.amber.slice(), 'amber for the left hand');
+  assert.deepEqual(rings[0].slice(5, 8), READY_AIM.blue.slice(), 'blue for the left hand');
   // low motion: steady whatever the bar's phase
   const r1 = rings.length;
   a.ring(sprites, { x: 0, y: 0, z: -3 }, eye, 0, grid, 0.2, true); a.ring(sprites, { x: 0, y: 0, z: -3 }, eye, 0, grid, 1.1, true);

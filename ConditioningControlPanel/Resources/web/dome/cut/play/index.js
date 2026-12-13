@@ -1940,13 +1940,13 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   offs.push(cut.on('charge', (e) => { if (e && e.ready && chargeShown(cut)) readyFx.start(); else if (e && !e.ready) readyFx.stop(); }));
   offs.push(cut.on('phase', (ph) => { if (ph !== 'play') readyFx.stop(); }));
   function chargeAt(p, d, r, dt) {
-    RCOL.ring = C.gold; RCOL.spark = C.pale;
+    RCOL.ring = READY_AIM.blue; RCOL.spark = C.pale;   // pass 24 (CUES): the slow-mo's hand ring and burst are blue (was C.gold)
     const b = readyFx.draw(sprites, arcs, p, d, eye, r, cut.grid, cut.time(), dt, isLow(), RCOL, !!cut.still.ready && !cut.still.on, ringK);
     breathK = b * readyK;
     markFx.charge(sprites, p, eye, r * (1 + READY.breathR * breathK), chargeK, readyK * (1 - READY.breathA * 0.5 + READY.breathA * breathK), CCOL, ringK);
   }
   function stillSprites(dt, presenting) {
-    MCOL.seal = C.pale; MCOL.pip = C.gold; MCOL.head = C.white; CCOL.track = C.pale; CCOL.ready = C.gold;
+    MCOL.seal = C.pale; MCOL.pip = C.gold; MCOL.head = C.white; CCOL.track = C.pale; CCOL.ready = READY_AIM.blue;   // pass 24 (CUES): ready glow blue
     markFx.draw(sprites, eye, dt, isLow(), MCOL);
     const show = chargeShown(cut);
     chargeK = easeTo(chargeK, show ? cut.still.charge : 0, dt);
@@ -2190,7 +2190,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     // the beam's colour: the preset's second colour, white gold in a Rush
     const rk = ease(rush.k);
     for (let q = 0; q < 3; q++) _beamC[q] = C.second[q] + (goldC[q] - C.second[q]) * rk;
-    LCOL.tick = _beamC; LCOL.ready = _beamC; LCOL.track = C.pale;
+    LCOL.tick = _beamC; LCOL.ready = READY_AIM.orange; LCOL.track = C.pale;   // pass 24 (CUES): the Laser's ready glow orange (the beam keeps _beamC)
     // the ring: shown in play like the Stillness's, eased; empty while the laser runs
     const show = chargeShown(cut);
     lz.chargeK = easeTo(lz.chargeK, show && !L.on ? Number(L.charge) || 0 : 0, dt);

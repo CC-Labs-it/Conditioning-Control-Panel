@@ -24,6 +24,15 @@
  * more than a quarter of a beat). Tuning them to the song's key is not done:
  * no level carries a key.
  *
+ * Pass 24 (lane CUES): the ready chimes (the owner asked for "a little sfx too
+ * for when ready"). CCP's own recorded chimes, served by the kit at /__sounds/:
+ * chime1.mp3 when the slow-mo is ready, chime3.mp3 when the Laser is ready,
+ * quiet (SOUND.chimeGain, about a third of a pop), a little toward that hand's
+ * side, once per ready moment, into the same cut.audio.sfx bus as the pops (so
+ * the game's own level, mute and the house's pause hold them too). The hud
+ * lane plays them at the corner glow's moment (hud/index.js) and stops a chime
+ * still sounding when a card or the Y menu comes up (hush). No generated tone.
+ *
  * Nobody has heard any of this: every level here is the owner's ear to judge.
  * ==========================================================================*/
 
@@ -32,7 +41,65 @@ export const SHOT_FILE = '/__dome/sfx/finger-snap.mp3';
 export const SOUND = Object.freeze({
   popGain: 0.75, cutGain: 0.9, bodyGain: 0.35, cutRate: 1.26, bodyRate: 0.75, beatRate: 1.06, beatGain: 1.15,
   wordRate: 1.5, wordGain: 0.5, shotGain: 0.16, shotRate: 1.12, edgeGain: 0.55, edgeRate: 0.9,
+  chimeGain: 0.26, chimePan: 0.3,   // pass 24 (CUES): about 0.35 of popGain; a little toward the power-up's hand
 });
+/** Pass 24 (lane CUES): the ready chimes, CCP's own recordings (Resources/sounds/chime1.mp3 1.46 s, chime3.mp3 1.63 s). */
+export const CHIME_FILES = Object.freeze({ slow: '/__sounds/chime1.mp3', laser: '/__sounds/chime3.mp3' });
+
+/**
+ * Pass 24 (lane CUES): createChimes({ cut, fetchFn }) -> { play('slow' | 'laser'), hush(), warm(), stats(), dispose() }.
+ * Fetched at once, decoded once the bus's context runs, as the pops are; each chime plays once into cut.audio.sfx.
+ */
+export function createChimes({ cut, fetchFn = (typeof fetch === 'function' ? fetch.bind(globalThis) : null) }) {
+  const bufs = { slow: null, laser: null };
+  const live = [];
+  let bus = null, decoding = false, failed = 0, played = 0, hushed = 0, refused = 0, raw = null;
+  const get = (u) => fetchFn(u).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))).catch(() => { failed++; return null; });
+  if (fetchFn) raw = Promise.all([get(CHIME_FILES.slow), get(CHIME_FILES.laser)]);
+  function ensure() {
+    if (!cut.audio || !cut.audio.ready) return null;
+    const c = cut.audio.ctx;
+    if (!c || !cut.audio.sfx) return null;
+    if (!bus) { bus = c.createGain(); bus.gain.value = 1; bus.connect(cut.audio.sfx); }
+    if (!decoding && raw) {
+      decoding = true;
+      const dec = (b) => (b ? new Promise((res, rej) => c.decodeAudioData(b.slice(0), res, rej)).catch(() => { failed++; return null; }) : null);
+      raw.then((list) => Promise.all(list.map(dec))).then(([s, l]) => { bufs.slow = s; bufs.laser = l; });
+    }
+    return c;
+  }
+  return {
+    /** One chime now: 'slow' (the slow-mo is ready) or 'laser'. False when the bus or the file is not there yet. */
+    play(which) {
+      const c = ensure();
+      const k = which === 'laser' ? 'laser' : 'slow';
+      if (!c || !bufs[k]) { refused++; return false; }
+      const src = c.createBufferSource();
+      src.buffer = bufs[k];
+      const g = c.createGain();
+      g.gain.value = SOUND.chimeGain;
+      let tail = g;
+      if (typeof c.createStereoPanner === 'function') { const p = c.createStereoPanner(); p.pan.value = k === 'slow' ? -SOUND.chimePan : SOUND.chimePan; g.connect(p); tail = p; }
+      src.connect(g); tail.connect(bus);
+      src.start(c.currentTime);
+      const item = { src, g };
+      live.push(item);
+      src.onended = () => { const i = live.indexOf(item); if (i >= 0) live.splice(i, 1); };
+      played++;
+      return true;
+    },
+    /** A card or the Y menu came up: any chime still sounding stops (it never plays on under a card). */
+    hush() {
+      const c = cut.audio && cut.audio.ctx;
+      for (const it of live.splice(0)) {
+        try { if (c) it.g.gain.setValueAtTime(0, c.currentTime); it.src.stop(); hushed++; } catch (e) { /* ignore */ }
+      }
+    },
+    warm: () => ensure(),
+    stats: () => ({ loaded: (bufs.slow ? 1 : 0) + (bufs.laser ? 1 : 0), failed, played, hushed, refused, sounding: live.length }),
+    dispose() { try { if (bus) bus.disconnect(); } catch (e) { /* ignore */ } bus = null; live.length = 0; },
+  };
+}
 
 export function createSound({ cut, fetchFn = (typeof fetch === 'function' ? fetch.bind(globalThis) : null) }) {
   const buffers = [];

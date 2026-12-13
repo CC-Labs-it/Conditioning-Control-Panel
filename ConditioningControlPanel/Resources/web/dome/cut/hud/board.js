@@ -44,6 +44,7 @@ import { STILL_LIN } from '../sync/tone.js';
 import { RUSH, LASER } from '../core/contract.js';
 import { burstLook, barAt, breathOf } from '../play/readyFx.js';   // third pass: READY's burst and the bar's breath, one clock
 import { scoreText, placeFacing } from './ui.js';
+import { cueLin } from './cueColours.js';   // pass 24 (lane CUES): blue for the slow-mo, orange for the Laser
 
 export const BOARD = Object.freeze({
   wDeg: 14, hDeg: 6.2,           // the board, degrees
@@ -374,7 +375,8 @@ const hexLin = (hex) => { const n = parseInt(String(hex).replace('#', ''), 16); 
 const GOLD_LIN = Object.freeze(capLum(hexLin(GOLD_HEX), END_CAP));
 const PALE_LIN = Object.freeze(capLum(hexLin('#ffe8f4'), END_CAP * 1.6));
 const INK_LIN = Object.freeze(hexLin('#0e0614'));
-const AMBER_LIN = Object.freeze(capLum(hexLin('#ffbf4d'), END_CAP * 1.6));   // the Stillness socket: gold toward amber
+const BLUE_LIN = Object.freeze(capLum(cueLin('slow'), END_CAP * 1.6));   // pass 24 (CUES): the slow-mo socket, blue
+const ORANGE_LIN = Object.freeze(capLum(cueLin('laser'), END_CAP * 1.6));   // pass 24 (CUES): the Laser socket, orange
 const DEG = Math.PI / 180;
 const MPD = 2 * Math.tan(DEG / 2);   // metres a degree spans at 1 m (the kit's own measure)
 const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -397,7 +399,7 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
     uQuad: { value: new THREE.Vector2(BOARD.quadW, BOARD.quadLo + BOARD.quadHi) }, uKeep: { value: new THREE.Vector3(BOARD.wDeg / 2 + 0.3, BOARD.hDeg / 2 + 0.3, BOARD.hDeg / 2 + 0.3) },
     uLights: { value: new THREE.Vector4() }, uSockL: { value: new THREE.Vector4() }, uSockR: { value: new THREE.Vector4() },
     uSockOn: { value: new THREE.Vector2() }, uBurstA: { value: new THREE.Vector2() }, uReach: { value: new THREE.Vector2(L.sockR + 0.75, L.sockR + 0.75) },
-    uColL: { value: new THREE.Color(AMBER_LIN.r, AMBER_LIN.g, AMBER_LIN.b) }, uColR: { value: new THREE.Color(0.62, 0.36, 1) },
+    uColL: { value: new THREE.Color(BLUE_LIN.r, BLUE_LIN.g, BLUE_LIN.b) }, uColR: { value: new THREE.Color(ORANGE_LIN.r, ORANGE_LIN.g, ORANGE_LIN.b) },
     uTone: { value: new THREE.Color(1, 0.41, 0.71) }, uHot: { value: new THREE.Color(1, 0.2, 0.5) },
     uGold: { value: new THREE.Color(GOLD_LIN.r, GOLD_LIN.g, GOLD_LIN.b) }, uInk: { value: new THREE.Color(INK_LIN.r, INK_LIN.g, INK_LIN.b) },
     uPale: { value: new THREE.Color(PALE_LIN.r, PALE_LIN.g, PALE_LIN.b) },
@@ -563,8 +565,7 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
     U.uBurstA.value.set(st.baL, st.baR);
     U.uReach.value.set(st.baL > 0.003 ? L.burstR + 0.3 : L.sockR + 0.75, st.baR > 0.003 ? L.burstR + 0.3 : L.sockR + 0.75);
     U.uSockOn.value.set(st.sockL, st.sockR);
-    const lc = capLum({ r: tb.r, g: tb.g, b: tb.b }, END_CAP * 1.6);   // the laser wears the preset's second colour (the tone's far end)
-    U.uColR.value.setRGB(lc.r, lc.g, lc.b);
+    // pass 24 (lane CUES): the Laser's socket is orange (fixed), no longer the preset's second colour
     U.uKeep.value.set(BOARD.wDeg / 2 + 0.3, BOARD.hDeg / 2 + 0.3, Math.max(BOARD.hDeg / 2, TONGUE_BASE + st.flame) + 0.3);   // pass 23: the tongues over the plate
 
     // the words and numbers (a redraw only when what they say changes)
