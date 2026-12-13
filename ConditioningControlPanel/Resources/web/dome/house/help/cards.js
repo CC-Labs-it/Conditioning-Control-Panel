@@ -40,7 +40,7 @@ export function countLine(id) {
   return t.replace('{n}', String(CARD_NUMBER[id])).replace('{total}', String(CARD_IDS.length));
 }
 
-const footRuns = (c, foot, dev) => runsOf(foot != null ? foot : COPY.cardFoot.replace('{resume}', c.resume || ''), 'trigger', dev) || [];
+const footRuns = (c, foot, dev) => runsOf(foot != null ? foot : (c.carryOn ? COPY.cardFootOn : COPY.cardFoot).replace('{resume}', c.resume || ''), 'trigger', dev) || [];
 export function footLine(id, dev = device()) {
   const c = COPY.cards[id];
   return c ? plainOf(footRuns(c, null, dev)) : '';

@@ -135,6 +135,8 @@ export const COPY = Object.freeze({
   // words are rewritten, one action a line. A rule is [control, words]: {} stands for what the control is called on the
   // device the player holds (controls below), [word] is drawn in the control's colour, 'info' is a plain line.
   cardFoot: '{} to close this card and start {resume} again',
+  // pass 22 (CARDS, director 2026-12-13): a card that opens mid-level (c5, c6, c7, the recap) resumes, never restarts
+  cardFootOn: '{} to close this card and carry on with {resume}',
   gotIt: 'got it',
   cards: Object.freeze({
     c1: Object.freeze({ resume: 'the dome', title: 'before you pick', lede: null, rules: Object.freeze([
@@ -157,21 +159,21 @@ export const COPY = Object.freeze({
       ['info', 'a bubble shot up close gives a stronger effect than a bubble shot far away']]) }),
     // pass 22 (lane CARDS): the power-up cards and the recap. Every number here is pinned by a test against the cut
     // contract's constants (STILL, RUSH, MULT, LASER), so a later tuning never leaves a card lying.
-    c5: Object.freeze({ resume: 'the level', title: 'the Stillness is ready', lede: 'the ring at your left hand is full', rules: Object.freeze([
+    c5: Object.freeze({ resume: 'the level', carryOn: true, title: 'the Stillness is ready', lede: 'the ring at your left hand is full', rules: Object.freeze([
       ['gripL', '{} to stop the targets for 4 beats'],
       ['trigger', '{} to mark a stopped target, up to 8 targets'],
       ['info', 'the marked targets pop together when the 4 beats end, each target worth more than the target before'],
       ['info', 'the song and the video never stop']]) }),
-    c6: Object.freeze({ resume: 'the level', title: 'a Rush began', lede: '12 hits in a row start a Rush', rules: Object.freeze([
+    c6: Object.freeze({ resume: 'the level', carryOn: true, title: 'a Rush began', lede: '12 hits in a row start a Rush', rules: Object.freeze([
       ['info', 'a Rush lasts 8 bars and every hit scores x8'],
       ['trigger', 'every [hit] adds time to the Rush, a [shot] that hits nothing takes 1 bar away'],
       ['info', 'each Rush gives your shots one buff, named at your hand: Chain, Pierce or Stream']]) }),
-    c7: Object.freeze({ resume: 'the level', title: 'the laser is ready', lede: 'the ring at your right hand is full', rules: Object.freeze([
+    c7: Object.freeze({ resume: 'the level', carryOn: true, title: 'the laser is ready', lede: 'the ring at your right hand is full', rules: Object.freeze([
       ['gripR', '{} to draw the laser for 4 bars'],
       ['swing', '[swing] the laser through a picture card to cut the card'],
       ['info', 'a bubble pops when the laser touches the bubble'],
       ['info', 'picture cards and words you shoot fill the ring at your right hand']]) }),
-    recap: Object.freeze({ resume: 'the level', title: 'play: controls and power-ups', lede: 'a level cannot be failed', rules: Object.freeze([
+    recap: Object.freeze({ resume: 'the level', carryOn: true, title: 'play: controls and power-ups', lede: 'a level cannot be failed', rules: Object.freeze([
       ['aim', '{} a bubble, a word or a card'],
       ['trigger', '{} to shoot, on the beat for a perfect and a higher multiplier'],
       ['gripL', '{} when the left ring is full: the targets stop for 4 beats and the marked targets pop together'],

@@ -339,3 +339,21 @@ test('both grips held go back to the doors from Drift and a Session, never while
   assert.equal(gripsGoHome('play'), false);
   assert.equal(gripsGoHome('doors'), false);
 });
+
+test('a card opened mid-level carries on with the level; c1 to c4 keep "start ... again"', async () => {
+  const { footLine } = await import('../help/cards.js');
+  assert.equal(COPY.cardFoot, '{} to close this card and start {resume} again');
+  assert.equal(COPY.cardFootOn, '{} to close this card and carry on with {resume}');
+  for (const dev of [QUEST, DESK, GAZE]) {
+    const verb = phraseOf('trigger', dev);
+    for (const id of [...POWER_CARD_IDS, RECAP_ID]) {
+      assert.equal(COPY.cards[id].carryOn, true, id);
+      assert.equal(plainOf(runsOf(verb, 'trigger', dev)) + ' to close this card and carry on with the level', footLine(id, dev), `${id} ${dev.kind}`);
+    }
+    for (const id of CARD_IDS) {
+      assert.ok(!COPY.cards[id].carryOn, id);
+      assert.ok(footLine(id, dev).endsWith(` to close this card and start ${COPY.cards[id].resume} again`), `${id} ${dev.kind}`);
+    }
+    assert.ok(footLine('c4', dev).endsWith('start the level again'));
+  }
+});
