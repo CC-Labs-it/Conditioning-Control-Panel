@@ -68,7 +68,7 @@ test('the trail stays where the beam was: uneven frames move no column, and its 
   assert.equal(rose, 0, 'no column grew stronger');
   const s = fx.stats();
   assert.ok(s.peakCols >= 4 && s.peakCols <= TRAIL.cols, 'several columns: ' + s.peakCols);
-  assert.equal(s.tris, (TRAIL.cols - 1) * TRAIL.rows * 2);
+  assert.equal(s.tris, (TRAIL.cols - 1) * TRAIL.rows * 2 + 2, 'the ribbon and the hot spot\'s quad');
   assert.ok(TRAIL.lifeS >= 0.2 && TRAIL.maxDeg <= 40, 'a short trail: its fill stays small');
   fx.trail(t, 1, true);
   assert.equal(fx.mesh.visible, false, 'motion low: none');
@@ -175,4 +175,39 @@ test('a spark has shape and life: big and pale when born, small and cooled when 
   sparkDot(sprites, g, 0.2, pale);
   assert.deepEqual(dots, [[0, 0, -3, 0.2, 255, 226, 150, 0.2]]);
   assert.ok(SPARK.pale < 1, 'never white');
+});
+
+test('the hot spot: one quad of the trail\'s own draw, lying on the surface the beam meets, with a scorch under its light', () => {
+  const fx = createLaserFx({ THREE });
+  const sprites = { ring() {}, dot() {} };
+  const pos = fx.mesh.geometry.getAttribute('position').array, aK = fx.mesh.geometry.getAttribute('aK').array;
+  const n0 = TRAIL.cols * (TRAIL.rows + 1);
+  const mat = fx.mesh.material;
+  assert.equal(mat.blending, THREE.CustomBlending);
+  assert.equal(mat.blendSrc, THREE.OneFactor);
+  assert.equal(mat.blendDst, THREE.OneMinusSrcAlphaFactor, 'premultiplied: the trail adds light, the scorch takes some away, in one draw');
+  assert.equal(mat.depthWrite, false);
+  let t = 0;
+  // a beam held still on the picture: no trail, yet the hot spot shows
+  for (let i = 0; i < 20; i++) { t += 1 / 72; fx.note(t, HAND, { x: HAND.x, y: 1.2, z: -6 }, 1 / 72, HEART, 1); fx.look(sprites, 1 / 72, t, 1, C, 0, 6, 0.5, false); fx.trail(t, 1, false); }
+  assert.equal(fx.mesh.visible, true, 'the hot spot shows on a still beam');
+  assert.equal(fx.stats().cols, 0, 'with no trail behind it');
+  assert.equal(fx.stats().end, 'video');
+  for (let q = 0; q < 4; q++) {
+    const v = n0 + q, r = Math.hypot(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]);
+    assert.ok(r < HEART.r + 0.01 && r > HEART.r - 0.2, 'a corner of the quad lies on the picture, a little toward the seat: ' + r);
+    assert.equal(aK[v], 1);
+  }
+  const w = Math.hypot(pos[(n0 + 1) * 3] - pos[n0 * 3], pos[(n0 + 1) * 3 + 1] - pos[n0 * 3 + 1], pos[(n0 + 1) * 3 + 2] - pos[n0 * 3 + 2]);
+  assert.ok(Math.abs(w - 2 * FIZZ.spotM * HEART.r) < 0.03 && w <= 2 * FIZZ.spotMax && FIZZ.spotMax <= 0.5, 'a small quad, one size to the eye: ' + w);
+  // every column of the ribbon lies on the beam: no area to fill
+  for (let c = 1; c < TRAIL.cols; c++) { const v = c * (TRAIL.rows + 1) + TRAIL.rows; assert.ok(Math.hypot(pos[v * 3] - pos[TRAIL.rows * 3], pos[v * 3 + 1] - pos[TRAIL.rows * 3 + 1], pos[v * 3 + 2] - pos[TRAIL.rows * 3 + 2]) < 1e-6); }
+  // motion low keeps the hot spot (steady), drops the trail
+  t += 1 / 72; fx.note(t, HAND, { x: HAND.x + 1, y: 1.2, z: -6 }, 1 / 72, HEART, 1); fx.look(sprites, 1 / 72, t, 1, C, 0, 6, 0.5, true); fx.trail(t, 1, true);
+  assert.equal(fx.mesh.visible, true);
+  assert.equal(fx.stats().cols, 0);
+  // the beam gone: no draw
+  fx.rest(sprites, 1 / 72, C.white, false);
+  assert.equal(fx.mesh.visible, false);
+  fx.dispose();
 });

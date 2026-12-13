@@ -42,9 +42,9 @@ export const LASER_RING = Object.freeze({
 });
 
 /** The trail: columns kept (one per frame), rows along the beam, how long a column lives, the widest angle it trails. */
-export const TRAIL = Object.freeze({ cols: 20, rows: 3, lifeS: 0.22, maxDeg: 32, minDeg: 0.3, a: 0.5 });
+export const TRAIL = Object.freeze({ cols: 20, rows: 3, lifeS: 0.22, maxDeg: 32, minDeg: 0.3, a: 0.85 });
 /** The spiral round the beam: turns along it, turns a second toward the tip, its radius across the beam, strength. */
-export const SPIRAL = Object.freeze({ turns: 7, perS: 0.9, r: 0.6, a: 0.85 });
+export const SPIRAL = Object.freeze({ turns: 10, perS: 0.9, r: 0.62, a: 1 });
 /** The beam's heat: the swing speed that is fully hot (degrees a second), how slowly the heat follows (s). */
 export const HEAT = Object.freeze({ fullDegS: 240, easeS: 0.3, mix: 0.6 });
 /** The last bar: how far the beam cools toward the ember, how deep its beat dips (never faster than 3 Hz). */
@@ -53,6 +53,8 @@ export const ENDING = Object.freeze({ cool: 0.7, dip: 0.3, minBeatS: 0.34 });
 export const FIZZ = Object.freeze({
   sparks: 28, perS: 34, life0: 0.22, life1: 0.5, out0: 0.5, out1: 1.5, side: 1.1, along: 0.25, alongMax: 2.5,
   drag: 2.2, g: 1.8, sizeM: 0.017, coreM: 0.028, glowM: 0.1, tailS: 0.03, breathHz: 0.8,
+  spotM: 0.075, spotMax: 0.45, spotOut: 0.04, dark: 0.6, spitS: 0.9,   // the hot spot's quad on the surface: half size per metre from the seat (one size to the eye), its cap, lift, its scorch, its spits' turn (rad/s)
+  trailDark: 0.5,   // the trail shades the room under its colour by this share of its strength (it reads on a bright picture)
 });
 const GOLD_DEEP = [255, 190, 84], GOLD_CORE = [255, 246, 222], EMBER = [255, 122, 84];
 
@@ -68,16 +70,15 @@ uniform vec4 uBeamFx;    // x the spiral's scroll (turns), y the spiral's streng
  */
 export const BEAM_FRAG = /* glsl */`
   // pass 23 (FLAIR): a thin core, a sheath whose colour runs from uBeamCol to uBeamTip, a spiral wound round it
-  float bCore = exp(-x * x * 16.0), bGlow = exp(-x * x * 1.8) * 0.55;
+  float bCore = exp(-x * x * 7.0), bGlow = exp(-x * x * 1.6) * 0.6;   // pass 22's core and sheath
   float bPh = 6.2831853 * (uBeamFx.w * log(1.0 + 11.0 * vS) * 0.4024 - uBeamFx.x);
-  float bSx = sin(bPh) * ${SPIRAL.r.toFixed(2)}, bSz = cos(bPh);
-  float bD1 = vX - bSx, bD2 = vX + bSx;
-  float bSp = exp(-bD1 * bD1 * 38.0) * (0.3 + 0.7 * smoothstep(-0.3, 0.6, bSz))
-            + exp(-bD2 * bD2 * 38.0) * (0.3 + 0.7 * smoothstep(-0.3, 0.6, -bSz)) * 0.55;
-  bSp *= uBeamFx.y * smoothstep(0.015, 0.1, vS);
+  // a barber's pole: a band of the beam's colour wound round the white core (the near face of a helix: the band
+  // sits where the angle across the beam, asin(x), meets the phase along it), fading where a turn is a few pixels long
+  float bBand = 0.5 + 0.5 * cos(asin(clamp(vX, -1.0, 1.0)) * 2.0 - bPh);
+  float bSp = smoothstep(0.55, 0.85, bBand) * uBeamFx.y * smoothstep(0.015, 0.1, vS) * (1.0 - smoothstep(0.6, 1.6, fwidth(bPh)));
   vec3 bCol = mix(uBeamCol, uBeamTip, smoothstep(0.08, 0.85, vS));
-  a = mix(a, (bCore + bGlow + bSp * 0.8) * along * vA * (1.0 - uBeamFx.z), vB);
-  col = mix(col, mix(bCol, uBeamCore, clamp(bCore * 1.1 + bSp * 0.45, 0.0, 1.0)), vB);
+  a = mix(a, (bCore + bGlow) * (1.0 - 0.3 * bSp) * along * vA * (1.0 - uBeamFx.z), vB);
+  col = mix(col, mix(bCol, uBeamCore, clamp(bCore * 1.25, 0.0, 1.0) * (1.0 - 0.9 * bSp)), vB);
 `;
 /** The uniforms BEAM_FRAG reads (beside the aim lines' own). */
 export function beamUniforms(THREE) {
@@ -90,35 +91,52 @@ export function beamUniforms(THREE) {
 const TRAIL_VERT = /* glsl */`
 attribute float aS;
 attribute float aK;
-varying float vS; varying float vK;
+attribute vec3 aQ;
+varying float vS; varying float vK; varying vec3 vQ;
 void main() {
-  vS = aS; vK = aK;
+  vS = aS; vK = aK; vQ = aQ;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 const TRAIL_FRAG = /* glsl */`
 uniform vec3 uCol;
 uniform vec3 uTip;
+uniform vec3 uCore;
 uniform float uA;
-varying float vS; varying float vK;
+uniform float uT;
+varying float vS; varying float vK; varying vec3 vQ;
 void main() {
-  float k = vK * vK * (3.0 - 2.0 * vK);
-  float body = smoothstep(0.04, 0.45, vS) * (1.0 - smoothstep(0.94, 1.0, vS));
-  float rim = (vS - 0.93) / 0.04; rim = exp(-rim * rim);
-  float a = (body * 0.5 + rim * 0.9) * k * uA;
-  vec3 c = mix(uCol, uTip, smoothstep(0.08, 0.85, vS)) * (0.55 + 0.45 * k);
-  gl_FragColor = vec4(c, clamp(a, 0.0, 1.0));
+  vec3 c; float a; float dark = 0.0;
+  if (vQ.z > 0.5) {
+    // the hot spot (the mesh's last quad, lying on the surface): a white heart, the tip's colour round it, slow
+    // spits, all inside a scorch that darkens the surface so the light reads on a bright picture too
+    float r = length(vQ.xy), an = atan(vQ.y, vQ.x);
+    float core = exp(-r * r * 40.0), glow = exp(-r * r * 7.0) * 0.8;
+    float spit = pow(abs(sin(an * 3.5 + uT)), 12.0) * exp(-r * 3.5) * (1.0 - smoothstep(0.7, 1.0, r));
+    c = mix(uTip, uCore, clamp(core * 1.4, 0.0, 1.0));
+    a = clamp(core + glow + spit * 0.8, 0.0, 1.0) * vK;
+    dark = ${FIZZ.dark.toFixed(2)} * (1.0 - smoothstep(0.25, 1.0, r)) * vK;
+  } else {
+    float k = vK * vK * (3.0 - 2.0 * vK);
+    float body = smoothstep(0.04, 0.45, vS) * (1.0 - smoothstep(0.94, 1.0, vS));
+    float rim = (vS - 0.93) / 0.04; rim = exp(-rim * rim);
+    a = clamp((body * 0.55 + rim * 0.9) * k * uA, 0.0, 1.0);
+    c = mix(uCol, uTip, smoothstep(0.08, 0.85, vS)) * (0.55 + 0.45 * k);
+    dark = a * ${FIZZ.trailDark.toFixed(2)};
+  }
+  gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
+  gl_FragColor = vec4(gl_FragColor.rgb * a, dark);   // premultiplied: light where dark is 0, shade where it is not
 }`;
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : (v === v ? v : 0));
 const V3 = () => ({ x: 0, y: 0, z: 0 });
 
 export function createLaserFx({ THREE }) {
-  const COLS = TRAIL.cols, ROWS = TRAIL.rows, per = ROWS + 1, n = COLS * per;
+  const COLS = TRAIL.cols, ROWS = TRAIL.rows, per = ROWS + 1, n = COLS * per, NV = n + 4;   // + the hot spot's quad
   let mesh = null, geo = null, mat = null, U = null, pos = null, aK = null, aPos = null, aKK = null;
   if (THREE) {
-    const aS = new Float32Array(n);
-    pos = new Float32Array(n * 3); aK = new Float32Array(n);
+    const aS = new Float32Array(NV), aQ = new Float32Array(NV * 3);
+    pos = new Float32Array(NV * 3); aK = new Float32Array(NV);
     const index = [];
     for (let c = 0; c < COLS; c++) {
       for (let r = 0; r <= ROWS; r++) {
@@ -127,16 +145,23 @@ export function createLaserFx({ THREE }) {
         if (c < COLS - 1 && r < ROWS) index.push(v, v + per, v + 1, v + 1, v + per, v + per + 1);
       }
     }
+    const QX = [-1, 1, 1, -1], QY = [-1, -1, 1, 1];
+    for (let q = 0; q < 4; q++) { aQ[(n + q) * 3] = QX[q]; aQ[(n + q) * 3 + 1] = QY[q]; aQ[(n + q) * 3 + 2] = 1; }
+    index.push(n, n + 1, n + 2, n, n + 2, n + 3);
     geo = new THREE.BufferGeometry();
     aPos = new THREE.BufferAttribute(pos, 3); aKK = new THREE.BufferAttribute(aK, 1);
     if (THREE.DynamicDrawUsage) { aPos.setUsage(THREE.DynamicDrawUsage); aKK.setUsage(THREE.DynamicDrawUsage); }
     geo.setAttribute('position', aPos);
     geo.setAttribute('aS', new THREE.BufferAttribute(aS, 1));
     geo.setAttribute('aK', aKK);
+    geo.setAttribute('aQ', new THREE.BufferAttribute(aQ, 3));
     geo.setIndex(index);
-    U = { uCol: { value: new THREE.Color(0.62, 0.36, 1) }, uTip: { value: new THREE.Color(1, 0.41, 0.7) }, uA: { value: 0 } };
+    U = { uCol: { value: new THREE.Color(0.62, 0.36, 1) }, uTip: { value: new THREE.Color(1, 0.41, 0.7) }, uCore: { value: new THREE.Color(1, 0.98, 0.96) },
+      uA: { value: 0 }, uT: { value: 0 } };
+    // premultiplied: the trail adds light (alpha 0), the hot spot's scorch takes some away (alpha above 0), in one draw
     mat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: TRAIL_VERT, fragmentShader: TRAIL_FRAG, transparent: true,
-      depthTest: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+      depthTest: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
+      blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
     mat.toneMapped = false;
     mesh = new THREE.Mesh(geo, mat);
     mesh.name = 'cut-laser-trail';
@@ -193,7 +218,26 @@ export function createLaserFx({ THREE }) {
     h.t = t; h.b.x = b.x; h.b.y = b.y; h.b.z = b.z; h.e.x = tip.x; h.e.y = tip.y; h.e.z = tip.z;
     lastT = t;
   }
-  function hideTrail() { if (mesh) mesh.visible = false; if (U) U.uA.value = 0; cols = 0; }
+  let spotK = 0;
+  function hideTrail() { if (mesh) mesh.visible = false; if (U) U.uA.value = 0; cols = 0; spotK = 0; }
+  /** The hot spot's quad: on the surface at the beam's end, strength k (0 hides it: its four corners meet). */
+  const _q1 = V3(), _q2 = V3();
+  function spot(k) {
+    spotK = endOn && k > 0.02 ? k : 0;
+    if (!mesh) return;
+    const nn = end.n, R = spotK > 0 ? Math.min(FIZZ.spotMax, FIZZ.spotM * Math.hypot(tip.x, tip.y, tip.z)) : 0;
+    const ax = Math.abs(nn.y) < 0.9 ? 0 : 1, ay = 1 - ax;
+    _q1.x = ay * nn.z; _q1.y = -ax * nn.z; _q1.z = ax * nn.y - ay * nn.x;
+    const L = Math.hypot(_q1.x, _q1.y, _q1.z) || 1; _q1.x /= L; _q1.y /= L; _q1.z /= L;
+    _q2.x = nn.y * _q1.z - nn.z * _q1.y; _q2.y = nn.z * _q1.x - nn.x * _q1.z; _q2.z = nn.x * _q1.y - nn.y * _q1.x;
+    const cx = tip.x + nn.x * FIZZ.spotOut, cy = tip.y + nn.y * FIZZ.spotOut, cz = tip.z + nn.z * FIZZ.spotOut;
+    for (let q = 0; q < 4; q++) {
+      const u = (q === 1 || q === 2 ? 1 : -1) * R, w = (q >= 2 ? 1 : -1) * R, v = n + q;
+      pos[v * 3] = cx + _q1.x * u + _q2.x * w; pos[v * 3 + 1] = cy + _q1.y * u + _q2.y * w; pos[v * 3 + 2] = cz + _q1.z * u + _q2.z * w;
+      aK[v] = spotK;
+    }
+    aPos.needsUpdate = true; aKK.needsUpdate = true;
+  }
   function forget() {
     for (const h of hist) h.t = -1e9;
     hideTrail(); hadDir = false; endHad = false; endOn = false; heat = 0; degS = 0;
@@ -207,13 +251,13 @@ export function createLaserFx({ THREE }) {
    */
   function trail(t, k, low) {
     if (!mesh) return;
-    if (low || !(k > 0.01)) { hideTrail(); return; }
     calls++;
+    const off = low || !(k > 0.01);   // no trail: every column lies on the beam (no area, nothing to fill)
     let live = 0, swept = 0, src = hist[head];
     for (let j = 0; j < COLS; j++) {
       const h = hist[(head - j + HN) % HN];
       let kk = 0;
-      if (live === j && h.t > -1e8) {
+      if (!off && live === j && h.t > -1e8) {
         if (j > 0) {
           const g = hist[(head - j + 1 + HN) % HN];
           _a.x = g.e.x - g.b.x; _a.y = g.e.y - g.b.y; _a.z = g.e.z - g.b.z;
@@ -232,10 +276,11 @@ export function createLaserFx({ THREE }) {
     }
     if (swept > maxDeg) maxDeg = swept;
     const show = live >= 2 && swept > TRAIL.minDeg;
-    mesh.visible = show;
+    mesh.visible = show || spotK > 0;   // the one draw: the trail behind a swing, the hot spot while the beam meets a surface
     U.uA.value = show ? TRAIL.a * k : 0;
     cols = show ? live : 0;
-    if (show) { aPos.needsUpdate = true; aKK.needsUpdate = true; st.trailFrames++; if (live > peakCols) peakCols = live; }
+    aPos.needsUpdate = true; aKK.needsUpdate = true;
+    if (show) { st.trailFrames++; if (live > peakCols) peakCols = live; }
   }
 
   // ---- the beam's colours and the fizz at its end --------------------------------------------------------------
@@ -244,7 +289,7 @@ export function createLaserFx({ THREE }) {
   const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
   const sparks = [];
   for (let i = 0; i < FIZZ.sparks; i++) sparks.push({ live: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 0, life: 1, size: 0 });
-  let owed = 0;
+  let owed = 0, spitT = 0;
   const _sc = [0, 0, 0], _t1 = V3(), _t2 = V3();
   function spawn() {
     let p = null;
@@ -292,7 +337,11 @@ export function createLaserFx({ THREE }) {
     if (U) {
       U.uCol.value.setRGB(beam.col[0] / 255, beam.col[1] / 255, beam.col[2] / 255, THREE.SRGBColorSpace);
       U.uTip.value.setRGB(beam.tip[0] / 255, beam.tip[1] / 255, beam.tip[2] / 255, THREE.SRGBColorSpace);
+      U.uCore.value.setRGB(beam.core[0] / 255, beam.core[1] / 255, beam.core[2] / 255, THREE.SRGBColorSpace);
+      if (!low) spitT = (spitT + dt * FIZZ.spitS) % (Math.PI * 2);
+      U.uT.value = spitT;
     }
+    spot(k * (1 - dip));
     fizz(sprites, dt, k * (1 - dip), C.white, low);
   }
   function fizz(sprites, dt, k, white, low) {
@@ -398,7 +447,7 @@ export function createLaserFx({ THREE }) {
       const v = mesh.visible; mesh.visible = true;
       try { renderer.compile(mesh, camera, scene || null); return true; } catch (e) { return false; } finally { mesh.visible = v; }
     },
-    stats: () => ({ ...st, cols, peakCols, maxDeg: Math.round(maxDeg * 100) / 100, calls, visible: !!(mesh && mesh.visible), tris: geo ? geo.index.count / 3 : 0,
+    stats: () => ({ ...st, cols, peakCols, spot: Math.round(spotK * 1000) / 1000, maxDeg: Math.round(maxDeg * 100) / 100, calls, visible: !!(mesh && mesh.visible), tris: geo ? geo.index.count / 3 : 0,
       end: endOn ? end.kind : '', endS: Math.round(end.s * 100) / 100, heat: Math.round(heat * 1000) / 1000, dip: Math.round(dip * 1000) / 1000,
       liveSparks: sparks.reduce((m, p) => m + (p.live ? 1 : 0), 0), col: beam.col.map(Math.round), tipCol: beam.tip.map(Math.round), core: beam.core.map(Math.round) }),
     dispose() { if (mesh) { if (mesh.parent) mesh.parent.remove(mesh); geo.dispose(); mat.dispose(); } },

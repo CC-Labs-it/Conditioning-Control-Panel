@@ -254,10 +254,10 @@ export function beamLook(t, since, until, beatS, out = { grow: 0, width: 0, alph
 /**
  * Pass 23 (lane FLAIR): where the beam ends. The room in the field (origin the seated eye): the picture is a patch of
  * a sphere round the eye (haze/bus.js heart { r, el, halfAz, halfEl }), the wall is the dome's tiles (core/state.js
- * ROOM: tiles between 5.5 and 6.8 m round the same centre, taken at wallR), the floor lies floorY under the eye
+ * ROOM: tiles between 5.5 and 6.8 m round the same centre, taken at their near face, wallR), the floor lies floorY under the eye
  * (ROOM.centreY). All three are closed forms: no mesh is asked in a frame.
  */
-export const ROOM_END = Object.freeze({ wallR: 6.15, floorY: -1.2, maxM: 7.6 });
+export const ROOM_END = Object.freeze({ wallR: 5.45, floorY: -1.2, maxM: 7.6 });   // just inside the tiles' near face (5.5 m), so no tile hides the beam's end
 
 /** The share s >= 0 where the ray o + d * s (d unit) leaves the sphere of radius R round the origin, or -1. */
 export function sphereExit(o, d, R) {
