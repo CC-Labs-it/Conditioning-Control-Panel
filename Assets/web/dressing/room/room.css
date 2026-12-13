@@ -203,11 +203,20 @@ details.more[open] > summary::before { transform: rotate(45deg); }
 html, body { background: var(--night); }
 .sheet { height: 100%; border-radius: 0; }
 .s-gap { flex: 1 1 auto; }
+/* saved outfits (round 3): numbered quick slots in the header, a small x empties a full one */
+.slots { display: flex; gap: 6px; align-items: center; margin-left: 6px; }
+.slotcell { position: relative; display: inline-flex; }
+.slot { width: 36px; height: 36px; border: var(--o) solid var(--ink); border-radius: 50%; background: var(--night-3); color: var(--tx-dim, var(--tx)); font: 900 14px var(--f-body); box-shadow: 2px 2px 0 var(--ink); opacity: .7; }
+.slot.full { background: var(--bean), var(--gold); color: var(--ink); opacity: 1; }
+.slot.on { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--ink); background: var(--bean), var(--mint); }
+.slot:hover { opacity: 1; }
+.slot-x { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border: 2px solid var(--ink); border-radius: 50%; background: var(--paper); color: var(--ink); font: 900 12px/1 var(--f-body); padding: 0; display: none; }
+.slotcell:hover .slot-x, .slot-x:focus-visible { display: block; }
 
 /* Gentle visuals (the app's switch, sent in init): nothing travels or bursts, things only fade */
 body.gentle .burst, body.gentle .hint { display: none; }
 /* the reveal on Close: she is the picture, the rack and the stage buttons step back until the sheet goes */
-body.revealing .rack, body.revealing .buybar, body.revealing .s-tabs, body.revealing .camrow, body.revealing .actcol, body.revealing .dock { opacity: .25; pointer-events: none; transition: opacity .3s ease; }
+body.revealing .rack, body.revealing .buybar, body.revealing .s-tabs, body.revealing .camrow, body.revealing .actcol, body.revealing .dock, body.revealing .slots { opacity: .25; pointer-events: none; transition: opacity .3s ease; }
 body.gentle .rack.swap > * { animation-name: fade-in; }
 body.gentle .veil.up { transform: none; }
 body.gentle .it.bounce .niche, body.gentle .pin, body.gentle .s-tab.pop { animation-name: fade-in; }

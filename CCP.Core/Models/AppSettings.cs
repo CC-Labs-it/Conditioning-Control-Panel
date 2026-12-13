@@ -457,6 +457,15 @@ namespace ConditioningControlPanel.Models
             set { _avatar3dSaveForLook = value ?? ""; OnPropertyChanged(); }
         }
 
+        private string _avatar3dOutfits = "";
+        /// <summary>Her saved outfits (round 3, Mort): the dressing room's numbered quick slots, a JSON array of look
+        /// records or nulls, per Services/Companion/Avatar3dOutfitSlots. Empty = none. This machine only.</summary>
+        public string Avatar3dOutfits
+        {
+            get => _avatar3dOutfits;
+            set { _avatar3dOutfits = value ?? ""; OnPropertyChanged(); }
+        }
+
         private bool _avatar3dDoorHintSeen;
         /// <summary>True once the 3D companion has said where her dressing room is (preview bug 48: the coat hanger under
         /// the tube was hard to find for anyone not told). She says it once, the first time the hanger shows.</summary>

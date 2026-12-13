@@ -56,7 +56,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         /// <summary>The init frame of an open: Gentle visuals, the master volume and the saved look.</summary>
         private static object InitFrame() => new { type = "init", gentle = Gentle(), master = MasterLevel(), look = LookForPage(),
-                                                   saveForLook = Avatar3dLookRecord.Read(SavedSaveForLook()) };
+                                                   saveForLook = Avatar3dLookRecord.Read(SavedSaveForLook()),
+                                                   slots = Avatar3dOutfitSlots.Read(SavedOutfits()) };
+
+        /// <summary>Her saved outfit slots as stored (round 3; a seam for tests, the app keeps them in the settings).</summary>
+        internal static Func<string?> SavedOutfits { get; set; } = () => CoreSettings.Current.Avatar3dOutfits;
+
+        /// <summary>Store the slots' text, "" = none (a seam for tests).</summary>
+        internal static Action<string> KeepOutfits { get; set; } = json =>
+        {
+            CoreSettings.Current.Avatar3dOutfits = json;
+            CoreSettings.Save();
+        };
+
+        /// <summary>The page's <c>slots</c> frame: the whole list, checked (records or nulls, at most six).</summary>
+        internal static void StoreOutfits(JToken? list)
+        {
+            if (list is not JArray) { Log.Debug("DressingRoom: the page's slots are not a list"); return; }
+            var json = Avatar3dOutfitSlots.ToStored(Avatar3dOutfitSlots.Normalize(list));
+            if (json == (SavedOutfits() ?? "")) return;
+            try { KeepOutfits(json); }
+            catch (Exception ex) { Log.Warning("DressingRoom: keeping her saved outfits failed: {E}", ex.Message); }
+        }
 
         /// <summary>The bookmarked look to save for (round 3), as stored (a seam for tests; the app keeps it in the
         /// settings). Never clamped: its pieces are the ones the account does not own yet.</summary>
@@ -187,6 +208,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (session != _session) return;
             if (_view is { } view && DressingRoomShop.Handle(m, f => { if (session == _session) view.Post(session, f); })) return;
             if ((string?)m["type"] == "save-for-look") { StoreSaveForLook(m["look"]); return; }
+            if ((string?)m["type"] == "slots") { StoreOutfits(m["list"]); return; }
             if ((string?)m["type"] == "close") Dispatcher.UIThread.Post(() => { if (session == _session) CloseFor(CloseBack); });
             else Log.Debug("DressingRoom: page message '{Type}'", (string?)m["type"]);
         }

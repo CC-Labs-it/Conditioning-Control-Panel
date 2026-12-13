@@ -87,3 +87,17 @@ export function lookStep({ missing, can, goalMine, goalElsewhere }, priceOf) {
   if (goalMine || goalElsewhere || !can.length) return 'wait';
   return { save: cheapestOf(can, priceOf) };
 }
+
+/** Saved outfits (round 3, Mort): how many quick slots a Basic and a Prime account get. */
+export const SLOTS_BASIC = 3, SLOTS_PRIME = 6;
+
+/** The slot list with slot i set to rec (null empties it), as long as it needs to be and never past max; a trailing
+ * run of empty slots is dropped, so the host keeps the shortest list. */
+export function putSlot(list, i, rec, max = SLOTS_PRIME) {
+  if (!Number.isInteger(i) || i < 0 || i >= max) return [...(list || [])].slice(0, max);
+  const out = [...(list || [])].slice(0, max);
+  while (out.length <= i) out.push(null);
+  out[i] = rec || null;
+  while (out.length && out[out.length - 1] == null) out.pop();
+  return out;
+}

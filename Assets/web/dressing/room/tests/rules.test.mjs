@@ -1,7 +1,18 @@
 // The dressing room's pure rules (../rules.js). Run: node --test Assets/web/dressing/room/tests/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { putOnPieces, takesOff, takesOffLine, wearKept, masterGain, cheapestOf, lookStep } from '../rules.js';
+import { putOnPieces, takesOff, takesOffLine, wearKept, masterGain, cheapestOf, lookStep, putSlot, SLOTS_BASIC, SLOTS_PRIME } from '../rules.js';
+
+test('round 3 (Mort): saved outfit slots, 3 for Basic and 6 for Prime, kept as the shortest list', () => {
+  assert.equal(SLOTS_BASIC, 3);
+  assert.equal(SLOTS_PRIME, 6);
+  const a = { v: 1, look: 'pinup' }, b = { v: 1, look: 'custom' };
+  assert.deepEqual(putSlot([], 2, a), [null, null, a]);
+  assert.deepEqual(putSlot([null, null, a], 0, b), [b, null, a]);
+  assert.deepEqual(putSlot([b, null, a], 2, null), [b]);       // emptying the last drops the trailing gaps
+  assert.deepEqual(putSlot([b], 6, a), [b]);                   // past the sixth slot: nothing changes
+  assert.deepEqual(putSlot([b], -1, a), [b]);
+});
 
 test('round 3 (SOD): a bookmarked look saves for its cheapest buyable piece, then the next, and ends when all are owned', () => {
   const price = { a: 360, b: 120, c: 120, d: 730 };

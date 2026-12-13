@@ -243,6 +243,51 @@ public sealed partial class GameWindowTests
         }
     });
 
+    /// <summary>Round 3 (Mort): her saved outfit slots. The page sends the whole list, the host keeps it checked, and the
+    /// next init hands it back.</summary>
+    [Fact]
+    public void DressingRoom_KeepsHerSavedOutfitSlotsAndHandsThemBack() => RunSheet((shell, launcher, sent) =>
+    {
+        var (oldPanel, oldUrl, oldRead, oldKeep) = (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl, DressingRoomHost.SavedOutfits, DressingRoomHost.KeepOutfits);
+        string kept = "";
+        try
+        {
+            DressingRoomHost.PanelDoor = () => shell;
+            DressingRoomHost.PageUrl = () => new Uri("http://127.0.0.1/dressing/room/index.html");
+            DressingRoomHost.SavedOutfits = () => kept;
+            DressingRoomHost.KeepOutfits = json => kept = json;
+            launcher.Hide();
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(DressingRoomHost.Open());
+            var view = DressingRoomHost.OpenView!;
+            view.Posted += json => sent.Add(JObject.Parse(json));
+            view.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            Assert.Empty(sent.Last(o => (string?)o["type"] == "init")["slots"]!);
+
+            view.HandleMessage("{\"type\":\"slots\",\"list\":[null,{\"v\":1,\"look\":\"custom\",\"parts\":[\"w:zara_top\"],\"hair\":\"own\",\"tints\":{},\"morphs\":{}},{\"v\":3}]}");
+            Assert.StartsWith("[null,{", kept);
+            view.HandleMessage("{\"type\":\"slots\",\"list\":\"nope\"}");   // not a list: ignored
+            Assert.StartsWith("[null,{", kept);
+
+            DressingRoomHost.CloseForPanic();
+            sent.Clear();
+            Assert.True(DressingRoomHost.Open());
+            view.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            Dispatcher.UIThread.RunJobs();
+            var slots = (JArray)sent.Last(o => (string?)o["type"] == "init")["slots"]!;
+            Assert.Equal(2, slots.Count);
+            Assert.Equal(JTokenType.Null, slots[0].Type);
+            Assert.Equal("w:zara_top", (string?)slots[1]["parts"]![0]);
+        }
+        finally
+        {
+            DressingRoomHost.CloseForPanic();
+            (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl, DressingRoomHost.SavedOutfits, DressingRoomHost.KeepOutfits) = (oldPanel, oldUrl, oldRead, oldKeep);
+        }
+    });
+
     /// <summary>Lane zroomload (owner 2026-12-10, "load behind the scenes"): the hanger showing warms the room hidden
     /// once the show is off the screen, a press then opens that page with no second load, and a room nobody opens is let
     /// go after ReleaseAfter (the next press loads it again).</summary>

@@ -10,7 +10,7 @@
 import { carrier } from '../../shared/carrier.js';
 import { bootStage, TINTS, HAIR_PRESETS, EYE_PRESETS, START_OUTFIT, timeline, mark, breath } from './boot.js';
 import { createShop, refusalText } from './shop.js';
-import { SLOT, CLASH, isUnder, putOnPieces, takesOff, takesOffLine, masterGain, cheapestOf, lookStep } from './rules.js';
+import { SLOT, CLASH, isUnder, putOnPieces, takesOff, takesOffLine, masterGain, cheapestOf, lookStep, putSlot, SLOTS_BASIC, SLOTS_PRIME } from './rules.js';
 import { SKIN_PRESETS, NAIL_PRESETS, LIP_PRESETS, BLUSH_PRESETS, SHADOW_PRESETS } from '../viewer/stage/makeup.js';
 
 const $ = (id) => document.getElementById(id);
@@ -54,7 +54,7 @@ const log = (level, msg) => post({ type: 'log', level, msg: String(msg) });
 host?.addEventListener('message', (e) => {
   const m = e.data;
   if (!m || typeof m.type !== 'string') return;
-  if (m.type === 'init') { gentle = !!m.gentle; document.body.classList.toggle('gentle', gentle); setMaster(m.master); saveLook = m.saveForLook || null; wearSaved(m.look || null); opened(); shop.refresh(); }
+  if (m.type === 'init') { gentle = !!m.gentle; document.body.classList.toggle('gentle', gentle); setMaster(m.master); saveLook = m.saveForLook || null; slots = Array.isArray(m.slots) ? m.slots : []; wearSaved(m.look || null); opened(); shop.refresh(); }
   else if (m.type === 'volume') setMaster(m.master);
   else if (m.type === 'reset') { endReveal(); putBack(); post({ type: 'ready', protocol: 1 }); }
 });
@@ -1004,7 +1004,52 @@ function paintRack(dir = 0) {
 }
 
 // ----- under her: put it back (to the look she started in) and surprise me
-function paintDock() { $('undo').hidden = !dirty(); noteKept(); paintBuy(); saveSoon(); }
+function paintDock() { $('undo').hidden = !dirty(); noteKept(); paintBuy(); paintSlots(); saveSoon(); }
+
+// ----- saved outfits (round 3, Mort): numbered quick slots in the header. An empty slot keeps what she wears now, a
+// full one puts that outfit on her (pieces not owned yet come on as trying on, like any pick), its small x empties it.
+// The host keeps the list (init slots, frame slots); the Mod Manager can name one per mod. Basic 3, Prime 6.
+let slots = [];
+function slotCount() { return shop.prime ? SLOTS_PRIME : SLOTS_BASIC; }
+function paintSlots() {
+  const row = $('slots');
+  if (!row) return;
+  row.replaceChildren();
+  if (!st || !look) return;
+  const now = JSON.stringify(toRecord(look));
+  for (let i = 0; i < slotCount(); i++) {
+    const rec = slots[i] || null;
+    const on = !!rec && JSON.stringify(rec) === now;
+    const b = el('button', 'slot' + (rec ? ' full' : '') + (on ? ' on' : ''), String(i + 1));
+    b.title = rec ? `Outfit ${i + 1}: put it on` : `Outfit ${i + 1}: keep what she wears now`;
+    b.setAttribute('aria-pressed', String(on));
+    b.addEventListener('click', () => (rec ? wearSlot(i, b) : keepSlot(i, b)));
+    const cell = el('span', 'slotcell', b);
+    if (rec) {
+      const x = el('button', 'slot-x', '×');
+      x.title = `Empty outfit ${i + 1}`;
+      x.addEventListener('click', () => { setSlot(i, null); pop(2, 0.9, 0.25); paintSlots(); });
+      cell.append(x);
+    }
+    row.append(cell);
+  }
+}
+function setSlot(i, rec) {
+  slots = putSlot(slots, i, rec, SLOTS_PRIME);
+  post({ type: 'slots', list: slots });
+}
+function keepSlot(i, node) {
+  setSlot(i, toRecord(look));
+  pop(0, 1.2, 0.35); burst(pointFor('dress'), 5); kick(node, 'kick');
+  paintSlots();
+}
+function wearSlot(i, node) {
+  const l = fromRecord(slots[i]);
+  if (!l) return;
+  look = l;
+  setMorphsNow();
+  afterChange('look', 'full', node);
+}
 
 // ----- the buy bar: what she is only trying on, and the button that keeps it (two presses: the price, then Buy)
 let confirming = false, buying = false, buyNote = null;
