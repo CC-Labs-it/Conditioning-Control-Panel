@@ -164,6 +164,10 @@
  * aim cone grows with cut.mult.step (buff.js aimWide). Option snap: sounds on
  * the next quarter of a beat. The ghost (?auto=1) never gets a buff.
  *
+ * PASS 21 (lane TEACH): the game teaches pass 20 itself, four small prompts in
+ * words at the hand (teach.js: the charge is ready, in a hold, a Rush's buff,
+ * the ring fills), on the text layer, counted per device; knob teach=off|reset.
+ *
  * Draw calls: the bubbles 1 (the dome's instanced bubble wrapped by
  * bubbleLook.js), the cards 1 (cards.js, plus its own light layer), sparks,
  * rings, dots and bolts 1 (the Descent's fxSprites), the text 1 (text.js), and
@@ -196,6 +200,7 @@ import { createArcs, handGlow, drawName, whiteGold } from './buffFx.js';
 import { createPictures } from './pictures.js';
 import { createCards, CARD } from './cards.js';
 import { createText } from './text.js';
+import { TEACH, createTeach, teachKnob, deviceStore, teachAllowed, drawTeach } from './teach.js';   // pass 21 (TEACH)
 import { createSound, SOUND } from './sound.js';
 import { createPayload } from './payload.js';
 import { TARGET } from './targetLook.js';
@@ -1278,6 +1283,26 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     arcs.step(step, eye);
     void t;
   }
+  // ---- pass 21 (lane TEACH): the prompts at the hand (teach.js decides, stepText draws on the text layer) ------------
+  const teachMode = teachKnob(params);
+  const teach = createTeach({ mode: teachMode, store: teachMode === 'off' ? null : deviceStore() });
+  offs.push(cut.on('still', (e) => { if (!auto) teach.onStill(e); }), cut.on('buff', (e) => { if (!auto) teach.onBuff(e); }));
+  const teachView = { allowed: false, ready: false, on: false, charge: 0, flat: true };
+  const _tp = V();
+  /** Where a prompt sits: above the hand with the ring (under the buff's name); on the flat page under the pointer's ring. */
+  function teachAt(id, presenting) {
+    const flatRing = !presenting && id !== 'chain' && id !== 'pierce' && id !== 'stream' && live.aim[2].on;
+    if (flatRing) {
+      const a = live.aim[2];
+      _tp.x = a.origin.x + a.dir.x * CHARGE.flatM + CHARGE.flatOff; _tp.z = a.origin.z + a.dir.z * CHARGE.flatM;
+      _tp.y = a.origin.y + a.dir.y * CHARGE.flatM - CHARGE.flatOff - TEACH.flatDownM;
+      return TEACH.flatH;
+    }
+    const p = nameHand();
+    if (!p) return 0;
+    _tp.x = p.x; _tp.y = p.y + TEACH.upM; _tp.z = p.z;
+    return TEACH.h;
+  }
   /** Where the name shows: the hand that last fired (or the right), the flat page's stand-in hand. */
   function nameHand() {
     if (!xr.presenting) return FLAT_HAND;
@@ -1917,6 +1942,12 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       }
     }
     if (rush.nameAge >= 0 && !drawName(text, rush.nameKind, rush.nameAge, nameHand(), eye, goldC)) rush.nameAge = -1;   // pass 20 (BUFF)
+    // pass 21 (TEACH): one prompt at most, at the hand, on this layer
+    const S = cut.still || {};
+    teachView.allowed = teachAllowed(cut, auto); teachView.ready = !!S.ready; teachView.on = !!S.on; teachView.charge = Number(S.charge) || 0;
+    teachView.flat = !xr.presenting;
+    const tid = teach.step(dt, teachView);
+    if (tid && teach.alpha > 0) { const th = teachAt(tid, !!xr.presenting); if (th > 0) drawTeach(text, tid, teach.alpha, _tp, eye, C.white, th); }
     text.end();
   }
 
@@ -2021,7 +2052,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
         screenMm: Math.round(Math.hypot(sum.x, sum.y, sum.z) * SHAKE.screenK * 10000) / 10,
         // pass 20 (STILL): the hold's counts, the marks hanging, the lines' draw, the charge ring as shown
         still: { ...st.still, hanging: flights.filter((f) => f.live && f.mark >= 0).length, fx: markFx.stats(), ring: Math.round(ringK * 1000) / 1000,
-          charge: Math.round(chargeK * 1000) / 1000, ready: Math.round(readyK * 1000) / 1000, mult: multOf(cut) } };
+          charge: Math.round(chargeK * 1000) / 1000, ready: Math.round(readyK * 1000) / 1000, mult: multOf(cut) },
+        teach: teach.stats() };   // pass 21 (TEACH): the prompt shown now, its strength, the device's counts
     },
     /** Pass 20 (STILL), for a probe: a grip squeeze now (true when a hold began), and the marks as drawn. */
     squeeze(hand = 'right') { const ok = cut.stillStart(hand); if (!ok) st.still.refused++; return ok; },
