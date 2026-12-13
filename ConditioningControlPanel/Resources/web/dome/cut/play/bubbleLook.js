@@ -299,7 +299,7 @@ export function createBubbles(opts) {
   function ringAt(x, y, z, R, tint, gold, age) {
     let q = null;
     for (const o of rings) { if (!o.live) { q = o; break; } if (!q || o.age > q.age) q = o; }
-    q.live = true; q.age = age; q.x = x; q.y = y; q.z = z; q.R = R; q.gold = gold;
+    q.live = true; q.age = age; q.x = x; q.y = y; q.z = z; q.R = Math.min(R, CORE.ringMaxR); q.gold = gold;
     q.tint[0] = Math.min(1, tint[0]); q.tint[1] = Math.min(1, tint[1]); q.tint[2] = Math.min(1, tint[2]);
   }
 

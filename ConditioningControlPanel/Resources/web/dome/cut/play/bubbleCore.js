@@ -32,6 +32,7 @@ export const CORE = Object.freeze({
   rings: 6,
   ringS: 0.5,        // a ring's life (s)
   ringGrow: 1.7,     // it grows to the film's radius times 1 + this
+  ringMaxR: 0.45,    // the film radius a ring starts from is capped here (m): a swollen bubble's ring never spans the view
   popFadeS: 0.18,    // the object inside is gone this soon after the hit, swelling as it goes
   // each charm wears its kind's own saturated colour (the director, pass 23): the heart hot pink, the coil cyan, the slabs
   // electric blue, the star gold; the film round it keeps the preset's tone
