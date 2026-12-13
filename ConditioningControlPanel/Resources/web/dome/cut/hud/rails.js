@@ -164,7 +164,7 @@ void main() {
   // the picture's own sphere (sync/heart.js PIC_VERT): az to the left is positive there, so the left bar is +uAz
   float az = -aSide * uAz + aU * uHalfW;
   float el = (uLo - uPadF) + aV * ((uHi + uPadT) - (uLo - uPadF));
-  vX = aU * ${(RAILS.quadDeg / 2).toFixed(3)};
+  vX = -aU * ${(RAILS.quadDeg / 2).toFixed(3)};   // +aU is to the LEFT on this sphere: vX grows to the right, or the letters read mirrored
   vY = (el - uLo) * ${(180 / Math.PI).toFixed(6)};   // degrees up from the picture's foot
   float c = cos(el);
   vec3 p = vec3(-sin(az) * c, sin(el), -cos(az) * c) * uR;

@@ -104,6 +104,8 @@ test('pass 25: at the moment of ready a pulse climbs the bar, blooms at its top,
   // the shader draws the grip letters and the drain's ghost, with no texture
   const src = fs.readFileSync(path.join(here, '..', 'hud', 'rails.js'), 'utf8');
   assert.ok(src.includes('glyphL(gp)') && src.includes('glyphR(gp)'), 'L and R at the foot');
+  // the picture's sphere puts +az to the left (sync/heart.js PIC_VERT), so the letters' x must run against aU
+  assert.ok(/vX = -aU \*/.test(src) && /float az = -aSide \* uAz \+ aU \* uHalfW/.test(src), 'the letters read the right way round');
   assert.ok(!/Texture|map:/.test(src.split('const VERT')[1]), 'no texture');
 });
 
