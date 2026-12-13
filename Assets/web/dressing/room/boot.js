@@ -373,9 +373,29 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
     })).catch(() => null);
   }
 
+  // ----- a photo of what the room's camera shows now (round 3, Mort: a picture of her look to keep and share): drawn
+  // and copied in one task, so it is the frame on screen, on a clear background, as a PNG data URL (or null).
+  function photo({ maxPx = 1600 } = {}) {
+    const W = canvas.width, H = canvas.height;
+    if (W < 8 || H < 8) return null;
+    const g0 = scene.getObjectByName('__ground'), gv = g0?.visible;
+    if (g0) g0.visible = false;
+    renderNow();
+    const k = Math.min(1, maxPx / Math.max(W, H));
+    const c = document.createElement('canvas');
+    c.width = Math.round(W * k); c.height = Math.round(H * k);
+    const g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(canvas, 0, 0, c.width, c.height);
+    if (g0) g0.visible = gv;
+    renderNow();
+    if (blankPicture(c)) return null;
+    return c.toDataURL('image/png');
+  }
+
   const api = {
     THREE, manifest, hairIndex, wearIndex, renderer, scene, camera, cam, controls, parts, look, morphs, addons, life, bones,
-    hooks, settleHeels, turn, turning: () => !!spin, zoomK, project, snap, snapAsync, run, running: () => running, height, mixer,
+    hooks, settleHeels, turn, turning: () => !!spin, zoomK, project, snap, snapAsync, photo, run, running: () => running, height, mixer,
     upload: (root = scene) => uploadTextures(renderer, root), drawOnce, gpuIdle,
   };
   window.dressing = api;

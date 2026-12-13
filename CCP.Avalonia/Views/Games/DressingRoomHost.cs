@@ -69,6 +69,45 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             CoreSettings.Save();
         };
 
+        /// <summary>Where a photo of her goes (round 3, Mort): the Pictures folder the season card saves to. Returns the
+        /// file's path or null (a seam for tests: they never write into the real Pictures folder).</summary>
+        internal static Func<byte[], string, string?> SavePhoto { get; set; } = SeasonRecapWindow.SaveToPictures;
+
+        /// <summary>The largest photo the page may hand over (a 1600 px PNG is far below it).</summary>
+        internal const int MaxPhotoBytes = 16 * 1024 * 1024;
+
+        private static readonly byte[] PngSignature = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+
+        /// <summary>A <c>data:image/png;base64,</c> URL's bytes when they are a PNG of a sane size, else null.</summary>
+        internal static byte[]? PhotoBytes(string? dataUrl)
+        {
+            const string head = "data:image/png;base64,";
+            if (dataUrl == null || !dataUrl.StartsWith(head, StringComparison.Ordinal)) return null;
+            if ((dataUrl.Length - head.Length) / 4 * 3 > MaxPhotoBytes) return null;
+            byte[] bytes;
+            try { bytes = Convert.FromBase64String(dataUrl.Substring(head.Length)); }
+            catch (FormatException) { return null; }
+            if (bytes.Length < PngSignature.Length || bytes.Length > MaxPhotoBytes) return null;
+            for (int i = 0; i < PngSignature.Length; i++) if (bytes[i] != PngSignature[i]) return null;
+            return bytes;
+        }
+
+        /// <summary>The page's <c>photo</c> frame: save it and say where.</summary>
+        private static void TakePhoto(JObject m, Action<object> reply)
+        {
+            var bytes = PhotoBytes(m["png"]?.Type == JTokenType.String ? (string?)m["png"] : null);
+            string? path = null;
+            if (bytes != null)
+            {
+                var name = "CCP companion " + DateTime.Now.ToString("yyyy-MM-dd HHmmss", System.Globalization.CultureInfo.InvariantCulture) + ".png";
+                try { path = SavePhoto(bytes, name); }
+                catch (Exception ex) { Log.Warning("DressingRoom: saving a photo failed: {E}", ex.Message); }
+            }
+            else Log.Debug("DressingRoom: the page's photo is not a PNG");
+            if (path != null) Log.Information("DressingRoom: photo saved ({Bytes} bytes)", bytes!.Length);
+            reply(new { type = "photo-saved", ok = path != null, folder = SeasonRecapWindow.PicturesFolderName });
+        }
+
         /// <summary>The page's <c>slots</c> frame: the whole list, checked (records or nulls, at most six).</summary>
         internal static void StoreOutfits(JToken? list)
         {
@@ -209,6 +248,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (_view is { } view && DressingRoomShop.Handle(m, f => { if (session == _session) view.Post(session, f); })) return;
             if ((string?)m["type"] == "save-for-look") { StoreSaveForLook(m["look"]); return; }
             if ((string?)m["type"] == "slots") { StoreOutfits(m["list"]); return; }
+            if ((string?)m["type"] == "photo" && _view is { } photoView)
+            {
+                TakePhoto(m, f => Dispatcher.UIThread.Post(() => { if (session == _session) photoView.Post(session, f); }));
+                return;
+            }
             if ((string?)m["type"] == "close") Dispatcher.UIThread.Post(() => { if (session == _session) CloseFor(CloseBack); });
             else Log.Debug("DressingRoom: page message '{Type}'", (string?)m["type"]);
         }

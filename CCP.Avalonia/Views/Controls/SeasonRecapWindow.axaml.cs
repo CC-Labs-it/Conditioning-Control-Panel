@@ -202,9 +202,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             }
         }
 
+        /// <summary>The folder under Pictures that saved cards and photos go to.</summary>
+        internal const string PicturesFolderName = "ConditioningControlPanel";
+
         /// <summary>Write the PNG into the user's Pictures/ConditioningControlPanel folder and
-        /// return the full path, which the share toasts surface so the file can be attached.</summary>
-        private static string? SaveToPictures(byte[] png, string fileName)
+        /// return the full path, which the share toasts surface so the file can be attached. The dressing room's
+        /// photo of the 3D companion is saved the same way (round 3).</summary>
+        internal static string? SaveToPictures(byte[] png, string fileName)
         {
             try
             {
@@ -218,7 +222,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Pictures");
                 }
 
-                var dir = Path.Combine(pictures, "ConditioningControlPanel");
+                var dir = Path.Combine(pictures, PicturesFolderName);
                 Directory.CreateDirectory(dir);
 
                 var safe = fileName ?? "";

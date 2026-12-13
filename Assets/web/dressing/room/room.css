@@ -212,6 +212,10 @@ html, body { background: var(--night); }
 .slot:hover { opacity: 1; }
 .slot-x { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border: 2px solid var(--ink); border-radius: 50%; background: var(--paper); color: var(--ink); font: 900 12px/1 var(--f-body); padding: 0; display: none; }
 .slotcell:hover .slot-x, .slot-x:focus-visible { display: block; }
+/* the photo (round 3): a soft white fade over the stage (never with Gentle visuals or reduced motion) and a note */
+.fx .flash { position: absolute; inset: 0; background: #fff; opacity: 0; animation: photoflash .4s ease-out; pointer-events: none; }
+@keyframes photoflash { from { opacity: .35; } to { opacity: 0; } }
+.photo-note { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%) rotate(-.6deg); z-index: 5; pointer-events: none; }
 
 /* Gentle visuals (the app's switch, sent in init): nothing travels or bursts, things only fade */
 body.gentle .burst, body.gentle .hint { display: none; }

@@ -32,6 +32,7 @@ const ICON = {
   face: svg('M12 3.5c4.2 0 7 3 7 7.6 0 5-3.2 9.4-7 9.4s-7-4.4-7-9.4c0-4.6 2.8-7.6 7-7.6zM9 11h.01M15 11h.01M9.5 15.2c1.6 1.2 3.4 1.2 5 0'),
   feet: svg('M9 3.5v9.2L4.6 15c-1 .5-1.6 1.4-1.6 2.5V19h18v-1.6c0-1.5-1.1-2.6-2.6-2.8L14 14V3.5z', { fill: true }),
   turn: svg('M19.5 12a7.5 7.5 0 1 1-2.6-5.7M19.8 3.8v3.4h-3.4'),
+  photo: svg('M4 8.5h3.2L8.8 6h6.4l1.6 2.5H20v10H4zM12 11a3 3 0 1 0 .01 0'),
   wave: svg('M8 13V6.2a1.4 1.4 0 0 1 2.8 0V11m0-.5V4.6a1.4 1.4 0 0 1 2.8 0V11m0-.4V6a1.4 1.4 0 0 1 2.8 0v8.2c0 3.6-2.4 6.3-5.9 6.3-2.6 0-4-1-5.4-3.4L4 13.4a1.5 1.5 0 0 1 2.6-1.5L8 14'),
   giggle: svg('M12 3.5a8.5 8.5 0 1 0 .01 0M8 10.5c.8-1 1.7-1 2.5 0M13.5 10.5c.8-1 1.7-1 2.5 0M7.8 14c2.4 3.3 6 3.3 8.4 0z'),
   cheer: svg('M12 3.5l2.3 5.2 5.7.6-4.3 3.8 1.3 5.6-5-3-5 3 1.3-5.6L4 9.3l5.7-.6z'),
@@ -56,6 +57,7 @@ host?.addEventListener('message', (e) => {
   if (!m || typeof m.type !== 'string') return;
   if (m.type === 'init') { gentle = !!m.gentle; document.body.classList.toggle('gentle', gentle); setMaster(m.master); saveLook = m.saveForLook || null; slots = Array.isArray(m.slots) ? m.slots : []; wearSaved(m.look || null); opened(); shop.refresh(); }
   else if (m.type === 'volume') setMaster(m.master);
+  else if (m.type === 'photo-saved') photoSaved(m);
   else if (m.type === 'reset') { endReveal(); putBack(); post({ type: 'ready', protocol: 1 }); }
 });
 // her shop: which pieces are sold, their prices, what the account owns (./shop.js, through the same host)
@@ -1215,6 +1217,9 @@ function paintCam() {
     const t = html(el('button', 'rb'), ICON.turn); t.title = 'Turn her round';
     t.addEventListener('click', () => { st.turn(); pop(1, 0.9, 0.25); });
     row.append(t);
+    const ph = html(el('button', 'rb'), ICON.photo); ph.title = 'Take a photo of her';
+    ph.addEventListener('click', () => takePhoto(ph));
+    row.append(ph);
     const col = $('actcol');
     for (const [icon, title, fn] of [[ICON.wave, 'Wave', () => act('greeting')], [ICON.giggle, 'Giggle', () => emote('giggle', true)], [ICON.cheer, 'Cheer', () => act('cheer')]]) {
       const b = html(el('button', 'rb'), icon); b.title = title;
@@ -1223,6 +1228,30 @@ function paintCam() {
     }
   }
   for (const b of row.querySelectorAll('[data-cam]')) b.setAttribute('aria-pressed', String(!!st && st.cam.current() === b.dataset.cam));
+}
+
+// ----- a photo (round 3, Mort): what the camera shows now, her on a clear background, saved by the host as a PNG in
+// the Pictures folder the season card uses, so it can be shared. Frame her first with the camera buttons or a drag.
+let photoBusy = false;
+function takePhoto(node) {
+  if (!st || photoBusy) return;
+  const png = st.photo();
+  if (!png) { photoNote('The photo came out empty. Try again once she is on screen.'); return; }
+  photoBusy = true;
+  pop(1, 1.5, 0.3);
+  if (!calm()) { const f = el('div', 'flash'); $('fx').append(f); setTimeout(() => f.remove(), 400); }
+  kick(node, 'kick');
+  post({ type: 'photo', png });
+  setTimeout(() => { photoBusy = false; }, 1500);
+}
+function photoSaved(m) {
+  photoBusy = false;
+  photoNote(m.ok ? `Photo saved in your Pictures folder, under ${m.folder || 'ConditioningControlPanel'}.` : 'The photo could not be saved.');
+}
+function photoNote(text) {
+  const n = el('p', 'note photo-note', text);
+  $('stage').append(n);
+  setTimeout(() => n.remove(), 4200);
 }
 
 // ============================================================ what a click does

@@ -29,3 +29,13 @@ test('every camera button names a preset the camera has', () => {
   for (const id of [...list[1].matchAll(/\['(\w+)'/g)].map((x) => x[1]))
     assert.match(cam, new RegExp(`\\b${id}: \\{ target:`), id + ' is a preset');
 });
+
+test('round 3 (Mort): a photo button on the camera row sends the frame on screen to the host as a PNG', () => {
+  assert.match(room, /ICON\.photo\); ph\.title = 'Take a photo of her';/);
+  assert.match(room, /post\(\{ type: 'photo', png \}\);/);
+  assert.match(room, /m\.type === 'photo-saved'\) photoSaved\(m\)/);
+  // the soft white fade never plays with Gentle visuals or reduced motion
+  assert.match(room, /if \(!calm\(\)\) \{ const f = el\('div', 'flash'\);/);
+  const boot = readFileSync(new URL('../boot.js', import.meta.url), 'utf8');
+  assert.match(boot, /return c\.toDataURL\('image\/png'\);/);
+});

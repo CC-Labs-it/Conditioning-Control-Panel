@@ -288,6 +288,52 @@ public sealed partial class GameWindowTests
         }
     });
 
+    /// <summary>Round 3 (Mort): a photo of her from the room goes to the Pictures folder the season card uses, and the
+    /// page hears where. Only a real PNG is saved.</summary>
+    [Fact]
+    public void DressingRoom_SavesAPhotoOfHerAsAPngAndSaysWhere() => RunSheet((shell, launcher, sent) =>
+    {
+        var (oldPanel, oldUrl, oldSave) = (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl, DressingRoomHost.SavePhoto);
+        var saved = new List<(byte[] Bytes, string Name)>();
+        try
+        {
+            DressingRoomHost.PanelDoor = () => shell;
+            DressingRoomHost.PageUrl = () => new Uri("http://127.0.0.1/dressing/room/index.html");
+            DressingRoomHost.SavePhoto = (bytes, name) => { saved.Add((bytes, name)); return "C:/x/" + name; };
+            launcher.Hide();
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(DressingRoomHost.Open());
+            var view = DressingRoomHost.OpenView!;
+            view.Posted += json => sent.Add(JObject.Parse(json));
+            view.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+
+            var png = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3 };
+            view.HandleMessage("{\"type\":\"photo\",\"png\":\"data:image/png;base64," + Convert.ToBase64String(png) + "\"}");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Single(saved);
+            Assert.Equal(png, saved[0].Bytes);
+            Assert.StartsWith("CCP companion ", saved[0].Name);
+            Assert.EndsWith(".png", saved[0].Name);
+            var said = sent.Last(o => (string?)o["type"] == "photo-saved");
+            Assert.True((bool)said["ok"]!);
+            Assert.Equal("ConditioningControlPanel", (string?)said["folder"]);
+
+            // not a PNG: nothing is written, the page hears it failed
+            view.HandleMessage("{\"type\":\"photo\",\"png\":\"data:image/png;base64," + Convert.ToBase64String(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9 }) + "\"}");
+            view.HandleMessage("{\"type\":\"photo\",\"png\":\"data:text/html;base64,PGI+\"}");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Single(saved);
+            Assert.False((bool)sent.Last(o => (string?)o["type"] == "photo-saved")["ok"]!);
+        }
+        finally
+        {
+            DressingRoomHost.CloseForPanic();
+            (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl, DressingRoomHost.SavePhoto) = (oldPanel, oldUrl, oldSave);
+        }
+    });
+
     /// <summary>Lane zroomload (owner 2026-12-10, "load behind the scenes"): the hanger showing warms the room hidden
     /// once the show is off the screen, a press then opens that page with no second load, and a room nobody opens is let
     /// go after ReleaseAfter (the next press loads it again).</summary>
