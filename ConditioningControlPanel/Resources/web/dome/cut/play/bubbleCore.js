@@ -143,6 +143,7 @@ function glitchGeo(THREE) {
   }
   return parts;
 }
+const SLAB_K = 0.96;   // the slabs' scale in the unit ball (pass 24: was 0.78, they read as thin stripes at the new size)
 function moteGeos(THREE) {
   const out = [];
   for (let i = 0; i < 3; i++) {
@@ -162,7 +163,7 @@ export function coreParts(THREE) {
   heart.scale(0.84, 0.84, 1);
   out.push({ part: PART.subliminal, geo: heart });
   out.push({ part: PART.spiral, geo: spiralGeo(THREE) });
-  for (const b of glitchGeo(THREE)) { b.scale(0.78, 0.78, 0.78); out.push({ part: PART.glitch, geo: b }); }
+  for (const b of glitchGeo(THREE)) { b.scale(SLAB_K, SLAB_K, SLAB_K); out.push({ part: PART.glitch, geo: b }); }
   out.push({ part: PART.flash, geo: gemStar(THREE, 4, 0.5, 0.24, 0.34) });
   out.push({ part: PART.ring, geo: new THREE.TorusGeometry(1, CORE.ringTube, 3, 36) });
   for (const g of moteGeos(THREE)) out.push({ part: PART.motes, geo: g });
@@ -253,7 +254,7 @@ void main() {
     float a = part > 1.5 && part < 2.5 ? turn : ${N(CORE.swayRad)} * sin(turn);
     float ca = cos(a), sa = sin(a);
     if (part < 0.5) vMix = 1.0 - smoothstep(-0.75, 0.55, p.y);                                  // the heart: violet at its point
-    else if (part < 2.5) vMix = mod(floor((p.y / 0.78 + 0.56) / 0.28), 2.0);                    // the slabs: by turns
+    else if (part < 2.5) vMix = mod(floor((p.y / ${N(SLAB_K)} + 0.56) / 0.28), 2.0);                    // the slabs: by turns
     else vMix = 1.0 - smoothstep(0.08, 0.7, length(p.xy));                                      // the star: a pale middle
     p = vec3(p.x * ca + p.z * sa, p.y, -p.x * sa + p.z * ca);
     n = vec3(n.x * ca + n.z * sa, n.y, -n.x * sa + n.z * ca);
