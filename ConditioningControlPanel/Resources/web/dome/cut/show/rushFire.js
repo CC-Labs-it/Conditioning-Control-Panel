@@ -53,7 +53,7 @@ export const FIRE = Object.freeze({
   seamHz: Object.freeze([0.55, 1.3]), strikeEvery: 3, seamStrength: 0.85, ember: 2.2,
   // ... and every bolt in the seams this much brighter and wider while the Rush is in [rush, chain] (the seams' bolts
   // are thin lines of light: over a bright wall they needed both to be seen)
-  seamGain: Object.freeze([0.5, 0.9]), seamWide: Object.freeze([0.6, 1.3]),
+  seamGain: Object.freeze([0.5, 0.9]), seamWide: Object.freeze([0.6, 1.3]), seamInk: Object.freeze([0.45, 0.62]),
 });
 
 /** The picture's face before the light shell has said, degrees. */
@@ -86,10 +86,11 @@ export function lowShare(eyeY, loDeg, r = FIRE.r) {
 }
 
 /** How much brighter (gain) and wider (wide) the seams' bolts are for a look k and a chain share c: 1 at rest. Pure. */
-export function seamBoost(k, c, out = { gain: 1, wide: 1 }) {
+export function seamBoost(k, c, out = { gain: 1, wide: 1, ink: 0 }) {
   const kk = clamp(k, 0, 1), cc = clamp(c, 0, 1);
   out.gain = 1 + kk * (FIRE.seamGain[0] + (FIRE.seamGain[1] - FIRE.seamGain[0]) * cc);
   out.wide = 1 + kk * (FIRE.seamWide[0] + (FIRE.seamWide[1] - FIRE.seamWide[0]) * cc);
+  out.ink = kk * (FIRE.seamInk[0] + (FIRE.seamInk[1] - FIRE.seamInk[0]) * cc);   // the dark band under a bolt, so it reads over a flooded wall
   return out;
 }
 

@@ -75,6 +75,7 @@ void main() {
 const FRAG = /* glsl */`
 uniform vec3 uA, uB;
 uniform float uGain;
+uniform float uInk;
 varying vec2 vQ;
 varying vec2 vLen;
 varying float vEnv, vHue, vHot;
@@ -94,6 +95,8 @@ void main() {
   vec3 c = col * lit + vec3(core * 0.3 * vHot * e);          // only the thin core goes toward white, while it flashes
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
+  // pass 27 (lane CHAIN): the share of what is behind that the bolt covers (0 at rest: light only, as it always was)
+  gl_FragColor.a = uInk * clamp(e, 0.0, 1.0) * pow(max(0.0, 1.0 - d2), 2.0);
 }`;
 
 /**
@@ -109,12 +112,12 @@ export function createSeamDraw({ THREE, parent, tone = null, max = 480 }) {
   const U = {
     uA: { value: new THREE.Color(1, 0.41, 0.71) },
     uB: { value: new THREE.Color(0.62, 0.36, 1) },
-    uTime: { value: 0 }, uLow: { value: 0 }, uGain: { value: 1 }, uEmber: { value: 1 }, uWide: { value: 1 },
+    uTime: { value: 0 }, uLow: { value: 0 }, uGain: { value: 1 }, uEmber: { value: 1 }, uWide: { value: 1 }, uInk: { value: 0 },
   };
   if (tone && tone.accent && tone.accent.isColor) U.uA.value.copy(tone.accent);
   const mat = new THREE.ShaderMaterial({
     uniforms: U, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, depthTest: true,
-    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, side: THREE.DoubleSide,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, side: THREE.DoubleSide,   // alpha 0 = light only
   });
   mat.toneMapped = false;
   const mesh = new THREE.Mesh(quad, mat);

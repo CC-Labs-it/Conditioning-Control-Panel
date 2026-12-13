@@ -148,11 +148,12 @@ test('the room in a Rush: eased in, thinned through the last two bars, out at th
   assert.ok(seamRate(1, 1) > seamRate(1, 0) * 2 && seamRate(1, 1) < 3, 'forks under 3 Hz: ' + seamRate(1, 1));
   assert.equal(seamRate(0, 1), 0);
   // the seams' bolts: brighter and wider in a Rush, more for Chain, as they were at rest
-  assert.deepEqual(seamBoost(0, 1), { gain: 1, wide: 1 });
+  assert.deepEqual(seamBoost(0, 1), { gain: 1, wide: 1, ink: 0 });
+  assert.ok(seamBoost(1, 1).ink > seamBoost(1, 0).ink && seamBoost(1, 1).ink <= 0.7);
   assert.ok(seamBoost(1, 1).gain > seamBoost(1, 0).gain && seamBoost(1, 0).gain > 1);
   assert.ok(seamBoost(1, 1).wide > seamBoost(1, 0).wide && seamBoost(1, 0).wide > 1);
   const sd = createSeamDraw({ THREE, parent: new THREE.Group(), max: 8 });
-  assert.equal(sd.uniforms.uWide.value, 1); assert.equal(sd.uniforms.uGain.value, 1);
+  assert.equal(sd.uniforms.uWide.value, 1); assert.equal(sd.uniforms.uGain.value, 1); assert.equal(sd.uniforms.uInk.value, 0, 'at rest a bolt is light only');
   sd.dispose();
   // not in a take or the theater
   const st2 = rushRoomState(); cut.theater = true;

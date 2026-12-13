@@ -107,7 +107,7 @@ export async function mount({ THREE, world, field = null, cut, boot, shell }) {
   const fv = { k: 0, chain: 0, thin: 0, dt: 0, dirX: 0, dirZ: -1, halfAzDeg: NaN, loDeg: NaN, eyeY: ROOM.centreY };
   const _fd = new THREE.Vector3(), _fm = new THREE.Matrix4();
   let rushAcc = 0, rushForks = 0, rushStrikes = 0;
-  const boost = { gain: 1, wide: 1 };
+  const boost = { gain: 1, wide: 1, ink: 0 };
   const st = { kicks: 0, snares: 0, hats: 0, drops: 0, pushes: 0, kbTiles: 0, maxPushMm: 0, flatPx: 0, shakes: 0, shakePushes: 0, shakeStrikes: 0, maxShakeMm: 0 };
 
   // ---- the tiles and the seam graph, made again when the shell rebuilds its tiles (a density pick) ----
@@ -300,7 +300,7 @@ export async function mount({ THREE, world, field = null, cut, boot, shell }) {
     flow.step(rd, { bandOff, amount: A.motes, motion: mk, beatS: beatS() });
     if (draw) {
       draw.uniforms.uEmber.value = 1 + Math.max(SEAM_GLOW.ember * ladder.seams, FIRE.ember * rk);
-      seamBoost(rk, rushRoom.chain, boost); draw.uniforms.uGain.value = boost.gain; draw.uniforms.uWide.value = boost.wide;
+      seamBoost(rk, rushRoom.chain, boost); draw.uniforms.uGain.value = boost.gain; draw.uniforms.uWide.value = boost.wide; draw.uniforms.uInk.value = boost.ink;
       draw.write(flow);
     }
     nudge.step(d);
