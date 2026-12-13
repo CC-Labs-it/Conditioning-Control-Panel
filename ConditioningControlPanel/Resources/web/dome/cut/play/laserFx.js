@@ -439,6 +439,8 @@ export function createLaserFx({ THREE }) {
     mesh, note, forget, trail, look, rest, ring, pilot, motes,
     /** Where the beam is drawn to this frame (the surface it meets, or its own length). */
     tip,
+    /** The swing's heat this frame, 0..1 (pass 24, director: the hum follows it). */
+    get heat() { return heat; },
     /** The beam's colours and shader numbers this frame (0..255; fx: scroll, spiral, dip, turns). */
     beam,
     /** Link the trail's program now, so the first laser never compiles in a frame. */

@@ -203,6 +203,7 @@ import { createText } from './text.js';
 import { TEACH, createTeach, teachKnob, deviceStore, teachAllowed, drawTeach } from './teach.js';   // pass 21 (TEACH)
 import { boardKnob } from '../sync/room.js';   // pass 22 (SCORE): with the board, PERFECT stands alone (its points go to the board's chip)
 import { createSound, SOUND } from './sound.js';
+import { createLaserSound } from './laserSound.js';   // pass 24 (director): the Laser's own sounds
 import { createPayload } from './payload.js';
 import { TARGET } from './targetLook.js';
 import { heartFaceDeg, hazeBus } from '../haze/bus.js';   // round 6 (lane TUNE): where the video hangs, for the own plan's spread; round 8 (FAR): its distance
@@ -294,6 +295,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   const text = createText({ THREE });
   field.add(text.mesh);
   const sound = createSound({ cut });
+  const laserSound = createLaserSound({ cut });   // pass 24 (director)
   const lines = createLines(THREE);
   field.add(lines.mesh);
   const markFx = createMarkFx({ THREE });   // pass 20 (STILL): hidden (no draw) until a mark hangs; its program linked now
@@ -1068,6 +1070,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     cut.emit('pop', { id: b.id, kind: b.kind, t: j.t, err: j.err, onBeat: j.onBeat, point, hand: s.hand, by, power });
     emitScore();
     hitJuice('pop', b.q, j.onBeat, s.dir, s.hand, TINT[b.kind] || null, sc.combo, rel ? 0 : landDelay(j), b.r * Math.max(0.3, b.scale), rel ? rel.rate : 0);
+    if (by === 'laser') laserSound.cut(point.x / 0.7);   // pass 24 (director): the beam's own cut sound over the pop
     floatText(point, pts, j.onBeat && !rel);   // pass 20: a released mark shows its points only (no PERFECT)
     if (b.kind === 'flash') throwCards(b, j.t - lagNow(), b.s);   // pass 20: its cards fly on the field's clock
     else { giveBackBubble(b); if (!rel || rel.payload) payload.fire({ id: b.id, kind: b.kind, point, word: (b.entry && b.entry.text) || null, t: j.t, power }); }
@@ -1141,6 +1144,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     cut.emit('cut', ev);
     emitScore();
     hitJuice(word ? 'word' : 'cut', point, j.onBeat, s.dir, s.hand, c.colour, sc.combo, rel ? 0 : landDelay(j), 0, rel ? rel.rate : 0);
+    if (by === 'laser') laserSound.cut(point.x / 0.7);   // pass 24 (director)
     floatText(point, pts, j.onBeat && !rel);
   }
   const wordRel = new Map();   // pass 20 (STILL): word id -> { mul, rate } read at its shot, before 'wordcut' is heard
@@ -2291,6 +2295,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       for (const s of presses) resolveTheater(s, t);
     }
     else stepLaser(t, step, false);
+    // pass 24 (director): the Laser's sounds (silent while the level does not play: the loops fade by themselves)
+    if (playing) laserSound.frame(laserLive() && lz.has, laserFx.heat, !!laserFx.beam.kind);
     presses.length = 0;
     // pass 16 (SHOT2): the shots age, follow their targets and land (each landing plays its hit in this frame, before
     // cut.live is written, so the other lanes see the target gone in the same frame)
@@ -2439,7 +2445,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       for (const o of offs) { try { o(); } catch (e) { /* ignore */ } }
       laser(false);
       clearAll();
-      for (const p of [bubbleKit, pics, cards, sprites, text, sound, lines, payload, shots, markFx, arcs, laserFx]) { try { p.dispose(); } catch (e) { /* ignore */ } }
+      for (const p of [bubbleKit, pics, cards, sprites, text, sound, laserSound, lines, payload, shots, markFx, arcs, laserFx]) { try { p.dispose(); } catch (e) { /* ignore */ } }
       if (sprites.mesh.parent) sprites.mesh.parent.remove(sprites.mesh);
       field.position.set(0, 0, 0);
       if (screens) for (const m of screens) m.position.set(0, 0, 0);
