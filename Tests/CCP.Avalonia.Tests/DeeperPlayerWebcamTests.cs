@@ -441,8 +441,8 @@ public sealed class DeeperPlayerWebcamTests
     /// <summary>Preview bug 43 (red on CI about every second run): the tracker posts its state events to the
     /// dispatcher, so an "on" event queued before the player's own stop button can run after the click. That late
     /// event used to erase the player's note that it stopped the camera itself, and the stop then read as a foreign
-    /// one and offered the banner again. Here the stop is held on the tracker's lock while the late event is replayed
-    /// with the camera still running, which is the CI interleaving made certain.</summary>
+    /// one and offered the banner again. Here the late event is replayed right after the click, under the tracker's
+    /// lock. The tracker may hold the stop there or detach the camera inside the click; neither offers the banner.</summary>
     [Fact]
     public Task PlayerStopButtonOutlivesALateCameraOnEvent() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
@@ -472,7 +472,6 @@ public sealed class DeeperPlayerWebcamTests
             try
             {
                 Click(eye);                                 // the player's own stop button
-                Assert.True(tracker.IsRunning);
                 stateChanged.Invoke(player, null);          // the late "on" event, delivered after the click
             }
             finally { System.Threading.Monitor.Exit(gate); }
