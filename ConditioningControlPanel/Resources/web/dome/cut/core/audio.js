@@ -34,7 +34,9 @@ export function createAudio({ AudioContextCtor = (typeof window !== 'undefined' 
   function ensure() {
     if (ctx || !AudioContextCtor) return ctx;
     try {
-      ctx = new AudioContextCtor({ latencyHint: 'interactive' });
+      // preview bug 44 (owner's pick, 13 Dec): the larger 'playback' buffer, so a Quest window or passthrough
+      // taking the headset's time never starves the sound into chops (the auto sound lag, sync/lag.js, follows it)
+      ctx = new AudioContextCtor({ latencyHint: 'playback' });
       const limiter = ctx.createDynamicsCompressor();
       limiter.threshold.value = -6; limiter.knee.value = 6; limiter.ratio.value = 12; limiter.attack.value = 0.003; limiter.release.value = 0.12;
       bus.master = ctx.createGain(); bus.master.gain.value = LEVELS.master;
