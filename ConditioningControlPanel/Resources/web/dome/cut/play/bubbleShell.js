@@ -28,12 +28,29 @@
  * birth or a hit) and aHit (hit direction xyz,
  * 1 = an object rides inside). The hull is scaled to just hold the widest
  * ellipsoid, smaller than the DtRH hull (less fill for the same ball).
+ *
+ * PASS 24 (lane BUBBLE), the owner in the headset: "pretty bad on the 3d
+ * bubbles, the ring around them is quite big, also the bubbles are quite big".
+ *   - the ball he SEES is SHELL.seenK (two thirds) of the ball a shot hits:
+ *     bubbleLook.js fill() scales each live slot's size by it, so the hit
+ *     rules and sizes in play/index.js are untouched and a near miss of the
+ *     seen ball still pops it;
+ *   - every ring is fine: the fresnel rim is tight to the edge, the colour
+ *     band is under half its pass 23 width (rimBandShare), the lamp crescent
+ *     is a thin arc, the dark line outside the rim is a hairline, the dark
+ *     refraction line inside the band is nearly gone;
+ *   - a soft glow in the kind's tone sits behind the charm and swells with
+ *     the breath on the beat (never a ring: a round falloff from the middle);
+ *   - a shot ball no longer swells to 1.4 to 1.7 times as it tears: it tears
+ *     on the spot (SHELL.popSwell).
  * ==========================================================================*/
 
 import { HULL } from '../../../dtrh/engine/xr/field/bubbleMaterial.js';
 
 export const SHELL = Object.freeze({
   filmR: HULL.filmR,       // the film's radius in size units (the hit ball's radius, index.js writes r / 0.47)
+  seenK: 0.66,             // pass 24: the seen ball's radius as a share of the hit ball's (bubbleLook.js fill())
+  popSwell: 0.12,          // pass 24: a shot ball grows by this much at most while it tears (index.js asked for 1.38 to 1.68)
   squashA: 0.22,           // birth: the up axis overshoots by this much at most
   squashK: 5.5,            // and settles at this rate (1/s)
   squashW: 17,             // bouncing at this angular rate (rad/s)
@@ -43,12 +60,17 @@ export const SHELL = Object.freeze({
   hullK: 1.32,             // the hull holds the film times this (squash and wobble and breath at their widest)
   tearS: 0.34,             // the tear opens over this long (targetLook.js TARGET.flareS)
   tearEdge: 0.16,          // the torn edge's bright band (in cos of the angle from the hit)
-  bodyA: 0.1,             // the body's cover in the kind's colour, face on (a face over a white picture)
-  rimA: 0.78,              // the fresnel rim's opacity at the edge
-  bandA: 0.62,            // the rim band (pink, cyan, gold round the rim), about 13 percent of the radius
-  crescentA: 1.0,         // the lamp-side crescent (twice the pass 23 first take)
-  lineA: 0.5,             // the thin dark line just outside the rim
-  backK: 0.45,             // the back wall's strength against the front's
+  bodyA: 0.09,            // the body's cover in the kind's colour, face on (a face over a white picture)
+  rimA: 0.5,               // the fresnel rim's opacity at the edge (pass 24: was 0.78)
+  rimPow: 3.2,             // and how tight it sits to the edge (pass 24: was 1.5, a wide milky ring)
+  bandFrom: 0.66,          // the rim band (pink, cyan, gold round the rim) starts at this edge value (1 - cos of the view angle)
+  bandTo: 0.74,            // and is full here: about 6 percent of the radius (pass 24: was 0.43 to 0.5, about 13)
+  bandA: 0.5,
+  crescentA: 0.7,          // the lamp-side crescent, a thin arc at the edge (pass 24: was 1.0 over the outer 40 percent)
+  lineA: 0.16,             // the hairline just outside the rim (pass 24: was 0.5, a heavy outline)
+  backK: 0.32,             // the back wall's strength against the front's (pass 24: was 0.45, a second ring inside)
+  glowA: 0.13,             // pass 24: the soft glow behind the charm, at the middle
+  glowBreath: 0.12,        // and what the breath on the beat adds to it
 });
 
 /** The knob bubble= from the lane's params, else the page's own address: 'flat' restores the pass 22 look. */
@@ -74,6 +96,18 @@ export function breathAt(s) {
   if (!(u > 0) || u >= 1) return 0;
   return Math.sin(Math.PI * u) * Math.sin(Math.PI * u);
 }
+
+/** The seen ball's radius for a hit ball of radius r (pass 24). Pure. */
+export function seenRadius(r) { return Number(r) * SHELL.seenK; }
+
+/** The share of the ball's radius the rim's colour band covers, for a band that starts at edge value e0. Pure. */
+export function rimBandShare(e0 = (SHELL.bandFrom + SHELL.bandTo) / 2) {
+  const c = Math.min(1, Math.max(0, 1 - e0));          // cos of the view angle where the band starts
+  return 1 - Math.sqrt(1 - c * c);
+}
+
+/** A shot ball's size while it tears, as a share of its size at rest, u = 0..1 of the tear. Pure. */
+export function popSwellAt(u) { const x = u < 0 ? 0 : u > 1 ? 1 : u; return 1 + SHELL.popSwell * (1 - (1 - x) * (1 - x)); }
 
 const F = (n) => Number(n).toFixed(4);
 
@@ -130,6 +164,7 @@ uniform vec3 uOrigin, uUpW;
 uniform vec2 uField;
 uniform float uTime;
 uniform float uMotion;
+uniform float uBreath;
 varying vec3 vWorld;
 varying vec3 vCentre;
 varying vec3 vAxes;
@@ -164,7 +199,7 @@ vec3 bands(float f) {
 vec4 wall(vec4 acc, vec3 N, vec3 Nl, vec3 V, vec3 L, vec3 lr, vec3 lu, vec3 upW, float k, float m, float front) {
   float ndv = clamp(dot(N, V), 0.0, 1.0);
   float edge = 1.0 - ndv;
-  float fres = pow(edge, 1.5);                                   // a wide rim: bright at the edge, clear in the middle
+  float fres = pow(edge, ${F(SHELL.rimPow)});                              // pass 24: a tight rim, clear nearly to the edge
   // the film's thickness flows over the ball (thin at the top, swirling), its bands swim with it and with the angle
   float tm = uTime * (0.15 + 0.85 * m);
   float sw = sin(Nl.x * 3.1 + tm * 0.33 + vPhase * 6.3) + sin(Nl.y * 4.3 - tm * 0.26 + Nl.z * 2.0)
@@ -183,24 +218,24 @@ vec4 wall(vec4 acc, vec3 N, vec3 Nl, vec3 V, vec3 L, vec3 lr, vec3 lu, vec3 upW,
   float aBody = ${F(SHELL.bodyA)} + 0.04 * swirl * smoothstep(0.1, 0.6, edge);
   acc = overP(acc, mix(tint, col, 0.35), clamp(aBody * k, 0.0, 1.0));
   acc = overP(acc, col, clamp(${F(SHELL.rimA)} * fres * k, 0.0, 1.0));
-  // the rim band, about 13 percent of the radius (front wall): pink to cyan to gold round the rim, drifting
+  // the rim band, about 6 percent of the radius (front wall): pink to cyan to gold round the rim, drifting
   float ang = atan(dot(N, lu), dot(N, lr)) / 6.28318530718;
-  float rimBand = smoothstep(0.43, 0.5, edge) * front;
+  float rimBand = smoothstep(${F(SHELL.bandFrom)}, ${F(SHELL.bandTo)}, edge) * front;
   acc = overP(acc, bands(ang + tm * 0.04 + vPhase), clamp(rimBand * ${F(SHELL.bandA)} * k, 0.0, 1.0));
   // a darker refraction line just inside the band (the film bends the room behind it)
-  float ring = exp(-(edge - 0.39) * (edge - 0.39) / 0.0012) * front;
-  acc = overP(acc, tint * 0.08, clamp(ring * 0.38 * k, 0.0, 1.0));
+  float ring = exp(-(edge - 0.62) * (edge - 0.62) / 0.0010) * front;
+  acc = overP(acc, tint * 0.1, clamp(ring * 0.12 * k, 0.0, 1.0));
   // a bright crescent along the rim on the lamp's side
-  float cres = smoothstep(0.38, 0.85, edge) * smoothstep(0.0, 0.65, dot(N, L)) * front;
+  float cres = smoothstep(0.68, 0.93, edge) * smoothstep(0.15, 0.8, dot(N, L)) * front;
   acc = overP(acc, mix(vec3(1.0, 0.97, 0.92), band, 0.2), clamp(cres * ${F(SHELL.crescentA)} * k, 0.0, 1.0));
   // two soft windows from the lamp's side: a tall one, and a small round one below and beside it
   float rl = dot(Rf, L);
   if (rl > 0.2) {
     vec2 w = vec2(dot(Rf, lr), dot(Rf, lu)) / rl;
-    float win = windowAt(w, vec2(0.2, 0.26), 0.09);
+    float win = windowAt(w, vec2(0.17, 0.22), 0.08);
     vec2 w2 = w - vec2(0.36, -0.34);
     float dot2 = exp(-dot(w2, w2) / 0.006);
-    acc = overP(acc, vec3(1.0, 0.98, 0.95), clamp((win * 0.82 + dot2 * 0.55) * k, 0.0, 1.0));
+    acc = overP(acc, vec3(1.0, 0.98, 0.95), clamp((win * 0.74 + dot2 * 0.55) * k, 0.0, 1.0));
   }
   return acc;
 }
@@ -215,9 +250,9 @@ void main() {
   float e = disc / (A * A);                                   // 0 on the silhouette, growing inward, negative outside
   float fw = max(fwidth(e), 1e-6);
   if (disc <= 0.0) {
-    // a thin dark line just outside the rim, so the edge holds against a bright picture
-    if (-e > fw * 2.5 || vOpacity <= 0.002 || vTear > 0.0) discard;
-    float ln = 1.0 - smoothstep(fw * 0.6, fw * 2.5, -e);
+    // a hairline just outside the rim, so the edge holds against a bright picture (pass 24: a pixel, faint)
+    if (-e > fw * 1.5 || vOpacity <= 0.002 || vTear > 0.0) discard;
+    float ln = 1.0 - smoothstep(fw * 0.4, fw * 1.5, -e);
     float la = ln * ${F(SHELL.lineA)} * vOpacity;
     if (la < 0.002) discard;
     gl_FragColor = vec4(min(vTint, vec3(1.0)) * 0.05, la);
@@ -245,11 +280,14 @@ void main() {
   vec3 Nl1 = normalize(P1 - vCentre);
   vec3 N1 = -normalize((P1 - vCentre) / ax2);
   float hd = length(cross(rd, vCentre - ro)) / max(vAxes.y, 1e-5);
-  float occ = vCore * (1.0 - smoothstep(0.32, 0.5, hd));
+  float occ = vCore * (1.0 - smoothstep(0.2, 0.42, hd));
   float kb = ${F(SHELL.backK)} * (1.0 - 0.8 * occ);
   float h1 = dot(Nl1, vHit) + 0.07 * sin(Nl1.x * 17.0 + Nl1.y * 13.0);
   float open1 = vTear > 0.0 ? smoothstep(thr - 0.03, thr + 0.03, h1) : 0.0;
   acc = wall(acc, N1, Nl1, V, L, lr, lu, upW, kb * (1.0 - open1), m, 0.0);
+  // pass 24: a soft glow in the kind's tone behind the charm, swelling with the breath on the beat (a round falloff)
+  float glow = vCore * exp(-hd * hd / 0.11) * (${F(SHELL.glowA)} + ${F(SHELL.glowBreath)} * uBreath * m);
+  acc = overP(acc, min(vTint, vec3(1.0)) * 0.55 + 0.45, clamp(glow, 0.0, 1.0));
   // the front wall
   if (t0 > 0.0) {
     vec3 P0 = ro + rd * t0;

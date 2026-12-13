@@ -1857,9 +1857,12 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     for (const b of bubbles) {
       const born = b.state === 'live' && !b.bl.done ? b.bl.ring : 0;
       if (b.state !== 'live' || !(Math.max(b.look.ringA, born) > 0.01)) continue;
-      const R = b.r * Math.max(0.15, b.scale) * b.look.ring * 1.05;
+      // pass 24 (BUBBLE): the ripening ring closes onto the ball the player SEES (bubbleLook.js draws it at seenK of the
+      // hit ball in 3D; 1 in bubble=flat) and is that much thinner: "the ring around them is quite big". Hit sizes untouched.
+      const seenK = bubbleKit.seenK || 1;
+      const R = b.r * seenK * Math.max(0.15, b.scale) * b.look.ring * 1.05;
       ringTone(born, _rc);
-      sprites.ring(b.q.x, b.q.y, b.q.z, R, RIPEN.ringW * farK(distEye(b.q)) * (0.5 + born), _rc[0], _rc[1], _rc[2], Math.max(b.look.ringA * b.alpha, born));
+      sprites.ring(b.q.x, b.q.y, b.q.z, R, RIPEN.ringW * seenK * farK(distEye(b.q)) * (0.5 + born), _rc[0], _rc[1], _rc[2], Math.max(b.look.ringA * b.alpha, born));
     }
     for (const c of cardRecs) {
       const born = c.state === 'up' && !c.bl.done ? c.bl.ring : 0;
