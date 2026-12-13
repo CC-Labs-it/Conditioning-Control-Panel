@@ -32,7 +32,7 @@ const RACE = resolve(HERE, '..');
 const DTRH = resolve(RACE, '..');
 const WEB = resolve(DTRH, '..');                        // Resources/web
 
-const VENDOR = pathToFileURL(resolve(DTRH, 'vendor/three/') + sep).href;
+const VENDOR = pathToFileURL(resolve(DTRH, '../vendor/three/') + sep).href;
 register('data:text/javascript,' + encodeURIComponent(`
   export function resolve(spec, ctx, next) {
     if (spec === 'three') return { url: ${JSON.stringify(VENDOR)} + 'three.module.min.js', shortCircuit: true };

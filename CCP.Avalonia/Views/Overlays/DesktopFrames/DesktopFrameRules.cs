@@ -143,33 +143,165 @@ internal static class DesktopFrameRules
     }
 
     /// <summary>
+    /// Damped iterative unblending for live Wayland ScreenCast feedback loops: direct division by
+    /// <c>(1 - alpha * k)</c> has error gain &gt; 1 whenever <c>alpha &gt; 1/3</c>, so 1-frame PipeWire lag or
+    /// fractional-scaling differences amplify into full-scale RGB static. Capping the effective unblend weight
+    /// and relaxing against <paramref name="lastDesktop"/> keeps the loop strictly contractive for any lag
+    /// and alpha &lt; 1 while preserving uniform colors and Decal edge coverage.
+    /// </summary>
+    internal const double MaxStableUnblendWeight = 0.50;
+    internal const double UnblendRelaxation = 0.50;
+
+    internal static bool UnblendDamped(byte[] screen, byte[]? overlay, byte[]? lastDesktop, double alpha,
+        int width, int height, (double X, double Y, double R)? clear)
+    {
+        if (overlay == null || alpha <= 0.001) return true;
+        if (alpha >= 0.97) return false;
+        int len = width * height * 4;
+        if (overlay.Length < len || screen.Length < len) return true;
+        var prevBuf = lastDesktop != null && lastDesktop.Length >= len ? lastDesktop : screen;
+        bool hasLens = clear is { } c && c.R > 0;
+        double lx = clear?.X ?? 0, ly = clear?.Y ?? 0, r2 = hasLens ? clear!.Value.R * clear.Value.R : 0;
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                if (hasLens)
+                {
+                    double dx = x + .5 - lx, dy = y + .5 - ly;
+                    if (dx * dx + dy * dy <= r2) continue;
+                }
+                int i = (y * width + x) * 4;
+                double k = overlay[i + 3] / 255.0;
+                double ak = alpha * k;
+                if (ak <= 0.001) continue;
+                double w = Math.Min(ak, MaxStableUnblendWeight);
+                double cScale = ak <= MaxStableUnblendWeight ? alpha : MaxStableUnblendWeight / k;
+                for (int ch = 0; ch < 3; ch++)
+                {
+                    double prev = prevBuf[i + ch];
+                    double residual = (screen[i + ch] - cScale * overlay[i + ch]) - (1.0 - w) * prev;
+                    screen[i + ch] = (byte)Math.Clamp((int)Math.Round(prev + UnblendRelaxation * residual), 0, 255);
+                }
+                screen[i + 3] = 255;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>
     /// Which ScreenCast stream shows <paramref name="monitor"/>: the portal reports stream positions in its own
-    /// (logical) pixels, Avalonia the monitors in device pixels, so each is placed by its centre inside the union of its
-    /// own set and the nearest wins. -1 when there are no streams.
+    /// (logical) pixels, Avalonia the monitors in device pixels. When all monitors are shared, each is placed
+    /// 1-to-1 by its normalised centre inside the union of its own set. When only a subset of monitors was
+    /// shared, streams are matched 1-to-1 only to monitors whose geometry corresponds; unshared monitors
+    /// return -1 so one monitor's stream is never painted onto another monitor.
     /// </summary>
     internal static int MatchStream(IReadOnlyList<(int X, int Y, int W, int H)> streams, (int X, int Y, int W, int H) monitor,
         IReadOnlyList<(int X, int Y, int W, int H)> monitors)
     {
         if (streams.Count == 0) return -1;
-        if (streams.Count == 1) return 0;
-        static (double, double) Centre((int X, int Y, int W, int H) r, IReadOnlyList<(int X, int Y, int W, int H)> set)
+        var set = new List<(int X, int Y, int W, int H)>(monitors.Count + 1);
+        int monitorIdx = -1;
+        for (int i = 0; i < monitors.Count; i++)
         {
-            int l = int.MaxValue, t = int.MaxValue, rr = int.MinValue, b = int.MinValue;
-            foreach (var s in set) { l = Math.Min(l, s.X); t = Math.Min(t, s.Y); rr = Math.Max(rr, s.X + s.W); b = Math.Max(b, s.Y + s.H); }
-            double w = Math.Max(1, rr - l), h = Math.Max(1, b - t);
-            return ((r.X + r.W / 2.0 - l) / w, (r.Y + r.H / 2.0 - t) / h);
+            if (monitors[i] == monitor) monitorIdx = i;
+            set.Add(monitors[i]);
         }
-        var set = monitors.Count == 0 ? new[] { monitor } : monitors;
-        var (mx, my) = Centre(monitor, set);
+        if (monitorIdx < 0) { monitorIdx = set.Count; set.Add(monitor); }
+        if (set.Count == 1) return streams.Count == 1 ? 0 : NearestByCentre(streams, monitor, set);
+
+        if (streams.Count < set.Count)
+            return MatchPartialStreams(streams, set, monitorIdx);
+
+        // All monitors (or more streams than monitors) are present: assign 1-to-1 by normalised centre.
+        var pairs = new List<(double Cost, int Stream, int Monitor)>(streams.Count * set.Count);
+        for (int s = 0; s < streams.Count; s++)
+        {
+            var (sx, sy) = NormalisedCentre(streams[s], streams);
+            for (int m = 0; m < set.Count; m++)
+            {
+                var (mx, my) = NormalisedCentre(set[m], set);
+                double d = (sx - mx) * (sx - mx) + (sy - my) * (sy - my);
+                pairs.Add((d, s, m));
+            }
+        }
+        return AssignOneToOne(pairs, streams.Count, set.Count, monitorIdx);
+    }
+
+    private static (double X, double Y) NormalisedCentre((int X, int Y, int W, int H) r, IReadOnlyList<(int X, int Y, int W, int H)> set)
+    {
+        int l = int.MaxValue, t = int.MaxValue, rr = int.MinValue, b = int.MinValue;
+        foreach (var s in set) { l = Math.Min(l, s.X); t = Math.Min(t, s.Y); rr = Math.Max(rr, s.X + s.W); b = Math.Max(b, s.Y + s.H); }
+        double w = Math.Max(1, rr - l), h = Math.Max(1, b - t);
+        return ((r.X + r.W / 2.0 - l) / w, (r.Y + r.H / 2.0 - t) / h);
+    }
+
+    private static int NearestByCentre(IReadOnlyList<(int X, int Y, int W, int H)> streams, (int X, int Y, int W, int H) monitor,
+        IReadOnlyList<(int X, int Y, int W, int H)> set)
+    {
+        var (mx, my) = NormalisedCentre(monitor, set);
         int best = 0;
         double bestD = double.MaxValue;
         for (int i = 0; i < streams.Count; i++)
         {
-            var (sx, sy) = Centre(streams[i], streams);
+            var (sx, sy) = NormalisedCentre(streams[i], streams);
             double d = (sx - mx) * (sx - mx) + (sy - my) * (sy - my);
             if (d < bestD) { bestD = d; best = i; }
         }
         return best;
+    }
+
+    private static int MatchPartialStreams(IReadOnlyList<(int X, int Y, int W, int H)> streams,
+        IReadOnlyList<(int X, int Y, int W, int H)> set, int monitorIdx)
+    {
+        int l = int.MaxValue, t = int.MaxValue, rr = int.MinValue, b = int.MinValue;
+        foreach (var m in set) { l = Math.Min(l, m.X); t = Math.Min(t, m.Y); rr = Math.Max(rr, m.X + m.W); b = Math.Max(b, m.Y + m.H); }
+        double unionW = Math.Max(1, rr - l), unionH = Math.Max(1, b - t);
+
+        var pairs = new List<(double Cost, int Stream, int Monitor)>();
+        for (int si = 0; si < streams.Count; si++)
+        {
+            var s = streams[si];
+            if (s.W <= 0 || s.H <= 0) continue;
+            for (int mi = 0; mi < set.Count; mi++)
+            {
+                var m = set[mi];
+                if (m.W <= 0 || m.H <= 0) continue;
+                double sx = (double)m.W / s.W, sy = (double)m.H / s.H;
+                if (sx < 0.25 || sx > 4.5 || sy < 0.25 || sy > 4.5) continue;
+                if (Math.Abs(sx - sy) / Math.Max(sx, sy) > 0.12) continue;
+
+                double cost;
+                if (s == m) cost = 0;
+                else if (s.X == m.X && s.Y == m.Y) cost = 0.001 + 0.01 * (Math.Abs(sx - 1) + Math.Abs(sy - 1));
+                else
+                {
+                    bool sameSideX = (s.X == 0 && m.X == 0) || (s.X > 0 && m.X > 0) || (s.X < 0 && m.X < 0);
+                    bool sameSideY = (s.Y == 0 && m.Y == 0) || (s.Y > 0 && m.Y > 0) || (s.Y < 0 && m.Y < 0);
+                    if (!sameSideX || !sameSideY) continue;
+                    double dx = (s.X - m.X) / unionW, dy = (s.Y - m.Y) / unionH;
+                    cost = Math.Sqrt(dx * dx + dy * dy) + 0.25 * (Math.Abs(sx - 1) + Math.Abs(sy - 1));
+                    if (cost >= 2.0) continue;
+                }
+                pairs.Add((cost, si, mi));
+            }
+        }
+        return AssignOneToOne(pairs, streams.Count, set.Count, monitorIdx);
+    }
+
+    private static int AssignOneToOne(List<(double Cost, int Stream, int Monitor)> pairs, int streamCount, int monitorCount, int targetMonitor)
+    {
+        pairs.Sort((a, b) => a.Cost.CompareTo(b.Cost));
+        var usedStream = new bool[streamCount];
+        var usedMonitor = new bool[monitorCount];
+        foreach (var (_, s, m) in pairs)
+        {
+            if (usedStream[s] || usedMonitor[m]) continue;
+            usedStream[s] = true;
+            usedMonitor[m] = true;
+            if (m == targetMonitor) return s;
+        }
+        return -1;
     }
 
     /// <summary>A box shrink of a full-size BGRx frame to 1/ds (the GDI HALFTONE average), for the portal stream.</summary>

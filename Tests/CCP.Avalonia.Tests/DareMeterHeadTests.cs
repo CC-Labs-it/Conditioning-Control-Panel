@@ -111,8 +111,9 @@ public sealed class DareMeterHeadTests
 
     private sealed class OpenableSource : IFrameSource
     {
+        public volatile bool Opened;
         public volatile bool Disposed;
-        public bool Open() => true;
+        public bool Open() { Opened = true; return true; }
         public bool Read(OpenCvSharp.Mat bgr)
         {
             bgr.Create(480, 640, OpenCvSharp.MatType.CV_8UC3);
@@ -137,10 +138,11 @@ public sealed class DareMeterHeadTests
             // The panic / Lockdown-end stop lands after the Dares start is queued but before the pool runs it.
             WebcamTracker.StartHopForTest = () => { WebcamTracker.StartHopForTest = null; WebcamTracker.Instance.StopAsync().Wait(); };
             Assert.True(new AvaloniaDareCameraProbe().TryStart());
-            System.Threading.SpinWait.SpinUntil(() => WebcamTracker.Instance.IsRunning || src.Disposed, TimeSpan.FromSeconds(20));
+            Assert.True(System.Threading.SpinWait.SpinUntil(() => !WebcamTracker.Instance.IsStarting, TimeSpan.FromSeconds(5)));
             Assert.False(WebcamTracker.Instance.IsRunning);
-            Assert.True(src.Disposed);
             Assert.True(WebcamTracker.Instance.StartWasStopped);
+            Assert.False(src.Opened);
+            if (src.Opened) Assert.True(src.Disposed);
         }
         finally
         {

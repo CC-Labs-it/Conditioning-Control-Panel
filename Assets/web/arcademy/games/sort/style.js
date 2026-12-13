@@ -643,7 +643,7 @@ export const DECK_CSS = `
   border:1px solid rgba(237,235,255,.18);
   background:linear-gradient(160deg,hsl(var(--sort-back-h,318) 44% 24%),hsl(var(--sort-back-h2,268) 40% 15%));
   animation:g-sort-ghost 1400ms ease-out both}
-.g-sort-tk-ghost img{position:absolute;inset:0;width:100%;height:100%;
+.g-sort-tk-ghost img,.g-sort-tk-ghost canvas{position:absolute;inset:0;width:100%;height:100%;
   object-fit:cover;display:block;opacity:.5}
 @keyframes g-sort-ghost{
   0%{opacity:0;transform:translate3d(0,0,0) rotate(0deg) scale(1)}

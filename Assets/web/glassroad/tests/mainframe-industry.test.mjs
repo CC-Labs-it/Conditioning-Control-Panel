@@ -95,7 +95,7 @@ test('real grid takes the dry machine bypass and finishes without added rescues'
 test('visible press heads share collision poses, Gentle timing and pause freezes every transform',async()=> {
   const hooks=registerHooks({resolve(specifier,context,next){
     const files={'three/webgpu':'three.webgpu.min.js','three/tsl':'three.tsl.min.js'};
-    return files[specifier]?{url:new URL('../vendor/three/build/'+files[specifier],import.meta.url).href,shortCircuit:true}:next(specifier,context);
+    return files[specifier]?{url:new URL('../../vendor/three/'+files[specifier],import.meta.url).href,shortCircuit:true}:next(specifier,context);
   }});
   const {buildMainframeHazards}=await import('../render/mainframeHazards.js'); hooks.deregister();
   const world=buildMainframeHazards(track,null); assert.equal(world.group.children.length,zones.length);

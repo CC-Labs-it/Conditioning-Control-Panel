@@ -1,21 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import * as THREE from '../vendor/three/build/three.core.js';
-import { MeshoptDecoder } from '../vendor/three/addons/libs/meshopt_decoder.module.js';
+import * as THREE from '../../vendor/three/three.core.js';
+import { MeshoptDecoder } from '../../vendor/three/addons/libs/meshopt_decoder.module.js';
 import { springStep, motionState, stepMechanism, partitionLifeTriangles } from '../render/vehicleLifeMath.js';
 import {meterBar,meterScale,METER_HEIGHTS,createFeedbackMeter,advanceMeterPhase} from '../render/feedbackMeter.js';
 
-const tslSource=readFileSync(new URL('../vendor/three/build/three.tsl.min.js',import.meta.url),'utf8')
-  .replaceAll('"three/webgpu"',JSON.stringify(new URL('../vendor/three/build/three.webgpu.min.js',import.meta.url).href));
+const tslSource=readFileSync(new URL('../../vendor/three/three.tsl.min.js',import.meta.url),'utf8')
+  .replaceAll('"three/webgpu"',JSON.stringify(new URL('../../vendor/three/three.webgpu.min.js',import.meta.url).href));
 const tslModule='data:text/javascript;base64,'+Buffer.from(tslSource+'\n//# sourceURL=tsl.test-runtime.js').toString('base64');
 const accentSource=readFileSync(new URL('../render/vehicleAccents.js',import.meta.url),'utf8')
-  .replace("'three/webgpu'",JSON.stringify(new URL('../vendor/three/build/three.webgpu.min.js',import.meta.url).href))
+  .replace("'three/webgpu'",JSON.stringify(new URL('../../vendor/three/three.webgpu.min.js',import.meta.url).href))
   .replace("'three/tsl'",JSON.stringify(tslModule));
 const accentModule='data:text/javascript;base64,'+Buffer.from(accentSource+'\n//# sourceURL=vehicleAccents.test-runtime.js').toString('base64');
 
 const runtimeSource = readFileSync(new URL('../render/vehicleLife.js', import.meta.url), 'utf8')
-  .replace("'three/webgpu'", JSON.stringify(new URL('../vendor/three/build/three.core.js', import.meta.url).href))
+  .replace("'three/webgpu'", JSON.stringify(new URL('../../vendor/three/three.core.js', import.meta.url).href))
   .replace("'./vehicleLifeMath.js'", JSON.stringify(new URL('../render/vehicleLifeMath.js', import.meta.url).href))
   .replace("'./feedbackMeter.js'",JSON.stringify(new URL('../render/feedbackMeter.js',import.meta.url).href))
   .replace("'./vehicleAccents.js'",JSON.stringify(accentModule));
@@ -168,9 +168,9 @@ test('Feedback boost accelerates a continuous bounded phase, with frame-independ
 });
 
 test('all shipped mechanisms preserve rest world vertices and pivots through two actual R4 clips', async t => {
-  const core = new URL('../vendor/three/build/three.core.js', import.meta.url).href;
+  const core = new URL('../../vendor/three/three.core.js', import.meta.url).href;
   const asModule = source => 'data:text/javascript;base64,' + Buffer.from(source + '\n//# sourceURL=vehicleLife.test-addon.js').toString('base64');
-  const addon = path => readFileSync(new URL('../vendor/three/addons/' + path, import.meta.url), 'utf8')
+  const addon = path => readFileSync(new URL('../../vendor/three/addons/' + path, import.meta.url), 'utf8')
     .replace("from 'three';", 'from ' + JSON.stringify(core) + ';');
   const loaderSource = addon('loaders/GLTFLoader.js')
     .replace("'../utils/BufferGeometryUtils.js'", JSON.stringify(asModule(addon('utils/BufferGeometryUtils.js'))))

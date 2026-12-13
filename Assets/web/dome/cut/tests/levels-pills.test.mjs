@@ -50,7 +50,7 @@ test('the difficulty is read, remembered the way the length is, shown in play on
 });
 
 // ---------------------------------------------------------------- the panels on the real kit, with real three.js
-const THREE = await import('../../../dtrh/vendor/three/three.module.min.js');
+const THREE = await import('../../../vendor/three/three.module.min.js');
 const kit = await import('../../../dtrh/engine/xr/ui/index.js');
 const { createPickPanel, createDonePanel, COPY } = await import('../stream/panels.js');
 const none = () => {};

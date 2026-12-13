@@ -169,6 +169,11 @@ import {
 import { compositeFor, hardGates, flavorXp } from './grade.js';
 import { DE_LEX } from './lex.js';
 import { makeTaggedRoll, makeRng } from '../../core/rng.js';
+import { canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas } from '../../../shared/gif-canvas.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
+const useGifCanvasFor = (url) => ANIM_IMG_RE.test(String(url || ''))
+  && typeof document !== 'undefined' && canUseGifCanvas(document, url);
 
 /** A url the <img> element cannot show (a webm/mp4 loop). Mirrors engine/util.js
  *  VIDEO_URL_RE; games never import the engine, so the two-line rule is repeated. */
@@ -854,10 +859,14 @@ export default {
       if (!face) return null;
       const cur = childOf(face, 'g-de-media');
       const wantVideo = VIDEO_URL_RE.test(String(url || ''));
-      const isVideo = !!(cur && String(cur.tagName || '').toUpperCase() === 'VIDEO');
-      if (cur && wantVideo === isVideo) return cur;
-      if (isVideo) releaseFaceVideo(cur);          // R3: free the outgoing decoder session
-      const next = el(wantVideo ? 'video' : 'img', 'g-de-media');
+      const wantGif = !wantVideo && useGifCanvasFor(url);
+      const wantKind = wantVideo ? 'video' : (wantGif ? 'gif' : 'img');
+      const curKind = !cur ? '' : (String(cur.tagName || '').toUpperCase() === 'VIDEO' ? 'video' : (isGifCanvas(cur) ? 'gif' : 'img'));
+      if (cur && wantKind === curKind) return cur;
+      if (curKind === 'video') releaseFaceVideo(cur);          // R3: free the outgoing decoder session
+      else if (curKind === 'gif') { try { disposeGifCanvas(cur); } catch (e) { /* ignore */ } }
+      const next = wantGif ? createGifCanvas(document) : el(wantVideo ? 'video' : 'img', 'g-de-media');
+      if (wantGif) next.className = 'g-de-media';
       armMedia(next, node, wantVideo);
       try {
         if (cur && typeof face.replaceChild === 'function') face.replaceChild(next, cur);
@@ -3156,6 +3165,11 @@ export default {
         pressure = null;
         if (pool && typeof pool.release === 'function') { try { pool.release(); } catch (e) { /* noop */ } }
         pool = null;
+        for (const n of tileEls.values()) {
+          const m = mediaOf(n);
+          if (m && isGifCanvas(m)) { try { disposeGifCanvas(m); } catch (e) { /* ignore */ } }
+          else if (m) releaseFaceVideo(m);
+        }
         tileEls.clear();
         cellEls.length = 0;
         try { ctx.root.textContent = ''; } catch (e) { /* noop */ }

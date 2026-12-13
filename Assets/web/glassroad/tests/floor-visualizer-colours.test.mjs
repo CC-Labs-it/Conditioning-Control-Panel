@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module';
 import { evaluateColour } from './floor-colour-eval.mjs';
 const hooks = registerHooks({ resolve(s,c,n) {
   const files = { 'three': 'three.webgpu.min.js', 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-  return files[s] ? { url: new URL('../vendor/three/build/'+files[s],import.meta.url).href, shortCircuit: true } : n(s,c);
+  return files[s] ? { url: new URL('../../vendor/three/'+files[s],import.meta.url).href, shortCircuit: true } : n(s,c);
 } });
 const { Vector2 } = await import('three');
 const { uniform, vec3, float } = await import('three/tsl');

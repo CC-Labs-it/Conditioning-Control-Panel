@@ -13,13 +13,12 @@
     <link rel="stylesheet" href="./feel-field.css">
     <link rel="stylesheet" href="./feel-hub.css">
 
-    <!-- three.js resolved from the fork's own vendored ESM (no bundler). The legacy tunnel's
-         vendor/three is a DIFFERENT version - this fork ships the one the engine was built on. -->
+    <!-- three.js resolved from the shared vendored ESM in /vendor/three (no bundler). -->
     <script type="importmap">
     {
       "imports": {
-        "three": "/dtrh/vendor/three/three.module.min.js",
-        "three/addons/": "/dtrh/vendor/three/addons/"
+        "three": "/vendor/three/three.module.min.js",
+        "three/addons/": "/vendor/three/addons/"
       }
     }
     </script>

@@ -7,7 +7,7 @@ import { LISTEN_NAME } from './copy.js';
 import { burst, btnCenter, chip, docOf, fresh, play, pop, sfx, spawn, squish } from './fx.js';
 import { runThemes, themed } from '../../theme-text.js';
 import { markPopPicture } from '../../pop-picture.js';
-import { LITE } from '../../perf.js';
+import { LITE, isLighter, isShmPaced } from '../../perf.js';
 
 const pick = (ctx, list) => list[Math.floor(ctx.rng() * list.length)];
 const worth = (ctx, seconds) => { const r = ctx.rates(); return Math.max(r.fps, r.click * 2, 2) * seconds; };
@@ -17,7 +17,11 @@ export default {
   flash: {
     mount(ctx) {
       let active = null;
-      const clear = () => { active?.remove(); active = null; };
+      const clear = () => {
+        active?.querySelector?.('img')?.removeAttribute?.('src');
+        active?.remove();
+        active = null;
+      };
       ctx.on('pictures', clear);
       ctx.cleanup(clear);
       const show = async () => {
@@ -39,7 +43,11 @@ export default {
         }
         /* The picture itself sits at 80% (styles.css [data-pop-picture] img), so its plateau is 0.8 and the fade still starts at 0. */
         const peak = pic ? 1 : 0.92;
-        play(ctx, f, [{ opacity: 0 }, { opacity: peak, offset: 0.3 }, { opacity: peak, offset: 0.55 }, { opacity: 0 }], { duration: 2000, easing: 'ease-in-out' });
+        const a = play(ctx, f, [{ opacity: 0 }, { opacity: peak, offset: 0.3 }, { opacity: peak, offset: 0.55 }, { opacity: 0 }], { duration: 2000, easing: 'ease-in-out' });
+        if (pic) {
+          const dropImg = () => f.querySelector?.('img')?.removeAttribute?.('src');
+          a.finished?.then(dropImg, dropImg);
+        }
       };
       if (fresh(ctx)) ctx.after(400, show);
       ctx.every(28000, show);
@@ -51,10 +59,19 @@ export default {
   drain: {
     mount(ctx) {
       const blur = () => {
-        // A full-screen backdrop blur costs by radius times device pixels: phones blur half as far (ui/perf.js).
-        const px = LITE ? 3 : 6;
-        const v = spawn(ctx, `inset:0;-webkit-backdrop-filter:blur(${px}px);backdrop-filter:blur(${px}px);`);
-        play(ctx, v, [{ opacity: 0 }, { opacity: 1, offset: 0.45 }, { opacity: 1, offset: 0.6 }, { opacity: 0 }], { duration: 6000, easing: 'ease-in-out' });
+        // A full-screen backdrop blur costs by radius times device pixels: lighter and shm-paced skip blur and 6s WAAPI fade.
+        const calmDrain = isLighter() || isShmPaced();
+        const px = ctx.gentle || ctx.reduced || calmDrain ? 0 : LITE ? 3 : 6;
+        const css = px > 0
+          ? `inset:0;-webkit-backdrop-filter:blur(${px}px);backdrop-filter:blur(${px}px);`
+          : 'inset:0;background:rgba(18,12,28,.24);';
+        const v = spawn(ctx, css);
+        if (calmDrain) {
+          v.style.opacity = '1';
+          ctx.after(2800, () => v.remove());
+        } else {
+          play(ctx, v, [{ opacity: 0 }, { opacity: 1, offset: 0.45 }, { opacity: 1, offset: 0.6 }, { opacity: 0 }], { duration: 6000, easing: 'ease-in-out' });
+        }
         ctx.say(themed(runThemes(ctx.state), 'drift', pick(ctx, DRIFT_LINES)));
       };
       if (fresh(ctx)) blur();
@@ -91,15 +108,24 @@ export default {
         /* Themed: only the shown word changes, by index (0 crit, 1 mute, 2 speed); effect, label and line stay. */
         const shown = themed(runThemes(ctx.state), 'falling', word.word, { sub: at });
         const x = 10 + ctx.rng() * (w - 110);
-        const b = ctx.el('button', `position:absolute;left:${x}px;top:0;min-width:88px;min-height:44px;padding:0 8px;border:0;border-radius:4px;background:${COLS[word.effect]};color:#17132c;font-weight:700;font-size:15px;pointer-events:auto;touch-action:manipulation;will-change:transform;`, shown, 'over');
+        const calmTriggers = isLighter() || isShmPaced();
+        const b = ctx.el('button', `position:absolute;left:${x}px;top:0;min-width:88px;min-height:44px;padding:0 8px;border:0;border-radius:4px;background:${COLS[word.effect]};color:#17132c;font-weight:700;font-size:15px;pointer-events:auto;touch-action:manipulation;${calmTriggers ? '' : 'will-change:transform;'}`, shown, 'over');
         b.type = 'button';
         const dur = ctx.gentle ? 9000 : 6000;
-        const a = ctx.anim(b, [{ transform: 'translateY(-50px)' }, { transform: `translateY(${h + 10}px)` }], { duration: dur, easing: 'linear', fill: 'forwards' });
-        a.onfinish = () => b.remove();
+        let stop = null, a = null;
+        if (calmTriggers) {
+          const top = Math.max(40, Math.round(h * (0.22 + ctx.rng() * 0.48)));
+          b.style.transform = `translateY(${top}px)`;
+          stop = ctx.after(dur, () => b.remove());
+        } else {
+          a = ctx.anim(b, [{ transform: 'translateY(-50px)' }, { transform: `translateY(${h + 10}px)` }], { duration: dur, easing: 'linear', fill: 'forwards' });
+          a.onfinish = () => b.remove();
+        }
         b.addEventListener('pointerdown', (e) => {
           e.preventDefault();
           const r = b.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-          a.cancel();
+          stop?.();
+          a?.cancel();
           b.remove();
           burst(ctx, cx, cy, { color: COLS[word.effect], n: 14, reach: 70 });
           pop(ctx, cx, cy - 26, word.label, { color: 'var(--stamp)', size: 20, ms: 1000 });

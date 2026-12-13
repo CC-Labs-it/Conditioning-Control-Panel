@@ -9,7 +9,7 @@ import { createReelOverlay } from './slot-reel-overlay.js';
 import { autopilot, SLOT_MEAN } from './autopilot.js';  // prestige hook: Autopilot (idle_6)
 import { wordsForEverywhere } from '../prestige/trig.js';  // prestige hook: Trigger Words Everywhere (trig_7)
 import { timedPhone, playLatch, phoneTag, watchPhoneState, phoneFit, phoneToyCss } from '../phone-toy.js';  // phone cockpit
-import { PHONE_SHELL } from '../../perf.js';
+import { PHONE_SHELL, frameRect } from '../../perf.js';
 import { toyPaceFor, finishPace, finishMs, showCapMs } from '../../cockpit-rules.js';   // feedback round 1, item 7; round 2, items A and B
 
 const CSS = `
@@ -167,7 +167,7 @@ export function mountSlots(ctx) {
         const got=ctx.pay(Math.max(rates.fps*(completed.big?90:45),rates.click*(completed.big?160:80)),'mini_slots',{x:b.left+b.width/2,y:b.top+b.height/2});
         s.result=`${completed.big?'Spiral sweep':'Lovely little win'} +${ctx.fmt(got)} ${ctx.brand.currency}`;
         sfx(ctx,'sfx/chime1.mp3',.22);
-        if(visible&&root.getClientRects().length){
+        if(visible&&frameRect(root).width>0){
           const photoWin=s.last[0]===3&&ctx.pictures.source!=='none';
           let preferred;
           if(photoWin && art && pictureUrl && root.dataset.reelMedia==='picture'){
@@ -189,7 +189,7 @@ export function mountSlots(ctx) {
     latch.step(ctx.state.clock);
   });
   const observer=new ResizeObserver(()=>scene?.resize());observer.observe(canvas);
-  import('../../../../backroom/stations/slot/scene.js').then(({ createScene }) => createScene({canvas,reduced:false,stillFx:()=>ctx.gentle||ctx.reduced,now:()=>ctx.state.clock,paused:()=>ctx.paused||!visible||phoneTag(dock)||!root.getClientRects().length,
+  import('../../../../backroom/stations/slot/scene.js').then(({ createScene }) => createScene({canvas,reduced:false,stillFx:()=>ctx.gentle||ctx.reduced,now:()=>ctx.state.clock,paused:()=>ctx.paused||!visible||phoneTag(dock)||!(frameRect(root).width>0),
     frameWhole:true,caseDraggable:true,onControl:()=>dock.dock?.cancelMove(),handleStyle:0,variant:'rose',onReturn:()=>{},canPull:()=>ready&&!ctx.paused&&!s.pending&&s.coins>0,onLever:pull,onFreeze:freeze,onReelStop:()=>{}})).then(async loaded=>{
     if(!alive){loaded.dispose();return;}
     scene=loaded;if(scene.missing.length)throw Error('Missing cabinet parts');

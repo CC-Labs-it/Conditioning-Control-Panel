@@ -31,6 +31,7 @@ namespace CCP.Avalonia.Tests;
 /// <summary>WPF FriendsDrawer.Dares.cs (:19, :92-157, :233-239) and FriendsDrawer.Folds.cs (:115, :203-221, :280-301):
 /// Dares fold collapse/expand and dismiss persistence, badge pop on new unseen items, open rise-in motion/open guards,
 /// and clean teardown on close, window close, and panic without leaking BeatLoops or touching real user data.</summary>
+[Collection(RunsAloneCollection.Name)]
 public sealed class FriendsDrawerFoldTests
 {
     private static readonly DateTimeOffset FoldNow = new(2026, 11, 22, 12, 0, 0, TimeSpan.Zero);

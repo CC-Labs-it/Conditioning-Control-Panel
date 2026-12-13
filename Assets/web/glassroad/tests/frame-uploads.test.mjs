@@ -5,8 +5,8 @@ import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 registerHooks({ resolve(s, c, next) {
   const files = { 'three': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js', 'three/webgpu': 'three.webgpu.min.js' };
-  if (s.startsWith('three/addons/')) return { url: new URL('../vendor/' + s, import.meta.url).href, shortCircuit: true };
-  return files[s] ? { url: new URL('../vendor/three/build/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
+  if (s.startsWith('three/addons/')) return { url: new URL('../../vendor/' + s, import.meta.url).href, shortCircuit: true };
+  return files[s] ? { url: new URL('../../vendor/three/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
 } });
 const { Matrix4, Vector3, Quaternion, Euler } = await import('three/webgpu');
 const { composeInto, matrixInto } = await import('../render/instanceWrite.js');

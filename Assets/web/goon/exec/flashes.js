@@ -94,6 +94,14 @@ import {
 } from './pinch.js';
 import { perfLite } from './perfTier.js';
 import { isAnimatedMedia } from './media.js';
+import { canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas } from '../../shared/gif-canvas.js';
+
+const isLinuxWebKit = (() => {
+  try {
+    const ua = String(globalThis.navigator?.userAgent || '');
+    return /Linux/.test(ua) && /AppleWebKit\//.test(ua) && !/(Chrome|Chromium|Edg|Firefox)\//.test(ua);
+  } catch { return false; }
+})();
 // A flash is a gif surface: it plays the gif CLIP when the deck has one (online
 // stills are posters by design, the motion lives in the GifClip lane).
 import { drawClipHandle, prepareClip, stopClip } from './clip.js';
@@ -953,8 +961,9 @@ export function createFlashes({ layers, media, audio, logger } = {}) {
     // its spawn path is byte-identical to the pre-budget one. Over budget, the
     // flash lands FROZEN (a frame-0 canvas instead of an <img>); a host that
     // cannot freeze skips it, which is what the cap already does when full.
-    const animated = !clipNode && perfLite() && isAnimatedMedia(entry);
-    const mustFreeze = animated && countAnimPlaying() >= ANIM_LIVE_LITE;
+    const animated = !clipNode && isAnimatedMedia(entry);
+    const useGifCanvas = animated && !(perfLite() && countAnimPlaying() >= ANIM_LIVE_LITE) && canUseGifCanvas(document, handle.url);
+    const mustFreeze = animated && !useGifCanvas && (perfLite() ? countAnimPlaying() >= ANIM_LIVE_LITE : isLinuxWebKit);
 
     let img;
     if (clipNode) {
@@ -965,6 +974,8 @@ export function createFlashes({ layers, media, audio, logger } = {}) {
         try { if (handle.release) handle.release(); } catch (_e) { /* ignore */ }
         return;                                    // a skipped beat, never a flood
       }
+    } else if (useGifCanvas) {
+      img = createGifCanvas(document, handle.url);
     } else {
       img = document.createElement('img');
       img.decoding = 'async';
@@ -1013,8 +1024,9 @@ export function createFlashes({ layers, media, audio, logger } = {}) {
       // If it dies in someone's hand, the hand is empty now — not stuck.
       if (drag && drag.rec === rec) forgetDrag();
       if (clipNode) stopClip(img);
+      else if (isGifCanvas(img)) { try { disposeGifCanvas(img); } catch (_e) { /* ignore */ } }
       try { img.remove(); } catch (_e) { /* already detached */ }
-      try { img.removeAttribute('src'); } catch (_e) { /* ignore */ }
+      if (!isGifCanvas(img)) { try { img.removeAttribute('src'); } catch (_e) { /* ignore */ } }
       try { if (handle && handle.release) handle.release(); } catch (_e) { /* ignore */ }
     };
     rec.kill = kill;
@@ -1030,6 +1042,9 @@ export function createFlashes({ layers, media, audio, logger } = {}) {
       host.appendChild(img);
       paintFrameZero(img, handle.url, rec);
     } else if (clipNode) {
+      img.addEventListener('error', kill, { once: true });
+      host.appendChild(img);
+    } else if (useGifCanvas) {
       img.addEventListener('error', kill, { once: true });
       host.appendChild(img);
     } else {

@@ -44,6 +44,9 @@ import { NODE_CAPS, washSpec, gifRainSpec, ambientSpec, driftSpec, bubbleSpec } 
 import { rand, hasDom, mediaEl, budgetedKind, isVideoUrl, plateEl } from './util.js';
 import { createEscapeGuard } from './escape.js';
 import { createLoomWash } from './loomWash.js';
+import { canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas, pauseGifCanvas, resumeGifCanvas } from '../../shared/gif-canvas.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
 
 /** ambient_field kinds ported from DTRH fieldFx AMBIENT_KINDS (DOM subset). */
 const AMBIENT = {
@@ -199,8 +202,22 @@ export function createSustained(ctx) {
     h.el.style.backgroundImage = 'none';
     return true;
   }
+  function gifPlateMount(h, url) {
+    if (!h || !h.el || !ANIM_IMG_RE.test(String(url || '')) || !canUseGifCanvas(document, url)) return false;
+    if (h.plate && isGifCanvas(h.plate) && h.plateUrl === url) return true;
+    plateDrop(h);
+    const c = createGifCanvas(document, url);
+    if (!c) return false;
+    c.className = 'ae-wash-plate';
+    try { c.style.width = '100%'; c.style.height = '100%'; c.style.objectFit = 'cover'; } catch (e) { /* ignore */ }
+    h.plate = c; h.plateUrl = url;
+    h.el.appendChild(c);
+    h.el.style.backgroundImage = 'none';
+    return true;
+  }
   function plateDrop(h) {
     if (!h || !h.plate) return;
+    if (isGifCanvas(h.plate)) { try { disposeGifCanvas(h.plate); } catch (e) { /* ignore */ } }
     try { h.plate.remove(); } catch (e) { /* ignore */ }
     h.plate = null; h.plateUrl = null;
     try { if (h.el && h.el.style.backgroundImage === 'none') h.el.style.backgroundImage = ''; } catch (e) { /* ignore */ }
@@ -213,13 +230,19 @@ export function createSustained(ctx) {
    *  motion rung - the motion knob is the phone's way to a still plate. */
   function plateActive(h, on) {
     if (!h || !h.plate) return;
+    if (isGifCanvas(h.plate)) {
+      try { if (on && !ctx.reduced()) resumeGifCanvas(h.plate); else pauseGifCanvas(h.plate); } catch (e) { /* ignore */ }
+      return;
+    }
     const spin = !!on && !ctx.reduced() && ctx.motion() >= 2;
     try { h.plate.classList.toggle('ae-wash-plate-spin', spin); } catch (e) { /* ignore */ }
   }
-  /** Paint a url string on a hold: the plate on touch, the element's own
-   *  background-image everywhere else (the pre-diet path, unchanged). */
+  /** Paint a url string on a hold: the plate on touch, gif-canvas for animated
+   *  images (avoids WebKitGTK BitmapImageSource frame-cache leaks), and the
+   *  element's own background-image for static stills. */
   function paintUrl(h, url) {
     if (plateMount(h, url)) return;
+    if (gifPlateMount(h, url)) return;
     plateDrop(h);
     h.el.style.backgroundImage = 'url("' + url + '")';
   }

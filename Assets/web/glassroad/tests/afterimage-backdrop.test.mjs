@@ -5,7 +5,7 @@ import { AFTERIMAGE_STYLES, pickAfterimageStyle, createAfterimageState } from '.
 
 const hook = registerHooks({ resolve(name, context, next) {
   const file = { 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' }[name];
-  return file ? { url: new URL('../vendor/three/build/' + file, import.meta.url).href, shortCircuit: true } : next(name, context);
+  return file ? { url: new URL('../../vendor/three/' + file, import.meta.url).href, shortCircuit: true } : next(name, context);
 } });
 const { createAfterimageBackdrop } = await import('../render/afterimageBackdrop.js');
 const { Group, Vector3, BackSide } = await import('three/webgpu');
@@ -60,7 +60,9 @@ test('every selected backdrop stays a bounded background across resets and dispo
     assert.equal(backdrop.style, style.id); assert.equal(randomCalls, 0);
     const mesh = backdrop.object;
     assert.equal(mesh.children.length, 0); assert.equal(mesh.material.side, BackSide);
-    assert.equal(mesh.material.depthWrite, false); assert.equal(mesh.material.fog, false);
+    assert.equal(mesh.material.depthTest, true); assert.equal(mesh.material.depthWrite, false); assert.equal(mesh.material.fog, false);
+    assert.equal(mesh.renderOrder, 0.1);
+    assert.ok(mesh.geometry.parameters.radius > 700);
     assert.equal(mesh.layers.mask, 1, 'not added to water capture');
     assert.ok(mesh.geometry.attributes.position.count < 1300);
     const playerPos = new Vector3(100, 25, -80);

@@ -7,7 +7,7 @@ import { registerHooks } from 'node:module';
 import { createColourEase, paletteFor, hexNumber } from '../core/palette.js';
 import { SHARP } from '../core/sharp.js';
 
-const threeUrl = pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'dtrh', 'vendor', 'three', 'three.module.min.js')).href;
+const threeUrl = pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'vendor', 'three', 'three.module.min.js')).href;
 registerHooks({ resolve(spec, ctx, next) { return spec === 'three' ? next(threeUrl, ctx) : next(spec, ctx); } });
 
 /* Wave 5, lane P: the core's share. The `sharp` clash (DtRH's session owns the option and applies the framebuffer

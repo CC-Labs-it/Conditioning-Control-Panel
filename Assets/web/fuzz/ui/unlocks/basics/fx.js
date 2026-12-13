@@ -6,7 +6,7 @@ import { brandText } from '../../../data/brand.js';
 import { THEME_PAGES } from '../../palette.js';
 import { drawSpiral, normalizeParams } from '../../../../arcademy/engine/loom/loomSpiral.js';
 import { spiralBus } from '../../../fx/spiral-bus.js';
-import { frameRect, LITE, fixOn } from '../../perf.js';
+import { frameRect, LITE, fixOn, isLighter, isShmPaced } from '../../perf.js';
 import { seatOff } from '../../live-budget.js';
 
 export const docOf = (ctx) => ctx.button.el.ownerDocument;
@@ -118,17 +118,24 @@ const MAX_LIVE = LITE ? 32 : 70;
 
 /** Particles from a point. from/to: the angle range in radians. Gentle gets one soft fading dot instead. */
 export function burst(ctx, x, y, { color = 'var(--stamp)', n = 10, reach = 46, size = 7, from = 0, to = Math.PI * 2, round = true, ms = 620 } = {}) {
+  if (isLighter() || isShmPaced()) {
+    const d = spawnPooled(ctx, `width:${size}px;height:${size}px;background:${color};${round ? 'border-radius:50%;' : ''}transform:translate(${x}px,${y}px);`);
+    live += 1;
+    let done = false;
+    ctx.after(Math.min(ms, 320), () => { if (done) return; done = true; drop(d); live -= 1; });
+    return;
+  }
   if (ctx.gentle) {
     const d = spawn(ctx, `width:${reach}px;height:${reach}px;margin:${-reach / 2}px 0 0 ${-reach / 2}px;transform:translate(${x}px,${y}px);border-radius:50%;background:${color};`);
     play(ctx, d, [{ opacity: 0 }, { opacity: 0.35 }, { opacity: 0 }], { duration: 500 });
     return;
   }
-  const count = Math.min(LITE ? Math.ceil(n * 0.5) : n, MAX_LIVE - live);
+  const count = Math.min(isLighter() ? 4 : LITE ? Math.ceil(n * 0.5) : n, MAX_LIVE - live);
   for (let i = 0; i < count; i++) {
     const a = from + ((to - from) * (i + ctx.rng())) / count;
     const dist = reach * (0.6 + ctx.rng() * 0.6);
     const px = x + Math.cos(a) * dist, py = y + Math.sin(a) * dist;
-    const d = spawnPooled(ctx, `width:${size}px;height:${size}px;background:${color};${round ? 'border-radius:50%;' : ''}will-change:transform;`);
+    const d = spawnPooled(ctx, `width:${size}px;height:${size}px;background:${color};${round ? 'border-radius:50%;' : ''}${isLighter() || isShmPaced() ? '' : 'will-change:transform;'}`);
     live += 1;
     const anim = ctx.anim(d, [{ transform: `translate(${x}px,${y}px) scale(1)`, opacity: 1 }, { transform: `translate(${px}px,${py}px) scale(.4)`, opacity: 0 }], { duration: ms, easing: 'cubic-bezier(.15,.7,.4,1)' });
     let done = false;   // finish then cancel would hand a pooled element back twice
@@ -138,7 +145,12 @@ export function burst(ctx, x, y, { color = 'var(--stamp)', n = 10, reach = 46, s
 
 /** Rings spreading from a point: how sound looks. Gentle gets a slower single ring. */
 export function rings(ctx, x, y, { color = 'var(--stamp)', n = 3, size = 90 } = {}) {
-  const count = ctx.gentle ? 1 : n;
+  if (isLighter() || isShmPaced()) {
+    const r = spawn(ctx, `left:${x}px;top:${y}px;width:${size}px;height:${size}px;margin:${-size / 2}px 0 0 ${-size / 2}px;box-sizing:border-box;border:3px solid ${color};border-radius:50%;opacity:0.6;`);
+    ctx.after(320, () => r.remove());
+    return;
+  }
+  const count = ctx.gentle || isLighter() ? 1 : n;
   for (let i = 0; i < count; i++) {
     const r = spawn(ctx, `left:${x}px;top:${y}px;width:${size}px;height:${size}px;margin:${-size / 2}px 0 0 ${-size / 2}px;box-sizing:border-box;border:3px solid ${color};border-radius:50%;`);
     play(ctx, r, [{ transform: 'scale(.3)', opacity: 0.9 }, { transform: 'scale(1.7)', opacity: 0 }], { duration: 800, delay: i * 170, easing: 'ease-out', fill: 'backwards' });
@@ -151,6 +163,10 @@ export function pop(ctx, x, y, text, { color = 'var(--stamp)', size = 22, ms = 1
   x = half * 2 >= w ? w / 2 : Math.max(half, Math.min(w - half, x));
   y = Math.max(size, Math.min(h - size, y));
   const e = spawn(ctx, `transform:translate(${x}px,${y}px) translate(-50%,-50%);color:${color};font-size:${size}px;font-weight:${weight};white-space:nowrap;text-shadow:0 1px 0 rgba(255,255,255,.35);`, text, parent);
+  if (isLighter() || isShmPaced()) {
+    ctx.after(Math.max(ms, 500), () => e.remove());
+    return e;
+  }
   const base = `translate(${x}px,${y}px) translate(-50%,-50%)`;
   const frames = ctx.gentle
     ? [{ opacity: 0 }, { opacity: 1, offset: 0.25 }, { opacity: 1, offset: 0.75 }, { opacity: 0 }]
@@ -237,11 +253,15 @@ export function spiralCanvas(ctx, css, parent, { px = 512, arms = 4, turns = 2, 
   stillFrame();
   ctx.frame((dt) => site.frame(dt));
   const turn = ctx.anim(c, [{ rotate: '0deg' }, { rotate: '360deg' }], { duration: turnMs, iterations: Infinity });
-  const hold = () => { if (ctx.gentle || seatOff(c)) turn.pause(); else if (turn.playState === 'paused' && !paused) turn.play(); };
+  const hold = () => { if (ctx.gentle || seatOff(c) || isLighter() || isShmPaced()) turn.pause(); else if (turn.playState === 'paused' && !paused) turn.play(); };
   let paused = false;
   ctx.on('pause', () => { paused = true; });
   ctx.on('resume', () => { paused = false; hold(); });
   hold();
+  ctx.after?.(0, hold);
   ctx.every(1000, hold);
+  const calmDoc = docOf(ctx);
+  calmDoc?.addEventListener?.('fuzz:calm-change', hold);
+  ctx.cleanup?.(() => calmDoc?.removeEventListener?.('fuzz:calm-change', hold));
   return { el: c, turn, off() { site.remove(); } };
 }

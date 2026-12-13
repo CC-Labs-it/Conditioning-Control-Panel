@@ -75,7 +75,7 @@ public partial class MainShellWindow
     // WPF MainWindow.ProfileSpiral.cs:122-137. Never put our block on a searched card.
     internal void RefreshProfileSpiralPlate()
     {
-        if (ProfilePage?.FindControl<Border>("ProfileSpiralPlate") is not { } plate) return;
+        if (ProfilePageIfCreated?.FindControl<Border>("ProfileSpiralPlate") is not { } plate) return;
         var block = _profileSpiralService?.Current;
         plate.IsVisible = block != null && _profileViewingSelf && !ProfileSpiralWithheld;
         if (plate.IsVisible) ProfilePage.FindControl<SpiralGlyph>("ProfileSpiralGlyph")?.Apply(block);

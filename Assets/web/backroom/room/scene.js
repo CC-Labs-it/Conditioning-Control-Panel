@@ -71,7 +71,11 @@ export async function createScene(o) {
   canvas.addEventListener('webglcontextrestored', () => { contextLost = false; say('room webgl context restored'); run(); });
 
   const budget = createRenderBudget(navigator, window.devicePixelRatio || 1);
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'default' });
+  const glCtx = (() => {
+    try { return canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' }); }
+    catch { return null; }
+  })();
+  const renderer = new T.WebGLRenderer({ canvas, ...(glCtx ? { context: glCtx } : {}), alpha: false, antialias: true, powerPreference: 'high-performance' });
   let dpr = budget.dpr(o.mount.clientWidth, o.mount.clientHeight);
   renderer.setPixelRatio(dpr);
   /* TONE MAPPING. ACES Filmic was taking half the chroma off the four hues this room is built out of - measured
@@ -136,7 +140,7 @@ export async function createScene(o) {
    * whole canvas, which is every frame but the ones with the Room Service panel up. */
   let pass = null;
   customization = await createCustomization({scene,loader,room,onPreview:view=>{catalogueView=view;},base:o.base,mount:o.mount,lex:o.lex,canvas,camera,isActive:()=>!pendingVisit&&!transition&&!seated&&!held&&!halted&&!suspended&&!customization?.opened});
-  const screens = await createScreens({ meshes: [...room.screens,...customization.screens], ads: o.ads, media: o.media, log: say });
+  const screens = await createScreens({ meshes: [...room.screens,...customization.screens], ads: o.ads, media: o.media, renderer, log: say });
   // Subtle cartridge refraction otherwise renders the entire room a second time.
   scene.traverse(node => { for (const m of [].concat(node.material || [])) {
     if (m.transmission > 0) { m.transmission = 0; m.needsUpdate = true; }

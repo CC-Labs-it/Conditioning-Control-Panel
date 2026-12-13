@@ -118,6 +118,9 @@
 
 import { t as lexT } from '../core/lexicon.js';
 import { isMobile, orientation } from '../core/device.js';
+import { canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas } from '../../shared/gif-canvas.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
 
 /* THE ONE MOBILE DECISION (core/device.js), asked the way room.js asks it, and
  * THREE-VALUED now for the reason room.js's is. It used to be
@@ -996,17 +999,35 @@ export function createScene(opts) {
 
   /* -------------------------------------------------------------- slides */
 
+  function disposeSlideMedia(elRoot) {
+    if (!elRoot || typeof elRoot.querySelectorAll !== 'function') return;
+    try {
+      const list = elRoot.querySelectorAll('canvas');
+      for (let i = 0; i < list.length; i += 1) {
+        if (isGifCanvas(list[i])) disposeGifCanvas(list[i]);
+      }
+    } catch (e) { /* noop */ }
+  }
+
+  function makeArtEl(srcUrl, cls) {
+    const useGif = ANIM_IMG_RE.test(String(srcUrl || '')) && canUseGifCanvas(doc, srcUrl);
+    const img = useGif ? createGifCanvas(doc, srcUrl) : doc.createElement('img');
+    img.className = cls;
+    if (!useGif) {
+      img.alt = '';
+      img.draggable = false;
+      img.src = srcUrl;
+    }
+    return img;
+  }
+
   function buildSlide(name) {
     const def = views[name] || {};
     const node = el('div', 'asc-slide');
     node.setAttribute('data-view', name);
 
-    const art = doc.createElement('img');
-    art.className = 'asc-art';
-    art.alt = '';
-    art.draggable = false;
+    const art = makeArtEl(artBase + (def.art || ''), 'asc-art');
     art.addEventListener('load', onResize);   // the fit race: refit when it decodes
-    art.src = artBase + (def.art || '');
     node.appendChild(art);
 
     /* PATCHES first (z2 in the sheet), hotspots after (z3) - the stacking is
@@ -1014,12 +1035,8 @@ export function createScene(opts) {
     for (let i = 0; i < patchRows.length; i += 1) {
       const p = patchRows[i];
       if (!p || p.view !== name || !Array.isArray(p.rect)) continue;
-      const im = doc.createElement('img');
-      im.className = 'asc-patch';
-      im.alt = '';
-      im.draggable = false;
+      const im = makeArtEl(artBase + (p.art || ''), 'asc-patch');
       placeRect(im, p.rect);
-      im.src = artBase + (p.art || '');
       if (p.when) live.push({ node: im, when: p.when, host: node });
       if (whenOn(p.when)) node.appendChild(im);
     }
@@ -1107,7 +1124,7 @@ export function createScene(opts) {
 
     if (reduced || !prev) {
       stage.appendChild(next);
-      if (prev) { dropFx(prev); try { prev.remove(); } catch (e) { /* noop */ } }
+      if (prev) { dropFx(prev); disposeSlideMedia(prev); try { prev.remove(); } catch (e) { /* noop */ } }
       slide = next;
     } else {
       /* start pose, then a frame, then go - the reflow is read for the same
@@ -1141,7 +1158,7 @@ export function createScene(opts) {
       /* The fx go WITH the plate, not before it: an outgoing slide keeps its
        * sign lit for the length of the crossfade, the way a room you are
        * walking away from does. */
-      later(function () { dropFx(prev); try { prev.remove(); } catch (e) { /* noop */ } }, ZOOM_MS + ZOOM_ARM_MS + 40);
+      later(function () { dropFx(prev); disposeSlideMedia(prev); try { prev.remove(); } catch (e) { /* noop */ } }, ZOOM_MS + ZOOM_ARM_MS + 40);
     }
 
     applyFlags();
@@ -1423,6 +1440,7 @@ export function createScene(opts) {
      * that can outlive the room: every record stops its own timer and its own
      * rAF here, and `fxStats().timers` is 0 on the next line. */
     dropFx(null);
+    disposeSlideMedia(root);
     if (typeof doc.removeEventListener === 'function') {
       try { doc.removeEventListener('visibilitychange', onVis); } catch (e) { /* noop */ }
     }

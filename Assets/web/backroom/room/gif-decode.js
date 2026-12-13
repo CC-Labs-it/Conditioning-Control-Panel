@@ -27,6 +27,8 @@ import { MEDIA_LIMITS, MediaLimitError, refusedMedia, boundedImageBytes, imageDi
 export const MAX_FPS = 30;
 export const MAX_EDGE = 384;
 const EXT = { gif: 'image/gif', webp: 'image/webp', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
+// Firefox can hang on backward ImageDecoder seeks; Chromium/WebView2/Electron rewind in place cleanly.
+const REOPEN_ON_REWIND = typeof navigator === 'undefined' || !/(Chrome|Chromium|Edg)\//i.test(navigator.userAgent || '');
 
 export const canAnimate = () => typeof ImageDecoder === 'function';
 
@@ -90,9 +92,8 @@ export async function decodedSource(url, { maxEdge = MAX_EDGE, maxFps = MAX_FPS,
     let index = 0, dueAt = 0, busy = false, closed = false, frames = 0;
     const show = (i, started) => {
       busy = true;
-      // Firefox can leave a backwards decode pending forever after the last frame.
-      // Reopen from the retained, bounded bytes when rewinding, including Motion still.
-      if (native && i < index) { decoder.close(); decoder = new ImageDecoder({ data, type }); }
+      // Reopen on rewind only on engines that need it (Firefox); Chromium/WebView2/Electron rewind in place.
+      if (native && REOPEN_ON_REWIND && i < index) { decoder.close(); decoder = new ImageDecoder({ data, type }); }
       return decoder.decode({ frameIndex: i }).then((r) => {
         if (closed) { r.image.close(); return; }
         const delay = r.image.duration ? r.image.duration / 1000 : 100;   // microseconds to ms

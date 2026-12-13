@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
 const hooks=registerHooks({resolve(specifier,context,next){
   const file={'three/webgpu':'three.webgpu.min.js','three/tsl':'three.tsl.min.js'}[specifier];
-  return file?{url:new URL('../vendor/three/build/'+file,import.meta.url).href,shortCircuit:true}:next(specifier,context);
+  return file?{url:new URL('../../vendor/three/'+file,import.meta.url).href,shortCircuit:true}:next(specifier,context);
 }});
 const {buildShadows}=await import('../render/shadows.js');
 const T=await import('three/webgpu');hooks.deregister();

@@ -23,7 +23,7 @@ globalThis.createImageBitmap = async () => ({ width: 800, height: 1000, close() 
 // the DtRH settings module imports from the web root ('/dtrh/...'), as the page serves it
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 registerHooks({ resolve(spec, ctx, next) { return spec.startsWith('/dtrh/') ? { url: pathToFileURL(path.join(webRoot, spec)).href, shortCircuit: true } : next(spec, ctx); } });
-const THREE = await import('../../../dtrh/vendor/three/three.module.min.js');
+const THREE = await import('../../../vendor/three/three.module.min.js');
 export const { mount } = await import('../play/index.js');
 
 /** A canvas that only keeps its listeners, 1280 by 720 CSS pixels. */

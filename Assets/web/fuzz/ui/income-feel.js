@@ -1,5 +1,5 @@
 /* Income is paid continuously by the sim. These little packets only show which widgets are working. */
-import { frameRect } from './perf.js';
+import { frameRect, isLighter, isShmPaced } from './perf.js';
 const budgets = new WeakMap();
 
 export function createTrailBudget() {
@@ -34,7 +34,7 @@ export function incomeFeel(ctx, source) {
   // The source index varies the cadence without drawing from gameplay randomness.
   const index = Math.max(0, ctx.state.order.indexOf(ctx.item.id));
   ctx.every(3600 + (index % 7) * 310, () => {
-    if (ctx.gentle || ctx.reduced || ctx.paused || !(ctx.rates().fps > 0)) return;
+    if (ctx.gentle || ctx.reduced || ctx.paused || isLighter() || isShmPaced() || !(ctx.rates().fps > 0)) return;
     if (!enabled()) return;
     const el = source();
     if (!el?.isConnected) return;

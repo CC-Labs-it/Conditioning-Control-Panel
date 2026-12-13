@@ -8,6 +8,8 @@
  * standalone. Escape never sends exit: it only pauses (host/hostEscape.js).
  */
 
+import { carrier } from '../../shared/carrier.js';
+
 export const PROTOCOL = 2;
 const HEARTBEAT_MS = 2000;
 const INIT_WAIT_MS = 3000;
@@ -110,7 +112,7 @@ export function mergeInit(base, m = {}) {
 }
 
 export function createBridge({ win = globalThis.window } = {}) {
-  const webview = win?.chrome?.webview || null;
+  const webview = carrier(win || null);   // WebView2, or the WebKitGTK string carrier in its shape
   const handlers = new Map();   // type -> Set(fn)
   const early = [];             // messages that came before any handler of their type
   const base = defaultInit({

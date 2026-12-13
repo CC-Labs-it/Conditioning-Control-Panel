@@ -208,11 +208,23 @@ export function viewSize() {
   return view;
 }
 
+/* Runtime lighter mode (desktop host caps.lighter / live setting 'lighter'): never mutates static LITE/CAPS/HEAT/BUDGET. */
+let lighter = false;
+let shmPaced = false;
+export function setLighter(on) { lighter = !!on; }
+export function isLighter() { return lighter; }
+export function setShmPaced(on) { shmPaced = !!on; }
+export function isShmPaced() { return shmPaced || (typeof document !== 'undefined' && !!document.body?.classList?.contains?.('shm-paced')); }
+
 /** Pixel ratio cap for canvases that redraw often. */
-export const canvasDpr = (cap = 2) => Math.min(CAPS ? Math.min(cap, 1.5) : cap, win?.devicePixelRatio || 1);
+export const canvasDpr = (cap = 2) => {
+  const w = typeof window !== 'undefined' ? window : win;
+  const maxCap = CAPS ? Math.min(cap, 1.5) : lighter ? Math.min(cap, 1) : cap;
+  return Math.min(maxCap, w?.devicePixelRatio || 1);
+};
 
 /** Milliseconds between repaints of a decorative canvas that runs at `fps` on a desktop. */
-export const paintEvery = (fps = 60) => 1000 / (CAPS ? Math.min(fps, 30) : fps);
+export const paintEvery = (fps = 60) => 1000 / (CAPS || lighter ? Math.min(fps, 30) : fps);
 
 let epoch = 0;
 const cache = new WeakMap();

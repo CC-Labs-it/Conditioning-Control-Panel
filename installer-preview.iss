@@ -14,8 +14,8 @@
 ; /Sccpsign=..., see handoff-1207/linux-candidate/CUT.md).
 
 #define MyAppName "Conditioning Control Panel Preview"
-#define MyAppVersion "7.4.7"
-#define MyAppPreviewBuild "1212"
+#define MyAppVersion "7.4.8"
+#define MyAppPreviewBuild "1213"
 #define MyAppPublisher "CodeBambi"
 #define MyAppURL "https://github.com/CC-Labs-it/Conditioning-Control-Panel"
 #define MyAppExeName "CCP.Avalonia.exe"

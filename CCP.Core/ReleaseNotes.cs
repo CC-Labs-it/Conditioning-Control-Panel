@@ -4,11 +4,22 @@ namespace ConditioningControlPanel
     public static class ReleaseNotes
     {
         public const string Current =
-            "v7.4.7 - The Naughty List\n" +
+            "v7.4.8 - The Naughty List\n" +
             "\n" +
-            "the Hypnodrome leaves the screen and goes into your Quest headset with this one, for Prime, with the CCP app on your PC doing the heavy lifting. the new things come first, and everything the 7.4.6 pre-release brought is recapped under them for anyone who skipped it.\n" +
+            "this one is the big tidy-up after the tester rounds, with the Dressing Room growing a few new tricks on the side. the new things come first, and everything 7.4.7 and the 7.4.6 pre-release brought is recapped under them for anyone who skipped them.\n" +
             "\n" +
-            "VR IN YOUR HEADSET (PRIME)\n" +
+            "NEW IN 7.4.8\n" +
+            "- Lockdown no longer freezes the app when a mandatory video ends, and if the app's windows ever stop answering for 15 seconds during a Lockdown, the Lockdown ends by itself and every effect and sound stops.\n" +
+            "- the lock card stays on top while effects run instead of flashing, and the companion tube no longer flickers during a Deeper video.\n" +
+            "- the Dressing Room saves whole outfits in slots, lets each mod keep its own 3D outfit, takes a photo of your look, frames the feet and filters to the items you own. any mod can now wear the 3D avatar in its tube, from the Customise window.\n" +
+            "- every toy has its own timing setting, for the toy that always answers a little late.\n" +
+            "- videos the companion opens show up in the Media Log, retired HypnoTube links are dropped from the companion's picks, and activating a prompt keeps your AI settings as you had them.\n" +
+            "- pictures in the 3D games load through one shared picture sheet, which makes Terms & Conditioning, Racing Thoughts and Down the Rabbit Hole run smoother.\n" +
+            "- on Linux, other apps get their volume back after CCP lowered them for a clip, and the 3D games open in their own window.\n" +
+            "- the delete account warning says in capitals that there is no undo.\n" +
+            "- a pile of smaller repairs from the tester rounds: the in-app browser after a maximise, EMI no longer covering the Clear button, snow on the Skill Tree icons, and the fog trail behind the bouncing words.\n" +
+            "\n" +
+            "FROM 7.4.7: VR IN YOUR HEADSET (PRIME)\n" +
             "- the panel has a new VR page. open app.cclabs.app/vr in the headset's browser and type the code the headset shows into the VR page on your PC to pair the two, and only ever type a code your own headset shows you, because that code signs the headset in to your account.\n" +
             "- once the headset is paired you can pick from the VR page on your PC or from inside the headset: Watch puts Drift or a catalogue session around you, and Play starts one of the 48 levels, each with its own picture in the list.\n" +
             "- when the headset plays a catalogue video, that video's HypnoTube page opens on your PC in plain view and muted while the headset plays the video, so keep the CCP app open while you are under.\n" +
@@ -16,7 +27,7 @@ namespace ConditioningControlPanel
             "- catalogue videos that have a VR version wear a VR tag, and the launcher, the Play page and Exclusives all have a door to the VR page.\n" +
             "- the panic key stops the headset too, and VR waits while a Lockdown runs.\n" +
             "\n" +
-            "NEW IN 7.4.7\n" +
+            "ALSO FROM 7.4.7\n" +
             "- twelve new picture niches from Scrolller show up in every picture picker: Men, Femboy, Trans, Chastity, Femdom, Feet, Bondage & Fetish, MILF, Curvy, Lingerie, Big Tits and Lesbian. BBC now pulls from more places than before.\n" +
             "- Terms & Conditioning has a Niches row in its Options, where you can keep the theme's own pictures, add up to three of CCP's niches beside them, or untick Keep to see only the niches you picked.\n" +
             "- the companion on the Bambi mod answers small talk again instead of handing you a video for every hello, and still names one when you ask for something to watch or hear.\n" +

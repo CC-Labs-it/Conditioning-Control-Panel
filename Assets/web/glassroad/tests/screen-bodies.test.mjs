@@ -15,8 +15,8 @@ import { getGoonworksLayout } from '../track/goonworks-layout.js';
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
   const files = { three: 'three.webgpu.min.js', 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-  if (specifier.startsWith('three/addons/')) return { url: new URL('../vendor/three/addons/' + specifier.slice(13), import.meta.url).href, shortCircuit: true };
-  return files[specifier] ? { url: new URL('../vendor/three/build/' + files[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context);
+  if (specifier.startsWith('three/addons/')) return { url: new URL('../../vendor/three/addons/' + specifier.slice(13), import.meta.url).href, shortCircuit: true };
+  return files[specifier] ? { url: new URL('../../vendor/three/' + files[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context);
 } });
 const { Mesh, Matrix4, Vector3, Raycaster, Scene } = await import('three/webgpu');
 const { screenBodyGeometry, screenBodyMaterial } = await import('../render/screenBody.js');

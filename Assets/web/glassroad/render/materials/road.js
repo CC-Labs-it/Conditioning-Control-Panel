@@ -18,7 +18,7 @@
  * under the surface (road-bands-mask turned to run along the road when the art is in).
  */
 import { MeshBasicNodeMaterial, DoubleSide, DataTexture, RGBAFormat, UnsignedByteType, LinearFilter, NearestFilter, RepeatWrapping, ClampToEdgeWrapping } from 'three/webgpu';
-import { uniform, uv, sin, fract, mix, smoothstep, float, vec2, vec3, texture, normalWorld, positionWorld, cameraPosition,
+import { Fn, If, uniform, uv, sin, fract, mix, smoothstep, float, vec2, vec3, vec4, texture, normalWorld, positionWorld, cameraPosition,
   normalize, dot, pow, abs, clamp, max, min, reflect, floor, hash, length, atan, step, exp, select, fwidth, attribute } from 'three/tsl';
 import { LOOK } from '../look.js';
 import { SPECTRUM_LOOK, patternZones, patternBytes, fitPeriod, trackTableWidth, trackTableMax } from '../spectrum.js';
@@ -135,55 +135,85 @@ function patternTexture(track, S) {
 }
 
 /**
- * The five patterns at lateral u, stream coordinate a (both metres). Returns [{ x, l }] in PATTERNS order:
+ * Evaluate pattern index (0..4) at lateral u, stream coordinate a (both metres). Returns { x, l }:
  * x a ramp coordinate (wraps), l a line / glow share 0..1. calm fades lines that cross the road.
  */
-function patterns(u, a, per, S, calm, spin) {
+const edgeLine = (f, w, px) => aaLineN(cellD(f), w, px, 1);
+function patternDerivs(u, a, per, S, spin) {
   const au = abs(u);
-  // every line (lane, checker, ring, weave) is a cell line: widened to a pixel, melted past one (aaLineN)
-  const edgeLine = (f, w, px) => aaLineN(cellD(f), w, px, 1);
-  // 0 streaming lanes: hue flows down each lane; steady lane lines; light packets run toward you
-  const lu = u.div(S.laneW), k = floor(lu), e = fract(lu), luPx = fwidth(lu);
-  const line0 = aaLineN(cellD(e).mul(S.laneW), S.laneLineW, luPx.mul(S.laneW), S.laneW);
-  const pa = a.div(per.packet), pf = fract(pa.add(hash(k.add(11.3)))), pk = float(1).sub(pf);
-  // the packet's head is the fract wrap (a hard step): blended over a pixel of the stream coordinate
-  const head = smoothstep(0, max(fwidth(pa).mul(AA.lineMul * 1.5), 1e-4), pf);
-  const packet = pow(smoothstep(1 - S.packetLen, 1, pk), 2).mul(head).mul(float(1).sub(smoothstep(0.18, 0.42, abs(e.sub(0.5)))))
-    .mul(step(1 - S.packetShare, hash(k.add(3.7))));
-  // the lane hue steps at each lane line (the line covers the join; far off the steps blend and melt)
-  const p0 = { x: aaFloorN(lu, luPx, meltN(luPx)).mul(S.laneHueStep).add(a.div(per.ramp)), l: max(line0.mul(0.8), packet.mul(S.packetGain / S.lineGain)) };
-  // 1 chevrons pointing up the road: a solid hue per chevron (chevronHueSteps whole chevron lengths of
-  // ramp apart, so the wrap stays seamless), a hot leading edge, a soft smear behind
-  const cv = a.add(au.mul(S.chevronSlope)).div(per.chevron), cf = fract(cv), cm = cf.mul(per.chevron);
-  const cvPx = fwidth(cv), cvMelt = meltN(cvPx), cvF = aaFloorN(cv, cvPx, cvMelt);
-  // the hard side of the leading edge (the wrap, cf 1 to 0) blended over a pixel; far off the run melts flat
-  const ahead = float(1).sub(smoothstep(0, max(cvPx.mul(AA.lineMul), 1e-4), float(1).sub(cf)));
-  const chev = max(max(float(1).sub(smoothstep(0, S.chevronEdgeM, cm)), float(1).sub(smoothstep(0, per.chevron * 0.5, cm)).mul(0.3)), ahead);
-  const p1 = { x: cvF.add(smoothstep(0, 1, clamp(cv.sub(cvF), 0, 1)).mul(0.4)).mul(S.chevronHueSteps * per.chevron / per.ramp).add(au.mul(0.01)),
-    l: mix(chev, Math.min(1, (S.chevronEdgeM * 0.5 + per.chevron * 0.075) / per.chevron), cvMelt).mul(calm) };
-  // 2 warped checker: two hue families half a ramp apart, swapping cell by cell
+  const lu = u.div(S.laneW).toVar(), luPx = fwidth(lu).toVar();
+  const pa = a.div(per.packet).toVar(), paPx = fwidth(pa).toVar();
+  const cv = a.add(au.mul(S.chevronSlope)).div(per.chevron).toVar(), cvPx = fwidth(cv).toVar();
   const uw = u.add(sin(a.mul(TAU / per.warpA).add(u.mul(0.3))).mul(0.9));
   const aw = a.add(sin(u.mul(0.55).add(a.mul(TAU / per.warpB))).mul(1.4));
-  const cx = uw.div(S.checkerM), cy = aw.div(per.checker), cxPx = fwidth(cx), cyPx = fwidth(cy);
-  const par = xorN(aaParityN(cx, cxPx), aaParityN(cy, cyPx));
-  const p2 = { x: par.mul(0.5).add(aaFloorN(cy, cyPx, meltN(cyPx)).mul(per.checker / per.ramp)),
-    l: max(edgeLine(fract(cx), 0.03, cxPx), edgeLine(fract(cy), 0.03, cyPx).mul(calm)) };
-  // 3 spiral rings: a two-armed spiral every ring cell, turning inward (clockwise from above)
-  const cc = fract(a.div(per.ring)), cvr = cc.sub(0.5).mul(per.ring);
-  const r = length(vec2(u, cvr)), ang = atan(u, cvr);
-  const sp = r.div(S.ringW).sub(ang.mul(S.ringArms / TAU)).add(spin);
-  const seamFade = float(1).sub(smoothstep(0.3, 0.48, abs(cc.sub(0.5))));
-  // colour: the plain flow plus a bounded spiral swing (a sine of the spiral phase, seamless across the
-  // atan cut, faded out at the cell seams; never a mix of two far apart ramp coordinates, which would
-  // sweep the whole ramp in a few metres); the lines keep to a disc of ringLineR so no flat arcs strobe past
-  const swing = sin(r.mul(TAU / S.ringHueM).sub(ang)).mul(S.ringSwing).mul(seamFade);
-  const p3 = { x: a.div(per.ramp).add(au.mul(0.05)).add(swing), l: edgeLine(fract(sp), 0.09, fwidth(sp)).mul(smoothstep(0.3, 1, r)).mul(smoothstep(S.ringLineR[0], S.ringLineR[1], r)).mul(seamFade).mul(calm) };
+  const cx = uw.div(S.checkerM).toVar(), cy = aw.div(per.checker).toVar();
+  const cxPx = fwidth(cx).toVar(), cyPx = fwidth(cy).toVar();
+  const cc = fract(a.div(per.ring)).toVar(), cvr = cc.sub(0.5).mul(per.ring);
+  const r = length(vec2(u, cvr)).toVar(), ang = atan(u, cvr).toVar();
+  const sp = r.div(S.ringW).sub(ang.mul(S.ringArms / TAU)).add(spin).toVar(), spPx = fwidth(sp).toVar();
+  const q1 = au.add(a).div(per.weave).toVar(), q2 = a.sub(au).div(per.weave).toVar();
+  const qPx = max(fwidth(q1), fwidth(q2)).toVar();
+  return { lu, luPx, pa, paPx, cv, cvPx, cx, cy, cxPx, cyPx, cc, r, ang, sp, spPx, q1, q2, qPx };
+}
+function patternAt(index, u, a, per, S, calm, spin, d = null) {
+  const au = abs(u);
+  if (index === 0) {
+    // 0 streaming lanes: hue flows down each lane; steady lane lines; light packets run toward you
+    const lu = d ? d.lu : u.div(S.laneW), k = floor(lu), e = fract(lu), luPx = d ? d.luPx : fwidth(lu);
+    const line0 = aaLineN(cellD(e).mul(S.laneW), S.laneLineW, luPx.mul(S.laneW), S.laneW);
+    const pa = d ? d.pa : a.div(per.packet), pf = fract(pa.add(hash(k.add(11.3)))), pk = float(1).sub(pf);
+    const paPx = d ? d.paPx : fwidth(pa);
+    const head = smoothstep(0, max(paPx.mul(AA.lineMul * 1.5), 1e-4), pf);
+    const packet = pow(smoothstep(1 - S.packetLen, 1, pk), 2).mul(head).mul(float(1).sub(smoothstep(0.18, 0.42, abs(e.sub(0.5)))))
+      .mul(step(1 - S.packetShare, hash(k.add(3.7))));
+    return { x: aaFloorN(lu, luPx, meltN(luPx)).mul(S.laneHueStep).add(a.div(per.ramp)), l: max(line0.mul(0.8), packet.mul(S.packetGain / S.lineGain)) };
+  }
+  if (index === 1) {
+    // 1 chevrons pointing up the road
+    const cv = d ? d.cv : a.add(au.mul(S.chevronSlope)).div(per.chevron), cf = fract(cv), cm = cf.mul(per.chevron);
+    const cvPx = d ? d.cvPx : fwidth(cv), cvMelt = meltN(cvPx), cvF = aaFloorN(cv, cvPx, cvMelt);
+    const ahead = float(1).sub(smoothstep(0, max(cvPx.mul(AA.lineMul), 1e-4), float(1).sub(cf)));
+    const chev = max(max(float(1).sub(smoothstep(0, S.chevronEdgeM, cm)), float(1).sub(smoothstep(0, per.chevron * 0.5, cm)).mul(0.3)), ahead);
+    return { x: cvF.add(smoothstep(0, 1, clamp(cv.sub(cvF), 0, 1)).mul(0.4)).mul(S.chevronHueSteps * per.chevron / per.ramp).add(au.mul(0.01)),
+      l: mix(chev, Math.min(1, (S.chevronEdgeM * 0.5 + per.chevron * 0.075) / per.chevron), cvMelt).mul(calm) };
+  }
+  if (index === 2) {
+    // 2 warped checker: two hue families half a ramp apart, swapping cell by cell
+    let cx, cy, cxPx, cyPx;
+    if (d) { ({ cx, cy, cxPx, cyPx } = d); }
+    else {
+      const uw = u.add(sin(a.mul(TAU / per.warpA).add(u.mul(0.3))).mul(0.9));
+      const aw = a.add(sin(u.mul(0.55).add(a.mul(TAU / per.warpB))).mul(1.4));
+      cx = uw.div(S.checkerM); cy = aw.div(per.checker); cxPx = fwidth(cx); cyPx = fwidth(cy);
+    }
+    const par = xorN(aaParityN(cx, cxPx), aaParityN(cy, cyPx));
+    return { x: par.mul(0.5).add(aaFloorN(cy, cyPx, meltN(cyPx)).mul(per.checker / per.ramp)),
+      l: max(edgeLine(fract(cx), 0.03, cxPx), edgeLine(fract(cy), 0.03, cyPx).mul(calm)) };
+  }
+  if (index === 3) {
+    // 3 spiral rings: a two-armed spiral every ring cell, turning inward (clockwise from above)
+    let cc, r, ang, sp, spPx;
+    if (d) { ({ cc, r, ang, sp, spPx } = d); }
+    else {
+      cc = fract(a.div(per.ring));
+      const cvr = cc.sub(0.5).mul(per.ring);
+      r = length(vec2(u, cvr)); ang = atan(u, cvr);
+      sp = r.div(S.ringW).sub(ang.mul(S.ringArms / TAU)).add(spin);
+      spPx = fwidth(sp);
+    }
+    const seamFade = float(1).sub(smoothstep(0.3, 0.48, abs(cc.sub(0.5))));
+    const swing = sin(r.mul(TAU / S.ringHueM).sub(ang)).mul(S.ringSwing).mul(seamFade);
+    return { x: a.div(per.ramp).add(au.mul(0.05)).add(swing), l: edgeLine(fract(sp), 0.09, spPx).mul(smoothstep(0.3, 1, r)).mul(smoothstep(S.ringLineR[0], S.ringLineR[1], r)).mul(seamFade).mul(calm) };
+  }
   // 4 kaleidoscope weave: mirrored across the centre, two diagonal strand sets going over and under
-  const q1 = au.add(a).div(per.weave), q2 = a.sub(au).div(per.weave), qPx = max(fwidth(q1), fwidth(q2));
+  let q1, q2, qPx;
+  if (d) { ({ q1, q2, qPx } = d); }
+  else {
+    q1 = au.add(a).div(per.weave); q2 = a.sub(au).div(per.weave); qPx = max(fwidth(q1), fwidth(q2));
+  }
   const over = xorN(aaParityN(q1, qPx), aaParityN(q2, qPx));
   const strand = mix(fract(q2), fract(q1), over);
-  const p4 = { x: over.mul(0.33).add(a.div(per.ramp)).add(au.mul(0.02)), l: edgeLine(strand, 0.08, qPx).mul(calm) };
-  return [p0, p1, p2, p3, p4];
+  return { x: over.mul(0.33).add(a.div(per.ramp)).add(au.mul(0.02)), l: edgeLine(strand, 0.08, qPx).mul(calm) };
 }
 
 export function createRoadMaterial(pal, art = null, track = null) {
@@ -218,21 +248,28 @@ export function createRoadMaterial(pal, art = null, track = null) {
   const melody = sin(dAhead.mul(TAU / M.melodyLambdaM).sub(mu.t.mul(TAU * M.melodyHz))).mul(env.a)
     .add(sin(dAhead.mul(TAU / (M.melodyLambdaM * 0.37))).mul(env.r).mul(0.5)).mul(mu.melody);
   // the trigger shatter: glass shards fixed to the road (a cell grid in road metres), hue shifted apart
-  const cp = vec2(uRaw, p.y).div(M.shardM), ci = floor(cp), cf = fract(cp);
-  let F1 = float(9), F2 = float(9), shardId = float(0);
-  for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) {
-    const cid = ci.add(vec2(ox, oy));
-    const h1 = hash(cid.x.add(cid.y.mul(113.1))), h2 = hash(cid.x.mul(17.3).add(cid.y.mul(29.7)).add(5.1));
-    const d = length(vec2(ox, oy).add(vec2(h1, h2)).sub(cf));
-    F2 = min(F2, max(F1, d)); shardId = select(d.lessThan(F1), h1, shardId); F1 = min(F1, d);
-  }
-  const crack = float(1).sub(smoothstep(M.crackW[0], M.crackW[1], F2.sub(F1))).mul(mu.shatter).mul(near);
-  const shardHue = shardId.sub(0.5).mul(M.shardHue).mul(mu.shatter);
+  const shatterOut = Fn(() => {
+    const res = vec2(0, 0).toVar();
+    If(mu.shatter.greaterThan(0.001), () => {
+      const cp = vec2(uRaw, p.y).div(M.shardM), ci = floor(cp), cf = fract(cp);
+      const F1 = float(9).toVar(), F2 = float(9).toVar(), shardId = float(0).toVar();
+      for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) {
+        const cid = ci.add(vec2(ox, oy));
+        const h1 = hash(cid.x.add(cid.y.mul(113.1))), h2 = hash(cid.x.mul(17.3).add(cid.y.mul(29.7)).add(5.1));
+        const d = length(vec2(ox, oy).add(vec2(h1, h2)).sub(cf));
+        If(d.lessThan(F1), () => { F2.assign(F1); F1.assign(d); shardId.assign(h1); }).ElseIf(d.lessThan(F2), () => { F2.assign(d); });
+      }
+      res.x.assign(float(1).sub(smoothstep(M.crackW[0], M.crackW[1], F2.sub(F1))).mul(mu.shatter).mul(near));
+      res.y.assign(shardId.sub(0.5).mul(M.shardHue).mul(mu.shatter));
+    });
+    return res;
+  })();
+  const crack = shatterOut.x, shardHue = shatterOut.y;
   const ramp = pal.rampRoad ? (x) => pal.rampRoad(x) : pal.ramp ? (x) => pal.ramp(x) : (x) => mix(pal.col(0), pal.col(1), sin(x.mul(TAU)).mul(0.5).add(0.5));
   const skyRamp = pal.ramp ? (x) => pal.ramp(x) : ramp;
 
-  // which pattern (a before the boundary, b after) and the V sweep between them
-  const pats = patterns(uL, a, per, S, calm, flow.div(per.spin));
+  // which pattern (a before the boundary, b after) and the V sweep between them, uniform/branch gated per active pattern
+  const spin = flow.div(per.spin);
   let xa = float(0), xb = float(0), la = float(0), lb = float(0), tB = float(0);
   if (track) {
     const n = Math.max(2, Math.ceil(lapM)), step1 = lapM / n;
@@ -241,11 +278,25 @@ export function createRoadMaterial(pal, art = null, track = null) {
     const centre = floor(p.y.div(step1)).add(0.5).mul(step1);
     const edgeS = centre.add(row.b.mul(255).sub(128).mul(0.5));
     tB = smoothstep(0, 1, clamp(p.y.sub(edgeS).add(au.mul(S.sweepSlope)).div(S.sweepSoftM).mul(0.5).add(0.5), 0, 1));
-    pats.forEach((q, i) => {
-      const wa = clamp(float(1).sub(abs(ia.sub(i))), 0, 1), wb = clamp(float(1).sub(abs(ib.sub(i))), 0, 1);
-      xa = xa.add(q.x.mul(wa)); la = la.add(q.l.mul(wa)); xb = xb.add(q.x.mul(wb)); lb = lb.add(q.l.mul(wb));
-    });
-  } else { xa = xb = pats[0].x; la = lb = pats[0].l; }
+    const pat = Fn(() => {
+      // Precompute fwidth derivatives in uniform control flow before non-uniform pattern branches (WGSL requirement).
+      const d = patternDerivs(uL, a, per, S, spin);
+      const res = vec4(0, 0, 0, 0).toVar();
+      for (let i = 0; i < 5; i++) {
+        const wa = clamp(float(1).sub(abs(ia.sub(i))), 0, 1), wb = clamp(float(1).sub(abs(ib.sub(i))), 0, 1);
+        If(max(wa, wb).greaterThan(0.001), () => {
+          const q = patternAt(i, uL, a, per, S, calm, spin, d);
+          res.x.addAssign(q.x.mul(wa)); res.y.addAssign(q.x.mul(wb));
+          res.z.addAssign(q.l.mul(wa)); res.w.addAssign(q.l.mul(wb));
+        });
+      }
+      return res;
+    })();
+    xa = pat.x; xb = pat.y; la = pat.z; lb = pat.w;
+  } else {
+    const p0 = patternAt(0, uL, a, per, S, calm, spin);
+    xa = xb = p0.x; la = lb = p0.l;
+  }
   xa = xa.add(shardHue); xb = xb.add(shardHue);
 
   // edges and centre: a steady bright edge lane and a calm centre line frame the racing line; the music

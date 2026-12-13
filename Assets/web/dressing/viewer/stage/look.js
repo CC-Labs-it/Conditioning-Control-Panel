@@ -61,7 +61,11 @@ function skinPatch(mat, u, isFace) {
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u);
     let lights = THREE.ShaderChunk.lights_physical_pars_fragment;
-    const line = 'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );';
+    const line187 = 'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );';
+    const line186 = 'reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseContribution ) * ( 1.0 - F );';
+    const has187 = lights.includes(line187);
+    const line = has187 ? line187 : line186;
+    const brdf = has187 ? 'diffuseBRDF' : 'BRDF_Lambert( material.diffuseContribution )';
     if (!lights.includes(line)) { console.warn('[stage] skin patch point not found'); return; }
     // Diffuse uses the blurred normal; only a soft warm glow wraps past the terminator.
     lights = lights.replace(line, `
@@ -70,7 +74,7 @@ function skinPatch(mat, u, isFace) {
       vec3 sW = skinWrap;
       vec3 sWrapNL = saturate( ( vec3( sNL ) + sW ) / ( 1.0 + sW ) );
       vec3 sBleed = max( sWrapNL - vec3( sPlain ), 0.0 ) * skinTint * pow( 1.0 - sPlain, 1.5 );
-      reflectedLight.directDiffuse += ( vec3( sPlain ) + sBleed ) * directLight.color * diffuseBRDF * ( 1.0 - F );`);
+      reflectedLight.directDiffuse += ( vec3( sPlain ) + sBleed ) * directLight.color * ${brdf} * ( 1.0 - F );`);
     const head = `uniform vec3 skinWrap;\nuniform vec3 skinTint;\nuniform float skinSat;\nuniform vec3 skinTone;
 uniform float skinDiffNrm;\nuniform float skinDiffBias;\nuniform float skinRoughMul;
 uniform float lipSat;\nuniform float skinLift;\nuniform float lipRough;\nuniform float lipOn;\nvec3 skinDiffN;\nfloat lipM = 0.0;\n${MAKEUP_HEAD}`;

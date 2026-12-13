@@ -62,7 +62,7 @@ export async function mount(ctx) {
   const hostBack = !!ctx.hostBack;
   let diagnostics = null;
   const q = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
-  const readAccess = () => breakoutAccess(ctx.breakout, { hosted: !!globalThis.chrome?.webview, demo: !globalThis.chrome?.webview && q.get('demo') === '1' });
+  const readAccess = () => breakoutAccess(ctx.breakout, { hosted: desktopHosted(), demo: !desktopHosted() && q.get('demo') === '1' });
   let access = readAccess();
   const renderBudget = createRenderBudget(q.has('software') || prefersSoftwareCanvas());
   let budgetResize = false;
@@ -96,7 +96,7 @@ export async function mount(ctx) {
   let menuOpen = true, flavourOpen = false;
   let selectedMode = q.get('endless') === '1' ? 'endless' : 'story';
   // A preview link is a local dev aid: hosted, it would overwrite the player's real checkpoint at its first boundary.
-  let savedRun = readCheckpoint(store), previewRun = globalThis.chrome?.webview ? null : previewCheckpoint(q), startFresh = false;
+  let savedRun = readCheckpoint(store), previewRun = desktopHosted() ? null : previewCheckpoint(q), startFresh = false;
   let activeEndless = false, boundary = null, constructingGame = false, lastBoardLabel = '';
   function menuRun() { return startFresh ? null : previewRun || savedRun; }
   function syncModeMenu() {
@@ -280,7 +280,7 @@ export async function mount(ctx) {
     for (const key of WORD_KEYS) { const b = document.createElement('button'); b.type = 'button'; b.dataset.word = key; b.textContent = key.toLowerCase(); wordsRow.appendChild(b); }
     // Hidden for now (owner, 2026-09-21): players see no gear and no panel, and a panel left open last time stays shut.
     // F2 still brings both back for whoever knows it; ?dev or the dev.html harness opens with them showing.
-    const tools = !globalThis.chrome?.webview && (q.has('dev') || (typeof location !== 'undefined' && location.pathname.endsWith('/dev.html')));
+    const tools = !desktopHosted() && (q.has('dev') || (typeof location !== 'undefined' && location.pathname.endsWith('/dev.html')));
     ui.gear.hidden = !tools;
     setDevOpen(tools && store.get(DEV_KEY) === '1');
     syncModeMenu();

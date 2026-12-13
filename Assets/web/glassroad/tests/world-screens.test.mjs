@@ -63,7 +63,7 @@ test('world faces clear every stacked road, authored solid, other picture and op
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
   const files = { 'three': 'three.webgpu.min.js', 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-  return files[specifier] ? { url: new URL('../vendor/three/build/' + files[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context);
+  return files[specifier] ? { url: new URL('../../vendor/three/' + files[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context);
 } });
 const { Group, InstancedMesh, BoxGeometry, MeshBasicNodeMaterial, Matrix4, PerspectiveCamera, Frustum } = await import('three/webgpu');
 const { buildMainframe } = await import('../render/mainframe.js');

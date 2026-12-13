@@ -138,7 +138,11 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
   // this is a fullscreen fill-rate app, not a widget the OS should power-sip
   // headset proof switch (VR wave 9b, lane C): ?off=msaa drops the multisampling the XR layer takes from this
   const msaaOff = Q.xr && /[?&]off=[^&#]*\bmsaa\b/i.test(location.search || '');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: Q.antialias && !msaaOff, alpha: true, powerPreference: 'high-performance' });
+  const glCtx = !headsetOffered ? (() => {
+    try { return canvas.getContext('webgl2', { alpha: false, antialias: Q.antialias && !msaaOff, powerPreference: 'high-performance' }); }
+    catch { return null; }
+  })() : null;
+  const renderer = new THREE.WebGLRenderer({ canvas, ...(glCtx ? { context: glCtx } : {}), antialias: Q.antialias && !msaaOff, alpha: false, powerPreference: 'high-performance' });
 
   // Adaptive resolution: the tier caps DPR, then a governor in the frame loop
   // trims the render scale on the fly to hold framerate on weak phones (and
@@ -148,14 +152,24 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
   const DPR_MIN = Math.min(DPR_CAP, Q.tier === 'mobile' ? 0.75 : 1.0);
   let dprScale = Q.tier === 'mobile' ? 0.8 : 1; // mobile starts conservative, then adapts
   const effectiveDpr = () => Math.max(DPR_MIN, DPR_CAP * dprScale);
-  function applyDpr() {
-    renderer.setPixelRatio(effectiveDpr());
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    if (composer) composer.setSize(window.innerWidth, window.innerHeight);
+  let lastAppliedDpr = effectiveDpr();
+  let lastAppliedW = window.innerWidth;
+  let lastAppliedH = window.innerHeight;
+  function applyDpr(force = false) {
+    const dpr = effectiveDpr();
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    if (!force && Math.abs(dpr - lastAppliedDpr) < 1e-3 && w === lastAppliedW && h === lastAppliedH) return;
+    lastAppliedDpr = dpr;
+    lastAppliedW = w;
+    lastAppliedH = h;
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(w, h);
+    if (composer) composer.setSize(w, h);
   }
-  renderer.setPixelRatio(effectiveDpr());
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setClearColor(0x000000, 0); // let the CSS gradient show through
+  renderer.setPixelRatio(lastAppliedDpr);
+  renderer.setSize(lastAppliedW, lastAppliedH);
+  renderer.setClearColor(FOG_COLOR, 1); // opaque tunnel encloses camera; matches WebXR clear
 
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(FOG_COLOR, FOG_DENSITY);
@@ -895,6 +909,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
   // While presenting the scene renders straight to the session through the head
   // camera: post-processing cannot draw into an XR session.
   function render(presenting) {
+    if (renderer.getContext?.()?.isContextLost?.()) return;
     if (presenting) renderer.render(scene, xrCore.head);
     else if (composer) composer.render(); else renderer.render(scene, camera);
   }
@@ -1035,7 +1050,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
         // CSS gradient shows through it, in a session nothing does, so clear to the fog
         onStart: () => { renderer.setClearColor(FOG_COLOR, 1); },
         onEnd: () => {
-          renderer.setClearColor(0x000000, 0);
+          renderer.setClearColor(FOG_COLOR, 1);
           perfEMA = 1 / 60; perfCooldown = 1.5;   // the governor starts fresh on the flat page
           clock.getDelta();
           applyResize();                          // size, aspect and projection back to the window
@@ -1066,7 +1081,7 @@ export async function start({ canvas, hud, tier, media, challenge, game = null }
     if (xrPresenting()) return;   // re-run when the session ends
     const w = window.innerWidth, h = window.innerHeight;
     camera.aspect = w / h; camera.updateProjectionMatrix();
-    applyDpr(); // re-applies the governed render scale at the new viewport size
+    applyDpr(true); // re-applies the governed render scale at the new viewport size
   }
   function onResize() {
     clearTimeout(resizeTimer);

@@ -55,7 +55,7 @@ globalThis.requestAnimationFrame = () => 0;
 globalThis.cancelAnimationFrame = () => {};
 try { Object.defineProperty(globalThis, 'localStorage', { value: { getItem: () => null, setItem() {}, removeItem() {} }, configurable: true, writable: true }); } catch (e) { /* ignore */ }
 
-const THREE = await import('../vendor/three/three.module.min.js');
+const THREE = await import('../../vendor/three/three.module.min.js');
 const { createChaosField, onChaosField } = await import('../game/chaosField.js');
 const { buildPlain, buildDarter } = await import('../game/variants.js');
 const { createXrField } = await import('../game/xrField.js');

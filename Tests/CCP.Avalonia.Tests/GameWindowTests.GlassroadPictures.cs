@@ -282,4 +282,289 @@ public sealed partial class GameWindowTests
             (s.GlassroadPictures, s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode) = old;
         }
     });
+
+    [Fact]
+    public void GlassroadPictures_OwnMediaFolderPickerPersistsServesSafelyAndClears() => RunGlassroad((_, _, _) =>
+    {
+        var s = CoreSettings.Current;
+        var prevFolder = s.GlassroadMediaFolder;
+        var prevAssets = CorePaths.EffectiveAssetsProvider;
+        var root = Directory.CreateTempSubdirectory("gr-folder-pick-");
+        var assets = Directory.CreateTempSubdirectory("gr-assets-fallback-");
+        var outside = Directory.CreateTempSubdirectory("gr-outside-");
+        try
+        {
+            var pickedDir = Path.Combine(root.FullName, "ccp media");
+            Directory.CreateDirectory(Path.Combine(pickedDir, "sub"));
+            Directory.CreateDirectory(Path.Combine(pickedDir, ".scrolller-cache"));
+            Directory.CreateDirectory(Path.Combine(assets.FullName, "images"));
+            File.WriteAllBytes(Path.Combine(pickedDir, "a.gif"), new byte[] { 1 });
+            File.WriteAllBytes(Path.Combine(pickedDir, "sub", "clip.mp4"), new byte[] { 2 });
+            File.WriteAllBytes(Path.Combine(pickedDir, ".scrolller-cache", "hidden.jpg"), new byte[] { 3 });
+            File.WriteAllBytes(Path.Combine(pickedDir, "song.mp3"), new byte[] { 4 });
+            File.WriteAllBytes(Path.Combine(pickedDir, "vector.svg"), new byte[] { 5 });
+            File.WriteAllText(Path.Combine(pickedDir, "index.json"), "{}");
+            File.WriteAllBytes(Path.Combine(assets.FullName, "images", "fallback.png"), new byte[] { 6 });
+            File.WriteAllBytes(Path.Combine(outside.FullName, "secret.jpg"), new byte[] { 7 });
+            if (OperatingSystem.IsLinux())
+            {
+                try { File.CreateSymbolicLink(Path.Combine(pickedDir, "escape.jpg"), Path.Combine(outside.FullName, "secret.jpg")); }
+                catch { }
+            }
+
+            CorePaths.EffectiveAssetsProvider = () => assets.FullName;
+            s.GlassroadMediaFolder = null;
+
+            var w = GameWindow.Launch(GameWindow.GlassroadId)!;
+            Dispatcher.UIThread.RunJobs();
+            var sent = new List<JObject>();
+            w.Posted += json => sent.Add(JObject.Parse(json));
+
+            static void WaitPending(GameWindow gw)
+            {
+                Assert.True(System.Threading.SpinWait.SpinUntil(() =>
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    return gw.GlassroadOwnPending.IsCompleted;
+                }, 10000));
+                gw.GlassroadOwnPending.GetAwaiter().GetResult();
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            // 1. Cancel picker leaves settings untouched and sends reason=cancelled
+            w.GlassroadPickFolder = () => Task.FromResult<string?>(null);
+            w.Web.OnNavigationCompleted(w.PageUrl);
+            w.HandleMessage("{\"type\":\"own-media-pick\"}");
+            WaitPending(w);
+            var cancelled = sent.Last(o => (string?)o["type"] == "own-media");
+            Assert.True((bool)cancelled["asked"]!);
+            Assert.Equal("cancelled", (string?)cancelled["reason"]);
+            Assert.Null(s.GlassroadMediaFolder);
+
+            // 2. Pick real folder persists setting, excludes dot-folders/audio/svg/json, and serves via ccp.race-folder/
+            w.GlassroadPickFolder = () => Task.FromResult<string?>(pickedDir);
+            w.HandleMessage("{\"type\":\"own-media-pick\"}");
+            WaitPending(w);
+            Assert.Equal(Path.GetFullPath(pickedDir), s.GlassroadMediaFolder);
+
+            var pickedFrame = sent.Last(o => (string?)o["type"] == "own-media");
+            Assert.True((bool)pickedFrame["asked"]!);
+            Assert.Equal("ccp media", (string?)pickedFrame["folderName"]);
+            var rows = (JArray)pickedFrame["rows"]!;
+            Assert.Equal(2, rows.Count);
+            Assert.Contains(rows, r => ((string?)r["url"] ?? "").Contains("/ccp.race-folder/") && ((string?)r["url"] ?? "").EndsWith("/a.gif") && (string?)r["kind"] == "image");
+            Assert.Contains(rows, r => ((string?)r["url"] ?? "").Contains("/ccp.race-folder/") && ((string?)r["url"] ?? "").EndsWith("/sub/clip.mp4") && (string?)r["kind"] == "video");
+
+            // 3. Server resolves valid files inside picked folder and rejects dot-segments, audio, svg, json, wrong gen, and symlink escapes
+            var server = GameWindow.Server();
+            var validUri = new Uri((string)rows[0]["url"]!);
+            Assert.NotNull(server.ResolveFile(validUri.AbsolutePath));
+            var genSeg = validUri.AbsolutePath.TrimStart('/').Split('/')[1];
+            Assert.Null(server.ResolveFile($"/ccp.race-folder/{genSeg}/.scrolller-cache/hidden.jpg"));
+            Assert.Null(server.ResolveFile($"/ccp.race-folder/{genSeg}/song.mp3"));
+            Assert.Null(server.ResolveFile($"/ccp.race-folder/{genSeg}/vector.svg"));
+            Assert.Null(server.ResolveFile($"/ccp.race-folder/{genSeg}/index.json"));
+            Assert.Null(server.ResolveFile($"/ccp.race-folder/999999/a.gif"));
+            if (File.Exists(Path.Combine(pickedDir, "escape.jpg")))
+                Assert.Null(server.ResolveFile($"/ccp.race-folder/{genSeg}/escape.jpg"));
+
+            // 4. Subsequent init advertises folderName and own-media-list enumerates persisted folder
+            w.PostGlassroadInit();
+            var initCap = sent.Last(o => (string?)o["type"] == "init")["caps"]!["ownMedia"]!;
+            Assert.True((bool)initCap["folderPicker"]!);
+            Assert.Equal("ccp media", (string?)initCap["folderName"]);
+            w.HandleMessage("{\"type\":\"own-media-list\"}");
+            WaitPending(w);
+            Assert.Equal("ccp media", (string?)sent.Last(o => (string?)o["type"] == "own-media")["folderName"]);
+
+            // 5. Clear folder resets persisted setting and falls back to global library
+            w.HandleMessage("{\"type\":\"own-media-clear-folder\"}");
+            WaitPending(w);
+            Assert.Null(s.GlassroadMediaFolder);
+            var clearedFrame = sent.Last(o => (string?)o["type"] == "own-media");
+            Assert.Equal("", (string?)clearedFrame["folderName"]);
+            Assert.Contains((JArray)clearedFrame["rows"]!, r => ((string?)r["url"] ?? "").Contains("/ccp.assets/images/fallback.png"));
+        }
+        finally
+        {
+            GameWindow.CloseAllForPanic();
+            s.GlassroadMediaFolder = prevFolder;
+            CorePaths.EffectiveAssetsProvider = prevAssets;
+            try { root.Delete(true); } catch { }
+            try { assets.Delete(true); } catch { }
+            try { outside.Delete(true); } catch { }
+        }
+    });
+
+    [Fact]
+    public void GlassroadPictures_FolderPickerExcludesDirectorySymlinkEscapes() => RunGlassroad((_, _, _) =>
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var s = CoreSettings.Current;
+        var prevFolder = s.GlassroadMediaFolder;
+        var root = Directory.CreateTempSubdirectory("gr-dir-link-");
+        var outside = Directory.CreateTempSubdirectory("gr-dir-outside-");
+        try
+        {
+            var pickedDir = Path.Combine(root.FullName, "picked");
+            Directory.CreateDirectory(pickedDir);
+            File.WriteAllBytes(Path.Combine(pickedDir, "a.gif"), new byte[] { 1 });
+            File.WriteAllBytes(Path.Combine(outside.FullName, "secret.jpg"), new byte[] { 2 });
+            var dirLink = Path.Combine(pickedDir, "escape-dir");
+            try { File.CreateSymbolicLink(dirLink, outside.FullName); }
+            catch { return; }
+            if (!Directory.Exists(dirLink)) return;
+
+            s.GlassroadMediaFolder = null;
+            var w = GameWindow.Launch(GameWindow.GlassroadId)!;
+            Dispatcher.UIThread.RunJobs();
+            var sent = new List<JObject>();
+            w.Posted += json => sent.Add(JObject.Parse(json));
+            w.GlassroadPickFolder = () => Task.FromResult<string?>(pickedDir);
+            w.Web.OnNavigationCompleted(w.PageUrl);
+            w.HandleMessage("{\"type\":\"own-media-pick\"}");
+            Assert.True(System.Threading.SpinWait.SpinUntil(() =>
+            {
+                Dispatcher.UIThread.RunJobs();
+                return w.GlassroadOwnPending.IsCompleted;
+            }, 10000));
+            w.GlassroadOwnPending.GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+
+            var pickedFrame = sent.Last(o => (string?)o["type"] == "own-media");
+            var rows = (JArray)pickedFrame["rows"]!;
+            Assert.DoesNotContain(rows, r => ((string?)r["url"] ?? "").Contains("escape-dir"));
+            Assert.Single(rows);
+            var server = GameWindow.Server();
+            var genSeg = new Uri((string)rows[0]["url"]!).AbsolutePath.TrimStart('/').Split('/')[1];
+            Assert.Null(server.ResolveFile($"/ccp.race-folder/{genSeg}/escape-dir/secret.jpg"));
+        }
+        finally
+        {
+            GameWindow.CloseAllForPanic();
+            s.GlassroadMediaFolder = prevFolder;
+            try { root.Delete(true); } catch { }
+            try { outside.Delete(true); } catch { }
+        }
+    });
+
+    [Fact]
+    public void GlassroadPictures_NeverWritesOnDiskScrolllerCacheAndNeverFallsBackFromMyFiles() => RunGlassroad("1", (_, _, _) =>
+    {
+        var s = CoreSettings.Current;
+        var old = (s.GlassroadPictures, s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode, s.GlassroadMediaFolder);
+        var (factory, oldHost, oldCacheDir) = (GameWindow.GlassroadPoolFactory, GlassroadHostRules.LinuxHostOverride, GameWindow.GlassroadScrolllerCacheDirOverride);
+        var prevAssets = CorePaths.EffectiveAssetsProvider;
+        var cacheDir = Directory.CreateTempSubdirectory("gr-scrolller-legacy-");
+        var emptyAssets = Directory.CreateTempSubdirectory("gr-empty-assets-");
+        var tempSourceDir = Path.Combine(emptyAssets.FullName, ".temp");
+        Directory.CreateDirectory(tempSourceDir);
+        var pools = new List<PicturePool>();
+        try
+        {
+            GlassroadHostRules.LinuxHostOverride = false;
+            CorePaths.EffectiveAssetsProvider = () => emptyAssets.FullName;
+            GameWindow.GlassroadScrolllerCacheDirOverride = () => cacheDir.FullName;
+            GameWindow.GlassroadPoolFactory = cb => { var p = new PicturePool(cb); pools.Add(p); return p; };
+            (s.GlassroadPictures, s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode, s.GlassroadMediaFolder) =
+                (true, "online", true, false, false, null);
+
+            // Seed leftover files from an older build to verify they are NEVER served to My files and ARE cleaned safely.
+            File.WriteAllBytes(Path.Combine(cacheDir.FullName, "legacy_01.jpg"), new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 });
+
+            var w = GameWindow.Launch(GameWindow.GlassroadId)!;
+            Dispatcher.UIThread.RunJobs();
+            var sent = new List<JObject>();
+            w.Posted += json => sent.Add(JObject.Parse(json));
+
+            // Empty local library MUST stay empty and MUST NEVER silently fall back to Scrolller.
+            w.HandleMessage("{\"type\":\"own-media-list\"}");
+            Assert.True(System.Threading.SpinWait.SpinUntil(() =>
+            {
+                Dispatcher.UIThread.RunJobs();
+                return w.GlassroadOwnPending.IsCompleted;
+            }, 10000));
+            w.GlassroadOwnPending.GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+
+            var ownFrame = sent.Last(o => (string?)o["type"] == "own-media");
+            var ownRows = (JArray)ownFrame["rows"]!;
+            Assert.Empty(ownRows);
+            Assert.Equal("empty", (string?)ownFrame["reason"]);
+            Assert.Empty(pools);
+
+            // Refresh media cache cleans any legacy leftover disk cache and starts a fresh ephemeral Scrolller pool.
+            w.HandleMessage("{\"type\":\"media-refresh-cache\"}");
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(Directory.Exists(cacheDir.FullName));
+            var pool = Assert.Single(pools);
+
+            // Snapshot with ephemeral .temp/ccp_temp_remote_* file serves via /ccp.assets/.temp/... and NEVER creates a disk cache folder.
+            var ephemeralDownload = Path.Combine(tempSourceDir, "ccp_temp_remote_fresh.jpg");
+            File.WriteAllBytes(ephemeralDownload, new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 });
+            pool.Snapshot(new GoonOnlineMedia.Snapshot("ready", pool.Channels,
+                new[] { new GoonOnlineMedia.Item("fresh", "https://images.scrolller.com/fresh.jpg", ephemeralDownload) },
+                Array.Empty<GoonOnlineMedia.Item>(), 1, 1));
+            Dispatcher.UIThread.RunJobs();
+
+            var feed = sent.Last(o => (string?)o["type"] == "scrolller-feed");
+            var feedRows = (JArray)feed["rows"]!;
+            Assert.Single(feedRows);
+            Assert.Contains("/ccp.assets/.temp/ccp_temp_remote_fresh.jpg", (string)feedRows[0]["url"]!);
+            Assert.DoesNotContain("/ccp.race-scrolller/", (string)feedRows[0]["url"]!);
+            Assert.False(Directory.Exists(cacheDir.FullName), "Glassroad must never write a persistent on-disk Scrolller cache");
+        }
+        finally
+        {
+            GameWindow.CloseAllForPanic();
+            GameWindow.GlassroadPoolFactory = factory;
+            GlassroadHostRules.LinuxHostOverride = oldHost;
+            GameWindow.GlassroadScrolllerCacheDirOverride = oldCacheDir;
+            CorePaths.EffectiveAssetsProvider = prevAssets;
+            (s.GlassroadPictures, s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode, s.GlassroadMediaFolder) = old;
+            try { if (Directory.Exists(cacheDir.FullName)) cacheDir.Delete(true); } catch { }
+            try { emptyAssets.Delete(true); } catch { }
+        }
+    });
+
+    [Fact]
+    public void GlassroadPictures_LegacyScrolllerCleanupProtectsUserMediaFolders() => RunGlassroad("1", (_, _, _) =>
+    {
+        var s = CoreSettings.Current;
+        var prevFolder = s.GlassroadMediaFolder;
+        var oldCacheDir = GameWindow.GlassroadScrolllerCacheDirOverride;
+        var cacheDir = Directory.CreateTempSubdirectory("gr-scrolller-legacy-clean-");
+        var userMediaDir = Directory.CreateTempSubdirectory("gr-user-media-keep-");
+        try
+        {
+            var userOwnedFile = Path.Combine(userMediaDir.FullName, "personal.jpg");
+            File.WriteAllBytes(userOwnedFile, new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 });
+            s.GlassroadMediaFolder = userMediaDir.FullName;
+
+            var legacyFile = Path.Combine(cacheDir.FullName, "old.jpg");
+            File.WriteAllBytes(legacyFile, new byte[] { 1, 2, 3 });
+
+            // Pointing override at a dedicated legacy cache folder cleans it safely without touching user media.
+            GameWindow.GlassroadScrolllerCacheDirOverride = () => cacheDir.FullName;
+            ConditioningControlPanel.Avalonia.Platform.ScrolllerHead.SweepAll();
+            Assert.False(File.Exists(legacyFile));
+            Assert.False(Directory.Exists(cacheDir.FullName));
+            Assert.True(File.Exists(userOwnedFile));
+
+            // Even if override ever pointed at the user media folder itself, IsProtectedUserFolder refuses to touch it.
+            GameWindow.GlassroadScrolllerCacheDirOverride = () => userMediaDir.FullName;
+            Assert.True(GameWindow.IsProtectedUserFolder(userMediaDir.FullName));
+            Assert.Equal(0, GameWindow.PurgeAllGlassroadScrolllerCache());
+            ConditioningControlPanel.Avalonia.Platform.ScrolllerHead.PurgeAll("test");
+            Assert.True(File.Exists(userOwnedFile));
+        }
+        finally
+        {
+            GameWindow.CloseAllForPanic();
+            GameWindow.GlassroadScrolllerCacheDirOverride = oldCacheDir;
+            s.GlassroadMediaFolder = prevFolder;
+            try { if (Directory.Exists(cacheDir.FullName)) cacheDir.Delete(true); } catch { }
+            try { userMediaDir.Delete(true); } catch { }
+        }
+    });
 }

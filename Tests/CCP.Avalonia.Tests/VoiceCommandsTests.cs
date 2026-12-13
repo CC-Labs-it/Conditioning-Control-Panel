@@ -488,6 +488,9 @@ public sealed class VoiceCommandsTests
             Dispatcher.UIThread.RunJobs();
             try
             {
+                // The shell warms Vosk off the UI thread at idle (MainShellWindow.Autonomy.cs); no eager tab loads it
+                // synchronously any more, so wait for the model as the app's own re-arm does.
+                await Until(() => engine.IsAvailable, 30);
                 await body(shell, mic, engine);
             }
             finally

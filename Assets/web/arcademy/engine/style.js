@@ -251,6 +251,7 @@ img.ae-sub{width:min(38vw,38vh);aspect-ratio:1;object-fit:cover;border-radius:10
    (background-position, the one pattern the perf trace named), so it holds
    still on touch - the scanlines themselves stay. */
 .ae-touch .ae-wash-drain{backdrop-filter:none;-webkit-backdrop-filter:none}
+.ae-shm .ae-wash-drain{backdrop-filter:none;-webkit-backdrop-filter:none}
 .ae-touch .ae-wash-pink,.ae-touch .ae-wash-spiral,.ae-touch .ae-wash-sublim,.ae-touch .ae-jackpot,.ae-touch .ae-crt{mix-blend-mode:normal}
 .ae-touch .ae-crt-live{animation:none}
 .ae-touch .ae-burst-double{filter:none}

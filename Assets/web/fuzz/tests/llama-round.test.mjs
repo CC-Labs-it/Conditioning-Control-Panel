@@ -91,7 +91,8 @@ test('New run sits beside Resume with the Forget two-tap, and calls the life-kee
   assert.ok(app.includes("again.textContent = 'Sure. Start over.'"));
   assert.ok(app.includes('hooks.newRun()'));
   const main = read('../main.js');
-  assert.ok(main.includes('const newRun = () => { leaving = true; extras.again = 1; store(storage, null, life, extras); location.reload(); };'), 'keeps life, skips the terms');
+  assert.ok(main.includes('const plainNewRun = () => { leaving = true; extras.again = 1; store(storage, null, life, extras); location.reload(); };'), 'keeps life, skips the terms');
+  assert.ok(main.includes('if (!renewNudge({ renewal, ended: !!run.ended, prestige: life.prestige, P })) { plainNewRun(); return; }'), 'newRun falls back to plainNewRun');
 });
 
 test('copy voice: no dashes or exclamation marks in the new lines', () => {

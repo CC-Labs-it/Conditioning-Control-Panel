@@ -14,6 +14,8 @@
  * out, which is the whole trick.
  * ==========================================================================*/
 
+import { dressBox, undressBox } from './clip.js';
+
 export function createSpiral(ctx) {
   const t = (ctx.tuning && ctx.tuning.spiral) || { gapMs: 9000 };
   let el = null;
@@ -37,11 +39,11 @@ export function createSpiral(ctx) {
   function dress(node) {
     ctx.release(shown);
     const url = ctx.tile();
-    shown = url;
-    ctx.hold(url);
+    shown = url ? dressBox(ctx, node, url, null) : null;
+    ctx.hold(shown);
     try {
-      if (url) { node.style.backgroundImage = `url("${url}")`; node.classList.remove('is-drawn'); }
-      else { node.style.backgroundImage = ''; node.classList.add('is-drawn'); }
+      if (shown) { node.classList.remove('is-drawn'); }
+      else { undressBox(node); node.style.backgroundImage = ''; node.classList.add('is-drawn'); }
       // a hotter veil turns faster, which reads as being pulled in harder
       node.style.setProperty('--pbp-spiral-ms', Math.round(20000 - (spec.alpha || 0) * 12000) + 'ms');
     } catch { /* the veil went away under us */ }
@@ -53,6 +55,7 @@ export function createSpiral(ctx) {
     if (holdTimer) { clearTimeout(holdTimer); holdTimer = 0; }
     if (el) { try { el.style.opacity = '0'; el.classList.remove('is-on'); } catch { /* gone */ } }
     ctx.releaseLater(shown, 650); shown = null;   // after the 620ms fade
+    setTimeout(() => { if (!showing && !disposed) undressBox(el); }, 650);
   }
 
   function show() {
@@ -84,7 +87,7 @@ export function createSpiral(ctx) {
     disposed = true;
     if (holdTimer) { clearTimeout(holdTimer); holdTimer = 0; }
     ctx.release(shown); shown = null;
-    if (el) { try { el.remove(); } catch { /* gone */ } el = null; }
+    if (el) { undressBox(el); try { el.remove(); } catch { /* gone */ } el = null; }
   }
 
   return { set, clear, dispose, get showing() { return showing; }, fire() {}, show() {}, grab() {}, move() {}, drop() {} };

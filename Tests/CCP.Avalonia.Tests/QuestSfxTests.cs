@@ -139,7 +139,7 @@ public sealed class QuestSfxTests
         (settings.Current.Welcomed, settings.Current.HasAcceptedAgeVerification, settings.Current.WhatMovedCardShown,
             settings.Current.AvatarEnabled, settings.Current.MasterVolume) = (true, true, 1, false, 80);
         // An empty library on a calm launch opens the assets nudge (WPF 7.4.5), whose cards walk the panel to Assets.
-        settings.Current.AssetsNudgeShown = true;
+        settings.Current.AssetsNudgeShown = settings.Current.FirstRunAssetsPromptShown = true;
 
         var soundFile = Path.Combine(dir, "click.mp3");
         File.WriteAllBytes(soundFile, new byte[] { 0x00 });

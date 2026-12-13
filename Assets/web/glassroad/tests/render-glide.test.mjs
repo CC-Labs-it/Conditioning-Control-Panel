@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { createGlideCap, GLIDE_ASSET, glideAsset } from '../render/glideCap.js';
 const hooks = registerHooks({ resolve(specifier, context, next) {
-  return specifier === 'three/webgpu' ? { url: new URL('../vendor/three/build/three.webgpu.min.js', import.meta.url).href, shortCircuit: true } : next(specifier, context);
+  return specifier === 'three/webgpu' ? { url: new URL('../../vendor/three/three.webgpu.min.js', import.meta.url).href, shortCircuit: true } : next(specifier, context);
 } });
 const { Group, Mesh, BoxGeometry, MeshStandardMaterial } = await import('three/webgpu');
 hooks.deregister();

@@ -326,14 +326,19 @@ namespace ConditioningControlPanel.Avalonia.Platform
         }
 
         private Run? _run;
+        private Thread? _closing;
         private Thread? _wedged;
         private volatile Task? _openCleanup;
+        private CancellationTokenSource? _openCts;
+        private TaskCompletionSource<bool>? _startDone; // guarded by _gate
         /// <summary>WPF WebcamTrackingService.cs:617-629 (CameraOpenTimeoutSeconds): a native open that never
-        /// returns is abandoned after this long and reads as CameraInUse.</summary>
-        internal TimeSpan CameraOpenTimeout = TimeSpan.FromSeconds(90);
-        /// <summary>A loop a timed-out Stop abandoned, or an open the timeout abandoned, still holds the camera;
-        /// Start refuses until it exits.</summary>
-        internal bool IsClosing => _wedged is { IsAlive: true } || _openCleanup is { IsCompleted: false };
+        /// returns is abandoned after this long and reads as CameraInUse. 20 s covers slow USB cameras
+        /// (V4L2 probe is 2x3 s, DirectShow+MSMF is 4x3 s) without appearing permanently frozen.</summary>
+        internal TimeSpan CameraOpenTimeout = TimeSpan.FromSeconds(20);
+        /// <summary>A previous capture thread or abandoned open still holds the camera; Start waits for a
+        /// normal stop and refuses a wedged one until it exits.</summary>
+        internal bool IsClosing => _closing is { IsAlive: true } || _wedged is { IsAlive: true } || _openCleanup is { IsCompleted: false };
+        private bool HasWedgedClose => _wedged is { IsAlive: true } || _openCleanup is { IsCompleted: false };
         private readonly BlinkDetector _blink = new();
         private readonly MouthOpenDetector _mouth = new();
         private readonly GazeEngine _gaze = new();
@@ -352,14 +357,35 @@ namespace ConditioningControlPanel.Avalonia.Platform
         {
             int gen = Volatile.Read(ref _gen);
             Interlocked.Increment(ref _queued);   // counts as starting before the pool picks it up
-            return Task.Run(() => { try { StartHopForTest?.Invoke(); return Start(gen); } finally { Interlocked.Decrement(ref _queued); } });
+            return Task.Run(() =>
+            {
+                bool ownsQueued = true;
+                try
+                {
+                    StartHopForTest?.Invoke();
+                    ownsQueued = false;
+                    return Start(gen, hasQueuedToken: true);
+                }
+                finally
+                {
+                    if (ownsQueued) Interlocked.Decrement(ref _queued);
+                }
+            });
         }
         private int _queued;
         /// <summary>Tests: runs where the pool picks up a start, so a stop can be forced in before it.</summary>
         internal static Action? StartHopForTest;
-        /// <summary>The generation is bumped before the hop, so a start in flight cannot publish its
-        /// camera even if it finishes before the queued Stop runs.</summary>
-        public Task StopAsync() { lock (_gate) _gen++; return Task.Run(Stop); }
+        /// <summary>Detaches the active run and bumps generation synchronously so IsRunning flips false
+        /// and any in-flight open cancels at once, then joins the capture thread off the UI thread.</summary>
+        public async Task StopAsync()
+        {
+            Task? startTask;
+            lock (_gate) { startTask = _startDone?.Task; }
+            var run = DetachForStop(shutdown: false);
+            if (run != null) await Task.Run(() => JoinDetached(run));
+            if (startTask != null && !startTask.IsCompleted)
+                await Task.WhenAny(startTask, Task.Delay(1000));
+        }
 
         internal static void HoldCameraOff(bool held)
         {
@@ -386,11 +412,20 @@ namespace ConditioningControlPanel.Avalonia.Platform
             return false;
         }
 
-        private bool Start(int gen)
+        private bool Start(int gen, bool hasQueuedToken = false)
         {
-            lock (_gate) { if (_disposed) return false; }
-            if (IsRunning) return true;
-            if (Interlocked.Exchange(ref _busy, 1) != 0) return false;
+            try
+            {
+                lock (_gate) { if (_disposed) return false; }
+                if (IsRunning) return true;
+                if (Interlocked.Exchange(ref _busy, 1) != 0) return false;
+            }
+            finally
+            {
+                if (hasQueuedToken) Interlocked.Decrement(ref _queued);
+            }
+            var startDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (_gate) { _startDone = startDone; }
             var run = new Run();
             bool began = false, published = false;
             var failureState = WebcamTrackingState.Error;
@@ -411,6 +446,23 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 }
                 SetTrackingState(WebcamTrackingState.Starting);
                 began = true;
+                // If a normal StopAsync is still joining its capture thread, wait briefly for V4L2/DirectShow
+                // to finish releasing the device instead of racing two handles on the same camera.
+                if (!HasWedgedClose && _closing is { IsAlive: true } closingThread)
+                {
+                    var waitDeadline = DateTime.UtcNow.AddMilliseconds(2500);
+                    while (closingThread.IsAlive && DateTime.UtcNow < waitDeadline)
+                    {
+                        if (Volatile.Read(ref _gen) != gen || _disposed) break;
+                        Thread.Sleep(25);
+                    }
+                }
+                if (Volatile.Read(ref _gen) != gen || _disposed)
+                {
+                    LastError = "Webcam tracking was stopped before the camera finished opening.";
+                    StartWasStopped = true;
+                    return false;
+                }
                 // WPF #743: a loop a timed-out Stop gave up on may still hold the camera.
                 if (IsClosing)
                 {
@@ -446,14 +498,32 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     };
                 }
                 bool opened;
+                using var openCts = new CancellationTokenSource();
+                lock (_gate)
+                {
+                    if (_disposed || gen != _gen) openCts.Cancel();
+                    else _openCts = openCts;
+                }
                 try
                 {
                     // WPF WebcamTrackingService.cs:617-645: a native open can wedge in the driver. Past the
-                    // timeout this start gives up; the opener keeps its source and disposes it only after the
-                    // driver returns, and IsClosing holds the next Start until then.
+                    // timeout (or if Stop cancels it), this start gives up; the opener keeps its source and
+                    // disposes it only after the driver returns, and IsClosing holds the next Start until then.
                     var source = run.Source;
                     var opening = Task.Run(source.Open);
-                    if (Task.WaitAny(new Task[] { opening }, CameraOpenTimeout) < 0)
+                    int waitMs = (int)Math.Min(int.MaxValue, Math.Max(1, CameraOpenTimeout.TotalMilliseconds));
+                    int waitIndex;
+                    bool stoppedWhileOpening = false;
+                    try
+                    {
+                        waitIndex = Task.WaitAny(new Task[] { opening }, waitMs, openCts.Token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        stoppedWhileOpening = true;
+                        waitIndex = Task.WaitAny(new Task[] { opening }, 250);
+                    }
+                    if (waitIndex < 0)
                     {
                         Interlocked.Exchange(ref timedOut, 1);
                         run.Source = null;
@@ -462,8 +532,15 @@ namespace ConditioningControlPanel.Avalonia.Platform
                             _ = t.Exception; // observe a late fault
                             try { source.Dispose(); } catch (Exception ex) { Log.Warning(ex, "[Webcam] late open cleanup failed"); }
                         }, TaskScheduler.Default);
-                        Log.Warning("[Webcam] camera open did not return within {Seconds}s; abandoned", CameraOpenTimeout.TotalSeconds);
-                        failureState = WebcamTrackingState.CameraInUse;
+                        if (stoppedWhileOpening)
+                        {
+                            Log.Information("[Webcam] camera open cancelled by Stop; cleanup deferred until driver returns");
+                        }
+                        else
+                        {
+                            Log.Warning("[Webcam] camera open did not return within {Seconds}s; abandoned", CameraOpenTimeout.TotalSeconds);
+                            failureState = WebcamTrackingState.CameraInUse;
+                        }
                         opened = false;
                     }
                     else
@@ -479,7 +556,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     opened = false;
                 }
                 catch (Exception ex) { Log.Warning(ex, "[Webcam] open threw"); opened = false; }
-                if (!opened && Volatile.Read(ref _gen) != gen)
+                finally
+                {
+                    lock (_gate) { if (ReferenceEquals(_openCts, openCts)) _openCts = null; }
+                }
+                if (Volatile.Read(ref _gen) != gen || _disposed)
                 {
                     LastError = "Webcam tracking was stopped before the camera finished opening.";
                     StartWasStopped = true;
@@ -549,9 +630,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
             {
                 var terminal = StartWasStopped ? WebcamTrackingState.Stopped : failureState;
                 bool changed = began && !published && !IsRunning && TrySetTrackingState(terminal);
+                lock (_gate) { if (ReferenceEquals(_startDone, startDone)) _startDone = null; }
                 Interlocked.Exchange(ref _busy, 0);
                 if (changed) Dispatcher.UIThread.Post(() => { OnTrackingStateChanged?.Invoke(terminal); StateChanged?.Invoke(); });
                 else Dispatcher.UIThread.Post(() => StateChanged?.Invoke());
+                startDone.TrySetResult(published);
             }
         }
 
@@ -562,7 +645,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
         {
             Views.Overlays.BlinkTrainerSession.Stop();
             Views.Overlays.GazeDebugCursor.CloseActive();
-            Instance.Stop();
+            // Detach synchronously so IsRunning flips false at once, and join the capture thread off the UI thread.
+            _ = Instance.StopAsync();
             WebcamCalibrationData.DeleteIfExists();   // WPF ClearCalibration (WebcamTrackingService.cs:1112)
             Instance.Calibration = null;
             var s = CoreSettings.Current;
@@ -581,23 +665,51 @@ namespace ConditioningControlPanel.Avalonia.Platform
         // WPF WebcamTrackingService.Dispose: invalidate a pending open and reject later starts.
         internal void Shutdown() => StopCore(true);
 
-        private void StopCore(bool shutdown)
+        private Run? DetachForStop(bool shutdown)
         {
             Run? run;
-            lock (_gate) { if (shutdown) _disposed = true; _gen++; run = Interlocked.Exchange(ref _run, null); }
+            CancellationTokenSource? openCts;
+            lock (_gate)
+            {
+                if (shutdown) _disposed = true;
+                _gen++;
+                openCts = _openCts;
+                run = Interlocked.Exchange(ref _run, null);
+                if (run != null)
+                {
+                    run.Stop = true;
+                    _closing = run.Thread;
+                }
+            }
+            try { openCts?.Cancel(); } catch (ObjectDisposedException) { }
             SetTrackingState(WebcamTrackingState.Stopped);
+            return run;
+        }
+
+        private void JoinDetached(Run? run)
+        {
             if (run == null) return;
-            run.Stop = true;
             // WPF Stop: bounded join; a wedged driver must not hang the caller forever. The loop
             // releases its own camera whenever it does exit; until then Start refuses.
-            if (!run.Thread!.Join(TimeSpan.FromSeconds(5)))
+            bool exited = run.Thread == null || run.Thread.Join(TimeSpan.FromSeconds(5));
+            lock (_gate)
             {
-                _wedged = run.Thread;
+                if (ReferenceEquals(_closing, run.Thread)) _closing = null;
+                if (!exited) _wedged = run.Thread;
+            }
+            if (!exited)
+            {
                 SetTrackingState(WebcamTrackingState.Error);
                 Log.Warning("[Webcam] capture thread did not exit in 5s; abandoned, it closes the camera when it exits");
             }
             Log.Information("[Webcam] tracking stopped");
             Dispatcher.UIThread.Post(() => StateChanged?.Invoke());
+        }
+
+        private void StopCore(bool shutdown)
+        {
+            var run = DetachForStop(shutdown);
+            JoinDetached(run);
         }
 
         private void Loop(Run run)

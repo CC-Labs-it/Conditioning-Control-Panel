@@ -34,6 +34,7 @@ public sealed class MandatoryVideoSchedulerTests
         public void Freeze() { Freezes++; if (ThrowOnFreeze) throw new InvalidOperationException("Freeze probe"); }
         public void FinishFreeze(bool cancelled) { FreezeEnds.Add(cancelled); if (ThrowOnFreeze) throw new InvalidOperationException("Reset probe"); }
         public double Watched;
+        public double DurationSeconds;
         public bool ThrowOnClose;
         public readonly List<bool> FlashesAtShow = new();
         public Action<string>? OnShow;
@@ -46,7 +47,8 @@ public sealed class MandatoryVideoSchedulerTests
             Shown.Add((path, strict));
             OnShow?.Invoke(path);
         }
-        public double CloseAll() { Closes++; if (ThrowOnClose) throw new InvalidOperationException(); return Watched; }
+        public double GetPrimaryDurationSeconds() => DurationSeconds;
+        public double CloseAll() { Closes++; DurationSeconds = 0; if (ThrowOnClose) throw new InvalidOperationException(); return Watched; }
         public readonly List<AttentionVerdict> Messages = new();
         public Action? Then;
         public void ShowMessage(AttentionVerdict verdict, int ms, Action then) { Messages.Add(verdict); Then = then; }
@@ -1814,6 +1816,167 @@ public sealed class MandatoryVideoSchedulerTests
             (s.DndProcessList, s.DndSuppressVideos) = (list, on);
             ConditioningControlPanel.Services.UI.DndGuard.ForegroundProcess = provider;
             ConditioningControlPanel.Services.UI.DndGuard.ResetCacheForTests();
+        }
+    });
+
+    [Fact]
+    public void Finish_captures_primary_duration_before_CloseAll_and_falls_back_to_DurationOf() => With(20, false, () =>
+    {
+        var clock = new FakeClock();
+        var host = new Host { Watched = 18.5, DurationSeconds = 60.0 };
+        var v = new MandatoryVideoScheduler(host, clock, () => Clips)
+        {
+            DurationOf = p => p == Clips[0] ? 45.0 : null
+        };
+        var info = new List<(double Watched, double Duration)>();
+        var compat = new List<double>();
+        void OnInfo(double w, double d) => info.Add((w, d));
+        void OnCompat(double w) => compat.Add(w);
+        CoreProgression.VideoWatchInfoCredited += OnInfo;
+        CoreProgression.VideoWatchCredited += OnCompat;
+        try
+        {
+            // Host zeroes DurationSeconds inside CloseAll(); Finish() must read it beforehand.
+            Assert.True(v.Trigger(path: Clips[0]));
+            clock.Advance(MandatoryVideoScheduler.PreRoll);
+            v.End();
+            Assert.Equal(new[] { (18.5, 60.0) }, info);
+            Assert.Equal(new[] { 18.5 }, compat);
+
+            // When host reports 0, DurationOf fallback for showingPath supplies duration.
+            host.DurationSeconds = 0;
+            host.Watched = 12.0;
+            Assert.True(v.Trigger(path: Clips[0]));
+            clock.Advance(MandatoryVideoScheduler.PreRoll);
+            v.End();
+            Assert.Equal(new[] { (18.5, 60.0), (12.0, 45.0) }, info);
+            Assert.Equal(new[] { 18.5, 12.0 }, compat);
+        }
+        finally
+        {
+            CoreProgression.VideoWatchInfoCredited -= OnInfo;
+            CoreProgression.VideoWatchCredited -= OnCompat;
+            v.Stop();
+        }
+    });
+
+    [Fact]
+    public void AttentionReplayPending_holds_across_non_mercy_replay_until_Started_and_clears_on_mercy() => With(20, false, () =>
+    {
+        var s = CoreSettings.Current;
+        var old = (s.AttentionChecksEnabled, s.MandatoryVideoReplayAfterFailedCheck, s.MercySystemEnabled, s.MercyAfterFails);
+        var prior = CoreProgression.TrackAttentionCheckProvider;
+        CoreProgression.TrackAttentionCheckProvider = _ => { };
+        var clock = new FakeClock();
+        var host = new Host();
+        var v = new MandatoryVideoScheduler(host, clock, () => Clips);
+        var timeline = new List<string>();
+        v.VideoStarted += () => timeline.Add($"started:pending={v.AttentionReplayPending}");
+        v.VideoEnded += () => timeline.Add($"ended:pending={v.AttentionReplayPending}");
+        v.VideoSequenceAborted += () => timeline.Add("aborted");
+        try
+        {
+            (s.AttentionChecksEnabled, s.MandatoryVideoReplayAfterFailedCheck, s.MercySystemEnabled, s.MercyAfterFails) = (true, true, true, 2);
+            Assert.True(v.Trigger());
+            clock.Advance(MandatoryVideoScheduler.PreRoll);
+            Assert.False(v.AttentionReplayPending);
+
+            v.NoteSpawn();
+            v.Ended();
+            Assert.True(v.AttentionReplayPending);
+            Assert.Equal(new[] { "started:pending=False", "ended:pending=True" }, timeline);
+
+            // During the 2 s verdict message and replay pre-roll, AttentionReplayPending stays true.
+            host.Then!();
+            Assert.True(v.AttentionReplayPending);
+            clock.Advance(MandatoryVideoScheduler.PreRoll);
+            Assert.False(v.AttentionReplayPending);
+            Assert.Equal(new[] { "started:pending=False", "ended:pending=True", "started:pending=False" }, timeline);
+
+            // Second fail triggers mercy: Ended() closes without AttentionReplayPending and never aborts.
+            v.NoteSpawn();
+            v.Ended();
+            Assert.False(v.AttentionReplayPending);
+            host.Then!();
+            Assert.Equal(new[] { "started:pending=False", "ended:pending=True", "started:pending=False", "ended:pending=False" }, timeline);
+        }
+        finally
+        {
+            v.Stop();
+            CoreProgression.TrackAttentionCheckProvider = prior;
+            (s.AttentionChecksEnabled, s.MandatoryVideoReplayAfterFailedCheck, s.MercySystemEnabled, s.MercyAfterFails) = old;
+        }
+    });
+
+    [Theory]
+    [InlineData("trigger-fail")]
+    [InlineData("cascade-timeout")]
+    [InlineData("force-during-message")]
+    [InlineData("stop-during-message")]
+    [InlineData("force-during-preroll")]
+    public void AttentionReplayPending_aborts_cleanly_with_VideoSequenceAborted(string mode) => With(20, false, () =>
+    {
+        var s = CoreSettings.Current;
+        var old = (s.AttentionChecksEnabled, s.MandatoryVideoReplayAfterFailedCheck, s.MercySystemEnabled, s.MercyAfterFails);
+        var prior = CoreProgression.TrackAttentionCheckProvider;
+        CoreProgression.TrackAttentionCheckProvider = _ => { };
+        var clock = new FakeClock();
+        var host = new Host();
+        var rain = false;
+        var clipList = mode == "trigger-fail" ? new[] { "https://scrolller.com/fail-replay" } : Clips;
+        var v = new MandatoryVideoScheduler(host, clock, () => clipList)
+        {
+            CascadeIsRaining = () => rain
+        };
+        if (mode == "trigger-fail") v.CachedScrolllerPath = _ => "/cached/first.mp4";
+        int aborted = 0;
+        v.VideoSequenceAborted += () => { Assert.False(v.AttentionReplayPending); aborted++; };
+        try
+        {
+            (s.AttentionChecksEnabled, s.MandatoryVideoReplayAfterFailedCheck, s.MercySystemEnabled, s.MercyAfterFails) = (true, true, true, 3);
+            Assert.True(v.Trigger());
+            clock.Advance(MandatoryVideoScheduler.PreRoll);
+            v.NoteSpawn();
+            v.Ended();
+            Assert.True(v.AttentionReplayPending);
+            Assert.Equal(0, aborted);
+
+            switch (mode)
+            {
+                case "trigger-fail":
+                    v.CachedScrolllerPath = _ => null;
+                    host.Then!();
+                    break;
+                case "cascade-timeout":
+                    rain = true;
+                    host.Then!();
+                    Assert.True(v.AttentionReplayPending);
+                    Assert.Equal(0, aborted);
+                    clock.Advance(TimeSpan.FromSeconds(91));
+                    break;
+                case "force-during-message":
+                    v.ForceCleanup();
+                    break;
+                case "stop-during-message":
+                    v.Stop();
+                    break;
+                case "force-during-preroll":
+                    host.Then!();
+                    Assert.True(v.AttentionReplayPending);
+                    v.ForceCleanup();
+                    break;
+            }
+
+            Assert.False(v.AttentionReplayPending);
+            Assert.Equal(1, aborted);
+            v.ForceCleanup();
+            Assert.Equal(1, aborted);
+        }
+        finally
+        {
+            v.Stop();
+            CoreProgression.TrackAttentionCheckProvider = prior;
+            (s.AttentionChecksEnabled, s.MandatoryVideoReplayAfterFailedCheck, s.MercySystemEnabled, s.MercyAfterFails) = old;
         }
     });
 }

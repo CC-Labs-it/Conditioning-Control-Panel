@@ -6150,3 +6150,18 @@ html.ae-touch .board.play .fl { animation-name:arc-flap-touch; }
   80%  { transform:rotateX(0); }
   100% { transform:rotateX(0); color:var(--ink); }
 }
+
+/* Linux WebKitGTK SHM compositor: backdrop-filter forces expensive per-frame readback + blur */
+html.ae-shm .arc-topbar,
+html.ae-shm .arc-endcard,
+html.ae-shm .arc-proctor,
+html.ae-shm .arc-suspended,
+html.ae-shm .campus-bellchip,
+html.ae-shm .campus-gearbtn,
+html.ae-shm .campus-scrim,
+html.ae-shm .arc-confirm,
+html.ae-shm .arc-enroll,
+html.ae-shm .arc-acct-btn {
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+}

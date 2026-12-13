@@ -35,7 +35,7 @@ import { register } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 
-const VENDOR = pathToFileURL(path.resolve(import.meta.dirname, '../../vendor/three/') + path.sep).href;
+const VENDOR = pathToFileURL(path.resolve(import.meta.dirname, '../../../vendor/three/') + path.sep).href;
 register('data:text/javascript,' + encodeURIComponent(`
   export function resolve(spec, ctx, next) {
     if (spec === 'three') return { url: ${JSON.stringify(VENDOR)} + 'three.module.min.js', shortCircuit: true };

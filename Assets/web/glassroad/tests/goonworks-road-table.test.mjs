@@ -7,7 +7,7 @@ import { getGoonworksLayout } from '../track/goonworks-layout.js';
 
 const hooks = registerHooks({ resolve(s, c, n) {
   const files = { three: 'three.webgpu.min.js', 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-  return files[s] ? { url: new URL('../vendor/three/build/' + files[s], import.meta.url).href, shortCircuit: true } : n(s, c);
+  return files[s] ? { url: new URL('../../vendor/three/' + files[s], import.meta.url).href, shortCircuit: true } : n(s, c);
 } });
 const { Color, MeshBasicNodeMaterial } = await import('three/webgpu');
 const { applyGoonworksRoad, GOONWORKS_DISTRICT_PALETTES, GOONWORKS_PALETTE } = await import('../render/goonworksMaterials.js');

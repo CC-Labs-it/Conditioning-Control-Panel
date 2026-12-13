@@ -28,24 +28,31 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>
+        /// Normalizes a single GIF/WebP frame delay to standard browser timing: delays &lt;= 10 ms
+        /// fall back to 100 ms, and delays above 2000 ms are capped at 2000 ms.
+        /// </summary>
+        public static int NormalizeDelayMs(int frameDelayMs) =>
+            frameDelayMs <= 10 ? 100 : Math.Min(frameDelayMs, 2000);
+
+        /// <summary>
         /// Which frames to keep and at what size (#572 "3.5 GB / laggy"): the long side capped at
         /// <see cref="MaxDimension"/>, at most <see cref="MaxFrames"/> frames and
-        /// <see cref="MaxCacheBytes"/> in total (never fewer than 8). A GIF delay outside 20..500 ms
-        /// plays at 50 ms. Ceiling stride, not floor: floor keeps frames 0..max-1 and drops the tail,
-        /// breaking the loop point (#683); the delay is scaled by the stride so the loop keeps its
-        /// wall-clock length.
+        /// <see cref="MaxCacheBytes"/> in total (never fewer than 8). A GIF delay &lt;= 10 ms
+        /// falls back to 100 ms and delays up to 2000 ms are preserved. Ceiling stride, not floor:
+        /// floor keeps frames 0..max-1 and drops the tail, breaking the loop point (#683); the
+        /// delay is scaled by the stride so the loop keeps its wall-clock length.
         /// </summary>
         public static (int Width, int Height, int Frames, int Step, int DelayMs) Plan(
             int width, int height, int frameCount, int frameDelayMs)
         {
-            if (frameDelayMs < 20 || frameDelayMs > 500) frameDelayMs = 50;
+            frameDelayMs = NormalizeDelayMs(frameDelayMs);
             double scale = Math.Min(1.0, (double)MaxDimension / Math.Max(1, Math.Max(width, height)));
             int w = Math.Max(1, (int)Math.Round(width * scale));
             int h = Math.Max(1, (int)Math.Round(height * scale));
             long bytesPerFrame = (long)w * h * 4;
             var maxFrames = (int)Math.Min(Math.Min(frameCount, MaxFrames), Math.Max(8, MaxCacheBytes / Math.Max(1, bytesPerFrame)));
             var step = Math.Max(1, (int)Math.Ceiling(frameCount / (double)Math.Max(1, maxFrames)));
-            return (w, h, maxFrames, step, frameDelayMs * step);
+            return (w, h, maxFrames, step, Math.Min(2000, frameDelayMs * step));
         }
     }
 }

@@ -127,6 +127,11 @@ import {
 } from './sequence.js';
 import { compositeFor, hardGates, flavorXp } from './grade.js';
 import { makeRng, makeTaggedRoll, shuffled } from '../../core/rng.js';
+import { canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas } from '../../../shared/gif-canvas.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
+const useGifCanvasFor = (url) => ANIM_IMG_RE.test(String(url || ''))
+  && typeof document !== 'undefined' && canUseGifCanvas(document, url);
 
 const GAME_KEY = 'echo';
 
@@ -892,9 +897,13 @@ export default {
       if (!face) return null;
       const cur = childOf(face, 'g-ec-media');
       const wantVideo = VIDEO_URL_RE.test(String(url || ''));
-      const isVideo = !!(cur && String(cur.tagName || '').toUpperCase() === 'VIDEO');
-      if (cur && wantVideo === isVideo) return cur;
-      const next = el(wantVideo ? 'video' : 'img', 'g-ec-media');
+      const wantGif = !wantVideo && useGifCanvasFor(url);
+      const wantKind = wantVideo ? 'video' : (wantGif ? 'gif' : 'img');
+      const curKind = !cur ? '' : (String(cur.tagName || '').toUpperCase() === 'VIDEO' ? 'video' : (isGifCanvas(cur) ? 'gif' : 'img'));
+      if (cur && wantKind === curKind) return cur;
+      if (cur && isGifCanvas(cur)) { try { disposeGifCanvas(cur); } catch (e) { /* ignore */ } }
+      const next = wantGif ? createGifCanvas(document) : el(wantVideo ? 'video' : 'img', 'g-ec-media');
+      if (wantGif) next.className = 'g-ec-media';
       armMedia(next, pad, wantVideo);
       try {
         if (cur && typeof face.replaceChild === 'function') face.replaceChild(next, cur);
@@ -2597,6 +2606,10 @@ export default {
         padTimers.clear();
         flashTimers.clear();
         flashOn.clear();
+        for (const pad of padEls) {
+          const m = mediaOf(pad);
+          if (m && isGifCanvas(m)) { try { disposeGifCanvas(m); } catch (e) { /* ignore */ } }
+        }
         padEls.length = 0;
         stepEls.length = 0;
         stepFill.length = 0;

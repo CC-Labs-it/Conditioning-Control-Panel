@@ -12,6 +12,8 @@
  *            No init within INIT_TIMEOUT_MS = standalone, so a bad embed never hangs the game.
  * ==========================================================================*/
 
+import { carrier } from '../shared/carrier.js';
+
 export const PROTOCOL = 1;
 export const BOOT_ALLOWED = new Set(['ready', 'log', 'heartbeat', 'boot-error', 'exit']);
 export const HEARTBEAT_MS = 5000;
@@ -51,7 +53,7 @@ export function webHostOrigin(w) {
 }
 
 const win = typeof window !== 'undefined' ? window : null;
-const webview = win && win.chrome && win.chrome.webview;
+const webview = carrier(win);   // WebView2, or the WebKitGTK string carrier in its shape
 const parentOrigin = webview ? '' : webHostOrigin(win);
 /** Live: a web parent that never answers init turns this back to false before the game starts. */
 export let isHosted = !!webview || !!parentOrigin;

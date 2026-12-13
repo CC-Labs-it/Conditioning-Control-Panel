@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
@@ -223,8 +224,76 @@ public sealed class SpiralOverlayTests(ITestOutputHelper output)
     public void Frame_plan_caps_size_frames_and_scales_the_delay()
     {
         Assert.Equal((1280, 853, 32, 1, 30), SpiralFrames.Plan(2400, 1600, 32, 30));     // the shipped spiral
-        Assert.Equal((1280, 853, 72, 2, 100), SpiralFrames.Plan(2400, 1600, 120, 10));   // 300 MB budget -> stride 2; 10 ms -> 50
+        Assert.Equal((1280, 853, 72, 2, 200), SpiralFrames.Plan(2400, 1600, 120, 10));   // 300 MB budget -> stride 2; 10 ms -> 100
         Assert.Equal((4, 4, 3, 1, 30), SpiralFrames.Plan(4, 4, 3, 30));
+    }
+
+    private static byte[] MakeGifWithDelaysCs(params int[] delaysCs)
+    {
+        var ms = new MemoryStream();
+        void W(params byte[] b) => ms.Write(b, 0, b.Length);
+        void W16(ushort v) { ms.WriteByte((byte)(v & 0xFF)); ms.WriteByte((byte)(v >> 8)); }
+        W(0x47, 0x49, 0x46, 0x38, 0x39, 0x61);
+        W16(2); W16(2);
+        W(0x80, 0x00, 0x00); // 2-entry GCT
+        W(255, 0, 0, 0, 255, 0);
+        W(0x21, 0xFF, 0x0B);
+        W(System.Text.Encoding.ASCII.GetBytes("NETSCAPE2.0"));
+        W(0x03, 0x01, 0x00, 0x00, 0x00);
+        foreach (var cs in delaysCs)
+        {
+            W(0x21, 0xF9, 0x04, 0x04);
+            W16((ushort)cs);
+            W(0x00, 0x00);
+            W(0x2C); W16(0); W16(0); W16(2); W16(2); W(0x00);
+            W(0x02, 0x03, 0x04, 0x00, 0x05, 0x00); // minimal LZW 2x2 solid color 0 (Clear=4, 0,0,0,0, EOI=5)
+        }
+        W(0x3B);
+        return ms.ToArray();
+    }
+
+    [Fact]
+    public async Task Decode_normalizes_short_delays_and_averages_all_visited_frames()
+    {
+        await EnsurePlatform();
+        var dir = Directory.CreateTempSubdirectory("ccp-spiral-timing-").FullName;
+        try
+        {
+            // Legacy 10 ms (1 cs) and 0 ms frames normalize to 100 ms instead of 50 ms
+            var shortGif = Path.Combine(dir, "short.gif");
+            File.WriteAllBytes(shortGif, MakeGifWithDelaysCs(1, 0, 1));
+            var (shortFrames, shortDelay) = SpiralOverlay.Decode(shortGif);
+            try
+            {
+                Assert.Equal(3, shortFrames.Count);
+                Assert.Equal(TimeSpan.FromMilliseconds(100), shortDelay);
+            }
+            finally { foreach (var f in shortFrames) f.Dispose(); }
+
+            // Strided decode (4 frames -> maxFrames 2, step 2) with alternating 50 ms / 450 ms holds:
+            // without frameDurations it visits i=0,1,2 -> (50+450+50)/3 * 2 = 366.67 ms (not 50*2=100 ms);
+            // with frameDurations it visits all 4 frames -> [500 ms, 500 ms] and 500 ms average delay.
+            var unevenGif = Path.Combine(dir, "uneven.gif");
+            File.WriteAllBytes(unevenGif, MakeGifWithDelaysCs(5, 45, 5, 45));
+            var (unevenFrames, unevenDelay) = SpiralOverlay.Decode(unevenGif, maxFrames: 2, averageFrameDelay: true);
+            try
+            {
+                Assert.Equal(2, unevenFrames.Count);
+                Assert.InRange(unevenDelay.TotalMilliseconds, 366.0, 367.0);
+            }
+            finally { foreach (var f in unevenFrames) f.Dispose(); }
+
+            var durations = new List<TimeSpan>();
+            var (timedFrames, timedDelay) = SpiralOverlay.Decode(unevenGif, maxFrames: 2, frameDurations: durations, averageFrameDelay: true);
+            try
+            {
+                Assert.Equal(2, timedFrames.Count);
+                Assert.Equal(new[] { TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(500) }, durations);
+                Assert.Equal(TimeSpan.FromMilliseconds(500), timedDelay);
+            }
+            finally { foreach (var f in timedFrames) f.Dispose(); }
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     [Fact]

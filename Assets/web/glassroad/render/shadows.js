@@ -19,6 +19,7 @@ import {
 } from 'three/webgpu';
 import { uv, vec3, float, smoothstep, length, uniform, vertexColor } from 'three/tsl';
 import { LOOK } from './look.js';
+import { DEVICE } from './deviceClass.js';
 import { makeQuery } from '../track/query.js';
 import { worldLook, shadowFit, shadowMode, shadowSize, capsuleShade, shadeRanges, sampleTrack, V3 } from './colossiMath.js';
 
@@ -217,8 +218,11 @@ export function buildShadows(renderer, scene, light, Q, opts = {}) {
   const W = worldLook(), three = (renderer && renderer.three) || renderer;
   const dir = V3.norm(LOOK.lightDir), track = opts.track || null;
   const karts = opts.karts || [];
+  const shmCompositor = Boolean(opts.shmCompositor ?? renderer?.shmCompositor ?? three?.shmCompositor ?? DEVICE.shmCompositor);
+  const swRender = Boolean(opts.swRender ?? renderer?.swRender ?? three?.swRender ?? DEVICE.swRender);
   let enabled = opts.enabled !== false;
-  let mode = shadowMode(Q.shadows, Q.name, enabled);
+  const resolveMode = () => shadowMode(swRender ? 'blob' : Q.shadows, swRender ? 'phone' : Q.name, enabled);
+  let mode = resolveMode();
   let disposed = false;
   const owned = [];
   const lamp = light || new DirectionalLight('#ffffff', 0);
@@ -226,8 +230,9 @@ export function buildShadows(renderer, scene, light, Q, opts = {}) {
   const addedTarget = !lamp.target.parent;
   if (addedTarget) scene.add(lamp.target);
 
-  // the map, set up once at the start tier's size (a later governor step only turns it off or on)
-  const size = shadowSize(Q.name, W);
+  // the map, set up once at the start tier's size (shmCompositor uses mid 1024 px / tighter frustum; swRender uses blob)
+  const sizeTier = shmCompositor && Q.name === 'high' ? 'mid' : Q.name;
+  const size = shadowSize(sizeTier, W);
   const fitMap = mode === 'map' || mode === 'blob';
   if (three && three.shadowMap && fitMap) {
     three.shadowMap.enabled = true;
@@ -243,7 +248,9 @@ export function buildShadows(renderer, scene, light, Q, opts = {}) {
     // bias of biasM (in metres, over the range) clears it.
     const D = SHADOW_DEPTH, range = D.aboveM + D.belowM;
     cam.near = Math.max(1, W.shadowDistM - D.aboveM); cam.far = W.shadowDistM + D.belowM; cam.updateProjectionMatrix();
-    lamp.shadow.radius = W.shadowRadius; lamp.shadow.blurSamples = W.shadowBlurSamples; lamp.shadow.normalBias = W.shadowNormalBias;
+    lamp.shadow.radius = W.shadowRadius;
+    lamp.shadow.blurSamples = sizeTier === 'high' ? W.shadowBlurSamples : Math.min(W.shadowBlurSamples, 8);
+    lamp.shadow.normalBias = W.shadowNormalBias;
     lamp.shadow.bias = Math.min(W.shadowBias, -D.biasM / range);
   }
   // ?shadowcull=0 (dev A/B): the stock r186 shadow pass, every kart part casting
@@ -257,7 +264,7 @@ export function buildShadows(renderer, scene, light, Q, opts = {}) {
   // trimmed by the same rule a few times a second; this pass only ever turns a small part OFF
   let trimTick = 0;
   const trimKarts = () => { if (kartMin > 0) for (const k of karts) trimSmallCasters(k, kartMin); };
-  const scatterCast = W.scatterCasts && Q.name === 'high';
+  const scatterCast = W.scatterCasts && Q.name === 'high' && !shmCompositor && !swRender;
   for (const c of opts.scatterCasters || []) castFrom(c, scatterCast);
 
   // shadow catchers over the receivers
@@ -343,11 +350,12 @@ export function buildShadows(renderer, scene, light, Q, opts = {}) {
   /** Re-read Q after a governor step (map <-> blob; the map keeps its boot size). */
   function retier() {
     if (disposed) return;
-    const next = shadowMode(Q.shadows, Q.name, enabled);
+    const next = resolveMode();
     if (next !== mode) { mode = next; apply(); }
   }
   return {
     get mode() { return mode; },
+    get mapSize() { return mode === 'map' ? size.map : 0; },
     light: lamp,
     update,
     retier,

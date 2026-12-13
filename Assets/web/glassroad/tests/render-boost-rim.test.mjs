@@ -142,7 +142,7 @@ test('boost rim: the node graph builds to WGSL behind its level gate, and update
   const { registerHooks } = await import('node:module');
   const hooks = registerHooks({ resolve(s, c, next) {
     const files = { 'three/tsl': 'three.tsl.min.js', 'three/webgpu': 'three.webgpu.min.js' };
-    return files[s] ? { url: new URL('../vendor/three/build/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
+    return files[s] ? { url: new URL('../../vendor/three/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
   } });
   const T = await import('three/webgpu');
   const { vec3, vec4, context } = await import('three/tsl');

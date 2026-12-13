@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { MeshoptDecoder } from '../vendor/three/addons/libs/meshopt_decoder.module.js';
+import { MeshoptDecoder } from '../../vendor/three/addons/libs/meshopt_decoder.module.js';
 import { CHESS_TRAP_IDS } from '../render/chessTrapIds.js';
 import { CHESS_UNIT_M, THUMPER_CONTACT, sideHeadContact } from '../track/chessContact.js';
 import { HAZARD_KART, roundReach, ellipseSweep, firstContact } from '../sim/hitShapes.js';

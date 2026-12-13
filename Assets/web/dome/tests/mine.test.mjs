@@ -26,7 +26,7 @@ const { installPresets } = await import('../presets/index.js');
 const { packFor } = await import('../presets/table.js');
 const { resetDomeHost, CONFIG_GLOBAL } = await import('../core/webhost.js');
 const { fakeStorage } = await import('./c-fakes.mjs');
-const THREE = await import('../../dtrh/vendor/three/three.module.min.js');
+const THREE = await import('../../vendor/three/three.module.min.js');
 
 function useWindow(cfg) {
   globalThis.window = cfg ? { [CONFIG_GLOBAL]: cfg } : {};   // a page with no host config: the kit

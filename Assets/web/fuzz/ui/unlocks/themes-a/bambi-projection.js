@@ -1,5 +1,6 @@
 import { loadDomMedia } from '../arcade/slot-reel-media.js';
-import { mediaReady, releasePlayer } from '../../media-cache.js';
+import { mediaReady, releasePlayer, claimMotionFor, releaseMotionFor, hasMotionFor, canClaimMotion } from '../../media-cache.js';
+import { isLighter } from '../../perf.js';
 
 const TAU = Math.PI * 2;
 const MASK = 'radial-gradient(ellipse closest-side,#000 0% 44%,rgba(0,0,0,.86) 59%,rgba(0,0,0,.37) 81%,transparent 100%)';
@@ -137,22 +138,83 @@ function quadCss(p,w,h) {
     (d.x-a.x+l*d.x)/h,(d.y-a.y+l*d.y)/h,0,l/h,0,0,1,0,a.x,a.y,0,1].join(',')+')';
 }
 
+function drawQuadTriangle(g, el, x0, y0, x1, y1, x2, y2, u0, v0, u1, v1, u2, v2) {
+  const det = (u1 - u0) * (v2 - v0) - (u2 - u0) * (v1 - v0);
+  if (Math.abs(det) < 0.001) return;
+  const ax = ((x1 - x0) * (v2 - v0) - (x2 - x0) * (v1 - v0)) / det;
+  const bx = ((y1 - y0) * (v2 - v0) - (y2 - y0) * (v1 - v0)) / det;
+  const ay = ((x2 - x0) * (u1 - u0) - (x1 - x0) * (u2 - u0)) / det;
+  const by = ((y2 - y0) * (u1 - u0) - (y1 - y0) * (u2 - u0)) / det;
+  g.save?.();
+  g.beginPath?.();
+  g.moveTo?.(x0, y0); g.lineTo?.(x1, y1); g.lineTo?.(x2, y2);
+  g.closePath?.();
+  g.clip?.();
+  g.setTransform?.(ax, bx, ay, by, x0 - ax * u0 - ay * v0, y0 - bx * u0 - by * v0);
+  const left = Math.max(0, Math.min(u0, u1, u2) - 2);
+  const top = Math.max(0, Math.min(v0, v1, v2) - 2);
+  const sw = el.naturalWidth || el.width || 0, sh = el.naturalHeight || el.height || 0;
+  const rw = Math.max(1, Math.min(sw, Math.max(u0, u1, u2) + 2) - left);
+  const rh = Math.max(1, Math.min(sh, Math.max(v0, v1, v2) + 2) - top);
+  try { g.drawImage(el, left, top, rw, rh, left, top, rw, rh); } catch {}
+  g.restore?.();
+}
+
+function drawNativeIntoOverlay(g, sky, art, site, opacity, sx, sy) {
+  const el = art.element;
+  const sw = el?.naturalWidth || el?.width || 0, sh = el?.naturalHeight || el?.height || 0;
+  if (!el || !(sw > 0 && sh > 0)) return;
+  const cols = 5, rows = 3;
+  const p = (i, j) => sky.project(wrap(site.u + site.spanU * (i / cols - 0.5)), site.v + site.spanV * (0.5 - j / rows));
+  const prevAlpha = g.globalAlpha;
+  g.globalAlpha = opacity;
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      const q00 = p(i, j), q10 = p(i + 1, j), q11 = p(i + 1, j + 1), q01 = p(i, j + 1);
+      if (!q00 || !q10 || !q11 || !q01 || q00.depth <= 0.01 || q10.depth <= 0.01 || q11.depth <= 0.01 || q01.depth <= 0.01) continue;
+      const u0 = (i * sw) / cols, u1 = ((i + 1) * sw) / cols;
+      const v0 = (j * sh) / rows, v1 = ((j + 1) * sh) / rows;
+      drawQuadTriangle(g, el, q00.x * sx, q00.y * sy, q10.x * sx, q10.y * sy, q11.x * sx, q11.y * sy, u0, v0, u1, v0, u1, v1);
+      drawQuadTriangle(g, el, q00.x * sx, q00.y * sy, q11.x * sx, q11.y * sy, q01.x * sx, q01.y * sy, u0, v0, u1, v1, u0, v1);
+    }
+  }
+  g.globalAlpha = prevAlpha;
+}
+
 function createNativePatch(doc,host,art) {
   const pieces=[], cols=5, rows=3, tw=80,th=84, w=tw*cols,h=th*rows;
+  const probe=doc.createElement('canvas');
+  const useCanvas=Boolean(probe?.getContext?.('2d', { willReadFrequently: true }) || probe?.getContext?.('2d'));
+  try { probe.width=probe.height=0; } catch {}
   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++) {
     const cell=doc.createElement('div');
     cell.style.cssText='position:absolute;left:0;top:0;overflow:hidden;transform-origin:0 0;pointer-events:none;width:'+(tw+.25)+'px;height:'+(th+.25)+'px';
-    const img=art.element.cloneNode(false);
-    img.style.cssText='position:absolute;object-fit:cover;pointer-events:none;width:'+w+'px;height:'+h+'px;left:'+(-i*tw)+'px;top:'+(-j*th)+'px;mask-image:'+MASK;
-    cell.appendChild(img);host.appendChild(cell);pieces.push({cell,i,j});
+    if (useCanvas) {
+      const c=doc.createElement('canvas');
+      c.width=tw; c.height=th;
+      c.style.cssText='display:block;width:100%;height:100%;pointer-events:none;-webkit-mask-image:'+MASK+';mask-image:'+MASK;
+      cell.appendChild(c); host.appendChild(cell); pieces.push({cell,canvas:c,g:c.getContext('2d', { willReadFrequently: true }) || c.getContext('2d'),i,j});
+    } else {
+      const img=art.element.cloneNode(false);
+      img.style.cssText='position:absolute;object-fit:cover;pointer-events:none;width:'+w+'px;height:'+h+'px;left:'+(-i*tw)+'px;top:'+(-j*th)+'px;mask-image:'+MASK;
+      cell.appendChild(img);host.appendChild(cell);pieces.push({cell,img,i,j});
+    }
   }
-  return {art,remove(){for(const p of pieces)p.cell.remove();},place(sky,site,opacity) {
+  return {art,remove(){for(const p of pieces){p.img?.removeAttribute?.('src');if(p.canvas){try{p.canvas.width=p.canvas.height=0;}catch{}}p.cell.remove();}},place(sky,site,opacity) {
     const p=(i,j)=>sky.project(wrap(site.u+site.spanU*(i/cols-.5)),site.v+site.spanV*(.5-j/rows));
-    for(const {cell,i,j} of pieces) {
+    const el=art.element, sw=el?.naturalWidth||el?.width||0, sh=el?.naturalHeight||el?.height||0;
+    for(const {cell,g,i,j} of pieces) {
       const pts=[p(i,j),p(i+1,j),p(i+1,j+1),p(i,j+1)];
       const matrix=pts.every(q=>q && q.depth>.01) && quadCss(pts,tw,th);
       cell.hidden=!matrix;
-      if(matrix) {cell.style.transform=matrix;cell.style.opacity=opacity;}
+      if(matrix) {
+        if (g && sw > 0 && sh > 0) {
+          const sx=i*sw/cols, sy=j*sh/rows, cw=sw/cols, ch=sh/rows;
+          g.clearRect(0,0,tw,th);
+          try { g.drawImage(el,sx,sy,cw,ch,0,0,tw,th); } catch {}
+        }
+        cell.style.transform=matrix;cell.style.opacity=opacity;
+      }
     }
   }};
 }
@@ -212,24 +274,90 @@ export function createBambiProjection(ctx,{creditHost,demoUrls=[],warmHost=null}
     displayOnly=false;lastPaint=-Infinity;
     atmosphere(g,W,H,currentTime);soapFilm(g,W,H,currentTime);drawWords(g,W,H,currentTime);serial++;
   }
-  function discard(art) {art?.dispose();art?.release();}
+  let nativeOverlay=null, nativeOverlayCtx=null;
+  function dropOverlay() {
+    if (nativeOverlay) {
+      try { nativeOverlay.width=nativeOverlay.height=0; } catch {}
+      nativeOverlay.remove?.();
+      nativeOverlay=null; nativeOverlayCtx=null;
+    }
+  }
+  function dropNativeFor(art) {
+    for (const [key, layer] of native) {
+      if (layer.art === art) { layer.remove(); native.delete(key); }
+    }
+    if (nativeOverlayCtx && nativeOverlay?.width) nativeOverlayCtx.clearRect?.(0, 0, nativeOverlay.width, nativeOverlay.height);
+  }
+  function unloadArtElement(art) {
+    if (!art?.element) return;
+    const cur = art.element.getAttribute?.('src') || art.element.src;
+    if (cur) art.heldSrc ??= cur;
+    releaseMotionFor(art.element);
+    if (art.kind === 'clip') {
+      try { art.element.pause?.(); } catch {}
+      art.element.removeAttribute?.('src');
+      try { art.element.load?.(); } catch {}
+    } else if (art.native) {
+      dropNativeFor(art);
+      art.element.removeAttribute?.('src');
+    }
+  }
+  function evictArt(c, art) {
+    if (!art) return;
+    art.evicted = true;
+    unloadArtElement(art);
+    if (c && c.old === art) { discard(c.old); c.old = null; }
+  }
+  function discard(art) {
+    if (!art) return;
+    if (art.native) dropNativeFor(art);
+    if (art.element) releaseMotionFor(art.element);
+    art.dispose?.(); art.release?.();
+  }
   function clear() {
     for(const c of channels) {
       c.loading?.abort();c.loading=null;discard(c.art);discard(c.old);c.art=c.old=null;c.due=0;
     }
     for(const layer of native.values())layer.remove();
-    native.clear();credit.hidden=true;nextLoad=0;resetCanvas();
+    native.clear();dropOverlay();credit.hidden=true;nextLoad=0;resetCanvas();
   }
   function sync() {
-    if(!visible() || ctx.gentle || ctx.reduced) {
+    const canShow = visible() && !ctx.gentle && !ctx.reduced;
+    if(!canShow) {
       for(const layer of native.values())layer.remove();
-      native.clear();
+      native.clear();dropOverlay();
     }
-    for(const c of channels) for(const art of [c.old,c.art]) if(art?.kind==='clip') {
-      if(warming||!visible()||ctx.gentle||ctx.reduced) art.element.pause();
-      else if(art.element.paused && performance.now()>art.playAfter) {
-        art.playAfter=performance.now()+1000;
-        art.element.play().catch(()=>{});
+    for(const c of channels) for(const art of [c.old,c.art]) {
+      if (!art?.element) continue;
+      if (art.kind === 'clip') {
+        if (warming || !canShow) {
+          art.element.pause();
+          releaseMotionFor(art.element);
+        } else {
+          if (!hasMotionFor(art.element)) {
+            const lease = claimMotionFor(art.element, 3, () => evictArt(c, art), { evictEqual: !art.evicted });
+            if (!lease) { unloadArtElement(art); continue; }
+            art.evicted = false;
+            if (art.heldSrc && !(art.element.getAttribute?.('src') || art.element.src)) {
+              art.element.src = art.heldSrc;
+            }
+          }
+          if (art.element.paused && performance.now()>art.playAfter) {
+            art.playAfter=performance.now()+1000;
+            art.element.play().catch(()=>{});
+          }
+        }
+      } else if (art.native) {
+        if (warming || !canShow) {
+          unloadArtElement(art);
+        } else if (!hasMotionFor(art.element)) {
+          const lease = claimMotionFor(art.element, 3, () => evictArt(c, art), { evictEqual: !art.evicted });
+          if (!lease) { unloadArtElement(art); continue; }
+          art.evicted = false;
+          if (art.heldSrc && !(art.element.getAttribute?.('src') || art.element.src)) {
+            art.element.src = art.heldSrc;
+          }
+        }
       }
     }
     if(!visible()) for(const c of channels) {
@@ -254,14 +382,27 @@ export function createBambiProjection(ctx,{creditHost,demoUrls=[],warmHost=null}
       // Leave the other warm slots open for motion as the catalog grows.
       if (warming && pics?.source === 'scrolller' && row.kind === 'picture' &&
           channels.some(slot => slot.art?.kind === 'picture' || slot.loading?.kind === 'picture')) return;
+      const prio = warming ? 1 : 3;
+      const isRemoteUrl = (url) => {
+        const u = new URL(url, doc.baseURI);
+        return u.protocol !== 'blob:' && u.protocol !== 'data:' && u.origin !== new URL(doc.baseURI).origin;
+      };
+      let remote = isRemoteUrl(row.url);
+      if ((row.kind === 'clip' || (row.kind === 'gif' && remote)) && !canClaimMotion(prio, { evictEqual: prio >= 3 })) {
+        if (warming) return;
+        const stillRow = pics && ['own', 'scrolller'].includes(pics.source)
+          ? await pics.next({ allowScrolller: true, niche: 'bimbo', previousUrl: c.art?.url, kind: 'picture' })
+          : null;
+        if (!stillRow || job.signal.aborted) return;
+        row = stillRow;
+      }
       job.url=row.url;
       job.kind=row.kind;
       // A cache player holds its own lease. Animated local files need a byte
       // lease for the frame decoder instead; native web GIFs stay display-only.
       const canBorrow=!demoUrls.length && typeof pics.takePlayer==='function' && row.kind!=='gif';
       lease=demoUrls.length||canBorrow?{url:row.url,release(){}}:pics.acquire(row);
-      const u=new URL(lease.url,doc.baseURI);
-      const remote=u.protocol!=='blob:' && u.protocol!=='data:' && u.origin!==new URL(doc.baseURI).origin;
+      remote=isRemoteUrl(lease.url);
       if(row.kind==='gif'&&!remote) {
         const {decodedSource}=await import('../../../../backroom/room/gif-decode.js');
         if(!job.signal.aborted) decoded=await decodedSource(lease.url,{maxEdge:448,maxFps:18,signal:job.signal});
@@ -271,7 +412,15 @@ export function createBambiProjection(ctx,{creditHost,demoUrls=[],warmHost=null}
         : await loadDomMedia({...row,url:lease.url},job.signal,doc);
       if(job.signal.aborted || !(decoded||loaded))return;
       const src=loaded || decoded, art={...row,decoded,element:loaded?.element,remote,
-        native:row.kind==='gif'&&remote,playAfter:0,release:lease.release,dispose:()=>src.dispose()};
+        native:row.kind==='gif'&&remote,playAfter:0,heldSrc:loaded?.element?.getAttribute?.('src')||loaded?.element?.src||null,
+        evicted:false,release:lease.release,dispose:()=>src.dispose()};
+      if (art.element && (art.kind === 'clip' || art.native)) {
+        const claimed = claimMotionFor(art.element, prio, () => evictArt(c, art), { evictEqual: prio >= 3 });
+        if (!claimed) {
+          src.dispose?.();
+          return;
+        }
+      }
       lease=loaded=decoded=null;
       discard(c.old);c.old=c.art;c.art=art;c.changed=currentTime;c.due=currentTime+6+Math.random()*2;
       if(art.element?.tagName==='VIDEO') {
@@ -296,8 +445,9 @@ export function createBambiProjection(ctx,{creditHost,demoUrls=[],warmHost=null}
     }):[];
   }
   function schedule(t) {
-    if(t>=nextLoad && channels.filter(c=>c.loading).length<2) {
-      const c=channels.filter(c=>!c.loading&&c.due<=t&&(!warming||!c.art)).sort((a,b)=>a.due-b.due)[0];
+    const activeChannels = isLighter() ? channels.slice(0, 2) : channels;
+    if(t>=nextLoad && activeChannels.filter(c=>c.loading).length<2) {
+      const c=activeChannels.filter(c=>!c.loading&&c.due<=t&&(!warming||!c.art)).sort((a,b)=>a.due-b.due)[0];
       if(c) {nextLoad=t+(c.art ? .9 : .2);void tune(c,t);}
     }
   }
@@ -309,7 +459,7 @@ export function createBambiProjection(ctx,{creditHost,demoUrls=[],warmHost=null}
     // exact players paused and ready until the first frame inside the bubble.
     if(warming)return;
     sync();
-    if(t-lastPaint<(ctx.gentle||ctx.reduced?1/6:1/18) && t>=lastPaint)return;
+    if(t-lastPaint<(ctx.gentle||ctx.reduced?1/6:isLighter()?1/12:1/18) && t>=lastPaint)return;
     lastPaint=t;
     for(const c of channels) {
       if(c.old&&t-c.changed>1.3){discard(c.old);c.old=null;}
@@ -346,17 +496,48 @@ export function createBambiProjection(ctx,{creditHost,demoUrls=[],warmHost=null}
   }
   function updateNativeGifs(sky) {
     if(!sky?.nativeMediaHost || !sky.project)return;
-    const taken=new Set();
+    const taken=new Set(), list=[];
     if(visible() && !ctx.gentle && !ctx.reduced) for(const {art,key,site,opacity} of exposures(currentTime)) {
-      if(!art.native)continue;
+      if(!art.native || !hasMotionFor(art.element) || !(art.element.getAttribute?.('src') || art.element.src)) continue;
       // GIF players are only needed on the visible arc. The web feed's video
       // path and every device-local animation bypass this overlay completely.
       const points=[-.45,0,.45];
       const inView=points.some(x=>points.some(y=>sky.project(wrap(site.u+x*site.spanU),clamp(site.v+y*site.spanV))?.visible));
       if(!inView)continue;
       taken.add(key);
-      if(native.get(key)?.art!==art) {native.get(key)?.remove();native.set(key,createNativePatch(doc,sky.nativeMediaHost,art));}
-      native.get(key).place(sky,site,opacity);
+      list.push({art,key,site,opacity});
+    }
+    if (list.length) {
+      if (!nativeOverlay) {
+        nativeOverlay = doc.createElement('canvas');
+        nativeOverlayCtx = nativeOverlay?.getContext?.('2d', { willReadFrequently: true }) || nativeOverlay?.getContext?.('2d') || null;
+        if (nativeOverlayCtx) {
+          nativeOverlay.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;';
+          sky.nativeMediaHost.appendChild(nativeOverlay);
+        } else {
+          nativeOverlay = null;
+        }
+      }
+      if (nativeOverlay && nativeOverlayCtx) {
+        for(const layer of native.values())layer.remove();
+        native.clear();
+        const vw = sky.camera?.width || sky.nativeMediaHost.clientWidth || 640;
+        const vh = sky.camera?.height || sky.nativeMediaHost.clientHeight || 480;
+        const sc = Math.min(1, (isLighter() ? 480 : 640) / Math.max(vw, vh, 1));
+        const cw = Math.max(1, Math.round(vw * sc)), ch = Math.max(1, Math.round(vh * sc));
+        if (nativeOverlay.width !== cw || nativeOverlay.height !== ch) { nativeOverlay.width = cw; nativeOverlay.height = ch; }
+        nativeOverlayCtx.setTransform?.(1, 0, 0, 1, 0, 0);
+        nativeOverlayCtx.clearRect?.(0, 0, cw, ch);
+        const sx = cw / Math.max(1, vw), sy = ch / Math.max(1, vh);
+        for (const item of list) drawNativeIntoOverlay(nativeOverlayCtx, sky, item.art, item.site, item.opacity, sx, sy);
+      } else {
+        for (const {art,key,site,opacity} of list) {
+          if(native.get(key)?.art!==art) {native.get(key)?.remove();native.set(key,createNativePatch(doc,sky.nativeMediaHost,art));}
+          native.get(key).place(sky,site,opacity);
+        }
+      }
+    } else {
+      dropOverlay();
     }
     // Projecting light onto the sky keeps pale type visible through a GIF.
     sky.nativeMediaHost.style.mixBlendMode=taken.size?'lighten':'normal';
@@ -375,6 +556,9 @@ export function createBambiProjection(ctx,{creditHost,demoUrls=[],warmHost=null}
     creditHost=stage;stage.appendChild(credit);
     for(const c of channels) {
       if(c.art?.element?.tagName==='VIDEO')stage.appendChild(c.art.element);
+      if (c.art?.element && (c.art.kind === 'clip' || c.art.native)) {
+        if (!claimMotionFor(c.art.element, 3, () => evictArt(c, c.art))) unloadArtElement(c.art);
+      }
       c.changed=0;c.due=c.art?6+Math.random()*2:0;
     }
     warmHost.remove();warmHost=null;

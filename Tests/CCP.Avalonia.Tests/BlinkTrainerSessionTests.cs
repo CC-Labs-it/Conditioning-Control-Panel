@@ -163,9 +163,10 @@ public sealed class BlinkTrainerSessionTests
     /// <summary>A source whose Open waits on a gate: a camera still negotiating when panic lands.</summary>
     private sealed class SlowOpen : IFrameSource
     {
+        public readonly ManualResetEventSlim Entered = new(false);
         public readonly ManualResetEventSlim Gate = new(false);
         public volatile bool Disposed;
-        public bool Open() { Gate.Wait(TimeSpan.FromSeconds(10)); return true; }
+        public bool Open() { Entered.Set(); Gate.Wait(TimeSpan.FromSeconds(10)); return true; }
         public bool Read(Mat bgr) { bgr.Create(480, 640, MatType.CV_8UC3); bgr.SetTo(Scalar.All(0)); Thread.Sleep(10); return true; }
         public void Dispose() => Disposed = true;
     }
@@ -567,7 +568,7 @@ public sealed class BlinkTrainerSessionTests
                 var slow = new SlowOpen();
                 WebcamTracker.SourceFactory = () => slow;
                 var start = WebcamTracker.Instance.StartAsync();
-                Assert.True(WaitUntil(() => WebcamTracker.Instance.IsStarting, 3000));
+                Assert.True(slow.Entered.Wait(3000));
                 ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow.StopCameraForPanic();
                 slow.Gate.Set();
                 Assert.False(start.GetAwaiter().GetResult());

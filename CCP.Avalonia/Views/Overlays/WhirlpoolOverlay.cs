@@ -175,6 +175,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     {
         private readonly PixelRect _px;
         private readonly double _scale;
+        private volatile float _renderScale;
         private readonly Whirlpool? _sample;
         private bool _hadPool;
 
@@ -194,6 +195,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             _px = px;
             _scale = scale > 0 ? scale : 1;
+            _renderScale = (float)_scale;
             IsHitTestVisible = false;
         }
 
@@ -206,8 +208,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             for (int i = 0; i < 300; i++) _sample.Step(1 / 30.0, 640, 360, 0, 1, 720);
         }
 
+        private void RefreshRenderScale()
+        {
+            var rs = TopLevel.GetTopLevel(this) is Window w && w.IsVisible && w.DesktopScaling > 0
+                ? w.DesktopScaling
+                : (TopLevel.GetTopLevel(this)?.RenderScaling is > 0 and var s ? s : _scale);
+            _renderScale = (float)(rs > 0 ? rs : 1);
+        }
+
+        protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            base.OnAttachedToVisualTree(e);
+            RefreshRenderScale();
+        }
+
         public override void Render(DrawingContext context)
-            => context.Custom(new Op(this, new Rect(Bounds.Size)));
+        {
+            RefreshRenderScale();
+            context.Custom(new Op(this, new Rect(Bounds.Size)));
+        }
 
         /// <summary>Render thread. Reads the small pool scalars under <see cref="SteamOverlay.Gate"/> and draws
         /// under <see cref="WhirlpoolOverlay.PainterGate"/> so Loom synthesis never stalls the UI thread.</summary>
@@ -235,7 +254,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 canvas.Save();
                 try
                 {
-                    canvas.Scale((float)(1 / _scale));
+                    canvas.Scale(1f / _renderScale);
                     canvas.Translate(-rect.X, -rect.Y);
                     WhirlpoolOverlay.Painter.Draw(canvas, snap, strength, from, to, mix, phase, alpha);
                 }

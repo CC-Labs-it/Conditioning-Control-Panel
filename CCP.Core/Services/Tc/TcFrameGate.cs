@@ -85,7 +85,7 @@ internal static class TcFrameGate
     {
         "ready", "heartbeat", "exit-done", "save-ask", "expo-fetch", "expo-cancel", "tab",
         "scrolller-release", "scrolller-play", "scrolller-view",
-        "own-media-list",
+        "own-media-list", "own-media-pick",
     };
 
     /// <summary>A fixed id: lower-case letters, digits, '_' and '-', at most 40. <c>\z</c>, not <c>$</c>: a .NET

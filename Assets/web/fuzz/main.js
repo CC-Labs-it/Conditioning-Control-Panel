@@ -171,7 +171,7 @@ function start(init) {
   const skyVisit = renewal && !saved?.run && life.prestige && extras.sky && typeof extras.sky === 'object' ? extras.sky : null;
   if (moodArg && MOODS[moodArg]) { run.mood = moodArg; E.recalc(run); }
 
-  const audio = createKit();
+  const audio = createKit({ oggAudio: init.caps?.oggAudio !== false });
   const ui = createUi({ init, audio, extras });
   let engine = null;
   let leaving = false;   // set before a reload that replaces the save, so pagehide cannot write the old run back
@@ -402,7 +402,11 @@ function start(init) {
     intro?.suspend(f.on);
   });
   bridge.on('close', () => { playing=false; syncMedia(); intro?.close(); audio.hold(true); persist(); bridge.send('exit-done'); });
-  bridge.on('setting', (f) => { if (f.key === 'gentle') ui.setInit({ gentle: !!f.value }); });
+  bridge.on('setting', (f) => {
+    if (f.key === 'gentle') ui.setInit({ gentle: !!f.value });
+    else if (f.key === 'lighter') ui.applyLighter({ lighter: !!f.value });
+    else if (f.key === 'shmCompositor') ui.applyLighter({ shmCompositor: !!f.value });
+  });
   bridge.on('sparkles-receipt', showSlip);
   window.addEventListener('pagehide', persist);
   document.addEventListener('visibilitychange', () => { if (document.hidden) persist(); });

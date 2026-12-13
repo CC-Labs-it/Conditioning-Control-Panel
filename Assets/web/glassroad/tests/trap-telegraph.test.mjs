@@ -12,7 +12,7 @@ import { FX_CUES } from '../fx/cues.js';
 import { createScrolllerFeed } from '../host/scrolllerFeed.js';
 registerHooks({ resolve(s, c, next) {
   const files = { 'three/tsl': 'three.tsl.min.js', 'three/webgpu': 'three.webgpu.min.js' };
-  return files[s] ? { url: new URL('../vendor/three/build/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
+  return files[s] ? { url: new URL('../../vendor/three/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
 } });
 const { createFlashBurst } = await import('../fx/flashBurst.js');
 

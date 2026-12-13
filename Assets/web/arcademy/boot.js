@@ -22,6 +22,7 @@
  * shell can be smoke-tested against a DOM double.
  * ==========================================================================*/
 
+import { carrier } from '../shared/carrier.js';
 import * as bridge from './bridge.js';
 import { createHostEscape, HOST_ESCAPE } from './shell/host-escape.js';
 const hostEscape = createHostEscape();
@@ -512,7 +513,7 @@ function earlyBedVolume(fx, master) {
 }
 function isRealWebView2() {
   try {
-    const wv = win && win.chrome && win.chrome.webview;
+    const wv = carrier(win);
     return !!wv && typeof wv.__deliver !== 'function';
   } catch (e) { return false; }
 }

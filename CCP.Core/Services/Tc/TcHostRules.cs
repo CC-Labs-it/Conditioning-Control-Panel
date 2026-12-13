@@ -70,9 +70,13 @@ internal static class TcHostRules
     /// <paramref name="ownMedia"/> false leaves <c>caps.ownMedia</c> out, for a host that cannot answer <c>own-media-list</c> yet.
     /// <paramref name="offlineMode"/> picks the remote music cap (<see cref="TcRemoteMediaRules.Cap"/>): bases online,
     /// an empty <c>media</c> in Offline Mode.
+    /// <paramref name="lighter"/>, <paramref name="oggAudio"/>, and <paramref name="shmCompositor"/> emit optional
+    /// <c>caps.lighter</c>, <c>caps.oggAudio</c>, and <c>caps.shmCompositor</c> booleans only when non-null
+    /// (omitted on hosts that do not advertise them).
     /// </summary>
     public static JObject InitFrame(string? lang, MotionLevel motion, bool gentle, string? activeModId, JObject v2Caps,
-        bool picturesOn = false, bool sparkles = false, bool toys = false, bool toysConnected = false, bool ownMedia = true, bool offlineMode = false)
+        bool picturesOn = false, bool sparkles = false, bool toys = false, bool toysConnected = false, bool ownMedia = true, bool offlineMode = false,
+        bool? lighter = null, bool? oggAudio = null, bool? shmCompositor = null)
     {
         var caps = (JObject)v2Caps.DeepClone();
         caps["scrolller"] = TcMediaRules.ScrolllerCap(picturesOn);
@@ -82,6 +86,9 @@ internal static class TcHostRules
         caps["toysConnected"] = toys && toysConnected;
         if (ownMedia) caps["ownMedia"] = OwnMediaCap();   // "Use local files" = the app's own ticked pictures (CONTRACT.md 3.3)
         caps["media"] = TcRemoteMediaRules.Cap(offlineMode);   // 7.4.3: music the installer leaves out, from the media host
+        if (lighter is { } lighterValue) caps["lighter"] = lighterValue;
+        if (oggAudio is { } oggAudioValue) caps["oggAudio"] = oggAudioValue;
+        if (shmCompositor is { } shmCompositorValue) caps["shmCompositor"] = shmCompositorValue;
         return new JObject
         {
             ["type"] = "init",

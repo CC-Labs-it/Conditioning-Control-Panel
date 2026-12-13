@@ -58,7 +58,7 @@ test('invalid shares retain the default and bounded shares cannot overallocate',
 test('GOONWORKS warms its actual eligible media faces while unavailable sources retain every procedural screen', async t => {
   const hooks = registerHooks({ resolve(specifier, context, next) {
     const files = { 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-    return files[specifier] ? { url: new URL('../vendor/three/build/' + files[specifier], import.meta.url).href, shortCircuit: true }
+    return files[specifier] ? { url: new URL('../../vendor/three/' + files[specifier], import.meta.url).href, shortCircuit: true }
       : next(specifier, context);
   } });
   let createMediaSlots;

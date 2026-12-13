@@ -70,7 +70,15 @@ import { registerBubble } from './flashCollision.js';
 import { pickSpiralImage } from './spiralGen.js';
 import { perfLite } from './perfTier.js';
 // The lite tier's still-preferred image draw — see drawImage() below.
-import { drawStillImage } from './media.js';
+import { drawStillImage, isAnimatedMedia } from './media.js';
+import { canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas } from '../../shared/gif-canvas.js';
+
+const isLinuxWebKit = (() => {
+  try {
+    const ua = String(globalThis.navigator?.userAgent || '');
+    return /Linux/.test(ua) && /AppleWebKit\//.test(ua) && !/(Chrome|Chromium|Edg|Firefox)\//.test(ua);
+  } catch { return false; }
+})();
 // A gif surface plays the gif CLIP when the deck has one (online stills are posters).
 import { drawClipHandle, prepareClip, stopClip } from './clip.js';
 // The juice pass (2026-09-23): every pop's wash grows out of the pop point and is
@@ -619,7 +627,11 @@ export function createBubbles({ layers, media, audio, logger } = {}) {
   function dropClip(h) {
     if (!h) return;
     h.clipGen = (h.clipGen | 0) + 1;       // a clip still loading for this pane is now stale
-    if (h.clip) { stopClip(h.clip); h.clip = null; }
+    if (h.clip) {
+      if (isGifCanvas(h.clip)) { try { disposeGifCanvas(h.clip); } catch (_e) { /* ignore */ } }
+      else stopClip(h.clip);
+      h.clip = null;
+    }
     try { if (h.clipHandle && h.clipHandle.release) h.clipHandle.release(); } catch (_e) { /* ignore */ }
     h.clipHandle = null;
   }
@@ -630,6 +642,7 @@ export function createBubbles({ layers, media, audio, logger } = {}) {
       if (rec.pending) continue;              // a clip still loading owns its slot
       if (!rec.node || !rec.node.isConnected) {
         popFlashes.delete(rec);
+        if (rec.node && isGifCanvas(rec.node)) { try { disposeGifCanvas(rec.node); } catch (_e) { /* ignore */ } }
         try { if (rec.handle && rec.handle.release) rec.handle.release(); } catch (_e) { /* ignore */ }
       }
     }
@@ -737,11 +750,29 @@ export function createBubbles({ layers, media, audio, logger } = {}) {
       return;
     }
     const isClip = !!node;
-    const img = node || document.createElement('img');
-    if (!isClip) {
-      img.className = 'gg-flash';
+    const isAnimUrl = !isClip && isAnimatedMedia({ url: handle.url });
+    const useGifCanvas = isAnimUrl && canUseGifCanvas(document, handle.url);
+    const freezeCrossOrigin = isAnimUrl && !useGifCanvas && isLinuxWebKit && typeof Image === 'function';
+    let img = null;
+    let isCanvasNode = false;
+    if (isClip) {
+      img = node;
+    } else if (useGifCanvas) {
+      img = createGifCanvas(document, handle.url);
+      isCanvasNode = true;
+    } else if (freezeCrossOrigin) {
+      try {
+        const cv = document.createElement('canvas');
+        if (cv && cv.getContext?.('2d')) { img = cv; isCanvasNode = true; }
+      } catch (_e) {}
+    }
+    if (!img) {
+      img = document.createElement('img');
       img.decoding = 'async';
       img.alt = '';
+    }
+    if (!isClip) {
+      img.className = 'gg-flash';
     }
     img.style.setProperty('--gg-flash-dur', `${dur}ms`);
     img.style.setProperty('--gg-flash-op', '0.95');
@@ -756,13 +787,29 @@ export function createBubbles({ layers, media, audio, logger } = {}) {
       killed = true;
       popFlashes.delete(rec);
       if (isClip) stopClip(img);
+      else if (isGifCanvas(img)) { try { disposeGifCanvas(img); } catch (_e) { /* ignore */ } }
       try { img.remove(); } catch (_e) { /* ignore */ }
-      if (!isClip) { try { img.removeAttribute('src'); } catch (_e) { /* ignore */ } }
+      if (!isClip && !isCanvasNode) { try { img.removeAttribute('src'); } catch (_e) { /* ignore */ } }
       try { if (handle.release) handle.release(); } catch (_e) { /* ignore */ }
     };
     img.addEventListener('animationend', kill, { once: true });
-    if (isClip) {
+    if (isClip || useGifCanvas) {
       img.addEventListener('error', kill, { once: true });
+    } else if (freezeCrossOrigin && isCanvasNode) {
+      const probe = new Image();
+      probe.onload = () => {
+        if (killed || !img.isConnected) return;
+        const w = probe.naturalWidth || probe.width || 0;
+        const h = probe.naturalHeight || probe.height || 0;
+        if (!w || !h) { kill(); return; }
+        const k = Math.min(1, 512 / Math.max(w, h));
+        img.width = Math.max(1, Math.round(w * k));
+        img.height = Math.max(1, Math.round(h * k));
+        try { img.getContext('2d').drawImage(probe, 0, 0, img.width, img.height); } catch (_e) { kill(); }
+        try { probe.src = ''; } catch (_e) {}
+      };
+      probe.onerror = kill;
+      probe.src = handle.url;
     } else {
       img.onerror = kill;
       img.src = handle.url;
@@ -784,12 +831,23 @@ export function createBubbles({ layers, media, audio, logger } = {}) {
     // still stays underneath until its first frame, and is what a dud leaves behind.
     const clip = (!peer && !perfLite()) ? drawClipHandle(media) : null;
     const handle = drawImage(peer);
+    const animWash = !clip && handle && isAnimatedMedia({ url: handle.url }) && canUseGifCanvas(document, handle.url);
     if (handle) {
       releaseHold(h);
       h.handle = handle;
-      try { h.el.style.setProperty('background-image', `url("${handle.url}")`); } catch (_e) { /* ignore */ }
+      try {
+        h.el.style.setProperty('background-image', animWash ? 'none' : `url("${handle.url}")`);
+      } catch (_e) { /* ignore */ }
     }
-    if (clip) {
+    if (animWash) {
+      dropClip(h);
+      try {
+        const gc = createGifCanvas(document, handle.url);
+        gc.className = 'gg-clip gg-clip--wash';
+        h.clip = gc;
+        h.el.insertBefore(gc, h.el.firstChild || null);
+      } catch (_e) { /* ignore */ }
+    } else if (clip) {
       dropClip(h);
       const want = h.clipGen;
       prepareClip(clip, { className: 'gg-clip gg-clip--wash' }, (v) => {

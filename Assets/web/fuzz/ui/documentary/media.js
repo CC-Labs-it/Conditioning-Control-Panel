@@ -1,5 +1,6 @@
 import { needsDomMedia } from '../unlocks/arcade/slot-reel-media.js';
-import { mediaReady, releasePlayer } from '../media-cache.js';
+import { mediaReady, releasePlayer, claimMotionFor, releaseMotionFor } from '../media-cache.js';
+import { isGifCanvas, pauseGifCanvas, resumeGifCanvas, evictGifCanvas } from '../gif-canvas.js';
 
 /** Display-only DOM media. The shared pictures library owns all bytes and source policy. */
 export function createMedia(ctx, { lite = false, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
@@ -13,6 +14,7 @@ export function createMedia(ctx, { lite = false, setTimer = setTimeout, clearTim
   function retire(display) {
     if(!display) return;
     const {player}=display;
+    releaseMotionFor(player);
     player.onload=player.onloadeddata=player.onerror=null;
     if(display.borrowed) releasePlayer(player);
     else {
@@ -39,13 +41,46 @@ export function createMedia(ctx, { lite = false, setTimer = setTimeout, clearTim
     if(!display) return;
     const {player,row}=display,on=moving(slot);
     if(row.kind==='clip') {
-      if(on&&display.ready) player.play().then(()=>{if(!moving(slot)||slot.current!==display) player.pause();},()=>{});
-      else player.pause();
+      if(on&&display.ready) {
+        if (!claimMotionFor(player, 3, () => {
+          display.held=true;display.ready=false;
+          player.pause();player.style.visibility='hidden';slot.layer.hidden=true;
+          player.removeAttribute('src');player.load?.();
+        })) return;
+        if (display.held) {
+          display.held=false;player.src=display.src;
+          if (mediaReady(player)) display.reveal();
+          else player.addEventListener?.('loadeddata', display.reveal, {once:true});
+          return;
+        }
+        player.play().then(()=>{if(!moving(slot)||slot.current!==display) player.pause();},()=>{});
+      }
+      else { releaseMotionFor(player); player.pause(); }
     } else if(row.kind==='gif') {
-      if(!on&&!display.held) {
+      if (isGifCanvas(player)) {
+        if (!on && !display.held) {
+          display.held = true;
+          releaseMotionFor(player);
+          pauseGifCanvas(player);
+          player.style.visibility = 'hidden'; slot.layer.hidden = true;
+        } else if (on && display.held) {
+          if (!claimMotionFor(player, 3, () => {
+            display.held = true; evictGifCanvas(player);
+            player.style.visibility = 'hidden'; slot.layer.hidden = true;
+          }, { kind: 'gif' })) return;
+          display.held = false;
+          player.style.visibility = ''; slot.layer.hidden = false;
+          resumeGifCanvas(player);
+        }
+      } else if(!on&&!display.held) {
         display.held=true;display.ready=false;
+        releaseMotionFor(player);
         player.style.visibility='hidden';slot.layer.hidden=true;player.removeAttribute('src');
       } else if(on&&display.held) {
+        if(!claimMotionFor(player, 3, () => {
+          display.held=true;display.ready=false;
+          player.style.visibility='hidden';slot.layer.hidden=true;player.removeAttribute('src');
+        })) return;
         display.held=false;player.src=display.src;
         if(mediaReady(player)) display.reveal();
       }
@@ -112,8 +147,17 @@ export function createMedia(ctx, { lite = false, setTimer = setTimeout, clearTim
         lease=await pictures.acquire?.(row);
         if(!live(slot,job)) { lease?.release?.();return; }
       }
+      let display=null;
       const player=borrowed?pictures.takePlayer(row,doc):doc.createElement(row.kind==='clip'?'video':'img');
-      const display={player,row,borrowed,lease,ready:false,held:false,reported:false,src:borrowed?player.getAttribute('src'):lease?.url||row.url};
+      if (motion(row) && !claimMotionFor(player, 3, () => {
+        if (slot.pending === job) { cancelPending(slot); return; }
+        if (slot.current === display) clearCurrent(slot);
+      })) {
+        if (borrowed) releasePlayer(player);
+        lease?.release?.();
+        return;
+      }
+      display={player,row,borrowed,lease,ready:false,held:false,reported:false,src:borrowed?player.getAttribute('src'):lease?.url||row.url};
       job.display=display;
       player.className='td-run-picture';player.dataset.kind=row.kind;player.style.visibility='hidden';
       if(job.source==='scrolller'||needsDomMedia(row.url)) {

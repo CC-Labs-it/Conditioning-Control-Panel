@@ -29,7 +29,7 @@ for (const speed of [0, 8, 18]) for (const lateral of [-11, 0, 11]) for (const h
 }
 const hooks = registerHooks({ resolve(specifier, context, next) {
   const files = { 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-  return files[specifier] ? { url: new URL('../vendor/three/build/' + files[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context);
+  return files[specifier] ? { url: new URL('../../vendor/three/' + files[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context);
 } });
 const { buildStones, stoneLayout } = await import('../render/stones.js');
 const { Group, Mesh, BoxGeometry, MeshStandardMaterial, Vector3, Matrix4 } = await import('three/webgpu');

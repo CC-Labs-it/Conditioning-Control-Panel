@@ -133,8 +133,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             BubbleCountHost.Instance.Scheduler.ReloadAssets();
             if (owner is MainShellWindow shell)
             {
-                shell.Named<Tabs.AssetsTabView>("AssetsTab")?.RefreshAssetTree();
-                shell.Named<Tabs.AssetsTabView>("AssetsTab")?.PaintAssetsFolder();
+                shell.NamedIfCreated<Tabs.AssetsTabView>("AssetsTab")?.RefreshAssetTree();
+                shell.NamedIfCreated<Tabs.AssetsTabView>("AssetsTab")?.PaintAssetsFolder();
             }
             Log.Information("Custom assets path set to: {Path}", selected);
             await MessageDialog.ShowAsync(owner, Loc.Get("title_assets_folder_set"),

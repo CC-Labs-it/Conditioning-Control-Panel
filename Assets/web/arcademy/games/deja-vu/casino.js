@@ -1,3 +1,9 @@
+import { canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas } from '../../../shared/gif-canvas.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
+const useGifCanvasFor = (url) => ANIM_IMG_RE.test(String(url || ''))
+  && typeof document !== 'undefined' && canUseGifCanvas(document, url);
+
 /* ============================================================================
  * games/deja-vu/casino.js - DECK II of the House Rules for the memory lab:
  * the lighting rig. The trickster (trickster.js) lies about the lab's memory;
@@ -235,14 +241,23 @@ export function createDvCasino(o) {
         node.textContent = (face && face._glyph) || '◈';
         node.classList.add('glyph');
       };
-      if (url && face.tagName === 'IMG') {
-        const img = el('img');
+      let almostMedia = null;
+      if (url && (face.tagName === 'IMG' || isGifCanvas(face))) {
+        const useGif = useGifCanvasFor(url);
+        const img = useGif ? createGifCanvas(document) : el('img');
         if (img) {
-          img.alt = '';
+          almostMedia = img;
+          if (!useGif) img.alt = '';
           /* the ghost copies a face that may be dying: index.js drops a dead url
            * to its glyph pair, and this echo takes the same floor rather than
            * flashing the browser's broken-image icon over the board */
-          img.onerror = () => { try { img.remove(); } catch (e) { /* noop */ } wearGlyph(); };
+          const onErr = () => {
+            if (isGifCanvas(img)) { try { disposeGifCanvas(img); } catch (e) { /* noop */ } }
+            try { img.remove(); } catch (e) { /* noop */ }
+            wearGlyph();
+          };
+          if (useGif && typeof img.addEventListener === 'function') img.addEventListener('error', onErr, { once: true });
+          else img.onerror = onErr;
           img.src = url;
           node.appendChild(img);
         }
@@ -250,7 +265,10 @@ export function createDvCasino(o) {
         wearGlyph();
       }
       host.appendChild(node);
-      timers.after(DV_CASINO.ALMOST_MS, () => { try { node.remove(); } catch (e) { /* ignore */ } });
+      timers.after(DV_CASINO.ALMOST_MS, () => {
+        if (almostMedia && isGifCanvas(almostMedia)) { try { disposeGifCanvas(almostMedia); } catch (e) { /* ignore */ } }
+        try { node.remove(); } catch (e) { /* ignore */ }
+      });
     },
 
     /** The bell took the board: the frame sighs out instead of cutting. */

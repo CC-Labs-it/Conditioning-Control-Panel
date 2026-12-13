@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (rel) => fs.readFileSync(path.join(here, '..', rel), 'utf8').replace(/\r\n/g, '\n');
-const THREE = await import(new URL('../vendor/three/three.module.min.js', import.meta.url).href);
+const THREE = await import(new URL('../../vendor/three/three.module.min.js', import.meta.url).href);
 const { buildMergedShatter, writeMergedShatter, SHARD_SHRINK } = await import('../engine/xr/shatter.js');
 const { readVideoOff } = await import('../engine/xr/video/videoGate.js');
 

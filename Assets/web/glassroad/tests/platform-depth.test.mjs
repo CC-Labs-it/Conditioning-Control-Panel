@@ -6,7 +6,7 @@ import { loadTrack } from '../track/load.js';
 import { visualClearanceSamples,capVisualDepth } from '../track/visualDepth.js';
 const hooks=registerHooks({resolve(specifier,context,next){
   const files={'three/webgpu':'three.webgpu.min.js','three/tsl':'three.tsl.min.js'};
-  return files[specifier]?{url:new URL('../vendor/three/build/'+files[specifier],import.meta.url).href,shortCircuit:true}:next(specifier,context);
+  return files[specifier]?{url:new URL('../../vendor/three/'+files[specifier],import.meta.url).href,shortCircuit:true}:next(specifier,context);
 }});
 const {platformBodyGeometry,desiredPlatformDepth}=await import('../render/platformDepth.js');
 const {buildStones,stoneLayout,STONE_KIT}=await import('../render/stones.js');

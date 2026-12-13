@@ -1,5 +1,6 @@
 import { SECTORS } from '../../../sim/prize-wheel.js';
 import { slotEffects } from '../arcade/slot-effects.js';
+import { frameRect } from '../../perf.js';
 
 const imageSectors = SECTORS.filter(s => s.effect === 'picture');
 
@@ -62,14 +63,14 @@ export function createWheelMedia(ctx, dock, view) {
         view.setPictures(photos);
         if (row.credit && source === 'scrolller') credit.hidden = false;
       } catch { /* Unavailable media keeps this wedge's pattern. */ }
-      finally { pending.delete(image); lease.release(); }
+      finally { pending.delete(image); image.removeAttribute('src'); lease.release(); }
       if (token !== version) return;
     }
   }
   function refresh() { reset(); void fillMissing(); }
   function landed(sector) {
     stopEffect();
-    if (dock.dock?.visible === false || ctx.paused || !dock.getClientRects().length) return;
+    if (dock.dock?.visible === false || ctx.paused || !(frameRect(dock).width > 0)) return;
     const calm = ctx.gentle || ctx.reduced;
     if (sector.effect === 'picture' && calm) return;
     const image = photos.get(sector.id);

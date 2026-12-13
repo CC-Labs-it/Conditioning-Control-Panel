@@ -166,4 +166,17 @@ public sealed class GstAudioSinkDependencyTests
     [Fact]
     public void NoSinkAnywhereIsMissing() =>
         Assert.False(LinuxDependencies.GstPluginPresent("libgstautodetect.so", Env(("GST_PLUGIN_PATH", "/opt/x")), _ => false));
+
+    [Theory]
+    [InlineData("/usr/lib/gstreamer-1.0/libgstogg.so")]
+    [InlineData("/usr/lib64/gstreamer-1.0/libgstogg.so")]
+    [InlineData("/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstogg.so")]
+    public void OptionalOggPluginProbesCleanlyWithoutBecomingRequired(string file)
+    {
+        Assert.True(LinuxDependencies.GstPluginPresent("libgstogg.so", Env(), p => p == file));
+        Assert.False(LinuxDependencies.GstPluginPresent("libgstogg.so", Env(), _ => false));
+        Assert.DoesNotContain(LinuxDependencies.All, d => d.Libraries.Any(l => l.Contains("libgstogg")));
+        Assert.DoesNotContain(LinuxDependencies.WebViews, d => d.Libraries.Any(l => l.Contains("libgstogg")));
+        Assert.DoesNotContain(LinuxDependencies.Required, d => d.Libraries.Any(l => l.Contains("libgstogg")));
+    }
 }

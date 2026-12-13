@@ -60,4 +60,30 @@ public class TcHostRulesCoreTests
     [Fact]
     public void Each_call_builds_a_fresh_cap()
         => Assert.NotSame(TcHostRules.OwnMediaCap(), TcHostRules.OwnMediaCap());
+
+    [Fact]
+    public void Init_omits_lighter_oggAudio_and_shmCompositor_when_null()
+    {
+        var caps = (JObject)TcHostRules.InitFrame("en", MotionLevel.Full, false, null, TcRules.Caps("full", false))["caps"]!;
+        Assert.Null(caps["lighter"]);
+        Assert.Null(caps["oggAudio"]);
+        Assert.Null(caps["shmCompositor"]);
+    }
+
+    [Theory]
+    [InlineData(false, false, null)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, true)]
+    public void Init_emits_optional_lighter_oggAudio_and_shmCompositor_when_provided(bool lighter, bool oggAudio, bool? shmCompositor)
+    {
+        var caps = (JObject)TcHostRules.InitFrame("en", MotionLevel.Full, false, null, TcRules.Caps("full", false),
+            lighter: lighter, oggAudio: oggAudio, shmCompositor: shmCompositor)["caps"]!;
+        Assert.Equal(lighter, (bool)caps["lighter"]!);
+        Assert.Equal(oggAudio, (bool)caps["oggAudio"]!);
+        if (shmCompositor is { } expectedShm)
+            Assert.Equal(expectedShm, (bool)caps["shmCompositor"]!);
+        else
+            Assert.Null(caps["shmCompositor"]);
+    }
 }

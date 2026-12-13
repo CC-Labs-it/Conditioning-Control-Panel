@@ -583,7 +583,8 @@ html.arc-reduced .g-ic-dusk{transition:none}
    painted as a static gradient instead of a live backdrop blur, modeled on
    the supports-not fallback above. The base rule's mask still shapes it
    (masking one gradient div is cheap). */
-html.ae-touch .g-ic-bg-depth{backdrop-filter:none;-webkit-backdrop-filter:none;
+html.ae-touch .g-ic-bg-depth,
+html.ae-shm .g-ic-bg-depth{backdrop-filter:none;-webkit-backdrop-filter:none;
   background:radial-gradient(72% 58% at 50% 46%, transparent 40%, rgba(10,10,26,.55) 85%)}
 /* the backdrop media loses its 2px blur (a per-frame GPU pass over a
    full-bleed decode). The ken-burns drift STAYS: its keyframe is
@@ -605,7 +606,8 @@ html.ae-touch .g-ic-hw-go{animation:g-ic-hw-go-t 2.2s ease-in-out infinite;
 html.ae-touch .g-ic-submit{animation:none;box-shadow:0 0 16px rgba(255,105,180,.3)}
 html.ae-touch .g-ic-hw-nohand::after{animation:none;opacity:1}
 /* the intro card loses its backdrop blur; a deeper scrim stands in */
-html.ae-touch .g-ic-break{backdrop-filter:none;-webkit-backdrop-filter:none;
+html.ae-touch .g-ic-break,
+html.ae-shm .g-ic-break{backdrop-filter:none;-webkit-backdrop-filter:none;
   background:rgba(14,14,32,.92)}
 /* the two animations this block re-adds must still bow to reduced motion -
    the media block above is out-specified by html.ae-touch, so say it again */
