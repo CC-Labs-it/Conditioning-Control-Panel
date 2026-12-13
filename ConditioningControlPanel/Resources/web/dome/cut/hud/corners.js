@@ -32,16 +32,16 @@ import { aimReady } from '../play/readyAim.js';
 import { cueLin } from './cueColours.js';
 
 export const CORNERS = Object.freeze({
-  azDeg: 30,            // the glow's middle, degrees to the side of straight ahead (Quest 3: inside the view)
-  elDeg: -28,           // ... and below it
+  azDeg: 31,            // the glow's middle, degrees to the side of straight ahead (Quest 3: inside the view)
+  elDeg: -27,           // ... and below it
   distM: 1.5,           // how far out it hangs (both eyes at that depth)
-  sizeDeg: 18,          // the quad's span; the glow fades out inside it (under 20 degrees across)
+  sizeDeg: 32,          // the quad's span; the glow fades out inside it (pass 24, director: 18 was a faint patch in the merged stills)
   riseS: 0.4,           // fade in
   fallS: 0.4,           // fade out when the power-up is used
   hushS: 0.3,           // out and back for the house's pause, on real time
   graceS: 0.15,         // of play before the moment counts (a card arriving with it keeps it)
-  base: 0.5,            // the settled glow's cover at its brightest point
-  swell: 0.72,          // the moment of ready's cover at its top
+  base: 0.75,           // the settled glow's cover at its brightest point
+  swell: 0.95,          // the moment of ready's cover at its top
   swellUpS: 0.45,       // the swell rises this long ...
   swellDownS: 1.1,      // ... and settles this long (nothing faster than 0.3 s)
   breathA: 0.18,        // the breath's depth, a share of the settled glow
