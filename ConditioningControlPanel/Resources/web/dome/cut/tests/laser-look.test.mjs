@@ -32,8 +32,11 @@ test('the pilot breathes slowly and the ring has ten ticks', () => {
   const sprites = { ring() {}, dot(...a) { dots.push(a); } };
   const fx = createLaserFx({ THREE: null });
   fx.ring(sprites, { x: 0, y: 0, z: -0.5 }, { x: 0, y: 0, z: 0 }, 0.02, 0.5, 0, { tick: [255, 0, 0], ready: [255, 0, 0], track: [0, 0, 0] }, 1);
-  assert.equal(dots.length, 10);
-  assert.equal(dots.filter((d) => d[7] > 0.5).length, 5, 'half the ring lit');
+  // second pass: ten ticks, and a white heart in each lit one (the half-filled ring reads at the hand)
+  const ticks = dots.filter((d) => d[4] === 255 && d[5] === 0);
+  assert.equal(ticks.length, 10);
+  assert.equal(ticks.filter((d) => d[7] > 0.5).length, 5, 'half the ring lit');
+  assert.equal(dots.length - ticks.length, 5, 'a white heart in each lit tick');
 });
 
 test('the ghosts: one mesh, hidden at rest, shown only behind a swing, never with motion low', () => {

@@ -16,12 +16,12 @@ import { BEAM, pilotBreath } from './laser.js';
 
 export const LASER_RING = Object.freeze({
   ticks: 10,            // one per picture card or word (LASER.chargeCuts)
-  r: 0.019,             // as the Stillness ring at the other hand (still.js CHARGE.r)
-  rFlat: 0.011,
-  tickR: 0.0021,
-  offA: 0.2,            // an unlit tick
-  trackA: 0.12,
-  readyA: 0.14,
+  r: 0.028,             // as the Stillness ring at the other hand (still.js CHARGE.r)
+  rFlat: 0.016,
+  tickR: 0.0048,
+  offA: 0.3,            // an unlit tick
+  trackA: 0.3,
+  readyA: 0.2,
   forward: 0.025,
   flatM: 0.6,
   flatOff: 0.02,        // the flat page: left of and below the pointer (the Stillness ring is right of it)
@@ -100,7 +100,7 @@ export function createLaserFx({ THREE }) {
   const HN = 32;
   const hist = [];
   for (let i = 0; i < HN; i++) hist.push({ t: -1e9, b: { x: 0, y: 0, z: 0 }, e: { x: 0, y: 0, z: -1 } });
-  let head = 0, drawn = 0, peakGhosts = 0;
+  let head = 0, drawn = 0, peakGhosts = 0, maxDeg = 0, noPose = 0, calls = 0;
   const st = { ghostFrames: 0, motes: 0, pilots: 0, rings: 0 };
 
   function note(t, b, e) {
@@ -124,6 +124,7 @@ export function createLaserFx({ THREE }) {
   function ghosts(t, k, low) {
     if (!mesh) return;
     if (low || !(k > 0.01)) { mesh.visible = false; U.uA.value.fill(0); drawn = 0; return; }
+    calls++;
     const now = hist[head];
     _d1.x = now.e.x - now.b.x; _d1.y = now.e.y - now.b.y; _d1.z = now.e.z - now.b.z;
     let any = 0;
@@ -132,10 +133,11 @@ export function createLaserFx({ THREE }) {
       let a = 0;
       if (h) {
         _d0.x = h.e.x - h.b.x; _d0.y = h.e.y - h.b.y; _d0.z = h.e.z - h.b.z;
-        const deg = ang(_d0, _d1);
+        const deg = ang(_d0, _d1); if (deg > maxDeg) maxDeg = deg;
         if (deg > BEAM.ghostMinDeg) a = BEAM.ghostA * (1 - g / G) * k * Math.min(1, (deg - BEAM.ghostMinDeg) / 4);
         U.uB.value[g].set(h.b.x, h.b.y, h.b.z); U.uT.value[g].set(h.e.x, h.e.y, h.e.z);
       }
+      else noPose++;
       U.uA.value[g] = a;
       if (a > 0.003) any++;
     }
@@ -168,7 +170,8 @@ export function createLaserFx({ THREE }) {
       const ca = Math.cos(an) * r, sa = Math.sin(an) * r;
       const on = Math.max(0, Math.min(1, lit - q));
       const al = (LASER_RING.offA + (0.9 - LASER_RING.offA) * on) * a;
-      sprites.dot(p.x + R_.x * ca + U_.x * sa, p.y + U_.y * sa, p.z + R_.z * ca + U_.z * sa, tr * (0.7 + 0.3 * on), cols.tick[0], cols.tick[1], cols.tick[2], al);
+      sprites.dot(p.x + R_.x * ca + U_.x * sa, p.y + U_.y * sa, p.z + R_.z * ca + U_.z * sa, tr * (0.6 + 0.6 * on), cols.tick[0], cols.tick[1], cols.tick[2], al);
+      if (on > 0.5) sprites.dot(p.x + R_.x * ca + U_.x * sa, p.y + U_.y * sa, p.z + R_.z * ca + U_.z * sa, tr * 0.45, 255, 250, 245, 0.8 * on * a);   // a lit tick's white heart
     }
   }
   /** The pilot beam: a short breathing line of light out of the hand along its aim (o, d), strength a. */
@@ -178,8 +181,8 @@ export function createLaserFx({ THREE }) {
     const br = pilotBreath(t) * a, N = 7;
     for (let i = 1; i <= N; i++) {
       const s = (i / N) * BEAM.pilotM;
-      sprites.dot(o.x + d.x * s, o.y + d.y * s, o.z + d.z * s, 0.0035, col[0], col[1], col[2], 0.35 * br);
-      sprites.dot(o.x + d.x * s, o.y + d.y * s, o.z + d.z * s, 0.0013, white[0], white[1], white[2], 0.55 * br);
+      sprites.dot(o.x + d.x * s, o.y + d.y * s, o.z + d.z * s, 0.006, col[0], col[1], col[2], 0.5 * br);
+      sprites.dot(o.x + d.x * s, o.y + d.y * s, o.z + d.z * s, 0.002, white[0], white[1], white[2], 0.75 * br);
     }
   }
   /** Motes drifting out along the beam b -> e (its length share grown), strength k. */
@@ -189,7 +192,7 @@ export function createLaserFx({ THREE }) {
       const s = ((t * 0.35 + i / BEAM.motes) % 1);
       const w = Math.sin(t * 1.7 + i * 2.1) * 0.006;
       const x = b.x + (e.x - b.x) * s, y = b.y + (e.y - b.y) * s + w, z = b.z + (e.z - b.z) * s;
-      sprites.dot(x, y, z, 0.004 + 0.01 * s, col[0], col[1], col[2], 0.3 * k * Math.sin(Math.PI * s));
+      sprites.dot(x, y, z, 0.006 + 0.018 * s, col[0], col[1], col[2], 0.55 * k * Math.sin(Math.PI * s));
       st.motes++;
     }
   }
@@ -203,7 +206,7 @@ export function createLaserFx({ THREE }) {
       const v = mesh.visible; mesh.visible = true;
       try { renderer.compile(mesh, camera, scene || null); return true; } catch (e) { return false; } finally { mesh.visible = v; }
     },
-    stats: () => ({ ...st, ghosts: drawn, peakGhosts, visible: !!(mesh && mesh.visible), tris: geo ? geo.index.count / 3 : 0 }),
+    stats: () => ({ ...st, ghosts: drawn, peakGhosts, maxDeg: Math.round(maxDeg * 100) / 100, noPose, calls, visible: !!(mesh && mesh.visible), tris: geo ? geo.index.count / 3 : 0 }),
     dispose() { if (mesh) { if (mesh.parent) mesh.parent.remove(mesh); geo.dispose(); mat.dispose(); } },
   };
 }

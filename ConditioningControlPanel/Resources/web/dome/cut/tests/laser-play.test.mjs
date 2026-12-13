@@ -85,6 +85,8 @@ test('a sweep through a card cuts it by laser with its stroke; a cut card fills 
   assert.ok(Math.abs(cut.line.b.y - cut.line.a.y) < Math.abs(cut.line.b.x - cut.line.a.x), 'a sideways swing cuts sideways');
   assert.equal(s.events.shot.length, 0, 'no shot fired');
   assert.equal(h.api.stats().laser.cards, 1);
+  assert.equal(h.api.stats().laser.seams, 1, 'a seam of light along the stroke (second pass)');
+  assert.ok(h.api.stats().laser.fx.calls > 0 && h.api.stats().laser.fx.maxDeg > 0, 'the ghosts saw the swing turn, on the lane\'s own clock');
   assert.ok(s.cut.score.score > 0, 'booked');
   h.dispose();
 });

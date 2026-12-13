@@ -1113,6 +1113,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     sound.hit('cut', { rate: SOUND.edgeRate, gain: SOUND.edgeGain * 0.6, pan: c.pos.x / 0.7 });
   }
   function shootCard(c, point, s, j, by = 'shot', mul = 0, rel = null, line = null) {   // pass 20 (STILL): as shootBubble's; pass 22: line, a laser's stroke
+    if (by === 'laser' && line) addSeam(line);   // pass 22 (BLADE, second pass): a seam of light along the stroke
     const sc = cut.score;
     const k = mul || multOf(cut);
     let pts = bookMul(sc, 'cut', j.onBeat, k);
@@ -2012,8 +2013,11 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   const sweep = createSweep();
   const lrand = seeded(97);   // its own random, so the targets draw as before
   const lz = { has: false, hand: 'right', b0: V(), t0: V(), b1: V(), t1: V(), o: V(), d: V(), since: 0, endT: -1e9,
-    starts: 0, refused: 0, cuts: 0, cards: 0, bubbles: 0, words: 0, marks: 0, frames: 0, chargeK: 0, readyK: 0, ringK: 0, beam: 0 };
+    starts: 0, refused: 0, cuts: 0, cards: 0, bubbles: 0, words: 0, marks: 0, frames: 0, chargeK: 0, readyK: 0, ringK: 0, beam: 0,
+    clk: 0, seams: 0 };   // second pass: clk the lane's own clock for the ghosts (the song's stalls and slows), seams drawn
   const bl = { grow: 0, width: 0, alpha: 0, on: false };
+  const SEAM = Object.freeze({ lifeS: 0.45, dots: 14, coreM: 0.006, glowM: 0.02 });
+  const seams = [0, 1, 2, 3, 4, 5].map(() => ({ live: false, age: 0, a: V(), b: V() }));
   const probeBeam = { on: false, o: V(), d: V() };
   const _touch = { x0: 0, y0: 0, x1: 0, y1: 0, lx: 0, ly: 0, dir: V(), speed: 0, at: V() };
   const _card = { c: null, r: null, u: null, n: V(), hw: 0, hh: 0 };
@@ -2064,7 +2068,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     const len = BLADE.lengthM * Math.max(0.02, bl.grow);
     lz.b1.x = lz.o.x + lz.d.x * BLADE.startM; lz.b1.y = lz.o.y + lz.d.y * BLADE.startM; lz.b1.z = lz.o.z + lz.d.z * BLADE.startM;
     lz.t1.x = lz.o.x + lz.d.x * len; lz.t1.y = lz.o.y + lz.d.y * len; lz.t1.z = lz.o.z + lz.d.z * len;
-    laserFx.note(t, lz.b1, lz.t1);
+    lz.clk += step;
+    laserFx.note(lz.clk, lz.b1, lz.t1);
     if (on && shooting && bl.grow > 0.05) laserTouch(t, step);
     copy(lz.b0, lz.b1); copy(lz.t0, lz.t1); lz.has = true;
   }
@@ -2172,14 +2177,36 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       lines.setBeam(1, bl.width, bl.alpha, _beamC);
       laserFx.setColour(_beamC);
       laserFx.motes(sprites, lz.b1, lz.t1, cut.time(), bl.alpha, _beamC, isLow());
-      laserFx.ghosts(cut.time(), bl.alpha, isLow());
+      laserFx.ghosts(lz.clk, bl.alpha, isLow());
       lz.beam = bl.alpha;
-    } else { lines.setBeam(0, 0, 0, null); laserFx.ghosts(cut.time(), 0, true); lz.beam = 0; }
+    } else { lines.setBeam(0, 0, 0, null); laserFx.ghosts(lz.clk, 0, true); lz.beam = 0; }
+    seamSprites(dt);
+  }
+  /** Pass 22 (BLADE, second pass): a seam of light along a laser cut's stroke, a white heart in the beam's colour. */
+  function addSeam(line) {
+    if (!line || !line.a || !line.b) return;
+    const q = seams.find((x) => !x.live) || seams[0];
+    q.live = true; q.age = 0; copy(q.a, line.a); copy(q.b, line.b); lz.seams++;
+  }
+  function seamSprites(dt) {
+    for (const q of seams) {
+      if (!q.live) continue;
+      q.age += dt;
+      const k = 1 - q.age / SEAM.lifeS;
+      if (k <= 0) { q.live = false; continue; }
+      const a = k * k;
+      for (let i = 0; i <= SEAM.dots; i++) {
+        const s = i / SEAM.dots, x = q.a.x + (q.b.x - q.a.x) * s, y = q.a.y + (q.b.y - q.a.y) * s, z = q.a.z + (q.b.z - q.a.z) * s;
+        const m = Math.sin(Math.PI * s);
+        sprites.dot(x, y, z, SEAM.glowM * (0.6 + 0.4 * m), _beamC[0], _beamC[1], _beamC[2], 0.5 * a * m);
+        sprites.dot(x, y, z, SEAM.coreM, C.white[0], C.white[1], C.white[2], 0.95 * a * (0.3 + 0.7 * m));
+      }
+    }
   }
   function laserStats() {
     const L = cut.laser || {};
     return { on: !!L.on, ready: !!L.ready, charge: Number(L.charge) || 0, left: Number(L.left) || 0, since: L.since || 0, until: L.until || 0,
-      starts: lz.starts, refused: lz.refused, cuts: lz.cuts, cards: lz.cards, bubbles: lz.bubbles, words: lz.words, marks: lz.marks,
+      starts: lz.starts, refused: lz.refused, seams: lz.seams, cuts: lz.cuts, cards: lz.cards, bubbles: lz.bubbles, words: lz.words, marks: lz.marks,
       swing: sweep.n, bestSwing: sweep.best, beam: Math.round(lz.beam * 1000) / 1000, grow: Math.round(bl.grow * 1000) / 1000,
       ring: Math.round(lz.ringK * 1000) / 1000, shownCharge: Math.round(lz.chargeK * 1000) / 1000, readyK: Math.round(lz.readyK * 1000) / 1000,
       fx: laserFx.stats(), probe: probeBeam.on, slices: cards && cards.stats ? cards.stats().slices || 0 : 0 };
@@ -2356,6 +2383,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     },
     /** Pass 15, for a probe's still: the juice's own clock (shots, sparks, rings, text) at k of real time, 0 holds it. */
     juiceSpeed(k) { juiceK = Math.max(0, Math.min(1, Number(k) || 0)); return juiceK; },
+    /** Pass 22 (BLADE), for a probe: the cards' own look clock (a shatter, a slice) at k of real time. */
+    cardSpeed(k) { cards.timeScale = k; return cards.timeScale; },
     /** Pass 16, for a probe: where a controller is and points now, in the field ({ valid, o, d }). */
     handPose(hand = 'right') { const h = ctls.find((q) => q.hand === hand); return h ? { valid: !!h.valid, o: { ...h.o }, d: { ...h.d } } : null; },
     /** Pass 20 (BUFF), for a probe: the Rush's shots now (numbers only). */
@@ -2441,9 +2470,12 @@ void main() {
   float along = mix(mix(0.25, 1.0, pow(1.0 - vS, 1.2)), 1.0, uSolid.x) * smoothstep(0.0, 0.03, vS);
   along = mix(along, smoothstep(0.0, 0.02, vS) * (1.0 - 0.3 * vS) * smoothstep(1.0, 0.94, vS), vB);
   float a = (core + glow) * along * vA * (1.0 + 2.0 * vF) * (1.0 + uSolid.y * (1.0 - vB));
-  if (a < 0.003) discard;
   vec3 col = mix(mix(uGlow, uGold, uSolid.x), uCore, clamp(core + 0.5 * vF, 0.0, 1.0));
-  col = mix(col, mix(uBeamCol, uCore, clamp(core * 1.3, 0.0, 1.0)), vB);
+  // pass 22 (BLADE, second pass): the beam keeps a wide white core in a soft edge of the second colour
+  float bCore = exp(-x * x * 7.0), bGlow = exp(-x * x * 1.6) * 0.6;
+  a = mix(a, (bCore + bGlow) * along * vA, vB);
+  col = mix(col, mix(uBeamCol, uCore, clamp(bCore * 1.25, 0.0, 1.0)), vB);
+  if (a < 0.003) discard;
   gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
   #include <colorspace_fragment>
 }`;

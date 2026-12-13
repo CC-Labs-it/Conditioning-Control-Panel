@@ -41,14 +41,14 @@ export const BLADE = Object.freeze({
 export const BEAM = Object.freeze({
   growS: 0.35,
   backS: 0.5,
-  w0: 0.005,
-  w1: 0.045,
+  w0: 0.008,            // half widths in metres (second pass: 5 to 45 mm read as a hairline in the stills)
+  w1: 0.09,
   thinTo: 0.45,         // the width share left at the very end of the last bar
   ghosts: 3,            // afterimages behind a swing
   ghostS: 0.09,         // each afterimage is this much older than the one before (s)
   ghostA: 0.28,         // the first afterimage's strength (the others fall off)
   ghostMinDeg: 0.6,     // the beam moved less than this since the oldest afterimage: none drawn
-  motes: 6,             // motes along the beam (motion full)
+  motes: 10,             // motes along the beam (motion full)
   pilotM: 0.06,
   pilotHz: 0.5,
   rays: 3,              // bubbles and words are tested on this many rays between last frame's beam and this one
