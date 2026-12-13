@@ -87,6 +87,7 @@ import { installBridgeDoor, BRIDGE_COPY } from './bridgeDoor.js';
 import { followOwn } from './ownLate.js';
 import { createLinkFlow, PAIR } from './link.js';
 import { mountLinkPanel } from './linkPanel.js';
+import { levelTileStep, tileRateFull } from './tileRate.js';
 
 /** dome.focus while the gaze turn is parked (the doors, a Session, Play): pinned, so core/boot.js turns by gaze no more. */
 /** Lane PAGE: how long the page waits at load for the CCP app's bridge before the room goes on without it. */
@@ -190,6 +191,7 @@ async function main() {
   // lane HSUX: ?bridgeok=1 is the bridge's accept page sending the player back by itself (the certificate is accepted)
   const backFromPc = okFromSearch(location.search);
   const q0 = new URLSearchParams(location.search);
+  const tileFull = tileRateFull(location.search);   // pass 23 (lane PERF): ?tilerate=full keeps the tiles at 30 in a level
   if (q0.has(BRIDGE.urlParam) || q0.has(BRIDGE.okParam)) {
     const fromAddr = pairFromSearch(location.search, { loopback });
     if (fromAddr) bridge.set(fromAddr, 'address');
@@ -543,6 +545,8 @@ async function main() {
       // the cut page (dome/cut/main.js); at rest the rate is 1 and nothing changes
       const game = awake === 'cut' && modes.cut ? modes.cut.cut : null;
       const roomK = game && game.still && game.still.rate > 0 ? Math.min(STILL.roomMax, game.still.rate) : 1;
+      // pass 23 (lane PERF): the room's live tile clips upload 15 a second while a Play level runs (house/tileRate.js)
+      if (dealer && dealer.setLiveStep) dealer.setLiveStep(levelTileStep({ awake, where: house.where, phase: game && game.phase, mode: game && game.mode, paused: house.paused, full: tileFull }));
       if (dealer) dealer.frame(dt * speed * roomK, depthNorm(dome.depth));
       shell.frame(dt * speed * roomK);
     }

@@ -104,6 +104,9 @@ export function createDealer({ media, dfeed, shell, dome, now = () => performanc
   let focusPre = [];
   let tiles = null, n = 0;
   let focused = -1, warm = -1;
+  // pass 23 (lane PERF): the most a live tile's clip reaches its texture, in seconds between uploads (30 a second by
+  // default); the house asks for fewer while a Play level runs (house/main.js LEVEL_TILES), setLiveStep(null) restores
+  let liveStepS = 1 / 30;
   let gazeAz = 0, gazeEl = 0;
   let dealClock = 0, prefetchAt = -1, disposed = false, bookRetryAt = 0;
   // wave 5: slotRetries = deals whose poster waited out its decoder and were dealt again with the SAME item (never
@@ -543,7 +546,7 @@ export function createDealer({ media, dfeed, shell, dome, now = () => performanc
       if (claim) { claim.slot = meltFor; claim.handle.go(); clipCounts.claims++; }
     }
     if (claim) {
-      claim.handle.tick(1 / 30);
+      claim.handle.tick(liveStepS);
       if (claim.slot === focused && claim.handle.tex && !slots[focused].loading) meltIn(focused);
     }
     if (readyRoom) { if (!deck.ready && !deck.makeReady(onDome())) short++; }
@@ -565,7 +568,7 @@ export function createDealer({ media, dfeed, shell, dome, now = () => performanc
       if ((i === focused || i === warm) && !c.live.through && isClipContent(c)) { c.live.playThrough(); clipCounts.through++; }
       // polish round: a resting tile's clip reaches its texture small (media.js LIVE_CAP), the watched one whole
       if (c.live.cap) c.live.cap(i === focused || i === warm ? 0 : LIVE_CAP.rest);
-      c.live.tick(1 / 30);
+      c.live.tick(liveStepS);
       const lt = c.live.tex;
       const shown = tiles.current(i);
       if (lt && shown !== lt) {
@@ -929,6 +932,9 @@ export function createDealer({ media, dfeed, shell, dome, now = () => performanc
   return {
     bind, deal, dealPage, turnPage, swap, setFocused, frame, sharpen,
     setWarm(i) { warm = i; },
+    /** Pass 23 (lane PERF): seconds between a live tile's uploads at most; null or a bad value is 30 a second. */
+    setLiveStep(s) { const v = Number(s); liveStepS = s != null && v >= 1 / 60 && v <= 1 ? v : 1 / 30; },
+    get liveStep() { return liveStepS; },
     setGaze(az, el) { gazeAz = az; gazeEl = el; },
     slot: (i) => slots[i],
     /** The live element of slot i, or null (the watched tile's `media` in dome.focus). */
