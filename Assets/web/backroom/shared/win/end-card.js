@@ -14,6 +14,8 @@
  * new-window requests to the browser gets it for free. The module is DOM-free at import, so node can test it.
  * ==========================================================================*/
 
+import { carrier } from '../../../shared/carrier.js';
+
 /** C1's compiled fallback: the checkout links preselect the tier. Never a bare patreon.com/CodeBambi. */
 export const PLAN_FALLBACK = Object.freeze({
   basic: Object.freeze({ name: 'Basic', url: 'https://www.patreon.com/checkout/CodeBambi?rid=27604786' }),
@@ -59,16 +61,11 @@ export function postFunnel(event, a = '', b = '', env = globalThis, plan = '') {
   const line = funnelLine(event, a, b);
   if (!line) return 'none';
   try {
-    const wv = env && env.chrome && env.chrome.webview;
+    const wv = carrier(env);   // WPF's WebView2, else the Avalonia head's WebKitGTK string carrier
     if (wv && typeof wv.postMessage === 'function') {
       const [, , ca, cb] = line.split('|');
       // With a plan named, the HOST opens that plan's checkout in the browser (its own links, its own throttle).
       wv.postMessage(plan ? { type: 'funnel', event, a: ca, b: cb, plan } : { type: 'funnel', event, a: ca, b: cb });
-      return 'host';
-    }
-    if (env && typeof env.invokeCSharpAction === 'function') {
-      const [, , ca, cb] = line.split('|');
-      env.invokeCSharpAction(JSON.stringify(plan ? { type: 'funnel', event, a: ca, b: cb, plan } : { type: 'funnel', event, a: ca, b: cb }));
       return 'host';
     }
     const nav = env && env.navigator, loc = env && env.location;

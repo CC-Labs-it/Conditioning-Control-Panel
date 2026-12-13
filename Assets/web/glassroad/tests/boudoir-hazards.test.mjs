@@ -217,7 +217,7 @@ for (const seed of [241024, 42]) test('All eight racers finish two Boudoir laps 
   assert.deepEqual(r.racers.list.map(k => k.falls), Array(8).fill(0));
 });
 const hooks = registerHooks({ resolve(specifier, context, next) { const names = { 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
-  return names[specifier] ? { url: new URL('../vendor/three/build/' + names[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context); } });
+  return names[specifier] ? { url: new URL('../../vendor/three/' + names[specifier], import.meta.url).href, shortCircuit: true } : next(specifier, context); } });
 const { createBoudoirHazardView } = await import('../render/boudoirHazards.js'), { Group, Matrix4, Vector3 } = await import('three/webgpu'); hooks.deregister();
 test('Sculpted trap meshes match their collision poses, pause freezes all motion and teardown releases batches once', () => {
   const scene = new Group(), view = createBoudoirHazardView(scene, course), plan = getBoudoirSetpieces(course);

@@ -25,12 +25,22 @@ function verdict(r) {
 const n = (v) => (v == null || v === '' ? '-' : v);
 const rows = runs.map((r) => {
   const x = r.race || {}, i = info(r.run) || {};
+  const a = r.assetReport || {};
+  const mediaMode = x.mediaMode || a.mediaMode || (r.profile && r.profile.mediaMode) || null;
+  const atlasFaces = x.atlasFaces ?? a.atlasFaces;
+  const atlasReady = x.atlasLayersReady ?? a.atlasLayersReady;
+  const atlasTotal = x.atlasLayersTotal ?? a.atlasLayersTotal;
+  const facesCell = mediaMode === 'atlas'
+    ? (atlasFaces != null || x.maxFaces != null || atlasReady != null
+      ? `${n(atlasFaces ?? x.maxFaces)} (${n(atlasReady)}/${n(atlasTotal)})`
+      : '-')
+    : (x.maxFaces != null ? String(x.maxFaces) : '-');
   const engine = i.webkit ? 'WebKitGTK ' + i.webkit + (i.flatpak ? ' (flatpak)' : '') + ' accel=' + n(i.hardwareAcceleration)
     : i.electron ? 'Electron ' + i.electron + ' / Chrome ' + i.chrome : (r.caps && r.caps.ua ? r.caps.ua.replace(/^.*\) /, '').slice(0, 60) : '-');
   return '| ' + [r.run, engine, n(x.backend), n(x.tier) + '/' + n(x.renderScale), n(r.garageS), n(r.warmS), n(x.fpsMean), n(x.low1pctFps), n(x.worst1sFps),
     n(x.hitches50) + '/' + n(x.hitches100), n(x.worstGapMs), n(r.countdown && r.countdown.worstGapMs), n(x.cpuMedianMs) + '/' + n(x.cpuP95Ms),
     n(r.memory && r.memory.peakMB), n(r.audio && r.audio.driftMsPerMin), n(r.audio && r.audio.outputLatencyMs),
-    r.hashes ? (r.hashes.match === true ? 'yes' : 'NO') : '-', (r.errors || []).length, verdict(r)].join(' | ') + ' |';
+    r.hashes ? (r.hashes.match === true ? 'yes' : 'NO') : '-', (r.errors || []).length, n(mediaMode), facesCell, verdict(r)].join(' | ') + ' |';
 });
 
 const lines = [];
@@ -39,12 +49,15 @@ lines.push('Generated ' + new Date().toISOString() + ' by rt-linux-spike/make-re
 lines.push('unless the run id ends in -auto. vsync on: fps is what a player sees, capped at the display rate.', '');
 lines.push('## The box', '', '```', existsSync(join(OUT, 'system.txt')) ? readFileSync(join(OUT, 'system.txt'), 'utf8').trim() : '(no system.txt)', '```', '');
 lines.push('## Runs', '');
-lines.push('| run | engine | backend | tier/scale | garage s | warm s | fps mean | 1% low | worst 1 s | hitch >50/>100 ms | worst frame ms | countdown worst ms | cpu ms med/p95 | mem peak MB | audio drift ms/min | out latency ms | hash ok | errors | verdict |');
-lines.push('|' + ' --- |'.repeat(19));
+lines.push('| run | engine | backend | tier/scale | garage s | warm s | fps mean | 1% low | worst 1 s | hitch >50/>100 ms | worst frame ms | countdown worst ms | cpu ms med/p95 | mem peak MB | audio drift ms/min | out latency ms | hash ok | errors | media | faces/atlas | verdict |');
+lines.push('|' + ' --- |'.repeat(21));
 lines.push(...rows, '');
 lines.push('## Details', '');
 for (const r of runs) {
   const i = info(r.run);
+  const x = r.race || {};
+  const a = r.assetReport || {};
+  const mediaMode = x.mediaMode || a.mediaMode || (r.profile && r.profile.mediaMode) || null;
   lines.push('### ' + r.run, '');
   if (r.failed) lines.push('- failed: ' + r.failed + (r.lastFailure ? ' / ' + JSON.stringify(r.lastFailure).slice(0, 400) : ''));
   if (r.caps) {
@@ -54,6 +67,15 @@ for (const r of runs) {
     lines.push('- window ' + r.caps.w + 'x' + r.caps.h + ' dpr ' + r.caps.dpr + ', gamepad api ' + r.caps.gamepadApi);
   }
   if (r.race) lines.push('- tiers seen ' + JSON.stringify(r.race.tiersSeen) + ', scales seen ' + JSON.stringify(r.race.scalesSeen) + ', draw calls ' + n(r.race.drawCalls) + ', gpu ' + n(r.race.gpu));
+  if (mediaMode || r.assetReport) {
+    lines.push('- media: mode=' + n(mediaMode)
+      + ', maxFaces=' + n(a.maxFaces ?? x.maxFaces)
+      + ', atlasFaces=' + n(a.atlasFaces ?? x.atlasFaces)
+      + ', atlasLayers=' + n(a.atlasLayersReady ?? x.atlasLayersReady) + '/' + n(a.atlasLayersTotal ?? x.atlasLayersTotal)
+      + ', rowsSent=' + n(a.mediaRowsSent)
+      + ', pool=' + n(a.mediaPoolTotal)
+      + ', countsByExt=' + JSON.stringify(a.countsByExt || {}));
+  }
   if (r.audio) lines.push('- audio ' + JSON.stringify(r.audio));
   if (r.memory) lines.push('- memory ' + JSON.stringify(r.memory));
   if (r.scrolllerCheck) lines.push('- Scrolller block check: scrolller.com ' + r.scrolllerCheck.scrolller + ', control site ' + r.scrolllerCheck.control + (i && i.scrolllerFilter ? ' (filter: ' + i.scrolllerFilter + ')' : ''));

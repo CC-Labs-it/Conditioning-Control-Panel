@@ -64,6 +64,7 @@ internal static class ScrolllerHead
         Step(() => ScrolllerDiskCache.SweepTempCopies(TempDirs(), ScrolllerDiskCache.TempPrefix,
             ScrolllerDiskCache.MaxAge - ScrolllerDiskCache.SweepPeriod));
         Step(() => LegacyWebViewCaches.SweepAll());
+        Step(() => Views.Games.GameWindow.SweepExpiredGlassroadScrolllerCache());
         // The live gated cores (Windows): Chromium's disk cache of each profile under the day limit (WPF ScrolllerCopySweeper).
         if (OperatingSystem.IsWindows()) Step(() => _ = ScrolllerWebGate.ClearDueChromiumCachesAsync());
     }
@@ -76,6 +77,7 @@ internal static class ScrolllerHead
         Step(() => DtrhRemoteMedia.SweepLocalCopies(DtrhRemoteMedia.AssetsTempCopier.Release, all: true));
         Step(() => ScrolllerDiskCache.SweepTempCopies(TempDirs(), ScrolllerDiskCache.TempPrefix, TimeSpan.Zero));
         Step(() => LegacyWebViewCaches.SweepAll());
+        Step(() => Views.Games.GameWindow.PurgeAllGlassroadScrolllerCache());
         if (OperatingSystem.IsWindows()) Step(() => _ = ScrolllerWebGate.ClearChromiumCachesAsync(reason));   // the live cores too
     }
 

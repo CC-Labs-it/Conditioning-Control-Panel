@@ -9,7 +9,7 @@
 
 import { brandText } from '../data/brand.js';
 import { BY_ID } from '../data/items.js';
-import { LITE } from './perf.js';
+import { LITE, isLighter, isShmPaced } from './perf.js';
 import {
   approach, initialStage, soloAsk, soloPaysDue, soloTag, stageIdOf, stageTargets, startSolo, STEADY, SOLO_MS,
 } from './stage-model.js';
@@ -96,6 +96,10 @@ export function createStage({ doc = null, engine, lite = LITE, gentle = () => fa
         { opacity: 1, transform: 'rotate(-2deg) scale(1)', offset: 0.12 },
         { opacity: 1, transform: 'rotate(-2deg) scale(1)', offset: 0.88 },
         { opacity: 0, transform: 'translateY(4px) rotate(-3deg) scale(.96)' }];
+    if (isLighter() || isShmPaced()) {
+      doc.defaultView?.setTimeout?.(() => { if (tag?.el === t) dropTag(); else t.remove(); }, SOLO_MS);
+      return;
+    }
     const a = t.animate?.(frames, { duration: SOLO_MS, easing: 'ease-out', fill: 'both' });
     if (a) a.onfinish = () => { if (tag?.el === t) dropTag(); else t.remove(); };
   }

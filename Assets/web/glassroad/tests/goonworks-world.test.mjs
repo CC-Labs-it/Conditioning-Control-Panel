@@ -106,7 +106,7 @@ test('GOONWORKS screens show meaningful clear picture area from driver height at
   assert.ok(report.reduce((sum,r)=>sum+r.visible,0)/report.length>.8,'Most face area should stay readable while approaching');
   assert.ok(report.every(r=>!r.blockers.some(([id])=>id===r.id+'-cabinet')),'Pictures must sit in front of their own backing');
 });
-const hooks=(await import('node:module')).registerHooks({resolve(specifier,context,next){const files={'three/webgpu':'three.webgpu.min.js','three/tsl':'three.tsl.min.js'};return files[specifier]?{url:new URL('../vendor/three/build/'+files[specifier],import.meta.url).href,shortCircuit:true}:next(specifier,context);}});
+const hooks=(await import('node:module')).registerHooks({resolve(specifier,context,next){const files={'three/webgpu':'three.webgpu.min.js','three/tsl':'three.tsl.min.js'};return files[specifier]?{url:new URL('../../vendor/three/'+files[specifier],import.meta.url).href,shortCircuit:true}:next(specifier,context);}});
 const{buildGoonworks,goonworksRibbonShell,goonworksGearGeometry,applyGoonworksRoad}=await import('../render/goonworks.js');
 const{FrontSide,DoubleSide,MeshBasicNodeMaterial}=await import('three/webgpu');hooks.deregister();
 test('GOONWORKS decorative gears tile each colored cap once and form one closed solid',()=>{

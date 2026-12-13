@@ -73,7 +73,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         private global::Avalonia.Controls.WindowState _dtrhWindowState;
         private bool _dtrhFullscreen, _dtrhHasWindowedFrame, _dtrhChangingMode;
         private DateTime _dtrhRunStartedUtc = DateTime.MinValue;
-        private (double VideoWatchSec, int VideosShown, int VoicelinesHeard, double VoiceoverSec, int SubliminalsHeard) _dtrhRunMetrics;
+        private (double VideoWatchSec, int VideosShown, int VideosSkipped, int VoicelinesHeard, double VoiceoverSec, int SubliminalsHeard) _dtrhRunMetrics;
 
         private DispatcherTimer? _dtrhHeartbeatWatch;
         private DateTime _dtrhLastHeartbeatUtc;
@@ -334,6 +334,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         // WPF DtrhHostService.ApplyHostFullscreen and ChaosWebViewHost.ApplyWindowMode.
         private void SetDtrhFullscreen(bool on)
         {
+            if (ShellFullscreen(on)) return;
             // A native exit already cleared the flag above; this also covers a missed state event.
             if (_dtrhFullscreen && WindowState != WindowState.FullScreen) _dtrhFullscreen = false;
             if (_dtrhFullscreen == on) return;
@@ -501,7 +502,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             double? hostElapsed = _dtrhRunStartedUtc == DateTime.MinValue ? null : (DtrhUtcNow() - _dtrhRunStartedUtc).TotalSeconds;
             bool wasActive;
-            (double VideoWatchSec, int VideosShown, int VoicelinesHeard, double VoiceoverSec, int SubliminalsHeard) metrics;
+            (double VideoWatchSec, int VideosShown, int VideosSkipped, int VoicelinesHeard, double VoiceoverSec, int SubliminalsHeard) metrics;
             lock (Open)
             {
                 wasActive = _dtrhRunActive;
@@ -554,7 +555,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     var stats = o["sessionStats"] is JObject snapshot ? (JObject)snapshot.DeepClone() : new JObject();
                     stats["videoWatchSec"] = metrics.VideoWatchSec;
                     stats["videosShown"] = metrics.VideosShown;
-                    stats["videosSkipped"] = 0; // Avalonia watch credit carries seconds only.
+                    stats["videosSkipped"] = metrics.VideosSkipped;
                     stats["voicelinesHeard"] = metrics.VoicelinesHeard;
                     stats["voiceoverSec"] = metrics.VoiceoverSec;
                     stats["subliminalsHeard"] = metrics.SubliminalsHeard;
@@ -593,8 +594,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             try { RaceRequestPack("audio-web"); } catch (Exception ex) { Log.Debug("DtrhHost: audio pack: {E}", ex.Message); }
             // WPF :224-226: a covering mandatory video owns the toy; the director wakes for this open.
             _dtrhVideo = CoreEngine.Video;
-            if (_dtrhVideo != null) { _dtrhVideo.VideoStarted += OnDtrhVideoStarted; _dtrhVideo.VideoEnded += OnDtrhVideoEnded; }
-            CoreProgression.VideoWatchCredited += OnDtrhVideoWatchCredited;
+            if (_dtrhVideo != null)
+            {
+                _dtrhVideo.VideoStarted += OnDtrhVideoStarted;
+                _dtrhVideo.VideoEnded += OnDtrhVideoEnded;
+                _dtrhVideo.VideoSequenceAborted += OnDtrhVideoEnded;
+            }
+            CoreProgression.VideoWatchInfoCredited += OnDtrhVideoWatchCredited;
             try { ConditioningControlPanel.Services.Haptics.DtrhHapticDirector.OnLaunch(false); }
             catch (Exception ex) { Log.Debug("DtrhHost haptics: {E}", ex.Message); }
             _dtrhLastHeartbeatUtc = DtrhUtcNow();
@@ -607,19 +613,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 {
                     panel.MinimizeToTrayForChaos();
                     _dtrhTuckedPanel = panel;
-                    Activate();
-                    Web.FocusPage();
+                    ActivateGamePage();
                 }
             }
             catch (Exception ex) { Log.Debug("DtrhHost: minimize main window failed: {E}", ex.Message); }
         }
 
         // WPF OnVideoWatchCredited (:971-976): watched seconds count only while a run is live.
-        private void OnDtrhVideoWatchCredited(double seconds)
+        private void OnDtrhVideoWatchCredited(double watchedSec, double durationSec)
         {
-            if (!double.IsFinite(seconds) || seconds <= 0) return;
+            if (!double.IsFinite(watchedSec) || watchedSec <= 0) return;
+            bool skipped = double.IsFinite(durationSec) && durationSec > 0 && watchedSec / durationSec < 0.90;
             lock (Open)
-                if (_dtrhRunActive) _dtrhRunMetrics.VideoWatchSec += seconds;
+            {
+                if (!_dtrhRunActive) return;
+                _dtrhRunMetrics.VideoWatchSec += watchedSec;
+                if (skipped) _dtrhRunMetrics.VideosSkipped++;
+            }
         }
 
         // WPF NoteVoicelineHeard (:991-997), called when a bark voiceline starts playing.
@@ -644,6 +654,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         private void OnDtrhVideoEnded()
         {
+            if (_dtrhVideo?.AttentionReplayPending == true) return;
             DtrhVideoCovering(false);
             PostDtrhVideoState(false);
         }
@@ -698,8 +709,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _dtrhHeartbeatWatch?.Stop();
             _dtrhHeartbeatWatch = null;
             DtrhRemoteMedia.CopiesReady -= OnDtrhCopiesReady;
-            CoreProgression.VideoWatchCredited -= OnDtrhVideoWatchCredited;
-            if (_dtrhVideo != null) { _dtrhVideo.VideoStarted -= OnDtrhVideoStarted; _dtrhVideo.VideoEnded -= OnDtrhVideoEnded; _dtrhVideo = null; }
+            CoreProgression.VideoWatchInfoCredited -= OnDtrhVideoWatchCredited;
+            if (_dtrhVideo != null)
+            {
+                _dtrhVideo.VideoStarted -= OnDtrhVideoStarted;
+                _dtrhVideo.VideoEnded -= OnDtrhVideoEnded;
+                _dtrhVideo.VideoSequenceAborted -= OnDtrhVideoEnded;
+                _dtrhVideo = null;
+            }
             if (DtrhRunCloseRule.ShouldBookOnClose(_dtrhRunActive, _dtrhLastProgress != null))
             {
                 Log.Information("DtrhHost: the window closed mid-run - banking the last run snapshot");

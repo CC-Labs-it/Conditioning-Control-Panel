@@ -147,7 +147,7 @@ function tintMaskMaterial(map, extra = {}) {
   const m = new THREE.MeshBasicMaterial({ map, vertexColors: true, side: THREE.DoubleSide, ...extra });
   m.onBeforeCompile = (sh) => {
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <map_fragment>', 'vec4 tx = texture2D(map, vMapUv); diffuseColor.rgb *= tx.rgb * mix(vColor, vec3(1.0), step(0.75, tx.a));')
+      .replace('#include <map_fragment>', 'vec4 tx = texture2D(map, vMapUv); diffuseColor.rgb *= tx.rgb * mix(vColor.rgb, vec3(1.0), step(0.75, tx.a));')
       .replace('#include <color_fragment>', '');
   };
   return m;
@@ -485,7 +485,7 @@ ${sh.fragmentShader}`.replace('#include <emissivemap_fragment>', `#include <emis
       if (rel > DOT_BEHIND && rel < DOT_FAR) k = rel < DOT_NEAR ? 0 : (rel - DOT_NEAR) / (DOT_FAR - DOT_NEAR);
       if (k === airK[i]) continue;
       airK[i] = k;
-      airDots.setMatrixAt(i, _m.copy(airBase[i]).scale(_s.setScalar(Math.max(k, 0.0001))));
+      airDots.setMatrixAt(i, _m.copy(airBase[i]).scale(_s.setScalar(k <= 0 ? 0 : k)));
       adirty = true;
     }
     if (adirty) airDots.instanceMatrix.needsUpdate = true;

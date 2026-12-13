@@ -86,6 +86,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal (string Label, Point Screen)[] Positions { get; private set; } = Array.Empty<(string, Point)>();
         private readonly TaskCompletionSource<bool> _introDone = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private WebcamCalibrationData? _before, _candidate;
+        private (PixelRect Bounds, double Scaling)? _targetMonitor;
 
         /// <summary>True while a calibration window is on screen (the 6-blink gesture checks it).</summary>
         public static bool IsShowing { get; private set; }
@@ -144,6 +145,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             this.FindControl<Button>("BtnVerifyRecalibrate")!.Click += (_, _) => BtnVerifyRecalibrate_Click();
             this.FindControl<Button>("BtnVerifyDone")!.Click += (_, _) => BtnVerifyDone_Click();
             KeyDown += Window_KeyDown;
+            Opened += Window_Opened;
             Loaded += Window_Loaded;
             Active.Add(this);
             Closed += (_, _) => Active.Remove(this);
@@ -155,6 +157,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // ─────────────────────────────────────────────────────────────────────
         //  Window lifecycle
         // ─────────────────────────────────────────────────────────────────────
+
+        private void Window_Opened(object? sender, EventArgs e)
+        {
+            // On Linux XWayland/KWin, a borderless dialog can be repositioned or shrunk on map.
+            // Re-assert the target monitor's DIP size and pixel origin once mapped, while leaving
+            // tests that set explicit Width/Height untouched.
+            if (_targetMonitor is { } target)
+            {
+                double dipW = target.Bounds.Width / target.Scaling;
+                double dipH = target.Bounds.Height / target.Scaling;
+                if (Position != target.Bounds.Position || ClientSize.Width < dipW - 2 || ClientSize.Height < dipH - 2)
+                    ApplyMonitorBounds(this, target.Bounds, target.Scaling);
+                return;
+            }
+            if (double.IsNaN(Width) || double.IsNaN(Height))
+                PlaceOnCalibratedScreen(this, Owner as Window);
+        }
 
         private async void Window_Loaded(object? sender, RoutedEventArgs e)
         {
@@ -464,7 +483,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             while (true)
             {
                 var dlg = new WebcamCalibrationWindow();
-                PlaceOnCalibratedScreen(dlg);
+                PlaceOnCalibratedScreen(dlg, owner);
                 final = await dlg.ShowDialogSafe<bool?>(owner);
                 if (!dlg.WantsRecalibrate) break;
             }
@@ -472,7 +491,34 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>WPF: calibration, Quick Recal and tracker test all use the user's monitor choice.</summary>
-        internal static void PlaceOnCalibratedScreen(Window window) => Platform.WebcamScreens.Place(window);
+        internal static void PlaceOnCalibratedScreen(Window window) => PlaceOnCalibratedScreen(window, null);
+
+        internal static void PlaceOnCalibratedScreen(Window window, Window? owner)
+        {
+            var screens = window.Screens.All;
+            if (screens.Count == 0 && owner != null) screens = owner.Screens.All;
+            var screen = Platform.WebcamScreens.Resolve(screens, CoreSettings.Current.WebcamCalibrationScreen)
+                ?? (owner != null ? owner.Screens.ScreenFromWindow(owner) : null)
+                ?? window.Screens.Primary
+                ?? owner?.Screens.Primary
+                ?? screens.FirstOrDefault();
+            if (screen != null && ApplyMonitorBounds(window, screen.Bounds, screen.Scaling)) return;
+            Platform.WebcamScreens.Place(window);
+        }
+
+        /// <summary>Span the full target monitor in DIPs before Show so KWin/X11 and Windows both map full-screen.</summary>
+        internal static bool ApplyMonitorBounds(Window window, PixelRect bounds, double scaling)
+        {
+            if (bounds.Width <= 0 || bounds.Height <= 0) return false;
+            double scale = scaling > 0 ? scaling : 1.0;
+            if (window is WebcamCalibrationWindow cal) cal._targetMonitor = (bounds, scale);
+            window.WindowStartupLocation = WindowStartupLocation.Manual;
+            window.WindowState = WindowState.Normal;
+            window.Position = bounds.Position;
+            window.Width = bounds.Width / scale;
+            window.Height = bounds.Height / scale;
+            return true;
+        }
 
         /// <summary>WPF BtnVerifyAccuracy_Click (:513-546): the live cursor for 15 s (re-click restarts the countdown), on
         /// the window's clock.</summary>

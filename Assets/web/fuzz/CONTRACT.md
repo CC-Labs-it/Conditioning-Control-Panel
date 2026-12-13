@@ -48,7 +48,7 @@ this file disagree, this file wins until it is amended here first. Shape and hyg
 | `suspend` | `on, reason:'panic'\|'focus'\|'arcade'` | Level. On: stop audio and fx now, keep state. A `focus` suspend still pays per-second income as away time (ui/away.js); `panic` and `arcade` pay nothing, and panic wins over focus. |
 | `close` | `reason` | Answer `exit-done` within 300 ms; the host force-closes at 800 ms. |
 | `kept-escape` | | Escape the host kept: `host-escape.js` replays it as one keydown (pause card, never close). |
-| `setting` | `key, value` | A setting changed while open (`gentle`, `motion`, `media.remoteConsent`, `window.fullscreen`, `update.auto`). |
+| `setting` | `key, value` | A setting changed while open (`gentle`, `motion`, `lighter`, `shmCompositor`, `media.remoteConsent`, `window.fullscreen`, `update.auto`). |
 | `update` | `v:1, ok: bool, current: string, latest: string or null` | Section 3.3. Only from a host that sent `caps.update`. Sent when a check finishes after `init` already went out, and as the answer to `update-check`. `latest` is a version string only when it is newer than `current`, otherwise null. `ok:false` means the check could not be made. |
 | `own-media` | `v:1, path, rows:[{url, name, type, size, mtime, kind?}], asked?: bool, reason?` | Section 3.3. The player's own folder, or the app's own library, served by the host. |
 
@@ -72,6 +72,9 @@ caps: {
   ownMedia: { folder: bool, path?: string, library?: bool, mediaOrigin?: url },  // section 3.3; the host keeps and serves the player's own folder, or (library) the app's own pictures
   dev: bool,                   // the hidden dev console (ui/preview-bar-model.js): only a host that prices nothing sends it (the standalone program); never the website, never the CCP app
   unsealed: bool,              // section 6.1; the host's small edition plays now, never the sealed notice (the standalone program); never the CCP app
+  lighter: bool,               // optional (desktop host): true enables lighter visual/FX throttling for constrained/software GPUs or LighterEffects=On
+  shmCompositor: bool,         // optional (desktop host): true when WebKit uses SHM compositor readbacks (e.g. WEBKIT_DMABUF_RENDERER_FORCE_SHM=1)
+  oggAudio: bool,              // optional (desktop host): false when host GStreamer lacks an Ogg demuxer so assets/audio/*.ogg picks .wav siblings up front
 }
 mod: 'default' | 'bambi' | 'sissy' | 'locked' | 'drone'
 ```

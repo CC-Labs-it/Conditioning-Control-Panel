@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module';
 
 const hooks = registerHooks({ resolve(s, c, next) {
   const files = { 'three/tsl': 'three.tsl.min.js', 'three/webgpu': 'three.webgpu.min.js' };
-  return files[s] ? { url: new URL('../vendor/three/build/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
+  return files[s] ? { url: new URL('../../vendor/three/' + files[s], import.meta.url).href, shortCircuit: true } : next(s, c);
 } });
 const { createAirWords, AIR_WORD_CAPACITY, airWordBit, airWordPose, airWordSpark, AIR_WORD_MOTES, AIR_WORD_SPARKS,
   AIR_WORD_TRAIL } = await import('../render/airWords.js');

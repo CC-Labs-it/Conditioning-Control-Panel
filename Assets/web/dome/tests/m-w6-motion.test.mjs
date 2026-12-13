@@ -24,7 +24,7 @@ if (!globalThis.document) {
   globalThis.document = { createElement: el, documentElement: el(), body: el(), addEventListener() {}, querySelectorAll: () => [] };
 }
 
-const THREE = await import('../../dtrh/vendor/three/three.module.min.js');
+const THREE = await import('../../vendor/three/three.module.min.js');
 const M = await import('../core/motion.js');
 const { motionLevel, setMotionLevel } = await import('../../dtrh/shared/motion.js');
 const { createDome, ROOM, DEPTH_START } = await import('../core/state.js');

@@ -744,6 +744,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             NativeWebView? native = null;
             try
             {
+                if (NativeViewFactory is null)
+                    Platform.WebKitContextPin.EnsureConfigured(LinuxChoice == "wpe");
                 native = NativeViewFactory?.Invoke() ?? new NativeWebView();
                 _web = native;
                 WatchNativeBounds(native);

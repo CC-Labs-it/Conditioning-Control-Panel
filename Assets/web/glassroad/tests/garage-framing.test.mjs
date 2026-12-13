@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {PerspectiveCamera,Vector3} from '../vendor/three/build/three.core.js';
+import {PerspectiveCamera,Vector3} from '../../vendor/three/three.core.js';
 import {customFraming,advanceGarageView} from '../render/garageLayout.js';
 
 test('customize framing keeps the complete rotating outfit inside desktop, tablet and phone free space',()=>{

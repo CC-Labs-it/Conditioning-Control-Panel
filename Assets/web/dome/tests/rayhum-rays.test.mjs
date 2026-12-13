@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { RAY_LOOK, rayMaterial, isDomeRay, installDomeRays } from '../core/rays.js';
 import { warmRayLine } from '../house/warm.js';
 
-const THREE = await import('../../dtrh/vendor/three/three.module.min.js');
+const THREE = await import('../../vendor/three/three.module.min.js');
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 /** Controllers as three's renderer.xr gives them, with the kit's 'connected' listener (session.js) first in line. */

@@ -67,6 +67,9 @@
  * ==========================================================================*/
 
 import { makeRng } from '../../core/rng.js';
+import { canUseGifCanvas, createGifCanvas, isGifCanvas, disposeGifCanvas } from '../../../shared/gif-canvas.js';
+
+const ANIM_IMG_RE = /\.(gif|webp|apng)(?:[?#]|$)/i;
 
 export const AN_TRICKSTER = Object.freeze({
   DEALS: Object.freeze({ 1: 2, 2: 4, 3: 6, 4: 8 }),
@@ -150,7 +153,7 @@ export const STYLE_TEXT = `
 /* GLITCH-TO-ASSET: a pool still wearing a chrome box for a beat */
 .g-an-tk-chrome{position:absolute;overflow:hidden;border-radius:999px;opacity:.92;
   box-shadow:0 0 0 1px rgba(184,166,232,.4);animation:g-an-tk-chrome .13s steps(2) 1}
-.g-an-tk-chrome img{width:100%;height:100%;object-fit:cover;display:block;filter:saturate(1.2) contrast(1.1)}
+.g-an-tk-chrome img,.g-an-tk-chrome canvas{width:100%;height:100%;object-fit:cover;display:block;filter:saturate(1.2) contrast(1.1)}
 @keyframes g-an-tk-chrome{0%{transform:translateX(-2px)}100%{transform:translateX(2px)}}
 /* THE MELT: a wax sheet over a NON-odd frame, at its rect, dripping */
 .g-an-tk-wax{position:absolute;border-radius:6px;opacity:0;overflow:visible;
@@ -200,7 +203,7 @@ html.ae-touch .g-an-tk-flick{animation:g-an-tk-static-t .16s steps(3) 2}
 /* the twin is a new name, so the reduced gate has to say its kill again */
 html.arc-reduced.ae-touch .g-an-tk-flick{animation:none}
 @media (prefers-reduced-motion: reduce){html.ae-touch .g-an-tk-flick{animation:none}}
-html.ae-touch .g-an-tk-chrome img{filter:none}
+html.ae-touch .g-an-tk-chrome img,html.ae-touch .g-an-tk-chrome canvas{filter:none}
 `;
 
 function ensureStyle() {
@@ -604,14 +607,18 @@ export function createAnTrickster(o) {
     if (!r) { folded.chrome++; return false; }
     const node = el('div', 'g-an-tk-chrome');
     if (!node || !placeBox(node, r, 0)) return false;
-    const img = el('img');
-    if (img) { img.alt = ''; try { img.setAttribute('draggable', 'false'); } catch (e) { /* noop */ } img.src = url; node.appendChild(img); }
+    const useGif = ANIM_IMG_RE.test(String(url)) && typeof document !== 'undefined' && canUseGifCanvas(document, url);
+    const img = useGif ? createGifCanvas(document) : el('img');
+    if (img) { if (!useGif) img.alt = ''; try { img.setAttribute('draggable', 'false'); } catch (e) { /* noop */ } img.src = url; node.appendChild(img); }
     host.appendChild(node);
     fired.chrome++;
     /* one beat of someone else's memory over the chrome: a glitch, and the
      * same recipe CORE fires when the anomaly itself relocates */
     cue('glitch', 0.3);
-    after(T.CHROME_MS, () => { try { node.remove(); } catch (e) { /* ignore */ } });
+    after(T.CHROME_MS, () => {
+      if (img && isGifCanvas(img)) { try { disposeGifCanvas(img); } catch (e) { /* ignore */ } }
+      try { node.remove(); } catch (e) { /* ignore */ }
+    });
     if (announce && roll('seen') < T.SEEN_TAUNT_CHANCE) { try { announce(tt('an_trick_seen', 'Did you see that?'), 1600); } catch (e) { /* noop */ } }
     say('trickster: chrome flicker');
     return true;

@@ -5,8 +5,8 @@ import { registerHooks } from 'node:module';
 import { garageIdleAt } from '../render/garageIdleMath.js';
 
 const hooks = registerHooks({ resolve(s, c, next) {
-  const path = s === 'three' || s === 'three/webgpu' ? 'build/three.webgpu.min.js' : s.startsWith('three/addons/') ? s.slice(6) : null;
-  return path ? { url: new URL('../vendor/three/' + path, import.meta.url).href, shortCircuit: true } : next(s, c);
+  const path = s === 'three' || s === 'three/webgpu' ? 'three.webgpu.min.js' : s.startsWith('three/addons/') ? s.slice(6) : null;
+  return path ? { url: new URL('../../vendor/three/' + path, import.meta.url).href, shortCircuit: true } : next(s, c);
 } });
 const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
 const { MeshoptDecoder } = await import('three/addons/libs/meshopt_decoder.module.js');

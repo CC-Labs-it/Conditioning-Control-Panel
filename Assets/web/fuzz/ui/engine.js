@@ -134,6 +134,7 @@ export function createEngine({ run, life, ui, audio, registry, prestigeRegistry 
     for (const s of scope.subs) s();
     for (const m of scope.mods) { const i = mods.indexOf(m); if (i >= 0) mods.splice(i, 1); }
     for (const el of scope.els) el.remove();
+    for (const r of scope.elsGone || []) r.deref()?.remove();   // swept by ctx.el (ui/context.js addEl): only those still alive
     scope.els.clear(); scope.timers.clear(); scope.frames.clear(); scope.anims.clear(); scope.loops.clear();
   }
 

@@ -110,24 +110,45 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         // ---- LIBRARY > FOLDERS (WPF AssetsTabView.xaml.cs:25-68, nav rework 7e50c9381) ----------
 
-        /// <summary>"folders": the page does not scroll, so this paints the current folder, brings the
-        /// chip into view and glows it and the preset picker once (NavGlow gates motion). Any other key
-        /// does nothing.</summary>
+        internal bool IsFoldersZoneFocused { get; private set; }
+
+        /// <summary>Visually distinguishes Library > Folders from Library > Assets on the shared page.</summary>
+        internal void SetZoneFocus(string? zone)
+        {
+            bool focused = string.Equals((zone ?? "").Trim(), "folders", StringComparison.OrdinalIgnoreCase);
+            IsFoldersZoneFocused = focused;
+            ZoneFolders.Classes.Set("folders-focused", focused);
+            AssetBrowserSection.Classes.Set("folders-focused", focused);
+        }
+
+        /// <summary>"folders": paints the current folder, highlights the folders chip and browser section,
+        /// brings them into view after layout, focuses the folder tree, and glows the chip and preset picker
+        /// once (NavGlow gates motion). "assets" clears the folders highlight.</summary>
         internal void ScrollToZone(string zone)
         {
-            if (!string.Equals((zone ?? "").Trim(), "folders", StringComparison.OrdinalIgnoreCase)) return;
+            var trimmed = (zone ?? "").Trim();
+            if (string.Equals(trimmed, "assets", StringComparison.OrdinalIgnoreCase))
+            {
+                SetZoneFocus(null);
+                return;
+            }
+            if (!string.Equals(trimmed, "folders", StringComparison.OrdinalIgnoreCase)) return;
+            SetZoneFocus("folders");
             PaintAssetsFolder();
             Dispatcher.UIThread.Post(() =>
             {
                 try
                 {
+                    TopLevel.GetTopLevel(this)?.UpdateLayout();
+                    AssetBrowserSection.BringIntoView();
                     ZoneFolders.BringIntoView();
                     var sage = Views.Controls.NavStripRules.Accent(Services.UI.NavSections.Library);
                     NavGlow.Once(ZoneFolders, sage, why: "library.folders");
                     NavGlow.Once(CmbAssetPresets, sage, why: "library.presets");
+                    AssetTreeView.Focus();
                 }
                 catch (Exception ex) { Log.Debug("Assets ScrollToZone: {E}", ex.Message); }
-            });
+            }, DispatcherPriority.Loaded);
         }
 
         /// <summary>The folder the app reads today, as one line; the full path is the tooltip.</summary>

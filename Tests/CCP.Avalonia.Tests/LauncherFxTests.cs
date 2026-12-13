@@ -25,6 +25,7 @@ namespace CCP.Avalonia.Tests;
 /// <summary>Launcher slice 5 (WPF LauncherWindow.Fx/Choreo/Backdrop/Edge/Crossfade.cs): the frame clock runs
 /// only while the launcher is shown and not minimised, honours the motion setting, and hover / Play beats
 /// change state on a stepped clock. Sounds go through CoreAudio, captured here, never played.</summary>
+[Collection(RunsAloneCollection.Name)]
 public sealed class LauncherFxTests
 {
     private static void Run(MotionLevel motion, Action<MainShellWindow, LauncherWindow, List<string>> body)

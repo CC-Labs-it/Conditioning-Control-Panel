@@ -13,6 +13,7 @@ import { TAB_TITLES } from '../../../data/content/index.js';
 import { whole } from '../../../sim/format.js';
 import { buttonImpulse, contactSparks } from './tap-feel.js';
 import { baseCss, burst, btnCenter, chip, docOf, fresh, play, pop, PALETTES, setPalette, sfx, spawn, squish, tools } from './fx.js';
+import { isLighter, isShmPaced } from '../../perf.js';
 
 /* ---- button wardrobe: latest skin wins, the chip goes back to any owned one ---- */
 import { SKIN_ITEMS, SKIN_NAMES, wardrobeSkins } from '../../button-faces.js';
@@ -397,7 +398,7 @@ body.gentle #fz-roll, body.tb-hidecount #fz-roll, #counter[data-count-hidden] #f
     mount(ctx) {
       const glow = (css, at) => ctx.el('div', `position:absolute;${css};width:90px;height:90px;background:radial-gradient(circle at ${at},rgba(240,194,75,.75),transparent 70%);pointer-events:none;`, null, 'wash');
       const spots = [glow('left:0;top:0', '0 0'), glow('right:0;top:0', '100% 0'), glow('left:0;bottom:0', '0 100%'), glow('right:0;bottom:0', '100% 100%')];
-      if (!ctx.gentle) for (const s of spots) ctx.anim(s, [{ opacity: 0.45 }, { opacity: 1 }], { duration: 1600, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' });
+      if (!(ctx.gentle || isLighter() || isShmPaced())) for (const s of spots) ctx.anim(s, [{ opacity: 0.45 }, { opacity: 1 }], { duration: 1600, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' });
       const party = (x, y, paid) => {
         const { w, h } = ctx.bounds();
         const cx = x < w / 2 ? 0 : w, cy = y < h / 2 ? 0 : h;

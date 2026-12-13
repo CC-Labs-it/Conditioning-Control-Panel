@@ -20,7 +20,7 @@ public class EmiDeskAliveTests
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
-        var desk = new EmiDeskWindow();
+        var desk = new EmiDeskWindow { AliveWaylandOverride = false };
         try
         {
             desk.Show(); Dispatcher.UIThread.RunJobs();
@@ -115,7 +115,7 @@ public class EmiDeskAliveTests
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
-        var desk = new EmiDeskWindow { AlivePointer = () => null };
+        var desk = new EmiDeskWindow { AliveWaylandOverride = false, AlivePointer = () => null };
         desk.Show(); Dispatcher.UIThread.RunJobs();
         desk.FidgetDue = desk.StretchDue = DateTime.MaxValue;
         body = desk.BodyScreenRect;

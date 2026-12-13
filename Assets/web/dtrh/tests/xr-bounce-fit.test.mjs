@@ -13,7 +13,7 @@ import { registerHooks } from 'node:module';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const webRoot = path.join(here, '..', '..');
-const threeUrl = pathToFileURL(path.join(here, '..', 'vendor', 'three', 'three.module.min.js')).href;
+const threeUrl = pathToFileURL(path.join(here, '..', '..', 'vendor', 'three', 'three.module.min.js')).href;
 registerHooks({
   resolve(spec, ctx, next) {
     if (spec === 'three') return next(threeUrl, ctx);

@@ -84,6 +84,46 @@ query SubredditQuery($url: String!, $iterator: String, $sortBy: GallerySortBy, $
     private static readonly HttpClient Http = CreateClient();
     private static readonly SemaphoreSlim RequestGate = new(1, 1);
     private static DateTime _lastRequestUtc = DateTime.MinValue;
+    private static int _consecutiveOutageFailures;
+    private static long _outageUntilTicks;
+
+    /// <summary>Source-wide outage backoff ladder (seconds) after 2+ consecutive 5xx/429/transport failures.</summary>
+    internal static readonly int[] OutageBackoffSeconds = { 30, 60, 120, 300 };
+
+    /// <summary>Test seams for deterministic outage backoff unit tests.</summary>
+    internal static Func<DateTime> UtcNow = () => DateTime.UtcNow;
+    internal static Func<string, CancellationToken, Task<HttpResponseMessage>>? SendGraphQlOverride;
+    internal static bool SkipMinRequestGapForTests;
+
+    internal static DateTime OutageUntilUtc => new(Volatile.Read(ref _outageUntilTicks), DateTimeKind.Utc);
+    internal static int ConsecutiveOutageFailures => Volatile.Read(ref _consecutiveOutageFailures);
+
+    internal static void ResetOutageStateForTests()
+    {
+        Volatile.Write(ref _consecutiveOutageFailures, 0);
+        Volatile.Write(ref _outageUntilTicks, 0);
+        _lastRequestUtc = DateTime.MinValue;
+    }
+
+    private static bool IsOutageStatus(int statusCode) => statusCode >= 500 || statusCode == 429;
+
+    private static void NoteOutageFailure(DateTime now, string reason)
+    {
+        int failures = ++_consecutiveOutageFailures;
+        if (failures < 2) return;
+        int idx = Math.Min(failures - 2, OutageBackoffSeconds.Length - 1);
+        int secs = OutageBackoffSeconds[idx];
+        Volatile.Write(ref _outageUntilTicks, now.AddSeconds(secs).Ticks);
+        Serilog.Log.Warning("[FYP online] scrolller API unavailable ({Reason}); backing off {Secs}s", reason, secs);
+    }
+
+    private static void NoteOutageRecovered()
+    {
+        if (_consecutiveOutageFailures >= 2)
+            Serilog.Log.Information("[FYP online] scrolller API recovered after {N} outage failures", _consecutiveOutageFailures);
+        Volatile.Write(ref _consecutiveOutageFailures, 0);
+        Volatile.Write(ref _outageUntilTicks, 0);
+    }
 
     /// <summary>The app says who it is to Scrolller: no browser user-agent, no scrolller.com
     /// Origin or Referer (owner, 2026-10-17; Scrolller had noticed the app posing as their own
@@ -395,12 +435,18 @@ query SubredditQuery($url: String!, $iterator: String, $sortBy: GallerySortBy, $
         // Licence switch off: answer exactly like a failed request, so every caller falls back
         // the way it already does when the network is down. Nothing leaves the machine.
         if (!ScrolllerPolicy.Enabled) return null;
+        if (UtcNow().Ticks < Volatile.Read(ref _outageUntilTicks)) return null;
         await RequestGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var wait = MinRequestGap - (DateTime.UtcNow - _lastRequestUtc);
-            if (wait > TimeSpan.Zero) await Task.Delay(wait, ct).ConfigureAwait(false);
-            _lastRequestUtc = DateTime.UtcNow;
+            var now = UtcNow();
+            if (now.Ticks < Volatile.Read(ref _outageUntilTicks)) return null;
+            if (!SkipMinRequestGapForTests)
+            {
+                var wait = MinRequestGap - (now - _lastRequestUtc);
+                if (wait > TimeSpan.Zero) await Task.Delay(wait, ct).ConfigureAwait(false);
+            }
+            _lastRequestUtc = UtcNow();
 
             var body = new JObject
             {
@@ -408,16 +454,29 @@ query SubredditQuery($url: String!, $iterator: String, $sortBy: GallerySortBy, $
                 ["variables"] = variables,
                 ["authorization"] = JValue.CreateNull(),
             };
-            using var content = new StringContent(body.ToString(Newtonsoft.Json.Formatting.None),
-                Encoding.UTF8, "application/json");
-            using var resp = await Http.PostAsync(Endpoint, content, ct).ConfigureAwait(false);
+            var payload = body.ToString(Newtonsoft.Json.Formatting.None);
+            using var resp = SendGraphQlOverride != null
+                ? await SendGraphQlOverride(payload, ct).ConfigureAwait(false)
+                : await PostGraphQlAsync(payload, ct).ConfigureAwait(false);
             var text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
             {
-                Serilog.Log.Warning("[FYP online] scrolller API HTTP {Code} (body {Bytes} bytes)",
-                    (int)resp.StatusCode, text?.Length ?? 0);
+                int code = (int)resp.StatusCode;
+                if (IsOutageStatus(code))
+                {
+                    if (_consecutiveOutageFailures == 0)
+                        Serilog.Log.Warning("[FYP online] scrolller API HTTP {Code} (body {Bytes} bytes)",
+                            code, text?.Length ?? 0);
+                    NoteOutageFailure(UtcNow(), $"HTTP {code}");
+                }
+                else
+                {
+                    Serilog.Log.Warning("[FYP online] scrolller API HTTP {Code} (body {Bytes} bytes)",
+                        code, text?.Length ?? 0);
+                }
                 return null;
             }
+            NoteOutageRecovered();
             var parsed = JObject.Parse(text);
             if (parsed["errors"] is JArray { Count: > 0 } errors)
             {
@@ -427,12 +486,32 @@ query SubredditQuery($url: String!, $iterator: String, $sortBy: GallerySortBy, $
             }
             return parsed["data"] as JObject;
         }
-        catch (OperationCanceledException) { return null; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return null; }
+        catch (OperationCanceledException)
+        {
+            if (_consecutiveOutageFailures == 0)
+                Log.Warning("[FYP online] scrolller request timed out");
+            NoteOutageFailure(UtcNow(), "timeout");
+            return null;
+        }
+        catch (HttpRequestException ex)
+        {
+            if (_consecutiveOutageFailures == 0)
+                Log.Warning("[FYP online] scrolller request failed: {E}", ex.Message);
+            NoteOutageFailure(UtcNow(), ex.GetType().Name);
+            return null;
+        }
         catch (Exception ex)
         {
             Log.Warning("[FYP online] scrolller request failed: {E}", ex.Message);
             return null;
         }
         finally { RequestGate.Release(); }
+    }
+
+    private static async Task<HttpResponseMessage> PostGraphQlAsync(string payload, CancellationToken ct)
+    {
+        using var content = new StringContent(payload, Encoding.UTF8, "application/json");
+        return await Http.PostAsync(Endpoint, content, ct).ConfigureAwait(false);
     }
 }

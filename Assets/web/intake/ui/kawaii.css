@@ -894,3 +894,10 @@ body.ix-paused .kw-pause-btn::after { animation-play-state: running !important; 
   .kw-quit-gen.is-glitching { animation: none; }
   .kw-quit-gen__btn { animation: none; }
 }
+
+html.ix-shm .kw-scrim,
+html.ix-shm .kw-pause-scrim,
+html.ix-shm .kw-corrupt .kw-pause-scrim {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}

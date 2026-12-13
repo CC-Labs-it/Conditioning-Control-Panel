@@ -27,6 +27,7 @@
  *      the second silently displace the first, which cost days).
  * ==========================================================================*/
 
+import { carrier } from '../shared/carrier.js';
 import { createWebMediaHost, mediaInitBlock } from './net/webMedia.js';
 import { browserLang, normalizeLang } from './core/i18n.js';
 
@@ -46,7 +47,7 @@ export const PROTOCOL = 1;
 export const GOON_BUILD = 'r17-20260806';
 
 const win = (typeof window !== 'undefined') ? window : null;
-const webview = (win && win.chrome && win.chrome.webview) ? win.chrome.webview : null;
+const webview = carrier(win);   // WebView2, or the WebKitGTK string carrier in its shape
 
 /** True inside the WebView2 host; false in a plain browser (and under node). */
 export const isHosted = !!webview;

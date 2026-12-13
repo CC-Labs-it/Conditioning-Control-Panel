@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PerspectiveCamera } from '../vendor/three/build/three.webgpu.min.js';
+import { PerspectiveCamera } from '../../vendor/three/three.webgpu.min.js';
 import { loadTrack } from '../track/load.js';
 import { createCourseIntro } from '../render/courseIntro.js';
 import { COURSE_INTRO_SECONDS, sampleCourseIntro } from '../render/courseIntroMath.js';

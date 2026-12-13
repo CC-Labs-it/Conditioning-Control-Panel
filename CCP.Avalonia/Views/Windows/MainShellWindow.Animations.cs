@@ -97,10 +97,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try
             {
                 clock.Stop();
-                var plate = Named<Control>("LockdownTab")?.FindControl<Border>("LockdownImageBorder");
+                var plate = NamedIfCreated<Control>("LockdownTab")?.FindControl<Border>("LockdownImageBorder");
                 if (plate == null) return;
                 if (_lockdownRestingBrush != null) plate.BorderBrush = _lockdownRestingBrush;
-                if (Named<Control>("LockdownTab")?.FindControl<Border>("LockdownImageGlow") is { } glow)
+                if (NamedIfCreated<Control>("LockdownTab")?.FindControl<Border>("LockdownImageGlow") is { } glow)
                 {
                     glow.BoxShadow = _lockdownRestingShadow;
                     glow.Opacity = _lockdownRestingOpacity;

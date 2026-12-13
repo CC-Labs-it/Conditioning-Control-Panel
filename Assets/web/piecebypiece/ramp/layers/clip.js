@@ -15,6 +15,8 @@
  * Import-safe under node: no DOM at import, every DOM touch is guarded.
  * ==========================================================================*/
 
+import { createGifCanvas, canUseGifCanvas, isGifCanvas, disposeGifCanvas } from '../../../shared/gif-canvas.js';
+
 export const MAX_LIVE_CLIPS = 4;
 
 const live = new Set();
@@ -22,6 +24,41 @@ const live = new Set();
 /** A url that has to play as video. */
 export function isClip(url) {
   return typeof url === 'string' && /\.(mp4|webm|m4v)(\?|#|$)/i.test(url);
+}
+
+/** A local/same-origin animated GIF url safe for bounded canvas decode (avoids Chromium/WebKitGTK GIF RAM blowup). */
+export function isLocalGif(url) {
+  if (typeof url !== 'string' || !/\.gif(\?|#|$)/i.test(url)) return false;
+  try {
+    if (typeof location === 'undefined') return false;
+    const u = new URL(url, location.href);
+    return u.protocol === 'blob:' || u.origin === location.origin || (u.protocol === 'https:' && u.host === 'ccp.assets');
+  } catch { return false; }
+}
+
+/** Create a bounded shared gif-canvas player when in a real browser DOM for local GIFs; else plain <img>. */
+export function makeGifOrImg(ctx, url, cls) {
+  if (typeof document !== 'undefined' && isLocalGif(url) && canUseGifCanvas(document, url)) {
+    try {
+      const c = createGifCanvas(document, url);
+      if (c) { c.className = cls; return c; }
+    } catch { /* fall through to plain img */ }
+  }
+  const img = ctx.el('img', cls);
+  if (img) { img.decoding = 'async'; img.src = url; }
+  return img;
+}
+
+/** Dispose a clip <video>, shared gif-canvas, or plain <img> cleanly. */
+export function disposeMediaNode(node) {
+  if (!node) return;
+  if (isGifCanvas(node)) {
+    try { disposeGifCanvas(node); } catch { /* gone */ }
+    try { node.remove(); } catch { /* gone */ }
+    return;
+  }
+  if (node.tagName === 'VIDEO') { stopClip(node); return; }
+  try { node.remove(); } catch { /* gone */ }
 }
 
 /** Clips holding a slot now. A node someone removed without stopClip frees its slot. */
@@ -75,7 +112,7 @@ export function stopClip(v) {
 export function dressBox(ctx, el, url, fallback) {
   if (!el) return null;
   const shown = stillOr(url, fallback);
-  if (el.__pbpClip) { stopClip(el.__pbpClip); el.__pbpClip = null; }
+  if (el.__pbpClip) { disposeMediaNode(el.__pbpClip); el.__pbpClip = null; }
   if (isClip(shown)) {
     const v = makeClip(ctx, shown, 'pbp-clip-fill');
     if (v) {
@@ -84,13 +121,25 @@ export function dressBox(ctx, el, url, fallback) {
     try { el.style.backgroundImage = ''; } catch { /* gone */ }
     return null;
   }
+  if (typeof document !== 'undefined' && typeof HTMLElement !== 'undefined' && el instanceof HTMLElement && isLocalGif(shown) && canUseGifCanvas(document, shown)) {
+    try {
+      const c = createGifCanvas(document, shown);
+      if (c) {
+        c.className = 'pbp-clip-fill';
+        el.style.backgroundImage = '';
+        el.appendChild(c);
+        el.__pbpClip = c;
+        return shown;
+      }
+    } catch { /* fall through to backgroundImage */ }
+  }
   try { el.style.backgroundImage = shown ? `url("${shown}")` : ''; } catch { /* gone */ }
   return shown || null;
 }
 
-/** Drop a box's clip child (the box is being cleared or disposed). */
+/** Drop a box's clip/gif-canvas child (the box is being cleared or disposed). */
 export function undressBox(el) {
-  if (el && el.__pbpClip) { stopClip(el.__pbpClip); el.__pbpClip = null; }
+  if (el && el.__pbpClip) { disposeMediaNode(el.__pbpClip); el.__pbpClip = null; }
 }
 
 /** Tests only. */

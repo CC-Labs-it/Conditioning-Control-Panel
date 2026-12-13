@@ -102,7 +102,7 @@ public partial class MainShellWindow
         CoreSettings.Save();
         UpdateQuickLoginUI();
         UpdateBannerWelcomeMessage();
-        if (ProfilePage?.FindControl<TextBlock>("TxtProfileViewerName") is { } label
+        if (ProfilePageIfCreated?.FindControl<TextBlock>("TxtProfileViewerName") is { } label
             && label.Text == Loc.Get("account_name_not_set")) label.Text = saved;
         return null;
     }

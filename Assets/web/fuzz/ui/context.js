@@ -20,7 +20,7 @@ import { spawnIn, spawnKindFor } from './juice.js';
 import { incomeFeel } from './income-feel.js';
 import { iconFor } from './icons.js';
 import { noteSound, soundOwners } from './dock-volume.js';
-import { PHONE_SHELL } from './perf.js';
+import { PHONE_SHELL, isLighter, isShmPaced } from './perf.js';
 import { toyPaceFor, toyPay, popupPace, popupPay } from './cockpit-rules.js';   // feedback round 1, item 7: a timed toy pays more on the phone; round 2, items B and C
 
 /** A deep read-only view: unlocks read the state and change it only through the verbs. */
@@ -39,6 +39,79 @@ function readOnly(o) {
 }
 
 const brandObj = Object.freeze({ ...BRAND, text: brandText, money });
+
+function calmAnim(el, keyframes, opts, setTimer, clearTimer, scopeAnims) {
+  const o = typeof opts === 'number' ? { duration: opts } : (opts || {});
+  const frames = Array.isArray(keyframes) ? keyframes : [];
+  const first = frames[0];
+  const last = frames[frames.length - 1];
+  const fill = o.fill === 'forwards' || o.fill === 'both';
+  const applyFrame = (f) => {
+    if (!f || !el?.style) return;
+    for (const k of ['opacity', 'transform', 'scale', 'translate', 'rotate', 'left', 'top', 'filter']) {
+      if (f[k] !== undefined) el.style[k] = String(f[k]);
+    }
+  };
+  if (o.iterations === Infinity) {
+    return {
+      playState: 'paused', currentTime: 0, playbackRate: 1,
+      onfinish: null, oncancel: null,
+      finished: Promise.resolve(),
+      effect: { target: el, getTiming: () => ({ iterations: Infinity }), getKeyframes: () => frames },
+      pause() {}, play() {},
+      cancel() { this.playState = 'idle'; scopeAnims?.delete(this); },
+      finish() { this.playState = 'finished'; scopeAnims?.delete(this); },
+    };
+  }
+  const dur = Math.max(0, Number(o.duration) || 0) + Math.max(0, Number(o.delay) || 0);
+  if (fill && last && Number(last.opacity) !== 0) applyFrame(last);
+  else if (first && Number(first.opacity) === 0 && el?.style) {
+    const mid = frames.find((f) => Number(f?.opacity) > 0);
+    if (mid) el.style.opacity = String(mid.opacity);
+  }
+  let settled = false, timer = 0, resolveFin = null;
+  const finished = new Promise((r) => { resolveFin = r; });
+  const done = () => {
+    if (settled) return;
+    settled = true;
+    timer = 0;
+    a.playState = 'finished';
+    scopeAnims?.delete(a);
+    if (fill) applyFrame(last);
+    resolveFin?.();
+    a.onfinish?.({ target: a });
+  };
+  const arm = (ms) => {
+    if (settled || timer) return;
+    timer = setTimer(done, ms);
+  };
+  const a = {
+    playState: 'running', currentTime: 0, playbackRate: 1,
+    onfinish: null, oncancel: null, finished,
+    effect: { target: el, getTiming: () => ({ iterations: o.iterations ?? 1 }), getKeyframes: () => frames },
+    pause() {
+      if (settled) return;
+      if (timer) { clearTimer(timer); timer = 0; }
+      this.playState = 'paused';
+    },
+    play() {
+      if (settled || this.playState !== 'paused') return;
+      this.playState = 'running';
+      arm(dur);
+    },
+    cancel() {
+      if (settled) return;
+      settled = true;
+      if (timer) { clearTimer(timer); timer = 0; }
+      this.playState = 'idle';
+      scopeAnims?.delete(this);
+      this.oncancel?.({ target: this });
+    },
+    finish() { done(); },
+  };
+  arm(dur);
+  return a;
+}
 const AUDIO_SOURCES = {
   sound: ['clicks', 'Button clicks'], wallpop: ['bounce', 'Bouncing buttons'],
   a_hum: ['hum', 'Low hum'], a_phones: ['hum', 'Low hum'], a_bin: ['binaural', 'Binaural hum'],
@@ -56,8 +129,15 @@ export function makeContext(engine, scope) {
 
   const addEl = (el) => {
     scope.els.add(el);
-    /* A long run makes thousands of short-lived nodes (feed tiles, a wall's fades). What has already left the page need not wait for the unlock. */
-    if (scope.els.size > 2048) for (const e of scope.els) if (!e.isConnected) scope.els.delete(e);
+    /* A long run makes thousands of short-lived nodes (feed tiles, a wall's fades). What has already left the page need not wait for the unlock:
+     * once the list has doubled since its last sweep, the nodes that left are held only weakly, so one put back on the page still leaves with
+     * the unlock. A flat 2048 kept up to 2048 removed nodes alive per unlock, about 30 MB a minute of Chromium's object heap with the whole pile on. */
+    if (scope.els.size > (scope.elsSweep || 64)) {
+      const gone = (scope.elsGone ||= new Set());
+      for (const e of scope.els) if (!e.isConnected) { scope.els.delete(e); if (typeof WeakRef === 'function') gone.add(new WeakRef(e)); }
+      for (const r of gone) if (!r.deref()) gone.delete(r);
+      scope.elsSweep = Math.max(64, scope.els.size * 2);
+    }
     return el;
   };
 
@@ -178,6 +258,15 @@ export function makeContext(engine, scope) {
     },
     get activeMs() { return engine.real; },
     anim(el, keyframes, opts) {
+      if (isLighter() || isShmPaced()) {
+        const st = (fn, ms) => (ui.doc?.defaultView?.setTimeout ?? setTimeout)(fn, ms);
+        const ct = (id) => (ui.doc?.defaultView?.clearTimeout ?? clearTimeout)(id);
+        const a = calmAnim(el, keyframes, opts, st, ct, scope.anims);
+        scope.anims.add(a);
+        a.finished?.then(() => scope.anims.delete(a), () => scope.anims.delete(a));
+        if (engine.paused || engine.suspended) { a.pause(); ui.holdLate?.(a); }
+        return a;
+      }
       const a = el.animate(keyframes, typeof opts === 'number' ? { duration: opts } : opts);
       scope.anims.add(a);
       a.finished?.then(() => scope.anims.delete(a), () => scope.anims.delete(a));

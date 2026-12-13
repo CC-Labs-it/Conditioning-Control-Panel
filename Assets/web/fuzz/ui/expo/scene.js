@@ -120,7 +120,11 @@ export function createExpo(ctx, parent, { onExit, arrival = false, initialInputM
       refreshGuide();
       updatePrompt();
     }
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    const glCtx = (() => {
+      try { return canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' }); }
+      catch { return null; }
+    })();
+    const renderer = new THREE.WebGLRenderer({ canvas, ...(glCtx ? { context: glCtx } : {}), alpha: false, antialias: true, powerPreference: 'high-performance' });
     clean.push(() => { renderer.dispose(); renderer.forceContextLoss(); });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -272,7 +276,7 @@ export function createExpo(ctx, parent, { onExit, arrival = false, initialInputM
       } finally { loading = false; }
     }
     function bindMedia(dome) {
-      media?.dispose(); media = dome ? createExpoMedia(ctx, root, camera, dome, { lite: LITE }) : null;
+      media?.dispose(); media = dome ? createExpoMedia(ctx, root, camera, dome, { lite: LITE, renderer }) : null;
       return media;
     }
     narration=createNarration({ctx,camera,scene,root,register,walker,sound,assetURL,lite:LITE,owned:()=>exhibits.state.file.herd,

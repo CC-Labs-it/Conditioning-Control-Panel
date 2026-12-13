@@ -6,9 +6,9 @@ import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
-  const files = { three: 'build/three.webgpu.min.js', 'three/webgpu': 'build/three.webgpu.min.js', 'three/tsl': 'build/three.tsl.min.js' };
+  const files = { three: 'three.webgpu.min.js', 'three/webgpu': 'three.webgpu.min.js', 'three/tsl': 'three.tsl.min.js' };
   const file = files[specifier] || (specifier.startsWith('three/addons/') ? 'addons/' + specifier.slice(13) : null);
-  return file ? { url: new URL('../vendor/three/' + file, import.meta.url).href, shortCircuit: true } : next(specifier, context);
+  return file ? { url: new URL('../../vendor/three/' + file, import.meta.url).href, shortCircuit: true } : next(specifier, context);
 } });
 // wardrobe.js reads its catalogs with fetch at import; serve the local files.
 const realFetch = globalThis.fetch;

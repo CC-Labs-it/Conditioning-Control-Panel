@@ -8,7 +8,7 @@ import { ROUTE_COPY } from './copy.js';
 import { screen, liveScreens, themeLists, themeNiche, mediaSlot } from '../../screens.js';
 import { addFrameCollection } from '../../frame-rank.js';
 import { capsFor, seatPool, STAND_IN_CSS } from '../../phone-caps.js';   // small on a phone: one picture frame drawn
-import { HEAT } from '../../perf.js';
+import { HEAT, isLighter, isShmPaced } from '../../perf.js';
 
 const NICHES = { base: 'pretty', second: 'close', third: 'soft', fav: 'favourite' };
 const shared = { favs: 0 };
@@ -20,7 +20,7 @@ const WALL_CSS = '.vw-k{position:absolute;inset:-7%;background-position:center;b
   + '@keyframes vw-kb{from{transform:scale(1.02) translate(var(--kx0,0),var(--ky0,0))}to{transform:scale(1.15) translate(var(--kx1,0),var(--ky1,0))}}'
   + '.vw-sway{animation:vw-sway 41s ease-in-out infinite alternate}'
   + '@keyframes vw-sway{from{transform:translate(calc(var(--sw) * -1),calc(var(--sw) * -.6))}to{transform:translate(var(--sw),calc(var(--sw) * .6))}}'
-  + 'body.gentle .vw-k,body.gentle .vw-sway{animation:none}'
+  + 'body.gentle .vw-k,body.gentle .vw-sway,body.lighter .vw-k,body.lighter .vw-sway,body.shm-paced .vw-k,body.shm-paced .vw-sway{animation:none}'
   /* Phone heat: a tile without its own drift holds a pose from inside its drift, so the picture is framed the same way. */
   + '.vw-k.vw-hold{animation:none;transform:scale(1.08) translate(var(--kx0,0),var(--ky0,0))}';
 
@@ -48,31 +48,143 @@ export function middleCells(cols, rows, cell, w, h, count) {
  * frame that first paints it, so a turnover used to pay the decode inside a frame; now the swap waits for decode(), at most
  * DECODE_WAIT_MS (a slow load then swaps as before), and a picture that cannot decode swaps at once, as before. */
 const DECODE_WAIT_MS = 1500;
-function decodeFirst(doc, url) {
-  const win = doc?.defaultView, Img = win?.Image;
-  if (!url || typeof Img !== 'function') return Promise.resolve(null);
-  const img = new Img();
-  img.decoding = 'async';
-  img.src = url;
-  if (typeof img.decode !== 'function') return Promise.resolve(img);
-  return Promise.race([
-    img.decode().then(() => img, () => img),
-    new Promise((done) => win.setTimeout(() => done(img), DECODE_WAIT_MS)),
-  ]);
+const MAX_CONCURRENT_WALL_DECODES = 2;
+let wallDecodeActive = 0;
+const wallDecodeQueue = [];
+
+function withDecodeSlot(fn) {
+  return new Promise((resolve) => {
+    const start = () => {
+      wallDecodeActive++;
+      Promise.resolve().then(fn).then(resolve, () => resolve(null)).finally(() => {
+        wallDecodeActive--;
+        const next = wallDecodeQueue.shift();
+        if (next) next();
+      });
+    };
+    if (wallDecodeActive < MAX_CONCURRENT_WALL_DECODES) start();
+    else wallDecodeQueue.push(start);
+  });
+}
+
+function canUseTileBitmap(doc, url) {
+  const win = doc?.defaultView;
+  if (!url || typeof win?.fetch !== 'function' || typeof win?.createImageBitmap !== 'function' || typeof doc?.createElement !== 'function') return false;
+  try {
+    const base = doc.baseURI || win.location?.href || 'http://127.0.0.1/';
+    const u = new URL(url, base);
+    if (u.protocol === 'blob:' || u.protocol === 'data:') return true;
+    return u.origin === new URL(base).origin;
+  } catch {
+    return false;
+  }
+}
+
+async function decodeTileViaBitmap(doc, url, tilePx, rawBitmap = false) {
+  const win = doc.defaultView;
+  const size = Math.min(360, Math.max(140, Math.round(tilePx || 240)));
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = win.setTimeout?.(() => ctrl?.abort(), DECODE_WAIT_MS) || 0;
+  let bmp = null;
+  try {
+    const res = await win.fetch(url, { signal: ctrl?.signal, credentials: 'same-origin' });
+    if (!res?.ok) return null;
+    const blob = await res.blob();
+    try {
+      bmp = await win.createImageBitmap(blob, { resizeWidth: size, resizeQuality: 'medium' });
+    } catch {
+      bmp = await win.createImageBitmap(blob);
+    }
+    if (!bmp || !(bmp.width > 0 && bmp.height > 0)) return null;
+    if (rawBitmap) {
+      const out = bmp;
+      bmp = null;
+      return out;
+    }
+    const c = doc.createElement('canvas');
+    const g = c.getContext?.('2d', { willReadFrequently: true }) || c.getContext?.('2d');
+    if (!g) return null;
+    c.width = size;
+    c.height = size;
+    const scale = Math.max(size / bmp.width, size / bmp.height);
+    const dw = bmp.width * scale, dh = bmp.height * scale;
+    g.drawImage(bmp, (size - dw) / 2, (size - dh) / 2, dw, dh);
+    c.style.cssText = 'display:block;width:100%;height:100%;pointer-events:none;';
+    return c;
+  } catch {
+    return null;
+  } finally {
+    win.clearTimeout?.(timer);
+    try { bmp?.close?.(); } catch {}
+  }
+}
+
+function decodeFirst(doc, url, tilePx, rawBitmap = false) {
+  if (!url) return Promise.resolve(null);
+  return withDecodeSlot(() => {
+    if (canUseTileBitmap(doc, url)) return decodeTileViaBitmap(doc, url, tilePx, rawBitmap);
+    const win = doc?.defaultView, Img = win?.Image;
+    if (typeof Img !== 'function') return null;
+    const img = new Img();
+    let settled = false;
+    return new Promise((resolve) => {
+      let timer = 0;
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        win.clearTimeout?.(timer);
+        img.onload = img.onerror = null;
+        if (!ok) img.removeAttribute?.('src');
+        resolve(ok ? img : null);
+      };
+      img.onload = () => finish(true);
+      img.onerror = () => finish(false);
+      timer = win.setTimeout?.(() => finish(false), DECODE_WAIT_MS) || 0;
+      img.src = url;
+      if (img.complete && img.naturalWidth > 0) finish(true);
+    });
+  });
+}
+
+function zeroCanvases(root) {
+  for (const c of root?.querySelectorAll?.('canvas') || []) {
+    try { c.width = c.height = 0; } catch {}
+  }
+}
+
+function drawTileCanvas(doc, ready, tilePx) {
+  if (!ready) return null;
+  if (ready.tagName === 'CANVAS') return ready;
+  if (!(ready.naturalWidth > 0 && ready.naturalHeight > 0) || typeof doc?.createElement !== 'function') return null;
+  const c = doc.createElement('canvas');
+  const g = c.getContext?.('2d', { willReadFrequently: true }) || c.getContext?.('2d');
+  if (!g) return null;
+  const size = Math.min(360, Math.max(140, Math.round(tilePx || 240)));
+  c.width = size;
+  c.height = size;
+  const scale = Math.max(size / ready.naturalWidth, size / ready.naturalHeight);
+  const dw = ready.naturalWidth * scale, dh = ready.naturalHeight * scale;
+  try { g.drawImage(ready, (size - dw) / 2, (size - dh) / 2, dw, dh); }
+  catch { c.width = c.height = 0; return null; }
+  c.style.cssText = 'display:block;width:100%;height:100%;pointer-events:none;';
+  return c;
 }
 
 /** One background tile, for the Wall: too many to be real screens. Null draws a hatch in the theme's colour. */
-function wallSlot(ctx, parent, hold = false) {
+function wallSlot(ctx, parent, hold = false, tilePx = 240) {
   const box = ctx.el('div', 'position:relative;width:100%;height:100%;overflow:hidden;', null, parent);
   const creditEl = ctx.el('div', 'position:absolute;right:2px;bottom:1px;font:10px Arial,Helvetica,sans-serif;color:#fff;text-shadow:0 1px 2px #000;z-index:2;', '', box);
   creditEl.classList.add('fz-credit');   // lane T (phone beta fix round, call 7): a fixed readable size on the phone cockpit
-  let top = null, ask = 0, version = -1, held = null;
+  let top = null, ask = 0, version = -1;
   const fading = new Set();
-  const layer = (pic) => {
+  const layer = (pic, img) => {
     const e = ctx.el('div', 'position:absolute;inset:0;overflow:hidden;', null, box);
     const k = ctx.el('div', '', null, e);
     k.className = hold ? 'vw-k vw-hold' : 'vw-k';
-    k.style.backgroundImage = pic ? `url("${pic.url}")` : HATCH;
+    const cv = pic ? drawTileCanvas(box.ownerDocument, img, tilePx) : null;
+    if (cv) k.appendChild(cv);
+    else k.style.backgroundImage = pic ? `url("${pic.url}")` : HATCH;
+    img?.removeAttribute?.('src');
     const r = ctx.rng, pct = () => `${((r() - 0.5) * 9).toFixed(1)}%`;
     for (const v of ['--kx0', '--ky0', '--kx1', '--ky1']) k.style.setProperty(v, pct());
     k.style.setProperty('--kd', `${(9 + r() * 9).toFixed(1)}s`);
@@ -82,29 +194,45 @@ function wallSlot(ctx, parent, hold = false) {
   const retire = (old, ms) => {
     if (!old) return;
     fading.add(old);
-    ctx.after(ms, () => { if (fading.delete(old)) old.remove(); });
+    ctx.after(ms, () => { if (fading.delete(old)) { zeroCanvases(old); old.remove(); } });
   };
   return {
+    clear() {
+      ask++;
+      zeroCanvases(top);
+      top?.remove(); top = null;
+      for (const old of fading) { zeroCanvases(old); old.remove(); }
+      fading.clear();
+      creditEl.textContent = '';
+    },
     async next(niche) {
       const mine = ++ask;
       const revision = ctx.pictures.rewardRevision;
       if (version !== revision) {
         version = revision;
+        zeroCanvases(top);
         top?.remove(); top = null;
-        for (const old of fading) old.remove();
+        for (const old of fading) { zeroCanvases(old); old.remove(); }
         fading.clear();
         creditEl.textContent = '';
       }
       const pic = await ctx.pictures.next({ niche, still: true, allowScrolller: true });
       if (mine !== ask || revision !== ctx.pictures.rewardRevision || !box.isConnected) return;
-      const ready = await decodeFirst(box.ownerDocument, pic?.url);
-      if (mine !== ask || revision !== ctx.pictures.rewardRevision || !box.isConnected) return;
-      held = ready;   // the decoded copy stays referenced while its tile shows it
-      const e = layer(pic);
+      const ready = await decodeFirst(box.ownerDocument, pic?.url, tilePx);
+      if (mine !== ask || revision !== ctx.pictures.rewardRevision || !box.isConnected) {
+        if (ready?.tagName === 'CANVAS') { try { ready.width = ready.height = 0; } catch {} }
+        else ready?.removeAttribute?.('src');
+        return;
+      }
+      const e = layer(pic, ready);
       box.insertBefore(e, creditEl);
       creditEl.textContent = pic?.credit || '';
       const old = top;
       top = e;
+      if (isLighter() || box.ownerDocument?.body?.classList?.contains?.('shm-paced')) {
+        if (old) { zeroCanvases(old); old.remove(); }
+        return;
+      }
       const roll = ctx.rng();
       if (ctx.gentle || !old || roll < 0.5) {
         const ms = ctx.gentle ? 1100 : 450;
@@ -123,10 +251,59 @@ function wallSlot(ctx, parent, hold = false) {
         ctx.after(190, () => {
           if (!box.isConnected) return;
           e.style.visibility = '';
+          zeroCanvases(old);
           old?.remove();
           ctx.anim(parent, [{ transform: 'perspective(500px) rotateY(-90deg)' }, { transform: 'perspective(500px) rotateY(0deg)' }], { duration: 260, easing: 'cubic-bezier(.2,.9,.3,1.25)' });
         });
       }
+    },
+  };
+}
+
+function releaseDecoded(ready) {
+  if (!ready) return;
+  try { ready.close?.(); } catch {}
+  if (ready.tagName === 'CANVAS') { try { ready.width = ready.height = 0; } catch {} }
+  else ready.removeAttribute?.('src');
+}
+
+function singleWallSlot(ctx, doc, host, wallCanvas, wallCtx, rect, tilePx) {
+  let ask = 0, version = -1, cleared = false;
+  const { dx, dy, dw, dh } = rect;
+  return {
+    clear() { cleared = true; ask++; wallCtx.clearRect?.(dx, dy, dw, dh); },
+    async next(niche) {
+      cleared = false;
+      const mine = ++ask;
+      const revision = ctx.pictures.rewardRevision;
+      if (version !== revision) {
+        version = revision;
+        wallCtx.clearRect?.(dx, dy, dw, dh);
+      }
+      const pic = await ctx.pictures.next({ niche, still: true, allowScrolller: true });
+      if (cleared || mine !== ask || revision !== ctx.pictures.rewardRevision || !host.isConnected) return;
+      const ready = await decodeFirst(doc, pic?.url, tilePx, true);
+      if (cleared || mine !== ask || revision !== ctx.pictures.rewardRevision || !host.isConnected) {
+        releaseDecoded(ready);
+        return;
+      }
+      const rw = ready?.naturalWidth || ready?.width || 0;
+      const rh = ready?.naturalHeight || ready?.height || 0;
+      if (pic && ready && rw > 0 && rh > 0) {
+        wallCtx.clearRect?.(dx, dy, dw, dh);
+        wallCtx.save?.();
+        wallCtx.beginPath?.();
+        wallCtx.rect?.(dx, dy, dw, dh);
+        wallCtx.clip?.();
+        const sc = Math.max(dw / rw, dh / rh), tw = rw * sc, th = rh * sc;
+        try { wallCtx.drawImage(ready, dx + (dw - tw) / 2, dy + (dh - th) / 2, tw, th); } catch {}
+        wallCtx.restore?.();
+      } else {
+        wallCtx.clearRect?.(dx, dy, dw, dh);
+        wallCtx.fillStyle = 'rgba(255,255,255,0.06)';
+        wallCtx.fillRect?.(dx, dy, dw, dh);
+      }
+      releaseDecoded(ready);
     },
   };
 }
@@ -138,31 +315,60 @@ function wallSlot(ctx, parent, hold = false) {
 export function mountPictureWall(ctx, parent = 'back') {
   const { w, h } = ctx.bounds();
   ctx.css(WALL_CSS);
+  const lighter = isLighter();
+  const shmPaced = isShmPaced() || !!parent?.ownerDocument?.body?.classList?.contains?.('shm-paced');
   /* One cell larger than the page on every side, so the sway never shows an edge. */
-  const { cell, cols, rows } = wallGrid(w, h, HEAT.wallTiles);
+  const { cell, cols, rows } = wallGrid(w, h, HEAT.wallTiles || (lighter ? 12 : 16));
   const host = ctx.el('div', `position:absolute;inset:0;overflow:hidden;${onDark(ctx) ? 'opacity:.7;' : ''}`, null, parent);
-  const stops = [];
+  const stops = [], picTimers = [];
+  const doc = host.ownerDocument;
+  const win = doc?.defaultView || globalThis;
   const grid = ctx.el('div', `position:absolute;left:${-Math.round(cell / 2)}px;top:${-Math.round(cell / 2)}px;width:${cols * cell}px;height:${rows * cell}px;--sw:${Math.round(cell * 0.32)}px;`, null, host);
   grid.className = 'vw-sway';
   const cells = [], movers = [];
   /* A few tiles carry a clip or a gif when the source has one (else a picture). Few at once: each is a live decoder. */
-  const total = cols * rows, MOVERS = HEAT.wallMovers > 0 ? Math.round(HEAT.wallMovers) : 3;
+  const total = cols * rows, MOVERS = HEAT.wallMovers > 0 ? Math.round(HEAT.wallMovers) : (lighter || shmPaced ? 1 : 2);
   const moverAt = new Set(Array.from({ length: MOVERS }, (_, i) => Math.floor(total * (i + 0.5) / MOVERS + cols / 2) % total));
-  /* Phone heat: only the wallKenBurns picture tiles nearest the middle keep their own drift. null: every tile drifts. */
-  const drift = HEAT.wallKenBurns > 0
-    ? new Set([...middleCells(cols, rows, cell, w, h, total)].filter((i) => !moverAt.has(i)).slice(0, HEAT.wallKenBurns)) : null;
+  /* Keep Ken Burns drift bounded to central tiles so desktop SHM/compositor churn stays low; lighter/shm-paced hold all tiles still. */
+  const kbCap = HEAT.wallKenBurns > 0 ? HEAT.wallKenBurns : (lighter || shmPaced ? 0 : 2);
+  const drift = kbCap > 0
+    ? new Set([...middleCells(cols, rows, cell, w, h, total)].filter((i) => !moverAt.has(i)).slice(0, kbCap))
+    : new Set();
+  const tilePx = Math.round(cell * (lighter ? 1 : Math.min(1.5, doc?.defaultView?.devicePixelRatio || 1)));
+  /* Hosted/SHM/lighter desktop collapses all static Wall tiles into one software-backed <canvas> so 16 cells don't promote 16 GPU FBOs. */
+  const wantSingleWall = lighter || shmPaced || !!ctx.hosted;
+  const wallCanvas = wantSingleWall && typeof doc?.createElement === 'function' ? doc.createElement('canvas') : null;
+  const wallCtx = wallCanvas?.getContext?.('2d', { willReadFrequently: true }) || wallCanvas?.getContext?.('2d') || null;
+  const singleMode = Boolean(wallCtx);
+  let wallScale = 1;
+  if (singleMode) {
+    const wallW = Math.max(1, cols * cell), wallH = Math.max(1, rows * cell);
+    wallScale = Math.min(1, 1280 / Math.max(wallW, wallH));
+    wallCanvas.width = Math.max(1, Math.round(wallW * wallScale));
+    wallCanvas.height = Math.max(1, Math.round(wallH * wallScale));
+    wallCanvas.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;display:block;pointer-events:none;';
+    grid.appendChild?.(wallCanvas);
+  }
   let n = 0;
   const niche = (base) => themeNiche(themeLists(ctx), base, ctx.rng);
   const add = () => {
     if (n >= total) return;
-    const c = ctx.el('div', `position:absolute;left:${(n % cols) * cell}px;top:${Math.floor(n / cols) * cell}px;width:${cell - 3}px;height:${cell - 3}px;box-sizing:border-box;border:3px solid var(--niche);background:var(--niche-soft);box-shadow:0 2px 5px rgba(0,0,0,.4);overflow:hidden;`, null, grid);
-    if (!ctx.gentle) ctx.anim(c, [{ transform: 'scale(.3)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 220 });
+    const col = n % cols, row = Math.floor(n / cols);
     if (moverAt.has(n)) {
-      const slot = mediaSlot(ctx, c, { kind: 'mixed', card: false });
+      const c = ctx.el('div', `position:absolute;left:${col * cell}px;top:${row * cell}px;width:${cell - 3}px;height:${cell - 3}px;box-sizing:border-box;border:3px solid var(--niche);background:var(--niche-soft);overflow:hidden;`, null, grid);
+      if (!ctx.gentle && !singleMode) ctx.anim(c, [{ transform: 'scale(.3)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 220 });
+      const slot = mediaSlot(ctx, c, { kind: 'mixed', card: false, motionPriority: 1 });
       slot.next(niche(NICHES.base));
       movers.push(slot);
+    } else if (singleMode) {
+      const rect = { dx: col * cell * wallScale, dy: row * cell * wallScale, dw: (cell - 3) * wallScale, dh: (cell - 3) * wallScale };
+      const slot = singleWallSlot(ctx, doc, host, wallCanvas, wallCtx, rect, tilePx);
+      slot.next(niche(NICHES.base));
+      cells.push(slot);
     } else {
-      const slot = wallSlot(ctx, c, !!drift && !drift.has(n));
+      const c = ctx.el('div', `position:absolute;left:${col * cell}px;top:${row * cell}px;width:${cell - 3}px;height:${cell - 3}px;box-sizing:border-box;border:3px solid var(--niche);background:var(--niche-soft);overflow:hidden;`, null, grid);
+      if (!ctx.gentle) ctx.anim(c, [{ transform: 'scale(.3)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 220 });
+      const slot = wallSlot(ctx, c, !drift.has(n), tilePx);
       slot.next(niche(NICHES.base));
       cells.push(slot);
     }
@@ -171,19 +377,35 @@ export function mountPictureWall(ctx, parent = 'back') {
   const stop = ctx.every(ctx.gentle ? 400 : 190, () => { add(); if (n >= total) stop(); });
   stops.push(stop);
   /* Every tile turns over every few seconds, in a shuffled round so neighbours do not change together. */
-  let order = [], at = 0;
+  let order = [], at = 0, lastTurn = 0;
   const turnOne = () => {
     if (!cells.length) return;
+    const now = Date.now();
+    if (isLighter() && now - lastTurn < 1350) return;
+    lastTurn = now;
     if (at >= order.length) { order = cells.map((_, i) => i).sort(() => ctx.rng() - 0.5); at = 0; }
     cells[order[at++]]?.next(niche(ctx.rng() < 0.5 ? NICHES.base : NICHES.second));
   };
-  const turnMs = Math.max(110, Math.round(5200 / Math.max(1, total - MOVERS)), HEAT.wallTurns > 0 ? Math.round(1000 / HEAT.wallTurns) : 0);
+  const turnMs = Math.max(lighter ? 1400 : 800, Math.round((lighter ? 16000 : 12000) / Math.max(1, total - MOVERS)), HEAT.wallTurns > 0 ? Math.round(1000 / HEAT.wallTurns) : 0);
   stops.push(ctx.every(ctx.gentle ? 520 : turnMs, turnOne));
   stops.push(ctx.every(ctx.gentle ? 16000 : 8500, () => { const m = movers[Math.floor(ctx.rng() * movers.length)]; if (m && !m.busy) m.next(niche(NICHES.base)); }));
-  stops.push(ctx.on('pictures', () => { for (const c of cells) c.next(niche(NICHES.base)); for (const m of movers) m.next(niche(NICHES.base)); }));
+  const clearPicTimers = () => {
+    for (const id of picTimers) win.clearTimeout?.(id);
+    picTimers.length = 0;
+  };
+  stops.push(ctx.on('pictures', () => {
+    clearPicTimers();
+    for (const m of movers) m.next(niche(NICHES.base));
+    cells.forEach((c, idx) => {
+      const id = win.setTimeout?.(() => {
+        if (host.isConnected) c.next(niche(NICHES.base));
+      }, idx * 80);
+      if (id) picTimers.push(id);
+    });
+  }));
   /* A plate in the page's own colour, so the page's ink always reads on it, whatever the theme did to both. */
   ctx.css('#counter{background:color-mix(in srgb,var(--page) 88%,transparent);-webkit-background-clip:border-box;background-clip:border-box;color:var(--ink);padding:0 14px;border-radius:6px}#l-meters{background:color-mix(in srgb,var(--page) 80%,transparent);padding:0 8px;border-radius:4px}#more{background:color-mix(in srgb,var(--page) 80%,transparent);width:max-content;margin-left:auto;margin-right:auto;padding:0 8px;border-radius:4px}');
-  return { host, off() { for (const s of stops) s?.(); stops.length = 0; for (const m of movers) m.clear?.(); host.remove(); } };
+  return { host, off() { clearPicTimers(); for (const s of stops) s?.(); stops.length = 0; for (const c of cells) c.clear?.(); for (const m of movers) m.clear?.(); if (wallCanvas) { try { wallCanvas.width = wallCanvas.height = 0; } catch {} wallCanvas.remove?.(); } host.remove(); } };
 }
 
 const pickFav = (ctx, niche) => () => (shared.favs > 0 && ctx.rng() < Math.min(0.75, shared.favs * 0.25) ? NICHES.fav : (typeof niche === 'function' ? niche() : niche));
@@ -282,7 +504,7 @@ export default {
    * out, and it also ends by itself. Staying to the end pays. The row's own per-second pay runs all the time. */
   v_video: {
     mount(ctx) {
-      const s = screen(ctx, { kind: 'clip', ratio: 0.56, wide: true, first: -1, niche: 'clip', css: 'background:#111;' });
+      const s = screen(ctx, { kind: 'clip', ratio: 0.56, wide: true, first: -1, niche: 'clip', css: 'background:#111;', motionPriority: 3 });
       s.show(false);
       const prog = ctx.el('div', 'position:absolute;left:0;right:0;bottom:0;height:5px;background:var(--niche);transform-origin:0 50%;transform:scaleX(0);z-index:3;pointer-events:none;', null, s.body);
       const hole = ctx.el('button', 'position:absolute;right:4px;top:4px;width:40px;height:40px;background:transparent;border:2px dashed #fff;padding:0;pointer-events:auto;z-index:4;touch-action:manipulation;', null, s.body);

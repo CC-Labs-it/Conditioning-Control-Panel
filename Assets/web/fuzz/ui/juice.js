@@ -17,6 +17,8 @@
  * a little and comes back; a spawn fades in over at least 300 ms. Pinned by tests/juice.test.mjs. */
 
 /** Spring settings. omega in rad/s, zeta the damping ratio (1 = no overshoot). */
+import { isLighter, isShmPaced } from './perf.js';
+
 export const PRESS_DOWN = Object.freeze({ omega: 56, zeta: 1 });
 export const PRESS_UP = Object.freeze({ omega: 24, zeta: 0.4 });
 export const SPAWN_SPRING = Object.freeze({ omega: 17, zeta: 0.5 });
@@ -105,7 +107,7 @@ function toTransform(f) {
   return { ...rest, transform: `translate(${tx},${ty}) scale(${sx},${sy})` };
 }
 const play = (el, { frames, ms, easing }, opts = {}) => {
-  if (typeof el?.animate !== 'function') return null;
+  if (typeof el?.animate !== 'function' || isLighter() || isShmPaced()) return null;
   try { return el.animate(frames.map(toTransform), { duration: ms, easing, iterations: 1, ...opts }); } catch { return null; }
 };
 

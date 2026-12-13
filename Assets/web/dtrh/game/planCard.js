@@ -16,6 +16,8 @@
  * or nowhere. No DOM at import.
  * ==========================================================================*/
 
+import { carrier } from '../../shared/carrier.js';
+
 export const PLAN_FALLBACK = Object.freeze({
   basic: Object.freeze({ name: 'Basic', url: 'https://www.patreon.com/checkout/CodeBambi?rid=27604786' }),
   prime: Object.freeze({ name: 'Prime', url: 'https://www.patreon.com/checkout/CodeBambi?rid=27681505' }),
@@ -66,10 +68,8 @@ export function postFunnel(event, a = '', b = '', env = globalThis, plan = '') {
   const line = funnelLine(event, a, b);
   if (!line) return 'none';
   try {
-    const wv = env && env.chrome && env.chrome.webview;
-    // WPF's WebView2, else the Avalonia head's WebKitGTK string carrier (shared/carrier.js shape).
-    const post = wv && typeof wv.postMessage === 'function' ? (m) => wv.postMessage(m)
-      : env && typeof env.invokeCSharpAction === 'function' ? (m) => env.invokeCSharpAction(JSON.stringify(m)) : null;
+    const wv = carrier(env || null);   // WPF's WebView2, else the Avalonia head's WebKitGTK string carrier
+    const post = wv && typeof wv.postMessage === 'function' ? (m) => wv.postMessage(m) : null;
     if (post) {
       const [, , ca, cb] = line.split('|');
       // With a plan named, the HOST opens that plan's checkout in the browser (its own links, its own throttle).

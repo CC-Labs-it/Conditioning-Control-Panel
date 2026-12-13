@@ -7,7 +7,7 @@
  * live cap, and every node self-removes on animationend with a timer as a net.
  * ==========================================================================*/
 
-import { isClip } from './clip.js';
+import { isClip, makeGifOrImg, disposeMediaNode } from './clip.js';
 
 /** Where a flash lands. Edge bands early, over the board once it is hot. */
 function place(ctx, heat) {
@@ -49,7 +49,7 @@ export function createFlash(ctx) {
     const tile = ctx.image() || ctx.tile();
     const url = isClip(tile) ? null : tile;
     if (!url) return;                     // no pictures free: nothing to pop
-    const img = ctx.el('img', 'pbp-flash');
+    const img = makeGifOrImg(ctx, url, 'pbp-flash');
     if (!img) return;
     const at = place(ctx, heat);
     // hotter = quicker and punchier, so a busy board reads as a strobe
@@ -60,8 +60,6 @@ export function createFlash(ctx) {
     img.style.setProperty('--pbp-rot', ctx.rand(-9, 9).toFixed(2) + 'deg');
     img.style.setProperty('--pbp-size', (16 + heat * 16).toFixed(1) + 'vmin');
     img.style.setProperty('--pbp-peak', ((0.55 + heat * 0.4) * centreFade(at, t)).toFixed(2));
-    img.decoding = 'async';
-    img.src = url;
 
     live += 1;
     nodes.set(img, url);
@@ -70,7 +68,7 @@ export function createFlash(ctx) {
       if (!nodes.delete(img)) return;
       live = Math.max(0, live - 1);
       ctx.release(url);
-      try { img.remove(); } catch { /* already gone */ }
+      disposeMediaNode(img);
     };
     img.addEventListener('animationend', kill, { once: true });
     img.addEventListener('error', kill, { once: true });   // a dead url must not hold a slot
@@ -79,7 +77,7 @@ export function createFlash(ctx) {
   }
 
   function clear() {
-    for (const [n, u] of [...nodes]) { nodes.delete(n); ctx.release(u); try { n.remove(); } catch { /* gone */ } }
+    for (const [n, u] of [...nodes]) { nodes.delete(n); ctx.release(u); disposeMediaNode(n); }
     live = 0;
   }
 

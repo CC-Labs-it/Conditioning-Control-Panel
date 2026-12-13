@@ -83,7 +83,7 @@ ok(!markShouldShow({ lastNoteAt: 1000, now: 1000 + MARK_HOLD_MS }), 'hold over')
   ok(boot.includes('setOnlineShownHandler(() => pageMark().note())'), 'boot wires the pool to the mark');
   const dv = read('../ui/duel/duelView.js');
   ok(dv.includes("pageMark().pin('duel', true)") && dv.includes("pageMark().pin('duel', false)"), 'duel pins and unpins');
-  const css = read('../exec/scrolllerMark.js');
+  const css = read('../../shared/scrolllerMark.js');
   ok(css.includes('pointer-events:none'), 'mark never takes input');
 }
 

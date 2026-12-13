@@ -290,24 +290,33 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
   /* resting 2D canvases get about one paint in `every` through: a gate on each context that closes after a paint lands
      and opens once the painter has lost a paint to it (RESTING CANVASES above), each canvas on its own starting phase */
   const slowed = new Map();   // canvas -> its gate's state
-  let raf = 0, phaseNext = 0;
+  let raf = 0, slowTimer = 0, phaseNext = 0;
+  const slowMs = budget === DESKTOP_LIGHTER_BUDGET ? 66 : (budget.slowMs || 0);
   const g2 = (c) => (contextKindOf(c) === '2d' ? c.getContext('2d') : null);
+  function scheduleSlowTick() {
+    if (slowMs > 0 && typeof win.setTimeout === 'function') {
+      if (!slowTimer) slowTimer = win.setTimeout(slowTick, slowMs);
+    } else if (!raf) {
+      raf = win.requestAnimationFrame(slowTick);
+    }
+  }
   function slowTick() {
     raf = 0;
+    slowTimer = 0;
     if (!slowed.size) return;
     for (const st of slowed.values()) restStep(st, every);
-    raf = win.requestAnimationFrame(slowTick);
+    scheduleSlowTick();
   }
   const slow = (c) => {
     const g = slowed.has(c) ? null : g2(c);
     if (!g) return;
     freezeContext(g, false);   // a held frame's no-ops give way to the gate
     slowed.set(c, gateContext(g, phaseNext++ % every, every));
-    c.setAttribute('data-seat-rest', '');
-    if (!raf) raf = win.requestAnimationFrame(slowTick);
+    if (!c.hasAttribute('data-seat-rest')) c.setAttribute('data-seat-rest', '');
+    scheduleSlowTick();
   };
-  const unslow = (c) => { if (!slowed.has(c)) return; slowed.delete(c); c.removeAttribute('data-seat-rest'); ungateContext(g2(c)); freezeContext(g2(c), false); };
-  const thaw = (c) => { if (contextKindOf(c) === '2d') freezeContext(c.getContext('2d'), false); c.removeAttribute(SEAT_HOLD); };
+    const unslow = (c) => { if (!slowed.has(c)) return; slowed.delete(c); if (c.hasAttribute('data-seat-rest')) c.removeAttribute('data-seat-rest'); ungateContext(g2(c)); freezeContext(g2(c), false); };
+    const thaw = (c) => { if (contextKindOf(c) === '2d') freezeContext(c.getContext('2d'), false); if (c.hasAttribute(SEAT_HOLD)) c.removeAttribute(SEAT_HOLD); };
   const holdVideo = (v) => {
     if (watched.has(v)) return;
     watched.add(v);
@@ -366,12 +375,13 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
         if (it.el.hasAttribute(SEAT_OFF)) { it.el.removeAttribute(SEAT_OFF); if (mineVideos.has(it.el) && !held()) it.el.play?.()?.catch?.(() => {}); }
         mineVideos.delete(it.el); nv++;
       } else if (!it.el.paused || !it.el.hasAttribute(SEAT_OFF)) {
-        it.el.setAttribute(SEAT_OFF, ''); mineVideos.add(it.el); try { it.el.pause(); } catch { /* gone */ }
+        if (!it.el.hasAttribute(SEAT_OFF)) it.el.setAttribute(SEAT_OFF, '');
+        mineVideos.add(it.el); try { it.el.pause(); } catch { /* gone */ }
       }
     }
     stats.videos = nv; stats.held.videos = vItems.length - nv;
     if (vCost) stats.videoCost = vItems.map((it) => ({ owner: it.owner, mp: Math.round(it.cost * 1000) / 1000, mode: vCost.plan.get(it) }));
-    /* endless loops: the ones running plus the ones this budget holds */
+    /* endless loops: the ones running plus the ones this budget holds (DESKTOP_LIGHTER_BUDGET.anims=0 pauses all) */
     let anims = [];
     try { anims = doc.getAnimations(); } catch { anims = []; }
     for (const a of [...mineLoops]) if (a.playState !== 'paused' || !a.effect?.target?.isConnected) mineLoops.delete(a);
@@ -380,8 +390,9 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
     // (a pause dirties style, and a CSS animation's play state read after it paid for a fresh style pass)
     const lItems = loops.map((a) => { const cls = classOf(where(a.effect.target, sh)); return { a, cls, owner: ownerOf(a.effect.target), rank: cls === CLASS.touch ? touchRank(phoneStateOf(a.effect.target)) : null, cost: 1, rest: 1, running: a.playState === 'running' }; });
     // touch and turn loops fill what the frame and the sheet leave, never past the cap (round nine: resting owners take turns)
-    const lCost = costMode ? planCost(lItems, { budget: budget.anims, now: t, rotateMs, sheetOpen: sh.open }) : null;
-    const lSeat = lCost ? new Set(lItems.filter((it) => lCost.plan.get(it) !== 'held')) : planSeats(lItems, { cap: budget.anims, turn, sheetOpen: sh.open });
+    const noAnims = budget === DESKTOP_LIGHTER_BUDGET && !(budget.anims > 0);
+    const lCost = !noAnims && costMode ? planCost(lItems, { budget: budget.anims, now: t, rotateMs, sheetOpen: sh.open }) : null;
+    const lSeat = noAnims ? new Set() : lCost ? new Set(lItems.filter((it) => lCost.plan.get(it) !== 'held')) : planSeats(lItems, { cap: budget.anims, turn, sheetOpen: sh.open });
     let nl = 0;
     for (const it of lItems) {
       if (lSeat.has(it)) {
@@ -397,7 +408,8 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
     sweep, stats,
     stop() {
       win.clearInterval(id);
-      if (raf) win.cancelAnimationFrame(raf);
+      if (raf) { win.cancelAnimationFrame(raf); raf = 0; }
+      if (slowTimer) { win.clearTimeout?.(slowTimer); slowTimer = 0; }
       for (const c of [...slowed.keys()]) unslow(c);
       for (const a of mineLoops) if (a.playState === 'paused') a.play();
       mineLoops.clear();
@@ -409,3 +421,21 @@ export function startLiveBudget({ doc, win = doc.defaultView, budget, sheet = ()
 
 /** A canvas without a seat keeps its box (nothing shifts when a seat moves); a held video keeps showing its frame. */
 export const LIVE_BUDGET_CSS = `canvas[${SEAT_OFF}]:not([${SEAT_HOLD}]) { visibility: hidden !important; }`;
+
+export const DESKTOP_LIGHTER_BUDGET = Object.freeze({
+  canvases: 2,
+  anims: 0,
+  videos: 1,
+  turnS: 20,
+  seatMs: 2500,
+  seatCost: 1,
+  liveMp: 1.5,
+  restEvery: 3,
+  rotateS: 3,
+  videoMp: 0.5,
+  videoTurnS: 6,
+});
+
+export function startLighterBudget({ doc, win = doc.defaultView, held = () => false, now = () => win.performance.now() }) {
+  return startLiveBudget({ doc, win, budget: DESKTOP_LIGHTER_BUDGET, held, now });
+}

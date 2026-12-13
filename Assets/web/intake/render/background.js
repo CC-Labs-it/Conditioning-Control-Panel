@@ -439,7 +439,13 @@ export function createBackground({ canvas, media }) {
 
   const tier = detectTier();
   const reduced = prefersReducedMotion();
-  const dprCap = 1.5; // background layer: 1.5 is plenty and eases the GPU everywhere
+  const linuxWebKit = (() => {
+    try {
+      const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+      return /Linux/.test(ua) && /AppleWebKit\//.test(ua) && !/(Chrome|Chromium|Edg|Firefox)\//.test(ua);
+    } catch (_e) { return false; }
+  })();
+  const dprCap = linuxWebKit ? 1.0 : 1.5; // background layer: cap lower under SHM compositor
   const minFrameMs = tier === 'mobile' ? 30 : 0; // ~30fps pace on phones
 
   // --- dressing state (eased each frame; ~1.5s crossfade to a new band) -----
@@ -567,8 +573,8 @@ export function createBackground({ canvas, media }) {
     if (disposed) return false;
     three = THREE;
 
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: tier !== 'mobile', alpha: true, powerPreference: 'high-performance' });
-    renderer.setClearColor(0x000000, 0); // let the CSS gradient show behind
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: tier !== 'mobile' && !linuxWebKit, alpha: false, powerPreference: 'high-performance' });
+    renderer.setClearColor(0x14101f, 1); // opaque surface avoids WebKit SHM alpha-composite readback
 
     // Make shader breakage LOUD. The hosted page has no devtools, and a failed
     // compile/link does NOT throw (three only console.errors internally) — that is

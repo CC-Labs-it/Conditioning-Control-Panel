@@ -22,7 +22,7 @@ const mock='data:text/javascript,'+encodeURIComponent(`
 const hooks=registerHooks({resolve(specifier,context,next){
   if(specifier.endsWith('/loom/loomField.js')&&context.parentURL.includes('/glassroad/render/'))return{url:mock,shortCircuit:true};
   const file={'three/webgpu':'three.webgpu.min.js','three/tsl':'three.tsl.min.js'}[specifier];
-  return file?{url:new URL('vendor/three/build/'+file,root).href,shortCircuit:true}:next(specifier,context);
+  return file?{url:new URL('../vendor/three/'+file,root).href,shortCircuit:true}:next(specifier,context);
 }});
 const {acquireLoomAtlas}=await import(new URL('render/loomAtlas.js',root));
 const {createLoomDisplayFrames}=await import(new URL('render/loomVariety.js',root));

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
-const hooks=registerHooks({resolve(s,c,next){const f={'three/webgpu':'three.webgpu.min.js','three/tsl':'three.tsl.min.js'};return f[s]?{url:new URL('../vendor/three/build/'+f[s],import.meta.url).href,shortCircuit:true}:next(s,c);}});
+const hooks=registerHooks({resolve(s,c,next){const f={'three/webgpu':'three.webgpu.min.js','three/tsl':'three.tsl.min.js'};return f[s]?{url:new URL('../../vendor/three/'+f[s],import.meta.url).href,shortCircuit:true}:next(s,c);}});
 const {Group,Vector3}=await import('three/webgpu');
 const {createUnderwaterFx}=await import('../render/underwaterFx.js');
 hooks.deregister();

@@ -52,7 +52,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             Ready = () =>
             {
                 IsReady = true;
-                try { Web.FocusPage(); } catch (Exception ex) { Log.Debug("PrizeCounter: focus: {E}", ex.Message); }
+                try { FocusGamePage(); } catch (Exception ex) { Log.Debug("PrizeCounter: focus: {E}", ex.Message); }
             },
         };
 
@@ -93,7 +93,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     (w.Counter.Tab, w.Counter.From) = (tab, string.IsNullOrWhiteSpace(from) ? w.Counter.From : from);   // WPF :320
                     w.ReloadCounter(w.Counter.Opener);
                 }
-                ActivateAndFocusWeb(w, w.Web);   // WPF :350 _host?.FocusWeb()
+                w.ActivateGamePage();   // WPF :350 _host?.FocusWeb()
                 return w;
             }
             CounterWornItem = null;   // WPF WornItem: cleared at every launch
@@ -106,14 +106,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 w = new GameWindow(Games[PrizeCounterId]);
                 (w.Counter.From, w.Counter.Tab) = (string.IsNullOrWhiteSpace(from) ? "wallet" : from, tab);
                 w.Counter.AddOnClosed(onClosed);
-                w.Load(Server()); w.CenterDefaultFrame(onMain: true); w.Show();
-                // WPF PrizeCounterHostService.cs:412 OwnedByMainWindow.
-                if (Windows.MainShellWindow.Current is { } shell) w.AttachEligibleGameOwner(shell);
+                var shown = w;
+                void ShowCounter()
+                {
+                    shown.CenterDefaultFrame(onMain: true); shown.Show();
+                    // WPF PrizeCounterHostService.cs:412 OwnedByMainWindow.
+                    if (Windows.MainShellWindow.Current is { } shell) shown.AttachEligibleGameOwner(shell);
+                }
+                // Linux: the counter's 3D preview runs in the Electron game shell when it can (GameWindow.GameShell.cs).
+                if (!w.StartGameShell(null, ShowCounter)) { w.Load(Server()); ShowCounter(); }
                 // WPF :399 _host.FocusWeb() after Show: the shelf takes the keyboard before the first click.
                 var opened = w;
                 Dispatcher.UIThread.Post(() =>
                 {
-                    try { if (!opened._closing) ActivateAndFocusWeb(opened, opened.Web); }
+                    try { if (!opened._closing) opened.ActivateGamePage(); }
                     catch (Exception ex) { Log.Debug("PrizeCounter: focus: {E}", ex.Message); }
                 }, DispatcherPriority.Loaded);
                 return w;
@@ -173,7 +179,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal static void BringCounterForward()
         {
             if (PrizeSheetHost.IsOpen) { PrizeSheetHost.BringForward(); return; }
-            try { OpenCounterWindow()?.Activate(); } catch (Exception ex) { Log.Debug("PrizeCounter: forward: {E}", ex.Message); }
+            try { OpenCounterWindow()?.ActivateGamePage(); } catch (Exception ex) { Log.Debug("PrizeCounter: forward: {E}", ex.Message); }
         }
 
         /// <summary>WPF LaunchOn (:320): a Studio look row's door, the counter opens (from the panel's wallet door) on
@@ -235,7 +241,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         private void ReloadCounter(string? opener)
         {
             StartCounter(opener); IsReady = false;
-            if (PageUrl != null) Web.Navigate(PageUrl);
+            ReloadPage();
         }
 
         /// <summary>WPF OnPageMessage (:441), through the counter's session.</summary>

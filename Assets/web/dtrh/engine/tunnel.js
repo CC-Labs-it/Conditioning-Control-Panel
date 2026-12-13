@@ -296,10 +296,10 @@ const TUBE_FRAG = `
     float shear = uSpiralDrift * 1.5 * sin(len * 6.2831 * 2.0 + uTime * 0.21);
 
     // perpendicular rings + a helical spiral (around + length), both scrolling
-    // (uSpiralDir lets a biome run the swirl against the fall)
-    float ringCoord = len * uRings - scroll + wave;
+    // toward the camera (len increases ahead of camera, so +scroll rushes inward)
+    float ringCoord = len * uRings + scroll + wave;
     // lw rides the wall (one unit = one spiral pitch; a whole number at the loop seam)
-    float lw = len * uSpiralTurns - scroll * uSpiralDir;
+    float lw = len * uSpiralTurns + scroll * uSpiralDir;
     float spirS = lw * 3.0;          // distance down an arm, in arm spacings
     float thRingS = around * 4.0;      // distance round a ring, in ring spacings
     float thWeave = uThWeave * (0.3 * sin(lw * 6.2831 + uThTime * 0.5)
@@ -348,7 +348,7 @@ const TUBE_FRAG = `
     // coordinates - a coordinate lerp would break the vUv wrap mid-ease.
     if (uKaleido > 0.001) {
       float aFold = abs(fract(around * 3.0) - 0.5) * 2.0;
-      float spiralK = lineMask(aFold * uArms + len * uSpiralTurns - scroll * uSpiralDir + drift + shear, 0.05);
+      float spiralK = lineMask(aFold * uArms + len * uSpiralTurns + scroll * uSpiralDir + drift + shear, 0.05);
       spiral = mix(spiral, spiralK, uKaleido);
     }
     // waterline mirror (Mirror Lake): fold the circumference across the tube's
@@ -359,7 +359,7 @@ const TUBE_FRAG = `
     if (uMirrorY > 0.001) {
       float aMir = 0.5 - abs(around - 0.5);
       float ripple = 0.05 * uMirrorY * sin(len * 6.2831 * 5.0 + uTime * 0.8);
-      float spiralM = lineMask((aMir + ripple) * uArms + len * uSpiralTurns - scroll * uSpiralDir + drift + shear, 0.05);
+      float spiralM = lineMask((aMir + ripple) * uArms + len * uSpiralTurns + scroll * uSpiralDir + drift + shear, 0.05);
       spiral = mix(spiral, spiralM, uMirrorY);
       waterline = uMirrorY * lineMask(around + 0.5, 0.09) * (0.55 + 0.45 * sin(uTime * 0.9));
     }
@@ -369,7 +369,7 @@ const TUBE_FRAG = `
     float filigree = 0.0;
     if (uFiligree > 0.001) {
       filigree = uFiligree
-        * lineMask(around * uArms - len * uSpiralTurns + scroll * uSpiralDir - drift * 0.6, 0.032);
+        * lineMask(around * uArms - len * uSpiralTurns - scroll * uSpiralDir - drift * 0.6, 0.032);
     }
     // biome fades: a biome can dim its linework toward nothing (Terminal
     // Velocity keeps little but streaks; deep-dark biomes keep their beams).
@@ -411,14 +411,14 @@ const TUBE_FRAG = `
     ringGlow   *= 1.0 + uRush * 0.9;
     spiralGlow *= 1.0 + uRush * 0.7;
     float streak = lineMask(around * 24.0 + sin(len * 40.0) * 0.15, 0.03)
-                 * pulse(len * 60.0 - uTime * 9.0, 2.0);
+                 * pulse(len * 60.0 + uTime * 9.0, 2.0);
     // terminal velocity: a second, denser streak sheet that burns regardless
     // of actual fall speed - this biome is ALWAYS at speed. Integer cycles.
     float streak2 = 0.0;
     if (uStreaks > 0.001) {
       streak2 = uStreaks
         * lineMask(around * 32.0 + 0.5 + sin(len * 6.2831 * 8.0 + 2.1) * 0.12, 0.025)
-        * pulse(len * 6.2831 * 10.0 - uTime * 11.0, 2.0);
+        * pulse(len * 6.2831 * 10.0 + uTime * 11.0, 2.0);
     }
 
     // sheen: soap-film colour drifts down each thread (the masks keep their shape)
@@ -462,7 +462,7 @@ const TUBE_FRAG = `
     // fraction of the ring rate so the glass belongs to the architecture.
     if (uArch > 0.001) {
       float ca = around * 9.0;
-      float cl = len * 30.0 - scroll * 0.25;
+      float cl = len * 30.0 + scroll * 0.25;
       float lead = max(lineMask(ca, 0.05), lineMask(cl, 0.05));
       float h = hash1(floor(ca) * 7.0 + floor(cl) * 113.0);
       vec3 pane = mix(uLineColor, uSpiralColor, h);
@@ -484,7 +484,7 @@ const TUBE_FRAG = `
     // line colors with a slow twinkle. Integer counts (wrap-safe); amplitude
     // fades where the cells go sub-pixel.
     if (uDots > 0.001) {
-      float dl = len * 40.0 - scroll * 0.4;
+      float dl = len * 40.0 + scroll * 0.4;
       float rowId = floor(dl);
       float da = around * 12.0 + 0.5 * mod(rowId, 2.0);
       vec2 dc = vec2(fract(da) - 0.5, fract(dl) - 0.5);
@@ -499,9 +499,9 @@ const TUBE_FRAG = `
     // slowly down the tube. Smooth integer-frequency sines - wrap-safe, no
     // hard edges to alias.
     if (uChecker > 0.001) {
-      float ch = sin(around * 6.2831 * 8.0) * sin(len * 6.2831 * 12.0 - scroll * 0.63);
+      float ch = sin(around * 6.2831 * 8.0) * sin(len * 6.2831 * 12.0 + scroll * 0.63);
       col *= 1.0 + uChecker * 0.10 * ch;
-      float bar = lineMask(len * 5.0 - uTime * 0.05, 0.30);
+      float bar = lineMask(len * 5.0 + uTime * 0.05, 0.30);
       col *= 1.0 - uChecker * 0.45 * bar;
     }
     // picture frames (Gallery): gilt rectangular frames tiling the wall
@@ -509,7 +509,7 @@ const TUBE_FRAG = `
     // hang on marble. Integer cell counts; frames ride the wall.
     if (uPanel > 0.001) {
       float pa2 = around * 10.0;
-      float pl2 = len * 35.0 - scroll * 0.27;
+      float pl2 = len * 35.0 + scroll * 0.27;
       vec2 pc = vec2(abs(fract(pa2) - 0.5), abs(fract(pl2) - 0.5));
       float inner = max(pc.x, pc.y);
       float frame = smoothstep(0.34, 0.38, inner) * (1.0 - smoothstep(0.44, 0.48, inner));

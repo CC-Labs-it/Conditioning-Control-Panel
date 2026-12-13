@@ -25,7 +25,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // handles banner/accent/title/pins beside the already wired wardrobe apply path.
         private void ApplyProfileCosmeticsPaint(ProfileCosmetics cosmetics)
         {
-            var page = ProfilePage;
+            var page = ProfilePageIfCreated;
             if (page == null) return;
             // WPF wraps each ApplyProfileX in its own try: one failing step must not skip the rest.
             Step("banner", () =>
@@ -60,7 +60,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             try
             {
-                var page = ProfilePage;
+                var page = ProfilePageIfCreated;
                 if (page?.FindControl<ItemsControl>("ProfilePinnedShowcase")?.ItemsSource is not System.Collections.IEnumerable source) return;
                 var ids = source.OfType<ProfileAchievementTile>().Select(t => t.Id).ToList();
                 if (ids.Count > 0) PaintPins(page, ids);
@@ -98,7 +98,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// (Loaded) or fail (None, and the preset gets the slot it was kept out of).</summary>
         internal void LoadProfilePicture(string? url, bool pending = false)
         {
-            var avatar = ProfilePage?.ProfileHeroAvatar;
+            var avatar = ProfilePageIfCreated?.ProfileHeroAvatar;
             if (avatar == null) return;
             var gen = ++_profilePictureGen;
             avatar.AvatarImage = null;
@@ -114,7 +114,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Log.Warning("Failed to load profile avatar from {Host}: {E}", ConditioningControlPanel.Services.Logging.UrlLog.Host(url), ex.Message); }
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                if (gen != _profilePictureGen || ProfilePage?.ProfileHeroAvatar is not { } avatar) return;  // the card moved on
+                if (gen != _profilePictureGen || ProfilePageIfCreated?.ProfileHeroAvatar is not { } avatar) return;  // the card moved on
                 if (photo != null) { avatar.AvatarImage = photo; SetProfilePictureLoad(ProfilePictureLoad.Loaded); }
                 else ResolveProfilePictureUnavailable();
             });
@@ -125,7 +125,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void ResolveProfilePictureUnavailable()
         {
             _profilePictureGen++;
-            if (ProfilePage?.ProfileHeroAvatar is { } avatar) avatar.AvatarImage = null;
+            if (ProfilePageIfCreated?.ProfileHeroAvatar is { } avatar) avatar.AvatarImage = null;
             SetProfilePictureLoad(ProfilePictureLoad.None);
             Step("avatar", () => ApplyProfileAvatarPreset(_lastPresetAvatarId));
         }
@@ -135,7 +135,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void ApplyProfileAvatarPreset(string? avatarId)
         {
             _lastPresetAvatarId = avatarId;
-            var avatar = ProfilePage?.ProfileHeroAvatar;
+            var avatar = ProfilePageIfCreated?.ProfileHeroAvatar;
             if (avatar == null) return;
             var current = avatar.AvatarImage;
             var ours = _appliedPresetAvatar != null && ReferenceEquals(current, _appliedPresetAvatar);
@@ -242,8 +242,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 try
                 {
                     if (PlatformImpl == null || ConditioningControlPanel.Services.Safety.PanicAftermath.PanicCount != panicBefore || !IsVisible) return;
-                    if (_profileViewingSelf && ProfilePage?.IsVisible == true)
-                        ProfilePage.ProfileHeroAvatar?.Pulse(p);
+                    if (_profileViewingSelf && ProfilePageIfCreated is { IsVisible: true } profile)
+                        profile.ProfileHeroAvatar?.Pulse(p);
                 }
                 catch (Exception ex) { Log.Debug("PulseOwnAvatarSoon: {E}", ex.Message); }
             };
@@ -255,7 +255,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             _avatarPulseTimer?.Stop();
             _avatarPulseTimer = null;
-            ProfilePage?.ProfileHeroAvatar?.StopPulse();
+            ProfilePageIfCreated?.ProfileHeroAvatar?.StopPulse();
         }
 
         /// <summary>A dead click at the cap reads as a broken tile, so the unlock summary says why for 2.5 s.</summary>

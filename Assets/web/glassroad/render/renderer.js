@@ -32,7 +32,7 @@ import { uploadDataTextureRows } from './dataTextureRows.js';
 import { logPipelineLinks } from './linkLog.js';
 import { isFirefox, concreteFloatConstants, uploadVideoThroughExternalTexture } from './firefoxWebgpu.js';
 import { Q, TIERS, ORDER, GOVERNOR, setTier, pickTier, createGovernor, createDynRes, dynLines, shortGpu, qualityLanding } from './quality.js';
-import { deviceClass, memoryGuard, setDevice } from './deviceClass.js';
+import { deviceClass, memoryGuard, setDevice, setDeviceFlags, parseSimProfile, SIM_PROFILES } from './deviceClass.js';
 import { isCompatOnly, compatLimits, COMPAT_DEAD_ERRORS, webgl2Died } from './compatAdapter.js';
 import { createFrameGate } from '../core/clock.js';
 import { reasonOf } from '../core/failure.js';
@@ -56,10 +56,17 @@ function replaceCanvas(canvas) {
  *   platform: the host caps platform ('desktop', 'web', 'phone'); with the coarse pointer it names the DEVICE
  *     (render/deviceClass.js), which the memory protections read whatever Quality is pinned.
  */
-export async function createRenderer(canvas, { forceRenderer = null, maxDpr = 2, options = null, freshCanvas = false, maxTier = null, platform = null } = {}) {
+export async function createRenderer(canvas, { forceRenderer = null, maxDpr = 2, options = null, freshCanvas = false, maxTier = null, platform = null, hw = null, simProfile = null, canvasAlpha: canvasAlphaOpt = null } = {}) {
   const qs = new URLSearchParams(globalThis.location ? location.search : '');
+  const mediaMode = qs.get('mediaMode') === 'dom' ? 'dom' : 'atlas';
+  const canvasAlpha = typeof canvasAlphaOpt === 'boolean' ? canvasAlphaOpt : mediaMode === 'dom';
+  let webPicturesActive = mediaMode === 'dom';
   const force = forceRenderer || (/^(webgl2|webgpu)$/.test(qs.get('renderer') || '') ? qs.get('renderer') : null);
   const override = TIERS[qs.get('quality')] ? qs.get('quality') : null;
+  const sim = (simProfile && SIM_PROFILES[simProfile]) || parseSimProfile(globalThis.location ? location.search : '');
+  if (sim?.device === 'phone') platform = 'phone';
+  const effectiveHw = sim ? { ...(hw || {}), ...sim.hw } : (hw || null);
+  const shmCompositor = !!effectiveHw?.shmCompositor;
   const coarse = !!(globalThis.matchMedia && matchMedia('(pointer: coarse)').matches);
   const device = setDevice(deviceClass({ coarse, platform }));
   let opts = cleanOptions(options || loadOptions());
@@ -89,7 +96,7 @@ export async function createRenderer(canvas, { forceRenderer = null, maxDpr = 2,
     return gl;
   };
   const glContext = (c) => {
-    const gl = askGl(c, { antialias: false, alpha: true, depth: true, stencil: false, powerPreference: 'high-performance' });
+    const gl = askGl(c, { antialias: false, alpha: canvasAlpha, depth: true, stencil: false, powerPreference: 'high-performance' });
     if (gl) return gl;
     const fresh = replaceCanvas(c), again = askGl(fresh);
     canvas = fresh;
@@ -109,7 +116,7 @@ export async function createRenderer(canvas, { forceRenderer = null, maxDpr = 2,
   const limits = compat && !webgl2 ? { requiredLimits: compatLimits(adapter) } : {};
   setTier(pinOf() || capTier(pickTier({ override, coarse, webgl2: webgl2 && !firefox })));
 
-  let three = new WebGPURenderer({ canvas, alpha: true, antialias: false, forceWebGL: webgl2, powerPreference: 'high-performance', ...limits, ...(context ? { context } : {}) });
+  let three = new WebGPURenderer({ canvas, alpha: canvasAlpha, antialias: false, forceWebGL: webgl2, powerPreference: 'high-performance', ...limits, ...(context ? { context } : {}) });
   try {
     await three.init();
   } catch (e) {
@@ -125,6 +132,7 @@ export async function createRenderer(canvas, { forceRenderer = null, maxDpr = 2,
     if (!context) throw new Error('no WebGL2 context after the WebGPU failure (' + fallback + ')');
     three = new WebGPURenderer({ canvas, alpha: true, antialias: false, forceWebGL: true, powerPreference: 'high-performance', context });
     await three.init();
+    if (!canvasAlpha) { three.alpha = false; if (three._clearColor) three._clearColor.a = 1; }
   }
   // WebGL2's MAX_TEXTURE_SIZE, or the WebGPU device's own limit: the course tables must fit it (render/spectrum.js).
   setTrackTableLimit(three.backend?.isWebGPUBackend ? three.backend.device?.limits?.maxTextureDimension2D : three.backend?.gl?.getParameter?.(0x0D33));
@@ -170,8 +178,18 @@ export async function createRenderer(canvas, { forceRenderer = null, maxDpr = 2,
   if (backend === 'webgl2') {
     try { const gl = three.backend.gl, ext = gl.getExtension('WEBGL_debug_renderer_info'); gpu = shortGpu(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); } catch (e) { /* hidden */ }
   }
-  const autoTier = capTier(pickTier({ override, coarse, webgl2: backend === 'webgl2' && !firefox, gpu }));
+  const autoTier = capTier(pickTier({ override, coarse, webgl2: backend === 'webgl2' && !firefox, gpu, hw: effectiveHw }));
   setTier(pinOf() || autoTier);
+  const swRender = !!(effectiveHw?.swRender || /\b(swiftshader|llvmpipe|software|basic render)\b/i.test(gpu));
+  setDeviceFlags({ shmCompositor, swRender });
+  const msaaSamples = () => (shmCompositor || Q.name === 'phone' || !Q.antialias || three.backend?.compatibilityMode ? 0 : 4);
+  if (Object.isExtensible(three)) {
+    three.shmCompositor = shmCompositor;
+    three.swRender = swRender;
+    if (!Object.getOwnPropertyDescriptor(three, 'msaaSamples')) {
+      Object.defineProperty(three, 'msaaSamples', { get: msaaSamples, configurable: true });
+    }
+  }
   // graceS: boot, art decode and the first shader compiles never cost a tier
   const govRules = { ...GOVERNOR, graceS: 6 };
   let gov = pinOf() ? null : createGovernor({ tier: Q.name, ceiling: autoTier, rules: govRules });
@@ -189,7 +207,7 @@ export async function createRenderer(canvas, { forceRenderer = null, maxDpr = 2,
   const scale = () => opts.renderScale === 'auto' ? dyn.scale : opts.renderScale;
   const viewport = createViewportResize({ renderer: three,
     size: () => ({ width: canvas.clientWidth, height: canvas.clientHeight }),
-    ratio: () => Math.min(globalThis.devicePixelRatio || 1, maxDpr, Q.dprMax) * scale(),
+    ratio: () => Math.min(globalThis.devicePixelRatio || 1, maxDpr, shmCompositor ? Math.min(Q.dprMax, 1.0) : Q.dprMax) * scale(),
     delayMs: device === 'phone' ? 120 : 0 });
   const resize = () => viewport.request();
   const ro = globalThis.ResizeObserver ? new ResizeObserver(() => viewport.request()) : null;
@@ -197,12 +215,14 @@ export async function createRenderer(canvas, { forceRenderer = null, maxDpr = 2,
   viewport.apply();
 
   function postFor(scene, camera) {
-    if (!post || post.antialias !== Q.antialias) {
+    const samples = msaaSamples();
+    if (!post || post.antialias !== Q.antialias || (post.samples !== undefined && post.samples !== samples)) {
       if (post) post.dispose();
-      post = createPost(three, scene, camera); postKey = [scene, camera];
+      post = createPost(three, scene, camera, { samples, shmCompositor, webPicturesActive }); postKey = [scene, camera];
     } else if (!postKey || postKey[0] !== scene || postKey[1] !== camera) {
       post.setScene(scene,camera);postKey=[scene,camera];
     }
+    post.setWebPicturesActive?.(webPicturesActive);
     return post;
   }
   function retier() {
@@ -245,6 +265,8 @@ export async function createRenderer(canvas, { forceRenderer = null, maxDpr = 2,
 
   const api = {
     backend,
+    mediaMode,
+    setWebPicturesActive(on) { webPicturesActive = !!on; post?.setWebPicturesActive?.(webPicturesActive); },
     /** A compat-only WebGPU adapter sits under this page, on either backend (render/compatAdapter.js). */
     compatOnly: compat,
     three,
@@ -259,6 +281,9 @@ export async function createRenderer(canvas, { forceRenderer = null, maxDpr = 2,
     /** fn(firstMessage) once when a compat WebGPU device keeps refusing frames. Returns the unsubscribe. */
     onCompatDead(fn) { compatDeadFns.add(fn); return () => compatDeadFns.delete(fn); },
     get tier() { return Q.name; },
+    get shmCompositor() { return shmCompositor; },
+    get swRender() { return swRender; },
+    get msaaSamples() { return msaaSamples(); },
     /** The device behind the tier ('phone' or 'desktop'): no Quality pin changes it (render/deviceClass.js). */
     get device() { return device; },
     /** The tier a MEMORY budget reads: the phone tier on a phone whatever the look, else the live tier. */
@@ -400,7 +425,9 @@ function withInsetTarget(three, target, fn) {
 }
 
 function renderInset(three, target, spec, pr) {
-  const w = Math.max(2, Math.round(spec.rect.w * pr)), h = Math.max(2, Math.round(spec.rect.h * pr));
+  if (spec.skipRender) return;
+  const scale = Number.isFinite(spec.targetScale) && spec.targetScale > 0 ? spec.targetScale : 1;
+  const w = Math.max(2, Math.round(spec.rect.w * pr * scale)), h = Math.max(2, Math.round(spec.rect.h * pr * scale));
   if (target.width !== w || target.height !== h) target.setSize(w, h);
   withInsetTarget(three, target, () => three.render(spec.scene, spec.camera));
 }

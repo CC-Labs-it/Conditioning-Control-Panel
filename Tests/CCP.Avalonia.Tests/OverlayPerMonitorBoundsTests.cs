@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
@@ -122,6 +123,53 @@ public class OverlayPerMonitorBoundsTests
             (BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests, ScreenList.QueryOverride) = (skip, manual, query);
             CoreSettings.ServiceProvider = provider;
         }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task TintOverlayWindow_RestoreBoundsAfterScaling_UsesWindowDesktopScaling() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var oldQuery = ScreenList.QueryOverride;
+        var bounds = new PixelRect(1440, 1404, 3328, 1872);
+        ScreenList.QueryOverride = _ => new[]
+        {
+            MultiMonitorResultTests.MakeScreen(124.0 / 96.0, bounds, bounds, true),
+        };
+        var tint = new TintOverlayWindow();
+        try
+        {
+            var screen = ScreenList.Enumerate(tint)[0];
+            tint.PlaceOn(screen);
+            Assert.Equal(bounds.Width / (124.0 / 96.0), tint.Width, 2);
+
+            tint.Show();
+            TintOverlayWindow.RestoreBoundsAfterScaling(tint, bounds);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(bounds.Position, tint.Position);
+            var scale = tint.DesktopScaling > 0 ? tint.DesktopScaling : 1.0;
+            Assert.Equal(bounds.Width / scale, tint.Width, 2);
+            Assert.Equal(bounds.Height / scale, tint.Height, 2);
+        }
+        finally
+        {
+            tint.Close();
+            ScreenList.QueryOverride = oldQuery;
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task X11Overlay_MoveResize_HandlesHeadlessAndEmptyBoundsSafely() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var w = new Window();
+        try
+        {
+            Assert.False(X11Overlay.MoveResize(w, new PixelRect(0, 0, 0, 100)));
+            Assert.False(X11Overlay.MoveResize(w, new PixelRect(0, 0, 800, 600)));
+        }
+        finally { w.Close(); }
         return Task.CompletedTask;
     });
 }

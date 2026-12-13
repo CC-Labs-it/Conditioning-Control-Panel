@@ -105,8 +105,9 @@ public sealed class VrWiringTests
         var nav = Read("Views", "Windows", "MainShellWindow.TabNavigation.cs");
         Assert.Contains("[\"vr\"] = \"VrTab\"", nav);
         Assert.Contains("case \"vr\": OnVrPageShown(); break;", nav);
-        var shell = Read("Views", "Windows", "MainShellWindow.axaml");
-        Assert.Contains("<views:VrTabView x:Name=\"VrTab\"", shell);
+        // VrTab is a cold tab: MainShellWindow.LazyTabs.cs builds it on first FindControl.
+        var lazy = Read("Views", "Windows", "MainShellWindow.LazyTabs.cs");
+        Assert.Contains("[\"VrTab\"] = (() => new Tabs.VrTabView(), TabDefaultMargin)", lazy);
     }
 
     [Fact]

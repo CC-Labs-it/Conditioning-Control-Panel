@@ -7,11 +7,11 @@ import { createHash } from 'node:crypto';
 const require = createRequire(resolve(process.argv[2], 'package.json'));
 const { MeshoptSimplifier } = require('meshoptimizer');
 const hooks = registerHooks({ resolve(specifier, context, next) {
-  const file = specifier === 'three' ? 'build/three.webgpu.min.js' : null;
-  return file ? { url: new URL('../vendor/three/' + file, import.meta.url).href, shortCircuit: true } : next(specifier, context);
+  const file = specifier === 'three' ? 'three.webgpu.min.js' : null;
+  return file ? { url: new URL('../../vendor/three/' + file, import.meta.url).href, shortCircuit: true } : next(specifier, context);
 } });
-const { GLTFLoader } = await import('../vendor/three/addons/loaders/GLTFLoader.js');
-const { MeshoptDecoder } = await import('../vendor/three/addons/libs/meshopt_decoder.module.js');
+const { GLTFLoader } = await import('../../vendor/three/addons/loaders/GLTFLoader.js');
+const { MeshoptDecoder } = await import('../../vendor/three/addons/libs/meshopt_decoder.module.js');
 hooks.deregister();
 await Promise.all([MeshoptSimplifier.ready, MeshoptDecoder.ready]);
 const bytes = readFileSync(new URL('../art/models/emi-teacup-kart.glb', import.meta.url));

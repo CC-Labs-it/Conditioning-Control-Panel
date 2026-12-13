@@ -15,7 +15,7 @@ import { createMixer } from '../sound/mixer.js';
 import { voiceAllow } from '../../dtrh/webhost/voiceSubset.js';
 import { fakeCtx, fakeStorage } from './c-fakes.mjs';
 
-const THREE = await import('../../dtrh/vendor/three/three.module.min.js');
+const THREE = await import('../../vendor/three/three.module.min.js');
 const CDN = 'https://cdn.example.invalid/a/b-640x360.mp4';
 const CDN_POSTER = 'https://cdn.example.invalid/a/b-720.jpg';
 const RELAY = (u) => '/api/backroom/m?u=' + encodeURIComponent(u);

@@ -538,7 +538,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             };
         }
 
-        private Tabs.LockdownTabView? LockdownTabPage => Named<Tabs.LockdownTabView>("LockdownTab");
+        private Tabs.LockdownTabView? LockdownTabPage => NamedIfCreated<Tabs.LockdownTabView>("LockdownTab");
 
         /// <summary>WPF HookPossessionReadout: drop any stale subscription FIRST (unsubscribe only - the
         /// combined unhook used to blank the row it had just painted), show the row when Possession is on,

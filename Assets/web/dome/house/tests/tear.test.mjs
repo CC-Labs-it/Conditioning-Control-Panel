@@ -16,7 +16,7 @@ registerHooks({
   },
 });
 
-const THREE = await import('../../../dtrh/vendor/three/three.module.min.js');
+const THREE = await import('../../../vendor/three/three.module.min.js');
 const kit = await import('../../../dtrh/engine/xr/ui/index.js');
 const { createHouse } = await import('../contract.js');
 const { mountHelp } = await import('../help/index.js');

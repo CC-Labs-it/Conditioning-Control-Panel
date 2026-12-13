@@ -93,7 +93,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var lease = SharedOverlayHost.Acquire(screen);
             if (lease == null) return false;
             if (TopLevel.GetTopLevel(lease.Canvas) is not Window stage) { lease.Dispose(); return false; }
-            var k = scaling > 0 ? scaling : 1;
+            var k = stage.IsVisible && stage.DesktopScaling > 0 ? stage.DesktopScaling : (scaling > 0 ? scaling : 1);
             Content = null;
             _slot = new StageInputSlot
             {
@@ -118,17 +118,34 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             lease.Canvas.Children.Add(_slot);
             // A panic sweep or a display change may close the stage under a live flash: the flash goes with it.
             stage.Closed += OnStageClosed;
+            stage.ScalingChanged += OnStageScalingChanged;
             Closed += (_, _) => Unstage();
             return true;
         }
 
         private void OnStageClosed(object? sender, EventArgs e) => Close();
 
+        private void OnStageScalingChanged(object? sender, EventArgs e)
+        {
+            if (_slot == null || _stageWindow is not { } stage) return;
+            var next = stage.DesktopScaling > 0 ? stage.DesktopScaling : 1;
+            if (Math.Abs(next - _stageScaling) < 1e-6) return;
+            var prev = _stageScaling;
+            _stageScaling = next;
+            Width = Width * prev / next;
+            Height = Height * prev / next;
+            PlaceSlot();
+        }
+
         private void Unstage()
         {
             if (_slot is not { } slot) return;
             _stageShown = false;
-            if (_stageWindow is { } stage) stage.Closed -= OnStageClosed;
+            if (_stageWindow is { } stage)
+            {
+                stage.Closed -= OnStageClosed;
+                stage.ScalingChanged -= OnStageScalingChanged;
+            }
             if (_stageLease is { } lease)
             {
                 lease.Canvas.Children.Remove(slot);

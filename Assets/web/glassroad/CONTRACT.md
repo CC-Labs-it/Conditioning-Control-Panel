@@ -27,7 +27,7 @@ Plan: `C:/wt-glassroad-run/PLAN.md` sections 2, 3.1, 3.2, 3.4, 6. Brief: `C:/wt-
 
 | Owner | Files |
 |---|---|
-| CONTRACTS (frozen) | `core/math.js`, `core/events.js`, `core/feel.js`, `sim/state.js`, `track/schema.js`, `feel.json`, `FEEL.md`, `CONTRACT.md`, `tracks/threshold.json`, `dev/gen-threshold.mjs`, `vendor/three/**`, `tests/schema.test.mjs`, `tests/threshold.test.mjs`, `tests/contracts.test.mjs` |
+| CONTRACTS (frozen) | `core/math.js`, `core/events.js`, `core/feel.js`, `sim/state.js`, `track/schema.js`, `feel.json`, `FEEL.md`, `CONTRACT.md`, `tracks/threshold.json`, `dev/gen-threshold.mjs`, `../vendor/three/**`, `tests/schema.test.mjs`, `tests/threshold.test.mjs`, `tests/contracts.test.mjs` |
 | SIM | `core/clock.js`, `core/actions.js`, `input/*`, `sim/*` except `sim/state.js` |
 | TRACK | `track/*` except `track/schema.js` |
 | RENDER | `render/**` |
@@ -35,8 +35,8 @@ Plan: `C:/wt-glassroad-run/PLAN.md` sections 2, 3.1, 3.2, 3.4, 6. Brief: `C:/wt-
 | integrator | `boot.js`, `index.html` |
 
 Contract files stay frozen unless the integrator must change them. Vendor note: the r186 webgpu
-build imports `./three.core.js`, so `vendor/three/build/three.core.js` is vendored next to it
-(jsDelivr-minified r186). Addons: `three/addons/tsl/display/BloomNode.js` (imports resolve through the map).
+build imports `./three.core.js`, so the shared `../vendor/three/three.core.js` sits next to it
+(jsDelivr-minified r186, patched; see `../vendor/three/PATCHES.md`). Addons: `three/addons/tsl/display/BloomNode.js` (imports resolve through the map).
 
 ## 3. Shared types
 

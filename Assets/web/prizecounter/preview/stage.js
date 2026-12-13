@@ -92,11 +92,15 @@ export function createStage(box, { base = './assets/', motion = 'full', reducedM
   const canvas = doc.createElement('canvas');
   canvas.className = 'pc-pv pc-pv-3d';
   box.append(canvas);
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' });
+  const glCtx = (() => {
+    try { return canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' }); }
+    catch { return null; }
+  })();
+  const renderer = new T.WebGLRenderer({ canvas, ...(glCtx ? { context: glCtx } : {}), antialias: true, alpha: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(2, (doc.defaultView && doc.defaultView.devicePixelRatio) || 1));
   renderer.outputColorSpace = T.SRGBColorSpace;
   renderer.toneMapping = T.NeutralToneMapping;
-  renderer.setClearColor(0x000000, 0);
+  renderer.setClearColor(0xece6d8, 1);
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(FOV, 1, 0.01, 50);
   // The counter's studio, small: a few glowing panels baked once so lacquer, satin and gold have something to show.
   const pm = new T.PMREMGenerator(renderer), studio = new T.Scene();

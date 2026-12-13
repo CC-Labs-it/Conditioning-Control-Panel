@@ -18,6 +18,7 @@ import { createRallyBadge, rallyTag, RALLY_CSS } from './basics/rally.js';
 import { rallyStep, rallyRatio } from '../../sim/economy.js';
 import { CONFIG } from '../../data/config.js';
 import { bounceFloor, riseTo } from '../cockpit-rules.js';   // feedback round 1, item 4
+import { isLighter, isShmPaced } from '../perf.js';
 
 /* Owner 2026-11-08: the little copies read plain triggers; once a theme is picked they glitch over to that theme's words
  * (and a Second Theme's). A word changes every second wall hit. Gentle and reduced motion swap with a plain fade. */
@@ -73,7 +74,7 @@ function bouncer(ctx,index,share=null,present=()=>false) {
     const next = pickWord();
     clearTimeout(scrambleTimer); clearTimeout(clearTimer);
     el.classList.remove('stray-glitch', 'stray-blip', 'stray-fade');
-    const cls = el.dataset.bounceArt !== 'dvd' ? '' : ctx.gentle || ctx.reduced ? 'stray-fade' : crossed ? 'stray-glitch' : now ? 'stray-blip' : '';
+    const cls = el.dataset.bounceArt !== 'dvd' || isLighter() || isShmPaced() ? '' : ctx.gentle || ctx.reduced ? 'stray-fade' : crossed ? 'stray-glitch' : now ? 'stray-blip' : '';
     if (!cls) { art.setCaption(next); return; }
     void el.offsetWidth;
     el.classList.add(cls);
@@ -102,7 +103,8 @@ function bouncer(ctx,index,share=null,present=()=>false) {
   let dx = sign() * a, dy = sign() * (2 - a);
   const inks = ['var(--accent)','var(--accent-2)','var(--ink)'];
   let ink = index % inks.length;
-  el.style.transform = `translate(${x}px,${y}px)`;
+  let lastTf = `translate(${Math.round(x * 2) / 2}px,${Math.round(y * 2) / 2}px)`;
+  el.style.transform = lastTf;
   /* Wall feel (owner 2026-11-08), spaced out by rows the copies already have; owner 2026-11-20 made every copy elastic.
    * Each copy is a jelly on two damped springs (ui/unlocks/basics/jelly.js): every wall hit squashes it flat against the
    * wall and it wobbles back in a few overshoots, a press squeezes it in and it boings out. Wall Pop makes the wall
@@ -200,7 +202,8 @@ function bouncer(ctx,index,share=null,present=()=>false) {
         if (!ctx.gentle && !ctx.reduced) thump();
         react();
       }
-      el.style.transform = `translate(${x}px,${y}px)` + feel(dt);
+      const nextTf = `translate(${Math.round(x * 2) / 2}px,${Math.round(y * 2) / 2}px)` + feel(dt);
+      if (nextTf !== lastTf) { lastTf = nextTf; el.style.transform = nextTf; }
       if (hx || hy) {
         if (ctx.has('colour') && el.dataset.bounceArt === 'dvd') {
           ink = (ink + 1) % inks.length;

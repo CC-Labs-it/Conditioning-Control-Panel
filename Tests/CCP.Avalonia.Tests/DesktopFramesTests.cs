@@ -251,7 +251,8 @@ public sealed class DesktopFramesTests
         var monitors = new[] { (0, 0, 2560, 1440), (2560, 0, 1920, 1080) };
         var monitor = monitors.First(m => m.Item1 == monitorX);
         Assert.Equal(expected, DesktopFrameRules.MatchStream(streams, monitor, monitors));
-        Assert.Equal(0, DesktopFrameRules.MatchStream(new[] { (0, 0, 10, 10) }, monitor, monitors));
+        Assert.Equal(0, DesktopFrameRules.MatchStream(new[] { (0, 0, 1280, 720) }, monitors[0], new[] { monitors[0] }));
+        Assert.Equal(-1, DesktopFrameRules.MatchStream(new[] { (0, 0, 10, 10) }, monitor, monitors));
         Assert.Equal(-1, DesktopFrameRules.MatchStream(Array.Empty<(int, int, int, int)>(), monitor, monitors));
     }
 

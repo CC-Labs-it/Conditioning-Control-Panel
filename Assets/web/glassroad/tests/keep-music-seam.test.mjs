@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { evaluateColour } from './floor-colour-eval.mjs';
 const hooks=registerHooks({resolve(s,c,n){
-  if(s.startsWith('three/addons/'))return{url:new URL('../vendor/three/addons/'+s.slice(13),import.meta.url).href,shortCircuit:true};
+  if(s.startsWith('three/addons/'))return{url:new URL('../../vendor/three/addons/'+s.slice(13),import.meta.url).href,shortCircuit:true};
   const files={three:'three.webgpu.min.js','three/webgpu':'three.webgpu.min.js','three/tsl':'three.tsl.min.js'};
-  return files[s]?{url:new URL('../vendor/three/build/'+files[s],import.meta.url).href,shortCircuit:true}:n(s,c);
+  return files[s]?{url:new URL('../../vendor/three/'+files[s],import.meta.url).href,shortCircuit:true}:n(s,c);
 }});
 const {Vector2}=await import('three/webgpu');
 const {uniform}=await import('three/tsl');

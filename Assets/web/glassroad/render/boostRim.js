@@ -9,6 +9,7 @@
 import { Color, SRGBColorSpace } from 'three/webgpu';
 import { Fn, If, uniform, screenUV, vec2, vec3, float, abs, max, min, mix, clamp, smoothstep, length, atan, floor, fract, sin } from 'three/tsl';
 import { Q } from './quality.js';
+import { DEVICE } from './deviceClass.js';
 import { BOOST_RIM as L, createRimState, rimHues } from './boostRimMath.js';
 
 const TAU = Math.PI * 2, OFF = Object.freeze({ enabled: false });
@@ -20,6 +21,7 @@ export function createBoostRim() {
   const u = { level: uniform(0), flow: uniform(0), aspect: uniform(16 / 9), layers: uniform(2) };
   const state = createRimState();
   let primary = '', accent = '', pollS = 0, warm = false;
+  let lastAspect = 16 / 9, lastLayers = 2, lastLevel = 0, lastFlow = 0;
 
   // the hue ramp: stop 0 .. stop n-1 round the screen, wrapping back to stop 0
   const ramp = (t) => {
@@ -79,14 +81,25 @@ export function createBoostRim() {
    * photosafe, riseMs, fadeMs, palette() } (boot.js fills one reused object). dt 0 (pause) freezes it.
    */
   function update(fx, dt, aspect, rim) {
-    u.aspect.value = aspect > 0 ? aspect : 16 / 9;
-    u.layers.value = L.streaks[Q.name] || 1;
-    if (!rim || !fx) { state.update(OFF, dt); u.level.value = 0; return; }
+    if (!rim || !fx) {
+      state.update(OFF, dt);
+      if (lastLevel !== 0) { lastLevel = 0; u.level.value = 0; }
+      return;
+    }
     rim.speedFeel = fx.speedFeel; rim.speedLines = fx.speedLines;
     const f = state.update(rim, dt);
-    u.level.value = f.level;
-    u.flow.value = f.flowS * L.flowUps;
-    if (!(f.level > 0.001) || !(dt > 0)) return;
+    if (!(f.level > 0.001)) {
+      if (lastLevel !== 0) { lastLevel = 0; u.level.value = 0; }
+      return;
+    }
+    const nextAspect = aspect > 0 ? aspect : 16 / 9;
+    if (nextAspect !== lastAspect) { lastAspect = nextAspect; u.aspect.value = nextAspect; }
+    const nextLayers = DEVICE.shmCompositor || DEVICE.swRender ? 1 : (L.streaks[Q.name] || 1);
+    if (nextLayers !== lastLayers) { lastLayers = nextLayers; u.layers.value = nextLayers; }
+    if (f.level !== lastLevel) { lastLevel = f.level; u.level.value = f.level; }
+    const nextFlow = f.flowS * L.flowUps;
+    if (nextFlow !== lastFlow) { lastFlow = nextFlow; u.flow.value = nextFlow; }
+    if (!(dt > 0)) return;
     pollS -= dt;
     if ((pollS <= 0 || !warm) && typeof rim.palette === 'function') {
       pollS = 0.25;
@@ -99,5 +112,5 @@ export function createBoostRim() {
     }
   }
 
-  return { apply, update, uniforms: u, get stats() { return { ...state.frame, primary, accent }; }, reset() { state.reset(); u.level.value = 0; } };
+  return { apply, update, uniforms: u, get stats() { return { ...state.frame, primary, accent }; }, reset() { state.reset(); lastLevel = 0; u.level.value = 0; } };
 }

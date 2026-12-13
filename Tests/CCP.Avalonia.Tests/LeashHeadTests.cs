@@ -20,6 +20,7 @@ namespace CCP.Avalonia.Tests;
 
 /// <summary>U13 leash-wire: the Core LeashService rides the head's friends poll (WPF App.xaml.cs:2991-3022),
 /// seeds Core's seams, and makes the launcher's leash gate (MainShellWindow.LeashBlocksGames) live.</summary>
+[Collection(RunsAloneCollection.Name)]
 public sealed class LeashHeadTests
 {
     /// <summary>The friends wire: every call answers ok with the given leash block; request bodies are kept.</summary>
