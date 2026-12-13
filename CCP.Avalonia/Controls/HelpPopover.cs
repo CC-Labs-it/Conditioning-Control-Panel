@@ -289,7 +289,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
         private void OnPopupClosed(object? sender, EventArgs e)
         {
-            _openTimer.Stop();
+            // The open timer is left running: Closed also fires when a close fade ends, and a hover that came back
+            // during the fade has just started it (the tick re-checks the hover). Close() stops it for a real close.
             _closeTimer.Stop();
             _pinned = false;
             UnsubscribeHostWatchers();
