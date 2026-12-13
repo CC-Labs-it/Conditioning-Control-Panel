@@ -57,6 +57,17 @@
  * at each pop. Per-frame motion is shader math on uniforms (uClock, uSpin,
  * uBreath); the instance arrays upload only when a value in them changed.
  *
+ * PASS 24 (lane BUBBLE), the owner in the headset: "pretty bad on the 3d
+ * bubbles, the ring around them is quite big, also the bubbles are quite big
+ * - the gliphs inside are big too and honestly pretty basic". In 3D fill()
+ * now draws each live ball at bubbleShell.js SHELL.seenK (two thirds) of the
+ * size index.js wrote (the HIT ball: its rules and sizes are untouched), holds
+ * a shot ball at its own size while it tears (index.js asks for 1.4 to 1.7
+ * times, which read as a big ring), and everything that hangs off the ball's
+ * radius follows the seen ball: the charm (bubbleCore.js, smaller and with
+ * its own life), the pop's ring (thin, ends at 1.28 of the ball inside 0.3 s),
+ * the droplets, the ghost, the burst's light (LOOK.fxK), the flash's cards.
+ *
  * What it reads of play/index.js, each frame, after index.js wrote the bubbles
  * (cards.js end() calls fill(), solidLink.js): the live bubbles in instance
  * slots 0..n-1 with their opacity in aLook.x and a stable per-bubble phase in
@@ -72,7 +83,7 @@ import { motionK } from '../../core/motion.js';
 import { linkOf } from './solidLink.js';
 import { DECK } from './deck.js';
 import { KINDS, KIND_ROW, TARGET, flareLook } from './targetLook.js';
-import { bubbleKnob, createShellMaterial, breathAt } from './bubbleShell.js';
+import { bubbleKnob, createShellMaterial, breathAt, SHELL, popSwellAt } from './bubbleShell.js';
 import { createCores, CORE, PART, ringLook } from './bubbleCore.js';
 
 export { SLOTS };
@@ -88,6 +99,11 @@ export const LOOK = Object.freeze({
   dropSpin: 1.6,          // a droplet's own wobble (film phase drift a second)
   dropsPerHit: 9,         // droplets a shot bubble breaks into at full motion (a PERFECT half as many again)
   matchM: 0.6,            // a slot this near a live bubble of the contract's list is that bubble
+  // pass 24 (BUBBLE), 3D only: the burst's light (cardFx.js burst, not this lane's file) opens its ring to 2.1 times the
+  // radius it is given, so it is given this share of the seen ball's and its ring ends at 1.3 times the ball
+  fxK: 0.62,
+  innerScale3d: 0.27,     // the flash's cards inside the smaller ball: smaller, further out, clear of the star
+  ringK3d: 0.46,
 });
 
 const CARD_DIAG = Math.hypot(DECK.hw, DECK.hh);   // the deck card's half diagonal (cards.js CARD)
@@ -105,6 +121,9 @@ export function innerPlace(k, m, R, spin, out = { x: 0, y: 0, z: 0, yaw: 0, s: 0
   out.s = (LOOK.innerScale * R) / CARD_DIAG;
   return out;
 }
+
+/** Pass 24 (BUBBLE): the size written for a live 3D ball whose hit ball has size w. Pure. */
+export function seenSize(w) { return Number(w) * SHELL.seenK; }
 
 /** The droplets one pop lets go (round 2, a pop seen from far): the Descent's count, 0.6 of it at low, none at 0. */
 export function dropletCount(m) {
@@ -149,10 +168,12 @@ export function createBubbles(opts) {
   const mode = opts.bubble === 'flat' || opts.bubble === '3d' ? opts.bubble : bubbleKnob(opts.params);
   const solid3d = mode !== 'flat';
   let shellMat = null, cores = null, aAnim = null, aHit = null;
+  let hitW = null, outW = null;   // pass 24 (BUBBLE): per slot, the size index.js wrote and the size fill() wrote over it
   if (solid3d) {
     const nS = A.bub.count;
     aAnim = new THREE.InstancedBufferAttribute(new Float32Array(nS * 4), 4).setUsage(THREE.DynamicDrawUsage);
     aHit = new THREE.InstancedBufferAttribute(new Float32Array(nS * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    hitW = new Float32Array(nS); outW = new Float32Array(nS);
     for (let i = 0; i < nS; i++) aAnim.array[i * 4] = -99;   // no birth bounce until a bubble is seen
     geo.setAttribute('aAnim', aAnim);
     geo.setAttribute('aHit', aHit);
@@ -163,6 +184,7 @@ export function createBubbles(opts) {
     kit.cores = cores;
   }
   kit.bubbleMode = mode;
+  kit.seenK = solid3d ? SHELL.seenK : 1;   // pass 24 (BUBBLE): the seen ball's share of the hit ball (index.js sizes its ripening ring by it)
 
   // ---- each kind's face, glyph and tone (the tones follow the preset) -------------------------------------------
   const FACES = {};
@@ -186,7 +208,7 @@ export function createBubbles(opts) {
   // ---- the bubbles this look has seen (pooled by phase) ---------------------------------------------------------
   const NR = 16;
   const recs = [];
-  for (let i = 0; i < NR; i++) recs.push({ used: false, phase: 0, seen: 0, slot: -1, layers: [-1, -1, -1], nl: 0, popped: false, lastA: 0, x: 0, y: 0, z: 0, R: 0, tint: [1, 1, 1], kind: 'flash', kindSrc: '', flareAt: -1e9, born: 0, hx: 0, hy: 0, hz: 1 });
+  for (let i = 0; i < NR; i++) recs.push({ used: false, phase: 0, seen: 0, slot: -1, w0: 0, layers: [-1, -1, -1], nl: 0, popped: false, lastA: 0, x: 0, y: 0, z: 0, R: 0, tint: [1, 1, 1], kind: 'flash', kindSrc: '', flareAt: -1e9, born: 0, hx: 0, hy: 0, hz: 1 });
   const fresh = [];
   for (let i = 0; i < NR; i++) fresh.push(null);
   // ---- droplets and ghosts (pooled) -----------------------------------------------------------------------------
@@ -262,7 +284,7 @@ export function createBubbles(opts) {
       best.popped = true; best.kind = kind;
       burstFrom(best.x, best.y, best.z, best.R, best.phase, kind, pt, !!e.onBeat, best);
     } else if (pt) {
-      burstFrom(pt.x, pt.y, pt.z, 0.38 * HULL.filmR / 0.47, 0.5, kind, pt, !!e.onBeat, null);
+      burstFrom(pt.x, pt.y, pt.z, 0.38 * (solid3d ? SHELL.seenK : 1) * HULL.filmR / 0.47, 0.5, kind, pt, !!e.onBeat, null);
     }
   }
 
@@ -274,7 +296,9 @@ export function createBubbles(opts) {
     const tint = tone[kind] || tone.base;
     emitDrops(x, y, z, R, phase, tint, pt, hitDropletCount(m, onBeat));
     if (link.fx && typeof link.fx.burst === 'function') {
-      link.fx.burst({ x, y, z, R, px: pt ? pt.x : null, py: pt ? pt.y : null, pz: pt ? pt.z : null, kind, tint, onBeat, m, eye });
+      // pass 24 (BUBBLE): in 3D the light is sized to the seen ball (LOOK.fxK), and noRing asks the burst for no ring of
+      // its own (a patch request to cardFx.js: the ball's own thin ring is the pop's one ring)
+      link.fx.burst({ x, y, z, R: solid3d ? R * LOOK.fxK : R, px: pt ? pt.x : null, py: pt ? pt.y : null, pz: pt ? pt.z : null, kind, tint, onBeat, m, eye, noRing: solid3d });
     }
     if (link.cards && typeof link.cards.notePop === 'function') link.cards.notePop(x, y, z);
     // the ghost: drawn here only while the play lane does not draw the shot bubble itself
@@ -291,7 +315,7 @@ export function createBubbles(opts) {
       g.hx = hx / hl; g.hy = hy / hl; g.hz = hz / hl;
       if (rec) { rec.hx = g.hx; rec.hy = g.hy; rec.hz = g.hz; }
       ringAt(x, y, z, R, tint, false, 0);
-      if (onBeat) ringAt(x, y, z, R, GOLD, true, -0.09);
+      if (onBeat) ringAt(x, y, z, R, GOLD, true, -0.03);   // pass 24: both gone inside 0.3 s
       st.rings = (st.rings || 0) + (onBeat ? 2 : 1);
     }
   }
@@ -429,12 +453,23 @@ export function createBubbles(opts) {
       const isNew = !r;
       if (isNew) {
         r = freeRec();
-        r.used = true; r.phase = ph; r.nl = 0; r.popped = false; r.lastA = 0; r.flareAt = -1e9; r.born = clock;
+        r.used = true; r.phase = ph; r.nl = 0; r.popped = false; r.lastA = 0; r.flareAt = -1e9; r.born = clock; r.w0 = 0;
         if (nf < fresh.length) fresh[nf++] = r;
       }
       r.seen = frame; r.slot = n;
       r.x = bub[n * 4]; r.y = bub[n * 4 + 1]; r.z = bub[n * 4 + 2];
-      if (drawScale !== 1) bub[n * 4 + 3] *= drawScale;
+      if (solid3d) {
+        // pass 24 (BUBBLE): the seen ball is SHELL.seenK of the hit ball index.js wrote; a shot ball keeps the size it
+        // had at rest and swells only a little as it tears (index.js writes 1.38 to 1.68 times for its pop). A slot
+        // that still holds what fill() wrote last was not rewritten this frame: its hit size is the one kept.
+        let wv = bub[n * 4 + 3];
+        if (wv === outW[n] && hitW[n] > 0) wv = hitW[n];
+        else { if (drawScale !== 1) wv *= drawScale; hitW[n] = wv; }
+        if (!r.popped) r.w0 = wv;
+        else wv = (r.w0 > 0 ? r.w0 : wv / 1.5) * popSwellAt((clock - r.flareAt) / SHELL.tearS);
+        bub[n * 4 + 3] = wv * SHELL.seenK;
+        outW[n] = bub[n * 4 + 3];
+      } else if (drawScale !== 1) bub[n * 4 + 3] *= drawScale;
       r.R = HULL.filmR * bub[n * 4 + 3];
       if (isNew) r.kind = kindFor(r);
       else if (r.kindSrc !== 'live' && heard && !r.popped) { const lk = liveKind(r); if (lk) { r.kind = lk; r.kindSrc = 'live'; st.kindFrom.late++; } }
@@ -465,7 +500,7 @@ export function createBubbles(opts) {
       }
       r.lastA = a;
     }
-    if (drawScale !== 1) A.bub.needsUpdate = true;   // pass 23 (BUBBLE): look, tint and label are flagged at the end of fill(), on change only
+    if (drawScale !== 1 || solid3d) A.bub.needsUpdate = true;   // pass 23 (BUBBLE): look, tint and label are flagged at the end of fill(), on change only
     st.bubbles = n;
     // the new bubbles of this frame take the pictures this frame lent, in order
     if (nf && pics && pics.justLent && pics.justLent.length) {
@@ -501,6 +536,7 @@ export function createBubbles(opts) {
           const layer = r.layers[k];
           if (pics && !pics.isLent(layer)) continue;
           innerPlace(i++, shown, r.R, spin + r.phase * Math.PI * 2, P);
+          if (solid3d) { const kx = LOOK.ringK3d / LOOK.ringK; P.x *= kx; P.z *= kx; P.s *= LOOK.innerScale3d / LOOK.innerScale; }   // pass 24: clear of the star
           C.x = r.x + rx * P.x + ux * P.y + fx * P.z;
           C.y = r.y + uy * P.y + fy * P.z;
           C.z = r.z + rz * P.x + uz * P.y + fz * P.z;
@@ -579,7 +615,9 @@ export function createBubbles(opts) {
     shellMat.uniforms.uClock.value = clock;
     spinClock += dt * Math.max(0.15, m);
     cores.spin = spinClock;
-    shellMat.uniforms.uBreath.value = breathAt(clock - beatAt);
+    const breath = breathAt(clock - beatAt);
+    shellMat.uniforms.uBreath.value = breath;
+    cores.breath = breath * Math.min(1, m);   // pass 24: the charm glows a little with the breath
     cores.begin();
     let nc = 0;
     for (const r of recs) {
@@ -604,7 +642,7 @@ export function createBubbles(opts) {
       if (q.age >= CORE.ringS) { q.live = false; continue; }
       if (q.age < 0) continue;
       ringLook(q.age / CORE.ringS, m, _rl);
-      cores.put(q.x, q.y, q.z, q.R * _rl.scale, PART.ring, _rl.alpha * (q.gold ? 0.95 : 0.8), 0, q.gold ? 0.5 : 0.25, q.tint);
+      cores.put(q.x, q.y, q.z, q.R * _rl.scale, PART.ring, _rl.alpha * (q.gold ? 0.8 : 0.6), 0, q.gold ? 0.4 : 0.2, q.tint);
     }
     cores.end();
     st.cores = nc;

@@ -204,7 +204,8 @@ test('the bubble look reads its faces and glyphs from one-level atlases, shows e
   kit.solid.fill(cards);
   const f4 = free();
   assert.equal(f4.ghosts.length, 1, 'its ghost');
-  assert.ok(f4.ghosts[0].w > b.w, 'swelling');
+  assert.ok(f4.ghosts[0].w > b.w * (kit.seenK || 1), 'swelling');   // pass 24 (BUBBLE): from the seen ball (seenK of the hit ball in 3D)
+  assert.ok(f4.ghosts[0].w < b.w * (kit.seenK || 1) * 1.25, 'and only a little (pass 24: a ghost that swelled far read as a big ring)');
   assert.equal(f4.drops.length, hitDropletCount(1, false));
   const R = 0.26;
   for (const d of f4.drops) assert.ok(Math.hypot(d.x - b.x, d.y - b.y, d.z - b.z) < R + 0.1, 'on the film');

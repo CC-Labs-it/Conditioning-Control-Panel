@@ -33,7 +33,7 @@ export const TARGET = Object.freeze({
   // 0.36 to 0.42 m is about 10 degrees across at four metres, as wide as a card's height at half size there.
   bubbleR: Object.freeze([0.36, 0.42]),
   flareS: 0.34,            // a shot bubble's own ghost swells and flares this long (when the play lane stops drawing it)
-  flareSwell: 0.4,         // it grows by this much while it goes
+  flareSwell: 0.15,        // it grows by this much while it goes (pass 24, BUBBLE: was 0.4, a ghost that read as a big ring)
   flareBright: 1.9,        // its film tint is lifted this far in its kind's colour
   flourishS: 0.42,         // a card thrown by a flash bubble flips in and settles over this long
   flourishFrom: 0.6,       // its size as it leaves (a share of the play lane's), overshooting to flourishPeak

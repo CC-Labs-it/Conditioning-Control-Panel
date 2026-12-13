@@ -84,11 +84,11 @@ test('the objects: five parts built from geometry, a small budget of triangles e
   const parts = Co.coreParts(THREE);
   const merged = Co.mergeParts(parts);
   for (const p of Object.values(Co.PART)) assert.ok(merged.perPart[p] > 0, 'part ' + p);
-  assert.ok(merged.triangles <= 1000, 'the merged objects: ' + merged.triangles + ' triangles an instance');
+  assert.ok(merged.triangles <= 1100, 'the merged objects: ' + merged.triangles + ' triangles an instance');
   // each fits a ball of radius about 1 (the shell's film holds it at CORE.sizeK)
   let rMax = 0;
   for (let i = 0; i < merged.count; i++) {
-    if (merged.part[i] === Co.PART.ring) continue;
+    if (merged.part[i] === Co.PART.ring || merged.part[i] === Co.PART.motes) continue;
     rMax = Math.max(rMax, Math.hypot(merged.position[i * 3], merged.position[i * 3 + 1], merged.position[i * 3 + 2]));
   }
   assert.ok(rMax <= 1.2, 'largest reach ' + rMax);
@@ -193,4 +193,126 @@ test('flat: no shell, no objects, the pass 22 material as it was', () => {
   write(kit, list, 0.05); kit.solid.fill(cards);
   assert.equal(kit.solid.stats().rings, undefined);
   kit.dispose();
+});
+
+// ---- pass 24 (lane BUBBLE): "the ring around them is quite big, also the bubbles are quite big - the gliphs inside are big
+// too and honestly pretty basic, we might wanna have some flair on those" --------------------------------------------------
+test('pass 24: the seen ball is about two thirds of the hit ball, and only in 3D', () => {
+  assert.ok(Sh.SHELL.seenK >= 0.62 && Sh.SHELL.seenK <= 0.7, 'about two thirds: ' + Sh.SHELL.seenK);
+  assert.ok(Math.abs(Sh.seenRadius(0.42) - 0.42 * Sh.SHELL.seenK) < 1e-12);
+  const { cut, kit, cards } = kitOf('3d');
+  const list = four(); liveList(cut, list);
+  write(kit, list, 0.016); kit.solid.fill(cards);
+  assert.equal(kit.seenK, Sh.SHELL.seenK, 'the play lane sizes its ripening ring by this share');
+  const bub = kit.mesh.geometry.getAttribute('aBub').array;
+  const w = Math.fround(Math.fround(0.4 / 0.47) * Sh.SHELL.seenK);
+  for (let i = 0; i < 4; i++) assert.ok(Math.abs(bub[i * 4 + 3] - w) < 1e-6, 'slot ' + i + ' ' + bub[i * 4 + 3]);
+  // a frame in which the play lane did not rewrite its slots: the ball is not shrunk a second time
+  kit.shared.uTime.value += 0.016; kit.solid.fill(cards);
+  kit.shared.uTime.value += 0.016; kit.solid.fill(cards);
+  for (let i = 0; i < 4; i++) assert.ok(Math.abs(bub[i * 4 + 3] - w) < 1e-6, 'held slot ' + i + ' ' + bub[i * 4 + 3]);
+  // the charm's size follows the seen ball
+  const A = kit.cores.mesh.geometry.getAttribute('aCoreA').array;
+  const R = 0.4 * Sh.SHELL.seenK;
+  assert.ok(Math.abs(A[3] - R * Co.CORE.sizeK) < 1e-4 || Math.abs(A[3] - R * Co.CORE.starK) < 1e-4, 'charm half size ' + A[3]);
+  kit.dispose();
+  const flat = kitOf('flat');
+  liveList(flat.cut, list);
+  write(flat.kit, list, 0.016); flat.kit.solid.fill(flat.cards);
+  assert.ok(Math.abs(flat.kit.mesh.geometry.getAttribute('aBub').array[3] - 0.4 / 0.47) < 1e-6, 'the flat look keeps the old size');
+  assert.equal(flat.kit.seenK, 1, 'and tells the play lane so (its ripening ring stays at the hit ball)');
+  flat.kit.dispose();
+});
+
+test('pass 24: every ring is fine (the rim band under half its pass 23 width, a hairline, a small quick pop ring)', () => {
+  const was = Sh.rimBandShare(0.5);                      // pass 23: full from edge 0.5, about 13 percent of the radius
+  assert.ok(was > 0.12 && was < 0.14);
+  assert.ok(Sh.rimBandShare() <= was / 2, 'the band: ' + Sh.rimBandShare());
+  assert.ok(Sh.SHELL.lineA <= 0.2 && Sh.SHELL.rimA <= 0.55 && Sh.SHELL.rimPow >= 3, 'no heavy outline, a tight rim');
+  assert.ok(Co.CORE.ringS < 0.3, 'the pop ring is gone in under 0.3 s');
+  let widest = 0;
+  for (let u = 0; u <= 1.0001; u += 0.05) widest = Math.max(widest, Co.ringLook(u, 1).scale);
+  assert.ok(widest <= 1.3, 'the pop ring ends no wider than 1.3 times the ball: ' + widest);
+  assert.ok(Co.CORE.ringTube <= 0.02, 'and the ring itself is thin');
+  // a shot ball tears on the spot: a little swell, never the 1.4 to 1.7 times the play lane writes
+  assert.equal(Sh.popSwellAt(0), 1);
+  assert.ok(Sh.popSwellAt(1) <= 1.15 && Sh.popSwellAt(0.5) > 1);
+  assert.ok(T.TARGET.flareSwell <= 0.2);
+});
+
+test('pass 24: a shot ball holds its size while it tears, and its ring is gone inside 0.3 s', () => {
+  const { cut, kit, cards } = kitOf('3d');
+  const list = four(); liveList(cut, list);
+  write(kit, list, 0.016); kit.solid.fill(cards);
+  const bub = kit.mesh.geometry.getAttribute('aBub').array;
+  const rest = bub[3];
+  cut.emit('pop', { id: 'b0', kind: 'subliminal', onBeat: true, point: V(list[0].x, list[0].y, list[0].z + 0.3) });
+  const popping = list.map((b, i) => (i === 0 ? { ...b, w: b.w * 1.5, a: 0.8 } : b));   // the play lane swells its pop
+  let peak = 0, ringFrames = 0;
+  for (let i = 0; i < 8; i++) {
+    write(kit, popping, 0.04); kit.solid.fill(cards);
+    peak = Math.max(peak, bub[3]);
+    const B = kit.cores.mesh.geometry.getAttribute('aCoreB').array, cnt = kit.cores.mesh.geometry.instanceCount;
+    let ring = false; for (let k = 0; k < cnt; k++) if (B[k * 4] === Co.PART.ring) ring = true;
+    if (ring) ringFrames = i + 1;
+  }
+  assert.ok(peak <= rest * (1 + Sh.SHELL.popSwell) + 1e-6, 'the shot ball: ' + (peak / rest).toFixed(3) + ' of its rest size');
+  assert.ok(ringFrames * 0.04 <= 0.32, 'rings (the gold one too) gone after ' + (ringFrames * 0.04).toFixed(2) + ' s');
+  kit.dispose();
+});
+
+test('pass 24: each charm is at most 45 percent of the ball across, with air round it, and its motes stay inside the film', () => {
+  const merged = Co.mergeParts(Co.coreParts(THREE));
+  const reach = {};
+  for (let i = 0; i < merged.count; i++) {
+    const p = merged.part[i];
+    const r = Math.hypot(merged.position[i * 3], merged.position[i * 3 + 1], merged.position[i * 3 + 2]);
+    reach[p] = Math.max(reach[p] || 0, r);
+  }
+  for (const kind of T.KINDS) {
+    const k = kind === 'flash' ? Co.CORE.starK : Co.CORE.sizeK;
+    const share = Co.charmShare(reach[Co.PART[kind]], k);
+    assert.ok(share <= Co.CORE.charmMax + 1e-9, kind + ' is ' + share.toFixed(3) + ' of the ball across');
+    assert.ok(share >= 0.28, kind + ' still reads: ' + share.toFixed(3));
+  }
+  assert.ok(Co.CORE.charmMax <= 0.45);
+  assert.ok(merged.perPart[Co.PART.motes] === 24, 'three small diamonds');
+  assert.ok(reach[Co.PART.motes] * Co.CORE.sizeK <= 0.75, 'the motes circle inside the film: ' + reach[Co.PART.motes] * Co.CORE.sizeK);
+  assert.ok((Co.CORE.moteOrbit - Co.CORE.moteR * 1.5) * Co.CORE.sizeK > Co.CORE.charmMax + 0.05, 'and clear of the charm');
+});
+
+test('pass 24: the flair is shader math on two uniforms, one draw, no texture, and nothing changes faster than 0.3 s', () => {
+  assert.ok(!Co.CORE_FRAG.includes('texture2D') && !Co.CORE_VERT.includes('texture2D'));
+  for (const u of ['uSpin', 'uBreath']) assert.ok(Co.CORE_FRAG.includes('uniform float ' + u), u);
+  assert.ok(Co.CORE_VERT.includes('vCol2') && Co.CORE_FRAG.includes('sheen') && Co.CORE_FRAG.includes('irid'));
+  // each kind has its own second colour, apart from its first
+  for (const kind of T.KINDS) {
+    const a = Co.CORE.charm[kind], b = Co.CORE.charm2[kind];
+    assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > 0.25, kind);
+  }
+  // the slowest things that move: the sheen crosses in seconds, the motes turn in seconds, the sway and the bob are slow
+  assert.ok(1 / Co.CORE.sheenHz >= 3 && 1 / Co.CORE.moteHz >= 5);
+  for (const k of Object.keys(Co.CORE.spinHz)) assert.ok(Co.CORE.spinHz[k] <= 0.2, k);
+  assert.ok(Co.CORE.swayRad < 1.2, 'the heart and the star never turn edge on');
+  // the breath reaches the charms through one uniform, and the motion share scales it
+  const { cut, kit, cards } = kitOf('3d');
+  const list = four(); liveList(cut, list);
+  write(kit, list, 0.016); kit.solid.fill(cards);
+  assert.equal(kit.cores.breath, 0);
+  cut.emit('beat', {});
+  write(kit, list, 0.2); kit.solid.fill(cards);
+  write(kit, list, 0.05); kit.solid.fill(cards);
+  assert.ok(kit.cores.breath > 0.3 && kit.cores.breath <= 1, 'the charm breathes on the beat: ' + kit.cores.breath);
+  assert.equal(kit.cores.mesh.geometry.instanceCount, 4, 'the motes ride in the charm\'s own instance');
+  assert.equal(kit.mesh.children.length, 1, 'one draw for the charms, one for the shells');
+  kit.dispose();
+});
+
+test('pass 24: the play lane closes its ripening ring onto the seen ball (the one edit in play/index.js)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(path.join(webRoot, 'dome', 'cut', 'play', 'index.js'), 'utf8');
+  assert.ok(src.includes('pass 24 (BUBBLE)'), 'the edit is marked');
+  assert.ok(src.includes('const R = b.r * seenK * Math.max(0.15, b.scale) * ringK * 1.05;'));
+  assert.ok(src.includes('const ringK = seenK < 1 ? 1 + (b.look.ring - 1) * 0.4 : b.look.ring;'), 'and starts nearer the ball in 3D only');
+  assert.equal(src.split('pass 24 (BUBBLE)').length, 2, 'one edit');
 });
