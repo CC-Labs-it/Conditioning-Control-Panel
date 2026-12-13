@@ -27,11 +27,20 @@
  * Pass 24 (lane CUES): the ready chimes (the owner asked for "a little sfx too
  * for when ready"). CCP's own recorded chimes, served by the kit at /__sounds/:
  * chime1.mp3 when the slow-mo is ready, chime3.mp3 when the Laser is ready,
- * quiet (SOUND.chimeGain, about a third of a pop), a little toward that hand's
+ * at SOUND.chimeGain (pass 24: about a third of a pop), a little toward that hand's
  * side, once per ready moment, into the same cut.audio.sfx bus as the pops (so
  * the game's own level, mute and the house's pause hold them too). The hud
  * lane plays them at the corner glow's moment (hud/index.js) and stops a chime
  * still sounding when a card or the Y menu comes up (hush). No generated tone.
+ *
+ * Pass 25 (lane CUES; the owner: "we should also make the chime even more
+ * evident when they are ready"): the same two recordings, louder
+ * (SOUND.chimeGain 0.6, was 0.26), and the song ducks under each chime: the
+ * music bus's gain (cut.audio.music, core/audio.js) eases down by
+ * SOUND.duckDb over SOUND.duckS, holds for the chime's own length, and eases
+ * back over SOUND.duckS; a second chime inside a duck extends it, a card or the
+ * Y menu (hush) lifts it at once. No other sound follows the chime: CCP's
+ * other recordings were not heard by anyone here, so none was added.
  *
  * Nobody has heard any of this: every level here is the owner's ear to judge.
  * ==========================================================================*/
@@ -41,8 +50,11 @@ export const SHOT_FILE = '/__dome/sfx/finger-snap.mp3';
 export const SOUND = Object.freeze({
   popGain: 0.75, cutGain: 0.9, bodyGain: 0.35, cutRate: 1.26, bodyRate: 0.75, beatRate: 1.06, beatGain: 1.15,
   wordRate: 1.5, wordGain: 0.5, shotGain: 0.16, shotRate: 1.12, edgeGain: 0.55, edgeRate: 0.9,
-  chimeGain: 0.26, chimePan: 0.3,   // pass 24 (CUES): about 0.35 of popGain; a little toward the power-up's hand
+  chimeGain: 0.6, chimePan: 0.3,    // pass 25 (CUES): was 0.26 (about 0.35 of popGain); a little toward the power-up's hand
+  duckDb: -5, duckS: 0.15,          // pass 25 (CUES): the song under a chime, eased down and back over duckS
 });
+/** Pass 25 (lane CUES): the music bus's share under a chime (duckDb as a gain). */
+export const DUCK_K = Math.pow(10, SOUND.duckDb / 20);
 /** Pass 24 (lane CUES): the ready chimes, CCP's own recordings (Resources/sounds/chime1.mp3 1.46 s, chime3.mp3 1.63 s). */
 export const CHIME_FILES = Object.freeze({ slow: '/__sounds/chime1.mp3', laser: '/__sounds/chime3.mp3' });
 
@@ -54,6 +66,37 @@ export function createChimes({ cut, fetchFn = (typeof fetch === 'function' ? fet
   const bufs = { slow: null, laser: null };
   const live = [];
   let bus = null, decoding = false, failed = 0, played = 0, hushed = 0, refused = 0, raw = null;
+  // pass 25: the duck of the song under a chime (the music bus's gain rides down and back on the audio clock)
+  const D = { until: -1, base: 1, ducks: 0, lifts: 0, missing: 0 };
+  const musicGain = () => { const m = cut.audio && cut.audio.music; return m && m.gain && typeof m.gain.linearRampToValueAtTime === 'function' ? m.gain : null; };
+  function hold(g, now) {
+    if (typeof g.cancelAndHoldAtTime === 'function') g.cancelAndHoldAtTime(now);
+    else { const v = g.value; g.cancelScheduledValues(now); g.setValueAtTime(v, now); }
+  }
+  function duck(c, lenS) {
+    const g = musicGain();
+    if (!g) { D.missing++; return false; }
+    const now = c.currentTime;
+    if (!(now < D.until)) D.base = g.value;   // a fresh duck: the level the song sits at now
+    const low = D.base * DUCK_K;
+    const end = Math.max(D.until - SOUND.duckS, now + SOUND.duckS + Math.max(0, lenS));
+    hold(g, now);
+    g.linearRampToValueAtTime(low, now + SOUND.duckS);
+    g.setValueAtTime(low, end);
+    g.linearRampToValueAtTime(D.base, end + SOUND.duckS);
+    D.until = end + SOUND.duckS;
+    D.ducks++;
+    return true;
+  }
+  function lift(c) {
+    const g = musicGain();
+    if (!g || !c || !(c.currentTime < D.until)) return;
+    const now = c.currentTime;
+    hold(g, now);
+    g.linearRampToValueAtTime(D.base, now + SOUND.duckS);
+    D.until = now + SOUND.duckS;
+    D.lifts++;
+  }
   const get = (u) => fetchFn(u).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))).catch(() => { failed++; return null; });
   if (fetchFn) raw = Promise.all([get(CHIME_FILES.slow), get(CHIME_FILES.laser)]);
   function ensure() {
@@ -86,18 +129,25 @@ export function createChimes({ cut, fetchFn = (typeof fetch === 'function' ? fet
       live.push(item);
       src.onended = () => { const i = live.indexOf(item); if (i >= 0) live.splice(i, 1); };
       played++;
+      try { duck(c, Number(bufs[k].duration) || 1.5); } catch (e) { /* the song stays where it was */ }
       return true;
     },
-    /** A card or the Y menu came up: any chime still sounding stops (it never plays on under a card). */
+    /** A card or the Y menu came up: any chime still sounding stops (it never plays on under a card), the song comes back up. */
     hush() {
       const c = cut.audio && cut.audio.ctx;
       for (const it of live.splice(0)) {
         try { if (c) it.g.gain.setValueAtTime(0, c.currentTime); it.src.stop(); hushed++; } catch (e) { /* ignore */ }
       }
+      try { lift(c); } catch (e) { /* ignore */ }
     },
     warm: () => ensure(),
-    stats: () => ({ loaded: (bufs.slow ? 1 : 0) + (bufs.laser ? 1 : 0), failed, played, hushed, refused, sounding: live.length }),
-    dispose() { try { if (bus) bus.disconnect(); } catch (e) { /* ignore */ } bus = null; live.length = 0; },
+    stats: () => ({ loaded: (bufs.slow ? 1 : 0) + (bufs.laser ? 1 : 0), failed, played, hushed, refused, sounding: live.length,
+      gain: SOUND.chimeGain, duck: { db: SOUND.duckDb, easeS: SOUND.duckS, ducks: D.ducks, lifts: D.lifts, missing: D.missing,
+        lens: { slow: bufs.slow ? +Number(bufs.slow.duration || 0).toFixed(2) : null, laser: bufs.laser ? +Number(bufs.laser.duration || 0).toFixed(2) : null } } }),
+    dispose() {
+      try { lift(cut.audio && cut.audio.ctx); } catch (e) { /* ignore */ }
+      try { if (bus) bus.disconnect(); } catch (e) { /* ignore */ } bus = null; live.length = 0;
+    },
   };
 }
 

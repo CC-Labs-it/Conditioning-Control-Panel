@@ -3,61 +3,77 @@
  * sides (the owner: "we should again, indicate visually even is not looking
  * that those power ups are ready").
  *
- * He looks at the video and the targets, never at his hands or the board. So
- * the two charges hang where his eyes already are: a thin rail along the
- * picture's LEFT edge (the Stillness, the left grip, blue since pass 24) and one along its
- * RIGHT edge (the Laser, the right grip, orange since pass 24, shown once lane
- * BLADE's cut.laser is there). Each:
- *   charging   fills from the foot with the charge
- *   ready      full, brighter toward pale, a little wider; one soft pulse
- *              travels up it once a bar (the song's own bar, readyFx.js barAt)
- *   running    drains from the top as the power-up's time runs out
- * Low motion: steady states only (no pulse, nothing travels).
+ * Pass 25, lane CUES: the thin rails became two real PROGRESS BARS (the owner:
+ * "add visible progress bars on the left right of the video that fill up ,
+ * those are our power up indicators, so blue and orage, they glow for a moment
+ * when ready , and deplete when used up"). Each stands just outside one side
+ * edge of the picture, the picture's full height, RAILS.wDeg wide:
+ *   always     a dark track with a pale outline (it reads empty too), and at
+ *              its foot a square cap with the grip's letter (L on the left for
+ *              the slow-mo, R on the right for the Laser), so he learns which
+ *              hand
+ *   charging   the fill rises from the cap with the charge (blue on the left,
+ *              the Stillness / slow-mo, cut.still; orange on the right, the
+ *              Laser, cut.laser), a light edge on its top
+ *   ready      the moment: a bright pulse runs up the bar (RAILS.climbS) and
+ *              blooms at its top (to RAILS.pulseS, about a second), then the
+ *              bar stays full with a soft steady glow round it
+ *   running    the fill drains from the top as the power-up's time runs out,
+ *              the emptied part a faint ghost of the colour, so the drain reads
+ * Low motion: the steady states only (no pulse, no bloom).
  *
- * The rails lie on the picture's own sphere (sync/heart.js draws a patch of a
- * sphere round the head), RAILS.gapDeg outside each side edge, RAILS.inM in
- * front of the picture's face, so every target flying nearer covers them.
+ * The bars lie on the picture's own sphere (sync/heart.js draws a patch of a
+ * sphere round the head), RAILS.gapDeg outside each side edge (to the bar's
+ * middle line), RAILS.inM in front of the picture's face, so every target
+ * flying nearer covers them. They end at the picture's foot and top edge, so
+ * they clear the waveform under the picture and the scoreboard over it (the
+ * bloom above the top stays beside the board, never over it).
  *
- * THE PERFORMANCE LAW: one draw for both rails (one small strip mesh, two
- * columns of RAILS.rows quads), normal blended (an ink backing darkens, the fill
- * is the colour capped at the room's luminance: never added light), no texture,
- * compiled with the hud's hidden parts before play. Nothing allocates per frame.
+ * THE PERFORMANCE LAW: one draw for both bars (one small strip mesh, two
+ * columns of RAILS.rows quads), normal blended (an ink backing darkens, the
+ * colours are capped at the room's luminance: never added light), no texture
+ * (the letters are distance fields in the shader), compiled with the hud's
+ * hidden parts before play. Nothing allocates per frame.
  * ==========================================================================*/
 
 import { STILL } from '../core/flow.js';
 import { capLum, END_CAP, toLin } from '../sync/tone.js';
 import { ramp } from '../sync/room.js';
-import { barAt } from '../play/readyFx.js';
 import { cueLin } from './cueColours.js';   // pass 24 (lane CUES): blue for the slow-mo, orange for the Laser
 
 export const RAILS = Object.freeze({
-  gapDeg: 1.3,          // outside the picture's side edge (to the rail's middle line)
-  wDeg: 0.22,           // the rail's width (0.42 read as a plain pole in the first stills)
-  quadDeg: 1.2,         // the strip drawn round it (backing and the ready glow)
-  footK: 0,             // the rail runs from the picture's foot ...
-  topK: 0,              // ... to the picture's top edge (rounded ends sit inside)
+  gapDeg: 1.55,         // outside the picture's side edge (to the bar's middle line)
+  wDeg: 1.6,            // the bar's width (pass 23's rail was 0.22: a line he did not take for a bar)
+  quadDeg: 3.6,         // the strip drawn round it (backing and the glow)
+  footPadDeg: 0.4,      // the strip reaches this far under the picture's foot (the backing's edge) ...
+  topPadDeg: 2.0,       // ... and this far over its top edge (the bloom)
   inM: 0.05,            // metres in front of the picture's face
-  rows: 20,             // quads up each rail (it bends with the sphere)
-  backA: 0.6,           // the ink backing's cover
-  trackA: 0.5,          // the empty track: dark, so the fill level reads while charging
+  rows: 20,             // quads up each bar (it bends with the sphere)
+  cornerDeg: 0.3,       // the bar's rounded corners
+  capDeg: 1.6,          // the square cap at the foot that holds the grip's letter
+  inset: 0.2,           // the fill sits this far inside the outline
+  backA: 0.55,          // the ink halo behind the bar (reads over any tile of the dome)
+  trackA: 0.8,          // the empty track: dark
+  outlineA: 0.85,       // the pale outline, always
+  ghostA: 0.22,         // the drained part's faint colour while the power-up runs
+  glowA: 0.35,          // the steady glow round a full bar
   riseS: 0.3,           // every change eases over this long at least
-  pulseW: 0.06,         // the travelling pulse's half length, a share of the rail
-  readyWide: 0.5,       // ready: the rail this much wider
+  climbS: 0.55,         // the moment of ready: the pulse climbs the bar this long ...
+  pulseS: 1.05,         // ... and blooms at its top until this long after the moment
 });
 
 /** The picture's face before the light shell has said (haze/bus.js HEART_DEFAULT at SHRINK, in degrees). */
 const FACE_FALLBACK = Object.freeze({ halfAz: 15.3, halfEl: 27, el: 18, lo: -9, hi: 45 });
 
 /**
- * Where the rails hang for a picture face (degrees, as heartFaceDeg) at r metres: { az (each rail's middle line from
+ * Where the bars hang for a picture face (degrees, as heartFaceDeg) at r metres: { az (each bar's middle line from
  * the picture's middle, degrees), lo, hi (degrees), dist (m), len (degrees) }. Pure.
  */
 export function railPlace(face, r, out = { az: 0, lo: 0, hi: 0, dist: 0, len: 0 }, R = RAILS) {
   const f = face && Number.isFinite(face.halfAz) && Number.isFinite(face.lo) && Number.isFinite(face.hi) ? face : FACE_FALLBACK;
-  const h = f.hi - f.lo;
   out.az = f.halfAz + R.gapDeg;
-  out.lo = f.lo + h * R.footK;
-  out.hi = f.hi - h * R.topK;
+  out.lo = f.lo;
+  out.hi = f.hi;
   out.len = out.hi - out.lo;
   out.dist = (Number(r) > 1 ? Number(r) : 5) - R.inM;
   return out;
@@ -66,8 +82,8 @@ export function railPlace(face, r, out = { az: 0, lo: 0, hi: 0, dist: 0, len: 0 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v === v ? v : 0);
 
 /**
- * What one rail shows: side 'left' (the Stillness, cut.still) or 'right' (the Laser, lane BLADE's cut.laser, read
- * behind a guard) at song time t -> out { show (0/1), fill 0..1, ready (bool), run (bool) }. Pure.
+ * What one bar shows: side 'left' (the Stillness, cut.still) or 'right' (the Laser, cut.laser, read behind a guard)
+ * at song time t -> out { show (0/1), fill 0..1, ready (bool), run (bool) }. Pure.
  *   charging: fill = the charge; ready: fill 1; running: fill = the time left (draining); the Stillness's catch-up
  *   after a hold: empty (the charge starts again from nothing).
  */
@@ -94,17 +110,34 @@ export function railLevel(side, cut, t, out = { show: 0, fill: 0, ready: false, 
   return out;
 }
 
+/**
+ * The moment of ready's look at `age` seconds (age < 0: none) -> { front 0..1 (the pulse's place up the fill),
+ * band 0..1 (the pulse's strength), bloom 0..1 (the top's bloom) }. Pure.
+ */
+export function pulseAt(age, out = { front: 0, band: 0, bloom: 0 }) {
+  out.front = 0; out.band = 0; out.bloom = 0;
+  if (!(age >= 0) || age > RAILS.pulseS) return out;
+  const u = clamp01(age / RAILS.climbS);
+  out.front = u * u * (3 - 2 * u);
+  out.band = 1 - clamp01((age - RAILS.climbS) / 0.15);
+  const up = clamp01((age - (RAILS.climbS - 0.1)) / 0.2), down = clamp01((age - (RAILS.climbS + 0.1)) / (RAILS.pulseS - RAILS.climbS - 0.1));
+  out.bloom = up * (1 - down * down * (3 - 2 * down));
+  return out;
+}
+
 const VERT = /* glsl */`
 attribute float aSide;
 attribute float aV;
 attribute float aU;
-uniform float uAz, uHalfW, uLo, uHi, uR;   // radians and metres
-varying float vSide; varying float vV; varying float vU;
+uniform float uAz, uHalfW, uLo, uHi, uR, uPadF, uPadT;   // radians and metres
+varying float vSide; varying float vY; varying float vX;
 void main() {
-  vSide = aSide; vV = aV; vU = aU;
-  // the picture's own sphere (sync/heart.js PIC_VERT): az to the left is positive there, so the left rail is +uAz
+  vSide = aSide;
+  // the picture's own sphere (sync/heart.js PIC_VERT): az to the left is positive there, so the left bar is +uAz
   float az = -aSide * uAz + aU * uHalfW;
-  float el = uLo + aV * (uHi - uLo);
+  float el = (uLo - uPadF) + aV * ((uHi + uPadT) - (uLo - uPadF));
+  vX = aU * ${(RAILS.quadDeg / 2).toFixed(3)};
+  vY = (el - uLo) * ${(180 / Math.PI).toFixed(6)};   // degrees up from the picture's foot
   float c = cos(el);
   vec3 p = vec3(-sin(az) * c, sin(el), -cos(az) * c) * uR;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
@@ -112,42 +145,71 @@ void main() {
 
 const f3 = (v) => Number(v).toFixed(3);
 const FRAG = /* glsl */`
-uniform vec4 uL, uRt;     // per rail: fill 0..1, ready 0..1 (eased), the pulse's place 0..1 (negative: none), run 0..1
-uniform vec2 uOn;         // per rail shown 0..1
+uniform vec4 uL, uRt;     // per bar: fill 0..1, ready 0..1 (eased), the moment's front 0..1, run 0..1
+uniform vec4 uML, uMR;    // per bar: the moment's band, bloom (0..1), unused, unused
+uniform vec2 uOn;         // per bar shown 0..1
 uniform vec3 uColL, uColR, uInk, uPale;
 uniform float uAlpha, uLen;
-varying float vSide; varying float vV; varying float vU;
+varying float vSide; varying float vY; varying float vX;
 vec3 C = vec3(0.0);
 float A = 0.0;
 void over(vec3 c, float k) { k = clamp(k, 0.0, 1.0); C = C * (1.0 - k) + c * k; A = A * (1.0 - k) + k; }
 float inside(float d, float soft) { return 1.0 - smoothstep(-soft, soft, d); }
+float box(vec2 p, vec2 h, float r) { vec2 q = abs(p) - h + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+float seg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h); }
+float glyphL(vec2 p) { return min(seg(p, vec2(-0.2, -0.42), vec2(-0.2, 0.42)), seg(p, vec2(-0.2, -0.42), vec2(0.26, -0.42))); }
+float glyphR(vec2 p) {
+  float d = seg(p, vec2(-0.24, -0.42), vec2(-0.24, 0.42));
+  d = min(d, seg(p, vec2(-0.24, 0.42), vec2(0.02, 0.42)));
+  d = min(d, seg(p, vec2(-0.24, 0.0), vec2(0.02, 0.0)));
+  vec2 c = p - vec2(0.02, 0.21);
+  if (c.x > 0.0) d = min(d, abs(length(c) - 0.21));
+  d = min(d, seg(p, vec2(-0.02, 0.0), vec2(0.27, -0.42)));
+  return d;
+}
 void main() {
   bool left = vSide < 0.0;
   vec4 s = left ? uL : uRt;
+  vec4 mo = left ? uML : uMR;
   float on = left ? uOn.x : uOn.y;
   if (on < 0.003) discard;
   vec3 col = left ? uColL : uColR;
-  // the rail as a capsule in degrees: x across, y along (0 at the foot)
-  float x = vU * ${f3(RAILS.quadDeg / 2)}, y = vV * uLen;
-  float r = ${f3(RAILS.wDeg / 2)} * (1.0 + ${f3(RAILS.readyWide)} * s.y);
-  float yy = clamp(y, r, uLen - r);
-  float d = length(vec2(x, y - yy)) - r;
-  over(uInk, inside(d - 0.16, 0.12) * ${f3(RAILS.backA)});            // the ink backing: reads over any tile of the dome
-  over(uInk * 0.5, inside(d, 0.02) * ${f3(RAILS.trackA)});           // the empty track: darker than the backing
-  float fill = 1.0 - smoothstep(s.x - 0.006, s.x + 0.006, vV);
-  // the fill: a bright core with a soft falloff to the rail's edge (a lit filament, not a pole)
-  float ax = abs(x) / r;
-  float body = inside(d, 0.025) * (0.55 + 0.45 * exp(-ax * ax * 2.5));
-  float core = exp(-ax * ax * 9.0);
-  vec3 fc = mix(col, uPale, 0.25 * s.y);
-  over(fc, body * fill * (0.8 + 0.2 * s.y));
-  over(mix(col, uPale, 0.7), core * fill * inside(d, 0.025) * (0.5 + 0.35 * s.y));
-  // ready: a soft glow round the full rail, and the pulse climbing it once a bar as a brighter, wider band
-  over(col, inside(d - 0.28, 0.24) * s.y * 0.3 * (1.0 - inside(d, 0.025)));
-  if (s.z >= 0.0) {
-    float k = exp(-pow((vV - s.z) / ${f3(RAILS.pulseW)}, 2.0));
-    over(col, inside(d - 0.22, 0.14) * k * 0.55 * s.y);
-    over(uPale, inside(d - 0.04, 0.04) * k * 0.95 * s.y);
+  float hw = ${f3(RAILS.wDeg / 2)};
+  float d = box(vec2(vX, vY - uLen * 0.5), vec2(hw, uLen * 0.5), ${f3(RAILS.cornerDeg)});
+  over(uInk, inside(d - 0.35, 0.3) * ${f3(RAILS.backA)});      // the ink halo: reads over any tile of the dome
+  over(uInk, inside(d, 0.03) * ${f3(RAILS.trackA)});           // the dark track
+  // the fill, from the cap to the top, inside the outline
+  float y0 = ${f3(RAILS.capDeg + 0.12)}, y1 = uLen - ${f3(RAILS.inset)};
+  float fy = y0 + s.x * (y1 - y0);
+  float inX = 1.0 - smoothstep(hw - ${f3(RAILS.inset + 0.04)}, hw - ${f3(RAILS.inset)}, abs(vX));
+  float above0 = smoothstep(y0 - 0.03, y0 + 0.03, vY);
+  float fill = inX * above0 * (1.0 - smoothstep(fy - 0.04, fy + 0.04, vY)) * step(0.002, s.x);
+  float ax = abs(vX) / (hw - ${f3(RAILS.inset)});
+  over(mix(col, uPale, 0.18 * (1.0 - ax * ax) + 0.22 * s.y), fill * 0.95);
+  // the drained part while the power-up runs: a faint ghost of the colour, so the drain reads
+  float ghost = inX * smoothstep(fy - 0.04, fy + 0.04, vY) * (1.0 - smoothstep(y1 - 0.03, y1 + 0.03, vY)) * above0;
+  over(col, ghost * ${f3(RAILS.ghostA)} * s.w);
+  // the fill's light top edge while it charges or drains
+  over(mix(col, uPale, 0.6), inX * exp(-pow((vY - fy) / 0.1, 2.0)) * step(0.01, s.x) * (1.0 - s.y) * 0.8);
+  // the pale outline, always
+  over(uPale, (1.0 - smoothstep(0.035, 0.1, abs(d))) * ${f3(RAILS.outlineA)});
+  // the cap: a pale line over it and the grip's letter (L the left hand, R the right)
+  over(uPale, inX * exp(-pow((vY - ${f3(RAILS.capDeg)}) / 0.05, 2.0)) * 0.55);
+  vec2 gp = vec2(vX, vY - ${f3(RAILS.capDeg * 0.5 + 0.03)}) / 1.0;
+  float gd = left ? glyphL(gp) : glyphR(gp);
+  over(mix(col, uPale, 0.6), 1.0 - smoothstep(0.07, 0.12, gd));
+  // ready: a soft steady glow round the full bar
+  float outside = 1.0 - inside(d, 0.03);
+  over(col, inside(d - 0.55, 0.45) * outside * ${f3(RAILS.glowA)} * s.y);
+  // the moment of ready: a bright band runs up the fill, then the top blooms
+  if (mo.x > 0.003 || mo.y > 0.003) {
+    float front = y0 + s.z * (y1 - y0);
+    float band = exp(-pow((vY - front) / 1.1, 2.0)) * mo.x;
+    over(col, band * inside(d - 0.6, 0.4) * outside * 0.7);
+    over(uPale, band * inX * 0.85);
+    float r = length(vec2(vX, vY - y1));
+    over(col, exp(-pow(r / 1.5, 2.0)) * mo.y * 0.8);
+    over(uPale, exp(-pow(r / 0.6, 2.0)) * mo.y * 0.9);
   }
   float a = A * uAlpha * on;
   if (a < 0.003) discard;
@@ -165,7 +227,7 @@ const DEG = Math.PI / 180;
 
 /**
  * createRails({ THREE, parent, renderOrder }) -> { mesh, frame(dt, v), stats(), dispose() }. v (read, never kept):
- * { show 0..1, face (degrees, as heartFaceDeg), r, cut, t, low 0..1, tone (cut.tone, for the laser's colour) }.
+ * { show 0..1, face (degrees, as heartFaceDeg), r, cut, t, low 0..1, tone }.
  */
 export function createRails({ THREE, parent, renderOrder = 60 }) {
   const N = RAILS.rows, per = (N + 1) * 2, n = per * 2;
@@ -188,7 +250,9 @@ export function createRails({ THREE, parent, renderOrder = 60 }) {
   geo.setIndex(index);
   const U = {
     uAz: { value: 16 * DEG }, uHalfW: { value: (RAILS.quadDeg / 2) * DEG }, uLo: { value: 0 }, uHi: { value: 0.5 }, uR: { value: 4.95 },
-    uL: { value: new THREE.Vector4(0, 0, -1, 0) }, uRt: { value: new THREE.Vector4(0, 0, -1, 0) }, uOn: { value: new THREE.Vector2() },
+    uPadF: { value: RAILS.footPadDeg * DEG }, uPadT: { value: RAILS.topPadDeg * DEG },
+    uL: { value: new THREE.Vector4(0, 0, 0, 0) }, uRt: { value: new THREE.Vector4(0, 0, 0, 0) },
+    uML: { value: new THREE.Vector4(0, 0, 0, 0) }, uMR: { value: new THREE.Vector4(0, 0, 0, 0) }, uOn: { value: new THREE.Vector2() },
     uColL: { value: new THREE.Color(RAIL_BLUE.r, RAIL_BLUE.g, RAIL_BLUE.b) }, uColR: { value: new THREE.Color(RAIL_ORANGE.r, RAIL_ORANGE.g, RAIL_ORANGE.b) },
     uInk: { value: new THREE.Color(INK_LIN.r, INK_LIN.g, INK_LIN.b) }, uPale: { value: new THREE.Color(PALE_LIN.r, PALE_LIN.g, PALE_LIN.b) },
     uAlpha: { value: 0 }, uLen: { value: 30 },
@@ -204,10 +268,12 @@ export function createRails({ THREE, parent, renderOrder = 60 }) {
 
   const place = { az: 0, lo: 0, hi: 0, dist: 0, len: 0 };
   const lv = { show: 0, fill: 0, ready: false, run: false };
-  const bar = { bar: 0, phase: 0 };
-  const st = { alpha: 0, onL: 0, onR: 0, fillL: 0, fillR: 0, readyL: 0, readyR: 0, wasL: false, wasR: false, wasRunL: false, wasRunR: false, readies: 0, pulse: -1 };
-  // a fill eases toward its level, but a ready snaps full (it was already nearly full) and a new run's drain starts full
+  const pm = { front: 0, band: 0, bloom: 0 };
+  const st = { alpha: 0, onL: 0, onR: 0, fillL: 0, fillR: 0, readyL: 0, readyR: 0, wasL: false, wasR: false, wasRunL: false, wasRunR: false,
+    ageL: -1, ageR: -1, readies: 0, moments: 0 };
+  // a fill eases toward its level, but a new run's drain starts full
   const easeFill = (cur, want, dt) => ramp(cur, want, dt, RAILS.riseS, RAILS.riseS);
+  const aged = (a, d) => (a >= 0 ? (a + d > RAILS.pulseS ? -1 : a + d) : -1);
 
   function frame(dt, v) {
     const d = dt > 0 ? dt : 0;
@@ -215,35 +281,37 @@ export function createRails({ THREE, parent, renderOrder = 60 }) {
     st.alpha = ramp(st.alpha, show, d, RAILS.riseS, RAILS.riseS);
     U.uAlpha.value = st.alpha;
     mesh.visible = st.alpha > 0.003;
-    if (!mesh.visible) return;
+    if (!mesh.visible) { st.ageL = st.ageR = -1; return; }
     const cut = v.cut || {};
     const t = Number.isFinite(v.t) ? v.t : 0;
     const low = (Number(v.low) || 0) > 0.5;
     railPlace(v.face, v.r, place);
     U.uAz.value = place.az * DEG; U.uLo.value = place.lo * DEG; U.uHi.value = place.hi * DEG; U.uR.value = place.dist; U.uLen.value = place.len;
-    const anyReady = !!(cut.still && cut.still.ready) || !!(cut.laser && cut.laser.ready);
-    const phase = anyReady && !low && cut.grid ? barAt(cut.grid, t, bar).phase : -1;
-    st.pulse = phase;
     // the Stillness (left)
     railLevel('left', cut, t, lv);
     st.onL = ramp(st.onL, lv.show, d, RAILS.riseS, RAILS.riseS);
     st.fillL = lv.run && !st.wasRunL ? 1 : easeFill(st.fillL, lv.fill, d);
     st.wasRunL = lv.run;
     st.readyL = ramp(st.readyL, lv.ready ? 1 : 0, d, RAILS.riseS, RAILS.riseS);
-    if (lv.ready && !st.wasL) st.readies++;
+    st.ageL = lv.ready ? aged(st.ageL, d) : -1;
+    if (lv.ready && !st.wasL) { st.readies++; if (!low) { st.ageL = 0; st.moments++; } }
     st.wasL = lv.ready;
-    U.uL.value.set(st.fillL, st.readyL, lv.ready ? phase : -1, lv.run ? 1 : 0);
-    // the Laser (right), only once lane BLADE's cut.laser is there
+    pulseAt(st.ageL, pm);
+    U.uL.value.set(st.fillL, st.readyL, pm.front, lv.run ? 1 : 0);
+    U.uML.value.set(pm.band, pm.bloom, 0, 0);
+    // the Laser (right), only once cut.laser is there
     railLevel('right', cut, t, lv);
     st.onR = ramp(st.onR, lv.show, d, RAILS.riseS, RAILS.riseS);
     st.fillR = lv.run && !st.wasRunR ? 1 : easeFill(st.fillR, lv.fill, d);
     st.wasRunR = lv.run;
     st.readyR = ramp(st.readyR, lv.ready ? 1 : 0, d, RAILS.riseS, RAILS.riseS);
-    if (lv.ready && !st.wasR) st.readies++;
+    st.ageR = lv.ready ? aged(st.ageR, d) : -1;
+    if (lv.ready && !st.wasR) { st.readies++; if (!low) { st.ageR = 0; st.moments++; } }
     st.wasR = lv.ready;
-    U.uRt.value.set(st.fillR, st.readyR, lv.ready ? phase : -1, lv.run ? 1 : 0);
+    pulseAt(st.ageR, pm);
+    U.uRt.value.set(st.fillR, st.readyR, pm.front, lv.run ? 1 : 0);
+    U.uMR.value.set(pm.band, pm.bloom, 0, 0);
     U.uOn.value.set(st.onL, st.onR);
-    // pass 24 (lane CUES): the Laser's rail is orange (fixed), no longer the preset's second colour
   }
 
   const r2 = (x) => Math.round(x * 100) / 100;
@@ -251,9 +319,10 @@ export function createRails({ THREE, parent, renderOrder = 60 }) {
     mesh, frame,
     stats: () => ({
       visible: mesh.visible, draws: mesh.visible ? 1 : 0, alpha: r2(st.alpha), tris: index.length / 3,
-      left: { on: r2(st.onL), fill: r2(st.fillL), ready: r2(st.readyL) }, right: { on: r2(st.onR), fill: r2(st.fillR), ready: r2(st.readyR) },
-      pulse: r2(st.pulse), readies: st.readies,
-      place: { az: r2(place.az), lo: r2(place.lo), hi: r2(place.hi), dist: r2(place.dist) },
+      left: { on: r2(st.onL), fill: r2(st.fillL), ready: r2(st.readyL), moment: r2(st.ageL), run: U.uL.value.w },
+      right: { on: r2(st.onR), fill: r2(st.fillR), ready: r2(st.readyR), moment: r2(st.ageR), run: U.uRt.value.w },
+      readies: st.readies, moments: st.moments,
+      place: { az: r2(place.az), lo: r2(place.lo), hi: r2(place.hi), dist: r2(place.dist), wDeg: RAILS.wDeg },
     }),
     dispose() { if (mesh.parent) mesh.parent.remove(mesh); geo.dispose(); mat.dispose(); },
   };

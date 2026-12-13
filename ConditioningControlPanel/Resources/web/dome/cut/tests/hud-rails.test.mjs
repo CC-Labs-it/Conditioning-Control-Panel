@@ -10,7 +10,7 @@ import { registerHooks } from 'node:module';
 import { createCut, makeGrid } from '../core/contract.js';
 import { STILL } from '../core/flow.js';
 import { faceDeg } from '../sync/heart.js';
-import { RAILS, railPlace, railLevel, RAIL_BLUE, RAIL_ORANGE } from '../hud/rails.js';
+import { RAILS, railPlace, railLevel, pulseAt, RAIL_BLUE, RAIL_ORANGE } from '../hud/rails.js';
 import { READY_AIM, READY_SEAM, aimReady, readySeamAz, createReadyAim } from '../play/readyAim.js';
 import { BOARD, boardPlace } from '../hud/board.js';
 
@@ -36,9 +36,13 @@ test('the rails hang just outside the picture\'s side edges, from its foot to it
   for (const aspect of [9 / 16, 16 / 9]) {
     const f = faceDeg(aspect);
     const p = railPlace(f, 5);
-    assert.ok(p.az - RAILS.wDeg / 2 * (1 + RAILS.readyWide) > f.halfAz + 0.5, 'clear of the edge (aspect ' + aspect + ')');
+    assert.ok(p.az - RAILS.wDeg / 2 > f.halfAz + 0.5, 'clear of the edge (aspect ' + aspect + ')');
     assert.ok(p.az < f.halfAz + 2.5, 'and close beside it');
-    assert.ok(Math.abs(p.lo - f.lo) < 1e-9 && Math.abs(p.hi - f.hi) < 1e-9 && RAILS.wDeg <= 0.25, 'the rail ends at the picture\'s top and bottom edges, and is fine');
+    assert.ok(Math.abs(p.lo - f.lo) < 1e-9 && Math.abs(p.hi - f.hi) < 1e-9, 'the bar runs the picture\'s full height');
+    assert.ok(RAILS.wDeg >= 1.4 && RAILS.wDeg <= 1.8, 'pass 25: a real bar, about 1.6 degrees wide');
+    // the bloom over the top stays beside the board (never over it) and the strip's foot stays clear of the waveform
+    assert.ok(p.az - RAILS.quadDeg / 2 > BOARD.quadW / 2 + 1, 'beside the board: ' + (p.az - RAILS.quadDeg / 2).toFixed(2));
+    assert.ok(RAILS.footPadDeg <= 0.5 && RAILS.topPadDeg <= 2.5);
     assert.ok(p.dist < 5 && p.dist > 4.6, 'in front of the picture, behind every target');
     // the board above and the rails beside never meet
     const b = boardPlace(f, 5);
@@ -64,6 +68,26 @@ test('a rail fills with the charge, is full when ready, drains while its power-u
   const r = railLevel('right', cut, 12);
   assert.equal(r.run, true); assert.equal(r.fill, 0.75);
   assert.equal(railLevel('right', cut, 18).fill, 0);
+});
+
+// ---- pass 25: the moment of ready ----------------------------------------------------------------------------------
+test('pass 25: at the moment of ready a pulse climbs the bar, blooms at its top, and is done in about a second', () => {
+  assert.deepEqual({ ...pulseAt(-1) }, { front: 0, band: 0, bloom: 0 });
+  assert.ok(RAILS.pulseS >= 0.9 && RAILS.pulseS <= 1.3 && RAILS.climbS >= 0.3);
+  let prev = -1, maxBloom = 0, bloomAt = 0;
+  for (let a = 0; a <= RAILS.pulseS; a += 1 / 72) {
+    const p = pulseAt(a);
+    assert.ok(p.front >= prev - 1e-12, 'the front only climbs'); prev = p.front;
+    if (p.bloom > maxBloom) { maxBloom = p.bloom; bloomAt = a; }
+  }
+  assert.ok(Math.abs(pulseAt(RAILS.climbS).front - 1) < 1e-9, 'at the top by climbS');
+  assert.ok(pulseAt(0.1).band > 0.9 && pulseAt(0.1).bloom === 0, 'the band first');
+  assert.ok(maxBloom > 0.95 && bloomAt >= RAILS.climbS - 0.1, 'then the bloom at the top');
+  assert.equal(pulseAt(RAILS.pulseS + 0.01).bloom, 0); assert.ok(pulseAt(RAILS.pulseS - 1e-6).bloom < 0.01, 'and out smoothly');
+  // the shader draws the grip letters and the drain's ghost, with no texture
+  const src = fs.readFileSync(path.join(here, '..', 'hud', 'rails.js'), 'utf8');
+  assert.ok(src.includes('glyphL(gp)') && src.includes('glyphR(gp)'), 'L and R at the foot');
+  assert.ok(!/Texture|map:/.test(src.split('const VERT')[1]), 'no texture');
 });
 
 // ---- the aim -------------------------------------------------------------------------------------------------------
@@ -161,7 +185,18 @@ test('mounted: one draw for both rails in play, none out of play, none with boar
   cut.flowDev({ charge: true }); run(0.6);
   r = h.api.state().look.rails;
   assert.equal(r.left.fill, 1); assert.equal(r.left.ready, 1); assert.equal(r.readies, 1);
-  assert.ok(r.pulse >= 0 && r.pulse <= 1, 'the pulse is on the bar');
+  assert.equal(r.moments, 1, 'pass 25: the moment of ready, once');
+  assert.ok(r.left.moment >= 0 && r.left.moment < RAILS.pulseS, 'the pulse is running: ' + r.left.moment);
+  run(0.6);
+  r = h.api.state().look.rails;
+  assert.equal(r.left.moment, -1, 'then a steady full bar'); assert.equal(r.left.fill, 1); assert.equal(r.moments, 1);
+  // the slow-mo runs: the left bar drains from the top
+  assert.equal(cut.stillStart('left'), true);
+  run(0.3);
+  const f0 = h.api.state().look.rails.left.fill;
+  run(1.0);
+  r = h.api.state().look.rails;
+  assert.equal(r.left.run, 1); assert.ok(r.left.fill < f0 && r.left.fill > 0, 'draining: ' + f0 + ' -> ' + r.left.fill);
   cut.setMode('watch'); run(0.5);
   assert.equal(h.api.state().look.rails.draws, 0, 'no rails in a theater run');
   h.dispose();

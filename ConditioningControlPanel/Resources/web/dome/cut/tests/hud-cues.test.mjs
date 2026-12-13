@@ -8,11 +8,11 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { registerHooks } from 'node:module';
 import { createCut, makeGrid } from '../core/contract.js';
-import { CORNERS, cornersLive, swellAt, coverOf, createCornerState, cornerCentre, cornerQuad } from '../hud/corners.js';
+import { CORNERS, CORNER_KNOBS, cornersLive, swellAt, coverOf, createCornerState, cornerCentre, cornerPatch, cornerKnobs, glowAt } from '../hud/corners.js';
 import { CUE_HEX, CUE_RGB, cueLin } from '../hud/cueColours.js';
 import { READY_AIM, createReadyAim } from '../play/readyAim.js';
 import { RAIL_BLUE, RAIL_ORANGE } from '../hud/rails.js';
-import { SOUND, CHIME_FILES, POP_FILES, createChimes } from '../play/sound.js';
+import { SOUND, CHIME_FILES, POP_FILES, DUCK_K, createChimes } from '../play/sound.js';
 
 class Ctx2D {
   constructor(c) { this.canvas = c; this.font = ''; }
@@ -36,28 +36,62 @@ const readyCut = (still, laser) => ({ phase: 'play', flowOn: true, theater: fals
   still: { ready: still, on: false, catching: false }, laser: { ready: laser, on: false } });
 
 // ---- where the corners hang -------------------------------------------------------------------------------------------
-test('each corner hangs about 31 degrees to its side and 27 down, 1.5 m out, under 34 degrees across, facing the eye', () => {
+test('pass 25: each corner is brightest about 24 degrees to its side and 20 down (about 31 off the line of sight), 1.5 m out', () => {
+  assert.equal(CORNERS.azDeg, 24); assert.equal(CORNERS.elDeg, -20);
   for (const side of [-1, 1]) {
     const c = cornerCentre(side);
     const L = Math.hypot(c.x, c.y, c.z);
     assert.ok(Math.abs(L - CORNERS.distM) < 1e-9 && CORNERS.distM >= 1.2 && CORNERS.distM <= 2, 'comfortable depth, not at the lens');
     assert.ok(Math.sign(c.x) === side, 'on its own side (left is the slow-mo)');
-    assert.ok(Math.abs(Math.atan2(c.x, -c.z) * DEG - side * 31) < 1e-6);
-    assert.ok(Math.abs(Math.asin(c.y / L) * DEG + 27) < 1e-6);
-    const q = cornerQuad(side);
-    const span = (a, b) => Math.acos((a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (Math.hypot(...a) * Math.hypot(...b))) * DEG;
-    assert.ok(span(q[0], q[1]) < 34 && span(q[0], q[2]) < 34, 'under 34 degrees across: ' + span(q[0], q[1]).toFixed(1));
-    // the quad faces the eye: its normal is along the line of sight
-    const e1 = q[1].map((v, i) => v - q[0][i]), e2 = q[2].map((v, i) => v - q[0][i]);
-    const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
-    const cos = Math.abs(n[0] * c.x + n[1] * c.y + n[2] * c.z) / (Math.hypot(...n) * L);
-    assert.ok(cos > 0.999, 'faces the eye');
-    // every corner of the quad inside the emulator's view (90 degrees tall, 16:9) and a Quest 3 eye's (about 45 down, 50 out)
-    for (const p of q) {
-      const az = Math.atan2(p[0], -p[2]) * DEG, el = Math.atan2(p[1], Math.hypot(p[0], p[2])) * DEG;
-      assert.ok(Math.abs(az) < 60 && el > -50, 'the quad\'s far edge may leave the view, its bright middle stays inside: ' + az.toFixed(1) + ', ' + el.toFixed(1));
-    }
+    assert.ok(Math.abs(Math.atan2(c.x, -c.z) * DEG - side * 24) < 1e-6);
+    assert.ok(Math.abs(Math.asin(c.y / L) * DEG + 20) < 1e-6);
+    const off = Math.acos(-c.z / L) * DEG;
+    assert.ok(off > 28 && off < 34, 'well inside a Quest 3 lens (pass 24 was about 50): ' + off.toFixed(1));
+    // the patch: points of the sphere round the head, about 44 degrees across round the brightest point
+    const { pts, ang } = cornerPatch(side);
+    assert.equal(pts.length, (CORNERS.grid + 1) ** 2);
+    for (const p of pts) assert.ok(Math.abs(Math.hypot(...p) - CORNERS.distM) < 1e-9, 'on the sphere (one depth)');
+    const azs = ang.map((a) => a[0]), els = ang.map((a) => a[1]);
+    assert.ok(Math.abs(Math.max(...azs) - Math.min(...azs) - 2 * CORNERS.halfDeg) < 1e-9 && CORNERS.halfDeg * 2 >= 40 && CORNERS.halfDeg * 2 <= 48);
+    assert.ok(Math.abs(Math.max(...els) - Math.min(...els) - 2 * CORNERS.halfDeg) < 1e-9);
   }
+});
+
+test('pass 25: the hue reaches in toward the middle as a soft wash and is gone before the middle 12 degrees', () => {
+  for (const side of [-1, 1]) {
+    const peak = glowAt(side, side * 24, -20).hue;
+    assert.ok(peak > 0.95, 'full at its brightest point: ' + peak);
+    // the wash toward the middle: still there half way in, gone before the centre
+    const half = glowAt(side, side * 12, -10).hue;
+    assert.ok(half > 0.1 && half < peak, 'half way to the middle: ' + half.toFixed(3));
+    for (const [az, el] of [[0, 0], [side * 4, -4], [0, -6], [side * 6, 0], [side * 3, -5]]) {
+      assert.equal(glowAt(side, az, el, 1).hue, 0, 'never in the middle 12 degrees, not even swelling: ' + az + ',' + el);
+      assert.equal(glowAt(side, az, el, 1).ink, 0);
+    }
+    assert.ok(glowAt(side, side * 7, -6).hue < 0.05, 'nearly nothing just outside it');
+    // nothing at the patch's own edge (no shape to read)
+    assert.ok(glowAt(side, side * (24 - CORNERS.halfDeg), -20).hue < 1e-6 && glowAt(side, side * 24, -20 - CORNERS.halfDeg, 1).hue < 1e-6);
+    // the swell is bigger as well as brighter
+    assert.ok(glowAt(side, side * 15, -14, 1).hue > glowAt(side, side * 15, -14, 0).hue * 1.2);
+    // the dark under-wash reaches past the hue's middle, so the hue sits in its own shade
+    const g = glowAt(side, side * 24, -31);
+    assert.ok(g.ink > g.hue, 'a rim of shade round the hue');
+  }
+  assert.ok(CORNERS.inkR > CORNERS.inkL && CORNERS.inkR >= 0.5, 'the stronger under-wash under the orange (a gold room)');
+});
+
+test('pass 25: the address knobs cornerdeg=<side>,<down> and cornergain=<n>', () => {
+  assert.deepEqual(cornerKnobs(''), { azDeg: 24, elDeg: -20, gain: 1 });
+  assert.deepEqual(cornerKnobs('cornerdeg=30,15&cornergain=1.5'), { azDeg: 30, elDeg: -15, gain: 1.5 });
+  assert.deepEqual(cornerKnobs(new URLSearchParams('cornerdeg=18')), { azDeg: 18, elDeg: -20, gain: 1 });
+  assert.deepEqual(cornerKnobs('cornerdeg=99,-99&cornergain=9'), { azDeg: CORNER_KNOBS.sideMax, elDeg: -CORNER_KNOBS.downMax, gain: CORNER_KNOBS.gainMax });
+  assert.deepEqual(cornerKnobs('cornerdeg=x,y&cornergain=nope'), { azDeg: 24, elDeg: -20, gain: 1 }, 'unreadable: as built');
+  assert.equal(cornerKnobs('cornergain=0').gain, CORNER_KNOBS.gainMin);
+  // the knobs move the brightest point
+  const p = { azDeg: 30, elDeg: -15, gain: 1 };
+  assert.ok(glowAt(1, 30, -15, 0, p).hue > 0.95);
+  const c = cornerCentre(-1, undefined, p);
+  assert.ok(Math.abs(Math.atan2(c.x, -c.z) * DEG + 30) < 1e-6);
 });
 
 // ---- the state -------------------------------------------------------------------------------------------------------
@@ -95,11 +129,13 @@ test('the corner follows cut.still (left) and cut.laser (right): fades in over 0
   assert.equal(m, 2); assert.ok(s.cover(1) > 0 && s.cover(0) === 0);
 });
 
-test('the breath is slow and gentle; nothing in the glow changes faster than 0.3 s', () => {
+test('pass 25: the swell lasts about a second, then a steady glow; nothing in the glow changes faster than 0.3 s', () => {
   assert.ok(CORNERS.riseS >= 0.3 && CORNERS.fallS >= 0.3 && CORNERS.hushS >= 0.3 && CORNERS.swellUpS >= 0.3 && CORNERS.swellDownS >= 0.3);
-  // a full sweep of the breath moves the settled cover by under half of it
-  const a = coverOf(1, 0, 0, false), b = coverOf(1, 0, 1, false);
-  assert.ok(b > a && (b - a) / CORNERS.base < 0.5);
+  const len = CORNERS.swellUpS + CORNERS.swellDownS;
+  assert.ok(len >= 0.9 && len <= 1.3, 'about a second: ' + len);
+  // steady: the bar's breath no longer moves the settled cover
+  assert.equal(coverOf(1, 0, 0, false), coverOf(1, 0, 1, false));
+  assert.ok(CORNERS.swell > CORNERS.base * 1.25, 'brighter at the moment');
   // the swell starts and ends at zero and is smooth
   assert.equal(swellAt(-1), 0); assert.equal(swellAt(0), 0);
   assert.ok(Math.abs(swellAt(CORNERS.swellUpS) - 1) < 1e-9);
@@ -178,26 +214,32 @@ test('one colour language: blue for the slow-mo, orange for the Laser, on the ai
 });
 
 // ---- the chimes ------------------------------------------------------------------------------------------------------
-function fakeAudio() {
-  const log = { started: [], stopped: 0, gains: [], pans: [] };
+function fakeAudio({ music = true } = {}) {
+  const log = { started: [], stopped: 0, gains: [], pans: [], music: [] };
   const node = () => ({ connect() {}, disconnect() {} });
   const ctx = {
     currentTime: 0, state: 'running',
     createGain() { const g = { ...node(), gain: { value: 1, setValueAtTime(v) { this.value = v; } } }; log.gains.push(g); return g; },
     createStereoPanner() { const p = { ...node(), pan: { value: 0 } }; log.pans.push(p); return p; },
     createBufferSource() { const s = { ...node(), buffer: null, playbackRate: { value: 1 }, start() { log.started.push(s.buffer); }, stop() { log.stopped++; } }; return s; },
-    decodeAudioData(b, res) { res({ name: b.name || 'buf' }); },
+    decodeAudioData(b, res) { res({ name: b.name || 'buf', duration: /chime1/.test(b.name) ? 1.46 : 1.63 }); },
   };
-  return { audio: { ready: true, ctx, sfx: node() }, log };
+  // the music bus's gain (core/audio.js LEVELS.music 0.8), logging its automation
+  const mg = { value: 0.8,
+    cancelAndHoldAtTime(t) { log.music.push(['hold', t]); },
+    cancelScheduledValues(t) { log.music.push(['cancel', t]); },
+    setValueAtTime(v, t) { log.music.push(['set', v, t]); },
+    linearRampToValueAtTime(v, t) { log.music.push(['ramp', v, t]); } };
+  return { audio: { ready: true, ctx, sfx: node(), music: music ? { ...node(), gain: mg } : null }, log };
 }
 const fakeFetch = (u) => Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve({ name: u, slice() { return { name: u }; } }) });
 const settle = () => new Promise((r) => setTimeout(r, 10));
 
-test('the chimes are CCP\'s own chime1 (slow-mo) and chime3 (Laser), quiet, into the sfx bus, stopped under a card', async () => {
+test('pass 25: the chimes are CCP\'s own chime1 (slow-mo) and chime3 (Laser), louder, into the sfx bus, stopped under a card', async () => {
   assert.equal(CHIME_FILES.slow, '/__sounds/chime1.mp3');
   assert.equal(CHIME_FILES.laser, '/__sounds/chime3.mp3');
   assert.ok(POP_FILES[0].startsWith('/__sounds/'), 'beside the pops');
-  assert.ok(Math.abs(SOUND.chimeGain / SOUND.popGain - 0.35) < 0.02, 'about 0.35 of a pop');
+  assert.equal(SOUND.chimeGain, 0.6, 'pass 25: about 0.6 (pass 24: 0.26)');
   const { audio, log } = fakeAudio();
   const cut = { audio };
   const c = createChimes({ cut, fetchFn: fakeFetch });
@@ -220,6 +262,45 @@ test('the chimes are CCP\'s own chime1 (slow-mo) and chime3 (Laser), quiet, into
   // the chime path is a recording: no oscillator anywhere in the sound file
   const src = fs.readFileSync(path.join(here, '..', 'play', 'sound.js'), 'utf8');
   assert.ok(!/createOscillator|OscillatorNode/.test(src));
+});
+
+test('pass 25: the song ducks about 5 dB under each chime, eased over 0.15 s, held for the chime, lifted under a card', async () => {
+  assert.equal(SOUND.duckDb, -5); assert.equal(SOUND.duckS, 0.15);
+  assert.ok(Math.abs(DUCK_K - 0.5623) < 1e-3);
+  const { audio, log } = fakeAudio();
+  const c = createChimes({ cut: { audio }, fetchFn: fakeFetch });
+  c.warm(); await settle();
+  audio.ctx.currentTime = 10;
+  assert.equal(c.play('slow'), true);
+  const low = 0.8 * DUCK_K;
+  const ramps = log.music.filter((e) => e[0] === 'ramp');
+  assert.deepEqual(log.music[0], ['hold', 10], 'from where the song is now');
+  assert.ok(Math.abs(ramps[0][1] - low) < 1e-9 && Math.abs(ramps[0][2] - 10.15) < 1e-9, 'down over 0.15 s');
+  const held = log.music.find((e) => e[0] === 'set');
+  assert.ok(Math.abs(held[1] - low) < 1e-9 && Math.abs(held[2] - (10 + 0.15 + 1.46)) < 1e-9, 'held for the chime\'s own length');
+  assert.ok(Math.abs(ramps[1][1] - 0.8) < 1e-9 && Math.abs(ramps[1][2] - (10 + 0.3 + 1.46)) < 1e-9, 'back up over 0.15 s');
+  // a second chime inside the duck: the duck is extended from the same level, never ducked twice
+  audio.ctx.currentTime = 11;
+  audio.music.gain.value = low;
+  c.play('laser');
+  const r2 = log.music.filter((e) => e[0] === 'ramp').slice(-2);
+  assert.ok(Math.abs(r2[0][1] - low) < 1e-9, 'still the first duck\'s level, not ducked twice');
+  assert.ok(Math.abs(r2[1][1] - 0.8) < 1e-9 && Math.abs(r2[1][2] - (11 + 0.3 + 1.63)) < 1e-9);
+  // a card: the song comes back up at once
+  audio.ctx.currentTime = 11.5;
+  c.hush();
+  const last = log.music.at(-1);
+  assert.ok(last[0] === 'ramp' && Math.abs(last[1] - 0.8) < 1e-9 && Math.abs(last[2] - 11.65) < 1e-9, 'lifted over 0.15 s');
+  const s = c.stats();
+  assert.equal(s.duck.ducks, 2); assert.equal(s.duck.lifts, 1); assert.equal(s.gain, 0.6);
+  assert.deepEqual(s.duck.lens, { slow: 1.46, laser: 1.63 });
+  // no music bus (a page with no song): the chime still plays, nothing throws
+  const bare = fakeAudio({ music: false });
+  const c2 = createChimes({ cut: { audio: bare.audio }, fetchFn: fakeFetch });
+  c2.warm(); await settle();
+  assert.equal(c2.play('slow'), true);
+  assert.equal(c2.stats().duck.missing, 1);
+  c2.hush();
 });
 
 // ---- mounted in the hud ----------------------------------------------------------------------------------------------
@@ -261,11 +342,14 @@ test('mounted: the corners ride the head, one draw for both, none at rest, and O
     assert.equal(c.played, 2); assert.equal(log.started.at(-1).name, '/__sounds/chime3.mp3');
     assert.ok(c.corners.right.cover > 0.2);
     assert.equal(c.corners.draws, 1, 'one draw for both corners');
+    assert.equal(c.corners.range.count, CORNERS.grid * CORNERS.grid * 12, 'both sides in the one draw');
     // the slow-mo is used: the left goes out, no chime
     assert.equal(cut.stillStart('left'), true);
     run(0.6);
     c = h.api.cues();
     assert.equal(c.corners.left.cover, 0); assert.equal(c.played, 2);
+    const per = CORNERS.grid * CORNERS.grid * 6;
+    assert.deepEqual(c.corners.range, { start: per, count: per }, 'pass 25: only the side that shows is drawn (one draw)');
     // a card: everything out on real time, a sounding chime stopped
     h.api.hush(0.05, true); for (let i = 0; i < 10; i++) h.api.hush(0.05, true);
     c = h.api.cues();

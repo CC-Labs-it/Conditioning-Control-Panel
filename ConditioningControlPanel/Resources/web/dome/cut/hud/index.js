@@ -73,7 +73,7 @@ import { RUSH } from '../core/contract.js';
 import { roomRate, createLadder, createSetTotal, holdLights, ramp, boardKnob, boardDev } from '../sync/room.js';   // pass 20 (lane ROOM); pass 22 (SCORE): the knobs
 import { createBoard } from './board.js';   // pass 22 (lane SCORE): the scoreboard over the video
 import { createRails } from './rails.js';   // pass 23 (lane HUD): the charge rails on the picture's sides
-import { createCorners, cornersLive } from './corners.js';   // pass 24 (lane CUES): the head-locked corner glows
+import { createCorners, cornersLive, cornerKnobs } from './corners.js';   // pass 24 (lane CUES): the head-locked corner glows
 import { createChimes } from '../play/sound.js';   // pass 24 (lane CUES): the ready chimes
 
 const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
@@ -102,7 +102,7 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
   const railView = { show: 0, face: null, r: 5, cut, t: 0, low: 0, tone: null };
   // pass 24 (lane CUES): blue lower left while the slow-mo is ready, orange lower right while the Laser is, riding with
   // the head (xr.head: on the flat page nothing draws there); one quiet recorded chime at each moment of ready
-  const corners = createCorners({ THREE, parent: (xr && xr.head) || null });
+  const corners = createCorners({ THREE, parent: (xr && xr.head) || null, place: cornerKnobs(q) });   // pass 25: cornerdeg=, cornergain=
   const chimes = createChimes({ cut });
   const cues = { chimes: 0, hushes: 0 };
   const _cbar = { bar: 0, phase: 0 };
