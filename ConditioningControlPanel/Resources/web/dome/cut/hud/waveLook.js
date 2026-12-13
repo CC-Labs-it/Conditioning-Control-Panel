@@ -67,6 +67,9 @@ uniform vec2 uSize;
 uniform vec4 uL;                 // halfW, halfH, windowS, low (0..1)
 uniform vec4 uP;                 // a kick's peak (base, slope) and a target's (base, slope), in halfH
 uniform float uAlpha, uGlow, uBloom, uHit, uSongT, uMorph, uPerfect;
+uniform float uHold, uWarm;      // pass 20 (lane ROOM): the Stillness's held line, the multiplier's warmth
+uniform vec4 uLights;            // the hold's four lights, 1 lit .. 0 out
+uniform vec2 uFlour;             // a phrase's flourish: where along the band (0 middle .. 1 ends), how strong
 uniform vec4 uCurve[S];          // level, bass, mid, high across the window
 uniform vec4 uKick[K];           // seconds ahead, strength, target, 0
 uniform vec4 uMark[M];           // x degrees, life 1..0, gold, 0
@@ -79,6 +82,7 @@ vec4 curve(float a) {
   return mix(uCurve[i], uCurve[i + 1], f - float(i));
 }
 float inside(float d, float soft) { return 1.0 - smoothstep(-soft, soft, d); }
+float light(vec2 p, float x, float on) { float r = length(p - vec2(x, 0.0)); return on * (inside(r - 0.2, 0.05) * 0.9 + 0.35 * exp(-max(r - 0.2, 0.0) / 0.4)); }
 
 void main() {
   vec2 p = (vUv - 0.5) * uSize;
@@ -93,6 +97,9 @@ void main() {
   float body = HH * (0.06 + 0.3 * cv.y + 0.08 * cv.x) * (0.5 + 0.5 * ends) * (1.0 + 0.2 * uBloom);
   float rip = HH * (1.0 - 0.5 * LOW) * (0.1 * cv.z * sin(tau * 8.5) + 0.055 * cv.w * sin(tau * 16.0 + 1.3));
   float env = max(0.04, body + rip);
+  // pass 20: the multiplier warms and thickens the band; a Stillness holds it to a thin line that still twitches
+  env *= 1.0 + 0.35 * uWarm;
+  env = mix(env, HH * 0.05 + 0.3 * abs(rip) + 0.06 * HH * uHit, uHold);
 
   // the kicks: peaks travelling inward on both sides, meeting on the now line exactly on their time
   // (a target's: far taller, a pillar of light under it and a small diamond on its tip, brightening as it nears)
@@ -115,6 +122,7 @@ void main() {
     float dd = abs(dx) + abs(p.y - full - 0.38);
     crown += tg * (inside(dd - 0.2, 0.05) + 0.35 * exp(-max(dd - 0.2, 0.0) / 0.3)) * (0.4 + 0.6 * near);
   }
+  pk *= 1.0 - 0.85 * uHold; pillar *= 1.0 - uHold; crown *= 1.0 - uHold;
   float top = max(env, pk);
   float d = yy - top;
   float side = p.y >= 0.0 ? 1.0 : 0.5;
@@ -123,6 +131,7 @@ void main() {
   float m = clamp(a + 0.12 * sin(uMorph + tau * 0.35), 0.0, 1.0);
   vec3 c = mix(uCm, uCb, smoothstep(0.0, 0.4, m));
   c = mix(c, uCe, smoothstep(0.45, 1.0, m));
+  c = mix(c, uGold, 0.35 * uWarm);
   vec3 hotc = mix(c, vec3(1.0), 0.45 * tip + 0.25 * uBloom);
 
   vec3 L = vec3(0.0);
@@ -131,7 +140,8 @@ void main() {
   inkA = 0.34 * exp(-max(d, 0.0) / 1.1) * ends;
   // fill, the tube of light on the edge, the glow outside it
   L += c * 0.32 * inside(d, 0.07) * (0.55 + 0.45 * cv.x) * side;
-  L += hotc * 0.95 * exp(-abs(d) / (0.06 + 0.03 * tip)) * side;
+  L += hotc * 0.95 * exp(-abs(d) / (0.06 + 0.03 * tip + 0.03 * uWarm)) * side;
+  L += mix(c, vec3(1.0), 0.4) * uFlour.y * exp(-abs(a - uFlour.x) / 0.05) * exp(-max(d, 0.0) / 0.3) * side;
   L += c * uGlow * (0.3 + 0.25 * uBloom) * exp(-max(d, 0.0) / (0.5 + 0.45 * uBloom)) * side;
   // the band's string, a hair along its middle
   L += c * 0.18 * exp(-abs(p.y) / 0.04);
@@ -140,6 +150,9 @@ void main() {
   L += mix(uGold, vec3(1.0), 0.35) * min(crown, 1.2);
   L *= ends;
 
+  // pass 20: the hold's four lights on the line, the rightmost going out first, one a beat
+  vec3 lc = mix(uCm, vec3(1.0), 0.6);
+  L += lc * light(p, -3.6, uLights.x) + lc * light(p, -1.2, uLights.y) + lc * light(p, 1.2, uLights.z) + lc * light(p, 3.6, uLights.w);
   // the now line, a kick's bloom on it, a gold diamond for a shot on the beat
   float hb = uHit * (1.0 - 0.5 * LOW);
   float nl = exp(-ax / 0.07) * (1.0 - smoothstep(HH * 1.7, HH * 2.1, yy));
@@ -221,6 +234,7 @@ export function createWaveLook({ THREE, parent, dist = 2.2, renderOrder = 60, ra
     uMark: { value: Array.from({ length: WAVE.marks }, () => new THREE.Vector4()) },
     uCm: { value: col(1, 0.85, 0.95) }, uCb: { value: col(1, 0.3, 0.7) }, uCe: { value: col(0.6, 0.4, 1) },
     uGold: { value: col(1, 0.82, 0.48) },
+    uHold: { value: 0 }, uWarm: { value: 0 }, uLights: { value: new THREE.Vector4() }, uFlour: { value: new THREE.Vector2() },   // pass 20 (lane ROOM)
   };
   const bandGeo = new THREE.PlaneGeometry(QUAD.halfW * 2 * mpd, QUAD.halfH * 2 * mpd);
   const bandMat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, depthTest: true, premultipliedAlpha: true });
@@ -309,6 +323,8 @@ export function createWaveLook({ THREE, parent, dist = 2.2, renderOrder = 60, ra
     U.uL.value.w = st.low;
     U.uBloom.value = v.bloom || 0; U.uHit.value = v.hit || 0; U.uPerfect.value = v.perfect || 0;
     U.uSongT.value = v.songT || 0; U.uMorph.value = v.morph || 0;
+    U.uHold.value = v.hold || 0; U.uWarm.value = v.warm || 0; U.uFlour.value.set(v.flourPos || 0, v.flourAmp || 0);   // pass 20
+    if (v.lights) U.uLights.value.set(v.lights[0], v.lights[1], v.lights[2], v.lights[3]); else U.uLights.value.set(0, 0, 0, 0);
     const C = U.uCurve.value, Kk = U.uKick.value, Mk = U.uMark.value;
     for (let i = 0; i < WAVE.samples; i++) C[i].set(v.curves[i * 4], v.curves[i * 4 + 1], v.curves[i * 4 + 2], v.curves[i * 4 + 3]);
     for (let i = 0; i < WAVE.kicks; i++) Kk[i].set(v.kicks[i * 4], v.kicks[i * 4 + 1], v.kicks[i * 4 + 2], v.kicks[i * 4 + 3]);

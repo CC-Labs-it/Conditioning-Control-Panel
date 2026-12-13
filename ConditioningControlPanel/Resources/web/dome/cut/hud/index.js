@@ -67,12 +67,16 @@ import { heartDropDeg, heartFaceDeg, hazeBus } from '../haze/bus.js';
 import { createCorner } from './corner.js';   // round 8 (lane FAR): the quiet score at the video's top left corner
 import { tonePalette } from '../sync/tone.js';
 import { createQuietChoice, quietWave, QUIET, hudParts } from './quiet.js';   // round 9 (lane HOUSE): the quiet hud
+import { RUSH } from '../core/contract.js';
+import { roomRate, createLadder, createSetTotal, holdLights, ramp } from '../sync/room.js';   // pass 20 (lane ROOM)
 
 const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 const GOLD = '#ffd27a';
+/** Pass 20 (lane ROOM): a phrase's flourish along the waveform: how long it runs out to the ends, how bright (guesses). */
+export const FLOURISH = Object.freeze({ s: 0.9, amp: 0.9 });
 const DEG_R = Math.PI / 180;
 
-export async function mount({ THREE, field, scene, dome, cut, boot, params }) {
+export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot, params }) {
   const host = field || scene;
   const switches = boot && boot.switches;
   const canvasFn = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
@@ -143,6 +147,7 @@ export async function mount({ THREE, field, scene, dome, cut, boot, params }) {
   }
   function onScore(s) {
     if (cut.theater) return;   // round 9 (lane HOUSE): no streak in a theater run
+    if (cut.flowOn) return;    // pass 20 (lane ROOM): with the round 12 rules the mode follows 'buff' (below)
     const ev = streak.score(s);
     if (!ev || rushChoice === 'off') return;
     if (ev.kind === 'begin') { cut.rush.on = true; cut.rush.since = cut.time(); tell(true, ev.level); }
@@ -152,6 +157,36 @@ export async function mount({ THREE, field, scene, dome, cut, boot, params }) {
   offs.push(cut.on('score', onScore));
   offs.push(cut.on('beat', (b) => { if (cut.phase === 'play' && rushChoice !== 'off') rush.beat(!!(b && b.downbeat)); }));
   offs.push(cut.on('phase', (p) => { if (p !== 'play') closeRush(); }));
+  // pass 20 (lane ROOM): THE RUSH. With the round 12 rules (cut.flowOn) the mode opens on 'buff' on and closes softly
+  // on 'buff' off; hits in the Rush deepen it every STREAK.stepCuts, as the old streak did. flow=off keeps the old rule.
+  const R = { hits: 0, step: 0 };
+  offs.push(cut.on('buff', (e) => {
+    if (!e || !cut.flowOn) return;
+    if (e.on && rushChoice !== 'off' && !cut.theater) {
+      R.hits = 0; R.step = 1;
+      if (!cut.rush.on) { cut.rush.on = true; cut.rush.since = cut.time(); }
+      tell(true, rushLevelOf(1));
+    } else if (!e.on) { R.step = 0; if (cut.rush.on) { cut.rush.on = false; tell(false, 0); } }
+  }));
+  const onRushHit = (e) => {
+    if (!cut.flowOn || !cut.buff.on || !cut.rush.on || !e || e.by === 'beat' || e.by === 'gaze' || e.by === 'edge') return;
+    R.hits++;
+    const step = Math.min(STREAK.levels.length, 1 + Math.floor(R.hits / STREAK.stepCuts));
+    if (step > R.step) { R.step = step; tell(true, rushLevelOf(step)); }
+  };
+  for (const ev of ['pop', 'cut', 'wordcut']) offs.push(cut.on(ev, onRushHit));
+
+  // ---------------------------------------------------------------- the Stillness and the phrase (pass 20) ----
+  // the waveform holds to a line with four lights while the field stands still, the set's total shows after its
+  // release, and a phrase runs a flourish out along the band
+  const total = createSetTotal();
+  const lightsWant = new Float32Array(4), lightsNow = new Float32Array(4);
+  const P20 = { hold: 0, flourAge: 9, totals: 0, phrases: 0 };
+  offs.push(cut.on('release', () => total.release(cut.score ? cut.score.score : 0)));
+  offs.push(cut.on('markpop', (e) => total.markpop(!!(e && e.last))));
+  offs.push(cut.on('still', (e) => { if (e && !e.on && e.cancelled) total.cancel(); }));
+  offs.push(cut.on('phrase', () => { if (cut.phase === 'play' && !cut.theater) { P20.flourAge = 0; P20.phrases++; } }));
+  const ladder = createLadder();
 
   // ---------------------------------------------------------------- song ----
   function remark() {
@@ -242,6 +277,16 @@ export async function mount({ THREE, field, scene, dome, cut, boot, params }) {
 
     wview.show = S.show; wview.songT = tE; wview.kickN = W.kickN; wview.hit = W.hit; wview.bloom = W.bloom;
     wview.perfect = W.perfect * W.perfect * (3 - 2 * W.perfect); wview.low = low; wview.morph = W.morph;
+    // pass 20 (lane ROOM): the held line and its four lights in a Stillness (each change over 0.3 s at least), the
+    // multiplier's warmth (steps 2 and 3), and a phrase's flourish running out along the band over FLOURISH.s
+    P20.hold = ramp(P20.hold, cut.still.on ? 1 : 0, dt, 0.3, 0.45);
+    holdLights(cut.still.on, cut.still.left, lightsWant);
+    for (let i = 0; i < 4; i++) lightsNow[i] = ramp(lightsNow[i], lightsWant[i], dt, 0.3, 0.3);
+    ladder.step(dt, cut.mult ? cut.mult.x : 1);
+    P20.flourAge += dt > 0 ? dt : 0;
+    const fu = P20.flourAge / FLOURISH.s;
+    wview.hold = P20.hold; wview.lights = lightsNow; wview.warm = ladder.wave;
+    wview.flourPos = Math.min(1, fu); wview.flourAmp = fu < 1 ? FLOURISH.amp * Math.min(1, P20.flourAge / 0.3) * (1 - fu) * (1 - 0.5 * low) : 0;
     wave.frame(dt, wview);
   }
 
@@ -255,12 +300,17 @@ export async function mount({ THREE, field, scene, dome, cut, boot, params }) {
     S.show = ease(S.show, playing ? 1 : 0, dt, 0.25);
     // the mode's level: the step's level, settled (a rise of about 0.9 s, a fall of about 1.8 s), or the dev hold
     const open = rushChoice !== 'off' && (forced != null ? forced > 0 : cut.rush.on);
-    const target = rushChoice === 'off' ? 0 : forced != null ? forced : cut.rush.on ? rushLevelOf(streak.state.step) : 0;
+    // pass 20 (lane ROOM): with the rules the level is the Rush's step, thinning over its last two bars so its end is
+    // no surprise
+    const flowRush = cut.flowOn && forced == null;
+    const thin = flowRush && cut.buff.on ? 0.5 + 0.5 * Math.max(0, Math.min(1, (cut.buff.left * RUSH.bars) / 2)) : 1;
+    const target = rushChoice === 'off' ? 0 : forced != null ? forced : cut.rush.on ? rushLevelOf(flowRush ? R.step : streak.state.step) * thin : 0;
     settle(lvl, playing || forced != null ? target : 0, dt, STREAK.riseS, STREAK.fallS);
     if (forced != null && !cut.rush.on && forced > 0) { cut.rush.on = true; cut.rush.since = t; }
     cut.rush.level = lvl.x;
     // the meter: charges with each hit, drains softly on a break, full while the mode is open
-    S.target = forced != null && forced > 0 ? 1 : meterOf(streak.state.count);
+    // pass 20 (lane ROOM): with the rules the meter counts cut.buff.count of RUSH.hits and drains with the Rush's time
+    S.target = forced != null && forced > 0 ? 1 : flowRush ? (cut.buff.on ? cut.buff.left : Math.min(1, cut.buff.count / RUSH.hits)) : meterOf(streak.state.count);
     S.fill = ease(S.fill, S.target, dt, S.target > S.fill ? STREAK.meterRiseS / 3 : STREAK.drainS / 3);
     const e = cut.energy || {};
     S.kick = Math.max(0, Math.min(1, e.kick || 0));
@@ -292,7 +342,14 @@ export async function mount({ THREE, field, scene, dome, cut, boot, params }) {
     view.score = parts.score ? view.score : 0;
     view.quiet = !parts.score;
     if (!parts.meter) view.fill = 0;
+    // pass 20 (lane ROOM): the Stillness charge by the meter (only with the rules on, in play)
+    view.chargeOn = cut.flowOn && parts.meter && !cut.recording ? 1 : 0;
+    view.charge = cut.still.on || cut.still.catching ? 0 : cut.still.charge;
+    view.ready = cut.still.ready ? 1 : 0;
     ui.frame(dt, view);
+    const tot = total.frame(dt, cut.score ? cut.score.score : 0);
+    if (tot) P20.totals = total.stats.shown;
+    ui.total(tot && parts.score ? tot.total : null, tot ? tot.alpha * S.show : 0);
     // round 8 (lane FAR): the quiet score at the video's top left corner, where the picture hangs now; never while
     // the owner records a take (nothing is scored then)
     cview.show = cut.recording || !parts.corner ? 0 : S.show;
@@ -301,15 +358,28 @@ export async function mount({ THREE, field, scene, dome, cut, boot, params }) {
     cview.face = heartFaceDeg();
     cview.r = hazeBus.heart.r;
     cview.tone = cut.tone;
+    cview.mult = cut.flowOn ? cut.mult : null;   // pass 20 (lane ROOM): "x3" beside the number
     corner.frame(dt, cview);
     frameWave(dt, t, playing, low);
 
     rview.level = lvl.x;
     rview.kick = S.kick;
     rview.low = low;
-    rush.frame(dt, rview);
+    rush.frame(dt * roomRate(cut), rview);   // pass 20 (lane ROOM): the speed streaks slow with the field in a Stillness
   }
 
+  // pass 20 (lane ROOM): the mode's three draws and the set's total are hidden at rest, so main.js's warmScene skips
+  // them; compile them here once, so the first Rush and the first total never stall a frame
+  let warmed = 0;
+  function warmHidden() {
+    if (!renderer || !renderer.compile || !boot || !boot.activeCamera) return;
+    const hidden = [rush.lines, rush.rim, rush.rings, ui.tpanel.mesh];
+    const was = hidden.map((m) => m.visible);
+    try { for (const m of hidden) m.visible = true; renderer.compile(host, boot.activeCamera(), scene || null); warmed++; } catch (e) { /* compiled on first use */ }
+    hidden.forEach((m, i) => { m.visible = was[i]; });
+  }
+  warmHidden();
+  if (xr && xr.on) { const off = xr.on('start', warmHidden); if (typeof off === 'function') offs.push(off); }
   const r3 = (v) => Math.round(v * 1000) / 1000;
   const liveMarks = () => { let n = 0; for (let i = 0; i < WAVE.marks; i++) if (W.marks[i * 4 + 1] > 0) n++; return n; };
   const api = {
@@ -324,6 +394,8 @@ export async function mount({ THREE, field, scene, dome, cut, boot, params }) {
           hit: r3(W.hit), bloom: r3(W.bloom), perfects: W.perfects, marks: liveMarks(), shots: W.shots, arrivals: W.arrivals, section: W.sec.kind,
         },
         look: { ui: ui.stats(), wave: wave.stats(), rush: rush.stats(), corner: corner.stats() },
+        room: { hold: r3(P20.hold), lights: Array.from(lightsNow, r3), warm: r3(ladder.wave), totals: P20.totals, phrases: P20.phrases,
+          rushStep: R.step, rushHits: R.hits, compiled: warmed },
       };
     },
   };

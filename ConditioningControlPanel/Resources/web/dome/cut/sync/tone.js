@@ -51,6 +51,7 @@ import { FLOOR_TONES } from '../../air/floor.js';
 import { MIST_TONES } from '../../air/mist.js';
 import { DUST_TONES } from '../../air/dust.js';
 import { BREATH_TONES } from '../../air/breath.js';
+import { STILL_TONE } from './room.js';   // pass 20 (lane ROOM): the Stillness's one cool tone
 
 export const TONE = Object.freeze({
   crossBeats: 2,          // a new tone crosses over this many beats, always a fade
@@ -113,6 +114,8 @@ export function capPair(aLin, bLin) {
 }
 /** Every wheel entry's ends, linear and capped. */
 export const WHEEL_LIN = Object.freeze(WHEEL.map((w) => Object.freeze(capPair(hexLin(w.a), hexLin(w.b)))));
+/** Pass 20 (lane ROOM): the Stillness's tone, linear and capped as the wheel's are. */
+export const STILL_LIN = Object.freeze(capPair(hexLin(STILL_TONE.a), hexLin(STILL_TONE.b)));
 
 /** Whether wheel entries i and j are the same or neighbours. Pure. */
 export function nearOnWheel(i, j) {
@@ -206,6 +209,7 @@ export function createToneRoom(tone) {
   const from = { a: { r: 0, g: 0, b: 0 }, b: { r: 0, g: 0, b: 0 } };
   let to = null, key = null, seq = [], wheelAt = -1, changes = 0;
   let held = -1, holdCross = null, crossLen = null, holds = 0, share = 1, dirty = false;
+  let stillOn = false, stillCross = null, stillDirty = false, stills = 0;   // pass 20 (lane ROOM): the Stillness's tone
   const blend = { a: { r: 0, g: 0, b: 0 }, b: { r: 0, g: 0, b: 0 } };
   return {
     get seq() { return seq; },
@@ -230,6 +234,16 @@ export function createToneRoom(tone) {
       return true;
     },
     get held() { return held; },
+    /** Pass 20 (lane ROOM): the Stillness's cool tone over the section's pair (and over any hold) while on, crossing
+     *  over crossSeconds each way. Waits for a section, as a hold does. */
+    still(on, crossSeconds) {
+      const want = !!on;
+      if (want === stillOn) return false;
+      stillOn = want; stillCross = crossSeconds > 0 ? crossSeconds : null; dirty = true; stillDirty = true;
+      if (want) stills++;
+      return true;
+    },
+    get stilled() { return stillOn; },
     get share() { return held >= 0 ? share : 0; },
     step(index, t, beatS) {
       let ev = null;
@@ -237,7 +251,8 @@ export function createToneRoom(tone) {
       if (moved) tone.index = index;
       const base = tone.index >= 0 && tone.index < seq.length ? seq[tone.index] : -1;
       if (base >= 0 && (moved || dirty)) {
-        dirty = false;
+        const byStill = stillDirty && stillCross != null;
+        dirty = false; stillDirty = false;
         // the target: the section's own pair, the held one, or a lean from the first toward the second
         const full = held >= 0 && share >= 0.999;
         const w = full ? held : base;
@@ -246,15 +261,17 @@ export function createToneRoom(tone) {
           mixC(blend.a, WHEEL_LIN[base].a, WHEEL_LIN[held].a, share); mixC(blend.b, WHEEL_LIN[base].b, WHEEL_LIN[held].b, share);
           target = { a: { ...blend.a }, b: { ...blend.b } };
         }
+        if (stillOn) target = STILL_LIN;
         const same = to && target.a.r === to.a.r && target.a.g === to.a.g && target.a.b === to.a.b && target.b.r === to.b.r && target.b.g === to.b.g && target.b.b === to.b.b;
         if (!same || (moved && held < 0)) {
           setC(from.a, tone.a); setC(from.b, tone.b);
           wheelAt = w;
           to = target;
           tone.since = t; tone.k = 0; changes++;
-          crossLen = held >= 0 ? holdCross : null;
+          crossLen = byStill ? stillCross : held >= 0 ? holdCross : null;
           ev = { index: tone.index, a: { ...to.a }, b: { ...to.b }, t };
           if (held >= 0) ev.hold = true;
+          if (stillOn) ev.still = true;
         }
       }
       if (to && tone.index >= 0) {
@@ -266,7 +283,7 @@ export function createToneRoom(tone) {
     },
     stats() {
       const r = (v) => Math.round(v * 1000) / 1000;
-      return { index: tone.index, wheel: wheelAt >= 0 ? WHEEL[wheelAt].id : null, k: r(tone.k), since: r(tone.since), changes, held: held >= 0 ? WHEEL[held].id : null, share: r(held >= 0 ? share : 0), holds,
+      return { index: tone.index, wheel: wheelAt >= 0 ? WHEEL[wheelAt].id : null, k: r(tone.k), since: r(tone.since), changes, held: held >= 0 ? WHEEL[held].id : null, share: r(held >= 0 ? share : 0), holds, still: stillOn, stills,
         a: linHex(tone.a), b: linHex(tone.b), seq: seq.map((w) => WHEEL[w].id) };
     },
   };
@@ -360,7 +377,18 @@ export function siteLight(pal) {
  * little at a time until the sum is no more than today's; and each of BIG_SITES, the ones covering most of the view,
  * is held at or under its own light in trance, as is every colour of the air (AIR_SITES). Pure.
  */
+const palMemo = new Map();
 export function tonePalette(a, b) {
+  // pass 20 (lane ROOM): the same pair asks again at every Stillness: answered from memory, so a squeeze never stalls
+  const key = linHex(a) + linHex(b);
+  const was = palMemo.get(key);
+  if (was) return was;
+  const pal = tonePaletteOf(a, b);
+  if (palMemo.size > 64) palMemo.clear();
+  palMemo.set(key, pal);
+  return pal;
+}
+function tonePaletteOf(a, b) {
   const lin = {};
   for (const r of PALETTE_ROLES) lin[r] = roleOf(r, a, b, { r: 0, g: 0, b: 0 });
   let pal = null;

@@ -39,6 +39,10 @@ export const CORNER = Object.freeze({
   tickS: 0.55,       // how long the tick takes to fade back
   white: 0.5,       // its colour: the tone's first end, this much toward white (legible over the fog)
   chars: 7,          // the widest number it lays out for
+  multChars: 2.6,    // pass 20 (lane ROOM): room left of the number for the multiplier ("x3")
+  multK: 0.62,       // its digits' height as a share of the score's
+  multSteps: 12,     // the line under it moves in this many steps (each a canvas redraw, never one a frame)
+  multTop: 8,        // at the top step (MULT.top) there is no next step: no line
 });
 
 /** The picture's face the seat sees before the light shell has said (haze/bus.js HEART_DEFAULT, in degrees). */
@@ -67,7 +71,9 @@ export function cornerPlace(face, r, wDeg, hDeg = CORNER.deg * 1.5, out = { az: 
  */
 export function createCorner({ THREE, kit, parent, createCanvas, renderOrder = 62 }) {
   const px = kit.textPx(CORNER.deg);
-  const PW = Math.round(px * 0.62 * CORNER.chars), PH = Math.round(px * 1.5);
+  // pass 20 (lane ROOM): the panel reaches CORNER.multChars further left for the multiplier ("x3", a thin line under it)
+  const SW = Math.round(px * 0.62 * CORNER.chars), XW = Math.round(px * 0.62 * CORNER.multChars);
+  const PW = SW + XW, PH = Math.round(px * 1.5);
   const panel = kit.createPanel({ THREE, createCanvas, width: PW, height: PH, background: null, name: 'cut-hud-corner', overlay: false, maxHz: 24 });
   const mesh = panel.mesh;
   mesh.renderOrder = renderOrder;
@@ -75,11 +81,22 @@ export function createCorner({ THREE, kit, parent, createCanvas, renderOrder = 6
   parent.add(mesh);
   // the panel's size in degrees (its canvas is laid out at kit's texels per degree at any distance)
   const wDeg = PW / px * CORNER.deg, hDeg = PH / px * CORNER.deg;
-  const st = { drawn: -1, target: 0, tick: 0, grows: 0, place: { az: 0, el: 0, dist: 0, right: 0, top: 0 }, shown: false, alpha: 0 };
+  const st = { x: 1, k: 0, drawn: -1, target: 0, tick: 0, grows: 0, place: { az: 0, el: 0, dist: 0, right: 0, top: 0 }, shown: false, alpha: 0 };
   panel.add(kit.paint({ x: 0, y: 0, w: PW, h: PH, key: '', draw: (c) => {
     // white digits (the material's colour tints them to the tone), a soft dark edge so they read over a bright fog
     kit.drawText(c, scoreText(st.drawn), PW - 4, PH / 2, { px, weight: CORNER.weight, color: '#ffffff', align: 'right',
-      glow: 'rgba(10, 4, 16, 0.6)', glowBlur: px * 0.12, shadow: null, maxW: PW - 8 });
+      glow: 'rgba(10, 4, 16, 0.6)', glowBlur: px * 0.12, shadow: null, maxW: SW - 8 });
+    // pass 20 (lane ROOM): the multiplier in force, small, left of the number, from x2; the way to the next step a line
+    if (st.x >= 2 || st.k > 0) {
+      const mx = XW * 0.5, my = PH * 0.46;
+      if (st.x >= 2) kit.drawText(c, 'x' + st.x, mx, my, { px: px * CORNER.multK, weight: 600, color: '#ffffff', align: 'center',
+        glow: 'rgba(10, 4, 16, 0.6)', glowBlur: px * 0.1, shadow: null, maxW: XW - 6 });
+      if (st.k > 0 && c.fillRect) {
+        const lw = XW * 0.6, ly = my + px * 0.42;
+        c.save(); c.fillStyle = 'rgba(255, 255, 255, 0.25)'; c.fillRect(mx - lw / 2, ly, lw, Math.max(2, px * 0.05));
+        c.fillStyle = 'rgba(255, 255, 255, 0.9)'; c.fillRect(mx - lw / 2, ly, lw * st.k, Math.max(2, px * 0.05)); c.restore();
+      }
+    }
   } }));
   const widget = panel.widgets[0];
   widget.hit = () => null;
@@ -97,7 +114,10 @@ export function createCorner({ THREE, kit, parent, createCanvas, renderOrder = 6
     st.shown = size > 0 && show > 0.003;
     mesh.visible = st.shown;
     if (!st.shown) return;
-    if (target !== st.drawn) { st.drawn = target; widget.set({ key: String(target) }); }
+    // pass 20 (lane ROOM): v.mult { x, k } (cut.mult; absent or x1 with no way made: nothing beside the number)
+    const mx = v.mult ? Math.max(1, Math.floor(Number(v.mult.x) || 1)) : 1;
+    const mk = v.mult && mx < CORNER.multTop ? Math.round(Math.max(0, Math.min(1, Number(v.mult.k) || 0)) * CORNER.multSteps) / CORNER.multSteps : 0;
+    if (target !== st.drawn || mx !== st.x || mk !== st.k) { st.drawn = target; st.x = mx; st.k = mk; widget.set({ key: target + '|' + mx + '|' + mk }); }
     panel.update(typeof performance !== 'undefined' ? performance.now() : Date.now());   // the redraw budget only
     // where: the picture's top left corner, as it hangs now
     cornerPlace(v.face, v.r, wDeg * size, hDeg * size, st.place);
@@ -117,7 +137,7 @@ export function createCorner({ THREE, kit, parent, createCanvas, renderOrder = 6
       const p = st.place;
       return { visible: st.shown, draws: st.shown ? 1 : 0, shown: st.drawn, grows: st.grows, tick: Math.round(st.tick * 100) / 100,
         alpha: Math.round(st.alpha * 100) / 100, place: { az: +p.az.toFixed(2), el: +p.el.toFixed(2), dist: +p.dist.toFixed(2), right: +p.right.toFixed(2), top: +p.top.toFixed(2) },
-        panelDraws: panel.draws };
+        panelDraws: panel.draws, mult: st.x, multK: st.k };
     },
     dispose() { if (mesh.parent) mesh.parent.remove(mesh); panel.dispose(); },
   };

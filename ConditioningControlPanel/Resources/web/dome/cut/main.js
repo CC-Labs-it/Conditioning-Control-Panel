@@ -37,7 +37,7 @@ import { createDealer } from '../feed/dealer.js';
 import { mountShell, depthNorm } from '../shell/index.js';
 import { installPresets } from '../presets/index.js';
 import { ROOM } from '../core/state.js';
-import { createCut } from './core/contract.js';
+import { createCut, STILL } from './core/contract.js';
 import { createAudio } from './core/audio.js';
 
 const LANES = ['stream', 'sync', 'show', 'haze', 'play', 'words', 'hud', 'take'];
@@ -94,6 +94,15 @@ async function main() {
   cut.setOverdub(params.get('over') === '1');       // round 7: recording over a level that exists
   cut.setMode(params.get('mode') || 'play');         // round 9: theater mode seeds from the knob; the stream lane sets it at pick time
   cut.setDifficulty(params.get('diff') || 'easy');   // round 10: the difficulty seeds from the knob; the stream lane sets it at pick time
+  // round 12: the multiplier, the Stillness and the Rush buff. flow=off leaves the game as it was before them;
+  // buff= pins the Rush's buff; flowdev=charge,step5,chain holds any of them for stills and probes
+  cut.setFlow(params.get('flow') !== 'off');
+  cut.pinBuff(params.get('buff'));
+  {
+    const fd = (params.get('flowdev') || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const stepKnob = fd.find((s) => s.startsWith('step'));
+    if (fd.length) cut.flowDev({ charge: fd.includes('charge'), step: stepKnob ? Number(stepKnob.slice(4)) : 0, buff: fd.find((s) => s === 'chain' || s === 'pierce' || s === 'stream') || null });
+  }
   const wake = () => cut.audio.resume();
   window.addEventListener('pointerdown', wake);
   window.addEventListener('keydown', wake);
@@ -131,8 +140,10 @@ async function main() {
     if (!presenting) { b.camera.rotation.set(0, 0, 0); b.camera.updateMatrixWorld(true); }
     cut.tick(dt);
     for (const h of lanes) { if (h && h.frame) { try { h.frame(dt); } catch (e) { if (!h._told) { h._told = true; console.error('[cut] a lane frame threw', e); } } } }
-    if (dealer) dealer.frame(dt, depthNorm(dome.depth));
-    shell.frame(dt);
+    // round 12: the room slows with the field in a Stillness and surges a little as the field catches up
+    const roomDt = dt * Math.min(STILL.roomMax, cut.still.rate);
+    if (dealer) dealer.frame(roomDt, depthNorm(dome.depth));
+    shell.frame(roomDt);
   });
 
   const warmScene = () => { try { renderer.compile(scene, b.activeCamera()); } catch (e) { /* compiled on first use */ } };

@@ -14,7 +14,8 @@
 
 import { drawText } from '../../../dtrh/engine/xr/ui/draw.js';
 
-export const TOKENS = Object.freeze(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '+', 'x', 'PERFECT']);
+// pass 20 (BUFF): the Rush's buff names, shown small at the hand as a Rush begins (play/buffFx.js drawName)
+export const TOKENS = Object.freeze(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '+', 'x', 'PERFECT', 'Chain', 'Pierce', 'Stream']);
 const ATLAS_W = 1024, ROW_H = 128, PX = 84;
 
 const VERT = /* glsl */`

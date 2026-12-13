@@ -165,6 +165,7 @@ export function createReact() {
       // the floor spiral (lane COLLAGE)
       spIn.energy = E; spIn.section = sec; spIn.barPos = inp.barPos; spIn.beatS = beatS; spIn.choice = inp.choice;
       spIn.collage = inp.collage == null ? 1 : inp.collage; spIn.motion = mk; spIn.playing = !!inp.playing;
+      spIn.open = inp.open || 0; spIn.rate = inp.rate == null ? 1 : inp.rate;   // pass 20 (lane ROOM): the ladder, the Stillness
       spiral.step(step, spIn);
       return drive;
     },

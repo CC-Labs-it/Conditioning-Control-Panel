@@ -44,6 +44,7 @@ export const SPIRAL = Object.freeze({
   kickDuty: 0.07, kickSwell: 0.5,
   bloomBars: 1.5,         // the drop's ring reaches the rim in this many bars
   dropEdge: 0.3,          // cut.energy.drop rising past this is a drop
+  openTurns: 0.4, openDuty: 0.08, openSwell: 0.25,   // pass 20 (lane ROOM): the ladder's open floor at full (guesses)
 });
 
 export function spiralLook(kind, energy = 0.5) {
@@ -87,20 +88,24 @@ export function createSpiralMorph() {
         if (u.uArmMix >= 1) { u.uArmA = u.uArmB; u.uArmMix = 0; }
       }
       // turns and thickness: the section's, the build winding tighter, scaled by the amount from the rest
-      const turnsWant = SPIRAL_REST.turns + (look.turns - SPIRAL_REST.turns) * share + SPIRAL.buildTurns * clamp(E.build || 0, 0, 1) * share;
-      const dutyWant = SPIRAL_REST.duty + (look.duty - SPIRAL_REST.duty) * share;
+      // pass 20 (lane ROOM): the multiplier's steps 6 and 7 open the floor (inp.open 0..1, eased by the caller): the arms
+      // unwind and thicken a little and glow a little more; at motion low the opening is half
+      const open = on ? clamp(inp.open || 0, 0, 1) * clamp(mk, 0.5, 1) : 0;
+      const turnsWant = SPIRAL_REST.turns + (look.turns - SPIRAL_REST.turns) * share + SPIRAL.buildTurns * clamp(E.build || 0, 0, 1) * share - SPIRAL.openTurns * open;
+      const dutyWant = SPIRAL_REST.duty + (look.duty - SPIRAL_REST.duty) * share + SPIRAL.openDuty * open;
       u.uTurns += (turnsWant - u.uTurns) * k;
       dutyBase += (dutyWant - dutyBase) * k;
       // the kick swells the arms (known ahead: cut.energy.kick peaks on the hit): thicker and a little brighter
       const kick = on ? clamp(E.kick || 0, 0, 1) : 0;
-      u.uSwell = kick * SPIRAL.kickSwell * share;
+      u.uSwell = kick * SPIRAL.kickSwell * share + SPIRAL.openSwell * open;
       u.uDuty = clamp(dutyBase + SPIRAL.kickDuty * kick * share, 0.15, 0.7);
       // the bar turns it, a little each bar; a seek or a jump never spins it
       if (on && inp.barPos != null && Number.isFinite(inp.barPos)) {
         const bt = barTurn(inp.barPos);
         if (turnWas != null) {
           const step = bt - turnWas;
-          if (step > 0 && step < 1.5) u.uSpin += step * SPIRAL.barStepDeg * DEG * share;
+          // pass 20 (lane ROOM): in a Stillness the turn slows with the room (inp.rate)
+          if (step > 0 && step < 1.5) u.uSpin += step * SPIRAL.barStepDeg * DEG * share * (inp.rate == null ? 1 : clamp(inp.rate, 0, 2));
         }
         turnWas = bt;
       } else turnWas = null;

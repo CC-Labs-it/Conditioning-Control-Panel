@@ -42,6 +42,9 @@ import { createLights, createBeatMark, beatMarkMode } from './lights.js';
 import { createAir } from './air.js';
 import { tonePalette, toneRole } from './tone.js';   // TONE: the room's tone per section
 import { kickHeight } from './level.js';
+import { createLadder } from './room.js';   // pass 20 (lane ROOM): the multiplier's ladder
+import { THEME_EASE_S } from '../../shell/theme.js';
+import { STILL } from '../core/contract.js';
 import { beatCount } from '../core/contract.js';
 import { COLLAGE_CHOICES, COLLAGE_DEFAULT, COLLAGE_LABEL, collageOf } from '../show/collage.js';   // COLLAGE: the floor spiral's amount
 
@@ -72,7 +75,9 @@ export async function mountLook({ THREE, world, field, xr, dome, cut, boot, shel
   const mark = markMode ? createBeatMark({ THREE, field, cut, mode: markMode, beatTimeOf: beatTime, beatCountOf: beatCount }) : null;
   const react = createReact();
   const inp = { energy: cut.energy, beatS: 0.6, beatsPerBar: 4, sinceBeat: -1, sinceBar: -1, barPos: 0, beatHeight: 0.7, section: null, choice, motion: 1, playing: false };
-  const st = { hits: 0, repaints: 0 };
+  const st = { hits: 0, repaints: 0, themeCatch: 0 };
+  const ladder = createLadder();   // pass 20 (lane ROOM)
+  let themeT = 1;                  // pass 20: where the shell's theme ease stands, as the look last set it
 
   if (lights.uniforms.uColHot && base.hot) lights.uniforms.uColHot.value.set(base.hot);
   // TONE (round 6): a new tone repaints the room with its palette (tone.js tonePalette: the shell's theme, the air, each
@@ -102,7 +107,7 @@ export async function mountLook({ THREE, world, field, xr, dome, cut, boot, shel
       const key = 'tone' + toneN;
       if (key === painted) return;
       air.setPalette(tonePal, false);
-      if (shell && shell.theme) { try { shell.theme.set({ id: presetId(), palette: tonePal }); } catch (e) { /* the shell keeps its colours */ } }
+      if (shell && shell.theme) { try { if (shell.theme.set({ id: presetId(), palette: tonePal })) themeT = 0; } catch (e) { /* the shell keeps its colours */ } }
       painted = key; st.repaints++;
       return;
     }
@@ -117,8 +122,13 @@ export async function mountLook({ THREE, world, field, xr, dome, cut, boot, shel
   }
 
   /** t is the EYE time (sync/index.js: cut.time() less the lag), so the room moves when the sound is heard. */
-  function frame(dt, t, section, level) {
+  function frame(dt, t, section, level, rate = 1) {
     const grid = cut.grid;
+    // pass 20 (lane ROOM): the multiplier's steps 6 and 7 open the floor spiral; the Stillness slows the room's own
+    // clocks (the air, the light shell, the floor's turn) by rate, never the picture
+    ladder.step(dt, cut.mult ? cut.mult.x : 1);
+    inp.open = ladder.floor; inp.rate = rate;
+    const rdt = dt * rate;
     const b = beatAt(grid, t);
     const per = grid.beatsPerBar || 4;
     inp.beatsPerBar = per;
@@ -141,12 +151,20 @@ export async function mountLook({ THREE, world, field, xr, dome, cut, boot, shel
     if (Math.abs(d.dim - dimSet) > 0.002 || (d.dim === 0 && dimSet !== 0)) { dimSet = d.dim; dome.setDim(dimSet); }
 
     if (shell && shell.react) { shell.react.zoom = d.zoom; shell.react.fog = d.fog; shell.react.puffs = d.puffs; shell.react.sky = d.sky; }
-    air.frame(dt, d);
+    air.frame(dt, d, rate);
+    // the shell's theme eases on room time (main.js steps shell.frame by the rate), so in a Stillness the cool tone
+    // would take 1/rate as long to cross: the look steps the theme by the rest of the real time, and never lands it
+    // (the shell's own step does, and paints)
+    if (shell && shell.theme && shell.theme.easing && rate < 1 && themeT < 1) {
+      const extra = Math.min(dt * (1 - rate), Math.max(0, (0.98 - themeT) * THEME_EASE_S - dt * rate));
+      if (extra > 0) { shell.theme.step(extra); themeT += extra / THEME_EASE_S; st.themeCatch++; }
+    }
+    themeT = shell && shell.theme && shell.theme.easing ? themeT + (dt * Math.min(STILL.roomMax, rate)) / THEME_EASE_S : 1;
     heart.setFit(cut.theater ? fitStore().get() : null);   // lane DOME: a Session only; Play keeps the standard screen
     heart.frame(dt, d, cut.track ? 1 : 0);
     lights.setVideo(heart.texture, heart.live);
     lights.setHeart(heart.spans.el, heart.spans.halfAz, heart.spans.halfEl, heart.spans.r, heart.spans.drop);   // HAZE: the distance too, so the steam's pulse leaves from the picture; TUNE: the portrait drop
-    lights.frame(dt, d, choice === 'off' ? 0 : 1);
+    lights.frame(rdt, d, choice === 'off' ? 0 : 1);
     // TONE: the light shell's hot end (its shimmers, the bar's wave, the steam's pulse on the shell) is the tone's
     if (cut.tone.index >= 0) { toneRole('hot', cut.tone, lights.uniforms.uColHot.value); toneHot = true; }
     else if (toneHot) { toneHot = false; if (base.hot) lights.uniforms.uColHot.value.set(base.hot); }
@@ -160,7 +178,7 @@ export async function mountLook({ THREE, world, field, xr, dome, cut, boot, shel
     stats() {
       const d = react.drive, r = (v) => Math.round(v * 1000) / 1000;
       return {
-        react: choice, screen, glow, room, dim: r(d.dim), painted, ...st, beatmark: mark ? mark.stats() : 'off',
+        react: choice, screen, glow, room, dim: r(d.dim), painted, ...st, floorOpen: r(ladder.floor), beatmark: mark ? mark.stats() : 'off',
         drive: { zoom: r(d.zoom), fog: r(d.fog), puffs: r(d.puffs), sky: r(d.sky), amb: r(d.amb), shimmer: r(d.shimmer), waveA: r(d.waveA),
           ringA: r(d.ringA), dust: r(d.dust), heat: r(d.heat), hush: r(d.hush), drop: r(d.drop), glow: r(d.glow), k: r(d.k) },
         seam: shell && shell.react ? { ...shell.react } : null,

@@ -449,7 +449,7 @@ export function aimR(r) { return Math.max(AIM.minR, Number(r) || 0); }
  * the degrees between the ray and the ball's edge (a hit while gap <= aimCone of the distance), point where the shot
  * lands on the target (the entry point, or the ball's point nearest the ray). Pure; out is optional scratch.
  */
-export function aimBall(o, d, c, R, out = null) {
+export function aimBall(o, d, c, R, out = null, wide = 1) {   // pass 20 (BUFF): wide scales the cone (the multiplier's step, a pierce)
   const ox = o.x - c.x, oy = o.y - c.y, oz = o.z - c.z;
   const b = ox * d.x + oy * d.y + oz * d.z;
   const cc = ox * ox + oy * oy + oz * oz - R * R;
@@ -468,7 +468,7 @@ export function aimBall(o, d, c, R, out = null) {
   const L = Math.sqrt(ox * ox + oy * oy + oz * oz);
   const cx = oy * d.z - oz * d.y, cy = oz * d.x - ox * d.z, cz = ox * d.y - oy * d.x;
   const gap = (Math.atan2(Math.sqrt(cx * cx + cy * cy + cz * cz), along) - Math.asin(Math.min(1, R / L))) / DEG;
-  if (gap > aimCone(L)) return null;
+  if (gap > aimCone(L) * wide) return null;
   // the ball's point nearest the ray: from the centre toward the ray's nearest point, R out
   const px = o.x + d.x * along - c.x, py = o.y + d.y * along - c.y, pz = o.z + d.z * along - c.z;
   const pl = Math.hypot(px, py, pz) || 1;
@@ -482,20 +482,20 @@ export function aimBall(o, d, c, R, out = null) {
  * its plane inside the box grown by the cone at that distance (a real hit when inside the box itself); seen edge on,
  * or behind the ray, the box counts as a ball of its half diagonal. Answers null or { s, gap, point } as aimBall.
  */
-export function aimBox(o, d, c, r, u, hw, hh, out = null) {
+export function aimBox(o, d, c, r, u, hw, hh, out = null, wide = 1) {
   const res = out || { s: 0, gap: 0, point: { x: 0, y: 0, z: 0 } };
   const nx = r.y * u.z - r.z * u.y, ny = r.z * u.x - r.x * u.z, nz = r.x * u.y - r.y * u.x;
   const dn = d.x * nx + d.y * ny + d.z * nz;
   const diag = Math.max(AIM.minR, Math.hypot(hw, hh));
-  if (Math.abs(dn) < 0.2) return aimBall(o, d, c, diag, res);
+  if (Math.abs(dn) < 0.2) return aimBall(o, d, c, diag, res, wide);
   const s = ((c.x - o.x) * nx + (c.y - o.y) * ny + (c.z - o.z) * nz) / dn;
-  if (!(s > 0)) return aimBall(o, d, c, diag, res);
+  if (!(s > 0)) return aimBall(o, d, c, diag, res, wide);
   const px = o.x + d.x * s - c.x, py = o.y + d.y * s - c.y, pz = o.z + d.z * s - c.z;
   const lx = px * r.x + py * r.y + pz * r.z, ly = px * u.x + py * u.y + pz * u.z;
   const ex = Math.max(0, Math.abs(lx) - Math.max(hw, AIM.minR * 0.6)), ey = Math.max(0, Math.abs(ly) - Math.max(hh, AIM.minR * 0.6));
   const miss = Math.hypot(ex, ey);
   const gap = miss > 0 ? Math.atan2(miss, s) / DEG : 0;
-  if (gap > aimCone(s)) return null;
+  if (gap > aimCone(s) * wide) return null;
   // the point on the target: the ray's meeting point, held inside the box
   const qx = clamp(lx, -hw, hw), qy = clamp(ly, -hh, hh);
   res.s = s; res.gap = gap;

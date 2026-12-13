@@ -63,12 +63,15 @@ import { seamGraph, createSeamFlow, SEAMS } from './seams.js';
 import { createSeamDraw } from './boltDraw.js';   // BOLT: the lightning's one draw (draw.js drew the old motes)
 import { createNudge, NUDGE_CHOICES, NUDGE_DEFAULT, NUDGE } from './nudge.js';
 import { createQuietChoice, quietNudge, QUIET } from '../hud/quiet.js';
+import { roomRate, createLadder } from '../sync/room.js';   // pass 20 (lane ROOM)
 import { createShake } from './shake.js';   // round 9 (lane HOUSE): the performance's shake, a push of the room   // round 9 (lane HOUSE): no beat nudge in watch and deeper
 
 /** Snares and hats with no level file: an energy crossing this upward counts as a hit; hats feed at this rate. */
 const LIVE_HIT = Object.freeze({ snare: 0.55, hatRate: 4 });
 /** cut.energy.drop crossing this upward is a drop (it starts at the drop's strength, not at 1). */
 const DROP_EDGE = 0.3;
+/** Pass 20 (lane ROOM): the seams at the ladder's steps 4 and 5, at full: embers this much brighter, crackles a second. */
+const SEAM_GLOW = Object.freeze({ ember: 2.5, crackles: 1.5 });
 
 export async function mount({ THREE, world, cut, boot, shell }) {
   const switches = boot.switches;
@@ -121,7 +124,8 @@ export async function mount({ THREE, world, cut, boot, shell }) {
   const amount = () => collageOf(collage);
   function kick(strength) {
     st.kicks++;
-    if (nudge.kick(strength, beatS(), nudgeNow(), lowShare(), cut.energy.drop || 0)) st.pushes++;
+    // pass 20 (lane ROOM): no push of the room while the field stands still
+    if (!(cut.still && cut.still.on) && nudge.kick(strength, beatS(), nudgeNow(), lowShare(), cut.energy.drop || 0)) st.pushes++;
     flow.kick(strength, frontAz(), amount().motes, cut.time());   // BOLT: a big branching strike on the kick
   }
   function snare(strength) { st.snares++; flow.pulse(strength, frontAz(), amount().motes, cut.time()); }
@@ -148,6 +152,18 @@ export async function mount({ THREE, world, cut, boot, shell }) {
     if (flow.strike(0.6 + 0.4 * (Number.isFinite(Number(e.k)) ? Number(e.k) : 1), frontAz(), Math.max(1, amount().motes), cut.time())) st.shakeStrikes++;
   }));
   offs.push(cut.on('show', () => shake.clear()));
+  // pass 20 (lane ROOM): ONE seam strike on the last pop of a Stillness's release, and one small fork for a phrase
+  st.room = { releaseStrikes: 0, phraseForks: 0 };
+  offs.push(cut.on('markpop', (e) => {
+    if (!e || !e.last || cut.phase !== 'play') return;
+    if (flow.strike(1, frontAz(), Math.max(1, amount().motes), cut.time())) st.room.releaseStrikes++;
+  }));
+  offs.push(cut.on('phrase', () => {
+    if (cut.phase !== 'play' || cut.theater) return;
+    if (flow.fork(0.7, frontAz(), amount().motes)) st.room.phraseForks++;
+  }));
+  const ladder = createLadder();
+  let glowAcc = 0;
   // no level file: the grid's beats are the kicks (the live energies stand in for the snare and the hats, in frame)
   offs.push(cut.on('beat', (e) => {
     if (cut.phase !== 'play' || hasOnsets()) return;
@@ -212,7 +228,9 @@ export async function mount({ THREE, world, cut, boot, shell }) {
     const playing = cut.phase === 'play';
     const A = amount();
     const mk = motionK();
-    kb.step(d, { amount: A.kb, pace: A.pace, sectionE: E.section, barPhase: E.barPhase, playing, motion: mk });
+    // pass 20 (lane ROOM): the room's own clocks slow with the field in a Stillness (the Ken Burns, the seams)
+    const rate = roomRate(cut), rd = d * rate;
+    kb.step(rd, { amount: A.kb, pace: A.pace, sectionE: E.section, barPhase: E.barPhase, playing, motion: mk });
 
     // with no level the drop the live follower notices floods the seams (cut.energy.drop rises to the drop's
     // strength, about 0.8 to 0.9 on the test level, then falls); with a level the 'drop' event does it
@@ -228,8 +246,12 @@ export async function mount({ THREE, world, cut, boot, shell }) {
     // before the song plays the seams are not dead: a slow trickle
     if (!playing) { idleAcc += d * 0.7 * A.motes; while (idleAcc >= 1) { idleAcc -= 1; flow.trickle(0.5, frontAz(), 1); } }
 
-    flow.step(d, { bandOff, amount: A.motes, motion: mk, beatS: beatS() });
-    if (draw) draw.write(flow);
+    // pass 20 (lane ROOM): the multiplier's steps 4 and 5 make the collage seams glow: their embers last brighter and
+    // small crackles run in them now and then (the strikes' own draw, the same pool)
+    ladder.step(d, cut.mult ? cut.mult.x : 1);
+    if (playing && ladder.seams > 0.01) { glowAcc += rd * SEAM_GLOW.crackles * ladder.seams; while (glowAcc >= 1) { glowAcc -= 1; flow.trickle(0.6, frontAz(), 1); } }
+    flow.step(rd, { bandOff, amount: A.motes, motion: mk, beatS: beatS() });
+    if (draw) { draw.uniforms.uEmber.value = 1 + SEAM_GLOW.ember * ladder.seams; draw.write(flow); }
     nudge.step(d);
     shake.step(d);
   }
@@ -240,7 +262,7 @@ export async function mount({ THREE, world, cut, boot, shell }) {
       return {
         collage, nudge: nudgeChoice, nudgeNow: nudgeNow(), kb: { tau: r(kb.tau, 100), travel: r(kb.travel), rate: r(kb.rate), off: kbOff },
         seams: { ...flow.stats(), graph: flow.graph ? { vertical: flow.graph.vertical, rings: flow.graph.ringCount } : null, draw: draw ? draw.stats() : 'off' },
-        push: { mm: r(nudge.metres() * 1000, 10), ...st }, hooked: !!hooked,
+        push: { mm: r(nudge.metres() * 1000, 10), ...st }, hooked: !!hooked, seamGlow: r(ladder.seams),
       };
     },
     /** For a probe that wants a still of one effect: 'flood', 'pulse', 'hat' or 'kick'. */

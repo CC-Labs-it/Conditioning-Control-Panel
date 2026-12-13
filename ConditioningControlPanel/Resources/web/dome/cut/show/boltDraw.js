@@ -34,7 +34,7 @@ const VERT = /* glsl */`
 attribute vec4 iHead;     // far end xyz, half width (m)
 attribute vec4 iTail;     // near end xyz, colour share
 attribute vec4 iLook;     // leader time, brightness, decay (negative: restroke), life
-uniform float uTime, uLow;
+uniform float uTime, uLow, uEmber;
 varying vec2 vQ;
 varying vec2 vLen;
 varying float vEnv, vHue, vHot;
@@ -51,7 +51,7 @@ void main() {
   float up = smoothstep(0.0, mix(0.012, 0.07, uLow), a);
   float flash = exp(-a / dec) * mix(1.0, 0.65, uLow);
   float re = iLook.z < 0.0 ? (1.0 - uLow) * 0.45 * exp(-pow((a - 0.1) / 0.022, 2.0)) : 0.0;
-  float ember = 0.13 * exp(-a / (life * 0.4));
+  float ember = 0.13 * uEmber * exp(-a / (life * 0.4));   // pass 20 (lane ROOM): the ladder's seams glow longer
   float fin = 1.0 - smoothstep(life * 0.72, life, a);
   vEnv = iLook.y * up * (flash + re + ember) * fin;
   vHot = up * min(1.0, flash + re);
@@ -109,7 +109,7 @@ export function createSeamDraw({ THREE, parent, tone = null, max = 480 }) {
   const U = {
     uA: { value: new THREE.Color(1, 0.41, 0.71) },
     uB: { value: new THREE.Color(0.62, 0.36, 1) },
-    uTime: { value: 0 }, uLow: { value: 0 }, uGain: { value: 1 },
+    uTime: { value: 0 }, uLow: { value: 0 }, uGain: { value: 1 }, uEmber: { value: 1 },
   };
   if (tone && tone.accent && tone.accent.isColor) U.uA.value.copy(tone.accent);
   const mat = new THREE.ShaderMaterial({

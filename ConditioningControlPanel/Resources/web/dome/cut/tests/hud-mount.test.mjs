@@ -67,8 +67,9 @@ test('the instrument shows only in play, the UI in two draws and the waveform in
   h.dispose();
 });
 
-test('twelve cuts in a row open the mode; more deepen it; the combo easing ends it softly', async () => {
+test('flow=off: twelve cuts in a row open the mode; more deepen it; the combo easing ends it softly', async () => {
   const { h, cut, field } = await setup();
+  cut.setFlow(false);   // pass 20 (lane ROOM): the old rule stays for flow=off; with the rules the mode follows 'buff' (room-flow.test.mjs)
   const told = [];
   cut.on('rush', (e) => told.push({ ...e }));
   cut.setPhase('play');
@@ -117,6 +118,7 @@ test('the option rush off keeps the mode closed and draws nothing of it; ui off 
 
 test('a phase out of play ends the mode, and the dev knob holds it open for a still', async () => {
   const { h, cut } = await setup();
+  cut.setFlow(false);   // pass 20 (lane ROOM): the combo's rule, as flow=off keeps it
   cut.setPhase('play');
   for (let c = 1; c <= 13; c++) { cut.score.combo = c; cut.emit('score', cut.score); h.frame(1 / 30); }
   assert.equal(cut.rush.on, true);

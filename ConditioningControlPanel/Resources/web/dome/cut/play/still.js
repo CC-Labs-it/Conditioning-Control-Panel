@@ -1,0 +1,156 @@
+/* ============================================================================
+ * dome/cut/play/still.js - pass 20, lane STILL: the play lane's own rules for
+ * the Stillness and the multiplier (contract ROUND 12). Pure: no three.js, no
+ * DOM, so node tests drive it bare. The rules of the hold itself (the charge,
+ * the marks, the release times, the field clock) are the contract's
+ * (core/flow.js); this file only answers what the play lane must decide:
+ *
+ *   - the score: every hit's points times cut.mult.x (and a released mark's
+ *     times its own `mul`), booked as rules.js bookHit books them;
+ *   - where a marked shot's comet stops (just short of its target), how it
+ *     finishes its flight at the release, and how loud a release pop sounds;
+ *   - which marked effect bubble plays its payload (only the last one);
+ *   - the charge ring at the hand: how many of its dots are lit, eased so it
+ *     never jumps.
+ *
+ * Every number here is a guess for the owner's hands, eyes and ears.
+ * ==========================================================================*/
+
+import { PLAY } from '../core/contract.js';
+import { bookHit, PITCH_STEPS } from './rules.js';
+import { FEEL } from './shotFx.js';
+
+export const MARK = Object.freeze({
+  finishS: 0.08,        // a frozen comet finishes its flight over this long, ending on its pop
+  gapM: 0.04,           // it hangs this far short of the point it would hit...
+  gapPerM: 0.025,       // ...plus this much for every metre of its way, so it reads as short of the target far out
+  gapMax: 0.25,         // ...and never more than this
+  sealFrom: 1.75,       // the seal starts this many target radii out...
+  sealTo: 1.12,         // ...and tightens to this many
+  sealS: 0.35,          // over this long (real time: the player's own answer, never slowed)
+  sealW: 0.0022,        // its line, metres per metre from the eye (at least one metre)
+  pipGap: 0.26,         // the pips (one per place in the order) sit this many radians apart at the seal's top
+  pipR: 0.0042,         // a pip's radius, metres per metre from the eye (at least 0.65 m)
+  fadeS: 0.35,          // a seal and its comet go over this long (a pop, a cancel), never in one frame
+  headGlow: 1.6,        // the hanging comet's soft glow, this many ball radii across...
+  headA: 0.32,          // ...this bright
+  lineW: 0.0009,        // the frozen light line's half width at the hand, metres...
+  linePerM: 0.0007,     // ...plus this per metre from the eye
+  lineA: 0.55,          // and its brightness
+  popShare: 0.55,       // a released mark's points text is this size of a hit's (few numbers, nothing larger)
+});
+
+export const CHARGE = Object.freeze({
+  r: 0.019,             // the ring at the hand, metres (the flat page's by the pointer: rFlat at flatM out)
+  rFlat: 0.011,
+  flatM: 0.6,
+  flatOff: 0.02,        // the flat page's ring sits this far right of and below the pointer, metres at flatM
+  dots: 24,             // the lit dots round it
+  dotR: 0.0016,         // a dot's radius, metres (the flat ring's scaled with it)
+  trackA: 0.16,         // the faint ring under the dots, always shown in play
+  readyA: 0.12,         // the steady glow behind a full ring
+  easeS: 0.3,           // the shown charge moves at most a whole ring in this long, so it never jumps
+  forward: 0.025,       // the ring sits this far along the controller's aim, metres
+});
+
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : (v === v ? v : 0));
+
+/** The multiplier in force: cut.mult.x in play with the rules on, else 1 (a theater mode, a take, flow=off). */
+export function multOf(cut) {
+  if (!cut || !cut.flowOn || cut.theater || cut.recording) return 1;
+  const x = cut.mult && Number(cut.mult.x);
+  return x > 0 ? x : 1;
+}
+
+/**
+ * Book a hit as rules.js bookHit does (the combo, the counts, the points), times k: the points booked and answered are
+ * round(points * k). At k 1 it is bookHit exactly.
+ */
+export function bookMul(score, kind, onBeat, k = 1) {
+  const p = bookHit(score, kind, onBeat);
+  const m = Number(k) > 0 ? Number(k) : 1;
+  if (m === 1 || !p) return p;
+  const q = Math.round(p * m);
+  score.score += q - p;
+  return q;
+}
+
+/** Where a marked shot's comet hangs: on its way from o to p, stopped MARK.gap short of p. Written into out. */
+export function hangPoint(o, p, out = { x: 0, y: 0, z: 0 }) {
+  const dx = p.x - o.x, dy = p.y - o.y, dz = p.z - o.z;
+  const L = Math.hypot(dx, dy, dz);
+  if (!(L > 1e-6)) { out.x = p.x; out.y = p.y; out.z = p.z; return out; }
+  const gap = Math.min(MARK.gapMax, MARK.gapM + MARK.gapPerM * L, L * 0.5);
+  const k = (L - gap) / L;
+  out.x = o.x + dx * k; out.y = o.y + dy * k; out.z = o.z + dz * k;
+  return out;
+}
+
+/**
+ * The age (s) a shot record (shotFx.js) must have for its head to be s metres along its way of len metres in a flight
+ * of `flight` seconds (the inverse of shotFx along): how the play lane holds a comet short and walks it home.
+ */
+export function ageAt(s, len, flight) {
+  if (!(len > 1e-6) || !(flight > 0)) return 0;
+  const u = clamp01(s / len);
+  return flight * Math.pow(u, 1 / FEEL.launchEase);
+}
+
+/** How far through its finish a frozen comet is at real time now, for a pop at popT: 0 until popT - finishS, 1 at popT. */
+export function finishShare(now, popT) {
+  if (!Number.isFinite(popT)) return 0;
+  return clamp01(1 - (popT - now) / MARK.finishS);
+}
+
+/** The pop's pitch for the i-th mark of a release (0-based): the combo's ladder, restarted per release. */
+export function releaseRate(i) { return PITCH_STEPS[Math.max(0, Math.min(PITCH_STEPS.length - 1, i | 0))]; }
+
+/**
+ * Which mark of a release plays its payload: the LAST of the marked effect bubbles (a flash bubble throws its cards as
+ * always and is no payload). marks: the release's [{ type, id }]; kindOf(id) a bubble's kind or null. Answers its id.
+ */
+export function payloadMark(marks, kindOf) {
+  if (!Array.isArray(marks)) return null;
+  for (let i = marks.length - 1; i >= 0; i--) {
+    const m = marks[i];
+    if (!m || m.type !== 'bubble') continue;
+    const k = kindOf ? kindOf(String(m.id)) : null;
+    if (k && k !== 'flash') return String(m.id);
+  }
+  return null;
+}
+
+/** A bubble that goes off at its edge: its power. The catch-up (and the hold) carry it there softly (PLAY.powerFloor). */
+export function edgePower(still, soft, softPower) {
+  if (soft) return softPower;
+  return still && (still.on || still.catching) ? PLAY.powerFloor : 1;
+}
+
+/** The seal's radius `age` seconds after its mark, for a target of radius R (low motion: no tightening, at its end). */
+export function sealRadius(age, R, low = false) {
+  if (low) return R * MARK.sealTo;
+  const u = clamp01(age / MARK.sealS);
+  const e = 1 - (1 - u) * (1 - u) * (1 - u);
+  return R * (MARK.sealFrom + (MARK.sealTo - MARK.sealFrom) * e);
+}
+
+/** A level that follows its target at most a whole unit per `s` seconds, never in one frame. */
+export function easeTo(cur, target, dt, s = CHARGE.easeS) {
+  const step = Math.max(0, Number(dt) || 0) / Math.max(1e-3, s);
+  if (target > cur) return Math.min(target, cur + step);
+  if (target < cur) return Math.max(target, cur - step);
+  return cur;
+}
+
+/** The charge ring's dots: { lit, frac } for a shown charge 0..1 over n dots (lit whole ones, the next one at frac). */
+export function chargeDots(k, n = CHARGE.dots, out = { lit: 0, frac: 0 }) {
+  const v = clamp01(k) * n;
+  out.lit = Math.min(n, Math.floor(v + 1e-9));
+  out.frac = out.lit >= n ? 0 : v - out.lit;
+  return out;
+}
+
+/** The ring is shown in mode 'play' with the rules on, while a run plays (not in a take, not in theater). */
+export function chargeShown(cut) {
+  return !!(cut && cut.flowOn && !cut.theater && !cut.recording && cut.phase === 'play');
+}

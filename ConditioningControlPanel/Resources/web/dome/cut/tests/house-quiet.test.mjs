@@ -87,7 +87,13 @@ test('a theater run opens no streak and leaves no hit mark; play keeps both', as
     const told = [];
     cut.on('rush', (e) => told.push(e));
     cut.setPhase('play');
-    for (let c = 1; c <= 30; c++) { cut.score.combo = c; cut.score.score += 10; cut.emit('score', cut.score); cut.tick(1 / 30); h.frame(1 / 30); }
+    // pass 20 (lane ROOM): the streak follows the round 12 Rush now, which hits on the beat start (and the combo still
+    // moves, for the old rule's sake); off the beat, so the gold diamond below is the only one
+    for (let c = 1; c <= 30; c++) {
+      cut.score.combo = c; cut.score.score += 10; cut.emit('score', cut.score);
+      cut.emit('pop', { id: 'p' + c, onBeat: false, by: 'ray' });
+      cut.tick(1 / 30); h.frame(1 / 30);
+    }
     cut.emit('shot', { t: cut.time(), hit: { type: 'bubble', id: 'b' } });
     cut.emit('pop', { onBeat: true });
     h.frame(1 / 30);

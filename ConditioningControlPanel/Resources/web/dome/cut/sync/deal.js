@@ -31,6 +31,9 @@
  *       picture cards, placed by the same spread at least SPREAD.gapDeg from
  *       anything in the air with them. Seeded by the level's id and the
  *       difficulty: the same additions on every run. Sorted by at.
+ *       Pass 20 (lane ROOM): THE BREATH. A bar that follows a bar holding perBar targets gets none of the added ones
+ *       (the level's own stay where they are), so every busy peak is followed by room to breathe (breathe: false
+ *       deals as before, for the count of what it costs).
  *   livePlan({ grid, duration, id, face })  a video with no beat analysis: the
  *       planner's own plan on the live beat (makePlan), which dealPlan then
  *       makes denser by the same numbers.
@@ -146,7 +149,7 @@ function peakWith(spans, from, to) {
  * plan in force (sorted by at); beats: every beat time the analysis (or the live beat) knows; onsets: { kick, snare }
  * [t, strength] lists; sure: the analyser's per-beat sureness. Easy (or nothing to add to): the same array.
  */
-export function dealPlan({ plan, beats, per = 4, onsets = null, sure = null, duration = null, difficulty = 'easy', id = 'track', face = FACE_DEFAULT }) {
+export function dealPlan({ plan, beats, per = 4, onsets = null, sure = null, duration = null, difficulty = 'easy', id = 'track', face = FACE_DEFAULT, breathe = true, breathAt = 0 }) {
   const D = DIFFICULTY[difficulty];
   if (!D || !(D.targets > 1) || !Array.isArray(plan) || !plan.length || !Array.isArray(beats) || beats.length < 8) return plan;
   const beatS = (beats[beats.length - 1] - beats[0]) / (beats.length - 1);
@@ -193,15 +196,21 @@ export function dealPlan({ plan, beats, per = 4, onsets = null, sure = null, dur
   cands.sort((a, b) => a.rank - b.rank || b.s - a.s || a.r - b.r);
 
   const picked = [];
+  const addedIn = new Map();   // pass 20 (lane ROOM): added targets per bar, for the breath after a full bar
+  const full = breathAt > 0 ? breathAt : D.perBar;   // a full bar: perBar targets (breathAt: another count, for a probe)
   for (const c of cands) {
     if (picked.length >= want) break;
     if (tooNear(c.t)) continue;
     const b = Math.floor(c.n / per);
     if ((barCount.get(b) || 0) >= D.perBar) continue;
+    // pass 20 (lane ROOM, the owner's "an empty bar after every busy peak"): a bar that follows a full bar gets none of
+    // the added targets, and a pick that would fill its bar is refused when the bar after it already has added ones
+    if (breathe && ((barCount.get(b - 1) || 0) >= full || ((barCount.get(b) || 0) + 1 >= full && (addedIn.get(b + 1) || 0) > 0))) continue;
     const span = [c.t - PLAY.leadS, endOf(c.n)];
     if (peakWith(spans, span[0], span[1]) > D.inAir) continue;
     picked.push(c);
     take(c.t, span);
+    addedIn.set(b, (addedIn.get(b) || 0) + 1);
   }
   if (!picked.length) return plan;
   picked.sort((a, b) => a.t - b.t);

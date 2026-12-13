@@ -63,6 +63,7 @@ import { readSong, songEnergyAt, createSongEvents } from './song.js';
 import { createLag } from './lag.js';
 import { chooseLevel, gridFor, showFor } from './hand.js';
 import { createToneRoom, seedOf, PINK_WHEEL } from './tone.js';
+import { STILL_CROSS, roomRate } from './room.js';   // pass 20 (lane ROOM): the Stillness's room
 import { planToDeal, dealStats } from './deal.js';   // round 10 (lane LEVELS): the places nearer the middle, the difficulties
 import { faceDeg } from './heart.js';
 import { stretchFits } from '../stream/stretch.js';   // round 14 (lane POOL-B): a level that is one stretch of a longer video
@@ -121,7 +122,26 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   }));
   const letGo = () => { cues.endAll(); washes.clear(); toneRoom.hold(-1); };
   offs.push(cut.on('show', letGo));
-  offs.push(cut.on('phase', (p) => { if (p !== 'play') letGo(); }));
+  offs.push(cut.on('phase', (p) => { if (p !== 'play') { letGo(); unstill(); } }));
+  // pass 20 (lane ROOM): the Stillness. The room drains to one cool tone and the song goes under a muffle on the
+  // squeeze; the room's own tone and the clear song come back on the release (or a cancel)
+  st.still = { holds: 0, releases: 0, cancels: 0 };
+  let muffled = false;
+  function unstill() {
+    toneRoom.still(false, STILL_CROSS.outS);
+    if (muffled && cut.audio && cut.audio.setMuffle) cut.audio.setMuffle(0, 0.15);
+    muffled = false;
+  }
+  offs.push(cut.on('still', (e) => {
+    if (!e) return;
+    if (e.on) {
+      st.still.holds++;
+      toneRoom.still(true, STILL_CROSS.inS);
+      if (cut.audio && cut.audio.setMuffle) { cut.audio.setMuffle(1); muffled = true; }
+    } else if (e.cancelled) { st.still.cancels++; unstill(); }
+    else unstill();
+  }));
+  offs.push(cut.on('release', () => { st.still.releases++; unstill(); }));
 
   function dropTap() { if (tap) { tap.dispose(); tap = null; } follower = null; }
 
@@ -366,7 +386,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     const warp = cues.level('melt');
     st.cues.soften = Math.round(soften * 1000) / 1000; st.cues.warp = Math.round(warp * 1000) / 1000;
     if (look && look.heart && look.heart.setCue) look.heart.setCue(soften, warp);
-    if (look) look.frame(dt, tE, section, level);
+    if (look) look.frame(dt, tE, section, level, roomRate(cut));
   }
 
   const api = {

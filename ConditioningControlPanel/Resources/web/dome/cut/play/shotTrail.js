@@ -234,8 +234,11 @@ export function createTrail({ THREE = null, cap = 1024, drag = 3, shrink = 0.6, 
     if (mesh) mesh.visible = false;
   }
 
+  /** Pass 20 (BUFF): the tail's length on the clock (s), for every particle in the air (a Rush runs it longer). */
+  function setTail(s) { tail = Math.max(0.01, Number(s) || tail); if (uniforms) uniforms.uTail.value = tail; }
+
   return {
-    mesh, emit, tick, flush, each, clear, cap,
+    mesh, emit, tick, flush, each, clear, cap, setTail,
     get time() { return time; },
     live: () => liveN,
     stats: () => ({ live: liveN, peak, emitted, uploads, cap }),

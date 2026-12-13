@@ -156,6 +156,14 @@
  * impact is about half of pass 15 to the eye (FEEL impact rows), with no white
  * flash; the points text is smaller.
  *
+ * PASS 20, lane BUFF (contract ROUND 12, the owner: "a reward for a combo
+ * streak ... power up their shoots"). While cut.buff.on the shots carry its
+ * buff (chain, pierce, stream: the section "Rush's shots", rules in buff.js,
+ * look in buffFx.js), the shot turns white gold with a longer trail, the aim
+ * line goes solid, the hands glow and the buff's name shows at the hand. The
+ * aim cone grows with cut.mult.step (buff.js aimWide). Option snap: sounds on
+ * the next quarter of a beat. The ghost (?auto=1) never gets a buff.
+ *
  * Draw calls: the bubbles 1 (the dome's instanced bubble wrapped by
  * bubbleLook.js), the cards 1 (cards.js, plus its own light layer), sparks,
  * rings, dots and bolts 1 (the Descent's fxSprites), the text 1 (text.js), and
@@ -183,6 +191,8 @@ import {
   farStart, approachShare, flashOut,
 } from './rules.js';
 import { createShots, streakK, popScale, flightTime, FEEL } from './shotFx.js';   // pass 15 (JUICE): the shot you can see, and the feel table
+import { BUFF, CHAIN, PIERCE, aimWide, snapDelay, rushTarget, approach, ease, chainNear, pierceAt, createStream } from './buff.js';   // pass 20 (BUFF): Rush's shots
+import { createArcs, handGlow, drawName, whiteGold } from './buffFx.js';
 import { createPictures } from './pictures.js';
 import { createCards, CARD } from './cards.js';
 import { createText } from './text.js';
@@ -191,6 +201,9 @@ import { createPayload } from './payload.js';
 import { TARGET } from './targetLook.js';
 import { heartFaceDeg, hazeBus } from '../haze/bus.js';   // round 6 (lane TUNE): where the video hangs, for the own plan's spread; round 8 (FAR): its distance
 import { BIRTH, birthLook, birthMotes, strengthFor, kickAt, toneRGB, approachBeatsFor, pictureK, towardMiddle } from './birth.js';   // round 10 (BIRTH)
+import { CHARGE, multOf, bookMul, hangPoint, ageAt, finishShare, releaseRate, payloadMark, edgePower, easeTo, chargeShown } from './still.js';   // pass 20 (STILL)
+import { createMarkFx } from './markFx.js';   // pass 20 (STILL): the marks' light lines (one draw), the seals and the charge ring
+import { along, headRadius } from './shotFx.js';
 
 const NB = 10;            // bubbles alive at once at most
 const NC = 16;            // cards alive at once at most (lone cards and a flash bubble's thrown ones)
@@ -208,7 +221,8 @@ const GHOST_HAND = Object.freeze({ left: { x: -0.17, y: -0.3, z: -0.28 }, right:
 /** The deck's scale for a card whose half height is `share` of PLAY.cardHalfH (CARD.hh is the deck's unit card). */
 const deckScale = (share) => share * PLAY.cardHalfH / CARD.hh;
 
-export const OPTIONS = Object.freeze({ shake: ['soft', 'strong', 'off'], buzz: ['firm', 'soft', 'off'], sparks: ['some', 'lots', 'few'] });
+// pass 20 (BUFF): snap starts a shot's and a hit's sound on the next quarter of a beat (off until the owner has heard it)
+export const OPTIONS = Object.freeze({ shake: ['soft', 'strong', 'off'], buzz: ['firm', 'soft', 'off'], sparks: ['some', 'lots', 'few'], snap: ['off', 'on'] });
 
 export async function mount({ THREE, renderer, scene, world, field, xr, dome, media, cut, boot, params }) {
   if (!THREE || !field || !cut) throw new Error('cut play: mount needs THREE, field and cut');
@@ -235,6 +249,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     }
     if (cards) cards.setPalette(pal);
     if (lines) lines.setColours(C.accent, C.white);
+    if (markFx) markFx.setColours(C.white, C.accent);   // pass 20 (STILL)
   }
 
   // ---- the parts -------------------------------------------------------------------------------------------------
@@ -269,6 +284,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   const sound = createSound({ cut });
   const lines = createLines(THREE);
   field.add(lines.mesh);
+  const markFx = createMarkFx({ THREE });   // pass 20 (STILL): hidden (no draw) until a mark hangs; its program linked now
+  if (markFx.mesh) { field.add(markFx.mesh); markFx.compile(renderer, camera, scene); }
   const payload = createPayload({ THREE, renderer, scene, world, xr, dome, media, cut, camera, rand: seeded(31) });
   paint(dome && dome.preset);
   if (dome && typeof dome.on === 'function') offs.push(dome.on('preset', (p) => paint(p)));
@@ -304,9 +321,11 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   // pass 16 (SHOT2): a hit decided at the press waits here for its shot to land (landShot); its target is claimed
   const flights = [];
   for (let i = 0; i < 12; i++) {
-    flights.push({ live: false, age: 0, flight: 0, type: '', ref: null, id: '', wid: '', theater: false, shot: null, seq: 0, power: 0, t: 0,
-      j: { t: 0, err: 0, onBeat: false, flown: 0 }, s: { hand: 'right', by: '', origin: V(), dir: V() }, off: V(), point: V() });
+    flights.push({ live: false, age: 0, flight: 0, type: '', ref: null, id: '', wid: '', theater: false, shot: null, seq: 0, power: 0, t: 0, by: 'shot', steer: true, hop: 0, arc: null,
+      j: { t: 0, err: 0, onBeat: false, flown: 0 }, s: { hand: 'right', by: '', origin: V(), dir: V() }, off: V(), point: V(),
+      mark: -1, popT: Infinity, fin: false, o0: V(), hd: V(), hf: V() });   // pass 20 (STILL): a mark's place, its pop time, its comet
   }
+  const markQ = [];   // pass 20 (STILL): the contract's 'markpop' events, played in the frame after the shots move
   const jolts = [];
   for (let i = 0; i < 4; i++) jolts.push({ live: false, age: 0, amp: 0, x: 0, y: 0, z: 0 });
   const echoes = [];
@@ -327,7 +346,9 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     theater: { frames: { watch: 0, bubbles: 0, deeper: 0 }, flashCards: 0, flashEnded: 0, noPicture: 0, stageBubbles: 0, selfPops: 0, shots: 0,
       dealt: 0, full: 0, placedAway: 0, pops: { shot: 0, gaze: 0, edge: 0 }, armed: 0, slidUnder: 0, coveredFrames: 0 },
     // round 10 (BIRTH): the births (on a kick, the motes they gathered), the targets a full pool turned away, the flight
-    births: { bubble: 0, card: 0, kick: 0, motes: 0 }, dropped: { bubble: 0, card: 0 }, peak: { bubbles: 0, cards: 0, lent: 0 } };
+    births: { bubble: 0, card: 0, kick: 0, motes: 0 }, dropped: { bubble: 0, card: 0 }, peak: { bubbles: 0, cards: 0, lent: 0 },
+    // pass 20 (STILL): squeezes that began a hold or were refused, marks taken and popped, holds cancelled, phrases booked
+    still: { starts: 0, refused: 0, marks: 0, pops: 0, payloads: 0, cancels: 0, phrases: 0, catchEdges: 0 } };
   let seq = 0, ghostSeq = 0, cardSeq = 0, frames = 0;
   // round 10 (BIRTH): the beats a bubble flies in on this run's difficulty, read at the start of each run (and while
   // no run plays, when the picker sets the difficulty or the mode); birthOn is a probe's switch to compare the cost
@@ -420,10 +441,10 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   /** Three answers in the same frame: the hand, the sound, the picture. delay is when the sound starts (s from now). */
   const _tc = [0, 0, 0];
   const jrand = seeded(59);   // pass 15: the hit's sparks on their own random, so the targets draw the same whatever is hit
-  function hitJuice(kind, pt, onBeat, dir, hand, colour, combo, delay, size) {
+  function hitJuice(kind, pt, onBeat, dir, hand, colour, combo, delay, size, rate = 0) {
     const sk = streakK(combo);
     buzz(kind, onBeat, hand, sk);
-    sound.hit(kind, { rate: pitchFor(combo), delay, onBeat, pan: pt.x / 0.7 });
+    sound.hit(kind, { rate: rate || pitchFor(combo), delay: snapAt(delay), onBeat, pan: pt.x / 0.7 });   // pass 20: a release's own ladder, the snap option
     jolt(dir, shakeAmp(kind, onBeat, opt.shake, isLow()));
     const n = sparkCount(kind, onBeat, combo, opt.sparks);
     const hot = onBeat ? C.gold : C.accent;
@@ -675,8 +696,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     planIdx = 0;
     if (cut.plan) while (planIdx < cut.plan.length && cut.plan[planIdx].popAt < t) planIdx++;
   }
-  offs.push(cut.on('plan', () => { resetCursor(cut.time()); }));
-  offs.push(cut.on('grid', () => { resetCursor(cut.time()); }));
+  offs.push(cut.on('plan', () => { resetCursor(cut.fieldTime()); }));   // pass 20 (STILL): the deal runs on the field's clock
+  offs.push(cut.on('grid', () => { resetCursor(cut.fieldTime()); }));
   offs.push(cut.on('phase', (p) => { if (p === 'play') { readFlight(); clearAll(); booked.clear(); resetCursor(cut.time()); lastT = cut.time(); knownCombo = -1; } }));
   /**
    * Pass 15 (JUICE, director's note): when a run ends, nothing of Play may draw over the results card (lane SCORE's
@@ -782,18 +803,18 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   const tryA = { s: 0, gap: 0, point: V() };
   const wordC = V(), wordR = V(), wordU = V();
   /** The target a shot along o + s d takes now, written into best (type '' when it meets nothing). No side effects. */
-  function aimAt(o, d) {
+  function aimAt(o, d, wide = aimWideNow()) {   // pass 20 (BUFF): the cone grows with the multiplier's step
     best.type = ''; best.ref = null; best.wi = -1;
     let have = null;
     const take = (type, ref, wi) => { best.type = type; best.ref = ref; best.wi = wi; best.s = tryA.s; best.gap = tryA.gap; copy(best.point, tryA.point); have = best; };
     for (const b of bubbles) {
       if (b.state !== 'live' || b.claim) continue;
       const R = aimR(b.r * b.scale);
-      if (aimBall(o, d, b.q, R, tryA) && betterAim(tryA, have)) take('bubble', b, -1);
+      if (aimBall(o, d, b.q, R, tryA, wide) && betterAim(tryA, have)) take('bubble', b, -1);
     }
     for (const c of cardRecs) {
       if (c.state !== 'up' || c.claim) continue;
-      if (aimBox(o, d, c.pos, c.r, c.u, CARD.hw * c.scale, CARD.hh * c.scale, tryA) && betterAim(tryA, have)) take('card', c, -1);
+      if (aimBox(o, d, c.pos, c.r, c.u, CARD.hw * c.scale, CARD.hh * c.scale, tryA, wide) && betterAim(tryA, have)) take('card', c, -1);
     }
     const W = live.words;
     if (W && W.list) {
@@ -801,33 +822,37 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
         const w = W.list[i];
         if (!w || !w.id || !(w.hw > 0) || !(w.hh > 0) || wordClaimed(String(w.id))) continue;
         copy(wordC, w.pos); copy(wordR, w.right); copy(wordU, w.up);
-        if (aimBox(o, d, wordC, wordR, wordU, w.hw, w.hh, tryA) && betterAim(tryA, have)) take('word', null, i);
+        if (aimBox(o, d, wordC, wordR, wordU, w.hw, w.hh, tryA, wide) && betterAim(tryA, have)) take('word', null, i);
       }
     }
     return have;
   }
 
   const presses = [];   // { hand, origin, dir, by } waiting for this frame's resolve
-  function queueShot(hand, o, d, by) {
+  function queueShot(hand, o, d, by, auto = false) {   // pass 20: auto, a Stream shot
     const L = Math.hypot(d.x, d.y, d.z) || 1;
-    presses.push({ hand, by, origin: { x: o.x, y: o.y, z: o.z }, dir: { x: d.x / L, y: d.y / L, z: d.z / L } });
+    presses.push({ hand, by, auto, origin: { x: o.x, y: o.y, z: o.z }, dir: { x: d.x / L, y: d.y / L, z: d.z / L } });
   }
   function boltFrom(hand, origin) {
     // the bolt starts at the hand; the flat page's click starts at the eye, so its bolt starts at a stand-in hand
     return hand === 'mouse' || (!xr.presenting && hand !== 'left' && hand !== 'right') ? FLAT_HAND : origin;
   }
   /** Pass 15 (JUICE): the shot you can see, from the hand to its end, with its muzzle flash (shotFx.js). */
-  function bolt(o, p, hit, beat, streak = 0) { return shots.fire(o, p, { hit, beat, streak, low: isLow() }); }
+  function bolt(o, p, hit, beat, streak = 0, auto = false) { return shots.fire(o, p, { hit, beat, streak, low: isLow(), rush: ease(rush.k), kind: buffKind(), auto }); }
   /**
    * Pass 16 (SHOT2): the hit decided at the press flies with its shot. The target is claimed, the judgement and a
    * bubble's power are kept from the press, and the point is kept as an offset from the target's centre so the shot
    * lands on the same spot of it wherever it has moved.
    */
   function wordClaimed(id) { for (const f of flights) if (f.live && f.type === 'word' && f.wid === id) return true; return false; }
-  function launch(shot, type, ref, wid, point, s, j, t, theater) {
+  // pass 20 (BUFF): flight (s, else the shot's own), by ('shot' | 'pierce' | 'chain'), steer (false: it rides another's shot, or none)
+  function launch(shot, type, ref, wid, point, s, j, t, theater, flight = 0, by = 'shot', steer = true) {
     let f = flights.find((q) => !q.live);
-    if (!f) { f = flights.reduce((m, q) => (q.age / (q.flight || 1) > m.age / (m.flight || 1) ? q : m)); landShot(f); }
-    f.live = true; f.age = 0; f.fresh = true; f.flight = flightTime(shot.len); f.shot = shot; f.seq = shot.seq;
+    // pass 20 (STILL): a mark's flight waits for its pop and is never the one taken
+    if (!f) { f = flights.reduce((m, q) => (q.mark >= 0 ? m : !m || m.mark >= 0 || q.age / (q.flight || 1) > m.age / (m.flight || 1) ? q : m), null); landShot(f); }
+    f.mark = -1; f.popT = Infinity; f.fin = false;
+    f.live = true; f.age = 0; f.fresh = true; f.flight = flight > 0 ? flight : flightTime(shot.len); f.shot = shot; f.seq = shot ? shot.seq : -1;
+    f.by = by; f.steer = steer; f.hop = 0; f.arc = null;
     f.type = type; f.ref = ref; f.wid = wid || ''; f.id = ref ? ref.id : f.wid; f.theater = !!theater; f.t = t;
     f.power = type === 'bubble' ? ref.e : 0;
     if (j) { f.j.t = j.t; f.j.err = j.err; f.j.onBeat = j.onBeat; } else { f.j.t = t; f.j.err = 0; f.j.onBeat = false; }
@@ -837,7 +862,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     if (c) { f.off.x = point.x - c.x; f.off.y = point.y - c.y; f.off.z = point.z - c.z; } else { f.off.x = 0; f.off.y = 0; f.off.z = 0; }
     copy(f.point, point);
     if (ref) ref.claim = f;
-    if (ref && !theater) firstLast(ref, ref.endAt, f.j.t);   // the first and last frame are the press's
+    if (ref && !theater && by === 'shot') firstLast(ref, ref.endAt, f.j.t);   // the first and last frame are the press's
+    return f;
   }
   function targetCentre(f) {
     if (f.type === 'bubble') return f.ref.q;
@@ -854,7 +880,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       const gone = (f.type === 'bubble' && (f.ref.state !== 'live' || f.ref.id !== f.id)) || (f.type === 'card' && (f.ref.state !== 'up' || f.ref.id !== f.id));
       const c = gone ? null : targetCentre(f);
       if (c) { f.point.x = c.x + f.off.x; f.point.y = c.y + f.off.y; f.point.z = c.z + f.off.z; }
-      if (f.shot.live && f.shot.seq === f.seq) shots.aim(f.shot, f.point.x, f.point.y, f.point.z);
+      if (f.mark >= 0) { holdMark(f, c); continue; }   // pass 20 (STILL): a mark's comet hangs short until its pop
+      if (f.steer && f.shot && f.shot.live && f.shot.seq === f.seq) shots.aim(f.shot, f.point.x, f.point.y, f.point.z);
       if (f.age >= f.flight) landShot(f);
     }
   }
@@ -867,44 +894,144 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       const b = f.ref;
       if (b.state !== 'live' || b.id !== f.id) return;   // taken another way (the gaze in theater): the shot lands on nothing
       if (f.theater) theaterPop(b, 'shot', pt, s.hand, f.t);
-      else shootBubble(b, pt, s, j, f.power);
+      else shootBubble(b, pt, s, j, f.power, f.by);
     } else if (f.type === 'card') {
       const c = f.ref;
       if (c.state !== 'up' || c.id !== f.id) return;
-      shootCard(c, pt, s, j);
-    } else if (f.type === 'word') shootWord({ id: f.wid }, pt, s, j);
+      shootCard(c, pt, s, j, f.by);
+    } else if (f.type === 'word') shootWord({ id: f.wid }, pt, s, j, f.by);
   }
   function dropFlights() {
-    for (const f of flights) { if (f.live && f.ref && f.ref.claim === f) f.ref.claim = null; f.live = false; }
+    for (const f of flights) { if (f.live && f.ref && f.ref.claim === f) f.ref.claim = null; f.live = false; f.mark = -1; }
+    markQ.length = 0; markFx.clear();   // pass 20 (STILL)
     for (const b of bubbles) b.claim = null;
     for (const c of cardRecs) c.claim = null;
   }
+  // ---- pass 20 (STILL): a mark's comet hangs just short of its target, finishes its flight on its pop ------------------
+  const _hang = V();
+  /** The record of a flight's own shot, or null when another shot took it over (its line and glow carry on). */
+  const recOf = (f) => (f.shot && f.shot.live && f.shot.seq === f.seq ? f.shot : null);
+  function markR(f) {
+    if (f.type === 'bubble') return f.ref.r * Math.max(0.15, f.ref.scale);
+    if (f.type === 'card') return Math.hypot(CARD.hw, CARD.hh) * f.ref.scale * 0.8;
+    const W = live.words;
+    if (W && W.list) for (let i = 0; i < W.n && i < W.list.length; i++) { const w = W.list[i]; if (w && String(w.id) === f.wid) return Math.hypot(w.hw, w.hh) * 0.8; }
+    return 0.15;
+  }
+  function holdMark(f, centre) {
+    hangPoint(f.o0, f.point, _hang);
+    const u = finishShare(cut.time(), f.popT);
+    if (u > 0 && !f.fin) { f.fin = true; copy(f.hf, f.hd); }
+    if (f.fin) { f.hd.x = f.hf.x + (f.point.x - f.hf.x) * u; f.hd.y = f.hf.y + (f.point.y - f.hf.y) * u; f.hd.z = f.hf.z + (f.point.z - f.hf.z) * u; }
+    const k = recOf(f);
+    if (k) {
+      // the ball: flown on the field's clock to the hang point, held there, then walked home on the release
+      if (k.age >= k.flight) k.age = k.flight * 0.999;
+      const to = f.fin ? f.point : _hang;
+      shots.aim(k, to.x, to.y, to.z);
+      if (f.fin) k.age = Math.min(k.flight * 0.999, ageAt(Math.hypot(f.hd.x - k.o.x, f.hd.y - k.o.y, f.hd.z - k.o.z), k.len, k.flight));
+      else { const s = along(k.age / k.flight) * k.len; f.hd.x = k.o.x + k.d.x * s; f.hd.y = k.o.y + k.d.y * s; f.hd.z = k.o.z + k.d.z * s; }
+    } else if (!f.fin) {
+      const s = along(Math.min(1, f.age / Math.max(1e-3, f.flight)));
+      f.hd.x = f.o0.x + (_hang.x - f.o0.x) * s; f.hd.y = f.o0.y + (_hang.y - f.o0.y) * s; f.hd.z = f.o0.z + (_hang.z - f.o0.z) * s;
+    }
+    markFx.put(f.mark, { o: f.o0, head: f.hd, c: centre || f.point, R: markR(f), pips: f.mark + 1, hr: headRadius(distEye(f.hd)) });
+  }
+  /** Let a mark's flight go: the seal and the line fade, the ball lands where it is and its trail runs out. */
+  function freeMark(f, toTarget) {
+    const k = recOf(f);
+    if (k) { if (toTarget) shots.aim(k, f.point.x, f.point.y, f.point.z); k.age = k.flight; }
+    markFx.let(f.mark);
+    f.live = false; f.mark = -1; f.fin = false;
+    if (f.ref && f.ref.claim === f) f.ref.claim = null;
+  }
+  let payloadId = null;
+  const bubbleKind = (id) => { const b = bubbles.find((q) => q.state === 'live' && q.id === id); return b ? b.kind : null; };
+  offs.push(cut.on('release', (e) => {
+    if (!e || !Array.isArray(e.marks)) return;
+    for (const m of e.marks) { const f = markFlight(m.type, m.id); if (f) f.popT = Number(m.at); }
+    payloadId = payloadMark(e.marks, bubbleKind);
+  }));
+  offs.push(cut.on('markpop', (e) => { if (e) markQ.push(e); }));
+  offs.push(cut.on('still', (e) => {
+    if (!e) return;
+    if (e.on) { st.still.starts++; return; }
+    if (!e.cancelled) return;
+    st.still.cancels++; markQ.length = 0;
+    for (const f of flights) if (f.live && f.mark >= 0) freeMark(f, false);   // dropped softly, nothing booked
+  }));
+  function markFlight(type, id) {
+    const a = String(type), b = String(id);
+    for (const f of flights) if (f.live && f.mark >= 0 && f.type === a && (a === 'word' ? f.wid : f.id) === b) return f;
+    return null;
+  }
+  /** A 'markpop': the target goes as a shot would take it, by 'still', on the beat, its points times the multiplier. */
+  function popMark(e) {
+    const f = markFlight(e.type, e.id);
+    if (!f) return;
+    const i = e.i | 0;
+    const pt = { x: f.point.x, y: f.point.y, z: f.point.z };
+    const j = { t: Number(e.t), err: cut.judge(Number(e.t)).err, onBeat: true, flown: 0 };
+    const mul = multOf(cut) * (Number(e.mul) > 0 ? Number(e.mul) : 1);
+    const rel = { rate: releaseRate(i), payload: f.type === 'bubble' && String(e.id) === payloadId };
+    const type = f.type, ref = f.ref, id = f.id, wid = f.wid;
+    freeMark(f, true);
+    st.still.pops++; if (rel.payload) st.still.payloads++;
+    if (type === 'bubble') { if (ref.state === 'live' && ref.id === id) shootBubble(ref, pt, f.s, j, ref.e, 'still', mul, rel); }
+    else if (type === 'card') { if (ref.state === 'up' && ref.id === id) shootCard(ref, pt, f.s, j, 'still', mul, rel); }
+    else shootWord({ id: wid }, pt, f.s, j, 'still', mul, rel);
+  }
+  function popMarks() { for (let q = 0; q < markQ.length; q++) popMark(markQ[q]); markQ.length = 0; }
   /** The sound's wait for an early on-beat press, less the time the shot already flew. */
   const landDelay = (j) => Math.max(0, soundDelay(j.err, j.onBeat) - (j.flown || 0));
   function resolve(s, t) {
     st.shots++;
-    const got = aimAt(s.origin, s.dir);
+    const wide = aimWideNow();
+    const got = aimAt(s.origin, s.dir, wide);
     const start = boltFrom(s.hand, s.origin);
     let hit = null;
     if (got) hit = { type: best.type, id: best.type === 'word' ? String(live.words.list[best.wi].id) : best.ref.id, point: { x: best.point.x, y: best.point.y, z: best.point.z } };
-    cut.emit('shot', { hand: s.hand, origin: s.origin, dir: s.dir, t, hit });
-    const end = hit ? hit.point : { x: s.origin.x + s.dir.x * AIM.maxM, y: s.origin.y + s.dir.y * AIM.maxM, z: s.origin.z + s.dir.z * AIM.maxM };
+    // pass 20 (BUFF): a pierce takes every target on its line; read before the hold marks the first one
+    const pier = hit && buffKind() === 'pierce' ? pierceList(s.origin, s.dir, wide, hit) : null;
+    // pass 20 (STILL): in a hold the shot marks its target instead (one past STILL.maxMarks goes on into the room)
+    const holding = !!(cut.still && cut.still.on);
+    let mi = -1;
+    if (hit && holding) { if (cut.mark({ type: hit.type, id: hit.id, hand: s.hand, point: hit.point })) mi = cut.still.marks - 1; else hit = null; }
+    const ev = { hand: s.hand, origin: s.origin, dir: s.dir, t, hit, auto: !!s.auto };
+    if (holding) ev.still = true;
+    cut.emit('shot', ev);
+    const end = pier && !holding ? pier.end : hit ? hit.point : { x: s.origin.x + s.dir.x * AIM.maxM, y: s.origin.y + s.dir.y * AIM.maxM, z: s.origin.z + s.dir.z * AIM.maxM };
     const j = hit ? judgeAt(t) : null;
-    const shot = bolt(start, end, !!hit, !!(j && j.onBeat), hit ? streakK(cut.score.combo + 1) : 0);
+    const shot = bolt(start, end, !!hit, !!(j && j.onBeat), hit ? streakK(cut.score.combo + 1) : 0, !!s.auto);
     buzz('shot', false, s.hand);
-    sound.shot(start.x / 0.7);
+    sound.shot(start.x / 0.7, snapAt(0));
     if (isHand(s.hand)) lines.flash(s.hand === 'left' ? 0 : 1, hit ? 1 : 0.5);
+    rush.hand = s.hand;
     if (!hit) { st.empty++; return; }
+    if (pier) { launchPierce(pier, shot, s, j, t, start); return; }   // pass 20: every target on its line, nearest first
     // pass 16 (SHOT2): decided now, played when the shot lands (flyShots)
-    launch(shot, best.type, best.type === 'word' ? null : best.ref, best.type === 'word' ? hit.id : '', hit.point, s, j, t, false);
+    const f = launch(shot, best.type, best.type === 'word' ? null : best.ref, best.type === 'word' ? hit.id : '', hit.point, s, j, t, false, shot.flight);
+    if (mi >= 0) { f.mark = mi; copy(f.o0, start); copy(f.hd, start); st.still.marks++; }   // pass 20 (STILL)
+    // merge (director): a pierce in a hold marks every other target on its line too, each with its own line and seal
+    if (pier && holding && mi >= 0) {
+      for (const e of pier.list) {
+        if (e === pier.primary) continue;
+        if (!cut.mark({ type: e.type, id: e.type === 'word' ? e.wid : e.ref.id, hand: s.hand, point: e.point })) break;
+        const g = launch(null, e.type, e.ref, e.wid, e.point, s, j, t, false, shot.flight, 'shot', false);
+        g.mark = cut.still.marks - 1; copy(g.o0, start); copy(g.hd, start); st.still.marks++;
+      }
+    }
   }
   function firstLast(rec, end, t) {
     if (rec.born === frames) st.firstFrame++;
     if (t + lastStep >= end - 1e-9) st.lastFrame++;
   }
-  function shootBubble(b, point, s, j, power = b.e) {
+  // pass 20 (STILL): by 'still' for a released mark, mul its points' multiplier (0: cut.mult.x, read before the hit is
+  // emitted), rel { rate, payload } a release's pitch step and whether this mark plays its effect.
+  // pass 20 (BUFF): by 'shot' | 'pierce' | 'chain'
+  function shootBubble(b, point, s, j, power = b.e, by = 'shot', mul = 0, rel = null) {
     const sc = cut.score;
-    const pts = bookHit(sc, 'pop', j.onBeat);
+    const pts = bookMul(sc, 'pop', j.onBeat, mul || multOf(cut));
     comboHit();
     st.hits.bubble++; if (j.onBeat) st.perfect++;
     st.lastErr = Math.round(j.err * 1000) / 1000;
@@ -912,25 +1039,29 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     // round 5: its power is how far along its way it was (b.e, set for this very frame by moveBubble); pass 16: at the press
     notePower(power, false);
     b.state = 'pop'; b.age = 0;
-    cut.emit('pop', { id: b.id, kind: b.kind, t: j.t, err: j.err, onBeat: j.onBeat, point, hand: s.hand, by: 'shot', power });
+    cut.emit('pop', { id: b.id, kind: b.kind, t: j.t, err: j.err, onBeat: j.onBeat, point, hand: s.hand, by, power });
     emitScore();
-    hitJuice('pop', b.q, j.onBeat, s.dir, s.hand, TINT[b.kind] || null, sc.combo, landDelay(j), b.r * Math.max(0.3, b.scale));
-    floatText(point, pts, j.onBeat);
-    if (b.kind === 'flash') throwCards(b, j.t, b.s);
-    else { giveBackBubble(b); payload.fire({ id: b.id, kind: b.kind, point, word: (b.entry && b.entry.text) || null, t: j.t, power }); }
+    hitJuice('pop', b.q, j.onBeat, s.dir, s.hand, TINT[b.kind] || null, sc.combo, rel ? 0 : landDelay(j), b.r * Math.max(0.3, b.scale), rel ? rel.rate : 0);
+    floatText(point, pts, j.onBeat && !rel);   // pass 20: a released mark shows its points only (no PERFECT)
+    if (b.kind === 'flash') throwCards(b, j.t - lagNow(), b.s);   // pass 20: its cards fly on the field's clock
+    else { giveBackBubble(b); if (!rel || rel.payload) payload.fire({ id: b.id, kind: b.kind, point, word: (b.entry && b.entry.text) || null, t: j.t, power }); }
   }
+  const lagNow = () => cut.time() - cut.fieldTime();   // pass 20 (STILL): 0 at rest, so a time minus it is the time
   /**
    * Round 5: a bubble nobody shot reaches the edge and pops itself there at power 1: its effect plays in full (a flash
    * bubble's cards burst out at the edge), with the same CCP pop, quieter and a little lower (sound.js SOUND.edgeGain),
    * and the bubble's own burst (bubbleLook hears 'pop'). No score, no 'miss', no PERFECT, no shake, no haptic: the
    * streak is left alone.
    */
-  function edgePop(b, t) {
+  function edgePop(b, ft) {
+    const t = cut.time();   // pass 20 (STILL): the event and the effect on the song's clock, its cards on the field's (ft)
     const j = cut.judge(t);
     const point = { x: b.q.x, y: b.q.y, z: b.q.z };
-    // round 9 (STAGE): a theater bubble nobody popped goes off softly (owner: "Go off softly"), under the theater cap
+    // round 9 (STAGE): a theater bubble nobody popped goes off softly (owner: "Go off softly"), under the theater cap;
+    // pass 20 (STILL): so does one the hold or its catch-up carries to the edge (PLAY.powerFloor)
     const soft = b.stage === 'bubbles';
-    const power = soft ? THEATER.softPower : 1;
+    const power = edgePower(cut.still, soft, THEATER.softPower);
+    if (!soft && power < 1) st.still.catchEdges++;
     b.e = 1; b.s = 1;
     notePower(1, true);
     st.edgePops++;
@@ -938,7 +1069,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     b.state = 'pop'; b.age = 0;
     cut.emit('pop', { id: b.id, kind: b.kind, t, err: j.err, onBeat: false, point, hand: null, by: 'edge', power });
     sound.hit('pop', { rate: SOUND.edgeRate, gain: SOUND.edgeGain, pan: point.x / 0.7 });
-    if (b.kind === 'flash') throwCards(b, t, 1);
+    if (b.kind === 'flash') throwCards(b, ft, 1);
     else { giveBackBubble(b); payload.fire({ id: b.id, kind: b.kind, point, word: (b.entry && b.entry.text) || null, t, power, cap: soft ? THEATER_CAP : 1 }); }
   }
   /**
@@ -963,13 +1094,14 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     c.state = 'hit'; c.age = 0; c.flash = 0; c.soft = true;
     sound.hit('cut', { rate: SOUND.edgeRate, gain: SOUND.edgeGain * 0.6, pan: c.pos.x / 0.7 });
   }
-  function shootCard(c, point, s, j) {
+  function shootCard(c, point, s, j, by = 'shot', mul = 0, rel = null) {   // pass 20 (STILL): as shootBubble's
     const sc = cut.score;
-    let pts = bookHit(sc, 'cut', j.onBeat);
+    const k = mul || multOf(cut);
+    let pts = bookMul(sc, 'cut', j.onBeat, k);
     let word = null;
     if (c.word && c.wordId && !booked.has(c.wordId)) {
       booked.add(c.wordId); word = c.word;
-      pts += bookHit(sc, 'word', j.onBeat);
+      pts += bookMul(sc, 'word', j.onBeat, k);
       st.cardWords++;
     }
     comboHit();
@@ -977,19 +1109,21 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     st.lastErr = Math.round(j.err * 1000) / 1000;
     hitDist(point);
     c.state = 'hit'; c.age = 0; c.flash = 1; c.soft = false;
-    cut.emit('cut', { id: c.id, bubble: c.bubble, t: j.t, err: j.err, onBeat: j.onBeat, point, dir: s.dir, speed: AIM.boltMps, hand: s.hand, by: 'shot', word });
+    cut.emit('cut', { id: c.id, bubble: c.bubble, t: j.t, err: j.err, onBeat: j.onBeat, point, dir: s.dir, speed: AIM.boltMps, hand: s.hand, by, word });
     emitScore();
-    hitJuice(word ? 'word' : 'cut', point, j.onBeat, s.dir, s.hand, c.colour, sc.combo, landDelay(j), 0);
-    floatText(point, pts, j.onBeat);
+    hitJuice(word ? 'word' : 'cut', point, j.onBeat, s.dir, s.hand, c.colour, sc.combo, rel ? 0 : landDelay(j), 0, rel ? rel.rate : 0);
+    floatText(point, pts, j.onBeat && !rel);
   }
-  function shootWord(w, point, s, j) {
+  const wordRel = new Map();   // pass 20 (STILL): word id -> { mul, rate } read at its shot, before 'wordcut' is heard
+  function shootWord(w, point, s, j, by = 'shot', mul = 0, rel = null) {
     const id = String(w.id);
     const info = wordInfo.get(id);
     st.hits.word++; if (j.onBeat) st.perfect++;
     hitDist(point);
+    wordRel.set(id, { mul: mul || multOf(cut), rate: rel ? rel.rate : 0 });
     // the words lane breaks its word when it hears this; the booking (points, juice, the text) is bookWord's
     cut.emit('wordcut', { id, text: info ? info.text : '', t: j.t, err: j.err, onBeat: j.onBeat, point, dir: s.dir, speed: AIM.boltMps, hand: s.hand,
-      strong: !!(info && info.strong), by: 'shot', flown: j.flown || 0 });
+      strong: !!(info && info.strong), by, flown: j.flown || 0 });
   }
 
   /** Every 'wordcut' (this lane's own shots, or a words lane that still emits one): booked once, with the beat's bonus. */
@@ -1002,16 +1136,154 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     const onBeat = typeof e.onBeat === 'boolean' ? e.onBeat : cut.judge(t).onBeat;
     const err = Number.isFinite(Number(e.err)) ? Number(e.err) : cut.judge(t).err;
     const sc = cut.score;
-    const pts = bookHit(sc, 'word', onBeat);
+    const rel = wordRel.get(id); wordRel.delete(id);   // pass 20 (STILL): its multiplier read at its shot
+    const pts = bookMul(sc, 'word', onBeat, rel ? rel.mul : multOf(cut));
     comboHit();
     st.words++;
     emitScore();
     const pt = e.point && Number.isFinite(e.point.x) ? e.point : pointAt(0, 0, 0.6);
     const dir = e.dir && Number.isFinite(e.dir.x) ? e.dir : { x: 0, y: 0, z: -1 };
-    hitJuice('word', pt, onBeat, dir, e.hand, null, sc.combo, Math.max(0, soundDelay(err, onBeat) - (Number(e.flown) || 0)), 0);
-    floatText(pt, pts, onBeat);
+    const still = e.by === 'still';
+    hitJuice('word', pt, onBeat, dir, e.hand, null, sc.combo, still ? 0 : Math.max(0, soundDelay(err, onBeat) - (Number(e.flown) || 0)), 0, rel ? rel.rate : 0);
+    floatText(pt, pts, onBeat && !still);
   }
   offs.push(cut.on('wordcut', bookWord));
+  // pass 20 (STILL): a bubble, a card and a word in a row: the contract's phrase, its points (already multiplied) booked
+  offs.push(cut.on('phrase', (e) => {
+    if (!e || cut.phase !== 'play' || cut.recording || cut.theater) return;
+    const p = Math.round(Number(e.points) || 0);
+    if (!(p > 0)) return;
+    cut.score.score += p; st.still.phrases++;
+    emitScore();
+    if (e.point && Number.isFinite(e.point.x)) floatText(e.point, p, false);
+  }));
+
+  // ---- pass 20 (lane BUFF): Rush's shots (contract ROUND 12, cut.buff; the rules in buff.js, the look in buffFx.js) -----
+  // While cut.buff.on the shots carry its kind: CHAIN (a destroyed target arcs to the nearest within CHAIN.reachM, which a
+  // flight with no ball of its own destroys after CHAIN.hopS, by 'chain', CHAIN.hops jumps at most), PIERCE (one shot
+  // destroys every target on its line in a cone PIERCE.coneK wider, nearest first, each when the ball passes it: the
+  // target the plain shot would take is by 'shot', the others by 'pierce'), STREAM (a held trigger fires by itself on
+  // every STREAM.stepBeats of the grid, 'shot' with auto). Every target a buff takes goes through landShot, the one
+  // place a shot that reached a target destroys it (in a hold the Stillness marks it there instead), and a chain starts
+  // only from a target actually destroyed ('pop', 'cut', 'wordcut'). No Stream shot fires by itself in a hold.
+  const arcs = createArcs({ THREE });
+  if (arcs.mesh) field.add(arcs.mesh);
+  arcs.setColours(C.white, C.gold);
+  const stream = createStream();
+  const probeHold = { on: false, hand: 'right', o: V(), d: V() };
+  const rush = { k: 0, hand: 'right', nameAge: -1, nameKind: null, pierces: 0, pierced: 0, chains: 0, streams: 0, snapped: 0 };
+  const goldC = [0, 0, 0], _ac = [0, 0, 0];
+  const marked = (type, id) => !!(cut.marked && cut.marked(type, id));
+  function aimWideNow() { return cut.flowOn && !cut.theater && cut.mult ? aimWide(cut.mult.step) : 1; }
+  // the ghost (?auto=1, a probe aid that tests the base shooter) never gets a buff: its 60 s test reaches a Rush
+  function buffKind() { const B = cut.buff; return B && B.on && !auto && cut.phase === 'play' && !cut.theater && !cut.recording ? B.kind : null; }
+  /** Option snap: a sound that would start `d` s from now starts on the next quarter of a beat after that instead. */
+  function snapAt(d) {
+    if (opt.snap !== 'on' || !cut.grid) return d;
+    const w = snapDelay(cut.grid, cut.time() + d);
+    if (w > 0) rush.snapped++;
+    return d + w;
+  }
+  // PIERCE: every target on the line, from a pool (no allocation in a frame)
+  const pc = [];
+  for (let i = 0; i < NB + NC + NW; i++) pc.push({ type: '', ref: null, wid: '', s: 0, point: V() });
+  const pick = [];
+  const pier = { list: pick, end: V(), primary: null, far: null };
+  function pierceList(o, d, wide, hit) {
+    let n = 0;
+    const W = wide * PIERCE.coneK;
+    const put = (type, ref, wid) => { if (n >= pc.length) return; const e = pc[n++]; e.type = type; e.ref = ref; e.wid = wid; e.s = tryA.s; copy(e.point, tryA.point); };
+    for (const b of bubbles) if (b.state === 'live' && !b.claim && !marked('bubble', b.id) && aimBall(o, d, b.q, aimR(b.r * b.scale), tryA, W)) put('bubble', b, '');
+    for (const c of cardRecs) if (c.state === 'up' && !c.claim && !marked('card', c.id) && aimBox(o, d, c.pos, c.r, c.u, CARD.hw * c.scale, CARD.hh * c.scale, tryA, W)) put('card', c, '');
+    const L = live.words;
+    if (L && L.list) {
+      for (let i = 0; i < L.n && i < L.list.length; i++) {
+        const w = L.list[i];
+        if (!w || !w.id || !(w.hw > 0) || !(w.hh > 0) || wordClaimed(String(w.id)) || marked('word', String(w.id))) continue;
+        copy(wordC, w.pos); copy(wordR, w.right); copy(wordU, w.up);
+        if (aimBox(o, d, wordC, wordR, wordU, w.hw, w.hh, tryA, W)) put('word', null, String(w.id));
+      }
+    }
+    pick.length = 0; pier.primary = null;
+    for (let i = 0; i < n; i++) { const e = pc[i]; let k = pick.length; pick.push(e); while (k > 0 && pick[k - 1].s > e.s) { pick[k] = pick[k - 1]; k--; } pick[k] = e; }
+    const isHit = (e) => e.type === hit.type && (e.type === 'word' ? e.wid === hit.id : e.ref && e.ref.id === hit.id);
+    let prim = null;   // the target the plain shot takes always goes
+    for (let i = 0; i < n && !prim; i++) if (isHit(pc[i])) prim = pc[i];
+    if (pick.length > PIERCE.max) { pick.length = PIERCE.max; if (prim && !pick.includes(prim)) pick[PIERCE.max - 1] = prim; }
+    if (!prim) return null;
+    pier.primary = prim;
+    let far = pick[0];
+    for (const e of pick) if (e.s > far.s) far = e;
+    copy(pier.end, far.point); pier.far = far;
+    return pier;
+  }
+  function launchPierce(p, shot, s, j, t, start) {
+    const len = Math.hypot(p.end.x - start.x, p.end.y - start.y, p.end.z - start.z) || 1;
+    for (const e of p.list) {
+      const share = e === p.far ? 1 : pierceAt(Math.hypot(e.point.x - start.x, e.point.y - start.y, e.point.z - start.z), len, FEEL.launchEase);
+      launch(shot, e.type, e.ref, e.wid, e.point, s, j, t, false, Math.max(1 / 90, shot.flight * share), e === p.primary ? 'shot' : 'pierce', e === p.far);
+    }
+    rush.pierces++; rush.pierced += p.list.length;
+  }
+  // CHAIN: a target destroyed by a shot, a pierce, a mark's release or a chain's own hop arcs to the nearest live target
+  const _cto = V(), _cd = V();
+  function onDestroyed(e) {
+    if (!e || !e.point || buffKind() !== 'chain') return;
+    let hop = 1;
+    if (e.by === 'chain') { const f = flights.find((q) => !q.live && q.by === 'chain' && q.id === String(e.id)); if (!f) return; hop = f.hop + 1; }
+    else if (e.by !== 'shot' && e.by !== 'pierce' && e.by !== 'still') return;
+    if (hop > CHAIN.hops) return;
+    const from = e.point, id = String(e.id);
+    let type = '', ref = null, wid = '', bd = Infinity;
+    for (const b of bubbles) { if (b.state !== 'live' || b.claim || b.id === id || marked('bubble', b.id)) continue; const dd = chainNear(from, b.q); if (dd < bd) { bd = dd; type = 'bubble'; ref = b; copy(_cto, b.q); } }
+    for (const c of cardRecs) { if (c.state !== 'up' || c.claim || c.id === id || marked('card', c.id)) continue; const dd = chainNear(from, c.pos); if (dd < bd) { bd = dd; type = 'card'; ref = c; copy(_cto, c.pos); } }
+    const L = live.words;
+    if (L && L.list) for (let i = 0; i < L.n && i < L.list.length; i++) {
+      const w = L.list[i];
+      if (!w || !w.id || String(w.id) === id || booked.has(String(w.id)) || wordClaimed(String(w.id)) || marked('word', String(w.id))) continue;
+      const dd = chainNear(from, w.pos); if (dd < bd) { bd = dd; type = 'word'; ref = null; wid = String(w.id); copy(_cto, w.pos); }
+    }
+    if (!type) return;
+    const t = cut.time();
+    _cd.x = _cto.x - from.x; _cd.y = _cto.y - from.y; _cd.z = _cto.z - from.z;
+    const j = { t: Number.isFinite(e.t) ? e.t : t, err: Number(e.err) || 0, onBeat: !!e.onBeat };
+    const s = { hand: e.hand || rush.hand, by: 'chain', origin: from, dir: _cd };
+    cut.emit('chain', { from: { x: from.x, y: from.y, z: from.z }, to: { x: _cto.x, y: _cto.y, z: _cto.z }, type, id: ref ? ref.id : wid, hop, t });
+    const f = launch(null, type, ref, wid, _cto, s, j, t, false, CHAIN.hopS, 'chain', false);
+    f.hop = hop;
+    f.arc = arcs.fire(from, _cto, (rush.chains * 7919 + hop) | 0, isLow());
+    rush.chains++;
+  }
+  offs.push(cut.on('pop', onDestroyed), cut.on('cut', onDestroyed), cut.on('wordcut', onDestroyed));
+  // STREAM: the held triggers; the press itself fires as always, then one shot by itself on each step of the grid
+  function streamFire(t) {
+    const on = buffKind() === 'stream' && !(cut.still && cut.still.on);
+    for (const h of ctls) if (h.valid && stream.due(h.hand, t, cut.grid) && on) { queueShot(h.hand, h.o, h.d, 'ray', true); rush.streams++; }
+    const a = live.aim[2];
+    if (stream.due('mouse', t, cut.grid) && on && a.on) { queueShot('mouse', a.origin, a.dir, 'mouse', true); rush.streams++; }
+    if (probeHold.on && stream.due('probe', t, cut.grid) && on) { queueShot(probeHold.hand, probeHold.o, probeHold.d, 'probe', true); rush.streams++; }
+  }
+  // THE LOOK: eased in, thinned through the last two bars, eased out; the name at the hand as a Rush begins
+  offs.push(cut.on('buff', (e) => { if (e && e.on && e.kind) { rush.nameAge = 0; rush.nameKind = e.kind; } }));
+  offs.push(cut.on('phase', (p) => { if (p !== 'play') { arcs.clear(); stream.releaseAll(); probeHold.on = false; rush.nameAge = -1; } }));
+  function stepRush(step, t) {
+    const B = cut.buff || {};
+    rush.k = approach(rush.k, buffKind() ? rushTarget(B.on, B.left) : 0, step);
+    const k = ease(rush.k);
+    whiteGold(C.gold, C.white, FEEL.rushWhite, goldC);
+    shots.setRush(k);
+    lines.setSolid(k, goldC);
+    if (rush.nameAge >= 0) rush.nameAge += step;
+    for (const f of flights) if (f.live && f.arc) arcs.aim(f.arc, f.point.x, f.point.y, f.point.z);
+    arcs.step(step, eye);
+    void t;
+  }
+  /** Where the name shows: the hand that last fired (or the right), the flat page's stand-in hand. */
+  function nameHand() {
+    if (!xr.presenting) return FLAT_HAND;
+    const h = ctls.find((q) => q.hand === rush.hand && q.valid) || ctls.find((q) => q.valid);
+    return h ? h.o : null;
+  }
 
   // ---- round 9 (lane STAGE): the performance of 'deeper' (stage.js decides, this draws) -------------------------------
   const _from = V(), _to = V();
@@ -1228,9 +1500,13 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     if (!h.ctl || typeof h.ctl.addEventListener !== 'function') continue;
     const on = (e) => { const s = e && e.data && e.data.handedness; if (s === 'left' || s === 'right') h.hand = s; };
     const press = () => { if (cut.phase === 'play' && xr.presenting) h.pressed = (h.pressed || 0) + 1; };
+    const squeeze = () => { if (cut.phase === 'play' && xr.presenting) squeezeStill(h.hand); };   // pass 20 (STILL): the grip
+    const lift = () => stream.release(h.hand);   // pass 20 (BUFF): the trigger let go ends its Stream
     h.ctl.addEventListener('connected', on);
     h.ctl.addEventListener('selectstart', press);
-    offs.push(() => { h.ctl.removeEventListener('connected', on); h.ctl.removeEventListener('selectstart', press); });
+    h.ctl.addEventListener('selectend', lift);
+    h.ctl.addEventListener('squeezestart', squeeze);
+    offs.push(() => { h.ctl.removeEventListener('connected', on); h.ctl.removeEventListener('selectstart', press); h.ctl.removeEventListener('selectend', lift); h.ctl.removeEventListener('squeezestart', squeeze); });
   }
   const _o = new THREE.Vector3(), _f = new THREE.Vector3();
   function readHands() {
@@ -1245,7 +1521,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       _v.copy(_o).applyMatrix4(_inv);
       _w.copy(_f).add(_o).applyMatrix4(_inv).sub(_v).normalize();
       copy(h.o, _v); copy(h.d, _w);
-      if (h.pressed) { for (let k = 0; k < h.pressed; k++) queueShot(h.hand, h.o, h.d, 'ray'); h.pressed = 0; }
+      if (h.pressed) { for (let k = 0; k < h.pressed; k++) queueShot(h.hand, h.o, h.d, 'ray'); h.pressed = 0; stream.press(h.hand, cut.time(), cut.grid); }
     }
   }
   const hidden = new Set();
@@ -1283,8 +1559,19 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     return true;
   }
   const onMove = (e) => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.has = true; };
-  const onLeave = () => { mouse.has = false; };
+  const onLeave = () => { mouse.has = false; stream.release('mouse'); };
+  const onUp = (e) => { if (!e || e.button == null || e.button === 0) stream.release('mouse'); };   // pass 20 (BUFF): the Stream's hold
+  /** Pass 20 (STILL): a squeeze asks the contract for a hold; when it answers false nothing happens. */
+  function squeezeStill(hand) { if (!cut.stillStart(hand)) st.still.refused++; }
+  const onMenu = (e) => { if (cut.phase === 'play' && e && e.preventDefault) e.preventDefault(); };
+  const onKey = (e) => {
+    if (!e || e.code !== 'Space' || e.repeat || xr.presenting || cut.phase !== 'play') return;
+    if (e.preventDefault) e.preventDefault();
+    squeezeStill('mouse');
+  };
+  if (typeof window !== 'undefined' && window.addEventListener) { window.addEventListener('keydown', onKey); offs.push(() => window.removeEventListener('keydown', onKey)); }
   const onDown = (e) => {
+    if (!xr.presenting && cut.phase === 'play' && e && e.button === 2) { squeezeStill('mouse'); return; }   // pass 20: the right button
     if (xr.presenting || cut.phase !== 'play' || (e && e.button != null && e.button !== 0)) return;
     mouse.x = e.clientX; mouse.y = e.clientY; mouse.has = true;
     mouse.clicks.push(e.clientX, e.clientY);
@@ -1293,14 +1580,16 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     canvas.addEventListener('pointermove', onMove);
     canvas.addEventListener('pointerleave', onLeave);
     canvas.addEventListener('pointerdown', onDown);
-    offs.push(() => { canvas.removeEventListener('pointermove', onMove); canvas.removeEventListener('pointerleave', onLeave); canvas.removeEventListener('pointerdown', onDown); });
+    canvas.addEventListener('pointerup', onUp);
+    canvas.addEventListener('contextmenu', onMenu);
+    offs.push(() => { canvas.removeEventListener('pointermove', onMove); canvas.removeEventListener('pointerleave', onLeave); canvas.removeEventListener('pointerdown', onDown); canvas.removeEventListener('pointerup', onUp); canvas.removeEventListener('contextmenu', onMenu); });
   }
   const mdot = V(); let mdotOn = false;
   function readMouse() {
     const a = live.aim[2];
     a.on = false;
     if (xr.presenting || !camera) { mouse.clicks.length = 0; return; }
-    for (let k = 0; k + 1 < mouse.clicks.length; k += 2) if (mouseRay(mouse.clicks[k], mouse.clicks[k + 1], mo, md)) queueShot('mouse', mo, md, 'mouse');
+    for (let k = 0; k + 1 < mouse.clicks.length; k += 2) if (mouseRay(mouse.clicks[k], mouse.clicks[k + 1], mo, md)) { queueShot('mouse', mo, md, 'mouse'); stream.press('mouse', cut.time(), cut.grid); }
     mouse.clicks.length = 0;
     if (mouse.has && mouseRay(mouse.x, mouse.y, mo, md)) { a.on = true; copy(a.origin, mo); copy(a.dir, md); }
   }
@@ -1524,6 +1813,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     for (const h of ctls) if (h.dotOn) aimDot(h.dot);
     if (mdotOn && !presenting) aimDot(mdot);
     if (gzDotOn) gazeDot(gzDot);   // round 9: where the head points, only while a theater bubble is near
+    if (presenting && rush.k > 0.003) for (const h of ctls) if (h.valid) handGlow(sprites, h.o, ease(rush.k), cut.time(), isLow(), goldC, C.white);   // pass 20 (BUFF)
     // pass 15 (JUICE): the shots: head, trail pouring into the hit, shed motes, muzzle flash (shotFx.js)
     shots.draw(sprites, eye, 0);
     // the aim lines (headset): one faint ribbon per hand to its dot, or a short way into the room
@@ -1547,7 +1837,36 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       if (!p.live) continue;
       sprites.dot(p.x, p.y, p.z, p.size, p.cr, p.cg, p.cb, p.a * envelope(p.env, p.age / p.life));
     }
+    stillSprites(dt, presenting);   // pass 20 (STILL): the seals, the hanging heads, the charge rings (no draw of their own)
     sprites.end();
+  }
+  // ---- pass 20 (STILL): the seals and the charge ring at the hand (markFx.js), in this sprite layer ----------------------
+  const MCOL = { seal: C.pale, pip: C.gold, head: C.white };
+  const CCOL = { track: C.pale, dot: [0, 0, 0], ready: C.gold };
+  const _cp = V();
+  let chargeK = 0, readyK = 0, ringK = 0;
+  function stillSprites(dt, presenting) {
+    MCOL.seal = C.pale; MCOL.pip = C.gold; MCOL.head = C.white; CCOL.track = C.pale; CCOL.ready = C.gold;
+    markFx.draw(sprites, eye, dt, isLow(), MCOL);
+    const show = chargeShown(cut);
+    chargeK = easeTo(chargeK, show ? cut.still.charge : 0, dt);
+    readyK = easeTo(readyK, show && cut.still.ready ? 1 : 0, dt);
+    ringK = easeTo(ringK, show ? 1 : 0, dt);
+    if (!(ringK > 0.003)) return;
+    for (let q = 0; q < 3; q++) CCOL.dot[q] = C.accent[q] + (C.gold[q] - C.accent[q]) * readyK;
+    if (presenting) {
+      for (const h of ctls) {
+        if (!h.valid) continue;
+        _cp.x = h.o.x + h.d.x * CHARGE.forward; _cp.y = h.o.y + h.d.y * CHARGE.forward; _cp.z = h.o.z + h.d.z * CHARGE.forward;
+        markFx.charge(sprites, _cp, eye, CHARGE.r, chargeK, readyK, CCOL, ringK);
+      }
+      return;
+    }
+    const a = live.aim[2];
+    if (!a.on) return;
+    // the flat page: a small ring a little right of and below the pointer
+    _cp.x = a.origin.x + a.dir.x * CHARGE.flatM + CHARGE.flatOff; _cp.y = a.origin.y + a.dir.y * CHARGE.flatM - CHARGE.flatOff; _cp.z = a.origin.z + a.dir.z * CHARGE.flatM;
+    markFx.charge(sprites, _cp, eye, CHARGE.rFlat, chargeK, readyK, CCOL, ringK);
   }
   /** Round 10: the ripening ring's colour, the pale mixed toward the room's tone by its birth's share (0 none). */
   const _rc = [0, 0, 0];
@@ -1563,7 +1882,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   }
   function aimDot(p) {
     const d = Math.max(0.3, distEye(p));
-    sprites.dot(p.x, p.y, p.z, 0.009 * d, C.accent[0], C.accent[1], C.accent[2], 0.28);
+    const ac = rush.k > 0 ? whiteGold(C.accent, goldC, ease(rush.k), _ac) : C.accent;   // pass 20 (BUFF): gold in a Rush
+    sprites.dot(p.x, p.y, p.z, 0.009 * d, ac[0], ac[1], ac[2], 0.28);
     sprites.dot(p.x, p.y, p.z, 0.0035 * d, C.white[0], C.white[1], C.white[2], 0.6);
   }
 
@@ -1596,6 +1916,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
         text.line(tok, m, k.x, y, k.z, _q.x, 0, _q.z, H * 0.78, C.pale[0] / 255, C.pale[1] / 255, C.pale[2] / 255, look.alpha * 0.9);
       }
     }
+    if (rush.nameAge >= 0 && !drawName(text, rush.nameKind, rush.nameAge, nameHand(), eye, goldC)) rush.nameAge = -1;   // pass 20 (BUFF)
     text.end();
   }
 
@@ -1636,17 +1957,21 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     theaterNow = theater;
     if (theater && playing && st.theater.frames[mode] != null) st.theater.frames[mode]++;
     beatPulse = Math.max(0, beatPulse - step / 0.16);
+    // pass 20 (STILL): everything that flies runs on the field's clock (cut.fieldTime(), equal to t at rest); judging,
+    // the events' times and the sounds stay on t; the juice (sparks, rings, text) keeps the frame's own time
+    const ft = cut.fieldTime(), fstep = step * (cut.still.rate > 0 ? cut.still.rate : 1);
     // 1. deal what appears now, 2. move everything and retire what is over, 3. resolve every shot against what is left
-    if (playing && !theater && (!rec || over)) feed(t);
+    if (playing && !theater && (!rec || over)) feed(ft);
     drainCues(t);
     if (playing && mode === 'deeper') stage.frame(t, cut.show);
     if (playing && mode === 'bubbles') feedTheater(t);
-    stepTargets(t, step, mk, over);
+    stepTargets(ft, fstep, mk, over);
     readHands();
     readMouse();
     laser(playing);
     if (playing && !rec && !theater) {
-      stepGhost(t);
+      stepGhost(ft);
+      streamFire(t);   // pass 20 (BUFF): a held trigger's Stream, on the grid
       for (const s of presses) resolve(s, t);
     } else if (playing && mode === 'bubbles') {
       for (const s of presses) resolveTheater(s, t);
@@ -1654,8 +1979,10 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     presses.length = 0;
     // pass 16 (SHOT2): the shots age, follow their targets and land (each landing plays its hit in this frame, before
     // cut.live is written, so the other lanes see the target gone in the same frame)
-    shots.step(step * juiceK, eye);
-    flyShots(step * juiceK);
+    shots.step(fstep * juiceK, eye);
+    flyShots(fstep * juiceK);
+    popMarks();   // pass 20 (STILL): the release's pops, after the comets moved and before cut.live is written
+    stepRush(step * juiceK, t);   // pass 20 (BUFF): the Rush look, the chain's arcs
     const up = writeLive();
     notePeaks();
     if (playing && mode === 'bubbles') gazeFrame(t, Math.max(0, Math.min(0.1, Number(dt) || 0))); else gzDotOn = false;   // the dwell on the frame's own time, not the lane's 0.05 s step
@@ -1664,7 +1991,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     for (const k of echoes) { if (!k.live) continue; k.wait -= step; if (k.wait <= 0) { k.live = false; try { xr.haptic(k.hand, k.i, k.ms); } catch (e) { /* ignore */ } } }
     stepShake(step);
     readEye();
-    drawBubbles(step, mk);
+    drawBubbles(fstep, mk);
     drawCards();
     stepSprites(step * juiceK, presenting);   // pass 15: a probe may slow or hold the juice for a still (api.juiceSpeed)
     stepText(step * juiceK);
@@ -1691,8 +2018,14 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
         shake: Math.round(Math.hypot(sum.x, sum.y, sum.z) * 10000) / 10,
         // pass 15 (JUICE): the shots drawn (fired, in the air, peak, motes shed) and the screen's own push now (mm)
         shotFx: { ...shots.stats(), now: shots.now() }, flights: flights.filter((f) => f.live).length, screens: screens ? screens.length : 0, juiceK,
-        screenMm: Math.round(Math.hypot(sum.x, sum.y, sum.z) * SHAKE.screenK * 10000) / 10 };
+        screenMm: Math.round(Math.hypot(sum.x, sum.y, sum.z) * SHAKE.screenK * 10000) / 10,
+        // pass 20 (STILL): the hold's counts, the marks hanging, the lines' draw, the charge ring as shown
+        still: { ...st.still, hanging: flights.filter((f) => f.live && f.mark >= 0).length, fx: markFx.stats(), ring: Math.round(ringK * 1000) / 1000,
+          charge: Math.round(chargeK * 1000) / 1000, ready: Math.round(readyK * 1000) / 1000, mult: multOf(cut) } };
     },
+    /** Pass 20 (STILL), for a probe: a grip squeeze now (true when a hold began), and the marks as drawn. */
+    squeeze(hand = 'right') { const ok = cut.stillStart(hand); if (!ok) st.still.refused++; return ok; },
+    marks() { return { slots: markFx.now(), flights: flights.filter((f) => f.live && f.mark >= 0).map((f) => ({ i: f.mark, type: f.type, id: f.type === 'word' ? f.wid : f.id, popT: f.popT, fin: f.fin, head: { ...f.hd }, point: { ...f.point } })) }; },
     /** The renderer's draw calls in the last frame drawn (the whole page, not this lane alone). */
     drawCalls() { return renderer && renderer.info ? renderer.info.render.calls : null; },
     /**
@@ -1746,6 +2079,24 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     juiceSpeed(k) { juiceK = Math.max(0, Math.min(1, Number(k) || 0)); return juiceK; },
     /** Pass 16, for a probe: where a controller is and points now, in the field ({ valid, o, d }). */
     handPose(hand = 'right') { const h = ctls.find((q) => q.hand === hand); return h ? { valid: !!h.valid, o: { ...h.o }, d: { ...h.d } } : null; },
+    /** Pass 20 (BUFF), for a probe: the Rush's shots now (numbers only). */
+    buff() {
+      const B = cut.buff || {};
+      return { on: !!B.on, kind: B.kind || null, left: B.left || 0, look: Math.round(rush.k * 1000) / 1000, wide: Math.round(aimWideNow() * 1000) / 1000,
+        step: cut.mult ? cut.mult.step : 1, snap: opt.snap, pierces: rush.pierces, pierced: rush.pierced, chains: rush.chains, streams: rush.streams,
+        snapped: rush.snapped, arcs: arcs.stats(), name: rush.nameAge >= 0 ? rush.nameKind : null, held: probeHold.on };
+    },
+    /** Pass 20, for a probe: hold the trigger from a hand point at a field point (the press fires at once), or let go. */
+    hold(on, point = null, hand = 'right', from = null) {
+      if (!on || !point) { probeHold.on = false; stream.release('probe'); return false; }
+      const o = from || GHOST_HAND[hand === 'left' ? 'left' : 'right'];
+      const dx = point.x - o.x, dy = point.y - o.y, dz = point.z - o.z, L = Math.hypot(dx, dy, dz) || 1;
+      probeHold.on = true; probeHold.hand = hand; copy(probeHold.o, o);
+      probeHold.d.x = dx / L; probeHold.d.y = dy / L; probeHold.d.z = dz / L;
+      queueShot(hand, o, probeHold.d, 'probe');
+      stream.press('probe', cut.time(), cut.grid);
+      return true;
+    },
   };
 
   return {
@@ -1754,7 +2105,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       for (const o of offs) { try { o(); } catch (e) { /* ignore */ } }
       laser(false);
       clearAll();
-      for (const p of [bubbleKit, pics, cards, sprites, text, sound, lines, payload, shots]) { try { p.dispose(); } catch (e) { /* ignore */ } }
+      for (const p of [bubbleKit, pics, cards, sprites, text, sound, lines, payload, shots, markFx, arcs]) { try { p.dispose(); } catch (e) { /* ignore */ } }
       if (sprites.mesh.parent) sprites.mesh.parent.remove(sprites.mesh);
       field.position.set(0, 0, 0);
       if (screens) for (const m of screens) m.position.set(0, 0, 0);
@@ -1797,15 +2148,17 @@ void main() {
 const LINE_FRAG = /* glsl */`
 uniform vec3 uCore;
 uniform vec3 uGlow;
+uniform vec3 uGold;    // pass 20 (BUFF): the Rush's white gold
+uniform vec2 uSolid;   // pass 20: x the share its fade along the line is gone (the line goes solid), y how much stronger
 varying float vS; varying float vX; varying float vA; varying float vF;
 void main() {
   float x = abs(vX);
   float core = exp(-x * x * 30.0);
   float glow = exp(-x * x * 3.2) * 0.45;
-  float along = mix(0.25, 1.0, pow(1.0 - vS, 1.2)) * smoothstep(0.0, 0.03, vS);
-  float a = (core + glow) * along * vA * (1.0 + 2.0 * vF);
+  float along = mix(mix(0.25, 1.0, pow(1.0 - vS, 1.2)), 1.0, uSolid.x) * smoothstep(0.0, 0.03, vS);
+  float a = (core + glow) * along * vA * (1.0 + 2.0 * vF) * (1.0 + uSolid.y);
   if (a < 0.003) discard;
-  vec3 col = mix(uGlow, uCore, clamp(core + 0.5 * vF, 0.0, 1.0));
+  vec3 col = mix(mix(uGlow, uGold, uSolid.x), uCore, clamp(core + 0.5 * vF, 0.0, 1.0));
   gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
   #include <colorspace_fragment>
 }`;
@@ -1832,6 +2185,7 @@ function createLines(THREE) {
     uB1: { value: new THREE.Vector3() }, uT1: { value: new THREE.Vector3(0, 0, -1) },
     uLook0: { value: new THREE.Vector4(0, 0, 0, LINE.widthM) }, uLook1: { value: new THREE.Vector4(0, 0, 0, LINE.widthM) },
     uCore: { value: new THREE.Color(1, 0.98, 0.96) }, uGlow: { value: new THREE.Color(1, 0.41, 0.7) },
+    uGold: { value: new THREE.Color(1, 0.9, 0.62) }, uSolid: { value: new THREE.Vector2(0, 0) },   // pass 20 (BUFF)
   };
   const mat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: LINE_VERT, fragmentShader: LINE_FRAG, transparent: true,
     depthTest: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
@@ -1862,7 +2216,12 @@ function createLines(THREE) {
       if (accent) U.uGlow.value.setRGB(accent[0] / 255, accent[1] / 255, accent[2] / 255, THREE.SRGBColorSpace);
       if (white) U.uCore.value.setRGB(white[0] / 255, white[1] / 255, white[2] / 255, THREE.SRGBColorSpace);
     },
-    stats: () => ({ on: on.slice(), flares, rows: R, tris: index.length / 3 }),
+    /** Pass 20 (BUFF): the line goes solid and white gold as far as the Rush look k (0..1) is in. */
+    setSolid(k, gold) {
+      U.uSolid.value.set(BUFF.solid * k, (BUFF.solidA - 1) * k);
+      if (gold && k > 0) U.uGold.value.setRGB(gold[0] / 255, gold[1] / 255, gold[2] / 255, THREE.SRGBColorSpace);
+    },
+    stats: () => ({ on: on.slice(), flares, rows: R, tris: index.length / 3, solid: U.uSolid.value.x }),
     dispose() { if (mesh.parent) mesh.parent.remove(mesh); geo.dispose(); mat.dispose(); },
   };
 }

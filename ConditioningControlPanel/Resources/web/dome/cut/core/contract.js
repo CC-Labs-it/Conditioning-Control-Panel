@@ -355,6 +355,115 @@
  *     moment that is not picked stays a 'haptic' entry (the light in the
  *     steam), a webcam span keeps its 'label', a speak prompt its 'say'.
  *
+ * ROUND 12 (owner, 2026-12-13: "Time slow (like instinct, a small time slow for a
+ * few moments when we aim, I was imagining shooting multiple targets on air
+ * while time slowed, then when the timeslow ends they all pop, like the classic
+ * samurai stile time still"; "combos, multipliers ... an almost Zen shooter";
+ * "a reward for a combo streak ... kinda like a berserker mode after X shot
+ * chained togheter they gain some kind of buff that changes the gameplay a
+ * bit"; and of all of it: "provided we dont fuck up the performances").
+ * The rules live in core/flow.js (pure, the director's) and the contract runs
+ * them from its own events, so NO lane calls a rule: the play lane goes on
+ * emitting 'shot', 'pop', 'cut' and 'wordcut' and the numbers below follow.
+ * Nothing here runs in a theater mode, in a take, or with the knob flow=off
+ * (cut.flowOn false): then the three objects stay at rest and no event comes.
+ *
+ *   cut.mult     { step, x, k } the multiplier (the owner calls it Depth; the
+ *                dome already has dome.depth). step 1..MULT.top, climbed by
+ *                MULT.perStep hits on the beat (a hit off it adds MULT.offBeat
+ *                of one), lowered ONE step by a trigger press that hits
+ *                nothing or by a bubble that goes off at the edge, never under
+ *                1 and never to zero. x is the multiplier in force: the step,
+ *                or MULT.top while a Rush runs. k 0..1 is the way to the next
+ *                step. THE PLAY LANE multiplies every hit's points by cut.mult.x
+ *                as it books them (read before it emits the hit).
+ *   cut.still    { ready, charge, on, catching, since, until, left, marks, lag,
+ *                rate } the Stillness. charge 0..1 fills with hits
+ *                (STILL.chargeHits on the beat); ready when full. The play lane
+ *                calls cut.stillStart(hand) on a grip squeeze (the flat page:
+ *                the right mouse button or Space); it answers false unless
+ *                ready. THE HOLD then runs until 'until', a beat STILL.beats
+ *                beats after the first beat that follows the squeeze. In it:
+ *                - THE SONG AND THE VIDEO NEVER SLOW. cut.time() is untouched
+ *                  and every beat and judgement stays on it.
+ *                - THE FIELD SLOWS: cut.fieldTime() falls behind cut.time()
+ *                  (STILL.rate of real speed, eased in over STILL.easeS) and
+ *                  after the hold catches up again over STILL.catchBeats beats
+ *                  (catching true), ending exactly equal. Everything that
+ *                  FLIES is timed on cut.fieldTime(): the deal cursor, a
+ *                  bubble's approach, a card's and a word's flight, a shot's
+ *                  travel and its trail. It never runs backwards.
+ *                  cut.still.rate is its speed now (1 at rest, STILL.rate in
+ *                  the hold, over 1 while catching up); the room's own layers
+ *                  scale their dt by it, capped at STILL.roomMax (main.js
+ *                  already does so for the shell and the dealer).
+ *                - A SHOT MARKS. A shot that reaches a target does not destroy
+ *                  it: the play lane calls cut.mark({ type, id, hand, point })
+ *                  (true when taken: STILL.maxMarks at most, one per target),
+ *                  emits 'shot' as always and nothing else. A marked target
+ *                  (cut.marked(type, id)) is HELD by its lane: it never leaves,
+ *                  never reaches the edge and cannot be marked or shot again
+ *                  until its 'markpop'. A press that hits nothing costs
+ *                  nothing in a hold.
+ *                - THE RELEASE. At 'until' the contract emits 'release', then
+ *                  one 'markpop' per mark as the clock crosses its time, in
+ *                  the order they were shot, STILL.stepBeats apart, the last on
+ *                  a beat. On each, the play lane destroys that target as a
+ *                  shot would, books its points times cut.mult.x times the
+ *                  event's mul, and emits the usual 'pop', 'cut' or 'wordcut'
+ *                  with by 'still' and onBeat true (the words lane breaks its
+ *                  word when it hears it, as today). Of the marked effect
+ *                  bubbles only the LAST one plays its payload; the others pop
+ *                  without one. A flash bubble throws its cards as always.
+ *                  A bubble the catch-up carries to the edge goes off softly
+ *                  (PLAY.powerFloor) and lowers nothing.
+ *                left is the beats of hold remaining (STILL.beats down to 0),
+ *                marks the count, lag seconds the field is behind.
+ *   cut.buff     { on, kind, since, until, left, count } the Rush's rule (the
+ *                room's look stays cut.rush, the hud's). count is the hits in
+ *                a row; at RUSH.hits a Rush begins and lasts RUSH.bars bars.
+ *                Every hit adds RUSH.hitBeats (never past RUSH.bars from now),
+ *                a press that hits nothing takes RUSH.missBars away, and it
+ *                ends by itself when its time is out; nothing cuts it short.
+ *                kind is the buff this Rush deals, in turn (RUSH.buffs; the
+ *                knob buff= pins one). left 0..1 is the share of its time left.
+ *                While it runs cut.mult.x is MULT.top and the step is held.
+ *                THE PLAY LANE gives the shots their buff:
+ *                  'chain'   a pop arcs to the nearest target within
+ *                            CHAIN.reachM and destroys it too after CHAIN.hopS,
+ *                            CHAIN.hops jumps at most ('chain' event, then the
+ *                            usual hit event with by 'chain')
+ *                  'pierce'  the shot destroys every target along its line
+ *                            (a cone PIERCE.coneK wider), PIERCE.max at most,
+ *                            nearest first (the usual hit events, by 'pierce')
+ *                  'stream'  while the trigger is held a shot fires by itself
+ *                            on every STREAM.stepBeats of the grid; those
+ *                            shots carry auto true and a miss of theirs costs
+ *                            nothing
+ *   'mult'     { step, x, dir }   dir 'up' | 'down' | 'rush' | 'reset'; on a
+ *              change of step or of x only (read k from cut.mult in a frame)
+ *   'charge'   { ready, t }
+ *   'still'    { on: true, t, since, until, hand, beats } the hold began;
+ *              { on: false, t, cancelled? } the field has caught up and all is
+ *              as before (cancelled: a seek or the run's end cut it short, the
+ *              marks are dropped without a pop)
+ *   'mark'     { i, n, type, id, hand, point, t }
+ *   'release'  { t, n, last, catchEnd, marks: [{ type, id, at }] }
+ *   'markpop'  { i, n, type, id, hand, point, t, last, mul }
+ *   'buff'     { on, kind, t, until }
+ *   'chain'    { from, to, type, id, hop, t }   (play lane) an arc from point to point
+ *   'phrase'   { t, point, points }   a bubble, a card and a word were hit in a
+ *              row (PHRASE.gapS apart at least): the play lane books points,
+ *              the room answers with ONE small effect
+ *   'shot'     gains auto (a Stream shot) and still (fired in a hold)
+ *   'pop', 'cut', 'wordcut'   by gains 'still' | 'chain' | 'pierce'
+ *   cut.audio  gains setMuffle(k, rampS): the song under a low pass, k 0..1
+ *              (0 clear, 1 down to STILL.muffleHz); the sync lane calls it on
+ *              'still' and 'release'. Nobody has heard it.
+ *   Dev knobs (main.js): flow=off, buff=chain|pierce|stream (pin),
+ *   flowdev=charge,step5,chain (any of: the charge always ready, the step
+ *   held at 5, a Rush of that buff always running), for stills and probes.
+ *
  * Events, cut.on(name, fn) returns an unsubscribe; a listener that throws is
  * caught and reported once:
  *   'phase'  phase
@@ -390,6 +499,9 @@
  * hands each lane: it hangs in the session's rig (the body, which never turns
  * or tilts), origin at the seated eye, -Z straight ahead, +Y up.
  * ==========================================================================*/
+
+import { createFlow } from './flow.js';
+export { MULT, STILL, RUSH, CHAIN, PIERCE, STREAM, PHRASE, holdLag, releaseTimes } from './flow.js';
 
 export const ONBEAT_S = 0.09;         // a pop or cut this near a beat is on it
 export const PULSE_BPM = 100;         // the stand-in grid with no track
@@ -570,6 +682,10 @@ export function createCut() {
     live: { blades: makeBlades(), cards: { n: 0, list: makeLiveCards() }, aim: makeAim(), words: { n: 0, list: makeLiveWords() }, bubbles: { n: 0, list: makeLiveBubbles() } },
     score: { score: 0, combo: 0, best: 0, pops: 0, cuts: 0, misses: 0, words: 0 },
     rush: { on: false, level: 0, since: 0 },
+    mult: { step: 1, x: 1, k: 0 },   // round 12: the multiplier (core/flow.js writes it)
+    still: { ready: false, charge: 0, on: false, catching: false, since: 0, until: 0, left: 0, marks: 0, lag: 0, rate: 1 },   // round 12: the Stillness
+    buff: { on: false, kind: null, since: 0, until: 0, left: 0, count: 0 },   // round 12: the Rush's rule
+    flowOn: true,                // round 12: false with the knob flow=off; then mult, still and buff stay at rest
     recording: false,            // round 5: true while the owner records a take (set once by main.js, before the lanes mount)
     overdub: false,              // round 7: recording over a level that exists; its targets are dealt and pop themselves
     mode: 'play',                // round 9: 'play' | 'watch' | 'bubbles' | 'deeper', set at runtime with setMode
@@ -612,7 +728,7 @@ export function createCut() {
       if (!clockFn && cut.phase === 'play' && dt > 0) free += dt;
       const t = cut.time();
       const c = beatCount(cut.grid, t);
-      if (t < lastTime - 0.05 || c - lastCount > MAX_CATCHUP) { lastTime = t; lastCount = c; cut.reshow(); return; }
+      if (t < lastTime - 0.05 || c - lastCount > MAX_CATCHUP) { lastTime = t; lastCount = c; flow.jump(t); cut.reshow(); return; }
       const per = cut.grid.beatsPerBar || 4;
       for (let n = lastCount; n < c; n++) {
         cut.emit('beat', { n, t: beatTime(cut.grid, n), downbeat: n % per === 0, bar: Math.floor(n / per) });
@@ -628,7 +744,21 @@ export function createCut() {
           if (showOn[i].end <= t) { const e = showOn[i]; showOn.splice(i, 1); cut.emit('cueend', { id: e.id, cue: e.cue, t: e.end }); }
         }
       }
+      flow.tick(t);
     },
+    /** Round 12: the clock everything that FLIES runs on. Equal to time() but in a Stillness and its catch-up. */
+    fieldTime() { return flow.fieldTime(cut.time()); },
+    /** Round 12: the play lane, on a grip squeeze. True when a hold began. */
+    stillStart(hand) { return flow.stillStart(hand); },
+    /** Round 12: the play lane, for a shot that reached a target in a hold. True when the mark was taken. */
+    mark(m) { return flow.mark(m); },
+    /** Round 12: is this target marked and still waiting for its pop. */
+    marked(type, id) { return flow.marked(type, id); },
+    /** Round 12: the knob flow=off (main.js, before the lanes mount). */
+    setFlow(on) { cut.flowOn = !!on; if (!cut.flowOn) flow.reset(); },
+    /** Round 12: pin the Rush's buff (the knob buff=), and the dev holds for stills (the knob flowdev=). */
+    pinBuff(kind) { flow.pin(kind); },
+    flowDev(o) { flow.dev(o); },
     /** Round 9: after a seek, a jump, the start of play or a new list: end what runs, rejoin a span the clock is inside, start no moment jumped over. */
     reshow() {
       const t = cut.time();
@@ -681,10 +811,16 @@ export function createCut() {
     /** A fresh run: the score back to zero and the free clock back to 0 (the track's clock is the stream lane's). */
     reset() {
       Object.assign(cut.score, { score: 0, combo: 0, best: 0, pops: 0, cuts: 0, misses: 0, words: 0 });
-      free = 0; cut.resync(); cut.emit('score', cut.score);
+      free = 0; cut.resync(); flow.reset(); cut.emit('score', cut.score);
     },
     /** Judge a time against the grid: { err, onBeat, n } (what 'pop' and 'cut' carry). */
     judge(t = cut.time()) { const b = beatAt(cut.grid, t); return { err: b.err, onBeat: Math.abs(b.err) <= ONBEAT_S, n: b.nearest }; },
   };
+  // round 12: the rules hear the game's own events first (they are the first listeners), so no lane calls them
+  const flow = createFlow(cut, { beatCount, beatTime });
+  cut.on('pop', (e) => { if (!e) return; if (e.by === 'edge') flow.edge(); else if (e.by !== 'beat' && e.by !== 'gaze') flow.hit('pop', !!e.onBeat, e); });
+  cut.on('cut', (e) => { if (e) flow.hit('cut', !!e.onBeat, e); });
+  cut.on('wordcut', (e) => { if (e) flow.hit('word', !!e.onBeat, e); });
+  cut.on('shot', (e) => { if (e && !e.hit && !e.auto) flow.miss(); });
   return cut;
 }

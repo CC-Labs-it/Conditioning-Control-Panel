@@ -18,6 +18,12 @@
  * nothing makes only that tick; what nobody shoots leaves in silence (zen: no
  * cue of failure, no dip in the music).
  *
+ * Pass 20 (lane BUFF): the option snap (off until the owner has heard it) starts
+ * a shot's tick and a hit's pop on the next quarter of a beat, on the audio
+ * context's own clock (the play lane passes the wait, buff.js snapDelay, never
+ * more than a quarter of a beat). Tuning them to the song's key is not done:
+ * no level carries a key.
+ *
  * Nobody has heard any of this: every level here is the owner's ear to judge.
  * ==========================================================================*/
 
@@ -87,11 +93,11 @@ export function createSound({ cut, fetchFn = (typeof fetch === 'function' ? fetc
     return true;
   }
 
-  /** The trigger's own soft tick, at once, panned toward the hand that fired. */
-  function shot(pan = 0) {
+  /** The trigger's own soft tick, at once (pass 20: or `delay` s later, the option snap), panned toward the hand that fired. */
+  function shot(pan = 0, delay = 0) {
     const c = ensure();
     if (!c || !shotBuf) return false;
-    one(c, shotBuf, SOUND.shotRate, SOUND.shotGain, c.currentTime, pan);
+    one(c, shotBuf, SOUND.shotRate, SOUND.shotGain, c.currentTime + Math.max(0, Math.min(0.25, Number(delay) || 0)), pan);
     shots++;
     return true;
   }
