@@ -10,8 +10,9 @@
  *   1 ready  the charge is full and no hold runs (until 3 holds were started)
  *   2 hold   in a hold, for the first 3 holds
  *   3 buff   a Rush begins, under the buff's name, the first 2 times each buff
- *            is dealt, about 4 s
- *   4 ring   the charge ring starts to fill, the first 2 times, about 4 s
+ *            is dealt (counted when shown), about 4 s
+ *   4 ring   the charge ring starts to fill, the first 2 times (counted when
+ *            shown), about 4 s
  * Only one shows at a time, in the order of importance 2, 1, 3, 4. A prompt
  * never stops the level and never follows the head: it sits at the hand. It
  * rises and falls over TEACH.inS / TEACH.outS (at least 0.3 s), and a change of
@@ -38,7 +39,7 @@ export const TEACH = Object.freeze({
   ringShows: 2,         // prompt 4 shows the first this many times the ring starts to fill
   buffS: 4,             // prompt 3 lasts this long (s, fade out included)
   ringS: 4,             // prompt 4 likewise
-  waitS: 6,             // a timed prompt kept waiting behind a more important one this long is dropped
+  waitS: 3,             // a timed prompt kept from showing by a more important one this long in all is dropped
   inS: 0.35,            // rises over this long (s)
   outS: 0.35,           // falls over this long (s)
   h: 0.015,             // a line's height at the hand, metres (the buff's name is 0.018)
@@ -121,8 +122,8 @@ export function createTeach({ mode = 'on', store = null } = {}) {
     try { store.setItem(TEACH.key, JSON.stringify(counts)); writes++; } catch (e) { failed++; }
   }
   // the timed prompts waiting or showing: { id, age (shown), wait (since asked) }
-  const buffP = { id: null, age: 0, wait: 0, life: TEACH.buffS };
-  const ringP = { id: null, age: 0, wait: 0, life: TEACH.ringS };
+  const buffP = { id: null, age: 0, wait: 0, life: TEACH.buffS, counted: false };
+  const ringP = { id: null, age: 0, wait: 0, life: TEACH.ringS, counted: false };
   let holdShow = false;      // this hold is one of the first TEACH.holdShows
   let lastCharge = -1;
   let cur = null, alpha = 0;
@@ -136,13 +137,16 @@ export function createTeach({ mode = 'on', store = null } = {}) {
       save();
     } else holdShow = false;
   }
+  // a timed prompt is counted when its words first show, not when it is asked for: one put aside by a more important
+  // prompt until it went stale was never seen, so it is still owed
   function onBuff(e) {
     if (off || !e || !e.on || !BUFFS.includes(e.kind)) return;
-    const n = counts.buff[e.kind];
-    if (n >= TEACH.buffShows) return;
-    counts.buff[e.kind] = n + 1;
-    save();
-    buffP.id = e.kind; buffP.age = 0; buffP.wait = 0;
+    if (counts.buff[e.kind] >= TEACH.buffShows) return;
+    buffP.id = e.kind; buffP.age = 0; buffP.wait = 0; buffP.counted = false;
+  }
+  function countShown(id) {
+    if (buffP.id === id && !buffP.counted && BUFFS.includes(id)) { buffP.counted = true; counts.buff[id]++; save(); }
+    else if (id === 'ring' && ringP.id && !ringP.counted) { ringP.counted = true; counts.ring++; save(); }
   }
   /** What wants to show now, in the order of importance 2, 1, 3, 4. */
   function want(v) {
@@ -161,8 +165,7 @@ export function createTeach({ mode = 'on', store = null } = {}) {
     // the ring starts to fill: above nothing and below ready, from nothing
     const ch = allowed ? Number(v.charge) || 0 : 0;
     if (allowed && lastCharge <= 0 && ch > 0 && !v.ready && !v.on && counts.ring < TEACH.ringShows) {
-      counts.ring++; save();
-      ringP.id = 'ring'; ringP.age = 0; ringP.wait = 0;
+      ringP.id = 'ring'; ringP.age = 0; ringP.wait = 0; ringP.counted = false;
     }
     lastCharge = allowed ? ch : -1;
     const w = want(v);
@@ -172,12 +175,13 @@ export function createTeach({ mode = 'on', store = null } = {}) {
       p.wait += d;
       const mine = p === buffP ? p.id : 'ring';
       if (cur === mine && alpha > 0) p.age += d;
-      if (p.age >= p.life || (p.age === 0 && p.wait > TEACH.waitS)) p.id = null;
+      // kept from showing (waiting, or put aside by a more important prompt) longer than waitS: stale, dropped
+      if (p.age >= p.life || p.wait - p.age > TEACH.waitS) p.id = null;
     }
     // one slot: the old words fall out before the new ones rise
     if (cur !== w) {
       alpha = Math.max(0, alpha - d / TEACH.outS);
-      if (alpha <= 0) { cur = w; if (w) seen[w]++; }
+      if (alpha <= 0) { cur = w; if (w) { seen[w]++; countShown(w); } }
     } else if (cur) alpha = Math.min(1, alpha + d / TEACH.inS);
     if (!cur) alpha = 0;
     return cur;

@@ -111,6 +111,29 @@ test('one at a time, 2 over 1 over 3 over 4, and a change waits for the old word
   assert.equal(t.shown, 'hold', 'the hold over everything');
 });
 
+test('a buff prompt kept from showing by prompt 1 goes stale and stays owed; an interrupted ring prompt does not come back late', () => {
+  const t = createTeach({ store: memStore() });
+  run(t, V({ ready: true, charge: 1 }), 1);
+  t.onBuff({ on: true, kind: 'chain' });
+  run(t, V({ ready: true, charge: 1 }), TEACH.waitS + 1);
+  assert.equal(t.shown, 'ready');
+  assert.equal(t.counts.buff.chain, 0, 'never seen, so not counted');
+  t.onStill({ on: true }); run(t, V({ on: true }), 1); t.onStill({ on: false });
+  run(t, V(), 1);
+  assert.equal(t.shown, null, 'the stale chain prompt is gone');
+  t.onBuff({ on: true, kind: 'chain' });
+  assert.equal(run(t, V(), 1), 'chain', 'the next chain teaches it');
+  assert.equal(t.counts.buff.chain, 1);
+  // the ring prompt starts, prompt 1 takes over for long: when prompt 1 goes the ring words do not return
+  const u = createTeach({ store: memStore() });
+  run(u, V({ charge: 0 }), 0.1);
+  assert.equal(run(u, V({ charge: 0.2 }), 1), 'ring');
+  run(u, V({ ready: true, charge: 1 }), TEACH.waitS + 1);
+  u.onStill({ on: true }); run(u, V({ on: true }), 0.5); u.onStill({ on: false });
+  assert.equal(run(u, V({ charge: 0 }), 1), null);
+  assert.equal(u.counts.ring, 1);
+});
+
 test('rise and fall take at least 0.3 s', () => {
   assert.ok(TEACH.inS >= 0.3 && TEACH.outS >= 0.3);
   const t = createTeach({ store: memStore() });
