@@ -1285,7 +1285,9 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     void t;
   }
   // ---- pass 21 (lane TEACH): the prompts at the hand (teach.js decides, stepText draws on the text layer) ------------
-  const teachMode = teachKnob(params);
+  // the knob from the lane's params, else the page's own address (the house hands its lanes params without the page's knobs)
+  const teachMode = teachKnob(params && typeof params.has === 'function' && params.has('teach') ? params
+    : (typeof location !== 'undefined' && location && location.search != null ? new URLSearchParams(location.search) : params));
   const teach = createTeach({ mode: teachMode, store: teachMode === 'off' ? null : deviceStore() });
   offs.push(cut.on('still', (e) => { if (!auto) teach.onStill(e); }), cut.on('buff', (e) => { if (!auto) teach.onBuff(e); }));
   const teachView = { allowed: false, ready: false, on: false, charge: 0, flat: true };
