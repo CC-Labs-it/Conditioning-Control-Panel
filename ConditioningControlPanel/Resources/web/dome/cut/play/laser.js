@@ -251,6 +251,56 @@ export function beamLook(t, since, until, beatS, out = { grow: 0, width: 0, alph
   return out;
 }
 
+/**
+ * Pass 23 (lane FLAIR): where the beam ends. The room in the field (origin the seated eye): the picture is a patch of
+ * a sphere round the eye (haze/bus.js heart { r, el, halfAz, halfEl }), the wall is the dome's tiles (core/state.js
+ * ROOM: tiles between 5.5 and 6.8 m round the same centre, taken at wallR), the floor lies floorY under the eye
+ * (ROOM.centreY). All three are closed forms: no mesh is asked in a frame.
+ */
+export const ROOM_END = Object.freeze({ wallR: 6.15, floorY: -1.2, maxM: 7.6 });
+
+/** The share s >= 0 where the ray o + d * s (d unit) leaves the sphere of radius R round the origin, or -1. */
+export function sphereExit(o, d, R) {
+  const b = o.x * d.x + o.y * d.y + o.z * d.z;
+  const c = o.x * o.x + o.y * o.y + o.z * o.z - R * R;
+  const q = b * b - c;
+  if (!(q >= 0)) return -1;
+  const s = -b + Math.sqrt(q);
+  return s > 0 ? s : -1;
+}
+
+/**
+ * The beam's end: the nearest of the picture's face, the floor and the wall along the ray o + d * s (d unit), no
+ * further than maxM. Writes and answers out { kind: 'video' | 'floor' | 'wall' | '', s, p, n } (p the point, n the
+ * surface's unit normal into the room); kind '' when nothing lies within maxM.
+ */
+export function beamEnd(o, d, heart, out, maxM = ROOM_END.maxM, room = ROOM_END) {
+  const e = out || { kind: '', s: 0, p: { x: 0, y: 0, z: 0 }, n: { x: 0, y: 1, z: 0 } };
+  let kind = '', s = maxM;
+  if (heart && heart.r > 0.5) {
+    const sv = sphereExit(o, d, heart.r);
+    if (sv > 0 && sv < s) {
+      const x = o.x + d.x * sv, y = o.y + d.y * sv, z = o.z + d.z * sv;
+      const el = Math.asin(clamp(y / heart.r, -1, 1)), az = Math.atan2(-x, -z);
+      if (Math.abs(az) <= heart.halfAz && Math.abs(el - heart.el) <= heart.halfEl) { kind = 'video'; s = sv; }
+    }
+  }
+  if (d.y < -1e-6) {
+    const sf = (room.floorY - o.y) / d.y;
+    if (sf > 0 && sf < s) { kind = 'floor'; s = sf; }
+  }
+  const sw = sphereExit(o, d, room.wallR);
+  if (sw > 0 && sw < s) { kind = 'wall'; s = sw; }
+  e.kind = kind; e.s = kind ? s : maxM;
+  e.p.x = o.x + d.x * e.s; e.p.y = o.y + d.y * e.s; e.p.z = o.z + d.z * e.s;
+  if (kind === 'floor') { e.n.x = 0; e.n.y = 1; e.n.z = 0; }
+  else {
+    const L = Math.hypot(e.p.x, e.p.y, e.p.z) || 1;
+    e.n.x = -e.p.x / L; e.n.y = -e.p.y / L; e.n.z = -e.p.z / L;
+  }
+  return e;
+}
+
 /** The pilot beam's breath at time t: 0..1, a slow sine at BEAM.pilotHz (never faster than 3 Hz). */
 export function pilotBreath(t) { return 0.55 + 0.45 * Math.sin(t * Math.PI * 2 * BEAM.pilotHz); }
 

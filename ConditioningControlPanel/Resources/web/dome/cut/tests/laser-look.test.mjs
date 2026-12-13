@@ -1,7 +1,7 @@
 // Pass 22, lane BLADE: the Laser's look inside the performance law. The beam grows over 0.35 s, thins over the last bar
 // and draws back over 0.5 s (nothing jumps); the pilot breathes at 0.5 Hz; at rest the laser adds no draw (the ring and
-// the pilot ride the sprite layer, the beam the aim lines), and while it runs only the ghosts' one mesh, compiled at
-// mount; motion low drops the ghosts and the motes.
+// the pilot ride the sprite layer, the beam the aim lines), and while it runs only the trail's one mesh, compiled at
+// mount; motion low drops the trail and the motes. Pass 23 (lane FLAIR): the three afterimages became one trail.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { beamLook, pilotBreath, BEAM } from '../play/laser.js';
@@ -39,27 +39,27 @@ test('the pilot breathes slowly and the ring has ten ticks', () => {
   assert.equal(dots.length - ticks.length, 5, 'a white heart in each lit tick');
 });
 
-test('the ghosts: one mesh, hidden at rest, shown only behind a swing, never with motion low', () => {
+test('the trail: one mesh, hidden at rest, shown only behind a swing, never with motion low', () => {
   const fx = createLaserFx({ THREE });
   assert.ok(fx.mesh && fx.mesh.visible === false);
   const b = { x: 0, y: 0, z: 0 };
   for (let i = 0; i < 30; i++) fx.note(i / 60, b, { x: 0, y: 0, z: -6 });
-  fx.ghosts(0.5, 1, false);
-  assert.equal(fx.mesh.visible, false, 'a still beam leaves no ghost');
+  fx.trail(0.5, 1, false);
+  assert.equal(fx.mesh.visible, false, 'a still beam leaves no trail');
   for (let i = 0; i < 30; i++) fx.note(0.5 + i / 60, b, { x: Math.sin(i / 6) * 4, y: 0, z: -6 });
-  fx.ghosts(1.0, 1, false);
-  assert.equal(fx.mesh.visible, true, 'a swing leaves ghosts');
-  fx.ghosts(1.0, 1, true);
+  fx.trail(1.0, 1, false);
+  assert.equal(fx.mesh.visible, true, 'a swing leaves a trail');
+  fx.trail(1.0, 1, true);
   assert.equal(fx.mesh.visible, false, 'motion low: none');
   fx.dispose();
 });
 
-test('in the lane: at rest the laser adds nothing that draws; while it runs the beam is the right aim line and the ghosts swing behind', async () => {
+test('in the lane: at rest the laser adds nothing that draws; while it runs the beam is the right aim line and the trail swings behind', async () => {
   const s = stage('');
   s.cut.setPlan([{ type: 'card', at: 3.0, popAt: 3.4, az: 0, el: 4 }]);
   const h = await mountIt(s);
-  const ghosts = s.field.children.find((m) => m.name === 'cut-laser-ghosts');
-  assert.ok(ghosts, 'the ghosts mesh is in the field from mount');
+  const ghosts = s.field.children.find((m) => m.name === 'cut-laser-trail');
+  assert.ok(ghosts, 'the trail mesh is in the field from mount');
   await frames(s, h, 0.5);
   assert.equal(ghosts.visible, false, 'at rest: hidden');
   s.cut.flowDev({ laser: true });
@@ -72,6 +72,7 @@ test('in the lane: at rest the laser adds nothing that draws; while it runs the 
   assert.equal(L.on, true);
   assert.equal(h.api.stats().lines.beam, 1, 'the right line is the beam');
   assert.ok(L.grow > 0.99);
-  assert.ok(L.fx.peakGhosts > 0, 'ghosts drew behind the swing');
+  assert.ok(L.fx.peakCols >= 2, 'the trail drew behind the swing');
+  assert.ok(L.fx.end === 'video' || L.fx.end === 'wall' || L.fx.end === 'floor', 'the beam ends on a surface of the room: ' + L.fx.end);
   h.dispose();
 });
