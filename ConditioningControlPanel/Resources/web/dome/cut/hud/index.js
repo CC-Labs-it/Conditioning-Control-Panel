@@ -94,9 +94,10 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
   // corner score, the foot's score, streak meter, charge arc and set total, and the waveform's four lights; board=off
   // builds nothing and the hud is the one of pass 21 exactly.
   const board = boardKnob(q) !== 'off' ? createBoard({ THREE, kit, parent: host, createCanvas: canvasFn }) : null;
-  const bdev = { x: 0, lost: false, rush: false, s: null };
+  const bdev = { x: 0, lost: false, rush: false, s: null, slow: 1 };
   for (const w of boardDev(q)) {
-    if (/^x[1-8]$/.test(w)) bdev.x = Number(w.slice(1));
+    if (w === 'slowready') bdev.slow = 0.125;   // third pass: the sockets' opening ring at an eighth of its speed, for stills
+    else if (/^x[1-8]$/.test(w)) bdev.x = Number(w.slice(1));
     else if (w === 'lost') bdev.lost = true;
     else if (w === 'rush') bdev.rush = true;
     else if (/^s[0-9]+$/.test(w)) bdev.s = Number(w.slice(1));

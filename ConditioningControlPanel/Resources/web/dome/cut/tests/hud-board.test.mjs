@@ -11,7 +11,8 @@ import { createCut, makeGrid, RUSH } from '../core/contract.js';
 import { LADDER, focusOf, FOCUS, boardKnob } from '../sync/room.js';
 import { createReact } from '../sync/react.js';
 import { faceDeg } from '../sync/heart.js';
-import { BOARD, boardPlace, tierOf, createBank, swellAt, powerRow, boardSockets } from '../hud/board.js';
+import { BOARD, BOARD_LAYOUT, boardPlace, tierOf, createBank, swellAt, powerRow, boardSockets, readySign } from '../hud/board.js';
+import { READY, breathOf } from '../play/readyFx.js';
 import { hazeBus } from '../haze/bus.js';
 
 class Ctx2D {
@@ -318,4 +319,63 @@ test('the room is drawn in round the targets as the streak builds, held while a 
 
 test('hazeBus untouched by the board (it only reads where the picture hangs)', () => {
   assert.equal(typeof hazeBus.heart.el, 'number');
+});
+
+// ---- third pass: the sockets are the heads-up ready signs ---------------------------------------------------------
+test('third pass: the sockets are rings of 1 degree at the board\'s ends, opening to 3 degrees, all inside the quad', () => {
+  const L = BOARD_LAYOUT;
+  assert.equal(L.sockR, 1.0); assert.equal(L.burstR, 3.0);
+  assert.ok(L.sockX - L.sockR < BOARD.wDeg / 2 && L.sockX + L.sockR > BOARD.wDeg / 2, 'half outside the plate\'s end');
+  assert.ok(L.sockX + L.burstR + 0.2 <= BOARD.quadW / 2, 'the opening ring fits the quad across');
+  assert.ok(Math.abs(L.sockY) + L.burstR + 0.2 <= BOARD.quadH / 2, 'and up and down');
+  assert.ok(L.tileY + L.tileH / 2 + Math.max(...BOARD.flameDeg) <= BOARD.quadH / 2, 'the tallest flame fits too');
+  const face = { halfAz: 15, halfEl: 27, el: 18, lo: -9, hi: 45 };
+  const s = boardSockets(face, 5), p = boardPlace(face, 5);
+  assert.equal(s.left.az, -L.sockX); assert.equal(s.right.az, L.sockX);
+  assert.equal(s.left.el, p.el + L.sockY); assert.equal(s.left.dist, p.dist);
+});
+
+test('third pass: the ready moment opens one ring over READY.burstS; ready, the ring breathes once a bar; low motion is steady', () => {
+  const o = readySign(true, 0.3, 0.5, false);
+  assert.ok(o.a > 0.5 && o.k > 0.5 && o.k < 1 && !o.done, JSON.stringify(o));
+  assert.equal(readySign(true, 0, 0, false).k, 0, 'it starts at the socket');
+  assert.equal(readySign(true, READY.burstS, 0, false).done, true);
+  assert.equal(readySign(true, READY.burstS, 0, false).a, 0, 'gone by the end');
+  assert.equal(READY.burstS, 0.6);
+  assert.equal(readySign(true, -1, 0, false).breath, 0, 'on the bar line');
+  assert.equal(readySign(true, -1, 0.5, false).breath, 1, 'halfway through the bar');
+  assert.equal(readySign(true, -1, 0.25, false).breath, breathOf(0.25), 'READY\'s own breath');
+  assert.equal(readySign(false, -1, 0.5, false).breath, 0, 'not ready: no breath');
+  const lo = readySign(true, 0.3, 0.5, true);
+  assert.equal(lo.a, 0, 'low motion: no opening ring'); assert.equal(lo.breath, 0, 'and no breath');
+});
+
+test('third pass mounted: the Stillness ready lights the left socket (one opening ring, the rim, the breath), the laser the right', async () => {
+  const { h, cut, run } = await setupHud();
+  cut.setPhase('play'); run(1);
+  let b = h.api.state().look.board;
+  assert.equal(b.ready.left, 0); assert.equal(b.ready.readies, 0);
+  cut.flowDev({ charge: true }); run(1 / 30);
+  cut.flowDev({});
+  assert.equal(cut.still.ready, true);
+  run(0.2);
+  b = h.api.state().look.board;
+  assert.equal(b.ready.readies, 1, 'one ready moment');
+  assert.ok(b.ready.burst[0] > 0.2, 'the ring is opening: ' + b.ready.burst[0]);
+  assert.ok(b.ready.left > 0.4 && b.ready.left < 1, 'the rim and glow rise over 0.3 s: ' + b.ready.left);
+  run(0.6);
+  b = h.api.state().look.board;
+  assert.equal(b.ready.burst[0], 0, 'one ring, then gone');
+  assert.equal(b.ready.left, 1);
+  const seen = [];
+  for (let i = 0; i < 20; i++) { run(0.1); seen.push(h.api.state().look.board.ready.breath); }
+  assert.ok(Math.max(...seen) > 0.85 && Math.min(...seen) < 0.15, 'one breath a bar: ' + seen.join(','));
+  assert.equal(h.api.state().look.board.ready.readies, 1, 'staying ready opens no second ring');
+  // the laser's ready on the right
+  cut.flowDev({ laser: true }); run(0.2);
+  b = h.api.state().look.board;
+  assert.equal(b.ready.readies, 2);
+  assert.ok(b.ready.burst[1] > 0.2 && b.ready.right > 0.4);
+  cut.flowDev({});
+  h.dispose();
 });

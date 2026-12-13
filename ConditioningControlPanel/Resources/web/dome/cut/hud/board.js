@@ -36,6 +36,7 @@ import { LADDER, holdLights, ramp } from '../sync/room.js';
 import { capLum, END_CAP, toLin } from '../sync/tone.js';
 import { STILL_LIN } from '../sync/tone.js';
 import { RUSH, LASER } from '../core/contract.js';
+import { burstLook, barAt, breathOf } from '../play/readyFx.js';   // third pass: READY's burst and the bar's breath, one clock
 import { scoreText, placeFacing } from './ui.js';
 
 export const BOARD = Object.freeze({
@@ -60,6 +61,8 @@ export const BOARD = Object.freeze({
   plateA: 0.88,                  // the dark plate's cover: the digits hold over a bright picture at every tier and tone
   hushS: 0.3,                    // the board fades out and back over this long while the house is paused (its pill)
   lostLabelDeg: 0.8,             // "streak of" over the lost count, inside the streak tile
+  quadW: 21.2, quadH: 8.2,       // the plate's quad (degrees): room round the plate for the sockets, their opening ring and
+                                 // the tallest flames; everything outside what is drawn is discarded early
 });
 
 /** Board-local layout in degrees (x right, y up, origin the board's middle). */
@@ -69,7 +72,9 @@ export const BOARD_LAYOUT = Object.freeze({
   streakX: -3.6, timesX: -1.35, depthX: 0.9, chipX: 4.1, chipW: 2.6,
   rowY: -2.5, pipsHalf: 4.4, pipR: 0.2,
   nameX: -5.2, barX0: -1.2, barX1: 5.2, barR: 0.14, lightsX: Object.freeze([0.0, 1.5, 3.0, 4.5]),
-  sockX: 6.15, sockY: -0.6, sockR: 0.55,
+  // the charge sockets, the heads-up ready signs (third pass): a ring of sockR at each end, half outside the plate,
+  // filling clockwise with the charge; at the ready moment one ring opens to burstR over READY.burstS (play/readyFx.js)
+  sockX: 7.4, sockY: -0.6, sockR: 1.0, sockW: 0.11, burstR: 3.0,
   emberY: -1.95,
 });
 
@@ -183,6 +188,19 @@ export function boardSockets(face, r, out = { left: { az: 0, el: 0, dist: 0 }, r
   return out;
 }
 
+/**
+ * A socket's ready sign (third pass): ready (the power-up is ready and unused), age (seconds since it became ready, or
+ * negative), phase (the song's bar phase, play/readyFx.js barAt), low (motion low). -> out { a (the opening ring's
+ * strength), k (how far it has opened, 0 at the socket .. 1 at BOARD_LAYOUT.burstR), done, breath (0..1, once a bar) }.
+ * The opening ring is READY's own burst (burstLook, READY.burstS); low motion has no opening ring and no breath. Pure.
+ */
+export function readySign(ready, age, phase, low, out = { a: 0, k: 1, done: true, breath: 0 }) {
+  if (age >= 0) burstLook(age, low, out); else { out.a = 0; out.k = 1; out.done = true; }
+  if (low) out.a = 0;
+  out.breath = ready && !low ? breathOf(phase, false) : 0;
+  return out;
+}
+
 const VERT = /* glsl */`
 varying vec2 vUv;
 void main() {
@@ -193,11 +211,11 @@ void main() {
 const L = BOARD_LAYOUT;
 const f2 = (v) => Number(v).toFixed(3);
 const FRAG = /* glsl */`
-uniform vec2 uSize;
+uniform vec2 uSize, uQuad, uKeep;
 uniform float uAlpha, uTier, uDepthSwell, uTime, uFlame, uPipsN, uPow, uPowK, uPowLights, uLost;
-uniform vec4 uLights, uSock;
-uniform vec2 uSockOn;
-uniform vec3 uTone, uHot, uGold, uInk, uPale;
+uniform vec4 uLights, uSockL, uSockR;
+uniform vec2 uSockOn, uBurstA, uReach;
+uniform vec3 uTone, uHot, uGold, uInk, uPale, uColL, uColR;
 varying vec2 vUv;
 vec3 C = vec3(0.0);
 float A = 0.0;
@@ -207,19 +225,37 @@ float sdBox(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(ma
 float sdCap(vec2 p, float hl, float r) { p.x = max(abs(p.x) - hl, 0.0); return length(p) - r; }
 float hash(float n) { return fract(sin(n) * 43758.5453); }
 float noise(float x) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(hash(i), hash(i + 1.0), f); }
-void ring(vec2 q, float r, float charge, float ready, float on) {
-  float d = abs(length(q) - r) - 0.07;
-  float rg = inside(d, 0.04) * on;
-  float ang = fract(atan(q.x, q.y) / 6.2831853 + 1.0);
-  float filled = 1.0 - smoothstep(charge - 0.012, charge + 0.012, ang);
-  vec3 cc = mix(uTone, uPale, 0.35 + 0.4 * ready);
-  over(uInk, on * exp(-max(d, 0.0) / 0.3) * 0.3);
-  over(uPale, rg * 0.18);
-  over(cc, rg * filled * (0.7 + 0.3 * ready));
-  over(cc, on * ready * inside(length(q) - r + 0.16, 0.05) * 0.35);
+// a socket, the heads-up ready sign: s = (charge 0..1, ready 0..1 eased, breath 0..1, the opening ring's k 0..1),
+// ba the opening ring's strength, glyph 0 (the Stillness: two still bars) or 1 (the Laser: a slash)
+void sock(vec2 q, vec4 s, float on, float ba, vec3 col, float glyph) {
+  float ready = s.y, breath = s.z;
+  float R = ${f2(L.sockR)} * (1.0 + 0.06 * breath * ready);
+  float len = length(q);
+  // an ink backing, so the ring reads over any picture where it hangs past the plate
+  over(uInk, on * inside(len - R - 0.45, 0.25) * 0.72);
+  float d = abs(len - R) - ${f2(L.sockW)} * (1.0 + 0.35 * ready);
+  float rg = inside(d, 0.035) * on;
+  float ang = fract(atan(q.x, q.y) / 6.2831853 + 1.0);   // clockwise from twelve o'clock
+  float filled = max(ready, (1.0 - smoothstep(s.x - 0.006, s.x + 0.006, ang)) * step(0.002, s.x));
+  over(uPale, rg * 0.26);                                  // the empty track
+  over(mix(col, uPale, 0.3 * ready * breath), rg * filled * (0.85 + 0.15 * ready));
+  // ready: the full ring glows inside, breathing once a bar, and a glyph at its heart (full never reads as nearly full)
+  over(col, on * ready * inside(len - R + 0.1, 0.12) * (0.2 + 0.16 * breath));
+  float g = glyph < 0.5
+    ? min(sdBox(q - vec2(-0.2, 0.0), vec2(0.085, 0.34), 0.04), sdBox(q - vec2(0.2, 0.0), vec2(0.085, 0.34), 0.04))
+    : sdCap(mat2(0.7071, -0.7071, 0.7071, 0.7071) * q, 0.34, 0.085);
+  over(mix(uPale, col, 0.25), on * ready * inside(g, 0.03));
+  // the ready moment: one ring opens from the socket and fades
+  if (ba > 0.003) {
+    float rr = ${f2(L.sockR)} + (${f2(L.burstR)} - ${f2(L.sockR)}) * s.w;
+    over(mix(col, uPale, 0.3), on * ba * inside(abs(len - rr) - 0.09 * (1.0 - 0.5 * s.w), 0.05) * 0.85);
+  }
 }
 void main() {
-  vec2 p = (vUv - 0.5) * uSize;
+  vec2 p = (vUv - 0.5) * uQuad;
+  // outside the plate (and its flames) and every socket's reach: nothing to draw
+  vec2 sl = p - vec2(-${f2(L.sockX)}, ${f2(L.sockY)}), sr = p - vec2(${f2(L.sockX)}, ${f2(L.sockY)});
+  if ((abs(p.x) > uKeep.x || abs(p.y) > uKeep.y) && (uSockOn.x < 0.003 || length(sl) > uReach.x) && (uSockOn.y < 0.003 || length(sr) > uReach.y)) discard;
   // a dark plate under it all, so the digits read over a bright picture (darkens, never lights; the ink is fixed, so no
   // tier or tone ever lightens it: the tone tints only the tiles, flames and pips drawn over it)
   float plate = sdBox(p, uSize * 0.5 - vec2(0.25), 0.9);
@@ -284,8 +320,14 @@ void main() {
     }
   }
   // the charge sockets at the two ends: the Stillness (left), the laser (right)
-  if (uSockOn.x > 0.003) ring(p - vec2(-${f2(L.sockX)}, ${f2(L.sockY)}), ${f2(L.sockR)}, uSock.x, uSock.y, uSockOn.x);
-  if (uSockOn.y > 0.003) ring(p - vec2(${f2(L.sockX)}, ${f2(L.sockY)}), ${f2(L.sockR)}, uSock.z, uSock.w, uSockOn.y);
+  // a ready power-up's end of the plate gains a bright rim (steady, rising over 0.3 s; in low motion too)
+  if (uSockL.y + uSockR.y > 0.003) {
+    float rim = inside(abs(plate) - 0.07, 0.05);
+    over(mix(uColL, uPale, 0.4), rim * smoothstep(-3.0, -6.6, p.x) * uSockL.y * uSockOn.x * 0.95);
+    over(mix(uColR, uPale, 0.4), rim * smoothstep(3.0, 6.6, p.x) * uSockR.y * uSockOn.y * 0.95);
+  }
+  if (uSockOn.x > 0.003) sock(sl, uSockL, uSockOn.x, uBurstA.x, uColL, 0.0);
+  if (uSockOn.y > 0.003) sock(sr, uSockR, uSockOn.y, uBurstA.y, uColR, 1.0);
 
   float a = A * uAlpha;
   if (a < 0.003) discard;
@@ -298,6 +340,7 @@ const hexLin = (hex) => { const n = parseInt(String(hex).replace('#', ''), 16); 
 const GOLD_LIN = Object.freeze(capLum(hexLin(GOLD_HEX), END_CAP));
 const PALE_LIN = Object.freeze(capLum(hexLin('#ffe8f4'), END_CAP * 1.6));
 const INK_LIN = Object.freeze(hexLin('#0e0614'));
+const AMBER_LIN = Object.freeze(capLum(hexLin('#ffbf4d'), END_CAP * 1.6));   // the Stillness socket: gold toward amber
 const DEG = Math.PI / 180;
 const MPD = 2 * Math.tan(DEG / 2);   // metres a degree spans at 1 m (the kit's own measure)
 const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -317,12 +360,15 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
     uSize: { value: new THREE.Vector2(BOARD.wDeg, BOARD.hDeg) },
     uAlpha: { value: 0 }, uTier: { value: 0 }, uDepthSwell: { value: 0 }, uTime: { value: 0 }, uFlame: { value: 0 },
     uPipsN: { value: 0 }, uPow: { value: 0 }, uPowK: { value: 0 }, uPowLights: { value: 0 }, uLost: { value: 0 },
-    uLights: { value: new THREE.Vector4() }, uSock: { value: new THREE.Vector4() }, uSockOn: { value: new THREE.Vector2() },
+    uQuad: { value: new THREE.Vector2(BOARD.quadW, BOARD.quadH) }, uKeep: { value: new THREE.Vector2(BOARD.wDeg / 2 + 0.3, BOARD.hDeg / 2 + 0.3) },
+    uLights: { value: new THREE.Vector4() }, uSockL: { value: new THREE.Vector4() }, uSockR: { value: new THREE.Vector4() },
+    uSockOn: { value: new THREE.Vector2() }, uBurstA: { value: new THREE.Vector2() }, uReach: { value: new THREE.Vector2(L.sockR + 0.75, L.sockR + 0.75) },
+    uColL: { value: new THREE.Color(AMBER_LIN.r, AMBER_LIN.g, AMBER_LIN.b) }, uColR: { value: new THREE.Color(0.62, 0.36, 1) },
     uTone: { value: new THREE.Color(1, 0.41, 0.71) }, uHot: { value: new THREE.Color(1, 0.2, 0.5) },
     uGold: { value: new THREE.Color(GOLD_LIN.r, GOLD_LIN.g, GOLD_LIN.b) }, uInk: { value: new THREE.Color(INK_LIN.r, INK_LIN.g, INK_LIN.b) },
     uPale: { value: new THREE.Color(PALE_LIN.r, PALE_LIN.g, PALE_LIN.b) },
   };
-  const geo = new THREE.PlaneGeometry(BOARD.wDeg * MPD, BOARD.hDeg * MPD);
+  const geo = new THREE.PlaneGeometry(BOARD.quadW * MPD, BOARD.quadH * MPD);
   const mat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, depthTest: true });
   mat.toneMapped = false;
   const plate = new THREE.Mesh(geo, mat);
@@ -379,7 +425,9 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
     shown: false, alpha: 0, tier: 0, tierCap: 9, sinkUntil: -1, flame: 0, time: 0, pips: 0, pow: 0, row: '', rowKind: null,
     dswellAge: -1, lostAge: -1, lostWas: 0, lastBeatGold: false, ice: 0, sockL: 0, sockR: 0, key: '', redraws: 0, losts: 0, steps: 0,
     devLostAt: 4, hush: 0,
+    wasL: false, wasR: false, readyL: 0, readyR: 0, burstL: -1, burstR: -1, bkL: 1, bkR: 1, baL: 0, baR: 0, breath: 0, readies: 0,
   };
+  const bl = { a: 0, k: 1, done: true, breath: 0 }, bar = { bar: 0, phase: 0 };
   // what is drawn: the board's own show times the house pause's hush (the hush runs on real time, frames or not)
   function applyAlpha() {
     const a = st.alpha * (1 - st.hush);
@@ -452,11 +500,36 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
     const tc = capLum({ r: tone.r, g: tone.g, b: tone.b }, END_CAP), hc = capLum({ r: hot.r, g: hot.g, b: hot.b }, END_CAP);
     U.uTone.value.setRGB(tc.r, tc.g, tc.b); U.uHot.value.setRGB(hc.r, hc.g, hc.b);
     // the sockets: the Stillness charge (left) and the laser's (right, once lane BLADE's cut.laser is there)
+    // third pass: each socket is the heads-up ready sign. Charging: the ring fills clockwise. The ready moment: one ring
+    // opens to burstR over READY.burstS (READY's burstLook) and that end of the plate gains a rim. Ready and unused: the
+    // full ring breathes once a bar (READY's breathOf on the song's bar) with a glyph at its heart. Low motion: no
+    // opening ring and no breath (the steady full ring and rim only).
     const S = cut.still || {}, LZ = cut.laser;
     st.sockL = ramp(st.sockL, 1, d, BOARD.riseS, BOARD.riseS);
     st.sockR = ramp(st.sockR, LZ ? 1 : 0, d, BOARD.riseS, BOARD.riseS);
-    U.uSock.value.set(S.on || S.catching ? 0 : Number(S.charge) || 0, S.ready ? 1 : 0, LZ && !LZ.on ? Number(LZ.charge) || 0 : 0, LZ && LZ.ready ? 1 : 0);
+    const lowM = low > 0.5;
+    const rdyL = !!S.ready && !S.on && !S.catching, rdyR = !!(LZ && LZ.ready && !LZ.on);
+    if (rdyL && !st.wasL) { st.burstL = 0; st.readies++; }
+    if (rdyR && !st.wasR) { st.burstR = 0; st.readies++; }
+    st.wasL = rdyL; st.wasR = rdyR;
+    st.readyL = ramp(st.readyL, rdyL ? 1 : 0, d, BOARD.riseS, BOARD.riseS);
+    st.readyR = ramp(st.readyR, rdyR ? 1 : 0, d, BOARD.riseS, BOARD.riseS);
+    const phase = rdyL || rdyR ? barAt(cut.grid, t, bar).phase : 0;
+    const bd = d * (dev.slow > 0 && dev.slow < 1 ? dev.slow : 1);   // boarddev=slowready: an eighth of the speed, for stills
+    if (st.burstL >= 0) st.burstL += bd;
+    if (st.burstR >= 0) st.burstR += bd;
+    readySign(rdyL, st.burstL, phase, lowM, bl); st.baL = bl.a; st.bkL = bl.k; if (bl.done) st.burstL = -1;
+    const brL = bl.breath;
+    readySign(rdyR, st.burstR, phase, lowM, bl); st.baR = bl.a; st.bkR = bl.k; if (bl.done) st.burstR = -1;
+    st.breath = Math.max(brL, bl.breath);
+    U.uSockL.value.set(S.on || S.catching ? 0 : Number(S.charge) || 0, st.readyL, rdyL ? st.breath : 0, st.bkL);
+    U.uSockR.value.set(LZ && !LZ.on ? Number(LZ.charge) || 0 : 0, st.readyR, rdyR ? st.breath : 0, st.bkR);
+    U.uBurstA.value.set(st.baL, st.baR);
+    U.uReach.value.set(st.baL > 0.003 ? L.burstR + 0.3 : L.sockR + 0.75, st.baR > 0.003 ? L.burstR + 0.3 : L.sockR + 0.75);
     U.uSockOn.value.set(st.sockL, st.sockR);
+    const lc = capLum({ r: tb.r, g: tb.g, b: tb.b }, END_CAP * 1.6);   // the laser wears the preset's second colour (the tone's far end)
+    U.uColR.value.setRGB(lc.r, lc.g, lc.b);
+    U.uKeep.value.set(BOARD.wDeg / 2 + 0.3, Math.max(BOARD.hDeg / 2, L.tileY + L.tileH / 2 + st.flame) + 0.3);
 
     // the words and numbers (a redraw only when what they say changes)
     const dsw = st.dswellAge >= 0 ? swellAt(st.dswellAge) * (1 - low) : 0;
@@ -504,7 +577,10 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
         dswell: Math.round(U.uDepthSwell.value * 100) / 100, tier: Math.round(st.tier * 100) / 100, flame: Math.round(st.flame * 100) / 100,
         total: bank.total, chip: bank.chip, pips: Math.round(st.pips * 100) / 100, row: st.row, pow: Math.round(st.pow * 100) / 100,
         losts: st.losts, lost: st.lostAge >= 0 ? 'streak of ' + st.lostWas : null, steps: st.steps, redraws: st.redraws, panelDraws: panel.draws, place: { el: +place.el.toFixed(2), dist: +place.dist.toFixed(2) },
-        sockets: [Math.round(st.sockL * 100) / 100, Math.round(st.sockR * 100) / 100], bank: bank.stats };
+        sockets: [Math.round(st.sockL * 100) / 100, Math.round(st.sockR * 100) / 100], bank: bank.stats,
+        ready: { left: Math.round(st.readyL * 100) / 100, right: Math.round(st.readyR * 100) / 100, readies: st.readies, breath: Math.round(st.breath * 100) / 100,
+          burst: [Math.round(st.baL * 100) / 100, Math.round(st.baR * 100) / 100], open: [Math.round(st.bkL * 100) / 100, Math.round(st.bkR * 100) / 100],
+          ringDeg: L.sockR, burstDeg: L.burstR } };
     },
     dispose() { parent.remove(group); geo.dispose(); mat.dispose(); panel.dispose(); },
   };
