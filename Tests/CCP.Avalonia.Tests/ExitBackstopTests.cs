@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
+using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Tests;
 using Serilog.Core;
 using Serilog.Events;
@@ -13,6 +16,7 @@ namespace CCP.Avalonia.Tests;
 
 /// <summary>ccp-bugs #1704: a teardown step that hangs on exit froze the app for good, and every SIGTERM
 /// was swallowed, so only kill -9 ended it. WPF ends OnExit with TerminateProcess (App.xaml.cs:6740-6751).</summary>
+[Collection(RunsAloneCollection.Name)]
 public sealed class ExitBackstopTests
 {
     [Fact]
@@ -61,9 +65,57 @@ public sealed class ExitBackstopTests
         int save = exit.IndexOf("SaveSettingsOnExit(", StringComparison.Ordinal);
         int achievements = exit.IndexOf("SaveAchievementsOnExit(", StringComparison.Ordinal);
         int arm = exit.IndexOf("ArmExitBackstop()", StringComparison.Ordinal);
+        int unduck = exit.IndexOf("Platform.LibVlcAudio.Instance?.RestoreDucksOnExit()", StringComparison.Ordinal);
+        int wallpaper = exit.IndexOf("WallpaperHead.Service?.ShutdownAsync()", StringComparison.Ordinal);
         int libvlc = exit.IndexOf("CoreEngine.Video?.Dispose()", StringComparison.Ordinal);
+        int playlist = exit.IndexOf("(AudioPlaylist as IDisposable)?.Dispose()", StringComparison.Ordinal);
         Assert.True(stop > 0 && stop < save && save < libvlc && achievements < libvlc, "save after toys stop, before libvlc teardown");
         Assert.True(stop < arm && arm < libvlc, "toys stop before the backstop can kill; it is armed before the teardown");
+        Assert.True(arm < unduck && unduck < wallpaper && unduck < libvlc && unduck < playlist,
+            "ccp-bugs #1879: restore other apps' ducked audio first after arming backstop, before wallpaper/video/playlist disposal");
+    }
+
+    [Fact]
+    public void ArmExitBackstop_RestoresDuckedAudioBeforeTerminating()
+    {
+        var dir = Directory.CreateTempSubdirectory("ccp-backstop-duck-").FullName;
+        var journal = Path.Combine(dir, DuckRecovery.PulseFileName);
+        var oldInstance = LibVlcAudio.Instance;
+        var oldMaster = CoreSettings.Current.MasterVolume;
+        var spotifyPid = Environment.ProcessId == 4242 ? 4243 : 4242;
+        var events = new List<string>();
+        var listing = $"{{\"index\":7,\"volume\":{{\"front-left\":{{\"value\":65536}}}},\"properties\":{{\"application.process.id\":\"{spotifyPid}\",\"application.process.binary\":\"spotify\"}}}}";
+        var audio = new LibVlcAudio(args =>
+        {
+            if (args.StartsWith("-f json")) return "[" + listing + "]";
+            lock (events) events.Add(args);
+            return "";
+        }, journal);
+        using var terminated = new ManualResetEventSlim();
+        try
+        {
+            CoreSettings.Current.MasterVolume = 100;
+            LibVlcAudio.Instance = audio;
+            audio.Duck(80);
+            audio.Drain();
+            events.Clear();
+
+            App.ArmExitBackstop(terminate: _ =>
+            {
+                lock (events) events.Add("terminate");
+                terminated.Set();
+            }, graceMs: 80);
+            Assert.True(terminated.Wait(TimeSpan.FromSeconds(5)), "backstop did not terminate");
+            Assert.Equal(new[] { "set-sink-input-volume 7 65536", "terminate" }, events);
+            Assert.False(File.Exists(journal));
+        }
+        finally
+        {
+            LibVlcAudio.Instance = oldInstance;
+            CoreSettings.Current.MasterVolume = oldMaster;
+            audio.Shutdown();
+            try { Directory.Delete(dir, true); } catch { }
+        }
     }
 
     [Fact]
