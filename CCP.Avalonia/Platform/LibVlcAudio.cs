@@ -290,6 +290,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 {
                     foreach (var (index, stream) in remaining)
                         ParkWithUniqueKeyLocked(index, stream);
+                    // Preview bug 6: an app that was not playing at launch gets its volume back when it
+                    // starts within the retry window, not only at the next duck.
+                    ArmRetryLocked();
                 }
             });
         }
@@ -975,15 +978,22 @@ namespace ConditioningControlPanel.Avalonia.Platform
                         if (!_isDucked || epoch != _duckEpoch) return;
                         if (_originalVolumes.ContainsKey(index)) continue;
                         if (rescan && silent && _parked.Count == 0) continue;
-                        // WPF AudioService.cs:1071, :1586 (DuckRecoveryRule.ClaimOriginal): a parked restore still owes
-                        // this app its TRUE original, by the same stream or, for an app that reopened its stream or
-                        // restarted (a new sink-input index), the same name; never the live (still ducked) level.
-                        var parkedNames = _parked.ToDictionary(p => p.Key, p => p.Value.Name);
-                        var live = new DuckRecovery.PulseStream(si.Pid, si.Name, si.Volumes.Select(v => v.ToString()).ToArray());
-                        if (!global::ConditioningControlPanel.Services.Audio.DuckRecoveryRule.ClaimOriginal(index, si.Name, live,
-                                _ => silent, _originalVolumes, _parked, parkedNames, skipSilent: rescan, out original)) continue;
-                        // The entry now names this stream; its volumes are the owed originals.
-                        if (!ReferenceEquals(original, live)) original = _originalVolumes[index] = live with { Volumes = original.Volumes };
+                        // Preview bug 6: a new stream of an app this duck already lowered may start at our
+                        // own ducked level (stream-restore); its true original is the sibling's.
+                        if (DuckRecovery.EchoOfOwnDuck(si, _originalVolumes.Values, keep) is { } echoed)
+                            original = _originalVolumes[index] = new DuckRecovery.PulseStream(si.Pid, si.Name, echoed);
+                        else
+                        {
+                            // WPF AudioService.cs:1071, :1586 (DuckRecoveryRule.ClaimOriginal): a parked restore still owes
+                            // this app its TRUE original, by the same stream or, for an app that reopened its stream or
+                            // restarted (a new sink-input index), the same name; never the live (still ducked) level.
+                            var parkedNames = _parked.ToDictionary(p => p.Key, p => p.Value.Name);
+                            var live = new DuckRecovery.PulseStream(si.Pid, si.Name, si.Volumes.Select(v => v.ToString()).ToArray());
+                            if (!global::ConditioningControlPanel.Services.Audio.DuckRecoveryRule.ClaimOriginal(index, si.Name, live,
+                                    _ => silent, _originalVolumes, _parked, parkedNames, skipSilent: rescan, out original)) continue;
+                            // The entry now names this stream; its volumes are the owed originals.
+                            if (!ReferenceEquals(original, live)) original = _originalVolumes[index] = live with { Volumes = original.Volumes };
+                        }
                     }
                     // Journal BEFORE lowering: a crash between the two must still find the original.
                     Journal();
@@ -1023,15 +1033,17 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     }
                 }
             }
-            lock (_duckLock)
-                if (_parked.Count > 0)
-                {
-                    // WPF RestoreRetryTick: retry every 5 s for 3 min, as the app's stream comes back.
-                    _retryDeadline = DateTime.UtcNow + RetryWindow;
-                    _retry?.Dispose();
-                    _retry = new Timer(_ => RetryTick(), null, RetryMs, RetryMs);
-                }
+            lock (_duckLock) ArmRetryLocked();
             Journal();
+        }
+
+        /// <summary>WPF RestoreRetryTick: retry every 5 s for 3 min, as the app's stream comes back.</summary>
+        private void ArmRetryLocked()
+        {
+            if (_parked.Count == 0) return;
+            _retryDeadline = DateTime.UtcNow + RetryWindow;
+            _retry?.Dispose();
+            _retry = new Timer(_ => RetryTick(), null, RetryMs, RetryMs);
         }
 
         internal const int RetryMs = 5_000;

@@ -372,6 +372,116 @@ public sealed class DuckRecoveryTests : IDisposable
         finally { audio.Shutdown(); }
     }
 
+    // Preview bug 6 ("especially when there's multiple things ducking"): several owners share one duck. Other
+    // apps stay down until the LAST owner lets go, are handed back once at their true level, and a duck taken
+    // again before that restore has landed never reads a ducked level as an original.
+    [Fact]
+    public void SeveralOwnersHoldOneDuckAndTheLastReleaseHandsTheTrueLevelBack()
+    {
+        var level = 65536;
+        var sets = new List<string>();
+        var audio = new LibVlcAudio(args =>
+        {
+            if (args.StartsWith("-f json")) return "[" + Stream(7, SpotifyPid, "spotify", level) + "]";
+            lock (sets) sets.Add(args);
+            level = int.Parse(args.Split(' ')[2]);   // pactl really moves the stream
+            return "";
+        }, Journal);
+        ConditioningControlPanel.CoreSettings.Current.MasterVolume = 100;
+        try
+        {
+            audio.Duck(80);                       // a mandatory video (it releases with -1)
+            const long whisper = 0;               // a fresh ducker's generation, as the whisper reads it
+            audio.Duck(70);                       // a whisper
+            audio.Duck(60);                       // a flash voice
+            audio.Drain();
+            Assert.Equal(new[] { "set-sink-input-volume 7 13107 13107" }, sets);   // one sweep, the first owner's strength
+
+            audio.Unduck(whisper);
+            audio.Unduck(whisper);
+            audio.Drain();
+            Assert.True(audio.IsDucked);
+            Assert.Single(sets);                  // two of three released: still down
+
+            audio.Unduck(-1);                     // the last owner: handed back
+            audio.Duck(80);                       // and a new owner before that restore has run
+            audio.Drain();
+            Assert.Equal(new[]
+            {
+                "set-sink-input-volume 7 13107 13107",
+                "set-sink-input-volume 7 65536 65536",
+                "set-sink-input-volume 7 13107 13107",
+            }, sets);
+            audio.Unduck(-1);
+            audio.Drain();
+            Assert.Equal(65536, level);
+            Assert.False(File.Exists(Journal));
+        }
+        finally { audio.Shutdown(); }
+    }
+
+    // Preview bug 6: PulseAudio stream-restore / PipeWire restore-stream start an app's next stream at the last
+    // volume set for that app, which during a duck is our ducked level. The rescan took that as the new stream's
+    // original, so the unduck handed the ducked level back and the app kept it for every later stream.
+    [Fact]
+    public void AStreamBornAtItsSiblingsDuckedLevelIsHandedTheTrueLevelBack()
+    {
+        var firefox = Environment.ProcessId == 7777 ? 7778 : 7777;
+        var listing = "[" + Stream(7, firefox, "firefox", 65536) + "]";
+        var sets = new List<string>();
+        var audio = new LibVlcAudio(args => args.StartsWith("-f json") ? listing : Record(sets, args), Journal);
+        ConditioningControlPanel.CoreSettings.Current.MasterVolume = 100;
+        try
+        {
+            audio.Duck(80);
+            audio.Drain();
+            Assert.Equal(new[] { "set-sink-input-volume 7 13107 13107" }, sets);
+
+            // The next video opens a new stream, born at the remembered (ducked) level.
+            listing = "[" + Stream(7, firefox, "firefox", 13107) + "," + Stream(9, firefox, "firefox", 13107) + "]";
+            sets.Clear();
+            audio.RescanForTests();
+            audio.Drain();
+            Assert.DoesNotContain("set-sink-input-volume 9 2621 2621", sets);   // never ducked twice over
+            Assert.Equal(new[] { "65536", "65536" }, DuckRecovery.LoadPulse(Journal)[9].Volumes);
+
+            sets.Clear();
+            audio.Unduck(-1);
+            audio.Drain();
+            Assert.Contains("set-sink-input-volume 7 65536 65536", sets);
+            Assert.Contains("set-sink-input-volume 9 65536 65536", sets);
+        }
+        finally { audio.Shutdown(); }
+    }
+
+    [Fact]
+    public void AStreamOfAnotherAppOrAtItsOwnLevelKeepsItsOwnOriginal()
+    {
+        var ducked = new[] { new DuckRecovery.PulseStream(1, "firefox", new[] { "65536", "65536" }) };
+        Assert.Equal(new[] { "65536", "65536" }, DuckRecovery.EchoOfOwnDuck(new DuckRecovery.SinkInput(9, 1, "firefox", new[] { 13107, 13107 }), ducked, 0.2));
+        Assert.Null(DuckRecovery.EchoOfOwnDuck(new DuckRecovery.SinkInput(9, 2, "spotify", new[] { 13107, 13107 }), ducked, 0.2));
+        Assert.Null(DuckRecovery.EchoOfOwnDuck(new DuckRecovery.SinkInput(9, 1, "firefox", new[] { 40000, 40000 }), ducked, 0.2));
+        Assert.Null(DuckRecovery.EchoOfOwnDuck(new DuckRecovery.SinkInput(9, 1, "firefox", new[] { 13107 }), ducked, 0.2));
+        Assert.Null(DuckRecovery.EchoOfOwnDuck(new DuckRecovery.SinkInput(9, 1, "firefox", new[] { 65536, 65536 }), ducked, 1.0));
+    }
+
+    // Preview bug 6: after a kill, an app that was not playing at the next launch got its level back only at
+    // the next duck; the launch now retries for the same window as an unduck that could not land.
+    [Fact]
+    public void LaunchRecoveryKeepsRetryingAnAppThatWasNotPlaying()
+    {
+        DuckRecovery.SavePulse(Journal, new Dictionary<int, DuckRecovery.PulseStream>
+            { [7] = new(SpotifyPid, "spotify", new[] { "60000", "60000" }) });
+        var audio = new LibVlcAudio(args => args.StartsWith("-f json") ? "[]" : "", Journal);
+        try
+        {
+            audio.RecoverDucks();
+            audio.Drain();
+            Assert.True(audio.RetryArmed);
+        }
+        finally { audio.Shutdown(); }
+    }
+
     [Fact]
     public void LaunchRecoveryRunsBeforeANewDuckJournals()
     {

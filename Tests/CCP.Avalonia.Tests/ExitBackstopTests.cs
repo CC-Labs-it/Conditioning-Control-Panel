@@ -56,6 +56,49 @@ public sealed class ExitBackstopTests
         finally { Program.ResetSigterm(); }
     }
 
+    // Preview bug 6: a second SIGTERM (the first one's exit is stuck) ends the process by the runtime's default,
+    // which skips every restore of the exit; other apps then stayed ducked until the audio server was reset.
+    [Fact]
+    public void SecondSigterm_HandsOtherAppsTheirVolumeBackFirst()
+    {
+        var dir = Directory.CreateTempSubdirectory("ccp-sigterm-duck-").FullName;
+        var journal = Path.Combine(dir, DuckRecovery.PulseFileName);
+        var oldInstance = LibVlcAudio.Instance;
+        var oldMaster = CoreSettings.Current.MasterVolume;
+        var spotifyPid = Environment.ProcessId == 4242 ? 4243 : 4242;
+        var sets = new List<string>();
+        var listing = $"{{\"index\":7,\"volume\":{{\"front-left\":{{\"value\":65536}}}},\"properties\":{{\"application.process.id\":\"{spotifyPid}\",\"application.process.binary\":\"spotify\"}}}}";
+        var audio = new LibVlcAudio(args =>
+        {
+            if (args.StartsWith("-f json")) return "[" + listing + "]";
+            lock (sets) sets.Add(args);
+            return "";
+        }, journal);
+        try
+        {
+            CoreSettings.Current.MasterVolume = 100;
+            LibVlcAudio.Instance = audio;
+            audio.Duck(80);
+            audio.Drain();
+            lock (sets) sets.Clear();
+
+            Program.OnSigterm(new PosixSignalContext(PosixSignal.SIGTERM));
+            var second = new PosixSignalContext(PosixSignal.SIGTERM);
+            Program.OnSigterm(second);
+            Assert.False(second.Cancel);
+            lock (sets) Assert.Equal(new[] { "set-sink-input-volume 7 65536" }, sets);
+            Assert.False(File.Exists(journal));
+        }
+        finally
+        {
+            Program.ResetSigterm();
+            LibVlcAudio.Instance = oldInstance;
+            CoreSettings.Current.MasterVolume = oldMaster;
+            audio.Shutdown();
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
     [Fact]
     public void OnDesktopExit_SavesAndArmsTheBackstopBeforeTheTeardownThatCanHang()
     {
