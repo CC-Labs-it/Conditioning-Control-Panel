@@ -438,6 +438,58 @@ public sealed class DeeperPlayerWebcamTests
         }
     });
 
+    /// <summary>Preview bug 43 (red on CI about every second run): the tracker posts its state events to the
+    /// dispatcher, so an "on" event queued before the player's own stop button can run after the click. That late
+    /// event used to erase the player's note that it stopped the camera itself, and the stop then read as a foreign
+    /// one and offered the banner again. Here the stop is held on the tracker's lock while the late event is replayed
+    /// with the camera still running, which is the CI interleaving made certain.</summary>
+    [Fact]
+    public Task PlayerStopButtonOutlivesALateCameraOnEvent() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        var settings = CoreSettings.Current;
+        var old = (settings.WebcamConsentGiven, settings.WebcamConsentVersion, settings.CameraHeldOff, WebcamTracker.SourceFactory, EnhancementHostService.WebcamProvider);
+        var source = new Source();
+        WebcamTracker.SourceFactory = () => source;
+        settings.WebcamConsentGiven = true;
+        settings.WebcamConsentVersion = WebcamConsent.ConsentVersion;
+        settings.CameraHeldOff = false;
+        var player = new EnhancementPlayerWindow(WebcamEnhancement(), null);
+        try
+        {
+            player.Show();
+            PrepareAudio(player);
+            var banner = player.FindControl<Border>("WebcamBanner")!;
+            var eye = player.FindControl<Button>("BtnEyeTracking")!;
+            var tracker = WebcamTracker.Instance;
+            Assert.True(await tracker.StartAsync());
+            await Until(() => (eye.Content as IconLabel)?.Key == "deeper_player_btn_eye_tracking_stop");
+            Play(player);                                   // first start, camera on: asked, nothing shown
+            Play(player);                                   // pause
+            var gate = typeof(WebcamTracker).GetField("_gate", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(tracker)!;
+            var stateChanged = typeof(EnhancementPlayerWindow).GetMethod("WebcamStateChanged", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            System.Threading.Monitor.Enter(gate);           // the stop the button queues waits here
+            try
+            {
+                Click(eye);                                 // the player's own stop button
+                Assert.True(tracker.IsRunning);
+                stateChanged.Invoke(player, null);          // the late "on" event, delivered after the click
+            }
+            finally { System.Threading.Monitor.Exit(gate); }
+            await Until(() => !tracker.IsRunning && (eye.Content as IconLabel)?.Key == "deeper_player_btn_eye_tracking_start");
+            Play(player);                                   // the next start: the user chose the stop, no banner
+            Assert.False(banner.IsVisible);
+            Play(player); Play(player);
+            Assert.False(banner.IsVisible);
+        }
+        finally
+        {
+            player.Close();
+            await WebcamTracker.Instance.StopAsync();
+            (settings.WebcamConsentGiven, settings.WebcamConsentVersion, settings.CameraHeldOff, WebcamTracker.SourceFactory, EnhancementHostService.WebcamProvider) = old;
+        }
+    });
+
     /// <summary>WPF wires one handler (EnhancementPlayerWindow.xaml:604, Click="BtnEyeTracking_Click", :861): the button's
     /// consent, start, stop and label live in EnhancementPlayerWindow.Webcam.cs, and no second code-behind route
     /// (the old logging stub) answers the same click.</summary>
