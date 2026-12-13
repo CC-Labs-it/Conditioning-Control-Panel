@@ -57,7 +57,7 @@ export const BOARD = Object.freeze({
   lostMin: 4,                    // a lost streak this long or longer reads "streak of N"
   lostS: 1.6,                    // for this long
   pipsOutS: 0.6,                 // the pips go out over this long
-  flameDeg: Object.freeze([0, 0, 0, 1.2, 1.8]),            // flames behind the tiles, by tier
+  flameDeg: Object.freeze([0, 0, 0, 2.4, 3.2]),            // flames behind the tiles, by tier (third pass: 1.2 / 1.8 never read)
   plateA: 0.88,                  // the dark plate's cover: the digits hold over a bright picture at every tier and tone
   hushS: 0.3,                    // the board fades out and back over this long while the house is paused (its pill)
   lostLabelDeg: 0.8,             // "streak of" over the lost count, inside the streak tile
@@ -248,7 +248,7 @@ void sock(vec2 q, vec4 s, float on, float ba, vec3 col, float glyph) {
   // the ready moment: one ring opens from the socket and fades
   if (ba > 0.003) {
     float rr = ${f2(L.sockR)} + (${f2(L.burstR)} - ${f2(L.sockR)}) * s.w;
-    over(mix(col, uPale, 0.3), on * ba * inside(abs(len - rr) - 0.09 * (1.0 - 0.5 * s.w), 0.05) * 0.85);
+    over(mix(col, uPale, 0.3), on * ba * inside(abs(len - rr) - 0.16 * (1.0 - 0.4 * s.w), 0.06) * 0.9);
   }
 }
 void main() {
