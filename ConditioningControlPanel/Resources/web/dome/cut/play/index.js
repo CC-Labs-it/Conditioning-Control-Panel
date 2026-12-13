@@ -214,7 +214,7 @@ import { createPayload } from './payload.js';
 import { TARGET } from './targetLook.js';
 import { heartFaceDeg, hazeBus } from '../haze/bus.js';   // round 6 (lane TUNE): where the video hangs, for the own plan's spread; round 8 (FAR): its distance
 import { BIRTH, birthLook, birthMotes, strengthFor, kickAt, toneRGB, approachBeatsFor, pictureK, towardMiddle } from './birth.js';   // round 10 (BIRTH)
-import { CHARGE, multOf, bookMul, ageAt, streakShare, fxRate, streakBase, releaseRate, payloadMark, edgePower, easeTo, chargeShown } from './still.js';   // pass 20 (STILL); pass 24: the streak, the fx clock
+import { CHARGE, multOf, bookMul, ageAt, streakShare, fxRate, streakBase, releaseRate, payloadMark, edgePower, easeTo, chargeShown, spillLead, beamGate } from './still.js';   // pass 20 (STILL); pass 24: the streak, the fx clock; pass 27: a flash bubble's cards in a hold
 import { flightShare } from '../core/contract.js';   // pass 24 (STILL): a shot's slowed flight in the hold
 import { createReadyFx, stillHand, STILL_HAND, READY } from './readyFx.js';
 import { createReadyAim, READY_AIM } from './readyAim.js';   // pass 23 (lane HUD): the aim wears the ready power-up   // pass 22 (READY): the left grip's Stillness, its ready burst and breath
@@ -333,7 +333,10 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       birthS: 0, birthK: 0, bl: { floor: 0, glow: 0, ring: 0, done: true },   // round 10: as a bubble's
       // pass 25 (TARGETS): its variant (0 plain, 1 barred, 2 wild), the bars still on, their words, the shots flying at
       // a barred card, the Laser's last bar, a wild card's darts, its heat while it darts and where it last was
-      variant: 0, mask: 0, rows: 0, inbound: 0, lzAt: -1e9, wild: makeDarts(), wheat: 0, wbase: V(), wlast: V(), wdist: 0 });
+      variant: 0, mask: 0, rows: 0, inbound: 0, lzAt: -1e9, wild: makeDarts(), wheat: 0, wbase: V(), wlast: V(), wdist: 0,
+      // pass 27 (LASER): a thrown card waits for the beam to leave it once (lzOff); thrown in a hold it spills out of its
+      // bubble ahead of the field by lead seconds (still.js SPILL)
+      lzOff: false, lead: 0, spill: false });
   }
   const rings = [];
   for (let i = 0; i < 28; i++) rings.push({ live: false, x: 0, y: 0, z: 0, r0: 0, r1: 0, w: 0.004, age: 0, life: 0.4, c: [255, 255, 255], a: 1 });
@@ -630,7 +633,11 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     else if (p < POWER.late) st.power.mid++;
     else st.power.late++;
   }
-  function freeCard() { return cardRecs.find((q) => q.state === 'dead') || null; }
+  function freeCard() {
+    const c = cardRecs.find((q) => q.state === 'dead') || null;
+    if (c) { c.lzOff = false; c.lead = 0; c.spill = false; }   // pass 27 (LASER): only a thrown card sets them
+    return c;
+  }
   function setCardWord(c, key) {
     const w = key ? cardWords.get(key) : null;
     c.word = w && !booked.has(w.id) ? w.text : null; c.wordId = c.word ? w.id : '';
@@ -676,7 +683,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
    * its way's distance it had come; their flight is never under FLASH.leastS and much longer from far out, and from
    * near they are thrown out toward the video and come back in (rules.js flashOut, cardPath's away).
    */
-  function throwCards(b, t, near) {
+  function throwCards(b, t, near, beam = false) {   // pass 27: beam, the Laser opened it
     const list = b.entry.cards;
     for (let k = 0; k < b.pics.length && k < list.length; k++) {
       const c = freeCard();
@@ -696,6 +703,9 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       c.age = 0; c.flash = 0; c.born = frames;
       c.ghost = ghostFor(t, t + Math.min(0.6, (c.t1 - t) * 0.4), c.endAt);
       c.birthS = 0; c.birthK = 0;   // round 10: a thrown card keeps its own flourish (cardFx), it is no 'spawn'
+      // pass 27 (LASER): the beam that opened the bubble lets its cards through until it has left each once, and cards
+      // thrown in a hold spill out of the bubble a little ahead of the nearly frozen field (still.js SPILL)
+      c.lzOff = !!beam; c.lead = 0; c.spill = !!(cut.still && cut.still.on);
       placeCard(c, t);
       st.flashCards++;
     }
@@ -769,7 +779,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       share = growAt(0) * c.look.scale;
       c.path.spin = 0;
     } else {
-      cardPath(c.path, c.from, c.to, c.t0, c.t1, t, c.bow, c.src !== 'lone', c.away);
+      cardPath(c.path, c.from, c.to, c.t0, c.t1, t + c.lead, c.bow, c.src !== 'lone', c.away);   // pass 27: a spilled card's lead
       c.pos.x = c.path.x; c.pos.y = c.path.y; c.pos.z = c.path.z;
       share = c.path.scale;
       if (c.src === 'lone') ripen(t, c.at, c.popAt, c.look); else { c.look.ringA = 0; c.look.ripe = 1; }
@@ -1169,7 +1179,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     hitJuice('pop', b.q, j.onBeat, s.dir, s.hand, TINT[b.kind] || null, sc.combo, rel ? 0 : landDelay(j), b.r * Math.max(0.3, b.scale), rel ? rel.rate : 0);
     if (by === 'laser') laserSound.cut(point.x / 0.7);   // pass 24 (director): the beam's own cut sound over the pop
     floatText(point, pts, j.onBeat && !rel);   // pass 20: a released mark shows its points only (no PERFECT)
-    if (b.kind === 'flash') throwCards(b, j.t - lagNow(), b.s);   // pass 20: its cards fly on the field's clock
+    if (b.kind === 'flash') throwCards(b, j.t - lagNow(), b.s, by === 'laser');   // pass 20: its cards fly on the field's clock
     else { giveBackBubble(b); if (!rel || rel.payload) payload.fire({ id: b.id, kind: b.kind, point, word: (b.entry && b.entry.text) || null, t: j.t, power }); }
   }
   const lagNow = () => cut.time() - cut.fieldTime();   // pass 20 (STILL): 0 at rest, so a time minus it is the time
@@ -2170,13 +2180,13 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   // through bladeTouch (the retired blade's own test, swept between frames), a bubble or a word on BEAM.rays rays
   // between last frame's beam and this one. A cut goes through shootBubble / shootCard / shootWord with by 'laser' and a
   // rel { rate, payload false }: points only, the pitch ladder, no effect from a bubble (a flash bubble still throws its
-  // cards). Pass 24: in a Stillness a touch cuts at once, in slow motion (the fx clock). The beam is the right aim line made
+  // cards; pass 27: they let the beam that opened it through until it has left each once). Pass 24: in a Stillness a touch cuts at once, in slow motion (the fx clock). The beam is the right aim line made
   // solid (LINE uBeam), the ring, the pilot and the motes ride the sprite layer, the ghosts are laserFx's one draw.
   const sweep = createSweep();
   const lrand = seeded(97);   // its own random, so the targets draw as before
   const lz = { has: false, hand: 'right', b0: V(), t0: V(), b1: V(), t1: V(), o: V(), d: V(), since: 0, endT: -1e9,
     starts: 0, refused: 0, cuts: 0, cards: 0, bubbles: 0, words: 0, marks: 0, frames: 0, chargeK: 0, readyK: 0, ringK: 0, beam: 0,
-    clk: 0, seams: 0, holdCuts: 0 };   // second pass: clk the lane's own clock for the ghosts (the song's stalls and slows), seams drawn; pass 24: cuts in a hold
+    clk: 0, seams: 0, holdCuts: 0, letThrough: 0 };   // second pass: clk the lane's own clock for the ghosts (the song's stalls and slows), seams drawn; pass 24: cuts in a hold; pass 27: frames a thrown card let the beam through
   const bl = { grow: 0, width: 0, alpha: 0, on: false };
   const SEAM = Object.freeze({ lifeS: 0.45, dots: 14, coreM: 0.006, glowM: 0.02 });
   const seams = [0, 1, 2, 3, 4, 5].map(() => ({ live: false, age: 0, a: V(), b: V() }));
@@ -2184,6 +2194,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   const _touch = { x0: 0, y0: 0, x1: 0, y1: 0, lx: 0, ly: 0, dir: V(), speed: 0, at: V() };
   const _card = { c: null, r: null, u: null, n: V(), hw: 0, hh: 0 };
   const _stroke = { a: V(), b: V() };
+  const _gate = { cut: false, off: false };   // pass 27 (LASER): beamGate's answer, kept
   const _ro = V(), _rt = V(), _rd = V(), _lp = V(), _beamC = [0, 0, 0];
   const beatSec = () => 60 / ((cut.grid && cut.grid.bpm) || 100);
   const laserLive = () => !!(cut.laser && cut.laser.on) && cut.flowOn && !cut.theater && !cut.recording && cut.phase === 'play';
@@ -2244,6 +2255,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       _card.hw = CARD.hw * c.scale; _card.hh = CARD.hh * c.scale;
       const pad = beamPad(Math.hypot(c.pos.x - lz.b1.x, c.pos.y - lz.b1.y, c.pos.z - lz.b1.z));
       const hit = bladeTouch(_card, lz.b0, lz.t0, lz.b1, lz.t1, dt, _touch, BLADE.reachM, lz.has, pad);
+      // pass 27 (LASER): a card the beam's own bubble just threw waits until the beam has left it once
+      if (c.lzOff) { c.lzOff = beamGate(true, hit, _gate).off; if (c.lzOff) lz.letThrough++; continue; }
       if (hit) { c.lzAt = lz.clk; laserCut(t, 'card', c, '', hit.at, hit); }
     }
     // bubbles and words: rays from last frame's beam to this one (the last ray is the beam now)
@@ -2363,7 +2376,9 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   function laserStats() {
     const L = cut.laser || {};
     return { on: !!L.on, ready: !!L.ready, charge: Number(L.charge) || 0, left: Number(L.left) || 0, since: L.since || 0, until: L.until || 0,
-      starts: lz.starts, refused: lz.refused, seams: lz.seams, cuts: lz.cuts, cards: lz.cards, bubbles: lz.bubbles, words: lz.words, marks: lz.marks, holdCuts: lz.holdCuts,
+      starts: lz.starts, refused: lz.refused, seams: lz.seams, cuts: lz.cuts, cards: lz.cards, bubbles: lz.bubbles, words: lz.words, marks: lz.marks, holdCuts: lz.holdCuts, letThrough: lz.letThrough,
+      // pass 27 (LASER): the thrown cards up now, waiting for the beam to leave them, and their spill leads (s)
+      waiting: cardRecs.filter((c) => c.state === 'up' && c.lzOff).length, leads: cardRecs.filter((c) => c.state === 'up' && c.lead > 0).map((c) => Math.round(c.lead * 1000) / 1000),
       swing: sweep.n, bestSwing: sweep.best, beam: Math.round(lz.beam * 1000) / 1000, grow: Math.round(bl.grow * 1000) / 1000,
       ring: Math.round(lz.ringK * 1000) / 1000, shownCharge: Math.round(lz.chargeK * 1000) / 1000, readyK: Math.round(lz.readyK * 1000) / 1000,
       fx: laserFx.stats(), probe: probeBeam.on, slices: cards && cards.stats ? cards.stats().slices || 0 : 0 };
@@ -2413,6 +2428,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     // pass 24 (STILL): what is already breaking (pops, cuts, their droplets and sparks) runs on the fx clock: slow in the
     // hold, normal speed from its end (never the catch-up's hurry)
     fxK = fxRate(cut.still); const xstep = step * fxK; cards.timeScale = cardK * fxK;
+    // pass 27 (LASER): a flash bubble's cards thrown in a hold spill out ahead of the field, and give the lead back after
+    for (const c of cardRecs) if (c.state === 'up' && (c.spill || c.lead > 0)) { c.lead = spillLead(c.lead, step, cut.still, c.spill); if (!cut.still.on) c.spill = false; }
     // 1. deal what appears now, 2. move everything and retire what is over, 3. resolve every shot against what is left
     if (playing && !theater && (!rec || over)) feed(ft);
     drainCues(t);

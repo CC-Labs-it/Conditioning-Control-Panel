@@ -129,6 +129,36 @@ export function payloadMark(marks, kindOf) {
   return null;
 }
 
+/**
+ * Pass 27 (LASER): the cards a flash bubble throws while a hold runs. At the field's own slow rate they would sit in a
+ * clump on the bubble's spot for the whole hold (the hold moves the field about 0.05 s), so the beam that opened the
+ * bubble could only cut all three at once. Instead their way runs ahead of the field by `lead` seconds: while the hold
+ * runs the lead grows at `rate` less the field's rate (they come out slowly, fanned, about 0.2 of real speed), up to
+ * `leadS`; from the hold's end it shrinks by `settle` of every field second, so the card's own clock never stops or runs
+ * back and it still reaches the edge on its beat. Low motion keeps it (the cards still have to come out).
+ */
+export const SPILL = Object.freeze({ rate: 0.2, leadS: 0.35, settle: 0.4 });
+
+/** A thrown card's lead (s) after a frame of `step` real seconds; spilling: it was thrown in this hold. */
+export function spillLead(lead, step, still, spilling) {
+  const l = Number(lead) > 0 ? Number(lead) : 0;
+  const s = Number(step) > 0 ? Number(step) : 0;
+  const r = still && Number(still.rate) > 0 ? Number(still.rate) : 1;
+  if (spilling && still && still.on) return Math.min(SPILL.leadS, l + s * Math.max(0, SPILL.rate - r));
+  return Math.max(0, l - s * r * SPILL.settle);
+}
+
+/**
+ * Pass 27 (LASER): a card a flash bubble throws lets the beam through until the beam has left it once, so the beam
+ * that opened the bubble does not cut its cards in the same breath. off: the card still waits for the beam to leave;
+ * touching: the beam touches it this frame. Answers { cut, off } (whether to cut now, the flag for the next frame).
+ */
+export function beamGate(off, touching, out = { cut: false, off: false }) {
+  out.cut = !off && !!touching;
+  out.off = !!off && !!touching;
+  return out;
+}
+
 /** A bubble that goes off at its edge: its power. The catch-up (and the hold) carry it there softly (PLAY.powerFloor). */
 export function edgePower(still, soft, softPower) {
   if (soft) return softPower;
