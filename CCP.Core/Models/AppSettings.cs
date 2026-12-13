@@ -447,6 +447,16 @@ namespace ConditioningControlPanel.Models
             set { _avatar3dLook = value ?? ""; OnPropertyChanged(); }
         }
 
+        private string _avatar3dSaveForLook = "";
+        /// <summary>The look the player bookmarked in the dressing room to save for (round 3, SOD 2026-12-13): a look
+        /// record like <see cref="Avatar3dLook"/>, kept whole (its pieces are the ones not owned yet). The Prize Counter's
+        /// one saving-for goal walks through its pieces; the room moves it on. Empty = no bookmark. This machine only.</summary>
+        public string Avatar3dSaveForLook
+        {
+            get => _avatar3dSaveForLook;
+            set { _avatar3dSaveForLook = value ?? ""; OnPropertyChanged(); }
+        }
+
         private bool _avatar3dDoorHintSeen;
         /// <summary>True once the 3D companion has said where her dressing room is (preview bug 48: the coat hanger under
         /// the tube was hard to find for anyone not told). She says it once, the first time the hanger shows.</summary>

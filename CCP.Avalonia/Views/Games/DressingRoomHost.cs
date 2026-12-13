@@ -55,7 +55,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         }
 
         /// <summary>The init frame of an open: Gentle visuals, the master volume and the saved look.</summary>
-        private static object InitFrame() => new { type = "init", gentle = Gentle(), master = MasterLevel(), look = LookForPage() };
+        private static object InitFrame() => new { type = "init", gentle = Gentle(), master = MasterLevel(), look = LookForPage(),
+                                                   saveForLook = Avatar3dLookRecord.Read(SavedSaveForLook()) };
+
+        /// <summary>The bookmarked look to save for (round 3), as stored (a seam for tests; the app keeps it in the
+        /// settings). Never clamped: its pieces are the ones the account does not own yet.</summary>
+        internal static Func<string?> SavedSaveForLook { get; set; } = () => CoreSettings.Current.Avatar3dSaveForLook;
+
+        /// <summary>Store the bookmark's text, "" = none (a seam for tests).</summary>
+        internal static Action<string> KeepSaveForLook { get; set; } = json =>
+        {
+            CoreSettings.Current.Avatar3dSaveForLook = json;
+            CoreSettings.Save();
+        };
+
+        /// <summary>The page's <c>save-for-look</c> frame: a record bookmarks it, null drops it; anything else is ignored.</summary>
+        internal static void StoreSaveForLook(JToken? look)
+        {
+            string json;
+            if (look == null || look.Type == JTokenType.Null) json = "";
+            else if (Avatar3dLookRecord.ToStored(Avatar3dLookRecord.Normalize(look)) is { } stored) json = stored;
+            else { Log.Debug("DressingRoom: the page's bookmark is not a record"); return; }
+            if (json == (SavedSaveForLook() ?? "")) return;
+            try { KeepSaveForLook(json); }
+            catch (Exception ex) { Log.Warning("DressingRoom: keeping the bookmarked look failed: {E}", ex.Message); }
+        }
 
         /// <summary>The settings the open room listens to for a master volume change (null = none).</summary>
         private static System.ComponentModel.INotifyPropertyChanged? _volumeSource;
@@ -162,6 +186,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if ((string?)m["type"] == "look") { StoreLook(m["look"]); return; }
             if (session != _session) return;
             if (_view is { } view && DressingRoomShop.Handle(m, f => { if (session == _session) view.Post(session, f); })) return;
+            if ((string?)m["type"] == "save-for-look") { StoreSaveForLook(m["look"]); return; }
             if ((string?)m["type"] == "close") Dispatcher.UIThread.Post(() => { if (session == _session) CloseFor(CloseBack); });
             else Log.Debug("DressingRoom: page message '{Type}'", (string?)m["type"]);
         }

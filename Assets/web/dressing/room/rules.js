@@ -70,3 +70,20 @@ export function masterGain(master) {
 export function takesOffLine(labels) {
   return labels.length ? 'Takes off: ' + labels.join(', ') : null;
 }
+
+/** The piece a look's saving starts with or moves on to: the cheapest the account could buy now (ties keep the look's
+ * order), so the first goal is reached soonest. null when there is none. */
+export function cheapestOf(ids, priceOf) {
+  let best = null;
+  for (const id of ids) if (best === null || priceOf(id) < priceOf(best)) best = id;
+  return best;
+}
+
+/** What a bookmarked look's saving does when the shop answers. missing: its pieces not owned yet; can: those the account
+ * could buy now; goalMine: the counter's goal is one of the look's pieces; goalElsewhere: the goal is another row.
+ * 'done' = every piece owned, drop the bookmark; 'wait' = leave the goal as it is; else { save: id }. */
+export function lookStep({ missing, can, goalMine, goalElsewhere }, priceOf) {
+  if (!missing.length) return 'done';
+  if (goalMine || goalElsewhere || !can.length) return 'wait';
+  return { save: cheapestOf(can, priceOf) };
+}

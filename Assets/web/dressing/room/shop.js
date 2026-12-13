@@ -5,7 +5,7 @@
 // account owns. A buy is one request per piece with an idem kept for the page's life, so a second press or a retry
 // replays the receipt instead of paying twice.
 //
-// Host frames: out { type:'request', reqId, op:'shop-state'|'shop-buy', body, idem } and { type:'wallet', sp } after a
+// Host frames: out { type:'request', reqId, op:'shop-state'|'shop-buy'|'shop-goal', body, idem } and { type:'wallet', sp } after a
 // receipt; in { type:'reply', reqId, body }.
 
 const TAB = 'av3d';
@@ -20,7 +20,9 @@ export function createShop(host) {
   const idems = new Map();         // shopId -> idem
   const waiting = new Map();       // reqId -> resolve
   const listeners = new Set();
-  let state = { known: false, signedIn: true, prime: false, sp: null, catalogVersion: null, week: null, reason: null };
+  // goal: the account's ONE "saving for" row, the same list the Prize Counter shows (server /v2/shop/goal). undefined =
+  // the host sent none (no saving-for here), null = nothing picked, else a shop id (any row, hers or the counter's).
+  let state = { known: false, signedIn: true, prime: false, sp: null, catalogVersion: null, week: null, reason: null, goal: undefined };
   let n = 0;
 
   const post = (m) => { try { host?.postMessage(m); } catch { /* host gone */ } };
@@ -63,6 +65,7 @@ export function createShop(host) {
     if (!body || typeof body !== 'object') return;
     if (Array.isArray(body.prizes?.grants)) { owned.clear(); for (const g of body.prizes.grants) owned.add(g); }
     if (Number.isInteger(body.sp)) state.sp = body.sp;
+    if ('goal' in body) state.goal = typeof body.goal === 'string' ? body.goal : null;
     if (Array.isArray(body.tabs)) {
       state.known = true; state.signedIn = true; state.reason = null;
       if (Number.isInteger(body.tier)) state.prime = body.tier >= 2;
@@ -115,6 +118,7 @@ export function createShop(host) {
     if (body?.ok) {
       owned.add(it.grant);
       adopt({ prizes: body.prizes, sp: body.sp });
+      if (state.goal === it.shopId) state.goal = null;   // the server clears a goal its buy reaches
       if (Number.isInteger(body.sp)) post({ type: 'wallet', sp: body.sp });
       changed();
       return { ok: true };
@@ -128,6 +132,19 @@ export function createShop(host) {
     return { ok: false, reason };
   }
 
+  /** Put one piece on the account's saving-for list (the Prize Counter's own goal; it replaces whatever was there), or
+   * clear it with null. The answer is the whole fresh state. Answers { ok, reason }. */
+  async function saveFor(id) {
+    const it = id == null ? null : item(id);
+    if (id != null && !it) return { ok: false, reason: 'unknown_item' };
+    const body = await request('shop-goal', { itemId: it ? it.shopId : null });
+    if (body && body.ok !== false) { adopt(body); if (!('goal' in body)) state.goal = it ? it.shopId : null; changed(); return { ok: true }; }
+    changed();
+    return { ok: false, reason: body?.reason || 'offline' };
+  }
+  /** The room id the account is saving for, when it is one of her pieces; null otherwise. */
+  const goalId = () => { if (typeof state.goal !== 'string') return null; for (const [rid, it] of sold) if (it.shopId === state.goal) return rid; return null; };
+
   /** Buy several in order; stops at the first refusal. */
   async function buyAll(ids) {
     for (const id of ids) {
@@ -139,7 +156,11 @@ export function createShop(host) {
 
   return {
     ready: loadCatalogue(),
-    refresh, buy, buyAll, item, isSold, isOwned, mayKeep, locked, priceOf, primeOnly, canBuy,
+    refresh, buy, buyAll, item, isSold, isOwned, mayKeep, locked, priceOf, primeOnly, canBuy, saveFor, goalId,
+    /** True when this host carries the saving-for list at all (the state body names a goal, even a null one). */
+    get savesFor() { return state.goal !== undefined; },
+    /** True when the account's saving-for goal is some other row (the counter's or another of hers). */
+    get goalElsewhere() { return typeof state.goal === 'string' && goalId() === null; },
     label: (id) => labels.get(id) || null,
     setLabel: (id) => setLabels.get(id) || null,
     get prime() { return state.prime; },

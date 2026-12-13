@@ -191,6 +191,58 @@ public sealed partial class GameWindowTests
         }
     });
 
+    /// <summary>Round 3 (SOD, 2026-12-13): a rolled look can be bookmarked to save for. The page sends the look, the host
+    /// keeps it whole (never clamped: its pieces are the unowned ones), the next init hands it back, and null drops it.</summary>
+    [Fact]
+    public void DressingRoom_KeepsTheBookmarkedLookWholeAndHandsItBack() => RunSheet((shell, launcher, sent) =>
+    {
+        var (oldPanel, oldUrl, oldRead, oldKeep, oldClamp) = (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl,
+            DressingRoomHost.SavedSaveForLook, DressingRoomHost.KeepSaveForLook, DressingRoomHost.Clamp);
+        string kept = "";
+        int keeps = 0;
+        try
+        {
+            DressingRoomHost.PanelDoor = () => shell;
+            DressingRoomHost.PageUrl = () => new Uri("http://127.0.0.1/dressing/room/index.html");
+            DressingRoomHost.SavedSaveForLook = () => kept;
+            DressingRoomHost.KeepSaveForLook = json => { kept = json; keeps++; };
+            DressingRoomHost.Clamp = _ => null;   // an account that owns nothing: the worn look would be emptied
+            launcher.Hide();
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(DressingRoomHost.Open());
+            var view = DressingRoomHost.OpenView!;
+            view.Posted += json => sent.Add(JObject.Parse(json));
+            view.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            Assert.Equal(JTokenType.Null, sent.Last(o => (string?)o["type"] == "init")["saveForLook"]!.Type);
+
+            view.HandleMessage("{\"type\":\"save-for-look\",\"look\":{\"v\":1,\"look\":\"custom\",\"parts\":[\"w:zara_top\",\"w:boots_kiera\"],\"hair\":\"lyra\",\"tints\":{},\"morphs\":{}}}");
+            Assert.Equal(1, keeps);
+            Assert.Contains("w:boots_kiera", kept);                  // kept whole, unowned pieces and all
+            view.HandleMessage("{\"type\":\"save-for-look\",\"look\":{\"v\":9}}");   // not a record: ignored
+            Assert.Equal(1, keeps);
+
+            DressingRoomHost.CloseForPanic();
+            sent.Clear();
+            Assert.True(DressingRoomHost.Open());
+            view.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            Dispatcher.UIThread.RunJobs();
+            var init = sent.Last(o => (string?)o["type"] == "init");
+            Assert.Equal("lyra", (string?)init["saveForLook"]!["hair"]);
+
+            view.HandleMessage("{\"type\":\"save-for-look\",\"look\":null}");
+            Assert.Equal("", kept);
+            Assert.Equal(2, keeps);
+        }
+        finally
+        {
+            DressingRoomHost.CloseForPanic();
+            (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl, DressingRoomHost.SavedSaveForLook, DressingRoomHost.KeepSaveForLook, DressingRoomHost.Clamp) =
+                (oldPanel, oldUrl, oldRead, oldKeep, oldClamp);
+        }
+    });
+
     /// <summary>Lane zroomload (owner 2026-12-10, "load behind the scenes"): the hanger showing warms the room hidden
     /// once the show is off the screen, a press then opens that page with no second load, and a room nobody opens is let
     /// go after ReleaseAfter (the next press loads it again).</summary>

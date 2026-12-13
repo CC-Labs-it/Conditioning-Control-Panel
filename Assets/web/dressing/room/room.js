@@ -10,7 +10,7 @@
 import { carrier } from '../../shared/carrier.js';
 import { bootStage, TINTS, HAIR_PRESETS, EYE_PRESETS, START_OUTFIT, timeline, mark, breath } from './boot.js';
 import { createShop, refusalText } from './shop.js';
-import { SLOT, CLASH, isUnder, putOnPieces, takesOff, takesOffLine, masterGain } from './rules.js';
+import { SLOT, CLASH, isUnder, putOnPieces, takesOff, takesOffLine, masterGain, cheapestOf, lookStep } from './rules.js';
 import { SKIN_PRESETS, NAIL_PRESETS, LIP_PRESETS, BLUSH_PRESETS, SHADOW_PRESETS } from '../viewer/stage/makeup.js';
 
 const $ = (id) => document.getElementById(id);
@@ -54,13 +54,13 @@ const log = (level, msg) => post({ type: 'log', level, msg: String(msg) });
 host?.addEventListener('message', (e) => {
   const m = e.data;
   if (!m || typeof m.type !== 'string') return;
-  if (m.type === 'init') { gentle = !!m.gentle; document.body.classList.toggle('gentle', gentle); setMaster(m.master); wearSaved(m.look || null); opened(); shop.refresh(); }
+  if (m.type === 'init') { gentle = !!m.gentle; document.body.classList.toggle('gentle', gentle); setMaster(m.master); saveLook = m.saveForLook || null; wearSaved(m.look || null); opened(); shop.refresh(); }
   else if (m.type === 'volume') setMaster(m.master);
   else if (m.type === 'reset') { endReveal(); putBack(); post({ type: 'ready', protocol: 1 }); }
 });
 // her shop: which pieces are sold, their prices, what the account owns (./shop.js, through the same host)
 const shop = createShop(host);
-shop.onChange(() => { if (st && look) { paintRack(0); paintDock(); } });
+shop.onChange(() => { if (st && look) { paintRack(0); paintDock(); advanceSaveLook(); } });
 
 // ============================================================ loading behind the scenes (lane zroomload)
 // The page may be loaded before anyone opens the room (the host warms it while the app is idle), and an open may come
@@ -716,6 +716,7 @@ function head(title, fam, ...extra) {
 }
 
 function rackLooks(rack) {
+  saveLookSection(rack);
   // the ready-made looks: each replaces the whole outfit in one tap
   const sec = el('section', 'sec fam-tang');
   sec.append(head('Ready to wear', 'fam-tang'));
@@ -1040,6 +1041,8 @@ function paintBuy() {
       keep.disabled = short;
       keep.addEventListener('click', () => { confirming = true; buyNote = null; pop(0, 1.2, 0.35); paintBuy(); });
       row.append(keep);
+      const save = saveButton(can);
+      if (save) row.append(save);
     }
     bar.append(row);
     if (short && !confirming) bar.append(el('span', 'why', `You have ${fmt(shop.sp)} Sparkles, and these cost ${fmt(total)}.`));
@@ -1049,6 +1052,102 @@ function paintBuy() {
   const off = shop.signedIn ? ids.filter((id) => !shop.canBuy(id) && !primeOnly.includes(id)) : [];
   if (off.length) bar.append(el('span', 'why', `The ${off.map(name).join(' and the ')} ${off.length === 1 ? "is" : "are"} not on sale yet and ${off.length === 1 ? "comes" : "come"} off her when the room closes.`));
   if (buyNote) bar.append(el('span', 'why', buyNote));
+}
+// Round 3 (SOD): "Save for this" puts the piece on the account's saving-for list, the Prize Counter's own one row, so
+// the counter shows its progress; it replaces what was there. Only a piece the account could buy (on sale, Prime rule)
+// and only where the host carries the list. Several pieces tried on at once (a rolled look, a ready-made look) get
+// "Save for this look": the look is kept by the host as a bookmark and the counter's goal walks through its pieces,
+// cheapest first, one at a time (the counter keeps one row).
+let saving = false;
+let saveLook = null;           // the bookmarked look record (host init saveForLook), or null
+function saveButton(can) {
+  if (!shop.savesFor || !can.length) return null;
+  if (can.length > 1) {
+    const b = el('button', 'btn line', saving ? 'Saving' : 'Save for this look');
+    b.disabled = saving;
+    b.title = 'The Prize Counter saves for one piece at a time, cheapest first, and moves to the next when you buy it.';
+    b.addEventListener('click', () => bookmarkLook(can));
+    return b;
+  }
+  const id = can[0], mine = shop.goalId() === id && !saveLook;
+  const b = el('button', 'btn line', mine ? 'Saving for this' : saving ? 'Saving' : 'Save for this');
+  b.disabled = mine || saving;
+  b.title = mine ? 'The Prize Counter shows how close you are.' : shop.goalElsewhere || shop.goalId()
+    ? 'Replaces what you are saving for now.' : 'The Prize Counter shows how close you are.';
+  b.addEventListener('click', async () => {
+    if (saving) return;
+    saving = true; paintBuy();
+    const r = await shop.saveFor(id);
+    saving = false;
+    buyNote = r.ok ? null : refusalText(r.reason);
+    if (r.ok) { pop(1, 1.2, 0.35); keepSaveLook(null); } else kick($('buybar'), 'nope');   // one piece replaces a look
+    paintBuy();
+  });
+  return b;
+}
+const cheapest = (ids) => cheapestOf(ids, shop.priceOf);
+async function bookmarkLook(can) {
+  if (saving) return;
+  saving = true; paintBuy();
+  const r = await shop.saveFor(cheapest(can));
+  saving = false;
+  buyNote = r.ok ? null : refusalText(r.reason);
+  if (r.ok) { keepSaveLook(toRecord(look)); pop(1, 1.2, 0.35); burst(pointFor('dress'), 6); }
+  else kick($('buybar'), 'nope');
+  paintBuy(); if (state.tab === 'looks') paintRack(0);
+}
+function keepSaveLook(rec) {
+  if (JSON.stringify(rec) === JSON.stringify(saveLook)) return;
+  saveLook = rec;
+  post({ type: 'save-for-look', look: rec });
+}
+// What of the bookmarked look the account does not own yet (room ids), and what of that it could buy now.
+function lookMissing(rec = saveLook) {
+  const l = rec && st ? fromRecord(rec) : null;
+  if (!l) return { all: [], can: [] };
+  const all = [...new Set([...l.pieces, l.hair])].filter((id) => id && shop.isSold(id) && !shop.isOwned(id));
+  return { all, can: all.filter((id) => shop.canBuy(id)), look: l };
+}
+// The shop answered: a goal the account reached (bought, so the server cleared it) moves on to the look's next piece;
+// a look owned whole is done. A goal the player moved to something else in the counter is left alone.
+let advancing = false;
+async function advanceSaveLook() {
+  if (!saveLook || advancing || !st || !shop.known || !shop.savesFor) return;
+  const m = lookMissing();
+  const step = lookStep({ missing: m.all, can: m.can, goalMine: !!shop.goalId() && m.all.includes(shop.goalId()),
+    goalElsewhere: shop.goalElsewhere || (!!shop.goalId() && !m.all.includes(shop.goalId())) }, shop.priceOf);
+  if (step === 'done') { keepSaveLook(null); lookDone = true; paintRack(0); return; }
+  if (step === 'wait') return;
+  advancing = true;
+  try { await shop.saveFor(step.save); } finally { advancing = false; }
+}
+let lookDone = false;
+// The Looks tab: the bookmarked look on top, with how much is left, a try-on and a stop.
+function saveLookSection(rack) {
+  if (!saveLook && !lookDone) return;
+  const sec = el('section', 'sec fam-gold');
+  sec.append(head('Saving for', 'fam-gold'));
+  if (!saveLook) { sec.append(el('p', 'note', 'You own every piece of the look you saved for.')); rack.append(sec); return; }
+  const m = lookMissing();
+  const left = m.all.reduce((a, id) => a + shop.priceOf(id), 0);
+  const goal = shop.goalId();
+  const name = (id) => cat.get(id)?.label || id;
+  sec.append(el('p', 'note', `A look with ${m.all.length} ${m.all.length === 1 ? 'piece' : 'pieces'} left to buy, ${fmt(left)} Sparkles in all.`
+    + (goal && m.all.includes(goal) ? ` The Prize Counter is saving for the ${name(goal)} now.`
+      : shop.goalElsewhere ? ' The Prize Counter is saving for something else now.' : '')));
+  const row = el('div', 'row');
+  const tryOn = el('button', 'btn line', 'Try it on');
+  tryOn.addEventListener('click', () => { if (!m.look) return; look = clone(m.look); setMorphsNow(); afterChange('look', 'full', tryOn); });
+  const again = shop.goalElsewhere && m.can.length ? el('button', 'btn line', 'Save for it again') : null;
+  again?.addEventListener('click', async () => { const r = await shop.saveFor(cheapest(m.can)); if (!r.ok) { buyNote = refusalText(r.reason); paintBuy(); } paintRack(0); });
+  const stop = el('button', 'btn line', 'Stop saving');
+  stop.addEventListener('click', async () => {
+    if (goal && m.all.includes(goal)) await shop.saveFor(null);
+    keepSaveLook(null); pop(2, 0.9, 0.25); paintRack(0);
+  });
+  row.append(tryOn, ...(again ? [again] : []), stop);
+  sec.append(row);
+  rack.append(sec);
 }
 async function buyTried() {
   if (buying) return;

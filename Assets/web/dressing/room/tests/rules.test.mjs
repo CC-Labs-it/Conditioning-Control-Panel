@@ -1,7 +1,20 @@
 // The dressing room's pure rules (../rules.js). Run: node --test Assets/web/dressing/room/tests/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { putOnPieces, takesOff, takesOffLine, wearKept, masterGain } from '../rules.js';
+import { putOnPieces, takesOff, takesOffLine, wearKept, masterGain, cheapestOf, lookStep } from '../rules.js';
+
+test('round 3 (SOD): a bookmarked look saves for its cheapest buyable piece, then the next, and ends when all are owned', () => {
+  const price = { a: 360, b: 120, c: 120, d: 730 };
+  const p = (id) => price[id];
+  assert.equal(cheapestOf(['a', 'b', 'c'], p), 'b');                 // ties keep the look's order
+  assert.equal(cheapestOf([], p), null);
+  const base = { goalMine: false, goalElsewhere: false };
+  assert.deepEqual(lookStep({ ...base, missing: ['a', 'b', 'd'], can: ['a', 'b', 'd'] }, p), { save: 'b' });
+  assert.equal(lookStep({ ...base, missing: ['a', 'd'], can: ['a', 'd'], goalMine: true }, p), 'wait');
+  assert.equal(lookStep({ ...base, missing: ['a'], can: ['a'], goalElsewhere: true }, p), 'wait');   // the player moved it
+  assert.equal(lookStep({ ...base, missing: ['d'], can: [] }, p), 'wait');                         // a Prime piece, not Prime
+  assert.equal(lookStep({ ...base, missing: [], can: [] }, p), 'done');
+});
 
 test('bug 47: the room follows the app master volume, and 0 is silent', () => {
   assert.equal(masterGain(0), 0);

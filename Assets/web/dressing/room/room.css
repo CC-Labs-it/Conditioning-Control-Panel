@@ -157,6 +157,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .side .buybar { margin: 12px 18px 0; }
 .buybar { display: grid; justify-items: center; gap: 7px; padding: 10px 14px 11px; background: var(--paper); color: var(--ink); border: var(--o) solid var(--ink); border-radius: 14px; box-shadow: 4px 5px 0 var(--ink); text-align: center; font: 800 13.5px/1.3 var(--f-body); animation: swap-in .3s cubic-bezier(.2, .8, .25, 1) both; --from: 0px; }
 .buybar .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.sec > .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .buybar .btn { min-height: 40px; }
 .buybar .btn .star { width: 18px; height: 18px; }
 .buybar .why { font: 700 12.5px/1.3 var(--f-body); color: var(--stamp); }

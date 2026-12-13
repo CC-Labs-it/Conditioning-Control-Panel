@@ -46,23 +46,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>The room closed: a late reply reaches nobody.</summary>
         internal static void Stop() => (_relay, _account) = (null, null);
 
-        /// <summary>Whether the room may send <paramref name="op"/> with <paramref name="body"/>: the state read, or a buy
-        /// of one of her rows.</summary>
+        /// <summary>Whether the room may send <paramref name="op"/> with <paramref name="body"/>: the state read, a buy of
+        /// one of her rows, or the account's saving-for goal set to one of her rows or cleared (round 3: the Prize
+        /// Counter's own one-row list, never a second one).</summary>
         internal static bool Allows(string? op, JObject? body) => op switch
         {
             PrizeCounterRelay.OpState => true,
             PrizeCounterRelay.OpBuy => body?["itemId"] is JValue { Type: JTokenType.String } id
                 && Avatar3dCatalog.Shipped.ByShopId((string?)id) != null,
+            PrizeCounterRelay.OpGoal => body?["itemId"] is JValue { Type: JTokenType.Null } || body?["itemId"] is null
+                || body["itemId"] is JValue { Type: JTokenType.String } g && Avatar3dCatalog.Shipped.ByShopId((string?)g) != null,
             _ => false,
         };
 
         /// <summary>A state body cut down to what the room reads: the wallet, the tier, the catalogue version and week, the
-        /// grants and her tab. Anything else passes as it came.</summary>
+        /// grants, the saving-for goal and her tab. Anything else passes as it came.</summary>
         internal static JObject Trim(JObject reply)
         {
             if (reply["tabs"] is not JArray tabs) return reply;
             var o = new JObject();
-            foreach (var k in new[] { "ok", "reason", "sp", "tier", "catalogVersion", "week", "prizes" })
+            foreach (var k in new[] { "ok", "reason", "sp", "tier", "catalogVersion", "week", "prizes", "goal" })
                 if (reply[k] != null) o[k] = reply[k]!.DeepClone();
             o["tabs"] = new JArray(tabs.OfType<JObject>().Where(t => (string?)t["id"] == Avatar3dCatalog.ShopTab).Select(t => t.DeepClone()));
             return o;
