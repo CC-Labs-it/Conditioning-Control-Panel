@@ -32,6 +32,8 @@ public class QuestCardNavigationTests
         var settings = new SettingsService();
         CoreSettings.ServiceProvider = () => settings;
         (settings.Current.Welcomed, settings.Current.HasAcceptedAgeVerification, settings.Current.WhatMovedCardShown, settings.Current.AvatarEnabled) = (true, true, 1, false);
+        // An empty library on a calm launch opens the assets nudge (WPF 7.4.5), whose cards walk the panel to Assets.
+        settings.Current.AssetsNudgeShown = true;
         var dir = Directory.CreateTempSubdirectory("ccp-quest-door-").FullName;
         using var quests = new QuestService(null, dir);
         quests.Progress.DailyQuests = new List<ActiveQuest> { new("pop_parade_d") };

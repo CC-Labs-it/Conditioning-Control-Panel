@@ -280,7 +280,21 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <summary>On the pactl queue, so it lands before any new duck sweep journals.</summary>
         internal void RecoverDucks()
         {
-            if (_journal is { } path) Enqueue(() => DuckRecovery.RecoverPulse(path, _pactl, Environment.ProcessId));
+            if (_journal is not { } path) return;
+            Enqueue(() =>
+            {
+                DuckRecovery.RecoverPulse(path, _pactl, Environment.ProcessId);
+                var remaining = DuckRecovery.LoadPulse(path);
+                if (remaining.Count == 0) return;
+                lock (_duckLock)
+                {
+                    foreach (var (index, stream) in remaining)
+                        ParkWithUniqueKeyLocked(index, stream);
+                    // Preview bug 6: an app that was not playing at launch gets its volume back when it
+                    // starts within the retry window, not only at the next duck.
+                    ArmRetryLocked();
+                }
+            });
         }
 
         public void Seed()
@@ -811,14 +825,104 @@ namespace ConditioningControlPanel.Avalonia.Platform
             }
         }
 
+        /// <summary>
+        /// App exit: immediately unduck and restore other apps' audio volumes (without tearing down
+        /// LibVLC or endpoint watchers) before wallpaper, video, playlist, or radio disposal can stall.
+        /// </summary>
+        internal void RestoreDucksOnExit()
+        {
+            if (_win != null) { _win.Shutdown(); return; }
+            lock (_duckLock) { if (_isDucked) ForceUnduck(); }
+            Drain(2000);
+        }
+
         /// <summary>App exit: never leave other apps ducked behind us.</summary>
         internal void Shutdown()
         {
             StopEndpointWatcher();
-            if (_win != null) { _win.Shutdown(); return; }
-            lock (_duckLock) { if (_isDucked) ForceUnduck(); }
-            Drain(2000); // Keep app exit bounded, as before.
+            RestoreDucksOnExit();
             lock (_duckLock) { _retry?.Dispose(); _retry = null; }
+        }
+
+        /// <summary>
+        /// Bounded emergency audio restore for the exit backstop: waits briefly for any in-flight
+        /// duck queue work, then directly restores any remaining owed streams via <see cref="DuckRecovery.RestorePulse"/>
+        /// within <paramref name="budgetMs"/> so a wedged queue or slow teardown cannot leave apps ducked.
+        /// </summary>
+        internal void RestoreDucksForBackstop(int budgetMs = 1500)
+        {
+            if (budgetMs <= 0) return;
+            if (_win != null)
+            {
+                try { Task.Run(() => _win.Shutdown()).Wait(budgetMs); } catch { }
+                return;
+            }
+            StopEndpointWatcher();
+            var clock = Stopwatch.StartNew();
+            Task pending;
+            lock (_duckLock)
+            {
+                if (_isDucked) ForceUnduck();
+                pending = _duckWork;
+                _retry?.Dispose();
+                _retry = null;
+            }
+            var waitMs = Math.Min(budgetMs / 3, 500);
+            if (waitMs > 0)
+            {
+                try { pending.Wait(waitMs); } catch { }
+            }
+            Dictionary<int, DuckRecovery.PulseStream> owed;
+            lock (_duckLock)
+            {
+                owed = DuckRecoveryRule.ToPersistUnique(_originalVolumes, _parked);
+                if (owed.Count == 0 && _journal is { } jPath) owed = DuckRecovery.LoadPulse(jPath);
+            }
+            if (owed.Count == 0) return;
+            if (budgetMs - (int)clock.ElapsedMilliseconds <= 50) return;
+            Func<string, string> pactl = ReferenceEquals(_pactl, (Func<string, string>)Pactl)
+                ? args =>
+                {
+                    var left = budgetMs - (int)clock.ElapsedMilliseconds;
+                    if (left <= 20) throw new TimeoutException("exit backstop audio restore budget exhausted");
+                    return PactlBounded(args, left);
+                }
+                : _pactl;
+            HashSet<int> landed;
+            try
+            {
+                var task = Task.Run(() => DuckRecovery.RestorePulse(owed, pactl, Environment.ProcessId));
+                if (!task.Wait(Math.Max(1, budgetMs - (int)clock.ElapsedMilliseconds))) return;
+                landed = task.Result;
+            }
+            catch { return; }
+            lock (_duckLock)
+            {
+                foreach (var k in landed)
+                {
+                    _originalVolumes.Remove(k);
+                    _parked.Remove(k);
+                }
+            }
+            if (_journal is { } path)
+            {
+                var remaining = new Dictionary<int, DuckRecovery.PulseStream>();
+                foreach (var (k, v) in owed)
+                    if (!landed.Contains(k)) remaining[k] = v;
+                DuckRecovery.SavePulse(path, remaining);
+            }
+        }
+
+        private void ParkWithUniqueKeyLocked(int preferredKey, DuckRecovery.PulseStream stream)
+        {
+            if (!_parked.ContainsKey(preferredKey) && !_originalVolumes.ContainsKey(preferredKey))
+            {
+                _parked[preferredKey] = stream;
+                return;
+            }
+            var nextAlt = -1;
+            while (_parked.ContainsKey(nextAlt) || _originalVolumes.ContainsKey(nextAlt)) nextAlt--;
+            _parked[nextAlt] = stream;
         }
 
         // A completion barrier by default; shutdown supplies its bounded exit budget.
@@ -874,15 +978,22 @@ namespace ConditioningControlPanel.Avalonia.Platform
                         if (!_isDucked || epoch != _duckEpoch) return;
                         if (_originalVolumes.ContainsKey(index)) continue;
                         if (rescan && silent && _parked.Count == 0) continue;
-                        // WPF AudioService.cs:1071, :1586 (DuckRecoveryRule.ClaimOriginal): a parked restore still owes
-                        // this app its TRUE original, by the same stream or, for an app that reopened its stream or
-                        // restarted (a new sink-input index), the same name; never the live (still ducked) level.
-                        var parkedNames = _parked.ToDictionary(p => p.Key, p => p.Value.Name);
-                        var live = new DuckRecovery.PulseStream(si.Pid, si.Name, si.Volumes.Select(v => v.ToString()).ToArray());
-                        if (!global::ConditioningControlPanel.Services.Audio.DuckRecoveryRule.ClaimOriginal(index, si.Name, live,
-                                _ => silent, _originalVolumes, _parked, parkedNames, skipSilent: rescan, out original)) continue;
-                        // The entry now names this stream; its volumes are the owed originals.
-                        if (!ReferenceEquals(original, live)) original = _originalVolumes[index] = live with { Volumes = original.Volumes };
+                        // Preview bug 6: a new stream of an app this duck already lowered may start at our
+                        // own ducked level (stream-restore); its true original is the sibling's.
+                        if (DuckRecovery.EchoOfOwnDuck(si, _originalVolumes.Values, keep) is { } echoed)
+                            original = _originalVolumes[index] = new DuckRecovery.PulseStream(si.Pid, si.Name, echoed);
+                        else
+                        {
+                            // WPF AudioService.cs:1071, :1586 (DuckRecoveryRule.ClaimOriginal): a parked restore still owes
+                            // this app its TRUE original, by the same stream or, for an app that reopened its stream or
+                            // restarted (a new sink-input index), the same name; never the live (still ducked) level.
+                            var parkedNames = _parked.ToDictionary(p => p.Key, p => p.Value.Name);
+                            var live = new DuckRecovery.PulseStream(si.Pid, si.Name, si.Volumes.Select(v => v.ToString()).ToArray());
+                            if (!global::ConditioningControlPanel.Services.Audio.DuckRecoveryRule.ClaimOriginal(index, si.Name, live,
+                                    _ => silent, _originalVolumes, _parked, parkedNames, skipSilent: rescan, out original)) continue;
+                            // The entry now names this stream; its volumes are the owed originals.
+                            if (!ReferenceEquals(original, live)) original = _originalVolumes[index] = live with { Volumes = original.Volumes };
+                        }
                     }
                     // Journal BEFORE lowering: a crash between the two must still find the original.
                     Journal();
@@ -910,18 +1021,29 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 {
                     _originalVolumes.Remove(index);
                     // WPF parks what it could not hand back; the journal keeps it for the next launch.
-                    if (!ok) _parked[index] = stream;
+                    // Relocate any carried-over entry occupying this reused sink-input index first.
+                    if (!ok)
+                    {
+                        if (_parked.TryGetValue(index, out var carried))
+                        {
+                            _parked.Remove(index);
+                            ParkWithUniqueKeyLocked(-1, carried);
+                        }
+                        _parked[index] = stream;
+                    }
                 }
             }
-            lock (_duckLock)
-                if (_parked.Count > 0)
-                {
-                    // WPF RestoreRetryTick: retry every 5 s for 3 min, as the app's stream comes back.
-                    _retryDeadline = DateTime.UtcNow + RetryWindow;
-                    _retry?.Dispose();
-                    _retry = new Timer(_ => RetryTick(), null, RetryMs, RetryMs);
-                }
+            lock (_duckLock) ArmRetryLocked();
             Journal();
+        }
+
+        /// <summary>WPF RestoreRetryTick: retry every 5 s for 3 min, as the app's stream comes back.</summary>
+        private void ArmRetryLocked()
+        {
+            if (_parked.Count == 0) return;
+            _retryDeadline = DateTime.UtcNow + RetryWindow;
+            _retry?.Dispose();
+            _retry = new Timer(_ => RetryTick(), null, RetryMs, RetryMs);
         }
 
         internal const int RetryMs = 5_000;
@@ -967,12 +1089,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
             if (landed.Count > 0) Journal();
         }
 
-        /// <summary>Every original not yet handed back (WPF SaveDuckingState via DuckRecoveryRule.ToPersist).</summary>
+        /// <summary>Every original not yet handed back (WPF SaveDuckingState via DuckRecoveryRule.ToPersistUnique).</summary>
         private void Journal()
         {
             if (_journal is not { } path) return;
             Dictionary<int, DuckRecovery.PulseStream> owed;
-            lock (_duckLock) owed = global::ConditioningControlPanel.Services.Audio.DuckRecoveryRule.ToPersist(_originalVolumes, _parked);
+            lock (_duckLock) owed = global::ConditioningControlPanel.Services.Audio.DuckRecoveryRule.ToPersistUnique(_originalVolumes, _parked);
             DuckRecovery.SavePulse(path, owed);
         }
 
@@ -1077,6 +1199,24 @@ namespace ConditioningControlPanel.Avalonia.Platform
             })!;
             var output = p.StandardOutput.ReadToEnd();
             p.WaitForExit();
+            if (p.ExitCode != 0) throw new InvalidOperationException($"pactl {args}: {p.StandardError.ReadToEnd().Trim()}");
+            return output;
+        }
+
+        private static string PactlBounded(string args, int timeoutMs)
+        {
+            if (!PactlInstalled) throw new InvalidOperationException("pactl is not installed");
+            using var p = Process.Start(new ProcessStartInfo("pactl", args)
+            {
+                RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
+            })!;
+            var stdoutTask = p.StandardOutput.ReadToEndAsync();
+            if (!p.WaitForExit(Math.Max(1, timeoutMs)))
+            {
+                try { p.Kill(entireProcessTree: true); } catch { }
+                throw new TimeoutException($"pactl {args} timed out");
+            }
+            var output = stdoutTask.GetAwaiter().GetResult();
             if (p.ExitCode != 0) throw new InvalidOperationException($"pactl {args}: {p.StandardError.ReadToEnd().Trim()}");
             return output;
         }

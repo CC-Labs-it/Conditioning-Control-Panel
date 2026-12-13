@@ -414,7 +414,13 @@ namespace ConditioningControlPanel.Avalonia
         /// stuck) is left to the runtime's default termination, so "terminate" works without kill -9.</summary>
         internal static void OnSigterm(System.Runtime.InteropServices.PosixSignalContext ctx)
         {
-            if (System.Threading.Interlocked.Increment(ref _sigterms) > 1) return;
+            if (System.Threading.Interlocked.Increment(ref _sigterms) > 1)
+            {
+                // Preview bug 6: the default termination skips the exit that hands other apps their volume
+                // back, so put it back first (bounded; this runs on the runtime's signal thread).
+                try { Platform.LibVlcAudio.Instance?.RestoreDucksForBackstop(1500); } catch { }
+                return;
+            }
             ctx.Cancel = true;
             global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
