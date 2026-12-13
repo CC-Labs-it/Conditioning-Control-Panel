@@ -51,6 +51,7 @@ export const SOUND = Object.freeze({
   popGain: 0.75, cutGain: 0.9, bodyGain: 0.35, cutRate: 1.26, bodyRate: 0.75, beatRate: 1.06, beatGain: 1.15,
   wordRate: 1.5, wordGain: 0.5, shotGain: 0.16, shotRate: 1.12, edgeGain: 0.55, edgeRate: 0.9,
   chimeGain: 0.6, chimePan: 0.3,    // pass 25 (CUES): was 0.26 (about 0.35 of popGain); a little toward the power-up's hand
+  duck: false,                      // pass 28 (the owner: "the chime for the powerups should not duck the audio"): off; the duck stays for a caller that asks
   duckDb: -5, duckS: 0.15,          // pass 25 (CUES): the song under a chime, eased down and back over duckS
 });
 /** Pass 25 (lane CUES): the music bus's share under a chime (duckDb as a gain). */
@@ -62,7 +63,7 @@ export const CHIME_FILES = Object.freeze({ slow: '/__sounds/chime1.mp3', laser: 
  * Pass 24 (lane CUES): createChimes({ cut, fetchFn }) -> { play('slow' | 'laser'), hush(), warm(), stats(), dispose() }.
  * Fetched at once, decoded once the bus's context runs, as the pops are; each chime plays once into cut.audio.sfx.
  */
-export function createChimes({ cut, fetchFn = (typeof fetch === 'function' ? fetch.bind(globalThis) : null) }) {
+export function createChimes({ cut, fetchFn = (typeof fetch === 'function' ? fetch.bind(globalThis) : null), duck: ducking = SOUND.duck }) {
   const bufs = { slow: null, laser: null };
   const live = [];
   let bus = null, decoding = false, failed = 0, played = 0, hushed = 0, refused = 0, raw = null;
@@ -129,7 +130,7 @@ export function createChimes({ cut, fetchFn = (typeof fetch === 'function' ? fet
       live.push(item);
       src.onended = () => { const i = live.indexOf(item); if (i >= 0) live.splice(i, 1); };
       played++;
-      try { duck(c, Number(bufs[k].duration) || 1.5); } catch (e) { /* the song stays where it was */ }
+      if (ducking) { try { duck(c, Number(bufs[k].duration) || 1.5); } catch (e) { /* the song stays where it was */ } }
       return true;
     },
     /** A card or the Y menu came up: any chime still sounding stops (it never plays on under a card), the song comes back up. */

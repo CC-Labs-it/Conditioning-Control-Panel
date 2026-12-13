@@ -53,7 +53,7 @@ export const FIRE = Object.freeze({
   seamHz: Object.freeze([0.55, 1.3]), strikeEvery: 3, seamStrength: 0.85, ember: 2.2,
   // ... and every bolt in the seams this much brighter and wider while the Rush is in [rush, chain] (the seams' bolts
   // are thin lines of light: over a bright wall they needed both to be seen)
-  seamGain: Object.freeze([0.5, 0.9]), seamWide: Object.freeze([0.6, 1.3]), seamInk: Object.freeze([0.45, 0.62]),
+  seamGain: Object.freeze([0, 0]), seamWide: Object.freeze([0, 0]), seamInk: Object.freeze([0, 0]),   /* pass 28 (the owner: the lightning "perfect before", thick and flat now): a bolt keeps its rest look in a Rush; [0.5, 0.9], [0.6, 1.3], [0.45, 0.62] before */
 });
 
 /** The picture's face before the light shell has said, degrees. */

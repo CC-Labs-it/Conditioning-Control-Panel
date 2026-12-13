@@ -264,11 +264,22 @@ test('pass 25: the chimes are CCP\'s own chime1 (slow-mo) and chime3 (Laser), lo
   assert.ok(!/createOscillator|OscillatorNode/.test(src));
 });
 
-test('pass 25: the song ducks about 5 dB under each chime, eased over 0.15 s, held for the chime, lifted under a card', async () => {
+test('pass 28: a ready chime leaves the song\'s level alone', async () => {
+  assert.equal(SOUND.duck, false);
+  const { audio, log } = fakeAudio();
+  const c = createChimes({ cut: { audio }, fetchFn: fakeFetch });
+  c.warm(); await settle();
+  audio.ctx.currentTime = 10;
+  assert.equal(c.play('slow'), true); assert.equal(c.play('laser'), true);
+  assert.equal(log.music.length, 0, 'nothing written to the music bus');
+  assert.equal(c.stats().duck.ducks, 0);
+});
+
+test('pass 25: asked to, the song ducks about 5 dB under each chime, eased over 0.15 s, held for the chime, lifted under a card', async () => {
   assert.equal(SOUND.duckDb, -5); assert.equal(SOUND.duckS, 0.15);
   assert.ok(Math.abs(DUCK_K - 0.5623) < 1e-3);
   const { audio, log } = fakeAudio();
-  const c = createChimes({ cut: { audio }, fetchFn: fakeFetch });
+  const c = createChimes({ cut: { audio }, fetchFn: fakeFetch, duck: true });
   c.warm(); await settle();
   audio.ctx.currentTime = 10;
   assert.equal(c.play('slow'), true);
@@ -296,7 +307,7 @@ test('pass 25: the song ducks about 5 dB under each chime, eased over 0.15 s, he
   assert.deepEqual(s.duck.lens, { slow: 1.46, laser: 1.63 });
   // no music bus (a page with no song): the chime still plays, nothing throws
   const bare = fakeAudio({ music: false });
-  const c2 = createChimes({ cut: { audio: bare.audio }, fetchFn: fakeFetch });
+  const c2 = createChimes({ cut: { audio: bare.audio }, fetchFn: fakeFetch, duck: true });
   c2.warm(); await settle();
   assert.equal(c2.play('slow'), true);
   assert.equal(c2.stats().duck.missing, 1);

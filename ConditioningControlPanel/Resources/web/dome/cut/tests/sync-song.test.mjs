@@ -265,7 +265,7 @@ test('the live follower fills the new fields: hits queued per band, a drop after
 test('the picture dominates the seated view: a portrait video 54 degrees tall (round 10: a tenth under 60), breathing about one per cent', () => {
   const s = pictureSpans(360 / 640, 'far');
   const h = (2 * s.halfEl * 180) / Math.PI;
-  assert.ok(Math.abs(h - 40.5) < 0.5, 'tall ' + h);   // pass 26 (the owner: "the video player for standup videos is too big"): three quarters of the 54 it was
+  assert.ok(Math.abs(h - 42.525) < 0.5, 'tall ' + h);   // pass 28: 5 % bigger than the 40.5 of pass 26   // pass 26 (the owner: "the video player for standup videos is too big"): three quarters of the 54 it was
   assert.ok(SCREENS.near.boxDeg[1] > SCREENS.far.boxDeg[1]);
   // a landscape video is held to a width that still sits inside the seated view
   const w = (2 * pictureSpans(16 / 9, 'far').halfAz * 180) / Math.PI;

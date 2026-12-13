@@ -58,7 +58,7 @@ export const BUFF = Object.freeze({
   //      chainOutS; its light rises over chainInS (0.3 s, nothing flashes). chainW metres wide (half) at a metre from
   //      the eye, the running head chainHeadK wider; chainJag the share of its length it strays; chainEdge the share
   //      of the arc the head's soft front spans. At low motion it does not run or twitch: it rises whole and fades.
-  chainRunS: 0.34, chainInS: 0.3, chainHoldS: 0.22, chainOutS: 0.5, chainLowOutS: 0.7, chainW: 0.032, chainHeadK: 0.6, chainJag: 0.1, chainEdge: 0.3,
+  chainRunS: 0.34, chainInS: 0.3, chainHoldS: 0.22, chainOutS: 0.5, chainLowOutS: 0.7, chainW: 0.0045, chainHeadK: 0, chainJag: 0.07,   /* pass 28 (the owner: "they were perfect before, rn they read as a cardboard and are super thick"): the old arc's width and jag; 0.032, 0.6, 0.1 before */ chainEdge: 0.3,
   // ---- the count at the popped target ("chain 2"): countS long, in over countInS, out over countOutS, countH metres
   //      tall at a metre from the eye, countUpM above the target (and a little more as it rises)
   countS: 1.1, countInS: 0.3, countOutS: 0.4, countH: 0.058, countNumK: 1.4, countUpM: 0.07, countRiseM: 0.035, counts: 4,

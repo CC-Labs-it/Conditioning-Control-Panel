@@ -109,12 +109,12 @@ export const SHRINK = 0.9;
 /** Pass 26 (the owner: "the video player for standup videos is too big"): a portrait picture is drawn at this share
  *  again, in both spans, from its top down: its foot stays where it was and its middle comes lower (the drop grows by
  *  half the height given up). Far portrait: 40.5 degrees tall and about 23 wide, from 14 down to 26.5 up. */
-export const PORTRAIT_SHRINK = 0.75;
+export const PORTRAIT_SHRINK = 0.7875;   // pass 28 (the owner: "the screen is too small , make it about 5% bigger"): 0.75 before
 
 /** Pass 27 (the owner: "the width of the landscape videos smaller, make the whole video smaller if needed"): a landscape
  *  picture (and a square or 4:3 one, any aspect of 1 or more) is drawn at this share again, in both spans, from its top
  *  down as PORTRAIT_SHRINK does: its foot stays where it was. Far 16:9: 63 by about 35.4 degrees, 7.3 down to 28.1 up. */
-export const LANDSCAPE_SHRINK = 0.7;
+export const LANDSCAPE_SHRINK = 0.735;   // pass 28: 0.7 before, 5 % bigger with the portrait one
 
 /** Pass 27: the share a picture of this aspect is drawn at after SHRINK (PORTRAIT_SHRINK under 1, else LANDSCAPE_SHRINK). */
 export function shapeShrink(aspect) { const a = aspect > 0 ? aspect : 16 / 9; return a < 1 ? PORTRAIT_SHRINK : LANDSCAPE_SHRINK; }

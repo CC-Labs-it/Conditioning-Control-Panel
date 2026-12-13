@@ -113,7 +113,7 @@ export function createArcs({ THREE = null, cap = BUFF.arcs, segs = BUFF.arcSegs 
     mesh = new THREE.Mesh(geo, mat);
     mesh.name = 'cut-buff-arcs';
     mesh.frustumCulled = false;
-    mesh.renderOrder = 14;   // pass 27 (lane CHAIN): over the cards (8), the cards' burst (11) and the word targets (12, 13): the first house still had the arc under a word
+    mesh.renderOrder = 9;    // pass 28: where it was before pass 27;   // pass 27 (lane CHAIN): over the cards (8), the cards' burst (11) and the word targets (12, 13): the first house still had the arc under a word
     // visible until drawn once, so warmScene compiles it before play; after that it shows only while an arc lives (three
     // r169 still issues a draw for an empty draw range, so hiding it is what keeps the draw calls at rest unchanged)
     mesh.onAfterRender = () => { drawn = true; };
@@ -179,7 +179,7 @@ export function createArcs({ THREE = null, cap = BUFF.arcs, segs = BUFF.arcSegs 
         P[o + 3] = px[i] + sx; P[o + 4] = py[i] + sy; P[o + 5] = pz[i] + sz;
         const al = k.chain ? a * chainFront(sI, head) : a * (0.55 + 0.45 * Math.sin(Math.PI * i / segs));
         Al[v] = al; Al[v + 1] = al;
-        Kd[v] = k.chain ? 1 : 0; Kd[v + 1] = Kd[v];
+        Kd[v] = 0; Kd[v + 1] = 0;   // pass 28: every arc is the thin light-only kind again (the wide violet kind read "as a cardboard")
       }
       n++;
     }

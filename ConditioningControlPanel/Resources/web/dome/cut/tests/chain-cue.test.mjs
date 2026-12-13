@@ -58,7 +58,7 @@ test('the chain arc: its light rises over 0.3 s, it runs to its target, holds an
   assert.equal(chainFront(0.2, 1), 1);
   assert.equal(chainFront(0.9, 0.3), 0, 'dark ahead of the head');
   assert.equal(chainFront(0.1, 0.5), 1, 'lit behind the head');
-  assert.ok(BUFF.chainW >= BUFF.arcW * 4, 'thick enough to read over a picture card');
+  assert.equal(BUFF.chainW, BUFF.arcW, 'pass 28: the old thin arc (the owner: the wide one read as cardboard)');
   assert.ok(BUFF.twitchHz < 3);
 });
 
@@ -74,9 +74,9 @@ test('the arcs stay one mesh; a chain arc is the wide kind, a shaped arc the old
   arcs.step(0.1, eye);
   const K = arcs.mesh.geometry.getAttribute('aK').array, P = arcs.mesh.geometry.getAttribute('position').array, A = arcs.mesh.geometry.getAttribute('aA').array;
   const per = (BUFF.arcSegs + 1) * 2;
-  assert.equal(K[0], 1); assert.equal(K[per], 0);
+  assert.equal(K[0], 0, 'pass 28: light only, the old kind'); assert.equal(K[per], 0);
   const width = (base, i) => Math.hypot(P[(base + i * 2) * 3] - P[(base + i * 2 + 1) * 3], P[(base + i * 2) * 3 + 1] - P[(base + i * 2 + 1) * 3 + 1], P[(base + i * 2) * 3 + 2] - P[(base + i * 2 + 1) * 3 + 2]);
-  assert.ok(width(0, 1) > width(per, 1) * 3.5, 'the chain arc is several times as wide: ' + width(0, 1) + ' against ' + width(per, 1));
+  assert.ok(width(0, 1) < width(per, 1) * 3.5, 'pass 28: the chain arc is thin again: ' + width(0, 1) + ' against ' + width(per, 1));
   assert.ok(A[0] > 0 && A[(BUFF.arcSegs) * 2] === 0, 'at 0.1 s the head has not reached the far end');
   arcs.step(BUFF.chainRunS, eye);
   assert.ok(A[(BUFF.arcSegs) * 2] > 0.9, 'there as the target pops');
@@ -149,9 +149,8 @@ test('the room in a Rush: eased in, thinned through the last two bars, out at th
   assert.equal(seamRate(0, 1), 0);
   // the seams' bolts: brighter and wider in a Rush, more for Chain, as they were at rest
   assert.deepEqual(seamBoost(0, 1), { gain: 1, wide: 1, ink: 0 });
-  assert.ok(seamBoost(1, 1).ink > seamBoost(1, 0).ink && seamBoost(1, 1).ink <= 0.7);
-  assert.ok(seamBoost(1, 1).gain > seamBoost(1, 0).gain && seamBoost(1, 0).gain > 1);
-  assert.ok(seamBoost(1, 1).wide > seamBoost(1, 0).wide && seamBoost(1, 0).wide > 1);
+  // pass 28 (the owner: the lightning "perfect before"): a bolt keeps its rest look in a Rush, Chain or not
+  assert.deepEqual(seamBoost(1, 1), { gain: 1, wide: 1, ink: 0 }); assert.deepEqual(seamBoost(1, 0), { gain: 1, wide: 1, ink: 0 });
   const sd = createSeamDraw({ THREE, parent: new THREE.Group(), max: 8 });
   assert.equal(sd.uniforms.uWide.value, 1); assert.equal(sd.uniforms.uGain.value, 1); assert.equal(sd.uniforms.uInk.value, 0, 'at rest a bolt is light only');
   sd.dispose();

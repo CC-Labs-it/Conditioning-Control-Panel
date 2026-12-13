@@ -45,8 +45,8 @@ test('a portrait picture keeps its 5 degree drop and its foot sits higher than i
   }
   // far: 54 tall, from 14 down to 40 up; near: 59.4 tall, from 13.7 down to 45.7 up
   const far = faceDeg(9 / 16, 'far'), near = faceDeg(9 / 16, 'near');
-  assert.ok(Math.abs(far.lo + 14) < 1e-9 && Math.abs(far.hi - 26.5) < 1e-9);   // pass 26: 40.5 tall, the same foot
-  assert.ok(Math.abs(near.lo + 13.7) < 1e-9 && Math.abs(near.hi - 30.85) < 1e-9);
+  assert.ok(Math.abs(far.lo + 14) < 1e-9 && Math.abs(far.hi - 28.525) < 1e-9);   // pass 26: 40.5 tall, the same foot; pass 28: 42.525 tall (5 % bigger)
+  assert.ok(Math.abs(near.lo + 13.7) < 1e-9 && Math.abs(near.hi - 33.0775) < 1e-9);
 });
 
 test('the defaults before a video is known are the far portrait box at SHRINK', () => {
@@ -134,13 +134,13 @@ test('the hud instrument hangs under the smaller landscape picture\'s foot, the 
 
 test('pass 27: a landscape picture is drawn at 0.7 again, shrunk from its top so its foot stays; the play field keeps its size', async () => {
   const { playFaceDeg } = await import('../sync/heart.js');
-  assert.equal(LANDSCAPE_SHRINK, 0.7);
+  assert.equal(LANDSCAPE_SHRINK, 0.735);   // pass 28 (the owner: "the screen is too small , make it about 5% bigger"): 0.7 before
   for (const aspect of [1, 4 / 3, 16 / 9, 2.35]) assert.equal(shapeShrink(aspect), LANDSCAPE_SHRINK, 'square and 4:3 follow the landscape rule: ' + aspect);
   assert.equal(shapeShrink(9 / 16), PORTRAIT_SHRINK);
   const f = faceDeg(16 / 9, 'far'), before = faceDeg(16 / 9, 'far', 1);
-  assert.ok(Math.abs(2 * f.halfAz - 63) < 1e-9 && Math.abs(2 * f.halfEl - 35.4375) < 1e-9, 'far 16:9 63 by 35.4: ' + 2 * f.halfAz + ' by ' + 2 * f.halfEl);
+  assert.ok(Math.abs(2 * f.halfAz - 66.15) < 1e-9 && Math.abs(2 * f.halfEl - 37.209375) < 1e-9, 'far 16:9 66.15 by 37.2 (pass 28, 63 by 35.4 before): ' + 2 * f.halfAz + ' by ' + 2 * f.halfEl);
   assert.ok(Math.abs(f.lo - before.lo) < 1e-9, 'the foot stays: ' + f.lo + ' against ' + before.lo);
-  assert.ok(f.hi < before.hi - 15, 'the top comes down: ' + f.hi);
+  assert.ok(f.hi < before.hi - 12, 'the top comes down (pass 28: 5 % less far than in pass 27): ' + f.hi);
   const play = playFaceDeg(16 / 9, 'far');
   assert.ok(Math.abs(play.halfAz - 45) < 1e-9 && Math.abs(play.lo - before.lo) < 1e-9 && Math.abs(play.hi - before.hi) < 1e-9, 'the play field is the size it was');
   for (const aspect of [9 / 16, 16 / 9]) { const s = pictureSpans(aspect, 'far'); assert.ok(Math.abs(drawnShare(s.halfAz, s.halfEl) - kOf(aspect)) < 1e-9); }
