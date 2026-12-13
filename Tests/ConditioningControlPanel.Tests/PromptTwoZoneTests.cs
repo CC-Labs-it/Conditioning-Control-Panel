@@ -487,8 +487,8 @@ public class PromptTwoZoneTests : IDisposable
 
         var composed = PromptAssembler.Compose(prefix, tail, PromptAssembler.ChatInstruction);
 
-        Assert.True(composed.Length <= PromptAssembler.SystemMessageCharCeiling,
-            $"composed was {composed.Length} chars, ceiling is {PromptAssembler.SystemMessageCharCeiling}");
+        Assert.True(composed.Length <= PromptAssembler.ProxyHardRejectCap,
+            $"composed was {composed.Length} chars, the proxy cap is {PromptAssembler.ProxyHardRejectCap}");
         Assert.StartsWith(prefix, composed, StringComparison.Ordinal);
         // The purpose instruction is never what we drop.
         Assert.EndsWith(PromptAssembler.ChatInstruction, composed, StringComparison.Ordinal);
