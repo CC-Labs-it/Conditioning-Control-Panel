@@ -165,6 +165,24 @@ test('pass 24: a shot marks in a hold; at its end the marks pop in order on the 
   assert.equal(cut.fieldTime(), cut.time(), 'rejoined exactly');
 });
 
+test('pass 24: at 5 frames a second the field still stands still through the frame that pops the last mark', () => {
+  const { cut, hit, go, clock, told } = setup();
+  for (let i = 0; i < STILL.chargeHits; i++) hit();
+  clock.t = 0.3; cut.stillStart('right');
+  for (let i = 0; i < 5; i++) assert.equal(cut.mark({ type: 'bubble', id: i }), true);
+  let atEnd = null, atLast = null;
+  for (let t = 0.3; t < 6; t += 0.2) {
+    const n = told.filter((e) => e.name === 'markpop').length;
+    clock.t = t; cut.tick(0.2);   // one late frame, not go()'s 0.05 s steps
+    if (atEnd == null && !cut.still.on) atEnd = cut.fieldTime();
+    const pops = told.filter((e) => e.name === 'markpop');
+    if (pops.length === 5 && n < 5) atLast = cut.fieldTime();
+  }
+  assert.ok(atEnd != null && atLast != null);
+  assert.ok(Math.abs(atLast - atEnd) < 1e-9, 'the field never moved before the last pop: ' + (atLast - atEnd));
+  assert.equal(cut.fieldTime(), cut.time(), 'and it rejoins the song after');
+});
+
 test('pass 24: release times: firing order, the last inside RELEASE.spanS, never more than 4 pops in 60 ms; the cap holds', () => {
   assert.deepEqual(releaseTimes(10, 0), []);
   assert.deepEqual(releaseTimes(10, 1), [10 + RELEASE.streakS]);

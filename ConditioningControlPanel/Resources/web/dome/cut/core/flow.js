@@ -332,6 +332,8 @@ export function createFlow(cut, { beatCount, beatTime }) {
           const m = marks[cursor], i = cursor++;
           m.done = true;
           cut.emit('markpop', { i, n: marks.length, type: m.type, id: m.id, hand: m.hand, point: m.point, t: m.at, last: i === marks.length - 1, mul: 1 + STILL.markStep * i });
+          // pass 24: a late frame pops the last mark after its time: the field stays still until this very frame
+          if (i === marks.length - 1 && t > relEnd) { const bs = beatS(still.until); relEnd = t; peak = held + (relEnd - still.until); catchEnd = relEnd + STILL.catchBeats * bs; }
         }
         if (cursor >= marks.length && t >= catchEnd) {
           released = false; still.catching = false; marks = []; cursor = 0; still.marks = 0;

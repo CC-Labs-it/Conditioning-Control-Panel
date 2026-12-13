@@ -2031,7 +2031,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   // through bladeTouch (the retired blade's own test, swept between frames), a bubble or a word on BEAM.rays rays
   // between last frame's beam and this one. A cut goes through shootBubble / shootCard / shootWord with by 'laser' and a
   // rel { rate, payload false }: points only, the pitch ladder, no effect from a bubble (a flash bubble still throws its
-  // cards). In a Stillness a touch marks; the mark pops at the release by 'laser'. The beam is the right aim line made
+  // cards). Pass 24: in a Stillness a touch cuts at once, in slow motion (the fx clock). The beam is the right aim line made
   // solid (LINE uBeam), the ring, the pilot and the motes ride the sprite layer, the ghosts are laserFx's one draw.
   const sweep = createSweep();
   const lrand = seeded(97);   // its own random, so the targets draw as before

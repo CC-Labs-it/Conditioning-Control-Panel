@@ -7,8 +7,8 @@
  *
  *   - the score: every hit's points times cut.mult.x (and a released mark's
  *     times its own `mul`), booked as rules.js bookHit books them;
- *   - where a marked shot's comet stops (just short of its target), how it
- *     finishes its flight at the release, and how loud a release pop sounds;
+ *   - (pass 24) how a marked shot streaks into its target at the release, the
+ *     fx clock a break plays on, and how loud a release pop sounds;
  *   - which marked effect bubble plays its payload (only the last one);
  *   - the charge ring at the hand: how many of its dots are lit, eased so it
  *     never jumps.
