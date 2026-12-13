@@ -8,7 +8,8 @@
 //
 // Host frames (the app's hidden web view, Avalonia Avatar3dLookBaker):
 //   out { type:'ready', protocol:1 } once the page runs
-//   in  { type:'bake', look: <record> }            dress her and frame her (once per page)
+//   in  { type:'bake', look: <record> }            dress her and frame her (once per page; the same look sent again
+//                                                  is ignored)
 //   out { type:'baking', start: true }             the record is her start look: its clips ship with the app, nothing
 //                                                  is rendered
 //   out { type:'baking', w, h, fps, clips: [{ name, frames }] }
@@ -470,9 +471,15 @@ function b64(u8) {
 }
 
 let busy = Promise.resolve();
+let asked = null;   // the look this page was asked to bake, as text
 async function onHost(m) {
   if (m.type === 'bake') {
-    if (job) { post({ type: 'error', msg: 'one look per page' }); return; }
+    // the host sends its order again when the first one may have come before this page listened (WebKitGTK reports the
+    // finished load early): the same look twice is one order
+    const want = JSON.stringify(m.look || {});
+    if (asked === want) return;
+    if (job || asked !== null) { post({ type: 'error', msg: 'one look per page' }); return; }
+    asked = want;
     try {
       job = await prepare(m.look || {});
       if (job.start) { post({ type: 'baking', start: true }); return; }

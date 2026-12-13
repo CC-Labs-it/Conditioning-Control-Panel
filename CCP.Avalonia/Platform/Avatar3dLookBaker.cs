@@ -116,7 +116,7 @@ internal static class Avatar3dLookBaker
         public Avatar3dLookBakeJob? Job;
         public IDisposable? Timer;
         public readonly Stopwatch Frame = new();
-        public bool Working, Ready;
+        public bool Working, Ready, Asked;   // Ready: the order went out; Asked: the page itself said ready
     }
 
     private static Run? _run;
@@ -232,8 +232,13 @@ internal static class Avatar3dLookBaker
         switch ((string?)m["type"])
         {
             case "ready":
-                if (run.Ready) return;   // the page's own ready and the finished load both say it
+                // The page's own ready and the finished load both say it. WebKitGTK reports the finished load before
+                // the page's script listens, so an order sent on that report can be lost: the page's own ready sends
+                // the order once more while the page has not answered (the page takes the same look twice as one).
+                bool own = (string?)m["from"] != "load";
+                if (run.Job != null || (own ? run.Asked : run.Ready)) return;
                 run.Ready = true;
+                if (own) run.Asked = true;
                 run.Page?.Post(JsonConvert.SerializeObject(new { type = "bake", look = run.Record }));
                 break;
             case "baking":
@@ -392,7 +397,7 @@ internal static class Avatar3dLookBaker
                 if (_web.CurrentUrl is { } at && ConditioningControlPanel.Services.Quiz.IntakeRun.SameDocument(at, url)) onMessage(json);
             };
             // the page says ready while it loads, before the engine names its document: the finished load says it again
-            _web.NavigationFinished += (_, ok) => onMessage(ok ? "{\"type\":\"ready\",\"protocol\":1}" : "{\"type\":\"error\",\"msg\":\"the page did not load\"}");
+            _web.NavigationFinished += (_, ok) => onMessage(ok ? "{\"type\":\"ready\",\"protocol\":1,\"from\":\"load\"}" : "{\"type\":\"error\",\"msg\":\"the page did not load\"}");
             _web.BrowserProcessFailed += () => onMessage("{\"type\":\"error\",\"msg\":\"the browser failed\"}");
             _holder = new Panel { IsVisible = false, IsHitTestVisible = false, Width = 1, Height = 1 };
             _holder.Children.Add(_web);
