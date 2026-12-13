@@ -4338,6 +4338,8 @@
   "perk_none": "No XP perk.",
   "modmgr_label_settings_preset": "Settings preset",
   "modmgr_label_asset_preset": "Asset preset",
+  "modmgr_label_3d_outfit": "3D outfit",
+  "modmgr_3d_outfit_fmt": "Outfit {0}",
   "modmgr_keep_current": "Keep current",
   "modmgr_recommended_fmt": "{0} (recommended)",
   "modmgr_defaults_tooltip": "Loaded every time you switch to this mod. Keep current changes nothing.",

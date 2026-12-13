@@ -3147,6 +3147,8 @@
   "perk_none": "Aucun bonus d'XP.",
   "modmgr_label_settings_preset": "Préréglage des paramètres",
   "modmgr_label_asset_preset": "Préréglage des médias",
+  "modmgr_label_3d_outfit": "Tenue 3D",
+  "modmgr_3d_outfit_fmt": "Tenue {0}",
   "modmgr_keep_current": "Garder l'actuel",
   "modmgr_recommended_fmt": "{0} (recommandé)",
   "modmgr_defaults_tooltip": "Chargé chaque fois que tu passes à ce mod. Garder l'actuel ne change rien.",

@@ -3925,6 +3925,8 @@
   "perk_none": "无XP加成。",
   "modmgr_label_settings_preset": "设置预设",
   "modmgr_label_asset_preset": "素材预设",
+  "modmgr_label_3d_outfit": "3D 服装",
+  "modmgr_3d_outfit_fmt": "服装 {0}",
   "modmgr_keep_current": "保持当前",
   "modmgr_recommended_fmt": "{0}（推荐）",
   "modmgr_defaults_tooltip": "每次切换到此模组时都会加载。“保持当前”不会改变任何设置。",

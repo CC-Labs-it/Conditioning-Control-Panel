@@ -2591,6 +2591,17 @@ namespace ConditioningControlPanel.Models
             set { _modDefaultAssetPreset = new Dictionary<string, string>(value ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase); OnPropertyChanged(); }
         }
 
+        private Dictionary<string, string> _modDefault3dOutfit = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>Per mod id, the 3D companion's saved outfit slot ("1" to "6", <see cref="Avatar3dOutfits"/>) to put on
+        /// her on switching to it (round 3, Mort), picked in the Customise window. Same rules as the presets above
+        /// ("" = Keep current on purpose, a missing key = never chosen). Local only.</summary>
+        [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+        public Dictionary<string, string> ModDefault3dOutfit
+        {
+            get => _modDefault3dOutfit;
+            set { _modDefault3dOutfit = new Dictionary<string, string>(value ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase); OnPropertyChanged(); }
+        }
+
         private Dictionary<string, int> _modAvatarSet = new(StringComparer.OrdinalIgnoreCase);
         /// <summary>
         /// Per mod id, the companion look (avatar set or portrait skin) last switched to in that

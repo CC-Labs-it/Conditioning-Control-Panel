@@ -3147,6 +3147,8 @@
   "perk_none": "Sin bonificación de XP.",
   "modmgr_label_settings_preset": "Preset de ajustes",
   "modmgr_label_asset_preset": "Preset de medios",
+  "modmgr_label_3d_outfit": "Atuendo 3D",
+  "modmgr_3d_outfit_fmt": "Atuendo {0}",
   "modmgr_keep_current": "Mantener el actual",
   "modmgr_recommended_fmt": "{0} (recomendado)",
   "modmgr_defaults_tooltip": "Se carga cada vez que cambias a este mod. Mantener el actual no cambia nada.",

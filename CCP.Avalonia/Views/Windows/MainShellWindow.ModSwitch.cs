@@ -217,6 +217,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var preset = settingsId == null ? null
                 : Preset.GetDefaultPresets().Concat(s.UserPresets).FirstOrDefault(p => p.Id == settingsId);
             if (preset != null) Named<Tabs.PresetsTabView>("PresetsTab")?.LoadPreset(preset);
+
+            ApplyModDefault3dOutfit(s, modId);
+        }
+
+        /// <summary>Round 3 (Mort): the 3D companion's saved outfit picked for <paramref name="modId"/> goes on her, through
+        /// the dressing room's own store (checked, clamped to what the account owns, synced, then baked for the tube). Not
+        /// while the room is open: what the player has on in there wins.</summary>
+        internal static bool ApplyModDefault3dOutfit(ConditioningControlPanel.Models.AppSettings s, string? modId)
+        {
+            var slot = ModPresetDefaults.ForActivation(s.ModDefault3dOutfit, modId);
+            if (slot == null || !int.TryParse(slot, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n)) return false;
+            if (ConditioningControlPanel.Services.Companion.Avatar3dOutfitSlots.Slot(s.Avatar3dOutfits, n) is not { } record) return false;
+            if (Games.DressingRoomHost.IsOpen) return false;
+            Games.DressingRoomHost.StoreLook(record);
+            return true;
         }
 
         /// <summary>WPF InitializeModSelector: stock mods in canonical order, then user mods A-Z.</summary>

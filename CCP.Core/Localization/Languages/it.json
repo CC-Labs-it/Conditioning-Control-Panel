@@ -4055,6 +4055,8 @@
   "perk_none": "Nessun bonus XP.",
   "modmgr_label_settings_preset": "Preset delle impostazioni",
   "modmgr_label_asset_preset": "Preset degli asset",
+  "modmgr_label_3d_outfit": "Outfit 3D",
+  "modmgr_3d_outfit_fmt": "Outfit {0}",
   "modmgr_keep_current": "Mantieni attuale",
   "modmgr_recommended_fmt": "{0} (consigliato)",
   "modmgr_defaults_tooltip": "Si carica ogni volta che passi a questa mod. Mantieni attuale non cambia niente.",

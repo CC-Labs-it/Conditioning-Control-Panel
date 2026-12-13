@@ -3147,6 +3147,8 @@
   "perk_none": "Нет бонуса XP.",
   "modmgr_label_settings_preset": "Пресет настроек",
   "modmgr_label_asset_preset": "Пресет медиа",
+  "modmgr_label_3d_outfit": "3D-наряд",
+  "modmgr_3d_outfit_fmt": "Наряд {0}",
   "modmgr_keep_current": "Оставить текущий",
   "modmgr_recommended_fmt": "{0} (рекомендуется)",
   "modmgr_defaults_tooltip": "Загружается при каждом переключении на этот мод. «Оставить текущий» ничего не меняет.",
