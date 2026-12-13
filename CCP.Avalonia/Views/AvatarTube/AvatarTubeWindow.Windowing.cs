@@ -8,6 +8,7 @@
 // Painted mod-art bounds and right-dock frame mirroring follow WPF Windowing.cs:873-894,1034-1160.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
@@ -530,8 +531,31 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// <summary>Seam: WPF ReassertTopmost's raise (HWND_TOPMOST, no activation).</summary>
         internal static Func<TopLevel, bool> RaiseTopmost = Platform.X11Overlay.RaiseManaged;
 
-        /// <summary>Seam: WPF ReassertTopmost's PinBelowCompositorHost (Windowing.cs:1939-1953, #776): directly under the stage.</summary>
-        internal static Func<Window, Window, bool> StackUnderStage = static (w, stage) => Views.Overlays.SharedOverlayHost.StackBelow(w, new[] { stage });
+        /// <summary>Seam: WPF ReassertTopmost's PinBelowCompositorHost (Windowing.cs:1939-1953, #776): under the stage and
+        /// every window drawn over it (<see cref="StageCovers"/>), moved only when she sits over one of them (the Lights Down
+        /// walk, <see cref="Platform.X11Overlay.StackUnder"/>). An order that cannot be read keeps the old rule, directly
+        /// under the first of them.</summary>
+        internal static Func<Window, IReadOnlyList<Window>, bool> StackUnderStage = static (w, covers) =>
+            Platform.X11Overlay.StackUnder(w, covers) != ConditioningControlPanel.SuperCore.LightsDownStack.Unknown
+            || Views.Overlays.SharedOverlayHost.StackBelow(w, covers);
+
+        /// <summary>Seam: windows drawn over the stage that WPF draws ON its host, so she belongs under them too: Brain
+        /// Drain's capture-excluded hosts (which follow the stage up, BrainDrainOverlay.FollowStage) and an own-window pink
+        /// tint. Preview bug 13: she was slotted directly under the stage, so whenever a raise left the drain under the
+        /// stage (the Deeper player's 100 ms ReassertEffects raises the stage, not the drain) she stood over the blur, and
+        /// the next stage placement put the drain back over her, so she popped over and under it.</summary>
+        internal static Func<IEnumerable<Window>> DrawnOverStage = static () =>
+            Views.Overlays.BrainDrainOverlay.Active.Concat(Views.Overlays.PinkFilterOverlay.Shown);
+
+        /// <summary>The stage over her centre, then every visible <see cref="DrawnOverStage"/> window on the same screen.</summary>
+        internal IReadOnlyList<Window> StageCovers(Window stage)
+        {
+            var screen = stage.Screens.ScreenFromWindow(stage)?.Bounds;
+            var covers = new List<Window> { stage };
+            foreach (var w in DrawnOverStage())
+                if (w.IsVisible && !ReferenceEquals(w, stage) && w.Screens.ScreenFromWindow(w)?.Bounds == screen) covers.Add(w);
+            return covers;
+        }
 
         /// <summary>WPF TryGetCompositorHostAnchor (Windowing.cs:1996-2011): no video playing and a visible stage (the
         /// unified host) covers her centre, so she sits directly under it and the tint covers her steadily.</summary>
@@ -619,9 +643,16 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 if (Windows.PopQuizWindow.IsOpen || Windows.QuizWindow.IsOpen || this.FindControl<ContextMenu>("AvatarContextMenu")?.IsOpen == true) return;
                 if (StageAnchor() is { } stage)
                 {
-                    // Stage over her, then the bubble, then the tube (WPF: host > bubble > tube).
-                    StackUnderStage(this, stage);
-                    if (_bubbleWindow is { IsVisible: true } under) StackUnderStage(under, stage);
+                    // Stage over her, then the bubble, then the tube (WPF: host > bubble > tube). The bubble is placed
+                    // first and the tube goes under it too, since a placement moves only a window that sits too high;
+                    // the bubble leads her list, so an unreadable order still slots her directly under the bubble.
+                    var covers = StageCovers(stage);
+                    if (_bubbleWindow is { IsVisible: true } under)
+                    {
+                        StackUnderStage(under, covers);
+                        covers = covers.Prepend(under).ToArray();
+                    }
+                    StackUnderStage(this, covers);
                     return;
                 }
                 RaiseTopmost(this);
