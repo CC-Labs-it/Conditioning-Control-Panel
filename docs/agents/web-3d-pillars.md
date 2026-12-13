@@ -58,7 +58,7 @@ Do not add a second Three.js copy or duplicate any pillar inside a game folder. 
   - Serves `/ccp.media-atlas/` (preferred for new callers) and `/ccp.race-atlas/` (alias) over `127.0.0.1:<port>` with loopback `RemoteEndPoint`, `ccp_t` query/cookie token gate, `px` in `{128, 256, 512}`, and sub-routes `assets/<rel>`, `folder/<gen>/<rel>`, `tc-folder/<gen>/<rel>`, `scrolller/<rel>`. Rejects dot-segment traversal, SVGs, and credentials.
   - `IsAllowedAtlasOrigin` allows `ccp-race://game` (Linux Electron), `https://ccp.game` and `https://ccp.assets` (Windows WebView2), and `http(s)://127.0.0.1` / `localhost`, rejecting foreign origins and userinfo.
 
-## Scrolller Licence and 24-Hour TTL Contract
+## Scrolller 24-Hour Legal TTL Contract
 
-- Every cached Scrolller file in FYP expires 24 hours after download (`SCROLLLER_TTL_MS = 24 * 60 * 60 * 1000` in `Assets/web/shared/scrolllerFeed.js` and `ScrolllerCacheEntry.DownloadedUtc` in `CCP.Core/Services/Fyp/Online/ScrolllerDiskCache.cs`).
-- Glassroad keeps no persistent on-disk Scrolller cache (licence 3.4); Scrolller atlas/media endpoints return `Cache-Control: no-store, no-cache, must-revalidate` and `Pragma: no-cache`, and `SweepExpiredGlassroadScrolllerCache` / `PurgeAllGlassroadScrolllerCache` stay strictly inside the dedicated Scrolller cache directory and guarded by `IsProtectedUserFolder` so user media folders are never touched.
+- Every cached Scrolller file expires 24 hours after download (`SCROLLLER_TTL_MS = 24 * 60 * 60 * 1000` in `Assets/web/shared/scrolllerFeed.js`, `ScrolllerCacheEntry.DownloadedUtc` in `CCP.Core/Services/Fyp/Online/ScrolllerDiskCache.cs`, and `GlassroadScrolllerMaxAge` in `CCP.Avalonia/Views/Games/GameWindow.GlassroadPictures.cs`).
+- Keep `SweepExpiredGlassroadScrolllerCache`, `PurgeAllGlassroadScrolllerCache`, and `PersistScrolllerCacheFile` strictly inside the dedicated Scrolller cache directory and guarded by `IsProtectedUserFolder` so user media folders are never touched.

@@ -15,7 +15,7 @@ using static ConditioningControlPanel.Services.Safety.PanicPolicy;
 namespace ConditioningControlPanel.Tests;
 
 /// <summary>
-/// Cross-head guard scans ported from the WPF test suite into CCP.Core.Tests so CI runs them
+/// Cross-head guard scans ported from the retired WPF test suite into CCP.Core.Tests so CI runs them
 /// on both Linux and Windows:
 ///   1. No synthetic speech in shipped client code (C# or web).
 ///   2. Scrolller credit, honest identity, log redaction, localization, and web attribution guards.
@@ -205,32 +205,25 @@ public sealed class SharedGuardScansTests
         Assert.Contains("id=\"credit\"", playerHtml);
         Assert.Contains("id=\"outro\"", playerHtml);
 
-        if (TryReadAsset(out var sharedMark, "web", "shared", "scrolllerMark.js"))
-        {
-            Assert.Contains("SCROLLLER_TEXT = 'via Scrolller'", sharedMark);
-            Assert.Contains("pointer-events:none", sharedMark);
-        }
+        var sharedMark = ReadAsset("web", "shared", "scrolllerMark.js");
+        Assert.Contains("SCROLLLER_TEXT = 'via Scrolller'", sharedMark);
+        Assert.Contains("pointer-events:none", sharedMark);
 
-        if (TryReadAsset(out var sharedAtlas, "web", "shared", "mediaAtlas.js"))
-        {
-            Assert.Contains("SCROLLLER_CREDIT_MARK = 'via Scrolller'", sharedAtlas);
-            Assert.Contains("export function isScrolllerMediaUrl", sharedAtlas);
-            Assert.Contains("drawScrolllerCreditStrip", sharedAtlas);
-        }
+        var sharedAtlas = ReadAsset("web", "shared", "mediaAtlas.js");
+        Assert.Contains("SCROLLLER_CREDIT_MARK = 'via Scrolller'", sharedAtlas);
+        Assert.Contains("export function isScrolllerMediaUrl", sharedAtlas);
+        Assert.Contains("drawScrolllerCreditStrip", sharedAtlas);
 
         var glassroadBoot = ReadAsset("web", "glassroad", "boot.js");
         var atlasEntriesStart = glassroadBoot.IndexOf("function atlasEntriesForSource()", StringComparison.Ordinal);
-        if (atlasEntriesStart >= 0)
-        {
-            var atlasEntriesEnd = glassroadBoot.IndexOf("function syncAtlasSource", atlasEntriesStart, StringComparison.Ordinal);
-            Assert.True(atlasEntriesEnd > atlasEntriesStart, "glassroad/boot.js missing syncAtlasSource after atlasEntriesForSource");
-            var atlasEntriesBody = glassroadBoot[atlasEntriesStart..atlasEntriesEnd];
-            var filesArmStart = atlasEntriesBody.IndexOf("if (coursePick.source === 'files')", StringComparison.Ordinal);
-            var scrolllerArmStart = atlasEntriesBody.IndexOf("if (coursePick.source === 'scrolller'", filesArmStart, StringComparison.Ordinal);
-            Assert.True(filesArmStart >= 0 && scrolllerArmStart > filesArmStart);
-            var filesArm = atlasEntriesBody[filesArmStart..scrolllerArmStart];
-            Assert.DoesNotContain("scrolller", filesArm, StringComparison.OrdinalIgnoreCase);
-        }
+        Assert.True(atlasEntriesStart >= 0);
+        var atlasEntriesEnd = glassroadBoot.IndexOf("function syncAtlasSource", atlasEntriesStart, StringComparison.Ordinal);
+        var atlasEntriesBody = glassroadBoot[atlasEntriesStart..atlasEntriesEnd];
+        var filesArmStart = atlasEntriesBody.IndexOf("if (coursePick.source === 'files')", StringComparison.Ordinal);
+        var scrolllerArmStart = atlasEntriesBody.IndexOf("if (coursePick.source === 'scrolller'", filesArmStart, StringComparison.Ordinal);
+        Assert.True(filesArmStart >= 0 && scrolllerArmStart > filesArmStart);
+        var filesArm = atlasEntriesBody[filesArmStart..scrolllerArmStart];
+        Assert.DoesNotContain("scrolller", filesArm, StringComparison.OrdinalIgnoreCase);
     }
 
     // =========================================================================
@@ -339,18 +332,6 @@ public sealed class SharedGuardScansTests
         var path = Path.Combine(new[] { SourceRoots.RepoRoot, "Assets" }.Concat(parts).ToArray());
         Assert.True(File.Exists(path), "missing asset: " + path);
         return File.ReadAllText(path);
-    }
-
-    private static bool TryReadAsset(out string content, params string[] parts)
-    {
-        var path = Path.Combine(new[] { SourceRoots.RepoRoot, "Assets" }.Concat(parts).ToArray());
-        if (!File.Exists(path))
-        {
-            content = string.Empty;
-            return false;
-        }
-        content = File.ReadAllText(path);
-        return true;
     }
 
     private static int ZIndexOf(string css, string selector)
