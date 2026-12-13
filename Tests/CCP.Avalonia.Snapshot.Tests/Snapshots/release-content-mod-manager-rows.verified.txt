@@ -1529,6 +1529,95 @@
                           ]
                         },
                         {
+                          Type: StackPanel,
+                          MinWidth: 220.0,
+                          Margin: 0,8,0,0,
+                          HorizontalAlignment: Left,
+                          IsVisible: false,
+                          Name: Default3dOutfitRow,
+                          Children: [
+                            {
+                              Type: TextBlock,
+                              FontSize: 11.0,
+                              Foreground: {
+                                Type: SolidColorBrush,
+                                Color: {
+                                  A: 255,
+                                  R: 167,
+                                  G: 167,
+                                  B: 193
+                                }
+                              },
+                              Margin: 0,0,0,3
+                            },
+                            {
+                              Type: ComboBox,
+                              SelectedIndex: 0,
+                              SelectedItem: {
+                                Type: ComboBoxItem,
+                                Content: Keep current,
+                                Tag: 
+                              },
+                              SelectedItems: [
+                                {
+                                  Type: ComboBoxItem,
+                                  Content: Keep current,
+                                  Tag: 
+                                }
+                              ],
+                              Selection: {
+                                WritableSelectedItems: [
+                                  {
+                                    Type: ComboBoxItem,
+                                    Content: Keep current,
+                                    Tag: 
+                                  }
+                                ],
+                                Source: [
+                                  {
+                                    Type: ComboBoxItem,
+                                    Content: Keep current,
+                                    Tag: 
+                                  }
+                                ],
+                                SingleSelect: true,
+                                SelectedIndexes: [
+                                  0
+                                ],
+                                SelectedItem: {
+                                  Type: ComboBoxItem,
+                                  Content: Keep current,
+                                  Tag: 
+                                },
+                                SelectedItems: [
+                                  {
+                                    Type: ComboBoxItem,
+                                    Content: Keep current,
+                                    Tag: 
+                                  }
+                                ],
+                                Count: 1
+                              },
+                              SelectionMode: Single,
+                              Foreground: {
+                                Type: SolidColorBrush,
+                                Color: {
+                                  A: 255,
+                                  R: 240,
+                                  G: 240,
+                                  B: 245
+                                }
+                              },
+                              MinHeight: 30.0,
+                              HorizontalAlignment: Stretch,
+                              Name: CmbDefault3dOutfit,
+                              Theme: {
+                                Type: ControlTheme
+                              }
+                            }
+                          ]
+                        },
+                        {
                           Type: TextBlock,
                           FontSize: 11.0,
                           Foreground: {
