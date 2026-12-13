@@ -107,6 +107,11 @@ export function createDealer({ media, dfeed, shell, dome, now = () => performanc
   // pass 23 (lane PERF): the most a live tile's clip reaches its texture, in seconds between uploads (30 a second by
   // default); the house asks for fewer while a Play level runs (house/main.js LEVEL_TILES), setLiveStep(null) restores
   let liveStepS = 1 / 30;
+  // pass 23 (lane PERF, the governor's rung): held, the live clips stop reaching their textures and their videos pause
+  // (the decoders rest); let go, each paused one plays again from where it stood
+  let liveHeld = false;
+  const heldVids = new Set();
+  const tickLive = (h) => { if (!liveHeld) { h.tick(liveStepS); return; } const v = h.video; if (v && !v.paused) { try { v.pause(); } catch (e) { /* ignore */ } heldVids.add(v); } };
   let gazeAz = 0, gazeEl = 0;
   let dealClock = 0, prefetchAt = -1, disposed = false, bookRetryAt = 0;
   // wave 5: slotRetries = deals whose poster waited out its decoder and were dealt again with the SAME item (never
@@ -546,7 +551,7 @@ export function createDealer({ media, dfeed, shell, dome, now = () => performanc
       if (claim) { claim.slot = meltFor; claim.handle.go(); clipCounts.claims++; }
     }
     if (claim) {
-      claim.handle.tick(liveStepS);
+      tickLive(claim.handle);
       if (claim.slot === focused && claim.handle.tex && !slots[focused].loading) meltIn(focused);
     }
     if (readyRoom) { if (!deck.ready && !deck.makeReady(onDome())) short++; }
@@ -568,7 +573,7 @@ export function createDealer({ media, dfeed, shell, dome, now = () => performanc
       if ((i === focused || i === warm) && !c.live.through && isClipContent(c)) { c.live.playThrough(); clipCounts.through++; }
       // polish round: a resting tile's clip reaches its texture small (media.js LIVE_CAP), the watched one whole
       if (c.live.cap) c.live.cap(i === focused || i === warm ? 0 : LIVE_CAP.rest);
-      c.live.tick(liveStepS);
+      tickLive(c.live);
       const lt = c.live.tex;
       const shown = tiles.current(i);
       if (lt && shown !== lt) {
@@ -935,6 +940,12 @@ export function createDealer({ media, dfeed, shell, dome, now = () => performanc
     /** Pass 23 (lane PERF): seconds between a live tile's uploads at most; null or a bad value is 30 a second. */
     setLiveStep(s) { const v = Number(s); liveStepS = s != null && v >= 1 / 60 && v <= 1 ? v : 1 / 30; },
     get liveStep() { return liveStepS; },
+    /** Pass 23 (lane PERF): hold the live clips (paused, no uploads) or let them go (they play on). */
+    setLiveHeld(on) {
+      const h = !!on; if (h === liveHeld) return; liveHeld = h;
+      if (!h) { for (const v of heldVids) { try { const q = v.play(); if (q && q.catch) q.catch(() => {}); } catch (e) { /* ignore */ } } heldVids.clear(); }
+    },
+    get liveHeld() { return liveHeld; },
     setGaze(az, el) { gazeAz = az; gazeEl = el; },
     slot: (i) => slots[i],
     /** The live element of slot i, or null (the watched tile's `media` in dome.focus). */

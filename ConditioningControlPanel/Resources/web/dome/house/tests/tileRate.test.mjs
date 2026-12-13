@@ -25,9 +25,9 @@ test('?tilerate=full keeps 30 in a level', () => {
 test('the dealer takes the step and the house frame passes it before the dealer frame', () => {
   const dealer = readFileSync(new URL('../../feed/dealer.js', import.meta.url), 'utf8');
   assert.match(dealer, /setLiveStep\(s\)/);
-  assert.equal((dealer.match(/tick\(liveStepS\)/g) || []).length, 2);
+  assert.match(dealer, /h\.tick\(liveStepS\)/);
   assert.doesNotMatch(dealer, /\.tick\(1 \/ 30\)/);
   const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
-  const a = main.indexOf('dealer.setLiveStep(levelTileStep('), b = main.indexOf('dealer.frame(dt * speed');
+  const a = main.indexOf('dealer.setLiveStep('), b = main.indexOf('dealer.frame(dt * speed');
   assert.ok(a > 0 && b > a);
 });

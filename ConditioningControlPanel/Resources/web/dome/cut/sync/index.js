@@ -391,6 +391,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   }
 
   const api = {
+    /** Pass 23 (lane PERF, the house's governor): the video's mip levels rebuilt on every n-th upload (1 = all). */
+    setMipEvery(n) { try { if (look && look.heart && look.heart.setMipEvery) look.heart.setMipEvery(n); } catch (e) { /* the look is optional */ } },
     /** Numbers and states for the probe. */
     stats() {
       return {

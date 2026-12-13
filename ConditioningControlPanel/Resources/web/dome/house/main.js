@@ -88,6 +88,7 @@ import { followOwn } from './ownLate.js';
 import { createLinkFlow, PAIR } from './link.js';
 import { mountLinkPanel } from './linkPanel.js';
 import { levelTileStep, tileRateFull } from './tileRate.js';
+import { createGovernor, govKnob, rungEffects } from './governor.js';
 
 /** dome.focus while the gaze turn is parked (the doors, a Session, Play): pinned, so core/boot.js turns by gaze no more. */
 /** Lane PAGE: how long the page waits at load for the CCP app's bridge before the room goes on without it. */
@@ -508,7 +509,7 @@ async function main() {
   setScreen('doors');
 
   // lane TEAR: the frame log (numbers to the kit while a session presents) and its pose check, drawn-frame matrices
-  const flog = createFrameLog({ flags: tear, boot: b, help: () => (help ? help.stats() : null),
+  const flog = createFrameLog({ flags: tear, boot: b, help: () => (help ? help.stats() : null), governor: () => (gov ? gov.state() : null),   // pass 23 (lane PERF)
     state: () => ({ where: house.where, screen, paused: house.paused, options: house.options, card: help ? help.card : null, speed: still.rate() }) });
   // lane PCVR: a failed VR start goes home as its own line (it never presents, so no frame line would carry it)
   if (flog.on && typeof b.onStartRecord === 'function') b.onStartRecord((rec) => { if (rec) flog.startError(rec); });
@@ -527,6 +528,22 @@ async function main() {
     };
   }
 
+  // pass 23 (lane PERF): the frame governor, on in the headset (it reads only presenting frames), gov=off leaves it out
+  const govK = govKnob(location.search);
+  const gov = govK.off ? null : createGovernor({ pin: govK.pin });
+  let govHz = 72, govHzAt = -1, govFov = false, govMip = 1;
+  function govFrame(dt, presenting) {
+    if (!gov) return null;
+    const game = awake === 'cut' && modes.cut ? modes.cut.cut : null;
+    const inLevel = presenting && !!game && house.where === 'play' && game.mode === 'play' && game.phase === 'play';
+    const eligible = inLevel && !house.paused && !(game.still && game.still.on) && !(help && help.card);
+    if (presenting && (govHzAt < 0 || (govHzAt += dt) > 1)) { govHzAt = 0; try { const r = b.xrInfo().rate; if (r > 0) govHz = r; } catch (e) { /* keep */ } }
+    const rung = gov.frame(dt * 1000, govHz, eligible);
+    const eff = inLevel ? rungEffects(rung) : rungEffects(0);
+    if (eff.foveate !== govFov) { govFov = eff.foveate; try { if (eff.foveate && b.renderer.xr.setFoveation) b.renderer.xr.setFoveation(1); } catch (e) { /* ignore */ } }
+    if (eff.mipEvery !== govMip) { govMip = eff.mipEvery; try { const s = modes.cut && modes.cut.api && modes.cut.api.sync; if (s && s.setMipEvery) s.setMipEvery(govMip); } catch (e) { /* ignore */ } }
+    return eff;
+  }
   b.onFrame((dt, presenting) => {
     flog.frame(dt, presenting);
     // lane TEAR: a held room is never turned by the gaze (the card and the menu stand in the rig, the room must not slide behind them)
@@ -539,6 +556,8 @@ async function main() {
     const run = house.paused ? 0 : dt;
     // lane SMOOTH: the room's speed (1 runs, 0 still), the sound and the video pictures eased with it
     const speed = still.frame();
+    // pass 23 (lane PERF): the frame governor (house/governor.js) reads this frame's period and, in a level, applies its rung
+    const govEff = govFrame(dt, presenting);
     if (fill.allTiles == null && dealer && shell.tiles && ((dealer.counts && dealer.counts.dealt) || 0) >= shell.tiles.tiles.length) mark('allTiles');
     if (speed > 0) {
       // pass 20 (director): in a Stillness the room slows with the play field and catches up after the release, as on
@@ -546,7 +565,8 @@ async function main() {
       const game = awake === 'cut' && modes.cut ? modes.cut.cut : null;
       const roomK = game && game.still && game.still.rate > 0 ? Math.min(STILL.roomMax, game.still.rate) : 1;
       // pass 23 (lane PERF): the room's live tile clips upload 15 a second while a Play level runs (house/tileRate.js)
-      if (dealer && dealer.setLiveStep) dealer.setLiveStep(levelTileStep({ awake, where: house.where, phase: game && game.phase, mode: game && game.mode, paused: house.paused, full: tileFull }));
+      if (dealer && dealer.setLiveStep) dealer.setLiveStep(govEff && govEff.tileStepS ? govEff.tileStepS : levelTileStep({ awake, where: house.where, phase: game && game.phase, mode: game && game.mode, paused: house.paused, full: tileFull }));
+      if (dealer && dealer.setLiveHeld) dealer.setLiveHeld(!!(govEff && govEff.tilesHeld));
       if (dealer) dealer.frame(dt * speed * roomK, depthNorm(dome.depth));
       shell.frame(dt * speed * roomK);
     }

@@ -313,6 +313,9 @@ export function createHeart({ THREE, parent, tone = null, screen = SCREEN_DEFAUL
   let spans = pictureSpans(16 / 9, choice === 'off' ? SCREEN_DEFAULT : choice);
   let fit = null, fitK = '';      // lane DOME: the player's Session screen fit (screenFit.js), null in Play
   let tex = null, video = null, opacity = 0, clock = 0, frames = 0;
+  // pass 23 (lane PERF, the house's governor): the mip levels (the blur) rebuilt on every mipEvery-th video upload, 1 = all
+  let mipEvery = 1, ups = 0;
+  const onUp = (t) => { ups++; t.generateMipmaps = mipEvery <= 1 || ups % mipEvery === 0; };
 
   const U = {
     uVid: { value: blank }, uTime: { value: 0 }, uOpacity: { value: 0 }, uGlow: { value: 0.6 }, uSpill: { value: GLOWS[glowChoice] },
@@ -382,10 +385,14 @@ export function createHeart({ THREE, parent, tone = null, screen = SCREEN_DEFAUL
       tex.minFilter = THREE.LinearMipmapLinearFilter;
       tex.magFilter = THREE.LinearFilter;
       tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.onUpdate = onUp;   // pass 23 (lane PERF): the governor's mip pacing (setMipEvery)
       U.uVid.value = tex; PU.uHasVid.value = 1;
       applySpans();
     },
     setScreen(v) { choice = SCREEN_CHOICES.includes(v) ? v : SCREEN_DEFAULT; applySpans(); },
+    /** Pass 23 (lane PERF): rebuild the video's mip levels on every n-th upload (1 = every one, today's). */
+    setMipEvery(n) { const k = Math.max(1, Math.min(4, Math.floor(Number(n) || 1))); if (k !== mipEvery) { mipEvery = k; if (tex && k === 1) tex.generateMipmaps = true; } },
+    get mipEvery() { return mipEvery; },
     /** Lane DOME: the player's screen fit (screenFit.js: distance, size, tilt), or null for the standard screen.
      *  Cheap to call every frame: the spans are worked out again only when the fit changes. */
     setFit(f) {
