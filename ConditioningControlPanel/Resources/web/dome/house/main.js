@@ -73,6 +73,7 @@ import { createDoorPictures } from './doorPics.js';
 import { yLineFor } from './yline.js';
 import { mountDrift } from './drift.js';
 import { mountCutMode } from './cutMode.js';
+import { STILL } from '../cut/core/contract.js';
 import { createRemote, openedFromSearch, searchWithoutIntent } from './remote.js';
 import { installListen, enterButton, createSentLine } from './listen.js';
 import { tearFlags, createFrameLog } from './framelog.js';
@@ -538,8 +539,12 @@ async function main() {
     const speed = still.frame();
     if (fill.allTiles == null && dealer && shell.tiles && ((dealer.counts && dealer.counts.dealt) || 0) >= shell.tiles.tiles.length) mark('allTiles');
     if (speed > 0) {
-      if (dealer) dealer.frame(dt * speed, depthNorm(dome.depth));
-      shell.frame(dt * speed);
+      // pass 20 (director): in a Stillness the room slows with the play field and catches up after the release, as on
+      // the cut page (dome/cut/main.js); at rest the rate is 1 and nothing changes
+      const game = awake === 'cut' && modes.cut ? modes.cut.cut : null;
+      const roomK = game && game.still && game.still.rate > 0 ? Math.min(STILL.roomMax, game.still.rate) : 1;
+      if (dealer) dealer.frame(dt * speed * roomK, depthNorm(dome.depth));
+      shell.frame(dt * speed * roomK);
     }
     doorPics.frame(dt, speed);
     doors.frame(dt);

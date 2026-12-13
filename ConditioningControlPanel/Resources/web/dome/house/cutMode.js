@@ -66,6 +66,17 @@ export async function mountCutMode({ THREE, renderer, scene, world, field, xr, d
   cut.setOverdub(false);
   cut.setMode(knob.kind === 'play' ? 'play' : cutModeFor('session', knob.session));
   cut.setDifficulty(knob.difficulty);
+  // pass 20 (director): the multiplier, the Stillness and the Rush buff run in the house as on the cut page. The
+  // page's own knobs: flow=off leaves the game as it was before them, buff= pins the Rush's buff, and
+  // flowdev=charge,step5,chain holds any of them for stills and probes (dome/cut/main.js reads the same three).
+  {
+    const q = new URLSearchParams(search || (typeof location !== 'undefined' && location ? location.search : '') || '');
+    cut.setFlow(q.get('flow') !== 'off');
+    cut.pinBuff(q.get('buff'));
+    const fd = (q.get('flowdev') || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const stepKnob = fd.find((s) => s.startsWith('step'));
+    if (fd.length) cut.flowDev({ charge: fd.includes('charge'), step: stepKnob ? Number(stepKnob.slice(4)) : 0, buff: fd.find((s) => s === 'chain' || s === 'pierce' || s === 'stream') || null });
+  }
   // the page's shared knobs for this mount: the stream lane sets level / hand on them per card, the sync lane reads them
   const params = new URLSearchParams(search || '');
   for (const k of ['v', 'len', 'mode', 'diff', 'record', 'over', 'level', 'hand', 'lanes']) params.delete(k);
