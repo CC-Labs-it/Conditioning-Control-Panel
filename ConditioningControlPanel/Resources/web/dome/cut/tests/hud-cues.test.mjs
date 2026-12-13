@@ -75,7 +75,7 @@ test('pass 25: the hue reaches in toward the middle as a soft wash and is gone b
     assert.ok(glowAt(side, side * 15, -14, 1).hue > glowAt(side, side * 15, -14, 0).hue * 1.2);
     // the dark under-wash reaches past the hue's middle, so the hue sits in its own shade
     const g = glowAt(side, side * 24, -31);
-    assert.ok(g.ink > g.hue, 'a rim of shade round the hue');
+    assert.ok(g.ink > 0.1, 'shade still lies under the hue at its rim');   // pass 25 (director): the bright middle grew (coreDeg 11), seen on the merged build
   }
   assert.ok(CORNERS.inkR > CORNERS.inkL && CORNERS.inkR >= 0.5, 'the stronger under-wash under the orange (a gold room)');
 });
@@ -195,7 +195,7 @@ test('a ready that lands with a card up (or within the grace) has its moment onl
 // ---- one colour language ---------------------------------------------------------------------------------------------
 test('one colour language: blue for the slow-mo, orange for the Laser, on the aim, the rails, the board and the hand rings', () => {
   assert.deepEqual([...CUE_RGB.slow], [0x4d, 0x94, 0xff]);
-  assert.deepEqual([...CUE_RGB.laser], [0xff, 0x8a, 0x33]);
+  assert.deepEqual([...CUE_RGB.laser], [0xff, 0x7a, 0x1f]);   // pass 25 (director): a deeper orange, so a gold room cannot swallow the Laser's colour
   assert.ok(CUE_HEX.slow && CUE_HEX.laser);
   const bl = cueLin('slow'), or = cueLin('laser');
   assert.ok(bl.b > bl.g && bl.g > bl.r && or.r > or.g && or.g > or.b);

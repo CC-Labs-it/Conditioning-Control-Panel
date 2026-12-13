@@ -16,7 +16,7 @@
 
 import { toLin } from '../sync/tone.js';
 
-export const CUE_HEX = Object.freeze({ slow: '#4d94ff', laser: '#ff8a33' });
+export const CUE_HEX = Object.freeze({ slow: '#4d94ff', laser: '#ff7a1f' });
 
 const srgb = (hex) => { const n = parseInt(String(hex).replace('#', ''), 16); return Object.freeze([(n >> 16) & 255, (n >> 8) & 255, n & 255]); };
 /** 0..255 sRGB, as the sprite layer and the aim lines take them. */

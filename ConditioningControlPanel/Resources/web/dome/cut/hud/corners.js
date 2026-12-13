@@ -58,7 +58,7 @@ export const CORNERS = Object.freeze({
   elDeg: -20,           // ... and below it (pass 24: -27)
   distM: 1.5,           // how far out it hangs (both eyes at that depth)
   halfDeg: 22,          // the patch reaches this far round the brightest point: a wash about 44 degrees across
-  coreDeg: 8,           // the bright middle's size (gaussian, degrees)
+  coreDeg: 11,          // the bright middle's size (gaussian, degrees)
   washDeg: 14,          // the soft wash's size
   washK: 0.45,          // the wash's share of the middle's cover
   inkDeg: 11,           // the dark under-wash's size
@@ -70,13 +70,13 @@ export const CORNERS = Object.freeze({
   fallS: 0.4,           // fade out when the power-up is used
   hushS: 0.3,           // out and back for the house's pause, on real time
   graceS: 0.15,         // of play before the moment counts (a card arriving with it keeps it)
-  base: 0.7,            // the settled glow's cover at its brightest point
+  base: 0.75,           // the settled glow's cover at its brightest point
   swell: 0.95,          // the moment of ready's cover at its top
   swellUpS: 0.3,        // the swell rises this long ...
   swellDownS: 0.8,      // ... and settles this long (about a second in all; nothing faster than 0.3 s)
   breathA: 0,           // pass 25: a steady glow (pass 24 breathed 0.18 once a bar)
   inkL: 0.4,            // the dark under-wash under the blue ...
-  inkR: 0.6,            // ... and the stronger one under the orange (a gold room)
+  inkR: 0.8,            // ... and the stronger one under the orange (a gold room)
   renderOrder: 1002,    // over the room AND its dim sphere (core/boot.js dome-dip, 1001, which darkened them by half), under the cards (1012)
 });
 
