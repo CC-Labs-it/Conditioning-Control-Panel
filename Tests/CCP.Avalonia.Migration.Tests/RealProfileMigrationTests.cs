@@ -547,6 +547,13 @@ public sealed class RealProfileMigrationTests
                 // :6286-6342 (MigrateAssetsToUserFolder) sets it, unless a custom assets folder exists.
                 else if (AssetRescueMarkedAtLaunch(key, value, now, original))
                     expect("asset-rescue-marked-at-launch");
+                // Expected: the companion may speak during the launch (the 2 s welcome, or a bark on the
+                // launch's quest roll or tier reading), as WPF BarkService does; a bark books its line in the
+                // rotation and a one-shot bark adds its latch. Whether one lands inside the run is timing, so
+                // only the bark bookkeeping may move: latches are appended, never dropped, and no rule leaves
+                // the rotation (CI run 49098592338, also seen once on #6785).
+                else if (BarkStateAdvancedAtLaunch(key, value, now))
+                    expect("companion-bark-at-launch");
                 else yield return "value changed: " + key;
                 continue;
             }
@@ -555,6 +562,33 @@ public sealed class RealProfileMigrationTests
             if (!JToken.DeepEquals(value, defaultToken)) yield return "key dropped with a non-default value: " + key;
         }
     }
+
+    internal static bool BarkStateAdvancedAtLaunch(string key, JToken original, JToken now)
+    {
+        if (key == "BarkLifetimeFired")
+            return original is JArray was && now is JArray isNow && isNow.Count > was.Count
+                && isNow.All(t => t.Type == JTokenType.String)
+                && was.Select((t, i) => JToken.DeepEquals(t, isNow[i])).All(same => same);
+        if (key == "BarkVariantRotation")
+            return original is JObject was && now is JObject isNow
+                && was.Properties().All(p => isNow.ContainsKey(p.Name))
+                && isNow.Properties().All(p => p.Value is JArray lines && lines.All(t => t.Type == JTokenType.String));
+        return false;
+    }
+
+    [Theory]
+    [InlineData("BarkLifetimeFired", "[]", "[\"r_first\"]", true)]
+    [InlineData("BarkLifetimeFired", "[\"a\"]", "[\"a\",\"b\"]", true)]
+    [InlineData("BarkLifetimeFired", "[\"a\",\"b\"]", "[\"b\"]", false)]
+    [InlineData("BarkLifetimeFired", "[\"a\"]", "[\"b\",\"a\"]", false)]
+    [InlineData("BarkLifetimeFired", "[\"a\"]", "[\"a\",3]", false)]
+    [InlineData("BarkVariantRotation", "{}", "{\"t_AppOpened\":[\"l1\"]}", true)]
+    [InlineData("BarkVariantRotation", "{\"r\":[\"l1\",\"l2\"]}", "{\"r\":[\"l3\"]}", true)]
+    [InlineData("BarkVariantRotation", "{\"r\":[\"l1\"]}", "{\"q\":[\"l1\"]}", false)]
+    [InlineData("BarkVariantRotation", "{}", "{\"r\":\"l1\"}", false)]
+    [InlineData("VideoVolume", "63", "64", false)]
+    public void Only_bark_bookkeeping_that_moves_forward_is_a_launch_transform(string key, string was, string now, bool expected) =>
+        Assert.Equal(expected, BarkStateAdvancedAtLaunch(key, JToken.Parse(was), JToken.Parse(now)));
 
     private static bool LaunchMigrationsRan(string key, JToken original, JToken now, JObject before)
     {
