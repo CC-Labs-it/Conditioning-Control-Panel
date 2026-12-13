@@ -66,6 +66,8 @@ public sealed class BouncingTextEngine
         public bool SquashAxisX;        // true = hit a vertical wall (X velocity reversed)
         public double BurstTimer = -1;  // seconds since last corner hit; <0 = idle
         public double OverX, OverY;     // drawn reach past the measured box (last frame's transform)
+        public double DrawnAngle;       // how the word was last drawn: turn in degrees, clockwise on screen
+        public double DrawnScaleX = 1, DrawnScaleY = 1; // and its scale (the fog trail follows both)
         // Super Scrawl state. The engine only keeps Cruise current; the head's Scrawl code drives the rest.
         public double Cruise;           // the speed this logo bounces at (Scrawl relaxes back to it)
         public double SlamT = -1;       // seconds into a click slam; <0 = idle
@@ -384,6 +386,7 @@ public sealed class BouncingTextEngine
         }
 
         (l.OverX, l.OverY) = BounceOverhang.Of(l.TextWidth, l.TextHeight, sx, sy, angle);
+        l.DrawnAngle = angle; l.DrawnScaleX = sx; l.DrawnScaleY = sy;
         return (sx, sy, angle);
     }
 
