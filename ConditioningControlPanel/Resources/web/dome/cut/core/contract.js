@@ -896,6 +896,7 @@ export function createCut() {
   const flow = createFlow(cut, { beatCount, beatTime });
   cut.on('pop', (e) => { if (!e) return; if (e.by === 'edge') flow.edge(); else if (e.by !== 'beat' && e.by !== 'gaze') flow.hit('pop', !!e.onBeat, e); });
   cut.on('cut', (e) => { if (e) flow.hit('cut', !!e.onBeat, e); });
+  cut.on('bar', (e) => { if (e) flow.hit('cut', !!e.onBeat, e); });   // pass 25: a bar knocked off a barred card is a hit (streak, multiplier, both charges)
   cut.on('wordcut', (e) => { if (e) flow.hit('word', !!e.onBeat, e); });
   cut.on('shot', (e) => { if (e && !e.hit && !e.auto) flow.miss(); });
   return cut;
