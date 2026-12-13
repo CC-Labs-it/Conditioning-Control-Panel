@@ -460,9 +460,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _safetyLengthArmed = false;
             // WPF DecidePresentation: full screen or ONE floating window, on a random targeted screen.
             Floating = Floats(strict);
-            // WPF TryStartFloatingRun (FloatingInstances.cs:165-173): off the browser route the run is one window.
-            _floatingSingle = Floating && !FloatingBrowserRoute(path);
-            if (_floatingSingle) Log.Information("VideoService: floating: one window only (clip routed to LibVLC)");
+            // WPF TryStartFloatingRun (FloatingInstances.cs:165-173) makes a LibVLC clip's run one window; joined windows
+            // here are LibVLC players whatever the run's route, so "Most at once" holds for every clip (FloatingLimit).
             // WPF VideoService.cs:3372-3379: LibVLC needs the pass count before the Media exists, so it comes from
             // the duration cache; an unknown length plays once. LibVLC never fills: "Fill the minimum" loops here.
             LoopPasses = VideoMinLoop.Passes(LoopShortClipApplies(path), CoreSettings.Current.VideoMinDurationSeconds,

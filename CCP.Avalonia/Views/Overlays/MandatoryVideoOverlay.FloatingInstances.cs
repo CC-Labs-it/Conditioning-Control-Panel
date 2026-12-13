@@ -63,13 +63,14 @@ internal sealed partial class MandatoryVideoOverlay
     internal IReadOnlyList<FloatingInstance> Floaters => _floaters;
     private IEnumerable<Surface> AllSurfaces => _surfaces.Concat(_floaters.Select(f => f.Surface));
 
-    /// <summary>WPF FloatingLimit (:86-87), and ccp-bugs #1551 (:166-172): a run whose clip is off the browser
-    /// route is ONE window, whatever "Most at once" says.</summary>
-    public int FloatingLimit => Floating && _floatingSingle
-        ? 1 : MandatoryVideoPresentation.ClampCount(CoreSettings.Current.MandatoryVideoFloatingCount);
+    /// <summary>WPF FloatingLimit (:86-87): "Most at once", whichever route the run's clip took. WPF caps a run whose
+    /// clip is off the browser route at ONE window (ccp-bugs #1551, :166-172) because its joined windows are
+    /// WebView2 pages; here every joined window has its own LibVLC player (<see cref="SpawnInstance"/>), so that cap
+    /// only made "Most at once" and "Pop up together" do nothing for a LibVLC clip (preview bug 50, ccp-bugs #1880).</summary>
+    public int FloatingLimit => MandatoryVideoPresentation.ClampCount(CoreSettings.Current.MandatoryVideoFloatingCount);
 
-    /// <summary>WPF FloatingSingleWindowReason (:226-235) asks BrowserVideoGate.ShouldUseBrowser for the run's clip.
-    /// The injected test decoder stands in for the browser instances.</summary>
+    /// <summary>BrowserVideoGate.ShouldUseBrowser for the run's clip (the scheduler's pre-roll asks it).
+    /// The injected test decoder stands in for the browser route.</summary>
     internal Func<string, bool> FloatingRoute { get; set; }
 
     public bool FloatingBrowserRoute(string path)
@@ -78,8 +79,6 @@ internal sealed partial class MandatoryVideoOverlay
         catch (Exception ex) { Log.Debug("VideoService: floating route check failed - {Error}", ex.Message); return false; }
     }
 
-    /// <summary>This run's clip is off the browser route: one floating window (WPF :168-172).</summary>
-    private bool _floatingSingle;
     /// <summary>Floating windows on screen: the run's own (while it plays) and the joined ones.</summary>
     public int FloatingUp => (Floating ? _surfaces.Count : 0) + _floaters.Count;
     /// <summary>WPF _floatRunOpen: the windows own the run; the last one to close ends it.</summary>
