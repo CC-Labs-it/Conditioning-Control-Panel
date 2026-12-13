@@ -312,6 +312,7 @@ test('pass 24: the play lane closes its ripening ring onto the seen ball (the on
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(path.join(webRoot, 'dome', 'cut', 'play', 'index.js'), 'utf8');
   assert.ok(src.includes('pass 24 (BUBBLE)'), 'the edit is marked');
-  assert.ok(src.includes('const R = b.r * seenK * Math.max(0.15, b.scale) * b.look.ring * 1.05;'));
+  assert.ok(src.includes('const R = b.r * seenK * Math.max(0.15, b.scale) * ringK * 1.05;'));
+  assert.ok(src.includes('const ringK = seenK < 1 ? 1 + (b.look.ring - 1) * 0.4 : b.look.ring;'), 'and starts nearer the ball in 3D only');
   assert.equal(src.split('pass 24 (BUBBLE)').length, 2, 'one edit');
 });
