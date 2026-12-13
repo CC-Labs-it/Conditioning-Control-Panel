@@ -252,12 +252,13 @@ void main() {
     // its sides in the body's own baked shade, its word in pale letters on the front
     if (vKind > 0.5) {
       float lamp = 0.5 * (1.0 - vBar.x) + 0.5 * vBar.y;
-      col = vec3(0.02, 0.02, 0.03) + vec3(0.05, 0.05, 0.07) * lamp;
-      col += vec3(0.2, 0.2, 0.26) * smoothstep(0.86, 0.985, vBar.y) * (0.45 + 0.55 * (1.0 - vBar.x));
+      // linear values: the page shows them in sRGB, where 0.004 is a near black and 0.07 a soft pale line
+      col = vec3(0.0035, 0.0035, 0.006) + vec3(0.009, 0.009, 0.015) * lamp;
+      col += vec3(0.075, 0.075, 0.105) * smoothstep(0.86, 0.985, vBar.y) * (0.45 + 0.55 * (1.0 - vBar.x));
       col *= 1.0 - 0.55 * (1.0 - smoothstep(0.0, 0.14, vBar.y));
       if (gl_FrontFacing) col = mix(col, uBarInk, ink);
     } else {
-      col = vec3(0.05, 0.05, 0.068) * (0.3 + 1.3 * vCol);
+      col = vec3(0.011, 0.011, 0.017) * (0.3 + 1.3 * vCol);
     }
   } else if (!gl_FrontFacing) {
     // the solid core, seen through a break; warm right at the broken edge, hot while it is fresh
