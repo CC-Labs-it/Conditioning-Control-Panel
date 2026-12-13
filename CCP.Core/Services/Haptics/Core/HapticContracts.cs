@@ -63,6 +63,8 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         public ToyRole Role { get; set; } = ToyRole.All;
         public double IntensityTrim { get; set; } = 1.0;  // 0..1 multiplier applied last
         public bool Enabled { get; set; } = true;
+        /// <summary>Per-toy timing in ms, positive = earlier (see HapticDeviceConfig.LeadMs).</summary>
+        public int LeadMs { get; set; }
 
         public string DeviceKey => ProviderKey + ":" + Id;
     }

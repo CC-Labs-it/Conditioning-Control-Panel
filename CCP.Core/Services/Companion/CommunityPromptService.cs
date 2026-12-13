@@ -348,9 +348,18 @@ namespace ConditioningControlPanel.Services
                 Log.Debug("CommunityPromptService PromptValidator pass failed: {Error}", ex.Message);
             }
 
-            // Apply the prompt settings
-            settings.CompanionPrompt = prompt.PromptSettings;
-            settings.CompanionPrompt.UseCustomPrompt = true;
+            // Apply the prompt's persona text, and nothing else (owner, 7.4.8). A prompt file serialises a
+            // whole CompanionPromptSettings, and adopting that object reset the player's AI provider, endpoint
+            // and key, AI permission switches, haptic cap, shortcuts and explicit acknowledgement to whatever
+            // the file held. Those stay the player's own; only the six text fields the catalogue sends move.
+            if (prompt.PromptSettings == null)
+            {
+                Log.Warning("Cannot activate prompt {Id} - it carries no prompt settings", promptId);
+                return false;
+            }
+            var live = settings.CompanionPrompt ??= CompanionPromptSettings.GetDefaults();
+            ApplyPersonaText(prompt.PromptSettings, live);
+            live.UseCustomPrompt = true;
             settings.ActiveCommunityPromptId = promptId;
             CoreSettings.Save();
 
@@ -469,6 +478,20 @@ namespace ConditioningControlPanel.Services
         #endregion
 
         #region Helpers
+
+        /// <summary>
+        /// Copies the six persona text fields of a prompt (the same six the server catalogue sends) onto the
+        /// player's live settings. Every other field of <paramref name="from"/> is ignored on purpose.
+        /// </summary>
+        internal static void ApplyPersonaText(CompanionPromptSettings from, CompanionPromptSettings to)
+        {
+            to.Personality = from.Personality ?? string.Empty;
+            to.ExplicitReaction = from.ExplicitReaction ?? string.Empty;
+            to.SlutModePersonality = from.SlutModePersonality ?? string.Empty;
+            to.KnowledgeBase = from.KnowledgeBase ?? string.Empty;
+            to.ContextReactions = from.ContextReactions ?? string.Empty;
+            to.OutputRules = from.OutputRules ?? string.Empty;
+        }
 
         private string GetPromptFilePath(string promptId)
         {

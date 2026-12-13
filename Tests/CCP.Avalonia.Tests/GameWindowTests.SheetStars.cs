@@ -51,8 +51,12 @@ public sealed partial class GameWindowTests
             Dispatcher.UIThread.RunJobs();
             Assert.Equal("100", Readout(launcher));
             view.HandleMessage(StarsFrame(60));
-            Dispatcher.UIThread.RunJobs();
+            // The layer runs on a real clock until pinned, and the flight lasts about a second: a loaded runner's
+            // RunJobs below landed all six before the count (Linux shard 2 of #6785, "Expected 6, Actual 0").
+            // The hand-over is synchronous, so pin the clock at the flight's start before any job runs.
             var layer = SparkleFlightDirector.LayerOf(launcher)!;
+            layer.FrameAt(0);
+            Dispatcher.UIThread.RunJobs();
             Assert.Equal(6, layer.StarsInAir);
             layer.FrameAt(600);
             Assert.Equal((6, "100"), (layer.StarsInAir, Readout(launcher)));   // in the air, nothing landed yet

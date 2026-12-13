@@ -263,6 +263,21 @@
                                     <TextBlock Text="{loc:Str modmgr_dashboard_soon}"/>
                                 </Button>
                             </Grid>
+                            <!-- Round 3 (Mort): one of the 3D companion's saved outfits, put on her when this mod is
+                                 switched to. Shown once the dressing room has a saved outfit. -->
+                            <!-- Owner pick 2026-12-13 (preview bug 31): a mod whose own row does not carry the 3D avatar
+                                 can take her here, off until ticked. Shown only for such a mod while her set ships. -->
+                            <CheckBox x:Name="ChkMod3dCompanion" IsVisible="False" Margin="0,8,0,0"
+                                      Foreground="{DynamicResource TextLightBrush}">
+                                <TextBlock Text="{loc:Str modmgr_3d_on_mod}" TextWrapping="Wrap"/>
+                            </CheckBox>
+                            <StackPanel x:Name="Default3dOutfitRow" IsVisible="False" Margin="0,8,0,0" HorizontalAlignment="Left" MinWidth="220">
+                                <TextBlock Text="{loc:Str modmgr_label_3d_outfit}" FontSize="11"
+                                           Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,3"/>
+                                <ComboBox x:Name="CmbDefault3dOutfit" Theme="{StaticResource DarkComboBoxStyle}"
+                                          Foreground="{DynamicResource TextLightBrush}" MinHeight="30"
+                                          HorizontalAlignment="Stretch"/>
+                            </StackPanel>
                             <!-- Owner, 2026-09-24: a stored preset reloads on EVERY switch, so say so out loud. -->
                             <TextBlock Text="{loc:Str modmgr_defaults_tooltip}" FontSize="11" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextMutedBrush}" Margin="0,6,0,0"/>

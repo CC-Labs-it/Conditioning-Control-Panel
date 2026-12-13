@@ -365,7 +365,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             // layered-window compositor bug and has no X11 twin.
             ScalingChanged += OnScalingSettled;
             Closed += OnClosedCleanup;
-            Opened += (_, _) => { ApplyInputRegion(); StartTopmostWatch(OperatingSystem.IsWindows() && TryGetPlatformHandle()?.HandleDescriptor == "HWND" && TryGetPlatformHandle()?.Handle != IntPtr.Zero); };
+            Closed += (_, _) => { _windowsInputPoll?.Stop(); _windowsInputPoll = null; };
+            Opened += (_, _) => { ApplyInputRegion(); SyncWindowsInputPoll(); StartTopmostWatch(OperatingSystem.IsWindows() && TryGetPlatformHandle()?.HandleDescriptor == "HWND" && TryGetPlatformHandle()?.Handle != IntPtr.Zero); };
             // WPF Bubble.cs:666/757 opens the bubble layer to clicks only while the ask chips show.
             _bubbleCanvas.PropertyChanged += (_, e) => { if (e.Property == IsHitTestVisibleProperty) ApplyInputRegion(); };
 
@@ -393,6 +394,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             if (change.Property != IsVisibleProperty) return;
             try
             {
+                SyncWindowsInputPoll();
                 if (IsVisible) { StartAlive(); StartGlassWatch(); return; }
                 StopGlassWatch();
                 StopAlive();

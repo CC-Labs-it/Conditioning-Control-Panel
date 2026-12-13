@@ -102,6 +102,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             return Loc.Get("remote_browser_unavailable");
         }
 
+        /// <summary>A web video page the companion opened goes into the Library's media log, marked as the
+        /// companion's, named by its pool title (else its address slug). Logged when the page is asked for,
+        /// so a link that never plays can still be found there (preview bug 30 request).</summary>
+        internal static void LogCompanionWebVideo(string url, string? title)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(title))
+                {
+                    var pool = CoreMods.Service?.GetVideoLinks();
+                    if (pool != null)
+                        foreach (var kv in pool)
+                            if (string.Equals(kv.Value?.Trim(), url.Trim(), StringComparison.OrdinalIgnoreCase)) { title = kv.Key; break; }
+                }
+                if (string.IsNullOrWhiteSpace(title)) title = ConditioningControlPanel.Helpers.HtUrlHelper.DeriveTitleFromUrl(url);
+                App.MediaHistory?.RecordCompanionLink(url, title);
+            }
+            catch (Exception ex) { Log.Debug("MediaHistory: companion web video not logged: {Error}", ex.Message); }
+        }
+
         /// <summary>WPF App.AiEffects.cs:82-113 (MediaCommand.HypnoTubeSurface): opens an AI-requested
         /// HypnoTube video in the embedded browser takeover. Refused when another web host owns the
         /// screen, offline, or the browser has no engine (never falls back to an external browser).</summary>
@@ -121,6 +141,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (NavigateToUrlInBrowser(url, autoPlayFullscreen: true, userInitiated: false))
             {
                 Log.Information("MediaCommand: AI HypnoTube video opened on {Host}", ConditioningControlPanel.Services.Logging.UrlLog.Host(url));
+                LogCompanionWebVideo(url, null);
                 return true;
             }
             ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.OnMediaStopped("navigation-failed");

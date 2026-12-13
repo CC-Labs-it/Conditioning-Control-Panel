@@ -763,6 +763,24 @@ namespace ConditioningControlPanel.Models
         [JsonProperty("nickname")] public string Nickname { get; set; } = "";
         /// <summary>Last name we saw for this key, so the UI can list remembered-but-absent toys.</summary>
         [JsonProperty("name")] public string LastKnownName { get; set; } = "";
+        /// <summary>
+        /// Preview bug 42: this toy's own timing against the others, in milliseconds. Positive sends
+        /// its audio sync EARLIER (a toy that buzzes behind the video), negative later. Only sources
+        /// that know the future can honour it (the audio-sync track is read ahead of playback);
+        /// live events and every stop ignore it. 0 = on time, steps of <see cref="LeadStepMs"/>.
+        /// </summary>
+        [JsonProperty("lead_ms")] public int LeadMs { get; set; }
+
+        public const int LeadStepMs = 100;
+        public const int MinLeadMs = -2000;
+        public const int MaxLeadMs = 10000;
+
+        /// <summary>Clamp to the range and round to the nearest 100 ms step.</summary>
+        public static int ClampLead(int ms)
+        {
+            var clamped = Math.Clamp(ms, MinLeadMs, MaxLeadMs);
+            return (int)Math.Round(clamped / (double)LeadStepMs, MidpointRounding.AwayFromZero) * LeadStepMs;
+        }
     }
 
     public class HapticProviderConfig

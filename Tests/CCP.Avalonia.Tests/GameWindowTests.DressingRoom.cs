@@ -148,6 +148,192 @@ public sealed partial class GameWindowTests
         }
     });
 
+    /// <summary>Preview bug 47: the room's own sounds ignored the app's master volume (a desk run at master 0 heard
+    /// every pick). Init carries the master as 0..1, a move while the room is down reaches the page at once, and a
+    /// closed room hears nothing more.</summary>
+    [Fact]
+    public void DressingRoom_InitCarriesTheMasterVolume_AndAMoveReachesTheOpenRoomOnly() => RunSheet((shell, launcher, sent) =>
+    {
+        var (oldPanel, oldUrl) = (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl);
+        var s = CoreSettings.Current;
+        var oldMaster = s.MasterVolume;
+        try
+        {
+            DressingRoomHost.PanelDoor = () => shell;
+            DressingRoomHost.PageUrl = () => new Uri("http://127.0.0.1/dressing/room/index.html");
+            s.MasterVolume = 0;
+            launcher.Hide();
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(DressingRoomHost.Open());
+            var view = DressingRoomHost.OpenView!;
+            view.Posted += json => sent.Add(JObject.Parse(json));
+            view.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            Assert.Equal(0.0, (double)sent.Last(o => (string?)o["type"] == "init")["master"]!);
+
+            s.MasterVolume = 40;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0.4, (double)sent.Last(o => (string?)o["type"] == "volume")["master"]!, 3);
+
+            DressingRoomHost.CloseFor(DressingRoomHost.CloseBack);
+            Dispatcher.UIThread.RunJobs();
+            var before = sent.Count(o => (string?)o["type"] == "volume");
+            s.MasterVolume = 90;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(before, sent.Count(o => (string?)o["type"] == "volume"));
+        }
+        finally
+        {
+            DressingRoomHost.CloseForPanic();
+            s.MasterVolume = oldMaster;
+            (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl) = (oldPanel, oldUrl);
+        }
+    });
+
+    /// <summary>Round 3 (SOD, 2026-12-13): a rolled look can be bookmarked to save for. The page sends the look, the host
+    /// keeps it whole (never clamped: its pieces are the unowned ones), the next init hands it back, and null drops it.</summary>
+    [Fact]
+    public void DressingRoom_KeepsTheBookmarkedLookWholeAndHandsItBack() => RunSheet((shell, launcher, sent) =>
+    {
+        var (oldPanel, oldUrl, oldRead, oldKeep, oldClamp) = (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl,
+            DressingRoomHost.SavedSaveForLook, DressingRoomHost.KeepSaveForLook, DressingRoomHost.Clamp);
+        string kept = "";
+        int keeps = 0;
+        try
+        {
+            DressingRoomHost.PanelDoor = () => shell;
+            DressingRoomHost.PageUrl = () => new Uri("http://127.0.0.1/dressing/room/index.html");
+            DressingRoomHost.SavedSaveForLook = () => kept;
+            DressingRoomHost.KeepSaveForLook = json => { kept = json; keeps++; };
+            DressingRoomHost.Clamp = _ => null;   // an account that owns nothing: the worn look would be emptied
+            launcher.Hide();
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(DressingRoomHost.Open());
+            var view = DressingRoomHost.OpenView!;
+            view.Posted += json => sent.Add(JObject.Parse(json));
+            view.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            Assert.Equal(JTokenType.Null, sent.Last(o => (string?)o["type"] == "init")["saveForLook"]!.Type);
+
+            view.HandleMessage("{\"type\":\"save-for-look\",\"look\":{\"v\":1,\"look\":\"custom\",\"parts\":[\"w:zara_top\",\"w:boots_kiera\"],\"hair\":\"lyra\",\"tints\":{},\"morphs\":{}}}");
+            Assert.Equal(1, keeps);
+            Assert.Contains("w:boots_kiera", kept);                  // kept whole, unowned pieces and all
+            view.HandleMessage("{\"type\":\"save-for-look\",\"look\":{\"v\":9}}");   // not a record: ignored
+            Assert.Equal(1, keeps);
+
+            DressingRoomHost.CloseForPanic();
+            sent.Clear();
+            Assert.True(DressingRoomHost.Open());
+            view.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            Dispatcher.UIThread.RunJobs();
+            var init = sent.Last(o => (string?)o["type"] == "init");
+            Assert.Equal("lyra", (string?)init["saveForLook"]!["hair"]);
+
+            view.HandleMessage("{\"type\":\"save-for-look\",\"look\":null}");
+            Assert.Equal("", kept);
+            Assert.Equal(2, keeps);
+        }
+        finally
+        {
+            DressingRoomHost.CloseForPanic();
+            (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl, DressingRoomHost.SavedSaveForLook, DressingRoomHost.KeepSaveForLook, DressingRoomHost.Clamp) =
+                (oldPanel, oldUrl, oldRead, oldKeep, oldClamp);
+        }
+    });
+
+    /// <summary>Round 3 (Mort): her saved outfit slots. The page sends the whole list, the host keeps it checked, and the
+    /// next init hands it back.</summary>
+    [Fact]
+    public void DressingRoom_KeepsHerSavedOutfitSlotsAndHandsThemBack() => RunSheet((shell, launcher, sent) =>
+    {
+        var (oldPanel, oldUrl, oldRead, oldKeep) = (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl, DressingRoomHost.SavedOutfits, DressingRoomHost.KeepOutfits);
+        string kept = "";
+        try
+        {
+            DressingRoomHost.PanelDoor = () => shell;
+            DressingRoomHost.PageUrl = () => new Uri("http://127.0.0.1/dressing/room/index.html");
+            DressingRoomHost.SavedOutfits = () => kept;
+            DressingRoomHost.KeepOutfits = json => kept = json;
+            launcher.Hide();
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(DressingRoomHost.Open());
+            var view = DressingRoomHost.OpenView!;
+            view.Posted += json => sent.Add(JObject.Parse(json));
+            view.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            Assert.Empty(sent.Last(o => (string?)o["type"] == "init")["slots"]!);
+
+            view.HandleMessage("{\"type\":\"slots\",\"list\":[null,{\"v\":1,\"look\":\"custom\",\"parts\":[\"w:zara_top\"],\"hair\":\"own\",\"tints\":{},\"morphs\":{}},{\"v\":3}]}");
+            Assert.StartsWith("[null,{", kept);
+            view.HandleMessage("{\"type\":\"slots\",\"list\":\"nope\"}");   // not a list: ignored
+            Assert.StartsWith("[null,{", kept);
+
+            DressingRoomHost.CloseForPanic();
+            sent.Clear();
+            Assert.True(DressingRoomHost.Open());
+            view.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            Dispatcher.UIThread.RunJobs();
+            var slots = (JArray)sent.Last(o => (string?)o["type"] == "init")["slots"]!;
+            Assert.Equal(2, slots.Count);
+            Assert.Equal(JTokenType.Null, slots[0].Type);
+            Assert.Equal("w:zara_top", (string?)slots[1]["parts"]![0]);
+        }
+        finally
+        {
+            DressingRoomHost.CloseForPanic();
+            (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl, DressingRoomHost.SavedOutfits, DressingRoomHost.KeepOutfits) = (oldPanel, oldUrl, oldRead, oldKeep);
+        }
+    });
+
+    /// <summary>Round 3 (Mort): a photo of her from the room goes to the Pictures folder the season card uses, and the
+    /// page hears where. Only a real PNG is saved.</summary>
+    [Fact]
+    public void DressingRoom_SavesAPhotoOfHerAsAPngAndSaysWhere() => RunSheet((shell, launcher, sent) =>
+    {
+        var (oldPanel, oldUrl, oldSave) = (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl, DressingRoomHost.SavePhoto);
+        var saved = new List<(byte[] Bytes, string Name)>();
+        try
+        {
+            DressingRoomHost.PanelDoor = () => shell;
+            DressingRoomHost.PageUrl = () => new Uri("http://127.0.0.1/dressing/room/index.html");
+            DressingRoomHost.SavePhoto = (bytes, name) => { saved.Add((bytes, name)); return "C:/x/" + name; };
+            launcher.Hide();
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(DressingRoomHost.Open());
+            var view = DressingRoomHost.OpenView!;
+            view.Posted += json => sent.Add(JObject.Parse(json));
+            view.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+
+            var png = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3 };
+            view.HandleMessage("{\"type\":\"photo\",\"png\":\"data:image/png;base64," + Convert.ToBase64String(png) + "\"}");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Single(saved);
+            Assert.Equal(png, saved[0].Bytes);
+            Assert.StartsWith("CCP companion ", saved[0].Name);
+            Assert.EndsWith(".png", saved[0].Name);
+            var said = sent.Last(o => (string?)o["type"] == "photo-saved");
+            Assert.True((bool)said["ok"]!);
+            Assert.Equal("ConditioningControlPanel", (string?)said["folder"]);
+
+            // not a PNG: nothing is written, the page hears it failed
+            view.HandleMessage("{\"type\":\"photo\",\"png\":\"data:image/png;base64," + Convert.ToBase64String(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9 }) + "\"}");
+            view.HandleMessage("{\"type\":\"photo\",\"png\":\"data:text/html;base64,PGI+\"}");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Single(saved);
+            Assert.False((bool)sent.Last(o => (string?)o["type"] == "photo-saved")["ok"]!);
+        }
+        finally
+        {
+            DressingRoomHost.CloseForPanic();
+            (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl, DressingRoomHost.SavePhoto) = (oldPanel, oldUrl, oldSave);
+        }
+    });
+
     /// <summary>Lane zroomload (owner 2026-12-10, "load behind the scenes"): the hanger showing warms the room hidden
     /// once the show is off the screen, a press then opens that page with no second load, and a room nobody opens is let
     /// go after ReleaseAfter (the next press loads it again).</summary>

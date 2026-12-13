@@ -37,4 +37,21 @@ public class DressingRoomShopTests
         var refusal = JObject.Parse("{\"ok\":false,\"reason\":\"insufficient\",\"sp\":10}");
         Assert.Same(refusal, DressingRoomShop.Trim(refusal));
     }
+
+    /// <summary>Round 3 (SOD, 2026-12-13): the room puts one of her pieces on the account's saving-for list, the Prize
+    /// Counter's own goal; it may set her rows or clear the goal, never set another row, and it hears the goal back.</summary>
+    [Fact]
+    public void TheRoomSavesForHerRowsOnTheCountersOwnGoal()
+    {
+        Assert.True(DressingRoomShop.Allows(PrizeCounterRelay.OpGoal, new JObject { ["itemId"] = "av3d.wear.zara-top" }));
+        Assert.True(DressingRoomShop.Allows(PrizeCounterRelay.OpGoal, new JObject { ["itemId"] = JValue.CreateNull() }));
+        Assert.False(DressingRoomShop.Allows(PrizeCounterRelay.OpGoal, new JObject { ["itemId"] = "kart.paint.hearts" }));
+        Assert.False(DressingRoomShop.Allows(PrizeCounterRelay.OpGoal, new JObject { ["itemId"] = "av3d.hair.monica" }));   // free, never sold
+        Assert.False(DressingRoomShop.Allows(PrizeCounterRelay.OpGoal, new JObject { ["itemId"] = 7 }));
+
+        var state = JObject.Parse("{\"ok\":true,\"sp\":900,\"goal\":\"fx.bubble.spiral\",\"tabs\":[{\"id\":\"av3d\",\"shelves\":[]}]}");
+        Assert.Equal("fx.bubble.spiral", (string?)DressingRoomShop.Trim(state)["goal"]);   // the room says "saving for something else"
+        var none = JObject.Parse("{\"ok\":true,\"goal\":null,\"tabs\":[]}");
+        Assert.Equal(JTokenType.Null, DressingRoomShop.Trim(none)["goal"]!.Type);
+    }
 }

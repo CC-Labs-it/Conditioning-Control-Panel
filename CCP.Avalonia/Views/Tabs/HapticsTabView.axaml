@@ -334,6 +334,22 @@
                                    VerticalAlignment="Center"/>
                     </Grid>
 
+                    <!-- timing (preview bug 42): this toy's audio sync earlier or later than the
+                         others, a tenth of a second per step; the words sit above the slider so a
+                         long translation never squeezes it -->
+                    <StackPanel Margin="0,0,0,6" ToolTip.Tip="{loc:Str haptics_timing_tip}">
+                        <Grid ColumnDefinitions="Auto,*">
+                            <TextBlock Text="{loc:Str haptics_timing}" Foreground="{DynamicResource TextMutedBrush}"
+                                       FontSize="11" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock Grid.Column="1" Text="{Binding TimingText}" Foreground="{DynamicResource PinkBrush}"
+                                       FontSize="11" FontWeight="Bold" HorizontalAlignment="Right"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        </Grid>
+                        <Slider Theme="{StaticResource PinkSlider}" Minimum="-20" Maximum="100"
+                                TickFrequency="1" IsSnapToTickEnabled="True"
+                                VerticalAlignment="Center" Value="{Binding TimingTenths, Mode=TwoWay}"/>
+                    </StackPanel>
+
                     <Button Theme="{StaticResource Aero2Button}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                             Background="Transparent" Foreground="{DynamicResource PinkBrush}"
                             BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1"

@@ -218,6 +218,10 @@ public sealed class GeneralDisplayStartupTests
 
                 var section = new GeneralSettingsSection();
                 host = new Window { Width = 760, Height = 900, Content = section };
+                // The pointer rests on each box after its click, and ToolTipService opens that row's tooltip on a
+                // real 400 ms timer; on a slow runner it covered the row below, so the next click hit the tooltip
+                // (core-linux, CI run 49098592338; ContentHitTestTests met the same). Tooltips are not under test.
+                ToolTip.SetServiceEnabled(host, false);
                 host.Show();
                 Dispatcher.UIThread.RunJobs();
                 await body(section, asked, host);

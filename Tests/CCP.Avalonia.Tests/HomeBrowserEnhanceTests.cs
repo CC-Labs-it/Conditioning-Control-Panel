@@ -445,8 +445,12 @@ public class HomeBrowserEnhanceTests
         Assert.Contains("v.pause()", Assert.Single(scripts));
     });
 
+    // This test and the two below build a WebHost, so they run on the Avalonia test dispatcher like the rest of the
+    // class. Built on the xunit worker thread, the WebHost's XAML touched Avalonia's property store while other tests
+    // used it on the dispatcher thread, and the store threw "Source array was not long enough" (windows shard,
+    // CI run 49105447693, and before on avalonia-port/topic-6, run 49027439845).
     [Fact]
-    public void EnhancementCleanupStopsPlayingAudio()
+    public void EnhancementCleanupStopsPlayingAudio() => AvaloniaTestDispatcher.Run(() =>
     {
         var previous = CoreAudio.PlayStoppableProvider;
         var master = CoreSettings.Current.MasterVolume;
@@ -468,7 +472,7 @@ public class HomeBrowserEnhanceTests
             Assert.Equal(2, stops);
         }
         finally { CoreAudio.PlayStoppableProvider = previous; CoreSettings.Current.MasterVolume = master; File.Delete(path); }
-    }
+    });
 
     [Fact]
     public void BubbleBurstReleasesTheFieldItStartedOnStop() => AvaloniaTestDispatcher.Run(() =>
@@ -487,7 +491,7 @@ public class HomeBrowserEnhanceTests
     });
 
     [Fact]
-    public void AudioDuckingIsReleasedOnCompletionAndCleanup()
+    public void AudioDuckingIsReleasedOnCompletionAndCleanup() => AvaloniaTestDispatcher.Run(() =>
     {
         var player = CoreAudio.PlayStoppableProvider;
         var duck = CoreAudio.DuckProvider;
@@ -541,10 +545,10 @@ public class HomeBrowserEnhanceTests
             CoreSettings.Current.AudioDuckingEnabled = enabled; CoreSettings.Current.DuckingLevel = level;
             File.Delete(path);
         }
-    }
+    });
 
     [Fact]
-    public void PlayingClipFollowsMasterVolumeUntilStopped()
+    public void PlayingClipFollowsMasterVolumeUntilStopped() => AvaloniaTestDispatcher.Run(() =>
     {
         var (live, stoppable, master) = (BrowserEnhancementDispatcher.LiveClipPlayer, CoreAudio.PlayStoppableProvider, CoreSettings.Current.MasterVolume);
         var path = Path.GetTempFileName();
@@ -570,7 +574,7 @@ public class HomeBrowserEnhanceTests
             (BrowserEnhancementDispatcher.LiveClipPlayer, CoreAudio.PlayStoppableProvider, CoreSettings.Current.MasterVolume) = (live, stoppable, master);
             File.Delete(path);
         }
-    }
+    });
 
     /// <summary>WPF AudioService.PlaySound (:829-833) keeps ONE clip slot and stops it first: a Deeper play-audio
     /// clip (RealActionDispatcher.cs:159) and the companion's Audio effect (App.AiEffects.cs:80) stop each other, and

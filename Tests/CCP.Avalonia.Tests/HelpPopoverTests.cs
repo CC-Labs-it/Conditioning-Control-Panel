@@ -296,6 +296,57 @@ public sealed class HelpPopoverTests
         return Task.CompletedTask;
     });
 
+    /// <summary>The pointer comes back onto the "?" while the card is still fading out. The hover starts the open
+    /// timer, then the fade ends and the popup's Closed fires; Closed used to stop that timer, so the card never
+    /// came back until the pointer left and returned (windows shard, CI run 49105447693, where the fade ran
+    /// past the test's 320 ms wait on a loaded runner). Here the fade is ended on purpose in that order.</summary>
+    [Fact]
+    public Task A_hover_during_the_close_fade_still_opens_the_card() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        EnsureAvalonia();
+        var allowed = PopupOpenFx.Allowed;
+        PopupOpenFx.Allowed = () => true;   // the close fade runs whatever the runner's motion level
+        var button = new Button { Name = "HelpButton", Content = "?", Width = 44, Height = 44 };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 24, Margin = new Thickness(24) };
+        row.Children.Add(button);
+        row.Children.Add(new Border { Width = 240, Height = 180, Background = Brushes.Transparent });
+        var host = new DeactivationProbeWindow { Width = 720, Height = 420, Content = row };
+        try
+        {
+            HelpPopover.Attach(button, HelpContentService.GetContent("Scheduler"));
+            host.Show();
+            Dispatcher.UIThread.RunJobs();
+            Move(host, button);
+            await WaitForOpen(button);
+            Assert.True(HelpPopover.IsOpen(button));
+
+            host.MouseMove(OutsidePopup(HelpPopover.PopupContent(button)!, host), RawInputModifiers.None);
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+            do { await Task.Delay(20); Dispatcher.UIThread.RunJobs(); }
+            while (HelpPopover.IsOpen(button) && DateTime.UtcNow < deadline);
+            Assert.False(HelpPopover.IsOpen(button));
+            var instanceProperty = (AvaloniaProperty)typeof(HelpPopover)
+                .GetField("InstanceProperty", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+            var instance = button.GetValue(instanceProperty)!;
+            var popup = (FadePopup)instance.GetType().GetField("_popup", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(instance)!;
+            Assert.True(popup.IsClosing, "the card should still be fading out");
+
+            Move(host, button);          // the hover starts the open timer while the fade runs
+            FadePopup.SettleAll();       // then the fade ends and the popup's Closed fires
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(popup.IsOpen);
+            await WaitForOpen(button);
+            Assert.True(HelpPopover.IsOpen(button), "a hover during the close fade never opened the card");
+        }
+        finally
+        {
+            PopupOpenFx.Allowed = allowed;
+            HelpPopover.Clear(button);
+            host.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+    });
+
     private static void EnsureAvalonia()
     {
         Assert.True(AvaloniaTestDispatcher.IsDispatcherThread);

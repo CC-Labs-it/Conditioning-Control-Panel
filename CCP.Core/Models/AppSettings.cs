@@ -447,6 +447,34 @@ namespace ConditioningControlPanel.Models
             set { _avatar3dLook = value ?? ""; OnPropertyChanged(); }
         }
 
+        private string _avatar3dSaveForLook = "";
+        /// <summary>The look the player bookmarked in the dressing room to save for (round 3, SOD 2026-12-13): a look
+        /// record like <see cref="Avatar3dLook"/>, kept whole (its pieces are the ones not owned yet). The Prize Counter's
+        /// one saving-for goal walks through its pieces; the room moves it on. Empty = no bookmark. This machine only.</summary>
+        public string Avatar3dSaveForLook
+        {
+            get => _avatar3dSaveForLook;
+            set { _avatar3dSaveForLook = value ?? ""; OnPropertyChanged(); }
+        }
+
+        private string _avatar3dOutfits = "";
+        /// <summary>Her saved outfits (round 3, Mort): the dressing room's numbered quick slots, a JSON array of look
+        /// records or nulls, per Services/Companion/Avatar3dOutfitSlots. Empty = none. This machine only.</summary>
+        public string Avatar3dOutfits
+        {
+            get => _avatar3dOutfits;
+            set { _avatar3dOutfits = value ?? ""; OnPropertyChanged(); }
+        }
+
+        private bool _avatar3dDoorHintSeen;
+        /// <summary>True once the 3D companion has said where her dressing room is (preview bug 48: the coat hanger under
+        /// the tube was hard to find for anyone not told). She says it once, the first time the hanger shows.</summary>
+        public bool Avatar3dDoorHintSeen
+        {
+            get => _avatar3dDoorHintSeen;
+            set { _avatar3dDoorHintSeen = value; OnPropertyChanged(); }
+        }
+
         private string _chessLook = "";
         /// <summary>
         /// What the player's chess men wear (7.2 shop, Services/PieceByPiece/PbpLookRules), JSON
@@ -2561,6 +2589,28 @@ namespace ConditioningControlPanel.Models
         {
             get => _modDefaultAssetPreset;
             set { _modDefaultAssetPreset = new Dictionary<string, string>(value ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase); OnPropertyChanged(); }
+        }
+
+        private Dictionary<string, string> _modDefault3dOutfit = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>Per mod id, the 3D companion's saved outfit slot ("1" to "6", <see cref="Avatar3dOutfits"/>) to put on
+        /// her on switching to it (round 3, Mort), picked in the Customise window. Same rules as the presets above
+        /// ("" = Keep current on purpose, a missing key = never chosen). Local only.</summary>
+        [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+        public Dictionary<string, string> ModDefault3dOutfit
+        {
+            get => _modDefault3dOutfit;
+            set { _modDefault3dOutfit = new Dictionary<string, string>(value ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase); OnPropertyChanged(); }
+        }
+
+        private Dictionary<string, bool> _mod3dCompanion = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>Per mod id, true when the player ticked the 3D companion for a mod whose registry row does not carry
+        /// her (owner pick 2026-12-13, preview bug 31; Services/Companion/Avatar3dOnMod). Off is the default and is not
+        /// kept. Local only.</summary>
+        [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+        public Dictionary<string, bool> Mod3dCompanion
+        {
+            get => _mod3dCompanion;
+            set { _mod3dCompanion = new Dictionary<string, bool>(value ?? new Dictionary<string, bool>(), StringComparer.OrdinalIgnoreCase); OnPropertyChanged(); }
         }
 
         private Dictionary<string, int> _modAvatarSet = new(StringComparer.OrdinalIgnoreCase);

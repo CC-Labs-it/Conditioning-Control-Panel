@@ -99,6 +99,18 @@ public sealed class SubliminalWhisperShowTests
         });
     }
 
+    // Preview bug 6: ducks are one shared count, so a whisper that did not duck (ducking off) must not release
+    // one: its release ended the duck another owner still held (KeywordTriggerHead.DuckBriefly has the same rule).
+    [Fact]
+    public void A_whisper_that_did_not_duck_releases_no_duck() => With(audible: true, roll: 0.5, run =>
+    {
+        CoreSettings.Current.AudioDuckingEnabled = false;
+        SubliminalWhisperShow.PlayTriggerAudio("freeze");
+        Assert.Equal(new[] { "play freeze.mp3 whisper" }, run.Log);
+        foreach (var t in run.Timers.ToArray()) t.Then();
+        Assert.DoesNotContain("unduck", run.Log);
+    });
+
     private static void Fire(Run run, int ms)
     {
         var i = run.Timers.FindIndex(t => t.Ms == ms);

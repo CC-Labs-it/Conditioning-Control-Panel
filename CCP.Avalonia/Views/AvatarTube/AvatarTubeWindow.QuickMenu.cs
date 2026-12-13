@@ -51,6 +51,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         {
             Wire("MenuItemTalkToBambi", OpenChatInput);
             Wire("MenuItemRainWardrobe", () => { if (RainGateOn() && RainHoldsV2Slot()) Platform.RainWardrobeHost.Open(_parentWindow); });   // WPF CirceEmotes.cs:317
+            Wire("MenuItemDressingRoom", OnMenuDressingRoom);   // preview bug 48: her room, also from the menu
             Wire("MenuItemEngine", OnMenuEngine);
             Wire("MenuItemTriggerMode", OnMenuTriggerMode);
             Wire("MenuItemBambiTakeover", OnMenuTakeover);
@@ -222,6 +223,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 // WPF IsRainLookActive (CirceEmotes.cs:306): RainV2Gate is off in this release, so no door and no unbaked Apply.
                 wardrobe.IsVisible = RainGateOn() && Services.Companion.AvatarGenerationRule.IsV2(s.AvatarGeneration)
                     && RainHoldsV2Slot();
+            if (QuickItem("MenuItemDressingRoom") is { } dressing)
+                dressing.IsVisible = DressingDoorShown;   // the same rule as the hanger (DressingRoom.DoorOpen)
 
             if (QuickItem("MenuItemTalkToBambi") is { } talk)
             {

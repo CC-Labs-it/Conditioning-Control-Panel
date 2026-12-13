@@ -68,6 +68,37 @@ public sealed class EnhancementsNoArtTests
         return Task.CompletedTask;
     });
 
+    /// <summary>Preview bug 19: every Skill Tree icon carries settled snow. A node is a plain rounded Border with no name
+    /// and no hand of its own, so the snow finder skipped all of them; each node is a ledge on purpose.</summary>
+    [Fact]
+    public Task Every_Skill_Tree_icon_is_a_ledge() => WithSettings(s =>
+    {
+        var tab = new EnhancementsTabView();
+        var skills = new[] { "lucky_bimbo", "sparkle_boost_2", "pink_hours" }.Select(id => SkillDefinition.All.Single(x => x.Id == id)).ToList();
+        foreach (var k in skills) tab.ArtCache[k.Id] = null;       // locked, purchasable and owned
+        var nodes = skills.Select(tab.Node).ToList();
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 20, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        foreach (var n in nodes) row.Children.Add(n);
+        var layer = new Border { IsHitTestVisible = false };
+        var root = new Grid { Width = 700, Height = 400, Children = { row, layer } };
+        var window = new Window { Width = 700, Height = 400, Content = root };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            var found = new List<ConditioningControlPanel.Avalonia.Views.Overlays.SnowEdges.Found>();
+            ConditioningControlPanel.Avalonia.Views.Overlays.SnowEdges.Find(root, layer, found);
+            foreach (var n in nodes)
+            {
+                var clip = n.GetLogicalChildren().OfType<Border>().Single(b => b.ClipToBounds);
+                var edge = Assert.Single(found, f => ReferenceEquals(f.Element, clip));
+                Assert.False(ConditioningControlPanel.Avalonia.Views.Overlays.SnowEdges.IsCovered(root, clip, edge.Bounds));
+            }
+        }
+        finally { window.Close(); }
+    });
+
     [Fact]
     public Task LockedNodeWithoutArtBlursItsTierGradient() => WithSettings(s =>
     {

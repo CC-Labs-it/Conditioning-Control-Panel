@@ -10,6 +10,8 @@
 import { carrier } from '../../shared/carrier.js';
 import { bootStage, TINTS, HAIR_PRESETS, EYE_PRESETS, START_OUTFIT, timeline, mark, breath } from './boot.js';
 import { createShop, refusalText } from './shop.js';
+import { SLOT, CLASH, isUnder, putOnPieces, takesOff, takesOffLine, masterGain, cheapestOf, lookStep, putSlot, SLOTS_BASIC, SLOTS_PRIME,
+  putOnWorn, keepWearable, withAppExcludes } from './rules.js';
 import { SKIN_PRESETS, NAIL_PRESETS, LIP_PRESETS, BLUSH_PRESETS, SHADOW_PRESETS } from '../viewer/stage/makeup.js';
 
 const $ = (id) => document.getElementById(id);
@@ -29,7 +31,9 @@ const ICON = {
   full: svg('M12 3.2a1.9 1.9 0 1 0 .01 0M9 8.5h6l1 6h-1.6l-.6 6.3h-3.6l-.6-6.3H8z', { fill: true }),
   half: svg('M12 3.4a2.6 2.6 0 1 0 .01 0M6.5 20.5c0-6 2-9.5 5.5-9.5s5.5 3.5 5.5 9.5z', { fill: true }),
   face: svg('M12 3.5c4.2 0 7 3 7 7.6 0 5-3.2 9.4-7 9.4s-7-4.4-7-9.4c0-4.6 2.8-7.6 7-7.6zM9 11h.01M15 11h.01M9.5 15.2c1.6 1.2 3.4 1.2 5 0'),
+  feet: svg('M9 3.5v9.2L4.6 15c-1 .5-1.6 1.4-1.6 2.5V19h18v-1.6c0-1.5-1.1-2.6-2.6-2.8L14 14V3.5z', { fill: true }),
   turn: svg('M19.5 12a7.5 7.5 0 1 1-2.6-5.7M19.8 3.8v3.4h-3.4'),
+  photo: svg('M4 8.5h3.2L8.8 6h6.4l1.6 2.5H20v10H4zM12 11a3 3 0 1 0 .01 0'),
   wave: svg('M8 13V6.2a1.4 1.4 0 0 1 2.8 0V11m0-.5V4.6a1.4 1.4 0 0 1 2.8 0V11m0-.4V6a1.4 1.4 0 0 1 2.8 0v8.2c0 3.6-2.4 6.3-5.9 6.3-2.6 0-4-1-5.4-3.4L4 13.4a1.5 1.5 0 0 1 2.6-1.5L8 14'),
   giggle: svg('M12 3.5a8.5 8.5 0 1 0 .01 0M8 10.5c.8-1 1.7-1 2.5 0M13.5 10.5c.8-1 1.7-1 2.5 0M7.8 14c2.4 3.3 6 3.3 8.4 0z'),
   cheer: svg('M12 3.5l2.3 5.2 5.7.6-4.3 3.8 1.3 5.6-5-3-5 3 1.3-5.6L4 9.3l5.7-.6z'),
@@ -52,12 +56,14 @@ const log = (level, msg) => post({ type: 'log', level, msg: String(msg) });
 host?.addEventListener('message', (e) => {
   const m = e.data;
   if (!m || typeof m.type !== 'string') return;
-  if (m.type === 'init') { gentle = !!m.gentle; document.body.classList.toggle('gentle', gentle); wearSaved(m.look || null); opened(); shop.refresh(); }
+  if (m.type === 'init') { gentle = !!m.gentle; document.body.classList.toggle('gentle', gentle); setMaster(m.master); saveLook = m.saveForLook || null; slots = Array.isArray(m.slots) ? m.slots : []; wearSaved(m.look || null); opened(); shop.refresh(); }
+  else if (m.type === 'volume') setMaster(m.master);
+  else if (m.type === 'photo-saved') photoSaved(m);
   else if (m.type === 'reset') { endReveal(); putBack(); post({ type: 'ready', protocol: 1 }); }
 });
 // her shop: which pieces are sold, their prices, what the account owns (./shop.js, through the same host)
 const shop = createShop(host);
-shop.onChange(() => { if (st && look) { paintRack(0); paintDock(); } });
+shop.onChange(() => { if (st && look) { paintRack(0); paintDock(); advanceSaveLook(); } });
 
 // ============================================================ loading behind the scenes (lane zroomload)
 // The page may be loaded before anyone opens the room (the host warms it while the app is idle), and an open may come
@@ -124,12 +130,7 @@ function pauseSoon() {
 }
 
 // ============================================================ the catalogue, read from her files at load
-const SLOT = { top: 'top', bottom: 'bottom', dress: 'dress', full: 'full', legwear: 'legs', legs: 'legs', feet: 'shoes', shoes: 'shoes',
-  hands: 'hands', belt: 'belt', neck: 'neck', ears: 'ears', under_top: 'utop', underwear_top: 'utop', under_bottom: 'ubot', underwear_bottom: 'ubot', underwear: 'uset' };
-const CLASH = { top: ['top', 'dress', 'full'], bottom: ['bottom', 'dress', 'full'], dress: ['dress', 'top', 'bottom', 'full'], full: ['full', 'dress', 'top', 'bottom'],
-  utop: ['utop', 'uset'], ubot: ['ubot', 'uset'], uset: ['uset', 'utop', 'ubot'] };
-const UNCOVER = { utop: ['top', 'dress', 'full'], ubot: ['bottom', 'dress', 'full'], uset: ['top', 'bottom', 'dress', 'full'] };
-const isUnder = (s) => s === 'utop' || s === 'ubot' || s === 'uset';
+// SLOT, CLASH, UNCOVER and isUnder live in ./rules.js (with what a pick takes off), so node tests them.
 const FILTERS = [['all', 'All'], ['top', 'Tops'], ['bottom', 'Bottoms'], ['dress', 'Dresses'], ['legs', 'Legs'], ['shoes', 'Shoes'], ['extra', 'Extras'], ['under', 'Underwear']];
 const filterOf = (slot) => (slot === 'full' ? 'dress' : isUnder(slot) ? 'under' : ['top', 'bottom', 'dress', 'legs', 'shoes'].includes(slot) ? slot : 'extra');
 // What the picture of a piece shows: centre as a share of her height, metres covered, degrees round her.
@@ -164,6 +165,7 @@ function buildCatalogue() {
     cat.set(it.id, it);
   }
   for (const w of st.wearIndex.items || []) {
+    wearRules.set(w.id, w);
     // a bikini piece says slot "underwear" and sub "top" or "bottom"; what it hides tells the same story
     const hides = w.hides || [];
     let slot = SLOT[w.slot] || 'other';
@@ -229,13 +231,14 @@ function kept(l) {
 const worn = (id) => (cat.get(id)?.kind === 'hair' ? look.hair === id : cat.get(id)?.base ? !underReplaced(cat.get(id).slot) : look.pieces.includes(id));
 const underReplaced = (slot) => look.pieces.some((id) => { const s = cat.get(id).slot; return s === slot || s === 'uset'; });
 
-function putOn(id) {
-  const it = cat.get(id);
-  // same slot out; what the piece covers or replaces out; and a piece of underwear put on takes off what would hide it
-  const clash = [...(CLASH[it.slot] || [it.slot]), ...(it.clears || []), ...(!it.base ? UNCOVER[it.slot] || [] : [])];
-  look.pieces = look.pieces.filter((p) => !clash.includes(cat.get(p).slot) && !(cat.get(p).clears || []).includes(it.slot));
-  if (!it.base) look.pieces.push(id);
-}
+// same slot out; what the piece covers or replaces out; and a piece of underwear put on takes off what would hide it
+// then the wear index's pairs (her own and the app's, bug 28), so the add-ons get only what can be worn together
+function putOn(id) { look.pieces = putOnWorn(look.pieces, id, cat, wearRule); }
+// What a pick would take off her, the room's slot rules and the wear index's excludes together (preview bug 16: the
+// over-knee boots took the jeans and belt off with no word). The card names it before the pick.
+const wearRules = new Map();
+const wearRule = (wid) => withAppExcludes(wearRules.get(wid) || null);
+const offFor = (id) => (look && cat.get(id)?.kind === 'piece' ? takesOff(look.pieces, id, cat, wearRule) : []);
 function takeOff(id) { look.pieces = look.pieces.filter((p) => p !== id); }
 
 // ----- applying it to her. Built-in pieces, colours and sliders answer in the same frame; a hairstyle or a wear piece
@@ -287,10 +290,16 @@ function setMorphsNow() { const to = morphTarget(); for (const [n, v] of Object.
 const SOUND_KEY = 'ccp.dressingRoom.sound';
 let soundOn = (() => { try { return localStorage.getItem(SOUND_KEY) !== 'off'; } catch { return true; } })();
 function keepSound() { try { localStorage.setItem(SOUND_KEY, soundOn ? 'on' : 'off'); } catch { /* not kept: on again next open */ } }
+// The app's master volume (preview bug 47: the page played at full volume with the app's master at 0). The host sends
+// it in init and in a volume frame when it moves; every pop and her recorded laughs are scaled by it, and at 0 nothing
+// plays at all. Until a host says, full volume.
+let master = 1;
+function setMaster(v) { if (typeof v === 'number' && !Number.isNaN(v)) master = Math.min(1, Math.max(0, v)); }
+const roomGain = () => masterGain(master);
 const POPS = ['Pop.mp3', 'Pop2.mp3', 'Pop3.mp3'].map((f) => { const a = new Audio('./sfx/' + f); a.preload = 'auto'; return a; });
 function pop(i = 0, rate = 1, vol = 0.5, delay = 0) {
-  if (!soundOn) return;
-  const go = () => { const a = POPS[i % 3].cloneNode(); a.volume = vol; a.preservesPitch = false; a.playbackRate = rate; a.play().catch(() => {}); };
+  if (!soundOn || roomGain() <= 0) return;
+  const go = () => { const g = roomGain(); if (g <= 0) return; const a = POPS[i % 3].cloneNode(); a.volume = Math.min(1, vol * g); a.preservesPitch = false; a.playbackRate = rate; a.play().catch(() => {}); };
   if (delay) setTimeout(go, delay); else go();
 }
 function paintSound() { const b = $('sound'); b.setAttribute('aria-pressed', String(soundOn)); b.innerHTML = soundOn ? ICON.soundOn : ICON.soundOff; b.title = soundOn ? 'Sound on' : 'Sound off'; }
@@ -303,7 +312,7 @@ let lastReact = 0, reactN = 0;
 function emote(name, withSound = false) {
   if (!st?.life) return null;
   try {
-    if (name === 'giggle') return st.life.giggle({ sound: withSound && soundOn });
+    if (name === 'giggle') return st.life.giggle({ sound: withSound && soundOn && roomGain() > 0 });
     st.life.playEmote(name, null);
   } catch (e) { console.warn(e); }
   return null;
@@ -699,8 +708,10 @@ function card(it) {
   if (on) n.append(html(el('span', 'pin' + (lockd ? ' try' : '') + (state.fresh.has('pick:' + it.id) ? ' kick' : '')), ICON.tick));
   else if (lockd) n.append(html(el('span', 'lk'), ICON.lock));
   if (it.moves) n.append(html(el('span', 'moves'), ICON.moves));
-  b.append(el('span', 'stand', n), el('span', 'meta', el('span', 'nm', it.label), lockd ? priceTag(shop.priceOf(it.id), shop.primeOnly(it.id)) : null));
-  b.title = lockd ? `${it.label}: try it on here, buy it to keep it` : it.label;
+  const off = on ? null : takesOffLine(offFor(it.id).map((id) => cat.get(id)?.label || id));
+  b.append(el('span', 'stand', n), el('span', 'meta', el('span', 'nm', it.label), lockd ? priceTag(shop.priceOf(it.id), shop.primeOnly(it.id)) : null,
+    off ? el('span', 'off', off) : null));
+  b.title = (lockd ? `${it.label}: try it on here, buy it to keep it` : it.label) + (off ? '. ' + off : '');
   b.addEventListener('click', () => pick(it.id, b));
   return b;
 }
@@ -709,6 +720,7 @@ function head(title, fam, ...extra) {
 }
 
 function rackLooks(rack) {
+  saveLookSection(rack);
   // the ready-made looks: each replaces the whole outfit in one tap
   const sec = el('section', 'sec fam-tang');
   sec.append(head('Ready to wear', 'fam-tang'));
@@ -742,15 +754,17 @@ function setCard(s) {
 function rackClothes(rack) {
   const fl = el('div', 'filters');
   const present = new Set(items('piece').map((i) => filterOf(i.slot)));
-  for (const [id, label] of FILTERS) {
-    if (id !== 'all' && !present.has(id)) continue;
+  // round 3 (Mort): "Owned" shows what she can keep, the free pieces and the bought ones, once the shop has answered
+  if (state.filter === 'owned' && !shop.known) state.filter = 'all';
+  for (const [id, label] of [...FILTERS, ...(shop.known ? [['owned', 'Owned']] : [])]) {
+    if (id !== 'all' && id !== 'owned' && !present.has(id)) continue;
     const c = el('button', 'mini', label);
     c.setAttribute('aria-pressed', String(state.filter === id));
     c.addEventListener('click', () => { state.filter = id; pop(1, 1.3, 0.22); paintRack(0); });
     fl.append(c);
   }
   rack.append(fl);
-  const show = (it) => state.filter === 'all' || filterOf(it.slot) === state.filter;
+  const show = (it) => state.filter === 'all' || (state.filter === 'owned' ? shop.isOwned(it.id) : filterOf(it.slot) === state.filter);
   const groups = sets.map((s) => ({ id: s.id, label: s.label, fam: s.fam, list: s.pieces.map((id) => cat.get(id)), set: s }));
   const loose = items('piece').filter((i) => !i.set);
   const lu = loose.filter((i) => isUnder(i.slot)), lo = loose.filter((i) => !isUnder(i.slot));
@@ -994,7 +1008,52 @@ function paintRack(dir = 0) {
 }
 
 // ----- under her: put it back (to the look she started in) and surprise me
-function paintDock() { $('undo').hidden = !dirty(); noteKept(); paintBuy(); saveSoon(); }
+function paintDock() { $('undo').hidden = !dirty(); noteKept(); paintBuy(); paintSlots(); saveSoon(); }
+
+// ----- saved outfits (round 3, Mort): numbered quick slots in the header. An empty slot keeps what she wears now, a
+// full one puts that outfit on her (pieces not owned yet come on as trying on, like any pick), its small x empties it.
+// The host keeps the list (init slots, frame slots); the Mod Manager can name one per mod. Basic 3, Prime 6.
+let slots = [];
+function slotCount() { return shop.prime ? SLOTS_PRIME : SLOTS_BASIC; }
+function paintSlots() {
+  const row = $('slots');
+  if (!row) return;
+  row.replaceChildren();
+  if (!st || !look) return;
+  const now = JSON.stringify(toRecord(look));
+  for (let i = 0; i < slotCount(); i++) {
+    const rec = slots[i] || null;
+    const on = !!rec && JSON.stringify(rec) === now;
+    const b = el('button', 'slot' + (rec ? ' full' : '') + (on ? ' on' : ''), String(i + 1));
+    b.title = rec ? `Outfit ${i + 1}: put it on` : `Outfit ${i + 1}: keep what she wears now`;
+    b.setAttribute('aria-pressed', String(on));
+    b.addEventListener('click', () => (rec ? wearSlot(i, b) : keepSlot(i, b)));
+    const cell = el('span', 'slotcell', b);
+    if (rec) {
+      const x = el('button', 'slot-x', '×');
+      x.title = `Empty outfit ${i + 1}`;
+      x.addEventListener('click', () => { setSlot(i, null); pop(2, 0.9, 0.25); paintSlots(); });
+      cell.append(x);
+    }
+    row.append(cell);
+  }
+}
+function setSlot(i, rec) {
+  slots = putSlot(slots, i, rec, SLOTS_PRIME);
+  post({ type: 'slots', list: slots });
+}
+function keepSlot(i, node) {
+  setSlot(i, toRecord(look));
+  pop(0, 1.2, 0.35); burst(pointFor('dress'), 5); kick(node, 'kick');
+  paintSlots();
+}
+function wearSlot(i, node) {
+  const l = fromRecord(slots[i]);
+  if (!l) return;
+  look = l;
+  setMorphsNow();
+  afterChange('look', 'full', node);
+}
 
 // ----- the buy bar: what she is only trying on, and the button that keeps it (two presses: the price, then Buy)
 let confirming = false, buying = false, buyNote = null;
@@ -1031,6 +1090,8 @@ function paintBuy() {
       keep.disabled = short;
       keep.addEventListener('click', () => { confirming = true; buyNote = null; pop(0, 1.2, 0.35); paintBuy(); });
       row.append(keep);
+      const save = saveButton(can);
+      if (save) row.append(save);
     }
     bar.append(row);
     if (short && !confirming) bar.append(el('span', 'why', `You have ${fmt(shop.sp)} Sparkles, and these cost ${fmt(total)}.`));
@@ -1040,6 +1101,102 @@ function paintBuy() {
   const off = shop.signedIn ? ids.filter((id) => !shop.canBuy(id) && !primeOnly.includes(id)) : [];
   if (off.length) bar.append(el('span', 'why', `The ${off.map(name).join(' and the ')} ${off.length === 1 ? "is" : "are"} not on sale yet and ${off.length === 1 ? "comes" : "come"} off her when the room closes.`));
   if (buyNote) bar.append(el('span', 'why', buyNote));
+}
+// Round 3 (SOD): "Save for this" puts the piece on the account's saving-for list, the Prize Counter's own one row, so
+// the counter shows its progress; it replaces what was there. Only a piece the account could buy (on sale, Prime rule)
+// and only where the host carries the list. Several pieces tried on at once (a rolled look, a ready-made look) get
+// "Save for this look": the look is kept by the host as a bookmark and the counter's goal walks through its pieces,
+// cheapest first, one at a time (the counter keeps one row).
+let saving = false;
+let saveLook = null;           // the bookmarked look record (host init saveForLook), or null
+function saveButton(can) {
+  if (!shop.savesFor || !can.length) return null;
+  if (can.length > 1) {
+    const b = el('button', 'btn line', saving ? 'Saving' : 'Save for this look');
+    b.disabled = saving;
+    b.title = 'The Prize Counter saves for one piece at a time, cheapest first, and moves to the next when you buy it.';
+    b.addEventListener('click', () => bookmarkLook(can));
+    return b;
+  }
+  const id = can[0], mine = shop.goalId() === id && !saveLook;
+  const b = el('button', 'btn line', mine ? 'Saving for this' : saving ? 'Saving' : 'Save for this');
+  b.disabled = mine || saving;
+  b.title = mine ? 'The Prize Counter shows how close you are.' : shop.goalElsewhere || shop.goalId()
+    ? 'Replaces what you are saving for now.' : 'The Prize Counter shows how close you are.';
+  b.addEventListener('click', async () => {
+    if (saving) return;
+    saving = true; paintBuy();
+    const r = await shop.saveFor(id);
+    saving = false;
+    buyNote = r.ok ? null : refusalText(r.reason);
+    if (r.ok) { pop(1, 1.2, 0.35); keepSaveLook(null); } else kick($('buybar'), 'nope');   // one piece replaces a look
+    paintBuy();
+  });
+  return b;
+}
+const cheapest = (ids) => cheapestOf(ids, shop.priceOf);
+async function bookmarkLook(can) {
+  if (saving) return;
+  saving = true; paintBuy();
+  const r = await shop.saveFor(cheapest(can));
+  saving = false;
+  buyNote = r.ok ? null : refusalText(r.reason);
+  if (r.ok) { keepSaveLook(toRecord(look)); pop(1, 1.2, 0.35); burst(pointFor('dress'), 6); }
+  else kick($('buybar'), 'nope');
+  paintBuy(); if (state.tab === 'looks') paintRack(0);
+}
+function keepSaveLook(rec) {
+  if (JSON.stringify(rec) === JSON.stringify(saveLook)) return;
+  saveLook = rec;
+  post({ type: 'save-for-look', look: rec });
+}
+// What of the bookmarked look the account does not own yet (room ids), and what of that it could buy now.
+function lookMissing(rec = saveLook) {
+  const l = rec && st ? fromRecord(rec) : null;
+  if (!l) return { all: [], can: [] };
+  const all = [...new Set([...l.pieces, l.hair])].filter((id) => id && shop.isSold(id) && !shop.isOwned(id));
+  return { all, can: all.filter((id) => shop.canBuy(id)), look: l };
+}
+// The shop answered: a goal the account reached (bought, so the server cleared it) moves on to the look's next piece;
+// a look owned whole is done. A goal the player moved to something else in the counter is left alone.
+let advancing = false;
+async function advanceSaveLook() {
+  if (!saveLook || advancing || !st || !shop.known || !shop.savesFor) return;
+  const m = lookMissing();
+  const step = lookStep({ missing: m.all, can: m.can, goalMine: !!shop.goalId() && m.all.includes(shop.goalId()),
+    goalElsewhere: shop.goalElsewhere || (!!shop.goalId() && !m.all.includes(shop.goalId())) }, shop.priceOf);
+  if (step === 'done') { keepSaveLook(null); lookDone = true; paintRack(0); return; }
+  if (step === 'wait') return;
+  advancing = true;
+  try { await shop.saveFor(step.save); } finally { advancing = false; }
+}
+let lookDone = false;
+// The Looks tab: the bookmarked look on top, with how much is left, a try-on and a stop.
+function saveLookSection(rack) {
+  if (!saveLook && !lookDone) return;
+  const sec = el('section', 'sec fam-gold');
+  sec.append(head('Saving for', 'fam-gold'));
+  if (!saveLook) { sec.append(el('p', 'note', 'You own every piece of the look you saved for.')); rack.append(sec); return; }
+  const m = lookMissing();
+  const left = m.all.reduce((a, id) => a + shop.priceOf(id), 0);
+  const goal = shop.goalId();
+  const name = (id) => cat.get(id)?.label || id;
+  sec.append(el('p', 'note', `A look with ${m.all.length} ${m.all.length === 1 ? 'piece' : 'pieces'} left to buy, ${fmt(left)} Sparkles in all.`
+    + (goal && m.all.includes(goal) ? ` The Prize Counter is saving for the ${name(goal)} now.`
+      : shop.goalElsewhere ? ' The Prize Counter is saving for something else now.' : '')));
+  const row = el('div', 'row');
+  const tryOn = el('button', 'btn line', 'Try it on');
+  tryOn.addEventListener('click', () => { if (!m.look) return; look = clone(m.look); setMorphsNow(); afterChange('look', 'full', tryOn); });
+  const again = shop.goalElsewhere && m.can.length ? el('button', 'btn line', 'Save for it again') : null;
+  again?.addEventListener('click', async () => { const r = await shop.saveFor(cheapest(m.can)); if (!r.ok) { buyNote = refusalText(r.reason); paintBuy(); } paintRack(0); });
+  const stop = el('button', 'btn line', 'Stop saving');
+  stop.addEventListener('click', async () => {
+    if (goal && m.all.includes(goal)) await shop.saveFor(null);
+    keepSaveLook(null); pop(2, 0.9, 0.25); paintRack(0);
+  });
+  row.append(tryOn, ...(again ? [again] : []), stop);
+  sec.append(row);
+  rack.append(sec);
 }
 async function buyTried() {
   if (buying) return;
@@ -1054,7 +1211,7 @@ async function buyTried() {
 function paintCam() {
   const row = $('camrow');
   if (!row.children.length) {
-    for (const [id, icon, title] of [['full', ICON.full, 'Whole'], ['portrait', ICON.half, 'Half'], ['face', ICON.face, 'Face']]) {
+    for (const [id, icon, title] of [['full', ICON.full, 'Whole'], ['portrait', ICON.half, 'Half'], ['face', ICON.face, 'Face'], ['feet', ICON.feet, 'Feet']]) {
       const b = html(el('button', 'rb'), icon); b.dataset.cam = id; b.title = title;
       b.addEventListener('click', () => { st.cam.go(id); pop(1, 1.3, 0.2); paintCam(); });
       row.append(b);
@@ -1062,6 +1219,9 @@ function paintCam() {
     const t = html(el('button', 'rb'), ICON.turn); t.title = 'Turn her round';
     t.addEventListener('click', () => { st.turn(); pop(1, 0.9, 0.25); });
     row.append(t);
+    const ph = html(el('button', 'rb'), ICON.photo); ph.title = 'Take a photo of her';
+    ph.addEventListener('click', () => takePhoto(ph));
+    row.append(ph);
     const col = $('actcol');
     for (const [icon, title, fn] of [[ICON.wave, 'Wave', () => act('greeting')], [ICON.giggle, 'Giggle', () => emote('giggle', true)], [ICON.cheer, 'Cheer', () => act('cheer')]]) {
       const b = html(el('button', 'rb'), icon); b.title = title;
@@ -1070,6 +1230,30 @@ function paintCam() {
     }
   }
   for (const b of row.querySelectorAll('[data-cam]')) b.setAttribute('aria-pressed', String(!!st && st.cam.current() === b.dataset.cam));
+}
+
+// ----- a photo (round 3, Mort): what the camera shows now, her on a clear background, saved by the host as a PNG in
+// the Pictures folder the season card uses, so it can be shared. Frame her first with the camera buttons or a drag.
+let photoBusy = false;
+function takePhoto(node) {
+  if (!st || photoBusy) return;
+  const png = st.photo();
+  if (!png) { photoNote('The photo came out empty. Try again once she is on screen.'); return; }
+  photoBusy = true;
+  pop(1, 1.5, 0.3);
+  if (!calm()) { const f = el('div', 'flash'); $('fx').append(f); setTimeout(() => f.remove(), 400); }
+  kick(node, 'kick');
+  post({ type: 'photo', png });
+  setTimeout(() => { photoBusy = false; }, 1500);
+}
+function photoSaved(m) {
+  photoBusy = false;
+  photoNote(m.ok ? `Photo saved in your Pictures folder, under ${m.folder || 'ConditioningControlPanel'}.` : 'The photo could not be saved.');
+}
+function photoNote(text) {
+  const n = el('p', 'note photo-note', text);
+  $('stage').append(n);
+  setTimeout(() => n.remove(), 4200);
 }
 
 // ============================================================ what a click does
@@ -1145,6 +1329,7 @@ function fromRecord(rec) {
   if (!rec || rec.v !== 1 || !st) return null;
   const l = defaultLook();
   l.pieces = (Array.isArray(rec.parts) ? rec.parts : []).filter((id) => cat.get(id)?.kind === 'piece' && !cat.get(id).base);
+  l.pieces = keepWearable(l.pieces, cat, wearRule);   // a saved look holding two pieces that clash keeps the later one
   const h = 'h:' + (rec.hair || 'own');
   l.hair = cat.get(h)?.kind === 'hair' ? h : startHair(l.pieces);
   const t = rec.tints || {};
@@ -1282,7 +1467,7 @@ post({ type: 'ready', protocol: 1 });
 
 (async () => {
   try {
-    st = await bootStage($('canvas'), { onProgress: (k) => cardStep(null, 0.04 + k * 0.44), onStep: (name) => cardStep(name) });
+    st = await bootStage($('canvas'), { onProgress: (k) => cardStep(null, 0.04 + k * 0.44), onStep: (name) => cardStep(name), audioVolume: roomGain });
   } catch (e) {
     // Without her files (a build that does not carry them) the room stays quiet: it says so and loads nothing more.
     absent = true;

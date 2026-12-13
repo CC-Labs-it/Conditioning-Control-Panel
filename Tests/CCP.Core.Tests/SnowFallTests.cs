@@ -48,5 +48,27 @@ public sealed class SnowFallTests
         double mean = sums.Average(); Assert.True(mean > 0 && (sums.Max() - sums.Min()) / mean < 0.1);
     }
 
+    /// <summary>The rects are filled when the atlas is built, and the batch picks before it flushes: the first batch of a
+    /// process once drew empty rects, so the first frame's sprites were missing (WinterLayerParityTests, CI run 49105447693).</summary>
+    [Fact]
+    public void A_pick_before_anything_read_the_atlas_still_finds_its_sprite()
+    {
+        var type = typeof(SnowSprites);
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+        var gate = type.GetField("Gate", flags)!.GetValue(null)!;
+        lock (gate)
+        {
+            var atlas = type.GetField("_atlas", flags)!;
+            var rects = (SKRect[,])type.GetField("_rects", flags)!.GetValue(null)!;
+            atlas.SetValue(null, null);
+            Array.Clear(rects);
+        }
+        Assert.Equal(16, SnowSprites.Pick(SnowSprites.Flake, 12f, out _).Width);
+        using var surf = SKSurface.Create(new SKImageInfo(64, 64, SKColorType.Bgra8888, SKAlphaType.Premul));
+        var batch = new SpriteBatch(); surf.Canvas.Clear(SKColors.Transparent); batch.Begin(surf.Canvas);
+        batch.Add(SnowSprites.Clump0, 32, 32, 14f, 0.4f, SKColors.White); batch.Flush();
+        Assert.True(AlphaSum(surf) > 0);
+    }
+
     private static double AlphaSum(SKSurface s) { using var img = s.Snapshot(); using var pm = img.PeekPixels(); var sp = pm.GetPixelSpan(); double sum = 0; for (int i = 3; i < sp.Length; i += 4) sum += sp[i]; return sum; }
 }

@@ -331,6 +331,54 @@ public sealed class HapticsHeadTests
         });
     });
 
+    /// <summary>Preview bug 42: every toy card carries a Timing slider in tenths of a second, saved
+    /// per toy, and says the setting in words.</summary>
+    [Fact]
+    public void ToyTimingSliderSavesTenthsAndSaysThemInWords() => AvaloniaTestDispatcher.Run(() =>
+    {
+        EnsureApplication();
+        WithHaptics(premium: true, mock: true, (h, _) =>
+        {
+            Assert.True(h.ConnectAsync().Result);
+            var tab = new HapticsTabView();
+            var host = new Window { Content = tab };
+            host.Show();
+            HapticDeviceConfig? config = null;
+            try
+            {
+                host.UpdateLayout();
+                var toy = tab.ToyCardsList.ItemsSource!
+                    .Cast<ConditioningControlPanel.Views.Controls.HapticToyCardVm>().First();
+                config = h.Settings.V2.Device(toy.DeviceKey);
+                Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("haptics_timing_on_time"), toy.TimingText);
+
+                var slider = Assert.Single(tab.ToyCardsList.GetVisualDescendants().OfType<Slider>(),
+                    s => ReferenceEquals(s.DataContext, toy) && s.Minimum < 0);
+                Assert.Equal(HapticDeviceConfig.MinLeadMs / 100.0, slider.Minimum);
+                Assert.Equal(HapticDeviceConfig.MaxLeadMs / 100.0, slider.Maximum);
+                Assert.True(slider.IsSnapToTickEnabled);
+                Assert.Equal(1, slider.TickFrequency);
+
+                slider.Value = 15;
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(1500, config.LeadMs);
+                Assert.Equal(1500, h.DeviceManager.Find(toy.DeviceKey)!.LeadMs);
+                Assert.Equal(ConditioningControlPanel.Localization.Loc.GetF("haptics_timing_earlier", "1.5"), toy.TimingText);
+
+                slider.Value = -5;
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(-500, config.LeadMs);
+                Assert.Equal(ConditioningControlPanel.Localization.Loc.GetF("haptics_timing_later", "0.5"), toy.TimingText);
+                Assert.DoesNotContain("haptics_", toy.TimingText);
+            }
+            finally
+            {
+                host.Close();
+                if (config != null) config.LeadMs = 0;   // shared in-process settings
+            }
+        });
+    });
+
     /// <summary>WPF HapticsTabView.xaml:901 + Features/AdaptiveSideArt.cs: the Tier-1 vibe.png plate sits
     /// beside the 780-capped settings column on a wide page, folds to zero (lifting the cap) below
     /// 1000px, and only comes back past the #1321 hysteresis margin.</summary>

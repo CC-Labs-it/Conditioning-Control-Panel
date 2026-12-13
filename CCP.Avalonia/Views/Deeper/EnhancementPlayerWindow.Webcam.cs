@@ -19,7 +19,7 @@ public partial class EnhancementPlayerWindow
     private Enhancement? _webcamEnhancement;
     // Preview bugs 12 and 27: the banner memory, which also owes one more offer after the camera stops.
     private readonly DeeperCameraOffer _cameraOffer = new();
-    private bool _webcamWasOn, _webcamStoppedHere;
+    private bool _webcamWasOn, _webcamStoppedHere, _webcamStopInFlight;
     private bool _playerStartedWebcam, _webcamClosed, _webcamStarting, _webcamBannerStarting;
     private Button EyeButton => this.FindControl<Button>("BtnEyeTracking")!;
     private Border CameraBanner => this.FindControl<Border>("WebcamBanner")!;
@@ -57,7 +57,9 @@ public partial class EnhancementPlayerWindow
             _cameraOffer.CameraStopped(byThisPlayer: _webcamStoppedHere);
             if (_cameraOffer.ReofferPending) Serilog.Log.Information("[Deeper] camera stopped; the player will offer the camera again at the next start");
         }
-        if (on) _webcamStoppedHere = false;
+        // Preview bug 43: the tracker posts its state events, so an "on" event queued before the player's own stop
+        // can arrive after the click. Only a new start (off to on) seen after that stop has run clears the note.
+        if (on && !_webcamWasOn && !_webcamStopInFlight) _webcamStoppedHere = false;
         _webcamWasOn = on;
     }
 
@@ -105,7 +107,14 @@ public partial class EnhancementPlayerWindow
     private async void EyeTracking_Click(object? sender, RoutedEventArgs e)
     {
         var tracker = WebcamTracker.Instance;
-        if (tracker.IsRunning || tracker.IsStarting) { _webcamStoppedHere = true; await tracker.StopAsync(); return; }
+        if (tracker.IsRunning || tracker.IsStarting)
+        {
+            _webcamStoppedHere = true;
+            _webcamStopInFlight = true;
+            try { await tracker.StopAsync(); }
+            finally { _webcamStopInFlight = false; }
+            return;
+        }
         string title = IconText.BareLoc("deeper_player_btn_eye_tracking_start");
         if (!WebcamConsent.IsCurrent(CoreSettings.Current))
         {

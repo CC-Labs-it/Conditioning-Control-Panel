@@ -140,6 +140,51 @@ public sealed class Avatar3dLookBakerTests : IDisposable
         }
     }
 
+    private const string LoadReady = "{\"type\":\"ready\",\"protocol\":1,\"from\":\"load\"}";
+    private const string OwnReady = "{\"type\":\"ready\",\"protocol\":1}";
+    private static int Orders(FakePage page) => page.Sent.Count(m => (string?)m["type"] == "bake");
+
+    // Preview bug 39: on Linux the finished load is reported before the page's script listens, so the order sent then
+    // is lost and the page's own ready has to send it again.
+    [Fact]
+    public Task AnOrderSentOnTheFinishedLoadIsSentAgainWhenThePageItselfSaysReady() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Avatar3dLookBaker.Kick();
+        var page = Assert.Single(_pages.Where(p => !p.Disposed));
+        page.Answer(LoadReady);
+        Pump(() => Orders(page) == 1);
+        page.Answer(LoadReady);          // a second finished load never orders again
+        Pump(() => true);
+        Assert.Equal(1, Orders(page));
+        page.Answer(OwnReady);           // the page listens now: the order goes out once more
+        Pump(() => Orders(page) == 2);
+        page.Answer(OwnReady);
+        Pump(() => true);
+        Assert.Equal(2, Orders(page));
+        Assert.Equal(page.Sent[0].ToString(), page.Sent[1].ToString());   // the same look both times
+
+        page.Answer(Baking);
+        Pump(() => page.Sent.Any(m => (string?)m["type"] == "frame"));
+        page.Answer(OwnReady);           // answered: a late ready orders nothing
+        page.Answer(LoadReady);
+        Pump(() => true);
+        Assert.Equal(2, Orders(page));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task ThePagesOwnReadyFirstThenTheFinishedLoadIsOneOrder() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Avatar3dLookBaker.Kick();
+        var page = Assert.Single(_pages.Where(p => !p.Disposed));
+        page.Answer(OwnReady);
+        Pump(() => Orders(page) == 1);
+        page.Answer(LoadReady);
+        Pump(() => true);
+        Assert.Equal(1, Orders(page));
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task TheLookSheLeftTheRoomInIsBakedIntoItsEncryptedPackAndAnnounced() => AvaloniaTestDispatcher.RunAsync(() =>
     {

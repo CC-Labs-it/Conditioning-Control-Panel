@@ -78,6 +78,12 @@ public class DressingRoomRuleTests
         Assert.NotNull(dir);
         var js = File.ReadAllText(Path.Combine(dir!.FullName, "Assets", "web", "dressing", "room", "room.js"));
 
+        // preview bug 47: every pop and her laughs are scaled by the app's master volume the host sends, 0 = silent
+        Assert.Contains("setMaster(m.master)", js);
+        Assert.Contains("if (!soundOn || roomGain() <= 0) return;", js);
+        Assert.Contains("a.volume = Math.min(1, vol * g);", js);
+        Assert.Contains("audioVolume: roomGain", js);
+
         var writes = System.Text.RegularExpressions.Regex.Matches(js, @"\bsoundOn\s*=(?!=)");
         Assert.Equal(2, writes.Count);   // the declaration (from the stored choice) and the switch's own toggle
         Assert.Contains("let soundOn = (() => { try { return localStorage.getItem(SOUND_KEY) !== 'off';", js);

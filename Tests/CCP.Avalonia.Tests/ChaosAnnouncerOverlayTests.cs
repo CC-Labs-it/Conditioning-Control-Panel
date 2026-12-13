@@ -149,6 +149,23 @@ public sealed class ChaosAnnouncerOverlayTests
     {
         await Run(clock =>
         {
+            // A run also shows the profile's one-time banners: the behavioural bubbles' debuts, which spawn at random (an
+            // Echo debut landed inside the 49 s on Windows CI run 49105447693), and the defuse teach, which a profile
+            // that no earlier test ran a chaos run on shows at the first tick. Whether they show depended on test order
+            // and chance, and they are not what this test is about, so every one-time flag counts as seen here.
+            var meta = ChaosMeta.State;
+            var flags = typeof(ChaosMetaState).GetProperties()
+                .Where(p => p.PropertyType == typeof(bool) && p.Name.StartsWith("Seen", StringComparison.Ordinal) && p.CanWrite)
+                .ToArray();
+            var seen = flags.Select(p => (bool)p.GetValue(meta)!).ToArray();
+            foreach (var p in flags) p.SetValue(meta, true);
+            try { LastTenSecondsOnce(clock); }
+            finally { for (int f = 0; f < flags.Length; f++) flags[f].SetValue(meta, seen[f]); }
+        });
+    }
+
+    private static void LastTenSecondsOnce(SteppedClock clock)
+    {
             ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false });
             ChaosRunHost.Overlay!.FinishCountdown();
             for (int i = 0; i < 4 * 49; i++)   // 49 s
@@ -172,8 +189,8 @@ public sealed class ChaosAnnouncerOverlayTests
             ChaosRunHost.ForceShutdown();
             Assert.Null(ChaosAnnouncerOverlay.Active);
             Assert.False(w.IsVisible);
-        });
     }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

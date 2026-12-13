@@ -708,6 +708,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 ClipToBounds = true,
                 Child = grid,
             };
+            // Preview bug 19: a node is a plain rounded Border with no name or hand of its own, so the snow finder skipped
+            // every Skill Tree icon; each node is a ledge on purpose.
+            ConditioningControlPanel.Avalonia.Views.Overlays.SnowEdges.SetLedge(node, true);
             var wrapper = new Panel { Tag = skill.Id, RenderTransformOrigin = RelativePoint.Center, RenderTransform = TransformOperations.Parse("scale(1)") };
             // The owned / purchasable glow is a sibling BoxShadow layer behind the node, not a DropShadowEffect on
             // the wrapper (P82 rule 3: an Effect makes the node an offscreen layer re-blurred every frame); the

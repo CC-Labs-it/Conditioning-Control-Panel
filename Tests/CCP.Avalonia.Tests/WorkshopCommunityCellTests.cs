@@ -128,9 +128,10 @@ public sealed class WorkshopCommunityCellTests
             gate = await Opened<ExplicitContentAcknowledgementDialog>(owner);
             gate.FindControl<CheckBox>("ChkAgeConfirm")!.IsChecked = true;
             gate.FindControl<Button>("BtnAccept")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
-            // Accept applies it. (The acknowledgement stamp does not survive: ActivatePrompt replaces
-            // CompanionPrompt with the prompt's own settings, exactly as WPF does.)
+            // Accept applies it, and the acknowledgement stamp survives: since 7.4.8 ActivatePrompt copies only
+            // the persona text, where WPF (and this head before) replaced CompanionPrompt with the prompt's own copy.
             Assert.Equal(id, s.ActiveCommunityPromptId);
+            Assert.True(ExplicitContentGate.IsAlreadyAcknowledged(s.CompanionPrompt));
         }
         finally
         {

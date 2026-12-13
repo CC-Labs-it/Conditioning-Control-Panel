@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.RegularExpressions;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using Xunit;
@@ -60,6 +61,42 @@ public sealed class MediaHistoryServiceTests
             Assert.Equal($"/lib/{MediaHistoryService.MaxEntries + 4}.png", snap[0].FilePath);
             Assert.Equal("/lib/5.png", snap[^1].FilePath);
             h.Dispose();
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    /// <summary>Preview bug 30 request: the web videos the companion opened (Takeover, a chat pick) are in the
+    /// Library's media log as video rows, by address and pool title, marked as the companion's, and a restart
+    /// keeps the mark. Only an https address is logged; older entries read back unmarked.</summary>
+    [Fact]
+    public void Companion_links_are_logged_marked_and_survive_a_restart()
+    {
+        var dir = Directory.CreateTempSubdirectory("ccp-mh-").FullName;
+        var file = Path.Combine(dir, "media_history.json");
+        const string url = "https://hypnotube.com/video/shs-plapping-to-bbc-132537.html";
+        try
+        {
+            var h = new MediaHistoryService(file);
+            h.RecordVideo("/lib/c.mp4");
+            h.RecordCompanionLink(url, " SHS Plapping To BBC ");
+            h.RecordCompanionLink("http://hypnotube.com/video/plain-1.html", "plain http");
+            h.RecordCompanionLink("https://hypnotube.com/video/a\".html", "quote");
+            h.RecordCompanionLink(null, "nothing");
+
+            var snap = h.GetSnapshot();
+            Assert.Equal(2, snap.Count);
+            Assert.Equal(url, snap[0].FilePath);
+            Assert.Equal(MediaType.Video, snap[0].Type);
+            Assert.Equal("SHS Plapping To BBC", snap[0].DisplayName);
+            Assert.True(snap[0].ByCompanion);
+            Assert.False(snap[1].ByCompanion);
+            h.Dispose();
+
+            Assert.Equal(1, Regex.Matches(File.ReadAllText(file), "by_companion").Count);
+            var again = new MediaHistoryService(file).GetSnapshot();
+            Assert.True(again[0].ByCompanion);
+            Assert.Equal("SHS Plapping To BBC", again[0].DisplayName);
+            Assert.False(again[1].ByCompanion);
         }
         finally { Directory.Delete(dir, true); }
     }

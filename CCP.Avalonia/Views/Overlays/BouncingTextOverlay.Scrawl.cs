@@ -184,8 +184,18 @@ internal static partial class BouncingTextOverlay
             stage.MovingPops = CoreSettings.Current.MovingEffectsPop;
             if (!held) stage.Sweep(left, top, left + w, top + h);
             if (stage.SteamOn)
-                for (int i = -1; i <= 1; i++)
-                    stage.Wipe(left + w / 2 + i * w * 0.32, top + h / 2, Math.Max(h * 0.7, 26 * d), dt * 1.5, mark: false);
+            {
+                // The trail lies along the word as it was last drawn (turned and scaled), and a long phrase gets
+                // enough wipes to overlap: three flat points left three dots on a long or spinning word.
+                double dw = w * Math.Max(0.1, l.DrawnScaleX), dh = h * Math.Max(0.1, l.DrawnScaleY);
+                double reach = WordFogTrail.Radius(dh, d), half = WordFogTrail.HalfSpan(dw, reach);
+                int points = WordFogTrail.Count(dw, reach);
+                for (int i = 0; i < points; i++)
+                {
+                    var (px, py) = WordFogTrail.Point(i, points, left + w / 2, top + h / 2, half, l.DrawnAngle);
+                    stage.Wipe(px, py, reach, dt * 1.5, mark: false);
+                }
+            }
             return held;
         }
     }

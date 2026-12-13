@@ -165,18 +165,51 @@ namespace ConditioningControlPanel.Services
                 return;
             }
 
+            SendAt(track, _chunkManager.LowBandTrack, _chunkManager.HighBandTrack, lookAheadTime);
+        }
+
+        /// <summary>
+        /// Read the track at the look-ahead and hand the level to the toys. Preview bug 42: a toy
+        /// with its own Timing reads the SAME track at look-ahead + its timing (positive = earlier),
+        /// which is how one toy's commands leave before the others' with nothing delayed or faked.
+        /// A toy whose time has no decoded data yet keeps the shared level.
+        /// </summary>
+        internal void SendAt(HapticTrack track, HapticTrack lowTrack, HapticTrack highTrack, TimeSpan lookAheadTime)
+        {
             var intensity = track.GetIntensityAt(lookAheadTime);
+            var leads = _hapticService.SyncLeads;
 
             if (_settings.BandSplit && _hapticService.MaxVibrateMotors >= 2 &&
-                _chunkManager.LowBandTrack.HasDataForTime(lookAheadTime))
+                lowTrack.HasDataForTime(lookAheadTime))
             {
-                var low = _chunkManager.LowBandTrack.GetIntensityAt(lookAheadTime);
-                var high = _chunkManager.HighBandTrack.GetIntensityAt(lookAheadTime);
-                _ = SendHapticBandsAsync(low, high);
+                var low = lowTrack.GetIntensityAt(lookAheadTime);
+                var high = highTrack.GetIntensityAt(lookAheadTime);
+                Dictionary<string, (double Low, double High)>? bandsByToy = null;
+                foreach (var (key, leadMs) in leads)
+                {
+                    var at = ToyTime(lookAheadTime, leadMs);
+                    if (!lowTrack.HasDataForTime(at) || !highTrack.HasDataForTime(at)) continue;
+                    (bandsByToy ??= new Dictionary<string, (double, double)>(StringComparer.Ordinal))[key] =
+                        (ApplyLivePower(lowTrack.GetIntensityAt(at)), ApplyLivePower(highTrack.GetIntensityAt(at)));
+                }
+                _ = SendHapticBandsAsync(low, high, bandsByToy);
                 return;
             }
 
-            _ = SendHapticAsync(intensity);
+            Dictionary<string, double>? byToy = null;
+            foreach (var (key, leadMs) in leads)
+            {
+                var at = ToyTime(lookAheadTime, leadMs);
+                if (!track.HasDataForTime(at)) continue;
+                (byToy ??= new Dictionary<string, double>(StringComparer.Ordinal))[key] = ApplyLivePower(track.GetIntensityAt(at));
+            }
+            _ = SendHapticAsync(intensity, byToy);
+        }
+
+        private static TimeSpan ToyTime(TimeSpan lookAheadTime, int leadMs)
+        {
+            var at = lookAheadTime + TimeSpan.FromMilliseconds(leadMs);
+            return at < TimeSpan.Zero ? TimeSpan.Zero : at;
         }
 
         internal TimeSpan GetLookAhead(TimeSpan currentTime, DateTime now)
@@ -289,11 +322,11 @@ namespace ConditioningControlPanel.Services
             finally { manager.Dispose(); }
         }
 
-        private async Task SendHapticAsync(float intensity)
+        private async Task SendHapticAsync(float intensity, IReadOnlyDictionary<string, double>? byToy)
         {
             try
             {
-                await _hapticService.SetSyncIntensityAsync(ApplyLivePower(intensity));
+                await _hapticService.SetSyncIntensityByToyAsync(ApplyLivePower(intensity), byToy);
             }
             catch (Exception ex)
             {
@@ -301,11 +334,12 @@ namespace ConditioningControlPanel.Services
             }
         }
 
-        private async Task SendHapticBandsAsync(float low, float high)
+        private async Task SendHapticBandsAsync(float low, float high,
+                                                IReadOnlyDictionary<string, (double Low, double High)>? byToy)
         {
             try
             {
-                await _hapticService.SetSyncIntensityAsync(ApplyLivePower(low), ApplyLivePower(high));
+                await _hapticService.SetSyncIntensityByToyAsync(ApplyLivePower(low), ApplyLivePower(high), byToy);
             }
             catch (Exception ex)
             {

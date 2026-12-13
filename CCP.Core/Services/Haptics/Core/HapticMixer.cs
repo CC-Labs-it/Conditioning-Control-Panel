@@ -5,6 +5,10 @@ using ConditioningControlPanel.Models;
 
 namespace ConditioningControlPanel.Services.Haptics.Core
 {
+    /// <summary>Preview bug 42: one toy's own value for a continuous layer, read at that toy's own
+    /// timing. <see cref="PerMotor"/> is the band-split breakdown, or null for a plain level.</summary>
+    public readonly record struct ToyLayerValue(double Value, double[]? PerMotor);
+
     /// <summary>One step of a rendered pattern: fire <see cref="Pulse"/> <see cref="DelayMs"/> after the sequence starts.</summary>
     public readonly struct HapticPulseStep
     {
@@ -129,6 +133,13 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// case, and dies with the envelope — a layer rule must never inherit it.</summary>
         private readonly ToyRole?[] _layerTargets = new ToyRole?[LayerCount];
         private volatile bool _anyLayerTarget;
+        /// <summary>Preview bug 42: per-toy values for a layer, keyed by DeviceKey, for toys whose
+        /// timing differs from the rest (only audio sync sets them). A toy missing from the map
+        /// takes the layer's own value. Replaced wholesale, never mutated; every other writer of the
+        /// layer and every stop clears it.</summary>
+        private readonly IReadOnlyDictionary<string, ToyLayerValue>?[] _layerByToy =
+            new IReadOnlyDictionary<string, ToyLayerValue>?[LayerCount];
+        private volatile bool _anyByToy;
         /// <summary>Phase F: continuous layers are muted until this tick (user turned the toy up or
         /// down themselves — see <see cref="SuppressLayersUntil"/>). Transients still fire.</summary>
         private long _layersSuppressedUntil;
@@ -283,6 +294,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
             double[] layerSnapshot;
             double[]?[]? splitSnapshot = null;
             ToyRole?[]? targetSnapshot = null;
+            IReadOnlyDictionary<string, ToyLayerValue>?[]? byToySnapshot = null;
 
             lock (_gate)
             {
@@ -312,9 +324,12 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                     for (int i = 0; i < LayerCount; i++)
                         if (_layerEnvelopes[i]?.TestEligible != true) layerSnapshot[i] = 0;
                 }
-                else if (_anySplit)
+                else
                 {
-                    splitSnapshot = (double[]?[])_layerSplits.Clone();
+                    if (_anySplit) splitSnapshot = (double[]?[])_layerSplits.Clone();
+                    // Per-toy timing values ride the same mutes as the layers they belong to: the
+                    // two branches above (user override back-off, test window) never see them.
+                    if (_anyByToy) byToySnapshot = (IReadOnlyDictionary<string, ToyLayerValue>?[])_layerByToy.Clone();
                 }
 
                 // Snapshotted under the same lock as the layers it routes; BuildOutputs runs
@@ -341,9 +356,9 @@ namespace ConditioningControlPanel.Services.Haptics.Core
 
                 anythingLive = _active.Count > 0 || _pending.Count > 0;
                 for (int i = 0; i < LayerCount && !anythingLive; i++)
-                    if (_layerValues[i] > 0) anythingLive = true;
+                    if (_layerValues[i] > 0 || AnyToyValueLocked(i)) anythingLive = true;
 
-                if (now < _panicMutedUntil) { layerSnapshot = new double[LayerCount]; pulseSamples = null; anythingLive = true; }
+                if (now < _panicMutedUntil) { layerSnapshot = new double[LayerCount]; byToySnapshot = null; pulseSamples = null; anythingLive = true; }
             }
 
             // Consume any pending invalidation (panic / all-stop / gate close) BEFORE building this
@@ -377,7 +392,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                     // Back from the dead: whatever this toy is doing now, we did not put it there
                     // (our zeros went nowhere while it was off the air), so forget the cache.
                     if (st.Offline) { st.Offline = false; Invalidate(st, now); }
-                    outputs = BuildOutputs(device, layerSnapshot, splitSnapshot, targetSnapshot, pulseSamples, now, out changed, out pending);
+                    outputs = BuildOutputs(device, layerSnapshot, splitSnapshot, targetSnapshot, pulseSamples, now, out changed, out pending, byToySnapshot);
                 }
 
                 if (outputs == null || !changed) continue;
@@ -421,7 +436,8 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// cache the caller must commit once (and only once) the send succeeds.</summary>
         private IReadOnlyList<ActuatorOutput>? BuildOutputs(
             HapticDevice device, double[] layers, double[]?[]? splits, ToyRole?[]? layerTargets,
-            List<PulseSample>? pulses, long now, out bool changed, out int[]? pending)
+            List<PulseSample>? pulses, long now, out bool changed, out int[]? pending,
+            IReadOnlyDictionary<string, ToyLayerValue>?[]? byToy = null)
         {
             changed = false;
             pending = null;
@@ -432,7 +448,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
 
             // --- per-motor split (Phase F audio band-split), only on multi-vibe toys ---
             double[]? motorFloors = null;
-            if (splits != null)
+            if (splits != null || byToy != null)
             {
                 int motors = 0;
                 foreach (var a in device.Actuators) if (a.Type == ActuatorType.Vibrate) motors++;
@@ -444,6 +460,13 @@ namespace ConditioningControlPanel.Services.Haptics.Core
             for (int i = 0; i < LayerCount; i++)
             {
                 var value = layers[i];
+                var split = splits?[i];
+                // Preview bug 42: a toy with its own timing reads its own value of this layer.
+                if (byToy?[i] is { } own && own.TryGetValue(device.DeviceKey, out var mine))
+                {
+                    value = mine.Value;
+                    split = mine.PerMotor;
+                }
                 if (value <= 0) continue;
                 var rule = v2.Rule((HapticLayer)i);
                 if (!rule.Enabled) continue;
@@ -457,7 +480,6 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                 // A split layer contributes its OWN value per motor; an unsplit layer contributes
                 // the same value to all of them. SetLayerPerActuator keeps the scalar layer value
                 // at max(perMotor), so floorTarget above always covers every motor.
-                var split = splits![i];
                 for (int m = 0; m < motorFloors.Length; m++)
                 {
                     var v = split == null ? value : split[Math.Min(m, split.Length - 1)];
@@ -674,8 +696,93 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                 _layerAutoZeroAt[i] = (value > 0 && autoZeroMs > 0) ? Environment.TickCount64 + autoZeroMs : 0;
                 if (_layerSplits[i] != null) { _layerSplits[i] = null; RecomputeAnySplitLocked(); }
                 if (_layerTargets[i] != null) { _layerTargets[i] = null; RecomputeAnyLayerTargetLocked(); }
+                SetByToyLocked(i, null);
             }
             if (value > 0) Start();
+        }
+
+        /// <summary>
+        /// Preview bug 42: set a continuous layer for everyone AND give some toys their own value,
+        /// in one step so no tick sees one without the other. <paramref name="perMotor"/> is the
+        /// band-split breakdown (null = plain level, as <see cref="SetLayer"/>); <paramref name="byToy"/>
+        /// maps DeviceKey to that toy's own value, read at its own timing. Toys missing from the map
+        /// take the shared value. Every later SetLayer, envelope or stop clears the map.
+        /// </summary>
+        public void SetLayerByToy(HapticLayer layer, double value, double[]? perMotor,
+                                  IReadOnlyDictionary<string, ToyLayerValue>? byToy)
+        {
+            if (_disposed) return;
+            var shared = CleanToyValue(new ToyLayerValue(value, perMotor));
+
+            Dictionary<string, ToyLayerValue>? copy = null;
+            if (byToy != null)
+            {
+                foreach (var (key, toy) in byToy)
+                {
+                    if (string.IsNullOrEmpty(key)) continue;
+                    (copy ??= new Dictionary<string, ToyLayerValue>(StringComparer.Ordinal))[key] = CleanToyValue(toy);
+                }
+            }
+
+            bool live;
+            lock (_gate)
+            {
+                var i = (int)layer;
+                _layerEnvelopes[i] = null;
+                _layerValues[i] = shared.Value;
+                _layerAutoZeroAt[i] = 0;
+                if (!ReferenceEquals(_layerSplits[i], shared.PerMotor))
+                {
+                    _layerSplits[i] = shared.PerMotor;
+                    RecomputeAnySplitLocked();
+                }
+                if (_layerTargets[i] != null) { _layerTargets[i] = null; RecomputeAnyLayerTargetLocked(); }
+                SetByToyLocked(i, copy);
+                live = shared.Value > 0 || AnyToyValueLocked(i);
+            }
+            if (live) Start();
+        }
+
+        /// <summary>NaN to 0, clamp to 0..1, and a band split's level is its loudest motor.</summary>
+        private static ToyLayerValue CleanToyValue(ToyLayerValue toy)
+        {
+            var level = double.IsNaN(toy.Value) ? 0 : Math.Clamp(toy.Value, 0, 1);
+            if (toy.PerMotor is not { Length: > 0 } split) return new ToyLayerValue(level, null);
+            var motors = new double[split.Length];
+            level = 0;
+            for (int m = 0; m < split.Length; m++)
+            {
+                motors[m] = double.IsNaN(split[m]) ? 0 : Math.Clamp(split[m], 0, 1);
+                if (motors[m] > level) level = motors[m];
+            }
+            return new ToyLayerValue(level, motors);
+        }
+
+        /// <summary>The level this layer holds for one toy: its own value when it has one, else the shared one.</summary>
+        public double GetLayerFor(HapticLayer layer, string deviceKey)
+        {
+            lock (_gate)
+            {
+                var i = (int)layer;
+                if (_layerByToy[i] is { } own && own.TryGetValue(deviceKey ?? "", out var mine)) return mine.Value;
+                return _layerValues[i];
+            }
+        }
+
+        private void SetByToyLocked(int i, IReadOnlyDictionary<string, ToyLayerValue>? map)
+        {
+            if (map == null && _layerByToy[i] == null) return;
+            _layerByToy[i] = map;
+            var any = false;
+            for (int k = 0; k < LayerCount && !any; k++) any = _layerByToy[k] != null;
+            _anyByToy = any;
+        }
+
+        private bool AnyToyValueLocked(int i)
+        {
+            if (_layerByToy[i] is not { } own) return false;
+            foreach (var toy in own.Values) if (toy.Value > 0) return true;
+            return false;
         }
 
         /// <summary>
@@ -715,6 +822,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                 _layerAutoZeroAt[i] = 0;
                 RecomputeAnySplitLocked();
                 if (_layerTargets[i] != null) { _layerTargets[i] = null; RecomputeAnyLayerTargetLocked(); }
+                SetByToyLocked(i, null);
             }
             if (scalar > 0) Start();
         }
@@ -800,6 +908,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                 _layerAutoZeroAt[i] = 0;
                 if (_layerSplits[i] != null) { _layerSplits[i] = null; RecomputeAnySplitLocked(); }
                 if (_layerTargets[i] != targetOverride) { _layerTargets[i] = targetOverride; RecomputeAnyLayerTargetLocked(); }
+                SetByToyLocked(i, null);
             }
             Start();
         }
@@ -1070,9 +1179,11 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                 _layerEnvelopes[i] = null;
                 _layerSplits[i] = null;
                 _layerTargets[i] = null;
+                _layerByToy[i] = null;
             }
             _anySplit = false;
             _anyLayerTarget = false;
+            _anyByToy = false;
             // DeviceState belongs to the loop thread (M3): ask for a resync instead of zeroing it
             // here. That also re-opens the zero re-assert window, so the loop stamps real zeros.
             RequestResync();

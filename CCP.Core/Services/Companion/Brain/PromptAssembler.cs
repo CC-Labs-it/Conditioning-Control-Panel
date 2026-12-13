@@ -615,10 +615,11 @@ namespace ConditioningControlPanel.Services.Companion.Brain
 
         /// <summary>
         /// Joins the cached prefix and the per-call tail into one system message, keeping the result
-        /// under <see cref="SystemMessageCharCeiling"/>.
+        /// under <see cref="SystemMessageCharCeiling"/> when it can and under <see cref="ProxyHardRejectCap"/>
+        /// always: past the soft ceiling the tail is kept whole up to the hard cap (preview bug 35).
         ///
-        /// <para>Over the ceiling, the tail is shed from its LOW-priority end (the last lines
-        /// <see cref="BuildTail"/> added) and <paramref name="instruction"/> is always kept — a call
+        /// <para>Over the hard cap, the tail sheds its context lines first and then from its
+        /// LOW-priority end (<see cref="ShedTailLines"/>), and <paramref name="instruction"/> is always kept — a call
         /// with no purpose instruction is worse than a call with no time-of-day line. If the prefix
         /// alone is already over, it is sent untouched and logged: the prefix ends with the safety
         /// floor, and trimming it to satisfy a length cap would be trading a compliance control for a
@@ -633,8 +634,20 @@ namespace ConditioningControlPanel.Services.Companion.Brain
             var joined = prefix + "\n\n" + tail;
             if (joined.Length <= SystemMessageCharCeiling) return joined;
 
+            // Preview bug 35 (13 December 2026): both testers' prompts cut the tail from about 1,400
+            // chars to the header and the instruction on 19 replies, because the soft ceiling left
+            // 270 chars after a stock 8,700-char prefix. The soft ceiling now gives way before any
+            // tail line does: the tail is cut only past the proxy's own limit, and then in
+            // ShedTailLines' order, not from the end.
+            if (joined.Length <= ProxyHardRejectCap)
+            {
+                Log.Debug("[AI-PROMPT] system prompt over the {Ceiling}-char soft cap at {Chars} chars, tail kept whole",
+                    SystemMessageCharCeiling, joined.Length);
+                return joined;
+            }
+
             // Room the tail may occupy, after the prefix and the two joining newlines.
-            int room = SystemMessageCharCeiling - prefix.Length - 2;
+            int room = ProxyHardRejectCap - prefix.Length - 2;
             var floor = TailHeader + "\n" + instruction;
             if (room < floor.Length)
             {
@@ -656,15 +669,46 @@ namespace ConditioningControlPanel.Services.Companion.Brain
             }
 
             var lines = tail.Replace("\r\n", "\n").Split('\n').ToList();
-            // Drop from the end, but never the instruction (the last line) or the header (the first).
-            while (lines.Count > 2 && string.Join("\n", lines).Length > room)
-                lines.RemoveAt(lines.Count - 2);
+            ShedTailLines(lines, room);
 
             var trimmed = string.Join("\n", lines);
             Log.Warning(
                 "[AI-PROMPT] system prompt trimmed to fit the {Ceiling}-char proxy cap (tail {Before}→{After} chars)",
-                SystemMessageCharCeiling, tail.Length, trimmed.Length);
+                ProxyHardRejectCap, tail.Length, trimmed.Length);
             return WarnIfOversize(prefix + "\n\n" + trimmed);
+        }
+
+        /// <summary>
+        /// The tail lines that go first when the tail has to shrink, in order: where we are in the day,
+        /// the name line, then the vary-your-picks reminder (the exclusion set itself stays). These say
+        /// where and who; everything after them is a rule about the reply.
+        /// </summary>
+        private static readonly Func<string, bool>[] ContextShedOrder =
+        {
+            line => line.StartsWith("Right now it is ", StringComparison.Ordinal),
+            line => line.StartsWith("Call them ", StringComparison.Ordinal)
+                    || line.StartsWith("Never ask for a real name", StringComparison.Ordinal),
+            line => line == VaryPicksRule,
+        };
+
+        /// <summary>
+        /// Cuts <paramref name="lines"/> (header first, instruction last) to <paramref name="room"/> chars.
+        /// The context lines of <see cref="ContextShedOrder"/> go first, one kind at a time; only then do
+        /// lines go from the end as before. The header and the instruction are never cut, and the memory
+        /// block (which carries the user's boundaries) sits at the front, so it goes last.
+        /// </summary>
+        internal static void ShedTailLines(List<string> lines, int room)
+        {
+            int Length() => string.Join("\n", lines).Length;
+            foreach (var isContext in ContextShedOrder)
+            {
+                if (Length() <= room) return;
+                for (int i = lines.Count - 2; i >= 1; i--)
+                    if (isContext(lines[i])) lines.RemoveAt(i);
+            }
+            // Drop from the end, but never the instruction (the last line) or the header (the first).
+            while (lines.Count > 2 && Length() > room)
+                lines.RemoveAt(lines.Count - 2);
         }
 
         /// <summary>
