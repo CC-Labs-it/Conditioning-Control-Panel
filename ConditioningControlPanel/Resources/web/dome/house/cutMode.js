@@ -144,6 +144,10 @@ export async function mountCutMode({ THREE, renderer, scene, world, field, xr, d
       if (asleep || disposed) return;
       asleep = true;
       try { if (apis.stream && apis.stream.sleep) apis.stream.sleep(); } catch (e) { /* ignore */ }
+      // pass 20 (director): a hold or a Rush never outlives its level. Leaving by "back to the doors" in the middle of
+      // one cancels it here (the contract's own reset, reached through its flow switch), so the lanes hear 'still' and
+      // 'buff' end and give back the room's colour, the muffle and the marks before the still frame below
+      try { if (cut.flowOn && (cut.still.on || cut.still.catching || cut.buff.on || cut.mult.step > 1 || cut.still.charge > 0)) { cut.setFlow(false); cut.setFlow(true); } } catch (e) { /* ignore */ }
       // one still frame after the teardown, so each lane settles out of the run as it does on the cut page between runs
       // (the shooter puts the world and the pointer lines back, the show takes its push back)
       for (const h of handles) { if (h && h.frame) { try { h.frame(0); } catch (e) { /* ignore */ } } }
