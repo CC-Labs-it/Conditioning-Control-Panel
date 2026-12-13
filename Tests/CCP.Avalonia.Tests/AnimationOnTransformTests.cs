@@ -81,32 +81,58 @@ public sealed class AnimationOnTransformTests
     private static readonly Regex CsComments = new(@"//[^\n]*|/\*.*?\*/", RegexOptions.Singleline);
     private static readonly Regex RenderTransformKeyframe = new(@"new\s+Setter\s*\(\s*(Visual\s*\.\s*)?RenderTransformProperty\b");
 
-    /// <summary>Files that still set RenderTransform from a keyframe. A known fault waiting for its own fix, listed so the
-    /// scan can guard every other file now; take a file off when it moves to BeatLoop or a TransformOperationsTransition.</summary>
-    private static readonly string[] KnownRenderTransformKeyframes =
+    /// <summary>The two Assets tab animations the round 3 review named (preview bug 49): the official note's landing, which
+    /// was the one known file and now lands on a BeatLoop, and the Media Log pulse, which animates Opacity only.</summary>
+    private static readonly string[] AssetsTabAnimations =
     {
-        "Views/Tabs/AssetsTabView.OfficialNoteLanding.cs",   // the official note's landing slide (caught and logged at Debug)
+        "Views/Tabs/AssetsTabView.OfficialNoteLanding.cs",
+        "Views/Tabs/AssetsTabView.axaml.cs",
     };
 
-    /// <summary>No keyframe animation in the Avalonia head sets RenderTransform (preview bug 32). The behaviour pin above
-    /// shows Avalonia refuses it; before this scan nothing read the source for that spelling, which is how
-    /// WinterGiftButton shipped with it.</summary>
+    /// <summary>No keyframe animation in the Avalonia head sets RenderTransform (preview bugs 32 and 49), with no file
+    /// excused. The behaviour pin above shows Avalonia refuses it; before this scan nothing read the source for that
+    /// spelling, which is how WinterGiftButton and the official note's landing shipped with it.</summary>
     [Fact]
     public void NoKeyframeSetsRenderTransform()
     {
         var head = Path.Combine(ConditioningControlPanel.Tests.SourceRoots.RepoRoot, "CCP.Avalonia");
         var sep = Path.DirectorySeparatorChar;
-        var hits = Directory.EnumerateFiles(head, "*.cs", SearchOption.AllDirectories)
+        var scanned = Directory.EnumerateFiles(head, "*.cs", SearchOption.AllDirectories)
             .Where(f => !f.Contains($"{sep}obj{sep}") && !f.Contains($"{sep}bin{sep}"))
-            .Where(f => RenderTransformKeyframe.IsMatch(CsComments.Replace(File.ReadAllText(f), "")))
-            .Select(f => Path.GetRelativePath(head, f).Replace('\\', '/'))
-            .ToList();
-        var added = hits.Except(KnownRenderTransformKeyframes).ToList();
-        Assert.True(added.Count == 0, "Keyframes on RenderTransform fault at run time; drive the transform from a BeatLoop: " + string.Join(", ", added));
-        var gone = KnownRenderTransformKeyframes.Except(hits).ToList();
-        Assert.True(gone.Count == 0, "Moved off - remove from the known list: " + string.Join(", ", gone));
+            .ToDictionary(f => Path.GetRelativePath(head, f).Replace('\\', '/'), f => CsComments.Replace(File.ReadAllText(f), ""));
+        foreach (var file in AssetsTabAnimations)
+            Assert.True(scanned.ContainsKey(file), "The scan no longer reads " + file);
+        var hits = scanned.Where(kv => RenderTransformKeyframe.IsMatch(kv.Value)).Select(kv => kv.Key).ToList();
+        Assert.True(hits.Count == 0, "Keyframes on RenderTransform fault at run time; drive the transform from a BeatLoop: " + string.Join(", ", hits));
         Assert.Matches(RenderTransformKeyframe, "Setters = { new Setter(RenderTransformProperty, TransformOperations.Parse(\"rotate(9deg)\")) },");
         Assert.Matches(RenderTransformKeyframe, "new Setter(Visual.RenderTransformProperty, ops)");
         Assert.DoesNotMatch(RenderTransformKeyframe, "new TransformOperationsTransition { Property = Visual.RenderTransformProperty }");
     }
+
+    /// <summary>The Media Log pulse (AssetsTabView.axaml.cs PulseMediaLogIfUnseen) runs Animation.RunAsync on the button
+    /// itself with Opacity keyframes only, which Avalonia does animate: unlike the landing above, its task runs and does
+    /// not fault (checked for preview bug 49).</summary>
+    [Fact]
+    public Task MediaLogPulseRunsOnTheButtonWithoutFault() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var pulse = ConditioningControlPanel.Avalonia.Views.Tabs.AssetsTabView.MediaLogPulseAnimation();
+        Assert.All(pulse.Children.SelectMany(k => k.Setters).OfType<Setter>(), s => Assert.Equal(Visual.OpacityProperty, s.Property));
+        var button = new global::Avalonia.Controls.Button();
+        var window = new global::Avalonia.Controls.Window { Content = button };
+        using var stop = new System.Threading.CancellationTokenSource();
+        try
+        {
+            window.Show();
+            var run = pulse.RunAsync(button, stop.Token);
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.False(run.IsFaulted, run.Exception?.ToString());
+        }
+        finally
+        {
+            stop.Cancel();
+            window.Close();
+        }
+        return Task.CompletedTask;
+    });
 }

@@ -183,37 +183,44 @@ public sealed class OnlineMeterSurfaceTests
     [Theory]
     [InlineData(ConditioningControlPanel.Models.MotionLevel.Full, -6)]
     [InlineData(ConditioningControlPanel.Models.MotionLevel.Reduced, 0)]
-    public void Official_entrance_definition_matches_Wpf(ConditioningControlPanel.Models.MotionLevel level, int y)
+    public void Official_landing_frames_match_Wpf(ConditioningControlPanel.Models.MotionLevel level, int y)
     {
-        var animation = AssetsTabView.OfficialNoteEntrance(level);
-        Assert.Equal(TimeSpan.FromMilliseconds(420), animation.Duration);
-        Assert.IsType<global::Avalonia.Animation.Easings.CubicEaseOut>(animation.Easing);
-        Assert.Equal(2, animation.Children.Count);
-        for (var i = 0; i < 2; i++)
-        {
-            Assert.Equal(i, animation.Children[i].Cue.CueValue);
-            var setters = animation.Children[i].Setters.OfType<global::Avalonia.Styling.Setter>().ToArray();
-            Assert.Equal(i == 0 ? 0.2 : 1.0, setters.Single(s => s.Property == Visual.OpacityProperty).Value);
-            var transform = Assert.IsType<global::Avalonia.Media.Transformation.TransformOperations>(
-                setters.Single(s => s.Property == Visual.RenderTransformProperty).Value);
-            Assert.Equal(i == 0 ? y : 0, transform.Value.M32);
-        }
+        // WPF MainWindow.OnlineMeter.cs:440-454: 420 ms, cubic out, opacity .2 -> 1, Full also slides -6 -> 0.
+        Assert.Equal(420, AssetsTabView.OfficialNoteRiseMs);
+        Assert.Equal(y, AssetsTabView.OfficialNoteLift(level));
+        Assert.Equal((0.2, (double)y), AssetsTabView.OfficialNoteFrame(0, 420, y));
+        var (opacity, offset) = AssetsTabView.OfficialNoteFrame(210, 420, y);
+        Assert.Equal(0.2 + 0.8 * 0.875, opacity, 6);          // cubic out at half time: 1 - 0.5^3
+        Assert.Equal(y * 0.125, offset, 6);
+        Assert.Equal((1.0, 0.0), AssetsTabView.OfficialNoteFrame(420, 420, y));
+        Assert.Equal((1.0, 0.0), AssetsTabView.OfficialNoteFrame(900, 420, y));
     }
 
+    /// <summary>Preview bug 49: the landing ran Animation.RunAsync with keyframes on RenderTransform, which Avalonia has
+    /// no animator for, so the task faulted and the note never faded or slid. The note now lands on the panel beat: these
+    /// steps read the opacity and offset the player sees, frame by frame, and the end state it leaves behind.</summary>
     [Theory]
-    [InlineData(ConditioningControlPanel.Models.MotionLevel.Full, false, true, -6, false)]
-    [InlineData(ConditioningControlPanel.Models.MotionLevel.Full, false, true, -6, true)]
-    [InlineData(ConditioningControlPanel.Models.MotionLevel.Reduced, false, true, 0, false)]
-    [InlineData(ConditioningControlPanel.Models.MotionLevel.Off, false, false, 0, false)]
-    [InlineData(ConditioningControlPanel.Models.MotionLevel.Full, true, true, 0, false)]
+    [InlineData(ConditioningControlPanel.Models.MotionLevel.Full, false, true, -6, "hide")]
+    [InlineData(ConditioningControlPanel.Models.MotionLevel.Full, false, true, -6, "detach")]
+    [InlineData(ConditioningControlPanel.Models.MotionLevel.Full, false, true, -6, "finish")]
+    [InlineData(ConditioningControlPanel.Models.MotionLevel.Reduced, false, true, 0, "finish")]
+    [InlineData(ConditioningControlPanel.Models.MotionLevel.Off, false, false, 0, "hide")]
+    [InlineData(ConditioningControlPanel.Models.MotionLevel.Full, true, true, 0, "finish")]
     public Task Official_note_lands_only_on_first_effective_show(
-        ConditioningControlPanel.Models.MotionLevel level, bool gentle, bool animates, int y, bool detach) => Run(() =>
+        ConditioningControlPanel.Models.MotionLevel level, bool gentle, bool animates, int y, string end) => Run(() =>
     {
         CoreSettings.Current.MotionLevel = level;
         CoreSettings.Current.GentleVisuals = gentle;
         var probe = UiMotionPreference.OsProbe;
         UiMotionPreference.OsProbe = () => true;
         UiMotionPreference.CacheStamp = long.MinValue;
+        var time = new SteppedTime();
+        ConditioningControlPanel.Avalonia.Helpers.BeatLoop.Time = time;
+        void Step(double seconds)
+        {
+            time.Advance(TimeSpan.FromSeconds(seconds));
+            ConditioningControlPanel.Avalonia.Helpers.BeatLoop.StepAll();
+        }
         var tab = new AssetsTabView();
         // Keep the real note and its view wiring, without measuring unrelated font-heavy assets UI.
         ((global::Avalonia.Controls.Panel)tab.OnlineOfficialNote.Parent!).Children.Remove(tab.OnlineOfficialNote);
@@ -221,52 +228,51 @@ public sealed class OnlineMeterSurfaceTests
         tab.Content = tab.OnlineOfficialNote;
         var parent = new global::Avalonia.Controls.Border { Child = tab, IsVisible = false };
         var window = new global::Avalonia.Controls.Window { Content = parent };
-        var calls = 0;
-        global::Avalonia.Animation.Animation? captured = null;
-        var token = default(System.Threading.CancellationToken);
-        tab.RunOfficialLanding = (animation, cancellation) =>
+        var note = tab.OnlineOfficialNote;
+        double Y() => note.RenderTransform is global::Avalonia.Media.TranslateTransform t ? t.Y : 0;
+        void AssertSettled()
         {
-            calls++;
-            token = cancellation;
-            captured = animation;
-            return Task.Delay(System.Threading.Timeout.Infinite, cancellation);
-        };
+            Assert.False(tab.OfficialNoteLanding);
+            Assert.Equal(1.0, note.Opacity);
+            Assert.Null(note.RenderTransform);
+        }
         try
         {
             window.Show();
             global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             tab.PaintOnlineMeter(State(10, official: true), DateTime.Now, DateTime.Now.AddDays(1));
-            Assert.Equal(0, calls); // a visible note under a hidden tab must wait
+            Assert.False(tab.OfficialNoteLanding); // a visible note under a hidden tab must wait
             parent.IsVisible = true;
             global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
-            Assert.Equal(animates ? 1 : 0, calls);
-            if (animates)
-            {
-                var animation = Assert.IsType<global::Avalonia.Animation.Animation>(captured);
-                Assert.Equal(TimeSpan.FromMilliseconds(420), animation.Duration);
-                Assert.IsType<global::Avalonia.Animation.Easings.CubicEaseOut>(animation.Easing);
-                Assert.Equal(2, animation.Children.Count);
-                Assert.Equal(0.2, animation.Children[0].Setters.OfType<global::Avalonia.Styling.Setter>().Single(s => s.Property == Visual.OpacityProperty).Value);
-                Assert.Equal(1.0, animation.Children[1].Setters.OfType<global::Avalonia.Styling.Setter>().Single(s => s.Property == Visual.OpacityProperty).Value);
-                var transform = Assert.IsType<global::Avalonia.Media.Transformation.TransformOperations>(
-                    animation.Children[0].Setters.OfType<global::Avalonia.Styling.Setter>().Single(s => s.Property == Visual.RenderTransformProperty).Value);
-                Assert.Equal(y, transform.Value.M32);
-            }
+            Assert.Equal(animates, tab.OfficialNoteLanding);
+            if (!animates) { AssertSettled(); return Task.CompletedTask; }
+
+            var ms = (double)ConditioningControlPanel.Services.Safety.GentleVisuals.RiseMs(AssetsTabView.OfficialNoteRiseMs);
+            Assert.Equal(0.2, note.Opacity, 6);
+            Assert.Equal(y, Y(), 6);
+            Step(0.21);
+            var mid = AssetsTabView.OfficialNoteFrame(210, ms, y);
+            Assert.Equal(mid.Opacity, note.Opacity, 6);
+            Assert.Equal(mid.Y, Y(), 6);
+            Assert.InRange(note.Opacity, 0.21, 0.99); // it moves: the faulted keyframes left it at 1 from the start
             tab.PaintOnlineMeter(State(20, official: true), DateTime.Now, DateTime.Now.AddDays(1));
-            Assert.Equal(animates ? 1 : 0, calls); // repaint cannot restart it
-            if (detach) parent.Child = null;
+            Assert.Equal(mid.Opacity, note.Opacity, 6); // a repaint cannot restart it
+
+            if (end == "finish") Step(ms / 1000);
+            else if (end == "detach") parent.Child = null;
             else parent.IsVisible = false;
-            if (animates) Assert.True(token.IsCancellationRequested);
+            AssertSettled();
+
             parent.IsVisible = true;
             parent.Child = null;
             parent.Child = tab;
             global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
-            Assert.Equal(animates ? 1 : 0, calls); // no replay on reattach
-            Assert.Equal(1.0, tab.OnlineOfficialNote.Opacity);
+            AssertSettled(); // no replay on reattach
         }
         finally
         {
             window.Close();
+            ConditioningControlPanel.Avalonia.Helpers.BeatLoop.Time = TimeProvider.System;
             UiMotionPreference.OsProbe = probe;
             UiMotionPreference.CacheStamp = long.MinValue;
         }
