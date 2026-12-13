@@ -334,9 +334,9 @@ function writeBubbles(kit, list, dt, baseTint) {
   for (let k = n; k < look.length / 4; k++) look[k * 4] = 0;
   kit.shared.uTime.value += dt;
 }
-function bubbleKit() {
+function bubbleKit(bubble) {   // pass 23 (BUBBLE): bubble flat for the pass 22 face checks
   const cut = createCut();
-  const kit = createBubbles({ THREE, palette: null, createCanvas: canvas, loadImage: (url, cb) => cb(null), cut });
+  const kit = createBubbles({ THREE, palette: null, createCanvas: canvas, loadImage: (url, cb) => cb(null), cut, bubble });
   const scene = new THREE.Scene(); const field = new THREE.Group(); scene.add(field); field.add(kit.mesh);
   const fx = { bursts: [], burst(b) { this.bursts.push({ ...b }); } };
   linkOf(THREE).fx = fx;
@@ -348,7 +348,7 @@ function bubbleKit() {
 }
 
 test('each bubble wears its kind: the DtRH face, tint and glyph of the bubble that does the same thing, from the live list', () => {
-  const { cut, kit, cards, base } = bubbleKit();
+  const { cut, kit, cards, base } = bubbleKit('flat');
   const kinds = T.KINDS;
   const list = kinds.map((k, i) => ({ x: -1.2 + i * 0.8, y: 0.5, z: -4, w: 0.4 / 0.47, a: 1, phase: 0.1 + i * 0.2, bright: 1.3 }));
   cut.live.bubbles.n = list.length;

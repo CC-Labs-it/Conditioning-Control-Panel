@@ -1825,7 +1825,10 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       n++;
     }
     for (let k = n; k < nslots; k++) look[k * 4] = 0;
-    A.bub.needsUpdate = true; A.look.needsUpdate = true; A.tint.needsUpdate = true; A.label.needsUpdate = true;
+    // pass 23 (BUBBLE): the bubbles move, so their places upload each frame; look, tint and label upload only when they
+    // change, flagged by bubbleLook.js fill() (cards.js end(), later this frame) when the look owns them
+    A.bub.needsUpdate = true;
+    if (!(bubbleKit.solid && bubbleKit.solid.ownsFlags)) { A.look.needsUpdate = true; A.tint.needsUpdate = true; A.label.needsUpdate = true; }
     bubbleKit.shared.uTime.value = (bubbleKit.shared.uTime.value + dt) % 4096;
     bubbleKit.shared.uOrigin.value.copy(eyeW);
     bubbleKit.shared.uUpW.value.set(0, 1, 0);

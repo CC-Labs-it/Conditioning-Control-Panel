@@ -47,6 +47,16 @@
  * round 4 only the flash bubble has any), small solid cards of the deck
  * (cards.js, same draw), on a slow carousel at real depth.
  *
+ * PASS 23 (lane BUBBLE), the owner: "the bubbles ... are super bad and plain
+ * as 2d assets ... should be animated". Unless the knob bubble=flat asks for
+ * the look above, the same instanced mesh wears bubbleShell.js (a ray-traced
+ * ball with two walls, a wide rim, swimming film bands, a lamp crescent, a
+ * wobble, a birth bounce and a breath on the beat, a tear at the hit), and a
+ * child mesh (bubbleCore.js, one instanced draw) puts a solid charm inside
+ * each live bubble in its kind (heart, coil, slabs, star) and lets a ring go
+ * at each pop. Per-frame motion is shader math on uniforms (uClock, uSpin,
+ * uBreath); the instance arrays upload only when a value in them changed.
+ *
  * What it reads of play/index.js, each frame, after index.js wrote the bubbles
  * (cards.js end() calls fill(), solidLink.js): the live bubbles in instance
  * slots 0..n-1 with their opacity in aLook.x and a stable per-bubble phase in
@@ -62,8 +72,11 @@ import { motionK } from '../../core/motion.js';
 import { linkOf } from './solidLink.js';
 import { DECK } from './deck.js';
 import { KINDS, KIND_ROW, TARGET, flareLook } from './targetLook.js';
+import { bubbleKnob, createShellMaterial, breathAt } from './bubbleShell.js';
+import { createCores, CORE, PART, ringLook } from './bubbleCore.js';
 
 export { SLOTS };
+export { bubbleKnob };
 
 export const LOOK = Object.freeze({
   innerScale: 0.4,        // an inner card's half diagonal as a part of the film's radius
@@ -132,6 +145,25 @@ export function createBubbles(opts) {
   const geo = kit.mesh.geometry;
   const A = { bub: geo.getAttribute('aBub'), look: geo.getAttribute('aLook'), tint: geo.getAttribute('aTint'), label: geo.getAttribute('aLabel') };
 
+  // ---- pass 23 (BUBBLE): the ball in 3D, unless bubble=flat (the pass 22 look, for comparison) -------------------
+  const mode = opts.bubble === 'flat' || opts.bubble === '3d' ? opts.bubble : bubbleKnob(opts.params);
+  const solid3d = mode !== 'flat';
+  let shellMat = null, cores = null, aAnim = null, aHit = null;
+  if (solid3d) {
+    const nS = A.bub.count;
+    aAnim = new THREE.InstancedBufferAttribute(new Float32Array(nS * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    aHit = new THREE.InstancedBufferAttribute(new Float32Array(nS * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    for (let i = 0; i < nS; i++) aAnim.array[i * 4] = -99;   // no birth bounce until a bubble is seen
+    geo.setAttribute('aAnim', aAnim);
+    geo.setAttribute('aHit', aHit);
+    shellMat = createShellMaterial(THREE, U);
+    kit.mesh.material = shellMat;
+    cores = createCores({ THREE, uniforms: U });
+    kit.mesh.add(cores.mesh);                // the field adds the bubbles' mesh, and the objects inside come with it
+    kit.cores = cores;
+  }
+  kit.bubbleMode = mode;
+
   // ---- each kind's face, glyph and tone (the tones follow the preset) -------------------------------------------
   const FACES = {};
   for (const k of KINDS) {
@@ -154,14 +186,19 @@ export function createBubbles(opts) {
   // ---- the bubbles this look has seen (pooled by phase) ---------------------------------------------------------
   const NR = 16;
   const recs = [];
-  for (let i = 0; i < NR; i++) recs.push({ used: false, phase: 0, seen: 0, slot: -1, layers: [-1, -1, -1], nl: 0, popped: false, lastA: 0, x: 0, y: 0, z: 0, R: 0, tint: [1, 1, 1], kind: 'flash', kindSrc: '', flareAt: -1e9 });
+  for (let i = 0; i < NR; i++) recs.push({ used: false, phase: 0, seen: 0, slot: -1, layers: [-1, -1, -1], nl: 0, popped: false, lastA: 0, x: 0, y: 0, z: 0, R: 0, tint: [1, 1, 1], kind: 'flash', kindSrc: '', flareAt: -1e9, born: 0, hx: 0, hy: 0, hz: 1 });
   const fresh = [];
   for (let i = 0; i < NR; i++) fresh.push(null);
   // ---- droplets and ghosts (pooled) -----------------------------------------------------------------------------
   const drops = [];
   for (let i = 0; i < LOOK.dropCap; i++) drops.push({ live: false, age: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0.02, phase: 0, tint: [1, 1, 1], born: 0 });
   const ghosts = [];
-  for (let i = 0; i < 6; i++) ghosts.push({ live: false, age: 0, x: 0, y: 0, z: 0, R: 0.3, phase: 0, kind: 'flash', rec: null, covered: false });
+  for (let i = 0; i < 6; i++) ghosts.push({ live: false, age: 0, x: 0, y: 0, z: 0, R: 0.3, phase: 0, kind: 'flash', rec: null, covered: false, hx: 0, hy: 0, hz: 1, at: 0 });
+  // pass 23 (BUBBLE): the pop's rings (one, two on a PERFECT), drawn by the objects' draw
+  const rings = [];
+  for (let i = 0; i < CORE.rings; i++) rings.push({ live: false, age: 0, x: 0, y: 0, z: 0, R: 0.3, tint: [1, 1, 1], gold: false });
+  let beatAt = -1e9;
+  const GOLD = [1, 0.86, 0.5];
   const spawns = [];
   for (let i = 0; i < 8; i++) spawns.push({ at: -1e9, x: 0, y: 0, z: 0, kind: '' });
   let spawnNext = 0;
@@ -204,6 +241,7 @@ export function createBubbles(opts) {
       const s = spawns[spawnNext]; spawnNext = (spawnNext + 1) % spawns.length;
       s.at = clock; s.x = e.point.x; s.y = e.point.y; s.z = e.point.z; s.kind = KIND_ROW[e.kind] ? e.kind : '';
     }));
+    if (solid3d) offs.push(heard.on('beat', () => { beatAt = clock; }));   // pass 23: the breath on the beat
     return () => listen(null);
   }
 
@@ -242,9 +280,27 @@ export function createBubbles(opts) {
     // the ghost: drawn here only while the play lane does not draw the shot bubble itself
     let g = null;
     for (const q of ghosts) { if (!q.live) { g = q; break; } if (!g || q.age > g.age) g = q; }
-    g.live = true; g.age = 0; g.x = x; g.y = y; g.z = z; g.R = R; g.phase = phase; g.kind = kind; g.rec = rec; g.covered = false;
+    g.live = true; g.age = 0; g.x = x; g.y = y; g.z = z; g.R = R; g.phase = phase; g.kind = kind; g.rec = rec; g.covered = false; g.at = clock;
     if (rec) rec.flareAt = clock;
     st.ghosts++;
+    if (solid3d) {
+      // pass 23 (BUBBLE): where the film tears from (the hit point, else the front), and the ring it lets go
+      let hx = eye.x - x, hy = eye.y - y, hz = eye.z - z;
+      if (pt) { const dx = pt.x - x, dy = pt.y - y, dz = pt.z - z; if (Math.hypot(dx, dy, dz) > 1e-4) { hx = dx; hy = dy; hz = dz; } }
+      const hl = Math.hypot(hx, hy, hz) || 1;
+      g.hx = hx / hl; g.hy = hy / hl; g.hz = hz / hl;
+      if (rec) { rec.hx = g.hx; rec.hy = g.hy; rec.hz = g.hz; }
+      ringAt(x, y, z, R, tint, false, 0);
+      if (onBeat) ringAt(x, y, z, R, GOLD, true, -0.09);
+      st.rings = (st.rings || 0) + (onBeat ? 2 : 1);
+    }
+  }
+
+  function ringAt(x, y, z, R, tint, gold, age) {
+    let q = null;
+    for (const o of rings) { if (!o.live) { q = o; break; } if (!q || o.age > q.age) q = o; }
+    q.live = true; q.age = age; q.x = x; q.y = y; q.z = z; q.R = R; q.gold = gold;
+    q.tint[0] = Math.min(1, tint[0]); q.tint[1] = Math.min(1, tint[1]); q.tint[2] = Math.min(1, tint[2]);
   }
 
   /**
@@ -328,7 +384,7 @@ export function createBubbles(opts) {
     const F = FACES[kind] || FACES.flash;
     const o4 = slot * 4, o3 = slot * 3;
     look[o4 + 2] = F.cell;
-    look[o4 + 3] = F.spin ? faceTurn(F.row, clock * Math.max(0.5, motionK()), phase) : 0;
+    look[o4 + 3] = F.spin && !solid3d ? faceTurn(F.row, clock * Math.max(0.5, motionK()), phase) : 0;   // pass 23: no face turns in 3D
     const t = tone[kind] || tone.base;
     tint[o3] = Math.min(2, t[0] * bright); tint[o3 + 1] = Math.min(2, t[1] * bright); tint[o3 + 2] = Math.min(2, t[2] * bright);
     lab[o4] = F.labelCell[0]; lab[o4 + 1] = F.labelCell[1]; lab[o4 + 2] = F.labelCell[2]; lab[o4 + 3] = F.labelCell[3];
@@ -373,7 +429,7 @@ export function createBubbles(opts) {
       const isNew = !r;
       if (isNew) {
         r = freeRec();
-        r.used = true; r.phase = ph; r.nl = 0; r.popped = false; r.lastA = 0; r.flareAt = -1e9;
+        r.used = true; r.phase = ph; r.nl = 0; r.popped = false; r.lastA = 0; r.flareAt = -1e9; r.born = clock;
         if (nf < fresh.length) fresh[nf++] = r;
       }
       r.seen = frame; r.slot = n;
@@ -385,6 +441,11 @@ export function createBubbles(opts) {
       // the brightness the play lane gave it (its tint is the flash tone times that), worn in its own kind's tone
       const bright = Math.max(tint[n * 3], tint[n * 3 + 1], tint[n * 3 + 2]) / bmax;
       dress(n, r.kind, ph, bright);
+      if (solid3d) {   // pass 23 (BUBBLE): its age (the birth bounce), its tear, where the tear starts, an object inside
+        const an = aAnim.array, hi = aHit.array, o4 = n * 4;
+        an[o4] = r.born; an[o4 + 1] = r.popped ? r.flareAt : 0; an[o4 + 2] = r.popped ? 1 : 0;
+        hi[o4] = r.hx; hi[o4 + 1] = r.hy; hi[o4 + 2] = r.hz; hi[o4 + 3] = r.popped ? 0 : 1;
+      }
       // a shot bubble the play lane still draws (its own pop): flared in its kind's colour while the ghost would be
       if (r.popped && clock - r.flareAt < TARGET.flareS) {
         flareLook((clock - r.flareAt) / TARGET.flareS, m, _fl);
@@ -404,7 +465,7 @@ export function createBubbles(opts) {
       }
       r.lastA = a;
     }
-    A.tint.needsUpdate = true; A.look.needsUpdate = true; A.label.needsUpdate = true; if (drawScale !== 1) A.bub.needsUpdate = true;
+    if (drawScale !== 1) A.bub.needsUpdate = true;   // pass 23 (BUBBLE): look, tint and label are flagged at the end of fill(), on change only
     st.bubbles = n;
     // the new bubbles of this frame take the pictures this frame lent, in order
     if (nf && pics && pics.justLent && pics.justLent.length) {
@@ -465,6 +526,7 @@ export function createBubbles(opts) {
       bub[o4] = g.x; bub[o4 + 1] = g.y; bub[o4 + 2] = g.z; bub[o4 + 3] = (g.R * _fl.scale) / HULL.filmR;
       look[o4] = _fl.alpha; look[o4 + 1] = g.phase;
       dress(w, g.kind, g.phase, _fl.bright);
+      if (solid3d) { const an = aAnim.array, hi = aHit.array; an[o4] = -99; an[o4 + 1] = g.at; an[o4 + 2] = 1; hi[o4] = g.hx; hi[o4 + 1] = g.hy; hi[o4 + 2] = g.hz; hi[o4 + 3] = 0; }
       w++;
     }
     let live = 0;
@@ -483,22 +545,88 @@ export function createBubbles(opts) {
       look[o4] = alpha; look[o4 + 1] = (d.phase + d.age * LOOK.dropSpin) % 1; look[o4 + 2] = 0; look[o4 + 3] = 0;
       tint[o3] = d.tint[0]; tint[o3 + 1] = d.tint[1]; tint[o3 + 2] = d.tint[2];
       lab[o4] = 0; lab[o4 + 1] = 0; lab[o4 + 2] = 0; lab[o4 + 3] = 0;   // a droplet has no glyph
+      if (solid3d) { const an = aAnim.array, hi = aHit.array; an[o4] = -99; an[o4 + 1] = 0; an[o4 + 2] = 0; hi[o4] = 0; hi[o4 + 1] = 0; hi[o4 + 2] = 1; hi[o4 + 3] = 0; }
       w++;
     }
     st.dropsLive = live;
-    if (w > n) { A.bub.needsUpdate = true; A.look.needsUpdate = true; A.tint.needsUpdate = true; A.label.needsUpdate = true; }
+    if (w > n) A.bub.needsUpdate = true;
+    if (solid3d) drawCores(dt, m, look);
+    flagChanged();
   }
+
+  // pass 23 (BUBBLE, PERF finding): an instance array uploads only when a value in it changed since the last upload
+  const shadows = new Map();
+  function changed(attr) {
+    if (!attr) return false;
+    const cur = attr.array;
+    let sh = shadows.get(attr);
+    if (!sh || sh.length !== cur.length) { sh = new Float32Array(cur.length); sh.fill(NaN); shadows.set(attr, sh); }
+    let d = false;
+    for (let i = 0; i < cur.length; i++) if (cur[i] !== sh[i]) { sh[i] = cur[i]; d = true; }
+    return d;
+  }
+  function flagChanged() {
+    for (const at of [A.look, A.tint, A.label, aAnim, aHit]) if (at && changed(at)) { at.needsUpdate = true; st.uploads = (st.uploads || 0) + 1; }
+  }
+
+  /**
+   * Pass 23 (BUBBLE): the objects inside the live bubbles, each in its kind's part, turning slowly, and the pop's
+   * rings; the film's motion share and its breath on the beat.
+   */
+  let spinClock = 0;
+  function drawCores(dt, m, look) {
+    shellMat.uniforms.uMotion.value = m;
+    shellMat.uniforms.uClock.value = clock;
+    spinClock += dt * Math.max(0.15, m);
+    cores.spin = spinClock;
+    shellMat.uniforms.uBreath.value = breathAt(clock - beatAt);
+    cores.begin();
+    let nc = 0;
+    for (const r of recs) {
+      if (!r.used || r.slot < 0) continue;
+      const a = look[r.slot * 4];
+      if (!(a > 0.002)) continue;
+      let alpha = Math.min(1, a * 1.1), grow = 1, flare = 0;
+      if (r.popped) {
+        const u = (clock - r.flareAt) / CORE.popFadeS;
+        if (u >= 1) continue;
+        alpha *= (1 - u) * (1 - u); grow = 1 + 0.5 * u; flare = 0.8 * (1 - u);
+      }
+      const part = PART[r.kind] != null ? PART[r.kind] : PART.flash;
+      const k = r.kind === 'flash' ? CORE.starK : CORE.sizeK;
+      const phase = r.phase * Math.PI * 2;   // the turn itself is shader math (uSpin)
+      const t = CORE.charm[r.kind] || CORE.charm.flash;
+      if (cores.put(r.x, r.y, r.z, r.R * k * grow, part, alpha, phase, flare, t)) nc++;
+    }
+    for (const q of rings) {
+      if (!q.live) continue;
+      q.age += dt;
+      if (q.age >= CORE.ringS) { q.live = false; continue; }
+      if (q.age < 0) continue;
+      ringLook(q.age / CORE.ringS, m, _rl);
+      cores.put(q.x, q.y, q.z, q.R * _rl.scale, PART.ring, _rl.alpha * (q.gold ? 0.95 : 0.8), 0, q.gold ? 0.5 : 0.25, q.tint);
+    }
+    cores.end();
+    st.cores = nc;
+  }
+  const _rl = { scale: 1, alpha: 0 };
 
   const link = linkOf(THREE);
   const look = {
-    fill, listen, stats: () => ({ ...st, kinds: { ...st.kinds }, kindFrom: { ...st.kindFrom } }),
+    ownsFlags: true,   // pass 23 (BUBBLE): fill() flags look, tint and label for upload, on change only (index.js leaves them)
+    fill, listen, stats: () => ({ ...st, kinds: { ...st.kinds }, kindFrom: { ...st.kindFrom }, mode }),
     kindOf: (phase) => { const r = recFor(phase); return r ? r.kind : null; },
     get drawScale() { return drawScale; }, set drawScale(v) { drawScale = Number(v) > 0 ? Number(v) : 1; },
     get timeScale() { return timeScale; }, set timeScale(v) { timeScale = Number(v) > 0 ? Math.min(1, Number(v)) : 1; },
   };
   link.bubbles = look;
   const baseDispose = kit.dispose;
-  kit.dispose = () => { listen(null); if (link.bubbles === look) link.bubbles = null; baseDispose(); };
+  kit.dispose = () => {
+    listen(null); if (link.bubbles === look) link.bubbles = null;
+    if (cores) cores.dispose();                       // pass 23 (BUBBLE)
+    if (shellMat) shellMat.dispose();
+    baseDispose();
+  };
   kit.solid = look;
   if (opts.cut) listen(opts.cut);
   return kit;
