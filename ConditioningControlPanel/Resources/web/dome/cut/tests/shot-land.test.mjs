@@ -104,10 +104,10 @@ test('in the play lane: the hit, its tick and its points wait for the shot and a
 
 test('a bubble a shot flies at waits at its edge for it, and a seek drops what is in flight with nothing booked', async () => {
   const s = stage('', { presenting: true });
-  s.cut.setPlan([{ type: 'bubble', kind: 'subliminal', at: 1.0, popAt: 1.42, az: -8, el: 8 }, { type: 'card', at: 9.0, popAt: 9.42, az: 6, el: 8 }]);
+  s.cut.setPlan([{ type: 'bubble', kind: 'subliminal', at: 1.0, popAt: 1.42, az: -8, el: 8 }, { type: 'card', at: 11.6, popAt: 12.02, az: 6, el: 8 }]);
   const h = await mountIt(s);
   let fired = false;
-  await frames(s, h, 8.6, (t) => {
+  await frames(s, h, 11, (t) => {   // pass 27: the bubble flies about 40 % longer (and the card comes later)
     const b = h.api.targets().bubbles[0];
     if (b && !fired && t >= b.edgeAt - 0.03) { fired = true; h.api.fireAt(b, 'right', HAND); }
   });

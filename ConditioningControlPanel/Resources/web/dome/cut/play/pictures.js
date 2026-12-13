@@ -52,8 +52,11 @@ import { dominantOf } from './cardJuice.js';
  * (eight in the air, a flash bubble every fourth bubble) held all 14 at once with the ghost shooting, and one with a
  * flash bubble every other bubble ran out (7 cards not dealt for want of a picture); with 18 the second peaks at 17
  * and loses none (tests/birth-play.test.mjs).
+ * Pass 27 (lane FLIGHT): 22 layers (38.9 MB, plus a third on the GPU for the mips: about 9.4 MB of video memory more
+ * than 18). Every target flies about 40 % longer, so more are in the air at once; with 18, the dealt levels ran out
+ * of a picture a few times a level in auto mode (shot cards hold theirs while they fly).
  */
-export const PICS = Object.freeze({ layers: 18, w: 576, h: 768, keepReady: 6, inFlight: 3, kinds: Object.freeze(['still', 'gif']) });
+export const PICS = Object.freeze({ layers: 22, w: 576, h: 768, keepReady: 6, inFlight: 3, kinds: Object.freeze(['still', 'gif']) });
 
 function canvasOf(w, h) {
   if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h);

@@ -224,7 +224,7 @@ import { BLADE, BEAM, bladeTouch, strokeOf, beamPad, createSweep, beamLook } fro
 import { createLaserFx, LASER_RING, BEAM_FRAG_PARS, BEAM_FRAG, beamUniforms } from './laserFx.js';   // pass 23 (FLAIR): the beam's shader part
 
 const NB = 10;            // bubbles alive at once at most
-const NC = 16;            // cards alive at once at most (lone cards and a flash bubble's thrown ones)
+const NC = 20;            // cards alive at once at most (lone cards and a flash bubble's thrown ones; pass 27, FLIGHT: 16 before, the flights are about 40 % longer)
 const NW = 16;            // words the ghost keeps track of
 const BUBBLE_R = TARGET.bubbleR;   // director: the size lane TARGETS drew the kind faces and the burst for
 const FLAT_PITCH = 0.05;  // the flat page's camera looks a touch up, at the middle of the play window

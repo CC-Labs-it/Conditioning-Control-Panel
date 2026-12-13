@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PLAY, makeGrid } from '../core/contract.js';
 import { makePlan, spreadPlace, spreadBox, FACE_DEFAULT, FACE_LIMIT, SPREAD, inPlanLimit, seedOf } from '../sync/plan.js';
-import { faceDeg } from '../sync/heart.js';
+import { faceDeg, playFaceDeg } from '../sync/heart.js';
 import { checkLevel } from '../sync/level.js';
 import { cleanEntry, ownTarget, OWN_SPREAD_SEED } from '../play/rules.js';
 import { placeInward, spreadSeedOf } from '../sync/deal.js';
@@ -33,8 +33,8 @@ test('the spread box is the whole video face, inside its rim and above the floor
   assert.ok(Math.abs(box.hi - (FACE_DEFAULT.hi - mEl)) < 1e-9, 'up to the top less the rim');
   assert.equal(box.lo, Math.max(SPREAD.floorEl, FACE_DEFAULT.lo + mEl), 'down to the rim or where the floor allows');
   assert.ok(box.hi - box.lo > 40 && box.az > 11, JSON.stringify(box));
-  // a landscape face is wider and keeps the floor's limit too
-  const land = spreadBox(faceDeg(16 / 9, 'far'));
+  // a landscape face is wider and keeps the floor's limit too (pass 27: the play field, the size the picture had before LANDSCAPE_SHRINK)
+  const land = spreadBox(playFaceDeg(16 / 9, 'far'));
   assert.ok(land.az > 30 && land.az <= FACE_LIMIT.azDeg && land.lo >= SPREAD.floorEl);
 });
 

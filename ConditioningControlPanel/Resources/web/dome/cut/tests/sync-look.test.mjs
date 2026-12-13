@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createReact, restDrive, slew, sectionLook, heatPalette, heatStep, GAINS, REACT_CHOICES, REACT_DEFAULT, FULL_VIEW_RISE_S, HEAT_HOME } from '../sync/react.js';
-import { heartAlpha, pictureSpans, puffHomes, SHRINK, PORTRAIT_SHRINK, SCREENS, SCREEN_CHOICES, SCREEN_DEFAULT, GLOW_CHOICES, GLOWS, GROW, PUFFS } from '../sync/heart.js';
+import { heartAlpha, pictureSpans, puffHomes, SHRINK, PORTRAIT_SHRINK, LANDSCAPE_SHRINK, SCREENS, SCREEN_CHOICES, SCREEN_DEFAULT, GLOW_CHOICES, GLOWS, GROW, PUFFS } from '../sync/heart.js';
 import { beatMarkMode, MARK } from '../sync/lights.js';
 import { rgbToHsl, hslToRgb, hexToRgb, rgbToHex } from '../../air/tones.js';
 import { PALETTES } from '../../core/palette.js';
@@ -158,7 +158,7 @@ test('the heart fits a tall picture and a wide one inside its box, behind the pl
       assert.ok(w <= box[0] + 1e-6 && h <= box[1] + 1e-6, choice + ' ' + aspect + ': ' + w + ' x ' + h);
       assert.ok(Math.abs(w / h - aspect) < 1e-6);
       // round 10 (lane LEVELS): as large as the box allows, then drawn at SHRINK of it
-      const k = aspect < 1 ? SHRINK * PORTRAIT_SHRINK : SHRINK;   // pass 26: a portrait picture is smaller again
+      const k = SHRINK * (aspect < 1 ? PORTRAIT_SHRINK : LANDSCAPE_SHRINK);   // pass 26: a portrait picture is smaller again; pass 27: a landscape one too
       assert.ok(Math.abs(w - box[0] * k) < 1e-6 || Math.abs(h - box[1] * k) < 1e-6, 'a tenth under what the box allows');
       assert.ok(s.r > PLAY.bubbleDist[1], 'the picture hangs behind the farthest bubble');
     }

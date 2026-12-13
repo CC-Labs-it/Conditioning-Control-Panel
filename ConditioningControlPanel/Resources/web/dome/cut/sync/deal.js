@@ -80,9 +80,11 @@ export const DEAL = Object.freeze({
   perS: Object.freeze({ easy: 1.0, medium: 1.5, hard: 1.7 }),   // pass 25 (director): at least this many targets a second of the video, whatever the level's own plan holds
   // pass 25: the two special cards, shares of the lone cards
   barred: 0.12,
+  barredMost: 0.16,    // pass 27 (FLIGHT): the most barred cards may be of the lone cards
   wild: 0.1,
   specialFromBar: 8,   // none in the first bars
   flashGap: 5,         // an added flash bubble never within this many bubbles of another flash (a flash holds three pictures in flight)
+  lateTravel: Object.freeze({ beats: 7, s: 3.1 }),   // pass 27 (FLIGHT): the float of a card that closes a hole in the last seconds (pass 25's)
 });
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -243,6 +245,13 @@ export function dealPlan({ plan, beats, per = 4, onsets = null, sure = null, dur
   const flight = flightBeatsOf(D.approach) * beatS;
   const lastEnd = dur - PLAN.tailS;
   const cardEnd = (n) => travelEnd(G, n, beatS, per, snares) + PLAN.cardEdgeS;
+  // pass 27 (FLIGHT): a card closing a hole in the last seconds, where the longer float no longer fits, floats as it did
+  // before (DEAL.lateTravel), on the first beat that far on
+  const lateArrive = (n) => {
+    let m = n + DEAL.lateTravel.beats;
+    while (m < G.length && G[m] < G[n] + DEAL.lateTravel.s - 1e-6) m++;
+    return m < G.length ? G[m] : G[n] + Math.max(DEAL.lateTravel.beats * beatS, DEAL.lateTravel.s);
+  };
   const endOf = (n, t = G[n]) => Math.max(t + flight, cardEnd(n));   // t: the eighth after beat n rides that beat's card float
   const barOfN = (n) => Math.floor((n - shift) / per);
   const bar = (t) => barOfN(nearestIndex(G, t));
@@ -274,17 +283,25 @@ export function dealPlan({ plan, beats, per = 4, onsets = null, sure = null, dur
   for (let n = 0; n < G.length; n++) {
     const t = G[n];
     if (t < DEAL.firstS - 1e-6 || t - PLAY.leadS < 0) continue;
-    if (endOf(n) > lastEnd + 1e-6) continue;
+    // pass 27 (FLIGHT): near the end a bubble's longer flight no longer fits but a card's float still does: such a beat
+    // is dealt as a card (cardOnly), so the last seconds keep their targets
+    // a card that only fits on the shorter float of before (late) may close a hole there and is never one of the added
+    const late = cardEnd(n) > lastEnd + 1e-6 && lateArrive(n) + PLAN.cardEdgeS <= lastEnd + 1e-6;
+    const cardFits = cardEnd(n) <= lastEnd + 1e-6 || late;
+    const only = endOf(n) > lastEnd + 1e-6;
+    if (only && !cardFits) continue;
     const rank = unsteady[n] ? 3 : kick[n] >= KICK_MIN ? 0 : snare[n] >= SNARE_MIN ? 1 : 2;
     const s = rank === 0 ? kick[n] : rank === 1 ? snare[n] : 0;
-    cands.push({ n, t, rank, s, r: rnd() });
+    cands.push({ n, t, rank, s, r: rnd(), cardOnly: only, late });
     // pass 25: the eighth after the beat, dealt last of all (a busy difficulty runs out of beats)
     const mid = n + 1 < G.length ? r4((t + G[n + 1]) / 2) : null;
-    if (mid != null && endOf(n, mid) <= lastEnd + 1e-6) cands.push({ n, t: mid, rank: 4, s: 0, r: rnd() });
+    const midOnly = mid != null && endOf(n, mid) > lastEnd + 1e-6;
+    if (mid != null && (!midOnly || cardFits)) cands.push({ n, t: mid, rank: 4, s: 0, r: rnd(), cardOnly: midOnly, late });
   }
   const byT = cands.slice();   // in time order
   const picked = [];
-  const pick = (c, hole) => { c.hole = hole; picked.push(c); take(c.t, [c.t - PLAY.leadS, endOf(c.n, c.t)]); };
+  const endPick = (c) => (c.late ? lateArrive(c.n) + PLAN.cardEdgeS : c.cardOnly ? cardEnd(c.n) : endOf(c.n, c.t));
+  const pick = (c, hole) => { c.hole = hole; picked.push(c); take(c.t, [c.t - PLAY.leadS, endPick(c)]); };
 
   // 1. the holes (pass 25): the first, every stretch over DEAL.holeS, the last
   if (byT.length) {
@@ -337,13 +354,13 @@ export function dealPlan({ plan, beats, per = 4, onsets = null, sure = null, dur
     const addedIn = new Map();   // pass 20 (lane ROOM): added targets per bar, for the breath after a full bar
     for (const c of cands) {
       if (picked.length >= want) break;
-      if (c.picked || tooNear(c.t)) continue;
+      if (c.picked || c.late || tooNear(c.t)) continue;
       const b = barOfN(c.n);
       if ((barCount.get(b) || 0) >= D.perBar) continue;
       // pass 20 (lane ROOM, the owner's "an empty bar after every busy peak"): a bar that follows a full bar gets none of
       // the added targets, and a pick that would fill its bar is refused when the bar after it already has added ones
       if (breathe && ((barCount.get(b - 1) || 0) >= full || ((barCount.get(b) || 0) + 1 >= full && (addedIn.get(b + 1) || 0) > 0))) continue;
-      const a = c.t - PLAY.leadS, z = endOf(c.n, c.t);
+      const a = c.t - PLAY.leadS, z = endPick(c);
       if (peakWith(spans, a, z) > D.inAir) continue;
       if (reserved.length && crowds(a, z)) continue;
       c.picked = true;
@@ -389,20 +406,38 @@ export function dealPlan({ plan, beats, per = 4, onsets = null, sure = null, dur
 
   // 3. the types: at least D.cards of all targets lone cards, the added bubbles spread evenly
   const ownCards = own.filter(isLoneCard).length;
-  const total = own.length + picked.length;
-  const addCards = Math.min(picked.length, Math.max(0, Math.ceil(D.cards * total - 1e-9) - ownCards));
-  const share = picked.length ? (picked.length - addCards) / picked.length : 0;
-  let acc = 0.5 - 1e-9;
   const placeSeed = seedOf('spread:deal:' + id + ':' + difficulty);
-  const placed = own.filter((e) => isNum(e.az) && isNum(e.el)).map((e) => ({ az: hasAim(e) ? Number(e.aim.az) : e.az, el: hasAim(e) ? Number(e.aim.el) : e.el, a: Number(e.at), b: goneOf(e, beatS, D.approach) }));
+  const placed0 = own.filter((e) => isNum(e.az) && isNum(e.el)).map((e) => ({ az: hasAim(e) ? Number(e.aim.az) : e.az, el: hasAim(e) ? Number(e.aim.el) : e.el, a: Number(e.at), b: goneOf(e, beatS, D.approach) }));
   const p = { az: 0, el: 0 };
+  // pass 27 (FLIGHT): the share of bubbles among the picks is a first guess; picks with no room are not added (more of
+  // them now that targets fly longer), so when the cards fall under D.cards of what was added the types are dealt again
+  // with fewer bubbles (at most three times)
+  const typeAll = () => {
+    const addCards = Math.min(picked.length, Math.max(0, Math.ceil(D.cards * (own.length + picked.length) - 1e-9) - ownCards));
+    let share = picked.length ? (picked.length - addCards) / picked.length : 0;
+    let out = assignTypes(share);
+    for (let round = 0; round < 3 && out.length; round++) {
+      const A = out.length, cardsNow = ownCards + out.filter((e) => e.type === 'card').length;
+      if (cardsNow >= D.cards * (own.length + A) - 1e-9) break;
+      const s = 1 - (D.cards * (own.length + A) - ownCards) / A - 0.01;
+      share = clamp(Math.min(s, share - 0.01), 0, 1);
+      out = assignTypes(share);
+    }
+    return out;
+  };
+  const added = typeAll();
+  function assignTypes(share) {
+  let acc = 0.5 - 1e-9;
+  const placed = placed0.slice();
   const added = [];
   let placeK = 0;
   for (const c of picked) {
+    const acc0 = acc;
     acc += share;
-    const type = acc >= 1 ? 'bubble' : 'card';
+    // pass 27 (FLIGHT): a beat only a card fits keeps the bubble owed for the next pick
+    const type = acc >= 1 && !c.cardOnly ? 'bubble' : 'card';
     if (type === 'bubble') acc -= 1;
-    const a = c.t - PLAY.leadS, b = type === 'bubble' ? c.t + flight : cardEnd(c.n);
+    const a = c.t - PLAY.leadS, b = type === 'bubble' ? c.t + flight : c.late ? lateArrive(c.n) + PLAN.cardEdgeS : cardEnd(c.n);
     const near = placed.filter((q) => q.a < b && q.b > a);
     let best = null, bestD = -1;
     for (let k = 0; k < DEAL.placeTries; k++) {
@@ -424,17 +459,21 @@ export function dealPlan({ plan, beats, per = 4, onsets = null, sure = null, dur
         for (const o of near) d = Math.min(d, Math.hypot(o.az - q.az, o.el - q.el));
         if (d > bestD) { bestD = d; best = { az: q.az, el: q.el, k: best.k }; }
       }
-      if (bestD < SPREAD.gapDeg && !c.hole) continue;
+      // pass 27 (FLIGHT): a pick with no room is not added and its type goes to the next pick, so the longer flights
+      // (more in the air, more picks without room) never tilt the share of cards
+      if (bestD < SPREAD.gapDeg && !c.hole) { acc = acc0; continue; }
     }
     const entry = { type, at: r4(a), popAt: r4(c.t), az: r1(best.az), el: r1(best.el), cards: [], extra: true };
     if (c.hole) entry.hole = true;
     if (type === 'card') {
       const edge = edgeOf(entry.az, entry.el);
-      entry.cards.push({ cutAt: r4(travelEnd(G, c.n, beatS, per, snares)), az: r1(edge.az), el: r1(edge.el) });
+      entry.cards.push({ cutAt: r4(c.late ? lateArrive(c.n) : travelEnd(G, c.n, beatS, per, snares)), az: r1(edge.az), el: r1(edge.el) });
     }
     Object.defineProperty(entry, 'n', { value: c.n, enumerable: false });   // its beat, for a flash's cards (never written)
     placed.push({ az: entry.az, el: entry.el, a, b: goneOf(entry, beatS, D.approach) });
     added.push(entry);
+  }
+  return added;
   }
   const out = [...own, ...added].sort((x, y) => x.at - y.at || x.popAt - y.popAt);
 
@@ -479,6 +518,23 @@ export function dealPlan({ plan, beats, per = 4, onsets = null, sure = null, dur
         if (accW >= 1 && r < 0.85) { mark(i, 'wild'); accW -= 1; bars.add(b); }
       }
       if (gone.size) { const keep = out.filter((_, j) => !gone.has(j)); out.length = 0; out.push(...keep); }
+      // pass 27 (FLIGHT): the barred cards of 1b were counted on picks that did not all find room once targets flew
+      // longer, so the share can run over: never more than DEAL.barredMost of the lone cards, the extra ones (evenly
+      // over the level) left plain
+      const bi = [];
+      let loneN = 0;
+      for (let i = 0; i < out.length; i++) if (isLoneCard(out[i])) { loneN++; if (out[i].variant === 'barred') bi.push(i); }
+      const over = bi.length - Math.floor(DEAL.barredMost * loneN);
+      if (over > 0) {
+        const step = bi.length / over;
+        for (let m = 0; m < over; m++) {
+          const i = bi[Math.min(bi.length - 1, Math.floor(m * step + step / 2))];
+          const e = { ...out[i] };
+          delete e.variant;
+          if (out[i].extra) Object.defineProperty(e, 'n', { value: out[i].n, enumerable: false });
+          out[i] = e;
+        }
+      }
     }
   }
   // 5. the added bubbles' kinds in turn, a flash never within DEAL.flashGap bubbles of another

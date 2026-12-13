@@ -19,16 +19,19 @@ import { wordPose, screenSpot, makePose } from '../words/cursor.js';
 const DEG = Math.PI / 180;
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-test('a portrait picture comes down PORTRAIT_DROP_DEG, a landscape or square one stays where it was', () => {
+test('a portrait picture comes down PORTRAIT_DROP_DEG, a landscape or square one only by what its own shrink gave up (pass 27)', () => {
   assert.equal(PORTRAIT_DROP_DEG, 5);
   for (const choice of ['far', 'near']) {
     const port = pictureSpans(360 / 640, choice), land = pictureSpans(16 / 9, choice), sq = pictureSpans(1, choice);
     const more = SCREENS[choice].boxDeg[1] * 0.9 * 0.25 / 2;   // pass 26: shrunk to three quarters from its top, so its middle comes down half of what it gave up
     assert.ok(Math.abs(port.el / DEG - (SCREENS[choice].elDeg - 5 - more)) < 1e-9, choice + ' portrait middle ' + port.el / DEG);
     assert.ok(Math.abs(port.drop / DEG - 5 - more) < 1e-9);
-    assert.ok(Math.abs(land.el / DEG - SCREENS[choice].elDeg) < 1e-9, choice + ' landscape stays');
-    assert.equal(land.drop, 0);
-    assert.ok(Math.abs(sq.el / DEG - SCREENS[choice].elDeg) < 1e-9);
+    // pass 27: a landscape or square picture is shrunk to 0.7 from its top: its foot stays, its middle comes down half of
+    // what it gave up (and nothing of the portrait drop)
+    const landH = 2 * land.halfEl / DEG / 0.7, sqH = 2 * sq.halfEl / DEG / 0.7;
+    assert.ok(Math.abs(land.el / DEG - (SCREENS[choice].elDeg - landH * 0.3 / 2)) < 1e-9, choice + ' landscape foot stays');
+    assert.ok(Math.abs(land.drop / DEG - landH * 0.3 / 2) < 1e-9);
+    assert.ok(Math.abs(sq.el / DEG - (SCREENS[choice].elDeg - sqH * 0.3 / 2)) < 1e-9);
     // its size is the box's at SHRINK (round 10): the drop only moves its place
     const before = 2 * port.halfEl / DEG;
     assert.ok(Math.abs(before - SCREENS[choice].boxDeg[1] * 0.9 * 0.75) < 0.5);

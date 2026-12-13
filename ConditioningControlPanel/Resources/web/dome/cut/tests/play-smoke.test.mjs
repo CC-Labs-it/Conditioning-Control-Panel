@@ -202,11 +202,11 @@ test('THE RULE: a bubble and a card are each hit in the last frame before they a
   const s = stage('');
   s.cut.setPlan([
     { type: 'bubble', kind: 'spiral', at: 1.38, popAt: 1.8, az: -12, el: 10 },
-    { type: 'card', at: 2.58, popAt: 3.0, az: 14, el: 8 },
+    { type: 'card', at: 4.58, popAt: 5.0, az: 14, el: 8 },   // pass 27: later, so the two never reach the edge together (the longer flights)
   ]);
   const h = await mountIt(s);
   const ends = new Map(), fired = new Set();
-  await frames(s, h, 12, (t, dt) => {
+  await frames(s, h, 16, (t, dt) => {   // pass 27: the flights are about 40 % longer
     const T = h.api.targets();
     for (const x of T.bubbles.concat(T.cards)) {
       ends.set(x.id, x.endAt);
@@ -445,7 +445,7 @@ test('round 5: a bubble comes at the player from its first frame to its last, sh
   s.cut.on('spawn', (e) => { if (e.popAt < 1.5) h.api.fireAt(e.point, 'right', HAND); });
   const seen = [];
   let fired = false, edgeAt = 0;
-  await frames(s, h, 10, (t, dt) => {
+  await frames(s, h, 13, (t, dt) => {   // pass 27: the flights are about 40 % longer
     const b = h.api.targets().bubbles.find((x) => Math.abs(x.popAt - 1.8) < 1e-6);
     if (!b || fired) return;
     edgeAt = b.edgeAt;
@@ -480,9 +480,9 @@ test('round 5: the later a bubble is shot the more power it carries, on its pop 
     { type: 'bubble', kind: 'subliminal', at: 15.78, popAt: 16.2, az: 10, el: 10 },
   ]);
   const h = await mountIt(s);
-  const when = { 1.8: (b) => b.popAt, 9.0: (b) => b.popAt + 3.3, 16.2: (b) => b.edgeAt - 0.1 };
+  const when = { 1.8: (b) => b.popAt, 9.0: (b) => b.popAt + 4.5, 16.2: (b) => b.edgeAt - 0.1 };
   const done = new Set();
-  await frames(s, h, 25, (t) => {
+  await frames(s, h, 28, (t) => {   // pass 27: the flights are about 40 % longer (and the mid shot a little later)
     for (const b of h.api.targets().bubbles) {
       const key = Object.keys(when).find((k) => Math.abs(b.popAt - Number(k)) < 1e-6);
       if (key && !done.has(key) && t >= when[key](b)) { done.add(key); h.api.fireAt(b, 'left', { x: 0, y: 0, z: 0 }); }
@@ -507,7 +507,7 @@ test('round 5: an unshot bubble pops itself at the edge at power 1, with no scor
   s.cut.score.combo = 6; s.cut.score.best = 6;
   let before = null, atPop = null;
   s.cut.on('pop', () => { atPop = { ...s.cut.score }; });
-  await frames(s, h, 10, () => { if (!atPop) before = { ...s.cut.score }; });
+  await frames(s, h, 13, () => { if (!atPop) before = { ...s.cut.score }; });
   const pop = s.events.pop[0];
   assert.ok(pop, 'it popped');
   assert.deepEqual([pop.by, pop.power, pop.onBeat, pop.hand, pop.kind], ['edge', 1, false, null, 'glitch']);
@@ -534,7 +534,7 @@ test('round 8: a flash bubble\'s cards always get about 1.2 s of flight, a far o
   const h = await mountIt(s);
   const flights = {}, shotAt = {}, most = {};
   let cardShot = null;
-  await frames(s, h, 19, (t) => {
+  await frames(s, h, 23, (t) => {   // pass 27: the flights are about 40 % longer
     const T = h.api.targets();
     for (const b of T.bubbles) {
       const early = Math.abs(b.popAt - 1.8) < 1e-6;
@@ -601,7 +601,7 @@ test('round 8: a bubble starts at the video\'s face and holds the far half of it
   ]);
   const h = await mountIt(s);
   const seen = {};
-  await frames(s, h, 16, () => {
+  await frames(s, h, 20, () => {   // pass 27: the flights are about 40 % longer
     for (const b of h.api.targets().bubbles) (seen[b.id] || (seen[b.id] = [])).push({ t: s.cut.time(), d: b.dist, r: b.r, edgeAt: b.edgeAt, at: b.at });
   });
   const ids = Object.keys(seen);

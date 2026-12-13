@@ -39,8 +39,8 @@ test('the rails hang just outside the picture\'s side edges, from its foot to it
     assert.ok(p.az - RAILS.wDeg / 2 > f.halfAz + 0.5, 'clear of the edge (aspect ' + aspect + ')');
     assert.ok(p.az < f.halfAz + 2.5, 'and close beside it');
     assert.ok(Math.abs((p.lo + p.hi) / 2 - (f.lo + f.hi) / 2) < 1e-9 && Math.abs(p.len - (f.hi - f.lo) * RAILS.lenShare) < 1e-9, 'pass 26: a short bar about the picture\'s middle');
-    assert.equal(RAILS.lenShare, 0.4);
-    assert.ok(RAILS.wDeg >= 0.4 && RAILS.wDeg <= 0.6, 'pass 26 (the owner: "Huge, makes them waaaay smaller"): half a degree wide');
+    assert.equal(RAILS.lenShare, 0.65);   // pass 27: "lets make the bars on the side of the video larger"
+    assert.ok(RAILS.wDeg >= 0.9 && RAILS.wDeg <= 1.1, 'pass 27 (the owner: "lets make the bars on the side of the video larger"): a degree wide (pass 26 half that)');
     // the bloom over the top stays beside the board (never over it) and the strip's foot stays clear of the waveform
     assert.ok(p.az - RAILS.quadDeg / 2 > BOARD.quadW / 2 + 0.5, 'beside the board: ' + (p.az - RAILS.quadDeg / 2).toFixed(2));
     assert.ok(RAILS.footPadDeg <= 0.5 && RAILS.topPadDeg <= 2.5);

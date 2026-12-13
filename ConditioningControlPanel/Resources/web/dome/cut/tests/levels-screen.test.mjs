@@ -8,8 +8,8 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { registerHooks } from 'node:module';
 import { createCut, makeGrid } from '../core/contract.js';
-import { pictureSpans, faceDeg, SCREENS, SHRINK, PORTRAIT_SHRINK, PORTRAIT_DROP_DEG } from '../sync/heart.js';
-const kOf = (aspect) => (aspect < 1 ? SHRINK * PORTRAIT_SHRINK : SHRINK);   // pass 26: a portrait picture is smaller again
+import { pictureSpans, faceDeg, SCREENS, SHRINK, PORTRAIT_SHRINK, LANDSCAPE_SHRINK, PORTRAIT_DROP_DEG, shapeShrink, drawnShare } from '../sync/heart.js';
+const kOf = (aspect) => SHRINK * (aspect < 1 ? PORTRAIT_SHRINK : LANDSCAPE_SHRINK);   // pass 26: a portrait picture is smaller again; pass 27: a landscape one too
 import { hazeBus, heartFaceDeg, HEART_DEFAULT } from '../haze/bus.js';
 import { cornerPlace, FACE_FALLBACK } from '../hud/corner.js';
 import { footRiseDeg, LAYOUT } from '../hud/ui.js';
@@ -31,7 +31,7 @@ test('the picture is a tenth smaller in both spans, every choice and shape, abou
     const s = pictureSpans(aspect, choice), f = fitted(aspect, choice);
     assert.ok(Math.abs(2 * s.halfAz / DEG - f.w * kOf(aspect)) < 1e-9, choice + ' ' + aspect + ' width');
     assert.ok(Math.abs(2 * s.halfEl / DEG - f.h * kOf(aspect)) < 1e-9, choice + ' ' + aspect + ' height');
-    const drop = aspect < 1 ? PORTRAIT_DROP_DEG + f.h * SHRINK * (1 - PORTRAIT_SHRINK) / 2 : 0;   // pass 26: shrunk from its top, the foot stays
+    const drop = (aspect < 1 ? PORTRAIT_DROP_DEG : 0) + f.h * SHRINK * (1 - (aspect < 1 ? PORTRAIT_SHRINK : LANDSCAPE_SHRINK)) / 2;   // pass 26 and 27: shrunk from its top, the foot stays
     assert.ok(Math.abs(s.el / DEG - (SCREENS[choice].elDeg - drop)) < 1e-9, 'the same middle');
   }
 });
@@ -92,7 +92,10 @@ const dome = { preset: { palette: { accent: '#ff69b4', hot: '#ff1493', pale: '#f
 const switches = { option: (n, c, f) => f, onOption: () => () => {} };
 const elOf = (o) => Math.atan2(o.position.y, Math.hypot(o.position.x, o.position.z)) / DEG;
 
-test('the hud instrument hangs under the smaller picture\'s foot in both shapes, the gap it had before', async () => {
+// pass 27 (FLIGHT): a landscape picture is now shrunk from its top too (LANDSCAPE_SHRINK), so its drop is no longer 0 and
+// hud/index.js (lane STREAK's file) still reads `drop > 0` as "portrait" for the foot's rise: the landscape case waits
+// on that line (patch request: S.footRise = footRiseDeg(halfEl, drawnShare(halfAz, halfEl)), sync/heart.js drawnShare)
+const hudShapes = (shapes) => async () => {
   const save = { ...hazeBus.heart };
   const errors = [];
   const was = console.error;
@@ -108,7 +111,7 @@ test('the hud instrument hangs under the smaller picture\'s foot in both shapes,
     cut.setPhase('play');
     const run = (s, dt = 1 / 36) => { for (let t = 0; t < s; t += dt) { clock += dt; cut.tick(dt); h.frame(dt); } };
     const g = field.getObjectByName('cut-hud');
-    for (const [aspect, gap] of [[9 / 16, 3.5], [16 / 9, null]]) {
+    for (const [aspect, gap] of shapes) {
       const p = pictureSpans(aspect, 'far');
       Object.assign(hazeBus.heart, { el: p.el, halfAz: p.halfAz, halfEl: p.halfEl, r: p.r, drop: p.drop, set: true });
       run(0.3);
@@ -124,4 +127,21 @@ test('the hud instrument hangs under the smaller picture\'s foot in both shapes,
     h.dispose();
     assert.deepEqual(errors.filter((e) => /threw/.test(e)), []);
   } finally { console.error = was; Object.assign(hazeBus.heart, save); }
+};
+test('the hud instrument hangs under the smaller portrait picture\'s foot, the gap it had before', hudShapes([[9 / 16, 3.5]]));
+test('the hud instrument hangs under the smaller landscape picture\'s foot, the gap it had before',
+  { todo: 'pass 27: waits on the footRise line of hud/index.js (lane STREAK), patch request in the FLIGHT hand-back' }, hudShapes([[16 / 9, null]]));
+
+test('pass 27: a landscape picture is drawn at 0.7 again, shrunk from its top so its foot stays; the play field keeps its size', async () => {
+  const { playFaceDeg } = await import('../sync/heart.js');
+  assert.equal(LANDSCAPE_SHRINK, 0.7);
+  for (const aspect of [1, 4 / 3, 16 / 9, 2.35]) assert.equal(shapeShrink(aspect), LANDSCAPE_SHRINK, 'square and 4:3 follow the landscape rule: ' + aspect);
+  assert.equal(shapeShrink(9 / 16), PORTRAIT_SHRINK);
+  const f = faceDeg(16 / 9, 'far'), before = faceDeg(16 / 9, 'far', 1);
+  assert.ok(Math.abs(2 * f.halfAz - 63) < 1e-9 && Math.abs(2 * f.halfEl - 35.4375) < 1e-9, 'far 16:9 63 by 35.4: ' + 2 * f.halfAz + ' by ' + 2 * f.halfEl);
+  assert.ok(Math.abs(f.lo - before.lo) < 1e-9, 'the foot stays: ' + f.lo + ' against ' + before.lo);
+  assert.ok(f.hi < before.hi - 15, 'the top comes down: ' + f.hi);
+  const play = playFaceDeg(16 / 9, 'far');
+  assert.ok(Math.abs(play.halfAz - 45) < 1e-9 && Math.abs(play.lo - before.lo) < 1e-9 && Math.abs(play.hi - before.hi) < 1e-9, 'the play field is the size it was');
+  for (const aspect of [9 / 16, 16 / 9]) { const s = pictureSpans(aspect, 'far'); assert.ok(Math.abs(drawnShare(s.halfAz, s.halfEl) - kOf(aspect)) < 1e-9); }
 });
