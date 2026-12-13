@@ -94,7 +94,7 @@ const elOf = (o) => Math.atan2(o.position.y, Math.hypot(o.position.x, o.position
 
 // pass 27 (FLIGHT): a landscape picture is now shrunk from its top too (LANDSCAPE_SHRINK), so its drop is no longer 0 and
 // hud/index.js (lane STREAK's file) still reads `drop > 0` as "portrait" for the foot's rise: the landscape case waits
-// on that line (patch request: S.footRise = footRiseDeg(halfEl, drawnShare(halfAz, halfEl)), sync/heart.js drawnShare)
+// on that line (patch request: S.footRise = footRiseDeg(halfEl, drop > 0 ? drawnShare(halfAz, halfEl) : SHRINK), sync/heart.js)
 const hudShapes = (shapes) => async () => {
   const save = { ...hazeBus.heart };
   const errors = [];
