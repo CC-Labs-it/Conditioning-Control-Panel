@@ -308,13 +308,16 @@ public class PersonalityPromptMuxTests : IDisposable
     // ---------- helpers ----------
 
     /// <summary>
-    /// The three writes <c>CommunityPromptService.ActivatePrompt</c> makes once its content gate and
-    /// validator pass. Replayed rather than called so the test stays off disk and off the network.
+    /// The writes <c>CommunityPromptService.ActivatePrompt</c> makes once its content gate and validator
+    /// pass: since 7.4.8 the six persona text fields onto the player's own settings, never the whole object.
+    /// Replayed rather than called so the test stays off disk and off the network.
     /// </summary>
     private void ActivateCommunityPrompt()
     {
-        _settings.CompanionPrompt = new CompanionPromptSettings { Personality = CustomCanary };
-        _settings.CompanionPrompt.UseCustomPrompt = true;
+        var live = _settings.CompanionPrompt;
+        live.Personality = CustomCanary;
+        live.ExplicitReaction = live.SlutModePersonality = live.KnowledgeBase = live.ContextReactions = live.OutputRules = "";
+        live.UseCustomPrompt = true;
         _settings.ActiveCommunityPromptId = CommunityId;
     }
 
