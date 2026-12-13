@@ -429,6 +429,7 @@ namespace ConditioningControlPanel.Views.Controls
         private double _trimPercent;
         private bool _toyEnabled;
         private int _roleIndex;
+        private int _leadMs;
 
         public HapticToyCardVm(HapticDeviceManager manager, HapticDevice device)
         {
@@ -440,6 +441,7 @@ namespace ConditioningControlPanel.Views.Controls
             _trimPercent = Math.Round(Math.Clamp(device.IntensityTrim, 0, 1) * 100);
             _toyEnabled = device.Enabled;
             _roleIndex = (int)device.Role;
+            _leadMs = device.LeadMs;
             BatteryPercent = device.BatteryPercent;
             Capabilities = new ObservableCollection<string>(DescribeActuators(device));
         }
@@ -541,6 +543,35 @@ namespace ConditioningControlPanel.Views.Controls
         }
 
         public string TrimText => ((int)Math.Round(_trimPercent)).ToString(CultureInfo.InvariantCulture) + "%";
+
+        /// <summary>
+        /// Preview bug 42: this toy's timing against the other toys, in tenths of a second for the
+        /// slider (positive = earlier). Only audio sync honours it; see HapticDeviceConfig.LeadMs.
+        /// </summary>
+        public double TimingTenths
+        {
+            get => _leadMs / (double)HapticDeviceConfig.LeadStepMs;
+            set
+            {
+                if (double.IsNaN(value)) return;
+                var ms = HapticDeviceConfig.ClampLead((int)Math.Round(value * HapticDeviceConfig.LeadStepMs));
+                if (ms == _leadMs) return;
+                _leadMs = ms;
+                _manager.SetLeadMs(DeviceKey, ms);
+                Raise();
+                Raise(nameof(TimingText));
+            }
+        }
+
+        public string TimingText
+        {
+            get
+            {
+                if (_leadMs == 0) return Loc.Get("haptics_timing_on_time");
+                var seconds = (Math.Abs(_leadMs) / 1000.0).ToString("0.0", CultureInfo.InvariantCulture);
+                return Loc.GetF(_leadMs > 0 ? "haptics_timing_earlier" : "haptics_timing_later", seconds);
+            }
+        }
 
         public bool ToyEnabled
         {
