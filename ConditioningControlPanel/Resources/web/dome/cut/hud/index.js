@@ -44,6 +44,11 @@
  * draws no target kicks; the song line stays. The waveform starts soft in
  * every theater mode, one flip of `wave` away from the owner's own pick.
  *
+ * Pass 27 (lane STREAK): THE STREAK BAR (hud/streakBar.js, two draws) under
+ * the picture's foot, with the board: twelve cells toward the next Rush, the
+ * streak's number standing on it as 3D digits; it takes the place of the
+ * board's streak tile, and the waveform sinks under it (waveSinkDeg).
+ *
  * Options: `ui` full | small | off (default full), `wave` off | soft | bright
  * (default bright), `rush` soft | strong | off (default soft; off also keeps
  * cut.rush closed, so nothing else reacts).
@@ -76,6 +81,7 @@ import { createRails } from './rails.js';   // pass 23 (lane HUD): the charge ra
 import { createCorners, cornersLive, cornerKnobs } from './corners.js';   // pass 24 (lane CUES): the head-locked corner glows
 import { createChimes } from '../play/sound.js';   // pass 24 (lane CUES): the ready chimes
 import { ROOM } from '../../core/state.js';   // pass 25 (lane CUES): the floor the bars stand over
+import { createStreakBar, waveSinkDeg } from './streakBar.js';   // pass 27 (lane STREAK): the streak bar under the picture's foot
 
 const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 const GOLD = '#ffd27a';
@@ -101,6 +107,12 @@ export async function mount({ THREE, renderer, field, scene, world = null, xr, d
   // pass 23 (lane HUD): the charge rails on the picture's sides, the ready signs he sees without looking (one draw)
   const rails = board ? createRails({ THREE, parent: host }) : null;
   const railView = { show: 0, face: null, r: 5, cut, t: 0, low: 0, tone: null, world, floorY: ROOM.floorY };   // pass 25: the floor's cut
+  // pass 27 (lane STREAK): the streak bar under the picture's foot (two draws), with the board; it takes the place of
+  // the board's streak tile. board=off builds nothing
+  const sbar = board ? createStreakBar({ THREE, kit, parent: host, createCanvas: canvasFn }) : null;
+  const sview = { show: 0, size: 1, face: null, r: 5, cut, t: 0, low: 0, tone: null, world, floorY: ROOM.floorY, dev: null };
+  const sdev = { n: null, full: false };
+  // pass 27 (lane CHAIN): hud/boardFlames.js mounts here with one line, when it lands
   // pass 24 (lane CUES): blue lower left while the slow-mo is ready, orange lower right while the Laser is, riding with
   // the head (xr.head: on the flat page nothing draws there); one quiet recorded chime at each moment of ready
   const corners = createCorners({ THREE, parent: (xr && xr.head) || null, place: cornerKnobs(q) });   // pass 25: cornerdeg=, cornergain=
@@ -115,6 +127,7 @@ export async function mount({ THREE, renderer, field, scene, world = null, xr, d
     else if (w === 'rush') bdev.rush = true;
     else if (/^s[0-9]+$/.test(w)) bdev.s = Number(w.slice(1));
   }
+  if (bdev.s != null || bdev.rush) { sdev.n = bdev.s != null ? bdev.s : 12; sdev.full = bdev.rush; sview.dev = sdev; }   // pass 27: boarddev=s5 | rush hold the bar too
   const B = { shown: false };
   const boardShown = () => !!board && cut.flowOn && !cut.theater && !cut.recording;
 
@@ -168,7 +181,7 @@ export async function mount({ THREE, renderer, field, scene, world = null, xr, d
   const forced = dev.level != null ? Math.max(0, Math.min(1, num(dev.level, 0))) : null;
   if (dev.count != null) streak.state.count = Math.max(0, Math.floor(num(dev.count, 0)));
   const lvl = { x: 0, v: 0 };
-  const S = { footRise: 0, show: 0, fill: 0, target: 0, kick: 0, beatSheen: 0, phaseSeen: false, events: 0, marks: new Float32Array(MAX_MARKS * 4), markN: 0, markList: [], len: 0, lenKey: '' };
+  const S = { footRise: 0, sink: 0, sinkUsed: 0, show: 0, fill: 0, target: 0, kick: 0, beatSheen: 0, phaseSeen: false, events: 0, marks: new Float32Array(MAX_MARKS * 4), markN: 0, markList: [], len: 0, lenKey: '' };
 
   function tell(on, level) { S.events++; cut.emit('rush', { on, level }); }
   function closeRush() {
@@ -220,7 +233,7 @@ export async function mount({ THREE, renderer, field, scene, world = null, xr, d
   if (board) {
     offs.push(cut.on('beat', (b) => { if (cut.phase === 'play') board.beat(cut.time(), !!(b && b.downbeat)); }));
     offs.push(cut.on('mult', (e) => { if (e && e.dir === 'up' && boardShown() && cut.phase === 'play') { board.stepUp(); P20.flourAge = 0; } }));
-    offs.push(cut.on('streak', (e) => { if (e && e.dir === 'lost' && boardShown()) board.lost(e.was, cut.mult ? cut.mult.x : 1, cut.time()); }));
+    offs.push(cut.on('streak', (e) => { if (e && e.dir === 'lost' && boardShown()) { board.lost(e.was, cut.mult ? cut.mult.x : 1, cut.time()); if (sbar) sbar.lost(e.was); } }));
     for (const ev of ['pop', 'cut', 'wordcut']) offs.push(cut.on(ev, (e) => { if (e && e.by !== 'edge' && e.by !== 'beat' && e.by !== 'gaze') board.hit(!!e.onBeat); }));
     offs.push(cut.on('release', (e) => { if (e && e.n > 0) board.release(); }));
     offs.push(cut.on('markpop', (e) => board.markpop(!!(e && e.last))));
@@ -366,7 +379,8 @@ export async function mount({ THREE, renderer, field, scene, world = null, xr, d
     // round 10 (lane LEVELS): the picture is drawn a tenth smaller about its middle, so its foot rose; the instrument
     // rises as much and keeps its place under the foot (the streak's vanishing point is the picture's middle: unmoved)
     S.footRise = footRiseDeg(hazeBus.heart.halfEl / DEG_R, drop > 0 ? SHRINK * PORTRAIT_SHRINK : SHRINK);   // pass 26: a portrait picture is smaller again
-    ui.setDrop(drop - S.footRise); rush.setDrop(drop);
+    S.sinkUsed = S.sink;
+    ui.setDrop(drop - S.footRise + S.sinkUsed); rush.setDrop(drop);   // pass 27 (STREAK): the waveform sinks under the streak bar
     ui.place(lvl.x, S.kick * (1 - 0.5 * low));
     view.show = S.show;
     view.score = (cut.score && cut.score.score) || 0;
@@ -414,6 +428,15 @@ export async function mount({ THREE, renderer, field, scene, world = null, xr, d
       railView.t = t; railView.low = low; railView.tone = cut.tone;
       rails.frame(dt, railView);
     }
+    if (sbar) {   // pass 27 (lane STREAK): the streak bar, with the board, while a level plays
+      sview.show = B.shown && playing ? S.show : 0; sview.size = UI_SCALE[uiChoice] || 0; sview.face = cview.face; sview.r = cview.r;
+      sview.t = t; sview.low = low; sview.tone = cut.tone; sview.slow = bdev.slow;
+      sbar.frame(dt, sview);
+      // the waveform's tallest peak (1.9 of its half height) stays under the bar's foot, its song line over the floor
+      const sp = sbar.place(), mid = LAYOUT.el - (drop - S.footRise), st = sbar.floorNear();
+      const sink = sbar.group.visible && Number.isFinite(sp.bottom) ? waveSinkDeg(sp.bottom, mid + 1.9 * WAVE.halfH, mid + LAYOUT.songY - 0.5, st) : 0;
+      S.sink = ease(S.sink, sink, dt, 0.25);
+    }
     {   // pass 24 (lane CUES): the corner glows and their chimes (the moment of ready is the glow's own)
       const lowC = low > 0.5;
       const breath = lowC ? 0.5 : breathOf(barAt(cut.grid, t, _cbar).phase, false);
@@ -435,7 +458,7 @@ export async function mount({ THREE, renderer, field, scene, world = null, xr, d
   let warmed = 0;
   function warmHidden() {
     if (!renderer || !renderer.compile || !boot || !boot.activeCamera) return;
-    const hidden = [rush.lines, rush.rim, rush.rings, ui.tpanel.mesh, ...(board ? [board.group, board.plate, board.text] : []), ...(rails ? [rails.mesh] : [])];   // pass 23 (HUD): the rails
+    const hidden = [rush.lines, rush.rim, rush.rings, ui.tpanel.mesh, ...(board ? [board.group, board.plate, board.text] : []), ...(rails ? [rails.mesh] : []), ...(sbar ? [sbar.group, sbar.bar, sbar.digits] : [])];   // pass 23 (HUD): the rails; pass 27: the streak bar
     const was = hidden.map((m) => m.visible);
     try { for (const m of hidden) m.visible = true; renderer.compile(host, boot.activeCamera(), scene || null); warmed++; } catch (e) { /* compiled on first use */ }
     hidden.forEach((m, i) => { m.visible = was[i]; });
@@ -470,7 +493,7 @@ export async function mount({ THREE, renderer, field, scene, world = null, xr, d
           targets: W.targets.n, curves: W.fromLevel ? 'level' : 'live', lagMs: Math.round(W.lag.s * 1000), lagReads: W.lag.count,
           hit: r3(W.hit), bloom: r3(W.bloom), perfects: W.perfects, marks: liveMarks(), shots: W.shots, arrivals: W.arrivals, section: W.sec.kind,
         },
-        look: { ui: ui.stats(), wave: wave.stats(), rush: rush.stats(), corner: corner.stats(), board: board ? board.stats() : null, rails: rails ? rails.stats() : null, corners: corners.stats() },   // pass 23 (HUD): rails; pass 24 (CUES): corners
+        look: { ui: ui.stats(), wave: wave.stats(), rush: rush.stats(), corner: corner.stats(), board: board ? board.stats() : null, rails: rails ? rails.stats() : null, corners: corners.stats(), streakBar: sbar ? sbar.stats() : null, waveSink: Math.round(S.sinkUsed * 1000) / 1000 },   // pass 23 (HUD): rails; pass 24 (CUES): corners
         room: { hold: r3(P20.hold), lights: Array.from(lightsNow, r3), warm: r3(ladder.wave), totals: P20.totals, phrases: P20.phrases,
           rushStep: R.step, rushHits: R.hits, compiled: warmed },
       };
@@ -479,6 +502,6 @@ export async function mount({ THREE, renderer, field, scene, world = null, xr, d
 
   return {
     api, frame,
-    dispose() { for (const off of offs) { try { off(); } catch (e) { /* ignore */ } } wave.dispose(); ui.dispose(); rush.dispose(); corner.dispose(); if (board) board.dispose(); if (rails) rails.dispose(); corners.dispose(); chimes.dispose(); },
+    dispose() { for (const off of offs) { try { off(); } catch (e) { /* ignore */ } } wave.dispose(); ui.dispose(); rush.dispose(); corner.dispose(); if (board) board.dispose(); if (rails) rails.dispose(); if (sbar) sbar.dispose(); corners.dispose(); chimes.dispose(); },
   };
 }

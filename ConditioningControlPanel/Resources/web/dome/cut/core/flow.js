@@ -33,7 +33,7 @@ export const STILL = Object.freeze({
 
 /** The Rush buff: what starts it, how long it lasts, what it deals. */
 export const RUSH = Object.freeze({
-  hits: 12,                    // hits in a row (no press that hit nothing between them) that start it
+  hits: 12,                    // hits in a row (pass 27: the player not hit between them) that start it
   bars: 8,                     // it lasts this many bars, and never holds more than that
   hitBeats: 0.5,               // every hit adds this much
   missBars: 1,                 // a press that hits nothing takes this much away
@@ -114,7 +114,6 @@ export function createFlow(cut, { beatCount, beatTime }) {
   const laser = cut.laser || { ready: false, charge: 0, on: false, since: 0, until: 0, left: 0 };   // round 13
   // round 13 (lane SCORE): the streak, every hit in a row whatever destroyed it
   const streak = cut.streak || (cut.streak = { n: 0 });
-  const laserOn = () => !!(cut.laser && cut.laser.on);   // lane BLADE's piece, arriving at the merge
   let prog = 0;                // hits on the beat toward the next step
   let marks = [];              // this hold's marks: { type, id, hand, point, at, done }
   let cursor = 0;              // the next mark to pop
@@ -227,6 +226,16 @@ export function createFlow(cut, { beatCount, beatTime }) {
     });
   }
 
+  /**
+   * Pass 27 (lane STREAK): the player was hit by a target that reached them unshot (by: 'bubble' went off by itself at
+   * the edge, 'card' arrived uncut). The streak ends ('streak' lost, with what hit) and the count toward the next Rush
+   * starts again. A Rush that runs keeps running on its own clock.
+   */
+  function struck(by) {
+    if (!buff.on) buff.count = 0;
+    if (streak.n > 0) { const was = streak.n; streak.n = 0; cut.emit('streak', { n: 0, dir: 'lost', was, by }); }
+  }
+
   const flow = {
     /** A target was destroyed by the player (a shot, a mark's release, a chain, a pierce). */
     hit(kind, onBeat, e) {
@@ -261,20 +270,37 @@ export function createFlow(cut, { beatCount, beatTime }) {
         cut.emit('phrase', { t, point: e && e.point ? e.point : null, points: PHRASE.points * mult.x });
       }
     },
-    /** A trigger press that hit nothing (never an automatic Stream shot, never one fired in a hold). */
+    /**
+     * A trigger press that hit nothing (never an automatic Stream shot, never one fired in a hold).
+     * Pass 27 (lane STREAK; the owner: "we lose the streak when we get hit, not when we miss a shot"): a missed shot
+     * no longer ends the streak and no longer empties the count toward a Rush. What a miss still costs is unchanged:
+     * one step of the multiplier outside a Rush, RUSH.missBars of a running Rush, nothing while the laser runs.
+     */
     miss() {
       if (!live() || still.on) return;
-      // round 13 (lane SCORE): the streak is lost outside a hold, outside a Rush and while no laser runs
-      if (!buff.on && !laserOn() && streak.n > 0) { const was = streak.n; streak.n = 0; cut.emit('streak', { n: 0, dir: 'lost', was }); }
       if (laser.on) return;   // round 13 (lane BLADE): a missed press costs nothing while the laser runs
       if (buff.on) { buff.until -= RUSH.missBars * barS(cut.time()); return; }
-      buff.count = 0;
       lower('down');
     },
-    /** A bubble nobody shot went off at the edge. Nothing in a hold, in a catch-up or in a Rush. */
+    /**
+     * A bubble nobody shot went off at the edge: the player is hit (pass 27), so the streak and the count toward a
+     * Rush end (struck). Nothing in a hold or its catch-up; the multiplier's step down keeps its own rule (none in a
+     * Rush, none while the laser runs).
+     */
     edge() {
-      if (!live() || still.on || still.catching || buff.on || laser.on) return;
+      if (!live() || still.on || still.catching) return;
+      struck('bubble');
+      if (buff.on || laser.on) return;
       lower('down');
+    },
+    /**
+     * Pass 27 (lane STREAK): a card arrived uncut ('miss' kind 'card'): the player is hit, so the streak and the count
+     * toward a Rush end. Nothing in a hold or its catch-up (the field is not the player's then). The multiplier is left
+     * alone, as a card that passed always left it.
+     */
+    pass() {
+      if (!live() || still.on || still.catching) return;
+      struck('card');
     },
 
     stillStart(hand) {

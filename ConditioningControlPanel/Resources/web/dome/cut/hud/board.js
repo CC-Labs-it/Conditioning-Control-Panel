@@ -10,9 +10,11 @@
  * One board, centred over the picture as it hangs (haze/bus.js heartFaceDeg),
  * BOARD.inM in front of its face, so every target flying nearer covers it:
  *   row 1   the total, counting up as the gain chip pours into it
- *   row 2   a tile "12" labelled "streak", an "x", a tile "x3" labelled
- *           "depth", the gain chip "+120" (gold when the last hit was on the
- *           beat)
+ *   row 2   a tile "x3" labelled "depth" and the gain chip "+120" (gold when
+ *           the last hit was on the beat). Pass 27 (lane STREAK): the streak
+ *           tile and its "x" are gone, the streak is the bar under the
+ *           picture's foot (hud/streakBar.js); a lost streak still sinks the
+ *           tier for a moment, its words are the bar's
  *   row 3   twelve pips toward the Rush (cut.buff.count), or, while a power-up
  *           runs, its name and its time (newest wins): "stillness" and four
  *           lights going out one a beat, "chain" / "pierce" / "stream" and a
@@ -90,7 +92,8 @@ export const BOARD_FOOT = BOARD.hDeg / 2;
 export const BOARD_LAYOUT = Object.freeze({
   totalY: 1.9,
   tileY: -0.6, tileH: 2.5, tileW: 3.4, numY: -0.15, labelY: -1.3, lostLabelY: 0.25, lostNumY: -0.8,
-  streakX: -3.6, timesX: -1.35, depthX: 0.9, chipX: 4.1, chipW: 2.6,
+  streakX: -3.6, timesX: -1.35,   // retired in pass 27 (the streak tile and its x sign are gone)
+  depthX: -1.9, chipX: 2.3, chipW: 3.0,   // pass 27: the depth tile and the chip, centred
   rowY: -2.5, pipsHalf: 4.4, pipR: 0.2,
   nameX: -5.2, barX0: -1.2, barX1: 5.2, barR: 0.14, lightsX: Object.freeze([0.0, 1.5, 3.0, 4.5]),
   // the charge sockets, the heads-up ready signs (third pass): a ring of sockR at each end, half outside the plate,
@@ -309,11 +312,7 @@ void main() {
     over(fc, body * (0.95 - 0.45 * u));
     over(mix(uGold, uPale, smoothstep(0.15, 0.85, u)), body * core * (0.85 - 0.45 * u));
   }
-  // the streak tile: an outline, softer while a lost streak reads
-  vec2 sq = p - vec2(${f2(L.streakX)}, tileY);
-  float sd = sdBox(sq, vec2(tileW, tileH), 0.35);
-  over(uInk, inside(sd, 0.05) * 0.3);
-  over(mix(uPale, tileC, 0.5), inside(abs(sd) - 0.05, 0.035) * (0.55 - 0.25 * uLost));
+  // pass 27 (lane STREAK): the streak tile is gone; the streak is the bar under the picture's foot (hud/streakBar.js)
   // the depth tile: outlined at x1, filled from x2, hot from x4; it swells on a step up
   vec2 dq = (p - vec2(${f2(L.depthX)}, tileY)) / (1.0 + ${f2(BOARD.depthSwell)} * uDepthSwell);
   float dd = sdBox(dq, vec2(tileW, tileH), 0.35);
@@ -322,7 +321,7 @@ void main() {
   over(tileC, inside(dd, 0.05) * fill * (0.42 + 0.18 * hot));
   over(mix(uPale, tileC, 0.5 + 0.5 * fill), inside(abs(dd) - 0.05, 0.035) * 0.75);
   // the ember line under the tiles (x4 and up)
-  float ember = hot * (1.0 - smoothstep(0.0, 0.25, abs(p.y - ${f2(L.emberY)}))) * smoothstep(${f2(L.streakX)} - tileW - 0.2, ${f2(L.streakX)} - tileW + 0.4, p.x) * (1.0 - smoothstep(${f2(L.chipX + L.chipW / 2)} - 0.4, ${f2(L.chipX + L.chipW / 2)} + 0.2, p.x));
+  float ember = hot * (1.0 - smoothstep(0.0, 0.25, abs(p.y - ${f2(L.emberY)}))) * smoothstep(${f2(L.depthX)} - tileW - 0.2, ${f2(L.depthX)} - tileW + 0.4, p.x) * (1.0 - smoothstep(${f2(L.chipX + L.chipW / 2)} - 0.4, ${f2(L.chipX + L.chipW / 2)} + 0.2, p.x));
   over(mix(uHot, uGold, 0.35), ember * 0.7);
   // row 3: twelve pips toward the Rush, or a power-up's time
   vec2 rq = p - vec2(0.0, ${f2(L.rowY)});
@@ -435,17 +434,7 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
     kit.drawText(c, scoreText(W.total), X(0), Y(L.totalY), { px: px(BOARD.totalDeg * (1 + W.swell)), weight: 700,
       color: W.totalGold ? GOLD_HEX : '#fff4fa', align: 'center', glow: shade, glowBlur: px(0.25), shadow: null, maxW: px(BOARD.wDeg - 3.2) });
     // row 2: the streak tile (or a lost streak, softly), the x, the depth tile, the gain chip
-    if (W.lostA > 0) {
-      // a lost streak, softly: "streak of" over the count, both inside the tile (the count at the tile's own digit size)
-      kit.drawText(c, 'streak of', X(L.streakX), Y(L.lostLabelY), { px: px(BOARD.lostLabelDeg), weight: 500, color: 'rgba(255, 240, 248, 0.78)',
-        align: 'center', glow: shade, glowBlur: px(0.12), shadow: null, alpha: W.lostA, maxW: px(L.tileW - 0.2) });
-      kit.drawText(c, String(W.lostWas), X(L.streakX), Y(L.lostNumY), { px: px(BOARD.tileDeg), weight: 700, color: '#f4e8f0',
-        align: 'center', glow: shade, glowBlur: px(0.15), shadow: null, alpha: W.lostA, maxW: px(L.tileW - 0.4) });
-    } else {
-      kit.drawText(c, String(W.streak), X(L.streakX), Y(L.numY), { px: px(BOARD.tileDeg), weight: 700, color: '#fff4fa', align: 'center', glow: shade, glowBlur: px(0.15), shadow: null, maxW: px(L.tileW - 0.4) });
-      kit.drawText(c, 'streak', X(L.streakX), Y(L.labelY), { px: px(BOARD.labelDeg), weight: 500, color: 'rgba(255, 240, 248, 0.72)', align: 'center', glow: shade, glowBlur: px(0.12), shadow: null, maxW: px(L.tileW - 0.3) });
-    }
-    kit.drawText(c, 'x', X(L.timesX), Y(L.numY), { px: px(BOARD.chipDeg), weight: 600, color: 'rgba(255, 240, 248, 0.8)', align: 'center', glow: shade, glowBlur: px(0.12), shadow: null });
+    // pass 27 (lane STREAK): row 2 is the depth tile and the gain chip; the streak's number stands on the streak bar
     kit.drawText(c, 'x' + W.x, X(L.depthX), Y(L.numY), { px: px(BOARD.tileDeg * (1 + BOARD.depthSwell * W.dswell)), weight: 700, color: '#fff4fa', align: 'center', glow: shade, glowBlur: px(0.15), shadow: null, maxW: px(L.tileW - 0.3) });
     kit.drawText(c, 'depth', X(L.depthX), Y(L.labelY), { px: px(BOARD.labelDeg), weight: 500, color: 'rgba(255, 240, 248, 0.72)', align: 'center', glow: shade, glowBlur: px(0.12), shadow: null, maxW: px(L.tileW - 0.3) });
     if (W.chip > 0) kit.drawText(c, '+' + scoreText(W.chip), X(L.chipX), Y(L.numY), { px: px(BOARD.chipDeg), weight: 700, color: W.chipGold ? GOLD_HEX : '#fff4fa', align: 'center', glow: shade, glowBlur: px(0.15), shadow: null, maxW: px(L.chipW) });
@@ -578,7 +567,7 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
     W.streak = dev.s != null ? dev.s : (cut.streak ? cut.streak.n : 0);
     W.lostWas = st.lostWas; W.lostA = q(lostA, 2); W.x = x; W.dswell = 0;   // pass 23: the depth tile's swell is the plate's (uDepthSwell), not a redraw
     W.row = st.row; W.rowA = q(st.pow, 2);   // pass 23: two steps (the 4 a second cap)
-    const key = W.total + '|' + W.chip + '|' + W.chipGold + '|' + W.totalGold + '|' + W.swell + '|' + W.streak + '|' + W.lostA + '|' + W.lostWas + '|' + W.x + '|' + W.dswell + '|' + W.row + '|' + W.rowA;
+    const key = W.total + '|' + W.chip + '|' + W.chipGold + '|' + W.totalGold + '|' + W.swell + '|' + W.x + '|' + W.dswell + '|' + W.row + '|' + W.rowA;   // pass 27: the streak is no longer drawn here (no redraw a hit)
     if (key !== st.key) { st.key = key; widget.set({ key }); }
     if (panel.update(now())) st.redraws++;
     applyAlpha();

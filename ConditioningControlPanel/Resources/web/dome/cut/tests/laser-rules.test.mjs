@@ -82,11 +82,13 @@ test('while the laser runs a missed press and an edge bubble cost nothing; laser
   go(0.6);
   assert.equal(cut.laserStart('right'), true);
   cut.emit('shot', { hand: 'right', hit: null });
+  assert.equal(cut.buff.count, count0, 'a missed press leaves the count toward a Rush');
   cut.emit('pop', { id: 'e', by: 'edge', onBeat: false });
   assert.equal(cut.mult.step, step0);
+  assert.equal(cut.buff.count, 0, 'pass 27 (STREAK): a bubble that goes off by itself ends the count toward a Rush, also while the laser runs');
   for (let i = 0; i < 6; i++) hit('cut', 'laser');
   assert.ok(cut.mult.step > step0, 'laser cuts climb the multiplier');
-  assert.equal(cut.buff.count, count0, 'laser cuts count toward no Rush');
+  assert.equal(cut.buff.count, 0, 'laser cuts count toward no Rush');
   assert.equal(cut.still.charge, still0, 'nor fill the Stillness');
   assert.equal(cut.laser.charge, 0, 'nor refill the laser');
   for (let i = 0; i < 10; i++) hit('cut');

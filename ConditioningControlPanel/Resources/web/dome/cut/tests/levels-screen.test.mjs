@@ -116,7 +116,8 @@ const hudShapes = (shapes) => async () => {
       Object.assign(hazeBus.heart, { el: p.el, halfAz: p.halfAz, halfEl: p.halfEl, r: p.r, drop: p.drop, set: true });
       run(0.3);
       const f = heartFaceDeg();
-      const el = elOf(g);
+      const sink = h.api.state().look.waveSink;   // pass 27 (lane STREAK): the waveform sinks under the streak bar
+      const el = elOf(g) + sink;
       // the instrument rose with the foot: round 6's place (LAYOUT.el less the drop) plus what the foot rose
       const want = LAYOUT.el - p.drop / DEG + footRiseDeg(f.halfEl, kOf(aspect));
       assert.ok(Math.abs(el - want) < 0.05, aspect + ': ' + el + ' against ' + want);
