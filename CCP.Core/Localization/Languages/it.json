@@ -3426,6 +3426,7 @@
   "badge_video": "VID",
   "badge_image": "IMG",
   "badge_audio": "AUD",
+  "media_log_by_companion": "riprodotto dal companion",
   "label_yesterday": "Ieri",
   "btn_get_packs": "🎁 Scarica pacchetti",
   "tooltip_get_packs": "Apre il canale #asset-packs sul nostro Discord, dove ogni giorno si condividono nuovi pacchetti di contenuti.",

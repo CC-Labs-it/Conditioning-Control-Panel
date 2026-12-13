@@ -5313,6 +5313,7 @@
   "badge_video": "VID",
   "badge_image": "IMG",
   "badge_audio": "AUD",
+  "media_log_by_companion": "reproducido por la compañera",
   "label_yesterday": "Ayer",
   "section_patron_achievements": "Exclusivos de Patrons",
   "label_patron_achievements_subtitle": "Una colección aparte, solo para patrons.",

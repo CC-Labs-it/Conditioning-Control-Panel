@@ -719,6 +719,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Entry = entry;
             DisplayName = string.IsNullOrEmpty(entry.DisplayName) ? SafeName(entry.FilePath) : entry.DisplayName;
             TimeText = FormatTime(entry.Timestamp);
+            // A page the companion opened in the in-app browser says so under its name (preview bug 30 request).
+            if (entry.ByCompanion) TimeText += " \u00B7 " + Loc.Get("media_log_by_companion");
             FolderButtonVisible = !MediaHistoryPreviewRules.IsRemote(entry.FilePath);
 
             if (entry.Type == MediaType.Video)

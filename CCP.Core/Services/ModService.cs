@@ -162,6 +162,9 @@ namespace ConditioningControlPanel.Services
             // that has no override yet.
             MigrateLegacyHypnotubeLinks();
 
+            // Saved pools from before a shipped link was retired still carry it (preview bug 30).
+            PruneRetiredLinksFromSettings();
+
             // Whenever the user edits one of the active text pools, mirror it into the per-mod
             // backup immediately so the changes survive a restart.
             BindToCurrentSettings();
@@ -200,7 +203,42 @@ namespace ConditioningControlPanel.Services
         private void OnSettingsReplaced()
         {
             RestorePoolsFromSettings(_activeMod.Id);
+            PruneRetiredLinksFromSettings();
             BindToCurrentSettings();
+        }
+
+        private void PruneRetiredLinksFromSettings()
+        {
+            try
+            {
+                var removed = PruneRetiredVideoLinks(CoreSettings.Current?.VideoLinksByMod);
+                if (removed > 0)
+                    _log?.Information("ModService: dropped {Count} retired HypnoTube link(s) from saved video pools", removed);
+            }
+            catch (Exception ex) { _log?.Debug("ModService: retired link prune failed: {Error}", ex.Message); }
+        }
+
+        /// <summary>
+        /// Removes every link in <see cref="HypnotubeDefaultLinks.RetiredVideoIds"/> from the user's saved
+        /// per-mod pools and answers how many went. A pool the user emptied on purpose stays empty (it
+        /// means "no videos", ccp-bugs #1754); a pool that held only retired links is removed, so the mod
+        /// falls back to its shipped list instead of reading as emptied by the user.
+        /// </summary>
+        internal static int PruneRetiredVideoLinks(Dictionary<string, Dictionary<string, string>>? byMod)
+        {
+            if (byMod == null || byMod.Count == 0) return 0;
+            int removed = 0;
+            foreach (var modId in byMod.Keys.ToList())
+            {
+                var pool = byMod[modId];
+                if (pool == null || pool.Count == 0) continue;
+                var dead = pool.Where(kv => HypnotubeDefaultLinks.IsRetiredVideoUrl(kv.Value)).Select(kv => kv.Key).ToList();
+                if (dead.Count == 0) continue;
+                foreach (var name in dead) pool.Remove(name);
+                removed += dead.Count;
+                if (pool.Count == 0) byMod.Remove(modId);
+            }
+            return removed;
         }
 
         /// <summary>
