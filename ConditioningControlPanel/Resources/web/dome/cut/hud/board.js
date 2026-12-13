@@ -57,12 +57,15 @@ export const BOARD = Object.freeze({
   lostS: 1.6,                    // for this long
   pipsOutS: 0.6,                 // the pips go out over this long
   flameDeg: Object.freeze([0, 0, 0, 1.2, 1.8]),            // flames behind the tiles, by tier
+  plateA: 0.88,                  // the dark plate's cover: the digits hold over a bright picture at every tier and tone
+  hushS: 0.3,                    // the board fades out and back over this long while the house is paused (its pill)
+  lostLabelDeg: 0.8,             // "streak of" over the lost count, inside the streak tile
 });
 
 /** Board-local layout in degrees (x right, y up, origin the board's middle). */
 export const BOARD_LAYOUT = Object.freeze({
   totalY: 1.9,
-  tileY: -0.6, tileH: 2.5, tileW: 3.4, numY: -0.15, labelY: -1.3,
+  tileY: -0.6, tileH: 2.5, tileW: 3.4, numY: -0.15, labelY: -1.3, lostLabelY: 0.25, lostNumY: -0.8,
   streakX: -3.6, timesX: -1.35, depthX: 0.9, chipX: 4.1, chipW: 2.6,
   rowY: -2.5, pipsHalf: 4.4, pipR: 0.2,
   nameX: -5.2, barX0: -1.2, barX1: 5.2, barR: 0.14, lightsX: Object.freeze([0.0, 1.5, 3.0, 4.5]),
@@ -217,9 +220,10 @@ void ring(vec2 q, float r, float charge, float ready, float on) {
 }
 void main() {
   vec2 p = (vUv - 0.5) * uSize;
-  // a quiet dark plate under it all, so the digits read over the picture (darkens, never lights)
+  // a dark plate under it all, so the digits read over a bright picture (darkens, never lights; the ink is fixed, so no
+  // tier or tone ever lightens it: the tone tints only the tiles, flames and pips drawn over it)
   float plate = sdBox(p, uSize * 0.5 - vec2(0.25), 0.9);
-  over(uInk, inside(plate, 0.35) * 0.34);
+  over(uInk, inside(plate, 0.35) * ${f2(BOARD.plateA)});
 
   float tileY = ${f2(L.tileY)}, tileH = ${f2(L.tileH)} * 0.5, tileW = ${f2(L.tileW)} * 0.5;
   float hot = smoothstep(1.5, 2.0, uTier);
@@ -348,13 +352,16 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
       color: W.totalGold ? GOLD_HEX : '#fff4fa', align: 'center', glow: shade, glowBlur: px(0.25), shadow: null, maxW: px(BOARD.wDeg - 3.2) });
     // row 2: the streak tile (or a lost streak, softly), the x, the depth tile, the gain chip
     if (W.lostA > 0) {
-      kit.drawText(c, 'streak of ' + W.lostWas, X(L.streakX + 0.4), Y(L.tileY), { px: px(BOARD.labelDeg), weight: 600, color: '#f4e8f0',
-        align: 'center', glow: shade, glowBlur: px(0.15), shadow: null, alpha: W.lostA, maxW: px(L.tileW + 1.6) });
+      // a lost streak, softly: "streak of" over the count, both inside the tile (the count at the tile's own digit size)
+      kit.drawText(c, 'streak of', X(L.streakX), Y(L.lostLabelY), { px: px(BOARD.lostLabelDeg), weight: 500, color: 'rgba(255, 240, 248, 0.78)',
+        align: 'center', glow: shade, glowBlur: px(0.12), shadow: null, alpha: W.lostA, maxW: px(L.tileW - 0.2) });
+      kit.drawText(c, String(W.lostWas), X(L.streakX), Y(L.lostNumY), { px: px(BOARD.tileDeg), weight: 700, color: '#f4e8f0',
+        align: 'center', glow: shade, glowBlur: px(0.15), shadow: null, alpha: W.lostA, maxW: px(L.tileW - 0.4) });
     } else {
       kit.drawText(c, String(W.streak), X(L.streakX), Y(L.numY), { px: px(BOARD.tileDeg), weight: 700, color: '#fff4fa', align: 'center', glow: shade, glowBlur: px(0.15), shadow: null, maxW: px(L.tileW - 0.4) });
       kit.drawText(c, 'streak', X(L.streakX), Y(L.labelY), { px: px(BOARD.labelDeg), weight: 500, color: 'rgba(255, 240, 248, 0.72)', align: 'center', glow: shade, glowBlur: px(0.12), shadow: null, maxW: px(L.tileW - 0.3) });
-      kit.drawText(c, 'x', X(L.timesX), Y(L.numY), { px: px(BOARD.chipDeg), weight: 600, color: 'rgba(255, 240, 248, 0.8)', align: 'center', glow: shade, glowBlur: px(0.12), shadow: null });
     }
+    kit.drawText(c, 'x', X(L.timesX), Y(L.numY), { px: px(BOARD.chipDeg), weight: 600, color: 'rgba(255, 240, 248, 0.8)', align: 'center', glow: shade, glowBlur: px(0.12), shadow: null });
     kit.drawText(c, 'x' + W.x, X(L.depthX), Y(L.numY), { px: px(BOARD.tileDeg * (1 + BOARD.depthSwell * W.dswell)), weight: 700, color: '#fff4fa', align: 'center', glow: shade, glowBlur: px(0.15), shadow: null, maxW: px(L.tileW - 0.3) });
     kit.drawText(c, 'depth', X(L.depthX), Y(L.labelY), { px: px(BOARD.labelDeg), weight: 500, color: 'rgba(255, 240, 248, 0.72)', align: 'center', glow: shade, glowBlur: px(0.12), shadow: null, maxW: px(L.tileW - 0.3) });
     if (W.chip > 0) kit.drawText(c, '+' + scoreText(W.chip), X(L.chipX), Y(L.numY), { px: px(BOARD.chipDeg), weight: 700, color: W.chipGold ? GOLD_HEX : '#fff4fa', align: 'center', glow: shade, glowBlur: px(0.15), shadow: null, maxW: px(L.chipW) });
@@ -371,8 +378,22 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
   const st = {
     shown: false, alpha: 0, tier: 0, tierCap: 9, sinkUntil: -1, flame: 0, time: 0, pips: 0, pow: 0, row: '', rowKind: null,
     dswellAge: -1, lostAge: -1, lostWas: 0, lastBeatGold: false, ice: 0, sockL: 0, sockR: 0, key: '', redraws: 0, losts: 0, steps: 0,
-    devLostAt: 4,
+    devLostAt: 4, hush: 0,
   };
+  // what is drawn: the board's own show times the house pause's hush (the hush runs on real time, frames or not)
+  function applyAlpha() {
+    const a = st.alpha * (1 - st.hush);
+    U.uAlpha.value = a;
+    panel.material.opacity = a;
+    group.visible = st.shown && a > 0.003;
+  }
+  /** The house is paused (its pill "paused: ..." sits where the total is): fade out over BOARD.hushS, back on resume.
+   *  Called every frame with real time, also while the cut's own frames are held. */
+  function hush(dt, on) {
+    const was = st.hush;
+    st.hush = ramp(st.hush, on ? 1 : 0, dt > 0 ? dt : 0, BOARD.hushS, BOARD.hushS);
+    if (st.hush !== was) applyAlpha();
+  }
   const tone = new THREE.Color(), hot = new THREE.Color();
 
   function frame(dt, v) {
@@ -386,7 +407,7 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
     bank.step(d, v.score, t);
     st.alpha = show;
     st.shown = size > 0 && show > 0.003;
-    group.visible = st.shown;
+    applyAlpha();
     if (!st.shown) return;
     const low = Math.max(0, Math.min(1, Number(v.low) || 0));
     const rate = Number(v.rate) > 0 ? Number(v.rate) : 1;
@@ -447,9 +468,9 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
     const key = W.total + '|' + W.chip + '|' + W.chipGold + '|' + W.totalGold + '|' + W.swell + '|' + W.streak + '|' + W.lostA + '|' + W.lostWas + '|' + W.x + '|' + W.dswell + '|' + W.row + '|' + W.rowA;
     if (key !== st.key) { st.key = key; widget.set({ key }); }
     if (panel.update(nowMs())) st.redraws++;
-    panel.material.opacity = st.alpha;
+    applyAlpha();
 
-    U.uAlpha.value = st.alpha; U.uTier.value = st.tier; U.uFlame.value = st.flame; U.uTime.value = st.time;
+    U.uTier.value = st.tier; U.uFlame.value = st.flame; U.uTime.value = st.time;
     U.uDepthSwell.value = dsw; U.uPipsN.value = st.pips; U.uPow.value = st.pow; U.uPowK.value = pow.kind ? pow.k : U.uPowK.value;
     U.uPowLights.value = st.rowKind === 'still' ? 1 : 0; U.uLost.value = lostA;
     U.uLights.value.set(lightsNow[0], lightsNow[1], lightsNow[2], lightsNow[3]);
@@ -470,7 +491,7 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
     return true;
   }
   return {
-    group, plate, text: panel.mesh, panel, frame, stepUp,
+    group, plate, text: panel.mesh, panel, frame, stepUp, hush,
     lost(was, x, t) { st.lastT = Number.isFinite(t) ? t : st.lastT; return lost(was, x); },
     beat(t, downbeat) { return bank.beat(t, downbeat); },
     hit(onBeat) { st.lastBeatGold = !!onBeat; },
@@ -479,7 +500,8 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
     cancel() { bank.hold(false); },
     bank,
     stats() {
-      return { visible: st.shown, draws: st.shown ? 2 : 0, tier: Math.round(st.tier * 100) / 100, flame: Math.round(st.flame * 100) / 100,
+      return { visible: group.visible, draws: group.visible ? 2 : 0, hush: Math.round(st.hush * 100) / 100, alpha: Math.round(U.uAlpha.value * 100) / 100,
+        dswell: Math.round(U.uDepthSwell.value * 100) / 100, tier: Math.round(st.tier * 100) / 100, flame: Math.round(st.flame * 100) / 100,
         total: bank.total, chip: bank.chip, pips: Math.round(st.pips * 100) / 100, row: st.row, pow: Math.round(st.pow * 100) / 100,
         losts: st.losts, lost: st.lostAge >= 0 ? 'streak of ' + st.lostWas : null, steps: st.steps, redraws: st.redraws, panelDraws: panel.draws, place: { el: +place.el.toFixed(2), dist: +place.dist.toFixed(2) },
         sockets: [Math.round(st.sockL * 100) / 100, Math.round(st.sockR * 100) / 100], bank: bank.stats };

@@ -129,6 +129,8 @@ export async function mountCutMode({ THREE, renderer, scene, world, field, xr, d
     params,
     get asleep() { return asleep; },
     frame(dt0) {
+      // pass 22 (lane SCORE): the scoreboard steps aside for the house's pause pill, on real time (the lanes are held)
+      if (!disposed && !asleep && apis.hud && typeof apis.hud.hush === 'function') { try { apis.hud.hush(dt0, !!house.paused); } catch (e) { /* ignore */ } }
       const r = speed();
       if (disposed || asleep || !(r > 0)) return;
       const dt = r === 1 ? dt0 : dt0 * r;

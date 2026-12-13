@@ -178,6 +178,39 @@ test('every swell rises over 0.3 s at least, and nothing about the board is draw
   h.dispose();
 });
 
+test('second pass: the plate is dark enough to hold the digits over a bright picture, in the fixed ink whatever the tier or tone', async () => {
+  assert.ok(BOARD.plateA >= 0.85, 'plate cover ' + BOARD.plateA);
+  const { h, field } = await setupHud();
+  const plate = field.getObjectByName('cut-hud-board-plate');
+  const src = plate.material.fragmentShader;
+  assert.ok(src.includes('over(uInk, inside(plate, 0.35) * ' + BOARD.plateA.toFixed(3) + ')'), 'the plate is the ink at the cover');
+  // white digits (#fff4fa) over a white picture under the plate: contrast at least 4.5 to 1 (linear luminance)
+  const ink = 0.0045, bg = (1 - BOARD.plateA) * 1 + BOARD.plateA * ink;
+  assert.ok((1 + 0.05) / (bg + 0.05) >= 4.5, 'contrast ' + ((1.05) / (bg + 0.05)).toFixed(2));
+  h.dispose();
+});
+
+test('second pass: the board fades out over 0.3 s while the house is paused and comes back on resume', async () => {
+  const { h, cut, run } = await setupHud();
+  cut.setPhase('play'); run(2);
+  let b = h.api.state().look.board;
+  assert.equal(b.visible, true); assert.equal(b.alpha, 1);
+  h.api.hush(0.15, true);
+  b = h.api.state().look.board;
+  assert.ok(b.alpha > 0.4 && b.alpha < 0.6, 'half way at 0.15 s: ' + b.alpha);
+  h.api.hush(0.2, true);
+  b = h.api.state().look.board;
+  assert.equal(b.visible, false); assert.equal(b.draws, 0);
+  run(0.1);   // a slowing frame while paused never shows it again
+  assert.equal(h.api.state().look.board.visible, false);
+  h.api.hush(0.15, false);
+  b = h.api.state().look.board;
+  assert.equal(b.visible, true); assert.ok(b.alpha > 0.4 && b.alpha < 0.6);
+  h.api.hush(0.2, false);
+  assert.equal(h.api.state().look.board.alpha, 1);
+  h.dispose();
+});
+
 test('row 3: newest power-up wins (Stillness lights, a Rush bar, the laser read only when it is there)', () => {
   const cut = { still: { on: true, since: 5, left: 2 }, buff: { on: true, kind: 'pierce', since: 3, left: 0.4 } };
   const r = powerRow(cut, 6);

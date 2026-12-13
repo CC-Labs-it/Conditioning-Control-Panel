@@ -418,6 +418,9 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
   const r3 = (v) => Math.round(v * 1000) / 1000;
   const liveMarks = () => { let n = 0; for (let i = 0; i < WAVE.marks; i++) if (W.marks[i * 4 + 1] > 0) n++; return n; };
   const api = {
+    /** pass 22 (lane SCORE): the house is paused (its pill sits over the board's total): the board fades out over 0.3 s
+     *  and back on resume. The house calls this every frame with real time, also while the lanes' frames are held. */
+    hush(dt, on) { if (board) board.hush(dt, on); },
     state() {
       return {
         ui: uiChoice, rush: rushChoice, wave: waveChoice, waveShown, quiet: !!cut.theater, footRise: +S.footRise.toFixed(2), streak: { count: streak.state.count, step: streak.state.step, on: streak.state.on },
