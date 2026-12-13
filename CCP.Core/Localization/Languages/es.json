@@ -3149,6 +3149,7 @@
   "modmgr_label_asset_preset": "Preset de medios",
   "modmgr_label_3d_outfit": "Atuendo 3D",
   "modmgr_3d_outfit_fmt": "Atuendo {0}",
+  "modmgr_3d_on_mod": "Usar el avatar 3D en el tubo de este mod",
   "modmgr_keep_current": "Mantener el actual",
   "modmgr_recommended_fmt": "{0} (recomendado)",
   "modmgr_defaults_tooltip": "Se carga cada vez que cambias a este mod. Mantener el actual no cambia nada.",

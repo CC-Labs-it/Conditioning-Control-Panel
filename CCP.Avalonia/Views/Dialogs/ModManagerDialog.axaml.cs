@@ -85,6 +85,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         private readonly Separator _sepModActions;
         private readonly ComboBox _cmbDefaultSettings, _cmbDefaultAssets, _cmbDefault3dOutfit;
         private readonly CompanionPickerCard _companionCard;
+        private readonly CheckBox _chkMod3d;
 
         public ModManagerDialog()
         {
@@ -127,6 +128,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             _cmbDefault3dOutfit = this.FindControl<ComboBox>("CmbDefault3dOutfit")!;
             _cmbDefault3dOutfit.SelectionChanged += (_, _) =>
                 StoreDefault(_cmbDefault3dOutfit, CoreSettings.Service?.Current?.ModDefault3dOutfit);
+            _chkMod3d = this.FindControl<CheckBox>("ChkMod3dCompanion")!;
+            _chkMod3d.IsCheckedChanged += (_, _) => StoreMod3d(_chkMod3d.IsChecked == true);
 
             this.FindControl<Border>("TitleBar")!.PointerPressed += TitleBar_PointerPressed;
             this.FindControl<Button>("BtnClose")!.Click += (_, _) => Close();
@@ -524,9 +527,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                     ModPresetDefaults.ResolveAssets(assets, mod.Manifest.SuggestedAssetPreset)?.Id,
                     s?.ModDefaultAssetPreset ?? none, mod.Id);
 
-                // Round 3 (Mort): her saved outfits from the dressing room, by number; the row shows once one exists.
+                // Round 3 (Mort): her saved outfits from the dressing room, by number; the row shows once one exists and
+                // she is on this mod (its own row, or the tick above it: owner pick 2026-12-13, preview bug 31).
                 var outfits = Outfit3dChoices(s?.Avatar3dOutfits);
-                if (this.FindControl<StackPanel>("Default3dOutfitRow") is { } row) row.IsVisible = outfits.Count > 0;
+                var registry = RegistryV2Folder(mod.Id);
+                bool ticked = ConditioningControlPanel.Services.Companion.Avatar3dOnMod.Ticked(s?.Mod3dCompanion, mod.Id);
+                var (offerTick, outfitRow) = Her3dRows(HerSetShips(), registry, ticked, outfits.Count);
+                _chkMod3d.IsVisible = offerTick;
+                _chkMod3d.IsChecked = ticked;
+                if (this.FindControl<StackPanel>("Default3dOutfitRow") is { } row) row.IsVisible = outfitRow;
                 FillDefaults(_cmbDefault3dOutfit, outfits, null, s?.ModDefault3dOutfit ?? none, mod.Id);
             }
             finally
@@ -549,6 +558,34 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             var initial = ModPresetDefaults.Initial(stored, modId, suggestedId);
             combo.SelectedItem = combo.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string?)i.Tag == initial)
                                  ?? combo.Items[0];
+        }
+
+        /// <summary>The mod's own V2 row in the emote registry (a seam: tests name the rows).</summary>
+        internal static Func<string?, string?> RegistryV2Folder { get; set; } = static mod =>
+            ConditioningControlPanel.Avalonia.Views.AvatarTube.AvatarTubeWindow.EmoteGenerationFolder(mod, ConditioningControlPanel.Services.Companion.AvatarGenerationRule.V2);
+
+        /// <summary>Her 3D set ships in this build and the V2 switch is on (a seam).</summary>
+        internal static Func<bool> HerSetShips { get; set; } = static () => ConditioningControlPanel.Services.Companion.RainV2Gate.On
+            && ConditioningControlPanel.Avalonia.Views.AvatarTube.AvatarTubeWindow.PlayableV2Folder(ConditioningControlPanel.Avalonia.Helpers.Avatar3dShipped.EmotesFolder) != null;
+
+        /// <summary>The two 3D rows of the defaults box: the tick, offered only for a mod whose own row does not carry her
+        /// while her set ships; the outfit dropdown, once a saved outfit exists and she is on the mod (its row or the tick).</summary>
+        internal static (bool OfferTick, bool OutfitRow) Her3dRows(bool herShips, string? registryFolder, bool ticked, int outfitCount)
+        {
+            bool offered = ConditioningControlPanel.Services.Companion.Avatar3dOnMod.Offered(registryFolder);
+            return (herShips && offered, herShips && outfitCount > 0 && (!offered || ticked));
+        }
+
+        /// <summary>The tick is the consent: kept for the selected mod; the tube, its hanger and the counter follow the
+        /// setting's change.</summary>
+        private void StoreMod3d(bool on)
+        {
+            if (_fillingDefaults || _selectedMod == null || CoreSettings.Service?.Current is not { } s) return;
+            var ticks = new Dictionary<string, bool>(s.Mod3dCompanion, StringComparer.OrdinalIgnoreCase);
+            ConditioningControlPanel.Services.Companion.Avatar3dOnMod.Store(ticks, _selectedMod.Id, on);
+            s.Mod3dCompanion = ticks;
+            CoreSettings.Save();
+            ShowDefaults(_selectedMod);   // the outfit dropdown comes and goes with the tick
         }
 
         /// <summary>The 3D outfit dropdown's choices: each filled saved-outfit slot as ("n", "Outfit n").</summary>

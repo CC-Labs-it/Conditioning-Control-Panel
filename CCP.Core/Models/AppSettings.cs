@@ -2602,6 +2602,17 @@ namespace ConditioningControlPanel.Models
             set { _modDefault3dOutfit = new Dictionary<string, string>(value ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase); OnPropertyChanged(); }
         }
 
+        private Dictionary<string, bool> _mod3dCompanion = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>Per mod id, true when the player ticked the 3D companion for a mod whose registry row does not carry
+        /// her (owner pick 2026-12-13, preview bug 31; Services/Companion/Avatar3dOnMod). Off is the default and is not
+        /// kept. Local only.</summary>
+        [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+        public Dictionary<string, bool> Mod3dCompanion
+        {
+            get => _mod3dCompanion;
+            set { _mod3dCompanion = new Dictionary<string, bool>(value ?? new Dictionary<string, bool>(), StringComparer.OrdinalIgnoreCase); OnPropertyChanged(); }
+        }
+
         private Dictionary<string, int> _modAvatarSet = new(StringComparer.OrdinalIgnoreCase);
         /// <summary>
         /// Per mod id, the companion look (avatar set or portrait skin) last switched to in that

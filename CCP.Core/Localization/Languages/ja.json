@@ -3149,6 +3149,7 @@
   "modmgr_label_asset_preset": "素材プリセット",
   "modmgr_label_3d_outfit": "3Dの服",
   "modmgr_3d_outfit_fmt": "服 {0}",
+  "modmgr_3d_on_mod": "このModのチューブで3Dアバターを使う",
   "modmgr_keep_current": "現在のまま",
   "modmgr_recommended_fmt": "{0}（おすすめ）",
   "modmgr_defaults_tooltip": "このModに切り替えるたびに読み込まれます。「現在のまま」は何も変えません。",

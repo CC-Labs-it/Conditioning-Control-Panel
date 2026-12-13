@@ -3149,6 +3149,7 @@
   "modmgr_label_asset_preset": "Medienvorlage",
   "modmgr_label_3d_outfit": "3D-Outfit",
   "modmgr_3d_outfit_fmt": "Outfit {0}",
+  "modmgr_3d_on_mod": "Den 3D-Avatar in der Röhre dieses Mods zeigen",
   "modmgr_keep_current": "Aktuelle behalten",
   "modmgr_recommended_fmt": "{0} (empfohlen)",
   "modmgr_defaults_tooltip": "Wird bei jedem Wechsel zu diesem Mod geladen. Aktuelle behalten ändert nichts.",

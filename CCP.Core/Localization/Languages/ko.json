@@ -3149,6 +3149,7 @@
   "modmgr_label_asset_preset": "에셋 프리셋",
   "modmgr_label_3d_outfit": "3D 의상",
   "modmgr_3d_outfit_fmt": "의상 {0}",
+  "modmgr_3d_on_mod": "이 모드의 튜브에서 3D 아바타 사용",
   "modmgr_keep_current": "현재 유지",
   "modmgr_recommended_fmt": "{0} (추천)",
   "modmgr_defaults_tooltip": "이 모드로 바꿀 때마다 불러와요. 현재 유지는 아무것도 바꾸지 않아요.",
