@@ -277,7 +277,7 @@ internal sealed partial class GameWindow
     {
         var picked = await VisibleStorageProvider().OpenFolderPickerAsync(new FolderPickerOpenOptions
         {
-            Title = "Pick a folder of pictures or videos",
+            Title = Loc.Get("media_folder_picker_title"),
             AllowMultiple = false,
         });
         return picked.FirstOrDefault()?.TryGetLocalPath();

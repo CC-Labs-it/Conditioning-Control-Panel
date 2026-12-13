@@ -204,7 +204,7 @@ public partial class AvailableSubjectsTabView : UserControl
         catch (Exception ex)
         {
             Serilog.Log.Warning(ex, "[Lobby] host {Game} failed", LobbyGame.Goon);
-            Notify("Could not open Goon Game to host.", NotificationType.Warning);
+            Notify(Loc.Get("lobby_goon_host_failed"), NotificationType.Warning);
         }
     }
 
@@ -234,7 +234,7 @@ public partial class AvailableSubjectsTabView : UserControl
         catch (Exception ex)
         {
             Serilog.Log.Warning(ex, "[Lobby] join {Game} failed", row.Game);
-            Notify("Could not join Goon Game table.", NotificationType.Warning);
+            Notify(Loc.Get("lobby_goon_join_failed"), NotificationType.Warning);
         }
     }
 
@@ -250,14 +250,14 @@ public partial class AvailableSubjectsTabView : UserControl
         if (!RaceJoinLink.IsRoomId(row.Key))
         {
             Serilog.Log.Warning("[Lobby] race join refused: bad room id");
-            Notify("Could not join race: invalid room link.", NotificationType.Warning);
+            Notify(Loc.Get("lobby_race_bad_link"), NotificationType.Warning);
             return;
         }
         try { OpenRace(row.Key!); }
         catch (Exception ex)
         {
             Serilog.Log.Warning(ex, "[Lobby] join {Game} failed", row.Game);
-            Notify("Could not join race table.", NotificationType.Warning);
+            Notify(Loc.Get("lobby_race_join_failed"), NotificationType.Warning);
         }
     }
 
@@ -303,23 +303,23 @@ public partial class AvailableSubjectsTabView : UserControl
                     try { opened = await Platform.ExternalOpener.OpenAsync(TopLevel.GetTopLevel(this), url); }
                     catch { Serilog.Log.Warning("[Lobby] portal browser fallback failed for claimed session"); }
                 }
-                if (!opened) Notify("Could not open your browser for the claimed session.", NotificationType.Warning);
+                if (!opened) Notify(Loc.Get("lobby_remote_browser_failed"), NotificationType.Warning);
             }
             else if (status == RemoteClaimStatus.Success)
             {
-                Notify("Could not join remote session: no session link was returned.", NotificationType.Warning);
+                Notify(Loc.Get("lobby_remote_no_link"), NotificationType.Warning);
             }
             else if (status == RemoteClaimStatus.Conflict)
             {
-                Notify("That table was just claimed by someone else.", NotificationType.Info);
+                Notify(Loc.Get("lobby_remote_taken"), NotificationType.Info);
             }
             else if (status == RemoteClaimStatus.Merged)
             {
-                Notify("Account updated. Please try joining again.", NotificationType.Info);
+                Notify(Loc.Get("lobby_remote_account_updated"), NotificationType.Info);
             }
             else
             {
-                Notify("Could not join remote session. Check your connection and try again.", NotificationType.Warning);
+                Notify(Loc.Get("lobby_remote_join_failed"), NotificationType.Warning);
             }
             if (status is RemoteClaimStatus.Success or RemoteClaimStatus.Conflict or RemoteClaimStatus.Merged)
                 _ = _lobby?.RefreshAsync();
@@ -327,7 +327,7 @@ public partial class AvailableSubjectsTabView : UserControl
         catch
         {
             Serilog.Log.Warning("[Lobby] Remote claim failed");
-            Notify("Could not join remote session. Check your connection and try again.", NotificationType.Warning);
+            Notify(Loc.Get("lobby_remote_join_failed"), NotificationType.Warning);
         }
         finally { button?.SetCurrentValue(IsEnabledProperty, card.DoorAvailable); }
     }
@@ -407,8 +407,8 @@ public sealed record LobbyCardView
     public bool Friend { get; }
     public bool HasButton { get; }
     public bool ShowStatusBadge => !HasButton && Row.State == LobbyRowState.Playing;
-    public string StatusBadgeText => ShowStatusBadge ? "In session" : "";
-    public string? StatusBadgeTip => ShowStatusBadge ? "This session is already in progress and cannot be joined." : null;
+    public string StatusBadgeText => ShowStatusBadge ? Loc.Get("lobby_badge_in_session") : "";
+    public string? StatusBadgeTip => ShowStatusBadge ? Loc.Get("lobby_badge_in_session_tip") : null;
     public bool Locked { get; }
     public string ButtonText { get; }
     public double ButtonOpacity { get; }

@@ -814,7 +814,7 @@ namespace ConditioningControlPanel.Services.Speech
                     double recommended = Math.Clamp(Math.Max(quietFloor * 2.5, minSpoken * 0.35), 0.004, 0.045);
                     int sensPct = (int)Math.Round(VoiceInputRules.ThresholdToSens(recommended));
                     return (recommended, caught, says.Count,
-                        $"Calibrated built-in voice: caught {caught}/{says.Count} (mic sensitivity {sensPct}%).");
+                        Loc.GetF("she_wake_cal_done_builtin", caught, says.Count, sensPct));
                 }
                 finally
                 {
