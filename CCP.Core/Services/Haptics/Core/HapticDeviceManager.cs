@@ -255,6 +255,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                         copy.Role = cfg.Role;
                         copy.IntensityTrim = Math.Clamp(cfg.IntensityTrim, 0, 1);
                         copy.Enabled = cfg.Enabled;
+                        copy.LeadMs = HapticDeviceConfig.ClampLead(cfg.LeadMs);
                         if (!string.IsNullOrWhiteSpace(cfg.Nickname)) copy.Nickname = cfg.Nickname;
 
                         merged.Add(copy);
@@ -307,6 +308,8 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         public void SetTrim(string deviceKey, double trim) => UpdateConfig(deviceKey, c => c.IntensityTrim = Math.Clamp(trim, 0, 1));
         public void SetEnabled(string deviceKey, bool enabled) => UpdateConfig(deviceKey, c => c.Enabled = enabled);
         public void SetNickname(string deviceKey, string nickname) => UpdateConfig(deviceKey, c => c.Nickname = nickname ?? "");
+        /// <summary>Preview bug 42: this toy's timing against the others, rounded to 100 ms steps.</summary>
+        public void SetLeadMs(string deviceKey, int leadMs) => UpdateConfig(deviceKey, c => c.LeadMs = HapticDeviceConfig.ClampLead(leadMs));
 
         private void UpdateConfig(string deviceKey, Action<HapticDeviceConfig> mutate)
         {

@@ -803,6 +803,52 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>
+        /// Preview bug 42: the toys whose Timing is not "on time", with their timing in ms (positive =
+        /// earlier). Only connected, enabled toys; empty in the common case, which costs nothing.
+        /// </summary>
+        public IReadOnlyList<(string DeviceKey, int LeadMs)> SyncLeads
+        {
+            get
+            {
+                List<(string, int)>? leads = null;
+                foreach (var d in _deviceManager.Devices)
+                    if (d.IsConnected && d.Enabled && d.LeadMs != 0)
+                        (leads ??= new List<(string, int)>()).Add((d.DeviceKey, d.LeadMs));
+                return (IReadOnlyList<(string DeviceKey, int LeadMs)>?)leads ?? Array.Empty<(string, int)>();
+            }
+        }
+
+        /// <summary>
+        /// Audio sync with per-toy timing: <paramref name="intensity"/> for every toy, and
+        /// <paramref name="byToy"/> (DeviceKey to level) for toys read at their own time. Same
+        /// clamping as <see cref="SetSyncIntensityAsync(double)"/>.
+        /// </summary>
+        public Task SetSyncIntensityByToyAsync(double intensity, IReadOnlyDictionary<string, double>? byToy)
+        {
+            if (!Settings.AudioSync.Enabled || byToy == null || byToy.Count == 0) return SetSyncIntensityAsync(intensity);
+            double Clamp(double v) => Math.Clamp(v, Settings.AudioSync.MinIntensity, Settings.AudioSync.MaxIntensity);
+            var own = new Dictionary<string, ToyLayerValue>(StringComparer.Ordinal);
+            foreach (var (key, level) in byToy) own[key] = new ToyLayerValue(Clamp(level), null);
+            _mixer.SetLayerByToy(HapticLayer.AudioSync, Clamp(intensity), null, own);
+            return Task.CompletedTask;
+        }
+
+        /// <summary>Band-split audio sync with per-toy timing; see the two overloads above.</summary>
+        public Task SetSyncIntensityByToyAsync(double lowBand, double highBand,
+                                               IReadOnlyDictionary<string, (double Low, double High)>? byToy)
+        {
+            if (!Settings.AudioSync.Enabled || byToy == null || byToy.Count == 0) return SetSyncIntensityAsync(lowBand, highBand);
+            double Clamp(double v) => v <= 0
+                ? 0
+                : Math.Clamp(v, Settings.AudioSync.MinIntensity, Settings.AudioSync.MaxIntensity);
+            var own = new Dictionary<string, ToyLayerValue>(StringComparer.Ordinal);
+            foreach (var (key, bands) in byToy)
+                own[key] = new ToyLayerValue(0, new[] { Clamp(bands.Low), Clamp(bands.High) });
+            _mixer.SetLayerByToy(HapticLayer.AudioSync, 0, new[] { Clamp(lowBand), Clamp(highBand) }, own);
+            return Task.CompletedTask;
+        }
+
+        /// <summary>
         /// Play an authored keyframe envelope (Deeper runtime + its editor preview).
         /// Deliberately NOT gated on Settings.AudioSync.Enabled — that default-OFF toggle belongs
         /// to a different feature and would drop every Deeper haptic.
