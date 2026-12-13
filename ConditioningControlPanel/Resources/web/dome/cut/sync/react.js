@@ -156,7 +156,9 @@ export function createReact() {
       // the room's own lights (the dome's dim): down while a track plays so the heart is the light of the room, a
       // little further down in the hush before a drop, and opened by the drop (a whole-view change: slewed)
       const dimBase = inp.roomDim > 0 ? inp.roomDim : 0;
-      drive.dim = slew(drive.dim, inp.playing && dimBase > 0 ? clamp(dimBase * (1 + 0.3 * drive.hush - 0.45 * drive.drop), 0, 0.8) : 0, step, 1.2, 1.2);
+      // pass 22 (lane SCORE): the streak draws the room in round the targets (inp.focus 0..1, already slewed over 1.2 s)
+      const focusDim = inp.playing && inp.focus > 0 ? 0.25 * Math.min(1, inp.focus) : 0;
+      drive.dim = slew(drive.dim, inp.playing && (dimBase > 0 || focusDim > 0) ? clamp(dimBase * (1 + 0.3 * drive.hush - 0.45 * drive.drop) + focusDim, 0, 0.8) : 0, step, 1.2, 1.2);
 
       // the section: the colours move
       drive.heat = slew(drive.heat, on && g.colour ? clamp(look.heat + 0.15 * drive.drop, 0, 1) : 0.4, step, 2.5, 2.5);

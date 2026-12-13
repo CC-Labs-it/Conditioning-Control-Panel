@@ -38,7 +38,7 @@ async function setupHud({ flow = true } = {}) {
   cut.setFlow(flow);
   cut.setGrid(makeGrid({ bpm: 120, sections: [{ t: 0, kind: 'intro', energy: 0.4 }, { t: 30, kind: 'drop', energy: 1 }] }));
   cut.setTrack({ id: 'x', duration: 120, capS: null });
-  const h = await mount({ THREE, field, scene: field, dome, cut, boot: { switches }, params: new URLSearchParams('') });
+  const h = await mount({ THREE, field, scene: field, dome, cut, boot: { switches }, params: new URLSearchParams('board=off') });   // pass 22: today's hud (hud-board.test.mjs has the board)
   return { h, cut, field };
 }
 const visibleDraws = (field) => { let n = 0; field.traverse((o) => { if (o.isMesh && o.visible) { let p = o, vis = true; while (p) { if (!p.visible) vis = false; p = p.parent; } if (vis) n++; } }); return n; };

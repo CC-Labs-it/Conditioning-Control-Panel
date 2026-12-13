@@ -15,7 +15,7 @@ const V = (o = {}) => ({ allowed: true, ready: false, on: false, charge: 0, flat
 function run(t, v, s) { let id = null; for (let i = 0; i < Math.round(s * 60); i++) id = t.step(1 / 60, v); return id; }
 
 test('the words are the brief\'s, lowercase but for Space, and none is an em-dash or an exclamation', () => {
-  assert.equal(TEACH_LINES.ready.join(' '), 'squeeze the left grip to stop time');   // pass 22: the right grip is the laser's
+  assert.equal(TEACH_LINES.ready.join(' '), 'squeeze the left grip to stop time');
   assert.equal(TEACH_LINES.readyFlat.join(' '), 'press Space to stop time');
   assert.equal(TEACH_LINES.hold.join(' '), 'shoot targets to mark them, the marked targets pop together when time starts again');
   assert.ok(TEACH_LINES.hold.length <= 2, 'the hold prompt breaks into two lines at most');

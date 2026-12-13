@@ -7,9 +7,9 @@
  * and Deeper, the cut game's theater modes): the screen's distance, its size
  * and its tilt, a few steps each, and one row that puts all three back. The
  * pick is remembered on this headset (localStorage FIT_KEY) and read again at
- * every visit. Play never wears it: its targets are spread over the standard
- * screen (sync/plan.js faceDeg), so the look applies a fit only while
- * cut.theater is true.
+ * every visit. Play wears only the tilt row (pass 22, playFit): its targets
+ * are spread over the screen's own size and distance (sync/plan.js faceDeg),
+ * turned with the tilt (tiltFace); a Session wears all three rows.
  *
  * The picture is a patch of a sphere round the head (sync/heart.js), so it
  * always faces the eye. Distance moves the patch and shrinks or grows it as a
@@ -58,7 +58,11 @@ export const FIT = Object.freeze({
   ]),
 });
 export const FIT_ROWS = Object.freeze(['distance', 'size', 'tilt']);
-export const FIT_DEFAULT = Object.freeze({ distance: 'standard', size: 'standard', tilt: 'standard' });
+/* Pass 22 (lane READY; the owner, seated: "atm the screen is quite high so i keep my neck raised ... make it more down
+ * by default"): the screen a player has not moved hangs one tilt step lower than it used to, the Y menu's own 'lower'
+ * (8 degrees round the head), in a Session and in Play alike. A height the player picked in the menu is kept (readFit:
+ * a record whose tilt was picked, or is anything but the old 'standard', keeps it). */
+export const FIT_DEFAULT = Object.freeze({ distance: 'standard', size: 'standard', tilt: 'lower' });
 
 /** The menu's words (no dashes, lower case as the rest of the menu). */
 export const FIT_COPY = Object.freeze({
@@ -83,6 +87,20 @@ export function cleanFit(v) {
   return out;
 }
 export const isStandard = (fit) => FIT_ROWS.every((row) => cleanFit(fit)[row] === 'standard');
+/** Pass 22: the fit a player who moved nothing has (the reset row puts it back). */
+export const isDefault = (fit) => FIT_ROWS.every((row) => cleanFit(fit)[row] === FIT_DEFAULT[row]);
+/** Pass 22: what Play wears of a fit, the tilt row alone (its targets are spread over the screen's own size and
+ *  distance); one frozen object per step, so a frame allocates nothing. */
+const PLAY_FITS = Object.freeze(Object.fromEntries(FIT.tilt.map((s) => [s.id, Object.freeze({ distance: 'standard', size: 'standard', tilt: s.id })])));
+export function playFit(fit) { return PLAY_FITS[cleanFit(fit).tilt] || PLAY_FITS.standard; }
+/** Pass 22: a face in degrees ({ halfAz, halfEl, el, lo, hi, drop }, sync/heart.js faceDeg) turned by a fit's tilt
+ *  row, as the screen hangs (the plan's spread follows the screen down). Pure; a new object. */
+export function tiltFace(face, fit) {
+  if (!face) return face;
+  const d = stepOf('tilt', cleanFit(fit).tilt).deg;
+  if (!d) return face;
+  return { ...face, el: face.el + d, lo: face.lo + d, hi: face.hi + d, drop: (Number(face.drop) || 0) - d };
+}
 export const fitKey = (fit) => { const f = cleanFit(fit); return `${f.distance}|${f.size}|${f.tilt}`; };
 
 /**
@@ -105,7 +123,9 @@ export function fitSpans(spans, fit) {
   let el = foot + halfEl + tilt;
   if (el + halfEl > MAX_TOP_EL * DEG) el = MAX_TOP_EL * DEG - halfEl;
   const r = Math.max(R_MIN, Math.min(R_MAX, d));
-  return { ...spans, halfAz, halfEl, el, r };
+  // pass 22: the tilt joins the drop, so what hangs at the picture's foot (the instrument, the words, the take's count,
+  // the streak's vanishing point; haze/bus.js heartDropDeg) comes down or up with the screen
+  return { ...spans, halfAz, halfEl, el, r, drop: (Number(spans.drop) || 0) - tilt };
 }
 
 /** The options menu rows for a place: only in a Session. Pure. */
@@ -117,16 +137,32 @@ export function fitRows(where, fit) {
     choices: FIT[row].map((s) => ({ id: s.id, label: FIT_COPY[row][s.id], on: true })),
     hint: row === 'distance' ? FIT_COPY.hint : '',
   }));
-  rows.push({ key: RESET_KEY, kind: 'action', label: FIT_COPY.reset, on: !isStandard(f) });
+  rows.push({ key: RESET_KEY, kind: 'action', label: FIT_COPY.reset, on: !isDefault(f) });
   return rows;
 }
 
-export function readFit(storage) {
-  try { const raw = storage && storage.getItem(FIT_KEY); return cleanFit(raw ? JSON.parse(raw) : null); }
-  catch (e) { return { ...FIT_DEFAULT }; }
+/** Pass 22: whether a stored record's tilt was the player's own pick (the flag, or any tilt but the old 'standard',
+ *  which every record before pass 22 carried by default). Pure. */
+export function tiltPicked(raw) {
+  if (!raw || typeof raw !== 'object') return false;
+  if (raw.tiltPicked === true) return true;
+  if (raw.tiltPicked === false) return false;
+  return !!stepOf('tilt', raw.tilt) && raw.tilt !== 'standard';
 }
-export function writeFit(storage, fit) {
-  try { if (storage) storage.setItem(FIT_KEY, JSON.stringify(cleanFit(fit))); return true; } catch (e) { return false; }
+export function readFit(storage) {
+  try {
+    const raw = storage && storage.getItem(FIT_KEY);
+    if (!raw) return { ...FIT_DEFAULT };
+    const o = JSON.parse(raw);
+    const f = cleanFit(o);
+    if (!tiltPicked(o)) f.tilt = FIT_DEFAULT.tilt;   // pass 22: a height nobody picked is the seated default
+    return f;
+  } catch (e) { return { ...FIT_DEFAULT }; }
+}
+export function writeFit(storage, fit, picked = null) {
+  const f = cleanFit(fit);
+  const tp = picked == null ? f.tilt !== FIT_DEFAULT.tilt : !!picked;
+  try { if (storage) storage.setItem(FIT_KEY, JSON.stringify({ ...f, tiltPicked: tp })); return true; } catch (e) { return false; }
 }
 
 /**
@@ -135,6 +171,8 @@ export function writeFit(storage, fit) {
  */
 export function createFitStore({ storage = null } = {}) {
   let fit = readFit(storage);
+  let picked = false;   // pass 22: the tilt is the player's own pick
+  try { const raw = storage && storage.getItem(FIT_KEY); picked = raw ? tiltPicked(JSON.parse(raw)) : false; } catch (e) { picked = false; }
   const fns = new Set();
   const counts = { picks: 0, resets: 0 };
   const tell = () => { for (const fn of fns) { try { fn(fit); } catch (e) { /* a listener's own fault */ } } };
@@ -142,16 +180,17 @@ export function createFitStore({ storage = null } = {}) {
     get: () => fit,
     rows: (where) => fitRows(where, fit),
     pick(key, id) {
-      if (key === RESET_KEY) { fit = { ...FIT_DEFAULT }; writeFit(storage, fit); counts.resets++; tell(); return true; }
+      if (key === RESET_KEY) { fit = { ...FIT_DEFAULT }; picked = false; writeFit(storage, fit, false); counts.resets++; tell(); return true; }
       const row = ROW_OF[key];
       if (!row || !stepOf(row, id)) return false;
       fit = { ...fit, [row]: id };
-      writeFit(storage, fit); counts.picks++; tell();
+      if (row === 'tilt') picked = true;
+      writeFit(storage, fit, picked); counts.picks++; tell();
       return true;
     },
     reset() { return this.pick(RESET_KEY); },
     on(fn) { fns.add(fn); return () => fns.delete(fn); },
-    stats: () => ({ ...fit, ...counts }),
+    stats: () => ({ ...fit, ...counts, tiltPicked: picked }),
   };
 }
 

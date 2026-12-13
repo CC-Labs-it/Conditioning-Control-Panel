@@ -1,6 +1,7 @@
 // node --test dome/cut/tests/   round 13 (pass 22, lane BLADE): the Laser's rules in the contract: its own ring,
 // the squeeze, four bars ending on a beat, what a laser cut counts for, the swing ladder. No browser, no lane.
 import { test } from 'node:test';
+import { powerRow } from '../hud/board.js';
 import assert from 'node:assert/strict';
 import { createCut, makeGrid, LASER, STILL, RUSH, sweepMul } from '../core/contract.js';
 
@@ -151,4 +152,14 @@ test('the Stillness and the laser run together: both squeezes answer true', () =
   assert.equal(cut.stillStart('left'), true);
   assert.equal(cut.laserStart('right'), true);
   assert.equal(cut.still.on && cut.laser.on, true);
+});
+
+test('the board (lane SCORE) reads the real laser: its bar drains from since to until, and left in beats falls back right', () => {
+  const cut = { still: { on: false }, buff: { on: false }, laser: { ready: false, charge: 0, on: true, since: 10, until: 18, left: 16 } };
+  assert.equal(powerRow(cut, 10).kind, 'laser');
+  assert.equal(powerRow(cut, 10).k, 1);
+  assert.equal(powerRow(cut, 14).k, 0.5);
+  assert.equal(powerRow(cut, 18).k, 0);
+  const noSpan = { still: { on: false }, buff: { on: false }, laser: { on: true, since: 0, until: 0, left: 8 } };
+  assert.equal(powerRow(noSpan, NaN).k, 0.5, 'eight beats of sixteen');
 });

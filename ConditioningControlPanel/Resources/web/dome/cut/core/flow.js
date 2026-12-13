@@ -79,6 +79,9 @@ export function releaseTimes(until, n, beatS, S = STILL) {
 export function createFlow(cut, { beatCount, beatTime }) {
   const mult = cut.mult, still = cut.still, buff = cut.buff;
   const laser = cut.laser || { ready: false, charge: 0, on: false, since: 0, until: 0, left: 0 };   // round 13
+  // round 13 (lane SCORE): the streak, every hit in a row whatever destroyed it
+  const streak = cut.streak || (cut.streak = { n: 0 });
+  const laserOn = () => !!(cut.laser && cut.laser.on);   // lane BLADE's piece, arriving at the merge
   let prog = 0;                // hits on the beat toward the next step
   let marks = [];              // this hold's marks: { type, id, hand, point, at, done }
   let cursor = 0;              // the next mark to pop
@@ -188,6 +191,8 @@ export function createFlow(cut, { beatCount, beatTime }) {
     hit(kind, onBeat, e) {
       if (!live()) return;
       const t = cut.time();
+      const was = streak.n; streak.n = was + 1;
+      cut.emit('streak', { n: streak.n, dir: 'up', was });
       if (!buff.on) {
         prog += onBeat ? 1 : MULT.offBeat;
         let climbed = false;
@@ -217,7 +222,10 @@ export function createFlow(cut, { beatCount, beatTime }) {
     },
     /** A trigger press that hit nothing (never an automatic Stream shot, never one fired in a hold). */
     miss() {
-      if (!live() || still.on || laser.on) return;   // round 13: a missed press costs nothing while the laser runs
+      if (!live() || still.on) return;
+      // round 13 (lane SCORE): the streak is lost outside a hold, outside a Rush and while no laser runs
+      if (!buff.on && !laserOn() && streak.n > 0) { const was = streak.n; streak.n = 0; cut.emit('streak', { n: 0, dir: 'lost', was }); }
+      if (laser.on) return;   // round 13 (lane BLADE): a missed press costs nothing while the laser runs
       if (buff.on) { buff.until -= RUSH.missBars * barS(cut.time()); return; }
       buff.count = 0;
       lower('down');
@@ -306,7 +314,7 @@ export function createFlow(cut, { beatCount, beatTime }) {
     reset() {
       const t = cut.time();
       cancelStill(t); endBuff(t); clearLaser(t);
-      prog = 0; kinds = []; phraseT = -1e9; buff.count = 0;
+      prog = 0; kinds = []; phraseT = -1e9; buff.count = 0; streak.n = 0;
       const had = still.ready || still.charge > 0;
       still.charge = 0; still.ready = false;
       if (had) cut.emit('charge', { ready: false, t });

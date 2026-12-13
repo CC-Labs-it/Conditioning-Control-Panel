@@ -54,7 +54,11 @@ export const LAYOUT = Object.freeze({
   rushSinkDeg: 1.2,               // how far it sinks in the streak mode
   rushFade: 0.55,                 // and how much fainter it gets
   aheadS: 8,                      // a drop this near ahead glows on its mark
-  chargeGap: 1.05, chargeR: 0.5,  // pass 20 (lane ROOM): the Stillness charge arc, right of the meter (degrees)
+  chargeGap: 1.05, chargeR: 0.5,  // pass 20 (lane ROOM): the Stillness charge arc's radius (degrees)
+  // pass 22 (lane READY): the Stillness mark sits at the waveform's lower left end, where the eyes already are (the
+  // left grip's side); the same place mirrored at the lower right end (x = -markX) is kept free for the right grip's
+  // power-up mark, which is not built yet
+  markX: -18.1, markY: -2.6,
   totalY: 2.4, totalDeg: 2.1,     // pass 20 (lane ROOM): the set's total, above the waveform's middle, under the picture
 });
 
@@ -82,7 +86,7 @@ void main() {
 const FRAG = /* glsl */`
 uniform vec2 uSize;
 uniform float uAlpha, uFill, uFull, uProg, uKick, uBeat, uAhead, uSongOn, uMeterOn;
-uniform vec3 uCharge;   // pass 20 (lane ROOM): the Stillness charge 0..1, ready 0..1, shown 0..1
+uniform vec4 uCharge;   // pass 20 (lane ROOM): the Stillness charge 0..1, ready 0..1, shown 0..1; pass 22: the breath 0..1
 uniform vec4 uSec[${MAX_MARKS}];
 uniform float uSecN;
 uniform vec3 uTrack, uAcc, uHot, uPale, uGold, uSecond, uInk;
@@ -126,12 +130,13 @@ void main() {
   over(uTrack, mIn * 0.24);
   over(fc, mIn * fx * notch * (0.85 + 0.15 * uKick));
 
-  // ---- pass 20 (lane ROOM): the Stillness charge, a small arc right of the meter, filling clockwise from the top and
-  // holding a steady glow when ready (no pulse)
+  // ---- pass 20 (lane ROOM): the Stillness charge, a small arc, filling clockwise from the top; pass 22 (lane READY):
+  // beside the waveform's lower left end, and when ready a soft glow that breathes with the hand's ring (one swell a bar)
   float cOn = uCharge.z * uMeterOn;
   if (cOn > 0.001) {
-    vec2 cq = p - vec2(MC.x + MH + MR + ${LAYOUT.chargeGap.toFixed(2)}, MC.y);
-    float cr = length(cq), cd = abs(cr - ${LAYOUT.chargeR.toFixed(2)}) - 0.07;
+    vec2 cq = p - vec2(${LAYOUT.markX.toFixed(2)}, ${LAYOUT.markY.toFixed(2)});
+    float br = uCharge.y * uCharge.w;
+    float cr = length(cq), cd = abs(cr - ${LAYOUT.chargeR.toFixed(2)} * (1.0 + 0.08 * br)) - 0.07;
     float ring = inside(cd, 0.04) * cOn;
     float ang = fract(atan(cq.x, cq.y) / 6.2831853 + 1.0);
     float filled = 1.0 - smoothstep(uCharge.x - 0.012, uCharge.x + 0.012, ang);
@@ -139,7 +144,7 @@ void main() {
     over(uInk, cOn * exp(-max(cd, 0.0) / 0.3) * 0.3);
     over(uTrack, ring * 0.22);
     over(cc, ring * filled * (0.75 + 0.25 * uCharge.y));
-    over(cc, cOn * uCharge.y * exp(-max(cd, 0.0) / 0.25) * (1.0 - ring) * 0.35);
+    over(cc, cOn * uCharge.y * exp(-max(cd, 0.0) / (0.25 + 0.1 * br)) * (1.0 - ring) * 0.35 * (0.7 + 0.6 * uCharge.w));
   }
 
   // ---- the song line: played brighter, sections along it, the head where the clock is
@@ -220,6 +225,12 @@ export function placeFacing(obj, azDeg, elDeg, d) {
  * The instrument's pieces as boxes in its own degrees, { wave, score, meter, song } each { x0, x1, y0, y1 }: what
  * a test checks for overlaps and for staying inside the strip and under the video. Pure.
  */
+/** Pass 22: the Stillness mark's box (side -1, its place) and the free place mirrored (side 1), degrees. Pure. */
+export function markBox(side = -1, L = LAYOUT) {
+  const r = L.chargeR + 0.07 + 0.08 * L.chargeR, x = side < 0 ? L.markX : -L.markX;
+  return { x0: x - r, x1: x + r, y0: L.markY - r, y1: L.markY + r };
+}
+
 export function layoutBoxes(L = LAYOUT, waveHalfH = 2.3, scoreW = 5.2) {
   const sw = (L.scoreDeg * scoreW) / 2.6;   // the number's own width at most (seven characters), not its panel's
   return {
@@ -257,7 +268,7 @@ export function createUi({ THREE, kit, parent, createCanvas, renderOrder = 60 })
     uL1: { value: new THREE.Vector4(L.meterX, L.meterY, L.meterHalf, L.meterR) },
     uL2: { value: new THREE.Vector4(L.songY, L.songHalf, L.songR, L.tickH) },
     uL3: { value: new THREE.Vector4(L.headR, L.dropR, 0, 0) },
-    uCharge: { value: new THREE.Vector3() },   // pass 20 (lane ROOM)
+    uCharge: { value: new THREE.Vector4() },   // pass 20 (lane ROOM); pass 22: w the breath
   };
   const stripGeo = new THREE.PlaneGeometry(L.wDeg * mpd, L.hDeg * mpd);
   const stripMat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, depthTest: true });
@@ -364,7 +375,7 @@ export function createUi({ THREE, kit, parent, createCanvas, renderOrder = 60 })
     U.uAlpha.value = alpha;
     U.uFill.value = v.fill; U.uFull.value = v.full ? 1 : 0; U.uProg.value = v.progress;
     U.uKick.value = v.kick; U.uBeat.value = v.beat; U.uAhead.value = v.ahead; U.uSongOn.value = v.songOn ? 1 : 0;
-    U.uCharge.value.set(v.charge || 0, v.ready || 0, v.chargeOn || 0);   // pass 20 (lane ROOM)
+    U.uCharge.value.set(v.charge || 0, v.ready || 0, v.chargeOn || 0, v.breath || 0);   // pass 20 (lane ROOM); pass 22: the breath
     if (v.marks) {
       const arr = U.uSec.value;
       for (let i = 0; i < MAX_MARKS; i++) arr[i].set(v.marks[i * 4], v.marks[i * 4 + 1], v.marks[i * 4 + 2], v.marks[i * 4 + 3]);

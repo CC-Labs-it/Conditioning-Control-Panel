@@ -53,7 +53,7 @@ export const TEACH = Object.freeze({
 
 /** The words of each prompt, as lines (the owner reads them at the hand; lowercase like the pause cards' rules). */
 export const TEACH_LINES = Object.freeze({
-  ready: Object.freeze(['squeeze the left grip to stop time']),   // pass 22: the right grip is the laser's
+  ready: Object.freeze(['squeeze the left grip to stop time']),
   readyFlat: Object.freeze(['press Space to stop time']),
   hold: Object.freeze(['shoot targets to mark them, the marked targets', 'pop together when time starts again']),
   chain: Object.freeze(['a popped target pops the nearest target too']),
