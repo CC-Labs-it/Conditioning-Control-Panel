@@ -1,0 +1,195 @@
+// node --test dome/cut/tests/hud-rails.test.mjs   pass 23 (lane HUD): the ready signs he sees without looking: the
+// charge rails on the picture's sides (hud/rails.js), the aim's ready tint and ring (play/readyAim.js) and the ready
+// moment's one seam fork on that side (show/index.js through play/readyAim.js). No browser.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { registerHooks } from 'node:module';
+import { createCut, makeGrid } from '../core/contract.js';
+import { STILL } from '../core/flow.js';
+import { faceDeg } from '../sync/heart.js';
+import { RAILS, railPlace, railLevel, RAIL_AMBER } from '../hud/rails.js';
+import { READY_AIM, READY_SEAM, aimReady, readySeamAz, createReadyAim } from '../play/readyAim.js';
+import { BOARD, boardPlace } from '../hud/board.js';
+
+class Ctx2D {
+  constructor(c) { this.canvas = c; this.font = ''; }
+  measureText(s) { return { width: String(s).length * 20 }; }
+  fillText() {}
+}
+for (const m of ['clearRect', 'fillRect', 'strokeText', 'drawImage', 'save', 'restore', 'beginPath', 'closePath', 'moveTo', 'lineTo', 'arc', 'arcTo', 'fill', 'stroke', 'clip']) Ctx2D.prototype[m] = function () {};
+Ctx2D.prototype.createLinearGradient = () => ({ addColorStop() {} });
+class FakeCanvas { constructor(w = 1, h = 1) { this.width = w; this.height = h; } getContext() { return new Ctx2D(this); } }
+globalThis.OffscreenCanvas = FakeCanvas;
+globalThis.document = globalThis.document || { createElement: () => new FakeCanvas() };
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const webRoot = path.resolve(here, '..', '..', '..');
+registerHooks({ resolve(spec, ctx, next) { return spec.startsWith('/dtrh/') ? { url: pathToFileURL(path.join(webRoot, spec)).href, shortCircuit: true } : next(spec, ctx); } });
+const THREE = await import('../../../dtrh/vendor/three/three.module.min.js');
+const { mount } = await import('../hud/index.js');
+
+// ---- where the rails hang ------------------------------------------------------------------------------------------
+test('the rails hang just outside the picture\'s side edges, from its foot to its top edge, in front of its face', () => {
+  for (const aspect of [9 / 16, 16 / 9]) {
+    const f = faceDeg(aspect);
+    const p = railPlace(f, 5);
+    assert.ok(p.az - RAILS.wDeg / 2 * (1 + RAILS.readyWide) > f.halfAz + 0.5, 'clear of the edge (aspect ' + aspect + ')');
+    assert.ok(p.az < f.halfAz + 2.5, 'and close beside it');
+    assert.ok(Math.abs(p.lo - f.lo) < 1e-9 && Math.abs(p.hi - f.hi) < 1e-9 && RAILS.wDeg <= 0.25, 'the rail ends at the picture\'s top and bottom edges, and is fine');
+    assert.ok(p.dist < 5 && p.dist > 4.6, 'in front of the picture, behind every target');
+    // the board above and the rails beside never meet
+    const b = boardPlace(f, 5);
+    assert.ok(p.hi < b.el - BOARD.hDeg / 2);
+  }
+  assert.ok(Number.isFinite(railPlace(null, NaN).az), 'no face yet: the default picture');
+});
+
+// ---- what each rail shows ------------------------------------------------------------------------------------------
+test('a rail fills with the charge, is full when ready, drains while its power-up runs; the laser\'s only once it exists', () => {
+  const cut = { still: { ready: false, charge: 0.4, on: false, catching: false, left: 0 } };
+  assert.deepEqual({ ...railLevel('left', cut, 0) }, { show: 1, fill: 0.4, ready: false, run: false });
+  cut.still.charge = 1; cut.still.ready = true;
+  assert.deepEqual({ ...railLevel('left', cut, 0) }, { show: 1, fill: 1, ready: true, run: false });
+  cut.still.ready = false; cut.still.on = true; cut.still.left = STILL.beats / 2;
+  assert.deepEqual({ ...railLevel('left', cut, 0) }, { show: 1, fill: 0.5, ready: false, run: true });
+  cut.still.on = false; cut.still.catching = true; cut.still.charge = 0;
+  assert.equal(railLevel('left', cut, 0).fill, 0, 'the catch-up: empty');
+  assert.equal(railLevel('right', cut, 0).show, 0, 'no laser yet: no right rail');
+  cut.laser = { ready: false, charge: 0.3, on: false, since: 0, until: 0 };
+  assert.equal(railLevel('right', cut, 0).fill, 0.3);
+  cut.laser.on = true; cut.laser.since = 10; cut.laser.until = 18;
+  const r = railLevel('right', cut, 12);
+  assert.equal(r.run, true); assert.equal(r.fill, 0.75);
+  assert.equal(railLevel('right', cut, 18).fill, 0);
+});
+
+// ---- the aim -------------------------------------------------------------------------------------------------------
+test('the aim: the left hand reads the Stillness, the right the Laser; the tint rises over 0.3 s and the colours are the rails\'', () => {
+  const cut = { still: { ready: true, on: false, catching: false } };
+  assert.equal(aimReady('left', cut), true);
+  assert.equal(aimReady('right', cut), false, 'no laser: nothing');
+  cut.laser = { ready: true, on: false };
+  assert.equal(aimReady('right', cut), true);
+  cut.laser.on = true; assert.equal(aimReady('right', cut), false, 'running: not ready any more');
+  cut.still.on = true; assert.equal(aimReady('left', cut), false);
+  cut.still.on = false; cut.laser.on = false;
+  const a = createReadyAim();
+  a.step(0.1, cut); assert.ok(a.k[0] > 0.3 && a.k[0] < 0.4, 'a third of the way at 0.1 s');
+  a.step(0.25, cut); assert.equal(a.k[0], 1); assert.equal(a.k[1], 1);
+  a.step(0.1, cut, false); assert.ok(a.k[0] < 1 && a.k[0] > 0.6, 'out of play: falls over 0.3 s');
+  assert.ok(READY_AIM.riseS >= 0.3);
+  // the colour: toward amber for the left, toward the laser's colour for the right, the pointer takes the larger
+  const out = [0, 0, 0], base = [255, 255, 255], laser = [140, 90, 255];
+  a.step(1, cut);
+  a.colour(0, laser, base, out); assert.ok(out[2] < 150, 'amber: little blue');
+  a.colour(1, laser, base, out); assert.ok(out[0] < 200 && out[2] > 240, 'the laser\'s colour');
+  // the rail's amber is the aim's amber (linear vs sRGB of the same hex, capped)
+  assert.ok(RAIL_AMBER.r > RAIL_AMBER.g && RAIL_AMBER.g > RAIL_AMBER.b);
+  assert.equal(READY_AIM.amber[0], 255);
+});
+
+test('the aim ring sits at the aim point, its size an angle to the eye, steady when motion is low, and none when not ready', () => {
+  const a = createReadyAim();
+  const rings = [];
+  const sprites = { ring: (...args) => rings.push(args) };
+  const grid = makeGrid({ bpm: 120, offset: 0 });
+  const eye = { x: 0, y: 0, z: 0 };
+  assert.equal(a.ring(sprites, { x: 0, y: 0, z: -3 }, eye, 0, grid, 1, false), false, 'not ready: no ring');
+  a.step(1, { still: { ready: true } });
+  assert.equal(a.ring(sprites, { x: 0, y: 0, z: -3 }, eye, 0, grid, 1, true), true);
+  assert.equal(a.ring(sprites, { x: 0, y: 0, z: -6 }, eye, 0, grid, 1, true), true);
+  const deg = (r, d) => (Math.atan(r / d) * 180) / Math.PI;
+  assert.ok(Math.abs(deg(rings[0][3], 3) - deg(rings[1][3], 6)) < 1e-6, 'the same angle near and far');
+  assert.ok(deg(rings[0][3], 3) > 0.7 && deg(rings[0][3], 3) < 1.3, 'about a degree');
+  assert.deepEqual(rings[0].slice(5, 8), READY_AIM.amber.slice(), 'amber for the left hand');
+  // low motion: steady whatever the bar's phase
+  const r1 = rings.length;
+  a.ring(sprites, { x: 0, y: 0, z: -3 }, eye, 0, grid, 0.2, true); a.ring(sprites, { x: 0, y: 0, z: -3 }, eye, 0, grid, 1.1, true);
+  assert.equal(rings[r1][3], rings[r1 + 1][3]);
+});
+
+// ---- the seam fork ---------------------------------------------------------------------------------------------------
+test('the ready moment forks the seams once on that hand\'s side (left positive, as the shell\'s angles)', () => {
+  const f = 0.3;
+  assert.ok(readySeamAz(f, 'left') > f && readySeamAz(f, 'right') < f);
+  assert.ok(Math.abs(readySeamAz(f, 'left') - f - (READY_SEAM.sideDeg * Math.PI) / 180) < 1e-12);
+  assert.ok(READY_SEAM.strength < 1, 'soft: under a release strike');
+  const src = fs.readFileSync(path.join(here, '..', 'show', 'index.js'), 'utf8');
+  assert.ok(/\['charge', 'left'\], \['lasercharge', 'right'\]/.test(src), 'show/index.js hears both ready events');
+  assert.ok(src.includes('flow.fork(READY_SEAM.strength, readySeamAz(frontAz(), hand)'), 'one fork, through the call');
+});
+
+test('the lines\' shader carries the tint per hand and the aim mark takes the ready colour (play/index.js, marked)', () => {
+  const src = fs.readFileSync(path.join(here, '..', 'play', 'index.js'), 'utf8');
+  assert.ok(src.includes('uniform vec4 uTint0; uniform vec4 uTint1; varying float vH;'));
+  assert.ok(src.includes('lines.setReady(0, readyAim.k[0]'));
+  assert.ok(src.includes('readyAim.colour(i, C.second, ac, _rac)'));
+  assert.ok(src.includes("aimDot(h.dot, h.hand === 'left' ? 0 : 1)"));
+});
+
+// ---- mounted ---------------------------------------------------------------------------------------------------------
+const dome = { preset: { palette: { accent: '#ff69b4', hot: '#ff1493', pale: '#ffe4f1', soft: '#e8c9ff', second: '#8a5cff' } }, on() { return () => {}; } };
+const fakeSwitches = () => ({ option(n, c, f) { return f; }, onOption() { return () => {}; } });
+async function setupHud(query = '', low = false) {
+  const field = new THREE.Group();
+  const cut = createCut();
+  const clock = { t: 0 };
+  cut.setGrid(makeGrid({ bpm: 120, sections: [{ t: 0, kind: 'intro', energy: 0.4 }] }));
+  cut.setTrack({ id: 'x', duration: 120, capS: null });
+  cut.setClock(() => clock.t);
+  const boot = { switches: fakeSwitches(), motion: { level: low ? 'low' : 'full' } };
+  const h = await mount({ THREE, field, scene: field, dome, cut, boot, params: new URLSearchParams(query) });
+  const run = (s, dt = 1 / 30) => { for (let i = 0; i < Math.round(s / dt); i++) { clock.t += dt; cut.tick(dt); h.frame(dt); } };
+  return { h, cut, field, clock, run };
+}
+
+test('mounted: one draw for both rails in play, none out of play, none with board=off; the left fills, the ready pulse climbs', async () => {
+  const { h, cut, run, field } = await setupHud();
+  run(0.5);
+  assert.equal(h.api.state().look.rails.draws, 0, 'out of play: nothing');
+  cut.setPhase('play'); run(0.6);
+  let r = h.api.state().look.rails;
+  assert.equal(r.draws, 1); assert.equal(r.left.on, 1); assert.equal(r.right.on, 1, 'lane BLADE\'s cut.laser is there: the right rail too'); assert.equal(r.right.fill, 0);
+  const mesh = field.getObjectByName('cut-hud-rails');
+  assert.notEqual(mesh.material.blending, THREE.AdditiveBlending, 'never added light');
+  assert.equal(r.tris, RAILS.rows * 2 * 2);
+  cut.flowDev({ charge: true }); run(0.6);
+  r = h.api.state().look.rails;
+  assert.equal(r.left.fill, 1); assert.equal(r.left.ready, 1); assert.equal(r.readies, 1);
+  assert.ok(r.pulse >= 0 && r.pulse <= 1, 'the pulse is on the bar');
+  cut.setMode('watch'); run(0.5);
+  assert.equal(h.api.state().look.rails.draws, 0, 'no rails in a theater run');
+  h.dispose();
+  const off = await setupHud('board=off');
+  off.cut.setPhase('play'); off.run(0.5);
+  assert.equal(off.h.api.state().look.rails, null);
+  assert.equal(off.field.getObjectByName('cut-hud-rails'), undefined);
+  off.h.dispose();
+});
+
+// ---- PERF's finding: the board's words canvas uploads at most BOARD.textHz a second ---------------------------------
+test('pass 23: while the score climbs every frame the board\'s words canvas is drawn at most 4 times a second, and not at all when nothing changes', async () => {
+  const kit = await import('../../../dtrh/engine/xr/ui/index.js');
+  const { createBoard } = await import('../hud/board.js');
+  const clock = { ms: 0 };
+  const parent = new THREE.Group();
+  const b = createBoard({ THREE, kit, parent, createCanvas: (w, h) => new FakeCanvas(w, h), now: () => clock.ms });
+  const cut = createCut();
+  const v = { show: 1, size: 1, score: 0, t: 0, face: null, r: 5, tone: null, cut, low: 0, rate: 1, dev: {} };
+  const step = (dt) => { clock.ms += dt * 1000; v.t += dt; b.frame(dt, v); };
+  for (let i = 0; i < 30; i++) step(1 / 30);
+  const r0 = b.stats().redraws;
+  for (let i = 0; i < 90; i++) { v.score += 37; b.hit(true); if (i % 8 === 0) b.beat(v.t, true); step(1 / 30); }   // 3 s of hits
+  const up = b.stats().redraws - r0;
+  assert.equal(BOARD.textHz, 4);
+  assert.ok(up <= 3 * BOARD.textHz + 1, 'uploads in 3 s: ' + up);
+  assert.ok(up >= 3, 'the numbers still move: ' + up);
+  for (let i = 0; i < 90; i++) step(1 / 30);   // the pour settles
+  const r1 = b.stats().redraws;
+  for (let i = 0; i < 90; i++) step(1 / 30);   // nothing changes
+  assert.equal(b.stats().redraws, r1, 'no upload at rest');
+  b.dispose();
+});

@@ -11,7 +11,7 @@ import { createCut, makeGrid, RUSH } from '../core/contract.js';
 import { LADDER, focusOf, FOCUS, boardKnob } from '../sync/room.js';
 import { createReact } from '../sync/react.js';
 import { faceDeg } from '../sync/heart.js';
-import { BOARD, BOARD_LAYOUT, boardPlace, tierOf, createBank, swellAt, powerRow, boardSockets, readySign } from '../hud/board.js';
+import { BOARD, BOARD_LAYOUT, boardPlace, tierOf, createBank, swellAt, powerRow, boardSockets, readySign, PLATE_TOP, TONGUE_BASE } from '../hud/board.js';
 import { READY, breathOf } from '../play/readyFx.js';
 import { hazeBus } from '../haze/bus.js';
 
@@ -105,21 +105,26 @@ test('round 13: no streak in a theater mode, in a take, with flow=off, and a fre
 });
 
 // ---- the board, pure --------------------------------------------------------------------------------------------
-test('the board hangs over the top band of portrait, landscape and lowered pictures, behind every target', () => {
+test('pass 23: the board hangs ABOVE portrait, landscape and lowered pictures, clear of the top edge, behind every target', () => {
   for (const aspect of [9 / 16, 16 / 9, 1]) {
     const f = faceDeg(aspect);
     const p = boardPlace(f, 5);
     assert.equal(p.az, 0);
-    assert.equal(p.el, Math.max(f.el + BOARD.aboveMid, Math.min(f.hi - BOARD.underTop, BOARD.capEl)));
-    assert.ok(p.el + BOARD.hDeg / 2 <= f.hi, 'its top inside the picture (aspect ' + aspect + ')');
-    assert.ok(p.el - BOARD.hDeg / 2 >= f.el, 'never under the picture\'s middle');
+    assert.equal(p.el, f.hi + BOARD.gapDeg + BOARD.hDeg / 2);
+    assert.ok(p.el - BOARD.hDeg / 2 >= f.hi + 1, 'its foot clear of the picture\'s top edge (aspect ' + aspect + ')');
+    assert.ok(p.el - BOARD.hDeg / 2 <= f.hi + 2, 'and close over it');
     assert.ok(p.dist > 4.6 && p.dist < 5, 'behind the farthest target (4.6 m), in front of the picture');
+    // a larger ui size grows the board about its middle: its foot stays clear
+    const big = boardPlace(f, 5, undefined, BOARD, 1.3);
+    assert.ok(big.el - 1.3 * BOARD.hDeg / 2 >= f.hi + 1);
   }
-  // lowered (lane READY's lower screen): the board comes down with the picture
+  // lowered (lane READY's lower screen): the board comes down with the picture, still above it
   const f = faceDeg(9 / 16), low = { ...f, el: f.el - 8, lo: f.lo - 8, hi: f.hi - 8 };
   const a = boardPlace(f, 5), b = boardPlace(low, 5);
-  assert.ok(b.el <= a.el);
-  assert.ok(b.el - BOARD.hDeg / 2 >= low.el);
+  assert.ok(Math.abs(a.el - b.el - 8) < 1e-9);
+  assert.ok(b.el - BOARD.hDeg / 2 >= low.hi);
+  // a screen tilted overhead: never past maxEl
+  assert.ok(boardPlace({ ...f, el: 80, hi: 90 }, 5).el <= BOARD.maxEl);
   // no face yet: the default picture's place
   assert.ok(Number.isFinite(boardPlace(null, NaN).el));
   const s = boardSockets(f, 5);
@@ -133,8 +138,8 @@ test('the tiers step with the room\'s LADDER, and a Rush is the top tier', () =>
     assert.equal(tierOf(LADDER[part][0] - 1), i - 1, part + ' below');
   }
   assert.equal(tierOf(1, true), 4);
-  assert.equal(BOARD.flameDeg[3], 2.4);   // third pass: raised from 1.2 / 1.8, which never read in a still
-  assert.equal(BOARD.flameDeg[4], 3.2);
+  assert.equal(BOARD.flameDeg[3], 3.4);   // pass 23: tongues over the plate's top edge (third pass 2.4 / 3.2 behind the tiles)
+  assert.equal(BOARD.flameDeg[4], 4.8);
 });
 
 test('the bank: hits gather in the chip, it pours on the first beat 0.3 s after the last hit or on the bar line, and the total is never above the score', () => {
@@ -179,14 +184,15 @@ test('every swell rises over 0.3 s at least, and nothing about the board is draw
   h.dispose();
 });
 
-test('second pass: the plate is dark enough to hold the digits over a bright picture, in the fixed ink whatever the tier or tone', async () => {
-  assert.ok(BOARD.plateA >= 0.85, 'plate cover ' + BOARD.plateA);
+test('pass 23: the plate is lighter over the dome and still holds the digits, in the fixed ink whatever the tier or tone', async () => {
+  assert.ok(BOARD.plateA >= 0.7 && BOARD.plateA < 0.85, 'plate cover ' + BOARD.plateA);
   const { h, field } = await setupHud();
   const plate = field.getObjectByName('cut-hud-board-plate');
   const src = plate.material.fragmentShader;
   assert.ok(src.includes('over(uInk, inside(plate, 0.35) * ' + BOARD.plateA.toFixed(3) + ')'), 'the plate is the ink at the cover');
-  // white digits (#fff4fa) over a white picture under the plate: contrast at least 4.5 to 1 (linear luminance)
-  const ink = 0.0045, bg = (1 - BOARD.plateA) * 1 + BOARD.plateA * ink;
+  // white digits (#fff4fa) over the dome's brightest tile (the collage, dimmed by the room: linear 0.55 at the most)
+  // under the plate: contrast at least 4.5 to 1 (linear luminance)
+  const ink = 0.0045, bg = (1 - BOARD.plateA) * 0.55 + BOARD.plateA * ink;
   assert.ok((1 + 0.05) / (bg + 0.05) >= 4.5, 'contrast ' + ((1.05) / (bg + 0.05)).toFixed(2));
   h.dispose();
 });
@@ -250,7 +256,9 @@ test('mounted: the board draws in two and the hud with it never draws more than 
   assert.equal(a.ui.draws, 1, 'the foot keeps its song line only');
   assert.equal(b.board, null);
   assert.equal(b.corner.draws, 1); assert.equal(b.ui.draws, 2);
-  assert.ok(visibleDraws(on.field) <= visibleDraws(off.field), visibleDraws(on.field) + ' > ' + visibleDraws(off.field));
+  // pass 23 (lane HUD): plus ONE for the charge rails on the picture's sides (the law allows 2 at rest)
+  assert.equal(a.rails.draws, 1);
+  assert.ok(visibleDraws(on.field) <= visibleDraws(off.field) + 1, visibleDraws(on.field) + ' > ' + visibleDraws(off.field) + ' + 1');
   assert.equal(off.field.getObjectByName('cut-hud-board'), undefined, 'board=off builds nothing');
   // no board in a theater run or a take
   on.cut.setMode('watch'); on.run(0.5);
@@ -327,8 +335,9 @@ test('third pass: the sockets are rings of 1 degree at the board\'s ends, openin
   assert.equal(L.sockR, 1.0); assert.equal(L.burstR, 3.0);
   assert.ok(L.sockX - L.sockR < BOARD.wDeg / 2 && L.sockX + L.sockR > BOARD.wDeg / 2, 'half outside the plate\'s end');
   assert.ok(L.sockX + L.burstR + 0.2 <= BOARD.quadW / 2, 'the opening ring fits the quad across');
-  assert.ok(Math.abs(L.sockY) + L.burstR + 0.2 <= BOARD.quadH / 2, 'and up and down');
-  assert.ok(L.tileY + L.tileH / 2 + Math.max(...BOARD.flameDeg) <= BOARD.quadH / 2, 'the tallest flame fits too');
+  assert.ok(Math.abs(L.sockY) + L.burstR + 0.2 <= BOARD.quadLo, 'and down');
+  assert.ok(TONGUE_BASE + Math.max(...BOARD.flameDeg) + 0.2 <= BOARD.quadHi, 'the tallest tongue fits over the plate (pass 23)');
+  assert.ok(TONGUE_BASE < PLATE_TOP && TONGUE_BASE > PLATE_TOP - 0.5, 'the tongues rise out of the plate\'s top edge');
   const face = { halfAz: 15, halfEl: 27, el: 18, lo: -9, hi: 45 };
   const s = boardSockets(face, 5), p = boardPlace(face, 5);
   assert.equal(s.left.az, -L.sockX); assert.equal(s.right.az, L.sockX);
