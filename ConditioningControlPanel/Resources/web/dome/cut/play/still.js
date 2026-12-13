@@ -129,6 +129,41 @@ export function payloadMark(marks, kindOf) {
   return null;
 }
 
+/**
+ * Pass 27 (LASER): the cards a flash bubble throws while a hold runs. At the field's own slow rate they would sit in a
+ * clump on the bubble's spot for the whole hold (the hold moves the field about 0.05 s), so the beam that opened the
+ * bubble could only cut all three at once. Instead their way runs ahead of the field by `lead` seconds: while the hold
+ * runs the lead grows at `rate` less the field's rate (they come out slowly, fanned, about 0.3 of real speed), up to
+ * `leadS`; from the hold's end it shrinks by `settle` of every field second, so the card's own clock never stops or runs
+ * back and it still reaches the edge on its beat. Low motion keeps it (the cards still have to come out).
+ */
+export const SPILL = Object.freeze({ rate: 0.3, leadS: 0.4, settle: 0.4 });
+
+/**
+ * A thrown card's lead (s) after a frame in which the song moved dt seconds and the field dft (both on the game's own
+ * clocks, cut.time and cut.fieldTime, so a slow frame or a probe's clock changes nothing); spilling: it was thrown in
+ * this hold and the hold still runs. Its way's clock (field time plus lead) then runs at SPILL.rate of the song, never
+ * slower than the field.
+ */
+export function spillLead(lead, dt, dft, spilling) {
+  const l = Number(lead) > 0 ? Number(lead) : 0;
+  const s = Number(dt) > 0 ? Number(dt) : 0;
+  const f = Number(dft) > 0 ? Number(dft) : 0;
+  if (spilling) return Math.min(SPILL.leadS, Math.max(l, l + SPILL.rate * s - f));
+  return Math.max(0, l - f * SPILL.settle);
+}
+
+/**
+ * Pass 27 (LASER): a card a flash bubble throws lets the beam through until the beam has left it once, so the beam
+ * that opened the bubble does not cut its cards in the same breath. off: the card still waits for the beam to leave;
+ * touching: the beam touches it this frame. Answers { cut, off } (whether to cut now, the flag for the next frame).
+ */
+export function beamGate(off, touching, out = { cut: false, off: false }) {
+  out.cut = !off && !!touching;
+  out.off = !!off && !!touching;
+  return out;
+}
+
 /** A bubble that goes off at its edge: its power. The catch-up (and the hold) carry it there softly (PLAY.powerFloor). */
 export function edgePower(still, soft, softPower) {
   if (soft) return softPower;
