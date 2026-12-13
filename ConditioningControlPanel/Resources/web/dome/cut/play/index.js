@@ -208,7 +208,8 @@ import { TARGET } from './targetLook.js';
 import { heartFaceDeg, hazeBus } from '../haze/bus.js';   // round 6 (lane TUNE): where the video hangs, for the own plan's spread; round 8 (FAR): its distance
 import { BIRTH, birthLook, birthMotes, strengthFor, kickAt, toneRGB, approachBeatsFor, pictureK, towardMiddle } from './birth.js';   // round 10 (BIRTH)
 import { CHARGE, multOf, bookMul, hangPoint, ageAt, finishShare, releaseRate, payloadMark, edgePower, easeTo, chargeShown } from './still.js';   // pass 20 (STILL)
-import { createReadyFx, stillHand, STILL_HAND, READY } from './readyFx.js';   // pass 22 (READY): the left grip's Stillness, its ready burst and breath
+import { createReadyFx, stillHand, STILL_HAND, READY } from './readyFx.js';
+import { createReadyAim, READY_AIM } from './readyAim.js';   // pass 23 (lane HUD): the aim wears the ready power-up   // pass 22 (READY): the left grip's Stillness, its ready burst and breath
 import { createMarkFx } from './markFx.js';   // pass 20 (STILL): the marks' light lines (one draw), the seals and the charge ring
 import { along, headRadius } from './shotFx.js';
 import { BLADE, BEAM, bladeTouch, strokeOf, beamPad, createSweep, beamLook } from './laser.js';   // pass 22 (BLADE): the Laser
@@ -1866,19 +1867,25 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       sprites.ring(c.pos.x, c.pos.y, c.pos.z, R, RIPEN.ringW * farK(distEye(c.pos)) * (0.5 + born), _rc[0], _rc[1], _rc[2], Math.max(c.look.ringA, born));
     }
     // the soft dots where each aim meets its first target (about half a degree to the eye)
-    for (const h of ctls) if (h.dotOn) aimDot(h.dot);
-    if (mdotOn && !presenting) aimDot(mdot);
+    for (const h of ctls) if (h.dotOn) aimDot(h.dot, h.hand === 'left' ? 0 : 1);   // pass 23 (HUD): the hand's ready tint
+    if (mdotOn && !presenting) aimDot(mdot, 2);
     if (gzDotOn) gazeDot(gzDot);   // round 9: where the head points, only while a theater bubble is near
     if (presenting && rush.k > 0.003) for (const h of ctls) if (h.valid) handGlow(sprites, h.o, ease(rush.k), cut.time(), isLow(), goldC, C.white);   // pass 20 (BUFF)
     // pass 15 (JUICE): the shots: head, trail pouring into the hit, shed motes, muzzle flash (shotFx.js)
     shots.draw(sprites, eye, 0);
     // the aim lines (headset): one faint ribbon per hand to its dot, or a short way into the room
+    // pass 23 (lane HUD): while a hand's power-up is ready its line and mark wear its colour and a ring sits at its aim
+    readyAim.step(dt, cut, cut.phase === 'play' && !theaterNow && cut.flowOn && !cut.recording);
+    lines.setReady(0, readyAim.k[0], readyAim.readyCol(0, C.second)); lines.setReady(1, readyAim.k[1], readyAim.readyCol(1, C.second));
+    if (!presenting && mdotOn) readyAim.ring(sprites, mdot, eye, 2, cut.grid, cut.time(), isLow(), C.second);
     for (const h of ctls) {
       const show = presenting && h.valid && cut.phase === 'play' && !theaterNow;   // round 9: no aim lines in theater
       if (!show) { lines.set(h.hand === 'left' ? 0 : 1, false); continue; }
       const L = h.dotOn ? Math.hypot(h.dot.x - h.o.x, h.dot.y - h.o.y, h.dot.z - h.o.z) : AIM_LINE_M;
       _d.x = h.o.x + h.d.x * L; _d.y = h.o.y + h.d.y * L; _d.z = h.o.z + h.d.z * L;
-      lines.set(h.hand === 'left' ? 0 : 1, true, h.o, _d, h.dotOn ? 0.32 : 0.18);
+      const hi = h.hand === 'left' ? 0 : 1;   // pass 23 (HUD): stronger and ringed while ready
+      lines.set(hi, true, h.o, _d, (h.dotOn ? 0.32 : 0.18) * (1 + READY_AIM.lineBoost * readyAim.k[hi]));
+      readyAim.ring(sprites, _d, eye, hi, cut.grid, cut.time(), isLow(), C.second);
     }
     laserSprites(dt, presenting);   // pass 22 (BLADE)
     lines.step(dt);
@@ -1904,6 +1911,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   let chargeK = 0, readyK = 0, ringK = 0, breathK = 0;
   // pass 22 (READY): the burst on the ready moment, the breath while ready (readyFx.js), on this layer and BUFF's arcs
   const readyFx = createReadyFx();
+  const readyAim = createReadyAim();   // pass 23 (lane HUD)
+  const _rac = [0, 0, 0];
   const RCOL = { ring: C.gold, spark: C.pale };
   offs.push(cut.on('charge', (e) => { if (e && e.ready && chargeShown(cut)) readyFx.start(); else if (e && !e.ready) readyFx.stop(); }));
   offs.push(cut.on('phase', (ph) => { if (ph !== 'play') readyFx.stop(); }));
@@ -1949,9 +1958,10 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     sprites.dot(p.x, p.y, p.z, 0.007 * d, C.pale[0], C.pale[1], C.pale[2], 0.22);
     sprites.dot(p.x, p.y, p.z, 0.0025 * d, C.white[0], C.white[1], C.white[2], 0.42);
   }
-  function aimDot(p) {
+  function aimDot(p, i = 2) {
     const d = Math.max(0.3, distEye(p));
-    const ac = rush.k > 0 ? whiteGold(C.accent, goldC, ease(rush.k), _ac) : C.accent;   // pass 20 (BUFF): gold in a Rush
+    let ac = rush.k > 0 ? whiteGold(C.accent, goldC, ease(rush.k), _ac) : C.accent;   // pass 20 (BUFF): gold in a Rush
+    if (readyAim.share(i) > 0.003) ac = readyAim.colour(i, C.second, ac, _rac);   // pass 23 (HUD): the ready colour
     sprites.dot(p.x, p.y, p.z, 0.009 * d, ac[0], ac[1], ac[2], 0.28);
     sprites.dot(p.x, p.y, p.z, 0.0035 * d, C.white[0], C.white[1], C.white[2], 0.6);
   }
@@ -2442,7 +2452,9 @@ uniform vec3 uB0; uniform vec3 uT0; uniform vec3 uB1; uniform vec3 uT1;
 uniform vec4 uLook0; uniform vec4 uLook1;   // on, strength, flare, width
 uniform vec4 uBeam;    // pass 22 (BLADE): x the right line is the laser's beam (0..1), y its width share, z its strength
 varying float vS; varying float vX; varying float vA; varying float vF; varying float vB;
+varying float vH;   // pass 23 (HUD): the hand, for its ready tint
 void main() {
+  vH = aHand;
   bool left = aHand < 0.5;
   vec3 b = left ? uB0 : uB1; vec3 t = left ? uT0 : uT1; vec4 L = left ? uLook0 : uLook1;
   float s = aS;
@@ -2466,6 +2478,7 @@ uniform vec3 uGold;    // pass 20 (BUFF): the Rush's white gold
 uniform vec2 uSolid;   // pass 20: x the share its fade along the line is gone (the line goes solid), y how much stronger
 uniform vec3 uBeamCol; // pass 22 (BLADE): the beam's glow (the preset's second colour, white gold in a Rush)
 varying float vS; varying float vX; varying float vA; varying float vF; varying float vB;
+uniform vec4 uTint0; uniform vec4 uTint1; varying float vH;   // pass 23 (HUD): each hand's ready colour and share
 void main() {
   float x = abs(vX);
   float core = exp(-x * x * 30.0);
@@ -2474,6 +2487,8 @@ void main() {
   along = mix(along, smoothstep(0.0, 0.02, vS) * (1.0 - 0.3 * vS) * smoothstep(1.0, 0.94, vS), vB);
   float a = (core + glow) * along * vA * (1.0 + 2.0 * vF) * (1.0 + uSolid.y * (1.0 - vB));
   vec3 col = mix(mix(uGlow, uGold, uSolid.x), uCore, clamp(core + 0.5 * vF, 0.0, 1.0));
+  vec4 tn = vH < 0.5 ? uTint0 : uTint1;   // pass 23 (HUD): the ready tint, the core kept a little pale
+  col = mix(col, tn.rgb, tn.a * ${READY_AIM.tint.toFixed(2)} * (1.0 - 0.4 * core));
   // pass 22 (BLADE, second pass): the beam keeps a wide white core in a soft edge of the second colour
   float bCore = exp(-x * x * 7.0), bGlow = exp(-x * x * 1.6) * 0.6;
   a = mix(a, (bCore + bGlow) * along * vA, vB);
@@ -2507,6 +2522,7 @@ function createLines(THREE) {
     uCore: { value: new THREE.Color(1, 0.98, 0.96) }, uGlow: { value: new THREE.Color(1, 0.41, 0.7) },
     uGold: { value: new THREE.Color(1, 0.9, 0.62) }, uSolid: { value: new THREE.Vector2(0, 0) },   // pass 20 (BUFF)
     uBeam: { value: new THREE.Vector4(0, 1, 0, 0) }, uBeamCol: { value: new THREE.Color(0.62, 0.36, 1) },   // pass 22 (BLADE)
+    uTint0: { value: new THREE.Vector4(1, 0.75, 0.3, 0) }, uTint1: { value: new THREE.Vector4(0.62, 0.36, 1, 0) },   // pass 23 (HUD)
   };
   const mat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: LINE_VERT, fragmentShader: LINE_FRAG, transparent: true,
     depthTest: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
@@ -2519,6 +2535,7 @@ function createLines(THREE) {
   const flare = [0, 0], on = [false, false];
   let flares = 0;
   const B = [U.uB0.value, U.uB1.value], T = [U.uT0.value, U.uT1.value], L = [U.uLook0.value, U.uLook1.value];
+  const _tc = new THREE.Color();   // pass 23 (HUD)
   return {
     mesh,
     /** Hand i (0 left, 1 right): shown or not, its start and end in the field, its strength 0..1. */
@@ -2548,6 +2565,8 @@ function createLines(THREE) {
       if (col && k > 0) U.uBeamCol.value.setRGB(col[0] / 255, col[1] / 255, col[2] / 255, THREE.SRGBColorSpace);
     },
     setBeamColour(col) { if (col) U.uBeamCol.value.setRGB(col[0] / 255, col[1] / 255, col[2] / 255, THREE.SRGBColorSpace); },
+    /** Pass 23 (HUD): hand i's ready tint: its share k 0..1 and colour 0..255. */
+    setReady(i, k, col) { const v = i === 0 ? U.uTint0.value : U.uTint1.value; if (col) { _tc.setRGB(col[0] / 255, col[1] / 255, col[2] / 255, THREE.SRGBColorSpace); v.set(_tc.r, _tc.g, _tc.b, k); } else v.w = k; },
     stats: () => ({ on: on.slice(), flares, rows: R, tris: index.length / 3, solid: U.uSolid.value.x, beam: U.uBeam.value.x }),
     dispose() { if (mesh.parent) mesh.parent.remove(mesh); geo.dispose(); mat.dispose(); },
   };

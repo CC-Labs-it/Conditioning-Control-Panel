@@ -72,6 +72,7 @@ import { createQuietChoice, quietWave, QUIET, hudParts } from './quiet.js';   //
 import { RUSH } from '../core/contract.js';
 import { roomRate, createLadder, createSetTotal, holdLights, ramp, boardKnob, boardDev } from '../sync/room.js';   // pass 20 (lane ROOM); pass 22 (SCORE): the knobs
 import { createBoard } from './board.js';   // pass 22 (lane SCORE): the scoreboard over the video
+import { createRails } from './rails.js';   // pass 23 (lane HUD): the charge rails on the picture's sides
 
 const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 const GOLD = '#ffd27a';
@@ -94,6 +95,9 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
   // corner score, the foot's score, streak meter, charge arc and set total, and the waveform's four lights; board=off
   // builds nothing and the hud is the one of pass 21 exactly.
   const board = boardKnob(q) !== 'off' ? createBoard({ THREE, kit, parent: host, createCanvas: canvasFn }) : null;
+  // pass 23 (lane HUD): the charge rails on the picture's sides, the ready signs he sees without looking (one draw)
+  const rails = board ? createRails({ THREE, parent: host }) : null;
+  const railView = { show: 0, face: null, r: 5, cut, t: 0, low: 0, tone: null };
   const bdev = { x: 0, lost: false, rush: false, s: null, slow: 1 };
   for (const w of boardDev(q)) {
     if (w === 'slowready') bdev.slow = 0.125;   // third pass: the sockets' opening ring at an eighth of its speed, for stills
@@ -396,6 +400,11 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
       bview.t = t; bview.face = cview.face; bview.r = cview.r; bview.tone = cut.tone; bview.low = low; bview.rate = roomRate(cut);
       board.frame(dt, bview);
     }
+    if (rails) {   // pass 23 (lane HUD): with the board, while a level plays
+      railView.show = B.shown && cut.phase === 'play' ? S.show : 0; railView.face = cview.face; railView.r = cview.r;
+      railView.t = t; railView.low = low; railView.tone = cut.tone;
+      rails.frame(dt, railView);
+    }
     frameWave(dt, t, playing, low);
 
     rview.level = lvl.x;
@@ -409,7 +418,7 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
   let warmed = 0;
   function warmHidden() {
     if (!renderer || !renderer.compile || !boot || !boot.activeCamera) return;
-    const hidden = [rush.lines, rush.rim, rush.rings, ui.tpanel.mesh, ...(board ? [board.group, board.plate, board.text] : [])];
+    const hidden = [rush.lines, rush.rim, rush.rings, ui.tpanel.mesh, ...(board ? [board.group, board.plate, board.text] : []), ...(rails ? [rails.mesh] : [])];   // pass 23 (HUD): the rails
     const was = hidden.map((m) => m.visible);
     try { for (const m of hidden) m.visible = true; renderer.compile(host, boot.activeCamera(), scene || null); warmed++; } catch (e) { /* compiled on first use */ }
     hidden.forEach((m, i) => { m.visible = was[i]; });
@@ -432,7 +441,7 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
           targets: W.targets.n, curves: W.fromLevel ? 'level' : 'live', lagMs: Math.round(W.lag.s * 1000), lagReads: W.lag.count,
           hit: r3(W.hit), bloom: r3(W.bloom), perfects: W.perfects, marks: liveMarks(), shots: W.shots, arrivals: W.arrivals, section: W.sec.kind,
         },
-        look: { ui: ui.stats(), wave: wave.stats(), rush: rush.stats(), corner: corner.stats(), board: board ? board.stats() : null },
+        look: { ui: ui.stats(), wave: wave.stats(), rush: rush.stats(), corner: corner.stats(), board: board ? board.stats() : null, rails: rails ? rails.stats() : null },   // pass 23 (HUD): rails
         room: { hold: r3(P20.hold), lights: Array.from(lightsNow, r3), warm: r3(ladder.wave), totals: P20.totals, phrases: P20.phrases,
           rushStep: R.step, rushHits: R.hits, compiled: warmed },
       };
@@ -441,6 +450,6 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
 
   return {
     api, frame,
-    dispose() { for (const off of offs) { try { off(); } catch (e) { /* ignore */ } } wave.dispose(); ui.dispose(); rush.dispose(); corner.dispose(); if (board) board.dispose(); },
+    dispose() { for (const off of offs) { try { off(); } catch (e) { /* ignore */ } } wave.dispose(); ui.dispose(); rush.dispose(); corner.dispose(); if (board) board.dispose(); if (rails) rails.dispose(); },
   };
 }

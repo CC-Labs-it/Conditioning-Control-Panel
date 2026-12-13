@@ -64,6 +64,7 @@ import { createSeamDraw } from './boltDraw.js';   // BOLT: the lightning's one d
 import { createNudge, NUDGE_CHOICES, NUDGE_DEFAULT, NUDGE } from './nudge.js';
 import { createQuietChoice, quietNudge, QUIET } from '../hud/quiet.js';
 import { roomRate, createLadder } from '../sync/room.js';   // pass 20 (lane ROOM)
+import { READY_SEAM, readySeamAz } from '../play/readyAim.js';   // pass 23 (lane HUD): the ready moment's seam fork
 import { createShake } from './shake.js';   // round 9 (lane HOUSE): the performance's shake, a push of the room   // round 9 (lane HOUSE): no beat nudge in watch and deeper
 
 /** Snares and hats with no level file: an energy crossing this upward counts as a hit; hats feed at this rate. */
@@ -161,6 +162,12 @@ export async function mount({ THREE, world, cut, boot, shell }) {
   offs.push(cut.on('phrase', () => {
     if (cut.phase !== 'play' || cut.theater) return;
     if (flow.fork(0.7, frontAz(), amount().motes)) st.room.phraseForks++;
+  }));
+  // pass 23 (lane HUD): the moment a power-up is ready, one soft fork of the seams on its side (play/readyAim.js)
+  st.room.readyForks = 0;
+  for (const [ev, hand] of [['charge', 'left'], ['lasercharge', 'right']]) offs.push(cut.on(ev, (e) => {
+    if (!e || !e.ready || cut.phase !== 'play' || cut.theater) return;
+    if (flow.fork(READY_SEAM.strength, readySeamAz(frontAz(), hand), amount().motes)) st.room.readyForks++;
   }));
   const ladder = createLadder();
   let glowAcc = 0;

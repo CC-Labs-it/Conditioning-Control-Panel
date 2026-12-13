@@ -27,6 +27,12 @@
  * normal blended and capped at the room's own luminance (sync/tone.js capLum).
  * Every change rises over 0.3 s at least; nothing flashes, shakes or sounds.
  *
+ * Pass 23 (lane HUD; the owner: "the scoreboard should not stay on top of the
+ * video, rather above it"): the board hangs ABOVE the picture's top edge
+ * (boardPlace), its foot BOARD.gapDeg clear of it, for every picture shape; the
+ * plate is lighter (it no longer fights the bright video) and the flames are
+ * tongues rising over the plate's top edge.
+ *
  * Two draws: one shader plate (tiles, pips, bars, sockets, flames) and one kit
  * text panel (its canvas redrawn only when what it says changes, 24 a second
  * at most). Nothing allocates per frame.
@@ -42,9 +48,10 @@ import { scoreText, placeFacing } from './ui.js';
 export const BOARD = Object.freeze({
   wDeg: 14, hDeg: 6.2,           // the board, degrees
   inM: 0.3,                      // metres in front of the picture's face (behind every target)
-  aboveMid: 5,                   // its middle at least this far over the picture's middle ...
-  underTop: 4.5,                 // ... and this far under its top ...
-  capEl: 14,                     // ... but never higher than this (the screen is being lowered: the eyes stay down)
+  // pass 23 (lane HUD; the owner: "the scoreboard should not stay on top of the video, rather above it"): the board
+  // hangs ABOVE the picture's top edge, its lowest drawn part gapDeg clear of it, whatever the picture's shape
+  gapDeg: 1.5,                   // between the picture's top edge and the plate's foot
+  maxEl: 80,                     // never past this (a screen tilted overhead)
   totalDeg: 2.6,                 // row 1's digits
   tileDeg: 1.6, labelDeg: 1.1, chipDeg: 1.4, rowDeg: 1.1,
   pips: RUSH.hits,               // one pip a hit toward the Rush
@@ -57,13 +64,22 @@ export const BOARD = Object.freeze({
   lostMin: 4,                    // a lost streak this long or longer reads "streak of N"
   lostS: 1.6,                    // for this long
   pipsOutS: 0.6,                 // the pips go out over this long
-  flameDeg: Object.freeze([0, 0, 0, 2.4, 3.2]),            // flames behind the tiles, by tier (third pass: 1.2 / 1.8 never read)
-  plateA: 0.88,                  // the dark plate's cover: the digits hold over a bright picture at every tier and tone
+  // pass 23 (HUD): the flames are tongues rising ABOVE the plate's top edge (the band behind the tiles read as a dim
+  // smear); their tallest, by tier
+  flameDeg: Object.freeze([0, 0, 0, 2.8, 4.2]),
+  tongueDeg: 0.95,               // one tongue's width at its base
+  plateA: 0.72,                  // pass 23: lighter, now that the plate hangs over the dome and not over the bright video
   hushS: 0.3,                    // the board fades out and back over this long while the house is paused (its pill)
   lostLabelDeg: 0.8,             // "streak of" over the lost count, inside the streak tile
-  quadW: 21.2, quadH: 8.2,       // the plate's quad (degrees): room round the plate for the sockets, their opening ring and
-                                 // the tallest flames; everything outside what is drawn is discarded early
+  quadW: 21.2, quadLo: 4.1, quadHi: 7.6,   // the plate's quad (degrees under and over its middle): room round the plate
+                                 // for the sockets, their opening ring and the tallest tongues; everything outside what
+                                 // is drawn is discarded early
 });
+/** Pass 23 (HUD): the plate's top edge (degrees over the board's middle) and where the tongues rise from. */
+export const PLATE_TOP = BOARD.hDeg / 2 - 0.25;
+export const TONGUE_BASE = PLATE_TOP - 0.35;
+/** The board's lowest drawn part under its middle at size 1 (the plate's foot), degrees. */
+export const BOARD_FOOT = BOARD.hDeg / 2;
 
 /** Board-local layout in degrees (x right, y up, origin the board's middle). */
 export const BOARD_LAYOUT = Object.freeze({
@@ -83,13 +99,15 @@ const FACE_FALLBACK = Object.freeze({ halfAz: 15.3, halfEl: 27, el: 18, lo: -9, 
 
 /**
  * Where the board hangs for a picture face (degrees, as heartFaceDeg) at r metres: { az, el, dist } of its middle.
- * el = max(face.el + aboveMid, min(face.hi - underTop, capEl)). Pure.
+ * Pass 23 (HUD): ABOVE the picture, el = face.hi + gapDeg + BOARD_FOOT * size (its foot gapDeg clear of the picture's
+ * top edge at any ui size), at most maxEl. The picture is neither moved nor resized. Pure.
  */
-export function boardPlace(face, r, out = { az: 0, el: 0, dist: 0 }, B = BOARD) {
+export function boardPlace(face, r, out = { az: 0, el: 0, dist: 0 }, B = BOARD, size = 1) {
   const f = face && Number.isFinite(face.el) && Number.isFinite(face.hi) ? face : FACE_FALLBACK;
   const R = Number(r) > 1 ? Number(r) : 5;
+  const k = Number(size) > 0 ? Number(size) : 1;
   out.az = 0;
-  out.el = Math.max(f.el + B.aboveMid, Math.min(f.hi - B.underTop, B.capEl));
+  out.el = Math.min(B.maxEl, f.hi + B.gapDeg + (B.hDeg / 2) * k);
   out.dist = R - B.inM;
   return out;
 }
@@ -211,7 +229,8 @@ void main() {
 const L = BOARD_LAYOUT;
 const f2 = (v) => Number(v).toFixed(3);
 const FRAG = /* glsl */`
-uniform vec2 uSize, uQuad, uKeep;
+uniform vec2 uSize, uQuad;
+uniform vec3 uKeep;   // pass 23 (HUD): x half width, y under the middle, z over it (the tongues)
 uniform float uAlpha, uTier, uDepthSwell, uTime, uFlame, uPipsN, uPow, uPowK, uPowLights, uLost;
 uniform vec4 uLights, uSockL, uSockR;
 uniform vec2 uSockOn, uBurstA, uReach;
@@ -252,10 +271,10 @@ void sock(vec2 q, vec4 s, float on, float ba, vec3 col, float glyph) {
   }
 }
 void main() {
-  vec2 p = (vUv - 0.5) * uQuad;
-  // outside the plate (and its flames) and every socket's reach: nothing to draw
+  vec2 p = (vUv - 0.5) * uQuad + vec2(0.0, ${f2((BOARD.quadHi - BOARD.quadLo) / 2)});   // pass 23: the quad reaches higher than low
+  // outside the plate (and its tongues) and every socket's reach: nothing to draw
   vec2 sl = p - vec2(-${f2(L.sockX)}, ${f2(L.sockY)}), sr = p - vec2(${f2(L.sockX)}, ${f2(L.sockY)});
-  if ((abs(p.x) > uKeep.x || abs(p.y) > uKeep.y) && (uSockOn.x < 0.003 || length(sl) > uReach.x) && (uSockOn.y < 0.003 || length(sr) > uReach.y)) discard;
+  if ((abs(p.x) > uKeep.x || p.y < -uKeep.y || p.y > uKeep.z) && (uSockOn.x < 0.003 || length(sl) > uReach.x) && (uSockOn.y < 0.003 || length(sr) > uReach.y)) discard;
   // a dark plate under it all, so the digits read over a bright picture (darkens, never lights; the ink is fixed, so no
   // tier or tone ever lightens it: the tone tints only the tiles, flames and pips drawn over it)
   float plate = sdBox(p, uSize * 0.5 - vec2(0.25), 0.9);
@@ -264,15 +283,25 @@ void main() {
   float tileY = ${f2(L.tileY)}, tileH = ${f2(L.tileH)} * 0.5, tileW = ${f2(L.tileW)} * 0.5;
   float hot = smoothstep(1.5, 2.0, uTier);
   vec3 tileC = mix(uTone, uHot, hot);
-  // flames behind the tiles (tiers 3 and 4), slow (under 2 Hz), in the tile's colour toward gold, never added light
-  if (uFlame > 0.01) {
-    float x0 = ${f2(L.streakX)} - tileW, x1 = ${f2(L.depthX)} + tileW;
-    float top = tileY + tileH;
-    float h = uFlame * (0.55 + 0.45 * noise(p.x * 1.3 + uTime * 0.9)) * (0.8 + 0.2 * noise(p.x * 3.1 - uTime * 1.4));
-    float inX = smoothstep(x0, x0 + 0.6, p.x) * (1.0 - smoothstep(x1 - 0.6, x1, p.x));
-    float u = (p.y - top + 0.4) / max(0.05, h + 0.4);
-    float fl = inX * (1.0 - smoothstep(0.0, 1.0, u)) * smoothstep(-0.1, 0.15, u);
-    over(mix(tileC, uGold, clamp(u * 1.3, 0.0, 1.0)), fl * 0.62);
+  // pass 23 (HUD): the flames (tiers 3 and 4) are tongues rising ABOVE the plate's top edge, one a tongueDeg cell, each
+  // its own slow height (under 1 Hz) and a sway toward its tip (a quarter hertz); hot at the root, gold, a pale tip.
+  // Normal blended over the dome (never added light), the room's tone capped as everything here
+  if (uFlame > 0.01 && p.y > ${f2(TONGUE_BASE - 0.2)}) {
+    float cellW = ${f2(BOARD.tongueDeg)};
+    float ci = floor(p.x / cellW);
+    float lx = fract(p.x / cellW) - 0.5;
+    float edge = 1.0 - smoothstep(${f2(BOARD.wDeg / 2 - 2.2)}, ${f2(BOARD.wDeg / 2 - 0.6)}, abs(p.x));   // lower toward the plate's ends
+    float hN = 0.45 + 0.55 * noise(ci * 1.7 + uTime * 0.8);
+    float h = max(0.05, uFlame * hN * (0.35 + 0.65 * edge));
+    float u = (p.y - ${f2(TONGUE_BASE)}) / h;
+    float sway = 0.16 * u * u * sin(uTime * 1.6 + ci * 2.3);
+    float halfW = 0.44 * pow(max(0.0, 1.0 - u), 0.6);
+    float d = (abs(lx - sway) - halfW) * cellW;
+    float body = inside(d, 0.05) * step(0.0, u) * step(abs(p.x), ${f2(BOARD.wDeg / 2 - 0.5)});
+    float core = inside(d + halfW * cellW * 0.55, 0.05) * step(0.0, u);
+    vec3 fc = mix(mix(tileC, uHot, 0.5), uGold, smoothstep(0.05, 0.65, u));
+    over(fc, body * (0.92 - 0.5 * u));
+    over(mix(uGold, uPale, smoothstep(0.2, 0.9, u)), body * core * (0.7 - 0.4 * u));
   }
   // the streak tile: an outline, softer while a lost streak reads
   vec2 sq = p - vec2(${f2(L.streakX)}, tileY);
@@ -360,7 +389,7 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
     uSize: { value: new THREE.Vector2(BOARD.wDeg, BOARD.hDeg) },
     uAlpha: { value: 0 }, uTier: { value: 0 }, uDepthSwell: { value: 0 }, uTime: { value: 0 }, uFlame: { value: 0 },
     uPipsN: { value: 0 }, uPow: { value: 0 }, uPowK: { value: 0 }, uPowLights: { value: 0 }, uLost: { value: 0 },
-    uQuad: { value: new THREE.Vector2(BOARD.quadW, BOARD.quadH) }, uKeep: { value: new THREE.Vector2(BOARD.wDeg / 2 + 0.3, BOARD.hDeg / 2 + 0.3) },
+    uQuad: { value: new THREE.Vector2(BOARD.quadW, BOARD.quadLo + BOARD.quadHi) }, uKeep: { value: new THREE.Vector3(BOARD.wDeg / 2 + 0.3, BOARD.hDeg / 2 + 0.3, BOARD.hDeg / 2 + 0.3) },
     uLights: { value: new THREE.Vector4() }, uSockL: { value: new THREE.Vector4() }, uSockR: { value: new THREE.Vector4() },
     uSockOn: { value: new THREE.Vector2() }, uBurstA: { value: new THREE.Vector2() }, uReach: { value: new THREE.Vector2(L.sockR + 0.75, L.sockR + 0.75) },
     uColL: { value: new THREE.Color(AMBER_LIN.r, AMBER_LIN.g, AMBER_LIN.b) }, uColR: { value: new THREE.Color(0.62, 0.36, 1) },
@@ -368,7 +397,8 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
     uGold: { value: new THREE.Color(GOLD_LIN.r, GOLD_LIN.g, GOLD_LIN.b) }, uInk: { value: new THREE.Color(INK_LIN.r, INK_LIN.g, INK_LIN.b) },
     uPale: { value: new THREE.Color(PALE_LIN.r, PALE_LIN.g, PALE_LIN.b) },
   };
-  const geo = new THREE.PlaneGeometry(BOARD.quadW * MPD, BOARD.quadH * MPD);
+  const geo = new THREE.PlaneGeometry(BOARD.quadW * MPD, (BOARD.quadLo + BOARD.quadHi) * MPD);
+  geo.translate(0, ((BOARD.quadHi - BOARD.quadLo) / 2) * MPD, 0);   // pass 23 (HUD): the quad reaches up for the tongues
   const mat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, depthTest: true });
   mat.toneMapped = false;
   const plate = new THREE.Mesh(geo, mat);
@@ -529,7 +559,7 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
     U.uSockOn.value.set(st.sockL, st.sockR);
     const lc = capLum({ r: tb.r, g: tb.g, b: tb.b }, END_CAP * 1.6);   // the laser wears the preset's second colour (the tone's far end)
     U.uColR.value.setRGB(lc.r, lc.g, lc.b);
-    U.uKeep.value.set(BOARD.wDeg / 2 + 0.3, Math.max(BOARD.hDeg / 2, L.tileY + L.tileH / 2 + st.flame) + 0.3);
+    U.uKeep.value.set(BOARD.wDeg / 2 + 0.3, BOARD.hDeg / 2 + 0.3, Math.max(BOARD.hDeg / 2, TONGUE_BASE + st.flame) + 0.3);   // pass 23: the tongues over the plate
 
     // the words and numbers (a redraw only when what they say changes)
     const dsw = st.dswellAge >= 0 ? swellAt(st.dswellAge) * (1 - low) : 0;
@@ -548,7 +578,7 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
     U.uPowLights.value = st.rowKind === 'still' ? 1 : 0; U.uLost.value = lostA;
     U.uLights.value.set(lightsNow[0], lightsNow[1], lightsNow[2], lightsNow[3]);
     // where: over the picture as it hangs now
-    boardPlace(v.face, v.r, place);
+    boardPlace(v.face, v.r, place, BOARD, size);   // pass 23 (HUD): above the picture at any ui size
     placeFacing(group, place.az, place.el, place.dist);
     group.scale.setScalar(place.dist * size);
   }
