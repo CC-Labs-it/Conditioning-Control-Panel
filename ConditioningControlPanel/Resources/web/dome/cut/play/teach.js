@@ -84,6 +84,9 @@ export const TEACH_LINES = Object.freeze({
   laserReadyFlat: Object.freeze(['press F']),
   laser: Object.freeze(['swing the laser through pictures and bubbles']),
   laserRing: Object.freeze(['picture cards you shoot fill this ring']),
+  // pass 25 (lane TARGETS): the two special cards, one line each, until the player has broken one
+  barred: Object.freeze(['a barred card takes three hits, one for each bar']),
+  wild: Object.freeze(['a wild card pays more points']),
 });
 /** Pass 22: the prompts that sit at the right hand (the Laser's); every other prompt sits at the left. */
 export const RIGHT_HAND = Object.freeze(['laserReady', 'laserReadyFlat', 'laser', 'laserRing']);
@@ -107,7 +110,8 @@ export function deviceStore() {
 }
 
 const BUFFS = ['chain', 'pierce', 'stream'];
-const fresh = () => ({ holds: 0, ring: 0, buff: { chain: 0, pierce: 0, stream: 0 }, lasers: 0, laserRing: 0 });
+const SPECIALS = ['barred', 'wild'];   // pass 25 (TARGETS)
+const fresh = () => ({ holds: 0, ring: 0, buff: { chain: 0, pierce: 0, stream: 0 }, lasers: 0, laserRing: 0, special: { barred: 0, wild: 0 } });
 const whole = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.floor(Number(v)) : 0);
 
 /** The counts from a stored string (anything unreadable is a fresh start). */
@@ -119,6 +123,7 @@ export function readCounts(raw) {
     if (!o || typeof o !== 'object') return c;
     c.holds = whole(o.holds); c.ring = whole(o.ring); c.lasers = whole(o.lasers); c.laserRing = whole(o.laserRing);
     for (const k of BUFFS) c.buff[k] = whole(o.buff && o.buff[k]);
+    for (const k of SPECIALS) c.special[k] = whole(o.special && o.special[k]);
   } catch (e) { /* a fresh start */ }
   return c;
 }
@@ -152,13 +157,28 @@ export function createTeach({ mode = 'on', store = null } = {}) {
   const buffP = { id: null, age: 0, wait: 0, life: TEACH.buffS, counted: false };
   const ringP = { id: null, age: 0, wait: 0, life: TEACH.ringS, counted: false };
   const laserRingP = { id: null, age: 0, wait: 0, life: TEACH.ringS, counted: false };   // pass 22
-  const timed = [buffP, ringP, laserRingP];
+  const specialP = { id: null, age: 0, wait: 0, life: TEACH.buffS, counted: false };   // pass 25 (TARGETS)
+  const timed = [buffP, ringP, laserRingP, specialP];
   let readyAge = 0, laserAge = 0, lastLaserCharge = -1;   // pass 22: how long each power-up has been ready
   let holdShow = false;      // this hold is one of the first TEACH.holdShows
   let lastCharge = -1;
   let cur = null, alpha = 0;
-  const seen = { ready: 0, readyFlat: 0, hold: 0, chain: 0, pierce: 0, stream: 0, ring: 0, laserReady: 0, laserReadyFlat: 0, laser: 0, laserRing: 0 };
+  const seen = { ready: 0, readyFlat: 0, hold: 0, chain: 0, pierce: 0, stream: 0, ring: 0, laserReady: 0, laserReadyFlat: 0, laser: 0, laserRing: 0, barred: 0, wild: 0 };
 
+  // pass 25 (TARGETS): a special card came into the air: its one line shows (again on a later one) until the player
+  // has broken a card of that kind (onSpecialDone), then never again on this device
+  function onSpecial(kind) {
+    if (off || !SPECIALS.includes(kind) || counts.special[kind] > 0) return;
+    if (specialP.id === kind) return;
+    if (specialP.id && specialP.age > 0 && specialP.age < specialP.life) return;   // the other kind's line is up: next time
+    specialP.id = kind; specialP.age = 0; specialP.wait = 0; specialP.counted = false;
+  }
+  function onSpecialDone(kind) {
+    if (off || !SPECIALS.includes(kind) || counts.special[kind] > 0) return;
+    counts.special[kind] = 1;
+    if (specialP.id === kind) specialP.id = null;   // its line falls now
+    save();
+  }
   function onStill(e) {
     if (off || !e) return;
     if (e.on) {
@@ -195,13 +215,14 @@ export function createTeach({ mode = 'on', store = null } = {}) {
     if (buffP.id && buffP.age < buffP.life - TEACH.outS) return buffP.id;
     if (ringP.id && ringP.age < ringP.life - TEACH.outS) return 'ring';
     if (laserRingP.id && laserRingP.age < laserRingP.life - TEACH.outS) return 'laserRing';
+    if (specialP.id && specialP.age < specialP.life - TEACH.outS) return specialP.id;   // pass 25 (TARGETS)
     return null;
   }
   function step(dt, v) {
     const d = Math.max(0, Number(dt) || 0);
     if (off) { cur = null; alpha = 0; return null; }
     const allowed = !!(v && v.allowed);
-    if (!allowed) { holdShow = holdShow && !!(v && v.on); buffP.id = null; ringP.id = null; laserRingP.id = null; }
+    if (!allowed) { holdShow = holdShow && !!(v && v.on); buffP.id = null; ringP.id = null; laserRingP.id = null; specialP.id = null; }
     // pass 22: how long each power-up has stood ready and unused
     readyAge = allowed && v.ready && !v.on ? readyAge + d : 0;
     laserAge = allowed && v.laserReady && !v.laserOn ? laserAge + d : 0;
@@ -221,7 +242,7 @@ export function createTeach({ mode = 'on', store = null } = {}) {
     for (const p of timed) {
       if (!p.id) continue;
       p.wait += d;
-      const mine = p === buffP ? p.id : p === ringP ? 'ring' : 'laserRing';
+      const mine = p === buffP || p === specialP ? p.id : p === ringP ? 'ring' : 'laserRing';
       if (cur === mine && alpha > 0) p.age += d;
       // kept from showing (waiting, or put aside by a more important prompt) longer than waitS: stale, dropped
       if (p.age >= p.life || p.wait - p.age > TEACH.waitS) p.id = null;
@@ -239,9 +260,9 @@ export function createTeach({ mode = 'on', store = null } = {}) {
     get shown() { return alpha > 0 ? cur : null; },
     get alpha() { return alpha; },
     get mode() { return mode; },
-    onStill, onBuff, onLaser, step,
+    onStill, onBuff, onLaser, onSpecial, onSpecialDone, step,
     stats: () => ({ mode, shown: alpha > 0 ? cur : null, alpha: Math.round(alpha * 1000) / 1000,
-      counts: { holds: counts.holds, ring: counts.ring, buff: { ...counts.buff }, lasers: counts.lasers, laserRing: counts.laserRing },
+      counts: { holds: counts.holds, ring: counts.ring, buff: { ...counts.buff }, lasers: counts.lasers, laserRing: counts.laserRing, special: { ...counts.special } },
       seen: { ...seen }, writes, failed, stored: !!store }),
   };
 }
