@@ -83,7 +83,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         private readonly Button _btnDownloadPack, _btnActivate, _btnMore;
         private readonly MenuItem _btnShare, _btnUninstall, _btnInstall, _btnExport;
         private readonly Separator _sepModActions;
-        private readonly ComboBox _cmbDefaultSettings, _cmbDefaultAssets;
+        private readonly ComboBox _cmbDefaultSettings, _cmbDefaultAssets, _cmbDefault3dOutfit;
         private readonly CompanionPickerCard _companionCard;
 
         public ModManagerDialog()
@@ -124,6 +124,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 StoreDefault(_cmbDefaultSettings, CoreSettings.Service?.Current?.ModDefaultSettingsPreset);
             _cmbDefaultAssets.SelectionChanged += (_, _) =>
                 StoreDefault(_cmbDefaultAssets, CoreSettings.Service?.Current?.ModDefaultAssetPreset);
+            _cmbDefault3dOutfit = this.FindControl<ComboBox>("CmbDefault3dOutfit")!;
+            _cmbDefault3dOutfit.SelectionChanged += (_, _) =>
+                StoreDefault(_cmbDefault3dOutfit, CoreSettings.Service?.Current?.ModDefault3dOutfit);
 
             this.FindControl<Border>("TitleBar")!.PointerPressed += TitleBar_PointerPressed;
             this.FindControl<Button>("BtnClose")!.Click += (_, _) => Close();
@@ -520,6 +523,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 FillDefaults(_cmbDefaultAssets, assets.Select(p => (p.Id, p.Name)),
                     ModPresetDefaults.ResolveAssets(assets, mod.Manifest.SuggestedAssetPreset)?.Id,
                     s?.ModDefaultAssetPreset ?? none, mod.Id);
+
+                // Round 3 (Mort): her saved outfits from the dressing room, by number; the row shows once one exists.
+                var outfits = Outfit3dChoices(s?.Avatar3dOutfits);
+                if (this.FindControl<StackPanel>("Default3dOutfitRow") is { } row) row.IsVisible = outfits.Count > 0;
+                FillDefaults(_cmbDefault3dOutfit, outfits, null, s?.ModDefault3dOutfit ?? none, mod.Id);
             }
             finally
             {
@@ -541,6 +549,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             var initial = ModPresetDefaults.Initial(stored, modId, suggestedId);
             combo.SelectedItem = combo.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string?)i.Tag == initial)
                                  ?? combo.Items[0];
+        }
+
+        /// <summary>The 3D outfit dropdown's choices: each filled saved-outfit slot as ("n", "Outfit n").</summary>
+        internal static List<(string Id, string Name)> Outfit3dChoices(string? stored)
+        {
+            var list = ConditioningControlPanel.Services.Companion.Avatar3dOutfitSlots.Read(stored);
+            var choices = new List<(string Id, string Name)>();
+            for (int i = 0; i < list.Count; i++)
+                if (list[i] != null) choices.Add(((i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), Loc.GetF("modmgr_3d_outfit_fmt", i + 1)));
+            return choices;
         }
 
         /// <summary>An explicit pick is the consent: store it for the selected mod.</summary>

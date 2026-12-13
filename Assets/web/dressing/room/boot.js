@@ -65,7 +65,8 @@ async function uploadTextures(renderer, scene) {
 }
 
 // onProgress(k): the model's download, 0..1. onStep(name): 'files', 'model', 'shaders', 'textures', 'first-frame'.
-export async function bootStage(canvas, { onProgress = () => {}, onStep = () => {} } = {}) {
+// audioVolume(): the gain of her recorded sounds, read as each one starts (the app's master volume, preview bug 47).
+export async function bootStage(canvas, { onProgress = () => {}, onStep = () => {}, audioVolume = () => 1 } = {}) {
   mark('boot');
   onStep('files');
   const [manifest, hairIndex, wearIndex] = await Promise.all([
@@ -154,7 +155,7 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   try {
     const mod = await import('../viewer/life/index.js');
     // Her giggles are recorded clips; the page hands LIFE a clip only when the sound switch is on.
-    life = mod.createLife({ THREE, scene, model, manifest, mixer, getMorph: morphs.getMorph, setMorph: morphs.setMorph, bones, camera, options: { defaultSfx: false } });
+    life = mod.createLife({ THREE, scene, model, manifest, mixer, getMorph: morphs.getMorph, setMorph: morphs.setMorph, bones, camera, options: { defaultSfx: false, audioVolume } });
   } catch (e) { console.warn('[editor] life layer not loaded:', e); }
 
   // ----- shaders for what is about to be drawn, built off the main thread (KHR_parallel_shader_compile; without it this
@@ -372,9 +373,29 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
     })).catch(() => null);
   }
 
+  // ----- a photo of what the room's camera shows now (round 3, Mort: a picture of her look to keep and share): drawn
+  // and copied in one task, so it is the frame on screen, on a clear background, as a PNG data URL (or null).
+  function photo({ maxPx = 1600 } = {}) {
+    const W = canvas.width, H = canvas.height;
+    if (W < 8 || H < 8) return null;
+    const g0 = scene.getObjectByName('__ground'), gv = g0?.visible;
+    if (g0) g0.visible = false;
+    renderNow();
+    const k = Math.min(1, maxPx / Math.max(W, H));
+    const c = document.createElement('canvas');
+    c.width = Math.round(W * k); c.height = Math.round(H * k);
+    const g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(canvas, 0, 0, c.width, c.height);
+    if (g0) g0.visible = gv;
+    renderNow();
+    if (blankPicture(c)) return null;
+    return c.toDataURL('image/png');
+  }
+
   const api = {
     THREE, manifest, hairIndex, wearIndex, renderer, scene, camera, cam, controls, parts, look, morphs, addons, life, bones,
-    hooks, settleHeels, turn, turning: () => !!spin, zoomK, project, snap, snapAsync, run, running: () => running, height, mixer,
+    hooks, settleHeels, turn, turning: () => !!spin, zoomK, project, snap, snapAsync, photo, run, running: () => running, height, mixer,
     upload: (root = scene) => uploadTextures(renderer, root), drawOnce, gpuIdle,
   };
   window.dressing = api;

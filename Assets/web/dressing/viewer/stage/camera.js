@@ -37,11 +37,14 @@ export function createCameraRig(canvas, opts) {
     const face = head.clone().add(new THREE.Vector3(0, 0.085 * s, 0.03 * s));
     const portrait = head.clone().add(new THREE.Vector3(0, 0.03 * s, 0)); // round 2: framed higher, the bun was cut
     const mid = new THREE.Vector3(head.x, ground + height * 0.52, head.z);
+    // CCP room round 3 (Mort): her shoes and boots, from the floor to above the knee, seen a little from above
+    const feet = new THREE.Vector3(head.x, ground + 0.22 * s, head.z);
     const fit = (h, fov) => (h / 2) / Math.tan(THREE.MathUtils.degToRad(fov / 2));
     presets = {
       full: { target: mid, dist: fit(height * 1.12, 26), fov: 26, lift: 0.04 },
       portrait: { target: portrait, dist: fit(0.6 * s, 24), fov: 24, lift: 0.06 },
       face: { target: face, dist: fit(0.36 * s, 22), fov: 22, lift: 0.04 },
+      feet: { target: feet, dist: fit(0.72 * s, 24), fov: 24, lift: 0.3 },
     };
     controls.minDistance = 0.25 * s;
     controls.maxDistance = 7 * s;

@@ -638,7 +638,9 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
   function makeAudio(url) {
     if (opts.manualClock) return null;
     const a = new Audio(url);
-    a.volume = opts.audioVolume;
+    // the room copy: audioVolume may be a function, read as each sound starts (the app's master volume can move)
+    const v = typeof opts.audioVolume === 'function' ? opts.audioVolume() : opts.audioVolume;
+    a.volume = Math.min(1, Math.max(0, Number(v) || 0));
     a.crossOrigin = 'anonymous';
     return a;
   }

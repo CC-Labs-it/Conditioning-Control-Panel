@@ -22,6 +22,7 @@
 <div class="sheet" id="sheet">
   <header class="s-head">
     <h1 class="s-title">Dressing room</h1>
+    <div class="slots" id="slots" role="group" aria-label="Saved outfits"></div>
     <span class="s-gap"></span>
     <button class="s-ico" id="sound" aria-pressed="false" title="Sound"></button>
     <button class="s-close" id="close">Close</button>
@@ -46,7 +47,6 @@
       <div class="camrow" id="camrow"></div>
       <div class="actcol" id="actcol"></div>
       <div class="dock" id="dock">
-        <div class="buybar" id="buybar" hidden></div>
         <div class="dock-row">
           <button class="btn line small" id="undo" title="Put it back"></button>
           <button class="btn line small" id="dice" title="Surprise me"></button>
@@ -54,7 +54,11 @@
       </div>
       <div class="veil" id="veil"></div>
     </section>
-    <section class="rack" id="rack"></section>
+    <!-- The trying-on card sits over the rack, never on the stage, so it never covers her shoes (preview bug 23). -->
+    <div class="side">
+      <div class="buybar" id="buybar" hidden></div>
+      <section class="rack" id="rack"></section>
+    </div>
   </div>
 </div>
 <script type="module" src="./room.js"></script>

@@ -115,4 +115,47 @@ public class AvatarTubeDressingDoorTests
         Assert.False(told[^1]);
         Assert.Equal(told.Count, told.Distinct().Count());
     });
+
+    /// <summary>Preview bug 48: the hanger was hard to find for anyone not told. The first time it shows she says where
+    /// it is, once per install, and never again after the door comes back.</summary>
+    [Fact]
+    public Task TheFirstHangerSheSaysWhereHerRoomIsOnce() => WithTube(async (tube, service, _) =>
+    {
+        var said = new List<string>();
+        tube.DressingHintSink = said.Add;
+        Assert.False(service.Current.Avatar3dDoorHintSeen);
+        await tube.RefreshRainPlayback();
+        Assert.True(tube.DressingDoorShown);
+        Assert.Equal(new[] { ConditioningControlPanel.Localization.Loc.Get("tube_dressing_room_hint") }, said);
+        Assert.NotEqual("tube_dressing_room_hint", said[0]);   // the key resolves to text
+        Assert.True(service.Current.Avatar3dDoorHintSeen);
+
+        service.Current.AvatarGeneration = "v1";
+        await tube.RefreshRainPlayback();
+        service.Current.AvatarGeneration = "v2";
+        await tube.RefreshRainPlayback();
+        Assert.True(tube.DressingDoorShown);
+        Assert.Single(said);
+    });
+
+    /// <summary>Preview bug 48: the room is in her right-click menu too, shown exactly while the hanger shows, and the
+    /// item does what the hanger does.</summary>
+    [Fact]
+    public Task TheRightClickMenuOpensTheRoomWhileTheHangerShows() => WithTube(async (tube, service, presses) =>
+    {
+        tube.DressingHintSink = _ => { };
+        var item = Assert.IsType<MenuItem>(tube.FindControl<MenuItem>("MenuItemDressingRoom"));
+        await tube.RefreshRainPlayback();
+        tube.UpdateQuickMenuState();
+        Assert.True(item.IsVisible);
+        item.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Assert.Equal(1, presses());
+
+        service.Current.AvatarGeneration = "v1";
+        await tube.RefreshRainPlayback();
+        tube.UpdateQuickMenuState();
+        Assert.False(item.IsVisible);
+        item.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Assert.Equal(1, presses());
+    });
 }

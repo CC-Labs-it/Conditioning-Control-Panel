@@ -43,6 +43,130 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>Gentle visuals as the page is told it on each open (a seam for tests).</summary>
         internal static Func<bool> Gentle { get; set; } = () => GentleVisuals.On;
 
+        /// <summary>The app's master volume, 0..100 (a seam for tests). The page scales its pops and her laughs by it and
+        /// plays nothing at 0 (preview bug 47: the room played at full volume with the master at 0).</summary>
+        internal static Func<int> MasterVolume { get; set; } = () => CoreSettings.Current?.MasterVolume ?? 100;
+
+        /// <summary>The master volume as the page is told it: 0..1.</summary>
+        internal static double MasterLevel()
+        {
+            try { return Math.Clamp(MasterVolume() / 100.0, 0, 1); }
+            catch (Exception ex) { Log.Debug("DressingRoom: master volume read: {E}", ex.Message); return 1; }
+        }
+
+        /// <summary>The init frame of an open: Gentle visuals, the master volume and the saved look.</summary>
+        private static object InitFrame() => new { type = "init", gentle = Gentle(), master = MasterLevel(), look = LookForPage(),
+                                                   saveForLook = Avatar3dLookRecord.Read(SavedSaveForLook()),
+                                                   slots = Avatar3dOutfitSlots.Read(SavedOutfits()) };
+
+        /// <summary>Her saved outfit slots as stored (round 3; a seam for tests, the app keeps them in the settings).</summary>
+        internal static Func<string?> SavedOutfits { get; set; } = () => CoreSettings.Current.Avatar3dOutfits;
+
+        /// <summary>Store the slots' text, "" = none (a seam for tests).</summary>
+        internal static Action<string> KeepOutfits { get; set; } = json =>
+        {
+            CoreSettings.Current.Avatar3dOutfits = json;
+            CoreSettings.Save();
+        };
+
+        /// <summary>Where a photo of her goes (round 3, Mort): the Pictures folder the season card saves to. Returns the
+        /// file's path or null (a seam for tests: they never write into the real Pictures folder).</summary>
+        internal static Func<byte[], string, string?> SavePhoto { get; set; } = SeasonRecapWindow.SaveToPictures;
+
+        /// <summary>The largest photo the page may hand over (a 1600 px PNG is far below it).</summary>
+        internal const int MaxPhotoBytes = 16 * 1024 * 1024;
+
+        private static readonly byte[] PngSignature = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+
+        /// <summary>A <c>data:image/png;base64,</c> URL's bytes when they are a PNG of a sane size, else null.</summary>
+        internal static byte[]? PhotoBytes(string? dataUrl)
+        {
+            const string head = "data:image/png;base64,";
+            if (dataUrl == null || !dataUrl.StartsWith(head, StringComparison.Ordinal)) return null;
+            if ((dataUrl.Length - head.Length) / 4 * 3 > MaxPhotoBytes) return null;
+            byte[] bytes;
+            try { bytes = Convert.FromBase64String(dataUrl.Substring(head.Length)); }
+            catch (FormatException) { return null; }
+            if (bytes.Length < PngSignature.Length || bytes.Length > MaxPhotoBytes) return null;
+            for (int i = 0; i < PngSignature.Length; i++) if (bytes[i] != PngSignature[i]) return null;
+            return bytes;
+        }
+
+        /// <summary>The page's <c>photo</c> frame: save it and say where.</summary>
+        private static void TakePhoto(JObject m, Action<object> reply)
+        {
+            var bytes = PhotoBytes(m["png"]?.Type == JTokenType.String ? (string?)m["png"] : null);
+            string? path = null;
+            if (bytes != null)
+            {
+                var name = "CCP companion " + DateTime.Now.ToString("yyyy-MM-dd HHmmss", System.Globalization.CultureInfo.InvariantCulture) + ".png";
+                try { path = SavePhoto(bytes, name); }
+                catch (Exception ex) { Log.Warning("DressingRoom: saving a photo failed: {E}", ex.Message); }
+            }
+            else Log.Debug("DressingRoom: the page's photo is not a PNG");
+            if (path != null) Log.Information("DressingRoom: photo saved ({Bytes} bytes)", bytes!.Length);
+            reply(new { type = "photo-saved", ok = path != null, folder = SeasonRecapWindow.PicturesFolderName });
+        }
+
+        /// <summary>The page's <c>slots</c> frame: the whole list, checked (records or nulls, at most six).</summary>
+        internal static void StoreOutfits(JToken? list)
+        {
+            if (list is not JArray) { Log.Debug("DressingRoom: the page's slots are not a list"); return; }
+            var json = Avatar3dOutfitSlots.ToStored(Avatar3dOutfitSlots.Normalize(list));
+            if (json == (SavedOutfits() ?? "")) return;
+            try { KeepOutfits(json); }
+            catch (Exception ex) { Log.Warning("DressingRoom: keeping her saved outfits failed: {E}", ex.Message); }
+        }
+
+        /// <summary>The bookmarked look to save for (round 3), as stored (a seam for tests; the app keeps it in the
+        /// settings). Never clamped: its pieces are the ones the account does not own yet.</summary>
+        internal static Func<string?> SavedSaveForLook { get; set; } = () => CoreSettings.Current.Avatar3dSaveForLook;
+
+        /// <summary>Store the bookmark's text, "" = none (a seam for tests).</summary>
+        internal static Action<string> KeepSaveForLook { get; set; } = json =>
+        {
+            CoreSettings.Current.Avatar3dSaveForLook = json;
+            CoreSettings.Save();
+        };
+
+        /// <summary>The page's <c>save-for-look</c> frame: a record bookmarks it, null drops it; anything else is ignored.</summary>
+        internal static void StoreSaveForLook(JToken? look)
+        {
+            string json;
+            if (look == null || look.Type == JTokenType.Null) json = "";
+            else if (Avatar3dLookRecord.ToStored(Avatar3dLookRecord.Normalize(look)) is { } stored) json = stored;
+            else { Log.Debug("DressingRoom: the page's bookmark is not a record"); return; }
+            if (json == (SavedSaveForLook() ?? "")) return;
+            try { KeepSaveForLook(json); }
+            catch (Exception ex) { Log.Warning("DressingRoom: keeping the bookmarked look failed: {E}", ex.Message); }
+        }
+
+        /// <summary>The settings the open room listens to for a master volume change (null = none).</summary>
+        private static System.ComponentModel.INotifyPropertyChanged? _volumeSource;
+
+        private static void ListenForVolume(bool on)
+        {
+            if (_volumeSource != null) _volumeSource.PropertyChanged -= OnSettingChanged;
+            _volumeSource = null;
+            if (!on) return;
+            try { _volumeSource = CoreSettings.Current; }
+            catch (Exception ex) { Log.Debug("DressingRoom: settings for volume: {E}", ex.Message); }
+            if (_volumeSource != null) _volumeSource.PropertyChanged += OnSettingChanged;
+        }
+
+        private static void OnSettingChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName is not (nameof(ConditioningControlPanel.Models.AppSettings.MasterVolume) or null or "")) return;
+            Dispatcher.UIThread.Post(PostVolume);
+        }
+
+        /// <summary>The master volume moved while the room is down: the page hears it at once. UI thread.</summary>
+        internal static void PostVolume()
+        {
+            if (_session == 0 || _view is not { } view) return;
+            view.Post(_session, new { type = "volume", master = MasterLevel() });
+        }
+
         /// <summary>The saved look record's text (a seam for tests; the app keeps it in the settings).</summary>
         internal static Func<string?> SavedLook { get; set; } = () => CoreSettings.Current.Avatar3dLook;
 
@@ -105,7 +229,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             StopTimer(ref _releaseTimer);
             DressingRoomShop.Start();
             view.KeptPageMessage = m => { if ((string?)m["type"] == "look") StoreLook(m["look"]); };
-            view.Load(session, PageUrl(), () => view.Post(session, new { type = "init", gentle = Gentle(), look = LookForPage() }), m => OnPage(session, m));
+            view.Load(session, PageUrl(), () => view.Post(session, InitFrame()), m => OnPage(session, m));
+            ListenForVolume(true);
             try { if (!panel.IsActive) panel.Activate(); } catch (Exception ex) { Log.Debug("DressingRoom: panel forward: {E}", ex.Message); }
             Log.Information("DressingRoom: sheet down");
             try { Opened?.Invoke(); }
@@ -121,6 +246,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if ((string?)m["type"] == "look") { StoreLook(m["look"]); return; }
             if (session != _session) return;
             if (_view is { } view && DressingRoomShop.Handle(m, f => { if (session == _session) view.Post(session, f); })) return;
+            if ((string?)m["type"] == "save-for-look") { StoreSaveForLook(m["look"]); return; }
+            if ((string?)m["type"] == "slots") { StoreOutfits(m["list"]); return; }
+            if ((string?)m["type"] == "photo" && _view is { } photoView)
+            {
+                TakePhoto(m, f => Dispatcher.UIThread.Post(() => { if (session == _session) photoView.Post(session, f); }));
+                return;
+            }
             if ((string?)m["type"] == "close") Dispatcher.UIThread.Post(() => { if (session == _session) CloseFor(CloseBack); });
             else Log.Debug("DressingRoom: page message '{Type}'", (string?)m["type"]);
         }
@@ -155,6 +287,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             {
                 var (view, session) = (_view, _session);
                 (_view, _session) = (null, 0);
+                ListenForVolume(false);
                 DressingRoomShop.Stop();
                 try { view?.Close(session, animate: reason == CloseBack); }
                 catch (Exception ex) { Log.Debug("DressingRoom: sheet close: {E}", ex.Message); }
@@ -170,7 +303,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal static void Refresh()
         {
             if (_session == 0 || _view is not { } view) return;
-            view.Post(_session, new { type = "init", gentle = Gentle(), look = LookForPage() });
+            view.Post(_session, InitFrame());
         }
 
         /// <summary>PanicSurfaces "dressing-room".</summary>

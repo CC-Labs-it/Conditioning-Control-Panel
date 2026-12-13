@@ -137,6 +137,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .meta { display: grid; justify-items: start; gap: 3px; padding: 0 7px; position: relative; z-index: 1; }
 .meta > :first-child { margin-top: -6px; }
 .meta .nm { font-weight: 800; font-size: 13px; line-height: 1.2; overflow-wrap: anywhere; }
+/* what a pick takes off her, said before the pick (preview bug 16) */
+.meta .off { font: 700 11.5px/1.25 var(--f-body); color: var(--stamp-lt); overflow-wrap: anywhere; }
 .pin { position: absolute; z-index: 2; top: 5px; right: 5px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--bean), var(--mint); color: var(--ink); border: 2.5px solid var(--ink); box-shadow: 2px 2px 0 var(--ink); animation: kick .42s cubic-bezier(.3, 1.45, .5, 1); }
 .pin svg { width: 13px; height: 13px; }
 .pin.try { background: var(--bean), var(--gold); }
@@ -149,8 +151,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .tag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px 1px 4px; border: 2px solid var(--ink); border-radius: 999px; background: var(--bean), var(--gold); color: var(--ink); font: 900 12px/1.3 var(--f-body); box-shadow: 1px 2px 0 var(--ink); white-space: nowrap; }
 .tag img { width: 14px; height: 14px; }
 .tag.prime { background: var(--bean), var(--lilac); }
-.buybar { display: grid; justify-items: center; gap: 7px; max-width: min(94%, 480px); padding: 10px 14px 11px; background: var(--paper); color: var(--ink); border: var(--o) solid var(--ink); border-radius: 14px; box-shadow: 4px 5px 0 var(--ink); text-align: center; font: 800 13.5px/1.3 var(--f-body); animation: swap-in .3s cubic-bezier(.2, .8, .25, 1) both; --from: 0px; }
+/* the rack's column: the trying-on card on top, the rack under it (preview bug 23: on the stage it covered her shoes) */
+.side { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+.side .rack { min-height: 0; }
+.side .buybar { margin: 12px 18px 0; }
+.buybar { display: grid; justify-items: center; gap: 7px; padding: 10px 14px 11px; background: var(--paper); color: var(--ink); border: var(--o) solid var(--ink); border-radius: 14px; box-shadow: 4px 5px 0 var(--ink); text-align: center; font: 800 13.5px/1.3 var(--f-body); animation: swap-in .3s cubic-bezier(.2, .8, .25, 1) both; --from: 0px; }
 .buybar .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.sec > .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .buybar .btn { min-height: 40px; }
 .buybar .btn .star { width: 18px; height: 18px; }
 .buybar .why { font: 700 12.5px/1.3 var(--f-body); color: var(--stamp); }
@@ -196,11 +203,24 @@ details.more[open] > summary::before { transform: rotate(45deg); }
 html, body { background: var(--night); }
 .sheet { height: 100%; border-radius: 0; }
 .s-gap { flex: 1 1 auto; }
+/* saved outfits (round 3): numbered quick slots in the header, a small x empties a full one */
+.slots { display: flex; gap: 6px; align-items: center; margin-left: 6px; }
+.slotcell { position: relative; display: inline-flex; }
+.slot { width: 36px; height: 36px; border: var(--o) solid var(--ink); border-radius: 50%; background: var(--night-3); color: var(--tx-dim, var(--tx)); font: 900 14px var(--f-body); box-shadow: 2px 2px 0 var(--ink); opacity: .7; }
+.slot.full { background: var(--bean), var(--gold); color: var(--ink); opacity: 1; }
+.slot.on { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--ink); background: var(--bean), var(--mint); }
+.slot:hover { opacity: 1; }
+.slot-x { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border: 2px solid var(--ink); border-radius: 50%; background: var(--paper); color: var(--ink); font: 900 12px/1 var(--f-body); padding: 0; display: none; }
+.slotcell:hover .slot-x, .slot-x:focus-visible { display: block; }
+/* the photo (round 3): a soft white fade over the stage (never with Gentle visuals or reduced motion) and a note */
+.fx .flash { position: absolute; inset: 0; background: #fff; opacity: 0; animation: photoflash .4s ease-out; pointer-events: none; }
+@keyframes photoflash { from { opacity: .35; } to { opacity: 0; } }
+.photo-note { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%) rotate(-.6deg); z-index: 5; pointer-events: none; }
 
 /* Gentle visuals (the app's switch, sent in init): nothing travels or bursts, things only fade */
 body.gentle .burst, body.gentle .hint { display: none; }
 /* the reveal on Close: she is the picture, the rack and the stage buttons step back until the sheet goes */
-body.revealing .rack, body.revealing .s-tabs, body.revealing .camrow, body.revealing .actcol, body.revealing .dock { opacity: .25; pointer-events: none; transition: opacity .3s ease; }
+body.revealing .rack, body.revealing .buybar, body.revealing .s-tabs, body.revealing .camrow, body.revealing .actcol, body.revealing .dock, body.revealing .slots { opacity: .25; pointer-events: none; transition: opacity .3s ease; }
 body.gentle .rack.swap > * { animation-name: fade-in; }
 body.gentle .veil.up { transform: none; }
 body.gentle .it.bounce .niche, body.gentle .pin, body.gentle .s-tab.pop { animation-name: fade-in; }
