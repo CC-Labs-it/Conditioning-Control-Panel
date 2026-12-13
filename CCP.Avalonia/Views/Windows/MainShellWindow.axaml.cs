@@ -87,10 +87,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new ModSelectorItem("default", "Default", Brushes.HotPink),
         };
 
+        /// <summary>The owner's call (tester thread, 11 December): the word PREVIEW in the title bar while the app runs on
+        /// the preview profile (ccp-preview.ini beside the exe, CCP.Core/PreviewProfile). It is part of the title bar text's
+        /// own value, so a Lockdown retitle (an override on top) and the text haunts (which put back the exact text they
+        /// found, ccp-bugs #1877) both hand it back when they end. A literal like the SANDBOX badge: a build marker.</summary>
+        internal static string ShellTitle(string version, bool preview) =>
+            $"Conditioning Control Panel v{version}" + (preview ? " PREVIEW" : "");
+
+        /// <summary>Whether this run is the preview profile (tests swap it).</summary>
+        internal static Func<bool> PreviewTitle = () => global::ConditioningControlPanel.PreviewProfile.IsActive;
+
         public MainShellWindow()
         {
             AvaloniaXamlLoader.Load(this);
-            Title = $"Conditioning Control Panel v{CoreReleaseContent.AppVersion}";
+            Title = ShellTitle(CoreReleaseContent.AppVersion, PreviewTitle());
             this.FindControl<TextBlock>("TxtTitleBarVersion")!.Text = Title;
             if (Platform.AccountSeed.Sync is { } sync)
             {

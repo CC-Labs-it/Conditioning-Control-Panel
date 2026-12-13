@@ -279,6 +279,32 @@ public sealed class OnlineMeterSurfaceTests
         return Task.CompletedTask;
     });
 
+    /// <summary>The owner's PREVIEW marker: the shell's title bar text and window title carry it only on the preview
+    /// profile (ccp-preview.ini beside the exe).</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task The_title_bar_says_PREVIEW_only_on_the_preview_profile(bool preview) => Run(() =>
+    {
+        var probe = MainShellWindow.PreviewTitle;
+        MainShellWindow.PreviewTitle = () => preview;
+        MainShellWindow? shell = null;
+        try
+        {
+            shell = new MainShellWindow();
+            var text = shell.FindControl<TextBlock>("TxtTitleBarVersion")!.Text!;
+            Assert.Equal(preview, text.EndsWith(" PREVIEW", StringComparison.Ordinal));
+            Assert.Equal(preview, shell.Title!.Contains("PREVIEW", StringComparison.Ordinal));
+            Assert.StartsWith("Conditioning Control Panel v", text);
+        }
+        finally
+        {
+            MainShellWindow.PreviewTitle = probe;
+            shell?.Close();
+        }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task The_title_bar_pill_shows_the_day_and_hides_off_the_rules() => Run(() =>
     {
