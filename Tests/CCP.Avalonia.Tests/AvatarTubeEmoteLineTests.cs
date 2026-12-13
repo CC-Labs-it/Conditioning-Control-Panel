@@ -306,6 +306,43 @@ public class AvatarTubeEmoteLineTests
         finally { tube.Close(); }
     });
 
+    /// <summary>Her 3D set on every mod (owner pick 2026-12-13, preview bug 31): Circe's Lock has no V2 row, so its tube
+    /// stays as it was until the player ticks her for it in the Customise window; then the tube plays her set, the
+    /// hanger opens, her look's reveal and bake answer there and the Prize Counter's two tabs read the same folder. The
+    /// tick taken off puts Circe's tube back.</summary>
+    [Fact]
+    public Task CircesLockGetsHerSetOnlyOnceTickedForIt() => WithEnv(async (service, root) =>
+    {
+        CoreMods.ActiveModIdProvider = () => "builtin-locked";   // WithEnv puts the provider back
+        service.Current.Avatar3dDoorHintSeen = true;
+        using var pack = Avatar3dTestPack.Build(WriteSet(Path.Combine(root, "her")));
+        var tube = new AvatarTubeWindow(null) { DressingFilesInstalled = () => true, DressingDoorChanged = _ => { } };
+        try
+        {
+            tube.Show(); await tube.RefreshRainPlayback();
+            Assert.NotEqual("avatar3d_emotes", tube.RainFolder);   // nobody's tube changes by itself
+            Assert.False(tube.HerSetOnTube());
+            Assert.False(tube.DressingDoorShown);
+            Assert.Null(AvatarTubeWindow.PlayableV2Folder(AvatarTubeWindow.HerV2Folder("builtin-locked")));
+
+            service.Current.Mod3dCompanion = new() { ["builtin-locked"] = true };
+            Dispatcher.UIThread.RunJobs();
+            await tube.RefreshRainPlayback();
+            Assert.Equal("avatar3d_emotes", tube.RainFolder);
+            Assert.True(tube.HerSetOnTube());
+            Assert.True(tube.DressingDoorShown);
+            Assert.Equal("avatar3d_emotes", AvatarTubeWindow.PlayableV2Folder(AvatarTubeWindow.HerV2Folder("builtin-locked")));
+            Assert.Null(AvatarTubeWindow.HerV2Folder("builtin-dronification"));   // the tick is per mod
+
+            service.Current.Mod3dCompanion = new();
+            Dispatcher.UIThread.RunJobs();
+            await tube.RefreshRainPlayback();
+            Assert.NotEqual("avatar3d_emotes", tube.RainFolder);
+            Assert.False(tube.DressingDoorShown);
+        }
+        finally { tube.Close(); }
+    });
+
     /// <summary>Her giggle aloud (owner pick 2026-12-10): the giggle clip names a pool of her recorded laughs and when
     /// the laugh starts (clip_timing.json); the tube plays one, decrypted from her pack into memory, at that start, never
     /// the same one twice in a row, only on a mod whose giggle sounds are on, and never once the clip changed or a panic
@@ -314,6 +351,7 @@ public class AvatarTubeEmoteLineTests
     public Task HerGiggleLaughsFromThePackWhereGigglesAreHeard() => WithEnv(async (service, root) =>
     {
         service.Current.MasterVolume = 60;
+        service.Current.Mod3dCompanion = new() { ["builtin-locked"] = true };   // Circe's Lock has her by the Customise tick only
         var her = WriteSet(Path.Combine(root, "her"));
         File.WriteAllText(Path.Combine(her, "clip_timing.json"), """
             { "talk_a": { "durationMs": 6000, "speakStartMs": 460, "speakEndMs": 3530 },
@@ -377,6 +415,10 @@ public class AvatarTubeEmoteLineTests
                 (await Giggle()).Fire();
             }
             Assert.Equal(3, played.Count);   // giggle sounds stay off on CCP Default and the Bambi mods
+
+            mod = "builtin-locked";   // ticked for her before the tube opened
+            (await Giggle()).Fire();
+            Assert.Equal(3, played.Count);   // her laughs belong to the mods that carry her: silent on a ticked mod, never borrowed
 
             mod = "builtin-sissyhypno";
             service.Current.MasterVolume = 0;

@@ -35,6 +35,10 @@ public partial class AvatarTubeWindow
     /// <summary>The mod the giggle rule asks about (a seam: tests pick the mod).</summary>
     internal Func<string?> ClipSoundMod = static () => CoreMods.ActiveModId;
 
+    /// <summary>Whether the mod's own registry row carries her set (a seam). A mod that has her only by the Customise
+    /// tick has no clips of hers, so she keeps quiet there (Core Avatar3dOnMod.LaughsSilenced).</summary>
+    internal Func<string?, bool> ClipSoundCarriesHer = static mod => !string.IsNullOrEmpty(EmoteGenerationFolder(mod, AvatarGenerationRule.V2));
+
     /// <summary>The last sound the clip played (tests), and whether one is waiting for its start.</summary>
     internal string? LastClipSound => _lastClipSound;
     internal bool ClipSoundPending => _clipSoundTimer != null;
@@ -66,7 +70,7 @@ public partial class AvatarTubeWindow
         {
             float gain = CompanionVoiceGain.Current(CompanionVoiceGain.BarkTrim);   // her laughs sit at her lines' loudness
             bool shown = IsAvatarVisibleOnScreen && !Windows.EmiDesk.EmiDeskService.Instance.AvatarMuted;
-            if (!ClipSound.MayPlay(ModAudioPolicy.SuppressesGiggleSfx(ClipSoundMod()), gain, CoreAudio.IsOutputSuppressed, shown, IsMuted,
+            if (!ClipSound.MayPlay(Avatar3dOnMod.LaughsSilenced(ClipSoundMod(), ClipSoundCarriesHer(ClipSoundMod())), gain, CoreAudio.IsOutputSuppressed, shown, IsMuted,
                     !SpokenAudioDone.IsCompleted || _speechLeadInPending, _lineHeldSilent, RainClock() - _cannedGiggleTick)) return;
             var name = ClipSound.Pick(pool, _lastClipSound, _random);
             if (name == null || ClipSoundSource(name) is not { } data) return;

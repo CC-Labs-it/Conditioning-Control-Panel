@@ -28,6 +28,22 @@ public class DressingRoomOutfitsTests
         Assert.Empty(ModManagerDialog.Outfit3dChoices(""));
     }
 
+    /// <summary>Owner pick 2026-12-13 (preview bug 31): the Customise window offers the 3D avatar tick only for a mod
+    /// whose own row does not carry her (Circe's Lock, a mod the player installed), while her set ships; the outfit
+    /// dropdown shows once an outfit is saved and she is on that mod, by its row or by the tick.</summary>
+    [Fact]
+    public void TheCustomiseWindowOffersHerOnAModWithoutHerAndTheOutfitRowFollowsTheTick()
+    {
+        const string Her = "avatar3d_emotes";
+        Assert.Equal((false, true), ModManagerDialog.Her3dRows(true, Her, false, 2));    // CCP Default: her row, no tick
+        Assert.Equal((false, false), ModManagerDialog.Her3dRows(true, Her, false, 0));   // nothing saved yet
+        Assert.Equal((true, false), ModManagerDialog.Her3dRows(true, null, false, 2));   // Circe's Lock, unticked
+        Assert.Equal((true, true), ModManagerDialog.Her3dRows(true, null, true, 2));     // ticked
+        Assert.Equal((false, false), ModManagerDialog.Her3dRows(false, null, true, 2));  // a build without her set
+        Assert.False(string.IsNullOrEmpty(ConditioningControlPanel.Localization.Loc.Get("modmgr_3d_on_mod")));
+        Assert.DoesNotContain("modmgr_", ConditioningControlPanel.Localization.Loc.Get("modmgr_3d_on_mod"));
+    }
+
     [Fact]
     public void SwitchingToAModPutsItsOutfitOnHer_KeepCurrentAndAnEmptySlotChangeNothing()
     {

@@ -3149,6 +3149,7 @@
   "modmgr_label_asset_preset": "Predefinição de mídia",
   "modmgr_label_3d_outfit": "Roupa 3D",
   "modmgr_3d_outfit_fmt": "Roupa {0}",
+  "modmgr_3d_on_mod": "Usar o avatar 3D no tubo deste mod",
   "modmgr_keep_current": "Manter o atual",
   "modmgr_recommended_fmt": "{0} (recomendado)",
   "modmgr_defaults_tooltip": "Carregado toda vez que você troca para este mod. Manter o atual não muda nada.",

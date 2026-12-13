@@ -10,7 +10,8 @@
 import { carrier } from '../../shared/carrier.js';
 import { bootStage, TINTS, HAIR_PRESETS, EYE_PRESETS, START_OUTFIT, timeline, mark, breath } from './boot.js';
 import { createShop, refusalText } from './shop.js';
-import { SLOT, CLASH, isUnder, putOnPieces, takesOff, takesOffLine, masterGain, cheapestOf, lookStep, putSlot, SLOTS_BASIC, SLOTS_PRIME } from './rules.js';
+import { SLOT, CLASH, isUnder, putOnPieces, takesOff, takesOffLine, masterGain, cheapestOf, lookStep, putSlot, SLOTS_BASIC, SLOTS_PRIME,
+  putOnWorn, keepWearable, withAppExcludes } from './rules.js';
 import { SKIN_PRESETS, NAIL_PRESETS, LIP_PRESETS, BLUSH_PRESETS, SHADOW_PRESETS } from '../viewer/stage/makeup.js';
 
 const $ = (id) => document.getElementById(id);
@@ -231,11 +232,12 @@ const worn = (id) => (cat.get(id)?.kind === 'hair' ? look.hair === id : cat.get(
 const underReplaced = (slot) => look.pieces.some((id) => { const s = cat.get(id).slot; return s === slot || s === 'uset'; });
 
 // same slot out; what the piece covers or replaces out; and a piece of underwear put on takes off what would hide it
-function putOn(id) { look.pieces = putOnPieces(look.pieces, id, cat); }
+// then the wear index's pairs (her own and the app's, bug 28), so the add-ons get only what can be worn together
+function putOn(id) { look.pieces = putOnWorn(look.pieces, id, cat, wearRule); }
 // What a pick would take off her, the room's slot rules and the wear index's excludes together (preview bug 16: the
 // over-knee boots took the jeans and belt off with no word). The card names it before the pick.
 const wearRules = new Map();
-const wearRule = (wid) => wearRules.get(wid) || null;
+const wearRule = (wid) => withAppExcludes(wearRules.get(wid) || null);
 const offFor = (id) => (look && cat.get(id)?.kind === 'piece' ? takesOff(look.pieces, id, cat, wearRule) : []);
 function takeOff(id) { look.pieces = look.pieces.filter((p) => p !== id); }
 
@@ -1327,6 +1329,7 @@ function fromRecord(rec) {
   if (!rec || rec.v !== 1 || !st) return null;
   const l = defaultLook();
   l.pieces = (Array.isArray(rec.parts) ? rec.parts : []).filter((id) => cat.get(id)?.kind === 'piece' && !cat.get(id).base);
+  l.pieces = keepWearable(l.pieces, cat, wearRule);   // a saved look holding two pieces that clash keeps the later one
   const h = 'h:' + (rec.hair || 'own');
   l.hair = cat.get(h)?.kind === 'hair' ? h : startHair(l.pieces);
   const t = rec.tints || {};

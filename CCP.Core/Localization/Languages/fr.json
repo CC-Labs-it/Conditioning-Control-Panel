@@ -3149,6 +3149,7 @@
   "modmgr_label_asset_preset": "Préréglage des médias",
   "modmgr_label_3d_outfit": "Tenue 3D",
   "modmgr_3d_outfit_fmt": "Tenue {0}",
+  "modmgr_3d_on_mod": "Utiliser l'avatar 3D dans le tube de ce mod",
   "modmgr_keep_current": "Garder l'actuel",
   "modmgr_recommended_fmt": "{0} (recommandé)",
   "modmgr_defaults_tooltip": "Chargé chaque fois que tu passes à ce mod. Garder l'actuel ne change rien.",

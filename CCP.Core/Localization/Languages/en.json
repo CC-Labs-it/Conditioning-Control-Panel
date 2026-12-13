@@ -4341,6 +4341,7 @@
   "modmgr_label_asset_preset": "Asset preset",
   "modmgr_label_3d_outfit": "3D outfit",
   "modmgr_3d_outfit_fmt": "Outfit {0}",
+  "modmgr_3d_on_mod": "Use the 3D avatar in this mod's tube",
   "modmgr_keep_current": "Keep current",
   "modmgr_recommended_fmt": "{0} (recommended)",
   "modmgr_defaults_tooltip": "Loaded every time you switch to this mod. Keep current changes nothing.",

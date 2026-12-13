@@ -113,8 +113,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             try
             {
-                var v2 = Views.AvatarTube.AvatarTubeWindow.PlayableV2Folder(
-                    Views.AvatarTube.AvatarTubeWindow.EmoteGenerationFolder(CoreMods.ActiveModId, AvatarGenerationRule.V2));
+                var v2 = Views.AvatarTube.AvatarTubeWindow.PlayableV2Folder(Views.AvatarTube.AvatarTubeWindow.HerV2Folder(CoreMods.ActiveModId));
                 return CounterTabsRule(RainV2Gate.On, v2, DressingRoom.FilesFolder() != null || Helpers.Avatar3dShipped.HasRoom);
             }
             catch (Exception ex) { Log.Debug("DressingRoom: counter tab check failed ({E})", ex.Message); return false; }

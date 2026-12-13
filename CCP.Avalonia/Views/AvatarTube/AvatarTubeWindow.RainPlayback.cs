@@ -37,7 +37,12 @@ public partial class AvatarTubeWindow
     /// <summary>The active mod's V2 folder from the registry, only while that set ships (her encrypted pack, or Rain's
     /// loose clips): a build without her source has no V2 slot, so the pill stays hidden and a saved "v2" plays the
     /// classic avatar. Tests point it at Rain's folder to drive her packs.</summary>
-    internal Func<string?, string?> V2FolderFor { get; set; } = static mod => PlayableV2Folder(EmoteGenerationFolder(mod, AvatarGenerationRule.V2));
+    internal Func<string?, string?> V2FolderFor { get; set; } = static mod => PlayableV2Folder(HerV2Folder(mod));
+
+    /// <summary>The mod's V2 folder before the shipped check: its registry row, or her set on a mod the player ticked in
+    /// the Customise window (Core Avatar3dOnMod, owner pick 2026-12-13, preview bug 31).</summary>
+    internal static string? HerV2Folder(string? mod)
+        => Avatar3dOnMod.V2Folder(EmoteGenerationFolder(mod, AvatarGenerationRule.V2), mod, CoreSettings.Current?.Mod3dCompanion, Helpers.Avatar3dShipped.EmotesFolder);
 
     /// <summary><paramref name="folder"/> when its emotes.json ships (Helpers.ShippedAsset: loose, or her pack), else null.</summary>
     internal static string? PlayableV2Folder(string? folder)
@@ -49,7 +54,7 @@ public partial class AvatarTubeWindow
 
     private void WatchRainSettings() { _rainSettings = CoreSettings.Current; _rainSettings.PropertyChanged += RainSettingsChanged; PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateRainVisibility(IsVisible); }; }
     private void RainSettingsChanged(object? sender, PropertyChangedEventArgs e) {
-        if (e.PropertyName is nameof(AppSettings.AvatarGeneration) or nameof(AppSettings.RainPackHash))
+        if (e.PropertyName is nameof(AppSettings.AvatarGeneration) or nameof(AppSettings.RainPackHash) or nameof(AppSettings.Mod3dCompanion))
             RunOnAvatar(() => { if (!_avatarSetsClosed) _ = RefreshRainPlayback(); });
     }
     private static (string modId, string generation, string folder)[]? _registeredEmoteGenerations;
