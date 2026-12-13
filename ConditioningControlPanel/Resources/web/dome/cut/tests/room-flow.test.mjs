@@ -269,7 +269,7 @@ test('deal.js: no added target in a bar that follows a full bar', () => {
   }
   const args = { plan, beats, per: 4, difficulty: 'hard', id: 'breath', breathAt: 4 };
   const without = dealPlan({ ...args, breathe: false }), withB = dealPlan(args);
-  const barOf = (t) => Math.floor(Math.round((t - 1) / 0.5) / 4);
+  const barOf = (t) => Math.floor(Math.floor((t - 1) / 0.5 + 1e-6) / 4);   // pass 25: an eighth belongs to the beat before it
   const count = (p, b, extra) => p.filter((e) => barOf(e.popAt) === b && (!extra || e.extra)).length;
   assert.ok(count(without, 3, true) > 0 || count(without, 11, true) > 0, 'without the breath the bar after a full one is dealt into');
   for (let b = 1; b < 40; b++) if (count(withB, b - 1) >= 4) assert.equal(count(withB, b, true), 0, 'bar ' + b + ' breathes');

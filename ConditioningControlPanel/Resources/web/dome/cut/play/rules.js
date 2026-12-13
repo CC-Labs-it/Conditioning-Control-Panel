@@ -346,7 +346,7 @@ export function firstOwnBeat(grid, t) {
  * smaller with a small overshoot. A lone card floats: CARD_TRAVEL is how long it takes from its kick to the edge.
  */
 export const FLIGHT = Object.freeze({ bowM: 0.32, liftM: 0.2, spinRad: Math.PI * 0.55, birthS: 0.22, ease: 2 });
-export const CARD_TRAVEL = Object.freeze({ beats: 6, leastS: 2.4 });
+export const CARD_TRAVEL = Object.freeze({ beats: 8, leastS: 3.1 });   // pass 25 (LEVELS): about 30 % slower (was 6 beats, 2.4 s)
 
 /** When a lone card ripening on popAt reaches the edge: on the beat CARD_TRAVEL.beats after its kick, or the first after that leastS on. */
 export function travelEnd(grid, popAt) {

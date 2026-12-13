@@ -71,8 +71,8 @@ export const PLAN = Object.freeze({
   azDeg: 30,              // targets appear within this of straight ahead (PLAY allows 42)
   elDeg: [2, 22],         // and between these heights (PLAY allows -8..28)
   panClear: 0.35,         // a sound this far to one side picks the target's side
-  cardTravelBeats: 5,     // a lone card floats from its kick to the edge in at least this many beats (play/rules.js CARD_TRAVEL),
-  cardTravelS: 2.4,       // never faster than this, arriving on a backbeat (a snare: it ripened on a kick)
+  cardTravelBeats: 7,     // a lone card floats from its kick to the edge in at least this many beats (play/rules.js CARD_TRAVEL),
+  cardTravelS: 3.1,       // never faster than this, arriving on a backbeat (a snare: it ripened on a kick); pass 25: 5 beats and 2.4 s before, about 30 % slower
   cardEdgeS: 0.95,        // then waits and dissolves this long (play/rules.js EDGE_S)
   landBeats: 4,           // a card may wait this many beats more to land on a snare
 });

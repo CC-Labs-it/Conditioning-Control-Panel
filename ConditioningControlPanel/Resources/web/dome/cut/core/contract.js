@@ -603,7 +603,7 @@ export const PLAY = Object.freeze({
   aimConeDeg: 2.5,             // a shot this near a target's edge still hits it (wider for the far ones is the lane's call)
   flashCards: 3,               // the cards a flash bubble throws when it is shot
   // round 5: bubbles come at the player, and the later one pops the more it costs
-  approachBeats: 8,            // a bubble reaches the edge this many beats after its kick, and pops itself there
+  approachBeats: 11,           // a bubble reaches the edge this many beats after its kick, and pops itself there (pass 25: 8 to 11, about 30 % slower)
   powerFloor: 0.25,            // the mildest a payload gets (a bubble shot the frame it appears), as a share of full
 });
 
@@ -673,9 +673,9 @@ function makeLiveCards() {
 /** Round 10: the three difficulties of mode 'play'. 'easy' is every level as it was made. */
 export const DIFFICULTIES = Object.freeze(['easy', 'medium', 'hard']);
 export const DIFFICULTY = Object.freeze({
-  easy: Object.freeze({ targets: 1, effects: 0, perBar: 4, inAir: 4, approach: 1 }),
-  medium: Object.freeze({ targets: 1.6, effects: 0.5, perBar: 6, inAir: 6, approach: 0.85 }),   // guesses, to tune on the owner's hands
-  hard: Object.freeze({ targets: 2.4, effects: 0.6, perBar: 8, inAir: 8, approach: 0.7 }),
+  easy: Object.freeze({ targets: 2.1, cards: 0.72, perBar: 6, inAir: 12, approach: 1 }),
+  medium: Object.freeze({ targets: 3.4, cards: 0.68, perBar: 8, inAir: 13, approach: 0.85 }),   // pass 25: guesses, to tune on the owner's hands
+  hard: Object.freeze({ targets: 5.3, cards: 0.66, perBar: 10, inAir: 15, approach: 0.7 }),
 });
 
 /** Round 9: the modes. 'play' is the game; the other three are theater. */

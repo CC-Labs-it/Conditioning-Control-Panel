@@ -182,7 +182,7 @@ test('THE RULE: a card is hit far away on its kick, travelling, and close at the
   ]);
   const h = await mountIt(s);
   const want = [{ id: null }, { id: null }, { id: null }];
-  await frames(s, h, 14, (t) => {
+  await frames(s, h, 17, (t) => {
     for (const c of h.api.targets().cards) {
       if (Math.abs(c.popAt - 3.0) < 1e-6 && t >= 3.0 && !want[0].id) { want[0].id = c.id; h.api.fireAt(c, 'left', HAND); }
       if (Math.abs(c.popAt - 6.0) < 1e-6 && t >= 7.2 && !want[1].id) { want[1].id = c.id; h.api.fireAt(c, 'right', HAND); }
@@ -445,7 +445,7 @@ test('round 5: a bubble comes at the player from its first frame to its last, sh
   s.cut.on('spawn', (e) => { if (e.popAt < 1.5) h.api.fireAt(e.point, 'right', HAND); });
   const seen = [];
   let fired = false, edgeAt = 0;
-  await frames(s, h, 8, (t, dt) => {
+  await frames(s, h, 10, (t, dt) => {
     const b = h.api.targets().bubbles.find((x) => Math.abs(x.popAt - 1.8) < 1e-6);
     if (!b || fired) return;
     edgeAt = b.edgeAt;
@@ -480,9 +480,9 @@ test('round 5: the later a bubble is shot the more power it carries, on its pop 
     { type: 'bubble', kind: 'subliminal', at: 15.78, popAt: 16.2, az: 10, el: 10 },
   ]);
   const h = await mountIt(s);
-  const when = { 1.8: (b) => b.popAt, 9.0: (b) => b.popAt + 2.4, 16.2: (b) => b.edgeAt - 0.1 };
+  const when = { 1.8: (b) => b.popAt, 9.0: (b) => b.popAt + 3.3, 16.2: (b) => b.edgeAt - 0.1 };
   const done = new Set();
-  await frames(s, h, 22, (t) => {
+  await frames(s, h, 25, (t) => {
     for (const b of h.api.targets().bubbles) {
       const key = Object.keys(when).find((k) => Math.abs(b.popAt - Number(k)) < 1e-6);
       if (key && !done.has(key) && t >= when[key](b)) { done.add(key); h.api.fireAt(b, 'left', { x: 0, y: 0, z: 0 }); }
@@ -507,7 +507,7 @@ test('round 5: an unshot bubble pops itself at the edge at power 1, with no scor
   s.cut.score.combo = 6; s.cut.score.best = 6;
   let before = null, atPop = null;
   s.cut.on('pop', () => { atPop = { ...s.cut.score }; });
-  await frames(s, h, 8, () => { if (!atPop) before = { ...s.cut.score }; });
+  await frames(s, h, 10, () => { if (!atPop) before = { ...s.cut.score }; });
   const pop = s.events.pop[0];
   assert.ok(pop, 'it popped');
   assert.deepEqual([pop.by, pop.power, pop.onBeat, pop.hand, pop.kind], ['edge', 1, false, null, 'glitch']);
@@ -574,7 +574,7 @@ test('round 8: an unshot flash bubble bursts its cards out at the edge, thrown o
   const h = await mountIt(s);
   let thrown = null;
   const most = {};
-  await frames(s, h, 11, () => {
+  await frames(s, h, 14, () => {
     const T = h.api.targets().cards.filter((c) => c.src === 'flash');
     if (!thrown && T.length) thrown = T;
     for (const c of T) most[c.id] = Math.max(most[c.id] || 0, c.dist);
