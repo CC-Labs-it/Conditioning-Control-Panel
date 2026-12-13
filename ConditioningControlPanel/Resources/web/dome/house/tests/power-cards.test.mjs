@@ -29,9 +29,9 @@ const { createMoments, gripsGoHome, POWER, GRIPS_S } = await import('../flow.js'
 const cutC = await import('../../cut/core/contract.js');
 const flowC = await import('../../cut/core/flow.js');
 const { STILL, RUSH, MULT } = cutC;
-// lane BLADE's LASER, wherever it lands at the merge; the design's 4 bars until then
-const LASER = cutC.LASER || flowC.LASER || null;
-const LASER_BARS = LASER ? LASER.bars : 4;
+// lane BLADE's LASER (landed with the pass 22 merge): c7's bars pin to the real constant
+const LASER = cutC.LASER;
+const LASER_BARS = LASER.bars;
 
 const texts = [];
 function stubCanvas(w, h) {

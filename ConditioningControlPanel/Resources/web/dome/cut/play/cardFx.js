@@ -171,6 +171,7 @@ export function createCardFx({ THREE }) {
         crack(px + f.x * 0.004, py + f.y * 0.004, pz + f.z * 0.004, x1 + f.x * 0.004, y1 + f.y * 0.004, z1 + f.z * 0.004, plan.crackW * (hh / 0.21), plan.gold, view);
       }
     }
+    if (h.seam) return plan;   // pass 22 (BLADE): a laser cut is one seam of light along the stroke, no hit flash
     const R = hh * plan.ringR;
     ring(px, py, pz, R * 0.12, R, (0.01 * (hh / 0.21) + 0.003) * view, 0.45, hot, plan.gold ? 0.62 : 0.46);
     if (plan.rings > 1) ring(px, py, pz, R * 0.3, R * 1.6, (0.007 * (hh / 0.21) + 0.002) * view, 0.62, C.gold, 0.36, 0.07);
