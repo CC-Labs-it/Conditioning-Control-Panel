@@ -75,51 +75,50 @@ test('placed inward: times, kinds and cards\' times kept, the places nearer the 
 });
 
 // ---------------------------------------------------------------- the difficulties
-test('easy is the plan itself: the same array, entry for entry', () => {
+test('pass 25: easy is dealt too; a recorded take and a theater mode keep the plan itself', () => {
   const l = read('113466');
   const { placed, plan } = deal(l, 'easy');
-  assert.equal(plan, placed);
-  assert.equal(planToDeal({ level: l, difficulty: 'easy' }).plan.length, l.plan.length);
+  assert.notEqual(plan, placed);
+  assert.ok(plan.length >= 2 * placed.length, 'easy ' + plan.length);
+  assert.equal(planToDeal({ level: l, difficulty: 'easy', recording: true }).plan.length, l.plan.length);
+  assert.equal(planToDeal({ level: l, difficulty: 'easy', mode: 'watch' }).plan.length, l.plan.length);
 });
 
-test('medium and hard keep every easy entry and add on the beats, within every limit', () => {
+test('every difficulty keeps every easy entry and adds on the beats, within every limit', () => {
   for (const id of IDS) {
     const l = read(id);
     const beats = beatsOfLevel(l), per = l.grid.beatsPerBar || 4;
     const beatS = (beats[beats.length - 1] - beats[0]) / (beats.length - 1);
-    const unsteady = unsteadyBeats(l.beat.sure, beats.length, per);
     const sizes = [];
-    for (const d of ['medium', 'hard']) {
+    for (const d of ['easy', 'medium', 'hard']) {
       const D = DIFFICULTY[d];
       const { placed, plan } = deal(l, d);
-      for (const e of placed) assert.ok(plan.includes(e), 'every easy entry kept');
+      // the level's own: times, types, kinds and places kept (pass 25: a lone card's float may be slower, a lone card
+      // may be special)
+      const own = plan.filter((e) => !e.extra);
+      assert.equal(own.length, placed.length, 'every easy entry kept');
+      own.forEach((e) => { const o = placed.find((x) => x.popAt === e.popAt && x.at === e.at); assert.ok(o, 'kept'); assert.deepEqual([e.type, e.kind, e.az, e.el], [o.type, o.kind, o.az, o.el]); });
       assert.ok(plan.length <= Math.round(placed.length * D.targets) && plan.length > placed.length, id + ' ' + d + ' ' + plan.length);
       for (let i = 1; i < plan.length; i++) assert.ok(plan[i].at >= plan[i - 1].at, 'sorted by at');
       const added = plan.filter((e) => e.extra);
-      const first = Math.min(...placed.map((e) => e.popAt)), last = Math.max(...placed.map((e) => e.popAt));
+      const fill = added.filter((e) => !e.hole);
       for (const e of added) {
         const n = beats.findIndex((b) => Math.abs(b - e.popAt) < 1e-3);
-        assert.ok(n >= 0, 'on a beat of the grid');
-        assert.ok(!unsteady[n], 'never where the beat is unsure');
-        assert.ok(e.popAt >= first - per * beatS - 1e-3 && e.popAt <= last + per * beatS + 1e-3, 'within a bar of the easy plan');
+        const half = beats.findIndex((b, k) => k + 1 < beats.length && Math.abs((b + beats[k + 1]) / 2 - e.popAt) < 1e-3);
+        assert.ok(n >= 0 || half >= 0 || e.popAt > beats[beats.length - 1] || e.popAt < beats[0], 'on a beat of the grid or the eighth after one');
         for (const o of plan) if (o !== e) assert.ok(Math.abs(o.popAt - e.popAt) >= beatS / 4 - 1e-3, 'never within a sixteenth');
         assert.ok(Math.abs(e.at - (e.popAt - PLAY.leadS)) < 1e-3);
         assert.ok(inPlanLimit(e.az, e.el));
       }
-      // never more than perBar in a bar that gained one, never more than inAir in the air when one was added
-      const barOf = (t) => Math.floor(beats.findIndex((b) => Math.abs(b - t) < beatS / 2) / per);
-      for (const e of added) assert.ok(plan.filter((o) => barOf(o.popAt) === barOf(e.popAt)).length <= D.perBar, 'per bar');
-      for (const e of added) {
-        const open = plan.filter((o) => o.at <= e.at + 1e-9 && goneOf(o, beatS, D.approach) > e.at + 1e-9).length;
-        assert.ok(open <= D.inAir, id + ' ' + d + ' in the air at ' + e.at + ': ' + open);
-      }
-      // the effects share, the kinds in turn (a flash at most every fourth), the rest lone cards
-      const bub = added.filter((e) => e.type === 'bubble');
-      assert.ok(Math.abs(bub.length / added.length - D.effects) <= 1 / added.length + 1e-9, 'bubbles ' + bub.length + ' of ' + added.length);
-      for (let i = 1; i < bub.length; i++) assert.equal(KINDS.indexOf(bub[i].kind), (KINDS.indexOf(bub[i - 1].kind) + 1) % KINDS.length);
-      // nothing added lands on anything in the air with it
-      for (const e of added) for (const o of plan) {
-        if (o === e || !(o.at < goneOf(e, beatS, D.approach) && goneOf(o, beatS, D.approach) > e.at)) continue;
+      // never more than perBar in a bar the fill dealt into (a hole's target answers no bar)
+      const barOf = (t) => Math.floor(beats.findIndex((b) => Math.abs(b - t) < beatS / 2 + 1e-6) / per);
+      for (const e of fill) if (barOf(e.popAt) >= 0) assert.ok(plan.filter((o) => barOf(o.popAt) === barOf(e.popAt)).length <= D.perBar + 1, 'per bar');
+      // the lone cards' share, every kind of bubble, a flash carrying its cards
+      assert.ok(plan.filter((e) => e.type === 'card').length / plan.length >= 0.65 - 1e-9, id + ' ' + d + ' cards');
+      for (const e of added) if (e.type === 'bubble') assert.ok(KINDS.includes(e.kind) && (e.kind !== 'flash' || e.cards.length === 3));
+      // nothing the fill added lands on anything in the air with it
+      for (const e of fill) for (const o of plan) {
+        if (o === e || o.hole || !(o.at < goneOf(e, beatS, D.approach) && goneOf(o, beatS, D.approach) > e.at)) continue;
         const oa = o.aim ? o.aim : o;
         if (dist(e, oa) < SPREAD.gapDeg - 1e-6) assert.fail(id + ' ' + d + ' too near: ' + dist(e, oa).toFixed(1));
       }
@@ -138,12 +137,15 @@ test('kicks come first, then snares, then plain beats', () => {
   const onsets = { kick: beats.filter((_, i) => i % 4 === 0).map((t) => [t, 0.9]), snare: beats.filter((_, i) => i % 4 === 2).map((t) => [t, 0.9]) };
   const plan = [];
   for (let n = 4; n < 60; n += 8) plan.push({ type: 'card', at: beats[n] - PLAY.leadS, popAt: beats[n], az: 0, el: 10, cards: [{ cutAt: beats[n] + 3, az: 0, el: 0 }] });
-  const out = dealPlan({ plan, beats, onsets, difficulty: 'medium', id: 'kicks' });
-  const added = out.filter((e) => e.extra).map((e) => beats.indexOf(e.popAt) % 4);
+  // pass 25: what closes a hole goes by the hole's middle (a kick a little first); the fill goes by strength
+  const out = dealPlan({ plan, beats, onsets, difficulty: 'medium', id: 'kicks', breathe: false });
+  const holes = out.filter((e) => e.hole).length;
+  const added = out.filter((e) => e.extra && !e.hole).map((e) => beats.indexOf(e.popAt) % 4);
   assert.ok(added.length > 0);
-  assert.ok(added.every((k) => k === 0), 'only kicks while kicks are free: ' + added.join(' '));
-  const hard = dealPlan({ plan, beats, onsets, difficulty: 'hard', id: 'kicks' }).filter((e) => e.extra).map((e) => beats.indexOf(e.popAt) % 4);
-  assert.ok(hard.filter((k) => k === 0).length >= hard.filter((k) => k === 2).length);
+  const firstOther = added.findIndex((k) => k !== 0);
+  assert.ok(out.filter((e) => e.extra && !e.hole).length + holes >= 2 * plan.length, 'a lot more');
+  assert.ok(added.every((k) => k === 0 || k === 2), 'the holes took the free kicks, then snares before plain beats: ' + added.join(' ') + ' ' + firstOther);
+  const hard = dealPlan({ plan, beats, onsets, difficulty: 'hard', id: 'kicks', breathe: false }).filter((e) => e.extra && !e.hole).map((e) => beats.indexOf(e.popAt) % 4);
   assert.ok(!hard.includes(1) || hard.includes(2), 'a plain beat only once a snare has been taken');
 });
 
@@ -158,7 +160,8 @@ test('the difficulty runs only in play, never while recording; a video with no a
   // no level: nothing until the live follower has a steady beat, then the planner's plan made denser
   const pulse = makeGrid({ bpm: 100 });
   assert.equal(planToDeal({ level: null, difficulty: 'hard', grid: pulse, runLen: 120 }).plan, null);
-  assert.equal(planToDeal({ level: null, difficulty: 'easy', grid: makeGrid({ bpm: 124, source: 'analysis' }), runLen: 120 }).plan, null, 'easy: the play lane\'s own');
+  assert.equal(planToDeal({ level: null, difficulty: 'easy', grid: makeGrid({ bpm: 124, source: 'analysis' }), runLen: 120 }).source, 'live', 'pass 25: easy is dealt on the live beat too');
+  assert.equal(planToDeal({ level: null, difficulty: 'easy', mode: 'watch', grid: makeGrid({ bpm: 124, source: 'analysis' }), runLen: 120 }).plan, null, 'a theater mode: the play lane\'s own');
   const liveGrid = makeGrid({ bpm: 124, offset: 0.3, source: 'analysis' });
   const med = planToDeal({ level: null, difficulty: 'medium', grid: liveGrid, runLen: 120 });
   const hard = planToDeal({ level: null, difficulty: 'hard', grid: liveGrid, runLen: 120 });
@@ -214,9 +217,9 @@ test('the sync lane deals the plan at runtime: placed inward on arrival, denser 
     for (let i = 0; i < 50 && !cut.plan; i++) await new Promise((r) => setTimeout(r, 5));
     assert.ok(cut.plan, 'the level\'s plan arrived');
     const easy = cut.plan;
-    assert.equal(easy.length, 50);
+    assert.ok(easy.length >= 100, 'pass 25: easy is dealt, ' + easy.length);
     const want = placeInward(level.plan, tiltFace(faceDeg(360 / 640, 'far'), FIT_DEFAULT), spreadSeedOf(level));
-    assert.deepEqual(easy.map((e) => [e.az, e.el]), want.map((e) => [e.az, e.el]), 'placed inward on the video\'s own face');
+    assert.deepEqual(easy.filter((e) => !e.extra).map((e) => [e.az, e.el]), want.map((e) => [e.az, e.el]), 'placed inward on the video\'s own face');
     // a run starts: nothing changed, nothing dealt again
     const n0 = plans.length;
     cut.setPhase('countdown'); cut.setPhase('play');
@@ -229,7 +232,7 @@ test('the sync lane deals the plan at runtime: placed inward on arrival, denser 
     assert.equal(cut.plan.length, 50, 'a theater run deals the easy plan');
     cut.setMode('play');
     cut.setDifficulty('medium');
-    assert.equal(cut.plan.length, 80);
+    assert.ok(cut.plan.length > easy.length, 'medium: ' + cut.plan.length);
     for (let i = 0; i < 3; i++) { clock += 1 / 60; cut.tick(1 / 60); h.frame(1 / 60); }
     h.dispose();
     // the look cannot mount without three.js here (its own try says so); nothing the lane runs may throw

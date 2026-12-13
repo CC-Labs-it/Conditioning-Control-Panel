@@ -65,6 +65,7 @@ import { chooseLevel, gridFor, showFor } from './hand.js';
 import { createToneRoom, seedOf, PINK_WHEEL } from './tone.js';
 import { STILL_CROSS, roomRate } from './room.js';   // pass 20 (lane ROOM): the Stillness's room
 import { planToDeal, dealStats } from './deal.js';   // round 10 (lane LEVELS): the places nearer the middle, the difficulties
+import { forcedVariant } from '../core/variants.js';   // pass 25 (lane LEVELS): the variant= switch, honoured in the deal too
 import { faceDeg } from './heart.js';
 import { fitStore, tiltFace } from './screenFit.js';   // pass 22 (lane READY): the seated default and the player's tilt
 import { stretchFits } from '../stream/stretch.js';   // round 14 (lane POOL-B): a level that is one stretch of a longer video
@@ -241,11 +242,12 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   function deal() {
     if (disposed) return;
     const face = faceNow();
-    const key = [trackNo, level ? String(level.id) : '-', face.halfAz.toFixed(2), face.el.toFixed(2), cut.mode, cut.recording ? 1 : 0, cut.difficulty, liveKey()].join('|');
+    const forced = forcedVariant('?' + q.toString());
+    const key = [trackNo, level ? String(level.id) : '-', face.halfAz.toFixed(2), face.el.toFixed(2), cut.mode, cut.recording ? 1 : 0, cut.difficulty, liveKey(), forced || ''].join('|');
     if (key === dealKey) return;
     dealKey = key;
     const r = planToDeal({ level, mode: cut.mode, recording: !!cut.recording, difficulty: cut.difficulty, grid: cut.grid, face, runLen: runLen(),
-      id: cut.track && cut.track.id != null ? String(cut.track.id) : 'free' });
+      id: cut.track && cut.track.id != null ? String(cut.track.id) : 'free', forced });
     st.deal.deals++;
     st.deal.source = r.source; st.deal.difficulty = cut.difficulty;
     if (!level && r.plan == null) {

@@ -108,18 +108,18 @@ test('easy flies exactly today, hard flies in over 6 beats; a flash bubble still
  */
 function hardPlan(from = 3, to = 63) {
   const D = DIFFICULTY.hard, air = [], out = [], perBar = new Map();
-  const kinds = ['subliminal', 'spiral', 'glitch', 'flash'];
+  const kinds = ['subliminal', 'spiral', 'glitch', 'subliminal', 'spiral', 'flash'];   // pass 25: a flash every sixth bubble (deal.js DEAL.flashGap)
   let n = 0, nb = 0;
   for (let t = from; t < to; t += BEAT / 2) {
     const popAt = t;
-    const type = [1, 0, 1, 0, 1][n % 5] ? 'bubble' : 'card';
+    const type = [1, 0, 0][n % 3] ? 'bubble' : 'card';   // pass 25 (LEVELS): a third bubbles, as the deal leaves at most
     const gone = type === 'bubble' ? popAt + PLAY.bubbleLifeBeats * BEAT : travelEnd(null, popAt) + 0.95;
     const bar = Math.floor(popAt / (4 * BEAT));
     if ((perBar.get(bar) || 0) >= D.perBar) continue;
     if (air.filter((g) => g[0] < gone && g[1] > popAt - PLAY.leadS).length >= D.inAir) continue;
     air.push([popAt - PLAY.leadS, gone]);
     perBar.set(bar, (perBar.get(bar) || 0) + 1);
-    out.push({ type, kind: type === 'bubble' ? kinds[nb++ % 4] : undefined, at: popAt - PLAY.leadS, popAt, az: ((n * 7) % 9 - 4) * 7, el: 4 + (n % 4) * 6, cards: [] });
+    out.push({ type, kind: type === 'bubble' ? kinds[nb++ % kinds.length] : undefined, at: popAt - PLAY.leadS, popAt, az: ((n * 7) % 9 - 4) * 7, el: 4 + (n % 4) * 6, cards: [] });
     n++;
   }
   return out;
