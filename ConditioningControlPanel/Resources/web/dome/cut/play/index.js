@@ -2071,7 +2071,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   offs.push(cut.on('lasercharge', (e) => {
     if (!e || !e.ready || auto) return;
     const p = laserRingAt(!!xr.presenting);
-    if (p) ring(p.x, p.y, p.z, LASER_RING.r * 0.6, LASER_RING.r * 3.2, 0.003, 0.6, C.second, 0.55);
+    if (p) ring(p.x, p.y, p.z, LASER_RING.r * 0.6, LASER_RING.r * 3.2, 0.003, 0.6, READY_AIM.orange, 0.55);   // pass 24 (director): the Laser's ready colour
     if (xr.presenting && typeof xr.haptic === 'function') {
       try { xr.haptic('right', 0.3, 18); } catch (err) { /* ignore */ }
       const k = echoes.find((q) => !q.live); if (k) { k.live = true; k.wait = 0.13; k.hand = 'right'; k.i = 0.3; k.ms = 18; }

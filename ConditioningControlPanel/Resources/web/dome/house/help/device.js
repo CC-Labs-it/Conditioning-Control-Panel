@@ -36,7 +36,7 @@ import { COPY } from '../contract.js';
 // yellow; laser is the Laser's grip and swing, a coral red (the beam itself takes the niche's second colour, which no
 // card can follow, so this is a fixed stand-in for the owner to judge)
 export const INK = Object.freeze({ options: '#ffe14d', trigger: '#5ee6ff', stick: '#8dff9d', look: '#c8a8ff', info: '#ffb3d9',
-  still: '#ffc06b', laser: '#ff7a5c' });
+  still: '#4d94ff', laser: '#ff8a33' });   // pass 24 (director): the ready colours of the game, blue for the slow-mo and orange for the Laser
 const HUE = Object.freeze({ look: 'look', aim: 'look', trigger: 'trigger', stickLR: 'stick', stickUD: 'stick', options: 'options',
   gripL: 'still', gripR: 'laser', swing: 'laser' });
 export const colorOf = (control) => INK[HUE[control] || 'info'];
