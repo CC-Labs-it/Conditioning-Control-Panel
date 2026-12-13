@@ -26,6 +26,7 @@ public static class SnowEdges
     private readonly record struct RawCand(Found Found, bool Forced, bool Button);
     private static readonly List<RawCand> Raw = new();
     internal static bool HasArea(Rect r) => r.Width > 0 && r.Height > 0;
+    internal static bool HasOwnHand(Control c) => c.IsSet(InputElement.CursorProperty) && IsHand(c.Cursor);
     private static bool IsHand(Cursor? c) => c != null && string.Equals(c.ToString(), nameof(StandardCursorType.Hand), StringComparison.OrdinalIgnoreCase);
     internal static bool IsDecoration(string? s) => !string.IsNullOrEmpty(s) && (s.Contains("Badge", StringComparison.OrdinalIgnoreCase) || s.Contains("Star", StringComparison.OrdinalIgnoreCase) || s.Contains("Premium", StringComparison.OrdinalIgnoreCase));
     private static bool EndsWithAny(string s) => s.EndsWith("Card", StringComparison.Ordinal) || s.EndsWith("Tile", StringComparison.Ordinal) || s.EndsWith("Pill", StringComparison.Ordinal) || s.EndsWith("Chip", StringComparison.Ordinal) || s.EndsWith("Banner", StringComparison.Ordinal);
@@ -33,7 +34,10 @@ public static class SnowEdges
     {
         if (c is Panel or ItemsControl or ScrollViewer or Separator or global::Avalonia.Controls.Presenters.ScrollContentPresenter || IsDecoration(c.GetType().Name) || IsDecoration(c.Name)) return false;
         if (c is Button) return c is not CheckBox and not RepeatButton;
-        if (c is Border bd && IsHand(bd.Cursor) && bd.CornerRadius.TopLeft >= 6 && bd.Bounds.Width >= 60 && bd.Bounds.Height >= 40) return true;
+        // The hand must be the Border's own: Avalonia's Cursor inherits (WPF's does not), so every rounded Border inside a
+        // hand-cursor card read as a card of its own (preview bug 20: the launcher Play button's two template Borders
+        // made the game card a container and won its snow; an on feature card's glow layer, covered by the card, took it).
+        if (c is Border bd && HasOwnHand(bd) && bd.CornerRadius.TopLeft >= 6 && bd.Bounds.Width >= 60 && bd.Bounds.Height >= 40) return true;
         return EndsWithAny(c.GetType().Name) ? c is not Window : !string.IsNullOrEmpty(c.Name) && (EndsWithAny(c.Name) || c.Name.Contains("Card", StringComparison.Ordinal));
     }
     internal static void Find(Visual root, Visual layer, List<Found> into, ISet<string>? names = null, IDictionary<string, Control>? named = null) { into.Clear(); Raw.Clear(); Walk(root, layer, new Rect(-1e6, -1e6, 2e6, 2e6), Raw, names, named); foreach (int i in Leaves(Raw.ConvertAll(c => new Cand(c.Found.Bounds, c.Forced, c.Button)))) { if (into.Count >= MaxEdges) break; into.Add(Raw[i].Found); } }

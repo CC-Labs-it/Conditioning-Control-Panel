@@ -6583,7 +6583,7 @@
   "set2_data_factory_reset_keeps": "이미지, 영상, 사운드, 콘텐츠 팩, 모드, 계정은 전부 그대로예요. 예전 설정 파일은 새 파일 옆에 남아 있어서 직접 되돌릴 수 있어요.",
   "set2_btn_factory_reset": "☠️ 초기화…",
   "set2_tooltip_factory_reset": "모든 설정을 기본값으로 되돌리고 재시작해요. 미디어, 팩, 모드, 계정은 그대로예요.",
-  "set2_data_delete_account_body": "계정 삭제는 CCP 계정을 서버에서 영구히 지웁니다. 레벨, XP, 업적, 통계도 함께 사라져요. 되돌릴 수 없어요.",
+  "set2_data_delete_account_body": "계정 삭제는 CCP 계정을 서버에서 영구히 지웁니다. 레벨, XP, 업적, 통계도 함께 사라져요. 이 작업은 되돌릴 수 없습니다.",
   "set2_data_delete_account_keeps": "이 PC의 설정, 이미지, 영상, 사운드, 콘텐츠 팩, 모드는 그대로 남아요.",
   "set2_btn_delete_account": "🗑️ 계정 삭제…",
   "set2_reset_dialog1_title": "초기화",

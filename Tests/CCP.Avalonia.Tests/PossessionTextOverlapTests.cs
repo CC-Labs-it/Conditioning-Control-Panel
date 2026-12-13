@@ -57,7 +57,7 @@ public class PossessionTextOverlapTests
     }
 
     private sealed record Room(TextBlock Title, Frames Frames, PossessionRuntime Runtime, HeadEffect Haunt,
-        RetitleEffect Retitle, PossessionContext Context)
+        RetitleEffect Retitle, PossessionContext Context, string Original = PossessionTextOverlapTests.Original)
     {
         public bool StartHaunt() => Runtime.TryApply(Haunt, new(Title, PossessionRole.Label, "title"), directed: true);
 
@@ -66,13 +66,14 @@ public class PossessionTextOverlapTests
             Assert.True(Retitle.CanApply(Context, null));
             Retitle.ApplyAsync(Context, null, CancellationToken.None).GetAwaiter().GetResult();
             Assert.NotEqual(Original, Title.Text);
+            Assert.NotEqual(Original, Context.Host is IAvaloniaPossessionHost { PossessionWindow: { } w } ? w.Title : null);
         }
 
         public void EndRetitle() => Retitle.UndoAsync(TimeSpan.Zero).GetAwaiter().GetResult();
         public void EndHaunt() => Runtime.Return(Haunt, TimeSpan.Zero).GetAwaiter().GetResult();
     }
 
-    private static void InRoom(string hauntId, Action<Room> body) => AvaloniaTestDispatcher.Run(() =>
+    private static void InRoom(string hauntId, Action<Room> body, string original = Original) => AvaloniaTestDispatcher.Run(() =>
     {
         if (Application.Current is null)
             AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
@@ -80,8 +81,8 @@ public class PossessionTextOverlapTests
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
 
-        var title = new TextBlock { Name = "TxtTitleBarVersion", Text = Original, Width = 200, Height = 30 };
-        var window = new Window { Width = 400, Height = 300, Title = Original, Content = title };
+        var title = new TextBlock { Name = "TxtTitleBarVersion", Text = original, Width = 200, Height = 30 };
+        var window = new Window { Width = 400, Height = 300, Title = original, Content = title };
         var scope = new NameScope();
         NameScope.SetNameScope(window, scope);
         scope.Register(title.Name!, title);
@@ -98,8 +99,8 @@ public class PossessionTextOverlapTests
                     Host = new Host(window), Attribution = new Attribution(), Rung = PossessionRung.Collapse,
                     Intensity = PossessionIntensity.FullDoki, Photosafe = false, Rng = new Random(1),
                     ElapsedFraction = .7, Remaining = TimeSpan.FromMinutes(5), Name = (_, _) => { }
-                }));
-            Assert.Equal(Original, window.Title);
+                }, original));
+            Assert.Equal(original, window.Title);
         }
         finally
         {
@@ -166,4 +167,29 @@ public class PossessionTextOverlapTests
         room.EndHaunt();
         Assert.Equal("New title", room.Title.Text);
     });
+
+    /// <summary>The PREVIEW marker (owner's call): it is part of the title bar text, so a Lockdown retitle and a text haunt
+    /// on the same label both end with the marker back, in the title bar and in the window title.</summary>
+    [Theory]
+    [InlineData("glyphrot", true)]
+    [InlineData("glyphrot", false)]
+    [InlineData("typo", true)]
+    [InlineData("typo", false)]
+    public void ThePreviewMarkerComesBackAfterARetitleAndAHaunt(string hauntId, bool hauntEndsFirst)
+    {
+        var preview = global::ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow.ShellTitle("7.4.8", preview: true);
+        Assert.Equal("Conditioning Control Panel v7.4.8 PREVIEW", preview);
+        Assert.Equal("Conditioning Control Panel v7.4.8", global::ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow.ShellTitle("7.4.8", preview: false));
+        InRoom(hauntId, room =>
+        {
+            Assert.True(room.StartHaunt());
+            room.Frames.At(0); room.Frames.At(60);
+            room.StartRetitle();
+            Assert.DoesNotContain("PREVIEW", room.Title.Text);   // the haunt's line covers the whole label
+            room.Frames.At(120);
+            if (hauntEndsFirst) { room.EndHaunt(); room.EndRetitle(); }
+            else { room.EndRetitle(); room.EndHaunt(); }
+            Assert.Equal(preview, room.Title.Text);
+        }, preview);
+    }
 }

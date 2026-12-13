@@ -746,6 +746,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             {
                 native = NativeViewFactory?.Invoke() ?? new NativeWebView();
                 _web = native;
+                WatchNativeBounds(native);
                 // A native child does not inherit the parent's brush (Spiral's no-white-flash sink).
                 BindNativeBackground(native);
                 // WebKitGTK unless WPE was chosen: the package picks WPE first, and on wpewebkit 2.54+ its adapter

@@ -7085,7 +7085,7 @@
   "set2_data_factory_reset_keeps": "你的图片、视频、音频、内容包、模组和账户都原封不动。旧的设置文件会保留在新文件旁边，可以手动恢复。",
   "set2_btn_factory_reset": "☠️ 恢复出厂设置…",
   "set2_tooltip_factory_reset": "把所有设置还原为默认并重启。你的媒体、内容包、模组和账户不受影响。",
-  "set2_data_delete_account_body": "删除账户会把你的 CCP 账户从我们的服务器上永久删除：等级、XP、成就和统计一起消失。无法撤销。",
+  "set2_data_delete_account_body": "删除账户会把你的 CCP 账户从我们的服务器上永久删除：等级、XP、成就和统计一起消失。此操作无法撤销。",
   "set2_data_delete_account_keeps": "这台电脑上的设置、图片、视频、音频、内容包和模组都原样保留。",
   "set2_btn_delete_account": "🗑️ 删除账户…",
   "set2_reset_dialog1_title": "恢复出厂设置",

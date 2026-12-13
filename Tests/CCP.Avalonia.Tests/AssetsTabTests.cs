@@ -226,6 +226,11 @@ public sealed class AssetsTabTests
             var packGlyphs = await Realized(shell, () => tab.AssetTreeView.GetVisualDescendants().OfType<IconGlyph>()
                 .Where(g => g.DataContext == packs && g.IsVisible).ToList() is { Count: > 0 } l ? l : null);
             Assert.Equal(IconKind.Box, Assert.Single(packGlyphs).Kind); // WPF names the root with a package emoji
+            // Preview bug 24: WPF draws a solid 14 px folder emoji beside 12 px names; the thin 14 px outline read as out of
+            // step with the text, so the tree's folder and pack glyphs are the filled art at 16 (about 14 px of drawing).
+            var treeGlyphs = tab.AssetTreeView.GetVisualDescendants().OfType<IconGlyph>().Where(g => g.IsVisible).ToList();
+            Assert.NotEmpty(treeGlyphs);
+            Assert.All(treeGlyphs, g => { Assert.Equal(FluentIcons.Common.IconVariant.Filled, g.Variant); Assert.Equal(16, g.Size); });
             tab.OpenAssetPreview(tab.CurrentFolderFiles[0]);
             var preview = Assert.Single(shell.OwnedWindows.OfType<MiniPlayerWindow>());
             var extracted = Assert.Single(Directory.GetFiles(Path.Combine(assets, ".temp")));
@@ -954,7 +959,7 @@ public sealed class AssetsTabTests
         Assert.True(bar.IsVisible);
         AssertWpfTreeScrollBar(bar);
         var folder = tree.GetVisualDescendants().OfType<IconGlyph>().First(g => g.Kind == IconKind.Folder);
-        Assert.Equal(14, folder.Size);
+        Assert.Equal(16, folder.Size);   // preview bug 24: the Fluent art at 16 draws about the 14 px box of WPF's emoji image
 
         tab.AssetTreeView.SelectedItem = tab.AssetTree.Single(n => n.Name == "images");
         await tab.ThumbnailLoads;
