@@ -43,8 +43,11 @@ export const SHELL = Object.freeze({
   hullK: 1.32,             // the hull holds the film times this (squash and wobble and breath at their widest)
   tearS: 0.34,             // the tear opens over this long (targetLook.js TARGET.flareS)
   tearEdge: 0.16,          // the torn edge's bright band (in cos of the angle from the hit)
-  bodyA: 0.05,            // the clear body's own opacity, face on
+  bodyA: 0.1,             // the body's cover in the kind's colour, face on (a face over a white picture)
   rimA: 0.78,              // the fresnel rim's opacity at the edge
+  bandA: 0.62,            // the rim band (pink, cyan, gold round the rim), about 13 percent of the radius
+  crescentA: 1.0,         // the lamp-side crescent (twice the pass 23 first take)
+  lineA: 0.5,             // the thin dark line just outside the rim
   backK: 0.45,             // the back wall's strength against the front's
 });
 
@@ -174,16 +177,22 @@ vec4 wall(vec4 acc, vec3 N, vec3 Nl, vec3 V, vec3 L, vec3 lr, vec3 lu, vec3 upW,
   vec3 Rf = reflect(-V, N);
   vec3 env = mix(tint * 0.22, uFilmCol * 0.8, smoothstep(-0.35, 0.65, dot(Rf, upW)));
   vec3 col = film * (0.75 + 0.35 * fres) + env * 0.25;
-  // the bands show across the body too, as soft swirls, strongest toward the rim
+  // a faint body in the kind's colour (about a tenth cover), so the ball has a face even over a white picture,
+  // the film's bands swirling in it
   float swirl = 0.5 + 0.5 * sin(th * 9.0);
-  float aBody = ${F(SHELL.bodyA)} + 0.09 * swirl * smoothstep(0.1, 0.6, edge);
-  acc = overP(acc, col, clamp((aBody + ${F(SHELL.rimA)} * fres) * k, 0.0, 1.0));
-  // a darker refraction ring just inside the rim (the film bends the room behind it), front wall only
-  float ring = exp(-(edge - 0.72) * (edge - 0.72) / 0.004) * front;
-  acc = overP(acc, tint * 0.12, clamp(ring * 0.32 * k, 0.0, 1.0));
-  // a soft bright crescent along the rim on the lamp's side
-  float cres = smoothstep(0.55, 0.95, edge) * smoothstep(0.1, 0.75, dot(N, L)) * front;
-  acc = overP(acc, mix(vec3(1.0, 0.97, 0.92), band, 0.25), clamp(cres * 0.7 * k, 0.0, 1.0));
+  float aBody = ${F(SHELL.bodyA)} + 0.04 * swirl * smoothstep(0.1, 0.6, edge);
+  acc = overP(acc, mix(tint, col, 0.35), clamp(aBody * k, 0.0, 1.0));
+  acc = overP(acc, col, clamp(${F(SHELL.rimA)} * fres * k, 0.0, 1.0));
+  // the rim band, about 13 percent of the radius (front wall): pink to cyan to gold round the rim, drifting
+  float ang = atan(dot(N, lu), dot(N, lr)) / 6.28318530718;
+  float rimBand = smoothstep(0.43, 0.5, edge) * front;
+  acc = overP(acc, bands(ang + tm * 0.04 + vPhase), clamp(rimBand * ${F(SHELL.bandA)} * k, 0.0, 1.0));
+  // a darker refraction line just inside the band (the film bends the room behind it)
+  float ring = exp(-(edge - 0.39) * (edge - 0.39) / 0.0012) * front;
+  acc = overP(acc, tint * 0.08, clamp(ring * 0.38 * k, 0.0, 1.0));
+  // a bright crescent along the rim on the lamp's side
+  float cres = smoothstep(0.38, 0.85, edge) * smoothstep(0.0, 0.65, dot(N, L)) * front;
+  acc = overP(acc, mix(vec3(1.0, 0.97, 0.92), band, 0.2), clamp(cres * ${F(SHELL.crescentA)} * k, 0.0, 1.0));
   // two soft windows from the lamp's side: a tall one, and a small round one below and beside it
   float rl = dot(Rf, L);
   if (rl > 0.2) {
@@ -203,12 +212,22 @@ void main() {
   vec3 d = rd / vAxes;
   float A = dot(d, d), B = dot(oc, d), Cq = dot(oc, oc) - 1.0;
   float disc = B * B - A * Cq;
-  if (disc <= 0.0) discard;
+  float e = disc / (A * A);                                   // 0 on the silhouette, growing inward, negative outside
+  float fw = max(fwidth(e), 1e-6);
+  if (disc <= 0.0) {
+    // a thin dark line just outside the rim, so the edge holds against a bright picture
+    if (-e > fw * 2.5 || vOpacity <= 0.002 || vTear > 0.0) discard;
+    float ln = 1.0 - smoothstep(fw * 0.6, fw * 2.5, -e);
+    float la = ln * ${F(SHELL.lineA)} * vOpacity;
+    if (la < 0.002) discard;
+    gl_FragColor = vec4(min(vTint, vec3(1.0)) * 0.05, la);
+    #include <colorspace_fragment>
+    return;
+  }
   float sq = sqrt(disc);
   float t0 = (-B - sq) / A, t1 = (-B + sq) / A;
   if (t1 <= 0.0) discard;
-  float e = disc / (A * A);                                   // 0 on the silhouette, growing inward
-  float soft = clamp(e / max(fwidth(e) * 1.5, 1e-6), 0.0, 1.0);
+  float soft = clamp(e / (fw * 1.5), 0.0, 1.0);
   float m = clamp(uMotion, 0.0, 1.0);
   vec3 V = -rd;
   vec3 upW = normalize(uUpW);

@@ -49,13 +49,13 @@ export const TARGET = Object.freeze({
 export function burstPlan(kind, onBeat, m = 1) {
   const mk = m > 0 ? Math.min(1, m) : 0;
   const k = onBeat ? 1.5 : 1;
-  const base = { subliminal: 16, spiral: 24, glitch: 22, flash: 26 }[kind] || 18;
+  const base = { subliminal: 10, spiral: 14, glitch: 13, flash: 15 }[kind] || 11;   // pass 23 (BUBBLE): fewer motes, the droplets and the ring carry the pop
   return {
     kind: KIND_ROW[kind] ? kind : 'flash',
-    motes: Math.min(48, Math.round(base * k * mk)),
+    motes: Math.min(28, Math.round(base * k * mk)),
     rings: onBeat ? 2 : 1,
     gold: !!onBeat,
-    bloom: (kind === 'flash' ? 1.35 : 1) * (onBeat ? 1.25 : 1),
+    bloom: Math.min(1, (kind === 'flash' ? 0.9 : 0.8) * (onBeat ? 1.15 : 1)),   // pass 23: never past the bubble's own size
     life: kind === 'subliminal' ? 1.1 : kind === 'glitch' ? 0.32 : 0.6,
     pattern: kind === 'spiral' ? 'arms' : kind === 'glitch' ? 'streaks' : kind === 'subliminal' ? 'rise' : 'star',
   };
