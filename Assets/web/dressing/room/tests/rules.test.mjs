@@ -1,7 +1,16 @@
 // The dressing room's pure rules (../rules.js). Run: node --test Assets/web/dressing/room/tests/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { putOnPieces, takesOff, takesOffLine, wearKept } from '../rules.js';
+import { putOnPieces, takesOff, takesOffLine, wearKept, masterGain } from '../rules.js';
+
+test('bug 47: the room follows the app master volume, and 0 is silent', () => {
+  assert.equal(masterGain(0), 0);
+  assert.equal(masterGain(-1), 0);
+  assert.equal(masterGain(1), 1);
+  assert.ok(Math.abs(masterGain(0.14) - 0.0524) < 0.001);   // Mort's master: the app's one-shot law, 1.5 curve
+  assert.equal(masterGain(0.01), 0.05);                      // the 5 percent floor above 0
+  assert.equal(masterGain(undefined), 1);                    // a host that sends no master: as before
+});
 
 // The wear index entries as her files carry them (build/wear/index.json, trimmed to the rule fields), and the room's
 // catalogue built from them the way room.js buildCatalogue does.

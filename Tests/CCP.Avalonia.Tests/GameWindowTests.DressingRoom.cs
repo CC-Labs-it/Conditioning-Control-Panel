@@ -148,6 +148,49 @@ public sealed partial class GameWindowTests
         }
     });
 
+    /// <summary>Preview bug 47: the room's own sounds ignored the app's master volume (a desk run at master 0 heard
+    /// every pick). Init carries the master as 0..1, a move while the room is down reaches the page at once, and a
+    /// closed room hears nothing more.</summary>
+    [Fact]
+    public void DressingRoom_InitCarriesTheMasterVolume_AndAMoveReachesTheOpenRoomOnly() => RunSheet((shell, launcher, sent) =>
+    {
+        var (oldPanel, oldUrl) = (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl);
+        var s = CoreSettings.Current;
+        var oldMaster = s.MasterVolume;
+        try
+        {
+            DressingRoomHost.PanelDoor = () => shell;
+            DressingRoomHost.PageUrl = () => new Uri("http://127.0.0.1/dressing/room/index.html");
+            s.MasterVolume = 0;
+            launcher.Hide();
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(DressingRoomHost.Open());
+            var view = DressingRoomHost.OpenView!;
+            view.Posted += json => sent.Add(JObject.Parse(json));
+            view.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            Assert.Equal(0.0, (double)sent.Last(o => (string?)o["type"] == "init")["master"]!);
+
+            s.MasterVolume = 40;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0.4, (double)sent.Last(o => (string?)o["type"] == "volume")["master"]!, 3);
+
+            DressingRoomHost.CloseFor(DressingRoomHost.CloseBack);
+            Dispatcher.UIThread.RunJobs();
+            var before = sent.Count(o => (string?)o["type"] == "volume");
+            s.MasterVolume = 90;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(before, sent.Count(o => (string?)o["type"] == "volume"));
+        }
+        finally
+        {
+            DressingRoomHost.CloseForPanic();
+            s.MasterVolume = oldMaster;
+            (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl) = (oldPanel, oldUrl);
+        }
+    });
+
     /// <summary>Lane zroomload (owner 2026-12-10, "load behind the scenes"): the hanger showing warms the room hidden
     /// once the show is off the screen, a press then opens that page with no second load, and a room nobody opens is let
     /// go after ReleaseAfter (the next press loads it again).</summary>

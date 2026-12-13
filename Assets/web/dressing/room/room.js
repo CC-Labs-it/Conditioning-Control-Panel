@@ -10,7 +10,7 @@
 import { carrier } from '../../shared/carrier.js';
 import { bootStage, TINTS, HAIR_PRESETS, EYE_PRESETS, START_OUTFIT, timeline, mark, breath } from './boot.js';
 import { createShop, refusalText } from './shop.js';
-import { SLOT, CLASH, isUnder, putOnPieces, takesOff, takesOffLine } from './rules.js';
+import { SLOT, CLASH, isUnder, putOnPieces, takesOff, takesOffLine, masterGain } from './rules.js';
 import { SKIN_PRESETS, NAIL_PRESETS, LIP_PRESETS, BLUSH_PRESETS, SHADOW_PRESETS } from '../viewer/stage/makeup.js';
 
 const $ = (id) => document.getElementById(id);
@@ -53,7 +53,8 @@ const log = (level, msg) => post({ type: 'log', level, msg: String(msg) });
 host?.addEventListener('message', (e) => {
   const m = e.data;
   if (!m || typeof m.type !== 'string') return;
-  if (m.type === 'init') { gentle = !!m.gentle; document.body.classList.toggle('gentle', gentle); wearSaved(m.look || null); opened(); shop.refresh(); }
+  if (m.type === 'init') { gentle = !!m.gentle; document.body.classList.toggle('gentle', gentle); setMaster(m.master); wearSaved(m.look || null); opened(); shop.refresh(); }
+  else if (m.type === 'volume') setMaster(m.master);
   else if (m.type === 'reset') { endReveal(); putBack(); post({ type: 'ready', protocol: 1 }); }
 });
 // her shop: which pieces are sold, their prices, what the account owns (./shop.js, through the same host)
@@ -284,10 +285,16 @@ function setMorphsNow() { const to = morphTarget(); for (const [n, v] of Object.
 const SOUND_KEY = 'ccp.dressingRoom.sound';
 let soundOn = (() => { try { return localStorage.getItem(SOUND_KEY) !== 'off'; } catch { return true; } })();
 function keepSound() { try { localStorage.setItem(SOUND_KEY, soundOn ? 'on' : 'off'); } catch { /* not kept: on again next open */ } }
+// The app's master volume (preview bug 47: the page played at full volume with the app's master at 0). The host sends
+// it in init and in a volume frame when it moves; every pop and her recorded laughs are scaled by it, and at 0 nothing
+// plays at all. Until a host says, full volume.
+let master = 1;
+function setMaster(v) { if (typeof v === 'number' && !Number.isNaN(v)) master = Math.min(1, Math.max(0, v)); }
+const roomGain = () => masterGain(master);
 const POPS = ['Pop.mp3', 'Pop2.mp3', 'Pop3.mp3'].map((f) => { const a = new Audio('./sfx/' + f); a.preload = 'auto'; return a; });
 function pop(i = 0, rate = 1, vol = 0.5, delay = 0) {
-  if (!soundOn) return;
-  const go = () => { const a = POPS[i % 3].cloneNode(); a.volume = vol; a.preservesPitch = false; a.playbackRate = rate; a.play().catch(() => {}); };
+  if (!soundOn || roomGain() <= 0) return;
+  const go = () => { const g = roomGain(); if (g <= 0) return; const a = POPS[i % 3].cloneNode(); a.volume = Math.min(1, vol * g); a.preservesPitch = false; a.playbackRate = rate; a.play().catch(() => {}); };
   if (delay) setTimeout(go, delay); else go();
 }
 function paintSound() { const b = $('sound'); b.setAttribute('aria-pressed', String(soundOn)); b.innerHTML = soundOn ? ICON.soundOn : ICON.soundOff; b.title = soundOn ? 'Sound on' : 'Sound off'; }
@@ -300,7 +307,7 @@ let lastReact = 0, reactN = 0;
 function emote(name, withSound = false) {
   if (!st?.life) return null;
   try {
-    if (name === 'giggle') return st.life.giggle({ sound: withSound && soundOn });
+    if (name === 'giggle') return st.life.giggle({ sound: withSound && soundOn && roomGain() > 0 });
     st.life.playEmote(name, null);
   } catch (e) { console.warn(e); }
   return null;
@@ -1281,7 +1288,7 @@ post({ type: 'ready', protocol: 1 });
 
 (async () => {
   try {
-    st = await bootStage($('canvas'), { onProgress: (k) => cardStep(null, 0.04 + k * 0.44), onStep: (name) => cardStep(name) });
+    st = await bootStage($('canvas'), { onProgress: (k) => cardStep(null, 0.04 + k * 0.44), onStep: (name) => cardStep(name), audioVolume: roomGain });
   } catch (e) {
     // Without her files (a build that does not carry them) the room stays quiet: it says so and loads nothing more.
     absent = true;

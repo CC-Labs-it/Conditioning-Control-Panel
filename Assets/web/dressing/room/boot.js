@@ -65,7 +65,8 @@ async function uploadTextures(renderer, scene) {
 }
 
 // onProgress(k): the model's download, 0..1. onStep(name): 'files', 'model', 'shaders', 'textures', 'first-frame'.
-export async function bootStage(canvas, { onProgress = () => {}, onStep = () => {} } = {}) {
+// audioVolume(): the gain of her recorded sounds, read as each one starts (the app's master volume, preview bug 47).
+export async function bootStage(canvas, { onProgress = () => {}, onStep = () => {}, audioVolume = () => 1 } = {}) {
   mark('boot');
   onStep('files');
   const [manifest, hairIndex, wearIndex] = await Promise.all([
@@ -154,7 +155,7 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   try {
     const mod = await import('../viewer/life/index.js');
     // Her giggles are recorded clips; the page hands LIFE a clip only when the sound switch is on.
-    life = mod.createLife({ THREE, scene, model, manifest, mixer, getMorph: morphs.getMorph, setMorph: morphs.setMorph, bones, camera, options: { defaultSfx: false } });
+    life = mod.createLife({ THREE, scene, model, manifest, mixer, getMorph: morphs.getMorph, setMorph: morphs.setMorph, bones, camera, options: { defaultSfx: false, audioVolume } });
   } catch (e) { console.warn('[editor] life layer not loaded:', e); }
 
   // ----- shaders for what is about to be drawn, built off the main thread (KHR_parallel_shader_compile; without it this

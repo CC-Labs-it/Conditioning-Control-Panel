@@ -57,6 +57,15 @@ export function takesOff(pieces, id, cat, rule) {
   return pieces.filter((p) => !after.includes(p) && !cat.get(p)?.base);
 }
 
+/** The app's master volume (0..1, sent in init and in volume frames) as a gain on the room's sounds, by the app's own
+ * one-shot law (Core CoreAudio.SoundGain): 0 is silent, anything above it follows a 1.5 curve with a 5 percent floor.
+ * Anything that is not a number counts as full volume (an older host that does not send it). */
+export function masterGain(master) {
+  if (typeof master !== 'number' || Number.isNaN(master)) return 1;
+  const level = Math.min(1, Math.max(0, master));
+  return level <= 0 ? 0 : Math.max(0.05, level ** 1.5);
+}
+
 /** The line a card shows under its name before the pick, or null: "Takes off: Jeans and belt, Tank top". */
 export function takesOffLine(labels) {
   return labels.length ? 'Takes off: ' + labels.join(', ') : null;
