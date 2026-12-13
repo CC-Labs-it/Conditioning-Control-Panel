@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { registerHooks } from 'node:module';
 import { createCut, makeGrid, DIFFICULTY, PLAY } from '../core/contract.js';
 import { spreadBox, spreadPlace, FACE_DEFAULT, SPREAD, inPlanLimit, seedOf, beatsOf, KINDS } from '../sync/plan.js';
-import { faceDeg } from '../sync/heart.js';
+import { playFaceDeg } from '../sync/heart.js';
 import { tiltFace, FIT_DEFAULT } from '../sync/screenFit.js';   // pass 22: the seated default tilts the face
 import { checkLevel } from '../sync/level.js';
 import { placeInward, dealPlan, planToDeal, dealStats, goneOf, unsteadyBeats, spreadSeedOf, DEAL } from '../sync/deal.js';
@@ -31,7 +31,7 @@ function deal(l, difficulty, face = FACE_DEFAULT) {
 test('the spread keeps a target\'s middle about a quarter of the half spans inside the rim, both shapes', () => {
   assert.equal(SPREAD.inward, 0.22);
   for (const aspect of [9 / 16, 16 / 9]) for (const choice of ['far', 'near']) {
-    const f = faceDeg(aspect, choice), b = spreadBox(f);
+    const f = playFaceDeg(aspect, choice), b = spreadBox(f);   // pass 26: the play field keeps the size a portrait picture had
     assert.ok(b.az <= f.halfAz * (1 - SPREAD.inward) + 1e-9, aspect + ' ' + choice + ' az ' + b.az);
     assert.ok(b.hi <= f.hi - f.halfEl * SPREAD.inward + 1e-9 && b.lo >= Math.min(f.lo + f.halfEl * SPREAD.inward, SPREAD.floorEl + 1e9) - 1e-9);
     assert.ok(b.lo >= SPREAD.floorEl);
@@ -220,7 +220,7 @@ test('the sync lane deals the plan at runtime: placed inward on arrival, denser 
     assert.ok(cut.plan, 'the level\'s plan arrived');
     const easy = cut.plan;
     assert.ok(easy.length >= 100, 'pass 25: easy is dealt, ' + easy.length);
-    const want = placeInward(level.plan, tiltFace(faceDeg(360 / 640, 'far'), FIT_DEFAULT), spreadSeedOf(level));
+    const want = placeInward(level.plan, tiltFace(playFaceDeg(360 / 640, 'far'), FIT_DEFAULT), spreadSeedOf(level));
     assert.deepEqual(easy.filter((e) => !e.extra).map((e) => [e.az, e.el]), want.map((e) => [e.az, e.el]), 'placed inward on the video\'s own face');
     // a run starts: nothing changed, nothing dealt again
     const n0 = plans.length;

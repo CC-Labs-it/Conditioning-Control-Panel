@@ -106,25 +106,35 @@ export const PORTRAIT_DROP_DEG = 5;
  *  haze/bus.js and follows by itself. */
 export const SHRINK = 0.9;
 
+/** Pass 26 (the owner: "the video player for standup videos is too big"): a portrait picture is drawn at this share
+ *  again, in both spans, from its top down: its foot stays where it was and its middle comes lower (the drop grows by
+ *  half the height given up). Far portrait: 40.5 degrees tall and about 23 wide, from 14 down to 26.5 up. */
+export const PORTRAIT_SHRINK = 0.75;
+
 /** The picture's half spans (radians) for an aspect (w / h), fitted inside a choice's box and drawn at SHRINK of it, its middle (el) and how far
  *  that middle was lowered for a portrait picture (drop, radians, 0 for a landscape one). Pure. */
-export function pictureSpans(aspect, choice = SCREEN_DEFAULT) {
+export function pictureSpans(aspect, choice = SCREEN_DEFAULT, portraitK = PORTRAIT_SHRINK) {
   const s = SCREENS[choice] || SCREENS[SCREEN_DEFAULT];
   const a = aspect > 0 ? aspect : 16 / 9;
   let w = s.boxDeg[0], h = w / a;
   if (h > s.boxDeg[1]) { h = s.boxDeg[1]; w = h * a; }
   w *= SHRINK; h *= SHRINK;
-  const drop = a < 1 ? PORTRAIT_DROP_DEG : 0;
+  let drop = a < 1 ? PORTRAIT_DROP_DEG : 0;
+  if (a < 1) { const h0 = h; w *= portraitK; h *= portraitK; drop += (h0 - h) / 2; }   // pass 26: shrunk from its top, so its foot stays where it was
   return { halfAz: (w / 2) * DEG, halfEl: (h / 2) * DEG, r: s.r, el: (s.elDeg - drop) * DEG, drop: drop * DEG };
 }
 
 /** The picture's face as the seat sees it, in degrees: { halfAz, halfEl, el (its middle), lo, hi (its foot and top),
  *  drop }. Pure (sync/plan.js spreads the targets over it). */
-export function faceDeg(aspect, choice = SCREEN_DEFAULT) {
-  const s = pictureSpans(aspect, choice);
+export function faceDeg(aspect, choice = SCREEN_DEFAULT, portraitK = PORTRAIT_SHRINK) {
+  const s = pictureSpans(aspect, choice, portraitK);
   const halfAz = s.halfAz / DEG, halfEl = s.halfEl / DEG, el = s.el / DEG;
   return { halfAz, halfEl, el, lo: el - halfEl, hi: el + halfEl, drop: s.drop / DEG };
 }
+
+/** Pass 26: the play field, in degrees as faceDeg. The targets keep spreading over the face a portrait picture had
+ *  before PORTRAIT_SHRINK, so a smaller player never crowds the level; a landscape picture is its own play field. */
+export function playFaceDeg(aspect, choice = SCREEN_DEFAULT) { return faceDeg(aspect, choice, 1); }
 
 /**
  * The picture's own alpha at a point of the patch, the JS mirror of the shader (tests): p = [x, y] in -1..1 over the

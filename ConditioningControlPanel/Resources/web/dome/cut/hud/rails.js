@@ -46,16 +46,17 @@ import { ramp } from '../sync/room.js';
 import { cueLin } from './cueColours.js';   // pass 24 (lane CUES): blue for the slow-mo, orange for the Laser
 
 export const RAILS = Object.freeze({
-  gapDeg: 1.55,         // outside the picture's side edge (to the bar's middle line)
-  wDeg: 1.6,            // the bar's width (pass 23's rail was 0.22: a line he did not take for a bar)
-  quadDeg: 3.6,         // the strip drawn round it (backing and the glow)
+  gapDeg: 1.0,          // outside the picture's side edge (to the bar's middle line)
+  wDeg: 0.5,            // the bar's width (pass 26, the owner: "the bars on the sides are Huge, makes them waaaay smaller"; pass 25 was 1.6)
+  lenShare: 0.4,        // pass 26: the bar stands this share of the picture's height, about its middle
+  quadDeg: 1.8,         // the strip drawn round it (backing and the glow)
   footPadDeg: 0.4,      // the strip reaches this far under the picture's foot (the backing's edge) ...
-  topPadDeg: 2.0,       // ... and this far over its top edge (the bloom)
+  topPadDeg: 1.0,       // ... and this far over its top edge (the bloom)
   inM: 0.05,            // metres in front of the picture's face
   rows: 20,             // quads up each bar (it bends with the sphere)
-  cornerDeg: 0.3,       // the bar's rounded corners
-  capDeg: 1.6,          // the square cap at the foot that holds the grip's letter
-  inset: 0.2,           // the fill sits this far inside the outline
+  cornerDeg: 0.12,      // the bar's rounded corners
+  capDeg: 0.5,          // the square cap at the foot that holds the grip's letter
+  inset: 0.07,          // the fill sits this far inside the outline
   backA: 0.55,          // the ink halo behind the bar (reads over any tile of the dome)
   trackA: 0.8,          // the empty track: dark
   outlineA: 0.85,       // the pale outline, always
@@ -100,8 +101,10 @@ const FACE_FALLBACK = Object.freeze({ halfAz: 15.3, halfEl: 27, el: 18, lo: -9, 
 export function railPlace(face, r, out = { az: 0, lo: 0, hi: 0, dist: 0, len: 0 }, R = RAILS) {
   const f = face && Number.isFinite(face.halfAz) && Number.isFinite(face.lo) && Number.isFinite(face.hi) ? face : FACE_FALLBACK;
   out.az = f.halfAz + R.gapDeg;
-  out.lo = f.lo;
-  out.hi = f.hi;
+  const share = Number.isFinite(R.lenShare) && R.lenShare > 0 && R.lenShare <= 1 ? R.lenShare : 1;
+  const mid = (f.lo + f.hi) / 2, half = (f.hi - f.lo) * share / 2;
+  out.lo = mid - half;
+  out.hi = mid + half;
   out.len = out.hi - out.lo;
   out.dist = (Number(r) > 1 ? Number(r) : 5) - R.inM;
   return out;
@@ -206,7 +209,7 @@ void main() {
   float hw = ${f3(RAILS.wDeg / 2)};
   float foot = left ? uFoot.x : uFoot.y;
   float d = box(vec2(vX, vY - (uLen + foot) * 0.5), vec2(hw, max(uLen - foot, 0.1) * 0.5), ${f3(RAILS.cornerDeg)});
-  over(uInk, inside(d - 0.35, 0.3) * ${f3(RAILS.backA)});      // the ink halo: reads over any tile of the dome
+  over(uInk, inside(d - 0.12, 0.12) * ${f3(RAILS.backA)});      // the ink halo: reads over any tile of the dome
   over(uInk, inside(d, 0.03) * ${f3(RAILS.trackA)});           // the dark track
   // the fill, from the cap to the top, inside the outline
   float y0 = foot + ${f3(RAILS.capDeg + 0.12)}, y1 = uLen - ${f3(RAILS.inset)};
@@ -222,10 +225,10 @@ void main() {
   // the fill's light top edge while it charges or drains
   over(mix(col, uPale, 0.6), inX * exp(-pow((vY - fy) / 0.1, 2.0)) * step(0.01, s.x) * (1.0 - s.y) * 0.8);
   // the pale outline, always
-  over(uPale, (1.0 - smoothstep(0.035, 0.1, abs(d))) * ${f3(RAILS.outlineA)});
+  over(uPale, (1.0 - smoothstep(0.02, 0.05, abs(d))) * ${f3(RAILS.outlineA)});
   // the cap: a pale line over it and the grip's letter (L the left hand, R the right)
   over(uPale, inX * exp(-pow((vY - foot - ${f3(RAILS.capDeg)}) / 0.05, 2.0)) * 0.55);
-  vec2 gp = vec2(vX, vY - foot - ${f3(RAILS.capDeg * 0.5 + 0.03)}) / 1.0;
+  vec2 gp = vec2(vX, vY - foot - ${f3(RAILS.capDeg * 0.5 + 0.03)}) / 0.32;
   float gd = left ? glyphL(gp) : glyphR(gp);
   over(mix(col, uPale, 0.6), 1.0 - smoothstep(0.07, 0.12, gd));
   // ready: a soft steady glow round the full bar

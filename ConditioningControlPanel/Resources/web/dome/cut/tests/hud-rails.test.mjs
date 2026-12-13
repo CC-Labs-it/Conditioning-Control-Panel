@@ -38,10 +38,11 @@ test('the rails hang just outside the picture\'s side edges, from its foot to it
     const p = railPlace(f, 5);
     assert.ok(p.az - RAILS.wDeg / 2 > f.halfAz + 0.5, 'clear of the edge (aspect ' + aspect + ')');
     assert.ok(p.az < f.halfAz + 2.5, 'and close beside it');
-    assert.ok(Math.abs(p.lo - f.lo) < 1e-9 && Math.abs(p.hi - f.hi) < 1e-9, 'the bar runs the picture\'s full height');
-    assert.ok(RAILS.wDeg >= 1.4 && RAILS.wDeg <= 1.8, 'pass 25: a real bar, about 1.6 degrees wide');
+    assert.ok(Math.abs((p.lo + p.hi) / 2 - (f.lo + f.hi) / 2) < 1e-9 && Math.abs(p.len - (f.hi - f.lo) * RAILS.lenShare) < 1e-9, 'pass 26: a short bar about the picture\'s middle');
+    assert.equal(RAILS.lenShare, 0.4);
+    assert.ok(RAILS.wDeg >= 0.4 && RAILS.wDeg <= 0.6, 'pass 26 (the owner: "Huge, makes them waaaay smaller"): half a degree wide');
     // the bloom over the top stays beside the board (never over it) and the strip's foot stays clear of the waveform
-    assert.ok(p.az - RAILS.quadDeg / 2 > BOARD.quadW / 2 + 1, 'beside the board: ' + (p.az - RAILS.quadDeg / 2).toFixed(2));
+    assert.ok(p.az - RAILS.quadDeg / 2 > BOARD.quadW / 2 + 0.5, 'beside the board: ' + (p.az - RAILS.quadDeg / 2).toFixed(2));
     assert.ok(RAILS.footPadDeg <= 0.5 && RAILS.topPadDeg <= 2.5);
     assert.ok(p.dist < 5 && p.dist > 4.6, 'in front of the picture, behind every target');
     // the board above and the rails beside never meet
@@ -203,7 +204,7 @@ test('mounted: one draw for both rails in play, none out of play, none with boar
   const mesh = field.getObjectByName('cut-hud-rails');
   assert.notEqual(mesh.material.blending, THREE.AdditiveBlending, 'never added light');
   assert.equal(r.tris, RAILS.rows * 2 * 2);
-  assert.ok(r.place.footL > 0 && Math.abs(r.place.footL - r.place.footR) < 0.01, 'pass 25: both feet lifted out of the floor: ' + r.place.footL);
+  assert.ok(r.place.footL >= 0 && Math.abs(r.place.footL - r.place.footR) < 0.01, 'pass 26: a short bar stands clear of the floor, both feet the same: ' + r.place.footL);
   cut.flowDev({ charge: true }); run(0.6);
   r = h.api.state().look.rails;
   assert.equal(r.left.fill, 1); assert.equal(r.left.ready, 1); assert.equal(r.readies, 1);

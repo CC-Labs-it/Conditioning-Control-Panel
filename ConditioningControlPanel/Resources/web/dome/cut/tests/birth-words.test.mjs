@@ -48,5 +48,5 @@ test('a word printed on the smaller video sits on it, and comes a tenth nearer i
   const none = await shownWords(null);
   assert.ok(none.length > 20);
   const most = (l) => Math.max(...l.map((s) => Math.abs(s.az)));
-  assert.ok(most(seen) < most(none) && most(seen) > most(none) * 0.85, 'drawn in by the picture: ' + most(seen) + ' of ' + most(none));
+  assert.ok(most(seen) < most(none) && most(seen) > most(none) * 0.6, 'drawn in by the picture: ' + most(seen) + ' of ' + most(none));
 });

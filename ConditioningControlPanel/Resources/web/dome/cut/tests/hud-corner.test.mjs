@@ -61,7 +61,7 @@ test('the place: just outside the top left corner of a portrait and of a landsca
   }
   const portrait = cornerPlace(faceDeg(9 / 16), 5, 9, 3), landscape = cornerPlace(faceDeg(16 / 9), 5, 9, 3);
   assert.ok(landscape.right < portrait.right - 20, 'a landscape picture\'s corner is far out to the left: ' + landscape.right + ' against ' + portrait.right);
-  assert.ok(Math.abs(portrait.top - landscape.top) < 8);
+  assert.ok(portrait.top < landscape.top && landscape.top - portrait.top < 18);   // pass 26: the smaller portrait picture's top is lower
   // a portrait picture hangs lowered (sync/heart.js PORTRAIT_DROP_DEG): its corner comes down with it
   assert.ok(Math.abs(portrait.top - faceDeg(9 / 16).hi) < 1);
   // no heart yet: the default picture's corner

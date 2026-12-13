@@ -8,7 +8,8 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { registerHooks } from 'node:module';
 import { createCut, makeGrid } from '../core/contract.js';
-import { pictureSpans, faceDeg, SCREENS, SHRINK, PORTRAIT_DROP_DEG } from '../sync/heart.js';
+import { pictureSpans, faceDeg, SCREENS, SHRINK, PORTRAIT_SHRINK, PORTRAIT_DROP_DEG } from '../sync/heart.js';
+const kOf = (aspect) => (aspect < 1 ? SHRINK * PORTRAIT_SHRINK : SHRINK);   // pass 26: a portrait picture is smaller again
 import { hazeBus, heartFaceDeg, HEART_DEFAULT } from '../haze/bus.js';
 import { cornerPlace, FACE_FALLBACK } from '../hud/corner.js';
 import { footRiseDeg, LAYOUT } from '../hud/ui.js';
@@ -28,9 +29,9 @@ test('the picture is a tenth smaller in both spans, every choice and shape, abou
   assert.equal(SHRINK, 0.9);
   for (const choice of ['far', 'near']) for (const aspect of [360 / 640, 9 / 16, 1, 4 / 3, 16 / 9, 2.35]) {
     const s = pictureSpans(aspect, choice), f = fitted(aspect, choice);
-    assert.ok(Math.abs(2 * s.halfAz / DEG - f.w * 0.9) < 1e-9, choice + ' ' + aspect + ' width');
-    assert.ok(Math.abs(2 * s.halfEl / DEG - f.h * 0.9) < 1e-9, choice + ' ' + aspect + ' height');
-    const drop = aspect < 1 ? PORTRAIT_DROP_DEG : 0;
+    assert.ok(Math.abs(2 * s.halfAz / DEG - f.w * kOf(aspect)) < 1e-9, choice + ' ' + aspect + ' width');
+    assert.ok(Math.abs(2 * s.halfEl / DEG - f.h * kOf(aspect)) < 1e-9, choice + ' ' + aspect + ' height');
+    const drop = aspect < 1 ? PORTRAIT_DROP_DEG + f.h * SHRINK * (1 - PORTRAIT_SHRINK) / 2 : 0;   // pass 26: shrunk from its top, the foot stays
     assert.ok(Math.abs(s.el / DEG - (SCREENS[choice].elDeg - drop)) < 1e-9, 'the same middle');
   }
 });
@@ -40,12 +41,12 @@ test('a portrait picture keeps its 5 degree drop and its foot sits higher than i
     const f = faceDeg(9 / 16, choice);
     const before = SCREENS[choice].elDeg - PORTRAIT_DROP_DEG - SCREENS[choice].boxDeg[1] / 2;   // round 6's foot
     assert.ok(f.lo > before + 2.9, choice + ' foot ' + f.lo + ' against ' + before);
-    assert.ok(Math.abs(f.drop - 5) < 1e-9);
+    assert.ok(f.drop > 5 && f.drop < 13, 'pass 26: the 5 degree drop and half of what the smaller picture gave up: ' + f.drop);
   }
   // far: 54 tall, from 14 down to 40 up; near: 59.4 tall, from 13.7 down to 45.7 up
   const far = faceDeg(9 / 16, 'far'), near = faceDeg(9 / 16, 'near');
-  assert.ok(Math.abs(far.lo + 14) < 1e-9 && Math.abs(far.hi - 40) < 1e-9);
-  assert.ok(Math.abs(near.lo + 13.7) < 1e-9 && Math.abs(near.hi - 45.7) < 1e-9);
+  assert.ok(Math.abs(far.lo + 14) < 1e-9 && Math.abs(far.hi - 26.5) < 1e-9);   // pass 26: 40.5 tall, the same foot
+  assert.ok(Math.abs(near.lo + 13.7) < 1e-9 && Math.abs(near.hi - 30.85) < 1e-9);
 });
 
 test('the defaults before a video is known are the far portrait box at SHRINK', () => {
@@ -69,7 +70,7 @@ test('the foot rises by what the shrink gave up under the middle', () => {
   for (const aspect of [9 / 16, 16 / 9]) {
     const f = faceDeg(aspect, 'far');
     const before = SCREENS.far.elDeg - f.drop - fitted(aspect, 'far').h / 2;
-    assert.ok(Math.abs(f.lo - before - footRiseDeg(f.halfEl, SHRINK)) < 1e-9);
+    assert.ok(Math.abs(f.lo - before - footRiseDeg(f.halfEl, kOf(aspect))) < 1e-9);
   }
 });
 
@@ -114,11 +115,11 @@ test('the hud instrument hangs under the smaller picture\'s foot in both shapes,
       const f = heartFaceDeg();
       const el = elOf(g);
       // the instrument rose with the foot: round 6's place (LAYOUT.el less the drop) plus what the foot rose
-      const want = LAYOUT.el - p.drop / DEG + footRiseDeg(f.halfEl, SHRINK);
+      const want = LAYOUT.el - p.drop / DEG + footRiseDeg(f.halfEl, kOf(aspect));
       assert.ok(Math.abs(el - want) < 0.05, aspect + ': ' + el + ' against ' + want);
       if (gap != null) assert.ok(Math.abs(f.lo - el - gap) < 0.05, 'portrait: 3.5 degrees under the foot, ' + (f.lo - el));
       else assert.ok(f.lo - el > 5 && f.lo - el < 6, 'landscape: about 5.4 under the foot, ' + (f.lo - el));
-      assert.ok(Math.abs(h.api.state().footRise - footRiseDeg(f.halfEl, SHRINK)) < 0.01);
+      assert.ok(Math.abs(h.api.state().footRise - footRiseDeg(f.halfEl, kOf(aspect))) < 0.01);
     }
     h.dispose();
     assert.deepEqual(errors.filter((e) => /threw/.test(e)), []);

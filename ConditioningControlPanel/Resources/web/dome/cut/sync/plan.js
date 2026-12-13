@@ -62,7 +62,7 @@
  * ==========================================================================*/
 
 import { PLAY, beatTime, makeGrid } from '../core/contract.js';
-import { faceDeg } from './heart.js';
+import { playFaceDeg } from './heart.js';
 
 export const PLAN = Object.freeze({
   openBars: 2,            // nothing starts in the first bars
@@ -109,7 +109,7 @@ export function seedOf(text) {
 // ---------------------------------------------------------------- round 6: the spread over the video's face
 /** The face a plan is made for when nothing says otherwise: a portrait video on the far screen (the HypnoTube pool's
  *  usual shape, the test video's), lowered as sync/heart.js lowers it: about 34 degrees wide, 17 down to 43 up. */
-export const FACE_DEFAULT = Object.freeze(faceDeg(9 / 16, 'far'));
+export const FACE_DEFAULT = Object.freeze(playFaceDeg(9 / 16, 'far'));
 /**
  * insetAz, insetEl: a target's middle stays this far inside the face's rim (degrees: a far bubble is about 5 across,
  * so it never hangs half off the picture). floorEl: never lower than this (at 4 m the floor hides what is under about
