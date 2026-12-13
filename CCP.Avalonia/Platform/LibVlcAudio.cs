@@ -606,7 +606,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
         // Preparation never starts playback. Brain Drain arbitrates Play with Stop under its gate,
         // as WPF Services/LockCard/BrainDrainService.cs:377-388 does after decoder creation.
         internal interface IPausableVoice : MindWipePlayer.IVoice { void SetPaused(bool paused); }
-        internal interface IPreparedVoice : MindWipePlayer.IVoice { bool Play(); }
+        internal interface IPreparedVoice : MindWipePlayer.IVoice
+        {
+            bool Play();
+            /// <summary>Raised once with the clip length in ms (0 when unknown) when it starts playing.</summary>
+            Action<long>? Started { set { } }
+        }
         internal IPreparedVoice? PrepareVoice(string path, Action onEnded) =>
             string.IsNullOrWhiteSpace(path) || !File.Exists(path) ? null : NewVoice(path, onEnded);
         // WPF AudioService.PlaySound: unlike a one-shot cue, a muted sound remains live for unmute.
@@ -637,6 +642,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private sealed class Voice(MediaPlayer player, Media media, Action onEnded) : IPreparedVoice, ILoopCopy
         {
             Action<long>? ILoopCopy.Started { set => Started = value; }
+            Action<long>? IPreparedVoice.Started { set => Started = value; }
             bool ILoopCopy.Failed => Failed;
             void ILoopCopy.SetPaused(bool paused) => SetPaused(paused);
             private int _vol, _done;

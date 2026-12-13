@@ -117,6 +117,88 @@ public class BrainDrainAudioTests
         }
         finally { player.Stop(); BrainDrainPlayer.Instance = oldInstance; state.Dispose(); Directory.Delete(root, true); }
     }
+    /// <summary>A clock whose timers fire only when the test says so, and remember their last due time.</summary>
+    private sealed class ManualClock : TimeProvider
+    {
+        public readonly System.Collections.Generic.List<ManualTimer> Timers = new();
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        { var t = new ManualTimer(callback, state, dueTime); Timers.Add(t); return t; }
+        internal sealed class ManualTimer(TimerCallback callback, object? state, TimeSpan due) : ITimer
+        {
+            public TimeSpan Due = due;
+            public bool Disposed;
+            public void Fire() { if (!Disposed) callback(state); }
+            public bool Change(TimeSpan dueTime, TimeSpan period) { Due = dueTime; return true; }
+            public void Dispose() => Disposed = true;
+            public ValueTask DisposeAsync() { Disposed = true; return ValueTask.CompletedTask; }
+        }
+    }
+    private sealed class StartingVoice : LibVlcAudio.IPreparedVoice
+    {
+        public Action<long>? OnStarted;
+        public bool Disposed;
+        public bool Play() => true;
+        public double Volume { set { } }
+        public Action<long>? Started { set => OnStarted = value; }
+        public void Dispose() => Disposed = true;
+    }
+
+    /// <summary>Preview bug 5 (Mort: Brain Drain silent with a clip in its folder): the player waits for the clip's end
+    /// before it rolls again, and the voice reports its end only through libvlc's end or error event. A clip that
+    /// never reported either kept Brain Drain silent for the rest of the launch. Now, as the one-shot player does, a
+    /// clip that never starts is released after the floor, and one that started is released 5 s past its length;
+    /// a normal end disarms the safety, and a stop disarms it too.</summary>
+    [Theory]
+    [InlineData("never-starts")]
+    [InlineData("runs-past-its-length")]
+    [InlineData("ends-normally")]
+    public void AClipThatNeverReportsItsEndIsReleased(string how)
+    {
+        using var state = new BrainDrainTestState();
+        var root = Directory.CreateTempSubdirectory("ccp-drain-stuck-").FullName;
+        Directory.CreateDirectory(Path.Combine(root, "braindrain"));
+        File.WriteAllText(Path.Combine(root, "braindrain", "clip.wav"), "");
+        var clock = new ManualClock();
+        var voices = new System.Collections.Generic.List<StartingVoice>();
+        Action? ended = null;
+        var player = new BrainDrainPlayer((_, done) => { ended = done; var v = new StartingVoice(); voices.Add(v); return v; },
+            clock, () => 0, action => action());
+        try
+        {
+            CorePaths.EffectiveAssetsProvider = () => root; CoreSettings.Current.BrainDrainEnabled = true;
+            player.Start();
+            player.Tick(TimeSpan.FromSeconds(5));
+            Assert.Single(voices);
+            player.Tick(TimeSpan.FromSeconds(5));
+            Assert.Single(voices);                                  // busy while the clip plays
+            var safety = clock.Timers[^1];
+            Assert.Equal(BrainDrainPlayer.SafetyFloor, safety.Due);
+            if (how != "never-starts")
+            {
+                voices[0].OnStarted!(3_000);                        // a 3 s clip started
+                Assert.Equal(BrainDrainPlayer.SafetyFloor, safety.Due);   // 3 s + 5 s, held to the 10 s floor
+                voices[0].OnStarted!(60_000);
+                Assert.Equal(TimeSpan.FromSeconds(65), safety.Due);
+            }
+            if (how == "ends-normally")
+            {
+                ended!();
+                Assert.True(safety.Disposed);
+                Assert.False(voices[0].Disposed);
+            }
+            else
+            {
+                safety.Fire();                                      // the end never came
+                Assert.True(voices[0].Disposed);
+            }
+            player.Tick(TimeSpan.FromSeconds(5));
+            Assert.Equal(2, voices.Count);                          // the next roll plays again
+            player.Stop();
+            Assert.True(clock.Timers[^1].Disposed);
+        }
+        finally { player.Stop(); Directory.Delete(root, true); }
+    }
+
     [Fact]
     public void TriggerReachesSubscriberWhilePreparationIsBlocked()
     {
