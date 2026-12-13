@@ -187,8 +187,8 @@ test('storage that throws or is missing still plays, counting for the page only'
   assert.ok(t.stats().failed >= 2);
   const none = createTeach({ store: null });
   assert.equal(run(none, V({ ready: true }), R), 'ready');
-  assert.deepEqual(readCounts('{nonsense'), { holds: 0, ring: 0, buff: { chain: 0, pierce: 0, stream: 0 }, lasers: 0, laserRing: 0 });
-  assert.deepEqual(readCounts(JSON.stringify({ holds: -4, ring: 'x', buff: { chain: 1.7 }, lasers: 2.2 })), { holds: 0, ring: 0, buff: { chain: 1, pierce: 0, stream: 0 }, lasers: 2, laserRing: 0 });
+  assert.deepEqual(readCounts('{nonsense'), { holds: 0, ring: 0, buff: { chain: 0, pierce: 0, stream: 0 }, lasers: 0, laserRing: 0, special: { barred: 0, wild: 0 } });
+  assert.deepEqual(readCounts(JSON.stringify({ holds: -4, ring: 'x', buff: { chain: 1.7 }, lasers: 2.2 })), { holds: 0, ring: 0, buff: { chain: 1, pierce: 0, stream: 0 }, lasers: 2, laserRing: 0, special: { barred: 0, wild: 0 } });
   // a getter that throws on reaching localStorage itself
   const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('SecurityError'); } });

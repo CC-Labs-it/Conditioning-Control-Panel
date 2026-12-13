@@ -39,6 +39,14 @@ const smooth = (x) => { const u = clamp01(x); return u * u * (3 - 2 * u); };
  */
 export const SCORE = Object.freeze({ bubble: 15, card: 20, word: 30, beatMul: 2, comboStep: 2, comboCap: 25 });
 const BASE = { pop: SCORE.bubble, cut: SCORE.card, word: SCORE.word };
+/**
+ * Pass 25 (lane TARGETS): the special cards pay more (owner: "they also get more points for special targets"). A
+ * barred card pays a plain card's points for EACH bar (barredBar times a card a hit, so three cards in all, and each
+ * bar is a hit for the streak); a wild card pays `wild` times a card. Both ride the multiplier like any hit.
+ */
+export const SPECIAL = Object.freeze({ barredBar: 1, wild: 2.5 });
+/** What one hit on a card of that variant is worth, as a multiple of a plain card's hit. */
+export function specialMul(variant) { return variant === 'wild' ? SPECIAL.wild : variant === 'barred' ? SPECIAL.barredBar : 1; }
 
 /** The points one hit earns. kind 'pop' (a bubble) | 'cut' (a card) | 'word'; combo is the combo after the hit. */
 export function pointsFor(kind, onBeat, combo) {

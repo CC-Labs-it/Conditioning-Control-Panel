@@ -55,6 +55,24 @@
  * instance, end(), setPalette(pal), mesh, count, dispose(). Optional: put's
  * trailing `pop`, listen(cut), notePop(x, y, z), holds(layer), stats().
  * Nothing allocates per frame.
+ *
+ * PASS 25 (lane TARGETS): the two special cards (core/variants.js), both
+ * inside this one draw. put's trailing (variant, mask, rows, heat):
+ *   - 'barred' (variant 1): three black slabs lie across the picture, one
+ *     trigger word on each (barred.js). A slab is one more instance of the
+ *     card body collapsed onto its strip and stood proud of the face, so the
+ *     slab has real sides the lamp lights; its word comes from one 256 px
+ *     sheet of words (setBarWords). `mask` says which bars are still on:
+ *     a bar the play lane takes away is seen here as a lost bit, and that
+ *     bar pops off the card, tumbles and burns out (barFlight, Breakout's
+ *     brick), with a small burst where the bar sat. When the card shatters
+ *     the bars still on leave the same way.
+ *   - 'wild' (variant 2): a deep purple frame, a purple wash over the
+ *     picture's edge, and the card's own aura and trail recoloured purple
+ *     and reaching further (wild.js WILD). `heat` 0..1 brightens its rim
+ *     while it darts. Its pieces stay purple.
+ * No new draw call, no new light: the bars are instances of the deck, the
+ * word sheet is one more sampler of the deck's own material.
  * ==========================================================================*/
 
 import { DECK, FINISHES, deckArrays, deckSpec } from './deck.js';
@@ -66,11 +84,15 @@ import { createCardFx } from './cardFx.js';
 import { JUICE, chordOf, edgePopLook, birthShine, auraAlpha, nearOf, viewScale, embersDue, clamp01 } from './cardJuice.js';
 import { SHATTER, ASPECT, makePiece, shardPlan, slicePlan, pieceAt, pieceLife, inPiece, wedgesFor, facePointOf, seeded } from './targetShatter.js';
 import { TARGET, flourishLook } from './targetLook.js';
+import { BARS, barFlight, barWords, rowOf } from './barred.js';   // pass 25 (TARGETS)
+import { WILD } from './wild.js';
 
 /** The deck card (the play lane hits against hw x hh times its scale). thick is the default finish's thickness. */
 export const CARD = Object.freeze({ cap: 28, hw: DECK.hw, hh: DECK.hh, thick: DECK.depth.block, frameX: 0.06, frameY: 0.045 });
 /** The instance room: the play lane's flying cards, the pieces of shot cards, and the small cards inside the bubbles. */
-export const DECK_CAP = 96;
+export const DECK_CAP = 128;   // pass 25 (TARGETS): 96 and room for the bars of the barred cards (three instances a card)
+/** Pass 25: knocked bars in the air at once (each half a second). */
+export const BARS_FLYING = 10;
 /** Shatters running at once (each up to 16 pieces, SHATTER.cap pieces in all). */
 export const SHATTERS = 6;
 /**
@@ -91,7 +113,7 @@ attribute vec4 aLook;    // picture layer, fade, flash, glow
 attribute vec4 aShard;   // a piece of a shot card: the hit point (face units), its wedge's start angle and width
 attribute vec4 aBand;    // its band of radius (card half heights), the broken edges' heat, on (1) or a whole card (0)
 attribute vec4 aBox;     // its box in face units (x0, y0, x1, y1): the card is collapsed onto it
-attribute vec2 aFx;      // the edge pop: its dissolve front (unit radius) and its glow
+attribute vec4 aFx;      // the edge pop: its dissolve front (unit radius) and its glow; pass 25: the variant (1 a bar, 2 wild), the bar's word row or the wild card's heat
 uniform vec2 uPicHalf;
 uniform vec2 uFaceHalf;
 varying vec2 vXY;
@@ -102,7 +124,8 @@ varying vec4 vLook;
 varying vec4 vShard;
 varying vec4 vBand;
 varying vec2 vView;
-varying vec2 vFx;
+varying vec4 vFx;
+varying vec2 vBar;
 varying float vNear;
 varying float vSeed;
 void main() {
@@ -110,7 +133,8 @@ void main() {
   vec3 fn = cross(rn, un);
   vec2 fxy = aAnchor * uPicHalf + position.xy;
   vec2 tuv = uv;
-  if (aBand.w > 0.5) {
+  bool isBar = aFx.z > 0.5 && aFx.z < 1.5;
+  if (aBand.w > 0.5 || isBar) {
     // a piece: the card is collapsed onto the piece's box, the picture's uv following (uv = anchor / 2 + 1 / 2)
     fxy = clamp(fxy, aBox.xy * uFaceHalf, aBox.zw * uFaceHalf);
     if (aKind > 0.5) { fxy = clamp(fxy, -uPicHalf, uPicHalf); tuv = fxy / uPicHalf * 0.5 + 0.5; }
@@ -118,6 +142,7 @@ void main() {
   vec3 loc = vec3(fxy, position.z) * aC.w;
   vec3 p = aC.xyz + rn * loc.x + un * loc.y + fn * loc.z;
   vXY = fxy / uFaceHalf;
+  vBar = (vXY - aBox.xy) / max(aBox.zw - aBox.xy, vec2(0.0001));   // pass 25: across a bar's own face, 0..1
   vUv = tuv;
   vKind = aKind;
   vCol = aShade;
@@ -151,6 +176,11 @@ uniform float uTime;
 uniform float uAspect;
 uniform float uJagA;
 uniform float uJagR;
+uniform sampler2D uWords;   // pass 25 (TARGETS): the bars' words, one 256 px sheet
+uniform vec3 uBarInk;
+uniform vec3 uWild;
+uniform vec3 uWildRim;
+varying vec2 vBar;
 varying vec2 vXY;
 varying vec2 vUv;
 varying float vKind;
@@ -159,7 +189,7 @@ varying vec4 vLook;
 varying vec4 vShard;
 varying vec4 vBand;
 varying vec2 vView;
-varying vec2 vFx;
+varying vec4 vFx;
 varying float vNear;
 varying float vSeed;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -208,10 +238,30 @@ void main() {
   }
   // the picture is sampled outside any branch (a sample inside one has no sure mip on a phone GPU)
   vec3 pic = texture(uPics, vec3(vUv.x, 1.0 - vUv.y, vLook.x)).rgb;
+  // pass 25 (TARGETS): a bar's word, sampled outside any branch like the picture
+  bool bar = vFx.z > 0.5 && vFx.z < 1.5;
+  bool wild = vFx.z > 1.5;
+  vec2 wq = vec2((vBar.x - 0.07) / 0.86, (vBar.y - 0.08) / 0.84);
+  float wrow = floor(vFx.w + 0.5);
+  vec2 wcell = vec2(mod(wrow, 2.0), floor(wrow * 0.5));
+  float ink = texture(uWords, (wcell + clamp(vec2(wq.x, 1.0 - wq.y), 0.004, 0.996)) / vec2(2.0, 6.0)).r;
+  ink *= step(0.0, wq.x) * step(wq.x, 1.0) * step(0.0, wq.y) * step(wq.y, 1.0);
   vec3 col;
-  if (!gl_FrontFacing) {
+  if (bar) {
+    // a black slab: its face lit by the one lamp from the top left, a pale line where its top edge catches the lamp,
+    // its sides in the body's own baked shade, its word in pale letters on the front
+    if (vKind > 0.5) {
+      float lamp = 0.5 * (1.0 - vBar.x) + 0.5 * vBar.y;
+      col = vec3(0.02, 0.02, 0.03) + vec3(0.05, 0.05, 0.07) * lamp;
+      col += vec3(0.2, 0.2, 0.26) * smoothstep(0.86, 0.985, vBar.y) * (0.45 + 0.55 * (1.0 - vBar.x));
+      col *= 1.0 - 0.55 * (1.0 - smoothstep(0.0, 0.14, vBar.y));
+      if (gl_FrontFacing) col = mix(col, uBarInk, ink);
+    } else {
+      col = vec3(0.05, 0.05, 0.068) * (0.3 + 1.3 * vCol);
+    }
+  } else if (!gl_FrontFacing) {
     // the solid core, seen through a break; warm right at the broken edge, hot while it is fresh
-    col = mix(uCore, uSeam, edge * 0.8);
+    col = mix(wild ? mix(uCore, uWild, 0.6) : uCore, uSeam, edge * 0.8);
     col = mix(col, uHot, edge * heat);
   } else if (vKind > 0.5) {
     col = pic;
@@ -225,6 +275,17 @@ void main() {
     float at = fract(uTime * 0.11 + vSeed) * 2.2 - 0.4 + 2.4 * (vView.x * 0.7 + vView.y * 0.3);
     float sheen = exp(-((diag - at) * (diag - at)) / 0.0045) + 0.4 * exp(-((diag - at + 0.09) * (diag - at + 0.09)) / 0.0016);
     col += uSeam * sheen * uSheen * (0.45 + 0.55 * vNear);
+    if (wild) {
+      // pass 25: the wild card: the picture still shown, washed violet, deep purple toward its edge
+      float we = smoothstep(0.42, 1.0, max(abs(vUv.x - 0.5), abs(vUv.y - 0.5)) * 2.0);
+      col = mix(col * vec3(0.8, 0.62, 1.0) + uWild * 0.08, uWild * 1.2, we * 0.85);
+      col += uWildRim * we * we * (0.1 + 0.3 * vFx.w);
+    }
+  } else if (wild) {
+    // pass 25: the wild card's frame: deep purple, its outer edge alight, brighter while it darts
+    float rim = smoothstep(0.86, 1.0, max(abs(vXY.x), abs(vXY.y)));
+    col = uWild * vCol * (0.9 + 0.3 * vLook.w + 0.25 * vNear);
+    col += uWildRim * rim * (0.5 + 0.3 * vNear + 0.6 * vFx.w);
   } else {
     // the frame: the accent, lit by the lamp, its outer edge glowing brighter as the card nears
     float rim = smoothstep(0.9, 1.0, max(abs(vXY.x), abs(vXY.y)));
@@ -264,7 +325,7 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
   const N = DECK_CAP;
   const inst = {};
   const mk = (k) => new THREE.InstancedBufferAttribute(new Float32Array(N * k), k).setUsage(THREE.DynamicDrawUsage);
-  inst.aC = mk(4); inst.aR = mk(3); inst.aU = mk(3); inst.aLook = mk(4); inst.aShard = mk(4); inst.aBand = mk(4); inst.aBox = mk(4); inst.aFx = mk(2);
+  inst.aC = mk(4); inst.aR = mk(3); inst.aU = mk(3); inst.aLook = mk(4); inst.aShard = mk(4); inst.aBand = mk(4); inst.aBox = mk(4); inst.aFx = mk(4);
   const { aC, aR, aU, aLook, aShard, aBand, aBox, aFx } = inst;
   let fin = finish && FINISHES.includes(finish) ? finish : switches.option(CARD_OPTION.name, CARD_OPTION.choices, CARD_OPTION.fallback);
   let built = buildGeometry(THREE, fin, inst);
@@ -284,7 +345,53 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
     uJagR: { value: SHATTER.jagR },
     uPicHalf: { value: new THREE.Vector2(spec.picHW, spec.picHH) },
     uFaceHalf: { value: new THREE.Vector2(DECK.hw, DECK.hh) },
+    // pass 25 (TARGETS)
+    uWords: { value: null },
+    uBarInk: { value: new THREE.Color(0xf1e8ff) },
+    uWild: { value: new THREE.Color(WILD.frame) },
+    uWildRim: { value: new THREE.Color(WILD.rim) },
   };
+  // pass 25: the bars' words on one sheet (BARS.atlas px square, BARS.cols by BARS.rows cells), white on black
+  const sheet = (() => {
+    const S = BARS.atlas;
+    let canvas = null;
+    try {
+      if (typeof document !== 'undefined' && document.createElement) { canvas = document.createElement('canvas'); canvas.width = S; canvas.height = S; }
+      else if (typeof OffscreenCanvas !== 'undefined') canvas = new OffscreenCanvas(S, S);
+    } catch (e) { canvas = null; }
+    const g = canvas ? canvas.getContext('2d') : null;
+    const tex = g ? new THREE.CanvasTexture(canvas) : new THREE.DataTexture(new Uint8Array(4), 1, 1);
+    tex.flipY = false; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter;
+    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.needsUpdate = true;
+    return { canvas, g, tex, words: [] };
+  })();
+  U.uWords.value = sheet.tex;
+  /** The words the bars wear: the level's own triggers first, filled up from barred.js BAR_WORDS. Not in a frame. */
+  function setBarWords(list) {
+    const words = barWords(list);
+    sheet.words = words;
+    const g = sheet.g;
+    if (!g) return words.length;
+    const S = BARS.atlas, cw = S / BARS.cols, ch = S / BARS.rows;
+    try {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.fillStyle = '#000'; g.fillRect(0, 0, S, S);
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = '900 ' + Math.round(ch * 0.8) + 'px "Segoe UI", "Arial Black", Arial, sans-serif';
+      for (let i = 0; i < words.length; i++) {
+        const cx = (i % BARS.cols) * cw + cw / 2, cy = Math.floor(i / BARS.cols) * ch + ch / 2 + 1;
+        const w = g.measureText(words[i]).width || 1;
+        const k = Math.min(1, (cw - 8) / w);   // a long word is drawn narrower, never smaller
+        g.setTransform(k, 0, 0, 1, cx, cy);
+        g.fillText(words[i], 0, 0);
+      }
+      g.setTransform(1, 0, 0, 1, 0, 0);
+    } catch (e) { /* a sheet with no words: the bars stay plain black */ }
+    sheet.tex.needsUpdate = true;
+    return words.length;
+  }
+  setBarWords(null);
   const mat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide,
     transparent: false, depthTest: true, depthWrite: true });
   mat.toneMapped = false;
@@ -310,13 +417,18 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
   const poseFrame = new Int32Array(NL).fill(-1000);
   const shot = new Uint8Array(NL);            // the layer was shot: its later puts are swallowed until it is lent anew
   const flourishAt = new Float64Array(NL).fill(-1e9);
-  const st = { hits: 0, beatHits: 0, heard: 0, matched: 0, pending: 0, unmatched: 0, fromClip: 0, swallowed: 0, piecesPeak: 0, piecesNow: 0, flourishes: 0, firstFrameHits: 0, listened: false };
+  // pass 25 (TARGETS): each layer's variant (0 plain, 1 barred, 2 wild), the bars still on it, their word rows
+  const vk = new Uint8Array(NL), barMask = new Uint8Array(NL), barRowsOf = new Uint16Array(NL);
+  const flyBars = [];
+  for (let i = 0; i < BARS_FLYING; i++) flyBars.push({ live: false, t0: 0, i: 0, row: 0, side: 1, seed: 0, s: 1, layer: -1, c: { x: 0, y: 0, z: 0 }, r: { x: 1, y: 0, z: 0 }, u: { x: 0, y: 1, z: 0 } });
+  let barSeq = 0;
+  const st = { hits: 0, beatHits: 0, heard: 0, matched: 0, pending: 0, unmatched: 0, fromClip: 0, swallowed: 0, piecesPeak: 0, piecesNow: 0, flourishes: 0, firstFrameHits: 0, listened: false, bars: 0, barsOff: 0, barsFlying: 0, wild: 0 };
 
   // ---- the shatters (pooled) -------------------------------------------------------------------------------------
   const shatters = [];
   for (let i = 0; i < SHATTERS; i++) {
     const pieces = []; for (let k = 0; k < 16; k++) pieces.push(makePiece());
-    shatters.push({ live: false, layer: -1, t0: 0, n: 0, pieces, hx: 0, hy: 0, onBeat: false, view: 1, ember: new Float32Array(16),
+    shatters.push({ live: false, layer: -1, t0: 0, n: 0, pieces, hx: 0, hy: 0, onBeat: false, view: 1, vz: 0, ember: new Float32Array(16),
       base: { c: { x: 0, y: 0, z: 0 }, r: { x: 1, y: 0, z: 0 }, u: { x: 0, y: 1, z: 0 }, f: { x: 0, y: 0, z: 1 }, s: 1, hw: DECK.hw, hh: DECK.hh } });
   }
   const pend = [];
@@ -379,6 +491,7 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
 
   function begin() {
     n = 0; own = 0; frames++;
+    st.bars = 0; st.wild = 0;   // pass 25: the bars on cards and the wild cards drawn this frame
     flying.clear();
     // a visual clock for the tumble and the light only (gameplay never reads it)
     const now = typeof performance !== 'undefined' ? performance.now() / 1000 : frames / 72;
@@ -395,7 +508,7 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
   const _pop = { swell: 1, toward: 0, front: 0, glow: 0, motes: 0 };
   const _fl = { scale: 1, flip: 0 };
   /** One instance, raw: centre c, unit right r and up u, scale s, the picture layer, fade, flash, glow, a piece or null, pop front and glow. */
-  function write(c, r, u, s, layer, fade, flash, glow, pc = null, sh = null, heat = 0, front = 0, popGlow = 0) {
+  function write(c, r, u, s, layer, fade, flash, glow, pc = null, sh = null, heat = 0, front = 0, popGlow = 0, vz = 0, vw = 0) {
     if (n >= N) return false;
     aC.setXYZW(n, c.x, c.y, c.z, s);
     aR.setXYZ(n, r.x, r.y, r.z);
@@ -408,9 +521,84 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
     } else {
       aShard.setXYZW(n, 0, 0, 0, 0); aBand.setXYZW(n, 0, 0, 0, 0); aBox.setXYZW(n, -1, -1, 1, 1);
     }
-    aFx.setXY(n, front, popGlow);
+    aFx.setXYZW(n, front, popGlow, vz, vw);
     n++;
     return true;
+  }
+  // ---- pass 25 (TARGETS): the bars of a barred card -----------------------------------------------------------------
+  const _bc = { x: 0, y: 0, z: 0 }, _br = { x: 0, y: 0, z: 0 }, _bu = { x: 0, y: 0, z: 0 };
+  const _bf = { dx: 0, dy: 0, dz: 0, roll: 0, flip: 0, scale: 1, fade: 1, flash: 0, done: false };
+  /**
+   * Bar i of the card at centre c (unit right r, up u, scale s): the card body collapsed onto the bar's strip, stood
+   * proud of the face. fl is its flight (barFlight) once knocked off, else null.
+   */
+  function writeBar(c, r, u, s, layer, i, row, fade, flash, front, pglow, fl) {
+    if (n >= N) return false;
+    const b = BARS.bands[i];
+    const hb = (b[1] - b[0]) / 2, mid = (b[0] + b[1]) / 2;
+    const fx2 = r.y * u.z - r.z * u.y, fy2 = r.z * u.x - r.x * u.z, fz2 = r.x * u.y - r.y * u.x;   // the card's facing
+    const up = mid * DECK.hh * s, out = BARS.proud * spec.thick * s;
+    let x = c.x + u.x * up + fx2 * out, y = c.y + u.y * up + fy2 * out, z = c.z + u.z * up + fz2 * out;
+    _br.x = r.x; _br.y = r.y; _br.z = r.z; _bu.x = u.x; _bu.y = u.y; _bu.z = u.z;
+    let sc = s * BARS.over, fd = fade, fh = flash;
+    if (fl) {
+      x += r.x * fl.dx + u.x * fl.dy + fx2 * fl.dz; y += r.y * fl.dx + u.y * fl.dy + fy2 * fl.dz; z += r.z * fl.dx + u.z * fl.dy + fz2 * fl.dz;
+      // the tumble: a roll about the facing, then a flip about the bar's own long axis
+      const cr = Math.cos(fl.roll), sr = Math.sin(fl.roll);
+      const rx = r.x * cr + u.x * sr, ry = r.y * cr + u.y * sr, rz = r.z * cr + u.z * sr;
+      const ux = u.x * cr - r.x * sr, uy = u.y * cr - r.y * sr, uz = u.z * cr - r.z * sr;
+      const cf = Math.cos(fl.flip), sf = Math.sin(fl.flip);
+      _br.x = rx; _br.y = ry; _br.z = rz;
+      _bu.x = ux * cf + fx2 * sf; _bu.y = uy * cf + fy2 * sf; _bu.z = uz * cf + fz2 * sf;
+      sc *= fl.scale; fd = fl.fade; fh = Math.max(fh, fl.flash);
+    }
+    _bc.x = x; _bc.y = y; _bc.z = z;
+    aC.setXYZW(n, x, y, z, sc);
+    aR.setXYZ(n, _br.x, _br.y, _br.z);
+    aU.setXYZ(n, _bu.x, _bu.y, _bu.z);
+    aLook.setXYZW(n, layer, fd, fh, 0);
+    aShard.setXYZW(n, 0, 0, 0, 0); aBand.setXYZW(n, 0, 0, 0, 0); aBox.setXYZW(n, -1, -hb, 1, hb);
+    aFx.setXYZW(n, front, pglow, 1, row);
+    n++;
+    return true;
+  }
+  /** Bar i of layer k leaves the card (pose c, r, u, s): the pop off the face, the tumble, the burst where the bar sat. */
+  function knockBar(k, i, c, r, u, s) {
+    let q = null;
+    for (const f of flyBars) { if (!f.live) { q = f; break; } if (!q || f.t0 < q.t0) q = f; }
+    q.live = true; q.t0 = clock; q.i = i; q.row = rowOf(barRowsOf[k], i); q.layer = k; q.s = s;
+    q.side = (barSeq++ & 1) ? 1 : -1; q.seed = rand();
+    q.c.x = c.x; q.c.y = c.y; q.c.z = c.z; q.r.x = r.x; q.r.y = r.y; q.r.z = r.z; q.u.x = u.x; q.u.y = u.y; q.u.z = u.z;
+    st.barsOff++;
+    // the burst in its place: a ring that opens along the bar and a handful of sparks toward the player
+    const b = BARS.bands[i], mid = (b[0] + b[1]) / 2;
+    const fx2 = r.y * u.z - r.z * u.y, fy2 = r.z * u.x - r.x * u.z, fz2 = r.x * u.y - r.y * u.x;
+    const up = mid * DECK.hh * s, out = (BARS.proud + 0.6) * spec.thick * s;
+    const px = c.x + u.x * up + fx2 * out, py = c.y + u.y * up + fy2 * out, pz = c.z + u.z * up + fz2 * out;
+    const hw = DECK.hw * s, view = viewScale(eyeDist(px, py, pz));
+    const m = motionK();
+    const vivid = colourOf(k);
+    fx.ring(px, py, pz, hw * 0.25, hw * 1.15, 0.006 * view, 0.3, C.pale, 0.5);
+    const cnt = Math.round(10 * Math.max(0.4, m));
+    for (let j = 0; j < cnt; j++) {
+      const along = (fx.rand() * 2 - 1) * hw, sp = (0.35 + 0.5 * fx.rand()) * view;
+      const a = fx.rand() * Math.PI * 2, ca = Math.cos(a) * 0.6, sa = Math.sin(a) * 0.6;
+      const vx = (r.x * ca + u.x * sa + fx2 * 0.7) * sp, vy = (r.y * ca + u.y * sa + fy2 * 0.7) * sp + 0.1, vz = (r.z * ca + u.z * sa + fz2 * 0.7) * sp;
+      const pick = fx.rand();
+      const col = pick < 0.5 ? C.pale : pick < 0.8 && vivid ? vividRgb(vivid) : C.accent;
+      fx.mote(px + r.x * along, py + r.y * along, pz + r.z * along, vx, vy, vz, (0.003 + 0.004 * fx.rand()) * view, col, 0.9, 0.25 + 0.25 * fx.rand(), 2.6, 0.7 * view);
+    }
+  }
+  function drawBars(m) {
+    let live = 0;
+    for (const q of flyBars) {
+      if (!q.live) continue;
+      barFlight(clock - q.t0, q.side, q.seed, q.s, m, _bf);
+      if (_bf.done) { q.live = false; continue; }
+      live++;
+      writeBar(q.c, q.r, q.u, q.s, q.layer, q.i, q.row, 1, 0, 0, 0, _bf);
+    }
+    st.barsFlying = live;
   }
   const colourOf = (layer) => {
     const p = link.pictures;
@@ -425,9 +613,10 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
    * edge pop's progress over about JUICE.popS. A put with a clip (round 3's halves) is a hit on that card: it
    * shatters, and nothing of the halves is drawn. A put of a layer already shot is swallowed.
    */
-  function put(c, r, u, f, s, layer, fade, flash, glow, clip, pop = 0) {
+  function put(c, r, u, f, s, layer, fade, flash, glow, clip, pop = 0, variant = 0, mask = 0, rows = 0, heat = 0) {
     const k = layer | 0, ok = k >= 0 && k < NL;
     if (ok && shot[k]) { st.swallowed++; return true; }
+    const vr = variant | 0;
     if (clip) {
       if (!ok) return false;
       // round 3's halves: the card was hit. From its last whole pose if it was drawn lately, else from this put.
@@ -453,7 +642,10 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
     tumble(r, u, f, layer, _r, _u);
     _c.x = c.x; _c.y = c.y; _c.z = c.z;
     let sc = s, front = 0, pglow = 0;
-    if (ok && clock - wholeLast[k] > 0.3) { born[k] = clock; trailN[k] = 0; popAcc[k] = 0; flourishAt[k] = -1e9; checkFlourish(k, c, s); }
+    const fresh = ok && clock - wholeLast[k] > 0.3;
+    if (fresh) { born[k] = clock; trailN[k] = 0; popAcc[k] = 0; flourishAt[k] = -1e9; checkFlourish(k, c, s); }
+    // pass 25 (TARGETS): what this layer's card is; a new card starts with the bars the play lane says
+    if (ok) { if (fresh || vk[k] !== vr) { vk[k] = vr; barMask[k] = vr === 1 ? mask & 7 : 0; } barRowsOf[k] = rows; }
     if (ok) wholeLast[k] = clock;
     if (ok && clock - flourishAt[k] < TARGET.flourishS) {
       // thrown by a flash bubble: one turn about its up, overshooting its size a little as it settles
@@ -475,9 +667,17 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
     }
     // a shot still waiting for this card (it was hit before it was ever drawn): it shatters now, from this pose
     if (ok && matchPending(k, _c, _r, _u, sc)) { st.swallowed++; return true; }
-    if (!write(_c, _r, _u, sc, layer, fade, flash, glow, null, null, 0, front, pglow)) return false;
+    if (!write(_c, _r, _u, sc, layer, fade, flash, glow, null, null, 0, front, pglow, vr === 2 ? 2 : 0, vr === 2 ? heat : 0)) return false;
     own++;
     if (ok) storePose(k, _c, _r, _u, sc);
+    if (vr === 2) st.wild++;
+    if (ok && vr === 1) {
+      // a bar the play lane took away since the last frame pops off; the bars still on are drawn on the card
+      const lost = barMask[k] & ~mask & 7;
+      if (lost) for (let i = 0; i < BARS.n; i++) if (lost & (1 << i)) knockBar(k, i, _c, _r, _u, sc);
+      barMask[k] = mask & 7;
+      for (let i = 0; i < BARS.n; i++) if (mask & (1 << i)) { if (writeBar(_c, _r, _u, sc, layer, i, rowOf(rows, i), fade, flash * 0.5, front, pglow, null)) st.bars++; }
+    }
     lightWhole(k, ok, _c, _r, _u, sc, fade, glow, pop, m);
     return true;
   }
@@ -558,6 +758,12 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
     B.f.x = B.r.y * B.u.z - B.r.z * B.u.y; B.f.y = B.r.z * B.u.x - B.r.x * B.u.z; B.f.z = B.r.x * B.u.y - B.r.y * B.u.x;
     B.s = poseS[k] || 1;
     sh.live = true; sh.layer = k; sh.t0 = clock; sh.hx = hx; sh.hy = hy; sh.onBeat = !!onBeat;
+    // pass 25 (TARGETS): the bars still on a barred card leave with the card; a wild card's pieces stay purple
+    sh.vz = vk[k] === 2 ? 2 : 0;
+    if (vk[k] === 1 && barMask[k]) {
+      for (let i = 0; i < BARS.n; i++) if (barMask[k] & (1 << i)) knockBar(k, i, B.c, B.r, B.u, B.s);
+      barMask[k] = 0;
+    }
     // pass 22 (BLADE): a laser stroke parts the card in two along it (its angle in the face's true proportion)
     if (line) {
       const lx = (line.x * B.r.x + line.y * B.r.y + line.z * B.r.z) / (DECK.hw * B.s), ly = (line.x * B.u.x + line.y * B.u.y + line.z * B.u.z) / (DECK.hh * B.s);
@@ -582,7 +788,7 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
     return false;
   }
   /** pictures.js lent layer k anew: a new card wears it, so its puts are drawn again. */
-  function relent(k) { if (k >= 0 && k < NL) { shot[k] = 0; poseFrame[k] = -1000; wholeLast[k] = -1e9; } }
+  function relent(k) { if (k >= 0 && k < NL) { shot[k] = 0; poseFrame[k] = -1000; wholeLast[k] = -1e9; vk[k] = 0; barMask[k] = 0; } }
 
   /** A bubble popped at (x, y, z): the cards born near it now or a moment ago were thrown by it. */
   function notePop(x, y, z) {
@@ -641,7 +847,9 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
       return;
     }
     const mus = music();
-    fx.putAura(c, r, u, hw, hh, (0.03 + 0.03 * near) * Math.max(0.55, s) * (1 + 0.25 * mus * m), C.accent, auraAlpha(near, glow, mus, birth) * fade);
+    const wildK = ok && vk[k] === 2;   // pass 25 (TARGETS): the wild card's aura is the card's own, purple and reaching further
+    if (wildK) fx.putAura(c, r, u, hw, hh, (0.03 + 0.03 * near) * Math.max(0.55, s) * (1 + 0.25 * mus * m) * WILD.auraK, WILD.aura, Math.min(1, auraAlpha(near, glow, mus, birth) * 1.7 + 0.2) * fade);
+    else fx.putAura(c, r, u, hw, hh, (0.03 + 0.03 * near) * Math.max(0.55, s) * (1 + 0.25 * mus * m), C.accent, auraAlpha(near, glow, mus, birth) * fade);
     if (!ok) return;
     // the trail: a point every JUICE.trailStepS, the newest first, fading behind it
     const T = JUICE.trailN;
@@ -653,7 +861,7 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
       if (trailN[k] < T) trailN[k]++;
     }
     const tn = trailN[k];
-    const col = birth > 0.2 ? C.pale : C.accent;
+    const col = wildK ? WILD.trail : birth > 0.2 ? C.pale : C.accent;
     for (let j = 1; j < tn; j++) {
       const i0 = (k * T + ((trailHead[k] - j + 1 + T) % T)) * 3, i1 = (k * T + ((trailHead[k] - j + T) % T)) * 3;
       const w = 1 - j / T;
@@ -689,7 +897,7 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
         const fade = pieceAt(p, age, B, sh.hx, sh.hy, sh.view, _pc, _pr, _pu);
         if (!(fade > 0)) continue;
         live++;
-        if (!write(_pc, _pr, _pu, B.s, sh.layer, fade, flash, 1, p, sh, L.heat)) continue;
+        if (!write(_pc, _pr, _pu, B.s, sh.layer, fade, flash, 1, p, sh, L.heat, 0, 0, sh.vz, 0)) continue;
         // embers as it burns, from points inside the piece
         if (fade < 1 && m > 0) {
           const e = embersDue(fade, dt, m, sh.ember[i]);
@@ -754,6 +962,7 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
 
   function end() {
     // the pieces of shot cards, after the play lane's own cards and before the small cards inside the bubbles
+    drawBars(motionK());   // pass 25 (TARGETS): the knocked bars, in the air
     drawShatters(motionK());
     // the small cards inside the bubbles, after (the bubble attributes are this frame's by now)
     if (link.bubbles && typeof link.bubbles.fill === 'function') {
@@ -773,7 +982,9 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
   }
 
   const out = {
-    mesh, begin, put, end, setPalette, setFinish, putInner, listen, notePop, holds, relent, fx,
+    mesh, begin, put, end, setPalette, setFinish, putInner, listen, notePop, holds, relent, fx, setBarWords,
+    get barWords() { return sheet.words.length; },
+    get barWordList() { return sheet.words; },
     get count() { return n; },
     get finish() { return fin; },
     get trianglesPerCard() { return built.arrays.tris; },
@@ -788,7 +999,7 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
       if (link.deck === out) link.deck = null;
       if (mesh.parent) mesh.parent.remove(mesh);
       fx.dispose();
-      built.geo.dispose(); mat.dispose();
+      built.geo.dispose(); mat.dispose(); sheet.tex.dispose();
     },
   };
   const cardsLink = Object.assign(api(), { holds, relent });

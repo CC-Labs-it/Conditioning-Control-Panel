@@ -199,6 +199,12 @@ import { BUFF, CHAIN, PIERCE, aimWide, snapDelay, rushTarget, approach, ease, ch
 import { createArcs, handGlow, drawName, whiteGold } from './buffFx.js';
 import { createPictures } from './pictures.js';
 import { createCards, CARD } from './cards.js';
+// pass 25 (lane TARGETS): the two special cards
+import { variantOf, forcedVariant } from '../core/variants.js';
+import { BARRED_LASER, FULL_MASK, barAt, topBar, barsLeft, barRows } from './barred.js';
+import { WILD, makeDarts, wildPlan, wildSeed, wildGo } from './wild.js';
+import { specialMul } from './rules.js';
+import { inPlanLimit, SPREAD } from '../sync/plan.js';
 import { createText } from './text.js';
 import { TEACH, createTeach, teachKnob, deviceStore, teachAllowed, drawTeach } from './teach.js';   // pass 21 (TEACH)
 import { boardKnob } from '../sync/room.js';   // pass 22 (SCORE): with the board, PERFECT stands alone (its points go to the board's chip)
@@ -324,7 +330,10 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       at: 0, popAt: 0, t0: 0, t1: 0, endAt: 0, pos: V(), path: { x: 0, y: 0, z: 0, u: 0, e: 0, spin: 0, scale: 1, edge: false }, bow: 0, away: 0,
       r: V(), u: V(), f: V(), scale: 1, fade: 1, glow: 0, pop: 0, flash: 0, soft: false, age: 0, born: 0, ghost: null,
       look: { scale: 1, bright: 1, ring: 1, ringA: 0, ripe: 0 }, edge: { scale: 1, fade: 1, glow: 0, pop: 0, done: false },
-      birthS: 0, birthK: 0, bl: { floor: 0, glow: 0, ring: 0, done: true } });   // round 10: as a bubble's
+      birthS: 0, birthK: 0, bl: { floor: 0, glow: 0, ring: 0, done: true },   // round 10: as a bubble's
+      // pass 25 (TARGETS): its variant (0 plain, 1 barred, 2 wild), the bars still on, their words, the shots flying at
+      // a barred card, the Laser's last bar, a wild card's darts, its heat while it darts and where it last was
+      variant: 0, mask: 0, rows: 0, inbound: 0, lzAt: -1e9, wild: makeDarts(), wheat: 0, wbase: V(), wlast: V(), wdist: 0 });
   }
   const rings = [];
   for (let i = 0; i < 28; i++) rings.push({ live: false, x: 0, y: 0, z: 0, r0: 0, r1: 0, w: 0.004, age: 0, life: 0.4, c: [255, 255, 255], a: 1 });
@@ -341,7 +350,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       j: { t: 0, err: 0, onBeat: false, flown: 0 }, s: { hand: 'right', by: '', origin: V(), dir: V() }, off: V(), point: V(),
       mark: -1, popT: Infinity, fin: false, o0: V(), hd: V(), hf: V(),   // pass 20 (STILL): a mark's place, its pop time, its comet
       hs: 0, hu: 0, s0: 0, sh: 0,   // pass 24 (STILL): its hold's start and end, its share of the way at that end, now
-      sliced: false, line: { a: V(), b: V() } });   // pass 22 (BLADE): a laser mark on a card keeps its stroke for the release
+      sliced: false, line: { a: V(), b: V() },   // pass 22 (BLADE): a laser mark on a card keeps its stroke for the release
+      bar: false, mid: '' });   // pass 25 (TARGETS): it flies at a barred card (one of up to three); its mark's own id
   }
   const markQ = [];   // pass 20 (STILL): the contract's 'markpop' events, played in the frame after the shots move
   const jolts = [];
@@ -366,7 +376,12 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     // round 10 (BIRTH): the births (on a kick, the motes they gathered), the targets a full pool turned away, the flight
     births: { bubble: 0, card: 0, kick: 0, motes: 0 }, dropped: { bubble: 0, card: 0 }, peak: { bubbles: 0, cards: 0, lent: 0 },
     // pass 20 (STILL): squeezes that began a hold or were refused, marks taken and popped, holds cancelled, phrases booked
-    still: { starts: 0, refused: 0, marks: 0, pops: 0, payloads: 0, cancels: 0, phrases: 0, catchEdges: 0, otherGrip: 0 } };
+    still: { starts: 0, refused: 0, marks: 0, pops: 0, payloads: 0, cancels: 0, phrases: 0, catchEdges: 0, otherGrip: 0 },
+    // pass 25 (TARGETS): the special cards dealt, the bars knocked off, the special cards broken, the darts flown or refused
+    special: { barred: 0, wild: 0, bars: 0, laserBars: 0, brokeBarred: 0, brokeWild: 0, darts: 0, dartsRefused: 0, trail: 0, points: 0 } };
+  // pass 25 (TARGETS): the test switch variant=off|barred|wild, from the lane's params, else the page's own address
+  const forcedV = forcedVariant(params && typeof params.get === 'function' && params.get('variant') ? '?variant=' + params.get('variant')
+    : (typeof location !== 'undefined' && location && location.search != null ? location.search : ''));
   let seq = 0, ghostSeq = 0, cardSeq = 0, frames = 0;
   // round 10 (BIRTH): the beats a bubble flies in on this run's difficulty, read at the start of each run (and while
   // no run plays, when the picker sets the difficulty or the mode); birthOn is a probe's switch to compare the cost
@@ -394,6 +409,10 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   }
   readWords(cut.words);
   offs.push(cut.on('words', readWords));
+  // pass 25 (TARGETS): the bars of a barred card wear the level's own triggers (the words lane's list), else barred.js's
+  const barWordsOf = (list) => { try { cards.setBarWords(Array.isArray(list) ? list : null); } catch (e) { /* the bars stay black */ } };
+  barWordsOf(cut.words);
+  offs.push(cut.on('words', barWordsOf));
 
   // ---- helpers -----------------------------------------------------------------------------------------------------
   const eye = new THREE.Vector3();          // the eye in the field
@@ -622,6 +641,12 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     const p = pics.lend();
     if (!p) { st.noPicture++; return null; }
     c.state = 'up'; c.src = 'lone'; c.id = 'c' + (++seq); c.bubble = ''; c.layer = p.layer; c.colour = p.colour;
+    // pass 25 (TARGETS): a lone card may be special (the deal's entry.variant, the test switch winning)
+    const vn = variantOf(e, forcedV);
+    c.variant = vn === 'barred' ? 1 : vn === 'wild' ? 2 : 0;
+    c.mask = c.variant === 1 ? FULL_MASK : 0; c.inbound = 0; c.lzAt = -1e9; c.wheat = 0; c.wild.n = 0; c.wdist = 0;
+    c.rows = c.variant === 1 ? barRows(st.special.barred, cards.barWords) : 0;
+    if (c.variant === 1) st.special.barred++; else if (c.variant === 2) st.special.wild++;
     setCardWord(c, pIdx >= 0 ? pIdx + '.0' : null);
     // it floats to the edge where and when the plan says (a word may ride it there), else by the lane's own rule
     c.at = e.at; c.popAt = e.popAt; c.t0 = e.popAt; c.t1 = e.edge ? e.edge.cutAt : travelEnd(cut.grid, e.popAt); c.endAt = c.t1 + EDGE_S;
@@ -631,6 +656,9 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     c.bow = ((cardSeq & 1) ? 1 : -1) * FLIGHT.bowM * (0.4 + 0.4 * rand());
     c.away = 0;
     cardSeq++;
+    // pass 25 (TARGETS): a wild card's darts, dealt now from the entry alone (the same on every run)
+    if (c.variant === 2) { wildPlan(c.wild, wildSeed(e), e.at, e.popAt, c.t1, e.az, e.el, inPlanLimit); copy(c.wlast, c.from); }
+    if (c.variant && !auto && cut.phase === 'play') teach.onSpecial(vn);
     c.age = 0; c.flash = 0; c.born = frames;
     c.ghost = ghostFor(e.at, e.popAt, c.endAt);
     c.birthS = birthOn ? birthS : 0; c.birthK = c.birthS > 0 ? kickAt(cut.level, cut.energy, t) : 0;
@@ -655,6 +683,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       if (!c) { pics.giveBack(b.pics[k].layer); continue; }
       const ce = list[k];
       c.state = 'up'; c.src = 'flash'; c.id = b.id + '.' + k; c.bubble = b.id; c.layer = b.pics[k].layer; c.colour = b.pics[k].colour;
+      c.variant = 0; c.mask = 0; c.rows = 0; c.inbound = 0; c.wheat = 0;   // pass 25 (TARGETS): a thrown card is always plain
       setCardWord(c, b.planIdx >= 0 ? b.planIdx + '.' + ce.i : null);
       copy(c.from, b.q);
       pointAt(ce.az, ce.el, strikeDist(ce.el), c.to);
@@ -674,6 +703,54 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   }
   function giveBackBubble(b) { for (const p of b.pics) pics.giveBack(p.layer); b.pics.length = 0; }
 
+  // ---- pass 25 (lane TARGETS): the wild card darts (wild.js deals and steps, this places and leaves the trail) -----
+  const DEG25 = Math.PI / 180;
+  let _wc = null;
+  const _wp = V();
+  /** Whether the wild card _wc may land on that offset now: at least the spread's gap from every other target. */
+  function wildOk(az, el) {
+    const c = _wc, d = c.wdist;
+    const dx = d * Math.tan(az * DEG25), dy = d * Math.tan(el * DEG25);
+    _wp.x = c.wbase.x + c.r.x * dx + c.u.x * dy - eye.x; _wp.y = c.wbase.y + c.r.y * dx + c.u.y * dy - eye.y; _wp.z = c.wbase.z + c.r.z * dx + c.u.z * dy - eye.z;
+    const L = Math.hypot(_wp.x, _wp.y, _wp.z) || 1;
+    const lim = Math.cos(SPREAD.gapDeg * DEG25);
+    const near = (q) => { const qx = q.x - eye.x, qy = q.y - eye.y, qz = q.z - eye.z; return (_wp.x * qx + _wp.y * qy + _wp.z * qz) / (L * (Math.hypot(qx, qy, qz) || 1)) > lim; };
+    for (const b of bubbles) if (b.state === 'live' && near(b.q)) { st.special.dartsRefused++; return false; }
+    for (const o of cardRecs) if (o !== c && o.state === 'up' && near(o.pos)) { st.special.dartsRefused++; return false; }
+    return true;
+  }
+  /** A wild card's place at field time t: its own way (c.pos as the path gives it) plus its darting offset. */
+  function wildPlace(c, t) {
+    const W = c.wild;
+    copy(c.wbase, c.pos);
+    faceFrame(c.pos, c.r, c.u, c.f);
+    c.wdist = distEye(c.pos);
+    _wc = c;
+    if (wildGo(W, t, wildOk)) st.special.darts++;
+    const dx = c.wdist * Math.tan(W.az * DEG25), dy = c.wdist * Math.tan(W.el * DEG25);
+    c.pos.x += c.r.x * dx + c.u.x * dy; c.pos.y += c.r.y * dx + c.u.y * dy; c.pos.z += c.r.z * dx + c.u.z * dy;
+    c.wheat = W.moving ? 1 - 0.5 * W.k : Math.max(0, c.wheat - 0.12);
+    // the trail: small particles from the old place to the new one, only while a dart is under way
+    if (W.moving && cut.phase === 'play' && c.born !== frames) {
+      const mx = c.pos.x - c.wlast.x, my = c.pos.y - c.wlast.y, mz = c.pos.z - c.wlast.z;
+      const moved = Math.hypot(mx, my, mz);
+      if (moved > 1e-4 && moved < 1.5) {
+        const stepM = WILD.trailStepM * Math.max(0.6, c.wdist / 2) * (isLow() ? 2.2 : 1);
+        const cnt = Math.min(8, Math.max(1, Math.round(moved / stepM)));
+        const size = (0.0045 + 0.0035 * c.scale) * Math.max(1, Math.sqrt(c.wdist / 0.9));
+        for (let q = 0; q < cnt; q++) {
+          const u = (q + rand()) / cnt, j = CARD.hh * c.scale * 0.55;
+          const px = c.wlast.x + mx * u + (rand() - 0.5) * j * c.u.x, py = c.wlast.y + my * u + (rand() - 0.5) * j * c.u.y + (rand() - 0.5) * j * 0.4, pz = c.wlast.z + mz * u + (rand() - 0.5) * j * c.u.z;
+          mote(px, py, pz, -mx * 0.6 + (rand() - 0.5) * 0.05, -my * 0.6 + 0.03, -mz * 0.6 + (rand() - 0.5) * 0.05, size * (0.6 + 0.8 * rand()), (q & 3) === 0 ? WILD.spark : WILD.trail, 0.95, WILD.trailLifeS * (0.6 + 0.4 * rand()), 3, 0.05);
+          st.special.trail++;
+        }
+      }
+    }
+    copy(c.wlast, c.pos);
+  }
+  /** Pass 25: whether a card can take no more shots now: a plain card a shot flies at; a barred card with a shot for every bar left. */
+  const cardBusy = (c) => (c.variant === 1 ? c.inbound >= barsLeft(c.mask) : !!c.claim);
+
   /** Where a card is now, its size and facing: so a shot tests it right in this same frame. */
   function placeCard(c, t) {
     let share;
@@ -692,6 +769,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       share = c.path.scale;
       if (c.src === 'lone') ripen(t, c.at, c.popAt, c.look); else { c.look.ringA = 0; c.look.ripe = 1; }
     }
+    if (c.variant === 2 && c.wild.n) wildPlace(c, t);   // pass 25 (TARGETS): the wild card's darting offset
     faceFrame(c.pos, c.r, c.u, c.f);
     if (c.path.spin) { rotAbout(c.r, c.f, c.path.spin); rotAbout(c.u, c.f, c.path.spin); }
     c.fade = 1; c.glow = 0; c.pop = 0;
@@ -749,7 +827,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     const e = cleanEntry(raw);
     if (!e || t >= e.popAt + 0.05) return;   // a target whose kick has passed is not dealt late
     const born = strengthFor(cut);   // round 10 (BIRTH): 1 in play, 0 while a take is recorded (over a level too)
-    if (e.type === 'card') spawnCard(e, t, pIdx, born); else spawnBubble(e, t, pIdx, born);
+    if (e.type === 'card') { e.variant = raw.variant; spawnCard(e, t, pIdx, born); } else spawnBubble(e, t, pIdx, born);   // pass 25 (TARGETS): the deal's variant
   }
   function feed(t) {
     if (cut.plan) {
@@ -835,7 +913,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       if (aimBall(o, d, b.q, R, tryA, wide) && betterAim(tryA, have)) take('bubble', b, -1);
     }
     for (const c of cardRecs) {
-      if (c.state !== 'up' || c.claim) continue;
+      if (c.state !== 'up' || cardBusy(c)) continue;   // pass 25 (TARGETS): a barred card takes a shot for every bar left
       if (aimBox(o, d, c.pos, c.r, c.u, CARD.hw * c.scale, CARD.hh * c.scale, tryA, wide) && betterAim(tryA, have)) take('card', c, -1);
     }
     const W = live.words;
@@ -884,6 +962,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     if (c) { f.off.x = point.x - c.x; f.off.y = point.y - c.y; f.off.z = point.z - c.z; } else { f.off.x = 0; f.off.y = 0; f.off.z = 0; }
     copy(f.point, point);
     if (ref) ref.claim = f;
+    f.mid = f.id; f.bar = type === 'card' && !!ref && ref.variant === 1;   // pass 25 (TARGETS): one of a barred card's shots
+    if (f.bar) ref.inbound++;
     if (ref && !theater && by === 'shot') firstLast(ref, ref.endAt, f.j.t);   // the first and last frame are the press's
     return f;
   }
@@ -907,8 +987,11 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       if (f.age >= f.flight) landShot(f);
     }
   }
+  /** Pass 25 (TARGETS): a shot at a barred card landed or was let go: the card may take another. */
+  function unbar(f) { if (f.bar) { f.bar = false; if (f.ref && f.ref.id === f.id && f.ref.inbound > 0) f.ref.inbound--; } }
   function landShot(f) {
     f.live = false;
+    unbar(f);
     if (f.ref && f.ref.claim === f) f.ref.claim = null;
     const s = f.s, j = f.j, pt = { x: f.point.x, y: f.point.y, z: f.point.z };
     j.flown = f.age;
@@ -924,7 +1007,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     } else if (f.type === 'word') shootWord({ id: f.wid }, pt, s, j, f.by);
   }
   function dropFlights() {
-    for (const f of flights) { if (f.live && f.ref && f.ref.claim === f) f.ref.claim = null; f.live = false; f.mark = -1; }
+    for (const f of flights) { if (f.live && f.ref && f.ref.claim === f) f.ref.claim = null; f.live = false; f.mark = -1; f.bar = false; }
+    for (const c of cardRecs) c.inbound = 0;   // pass 25 (TARGETS)
     markQ.length = 0; markFx.clear();   // pass 20 (STILL)
     for (const b of bubbles) b.claim = null;
     for (const c of cardRecs) c.claim = null;
@@ -971,6 +1055,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     if (k) { if (toTarget) shots.aim(k, f.point.x, f.point.y, f.point.z); k.age = k.flight; }
     markFx.let(f.mark);
     f.live = false; f.mark = -1; f.fin = false;
+    unbar(f);   // pass 25 (TARGETS)
     if (f.ref && f.ref.claim === f) f.ref.claim = null;
   }
   let payloadId = null;
@@ -990,7 +1075,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   }));
   function markFlight(type, id) {
     const a = String(type), b = String(id);
-    for (const f of flights) if (f.live && f.mark >= 0 && f.type === a && (a === 'word' ? f.wid : f.id) === b) return f;
+    for (const f of flights) if (f.live && f.mark >= 0 && f.type === a && (a === 'word' ? f.wid : f.mid) === b) return f;   // pass 25: mid, a barred card's marks each have their own id
     return null;
   }
   /** A 'markpop': the target goes as a shot would take it, by 'still', on the beat, its points times the multiplier. */
@@ -1028,7 +1113,10 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     // pass 20 (STILL): in a hold the shot marks its target instead (one past STILL.maxMarks goes on into the room)
     const holding = !!(cut.still && cut.still.on);
     let mi = -1;
-    if (hit && holding) { if (cut.mark({ type: hit.type, id: hit.id, hand: s.hand, point: hit.point })) mi = cut.still.marks - 1; else hit = null; }
+    // pass 25 (TARGETS): a barred card takes a mark for every bar left; its second and third marks carry their own ids
+    let mid = hit ? hit.id : '';
+    if (hit && holding && best.type === 'card' && best.ref.variant === 1 && best.ref.inbound > 0) mid = hit.id + '~' + best.ref.inbound;
+    if (hit && holding) { if (cut.mark({ type: hit.type, id: mid, hand: s.hand, point: hit.point })) mi = cut.still.marks - 1; else hit = null; }
     const ev = { hand: s.hand, origin: s.origin, dir: s.dir, t, hit, auto: !!s.auto };
     if (holding) ev.still = true;
     cut.emit('shot', ev);
@@ -1043,7 +1131,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     if (pier) { launchPierce(pier, shot, s, j, t, start); return; }   // pass 20: every target on its line, nearest first
     // pass 16 (SHOT2): decided now, played when the shot lands (flyShots)
     const f = launch(shot, best.type, best.type === 'word' ? null : best.ref, best.type === 'word' ? hit.id : '', hit.point, s, j, t, false, shot.flight);
-    if (mi >= 0) { f.mark = mi; copy(f.o0, start); copy(f.hd, start); holdOf(f); st.still.marks++; }   // pass 20 (STILL); pass 24: its hold
+    if (mi >= 0) { f.mark = mi; f.mid = mid; copy(f.o0, start); copy(f.hd, start); holdOf(f); st.still.marks++; }   // pass 20 (STILL); pass 24: its hold; pass 25: its mark's id
     // merge (director): a pierce in a hold marks every other target on its line too, each with its own line and seal
     if (pier && holding && mi >= 0) {
       for (const e of pier.list) {
@@ -1127,10 +1215,40 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     c.state = 'hit'; c.age = 0; c.flash = 0; c.soft = true;
     sound.hit('cut', { rate: SOUND.edgeRate, gain: SOUND.edgeGain * 0.6, pan: c.pos.x / 0.7 });
   }
+  /**
+   * Pass 25 (lane TARGETS): a hit on a barred card with more than one bar left knocks ONE bar off (the bar the shot
+   * met, the Laser from the top down): the card stays up, the hit pays a card's points and counts for the streak.
+   */
+  function hitBar(c, point, s, j, by, mul, rel) {
+    const sc = cut.score;
+    const pts = bookMul(sc, 'cut', j.onBeat, (mul || multOf(cut)) * specialMul('barred'));
+    sc.cuts = Math.max(0, (sc.cuts | 0) - 1);   // a bar is a hit, not a card: the card counts once, when it breaks
+    comboHit();
+    st.special.bars++; if (by === 'laser') st.special.laserBars++; st.special.points += pts;
+    if (j.onBeat) st.perfect++;
+    st.lastErr = Math.round(j.err * 1000) / 1000;
+    hitDist(point);
+    const y = ((point.x - c.pos.x) * c.u.x + (point.y - c.pos.y) * c.u.y + (point.z - c.pos.z) * c.u.z) / (CARD.hh * c.scale || 1);
+    const i = by === 'laser' ? topBar(c.mask) : barAt(y, c.mask);
+    if (i >= 0) c.mask &= ~(1 << i);
+    cut.emit('bar', { id: c.id, bar: i, left: barsLeft(c.mask), t: j.t, err: j.err, onBeat: j.onBeat, point, dir: s.dir, hand: s.hand, by, points: pts });
+    emitScore();
+    hitJuice('cut', point, j.onBeat, s.dir, s.hand, c.colour, sc.combo, rel ? 0 : landDelay(j), 0, rel ? rel.rate : 0);
+    if (by === 'laser') laserSound.cut(point.x / 0.7);
+    floatText(point, pts, j.onBeat && !rel);
+  }
   function shootCard(c, point, s, j, by = 'shot', mul = 0, rel = null, line = null) {   // pass 20 (STILL): as shootBubble's; pass 22: line, a laser's stroke
+    if (c.variant === 1 && barsLeft(c.mask) > 1) { hitBar(c, point, s, j, by, mul, rel); return; }   // pass 25 (TARGETS)
     if (by === 'laser' && line) addSeam(line);   // pass 22 (BLADE, second pass): a seam of light along the stroke
     const sc = cut.score;
-    const k = mul || multOf(cut);
+    // pass 25 (TARGETS): a barred card's last bar pays a card like its other bars, a wild card pays WILD times a card
+    const special = c.variant === 1 ? 'barred' : c.variant === 2 ? 'wild' : null;
+    const k = (mul || multOf(cut)) * specialMul(special);
+    if (special) {
+      c.mask = 0;
+      if (special === 'barred') st.special.brokeBarred++; else st.special.brokeWild++;
+      if (!auto) teach.onSpecialDone(special);
+    }
     let pts = bookMul(sc, 'cut', j.onBeat, k);
     let word = null;
     if (c.word && c.wordId && !booked.has(c.wordId)) {
@@ -1145,10 +1263,12 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     c.state = 'hit'; c.age = 0; c.flash = by === 'laser' ? 0 : 1; c.soft = false;   // pass 22: a laser cut has no hit flash
     const ev = { id: c.id, bubble: c.bubble, t: j.t, err: j.err, onBeat: j.onBeat, point, dir: s.dir, speed: AIM.boltMps, hand: s.hand, by, word };
     if (line) ev.line = line;
+    if (special) ev.variant = special;   // pass 25 (TARGETS)
     cut.emit('cut', ev);
     emitScore();
     hitJuice(word ? 'word' : 'cut', point, j.onBeat, s.dir, s.hand, c.colour, sc.combo, rel ? 0 : landDelay(j), 0, rel ? rel.rate : 0);
     if (by === 'laser') laserSound.cut(point.x / 0.7);   // pass 24 (director)
+    if (special) st.special.points += pts;   // pass 25 (TARGETS)
     floatText(point, pts, j.onBeat && !rel);
   }
   const wordRel = new Map();   // pass 20 (STILL): word id -> { mul, rate } read at its shot, before 'wordcut' is heard
@@ -1372,6 +1492,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     pointAt(_pl.az, _pl.el, farStart(0.2, hazeBus.heart.r), _from);
     pointAt(spot.az * 0.7, 3 + spot.el * 0.7, STAGE.flashHoldM, _to);
     c.state = 'show'; c.src = 'stage'; c.id = String(e.id); c.bubble = ''; c.layer = p.layer; c.colour = p.colour;
+    c.variant = 0; c.mask = 0; c.rows = 0; c.inbound = 0; c.wheat = 0;   // pass 25 (TARGETS): a show card is always plain
     c.word = null; c.wordId = '';
     copy(c.from, _from); copy(c.to, _to);
     // it leaves the video STAGE.flashLeadS before its cue (a late one, after a seek or a lost lead, comes out quicker)
@@ -1854,12 +1975,12 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   function drawCards() {
     cards.begin();
     for (const c of cardRecs) {
-      if (c.state === 'up' || c.state === 'show') cards.put(c.pos, c.r, c.u, c.f, c.scale, c.layer, c.fade, c.flash, c.glow, null, c.pop);
+      if (c.state === 'up' || c.state === 'show') cards.put(c.pos, c.r, c.u, c.f, c.scale, c.layer, c.fade, c.flash, c.glow, null, c.pop, c.variant, c.mask, c.rows, c.wheat);   // pass 25: its variant
       else if (c.state === 'hit') {
         // the stand-in hit: a flash of warm light and a quick dissolve from the middle (the deck's own pop look)
         const u = clamp01(c.age / CARD_HIT_S);
         c.flash = c.soft ? 0 : Math.max(0, 1 - c.age / 0.1);   // round 8: a card breaking by itself (overdub) has no flash
-        cards.put(c.pos, c.r, c.u, c.f, c.scale * (1 + 0.15 * u), c.layer, 1 - u * u, c.flash, 1, null, Math.min(1, 0.35 + u));
+        cards.put(c.pos, c.r, c.u, c.f, c.scale * (1 + 0.15 * u), c.layer, 1 - u * u, c.flash, 1, null, Math.min(1, 0.35 + u), c.variant, c.mask, c.rows, 0);
       }
     }
     cards.end();
@@ -2111,13 +2232,14 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   }
   function laserTouch(t, dt) {
     for (const c of cardRecs) {
-      if (c.state !== 'up' || c.claim || marked('card', c.id)) continue;
+      if (c.state !== 'up' || (c.variant === 1 ? c.inbound >= barsLeft(c.mask) : c.claim) || marked('card', c.id)) continue;
+      if (c.variant === 1 && lz.clk - c.lzAt < BARRED_LASER.everyS) continue;   // pass 25 (TARGETS): a bar every 0.12 s
       _card.c = c.pos; _card.r = c.r; _card.u = c.u;
       _card.n.x = c.r.y * c.u.z - c.r.z * c.u.y; _card.n.y = c.r.z * c.u.x - c.r.x * c.u.z; _card.n.z = c.r.x * c.u.y - c.r.y * c.u.x;
       _card.hw = CARD.hw * c.scale; _card.hh = CARD.hh * c.scale;
       const pad = beamPad(Math.hypot(c.pos.x - lz.b1.x, c.pos.y - lz.b1.y, c.pos.z - lz.b1.z));
       const hit = bladeTouch(_card, lz.b0, lz.t0, lz.b1, lz.t1, dt, _touch, BLADE.reachM, lz.has, pad);
-      if (hit) laserCut(t, 'card', c, '', hit.at, hit);
+      if (hit) { c.lzAt = lz.clk; laserCut(t, 'card', c, '', hit.at, hit); }
     }
     // bubbles and words: rays from last frame's beam to this one (the last ray is the beam now)
     const n = lz.has ? BEAM.rays : 1;
@@ -2353,6 +2475,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
         still: { ...st.still, hanging: flights.filter((f) => f.live && f.mark >= 0).length, fx: markFx.stats(), ring: Math.round(ringK * 1000) / 1000, ready: readyFx.stats(), breath: Math.round(breathK * 1000) / 1000,
           charge: Math.round(chargeK * 1000) / 1000, ready: Math.round(readyK * 1000) / 1000, mult: multOf(cut) },
         teach: teach.stats(),   // pass 21 (TEACH): the prompt shown now, its strength, the device's counts
+        deck: cards.stats(), forcedVariant: forcedV,   // pass 25 (TARGETS): the deck's own numbers (bars on cards, bars knocked off, wild cards)
         laser: laserStats() };   // pass 22 (BLADE)
     },
     /** Pass 22 (BLADE), for a probe: a right grip squeeze now (true when the laser began). */
@@ -2396,7 +2519,11 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
         }),
         cards: cardRecs.filter((c) => c.state === 'up').map((c) => {
           const o = { id: c.id, src: c.src, at: c.at, popAt: c.popAt, edgeAt: c.t1, endAt: c.endAt, x: c.pos.x, y: c.pos.y, z: c.pos.z, word: c.word, away: c.away, claimed: !!c.claim,
-            hh: CARD.hh * c.scale, dist: Math.round(distEye(c.pos) * 1000) / 1000, born: c.born === frames };
+            hh: CARD.hh * c.scale, dist: Math.round(distEye(c.pos) * 1000) / 1000, born: c.born === frames,
+            // pass 25 (TARGETS): its variant, the bars left, the shots flying at a barred card, a wild card's dart
+            variant: c.variant === 1 ? 'barred' : c.variant === 2 ? 'wild' : null, bars: barsLeft(c.mask), inbound: c.inbound,
+            darting: c.variant === 2 && c.wild.moving, darts: c.variant === 2 ? c.wild.n : 0, dart: c.variant === 2 ? c.wild.i : 0, offAz: c.variant === 2 ? c.wild.az : 0, offEl: c.variant === 2 ? c.wild.el : 0,
+            ux: c.u.x, uy: c.u.y, uz: c.u.z };
           onCanvas(c.pos, o, rect);
           return o;
         }),
