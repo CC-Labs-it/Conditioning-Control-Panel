@@ -1,7 +1,8 @@
 // The dressing room's pure rules (../rules.js). Run: node --test Assets/web/dressing/room/tests/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { putOnPieces, takesOff, takesOffLine, wearKept, masterGain, cheapestOf, lookStep, putSlot, SLOTS_BASIC, SLOTS_PRIME } from '../rules.js';
+import { putOnPieces, takesOff, takesOffLine, wearKept, masterGain, cheapestOf, lookStep, putSlot, SLOTS_BASIC, SLOTS_PRIME,
+  withAppExcludes, putOnWorn, keepWearable } from '../rules.js';
 
 test('round 3 (Mort): saved outfit slots, 3 for Basic and 6 for Prime, kept as the shortest list', () => {
   assert.equal(SLOTS_BASIC, 3);
@@ -44,11 +45,30 @@ const WEAR = [
   { id: 'boots_kiera', label: 'Over-knee boots', slot: 'feet', layer: 'footwear', zones: ['feet'], excludes: ['leather_catsuit', 'naomi_jeans'] },
   { id: 'boots_maddy', label: 'Chunky ankle boots', slot: 'feet', layer: 'footwear', zones: ['feet'] },
   { id: 'leather_catsuit', label: 'Leather catsuit', slot: 'full', layer: 'main', zones: ['neck', 'chest', 'waist', 'hips', 'thighs', 'calves'] },
+  { id: 'harness_collar', label: 'Harness collar', slot: 'harness', layer: 'over', zones: ['neck', 'chest'], excludes: ['naomi_top'] },
 ];
 const SLOTS = { bottom: 'bottom', top: 'top', feet: 'shoes', full: 'full' };
 const cat = new Map(WEAR.map((w) => ['w:' + w.id, { id: 'w:' + w.id, wid: w.id, src: 'wear', label: w.label, slot: SLOTS[w.slot], clears: [] }]));
 cat.set('base_bra', { id: 'base_bra', src: 'builtin', slot: 'utop', base: true });
 const rule = (wid) => WEAR.find((w) => w.id === wid) || null;
+
+test('bug 28 (owner pick): the harness collar and the leather catsuit are never worn together, and the card says so first', () => {
+  const app = (wid) => withAppExcludes(rule(wid));
+  assert.deepEqual(app('harness_collar').excludes, ['naomi_top', 'leather_catsuit']);   // her own pairs kept, one added
+  assert.equal(app('boots_maddy'), rule('boots_maddy'));                                 // every other entry as it came
+  assert.equal(app('nope'), null);
+  // the card before the pick, both ways round
+  assert.deepEqual(takesOff(['w:leather_catsuit', 'w:boots_maddy'], 'w:harness_collar', cat, app), ['w:leather_catsuit']);
+  assert.deepEqual(takesOff(['w:harness_collar'], 'w:leather_catsuit', cat, app), ['w:harness_collar']);
+  // what the pick does is what the card said
+  assert.deepEqual(putOnWorn(['w:leather_catsuit', 'w:boots_maddy'], 'w:harness_collar', cat, app), ['w:boots_maddy', 'w:harness_collar']);
+  assert.deepEqual(putOnWorn(['w:harness_collar'], 'w:leather_catsuit', cat, app), ['w:leather_catsuit']);
+  // her own files alone keep them together (the fault the owner saw), so the app rule is what parts them
+  assert.deepEqual(takesOff(['w:leather_catsuit'], 'w:harness_collar', cat, rule), []);
+  // a saved look or outfit slot holding both comes back with the later piece only
+  assert.deepEqual(keepWearable(['w:leather_catsuit', 'w:boots_maddy', 'w:harness_collar'], cat, app), ['w:boots_maddy', 'w:harness_collar']);
+  assert.deepEqual(keepWearable(['base_bra', 'w:boots_maddy'], cat, app), ['base_bra', 'w:boots_maddy']);
+});
 
 test('bug 16: the over-knee boots name the jeans and belt before the pick', () => {
   const worn = ['w:naomi_top', 'w:naomi_jeans'];

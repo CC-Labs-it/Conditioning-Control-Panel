@@ -44,16 +44,36 @@ export function wearKept(ids, rule) {
   return kept;
 }
 
+// Pairs the app keeps apart on top of her wear index, as extra `excludes` (one side is enough, the check runs both
+// ways). Owner pick 2026-12-13, preview bug 28: the harness collar's back plate stands off her back over the leather
+// catsuit (a flat black panel behind the shoulder), so the two are not worn together.
+export const APP_EXCLUDES = { harness_collar: ['leather_catsuit'] };
+/** A wear index entry with the app's own pairs added to its `excludes` (any other entry comes back as it was). */
+export function withAppExcludes(entry) {
+  const extra = entry ? APP_EXCLUDES[entry.id] : null;
+  return extra ? { ...entry, excludes: [...new Set([...(entry.excludes || []), ...extra])] } : entry;
+}
+
+/** `pieces` (room ids, in the order she wears them) with what the wear rules part removed: of two wear pieces that
+ * clash the later one stays, as the add-ons do it. Pieces that are not wear pieces pass as they are. */
+export function keepWearable(pieces, cat, rule) {
+  const wids = pieces.map((p) => cat.get(p)).filter((q) => q?.src === 'wear').map((q) => q.wid);
+  const kept = new Set(wearKept(wids, rule));
+  return pieces.filter((p) => { const q = cat.get(p); return !q || q.src !== 'wear' || kept.has(q.wid); });
+}
+
+/** The pieces she wears after `id` is put on: the room's slot rules first (putOnPieces), then the wear index's. */
+export function putOnWorn(pieces, id, cat, rule) {
+  return keepWearable(putOnPieces(pieces, id, cat), cat, rule);
+}
+
 /** What putting `id` on takes off of `pieces` (room ids, in the order she wears them): the room's slot rules first,
  * then the wear index's. Empty when `id` is worn already, unknown or a base piece. `cat` maps a room id to
  * { slot, base, clears, src, wid }; `rule(wid)` is the wear index entry of a wear piece. */
 export function takesOff(pieces, id, cat, rule) {
   const it = cat.get(id);
   if (!it || it.base || pieces.includes(id)) return [];
-  const next = putOnPieces(pieces, id, cat);
-  const wids = next.map((p) => cat.get(p)).filter((q) => q.src === 'wear').map((q) => q.wid);
-  const kept = new Set(wearKept(wids, rule));
-  const after = next.filter((p) => { const q = cat.get(p); return q.src !== 'wear' || kept.has(q.wid); });
+  const after = putOnWorn(pieces, id, cat, rule);
   return pieces.filter((p) => !after.includes(p) && !cat.get(p)?.base);
 }
 
