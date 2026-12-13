@@ -41,10 +41,10 @@ export const TEACH = Object.freeze({
   waitS: 6,             // a timed prompt kept waiting behind a more important one this long is dropped
   inS: 0.35,            // rises over this long (s)
   outS: 0.35,           // falls over this long (s)
-  h: 0.013,             // a line's height at the hand, metres (the buff's name is 0.018)
-  upM: 0.04,            // the line's middle sits this far above the hand
+  h: 0.015,             // a line's height at the hand, metres (the buff's name is 0.018)
+  upM: 0.042,           // the line's middle sits this far above the hand
   lineGap: 1.22,        // two lines are this many heights apart
-  spaceK: 0.3,          // the space between words, in heights
+  spaceK: 0.24,         // the space between words, in heights
   flatH: 0.026,         // the flat page: the line's height by the pointer's ring (0.6 m out)
   flatDownM: 0.034,     // ...this far under the ring
   alpha: 0.92,
