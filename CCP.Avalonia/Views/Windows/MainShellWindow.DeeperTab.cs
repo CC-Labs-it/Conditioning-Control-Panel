@@ -245,6 +245,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try
             {
                 var enhancement = ConditioningControlPanel.Services.Deeper.EnhancementSerializer.LoadFromFile(path);
+                // Preview bug 7: the offer came from the video playing in the Home browser, and the Deeper
+                // player now plays its own copy, so the browser's copy pauses (playhead kept, nothing latched).
+                PauseBrowserMediaForDeeperPlayer();
                 ShowOrActivateDeeperPlayer().LoadEnhancementFromMemory(enhancement, "catalogue");
                 return true;
             }
@@ -253,6 +256,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Log.Warning(ex, "[Catalogue] Player open failed for {Path}", path);
                 return false;
             }
+        }
+
+        /// <summary>The same one-off pause as the page's own pause button (the WPF-shared
+        /// <see cref="ConditioningControlPanel.Services.BrowserMediaPlaybackScript"/>): no mute and no Workshop pause
+        /// latched, so pressing play on the page later plays it again.</summary>
+        private void PauseBrowserMediaForDeeperPlayer()
+        {
+            if (BrowserView is not { HasEngine: true } host) return;
+            Log.Information("[Catalogue] Home browser video paused: the Deeper player takes over");
+            _ = host.InvokeScriptAsync(ConditioningControlPanel.Services.BrowserMediaPlaybackScript.ForPaused(true));
         }
     }
 }
