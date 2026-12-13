@@ -77,12 +77,12 @@ test('gov=off and gov=<n>', () => {
 });
 
 test('the rungs, cheapest look cost first', () => {
-  assert.deepEqual(GOV_RUNGS, ['none', 'foveate', 'tiles8', 'tilesHeld', 'mipHalf']);
+  assert.deepEqual(GOV_RUNGS, ['none', 'foveate', 'tiles8', 'tilesHeld']);
   assert.deepEqual(rungEffects(0), { foveate: false, tileStepS: null, tilesHeld: false, mipEvery: 1 });
   assert.deepEqual(rungEffects(1), { foveate: true, tileStepS: null, tilesHeld: false, mipEvery: 1 });
   assert.deepEqual(rungEffects(2), { foveate: true, tileStepS: 1 / 8, tilesHeld: false, mipEvery: 1 });
   assert.deepEqual(rungEffects(3), { foveate: true, tileStepS: 1 / 8, tilesHeld: true, mipEvery: 1 });
-  assert.deepEqual(rungEffects(4), { foveate: true, tileStepS: 1 / 8, tilesHeld: true, mipEvery: 2 });
+  assert.deepEqual(rungEffects(9), rungEffects(3));
 });
 
 test('the house wires the governor, the dealer holds, the sync lane paces the mips, the frame log carries the rung', () => {

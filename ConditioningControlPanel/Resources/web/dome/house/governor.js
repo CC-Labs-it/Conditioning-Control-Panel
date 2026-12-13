@@ -18,7 +18,8 @@
  *   1 foveate    fixed foveation asked at 1 again (the kit's session already asks 1; a no-op where it held)
  *   2 tiles8     the room's tile clips reach their textures 8 times a second
  *   3 tilesHeld  the room's tile clips held still, their videos paused (the decoders rest)
- *   4 mipHalf    the level video's mip levels (its blur) rebuilt on every second upload
+ * Not a rung (round 2): the level video's mip levels on every second upload (sync setMipEvery) gave no GPU time on
+ * the bench and the stills could not show its blur unchanged, so the director's condition for it is not met.
  *
  * Knobs (the page address): gov=off is today's page (no governor), gov=<n> pins rung n (stills).
  * createGovernor({ now }) -> { frame(periodMs, hz, eligible), rung, steps, state(), pin(n) }. Pure but for the
@@ -26,7 +27,7 @@
  * ==========================================================================*/
 
 export const GOV = Object.freeze({ lateK: 1.5, bucketS: 1, downShare: 0.25, downHoldS: 3, upShare: 0.08, upHoldS: 10, gapS: 3 });
-export const GOV_RUNGS = Object.freeze(['none', 'foveate', 'tiles8', 'tilesHeld', 'mipHalf']);
+export const GOV_RUNGS = Object.freeze(['none', 'foveate', 'tiles8', 'tilesHeld']);
 export const GOV_TOP = GOV_RUNGS.length - 1;
 
 /** The governor's knob: { off, pin } from the page address. Pure. */
@@ -41,7 +42,7 @@ export function govKnob(search) {
 /** What a rung asks of the house: { foveate, tileStepS (null = the level's own), tilesHeld, mipEvery }. Pure. */
 export function rungEffects(rung) {
   const r = Math.max(0, Math.min(GOV_TOP, Math.floor(Number(rung) || 0)));
-  return { foveate: r >= 1, tileStepS: r >= 2 ? 1 / 8 : null, tilesHeld: r >= 3, mipEvery: r >= 4 ? 2 : 1 };
+  return { foveate: r >= 1, tileStepS: r >= 2 ? 1 / 8 : null, tilesHeld: r >= 3, mipEvery: 1 };
 }
 
 export function createGovernor({ now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()), pin = null } = {}) {
