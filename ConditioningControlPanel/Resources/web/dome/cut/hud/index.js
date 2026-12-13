@@ -75,6 +75,7 @@ import { createBoard } from './board.js';   // pass 22 (lane SCORE): the scorebo
 import { createRails } from './rails.js';   // pass 23 (lane HUD): the charge rails on the picture's sides
 import { createCorners, cornersLive, cornerKnobs } from './corners.js';   // pass 24 (lane CUES): the head-locked corner glows
 import { createChimes } from '../play/sound.js';   // pass 24 (lane CUES): the ready chimes
+import { ROOM } from '../../core/state.js';   // pass 25 (lane CUES): the floor the bars stand over
 
 const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 const GOLD = '#ffd27a';
@@ -82,7 +83,7 @@ const GOLD = '#ffd27a';
 export const FLOURISH = Object.freeze({ s: 0.9, amp: 0.9 });
 const DEG_R = Math.PI / 180;
 
-export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot, params }) {
+export async function mount({ THREE, renderer, field, scene, world = null, xr, dome, cut, boot, params }) {
   const host = field || scene;
   const switches = boot && boot.switches;
   const canvasFn = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
@@ -99,7 +100,7 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
   const board = boardKnob(q) !== 'off' ? createBoard({ THREE, kit, parent: host, createCanvas: canvasFn }) : null;
   // pass 23 (lane HUD): the charge rails on the picture's sides, the ready signs he sees without looking (one draw)
   const rails = board ? createRails({ THREE, parent: host }) : null;
-  const railView = { show: 0, face: null, r: 5, cut, t: 0, low: 0, tone: null };
+  const railView = { show: 0, face: null, r: 5, cut, t: 0, low: 0, tone: null, world, floorY: ROOM.floorY };   // pass 25: the floor's cut
   // pass 24 (lane CUES): blue lower left while the slow-mo is ready, orange lower right while the Laser is, riding with
   // the head (xr.head: on the flat page nothing draws there); one quiet recorded chime at each moment of ready
   const corners = createCorners({ THREE, parent: (xr && xr.head) || null, place: cornerKnobs(q) });   // pass 25: cornerdeg=, cornergain=

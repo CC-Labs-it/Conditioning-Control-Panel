@@ -27,7 +27,11 @@
  * middle line), RAILS.inM in front of the picture's face, so every target
  * flying nearer covers them. They end at the picture's foot and top edge, so
  * they clear the waveform under the picture and the scoreboard over it (the
- * bloom above the top stays beside the board, never over it).
+ * bloom above the top stays beside the board, never over it). The dome's floor
+ * (opaque, ROOM.floorY in the room's world, 1.2 m under the eye) hides the
+ * lower part of a tall picture and of anything beside it at 5 m; each bar's
+ * foot (its grip letter) is lifted to where its line comes out of the floor
+ * (floorCutEl), so the letter and the fill's start are always seen.
  *
  * THE PERFORMANCE LAW: one draw for both bars (one small strip mesh, two
  * columns of RAILS.rows quads), normal blended (an ink backing darkens, the
@@ -60,7 +64,31 @@ export const RAILS = Object.freeze({
   riseS: 0.3,           // every change eases over this long at least
   climbS: 0.55,         // the moment of ready: the pulse climbs the bar this long ...
   pulseS: 1.05,         // ... and blooms at its top until this long after the moment
+  floorClearM: 0.05,    // a bar starts this far over the dome's floor (metres) ...
+  floorLiftDeg: 0.6,    // ... plus this much, so the letter clears the floor's rim
 });
+
+/**
+ * Where a bar's middle line comes out of the floor: the lowest elevation (degrees, lo..hi) whose point of the bar
+ * stands at least `clear` metres over the floor plane y = floorY of the room's world. m: the 16 elements (column
+ * major, as THREE.Matrix4.elements) taking the bar's parent space to the room's world space; side -1 left, +1 right;
+ * azDeg the bar's middle line, r its distance. lo when nothing hides it (or no matrix), hi when all of it is under. Pure.
+ */
+export function floorCutEl(m, side, azDeg, lo, hi, r, floorY = 0, clear = 0.05) {
+  if (!m || !(hi > lo)) return lo;
+  const az = -side * azDeg * DEG;
+  const sa = Math.sin(az), ca = Math.cos(az);
+  const yOf = (elDeg) => {
+    const el = elDeg * DEG, c = Math.cos(el);
+    const x = -sa * c * r, y = Math.sin(el) * r, z = -ca * c * r;
+    return m[1] * x + m[5] * y + m[9] * z + m[13] - floorY - clear;
+  };
+  if (yOf(lo) >= 0) return lo;
+  if (yOf(hi) < 0) return hi;
+  let a = lo, b = hi;
+  for (let i = 0; i < 18; i++) { const c = (a + b) / 2; if (yOf(c) >= 0) b = c; else a = c; }
+  return b;
+}
 
 /** The picture's face before the light shell has said (haze/bus.js HEART_DEFAULT at SHRINK, in degrees). */
 const FACE_FALLBACK = Object.freeze({ halfAz: 15.3, halfEl: 27, el: 18, lo: -9, hi: 45 });
@@ -150,6 +178,7 @@ uniform vec4 uML, uMR;    // per bar: the moment's band, bloom (0..1), unused, u
 uniform vec2 uOn;         // per bar shown 0..1
 uniform vec3 uColL, uColR, uInk, uPale;
 uniform float uAlpha, uLen;
+uniform vec2 uFoot;       // per bar: where it comes out of the floor, degrees over the picture's foot
 varying float vSide; varying float vY; varying float vX;
 vec3 C = vec3(0.0);
 float A = 0.0;
@@ -175,11 +204,12 @@ void main() {
   if (on < 0.003) discard;
   vec3 col = left ? uColL : uColR;
   float hw = ${f3(RAILS.wDeg / 2)};
-  float d = box(vec2(vX, vY - uLen * 0.5), vec2(hw, uLen * 0.5), ${f3(RAILS.cornerDeg)});
+  float foot = left ? uFoot.x : uFoot.y;
+  float d = box(vec2(vX, vY - (uLen + foot) * 0.5), vec2(hw, max(uLen - foot, 0.1) * 0.5), ${f3(RAILS.cornerDeg)});
   over(uInk, inside(d - 0.35, 0.3) * ${f3(RAILS.backA)});      // the ink halo: reads over any tile of the dome
   over(uInk, inside(d, 0.03) * ${f3(RAILS.trackA)});           // the dark track
   // the fill, from the cap to the top, inside the outline
-  float y0 = ${f3(RAILS.capDeg + 0.12)}, y1 = uLen - ${f3(RAILS.inset)};
+  float y0 = foot + ${f3(RAILS.capDeg + 0.12)}, y1 = uLen - ${f3(RAILS.inset)};
   float fy = y0 + s.x * (y1 - y0);
   float inX = 1.0 - smoothstep(hw - ${f3(RAILS.inset + 0.04)}, hw - ${f3(RAILS.inset)}, abs(vX));
   float above0 = smoothstep(y0 - 0.03, y0 + 0.03, vY);
@@ -194,8 +224,8 @@ void main() {
   // the pale outline, always
   over(uPale, (1.0 - smoothstep(0.035, 0.1, abs(d))) * ${f3(RAILS.outlineA)});
   // the cap: a pale line over it and the grip's letter (L the left hand, R the right)
-  over(uPale, inX * exp(-pow((vY - ${f3(RAILS.capDeg)}) / 0.05, 2.0)) * 0.55);
-  vec2 gp = vec2(vX, vY - ${f3(RAILS.capDeg * 0.5 + 0.03)}) / 1.0;
+  over(uPale, inX * exp(-pow((vY - foot - ${f3(RAILS.capDeg)}) / 0.05, 2.0)) * 0.55);
+  vec2 gp = vec2(vX, vY - foot - ${f3(RAILS.capDeg * 0.5 + 0.03)}) / 1.0;
   float gd = left ? glyphL(gp) : glyphR(gp);
   over(mix(col, uPale, 0.6), 1.0 - smoothstep(0.07, 0.12, gd));
   // ready: a soft steady glow round the full bar
@@ -255,7 +285,7 @@ export function createRails({ THREE, parent, renderOrder = 60 }) {
     uML: { value: new THREE.Vector4(0, 0, 0, 0) }, uMR: { value: new THREE.Vector4(0, 0, 0, 0) }, uOn: { value: new THREE.Vector2() },
     uColL: { value: new THREE.Color(RAIL_BLUE.r, RAIL_BLUE.g, RAIL_BLUE.b) }, uColR: { value: new THREE.Color(RAIL_ORANGE.r, RAIL_ORANGE.g, RAIL_ORANGE.b) },
     uInk: { value: new THREE.Color(INK_LIN.r, INK_LIN.g, INK_LIN.b) }, uPale: { value: new THREE.Color(PALE_LIN.r, PALE_LIN.g, PALE_LIN.b) },
-    uAlpha: { value: 0 }, uLen: { value: 30 },
+    uAlpha: { value: 0 }, uLen: { value: 30 }, uFoot: { value: new THREE.Vector2() },
   };
   const mat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, depthTest: true, side: THREE.DoubleSide });
   mat.toneMapped = false;
@@ -270,7 +300,8 @@ export function createRails({ THREE, parent, renderOrder = 60 }) {
   const lv = { show: 0, fill: 0, ready: false, run: false };
   const pm = { front: 0, band: 0, bloom: 0 };
   const st = { alpha: 0, onL: 0, onR: 0, fillL: 0, fillR: 0, readyL: 0, readyR: 0, wasL: false, wasR: false, wasRunL: false, wasRunR: false,
-    ageL: -1, ageR: -1, readies: 0, moments: 0 };
+    ageL: -1, ageR: -1, readies: 0, moments: 0, footL: 0, footR: 0 };
+  const M = new THREE.Matrix4();
   // a fill eases toward its level, but a new run's drain starts full
   const easeFill = (cur, want, dt) => ramp(cur, want, dt, RAILS.riseS, RAILS.riseS);
   const aged = (a, d) => (a >= 0 ? (a + d > RAILS.pulseS ? -1 : a + d) : -1);
@@ -286,6 +317,18 @@ export function createRails({ THREE, parent, renderOrder = 60 }) {
     const t = Number.isFinite(v.t) ? v.t : 0;
     const low = (Number(v.low) || 0) > 0.5;
     railPlace(v.face, v.r, place);
+    // the floor's cut (pass 25): the room's world from the bar's parent, no allocation
+    let cutL = place.lo, cutR = place.lo;
+    if (v.world && v.world.matrixWorld && parent.matrixWorld) {
+      M.copy(v.world.matrixWorld).invert().multiply(parent.matrixWorld);
+      const lim = place.lo + place.len * 0.6, fy = Number(v.floorY) || 0;
+      const kL = floorCutEl(M.elements, -1, place.az, place.lo, place.hi, place.dist, fy, RAILS.floorClearM);
+      const kR = floorCutEl(M.elements, 1, place.az, place.lo, place.hi, place.dist, fy, RAILS.floorClearM);
+      cutL = Math.min(lim, kL > place.lo ? kL + RAILS.floorLiftDeg : kL);
+      cutR = Math.min(lim, kR > place.lo ? kR + RAILS.floorLiftDeg : kR);
+    }
+    st.footL = cutL - place.lo; st.footR = cutR - place.lo;
+    U.uFoot.value.set(st.footL, st.footR);
     U.uAz.value = place.az * DEG; U.uLo.value = place.lo * DEG; U.uHi.value = place.hi * DEG; U.uR.value = place.dist; U.uLen.value = place.len;
     // the Stillness (left)
     railLevel('left', cut, t, lv);
@@ -322,7 +365,7 @@ export function createRails({ THREE, parent, renderOrder = 60 }) {
       left: { on: r2(st.onL), fill: r2(st.fillL), ready: r2(st.readyL), moment: r2(st.ageL), run: U.uL.value.w },
       right: { on: r2(st.onR), fill: r2(st.fillR), ready: r2(st.readyR), moment: r2(st.ageR), run: U.uRt.value.w },
       readies: st.readies, moments: st.moments,
-      place: { az: r2(place.az), lo: r2(place.lo), hi: r2(place.hi), dist: r2(place.dist), wDeg: RAILS.wDeg },
+      place: { az: r2(place.az), lo: r2(place.lo), hi: r2(place.hi), dist: r2(place.dist), wDeg: RAILS.wDeg, footL: r2(st.footL), footR: r2(st.footR) },
     }),
     dispose() { if (mesh.parent) mesh.parent.remove(mesh); geo.dispose(); mat.dispose(); },
   };

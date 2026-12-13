@@ -10,7 +10,7 @@ import { registerHooks } from 'node:module';
 import { createCut, makeGrid } from '../core/contract.js';
 import { STILL } from '../core/flow.js';
 import { faceDeg } from '../sync/heart.js';
-import { RAILS, railPlace, railLevel, pulseAt, RAIL_BLUE, RAIL_ORANGE } from '../hud/rails.js';
+import { RAILS, railPlace, railLevel, pulseAt, floorCutEl, RAIL_BLUE, RAIL_ORANGE } from '../hud/rails.js';
 import { READY_AIM, READY_SEAM, aimReady, readySeamAz, createReadyAim } from '../play/readyAim.js';
 import { BOARD, boardPlace } from '../hud/board.js';
 
@@ -68,6 +68,23 @@ test('a rail fills with the charge, is full when ready, drains while its power-u
   const r = railLevel('right', cut, 12);
   assert.equal(r.run, true); assert.equal(r.fill, 0.75);
   assert.equal(railLevel('right', cut, 18).fill, 0);
+});
+
+// ---- pass 25: the floor's cut --------------------------------------------------------------------------------------
+test('pass 25: a bar starts where its line comes out of the dome floor, so its grip letter is never under the floor', () => {
+  // the field's origin at the eye, 1.2 m over the floor (y 0), no tilt
+  const m = new THREE.Matrix4().makeTranslation(0, 1.2, 0).elements;
+  const want = Math.asin((0.05 - 1.2) / 4.95) * 180 / Math.PI;
+  for (const side of [-1, 1]) {
+    const k = floorCutEl(m, side, 16.8, -22, 32, 4.95, 0, 0.05);
+    assert.ok(Math.abs(k - want) < 0.01, 'cut at ' + k.toFixed(2) + ' (want ' + want.toFixed(2) + ')');
+  }
+  assert.equal(floorCutEl(m, 1, 16.8, -5, 32, 4.95), -5, 'nothing hidden: the picture\'s foot');
+  assert.equal(floorCutEl(m, 1, 16.8, -40, -30, 4.95), -30, 'all under: the top');
+  assert.equal(floorCutEl(null, 1, 16.8, -22, 32, 4.95), -22, 'no room: the picture\'s foot');
+  // a tilted field (the picture leans back): the cut moves with it
+  const tilt = new THREE.Matrix4().makeTranslation(0, 1.2, 0).multiply(new THREE.Matrix4().makeRotationX(10 * Math.PI / 180)).elements;
+  assert.ok(floorCutEl(tilt, 1, 16.8, -22, 32, 4.95) < want - 5, 'tilted up: more of the bar stands over the floor');
 });
 
 // ---- pass 25: the moment of ready ----------------------------------------------------------------------------------
@@ -161,13 +178,15 @@ const dome = { preset: { palette: { accent: '#ff69b4', hot: '#ff1493', pale: '#f
 const fakeSwitches = () => ({ option(n, c, f) { return f; }, onOption() { return () => {}; } });
 async function setupHud(query = '', low = false) {
   const field = new THREE.Group();
+  // pass 25: the room's world, its floor 1.2 m under the field's origin (the eye), the field leaning back 20 degrees
+  const world = new THREE.Group(); world.add(field); field.position.y = 1.2; field.rotation.x = -20 * Math.PI / 180; world.updateMatrixWorld(true);
   const cut = createCut();
   const clock = { t: 0 };
   cut.setGrid(makeGrid({ bpm: 120, sections: [{ t: 0, kind: 'intro', energy: 0.4 }] }));
   cut.setTrack({ id: 'x', duration: 120, capS: null });
   cut.setClock(() => clock.t);
   const boot = { switches: fakeSwitches(), motion: { level: low ? 'low' : 'full' } };
-  const h = await mount({ THREE, field, scene: field, dome, cut, boot, params: new URLSearchParams(query) });
+  const h = await mount({ THREE, field, scene: field, world, dome, cut, boot, params: new URLSearchParams(query) });
   const run = (s, dt = 1 / 30) => { for (let i = 0; i < Math.round(s / dt); i++) { clock.t += dt; cut.tick(dt); h.frame(dt); } };
   return { h, cut, field, clock, run };
 }
@@ -182,6 +201,7 @@ test('mounted: one draw for both rails in play, none out of play, none with boar
   const mesh = field.getObjectByName('cut-hud-rails');
   assert.notEqual(mesh.material.blending, THREE.AdditiveBlending, 'never added light');
   assert.equal(r.tris, RAILS.rows * 2 * 2);
+  assert.ok(r.place.footL > 0 && Math.abs(r.place.footL - r.place.footR) < 0.01, 'pass 25: both feet lifted out of the floor: ' + r.place.footL);
   cut.flowDev({ charge: true }); run(0.6);
   r = h.api.state().look.rails;
   assert.equal(r.left.fill, 1); assert.equal(r.left.ready, 1); assert.equal(r.readies, 1);
