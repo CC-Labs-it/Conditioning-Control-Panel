@@ -749,15 +749,17 @@ function setCard(s) {
 function rackClothes(rack) {
   const fl = el('div', 'filters');
   const present = new Set(items('piece').map((i) => filterOf(i.slot)));
-  for (const [id, label] of FILTERS) {
-    if (id !== 'all' && !present.has(id)) continue;
+  // round 3 (Mort): "Owned" shows what she can keep, the free pieces and the bought ones, once the shop has answered
+  if (state.filter === 'owned' && !shop.known) state.filter = 'all';
+  for (const [id, label] of [...FILTERS, ...(shop.known ? [['owned', 'Owned']] : [])]) {
+    if (id !== 'all' && id !== 'owned' && !present.has(id)) continue;
     const c = el('button', 'mini', label);
     c.setAttribute('aria-pressed', String(state.filter === id));
     c.addEventListener('click', () => { state.filter = id; pop(1, 1.3, 0.22); paintRack(0); });
     fl.append(c);
   }
   rack.append(fl);
-  const show = (it) => state.filter === 'all' || filterOf(it.slot) === state.filter;
+  const show = (it) => state.filter === 'all' || (state.filter === 'owned' ? shop.isOwned(it.id) : filterOf(it.slot) === state.filter);
   const groups = sets.map((s) => ({ id: s.id, label: s.label, fam: s.fam, list: s.pieces.map((id) => cat.get(id)), set: s }));
   const loose = items('piece').filter((i) => !i.set);
   const lu = loose.filter((i) => isUnder(i.slot)), lo = loose.filter((i) => !isUnder(i.slot));
