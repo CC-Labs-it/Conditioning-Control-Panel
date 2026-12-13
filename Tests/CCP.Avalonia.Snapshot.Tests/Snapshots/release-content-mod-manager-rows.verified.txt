@@ -1529,6 +1529,26 @@
                           ]
                         },
                         {
+                          Type: CheckBox,
+                          IsChecked: false,
+                          Content: {
+                            Type: TextBlock,
+                            TextWrapping: Wrap
+                          },
+                          Foreground: {
+                            Type: SolidColorBrush,
+                            Color: {
+                              A: 255,
+                              R: 240,
+                              G: 240,
+                              B: 245
+                            }
+                          },
+                          Margin: 0,8,0,0,
+                          IsVisible: false,
+                          Name: ChkMod3dCompanion
+                        },
+                        {
                           Type: StackPanel,
                           MinWidth: 220.0,
                           Margin: 0,8,0,0,
