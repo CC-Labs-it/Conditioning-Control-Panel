@@ -108,6 +108,52 @@ public sealed class CatalogueShellTests
         });
     }
 
+    /// <summary>Preview bug 7 (Mort, 11 December): the offer opened the enhancement in the Deeper player while the
+    /// Home browser kept playing the same video, so two copies played at once. The browser's copy now pauses with the
+    /// plain page pause (no mute, no Workshop pause latched) when the player takes over, and only then: an
+    /// enhancement that cannot be opened leaves the browser playing.</summary>
+    [Fact]
+    public Task TheHomeBrowserVideoPausesWhenTheDeeperPlayerTakesOver() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        var lib = Directory.CreateTempSubdirectory("ccp-cat-pause-").FullName;
+        var body = EnhancementSerializer.Save(new Enhancement());
+        var fake = new Fake { Respond = _ => body };
+        var (oldLookup, oldClient) = (AppA.CatalogueLookup, AppA.Catalogue);
+        AppA.CatalogueLookup = new CatalogueLookup(() => lib, "test", AppA.OnUiThread, fake);
+        AppA.Catalogue = new CatalogueClient(() => null, () => null, "test", fake);
+        var shell = new MainShellWindow();
+        shell.Show();
+        try
+        {
+            var web = shell.Named<SettingsTabView>("SettingsTab")!
+                .FindControl<ConditioningControlPanel.Avalonia.Views.Controls.WebHost>("BrowserWebHost")!;
+            var sent = new List<string>();
+            web.ScriptInvoker = s => { sent.Add(s); return Task.FromResult<string?>("\"paused\""); };
+            var pause = BrowserMediaPlaybackScript.ForPaused(true);
+
+            body = "not an enhancement";
+            await shell.DownloadAndOpenCatalogueEntryAsync(new CatalogueEntry("b", "Broken", "", "c", null,
+                new List<string>(), null, 0, "", null, "http://127.0.0.1:9/b"));
+            Assert.Empty(shell.OwnedWindows.OfType<EnhancementPlayerWindow>());
+            Assert.DoesNotContain(pause, sent);
+
+            body = EnhancementSerializer.Save(new Enhancement());
+            await shell.DownloadAndOpenCatalogueEntryAsync(new CatalogueEntry("a", "Alpha", "", "c", null,
+                new List<string>(), null, 0, "", null, "http://127.0.0.1:9/a"));
+            Assert.Single(shell.OwnedWindows.OfType<EnhancementPlayerWindow>());
+            Assert.Equal(1, sent.Count(s => s == pause));
+            Assert.False(web.MediaPaused);   // a one-off pause: the Workshop's pause switch stays off
+        }
+        finally
+        {
+            foreach (var w in shell.OwnedWindows.ToArray()) w.Close();
+            shell.Close();
+            (AppA.CatalogueLookup, AppA.Catalogue) = (oldLookup, oldClient);
+            Directory.Delete(lib, true);
+        }
+    });
+
     // WPF MainWindow.xaml.cs:642 and MainWindow.DeeperTab.cs:677: the library change reaches
     // the shell even when the reused player was opened while the shell was hidden.
     [Fact]

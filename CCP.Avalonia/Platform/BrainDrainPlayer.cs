@@ -20,6 +20,12 @@ internal sealed class BrainDrainPlayer
     private readonly Action<Action> _dispatch;
     private readonly object _gate = new();
     private ITimer? _timer;
+    // Preview bug 5: the voice reports its end through libvlc's EndReached or EncounteredError only, and a clip
+    // that never reported either held _busy, which silenced Brain Drain for the rest of the launch. The one-shot
+    // player's rule (LibVlcAudio.PlayOneShot): released if it never starts within the floor, or once it runs
+    // 5 s past its length (an unknown length gets the ceiling, never a cut). A clip that ends normally is untouched.
+    internal static readonly TimeSpan SafetyFloor = TimeSpan.FromSeconds(10), SafetyCeiling = TimeSpan.FromMinutes(20);
+    private ITimer? _safety;
     private MindWipePlayer.IVoice? _voice;
     private bool _busy, _running;
     // WPF BrainDrainService.Intensity: a session ramp drives the running player, never the saved preference.
@@ -119,7 +125,7 @@ internal sealed class BrainDrainPlayer
                 {
                     voice = _prepare(path, () =>
                     {
-                        lock (_gate) if (generation == _generation) { _voice = null; _busy = false; ++_generation; }
+                        lock (_gate) if (generation == _generation) { _voice = null; _busy = false; ++_generation; DisarmSafety(); }
                     });
                     // WPF BrainDrainService.cs:368: a clip the player cannot open is named in the log.
                     if (voice == null) Log.Warning("BrainDrain: could not open clip {File}", System.IO.Path.GetFileName(path));
@@ -133,9 +139,10 @@ internal sealed class BrainDrainPlayer
                 if (_running && generation == _generation && voice != null)
                 {
                     voice.Volume = Gain();
+                    voice.Started = length => RearmSafety(generation, length);
                     if (!voice.Play()) Log.Warning("BrainDrain: clip {File} did not start", System.IO.Path.GetFileName(path));
                     else if (_running && generation == _generation)
-                    { _voice = voice; voice = null; started = true; }
+                    { _voice = voice; voice = null; started = true; ArmSafety(generation, System.IO.Path.GetFileName(path)); }
                 }
                 if (generation == _generation) _busy = _voice != null;
             }
@@ -152,6 +159,35 @@ internal sealed class BrainDrainPlayer
         }
         finally { voice?.Dispose(); }
     }
+    // Callers hold _gate.
+    private void ArmSafety(long generation, string file)
+    {
+        DisarmSafety();
+        _safety = _time.CreateTimer(_ => ReleaseStuckClip(generation, file), null, SafetyFloor, Timeout.InfiniteTimeSpan);
+    }
+    private void DisarmSafety() { _safety?.Dispose(); _safety = null; }
+    private void RearmSafety(long generation, long lengthMs)
+    {
+        lock (_gate)
+        {
+            if (generation != _generation || _voice == null || _safety == null) return;
+            var due = lengthMs > 0
+                ? TimeSpan.FromMilliseconds(Math.Clamp(lengthMs + 5_000, SafetyFloor.TotalMilliseconds, SafetyCeiling.TotalMilliseconds))
+                : SafetyCeiling;
+            _safety.Change(due, Timeout.InfiniteTimeSpan);
+        }
+    }
+    private void ReleaseStuckClip(long generation, string file)
+    {
+        MindWipePlayer.IVoice? stuck;
+        lock (_gate)
+        {
+            if (generation != _generation || _voice == null) return;
+            stuck = _voice; _voice = null; _busy = false; ++_generation; DisarmSafety();
+        }
+        Log.Warning("BrainDrain: clip {File} never reported its end; released so the next clip can play", file);
+        stuck.Dispose();
+    }
     internal void Stop()
     {
         MindWipePlayer.IVoice? voice; bool wasRunning;
@@ -160,6 +196,7 @@ internal sealed class BrainDrainPlayer
             wasRunning = _running;
             _running = _busy = false; ++_generation; ++_runGeneration;
             _timer?.Dispose(); _timer = null;
+            DisarmSafety();
             if (_settings != null) _settings.PropertyChanged -= Changed;
             if (_service != null) _service.CurrentReplaced -= Replaced;
             _settings = null; _service = null; voice = _voice; _voice = null;
