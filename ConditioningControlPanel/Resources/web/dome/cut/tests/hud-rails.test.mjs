@@ -37,7 +37,8 @@ test('the rails hang just outside the picture\'s side edges, from its foot to it
     const f = faceDeg(aspect);
     const p = railPlace(f, 5);
     assert.ok(p.az - RAILS.wDeg / 2 > f.halfAz + 0.5, 'clear of the edge (aspect ' + aspect + ')');
-    assert.ok(p.az < f.halfAz + 2.5, 'and close beside it');
+    assert.ok(p.az < Math.max(f.halfAz + 2.5, RAILS.minAzDeg + 1e-9), 'and close beside it, or at the play field\'s side for a narrow picture');
+    assert.ok(p.az >= RAILS.minAzDeg, 'pass 27: outside the cards\' play field');
     assert.ok(Math.abs((p.lo + p.hi) / 2 - (f.lo + f.hi) / 2) < 1e-9 && Math.abs(p.len - (f.hi - f.lo) * RAILS.lenShare) < 1e-9, 'pass 26: a short bar about the picture\'s middle');
     assert.equal(RAILS.lenShare, 0.65);   // pass 27: "lets make the bars on the side of the video larger"
     assert.ok(RAILS.wDeg >= 0.9 && RAILS.wDeg <= 1.1, 'pass 27 (the owner: "lets make the bars on the side of the video larger"): a degree wide (pass 26 half that)');

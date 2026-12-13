@@ -130,8 +130,7 @@ const hudShapes = (shapes) => async () => {
   } finally { console.error = was; Object.assign(hazeBus.heart, save); }
 };
 test('the hud instrument hangs under the smaller portrait picture\'s foot, the gap it had before', hudShapes([[9 / 16, 3.5]]));
-test('the hud instrument hangs under the smaller landscape picture\'s foot, the gap it had before',
-  { todo: 'pass 27: waits on the footRise line of hud/index.js (lane STREAK), patch request in the FLIGHT hand-back' }, hudShapes([[16 / 9, null]]));
+test('the hud instrument hangs under the smaller landscape picture\'s foot, the gap it had before', hudShapes([[16 / 9, null]]));
 
 test('pass 27: a landscape picture is drawn at 0.7 again, shrunk from its top so its foot stays; the play field keeps its size', async () => {
   const { playFaceDeg } = await import('../sync/heart.js');

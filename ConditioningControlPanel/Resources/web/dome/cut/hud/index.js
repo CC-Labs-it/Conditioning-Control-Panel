@@ -64,7 +64,7 @@ import { lowShare } from '../../core/motion.js';
 import { STREAK, createStreak, rushLevelOf, meterOf, settle, ease } from './streak.js';
 import { MAX_MARKS, songLength, songMarks, packMarks, progressOf } from './song.js';
 import { createUi, UI_CHOICES, UI_DEFAULT, UI_SCALE, LAYOUT, footRiseDeg } from './ui.js';
-import { SHRINK, PORTRAIT_SHRINK } from '../sync/heart.js';   // round 10 (lane LEVELS): the picture is drawn at this share of its box
+import { SHRINK, drawnShare } from '../sync/heart.js';   // round 10 (lane LEVELS): the picture is drawn at this share of its box
 import { createRush, RUSH_CHOICES, RUSH_DEFAULT } from './rush.js';
 import { WAVE, WAVE_CHOICES, WAVE_DEFAULT, createKicks, createTargets, kicksAhead, curvesAhead, hitEnv, sectionAt, hueKeys, neon, createLagEstimate } from './wave.js';
 import { createWaveLook, PARTICLES } from './waveLook.js';
@@ -378,7 +378,7 @@ export async function mount({ THREE, renderer, field, scene, world = null, xr, d
     const drop = heartDropDeg();
     // round 10 (lane LEVELS): the picture is drawn a tenth smaller about its middle, so its foot rose; the instrument
     // rises as much and keeps its place under the foot (the streak's vanishing point is the picture's middle: unmoved)
-    S.footRise = footRiseDeg(hazeBus.heart.halfEl / DEG_R, drop > 0 ? SHRINK * PORTRAIT_SHRINK : SHRINK);   // pass 26: a portrait picture is smaller again
+    S.footRise = footRiseDeg(hazeBus.heart.halfEl / DEG_R, drop > 0 ? drawnShare(hazeBus.heart.halfAz, hazeBus.heart.halfEl) : SHRINK);   // pass 26: a portrait picture is smaller again; pass 27: a landscape one too
     S.sinkUsed = S.sink;
     ui.setDrop(drop - S.footRise + S.sinkUsed); rush.setDrop(drop);   // pass 27 (STREAK): the waveform sinks under the streak bar
     ui.place(lvl.x, S.kick * (1 - 0.5 * low));

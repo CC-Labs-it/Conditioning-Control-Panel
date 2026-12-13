@@ -48,6 +48,7 @@ import { cueLin } from './cueColours.js';   // pass 24 (lane CUES): blue for the
 export const RAILS = Object.freeze({
   gapDeg: 1.4,          // outside the picture's side edge (to the bar's middle line; pass 27: 1.0 before, the wider bar keeps its clearance)
   wDeg: 1.0,            // the bar's width (pass 26, the owner: "the bars on the sides are Huge, makes them waaaay smaller"; pass 25 was 1.6; pass 27: "lets make the bars on the side of the video larger", 0.5 before)
+  minAzDeg: 21,         // pass 27 (director): never nearer the middle than this, so the cards flying over a portrait picture's play field do not hide the bars
   lenShare: 0.65,       // pass 26: the bar stands this share of the picture's height, about its middle (pass 27: 0.4 before)
   quadDeg: 2.8,         // the strip drawn round it (backing and the glow)
   footPadDeg: 0.4,      // the strip reaches this far under the picture's foot (the backing's edge) ...
@@ -100,7 +101,7 @@ const FACE_FALLBACK = Object.freeze({ halfAz: 15.3, halfEl: 27, el: 18, lo: -9, 
  */
 export function railPlace(face, r, out = { az: 0, lo: 0, hi: 0, dist: 0, len: 0 }, R = RAILS) {
   const f = face && Number.isFinite(face.halfAz) && Number.isFinite(face.lo) && Number.isFinite(face.hi) ? face : FACE_FALLBACK;
-  out.az = f.halfAz + R.gapDeg;
+  out.az = Math.max(f.halfAz + R.gapDeg, Number.isFinite(R.minAzDeg) ? R.minAzDeg : 0);
   const share = Number.isFinite(R.lenShare) && R.lenShare > 0 && R.lenShare <= 1 ? R.lenShare : 1;
   const mid = (f.lo + f.hi) / 2, half = (f.hi - f.lo) * share / 2;
   out.lo = mid - half;
