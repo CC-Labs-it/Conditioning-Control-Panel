@@ -713,9 +713,45 @@ internal static class X11Overlay
     /// root-level frame. Override-redirect windows are already children of root.</summary>
     internal static bool Raise(TopLevel window)
     {
+        var raised = RaiseOne(window);
+        LiftKeptOnTop(except: window);
+        return raised;
+    }
+
+    private static bool RaiseOne(TopLevel window)
+    {
         RaiseRequestedForTests?.Invoke(window);
         if (TryGet(window, OverlayBackend.Win32, out var hwnd)) return Win32Overlay.Raise(hwnd);
         return TryGetXid(window, out var xid) && RaiseX11(xid);
+    }
+
+    /// <summary>Surfaces no raise may leave covered, bottom to top: every open lock card, the leash panic hold
+    /// ring, then Lockdown's emergency exit (the list BlinkTrainerSession.ProtectedWindows guards), each only while
+    /// visible and topmost, so nothing outside the topmost band is pinned into it. Preview bug 41, ccp-bugs #1881:
+    /// the bouncing text's 0.5 s raise of the shared effect window covered an open lock card until the 5 s forced
+    /// pass raised the card back, so the card flashed. Swapped by tests.</summary>
+    internal static Func<IEnumerable<TopLevel>> KeptOnTop = DefaultKeptOnTop;
+
+    private static IEnumerable<TopLevel> DefaultKeptOnTop()
+    {
+        foreach (var w in global::ConditioningControlPanel.Avalonia.Views.Windows.LockCardWindow.OpenCards) yield return w;
+        if (global::ConditioningControlPanel.Avalonia.Views.Controls.Leash.LeashHoldRing.Current is { } ring) yield return ring;
+        if (global::ConditioningControlPanel.Avalonia.Views.Windows.EmergencyExitWindow.Current is { } exit) yield return exit;
+    }
+
+    /// <summary>Raise every <see cref="KeptOnTop"/> surface back over whatever was just raised or shown, in order.
+    /// A raise of one of those surfaces lifts nothing (lifting the cards after the exit would cover the exit).</summary>
+    internal static void LiftKeptOnTop(TopLevel? except = null)
+    {
+        TopLevel[] kept;
+        try { kept = KeptOnTop().Where(w => w is Window { IsVisible: true, Topmost: true }).ToArray(); }
+        catch (Exception ex) { Serilog.Log.Debug("Overlay raise: protected surfaces unreadable: {E}", ex.Message); return; }
+        if (kept.Length == 0 || (except != null && Array.IndexOf(kept, except) >= 0)) return;
+        foreach (var w in kept)
+        {
+            try { RaiseOne(w); }
+            catch (Exception ex) { Serilog.Log.Debug("Overlay raise: protected raise failed: {E}", ex.Message); }
+        }
     }
 
     // The native-handle entry point also lets a dedicated X11 test exercise a reparenting WM.

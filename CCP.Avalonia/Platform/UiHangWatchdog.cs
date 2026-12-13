@@ -45,6 +45,9 @@ internal sealed class UiHangWatchdog
 
     internal UiHangWatchdog(string logsDir) => _logsDir = logsDir;
 
+    /// <summary>What a hang during a Lockdown does beyond the report (owner 2026-12-13, "Fail safe after 15 s").</summary>
+    internal LockdownFailSafe FailSafe { get; set; } = new();
+
     internal static UiHangWatchdog? Current;
 
     private static string DefaultLogsDir => Path.Combine(CorePaths.UserData, "logs");
@@ -83,6 +86,14 @@ internal sealed class UiHangWatchdog
                     Thread.Sleep(GraceMs);
                     if (App.IsExiting) return;
                     silence = Environment.TickCount64 - Volatile.Read(ref _lastBeatTick);
+                    // During a Lockdown the verdict waits for the fail-safe's full 15 s and measures again, so the
+                    // fail-safe goes at 15 s, not after the report's stack capture (which can take 20 s).
+                    if (IsHung(silence, started) && FailSafe.WantsFullSilence(silence, started))
+                    {
+                        Thread.Sleep((int)(LockdownFailSafe.SilenceMs - silence) + 50);
+                        if (App.IsExiting) return;
+                        silence = Environment.TickCount64 - Volatile.Read(ref _lastBeatTick);
+                    }
                 }
                 Observe(silence, started);
             }
@@ -113,6 +124,9 @@ internal sealed class UiHangWatchdog
     {
         if (IsHung(silenceMs, started))
         {
+            // Before the report: during a Lockdown, 15 s of silence ends things (LockdownFailSafe).
+            try { FailSafe.OnHung(silenceMs, started, () => Volatile.Read(ref _lastBeatTick)); }
+            catch (Exception ex) { try { Serilog.Log.Warning(ex, "[WATCHDOG] Lockdown fail-safe failed"); } catch { } }
             if (_hangLogged) return;
             _hangLogged = true;
             // WPF UiHangWatchdog.cs:163-184: the last UI mark names the call the UI thread never returned from,
@@ -128,8 +142,10 @@ internal sealed class UiHangWatchdog
                 silenceMs / 1000.0, started ? "" : " (never pumped - wedged during startup)", mark, state, facts);
             WriteHangReport(silenceMs, started, mark, Volatile.Read(ref _uiManagedThreadId));
         }
-        else if (_hangLogged)
+        else if (_hangLogged || FailSafe.Fired)
         {
+            FailSafe.OnHealthy();
+            if (!_hangLogged) return;
             _hangLogged = false;
             Serilog.Log.Warning("[WATCHDOG] UI thread recovered");
             VideoDiag.Log("WATCHDOG", "UI thread recovered");

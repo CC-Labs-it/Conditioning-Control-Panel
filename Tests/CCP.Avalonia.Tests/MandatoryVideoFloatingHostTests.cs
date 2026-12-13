@@ -105,17 +105,26 @@ public sealed class MandatoryVideoFloatingHostTests
 
     private static int Sound() => MandatoryVideoScheduler.EffectiveVolume(CoreSettings.Current.MasterVolume, CoreSettings.Current.VideoVolume);
 
-    /// <summary>c9 #12, WPF FloatingSingleWindowReason (VideoService.FloatingInstances.cs:226-235) and FloatingLimit
-    /// (:86-87, ccp-bugs #1551): a run whose clip is off the browser route stays one window, whatever "Most at once" says.</summary>
+    /// <summary>Preview bug 50 (ccp-bugs #1880; replaces c9 #12): WPF keeps a run whose clip is off the browser route to one
+    /// window because its joined windows are WebView2 pages (ccp-bugs #1551). Joined windows here are LibVLC players, so
+    /// "Most at once" holds whichever route the run's clip took, and a trigger joins.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task A_clip_off_the_browser_route_floats_alone(bool browser) => Run((o, _) =>
+    public Task Most_at_once_holds_whichever_route_the_clip_took(bool browser) => Run((o, _) =>
     {
-        Assert.Equal(browser ? 3 : 1, o.FloatingLimit);
-        Assert.Equal(browser, o.TryFloatingTrigger(userInitiated: false));
-        Assert.Equal(browser ? 1 : 0, o.Floaters.Count);
+        Assert.Equal(3, o.FloatingLimit);
+        Assert.True(o.TryFloatingTrigger(userInitiated: false));
+        Assert.Single(o.Floaters);
     }, route: _ => browser);
+
+    /// <summary>Preview bug 50 (ccp-bugs #1880): "Pop up together" with a LibVLC clip opened only the run's own window.</summary>
+    [Fact]
+    public Task Pop_up_together_fills_every_slot_for_a_clip_off_the_browser_route() => Run((o, _) =>
+    {
+        Assert.Equal(3, Up(o).Count);
+        Assert.Equal(2, o.Floaters.Count);
+    }, together: true, route: _ => false);
 
     [Fact]
     public Task Panic_stops_an_added_window_reveal_on_the_same_tick() => Run((o, decoders) =>

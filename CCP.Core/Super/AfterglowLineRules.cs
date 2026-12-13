@@ -22,6 +22,8 @@ public static class AfterglowLineRules
         if (s == null) return false;
         line.Words = AfterglowLineOptions.ClampWords(s.AfterglowLineWords);
         line.HoldSeconds = AfterglowLineOptions.ClampHold(s.AfterglowLineHold);
+        // The OUT of a waiting line: Gentle visuals only ever lengthens it (preview bug 26).
+        line.FadeOut = Services.Safety.GentleVisuals.Fade(AfterglowLine.FadeOutSeconds, s.GentleVisuals, s.GentleFadeSeconds);
         double ghost = AfterglowLineOptions.GhostAlpha(s.AfterglowGhostOpacity);
         if (ghost == line.Ghost) return false;
         line.Ghost = ghost;
