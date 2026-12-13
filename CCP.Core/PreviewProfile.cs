@@ -66,6 +66,44 @@ namespace ConditioningControlPanel
             return true;
         }
 
+        /// <summary>Preview bug 36, the owner's option A (survey, 13 December): the seed copies WPF's settings, and a
+        /// custom assets path naming WPF's own default folder (<c>&lt;WPF user data&gt;/assets</c>) made the preview read,
+        /// write and sweep the WPF app's media. On the preview profile that one path is dropped, so the preview uses the
+        /// copy it made of that folder; a library kept anywhere else stays shared. Runs at every start, so a profile that
+        /// already carries the path is healed once; it changes the setting only and never moves or deletes a file.
+        /// Returns true when it changed the setting (the caller saves).</summary>
+        public static bool HealCopiedAssetsPath(ConditioningControlPanel.Models.AppSettings? settings, bool previewActive, string wpfUserData)
+        {
+            if (!previewActive || settings == null || string.IsNullOrWhiteSpace(settings.CustomAssetsPath)) return false;
+            if (!SamePath(settings.CustomAssetsPath, Path.Combine(wpfUserData, "assets"))) return false;
+            Log.Information("[PREVIEW] Copied assets path {Path} is the WPF app's own folder: the preview uses its own copy", settings.CustomAssetsPath);
+            settings.CustomAssetsPath = "";
+            return true;
+        }
+
+        /// <summary>The same folder, ignoring a trailing separator (and letter case on Windows).</summary>
+        internal static bool SamePath(string a, string b)
+        {
+            try
+            {
+                static string N(string p) => Path.GetFullPath(p).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                return string.Equals(N(a), N(b), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>True when <paramref name="path"/> is <paramref name="folder"/> or lies inside it.</summary>
+        internal static bool IsInside(string path, string folder)
+        {
+            try
+            {
+                if (SamePath(path, folder)) return true;
+                var f = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                return Path.GetFullPath(path).StartsWith(f, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+            }
+            catch { return false; }
+        }
+
         /// <summary>Skipped at the top of the local profile: WebView2 profiles (locked while WPF runs, and the Avalonia
         /// head keeps its own browser_data_avalonia), logs and scratch media. Lock files are skipped everywhere.</summary>
         internal static bool SkipTopLevelDirectory(string name) =>

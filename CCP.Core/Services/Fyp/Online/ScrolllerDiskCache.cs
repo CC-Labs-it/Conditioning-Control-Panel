@@ -637,6 +637,11 @@ internal static class ScrolllerDiskCache
         return list;
     };
 
+    /// <summary>Another app's profile folder whose cache folders this install never sweeps: on the Windows preview, the
+    /// WPF profile it was copied from (preview bug 36: the copied list of folders, or a folder used before the assets
+    /// path was healed, would otherwise purge the WPF app's own downloads). Null everywhere else. Replaceable by tests.</summary>
+    internal static Func<string?> ForeignProfileProvider = () => PreviewProfile.IsActive ? CorePaths.WpfUserData : null;
+
     private static readonly object RootsLock = new();
 
     /// <summary>Every cache folder remembered (and the seeds), current one included.</summary>
@@ -645,7 +650,10 @@ internal static class ScrolllerDiskCache
         var all = new List<string>();
         lock (RootsLock) all.AddRange(ReadRoots());
         try { all.AddRange(SeedRootsProvider()); } catch { }
+        string? foreign = null;
+        try { foreign = ForeignProfileProvider(); } catch { }
         return all.Where(r => !string.IsNullOrWhiteSpace(r))
+                  .Where(r => string.IsNullOrEmpty(foreign) || !PreviewProfile.IsInside(r, foreign))
                   .Select(NormalRoot)
                   .Distinct(StringComparer.OrdinalIgnoreCase)
                   .ToList();

@@ -1426,6 +1426,8 @@ namespace ConditioningControlPanel.Avalonia
                 }
                 // WPF App.xaml.cs:2571-2577: the installer's Content Folder pick (Windows), then the custom
                 // folder's subdirs (#391), before anything resolves the assets folder.
+                // Preview bug 36 (owner's option A): a copied path to the WPF app's own assets folder is dropped, once.
+                if (PreviewProfile.HealCopiedAssetsPath(Settings.Current, PreviewProfile.IsActive, CorePaths.WpfUserData)) Settings.Save();
                 Platform.InstallerAssetsPath.Apply(Settings);
                 CorePaths.EnsureCustomAssetsDirectories(Settings.Current.CustomAssetsPath);
                 // WPF ConditioningControlPanel/App.xaml.cs:3494-3503: never auto-start.
