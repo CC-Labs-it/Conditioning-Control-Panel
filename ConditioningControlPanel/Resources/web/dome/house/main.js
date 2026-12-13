@@ -277,7 +277,8 @@ async function main() {
   // ---- the doors' screens ----
   let screen = 'doors';
   // lane LINK: on the flat page no door is taken while the page still waits on the website's first answer about the CCP app
-  const refuse = (fn) => (...a) => { if (blocked() || (!xr.presenting && bridgeDoor.waiting())) { dbg.refused = (dbg.refused || 0) + 1; return; } fn(...a); };
+  // preview bug 25: and a door pressed on the flat page goes through the lobby like the Enter VR press (the one-time steps)
+  const refuse = (fn) => (...a) => { if (blocked() || (!xr.presenting && (bridgeDoor.waiting() || bridgeDoor.door()))) { dbg.refused = (dbg.refused || 0) + 1; return; } fn(...a); };
   const doors = mountDoors({ THREE, kit, xr, field, yLine, presets, upload: tear.old ? null : (t) => renderer.initTexture(t), on: {
     door: refuse((name) => { if (name === 'watch') setScreen('watch'); else if (name === 'play') openPicker('play'); }),
     watch: refuse((name) => { if (name === 'drift') enterDrift(); else if (name === 'session') openPicker('session'); }),

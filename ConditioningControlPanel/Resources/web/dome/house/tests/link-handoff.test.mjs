@@ -165,7 +165,7 @@ test('the house page wires it: the press is held from boot, the doors refuse whi
   const boot = src.indexOf('await boot({ canvas })'), hold = src.indexOf('const earlyHold'), door = src.indexOf('installBridgeDoor({');
   assert.ok(boot > 0 && hold > boot && door > hold, 'the early hold sits between the boot and the lobby');
   assert.match(src, /if \(earlyHold\) earlyHold\.off\(\);/);
-  assert.match(src, /\(!xr\.presenting && bridgeDoor\.waiting\(\)\)/);
+  assert.match(src, /\(!xr\.presenting && \(bridgeDoor\.waiting\(\) \|\| bridgeDoor\.door\(\)\)\)/);   // preview bug 25 widened it
   assert.match(src, /createRemote\(\{ storage: store, opened: openedId,/);
   assert.match(src, /if \(st !== 'unknown'\) bridgeDoor\.heard\(\);/);
   assert.match(src, /remote\.start\(\);\s*\n\s*bridgeDoor\.listening\(\);/);

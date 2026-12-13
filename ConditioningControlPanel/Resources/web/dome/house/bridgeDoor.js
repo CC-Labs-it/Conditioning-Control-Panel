@@ -355,6 +355,16 @@ export function installBridgeDoor({ bridge, base = 'site', xr = null, doc = (typ
         default: st.entered++; return false;
       }
     },
+    /**
+     * Preview bug 25: a door pressed on the flat page, before VR. While the lobby wants a step (the Allow card, the
+     * fetch, the certificate card, a wait), the door press does what the Enter VR press would do and the door does not
+     * answer (true); once the press would enter VR, the door answers as before (false). Inside VR: always false.
+     */
+    door() {
+      if (presenting() || view().gate === 'enter') return false;
+      st.doors = (st.doors || 0) + 1;
+      return api.press();
+    },
     /** The card's one button. */
     cardPress() {
       if (step === 'ask') { pressedConnect(); return 'connect'; }
