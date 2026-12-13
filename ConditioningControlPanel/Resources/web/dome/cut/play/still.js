@@ -133,19 +133,24 @@ export function payloadMark(marks, kindOf) {
  * Pass 27 (LASER): the cards a flash bubble throws while a hold runs. At the field's own slow rate they would sit in a
  * clump on the bubble's spot for the whole hold (the hold moves the field about 0.05 s), so the beam that opened the
  * bubble could only cut all three at once. Instead their way runs ahead of the field by `lead` seconds: while the hold
- * runs the lead grows at `rate` less the field's rate (they come out slowly, fanned, about 0.2 of real speed), up to
+ * runs the lead grows at `rate` less the field's rate (they come out slowly, fanned, about 0.3 of real speed), up to
  * `leadS`; from the hold's end it shrinks by `settle` of every field second, so the card's own clock never stops or runs
  * back and it still reaches the edge on its beat. Low motion keeps it (the cards still have to come out).
  */
-export const SPILL = Object.freeze({ rate: 0.2, leadS: 0.35, settle: 0.4 });
+export const SPILL = Object.freeze({ rate: 0.3, leadS: 0.4, settle: 0.4 });
 
-/** A thrown card's lead (s) after a frame of `step` real seconds; spilling: it was thrown in this hold. */
-export function spillLead(lead, step, still, spilling) {
+/**
+ * A thrown card's lead (s) after a frame in which the song moved dt seconds and the field dft (both on the game's own
+ * clocks, cut.time and cut.fieldTime, so a slow frame or a probe's clock changes nothing); spilling: it was thrown in
+ * this hold and the hold still runs. Its way's clock (field time plus lead) then runs at SPILL.rate of the song, never
+ * slower than the field.
+ */
+export function spillLead(lead, dt, dft, spilling) {
   const l = Number(lead) > 0 ? Number(lead) : 0;
-  const s = Number(step) > 0 ? Number(step) : 0;
-  const r = still && Number(still.rate) > 0 ? Number(still.rate) : 1;
-  if (spilling && still && still.on) return Math.min(SPILL.leadS, l + s * Math.max(0, SPILL.rate - r));
-  return Math.max(0, l - s * r * SPILL.settle);
+  const s = Number(dt) > 0 ? Number(dt) : 0;
+  const f = Number(dft) > 0 ? Number(dft) : 0;
+  if (spilling) return Math.min(SPILL.leadS, Math.max(l, l + SPILL.rate * s - f));
+  return Math.max(0, l - f * SPILL.settle);
 }
 
 /**

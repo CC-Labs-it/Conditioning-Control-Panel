@@ -21,21 +21,21 @@ async function sweepAcross(s, h, p, dx = 0.3, n = 10) {
 }
 const thrown = (h, bid) => h.api.targets().cards.filter((c) => String(c.id).startsWith(bid + '.'));
 
-test('spillLead: grows only for a card thrown in this hold, to SPILL.leadS at most, and gives the lead back after on field time', () => {
-  const hold = { on: true, rate: 0.03 }, rest = { on: false, rate: 1 }, catching = { on: false, rate: 2.5 };
+test('spillLead: on the game clocks, the way of a card thrown in this hold runs at SPILL.rate of the song (never slower than the field), to SPILL.leadS at most, and the lead is given back on field time after', () => {
   let l = 0;
-  for (let i = 0; i < 60; i++) l = spillLead(l, 1 / 60, hold, true);
+  for (let i = 0; i < 60; i++) l = spillLead(l, 1 / 60, 0.03 / 60, true);   // a second of hold, the field at 0.03
   assert.ok(Math.abs(l - (SPILL.rate - 0.03)) < 1e-9, 'a second of hold: rate less the field rate: ' + l);
-  assert.equal(spillLead(0, 1, hold, false), 0, 'a card thrown before the hold keeps the field rate');
-  for (let i = 0; i < 600; i++) l = spillLead(l, 1 / 60, hold, true);
+  assert.equal(spillLead(0, 1, 0.03, false), 0, 'a card thrown before the hold keeps the field rate');
+  for (let i = 0; i < 600; i++) l = spillLead(l, 1 / 60, 0.03 / 60, true);
   assert.equal(l, SPILL.leadS, 'never more than leadS');
-  assert.equal(spillLead(0.2, 0.1, { on: true, rate: 0.5 }, true), 0.2, 'no gain while the field is faster than the spill (the ease in)');
-  const back = spillLead(0.3, 0.1, rest, true);
+  assert.equal(spillLead(0.2, 0.1, 0.05, true), 0.2, 'no gain while the field is faster than the spill (the ease in), and never a loss');
+  const back = spillLead(0.3, 0.1, 0.1, false);
   assert.ok(Math.abs(back - (0.3 - 0.1 * SPILL.settle)) < 1e-9, 'after the hold it shrinks by settle of each field second');
-  assert.ok(spillLead(0.3, 0.1, catching, false) < back, 'faster in the catch-up, on field time');
+  assert.ok(spillLead(0.3, 0.1, 0.25, false) < back, 'faster in the catch-up, on field time');
   assert.ok(SPILL.settle < 1, 'the card\'s own clock never stops or runs back');
-  assert.equal(spillLead(0.01, 1, rest, false), 0, 'never below 0');
-  assert.equal(spillLead(NaN, NaN, null, true), 0, 'bad numbers: none');
+  assert.equal(spillLead(0.01, 1, 1, false), 0, 'never below 0');
+  assert.equal(spillLead(NaN, NaN, NaN, true), 0, 'bad numbers: none');
+  assert.equal(spillLead(0.1, 0, 0, false), 0.1, 'a frame where no clock moved (a held clock) changes nothing');
   // the whole lead is given back within leadS / settle field seconds, under the shortest thrown flight (FLASH.leastS)
   // less what a hold moves the field, so a spilled card still reaches the edge on its beat
   assert.ok(SPILL.leadS / SPILL.settle < FLASH.leastS - 0.1, 'given back before the edge');

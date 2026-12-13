@@ -2387,6 +2387,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   // ---- the frame -------------------------------------------------------------------------------------------------
   let lastStep = 1 / 60;
   let theaterNow = false;
+  let spillT = 0, spillFt = 0;   // pass 27 (LASER): the song's and the field's time at the last frame (spillLead)
   let fxK = 1, cardK = 1;   // pass 24 (STILL): the fx clock's rate now (fxRate), a probe's card clock (cardSpeed)
   let juiceK = 1;   // pass 15 (JUICE): 1, or less while a probe holds the shots, sparks, rings and text for a still
   function frame(dt) {
@@ -2429,7 +2430,9 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     // hold, normal speed from its end (never the catch-up's hurry)
     fxK = fxRate(cut.still); const xstep = step * fxK; cards.timeScale = cardK * fxK;
     // pass 27 (LASER): a flash bubble's cards thrown in a hold spill out ahead of the field, and give the lead back after
-    for (const c of cardRecs) if (c.state === 'up' && (c.spill || c.lead > 0)) { c.lead = spillLead(c.lead, step, cut.still, c.spill); if (!cut.still.on) c.spill = false; }
+    // (on the game's own clocks: the song's and the field's moves this frame, a seek's jump ignored)
+    const sdt = Math.max(0, Math.min(0.1, t - spillT)), sdft = Math.max(0, Math.min(0.25, ft - spillFt)); spillT = t; spillFt = ft;
+    for (const c of cardRecs) if (c.state === 'up' && (c.spill || c.lead > 0)) { c.spill = c.spill && !!cut.still.on; c.lead = spillLead(c.lead, sdt, sdft, c.spill); }
     // 1. deal what appears now, 2. move everything and retire what is over, 3. resolve every shot against what is left
     if (playing && !theater && (!rec || over)) feed(ft);
     drainCues(t);
