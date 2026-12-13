@@ -320,7 +320,7 @@ void main() {
   // a mote is a small light of its own, twinkling slowly
   float tw = 0.8 + 0.35 * sin(uSpin * 2.0 + vObj.x * 3.0 + vPh * 6.2831853);
   col = mix(col, (tint * 0.45 + 0.6) * tw, vMote * 0.8);
-  col = mix(col, tint * 0.6 + 0.5, vRing * 0.6);
+  col = mix(col, tint * 0.3 + 0.8, vRing);   // the pop's ring: a pale line in the kind's tone, never shaded dark
   col *= 1.0 + vFlare;
   gl_FragColor = vec4(min(col, vec3(1.6)), vA);
   #include <colorspace_fragment>
