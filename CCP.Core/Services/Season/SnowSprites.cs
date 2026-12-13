@@ -19,7 +19,7 @@ namespace ConditioningControlPanel.Services.Season
         private static readonly int[] LevelX = { 1, 11, 29, 63 };
         private const int RowH = 66, AtlasW = 128;
 
-        private static SKImage? _atlas;
+        private static volatile SKImage? _atlas;
         private static readonly SKRect[,] _rects = new SKRect[Rows, 4];
         private static readonly object Gate = new();
 
@@ -27,9 +27,8 @@ namespace ConditioningControlPanel.Services.Season
         {
             get
             {
-                if (_atlas != null) return _atlas;
-                lock (Gate) { _atlas ??= Build(); }
-                return _atlas;
+                if (_atlas is { } cached) return cached;
+                lock (Gate) { return _atlas ??= Build(); }
             }
         }
 
@@ -37,6 +36,7 @@ namespace ConditioningControlPanel.Services.Season
         /// and the scale to draw it with (0.5 to 1, or below 0.5 only under the 8 px level).</summary>
         public static SKRect Pick(int row, float px, out float scale)
         {
+            if (_atlas == null) _ = Atlas;
             int l = 0;
             while (l < 3 && Level[l] < px) l++;
             scale = px / Level[l];
