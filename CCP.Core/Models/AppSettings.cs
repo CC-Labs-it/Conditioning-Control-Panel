@@ -447,6 +447,15 @@ namespace ConditioningControlPanel.Models
             set { _avatar3dLook = value ?? ""; OnPropertyChanged(); }
         }
 
+        private bool _avatar3dDoorHintSeen;
+        /// <summary>True once the 3D companion has said where her dressing room is (preview bug 48: the coat hanger under
+        /// the tube was hard to find for anyone not told). She says it once, the first time the hanger shows.</summary>
+        public bool Avatar3dDoorHintSeen
+        {
+            get => _avatar3dDoorHintSeen;
+            set { _avatar3dDoorHintSeen = value; OnPropertyChanged(); }
+        }
+
         private string _chessLook = "";
         /// <summary>
         /// What the player's chess men wear (7.2 shop, Services/PieceByPiece/PbpLookRules), JSON

@@ -2,7 +2,9 @@ using System;
 using Avalonia.Controls;
 using Avalonia.Input;
 using ConditioningControlPanel.Avalonia.Views.Games;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.Companion;
+using ConditioningControlPanel.Services.Safety;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
@@ -41,11 +43,35 @@ public partial class AvatarTubeWindow
             if (hanger.IsVisible == open) return;
             hanger.IsVisible = open;
             DressingDoorChanged(open);
-            if (open) ToolTip.SetTip(hanger, "Dressing room");
+            if (open) { ToolTip.SetTip(hanger, Loc.Get("tube_dressing_room_tip")); SayWhereTheRoomIsOnce(); }
             else if (DressingRoomHost.IsOpen) DressingRoomHost.CloseFor(DressingRoomHost.CloseDoorGone);
             RequestInputShape();
         }
         catch (Exception ex) { Log.Debug("Avatar tube: dressing room door update failed ({Error})", ex.Message); }
+    }
+
+    // ----- preview bug 48: the hanger was hard to find for anyone not told. The room is also in her right-click menu
+    // (MenuItemDressingRoom, shown while the hanger shows), and the first time the hanger shows she says where it is,
+    // once per install, in her bubble with its own rules (hidden or muted tube, a game, an AI line up), text only.
+
+    /// <summary>Where her "the hanger opens my room" line goes (a seam: tests catch it; null = her bubble).</summary>
+    internal Action<string>? DressingHintSink { get; set; }
+
+    private void SayWhereTheRoomIsOnce()
+    {
+        var s = CoreSettings.Current;
+        if (s == null || s.Avatar3dDoorHintSeen || PanicAftermath.TriggersSilenced()) return;
+        s.Avatar3dDoorHintSeen = true;
+        try { CoreSettings.Save(); } catch (Exception ex) { Log.Debug("Avatar tube: hint flag save failed ({Error})", ex.Message); }
+        var line = Loc.Get("tube_dressing_room_hint");
+        if (DressingHintSink is { } sink) sink(line); else Giggle(line);
+    }
+
+    /// <summary>The right-click menu's Dressing room: the hanger's own press.</summary>
+    private void OnMenuDressingRoom()
+    {
+        if (_avatarSetsClosed || !DressingDoorShown) return;
+        if (!DressingRoomToggle()) Log.Information("Avatar tube: the dressing room could not open from the menu (no panel)");
     }
 
     private void OnDressingRoomPointerPressed(object? sender, PointerPressedEventArgs e)
