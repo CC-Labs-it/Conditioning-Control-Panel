@@ -96,7 +96,7 @@ export function createChainCount({ cut = null, cap = BUFF.counts } = {}) {
       const r = CHAIN_RGB.text[0] / 255, g = CHAIN_RGB.text[1] / 255, b = CHAIN_RGB.text[2] / 255;
       const m0 = -W / 2 + w0 / 2, m1 = W / 2 - w1 / 2;
       text.glyph(CHAIN_WORD, k.x + rx * m0, y, k.z + rz * m0, h, r, g, b, _look.alpha);
-      text.glyph(num, k.x + rx * m1, y, k.z + rz * m1, h * BUFF.countNumK, 1, 1, 1, _look.alpha);
+      text.glyph(num, k.x + rx * m1, y, k.z + rz * m1, h * BUFF.countNumK, r, g, b, _look.alpha);
     }
     liveN = n;
     return n;

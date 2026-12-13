@@ -113,7 +113,7 @@ export function createArcs({ THREE = null, cap = BUFF.arcs, segs = BUFF.arcSegs 
     mesh = new THREE.Mesh(geo, mat);
     mesh.name = 'cut-buff-arcs';
     mesh.frustumCulled = false;
-    mesh.renderOrder = 9;
+    mesh.renderOrder = 14;   // pass 27 (lane CHAIN): over the cards (8), the cards' burst (11) and the word targets (12, 13): the first house still had the arc under a word
     // visible until drawn once, so warmScene compiles it before play; after that it shows only while an arc lives (three
     // r169 still issues a draw for an empty draw range, so hiding it is what keeps the draw calls at rest unchanged)
     mesh.onAfterRender = () => { drawn = true; };

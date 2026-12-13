@@ -35,7 +35,7 @@ export const CHAIN = Object.freeze({ ...FLOW_CHAIN, hopS: 0.34 });
  * edge that makes the arc read over a bright picture), text (the count at the popped target).
  */
 export const CHAIN_RGB = Object.freeze({
-  core: Object.freeze([250, 238, 255]), glow: Object.freeze([190, 77, 255]), ink: Object.freeze([26, 6, 46]), text: Object.freeze([236, 200, 255]),
+  core: Object.freeze([250, 238, 255]), glow: Object.freeze([190, 77, 255]), ink: Object.freeze([26, 6, 46]), text: Object.freeze([178, 58, 250]),   // the count: the arc's own violet, deep enough to read over a white picture
 });
 
 export const BUFF = Object.freeze({
@@ -61,7 +61,7 @@ export const BUFF = Object.freeze({
   chainRunS: 0.34, chainInS: 0.3, chainHoldS: 0.22, chainOutS: 0.5, chainLowOutS: 0.7, chainW: 0.032, chainHeadK: 0.6, chainJag: 0.1, chainEdge: 0.3,
   // ---- the count at the popped target ("chain 2"): countS long, in over countInS, out over countOutS, countH metres
   //      tall at a metre from the eye, countUpM above the target (and a little more as it rises)
-  countS: 1.1, countInS: 0.3, countOutS: 0.4, countH: 0.03, countNumK: 1.35, countUpM: 0.07, countRiseM: 0.035, counts: 4,
+  countS: 1.1, countInS: 0.3, countOutS: 0.4, countH: 0.058, countNumK: 1.4, countUpM: 0.07, countRiseM: 0.035, counts: 4,
   // ---- sounds on the grid (option snap): the next quarter of a beat
   snapFrac: 0.25,
 });
