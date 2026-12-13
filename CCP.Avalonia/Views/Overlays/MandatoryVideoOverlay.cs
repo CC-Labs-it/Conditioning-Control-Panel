@@ -1327,29 +1327,38 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal const int FillWidth = 64;
 
         /// <summary>Box-average <paramref name="src"/> into the small <paramref name="dst"/> (4x4 samples
-        /// per cell), then one 3x3 box pass; the bilinear upscale to full screen does the rest.</summary>
+        /// per cell), then one 3x3 box pass; the bilinear upscale to full screen does the rest.
+        /// <para>Never holds both bitmaps' locks at once (preview bug 40, ccp-bugs #1890): the render thread
+        /// draws the fill and then the video, taking each lock in turn, and a UI thread that waited for one
+        /// while holding the other could be re-entered by a window message into a wait for that same render
+        /// pass, so neither thread ever moved again. The samples go to a managed array under the video's
+        /// lock alone, then the fill is written under its own.</para></summary>
         internal static void Downscale(WriteableBitmap src, WriteableBitmap dst)
         {
-            using var s = src.Lock();
-            using var d = dst.Lock();
-            int sw = s.Size.Width, sh = s.Size.Height, dw = d.Size.Width, dh = d.Size.Height;
+            var dsz = dst.PixelSize;
+            int dw = dsz.Width, dh = dsz.Height;
             var tmp = new int[dw * dh * 3];
-            for (var y = 0; y < dh; y++)
-            for (var x = 0; x < dw; x++)
+            using (var s = src.Lock())
             {
-                int b = 0, g = 0, r = 0;
-                for (var j = 0; j < 4; j++)
+                int sw = s.Size.Width, sh = s.Size.Height;
+                for (var y = 0; y < dh; y++)
+                for (var x = 0; x < dw; x++)
                 {
-                    var row = s.Address + Math.Min(sh - 1, (y * 4 + j) * sh / (dh * 4)) * s.RowBytes;
-                    for (var i = 0; i < 4; i++)
+                    int b = 0, g = 0, r = 0;
+                    for (var j = 0; j < 4; j++)
                     {
-                        var p = row + Math.Min(sw - 1, (x * 4 + i) * sw / (dw * 4)) * 4;
-                        b += Marshal.ReadByte(p); g += Marshal.ReadByte(p, 1); r += Marshal.ReadByte(p, 2);
+                        var row = s.Address + Math.Min(sh - 1, (y * 4 + j) * sh / (dh * 4)) * s.RowBytes;
+                        for (var i = 0; i < 4; i++)
+                        {
+                            var p = row + Math.Min(sw - 1, (x * 4 + i) * sw / (dw * 4)) * 4;
+                            b += Marshal.ReadByte(p); g += Marshal.ReadByte(p, 1); r += Marshal.ReadByte(p, 2);
+                        }
                     }
+                    var o = (y * dw + x) * 3;
+                    tmp[o] = b >> 4; tmp[o + 1] = g >> 4; tmp[o + 2] = r >> 4;
                 }
-                var o = (y * dw + x) * 3;
-                tmp[o] = b >> 4; tmp[o + 1] = g >> 4; tmp[o + 2] = r >> 4;
             }
+            using var d = dst.Lock();   // the video's lock is already released here
             for (var y = 0; y < dh; y++)
             for (var x = 0; x < dw; x++)
             {
