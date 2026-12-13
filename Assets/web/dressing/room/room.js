@@ -10,6 +10,7 @@
 import { carrier } from '../../shared/carrier.js';
 import { bootStage, TINTS, HAIR_PRESETS, EYE_PRESETS, START_OUTFIT, timeline, mark, breath } from './boot.js';
 import { createShop, refusalText } from './shop.js';
+import { SLOT, CLASH, isUnder, putOnPieces, takesOff, takesOffLine } from './rules.js';
 import { SKIN_PRESETS, NAIL_PRESETS, LIP_PRESETS, BLUSH_PRESETS, SHADOW_PRESETS } from '../viewer/stage/makeup.js';
 
 const $ = (id) => document.getElementById(id);
@@ -124,12 +125,7 @@ function pauseSoon() {
 }
 
 // ============================================================ the catalogue, read from her files at load
-const SLOT = { top: 'top', bottom: 'bottom', dress: 'dress', full: 'full', legwear: 'legs', legs: 'legs', feet: 'shoes', shoes: 'shoes',
-  hands: 'hands', belt: 'belt', neck: 'neck', ears: 'ears', under_top: 'utop', underwear_top: 'utop', under_bottom: 'ubot', underwear_bottom: 'ubot', underwear: 'uset' };
-const CLASH = { top: ['top', 'dress', 'full'], bottom: ['bottom', 'dress', 'full'], dress: ['dress', 'top', 'bottom', 'full'], full: ['full', 'dress', 'top', 'bottom'],
-  utop: ['utop', 'uset'], ubot: ['ubot', 'uset'], uset: ['uset', 'utop', 'ubot'] };
-const UNCOVER = { utop: ['top', 'dress', 'full'], ubot: ['bottom', 'dress', 'full'], uset: ['top', 'bottom', 'dress', 'full'] };
-const isUnder = (s) => s === 'utop' || s === 'ubot' || s === 'uset';
+// SLOT, CLASH, UNCOVER and isUnder live in ./rules.js (with what a pick takes off), so node tests them.
 const FILTERS = [['all', 'All'], ['top', 'Tops'], ['bottom', 'Bottoms'], ['dress', 'Dresses'], ['legs', 'Legs'], ['shoes', 'Shoes'], ['extra', 'Extras'], ['under', 'Underwear']];
 const filterOf = (slot) => (slot === 'full' ? 'dress' : isUnder(slot) ? 'under' : ['top', 'bottom', 'dress', 'legs', 'shoes'].includes(slot) ? slot : 'extra');
 // What the picture of a piece shows: centre as a share of her height, metres covered, degrees round her.
@@ -164,6 +160,7 @@ function buildCatalogue() {
     cat.set(it.id, it);
   }
   for (const w of st.wearIndex.items || []) {
+    wearRules.set(w.id, w);
     // a bikini piece says slot "underwear" and sub "top" or "bottom"; what it hides tells the same story
     const hides = w.hides || [];
     let slot = SLOT[w.slot] || 'other';
@@ -229,13 +226,13 @@ function kept(l) {
 const worn = (id) => (cat.get(id)?.kind === 'hair' ? look.hair === id : cat.get(id)?.base ? !underReplaced(cat.get(id).slot) : look.pieces.includes(id));
 const underReplaced = (slot) => look.pieces.some((id) => { const s = cat.get(id).slot; return s === slot || s === 'uset'; });
 
-function putOn(id) {
-  const it = cat.get(id);
-  // same slot out; what the piece covers or replaces out; and a piece of underwear put on takes off what would hide it
-  const clash = [...(CLASH[it.slot] || [it.slot]), ...(it.clears || []), ...(!it.base ? UNCOVER[it.slot] || [] : [])];
-  look.pieces = look.pieces.filter((p) => !clash.includes(cat.get(p).slot) && !(cat.get(p).clears || []).includes(it.slot));
-  if (!it.base) look.pieces.push(id);
-}
+// same slot out; what the piece covers or replaces out; and a piece of underwear put on takes off what would hide it
+function putOn(id) { look.pieces = putOnPieces(look.pieces, id, cat); }
+// What a pick would take off her, the room's slot rules and the wear index's excludes together (preview bug 16: the
+// over-knee boots took the jeans and belt off with no word). The card names it before the pick.
+const wearRules = new Map();
+const wearRule = (wid) => wearRules.get(wid) || null;
+const offFor = (id) => (look && cat.get(id)?.kind === 'piece' ? takesOff(look.pieces, id, cat, wearRule) : []);
 function takeOff(id) { look.pieces = look.pieces.filter((p) => p !== id); }
 
 // ----- applying it to her. Built-in pieces, colours and sliders answer in the same frame; a hairstyle or a wear piece
@@ -699,8 +696,10 @@ function card(it) {
   if (on) n.append(html(el('span', 'pin' + (lockd ? ' try' : '') + (state.fresh.has('pick:' + it.id) ? ' kick' : '')), ICON.tick));
   else if (lockd) n.append(html(el('span', 'lk'), ICON.lock));
   if (it.moves) n.append(html(el('span', 'moves'), ICON.moves));
-  b.append(el('span', 'stand', n), el('span', 'meta', el('span', 'nm', it.label), lockd ? priceTag(shop.priceOf(it.id), shop.primeOnly(it.id)) : null));
-  b.title = lockd ? `${it.label}: try it on here, buy it to keep it` : it.label;
+  const off = on ? null : takesOffLine(offFor(it.id).map((id) => cat.get(id)?.label || id));
+  b.append(el('span', 'stand', n), el('span', 'meta', el('span', 'nm', it.label), lockd ? priceTag(shop.priceOf(it.id), shop.primeOnly(it.id)) : null,
+    off ? el('span', 'off', off) : null));
+  b.title = (lockd ? `${it.label}: try it on here, buy it to keep it` : it.label) + (off ? '. ' + off : '');
   b.addEventListener('click', () => pick(it.id, b));
   return b;
 }

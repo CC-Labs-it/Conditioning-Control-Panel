@@ -137,6 +137,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .meta { display: grid; justify-items: start; gap: 3px; padding: 0 7px; position: relative; z-index: 1; }
 .meta > :first-child { margin-top: -6px; }
 .meta .nm { font-weight: 800; font-size: 13px; line-height: 1.2; overflow-wrap: anywhere; }
+/* what a pick takes off her, said before the pick (preview bug 16) */
+.meta .off { font: 700 11.5px/1.25 var(--f-body); color: var(--stamp-lt); overflow-wrap: anywhere; }
 .pin { position: absolute; z-index: 2; top: 5px; right: 5px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--bean), var(--mint); color: var(--ink); border: 2.5px solid var(--ink); box-shadow: 2px 2px 0 var(--ink); animation: kick .42s cubic-bezier(.3, 1.45, .5, 1); }
 .pin svg { width: 13px; height: 13px; }
 .pin.try { background: var(--bean), var(--gold); }

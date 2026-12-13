@@ -1,0 +1,63 @@
+// The dressing room's pure rules, kept out of room.js so node can test them without a page (tests/rules.test.mjs):
+// which slot a piece fills, what putting a piece on takes off, and the app's master volume law for the room's sounds.
+// room.js is the only caller; nothing here touches the DOM, her model or the host.
+
+// The slot a piece fills, from the slot its file names.
+export const SLOT = { top: 'top', bottom: 'bottom', dress: 'dress', full: 'full', legwear: 'legs', legs: 'legs', feet: 'shoes', shoes: 'shoes',
+  hands: 'hands', belt: 'belt', neck: 'neck', ears: 'ears', under_top: 'utop', underwear_top: 'utop', under_bottom: 'ubot', underwear_bottom: 'ubot', underwear: 'uset' };
+// What a piece in a slot replaces, and what a piece of underwear put on takes off because it would hide it.
+export const CLASH = { top: ['top', 'dress', 'full'], bottom: ['bottom', 'dress', 'full'], dress: ['dress', 'top', 'bottom', 'full'], full: ['full', 'dress', 'top', 'bottom'],
+  utop: ['utop', 'uset'], ubot: ['ubot', 'uset'], uset: ['uset', 'utop', 'ubot'] };
+export const UNCOVER = { utop: ['top', 'dress', 'full'], ubot: ['bottom', 'dress', 'full'], uset: ['top', 'bottom', 'dress', 'full'] };
+export const isUnder = (s) => s === 'utop' || s === 'ubot' || s === 'uset';
+
+/** The pieces she wears after `id` is put on: the same slot out, what the piece covers or replaces out, and a piece of
+ * underwear put on takes off what would hide it. `cat` maps an id to { slot, base, clears }. A base piece is never listed. */
+export function putOnPieces(pieces, id, cat) {
+  const it = cat.get(id);
+  if (!it) return [...pieces];
+  const clash = [...(CLASH[it.slot] || [it.slot]), ...(it.clears || []), ...(!it.base ? UNCOVER[it.slot] || [] : [])];
+  const out = pieces.filter((p) => { const q = cat.get(p); return q && !clash.includes(q.slot) && !(q.clears || []).includes(it.slot); });
+  if (!it.base) out.push(id);
+  return out;
+}
+
+// ----- the wear index's own rules, as the viewer's add-ons apply them (viewer/addons/addons.js setWear and clashes):
+// one piece per slot (slot plus sub), and one per layer and shared zone or per `excludes` pair; a later piece replaces
+// an earlier one. The add-ons take a piece off after the pick; the room says so on the card before it.
+const slotKey = (e) => (e?.slot ? e.slot + (e.sub ? ':' + e.sub : '') : null);
+function clashes(a, b) {
+  if (!a || !b || a.id === b.id) return false;
+  if ((a.excludes || []).includes(b.id) || (b.excludes || []).includes(a.id)) return true;
+  return !!a.layer && a.layer === b.layer && (a.zones || []).some((z) => (b.zones || []).includes(z));
+}
+/** The wear ids that stay on, in order, when `ids` are put on in that order. `rule(id)` is the wear index entry. */
+export function wearKept(ids, rule) {
+  const bySlot = new Map();
+  for (const id of ids) { const k = slotKey(rule(id)) || 'piece:' + id; bySlot.delete(k); bySlot.set(k, id); }
+  const kept = [];
+  for (const id of bySlot.values()) {
+    const e = rule(id);
+    for (let i = kept.length - 1; i >= 0; i--) if (clashes(rule(kept[i]), e)) kept.splice(i, 1);
+    kept.push(id);
+  }
+  return kept;
+}
+
+/** What putting `id` on takes off of `pieces` (room ids, in the order she wears them): the room's slot rules first,
+ * then the wear index's. Empty when `id` is worn already, unknown or a base piece. `cat` maps a room id to
+ * { slot, base, clears, src, wid }; `rule(wid)` is the wear index entry of a wear piece. */
+export function takesOff(pieces, id, cat, rule) {
+  const it = cat.get(id);
+  if (!it || it.base || pieces.includes(id)) return [];
+  const next = putOnPieces(pieces, id, cat);
+  const wids = next.map((p) => cat.get(p)).filter((q) => q.src === 'wear').map((q) => q.wid);
+  const kept = new Set(wearKept(wids, rule));
+  const after = next.filter((p) => { const q = cat.get(p); return q.src !== 'wear' || kept.has(q.wid); });
+  return pieces.filter((p) => !after.includes(p) && !cat.get(p)?.base);
+}
+
+/** The line a card shows under its name before the pick, or null: "Takes off: Jeans and belt, Tank top". */
+export function takesOffLine(labels) {
+  return labels.length ? 'Takes off: ' + labels.join(', ') : null;
+}
