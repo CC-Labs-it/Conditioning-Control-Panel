@@ -100,11 +100,15 @@ internal static class SharedOverlayHost
             if (!CoreSettings.Current.PinkFilterUnderEffects)
                 foreach (var tint in PinkFilterOverlay.Shown) StackBelow(tint, videos);
             StagePlaced();
+            X11Overlay.LiftKeptOnTop();
             return;
         }
         if (raise) Raise(stage);
         if (syncTint && !CoreSettings.Current.PinkFilterUnderEffects) PinkFilterOverlay.SyncOrder();
         StagePlaced();
+        // Preview bug 41 (ccp-bugs #1881): an open lock card stays over the stage after every placement, a fresh stage
+        // (which maps on top without a raise) included; X11Overlay.Raise already does the same after each raise.
+        X11Overlay.LiftKeptOnTop();
     }
 
     /// <summary>Runs after every placement of a pinned stage. WPF draws Brain Drain on the compositor's second,
