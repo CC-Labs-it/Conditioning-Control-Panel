@@ -210,7 +210,7 @@ import { BIRTH, birthLook, birthMotes, strengthFor, kickAt, toneRGB, approachBea
 import { CHARGE, multOf, bookMul, hangPoint, ageAt, finishShare, releaseRate, payloadMark, edgePower, easeTo, chargeShown } from './still.js';   // pass 20 (STILL)
 import { createReadyFx, stillHand, STILL_HAND, READY } from './readyFx.js';   // pass 22 (READY): the left grip's Stillness, its ready burst and breath
 import { createMarkFx } from './markFx.js';   // pass 20 (STILL): the marks' light lines (one draw), the seals and the charge ring
-import { along, headRadius } from './shotFx.js';
+import { along, headRadius, sparkDot } from './shotFx.js';   // pass 23 (FLAIR): sparkDot, a spark's shape and life
 import { BLADE, BEAM, bladeTouch, strokeOf, beamPad, createSweep, beamLook } from './laser.js';   // pass 22 (BLADE): the Laser
 import { createLaserFx, LASER_RING, BEAM_FRAG_PARS, BEAM_FRAG, beamUniforms } from './laserFx.js';   // pass 23 (FLAIR): the beam's shader part
 
@@ -1891,7 +1891,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     }
     for (const p of parts.parts) {
       if (!p.live) continue;
-      sprites.dot(p.x, p.y, p.z, p.size, p.cr, p.cg, p.cb, p.a * envelope(p.env, p.age / p.life));
+      sparkDot(sprites, p, p.a * envelope(p.env, p.age / p.life), C.pale);   // pass 23 (FLAIR): size and colour over its life, a tail while it flies
     }
     stillSprites(dt, presenting);   // pass 20 (STILL): the seals, the hanging heads, the charge rings (no draw of their own)
     sprites.end();

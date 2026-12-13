@@ -195,6 +195,27 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+/**
+ * Pass 23 (lane FLAIR): a spark's shape and life. A spark (a mote that flies: it has drag) starts a little big and
+ * pale, shrinks and cools into its own colour as it dies, and drags a short tail behind it while it is young and
+ * fast, so it reads as a streak of light, never a flat dot. A glow that swells in place (no drag) is drawn as it
+ * was. No white: pale, as pass 16 asked. The tail is left out when the sprite layer is nearly full.
+ */
+export const SPARK = Object.freeze({ big: 1.25, small: 0.5, pale: 0.6, paleU: 0.3, cool: 0.45, tailS: 0.024, tailMin: 0.3, tailU: 0.6, tailA: 0.45, tailSize: 0.7, room: 0.8 });
+export function sparkDot(sprites, p, a, pale) {
+  if (!(a > 0.003)) return;
+  if (!(p.drag > 0)) { sprites.dot(p.x, p.y, p.z, p.size, p.cr, p.cg, p.cb, a); return; }
+  const u = p.life > 0 ? clamp01(p.age / p.life) : 1;
+  const w = u < SPARK.paleU ? SPARK.pale * (1 - u / SPARK.paleU) : 0, c = 1 - SPARK.cool * u;
+  const r = (p.cr + (pale[0] - p.cr) * w) * c, g = (p.cg + (pale[1] - p.cg) * w) * c, b = (p.cb + (pale[2] - p.cb) * w) * c;
+  const sz = p.size * (SPARK.big + (SPARK.small - SPARK.big) * u);
+  sprites.dot(p.x, p.y, p.z, sz, r, g, b, a);
+  if (u < SPARK.tailU && !(sprites.count >= sprites.cap * SPARK.room)) {
+    const sp = Math.hypot(p.vx, p.vy, p.vz);
+    if (sp > SPARK.tailMin) sprites.dot(p.x - p.vx * SPARK.tailS, p.y - p.vy * SPARK.tailS, p.z - p.vz * SPARK.tailS, sz * SPARK.tailSize, r, g, b, a * SPARK.tailA);
+  }
+}
+
 /** The streak's share 0..1 for a combo (full at FEEL.streakFull hits in a row). */
 export function streakK(combo) { return clamp01((Number(combo) || 0) / FEEL.streakFull); }
 

@@ -31,6 +31,7 @@ import { createParticlePool, envelope } from '../../../dtrh/engine/xr/field/fxPo
 import { JUICE, hitPlan, seamGlow } from './cardJuice.js';
 import { burstPlan } from './targetLook.js';
 import { ASPECT } from './targetShatter.js';
+import { sparkDot } from './shotFx.js';   // pass 23 (FLAIR)
 
 export const FX = Object.freeze({ sprites: 1100, parts: 640, aura: 32, rings: 24, seams: 24, renderOrder: 11, auraOrder: 9 });
 
@@ -357,7 +358,7 @@ export function createCardFx({ THREE }) {
     for (const p of parts.parts) {
       if (!p.live) continue;
       const a = p.a * envelope(p.env, p.age / p.life);
-      sprites.dot(p.x, p.y, p.z, p.size, p.cr, p.cg, p.cb, a);
+      sparkDot(sprites, p, a, C.pale || C.accent);   // pass 23 (FLAIR): size and colour over its life, a tail while it flies
     }
     const n = sprites.end();
     if (n > st.peakSprites) st.peakSprites = n;

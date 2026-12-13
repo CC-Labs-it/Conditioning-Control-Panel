@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { beamEnd, sphereExit, ROOM_END } from '../play/laser.js';
 import { createLaserFx, TRAIL, SPIRAL, ENDING, FIZZ, BEAM_FRAG, BEAM_FRAG_PARS } from '../play/laserFx.js';
 import { THREE } from './stage-harness.mjs';
+import { sparkDot, SPARK } from '../play/shotFx.js';
 
 const DEG = Math.PI / 180;
 const HEART = { el: 10 * DEG, halfAz: 30 * DEG, halfEl: 17 * DEG, r: 5 };
@@ -147,4 +148,31 @@ test('the spiral lives in the beam\'s own shader: no draw, no texture, a pitch t
   assert.match(BEAM_FRAG, /log\(1\.0 \+ 11\.0 \* vS\)/);
   assert.doesNotMatch(BEAM_FRAG + BEAM_FRAG_PARS, /texture2D|sampler2D|texture\(/);
   assert.ok(SPIRAL.perS * 2 <= 3, 'two strands pass a point under 3 times a second');
+});
+
+test('a spark has shape and life: big and pale when born, small and cooled when it dies, a tail while young and fast', () => {
+  const dots = [];
+  const sprites = { count: 0, cap: 1200, dot(...a) { dots.push(a); this.count++; } };
+  const pale = [255, 214, 234];
+  const p = { x: 0, y: 0, z: -3, vx: 1, vy: 0.5, vz: 0, size: 0.01, cr: 255, cg: 60, cb: 120, drag: 2.5, age: 0.02, life: 0.5 };
+  sparkDot(sprites, p, 0.8, pale);
+  assert.equal(dots.length, 2, 'a head and a tail');
+  assert.ok(dots[0][3] > p.size && dots[0][5] > p.cg, 'born a little big and pale');
+  assert.ok(dots[1][0] < p.x && dots[1][3] < dots[0][3] && dots[1][7] < dots[0][7], 'the tail trails behind, smaller and fainter');
+  dots.length = 0; p.age = 0.45;
+  sparkDot(sprites, p, 0.8, pale);
+  assert.equal(dots.length, 1, 'no tail late in its life');
+  assert.ok(dots[0][3] < p.size * 0.7 && dots[0][4] < p.cr && dots[0][5] <= p.cg, 'small and cooled: ' + dots[0]);
+  dots.length = 0; p.age = 0.02; p.vx = 0.05; p.vy = 0;
+  sparkDot(sprites, p, 0.8, pale);
+  assert.equal(dots.length, 1, 'a slow spark has no tail');
+  dots.length = 0; p.vx = 1; sprites.count = 1100;
+  sparkDot(sprites, p, 0.8, pale);
+  assert.equal(dots.length, 1, 'no tail when the sprite layer is nearly full (the rings drawn after keep their room)');
+  // a glow that swells in place is drawn as it was
+  dots.length = 0; sprites.count = 0;
+  const g = { x: 0, y: 0, z: -3, vx: 0, vy: 0, vz: 0, size: 0.2, cr: 255, cg: 226, cb: 150, drag: 0, age: 0.1, life: 0.2 };
+  sparkDot(sprites, g, 0.2, pale);
+  assert.deepEqual(dots, [[0, 0, -3, 0.2, 255, 226, 150, 0.2]]);
+  assert.ok(SPARK.pale < 1, 'never white');
 });
