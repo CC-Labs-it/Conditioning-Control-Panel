@@ -274,6 +274,12 @@ const visibleDraws = (field) => { let n = 0; field.traverse((o) => { if (o.isMes
 test('mounted: the board draws in two and the hud with it never draws more than today\'s; board=off is today\'s hud', async () => {
   const on = await setupHud(), off = await setupHud('board=off');
   for (const s of [on, off]) { s.cut.setPhase('play'); s.run(1); }
+  // pass 27 (the join): the board's tongues (hud/boardFlames.js) stay in the scene until they were drawn once, to warm
+  // their shader; no renderer runs here, so the test plays that one draw. At rest (x1) they then draw nothing.
+  const flames = on.field.getObjectByName('cut-hud-board-flames');
+  assert.ok(flames, 'the board carries its tongues'); assert.equal(flames.visible, true, 'in the scene for the warm-up draw');
+  flames.onAfterRender(); on.run(0.2);
+  assert.equal(flames.visible, false, 'no flame draw at rest');
   const a = on.h.api.state().look, b = off.h.api.state().look;
   assert.equal(a.board.visible, true); assert.equal(a.board.draws, 2);
   assert.equal(a.corner.draws, 0, 'no corner score with the board');

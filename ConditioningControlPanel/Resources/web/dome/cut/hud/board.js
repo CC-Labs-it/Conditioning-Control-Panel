@@ -46,6 +46,7 @@ import { STILL_LIN } from '../sync/tone.js';
 import { RUSH, LASER } from '../core/contract.js';
 import { burstLook, barAt, breathOf } from '../play/readyFx.js';   // third pass: READY's burst and the bar's breath, one clock
 import { scoreText, placeFacing } from './ui.js';
+import { createBoardFlames } from './boardFlames.js';   // pass 27 (lane CHAIN, mounted at the join): tongues that rise above the plate
 import { cueLin } from './cueColours.js';   // pass 24 (lane CUES): blue for the slow-mo, orange for the Laser
 
 export const BOARD = Object.freeze({
@@ -412,6 +413,8 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
   plate.renderOrder = renderOrder;
   plate.frustumCulled = false;
   group.add(plate);
+  const flameView = { flame: 0, time: 0, alpha: 0 };
+  const tongues = createBoardFlames({ THREE, parent: group, renderOrder: renderOrder - 1, read: () => flameView });
 
   // ---- the words and numbers: one kit panel the board's size, at 1 m (the group is scaled to the distance)
   const TPD = kit.textPx(1);   // canvas pixels a degree
@@ -572,7 +575,8 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
     if (panel.update(now())) st.redraws++;
     applyAlpha();
 
-    U.uTier.value = st.tier; U.uFlame.value = st.flame; U.uTime.value = st.time;
+    U.uTier.value = st.tier; U.uFlame.value = 0; U.uTime.value = st.time;   // pass 27: the painted flames go ("a dim pink band"), the tongues stand in
+    flameView.flame = st.flame; flameView.time = st.time; flameView.alpha = U.uAlpha.value; tongues.frame();
     U.uDepthSwell.value = dsw; U.uPipsN.value = st.pips; U.uPow.value = st.pow; U.uPowK.value = pow.kind ? pow.k : U.uPowK.value;
     U.uPowLights.value = st.rowKind === 'still' ? 1 : 0; U.uLost.value = lostA;
     U.uLights.value.set(lightsNow[0], lightsNow[1], lightsNow[2], lightsNow[3]);
@@ -611,6 +615,6 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
           burst: [Math.round(st.baL * 100) / 100, Math.round(st.baR * 100) / 100], open: [Math.round(st.bkL * 100) / 100, Math.round(st.bkR * 100) / 100],
           ringDeg: L.sockR, burstDeg: L.burstR } };
     },
-    dispose() { parent.remove(group); geo.dispose(); mat.dispose(); panel.dispose(); },
+    dispose() { tongues.dispose(); parent.remove(group); geo.dispose(); mat.dispose(); panel.dispose(); },
   };
 }
