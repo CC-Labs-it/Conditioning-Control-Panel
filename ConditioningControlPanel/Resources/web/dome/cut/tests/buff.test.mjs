@@ -83,7 +83,7 @@ test('the name shows about 1.5 s, eased in and out; the three words are in the t
   assert.equal(nameLook(BUFF.nameS, L).done, true);
   assert.ok(Math.abs(BUFF.nameS - 1.5) < 0.3);
   for (const k of RUSH.buffs) { assert.ok(BUFF_NAMES[k]); assert.ok(TOKENS.includes(BUFF_NAMES[k])); }
-  assert.deepEqual(Object.values(BUFF_NAMES), ['Chain', 'Pierce', 'Stream']);
+  assert.deepEqual(Object.values(BUFF_NAMES), ['Chain', 'Pierce', 'Stream', 'Laser']);   // pass 22 (BLADE): the laser's name shows the same way
 });
 
 test('an arc rises, is gone in about a quarter of a second (slower when gentle), twitches under 3 Hz', () => {

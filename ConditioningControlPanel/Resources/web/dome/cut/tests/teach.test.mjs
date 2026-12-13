@@ -15,7 +15,7 @@ const V = (o = {}) => ({ allowed: true, ready: false, on: false, charge: 0, flat
 function run(t, v, s) { let id = null; for (let i = 0; i < Math.round(s * 60); i++) id = t.step(1 / 60, v); return id; }
 
 test('the words are the brief\'s, lowercase but for Space, and none is an em-dash or an exclamation', () => {
-  assert.equal(TEACH_LINES.ready.join(' '), 'squeeze the grip to stop time');
+  assert.equal(TEACH_LINES.ready.join(' '), 'squeeze the left grip to stop time');   // pass 22: the right grip is the laser's
   assert.equal(TEACH_LINES.readyFlat.join(' '), 'press Space to stop time');
   assert.equal(TEACH_LINES.hold.join(' '), 'shoot targets to mark them, the marked targets pop together when time starts again');
   assert.ok(TEACH_LINES.hold.length <= 2, 'the hold prompt breaks into two lines at most');
@@ -23,7 +23,12 @@ test('the words are the brief\'s, lowercase but for Space, and none is an em-das
   assert.equal(TEACH_LINES.pierce.join(' '), 'one shot pops every target on its line');
   assert.equal(TEACH_LINES.stream.join(' '), 'hold the trigger to keep shooting on the beat');
   assert.equal(TEACH_LINES.ring.join(' '), 'shots on the beat fill this ring');
-  for (const w of TEACH_WORDS) { assert.ok(!/[–—!]/.test(w), w); assert.ok(w === 'Space' || w === w.toLowerCase(), w); }
+  // pass 22 (BLADE): the laser's prompts
+  assert.equal(TEACH_LINES.laserReady.join(' '), 'squeeze the right grip to draw the laser');
+  assert.equal(TEACH_LINES.laserReadyFlat.join(' '), 'press F to draw the laser');
+  assert.equal(TEACH_LINES.laser.join(' '), 'swing the laser through pictures and bubbles');
+  assert.equal(TEACH_LINES.laserRing.join(' '), 'picture cards you shoot fill this ring');
+  for (const w of TEACH_WORDS) { assert.ok(!/[–—!]/.test(w), w); assert.ok(w === 'Space' || w === 'F' || w === w.toLowerCase(), w); }
   for (const w of TEACH_WORDS) assert.ok(!TOKENS.includes(w), 'no clash with the points tokens: ' + w);
 });
 
@@ -179,8 +184,8 @@ test('storage that throws or is missing still plays, counting for the page only'
   assert.ok(t.stats().failed >= 2);
   const none = createTeach({ store: null });
   assert.equal(run(none, V({ ready: true }), 1), 'ready');
-  assert.deepEqual(readCounts('{nonsense'), { holds: 0, ring: 0, buff: { chain: 0, pierce: 0, stream: 0 } });
-  assert.deepEqual(readCounts(JSON.stringify({ holds: -4, ring: 'x', buff: { chain: 1.7 } })), { holds: 0, ring: 0, buff: { chain: 1, pierce: 0, stream: 0 } });
+  assert.deepEqual(readCounts('{nonsense'), { holds: 0, ring: 0, buff: { chain: 0, pierce: 0, stream: 0 }, lasers: 0, laserRing: 0 });
+  assert.deepEqual(readCounts(JSON.stringify({ holds: -4, ring: 'x', buff: { chain: 1.7 } })), { holds: 0, ring: 0, buff: { chain: 1, pierce: 0, stream: 0 }, lasers: 0, laserRing: 0 });
   // a getter that throws on reaching localStorage itself
   const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('SecurityError'); } });

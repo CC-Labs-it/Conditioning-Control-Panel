@@ -53,13 +53,18 @@ export const TEACH = Object.freeze({
 
 /** The words of each prompt, as lines (the owner reads them at the hand; lowercase like the pause cards' rules). */
 export const TEACH_LINES = Object.freeze({
-  ready: Object.freeze(['squeeze the grip to stop time']),
+  ready: Object.freeze(['squeeze the left grip to stop time']),   // pass 22: the right grip is the laser's
   readyFlat: Object.freeze(['press Space to stop time']),
   hold: Object.freeze(['shoot targets to mark them, the marked targets', 'pop together when time starts again']),
   chain: Object.freeze(['a popped target pops the nearest target too']),
   pierce: Object.freeze(['one shot pops every target on its line']),
   stream: Object.freeze(['hold the trigger to keep shooting on the beat']),
   ring: Object.freeze(['shots on the beat fill this ring']),
+  // pass 22 (BLADE): the laser, at the right hand
+  laserReady: Object.freeze(['squeeze the right grip to draw the laser']),
+  laserReadyFlat: Object.freeze(['press F to draw the laser']),
+  laser: Object.freeze(['swing the laser through pictures and bubbles']),
+  laserRing: Object.freeze(['picture cards you shoot fill this ring']),
 });
 
 /** Every word the prompts use, once each, for the text layer's atlas. */
@@ -81,7 +86,7 @@ export function deviceStore() {
 }
 
 const BUFFS = ['chain', 'pierce', 'stream'];
-const fresh = () => ({ holds: 0, ring: 0, buff: { chain: 0, pierce: 0, stream: 0 } });
+const fresh = () => ({ holds: 0, ring: 0, buff: { chain: 0, pierce: 0, stream: 0 }, lasers: 0, laserRing: 0 });
 const whole = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.floor(Number(v)) : 0);
 
 /** The counts from a stored string (anything unreadable is a fresh start). */
@@ -91,7 +96,7 @@ export function readCounts(raw) {
   try {
     const o = JSON.parse(raw);
     if (!o || typeof o !== 'object') return c;
-    c.holds = whole(o.holds); c.ring = whole(o.ring);
+    c.holds = whole(o.holds); c.ring = whole(o.ring); c.lasers = whole(o.lasers); c.laserRing = whole(o.laserRing);
     for (const k of BUFFS) c.buff[k] = whole(o.buff && o.buff[k]);
   } catch (e) { /* a fresh start */ }
   return c;
@@ -124,10 +129,18 @@ export function createTeach({ mode = 'on', store = null } = {}) {
   // the timed prompts waiting or showing: { id, age (shown), wait (since asked) }
   const buffP = { id: null, age: 0, wait: 0, life: TEACH.buffS, counted: false };
   const ringP = { id: null, age: 0, wait: 0, life: TEACH.ringS, counted: false };
+  const laserRingP = { id: null, age: 0, wait: 0, life: TEACH.ringS, counted: false };   // pass 22 (BLADE)
+  let laserShow = false;     // this laser is one of the first TEACH.holdShows
+  let lastLaserCharge = -1;
   let holdShow = false;      // this hold is one of the first TEACH.holdShows
   let lastCharge = -1;
   let cur = null, alpha = 0;
-  const seen = { ready: 0, readyFlat: 0, hold: 0, chain: 0, pierce: 0, stream: 0, ring: 0 };
+  const seen = { ready: 0, readyFlat: 0, hold: 0, chain: 0, pierce: 0, stream: 0, ring: 0, laserReady: 0, laserReadyFlat: 0, laser: 0, laserRing: 0 };
+  /** Pass 22 (BLADE): the laser began or ended ('laser' { on }). */
+  function onLaser(e) {
+    if (off || !e) return;
+    if (e.on) { counts.lasers++; laserShow = counts.lasers <= TEACH.holdShows; save(); } else laserShow = false;
+  }
 
   function onStill(e) {
     if (off || !e) return;
@@ -147,6 +160,7 @@ export function createTeach({ mode = 'on', store = null } = {}) {
   function countShown(id) {
     if (buffP.id === id && !buffP.counted && BUFFS.includes(id)) { buffP.counted = true; counts.buff[id]++; save(); }
     else if (id === 'ring' && ringP.id && !ringP.counted) { ringP.counted = true; counts.ring++; save(); }
+    else if (id === 'laserRing' && laserRingP.id && !laserRingP.counted) { laserRingP.counted = true; counts.laserRing++; save(); }
   }
   /** What wants to show now, in the order of importance 2, 1, 3, 4. */
   function want(v) {
@@ -155,6 +169,10 @@ export function createTeach({ mode = 'on', store = null } = {}) {
     if (v.ready && !v.on && counts.holds < TEACH.readyHolds) return v.flat ? 'readyFlat' : 'ready';
     if (buffP.id && buffP.age < buffP.life - TEACH.outS) return buffP.id;
     if (ringP.id && ringP.age < ringP.life - TEACH.outS) return 'ring';
+    // pass 22 (BLADE): the laser's prompts, after the Stillness's
+    if (v.laserOn && laserShow) return 'laser';
+    if (v.laserReady && !v.laserOn && counts.lasers < TEACH.readyHolds) return v.flat ? 'laserReadyFlat' : 'laserReady';
+    if (laserRingP.id && laserRingP.age < laserRingP.life - TEACH.outS) return 'laserRing';
     return null;
   }
   function step(dt, v) {
@@ -168,12 +186,18 @@ export function createTeach({ mode = 'on', store = null } = {}) {
       ringP.id = 'ring'; ringP.age = 0; ringP.wait = 0; ringP.counted = false;
     }
     lastCharge = allowed ? ch : -1;
+    const lch = allowed ? Number(v.laserCharge) || 0 : 0;   // pass 22 (BLADE): the laser's ring starts to fill
+    if (allowed && lastLaserCharge <= 0 && lch > 0 && !v.laserReady && !v.laserOn && counts.laserRing < TEACH.ringShows) {
+      laserRingP.id = 'laserRing'; laserRingP.age = 0; laserRingP.wait = 0; laserRingP.counted = false;
+    }
+    lastLaserCharge = allowed ? lch : -1;
+    if (!allowed) { laserRingP.id = null; laserShow = laserShow && !!(v && v.laserOn); }
     const w = want(v);
     // the timed prompts: age while shown, wait while asked; dropped when over or kept waiting too long
-    for (const p of [buffP, ringP]) {
+    for (const p of [buffP, ringP, laserRingP]) {
       if (!p.id) continue;
       p.wait += d;
-      const mine = p === buffP ? p.id : 'ring';
+      const mine = p === buffP ? p.id : p === ringP ? 'ring' : 'laserRing';
       if (cur === mine && alpha > 0) p.age += d;
       // kept from showing (waiting, or put aside by a more important prompt) longer than waitS: stale, dropped
       if (p.age >= p.life || p.wait - p.age > TEACH.waitS) p.id = null;
@@ -191,8 +215,8 @@ export function createTeach({ mode = 'on', store = null } = {}) {
     get shown() { return alpha > 0 ? cur : null; },
     get alpha() { return alpha; },
     get mode() { return mode; },
-    onStill, onBuff, step,
-    stats: () => ({ mode, shown: alpha > 0 ? cur : null, alpha: Math.round(alpha * 1000) / 1000, counts: { holds: counts.holds, ring: counts.ring, buff: { ...counts.buff } },
+    onStill, onBuff, onLaser, step,
+    stats: () => ({ mode, shown: alpha > 0 ? cur : null, alpha: Math.round(alpha * 1000) / 1000, counts: { holds: counts.holds, ring: counts.ring, buff: { ...counts.buff }, lasers: counts.lasers, laserRing: counts.laserRing },
       seen: { ...seen }, writes, failed, stored: !!store }),
   };
 }

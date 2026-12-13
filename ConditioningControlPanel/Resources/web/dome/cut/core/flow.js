@@ -44,6 +44,15 @@ export const CHAIN = Object.freeze({ hops: 2, reachM: 1.6, hopS: 0.09 });   // a
 export const PIERCE = Object.freeze({ max: 4, coneK: 1.6 });                 // the shot pops everything along its line, a wider cone
 export const STREAM = Object.freeze({ stepBeats: 0.5 });                     // a held trigger fires by itself this often, on the grid
 export const PHRASE = Object.freeze({ points: 150, gapS: 8 });               // a bubble, a card and a word in a row; no two nearer than gapS
+/**
+ * Round 13 (pass 22, BLADE): the Laser, the right grip's power-up. Its own ring fills only from picture cards and
+ * words the player shoots (on or off the beat); a full ring and a right grip squeeze draw the beam for `bars` bars,
+ * ending on a beat. Cuts at most sweepBeats apart are one swing, and each cut of a swing scores sweepStep more than
+ * the one before (x1, x1.5 ... up to the sweepMax-th cut). Laser cuts climb the multiplier and fill neither ring.
+ */
+export const LASER = Object.freeze({ chargeCuts: 10, bars: 4, sweepBeats: 0.5, sweepStep: 0.5, sweepMax: 8 });
+/** A laser cut's place in its swing (0 the first) to its ladder multiplier: x1, x1.5, ... x4.5 at the eighth. */
+export function sweepMul(i, L = LASER) { return 1 + L.sweepStep * Math.max(0, Math.min(L.sweepMax - 1, Math.floor(Number(i) || 0))); }
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -69,6 +78,7 @@ export function releaseTimes(until, n, beatS, S = STILL) {
 
 export function createFlow(cut, { beatCount, beatTime }) {
   const mult = cut.mult, still = cut.still, buff = cut.buff;
+  const laser = cut.laser || { ready: false, charge: 0, on: false, since: 0, until: 0, left: 0 };   // round 13
   let prog = 0;                // hits on the beat toward the next step
   let marks = [];              // this hold's marks: { type, id, hand, point, at, done }
   let cursor = 0;              // the next mark to pop
@@ -78,7 +88,7 @@ export function createFlow(cut, { beatCount, beatTime }) {
   let phraseT = -1e9;
   let turn = 0;                // which buff the next Rush deals
   let pin = null;              // a buff pinned by the knob
-  const dev = { charge: false, step: 0, buff: null };
+  const dev = { charge: false, step: 0, buff: null, laser: false, laserOn: false };
 
   const live = () => cut.flowOn && !cut.theater && !cut.recording && cut.phase === 'play';
   function beatS(t) {
@@ -136,6 +146,29 @@ export function createFlow(cut, { beatCount, beatTime }) {
     cut.emit('still', { on: false, t, cancelled: true });
   }
 
+  // round 13: the Laser
+  const beatsPerBar = () => (cut.grid && cut.grid.beatsPerBar) || 4;
+  function beginLaser(t, hand) {
+    const g = cut.grid, n = LASER.bars * beatsPerBar();
+    const until = beatTime(g, beatCount(g, t) + n);
+    laser.ready = false; laser.charge = 0; laser.on = true;
+    laser.since = t; laser.until = until != null && until > t ? until : t + (n + 0.5) * beatS(t);
+    laser.left = n;
+    cut.emit('lasercharge', { ready: false, t });
+    cut.emit('laser', { on: true, t, since: t, until: laser.until, hand: hand || null, cancelled: false });
+  }
+  function endLaser(t, cancelled) {
+    if (!laser.on) return;
+    laser.on = false; laser.left = 0;
+    cut.emit('laser', { on: false, t, since: laser.since, until: t, hand: null, cancelled: !!cancelled });
+  }
+  function clearLaser(t) {
+    endLaser(t, true);
+    const had = laser.ready || laser.charge > 0;
+    laser.charge = 0; laser.ready = false;
+    if (had) cut.emit('lasercharge', { ready: false, t });
+  }
+
   function release(t) {
     const bs = beatS(still.until);
     still.on = false; still.catching = true; released = true; cursor = 0;
@@ -163,11 +196,18 @@ export function createFlow(cut, { beatCount, beatTime }) {
         if (climbed) tellMult('up'); else mult.k = mult.step >= MULT.top ? 1 : clamp(prog / MULT.perStep, 0, 1);
       }
       const byStill = e && e.by === 'still';
-      if (!byStill && !still.on && !still.catching && !still.ready) {
+      const byLaser = e && e.by === 'laser';   // round 13: a laser cut climbs the multiplier and nothing else
+      if (!byStill && !byLaser && !still.on && !still.catching && !still.ready) {
         still.charge = Math.min(1, still.charge + (onBeat ? 1 : STILL.offBeat) / STILL.chargeHits);
         if (still.charge >= 1 - 1e-9) { still.charge = 1; still.ready = true; cut.emit('charge', { ready: true, t }); }
       }
-      if (buff.on) buff.until = Math.min(t + RUSH.bars * barS(t), buff.until + RUSH.hitBeats * beatS(t));
+      // round 13: picture cards and words the player shoots fill the laser's ring, on or off the beat
+      if (!byLaser && (kind === 'cut' || kind === 'word') && !laser.on && !laser.ready) {
+        laser.charge = Math.min(1, laser.charge + 1 / LASER.chargeCuts);
+        if (laser.charge >= 1 - 1e-9) { laser.charge = 1; laser.ready = true; cut.emit('lasercharge', { ready: true, t }); }
+      }
+      if (byLaser) { /* counts toward no Rush and adds it no time */ }
+      else if (buff.on) buff.until = Math.min(t + RUSH.bars * barS(t), buff.until + RUSH.hitBeats * beatS(t));
       else if (++buff.count >= RUSH.hits) beginBuff(t, null);
       kinds.push(kind); if (kinds.length > 3) kinds.shift();
       if (kinds.length === 3 && new Set(kinds).size === 3 && t - phraseT >= PHRASE.gapS) {
@@ -177,14 +217,14 @@ export function createFlow(cut, { beatCount, beatTime }) {
     },
     /** A trigger press that hit nothing (never an automatic Stream shot, never one fired in a hold). */
     miss() {
-      if (!live() || still.on) return;
+      if (!live() || still.on || laser.on) return;   // round 13: a missed press costs nothing while the laser runs
       if (buff.on) { buff.until -= RUSH.missBars * barS(cut.time()); return; }
       buff.count = 0;
       lower('down');
     },
     /** A bubble nobody shot went off at the edge. Nothing in a hold, in a catch-up or in a Rush. */
     edge() {
-      if (!live() || still.on || still.catching || buff.on) return;
+      if (!live() || still.on || still.catching || buff.on || laser.on) return;
       lower('down');
     },
 
@@ -197,6 +237,12 @@ export function createFlow(cut, { beatCount, beatTime }) {
       still.marks = 0; still.left = STILL.beats; marks = []; cursor = 0; released = false;
       cut.emit('charge', { ready: false, t });
       cut.emit('still', { on: true, t, since: t, until: still.until, hand: hand || null, beats: STILL.beats });
+      return true;
+    },
+    /** Round 13: the play lane, on a right grip squeeze (the flat page: F). True when the laser began. */
+    laserStart(hand) {
+      if (!live() || !laser.ready || laser.on) return false;
+      beginLaser(cut.time(), hand);
       return true;
     },
     mark(m) {
@@ -217,10 +263,16 @@ export function createFlow(cut, { beatCount, beatTime }) {
     fieldTime(t) { return t - lagAt(t); },
 
     tick(t) {
-      if (!cut.flowOn || cut.theater || cut.recording) { if (still.on || still.catching || buff.on) { cancelStill(t); endBuff(t); } return; }
+      if (!cut.flowOn || cut.theater || cut.recording) { if (still.on || still.catching || buff.on || laser.on) { cancelStill(t); endBuff(t); endLaser(t, true); } return; }
       if (cut.phase !== 'play') {
-        if (cut.phase === 'done' || cut.phase === 'idle' || cut.phase === 'pick') { cancelStill(t); endBuff(t); }
+        if (cut.phase === 'done' || cut.phase === 'idle' || cut.phase === 'pick') { cancelStill(t); endBuff(t); endLaser(t, true); }
         return;
+      }
+      if ((dev.laser || dev.laserOn) && !laser.ready && !laser.on) { laser.charge = 1; laser.ready = true; cut.emit('lasercharge', { ready: true, t }); }
+      if (dev.laserOn && laser.ready && !laser.on) beginLaser(t, 'right');
+      if (laser.on) {
+        laser.left = clamp((laser.until - t) / beatS(t), 0, LASER.bars * beatsPerBar());
+        if (t >= laser.until) endLaser(t, false);
       }
       if (dev.charge && !still.ready && !still.on && !still.catching) { still.charge = 1; still.ready = true; cut.emit('charge', { ready: true, t }); }
       if (dev.step && mult.step !== dev.step && !buff.on) { mult.step = dev.step; prog = 0; tellMult('up'); }
@@ -247,12 +299,13 @@ export function createFlow(cut, { beatCount, beatTime }) {
     /** A seek or a jump: a hold cannot survive it, and a Rush never lasts longer than its bars from here. */
     jump(t) {
       cancelStill(t);
+      endLaser(t, true);   // round 13: a seek cuts the laser short; its ring was spent at the squeeze
       if (buff.on) buff.until = Math.min(buff.until, t + RUSH.bars * barS(t));
     },
     /** A fresh run. */
     reset() {
       const t = cut.time();
-      cancelStill(t); endBuff(t);
+      cancelStill(t); endBuff(t); clearLaser(t);
       prog = 0; kinds = []; phraseT = -1e9; buff.count = 0;
       const had = still.ready || still.charge > 0;
       still.charge = 0; still.ready = false;
@@ -264,6 +317,7 @@ export function createFlow(cut, { beatCount, beatTime }) {
       dev.charge = !!(o && o.charge);
       dev.step = o && o.step ? clamp(Math.floor(Number(o.step) || 0), 1, MULT.top) : 0;
       dev.buff = o && RUSH.buffs.includes(o.buff) ? o.buff : null;
+      dev.laser = !!(o && o.laser); dev.laserOn = !!(o && o.laseron);   // round 13: flowdev=laser (ring full), laseron (held on)
     },
   };
   return flow;

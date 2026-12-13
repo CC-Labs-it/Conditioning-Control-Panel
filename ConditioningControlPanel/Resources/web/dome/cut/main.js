@@ -101,7 +101,7 @@ async function main() {
   {
     const fd = (params.get('flowdev') || '').split(',').map((s) => s.trim()).filter(Boolean);
     const stepKnob = fd.find((s) => s.startsWith('step'));
-    if (fd.length) cut.flowDev({ charge: fd.includes('charge'), step: stepKnob ? Number(stepKnob.slice(4)) : 0, buff: fd.find((s) => s === 'chain' || s === 'pierce' || s === 'stream') || null });
+    if (fd.length) cut.flowDev({ charge: fd.includes('charge'), step: stepKnob ? Number(stepKnob.slice(4)) : 0, buff: fd.find((s) => s === 'chain' || s === 'pierce' || s === 'stream') || null, laser: fd.includes('laser'), laseron: fd.includes('laseron') });   // round 13: laser, laseron
   }
   const wake = () => cut.audio.resume();
   window.addEventListener('pointerdown', wake);

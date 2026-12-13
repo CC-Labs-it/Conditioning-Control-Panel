@@ -75,7 +75,7 @@ export async function mountCutMode({ THREE, renderer, scene, world, field, xr, d
     cut.pinBuff(q.get('buff'));
     const fd = (q.get('flowdev') || '').split(',').map((s) => s.trim()).filter(Boolean);
     const stepKnob = fd.find((s) => s.startsWith('step'));
-    if (fd.length) cut.flowDev({ charge: fd.includes('charge'), step: stepKnob ? Number(stepKnob.slice(4)) : 0, buff: fd.find((s) => s === 'chain' || s === 'pierce' || s === 'stream') || null });
+    if (fd.length) cut.flowDev({ charge: fd.includes('charge'), step: stepKnob ? Number(stepKnob.slice(4)) : 0, buff: fd.find((s) => s === 'chain' || s === 'pierce' || s === 'stream') || null, laser: fd.includes('laser'), laseron: fd.includes('laseron') });   // round 13: laser, laseron
   }
   // the page's shared knobs for this mount: the stream lane sets level / hand on them per card, the sync lane reads them
   const params = new URLSearchParams(search || '');
