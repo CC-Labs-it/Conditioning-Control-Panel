@@ -6,19 +6,24 @@
  * The owner: "meaby adding flames and lightnings all around ... make this
  * visually appealing"; and twice before he was shown fire that was too faint
  * to see ("a dim pink band"). So a tongue here is a SHAPE, not a glow: a
- * tapered strip of a few triangles with a hot core, a coloured body and a dark
- * edge, drawn premultiplied (its body covers what is behind it, its core adds
- * light), so it reads over a bright picture as well as over a dark floor.
+ * slender strip of a few triangles that tapers to a long point and bends in
+ * an S that travels up it, hot and pale at its root (where the neighbours
+ * melt into one band of fire), coloured through its body, dark at the edge of
+ * its upper half. Drawn premultiplied: its body covers what is behind it and
+ * its heart adds light, so it reads over a bright picture as well as over a
+ * dark floor. (The first try, a fat cone with a dark edge all the way down,
+ * read as a row of crystal spikes in the still: hence slender, bent, and no
+ * edge at the root.)
  *
  * THE PERFORMANCE LAW. One mesh, one draw call, no texture, no render target.
- * Every tongue's height, sway and taper are worked out in the vertex shader
+ * Every tongue's height, bend and taper are worked out in the vertex shader
  * from a clock and the tongue's own seed, so the CPU writes nothing in a
  * frame but a handful of uniforms; the fragment shader is a few lines with no
  * noise. The triangles cover only the tongues themselves (no see-through band
  * round the room). Hidden, it costs no draw (it is shown once before play so
  * its program compiles then).
  *
- * Comfort: nothing flashes. A tongue's height wanders under 1 Hz and its sway
+ * Comfort: nothing flashes. A tongue's height wanders under 1 Hz and its bend
  * runs under half a hertz; the whole fire comes and goes through uK, which
  * the caller eases (0.3 s or more). With the clock held (low motion) the fire
  * stands still.
@@ -51,16 +56,18 @@ void main() {
   vec2 dir = position.xz / max(1e-4, length(position.xz));
   float g = mix(1.0, uLow, smoothstep(uGap.w, uGap.z, dot(dir, uGap.xy)));
   // each tongue's own slow height (under 1 Hz), two neighbours never alike
-  float hN = 0.38 + 0.62 * noise(aSeed * 37.0 + uTime * 0.85);
+  float hN = 0.5 + 0.5 * noise(aSeed * 37.0 + uTime * 0.85);
   // thinning: the tongues whose own number is over uFill sink to embers (all stand at uFill over 1)
-  float keep = mix(0.28, 1.0, 1.0 - smoothstep(uFill - 0.12, uFill + 0.12, hash(aSeed * 91.7 + 3.1)));
+  float keep = mix(0.25, 1.0, 1.0 - smoothstep(uFill - 0.12, uFill + 0.12, hash(aSeed * 91.7 + 3.1)));
   float h = uK * g * hN * keep;
   float v = aUV.y;
-  // full at the root (neighbours meet in one band of fire), a belly, a point
-  float w = pow(max(0.0, 1.0 - v), 0.72) * (1.0 + 0.4 * sin(3.14159 * v));
-  // the tip leans and curls, slowly (0.27 Hz and 0.46 Hz)
-  float sway = v * v * (0.6 * sin(uTime * 1.7 + aSeed * 40.0) + 0.3 * sin(uTime * 2.9 + aSeed * 91.0));
-  vec3 p = position + aUp * (h * v) + aRight * ((aUV.x * w + sway) * (0.55 + 0.45 * min(1.0, h)));
+  // the outline: full at the root, a low belly, then a long thin point
+  float w = pow(max(0.0, 1.0 - v), 1.45) * (1.0 + 0.55 * sin(3.14159 * min(1.0, v * 1.7)));
+  // the bend: the tip leans (0.27 Hz) and an S travels up the tongue (0.4 Hz), as far as the tongue is tall
+  float ph = aSeed * 40.0;
+  float bend = 0.2 * pow(v, 1.3) * sin(uTime * 1.7 + ph + v * 2.2) + 0.085 * v * sin(uTime * 2.5 - v * 7.0 + ph * 2.3);
+  float tall = length(aUp) * h / max(1e-5, length(aRight));
+  vec3 p = position + aUp * (h * v) + aRight * (aUV.x * w * (0.6 + 0.4 * min(1.0, h)) + bend * tall);
   vUV = aUV;
   vH = h;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
@@ -74,37 +81,37 @@ uniform vec3 uInk;
 varying vec2 vUV;
 varying float vH;
 void main() {
-  float x = abs(vUV.x), v = vUV.y;
   if (vH < 0.004) discard;
-  float body = 1.0 - smoothstep(0.82, 1.0, x);              // the tongue's outline, a soft edge
-  float rim = smoothstep(0.5, 0.86, x);                     // its dark edge, inside the outline
-  float core = 1.0 - smoothstep(0.0, 0.55, x + v * 0.5);    // the hot heart, narrowing toward the tip
-  float tipFade = 1.0 - smoothstep(0.7, 1.0, v) * 0.55;     // the point thins a little
-  vec3 col = mix(uBody, uTip, smoothstep(0.2, 0.85, v));
-  col = mix(col, uInk, rim * 0.85);
+  float x = abs(vUV.x), v = vUV.y;
+  float heat = 1.0 - v;
+  float body = 1.0 - smoothstep(0.74, 1.0, x);                                   // the tongue's outline, a soft edge
+  float core = (1.0 - smoothstep(0.0, 0.62, x)) * smoothstep(0.5, 1.0, heat);    // the hot heart, low and in the middle
+  float rim = smoothstep(0.55, 0.95, x) * smoothstep(0.08, 0.4, v);              // a dark edge, only above the root
+  vec3 col = mix(uTip, uBody, smoothstep(0.05, 0.6, heat));
   col = mix(col, uCore, core);
-  float a = body * tipFade * uA;
+  col = mix(col, uInk, rim * 0.78);
+  float a = body * (1.0 - 0.7 * smoothstep(0.62, 1.0, v)) * uA;
   if (a < 0.004) discard;
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
-  // premultiplied: the body covers what is behind it, the core adds a little light of its own
-  gl_FragColor = vec4(gl_FragColor.rgb * a * (1.0 + 0.35 * core), a * (0.86 - 0.3 * core));
+  // premultiplied: the body covers what is behind it, the heart adds light of its own (and covers less, so the
+  // roots melt into one band)
+  gl_FragColor = vec4(gl_FragColor.rgb * a * (1.0 + 0.45 * core), a * mix(0.92, 0.6, core));
 }`;
 
 export const TONGUE_ORDER = 6;
 
-export function createTongues({ THREE, count = 64, segs = 5, name = 'cut-tongues', renderOrder = TONGUE_ORDER, depthTest = true } = {}) {
-  const per = (segs + 1) * 2;
+export function createTongues({ THREE, count = 64, segs = 6, name = 'cut-tongues', renderOrder = TONGUE_ORDER, depthTest = true } = {}) {
+  const per = (segs + 1) * 3;   // a row: left edge, middle, right edge
   const P = new Float32Array(count * per * 3), R = new Float32Array(count * per * 3), Up = new Float32Array(count * per * 3);
   const UV = new Float32Array(count * per * 2), S = new Float32Array(count * per);
   const index = [];
   for (let t = 0; t < count; t++) {
     for (let i = 0; i <= segs; i++) {
-      const v = t * per + i * 2;
-      // the rows bunch toward the root a little, where the outline bends most
-      const y = Math.pow(i / segs, 1.15);
-      UV[v * 2] = -1; UV[v * 2 + 1] = y; UV[v * 2 + 2] = 1; UV[v * 2 + 3] = y;
-      if (i < segs) index.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+      const v = t * per + i * 3;
+      const y = i / segs;
+      UV[v * 2] = -1; UV[v * 2 + 1] = y; UV[v * 2 + 2] = 0; UV[v * 2 + 3] = y; UV[v * 2 + 4] = 1; UV[v * 2 + 5] = y;
+      if (i < segs) index.push(v, v + 1, v + 3, v + 1, v + 4, v + 3, v + 1, v + 2, v + 4, v + 2, v + 5, v + 4);
     }
   }
   const geo = new THREE.BufferGeometry();
@@ -132,7 +139,7 @@ export function createTongues({ THREE, count = 64, segs = 5, name = 'cut-tongues
   mesh.onAfterRender = () => { drawn = true; };
 
   return {
-    mesh, U, count, segs,
+    mesh, U, count, segs, per,
     /** Tongue i: root, half width vector, full height vector (each { x, y, z }), and its seed 0..1. */
     put(i, root, right, up, seed) {
       for (let k = 0; k < per; k++) {
@@ -147,7 +154,7 @@ export function createTongues({ THREE, count = 64, segs = 5, name = 'cut-tongues
     /** In the scene while on (or until it has been drawn once, for the warm-up). */
     show(on) { want = !!on; mesh.visible = want || !drawn; return mesh.visible; },
     get drawn() { return drawn; },
-    stats: () => ({ tongues: count, triangles: count * segs * 2, visible: mesh.visible, k: Math.round(U.uK.value * 1000) / 1000 }),
+    stats: () => ({ tongues: count, triangles: count * segs * 4, visible: mesh.visible, k: Math.round(U.uK.value * 1000) / 1000 }),
     dispose() { if (mesh.parent) mesh.parent.remove(mesh); geo.dispose(); mat.dispose(); },
   };
 }

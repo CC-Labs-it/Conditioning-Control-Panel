@@ -64,12 +64,12 @@ void main() {
   } else {
     // pass 27: a chain's arc: a hot line, a violet glow round it and a dark edge under both (cover), so it reads
     // over a bright picture as well as over a dark one
-    float core = exp(-x * x * 25.0);
-    float glow = exp(-x * x * 5.0);
-    float ink = 1.0 - smoothstep(0.5, 1.0, x);
-    light = (core + glow * 0.8) * vA;
-    col = mix(uChainGlow, uChainCore, clamp(core * 1.25, 0.0, 1.0));
-    cover = clamp(max(ink * 0.66, core) * vA, 0.0, 1.0);
+    float core = exp(-x * x * 60.0);
+    float glow = exp(-x * x * 4.5);
+    float ink = 1.0 - smoothstep(0.62, 1.0, x);
+    light = (core + glow * 0.95) * vA;
+    col = mix(uChainGlow, uChainCore, clamp(core, 0.0, 1.0));
+    cover = clamp(max(ink * 0.72, glow) * vA, 0.0, 1.0);   // the violet covers too: over a white picture it stays violet
   }
   if (light + cover < 0.003) discard;
   gl_FragColor = vec4(col, 1.0);
@@ -195,7 +195,7 @@ export function createArcs({ THREE = null, cap = BUFF.arcs, segs = BUFF.arcSegs 
   return {
     mesh, fire, aim, step,
     live: () => liveN,
-    stats: () => ({ fired, live: liveN, peak, chain: chainFired }),
+    stats: () => ({ fired, live: liveN, peak, chain: chainFired, ages: recs.filter((q) => q.live && q.chain).map((q) => Math.round(q.age * 1000) / 1000) }),
     clear() { for (const k of recs) k.live = false; liveN = 0; if (geo) { geo.setDrawRange(0, 0); mesh.visible = !drawn; } },
     setColours(core, glow) {
       if (!U || !THREE) return;

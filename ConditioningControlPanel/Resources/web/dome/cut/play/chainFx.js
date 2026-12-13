@@ -105,7 +105,8 @@ export function createChainCount({ cut = null, cap = BUFF.counts } = {}) {
   return {
     draw, clear,
     live: () => liveN,
-    stats: () => ({ shown, live: liveN, waiting: due.reduce((m, q) => m + (q.live ? 1 : 0), 0) }),
+    stats: () => ({ shown, live: liveN, waiting: due.reduce((m, q) => m + (q.live ? 1 : 0), 0),
+      ages: recs.filter((q) => q.live).map((q) => ({ hop: q.hop, age: Math.round(q.age * 1000) / 1000 })) }),
     dispose() { for (const off of offs) { try { off(); } catch (e) { /* ignore */ } } offs.length = 0; clear(); },
   };
 }

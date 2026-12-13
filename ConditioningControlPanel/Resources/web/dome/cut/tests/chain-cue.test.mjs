@@ -11,7 +11,8 @@ import { TEACH_LINES, TEACH_WORDS } from '../play/teach.js';
 import { TOKENS } from '../play/text.js';
 import { CUE_RGB } from '../hud/cueColours.js';
 import { createTongues, tongueSeed } from '../show/tongues.js';
-import { FIRE, createRushFire, rushRoomState, rushRoomStep, fireHeight, lowShare, seamRate } from '../show/rushFire.js';
+import { FIRE, createRushFire, rushRoomState, rushRoomStep, fireHeight, lowShare, seamRate, seamBoost } from '../show/rushFire.js';
+import { createSeamDraw } from '../show/boltDraw.js';
 import { BOARD_FLAMES, createBoardFlames } from '../hud/boardFlames.js';
 
 const THREE = await import('../../../dtrh/vendor/three/three.module.min.js');
@@ -146,6 +147,13 @@ test('the room in a Rush: eased in, thinned through the last two bars, out at th
   assert.equal(fireHeight(0, 1), 0);
   assert.ok(seamRate(1, 1) > seamRate(1, 0) * 2 && seamRate(1, 1) < 3, 'forks under 3 Hz: ' + seamRate(1, 1));
   assert.equal(seamRate(0, 1), 0);
+  // the seams' bolts: brighter and wider in a Rush, more for Chain, as they were at rest
+  assert.deepEqual(seamBoost(0, 1), { gain: 1, wide: 1 });
+  assert.ok(seamBoost(1, 1).gain > seamBoost(1, 0).gain && seamBoost(1, 0).gain > 1);
+  assert.ok(seamBoost(1, 1).wide > seamBoost(1, 0).wide && seamBoost(1, 0).wide > 1);
+  const sd = createSeamDraw({ THREE, parent: new THREE.Group(), max: 8 });
+  assert.equal(sd.uniforms.uWide.value, 1); assert.equal(sd.uniforms.uGain.value, 1);
+  sd.dispose();
   // not in a take or the theater
   const st2 = rushRoomState(); cut.theater = true;
   for (let i = 0; i < 60; i++) rushRoomStep(st2, cut, 1 / 60);
@@ -161,10 +169,13 @@ test('the fire on the floor rim: one mesh all the way round, hidden at rest, hel
   assert.equal(m.material.blending, THREE.CustomBlending);
   assert.equal(Object.values(m.material.uniforms).some((u) => u.value && u.value.isTexture), false, 'no texture');
   // all the way round: a tongue in every 5 degrees
-  const P = m.geometry.getAttribute('position').array, per = (FIRE.segs + 1) * 2, seen = new Set();
+  const P = m.geometry.getAttribute('position').array, per = (FIRE.segs + 1) * 3, seen = new Set();
   for (let i = 0; i < FIRE.n; i++) { const x = P[i * per * 3], z = P[i * per * 3 + 2]; seen.add(Math.floor(((Math.atan2(x, -z) * 180 / Math.PI + 360) % 360) / 5)); assert.ok(Math.abs(Math.hypot(x, z) - FIRE.r) < 0.2); }
   assert.equal(seen.size, 72);
-  assert.ok(m.geometry.index.count / 3 <= 2000, 'triangles: ' + m.geometry.index.count / 3);
+  assert.ok(m.geometry.index.count / 3 <= 6000, 'triangles: ' + m.geometry.index.count / 3);
+  // slender: a middling tongue is several times as tall as it is wide
+  assert.ok(FIRE.hM * (FIRE.hVar[0] + FIRE.hVar[1]) / 2 * 0.75 > 3 * (FIRE.wM[0] + FIRE.wM[1]), 'slender');
+  assert.ok(FIRE.wM[0] * 2 > (2 * Math.PI * FIRE.r) / FIRE.n, 'the roots meet');
   // at rest: in the scene only until it was drawn once (the warm-up)
   fire.set({ k: 0, chain: 0, thin: 0, dt: 0.016 });
   assert.equal(m.visible, true, 'shown until warmed');
@@ -188,14 +199,15 @@ test('the fire on the floor rim: one mesh all the way round, hidden at rest, hel
   const tipEl = Math.atan2(FIRE.y + lowM - 1.2, FIRE.r) * 180 / Math.PI;
   assert.ok(tipEl <= -9 - FIRE.footClearDeg + 0.6, 'tip at ' + tipEl + ' degrees');
   assert.ok(lowShare(1.2, 5) === 1 || lowShare(1.2, 5) > 0.9, 'a high foot leaves the fire its height');
+  assert.equal(lowShare(1.2, -15.3), 0, 'a foot under the rim: nothing on the picture side');
   fire.dispose();
   assert.equal(parent.children.length, 0);
 });
 
 test('tongues: a strip a tongue, seeds that differ, the gap off by default', () => {
   const T = createTongues({ THREE, count: 3, segs: 4 });
-  assert.equal(T.mesh.geometry.index.count, 3 * 4 * 6);
-  assert.equal(T.mesh.geometry.getAttribute('position').count, 3 * 5 * 2);
+  assert.equal(T.mesh.geometry.index.count, 3 * 4 * 12, 'four triangles a row: a middle line up the tongue');
+  assert.equal(T.mesh.geometry.getAttribute('position').count, 3 * 5 * 3);
   assert.ok(T.U.uGap.value.w < T.U.uGap.value.z && T.U.uGap.value.w > 1, 'no direction can be inside the gap');
   const s = new Set(); for (let i = 0; i < 100; i++) { const v = tongueSeed(i, 3); assert.ok(v >= 0 && v < 1); s.add(Math.round(v * 1000)); }
   assert.ok(s.size > 80);

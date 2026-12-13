@@ -71,7 +71,7 @@ import { createNudge, NUDGE_CHOICES, NUDGE_DEFAULT, NUDGE } from './nudge.js';
 import { createQuietChoice, quietNudge, QUIET } from '../hud/quiet.js';
 import { roomRate, createLadder } from '../sync/room.js';   // pass 20 (lane ROOM)
 import { READY_SEAM, readySeamAz } from '../play/readyAim.js';   // pass 23 (lane HUD): the ready moment's seam fork
-import { createRushFire, rushRoomState, rushRoomStep, seamRate, FIRE } from './rushFire.js';   // pass 27 (lane CHAIN)
+import { createRushFire, rushRoomState, rushRoomStep, seamRate, seamBoost, FIRE } from './rushFire.js';   // pass 27 (lane CHAIN)
 import { ease as rushEase } from '../play/buff.js';
 import { hazeBus } from '../haze/bus.js';
 import { createShake } from './shake.js';   // round 9 (lane HOUSE): the performance's shake, a push of the room   // round 9 (lane HOUSE): no beat nudge in watch and deeper
@@ -107,6 +107,7 @@ export async function mount({ THREE, world, field = null, cut, boot, shell }) {
   const fv = { k: 0, chain: 0, thin: 0, dt: 0, dirX: 0, dirZ: -1, halfAzDeg: NaN, loDeg: NaN, eyeY: ROOM.centreY };
   const _fd = new THREE.Vector3(), _fm = new THREE.Matrix4();
   let rushAcc = 0, rushForks = 0, rushStrikes = 0;
+  const boost = { gain: 1, wide: 1 };
   const st = { kicks: 0, snares: 0, hats: 0, drops: 0, pushes: 0, kbTiles: 0, maxPushMm: 0, flatPx: 0, shakes: 0, shakePushes: 0, shakeStrikes: 0, maxShakeMm: 0 };
 
   // ---- the tiles and the seam graph, made again when the shell rebuilds its tiles (a density pick) ----
@@ -297,7 +298,11 @@ export async function mount({ THREE, world, field = null, cut, boot, shell }) {
       fire.set(fv);
     }
     flow.step(rd, { bandOff, amount: A.motes, motion: mk, beatS: beatS() });
-    if (draw) { draw.uniforms.uEmber.value = 1 + Math.max(SEAM_GLOW.ember * ladder.seams, FIRE.ember * rk); draw.write(flow); }
+    if (draw) {
+      draw.uniforms.uEmber.value = 1 + Math.max(SEAM_GLOW.ember * ladder.seams, FIRE.ember * rk);
+      seamBoost(rk, rushRoom.chain, boost); draw.uniforms.uGain.value = boost.gain; draw.uniforms.uWide.value = boost.wide;
+      draw.write(flow);
+    }
     nudge.step(d);
     shake.step(d);
   }

@@ -32,14 +32,14 @@ const DEG = Math.PI / 180;
 const MPD = 2 * Math.tan(DEG / 2);   // metres a degree spans at 1 m (hud/board.js' own measure)
 
 export const BOARD_FLAMES = Object.freeze({
-  n: 20,                       // tongues along the plate's top
-  segs: 5,
+  n: 30,                       // tongues along the plate's top
+  segs: 6,
   wDeg: 12.6,                  // the row's width (the plate is 14 wide)
   baseDeg: 2.45,               // their roots over the board's middle: just under the plate's top edge (2.85)
   tallDeg: 6.6,                // the tallest tongue's height at the board's full flame (x8, or a Rush): well over the plate
   fullDeg: 4.8,                // the board's own flame number at full (BOARD.flameDeg[4]); 3.4 at x6-7
-  halfWDeg: Object.freeze([0.5, 0.85]),
-  hVar: Object.freeze([0.6, 1]),
+  halfWDeg: Object.freeze([0.3, 0.52]),   // slender; wider than half the gap to the next (0.42), so the roots meet
+  hVar: Object.freeze([0.5, 1]),
   endK: 0.45,                  // the tongues at the plate's two ends are this share as tall
   backM: 0.002,                // behind the plate (metres at 1 m)
   colours: Object.freeze({ core: [255, 240, 200], body: [255, 52, 116], tip: [222, 46, 160], ink: [36, 4, 22] }),
@@ -61,7 +61,7 @@ export function createBoardFlames({ THREE, parent = null, read = null, renderOrd
     const xDeg = (u - 0.5) * B.wDeg;
     const end = 1 - (1 - B.endK) * Math.pow(Math.abs(u - 0.5) * 2, 2.2);
     root.x = xDeg * MPD; root.y = B.baseDeg * MPD; root.z = -B.backM;
-    right.x = (B.halfWDeg[0] + (B.halfWDeg[1] - B.halfWDeg[0]) * s2) * MPD; right.y = 0; right.z = 0;
+    right.x = (B.halfWDeg[0] + (B.halfWDeg[1] - B.halfWDeg[0]) * (0.75 * s + 0.25 * s2)) * MPD; right.y = 0; right.z = 0;   // the taller the wider
     up.x = 0; up.y = B.tallDeg * (B.hVar[0] + (B.hVar[1] - B.hVar[0]) * s) * end * MPD; up.z = 0;
     T.put(i, root, right, up, s);
   }

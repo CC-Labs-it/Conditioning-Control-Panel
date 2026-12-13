@@ -34,14 +34,14 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const FIRE = Object.freeze({
   r: 5.2,                    // the ring of fire, metres from the room's middle: just inside the nearest pictures (5.5)
   y: -0.03,                  // its roots, just under the floor's level
-  n: 156,                    // tongues all the way round (one every 2.3 degrees)
-  segs: 5,
-  hM: 1.05,                  // a tongue's full height in a Chain, metres (about 11 degrees from the seat) ...
+  n: 236,                    // tongues all the way round (one every 1.5 degrees, 0.14 m apart)
+  segs: 6,
+  hM: 1.45,                  // the tallest tongue's full height in a Chain, metres (the middling one about 0.8 m, 9 degrees from the seat) ...
   rushK: 0.62,               // ... and the share of it for the other buffs
-  hVar: Object.freeze([0.62, 1.12]),   // each tongue's own share of the height
-  wM: Object.freeze([0.17, 0.27]),     // its half width at the root: wider than the gap to the next, so the roots meet
+  hVar: Object.freeze([0.45, 1]),      // each tongue's own share of the height
+  wM: Object.freeze([0.085, 0.15]),    // its half width at the root, the taller the wider: slender (a fat cone read as a spike), and wider than half the gap to the next, so the roots meet
   lean: 0.1,                 // the tongues lean this much toward the room's middle (they rise up the dome's curve)
-  gapPadDeg: Object.freeze([3, 15]),   // held low inside the picture's half width + this, full height past + this
+  gapPadDeg: Object.freeze([2, 9]),    // held low inside the picture's half width + this, full height past + this
   footClearDeg: 2,           // on the picture's side a tip stays this far under the picture's foot
   lowMinM: 0.06,
   thinFill: 0.5,             // through the last two bars this share of the tongues still stands tall
@@ -51,6 +51,9 @@ export const FIRE = Object.freeze({
   // the seams while a Rush runs: forks a second [rush, chain], every strikeEvery-th one in a Chain is a big strike,
   // and the embers they leave this much brighter
   seamHz: Object.freeze([0.55, 1.3]), strikeEvery: 3, seamStrength: 0.85, ember: 2.2,
+  // ... and every bolt in the seams this much brighter and wider while the Rush is in [rush, chain] (the seams' bolts
+  // are thin lines of light: over a bright wall they needed both to be seen)
+  seamGain: Object.freeze([0.5, 0.9]), seamWide: Object.freeze([0.6, 1.3]),
 });
 
 /** The picture's face before the light shell has said, degrees. */
@@ -76,7 +79,18 @@ export function fireHeight(k, c) { return clamp(k, 0, 1) * (FIRE.rushK + (1 - FI
 /** The share of a tongue's height allowed on the picture's side: its tip footClearDeg under the picture's foot. Pure. */
 export function lowShare(eyeY, loDeg, r = FIRE.r) {
   const tipY = eyeY + r * Math.tan((loDeg - FIRE.footClearDeg) * DEG);
-  return clamp(Math.max(FIRE.lowMinM, tipY - FIRE.y) / (FIRE.hM * FIRE.hVar[1]), 0.03, 1);
+  // a foot at or under the rim leaves the fire no room there: nothing at all is drawn on the picture's side (the
+  // first lab still showed a dashed line of embers across the video's foot)
+  const room = tipY - FIRE.y;
+  return room < FIRE.lowMinM ? 0 : clamp(room / (FIRE.hM * FIRE.hVar[1]), 0, 1);
+}
+
+/** How much brighter (gain) and wider (wide) the seams' bolts are for a look k and a chain share c: 1 at rest. Pure. */
+export function seamBoost(k, c, out = { gain: 1, wide: 1 }) {
+  const kk = clamp(k, 0, 1), cc = clamp(c, 0, 1);
+  out.gain = 1 + kk * (FIRE.seamGain[0] + (FIRE.seamGain[1] - FIRE.seamGain[0]) * cc);
+  out.wide = 1 + kk * (FIRE.seamWide[0] + (FIRE.seamWide[1] - FIRE.seamWide[0]) * cc);
+  return out;
 }
 
 /** The seams' forks a second for a look k and a chain share c. Pure. */
@@ -100,7 +114,7 @@ export function createRushFire({ THREE, parent = null } = {}) {
     const rr = FIRE.r + (s2 - 0.5) * 0.24;   // two tongues are never quite on one line
     const sx = Math.sin(a), cz = Math.cos(a);
     root.x = sx * rr; root.y = FIRE.y; root.z = -cz * rr;
-    const w = FIRE.wM[0] + (FIRE.wM[1] - FIRE.wM[0]) * s2;
+    const w = FIRE.wM[0] + (FIRE.wM[1] - FIRE.wM[0]) * (0.75 * s + 0.25 * s2);   // the taller the wider
     right.x = cz * w; right.y = 0; right.z = sx * w;   // along the rim
     const h = FIRE.hM * (FIRE.hVar[0] + (FIRE.hVar[1] - FIRE.hVar[0]) * s);
     up.x = -sx * h * FIRE.lean; up.y = h; up.z = cz * h * FIRE.lean;
