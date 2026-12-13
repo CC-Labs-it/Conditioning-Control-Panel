@@ -123,7 +123,24 @@ namespace ConditioningControlPanel.Services
             catch (Exception ex) { Log.Debug("MediaHistoryService.RecordAudio failed: {Error}", ex.Message); }
         }
 
-        private void Add(MediaType type, string? path)
+        /// <summary>
+        /// Logs a web video page the companion opened in the in-app browser (Takeover's web videos, a
+        /// video picked in chat), at the moment the page was asked for, so a link that never played is
+        /// in the log too (preview bug 30 request). Kept as a video row by its address, with its pool
+        /// title when there is one, and marked <see cref="MediaLogEntry.ByCompanion"/>. Anything that is
+        /// not an https address is refused.
+        /// </summary>
+        public void RecordCompanionLink(string? url, string? title)
+        {
+            try
+            {
+                if (MediaHistoryPreviewRules.BrowsableUrl(url) == null) return;
+                Add(MediaType.Video, url!.Trim(), string.IsNullOrWhiteSpace(title) ? null : title!.Trim(), byCompanion: true);
+            }
+            catch (Exception ex) { Log.Debug("MediaHistoryService.RecordCompanionLink failed: {Error}", ex.Message); }
+        }
+
+        private void Add(MediaType type, string? path, string? displayName = null, bool byCompanion = false)
         {
             if (string.IsNullOrEmpty(path)) return;
 
@@ -148,7 +165,8 @@ namespace ConditioningControlPanel.Services
                     Timestamp = now,
                     Type = type,
                     FilePath = path,
-                    DisplayName = SafeFileName(path),
+                    DisplayName = displayName ?? SafeFileName(path),
+                    ByCompanion = byCompanion,
                 };
                 _entries.Add(entry);
 

@@ -30,6 +30,11 @@ namespace ConditioningControlPanel.Models
         [JsonProperty("display_name")]
         public string DisplayName { get; set; } = "";
 
+        /// <summary>A web video page the companion opened in the in-app browser (Takeover, a chat
+        /// pick), logged by its address. Left out of the file when false, so older logs read the same.</summary>
+        [JsonProperty("by_companion", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public bool ByCompanion { get; set; }
+
         [JsonIgnore]
         public TimeSpan SessionTime
         {

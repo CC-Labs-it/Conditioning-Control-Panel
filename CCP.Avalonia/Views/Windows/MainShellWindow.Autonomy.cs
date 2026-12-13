@@ -383,6 +383,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _shownWebVideos.Add(videoName);
                 Log.Information("AutonomyService: Web video navigation initiated ({Shown}/{Total}) on {Host}",
                     _shownWebVideos.Count, videoList.Count, ConditioningControlPanel.Services.Logging.UrlLog.Host(videoUrl));
+                LogCompanionWebVideo(videoUrl, videoName);
             }
             else
             {

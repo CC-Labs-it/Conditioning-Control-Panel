@@ -3662,6 +3662,7 @@
   "badge_video": "VID",
   "badge_image": "IMG",
   "badge_audio": "AUD",
+  "media_log_by_companion": "played by the companion",
   "label_yesterday": "Yesterday",
   "btn_get_packs": "🎁 Get Packs",
   "tooltip_get_packs": "Opens the #asset-packs channel on our Discord, where people share new content packs daily.",

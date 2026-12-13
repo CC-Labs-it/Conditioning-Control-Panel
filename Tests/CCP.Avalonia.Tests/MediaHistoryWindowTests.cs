@@ -628,4 +628,67 @@ public sealed class MediaHistoryWindowTests
         }
         return Task.CompletedTask;
     });
+
+    /// <summary>Preview bug 30 request: a web video the companion opened (Takeover, a chat pick) is a video row in
+    /// the Media Log, named by its pool title or else its address, saying under the name that the companion played
+    /// it, with the online preview card (copy link, open source) and no folder button.</summary>
+    [Fact]
+    public Task MediaLog_lists_the_web_videos_the_companion_opened_and_marks_them() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<App>()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var dir = Directory.CreateTempSubdirectory("ccp-mhw-").FullName;
+        var history = new MediaHistoryService(Path.Combine(dir, "media_history.json"));
+        var before = App.MediaHistory;
+        MediaHistoryWindow? w = null;
+        const string pooled = "https://hypnotube.com/video/shs-plapping-to-bbc-132537.html";
+        const string named = "https://hypnotube.com/video/whiteboi-relapse-132046.html";
+        try
+        {
+            App.MediaHistory = history;
+            history.RecordVideo(Path.Combine(dir, "own.mp4"));
+            MainShellWindow.LogCompanionWebVideo(named, null);                // a chat pick: no pool here, so the address names it
+            MainShellWindow.LogCompanionWebVideo(pooled, "SHS Plapping To BBC");   // Takeover passes the pool title
+
+            w = new MediaHistoryWindow();
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            var list = w.FindControl<ListBox>("MediaList")!;
+            MediaHistoryRow Row(int i) => (MediaHistoryRow)list.Items[i]!;
+            string Text(string name) => w.FindControl<TextBlock>(name)!.Text ?? "";
+            bool Shown(string name) => w.FindControl<Control>(name)!.IsVisible;
+            void Click(string name) { w.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs(); }
+
+            Assert.Equal(3, list.ItemCount);
+            Assert.Equal("SHS Plapping To BBC", Row(0).DisplayName);
+            Assert.Equal("Whiteboi Relapse", Row(1).DisplayName);
+            var mark = " \u00B7 " + Loc.Get("media_log_by_companion");
+            Assert.EndsWith(mark, Row(0).TimeText);
+            Assert.EndsWith(mark, Row(1).TimeText);
+            Assert.DoesNotContain(Loc.Get("media_log_by_companion"), Row(2).TimeText);
+            Assert.Equal(Loc.Get("badge_video"), Row(0).TypeBadge);
+            Assert.False(Row(0).FolderButtonVisible);
+
+            list.SelectedIndex = 0;
+            Assert.Equal(Loc.Get("label_media_streamed_only"), Text("PreviewMissing"));
+            Assert.True(Shown("BtnPreviewCopyLink"));
+            Assert.True(Shown("BtnPreviewOpenSource"));
+
+            Click("BtnFilterVideos");
+            Assert.Equal(3, list.ItemCount);
+            Click("BtnFilterImages");
+            Assert.Equal(0, list.ItemCount);
+        }
+        finally
+        {
+            w?.Close();
+            App.MediaHistory = before;
+            history.Dispose();
+            Dispatcher.UIThread.RunJobs();
+            Directory.Delete(dir, true);
+        }
+        return Task.CompletedTask;
+    });
 }
