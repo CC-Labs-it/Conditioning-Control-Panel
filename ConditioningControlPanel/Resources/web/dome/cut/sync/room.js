@@ -83,6 +83,38 @@ export function holdLights(on, left, out) {
   return out;
 }
 
+/**
+ * Pass 22 (lane SCORE): the knob board=on|off (default on), read from the lane's params, else the page's own address
+ * (the house hands its lanes params without the page's knobs). Returns 'on' or 'off'. Pure but for location.
+ */
+export function boardKnob(params) {
+  const has = (q) => q && typeof q.has === 'function' && q.has('board');
+  let q = has(params) ? params : null;
+  if (!q && typeof location !== 'undefined' && location && location.search != null) q = new URLSearchParams(location.search);
+  return q && q.get && q.get('board') === 'off' ? 'off' : 'on';
+}
+/** The boarddev= knob as a list of words (x5, lost, rush, s9), from the params, else the page's address. */
+export function boardDev(params) {
+  const has = (q) => q && typeof q.has === 'function' && q.has('boarddev');
+  let q = has(params) ? params : null;
+  if (!q && typeof location !== 'undefined' && location && location.search != null) q = new URLSearchParams(location.search);
+  const v = q && q.get ? q.get('boarddev') : null;
+  return v ? String(v).split(',').map((s) => s.trim()).filter(Boolean) : [];
+}
+
+/** Pass 22 (lane SCORE): the room darkens round the targets as the streak builds, at most this much more dim. */
+export const FOCUS = Object.freeze({ dim: 0.25, full: 12, laser: 0.8, slewS: 1.2, maxDim: 0.8 });
+/**
+ * How far the room is drawn in round the targets, 0..1: the streak over FOCUS.full hits, held at FOCUS.laser while a
+ * laser runs (lane BLADE's cut.laser), 0 with the board off, flow off, in a theater mode, a take or out of play. Pure.
+ */
+export function focusOf(cut, boardOn = true) {
+  if (!boardOn || !cut || !cut.flowOn || cut.theater || cut.recording || cut.phase !== 'play') return 0;
+  if (cut.laser && cut.laser.on) return FOCUS.laser;
+  const n = cut.streak ? Number(cut.streak.n) || 0 : 0;
+  return Math.max(0, Math.min(1, n / FOCUS.full));
+}
+
 /** How long the set's total shows, seconds, and its fade in and out. */
 export const TOTAL = Object.freeze({ showS: 1.2, fadeS: 0.3 });
 

@@ -68,7 +68,8 @@ import { createCorner } from './corner.js';   // round 8 (lane FAR): the quiet s
 import { tonePalette } from '../sync/tone.js';
 import { createQuietChoice, quietWave, QUIET, hudParts } from './quiet.js';   // round 9 (lane HOUSE): the quiet hud
 import { RUSH } from '../core/contract.js';
-import { roomRate, createLadder, createSetTotal, holdLights, ramp } from '../sync/room.js';   // pass 20 (lane ROOM)
+import { roomRate, createLadder, createSetTotal, holdLights, ramp, boardKnob, boardDev } from '../sync/room.js';   // pass 20 (lane ROOM); pass 22 (SCORE): the knobs
+import { createBoard } from './board.js';   // pass 22 (lane SCORE): the scoreboard over the video
 
 const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 const GOLD = '#ffd27a';
@@ -87,6 +88,19 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
   const rush = createRush({ THREE, field: host });
   const corner = createCorner({ THREE, kit, parent: host, createCanvas: canvasFn });
   const offs = [];
+  // pass 22 (lane SCORE): THE BOARD over the top band of the video. With it on (the default) it takes the place of the
+  // corner score, the foot's score, streak meter, charge arc and set total, and the waveform's four lights; board=off
+  // builds nothing and the hud is the one of pass 21 exactly.
+  const board = boardKnob(q) !== 'off' ? createBoard({ THREE, kit, parent: host, createCanvas: canvasFn }) : null;
+  const bdev = { x: 0, lost: false, rush: false, s: null };
+  for (const w of boardDev(q)) {
+    if (/^x[1-8]$/.test(w)) bdev.x = Number(w.slice(1));
+    else if (w === 'lost') bdev.lost = true;
+    else if (w === 'rush') bdev.rush = true;
+    else if (/^s[0-9]+$/.test(w)) bdev.s = Number(w.slice(1));
+  }
+  const B = { shown: false };
+  const boardShown = () => !!board && cut.flowOn && !cut.theater && !cut.recording;
 
   let uiChoice = UI_DEFAULT, rushChoice = RUSH_DEFAULT, waveChoice = WAVE_DEFAULT;
   const waveQuiet = createQuietChoice({ quiet: QUIET.wave, when: quietWave });   // round 9 (lane HOUSE)
@@ -187,6 +201,15 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
   offs.push(cut.on('still', (e) => { if (e && !e.on && e.cancelled) total.cancel(); }));
   offs.push(cut.on('phrase', () => { if (cut.phase === 'play' && !cut.theater) { P20.flourAge = 0; P20.phrases++; } }));
   const ladder = createLadder();
+  if (board) {
+    offs.push(cut.on('beat', (b) => { if (cut.phase === 'play') board.beat(cut.time(), !!(b && b.downbeat)); }));
+    offs.push(cut.on('mult', (e) => { if (e && e.dir === 'up' && boardShown() && cut.phase === 'play') { board.stepUp(); P20.flourAge = 0; } }));
+    offs.push(cut.on('streak', (e) => { if (e && e.dir === 'lost' && boardShown()) board.lost(e.was, cut.mult ? cut.mult.x : 1, cut.time()); }));
+    for (const ev of ['pop', 'cut', 'wordcut']) offs.push(cut.on(ev, (e) => { if (e && e.by !== 'edge' && e.by !== 'beat' && e.by !== 'gaze') board.hit(!!e.onBeat); }));
+    offs.push(cut.on('release', (e) => { if (e && e.n > 0) board.release(); }));
+    offs.push(cut.on('markpop', (e) => board.markpop(!!(e && e.last))));
+    offs.push(cut.on('still', (e) => { if (e && !e.on) board.cancel(); }));
+  }
 
   // ---------------------------------------------------------------- song ----
   function remark() {
@@ -237,6 +260,7 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
   const view = { show: 0, score: 0, fill: 0, full: false, progress: 0, songOn: false, marks: S.marks, markN: 0, ahead: 0.05, kick: 0, beat: 0, rush: 0, quiet: false };
   const rview = { level: 0, kick: 0, low: 0 };
   const cview = { show: 0, size: 1, score: 0, face: null, r: 5, tone: null };
+  const bview = { show: 0, size: 1, score: 0, t: 0, face: null, r: 5, tone: null, low: 0, rate: 1, cut, dev: bdev };   // pass 22
   const wview = { show: 0, songT: 0, kicks: W.packed, kickN: 0, curves: W.curves, hit: 0, bloom: 0, perfect: 0, marks: W.marks, low: 0, morph: 0 };
 
   function frameWave(dt, t, playing, low) {
@@ -285,7 +309,7 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
     ladder.step(dt, cut.mult ? cut.mult.x : 1);
     P20.flourAge += dt > 0 ? dt : 0;
     const fu = P20.flourAge / FLOURISH.s;
-    wview.hold = P20.hold; wview.lights = lightsNow; wview.warm = ladder.wave;
+    wview.hold = P20.hold; wview.lights = B.shown ? null : lightsNow; wview.warm = ladder.wave;   // pass 22: the lights moved to the board
     wview.flourPos = Math.min(1, fu); wview.flourAmp = fu < 1 ? FLOURISH.amp * Math.min(1, P20.flourAge / 0.3) * (1 - fu) * (1 - 0.5 * low) : 0;
     wave.frame(dt, wview);
   }
@@ -341,6 +365,9 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
     view.rush = lvl.x;
     view.score = parts.score ? view.score : 0;
     view.quiet = !parts.score;
+    // pass 22 (lane SCORE): with the board the foot keeps only its song line (no score, no meter, no charge arc)
+    B.shown = boardShown();
+    if (B.shown) view.quiet = true;
     if (!parts.meter) view.fill = 0;
     // pass 20 (lane ROOM): the Stillness charge by the meter (only with the rules on, in play)
     view.chargeOn = cut.flowOn && parts.meter && !cut.recording ? 1 : 0;
@@ -349,10 +376,10 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
     ui.frame(dt, view);
     const tot = total.frame(dt, cut.score ? cut.score.score : 0);
     if (tot) P20.totals = total.stats.shown;
-    ui.total(tot && parts.score ? tot.total : null, tot ? tot.alpha * S.show : 0);
+    ui.total(tot && parts.score && !B.shown ? tot.total : null, tot ? tot.alpha * S.show : 0);
     // round 8 (lane FAR): the quiet score at the video's top left corner, where the picture hangs now; never while
     // the owner records a take (nothing is scored then)
-    cview.show = cut.recording || !parts.corner ? 0 : S.show;
+    cview.show = cut.recording || !parts.corner || B.shown ? 0 : S.show;
     cview.size = UI_SCALE[uiChoice] || 0;
     cview.score = view.score;
     cview.face = heartFaceDeg();
@@ -360,6 +387,11 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
     cview.tone = cut.tone;
     cview.mult = cut.flowOn ? cut.mult : null;   // pass 20 (lane ROOM): "x3" beside the number
     corner.frame(dt, cview);
+    if (board) {
+      bview.show = B.shown ? S.show : 0; bview.size = UI_SCALE[uiChoice] || 0; bview.score = (cut.score && cut.score.score) || 0;
+      bview.t = t; bview.face = cview.face; bview.r = cview.r; bview.tone = cut.tone; bview.low = low; bview.rate = roomRate(cut);
+      board.frame(dt, bview);
+    }
     frameWave(dt, t, playing, low);
 
     rview.level = lvl.x;
@@ -373,7 +405,7 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
   let warmed = 0;
   function warmHidden() {
     if (!renderer || !renderer.compile || !boot || !boot.activeCamera) return;
-    const hidden = [rush.lines, rush.rim, rush.rings, ui.tpanel.mesh];
+    const hidden = [rush.lines, rush.rim, rush.rings, ui.tpanel.mesh, ...(board ? [board.group, board.plate, board.text] : [])];
     const was = hidden.map((m) => m.visible);
     try { for (const m of hidden) m.visible = true; renderer.compile(host, boot.activeCamera(), scene || null); warmed++; } catch (e) { /* compiled on first use */ }
     hidden.forEach((m, i) => { m.visible = was[i]; });
@@ -393,7 +425,7 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
           targets: W.targets.n, curves: W.fromLevel ? 'level' : 'live', lagMs: Math.round(W.lag.s * 1000), lagReads: W.lag.count,
           hit: r3(W.hit), bloom: r3(W.bloom), perfects: W.perfects, marks: liveMarks(), shots: W.shots, arrivals: W.arrivals, section: W.sec.kind,
         },
-        look: { ui: ui.stats(), wave: wave.stats(), rush: rush.stats(), corner: corner.stats() },
+        look: { ui: ui.stats(), wave: wave.stats(), rush: rush.stats(), corner: corner.stats(), board: board ? board.stats() : null },
         room: { hold: r3(P20.hold), lights: Array.from(lightsNow, r3), warm: r3(ladder.wave), totals: P20.totals, phrases: P20.phrases,
           rushStep: R.step, rushHits: R.hits, compiled: warmed },
       };
@@ -402,6 +434,6 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
 
   return {
     api, frame,
-    dispose() { for (const off of offs) { try { off(); } catch (e) { /* ignore */ } } wave.dispose(); ui.dispose(); rush.dispose(); corner.dispose(); },
+    dispose() { for (const off of offs) { try { off(); } catch (e) { /* ignore */ } } wave.dispose(); ui.dispose(); rush.dispose(); corner.dispose(); if (board) board.dispose(); },
   };
 }
