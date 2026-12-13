@@ -30,6 +30,7 @@ const ICON = {
   full: svg('M12 3.2a1.9 1.9 0 1 0 .01 0M9 8.5h6l1 6h-1.6l-.6 6.3h-3.6l-.6-6.3H8z', { fill: true }),
   half: svg('M12 3.4a2.6 2.6 0 1 0 .01 0M6.5 20.5c0-6 2-9.5 5.5-9.5s5.5 3.5 5.5 9.5z', { fill: true }),
   face: svg('M12 3.5c4.2 0 7 3 7 7.6 0 5-3.2 9.4-7 9.4s-7-4.4-7-9.4c0-4.6 2.8-7.6 7-7.6zM9 11h.01M15 11h.01M9.5 15.2c1.6 1.2 3.4 1.2 5 0'),
+  feet: svg('M9 3.5v9.2L4.6 15c-1 .5-1.6 1.4-1.6 2.5V19h18v-1.6c0-1.5-1.1-2.6-2.6-2.8L14 14V3.5z', { fill: true }),
   turn: svg('M19.5 12a7.5 7.5 0 1 1-2.6-5.7M19.8 3.8v3.4h-3.4'),
   wave: svg('M8 13V6.2a1.4 1.4 0 0 1 2.8 0V11m0-.5V4.6a1.4 1.4 0 0 1 2.8 0V11m0-.4V6a1.4 1.4 0 0 1 2.8 0v8.2c0 3.6-2.4 6.3-5.9 6.3-2.6 0-4-1-5.4-3.4L4 13.4a1.5 1.5 0 0 1 2.6-1.5L8 14'),
   giggle: svg('M12 3.5a8.5 8.5 0 1 0 .01 0M8 10.5c.8-1 1.7-1 2.5 0M13.5 10.5c.8-1 1.7-1 2.5 0M7.8 14c2.4 3.3 6 3.3 8.4 0z'),
@@ -1060,7 +1061,7 @@ async function buyTried() {
 function paintCam() {
   const row = $('camrow');
   if (!row.children.length) {
-    for (const [id, icon, title] of [['full', ICON.full, 'Whole'], ['portrait', ICON.half, 'Half'], ['face', ICON.face, 'Face']]) {
+    for (const [id, icon, title] of [['full', ICON.full, 'Whole'], ['portrait', ICON.half, 'Half'], ['face', ICON.face, 'Face'], ['feet', ICON.feet, 'Feet']]) {
       const b = html(el('button', 'rb'), icon); b.dataset.cam = id; b.title = title;
       b.addEventListener('click', () => { st.cam.go(id); pop(1, 1.3, 0.2); paintCam(); });
       row.append(b);
