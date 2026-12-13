@@ -46,6 +46,12 @@
  * nudge, on the flat page as well (the room moves there too; the camera never
  * does for a shake). The view never moves.
  *
+ * Pass 27 (lane CHAIN; the owner: "adding flames and lightnings all around"): while a Rush runs the room says so.
+ * Tongues of flame stand along the floor rim all the way round (show/rushFire.js, one draw, none at rest), held
+ * under the picture's foot on the video's side, and forks run the seams more often (the seams' own draw); both are
+ * stronger for Chain, whose fire is the chain's violet. In at the Rush's start, thinner through its last two bars,
+ * out at its end. Family `rushfire` switches the fire off.
+ *
  * Options (the headset's picker, or ?opt=name:choice): `collage` calm | alive
  * (default) | wild scales the first three; `nudge` off | soft (default) |
  * strong. The dome's low motion halves everything ambient and stops the nudge.
@@ -65,6 +71,9 @@ import { createNudge, NUDGE_CHOICES, NUDGE_DEFAULT, NUDGE } from './nudge.js';
 import { createQuietChoice, quietNudge, QUIET } from '../hud/quiet.js';
 import { roomRate, createLadder } from '../sync/room.js';   // pass 20 (lane ROOM)
 import { READY_SEAM, readySeamAz } from '../play/readyAim.js';   // pass 23 (lane HUD): the ready moment's seam fork
+import { createRushFire, rushRoomState, rushRoomStep, seamRate, FIRE } from './rushFire.js';   // pass 27 (lane CHAIN)
+import { ease as rushEase } from '../play/buff.js';
+import { hazeBus } from '../haze/bus.js';
 import { createShake } from './shake.js';   // round 9 (lane HOUSE): the performance's shake, a push of the room   // round 9 (lane HOUSE): no beat nudge in watch and deeper
 
 /** Snares and hats with no level file: an energy crossing this upward counts as a hit; hats feed at this rate. */
@@ -74,7 +83,7 @@ const DROP_EDGE = 0.3;
 /** Pass 20 (lane ROOM): the seams at the ladder's steps 4 and 5, at full: embers this much brighter, crackles a second. */
 const SEAM_GLOW = Object.freeze({ ember: 2.5, crackles: 1.5 });
 
-export async function mount({ THREE, world, cut, boot, shell }) {
+export async function mount({ THREE, world, field = null, cut, boot, shell }) {
   const switches = boot.switches;
   let collage = switches.option('collage', COLLAGE_CHOICES, COLLAGE_DEFAULT, { label: COLLAGE_LABEL });
   let nudgeChoice = switches.option('nudge', NUDGE_CHOICES, NUDGE_DEFAULT, { label: 'beat nudge' });
@@ -92,6 +101,12 @@ export async function mount({ THREE, world, cut, boot, shell }) {
   const draw = seamsOff ? null : createSeamDraw({ THREE, parent: world, centreY: ROOM.centreY, tone: shell && shell.tone, max: SEAMS.max });
   const nudge = createNudge();
   const shake = createShake();
+  // pass 27 (lane CHAIN): the room says a Rush is on (the fire on the floor rim, the seams' forks)
+  const fire = switches.familyOff && switches.familyOff('rushfire') ? null : createRushFire({ THREE, parent: world });
+  const rushRoom = rushRoomState();
+  const fv = { k: 0, chain: 0, thin: 0, dt: 0, dirX: 0, dirZ: -1, halfAzDeg: NaN, loDeg: NaN, eyeY: ROOM.centreY };
+  const _fd = new THREE.Vector3(), _fm = new THREE.Matrix4();
+  let rushAcc = 0, rushForks = 0, rushStrikes = 0;
   const st = { kicks: 0, snares: 0, hats: 0, drops: 0, pushes: 0, kbTiles: 0, maxPushMm: 0, flatPx: 0, shakes: 0, shakePushes: 0, shakeStrikes: 0, maxShakeMm: 0 };
 
   // ---- the tiles and the seam graph, made again when the shell rebuilds its tiles (a density pick) ----
@@ -257,8 +272,32 @@ export async function mount({ THREE, world, cut, boot, shell }) {
     // small crackles run in them now and then (the strikes' own draw, the same pool)
     ladder.step(d, cut.mult ? cut.mult.x : 1);
     if (playing && ladder.seams > 0.01) { glowAcc += rd * SEAM_GLOW.crackles * ladder.seams; while (glowAcc >= 1) { glowAcc -= 1; flow.trickle(0.6, frontAz(), 1); } }
+    // pass 27 (lane CHAIN): a Rush: forks run the seams (more of them, and now and then a big strike, for Chain) and
+    // the fire stands on the floor rim, the picture's side of it held under the picture's foot
+    rushRoomStep(rushRoom, cut, d, playing);
+    const rk = rushEase(rushRoom.k);
+    if (playing && rk > 0.01) {
+      rushAcc += rd * seamRate(rk, rushRoom.chain);
+      while (rushAcc >= 1) {
+        rushAcc -= 1; rushForks++;
+        if (rushRoom.chain > 0.5 && rushForks % FIRE.strikeEvery === 0) { if (flow.strike(FIRE.seamStrength, frontAz(), Math.max(1, A.motes), cut.time())) rushStrikes++; }
+        else flow.fork(FIRE.seamStrength, frontAz(), Math.max(1, A.motes));
+      }
+    }
+    if (fire) {
+      fv.k = rk; fv.chain = rushRoom.chain; fv.thin = rushRoom.thin; fv.dt = rd * (1 - lowShare());
+      if (rk > 0.004) {
+        _fm.copy(world.matrixWorld).invert();
+        if (field && field.matrixWorld) { _fd.set(0, 0, -1).transformDirection(field.matrixWorld).transformDirection(_fm); const L = Math.hypot(_fd.x, _fd.z) || 1; fv.dirX = _fd.x / L; fv.dirZ = _fd.z / L; }
+        const cam = boot.activeCamera ? boot.activeCamera() : null;
+        if (cam && cam.matrixWorld) { _fd.setFromMatrixPosition(cam.matrixWorld).applyMatrix4(_fm); fv.eyeY = _fd.y; }
+        const H = hazeBus.heart;
+        if (H && H.set) { fv.halfAzDeg = H.halfAz * 57.29578; fv.loDeg = (H.el - H.halfEl) * 57.29578; }
+      }
+      fire.set(fv);
+    }
     flow.step(rd, { bandOff, amount: A.motes, motion: mk, beatS: beatS() });
-    if (draw) { draw.uniforms.uEmber.value = 1 + SEAM_GLOW.ember * ladder.seams; draw.write(flow); }
+    if (draw) { draw.uniforms.uEmber.value = 1 + Math.max(SEAM_GLOW.ember * ladder.seams, FIRE.ember * rk); draw.write(flow); }
     nudge.step(d);
     shake.step(d);
   }
@@ -270,6 +309,8 @@ export async function mount({ THREE, world, cut, boot, shell }) {
         collage, nudge: nudgeChoice, nudgeNow: nudgeNow(), kb: { tau: r(kb.tau, 100), travel: r(kb.travel), rate: r(kb.rate), off: kbOff },
         seams: { ...flow.stats(), graph: flow.graph ? { vertical: flow.graph.vertical, rings: flow.graph.ringCount } : null, draw: draw ? draw.stats() : 'off' },
         push: { mm: r(nudge.metres() * 1000, 10), ...st }, hooked: !!hooked, seamGlow: r(ladder.seams),
+        rush: { k: r(rushRoom.k), chain: r(rushRoom.chain), thin: r(rushRoom.thin), forks: rushForks, strikes: rushStrikes, fire: fire ? fire.stats() : 'off',
+          gap: fire ? { dirX: r(fv.dirX), dirZ: r(fv.dirZ), halfAzDeg: r(fv.halfAzDeg, 10), loDeg: r(fv.loDeg, 10), eyeY: r(fv.eyeY, 100) } : null },   // pass 27 (CHAIN)
       };
     },
     /** For a probe that wants a still of one effect: 'flood', 'pulse', 'hat' or 'kick'. */
@@ -288,6 +329,7 @@ export async function mount({ THREE, world, cut, boot, shell }) {
       if (typeof hooked === 'function') hooked();
       if (worldMine && world.position.distanceToSquared(worldMine) < 1e-12) world.position.sub(pushed);
       if (draw) draw.dispose();
+      if (fire) fire.dispose();
     },
   };
 }

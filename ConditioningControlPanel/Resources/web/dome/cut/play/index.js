@@ -197,6 +197,7 @@ import {
 import { createShots, streakK, popScale, flightTime, FEEL } from './shotFx.js';   // pass 15 (JUICE): the shot you can see, and the feel table
 import { BUFF, CHAIN, PIERCE, aimWide, snapDelay, rushTarget, approach, ease, chainNear, pierceAt, createStream } from './buff.js';   // pass 20 (BUFF): Rush's shots
 import { createArcs, handGlow, drawName, whiteGold } from './buffFx.js';
+import { createChainCount } from './chainFx.js';   // pass 27 (CHAIN): the count at a target a chain pops
 import { createPictures } from './pictures.js';
 import { createCards, CARD } from './cards.js';
 // pass 25 (lane TARGETS): the two special cards
@@ -1331,6 +1332,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   const arcs = createArcs({ THREE });
   if (arcs.mesh) field.add(arcs.mesh);
   arcs.setColours(C.white, C.gold);
+  const chainCount = createChainCount({ cut }); offs.push(() => chainCount.dispose());   // pass 27 (CHAIN)
   const stream = createStream();
   const probeHold = { on: false, hand: 'right', o: V(), d: V() };
   const rush = { k: 0, hand: 'right', nameAge: -1, nameKind: null, pierces: 0, pierced: 0, chains: 0, streams: 0, snapped: 0 };
@@ -2152,6 +2154,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       }
     }
     if (rush.nameAge >= 0 && !drawName(text, rush.nameKind, rush.nameAge, nameHand(), eye, goldC)) rush.nameAge = -1;   // pass 20 (BUFF)
+    chainCount.draw(text, eye, dt);   // pass 27 (CHAIN): "chain 2", "chain 3" at the targets a chain pops
     // pass 21 (TEACH): one prompt at most, at the hand, on this layer
     const S = cut.still || {};
     teachView.allowed = teachAllowed(cut, auto); teachView.ready = !!S.ready; teachView.on = !!S.on; teachView.charge = Number(S.charge) || 0;
@@ -2565,7 +2568,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       const B = cut.buff || {};
       return { on: !!B.on, kind: B.kind || null, left: B.left || 0, look: Math.round(rush.k * 1000) / 1000, wide: Math.round(aimWideNow() * 1000) / 1000,
         step: cut.mult ? cut.mult.step : 1, snap: opt.snap, pierces: rush.pierces, pierced: rush.pierced, chains: rush.chains, streams: rush.streams,
-        snapped: rush.snapped, arcs: arcs.stats(), name: rush.nameAge >= 0 ? rush.nameKind : null, held: probeHold.on };
+        snapped: rush.snapped, arcs: arcs.stats(), counts: chainCount.stats(), name: rush.nameAge >= 0 ? rush.nameKind : null, held: probeHold.on };
     },
     /** Pass 20, for a probe: hold the trigger from a hand point at a field point (the press fires at once), or let go. */
     hold(on, point = null, hand = 'right', from = null) {

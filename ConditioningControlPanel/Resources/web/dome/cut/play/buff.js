@@ -19,9 +19,24 @@
  * Every number in BUFF is a guess for the owner's eye and hands.
  * ==========================================================================*/
 
-import { MULT, RUSH, CHAIN, PIERCE, STREAM, beatCount, beatTime } from '../core/contract.js';
+import { MULT, RUSH, CHAIN as FLOW_CHAIN, PIERCE, STREAM, beatCount, beatTime } from '../core/contract.js';
 
-export { CHAIN, PIERCE, STREAM };
+export { PIERCE, STREAM };
+/**
+ * Pass 27 (lane CHAIN; the owner: "we should also sho an indicator on why the cards chain togheter, we need cues,
+ * visually"). The chain's rule is the contract's (two jumps, CHAIN.reachM); its beat is longer here: the arc leaves
+ * the target the player shot, runs to the next one over hopS and only then pops it, a beat of cause and then effect
+ * (0.09 s read as two pops at once).
+ */
+export const CHAIN = Object.freeze({ ...FLOW_CHAIN, hopS: 0.34 });
+/**
+ * Pass 27: the chain's own colour, electric violet. Never the blue of the slow-mo or the orange of the Laser
+ * (hud/cueColours.js), never the Rush's white gold. 0..255 sRGB: core (the hot line), glow (round it), ink (the dark
+ * edge that makes the arc read over a bright picture), text (the count at the popped target).
+ */
+export const CHAIN_RGB = Object.freeze({
+  core: Object.freeze([250, 238, 255]), glow: Object.freeze([190, 77, 255]), ink: Object.freeze([26, 6, 46]), text: Object.freeze([236, 200, 255]),
+});
 
 export const BUFF = Object.freeze({
   // ---- the Rush look, eased (never a jump): in over inS, out over outS; in the last thinBars bars it thins to thinTo
@@ -38,6 +53,15 @@ export const BUFF = Object.freeze({
   // ---- the chain's lightning arc: gone in arcS (in over arcInS), arcW metres wide at a metre from the eye, jag the
   //      share of its length it strays from the straight line, twitching twitchHz times a second (steady at low motion)
   arcS: 0.25, arcInS: 0.04, arcLowInS: 0.12, arcLowS: 0.4, arcW: 0.0045, jag: 0.07, twitchHz: 2.5, arcSegs: 12, arcs: 6,
+  // ---- pass 27 (CHAIN): the chain's own arc, thick enough to read over a picture card. It runs from the shot target
+  //      to the next over chainRunS (CHAIN.hopS: it arrives as the target pops), holds chainHoldS and fades over
+  //      chainOutS; its light rises over chainInS (0.3 s, nothing flashes). chainW metres wide (half) at a metre from
+  //      the eye, the running head chainHeadK wider; chainJag the share of its length it strays; chainEdge the share
+  //      of the arc the head's soft front spans. At low motion it does not run or twitch: it rises whole and fades.
+  chainRunS: 0.34, chainInS: 0.3, chainHoldS: 0.22, chainOutS: 0.5, chainLowOutS: 0.7, chainW: 0.02, chainHeadK: 0.7, chainJag: 0.1, chainEdge: 0.3,
+  // ---- the count at the popped target ("chain 2"): countS long, in over countInS, out over countOutS, countH metres
+  //      tall at a metre from the eye, countUpM above the target (and a little more as it rises)
+  countS: 1.1, countInS: 0.3, countOutS: 0.4, countH: 0.03, countNumK: 1.35, countUpM: 0.07, countRiseM: 0.035, counts: 4,
   // ---- sounds on the grid (option snap): the next quarter of a beat
   snapFrac: 0.25,
 });
@@ -121,6 +145,38 @@ export function arcAlpha(a, low = false) {
   const life = low ? BUFF.arcLowS : BUFF.arcS, rise = low ? BUFF.arcLowInS : BUFF.arcInS;
   if (!(a >= 0) || a >= life) return 0;
   return ease(a / rise) * (1 - ease((a - rise) / Math.max(1e-3, life - rise)));
+}
+
+/** Pass 27: the chain arc's life (s): the run, the hold, the fade (longer at low motion). */
+export function chainLife(low = false) { return BUFF.chainRunS + BUFF.chainHoldS + (low ? BUFF.chainLowOutS : BUFF.chainOutS); }
+/**
+ * Pass 27: the chain arc's light at age a (s), 0..1: up over BUFF.chainInS (never faster), full through the hold,
+ * down over the fade. 0 once over.
+ */
+export function chainAlpha(a, low = false) {
+  const life = chainLife(low);
+  if (!(a >= 0) || a >= life) return 0;
+  const out = low ? BUFF.chainLowOutS : BUFF.chainOutS;
+  return ease(a / BUFF.chainInS) * ease((life - a) / out);
+}
+/** Pass 27: how far along the arc its head has run at age a, 0..1 (eased out, there at BUFF.chainRunS); 1 at low motion. */
+export function chainHead(a, low = false) {
+  if (low) return 1;
+  const u = clamp01(a / BUFF.chainRunS);
+  return 1 - (1 - u) * (1 - u);
+}
+/** Pass 27: the share of the arc's light at s (0..1 along it) with its head at h: full behind the head, a soft front. */
+export function chainFront(s, h, edge = BUFF.chainEdge) {
+  if (h >= 1) return 1;
+  return clamp01((h * (1 + edge) - s) / edge);
+}
+/** Pass 27: the count at a popped target at age a: { alpha, rise 0..1, done }. */
+export function countLook(a, out = { alpha: 0, rise: 0, done: true }) {
+  out.done = !(a >= 0 && a < BUFF.countS);
+  if (out.done) { out.alpha = 0; out.rise = 1; return out; }
+  out.alpha = ease(a / BUFF.countInS) * ease((BUFF.countS - a) / BUFF.countOutS);
+  out.rise = 1 - Math.pow(1 - a / BUFF.countS, 2);
+  return out;
 }
 
 /** A hash 0..1 of two whole numbers, the arc's twitch (the same on every run). */
