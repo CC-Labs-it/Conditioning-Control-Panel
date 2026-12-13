@@ -210,9 +210,9 @@ import { BIRTH, birthLook, birthMotes, strengthFor, kickAt, toneRGB, approachBea
 import { CHARGE, multOf, bookMul, hangPoint, ageAt, finishShare, releaseRate, payloadMark, edgePower, easeTo, chargeShown } from './still.js';   // pass 20 (STILL)
 import { createReadyFx, stillHand, STILL_HAND, READY } from './readyFx.js';   // pass 22 (READY): the left grip's Stillness, its ready burst and breath
 import { createMarkFx } from './markFx.js';   // pass 20 (STILL): the marks' light lines (one draw), the seals and the charge ring
-import { along, headRadius } from './shotFx.js';
+import { along, headRadius, sparkDot } from './shotFx.js';   // pass 23 (FLAIR): sparkDot, a spark's shape and life
 import { BLADE, BEAM, bladeTouch, strokeOf, beamPad, createSweep, beamLook } from './laser.js';   // pass 22 (BLADE): the Laser
-import { createLaserFx, LASER_RING } from './laserFx.js';
+import { createLaserFx, LASER_RING, BEAM_FRAG_PARS, BEAM_FRAG, beamUniforms } from './laserFx.js';   // pass 23 (FLAIR): the beam's shader part
 
 const NB = 10;            // bubbles alive at once at most
 const NC = 16;            // cards alive at once at most (lone cards and a flash bubble's thrown ones)
@@ -259,7 +259,6 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     if (cards) cards.setPalette(pal);
     if (lines) lines.setColours(C.accent, C.white);
     if (markFx) markFx.setColours(C.white, C.accent);   // pass 20 (STILL)
-    if (laserFx) laserFx.setColour(C.second);   // pass 22 (BLADE): the laser wears the preset's second colour
     if (lines) lines.setBeamColour(C.second);
   }
 
@@ -1895,7 +1894,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     }
     for (const p of parts.parts) {
       if (!p.live) continue;
-      sprites.dot(p.x, p.y, p.z, p.size, p.cr, p.cg, p.cb, p.a * envelope(p.env, p.age / p.life));
+      sparkDot(sprites, p, p.a * envelope(p.env, p.age / p.life), C.pale);   // pass 23 (FLAIR): size and colour over its life, a tail while it flies
     }
     stillSprites(dt, presenting);   // pass 20 (STILL): the seals, the hanging heads, the charge rings (no draw of their own)
     sprites.end();
@@ -2075,7 +2074,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     lz.b1.x = lz.o.x + lz.d.x * BLADE.startM; lz.b1.y = lz.o.y + lz.d.y * BLADE.startM; lz.b1.z = lz.o.z + lz.d.z * BLADE.startM;
     lz.t1.x = lz.o.x + lz.d.x * len; lz.t1.y = lz.o.y + lz.d.y * len; lz.t1.z = lz.o.z + lz.d.z * len;
     lz.clk += step;
-    laserFx.note(lz.clk, lz.b1, lz.t1);
+    laserFx.note(lz.clk, lz.b1, lz.t1, step, hazeBus.heart, bl.grow);   // pass 23 (FLAIR): the pose for the trail, where the beam ends in the room
     if (on && shooting && bl.grow > 0.05) laserTouch(t, step);
     copy(lz.b0, lz.b1); copy(lz.t0, lz.t1); lz.has = true;
   }
@@ -2179,13 +2178,14 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     if (lz.readyK > 0.003 && beamPose()) laserFx.pilot(sprites, lz.o, lz.d, cut.time(), lz.readyK, _beamC, C.white);
     // the beam itself: the right aim line made solid and long
     if (bl.on && lz.has) {
-      lines.set(1, true, lz.b1, lz.t1, 1);
-      lines.setBeam(1, bl.width, bl.alpha, _beamC);
-      laserFx.setColour(_beamC);
-      laserFx.motes(sprites, lz.b1, lz.t1, cut.time(), bl.alpha, _beamC, isLow());
-      laserFx.ghosts(lz.clk, bl.alpha, isLow());
+      // pass 23 (FLAIR): the beam's colours, spiral, fizz and trail are laserFx's; the beam is drawn to where it ends
+      laserFx.look(sprites, dt, cut.time(), bl.alpha, C, rk, (L.on ? Number(L.until) || 0 : lz.endT) - cut.time(), beatSec(), isLow());
+      lines.set(1, true, lz.b1, laserFx.tip, 1);
+      lines.setBeam(1, bl.width, bl.alpha, laserFx.beam.col, laserFx.beam);
+      laserFx.motes(sprites, lz.b1, laserFx.tip, cut.time(), bl.alpha, laserFx.beam.col, isLow(), laserFx.beam.tip);
+      laserFx.trail(lz.clk, bl.alpha, isLow());
       lz.beam = bl.alpha;
-    } else { lines.setBeam(0, 0, 0, null); laserFx.ghosts(lz.clk, 0, true); lz.beam = 0; }
+    } else { lines.setBeam(0, 0, 0, null); laserFx.rest(sprites, dt, C.white, isLow()); lz.beam = 0; }
     seamSprites(dt);
   }
   /** Pass 22 (BLADE, second pass): a seam of light along a laser cut's stroke, a white heart in the beam's colour. */
@@ -2467,7 +2467,7 @@ uniform vec3 uCore;
 uniform vec3 uGlow;
 uniform vec3 uGold;    // pass 20 (BUFF): the Rush's white gold
 uniform vec2 uSolid;   // pass 20: x the share its fade along the line is gone (the line goes solid), y how much stronger
-uniform vec3 uBeamCol; // pass 22 (BLADE): the beam's glow (the preset's second colour, white gold in a Rush)
+uniform vec3 uBeamCol; // pass 22 (BLADE): the beam's glow (the preset's second colour, white gold in a Rush)${BEAM_FRAG_PARS}
 varying float vS; varying float vX; varying float vA; varying float vF; varying float vB;
 void main() {
   float x = abs(vX);
@@ -2477,10 +2477,7 @@ void main() {
   along = mix(along, smoothstep(0.0, 0.02, vS) * (1.0 - 0.3 * vS) * smoothstep(1.0, 0.94, vS), vB);
   float a = (core + glow) * along * vA * (1.0 + 2.0 * vF) * (1.0 + uSolid.y * (1.0 - vB));
   vec3 col = mix(mix(uGlow, uGold, uSolid.x), uCore, clamp(core + 0.5 * vF, 0.0, 1.0));
-  // pass 22 (BLADE, second pass): the beam keeps a wide white core in a soft edge of the second colour
-  float bCore = exp(-x * x * 7.0), bGlow = exp(-x * x * 1.6) * 0.6;
-  a = mix(a, (bCore + bGlow) * along * vA, vB);
-  col = mix(col, mix(uBeamCol, uCore, clamp(bCore * 1.25, 0.0, 1.0)), vB);
+  ${BEAM_FRAG}
   if (a < 0.003) discard;
   gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
   #include <colorspace_fragment>
@@ -2510,6 +2507,7 @@ function createLines(THREE) {
     uCore: { value: new THREE.Color(1, 0.98, 0.96) }, uGlow: { value: new THREE.Color(1, 0.41, 0.7) },
     uGold: { value: new THREE.Color(1, 0.9, 0.62) }, uSolid: { value: new THREE.Vector2(0, 0) },   // pass 20 (BUFF)
     uBeam: { value: new THREE.Vector4(0, 1, 0, 0) }, uBeamCol: { value: new THREE.Color(0.62, 0.36, 1) },   // pass 22 (BLADE)
+    ...beamUniforms(THREE),   // pass 23 (FLAIR): the beam's tip colour, core and spiral
   };
   const mat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: LINE_VERT, fragmentShader: LINE_FRAG, transparent: true,
     depthTest: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
@@ -2546,8 +2544,13 @@ function createLines(THREE) {
       if (gold && k > 0) U.uGold.value.setRGB(gold[0] / 255, gold[1] / 255, gold[2] / 255, THREE.SRGBColorSpace);
     },
     /** Pass 22 (BLADE): the right line is the laser's beam as far as k (0..1), its width share and strength, colour 0..255. */
-    setBeam(k, width, alpha, col) {
+    setBeam(k, width, alpha, col, fx = null) {
       U.uBeam.value.set(k > 0 ? 1 : 0, width, alpha, 0);
+      if (fx && k > 0) {   // pass 23 (FLAIR): laserFx's colours and spiral numbers for this frame
+        U.uBeamTip.value.setRGB(fx.tip[0] / 255, fx.tip[1] / 255, fx.tip[2] / 255, THREE.SRGBColorSpace);
+        U.uBeamCore.value.setRGB(fx.core[0] / 255, fx.core[1] / 255, fx.core[2] / 255, THREE.SRGBColorSpace);
+        U.uBeamFx.value.set(fx.fx[0], fx.fx[1], fx.fx[2], fx.fx[3]);
+      }
       if (col && k > 0) U.uBeamCol.value.setRGB(col[0] / 255, col[1] / 255, col[2] / 255, THREE.SRGBColorSpace);
     },
     setBeamColour(col) { if (col) U.uBeamCol.value.setRGB(col[0] / 255, col[1] / 255, col[2] / 255, THREE.SRGBColorSpace); },
