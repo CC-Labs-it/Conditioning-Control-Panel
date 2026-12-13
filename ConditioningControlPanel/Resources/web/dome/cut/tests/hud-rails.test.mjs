@@ -32,13 +32,13 @@ const THREE = await import('../../../dtrh/vendor/three/three.module.min.js');
 const { mount } = await import('../hud/index.js');
 
 // ---- where the rails hang ------------------------------------------------------------------------------------------
-test('the rails hang just outside the picture\'s side edges, along most of its height, in front of its face', () => {
+test('the rails hang just outside the picture\'s side edges, from its foot to its top edge, in front of its face', () => {
   for (const aspect of [9 / 16, 16 / 9]) {
     const f = faceDeg(aspect);
     const p = railPlace(f, 5);
     assert.ok(p.az - RAILS.wDeg / 2 * (1 + RAILS.readyWide) > f.halfAz + 0.5, 'clear of the edge (aspect ' + aspect + ')');
     assert.ok(p.az < f.halfAz + 2.5, 'and close beside it');
-    assert.ok(p.lo > f.lo && p.hi < f.hi && p.len > (f.hi - f.lo) * 0.8, 'along most of its height');
+    assert.ok(Math.abs(p.lo - f.lo) < 1e-9 && Math.abs(p.hi - f.hi) < 1e-9 && RAILS.wDeg <= 0.25, 'the rail ends at the picture\'s top and bottom edges, and is fine');
     assert.ok(p.dist < 5 && p.dist > 4.6, 'in front of the picture, behind every target');
     // the board above and the rails beside never meet
     const b = boardPlace(f, 5);

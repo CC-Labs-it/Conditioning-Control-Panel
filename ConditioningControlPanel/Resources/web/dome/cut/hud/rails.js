@@ -31,17 +31,17 @@ import { barAt } from '../play/readyFx.js';
 
 export const RAILS = Object.freeze({
   gapDeg: 1.3,          // outside the picture's side edge (to the rail's middle line)
-  wDeg: 0.42,           // the rail's width
-  quadDeg: 1.5,         // the strip drawn round it (backing and the ready glow)
-  footK: 0.08,          // the rail leaves this share of the picture's height free at the foot ...
-  topK: 0.08,           // ... and at the top
+  wDeg: 0.22,           // the rail's width (0.42 read as a plain pole in the first stills)
+  quadDeg: 1.2,         // the strip drawn round it (backing and the ready glow)
+  footK: 0,             // the rail runs from the picture's foot ...
+  topK: 0,              // ... to the picture's top edge (rounded ends sit inside)
   inM: 0.05,            // metres in front of the picture's face
   rows: 20,             // quads up each rail (it bends with the sphere)
   backA: 0.6,           // the ink backing's cover
-  trackA: 0.22,         // the empty track
+  trackA: 0.5,          // the empty track: dark, so the fill level reads while charging
   riseS: 0.3,           // every change eases over this long at least
-  pulseW: 0.07,         // the travelling pulse's half length, a share of the rail
-  readyWide: 0.35,      // ready: the rail this much wider
+  pulseW: 0.06,         // the travelling pulse's half length, a share of the rail
+  readyWide: 0.5,       // ready: the rail this much wider
 });
 
 /** The picture's face before the light shell has said (haze/bus.js HEART_DEFAULT at SHRINK, in degrees). */
@@ -131,16 +131,22 @@ void main() {
   float r = ${f3(RAILS.wDeg / 2)} * (1.0 + ${f3(RAILS.readyWide)} * s.y);
   float yy = clamp(y, r, uLen - r);
   float d = length(vec2(x, y - yy)) - r;
-  over(uInk, inside(d - 0.22, 0.14) * ${f3(RAILS.backA)});            // the ink backing: reads over any tile of the dome
-  over(uPale, inside(d, 0.03) * ${f3(RAILS.trackA)});                // the empty track
+  over(uInk, inside(d - 0.16, 0.12) * ${f3(RAILS.backA)});            // the ink backing: reads over any tile of the dome
+  over(uInk * 0.5, inside(d, 0.02) * ${f3(RAILS.trackA)});           // the empty track: darker than the backing
   float fill = 1.0 - smoothstep(s.x - 0.006, s.x + 0.006, vV);
-  vec3 fc = mix(col, uPale, 0.38 * s.y);                              // ready: brighter, toward pale
-  over(fc, inside(d, 0.03) * fill * (0.78 + 0.22 * s.y));
-  // ready: a soft glow round the full rail, and the pulse climbing it once a bar
-  over(col, inside(d - 0.3, 0.22) * s.y * 0.28 * (1.0 - inside(d, 0.03)));
+  // the fill: a bright core with a soft falloff to the rail's edge (a lit filament, not a pole)
+  float ax = abs(x) / r;
+  float body = inside(d, 0.025) * (0.55 + 0.45 * exp(-ax * ax * 2.5));
+  float core = exp(-ax * ax * 9.0);
+  vec3 fc = mix(col, uPale, 0.25 * s.y);
+  over(fc, body * fill * (0.8 + 0.2 * s.y));
+  over(mix(col, uPale, 0.7), core * fill * inside(d, 0.025) * (0.5 + 0.35 * s.y));
+  // ready: a soft glow round the full rail, and the pulse climbing it once a bar as a brighter, wider band
+  over(col, inside(d - 0.28, 0.24) * s.y * 0.3 * (1.0 - inside(d, 0.025)));
   if (s.z >= 0.0) {
     float k = exp(-pow((vV - s.z) / ${f3(RAILS.pulseW)}, 2.0));
-    over(uPale, inside(d - 0.06, 0.05) * k * 0.75 * s.y);
+    over(col, inside(d - 0.22, 0.14) * k * 0.55 * s.y);
+    over(uPale, inside(d - 0.04, 0.04) * k * 0.95 * s.y);
   }
   float a = A * uAlpha * on;
   if (a < 0.003) discard;
