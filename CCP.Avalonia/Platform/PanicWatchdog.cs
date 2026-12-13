@@ -87,7 +87,17 @@ internal static class PanicWatchdog
         });
     }
 
-    private static void RunGuarded()
+    /// <summary>The same off-thread teardown for another caller that cannot reach the UI thread: the Lockdown
+    /// fail-safe (<see cref="LockdownFailSafe"/>). One teardown, one guard, the same shutdown latch.</summary>
+    internal static void RunFallback(string reason)
+    {
+        HookShutdown();
+        RunGuarded(reason);
+    }
+
+    private static void RunGuarded() => RunGuarded(null);
+
+    private static void RunGuarded(string? reason)
     {
         if (_shutdownStarted)
         {
@@ -102,7 +112,8 @@ internal static class PanicWatchdog
             catch (Exception ex) { try { Log.Warning(ex, "Panic OCR stop failed"); } catch { } }
             try
             {
-                Log.Warning("PANIC FALLBACK: the UI thread did not handle the panic key within {Ms}ms - tearing down off-thread",
+                if (reason != null) Log.Warning("PANIC FALLBACK ({Reason}): tearing down off-thread", reason);
+                else Log.Warning("PANIC FALLBACK: the UI thread did not handle the panic key within {Ms}ms - tearing down off-thread",
                     (int)Timeout.TotalMilliseconds);
             }
             catch { }
