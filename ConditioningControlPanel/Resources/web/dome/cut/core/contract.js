@@ -603,7 +603,7 @@ export const PLAY = Object.freeze({
   aimConeDeg: 2.5,             // a shot this near a target's edge still hits it (wider for the far ones is the lane's call)
   flashCards: 3,               // the cards a flash bubble throws when it is shot
   // round 5: bubbles come at the player, and the later one pops the more it costs
-  approachBeats: 8,            // a bubble reaches the edge this many beats after its kick, and pops itself there
+  approachBeats: 11,           // a bubble reaches the edge this many beats after its kick, and pops itself there (pass 25: 8 to 11, about 30 % slower)
   powerFloor: 0.25,            // the mildest a payload gets (a bubble shot the frame it appears), as a share of full
 });
 

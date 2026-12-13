@@ -97,7 +97,7 @@ test('easy flies exactly today, hard flies in over 6 beats; a flash bubble still
     edge[d] = [...seenEdge.values()][0];
     h.dispose();
   }
-  assert.ok(Math.abs(edge.easy - PLAY.approachBeats * BEAT) < 1e-6, 'easy is 8 beats: ' + edge.easy);
+  assert.ok(Math.abs(edge.easy - PLAY.approachBeats * BEAT) < 1e-6, 'easy is PLAY.approachBeats beats: ' + edge.easy);
   assert.ok(edge.hard < edge.medium && edge.medium < edge.easy, JSON.stringify(edge));
 });
 
