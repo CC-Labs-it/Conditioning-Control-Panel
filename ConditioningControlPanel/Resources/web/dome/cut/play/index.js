@@ -201,6 +201,7 @@ import { createPictures } from './pictures.js';
 import { createCards, CARD } from './cards.js';
 import { createText } from './text.js';
 import { TEACH, createTeach, teachKnob, deviceStore, teachAllowed, drawTeach } from './teach.js';   // pass 21 (TEACH)
+import { boardKnob } from '../sync/room.js';   // pass 22 (SCORE): with the board, PERFECT stands alone (its points go to the board's chip)
 import { createSound, SOUND } from './sound.js';
 import { createPayload } from './payload.js';
 import { TARGET } from './targetLook.js';
@@ -1932,7 +1933,10 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   const PERFECT = ['PERFECT'];
   const _q = V();
   const look = { alpha: 0, rise: 0, done: false };
+  const boardOn = boardKnob(params) !== 'off';   // pass 22 (lane SCORE)
+  let boardPts = false;
   function stepText(dt) {
+    boardPts = boardOn && cut.flowOn && !cut.theater && !cut.recording;
     text.begin(eye);
     for (const k of floats) {
       if (!k.live) continue;
@@ -1945,7 +1949,11 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       const L = Math.hypot(_q.x, _q.z) || 1; _q.x /= L; _q.z /= L;
       const m = text.numberTokens(k.value, '+', tok);
       const H = k.h * popScale(k.age, k.beat);   // pass 15 (JUICE): the points pop, a quick swell past their size and back
-      if (k.beat) {
+      if (k.beat && boardPts) {
+        // pass 22 (lane SCORE): the board counts the points; PERFECT alone, centred on the hit point
+        const hp = H, w1 = text.widthOf(PERFECT, 1, hp);
+        text.line(PERFECT, 1, k.x - _q.x * w1 / 2, y, k.z - _q.z * w1 / 2, _q.x, 0, _q.z, hp, C.gold[0] / 255, C.gold[1] / 255, C.gold[2] / 255, look.alpha, 1);
+      } else if (k.beat) {
         // PERFECT with its points beside it, the pair centred on the hit point
         const hp = H, hn = H * 0.78, gap = H * 0.25;
         const w1 = text.widthOf(PERFECT, 1, hp), w2 = text.widthOf(tok, m, hn);

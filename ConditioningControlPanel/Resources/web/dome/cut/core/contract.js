@@ -464,6 +464,23 @@
  *   flowdev=charge,step5,chain (any of: the charge always ready, the step
  *   held at 5, a Rush of that buff always running), for stills and probes.
  *
+ * ROUND 13, lane SCORE's part (owner, 2026-12-13: "make clear, on the hud and
+ * visually, that we are on a streak, or we lost a streak, or we are using a
+ * power up ... scorepoints that go up and change effects, kinda like the
+ * balatro scoreboard in view on top of the video"). Run by core/flow.js from
+ * the same events as round 12, never in a theater mode, a take or flow=off.
+ *   cut.streak   { n } the hits in a row: +1 on every hit whatever its by
+ *                (a shot, a mark's pop, a chain, a pierce, the laser); back to
+ *                0 on a press that hits nothing outside a hold, outside a Rush
+ *                and while no laser runs (cut.laser.on, lane BLADE's); 0 on a
+ *                fresh run (no event then)
+ *   'streak'     { n, dir: 'up' | 'lost', was }  on every hit (up) and when a
+ *                streak of one or more is lost
+ *   Knobs (read from the lane's params, else the page address): board=on|off
+ *   (default on; off restores the HUD of pass 21 exactly), boarddev=x5,lost,
+ *   rush (the board held at that multiplier, a lost streak of 14 shown every
+ *   few seconds, the Rush's look) for stills and probes.
+ *
  * Events, cut.on(name, fn) returns an unsubscribe; a listener that throws is
  * caught and reported once:
  *   'phase'  phase
@@ -685,6 +702,7 @@ export function createCut() {
     mult: { step: 1, x: 1, k: 0 },   // round 12: the multiplier (core/flow.js writes it)
     still: { ready: false, charge: 0, on: false, catching: false, since: 0, until: 0, left: 0, marks: 0, lag: 0, rate: 1 },   // round 12: the Stillness
     buff: { on: false, kind: null, since: 0, until: 0, left: 0, count: 0 },   // round 12: the Rush's rule
+    streak: { n: 0 },            // round 13 (lane SCORE): the hits in a row (core/flow.js writes it)
     flowOn: true,                // round 12: false with the knob flow=off; then mult, still and buff stay at rest
     recording: false,            // round 5: true while the owner records a take (set once by main.js, before the lanes mount)
     overdub: false,              // round 7: recording over a level that exists; its targets are dealt and pop themselves

@@ -40,7 +40,7 @@ async function setup({ values = {}, query = '' } = {}) {
   cut.setGrid(makeGrid({ bpm: 120, sections: [{ t: 0, kind: 'intro', energy: 0.4 }, { t: 30, kind: 'drop', energy: 1 }] }));
   cut.setTrack({ id: 'x', duration: 60, capS: null });
   const switches = fakeSwitches(values);
-  const h = await mount({ THREE, field, scene: field, dome, cut, boot: { switches }, params: new URLSearchParams(query) });
+  const h = await mount({ THREE, field, scene: field, dome, cut, boot: { switches }, params: new URLSearchParams('board=off&' + query) });   // pass 22: today's hud (the board's own mount test is hud-board.test.mjs)
   return { h, cut, field, switches };
 }
 const visibleDraws = (field) => { let n = 0; field.traverse((o) => { if (o.isMesh && o.visible) { let p = o, vis = true; while (p) { if (!p.visible) vis = false; p = p.parent; } if (vis) n++; } }); return n; };

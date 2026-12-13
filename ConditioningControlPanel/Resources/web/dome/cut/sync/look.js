@@ -42,7 +42,7 @@ import { createLights, createBeatMark, beatMarkMode } from './lights.js';
 import { createAir } from './air.js';
 import { tonePalette, toneRole } from './tone.js';   // TONE: the room's tone per section
 import { kickHeight } from './level.js';
-import { createLadder } from './room.js';   // pass 20 (lane ROOM): the multiplier's ladder
+import { createLadder, boardKnob, focusOf, FOCUS, ramp } from './room.js';   // pass 20 (lane ROOM): the multiplier's ladder; pass 22 (SCORE): the focus
 import { THEME_EASE_S } from '../../shell/theme.js';
 import { STILL } from '../core/contract.js';
 import { beatCount } from '../core/contract.js';
@@ -77,6 +77,8 @@ export async function mountLook({ THREE, world, field, xr, dome, cut, boot, shel
   const inp = { energy: cut.energy, beatS: 0.6, beatsPerBar: 4, sinceBeat: -1, sinceBar: -1, barPos: 0, beatHeight: 0.7, section: null, choice, motion: 1, playing: false };
   const st = { hits: 0, repaints: 0, themeCatch: 0 };
   const ladder = createLadder();   // pass 20 (lane ROOM)
+  const boardOn = boardKnob(params) !== 'off';   // pass 22 (lane SCORE): the streak draws the room in round the targets
+  let focus = 0;
   let themeT = 1;                  // pass 20: where the shell's theme ease stands, as the look last set it
 
   if (lights.uniforms.uColHot && base.hot) lights.uniforms.uColHot.value.set(base.hot);
@@ -147,6 +149,8 @@ export async function mountLook({ THREE, world, field, xr, dome, cut, boot, shel
     inp.roomDim = cut.track ? ROOM_DIM[room] || 0 : 0;
     inp.dropE = cut.energy.drop || 0;
     inp.collage = collageOf(collage).spiral;   // COLLAGE: the floor spiral's amount
+    focus = ramp(focus, focusOf(cut, boardOn), dt, FOCUS.slewS, FOCUS.slewS);   // pass 22 (SCORE): in and back over 1.2 s
+    inp.focus = focus;
     const d = react.step(dt, inp);
     if (Math.abs(d.dim - dimSet) > 0.002 || (d.dim === 0 && dimSet !== 0)) { dimSet = d.dim; dome.setDim(dimSet); }
 
@@ -178,7 +182,7 @@ export async function mountLook({ THREE, world, field, xr, dome, cut, boot, shel
     stats() {
       const d = react.drive, r = (v) => Math.round(v * 1000) / 1000;
       return {
-        react: choice, screen, glow, room, dim: r(d.dim), painted, ...st, floorOpen: r(ladder.floor), beatmark: mark ? mark.stats() : 'off',
+        react: choice, screen, glow, room, dim: r(d.dim), focus: r(focus), painted, ...st, floorOpen: r(ladder.floor), beatmark: mark ? mark.stats() : 'off',
         drive: { zoom: r(d.zoom), fog: r(d.fog), puffs: r(d.puffs), sky: r(d.sky), amb: r(d.amb), shimmer: r(d.shimmer), waveA: r(d.waveA),
           ringA: r(d.ringA), dust: r(d.dust), heat: r(d.heat), hush: r(d.hush), drop: r(d.drop), glow: r(d.glow), k: r(d.k) },
         seam: shell && shell.react ? { ...shell.react } : null,
