@@ -245,7 +245,12 @@ test('twelve hits in a row start a Rush; it pins the multiplier, a hit adds time
   const { cut, hit, miss, go, told, clock } = setup();
   for (let i = 0; i < 5; i++) hit(false);
   miss();
-  assert.equal(cut.buff.count, 0, 'a miss breaks the row');
+  assert.equal(cut.buff.count, 5, 'pass 27: a missed shot no longer breaks the row');
+  cut.emit('miss', { id: 'c', kind: 'card' });
+  assert.equal(cut.buff.count, 0, 'a card that arrives uncut does');
+  for (let i = 0; i < 3; i++) hit(false);
+  cut.emit('pop', { id: 'e', by: 'edge', onBeat: false });
+  assert.equal(cut.buff.count, 0, 'and so does a bubble that goes off by itself');
   for (let i = 0; i < RUSH.hits - 1; i++) hit(false);
   assert.equal(cut.buff.on, false);
   hit(false);

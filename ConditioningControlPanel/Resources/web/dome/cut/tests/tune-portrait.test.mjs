@@ -126,13 +126,14 @@ test('the hud at the video\'s foot comes down with a portrait picture, and stays
     Object.assign(hazeBus.heart, { drop: 0, set: true });
     run(0.2);
     const g = field.getObjectByName('cut-hud');
-    const flat = elOf(g);
+    const sunk = () => elOf(g) + h.api.state().look.waveSink;   // pass 27 (lane STREAK): less the waveform's sink under the streak bar
+    const flat = sunk();
     Object.assign(hazeBus.heart, { drop: 11.75 * DEG, halfEl: 20.25 * DEG });   // pass 26: the far portrait picture as it hangs now (the same foot as before)
     run(0.2);
-    assert.ok(Math.abs(flat - elOf(g) - 5) < 0.05, 'lowered by ' + (flat - elOf(g)));
+    assert.ok(Math.abs(flat - sunk() - 5) < 0.05, 'lowered by ' + (flat - sunk()));
     Object.assign(hazeBus.heart, { drop: 0, halfEl: 27 * DEG });
     run(0.2);
-    assert.ok(Math.abs(elOf(g) - flat) < 0.05, 'back where it was');
+    assert.ok(Math.abs(sunk() - flat) < 0.05, 'back where it was');
     h.dispose();
   } finally { Object.assign(hazeBus.heart, save); }
 });

@@ -518,12 +518,16 @@
  * balatro scoreboard in view on top of the video"). Run by core/flow.js from
  * the same events as round 12, never in a theater mode, a take or flow=off.
  *   cut.streak   { n } the hits in a row: +1 on every hit whatever its by
- *                (a shot, a mark's pop, a chain, a pierce, the laser); back to
- *                0 on a press that hits nothing outside a hold, outside a Rush
- *                and while no laser runs (cut.laser.on, lane BLADE's); 0 on a
+ *                (a shot, a mark's pop, a chain, a pierce, the laser). PASS 27
+ *                (owner: "we lose the streak when we get hit, not when we miss
+ *                a shot"): back to 0 when the player is HIT, a bubble that goes
+ *                off by itself at the edge ('pop' by 'edge') or a card that
+ *                arrives uncut ('miss' kind 'card'), outside a hold and its
+ *                catch-up; a press that hits nothing leaves it alone. The count
+ *                toward a Rush (cut.buff.count) follows the same rule. 0 on a
  *                fresh run (no event then)
- *   'streak'     { n, dir: 'up' | 'lost', was }  on every hit (up) and when a
- *                streak of one or more is lost
+ *   'streak'     { n, dir: 'up' | 'lost', was, by }  on every hit (up) and
+ *                when a streak of one or more is lost (by 'bubble' | 'card')
  *   Knobs (read from the lane's params, else the page address): board=on|off
  *   (default on; off restores the HUD of pass 21 exactly), boarddev=x5,lost,
  *   rush (the board held at that multiplier, a lost streak of 14 shown every
@@ -899,5 +903,6 @@ export function createCut() {
   cut.on('bar', (e) => { if (e) flow.hit('cut', !!e.onBeat, e); });   // pass 25: a bar knocked off a barred card is a hit (streak, multiplier, both charges)
   cut.on('wordcut', (e) => { if (e) flow.hit('word', !!e.onBeat, e); });
   cut.on('shot', (e) => { if (e && !e.hit && !e.auto) flow.miss(); });
+  cut.on('miss', (e) => { if (e && e.kind === 'card') flow.pass(); });   // pass 27 (STREAK): a card arrived uncut: the player is hit
   return cut;
 }

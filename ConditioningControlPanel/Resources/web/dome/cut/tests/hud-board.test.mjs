@@ -46,48 +46,72 @@ function rules() {
   return { cut, clock, told, go, hit, miss };
 }
 
-test('round 13: the streak counts every hit whatever destroyed it, and a press that hits nothing loses it', () => {
+test('pass 27: the streak counts every hit whatever destroyed it; a press that hits nothing keeps it, being hit loses it', () => {
   const { cut, told, hit, miss } = rules();
   assert.deepEqual({ ...cut.streak }, { n: 0 });
   hit(); hit(false); hit(true, 'cut'); hit(true, 'wordcut'); hit(true, 'pop', 'chain'); hit(true, 'pop', 'still');
   assert.equal(cut.streak.n, 6);
   assert.deepEqual(told.map((e) => e.dir), ['up', 'up', 'up', 'up', 'up', 'up']);
   assert.deepEqual(told[5], { n: 6, dir: 'up', was: 5 });
-  cut.emit('pop', { id: 'e', by: 'edge', onBeat: false });   // a bubble going off by itself is not a hit and loses nothing
-  cut.emit('pop', { id: 'g', by: 'gaze', onBeat: false });
+  cut.emit('pop', { id: 'g', by: 'gaze', onBeat: false });   // a bubble the gaze popped is not a hit and loses nothing
   assert.equal(cut.streak.n, 6);
-  miss();
+  miss(); miss();   // pass 27: a press that hits nothing no longer ends the streak
+  assert.equal(cut.streak.n, 6);
+  assert.equal(told.length, 6, 'and tells nothing');
+  cut.emit('pop', { id: 'e', by: 'edge', onBeat: false });   // a bubble goes off by itself at the edge: the player is hit
   assert.equal(cut.streak.n, 0);
-  assert.deepEqual(told[told.length - 1], { n: 0, dir: 'lost', was: 6 });
+  assert.deepEqual(told[told.length - 1], { n: 0, dir: 'lost', was: 6, by: 'bubble' });
+  hit(); hit(); hit();
+  cut.emit('miss', { id: 'c', kind: 'card' });   // a card arrives uncut: the player is hit
+  assert.equal(cut.streak.n, 0);
+  assert.deepEqual(told[told.length - 1], { n: 0, dir: 'lost', was: 3, by: 'card' });
+  cut.emit('miss', { id: 'b', kind: 'bubble' });   // only a card's 'miss' is a hit taken
   const n = told.length;
-  miss();   // nothing to lose: no event
+  cut.emit('miss', { id: 'c2', kind: 'card' });   // nothing to lose: no event
+  cut.emit('pop', { id: 'e2', by: 'edge', onBeat: false });
   assert.equal(told.length, n);
   cut.emit('shot', { hand: 'right', hit: null, auto: true });   // a Stream shot's miss costs nothing
   assert.equal(told.length, n);
 });
 
-test('round 13: a miss in a hold, in a Rush or while a laser runs keeps the streak', () => {
+test('pass 27: being hit costs nothing in a hold or its catch-up; in a Rush and while a laser runs it ends the streak, a miss never does', () => {
   const { cut, hit, miss, go, clock } = rules();
   cut.flowDev({ charge: true }); go(0.1);
   for (let i = 0; i < 5; i++) hit();
   assert.ok(cut.stillStart('right'));
   miss();
+  cut.emit('pop', { id: 'e', by: 'edge', onBeat: false });
+  cut.emit('miss', { id: 'c', kind: 'card' });
   assert.equal(cut.streak.n, 5, 'a hold');
+  while (cut.still.on) go(clock.t + 0.05);
+  assert.ok(cut.still.catching, 'the catch-up');
+  cut.emit('pop', { id: 'e', by: 'edge', onBeat: false });
+  cut.emit('miss', { id: 'c', kind: 'card' });
+  assert.equal(cut.streak.n, 5, 'the catch-up');
   go(clock.t + 6);
   cut.flowDev({});
   for (let i = 0; i < RUSH.hits; i++) hit();
   assert.ok(cut.buff.on);
   miss();
-  assert.equal(cut.streak.n, 5 + RUSH.hits, 'a Rush');
+  assert.equal(cut.streak.n, 5 + RUSH.hits, 'a miss in a Rush');
+  const step = cut.mult.step;
+  cut.emit('miss', { id: 'c', kind: 'card' });
+  assert.equal(cut.streak.n, 0, 'a card that arrives uncut in a Rush ends the streak');
+  assert.ok(cut.buff.on, 'the Rush runs on');
+  assert.equal(cut.mult.step, step, 'and the multiplier is left alone');
   // lane BLADE's laser, as the contract names it (arriving at the merge)
   const r = rules();
   for (let i = 0; i < 4; i++) r.hit();
   r.cut.laser = { ready: false, charge: 0, on: true, since: 0, until: 9, left: 1 };
   r.miss();
-  assert.equal(r.cut.streak.n, 4, 'a laser');
+  assert.equal(r.cut.streak.n, 4, 'a miss while the laser runs');
   r.cut.laser.on = false;
   r.miss();
+  assert.equal(r.cut.streak.n, 4, 'a miss with no laser');
+  assert.equal(r.cut.buff.count, 4, 'the count toward a Rush is kept too');
+  r.cut.emit('pop', { id: 'e', by: 'edge', onBeat: false });
   assert.equal(r.cut.streak.n, 0);
+  assert.equal(r.cut.buff.count, 0, 'the count toward a Rush ends with the streak');
 });
 
 test('round 13: no streak in a theater mode, in a take, with flow=off, and a fresh run starts at 0 without an event', () => {
@@ -258,7 +282,10 @@ test('mounted: the board draws in two and the hud with it never draws more than 
   assert.equal(b.corner.draws, 1); assert.equal(b.ui.draws, 2);
   // pass 23 (lane HUD): plus ONE for the charge rails on the picture's sides (the law allows 2 at rest)
   assert.equal(a.rails.draws, 1);
-  assert.ok(visibleDraws(on.field) <= visibleDraws(off.field) + 1, visibleDraws(on.field) + ' > ' + visibleDraws(off.field) + ' + 1');
+  // pass 27 (lane STREAK): plus TWO for the streak bar under the picture's foot (the bar, its digits)
+  assert.equal(a.streakBar.draws, 2);
+  assert.equal(b.streakBar, null, 'board=off builds no streak bar');
+  assert.ok(visibleDraws(on.field) <= visibleDraws(off.field) + 3, visibleDraws(on.field) + ' > ' + visibleDraws(off.field) + ' + 3');
   assert.equal(off.field.getObjectByName('cut-hud-board'), undefined, 'board=off builds nothing');
   // no board in a theater run or a take
   on.cut.setMode('watch'); on.run(0.5);
@@ -268,22 +295,27 @@ test('mounted: the board draws in two and the hud with it never draws more than 
   on.h.dispose(); off.h.dispose();
 });
 
-test('mounted: a lost streak of four or more reads "streak of N" softly; under four it is silent', async () => {
+test('mounted: a lost streak of four or more sinks the board a tier for a moment; the bar shows every loss', async () => {
   const { h, cut, run, field } = await setupHud();
   cut.setPhase('play'); run(0.5);
   const shot = (i) => cut.emit('pop', { id: 'p' + i, onBeat: true, by: 'ray', point: { x: 0, y: 0, z: -3 } });
   for (let i = 0; i < 3; i++) shot(i);
   cut.emit('shot', { hand: 'right', hit: null });
   run(0.5);
-  assert.equal(h.api.state().look.board.losts, 0, 'three: silent');
-  for (let i = 0; i < 10; i++) shot(i);   // under RUSH.hits: a miss in a Rush keeps the streak
+  assert.equal(cut.streak.n, 3, 'pass 27: a missed shot keeps the streak');
+  cut.emit('miss', { id: 'c', kind: 'card' });
   run(0.5);
-  cut.emit('shot', { hand: 'right', hit: null });
+  assert.equal(h.api.state().look.board.losts, 0, 'three: the board is silent');
+  assert.equal(h.api.state().look.streakBar.losses, 1, 'the bar shows it');
+  for (let i = 0; i < 10; i++) shot(i);
+  run(0.5);
+  cut.emit('pop', { id: 'e', by: 'edge', onBeat: false });
   run(0.6);
   assert.equal(h.api.state().look.board.losts, 1);
-  assert.equal(h.api.state().look.board.lost, 'streak of 10', 'the words');
+  assert.equal(h.api.state().look.streakBar.lostWas, 10);
   run(2);
   assert.equal(h.api.state().look.board.lost, null, 'gone after 1.6 s');
+  assert.equal(h.api.state().look.streakBar.lost, -1, 'the bar has closed again');
   assert.equal(cut.streak.n, 0);
   h.dispose();
 });
