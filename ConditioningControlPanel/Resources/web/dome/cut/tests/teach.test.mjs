@@ -21,7 +21,7 @@ test('the words are the brief\'s, lowercase but for Space and F, and none is an 
   assert.equal(TEACH_LINES.readyFlat.join(' '), 'press Space');
   assert.equal(TEACH_LINES.hold.join(' '), 'shoot targets to mark them, the marked targets pop together when time starts again');
   assert.ok(TEACH_LINES.hold.length <= 2, 'the hold prompt breaks into two lines at most');
-  assert.equal(TEACH_LINES.chain.join(' '), 'a popped target pops the nearest target too');
+  assert.equal(TEACH_LINES.chain.join(' '), 'a chain shot jumps to the nearest target');   // pass 27 (CHAIN): the owner's cue for why targets chain
   assert.equal(TEACH_LINES.pierce.join(' '), 'one shot pops every target on its line');
   assert.equal(TEACH_LINES.stream.join(' '), 'hold the trigger to keep shooting on the beat');
   assert.equal(TEACH_LINES.ring.join(' '), 'shots on the beat fill this ring');

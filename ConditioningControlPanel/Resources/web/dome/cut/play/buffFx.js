@@ -14,36 +14,67 @@
  * atlas, already drawn) and the solid line is two uniforms of the aim lines.
  * Nothing is allocated in a frame.
  *
- * Comfort: nothing flashes. An arc rises over BUFF.arcInS and is gone in
+ * Pass 27 (lane CHAIN; the owner: "we should also sho an indicator on why the cards chain togheter"; the arcs of
+ * pass 20 "fire but read faint"). A chain's arc is now its own kind in the same mesh and the same draw: electric
+ * violet (buff.js CHAIN_RGB, never the slow-mo's blue or the Laser's orange), about five times as wide, with a dark
+ * edge under its light so it reads over a bright picture card (the mesh blends premultiplied: light is added, the
+ * dark edge covers; the older thin arcs come out exactly as they did). It RUNS from the target the player shot to
+ * the target it pops, arriving as that one pops (CHAIN.hopS), then holds and fades. The Stillness ready's arcs
+ * (a shape of their own) keep the old thin white gold look.
+ *
+ * Comfort: nothing flashes. A chain's arc brings its light up over BUFF.chainInS (0.3 s) while it runs, twitches at
+ * BUFF.twitchHz and at low motion neither runs nor twitches. An older arc rises over BUFF.arcInS and is gone in
  * BUFF.arcS (slower at low motion, Gentle Visuals), twitching at BUFF.twitchHz
  * (under 3 Hz; steady at low motion); the hands breathe at BUFF.breathHz.
  * ==========================================================================*/
 
-import { BUFF, BUFF_NAMES, arcAlpha, arcJag, nameLook } from './buff.js';
+import { BUFF, BUFF_NAMES, CHAIN_RGB, arcAlpha, arcJag, nameLook, chainAlpha, chainHead, chainFront, chainLife } from './buff.js';
 import { shapeAlpha } from './readyFx.js';   // pass 22 (lane READY): the Stillness ready's slower arc
 
 const ARC_VERT = /* glsl */`
 attribute float aX;
 attribute float aA;
+attribute float aK;
 varying float vX;
 varying float vA;
+varying float vK;
 void main() {
-  vX = aX; vA = aA;
+  vX = aX; vA = aA; vK = aK;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 const ARC_FRAG = /* glsl */`
 uniform vec3 uCore;
 uniform vec3 uGlow;
+uniform vec3 uChainCore;
+uniform vec3 uChainGlow;
 varying float vX;
 varying float vA;
+varying float vK;
 void main() {
   float x = abs(vX);
-  float core = exp(-x * x * 26.0);
-  float glow = exp(-x * x * 3.0) * 0.45;
-  float a = (core + glow) * vA;
-  if (a < 0.003) discard;
-  gl_FragColor = vec4(mix(uGlow, uCore, clamp(core, 0.0, 1.0)), clamp(a, 0.0, 1.0));
+  vec3 col;
+  float light;
+  float cover = 0.0;
+  if (vK < 0.5) {
+    // the older thin arc: light only
+    float core = exp(-x * x * 26.0);
+    float glow = exp(-x * x * 3.0) * 0.45;
+    light = (core + glow) * vA;
+    col = mix(uGlow, uCore, clamp(core, 0.0, 1.0));
+  } else {
+    // pass 27: a chain's arc: a hot line, a violet glow round it and a dark edge under both (cover), so it reads
+    // over a bright picture as well as over a dark one
+    float core = exp(-x * x * 60.0);
+    float glow = exp(-x * x * 4.5);
+    float ink = 1.0 - smoothstep(0.62, 1.0, x);
+    light = (core + glow * 0.95) * vA;
+    col = mix(uChainGlow, uChainCore, clamp(core, 0.0, 1.0));
+    cover = clamp(max(ink * 0.72, glow) * vA, 0.0, 1.0);   // the violet covers too: over a white picture it stays violet
+  }
+  if (light + cover < 0.003) discard;
+  gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
+  gl_FragColor = vec4(gl_FragColor.rgb * clamp(light, 0.0, 1.0), cover);   // premultiplied: light added, cover darkens
 }`;
 
 /**
@@ -54,41 +85,49 @@ void main() {
 export function createArcs({ THREE = null, cap = BUFF.arcs, segs = BUFF.arcSegs } = {}) {
   const per = (segs + 1) * 2;
   const recs = [];
-  for (let i = 0; i < cap; i++) recs.push({ live: false, age: 0, seed: 0, low: false, from: { x: 0, y: 0, z: 0 }, to: { x: 0, y: 0, z: 0 } });
-  const P = new Float32Array(cap * per * 3), X = new Float32Array(cap * per), Al = new Float32Array(cap * per);
+  for (let i = 0; i < cap; i++) recs.push({ live: false, age: 0, seed: 0, low: false, chain: false, shape: null, from: { x: 0, y: 0, z: 0 }, to: { x: 0, y: 0, z: 0 } });
+  const P = new Float32Array(cap * per * 3), X = new Float32Array(cap * per), Al = new Float32Array(cap * per), Kd = new Float32Array(cap * per);
   for (let a = 0; a < cap; a++) for (let i = 0; i <= segs; i++) { X[a * per + i * 2] = -1; X[a * per + i * 2 + 1] = 1; }
   const index = [];
   for (let a = 0; a < cap; a++) for (let i = 0; i < segs; i++) { const v = a * per + i * 2; index.push(v, v + 1, v + 2, v + 1, v + 3, v + 2); }
-  let mesh = null, geo = null, aPos = null, aA = null, U = null;
+  let mesh = null, geo = null, aPos = null, aA = null, aK = null, U = null;
   if (THREE) {
     geo = new THREE.BufferGeometry();
-    aPos = new THREE.BufferAttribute(P, 3); aA = new THREE.BufferAttribute(Al, 1);
-    if (THREE.DynamicDrawUsage != null) { aPos.setUsage(THREE.DynamicDrawUsage); aA.setUsage(THREE.DynamicDrawUsage); }
+    aPos = new THREE.BufferAttribute(P, 3); aA = new THREE.BufferAttribute(Al, 1); aK = new THREE.BufferAttribute(Kd, 1);
+    if (THREE.DynamicDrawUsage != null) { aPos.setUsage(THREE.DynamicDrawUsage); aA.setUsage(THREE.DynamicDrawUsage); aK.setUsage(THREE.DynamicDrawUsage); }
     geo.setAttribute('position', aPos);
     geo.setAttribute('aX', new THREE.BufferAttribute(X, 1));
     geo.setAttribute('aA', aA);
+    geo.setAttribute('aK', aK);
     geo.setIndex(index);
     geo.setDrawRange(0, 0);
-    U = { uCore: { value: new THREE.Color(1, 0.98, 0.93) }, uGlow: { value: new THREE.Color(1, 0.78, 0.38) } };
+    const srgb = (c) => new THREE.Color().setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace);
+    U = { uCore: { value: new THREE.Color(1, 0.98, 0.93) }, uGlow: { value: new THREE.Color(1, 0.78, 0.38) },
+      uChainCore: { value: srgb(CHAIN_RGB.core) }, uChainGlow: { value: srgb(CHAIN_RGB.glow) } };
+    // pass 27: premultiplied (one, one minus source alpha): an arc's light is added as before (its alpha is 0), and a
+    // chain's dark edge covers what is behind it
     const mat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: ARC_VERT, fragmentShader: ARC_FRAG, transparent: true,
-      depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });   // light over the cards it jumps between
+      depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      side: THREE.DoubleSide });   // light over the cards it jumps between
     mat.toneMapped = false;
     mesh = new THREE.Mesh(geo, mat);
     mesh.name = 'cut-buff-arcs';
     mesh.frustumCulled = false;
-    mesh.renderOrder = 9;
+    mesh.renderOrder = 14;   // pass 27 (lane CHAIN): over the cards (8), the cards' burst (11) and the word targets (12, 13): the first house still had the arc under a word
     // visible until drawn once, so warmScene compiles it before play; after that it shows only while an arc lives (three
     // r169 still issues a draw for an empty draw range, so hiding it is what keeps the draw calls at rest unchanged)
     mesh.onAfterRender = () => { drawn = true; };
   }
   let drawn = false;
-  let fired = 0, peak = 0, liveN = 0;
+  let fired = 0, peak = 0, liveN = 0, chainFired = 0;
 
   /** shape (pass 22, lane READY): { inS, lifeS } for a slower arc of its own (the Stillness ready), else the chain's. */
   function fire(from, to, seed = 0, low = false, shape = null) {
     let k = recs.find((q) => !q.live);
     if (!k) k = recs.reduce((m, q) => (q.age > m.age ? q : m));
     k.live = true; k.age = 0; k.seed = seed | 0; k.low = !!low; k.shape = shape && shape.lifeS > 0 ? shape : null;
+    k.chain = !k.shape;   // pass 27: an arc with no shape of its own is a chain's (the wide violet one that runs)
+    if (k.chain) chainFired++;
     k.from.x = from.x; k.from.y = from.y; k.from.z = from.z;
     k.to.x = to.x; k.to.y = to.y; k.to.z = to.z;
     fired++;
@@ -103,8 +142,9 @@ export function createArcs({ THREE = null, cap = BUFF.arcs, segs = BUFF.arcSegs 
     for (const k of recs) {
       if (!k.live) continue;
       k.age += Math.max(0, dt);
-      const a = k.shape ? shapeAlpha(k.age, k.shape) : arcAlpha(k.age, k.low);
-      if (!(a > 0) && k.age > (k.shape ? k.shape.inS : BUFF.arcInS)) { k.live = false; continue; }
+      const a = k.shape ? shapeAlpha(k.age, k.shape) : k.chain ? chainAlpha(k.age, k.low) : arcAlpha(k.age, k.low);
+      if (k.chain ? k.age >= chainLife(k.low) : (!(a > 0) && k.age > (k.shape ? k.shape.inS : BUFF.arcInS))) { k.live = false; continue; }
+      const head = k.chain ? chainHead(k.age, k.low) : 1;
       // the straight line, and two ways square to it (one facing the eye) for the jag
       let dx = k.to.x - k.from.x, dy = k.to.y - k.from.y, dz = k.to.z - k.from.z;
       const len = Math.hypot(dx, dy, dz) || 1e-3;
@@ -114,7 +154,7 @@ export function createArcs({ THREE = null, cap = BUFF.arcs, segs = BUFF.arcSegs 
       const ul = Math.hypot(ux, uy, uz) || 1; ux /= ul; uy /= ul; uz /= ul;
       const vx = dy * uz - dz * uy, vy = dz * ux - dx * uz, vz = dx * uy - dy * ux;
       const twitch = k.low ? 0 : Math.floor(k.age * BUFF.twitchHz);
-      const J = BUFF.jag * len;
+      const J = (k.chain ? BUFF.chainJag : BUFF.jag) * len;
       for (let i = 0; i <= segs; i++) {
         const s = i / segs, env = Math.sin(Math.PI * s);
         const ju = (arcJag(k.seed + twitch * 977, i) - 0.5) * 2 * J * env, jv = (arcJag(k.seed + 31 + twitch * 977, i) - 0.5) * J * env;
@@ -130,13 +170,16 @@ export function createArcs({ THREE = null, cap = BUFF.arcs, segs = BUFF.arcSegs 
         const qx = px[i] - eye.x, qy = py[i] - eye.y, qz = pz[i] - eye.z;
         let sx = ty * qz - tz * qy, sy = tz * qx - tx * qz, sz = tx * qy - ty * qx;
         const sl = Math.hypot(sx, sy, sz) || 1;
-        const w = BUFF.arcW * Math.max(0.5, Math.hypot(qx, qy, qz));
+        const sI = i / segs;
+        let w = (k.chain ? BUFF.chainW : BUFF.arcW) * Math.max(0.5, Math.hypot(qx, qy, qz));
+        if (k.chain && head < 1) { const hd = (sI - head) / 0.14; w *= 1 + BUFF.chainHeadK * Math.exp(-hd * hd); }   // the running head is wider
         sx *= w / sl; sy *= w / sl; sz *= w / sl;
         const v = base + i * 2, o = v * 3;
         P[o] = px[i] - sx; P[o + 1] = py[i] - sy; P[o + 2] = pz[i] - sz;
         P[o + 3] = px[i] + sx; P[o + 4] = py[i] + sy; P[o + 5] = pz[i] + sz;
-        const al = a * (0.55 + 0.45 * Math.sin(Math.PI * i / segs));
+        const al = k.chain ? a * chainFront(sI, head) : a * (0.55 + 0.45 * Math.sin(Math.PI * i / segs));
         Al[v] = al; Al[v + 1] = al;
+        Kd[v] = k.chain ? 1 : 0; Kd[v + 1] = Kd[v];
       }
       n++;
     }
@@ -145,14 +188,14 @@ export function createArcs({ THREE = null, cap = BUFF.arcs, segs = BUFF.arcSegs 
     if (geo) {
       geo.setDrawRange(0, n * segs * 6);
       mesh.visible = n > 0 || !drawn;
-      if (n) { aPos.needsUpdate = true; aA.needsUpdate = true; }
+      if (n) { aPos.needsUpdate = true; aA.needsUpdate = true; aK.needsUpdate = true; }
     }
     return n;
   }
   return {
     mesh, fire, aim, step,
     live: () => liveN,
-    stats: () => ({ fired, live: liveN, peak }),
+    stats: () => ({ fired, live: liveN, peak, chain: chainFired, ages: recs.filter((q) => q.live && q.chain).map((q) => Math.round(q.age * 1000) / 1000) }),
     clear() { for (const k of recs) k.live = false; liveN = 0; if (geo) { geo.setDrawRange(0, 0); mesh.visible = !drawn; } },
     setColours(core, glow) {
       if (!U || !THREE) return;

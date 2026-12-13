@@ -9,11 +9,12 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { registerHooks } from 'node:module';
-import { createCut, makeGrid, MULT, RUSH, CHAIN, PIERCE, STREAM } from '../core/contract.js';
+import { createCut, makeGrid, MULT, RUSH, PIERCE, STREAM } from '../core/contract.js';
 import { createAudio } from '../core/audio.js';
 import { aimBall, aimCone } from '../play/rules.js';
 import {
   BUFF, BUFF_NAMES, aimWide, gridStep, snapDelay, rushTarget, approach, nameLook, arcAlpha, arcJag, chainNear, pierceAt, createStream,
+  CHAIN, chainLife,   // pass 27 (CHAIN): the play lane's chain (the contract's rule, a longer beat between the pops)
 } from '../play/buff.js';
 import { createArcs } from '../play/buffFx.js';
 import { TOKENS } from '../play/text.js';
@@ -100,8 +101,15 @@ test('an arc rises, is gone in about a quarter of a second (slower when gentle),
   const arcs = createArcs({});
   arcs.fire({ x: 0, y: 0, z: -2 }, { x: 1, y: 0, z: -2.5 }, 3);
   assert.equal(arcs.step(0.01, { x: 0, y: 0, z: 0 }), 1);
+  // pass 27 (CHAIN): an arc with no shape of its own is a chain's, and that one stays to be read (chainLife)
   for (let i = 0; i < 40; i++) arcs.step(1 / 60, { x: 0, y: 0, z: 0 });
+  assert.equal(arcs.live(), 1, 'a chain arc still reads after two thirds of a second');
+  for (let i = 0; i < Math.ceil(chainLife() * 60); i++) arcs.step(1 / 60, { x: 0, y: 0, z: 0 });
   assert.equal(arcs.live(), 0, 'gone');
+  // an arc with a shape of its own (the Stillness ready's) keeps its own short life
+  arcs.fire({ x: 0, y: 0, z: -2 }, { x: 1, y: 0, z: -2.5 }, 3, false, { inS: 0.05, lifeS: 0.3 });
+  for (let i = 0; i < 30; i++) arcs.step(1 / 60, { x: 0, y: 0, z: 0 });
+  assert.equal(arcs.live(), 0, 'a shaped arc is gone in its own time');
 });
 
 test('a held trigger: one shot per new step of the grid, none once let go', () => {

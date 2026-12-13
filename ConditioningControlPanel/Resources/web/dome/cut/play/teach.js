@@ -75,7 +75,7 @@ export const TEACH_LINES = Object.freeze({
   ready: Object.freeze(['squeeze this grip']),
   readyFlat: Object.freeze(['press Space']),
   hold: Object.freeze(['shoot targets to mark them, the marked targets', 'pop together when time starts again']),
-  chain: Object.freeze(['a popped target pops the nearest target too']),
+  chain: Object.freeze(['a chain shot jumps to the nearest target']),
   pierce: Object.freeze(['one shot pops every target on its line']),
   stream: Object.freeze(['hold the trigger to keep shooting on the beat']),
   ring: Object.freeze(['shots on the beat fill this ring']),

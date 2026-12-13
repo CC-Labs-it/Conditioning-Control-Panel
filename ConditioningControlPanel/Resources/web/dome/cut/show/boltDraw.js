@@ -34,7 +34,7 @@ const VERT = /* glsl */`
 attribute vec4 iHead;     // far end xyz, half width (m)
 attribute vec4 iTail;     // near end xyz, colour share
 attribute vec4 iLook;     // leader time, brightness, decay (negative: restroke), life
-uniform float uTime, uLow, uEmber;
+uniform float uTime, uLow, uEmber, uWide;
 varying vec2 vQ;
 varying vec2 vLen;
 varying float vEnv, vHue, vHot;
@@ -64,7 +64,7 @@ void main() {
   vec3 dirA = len > 1e-5 ? along / len : vec3(0.0, 1.0, 0.0);
   vec3 mid = mix(t.xyz, h.xyz, 0.5);
   vec3 across = normalize(cross(dirA, normalize(mid)) + vec3(1e-6, 0.0, 0.0));
-  float w = iHead.w;
+  float w = iHead.w * uWide;   // pass 27 (lane CHAIN): wider while a Rush runs (show/rushFire.js seamBoost)
   // position.x 0 .. 1 from a half width behind the near end (its round cap) to the far end; position.y across
   vec3 p = mix(t.xyz - dirA * w, h.xyz, position.x) + across * position.y * w;
   vQ = vec2(position.x * (len + w) - w, position.y);
@@ -75,6 +75,7 @@ void main() {
 const FRAG = /* glsl */`
 uniform vec3 uA, uB;
 uniform float uGain;
+uniform float uInk;
 varying vec2 vQ;
 varying vec2 vLen;
 varying float vEnv, vHue, vHot;
@@ -94,6 +95,8 @@ void main() {
   vec3 c = col * lit + vec3(core * 0.3 * vHot * e);          // only the thin core goes toward white, while it flashes
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
+  // pass 27 (lane CHAIN): the share of what is behind that the bolt covers (0 at rest: light only, as it always was)
+  gl_FragColor.a = uInk * clamp(e, 0.0, 1.0) * pow(max(0.0, 1.0 - d2), 2.0);
 }`;
 
 /**
@@ -109,12 +112,12 @@ export function createSeamDraw({ THREE, parent, tone = null, max = 480 }) {
   const U = {
     uA: { value: new THREE.Color(1, 0.41, 0.71) },
     uB: { value: new THREE.Color(0.62, 0.36, 1) },
-    uTime: { value: 0 }, uLow: { value: 0 }, uGain: { value: 1 }, uEmber: { value: 1 },
+    uTime: { value: 0 }, uLow: { value: 0 }, uGain: { value: 1 }, uEmber: { value: 1 }, uWide: { value: 1 }, uInk: { value: 0 },
   };
   if (tone && tone.accent && tone.accent.isColor) U.uA.value.copy(tone.accent);
   const mat = new THREE.ShaderMaterial({
     uniforms: U, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, depthTest: true,
-    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, side: THREE.DoubleSide,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, side: THREE.DoubleSide,   // alpha 0 = light only
   });
   mat.toneMapped = false;
   const mesh = new THREE.Mesh(quad, mat);
