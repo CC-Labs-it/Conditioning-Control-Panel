@@ -207,6 +207,7 @@ import { TARGET } from './targetLook.js';
 import { heartFaceDeg, hazeBus } from '../haze/bus.js';   // round 6 (lane TUNE): where the video hangs, for the own plan's spread; round 8 (FAR): its distance
 import { BIRTH, birthLook, birthMotes, strengthFor, kickAt, toneRGB, approachBeatsFor, pictureK, towardMiddle } from './birth.js';   // round 10 (BIRTH)
 import { CHARGE, multOf, bookMul, hangPoint, ageAt, finishShare, releaseRate, payloadMark, edgePower, easeTo, chargeShown } from './still.js';   // pass 20 (STILL)
+import { createReadyFx, stillHand, STILL_HAND, READY } from './readyFx.js';   // pass 22 (READY): the left grip's Stillness, its ready burst and breath
 import { createMarkFx } from './markFx.js';   // pass 20 (STILL): the marks' light lines (one draw), the seals and the charge ring
 import { along, headRadius } from './shotFx.js';
 
@@ -353,7 +354,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     // round 10 (BIRTH): the births (on a kick, the motes they gathered), the targets a full pool turned away, the flight
     births: { bubble: 0, card: 0, kick: 0, motes: 0 }, dropped: { bubble: 0, card: 0 }, peak: { bubbles: 0, cards: 0, lent: 0 },
     // pass 20 (STILL): squeezes that began a hold or were refused, marks taken and popped, holds cancelled, phrases booked
-    still: { starts: 0, refused: 0, marks: 0, pops: 0, payloads: 0, cancels: 0, phrases: 0, catchEdges: 0 } };
+    still: { starts: 0, refused: 0, marks: 0, pops: 0, payloads: 0, cancels: 0, phrases: 0, catchEdges: 0, otherGrip: 0 } };
   let seq = 0, ghostSeq = 0, cardSeq = 0, frames = 0;
   // round 10 (BIRTH): the beats a bubble flies in on this run's difficulty, read at the start of each run (and while
   // no run plays, when the picker sets the difficulty or the mode); birthOn is a probe's switch to compare the cost
@@ -1298,7 +1299,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       _tp.y = a.origin.y + a.dir.y * CHARGE.flatM - CHARGE.flatOff - TEACH.flatDownM;
       return TEACH.flatH;
     }
-    const p = nameHand();
+    const lh = presenting && id !== 'chain' && id !== 'pierce' && id !== 'stream' ? ctls.find((q) => q.hand === STILL_HAND && q.valid) : null;   // pass 22
+    const p = lh ? lh.o : nameHand();
     if (!p) return 0;
     _tp.x = p.x; _tp.y = p.y + TEACH.upM; _tp.z = p.z;
     return TEACH.h;
@@ -1525,7 +1527,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     if (!h.ctl || typeof h.ctl.addEventListener !== 'function') continue;
     const on = (e) => { const s = e && e.data && e.data.handedness; if (s === 'left' || s === 'right') h.hand = s; };
     const press = () => { if (cut.phase === 'play' && xr.presenting) h.pressed = (h.pressed || 0) + 1; };
-    const squeeze = () => { if (cut.phase === 'play' && xr.presenting) squeezeStill(h.hand); };   // pass 20 (STILL): the grip
+    const squeeze = () => { if (cut.phase === 'play' && xr.presenting) { if (stillHand(h.hand)) squeezeStill(h.hand); else st.still.otherGrip++; } };   // pass 20 (STILL): the grip; pass 22: the left one
     const lift = () => stream.release(h.hand);   // pass 20 (BUFF): the trigger let go ends its Stream
     h.ctl.addEventListener('connected', on);
     h.ctl.addEventListener('selectstart', press);
@@ -1869,7 +1871,18 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   const MCOL = { seal: C.pale, pip: C.gold, head: C.white };
   const CCOL = { track: C.pale, dot: [0, 0, 0], ready: C.gold };
   const _cp = V();
-  let chargeK = 0, readyK = 0, ringK = 0;
+  let chargeK = 0, readyK = 0, ringK = 0, breathK = 0;
+  // pass 22 (READY): the burst on the ready moment, the breath while ready (readyFx.js), on this layer and BUFF's arcs
+  const readyFx = createReadyFx();
+  const RCOL = { ring: C.gold, spark: C.pale };
+  offs.push(cut.on('charge', (e) => { if (e && e.ready && chargeShown(cut)) readyFx.start(); else if (e && !e.ready) readyFx.stop(); }));
+  offs.push(cut.on('phase', (ph) => { if (ph !== 'play') readyFx.stop(); }));
+  function chargeAt(p, d, r, dt) {
+    RCOL.ring = C.gold; RCOL.spark = C.pale;
+    const b = readyFx.draw(sprites, arcs, p, d, eye, r, cut.grid, cut.time(), dt, isLow(), RCOL, !!cut.still.ready && !cut.still.on, ringK);
+    breathK = b * readyK;
+    markFx.charge(sprites, p, eye, r * (1 + READY.breathR * breathK), chargeK, readyK * (1 - READY.breathA * 0.5 + READY.breathA * breathK), CCOL, ringK);
+  }
   function stillSprites(dt, presenting) {
     MCOL.seal = C.pale; MCOL.pip = C.gold; MCOL.head = C.white; CCOL.track = C.pale; CCOL.ready = C.gold;
     markFx.draw(sprites, eye, dt, isLow(), MCOL);
@@ -1880,10 +1893,11 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     if (!(ringK > 0.003)) return;
     for (let q = 0; q < 3; q++) CCOL.dot[q] = C.accent[q] + (C.gold[q] - C.accent[q]) * readyK;
     if (presenting) {
+      // pass 22: the ring lives at the left hand only (the grip that starts the Stillness)
       for (const h of ctls) {
-        if (!h.valid) continue;
+        if (!h.valid || h.hand !== STILL_HAND) continue;
         _cp.x = h.o.x + h.d.x * CHARGE.forward; _cp.y = h.o.y + h.d.y * CHARGE.forward; _cp.z = h.o.z + h.d.z * CHARGE.forward;
-        markFx.charge(sprites, _cp, eye, CHARGE.r, chargeK, readyK, CCOL, ringK);
+        chargeAt(_cp, h.d, CHARGE.r, dt);
       }
       return;
     }
@@ -1891,7 +1905,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     if (!a.on) return;
     // the flat page: a small ring a little right of and below the pointer
     _cp.x = a.origin.x + a.dir.x * CHARGE.flatM + CHARGE.flatOff; _cp.y = a.origin.y + a.dir.y * CHARGE.flatM - CHARGE.flatOff; _cp.z = a.origin.z + a.dir.z * CHARGE.flatM;
-    markFx.charge(sprites, _cp, eye, CHARGE.rFlat, chargeK, readyK, CCOL, ringK);
+    chargeAt(_cp, null, CHARGE.rFlat, dt);   // pass 22: the burst's ring and the breath, no arc on the flat page
   }
   /** Round 10: the ripening ring's colour, the pale mixed toward the room's tone by its birth's share (0 none). */
   const _rc = [0, 0, 0];
@@ -2051,12 +2065,12 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
         shotFx: { ...shots.stats(), now: shots.now() }, flights: flights.filter((f) => f.live).length, screens: screens ? screens.length : 0, juiceK,
         screenMm: Math.round(Math.hypot(sum.x, sum.y, sum.z) * SHAKE.screenK * 10000) / 10,
         // pass 20 (STILL): the hold's counts, the marks hanging, the lines' draw, the charge ring as shown
-        still: { ...st.still, hanging: flights.filter((f) => f.live && f.mark >= 0).length, fx: markFx.stats(), ring: Math.round(ringK * 1000) / 1000,
+        still: { ...st.still, hanging: flights.filter((f) => f.live && f.mark >= 0).length, fx: markFx.stats(), ring: Math.round(ringK * 1000) / 1000, ready: readyFx.stats(), breath: Math.round(breathK * 1000) / 1000,
           charge: Math.round(chargeK * 1000) / 1000, ready: Math.round(readyK * 1000) / 1000, mult: multOf(cut) },
         teach: teach.stats() };   // pass 21 (TEACH): the prompt shown now, its strength, the device's counts
     },
     /** Pass 20 (STILL), for a probe: a grip squeeze now (true when a hold began), and the marks as drawn. */
-    squeeze(hand = 'right') { const ok = cut.stillStart(hand); if (!ok) st.still.refused++; return ok; },
+    squeeze(hand = STILL_HAND) { const ok = cut.stillStart(hand); if (!ok) st.still.refused++; return ok; },   // pass 22: the left by default (a probe drives the contract; the controllers' right grip is refused in the handler)
     marks() { return { slots: markFx.now(), flights: flights.filter((f) => f.live && f.mark >= 0).map((f) => ({ i: f.mark, type: f.type, id: f.type === 'word' ? f.wid : f.id, popT: f.popT, fin: f.fin, head: { ...f.hd }, point: { ...f.point } })) }; },
     /** The renderer's draw calls in the last frame drawn (the whole page, not this lane alone). */
     drawCalls() { return renderer && renderer.info ? renderer.info.render.calls : null; },

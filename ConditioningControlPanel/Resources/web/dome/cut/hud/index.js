@@ -64,6 +64,8 @@ import { createRush, RUSH_CHOICES, RUSH_DEFAULT } from './rush.js';
 import { WAVE, WAVE_CHOICES, WAVE_DEFAULT, createKicks, createTargets, kicksAhead, curvesAhead, hitEnv, sectionAt, hueKeys, neon, createLagEstimate } from './wave.js';
 import { createWaveLook, PARTICLES } from './waveLook.js';
 import { heartDropDeg, heartFaceDeg, hazeBus } from '../haze/bus.js';
+import { barAt, breathOf } from '../play/readyFx.js';   // pass 22 (lane READY): the Stillness mark breathes with the hand's ring
+const _bar = { bar: 0, phase: 0 };
 import { createCorner } from './corner.js';   // round 8 (lane FAR): the quiet score at the video's top left corner
 import { tonePalette } from '../sync/tone.js';
 import { createQuietChoice, quietWave, QUIET, hudParts } from './quiet.js';   // round 9 (lane HOUSE): the quiet hud
@@ -346,6 +348,7 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
     view.chargeOn = cut.flowOn && parts.meter && !cut.recording ? 1 : 0;
     view.charge = cut.still.on || cut.still.catching ? 0 : cut.still.charge;
     view.ready = cut.still.ready ? 1 : 0;
+    view.breath = cut.still.ready && !cut.still.on ? breathOf(barAt(cut.grid, t, _bar).phase, low > 0.5) : 0;   // pass 22 (READY): with the hand's ring
     ui.frame(dt, view);
     const tot = total.frame(dt, cut.score ? cut.score.score : 0);
     if (tot) P20.totals = total.stats.shown;
