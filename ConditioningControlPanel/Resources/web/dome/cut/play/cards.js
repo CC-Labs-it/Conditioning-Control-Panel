@@ -579,7 +579,7 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
     const hw = DECK.hw * s, view = viewScale(eyeDist(px, py, pz));
     const m = motionK();
     const vivid = colourOf(k);
-    fx.ring(px, py, pz, hw * 0.25, hw * 1.15, 0.006 * view, 0.3, C.pale, 0.5);
+    fx.ring(px, py, pz, hw * 0.2, hw * 0.7, 0.005 * view, 0.26, C.pale, 0.38);
     const cnt = Math.round(10 * Math.max(0.4, m));
     for (let j = 0; j < cnt; j++) {
       const along = (fx.rand() * 2 - 1) * hw, sp = (0.35 + 0.5 * fx.rand()) * view;

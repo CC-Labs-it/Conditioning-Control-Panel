@@ -712,12 +712,17 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     const c = _wc, d = c.wdist;
     const dx = d * Math.tan(az * DEG25), dy = d * Math.tan(el * DEG25);
     _wp.x = c.wbase.x + c.r.x * dx + c.u.x * dy - eye.x; _wp.y = c.wbase.y + c.r.y * dx + c.u.y * dy - eye.y; _wp.z = c.wbase.z + c.r.z * dx + c.u.z * dy - eye.z;
-    const L = Math.hypot(_wp.x, _wp.y, _wp.z) || 1;
-    const lim = Math.cos(SPREAD.gapDeg * DEG25);
-    const near = (q) => { const qx = q.x - eye.x, qy = q.y - eye.y, qz = q.z - eye.z; return (_wp.x * qx + _wp.y * qy + _wp.z * qz) / (L * (Math.hypot(qx, qy, qz) || 1)) > lim; };
-    for (const b of bubbles) if (b.state === 'live' && near(b.q)) { st.special.dartsRefused++; return false; }
-    for (const o of cardRecs) if (o !== c && o.state === 'up' && near(o.pos)) { st.special.dartsRefused++; return false; }
+    _wL = Math.hypot(_wp.x, _wp.y, _wp.z) || 1;
+    for (const b of bubbles) if (b.state === 'live' && wildNear(b.q)) { st.special.dartsRefused++; return false; }
+    for (const o of cardRecs) if (o !== c && o.state === 'up' && wildNear(o.pos)) { st.special.dartsRefused++; return false; }
     return true;
+  }
+  let _wL = 1;
+  const WILD_GAP_COS = Math.cos(SPREAD.gapDeg * DEG25);
+  /** Whether the target at q is nearer than the spread's gap (as the eye sees it) to the landing place in _wp. */
+  function wildNear(q) {
+    const qx = q.x - eye.x, qy = q.y - eye.y, qz = q.z - eye.z;
+    return (_wp.x * qx + _wp.y * qy + _wp.z * qz) / (_wL * (Math.hypot(qx, qy, qz) || 1)) > WILD_GAP_COS;
   }
   /** A wild card's place at field time t: its own way (c.pos as the path gives it) plus its darting offset. */
   function wildPlace(c, t) {
