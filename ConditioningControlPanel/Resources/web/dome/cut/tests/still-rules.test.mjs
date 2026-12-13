@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { PLAY, STILL, createCut } from '../core/contract.js';
 import { bookHit, PITCH_STEPS } from '../play/rules.js';
 import { along, FEEL } from '../play/shotFx.js';
-import { MARK, CHARGE, multOf, bookMul, hangPoint, ageAt, finishShare, releaseRate, payloadMark, edgePower, sealRadius, easeTo, chargeDots, chargeShown } from '../play/still.js';
+import { MARK, CHARGE, multOf, bookMul, ageAt, streakShare, fxRate, streakBase, releaseRate, payloadMark, edgePower, sealRadius, easeTo, chargeDots, chargeShown } from '../play/still.js';
 
 const fresh = () => ({ score: 0, combo: 0, best: 0, pops: 0, cuts: 0, misses: 0, words: 0 });
 
@@ -37,17 +37,33 @@ test('the multiplier in force is cut.mult.x in play with the rules on, and 1 off
   assert.equal(multOf(null), 1);
 });
 
-test('a marked comet hangs just short of its target, more short far out, and never past half its way', () => {
-  const o = { x: 0, y: 0, z: 0 };
-  for (const L of [0.5, 1, 2, 4, 6]) {
-    const p = { x: 0, y: 0, z: -L };
-    const h = hangPoint(o, p);
-    const gap = L + h.z;
-    assert.ok(gap > 0, 'short at ' + L);
-    assert.ok(gap <= MARK.gapMax + 1e-9 && gap <= L / 2 + 1e-9, 'not far short at ' + L + ': ' + gap.toFixed(3));
-    assert.ok(Math.abs(h.x) < 1e-12 && Math.abs(h.y) < 1e-12, 'on its line');
-  }
-  assert.ok(-6 - hangPoint(o, { x: 0, y: 0, z: -6 }).z < -1 - hangPoint(o, { x: 0, y: 0, z: -1 }).z, 'further short far out');
+test('pass 24: a released shot streaks from its share at the hold end to its target, arriving exactly on its pop', () => {
+  assert.equal(streakShare(9.9, 0.4, 10, 10.1), 0.4, 'in the hold it keeps its share');
+  assert.equal(streakShare(10, 0.4, 10, 10.1), 0.4);
+  const mid = streakShare(10.05, 0.4, 10, 10.1);
+  assert.ok(mid > 0.4 && mid < 0.4 + 0.6 * 0.5 + 1e-9, 'accelerating: under half its way at half the time ' + mid);
+  assert.ok(Math.abs(streakShare(10.1, 0.4, 10, 10.1) - 1) < 1e-9, 'on its target at its pop');
+  assert.equal(streakShare(10.3, 0.4, 10, 10.1), 1);
+  assert.ok(Math.abs(streakShare(10.05, 0.4, 10, 10.1, true) - 0.7) < 1e-9, 'motion low: an even pace, no stretch');
+  assert.equal(streakShare(10.05, 0.4, 10, Infinity), 0.4, 'no pop time yet: it holds');
+  let last = 0;
+  for (let t = 9.9; t <= 10.2; t += 0.005) { const v = streakShare(t, 0.3, 10, 10.12); assert.ok(v >= last - 1e-12, 'never back'); last = v; }
+});
+
+test('pass 24: the fx clock is the field\'s slow rate while a hold runs and normal speed the moment it ends', () => {
+  assert.equal(fxRate({ on: true, rate: 0.03 }), 0.03);
+  assert.equal(fxRate({ on: true, rate: 0.5 }), 0.5, 'eases in with the field');
+  assert.equal(fxRate({ on: false, catching: true, rate: 0.03 }), 1, 'the release plays at normal speed');
+  assert.equal(fxRate({ on: false, catching: true, rate: 2.2 }), 1, 'never the catch-up\'s hurry');
+  assert.equal(fxRate({ on: true, rate: 0 }), 1, 'a bad rate never freezes the fx');
+  assert.equal(fxRate(null), 1);
+});
+
+test('pass 24: in the release the light line shrinks to a streak behind the head; motion low keeps the whole line', () => {
+  assert.ok(Math.abs(streakBase(0.9, 4) - (0.9 - MARK.streakM / 4)) < 1e-12);
+  assert.equal(streakBase(0.1, 4), 0, 'never behind the hand');
+  assert.equal(streakBase(0.9, 4, true), 0, 'motion low: no stretch');
+  assert.equal(streakBase(0.9, 0), 0);
 });
 
 test('ageAt is the inverse of the shot\'s own easing, so a comet is held exactly where it should be', () => {
@@ -59,11 +75,7 @@ test('ageAt is the inverse of the shot\'s own easing, so a comet is held exactly
   assert.ok(FEEL.launchEase > 0);
 });
 
-test('the release: a comet finishes over MARK.finishS ending on its pop, the pitch climbs the combo\'s ladder per mark', () => {
-  assert.equal(finishShare(10 - MARK.finishS - 0.01, 10), 0);
-  assert.ok(Math.abs(finishShare(10 - MARK.finishS / 2, 10) - 0.5) < 1e-9);
-  assert.equal(finishShare(10, 10), 1);
-  assert.equal(finishShare(10, Infinity), 0, 'no pop time yet: it hangs');
+test('the release: the pitch climbs the combo\'s ladder per mark', () => {
   const r = [0, 1, 2, 3, 4, 5, 6, 7].map(releaseRate);
   for (let i = 1; i < r.length; i++) assert.ok(r[i] >= r[i - 1], 'never lower than the one before');
   assert.equal(r[0], PITCH_STEPS[0]);

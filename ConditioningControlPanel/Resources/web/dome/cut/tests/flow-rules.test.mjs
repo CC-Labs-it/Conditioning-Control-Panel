@@ -2,7 +2,7 @@
 // field time, marks, release) and the Rush buff. No browser, no lane.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createCut, makeGrid, MULT, STILL, RUSH, PHRASE, releaseTimes, holdLag } from '../core/contract.js';
+import { createCut, makeGrid, MULT, STILL, RUSH, PHRASE, releaseTimes, holdLag, RELEASE, flightShare, mostInWindow } from '../core/contract.js';
 import { muffleHz, MUFFLE } from '../core/audio.js';
 
 // a cut on a 120 BPM grid whose clock the test moves by hand
@@ -126,7 +126,7 @@ test('the field rate is slow in the hold and over 1 while it catches up', () => 
   assert.ok(cut.still.rate > 1.5, 'rate ' + cut.still.rate);
 });
 
-test('a shot marks in a hold; the marks pop in order, half a beat apart, the last on a beat', () => {
+test('pass 24: a shot marks in a hold; at its end the marks pop in order on the spot, all within a quarter second', () => {
   const { cut, hit, go, clock, told } = setup();
   for (let i = 0; i < STILL.chargeHits; i++) hit();
   clock.t = 0.3; cut.stillStart('right');
@@ -138,31 +138,65 @@ test('a shot marks in a hold; the marks pop in order, half a beat apart, the las
   assert.equal(cut.still.marks, 4);
   assert.equal(cut.marked('card', 'c1'), true);
   assert.equal(cut.marked('card', 'zz'), false);
-  go(5);
+  // the field from the hold's end to the last pop: it stands still (every marked target where the hold left it)
+  const fts = [];
+  for (let t = 0.32; t < 5; t += 0.01) { go(t); fts.push({ t, ft: cut.fieldTime(), on: cut.still.on }); }
   const rel = told.find((e) => e.name === 'release');
   assert.equal(rel.n, 4);
   assert.ok(Math.abs(rel.t - 2.5) < 1e-9);
   const pops = told.filter((e) => e.name === 'markpop');
   assert.deepEqual(pops.map((p) => p.type + ':' + p.id), ['bubble:7', 'card:c1', 'word:w1', 'card:c2']);
-  // four marks: half a beat of breath, then 2.75, 3.0, 3.25, 3.5 (the last on a beat)
-  assert.deepEqual(pops.map((p) => +p.t.toFixed(3)), [2.75, 3, 3.25, 3.5]);
-  assert.deepEqual(pops.map((p) => p.mul), [1, 1.5, 2, 2.5]);
+  assert.ok(Math.abs(pops[0].t - (2.5 + RELEASE.streakS)) < 1e-9, 'the first lands as the shots streak in');
+  assert.ok(pops[3].t <= 2.5 + RELEASE.spanS + 1e-9, 'the last within the quarter second: ' + pops[3].t);
+  for (let i = 1; i < 4; i++) assert.ok(pops[i].t > pops[i - 1].t, 'a ripple, in firing order');
+  assert.ok(Math.abs(rel.last - pops[3].t) < 1e-9);
+  assert.deepEqual(pops.map((p) => p.mul), [1, 1.5, 2, 2.5], 'the scoring per mark is kept');
   assert.equal(pops[3].last, true);
+  const still = fts.filter((q) => q.t >= 2.5 + 0.011 && q.t <= pops[3].t - 1e-6);
+  assert.ok(still.length >= 10);
+  for (const q of still) assert.ok(Math.abs(q.ft - still[0].ft) < 1e-9, 'the field stands still at ' + q.t.toFixed(2));
+  const after = fts.find((q) => q.t > pops[3].t + 0.1);
+  assert.ok(after.ft > still[0].ft, 'and catches the song up after the last pop');
+  assert.ok(rel.catchEnd > pops[3].t, 'the catch-up starts from the last pop');
   assert.equal(cut.marked('card', 'c1'), false);
   const ends = told.filter((e) => e.name === 'still');
   assert.deepEqual(ends.map((e) => e.on), [true, false]);
   assert.equal(ends[1].cancelled, undefined);
+  assert.equal(cut.fieldTime(), cut.time(), 'rejoined exactly');
 });
 
-test('an odd count starts on the release itself; the cap holds', () => {
-  assert.deepEqual(releaseTimes(10, 1, 0.5), [10]);
-  assert.deepEqual(releaseTimes(10, 3, 0.5), [10, 10.25, 10.5]);
-  assert.deepEqual(releaseTimes(10, 2, 0.5), [10.25, 10.5]);
+test('pass 24: release times: firing order, the last inside RELEASE.spanS, never more than 4 pops in 60 ms; the cap holds', () => {
+  assert.deepEqual(releaseTimes(10, 0), []);
+  assert.deepEqual(releaseTimes(10, 1), [10 + RELEASE.streakS]);
+  for (let n = 1; n <= STILL.maxMarks; n++) {
+    const r = releaseTimes(10, n);
+    assert.equal(r.length, n);
+    assert.ok(r[0] > 10, 'never on the hold\'s end itself (the shots streak in first)');
+    assert.ok(r[n - 1] <= 10 + RELEASE.spanS + 1e-9, n + ' marks: last at ' + r[n - 1]);
+    for (let i = 1; i < n; i++) assert.ok(r[i] - r[i - 1] >= RELEASE.gapMinS - 1e-9, 'a ripple, never a stack');
+    assert.ok(mostInWindow(r, 0.06) <= 4, n + ' marks: ' + mostInWindow(r, 0.06) + ' pops in 60 ms');
+  }
+  assert.equal(mostInWindow([0, 0.01, 0.02, 0.03, 0.04]), 5, 'the counter itself');
   const { cut, hit, clock } = setup();
   for (let i = 0; i < STILL.chargeHits; i++) hit();
   clock.t = 0.3; cut.stillStart('right');
   for (let i = 0; i < STILL.maxMarks; i++) assert.equal(cut.mark({ type: 'bubble', id: i }), true);
   assert.equal(cut.mark({ type: 'bubble', id: 99 }), false);
+});
+
+test('pass 24: a shot in the hold flies slowed and never arrives; an early one covers most of the way, a late one a little', () => {
+  const since = 1, until = 3.4;
+  assert.equal(flightShare(1, 1, since, until), 0, 'at the press');
+  const early = flightShare(until, since, since, until);
+  assert.ok(Math.abs(early - RELEASE.reach) < 1e-9 && early < 1, 'the first moment\'s shot: ' + early);
+  const mid = flightShare(until, 2.2, since, until);
+  assert.ok(mid > 0.3 && mid < 0.6, 'half way through: ' + mid);
+  const late = flightShare(until, 3.3, since, until);
+  assert.ok(late > 0.02 && late < 0.15, 'a late one a little: ' + late);
+  assert.ok(flightShare(1.05, 1, since, until) > 0.02, 'it leaves the hand at once');
+  assert.equal(flightShare(9, since, since, until), early, 'held at the hold\'s end (the release takes over)');
+  let last = -1;
+  for (let t = 1; t <= 3.5; t += 0.01) { const v = flightShare(t, 1, since, until); assert.ok(v >= last - 1e-12 && v < 1, 'on its way at ' + t); last = v; }
 });
 
 test('a miss in a hold costs nothing, and a mark outside one is refused', () => {

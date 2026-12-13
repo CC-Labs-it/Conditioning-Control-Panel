@@ -21,10 +21,7 @@ import { bookHit, PITCH_STEPS } from './rules.js';
 import { FEEL } from './shotFx.js';
 
 export const MARK = Object.freeze({
-  finishS: 0.08,        // a frozen comet finishes its flight over this long, ending on its pop
-  gapM: 0.04,           // it hangs this far short of the point it would hit...
-  gapPerM: 0.025,       // ...plus this much for every metre of its way, so it reads as short of the target far out
-  gapMax: 0.25,         // ...and never more than this
+  streakM: 0.7,         // pass 24: in the release a shot's light line shrinks to a streak this long behind its head
   sealFrom: 1.75,       // the seal starts this many target radii out...
   sealTo: 1.12,         // ...and tightens to this many
   sealS: 0.35,          // over this long (real time: the player's own answer, never slowed)
@@ -75,15 +72,33 @@ export function bookMul(score, kind, onBeat, k = 1) {
   return q;
 }
 
-/** Where a marked shot's comet hangs: on its way from o to p, stopped MARK.gap short of p. Written into out. */
-export function hangPoint(o, p, out = { x: 0, y: 0, z: 0 }) {
-  const dx = p.x - o.x, dy = p.y - o.y, dz = p.z - o.z;
-  const L = Math.hypot(dx, dy, dz);
-  if (!(L > 1e-6)) { out.x = p.x; out.y = p.y; out.z = p.z; return out; }
-  const gap = Math.min(MARK.gapMax, MARK.gapM + MARK.gapPerM * L, L * 0.5);
-  const k = (L - gap) / L;
-  out.x = o.x + dx * k; out.y = o.y + dy * k; out.z = o.z + dz * k;
-  return out;
+/**
+ * Pass 24: a marked shot's share of its way at real time now. In the hold: core/flow.js flightShare (slowed, never
+ * arriving). After the hold's end `until`: from that share s0 to 1 at its pop popT, accelerating (the streak; motion
+ * low: an even pace, no stretch). 1 from popT on.
+ */
+export function streakShare(now, s0, until, popT, low = false) {
+  if (!(now > until)) return s0;
+  if (!Number.isFinite(popT) || popT <= until) return now >= popT ? 1 : s0;
+  const u = clamp01((now - until) / (popT - until));
+  const e = low ? u : u * u;
+  return s0 + (1 - s0) * e;
+}
+
+/**
+ * Pass 24: the clock of what is already breaking (a popping bubble, a card being cut, its droplets and sparks): the
+ * field's slow rate while the hold runs, normal speed the moment it ends (never the catch-up's hurry).
+ */
+export function fxRate(still) {
+  if (!still || !still.on) return 1;
+  const r = Number(still.rate);
+  return Number.isFinite(r) && r > 0 ? Math.min(1, r) : 1;
+}
+
+/** Pass 24: the share of a released shot's way its streak line starts at (full motion: MARK.streakM behind the head). */
+export function streakBase(share, len, low = false) {
+  if (low || !(len > 1e-6)) return 0;
+  return Math.max(0, share - MARK.streakM / len);
 }
 
 /**
@@ -94,12 +109,6 @@ export function ageAt(s, len, flight) {
   if (!(len > 1e-6) || !(flight > 0)) return 0;
   const u = clamp01(s / len);
   return flight * Math.pow(u, 1 / FEEL.launchEase);
-}
-
-/** How far through its finish a frozen comet is at real time now, for a pop at popT: 0 until popT - finishS, 1 at popT. */
-export function finishShare(now, popT) {
-  if (!Number.isFinite(popT)) return 0;
-  return clamp01(1 - (popT - now) / MARK.finishS);
 }
 
 /** The pop's pitch for the i-th mark of a release (0-based): the combo's ladder, restarted per release. */

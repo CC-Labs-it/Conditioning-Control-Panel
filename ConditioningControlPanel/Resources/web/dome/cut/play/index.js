@@ -207,7 +207,8 @@ import { createPayload } from './payload.js';
 import { TARGET } from './targetLook.js';
 import { heartFaceDeg, hazeBus } from '../haze/bus.js';   // round 6 (lane TUNE): where the video hangs, for the own plan's spread; round 8 (FAR): its distance
 import { BIRTH, birthLook, birthMotes, strengthFor, kickAt, toneRGB, approachBeatsFor, pictureK, towardMiddle } from './birth.js';   // round 10 (BIRTH)
-import { CHARGE, multOf, bookMul, hangPoint, ageAt, finishShare, releaseRate, payloadMark, edgePower, easeTo, chargeShown } from './still.js';   // pass 20 (STILL)
+import { CHARGE, multOf, bookMul, ageAt, streakShare, fxRate, streakBase, releaseRate, payloadMark, edgePower, easeTo, chargeShown } from './still.js';   // pass 20 (STILL); pass 24: the streak, the fx clock
+import { flightShare } from '../core/contract.js';   // pass 24 (STILL): a shot's slowed flight in the hold
 import { createReadyFx, stillHand, STILL_HAND, READY } from './readyFx.js';
 import { createReadyAim, READY_AIM } from './readyAim.js';   // pass 23 (lane HUD): the aim wears the ready power-up   // pass 22 (READY): the left grip's Stillness, its ready burst and breath
 import { createMarkFx } from './markFx.js';   // pass 20 (STILL): the marks' light lines (one draw), the seals and the charge ring
@@ -337,6 +338,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     flights.push({ live: false, age: 0, flight: 0, type: '', ref: null, id: '', wid: '', theater: false, shot: null, seq: 0, power: 0, t: 0, by: 'shot', steer: true, hop: 0, arc: null,
       j: { t: 0, err: 0, onBeat: false, flown: 0 }, s: { hand: 'right', by: '', origin: V(), dir: V() }, off: V(), point: V(),
       mark: -1, popT: Infinity, fin: false, o0: V(), hd: V(), hf: V(),   // pass 20 (STILL): a mark's place, its pop time, its comet
+      hs: 0, hu: 0, s0: 0, sh: 0,   // pass 24 (STILL): its hold's start and end, its share of the way at that end, now
       sliced: false, line: { a: V(), b: V() } });   // pass 22 (BLADE): a laser mark on a card keeps its stroke for the release
   }
   const markQ = [];   // pass 20 (STILL): the contract's 'markpop' events, played in the frame after the shots move
@@ -760,10 +762,10 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   }
 
   // ---- moving everything and retiring what is over -----------------------------------------------------------------
-  function stepTargets(t, step, mk, over = false) {
+  function stepTargets(t, step, mk, over = false, xstep = step) {   // pass 24: xstep the fx clock's step
     for (const b of bubbles) {
       if (b.state === 'dead') continue;
-      b.age += step;
+      b.age += b.state === 'pop' ? xstep : step;   // pass 24 (STILL): a pop plays on the fx clock
       if (b.state === 'pop') { if (b.age >= BUBBLES.popS) b.state = 'dead'; continue; }
       // round 9 (STAGE): a performance's plain bubble pops itself softly on its time, with no effect
       if (b.stage === 'deeper') {
@@ -786,7 +788,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     }
     for (const c of cardRecs) {
       if (c.state === 'dead') continue;
-      c.age += step;
+      c.age += c.state === 'hit' ? xstep : step;   // pass 24 (STILL): a cut plays on the fx clock
       if (c.state === 'hit') {
         if (c.age >= CARD_HIT_S) { pics.giveBack(c.layer); c.state = 'dead'; }
         continue;
@@ -921,8 +923,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     for (const b of bubbles) b.claim = null;
     for (const c of cardRecs) c.claim = null;
   }
-  // ---- pass 20 (STILL): a mark's comet hangs just short of its target, finishes its flight on its pop ------------------
-  const _hang = V();
+  // ---- pass 20 (STILL): a mark's comet; pass 24: it travels slowed all through the hold, streaks in on the release ----
+  const _base = V();
   /** The record of a flight's own shot, or null when another shot took it over (its line and glow carry on). */
   const recOf = (f) => (f.shot && f.shot.live && f.shot.seq === f.seq ? f.shot : null);
   function markR(f) {
@@ -932,25 +934,31 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     if (W && W.list) for (let i = 0; i < W.n && i < W.list.length; i++) { const w = W.list[i]; if (w && String(w.id) === f.wid) return Math.hypot(w.hw, w.hh) * 0.8; }
     return 0.15;
   }
+  /**
+   * Pass 24: the head is at its share of the way from where it left the hand to the spot it will hit, on REAL time: in
+   * the hold flightShare (slowed, never arriving), after it streakShare (into the target by its pop). The ball (its shot
+   * record) is put there by its age, so its trail sheds behind it as it goes; its light line runs from the hand, and in
+   * the release (full motion) shrinks to a streak behind the head.
+   */
   function holdMark(f, centre) {
-    hangPoint(f.o0, f.point, _hang);
-    const u = finishShare(cut.time(), f.popT);
-    if (u > 0 && !f.fin) { f.fin = true; copy(f.hf, f.hd); }
-    if (f.fin) { f.hd.x = f.hf.x + (f.point.x - f.hf.x) * u; f.hd.y = f.hf.y + (f.point.y - f.hf.y) * u; f.hd.z = f.hf.z + (f.point.z - f.hf.z) * u; }
+    const now = cut.time(), low = isLow();
+    if (now <= f.hu) f.s0 = flightShare(now, f.t, f.hs, f.hu);
+    else if (!f.fin) { f.fin = true; f.s0 = flightShare(f.hu, f.t, f.hs, f.hu); }
+    const sh = f.fin ? Math.min(0.999, streakShare(now, f.s0, f.hu, f.popT, low)) : f.s0;
+    f.sh = sh;
+    f.hd.x = f.o0.x + (f.point.x - f.o0.x) * sh; f.hd.y = f.o0.y + (f.point.y - f.o0.y) * sh; f.hd.z = f.o0.z + (f.point.z - f.o0.z) * sh;
     const k = recOf(f);
     if (k) {
-      // the ball: flown on the field's clock to the hang point, held there, then walked home on the release
-      if (k.age >= k.flight) k.age = k.flight * 0.999;
-      const to = f.fin ? f.point : _hang;
-      shots.aim(k, to.x, to.y, to.z);
-      if (f.fin) k.age = Math.min(k.flight * 0.999, ageAt(Math.hypot(f.hd.x - k.o.x, f.hd.y - k.o.y, f.hd.z - k.o.z), k.len, k.flight));
-      else { const s = along(k.age / k.flight) * k.len; f.hd.x = k.o.x + k.d.x * s; f.hd.y = k.o.y + k.d.y * s; f.hd.z = k.o.z + k.d.z * s; }
-    } else if (!f.fin) {
-      const s = along(Math.min(1, f.age / Math.max(1e-3, f.flight)));
-      f.hd.x = f.o0.x + (_hang.x - f.o0.x) * s; f.hd.y = f.o0.y + (_hang.y - f.o0.y) * s; f.hd.z = f.o0.z + (_hang.z - f.o0.z) * s;
+      shots.aim(k, f.point.x, f.point.y, f.point.z);
+      shots.walk(k, ageAt(sh * k.len, k.len, k.flight), eye);
     }
-    markFx.put(f.mark, { o: f.o0, head: f.hd, c: centre || f.point, R: markR(f), pips: f.mark + 1, hr: headRadius(distEye(f.hd)) });
+    const len = Math.hypot(f.point.x - f.o0.x, f.point.y - f.o0.y, f.point.z - f.o0.z);
+    const b = f.fin ? streakBase(sh, len, low) : 0;
+    _base.x = f.o0.x + (f.point.x - f.o0.x) * b; _base.y = f.o0.y + (f.point.y - f.o0.y) * b; _base.z = f.o0.z + (f.point.z - f.o0.z) * b;
+    markFx.put(f.mark, { o: _base, head: f.hd, c: centre || f.point, R: markR(f), pips: f.mark + 1, hr: headRadius(distEye(f.hd)) });
   }
+  /** Pass 24: a marked flight keeps its hold's start and end (its pace through the hold, its streak after). */
+  function holdOf(f) { const S = cut.still; f.hs = Number(S.since) || 0; f.hu = Number(S.until) || 0; f.s0 = 0; f.sh = 0; f.fin = false; }
   /** Let a mark's flight go: the seal and the line fade, the ball lands where it is and its trail runs out. */
   function freeMark(f, toTarget) {
     const k = recOf(f);
@@ -1029,14 +1037,14 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     if (pier) { launchPierce(pier, shot, s, j, t, start); return; }   // pass 20: every target on its line, nearest first
     // pass 16 (SHOT2): decided now, played when the shot lands (flyShots)
     const f = launch(shot, best.type, best.type === 'word' ? null : best.ref, best.type === 'word' ? hit.id : '', hit.point, s, j, t, false, shot.flight);
-    if (mi >= 0) { f.mark = mi; copy(f.o0, start); copy(f.hd, start); st.still.marks++; }   // pass 20 (STILL)
+    if (mi >= 0) { f.mark = mi; copy(f.o0, start); copy(f.hd, start); holdOf(f); st.still.marks++; }   // pass 20 (STILL); pass 24: its hold
     // merge (director): a pierce in a hold marks every other target on its line too, each with its own line and seal
     if (pier && holding && mi >= 0) {
       for (const e of pier.list) {
         if (e === pier.primary) continue;
         if (!cut.mark({ type: e.type, id: e.type === 'word' ? e.wid : e.ref.id, hand: s.hand, point: e.point })) break;
         const g = launch(null, e.type, e.ref, e.wid, e.point, s, j, t, false, shot.flight, 'shot', false);
-        g.mark = cut.still.marks - 1; copy(g.o0, start); copy(g.hd, start); st.still.marks++;
+        g.mark = cut.still.marks - 1; copy(g.o0, start); copy(g.hd, start); holdOf(g); st.still.marks++;
       }
     }
   }
@@ -1850,7 +1858,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   }
 
   function stepSprites(dt, presenting) {
-    parts.step(dt);
+    parts.step(dt * fxK);   // pass 24 (STILL): sparks and droplets on the fx clock
     sprites.begin();
     // the ripening: a ring closing onto each target exactly on its kick
     // round 10 (BIRTH): drawn bright in the room's tone for the first moment of its birth
@@ -1893,7 +1901,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     lines.step(dt);
     for (const k of rings) {
       if (!k.live) continue;
-      k.age += dt;
+      k.age += dt * fxK;   // pass 24 (STILL): the hit rings on the fx clock
       const u = k.age / k.life;
       if (u >= 1) { k.live = false; continue; }
       const e = 1 - (1 - u) * (1 - u);
@@ -2029,7 +2037,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   const lrand = seeded(97);   // its own random, so the targets draw as before
   const lz = { has: false, hand: 'right', b0: V(), t0: V(), b1: V(), t1: V(), o: V(), d: V(), since: 0, endT: -1e9,
     starts: 0, refused: 0, cuts: 0, cards: 0, bubbles: 0, words: 0, marks: 0, frames: 0, chargeK: 0, readyK: 0, ringK: 0, beam: 0,
-    clk: 0, seams: 0 };   // second pass: clk the lane's own clock for the ghosts (the song's stalls and slows), seams drawn
+    clk: 0, seams: 0, holdCuts: 0 };   // second pass: clk the lane's own clock for the ghosts (the song's stalls and slows), seams drawn; pass 24: cuts in a hold
   const bl = { grow: 0, width: 0, alpha: 0, on: false };
   const SEAM = Object.freeze({ lifeS: 0.45, dots: 14, coreM: 0.006, glowM: 0.02 });
   const seams = [0, 1, 2, 3, 4, 5].map(() => ({ live: false, age: 0, a: V(), b: V() }));
@@ -2131,16 +2139,9 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     const j = judgeAt(t);
     const dir = hit ? { x: hit.dir.x, y: hit.dir.y, z: hit.dir.z } : { x: lz.d.x, y: lz.d.y, z: lz.d.z };
     const s = { hand: lz.hand, by: 'laser', origin: { x: lz.b1.x, y: lz.b1.y, z: lz.b1.z }, dir };
-    if (cut.still && cut.still.on) {
-      // in a Stillness a touch marks; the mark keeps its stroke and pops at the release
-      const id = type === 'word' ? wid : ref.id;
-      if (!cut.mark({ type, id, hand: lz.hand, point })) return;
-      const f = launch(null, type, ref, wid, point, s, j, t, false, 0.05, 'laser', false);
-      f.mark = cut.still.marks - 1; copy(f.o0, point); copy(f.hd, point);
-      if (hit && type === 'card') { strokeOf(hit, _card, f.line); f.sliced = true; }
-      st.still.marks++; lz.marks++;
-      return;
-    }
+    // pass 24 (STILL): in a Stillness a touch no longer marks: it pops or cuts right then, and the break plays on the
+    // fx clock (the field's slow rate in the hold, normal speed from its end: fxRate); it scores as any laser cut
+    if (cut.still && cut.still.on) lz.holdCuts++;
     const i = sweep.n;
     const mul = multOf(cut) * sweep.cut(t, beatSec());
     const rel = { rate: releaseRate(Math.min(i, 5)), payload: false };
@@ -2222,7 +2223,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   function laserStats() {
     const L = cut.laser || {};
     return { on: !!L.on, ready: !!L.ready, charge: Number(L.charge) || 0, left: Number(L.left) || 0, since: L.since || 0, until: L.until || 0,
-      starts: lz.starts, refused: lz.refused, seams: lz.seams, cuts: lz.cuts, cards: lz.cards, bubbles: lz.bubbles, words: lz.words, marks: lz.marks,
+      starts: lz.starts, refused: lz.refused, seams: lz.seams, cuts: lz.cuts, cards: lz.cards, bubbles: lz.bubbles, words: lz.words, marks: lz.marks, holdCuts: lz.holdCuts,
       swing: sweep.n, bestSwing: sweep.best, beam: Math.round(lz.beam * 1000) / 1000, grow: Math.round(bl.grow * 1000) / 1000,
       ring: Math.round(lz.ringK * 1000) / 1000, shownCharge: Math.round(lz.chargeK * 1000) / 1000, readyK: Math.round(lz.readyK * 1000) / 1000,
       fx: laserFx.stats(), probe: probeBeam.on, slices: cards && cards.stats ? cards.stats().slices || 0 : 0 };
@@ -2231,6 +2232,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   // ---- the frame -------------------------------------------------------------------------------------------------
   let lastStep = 1 / 60;
   let theaterNow = false;
+  let fxK = 1, cardK = 1;   // pass 24 (STILL): the fx clock's rate now (fxRate), a probe's card clock (cardSpeed)
   let juiceK = 1;   // pass 15 (JUICE): 1, or less while a probe holds the shots, sparks, rings and text for a still
   function frame(dt) {
     const step = Math.max(0, Math.min(0.05, Number(dt) || 0));
@@ -2268,12 +2270,15 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     // pass 20 (STILL): everything that flies runs on the field's clock (cut.fieldTime(), equal to t at rest); judging,
     // the events' times and the sounds stay on t; the juice (sparks, rings, text) keeps the frame's own time
     const ft = cut.fieldTime(), fstep = step * (cut.still.rate > 0 ? cut.still.rate : 1);
+    // pass 24 (STILL): what is already breaking (pops, cuts, their droplets and sparks) runs on the fx clock: slow in the
+    // hold, normal speed from its end (never the catch-up's hurry)
+    fxK = fxRate(cut.still); const xstep = step * fxK; cards.timeScale = cardK * fxK;
     // 1. deal what appears now, 2. move everything and retire what is over, 3. resolve every shot against what is left
     if (playing && !theater && (!rec || over)) feed(ft);
     drainCues(t);
     if (playing && mode === 'deeper') stage.frame(t, cut.show);
     if (playing && mode === 'bubbles') feedTheater(t);
-    stepTargets(ft, fstep, mk, over);
+    stepTargets(ft, fstep, mk, over, xstep);
     readHands();
     readMouse();
     laser(playing);
@@ -2301,7 +2306,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     for (const k of echoes) { if (!k.live) continue; k.wait -= step; if (k.wait <= 0) { k.live = false; try { xr.haptic(k.hand, k.i, k.ms); } catch (e) { /* ignore */ } } }
     stepShake(step);
     readEye();
-    drawBubbles(fstep, mk);
+    drawBubbles(xstep, mk);   // pass 24: the bubbles' own clock (wobble, a pop's droplets) on the fx clock
     drawCards();
     stepSprites(step * juiceK, presenting);   // pass 15: a probe may slow or hold the juice for a still (api.juiceSpeed)
     stepText(step * juiceK);
@@ -2347,7 +2352,12 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     laser: () => laserStats(),
     /** Pass 20 (STILL), for a probe: a grip squeeze now (true when a hold began), and the marks as drawn. */
     squeeze(hand = STILL_HAND) { const ok = cut.stillStart(hand); if (!ok) st.still.refused++; return ok; },   // pass 22: the left by default (a probe drives the contract; the controllers' right grip is refused in the handler)
-    marks() { return { slots: markFx.now(), flights: flights.filter((f) => f.live && f.mark >= 0).map((f) => ({ i: f.mark, type: f.type, id: f.type === 'word' ? f.wid : f.id, popT: f.popT, fin: f.fin, head: { ...f.hd }, point: { ...f.point } })) }; },
+    marks() { return { slots: markFx.now(), fx: fxK, flights: flights.filter((f) => f.live && f.mark >= 0).map((f) => ({ i: f.mark, type: f.type, id: f.type === 'word' ? f.wid : f.id, popT: f.popT, fin: f.fin, share: f.sh, head: { ...f.hd }, point: { ...f.point } })) }; },   // pass 24: share, fx
+    /** Pass 24 (STILL), for a probe: what is breaking now (popping bubbles, cut cards) and how far through, on the fx clock. */
+    breaking() {
+      return { fx: fxK, bubbles: bubbles.filter((b) => b.state === 'pop').map((b) => ({ id: b.id, age: b.age, x: b.q.x, y: b.q.y, z: b.q.z })),
+        cards: cardRecs.filter((c) => c.state === 'hit').map((c) => ({ id: c.id, age: c.age, x: c.pos.x, y: c.pos.y, z: c.pos.z })) };
+    },
     /** The renderer's draw calls in the last frame drawn (the whole page, not this lane alone). */
     drawCalls() { return renderer && renderer.info ? renderer.info.render.calls : null; },
     /**
@@ -2400,7 +2410,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     /** Pass 15, for a probe's still: the juice's own clock (shots, sparks, rings, text) at k of real time, 0 holds it. */
     juiceSpeed(k) { juiceK = Math.max(0, Math.min(1, Number(k) || 0)); return juiceK; },
     /** Pass 22 (BLADE), for a probe: the cards' own look clock (a shatter, a slice) at k of real time. */
-    cardSpeed(k) { cards.timeScale = k; return cards.timeScale; },
+    cardSpeed(k) { cards.timeScale = k; cardK = cards.timeScale; return cards.timeScale; },   // pass 24: kept under the fx clock
     /** Pass 16, for a probe: where a controller is and points now, in the field ({ valid, o, d }). */
     handPose(hand = 'right') { const h = ctls.find((q) => q.hand === hand); return h ? { valid: !!h.valid, o: { ...h.o }, d: { ...h.d } } : null; },
     /** Pass 20 (BUFF), for a probe: the Rush's shots now (numbers only). */

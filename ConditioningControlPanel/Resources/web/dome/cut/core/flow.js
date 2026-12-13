@@ -22,11 +22,10 @@ export const STILL = Object.freeze({
   chargeHits: 8,               // hits on the beat that fill the charge
   offBeat: 1 / 3,              // what a hit off the beat adds to it
   beats: 4,                    // the hold ends this many beats after the first beat that follows the squeeze
-  rate: 0.12,                  // how fast the field (targets, shots, the room) runs in the hold
+  rate: 0.03,                  // pass 24: how fast the field (targets, shots, the room) runs in the hold: nearly frozen
   easeS: 0.3,                  // the field slows over this long, never in one frame
-  catchBeats: 4,               // after the hold the field catches the song up over this many beats
+  catchBeats: 4,               // after the last release pop the field catches the song up over this many beats
   maxMarks: 8,                 // the most targets one hold can mark
-  stepBeats: 0.5,              // the marked targets pop this far apart, in the order they were shot
   markStep: 0.5,               // each mark is worth this much more than the one before (x1, x1.5, x2, ...)
   roomMax: 2,                  // the room's own layers never run faster than this while the field catches up
   muffleHz: 700,               // the song under the hold: a low pass down to here (core/audio.js setMuffle)
@@ -64,16 +63,50 @@ export function holdLag(u, S = STILL) {
 }
 
 /**
- * When each of n marks pops after a hold that ended at `until`, beatS seconds a beat: S.stepBeats apart, in order,
- * the LAST on a beat. An odd count starts on `until` itself; an even one takes half a beat of breath first.
+ * Pass 24 (STILL): the samurai release. A shot fired in the hold leaves the hand and travels toward its target slowed,
+ * never arriving in the hold; when the hold ends the shots streak in and pop every mark on the spot, in firing order,
+ * the last within spanS; the field stands still until that last pop and only then catches the song up.
  */
-export function releaseTimes(until, n, beatS, S = STILL) {
+export const RELEASE = Object.freeze({
+  reach: 0.82,                 // a shot fired at the hold's first moment has flown this share of its way at its end
+  kick: 0.06,                  // every shot leaves the hand at once: this share of its way...
+  kickS: 0.12,                 // ...over this long (real time), then flies on at the hold's even pace
+  streakS: 0.07,               // the first pop lands this long after the hold ends (the shots streak in)
+  spanS: 0.24,                 // the last pop lands no later than this after the hold ends
+  gapMaxS: 0.045,              // marks pop at most this far apart (a ripple, not a ladder)...
+  gapMinS: 0.016,              // ...and at least this far, so no more than 4 pops ever fall inside 60 ms
+});
+
+/**
+ * The share of its way a shot fired at shotT in a hold from `since` to `until` has flown at t (pure). Real time: the
+ * hold's length maps to RELEASE.reach, so a shot fired at the first moment covers most of the way by the end and a late
+ * one only a little; it never reaches 1 in the hold. After `until` it holds its share there (the release takes over).
+ */
+export function flightShare(t, shotT, since, until, R = RELEASE) {
+  const span = Math.max(1e-3, until - since);
+  const u = Math.min(t, until) - shotT;
+  if (!(u > 0)) return 0;
+  const kick = R.kick * Math.min(1, u / Math.max(1e-3, R.kickS));
+  return Math.min(R.reach, kick + (R.reach - R.kick) * Math.min(1, u / span));
+}
+
+/**
+ * When each of n marks pops after a hold that ended at `until`: the first RELEASE.streakS after it, the rest in order
+ * a small gap apart (gapMinS..gapMaxS), the last no later than until + spanS. (Pass 20's half-beat ladder is gone.)
+ */
+export function releaseTimes(until, n, R = RELEASE) {
   const out = [];
   if (!(n > 0)) return out;
-  const step = S.stepBeats * beatS;
-  const last = until + Math.ceil((n - 1) * S.stepBeats - 1e-9) * beatS;
-  for (let i = 0; i < n; i++) out.push(last - (n - 1 - i) * step);
+  const gap = n > 1 ? clamp((R.spanS - R.streakS) / (n - 1), R.gapMinS, R.gapMaxS) : 0;
+  for (let i = 0; i < n; i++) out.push(until + R.streakS + i * gap);
   return out;
+}
+
+/** The most of `times` (sorted) that fall inside any window of w seconds (pure; the release keeps it at 4 in 60 ms). */
+export function mostInWindow(times, w = 0.06) {
+  let best = 0;
+  for (let i = 0, j = 0; i < times.length; i++) { while (times[i] - times[j] > w + 1e-9) j++; best = Math.max(best, i - j + 1); }
+  return best;
 }
 
 export function createFlow(cut, { beatCount, beatTime }) {
@@ -86,7 +119,8 @@ export function createFlow(cut, { beatCount, beatTime }) {
   let marks = [];              // this hold's marks: { type, id, hand, point, at, done }
   let cursor = 0;              // the next mark to pop
   let released = false;        // the hold ended and its marks are popping
-  let peak = 0, catchEnd = 0;  // the lag at the hold's end, and when the field has caught up
+  let peak = 0, catchEnd = 0;  // the lag when the catch-up starts, and when the field has caught up
+  let held = 0, relEnd = 0;    // pass 24: the lag at the hold's end, and the last release pop (the field stands still till then)
   let kinds = [];              // the last hits' kinds, for the phrase
   let phraseT = -1e9;
   let turn = 0;                // which buff the next Rush deals
@@ -115,16 +149,20 @@ export function createFlow(cut, { beatCount, beatTime }) {
   function lagAt(t) {
     if (still.on) return holdLag(t - still.since);
     if (still.catching) {
+      // pass 24: the release: the field stands still (every marked target where the hold left it) until the last pop
+      if (t < relEnd) return held + Math.max(0, t - still.until);
       if (t >= catchEnd) return 0;
-      const x = clamp((t - still.until) / Math.max(1e-3, catchEnd - still.until), 0, 1);
+      const x = clamp((t - relEnd) / Math.max(1e-3, catchEnd - relEnd), 0, 1);
       return peak * (1 - x * x * (3 - 2 * x));
     }
     return 0;
   }
   function rateAt(t) {
     if (still.on) return 1 - (1 - STILL.rate) * clamp((t - still.since) / Math.max(1e-3, STILL.easeS), 0, 1);
+    // pass 24: in the release the room keeps the hold's pace (the field itself stands still: lagAt)
+    if (still.catching && t < relEnd) return STILL.rate;
     if (still.catching && t < catchEnd) {
-      const span = Math.max(1e-3, catchEnd - still.until), x = clamp((t - still.until) / span, 0, 1);
+      const span = Math.max(1e-3, catchEnd - relEnd), x = clamp((t - relEnd) / span, 0, 1);
       return 1 + (peak * 6 * x * (1 - x)) / span;
     }
     return 1;
@@ -175,9 +213,12 @@ export function createFlow(cut, { beatCount, beatTime }) {
   function release(t) {
     const bs = beatS(still.until);
     still.on = false; still.catching = true; released = true; cursor = 0;
-    peak = holdLag(still.until - still.since);
-    catchEnd = still.until + STILL.catchBeats * bs;
-    const times = releaseTimes(still.until, marks.length, bs);
+    // pass 24: the marks pop within RELEASE.spanS of the hold's end; the field stands still till the last, then catches up
+    const times = releaseTimes(still.until, marks.length);
+    relEnd = times.length ? times[times.length - 1] : still.until;
+    held = holdLag(still.until - still.since);
+    peak = held + (relEnd - still.until);
+    catchEnd = relEnd + STILL.catchBeats * bs;
     for (let i = 0; i < marks.length; i++) marks[i].at = times[i];
     cut.emit('release', {
       t: still.until, n: marks.length, catchEnd,

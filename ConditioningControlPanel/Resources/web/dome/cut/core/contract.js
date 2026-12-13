@@ -407,8 +407,9 @@
  *                  nothing in a hold.
  *                - THE RELEASE. At 'until' the contract emits 'release', then
  *                  one 'markpop' per mark as the clock crosses its time, in
- *                  the order they were shot, STILL.stepBeats apart, the last on
- *                  a beat. On each, the play lane destroys that target as a
+ *                  the order they were shot, within RELEASE.spanS of the hold's
+ *                  end (pass 24: the shots streak in; the field stands still
+ *                  until the last pop, then catches up). On each, the play lane destroys that target as a
  *                  shot would, books its points times cut.mult.x times the
  *                  event's mul, and emits the usual 'pop', 'cut' or 'wordcut'
  *                  with by 'still' and onBeat true (the words lane breaks its
@@ -565,7 +566,7 @@
  * ==========================================================================*/
 
 import { createFlow } from './flow.js';
-export { MULT, STILL, RUSH, CHAIN, PIERCE, STREAM, PHRASE, LASER, sweepMul, holdLag, releaseTimes } from './flow.js';
+export { MULT, STILL, RUSH, CHAIN, PIERCE, STREAM, PHRASE, LASER, sweepMul, holdLag, releaseTimes, RELEASE, flightShare, mostInWindow } from './flow.js';   // pass 24 (STILL): the release
 
 export const ONBEAT_S = 0.09;         // a pop or cut this near a beat is on it
 export const TAUGHT_KEYS = Object.freeze(['still', 'rush', 'laser']);   // round 13 (CARDS): cut.taught's fields

@@ -1,6 +1,6 @@
 // Pass 22, lane BLADE: the Laser in the play lane, mounted in node (contract ROUND 13). The right grip draws it, the
 // left grip stops time; the beam cuts a card it sweeps through (by 'laser', with its stroke), pops a bubble it touches
-// with no effect, scores each cut of a swing a step higher, and in a Stillness its touch marks; with flow=off nothing.
+// with no effect, scores each cut of a swing a step higher, and in a Stillness (pass 24) cuts at once in slow motion; with flow=off nothing.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LASER } from '../core/contract.js';
@@ -132,7 +132,7 @@ test('the swing ladder: cuts of one swing score a step more each', async () => {
   h.dispose();
 });
 
-test('in a Stillness the laser marks, and the card parts at the release by laser', async () => {
+test('pass 24: in a Stillness the laser cuts at once by laser, the cut plays slowly in the hold and finishes at normal speed after', async () => {
   const s = stage('');
   const ev = listen(s);
   s.cut.setPlan([{ type: 'card', at: 1.0, popAt: 1.42, az: 0, el: 4 }]);
@@ -140,15 +140,31 @@ test('in a Stillness the laser marks, and the card parts at the release by laser
   s.cut.flowDev({ charge: true, laseron: true });
   await frames(s, h, 1.3);
   assert.ok(h.api.squeeze('left'), 'time stopped');
+  await frames(s, h, 0.4);   // past the field's ease in
   const c = h.api.targets().cards[0];
+  assert.ok(c, 'a card is up');
   await sweepAcross(s, h, c);
-  assert.equal(ev.mark.length, 1, 'the touch marked the card');
-  assert.equal(s.events.cut.length, 0, 'nothing cut in the hold');
-  await frames(s, h, 6);
+  assert.equal(ev.mark.length, 0, 'the touch marks nothing');
   const cut = s.events.cut.find((e) => e.id === c.id);
-  assert.ok(cut, 'cut at the release');
+  assert.ok(cut, 'cut right then, in the hold');
   assert.equal(cut.by, 'laser');
   assert.ok(cut.line, 'along its stroke');
+  assert.equal(s.cut.still.on, true);
+  assert.equal(h.api.stats().laser.holdCuts, 1);
+  // in the hold the break runs at the field's slow rate: after a whole second it has barely begun
+  await frames(s, h, 1.0);
+  assert.equal(s.cut.still.on, true, 'still holding');
+  const br = h.api.breaking();
+  const k = br.cards.find((q) => q.id === c.id);
+  assert.ok(k, 'the cut card is still breaking a second later (0.4 s at normal speed)');
+  assert.ok(k.age < 0.1, 'slowly: ' + k.age);
+  assert.ok(br.fx < 0.1, 'the fx clock is slow in the hold: ' + br.fx);
+  // after the hold it finishes at normal speed (well within its 0.4 s), not the catch-up's hurry
+  for (let i = 0; i < 600 && s.cut.still.on; i++) await frames(s, h, 1 / 60);
+  assert.equal(s.cut.still.on, false, 'the hold ended');
+  assert.equal(h.api.breaking().fx, 1, 'normal speed from the end of the hold');
+  await frames(s, h, 0.45);
+  assert.equal(h.api.breaking().cards.length, 0, 'the cut finished');
   h.dispose();
 });
 

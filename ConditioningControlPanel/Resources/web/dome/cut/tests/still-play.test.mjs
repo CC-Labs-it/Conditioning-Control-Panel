@@ -93,6 +93,62 @@ test('the hold: shots mark, comets hang short, the release pops them in order on
   h.dispose();
 });
 
+test('pass 24: shots fly slowed through the hold and never arrive; at its end they streak in and pop each target where the hold left it', async () => {
+  const s = stage('');
+  const ev = listen(s);
+  const hits = [];
+  for (const k of ['pop', 'cut']) s.cut.on(k, (e) => { if (e.by === 'still') hits.push({ ...e, now: s.cut.time() }); });
+  s.cut.flowDev({ charge: true });
+  s.cut.setPlan(PLAN);
+  const h = await mountIt(s);
+  await frames(s, h, 1.5);
+  assert.ok(h.api.squeeze('right'));
+  const until = s.cut.still.until, since = s.cut.still.since;
+  const T = h.api.targets();
+  const order = [T.bubbles.find((b) => b.kind === 'subliminal'), T.bubbles.find((b) => b.kind === 'spiral'), T.cards[0]];
+  // one shot at once, one a third of the way in, one late
+  h.api.fireAt(order[0], 'right', HAND); await frames(s, h, 1 / 60);
+  await frames(s, h, (until - since) / 3);
+  h.api.fireAt(h.api.targets().bubbles.find((b) => b.id === order[1].id), 'right', HAND); await frames(s, h, 1 / 60);
+  while (s.cut.time() < until - 0.35) await frames(s, h, 1 / 60);
+  h.api.fireAt(h.api.targets().cards.find((c) => c.id === order[2].id), 'right', HAND); await frames(s, h, 1 / 60);
+  assert.equal(ev.mark.length, 3, 'three marks');
+  await frames(s, h, 0.15);
+  let m = h.api.marks();
+  assert.equal(m.flights.length, 3);
+  const sh = m.flights.map((q) => q.share);
+  assert.ok(sh[0] > sh[1] && sh[1] > sh[2] && sh[2] > 0, 'in flight at different distances: ' + sh.map((v) => v.toFixed(2)).join(' '));
+  assert.ok(sh[0] < 1, 'never arrived in the hold');
+  for (const q of m.flights) assert.ok(dist(q.head, q.point) > 0.05, 'short of its target: ' + dist(q.head, q.point).toFixed(3));
+  assert.equal(s.events.pop.length + s.events.cut.length, 0, 'nothing popped in the hold');
+  // the hold ends: note each marked target where it stands, then follow it to its pop
+  while (s.cut.still.on) await frames(s, h, 1 / 60);
+  const at = new Map(h.api.marks().flights.map((q) => [q.type + ':' + q.id, { ...q.point }]));
+  assert.equal(at.size, 3);
+  let streaked = false;
+  for (let i = 0; i < 40 && hits.length < 3; i++) {
+    await frames(s, h, 1 / 60);
+    m = h.api.marks();
+    for (const q of m.flights) {
+      const p0 = at.get(q.type + ':' + q.id);
+      assert.ok(dist(q.point, p0) < 1e-6, 'held where the hold left it: ' + dist(q.point, p0));
+      if (q.fin && q.share > sh[0] + 0.01) streaked = true;
+    }
+  }
+  assert.equal(hits.length, 3, 'all three popped');
+  assert.ok(streaked, 'the shots streaked in');
+  const rel = ev.release[0];
+  for (const e of hits) {
+    const key = (e.kind && e.id != null && order.slice(0, 2).some((b) => b.id === e.id) ? 'bubble:' : 'card:') + e.id;
+    const p0 = at.get(key);
+    assert.ok(p0, 'a marked target: ' + key);
+    assert.ok(dist(e.point, p0) < 0.3, 'popped on the spot');
+    assert.ok(e.now - rel.t <= 0.25 + 1 / 60 + 1e-9, 'within the quarter second: ' + (e.now - rel.t).toFixed(3));
+  }
+  assert.deepEqual(hits.map((e) => e.id), order.map((o) => o.id), 'in firing order');
+  h.dispose();
+});
+
 test('a press that hits nothing in a hold costs nothing and says still; the step holds', async () => {
   const s = stage('');
   s.cut.flowDev({ charge: true, step: 3 });

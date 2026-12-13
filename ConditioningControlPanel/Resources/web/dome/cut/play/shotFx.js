@@ -422,6 +422,18 @@ export function createShots({ mote, rand = Math.random, C, THREE = null }) {
     trail.flush();
   }
 
+  /**
+   * Pass 24 (STILL): put a shot's head at `age` (the play lane's own pace for a marked shot), shedding its trail and
+   * motes along what it passed, as step does. Never past its flight (it lands by the play lane's word).
+   */
+  function walk(k, age, eye) {
+    if (!k || !k.live || !(k.flight > 0)) return;
+    const before = along(k.age / k.flight) * k.len;
+    k.age = Math.max(0, Math.min(k.flight * 0.999, Number(age) || 0));
+    const now = along(k.age / k.flight) * k.len;
+    if (now > before && before < k.len) { shedTrail(k, before, now, eye); shedAlong(k, before, now, eye); }
+  }
+
   /** Draw the shots as they are now (and age them by dt first when it is given). */
   function draw(sprites, eye, dt = 0) {
     if (dt > 0) step(dt, eye);
@@ -477,7 +489,7 @@ export function createShots({ mote, rand = Math.random, C, THREE = null }) {
   }
 
   return {
-    fire, aim, step, draw, mesh, trail, trailMesh: trail.mesh, setRush,
+    fire, aim, step, walk, draw, mesh, trail, trailMesh: trail.mesh, setRush,
     live: () => recs.reduce((m, k) => m + (k.live ? 1 : 0), 0),
     /** For a probe: the shots in the air now, numbers only. */
     now: () => recs.filter((k) => k.live).map((k) => ({ age: Math.round(k.age * 1000) / 1000, len: Math.round(k.len * 1000) / 1000, hit: k.hit, beat: k.beat,
