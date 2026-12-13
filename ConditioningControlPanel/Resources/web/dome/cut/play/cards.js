@@ -64,7 +64,7 @@ import { motionK } from '../../core/motion.js';
 import { linkOf } from './solidLink.js';
 import { createCardFx } from './cardFx.js';
 import { JUICE, chordOf, edgePopLook, birthShine, auraAlpha, nearOf, viewScale, embersDue, clamp01 } from './cardJuice.js';
-import { SHATTER, ASPECT, makePiece, shardPlan, pieceAt, pieceLife, inPiece, wedgesFor, facePointOf, seeded } from './targetShatter.js';
+import { SHATTER, ASPECT, makePiece, shardPlan, slicePlan, pieceAt, pieceLife, inPiece, wedgesFor, facePointOf, seeded } from './targetShatter.js';
 import { TARGET, flourishLook } from './targetLook.js';
 
 /** The deck card (the play lane hits against hw x hh times its scale). thick is the default finish's thickness. */
@@ -320,7 +320,7 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
       base: { c: { x: 0, y: 0, z: 0 }, r: { x: 1, y: 0, z: 0 }, u: { x: 0, y: 1, z: 0 }, f: { x: 0, y: 0, z: 1 }, s: 1, hw: DECK.hw, hh: DECK.hh } });
   }
   const pend = [];
-  for (let i = 0; i < PENDING; i++) pend.push({ live: false, frame: 0, x: 0, y: 0, z: 0, onBeat: false });
+  for (let i = 0; i < PENDING; i++) pend.push({ live: false, frame: 0, x: 0, y: 0, z: 0, onBeat: false, sliced: false, lx: 0, ly: 0, lz: 0 });
   const pops = [];
   for (let i = 0; i < 4; i++) pops.push({ at: -1e9, x: 0, y: 0, z: 0 });
   let popNext = 0;
@@ -343,7 +343,8 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
       if (!e) return;
       const L = heard.lastCut;
       L.at = clock; L.onBeat = !!e.onBeat; L.has = true;
-      if (e.point) { L.point.x = e.point.x; L.point.y = e.point.y; L.point.z = e.point.z; onHit(e.point, !!e.onBeat); }
+      // pass 22 (BLADE): a laser cut carries its stroke (line { a, b }): the card parts in two along it
+      if (e.point) { L.point.x = e.point.x; L.point.y = e.point.y; L.point.z = e.point.z; onHit(e.point, !!e.onBeat, e.by === 'laser' && e.line && e.line.a && e.line.b ? e.line : null); }
     }));
     offListen.push(c.on('pop', (e) => { if (e && e.point) notePop(e.point.x, e.point.y, e.point.z); }));
     offListen.push(c.on('beat', (b) => { heard.beat = b && b.downbeat ? 1 : 0.6; }));
@@ -494,8 +495,9 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
 
   const _mc = { x: 0, y: 0, z: 0 }, _mr = { x: 0, y: 0, z: 0 }, _mu = { x: 0, y: 0, z: 0 };
   /** A shot met a card at `point`: shatter the card drawn lately that it lies on, else wait a few frames for it. */
-  function onHit(point, onBeat) {
+  function onHit(point, onBeat, line = null) {
     st.heard++;
+    if (line) { _ld.x = line.b.x - line.a.x; _ld.y = line.b.y - line.a.y; _ld.z = line.b.z - line.a.z; }
     let best = -1, bestOff = Infinity, bx = 0, by = 0;
     for (let k = 0; k < NL; k++) {
       if (shot[k] || frames - poseFrame[k] > MATCH_FRAMES) continue;
@@ -504,13 +506,14 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
     }
     if (best >= 0 && bestOff <= tolFor(eyeDist(point.x, point.y, point.z))) {
       st.matched++;
-      startShatter(best, bx, by, onBeat);
+      startShatter(best, bx, by, onBeat, line ? _ld : null);
       return true;
     }
     // not drawn yet (or not where we thought): wait for its first put
     let p = null;
     for (const q of pend) { if (!q.live) { p = q; break; } if (!p || q.frame < p.frame) p = q; }
     p.live = true; p.frame = frames; p.x = point.x; p.y = point.y; p.z = point.z; p.onBeat = onBeat;
+    p.sliced = !!line; if (line) { p.lx = _ld.x; p.ly = _ld.y; p.lz = _ld.z; }
     st.pending++;
     return false;
   }
@@ -522,15 +525,17 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
       p.live = false;
       storePose(k, c, r, u, s);
       st.matched++; st.firstFrameHits++;
-      startShatter(k, _fp.X, _fp.Y, p.onBeat);
+      if (p.sliced) { _ld.x = p.lx; _ld.y = p.ly; _ld.z = p.lz; }
+      startShatter(k, _fp.X, _fp.Y, p.onBeat, p.sliced ? _ld : null);
       return true;
     }
     return false;
   }
 
   const _angles = new Float64Array(16);
+  const _ld = { x: 0, y: 0, z: 0 };   // pass 22 (BLADE): a laser stroke's direction in the field
   /** Card layer k was hit at face point (hx, hy): its pieces from its last drawn pose, its light, its layer held. */
-  function startShatter(k, hx, hy, onBeat) {
+  function startShatter(k, hx, hy, onBeat, line = null) {
     if (shot[k]) return;
     shot[k] = 1;
     let live = 0;
@@ -553,7 +558,12 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
     B.f.x = B.r.y * B.u.z - B.r.z * B.u.y; B.f.y = B.r.z * B.u.x - B.r.x * B.u.z; B.f.z = B.r.x * B.u.y - B.r.y * B.u.x;
     B.s = poseS[k] || 1;
     sh.live = true; sh.layer = k; sh.t0 = clock; sh.hx = hx; sh.hy = hy; sh.onBeat = !!onBeat;
-    sh.n = shardPlan(hx, hy, wedges, rand, Math.max(0.5, m), sh.pieces);
+    // pass 22 (BLADE): a laser stroke parts the card in two along it (its angle in the face's true proportion)
+    if (line) {
+      const lx = (line.x * B.r.x + line.y * B.r.y + line.z * B.r.z) / (DECK.hw * B.s), ly = (line.x * B.u.x + line.y * B.u.y + line.z * B.u.z) / (DECK.hh * B.s);
+      sh.n = slicePlan(hx, hy, Math.atan2(ly, lx * ASPECT), rand, Math.max(0.5, m), sh.pieces);
+      st.slices = (st.slices || 0) + 1;
+    } else sh.n = shardPlan(hx, hy, wedges, rand, Math.max(0.5, m), sh.pieces);
     sh.ember.fill(0);
     sh.view = viewScale(eyeDist(B.c.x, B.c.y, B.c.z));
     // the wedges' start angles, for the cracks of light
@@ -562,7 +572,7 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
     let streak;
     if (heard.score && Number.isFinite(heard.score.combo)) streak = heard.score.combo;
     else { chain = clock - chainAt < 2.5 ? chain + 1 : 1; chainAt = clock; streak = chain; }
-    fx.hit({ c: B.c, r: B.r, u: B.u, f: B.f, hw: DECK.hw * B.s, hh: DECK.hh * B.s, hx, hy, colour: colourOf(k), onBeat: !!onBeat, streak, m, view: sh.view, angles: _angles, n: na });
+    fx.hit({ c: B.c, r: B.r, u: B.u, f: B.f, hw: DECK.hw * B.s, hh: DECK.hh * B.s, hx, hy, colour: colourOf(k), onBeat: !!onBeat, streak, m, view: sh.view, angles: _angles, n: na, seam: !!line });
     st.hits++; if (onBeat) st.beatHits++;
   }
 

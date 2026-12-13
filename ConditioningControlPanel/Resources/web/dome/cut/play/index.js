@@ -211,6 +211,8 @@ import { CHARGE, multOf, bookMul, hangPoint, ageAt, finishShare, releaseRate, pa
 import { createReadyFx, stillHand, STILL_HAND, READY } from './readyFx.js';   // pass 22 (READY): the left grip's Stillness, its ready burst and breath
 import { createMarkFx } from './markFx.js';   // pass 20 (STILL): the marks' light lines (one draw), the seals and the charge ring
 import { along, headRadius } from './shotFx.js';
+import { BLADE, BEAM, bladeTouch, strokeOf, beamPad, createSweep, beamLook } from './laser.js';   // pass 22 (BLADE): the Laser
+import { createLaserFx, LASER_RING } from './laserFx.js';
 
 const NB = 10;            // bubbles alive at once at most
 const NC = 16;            // cards alive at once at most (lone cards and a flash bubble's thrown ones)
@@ -257,6 +259,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     if (cards) cards.setPalette(pal);
     if (lines) lines.setColours(C.accent, C.white);
     if (markFx) markFx.setColours(C.white, C.accent);   // pass 20 (STILL)
+    if (laserFx) laserFx.setColour(C.second);   // pass 22 (BLADE): the laser wears the preset's second colour
+    if (lines) lines.setBeamColour(C.second);
   }
 
   // ---- the parts -------------------------------------------------------------------------------------------------
@@ -293,6 +297,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   field.add(lines.mesh);
   const markFx = createMarkFx({ THREE });   // pass 20 (STILL): hidden (no draw) until a mark hangs; its program linked now
   if (markFx.mesh) { field.add(markFx.mesh); markFx.compile(renderer, camera, scene); }
+  const laserFx = createLaserFx({ THREE });   // pass 22 (BLADE): the afterimages, hidden (no draw) until a laser swings
+  if (laserFx.mesh) { field.add(laserFx.mesh); laserFx.compile(renderer, camera, scene); }
   const payload = createPayload({ THREE, renderer, scene, world, xr, dome, media, cut, camera, rand: seeded(31) });
   paint(dome && dome.preset);
   if (dome && typeof dome.on === 'function') offs.push(dome.on('preset', (p) => paint(p)));
@@ -330,7 +336,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   for (let i = 0; i < 12; i++) {
     flights.push({ live: false, age: 0, flight: 0, type: '', ref: null, id: '', wid: '', theater: false, shot: null, seq: 0, power: 0, t: 0, by: 'shot', steer: true, hop: 0, arc: null,
       j: { t: 0, err: 0, onBeat: false, flown: 0 }, s: { hand: 'right', by: '', origin: V(), dir: V() }, off: V(), point: V(),
-      mark: -1, popT: Infinity, fin: false, o0: V(), hd: V(), hf: V() });   // pass 20 (STILL): a mark's place, its pop time, its comet
+      mark: -1, popT: Infinity, fin: false, o0: V(), hd: V(), hf: V(),   // pass 20 (STILL): a mark's place, its pop time, its comet
+      sliced: false, line: { a: V(), b: V() } });   // pass 22 (BLADE): a laser mark on a card keeps its stroke for the release
   }
   const markQ = [];   // pass 20 (STILL): the contract's 'markpop' events, played in the frame after the shots move
   const jolts = [];
@@ -859,7 +866,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     if (!f) { f = flights.reduce((m, q) => (q.mark >= 0 ? m : !m || m.mark >= 0 || q.age / (q.flight || 1) > m.age / (m.flight || 1) ? q : m), null); landShot(f); }
     f.mark = -1; f.popT = Infinity; f.fin = false;
     f.live = true; f.age = 0; f.fresh = true; f.flight = flight > 0 ? flight : flightTime(shot.len); f.shot = shot; f.seq = shot ? shot.seq : -1;
-    f.by = by; f.steer = steer; f.hop = 0; f.arc = null;
+    f.by = by; f.steer = steer; f.hop = 0; f.arc = null; f.sliced = false;
     f.type = type; f.ref = ref; f.wid = wid || ''; f.id = ref ? ref.id : f.wid; f.theater = !!theater; f.t = t;
     f.power = type === 'bubble' ? ref.e : 0;
     if (j) { f.j.t = j.t; f.j.err = j.err; f.j.onBeat = j.onBeat; } else { f.j.t = t; f.j.err = 0; f.j.onBeat = false; }
@@ -982,11 +989,15 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     const mul = multOf(cut) * (Number(e.mul) > 0 ? Number(e.mul) : 1);
     const rel = { rate: releaseRate(i), payload: f.type === 'bubble' && String(e.id) === payloadId };
     const type = f.type, ref = f.ref, id = f.id, wid = f.wid;
+    // pass 22 (BLADE): a mark the laser made pops by 'laser', a card parting along the stroke it was touched with
+    const by = f.by === 'laser' ? 'laser' : 'still';
+    const line = f.sliced ? { a: { ...f.line.a }, b: { ...f.line.b } } : null;
+    if (by === 'laser') rel.payload = false;
     freeMark(f, true);
     st.still.pops++; if (rel.payload) st.still.payloads++;
-    if (type === 'bubble') { if (ref.state === 'live' && ref.id === id) shootBubble(ref, pt, f.s, j, ref.e, 'still', mul, rel); }
-    else if (type === 'card') { if (ref.state === 'up' && ref.id === id) shootCard(ref, pt, f.s, j, 'still', mul, rel); }
-    else shootWord({ id: wid }, pt, f.s, j, 'still', mul, rel);
+    if (type === 'bubble') { if (ref.state === 'live' && ref.id === id) shootBubble(ref, pt, f.s, j, ref.e, by, mul, rel); }
+    else if (type === 'card') { if (ref.state === 'up' && ref.id === id) shootCard(ref, pt, f.s, j, by, mul, rel, line); }
+    else shootWord({ id: wid }, pt, f.s, j, by, mul, rel);
   }
   function popMarks() { for (let q = 0; q < markQ.length; q++) popMark(markQ[q]); markQ.length = 0; }
   /** The sound's wait for an early on-beat press, less the time the shot already flew. */
@@ -1101,7 +1112,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     c.state = 'hit'; c.age = 0; c.flash = 0; c.soft = true;
     sound.hit('cut', { rate: SOUND.edgeRate, gain: SOUND.edgeGain * 0.6, pan: c.pos.x / 0.7 });
   }
-  function shootCard(c, point, s, j, by = 'shot', mul = 0, rel = null) {   // pass 20 (STILL): as shootBubble's
+  function shootCard(c, point, s, j, by = 'shot', mul = 0, rel = null, line = null) {   // pass 20 (STILL): as shootBubble's; pass 22: line, a laser's stroke
+    if (by === 'laser' && line) addSeam(line);   // pass 22 (BLADE, second pass): a seam of light along the stroke
     const sc = cut.score;
     const k = mul || multOf(cut);
     let pts = bookMul(sc, 'cut', j.onBeat, k);
@@ -1115,8 +1127,10 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     st.hits.card++; if (j.onBeat) st.perfect++;
     st.lastErr = Math.round(j.err * 1000) / 1000;
     hitDist(point);
-    c.state = 'hit'; c.age = 0; c.flash = 1; c.soft = false;
-    cut.emit('cut', { id: c.id, bubble: c.bubble, t: j.t, err: j.err, onBeat: j.onBeat, point, dir: s.dir, speed: AIM.boltMps, hand: s.hand, by, word });
+    c.state = 'hit'; c.age = 0; c.flash = by === 'laser' ? 0 : 1; c.soft = false;   // pass 22: a laser cut has no hit flash
+    const ev = { id: c.id, bubble: c.bubble, t: j.t, err: j.err, onBeat: j.onBeat, point, dir: s.dir, speed: AIM.boltMps, hand: s.hand, by, word };
+    if (line) ev.line = line;
+    cut.emit('cut', ev);
     emitScore();
     hitJuice(word ? 'word' : 'cut', point, j.onBeat, s.dir, s.hand, c.colour, sc.combo, rel ? 0 : landDelay(j), 0, rel ? rel.rate : 0);
     floatText(point, pts, j.onBeat && !rel);
@@ -1238,7 +1252,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     if (!e || !e.point || buffKind() !== 'chain') return;
     let hop = 1;
     if (e.by === 'chain') { const f = flights.find((q) => !q.live && q.by === 'chain' && q.id === String(e.id)); if (!f) return; hop = f.hop + 1; }
-    else if (e.by !== 'shot' && e.by !== 'pierce' && e.by !== 'still') return;
+    else if (e.by !== 'shot' && e.by !== 'pierce' && e.by !== 'still' && e.by !== 'laser') return;   // pass 22: 'laser'
     if (hop > CHAIN.hops) return;
     const from = e.point, id = String(e.id);
     let type = '', ref = null, wid = '', bd = Infinity;
@@ -1291,10 +1305,18 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     : (typeof location !== 'undefined' && location && location.search != null ? new URLSearchParams(location.search) : params));
   const teach = createTeach({ mode: teachMode, store: teachMode === 'off' ? null : deviceStore() });
   offs.push(cut.on('still', (e) => { if (!auto) teach.onStill(e); }), cut.on('buff', (e) => { if (!auto) teach.onBuff(e); }));
-  const teachView = { allowed: false, ready: false, on: false, charge: 0, flat: true };
+  offs.push(cut.on('laser', (e) => { if (!auto) teach.onLaser(e); }));   // pass 22 (BLADE)
+  const teachView = { allowed: false, ready: false, on: false, charge: 0, flat: true, laserReady: false, laserOn: false, laserCharge: 0 };
   const _tp = V();
   /** Where a prompt sits: above the hand with the ring (under the buff's name); on the flat page under the pointer's ring. */
   function teachAt(id, presenting) {
+    if (id === 'laserReady' || id === 'laserReadyFlat' || id === 'laser' || id === 'laserRing') {   // pass 22 (BLADE)
+      const p = laserRingAt(presenting);
+      if (!p) return 0;
+      if (!presenting) { _tp.x = p.x; _tp.y = p.y - TEACH.flatDownM; _tp.z = p.z; return TEACH.flatH; }
+      _tp.x = p.x; _tp.y = p.y + TEACH.upM; _tp.z = p.z;
+      return TEACH.h;
+    }
     const flatRing = !presenting && id !== 'chain' && id !== 'pierce' && id !== 'stream' && live.aim[2].on;
     if (flatRing) {
       const a = live.aim[2];
@@ -1530,7 +1552,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     if (!h.ctl || typeof h.ctl.addEventListener !== 'function') continue;
     const on = (e) => { const s = e && e.data && e.data.handedness; if (s === 'left' || s === 'right') h.hand = s; };
     const press = () => { if (cut.phase === 'play' && xr.presenting) h.pressed = (h.pressed || 0) + 1; };
-    const squeeze = () => { if (cut.phase === 'play' && xr.presenting) { if (stillHand(h.hand)) squeezeStill(h.hand); else st.still.otherGrip++; } };   // pass 20 (STILL): the grip; pass 22: the left one
+    // pass 20 (STILL): the grip; pass 22: the LEFT one (lane READY); pass 22 (BLADE): the RIGHT grip draws the Laser
+    const squeeze = () => { if (cut.phase === 'play' && xr.presenting) { if (stillHand(h.hand)) squeezeStill(h.hand); else { st.still.otherGrip++; if (h.hand === 'right') squeezeLaser(h.hand); } } };
     const lift = () => stream.release(h.hand);   // pass 20 (BUFF): the trigger let go ends its Stream
     h.ctl.addEventListener('connected', on);
     h.ctl.addEventListener('selectstart', press);
@@ -1594,10 +1617,12 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   /** Pass 20 (STILL): a squeeze asks the contract for a hold; when it answers false nothing happens. */
   function squeezeStill(hand) { if (!cut.stillStart(hand)) st.still.refused++; }
   const onMenu = (e) => { if (cut.phase === 'play' && e && e.preventDefault) e.preventDefault(); };
+  /** Pass 22 (BLADE): a right grip squeeze (the flat page: F) asks the contract for the laser. */
+  function squeezeLaser(hand) { if (cut.laserStart && cut.laserStart(hand)) lz.starts++; else lz.refused++; }
   const onKey = (e) => {
-    if (!e || e.code !== 'Space' || e.repeat || xr.presenting || cut.phase !== 'play') return;
+    if (!e || (e.code !== 'Space' && e.code !== 'KeyF') || e.repeat || xr.presenting || cut.phase !== 'play') return;
     if (e.preventDefault) e.preventDefault();
-    squeezeStill('mouse');
+    if (e.code === 'KeyF') squeezeLaser('mouse'); else squeezeStill('mouse');
   };
   if (typeof window !== 'undefined' && window.addEventListener) { window.addEventListener('keydown', onKey); offs.push(() => window.removeEventListener('keydown', onKey)); }
   const onDown = (e) => {
@@ -1854,6 +1879,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       _d.x = h.o.x + h.d.x * L; _d.y = h.o.y + h.d.y * L; _d.z = h.o.z + h.d.z * L;
       lines.set(h.hand === 'left' ? 0 : 1, true, h.o, _d, h.dotOn ? 0.32 : 0.18);
     }
+    laserSprites(dt, presenting);   // pass 22 (BLADE)
     lines.step(dt);
     for (const k of rings) {
       if (!k.live) continue;
@@ -1970,9 +1996,220 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     const S = cut.still || {};
     teachView.allowed = teachAllowed(cut, auto); teachView.ready = !!S.ready; teachView.on = !!S.on; teachView.charge = Number(S.charge) || 0;
     teachView.flat = !xr.presenting;
+    const LS = cut.laser || {};   // pass 22 (BLADE)
+    teachView.laserReady = !!LS.ready; teachView.laserOn = !!LS.on; teachView.laserCharge = Number(LS.charge) || 0;
     const tid = teach.step(dt, teachView);
     if (tid && teach.alpha > 0) { const th = teachAt(tid, !!xr.presenting); if (th > 0) drawTeach(text, tid, teach.alpha, _tp, eye, C.white, th); }
     text.end();
+  }
+
+  // ---- pass 22 (lane BLADE): the Laser (contract ROUND 13; the maths laser.js, the look laserFx.js) ------------------
+  // The right grip's power-up: a 6 m beam from the right hand for four bars. Touch is a cut at any moment: a card
+  // through bladeTouch (the retired blade's own test, swept between frames), a bubble or a word on BEAM.rays rays
+  // between last frame's beam and this one. A cut goes through shootBubble / shootCard / shootWord with by 'laser' and a
+  // rel { rate, payload false }: points only, the pitch ladder, no effect from a bubble (a flash bubble still throws its
+  // cards). In a Stillness a touch marks; the mark pops at the release by 'laser'. The beam is the right aim line made
+  // solid (LINE uBeam), the ring, the pilot and the motes ride the sprite layer, the ghosts are laserFx's one draw.
+  const sweep = createSweep();
+  const lrand = seeded(97);   // its own random, so the targets draw as before
+  const lz = { has: false, hand: 'right', b0: V(), t0: V(), b1: V(), t1: V(), o: V(), d: V(), since: 0, endT: -1e9,
+    starts: 0, refused: 0, cuts: 0, cards: 0, bubbles: 0, words: 0, marks: 0, frames: 0, chargeK: 0, readyK: 0, ringK: 0, beam: 0,
+    clk: 0, seams: 0 };   // second pass: clk the lane's own clock for the ghosts (the song's stalls and slows), seams drawn
+  const bl = { grow: 0, width: 0, alpha: 0, on: false };
+  const SEAM = Object.freeze({ lifeS: 0.45, dots: 14, coreM: 0.006, glowM: 0.02 });
+  const seams = [0, 1, 2, 3, 4, 5].map(() => ({ live: false, age: 0, a: V(), b: V() }));
+  const probeBeam = { on: false, o: V(), d: V() };
+  const _touch = { x0: 0, y0: 0, x1: 0, y1: 0, lx: 0, ly: 0, dir: V(), speed: 0, at: V() };
+  const _card = { c: null, r: null, u: null, n: V(), hw: 0, hh: 0 };
+  const _stroke = { a: V(), b: V() };
+  const _ro = V(), _rt = V(), _rd = V(), _lp = V(), _beamC = [0, 0, 0];
+  const beatSec = () => 60 / ((cut.grid && cut.grid.bpm) || 100);
+  const laserLive = () => !!(cut.laser && cut.laser.on) && cut.flowOn && !cut.theater && !cut.recording && cut.phase === 'play';
+  offs.push(cut.on('laser', (e) => {
+    if (!e) return;
+    if (e.on) { lz.since = Number(e.t) || cut.time(); lz.endT = -1e9; lz.hand = 'right'; sweep.reset(); rush.nameAge = 0; rush.nameKind = 'laser'; return; }
+    lz.endT = e.cancelled ? -1e9 : Number(e.t) || cut.time();
+    if (e.cancelled) { laserFx.forget(); lz.has = false; }
+  }));
+  // the ready cue: one opening ring at the right hand and two buzz ticks
+  offs.push(cut.on('lasercharge', (e) => {
+    if (!e || !e.ready || auto) return;
+    const p = laserRingAt(!!xr.presenting);
+    if (p) ring(p.x, p.y, p.z, LASER_RING.r * 0.6, LASER_RING.r * 3.2, 0.003, 0.6, C.second, 0.55);
+    if (xr.presenting && typeof xr.haptic === 'function') {
+      try { xr.haptic('right', 0.3, 18); } catch (err) { /* ignore */ }
+      const k = echoes.find((q) => !q.live); if (k) { k.live = true; k.wait = 0.13; k.hand = 'right'; k.i = 0.3; k.ms = 18; }
+    }
+  }));
+  /** Where the beam starts and points now: the probe's pose, the right controller, or (flat page) the stand-in hand toward the pointer. */
+  function beamPose() {
+    if (probeBeam.on) { copy(lz.o, probeBeam.o); copy(lz.d, probeBeam.d); return true; }
+    if (xr.presenting) {
+      const h = ctls.find((q) => q.hand === 'right' && q.valid);
+      if (!h) return false;
+      copy(lz.o, h.o); copy(lz.d, h.d); return true;
+    }
+    const a = live.aim[2];
+    if (!a.on) return false;
+    copy(lz.o, FLAT_HAND);
+    _lp.x = a.origin.x + a.dir.x * BLADE.lengthM - FLAT_HAND.x; _lp.y = a.origin.y + a.dir.y * BLADE.lengthM - FLAT_HAND.y; _lp.z = a.origin.z + a.dir.z * BLADE.lengthM - FLAT_HAND.z;
+    const L = Math.hypot(_lp.x, _lp.y, _lp.z) || 1;
+    lz.d.x = _lp.x / L; lz.d.y = _lp.y / L; lz.d.z = _lp.z / L;
+    return true;
+  }
+  function stepLaser(t, step, shooting) {
+    const L = cut.laser || {};
+    const on = laserLive();
+    if (on) beamLook(t, lz.since, L.until, beatSec(), bl);
+    else if (lz.endT > -1e8) { beamLook(t, lz.since, lz.endT, beatSec(), bl); if (!bl.on) lz.endT = -1e9; }
+    else { bl.on = false; bl.grow = 0; bl.alpha = 0; }
+    if (!bl.on || !beamPose()) { lz.has = false; if (!bl.on) laserFx.forget(); return; }
+    lz.frames++;
+    const len = BLADE.lengthM * Math.max(0.02, bl.grow);
+    lz.b1.x = lz.o.x + lz.d.x * BLADE.startM; lz.b1.y = lz.o.y + lz.d.y * BLADE.startM; lz.b1.z = lz.o.z + lz.d.z * BLADE.startM;
+    lz.t1.x = lz.o.x + lz.d.x * len; lz.t1.y = lz.o.y + lz.d.y * len; lz.t1.z = lz.o.z + lz.d.z * len;
+    lz.clk += step;
+    laserFx.note(lz.clk, lz.b1, lz.t1);
+    if (on && shooting && bl.grow > 0.05) laserTouch(t, step);
+    copy(lz.b0, lz.b1); copy(lz.t0, lz.t1); lz.has = true;
+  }
+  function laserTouch(t, dt) {
+    for (const c of cardRecs) {
+      if (c.state !== 'up' || c.claim || marked('card', c.id)) continue;
+      _card.c = c.pos; _card.r = c.r; _card.u = c.u;
+      _card.n.x = c.r.y * c.u.z - c.r.z * c.u.y; _card.n.y = c.r.z * c.u.x - c.r.x * c.u.z; _card.n.z = c.r.x * c.u.y - c.r.y * c.u.x;
+      _card.hw = CARD.hw * c.scale; _card.hh = CARD.hh * c.scale;
+      const pad = beamPad(Math.hypot(c.pos.x - lz.b1.x, c.pos.y - lz.b1.y, c.pos.z - lz.b1.z));
+      const hit = bladeTouch(_card, lz.b0, lz.t0, lz.b1, lz.t1, dt, _touch, BLADE.reachM, lz.has, pad);
+      if (hit) laserCut(t, 'card', c, '', hit.at, hit);
+    }
+    // bubbles and words: rays from last frame's beam to this one (the last ray is the beam now)
+    const n = lz.has ? BEAM.rays : 1;
+    for (let k = 0; k < n; k++) {
+      const u = (k + 1) / n;
+      _ro.x = lz.b0.x + (lz.b1.x - lz.b0.x) * u; _ro.y = lz.b0.y + (lz.b1.y - lz.b0.y) * u; _ro.z = lz.b0.z + (lz.b1.z - lz.b0.z) * u;
+      if (!lz.has) copy(_ro, lz.b1);
+      _rt.x = lz.t0.x + (lz.t1.x - lz.t0.x) * u; _rt.y = lz.t0.y + (lz.t1.y - lz.t0.y) * u; _rt.z = lz.t0.z + (lz.t1.z - lz.t0.z) * u;
+      if (!lz.has) copy(_rt, lz.t1);
+      _rd.x = _rt.x - _ro.x; _rd.y = _rt.y - _ro.y; _rd.z = _rt.z - _ro.z;
+      const len = Math.hypot(_rd.x, _rd.y, _rd.z) || 1;
+      _rd.x /= len; _rd.y /= len; _rd.z /= len;
+      for (const b of bubbles) {
+        if (b.state !== 'live' || b.claim || marked('bubble', b.id)) continue;
+        if (aimBall(_ro, _rd, b.q, aimR(b.r * Math.max(0.3, b.scale)), tryA, 1) && tryA.gap === 0 && tryA.s <= len) laserCut(t, 'bubble', b, '', tryA.point, null);
+      }
+      const W = live.words;
+      if (W && W.list) {
+        for (let i = 0; i < W.n && i < W.list.length; i++) {
+          const w = W.list[i];
+          if (!w || !w.id || !(w.hw > 0) || !(w.hh > 0)) continue;
+          const id = String(w.id);
+          if (booked.has(id) || wordClaimed(id) || marked('word', id) || wordRel.has(id)) continue;
+          copy(wordC, w.pos); copy(wordR, w.right); copy(wordU, w.up);
+          if (aimBox(_ro, _rd, wordC, wordR, wordU, w.hw, w.hh, tryA, 1) && tryA.gap === 0 && tryA.s <= len) laserCut(t, 'word', null, id, tryA.point, null);
+        }
+      }
+    }
+  }
+  function laserCut(t, type, ref, wid, at, hit) {
+    const point = { x: at.x, y: at.y, z: at.z };
+    const j = judgeAt(t);
+    const dir = hit ? { x: hit.dir.x, y: hit.dir.y, z: hit.dir.z } : { x: lz.d.x, y: lz.d.y, z: lz.d.z };
+    const s = { hand: lz.hand, by: 'laser', origin: { x: lz.b1.x, y: lz.b1.y, z: lz.b1.z }, dir };
+    if (cut.still && cut.still.on) {
+      // in a Stillness a touch marks; the mark keeps its stroke and pops at the release
+      const id = type === 'word' ? wid : ref.id;
+      if (!cut.mark({ type, id, hand: lz.hand, point })) return;
+      const f = launch(null, type, ref, wid, point, s, j, t, false, 0.05, 'laser', false);
+      f.mark = cut.still.marks - 1; copy(f.o0, point); copy(f.hd, point);
+      if (hit && type === 'card') { strokeOf(hit, _card, f.line); f.sliced = true; }
+      st.still.marks++; lz.marks++;
+      return;
+    }
+    const i = sweep.n;
+    const mul = multOf(cut) * sweep.cut(t, beatSec());
+    const rel = { rate: releaseRate(Math.min(i, 5)), payload: false };
+    lz.cuts++;
+    if (type === 'bubble') { lz.bubbles++; shootBubble(ref, point, s, j, ref.e, 'laser', mul, rel); }
+    else if (type === 'card') {
+      lz.cards++;
+      strokeOf(hit, _card, _stroke);
+      shootCard(ref, point, s, j, 'laser', mul, rel, { a: { ..._stroke.a }, b: { ..._stroke.b } });
+    } else { lz.words++; shootWord({ id: wid }, point, s, j, 'laser', mul, rel); }
+    // a few sparks from a swing's third cut on (motion low: none)
+    if (i + 1 >= BEAM.sparksFrom && !isLow()) {
+      for (let q = 0; q < 3; q++) mote(point.x, point.y, point.z, (lrand() - 0.5) * 0.8, 0.2 + lrand() * 0.4, (lrand() - 0.5) * 0.8, 0.004, _beamC, 0.8, 0.35, 2.6, 0.6);
+    }
+  }
+  /** Where the laser's ring shows: at the right controller, or (flat page) left of and below the pointer. */
+  const _lr = V();
+  function laserRingAt(presenting) {
+    if (presenting) {
+      const h = ctls.find((q) => q.hand === 'right' && q.valid);
+      if (!h) return null;
+      _lr.x = h.o.x + h.d.x * LASER_RING.forward; _lr.y = h.o.y + h.d.y * LASER_RING.forward; _lr.z = h.o.z + h.d.z * LASER_RING.forward;
+      return _lr;
+    }
+    const a = live.aim[2];
+    if (!a.on) return null;
+    _lr.x = a.origin.x + a.dir.x * LASER_RING.flatM - LASER_RING.flatOff; _lr.y = a.origin.y + a.dir.y * LASER_RING.flatM - LASER_RING.flatOff; _lr.z = a.origin.z + a.dir.z * LASER_RING.flatM;
+    return _lr;
+  }
+  const LCOL = { tick: [0, 0, 0], ready: [0, 0, 0], track: [0, 0, 0] };
+  function laserSprites(dt, presenting) {
+    const L = cut.laser || {};
+    // the beam's colour: the preset's second colour, white gold in a Rush
+    const rk = ease(rush.k);
+    for (let q = 0; q < 3; q++) _beamC[q] = C.second[q] + (goldC[q] - C.second[q]) * rk;
+    LCOL.tick = _beamC; LCOL.ready = _beamC; LCOL.track = C.pale;
+    // the ring: shown in play like the Stillness's, eased; empty while the laser runs
+    const show = chargeShown(cut);
+    lz.chargeK = easeTo(lz.chargeK, show && !L.on ? Number(L.charge) || 0 : 0, dt);
+    lz.readyK = easeTo(lz.readyK, show && L.ready && !L.on ? 1 : 0, dt);
+    lz.ringK = easeTo(lz.ringK, show ? 1 : 0, dt);
+    const p = lz.ringK > 0.003 ? laserRingAt(presenting) : null;
+    if (p) laserFx.ring(sprites, p, eye, presenting ? LASER_RING.r : LASER_RING.rFlat, lz.chargeK, lz.readyK, LCOL, lz.ringK);
+    // the pilot beam while ready
+    if (lz.readyK > 0.003 && beamPose()) laserFx.pilot(sprites, lz.o, lz.d, cut.time(), lz.readyK, _beamC, C.white);
+    // the beam itself: the right aim line made solid and long
+    if (bl.on && lz.has) {
+      lines.set(1, true, lz.b1, lz.t1, 1);
+      lines.setBeam(1, bl.width, bl.alpha, _beamC);
+      laserFx.setColour(_beamC);
+      laserFx.motes(sprites, lz.b1, lz.t1, cut.time(), bl.alpha, _beamC, isLow());
+      laserFx.ghosts(lz.clk, bl.alpha, isLow());
+      lz.beam = bl.alpha;
+    } else { lines.setBeam(0, 0, 0, null); laserFx.ghosts(lz.clk, 0, true); lz.beam = 0; }
+    seamSprites(dt);
+  }
+  /** Pass 22 (BLADE, second pass): a seam of light along a laser cut's stroke, a white heart in the beam's colour. */
+  function addSeam(line) {
+    if (!line || !line.a || !line.b) return;
+    const q = seams.find((x) => !x.live) || seams[0];
+    q.live = true; q.age = 0; copy(q.a, line.a); copy(q.b, line.b); lz.seams++;
+  }
+  function seamSprites(dt) {
+    for (const q of seams) {
+      if (!q.live) continue;
+      q.age += dt;
+      const k = 1 - q.age / SEAM.lifeS;
+      if (k <= 0) { q.live = false; continue; }
+      const a = k * k;
+      for (let i = 0; i <= SEAM.dots; i++) {
+        const s = i / SEAM.dots, x = q.a.x + (q.b.x - q.a.x) * s, y = q.a.y + (q.b.y - q.a.y) * s, z = q.a.z + (q.b.z - q.a.z) * s;
+        const m = Math.sin(Math.PI * s);
+        sprites.dot(x, y, z, SEAM.glowM * (0.6 + 0.4 * m), _beamC[0], _beamC[1], _beamC[2], 0.5 * a * m);
+        sprites.dot(x, y, z, SEAM.coreM, C.white[0], C.white[1], C.white[2], 0.95 * a * (0.3 + 0.7 * m));
+      }
+    }
+  }
+  function laserStats() {
+    const L = cut.laser || {};
+    return { on: !!L.on, ready: !!L.ready, charge: Number(L.charge) || 0, left: Number(L.left) || 0, since: L.since || 0, until: L.until || 0,
+      starts: lz.starts, refused: lz.refused, seams: lz.seams, cuts: lz.cuts, cards: lz.cards, bubbles: lz.bubbles, words: lz.words, marks: lz.marks,
+      swing: sweep.n, bestSwing: sweep.best, beam: Math.round(lz.beam * 1000) / 1000, grow: Math.round(bl.grow * 1000) / 1000,
+      ring: Math.round(lz.ringK * 1000) / 1000, shownCharge: Math.round(lz.chargeK * 1000) / 1000, readyK: Math.round(lz.readyK * 1000) / 1000,
+      fx: laserFx.stats(), probe: probeBeam.on, slices: cards && cards.stats ? cards.stats().slices || 0 : 0 };
   }
 
   // ---- the frame -------------------------------------------------------------------------------------------------
@@ -2028,9 +2265,11 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       stepGhost(ft);
       streamFire(t);   // pass 20 (BUFF): a held trigger's Stream, on the grid
       for (const s of presses) resolve(s, t);
+      stepLaser(t, step, true);   // pass 22 (BLADE): the beam's pose, its touches
     } else if (playing && mode === 'bubbles') {
       for (const s of presses) resolveTheater(s, t);
     }
+    else stepLaser(t, step, false);
     presses.length = 0;
     // pass 16 (SHOT2): the shots age, follow their targets and land (each landing plays its hit in this frame, before
     // cut.live is written, so the other lanes see the target gone in the same frame)
@@ -2077,8 +2316,19 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
         // pass 20 (STILL): the hold's counts, the marks hanging, the lines' draw, the charge ring as shown
         still: { ...st.still, hanging: flights.filter((f) => f.live && f.mark >= 0).length, fx: markFx.stats(), ring: Math.round(ringK * 1000) / 1000, ready: readyFx.stats(), breath: Math.round(breathK * 1000) / 1000,
           charge: Math.round(chargeK * 1000) / 1000, ready: Math.round(readyK * 1000) / 1000, mult: multOf(cut) },
-        teach: teach.stats() };   // pass 21 (TEACH): the prompt shown now, its strength, the device's counts
+        teach: teach.stats(),   // pass 21 (TEACH): the prompt shown now, its strength, the device's counts
+        laser: laserStats() };   // pass 22 (BLADE)
     },
+    /** Pass 22 (BLADE), for a probe: a right grip squeeze now (true when the laser began). */
+    squeezeLaser(hand = 'right') { const ok = !!(cut.laserStart && cut.laserStart(hand)); if (ok) lz.starts++; else lz.refused++; return ok; },
+    /** Pass 22, for a probe: hold the beam at a pose (origin and dir in the field) instead of the hand, or let go (null). */
+    beam(o = null, d = null) {
+      if (!o || !d) { probeBeam.on = false; return false; }
+      const L = Math.hypot(d.x, d.y, d.z) || 1;
+      probeBeam.on = true; copy(probeBeam.o, o); probeBeam.d.x = d.x / L; probeBeam.d.y = d.y / L; probeBeam.d.z = d.z / L;
+      return true;
+    },
+    laser: () => laserStats(),
     /** Pass 20 (STILL), for a probe: a grip squeeze now (true when a hold began), and the marks as drawn. */
     squeeze(hand = STILL_HAND) { const ok = cut.stillStart(hand); if (!ok) st.still.refused++; return ok; },   // pass 22: the left by default (a probe drives the contract; the controllers' right grip is refused in the handler)
     marks() { return { slots: markFx.now(), flights: flights.filter((f) => f.live && f.mark >= 0).map((f) => ({ i: f.mark, type: f.type, id: f.type === 'word' ? f.wid : f.id, popT: f.popT, fin: f.fin, head: { ...f.hd }, point: { ...f.point } })) }; },
@@ -2133,6 +2383,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     },
     /** Pass 15, for a probe's still: the juice's own clock (shots, sparks, rings, text) at k of real time, 0 holds it. */
     juiceSpeed(k) { juiceK = Math.max(0, Math.min(1, Number(k) || 0)); return juiceK; },
+    /** Pass 22 (BLADE), for a probe: the cards' own look clock (a shatter, a slice) at k of real time. */
+    cardSpeed(k) { cards.timeScale = k; return cards.timeScale; },
     /** Pass 16, for a probe: where a controller is and points now, in the field ({ valid, o, d }). */
     handPose(hand = 'right') { const h = ctls.find((q) => q.hand === hand); return h ? { valid: !!h.valid, o: { ...h.o }, d: { ...h.d } } : null; },
     /** Pass 20 (BUFF), for a probe: the Rush's shots now (numbers only). */
@@ -2161,7 +2413,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       for (const o of offs) { try { o(); } catch (e) { /* ignore */ } }
       laser(false);
       clearAll();
-      for (const p of [bubbleKit, pics, cards, sprites, text, sound, lines, payload, shots, markFx, arcs]) { try { p.dispose(); } catch (e) { /* ignore */ } }
+      for (const p of [bubbleKit, pics, cards, sprites, text, sound, lines, payload, shots, markFx, arcs, laserFx]) { try { p.dispose(); } catch (e) { /* ignore */ } }
       if (sprites.mesh.parent) sprites.mesh.parent.remove(sprites.mesh);
       field.position.set(0, 0, 0);
       if (screens) for (const m of screens) m.position.set(0, 0, 0);
@@ -2185,11 +2437,13 @@ attribute float aSide;
 attribute float aHand;
 uniform vec3 uB0; uniform vec3 uT0; uniform vec3 uB1; uniform vec3 uT1;
 uniform vec4 uLook0; uniform vec4 uLook1;   // on, strength, flare, width
-varying float vS; varying float vX; varying float vA; varying float vF;
+uniform vec4 uBeam;    // pass 22 (BLADE): x the right line is the laser's beam (0..1), y its width share, z its strength
+varying float vS; varying float vX; varying float vA; varying float vF; varying float vB;
 void main() {
   bool left = aHand < 0.5;
   vec3 b = left ? uB0 : uB1; vec3 t = left ? uT0 : uT1; vec4 L = left ? uLook0 : uLook1;
   float s = aS;
+  float beam = left ? 0.0 : uBeam.x;
   vec4 wp = modelMatrix * vec4(mix(b, t, s), 1.0);
   vec3 wd = normalize(mat3(modelMatrix) * (t - b));
   vec3 toEye = wp.xyz - cameraPosition;
@@ -2197,8 +2451,9 @@ void main() {
   float sl = length(side);
   side = sl > 1e-6 ? side / sl : vec3(1.0, 0.0, 0.0);
   float w = L.w * (1.0 + ${LINE.widen.toFixed(2)} * s) * (1.0 + 0.8 * L.z);
+  w = mix(w, (${BEAM.w0.toFixed(4)} + ${(BEAM.w1 - BEAM.w0).toFixed(4)} * s) * uBeam.y, beam);
   wp.xyz += side * aSide * w * L.x;
-  vS = s; vX = aSide; vA = L.x * L.y; vF = L.z;
+  vS = s; vX = aSide; vA = mix(L.x * L.y, L.x * uBeam.z, beam); vF = L.z * (1.0 - beam); vB = beam;
   gl_Position = projectionMatrix * viewMatrix * wp;
 }`;
 const LINE_FRAG = /* glsl */`
@@ -2206,15 +2461,21 @@ uniform vec3 uCore;
 uniform vec3 uGlow;
 uniform vec3 uGold;    // pass 20 (BUFF): the Rush's white gold
 uniform vec2 uSolid;   // pass 20: x the share its fade along the line is gone (the line goes solid), y how much stronger
-varying float vS; varying float vX; varying float vA; varying float vF;
+uniform vec3 uBeamCol; // pass 22 (BLADE): the beam's glow (the preset's second colour, white gold in a Rush)
+varying float vS; varying float vX; varying float vA; varying float vF; varying float vB;
 void main() {
   float x = abs(vX);
   float core = exp(-x * x * 30.0);
   float glow = exp(-x * x * 3.2) * 0.45;
   float along = mix(mix(0.25, 1.0, pow(1.0 - vS, 1.2)), 1.0, uSolid.x) * smoothstep(0.0, 0.03, vS);
-  float a = (core + glow) * along * vA * (1.0 + 2.0 * vF) * (1.0 + uSolid.y);
-  if (a < 0.003) discard;
+  along = mix(along, smoothstep(0.0, 0.02, vS) * (1.0 - 0.3 * vS) * smoothstep(1.0, 0.94, vS), vB);
+  float a = (core + glow) * along * vA * (1.0 + 2.0 * vF) * (1.0 + uSolid.y * (1.0 - vB));
   vec3 col = mix(mix(uGlow, uGold, uSolid.x), uCore, clamp(core + 0.5 * vF, 0.0, 1.0));
+  // pass 22 (BLADE, second pass): the beam keeps a wide white core in a soft edge of the second colour
+  float bCore = exp(-x * x * 7.0), bGlow = exp(-x * x * 1.6) * 0.6;
+  a = mix(a, (bCore + bGlow) * along * vA, vB);
+  col = mix(col, mix(uBeamCol, uCore, clamp(bCore * 1.25, 0.0, 1.0)), vB);
+  if (a < 0.003) discard;
   gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
   #include <colorspace_fragment>
 }`;
@@ -2242,6 +2503,7 @@ function createLines(THREE) {
     uLook0: { value: new THREE.Vector4(0, 0, 0, LINE.widthM) }, uLook1: { value: new THREE.Vector4(0, 0, 0, LINE.widthM) },
     uCore: { value: new THREE.Color(1, 0.98, 0.96) }, uGlow: { value: new THREE.Color(1, 0.41, 0.7) },
     uGold: { value: new THREE.Color(1, 0.9, 0.62) }, uSolid: { value: new THREE.Vector2(0, 0) },   // pass 20 (BUFF)
+    uBeam: { value: new THREE.Vector4(0, 1, 0, 0) }, uBeamCol: { value: new THREE.Color(0.62, 0.36, 1) },   // pass 22 (BLADE)
   };
   const mat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: LINE_VERT, fragmentShader: LINE_FRAG, transparent: true,
     depthTest: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
@@ -2277,7 +2539,13 @@ function createLines(THREE) {
       U.uSolid.value.set(BUFF.solid * k, (BUFF.solidA - 1) * k);
       if (gold && k > 0) U.uGold.value.setRGB(gold[0] / 255, gold[1] / 255, gold[2] / 255, THREE.SRGBColorSpace);
     },
-    stats: () => ({ on: on.slice(), flares, rows: R, tris: index.length / 3, solid: U.uSolid.value.x }),
+    /** Pass 22 (BLADE): the right line is the laser's beam as far as k (0..1), its width share and strength, colour 0..255. */
+    setBeam(k, width, alpha, col) {
+      U.uBeam.value.set(k > 0 ? 1 : 0, width, alpha, 0);
+      if (col && k > 0) U.uBeamCol.value.setRGB(col[0] / 255, col[1] / 255, col[2] / 255, THREE.SRGBColorSpace);
+    },
+    setBeamColour(col) { if (col) U.uBeamCol.value.setRGB(col[0] / 255, col[1] / 255, col[2] / 255, THREE.SRGBColorSpace); },
+    stats: () => ({ on: on.slice(), flares, rows: R, tris: index.length / 3, solid: U.uSolid.value.x, beam: U.uBeam.value.x }),
     dispose() { if (mesh.parent) mesh.parent.remove(mesh); geo.dispose(); mat.dispose(); },
   };
 }

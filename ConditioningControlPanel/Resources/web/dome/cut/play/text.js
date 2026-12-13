@@ -16,7 +16,7 @@ import { drawText } from '../../../dtrh/engine/xr/ui/draw.js';
 import { TEACH_WORDS } from './teach.js';
 
 // pass 20 (BUFF): the Rush's buff names, shown small at the hand as a Rush begins (play/buffFx.js drawName)
-export const TOKENS = Object.freeze(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '+', 'x', 'PERFECT', 'Chain', 'Pierce', 'Stream']);
+export const TOKENS = Object.freeze(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '+', 'x', 'PERFECT', 'Chain', 'Pierce', 'Stream', 'Laser']);
 const ATLAS_W = 1024, ROW_H = 128, PX = 84;
 // pass 21 (TEACH): the prompts' words (play/teach.js), in the same atlas under the tokens, drawn smaller (they show
 // small at the hand) with the same share of glyph to cell, so a cell's height means the same on screen

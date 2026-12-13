@@ -464,6 +464,40 @@
  *   flowdev=charge,step5,chain (any of: the charge always ready, the step
  *   held at 5, a Rush of that buff always running), for stills and probes.
  *
+ * ROUND 13, lane BLADE (pass 22, owner 2026-12-13: "we could actually spown a
+ * laser that we can swing around, cutting images like in fruit ninja , and
+ * popping bubbles on touch - lets make it with flair and cool special fx since
+ * its a power up"). LEFT grip = the Stillness, RIGHT grip = the Laser; the
+ * flat page: Space and F. Like round 12, nothing here runs with flow=off, in a
+ * theater mode or in a take.
+ *   cut.laser    { ready, charge, on, since, until, left } the Laser. charge
+ *                0..1 fills by 1/LASER.chargeCuts for every picture card ('cut')
+ *                and word ('wordcut') the player destroys that the laser did
+ *                not (on or off the beat; never while the laser runs or is
+ *                ready). The Stillness's charge is apart: the two rings share
+ *                nothing. The play lane calls cut.laserStart(hand) on a right
+ *                grip squeeze; it answers false unless ready. The laser then
+ *                runs until 'until', a beat LASER.bars bars after the squeeze;
+ *                left is the beats remaining. While it runs:
+ *                - a press that hits nothing and a bubble at the edge cost
+ *                  nothing;
+ *                - the play lane's beam cuts what it touches and emits the
+ *                  usual 'pop', 'cut', 'wordcut' with by 'laser' ('cut' also
+ *                  carries line { a, b }, the stroke's ends on the card's face
+ *                  in the field); its points are the usual ones times
+ *                  cut.mult.x times sweepMul(i), i the cut's place in its swing
+ *                  (cuts at most LASER.sweepBeats apart are one swing);
+ *                - a laser cut climbs the multiplier, adds nothing to either
+ *                  ring and counts toward no Rush;
+ *                - in a Stillness a laser touch marks (cut.mark) and the mark
+ *                  pops at the release by 'laser'; the laser's clock runs on.
+ *                A seek or the run's end cuts it short ('laser' cancelled).
+ *   'lasercharge' { ready, t }
+ *   'laser'    { on, t, since, until, hand, cancelled }
+ *   'pop', 'cut', 'wordcut'   by gains 'laser'; 'cut' gains line
+ *   LASER      { chargeCuts 10, bars 4, sweepBeats 0.5, sweepStep 0.5, sweepMax 8 }
+ *   flowdev    gains laser (the ring always full) and laseron (the laser
+ *              always running), for stills and probes.
  * ROUND 13, lane SCORE's part (owner, 2026-12-13: "make clear, on the hud and
  * visually, that we are on a streak, or we lost a streak, or we are using a
  * power up ... scorepoints that go up and change effects, kinda like the
@@ -518,7 +552,7 @@
  * ==========================================================================*/
 
 import { createFlow } from './flow.js';
-export { MULT, STILL, RUSH, CHAIN, PIERCE, STREAM, PHRASE, holdLag, releaseTimes } from './flow.js';
+export { MULT, STILL, RUSH, CHAIN, PIERCE, STREAM, PHRASE, LASER, sweepMul, holdLag, releaseTimes } from './flow.js';
 
 export const ONBEAT_S = 0.09;         // a pop or cut this near a beat is on it
 export const PULSE_BPM = 100;         // the stand-in grid with no track
@@ -702,6 +736,7 @@ export function createCut() {
     mult: { step: 1, x: 1, k: 0 },   // round 12: the multiplier (core/flow.js writes it)
     still: { ready: false, charge: 0, on: false, catching: false, since: 0, until: 0, left: 0, marks: 0, lag: 0, rate: 1 },   // round 12: the Stillness
     buff: { on: false, kind: null, since: 0, until: 0, left: 0, count: 0 },   // round 12: the Rush's rule
+    laser: { ready: false, charge: 0, on: false, since: 0, until: 0, left: 0 },   // round 13: the Laser (lane BLADE)
     streak: { n: 0 },            // round 13 (lane SCORE): the hits in a row (core/flow.js writes it)
     flowOn: true,                // round 12: false with the knob flow=off; then mult, still and buff stay at rest
     recording: false,            // round 5: true while the owner records a take (set once by main.js, before the lanes mount)
@@ -770,6 +805,8 @@ export function createCut() {
     stillStart(hand) { return flow.stillStart(hand); },
     /** Round 12: the play lane, for a shot that reached a target in a hold. True when the mark was taken. */
     mark(m) { return flow.mark(m); },
+    /** Round 13: the play lane, on a right grip squeeze (the flat page: F). True when the laser began. */
+    laserStart(hand) { return flow.laserStart(hand); },
     /** Round 12: is this target marked and still waiting for its pop. */
     marked(type, id) { return flow.marked(type, id); },
     /** Round 12: the knob flow=off (main.js, before the lanes mount). */

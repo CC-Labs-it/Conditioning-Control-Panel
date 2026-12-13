@@ -35,7 +35,7 @@
 import { LADDER, holdLights, ramp } from '../sync/room.js';
 import { capLum, END_CAP, toLin } from '../sync/tone.js';
 import { STILL_LIN } from '../sync/tone.js';
-import { RUSH } from '../core/contract.js';
+import { RUSH, LASER } from '../core/contract.js';
 import { scoreText, placeFacing } from './ui.js';
 
 export const BOARD = Object.freeze({
@@ -166,7 +166,7 @@ export function powerRow(cut, t, out = { kind: null, name: '', k: 0, lights: fal
     best = Number(L.since) || 0; out.kind = 'laser'; out.name = 'laser'; out.lights = false;
     const span = (Number(L.until) || 0) - (Number(L.since) || 0);
     out.k = span > 0 && Number.isFinite(t) ? Math.max(0, Math.min(1, ((Number(L.until) || 0) - t) / span))
-      : Math.max(0, Math.min(1, Number(L.left) || 0));
+      : Math.max(0, Math.min(1, (Number(L.left) || 0) / (LASER.bars * 4)));   // left counts beats (lane BLADE)
   }
   return out;
 }
