@@ -13,17 +13,23 @@ function memStore(init = {}) {
 }
 const V = (o = {}) => ({ allowed: true, ready: false, on: false, charge: 0, flat: false, ...o });
 function run(t, v, s) { let id = null; for (let i = 0; i < Math.round(s * 60); i++) id = t.step(1 / 60, v); return id; }
+// pass 22 (CARDS): prompts 1 and 5 rise TEACH.readyAfterS after the power-up is ready, so a "ready" run lasts R
+const R = TEACH.readyAfterS + 0.5;
 
-test('the words are the brief\'s, lowercase but for Space, and none is an em-dash or an exclamation', () => {
-  assert.equal(TEACH_LINES.ready.join(' '), 'squeeze the grip to stop time');
-  assert.equal(TEACH_LINES.readyFlat.join(' '), 'press Space to stop time');
+test('the words are the brief\'s, lowercase but for Space and F, and none is an em-dash or an exclamation', () => {
+  assert.equal(TEACH_LINES.ready.join(' '), 'squeeze this grip');
+  assert.equal(TEACH_LINES.readyFlat.join(' '), 'press Space');
   assert.equal(TEACH_LINES.hold.join(' '), 'shoot targets to mark them, the marked targets pop together when time starts again');
   assert.ok(TEACH_LINES.hold.length <= 2, 'the hold prompt breaks into two lines at most');
   assert.equal(TEACH_LINES.chain.join(' '), 'a popped target pops the nearest target too');
   assert.equal(TEACH_LINES.pierce.join(' '), 'one shot pops every target on its line');
   assert.equal(TEACH_LINES.stream.join(' '), 'hold the trigger to keep shooting on the beat');
   assert.equal(TEACH_LINES.ring.join(' '), 'shots on the beat fill this ring');
-  for (const w of TEACH_WORDS) { assert.ok(!/[–—!]/.test(w), w); assert.ok(w === 'Space' || w === w.toLowerCase(), w); }
+  assert.equal(TEACH_LINES.laserReady.join(' '), 'squeeze this grip');
+  assert.equal(TEACH_LINES.laserReadyFlat.join(' '), 'press F');
+  assert.equal(TEACH_LINES.laser.join(' '), 'swing the laser through pictures and bubbles');
+  assert.equal(TEACH_LINES.laserRing.join(' '), 'picture cards you shoot fill this ring');
+  for (const w of TEACH_WORDS) { assert.ok(!/[–—!]/.test(w), w); assert.ok(w === 'Space' || w === 'F' || w === w.toLowerCase(), w); }
   for (const w of TEACH_WORDS) assert.ok(!TOKENS.includes(w), 'no clash with the points tokens: ' + w);
 });
 
@@ -38,21 +44,21 @@ test('the knob: off and reset, anything else is on', () => {
 test('prompt 1 shows while the charge is ready and no hold runs, until 3 holds were started, and the count is kept', () => {
   const st = memStore();
   let t = createTeach({ store: st });
-  assert.equal(run(t, V({ ready: true }), 1), 'ready');
+  assert.equal(run(t, V({ ready: true }), R), 'ready');
   assert.ok(t.alpha > 0.99);
-  assert.equal(run(t, V({ ready: true, flat: true }), 1), 'readyFlat', 'the flat page says Space');
+  assert.equal(run(t, V({ ready: true, flat: true }), R), 'readyFlat', 'the flat page says Space');
   for (let i = 0; i < 2; i++) { t.onStill({ on: true }); t.onStill({ on: false }); }
-  assert.equal(run(t, V({ ready: true }), 1), 'ready', 'two holds: still shown');
+  assert.equal(run(t, V({ ready: true }), R), 'ready', 'two holds: still shown');
   t.onStill({ on: true }); t.onStill({ on: false });
-  assert.equal(run(t, V({ ready: true }), 1), null, 'three holds: never again');
+  assert.equal(run(t, V({ ready: true }), R), null, 'three holds: never again');
   assert.equal(JSON.parse(st.getItem(TEACH.key)).holds, 3);
   t = createTeach({ store: st });
-  assert.equal(run(t, V({ ready: true }), 1), null, 'a new page remembers');
+  assert.equal(run(t, V({ ready: true }), R), null, 'a new page remembers');
 });
 
 test('prompt 2 shows in the first 3 holds and leaves when the hold ends; it beats prompt 1', () => {
   const t = createTeach({ store: memStore() });
-  run(t, V({ ready: true }), 1);
+  run(t, V({ ready: true }), R);
   for (let i = 1; i <= 4; i++) {
     t.onStill({ on: true });
     const id = run(t, V({ on: true }), 1);
@@ -98,7 +104,8 @@ test('one at a time, 2 over 1 over 3 over 4, and a change waits for the old word
   t.onBuff({ on: true, kind: 'pierce' });
   run(t, V({ charge: 0 }), 0.05);
   assert.equal(run(t, V({ charge: 0.2 }), 0.6), 'pierce', 'the buff over the ring');
-  // the charge gets full: prompt 1 takes over, but only after the buff's words have fallen
+  // the charge gets full: prompt 1 takes over (TEACH.readyAfterS later), but only after the buff's words have fallen
+  run(t, V({ ready: true, charge: 1 }), TEACH.readyAfterS - 0.1);
   t.step(1 / 60, V({ ready: true, charge: 1 }));
   assert.equal(t.shown, 'pierce', 'the old words are still falling');
   const a0 = t.alpha;
@@ -113,7 +120,7 @@ test('one at a time, 2 over 1 over 3 over 4, and a change waits for the old word
 
 test('a buff prompt kept from showing by prompt 1 goes stale and stays owed; an interrupted ring prompt does not come back late', () => {
   const t = createTeach({ store: memStore() });
-  run(t, V({ ready: true, charge: 1 }), 1);
+  run(t, V({ ready: true, charge: 1 }), R);
   t.onBuff({ on: true, kind: 'chain' });
   run(t, V({ ready: true, charge: 1 }), TEACH.waitS + 1);
   assert.equal(t.shown, 'ready');
@@ -128,7 +135,7 @@ test('a buff prompt kept from showing by prompt 1 goes stale and stays owed; an 
   const u = createTeach({ store: memStore() });
   run(u, V({ charge: 0 }), 0.1);
   assert.equal(run(u, V({ charge: 0.2 }), 1), 'ring');
-  run(u, V({ ready: true, charge: 1 }), TEACH.waitS + 1);
+  run(u, V({ ready: true, charge: 1 }), TEACH.waitS + 1 + TEACH.readyAfterS);
   u.onStill({ on: true }); run(u, V({ on: true }), 0.5); u.onStill({ on: false });
   assert.equal(run(u, V({ charge: 0 }), 1), null);
   assert.equal(u.counts.ring, 1);
@@ -137,6 +144,7 @@ test('a buff prompt kept from showing by prompt 1 goes stale and stays owed; an 
 test('rise and fall take at least 0.3 s', () => {
   assert.ok(TEACH.inS >= 0.3 && TEACH.outS >= 0.3);
   const t = createTeach({ store: memStore() });
+  run(t, V({ ready: true }), TEACH.readyAfterS);
   run(t, V({ ready: true }), 0.25);
   assert.ok(t.alpha < 1 && t.alpha > 0, 'still rising at 0.25 s');
   run(t, V({ ready: true }), 0.2);
@@ -154,33 +162,33 @@ test('nothing outside play with the rules on: theater, a take, flow=off and the 
   assert.equal(teachAllowed({ ...base, phase: 'ready' }), false);
   assert.equal(teachAllowed(base, true), false, 'the ghost');
   const t = createTeach({ store: memStore() });
-  assert.equal(run(t, V({ allowed: false, ready: true }), 1), null);
+  assert.equal(run(t, V({ allowed: false, ready: true }), R), null);
 });
 
 test('teach=off shows nothing and touches no count; teach=reset forgets the counts at load', () => {
   const st = memStore({ [TEACH.key]: JSON.stringify({ holds: 3, ring: 2, buff: { chain: 2, pierce: 2, stream: 2 } }) });
   const off = createTeach({ mode: 'off', store: st });
   off.onStill({ on: true }); off.onBuff({ on: true, kind: 'chain' });
-  assert.equal(run(off, V({ ready: true }), 1), null);
+  assert.equal(run(off, V({ ready: true }), R), null);
   assert.equal(JSON.parse(st.getItem(TEACH.key)).holds, 3, 'untouched');
   const on = createTeach({ store: st });
-  assert.equal(run(on, V({ ready: true }), 1), null, 'all learnt');
+  assert.equal(run(on, V({ ready: true }), R), null, 'all learnt');
   const reset = createTeach({ mode: 'reset', store: st });
   assert.equal(st.getItem(TEACH.key), null, 'forgotten');
-  assert.equal(run(reset, V({ ready: true }), 1), 'ready');
+  assert.equal(run(reset, V({ ready: true }), R), 'ready');
 });
 
 test('storage that throws or is missing still plays, counting for the page only', () => {
   const bad = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); }, removeItem() { throw new Error('denied'); } };
   const t = createTeach({ store: bad });
-  assert.equal(run(t, V({ ready: true }), 1), 'ready');
+  assert.equal(run(t, V({ ready: true }), R), 'ready');
   t.onStill({ on: true });
   assert.equal(t.counts.holds, 1);
   assert.ok(t.stats().failed >= 2);
   const none = createTeach({ store: null });
-  assert.equal(run(none, V({ ready: true }), 1), 'ready');
-  assert.deepEqual(readCounts('{nonsense'), { holds: 0, ring: 0, buff: { chain: 0, pierce: 0, stream: 0 } });
-  assert.deepEqual(readCounts(JSON.stringify({ holds: -4, ring: 'x', buff: { chain: 1.7 } })), { holds: 0, ring: 0, buff: { chain: 1, pierce: 0, stream: 0 } });
+  assert.equal(run(none, V({ ready: true }), R), 'ready');
+  assert.deepEqual(readCounts('{nonsense'), { holds: 0, ring: 0, buff: { chain: 0, pierce: 0, stream: 0 }, lasers: 0, laserRing: 0 });
+  assert.deepEqual(readCounts(JSON.stringify({ holds: -4, ring: 'x', buff: { chain: 1.7 }, lasers: 2.2 })), { holds: 0, ring: 0, buff: { chain: 1, pierce: 0, stream: 0 }, lasers: 2, laserRing: 0 });
   // a getter that throws on reaching localStorage itself
   const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('SecurityError'); } });
@@ -212,10 +220,10 @@ test('mounted: with the charge ready the flat page shows prompt 1 on the text la
     const s = stage(q);
     s.cut.flowDev({ charge: true });
     const h = await mountIt(s);
-    await frames(s, h, 1);
+    await frames(s, h, R);
     const st = h.api.stats();
     if (q === 'teach=off') { assert.equal(st.teach.shown, null); assert.equal(st.glyphs, 0, 'no glyph at rest'); }
-    else { assert.equal(st.teach.shown, 'readyFlat'); assert.equal(st.glyphs, 'press Space to stop time'.split(' ').length); }
+    else { assert.equal(st.teach.shown, 'readyFlat'); assert.equal(st.glyphs, 'press Space'.split(' ').length); }
     assert.ok(h.api.squeeze('right'));
     await frames(s, h, 0.8);
     const s2 = h.api.stats();

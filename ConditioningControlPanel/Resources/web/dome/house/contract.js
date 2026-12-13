@@ -65,13 +65,26 @@ export const WHERE = Object.freeze(['doors', 'drift', 'session', 'play']);
 export const SESSIONS = Object.freeze(['plain', 'deeper']);
 export const DIFFICULTIES = Object.freeze(['easy', 'medium', 'hard']);
 export const CARD_IDS = Object.freeze(['c1', 'c2', 'c3', 'c4']);
+/**
+ * Pass 22 (lane CARDS, owner 2026-12-13: "we add cards that explain what to do when they reach the powerup"): three
+ * moment cards in Play, each once per player, beside the four (CARD_IDS stays four, so the four keep their count line).
+ * The recap card ('recap', every control and power-up of Play) is never a moment and never marked seen: the options
+ * menu's help row shows it in Play (helpCardFor).
+ */
+export const POWER_CARD_IDS = Object.freeze(['c5', 'c6', 'c7']);
+export const RECAP_ID = 'recap';
+/** Every card id that is kept as seen. */
+export const SEEN_IDS = Object.freeze([...CARD_IDS, ...POWER_CARD_IDS]);
 
-/** The moment each card waits for, and who says it (HOUSE emits all four). */
+/** The moment each card waits for, and who says it (HOUSE emits all seven). */
 export const MOMENTS = Object.freeze({
   c1: 'doors-filled',        // the doors screen, about 4 s after the dome has filled, first arrival ever
   c2: 'drift-20s',           // Drift, 20 s in, once a few bubbles are floating
   c3: 'show-first-cue',      // a deeper session, the first show cue (word, flash, spiral)
   c4: 'play-first-targets',  // Play, the first targets in the air
+  c5: 'play-still-ready',    // pass 22: Play, the Stillness first ready (house/flow.js createMoments power)
+  c6: 'play-first-rush',     // pass 22: Play, the first Rush, inside its first bar
+  c7: 'play-laser-ready',    // pass 22: Play, the Laser first ready
 });
 export const CARD_FOR_MOMENT = Object.freeze(Object.fromEntries(Object.entries(MOMENTS).map(([id, m]) => [m, id])));
 
@@ -142,6 +155,28 @@ export const COPY = Object.freeze({
       ['trigger', '{} to shoot the bubble, word or card'],
       ['info', 'a shot on the beat of the music scores a perfect'],
       ['info', 'a bubble shot up close gives a stronger effect than a bubble shot far away']]) }),
+    // pass 22 (lane CARDS): the power-up cards and the recap. Every number here is pinned by a test against the cut
+    // contract's constants (STILL, RUSH, MULT, LASER), so a later tuning never leaves a card lying.
+    c5: Object.freeze({ resume: 'the level', title: 'the Stillness is ready', lede: 'the ring at your left hand is full', rules: Object.freeze([
+      ['gripL', '{} to stop the targets for 4 beats'],
+      ['trigger', '{} to mark a stopped target, up to 8 targets'],
+      ['info', 'the marked targets pop together when the 4 beats end, each target worth more than the target before'],
+      ['info', 'the song and the video never stop']]) }),
+    c6: Object.freeze({ resume: 'the level', title: 'a Rush began', lede: '12 hits in a row start a Rush', rules: Object.freeze([
+      ['info', 'a Rush lasts 8 bars and every hit scores x8'],
+      ['trigger', 'every [hit] adds time to the Rush, a [shot] that hits nothing takes 1 bar away'],
+      ['info', 'each Rush gives your shots one buff, named at your hand: Chain, Pierce or Stream']]) }),
+    c7: Object.freeze({ resume: 'the level', title: 'the laser is ready', lede: 'the ring at your right hand is full', rules: Object.freeze([
+      ['gripR', '{} to draw the laser for 4 bars'],
+      ['swing', '[swing] the laser through a picture card to cut the card'],
+      ['info', 'a bubble pops when the laser touches the bubble'],
+      ['info', 'picture cards and words you shoot fill the ring at your right hand']]) }),
+    recap: Object.freeze({ resume: 'the level', title: 'play: controls and power-ups', lede: 'a level cannot be failed', rules: Object.freeze([
+      ['aim', '{} a bubble, a word or a card'],
+      ['trigger', '{} to shoot, on the beat for a perfect and a higher multiplier'],
+      ['gripL', '{} when the left ring is full: the targets stop for 4 beats and the marked targets pop together'],
+      ['gripR', '{} when the right ring is full: [swing] the laser to cut cards and pop bubbles'],
+      ['info', '12 hits in a row start a Rush: 8 bars at x8 with Chain, Pierce or Stream shots']]) }),
   }),
   // lane ONBOARD: what each control is called per device (help/device.js picks the column; {key} is the letter printed
   // on the button; a control the device does not have leaves its rule out), and the two lines of the options menu.
@@ -155,10 +190,15 @@ export const COPY = Object.freeze({
     options: Object.freeze({ letter: 'press [{key}] on the left controller', button: 'press the [upper button] on the left controller',
       none: 'point at the [yellow options line] and press the trigger', hands: 'pinch the [yellow options line]',
       gaze: 'look at the [yellow options line] and pinch', desk: 'press the [Y] key' }),
+    // pass 22 (lane CARDS): the two power-up grips. null: the device has no grip (hands, gaze), so a rule that names
+    // the grip is left out (help/device.js phraseOf honours null)
+    gripL: Object.freeze({ any: 'squeeze the [left grip]', desk: 'press [Space]', hands: null, gaze: null }),
+    gripR: Object.freeze({ any: 'squeeze the [right grip]', desk: 'press [F]', hands: null, gaze: null }),
   }),
   optionsHow: Object.freeze(['trigger', 'point at a row, then {}']),
   optionsFoot: Object.freeze(['options', '{} again to close the options menu']),
   options: Object.freeze({ title: 'options', close: 'close the options menu', help: 'show the help card again',
+    helpPlay: 'show the controls and power-ups',   // pass 22 (lane CARDS): the help row in Play, which shows the recap card
     doors: 'back to the doors', exit: 'exit the hypnodrome', foot: 'press Y again to close the options menu' }),
   // lane LISTEN (2026-12-10): a pick from the CCP app reaching the headset, and the PC's stop (words wait on the owner)
   remote: Object.freeze({
@@ -180,7 +220,7 @@ export const COPY = Object.freeze({
 export function helpCardFor(where, session) {
   if (where === 'drift') return 'c2';
   if (where === 'session') return session === 'deeper' ? 'c3' : 'c1';
-  if (where === 'play') return 'c4';
+  if (where === 'play') return RECAP_ID;   // pass 22 (lane CARDS): every control and power-up of Play on one card
   return 'c1';
 }
 
@@ -190,7 +230,7 @@ export function createHouse({ storage = null } = {}) {
   const emit = (name, data) => { const s = fns.get(name); if (s) [...s].forEach((fn) => { try { fn(data); } catch (_) { /* a listener never breaks the house */ } }); };
 
   let seenSet = new Set();
-  try { const raw = storage && storage.getItem(SEEN_KEY); if (raw) seenSet = new Set(JSON.parse(raw).filter((id) => CARD_IDS.includes(id))); } catch (_) { seenSet = new Set(); }
+  try { const raw = storage && storage.getItem(SEEN_KEY); if (raw) seenSet = new Set(JSON.parse(raw).filter((id) => SEEN_IDS.includes(id))); } catch (_) { seenSet = new Set(); }
   const saveSeen = () => { try { if (storage) storage.setItem(SEEN_KEY, JSON.stringify([...seenSet])); } catch (_) { /* storage may refuse */ } };
 
   const holders = new Map();
@@ -229,7 +269,7 @@ export function createHouse({ storage = null } = {}) {
     },
     moment(name) { emit('moment', { name }); },
     seen: (id) => seenSet.has(id),
-    markSeen(id) { if (CARD_IDS.includes(id) && !seenSet.has(id)) { seenSet.add(id); saveSeen(); } },
+    markSeen(id) { if (SEEN_IDS.includes(id) &&!seenSet.has(id)) { seenSet.add(id); saveSeen(); } },
     unsee(id) { if (seenSet.delete(id)) saveSeen(); },
     setOptions(open) { open = !!open; if (open === house.options) return; house.options = open; emit('options', { open }); },
     exit() { emit('exit', {}); },

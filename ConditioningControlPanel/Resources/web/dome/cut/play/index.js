@@ -200,7 +200,7 @@ import { createArcs, handGlow, drawName, whiteGold } from './buffFx.js';
 import { createPictures } from './pictures.js';
 import { createCards, CARD } from './cards.js';
 import { createText } from './text.js';
-import { TEACH, createTeach, teachKnob, deviceStore, teachAllowed, drawTeach } from './teach.js';   // pass 21 (TEACH)
+import { TEACH, RIGHT_HAND, createTeach, teachKnob, deviceStore, teachAllowed, drawTeach } from './teach.js';   // pass 21 (TEACH)
 import { createSound, SOUND } from './sound.js';
 import { createPayload } from './payload.js';
 import { TARGET } from './targetLook.js';
@@ -1288,10 +1288,12 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   const teachMode = teachKnob(params && typeof params.has === 'function' && params.has('teach') ? params
     : (typeof location !== 'undefined' && location && location.search != null ? new URLSearchParams(location.search) : params));
   const teach = createTeach({ mode: teachMode, store: teachMode === 'off' ? null : deviceStore() });
-  offs.push(cut.on('still', (e) => { if (!auto) teach.onStill(e); }), cut.on('buff', (e) => { if (!auto) teach.onBuff(e); }));
-  const teachView = { allowed: false, ready: false, on: false, charge: 0, flat: true };
+  offs.push(cut.on('still', (e) => { if (!auto) teach.onStill(e); }), cut.on('buff', (e) => { if (!auto) teach.onBuff(e); }),
+    cut.on('laser', (e) => { if (!auto) teach.onLaser(e); }));   // pass 22 (CARDS): lane BLADE's event, heard before it exists
+  const teachView = { allowed: false, ready: false, on: false, charge: 0, flat: true, taughtStill: false, taughtLaser: false, laserReady: false, laserOn: false, laserCharge: 0 };
   const _tp = V();
-  /** Where a prompt sits: above the hand with the ring (under the buff's name); on the flat page under the pointer's ring. */
+  /** Where a prompt sits: above the hand with the ring (under the buff's name); on the flat page under the pointer's ring.
+   *  Pass 22 (CARDS): the Stillness's prompts at the left hand, the Laser's at the right (teach.js RIGHT_HAND). */
   function teachAt(id, presenting) {
     const flatRing = !presenting && id !== 'chain' && id !== 'pierce' && id !== 'stream' && live.aim[2].on;
     if (flatRing) {
@@ -1300,7 +1302,9 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       _tp.y = a.origin.y + a.dir.y * CHARGE.flatM - CHARGE.flatOff - TEACH.flatDownM;
       return TEACH.flatH;
     }
-    const p = nameHand();
+    const side = id === 'chain' || id === 'pierce' || id === 'stream' ? null : RIGHT_HAND.includes(id) ? 'right' : 'left';
+    const q = presenting && side ? ctls.find((c) => c.hand === side && c.valid) : null;
+    const p = q ? q.o : nameHand();
     if (!p) return 0;
     _tp.x = p.x; _tp.y = p.y + TEACH.upM; _tp.z = p.z;
     return TEACH.h;
@@ -1948,6 +1952,10 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     const S = cut.still || {};
     teachView.allowed = teachAllowed(cut, auto); teachView.ready = !!S.ready; teachView.on = !!S.on; teachView.charge = Number(S.charge) || 0;
     teachView.flat = !xr.presenting;
+    // pass 22 (CARDS): the cards the player has seen (the house's cut.taught) and lane BLADE's laser, behind a guard
+    const TG = cut.taught, LZ = cut.laser;
+    teachView.taughtStill = !!(TG && TG.still); teachView.taughtLaser = !!(TG && TG.laser);
+    teachView.laserReady = !!(LZ && LZ.ready); teachView.laserOn = !!(LZ && LZ.on); teachView.laserCharge = LZ ? Number(LZ.charge) || 0 : 0;
     const tid = teach.step(dt, teachView);
     if (tid && teach.alpha > 0) { const th = teachAt(tid, !!xr.presenting); if (th > 0) drawTeach(text, tid, teach.alpha, _tp, eye, C.white, th); }
     text.end();

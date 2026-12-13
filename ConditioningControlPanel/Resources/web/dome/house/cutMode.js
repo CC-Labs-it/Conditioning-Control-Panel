@@ -37,6 +37,7 @@
 import { createCut } from '../cut/core/contract.js';
 import { createScope } from './scope.js';
 import { cutModeFor } from './flow.js';
+import { device } from './help/device.js';
 
 export const CUT_LANES = Object.freeze(['stream', 'sync', 'show', 'haze', 'play', 'words', 'hud']);
 const OWNER = 'cut';
@@ -97,6 +98,25 @@ export async function mountCutMode({ THREE, renderer, scene, world, field, xr, d
   }
   // the sound bus: still while the house is paused
   offs.push(house.addPausable({ pause: () => bus(false), resume: () => { if (!asleep) bus(true); } }));
+  // pass 22 (lane CARDS): what the power-up moments read each frame of a level (moments.power), and which power-up
+  // cards the player has seen (cut.setTaught: the play lane's prompts at the hand step back once a card taught the
+  // rule). The Laser is lane BLADE's (cut.laser), read only behind a guard until it is merged.
+  const pv = { allowed: false, grip: true, ready: false, on: false, catching: false, rush: false, rushAge: 0, barS: 0, laserReady: false, laserOn: false };
+  const taught = { still: false, rush: false, laser: false };
+  function powerFrame() {
+    taught.still = house.seen('c5'); taught.rush = house.seen('c6'); taught.laser = house.seen('c7');
+    if (typeof cut.setTaught === 'function') cut.setTaught(taught);
+    if (!moments || typeof moments.power !== 'function') return;
+    const L = cut.laser, S = cut.still, B = cut.buff, g = cut.grid || {};
+    const d = device();
+    pv.allowed = !house.paused && house.where === 'play' && cut.mode === 'play' && cut.phase === 'play' && !!cut.flowOn && !cut.theater && !cut.recording;
+    pv.grip = !!d && d.kind !== 'hands' && d.kind !== 'gaze';
+    pv.ready = !!(S && S.ready); pv.on = !!(S && S.on); pv.catching = !!(S && S.catching);
+    pv.rush = !!(B && B.on); pv.rushAge = pv.rush ? cut.time() - B.since : 0;
+    pv.barS = (60 / (g.bpm || 100)) * (g.beatsPerBar || 4);
+    pv.laserReady = !!(L && L.ready); pv.laserOn = !!(L && L.on);
+    moments.power(pv);
+  }
 
   dome.on = scope.domeOn;
   try {
@@ -133,6 +153,7 @@ export async function mountCutMode({ THREE, renderer, scene, world, field, xr, d
       if (disposed || asleep || !(r > 0)) return;
       const dt = r === 1 ? dt0 : dt0 * r;
       cut.tick(dt);
+      try { powerFrame(); } catch (e) { /* a card moment never breaks the level */ }
       scope.within(() => {
         for (const h of handles) {
           if (h && h.frame) { try { h.frame(dt); } catch (e) { if (!h._told) { h._told = true; try { console.error('[cut] a lane frame threw', e); } catch (err) { /* ignore */ } } } }

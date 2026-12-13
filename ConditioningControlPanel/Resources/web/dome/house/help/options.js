@@ -36,7 +36,8 @@ export const ROW_KEYS = Object.freeze(['close', 'help', 'menu', 'pictures', 'wor
  */
 export function optionRows(where, { menuWords = null, mine = null } = {}) {
   const o = COPY.options;
-  const rows = [{ key: 'close', label: o.close }, { key: 'help', label: o.help }];
+  // pass 22 (lane CARDS): in Play the help row shows the recap card, and says so
+  const rows = [{ key: 'close', label: o.close }, { key: 'help', label: where === 'play' ? o.helpPlay : o.help }];
   if (where === 'drift' && typeof menuWords === 'string' && menuWords) rows.push({ key: 'menu', label: menuWords });
   for (const r of Array.isArray(mine) ? mine : []) {
     if (r && r.kind === 'choice' && Array.isArray(r.choices) && r.choices.length) rows.push(r);
@@ -48,7 +49,7 @@ export function optionRows(where, { menuWords = null, mine = null } = {}) {
 }
 /** Lane MINE: what a row looks like, so the panel is built again only when a row's words change (a value change
  *  redraws the panel once, never rebuilds it). */
-export const rowsKey = (rows) => rows.map((r) => (r.kind === 'choice' ? `${r.key}[${r.choices.map((c) => c.id + (c.on ? '' : '-')).join('/')}|${r.hint || ''}]` : r.key)).join(',');
+export const rowsKey = (rows) => rows.map((r) => (r.kind === 'choice' ? `${r.key}[${r.choices.map((c) => c.id + (c.on ? '' : '-')).join('/')}|${r.hint || ''}]` : `${r.key}=${r.label || ''}`)).join(',');   // pass 22: a row's words too (the help row reads otherwise in Play)
 
 export function optionsLayout(kit, rows, ctx, dev = device()) {
   const css = kit.CSS_PX;

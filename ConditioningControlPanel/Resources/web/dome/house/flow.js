@@ -36,6 +36,22 @@ export const SCREENS = Object.freeze(['doors', 'watch', 'niche', 'pick-session',
 export const LOBBY = Object.freeze({ hold: 0.55, key: 'house-lobby' });
 /** The grip hold back to the doors (the same second as the stream lane's leave gesture). */
 export const GRIPS_S = 1;
+/**
+ * Pass 22 (director's call): both grips held no longer go back to the doors while a level plays, because each grip
+ * now starts a power-up (left the Stillness, right the Laser) and a player squeezing both would be thrown out of the
+ * level. "back to the doors" stays in the Y menu. Everywhere else (Drift, a Session) the hold works as before.
+ */
+export function gripsGoHome(where) { return where !== 'doors' && where !== 'play'; }
+
+/**
+ * Pass 22 (lane CARDS): when the three power-up cards come in Play (createMoments power()).
+ *   readyAfterS   c5 / c7 come this long after the Stillness / the Laser became ready, while it stays ready
+ *   rushAfterS    c6 comes this long into the first Rush (after the buff's name at the hand) ...
+ *   rushWindowS   ... and only inside the Rush's first bar, or this long after rushAfterS when a bar is shorter
+ *                 (a song over 150 bpm has a first bar under 1.6 s, which would never let c6 show)
+ *   gapS          no power-up card within this much running time after the run's last card (any card)
+ */
+export const POWER = Object.freeze({ readyAfterS: 0.8, rushAfterS: 1.6, rushWindowS: 0.8, gapS: 20 });
 
 /** The cut game's mode for a house place: Play is 'play'; a session is 'deeper' or, plain, today's 'watch'. */
 export function cutModeFor(where, session) {
@@ -75,19 +91,48 @@ export function pickerKnob(kind, { session = 'deeper', difficulty = 'medium' } =
  *   spawn()                         the cut game's 'spawn' (a target was dealt) in Play
  *   run(dt)                         each frame of a session or Play run (dt 0 while paused)
  *   newRun()                        a new run of the same video ("again") or another video
+ * Pass 22 (lane CARDS), the three power-up moments of Play (c5 c7 c6, in that order when two are due at once):
+ *   power(view)                     each Play frame (house/cutMode.js): view = { allowed, grip, ready, on, catching,
+ *                                   rush, rushAge, barS, laserReady, laserOn }. allowed: a level of Play runs and
+ *                                   the room is not held; grip: the device has grips (not hands, not gaze)
+ *   card()                          each frame a card is up in a run (so the next power-up card keeps POWER.gapS
+ *                                   of running time away from it)
+ * A power-up moment never comes in a hold, its catch-up or while the laser is lit, nor within POWER.gapS of running
+ * time after the run's last card; a moment kept back so is not used up and comes at the next chance. Each is said
+ * once a run at most, and never once the player has seen its card (seen(id), house.seen).
  */
-export function createMoments({ moment = () => {} } = {}) {
+export function createMoments({ moment = () => {}, seen = () => false } = {}) {
   const said = new Set();
   let doorsT = 0, doorsSaid = false;
   let driftT = 0, driftSaid = false;
   let cueAt = null, cueSaid = false, spawnAt = null, spawnSaid = false, runT = 0;
+  // pass 22: the power-up moments' clocks, on runT
+  let readyAt = null, laserAt = null, lastCardT = null;
+  const runSaid = new Set();
   const say = (name) => { said.add(name); try { moment(name); } catch (e) { /* the house never breaks on a listener */ } };
+  const due = (id) => !runSaid.has(id) && !seenSafe(id);
+  const seenSafe = (id) => { try { return !!seen(id); } catch (e) { return false; } };
+  const sayPower = (id) => { runSaid.add(id); lastCardT = runT; say(MOMENTS[id]); return MOMENTS[id]; };
   return {
     enter(where) {
       if (where === 'drift') { driftT = 0; driftSaid = false; }
       if (where === 'session' || where === 'play') this.newRun();
     },
-    newRun() { cueAt = null; cueSaid = false; spawnAt = null; spawnSaid = false; runT = 0; },
+    newRun() { cueAt = null; cueSaid = false; spawnAt = null; spawnSaid = false; runT = 0; readyAt = null; laserAt = null; lastCardT = null; runSaid.clear(); },
+    card() { lastCardT = runT; },
+    power(v) {
+      if (!v || !v.allowed) { readyAt = null; laserAt = null; return null; }
+      readyAt = v.ready ? (readyAt == null ? runT : readyAt) : null;
+      laserAt = v.laserReady ? (laserAt == null ? runT : laserAt) : null;
+      if (v.on || v.catching || v.laserOn) return null;
+      if (lastCardT != null && runT - lastCardT < POWER.gapS) return null;
+      if (v.grip && readyAt != null && runT - readyAt >= POWER.readyAfterS && due('c5')) return sayPower('c5');
+      if (v.grip && laserAt != null && runT - laserAt >= POWER.readyAfterS && due('c7')) return sayPower('c7');
+      const age = Number(v.rushAge) || 0;
+      const end = Math.max(Number(v.barS) || 0, POWER.rushAfterS + POWER.rushWindowS);
+      if (v.rush && age >= POWER.rushAfterS && age <= end && due('c6')) return sayPower('c6');
+      return null;
+    },
     doors(dt, { screen = 'doors', filled = false } = {}) {
       if (doorsSaid || !filled) return;
       if (screen !== 'doors') return;   // the timer holds while another screen of the doors is up
@@ -106,7 +151,8 @@ export function createMoments({ moment = () => {} } = {}) {
       if (cueAt != null && !cueSaid && runT - cueAt >= CUE_AFTER_S) { cueSaid = true; say(MOMENTS.c3); }
       if (spawnAt != null && !spawnSaid && runT - spawnAt >= TARGETS_AFTER_S) { spawnSaid = true; say(MOMENTS.c4); }
     },
-    stats: () => ({ doorsT: +doorsT.toFixed(2), driftT: +driftT.toFixed(2), runT: +runT.toFixed(2), said: [...said] }),
+    stats: () => ({ doorsT: +doorsT.toFixed(2), driftT: +driftT.toFixed(2), runT: +runT.toFixed(2), said: [...said],
+      lastCard: lastCardT == null ? null : +lastCardT.toFixed(2) }),
   };
 }
 

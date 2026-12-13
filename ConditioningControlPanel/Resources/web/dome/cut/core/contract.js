@@ -464,6 +464,19 @@
  *   flowdev=charge,step5,chain (any of: the charge always ready, the step
  *   held at 5, a Rush of that buff always running), for stills and probes.
  *
+ * ROUND 13, lane CARDS's part (pass 22, owner 2026-12-13: "we add cards that
+ * explain what to do when they reach the powerup"). The house shows a pause
+ * card the first time the Stillness is ready (c5), the first Rush (c6) and the
+ * Laser ready (c7), once per player; the play lane's prompts at the hand step
+ * back once a card has taught the rule.
+ *   cut.taught   { still, rush, laser } true once the player has seen that
+ *                power-up's card (the house's seen list). Never written by a
+ *                lane; read by the play lane's prompts (play/teach.js). The
+ *                cut page (main.js) has no cards and leaves all three false.
+ *   cut.setTaught(o)   the house (house/cutMode.js), each frame of a level:
+ *                any of still, rush, laser in o is copied in as a boolean;
+ *                the others are left as they are. No event.
+ *
  * Events, cut.on(name, fn) returns an unsubscribe; a listener that throws is
  * caught and reported once:
  *   'phase'  phase
@@ -504,6 +517,7 @@ import { createFlow } from './flow.js';
 export { MULT, STILL, RUSH, CHAIN, PIERCE, STREAM, PHRASE, holdLag, releaseTimes } from './flow.js';
 
 export const ONBEAT_S = 0.09;         // a pop or cut this near a beat is on it
+export const TAUGHT_KEYS = Object.freeze(['still', 'rush', 'laser']);   // round 13 (CARDS): cut.taught's fields
 export const PULSE_BPM = 100;         // the stand-in grid with no track
 export const MAX_CATCHUP = 4;         // beats emitted in one tick at most; more means a seek
 export const PHASES = Object.freeze(['idle', 'pick', 'loading', 'countdown', 'play', 'done']);
@@ -686,6 +700,7 @@ export function createCut() {
     still: { ready: false, charge: 0, on: false, catching: false, since: 0, until: 0, left: 0, marks: 0, lag: 0, rate: 1 },   // round 12: the Stillness
     buff: { on: false, kind: null, since: 0, until: 0, left: 0, count: 0 },   // round 12: the Rush's rule
     flowOn: true,                // round 12: false with the knob flow=off; then mult, still and buff stay at rest
+    taught: { still: false, rush: false, laser: false },   // round 13 (CARDS): the power-up cards the player has seen
     recording: false,            // round 5: true while the owner records a take (set once by main.js, before the lanes mount)
     overdub: false,              // round 7: recording over a level that exists; its targets are dealt and pop themselves
     mode: 'play',                // round 9: 'play' | 'watch' | 'bubbles' | 'deeper', set at runtime with setMode
@@ -759,6 +774,11 @@ export function createCut() {
     /** Round 12: pin the Rush's buff (the knob buff=), and the dev holds for stills (the knob flowdev=). */
     pinBuff(kind) { flow.pin(kind); },
     flowDev(o) { flow.dev(o); },
+    /** Round 13 (CARDS): the house says which power-up cards the player has seen (any of still, rush, laser). */
+    setTaught(o) {
+      if (!o || typeof o !== 'object') return;
+      for (const k of TAUGHT_KEYS) if (k in o) cut.taught[k] = !!o[k];
+    },
     /** Round 9: after a seek, a jump, the start of play or a new list: end what runs, rejoin a span the clock is inside, start no moment jumped over. */
     reshow() {
       const t = cut.time();

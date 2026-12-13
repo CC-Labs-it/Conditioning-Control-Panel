@@ -64,7 +64,7 @@ import { createAudio } from '../cut/core/audio.js';
 import { createGripHold } from '../cut/stream/flow.js';
 import { createFlatPointer } from '../cut/stream/pointer.js';
 import { createHouse, COPY } from './contract.js';
-import { createMoments, pickerKnob, screenAfterGo, LOBBY, GRIPS_S } from './flow.js';
+import { createMoments, pickerKnob, screenAfterGo, LOBBY, GRIPS_S, gripsGoHome } from './flow.js';
 import { installHush } from './hush.js';
 import { createPauseClock, createPointerKeeper } from './still.js';
 import { createKeeper } from './keeper.js';
@@ -341,7 +341,7 @@ async function main() {
   try { away = installAwayLine({ THREE, kit, xr, dome }); } catch (e) { away = null; }
 
   // ---- the places ----
-  const moments = createMoments({ moment: (name) => house.moment(name) });
+  const moments = createMoments({ moment: (name) => house.moment(name), seen: (id) => house.seen(id) });
   let awake = null;          // 'drift' | 'cut' | null (the doors)
   let gen = 0;
   let selfGo = false;
@@ -556,7 +556,11 @@ async function main() {
       if (awake === 'drift' && house.where === 'drift') moments.drift(run, { bubbles: m.bubbles() });
       else if (house.where === 'session' || house.where === 'play') moments.run(run);
     }
-    if (house.where !== 'doors' && !house.paused && grips.hold.step(dt, grips.left, grips.right)) toDoors();
+    // pass 22 (lane CARDS): a card up in a run keeps the next power-up card POWER.gapS of running time away
+    if (help && help.card && (house.where === 'session' || house.where === 'play')) moments.card();
+    // pass 22 (director): never while a level plays, where each grip starts a power-up (flow.js gripsGoHome)
+    if (gripsGoHome(house.where) && !house.paused && grips.hold.step(dt, grips.left, grips.right)) toDoors();
+    else if (!gripsGoHome(house.where)) grips.hold.step(0, false, false);
     // the controllers' rays while the room is held: the session's own lines, at full speed (the owner: "the lasers got stuck")
     pointers.frame(presenting && house.paused);
     hum.frame(dt);
@@ -613,7 +617,7 @@ async function main() {
         fill: { ...fill }, hold: +b.holdLevel.toFixed(3), holds: b.holds(), depth: +dome.depth.toFixed(3),
         turn: { gaze: b.turnState().gazeOk, parked: dome.focus === TURN_PARK }, grips: +grips.hold.held.toFixed(2),
         tiles: shell.tiles ? shell.tiles.tiles.length : 0, dealt: dealer && dealer.counts ? dealer.counts.dealt : 0,
-        seen: ['c1', 'c2', 'c3', 'c4'].filter((id) => house.seen(id)),
+        seen: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'].filter((id) => house.seen(id)),
         remote: remote.stats(), listen: listen.stats(), sent: sent ? sent.state() : null,
         host: domeHost().mode, bridge: bridge.stats(), bridgeDoor: bridgeDoor.state(), ownLate: ownLate ? ownLate.stats() : null,
         link: { band: doors.link, flow: linkFlow.stats(), card: linkCard.state() },

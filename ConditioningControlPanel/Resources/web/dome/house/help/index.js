@@ -38,7 +38,7 @@
  * ==========================================================================*/
 
 import * as uiKit from '../../../dtrh/engine/xr/ui/index.js';
-import { CARD_IDS, CARD_FOR_MOMENT, OPTIONS_BUTTON, helpCardFor } from '../contract.js';
+import { CARD_IDS, SEEN_IDS, RECAP_ID, CARD_FOR_MOMENT, OPTIONS_BUTTON, helpCardFor } from '../contract.js';
 import { yLine as bareYLine, yLineHeight, drawYLine, measureYLine, refreshYLines, HELP_LOOK, Y_DEG } from './look.js';
 import { detectDevice, setDevice, device, sigOf } from './device.js';
 import { buildCardPanel } from './cards.js';
@@ -204,7 +204,7 @@ export function mountHelp({
     return c;
   }
   function showCard(id, why) {
-    if (!CARD_IDS.includes(id) && !extra.has(id)) return false;
+    if (!SEEN_IDS.includes(id) && id !== RECAP_ID && !extra.has(id)) return false;   // pass 22: the power-up cards and the recap too
     if (S.card === id) return true;
     house.pause('card');                    // held for the new card first, so a replaced card never lets the room run
     if (S.card) closeCard('replaced');
