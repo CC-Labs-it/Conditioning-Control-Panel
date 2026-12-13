@@ -483,8 +483,12 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
         mote(pt.x + ux * size * 0.8, pt.y + uy * size * 0.8, pt.z + uz * size * 0.8, ux * sp, uy * sp + 0.1, uz * sp,
           (0.018 + 0.016 * jrand()) * Math.sqrt(k) * sz, q % 3 === 0 ? hot : jrand() < FEEL.colourShare ? tc : C.pale, 0.85 * sa, 0.5 + 0.45 * jrand(), 2.2, 0.25);
       }
-      ring(pt.x, pt.y, pt.z, size, size * 2.4, 0.012 * Math.sqrt(k) * rw, 0.42, onBeat ? C.gold : C.pale, 0.6 * ra);
-      if (onBeat) ring(pt.x, pt.y, pt.z, size * 1.2, size * 3.2, 0.008 * Math.sqrt(k) * rw, 0.5, C.pale, 0.45 * ra);
+      // pass 24 (director, the bubble lane's request): these rings are sized to the HIT ball (up to 4.8 times the 3D ball the
+      // player sees), so a 3D bubble keeps only its own fine pop ring (bubbleCore.js); the flat look keeps both
+      if (!(bubbleKit.seenK < 1)) {
+        ring(pt.x, pt.y, pt.z, size, size * 2.4, 0.012 * Math.sqrt(k) * rw, 0.42, onBeat ? C.gold : C.pale, 0.6 * ra);
+        if (onBeat) ring(pt.x, pt.y, pt.z, size * 1.2, size * 3.2, 0.008 * Math.sqrt(k) * rw, 0.5, C.pale, 0.45 * ra);
+      }
       return;
     }
     // a card or a word: sparks thrown back along the shot and outward from the hit
@@ -930,7 +934,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   /** The record of a flight's own shot, or null when another shot took it over (its line and glow carry on). */
   const recOf = (f) => (f.shot && f.shot.live && f.shot.seq === f.seq ? f.shot : null);
   function markR(f) {
-    if (f.type === 'bubble') return f.ref.r * Math.max(0.15, f.ref.scale);
+    if (f.type === 'bubble') return f.ref.r * Math.max(0.15, f.ref.scale) * (bubbleKit.seenK || 1);   // pass 24 (director): the claim sign sits on the ball the player sees
     if (f.type === 'card') return Math.hypot(CARD.hw, CARD.hh) * f.ref.scale * 0.8;
     const W = live.words;
     if (W && W.list) for (let i = 0; i < W.n && i < W.list.length; i++) { const w = W.list[i]; if (w && String(w.id) === f.wid) return Math.hypot(w.hw, w.hh) * 0.8; }
@@ -1470,7 +1474,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     cut.emit('pop', { id: b.id, kind: b.kind, t, err: j.err, onBeat: j.onBeat, point, hand, by, power });
     sound.hit('pop', { rate: by === 'gaze' ? SOUND.edgeRate : 1, gain: by === 'gaze' ? SOUND.edgeGain : undefined, pan: point.x / 0.7 });
     const size = b.r * Math.max(0.3, b.scale);
-    ring(b.q.x, b.q.y, b.q.z, size, size * 2.4, 0.012 * Math.sqrt(farK(distEye(b.q))), 0.42, C.pale, 0.55);
+    if (!(bubbleKit.seenK < 1)) ring(b.q.x, b.q.y, b.q.z, size, size * 2.4, 0.012 * Math.sqrt(farK(distEye(b.q))), 0.42, C.pale, 0.55);   // pass 24 (director): as hitJuice's
     if (by === 'shot') buzz('pop', false, hand);
     giveBackBubble(b);
     payload.fire({ id: b.id, kind: b.kind, point, word: (b.entry && b.entry.text) || null, t, power, cap: THEATER_CAP });

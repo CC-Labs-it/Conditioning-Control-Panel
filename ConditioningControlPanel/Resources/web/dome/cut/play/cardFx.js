@@ -239,14 +239,15 @@ export function createCardFx({ THREE }) {
     // the face flares in its colour: a bloom on the middle, then the ring from the hit point
     // (sized to the bubble, never a wash: in the first stills a bloom of 1.3 film radii at 0.5 read as a white flash)
     am(x, y, z, 0, 0.02, 0, R * 0.85 * plan.bloom, kc, plan.kind === 'flash' ? 0.3 : 0.26, 0.42, 1, 0, 1);
-    ring(px, py, pz, R * 0.25, R * 2.1, 0.012 * far, 0.48, plan.gold ? C.gold : kc, 0.6);
-    if (plan.rings > 1) ring(x, y, z, R * 0.9, R * 3.0, 0.009 * far, 0.66, C.gold, 0.42, 0.07);
+    // pass 24 (director, the bubble lane's request): a 3D bubble asks for no ring here (b.noRing), its own fine pop ring is enough
+    if (!b.noRing) ring(px, py, pz, R * 0.25, R * 2.1, 0.012 * far, 0.48, plan.gold ? C.gold : kc, 0.6);
+    if (plan.rings > 1 && !b.noRing) ring(x, y, z, R * 0.9, R * 3.0, 0.009 * far, 0.66, C.gold, 0.42, 0.07);
     const gold = plan.gold;
     const pick = (i) => (gold && i % 3 === 0 ? C.gold : i % 4 === 1 ? C.warm : kl);
     const n = plan.motes;
     if (plan.pattern === 'rise') {
       // the whisper: a soft second ring, and motes that drift up slowly, long and quiet
-      ring(x, y, z, R * 0.6, R * 1.6, 0.006 * far, 0.9, kl, 0.4, 0.12);
+      if (!b.noRing) ring(x, y, z, R * 0.6, R * 1.6, 0.006 * far, 0.9, kl, 0.4, 0.12);
       for (let i = 0; i < n; i++) {
         const a = rand() * Math.PI * 2, rr = R * (0.4 + 0.7 * rand());
         const ox = rx * Math.cos(a) * rr + ux * Math.sin(a) * rr, oy = uy * Math.sin(a) * rr, oz = rz * Math.cos(a) * rr + uz * Math.sin(a) * rr;
