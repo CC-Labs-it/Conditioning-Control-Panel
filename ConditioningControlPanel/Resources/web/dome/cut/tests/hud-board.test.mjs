@@ -332,6 +332,44 @@ test('mounted: the gain chip pours into the total, which is never above the scor
   h.dispose();
 });
 
+test('mounted, pass 27: the streak bar fills a cell a hit, punches, is full and trembling in a Rush, and shows a loss', async () => {
+  const { h, cut, run, field } = await setupHud();
+  cut.setPhase('play'); run(0.6);
+  const bar = () => h.api.state().look.streakBar;
+  assert.ok(field.getObjectByName('cut-hud-streakbar'), 'built with the board');
+  assert.equal(bar().visible, true); assert.equal(bar().n, 0); assert.equal(bar().digits, 0, 'no number at 0');
+  const shot = (i) => cut.emit('pop', { id: 'p' + i, onBeat: true, by: 'ray', point: { x: 0, y: 0, z: -3 } });
+  for (let i = 0; i < 5; i++) { shot(i); run(0.1); }
+  run(0.6);
+  assert.equal(bar().n, 5); assert.equal(bar().digits, 1); assert.equal(bar().punches, 5, 'a punch a hit');
+  assert.ok(Math.abs(bar().fill - 5 / RUSH.hits) < 0.02, 'five cells: ' + bar().fill);
+  assert.equal(bar().tremble, 0, 'steady until full');
+  cut.emit('shot', { hand: 'right', hit: null }); run(0.3);
+  assert.equal(bar().n, 5, 'a missed shot changes nothing on the bar'); assert.equal(bar().losses, 0);
+  for (let i = 5; i < RUSH.hits; i++) { shot(i); run(0.1); }
+  run(1);
+  assert.ok(cut.buff.on, 'the Rush');
+  assert.equal(bar().n, RUSH.hits); assert.equal(bar().digits, 2);
+  assert.equal(bar().fill, 1); assert.equal(bar().full, 1, 'gold');
+  assert.equal(bar().tremble, 1, 'trembling');
+  let moved = 0, last = null;
+  for (let i = 0; i < 12; i++) { run(1 / 30); const s = bar().shake; if (last && (s[0] !== last[0] || s[1] !== last[1])) moved++; last = s; }
+  assert.ok(moved >= 10, 'the bar alone shakes every frame: ' + moved);
+  assert.ok(field.getObjectByName('cut-hud-streakbar-digits').position.x === 0, 'the number stands still');
+  // the player is hit: a card arrives uncut
+  cut.emit('miss', { id: 'c', kind: 'card' }); run(0.4);
+  assert.equal(bar().losses, 1); assert.equal(bar().lostWas, RUSH.hits); assert.equal(bar().n, 0);
+  assert.ok(bar().crack > 0.9 && bar().slip > 0.5, 'cracked, its pieces apart');
+  assert.ok(bar().fill < 0.6, 'running out');
+  assert.equal(bar().tremble < 1, true, 'a broken bar does not tremble on');
+  run(2);
+  assert.equal(bar().lost, -1, 'closed again'); assert.equal(bar().crack, 0);
+  // out of play the bar goes
+  cut.setPhase('done'); run(0.6);
+  assert.equal(bar().visible, false);
+  h.dispose();
+});
+
 test('the room is drawn in round the targets as the streak builds, held while a laser runs, never past 0.8 dim', () => {
   const cut = createCut();
   cut.setPhase('play');

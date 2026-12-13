@@ -44,6 +44,11 @@
  * draws no target kicks; the song line stays. The waveform starts soft in
  * every theater mode, one flip of `wave` away from the owner's own pick.
  *
+ * Pass 27 (lane STREAK): THE STREAK BAR (hud/streakBar.js, two draws) under
+ * the picture's foot, with the board: twelve cells toward the next Rush, the
+ * streak's number standing on it as 3D digits; it takes the place of the
+ * board's streak tile, and the waveform sinks under it (waveSinkDeg).
+ *
  * Options: `ui` full | small | off (default full), `wave` off | soft | bright
  * (default bright), `rush` soft | strong | off (default soft; off also keeps
  * cut.rush closed, so nothing else reacts).
@@ -425,7 +430,7 @@ export async function mount({ THREE, renderer, field, scene, world = null, xr, d
     }
     if (sbar) {   // pass 27 (lane STREAK): the streak bar, with the board, while a level plays
       sview.show = B.shown && playing ? S.show : 0; sview.size = UI_SCALE[uiChoice] || 0; sview.face = cview.face; sview.r = cview.r;
-      sview.t = t; sview.low = low; sview.tone = cut.tone;
+      sview.t = t; sview.low = low; sview.tone = cut.tone; sview.slow = bdev.slow;
       sbar.frame(dt, sview);
       // the waveform's tallest peak (1.9 of its half height) stays under the bar's foot, its song line over the floor
       const sp = sbar.place(), mid = LAYOUT.el - (drop - S.footRise), st = sbar.floorNear();

@@ -22,6 +22,7 @@
  *               shade on its lower right). The number punches on every hit (a
  *               swell of its size, never of its brightness) and keeps counting
  *               past the Rush
+ *   the word    "streak" at the bar's left end, small, in the digits' own draw
  *   the loss    'streak' lost: the bar cracks at three jagged lines, its pieces
  *               slip apart, the fill turns to ash and runs out, the digits tip
  *               and drop away; then the pieces close again (SBAR.lostS in all)
@@ -50,34 +51,38 @@ import { placeFacing } from './ui.js';
 import { floorCutEl } from './rails.js';
 
 export const SBAR = Object.freeze({
-  wDeg: 24, hDeg: 1.3,           // the bar
+  wDeg: 24, hDeg: 1.9,           // the bar (1.3 read as a line in the first still)
   dist: 2.2,                     // metres: the instrument's own distance (hud/ui.js LAYOUT.dist)
   gapDeg: 0.5,                   // between the picture's visible foot and the digits' top
-  digitDeg: 3.6,                 // the digits' height (the board's streak tile was 1.6)
+  digitDeg: 4.6,                 // the digits' height (the board's streak tile was 1.6, its total is 2.6)
   digitGap: 0.25,                // between the bar's top and the digits' foot
   waveGap: 0.3,                  // the waveform's tallest peak stays this far under the bar's foot
   floorClearDeg: 0.4,            // the bar's foot stays this far over the floor's line at its own distance
-  quadW: 28, quadH: 5.4,         // the bar's quad: room for the halo, the glow and the slipping pieces
+  quadW: 28, quadH: 6.4,         // the bar's quad: room for the halo, the glow and the slipping pieces
   cells: RUSH.hits,              // one cell a hit toward the Rush
-  corner: 0.32, inset: 0.13,     // the bar's corners; the fill sits this far inside the outline
+  corner: 0.45, inset: 0.17,     // the bar's corners; the fill sits this far inside the outline
   riseS: 0.3,                    // every change of brightness or colour eases over this long at least
   fillS: 0.22,                   // the fill follows a hit over this long (a cell)
   drainS: 0.7,                   // and runs out over this long (a loss, a Rush's end)
-  trembleDeg: 0.11,              // the full bar's shake, to each side
+  trembleDeg: 0.16,              // the full bar's shake, to each side
   trembleHz: Object.freeze([13, 19, 11, 17]),   // two sines across, two up and down (never a brightness change)
   punch: 0.24, punchUpS: 0.07, punchDownS: 0.3,   // a hit: the number swells this much, up and back down
   lostS: 1.5,                    // the loss, start to end
   crackInS: 0.15, slipS: 0.5, healAt: 1.0,   // the cracks show, the pieces slip, then they close from here
   fallG: 26,                     // the dropped digits' fall, degrees a second squared
   fallFadeAt: 0.45, fallS: 1.1,  // they fade from here to here
-  layers: 6,                     // copies a digit (the last is its face)
-  depthDeg: Object.freeze([0.3, -0.34]),   // the extrusion: the back copy stands this far right and down ...
+  layers: 7,                     // copies a digit: the first is its ink halo, the last its face, the rest the extrusion
+  depthDeg: Object.freeze([0.36, -0.4]),   // the extrusion: the back copy stands this far right and down ...
   depthM: 0.035,                 // ... and this far behind the face (metres at the bar's distance)
   maxDigits: 3,                  // 999 at most
   atlas: 256, cols: 4, rows: 3,  // the digits' atlas: a 256 px canvas, cells of 64 by 85
   glyphPx: 80,                   // the digit drawn in each cell
   glyphShare: 0.66,              // a digit's own height as a share of its cell's
   advance: 0.56,                 // a digit's advance as a share of its height
+  skirtPx: 7,                    // the soft skirt of alpha drawn round each glyph in the atlas (the ink halo reads it)
+  label: 'streak',               // the word at the bar's left end, in the atlas's last two cells (index 10, twice as wide)
+  labelPx: 32, labelScale: 0.5, // drawn this large in the atlas; shown at this share of a digit's cell (letters about a degree tall)
+  labelX: 2.9, labelY: 0.9,     // its middle: this far in from the bar's left end, this far over the bar's top
 });
 /** How long a hit's punch runs. */
 export const PUNCH_S = SBAR.punchUpS + SBAR.punchDownS;
@@ -291,7 +296,7 @@ void main() {
   over(mix(uWarm, uPale, 0.7), body * bell((x01 - uFill) * ${f3(SBAR.wDeg)} / 0.16) * uLead * step(0.002, uFill) * (1.0 - uFull));
   // twelve cells: a pale tick on the empty track, an ink notch through the fill
   float cx = fract(x01 * ${f3(SBAR.cells)} + 0.5) - 0.5;
-  float tick = (1.0 - smoothstep(0.012, 0.03, abs(cx) * ${f3(SBAR.wDeg / SBAR.cells)})) * step(0.04, x01) * step(x01, 0.96);
+  float tick = (1.0 - smoothstep(0.035, 0.075, abs(cx) * ${f3(SBAR.wDeg / SBAR.cells)})) * step(0.04, x01) * step(x01, 0.96);
   over(uPale, tick * body * (1.0 - filled) * 0.34);
   over(uInk, tick * filled * 0.4);
   // the pale outline, always; gold when full
@@ -308,7 +313,7 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
-const SLOTS = SBAR.maxDigits * 2;   // the standing digits, then the dropped ones
+const SLOTS = SBAR.maxDigits * 2 + 1;   // the standing digits, the dropped ones, then the word
 const DIG_VERT = /* glsl */`
 attribute vec3 aQ;       // a corner (x, y in -0.5..0.5) and the copy (0 the back .. 1 the face)
 attribute float aSlot;
@@ -320,14 +325,17 @@ varying vec2 vUv; varying float vCopy; varying float vA; varying float vY;
 void main() {
   int i = int(aSlot + 0.5);
   vec4 s = uS[i]; vec4 t = uT[i];
-  vec2 q = aQ.xy * uCell * s.z;
+  float wide = step(9.5, s.w);   // the word: two cells wide
+  vec2 q = aQ.xy * uCell * s.z * vec2(1.0 + wide, 1.0);
   float c = cos(t.y), sn = sin(t.y);
   q = vec2(c * q.x - sn * q.y, sn * q.x + c * q.y);
-  float back = 1.0 - aQ.z;
+  float halo = step(aQ.z, 0.001);   // the first copy: the ink halo, under the face, not stepped
+  float back = (1.0 - aQ.z) * (1.0 - halo);
   vec3 p = vec3((s.xy + q + uDepth.xy * back * s.z) * ${MPD.toFixed(7)}, -uDepth.z * back * s.z);
   float col = mod(s.w, ${f3(SBAR.cols)}), row = floor(s.w / ${f3(SBAR.cols)} + 0.001);
-  vUv = vec2((col + aQ.x + 0.5) / ${f3(SBAR.cols)}, 1.0 - (row + 0.5 - aQ.y) / ${f3(SBAR.rows)});
+  vUv = vec2((col + (aQ.x + 0.5) * (1.0 + wide)) / ${f3(SBAR.cols)}, 1.0 - (row + 0.5 - aQ.y) / ${f3(SBAR.rows)});
   vCopy = aQ.z; vA = t.x; vY = aQ.y + 0.5;
+  p.z -= halo * uDepth.z * s.z * 1.05;   // the halo stands just behind the back copy
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }`;
 const DIG_FRAG = /* glsl */`
@@ -336,16 +344,19 @@ uniform vec3 uFace, uHi, uSide, uInk;
 uniform float uAlpha;
 varying vec2 vUv; varying float vCopy; varying float vA; varying float vY;
 void main() {
-  float m = smoothstep(0.4, 0.6, texture2D(uMap, vUv).a);
+  float tex = texture2D(uMap, vUv).a;
+  float m = vCopy < 0.001 ? smoothstep(0.06, 0.42, tex) * 0.78 : smoothstep(0.72, 0.9, tex);
   float a = m * vA * uAlpha;
   if (a < 0.004) discard;
   vec3 col;
-  if (vCopy > 0.99) {
+  if (vCopy < 0.001) {
+    col = uInk;   // the halo: the number reads over a bright picture or dome
+  } else if (vCopy > 0.99) {
     // the face, lit from the top left: its upper left edges catch the light, its lower right edges fall in shade
     vec2 o = vec2(-2.4, 2.4) / ${f3(SBAR.atlas)};
     float g = texture2D(uMap, vUv + o).a - texture2D(uMap, vUv - o).a;
-    col = mix(uFace, uHi, clamp(-g, 0.0, 1.0) * 0.9);
-    col = mix(col, uSide, clamp(g, 0.0, 1.0) * 0.6);
+    col = mix(uFace, uHi, clamp(-g * 1.8, 0.0, 1.0) * 0.9);
+    col = mix(col, uSide, clamp(g * 1.8, 0.0, 1.0) * 0.6);
     col = mix(col, uHi, 0.16 * smoothstep(0.45, 0.85, vY));
   } else {
     col = mix(uInk, uSide, 0.25 + 0.75 * vCopy * vCopy);   // the side: dark at the back, the streak's colour toward the face
@@ -363,10 +374,16 @@ export function drawAtlas(canvas, fontOf, B = SBAR) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#ffffff';
+  // a soft skirt of alpha round every glyph (the shadow), which the halo copy draws as ink; the glyph itself is where
+  // the alpha is full
+  ctx.shadowColor = '#ffffff'; ctx.shadowBlur = B.skirtPx; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0;
   for (let i = 0; i < 10; i++) {
     const cx = (i % B.cols + 0.5) * cw, cy = (Math.floor(i / B.cols) + 0.5) * ch;
     ctx.fillText(String(i), cx, cy + B.glyphPx * 0.355);   // a digit is about 0.71 of the font's size tall
   }
+  // the word, across the last two cells of the last row
+  ctx.font = fontOf ? fontOf(B.labelPx, 700) : `700 ${B.labelPx}px sans-serif`;
+  ctx.fillText(B.label, (B.cols - 1) * cw, (B.rows - 0.5) * ch + B.labelPx * 0.3, 2 * cw - 10);
   return canvas;
 }
 
@@ -374,7 +391,7 @@ export function drawAtlas(canvas, fontOf, B = SBAR) {
  * createStreakBar({ THREE, kit, parent, createCanvas, renderOrder }) -> { group, bar, digits, frame(dt, v), lost(was),
  * stats(), dispose() }. v (read, never kept): { show 0..1, size (the ui option's scale), face (degrees, as
  * heartFaceDeg), cut, t (song time), low 0..1, tone (cut.tone), world (the room's group, for the floor), floorY,
- * dev (null, or { n, full }) }.
+ * dev (null, or { n, full }), slow (the loss's speed, for stills) }.
  */
 export function createStreakBar({ THREE, kit, parent, createCanvas, renderOrder = 62 }) {
   const group = new THREE.Group();
@@ -409,7 +426,7 @@ export function createStreakBar({ THREE, kit, parent, createCanvas, renderOrder 
   const aQ = new Float32Array(nq * 4 * 3), aSlot = new Float32Array(nq * 4), index = [];
   // the dropped digits draw first (behind a new number), each digit's copies from the back to the face
   let qn = 0;
-  for (const s of [3, 4, 5, 0, 1, 2]) {
+  for (const s of [6, 3, 4, 5, 0, 1, 2]) {
     for (let l = 0; l < NL; l++) {
       const v = qn * 4;
       for (let c = 0; c < 4; c++) {
@@ -468,6 +485,7 @@ export function createStreakBar({ THREE, kit, parent, createCanvas, renderOrder 
     st.n = n;
     if (!group.visible) { st.lostAge = -1; st.numA = 0; return; }
     const low = (Number(v.low) || 0) > 0.5;
+    const ds = d * (Number(v.slow) > 0 && Number(v.slow) < 1 ? Number(v.slow) : 1);   // boarddev=slowready: the loss at an eighth, for stills
     st.clock += d;
     if (st.clock > 3600) st.clock -= 3600;
 
@@ -489,7 +507,7 @@ export function createStreakBar({ THREE, kit, parent, createCanvas, renderOrder 
     const want = lost ? 0 : lv.fill;
     const before = st.fill;
     // a cell a hit over fillS; a longer way (the Rush's start) never slower than riseS in all
-    st.fill = want > st.fill ? Math.min(want, st.fill + d * Math.max(1 / (SBAR.fillS * SBAR.cells), (want - st.fill) / SBAR.riseS)) : Math.max(want, st.fill - d / SBAR.drainS);
+    st.fill = want > st.fill ? Math.min(want, st.fill + d * Math.max(1 / (SBAR.fillS * SBAR.cells), (want - st.fill) / SBAR.riseS)) : Math.max(want, st.fill - (lost ? ds : d) / SBAR.drainS);
     st.lead = ramp(st.lead, st.fill > before + 1e-6 ? 1 : 0, d, 0.1, 0.5);
     st.full = ramp(st.full, lv.full && !lost ? 1 : 0, d, SBAR.riseS, SBAR.riseS * 2);
     st.time += d * (low ? 0 : 1);
@@ -502,7 +520,7 @@ export function createStreakBar({ THREE, kit, parent, createCanvas, renderOrder 
     bar.position.set(tr.x * MPD, tr.y * MPD, 0);
 
     // the loss
-    if (lost) { st.lostAge += d; if (st.lostAge >= SBAR.lostS) st.lostAge = -1; }
+    if (lost) { st.lostAge += ds; if (st.lostAge >= SBAR.lostS) st.lostAge = -1; }
     lossAt(st.lostAge, low, ls);
     U.uCrack.value = ls.crack; U.uSlip.value = ls.slip; U.uAsh.value = ls.ash;
 
@@ -533,6 +551,8 @@ export function createStreakBar({ THREE, kit, parent, createCanvas, renderOrder 
       uS[j].set(on ? (i - (st.lostK - 1) / 2) * advance : 0, (place.digitEl - place.barEl) / size + fl.y, 1, on ? was[i] : 0);
       uT[j].set(on ? fl.a : 0, fl.roll, 0, 0);
     }
+    uS[6].set(-SBAR.wDeg / 2 + SBAR.labelX, SBAR.hDeg / 2 + SBAR.labelY, SBAR.labelScale, 10);
+    uT[6].set(1, 0, 0, 0);
     D.uAlpha.value = st.alpha;
     // the digits' face warms with the bar: pale, toward gold when full; their sides are the fill's own colour, darker
     const fk = 0.25 * st.warm + 0.45 * st.full;
