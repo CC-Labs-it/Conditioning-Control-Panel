@@ -60,13 +60,13 @@ export const SHELL = Object.freeze({
   hullK: 1.32,             // the hull holds the film times this (squash and wobble and breath at their widest)
   tearS: 0.34,             // the tear opens over this long (targetLook.js TARGET.flareS)
   tearEdge: 0.16,          // the torn edge's bright band (in cos of the angle from the hit)
-  bodyA: 0.09,            // the body's cover in the kind's colour, face on (a face over a white picture)
-  rimA: 0.5,               // the fresnel rim's opacity at the edge (pass 24: was 0.78)
+  bodyA: 0.12,            // the body's cover in the kind's colour, face on (a face over a white picture)
+  rimA: 0.55,              // the fresnel rim's opacity at the edge (pass 24: was 0.78)
   rimPow: 3.2,             // and how tight it sits to the edge (pass 24: was 1.5, a wide milky ring)
   bandFrom: 0.66,          // the rim band (pink, cyan, gold round the rim) starts at this edge value (1 - cos of the view angle)
   bandTo: 0.74,            // and is full here: about 6 percent of the radius (pass 24: was 0.43 to 0.5, about 13)
-  bandA: 0.5,
-  crescentA: 0.7,          // the lamp-side crescent, a thin arc at the edge (pass 24: was 1.0 over the outer 40 percent)
+  bandA: 0.66,             // brighter than pass 23's 0.62 but half as wide: the small ball must still read over a busy picture
+  crescentA: 0.85,         // the lamp-side crescent, a thin arc at the edge (pass 24: was 1.0 over the outer 40 percent)
   lineA: 0.16,             // the hairline just outside the rim (pass 24: was 0.5, a heavy outline)
   backK: 0.32,             // the back wall's strength against the front's (pass 24: was 0.45, a second ring inside)
   glowA: 0.13,             // pass 24: the soft glow behind the charm, at the middle
