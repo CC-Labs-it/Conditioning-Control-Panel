@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRotation} from './__phone-music.js';
-import {createQuality} from '../../ConditioningControlPanel/Resources/web/backroom/shared/quality.js';
+import {createQuality} from '../../Assets/web/backroom/shared/quality.js';
 
 test('soundtrack plays each track per round and never repeats within three intervening songs',()=>{
   let seed=17;const random=()=>((seed=(seed*1664525+1013904223)>>>0)/2**32);

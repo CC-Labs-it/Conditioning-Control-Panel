@@ -17,27 +17,6 @@ namespace CCP.Avalonia.Tests;
 
 public class SchedulerNotificationTests
 {
-    // WPF MainWindow.StartStop.cs:809 and SchedulerTimer_Tick:849: copy is part of parity.
-    [Fact]
-    public void EnglishStartCopyMatchesBothWpfNotifications()
-    {
-        var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Here())!, "../.."));
-        var wpf = File.ReadAllText(Path.Combine(root, "ConditioningControlPanel/MainWindow/MainWindow.StartStop.cs"));
-        using var english = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "CCP.Core/Localization/Languages/en.json")));
-        var title = english.RootElement.GetProperty("scheduler_started_title").GetString();
-        var body = english.RootElement.GetProperty("scheduler_started_body").GetString();
-        foreach (var method in new[] { "CheckSchedulerOnStartup", "SchedulerTimer_Tick" })
-        {
-            var start = wpf.IndexOf("private void " + method + "(", System.StringComparison.Ordinal);
-            Assert.True(start >= 0, method);
-            var end = wpf.IndexOf("\n        private ", start + 1, System.StringComparison.Ordinal);
-            var code = wpf.Substring(start, (end < 0 ? wpf.Length : end) - start);
-            Assert.Contains($"ShowNotification({JsonSerializer.Serialize(title)}, {JsonSerializer.Serialize(body)},", code);
-        }
-    }
-
-    private static string Here([System.Runtime.CompilerServices.CallerFilePath] string file = "") => file;
-
     [Theory]
     [InlineData("en", "Scheduler Active", "Session auto-started based on schedule.", "Scheduler", "Scheduled session ended.")]
     [InlineData("de", "Zeitplan aktiv", "Sitzung automatisch nach Zeitplan gestartet.", "Zeitplan", "Geplante Sitzung beendet.")]

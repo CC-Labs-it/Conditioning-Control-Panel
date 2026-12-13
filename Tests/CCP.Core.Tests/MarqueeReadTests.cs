@@ -18,7 +18,7 @@ public class MarqueeReadTests
     private static string RepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "ConditioningControlPanel", "Resources")))
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "Assets", "banner")))
             dir = dir.Parent;
         Assert.True(dir != null, "could not locate the repo root from " + AppContext.BaseDirectory);
         return dir!.FullName;

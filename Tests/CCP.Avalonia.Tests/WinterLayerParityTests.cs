@@ -39,7 +39,6 @@ public sealed class WinterLayerParityTests
     [Fact]
     public void A_page_switch_is_walked_again_in_the_same_tick() => AvaloniaTestDispatcher.Run(() =>
     {
-        Assert.Contains("if (active && _walkSoon && now - _lastWalk >= 0.1)", WpfMotionParityTests.Wpf("Services/Season/WinterLayer.cs"));
         using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20)); Season(snowfall: false);
         var a = Tile(40); var b = Tile(240); b.IsVisible = false;
         var root = new Grid { Width = 640, Height = 360, Children = { a, b } }; var win = scope.Show(root); double now = 10;
@@ -58,7 +57,6 @@ public sealed class WinterLayerParityTests
     [Fact]
     public void An_empty_window_keeps_the_fast_walk_for_eight_seconds_after_a_show() => AvaloniaTestDispatcher.Run(() =>
     {
-        Assert.Contains("else if (nowFound == 0 && now - _showAt < 8)", WpfMotionParityTests.Wpf("Services/Season/WinterLayer.cs"));
         using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20)); Season(snowfall: false);
         var root = new Grid { Width = 640, Height = 360 }; var win = scope.Show(root); double now = 10;
         var layer = WinterLayer.Attach(win, root, WinterWindowKind.Panel)!; layer.Clock = () => now; layer.Wake(show: true);
@@ -77,7 +75,6 @@ public sealed class WinterLayerParityTests
     [Fact]
     public void A_resized_edge_past_the_walk_budget_is_measured_from_the_queue() => AvaloniaTestDispatcher.Run(() =>
     {
-        Assert.Contains("else if (_queued.Add(fe)) _queue.Add(fe);", WpfMotionParityTests.Wpf("Services/Season/WinterLayer.cs"));
         using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20)); Season(snowfall: false);
         var card = Tile(40); var root = new Grid { Width = 640, Height = 360, Children = { card } }; var win = scope.Show(root); double now = 10;
         var layer = WinterLayer.Attach(win, root, WinterWindowKind.Panel)!; layer.Clock = () => now; layer.Wake(); Settle(layer, ref now);
@@ -127,7 +124,6 @@ public sealed class WinterLayerParityTests
     [Fact]
     public void Panic_leaves_the_twinkle_where_it_was() => AvaloniaTestDispatcher.Run(() =>
     {
-        Assert.Contains("_aCaps = _aLights = _aFrost = 0;", WpfMotionParityTests.Wpf("Services/Season/WinterLayer.cs"));
         using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20)); Season(snowfall: true);
         var root = new Grid { Width = 640, Height = 360 }; var win = scope.Show(root); double now = 10;
         var layer = WinterLayer.Attach(win, root, WinterWindowKind.Panel)!; layer.Clock = () => now; Dispatcher.UIThread.RunJobs();
@@ -180,8 +176,6 @@ public sealed class WinterLayerParityTests
     [Fact]
     public void The_edge_seed_hash_is_WPFs()
     {
-        Assert.Contains("unchecked { int h = 17; foreach (char c in s) h = h * 31 + c; return h & 0x7FFFFFFF; }", WpfMotionParityTests.Wpf("Services/Season/SnowScene.cs"));
-        Assert.Contains("private int _nextSeed = 17;", WpfMotionParityTests.Wpf("Services/Season/SnowScene.cs"));
         foreach (var id in new[] { "panel/RootGrid/Border#0", "launcher/ContentRoot/Button#3/FeatureCard", "" })
         {
             int h = 17; unchecked { foreach (char c in id) h = h * 31 + c; }

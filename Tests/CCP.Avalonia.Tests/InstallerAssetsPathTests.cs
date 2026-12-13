@@ -14,7 +14,6 @@ public sealed class InstallerAssetsPathTests
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", ".."));
 
     [Theory]
-    [InlineData("installer.iss")]
     [InlineData("installer-avalonia.iss")]
     public void ReadsTheExactKeyAndValueTheInstallerWrites(string installer)
     {

@@ -249,11 +249,6 @@ public sealed class HolidayCardTests
     public Task EmiBlinksEveryFourPointTwoSecondsWhileTheCardIdles() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         using var scope = new Scope();
-        var wpf = WpfMotionParityTests.Wpf("Windows/PromoCardWindow.Holiday.cs");
-        Assert.Contains($"seconds - _lastBlink < {WpfMotionParityTests.Inv(PromoCardWindow.HolidayBlinkSeconds)}) return;", wpf);
-        Assert.Contains("if (_holiday != null) StepHoliday(_ambientSeconds);", WpfMotionParityTests.Wpf("Windows/PromoCardWindow.Art.cs"));
-        Assert.Contains($"Interval = TimeSpan.FromMilliseconds({ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiFace.BlinkMs})",
-            WpfMotionParityTests.Wpf("Services/EmiDesk/EmiFace.cs"));
 
         var png = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ccp-holiday-body-" + Guid.NewGuid().ToString("N") + ".png");
         using (var rt = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(4, 4))) rt.Save(png);
@@ -286,9 +281,6 @@ public sealed class HolidayCardTests
     public Task YearOneDeckPreviewShowsItsPictureAndCreditMark() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         using var scope = new Scope();
-        var wpf = WpfMotionParityTests.Wpf("Windows/PromoCardWindow.YearOne.cs");
-        Assert.Contains("canvas.DrawImage(_yearOneFace, src, card, paint);", wpf);
-        Assert.Contains("float x = card.Right - band - 10, y = card.Bottom - band - 9;", wpf);
         Assert.Contains("float x = card.Right - band - 10, y = card.Bottom - band - 9;", WpfMotionParityTests.Head("Views/Windows/PromoCardWindow.YearOne.cs"));
 
         var png = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ccp-deck-face-" + Guid.NewGuid().ToString("N") + ".png");
@@ -338,8 +330,6 @@ public sealed class HolidayCardTests
     public Task HolidayCardEmiWearsThePixelSantaHat() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         using var scope = new Scope();
-        var wpf = WpfMotionParityTests.Wpf("Windows/PromoCardWindow.Holiday.cs");
-        Assert.Contains("AnchorX = 575.0 / 859, AnchorY = 176.0 / 869, Pixel = true, Always = true,", wpf);
         var body = ConditioningControlPanel.Services.EmiDesk.EmiChains.BodyPath("idle");
         Assert.True(body != null && System.IO.File.Exists(body), "the shipped EMI body sprite is in the test output");
         var card = PromoCardWindow.NewHoliday(new HolidayCardModel { Today = () => Dec20, Status = () => null, Body = () => body, Snow = false });
@@ -377,8 +367,6 @@ public sealed class HolidayCardTests
     public Task HolidayCardMovesTheSpiralBehindEmiAndRedrawsTheSparkles() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         using var scope = new Scope();
-        var wpf = WpfMotionParityTests.Wpf("Windows/PromoCardWindow.Holiday.cs");
-        Assert.Contains("Sparkle(mid + 118, 58, 18, Gold); Sparkle(30, 132, 13, Violet); Sparkle(mid + 150, 214, 12, Pink);", wpf);
         var card = PromoCardWindow.NewHoliday(new HolidayCardModel { Today = () => Dec20, Status = () => null, Body = () => null, Snow = false });
         try
         {

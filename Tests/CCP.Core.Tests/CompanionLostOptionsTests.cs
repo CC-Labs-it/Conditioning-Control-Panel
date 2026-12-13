@@ -53,8 +53,4 @@ public sealed class CompanionLostOptionsTests
         foreach (var file in new[] { Companion + "Pages/LinksPage.axaml", "Views/Dialogs/CompanionPromptEditorDialog.axaml" }) Named(file, "KnowledgeLinks");
         foreach (var name in new[] { "LstKnowledgeLinks", "BtnAddKnowledgeLink", "BtnRemoveKnowledgeLink" }) Named(Companion + "KnowledgeLinksEditor.axaml", name);
     }
-    [Fact]
-    public void WpfStudioDelegatesItsDraftPolicyToCore() => Assert.Contains(
-        "=> PersonalityStudioDraft.Create(source, activeOverride);",
-        File.ReadAllText(Path.Combine(Root, "ConditioningControlPanel/Services/Companion/PersonalityStudio.cs")));
 }

@@ -292,7 +292,6 @@ public class LeashCutTabDropTests
     // Both heads' cut targets drop the leash time (WPF LeashCutSafetyApp, Avalonia LeashHead.Targets);
     // both were an OWED "=> false" on the port.
     [Theory]
-    [InlineData("ConditioningControlPanel/Services/Leash/LeashCutSafetyApp.cs", "App.Chaster?.DropUnpushedLeash()")]
     [InlineData("CCP.Avalonia/Platform/LeashHead.cs", "ChasterHead.Service?.DropUnpushedLeash()")]
     public void Every_head_drops_the_leash_time_on_a_cut(string file, string call)
     {

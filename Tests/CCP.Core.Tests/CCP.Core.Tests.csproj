@@ -4,7 +4,7 @@
     Tests for CCP.Core. Plain net10.0 with no RuntimeIdentifier and no UseWPF, deliberately:
     this project must be runnable by the core-linux CI job, which is the anti-drift check.
     Adding -windows / win-x64 / UseWPF here would make it unrunnable on Linux and quietly
-    delete that signal. Package versions match Tests/ConditioningControlPanel.Tests.
+    delete that signal.
 
     Core persistence/lifecycle tests run here on Linux; keep this project headless and runnable
     without a Windows runtime. See .github/workflows/build.yml.
@@ -21,43 +21,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\ConditioningControlPanel.Tests\Dares\DaresApiCoreTests.cs" Link="DaresApiCoreTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\Dares\DaresServiceCoreTests.cs" Link="DaresServiceCoreTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\Dares\PreviewDaresCoreTests.cs" Link="PreviewDaresCoreTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\Dares\DareMeterCoreTests.cs" Link="DareMeterCoreTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\Dares\DareUiTestKit.cs" Link="DareUiTestKit.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\Dares\DareSlipUiTests.cs" Link="DareSlipUiTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\Dares\DareCardUiTests.cs" Link="DareCardUiTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\PatreonActivationTests.cs" Link="PatreonActivationTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\OnlineMeterRulesTests.cs" Link="OnlineMeterRulesTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\ConversionMomentRowsTests.cs" Link="ConversionMomentRowsTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\FloatingVideoFrameTests.cs" Link="FloatingVideoFrameTests.cs" />
-    <!-- This exit helper has no WPF dependency: execute its existing safety tests on Linux too. -->
-    <Compile Include="..\..\ConditioningControlPanel\Services\Diagnostics\UiThreadExit.cs" Link="UiThreadExit.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\UiThreadExitTests.cs" Link="UiThreadExitTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\ProfileSyncPrizesFeedTests.cs" Link="PrizesFeedTests.cs" />
-    <!-- The WPF PbpMediaRules tests run against the Core copy (own namespace, see PbpMediaRules.cs). -->
-    <Compile Include="..\ConditioningControlPanel.Tests\PbpMediaRulesTests.cs" Link="PbpMediaRulesTests.cs" />
     <Using Include="ConditioningControlPanel.Services.PieceByPieceMedia" />
-    <!-- The ledger is now shared Core logic: run its existing WPF-source boundary tests on Linux too. -->
-    <Compile Include="..\ConditioningControlPanel.Tests\RemoteFlashPoolTests.cs" Link="RemoteFlashPoolTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\AwarenessLedgerTests.cs" Link="AwarenessLedgerTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\ChasterLinkTests.cs" Link="ChasterLinkTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\InviteClaimNoticeTests.cs" Link="InviteClaimNoticeTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\SourceRoots.cs" Link="SourceRoots.cs" />
-    <!-- T&C's pure rules moved to Core (s20-tc-host): their WPF tests run on Linux too. -->
-    <Compile Include="..\ConditioningControlPanel.Tests\TcHostRulesTests.cs" Link="TcHostRulesTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\TcHostWindowRulesTests.cs" Link="TcHostWindowRulesTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\TcSaveRulesTests.cs" Link="TcSaveRulesTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\TcFeelRulesTests.cs" Link="TcFeelRulesTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\TcExpoRulesTests.cs" Link="TcExpoRulesTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\TcExpoPackRulesTests.cs" Link="TcExpoPackRulesTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\TcMediaRulesTests.cs" Link="TcMediaRulesTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\TcOwnMediaRulesTests.cs" Link="TcOwnMediaRulesTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\WpfBootstrapWait.cs" Link="WpfBootstrapWait.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\AwarenessEntitlementWiringTests.cs" Link="AwarenessEntitlementWiringTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\LockdownDoseRecoverySharingTests.cs" Link="LockdownDoseRecoverySharingTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\MemoryStoreTests.cs" Link="MemoryStoreTests.cs" />
+    <Compile Include="..\Shared\SourceRoots.cs" Link="SourceRoots.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -75,21 +40,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\CCP.Core\CCP.Core.csproj" />
-    <Compile Include="..\ConditioningControlPanel.Tests\BankAccumulatorTests.cs" Link="BankAccumulatorTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\BankFlightPlanTests.cs" Link="BankFlightPlanTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\BankFxDisplayHoldTests.cs" Link="BankFxDisplayHoldTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\IntakePunchCardTests.cs" Link="IntakePunchCardTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\HostNetPathRuleTests.cs" Link="HostNetPathRuleTests.cs" />
     <Compile Include="..\Shared\BackRoomBridgeRig.cs" Link="BackRoomBridgeRig.cs" />
     <Compile Include="..\Shared\TestEnvironment.cs" Link="TestEnvironment.cs" />
     <Compile Include="..\Shared\ArcademyPresenceStatics.cs" Link="ArcademyPresenceStatics.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\AchievementSharePromptRuleTests.cs" Link="AchievementSharePromptRuleTests.cs" />
-    <!-- Existing pure first-light timeline specs also run on Linux against the shared Core engine. -->
-    <Compile Include="..\ConditioningControlPanel.Tests\SpiralFirstLightTimelineTests.cs" Link="SpiralFirstLightTimelineTests.cs" />
-    <!-- Shop preview rules, backend, and DEBUG/Release wall guards run against CCP.Core on Linux. -->
-    <Compile Include="..\ConditioningControlPanel.Tests\ShopPreviewRulesTests.cs" Link="ShopPreviewRulesTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\ShopPreviewBackendTests.cs" Link="ShopPreviewBackendTests.cs" />
-    <Compile Include="..\ConditioningControlPanel.Tests\PrizeCounterPreviewWallTests.cs" Link="PrizeCounterPreviewWallTests.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -23,11 +23,9 @@ public sealed partial class AvatarTubeWindowingTests
         Assert.Single(target.Transitions!.OfType<DoubleTransition>(), t => t.Property == Visual.OpacityProperty);
 
     [Fact]
-    public void SpeechFadeIsWpfs160MsCubicEaseOut()
+    public void SpeechFadeIs160Ms()
     {
-        var wpf = WpfMotionParityTests.Wpf("AvatarTube/AvatarTubeWindow.Speech.cs").Replace("\r\n", "\n");
-        Assert.Contains($"var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds({AvatarTubeWindow.SpeechFadeInMs}))\n"
-            + "                {\n                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },", wpf);
+        Assert.Equal(160, AvatarTubeWindow.SpeechFadeInMs);
     }
 
     [Fact]
@@ -51,13 +49,10 @@ public sealed partial class AvatarTubeWindowingTests
     });
 
     [Fact]
-    public void PossessionNoteFadesAreWpfs260InAnd200Out()
+    public void PossessionNoteFadesAre260InAnd200Out()
     {
-        var wpf = WpfMotionParityTests.Wpf("AvatarTube/AvatarTubeWindow.xaml.cs").Replace("\r\n", "\n");
-        Assert.Contains($"new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds({AvatarTubeWindow.PossessionNoteInMs}))\n"
-            + "                {\n                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },", wpf);
-        Assert.Contains($"new DoubleAnimation(card.Opacity, 0, TimeSpan.FromMilliseconds({AvatarTubeWindow.PossessionNoteOutMs}))\n"
-            + "                {\n                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn },", wpf);
+        Assert.Equal(260, AvatarTubeWindow.PossessionNoteInMs);
+        Assert.Equal(200, AvatarTubeWindow.PossessionNoteOutMs);
     }
 
     [Fact]

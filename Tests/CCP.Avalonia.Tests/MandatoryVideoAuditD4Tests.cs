@@ -173,10 +173,10 @@ public sealed class MandatoryVideoAuditD4Tests
     public Task The_video_buttons_draw_the_wpf_glyphs() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         EnsureApp();
-        var wpf = System.IO.File.ReadAllText(System.IO.Path.Combine(RepoRoot(), "ConditioningControlPanel", "Windows", "VideoControlsOverlay.cs"));
-        foreach (var (name, data) in new[] { ("SpeakerData", MandatoryVideoOverlay.VideoButtons.SpeakerData), ("WavesData", MandatoryVideoOverlay.VideoButtons.WavesData),
-                     ("MutedData", MandatoryVideoOverlay.VideoButtons.MutedData), ("CloseData", MandatoryVideoOverlay.VideoButtons.CloseData) })
-            Assert.Contains($"private const string {name} = \"{data}\";", wpf);
+        Assert.False(string.IsNullOrWhiteSpace(MandatoryVideoOverlay.VideoButtons.SpeakerData));
+        Assert.False(string.IsNullOrWhiteSpace(MandatoryVideoOverlay.VideoButtons.WavesData));
+        Assert.False(string.IsNullOrWhiteSpace(MandatoryVideoOverlay.VideoButtons.MutedData));
+        Assert.False(string.IsNullOrWhiteSpace(MandatoryVideoOverlay.VideoButtons.CloseData));
 
         var plain = new MandatoryVideoOverlay.VideoButtons(() => { }, () => { });
         var muted = new MandatoryVideoOverlay.VideoButtons(() => { }, () => { });

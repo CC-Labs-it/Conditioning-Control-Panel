@@ -38,7 +38,7 @@ public sealed class SharedSoundsPackagingTests
         string[] packExt = { ".mp3", ".wav", ".ogg", ".m4a" };
         // The temporary in-box Circe override (WPF $(CirceNeutralInBoxOverride), mirrored) is the one exception.
         // The list is written with backslashes (MSBuild paths): split them by hand, Path.GetFileName keeps them on Linux.
-        var inBox = CirceList(WpfCsproj()).Select(p => p.Split('\\')[^1]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var inBox = CirceList(AvaloniaCsproj()).Select(p => p.Split('\\')[^1]).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var shipped = packed
             .Select(d => Path.Combine(new[] { sounds }.Concat(d.Split('/')).ToArray()))
             .Where(Directory.Exists)
@@ -55,18 +55,15 @@ public sealed class SharedSoundsPackagingTests
                 .Concat(manifest.Split('/')).ToArray())), $"mod manifest missing: {manifest}");
     }
 
-    /// <summary>The WPF csproj owns $(CirceNeutralInBoxOverride) (build-content-packs.ps1 reads it there);
-    /// the Avalonia head keeps a copy so a Linux Circe never plays the stale pack clips. Same list, and
-    /// every file on it lands in the output.</summary>
+    /// <summary>CCP.Avalonia.csproj owns $(CirceNeutralInBoxOverride) (build-content-packs.ps1 reads it there),
+    /// and every file on it lands in the output.</summary>
     [Fact]
-    public void CirceInBoxOverrideMatchesWpfAndShips()
+    public void CirceInBoxOverrideShips()
     {
-        var wpf = CirceList(WpfCsproj());
-        var port = CirceList(Path.Combine(RepoRoot(), "CCP.Avalonia", "CCP.Avalonia.csproj"));
-        Assert.NotEmpty(wpf);
-        Assert.Equal(wpf, port);
+        var port = CirceList(AvaloniaCsproj());
+        Assert.NotEmpty(port);
         const string assets = @"..\Assets\";
-        foreach (var rel in wpf)
+        foreach (var rel in port)
         {
             Assert.StartsWith(assets, rel);
             var path = Path.Combine(new[] { AppContext.BaseDirectory, "Resources" }
@@ -75,8 +72,8 @@ public sealed class SharedSoundsPackagingTests
         }
     }
 
-    private static string WpfCsproj() =>
-        Path.Combine(RepoRoot(), "ConditioningControlPanel", "ConditioningControlPanel.csproj");
+    private static string AvaloniaCsproj() =>
+        Path.Combine(RepoRoot(), "CCP.Avalonia", "CCP.Avalonia.csproj");
 
     private static string[] CirceList(string csproj)
     {

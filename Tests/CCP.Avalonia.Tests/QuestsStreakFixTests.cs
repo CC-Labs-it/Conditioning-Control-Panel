@@ -192,8 +192,6 @@ public sealed class QuestsStreakFixTests
     [Fact]
     public Task WeeklyArtThatFailsToLoadKeepsThePreviousPicture() => AvaloniaTestDispatcher.RunAsync(() =>
     {
-        var wpf = WpfMotionParityTests.Wpf("MainWindow/MainWindow.QuestsTab.cs");
-        Assert.Contains("if (weeklyImage != null)", wpf);
         var dir = Directory.CreateTempSubdirectory("ccp-quests-art-").FullName;
         var oldQuests = AvApp.Quests;
         var oldDefs = AvApp.QuestDefinitions;

@@ -14,21 +14,6 @@ namespace CCP.Avalonia.Tests;
 public sealed class AttentionCheckParityScanTests
 {
     [Fact]
-    public void WpfNeverStartsTheAttentionCheck()
-    {
-        var start = new Regex(@"AttentionCheck\??\.(Start|FireNow)\s*\(");
-        // An alias (var ac = App.AttentionCheck; ac.Start()) would dodge the call pattern, so also pin
-        // WHO may touch the service at all: its own file, App (constructs it) and BarkService (events).
-        var touch = new Regex(@"App\.AttentionCheck\b|\bAttentionCheckService\b");
-        string[] allowed = { "AttentionCheckService.cs", "App.xaml.cs", "BarkService.cs" };
-        var hits = Code("ConditioningControlPanel")
-            .Where(f => !f.path.EndsWith("AttentionCheckService.cs") && start.IsMatch(f.code)
-                     || touch.IsMatch(f.code) && !allowed.Contains(Path.GetFileName(f.path)))
-            .Select(f => f.path).ToList();
-        Assert.True(hits.Count == 0, "WPF may now start AttentionCheckService; port it to Avalonia: " + string.Join(", ", hits));
-    }
-
-    [Fact]
     public void AvaloniaNeverShowsTheAttentionCheckRing()
     {
         // Any construction (new X(), X x = new(), or an .axaml element) outside the control's own files.

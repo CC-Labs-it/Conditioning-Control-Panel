@@ -57,20 +57,11 @@ public sealed class ProfileFrameArtTests
     private static int Changed(byte[] a, byte[] b) { var n = 0; for (var i = 0; i < a.Length; i += 4) if (Math.Abs(a[i] - b[i]) + Math.Abs(a[i + 1] - b[i + 1]) + Math.Abs(a[i + 2] - b[i + 2]) > 30) n++; return n; }
 
     [Fact]
-    public void TheNumbersAreWpfs()
+    public void LivingFramesAreAttachedToExpectedSurfaces()
     {
-        var wpf = WpfMotionParityTests.Wpf("Services/Profile/ProfileFrameArt.cs").Replace("\r\n", "\n");
-        Assert.Contains($"new FrameClock {{ Interval = TimeSpan.FromMilliseconds({ProfileFrameArt.Beat.TotalMilliseconds}) }}", wpf);
-        Assert.Contains("if (!PerformanceProfile.AllowAmbientMotion(PerformanceProfile.CurrentTier)) return FrameMotion.Still;", wpf);
-        Assert.Contains("return FrameMotion.Of(level == MotionLevel.Off ? 2 : level == MotionLevel.Reduced ? 1 : 0, GentleVisuals.On);", wpf);
-        Assert.Contains("private static double MinStrokeFor(double canvasPx) => canvasPx > 0 ? 0.75 * Unit / canvasPx : 0;", wpf);
         Assert.Equal(100, ProfileFrameArt.Unit);
-        // Every surface WPF draws a living frame on does here too: profile card, customize picker, Year One card.
-        Assert.Contains("ProfileFrameArt.Attach(FrameLayer, FrameId", WpfMotionParityTests.Wpf("Views/Controls/AdornedAvatar.xaml.cs"));
         Assert.Contains("Helpers.ModArt.WearFrame(_frameLayer, FrameId", WpfMotionParityTests.Head("Views/Controls/AdornedAvatar.axaml.cs"));
-        Assert.Contains("ProfileFrameArt.Attach(img, key, 56);", WpfMotionParityTests.Wpf("Dialogs/ProfileCustomizeDialog.xaml.cs"));
         Assert.Contains("ProfileFrameArt.Attach(img, key, 56);", WpfMotionParityTests.Head("Views/Dialogs/ProfileCustomizeDialog.axaml.cs"));
-        Assert.Contains("new ProfileFrameArt.Live(frame, ProfileFrames.YearOne, FrameBox)", WpfMotionParityTests.Wpf("Windows/PromoCardWindow.YearOne.cs"));
         Assert.Contains("Helpers.ProfileFrameArt.Attach(frame, FrameCore.ProfileFrames.YearOne, FrameBox)", WpfMotionParityTests.Head("Views/Windows/PromoCardWindow.YearOne.cs"));
     }
 
