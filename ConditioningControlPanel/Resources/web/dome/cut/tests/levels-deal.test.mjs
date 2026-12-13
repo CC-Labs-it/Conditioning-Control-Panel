@@ -98,7 +98,9 @@ test('every difficulty keeps every easy entry and adds on the beats, within ever
       const own = plan.filter((e) => !e.extra);
       assert.equal(own.length, placed.length, 'every easy entry kept');
       own.forEach((e) => { const o = placed.find((x) => x.popAt === e.popAt && x.at === e.at); assert.ok(o, 'kept'); assert.deepEqual([e.type, e.kind, e.az, e.el], [o.type, o.kind, o.az, o.el]); });
-      assert.ok(plan.length <= Math.round(placed.length * D.targets) && plan.length > placed.length, id + ' ' + d + ' ' + plan.length);
+      // pass 25 (director): the count is the larger of the multiple and DEAL.perS a second of the video
+      const cap = Math.max(Math.round(placed.length * D.targets), Math.round(DEAL.perS[d] * l.duration));
+      assert.ok(plan.length <= cap && plan.length > placed.length, id + ' ' + d + ' ' + plan.length + ' of ' + cap);
       for (let i = 1; i < plan.length; i++) assert.ok(plan[i].at >= plan[i - 1].at, 'sorted by at');
       const added = plan.filter((e) => e.extra);
       const fill = added.filter((e) => !e.hole);

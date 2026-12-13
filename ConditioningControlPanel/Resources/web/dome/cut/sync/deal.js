@@ -77,6 +77,7 @@ export const DEAL = Object.freeze({
   holeS: 2.5,          // a stretch longer than this gets a target (under ruleS: targets ripen on beats)
   firstS: 1.2,         // the first target ripens no sooner than this into the video (it appears PLAY.leadS before)
   firstMaxS: 2.5,      // and no later than this
+  perS: Object.freeze({ easy: 1.0, medium: 1.5, hard: 1.7 }),   // pass 25 (director): at least this many targets a second of the video, whatever the level's own plan holds
   // pass 25: the two special cards, shares of the lone cards
   barred: 0.12,
   wild: 0.1,
@@ -323,7 +324,10 @@ export function dealPlan({ plan, beats, per = 4, onsets = null, sure = null, dur
 
   // 2. a lot more (the strongest beats first, within the bar, the air and the breath). fill() runs twice: once to learn
   // how many the air lets in (a busy difficulty stops at its cap), then for real, after 1b has chosen the barred cards
-  const want = Math.round(plan.length * D.targets) - plan.length;
+  // pass 25 (director): the count never falls under DEAL.perS a second of the video, so a level with a small plan of its
+  // own (a catalogue track's hand level, a live plan) is as busy as an analysed one (the house plays those on the kit)
+  const spanS = isNum(duration) && duration > 0 ? duration : 0;   // only a deal that knows the video's length
+  const want = Math.max(Math.round(plan.length * D.targets), Math.round((DEAL.perS[difficulty] || 0) * spanS)) - plan.length;
   const half = Math.floor(D.inAir / 2);
   const reserved = [];   // { t: when it appears, n: how many fly then besides it }
   const crowds = (a, z) => reserved.some((r) => a <= r.t + 1e-9 && z > r.t + 1e-9 && r.n + 1 > half);
