@@ -156,5 +156,36 @@ namespace ConditioningControlPanel.Services
             { "Deep Trance Programming", "https://bambicloud.com/playlist/648f16c8-865b-44e2-bba5-881fc499e0f7" },
             { "Personality Programming", "https://bambicloud.com/playlist/ba1cf73a-5f3e-4ef8-bbc6-67ce2dcae774" },
         };
+
+        /// <summary>
+        /// HypnoTube video ids the app once shipped in a built-in pool and later found VIP-only or gone
+        /// (ccp-bugs #1457, one request each on 2026-10-17). The shipped pools lost them then, but a
+        /// per-mod pool the user saved before that (<c>AppSettings.VideoLinksByMod</c>) still lists them:
+        /// 132494 and 132500 were Takeover's first two picks in a tester's Lockdown on 11 December 2026
+        /// and each ran out its 60 s load window without playing (preview bug 30). ModService prunes
+        /// these from saved pools at startup.
+        /// </summary>
+        public static IReadOnlyCollection<string> RetiredVideoIds { get; } = new HashSet<string>(StringComparer.Ordinal)
+        {
+            // VIP-only
+            "127460", "113157", "90388", "101540", "116026",
+            // gone
+            "132494", "132500", "132233", "79880", "118644", "87892", "32786",
+        };
+
+        /// <summary>True when <paramref name="url"/> is a hypnotube.com video page whose id is in
+        /// <see cref="RetiredVideoIds"/>. The id is the number after the slug's last hyphen.</summary>
+        public static bool IsRetiredVideoUrl(string? url)
+        {
+            if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)) return false;
+            var host = uri.Host;
+            if (!host.Equals("hypnotube.com", StringComparison.OrdinalIgnoreCase)
+                && !host.EndsWith(".hypnotube.com", StringComparison.OrdinalIgnoreCase)) return false;
+            var path = uri.AbsolutePath.TrimEnd('/');
+            var page = path.Substring(path.LastIndexOf('/') + 1);
+            if (page.EndsWith(".html", StringComparison.OrdinalIgnoreCase)) page = page.Substring(0, page.Length - 5);
+            var id = page.Substring(page.LastIndexOf('-') + 1);
+            return RetiredVideoIds.Contains(id);
+        }
     }
 }
