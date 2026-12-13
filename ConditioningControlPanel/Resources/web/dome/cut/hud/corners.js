@@ -40,12 +40,12 @@ export const CORNERS = Object.freeze({
   fallS: 0.4,           // fade out when the power-up is used
   hushS: 0.3,           // out and back for the house's pause, on real time
   graceS: 0.15,         // of play before the moment counts (a card arriving with it keeps it)
-  base: 0.42,           // the settled glow's cover at its brightest point
-  swell: 0.62,          // the moment of ready's cover at its top
+  base: 0.5,            // the settled glow's cover at its brightest point
+  swell: 0.72,          // the moment of ready's cover at its top
   swellUpS: 0.45,       // the swell rises this long ...
   swellDownS: 1.1,      // ... and settles this long (nothing faster than 0.3 s)
   breathA: 0.18,        // the breath's depth, a share of the settled glow
-  renderOrder: 990,     // over the room, under the house's own fade and vignette
+  renderOrder: 1002,    // over the room AND its dim sphere (core/boot.js dome-dip, 1001, which darkened them by half), under the cards (1012)
 });
 
 const DEG = Math.PI / 180;
