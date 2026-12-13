@@ -66,9 +66,13 @@ export const BOARD = Object.freeze({
   pipsOutS: 0.6,                 // the pips go out over this long
   // pass 23 (HUD): the flames are tongues rising ABOVE the plate's top edge (the band behind the tiles read as a dim
   // smear); their tallest, by tier
-  flameDeg: Object.freeze([0, 0, 0, 2.8, 4.2]),
-  tongueDeg: 0.95,               // one tongue's width at its base
+  flameDeg: Object.freeze([0, 0, 0, 3.4, 4.8]),
+  tongueDeg: 1.5,                // one tongue's width at its base (0.95 read as a comb of spikes in the first still)
   plateA: 0.72,                  // pass 23: lighter, now that the plate hangs over the dome and not over the bright video
+  // pass 23 (HUD, PERF's finding): the words and numbers canvas (742 x 329) is drawn and uploaded at most this often, and
+  // only when what it says changed (it was up to 24 a second, about 2 megapixels a second while firing); the count-up
+  // steps at this rate and the swells are the meshes' own scale (no upload)
+  textHz: 4,
   hushS: 0.3,                    // the board fades out and back over this long while the house is paused (its pill)
   lostLabelDeg: 0.8,             // "streak of" over the lost count, inside the streak tile
   quadW: 21.2, quadLo: 4.1, quadHi: 7.6,   // the plate's quad (degrees under and over its middle): room round the plate
@@ -291,17 +295,18 @@ void main() {
     float ci = floor(p.x / cellW);
     float lx = fract(p.x / cellW) - 0.5;
     float edge = 1.0 - smoothstep(${f2(BOARD.wDeg / 2 - 2.2)}, ${f2(BOARD.wDeg / 2 - 0.6)}, abs(p.x));   // lower toward the plate's ends
-    float hN = 0.45 + 0.55 * noise(ci * 1.7 + uTime * 0.8);
+    float hN = 0.4 + 0.6 * noise(ci * 1.7 + uTime * 0.8);
     float h = max(0.05, uFlame * hN * (0.35 + 0.65 * edge));
     float u = (p.y - ${f2(TONGUE_BASE)}) / h;
-    float sway = 0.16 * u * u * sin(uTime * 1.6 + ci * 2.3);
-    float halfW = 0.44 * pow(max(0.0, 1.0 - u), 0.6);
+    float sway = 0.14 * u * u * sin(uTime * 1.6 + ci * 2.3);
+    // a flame's outline: full at the root (neighbours meet in one band of fire), a belly, a curling point
+    float halfW = 0.5 * pow(max(0.0, 1.0 - u), 0.75) * (1.0 + 0.25 * sin(3.1416 * clamp(u, 0.0, 1.0)));
     float d = (abs(lx - sway) - halfW) * cellW;
-    float body = inside(d, 0.05) * step(0.0, u) * step(abs(p.x), ${f2(BOARD.wDeg / 2 - 0.5)});
-    float core = inside(d + halfW * cellW * 0.55, 0.05) * step(0.0, u);
-    vec3 fc = mix(mix(tileC, uHot, 0.5), uGold, smoothstep(0.05, 0.65, u));
-    over(fc, body * (0.92 - 0.5 * u));
-    over(mix(uGold, uPale, smoothstep(0.2, 0.9, u)), body * core * (0.7 - 0.4 * u));
+    float body = inside(d, 0.06) * step(0.0, u) * step(abs(p.x), ${f2(BOARD.wDeg / 2 - 0.4)});
+    float core = inside(d + halfW * cellW * 0.5, 0.06) * step(0.0, u);
+    vec3 fc = mix(mix(tileC, uHot, 0.6), uGold, smoothstep(0.1, 0.75, u));
+    over(fc, body * (0.95 - 0.45 * u));
+    over(mix(uGold, uPale, smoothstep(0.15, 0.85, u)), body * core * (0.85 - 0.45 * u));
   }
   // the streak tile: an outline, softer while a lost streak reads
   vec2 sq = p - vec2(${f2(L.streakX)}, tileY);
@@ -381,7 +386,7 @@ const q = (v, n) => Math.round(v * n) / n;
  * size (the ui option's scale), score, t, face, r, tone (cut.tone), cut, low 0..1, rate (the room's clock rate),
  * dev { x, lost, rush, s } }.
  */
-export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61 }) {
+export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61, now = nowMs }) {
   const group = new THREE.Group();
   group.name = 'cut-hud-board';
   parent.add(group);
@@ -410,10 +415,11 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
   // ---- the words and numbers: one kit panel the board's size, at 1 m (the group is scaled to the distance)
   const TPD = kit.textPx(1);   // canvas pixels a degree
   const PW = Math.round(BOARD.wDeg * TPD), PH = Math.round(BOARD.hDeg * TPD);
-  const panel = kit.createPanel({ THREE, createCanvas, width: PW, height: PH, background: null, name: 'cut-hud-board-text', overlay: false, maxHz: 24 });
+  const panel = kit.createPanel({ THREE, createCanvas, width: PW, height: PH, background: null, name: 'cut-hud-board-text', overlay: false, maxHz: BOARD.textHz });   // pass 23: was 24
   panel.mesh.renderOrder = renderOrder + 1;
   panel.mesh.position.z = 0.0015;
-  panel.mesh.scale.setScalar(kit.scaleForDistance(1));
+  const textScale = kit.scaleForDistance(1);   // pass 23: the total's swell scales the words mesh, never redraws them
+  panel.mesh.scale.setScalar(textScale);
   group.add(panel.mesh);
   const X = (deg) => (deg + BOARD.wDeg / 2) * TPD, Y = (deg) => (BOARD.hDeg / 2 - deg) * TPD;
   const W = {
@@ -564,13 +570,16 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
     // the words and numbers (a redraw only when what they say changes)
     const dsw = st.dswellAge >= 0 ? swellAt(st.dswellAge) * (1 - low) : 0;
     W.total = bank.total; W.chip = bank.chip; W.chipGold = st.lastBeatGold; W.totalGold = ti >= 3;
-    W.swell = q(bank.swell * BOARD.swell[Math.max(0, Math.min(4, ti))] * (1 - low), 200);
+    // pass 23 (HUD): the swell is the words mesh's scale now (smooth, no upload); the canvas draws the digits at rest size
+    const swellK = bank.swell * BOARD.swell[Math.max(0, Math.min(4, ti))] * (1 - low);
+    panel.mesh.scale.setScalar(textScale * (1 + swellK * 0.5));
+    W.swell = 0;
     W.streak = dev.s != null ? dev.s : (cut.streak ? cut.streak.n : 0);
-    W.lostWas = st.lostWas; W.lostA = q(lostA, 5); W.x = x; W.dswell = q(dsw, 10);
-    W.row = st.row; W.rowA = q(st.pow, 5);
+    W.lostWas = st.lostWas; W.lostA = q(lostA, 2); W.x = x; W.dswell = 0;   // pass 23: the depth tile's swell is the plate's (uDepthSwell), not a redraw
+    W.row = st.row; W.rowA = q(st.pow, 2);   // pass 23: two steps (the 4 a second cap)
     const key = W.total + '|' + W.chip + '|' + W.chipGold + '|' + W.totalGold + '|' + W.swell + '|' + W.streak + '|' + W.lostA + '|' + W.lostWas + '|' + W.x + '|' + W.dswell + '|' + W.row + '|' + W.rowA;
     if (key !== st.key) { st.key = key; widget.set({ key }); }
-    if (panel.update(nowMs())) st.redraws++;
+    if (panel.update(now())) st.redraws++;
     applyAlpha();
 
     U.uTier.value = st.tier; U.uFlame.value = st.flame; U.uTime.value = st.time;

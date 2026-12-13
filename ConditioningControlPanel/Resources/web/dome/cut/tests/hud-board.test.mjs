@@ -138,8 +138,8 @@ test('the tiers step with the room\'s LADDER, and a Rush is the top tier', () =>
     assert.equal(tierOf(LADDER[part][0] - 1), i - 1, part + ' below');
   }
   assert.equal(tierOf(1, true), 4);
-  assert.equal(BOARD.flameDeg[3], 2.8);   // pass 23: tongues over the plate's top edge (third pass 2.4 / 3.2 behind the tiles)
-  assert.equal(BOARD.flameDeg[4], 4.2);
+  assert.equal(BOARD.flameDeg[3], 3.4);   // pass 23: tongues over the plate's top edge (third pass 2.4 / 3.2 behind the tiles)
+  assert.equal(BOARD.flameDeg[4], 4.8);
 });
 
 test('the bank: hits gather in the chip, it pours on the first beat 0.3 s after the last hit or on the bar line, and the total is never above the score', () => {

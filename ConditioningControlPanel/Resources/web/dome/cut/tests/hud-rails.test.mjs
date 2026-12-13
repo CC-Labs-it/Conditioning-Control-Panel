@@ -169,3 +169,27 @@ test('mounted: one draw for both rails in play, none out of play, none with boar
   assert.equal(off.field.getObjectByName('cut-hud-rails'), undefined);
   off.h.dispose();
 });
+
+// ---- PERF's finding: the board's words canvas uploads at most BOARD.textHz a second ---------------------------------
+test('pass 23: while the score climbs every frame the board\'s words canvas is drawn at most 4 times a second, and not at all when nothing changes', async () => {
+  const kit = await import('../../../dtrh/engine/xr/ui/index.js');
+  const { createBoard } = await import('../hud/board.js');
+  const clock = { ms: 0 };
+  const parent = new THREE.Group();
+  const b = createBoard({ THREE, kit, parent, createCanvas: (w, h) => new FakeCanvas(w, h), now: () => clock.ms });
+  const cut = createCut();
+  const v = { show: 1, size: 1, score: 0, t: 0, face: null, r: 5, tone: null, cut, low: 0, rate: 1, dev: {} };
+  const step = (dt) => { clock.ms += dt * 1000; v.t += dt; b.frame(dt, v); };
+  for (let i = 0; i < 30; i++) step(1 / 30);
+  const r0 = b.stats().redraws;
+  for (let i = 0; i < 90; i++) { v.score += 37; b.hit(true); if (i % 8 === 0) b.beat(v.t, true); step(1 / 30); }   // 3 s of hits
+  const up = b.stats().redraws - r0;
+  assert.equal(BOARD.textHz, 4);
+  assert.ok(up <= 3 * BOARD.textHz + 1, 'uploads in 3 s: ' + up);
+  assert.ok(up >= 3, 'the numbers still move: ' + up);
+  for (let i = 0; i < 90; i++) step(1 / 30);   // the pour settles
+  const r1 = b.stats().redraws;
+  for (let i = 0; i < 90; i++) step(1 / 30);   // nothing changes
+  assert.equal(b.stats().redraws, r1, 'no upload at rest');
+  b.dispose();
+});
