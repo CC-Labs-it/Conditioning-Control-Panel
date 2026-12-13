@@ -5,8 +5,8 @@
  *
  * He looks at the video and the targets, never at his hands or the board. So
  * the two charges hang where his eyes already are: a thin rail along the
- * picture's LEFT edge (the Stillness, the left grip, amber) and one along its
- * RIGHT edge (the Laser, the right grip, the laser's colour, shown once lane
+ * picture's LEFT edge (the Stillness, the left grip, blue since pass 24) and one along its
+ * RIGHT edge (the Laser, the right grip, orange since pass 24, shown once lane
  * BLADE's cut.laser is there). Each:
  *   charging   fills from the foot with the charge
  *   ready      full, brighter toward pale, a little wider; one soft pulse
@@ -28,6 +28,7 @@ import { STILL } from '../core/flow.js';
 import { capLum, END_CAP, toLin } from '../sync/tone.js';
 import { ramp } from '../sync/room.js';
 import { barAt } from '../play/readyFx.js';
+import { cueLin } from './cueColours.js';   // pass 24 (lane CUES): blue for the slow-mo, orange for the Laser
 
 export const RAILS = Object.freeze({
   gapDeg: 1.3,          // outside the picture's side edge (to the rail's middle line)
@@ -155,8 +156,9 @@ void main() {
 }`;
 
 const hexLin = (hex) => { const n = parseInt(String(hex).replace('#', ''), 16); return { r: toLin(((n >> 16) & 255) / 255), g: toLin(((n >> 8) & 255) / 255), b: toLin((n & 255) / 255) }; };
-/** The Stillness's amber (the board's left socket's, hud/board.js AMBER_LIN). */
-export const RAIL_AMBER = Object.freeze(capLum(hexLin('#ffbf4d'), END_CAP * 1.6));
+/** Pass 24 (lane CUES): the slow-mo's blue and the Laser's orange (hud/cueColours.js), capped as the board's sockets. */
+export const RAIL_BLUE = Object.freeze(capLum(cueLin('slow'), END_CAP * 1.6));
+export const RAIL_ORANGE = Object.freeze(capLum(cueLin('laser'), END_CAP * 1.6));
 const PALE_LIN = Object.freeze(capLum(hexLin('#ffe8f4'), END_CAP * 1.6));
 const INK_LIN = Object.freeze(hexLin('#0e0614'));
 const DEG = Math.PI / 180;
@@ -187,7 +189,7 @@ export function createRails({ THREE, parent, renderOrder = 60 }) {
   const U = {
     uAz: { value: 16 * DEG }, uHalfW: { value: (RAILS.quadDeg / 2) * DEG }, uLo: { value: 0 }, uHi: { value: 0.5 }, uR: { value: 4.95 },
     uL: { value: new THREE.Vector4(0, 0, -1, 0) }, uRt: { value: new THREE.Vector4(0, 0, -1, 0) }, uOn: { value: new THREE.Vector2() },
-    uColL: { value: new THREE.Color(RAIL_AMBER.r, RAIL_AMBER.g, RAIL_AMBER.b) }, uColR: { value: new THREE.Color(0.62, 0.36, 1) },
+    uColL: { value: new THREE.Color(RAIL_BLUE.r, RAIL_BLUE.g, RAIL_BLUE.b) }, uColR: { value: new THREE.Color(RAIL_ORANGE.r, RAIL_ORANGE.g, RAIL_ORANGE.b) },
     uInk: { value: new THREE.Color(INK_LIN.r, INK_LIN.g, INK_LIN.b) }, uPale: { value: new THREE.Color(PALE_LIN.r, PALE_LIN.g, PALE_LIN.b) },
     uAlpha: { value: 0 }, uLen: { value: 30 },
   };
@@ -241,9 +243,7 @@ export function createRails({ THREE, parent, renderOrder = 60 }) {
     st.wasR = lv.ready;
     U.uRt.value.set(st.fillR, st.readyR, lv.ready ? phase : -1, lv.run ? 1 : 0);
     U.uOn.value.set(st.onL, st.onR);
-    // the laser wears the preset's second colour (the tone's far end), as the board's right socket
-    const tb = (v.tone && v.tone.b) || null;
-    if (tb) { const lc = capLum({ r: tb.r, g: tb.g, b: tb.b }, END_CAP * 1.6); U.uColR.value.setRGB(lc.r, lc.g, lc.b); }
+    // pass 24 (lane CUES): the Laser's rail is orange (fixed), no longer the preset's second colour
   }
 
   const r2 = (x) => Math.round(x * 100) / 100;

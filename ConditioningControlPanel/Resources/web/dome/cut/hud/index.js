@@ -73,6 +73,8 @@ import { RUSH } from '../core/contract.js';
 import { roomRate, createLadder, createSetTotal, holdLights, ramp, boardKnob, boardDev } from '../sync/room.js';   // pass 20 (lane ROOM); pass 22 (SCORE): the knobs
 import { createBoard } from './board.js';   // pass 22 (lane SCORE): the scoreboard over the video
 import { createRails } from './rails.js';   // pass 23 (lane HUD): the charge rails on the picture's sides
+import { createCorners, cornersLive } from './corners.js';   // pass 24 (lane CUES): the head-locked corner glows
+import { createChimes } from '../play/sound.js';   // pass 24 (lane CUES): the ready chimes
 
 const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 const GOLD = '#ffd27a';
@@ -98,6 +100,12 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
   // pass 23 (lane HUD): the charge rails on the picture's sides, the ready signs he sees without looking (one draw)
   const rails = board ? createRails({ THREE, parent: host }) : null;
   const railView = { show: 0, face: null, r: 5, cut, t: 0, low: 0, tone: null };
+  // pass 24 (lane CUES): blue lower left while the slow-mo is ready, orange lower right while the Laser is, riding with
+  // the head (xr.head: on the flat page nothing draws there); one quiet recorded chime at each moment of ready
+  const corners = createCorners({ THREE, parent: (xr && xr.head) || null });
+  const chimes = createChimes({ cut });
+  const cues = { chimes: 0, hushes: 0 };
+  const _cbar = { bar: 0, phase: 0 };
   const bdev = { x: 0, lost: false, rush: false, s: null, slow: 1 };
   for (const w of boardDev(q)) {
     if (w === 'slowready') bdev.slow = 0.125;   // third pass: the sockets' opening ring at an eighth of its speed, for stills
@@ -405,6 +413,14 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
       railView.t = t; railView.low = low; railView.tone = cut.tone;
       rails.frame(dt, railView);
     }
+    {   // pass 24 (lane CUES): the corner glows and their chimes (the moment of ready is the glow's own)
+      const lowC = low > 0.5;
+      const breath = lowC ? 0.5 : breathOf(barAt(cut.grid, t, _cbar).phase, false);
+      const m = corners.frame(dt, cut, cornersLive(cut), lowC, breath);
+      if (playing) chimes.warm();   // the bus is made on the first gesture: the chimes decode as soon as it runs
+      if (m & 1 && chimes.play('slow')) cues.chimes++;
+      if (m & 2 && chimes.play('laser')) cues.chimes++;
+    }
     frameWave(dt, t, playing, low);
 
     rview.level = lvl.x;
@@ -422,6 +438,12 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
     const was = hidden.map((m) => m.visible);
     try { for (const m of hidden) m.visible = true; renderer.compile(host, boot.activeCamera(), scene || null); warmed++; } catch (e) { /* compiled on first use */ }
     hidden.forEach((m, i) => { m.visible = was[i]; });
+    if (corners.mesh) {   // pass 24 (CUES): the corner glows hang on the head, outside the field: compiled on their own
+      const cv = corners.mesh.visible;
+      try { corners.mesh.visible = true; renderer.compile(corners.mesh, boot.activeCamera(), scene || null); } catch (e) { /* compiled on first use */ }
+      corners.mesh.visible = cv;
+    }
+    try { chimes.warm(); } catch (e) { /* decoded once the bus runs */ }
   }
   warmHidden();
   if (xr && xr.on) { const off = xr.on('start', warmHidden); if (typeof off === 'function') offs.push(off); }
@@ -430,7 +452,13 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
   const api = {
     /** pass 22 (lane SCORE): the house is paused (its pill sits over the board's total): the board fades out over 0.3 s
      *  and back on resume. The house calls this every frame with real time, also while the lanes' frames are held. */
-    hush(dt, on) { if (board) board.hush(dt, on); },
+    hush(dt, on) {
+      if (board) board.hush(dt, on);
+      // pass 24 (CUES): a card or the Y menu: the corners fade out on real time and a chime still sounding stops
+      if (corners.hush(dt, on)) { chimes.hush(); cues.hushes++; }
+    },
+    /** Pass 24 (lane CUES): the corner glows and the chimes, numbers only. */
+    cues: () => ({ corners: corners.stats(), chimes: chimes.stats(), played: cues.chimes, hushes: cues.hushes }),
     state() {
       return {
         ui: uiChoice, rush: rushChoice, wave: waveChoice, waveShown, quiet: !!cut.theater, footRise: +S.footRise.toFixed(2), streak: { count: streak.state.count, step: streak.state.step, on: streak.state.on },
@@ -441,7 +469,7 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
           targets: W.targets.n, curves: W.fromLevel ? 'level' : 'live', lagMs: Math.round(W.lag.s * 1000), lagReads: W.lag.count,
           hit: r3(W.hit), bloom: r3(W.bloom), perfects: W.perfects, marks: liveMarks(), shots: W.shots, arrivals: W.arrivals, section: W.sec.kind,
         },
-        look: { ui: ui.stats(), wave: wave.stats(), rush: rush.stats(), corner: corner.stats(), board: board ? board.stats() : null, rails: rails ? rails.stats() : null },   // pass 23 (HUD): rails
+        look: { ui: ui.stats(), wave: wave.stats(), rush: rush.stats(), corner: corner.stats(), board: board ? board.stats() : null, rails: rails ? rails.stats() : null, corners: corners.stats() },   // pass 23 (HUD): rails; pass 24 (CUES): corners
         room: { hold: r3(P20.hold), lights: Array.from(lightsNow, r3), warm: r3(ladder.wave), totals: P20.totals, phrases: P20.phrases,
           rushStep: R.step, rushHits: R.hits, compiled: warmed },
       };
@@ -450,6 +478,6 @@ export async function mount({ THREE, renderer, field, scene, xr, dome, cut, boot
 
   return {
     api, frame,
-    dispose() { for (const off of offs) { try { off(); } catch (e) { /* ignore */ } } wave.dispose(); ui.dispose(); rush.dispose(); corner.dispose(); if (board) board.dispose(); if (rails) rails.dispose(); },
+    dispose() { for (const off of offs) { try { off(); } catch (e) { /* ignore */ } } wave.dispose(); ui.dispose(); rush.dispose(); corner.dispose(); if (board) board.dispose(); if (rails) rails.dispose(); corners.dispose(); chimes.dispose(); },
   };
 }

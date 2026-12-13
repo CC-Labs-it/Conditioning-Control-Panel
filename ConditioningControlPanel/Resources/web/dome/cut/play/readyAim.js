@@ -4,7 +4,7 @@
  * ups are ready").
  *
  * Where he looks is where his aim lands, so the aim carries the sign:
- *   - the LEFT hand's aim line and its aim mark wear amber while the
+ *   - the LEFT hand's aim line and its aim mark wear blue (pass 23: amber) while the
  *     Stillness (the left grip) is ready and unused
  *   - the RIGHT hand's wear the laser's colour while the Laser (the right grip)
  *     is ready and unused
@@ -15,6 +15,12 @@
  * Every tint rises and falls over READY_AIM.riseS (0.3 s); low motion keeps the
  * tint and a steady ring (no breath).
  *
+ * Pass 24 (lane CUES): one colour language (hud/cueColours.js): the slow-mo's
+ * signs are BLUE and the Laser's ORANGE everywhere, so the left hand's tint and
+ * ring are READY_AIM.blue and the right hand's READY_AIM.orange (no longer the
+ * niche's second colour, which the laser's beam keeps). The hand rings in
+ * play/index.js read the same two.
+ *
  * THE PERFORMANCE LAW: no draw of its own. The tint is two uniforms of the aim
  * lines' own draw (play/index.js createLines); the ring and the mark ride the
  * sprite layer that already draws. Nothing allocates in a frame. Pure but for
@@ -22,10 +28,12 @@
  * ==========================================================================*/
 
 import { barAt, breathOf } from './readyFx.js';
+import { CUE_RGB } from '../hud/cueColours.js';   // pass 24 (lane CUES)
 
 export const READY_AIM = Object.freeze({
   riseS: 0.3,                       // the tint rises and falls over this long
-  amber: Object.freeze([255, 191, 77]),   // the Stillness (the board's left socket, the left rail)
+  blue: CUE_RGB.slow,               // pass 24 (CUES): the slow-mo (the board's left socket, the left rail, the left corner)
+  orange: CUE_RGB.laser,            // pass 24 (CUES): the Laser (the right socket, the right rail, the right corner)
   tint: 0.85,                       // how far the line's glow and the mark turn to the ready colour
   lineBoost: 0.7,                   // the faint line this much stronger while ready (0.18 -> about 0.3)
   ringDeg: 0.9,                     // the aim ring's radius, degrees to the eye
@@ -80,14 +88,14 @@ export function createReadyAim() {
       }
       return k;
     },
-    /** The hand i's ready colour (0..255): amber (left), the laser's colour (right). */
-    readyCol(i, laserCol) { return i === 0 ? READY_AIM.amber : laserCol || READY_AIM.amber; },
+    /** The hand i's ready colour (0..255): blue (left, the slow-mo), orange (right, the Laser). Pass 24: laserCol is no longer read. */
+    readyCol(i, laserCol) { return i === 0 ? READY_AIM.blue : READY_AIM.orange; },
     /** A colour base (0..255) turned toward hand i's ready colour by its tint, into out. i 2: the flat page's pointer
      *  takes whichever is ready (the Stillness first). */
     colour(i, laserCol, base, out) {
       let j = i, w = i < 2 ? k[i] : 0;
       if (i >= 2) { if (k[0] >= k[1]) { j = 0; w = k[0]; } else { j = 1; w = k[1]; } }
-      const c = j === 0 ? READY_AIM.amber : laserCol || READY_AIM.amber;
+      const c = j === 0 ? READY_AIM.blue : READY_AIM.orange;
       const m = clamp01(w) * READY_AIM.tint;
       for (let q = 0; q < 3; q++) out[q] = base[q] + (c[q] - base[q]) * m;
       return out;
@@ -99,7 +107,7 @@ export function createReadyAim() {
       const w = this.share(i);
       if (!sprites || !p || !(w > 0.003)) return false;
       const j = i < 2 ? i : (k[0] >= k[1] ? 0 : 1);
-      const c = j === 0 ? READY_AIM.amber : laserCol || READY_AIM.amber;
+      const c = j === 0 ? READY_AIM.blue : READY_AIM.orange;
       const dist = Math.max(0.3, Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z));
       const breath = low ? 0.5 : breathOf(barAt(grid, t, bar).phase, false);
       const r = Math.tan((READY_AIM.ringDeg * Math.PI) / 180) * dist * (1 + READY_AIM.breathR * breath);
