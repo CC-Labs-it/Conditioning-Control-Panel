@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 using Serilog;
 
@@ -22,13 +23,77 @@ public partial class EmiDeskWindow
         {
             InputRects = _bubbleCanvas.IsHitTestVisible ? null : BodyInputRects();
             if (InputRegionWriter is { } write) write(InputRects);
-            else if (X11Overlay.BackendOf(TryGetPlatformHandle()) == OverlayBackend.X11)
+            else
             {
-                if (InputRects is null) X11Overlay.SetInputRect(this, null);
-                else X11Overlay.SetInputRects(this, InputRects, InputRects.Length);
+                var backend = X11Overlay.BackendOf(TryGetPlatformHandle());
+                if (backend == OverlayBackend.X11)
+                {
+                    if (InputRects is null) X11Overlay.SetInputRect(this, null);
+                    else X11Overlay.SetInputRects(this, InputRects, InputRects.Length);
+                }
+                else if (backend == OverlayBackend.Win32) StepWindowsInput();
             }
         }
         catch (Exception ex) { Log.Debug(ex, "[EmiDesk] input region failed"); }
+    }
+
+    // ---- Windows (preview bug 21): WPF's layered desk let a click on the clear pad around her fall through to
+    // whatever was under it. A DirectComposition window takes the mouse on its whole rectangle, and the pad is
+    // 330 DIPs wide on each side, so it sat over the Back Room wheel's Clear button and swallowed the click.
+    // HTTRANSPARENT only hands a click to windows of this thread, never to a web page (another process), so the
+    // desk does what the EMI ring and the bubble overlays do: WS_EX_TRANSPARENT on while the cursor is over the
+    // pad, off while it is over her body or the open ask bubble, re-read on a short poll.
+
+    internal const int WindowsInputPollMs = 30;
+    private DispatcherTimer? _windowsInputPoll;
+    private bool? _windowsThrough;
+
+    /// <summary>What the desk last told Windows: true = clicks pass through (tests).</summary>
+    internal bool? WindowsClickThrough => _windowsThrough;
+    /// <summary>Test seams: the cursor in window pixels, and the native click-through write.</summary>
+    internal Func<PixelPoint?>? WindowsCursorInWindow { get; set; }
+    internal Action<bool>? WindowsClickThroughWriter { get; set; }
+
+    private void SyncWindowsInputPoll()
+    {
+        bool want = IsVisible && !_closingForGood && (WindowsClickThroughWriter != null
+            || (OperatingSystem.IsWindows() && TryGetPlatformHandle() is { HandleDescriptor: "HWND" } h && h.Handle != IntPtr.Zero));
+        if (!want)
+        {
+            _windowsInputPoll?.Stop();
+            _windowsInputPoll = null;
+            return;
+        }
+        if (_windowsInputPoll != null) return;
+        _windowsInputPoll = new DispatcherTimer(TimeSpan.FromMilliseconds(WindowsInputPollMs), DispatcherPriority.Input,
+            (_, _) => StepWindowsInput());
+        _windowsInputPoll.Start();
+        StepWindowsInput();
+    }
+
+    /// <summary>One read of the cursor: through over the pad, not over her body; the ask bubble (no rects) takes the
+    /// whole window, and no cursor read keeps the window's input (a click is never lost to a failed read).</summary>
+    internal void StepWindowsInput()
+    {
+        if (_closingForGood || !IsVisible) return;
+        try
+        {
+            var cursor = WindowsCursorInWindow != null ? WindowsCursorInWindow() : NativeCursorInWindow();
+            bool through = cursor is { } at && Win32Overlay.PassesThrough(InputRects, at.X, at.Y);
+            if (_windowsThrough == through) return;
+            _windowsThrough = through;
+            if (WindowsClickThroughWriter is { } write) { write(through); return; }
+            if (TryGetPlatformHandle() is { HandleDescriptor: "HWND" } h && h.Handle != IntPtr.Zero)
+                Win32Overlay.SetClickThrough(this, h.Handle, through);
+        }
+        catch (Exception ex) { Log.Debug(ex, "[EmiDesk] Windows input step failed"); }
+    }
+
+    private PixelPoint? NativeCursorInWindow()
+    {
+        if (!OperatingSystem.IsWindows() || TryGetPlatformHandle() is not { HandleDescriptor: "HWND" } h || h.Handle == IntPtr.Zero) return null;
+        if (Win32Overlay.CursorPosition() is not { } p || Win32Overlay.WindowOrigin(h.Handle) is not { } origin) return null;
+        return new PixelPoint(p.X - origin.X, p.Y - origin.Y);
     }
 
     private PixelRect[] BodyInputRects()

@@ -183,6 +183,73 @@ public sealed class EmiDeskInputRegionTests
         }
     }
 
+    /// <summary>Preview bug 21: on Windows the clear pad around her (330 DIPs each side) took every click, so at full
+    /// size beside the Back Room wheel it swallowed the Clear button. The desk now turns click-through on over the pad and
+    /// off over her body or the open ask bubble, from a short cursor poll that runs only while she is shown.</summary>
+    [Fact]
+    public Task OnWindowsThePadPassesClicksThroughAndHerBodyKeepsThem() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var st = EmiState.Current;
+        var (left, top, monitor) = (st.WinLeftPx, st.WinTopPx, st.Monitor);
+        EmiDeskWindow? desk = null;
+        try
+        {
+            desk = new EmiDeskWindow();
+            desk.ApplyBodyWidth(420);   // full size, as in the report
+            var writes = new List<bool>();
+            PixelPoint? cursor = null;
+            desk.WindowsCursorInWindow = () => cursor;
+            desk.WindowsClickThroughWriter = writes.Add;
+            desk.InputRegionWriter = _ => { };
+            desk.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotNull(Slot<DispatcherTimer?>(desk, "_windowsInputPoll"));
+            Assert.Equal(30, EmiDeskWindow.WindowsInputPollMs);
+            Assert.Equal(new[] { false }, writes);                 // shown with no cursor read yet: she keeps her input
+            writes.Clear();
+
+            var body = desk.FindControl<Control>("BodyRoot")!;
+            var s = desk.RenderScaling;
+            var mid = body.TranslatePoint(new Point(body.Bounds.Width / 2, body.Bounds.Height / 2), desk)!.Value;
+            var bodyLeft = body.TranslatePoint(new Point(0, body.Bounds.Height / 2), desk)!.Value;
+            PixelPoint Px(Point p) => new((int)Math.Floor(p.X * s), (int)Math.Floor(p.Y * s));
+
+            cursor = Px(new Point(bodyLeft.X - 40, bodyLeft.Y));   // the pad to her left, where the Clear button sat
+            desk.StepWindowsInput();
+            Assert.True(desk.WindowsClickThrough);
+            cursor = Px(mid);                                      // her body
+            desk.StepWindowsInput();
+            Assert.False(desk.WindowsClickThrough);
+            cursor = Px(new Point(2, 2));
+            desk.StepWindowsInput();
+            Assert.True(desk.WindowsClickThrough);
+            Assert.Equal(new[] { true, false, true }, writes);
+            desk.StepWindowsInput();
+            Assert.Equal(3, writes.Count);                         // an unchanged state writes nothing
+
+            desk.BubbleHost.IsHitTestVisible = true;               // the ask chips live in the pad: whole window
+            desk.StepWindowsInput();
+            Assert.False(desk.WindowsClickThrough);
+            desk.BubbleHost.IsHitTestVisible = false;
+            desk.StepWindowsInput();
+            Assert.True(desk.WindowsClickThrough);
+            cursor = null;                                         // no cursor read: the window keeps its input
+            desk.StepWindowsInput();
+            Assert.False(desk.WindowsClickThrough);
+
+            desk.Hide();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(Slot<DispatcherTimer?>(desk, "_windowsInputPoll"));
+        }
+        finally
+        {
+            desk?.Close();
+            st.WinLeftPx = left; st.WinTopPx = top; st.Monitor = monitor;
+        }
+        return Task.CompletedTask;
+    });
+
     private static T Slot<T>(EmiDeskWindow desk, string field) =>
         (T)typeof(EmiDeskWindow).GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(desk)!;
 
