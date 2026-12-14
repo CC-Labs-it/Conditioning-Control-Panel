@@ -1897,6 +1897,10 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       const s = shakeAt(k.age, k.life) * k.amp;
       sum.x += k.x * s; sum.y += k.y * s; sum.z += k.z * s;
     }
+    // pass 31 (FX, review): hits close together added up past one hit's size (12.35 mm measured against a card's 10);
+    // the sum is held to the biggest single jolt the shake option allows, a lone hit moves exactly as before
+    const sL = Math.hypot(sum.x, sum.y, sum.z), cap = struckAmp('card', opt.shake, isLow());
+    if (sL > cap) { const q = sL > 0 ? cap / sL : 0; sum.x *= q; sum.y *= q; sum.z *= q; }
     pushScreen();
     if (xr.presenting) {
       field.position.set(sum.x, sum.y, sum.z);
