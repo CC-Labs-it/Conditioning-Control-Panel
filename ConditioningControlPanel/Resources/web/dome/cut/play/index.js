@@ -2523,7 +2523,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
         shotFx: { ...shots.stats(), now: shots.now() }, flights: flights.filter((f) => f.live).length, screens: screens ? screens.length : 0, juiceK,
         screenMm: Math.round(Math.hypot(sum.x, sum.y, sum.z) * SHAKE.screenK * 10000) / 10,
         // pass 20 (STILL): the hold's counts, the marks hanging, the lines' draw, the charge ring as shown
-        still: { ...st.still, hanging: flights.filter((f) => f.live && f.mark >= 0).length, fx: markFx.stats(), ring: Math.round(ringK * 1000) / 1000, ready: readyFx.stats(), breath: Math.round(breathK * 1000) / 1000,
+        still: { ...st.still, hanging: flights.filter((f) => f.live && f.mark >= 0).length, fx: markFx.stats(), ring: Math.round(ringK * 1000) / 1000, readyFx: readyFx.stats(), breath: Math.round(breathK * 1000) / 1000,
           charge: Math.round(chargeK * 1000) / 1000, ready: Math.round(readyK * 1000) / 1000, mult: multOf(cut) },
         teach: teach.stats(),   // pass 21 (TEACH): the prompt shown now, its strength, the device's counts
         deck: cards.stats(), forcedVariant: forcedV,   // pass 25 (TARGETS): the deck's own numbers (bars on cards, bars knocked off, wild cards)
