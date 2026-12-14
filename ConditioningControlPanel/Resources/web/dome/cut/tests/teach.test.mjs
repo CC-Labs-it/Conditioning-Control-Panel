@@ -16,9 +16,9 @@ function run(t, v, s) { let id = null; for (let i = 0; i < Math.round(s * 60); i
 // pass 22 (CARDS): prompts 1 and 5 rise TEACH.readyAfterS after the power-up is ready, so a "ready" run lasts R
 const R = TEACH.readyAfterS + 0.5;
 
-test('the words are the brief\'s, lowercase but for Space and F, and none is an em-dash or an exclamation', () => {
+test('the words are the brief\'s, all lowercase (pass 31: the key names too), and none is an em-dash or an exclamation', () => {
   assert.equal(TEACH_LINES.ready.join(' '), 'squeeze this grip');
-  assert.equal(TEACH_LINES.readyFlat.join(' '), 'press Space');
+  assert.equal(TEACH_LINES.readyFlat.join(' '), 'press the space bar');
   assert.equal(TEACH_LINES.hold.join(' '), 'shoot targets to mark them, the marked targets pop together when time starts again');
   assert.ok(TEACH_LINES.hold.length <= 2, 'the hold prompt breaks into two lines at most');
   assert.equal(TEACH_LINES.chain.join(' '), 'a chain shot jumps to the nearest target');   // pass 27 (CHAIN): the owner's cue for why targets chain
@@ -26,10 +26,10 @@ test('the words are the brief\'s, lowercase but for Space and F, and none is an 
   assert.equal(TEACH_LINES.stream.join(' '), 'hold the trigger to keep shooting on the beat');
   assert.equal(TEACH_LINES.ring.join(' '), 'shots on the beat fill this ring');
   assert.equal(TEACH_LINES.laserReady.join(' '), 'squeeze this grip');
-  assert.equal(TEACH_LINES.laserReadyFlat.join(' '), 'press F');
+  assert.equal(TEACH_LINES.laserReadyFlat.join(' '), 'press the f key');
   assert.equal(TEACH_LINES.laser.join(' '), 'swing the laser through pictures and bubbles');
   assert.equal(TEACH_LINES.laserRing.join(' '), 'picture cards you shoot fill this ring');
-  for (const w of TEACH_WORDS) { assert.ok(!/[–—!]/.test(w), w); assert.ok(w === 'Space' || w === 'F' || w === w.toLowerCase(), w); }
+  for (const w of TEACH_WORDS) { assert.ok(!/[–—!]/.test(w), w); assert.ok(w === w.toLowerCase(), w); }
   for (const w of TEACH_WORDS) assert.ok(!TOKENS.includes(w), 'no clash with the points tokens: ' + w);
 });
 
@@ -223,7 +223,7 @@ test('mounted: with the charge ready the flat page shows prompt 1 on the text la
     await frames(s, h, R);
     const st = h.api.stats();
     if (q === 'teach=off') { assert.equal(st.teach.shown, null); assert.equal(st.glyphs, 0, 'no glyph at rest'); }
-    else { assert.equal(st.teach.shown, 'readyFlat'); assert.equal(st.glyphs, 'press Space'.split(' ').length); }
+    else { assert.equal(st.teach.shown, 'readyFlat'); assert.equal(st.glyphs, 'press the space bar'.split(' ').length); }
     assert.ok(h.api.squeeze('right'));
     await frames(s, h, 0.8);
     const s2 = h.api.stats();

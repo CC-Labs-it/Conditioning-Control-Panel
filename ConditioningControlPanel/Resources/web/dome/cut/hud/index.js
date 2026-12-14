@@ -68,7 +68,7 @@ import { SHRINK, drawnShare } from '../sync/heart.js';   // round 10 (lane LEVEL
 import { createRush, RUSH_CHOICES, RUSH_DEFAULT } from './rush.js';
 import { WAVE, WAVE_CHOICES, WAVE_DEFAULT, createKicks, createTargets, kicksAhead, curvesAhead, hitEnv, sectionAt, hueKeys, neon, createLagEstimate } from './wave.js';
 import { createWaveLook, PARTICLES } from './waveLook.js';
-import { heartDropDeg, heartFaceDeg, hazeBus } from '../haze/bus.js';
+import { heartDropDeg, hazeBus } from '../haze/bus.js';
 import { barAt, breathOf } from '../play/readyFx.js';   // pass 22 (lane READY): the Stillness mark breathes with the hand's ring
 const _bar = { bar: 0, phase: 0 };
 import { createCorner } from './corner.js';   // round 8 (lane FAR): the quiet score at the video's top left corner
@@ -286,6 +286,16 @@ export async function mount({ THREE, renderer, field, scene, world = null, xr, d
   offs.push(cut.on('tap', (p) => { if (p && Number.isFinite(p.t)) { const j = cut.judge(p.t); mark(j.err, j.onBeat); } }));
 
   // ---------------------------------------------------------------- frame ---
+  // pass 31 (lane HUD): the picture's face as haze/bus.js heartFaceDeg says it (null before the light shell has said),
+  // into one object of this mount's, so the frame allocates nothing
+  const _face = { halfAz: 0, halfEl: 0, el: 0, lo: 0, hi: 0 };
+  function faceNow() {
+    const h = hazeBus.heart;
+    if (!h.set) return null;
+    _face.halfAz = h.halfAz / DEG_R; _face.halfEl = h.halfEl / DEG_R; _face.el = h.el / DEG_R;
+    _face.lo = _face.el - _face.halfEl; _face.hi = _face.el + _face.halfEl;
+    return _face;
+  }
   const view = { show: 0, score: 0, fill: 0, full: false, progress: 0, songOn: false, marks: S.marks, markN: 0, ahead: 0.05, kick: 0, beat: 0, rush: 0, quiet: false };
   const rview = { level: 0, kick: 0, low: 0 };
   const cview = { show: 0, size: 1, score: 0, face: null, r: 5, tone: null };
@@ -371,7 +381,7 @@ export async function mount({ THREE, renderer, field, scene, world = null, xr, d
     // one, else the grid's own
     if ((e.beatPhase || 0) > 0) S.phaseSeen = true;
     S.beatSheen = S.phaseSeen ? (e.beatPhase || 0) : beatAt(cut.grid, t).phase;
-    if (`${songLength(cut.track, cut.level)}|${S.markN}` !== S.lenKey) remark();
+    if (songLength(cut.track, cut.level) !== S.len) remark();   // pass 31: compared as a number (it was a new string a frame)
 
     // round 6 (lane TUNE): a portrait video hangs lower; the instrument at its foot and the streak's vanishing point
     // come down with it (haze/bus.js, written by the sync lane's light shell)
@@ -413,7 +423,7 @@ export async function mount({ THREE, renderer, field, scene, world = null, xr, d
     cview.show = cut.recording || !parts.corner || B.shown ? 0 : S.show;
     cview.size = UI_SCALE[uiChoice] || 0;
     cview.score = view.score;
-    cview.face = heartFaceDeg();
+    cview.face = faceNow();   // pass 31: heartFaceDeg's numbers, written in place (it answered a new object a frame)
     cview.r = hazeBus.heart.r;
     cview.tone = cut.tone;
     cview.mult = cut.flowOn ? cut.mult : null;   // pass 20 (lane ROOM): "x3" beside the number

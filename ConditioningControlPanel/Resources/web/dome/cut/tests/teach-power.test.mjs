@@ -37,7 +37,7 @@ test('the hold prompt shows only while the Stillness card has not been seen (cut
   assert.equal(run(u, V({ on: true }), 1), 'hold', 'not taught: the hold words as before');
 });
 
-test('the Laser ready prompt: the same words at the right hand, F on the flat page, until 3 lasers were drawn', () => {
+test('the Laser ready prompt: the same words at the right hand, the f key on the flat page, until 3 lasers were drawn', () => {
   assert.deepEqual([...RIGHT_HAND].sort(), ['laser', 'laserReady', 'laserReadyFlat', 'laserRing']);
   assert.equal(TEACH_LINES.laserReady.join(' '), TEACH_LINES.ready.join(' '));
   const st = memStore();
@@ -45,7 +45,7 @@ test('the Laser ready prompt: the same words at the right hand, F on the flat pa
   assert.equal(run(t, V({ laserReady: true }), TEACH.readyAfterS - 0.1), null, 'waits for the card c7 first');
   assert.equal(run(t, V({ laserReady: true }), 0.5), 'laserReady');
   assert.equal(run(t, V({ laserReady: true, flat: true }), 1), 'laserReadyFlat');
-  assert.deepEqual(teachWordsOf('laserReadyFlat'), [['press', 'F']]);
+  assert.deepEqual(teachWordsOf('laserReadyFlat'), [['press', 'the', 'f', 'key']]);
   for (let i = 0; i < 3; i++) { t.onLaser({ on: true }); t.onLaser({ on: false }); }
   assert.equal(run(t, V({ laserReady: true }), 2), null, 'three lasers: never again');
   assert.equal(JSON.parse(st.getItem(TEACH.key)).lasers, 3, 'kept on the device');
