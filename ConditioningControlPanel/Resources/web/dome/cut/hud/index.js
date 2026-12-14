@@ -123,7 +123,6 @@ export async function mount({ THREE, renderer, field, scene, world = null, xr, d
   const corners = createCorners({ THREE, parent: (xr && xr.head) || null, place: cornerKnobs(q) });   // pass 25: cornerdeg=, cornergain=
   const chimes = createChimes({ cut });
   const cues = { chimes: 0, hushes: 0 };
-  const _cbar = { bar: 0, phase: 0 };
   const bdev = { x: 0, lost: false, rush: false, s: null, slow: 1 };
   for (const w of boardDev(q)) {
     if (w === 'slowready') bdev.slow = 0.125;   // third pass: the sockets' opening ring at an eighth of its speed, for stills
@@ -460,9 +459,9 @@ export async function mount({ THREE, renderer, field, scene, world = null, xr, d
       rword.frame(dt, rwView);
     }
     {   // pass 24 (lane CUES): the corner glows and their chimes (the moment of ready is the glow's own)
+      // pass 33 (lane GLOW): lit while ready and while in use; the in-use breath keeps its own slow clock (corners.js)
       const lowC = low > 0.5;
-      const breath = lowC ? 0.5 : breathOf(barAt(cut.grid, t, _cbar).phase, false);
-      const m = corners.frame(dt, cut, cornersLive(cut), lowC, breath);
+      const m = corners.frame(dt, cut, cornersLive(cut), lowC);
       if (playing) chimes.warm();   // the bus is made on the first gesture: the chimes decode as soon as it runs
       if (m & 1 && chimes.play('slow')) cues.chimes++;
       if (m & 2 && chimes.play('laser')) cues.chimes++;

@@ -100,74 +100,32 @@ export function arcDue(last, bar) {
 
 /**
  * createReadyFx() -> { start(), stop(), draw(sprites, arcs, p, d, eye, r, grid, t, dt, low, cols, ready, a), stats() }
- * p: the charge ring's centre, d: the controller's aim (null on the flat page: no arc), r: the ring's radius,
- * cols: { ring, spark } 0..255 arrays. ready: the Stillness ready now. a: the ring's shown share (0..1).
- * Answers the breath 0..1 the ring should wear this frame (0 when not ready).
+ * p: the charge ring's centre, d: the controller's aim, r: the ring's radius, cols: { ring, spark } 0..255 arrays.
+ * ready: the Stillness ready now. a: the ring's shown share (0..1). Answers the breath 0..1 the ring should wear this
+ * frame (0 when not ready).
+ *
+ * Pass 33, lane GLOW (the owner: "the ready burst is not even visible, lets make that a glow that comes from the
+ * bottom right/left color coded"): the burst at the hand is RETIRED. Nothing draws it any more: no lightning arc at the
+ * ready moment, no short arc every second bar, no opening ring, no particles; the moment of ready is the corner glow in
+ * the view (hud/corners.js). What stays: the hand's charge ring breathing once a bar while ready (the breath this
+ * answers), the ring on the pointer (readyAim.js) and the bars beside the video. sprites, arcs, d, eye, r, cols and a
+ * are still taken so the play lane's call is unchanged, and never read. Gives back BUFF's arc draw (1 while an arc
+ * lived: 0.6 s at the moment, 0.55 s every second bar while ready). burstLook, BURST_ARC and SHORT_ARC stay exported for
+ * the board's socket ring (hud/board.js) and the arcs' shape (buffFx.js).
  */
 export function createReadyFx() {
-  let age = -1, lastBar = null, bursts = 0, shorts = 0, fired = false;
-  let arc = null;
-  const look = { a: 0, k: 0, done: true };
+  let readies = 0;
   const bar = { bar: 0, phase: 0 };
-  const R_ = { x: 1, y: 0, z: 0 }, U_ = { x: 0, y: 1, z: 0 };
-  const _from = { x: 0, y: 0, z: 0 }, _to = { x: 0, y: 0, z: 0 };
-  function axes(p, eye) {
-    // the ring faces the eye: right = up x toward-eye, up = toward-eye x right
-    let fx = eye.x - p.x, fy = eye.y - p.y, fz = eye.z - p.z;
-    const fl = Math.hypot(fx, fy, fz) || 1; fx /= fl; fy /= fl; fz /= fl;
-    let rx = fz, rz = -fx;   // (0,1,0) x f
-    const rl = Math.hypot(rx, rz) || 1; rx /= rl; rz /= rl;
-    R_.x = rx; R_.y = 0; R_.z = rz;
-    U_.x = fy * rz; U_.y = fz * rx - fx * rz; U_.z = -fy * rx;
-  }
-  function arcPoints(p, d, k) {
-    _from.x = p.x - d.x * READY.arcBackM * k; _from.y = p.y - d.y * READY.arcBackM * k + READY.arcUpM; _from.z = p.z - d.z * READY.arcBackM * k;
-    _to.x = p.x + d.x * READY.arcAheadM * k; _to.y = p.y + d.y * READY.arcAheadM * k + READY.arcUpM * 0.4; _to.z = p.z + d.z * READY.arcAheadM * k;
-  }
-  function follow(k, p, d, len) {
-    if (!k || !k.live || (k.shape !== BURST_ARC && k.shape !== SHORT_ARC)) return;   // never a chain arc that took the record over
-    arcPoints(p, d, len);
-    k.from.x = _from.x; k.from.y = _from.y; k.from.z = _from.z;
-    k.to.x = _to.x; k.to.y = _to.y; k.to.z = _to.z;
-  }
   return {
-    /** The charge just became ready: the burst begins (the next draw fires its arc). */
-    start() { age = 0; fired = false; lastBar = null; bursts++; },
-    /** Not ready any more (a squeeze, a reset): the burst and the breath stop; a live arc runs out on its own. */
-    stop() { age = -1; lastBar = null; arc = null; },
+    /** The charge just became ready: counted only (pass 33: no burst). */
+    start() { readies++; },
+    /** Not ready any more: nothing to stop (pass 33). */
+    stop() {},
     draw(sprites, arcs, p, d, eye, r, grid, t, dt, low, cols, ready, a = 1) {
-      if (!ready || !p) { if (age >= 0) this.stop(); return 0; }
-      barAt(grid, t, bar);
-      const breath = breathOf(bar.phase, low);
-      if (age >= 0) {
-        if (!fired && arcs && d && !low) { fired = true; arcPoints(p, d, 1); arc = arcs.fire(_from, _to, 4111, false, BURST_ARC); }
-        burstLook(age, low, look);
-        if (!look.done && sprites) {
-          axes(p, eye);
-          const rr = r * (1 + (READY.ringTo - 1) * look.k);
-          sprites.ring(p.x, p.y, p.z, rr, r * READY.ringW * (1 - 0.4 * look.k), cols.ring[0], cols.ring[1], cols.ring[2], READY.ringA * look.a * a);
-          if (!low) {
-            for (let i = 0; i < READY.sparks; i++) {
-              const ang = (i / READY.sparks) * Math.PI * 2 + 0.4;
-              const ca = Math.cos(ang) * rr, sa = Math.sin(ang) * rr;
-              sprites.dot(p.x + R_.x * ca + U_.x * sa, p.y + R_.y * ca + U_.y * sa, p.z + R_.z * ca + U_.z * sa,
-                r * READY.sparkR * (1 - 0.5 * look.k), cols.spark[0], cols.spark[1], cols.spark[2], READY.sparkA * look.a * a);
-            }
-          }
-        }
-        if (d) follow(arc, p, d, 1);
-        age += Math.max(0, Number(dt) || 0);
-        if (look.done) { age = -1; lastBar = bar.bar; }   // the breath takes over; its first short arc two bars on
-        return look.done ? breath : 0;
-      }
-      // the breath, and a short arc every second bar
-      if (lastBar == null) lastBar = bar.bar;
-      if (arcDue(lastBar, bar.bar) && arcs && d && !low) { arcPoints(p, d, READY.shortArcK); arc = arcs.fire(_from, _to, 977 + shorts, false, SHORT_ARC); shorts++; }
-      lastBar = bar.bar;
-      if (d) follow(arc, p, d, READY.shortArcK);
-      return breath;
+      if (!ready || !p) return 0;
+      return breathOf(barAt(grid, t, bar).phase, low);
     },
-    get bursting() { return age >= 0; },
-    stats: () => ({ bursts, shorts, bursting: age >= 0 }),
+    get bursting() { return false; },
+    stats: () => ({ bursts: 0, shorts: 0, bursting: false, readies, retired: true }),
   };
 }
