@@ -395,7 +395,7 @@ export async function mount({ THREE, renderer, scene, field, xr, cut, boot, para
     if (S.levelId && by !== 'address' && kitHere()) {
       const w = await waitForLevel({ id: S.levelId, alive: () => run === S.run, startedAt: Date.now(), onState: (x) => {
         if (run !== S.run) return;
-        m.levelStep = x.step;
+        m.levelStep = x.step; m.levelShare = x.share;
         load.set({ heading: x.state === 'building' ? WAIT_COPY.heading : '', line: x.line, progress: x.share });
       } });
       if (run !== S.run) return;
