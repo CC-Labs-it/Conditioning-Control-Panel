@@ -133,6 +133,12 @@ internal static partial class TcHostService
                 OnMessage = OnPageMessage,
                 OnProcessFailed = kind => RunOnUi(() =>
                 {
+                    if (TcHostRules.ProcessFailed(kind) == TcWatchVerdict.Keep)
+                    {
+                        // WebView2 starts that process again by itself; the page is still alive (#1903).
+                        App.Logger?.Information("Tc: {Kind} recovers by itself - the window stays open", kind);
+                        return;
+                    }
                     App.Logger?.Warning("Tc: browser process failed ({Kind}) - closing", kind);
                     Close();
                 }),
