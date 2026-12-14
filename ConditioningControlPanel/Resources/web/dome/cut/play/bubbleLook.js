@@ -652,7 +652,16 @@ export function createBubbles(opts) {
   const link = linkOf(THREE);
   const look = {
     ownsFlags: true,   // pass 23 (BUBBLE): fill() flags look, tint and label for upload, on change only (index.js leaves them)
-    fill, listen, stats: () => ({ ...st, kinds: { ...st.kinds }, kindFrom: { ...st.kindFrom }, mode }),
+    fill, listen,
+    stats: () => ({ ...st, kinds: { ...st.kinds }, kindFrom: { ...st.kindFrom }, mode,
+      ghostsLive: ghosts.filter((g) => g.live).length, ringsLive: rings.filter((q) => q.live).length }),
+    /** Pass 31 (FX16): the run is over, every droplet, ghost flare and ring of a pop goes now (the look of a pop is unchanged). */
+    clear() {
+      for (const d of drops) d.live = false;
+      for (const g of ghosts) g.live = false;
+      for (const q of rings) q.live = false;
+      st.dropsLive = 0;
+    },
     kindOf: (phase) => { const r = recFor(phase); return r ? r.kind : null; },
     get drawScale() { return drawScale; }, set drawScale(v) { drawScale = Number(v) > 0 ? Number(v) : 1; },
     get timeScale() { return timeScale; }, set timeScale(v) { timeScale = Number(v) > 0 ? Math.min(1, Number(v)) : 1; },

@@ -848,7 +848,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     for (const list of [rings, floats, jolts, echoes]) for (const k of list) k.live = false;
     payload.hush();
     laserSound.quiet();   // pass 31 (FX, review): no laser-off of this run at the next run's first frame
-    if (typeof cards.clearFx === 'function') cards.clearFx();   // pass 31 (FX): a card's pieces and the deck's sparks too    st.runEnds = (st.runEnds || 0) + 1;
+    if (typeof cards.clearFx === 'function') cards.clearFx();   // pass 31 (FX): a card's pieces and the deck's sparks too
+    if (bubbleKit.solid && typeof bubbleKit.solid.clear === 'function') bubbleKit.solid.clear();   // pass 31 (FX16): a pop's droplets, ghost, rings    st.runEnds = (st.runEnds || 0) + 1;
   }
   offs.push(cut.on('phase', (p) => { if (p !== 'play' && wasPlay) endRun(); wasPlay = p === 'play'; }));
   // round 10 (BIRTH): the picker sets the difficulty and the mode before a run; a change during a run waits for the next
