@@ -207,6 +207,8 @@ test('the room held, a Quest window, the stop and leaving VR', () => {
   run(s.hum, s.clock, 1.05);
   assert.equal(s.hum.stats().gain, 0, 'a Quest window over the dome');
   s.dome.away(false);
+  for (const t of s.timers.splice(0)) t.fn();   // preview bug 44: the away suspend timer (back already: it does nothing)
+  assert.equal(s.a.made[0].state, 'running');
   run(s.hum, s.clock, HUM.quietS + HUM.backS + 0.1);
   // the CCP app's stop (panic): silent at once, on a short ramp
   s.hum.stop();
