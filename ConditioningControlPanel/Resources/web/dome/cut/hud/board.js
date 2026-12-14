@@ -381,6 +381,7 @@ const DEG = Math.PI / 180;
 const MPD = 2 * Math.tan(DEG / 2);   // metres a degree spans at 1 m (the kit's own measure)
 const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 const q = (v, n) => Math.round(v * n) / n;
+const TONE_A = Object.freeze({ r: 1, g: 0.41, b: 0.71 }), TONE_B = Object.freeze({ r: 0.62, g: 0.36, b: 1 });   // pass 31: before a tone is set
 
 /**
  * createBoard({ THREE, kit, parent, createCanvas }) -> { group, plate, text, frame(dt, v), beat(t, downbeat),
@@ -473,6 +474,8 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
     if (st.hush !== was) applyAlpha();
   }
   const tone = new THREE.Color(), hot = new THREE.Color();
+  const _tc = { r: 0, g: 0, b: 0 }, _hc = { r: 0, g: 0, b: 0 };   // pass 31: the capped colours, reused
+  const K = { total: NaN, chip: NaN, chipGold: null, totalGold: null, swell: NaN, x: NaN, dswell: NaN, row: null, rowA: NaN };   // pass 31: what the canvas said last
 
   function frame(dt, v) {
     const d = dt > 0 ? dt : 0;
@@ -522,12 +525,13 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
       if (a >= BOARD.lostS) st.lostAge = -1; else lostA = Math.max(0, Math.min(1, Math.min(a / f, (BOARD.lostS - a) / f)));
     }
     // the colours: the room's tone (linear, capped), toward the ice tone in a Stillness, hot toward the tone's far end
-    const ta = (v.tone && v.tone.a) || { r: 1, g: 0.41, b: 0.71 }, tb = (v.tone && v.tone.b) || { r: 0.62, g: 0.36, b: 1 };
+    const ta = (v.tone && v.tone.a) || TONE_A, tb = (v.tone && v.tone.b) || TONE_B;
     st.ice = ramp(st.ice, pow.kind === 'still' || (cut.still && cut.still.on) ? 1 : 0, d, BOARD.riseS, 0.6);
     const ia = STILL_LIN.a, ib = STILL_LIN.b, k = st.ice;
     tone.setRGB(ta.r + (ia.r - ta.r) * k, ta.g + (ia.g - ta.g) * k, ta.b + (ia.b - ta.b) * k);
     hot.setRGB(tb.r + (ib.r - tb.r) * k, tb.g + (ib.g - tb.g) * k, tb.b + (ib.b - tb.b) * k);
-    const tc = capLum({ r: tone.r, g: tone.g, b: tone.b }, END_CAP), hc = capLum({ r: hot.r, g: hot.g, b: hot.b }, END_CAP);
+    _tc.r = tone.r; _tc.g = tone.g; _tc.b = tone.b; _hc.r = hot.r; _hc.g = hot.g; _hc.b = hot.b;   // pass 31: no allocation a frame
+    const tc = capLum(_tc, END_CAP), hc = capLum(_hc, END_CAP);
     U.uTone.value.setRGB(tc.r, tc.g, tc.b); U.uHot.value.setRGB(hc.r, hc.g, hc.b);
     // the sockets: the Stillness charge (left) and the laser's (right, once lane BLADE's cut.laser is there)
     // third pass: each socket is the heads-up ready sign. Charging: the ring fills clockwise. The ready moment: one ring
@@ -570,8 +574,13 @@ export function createBoard({ THREE, kit, parent, createCanvas, renderOrder = 61
     W.streak = dev.s != null ? dev.s : (cut.streak ? cut.streak.n : 0);
     W.lostWas = st.lostWas; W.lostA = q(lostA, 2); W.x = x; W.dswell = 0;   // pass 23: the depth tile's swell is the plate's (uDepthSwell), not a redraw
     W.row = st.row; W.rowA = q(st.pow, 2);   // pass 23: two steps (the 4 a second cap)
-    const key = W.total + '|' + W.chip + '|' + W.chipGold + '|' + W.totalGold + '|' + W.swell + '|' + W.x + '|' + W.dswell + '|' + W.row + '|' + W.rowA;   // pass 27: the streak is no longer drawn here (no redraw a hit)
-    if (key !== st.key) { st.key = key; widget.set({ key }); }
+    // pass 31 (lane HUD): the redraw key is built only when what the canvas says changed (it was a new string a frame)
+    if (W.total !== K.total || W.chip !== K.chip || W.chipGold !== K.chipGold || W.totalGold !== K.totalGold || W.swell !== K.swell
+      || W.x !== K.x || W.dswell !== K.dswell || W.row !== K.row || W.rowA !== K.rowA) {
+      K.total = W.total; K.chip = W.chip; K.chipGold = W.chipGold; K.totalGold = W.totalGold; K.swell = W.swell; K.x = W.x; K.dswell = W.dswell; K.row = W.row; K.rowA = W.rowA;
+      const key = W.total + '|' + W.chip + '|' + W.chipGold + '|' + W.totalGold + '|' + W.swell + '|' + W.x + '|' + W.dswell + '|' + W.row + '|' + W.rowA;   // pass 27: the streak is no longer drawn here (no redraw a hit)
+      if (key !== st.key) { st.key = key; widget.set({ key }); }
+    }
     if (panel.update(now())) st.redraws++;
     applyAlpha();
 
