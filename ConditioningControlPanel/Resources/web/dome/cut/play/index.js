@@ -2163,7 +2163,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   }
 
   const tok = new Array(14);
-  const PERFECT = ['PERFECT'];
+  const PERFECT = ['perfect'];
   const _q = V();
   const look = { alpha: 0, rise: 0, done: false };
   const boardOn = boardKnob(params) !== 'off';   // pass 22 (lane SCORE)

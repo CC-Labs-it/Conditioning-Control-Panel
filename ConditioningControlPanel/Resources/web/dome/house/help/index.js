@@ -126,6 +126,15 @@ export function mountHelp({
 
   // ---- placing --------------------------------------------------------------------------------------------------
   let hudParent = null;
+  /** Pass 32 (lane SHOW): where the chip sits now: HOUSE's own place, else Play's (clear of the waveform), else the
+   *  mode's (the doors, Drift, a Session). */
+  const chipPlaceOf = () => { const P = PLACE[mode()]; return S.chipPlace || (house.where === 'play' && P.chipPlay) || P.chip; };
+  function placeChipNow() {
+    const at = chipPlaceOf();
+    chip.panel.placeAt(at);
+    if (mode() === 'flat') chip.panel.mesh.rotation.set(0, 0, 0);
+    S.chipAt = at;
+  }
   function placeHud() {
     const m = mode();
     const parent = m === 'vr' ? (xr.headLocked || xr.head) : flatCam();
@@ -134,7 +143,7 @@ export function mountHelp({
     // on the flat page the pill and the chip lie flat on the screen, as a page's own corner would
     const flatten = (p) => { if (m === 'flat') p.mesh.rotation.set(0, 0, 0); };
     if (pill) { pill.panel.placeAt(P.pill); flatten(pill.panel); if (pill.panel.mesh.parent !== parent) parent.add(pill.panel.mesh); }
-    if (chip) { chip.panel.placeAt(S.chipPlace || P.chip); flatten(chip.panel); if (chip.panel.mesh.parent !== parent) parent.add(chip.panel.mesh); }
+    if (chip) { placeChipNow(); if (chip.panel.mesh.parent !== parent) parent.add(chip.panel.mesh); }
     const greyParent = m === 'vr' ? xr.head : flatCam();
     if (grey && greyParent && grey.mesh.parent !== greyParent) greyParent.add(grey.mesh);
     hudParent = parent;
@@ -445,7 +454,10 @@ export function mountHelp({
     if (grey) grey.set(useGrey ? smooth(S.a.grey) : 0);
     if (pill) { pill.panel.setOpacity(smooth(ease('pill', house.paused ? 1 : 0, step))); if (pill.panel.mesh.visible) show(pill, ms); }
     if (chip) {
-      const a = ease('chip', chipWanted() ? 1 : 0, step);
+      // pass 32 (lane SHOW): a new place (Play's, or back) is taken while the chip is faded out, never as a jump in view
+      const moving = chipPlaceOf() !== S.chipAt;
+      const a = ease('chip', chipWanted() && !moving ? 1 : 0, step);
+      if (moving && a <= 0) placeChipNow();
       chip.panel.setOpacity(smooth(a));
       const bind = presenting() && a > 0.5;
       if (bind !== chipBound) { if (bind) chip.panel.bindRays(xr); else chip.panel.unbindRays(); chipBound = bind; }
@@ -523,6 +535,7 @@ export function mountHelp({
     get pending() { return S.pending ? S.pending.id : null; },
     stats: () => ({
       card: S.card, cardWhy: S.cardWhy, options: S.options, pending: S.pending ? S.pending.id : null, chip: chipWanted(),
+      chipAt: S.chipAt ? { az: S.chipAt.az, el: S.chipAt.el, distanceM: S.chipAt.distanceM } : null,   // pass 32 (lane SHOW)
       alpha: Object.fromEntries(Object.entries(S.a).map(([k, v]) => [k, Math.round(v * 100) / 100])),
       paused: house.paused, where: house.where, mode: mode(), field: !!field, ...counts,
       optionRows: optsKeys || null, device: sigOf(device()),

@@ -28,10 +28,15 @@ export const ORDER = Object.freeze({ grey: 1002, hud: 1006, card: 1012, options:
 export const GREY = Object.freeze({ color: 0x2a2730, alpha: 0.56, fadeS: PAUSE.slowS, radiusM: 0.3 });   // lane SMOOTH: the grey comes in as the room slows (PAUSE.slowS)
 
 /** Where the pill and the chip sit, in degrees from straight ahead (az + to the right, el + up) and metres. */
+// pass 32 (lane SHOW): in Play the chip sits just clear of the waveform's right end (the waveform under the picture
+// spans 17 degrees either side, hud/wave.js WAVE.halfW; the chip covered its right end at chip's place), at the same
+// height; Drift, a Session and the doors keep chip
 export const PLACE = Object.freeze({
   vr: Object.freeze({ pill: { az: 0, el: 25, distanceM: 1.3 }, chip: { az: 28, el: -27, distanceM: 1.2 },
+    chipPlay: { az: 36, el: -27, distanceM: 1.2 },
     card: { az: 0, el: 1, distanceM: 1.15, scale: 1.3 }, options: { az: 0, el: 0, distanceM: 1.05, scale: 1.3 } }),
   flat: Object.freeze({ pill: { az: 0, el: 27, distanceM: 1.3 }, chip: { az: 33, el: -25, distanceM: 1.2 },
+    chipPlay: { az: 33, el: -25, distanceM: 1.2 },
     card: { az: 0, el: 0, distanceM: 1.2 }, options: { az: 0, el: 0, distanceM: 1.1 } }),
 });
 

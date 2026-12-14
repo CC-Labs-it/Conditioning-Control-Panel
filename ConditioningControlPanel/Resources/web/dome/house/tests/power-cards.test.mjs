@@ -129,7 +129,7 @@ test('every number a card states is the cut contract\'s: STILL, RUSH, MULT and t
   assert.ok(c6.includes(`every hit scores x${MULT.top}`), 'c6 multiplier');
   assert.ok(c6.includes(`takes ${RUSH.missBars} bar away`), 'c6 a miss');
   assert.ok(RUSH.hitBeats > 0, 'every hit adds time');
-  const names = RUSH.buffs.map((b) => b[0].toUpperCase() + b.slice(1));
+  const names = RUSH.buffs.slice();   // pass 32 (lane SHOW): the buffs' names lowercase on the cards
   assert.ok(c6.includes(`${names[0]}, ${names[1]} or ${names[2]}`), 'c6 the buffs in turn');
   assert.ok(c7.includes(`draw the laser for ${LASER_BARS} bars`), 'c7 the laser\'s length');
   assert.ok(rc.includes(`the targets stop for ${STILL.beats} beats`), 'recap hold');
@@ -340,7 +340,7 @@ test('both grips held go back to the doors from Drift and a Session, never while
   assert.equal(gripsGoHome('doors'), false);
 });
 
-test('a card opened mid-level carries on with the level; c1 to c4 keep "start ... again"', async () => {
+test('a card opened mid-level carries on with the level; c1 to c3 keep "start ... again", c4 carries on (pass 32)', async () => {
   const { footLine } = await import('../help/cards.js');
   assert.equal(COPY.cardFoot, '{} to close this card and start {resume} again');
   assert.equal(COPY.cardFootOn, '{} to close this card and carry on with {resume}');
@@ -350,10 +350,12 @@ test('a card opened mid-level carries on with the level; c1 to c4 keep "start ..
       assert.equal(COPY.cards[id].carryOn, true, id);
       assert.equal(plainOf(runsOf(verb, 'trigger', dev)) + ' to close this card and carry on with the level', footLine(id, dev), `${id} ${dev.kind}`);
     }
-    for (const id of CARD_IDS) {
+    for (const id of CARD_IDS.filter((i) => i !== 'c4')) {
       assert.ok(!COPY.cards[id].carryOn, id);
       assert.ok(footLine(id, dev).endsWith(` to close this card and start ${COPY.cards[id].resume} again`), `${id} ${dev.kind}`);
     }
-    assert.ok(footLine('c4', dev).endsWith('start the level again'));
+    // pass 32 (lane SHOW): the level carries on behind c4, so its foot says so
+    assert.equal(COPY.cards.c4.carryOn, true);
+    assert.ok(footLine('c4', dev).endsWith('to close this card and carry on with the level'));
   }
 });

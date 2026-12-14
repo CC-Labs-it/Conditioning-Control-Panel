@@ -30,7 +30,11 @@ test('the words are the brief\'s, all lowercase (pass 31: the key names too), an
   assert.equal(TEACH_LINES.laser.join(' '), 'swing the laser through pictures and bubbles');
   assert.equal(TEACH_LINES.laserRing.join(' '), 'picture cards you shoot fill this ring');
   for (const w of TEACH_WORDS) { assert.ok(!/[–—!]/.test(w), w); assert.ok(w === w.toLowerCase(), w); }
-  for (const w of TEACH_WORDS) assert.ok(!TOKENS.includes(w), 'no clash with the points tokens: ' + w);
+  // pass 32 (lane SHOW): the power-up words are lowercase tokens now, so a prompt's "chain" or "laser" shares the
+  // token's cell in the atlas (drawn the same share of its cell, so the same size at the prompt's height); any other
+  // word still never clashes
+  const SHARED = ['perfect', 'chain', 'pierce', 'stream', 'laser'];
+  for (const w of TEACH_WORDS) assert.ok(!TOKENS.includes(w) || SHARED.includes(w), 'no clash with the points tokens: ' + w);
 });
 
 test('the knob: off and reset, anything else is on', () => {

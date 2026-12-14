@@ -152,7 +152,8 @@ export const COPY = Object.freeze({
       ['info', 'the Deeper track of this video plays in the dome: its words, flashes and spirals'],
       ['look', 'no buttons to press, just [watch] the video'],
       ['info', 'pick plain in the video picker to watch the video without the show']]) }),
-    c4: Object.freeze({ resume: 'the level', title: 'shoot what the music throws', lede: 'every level is a video from the Deeper catalogue', rules: Object.freeze([
+    // pass 32 (lane SHOW): the level carries on behind c4 (the video ran on across the card), so its foot says so
+    c4: Object.freeze({ resume: 'the level', carryOn: true, title: 'shoot what the music throws', lede: 'every level is a video from the Deeper catalogue', rules: Object.freeze([
       ['aim', '{} a bubble, a word or a card flying in the air'],
       ['trigger', '{} to shoot the bubble, word or card'],
       ['info', 'a shot on the beat of the music scores a perfect'],
@@ -167,7 +168,7 @@ export const COPY = Object.freeze({
     c6: Object.freeze({ resume: 'the level', carryOn: true, title: 'a Rush began', lede: '12 hits in a row start a Rush', rules: Object.freeze([
       ['info', 'a Rush lasts 8 bars and every hit scores x8'],
       ['trigger', 'every [hit] adds time to the Rush, a [shot] that hits nothing takes 1 bar away'],
-      ['info', 'each Rush gives your shots one buff, named at your hand: Chain, Pierce or Stream']]) }),
+      ['info', 'each Rush gives your shots one buff, named at your hand: chain, pierce or stream']]) }),
     c7: Object.freeze({ resume: 'the level', carryOn: true, title: 'the laser is ready', lede: 'the ring at your right hand is full', rules: Object.freeze([
       ['gripR', '{} to draw the laser for 4 bars'],
       ['swing', '[swing] the laser through a picture card to cut the card'],
@@ -178,7 +179,7 @@ export const COPY = Object.freeze({
       ['trigger', '{} to shoot, on the beat for a perfect and a higher multiplier'],
       ['gripL', '{} when the left ring is full: the targets stop for 4 beats and the marked targets pop together'],
       ['gripR', '{} when the right ring is full: [swing] the laser to cut cards and pop bubbles'],
-      ['info', '12 hits in a row start a Rush: 8 bars at x8 with Chain, Pierce or Stream shots']]) }),
+      ['info', '12 hits in a row start a Rush: 8 bars at x8 with chain, pierce or stream shots']]) }),
   }),
   // lane ONBOARD: what each control is called per device (help/device.js picks the column; {key} is the letter printed
   // on the button; a control the device does not have leaves its rule out), and the two lines of the options menu.

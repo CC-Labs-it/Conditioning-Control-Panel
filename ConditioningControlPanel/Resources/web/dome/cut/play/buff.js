@@ -138,7 +138,7 @@ export function nameLook(a, out = { alpha: 0, rise: 0, done: true }) {
   return out;
 }
 /** The words shown at the hand, one per buff. */
-export const BUFF_NAMES = Object.freeze({ chain: 'Chain', pierce: 'Pierce', stream: 'Stream', laser: 'Laser' });   // pass 22 (BLADE): the laser's name shows where a Rush names its buff
+export const BUFF_NAMES = Object.freeze({ chain: 'chain', pierce: 'pierce', stream: 'stream', laser: 'laser' });   // pass 22 (BLADE): the laser's name shows where a Rush names its buff
 
 /** An arc's alpha at age a (s); low (Gentle Visuals) rises and falls slower. 0 once over. */
 export function arcAlpha(a, low = false) {

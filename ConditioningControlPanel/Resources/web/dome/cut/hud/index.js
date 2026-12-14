@@ -82,6 +82,7 @@ import { createCorners, cornersLive, cornerKnobs } from './corners.js';   // pas
 import { createChimes } from '../play/sound.js';   // pass 24 (lane CUES): the ready chimes
 import { ROOM } from '../../core/state.js';   // pass 25 (lane CUES): the floor the bars stand over
 import { createStreakBar, waveSinkDeg } from './streakBar.js';   // pass 27 (lane STREAK): the streak bar under the picture's foot
+import { createRushWord } from './rushWord.js';   // pass 32 (lane SHOW): the Rush's word on the picture's top border
 
 const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 const GOLD = '#ffd27a';
@@ -112,6 +113,10 @@ export async function mount({ THREE, renderer, field, scene, world = null, xr, d
   const sbar = board ? createStreakBar({ THREE, kit, parent: host, createCanvas: canvasFn }) : null;
   const sview = { show: 0, size: 1, face: null, r: 5, cut, t: 0, low: 0, tone: null, world, floorY: ROOM.floorY, dev: null };
   const sdev = { n: null, full: false };
+  // pass 32 (lane SHOW; the owner: "make the rush visible with a text above the video (the top border, pretty big)"):
+  // "rush" and the buff's name inside the picture's top border while a Rush runs (one draw), with the board
+  const rword = board ? createRushWord({ THREE, kit, parent: host, createCanvas: canvasFn }) : null;
+  const rwView = { on: false, name: null, face: null, r: 5, size: 1, low: 0, tone: null };
   // pass 27 (lane CHAIN): hud/boardFlames.js mounts here with one line, when it lands
   // pass 24 (lane CUES): blue lower left while the slow-mo is ready, orange lower right while the Laser is, riding with
   // the head (xr.head: on the flat page nothing draws there); one quiet recorded chime at each moment of ready
@@ -447,6 +452,13 @@ export async function mount({ THREE, renderer, field, scene, world = null, xr, d
       const sink = sbar.group.visible && Number.isFinite(sp.bottom) ? waveSinkDeg(sp.bottom, mid + 1.9 * WAVE.halfH, mid + LAYOUT.songY - 0.5, st) : 0;
       S.sink = ease(S.sink, sink, dt, 0.25);
     }
+    if (rword) {   // pass 32 (lane SHOW): the Rush's word, while a Rush runs in a level (the board's dev rush holds it too)
+      const buffOn = !!(cut.buff && cut.buff.on);
+      rwView.on = B.shown && playing && (buffOn || (!cut.flowOn && !!cut.rush.on) || (forced != null && forced > 0) || bdev.rush);
+      rwView.name = buffOn ? cut.buff.kind : bdev.rush ? 'chain' : null;
+      rwView.face = cview.face; rwView.r = cview.r; rwView.size = UI_SCALE[uiChoice] || 0; rwView.low = low; rwView.tone = cut.tone;
+      rword.frame(dt, rwView);
+    }
     {   // pass 24 (lane CUES): the corner glows and their chimes (the moment of ready is the glow's own)
       const lowC = low > 0.5;
       const breath = lowC ? 0.5 : breathOf(barAt(cut.grid, t, _cbar).phase, false);
@@ -468,7 +480,7 @@ export async function mount({ THREE, renderer, field, scene, world = null, xr, d
   let warmed = 0;
   function warmHidden() {
     if (!renderer || !renderer.compile || !boot || !boot.activeCamera) return;
-    const hidden = [rush.lines, rush.rim, rush.rings, ui.tpanel.mesh, ...(board ? [board.group, board.plate, board.text] : []), ...(rails ? [rails.mesh] : []), ...(sbar ? [sbar.group, sbar.bar, sbar.digits] : [])];   // pass 23 (HUD): the rails; pass 27: the streak bar
+    const hidden = [rush.lines, rush.rim, rush.rings, ui.tpanel.mesh, ...(board ? [board.group, board.plate, board.text] : []), ...(rails ? [rails.mesh] : []), ...(sbar ? [sbar.group, sbar.bar, sbar.digits] : []), ...(rword ? [rword.group, rword.mesh] : [])];   // pass 23 (HUD): the rails; pass 27: the streak bar; pass 32: the Rush's word
     const was = hidden.map((m) => m.visible);
     try { for (const m of hidden) m.visible = true; renderer.compile(host, boot.activeCamera(), scene || null); warmed++; } catch (e) { /* compiled on first use */ }
     hidden.forEach((m, i) => { m.visible = was[i]; });
@@ -488,6 +500,7 @@ export async function mount({ THREE, renderer, field, scene, world = null, xr, d
      *  and back on resume. The house calls this every frame with real time, also while the lanes' frames are held. */
     hush(dt, on) {
       if (board) board.hush(dt, on);
+      if (rword) rword.hush(dt, on);   // pass 32 (lane SHOW): the Rush's word fades with the board
       // pass 24 (CUES): a card or the Y menu: the corners fade out on real time and a chime still sounding stops
       if (corners.hush(dt, on)) { chimes.hush(); cues.hushes++; }
     },
@@ -503,7 +516,7 @@ export async function mount({ THREE, renderer, field, scene, world = null, xr, d
           targets: W.targets.n, curves: W.fromLevel ? 'level' : 'live', lagMs: Math.round(W.lag.s * 1000), lagReads: W.lag.count,
           hit: r3(W.hit), bloom: r3(W.bloom), perfects: W.perfects, marks: liveMarks(), shots: W.shots, arrivals: W.arrivals, section: W.sec.kind,
         },
-        look: { ui: ui.stats(), wave: wave.stats(), rush: rush.stats(), corner: corner.stats(), board: board ? board.stats() : null, rails: rails ? rails.stats() : null, corners: corners.stats(), streakBar: sbar ? sbar.stats() : null, waveSink: Math.round(S.sinkUsed * 1000) / 1000 },   // pass 23 (HUD): rails; pass 24 (CUES): corners
+        look: { ui: ui.stats(), wave: wave.stats(), rush: rush.stats(), corner: corner.stats(), board: board ? board.stats() : null, rails: rails ? rails.stats() : null, corners: corners.stats(), streakBar: sbar ? sbar.stats() : null, rushWord: rword ? rword.stats() : null, waveSink: Math.round(S.sinkUsed * 1000) / 1000 },   // pass 23 (HUD): rails; pass 24 (CUES): corners
         room: { hold: r3(P20.hold), lights: Array.from(lightsNow, r3), warm: r3(ladder.wave), totals: P20.totals, phrases: P20.phrases,
           rushStep: R.step, rushHits: R.hits, compiled: warmed },
       };
@@ -512,6 +525,6 @@ export async function mount({ THREE, renderer, field, scene, world = null, xr, d
 
   return {
     api, frame,
-    dispose() { for (const off of offs) { try { off(); } catch (e) { /* ignore */ } } wave.dispose(); ui.dispose(); rush.dispose(); corner.dispose(); if (board) board.dispose(); if (rails) rails.dispose(); if (sbar) sbar.dispose(); corners.dispose(); chimes.dispose(); },
+    dispose() { for (const off of offs) { try { off(); } catch (e) { /* ignore */ } } wave.dispose(); ui.dispose(); rush.dispose(); corner.dispose(); if (board) board.dispose(); if (rails) rails.dispose(); if (sbar) sbar.dispose(); if (rword) rword.dispose(); corners.dispose(); chimes.dispose(); },
   };
 }
