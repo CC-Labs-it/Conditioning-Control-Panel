@@ -504,4 +504,83 @@ public sealed class DeeperPlayerWebcamTests
     }
 
     private static string Here([System.Runtime.CompilerServices.CallerFilePath] string here = "") => System.IO.Path.GetDirectoryName(here)!;
+
+    private sealed class CountingActions : IActionDispatcher
+    {
+        public int Calls;
+        public Task DispatchAsync(EnhancementAction action, EnhancementDispatchContext context, System.Threading.CancellationToken token = default)
+        { Calls++; return Task.CompletedTask; }
+    }
+
+    /// <summary>Preview bug 56 (Mort, build 1214): with the player open and a blink rule bound, the player's eye
+    /// button turned the camera off and on again; the title bar said "Camera on", yet no blink reached the event log
+    /// or the rule until the player was closed and opened again. The stop and restart were never the fault: the
+    /// player seeded the engine's webcam adapter only in OnLoaded, which Avalonia posts after Show, so the first
+    /// player of a session bound its enhancement with no camera at all ("no webcam tracker is attached"), and every
+    /// later player found the adapter already seeded. Both halves are pinned here: the first bind hears the camera,
+    /// and it still does after the eye button turns the camera off and on.</summary>
+    [Fact]
+    public Task BlinkRuleStillHearsTheCameraAfterTheEyeButtonRestartsIt() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        var settings = CoreSettings.Current;
+        var old = (settings.WebcamConsentGiven, settings.WebcamConsentVersion, settings.CameraHeldOff, WebcamTracker.SourceFactory, EnhancementHostService.WebcamProvider);
+        WebcamTracker.SourceFactory = () => new Source();
+        settings.WebcamConsentGiven = true;
+        settings.WebcamConsentVersion = WebcamConsent.ConsentVersion;
+        settings.CameraHeldOff = false;
+        var enhancement = WebcamEnhancement();
+        enhancement.MediaType = MediaTypes.Video;   // blink rules are video-only; the player is driven in its audio mode below
+        enhancement.MediaSource = "*";
+        enhancement.Rules.Add(new EnhancementRule { Trigger = new BlinkDetectedTrigger(), CooldownMs = 0, Action = new PlayAudioAction { Path = "test" } });
+        var actions = new CountingActions();
+        var player = new EnhancementPlayerWindow(enhancement, null) { PlayerDispatcherFactory = () => actions };
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var entries = (System.Collections.ObjectModel.ObservableCollection<EventLogEntry>)typeof(EnhancementPlayerWindow).GetField("_logEntries", flags)!.GetValue(player)!;
+        int BlinkLines() => entries.Count(e => e.Description.Contains("blink ("));
+        var tracker = WebcamTracker.Instance;
+        var eye = player.FindControl<Button>("BtnEyeTracking")!;
+        async Task StartWithEyeButton()
+        {
+            Click(eye);
+            await Until(() => player.OwnedWindows.OfType<MessageDialog>().Any());
+            Assert.Single(player.OwnedWindows.OfType<MessageDialog>()).Close(true);
+            await Until(() => tracker.IsRunning && !tracker.IsStarting && (eye.Content as IconLabel)?.Key == "deeper_player_btn_eye_tracking_stop");
+        }
+        async Task Blink()
+        {
+            tracker.RaiseBlinkForTest();
+            for (int i = 0; i < 5; i++) { Dispatcher.UIThread.RunJobs(); await Task.Delay(20); }
+        }
+        try
+        {
+            // The first player of a session: the hub shows it and loads the file at once, and a video enhancement
+            // binds its engine inside that load, before the window's posted Loaded has run.
+            EnhancementHostService.WebcamProvider = null;
+            player.Show();
+            typeof(EnhancementPlayerWindow).GetField("_isVideoMode", flags)!.SetValue(player, false);
+            PrepareAudio(player);
+            Play(player);
+            typeof(EnhancementPlayerWindow).GetMethod("TickDeeper", flags)!.Invoke(player, new object?[] { false });
+            Assert.NotNull(typeof(EnhancementPlayerWindow).GetField("_deeperHost", flags)!.GetValue(player));
+            Dispatcher.UIThread.RunJobs();
+            Assert.DoesNotContain(entries, e => e.Description.Contains("no webcam tracker is attached"));
+            await StartWithEyeButton();
+            await Blink();
+            Assert.Equal((1, 1), (BlinkLines(), actions.Calls));   // the bound rule hears the camera
+
+            Click(eye);                                            // the player's own stop
+            await Until(() => !tracker.IsRunning && (eye.Content as IconLabel)?.Key == "deeper_player_btn_eye_tracking_start");
+            await StartWithEyeButton();                            // and on again, player still open
+            await Blink();
+            Assert.Equal((2, 2), (BlinkLines(), actions.Calls));
+        }
+        finally
+        {
+            foreach (var dialog in player.OwnedWindows.OfType<MessageDialog>().ToArray()) dialog.Close(false);
+            player.Close();
+            await WebcamTracker.Instance.StopAsync();
+            (settings.WebcamConsentGiven, settings.WebcamConsentVersion, settings.CameraHeldOff, WebcamTracker.SourceFactory, EnhancementHostService.WebcamProvider) = old;
+        }
+    });
 }

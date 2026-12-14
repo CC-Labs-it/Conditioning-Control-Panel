@@ -28,6 +28,7 @@ public partial class EnhancementPlayerWindow
             host.Diagnostic += OnDeeperDiagnostic;
             // WPF GamificationBridge.cs:83,658-679: subscribe before Bind so natural completion and stop fallback both credit.
             var achievements = App.WatchEnhancementCompletions(host);
+            SeedWebcamProvider();   // preview bug 56: before the bind, which can run before OnLoaded
             // WPF EnhancementHostService.cs:190 binds every action, haptics included; engine Stop silences the toy.
             if (!host.LoadFromMemory(_loadedEnhancement, LoadedFilePath ?? "player")
                 || !host.Bind(source, dispatcher: dispatcher))

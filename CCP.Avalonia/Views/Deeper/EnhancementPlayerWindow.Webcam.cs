@@ -29,13 +29,18 @@ public partial class EnhancementPlayerWindow
     protected override void OnLoaded(RoutedEventArgs e)
     {
         base.OnLoaded(e);
-        // WPF App.xaml.cs:713: a fresh adapter per bind; the host disposes it on unbind, which unhooks the tracker.
-        EnhancementHostService.WebcamProvider ??= () => new TrackerEnhancementWebcam(WebcamTracker.Instance);
         WebcamTracker.Instance.StateChanged += WebcamStateChanged;
         if (_uiTimer != null) _uiTimer.Tick += WebcamTick;
         WebcamStateChanged();
         WebcamTick(null, EventArgs.Empty);
     }
+
+    /// <summary>WPF App.xaml.cs:713: a fresh adapter per bind; the host disposes it on unbind, which unhooks the tracker.
+    /// Preview bug 56: seeded by the bind itself, never in OnLoaded. Avalonia posts Loaded after Show, and the hub loads
+    /// the file straight after Show, so the first player of a session bound a video enhancement with no camera and its
+    /// blink rules stayed deaf until the player was reopened.</summary>
+    private static void SeedWebcamProvider() =>
+        EnhancementHostService.WebcamProvider ??= () => new TrackerEnhancementWebcam(WebcamTracker.Instance);
 
     protected override void OnClosed(EventArgs e)
     {

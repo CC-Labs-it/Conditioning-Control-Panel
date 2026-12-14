@@ -83,4 +83,24 @@ public class Avatar3dLookRecordTests
         Assert.Equal("monica", (string?)Avatar3dLookRecord.Read(back.Avatar3dLook)!["hair"]);
         Assert.Equal("", new AppSettings { Avatar3dLook = null! }.Avatar3dLook);
     }
+
+    // Mort 2026-12-14, build 1213: "outfit does not save Resting mood, it falls back to Soft Smile every time".
+    [Fact]
+    public void A_resting_mood_other_than_her_start_mood_is_kept_last_in_the_record()
+    {
+        var rec = Avatar3dLookRecord.Normalize(JObject.Parse("{\"v\":1,\"mood\":\"smirk\",\"parts\":[\"outfit_pinup_dress\"]}"))!;
+        Assert.Equal("smirk", (string?)rec["mood"]);
+        Assert.Equal("mood", rec.Properties().Last().Name);   // the room compares a slot with what she wears as text
+        Assert.Equal(rec.ToString(Formatting.None), Avatar3dLookRecord.Read(Avatar3dLookRecord.ToStored(rec))!.ToString(Formatting.None));
+    }
+
+    [Fact]
+    public void Her_start_mood_and_an_unreadable_mood_are_left_out_so_older_records_keep_their_stored_form()
+    {
+        const string before = "{\"v\":1,\"look\":\"custom\",\"parts\":[],\"hair\":\"own\",\"tints\":{},\"morphs\":{}}";
+        Assert.Equal(before, Avatar3dLookRecord.ToStored(JObject.Parse(before)));
+        Assert.Equal(before, Avatar3dLookRecord.ToStored(JObject.Parse("{\"v\":1,\"mood\":\"softSmile\"}")));
+        Assert.Equal(before, Avatar3dLookRecord.ToStored(JObject.Parse("{\"v\":1,\"mood\":\"not an id!\"}")));
+        Assert.Equal(before, Avatar3dLookRecord.ToStored(JObject.Parse("{\"v\":1,\"mood\":7}")));
+    }
 }

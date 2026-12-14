@@ -63,4 +63,14 @@ public class Avatar3dLookHashTests
     [InlineData("0123456789abcdef0123456789abcde", false)]
     [InlineData("../3456789abcdef0123456789abcdef", false)]
     public void OnlyItsOwnShapeIsWellFormed(string? hash, bool ok) => Assert.Equal(ok, Avatar3dLookHash.IsWellFormed(hash));
+
+    // Her tube clips play their own faces, so a resting mood must not send a look she already has clips for to the baker.
+    [Fact]
+    public void A_resting_mood_does_not_name_a_new_bake()
+    {
+        const string look = "{\"v\":1,\"look\":\"custom\",\"parts\":[\"outfit_pinup_dress\"],\"hair\":\"own\",\"tints\":{},\"morphs\":{}}";
+        const string withMood = "{\"v\":1,\"look\":\"custom\",\"parts\":[\"outfit_pinup_dress\"],\"hair\":\"own\",\"tints\":{},\"morphs\":{},\"mood\":\"smirk\"}";
+        Assert.NotNull(Avatar3dLookHash.Of(look));
+        Assert.Equal(Avatar3dLookHash.Of(look), Avatar3dLookHash.Of(withMood));
+    }
 }

@@ -21,7 +21,9 @@ namespace ConditioningControlPanel.Services.Companion
     ///   "tints":  { "hair": "#2b1a12", "eyes": "#4a7bd0", "outfit_pinup_dress": "#c02060" },
     ///                                              // open map: "hair", "eyes" and tintable part ids today; new
     ///                                              //   colour slots (skin, nails, lips, ...) are new keys
-    ///   "morphs": { "Body_Athletic": 0.4 } }       // open map: shape key name -> 0..1 (a two-way slider is two keys)
+    ///   "morphs": { "Body_Athletic": 0.4 },        // open map: shape key name -> 0..1 (a two-way slider is two keys)
+    ///   "mood":   "smirk" }                        // her resting mood in the room, an emotion id; left out for the
+    ///                                              //   soft smile she starts with (Mort 2026-12-14: an outfit lost it)
     /// </code>
     /// Ownership is not in the record: everything is wearable today, and a later clamp drops what the account may not
     /// wear. Ids that her files do not know are dropped by the page when it applies the record, never here (the host
@@ -36,6 +38,9 @@ namespace ConditioningControlPanel.Services.Companion
 
         /// <summary>The hair value for the updo she came with.</summary>
         public const string OwnHair = "own";
+
+        /// <summary>The resting mood she starts with; a record never spells it out.</summary>
+        public const string StartMood = "softSmile";
 
         /// <summary>Caps: a saved record is small and never grows without bound.</summary>
         public const int MaxParts = 40, MaxTints = 48, MaxMorphs = 256, MaxJsonChars = 16 * 1024, MaxIdChars = 64;
@@ -83,7 +88,7 @@ namespace ConditioningControlPanel.Services.Companion
                     if (d > 0) morphs[p.Name] = d;
                 }
 
-            return new JObject
+            var rec = new JObject
             {
                 ["v"] = Version,
                 ["look"] = look,
@@ -92,6 +97,11 @@ namespace ConditioningControlPanel.Services.Companion
                 ["tints"] = tints,
                 ["morphs"] = morphs,
             };
+            // Last and only when it is not her start mood, so every record saved before the key existed keeps its
+            // stored form (and its sync comparison) byte for byte.
+            if (o["mood"] is JValue { Type: JTokenType.String } m && IdShape.IsMatch((string)m!) && (string)m! != StartMood)
+                rec["mood"] = (string)m!;
+            return rec;
         }
 
         /// <summary>The stored text for <paramref name="raw"/> (compact JSON, within <see cref="MaxJsonChars"/>), or

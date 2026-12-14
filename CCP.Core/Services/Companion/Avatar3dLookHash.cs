@@ -34,6 +34,7 @@ namespace ConditioningControlPanel.Services.Companion
         {
             var rec = Avatar3dLookRecord.Normalize(record);
             if (rec == null) return null;
+            rec.Remove("mood");   // the baked clips play their own faces: a mood change is not a new look to bake
             var payload = $"avatar3d-look|bake={BakeRevision}|{Sorted(rec).ToString(Formatting.None)}";
             var digest = SHA256.HashData(Encoding.UTF8.GetBytes(payload));
             return Convert.ToHexString(digest, 0, Length / 2).ToLowerInvariant();
