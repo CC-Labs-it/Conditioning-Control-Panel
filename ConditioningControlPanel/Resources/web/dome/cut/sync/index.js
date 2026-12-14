@@ -81,6 +81,9 @@ export const PINK = Object.freeze({ lean: 2 });
 export const ENERGY_MODES = Object.freeze(['auto', 'file', 'live']);
 /** The room with no track at all: a calm level, the kick on the stand-in grid. */
 export const IDLE = Object.freeze({ level: 0.35, bass: 0.3, mid: 0.3, high: 0.25 });
+/** Pass 31 (LEVELS): a grid with no sections reads this one empty list, so a frame allocates none (and the tone room
+ *  keeps its sequence: a new array every frame made it start again). */
+const NO_SECTIONS = Object.freeze([]);
 
 const levelUrl = (id) => new URL('../levels/' + encodeURIComponent(id) + '.json', import.meta.url).href;
 /** The kit server's newest hand level of a video (serve-cut.mjs, lane TAKE); lane PAGE: none beside a site. */
@@ -359,21 +362,21 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     const per = cut.grid.beatsPerBar || 4;
     E.beatPhase = b.phase;
     E.barPhase = b.n >= 0 ? ((b.n % per) + b.phase) / per : b.phase;
-    E.section = level && (!level.gridless || (cut.grid.sections || []).length) ? section.energy : (live && F ? F.section : 0);
+    E.section = level && (!level.gridless || (cut.grid.sections || NO_SECTIONS).length) ? section.energy : (live && F ? F.section : 0);
   }
 
   /** 'onset', 'section' and 'drop' as the eye clock crosses them; nothing across a seek or outside play. */
   function writeEvents(tE) {
     if (cut.phase !== 'play') { prevEye = null; return; }
     if (prevEye != null && (tE < prevEye - 0.05 || tE - prevEye > 0.5)) st.seeks++;
-    if (songEvents && prevEye != null) songEvents.step(prevEye, tE, cut.grid.sections || [], emit);
+    if (songEvents && prevEye != null) songEvents.step(prevEye, tE, cut.grid.sections || NO_SECTIONS, emit);
     else if ((!level || level.gridless) && follower) {
       // the live fallback: the follower's hits as it hears them, a drop as it notices one
       follower.takeHits((h) => emit('onset', { band: h.band, t: h.t, strength: Math.round(h.strength * 100) / 100 }));
       const d = follower.energy.drop;
       if (d > 0.95 && liveDropWas <= 0.95) emit('drop', { t: tE, strength: 1 });
       liveDropWas = d;
-      const sec = cut.grid.sections || [];
+      const sec = cut.grid.sections || NO_SECTIONS;
       if (sec.length && section.index !== liveSection && section.index >= 0 && prevEye != null) {
         const s = sec[section.index];
         emit('section', { index: section.index, kind: s.kind, energy: Number.isFinite(s.energy) ? s.energy : 0.5, t: s.t });
@@ -387,10 +390,16 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
    * Round 6 (lane TONE): the tone of the section in force at the eye time, a fade over two beats from the one before;
    * 'tone' when a new one begins. The same level gives the same tones (seeded by its id; a track level by its own).
    */
+  // pass 31 (LEVELS): the tone's seed is made once a level or a track, never in a frame
+  let toneFor = undefined, toneTrack = undefined, toneSeed = 0;
   function writeTone(tE) {
-    const id = level ? String(level.id) + (level.handInfo && level.handInfo.from === 'track' ? ':track' : level.hand ? ':hand' : '')
-      : cut.track && cut.track.id != null ? String(cut.track.id) : 'free';
-    toneRoom.setSections(cut.grid.sections || [], seedOf(id));
+    if (level !== toneFor || cut.track !== toneTrack) {
+      toneFor = level; toneTrack = cut.track;
+      const id = level ? String(level.id) + (level.handInfo && level.handInfo.from === 'track' ? ':track' : level.hand ? ':hand' : '')
+        : cut.track && cut.track.id != null ? String(cut.track.id) : 'free';
+      toneSeed = seedOf(id);
+    }
+    toneRoom.setSections(cut.grid.sections || NO_SECTIONS, toneSeed);
     const b = beatAt(cut.grid, tE);
     const beatS = b.prev != null && b.next != null ? b.next - b.prev : 60 / (cut.grid.bpm || 100);
     const ev = toneRoom.step(section.index, tE, beatS);
@@ -403,7 +412,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     lag.frame(dt);
     const t = cut.time();
     const tE = t - lag.s;
-    sectionState(cut.grid.sections || [], tE, section);
+    sectionState(cut.grid.sections || NO_SECTIONS, tE, section);
     writeEnergy(t, tE, dt);
     writeEvents(tE);
     if (toneOn) writeTone(tE);
