@@ -1822,6 +1822,7 @@
   "monitor_target_primary_only": "メインモニターのみ",
   "setting_content_monitor": "コンテンツの表示先",
   "tooltip_content_monitor": "フラッシュ・動画・サブリミナル・オーバーレイを表示する画面です。1台のモニターを選ぶとすべてがその画面にまとまります（ウェブカメラ追跡や、1画面を空けておきたいときに便利）。",
+  "set2_monitors_game_fullscreen_hint": "排他的フルスクリーンのゲームの上にはエフェクトを表示できません。ゲームをボーダーレスウィンドウモードに設定してください（たいていはゲームの映像設定にあります）。",
   "set2_general_display_title": "ディスプレイ",
   "monitor_label": "モニター",
   "monitor_primary_marker": "メイン",

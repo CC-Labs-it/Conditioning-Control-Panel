@@ -1822,6 +1822,7 @@
   "monitor_target_primary_only": "Nur Hauptmonitor",
   "setting_content_monitor": "Inhalte anzeigen auf",
   "tooltip_content_monitor": "Auf welchen Bildschirmen Flashes, Videos, Subliminals und Overlays erscheinen. Wähle einen einzelnen Monitor, um alles auf einem Bildschirm zu halten - praktisch bei Webcam-Tracking oder wenn ein Bildschirm frei bleiben soll.",
+  "set2_monitors_game_fullscreen_hint": "Effekte können nicht über Spielen im exklusiven Vollbild erscheinen. Stelle das Spiel auf den randlosen Fenstermodus um (meist in seinen Videoeinstellungen).",
   "set2_general_display_title": "Anzeige",
   "monitor_label": "Monitor",
   "monitor_primary_marker": "Primär",

@@ -48,6 +48,11 @@ public sealed class GeneralDisplayStartupTests
             {
                 host.Show();
                 var picker = monitors.FindControl<MonitorTargetPicker>("ContentMonitorPicker")!;
+                // The exclusive-fullscreen line sits directly under the picker.
+                var rows = (StackPanel)picker.Parent!;
+                var hint = Assert.IsType<TextBlock>(rows.Children[rows.Children.IndexOf(picker) + 1]);
+                Assert.Equal(Loc.Get("set2_monitors_game_fullscreen_hint"), hint.Text);
+                Assert.NotEqual("set2_monitors_game_fullscreen_hint", hint.Text);
                 var combo = picker.FindControl<ComboBox>("CmbContentMonitor")!;
                 var tags = combo.Items.Cast<ComboBoxItem>().Select(i => (int)i.Tag!).ToList();
                 Assert.Equal(new[] { MonitorTargetPicker.TagAllMonitors, MonitorTargetPicker.TagPrimaryOnly }, tags.Take(2));

@@ -1822,6 +1822,7 @@
   "monitor_target_primary_only": "Somente monitor principal",
   "setting_content_monitor": "Mostrar conteúdo em",
   "tooltip_content_monitor": "Em quais telas aparecem flashes, vídeos, subliminares e sobreposições. Escolha um único monitor para manter tudo em uma tela - útil com rastreamento por webcam ou para deixar uma tela livre.",
+  "set2_monitors_game_fullscreen_hint": "Os efeitos não conseguem aparecer por cima de jogos em tela cheia exclusiva. Coloque o jogo no modo Janela sem Bordas (geralmente nas configurações de vídeo do jogo).",
   "set2_general_display_title": "Tela",
   "monitor_label": "Monitor",
   "monitor_primary_marker": "Principal",

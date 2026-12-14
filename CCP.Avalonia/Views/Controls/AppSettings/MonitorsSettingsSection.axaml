@@ -22,6 +22,12 @@
 
                     <feat:MonitorTargetPicker x:Name="ContentMonitorPicker"/>
 
+                    <!-- Nothing can draw over a game in exclusive fullscreen, so the fix is named beside the
+                         screen choice: the picker looks broken to a player whose game owns the screen. -->
+                    <TextBlock Text="{loc:Str set2_monitors_game_fullscreen_hint}"
+                               Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
+                               TextWrapping="Wrap" Margin="0,2,0,8"/>
+
                     <!-- Depends on the picker, so it stays indented. -->
                     <Grid Theme="{StaticResource OptionRow}" Margin="16,0,0,0" ColumnDefinitions="*,Auto" ToolTip.Tip="{loc:Str tooltip_fill_all_monitors_video}">
                         <rows:RowLabel Text="{loc:Str setting_fill_all_monitors_video}" Emblem="Screens" IsOn="{Binding #ChkFillAllMon.IsChecked}" Margin="0,0,14,0"/>

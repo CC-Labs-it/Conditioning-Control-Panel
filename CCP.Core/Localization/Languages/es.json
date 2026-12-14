@@ -1822,6 +1822,7 @@
   "monitor_target_primary_only": "Solo monitor principal",
   "setting_content_monitor": "Mostrar contenido en",
   "tooltip_content_monitor": "En qué pantallas aparecen los destellos, vídeos, subliminales y superposiciones. Elige un solo monitor para mantener todo en una pantalla: útil con el seguimiento por webcam o si quieres dejar una pantalla libre.",
+  "set2_monitors_game_fullscreen_hint": "Los efectos no pueden mostrarse encima de los juegos en pantalla completa exclusiva. Pon el juego en modo Ventana Sin Bordes (suele estar en sus ajustes de vídeo).",
   "set2_general_display_title": "Pantalla",
   "monitor_label": "Monitor",
   "monitor_primary_marker": "Principal",
