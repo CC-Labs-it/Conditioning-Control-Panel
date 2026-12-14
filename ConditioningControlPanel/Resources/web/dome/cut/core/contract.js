@@ -195,6 +195,7 @@
  *   cut.plan   an entry may carry aim: { az, el } in degrees about straight
  *              ahead (a hand-made level says where a target appears); absent,
  *              the play lane picks the place as before
+ *              pass 30: and fig, a whole number 1 to 255 shared by one figure's targets (sync/choreo.js), so its cards take one bow; absent or 0, as before
  *   - HAND-MADE LEVELS. cut.recording is true while the owner records a take
  *     (the video plays, the room reacts, and the play and words lanes deal
  *     NOTHING); the take lane emits

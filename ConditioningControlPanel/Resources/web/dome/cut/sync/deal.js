@@ -68,6 +68,7 @@ import { PLAY, DIFFICULTY } from '../core/contract.js';
 import { PLAN, KINDS, KICK_NEAR_S, KICK_MIN, SNARE_NEAR_S, SNARE_MIN, SPREAD, FACE_DEFAULT,
   beatsOf, hitsOnBeats, spreadPlace, spreadBox, seeded, seedOf, edgeOf, travelEnd, landings, makePlan } from './plan.js';
 import { VARIANTS, isLoneCard } from '../core/variants.js';
+import { choreograph, choreoOf } from './choreo.js';   // pass 30 (lane CHOREO): the dealt plan's places, types and kinds by the song
 
 export const DEAL = Object.freeze({
   unsteadyBars: 2,     // a run of this many bars of beats the analyser was not sure of: dealt last (pass 25: never a hole)
@@ -590,25 +591,33 @@ export function dealIdOf(level, fallbackId = 'track') {
  * mode 'play' deals the level's plan (or the planner's own plan on that beat, livePlan) on the live beats; otherwise
  * the level's placed plan, or null with no level (the play lane makes its own, as before). forced: the `variant=`
  * switch. source: 'level' | 'live' | 'own'. Pure.
+ * Pass 30 (lane CHOREO): every dealt plan (a level's, a catalogue track's hand level over its analysis, a live one) is
+ * then choreographed by the song (sync/choreo.js): its times stay, its places, types, kinds and special cards follow the
+ * phrases, their motifs and the sections. choreo: 'off' keeps the pass 29 deal as it is; null reads the address knob
+ * choreo= of the page (choreoOf), so the knob reaches every caller.
  */
-export function planToDeal({ level = null, mode = 'play', recording = false, difficulty = 'easy', grid = null, face = FACE_DEFAULT, runLen = null, id = 'track', forced = null }) {
+export function planToDeal({ level = null, mode = 'play', recording = false, difficulty = 'easy', grid = null, face = FACE_DEFAULT, runLen = null, id = 'track', forced = null, choreo = null }) {
   const dealt = mode === 'play' && !recording && !!DIFFICULTY[difficulty];
   const placed = level && Array.isArray(level.plan) ? placeInward(level.plan, face, spreadSeedOf(level, id)) : null;
   const dealId = dealIdOf(level, id);
+  const knob = choreo != null ? choreoOf('?choreo=' + choreo) : choreoOf(typeof location !== 'undefined' && location ? location.search : '');
+  const dance = (plan, g, beats, dur) => (knob === 'off' ? plan
+    : choreograph({ level, plan, grid: g, beats, per: (g && g.beatsPerBar) || 4, duration: dur, difficulty, id: dealId, face, seed: seedOf('choreo:' + dealId + ':' + difficulty), forced }));
   if (level && !level.gridless) {
     if (!dealt || !placed || !level.grid) return { plan: placed, source: 'level' };
     const dur = isNum(level.duration) && level.duration > 0 ? level.duration : isNum(runLen) && runLen > 0 ? runLen : 3600;
     const beats = beatsOf(level.grid.beats ? level.grid : { ...level.grid, beats: null }, dur);
     const plan = dealPlan({ plan: placed, beats, per: level.grid.beatsPerBar || 4, onsets: level.onsets || null, sure: level.beat ? level.beat.sure : null,
       duration: dur, difficulty, id: dealId, face, forced });
-    return { plan, source: 'level' };
+    return { plan: dance(plan, level.grid, beats, dur), source: 'level' };
   }
   const live = !!(grid && grid.source === 'analysis' && isNum(runLen) && runLen > 0);
   if (dealt && live) {
     const base = placed && placed.length ? placed : livePlan({ grid, duration: runLen, id: dealId, face });
     if (!base.length) return { plan: placed, source: level ? 'level' : 'own' };
-    const plan = dealPlan({ plan: base, beats: beatsOf(grid, runLen), per: grid.beatsPerBar || 4, duration: runLen, difficulty, id: dealId, face, forced });
-    return { plan, source: 'live' };
+    const beats = beatsOf(grid, runLen);
+    const plan = dealPlan({ plan: base, beats, per: grid.beatsPerBar || 4, duration: runLen, difficulty, id: dealId, face, forced });
+    return { plan: dance(plan, grid, beats, runLen), source: 'live' };
   }
   return { plan: placed, source: level ? 'level' : 'own' };
 }

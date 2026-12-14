@@ -192,7 +192,7 @@ import {
   travelEnd, cardPath, growAt, edgeLook, EDGE_S, FLIGHT, aimBall, aimBox, aimR, betterAim, AIM, floatLook, FLOAT, farK, ghostShot,
   pitchFor, soundDelay, hapticsFor, shakeAmp, shakeAt, SHAKE, struckAmp, STRUCK, sparkCount, clamp01, seeded, RIPEN,
   approachEnd, powerAt, approachR, approachAt, flashArrive, POWER,
-  farStart, approachShare, flashOut,
+  farStart, approachShare, flashOut, figureBow, figureSalt,
 } from './rules.js';
 import { createShots, streakK, popScale, flightTime, FEEL } from './shotFx.js';   // pass 15 (JUICE): the shot you can see, and the feel table
 import { BUFF, CHAIN, PIERCE, aimWide, snapDelay, rushTarget, approach, ease, chainNear, pierceAt, createStream } from './buff.js';   // pass 20 (BUFF): Rush's shots
@@ -656,6 +656,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     const w = key ? cardWords.get(key) : null;
     c.word = w && !booked.has(w.id) ? w.text : null; c.wordId = c.word ? w.id : '';
   }
+  // pass 30 (lane CHOREO, round 3): the level's salt for a figure's one bow, worked out once a level
+  let figLevel = null, figSaltNow = 0;
   function spawnCard(e, t, pIdx, birthS = 0) {
     const c = freeCard();
     if (!c) { st.dropped.card++; return null; }
@@ -674,7 +676,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     pointAt(e.az, e.el, bubbleDist(e.az, e.el), c.from);
     const to = e.edge || edgeOf(e.az, e.el);
     pointAt(to.az, to.el, strikeDist(to.el), c.to);
-    c.bow = ((cardSeq & 1) ? 1 : -1) * FLIGHT.bowM * (0.4 + 0.4 * rand());
+    if (e.fig) { if (cut.level !== figLevel) { figLevel = cut.level; figSaltNow = figureSalt(cut.level && cut.level.id); } c.bow = figureBow(e.fig, figSaltNow); }   // one bow a figure
+    else c.bow = ((cardSeq & 1) ? 1 : -1) * FLIGHT.bowM * (0.4 + 0.4 * rand());
     c.away = 0;
     cardSeq++;
     // pass 25 (TARGETS): a wild card's darts, dealt now from the entry alone (the same on every run)
