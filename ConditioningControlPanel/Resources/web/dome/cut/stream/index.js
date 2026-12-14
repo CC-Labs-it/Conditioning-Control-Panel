@@ -74,7 +74,7 @@ import { createPickHot } from '../score/pickHot.js';
 import { WORDS as SCORE_WORDS, playedLabel } from '../score/look.js';
 // lane PAGE (the CCP home bridge): the routes come from the host seam (the kit's, the static levels, the PC's video)
 import { domeHost } from '../../core/webhost.js';
-import { waitForLevel, sentFirst, sentKey, LIVE_WAIT, WAIT_COPY } from './livelevel.js';   // pass 30 (lane LIVE)
+import { waitForLevel, sentFirst, sentKey, LIVE_WAIT, WAIT_COPY, lineHoldLeft } from './livelevel.js';   // pass 30 (lane LIVE); pass 31 lineHoldLeft
 
 export const LAYOUT = Object.freeze({
   pick: { el: 2, d: 1.45 },
@@ -388,6 +388,7 @@ export async function mount({ THREE, renderer, scene, field, xr, cut, boot, para
     show(load.panel);
     const fail = (why) => { if (run !== S.run) return; m.failed = why; load.set({ failed: true, line: why }); };
     let info;
+    let lineAt = null;   // pass 31 (lane HOUSE): when the late or failed line showed, so it stays readable
     // lane PAGE: on the site the video comes from the CCP app on the PC (the bridge); with none connected, say so
     await routes.ready();
     if (run !== S.run) return;
@@ -401,7 +402,7 @@ export async function mount({ THREE, renderer, scene, field, xr, cut, boot, para
       if (run !== S.run) return;
       m.level = w.state; m.levelMs = w.ms;
       if (w.state === 'ready' || w.state === 'none') load.set({ heading: '', line: COPY.fetching, progress: 0 });
-      else load.set({ heading: '', progress: 0 });   // late or failed: the line says the run follows the live beat
+      else { load.set({ heading: '', progress: 0 }); lineAt = performance.now(); }   // late or failed: the line says the run follows the live beat
     }
     const resolveUrl = routes.resolve(target);
     // preview bug 2: when the website says the CCP app runs, the line names the Windows network in place of "open CCP"
@@ -416,7 +417,8 @@ export async function mount({ THREE, renderer, scene, field, xr, cut, boot, para
     if (run !== S.run) return;
     m.resolvedMs = Math.round(performance.now() - m.pickAt);
     S.title = info.title || S.title;
-    load.set({ title: S.title, line: COPY.buffering });
+    // pass 31 (lane HOUSE): a late or failed line is kept while the first seconds fill (the bar still shows them)
+    load.set(lineAt == null ? { title: S.title, line: COPY.buffering } : { title: S.title });
 
     const v = document.createElement('video');
     v.crossOrigin = 'anonymous';
@@ -463,6 +465,9 @@ export async function mount({ THREE, renderer, scene, field, xr, cut, boot, para
     if (run !== S.run) return;
     if (!ok) return fail(COPY.failed);
     m.readyMs = Math.round(performance.now() - m.pickAt);
+    // pass 31 (lane HOUSE): the late or failed line stays up LIVE_WAIT.lineHoldMs before the countdown takes the card
+    const holdMs = lineHoldLeft(lineAt, performance.now());
+    if (holdMs > 0) { m.lineHoldMs = holdMs; await new Promise((r) => setTimeout(r, holdMs)); if (run !== S.run) return; }
     const videoS = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : info.duration;
     // round 14 (lane POOL-B): the run's own length: the whole video, or the stretch its level is (cut.track.stretch says
     // where it sits in the video; the duration, the cap and the clock are the stretch's own)
