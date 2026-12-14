@@ -5,6 +5,9 @@
  * A target is dealt once it is resolved: shot (a hit) or gone unshot. Hits are
  * a bubble popped by a shot ('pop' by 'shot'), a card shot ('cut', a flash
  * bubble's thrown cards included) and a word shot ('wordcut', once per word).
+ * Pass 31 (lane RULES): a bubble or a card the player destroyed with a power-up
+ * is a hit too (by 'still', 'chain', 'pierce' or 'laser'); before, those
+ * counted neither way, so the accuracy of a run that used them was too low.
  * Gone unshot: a bubble that popped itself at the edge ('pop' by 'edge'), a
  * card that passed ('miss') and a word that melted ('wordpass'). What is still
  * in the air when the run ends counts neither way. Only while a Play run plays
@@ -15,6 +18,10 @@
 
 import { recordable } from './records.js';
 
+/** What a 'pop' or a 'cut' was destroyed by when the player did it (a shot or a power-up); 'cut' may carry none. */
+export const PLAYER_BY = Object.freeze(['shot', 'still', 'chain', 'pierce', 'laser']);
+const byPlayer = (by) => PLAYER_BY.includes(by);
+
 export function createTally(cut) {
   const T = { hits: 0, passed: 0 };
   const words = new Set();
@@ -22,8 +29,8 @@ export function createTally(cut) {
   const reset = () => { T.hits = 0; T.passed = 0; words.clear(); };
   const offs = [
     cut.on('track', reset),
-    cut.on('pop', (e) => { if (!live() || !e) return; if (e.by === 'shot') T.hits++; else if (e.by === 'edge') T.passed++; }),
-    cut.on('cut', (e) => { if (live() && e && (e.by == null || e.by === 'shot')) T.hits++; }),
+    cut.on('pop', (e) => { if (!live() || !e) return; if (byPlayer(e.by)) T.hits++; else if (e.by === 'edge') T.passed++; }),
+    cut.on('cut', (e) => { if (live() && e && (e.by == null || byPlayer(e.by))) T.hits++; }),
     cut.on('wordcut', (e) => {
       if (!live() || !e) return;
       const id = String(e.id != null ? e.id : e.text);
