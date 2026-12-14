@@ -96,8 +96,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private VlcFrameSink? _sink;
         private WriteableBitmap? _fill;
         private bool _attention, _gracePaused, _graceConsumed, _safetyLengthArmed;
-        private volatile bool _closing, _didDuck;
-        internal bool HoldsAudioDuck => _didDuck && Scheduler.IsPlaying;
+        private volatile bool _closing;
+        private IDisposable? _duckLease;
+        internal bool HoldsAudioDuck => Volatile.Read(ref _duckLease) != null && Scheduler.IsPlaying;
         /// <summary>WPF _safetyTimer / _fallbackSafetyTimer: wall clock, length + 5 s (else the fallback).
         /// Only a grace pause suspends it; a voice pause (PausePrimary) does not.</summary>
         internal readonly ConditioningControlPanel.Services.Video.VideoSafetyDeadline SafetyDeadline = new();
@@ -502,7 +503,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             // WPF StartVideoPlayback prologue: duck other apps (one ref, released in CloseAll), sleep the
             // bouncing text, and arm the attention checks.
-            if (s.AudioDuckingEnabled && !_didDuck) { CoreAudio.Duck(s.DuckingLevel); _didDuck = true; }
+            if (s.AudioDuckingEnabled && Volatile.Read(ref _duckLease) == null)
+                Volatile.Write(ref _duckLease, CoreAudio.AcquireDuck(s.DuckingLevel, isAlive: () => HoldsAudioDuck));
             BouncingTextOverlay.PauseForVideo(true);
             // WPF VideoService.cs:3542-3550: windows are up and the duck is done; the pre-roll stall does not count.
             // WPF VideoService.Browser.cs:229-235 disarms: no native player to rescue. Stay unarmed but keep the 28 s escape hatch.
@@ -2081,7 +2083,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 _surfaces.Clear();
                 _fill?.Dispose();
                 _fill = null;
-                if (_didDuck && !retire) { _didDuck = false; CoreAudio.Unduck(); }
+                if (!retire && Interlocked.Exchange(ref _duckLease, null) is { } duckLease) duckLease.Dispose();
                 if (!retire) BouncingTextOverlay.PauseForVideo(false);
                 if (FillCount > 0) Log.Information("VideoService: blur fill {Avg:F3} ms/frame over {N} frames", FillMs / FillCount, FillCount);
             }

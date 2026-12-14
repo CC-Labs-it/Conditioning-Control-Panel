@@ -61,8 +61,10 @@ internal sealed class BrowserEnhancementDispatcher : IActionDispatcher, IEnhance
             if (_retired || CoreAudio.PlayStoppableProvider == null) return;
             foreach (var previous in _audioStops.ToArray()) { try { previous(); } catch { } }
             var ducked = duckOtherAudio && CoreSettings.Current.AudioDuckingEnabled;
-            if (ducked) CoreAudio.Duck(CoreSettings.Current.DuckingLevel);
-            var generation = CoreAudio.DuckGeneration;
+            int finishedFlag = 0;
+            var duckLease = ducked
+                ? CoreAudio.AcquireDuck(CoreSettings.Current.DuckingLevel, isAlive: () => Volatile.Read(ref finishedFlag) == 0)
+                : null;
             Action? stop = null;
             bool finished = false;
             var settings = CoreSettings.Current;
@@ -77,9 +79,10 @@ internal sealed class BrowserEnhancementDispatcher : IActionDispatcher, IEnhance
                 {
                     if (finished) return;
                     finished = true;
+                    Volatile.Write(ref finishedFlag, 1);
                     settings.PropertyChanged -= Follow;
                     if (stop != null) { _audioStops.Remove(stop); CompanionEffects.LeaveSoundSlot(stop); }
-                    if (ducked) CoreAudio.Unduck(generation);
+                    duckLease?.Dispose();
                 }
             }
             var gain = CoreAudio.SoundGain(volumePercent, settings.MasterVolume);

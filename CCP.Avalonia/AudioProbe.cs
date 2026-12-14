@@ -30,15 +30,14 @@ namespace ConditioningControlPanel.Avalonia
             var played = started.IsSet && finished.Wait(3000);
 
             var before = Volumes();
-            var gen = CoreAudio.DuckGeneration;
-            CoreAudio.Duck(80);
+            var duck = CoreAudio.AcquireDuck(80);
             Thread.Sleep(1000);
             var ducked = Volumes();
-            Console.WriteLine($"-- after Duck(80), generation {gen}:\n{SinkInputs()}");
-            CoreAudio.Unduck(gen);
+            Console.WriteLine($"-- after AcquireDuck(80):\n{SinkInputs()}");
+            duck.Dispose();
             Thread.Sleep(1000);
             var restored = Volumes();
-            Console.WriteLine($"-- after Unduck({gen}):\n{SinkInputs()}");
+            Console.WriteLine($"-- after Dispose():\n{SinkInputs()}");
 
             var duckOk = before.Length > 0 && ducked != before && restored == before;
             Console.WriteLine($"play: {(played ? "PASS" : "FAIL")}  duck/unduck: {(duckOk ? "PASS" : before.Length == 0 ? "FAIL (no other stream playing)" : "FAIL")}");

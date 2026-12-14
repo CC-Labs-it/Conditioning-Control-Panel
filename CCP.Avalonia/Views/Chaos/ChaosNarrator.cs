@@ -13,7 +13,9 @@ internal static class ChaosNarrator
     internal const int DuckStrength = 72, MinDwellMs = 2400, MaxDwellMs = 7000;   // WPF ChaosNarrator.cs:27-29
     internal static TimeProvider Clock { get; set; } = TimeProvider.System;
     private static readonly object _lock = new();
-    private static long _busyUntilTicks, _playGen, _duckGen = -1;
+    private static long _busyUntilTicks, _playGen;
+    private static IDisposable? _duckLease;
+    private static volatile bool _cardHoldingDuck;
     private static ITimer? _endTimer;
     private static Action? _stopAudio;
 
@@ -47,6 +49,7 @@ internal static class ChaosNarrator
         {
             _playGen++; stop = _stopAudio; _stopAudio = null;
             _endTimer?.Dispose(); _endTimer = null;
+            _cardHoldingDuck = false;
             Interlocked.Exchange(ref _busyUntilTicks, 0);
             EndDuckLocked();
         }
@@ -62,6 +65,7 @@ internal static class ChaosNarrator
         {
             gen = ++_playGen; prevStop = _stopAudio; _stopAudio = null;
             _endTimer?.Dispose(); _endTimer = null;
+            _cardHoldingDuck = !scheduleEnd;
             Interlocked.Exchange(ref _busyUntilTicks, Clock.GetUtcNow().UtcTicks + TimeSpan.FromMilliseconds(durMs + 200).Ticks);
             BeginDuckLocked();
             if (scheduleEnd) _endTimer = Clock.CreateTimer(_ => OnEnd(gen), null, TimeSpan.FromMilliseconds(durMs + 220), Timeout.InfiniteTimeSpan);
@@ -97,8 +101,8 @@ internal static class ChaosNarrator
     }
 
     // WPF ChaosNarrator.cs:125-137: duck once per speaking window; a later duck by someone else owns the restore.
-    private static void BeginDuckLocked() { if (_duckGen >= 0) return; CoreAudio.Duck(DuckStrength); _duckGen = CoreAudio.DuckGeneration; }
-    private static void EndDuckLocked() { if (_duckGen < 0) return; long gen = _duckGen; _duckGen = -1; CoreAudio.Unduck(gen); }
+    private static void BeginDuckLocked() { if (_duckLease != null) return; _duckLease = CoreAudio.AcquireDuck(DuckStrength, isAlive: () => IsPlaying || _cardHoldingDuck); }
+    private static void EndDuckLocked() { var lease = _duckLease; _duckLease = null; lease?.Dispose(); }
 
     /// <summary>WPF ChaosNarrator.cs:167-179: user assets then bundled, narrator/{key}.(mp3|wav).</summary>
     internal static string? ResolveAudio(string? key)
