@@ -31,7 +31,7 @@ test('the rise comes out of the corner: the light reaches inward as it brightens
   assert.ok(early > 0 && early < 0.4, 'early reach: ' + early);
   const atCorner = glowAt(1, 36, -30, early).hue, inward = glowAt(1, 18, -14, early).hue;
   assert.ok(atCorner > 0.99 && inward < 0.1, 'early on the light sits in the corner: ' + inward.toFixed(3));
-  assert.ok(glowAt(1, 18, -14, 1).hue > 0.4, 'and reaches inward once risen');
+  assert.ok(glowAt(1, 20, -16, 1).hue > 0.4, 'and reaches inward once risen');
   assert.equal(reaches.at(-1), 1);
 });
 

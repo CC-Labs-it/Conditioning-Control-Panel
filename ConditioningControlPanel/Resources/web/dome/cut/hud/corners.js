@@ -53,14 +53,17 @@
  * that a glow that comes from the bottom right/left color coded, till the power
  * up is used and while is used"). The burst at the hand is retired
  * (play/readyFx.js); the moment of ready is this glow now:
- *   - ANCHORED AT THE CORNER: the light is full from (CORNERS.azDeg,
- *     CORNERS.elDeg: 30 to the side and 24 down, about 38 degrees off the line
- *     of sight) all the way out to the lens's rim in the lower corner, and it
- *     fades inward toward the middle over about CORNERS.inDeg; it is no longer a
- *     blob floating 31 degrees out with darkness on its outer side. Pass 25's
- *     place (24 to the side, 20 down: the director, pass 24's rim glow went
- *     unseen) keeps 0.86 of the light it had (glowAt), so the lit body still
- *     covers where the owner has been seeing it
+ *   - ANCHORED AT THE CORNER: the light comes from the lens's lower corner
+ *     (CORNERS.azDeg, CORNERS.elDeg: 40 to the side and 32 down, about 50
+ *     degrees off the line of sight, the rim). It is full within CORNERS.fullDeg
+ *     of that corner and falls off in rings round it (a gaussian of
+ *     CORNERS.coreDeg) toward the middle, so it reads as light coming out of the
+ *     corner; it is no longer a blob floating 31 degrees out with darkness on
+ *     its outer side. Pass 25's place (24 to the side, 20 down: the director,
+ *     pass 24's rim-only glow went unseen) keeps 0.89 of the light it had
+ *     (glowAt), so the lit body still covers where the owner has been seeing it.
+ *     (A first try, full over a whole quarter past a point and faded by a box,
+ *     read in the stills as two hard-edged blocks: rings, not a box.)
  *   - THE RISE: at the moment of ready the light comes up out of the corner and
  *     reaches inward over CORNERS.riseS (0.6 s): its reach grows from
  *     CORNERS.reachMin of its size to all of it while it brightens (low motion:
@@ -71,24 +74,26 @@
  *     CORNERS.breathS (2 s: half a hertz, under the once a second the owner
  *     allows) that dips it by CORNERS.breathA; low motion holds it steady
  *   - when the power-up ends it fades out over CORNERS.fallS (0.5 s)
- * Each patch is CORNERS.outDeg + CORNERS.inDeg (44) degrees a side, head-locked,
- * its far side past the lens's rim; nothing inside CORNERS.clearDeg of the
- * centre. Still one draw for both corners, no texture, none at rest.
+ * Each patch is CORNERS.outDeg + CORNERS.inDeg (54) degrees a side, head-locked,
+ * its outer 16 degrees past the lens's rim; inside the lens its lit body is a
+ * quarter ring round the corner, half bright about 26 degrees from it and gone
+ * by CORNERS.inDeg; nothing inside CORNERS.clearDeg of the centre. Still one
+ * draw for both corners, no texture, none at rest.
  * ==========================================================================*/
 
 import { aimReady } from '../play/readyAim.js';
 import { cueLin } from './cueColours.js';
 
 export const CORNERS = Object.freeze({
-  azDeg: 30,            // pass 33: where the full light begins, degrees to the side of straight ahead (pass 25: 24, a floating blob) ...
-  elDeg: -24,           // ... and below it (pass 25: -20); about 38 degrees off the line of sight, full from there out to the rim
+  azDeg: 40,            // pass 33: the corner the light comes from, degrees to the side of straight ahead (pass 25: 24, a floating blob) ...
+  elDeg: -32,           // ... and below it (pass 25: -20); about 50 degrees off the line of sight, the lens's rim
   distM: 1.5,           // how far out it hangs (both eyes at that depth)
-  outDeg: 20,           // pass 33: the patch reaches this far past that point, toward the rim (full there) ...
-  inDeg: 24,            // ... and this far in toward the middle: 44 degrees a side
-  coreDeg: 16,          // the bright part's reach inward (gaussian, degrees): pass 25's place (24, -20) keeps 0.86 of its light
-  washDeg: 26,          // the soft wash's reach
-  washK: 0.6,           // the wash's share of the bright part's cover
-  inkDeg: 14,           // the dark under-wash's reach
+  outDeg: 16,           // pass 33: the patch reaches this far past the corner (beyond the rim) ...
+  inDeg: 38,            // ... and this far in toward the middle (54 degrees a side); the rings are gone by this far
+  fullDeg: 16,          // full light within this of the corner ...
+  coreDeg: 12,          // ... then falling off in rings (gaussian, degrees): pass 25's place (24, -20) keeps 0.89 of its light
+  edgeDeg: 8,           // the rings' last fade to nothing before inDeg (they are under 0.1 there already)
+  inkDeg: 10,           // the dark under-wash's fall-off past the full light
   clearDeg: 6,          // never inside this of the view's centre (the middle 12 degrees) ...
   clearSoftDeg: 9,      // ... fading in over this much more
   reachMin: 0.2,        // pass 33: the rise starts with the light this share of its reach, at the corner
@@ -165,24 +170,21 @@ export function coverOf(on, use = 0, breath = 0, low = false) {
 /**
  * The glow's shape at a point of the view (degrees from straight ahead: az right, el up) for side -1 / +1 and the rise's
  * reach (0..1: 0 the light just out of the corner, 1 all of it): { hue, ink } covers 0..1 before the fade and the gain
- * (the shader's own sums, for the tests). Pass 33: full at the corner and everywhere past it toward the rim, fading
- * inward toward the middle. Pure.
+ * (the shader's own sums, for the tests). Pass 33: full within fullDeg of the corner, then rings falling off toward the
+ * middle. Pure.
  */
 export function glowAt(side, az, el, reach = 1, place = CORNERS) {
   const pa = side * place.azDeg, pe = place.elDeg;
-  const u = side * (az - pa), v = pe - el;              // past the corner: u toward the side rim, v down
-  const iu = u < 0 ? -u : 0, iv = v < 0 ? -v : 0;       // only the way in toward the middle counts
-  const d2 = iu * iu + iv * iv;
+  const d = Math.hypot(az - pa, el - pe);
   const g = CORNERS.reachMin + (1 - CORNERS.reachMin) * clamp01(reach);
-  const core = Math.exp(-d2 / ((CORNERS.coreDeg * g) ** 2));
-  const wash = Math.exp(-d2 / ((CORNERS.washDeg * g) ** 2));
-  const inkG = Math.exp(-d2 / ((CORNERS.inkDeg * g) ** 2));
+  const e = Math.max(0, d - CORNERS.fullDeg * g);
+  const core = Math.exp(-((e / (CORNERS.coreDeg * g)) ** 2));
+  const inkG = Math.exp(-((e / (CORNERS.inkDeg * g)) ** 2));
   const r = Math.hypot(az, el);
   const clear = smooth((r - CORNERS.clearDeg) / CORNERS.clearSoftDeg);
-  const inner = 1 - smooth((Math.max(-u, -v) - (CORNERS.inDeg - 8)) / 8);
-  const outer = 1 - smooth((Math.max(u, v) - (CORNERS.outDeg - 5)) / 5);
-  const edge = inner * outer;
-  return { hue: clamp01((core + CORNERS.washK * wash) / (1 + CORNERS.washK)) * clear * edge, ink: inkG * clear * edge };
+  const out1 = Math.max(side * (az - pa), pe - el);   // how far past the corner, toward the side rim or down
+  const edge = (1 - smooth((d - (CORNERS.inDeg - CORNERS.edgeDeg)) / CORNERS.edgeDeg)) * (1 - smooth((out1 - (CORNERS.outDeg - 6)) / 6));
+  return { hue: core * clear * edge, ink: inkG * clear * edge };
 }
 
 /**
@@ -292,20 +294,17 @@ void main() {
   // pass 33: the rise's reach (the light comes out of the corner and reaches inward)
   float g = ${f3(CORNERS.reachMin)} + ${f3(1 - CORNERS.reachMin)} * mix(uR.y, uR.x, left);
   vec2 p = mix(uP.zw, uP.xy, left);
-  float sd = mix(1.0, -1.0, left);
-  // past the corner (toward the side rim, or down) is full; only the way in toward the middle fades
-  float u = sd * (vAng.x - p.x), v = p.y - vAng.y;
-  vec2 dd = vec2(max(-u, 0.0), max(-v, 0.0));
-  float d2 = dot(dd, dd);
-  float core = exp(-d2 / pow(${f3(CORNERS.coreDeg)} * g, 2.0));
-  float wash = exp(-d2 / pow(${f3(CORNERS.washDeg)} * g, 2.0));
-  float inkG = exp(-d2 / pow(${f3(CORNERS.inkDeg)} * g, 2.0));
+  // full near the corner, then rings falling off toward the middle
+  float d = length(vAng - p);
+  float e = max(d - ${f3(CORNERS.fullDeg)} * g, 0.0);
+  float core = exp(-pow(e / (${f3(CORNERS.coreDeg)} * g), 2.0));
+  float inkG = exp(-pow(e / (${f3(CORNERS.inkDeg)} * g), 2.0));
   // never over the middle of the view, and nothing at the patch's own edge (no shape to read)
   float clear = smoothstep(${f3(CORNERS.clearDeg)}, ${f3(CORNERS.clearDeg + CORNERS.clearSoftDeg)}, length(vAng));
-  float inner = 1.0 - smoothstep(${f3(CORNERS.inDeg - 8)}, ${f3(CORNERS.inDeg)}, max(-u, -v));
-  float outer = 1.0 - smoothstep(${f3(CORNERS.outDeg - 5)}, ${f3(CORNERS.outDeg)}, max(u, v));
-  float edge = inner * outer;
-  float hue = clamp((core + ${f3(CORNERS.washK)} * wash) / ${f3(1 + CORNERS.washK)}, 0.0, 1.0) * clear * edge;
+  float sd = mix(1.0, -1.0, left);
+  float out1 = max(sd * (vAng.x - p.x), p.y - vAng.y);   // how far past the corner, toward the side rim or down
+  float edge = (1.0 - smoothstep(${f3(CORNERS.inDeg - CORNERS.edgeDeg)}, ${f3(CORNERS.inDeg)}, d)) * (1.0 - smoothstep(${f3(CORNERS.outDeg - 6)}, ${f3(CORNERS.outDeg)}, out1));
+  float hue = core * clear * edge;
   float ai = clamp(inkG * clear * edge * mix(uInk.y, uInk.x, left) * min(k / ${f3(CORNERS.base)}, 1.0), 0.0, 0.95);
   float ac = clamp(hue * k, 0.0, 1.0);
   // the hue over its own dark under-wash, as one plain-alpha colour (the ink first, the hue over it)

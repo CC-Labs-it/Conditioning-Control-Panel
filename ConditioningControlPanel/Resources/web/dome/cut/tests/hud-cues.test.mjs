@@ -36,54 +36,54 @@ const readyCut = (still, laser) => ({ phase: 'play', flowOn: true, theater: fals
   still: { ready: still, on: false, catching: false }, laser: { ready: laser, on: false } });
 
 // ---- where the corners hang -------------------------------------------------------------------------------------------
-test('pass 33 (was pass 25\'s brightest point at 24 / 20): the full light begins 30 to the side and 24 down, 1.5 m out, the patch 44 degrees a side', () => {
-  assert.equal(CORNERS.azDeg, 30); assert.equal(CORNERS.elDeg, -24);
+test('pass 33 (was pass 25\'s brightest point at 24 / 20): the light comes from the lens corner 40 to the side and 32 down, 1.5 m out, the patch 54 degrees a side', () => {
+  assert.equal(CORNERS.azDeg, 40); assert.equal(CORNERS.elDeg, -32);
   for (const side of [-1, 1]) {
     const c = cornerCentre(side);
     const L = Math.hypot(c.x, c.y, c.z);
     assert.ok(Math.abs(L - CORNERS.distM) < 1e-9 && CORNERS.distM >= 1.2 && CORNERS.distM <= 2, 'comfortable depth, not at the lens');
     assert.ok(Math.sign(c.x) === side, 'on its own side (left is the slow-mo)');
-    assert.ok(Math.abs(Math.atan2(c.x, -c.z) * DEG - side * 30) < 1e-6);
-    assert.ok(Math.abs(Math.asin(c.y / L) * DEG + 24) < 1e-6);
+    assert.ok(Math.abs(Math.atan2(c.x, -c.z) * DEG - side * 40) < 1e-6);
+    assert.ok(Math.abs(Math.asin(c.y / L) * DEG + 32) < 1e-6);
     const off = Math.acos(-c.z / L) * DEG;
-    assert.ok(off > 34 && off < 42, 'inside a Quest 3 lens (pass 24 was about 50): ' + off.toFixed(1));
+    assert.ok(off > 46 && off < 54, 'the corner sits at the lens rim; the lit body reaches in to pass 25 place (next test): ' + off.toFixed(1));
     // the patch: points of the sphere round the head, from inDeg inside that point to outDeg past it, toward the rim
     const { pts, ang } = cornerPatch(side);
     assert.equal(pts.length, (CORNERS.grid + 1) ** 2);
     for (const p of pts) assert.ok(Math.abs(Math.hypot(...p) - CORNERS.distM) < 1e-9, 'on the sphere (one depth)');
     const azs = ang.map((a) => a[0] * side), els = ang.map((a) => a[1]);
-    assert.ok(Math.abs(Math.min(...azs) - (30 - CORNERS.inDeg)) < 1e-9 && Math.abs(Math.max(...azs) - (30 + CORNERS.outDeg)) < 1e-9);
-    assert.ok(Math.abs(Math.max(...els) - (-24 + CORNERS.inDeg)) < 1e-9 && Math.abs(Math.min(...els) - (-24 - CORNERS.outDeg)) < 1e-9);
-    assert.ok(CORNERS.inDeg + CORNERS.outDeg <= 48, 'a small patch, never a layer across the view');
+    assert.ok(Math.abs(Math.min(...azs) - (40 - CORNERS.inDeg)) < 1e-9 && Math.abs(Math.max(...azs) - (40 + CORNERS.outDeg)) < 1e-9);
+    assert.ok(Math.abs(Math.max(...els) - (-32 + CORNERS.inDeg)) < 1e-9 && Math.abs(Math.min(...els) - (-32 - CORNERS.outDeg)) < 1e-9);
+    assert.ok(CORNERS.inDeg + CORNERS.outDeg <= 56, 'a corner patch, never a layer across the view');
   }
 });
 
 test('pass 33 (was pass 25\'s blob): full from the corner out, fading inward, pass 25\'s place still lit, gone before the middle 12 degrees', () => {
   for (const side of [-1, 1]) {
-    assert.ok(glowAt(side, side * 30, -24).hue > 0.99, 'full where the light begins');
-    assert.ok(glowAt(side, side * 38, -32).hue > 0.99, 'and past it toward the rim (out of the corner, no dark outer side)');
+    assert.ok(glowAt(side, side * 40, -32).hue > 0.99 && glowAt(side, side * 30, -24).hue > 0.99, 'full at the corner and near it');
+    assert.ok(glowAt(side, side * 46, -38).hue > 0.99, 'and past it toward the rim (out of the corner, no dark outer side)');
     const at25 = glowAt(side, side * 24, -20).hue;
     assert.ok(at25 > 0.8, 'pass 25\'s place keeps most of its light: ' + at25.toFixed(3));
-    const half = glowAt(side, side * 12, -10).hue;
-    assert.ok(half > 0.1 && half < at25, 'half way to the middle: ' + half.toFixed(3));
+    const half = glowAt(side, side * 18, -14).hue;
+    assert.ok(half > 0.2 && half < at25, 'further in, falling off: ' + half.toFixed(3));
     for (const [az, el] of [[0, 0], [side * 4, -4], [0, -6], [side * 6, 0], [side * 3, -5]]) {
       assert.equal(glowAt(side, az, el, 1).hue, 0, 'never in the middle 12 degrees: ' + az + ',' + el);
       assert.equal(glowAt(side, az, el, 1).ink, 0);
     }
     assert.ok(glowAt(side, side * 7, -6).hue < 0.05, 'nearly nothing just outside it');
     // nothing at the patch's own edges (no shape to read)
-    assert.ok(glowAt(side, side * (30 - CORNERS.inDeg), -20).hue < 1e-6 && glowAt(side, side * 30, -24 - CORNERS.outDeg).hue < 1e-6);
+    assert.ok(glowAt(side, side * (40 - CORNERS.inDeg), -32).hue < 1e-6 && glowAt(side, side * 40, -32 - CORNERS.outDeg).hue < 1e-6 && glowAt(side, side * (40 + CORNERS.outDeg), -32).hue < 1e-6);
     assert.ok(glowAt(side, side * 26, -22).ink > 0.5, 'shade under the hue');
   }
   assert.ok(CORNERS.inkR > CORNERS.inkL && CORNERS.inkR >= 0.5, 'the stronger under-wash under the orange (a gold room)');
 });
 
 test('pass 25: the address knobs cornerdeg=<side>,<down> and cornergain=<n>', () => {
-  assert.deepEqual(cornerKnobs(''), { azDeg: 30, elDeg: -24, gain: 1 });   // pass 33: was 24, -20
+  assert.deepEqual(cornerKnobs(''), { azDeg: 40, elDeg: -32, gain: 1 });   // pass 33: was 24, -20
   assert.deepEqual(cornerKnobs('cornerdeg=30,15&cornergain=1.5'), { azDeg: 30, elDeg: -15, gain: 1.5 });
-  assert.deepEqual(cornerKnobs(new URLSearchParams('cornerdeg=18')), { azDeg: 18, elDeg: -24, gain: 1 });
+  assert.deepEqual(cornerKnobs(new URLSearchParams('cornerdeg=18')), { azDeg: 18, elDeg: -32, gain: 1 });
   assert.deepEqual(cornerKnobs('cornerdeg=99,-99&cornergain=9'), { azDeg: CORNER_KNOBS.sideMax, elDeg: -CORNER_KNOBS.downMax, gain: CORNER_KNOBS.gainMax });
-  assert.deepEqual(cornerKnobs('cornerdeg=x,y&cornergain=nope'), { azDeg: 30, elDeg: -24, gain: 1 }, 'unreadable: as built');
+  assert.deepEqual(cornerKnobs('cornerdeg=x,y&cornergain=nope'), { azDeg: 40, elDeg: -32, gain: 1 }, 'unreadable: as built');
   assert.equal(cornerKnobs('cornergain=0').gain, CORNER_KNOBS.gainMin);
   // the knobs move the brightest point
   const p = { azDeg: 30, elDeg: -15, gain: 1 };
