@@ -9924,5 +9924,7 @@
   "promo_minutes": "min",
   "promo_spot_eyebrow": "partner offer",
   "promo_spot_btn_code": "Copy code and open",
-  "promo_spot_btn_open": "Open the offer"
+  "promo_spot_btn_open": "Open the offer",
+  "setting_promo_after_update": "Show the partner offer after an update",
+  "tooltip_promo_after_update": "The first launch after an update opens Home on the partner offer, when there is one. Normal launches never do."
 }

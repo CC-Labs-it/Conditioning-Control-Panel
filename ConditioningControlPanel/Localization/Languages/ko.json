@@ -9154,5 +9154,7 @@
   "promo_minutes": "분",
   "promo_spot_eyebrow": "파트너 혜택",
   "promo_spot_btn_code": "코드 복사하고 열기",
-  "promo_spot_btn_open": "혜택 열기"
+  "promo_spot_btn_open": "혜택 열기",
+  "setting_promo_after_update": "업데이트 후 파트너 혜택 보기",
+  "tooltip_promo_after_update": "업데이트 후 첫 실행 때 파트너 혜택이 있으면 홈에서 그 카드를 열어요. 평소 실행에서는 열지 않아요."
 }

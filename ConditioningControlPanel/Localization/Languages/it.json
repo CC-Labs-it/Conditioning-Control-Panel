@@ -9906,5 +9906,7 @@
   "promo_minutes": "min",
   "promo_spot_eyebrow": "offerta partner",
   "promo_spot_btn_code": "Copia il codice e apri",
-  "promo_spot_btn_open": "Apri l'offerta"
+  "promo_spot_btn_open": "Apri l'offerta",
+  "setting_promo_after_update": "Mostra l'offerta partner dopo un aggiornamento",
+  "tooltip_promo_after_update": "Il primo avvio dopo un aggiornamento apre la Home sull'offerta partner, se ce n'è una. Gli avvii normali non lo fanno mai."
 }

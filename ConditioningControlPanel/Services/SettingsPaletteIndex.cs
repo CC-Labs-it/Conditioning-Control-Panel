@@ -797,6 +797,8 @@ namespace ConditioningControlPanel.Services
             Setting("patch_notes", "set2_btn_view_patch_notes", "📰", "updates",
                     new[] { "BtnViewPatchNotes", "TxtPatchNotes" }, "set2_section_updates",
                     "patch notes changelog whats new");
+            Setting("promo_after_update", "setting_promo_after_update", "🎟️", "updates",
+                    new[] { "ChkPromoAfterUpdate" }, "set2_section_updates", "partner offer promo code ad after update");
 
             // ---- the 2026-10-06 rework's new pages ---------------------------------------
             AddNavRework(list);

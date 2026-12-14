@@ -9154,5 +9154,7 @@
   "promo_minutes": "min",
   "promo_spot_eyebrow": "oferta de un socio",
   "promo_spot_btn_code": "Copiar código y abrir",
-  "promo_spot_btn_open": "Abrir la oferta"
+  "promo_spot_btn_open": "Abrir la oferta",
+  "setting_promo_after_update": "Mostrar la oferta del socio tras una actualización",
+  "tooltip_promo_after_update": "El primer inicio tras una actualización abre Inicio en la oferta del socio, si hay una. Los inicios normales nunca lo hacen."
 }
