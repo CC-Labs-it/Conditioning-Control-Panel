@@ -46,6 +46,7 @@ internal static class Win32Window
     internal static bool DenyMouseActivate(TopLevel window)
     {
         if (Hwnd(window) == IntPtr.Zero) return false;
+        Win32Overlay.NoteOwnAnswerHook(window);   // MA_NOACTIVATE: the overlay z-order hook must never come after this one
         Win32Properties.AddWndProcHookCallback(window, (IntPtr _, uint msg, IntPtr _, IntPtr _, ref bool handled) => MouseActivate(msg, ref handled));
         return true;
     }

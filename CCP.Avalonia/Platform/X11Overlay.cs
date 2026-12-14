@@ -810,6 +810,16 @@ internal static class X11Overlay
         if (global::ConditioningControlPanel.Avalonia.Views.Windows.EmergencyExitWindow.Current is { } exit) yield return exit;
     }
 
+    /// <summary>The <see cref="KeptOnTop"/> surfaces that are visible and topmost, as Windows HWNDs (empty elsewhere),
+    /// for the overlay z-order hook (<see cref="Win32Overlay.UnderKept"/>, preview bug 51).</summary>
+    internal static IReadOnlyList<IntPtr> KeptOnTopHandles()
+    {
+        var handles = new List<IntPtr>();
+        foreach (var w in KeptOnTop())
+            if (w is Window { IsVisible: true, Topmost: true } && TryGet(w, OverlayBackend.Win32, out var hwnd)) handles.Add(hwnd);
+        return handles;
+    }
+
     /// <summary>Raise every <see cref="KeptOnTop"/> surface back over whatever was just raised or shown, in order.
     /// A raise of one of those surfaces lifts nothing (lifting the cards after the exit would cover the exit).</summary>
     internal static void LiftKeptOnTop(TopLevel? except = null)
