@@ -541,7 +541,8 @@ export function choreograph({ level = null, plan, grid = null, beats, per = 4, d
     for (const i of order) { if (want.size >= B) break; if (canBubble(i) && !calm(i)) want.add(i); }
     for (const i of E) {
       const t = want.has(i) ? 'bubble' : 'card';
-      type[i] = t === 'bubble' ? (canBubble(i) ? 'bubble' : plan[i].type) : (canCard(i) || calm(i) ? 'card' : plan[i].type);
+      // pass 31 (LEVELS): a hold's target becomes a card only where a card's float still fits before the end, as any other
+      type[i] = t === 'bubble' ? (canBubble(i) ? 'bubble' : plan[i].type) : (canCard(i) ? 'card' : plan[i].type);
     }
     if (isFirst) for (const i of E) sc.typeAt.set(eighth(i), type[i]);
   }
