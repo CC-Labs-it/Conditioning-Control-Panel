@@ -355,7 +355,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       mark: -1, popT: Infinity, fin: false, o0: V(), hd: V(), hf: V(),   // pass 20 (STILL): a mark's place, its pop time, its comet
       hs: 0, hu: 0, s0: 0, sh: 0,   // pass 24 (STILL): its hold's start and end, its share of the way at that end, now
       sliced: false, line: { a: V(), b: V() },   // pass 22 (BLADE): a laser mark on a card keeps its stroke for the release
-      bar: false, mid: '' });   // pass 25 (TARGETS): it flies at a barred card (one of up to three); its mark's own id
+      bar: false, mid: '',   // pass 25 (TARGETS): it flies at a barred card (one of up to three); its mark's own id
+      landing: false });   // pass 31 (FX): its hit is playing now (its record is still read), so no new shot may take it
   }
   const markQ = [];   // pass 20 (STILL): the contract's 'markpop' events, played in the frame after the shots move
   const jolts = [];
@@ -980,9 +981,10 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   function wordClaimed(id) { for (const f of flights) if (f.live && f.type === 'word' && f.wid === id) return true; return false; }
   // pass 20 (BUFF): flight (s, else the shot's own), by ('shot' | 'pierce' | 'chain'), steer (false: it rides another's shot, or none)
   function launch(shot, type, ref, wid, point, s, j, t, theater, flight = 0, by = 'shot', steer = true) {
-    let f = flights.find((q) => !q.live);
+    let f = null;
+    for (let i = 0; i < flights.length && !f; i++) if (!flights[i].live && !flights[i].landing) f = flights[i];   // pass 31 (FX): never one still landing
     // pass 20 (STILL): a mark's flight waits for its pop and is never the one taken
-    if (!f) { f = flights.reduce((m, q) => (q.mark >= 0 ? m : !m || m.mark >= 0 || q.age / (q.flight || 1) > m.age / (m.flight || 1) ? q : m), null); landShot(f); }
+    if (!f) { f = flights.reduce((m, q) => (q.mark >= 0 || q.landing ? m : !m || m.mark >= 0 || q.age / (q.flight || 1) > m.age / (m.flight || 1) ? q : m), null); landShot(f); }
     f.mark = -1; f.popT = Infinity; f.fin = false;
     f.live = true; f.age = 0; f.fresh = true; f.flight = flight > 0 ? flight : flightTime(shot.len); f.shot = shot; f.seq = shot ? shot.seq : -1;
     f.by = by; f.steer = steer; f.hop = 0; f.arc = null; f.sliced = false;
@@ -1023,6 +1025,10 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   /** Pass 25 (TARGETS): a shot at a barred card landed or was let go: the card may take another. */
   function unbar(f) { if (f.bar) { f.bar = false; if (f.ref && f.ref.id === f.id && f.ref.inbound > 0) f.ref.inbound--; } }
   function landShot(f) {
+    f.landing = true;   // pass 31 (FX): a chain's hop launched by this hit's own 'pop' or 'cut' must not take this record
+    try { landHit(f); } finally { f.landing = false; }
+  }
+  function landHit(f) {
     f.live = false;
     unbar(f);
     if (f.ref && f.ref.claim === f) f.ref.claim = null;
@@ -1127,9 +1133,12 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     if (by === 'laser') rel.payload = false;
     freeMark(f, true);
     st.still.pops++; if (rel.payload) st.still.payloads++;
-    if (type === 'bubble') { if (ref.state === 'live' && ref.id === id) shootBubble(ref, pt, f.s, j, ref.e, by, mul, rel); }
-    else if (type === 'card') { if (ref.state === 'up' && ref.id === id) shootCard(ref, pt, f.s, j, by, mul, rel, line); }
-    else shootWord({ id: wid }, pt, f.s, j, by, mul, rel);
+    f.landing = true;   // pass 31 (FX): its record (f.s) is read by the hit below
+    try {
+      if (type === 'bubble') { if (ref.state === 'live' && ref.id === id) shootBubble(ref, pt, f.s, j, ref.e, by, mul, rel); }
+      else if (type === 'card') { if (ref.state === 'up' && ref.id === id) shootCard(ref, pt, f.s, j, by, mul, rel, line); }
+      else shootWord({ id: wid }, pt, f.s, j, by, mul, rel);
+    } finally { f.landing = false; }
   }
   function popMarks() { for (let q = 0; q < markQ.length; q++) popMark(markQ[q]); markQ.length = 0; }
   /** The sound's wait for an early on-beat press, less the time the shot already flew. */
