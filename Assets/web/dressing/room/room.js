@@ -206,9 +206,13 @@ function startHair(pieces) {
   for (const r of st.hairIndex.defaults?.rules || []) if (pieces.includes(r.whenWorn) && cat.has('h:' + r.hair)) return 'h:' + r.hair;
   return 'h:own';
 }
+// Her resting mood (the Face tab): part of a look, saved with it when it is not the soft smile she starts with.
+const START_MOOD = 'softSmile';
+const knownMood = (id) => { try { return (st.life?.list()?.emotions || []).some((e) => (typeof e === 'string' ? e : e.id ?? e.name) === id); } catch { return false; } };
+const restMood = () => { try { st.life?.setEmotion(look.mood); } catch { /* fine */ } };
 function defaultLook() {
   const pieces = [...(sets.find((s) => s.id === 's:' + START_OUTFIT)?.pieces || [])].filter((id) => !cat.get(id).base);
-  return { pieces, hair: startHair(pieces), hairColor: HAIR_PRESETS[0].hex, eye: null, tints: {}, mk: {}, body: {}, face: {}, mood: 'softSmile' };
+  return { pieces, hair: startHair(pieces), hairColor: HAIR_PRESETS[0].hex, eye: null, tints: {}, mk: {}, body: {}, face: {}, mood: START_MOOD };
 }
 const clone = (o) => JSON.parse(JSON.stringify(o));
 let look = null, start = null;
@@ -1052,6 +1056,7 @@ function wearSlot(i, node) {
   if (!l) return;
   look = l;
   setMorphsNow();
+  restMood();
   afterChange('look', 'full', node);
 }
 
@@ -1308,7 +1313,8 @@ function shuffle() {
 // ============================================================ saving what she wears: the look record
 // The record (Core Avatar3dLookRecord, fixed): { v:1, look:'<look id>'|'w:<wear set id>'|'custom', parts:[part ids and
 // 'w:<wear id>'], hair:'own'|'<hair id>', tints:{ hair, eyes, <tintable part id>: '#rrggbb' }, morphs:{ <shape>: 0..1 } }.
-// Her mood is not part of it. Ids her files do not know are dropped when a record is put on her.
+// mood:'<emotion id>' is added last when she rests in anything but the soft smile she starts with (Mort 2026-12-14:
+// an outfit lost its resting mood). Ids her files do not know are dropped when a record is put on her.
 let savedRec = null;           // a record init brought before her files had loaded
 let lastSent = null, saveTimer = 0;
 const MK_KEYS = ['skin', 'nails', 'lips', 'blush', 'shadow'];   // record tints keys for her skin and makeup
@@ -1323,7 +1329,9 @@ function toRecord(l) {
   for (const k of MK_KEYS) if (l.mk?.[k]) tints[k] = String(l.mk[k]).toLowerCase();
   const morphs = {};
   for (const [k, v] of Object.entries({ ...l.body, ...l.face })) if (v > 0.0005) morphs[k] = Math.min(1, +v.toFixed(3));
-  return { v: 1, look: set ? set.id.slice(2) : 'custom', parts, hair: (l.hair || 'h:own').slice(2), tints, morphs };
+  const rec = { v: 1, look: set ? set.id.slice(2) : 'custom', parts, hair: (l.hair || 'h:own').slice(2), tints, morphs };
+  if (l.mood && l.mood !== START_MOOD) rec.mood = l.mood;
+  return rec;
 }
 function fromRecord(rec) {
   if (!rec || rec.v !== 1 || !st) return null;
@@ -1345,6 +1353,7 @@ function fromRecord(rec) {
     if (!(k in zeroMorphs) || typeof v !== 'number' || !(v > 0)) continue;
     (bodyNames.has(k) ? l.body : l.face)[k] = Math.min(1, v);
   }
+  if (typeof rec.mood === 'string' && knownMood(rec.mood)) l.mood = rec.mood;
   return l;
 }
 // The host's saved record: put it on her now (or at load, when her files are not in yet). The open starts from it,
@@ -1355,6 +1364,7 @@ function wearSaved(rec) {
   if (l && keyOf(l) !== keyOf(look)) {
     look = l;
     setMorphsNow();
+    restMood();
     applyAll().then(hairThumbsIfStale);
   }
   start = clone(look);
