@@ -97,6 +97,15 @@ export function wildPlan(W, seed, at, popAt, t1, az, el, inLimit = null) {
   return n;
 }
 
+/**
+ * Pass 32 (PLAY; the owner's pick "wild cards obey low motion"): whether a wild card darts at all. In low motion it
+ * glides its own way with no darts and no trail; its purple look, its points and its still window are unchanged.
+ */
+export function wildDarts(low) { return !low; }
+
+/** Pass 32: low motion switched on while a card is in the air: no dart starts any more (the one under way lands). */
+export function wildCalm(W) { if (W && W.i < W.n) W.i = W.n; return W; }
+
 /** The ease of a dart: off at once, landing softly (a quick move, eased). */
 export function dartEase(u) { const x = u <= 0 ? 0 : u >= 1 ? 1 : u; const y = 1 - x; return 1 - y * y * y; }
 

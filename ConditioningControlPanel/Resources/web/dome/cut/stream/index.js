@@ -515,6 +515,7 @@ export async function mount({ THREE, renderer, scene, field, xr, cut, boot, para
 
   function finish(by) {
     if (cut.phase !== 'play') return;
+    if (typeof cut.settle === 'function') cut.settle();   // pass 32 (PLAY): a running hold's marks pop and pay before the score is read
     const v = S.video;
     S.endedBy = by;
     if (v) { try { v.pause(); } catch (e) { /* ignore */ } }

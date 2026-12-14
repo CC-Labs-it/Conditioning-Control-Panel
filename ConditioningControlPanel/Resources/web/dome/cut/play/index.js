@@ -192,7 +192,7 @@ import {
   travelEnd, cardPath, growAt, edgeLook, EDGE_S, FLIGHT, aimBall, aimBox, aimR, betterAim, AIM, floatLook, FLOAT, farK, ghostShot,
   pitchFor, soundDelay, hapticsFor, shakeAmp, shakeAt, SHAKE, struckAmp, STRUCK, sparkCount, clamp01, seeded, RIPEN,
   approachEnd, powerAt, approachR, approachAt, flashArrive, POWER,
-  farStart, approachShare, flashOut, figureBow, figureSalt,
+  farStart, approachShare, flashOut, figureBow, figureSalt, CARD_GROW, nudgeM,
 } from './rules.js';
 import { createShots, streakK, popScale, flightTime, FEEL } from './shotFx.js';   // pass 15 (JUICE): the shot you can see, and the feel table
 import { BUFF, CHAIN, PIERCE, aimWide, snapDelay, rushTarget, approach, ease, chainNear, pierceAt, createStream } from './buff.js';   // pass 20 (BUFF): Rush's shots
@@ -203,7 +203,7 @@ import { createCards, CARD } from './cards.js';
 // pass 25 (lane TARGETS): the two special cards
 import { variantOf, forcedVariant } from '../core/variants.js';
 import { BARRED_LASER, FULL_MASK, barAt, topBar, barsLeft, barRows } from './barred.js';
-import { WILD, makeDarts, wildPlan, wildSeed, wildGo } from './wild.js';
+import { WILD, makeDarts, wildPlan, wildSeed, wildGo, wildDarts, wildCalm } from './wild.js';
 import { specialMul } from './rules.js';
 import { inPlanLimit, SPREAD } from '../sync/plan.js';
 import { createText } from './text.js';
@@ -682,7 +682,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     c.away = 0;
     cardSeq++;
     // pass 25 (TARGETS): a wild card's darts, dealt now from the entry alone (the same on every run)
-    if (c.variant === 2) { wildPlan(c.wild, wildSeed(e), e.at, e.popAt, c.t1, e.az, e.el, inPlanLimit); copy(c.wlast, c.from); }
+    // pass 32 (PLAY): low motion deals a wild card no darts, so it glides its own way (its look and points stay)
+    if (c.variant === 2 && wildDarts(isLow())) { wildPlan(c.wild, wildSeed(e), e.at, e.popAt, c.t1, e.az, e.el, inPlanLimit); copy(c.wlast, c.from); }
     if (c.variant && !auto && cut.phase === 'play') teach.onSpecial(vn);
     c.age = 0; c.flash = 0; c.born = frames;
     c.ghost = ghostFor(e.at, e.popAt, c.endAt);
@@ -690,7 +691,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     placeCard(c, t);
     st.spawned++; st.cards++;
     if (e.aimed) st.aimed++;
-    if (c.birthS > 0) bornAt(c.pos, Math.hypot(CARD.hw, CARD.hh) * deckScale(growAt(0) * BIRTH.popTo), c.birthS, c.birthK, 'card');
+    if (c.birthS > 0) bornAt(c.pos, Math.hypot(CARD.hw, CARD.hh) * deckScale(growAt(0) * BIRTH.popTo) * CARD_GROW, c.birthS, c.birthK, 'card');   // pass 32: its birth's pop fits the larger card
     cut.emit('spawn', { id: c.id, type: 'card', kind: null, at: e.at, popAt: e.popAt, point: { x: c.pos.x, y: c.pos.y, z: c.pos.z } });
     return c;
   }
@@ -759,12 +760,14 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     faceFrame(c.pos, c.r, c.u, c.f);
     c.wdist = distEye(c.pos);
     _wc = c;
+    const calm = !wildDarts(isLow());   // pass 32: low motion switched on mid-flight: no new dart, the one under way lands, no trail
+    if (calm) wildCalm(W);
     if (wildGo(W, t, wildOk)) st.special.darts++;
     const dx = c.wdist * Math.tan(W.az * DEG25), dy = c.wdist * Math.tan(W.el * DEG25);
     c.pos.x += c.r.x * dx + c.u.x * dy; c.pos.y += c.r.y * dx + c.u.y * dy; c.pos.z += c.r.z * dx + c.u.z * dy;
     c.wheat = W.moving ? 1 - 0.5 * W.k : Math.max(0, c.wheat - 0.12);
     // the trail: small particles from the old place to the new one, only while a dart is under way
-    if (W.moving && cut.phase === 'play' && c.born !== frames) {
+    if (W.moving && !calm && cut.phase === 'play' && c.born !== frames) {
       const mx = c.pos.x - c.wlast.x, my = c.pos.y - c.wlast.y, mz = c.pos.z - c.wlast.z;
       const moved = Math.hypot(mx, my, mz);
       if (moved > 1e-4 && moved < 1.5) {
@@ -803,6 +806,12 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       if (c.src === 'lone') ripen(t, c.at, c.popAt, c.look); else { c.look.ringA = 0; c.look.ripe = 1; }
     }
     if (c.variant === 2 && c.wild.n) wildPlace(c, t);   // pass 25 (TARGETS): the wild card's darting offset
+    // pass 32 (PLAY): pushed along its own ray from the eye by its layer's share, so two cards on one spot never share a surface
+    const nk = nudgeM(c.layer);
+    if (nk > 0) {
+      const nx = c.pos.x - eye.x, ny = c.pos.y - eye.y, nz = c.pos.z - eye.z, nL = Math.hypot(nx, ny, nz);
+      if (nL > 1e-6) { c.pos.x += nx / nL * nk; c.pos.y += ny / nL * nk; c.pos.z += nz / nL * nk; }
+    }
     faceFrame(c.pos, c.r, c.u, c.f);
     if (c.path.spin) { rotAbout(c.r, c.f, c.path.spin); rotAbout(c.u, c.f, c.path.spin); }
     c.fade = 1; c.glow = 0; c.pop = 0;
@@ -814,7 +823,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       if (c.src === 'lone' && c.bl.glow > 0 && !c.bl.done) c.glow = Math.max(c.glow, Math.min(1, c.bl.glow));   // round 10: its birth's glow
       share *= 1 + 0.03 * beatPulse * motionK();
     }
-    c.scale = deckScale(share);
+    c.scale = deckScale(share) * CARD_GROW;   // pass 32 (PLAY): every flying card target 10 % larger (hit area, bars, glow, halves read it)
   }
 
   function clearAll() {
@@ -1106,7 +1115,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     for (const m of e.marks) { const f = markFlight(m.type, m.id); if (f) f.popT = Number(m.at); }
     payloadId = payloadMark(e.marks, bubbleKind);
   }));
-  offs.push(cut.on('markpop', (e) => { if (e) markQ.push(e); }));
+  // pass 32 (PLAY): a mark the level's end pops (end: true) is paid in this same call, before the results card reads the score
+  offs.push(cut.on('markpop', (e) => { if (!e) return; markQ.push(e); if (e.end) popMarks(); }));
   offs.push(cut.on('still', (e) => {
     if (!e) return;
     if (e.on) { st.still.starts++; return; }
@@ -2586,7 +2596,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
             // pass 25 (TARGETS): its variant, the bars left, the shots flying at a barred card, a wild card's dart
             variant: c.variant === 1 ? 'barred' : c.variant === 2 ? 'wild' : null, bars: barsLeft(c.mask), inbound: c.inbound,
             darting: c.variant === 2 && c.wild.moving, darts: c.variant === 2 ? c.wild.n : 0, dart: c.variant === 2 ? c.wild.i : 0, offAz: c.variant === 2 ? c.wild.az : 0, offEl: c.variant === 2 ? c.wild.el : 0,
-            ux: c.u.x, uy: c.u.y, uz: c.u.z };
+            ux: c.u.x, uy: c.u.y, uz: c.u.z, layer: c.layer };   // pass 32: its picture layer (the nudge reads it)
           onCanvas(c.pos, o, rect);
           return o;
         }),
