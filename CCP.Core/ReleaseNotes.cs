@@ -20,6 +20,10 @@ namespace ConditioningControlPanel
             "- the Dressing Room fills its frame after the window is maximised, and maximising a Deeper video on three or more monitors no longer switches a monitor off.\n" +
             "- in chess, a dragged piece lands on the square under the cursor.\n" +
             "- Settings now says to run a game in borderless windowed mode when the effects do not show over the game.\n" +
+            "- a lock card stays readable on top of the bouncing text, pink filter, spiral and bubbles on every monitor, and covers the whole screen on a second monitor with a different scale.\n" +
+            "- in the Dressing Room, a saved outfit keeps the resting mood.\n" +
+            "- in the Deeper player, blink rules work in the first video opened after the app starts.\n" +
+            "- when several sounds lower other apps at once, the other apps come back to their own volume when the last sound ends.\n" +
             "- the delete account warning says in capitals that there is no undo.\n" +
             "- a pile of smaller repairs from the tester rounds: the in-app browser after a maximise, EMI no longer covering the Clear button, snow on the Skill Tree icons, and the fog trail behind the bouncing words.\n" +
             "\n" +

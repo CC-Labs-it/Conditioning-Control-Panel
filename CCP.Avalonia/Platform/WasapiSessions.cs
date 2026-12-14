@@ -21,8 +21,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal static WasapiSessions Collect()
         {
             var scope = new WasapiSessions();
-            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
-            scope._com.Add(enumerator);
+            // The device enumerator is ONE COM object per process, and the runtime hands back the wrapper it already
+            // holds for it. Once NAudio made its own (the endpoint watcher keeps one for the whole run), "new" on a
+            // second class with the same CLSID threw InvalidCastException on every sweep, so nothing was ever ducked.
+            // Asking by CLSID takes whichever wrapper exists; the interface cast is a plain QueryInterface. The
+            // wrapper may be NAudio's, so it is never released here.
+            var enumerator = (IMMDeviceEnumerator)Activator.CreateInstance(Type.GetTypeFromCLSID(DeviceEnumeratorClsid, throwOnError: true)!)!;
             Check(enumerator.EnumAudioEndpoints(0 /* eRender */, 1 /* DEVICE_STATE_ACTIVE */, out var devices));
             scope._com.Add(devices);
             Check(devices.GetCount(out var count));
@@ -72,8 +76,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         private static void Check(int hr) { if (hr < 0) Marshal.ThrowExceptionForHR(hr); }
 
-        [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
-        private class MMDeviceEnumerator { }
+        private static readonly Guid DeviceEnumeratorClsid = new("BCDE0395-E52F-467C-8E3D-C4579291692E");
 
         [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("A95664D2-9614-4F35-A746-DE8DB63617E6")]
         private interface IMMDeviceEnumerator
