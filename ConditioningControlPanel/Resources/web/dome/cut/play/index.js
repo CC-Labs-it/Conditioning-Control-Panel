@@ -846,6 +846,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     for (const p of parts.parts) p.live = false;
     for (const list of [rings, floats, jolts, echoes]) for (const k of list) k.live = false;
     payload.hush();
+    laserSound.quiet();   // pass 31 (FX, review): no laser-off of this run at the next run's first frame
     st.runEnds = (st.runEnds || 0) + 1;
   }
   offs.push(cut.on('phase', (p) => { if (p !== 'play' && wasPlay) endRun(); wasPlay = p === 'play'; }));

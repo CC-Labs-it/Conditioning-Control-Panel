@@ -124,8 +124,20 @@ export function createLaserSound({ cut, fetchFn = (typeof fetch === 'function' ?
     return false;
   }
 
+  /**
+   * Pass 31 (FX, review): the level stopped playing (its end, back to the doors). The loops go to silence and the
+   * beam is forgotten WITHOUT the switch-off, so the next level's first frame does not play laser-off.mp3 for a beam
+   * of the level before.
+   */
+  function quiet() {
+    was = false;
+    const c = cut.audio && cut.audio.ready ? cut.audio.ctx : null;
+    if (c) { if (hum) hold(hum, c, 0); if (fizz) hold(fizz, c, 0); }
+    st.humOn = false; st.fizzOn = false;
+  }
+
   return {
-    frame, cut: cutAt, warm: () => ensure(),
+    frame, cut: cutAt, quiet, warm: () => ensure(),
     stats: () => ({ ...st, ready: !!(cut.audio && cut.audio.ready) }),
     dispose() { drop(hum); drop(fizz); hum = null; fizz = null; try { if (bus) bus.disconnect(); } catch (e) { /* ignore */ } bus = null; was = false; },
   };
