@@ -102,7 +102,7 @@ test('the breath is one slow swell a bar, a short arc every second bar', () => {
   assert.deepEqual(due, [2, 4, 6]);
 });
 
-test('the ready look draws on the sprite layer and fires at most one arc at a time, none at low motion', () => {
+test('pass 33 (was: the burst rode the sprite layer and fired arcs): the ready burst at the hand is retired, only the breath stays', () => {
   const calls = { ring: 0, dot: 0 };
   const sprites = { ring: () => calls.ring++, dot: () => calls.dot++ };
   const arcs = createArcs({});
@@ -111,25 +111,14 @@ test('the ready look draws on the sprite layer and fires at most one arc at a ti
   const p = { x: -0.2, y: 1, z: -0.4 }, d = { x: 0, y: 0, z: -1 }, eye = { x: 0, y: 1.2, z: 0 };
   const cols = { ring: [255, 210, 122], spark: [255, 228, 241] };
   fx.start();
-  let t = 0, peakLive = 0;
-  for (let i = 0; i < 60; i++) { fx.draw(sprites, arcs, p, d, eye, 0.019, grid, t, 1 / 60, false, cols, true, 1); arcs.step(1 / 60, eye); peakLive = Math.max(peakLive, arcs.live()); t += 1 / 60; }
-  assert.equal(arcs.stats().fired, 1, 'one arc for the burst');
-  assert.equal(peakLive, 1);
-  assert.ok(calls.ring > 20 && calls.dot >= 6 * 20, 'the ring and its particles rode the sprite layer');
-  assert.equal(fx.bursting, false, 'the burst is over by 0.6 s');
-  // ready and unused for 8 s more (to about 9 s): short arcs on the lines of bars 2 and 4 (4 s and 8 s)
-  for (let i = 0; i < 480; i++) { fx.draw(sprites, arcs, p, d, eye, 0.019, grid, t, 1 / 60, false, cols, true, 1); arcs.step(1 / 60, eye); t += 1 / 60; }
-  assert.equal(fx.stats().shorts, 2);
-  // low motion: no arc at all
-  const arcs2 = createArcs({});
-  const fx2 = R.createReadyFx();
-  fx2.start();
-  for (let i = 0; i < 400; i++) fx2.draw(sprites, arcs2, p, d, eye, 0.019, grid, i / 60, 1 / 60, true, cols, true, 1);
-  assert.equal(arcs2.stats().fired, 0);
-  // not ready: nothing
-  const before = calls.ring;
-  assert.equal(fx.draw(sprites, arcs, p, d, eye, 0.019, grid, t, 1 / 60, false, cols, false, 1), 0);
-  assert.equal(calls.ring, before);
+  let t = 0, top = 0;
+  for (let i = 0; i < 540; i++) { top = Math.max(top, fx.draw(sprites, arcs, p, d, eye, 0.019, grid, t, 1 / 60, false, cols, true, 1)); arcs.step(1 / 60, eye); t += 1 / 60; }
+  assert.equal(arcs.stats().fired, 0, 'no arc, at the moment or every second bar');
+  assert.equal(calls.ring + calls.dot, 0, 'no ring, no particles');
+  assert.equal(fx.bursting, false);
+  assert.ok(top > 0.99, 'the hand ring still breathes once a bar while ready');
+  assert.equal(fx.stats().readies, 1); assert.equal(fx.stats().retired, true);
+  assert.equal(fx.draw(sprites, arcs, p, d, eye, 0.019, grid, t, 1 / 60, false, cols, false, 1), 0, 'not ready: nothing');
 });
 
 test('the Stillness mark sits beside the waveform, clear of the score, the meter and the song line, with its twin place free', () => {
