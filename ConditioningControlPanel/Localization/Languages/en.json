@@ -9921,5 +9921,8 @@
   "promo_ends_in": "Ends in",
   "promo_days": "days",
   "promo_hours": "hours",
-  "promo_minutes": "min"
+  "promo_minutes": "min",
+  "promo_spot_eyebrow": "partner offer",
+  "promo_spot_btn_code": "Copy code and open",
+  "promo_spot_btn_open": "Open the offer"
 }

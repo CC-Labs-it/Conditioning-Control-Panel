@@ -160,6 +160,21 @@ namespace ConditioningControlPanel.Controls.Billboard
             Show(_deck.Next(), animate: true, sound: true);
         }
 
+        /// <summary>Turns to one card by id, without the push or a sound. False when the deck does not hold it.</summary>
+        internal bool ShowCard(string id)
+        {
+            if (!_begun || _folding) return false;
+            _deck.MarkDirty();
+            _deck.Refresh();
+            for (int i = 0; i < _deck.Cards.Count; i++)
+            {
+                if (!string.Equals(_deck.Cards[i].Spec.Id, id, StringComparison.Ordinal)) continue;
+                Show(_deck.Select(i), animate: false, sound: false);
+                return true;
+            }
+            return false;
+        }
+
         /// <summary>A provider's state moved. On screen the deck rebuilds now (the dots match it)
         /// and a Live card that came in shows at the next change, or at once when the card on
         /// screen has barely started (<see cref="DashboardBillboard.JumpToArrival"/>). Off screen

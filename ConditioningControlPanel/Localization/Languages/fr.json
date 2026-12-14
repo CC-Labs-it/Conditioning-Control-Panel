@@ -9151,5 +9151,8 @@
   "promo_ends_in": "Fin dans",
   "promo_days": "jours",
   "promo_hours": "heures",
-  "promo_minutes": "min"
+  "promo_minutes": "min",
+  "promo_spot_eyebrow": "offre partenaire",
+  "promo_spot_btn_code": "Copier le code et ouvrir",
+  "promo_spot_btn_open": "Ouvrir l'offre"
 }

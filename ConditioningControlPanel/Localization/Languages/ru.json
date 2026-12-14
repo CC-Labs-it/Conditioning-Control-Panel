@@ -9151,5 +9151,8 @@
   "promo_ends_in": "До конца",
   "promo_days": "дн.",
   "promo_hours": "ч",
-  "promo_minutes": "мин"
+  "promo_minutes": "мин",
+  "promo_spot_eyebrow": "предложение партнёра",
+  "promo_spot_btn_code": "Скопировать код и открыть",
+  "promo_spot_btn_open": "Открыть предложение"
 }
