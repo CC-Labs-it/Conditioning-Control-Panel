@@ -2,8 +2,9 @@
  * dome/cut/sync/level.js - reading a level file (lane SYNC). Pure: no three.js,
  * no DOM; node tests import it bare.
  *
- * A level is the analyser's `cut-level/2` file (C:/wt-vr-kit/deepcut/analyze/
- * README.md; a `cut-level/1` file is still read): the beat grid, the sections,
+ * A level is the analyser's `cut-level/3` file (C:/wt-vr-kit/deepcut/analyze/
+ * README.md; `cut-level/1` and `/2` files are still read; pass 30's /3 fields
+ * are all optional and checked by checkLevel3): the beat grid, the sections,
  * what each beat sounds like, the band curves at a fixed rate and the spawn plan,
  * and in /2 the hits of three bands, the drops, the builds and the bar and phrase
  * lines (read by song.js). This file checks one, and reads the sound "right now"
@@ -23,7 +24,14 @@ import { PLAY, beatCount, beatTime } from '../core/contract.js';
 import { LEVEL_FORMATS, BANDS as HIT_BANDS } from './song.js';
 import { inPlanLimit, FACE_LIMIT } from './plan.js';
 
-export const LEVEL_FORMAT = 'cut-level/2';
+export const LEVEL_FORMAT = 'cut-level/3';
+/** Pass 30 (lane ANALYSE): the formats checkLevel reads. `cut-level/3` is a superset of /2 whose new fields are all
+ *  optional (analysis.kind, cuts, phrases, voice, key, finale, frames, gen; analyze/README.md in the kit). */
+export const READ_FORMATS = Object.freeze([...LEVEL_FORMATS, 'cut-level/3']);
+export const KINDS = Object.freeze(['beat', 'weak', 'spoken']);
+export const MODES = Object.freeze(['major', 'minor']);
+/** At most this many scene cuts a second, as the analyser keeps them. */
+export const CUTS_PER_S = 4;
 export const KICK = Object.freeze({ riseS: 0.08, fallS: 0.17, floor: 0.35, unsure: 0.45 });
 const BANDS = Object.freeze(['level', 'kick', 'bass', 'mid', 'high']);
 
@@ -38,7 +46,7 @@ const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 export function checkLevel(obj) {
   const bad = (why) => ({ ok: false, why });
   if (!obj || typeof obj !== 'object') return bad('not an object');
-  if (!LEVEL_FORMATS.includes(obj.format)) return bad('format is not ' + LEVEL_FORMATS.join(' or '));
+  if (!READ_FORMATS.includes(obj.format)) return bad('format is not ' + READ_FORMATS.join(' or '));
   const g = obj.grid;
   if (!g || !isNum(g.bpm) || g.bpm < 30 || g.bpm > 300) return bad('grid.bpm');
   if (g.beats != null) {
@@ -91,6 +99,8 @@ export function checkLevel(obj) {
       if (!Array.isArray(list) || list.some((v, i) => !isNum(v) || (i && v < list[i - 1]))) return bad('marks.' + key);
     }
   }
+  const why3 = checkLevel3(obj);
+  if (why3) return bad(why3);
   if (obj.plan != null) {
     if (!Array.isArray(obj.plan)) return bad('plan');
     for (let i = 0; i < obj.plan.length; i++) {
@@ -99,6 +109,53 @@ export function checkLevel(obj) {
     }
   }
   return { ok: true, level: obj };
+}
+
+const rising = (list, at) => { for (let i = 1; i < list.length; i++) if (at(list[i]) < at(list[i - 1])) return false; return true; };
+const isSpan = (s) => s && isNum(s.t) && isNum(s.end) && s.end > s.t;
+
+/**
+ * Pass 30 (lane ANALYSE): why the optional `cut-level/3` fields break the contract, or '' when they keep it (or are
+ * absent, as in a /1 or /2 file or a hand level). Times are seconds on the track's clock and lists rise.
+ */
+export function checkLevel3(obj) {
+  const an = obj.analysis;
+  if (an != null && an.kind != null && !KINDS.includes(an.kind)) return 'analysis.kind is not ' + KINDS.join(', ');
+  if (obj.cuts != null) {
+    const c = obj.cuts;
+    if (!Array.isArray(c)) return 'cuts';
+    for (let i = 0; i < c.length; i++) {
+      const p = c[i];
+      if (!Array.isArray(p) || !isNum(p[0]) || !isNum(p[1]) || p[1] < 0 || p[1] > 1 || (i && p[0] < c[i - 1][0])) return 'cuts at ' + i;
+      // at most CUTS_PER_S a second: no CUTS_PER_S + 1 cuts inside one second
+      if (i >= CUTS_PER_S && p[0] - c[i - CUTS_PER_S][0] < 1 - 0.002) return 'cuts: more than ' + CUTS_PER_S + ' a second at ' + i;
+    }
+  }
+  if (obj.phrases != null) {
+    const ph = obj.phrases;
+    if (!Array.isArray(ph)) return 'phrases';
+    for (let i = 0; i < ph.length; i++) {
+      const p = ph[i];
+      if (!isSpan(p) || !Number.isInteger(p.motif) || p.motif < 0 || (p.bars != null && !(Number.isInteger(p.bars) && p.bars > 0))) return 'phrases at ' + i;
+    }
+    if (!rising(ph, (p) => p.t)) return 'phrases not rising';
+  }
+  if (obj.voice != null) {
+    if (!Array.isArray(obj.voice) || obj.voice.some((s) => !isSpan(s)) || !rising(obj.voice, (s) => s.t)) return 'voice';
+  }
+  if (obj.key != null) {
+    const k = obj.key;
+    if (!k || !Number.isInteger(k.tonic) || k.tonic < 0 || k.tonic > 11 || !MODES.includes(k.mode) || !isNum(k.sure) || k.sure < 0 || k.sure > 1) return 'key';
+  }
+  if (obj.finale != null && !isSpan(obj.finale)) return 'finale';
+  if (obj.frames != null) {
+    const f = obj.frames;
+    const whole = (v) => Number.isInteger(v) && v >= 0;
+    if (!f || !whole(f.count) || !whole(f.cols) || !whole(f.rows) || !(isNum(f.cell) && f.cell > 0) || f.cols * f.rows < f.count) return 'frames';
+    if (!Array.isArray(f.at) || f.at.length !== f.count || f.at.some((t) => !isNum(t)) || !rising(f.at, (t) => t)) return 'frames.at';
+  }
+  if (obj.gen != null && (typeof obj.gen !== 'object' || Object.values(obj.gen).some((v) => v != null && typeof v !== 'string'))) return 'gen';
+  return '';
 }
 
 /** Why a plan entry breaks the contract, or '' when it keeps it. */
