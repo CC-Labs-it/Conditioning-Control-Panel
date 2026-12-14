@@ -16,6 +16,12 @@ test('no controller lookup by closure in the frame path', () => {
   assert.match(src, /handPose\(hand = 'right'\) \{ const h = ctls\.find\(\(/);
 });
 
+test('the aim test (run every frame for every hand) makes no closure', () => {
+  const body = src.slice(src.indexOf('function aimAt('), src.indexOf('function takeAim('));
+  assert.ok(body.length > 200, 'aimAt found');
+  assert.doesNotMatch(body, /=>/, 'no arrow function inside aimAt');
+});
+
 test('the aims still follow each valid hand, and an invalid hand shows none', async () => {
   const ctl = [new THREE.Group(), new THREE.Group()];
   const s = stage('', { presenting: true, controllers: ctl });

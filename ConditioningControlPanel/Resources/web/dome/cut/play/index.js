@@ -939,16 +939,15 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   /** The target a shot along o + s d takes now, written into best (type '' when it meets nothing). No side effects. */
   function aimAt(o, d, wide = aimWideNow()) {   // pass 20 (BUFF): the cone grows with the multiplier's step
     best.type = ''; best.ref = null; best.wi = -1;
-    let have = null;
-    const take = (type, ref, wi) => { best.type = type; best.ref = ref; best.wi = wi; best.s = tryA.s; best.gap = tryA.gap; copy(best.point, tryA.point); have = best; };
+    let have = null;   // pass 31 (FX, review): takeAim is hoisted, so the aims (every frame, every hand) make no closure
     for (const b of bubbles) {
       if (b.state !== 'live' || b.claim) continue;
       const R = aimR(b.r * b.scale);
-      if (aimBall(o, d, b.q, R, tryA, wide) && betterAim(tryA, have)) take('bubble', b, -1);
+      if (aimBall(o, d, b.q, R, tryA, wide) && betterAim(tryA, have)) have = takeAim('bubble', b, -1);
     }
     for (const c of cardRecs) {
       if (c.state !== 'up' || cardBusy(c)) continue;   // pass 25 (TARGETS): a barred card takes a shot for every bar left
-      if (aimBox(o, d, c.pos, c.r, c.u, CARD.hw * c.scale, CARD.hh * c.scale, tryA, wide) && betterAim(tryA, have)) take('card', c, -1);
+      if (aimBox(o, d, c.pos, c.r, c.u, CARD.hw * c.scale, CARD.hh * c.scale, tryA, wide) && betterAim(tryA, have)) have = takeAim('card', c, -1);
     }
     const W = live.words;
     if (W && W.list) {
@@ -956,11 +955,12 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
         const w = W.list[i];
         if (!w || !w.id || !(w.hw > 0) || !(w.hh > 0) || wordClaimed(String(w.id))) continue;
         copy(wordC, w.pos); copy(wordR, w.right); copy(wordU, w.up);
-        if (aimBox(o, d, wordC, wordR, wordU, w.hw, w.hh, tryA, wide) && betterAim(tryA, have)) take('word', null, i);
+        if (aimBox(o, d, wordC, wordR, wordU, w.hw, w.hh, tryA, wide) && betterAim(tryA, have)) have = takeAim('word', null, i);
       }
     }
     return have;
   }
+  function takeAim(type, ref, wi) { best.type = type; best.ref = ref; best.wi = wi; best.s = tryA.s; best.gap = tryA.gap; copy(best.point, tryA.point); return best; }
 
   const presses = [];   // { hand, origin, dir, by } waiting for this frame's resolve
   function queueShot(hand, o, d, by, auto = false) {   // pass 20: auto, a Stream shot
