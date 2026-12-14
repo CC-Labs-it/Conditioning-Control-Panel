@@ -55,15 +55,14 @@
  * (play/readyFx.js); the moment of ready is this glow now:
  *   - ANCHORED AT THE CORNER: the light comes from the lens's lower corner
  *     (CORNERS.azDeg, CORNERS.elDeg: 40 to the side and 32 down, about 50
- *     degrees off the line of sight, the rim). It is full within CORNERS.fullDeg
- *     of that corner and falls off in rings round it (a gaussian of
- *     CORNERS.coreDeg) toward the middle, so it reads as light coming out of the
- *     corner; it is no longer a blob floating 31 degrees out with darkness on
- *     its outer side. Pass 25's place (24 to the side, 20 down: the director,
- *     pass 24's rim-only glow went unseen) keeps 0.89 of the light it had
- *     (glowAt), so the lit body still covers where the owner has been seeing it.
- *     (A first try, full over a whole quarter past a point and faded by a box,
- *     read in the stills as two hard-edged blocks: rings, not a box.)
+ *     degrees off the line of sight, the rim). It is brightest AT that corner,
+ *     with a hot centre lifted toward white, and falls off smoothly in every
+ *     direction (one gaussian of CORNERS.coreDeg, no plateau), dying away toward
+ *     the rim over CORNERS.outDeg and toward the middle by CORNERS.inDeg, over a
+ *     light, wide under-wash. Pass 25's place (24 to the side, 20 down) keeps
+ *     about 0.55 of the corner's light (the director's call). Two earlier tries
+ *     read as paint in the stills (a box, then a 16 degree plateau with a strong
+ *     under-wash): the director set this shape.
  *   - THE RISE: at the moment of ready the light comes up out of the corner and
  *     reaches inward over CORNERS.riseS (0.6 s): its reach grows from
  *     CORNERS.reachMin of its size to all of it while it brightens (low motion:
@@ -75,9 +74,9 @@
  *     allows) that dips it by CORNERS.breathA; low motion holds it steady
  *   - when the power-up ends it fades out over CORNERS.fallS (0.5 s)
  * Each patch is CORNERS.outDeg + CORNERS.inDeg (54) degrees a side, head-locked,
- * its outer 16 degrees past the lens's rim; inside the lens its lit body is a
- * quarter ring round the corner, half bright about 26 degrees from it and gone
- * by CORNERS.inDeg; nothing inside CORNERS.clearDeg of the centre. Still one
+ * its outer 16 degrees past the lens's rim; the light is half bright about 22
+ * degrees from the corner and gone by CORNERS.inDeg; nothing inside
+ * CORNERS.clearDeg of the centre. Still one
  * draw for both corners, no texture, none at rest.
  * ==========================================================================*/
 
@@ -90,10 +89,12 @@ export const CORNERS = Object.freeze({
   distM: 1.5,           // how far out it hangs (both eyes at that depth)
   outDeg: 16,           // pass 33: the patch reaches this far past the corner (beyond the rim) ...
   inDeg: 38,            // ... and this far in toward the middle (54 degrees a side); the rings are gone by this far
-  fullDeg: 16,          // full light within this of the corner ...
-  coreDeg: 12,          // ... then falling off in rings (gaussian, degrees): pass 25's place (24, -20) keeps 0.89 of its light
-  edgeDeg: 8,           // the rings' last fade to nothing before inDeg (they are under 0.1 there already)
-  inkDeg: 10,           // the dark under-wash's fall-off past the full light
+  fullDeg: 0,           // director, pass 33: no plateau (16 read as paint in the stills) ...
+  coreDeg: 26,          // ... one plain gaussian from the corner (degrees): pass 25's place (24, -20), 20 away, keeps about 0.55
+  edgeDeg: 14,          // the fade to nothing runs from inDeg - edgeDeg (24) to inDeg (38) degrees from the corner
+  inkDeg: 18,           // the dark under-wash's fall-off from the corner: light and wide, only a support for the colour
+  hotDeg: 10,           // a hot centre right at the corner: the hue lifted toward white by hotK over this gaussian
+  hotK: 0.3,
   clearDeg: 6,          // never inside this of the view's centre (the middle 12 degrees) ...
   clearSoftDeg: 9,      // ... fading in over this much more
   reachMin: 0.2,        // pass 33: the rise starts with the light this share of its reach, at the corner
@@ -107,8 +108,8 @@ export const CORNERS = Object.freeze({
   breathA: 0.12,        // ... breathing down by this share ...
   breathS: 2,           // ... once every this many seconds (never faster than once a second)
   useS: 0.4,            // ready to in use, eased over this long
-  inkL: 0.4,            // the dark under-wash under the blue ...
-  inkR: 0.8,            // ... and the stronger one under the orange (a gold room)
+  inkL: 0.15,           // the dark under-wash under the blue (pass 25: 0.4) ...
+  inkR: 0.35,           // ... and the stronger one under the orange, a gold room (pass 25: 0.8)
   renderOrder: 1002,    // over the room AND its dim sphere (core/boot.js dome-dip, 1001, which darkened them by half), under the cards (1012)
 });
 
@@ -183,8 +184,9 @@ export function glowAt(side, az, el, reach = 1, place = CORNERS) {
   const r = Math.hypot(az, el);
   const clear = smooth((r - CORNERS.clearDeg) / CORNERS.clearSoftDeg);
   const out1 = Math.max(side * (az - pa), pe - el);   // how far past the corner, toward the side rim or down
-  const edge = (1 - smooth((d - (CORNERS.inDeg - CORNERS.edgeDeg)) / CORNERS.edgeDeg)) * (1 - smooth((out1 - (CORNERS.outDeg - 6)) / 6));
-  return { hue: core * clear * edge, ink: inkG * clear * edge };
+  const edge = (1 - smooth((d - (CORNERS.inDeg - CORNERS.edgeDeg)) / CORNERS.edgeDeg)) * (1 - smooth(out1 / CORNERS.outDeg));
+  const hot = CORNERS.hotK * Math.exp(-((d / (CORNERS.hotDeg * g)) ** 2));
+  return { hue: core * clear * edge, ink: inkG * clear * edge, hot };
 }
 
 /**
@@ -303,14 +305,15 @@ void main() {
   float clear = smoothstep(${f3(CORNERS.clearDeg)}, ${f3(CORNERS.clearDeg + CORNERS.clearSoftDeg)}, length(vAng));
   float sd = mix(1.0, -1.0, left);
   float out1 = max(sd * (vAng.x - p.x), p.y - vAng.y);   // how far past the corner, toward the side rim or down
-  float edge = (1.0 - smoothstep(${f3(CORNERS.inDeg - CORNERS.edgeDeg)}, ${f3(CORNERS.inDeg)}, d)) * (1.0 - smoothstep(${f3(CORNERS.outDeg - 6)}, ${f3(CORNERS.outDeg)}, out1));
+  float edge = (1.0 - smoothstep(${f3(CORNERS.inDeg - CORNERS.edgeDeg)}, ${f3(CORNERS.inDeg)}, d)) * (1.0 - smoothstep(0.0, ${f3(CORNERS.outDeg)}, out1));
   float hue = core * clear * edge;
   float ai = clamp(inkG * clear * edge * mix(uInk.y, uInk.x, left) * min(k / ${f3(CORNERS.base)}, 1.0), 0.0, 0.95);
   float ac = clamp(hue * k, 0.0, 1.0);
   // the hue over its own dark under-wash, as one plain-alpha colour (the ink first, the hue over it)
   float a = 1.0 - (1.0 - ai) * (1.0 - ac);
   if (a < 0.003) discard;
-  vec3 col = mix(uColR, uColL, left);
+  // a hot centre right at the corner, so it reads as a light source
+  vec3 col = mix(mix(uColR, uColL, left), vec3(1.0), ${f3(CORNERS.hotK)} * exp(-pow(d / (${f3(CORNERS.hotDeg)} * g), 2.0)));
   vec3 c = (col * ac + uInkC * ai * (1.0 - ac)) / a;
   gl_FragColor = vec4(c, a);
   #include <colorspace_fragment>

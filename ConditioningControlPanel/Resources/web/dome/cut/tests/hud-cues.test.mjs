@@ -58,14 +58,18 @@ test('pass 33 (was pass 25\'s brightest point at 24 / 20): the light comes from 
   }
 });
 
-test('pass 33 (was pass 25\'s blob): full from the corner out, fading inward, pass 25\'s place still lit, gone before the middle 12 degrees', () => {
+test('pass 33 (was pass 25\'s blob; director\'s shape): brightest at the corner, falling off smoothly every way, pass 25\'s place about half lit, gone before the middle 12 degrees', () => {
   for (const side of [-1, 1]) {
-    assert.ok(glowAt(side, side * 40, -32).hue > 0.99 && glowAt(side, side * 30, -24).hue > 0.99, 'full at the corner and near it');
-    assert.ok(glowAt(side, side * 46, -38).hue > 0.99, 'and past it toward the rim (out of the corner, no dark outer side)');
+    const at = glowAt(side, side * 40, -32);
+    assert.ok(at.hue > 0.99 && Math.abs(at.hot - CORNERS.hotK) < 1e-9, 'brightest at the corner, with its hot centre');
+    assert.ok(glowAt(side, side * 30, -24).hot < 0.1, 'the hot centre only right at the corner');
+    const rim = glowAt(side, side * 46, -38).hue;
+    assert.ok(rim > 0.2 && rim < 0.8, 'dying away toward the rim, no plateau: ' + rim.toFixed(3));
+    assert.ok(glowAt(side, side * 54, -46).hue < 0.1, 'nearly gone further out, no edge to read');
     const at25 = glowAt(side, side * 24, -20).hue;
-    assert.ok(at25 > 0.8, 'pass 25\'s place keeps most of its light: ' + at25.toFixed(3));
+    assert.ok(at25 > 0.5 && at25 < 0.6, 'pass 25\'s place keeps about 0.55 of the corner: ' + at25.toFixed(3));
     const half = glowAt(side, side * 18, -14).hue;
-    assert.ok(half > 0.2 && half < at25, 'further in, falling off: ' + half.toFixed(3));
+    assert.ok(half > 0.1 && half < at25, 'further in, falling off: ' + half.toFixed(3));
     for (const [az, el] of [[0, 0], [side * 4, -4], [0, -6], [side * 6, 0], [side * 3, -5]]) {
       assert.equal(glowAt(side, az, el, 1).hue, 0, 'never in the middle 12 degrees: ' + az + ',' + el);
       assert.equal(glowAt(side, az, el, 1).ink, 0);
@@ -73,9 +77,9 @@ test('pass 33 (was pass 25\'s blob): full from the corner out, fading inward, pa
     assert.ok(glowAt(side, side * 7, -6).hue < 0.05, 'nearly nothing just outside it');
     // nothing at the patch's own edges (no shape to read)
     assert.ok(glowAt(side, side * (40 - CORNERS.inDeg), -32).hue < 1e-6 && glowAt(side, side * 40, -32 - CORNERS.outDeg).hue < 1e-6 && glowAt(side, side * (40 + CORNERS.outDeg), -32).hue < 1e-6);
-    assert.ok(glowAt(side, side * 26, -22).ink > 0.5, 'shade under the hue');
+    assert.ok(glowAt(side, side * 30, -24).ink > 0.5, 'a wide under-wash under the hue');
   }
-  assert.ok(CORNERS.inkR > CORNERS.inkL && CORNERS.inkR >= 0.5, 'the stronger under-wash under the orange (a gold room)');
+  assert.ok(CORNERS.inkR > CORNERS.inkL && CORNERS.inkR <= 0.4 && CORNERS.inkL <= 0.2, 'a light under-wash, stronger under the orange (a gold room)');
 });
 
 test('pass 25: the address knobs cornerdeg=<side>,<down> and cornergain=<n>', () => {

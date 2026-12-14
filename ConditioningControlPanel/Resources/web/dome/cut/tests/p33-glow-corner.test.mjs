@@ -29,9 +29,9 @@ test('the rise comes out of the corner: the light reaches inward as it brightens
   // the reach grows with it: early in the rise, pass 25's place (24, -20) is far dimmer than at the corner itself
   const early = reaches[first + 7];
   assert.ok(early > 0 && early < 0.4, 'early reach: ' + early);
-  const atCorner = glowAt(1, 36, -30, early).hue, inward = glowAt(1, 18, -14, early).hue;
+  const atCorner = glowAt(1, 40, -32, early).hue, inward = glowAt(1, 24, -20, early).hue;
   assert.ok(atCorner > 0.99 && inward < 0.1, 'early on the light sits in the corner: ' + inward.toFixed(3));
-  assert.ok(glowAt(1, 20, -16, 1).hue > 0.4, 'and reaches inward once risen');
+  assert.ok(glowAt(1, 24, -20, 1).hue > 0.5, 'and reaches inward once risen');
   assert.equal(reaches.at(-1), 1);
 });
 
@@ -107,16 +107,15 @@ test('low motion: the rise is a plain fade (full reach at once), and no breath i
 
 test('the corner\'s place: anchored at the lower corner, pass 25\'s place keeps most of its light, the knobs move it', () => {
   const p25 = glowAt(1, 24, -20).hue;
-  // how bright pass 25's place is against today's glow there (pass 25: hue 1 at 0.75 cover)
-  assert.ok(p25 >= 0.85, 'hue at (24, -20): ' + p25.toFixed(3));
-  assert.ok(p25 * CORNERS.base >= 0.6, 'ready cover there: ' + (p25 * CORNERS.base).toFixed(3) + ' (pass 25: 0.75)');
-  assert.ok(p25 * CORNERS.use >= 0.75, 'in use it is at least as bright as pass 25\'s ready glow');
+  // the director's call: about 0.55 of the corner's light at pass 25's place (pass 25: hue 1 at 0.75 cover)
+  assert.ok(p25 > 0.5 && p25 < 0.6, 'hue at (24, -20): ' + p25.toFixed(3));
+  assert.ok(glowAt(1, 12, -10).hue < 0.05, 'and next to nothing at (12, -10)');
   // light only increases toward the corner along the diagonal from the middle
   let prev = -1;
   for (let k = 8; k <= 44; k += 2) { const h = glowAt(-1, -k, -k * 0.8).hue; if (k <= 38) { assert.ok(h >= prev - 1e-9, 'brighter toward the corner at ' + k); prev = h; } }
   // cornerdeg= and cornergain= still work, now on the corner
   const q = cornerKnobs('cornerdeg=26,22&cornergain=1.4');
   assert.deepEqual(q, { azDeg: 26, elDeg: -22, gain: 1.4 });
-  assert.ok(glowAt(-1, -26, -22, 1, q).hue > 0.99 && glowAt(-1, -30, -26, 1, q).hue > 0.99);
+  assert.ok(glowAt(-1, -26, -22, 1, q).hue > 0.99 && glowAt(-1, -30, -26, 1, q).hue > 0.8);
   assert.ok(glowAt(-1, -20, -16, 1, q).hue > glowAt(-1, -20, -16, 1).hue, 'moved in: more light inward');
 });
