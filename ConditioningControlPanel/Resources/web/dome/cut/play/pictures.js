@@ -222,7 +222,12 @@ export function createPictures({ THREE, media, renderer = null }) {
     for (const x of slots) if (x.kind === 'frame' && x.state === 'ready' && (!fOn || x.vid !== atlas.id)) { freeSlot(x); st.frameStale++; }
     const s = slots.find((x) => x.state === 'staged');
     // one upload a frame: a frame layer when fewer than readyAhead wait, taking turns with a waiting Scrolller picture
-    if (fOn && frameAhead() < FRAMECARDS.readyAhead && (!s || !lastWasFrame) && stageFrame()) { lastWasFrame = true; return; }
+    // a pick that found no frame is not asked again for 30 frames (a long shot with no cut would scan the cuts every frame)
+    if (fOn && frameAhead() < FRAMECARDS.readyAhead && (!s || !lastWasFrame)) {
+      if (frameMiss > 0) frameMiss--;
+      else if (stageFrame()) { lastWasFrame = true; return; }
+      else frameMiss = 30;
+    }
     if (!s) return;
     lastWasFrame = false;
     try {
@@ -257,6 +262,7 @@ export function createPictures({ THREE, media, renderer = null }) {
     s.vivid = dominantOf(t);   // its most vivid colour, lifted for light (the slice's sparks and ring wear it)
   }
 
+  let frameMiss = 0;   // frames left before a missed frame pick is tried again
   /** Pass 30 (FRAMES): a free layer wears a frame of the playing video (a memory, frameAtlas.js pickFrame). */
   function stageFrame() {
     const now = cutNow();

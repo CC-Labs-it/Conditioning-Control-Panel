@@ -14,7 +14,7 @@ export const TITLE = Object.freeze({ max: 6, minLetters: 3, maxLetters: 12 });
 
 /** Grammar words and the words video titles are padded with: never a target. */
 export const STOP = new Set([
-  'the', 'and', 'for', 'with', 'you', 'your', 'yours', 'are', 'was', 'were', 'this', 'that', 'these', 'those', 'from', 'into',
+  'the', 'and', 'for', 'with', 'you', 'sent', 'video', 'your', 'yours', 'are', 'was', 'were', 'this', 'that', 'these', 'those', 'from', 'into',
   'onto', 'but', 'not', 'all', 'can', 'her', 'his', 'him', 'she', 'they', 'them', 'our', 'out', 'its', 'has', 'have', 'had',
   'who', 'what', 'when', 'where', 'why', 'how', 'will', 'just', 'get', 'got', 'than', 'then', 'too', 'very', 'over', 'under',
   'about', 'after', 'before', 'again', 'more', 'most', 'some', 'any', 'each', 'every', 'only', 'own', 'same', 'such', 'off',
