@@ -15,11 +15,11 @@ import { stage, mountIt, frames, HAND } from './stage-harness.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = fs.readFileSync(path.join(here, '..', 'play', 'index.js'), 'utf8');
 
-test('the nudge: 0, 2, 4 and 6 mm by the picture layer, never more than 6 mm', () => {
-  assert.deepEqual([0, 1, 2, 3, 4, 5, 21].map((l) => Math.round(nudgeM(l) * 1e6) / 1e6), [0, 0.002, 0.004, 0.006, 0, 0.002, 0.002]);
-  assert.equal(NUDGE.stepM, 0.002); assert.equal(NUDGE.steps, 4);
-  for (let l = 0; l < 64; l++) assert.ok(nudgeM(l) <= 0.006 + 1e-12);
-  assert.equal(nudgeM(-1), 0.002, 'a bad layer still answers a small push');
+test('the nudge: 1 mm for every picture layer, never more than 31 mm', () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 21].map((l) => Math.round(nudgeM(l) * 1e6) / 1e6), [0, 0.001, 0.002, 0.003, 0.004, 0.005, 0.021]);
+  assert.equal(NUDGE.stepM, 0.001); assert.equal(NUDGE.steps, 32);
+  for (let l = 0; l < 64; l++) assert.ok(nudgeM(l) <= 0.031 + 1e-12);
+  assert.equal(nudgeM(-1), 0.001, 'a bad layer still answers a small push');
   assert.equal(nudgeM(NaN), 0);
 });
 
@@ -31,13 +31,13 @@ test('two cards dealt on one spot sit on one ray, apart by their nudges, and a s
   const C = h.api.targets().cards;
   assert.equal(C.length, 2);
   const [a, b] = C;
-  assert.notEqual(a.layer % 4, b.layer % 4, 'two layers in a row differ by their share: ' + a.layer + ', ' + b.layer);
+  assert.notEqual(a.layer % 32, b.layer % 32, 'two layers in a row differ by their share: ' + a.layer + ', ' + b.layer);
   const la = Math.hypot(a.x, a.y, a.z), lb = Math.hypot(b.x, b.y, b.z);
   const cx = (a.y * b.z - a.z * b.y), cy = (a.z * b.x - a.x * b.z), cz = (a.x * b.y - a.y * b.x);
   assert.ok(Math.hypot(cx, cy, cz) / (la * lb) < 1e-3, 'one ray from the player');
   const want = Math.abs(nudgeM(a.layer) - nudgeM(b.layer));
   assert.ok(Math.abs(Math.abs(la - lb) - want) < 2e-3, 'apart along the ray by the nudges: ' + Math.abs(la - lb) + ' against ' + want);
-  assert.ok(Math.abs(la - lb) > 1e-3, 'not on one surface');
+  assert.ok(Math.abs(la - lb) > 4e-4, 'not on one surface');
   h.api.fireAt(a, 'right', HAND);
   await frames(s, h, 0.6);
   assert.equal(s.events.cut.length, 1, 'the nudged card is hit where it is drawn');

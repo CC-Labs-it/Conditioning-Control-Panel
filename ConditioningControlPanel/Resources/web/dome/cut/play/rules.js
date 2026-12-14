@@ -388,9 +388,10 @@ export const CARD_GROW = 1.1;
 /**
  * Pass 32 (PLAY): two cards can wait on one spot at the edge; each card is pushed (layer % steps) * stepM metres along
  * its own ray from the player, away from the eye, so two cards on one spot sit on two surfaces. The aim point and the
- * hit area move by no more than that (6 mm at most).
+ * hit area move by no more than that. Join of pass 32: one step of 1 mm for every picture layer (the pool holds 22),
+ * not four steps of 2 mm, so no two live cards share a push; the largest push is 31 mm, which shrinks a near card by under 5 %.
  */
-export const NUDGE = Object.freeze({ stepM: 0.002, steps: 4 });
+export const NUDGE = Object.freeze({ stepM: 0.001, steps: 32 });
 /** The push (metres) for a card on picture layer `layer`. */
 export function nudgeM(layer) { const l = Math.abs(Math.floor(Number(layer) || 0)); return (l % NUDGE.steps) * NUDGE.stepM; }
 
