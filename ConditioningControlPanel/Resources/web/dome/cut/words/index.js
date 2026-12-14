@@ -40,7 +40,8 @@
  * only; it is off on the real page.
  * ==========================================================================*/
 
-import { planWords, planHandWords, cleanPool, wordStats, pointAt } from './plan.js';
+import { planWords, planHandWords, cleanPool, wordStats, pointAt, mergeTitleWords } from './plan.js';
+import { titleWords, titleOf } from './title.js';   // pass 30 (FRAMES): words from the video's title
 import { createWordCursor, wordPose, makePose, screenSpot, putLive, meltAt, goneAt, PATH } from './cursor.js';
 import { CCP_DEFAULT_POOL } from '../../air/words.js';
 import { heartDropDeg, heartFaceDeg } from '../haze/bus.js';
@@ -57,7 +58,7 @@ export async function mount({ THREE, field, dome, cut, boot, renderer, params })
 
   const st = { file: 'none', heard: 0, sure: 0, poolFrom: 'ccp-default', planned: 0, shown: 0, flown: 0, shot: 0, shotOnVideo: 0, shotFar: 0,
     passed: 0, riderCuts: 0, replans: 0, seeks: 0, draw: 'none', live: 0, liveMax: 0, firstFrames: 0, mode: 'plan', overdub: false, selfBroken: 0,
-    printed: 0, printSkipped: 0 };
+    printed: 0, printSkipped: 0, titleWords: 0, titlePlaced: 0 };
   const offs = [];
   let heard = [];
   let pool = CCP_DEFAULT_POOL.slice();
@@ -67,6 +68,7 @@ export async function mount({ THREE, field, dome, cut, boot, renderer, params })
   let dirty = true;
   let disposed = false;
   let trackNo = 0;
+  let titleNow = [];   // pass 30 (FRAMES): the title words of the last plan
   const cursor = createWordCursor();
   const live = cut.live && cut.live.words ? cut.live.words : null;
   // pass 20 (lane STILL, contract ROUND 12): the words fly on the field's clock (equal to cut.time() but in a Stillness
@@ -167,6 +169,7 @@ export async function mount({ THREE, field, dome, cut, boot, renderer, params })
     // round 5 (lane TAKE): while the owner records a take nothing is dealt; a hand-made level places exactly its
     // own words (the take's word presses) and no others
     let list;
+    titleNow = [];
     // round 8 (lane OVER): recording OVER a level (cut.overdub) places its words as in play; they break by themselves
     if (cut.recording && !cut.overdub) { list = []; st.mode = 'recording'; }
     // round 9 (STAGE): the shooter's own words are placed in no theater mode (the performance prints its own, below)
@@ -174,10 +177,22 @@ export async function mount({ THREE, field, dome, cut, boot, renderer, params })
     else if (cut.level && cut.level.hand) {
       list = planHandWords({ words: cut.level.handWords, grid: cut.grid, plan: cut.plan, duration: runLength() });
       st.mode = 'hand';
+      // pass 30 (FRAMES): a catalogue track level (never his own take) also flies the title's words where its own leave room
+      const fromTrack = !!(cut.level.handInfo && cut.level.handInfo.from === 'track');
+      const tw = fromTrack ? titleWords(titleOf(cut.track, cut.level), new Set(list.map((w) => w.text))) : [];
+      st.titleWords = tw.length; titleNow = tw;
+      if (tw.length) {
+        const extra = planWords({ heard: [], pool: [], extra: tw, grid: cut.grid, level: cut.level, plan: cut.plan, duration: runLength(), seed: cut.track ? cut.track.id : 0 });
+        list = mergeTitleWords(list, extra, cut.grid);
+      }
     } else {
-      list = planWords({ heard, pool, grid: cut.grid, level: cut.level, plan: cut.plan, duration: runLength(), seed: cut.track ? cut.track.id : 0 });
+      // pass 30 (FRAMES): the title's words join the pool behind the trigger words
+      const tw = titleWords(titleOf(cut.track, cut.level), new Set(cleanPool(pool)));
+      st.titleWords = tw.length; titleNow = tw;
+      list = planWords({ heard, pool, extra: tw, grid: cut.grid, level: cut.level, plan: cut.plan, duration: runLength(), seed: cut.track ? cut.track.id : 0 });
       st.mode = 'plan';
     }
+    st.titlePlaced = list.filter((w) => titleNow.includes(w.text)).length;
     st.overdub = !!(cut.overdub && cut.recording);
     st.replans++;
     st.planned = list.length;

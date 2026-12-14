@@ -306,7 +306,7 @@ function planTargets(plan) {
  * grid: cut.grid; level: cut.level or null; plan: cut.plan (the bubbles, sorted as setPlan sorts them) or null;
  * duration: the track's length in seconds or null. Returns cut.words entries sorted by showAt.
  */
-export function planWords({ heard = [], pool = [], grid, level = null, plan = null, duration = null, seed = 0 } = {}) {
+export function planWords({ heard = [], pool = [], grid, level = null, plan = null, duration = null, seed = 0, extra = [] } = {}) {
   if (!grid) return [];
   const per = grid.beatsPerBar || 4;
   const lead = WORDPLAN.leadS;
@@ -362,9 +362,14 @@ export function planWords({ heard = [], pool = [], grid, level = null, plan = nu
 
   // 2. placed trigger words where the video is quiet, in time order so they spread evenly
   const fits = triggers.filter((x) => x.length <= WORDPLAN.maxChars);
-  if (fits.length) {
-    const order = fits.slice();
+  // pass 30 (FRAMES): the title's words (`extra`, words/title.js) come behind the trigger words: two triggers, then one
+  // title word, round the pool (a level places only a few words, so a title word put after all the triggers never flew)
+  const inPool = new Set(fits);
+  const after = cleanPool(extra).filter((x) => x.length <= WORDPLAN.maxChars && !inPool.has(x));
+  if (fits.length || after.length) {
+    let order = fits.slice();
     for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+    if (after.length) order = titleBehind(order, after);
     let k = 0, prev = '';
     for (const kk of placedKicks(grid, level, firstFly + lead, end + lead)) {
       if (busyKick(kk.t)) continue;
@@ -447,6 +452,38 @@ export function planHandWords({ words = [], grid, plan = null, duration = null }
   });
   out.sort((a, b) => a.showAt - b.showAt || a.flyAt - b.flyAt);
   return out.map((w, i) => ({ id: 'w' + i, ...w }));
+}
+
+/** Pass 30 (lane FRAMES): the placed order with the title's words behind the triggers: TITLE_EVERY triggers, then one
+ *  title word, until both lists are used (the title words cycle while triggers remain; a pool with no trigger is the
+ *  title's words alone). Pure. */
+export const TITLE_EVERY = 2;
+export function titleBehind(triggers, title) {
+  if (!title.length) return triggers.slice();
+  if (!triggers.length) return title.slice();
+  const out = [];
+  let k = 0, used = 0;
+  for (let i = 0; i < triggers.length; i++) {
+    out.push(triggers[i]);
+    if ((i + 1) % TITLE_EVERY === 0) { out.push(title[k % title.length]); k++; used++; }
+  }
+  for (; used < title.length; used++, k++) out.push(title[k % title.length]);
+  return out;
+}
+
+/**
+ * Pass 30 (lane FRAMES): a catalogue track level's own words (planHandWords) with the title's words placed where they
+ * leave room: a title word (from planWords with only the title in its pool) is kept when it lifts off at least
+ * TITLE_GAP_BARS bars from every word of the level and rides no card. Returns cut.words entries by showAt, ids anew.
+ */
+export const TITLE_GAP_BARS = 2;
+export function mergeTitleWords(own = [], title = [], grid = null) {
+  const per = (grid && grid.beatsPerBar) || 4;
+  const gapS = TITLE_GAP_BARS * per * 60 / ((grid && grid.bpm) || 100);
+  const keep = title.filter((w) => !w.card && own.every((o) => Math.abs(o.flyAt - w.flyAt) >= gapS));
+  const all = [...own.map((w) => ({ ...w })), ...keep.map((w) => ({ ...w }))];
+  all.sort((a, b) => a.showAt - b.showAt || a.flyAt - b.flyAt);
+  return all.map((w, i) => ({ ...w, id: 'w' + i }));
 }
 
 /** Numbers for a probe or a test: counts, the most words lifting off in one bar, the most on screen at once, riders. */
