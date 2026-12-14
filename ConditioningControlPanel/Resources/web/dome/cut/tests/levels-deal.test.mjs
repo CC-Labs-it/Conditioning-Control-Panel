@@ -96,7 +96,11 @@ test('every difficulty keeps every easy entry and adds on the beats, within ever
       // the level's own: times, types, kinds and places kept (pass 25: a lone card's float may be slower, a lone card
       // may be special)
       const own = plan.filter((e) => !e.extra);
-      assert.equal(own.length, placed.length, 'every easy entry kept');
+      // pass 31 (LEVELS): all but an own entry that cannot be gone before the video ends (the deal's slower float may move
+      // a lone card's edge, so the kept count is read against the deal's own measure of what it dealt)
+      const fits = placed.filter((o) => !!o.aim || goneOf(o, beatS, D.approach) <= l.duration + 1e-6 || own.some((e) => e.popAt === o.popAt && e.at === o.at));
+      assert.equal(own.length, fits.length, 'every easy entry kept that can be gone before the end');
+      for (const e of own) assert.ok(goneOf(e, beatS, D.approach) <= l.duration + 1e-6 || !!e.aim, id + ' ' + d + ' an own entry past the end');
       own.forEach((e) => { const o = placed.find((x) => x.popAt === e.popAt && x.at === e.at); assert.ok(o, 'kept'); assert.deepEqual([e.type, e.kind, e.az, e.el], [o.type, o.kind, o.az, o.el]); });
       // pass 25 (director): the count is the larger of the multiple and DEAL.perS a second of the video
       const cap = Math.max(Math.round(placed.length * D.targets), Math.round(DEAL.perS[d] * l.duration));

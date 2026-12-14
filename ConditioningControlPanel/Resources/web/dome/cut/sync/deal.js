@@ -263,7 +263,9 @@ export function dealPlan({ plan, beats, per = 4, onsets = null, sure = null, dur
     const c = travelEnd(G, nearestIndex(G, Number(e.popAt)), beatS, per, snares);
     if (!(c > e.cards[0].cutAt + 1e-6) || c + PLAN.cardEdgeS > dur - 1) return e;
     return { ...e, cards: [{ ...e.cards[0], cutAt: r4(c) }, ...e.cards.slice(1)] };
-  });
+  }).filter((e) => !(isNum(duration) && duration > 0) || hasAim(e) || !isNum(Number(e.popAt)) || goneOf(e, beatS, D.approach) <= duration + 1e-6);
+  // pass 31 (LEVELS): a level's own entry that cannot be gone before the video ends (a last card whose edge comes after
+  // the end, a bubble whose flight outlasts it) is not dealt; his aimed ones always are
 
   // what is there already: its time, its bar, its span in the air
   const taken = [];        // popAt of every target, kept sorted on insert

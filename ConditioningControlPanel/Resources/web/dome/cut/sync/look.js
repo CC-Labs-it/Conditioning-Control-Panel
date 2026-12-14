@@ -53,6 +53,22 @@ export const ROOM_CHOICES = Object.freeze(['dim', 'lit', 'dark']);
 export const ROOM_DEFAULT = 'dim';
 export const ROOM_DIM = Object.freeze({ lit: 0, dim: 0.34, dark: 0.58 });
 
+/**
+ * Pass 31 (lane LEVELS): the fit the picture wears, handed to heart.setFit only when the store's fit (fitStore().get()
+ * is the same object until a pick) or the theater changes, so a frame allocates nothing (the fit's key and its clean
+ * copy were built every frame before). feed(fit, theater) answers whether it handed one on.
+ */
+export function createFitFeed(heart) {
+  let seen = null, theater = null;
+  return (fit, th) => {
+    const t = !!th;
+    if (fit === seen && t === theater) return false;
+    seen = fit; theater = t;
+    heart.setFit(t ? fit : playFit(fit));
+    return true;
+  };
+}
+
 export async function mountLook({ THREE, world, field, xr, dome, cut, boot, shell, params }) {
   const switches = boot.switches;
   let choice = switches.option('react', REACT_CHOICES, REACT_DEFAULT);
@@ -70,6 +86,7 @@ export async function mountLook({ THREE, world, field, xr, dome, cut, boot, shel
 
   const air = createAir({ THREE, world, xr, dome, switches, palette: base, activeCamera: () => boot.activeCamera() });
   const heart = createHeart({ THREE, parent: field, tone: shell && shell.tone, screen, glow });
+  const feedFit = createFitFeed(heart);
   const lights = createLights({ THREE, field, world, room: ROOM, tone: shell && shell.tone });
   const markMode = beatMarkMode(params);
   const mark = markMode ? createBeatMark({ THREE, field, cut, mode: markMode, beatTimeOf: beatTime, beatCountOf: beatCount }) : null;
@@ -84,8 +101,9 @@ export async function mountLook({ THREE, world, field, xr, dome, cut, boot, shel
   if (lights.uniforms.uColHot && base.hot) lights.uniforms.uColHot.value.set(base.hot);
   // TONE (round 6): a new tone repaints the room with its palette (tone.js tonePalette: the shell's theme, the air, each
   // with its own second's ease) and the light shell's hot follows cut.tone every frame
-  let tonePal = null, toneN = 0, toneHot = false;
-  offs.push(cut.on('tone', (e) => { if (e && e.a && e.b) { tonePal = tonePalette(e.a, e.b); toneN++; } }));
+  let tonePal = null, toneN = 0, toneHot = false, toneKey = 'tone0';
+  // pass 31 (LEVELS): the paint key is made once a tone, never in a frame
+  offs.push(cut.on('tone', (e) => { if (e && e.a && e.b) { tonePal = tonePalette(e.a, e.b); toneN++; toneKey = 'tone' + toneN; } }));
   offs.push(switches.onOption('react', (v) => { choice = REACT_CHOICES.includes(v) ? v : REACT_DEFAULT; }));
   offs.push(switches.onOption('screen', (v) => { screen = v; heart.setScreen(v); }));
   offs.push(switches.onOption('glow', (v) => { glow = v; heart.setGlow(v); }));
@@ -106,7 +124,7 @@ export async function mountLook({ THREE, world, field, xr, dome, cut, boot, shel
   function paint(heat) {
     // TONE: while a section's tone is in force it is the room's palette (no heat turn on it: the tone is the change)
     if (tonePal && cut.tone.index >= 0) {
-      const key = 'tone' + toneN;
+      const key = toneKey;
       if (key === painted) return;
       air.setPalette(tonePal, false);
       if (shell && shell.theme) { try { if (shell.theme.set({ id: presetId(), palette: tonePal })) themeT = 0; } catch (e) { /* the shell keeps its colours */ } }
@@ -164,7 +182,7 @@ export async function mountLook({ THREE, world, field, xr, dome, cut, boot, shel
       if (extra > 0) { shell.theme.step(extra); themeT += extra / THEME_EASE_S; st.themeCatch++; }
     }
     themeT = shell && shell.theme && shell.theme.easing ? themeT + (dt * Math.min(STILL.roomMax, rate)) / THEME_EASE_S : 1;
-    heart.setFit(cut.theater ? fitStore().get() : playFit(fitStore().get()));   // lane DOME: a Session wears the fit; pass 22: Play its tilt
+    feedFit(fitStore().get(), cut.theater);   // lane DOME: a Session wears the fit; pass 22: Play its tilt (pass 31: only on a change)
     heart.frame(dt, d, cut.track ? 1 : 0);
     lights.setVideo(heart.texture, heart.live);
     lights.setHeart(heart.spans.el, heart.spans.halfAz, heart.spans.halfEl, heart.spans.r, heart.spans.drop);   // HAZE: the distance too, so the steam's pulse leaves from the picture; TUNE: the portrait drop
