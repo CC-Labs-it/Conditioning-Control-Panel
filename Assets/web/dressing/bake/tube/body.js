@@ -138,35 +138,49 @@ export function createBody({ THREE, model, bones, getMorph, setMorph, bindQ = ne
   }
 
   // two-bone leg IK: bring the foot back to where it was before the pelvis moved (amount 1) or leave it where the
-  // pelvis took it (amount 0); the knee bends toward where the foot points (pole = foot to ball)
+  // pelvis took it (amount 0).
+  // avfix-1215 (lane TUBELEG): the knee is a hinge, the same solve as the refit tool's leg_hinge_solve. Her calf bends
+  // about its own local Z (forward = a negative turn from the rest pose), solved in closed form, never past straight and
+  // at most 150 degrees; then the whole leg is aimed at the target by the smallest turn at the hip, and the foot keeps
+  // its world rotation (or blends toward footQ). The old solve turned the calf onto the target with a free swing, which
+  // tipped a pinned knee up to 22 degrees sideways with a 12 degree shin twist (the surprise act's right knee).
+  // fwd (the old knee pole) is no longer needed: the knee points where the clip's thigh points it.
+  const KNEE_MAX_BEND = 150 * DEG;
+  const hingeQ = new THREE.Quaternion(), zAxis = new THREE.Vector3(0, 0, 1);
   function solveLeg(side, footTarget, footQ, fwd, amount) {
     const th = B('thigh_' + side), ca = B('calf_' + side), ft = B('foot_' + side);
     if (!th || !ca || !ft) return;
     model.updateMatrixWorld(true);
-    const H = wpos(th), K = wpos(ca), A = wpos(ft);
-    const T = A.clone().lerp(footTarget, amount);
-    const l1 = K.distanceTo(H), l2 = A.distanceTo(K);
-    const toT = T.clone().sub(H);
-    const d = Math.max(0.05, Math.min(toT.length(), l1 + l2 - 1e-4));
-    const u = toT.normalize();
-    const p = (fwd ? fwd.clone() : toWorldDir(0, 0, 1));
-    p.sub(u.clone().multiplyScalar(p.dot(u)));
-    if (p.lengthSq() < 1e-8) p.copy(toWorldDir(0, 0, 1)); p.normalize();
-    const cosA = Math.max(-1, Math.min(1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)));
-    const sinA = Math.sqrt(1 - cosA * cosA);
-    const Kt = H.clone().addScaledVector(u, l1 * cosA).addScaledVector(p, l1 * sinA);
-    const Tt = H.clone().addScaledVector(u, d);
-    // thigh: knee onto Kt
-    const qs = new THREE.Quaternion().setFromUnitVectors(K.clone().sub(H).normalize(), Kt.clone().sub(H).normalize());
-    setWorldQ(th, qs.multiply(wquat(th)));
+    const H = wpos(th), footW = wquat(ft);
+    const T = wpos(ft).lerp(footTarget, amount);
+    // the calf at its rest turn: knee, ankle and hinge axis in the world
+    const rest = (bindQ.get(ca) || ca.quaternion).clone();
+    ca.quaternion.copy(rest);
     model.updateMatrixWorld(true);
-    // calf: ankle onto the target
-    const K2 = wpos(ca), A2 = wpos(ft);
-    const qc = new THREE.Quaternion().setFromUnitVectors(A2.clone().sub(K2).normalize(), Tt.clone().sub(K2).normalize());
-    setWorldQ(ca, qc.multiply(wquat(ca)));
+    const K = wpos(ca), t1 = K.clone().sub(H), t2 = wpos(ft).sub(K);
+    const z = zAxis.clone().applyQuaternion(wquat(ca)).normalize();
+    // |ankle - hip|^2 = |t1|^2 + |t2|^2 + 2 (A cos phi + B sin phi + z.t1 z.t2) for a turn phi about z
+    const zt = z.dot(t1) * z.dot(t2);
+    const A = t1.dot(t2) - zt, Bs = t1.dot(new THREE.Vector3().crossVectors(z, t2));
+    const v = T.clone().sub(H), d = v.length();
+    const C = (d * d - t1.lengthSq() - t2.lengthSq()) / 2 - zt;
+    const Rm = Math.hypot(A, Bs), alpha = Math.atan2(Bs, A);   // alpha: the turn with the longest reach (leg straight)
+    const straight = Math.min(alpha, 0);
+    let phi = straight;
+    if (Rm > 1e-9 && C < Rm) phi = Math.min(straight, alpha - Math.acos(Math.max(-1, C / Rm)));   // the forward root
+    phi = Math.max(phi, -KNEE_MAX_BEND);
+    ca.quaternion.copy(rest).multiply(hingeQ.setFromAxisAngle(zAxis, phi));
     model.updateMatrixWorld(true);
-    // foot keeps its world orientation when planted
-    if (footQ && amount > 0) setWorldQ(ft, wquat(ft).slerp(footQ, amount));
+    // thigh: the smallest turn that aims the leg at the target
+    const a = wpos(ft).sub(H);
+    if (d > 1e-6 && a.lengthSq() > 1e-12) {
+      const qs = new THREE.Quaternion().setFromUnitVectors(a.normalize(), v.clone().normalize());
+      setWorldQ(th, qs.multiply(wquat(th)));
+      model.updateMatrixWorld(true);
+    }
+    // the foot keeps its world rotation, blended toward footQ when planted
+    setWorldQ(ft, footQ && amount > 0 ? footW.clone().slerp(footQ, amount) : footW);
+    void fwd;
   }
 
   // fingers toward the bind pose (open hand); open 0..1
@@ -218,9 +232,9 @@ export function createBody({ THREE, model, bones, getMorph, setMorph, bindQ = ne
       for (const f of feet) solveLeg(f.s, f.p, f.q, f.fwd, plant);
     }
     if (pin && pin.amount > 0) {
-      // set2: the feet back on the rest footprint, the knees bent in the rest pose's own knee plane (one fixed plane
-      // per leg, so the knee can never flip between planes from one frame to the next; set1's leg hop was its knee
-      // pole switching on and off). A pin below 1 blends the solved leg with the mocap's, so it never snaps.
+      // set2: the feet back on the rest footprint (set1's leg hop was its knee pole switching on and off; since
+      // avfix-1215 the knee bends about its own hinge and points where the clip's thigh points it, so no pole is used).
+      // A pin below 1 blends the solved leg with the mocap's, so it never snaps.
       // a leg cannot reach its spot when the mocap lifts the hips above the straight leg (she rises a little in a
       // wave): lower the pelvis by what is missing, so the foot stays down instead of hanging in the air
       const pv = B('pelvis');
