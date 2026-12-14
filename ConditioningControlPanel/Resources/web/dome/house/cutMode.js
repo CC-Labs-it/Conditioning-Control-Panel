@@ -189,7 +189,13 @@ export async function mountCutMode({ THREE, renderer, scene, world, field, xr, d
       // pass 20 (director): a hold or a Rush never outlives its level. Leaving by "back to the doors" in the middle of
       // one cancels it here (the contract's own reset, reached through its flow switch), so the lanes hear 'still' and
       // 'buff' end and give back the room's colour, the muffle and the marks before the still frame below
-      try { if (cut.flowOn && (cut.still.on || cut.still.catching || cut.buff.on || cut.mult.step > 1 || cut.still.charge > 0)) { cut.setFlow(false); cut.setFlow(true); } } catch (e) { /* ignore */ }
+      // pass 31 (lane HOUSE, RULES' R3): a laser that runs, its ring or a streak count too, so the laser ends ('laser'
+      // off) and its ring and the streak go back to rest even when the multiplier is at 1 and the hold's charge is empty
+      try {
+        const L = cut.laser || {}, K = cut.streak || {};
+        if (cut.flowOn && (cut.still.on || cut.still.catching || cut.buff.on || cut.mult.step > 1 || cut.still.charge > 0
+          || L.on || L.ready || L.charge > 0 || K.n > 0)) { cut.setFlow(false); cut.setFlow(true); }
+      } catch (e) { /* ignore */ }
       // one still frame after the teardown, so each lane settles out of the run as it does on the cut page between runs
       // (the shooter puts the world and the pointer lines back, the show takes its push back)
       for (const h of handles) { if (h && h.frame) { try { h.frame(0); } catch (e) { /* ignore */ } } }
