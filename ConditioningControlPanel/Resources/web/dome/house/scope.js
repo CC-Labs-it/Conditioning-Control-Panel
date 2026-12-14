@@ -59,11 +59,13 @@ export function createScope({ xr, domeOn0 = null, frozen = () => false, swallowe
     counts.on++;
     let wrapped;
     if (event === 'frame' && gateFrames) {
-      wrapped = (dt, ...a) => {
+      // pass 31 (lane HOUSE): the session's 'frame' carries dt alone (dtrh/engine/xr/session.js emit('frame', dt)), so the
+      // wrapper takes one argument and builds no rest array each frame
+      wrapped = (dt) => {
         const r = asleep ? 0 : speed();
         if (r <= 0) { counts.frozenFrames++; return undefined; }
         inFrame++;
-        try { return fn(r === 1 ? dt : (Number(dt) || 0) * r, ...a); } finally { inFrame--; }
+        try { return fn(r === 1 ? dt : (Number(dt) || 0) * r); } finally { inFrame--; }
       };
     }
     else wrapped = (...a) => { if (asleep) return undefined; return fn(...a); };
