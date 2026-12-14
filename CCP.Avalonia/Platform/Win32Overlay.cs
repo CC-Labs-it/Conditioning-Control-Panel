@@ -42,7 +42,30 @@ internal static class Win32Overlay
     [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] private static extern uint SetWindowLong(IntPtr hwnd, int index, uint value);
     [DllImport("user32.dll")] private static extern bool GetLayeredWindowAttributes(IntPtr hwnd, out uint colorKey, out byte alpha, out uint flags);
     [DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint colorKey, byte alpha, uint flags);
-    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll", EntryPoint = "SetWindowPos")] private static extern bool SetWindowPosNative(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+    // Preview bug 54. Every window here that stays off the taskbar shares one hidden owner, so a z-order call on one of
+    // them made Windows restack the whole group behind it, the lock cards included: a raised effect window was followed
+    // by the cards. SWP_NOOWNERZORDER moves the one window and leaves the group where it is.
+    private static bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags) =>
+        SetWindowPosNative(hwnd, after, x, y, cx, cy, OneWindowOnly(flags));
+
+    /// <summary>Preview bug 55. A window that changes monitor scale without changing its pixel size gets no WM_SIZE,
+    /// so Avalonia keeps the client size it worked out at the old scale and lays the content out into part of the
+    /// window. One pixel off and back sends two real size messages, which makes it read the size again. Windows only;
+    /// false when there is nothing to do.</summary>
+    internal static bool RefreshClientSize(TopLevel window)
+    {
+        if (!OperatingSystem.IsWindows() || window.TryGetPlatformHandle() is not { HandleDescriptor: "HWND", Handle: var hwnd }) return false;
+        if (!GetWindowRect(hwnd, out var r)) return false;
+        int w = r.Right - r.Left, h = r.Bottom - r.Top;
+        if (w <= 1 || h <= 1) return false;
+        const uint keep = SwpNoMove | SwpNoZOrder | SwpNoActivate;
+        return SetWindowPosNative(hwnd, IntPtr.Zero, 0, 0, w - 1, h, keep) && SetWindowPosNative(hwnd, IntPtr.Zero, 0, 0, w, h, keep);
+    }
+
+    /// <summary>The flags of a z-order call with SWP_NOOWNERZORDER added; a call that changes no z-order is left alone.</summary>
+    internal static uint OneWindowOnly(uint flags) => (flags & SwpNoZOrder) != 0 ? flags : flags | SwpNoOwnerZOrder;
 
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
     [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr hwnd, int command);
@@ -586,6 +609,10 @@ internal static class Win32Overlay
         else if (insertAfter == new IntPtr(-1)) over = true;                            // HWND_TOPMOST
         else if (insertAfter == IntPtr.Zero) over = me >= 0;                            // HWND_TOP: the top of the band it is in
         else if (insertAfter == new IntPtr(-2) || insertAfter == new IntPtr(1)) over = false;   // HWND_NOTOPMOST, HWND_BOTTOM
+        // Directly under a kept surface is never over the cards. Windows asks for exactly that when it restacks the
+        // group after a card was activated, and the band read here is from before that move: the card being lifted
+        // still reads as the lowest, so sending the effect under it put the effect over the other card (bug 54).
+        else if (IndexOf(kept, insertAfter) >= 0) over = false;
         else { var at = IndexOf(band, insertAfter); over = at >= 0 && at < lowest; }
         if (!over) return false;
         flags &= ~SwpNoZOrder;

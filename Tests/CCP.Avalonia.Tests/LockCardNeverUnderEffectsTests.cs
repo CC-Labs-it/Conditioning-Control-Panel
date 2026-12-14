@@ -40,8 +40,9 @@ public sealed class LockCardNeverUnderEffectsTests
         // HWND_TOP from a window already in the topmost band is a raise too.
         Assert.Equal(Card, Rule(Stage, NoMove | NoSize | NoActivate, Top).After);
 
-        // A placement under a window that sits over the card (the exit) would cover the card as well.
-        Assert.Equal(Card, Rule(Tint, NoMove | NoSize | NoActivate, Exit).After);
+        // A placement under a window that sits over the card (another app's always-on-top window) would cover the card as well.
+        var other = new IntPtr(5);
+        Assert.Equal(Card, Rule(Tint, NoMove | NoSize | NoActivate, other, new[] { other, Exit, Card, Stage, Words, Tint }).After);
     }
 
     [Fact]
@@ -109,5 +110,47 @@ public sealed class LockCardNeverUnderEffectsTests
             Win32Overlay.KeptHandles = prev;
             Marshal.FreeHGlobal(data);
         }
+    }
+    // Preview bug 54 (owner PC and Mort, build 1214, two monitors): the effects sat over the primary monitor's card for
+    // nearly the whole time a card was open. Every window that stays off the taskbar shares one hidden owner, so a raise
+    // of one made Windows restack the whole group, and it asked each effect window to go directly under the card above
+    // it. The band read during that move is from BEFORE it: the card being lifted still reads as the lowest, so the rule
+    // sent the effect under THAT card, which a moment later was on top, and the other card ended under the effects.
+    [Fact]
+    public void A_placement_directly_under_a_kept_surface_is_left_alone_while_another_card_is_being_lifted()
+    {
+        IntPtr mirror = new(12), primary = new(13);
+        var kept = new[] { primary, mirror };
+        // Before the move: the mirror card on top, the effects, the primary card last (it is being activated).
+        var band = new[] { mirror, primary, Stage, Words };
+        // Windows restacks the group as primary, mirror, stage, words and asks the stage to go under the mirror card.
+        var r = Rule(Stage, NoMove | NoSize | NoActivate, mirror, band, kept);
+        Assert.False(r.Changed);
+        Assert.Equal(mirror, r.After);
+        // The next link of the same restack, words under the stage, is under both cards already.
+        Assert.False(Rule(Words, NoMove | NoSize | NoActivate, Stage, band, kept).Changed);
+    }
+
+    [Fact]
+    public void A_z_order_call_moves_its_own_window_only()
+    {
+        const uint noOwnerZOrder = 0x200;
+        // A raise: the flag that stops Windows restacking the rest of the group (the lock cards) behind the raised window.
+        Assert.Equal(NoMove | NoSize | NoActivate | noOwnerZOrder, Win32Overlay.OneWindowOnly(NoMove | NoSize | NoActivate));
+        // A move or resize changes no z-order and is passed on as it was.
+        Assert.Equal(NoZOrder | NoActivate, Win32Overlay.OneWindowOnly(NoZOrder | NoActivate));
+    }
+
+    // Preview bug 55 (owner PC, primary at 125 %, second monitor at 100 %): the second monitor's card dimmed only 80 % of
+    // that screen. The window had the right pixel size, but the content size was still the one worked out at 125 %.
+    [Fact]
+    public void A_card_whose_content_size_is_from_another_scale_is_seen_as_not_covering_its_monitor()
+    {
+        var monitor = new global::Avalonia.PixelSize(1680, 1050);
+        var stale = global::ConditioningControlPanel.Avalonia.Views.Windows.LockCardWindow.CoverIsStale;
+        Assert.True(stale(new global::Avalonia.Size(1344, 840), 1.0, monitor));     // the size left over from 125 %
+        Assert.False(stale(new global::Avalonia.Size(1680, 1050), 1.0, monitor));   // read again at 100 %
+        Assert.False(stale(new global::Avalonia.Size(2048, 1152), 1.25, new global::Avalonia.PixelSize(2560, 1440)));
+        Assert.False(stale(new global::Avalonia.Size(1679.6, 1049.6), 1.0, monitor));   // rounding is not a gap
     }
 }
