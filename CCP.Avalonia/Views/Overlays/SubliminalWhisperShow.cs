@@ -415,12 +415,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (alive != null && !alive()) return false;
                 var entry = Volatile.Read(ref _gen);
                 var bubbleEntry = Volatile.Read(ref _bubbleWhisperGen);
-                if (s.AudioDuckingEnabled) CoreAudio.Duck(s.DuckingLevel);
-                var gen = CoreAudio.DuckGeneration;
+                // Preview bug 6: only a whisper that ducked releases a duck. With ducking off, its release
+                // used to end another owner's duck early (the shared count), as KeywordTriggerHead notes.
+                var finished = 0;
+                var duckLease = s.AudioDuckingEnabled
+                    ? CoreAudio.AcquireDuck(s.DuckingLevel, isAlive: () => Volatile.Read(ref finished) == 0)
+                    : null;
                 Interlocked.Exchange(ref _stopBubbleWhisper, null);
                 Interlocked.Exchange(ref _stopWhisper, null)?.Invoke();   // WPF PlayWhisperAudio: StopAudio first
                 Action? stop = null;
-                var finished = 0;
                 var startedStop = CoreAudio.PlayStoppable(path, SubliminalWhisper.Volume(s.MasterVolume, s.SubAudioVolume), "whisper",
                     onStarted: duration => Platform.BarkHead.Engine?.MarkWhisperAudio(duration.TotalSeconds),
                     onFinished: () =>
@@ -432,7 +435,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                             if (bubbleOwned) Interlocked.CompareExchange(ref _stopBubbleWhisper, null, currentStop);
                             Interlocked.CompareExchange(ref _stopWhisper, null, currentStop);
                         }
-                        After(SubliminalWhisper.UnduckDelayMs, () => CoreAudio.Unduck(gen));
+                        if (duckLease != null) After(SubliminalWhisper.UnduckDelayMs, duckLease.Dispose);
                     });
                 Volatile.Write(ref stop, startedStop);
                 if (Volatile.Read(ref _gen) != entry

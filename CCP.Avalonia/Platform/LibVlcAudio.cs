@@ -263,10 +263,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 // Windows: WPF's WASAPI ducker, journalling WPF's ducking_recovery.json beside the pulse
                 // journal's path (UserData); it queues behind DuckRecovery's launch restore.
                 _win = WindowsDucker.ForApp(Path.GetDirectoryName(path)!);
-                CoreAudio.DuckProvider = _win.Duck;
-                CoreAudio.UnduckProvider = _win.Unduck;
-                CoreAudio.ForceUnduckProvider = ForceUnduck;
-                CoreAudio.DuckGenerationProvider = () => _win.Generation;
+                CoreAudio.SetDuckBackend(_win.Duck, _win.Unduck, ForceUnduck, () => _win.Generation, _win.AcquireDuck);
                 return;
             }
             if (!OperatingSystem.IsLinux()) return;
@@ -306,10 +303,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             // Windows ducking is seeded by StartDuckJournal (App start-up only): a probe or test must never
             // lower the desk's real apps.
             if (!OperatingSystem.IsLinux()) return;
-            CoreAudio.DuckProvider = Duck;
-            CoreAudio.UnduckProvider = Unduck;
-            CoreAudio.ForceUnduckProvider = ForceUnduck;
-            CoreAudio.DuckGenerationProvider = () => { lock (_duckLock) return _duckGeneration; };
+            CoreAudio.SetDuckBackend(Duck, Unduck, ForceUnduck, () => DuckGeneration, AcquireDuck);
         }
 
         /// <summary>The recent-sounds name WPF writes for a clip this head plays through the one-shot path.
@@ -733,10 +727,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         // ---- ducking (Linux, pactl) ----
 
+        internal const int WatchdogMs = 300_000;
         private readonly object _duckLock = new();
-        private long _duckGeneration;
-        private int _duckCount;
-        private bool _isDucked;
+        private readonly DuckLeaseTable _duckLeases = new();
         private readonly Dictionary<int, DuckRecovery.PulseStream> _originalVolumes = new(); // sink-input index -> owner + raw channel volumes
         private readonly Dictionary<int, DuckRecovery.PulseStream> _parked = new(); // restores that could not land (stream gone)
         private string? _journal; // ducking crash journal; null = none (tests, probes)
@@ -744,47 +737,122 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private bool _pactlWarned;
         private Timer? _duckWatchdog; // WPF's safety net for a leaked duck ref: force-unduck after 5 min
         private ITimer? _duckRescan;
-        private double _duckKeep;
+        private double _duckKeep = 1.0;
         private long _duckEpoch; // a disposed timer's queued callback cannot enter the next duck window
+        private long _appliedEpoch;
+        private double _appliedKeep = 1.0;
+
+        internal long DuckGeneration { get { lock (_duckLock) return _duckLeases.Generation; } }
+        internal int EffectiveDuckStrength { get { lock (_duckLock) return _duckLeases.EffectiveStrength; } }
+
+        public IDisposable AcquireDuck(int strength, Func<bool>? isAlive = null)
+        {
+            if (CoreSettings.Current?.MasterVolume == 0) return NoopLease.Instance; // as WPF: nothing of ours will play
+            var caller = CoreAudio.CurrentDuckCaller;
+            DuckLeaseChange change;
+            lock (_duckLock)
+            {
+                change = _duckLeases.Acquire(strength, caller, _duckClock.GetUtcNow(), isAlive, isLegacy: false);
+                ApplyDuckChangeLocked(change);
+            }
+            if (change.StartedDucking) NoteDuckRecentSound(caller);
+            return change.LeaseId > 0 ? new LeaseHandle(this, change.LeaseId) : NoopLease.Instance;
+        }
 
         public void Duck(int strength)
         {
             if (CoreSettings.Current?.MasterVolume == 0) return; // as WPF: nothing of ours will play
             var caller = CoreAudio.CurrentDuckCaller;
+            DuckLeaseChange change;
             lock (_duckLock)
             {
-                _duckCount++;
-                if (_isDucked) return;
-                _isDucked = true;
-                var epoch = ++_duckEpoch;
-                _duckWatchdog = new Timer(_ => WatchdogTick(epoch), null, 300_000, 300_000);
-                var keep = 1 - Math.Clamp(strength, 0, 100) / 100.0;
-                _duckKeep = keep;
-                var interval = TimeSpan.FromMilliseconds(CoreAudio.DuckRescanIntervalMs);
-                _duckRescan = _duckClock.CreateTimer(_ => RescanForNewSessions(epoch), null, interval, interval);
-                // As WPF: our own layers are in-process, so the sweep skips them - duck them directly.
-                LayeredAudio.Instance?.ApplyDuck((float)(1 - keep));
-                Enqueue(() => DuckSweep(keep, epoch));
+                change = _duckLeases.Acquire(strength, caller, _duckClock.GetUtcNow(), isAlive: null, isLegacy: true);
+                ApplyDuckChangeLocked(change);
             }
-            // WPF AudioService.cs:976,1013: record every duck that really lowers other apps with its caller.
-            try { RecentSounds.Shared.Note("duck", caller, CoreEngine.IsRunning || CoreSession.IsSessionRunning, false, DateTime.Now); }
-            catch (Exception ex) { Log.Debug("[Audio] recent-sounds duck note failed: {E}", ex.Message); }
+            if (change.StartedDucking) NoteDuckRecentSound(caller);
         }
 
         public void Unduck(long generation)
         {
             lock (_duckLock)
             {
-                if (generation >= 0 && generation != _duckGeneration) return; // stale callback
-                _duckCount = Math.Max(0, _duckCount - 1);
-                if (!_isDucked || _duckCount > 0) return;
-                _isDucked = false;
+                var change = _duckLeases.ReleaseLegacy(generation);
+                ApplyDuckChangeLocked(change);
+            }
+        }
+
+        private void ReleaseLease(long leaseId)
+        {
+            lock (_duckLock)
+            {
+                var change = _duckLeases.Release(leaseId);
+                ApplyDuckChangeLocked(change);
+            }
+        }
+
+        private void ApplyDuckChangeLocked(DuckLeaseChange change)
+        {
+            if (!change.StrengthChanged) return;
+
+            if (change.StartedDucking)
+            {
+                var epoch = ++_duckEpoch;
+                var keep = 1.0 - change.EffectiveStrength / 100.0;
+                _duckKeep = keep;
+                _duckWatchdog?.Dispose();
+                _duckWatchdog = new Timer(_ => WatchdogTick(epoch), null, WatchdogMs, WatchdogMs);
+                var interval = TimeSpan.FromMilliseconds(CoreAudio.DuckRescanIntervalMs);
+                _duckRescan?.Dispose();
+                _duckRescan = _duckClock.CreateTimer(_ => RescanForNewSessions(epoch), null, interval, interval);
+                // As WPF: our own layers are in-process, so the sweep skips them - duck them directly.
+                try { LayeredAudio.Instance?.ApplyDuck((float)(1.0 - keep)); } catch { }
+                Enqueue(() => DuckSweep(epoch, rescan: false, reapplyExisting: false));
+                return;
+            }
+
+            if (change.StoppedDucking)
+            {
+                _duckKeep = 1.0;
                 _duckWatchdog?.Dispose();
                 _duckWatchdog = null;
                 _duckRescan?.Dispose();
                 _duckRescan = null;
-                LayeredAudio.Instance?.ReleaseDuck();
+                try { LayeredAudio.Instance?.ReleaseDuck(); } catch { }
                 Enqueue(Restore);
+                return;
+            }
+
+            // Effective strength changed while staying ducked (stepped up or stepped back down).
+            var activeEpoch = _duckEpoch;
+            var updatedKeep = 1.0 - change.EffectiveStrength / 100.0;
+            _duckKeep = updatedKeep;
+            try { LayeredAudio.Instance?.ApplyDuck((float)(1.0 - updatedKeep)); } catch { }
+            if (change.EffectiveStrength > change.PreviousStrength)
+                Enqueue(() => DuckSweep(activeEpoch, rescan: false, reapplyExisting: true));
+            else
+                Enqueue(() => ReapplyDuckVolumes(activeEpoch));
+        }
+
+        private static void NoteDuckRecentSound(string caller)
+        {
+            // WPF AudioService.cs:976,1013: record every duck that really lowers other apps with its caller.
+            try { RecentSounds.Shared.Note("duck", caller, CoreEngine.IsRunning || CoreSession.IsSessionRunning, false, DateTime.Now); }
+            catch (Exception ex) { Log.Debug("[Audio] recent-sounds duck note failed: {E}", ex.Message); }
+        }
+
+        private sealed class NoopLease : IDisposable
+        {
+            public static readonly NoopLease Instance = new();
+            public void Dispose() { }
+        }
+
+        private sealed class LeaseHandle(LibVlcAudio owner, long leaseId) : IDisposable
+        {
+            private int _released;
+            public void Dispose()
+            {
+                if (Interlocked.Exchange(ref _released, 1) != 0) return;
+                owner.ReleaseLease(leaseId);
             }
         }
 
@@ -796,17 +864,37 @@ namespace ConditioningControlPanel.Avalonia.Platform
             catch (Exception ex) { Log.Debug("[Ducking] Owner check failed: {E}", ex.Message); return false; }
         }
 
-        internal void WatchdogTick() => WatchdogTick(_duckEpoch);
+        internal void WatchdogTick()
+        {
+            long epoch;
+            lock (_duckLock) epoch = _duckEpoch;
+            WatchdogTick(epoch);
+        }
 
         private void WatchdogTick(long epoch)
         {
             lock (_duckLock)
             {
                 if (epoch != _duckEpoch) return;
-                var step = DuckWatchdogRule.Decide(_isDucked, OwnerAlive());
-                if (step == DuckWatchdogStep.Retire) { _duckWatchdog?.Dispose(); _duckWatchdog = null; return; }
-                if (step == DuckWatchdogStep.Rearm) return;
-                ForceUnduck();
+                var result = _duckLeases.PruneWatchdog(_duckClock.GetUtcNow(), TimeSpan.FromMilliseconds(WatchdogMs), OwnerAlive);
+                if (result.Step == DuckWatchdogStep.Retire)
+                {
+                    _duckWatchdog?.Dispose();
+                    _duckWatchdog = null;
+                    return;
+                }
+                if (result.Step == DuckWatchdogStep.ForceRestore)
+                {
+                    Log.Warning("[Ducking] Watchdog fired after {Ms}ms: force-unducking {Count} leaked lease(s)", WatchdogMs, result.PrunedCount);
+                    ApplyDuckChangeLocked(result.Change);
+                    return;
+                }
+                if (result.PrunedCount > 0)
+                {
+                    Log.Warning("[Ducking] Watchdog pruned {Count} leaked lease(s); effective strength {Prev}% -> {Now}%",
+                        result.PrunedCount, result.Change.PreviousStrength, result.Change.EffectiveStrength);
+                    ApplyDuckChangeLocked(result.Change);
+                }
             }
         }
 
@@ -816,9 +904,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
             if (_win != null) { _win.ForceUnduck(); return; }
             lock (_duckLock)
             {
-                _duckGeneration++;
-                _duckCount = 1;
-                Unduck(_duckGeneration);
+                var change = _duckLeases.ForceReleaseAll();
+                ApplyDuckChangeLocked(change);
             }
         }
 
@@ -829,7 +916,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal void RestoreDucksOnExit()
         {
             if (_win != null) { _win.Shutdown(); return; }
-            lock (_duckLock) { if (_isDucked) ForceUnduck(); }
+            lock (_duckLock) { if (_duckLeases.IsDucked) ForceUnduck(); }
             Drain(2000);
         }
 
@@ -859,7 +946,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             Task pending;
             lock (_duckLock)
             {
-                if (_isDucked) ForceUnduck();
+                if (_duckLeases.IsDucked) ForceUnduck();
                 pending = _duckWork;
                 _retry?.Dispose();
                 _retry = null;
@@ -925,7 +1012,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         // A completion barrier by default; shutdown supplies its bounded exit budget.
         internal void Drain(int ms = Timeout.Infinite) => _duckWork.Wait(ms);
 
-        internal bool IsDucked { get { lock (_duckLock) return _isDucked; } }
+        internal bool IsDucked { get { lock (_duckLock) return _duckLeases.IsDucked; } }
 
         private void Enqueue(Action work) => _duckWork = _duckWork.ContinueWith(_ =>
         {
@@ -946,14 +1033,22 @@ namespace ConditioningControlPanel.Avalonia.Platform
         {
             lock (_duckLock)
             {
-                if (!_isDucked || epoch != _duckEpoch || !_duckWork.IsCompleted) return;
-                var keep = _duckKeep;
-                Enqueue(() => DuckSweep(keep, epoch, rescan: true));
+                if (!_duckLeases.IsDucked || epoch != _duckEpoch || !_duckWork.IsCompleted) return;
+                Enqueue(() => DuckSweep(epoch, rescan: true, reapplyExisting: false));
             }
         }
 
-        private void DuckSweep(double keep, long epoch, bool rescan = false)
+        private void DuckSweep(long epoch, bool rescan = false, bool reapplyExisting = false)
         {
+            double keep;
+            double priorKeep;
+            lock (_duckLock)
+            {
+                if (!_duckLeases.IsDucked || epoch != _duckEpoch) return;
+                keep = _duckKeep;
+                priorKeep = _appliedEpoch == epoch ? _appliedKeep : keep;
+                if (!rescan && reapplyExisting && _appliedEpoch == epoch && _appliedKeep == keep) return;
+            }
             try
             {
                 foreach (var si in DuckRecovery.ParseSinkInputs(_pactl("-f json list sink-inputs")))
@@ -970,32 +1065,98 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     // restore is parked (that silent stream may be the parked app, still at our old duck).
                     var silent = si.Volumes.All(v => CoreAudio.IsSilentForDuckRescan(v / 65536f));
                     DuckRecovery.PulseStream original;
+                    bool existing;
                     lock (_duckLock)
                     {
-                        if (!_isDucked || epoch != _duckEpoch) return;
-                        if (_originalVolumes.ContainsKey(index)) continue;
-                        if (rescan && silent && _parked.Count == 0) continue;
-                        // WPF AudioService.cs:1071, :1586 (DuckRecoveryRule.ClaimOriginal): a parked restore still owes
-                        // this app its TRUE original, by the same stream or, for an app that reopened its stream or
-                        // restarted (a new sink-input index), the same name; never the live (still ducked) level.
-                        var parkedNames = _parked.ToDictionary(p => p.Key, p => p.Value.Name);
-                        var live = new DuckRecovery.PulseStream(si.Pid, si.Name, si.Volumes.Select(v => v.ToString()).ToArray());
-                        if (!global::ConditioningControlPanel.Services.Audio.DuckRecoveryRule.ClaimOriginal(index, si.Name, live,
-                                _ => silent, _originalVolumes, _parked, parkedNames, skipSilent: rescan, out original)) continue;
-                        // The entry now names this stream; its volumes are the owed originals.
-                        if (!ReferenceEquals(original, live)) original = _originalVolumes[index] = live with { Volumes = original.Volumes };
+                        if (!_duckLeases.IsDucked || epoch != _duckEpoch) return;
+                        keep = _duckKeep;
+                        if (_originalVolumes.TryGetValue(index, out var savedOriginal))
+                        {
+                            if (!reapplyExisting) continue;
+                            original = savedOriginal;
+                            existing = true;
+                        }
+                        else
+                        {
+                            existing = false;
+                            if (rescan && silent && _parked.Count == 0) continue;
+                            // Preview bug 6: a new stream of an app this duck already lowered may start at our
+                            // own ducked level (stream-restore); its true original is the sibling's.
+                            var echoed = DuckRecovery.EchoOfOwnDuck(si, _originalVolumes.Values, keep)
+                                ?? (priorKeep != keep ? DuckRecovery.EchoOfOwnDuck(si, _originalVolumes.Values, priorKeep) : null);
+                            if (echoed is not null)
+                                original = _originalVolumes[index] = new DuckRecovery.PulseStream(si.Pid, si.Name, echoed);
+                            else
+                            {
+                                // WPF AudioService.cs:1071, :1586 (DuckRecoveryRule.ClaimOriginal): a parked restore still owes
+                                // this app its TRUE original, by the same stream or, for an app that reopened its stream or
+                                // restarted (a new sink-input index), the same name; never the live (still ducked) level.
+                                var parkedNames = _parked.ToDictionary(p => p.Key, p => p.Value.Name);
+                                var live = new DuckRecovery.PulseStream(si.Pid, si.Name, si.Volumes.Select(v => v.ToString()).ToArray());
+                                if (!global::ConditioningControlPanel.Services.Audio.DuckRecoveryRule.ClaimOriginal(index, si.Name, live,
+                                        _ => silent, _originalVolumes, _parked, parkedNames, skipSilent: rescan, out original)) continue;
+                                // The entry now names this stream; its volumes are the owed originals.
+                                if (!ReferenceEquals(original, live)) original = _originalVolumes[index] = live with { Volumes = original.Volumes };
+                            }
+                        }
                     }
-                    // Journal BEFORE lowering: a crash between the two must still find the original.
-                    Journal();
+                    // Journal BEFORE lowering any newly captured original: a crash between the two must still find it.
+                    if (!existing) Journal();
                     try
                     {
                         var ducked = original.Volumes.Select(v => ((int)(int.Parse(v) * keep)).ToString()).ToArray();
                         _pactl($"set-sink-input-volume {index} {DuckRecovery.VolumeArgs(ducked, si.Volumes.Length)}");
                     }
-                    catch { lock (_duckLock) _originalVolumes.Remove(index); } // the stream ended mid-sweep
+                    catch
+                    {
+                        if (!existing) lock (_duckLock) _originalVolumes.Remove(index); // the stream ended mid-sweep
+                    }
+                }
+                lock (_duckLock)
+                {
+                    if (_duckLeases.IsDucked && epoch == _duckEpoch)
+                    {
+                        _appliedEpoch = epoch;
+                        _appliedKeep = keep;
+                    }
                 }
             }
             finally { Journal(); }
+        }
+
+        private void ReapplyDuckVolumes(long epoch)
+        {
+            double keep;
+            KeyValuePair<int, DuckRecovery.PulseStream>[] saved;
+            lock (_duckLock)
+            {
+                if (!_duckLeases.IsDucked || epoch != _duckEpoch) return;
+                keep = _duckKeep;
+                if (_appliedEpoch == epoch && _appliedKeep == keep) return;
+                saved = _originalVolumes.ToArray();
+            }
+            foreach (var (index, stream) in saved)
+            {
+                lock (_duckLock)
+                {
+                    if (!_duckLeases.IsDucked || epoch != _duckEpoch) return;
+                    keep = _duckKeep;
+                }
+                try
+                {
+                    var ducked = stream.Volumes.Select(v => ((int)(int.Parse(v) * keep)).ToString()).ToArray();
+                    _pactl($"set-sink-input-volume {index} {string.Join(' ', ducked)}");
+                }
+                catch { /* stream may have ended; keep in _originalVolumes so Restore parks it */ }
+            }
+            lock (_duckLock)
+            {
+                if (_duckLeases.IsDucked && epoch == _duckEpoch)
+                {
+                    _appliedEpoch = epoch;
+                    _appliedKeep = keep;
+                }
+            }
         }
 
         private void Restore()

@@ -134,6 +134,33 @@ namespace ConditioningControlPanel.Avalonia.Platform
             return landed;
         }
 
+        /// <summary>
+        /// Preview bug 6 ("ducking is super buggy, especially when there's multiple things ducking"):
+        /// PulseAudio's stream-restore and PipeWire's restore-stream remember the last volume set on an
+        /// app's stream, and during a duck that is our own ducked level. A stream the same app opens while
+        /// the duck holds (a browser's next video, a player's next track) starts at that level, and the
+        /// rescan took it as the stream's original: the unduck then handed the ducked level back, and the
+        /// app kept it for every later stream. When <paramref name="live"/> sits exactly at the level this
+        /// duck set on a sibling stream of the same app, the sibling's original is the true one; null
+        /// otherwise (a real, different volume is left as it is).
+        /// </summary>
+        internal static string[]? EchoOfOwnDuck(SinkInput live, IEnumerable<PulseStream> ducked, double keep)
+        {
+            if (live.Name.Length == 0) return null;
+            foreach (var sibling in ducked)
+            {
+                if (sibling.Volumes.Length != live.Volumes.Length) continue;
+                if (!string.Equals(sibling.Name, live.Name, StringComparison.OrdinalIgnoreCase)) continue;
+                var echo = true;
+                for (var c = 0; c < live.Volumes.Length && echo; c++)
+                    echo = int.TryParse(sibling.Volumes[c], out var original)
+                        && Math.Abs((int)(original * keep) - live.Volumes[c]) <= 1
+                        && (int)(original * keep) != original;   // a 0 % duck changes nothing to echo
+                if (echo) return sibling.Volumes;
+            }
+            return null;
+        }
+
         /// <summary>pactl takes one volume per channel or one for all: a restarted stream may have a different layout.</summary>
         internal static string VolumeArgs(string[] stored, int channels)
             => stored.Length == channels || stored.Length == 1 ? string.Join(' ', stored)
