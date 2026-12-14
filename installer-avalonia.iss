@@ -299,7 +299,7 @@ Type: filesandordirs; Name: "{app}\logs"
 // (%LOCALAPPDATA%\ConditioningControlPanel) is never named here.
 procedure RemovePreviewInstall();
 var
-  UninstallKey, Uninstaller, PreviewData: String;
+  UninstallKey, Uninstaller, PreviewDir, PreviewData: String;
   ErrorCode: Integer;
 begin
   UninstallKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{976F1EAC-905E-4FC6-8739-178C80F75054}_is1';
@@ -314,6 +314,13 @@ begin
     Sleep(1000);
     Exec(Uninstaller, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, ErrorCode);
     Log('Preview install removed, uninstaller exit ' + IntToStr(ErrorCode));
+    // The marker beside the exe was written after the install, so the uninstaller leaves it and its folder behind.
+    PreviewDir := ExtractFileDir(Uninstaller);
+    if FileExists(PreviewDir + '\ccp-preview.ini') then
+    begin
+      DeleteFile(PreviewDir + '\ccp-preview.ini');
+      RemoveDir(PreviewDir);
+    end;
   end;
   // The Preview's own uninstaller keeps its data when it runs silently, so the copy goes here.
   PreviewData := ExpandConstant('{localappdata}\ConditioningControlPanelPreview');
