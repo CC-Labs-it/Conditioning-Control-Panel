@@ -1495,7 +1495,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       _tp.y = a.origin.y + a.dir.y * CHARGE.flatM - CHARGE.flatOff - TEACH.flatDownM;
       return TEACH.flatH;
     }
-    const lh = presenting && id !== 'chain' && id !== 'pierce' && id !== 'stream' ? ctls.find((q) => q.hand === STILL_HAND && q.valid) : null;   // pass 22
+    const lh = presenting && id !== 'chain' && id !== 'pierce' && id !== 'stream' ? validCtl(STILL_HAND) : null;   // pass 22
     const p = lh ? lh.o : nameHand();
     if (!p) return 0;
     _tp.x = p.x; _tp.y = p.y + TEACH.upM; _tp.z = p.z;
@@ -1504,7 +1504,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   /** Where the name shows: the hand that last fired (or the right), the flat page's stand-in hand. */
   function nameHand() {
     if (!xr.presenting) return FLAT_HAND;
-    const h = ctls.find((q) => q.hand === rush.hand && q.valid) || ctls.find((q) => q.valid);
+    const h = validCtl(rush.hand) || validCtl('');
     return h ? h.o : null;
   }
 
@@ -1720,6 +1720,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   // ---- the hands (headset): each controller's aim, its trigger, and the session's laser set aside while playing -------
   const ctls = [0, 1].map((i) => ({ i, ctl: renderer && renderer.xr ? renderer.xr.getController(i) : null, hand: i === 0 ? 'left' : 'right',
     o: V(), d: V(), valid: false, dot: V(), dotOn: false, pressed: 0 }));
+  /** Pass 31 (FX, review): the valid controller of a hand ('' for either), found without a closure (it runs every frame). */
+  function validCtl(hand) { for (let i = 0; i < ctls.length; i++) { const q = ctls[i]; if (q.valid && (!hand || q.hand === hand)) return q; } return null; }
   for (const h of ctls) {
     if (!h.ctl || typeof h.ctl.addEventListener !== 'function') continue;
     const on = (e) => { const s = e && e.data && e.data.handedness; if (s === 'left' || s === 'right') h.hand = s; };
@@ -1824,7 +1826,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   // ---- the ghost (?auto=1): aims a hand at a target and fires (rules.js ghostShot) ------------------------------------
   const gd = V();
   function ghostFire(hand, pt, why) {
-    const h = ctls.find((q) => q.hand === hand && q.valid);
+    const h = validCtl(hand);
     const o = h ? h.o : GHOST_HAND[hand];
     gd.x = pt.x - o.x; gd.y = pt.y - o.y; gd.z = pt.z - o.z;
     queueShot(hand, o, gd, 'auto');
@@ -1942,7 +1944,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     LC.n = n;
     for (let i = 0; i < 2; i++) {
       const a = live.aim[i];
-      const h = ctls.find((q) => q.hand === a.hand && q.valid);
+      const h = validCtl(a.hand);
       a.on = !!h;
       if (h) { copy(a.origin, h.o); copy(a.dir, h.d); }
     }
@@ -2242,7 +2244,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   function beamPose() {
     if (probeBeam.on) { copy(lz.o, probeBeam.o); copy(lz.d, probeBeam.d); return true; }
     if (xr.presenting) {
-      const h = ctls.find((q) => q.hand === 'right' && q.valid);
+      const h = validCtl('right');
       if (!h) return false;
       copy(lz.o, h.o); copy(lz.d, h.d); return true;
     }
@@ -2338,7 +2340,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   const _lr = V();
   function laserRingAt(presenting) {
     if (presenting) {
-      const h = ctls.find((q) => q.hand === 'right' && q.valid);
+      const h = validCtl('right');
       if (!h) return null;
       _lr.x = h.o.x + h.d.x * LASER_RING.forward; _lr.y = h.o.y + h.d.y * LASER_RING.forward; _lr.z = h.o.z + h.d.z * LASER_RING.forward;
       return _lr;
