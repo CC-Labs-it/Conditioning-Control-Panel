@@ -23,7 +23,7 @@ import { beatsOf, SPREAD } from '../sync/plan.js';
 import { planToDeal, goneOf } from '../sync/deal.js';
 import { songShape, FIGURES, seenAt, CHOREO } from '../sync/choreo.js';
 import { isLoneCard } from '../core/variants.js';
-import { pointAt, bubbleDist, strikeDist, cardPath, approachAt, approachShare, approachEnd, farStart, FLIGHT, edgeOf as edgeRule } from '../play/rules.js';
+import { pointAt, bubbleDist, strikeDist, cardPath, approachAt, approachShare, approachEnd, farStart, FLIGHT, edgeOf as edgeRule, cleanEntry, figureBow, figureSalt } from '../play/rules.js';
 import { makeGrid } from '../core/contract.js';
 
 const near = (list, t) => { let lo = 0, hi = list.length; while (lo < hi) { const m = (lo + hi) >> 1; if (list[m] < t) lo = m + 1; else hi = m; } if (lo > 0 && (lo >= list.length || Math.abs(list[lo - 1] - t) <= Math.abs(list[lo] - t))) lo--; return Math.max(0, Math.min(list.length - 1, lo)); };
@@ -124,11 +124,20 @@ export function choreoStats(level, plan, difficulty = 'easy', groupsOf = null) {
   const flightB = Math.max(2, Math.round(15 * D.approach));
   const tmp = { x: 0, y: 0, z: 0 }, path = { x: 0, y: 0, z: 0 };
   const angOf = (v) => [Math.atan2(v.x, -v.z) * 180 / Math.PI, Math.atan2(v.y, Math.hypot(v.x, v.z)) * 180 / Math.PI];
-  const fly = P.map((e, i) => {
+  // round 3: each entry as the page takes it (rules.js cleanEntry) and bowed as the page bows it (play/index.js
+  // spawnCard): a figure's cards one bow (figureBow), any other card today's alternating bow (its random size taken at
+  // its mean, 0.6 of FLIGHT.bowM)
+  const salt = figureSalt(level.id);
+  let seq = 0;
+  const fly = P.map((raw, i) => {
+    const e = cleanEntry(raw) || raw;
     const from = pointAt(e.az, e.el, e.type === 'bubble' ? farStart(0.3) : bubbleDist(e.az, e.el), { x: 0, y: 0, z: 0 });
     if (e.type === 'bubble') { const to = edgeRule(e.az, e.el); return { b: true, from, to: pointAt(to.az, to.el, strikeDist(to.el), { x: 0, y: 0, z: 0 }), a: e.at, end: approachEnd(grid, e.popAt, flightB) }; }
     const c = e.cards[0];
-    return { b: false, from, to: pointAt(c.az, c.el, strikeDist(c.el), { x: 0, y: 0, z: 0 }), a: e.at, t0: e.popAt, end: c.cutAt, bow: (i % 2 ? 1 : -1) * FLIGHT.bowM * 0.6 };
+    const c2 = e.edge || c;
+    const bow = e.fig ? figureBow(e.fig, salt) : ((seq & 1) ? 1 : -1) * FLIGHT.bowM * 0.6;
+    seq++;
+    return { b: false, from, to: pointAt(c2.az, c2.el, strikeDist(c2.el), { x: 0, y: 0, z: 0 }), a: e.at, t0: e.popAt, end: c2.cutAt, bow };
   });
   const where = (q, t) => {
     if (q.b) return angOf(approachAt(path, q.from, q.to, approachShare((t - q.a) / Math.max(1e-3, q.end - q.a)), 0));
@@ -136,7 +145,7 @@ export function choreoStats(level, plan, difficulty = 'easy', groupsOf = null) {
     return angOf(cardPath(path, q.from, q.to, q.t0, q.end, t, q.bow, false, 0));
   };
   const gs = new Map();
-  P.forEach((e, i) => { if (e.fig == null && !groupsOf) return; const k = (e.phrase != null ? e.phrase : -1) + ':' + chunkOf(e, i); if (!gs.has(k)) gs.set(k, []); gs.get(k).push(i); });
+  P.forEach((e, i) => { if (e.figure == null && !groupsOf) return; const k = (e.phrase != null ? e.phrase : -1) + ':' + chunkOf(e, i); if (!gs.has(k)) gs.set(k, []); gs.get(k).push(i); });
   let formN = 0, formOk = 0;
   for (const L of gs.values()) {
     if (L.length < 4) continue;
@@ -190,7 +199,7 @@ export function choreoStats(level, plan, difficulty = 'easy', groupsOf = null) {
     if (bad) gapSeen++;
   }
   const figs = {};
-  for (const e of P) if (e.fig) figs[e.fig] = (figs[e.fig] || 0) + 1;
+  for (const e of P) if (e.figure) figs[e.figure] = (figs[e.figure] || 0) + 1;
   const lone = P.filter(isLoneCard).length;
   return {
     id: String(level.id), targets: P.length, hit40: on40 / Math.max(1, P.length), barCorr, returning, back: returning ? back / returning : null,

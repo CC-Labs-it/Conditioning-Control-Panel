@@ -315,7 +315,29 @@ export function cleanEntry(e) {
     edge = { cutAt: Math.max(Number(list[0].cutAt), popAt + 1), az: clamp(Number(list[0].az) || 0, -PLAY.strikeAzDeg, PLAY.strikeAzDeg),
       el: clamp(Number(list[0].el) || 0, PLAY.strikeElDeg[0], PLAY.strikeElDeg[1]) };
   }
-  return { type, kind, at, popAt, az, el, cards, edge, aimed: !!aim };
+  // pass 30 (lane CHOREO, round 3): the figure a target belongs to (a whole number 1 to 255, shared by one figure's
+  // targets; sync/choreo.js), else none: a target without one flies as before
+  const fig = Number.isInteger(e.fig) && e.fig >= 1 && e.fig <= 255 ? e.fig : 0;
+  return fig ? { type, kind, at, popAt, az, el, cards, edge, aimed: !!aim, fig } : { type, kind, at, popAt, az, el, cards, edge, aimed: !!aim };
+}
+
+/**
+ * Pass 30 (lane CHOREO, round 3): ONE bow for every card of one figure, so the figure flies in as a formation instead
+ * of each card bowing its own way (the owner: the levels read as random). The sign and size come from the figure's
+ * number and the level's salt (figureSalt), never from a random call: the same level always flies the same. Metres,
+ * signed, the size within today's 0.4 to 0.8 of FLIGHT.bowM.
+ */
+export function figureBow(fig, salt) {
+  let h = Math.imul((fig | 0) ^ 0x5bd1e995, 0x27d4eb2d) ^ (salt | 0);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b); h ^= h >>> 13;
+  return ((h & 1) ? 1 : -1) * FLIGHT.bowM * (0.4 + 0.4 * (((h >>> 8) & 0xffff) / 0xffff));
+}
+/** A level's salt for figureBow: a small hash of its id (a string or a number). */
+export function figureSalt(id) {
+  const s = id == null ? '' : typeof id === 'string' ? id : String(id);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+  return h | 0;
 }
 
 // ---------------------------------------------------------------- the lane's own plan (no level)

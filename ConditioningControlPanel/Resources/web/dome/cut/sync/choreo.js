@@ -840,6 +840,20 @@ export function choreograph({ level = null, plan, grid = null, beats, per = 4, d
     s = Math.max(0, s);
     for (const i of cardsIn) edgeAt[i] = { az: r1(clamp(mid.az + s * (pos[i].az - cx), -lim.az, lim.az)), el: r1(clamp(mid.el + s * (pos[i].el - cy), lim.el[0], lim.el[1])) };
   }
+  // round 3: each figure's number (the plan entry's fig, core/contract.js), shared by its targets so its cards fly in
+  // with one bow (play/rules.js figureBow); the smallest number no figure in the air with it holds, 1 to 255
+  const figNo = new Map();
+  {
+    const spans = [...groups.entries()].map(([k, g]) => ({ k, a: Math.min(...g.list.map((i) => at[i])), z: Math.max(...g.list.map((i) => gone[i])) }));
+    spans.sort((x, y) => x.a - y.a || (x.k < y.k ? -1 : 1));
+    const live = [];
+    for (const sp of spans) {
+      for (let j = live.length - 1; j >= 0; j--) if (live[j].z <= sp.a + 1e-9) live.splice(j, 1);
+      let n = 1;
+      while (n < 255 && live.some((q) => q.n === n)) n++;
+      sp.n = n; live.push(sp); figNo.set(sp.k, n);
+    }
+  }
   const out = new Array(N);
   for (let i = 0; i < N; i++) {
     const e = plan[i];
@@ -870,7 +884,9 @@ export function choreograph({ level = null, plan, grid = null, beats, per = 4, d
       o.cards = [{ ...(e.type === 'card' && e.cards && e.cards[0] ? e.cards[0] : {}), cutAt: r4(cardCut[i]), az: r1(edge.az), el: r1(edge.el) }];
       if (variant[i]) o.variant = variant[i]; else delete o.variant;
     }
-    hidden(o, 'fig', c.fig); hidden(o, 'motif', S.phrases[ph[i]].motif); hidden(o, 'phrase', ph[i]); hidden(o, 'chunk', ci); hidden(o, 'back', !!backOf[ph[i]]); hidden(o, 'mirror', !!mirrorOf[ph[i]]);
+    o.fig = figNo.get(ph[i] + ':' + ci) || 0;
+    if (!o.fig) delete o.fig;
+    hidden(o, 'figure', c.fig); hidden(o, 'motif', S.phrases[ph[i]].motif); hidden(o, 'phrase', ph[i]); hidden(o, 'chunk', ci); hidden(o, 'back', !!backOf[ph[i]]); hidden(o, 'mirror', !!mirrorOf[ph[i]]);
     hidden(o, 'inFig', !!inFig[i]); hidden(o, 'first', scripts.get(skey[ph[i]]).first);
     out[i] = o;
   }

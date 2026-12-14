@@ -77,16 +77,16 @@ test('the figures: every kind is used over the levels, a drop opens with a wall,
   let walls = 0, drops = 0, holdsWide = 0, holds = 0;
   for (const l of LEVELS) {
     const P = dealt(l, 'easy');
-    for (const e of P) if (e.fig) used.add(e.fig);
+    for (const e of P) if (e.figure) used.add(e.figure);
     const S = songShape({ level: l, grid: l.grid, beats: beatsOf(l.grid, l.duration), per: 4, duration: l.duration });
     for (const t of S.drops) {
       const first = P.find((e) => e.popAt >= t - 0.3);
       if (!first) continue;
       drops++;
-      if (first.fig === 'wall') walls++;
+      if (first.figure === 'wall') walls++;
     }
     const box = spreadBox(FACE_DEFAULT);
-    for (const e of P) if (e.fig === 'hold') { holds++; if (Math.abs(e.az) > box.az * 0.75) holdsWide++; }
+    for (const e of P) if (e.figure === 'hold') { holds++; if (Math.abs(e.az) > box.az * 0.75) holdsWide++; }
   }
   for (const f of ['stream', 'answer', 'fan', 'stair', 'ring', 'burst', 'wall', 'hold']) assert.ok(used.has(f), 'figure ' + f + ' used');
   assert.ok(walls >= 0.8 * drops, 'drops opening on a wall: ' + walls + ' of ' + drops);
@@ -160,7 +160,7 @@ test('cut-level/3 by hand: a returning motif gets its figures back, mirrored on 
     assert.equal(B[0].mirror !== A[0].mirror, mir);
     for (let i = 0; i < A.length; i++) {
       pairs++;
-      assert.equal(A[i].fig, B[i].fig, 'the same figure');
+      assert.equal(A[i].figure, B[i].figure, 'the same figure');
       assert.equal(A[i].type, B[i].type, 'the same type');
       if (Math.abs(B[i].el - A[i].el) <= 0.5 && Math.abs(B[i].az - (mir ? -A[i].az : A[i].az)) <= 0.5) (mir ? mirrored++ : same++);
     }
@@ -173,7 +173,7 @@ test('cut-level/3 by hand: a spoken video drifts one target at a time round the 
   const L = fixture3({ kind: 'spoken', voice: [{ t: 40, end: 60 }] });
   const plan = dealPlan({ plan: L.plan, beats: L.grid.beats, per: 4, onsets: L.onsets, duration: L.duration, difficulty: 'easy', id: 'fix3' });
   const P = choreograph({ level: L, plan, grid: L.grid, beats: L.grid.beats, per: 4, duration: L.duration, difficulty: 'easy', id: 'fix3', face: FACE_DEFAULT });
-  assert.ok(P.every((e) => e.fig === 'drift'), 'every figure a drift');
+  assert.ok(P.every((e) => e.figure === 'drift'), 'every figure a drift');
   const inVoice = P.filter((e) => e.type === 'bubble' && e.popAt >= 40 && e.popAt < 60 && e.kind !== 'flash');
   assert.ok(inVoice.length > 0 && inVoice.every((e) => e.kind === 'subliminal'), 'word bubbles in the voice span: ' + inVoice.map((e) => e.kind).join(' '));
 });
@@ -188,13 +188,13 @@ test('a catalogue track\'s hand level (level=track) over its analysis, and one w
   const off = planToDeal({ level: pick.level, mode: 'play', difficulty: 'easy', id: '39326', choreo: 'off' });
   assert.equal(on.source, 'level');
   assert.equal(on.plan.length, off.plan.length);
-  assert.ok(on.plan.filter((e) => e.fig).length === on.plan.length, 'every entry on a figure');
+  assert.ok(on.plan.filter((e) => e.figure).length === on.plan.length, 'every entry on a figure');
   assert.notDeepEqual(on.plan.map((e) => [e.az, e.el]), off.plan.map((e) => [e.az, e.el]));
   const bare = chooseLevel({ analysed: null, hand, want: true, id: '39326' });
   assert.equal(bare.level.gridless, true);
   const live = planToDeal({ level: bare.level, mode: 'play', difficulty: 'easy', grid: makeGrid({ bpm: 126, offset: 0.01, source: 'analysis' }), runLen: 99, id: '39326' });
   assert.equal(live.source, 'live');
-  assert.ok(live.plan.length > 11 && live.plan.every((e) => e.fig), 'the live deal is choreographed too');
+  assert.ok(live.plan.length > 11 && live.plan.every((e) => e.figure), 'the live deal is choreographed too');
   // the page's own knob: choreo=off in the address reaches the deal when no caller says otherwise
   const was = globalThis.location;
   try {
@@ -231,8 +231,8 @@ test('round 2: a break holds one slow line of cards through the middle', () => {
   for (const l of LEVELS.slice(0, 16)) {
     const P = dealt(l, 'medium');
     const byG = new Map();
-    for (const e of P) if (e.fig === 'hold') { holds++; assert.equal(e.type, 'card', l.id + ' a hold is cards only'); if (e.inFig) assert.ok(Math.abs(e.az) <= CHOREO.holdSway + 0.05, l.id + ' hold az ' + e.az); }
-    for (const e of P) if (e.fig === 'hold' && e.inFig) { const g = e.phrase + ':' + e.chunk; if (!byG.has(g)) byG.set(g, []); byG.get(g).push(e); }
+    for (const e of P) if (e.figure === 'hold') { holds++; assert.equal(e.type, 'card', l.id + ' a hold is cards only'); if (e.inFig) assert.ok(Math.abs(e.az) <= CHOREO.holdSway + 0.05, l.id + ' hold az ' + e.az); }
+    for (const e of P) if (e.figure === 'hold' && e.inFig) { const g = e.phrase + ':' + e.chunk; if (!byG.has(g)) byG.set(g, []); byG.get(g).push(e); }
   }
   assert.ok(holds > 50);
 });
@@ -241,7 +241,7 @@ test('round 2: a figure\'s cards arrive at the edge as one formation (a single s
   const l = read('113466');
   const P = dealt(l, 'easy');
   const byG = new Map();
-  for (const e of P) if (e.type === 'card' && e.fig && e.fig !== 'hold') { const g = e.phrase + ':' + e.chunk; if (!byG.has(g)) byG.set(g, []); byG.get(g).push(e); }
+  for (const e of P) if (e.type === 'card' && e.figure && e.figure !== 'hold') { const g = e.phrase + ':' + e.chunk; if (!byG.has(g)) byG.set(g, []); byG.get(g).push(e); }
   let checked = 0;
   for (const L of byG.values()) {
     if (L.length < 3) continue;
@@ -257,4 +257,52 @@ test('round 2: a figure\'s cards arrive at the edge as one formation (a single s
     assert.ok(lo > 0 && hi - lo <= 0.06, 'one scale for the group: ' + ratios.map((x) => x.toFixed(2)).join(' '));
   }
   assert.ok(checked >= 5, 'groups checked ' + checked);
+});
+
+test('round 3: every figure carries one fig number (1 to 255), different from any figure in the air with it; choreo=off carries none', async () => {
+  const { cleanEntry } = await import('../play/rules.js');
+  for (const l of LEVELS) for (const d of DIFFICULTIES) {
+    for (const e of dealt(l, d, '0')) assert.equal(e.fig, undefined, 'choreo=off has no fig');
+    const P = dealt(l, d);
+    const span = new Map();
+    for (const e of P) {
+      if (e.figure == null) continue;
+      assert.ok(Number.isInteger(e.fig) && e.fig >= 1 && e.fig <= 255, 'a figure entry has its number');
+      assert.equal(cleanEntry(e).fig, e.fig, 'the play lane keeps it');
+      const g = e.phrase + ':' + e.chunk;
+      const s = span.get(g) || { fig: e.fig, a: Infinity, z: -Infinity };
+      assert.equal(s.fig, e.fig, 'one number a figure');
+      s.a = Math.min(s.a, e.at); s.z = Math.max(s.z, e.popAt);
+      span.set(g, s);
+    }
+    const L = [...span.values()];
+    for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+      if (L[i].a < L[j].z && L[j].a < L[i].z) assert.notEqual(L[i].fig, L[j].fig, 'two figures in the air together differ');
+    }
+  }
+});
+
+test('round 3: a fig is a whole number 1 to 255 or dropped, and a figure\'s bow is one deterministic bow in today\'s range', async () => {
+  const { cleanEntry, figureBow, figureSalt, FLIGHT } = await import('../play/rules.js');
+  for (const bad of [0, -1, 256, 1.5, '3', null]) assert.equal('fig' in cleanEntry({ type: 'card', popAt: 5, az: 0, el: 0, fig: bad }), false, 'dropped: ' + bad);
+  assert.equal(cleanEntry({ type: 'card', popAt: 5, az: 0, el: 0, fig: 7 }).fig, 7);
+  assert.equal('fig' in cleanEntry({ type: 'card', popAt: 5, az: 0, el: 0 }), false, 'no fig field on a plain target');
+  const salt = figureSalt('39326');
+  assert.equal(figureSalt('39326'), figureSalt(39326));
+  let pos = 0;
+  for (let f = 1; f <= 255; f++) {
+    const b = figureBow(f, salt);
+    assert.equal(b, figureBow(f, salt), 'deterministic');
+    assert.ok(Math.abs(b) >= FLIGHT.bowM * 0.4 - 1e-12 && Math.abs(b) <= FLIGHT.bowM * 0.8 + 1e-12, 'size in range');
+    if (b > 0) pos++;
+  }
+  assert.ok(pos > 90 && pos < 165, 'both signs used: ' + pos);
+});
+
+test('round 3: the play lane bows a figure card from figureBow without a random call, any other card as before', () => {
+  const src = readFileSync(new URL('../play/index.js', import.meta.url), 'utf8');
+  const i = src.indexOf('function spawnCard(');
+  const body = src.slice(i, src.indexOf('\n  }', i));
+  assert.match(body, /if \(e\.fig\) \{[^\n]*c\.bow = figureBow\(e\.fig, figSaltNow\); \}/);
+  assert.match(body, /else c\.bow = \(\(cardSeq & 1\) \? 1 : -1\) \* FLIGHT\.bowM \* \(0\.4 \+ 0\.4 \* rand\(\)\);/);
 });
