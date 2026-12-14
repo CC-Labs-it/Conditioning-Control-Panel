@@ -17,7 +17,7 @@ function listen(s) {
 const markPts = (i, combo, k = 1) => Math.round(pointsFor('cut', true, combo) * (1 + STILL.markStep * i) * k);
 
 // todo until lane FX's patch lands (play/index.js resolve: `if (pier) {` becomes `if (pier && !holding) {`); then drop the todo option
-test('pierce in a hold: one shot marks every target on its line, nothing leaves in the hold, the release pops and pays each', { todo: 'pass 31 RULES: needs the FX patch in play/index.js resolve' }, async () => {
+test('pierce in a hold: one shot marks every target on its line, nothing leaves in the hold, the release pops and pays each', async () => {
   const s = stage('');
   const ev = listen(s);
   s.cut.flowDev({ charge: true, buff: 'pierce' });
