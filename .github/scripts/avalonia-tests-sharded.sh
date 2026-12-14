@@ -19,7 +19,10 @@ set -euo pipefail
 
 project=Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj
 prefix=CCP.Avalonia.Tests.
-shards=("A B C D E" "F I J K L" "G H M N O P Q R" "S T")
+# Nine shards of about 900 to 1,300 tests each (counted 2026-12-14): with five, A to E and G to R ran 50 to 80 minutes
+# while the others took 15 to 30, and the slowest shard is what a run waits for. The matrix lists in build.yml
+# (avalonia-linux and avalonia-windows) must name one index per group here plus one for the complement.
+shards=("A B" "C" "D E" "F I J K" "H L" "G M" "N O P Q R" "S")
 
 contains() { local f="" l; for l in $1; do f+="${f:+|}FullyQualifiedName~$prefix$l"; done; echo "$f"; }
 filters=()
