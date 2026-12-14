@@ -33,10 +33,17 @@
  *     a few degrees (CHOREO.pull).
  *   - MOTIF MEMORY. A phrase whose motif was seen before gets the same
  *     figures, directions, anchors, types and kinds at the same offsets as the
- *     first time, mirrored left to right on every second return.
+ *     first time, mirrored left to right on every second return. Round 2: the
+ *     places are decided in two passes; every phrase whose figures play more
+ *     than once is placed first, in time order, a return taking the points the
+ *     first time really used (the whole figure moved a quarter cell at a time
+ *     when its points are taken, never one target alone); the phrases that play
+ *     once walk round what is taken. A figure's cards arrive at the edge as one
+ *     formation (its own shape at a single scale), not each drawn in alone.
  *   - THE SHAPE OF THE SONG. A build narrows and climbs toward its drop; a
  *     drop opens with a wall and a flash bubble; a break holds the middle,
- *     narrow; the finale plays every figure at its fullest.
+ *     narrow (round 2: one slow line of cards up through the middle, no
+ *     bubbles among them); the finale plays every figure at its fullest.
  *   - TYPES BY ROLE. Each phrase keeps the number of bubbles the deal gave it
  *     (so the card share, the air and the pools stay as the deal left them),
  *     but they go where they belong: bar lines, drops, strong kicks, voice
@@ -47,8 +54,9 @@
  *     the air with it where any room is left, measured as the seat sees it
  *     (where each target is at the newcomer's appearing and over its first
  *     second, against those still in the far half of their way: CHOREO.seenAt,
- *     farShare); a taken cell is skipped and the figure's walk goes on, the
- *     freest point of a 9 by 9 lattice last. Never more in the air than the
+ *     farShare, the angle eased as the play lane's flight eases it); a target
+ *     whose figure point stays taken walks on, the freest point of a 9 by 9
+ *     lattice last. Never more in the air than the
  *     deal allowed (a type change that would is taken back), a bubble only
  *     where its flight ends before the video does, the deal's card share, no
  *     more flash bubbles than it dealt, an entry with an aim never touched.
@@ -78,7 +86,11 @@ export const CHOREO = Object.freeze({
   flashGap: 4,            // a flash bubble never within this many bubbles of another (the deal keeps 5 between the ones it adds, its level's own nearer)
   barred: 0.12, barredMost: 0.16, wild: 0.1, specialFromBar: 8,   // sync/deal.js DEAL's shares, the same rules
   farShare: 0.5,          // the gap is kept from targets still in the far half of their way (one nearer floats at arm's length, in front)
-  walkTries: 6,           // a figure's walk skips at most this many taken cells before the freest cell of the field is used
+  walkTries: 6,           // a target that leaves its figure walks on at most this many cells before the freest cell of the field is used
+  farM: 4.3, edgeM: 0.65,  // a target's way, metres from the eye (rules.js farDist, strikeDist): the seen angle's share (round 2)
+  holdSway: 3,            // a break's line through the middle sways this many degrees either side (round 2)
+  edgeScale: 0.6,         // a figure's cards arrive at the edge as its own shape at this scale at most (round 2)
+  edgeBox: Object.freeze({ az: 26, el: Object.freeze([-14, 10]) }),   // where a figure's cards may arrive (inside the strike zone)
   mirrorEvery: 2,         // a returning motif is mirrored on every second return
   seenAt: Object.freeze([0, 0.6, 1.2]),   // the gap is kept at these seconds after a target appears (where each target is seen then)
 });
@@ -301,15 +313,19 @@ function figureCell(fig, k, c, C, R, out) {
   return out;
 }
 
-/** Where a target placed at (az, el) is seen at time t: a bubble hangs far out most of its way (play/rules.js
- *  approachShare) and comes in to its edge at g; a card floats there by its arrival. Degrees, written to out. */
+/** Where a target placed at (az, el) is seen at time t, and how far along its way it is (out.e, the share of the
+ *  distance): a bubble hangs far out most of its way (play/rules.js approachShare) and comes in to its edge at g; a card
+ *  eases out toward its edge by its arrival (rules.js cardPath, 1 - (1 - u)^2). Round 2: the angle as the seat sees
+ *  it, a point on the straight way from far out (about CHOREO.farM) to arm's length (CHOREO.edgeM), so it barely moves
+ *  while far and swings in at the end. Degrees, written to out. */
 export function seenAt(q, t, out) {
   const end = q.bubble ? q.g : q.cut;
   const u = clamp((t - q.a) / Math.max(1e-3, end - q.a), 0, 1);
   let e;
-  if (q.bubble) { const v = u * u * u * u; e = 1 - (1 - v) * (1 - v); } else e = u * u * (3 - 2 * u);
+  if (q.bubble) { const v = u * u * u * u; e = 1 - (1 - v) * (1 - v); } else e = 1 - (1 - u) * (1 - u);
+  const w = (e * CHOREO.edgeM) / Math.max(1e-6, (1 - e) * CHOREO.farM + e * CHOREO.edgeM);
   const edge = edgeOf(q.az, q.el);
-  out.az = q.az + (edge.az - q.az) * e; out.el = q.el + (edge.el - q.el) * e; out.e = e;
+  out.az = q.az + (edge.az - q.az) * w; out.el = q.el + (edge.el - q.el) * w; out.e = e;
   return out;
 }
 
@@ -432,7 +448,7 @@ export function choreograph({ level = null, plan, grid = null, beats, per = 4, d
       chunks.push({ off, len, fig, dir, up, rs, cs, A, fill: off === fillOff, step: 0 });
       prevFig = fig; prevDir = dir;
     }
-    scripts.set(skey[p], { chunks, typeAt: new Map(), kindAt: new Map(), first: p });
+    scripts.set(skey[p], { chunks, typeAt: new Map(), kindAt: new Map(), base: new Map(), first: p });
   }
   const chunkOf = (i) => {
     const sc = scripts.get(skey[ph[i]]);
@@ -493,15 +509,17 @@ export function choreograph({ level = null, plan, grid = null, beats, per = 4, d
     const isFirst = sc.first === p;
     let B = 0;
     for (const i of E) if (plan[i].type === 'bubble') B++;
+    // round 2: a break's (or an outro's) hold is slow, single and central: cards only, no bubbles among them
+    const calm = (i) => chunkOf(i).c.fig === 'hold';
     const order = E.slice().sort((x, y) => {
       const mx = !isFirst && sc.typeAt.get(eighth(x)) === 'bubble' ? 3 : 0, my = !isFirst && sc.typeAt.get(eighth(y)) === 'bubble' ? 3 : 0;
       return (score[y] + my) - (score[x] + mx) || x - y;
     });
     const want = new Set();
-    for (const i of order) { if (want.size >= B) break; if (canBubble(i)) want.add(i); }
+    for (const i of order) { if (want.size >= B) break; if (canBubble(i) && !calm(i)) want.add(i); }
     for (const i of E) {
       const t = want.has(i) ? 'bubble' : 'card';
-      type[i] = t === 'bubble' ? (canBubble(i) ? 'bubble' : plan[i].type) : (canCard(i) ? 'card' : plan[i].type);
+      type[i] = t === 'bubble' ? (canBubble(i) ? 'bubble' : plan[i].type) : (canCard(i) || calm(i) ? 'card' : plan[i].type);
     }
     if (isFirst) for (const i of E) sc.typeAt.set(eighth(i), type[i]);
   }
@@ -620,85 +638,215 @@ export function choreograph({ level = null, plan, grid = null, beats, per = 4, d
     deal(Math.round(CHOREO.wild * k) - lone.filter((i) => variant[i] === 'wild').length, fillScore, () => true, 'wild');
   }
 
-  // ---- 6. the places: each target on the next free cell of its figure's walk over the field's lattice, pulled a little
-  // by its beat. The lattice: as many columns as the field holds 9 degrees apart (3 on a portrait picture, 7 on a
-  // landscape one), rows about 10 apart; a figure of width A uses the middle share of the columns. A cell whose target
-  // would sit nearer than SPREAD.gapDeg (as the seat sees it) to one in the air is skipped and the walk goes on, so the
-  // shape keeps its order; when six steps are all taken the freest cell of the field is used.
+  // ---- 6. the places, in two passes (round 2). A figure is a walk over the field's lattice (as many columns as the
+  // field holds 9 degrees apart, rows about 10 apart; a figure of width A uses the middle share of the columns), one
+  // cell for every `unit` eighths of its time. PASS 1 places every phrase whose motif plays more than once, in time
+  // order, so a returning phrase claims its cells before anything else in its time window: the first time keeps the
+  // figure's points (the music's pull included) in its script, and every return takes those same points again
+  // (mirrored on every second return). Where a point is taken (nearer than SPREAD.gapDeg, as the seat sees it, to a
+  // target in the air), the WHOLE figure moves by half a cell or a cell so its shape survives; only a target still
+  // blocked after that leaves the figure (the walk on, the freest point of the field last). PASS 2 places the phrases
+  // that play once, the same way, round what is taken.
   const C = clamp(Math.floor((2 * W) / 9) + 1, 2, 7), R = clamp(Math.floor(H / 9.5) + 1, 3, 6);
   const stepAz = (2 * W) / (C - 1), stepEl = H / (R - 1);
-  const placed = [];   // { az, el, a, g, cut, bubble } of what is decided and may still fly
+  let maxSpan = 1;
+  for (let i = 0; i < N; i++) if (isNum(at[i]) && isNum(gone[i])) maxSpan = Math.max(maxSpan, gone[i] - at[i]);
+  const bucket = new Map();
+  const addPlaced = (q) => { const b = Math.floor(q.a); let L = bucket.get(b); if (!L) bucket.set(b, (L = [])); L.push(q); };
+  const nearOf = (a, g) => {
+    const res = [];
+    for (let b = Math.floor(a - maxSpan) - 1; b <= Math.floor(g) + 1; b++) { const L = bucket.get(b); if (L) for (const q of L) if (q.a < g - 1e-9 && q.g > a + 1e-9) res.push(q); }
+    return res;
+  };
   for (let i = 0; i < N; i++) if (plan[i] && !free[i] && isNum(at[i])) {
     const e = plan[i];
-    placed.push({ az: hasAim(e) ? Number(e.aim.az) : Number(e.az), el: hasAim(e) ? Number(e.aim.el) : Number(e.el), a: at[i], g: gone[i], cut: cardCut[i], bubble: type[i] === 'bubble' });
+    addPlaced({ az: hasAim(e) ? Number(e.aim.az) : Number(e.az), el: hasAim(e) ? Number(e.aim.el) : Number(e.el), a: at[i], g: gone[i], cut: cardCut[i], bubble: type[i] === 'bubble' });
   }
-  const steps = new Map();   // phrase:chunk -> the walk's next step
-  let driftK = 0;
   const sa = { az: 0, el: 0, e: 0 }, sb = { az: 0, el: 0, e: 0 }, cell = { col: 0, row: 0 };
-  const out = new Array(N);
-  const stats = { exact: 0, skipped: 0, crowded: 0 };
-  const inBox = (p) => { p.az = clamp(p.az, -W, W); p.el = clamp(p.el, box.lo, box.hi); return p; };
-  for (let i = 0; i < N; i++) {
-    const e = plan[i];
-    if (!free[i]) { out[i] = e; continue; }
-    const near = placed.filter((q) => q.a < gone[i] - 1e-9 && q.g > at[i] + 1e-9);
-    const me = { az: 0, el: 0, a: at[i], g: gone[i], cut: cardCut[i], bubble: type[i] === 'bubble' };
-    // the gap as the seat sees it: at the target's appearing and over its first second, against every target in the
-    // air then, where each one is by then (a bubble hangs far out most of its way, a card floats in to its edge)
-    const dmin = (p) => {
-      me.az = p.az; me.el = p.el;
-      let d = Infinity;
-      for (const dt of CHOREO.seenAt) {
-        const t = at[i] + dt;
-        if (t >= gone[i]) break;
-        seenAt(me, t, sa);
-        for (const q of near) if (q.a <= t + 1e-9 && q.g > t + 1e-9) { seenAt(q, t, sb); if (sb.e <= CHOREO.farShare) d = Math.min(d, Math.hypot(sa.az - sb.az, sa.el - sb.el)); }
-      }
-      return d;
-    };
-    const { c, ci } = chunkOf(i);
-    const fin = inFinale(pop[i]);
-    const A = fin && c.fig !== 'hold' ? 1 : c.A;
-    const Cu = clamp(Math.round(1 + (C - 1) * A), 2, C);
-    const mir = mirrorOf[ph[i]] ? -1 : 1;
-    const key = ph[i] + ':' + ci;
-    let k = c.fig === 'drift' ? driftK : Math.round((eighth(i) - c.off * 2) / (c.unit || 2));
-    const n = nb[i];
-    const pointOf = (kk, pull) => {
-      figureCell(c.fig, kk, c, Cu, R, cell);
-      const p = { az: mir * (cell.col - (Cu - 1) / 2) * stepAz, el: box.lo + cell.row * stepEl };
-      // the music's pull: the beat's stereo side and brightness, a strong kick a little low, a lone hat a little high
-      if (pull && onBeat(i)) {
-        if (Math.abs(S.pan[n]) > 0.15) p.az += S.pan[n] * CHOREO.pull;
-        p.el += (S.bright[n] - 0.5) * CHOREO.pull;
-        if (S.kick[n] >= 0.6 && S.snare[n] < SNARE_MIN) p.el -= 1.5;
-        if (S.hat[n] >= 0.5 && S.kick[n] < KICK_MIN) p.el += 1.5;
-      }
-      inBox(p); p.az = r1(p.az); p.el = r1(p.el);
-      return p;
-    };
-    let best = null, bestD = -1, used = k;
-    for (let s = 0; s < CHOREO.walkTries; s++) {
-      for (const pull of [true, false]) {
-        const p = pointOf(k + s, pull);
-        const d = dmin(p);
-        if (d >= SPREAD.gapDeg - 1e-6) { best = p; bestD = d; used = k + s; break; }
-        if (d > bestD) { bestD = d; best = p; used = k + s; }
-      }
-      if (bestD >= SPREAD.gapDeg - 1e-6) break;
+  const stats = { exact: 0, shifted: 0, skipped: 0, crowded: 0 };
+  // the gap as the seat sees it: at the target's appearing and over its first second, against every target in the
+  // air then, where each one is by then (a bubble hangs far out most of its way, a card floats in to its edge)
+  const dminOf = (i, p, near) => {
+    const me = { az: p.az, el: p.el, a: at[i], g: gone[i], cut: cardCut[i], bubble: type[i] === 'bubble' };
+    let d = Infinity;
+    for (const dt of CHOREO.seenAt) {
+      const t = at[i] + dt;
+      if (t >= gone[i]) break;
+      seenAt(me, t, sa);
+      for (const q of near) if (q.a <= t + 1e-9 && q.g > t + 1e-9) { seenAt(q, t, sb); if (sb.e <= CHOREO.farShare) d = Math.min(d, Math.hypot(sa.az - sb.az, sa.el - sb.el)); }
     }
-    if (bestD >= SPREAD.gapDeg - 1e-6) { if (used === k) stats.exact++; else stats.skipped++; }
+    // the two passes place out of time order: a target already placed that appears after this one keeps its gap from
+    // this one at its own appearing (where this one is seen then, if still in the far half of its way)
+    for (const q of near) {
+      if (!(q.a > at[i] + 1e-9)) continue;
+      for (const dt of CHOREO.seenAt) {
+        const t = q.a + dt;
+        if (t >= q.g || t >= gone[i]) break;
+        seenAt(me, t, sa);
+        if (sa.e > CHOREO.farShare) continue;
+        seenAt(q, t, sb);
+        d = Math.min(d, Math.hypot(sa.az - sb.az, sa.el - sb.el));
+      }
+    }
+    return d;
+  };
+  const inBox = (p) => p.az >= -W - 1e-6 && p.az <= W + 1e-6 && p.el >= box.lo - 1e-6 && p.el <= box.hi + 1e-6;
+  const boxed = (p) => ({ az: r1(clamp(p.az, -W, W)), el: r1(clamp(p.el, box.lo, box.hi)) });
+  const geomOf = (i) => {
+    const { c, ci } = chunkOf(i);
+    const A = inFinale(pop[i]) && c.fig !== 'hold' ? 1 : c.A;
+    return { c, ci, Cu: clamp(Math.round(1 + (C - 1) * A), 2, C) };
+  };
+  // a figure's point for walk step kk, before the mirror (the music's pull: the beat's stereo side and brightness, a
+  // strong kick a little low, a lone hat a little high). A break's hold is one slow line up through the middle.
+  const baseOf = (i, kk, pull) => {
+    const { c, Cu } = geomOf(i);
+    const n = nb[i];
+    let p;
+    if (c.fig === 'hold') {
+      const row = ((kk % R) + R) % R;
+      p = { az: CHOREO.holdSway * Math.sin(kk * 0.8), el: box.lo + row * stepEl };
+      return boxed(p);
+    }
+    figureCell(c.fig, kk, c, Cu, R, cell);
+    p = { az: (cell.col - (Cu - 1) / 2) * stepAz, el: box.lo + cell.row * stepEl };
+    if (pull && onBeat(i)) {
+      if (Math.abs(S.pan[n]) > 0.15) p.az += S.pan[n] * CHOREO.pull;
+      p.el += (S.bright[n] - 0.5) * CHOREO.pull;
+      if (S.kick[n] >= 0.6 && S.snare[n] < SNARE_MIN) p.el -= 1.5;
+      if (S.hat[n] >= 0.5 && S.kick[n] < KICK_MIN) p.el += 1.5;
+    }
+    return boxed(p);
+  };
+  const stepOf = (i) => { const { c } = chunkOf(i); return Math.round((eighth(i) - c.off * 2) / (c.unit || 2)); };
+  // the groups: one figure's targets in one phrase
+  const groups = new Map();
+  for (let i = 0; i < N; i++) {
+    if (!free[i]) continue;
+    const key = ph[i] + ':' + chunkOf(i).ci;
+    let g = groups.get(key);
+    if (!g) groups.set(key, (g = { p: ph[i], ci: chunkOf(i).ci, list: [] }));
+    g.list.push(i);
+  }
+  const recurring = (p) => (seen.get(skey[p]) || 0) > 1;
+  // the whole figure's shifts tried, in cells, the smallest first (a quarter cell is about 3 degrees)
+  const SHIFTS = [];
+  for (const dx of [0, 0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1, -1, 1.5, -1.5]) for (const dy of [0, 0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1, -1, 1.5, -1.5]) SHIFTS.push([dx, dy]);
+  SHIFTS.sort((p, q) => Math.hypot(p[0], p[1]) - Math.hypot(q[0], q[1]));
+  const pos = new Array(N);
+  const inFig = new Uint8Array(N);
+  let driftK = 0;
+  const placeOne = (i, p) => { pos[i] = p; addPlaced({ az: p.az, el: p.el, a: at[i], g: gone[i], cut: cardCut[i], bubble: type[i] === 'bubble' }); };
+  // a target that cannot stay in its figure: the walk on, then the freest point of a 9 by 9 lattice over the field
+  const looseOne = (i, k0) => {
+    const near = nearOf(at[i], gone[i]);
+    let best = null, bestD = -1;
+    for (let s = 1; s <= CHOREO.walkTries && bestD < SPREAD.gapDeg - 1e-6; s++) {
+      for (const pull of [true, false]) { const p = baseOf(i, k0 + s, pull); const d = dminOf(i, p, near); if (d > bestD) { bestD = d; best = p; } if (d >= SPREAD.gapDeg - 1e-6) break; }
+    }
+    if (bestD >= SPREAD.gapDeg - 1e-6) stats.skipped++;
     else {
-      // every step of the walk near here is taken: the freest point of a 9 by 9 lattice over the field (the deal's own)
       for (let gx = 0; gx < 9; gx++) for (let gy = 0; gy < 9; gy++) {
         const p = { az: r1((gx / 4 - 1) * W), el: r1(box.lo + (gy / 8) * H) };
-        const d = dmin(p);
+        const d = dminOf(i, p, near);
         if (d > bestD) { bestD = d; best = p; }
       }
       stats.crowded++;
     }
-    if (c.fig === 'drift') driftK = used + 1; else steps.set(key, used + 1);
-    // the entry, written anew
+    placeOne(i, best);
+  };
+  const placeGroup = (g) => {
+    const sc = scripts.get(skey[g.p]);
+    const fig = sc.chunks[g.ci].fig;
+    const mir = mirrorOf[g.p] ? -1 : 1;
+    if (fig === 'drift') {
+      // a spoken or weak video's one slow round of the rim, one cell a target, a taken cell skipped
+      for (const i of g.list) {
+        const near = nearOf(at[i], gone[i]);
+        let best = null, bestD = -1, used = driftK;
+        for (let s = 0; s < CHOREO.walkTries && bestD < SPREAD.gapDeg - 1e-6; s++) {
+          const b = baseOf(i, driftK + s, false), p = { az: mir * b.az, el: b.el };
+          const d = dminOf(i, p, near);
+          if (d > bestD) { bestD = d; best = p; used = driftK + s; }
+        }
+        driftK = used + 1;
+        if (bestD >= SPREAD.gapDeg - 1e-6) { inFig[i] = 1; stats.exact++; placeOne(i, best); } else looseOne(i, used);
+      }
+      return;
+    }
+    // the figure's points: the script's (its first time, the music's pull kept), else walked now and kept
+    let mem = sc.base.get(g.ci);
+    if (!mem) sc.base.set(g.ci, (mem = new Map()));
+    let lastK = -1e9;
+    const known = g.list.map((i) => mem.has(eighth(i)));
+    const pts = g.list.map((i) => {
+      const x = eighth(i);
+      const k = Math.max(stepOf(i), lastK + 1);
+      lastK = k;
+      let b = mem.get(x);
+      if (!b) { b = baseOf(i, k, true); mem.set(x, b); }
+      return { az: mir * b.az, el: b.el };
+    });
+    const lead = known.some(Boolean) ? known : g.list.map(() => true);
+    // the whole figure's shift: the first that leaves every point free, else the one that frees the most
+    const nears = g.list.map((i) => nearOf(at[i], gone[i]));
+    let bestS = null, bestN = -1;
+    for (const [dx, dy] of SHIFTS) {
+      if (fig === 'hold' && dx) continue;   // a break's line stays on the middle
+      const ox = dx * stepAz, oy = dy * stepEl;
+      let okAll = true, n = 0;
+      for (let j = 0; j < pts.length; j++) {
+        if (!lead[j]) continue;
+        const p = { az: pts[j].az + ox, el: pts[j].el + oy };
+        if (!inBox(p)) { okAll = false; n = -1; break; }
+        if (dminOf(g.list[j], p, nears[j]) >= SPREAD.gapDeg - 1e-6) n++; else okAll = false;
+      }
+      if (n > bestN) { bestN = n; bestS = [ox, oy]; }
+      if (okAll) break;
+    }
+    if (!bestS) bestS = [0, 0];
+    const seq = g.list.map((_, j) => j).sort((x, y) => (lead[y] ? 1 : 0) - (lead[x] ? 1 : 0) || x - y);
+    for (const j of seq) {
+      const i = g.list[j];
+      const p = { az: r1(pts[j].az + bestS[0]), el: r1(pts[j].el + bestS[1]) };
+      if (inBox(p) && dminOf(i, p, nearOf(at[i], gone[i])) >= SPREAD.gapDeg - 1e-6) { inFig[i] = 1; if (bestS[0] || bestS[1]) stats.shifted++; else stats.exact++; placeOne(i, p); }
+      else looseOne(i, stepOf(i));
+      // the script keeps where the figure's point really went the first time (less the whole figure's shift), so a
+      // return draws the shape the player saw
+      if (!known[j]) mem.set(eighth(i), { az: r1(mir * (pos[i].az - bestS[0])), el: r1(pos[i].el - bestS[1]) });
+    }
+  };
+  const order = [...groups.values()].sort((x, y) => at[x.list[0]] - at[y.list[0]] || x.p - y.p || x.ci - y.ci);
+  for (const g of order) if (recurring(g.p)) placeGroup(g);
+  for (const g of order) if (!recurring(g.p)) placeGroup(g);
+
+  // ---- 7. the entries, written anew. A figure's cards arrive at the edge as one formation: the figure's own shape
+  // drawn in to the edge round the edge of its middle (a single scale for the whole group, so its cards keep their
+  // order and spacing as they come in), instead of each card drawn in on its own.
+  const edgeAt = new Array(N);
+  for (const g of groups.values()) {
+    const cardsIn = g.list.filter((i) => type[i] === 'card' && pos[i]);
+    if (!cardsIn.length) continue;
+    let cx = 0, cy = 0;
+    for (const i of cardsIn) { cx += pos[i].az; cy += pos[i].el; }
+    cx /= cardsIn.length; cy /= cardsIn.length;
+    const mid = edgeOf(cx, cy);
+    let dx = 0, dy = 0;
+    for (const i of cardsIn) { dx = Math.max(dx, Math.abs(pos[i].az - cx)); dy = Math.max(dy, Math.abs(pos[i].el - cy)); }
+    const lim = CHOREO.edgeBox;
+    let s = CHOREO.edgeScale;
+    if (dx > 1e-6) s = Math.min(s, (lim.az - Math.abs(mid.az)) / dx);
+    if (dy > 1e-6) s = Math.min(s, Math.min(lim.el[1] - mid.el, mid.el - lim.el[0]) / dy);
+    s = Math.max(0, s);
+    for (const i of cardsIn) edgeAt[i] = { az: r1(clamp(mid.az + s * (pos[i].az - cx), -lim.az, lim.az)), el: r1(clamp(mid.el + s * (pos[i].el - cy), lim.el[0], lim.el[1])) };
+  }
+  const out = new Array(N);
+  for (let i = 0; i < N; i++) {
+    const e = plan[i];
+    if (!free[i]) { out[i] = e; continue; }
+    const { c, ci } = chunkOf(i);
+    const n = nb[i];
+    const best = pos[i];
     const t = type[i];
     const o = { ...e, type: t, az: best.az, el: best.el };
     if (t === 'bubble') {
@@ -718,14 +866,13 @@ export function choreograph({ level = null, plan, grid = null, beats, per = 4, d
       } else o.cards = [];
     } else {
       delete o.kind;
-      const edge = edgeOf(o.az, o.el);
+      const edge = edgeAt[i] || edgeOf(o.az, o.el);
       o.cards = [{ ...(e.type === 'card' && e.cards && e.cards[0] ? e.cards[0] : {}), cutAt: r4(cardCut[i]), az: r1(edge.az), el: r1(edge.el) }];
       if (variant[i]) o.variant = variant[i]; else delete o.variant;
     }
     hidden(o, 'fig', c.fig); hidden(o, 'motif', S.phrases[ph[i]].motif); hidden(o, 'phrase', ph[i]); hidden(o, 'chunk', ci); hidden(o, 'back', !!backOf[ph[i]]); hidden(o, 'mirror', !!mirrorOf[ph[i]]);
+    hidden(o, 'inFig', !!inFig[i]); hidden(o, 'first', scripts.get(skey[ph[i]]).first);
     out[i] = o;
-    placed.push({ az: o.az, el: o.el, a: at[i], g: gone[i], cut: cardCut[i], bubble: t === 'bubble' });
-    if (placed.length > 64) { const keep = placed.filter((q) => q.g > at[i] - 1e-9); placed.length = 0; placed.push(...keep); }
   }
   hidden(out, 'choreo', { version: CHOREO_VERSION, figures: scripts.size, phrases: S.phrases.length, from: S.from, kind: S.kind, ...stats });
   return out;

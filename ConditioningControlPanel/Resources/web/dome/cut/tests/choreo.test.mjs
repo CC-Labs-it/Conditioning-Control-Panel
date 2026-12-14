@@ -214,3 +214,47 @@ test('the special cards by role: barred where kicks run, the shares as the deal\
   assert.ok(dealt(l, 'easy', '1', 'wild').filter(isLoneCard).every((e) => e.variant === 'wild'));
   assert.ok(CHOREO.barred === 0.12 && CHOREO.wild === 0.1);
 });
+
+// ---------------------------------------------------------------- round 2 (the director, after the first hand-back)
+test('round 2: a returning phrase gets its figure back as a shape (mirrored on every second return, one whole shift a figure)', () => {
+  let n = 0, k = 0, gapSeen = 0, targets = 0;
+  for (const l of LEVELS) {
+    const r = choreoStats(l, dealt(l, 'easy'), 'easy');
+    n += r.ret2; k += (r.shape || 0) * r.ret2; gapSeen += r.gapSeen; targets += r.targets;
+  }
+  assert.ok(k / n >= 0.5, 'figures back on returns ' + (k / n).toFixed(2) + ' of ' + n);
+  assert.ok(gapSeen <= targets * 0.001, 'the gap as the seat sees it: ' + gapSeen + ' of ' + targets);
+});
+
+test('round 2: a break holds one slow line of cards through the middle', () => {
+  let holds = 0;
+  for (const l of LEVELS.slice(0, 16)) {
+    const P = dealt(l, 'medium');
+    const byG = new Map();
+    for (const e of P) if (e.fig === 'hold') { holds++; assert.equal(e.type, 'card', l.id + ' a hold is cards only'); if (e.inFig) assert.ok(Math.abs(e.az) <= CHOREO.holdSway + 0.05, l.id + ' hold az ' + e.az); }
+    for (const e of P) if (e.fig === 'hold' && e.inFig) { const g = e.phrase + ':' + e.chunk; if (!byG.has(g)) byG.set(g, []); byG.get(g).push(e); }
+  }
+  assert.ok(holds > 50);
+});
+
+test('round 2: a figure\'s cards arrive at the edge as one formation (a single scale for the group)', () => {
+  const l = read('113466');
+  const P = dealt(l, 'easy');
+  const byG = new Map();
+  for (const e of P) if (e.type === 'card' && e.fig && e.fig !== 'hold') { const g = e.phrase + ':' + e.chunk; if (!byG.has(g)) byG.set(g, []); byG.get(g).push(e); }
+  let checked = 0;
+  for (const L of byG.values()) {
+    if (L.length < 3) continue;
+    const ratios = [];
+    for (let j = 1; j < L.length; j++) {
+      const da = L[j].az - L[0].az, de = L[j].el - L[0].el, ea = L[j].cards[0].az - L[0].cards[0].az, ee = L[j].cards[0].el - L[0].cards[0].el;
+      if (Math.abs(de) > 5) ratios.push(ee / de);
+      if (Math.abs(da) > 5) ratios.push(ea / da);
+    }
+    if (ratios.length < 2) continue;
+    checked++;
+    const lo = Math.min(...ratios), hi = Math.max(...ratios);
+    assert.ok(lo > 0 && hi - lo <= 0.06, 'one scale for the group: ' + ratios.map((x) => x.toFixed(2)).join(' '));
+  }
+  assert.ok(checked >= 5, 'groups checked ' + checked);
+});
