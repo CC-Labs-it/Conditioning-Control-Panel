@@ -96,6 +96,21 @@ export const CHOREO = Object.freeze({
 });
 
 /** The figures, strongest last but one: the order the stats print them in. */
+/**
+ * Round 4: the key a phrase's script is kept under: its motif, and where any drop falls in it (in beats, rounded), so a
+ * motif heard once without its drop and once with it gets two scripts. A drop within half a beat of a phrase's start
+ * keys as offset 0; a drop in the phrase's last half beat belongs to the next phrase.
+ */
+export const PHRASE_EARLY = 0.25;
+export function scriptKeys(S) {
+  const half = S.beatS * 0.5 + 1e-6;
+  return S.phrases.map((P) => {
+    const offs = [];
+    for (const d of S.drops) if (d >= P.t - half && d < P.end - half) offs.push(Math.max(0, Math.floor((d - P.t) / S.beatS + 0.25)));
+    return offs.length ? P.motif + ':drop' + offs.join(',') : String(P.motif);
+  });
+}
+
 export const FIGURES = Object.freeze(['hold', 'drift', 'stream', 'answer', 'stair', 'fan', 'ring', 'burst', 'wall']);
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -360,7 +375,9 @@ export function choreograph({ level = null, plan, grid = null, beats, per = 4, d
     at[i] = Number(e && e.at); pop[i] = Number(e && e.popAt);
     free[i] = e && !hasAim(e) && isNum(at[i]) && isNum(pop[i]) && isNum(e.az) && isNum(e.el) && (e.type === 'card' || e.type === 'bubble') ? 1 : 0;
     nb[i] = isNum(pop[i]) ? nearestIndex(G, pop[i]) : 0;
-    ph[i] = Math.max(0, upper(starts, pop[i] + 1e-6) - 1);
+    // round 4: a target within a quarter beat before a phrase's start belongs to that phrase (a measured phrase line
+    // and the beat grid differ by a few milliseconds, and a drop's first target must not fall in the phrase before)
+    ph[i] = Math.max(0, upper(starts, pop[i] + beatS * PHRASE_EARLY) - 1);
     rel[i] = isNum(pop[i]) ? (pop[i] - S.phrases[ph[i]].t) / beatS : 0;
   }
   const inSpan = (list, t) => list.some((s) => t >= s.t - 1e-6 && t < s.end - 1e-6);
@@ -378,9 +395,9 @@ export function choreograph({ level = null, plan, grid = null, beats, per = 4, d
   const buildAt = (t) => S.builds.find((b) => t >= b.t - 1e-6 && t < b.end - 1e-6) || null;
   const rawCount = (list, a, b) => { if (!Array.isArray(list)) return 0; let c = 0; for (const h of list) if (h[0] >= a && h[0] < b) c++; return c; };
   const on = level && level.onsets ? level.onsets : null;
-  // a phrase that opens on a drop keeps its own script for its motif (so every drop opens on its wall, and the drop's
-  // returns get the drop's figures back)
-  const skey = S.phrases.map((P) => P.motif + (nearDrop(P.t) ? ':drop' : ''));
+  // a phrase holding a drop keeps its own script for its motif, keyed by where the drop falls in it (so every drop opens
+  // on its wall wherever it falls in the phrase, and the drop's returns get the drop's figures back)
+  const skey = scriptKeys(S);
   for (let p = 0; p < S.phrases.length; p++) {
     const P = S.phrases[p];
     const k = seen.get(skey[p]) || 0;
@@ -391,12 +408,16 @@ export function choreograph({ level = null, plan, grid = null, beats, per = 4, d
     // where a new figure starts: the phrase's start, a drop, a section change, a strong cut near a beat, the fill
     const bounds = new Set([0]);
     const offOf = (t) => Math.round((t - P.t) / beatS);
-    for (const d of S.drops) if (d > P.t + beatS && d < P.end - beatS) bounds.add(offOf(d));
+    // round 4: a drop's beat in the phrase (a drop just after a beat counts from that beat), and no scene cut starts a
+    // new figure inside the drop's wall: the wall holds its whole figure
+    const dropOffs = new Set();
+    for (const d of S.drops) if (d >= P.t - beatS * 0.5 && d < P.end - beatS * 0.5) dropOffs.add(Math.max(0, Math.floor((d - P.t) / beatS + 0.25)));
+    for (const o of dropOffs) bounds.add(o);
     for (const s of S.sections) if (s.t > P.t + beatS && s.t < P.end - beatS) bounds.add(offOf(s.t));
     for (const c of S.cuts) {
       if (c[1] < CHOREO.cutMin || c[0] <= P.t + 2 * beatS || c[0] >= P.end - 2 * beatS) continue;
       const n = nearestIndex(G, c[0]);
-      if (Math.abs(G[n] - c[0]) <= CHOREO.cutNearS) { const o = n - P.n0; let ok = true; for (const b of bounds) if (Math.abs(b - o) < 2) ok = false; if (ok) bounds.add(o); }
+      if (Math.abs(G[n] - c[0]) <= CHOREO.cutNearS) { const o = n - P.n0; let ok = true; for (const b of bounds) if (Math.abs(b - o) < 2) ok = false; for (const b of dropOffs) if (o > b && o < b + CHOREO.figureBeats) ok = false; if (ok) bounds.add(o); }
     }
     let fillOff = -1;
     if (on && P.len >= 2 * per) {
@@ -423,7 +444,7 @@ export function choreograph({ level = null, plan, grid = null, beats, per = 4, d
       const lead = sk + ss + sh === 0 ? 'none' : ss >= sk && ss >= sh ? 'snare' : sh > sk ? 'hat' : 'kick';
       let fig;
       if (S.kind !== 'beat') fig = 'drift';
-      else if (nearDrop(t0)) fig = 'wall';
+      else if (dropOffs.has(off) || nearDrop(t0)) fig = 'wall';
       else if (off === fillOff) fig = 'burst';
       else if (role === 'break' || role === 'outro') fig = 'hold';
       else if (role === 'build') fig = prevFig === 'stair' ? 'stream' : 'stair';
@@ -453,7 +474,8 @@ export function choreograph({ level = null, plan, grid = null, beats, per = 4, d
   const chunkOf = (i) => {
     const sc = scripts.get(skey[ph[i]]);
     let c = sc.chunks[0], ci = 0;
-    for (let j = 0; j < sc.chunks.length; j++) if (sc.chunks[j].off <= rel[i] + 0.25) { c = sc.chunks[j]; ci = j; }
+    // a drop's wall also takes the half beat before it (the pickup into the drop)
+    for (let j = 0; j < sc.chunks.length; j++) if (sc.chunks[j].off <= rel[i] + (sc.chunks[j].fig === 'wall' ? 0.55 : 0.25)) { c = sc.chunks[j]; ci = j; }
     return { sc, c, ci };
   };
   const eighth = (i) => Math.round(rel[i] * 2);

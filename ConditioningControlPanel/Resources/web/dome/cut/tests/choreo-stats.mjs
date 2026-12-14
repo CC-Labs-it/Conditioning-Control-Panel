@@ -21,7 +21,7 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { DIFFICULTY } from '../core/contract.js';
 import { beatsOf, SPREAD } from '../sync/plan.js';
 import { planToDeal, goneOf } from '../sync/deal.js';
-import { songShape, FIGURES, seenAt, CHOREO } from '../sync/choreo.js';
+import { songShape, FIGURES, seenAt, CHOREO, scriptKeys, PHRASE_EARLY } from '../sync/choreo.js';
 import { isLoneCard } from '../core/variants.js';
 import { pointAt, bubbleDist, strikeDist, cardPath, approachAt, approachShare, approachEnd, farStart, FLIGHT, edgeOf as edgeRule, cleanEntry, figureBow, figureSalt } from '../play/rules.js';
 import { makeGrid } from '../core/contract.js';
@@ -64,7 +64,7 @@ export function choreoStats(level, plan, difficulty = 'easy', groupsOf = null) {
   const starts = S.phrases.map((p) => p.t);
   const byPhrase = S.phrases.map(() => new Map());
   for (const e of P) {
-    let p = 0; while (p + 1 < starts.length && starts[p + 1] <= e.popAt + 1e-6) p++;
+    let p = 0; while (p + 1 < starts.length && starts[p + 1] <= e.popAt + S.beatS * PHRASE_EARLY) p++;
     byPhrase[p].set(Math.round(((e.popAt - starts[p]) / beatS) * 2), e);
   }
   const firstOf = new Map();
@@ -88,7 +88,7 @@ export function choreoStats(level, plan, difficulty = 'easy', groupsOf = null) {
     if (sameType >= 0.6 * pairs) typeBack++;
   }
   // round 2: the figure back as a shape (the choreographer's own script keys: a drop's phrase keeps its own)
-  const skey = S.phrases.map((Q) => Q.motif + (S.drops.some((d) => Math.abs(d - Q.t) <= S.beatS * 0.5 + 1e-6) ? ':drop' : ''));
+  const skey = scriptKeys(S);
   const chunkOf = (e, i) => (groupsOf ? groupsOf[i] : e.chunk != null ? e.chunk : 0);
   const byPh = S.phrases.map(() => new Map());
   P.forEach((e, i) => {
