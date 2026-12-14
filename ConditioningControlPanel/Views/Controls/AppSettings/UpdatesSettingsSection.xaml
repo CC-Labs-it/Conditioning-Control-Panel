@@ -4,6 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Localization"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Controls.Rows"
              mc:Ignorable="d" d:DesignWidth="760">
 
     <!-- ================================================================
@@ -88,6 +89,19 @@
                                    Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11"
                                    TextWrapping="Wrap"/>
                     </ScrollViewer>
+
+                    <Grid Style="{StaticResource OptionRow}" Margin="0,8,0,0" ToolTip="{loc:Str tooltip_promo_after_update}"
+                          rows:RowHue.Hue="{StaticResource SectionHueUpdates}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_promo_after_update}" Emblem="When"
+                                       IsOn="{Binding IsChecked, ElementName=ChkPromoAfterUpdate}" Margin="0,0,14,0"/>
+                        <CheckBox Grid.Column="1" x:Name="ChkPromoAfterUpdate" x:FieldModifier="internal"
+                                  Style="{StaticResource ToggleStyle}" VerticalAlignment="Center"
+                                  Click="ChkPromoAfterUpdate_Click"/>
+                    </Grid>
                 </StackPanel>
             </Grid>
         </Border>

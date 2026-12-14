@@ -521,6 +521,17 @@ namespace ConditioningControlPanel.Models
             set { _lastSeenVersion = value ?? ""; OnPropertyChanged(); }
         }
 
+        /// <summary>
+        /// The first launch of a new version may open Home on the partner offer, when one is running
+        /// (<see cref="Services.Billboard.Promo.PromoPaneRule"/>). Settings, Updates turns it off.
+        /// </summary>
+        [JsonProperty("promo_pane_after_update")]
+        public bool PromoPaneAfterUpdate { get; set; } = true;
+
+        /// <summary>The version whose one promo pane is spent.</summary>
+        [JsonProperty("promo_pane_version")]
+        public string PromoPaneVersion { get; set; } = "";
+
         private List<string> _recentBugReports = new();
         /// <summary>
         /// Ring buffer of the report numbers (BUG-XXXXXXXXXX) the server handed back for bug

@@ -9154,5 +9154,7 @@
   "promo_minutes": "Min.",
   "promo_spot_eyebrow": "Partnerangebot",
   "promo_spot_btn_code": "Code kopieren und öffnen",
-  "promo_spot_btn_open": "Angebot öffnen"
+  "promo_spot_btn_open": "Angebot öffnen",
+  "setting_promo_after_update": "Partnerangebot nach einem Update zeigen",
+  "tooltip_promo_after_update": "Der erste Start nach einem Update öffnet die Startseite beim Partnerangebot, falls es eins gibt. Normale Starts tun das nie."
 }

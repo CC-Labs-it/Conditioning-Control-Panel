@@ -35,11 +35,19 @@ namespace ConditioningControlPanel.Views.Controls.AppSettingsSections
                 TxtUpdatesVersion.Text = $"v{UpdateService.AppVersion}";
                 TxtUpdatesProduct.Text = "Conditioning Control Panel";
                 TxtPatchNotes.Text = UpdateService.CurrentPatchNotes;
+                ChkPromoAfterUpdate.IsChecked = App.Settings?.Current?.PromoPaneAfterUpdate ?? true;
             }
             catch (Exception ex)
             {
                 App.Logger?.Debug("UpdatesSettingsSection: version paint failed: {E}", ex.Message);
             }
+        }
+
+        private void ChkPromoAfterUpdate_Click(object sender, RoutedEventArgs e)
+        {
+            if (App.Settings?.Current is not { } settings) return;
+            settings.PromoPaneAfterUpdate = ChkPromoAfterUpdate.IsChecked == true;
+            App.Settings.Save();
         }
 
         private async void BtnCheckUpdates_Click(object sender, RoutedEventArgs e)

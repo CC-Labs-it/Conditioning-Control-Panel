@@ -57,7 +57,7 @@ namespace ConditioningControlPanel
         /// reveal in force. Every surface the fold owns derives from this and nothing else.
         /// </summary>
         private bool BrowserFolded =>
-            (App.Settings?.Current?.DashboardBrowserCollapsed ?? true) && !_browserRevealed;
+            (_promoFold || (App.Settings?.Current?.DashboardBrowserCollapsed ?? true)) && !_browserRevealed;
 
         /// <summary>Restores the saved fold at startup. No animation: this is the shape the
         /// dashboard opens in, not a transition the user asked for.</summary>
@@ -117,6 +117,7 @@ namespace ConditioningControlPanel
                 // card rather than be a no-op that re-affirms a bool nobody can see.
                 bool collapsed = BrowserFoldRule.Toggle(BrowserFolded);
                 _browserRevealed = false;
+                _promoFold = false;
                 settings.DashboardBrowserCollapsed = collapsed;
                 App.Settings?.Save();
                 ApplyBrowserFold(animate: MotionFx.AllowTransitions);

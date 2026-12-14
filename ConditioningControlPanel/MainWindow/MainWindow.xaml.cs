@@ -645,7 +645,8 @@ namespace ConditioningControlPanel
                 // Not first launch - check if we need to show "What's New" after an update.
                 // Both of these now END in an EnqueueStartupModal (priorities 30 and 40); their
                 // own predicates still decide synchronously, right here, whether there is anything
-                // to queue at all.
+                // to queue at all. The promo pane reads LastSeenVersion, so it looks first.
+                QueuePromoPane();
                 ShowWhatsNewIfNeeded();
                 TryPresentSeasonRecap();
 

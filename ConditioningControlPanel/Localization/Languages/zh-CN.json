@@ -9664,5 +9664,7 @@
   "promo_minutes": "分钟",
   "promo_spot_eyebrow": "合作伙伴优惠",
   "promo_spot_btn_code": "复制代码并打开",
-  "promo_spot_btn_open": "打开优惠"
+  "promo_spot_btn_open": "打开优惠",
+  "setting_promo_after_update": "更新后显示合作伙伴优惠",
+  "tooltip_promo_after_update": "更新后的首次启动会在主页打开合作伙伴优惠(如果有)。平时启动不会这样做。"
 }

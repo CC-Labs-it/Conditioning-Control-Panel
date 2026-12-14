@@ -9154,5 +9154,7 @@
   "promo_minutes": "分",
   "promo_spot_eyebrow": "パートナー特典",
   "promo_spot_btn_code": "コードをコピーして開く",
-  "promo_spot_btn_open": "特典を開く"
+  "promo_spot_btn_open": "特典を開く",
+  "setting_promo_after_update": "アップデート後にパートナー特典を表示",
+  "tooltip_promo_after_update": "アップデート後の最初の起動では、パートナー特典があればホームでそのカードを開きます。通常の起動では開きません。"
 }
