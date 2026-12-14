@@ -33,7 +33,7 @@ export const GREY = Object.freeze({ color: 0x2a2730, alpha: 0.56, fadeS: PAUSE.s
 // height; Drift, a Session and the doors keep chip
 export const PLACE = Object.freeze({
   vr: Object.freeze({ pill: { az: 0, el: 25, distanceM: 1.3 }, chip: { az: 28, el: -27, distanceM: 1.2 },
-    chipPlay: { az: 36, el: -27, distanceM: 1.2 },
+    chipPlay: { az: 32, el: -27, distanceM: 1.2 },   // its left edge about 2 degrees clear of the waveform (seen 14 Dec)
     card: { az: 0, el: 1, distanceM: 1.15, scale: 1.3 }, options: { az: 0, el: 0, distanceM: 1.05, scale: 1.3 } }),
   flat: Object.freeze({ pill: { az: 0, el: 27, distanceM: 1.3 }, chip: { az: 33, el: -25, distanceM: 1.2 },
     chipPlay: { az: 33, el: -25, distanceM: 1.2 },

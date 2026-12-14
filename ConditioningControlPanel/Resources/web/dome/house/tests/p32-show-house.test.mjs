@@ -76,9 +76,9 @@ test('9: in Play the chip sits right of where it sat, clear of the waveform, at 
   assert.equal(V.chip.el, -27);
   assert.equal(V.chipPlay.el, V.chip.el, 'the same height, where he learned to find it');
   assert.equal(V.chipPlay.distanceM, V.chip.distanceM);
-  assert.ok(V.chipPlay.az - V.chip.az >= 6, 'moved right far enough to leave the waveform\'s end (measured in the stills)');
+  assert.ok(V.chipPlay.az - V.chip.az >= 4, 'moved right far enough to leave the waveform\'s end (measured in the stills)');
   assert.ok(V.chipPlay.az <= 40, 'still in easy view');
-  assert.ok(V.chipPlay.az > WAVE.halfW + 12, 'its middle well past the waveform\'s right end');
+  assert.ok(V.chipPlay.az > WAVE.halfW + 12 && V.chipPlay.az < WAVE.halfW + 16, 'its middle well past the waveform\'s right end');
 });
 
 test('9: the chip takes Play\'s place in Play and its old place elsewhere, and changes place only while faded out', () => {
