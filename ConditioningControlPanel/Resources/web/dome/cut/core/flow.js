@@ -380,10 +380,32 @@ export function createFlow(cut, { beatCount, beatTime }) {
       endLaser(t, true);   // round 13: a seek cuts the laser short; its ring was spent at the squeeze
       if (buff.on) buff.until = Math.min(buff.until, t + RUSH.bars * barS(t));
     },
+    /**
+     * Pass 32 (PLAY; the owner's pick): the level ends. A hold that runs is released at once and every mark still
+     * waiting pops now, in order, each with its own step (the same 'release' and 'markpop' a normal release tells,
+     * the markpops marked end: true so the play lane pays them in this same call), and the field is back on the
+     * song's clock. Called while the phase is still 'play', before the results card reads the score. Answers the
+     * marks popped.
+     */
+    settle(t = cut.time()) {
+      if (!live() || (!still.on && !still.catching)) return 0;
+      if (still.on) { still.until = Math.max(still.since, Math.min(still.until, t)); release(t); }
+      let n = 0;
+      while (cursor < marks.length) {
+        const m = marks[cursor], i = cursor++;
+        m.done = true; n++;
+        cut.emit('markpop', { i, n: marks.length, type: m.type, id: m.id, hand: m.hand, point: m.point, t: m.at, last: i === marks.length - 1, mul: 1 + STILL.markStep * i, end: true });
+      }
+      released = false; still.on = false; still.catching = false; marks = []; cursor = 0;
+      still.marks = 0; still.lag = 0; still.rate = 1; still.left = 0;
+      cut.emit('still', { on: false, t, settled: true });
+      return n;
+    },
     /** A fresh run. */
     reset() {
       const t = cut.time();
       cancelStill(t); endBuff(t); clearLaser(t);
+      turn = 0;   // pass 32 (PLAY; the owner's pick): every level's first Rush is Chain (a pinned buff= still wins)
       prog = 0; kinds = []; phraseT = -1e9; buff.count = 0; streak.n = 0;
       const had = still.ready || still.charge > 0;
       still.charge = 0; still.ready = false;

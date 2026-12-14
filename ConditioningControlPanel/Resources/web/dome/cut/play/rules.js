@@ -378,6 +378,22 @@ export function firstOwnBeat(grid, t) {
 export const FLIGHT = Object.freeze({ bowM: 0.32, liftM: 0.2, spinRad: Math.PI * 0.55, birthS: 0.22, ease: 2 });
 export const CARD_TRAVEL = Object.freeze({ beats: 11, leastS: 4.3 });   // pass 25 (LEVELS): about 30 % slower (was 6 beats, 2.4 s); pass 27 (FLIGHT): about 40 % longer (was 8 beats, 3.1 s)
 
+/**
+ * Pass 32 (PLAY; the owner: "lets also make the cards overall bigger by 10 % (the targets)"): every flying card
+ * target (plain, barred, wild, and a card a flash bubble threw) is drawn this much larger, and its hit area, its bars,
+ * its glow and its cut halves with it (all read the card's scale). The small cards inside a flash bubble, the
+ * bubbles and every texture are unchanged.
+ */
+export const CARD_GROW = 1.1;
+/**
+ * Pass 32 (PLAY): two cards can wait on one spot at the edge; each card is pushed (layer % steps) * stepM metres along
+ * its own ray from the player, away from the eye, so two cards on one spot sit on two surfaces. The aim point and the
+ * hit area move by no more than that (6 mm at most).
+ */
+export const NUDGE = Object.freeze({ stepM: 0.002, steps: 4 });
+/** The push (metres) for a card on picture layer `layer`. */
+export function nudgeM(layer) { const l = Math.abs(Math.floor(Number(layer) || 0)); return (l % NUDGE.steps) * NUDGE.stepM; }
+
 /** When a lone card ripening on popAt reaches the edge: on the beat CARD_TRAVEL.beats after its kick, or the first after that leastS on. */
 export function travelEnd(grid, popAt) {
   const step = 60 / ((grid && grid.bpm) || 100);

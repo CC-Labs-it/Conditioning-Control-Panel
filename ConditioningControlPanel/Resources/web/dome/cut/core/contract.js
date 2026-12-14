@@ -451,7 +451,7 @@
  *              marks are dropped without a pop)
  *   'mark'     { i, n, type, id, hand, point, t }
  *   'release'  { t, n, last, catchEnd, marks: [{ type, id, at }] }
- *   'markpop'  { i, n, type, id, hand, point, t, last, mul }
+ *   'markpop'  { i, n, type, id, hand, point, t, last, mul, end? }   (pass 32: end true when the level's end pops it, pay it at once)
  *   'buff'     { on, kind, t, until }
  *   'chain'    { from, to, type, id, hop, t }   (play lane) an arc from point to point
  *   'phrase'   { t, point, points }   a bubble, a card and a word were hit in a
@@ -856,8 +856,11 @@ export function createCut() {
       }
     },
 
+    /** Pass 32 (PLAY): the level ends: a running hold is released at once and every mark pops and pays (core/flow.js settle). */
+    settle() { return flow.settle(cut.time()); },
     setPhase(p) {
       if (!PHASES.includes(p) || p === cut.phase) return;
+      if (p === 'done' && cut.phase === 'play') flow.settle(cut.time());   // pass 32: the marks are paid before the run ends
       cut.phase = p;
       if (p === 'play') cut.resync();
       cut.reshow();

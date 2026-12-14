@@ -1,7 +1,6 @@
 // Pass 31, lane RULES: the hold's paths no test walked before. A Pierce shot inside a hold marks every target on its
 // line and the release pops and pays each one; a wild card marked in a hold pays two and a half cards times its mark's
-// step; a barred card's three marks pay a card each, times each mark's own step; the level's end inside a hold drops
-// the marks with nothing booked (the contract's rule for a run's end, as a seek does).
+// step; a barred card's three marks pay a card each, times each mark's own step.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { STILL } from '../core/contract.js';
@@ -109,30 +108,5 @@ test('a barred card\'s three marks pay a card each at the release, each times it
   h.dispose();
 });
 
-test('the level ends inside a hold: the marks are dropped softly with nothing booked, and nothing stays held', async () => {
-  const s = stage('');
-  const ev = listen(s);
-  s.cut.flowDev({ charge: true });
-  s.cut.setPlan([
-    { type: 'bubble', kind: 'subliminal', at: 1.0, popAt: 1.42, az: -14, el: 8 },
-    { type: 'card', at: 1.0, popAt: 1.42, az: 0, el: 2 },
-  ]);
-  const h = await mountIt(s);
-  await frames(s, h, 1.5);
-  assert.ok(h.api.squeeze('right'));
-  const T = h.api.targets();
-  h.api.fireAt(T.bubbles[0], 'right', HAND); await frames(s, h, 1 / 60);
-  h.api.fireAt(T.cards[0], 'right', HAND); await frames(s, h, 1 / 60);
-  assert.equal(ev.mark.length, 2);
-  s.cut.flowDev({});
-  s.cut.setPhase('done');
-  await frames(s, h, 1);
-  assert.equal(ev.still[ev.still.length - 1].cancelled, true, 'the hold was cut short');
-  assert.equal(ev.markpop.length, 0, 'no mark popped');
-  assert.equal(s.cut.score.score, 0, 'nothing booked');
-  assert.equal(s.cut.still.on || s.cut.still.catching, false);
-  assert.equal(s.cut.marked('bubble', T.bubbles[0].id), false, 'the target is no longer held');
-  assert.equal(h.api.stats().still.hanging, 0);
-  assert.equal(s.cut.fieldTime(), s.cut.time(), 'the field is back on the song\'s clock');
-  h.dispose();
-});
+// pass 32 (PLAY; the owner's pick): the level's end now releases the hold and pays every mark; that rule's test is
+// p32-play-settle.test.mjs (this file's fourth test, "the marks are dropped with nothing booked", stated the old rule)
