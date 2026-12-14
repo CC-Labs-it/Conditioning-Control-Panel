@@ -1351,7 +1351,51 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Position = b.Position;
             Width = b.Width / screen.Scaling;
             Height = b.Height / screen.Scaling;
+            // Preview bug 55: a card built on the primary and placed on a monitor with another scale kept the size
+            // worked out at the old scale, so it covered only part of that monitor. Once the platform has settled
+            // the monitor rect is stamped back at the new scale and the content size is read again.
+            _coverPx = b;
+            _coverScale = screen.Scaling > 0 ? screen.Scaling : 1.0;
+            if (_coverHooked || !OperatingSystem.IsWindows()) return;   // elsewhere a move after mapping is the window manager's call
+            _coverHooked = true;
+            Opened += (_, _) => SettleCover();
+            ScalingChanged += (_, _) => SettleCover();
         }
+
+        /// <summary>The scale switch lands in steps (the desktop scale first, the render scale a moment later), so the
+        /// fit is repeated for two seconds after a show or a scale change instead of trusting one reading.</summary>
+        private void SettleCover()
+        {
+            var run = ++_coverRun;
+            var tries = 0;
+            DispatcherTimer.Run(() =>
+            {
+                if (run != _coverRun || !IsVisible || _isCompleted) return false;
+                FitCover();
+                return ++tries < 20;
+            }, TimeSpan.FromMilliseconds(100));
+        }
+
+        /// <summary>Puts a shown card back on its monitor rect at that monitor's scale, and once the window has taken
+        /// that scale makes the content fill it.</summary>
+        private void FitCover()
+        {
+            if (_coverPx.Width <= 0 || !IsVisible || _isCompleted || DisplayChangeCoordinator.SpawnsSuppressed) return;
+            Position = _coverPx.Position;
+            Width = _coverPx.Width / _coverScale;
+            Height = _coverPx.Height / _coverScale;
+            if (Math.Abs(RenderScaling - _coverScale) < 0.01 && CoverIsStale(ClientSize, _coverScale, _coverPx.Size))
+                Platform.Win32Overlay.RefreshClientSize(this);
+        }
+
+        /// <summary>True when the content size the window holds does not cover its monitor at the given scale.</summary>
+        internal static bool CoverIsStale(Size client, double scale, PixelSize monitor) =>
+            client.Width * scale < monitor.Width - 1.5 || client.Height * scale < monitor.Height - 1.5;
+
+        private PixelRect _coverPx;
+        private bool _coverHooked;
+        private double _coverScale = 1.0;
+        private int _coverRun;
 
         /// <summary>A real (not test) card was completed (WPF TotalLockCardsCompleted; the leash task counts these).</summary>
         internal static event Action? Completed;
