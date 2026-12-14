@@ -383,8 +383,10 @@ export function createRush({ THREE, field, renderOrder = -20 }) {
     const look = RUSH_LOOKS[st.choice];
     if (!(st.level > 0.05) || !look || look.alpha <= 0 || st.low > 0.5) return false;
     if (!look.everyBeat && !downbeat) return false;
-    let r = ring.find((x) => !x.live);
-    if (!r) r = ring.reduce((m, x) => (x.s < m.s ? x : m), ring[0]);
+    // pass 31 (lane HUD): a free ring, else the nearest one, found without a closure (the beat lands inside a frame)
+    let r = null;
+    for (let i = 0; i < ring.length && !r; i++) if (!ring[i].live) r = ring[i];
+    if (!r) { r = ring[0]; for (let i = 1; i < ring.length; i++) if (ring[i].s < r.s) r = ring[i]; }
     r.live = true; r.s = RINGS.far; r.age = 0;
     st.born++;
     return true;
