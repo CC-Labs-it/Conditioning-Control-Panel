@@ -195,13 +195,25 @@ export async function mount({ THREE, world, field = null, cut, boot, shell }) {
 
   let snareWas = 0, hatAcc = 0, dropWas = false, idleAcc = 0;
   let hooked = null, worldMine = null;
-  const pushed = new THREE.Vector3();
+  const pushed = new THREE.Vector3(), worldAt = new THREE.Vector3();
   const win = { z: 1, s: 1, ox: 0, oy: 0 };
+  // pass 31 (lane PERF): the frame's inputs kept, not made each frame
+  const kbIn = { amount: 1, pace: 1, sectionE: 0, barPhase: 0, playing: false, motion: 1 };
+  const flowIn = { bandOff, amount: 1, motion: 1 };
+  // pass 31 (lane PERF): true after the settling frame out of a run (frame(0) with the phase out of play, as
+  // house/cutMode.js sleep() sends it at "back to the doors"), until the next frame that runs: the room is left alone
+  let settled = false;
 
   /** The late hook: after every lane and the shell have stepped this frame, before the render. */
   function late(dt, presenting) {
-    // Ken Burns onto each tile's fresh cover fit (tiles.js sets uFitA and uFitB anew every frame)
-    if (!kbOff && tileSet) {
+    // pass 31 (lane PERF): this hook is the boot's own, so it runs on frames the lanes did not (the pause card, the
+    // doors): it takes its last push out before it puts this frame's on, so the room holds still and never walks
+    if (worldMine && world.position.distanceToSquared(worldMine) < 1e-12) { world.position.sub(pushed); world.updateMatrixWorld(true); }
+    worldMine = null;
+    pushed.set(0, 0, 0);
+    // Ken Burns onto each tile's fresh cover fit (tiles.js sets uFitA and uFitB anew every frame); the doors show the
+    // wall's own fit once the run has settled
+    if (!kbOff && tileSet && !settled) {
       let n = 0;
       for (const t of tileSet.tiles) {
         const seed = seeds[t.index];
@@ -220,8 +232,7 @@ export async function mount({ THREE, world, field = null, cut, boot, shell }) {
       pushed.set(px, py, pz);
       world.position.add(pushed);
       world.updateMatrixWorld(true);
-      if (!worldMine) worldMine = new THREE.Vector3();
-      worldMine.copy(world.position);
+      worldMine = worldAt.copy(world.position);
     }
     if (!presenting && o.y) {
       // the flat page: the camera dips a few pixels with the push; play (or main.js) sets it afresh every frame
@@ -249,11 +260,15 @@ export async function mount({ THREE, world, field = null, cut, boot, shell }) {
     const d = Math.max(0, Math.min(0.1, Number(dt) || 0));
     const E = cut.energy;
     const playing = cut.phase === 'play';
+    // pass 31 (lane PERF): the settling frame out of a run puts no push on the room after it
+    settled = !(Number(dt) > 0) && !playing;
+    if (settled) { nudge.clear(); shake.clear(); }
     const A = amount();
     const mk = motionK();
     // pass 20 (lane ROOM): the room's own clocks slow with the field in a Stillness (the Ken Burns, the seams)
     const rate = roomRate(cut), rd = d * rate;
-    kb.step(rd, { amount: A.kb, pace: A.pace, sectionE: E.section, barPhase: E.barPhase, playing, motion: mk });
+    kbIn.amount = A.kb; kbIn.pace = A.pace; kbIn.sectionE = E.section; kbIn.barPhase = E.barPhase; kbIn.playing = playing; kbIn.motion = mk;
+    kb.step(rd, kbIn);
 
     // with no level the drop the live follower notices floods the seams (cut.energy.drop rises to the drop's
     // strength, about 0.8 to 0.9 on the test level, then falls); with a level the 'drop' event does it
@@ -297,7 +312,8 @@ export async function mount({ THREE, world, field = null, cut, boot, shell }) {
       }
       fire.set(fv);
     }
-    flow.step(rd, { bandOff, amount: A.motes, motion: mk, beatS: beatS() });
+    flowIn.amount = A.motes; flowIn.motion = mk;
+    flow.step(rd, flowIn);
     if (draw) {
       draw.uniforms.uEmber.value = 1 + Math.max(SEAM_GLOW.ember * ladder.seams, FIRE.ember * rk);
       seamBoost(rk, rushRoom.chain, boost); draw.uniforms.uGain.value = boost.gain; draw.uniforms.uWide.value = boost.wide; draw.uniforms.uInk.value = boost.ink;

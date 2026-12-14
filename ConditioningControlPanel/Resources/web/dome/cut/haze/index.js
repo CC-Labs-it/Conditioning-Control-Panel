@@ -123,9 +123,12 @@ export async function mount({ THREE, field, cut, boot, shell, dome, params }) {
   const ladder = createLadder();   // pass 20 (lane ROOM)
   if (dome && dome.on) offs.push(dome.on('preset', (p) => { if (!toneHeld) paint(p || dome.preset); }));
 
+  // pass 31 (lane PERF): the writer and the light's options made once, not a closure and an object every frame
+  let k = 0;
+  const put = (x, y, z, r) => { parts[k * 4] = x; parts[k * 4 + 1] = y; parts[k * 4 + 2] = z; parts[k * 4 + 3] = r; k++; };
+  const lightIn = { motion: 1, choice: lightsChoice, playing: false, sectionKind: null };
   function fillParts() {
-    let k = 0;
-    const put = (x, y, z, r) => { parts[k * 4] = x; parts[k * 4 + 1] = y; parts[k * 4 + 2] = z; parts[k * 4 + 3] = r; k++; };
+    k = 0;
     const live = cut.live;
     if (live && live.blades) {
       for (let i = 0; i < live.blades.length && k < 3; i++) {
@@ -157,7 +160,8 @@ export async function mount({ THREE, field, cut, boot, shell, dome, params }) {
     ladder.step(real, cut.mult ? cut.mult.x : 1);
     room.glow = Math.max(cues.level('haptic'), STEAM_LIGHT * ladder.steam);
     play.room(room);
-    const L = play.step(step, cut.energy, { motion, choice: lightsChoice, playing: cut.phase === 'play', sectionKind: st.section });
+    lightIn.motion = motion; lightIn.choice = lightsChoice; lightIn.playing = cut.phase === 'play'; lightIn.sectionKind = st.section;
+    const L = play.step(step, cut.energy, lightIn);
     heartPoint(hazeBus.heart, heartP);
     followTone();
     fillParts();
