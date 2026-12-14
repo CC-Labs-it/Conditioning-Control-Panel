@@ -360,12 +360,14 @@ export function createUi({ THREE, kit, parent, createCanvas, renderOrder = 60 })
       st.pulse = Math.max(0, st.pulse - dt / 0.35);
     }
     const n = Math.round(st.shown);
-    if (n !== st.drawn || v.full !== st.drawnGold) {
+    // pass 31 (lane HUD): a quiet foot (the board's, or a theater run) never shows the number, so its canvas is not
+    // redrawn either (it was, up to 24 a second through every count-up); the first frame it shows again draws it
+    if (!v.quiet && (n !== st.drawn || v.full !== st.drawnGold)) {
       if (n > st.drawn && st.drawn >= 0) st.pulse = 1;
       st.drawn = n; st.drawnGold = v.full;
       scoreWidget.set({ key: n + (v.full ? 'g' : '') + st.glow });
     }
-    panel.update(nowMs());   // the redraw budget only (maxHz), never gameplay timing
+    if (!v.quiet) panel.update(nowMs());   // the redraw budget only (maxHz), never gameplay timing
     panel.material.opacity = alpha;
     // round 9 (lane HOUSE): the quiet hud of a theater run: no score (its draw is skipped) and no streak meter
     panel.mesh.visible = !v.quiet;
