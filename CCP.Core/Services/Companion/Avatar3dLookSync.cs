@@ -57,6 +57,25 @@ namespace ConditioningControlPanel.Services.Companion
         /// <summary>The canonical stored form of a look ("" for none or not a record).</summary>
         internal static string Canon(string? stored) => Avatar3dLookRecord.Read(stored) is { } r ? Avatar3dLookRecord.ToStored(r) ?? "" : "";
 
+        /// <summary>The part of a look the server keeps: the canonical form without her resting <c>mood</c>, which
+        /// CCP-Server's equip family does not store (avfix-1215 fault 5: every saved mood came back "clamped", was
+        /// adopted, and the open dressing room was sent a fresh init that put her back in her last kept outfit).</summary>
+        internal static string ServerShape(string? stored)
+        {
+            if (Avatar3dLookRecord.Read(stored) is not { } r) return "";
+            r.Remove("mood");
+            return Avatar3dLookRecord.ToStored(r) ?? "";
+        }
+
+        /// <summary>The server's copy with this PC's resting mood on it (the server never carries one).</summary>
+        internal static string KeepMood(string serverLook, string? localLook)
+        {
+            if (Avatar3dLookRecord.Read(serverLook) is not { } r || r["mood"] != null) return serverLook;
+            if (Avatar3dLookRecord.Read(localLook)?["mood"] is not { } mood) return serverLook;
+            r["mood"] = mood.DeepClone();
+            return Avatar3dLookRecord.ToStored(r) ?? serverLook;
+        }
+
         /// <summary>Her copy from a reply body, or null when the body is not an ok equip reply.</summary>
         internal static Avatar3dEquipCopy? ReadEquip(string? body)
         {
@@ -90,7 +109,7 @@ namespace ConditioningControlPanel.Services.Companion
                     ? RainSyncStep.Adopt
                     : RainSyncStep.Push;
             }
-            if (string.Equals(server.Look, local, StringComparison.Ordinal)) return RainSyncStep.None;
+            if (string.Equals(ServerShape(server.Look), ServerShape(local), StringComparison.Ordinal)) return RainSyncStep.None;
             if (agreedUtc == null || server.UpdatedUtc == null || server.UpdatedUtc > agreedUtc) return RainSyncStep.Adopt;
             return RainSyncStep.Push;
         }
@@ -140,7 +159,7 @@ namespace ConditioningControlPanel.Services.Companion
                     break;
                 case RainSyncStep.Adopt:
                     _h.Log?.Invoke("pull: adopting the server's newer look");
-                    _h.Adopt(server.Look, server.UpdatedUtc);
+                    _h.Adopt(KeepMood(server.Look, local.Value.Look), server.UpdatedUtc);
                     break;
                 default:
                     if (server.Present) _h.Agreed(local.Value.Look, server.UpdatedUtc);
@@ -157,11 +176,11 @@ namespace ConditioningControlPanel.Services.Companion
             if (now == null) return;
             // Changed again while the PUT was out: that change owes its own push.
             if (!string.Equals(Canon(now.Value.Look), Canon(look), StringComparison.Ordinal)) { _again = true; return; }
-            if (string.Equals(server.Look, Canon(look), StringComparison.Ordinal)) _h.Agreed(look, server.UpdatedUtc);
+            if (string.Equals(ServerShape(server.Look), ServerShape(look), StringComparison.Ordinal)) _h.Agreed(look, server.UpdatedUtc);
             else
             {
                 _h.Log?.Invoke("push: the server clamped the look; adopting its copy");
-                _h.Adopt(server.Look, server.UpdatedUtc);
+                _h.Adopt(KeepMood(server.Look, look), server.UpdatedUtc);
             }
         }
 

@@ -54,12 +54,41 @@ export function withAppExcludes(entry) {
   return extra ? { ...entry, excludes: [...new Set([...(entry.excludes || []), ...extra])] } : entry;
 }
 
-/** `pieces` (room ids, in the order she wears them) with what the wear rules part removed: of two wear pieces that
- * clash the later one stays, as the add-ons do it. Pieces that are not wear pieces pass as they are. */
+// The id a piece goes by in the wear index's rules: a wear piece's own id, or a built-in piece's manifest id (the
+// index's `builtIn` rules and every `excludes` name them that way). Base underwear is never ruled on here.
+const ruleId = (q) => (q?.src === 'wear' ? q.wid : q && q.src === 'builtin' && !q.base ? q.id : null);
+// A wear piece always takes part; a built-in piece only when `rule` knows it (the room's rule reads the index's builtIn).
+const ruled = (q, rule) => (q?.src === 'wear' ? q.wid : ruleId(q) && rule(ruleId(q)) ? ruleId(q) : null);
+
+/** `pieces` (room ids, in the order she wears them) with what the wear rules part removed: of two pieces that clash
+ * the later one stays. Built-in pieces count too when `rule` knows them (avfix-1215: a bought jumper whose sleeves
+ * cross the built-in gloves took the gloves out of sight while the room still called them worn, and her hands went
+ * with them; the leather catsuit over the built-in boots was hidden whole). Other pieces pass as they are. */
 export function keepWearable(pieces, cat, rule) {
-  const wids = pieces.map((p) => cat.get(p)).filter((q) => q?.src === 'wear').map((q) => q.wid);
-  const kept = new Set(wearKept(wids, rule));
-  return pieces.filter((p) => { const q = cat.get(p); return !q || q.src !== 'wear' || kept.has(q.wid); });
+  const ids = pieces.map((p) => ruled(cat.get(p), rule)).filter(Boolean);
+  const kept = new Set(wearKept(ids, rule));
+  return pieces.filter((p) => { const id = ruled(cat.get(p), rule); return !id || kept.has(id); });
+}
+
+/** The pieces of a ready-made look that are worn together (avfix-1215 fault 6: the Catsuit look holds the leather
+ * catsuit and the harness collar, which are never worn together, and "the later stays" took the suit off its own look,
+ * leaving the collar, the boots and her underwear). Of two of the look's own pieces that clash, the one that covers more
+ * of her stays (more zones); a tie keeps the later one, as a pick does. Order kept. */
+export function setWearable(pieces, cat, rule) {
+  const entry = (p) => { const id = ruled(cat.get(p), rule); return id ? rule(id) || { id } : null; };
+  const zones = (p) => (entry(p)?.zones || []).length;
+  const out = [];
+  for (const p of pieces) {
+    const e = entry(p);
+    let keep = true;
+    for (let i = out.length - 1; i >= 0; i--) {
+      if (!clashes(entry(out[i]), e)) continue;
+      if (zones(out[i]) > zones(p)) { keep = false; break; }
+      out.splice(i, 1);
+    }
+    if (keep) out.push(p);
+  }
+  return out;
 }
 
 /** The pieces she wears after `id` is put on: the room's slot rules first (putOnPieces), then the wear index's. */

@@ -23,9 +23,21 @@ export function createParts(manifest, findNode) {
   for (const p of parts) if (!p.obj) console.warn('[stage] part node missing:', p.id, p.node);
   for (const h of hair) if (!h.obj) console.warn('[stage] hair node missing:', h.id, h.node);
 
+  // A worn piece hides what it covers only while it shows itself (avfix-1215 fault 4): gloves a bought jumper's sleeves
+  // keep out of sight (hideBody) no longer take her hands with them. Worked out from what shows on every change.
+  function hiddenNow() {
+    let hidden = new Set(extraHidden);
+    for (let pass = 0; pass < 4; pass++) {
+      const next = new Set(extraHidden);
+      for (const p of parts) if (p.kind === 'outfit' && worn.has(p.id) && !hidden.has(p.id)) for (const id of p.hides || []) next.add(id);
+      const same = next.size === hidden.size && [...next].every((id) => hidden.has(id));
+      hidden = next;
+      if (same) break;
+    }
+    return hidden;
+  }
   function apply() {
-    const hidden = new Set(extraHidden);
-    for (const p of parts) if (p.kind === 'outfit' && worn.has(p.id)) for (const id of p.hides || []) hidden.add(id);
+    const hidden = hiddenNow();
     for (const p of parts) {
       if (!p.obj) continue;
       if (p.kind === 'outfit') p.obj.visible = worn.has(p.id) && !hidden.has(p.id);

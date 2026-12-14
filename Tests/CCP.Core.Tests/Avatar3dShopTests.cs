@@ -2,6 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using ConditioningControlPanel.Services.Companion;
 using ConditioningControlPanel.Services.Companion.Rain;
 using Newtonsoft.Json.Linq;
@@ -135,5 +139,50 @@ public class Avatar3dShopTests
         Assert.Equal("u1", (string?)body["unified_id"]);
         Assert.Equal("lyra", (string?)body["value"]!["hair"]);
         Assert.Equal(JTokenType.Null, Avatar3dLookSync.PutBody("u1", "").Value<JToken>("value")!.Type);
+    }
+
+    // avfix-1215 fault 5: CCP-Server's equip family keeps v, look, parts, hair, tints and morphs, never her resting mood.
+    // A pushed look with a mood came back "clamped", was adopted, and the open dressing room was put back in her last
+    // kept outfit. A copy that differs only by the mood is agreement, and an adopted copy keeps this PC's mood.
+    private static string WithMood(string stored, string mood) { var r = JObject.Parse(stored); r["mood"] = mood; return Avatar3dLookRecord.ToStored(r)!; }
+
+    [Fact]
+    public void AServerCopyWithoutHerMoodIsTheSameLook()
+    {
+        var plain = Avatar3dLookRecord.ToStored(JObject.Parse(Rec))!;
+        var moody = WithMood(plain, "surprised");
+        Assert.Equal(plain, Avatar3dLookSync.ServerShape(moody));
+        Assert.Equal(RainSyncStep.None, Avatar3dLookSync.Decide(moody, false, T1, new Avatar3dEquipCopy(true, plain, T2)));
+        Assert.Equal(moody, Avatar3dLookSync.KeepMood(plain, moody));
+        var other = plain.Replace("lyra", "vera");
+        Assert.Equal(WithMood(other, "surprised"), Avatar3dLookSync.KeepMood(other, moody));
+        Assert.Equal(other, Avatar3dLookSync.KeepMood(other, plain));
+    }
+
+    private sealed class Reply(Func<HttpRequestMessage, string> answer) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(answer(req)) });
+    }
+
+    [Fact]
+    public async Task APushedMoodIsAgreedNotAdoptedWhenTheServerDropsIt()
+    {
+        var plain = Avatar3dLookRecord.ToStored(JObject.Parse(Rec))!;
+        var local = WithMood(plain, "flirty");
+        var adopted = new List<string>();
+        var agreed = new List<string>();
+        var http = new HttpClient(new Reply(_ => "{\"ok\":true,\"equip\":{\"updatedAt\":\"2026-12-10T20:05:00Z\",\"avatar3d\":" + plain + "}}"));
+        var sync = new Avatar3dLookSync(http, new Avatar3dLookSync.Hooks
+        {
+            Identity = () => ("u1", "tok"),
+            Local = () => (local, true, null),
+            Agreed = (look, _) => agreed.Add(look),
+            Adopt = (look, _) => adopted.Add(look),
+            BaseUrl = "http://127.0.0.1:9",
+        });
+        await sync.SyncAsync();
+        Assert.Empty(adopted);
+        Assert.Equal(new[] { local }, agreed);
     }
 }

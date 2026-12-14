@@ -223,6 +223,11 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
       poll();
     });
   }
+  // How high she stands on screen (avfix-1215 fault 3): the heels and the add-ons set her height at once (a picture
+  // needs it so), and on screen it follows softly, so a change of shoes moves her once in about a quarter of a second,
+  // never in a step. Reduced motion: at once.
+  const calmMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let shownY = null;
   function frame(time) {
     timer.update(time);
     const dt = Math.min(timer.getDelta(), 0.1);
@@ -231,7 +236,33 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
     look.update?.();
     for (const h of hooks) h(dt);
     cam.update(dt);
+    const wantY = modelRoot.position.y;
+    shownY = shownY === null || calmMotion || Math.abs(wantY - shownY) < 1e-4 ? wantY : shownY + (wantY - shownY) * (1 - Math.exp(-dt / 0.07));
+    modelRoot.position.y = shownY;
     renderNow();
+    modelRoot.position.y = wantY;
+  }
+  // Her stance before anyone sees her (avfix-1215 fault 3): her body clips and LIFE are stepped behind the cover until
+  // her first idle has fully taken over from the rest pose (at least a second and a half of her time), so the first
+  // frame on screen shows her standing as she goes on standing, not the rest pose easing into the idle. Fidgets wait.
+  async function settle({ maxMs = 4000, fidgets = true } = {}) {
+    if (!life || lifeBroken) return;
+    try { await Promise.race([life.clipsReady, new Promise((r) => setTimeout(r, maxMs))]); } catch { /* fine */ }
+    try { life.setFidgets(false); } catch { /* fine */ }
+    const t0 = performance.now(), step = 1 / 30;
+    let n = 0;
+    try {
+      while (performance.now() - t0 < maxMs) {
+        mixer.update(step); life.update(step); n++;
+        let w = 1;
+        try { w = life.state().bodyWeight; } catch { /* fine */ }
+        if (w >= 0.999 && n * step >= 1.5) break;
+        if (n % 10 === 0) await breath();   // her first idle clip is fetched on her first update
+      }
+    } catch (e) { lifeBroken = true; console.warn('[editor] life paused:', e); }
+    try { life.setFidgets(fidgets); } catch { /* fine */ }
+    model.updateMatrixWorld(true);
+    shownY = null;
   }
   let running = false;
   function resize() {
@@ -396,7 +427,7 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   const api = {
     THREE, manifest, hairIndex, wearIndex, renderer, scene, camera, cam, controls, parts, look, morphs, addons, life, bones,
     hooks, settleHeels, turn, turning: () => !!spin, zoomK, project, snap, snapAsync, photo, run, running: () => running, height, mixer,
-    upload: (root = scene) => uploadTextures(renderer, root), drawOnce, gpuIdle,
+    upload: (root = scene) => uploadTextures(renderer, root), drawOnce, gpuIdle, settle,
   };
   window.dressing = api;
   return api;

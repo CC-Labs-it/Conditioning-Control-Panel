@@ -11,7 +11,7 @@ import { carrier } from '../../shared/carrier.js';
 import { bootStage, TINTS, HAIR_PRESETS, EYE_PRESETS, START_OUTFIT, timeline, mark, breath } from './boot.js';
 import { createShop, refusalText } from './shop.js';
 import { SLOT, CLASH, isUnder, putOnPieces, takesOff, takesOffLine, masterGain, cheapestOf, lookStep, putSlot, SLOTS_BASIC, SLOTS_PRIME,
-  putOnWorn, keepWearable, withAppExcludes } from './rules.js';
+  putOnWorn, keepWearable, setWearable, withAppExcludes } from './rules.js';
 import { SKIN_PRESETS, NAIL_PRESETS, LIP_PRESETS, BLUSH_PRESETS, SHADOW_PRESETS } from '../viewer/stage/makeup.js';
 
 const $ = (id) => document.getElementById(id);
@@ -56,7 +56,16 @@ const log = (level, msg) => post({ type: 'log', level, msg: String(msg) });
 host?.addEventListener('message', (e) => {
   const m = e.data;
   if (!m || typeof m.type !== 'string') return;
-  if (m.type === 'init') { gentle = !!m.gentle; document.body.classList.toggle('gentle', gentle); setMaster(m.master); saveLook = m.saveForLook || null; slots = Array.isArray(m.slots) ? m.slots : []; wearSaved(m.look || null); opened(); shop.refresh(); }
+  if (m.type === 'init') {
+    gentle = !!m.gentle; document.body.classList.toggle('gentle', gentle); setMaster(m.master);
+    if ('saveForLook' in m || !isOpen) saveLook = m.saveForLook || null;
+    if (Array.isArray(m.slots) || !isOpen) slots = Array.isArray(m.slots) ? m.slots : [];
+    // An init while the room is open is the host's Refresh (the account's copy of her look came back), never a new
+    // open: the tab, the camera and what she is trying on stay (avfix-1215 fault 5).
+    if (isOpen) refreshSaved(m.look || null);
+    else { holdFor(wearSaved(m.look || null)); opened(); }
+    shop.refresh();
+  }
   else if (m.type === 'volume') setMaster(m.master);
   else if (m.type === 'photo-saved') photoSaved(m);
   else if (m.type === 'reset') { endReveal(); putBack(); post({ type: 'ready', protocol: 1 }); }
@@ -97,12 +106,40 @@ function smoothFrames() {
     requestAnimationFrame(tick);
   });
 }
+// The look an open brought, while it is still going on her (its files, her height and heels), or null.
+let dressing = null;
+function holdFor(p) {
+  if (!p) return;
+  const mine = p.catch(() => {}).then(() => { if (dressing === mine) dressing = null; });
+  dressing = mine;
+}
+// The cover back over a room set behind the scenes, at once (no slide), while her look is put on.
+function coverAgain() {
+  const card = $('load');
+  card.hidden = false; card.classList.remove('out', 'quiet');
+  cardStep('look');
+  const veil = $('veil');
+  veil.classList.add('now'); veil.classList.remove('up');
+  delete document.body.dataset.set;
+}
 async function maybeReveal() {
   if (revealed || revealing || !isOpen || !coreDone || !st) return;
   // A room warmed and drawn behind the scenes (warmGpu) opens on her at once: the card and the curtain went when the
   // warm-up ended, and her first frames have nothing left to build (lane zwarm).
-  const atOnce = stageSet;
+  let atOnce = stageSet;
   revealing = true;
+  // The open brought another look than the one she was set in behind the scenes: nobody sees her change into it
+  // piece by piece. When it is not on her within one task (a file still loading, a picture in the line), the cover
+  // comes back and stays until she stands in it once (avfix-1215 fault 3).
+  if (dressing) {
+    await breath();
+    if (dressing) {
+      if (atOnce) { coverAgain(); atOnce = false; }
+      await dressing;
+      try { await st.upload(); } catch { /* drawn with the first frame instead */ }
+    }
+  }
+  if (!isOpen) { revealing = false; pauseSoon(); return; }
   st.run(true);
   if (!atOnce) await smoothFrames();
   revealing = false;
@@ -115,7 +152,7 @@ async function maybeReveal() {
   if (!atOnce) {
     card.classList.add('out');
     setTimeout(() => { card.hidden = true; }, calm() ? 700 : 420);
-    setTimeout(() => $('veil').classList.add('up'), calm() ? 0 : 160);
+    setTimeout(() => { const v = $('veil'); v.classList.remove('now'); v.classList.add('up'); }, calm() ? 0 : 160);
   }
   if (!calm()) fx.append(html(el('div', 'hint'), ICON.hintTurn));
   setTimeout(() => document.querySelector('.hint')?.remove(), 4600);
@@ -190,6 +227,9 @@ function buildCatalogue() {
     if (pieces.length) sets.push({ id: 's:w:' + s.id, label: s.label, pieces, fam: FAMS[f++ % FAMS.length] });
   }
   for (const s of sets) for (const id of s.pieces) if (!cat.get(id).set) cat.get(id).set = s.id;
+  // what each look puts on her: its own pieces that are worn together (avfix-1215 fault 6); the Clothes tab still
+  // groups every piece of it under its name
+  for (const s of sets) s.wear = setWearable(s.pieces, cat, wearRule);
   // hair: the updo she came with, then every other style
   const own = (m.hair || [])[0];
   cat.set('h:own', { id: 'h:own', hid: null, kind: 'hair', label: own?.label || 'Updo', length: 'short' });
@@ -241,7 +281,10 @@ function putOn(id) { look.pieces = putOnWorn(look.pieces, id, cat, wearRule); }
 // What a pick would take off her, the room's slot rules and the wear index's excludes together (preview bug 16: the
 // over-knee boots took the jeans and belt off with no word). The card names it before the pick.
 const wearRules = new Map();
-const wearRule = (wid) => withAppExcludes(wearRules.get(wid) || null);
+// A built-in piece answers with the index's `builtIn` rule (layer, zones), so a bought piece that crosses one takes it
+// off by the same rule as two bought pieces (avfix-1215 faults 4 and 6), and the card names it before the pick.
+const builtInRule = (id) => { const b = st?.wearIndex?.builtIn?.[id]; return b && cat.get(id)?.src === 'builtin' ? { id, ...b } : null; };
+const wearRule = (wid) => withAppExcludes(wearRules.get(wid) || builtInRule(wid) || null);
 const offFor = (id) => (look && cat.get(id)?.kind === 'piece' ? takesOff(look.pieces, id, cat, wearRule) : []);
 function takeOff(id) { look.pieces = look.pieces.filter((p) => p !== id); }
 
@@ -533,7 +576,7 @@ const jobs = [];
 function queueWarm() {
   const queued = new Set(jobs.map((j) => j.id));
   for (const s of sets.filter((x) => !thumbs.has(x.id))) {
-    const of = s.pieces.map((id) => cat.get(id));
+    const of = s.wear.map((id) => cat.get(id));
     if (queued.has(s.id)) continue;
     jobs.push({ tab: 'looks', id: s.id, tries: 0, wids: of.filter((i) => i.src === 'wear').map((i) => i.wid), builtin: of.filter((i) => i.src === 'builtin' && !i.base).map((i) => i.id), shot: () => shootWear(VIEW.look, of.filter((i) => i.src === 'wear').map((i) => i.wid), of.filter((i) => i.src === 'builtin' && !i.base).map((i) => i.id)) });
   }
@@ -734,8 +777,8 @@ function rackLooks(rack) {
   rack.append(sec);
 }
 function setCard(s) {
-  const bare = s.pieces.every((id) => cat.get(id).base);
-  const mine = s.pieces.filter((id) => !cat.get(id).base);
+  const bare = s.wear.every((id) => cat.get(id).base);
+  const mine = s.wear.filter((id) => !cat.get(id).base);
   const on = bare ? look.pieces.length === 0 : mine.every((id) => worn(id)) && look.pieces.length === mine.length;
   // a ready-made look costs the pieces of it the account does not own yet
   const missing = mine.filter((id) => shop.locked(id));
@@ -748,9 +791,9 @@ function setCard(s) {
   b.append(el('span', 'stand', n), el('span', 'meta', el('span', 'nm', s.label), tag));
   b.addEventListener('click', () => {
     look.pieces = [];                 // a ready-made look replaces the whole outfit
-    for (const id of s.pieces) putOn(id);
+    for (const id of s.wear) putOn(id);
     state.fresh.add('pick:' + s.id);
-    afterChange(s.pieces.every((id) => isUnder(cat.get(id).slot)) ? 'bare' : 'look', 'full', b);
+    afterChange(s.wear.every((id) => isUnder(cat.get(id).slot)) ? 'bare' : 'look', 'full', b);
   });
   return b;
 }
@@ -783,7 +826,7 @@ function rackClothes(rack) {
     const extra = [];
     if (g.set) {
       const all = el('button', 'mini', 'Put on all');
-      all.addEventListener('click', () => { look.pieces = []; for (const it of g.list) putOn(it.id); afterChange('look', null, all); });
+      all.addEventListener('click', () => { look.pieces = []; for (const id of g.set.wear) putOn(id); afterChange('look', null, all); });
       extra.push(all);
     }
     sec.append(head(g.label, g.fam, ...extra));
@@ -1321,7 +1364,7 @@ const MK_KEYS = ['skin', 'nails', 'lips', 'blush', 'shadow'];   // record tints 
 function toRecord(l) {
   const parts = [...l.pieces];
   const sorted = JSON.stringify([...parts].sort());
-  const set = sets.find((s) => JSON.stringify(s.pieces.filter((id) => !cat.get(id).base).sort()) === sorted);
+  const set = sets.find((s) => JSON.stringify(s.wear.filter((id) => !cat.get(id).base).sort()) === sorted);
   const tints = {};
   if (l.hairColor) tints.hair = String(l.hairColor).toLowerCase();
   if (l.eye) tints.eyes = String(l.eye).toLowerCase();
@@ -1358,17 +1401,43 @@ function fromRecord(rec) {
 }
 // The host's saved record: put it on her now (or at load, when her files are not in yet). The open starts from it,
 // so the undo button goes back to what she had on when the room opened.
+// Returns the putting on (a promise) when she changes, else nothing.
 function wearSaved(rec) {
-  if (!st || !look) { savedRec = rec; return; }
+  if (!st || !look) { savedRec = rec; return null; }
   const l = rec ? fromRecord(rec) : null;
+  let p = null;
   if (l && keyOf(l) !== keyOf(look)) {
     look = l;
     setMorphsNow();
     restMood();
-    applyAll().then(hairThumbsIfStale);
+    p = applyAll();
+    p.then(hairThumbsIfStale, () => {});
   }
   start = clone(look);
   lastSent = JSON.stringify(toRecord(look));
+  return p;
+}
+// The host's Refresh while the room is open (avfix-1215 fault 5): the account's copy of her look came back from the
+// server. Her own look coming back (the server keeps it without her resting mood) changes nothing. A look saved on
+// another PC is put on her where she stands: the tab, the camera and her mood stay, and what she is only trying on
+// stays on over it until the player takes it off or leaves.
+const sortObj = (o) => Object.fromEntries(Object.entries(o || {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+const keptKey = (l) => keyOf({ ...l, tints: sortObj(l.tints), mk: sortObj(l.mk), mood: null });
+function refreshSaved(rec) {
+  if (!st || !look) { savedRec = rec; return; }
+  const l = rec ? fromRecord(rec) : defaultLook();
+  if (!l || keptKey(l) === keptKey(kept(look))) return;
+  if (!(rec && typeof rec.mood === 'string')) l.mood = look.mood;
+  for (const id of tried()) {
+    if (cat.get(id)?.kind === 'hair') l.hair = id;
+    else l.pieces = putOnWorn(l.pieces, id, cat, wearRule);
+  }
+  look = l;
+  setMorphsNow();
+  restMood();
+  applyAll().then(hairThumbsIfStale, () => {});
+  lastSent = JSON.stringify(toRecord(kept(look)));
+  paintRack(0); paintDock();
 }
 function sendLook() {
   clearTimeout(saveTimer); saveTimer = 0;
@@ -1502,6 +1571,7 @@ post({ type: 'ready', protocol: 1 });
   cardStep('look');
   await applyAll();
   await st.upload();   // anything of her look not on the GPU yet goes up now, not inside her first frame (lane zwarm)
+  await st.settle({ fidgets: state.tab !== 'face' });   // her stance, set once behind the cover (avfix-1215 fault 3)
   mark('look');
   st.hooks.add((dt) => {
     if (tween) {

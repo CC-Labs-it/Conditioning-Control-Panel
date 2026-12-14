@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { putOnPieces, takesOff, takesOffLine, wearKept, masterGain, cheapestOf, lookStep, putSlot, SLOTS_BASIC, SLOTS_PRIME,
-  withAppExcludes, putOnWorn, keepWearable } from '../rules.js';
+  withAppExcludes, putOnWorn, keepWearable, setWearable } from '../rules.js';
 
 test('round 3 (Mort): saved outfit slots, 3 for Basic and 6 for Prime, kept as the shortest list', () => {
   assert.equal(SLOTS_BASIC, 3);
@@ -97,4 +97,43 @@ test('what the card says is what the pick does: the add-ons keep exactly the res
   const kept = wearKept(after.map((id) => cat.get(id).wid), rule).map((w) => 'w:' + w);
   const off = takesOff(worn, 'w:boots_kiera', cat, rule);
   assert.deepEqual(worn.filter((id) => !kept.includes(id)), off);
+});
+
+// avfix-1215: the built-in pieces take part in the wear index's rules through its `builtIn` entries, as the room's
+// rule reads them (room.js wearRule), so the card and the pick agree with what the add-ons show.
+const BUILTIN = { outfit_warrior_gloves: { layer: 'main', zones: ['hands'] }, outfit_warrior_boots: { layer: 'footwear', zones: ['feet'] },
+  outfit_warrior_pants: { layer: 'main', zones: ['hips', 'thighs', 'calves'] } };
+const WEAR2 = [...WEAR,
+  { id: 'kiera_jumper', label: 'High neck jumper', slot: 'top', layer: 'main', zones: ['chest', 'waist', 'neck'], excludes: ['outfit_warrior_gloves'] },
+  { id: 'catsuit2', label: 'Leather catsuit', slot: 'full', layer: 'main', zones: ['neck', 'chest', 'waist', 'hips', 'thighs', 'calves'], excludes: ['outfit_warrior_boots'] },
+  { id: 'boots_shay', label: 'Ankle boots', slot: 'feet', layer: 'footwear', zones: ['feet'] },
+];
+const cat2 = new Map(cat);
+for (const w of WEAR2.slice(WEAR.length)) cat2.set('w:' + w.id, { id: 'w:' + w.id, wid: w.id, src: 'wear', label: w.label, slot: SLOTS[w.slot], clears: [] });
+for (const [id, slot] of [['outfit_warrior_gloves', 'hands'], ['outfit_warrior_boots', 'shoes'], ['outfit_warrior_pants', 'bottom']]) cat2.set(id, { id, src: 'builtin', slot });
+const rule2 = (id) => withAppExcludes(WEAR2.find((w) => w.id === id) || (BUILTIN[id] ? { id, ...BUILTIN[id] } : null));
+
+test('avfix-1215 fault 4: a bought jumper that crosses the built-in gloves takes them off, and the card says so', () => {
+  const warrior = ['outfit_warrior_pants', 'outfit_warrior_boots', 'outfit_warrior_gloves'];
+  assert.deepEqual(takesOff(warrior, 'w:kiera_jumper', cat2, rule2), ['outfit_warrior_gloves']);
+  assert.deepEqual(putOnWorn(warrior, 'w:kiera_jumper', cat2, rule2), ['outfit_warrior_pants', 'outfit_warrior_boots', 'w:kiera_jumper']);
+  // and the other way round: the gloves put back on take the jumper off (the later stays)
+  assert.deepEqual(putOnWorn(['outfit_warrior_pants', 'w:kiera_jumper'], 'outfit_warrior_gloves', cat2, rule2), ['outfit_warrior_pants', 'outfit_warrior_gloves']);
+  // a built-in piece the rule does not know passes as before
+  assert.deepEqual(keepWearable(['base_bra', 'outfit_unknown', 'w:boots_maddy'], new Map([...cat2, ['outfit_unknown', { id: 'outfit_unknown', src: 'builtin', slot: 'belt' }]]), rule2), ['base_bra', 'outfit_unknown', 'w:boots_maddy']);
+});
+
+test('avfix-1215 fault 6: the catsuit over the built-in boots takes the boots off instead of hiding itself', () => {
+  assert.deepEqual(takesOff(['outfit_warrior_boots', 'outfit_warrior_gloves'], 'w:catsuit2', cat2, rule2), ['outfit_warrior_boots']);
+});
+
+test('avfix-1215 fault 6: a ready-made look keeps its biggest piece when two of its own pieces are never worn together', () => {
+  const app = (id) => withAppExcludes(rule(id));
+  // the Catsuit look: suit, harness collar, boots. The app keeps the collar off the suit (bug 28), and the suit stays.
+  assert.deepEqual(setWearable(['w:leather_catsuit', 'w:harness_collar', 'w:boots_maddy'], cat, app), ['w:leather_catsuit', 'w:boots_maddy']);
+  assert.deepEqual(setWearable(['w:harness_collar', 'w:leather_catsuit', 'w:boots_maddy'], cat, app), ['w:leather_catsuit', 'w:boots_maddy']);
+  // a look whose pieces all go together is put on whole, in its own order
+  assert.deepEqual(setWearable(['w:naomi_top', 'w:naomi_jeans', 'w:boots_maddy'], cat, app), ['w:naomi_top', 'w:naomi_jeans', 'w:boots_maddy']);
+  // a tie keeps the later piece, as a pick does
+  assert.deepEqual(setWearable(['w:boots_maddy', 'w:boots_kiera'], cat, app), ['w:boots_kiera']);
 });
