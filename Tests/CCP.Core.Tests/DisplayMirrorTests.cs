@@ -16,6 +16,17 @@ public sealed class DisplayMirrorTests {
         var topo = new FakeTopology { ActiveScreenCount = 1 }; var mirror = new DisplayMirror(topo);
         Assert.False(mirror.EnableMirror()); Assert.Empty(topo.Calls); Assert.False(mirror.IsMirroring);
     }
+    // Preview bug 54: on a three-monitor PC the Windows clone topology blacked out the middle monitor (DisplayPort error)
+    // and cloned the other two, so the clone is only ever asked for with exactly two active screens.
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void ThreeOrMoreActiveScreensLeaveTheTopologyUntouched(int screens) {
+        var topo = new FakeTopology { ActiveScreenCount = screens }; var mirror = new DisplayMirror(topo);
+        Assert.False(mirror.EnableMirror()); Assert.False(mirror.IsMirroring);
+        Assert.True(mirror.DisableMirror()); mirror.Dispose();
+        Assert.Empty(topo.Calls);
+    }
     [Fact]
     public void CloneOnceThenExtendOnceAndBothAreIdempotent() {
         var topo = new FakeTopology(); var mirror = new DisplayMirror(topo);

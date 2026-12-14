@@ -2537,6 +2537,7 @@
   "monitor_target_primary_only": "Solo monitor principale",
   "setting_content_monitor": "Mostra contenuti su",
   "tooltip_content_monitor": "Su quali schermi compaiono flash, video, subliminali e overlay. Scegli un solo monitor per tenere tutto su uno schermo: comodo con il tracciamento webcam, o se vuoi lasciare libero uno schermo.",
+  "set2_monitors_game_fullscreen_hint": "Gli effetti non possono comparire sopra i giochi a schermo intero esclusivo. Imposta il gioco su finestra senza bordi (di solito nelle sue impostazioni video).",
   "set2_general_display_title": "Schermo",
   "monitor_label": "Monitor",
   "monitor_primary_marker": "Principale",

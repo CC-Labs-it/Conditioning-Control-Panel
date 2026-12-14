@@ -2461,6 +2461,7 @@
   "monitor_target_primary_only": "仅主显示器",
   "setting_content_monitor": "内容显示于",
   "tooltip_content_monitor": "闪图、视频、潜意识信息和叠加层出现在哪些屏幕上。选择单个显示器可将所有内容集中到一块屏幕 - 配合摄像头追踪，或想空出一块屏幕时很有用。",
+  "set2_monitors_game_fullscreen_hint": "效果无法显示在独占全屏的游戏上方。请把游戏设为无边框窗口模式（通常在游戏的视频设置里）。",
   "set2_general_display_title": "显示",
   "monitor_label": "显示器",
   "monitor_primary_marker": "主",

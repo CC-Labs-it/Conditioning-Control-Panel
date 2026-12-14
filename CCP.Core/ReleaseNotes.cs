@@ -16,6 +16,10 @@ namespace ConditioningControlPanel
             "- videos the companion opens show up in the Media Log, retired HypnoTube links are dropped from the companion's picks, and activating a prompt keeps your AI settings as you had them.\n" +
             "- pictures in the 3D games load through one shared picture sheet, which makes Terms & Conditioning, Racing Thoughts and Down the Rabbit Hole run smoother.\n" +
             "- on Linux, other apps get their volume back after CCP lowered them for a clip, and the 3D games open in their own window.\n" +
+            "- a game window no longer closes by itself when Windows restarts the graphics process in the background, so Terms & Conditioning, the Back Room and the other games stay open.\n" +
+            "- the Dressing Room fills its frame after the window is maximised, and maximising a Deeper video on three or more monitors no longer switches a monitor off.\n" +
+            "- in chess, a dragged piece lands on the square under the cursor.\n" +
+            "- Settings now says to run a game in borderless windowed mode when the effects do not show over the game.\n" +
             "- the delete account warning says in capitals that there is no undo.\n" +
             "- a pile of smaller repairs from the tester rounds: the in-app browser after a maximise, EMI no longer covering the Clear button, snow on the Skill Tree icons, and the fog trail behind the bouncing words.\n" +
             "\n" +

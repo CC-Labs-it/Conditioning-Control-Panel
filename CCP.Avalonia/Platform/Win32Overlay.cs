@@ -389,6 +389,7 @@ internal static class Win32Overlay
     internal static void HookTube(TopLevel window, Func<global::Avalonia.PixelRect[]?> rects, Action zOrderMoved)
     {
         if (!OperatingSystem.IsWindows()) return;
+        NoteOwnAnswerHook(window);   // HTTRANSPARENT: the z-order hook must never come after this one
         AddWndProcHook(window, (IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, ref bool handled) =>
             TubeMessage(hwnd, msg, lParam, rects, zOrderMoved, ref handled));
     }
@@ -468,7 +469,7 @@ internal static class Win32Overlay
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct WindowPos
+    internal struct WindowPos
     {
         public IntPtr Hwnd, InsertAfter;
         public int X, Y, Cx, Cy;
@@ -556,10 +557,94 @@ internal static class Win32Overlay
         Win32Properties.AddWndProcHookCallback(window, Hook);
     }
 
+    /// <summary>The open lock cards, then the leash hold ring, then Lockdown's emergency exit, as HWNDs, each only while
+    /// visible and topmost (<see cref="X11Overlay.KeptOnTop"/>). UI thread. Swapped by tests.</summary>
+    internal static Func<IReadOnlyList<IntPtr>> KeptHandles = X11Overlay.KeptOnTopHandles;
+
+    // Windows that carry a hook of their own that answers a message (the tube's HTTRANSPARENT, MA_NOACTIVATE). Avalonia
+    // keeps a window's hooks as one multicast delegate whose LAST return value is the answer (see HookTube), so the
+    // z-order hook below must never be added after one of those, or its zero would replace their answer.
+    private static readonly ConditionalWeakTable<TopLevel, object> AnswersOwnMessages = new();
+    internal static void NoteOwnAnswerHook(TopLevel window) => AnswersOwnMessages.AddOrUpdate(window, AnswersOwnMessages);
+
+    /// <summary>Preview bug 51 (continues bug 41, ccp-bugs #1881). The rule for one z-order request of an effect window
+    /// while a lock card (or the leash ring, or Lockdown's exit) is open: a request that would put the window over the
+    /// lowest of <paramref name="kept"/> is rewritten to land directly under it instead (Win32 inserts below
+    /// hWndInsertAfter, and a topmost anchor keeps the window in the topmost band). Covered: HWND_TOPMOST, HWND_TOP from
+    /// inside the band, a placement under a window that sits over the card, and a show with SWP_NOZORDER that would
+    /// bring a window back above the card. <paramref name="band"/> is the topmost band, top first. A kept surface is
+    /// never moved, so the cards, the ring and the exit keep their own order. True when the request was changed.</summary>
+    internal static bool UnderKept(ref uint flags, ref IntPtr insertAfter, IntPtr self, IReadOnlyList<IntPtr> band, IReadOnlyList<IntPtr> kept)
+    {
+        if (kept.Count == 0 || IndexOf(kept, self) >= 0) return false;
+        var lowest = -1;
+        for (var i = band.Count - 1; i >= 0 && lowest < 0; i--) if (IndexOf(kept, band[i]) >= 0) lowest = i;
+        if (lowest < 0) return false;
+        var me = IndexOf(band, self);
+        bool over;
+        if ((flags & SwpNoZOrder) != 0) over = (flags & SwpShowWindow) != 0 && me >= 0 && me < lowest;
+        else if (insertAfter == new IntPtr(-1)) over = true;                            // HWND_TOPMOST
+        else if (insertAfter == IntPtr.Zero) over = me >= 0;                            // HWND_TOP: the top of the band it is in
+        else if (insertAfter == new IntPtr(-2) || insertAfter == new IntPtr(1)) over = false;   // HWND_NOTOPMOST, HWND_BOTTOM
+        else { var at = IndexOf(band, insertAfter); over = at >= 0 && at < lowest; }
+        if (!over) return false;
+        flags &= ~SwpNoZOrder;
+        insertAfter = band[lowest];
+        return true;
+    }
+
+    /// <summary>The WM_WINDOWPOSCHANGING half of <see cref="UnderKept"/>: rewrites the request in place before Windows
+    /// applies it, so no composed frame ever shows the effect over the card (round 3 raised the effect to the top and
+    /// lifted the card back with a second call, and a frame between the two showed the words through the card as
+    /// bright spots). Never throws out of a window procedure.</summary>
+    internal static void KeepUnderKept(IntPtr hwnd, uint msg, IntPtr lParam, Func<IReadOnlyList<IntPtr>> band)
+    {
+        if (msg != WmWindowPosChanging || lParam == IntPtr.Zero) return;
+        try
+        {
+            var wp = Marshal.PtrToStructure<WindowPos>(lParam);
+            if ((wp.Flags & (SwpNoZOrder | SwpShowWindow)) == SwpNoZOrder) return;   // a move or resize: no z-order change
+            var kept = KeptHandles();
+            if (kept.Count == 0) return;
+            if (UnderKept(ref wp.Flags, ref wp.InsertAfter, hwnd, band(), kept)) Marshal.StructureToPtr(wp, lParam, false);
+        }
+        catch { /* an effect that covers the card for a moment beats a window procedure that throws */ }
+    }
+
+    /// <summary>The topmost band, top first, hidden windows included (a show brings one back where it was).</summary>
+    private static IReadOnlyList<IntPtr> TopmostBand()
+    {
+        var band = new List<IntPtr>();
+        for (var h = GetTopWindow(IntPtr.Zero); h != IntPtr.Zero && band.Count < 1024; h = GetWindow(h, 2 /* GW_HWNDNEXT */))
+        {
+            if ((GetWindowLong(h, GwlExStyle) & WsExTopmost) == 0) break;
+            band.Add(h);
+        }
+        return band;
+    }
+
+    private static IntPtr KeepUnderKeptHook(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        KeepUnderKept(hwnd, msg, lParam, TopmostBand);
+        return IntPtr.Zero;
+    }
+
+    /// <summary>Every window that becomes a Windows overlay here (click-through, layered, topmost: the shared effect
+    /// stage, bouncing text, tints, spirals, flashes, subliminals, chaos layers and the rest) takes the z-order hook on
+    /// its first registration, so every raise path, a show and Avalonia's own topmost calls included, keeps an open lock
+    /// card on top. Not on a window whose own hook answers messages (<see cref="NoteOwnAnswerHook"/>).</summary>
+    private static void HookUnderKept(TopLevel window)
+    {
+        if (!OperatingSystem.IsWindows() || AnswersOwnMessages.TryGetValue(window, out _)) return;
+        try { Win32Properties.AddWndProcHookCallback(window, KeepUnderKeptHook); }
+        catch (Exception ex) { Serilog.Log.Debug("Overlay z-order hook not added: {E}", ex.Message); }
+    }
+
     private static StrongBox<bool> Track(TopLevel window) => Wanted.GetValue(window, w =>
     {
         var box = new StrongBox<bool>();
         Win32Properties.AddWindowStylesCallback(w, (style, ex) => (style, Style(ex, box.Value, IsPassive(w), AllowsFocus(w))));
+        HookUnderKept(w);
         return box;
     });
 
