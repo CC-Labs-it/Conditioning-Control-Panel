@@ -5,6 +5,7 @@
 // (no motion of its own beyond the fill, an IN and an OUT fade), and it goes when the bake lands or stands down.
 
 using System;
+using System.Threading.Tasks;
 using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
@@ -43,11 +44,15 @@ public partial class AvatarTubeWindow
         };
     }
 
+    /// <summary>The latest replay: done once her clip of the new look is up (the dressing smoke clears then).</summary>
+    internal Task LookReplaySettled { get; private set; } = Task.CompletedTask;
+
     /// <summary>She starts an idle clip from the look she wears now (the next clip load reads the new pack).</summary>
     private void ReplayHer()
     {
+        LookReplaySettled = Task.CompletedTask;
         if (LookReplay is { } replay) { replay(); return; }
-        if (_rainMap != null && !_avatarSetsClosed && IsVisible) _ = PlayRainClip(PickRainIdle());
+        if (_rainMap != null && !_avatarSetsClosed && IsVisible) LookReplaySettled = PlayRainClip(PickRainIdle());
     }
 
     private void WatchLookBake()

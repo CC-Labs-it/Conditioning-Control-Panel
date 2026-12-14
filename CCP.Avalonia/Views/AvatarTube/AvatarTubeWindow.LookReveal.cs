@@ -84,6 +84,7 @@ public partial class AvatarTubeWindow
         Avatar3dLookWatch.Start();
         Avatar3dLookWatch.Changed += OnHerLookChanged;
         WatchLookBake();
+        WatchDressingSmoke();   // the smoke that covers her while she changes (AvatarTubeWindow.Smoke.cs)
         PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty && !IsVisible) FinishLookReveal(); };
     }
 
@@ -91,6 +92,7 @@ public partial class AvatarTubeWindow
     {
         if (_lookRevealWatching) { Avatar3dLookWatch.Changed -= OnHerLookChanged; ReleaseLookBake(); }
         _lookRevealWatching = false;
+        ReleaseDressingSmoke();
         FinishLookReveal();
     }
 
@@ -102,7 +104,11 @@ public partial class AvatarTubeWindow
         if (_avatarSetsClosed || !HerSetOnTube()) return;
         if ((LookSwapFor ?? BakedLookSwap)(look) is { } swap) { PlayLookReveal(swap); return; }
         // owner pick B (preview bug 4): a look with no baked clips yet gets one line in her bubble, text only
-        if (look != null && Avatar3dShipped.Look?.Hash != look) SayGettingDressed();
+        if (look != null && Avatar3dShipped.Look?.Hash != look)
+        {
+            if (SmokeState is "in" or "thick") _smokeAwait = look;   // the dressing smoke holds while it bakes
+            SayGettingDressed();
+        }
     }
 
     /// <summary>Where the "getting dressed" line goes (a seam: tests catch it; null = her bubble).</summary>
@@ -126,6 +132,7 @@ public partial class AvatarTubeWindow
     internal void PlayLookReveal(Action? swap)
     {
         FinishLookReveal();
+        if (SwapUnderSmoke(swap)) return;   // the dressing smoke hides the change and clears on her new clip
         if (_avatarSetsClosed || !IsVisible) { RunSwap(swap); return; }
         if (_t3On)
         {

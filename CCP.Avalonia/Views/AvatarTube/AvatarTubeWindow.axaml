@@ -569,6 +569,12 @@
                    HorizontalAlignment="Left" VerticalAlignment="Top"
                    Margin="228.5156,357.1875,0,0" Width="204.1406" Height="572.8125"
                    Stretch="Fill" IsVisible="False" IsHitTestVisible="False"/>
+            <!-- The dressing smoke (AvatarTubeWindow.Smoke.cs): fills the chamber while she changes, between her and
+                 the glass. Never hit-tested. -->
+            <Image x:Name="ImgTube3dSmoke"
+                   HorizontalAlignment="Left" VerticalAlignment="Top"
+                   Margin="228.5156,357.1875,0,0" Width="204.1406" Height="572.8125"
+                   Stretch="Fill" IsVisible="False" IsHitTestVisible="False"/>
             <Image x:Name="ImgTube3dGlass"
                    HorizontalAlignment="Left" VerticalAlignment="Top"
                    Margin="228.5156,357.1875,0,0" Width="204.1406" Height="572.8125"
