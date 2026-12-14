@@ -1678,7 +1678,8 @@ internal sealed class ChaosWebViewHost : IDisposable
 
     private void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
     {
-        App.Logger?.Warning("{Tag}: WebView2 process failed ({Kind})", _opts.LogTag, e.ProcessFailedKind);
+        App.Logger?.Warning("{Tag}: WebView2 process failed ({Kind}), reason={Reason}, exitCode={ExitCode}, process={Desc}",
+            _opts.LogTag, e.ProcessFailedKind, e.Reason, e.ExitCode, e.ProcessDescription);
         try { _opts.OnProcessFailed?.Invoke(e.ProcessFailedKind); } catch (Exception ex) { Diag.Swallowed(ex); }
     }
 

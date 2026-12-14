@@ -1,5 +1,6 @@
 using System;
 using ConditioningControlPanel.Models;
+using Microsoft.Web.WebView2.Core;
 using Newtonsoft.Json.Linq;
 
 namespace ConditioningControlPanel.Services.Tc;
@@ -34,6 +35,21 @@ internal static class TcHostRules
         => ready
             ? (sinceHeartbeat >= SilenceLimit ? TcWatchVerdict.Close : TcWatchVerdict.Keep)
             : (sinceAnyMessage >= BootLimit ? TcWatchVerdict.Close : TcWatchVerdict.Keep);
+
+    /// <summary>
+    /// What a WebView2 process failure does to the window (ccp-bugs #1903). WebView2 starts a new GPU,
+    /// utility or plugin process by itself and the page keeps running, so those keep the window; a dead
+    /// browser or render process has no page left and closes it. A page that did die without a kind
+    /// listed here still goes silent and is closed by <see cref="Watch"/>.
+    /// </summary>
+    public static TcWatchVerdict ProcessFailed(CoreWebView2ProcessFailedKind kind) => kind switch
+    {
+        CoreWebView2ProcessFailedKind.GpuProcessExited => TcWatchVerdict.Keep,
+        CoreWebView2ProcessFailedKind.UtilityProcessExited => TcWatchVerdict.Keep,
+        CoreWebView2ProcessFailedKind.PpapiPluginProcessExited => TcWatchVerdict.Keep,
+        CoreWebView2ProcessFailedKind.PpapiBrokerProcessExited => TcWatchVerdict.Keep,
+        _ => TcWatchVerdict.Close,
+    };
 
     /// <summary>A graceful close (the page's own exit, or a host <c>close</c>) ends on <c>exit-done</c> or
     /// at <see cref="CloseForce"/>, whichever comes first.</summary>
