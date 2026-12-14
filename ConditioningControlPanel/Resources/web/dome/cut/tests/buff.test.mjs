@@ -182,6 +182,9 @@ test('chain: a destroyed target arcs to the nearest within reach, which goes by 
   const byChain = destroyed(s).filter((e) => e.by === 'chain');
   assert.ok(byChain.length >= 1 && byChain.length <= ch.length);
   assert.ok(s.h.api.buff().arcs.fired === ch.length);
+  // pass 33 (ARC): every arc that lands sheds its few sparks at the strike point (motion full)
+  const B = s.h.api.buff();
+  assert.ok(B.arcs.landed >= 1 && B.sparks === 4 * B.arcs.landed, 'sparks: ' + B.sparks + ' for ' + B.arcs.landed + ' landings');
   s.h.dispose();
 });
 

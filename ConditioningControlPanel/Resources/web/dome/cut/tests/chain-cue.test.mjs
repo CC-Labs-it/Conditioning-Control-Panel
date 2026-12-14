@@ -73,20 +73,23 @@ test('the arcs stay one mesh; a chain arc is the wide kind, a shaped arc the old
   arcs.fire({ x: -0.5, y: 0, z: -3 }, { x: 0.5, y: 0.2, z: -3 }, 5, false, { inS: 0.2, lifeS: 0.9 });
   arcs.step(0.1, eye);
   const K = arcs.mesh.geometry.getAttribute('aK').array, P = arcs.mesh.geometry.getAttribute('position').array, A = arcs.mesh.geometry.getAttribute('aA').array;
-  const per = (BUFF.arcSegs + 1) * 2;
-  assert.equal(K[0], 0, 'pass 28: light only, the old kind'); assert.equal(K[per], 0);
+  // pass 33 (ARC): each arc owns a block of the mesh (its ribbon, its branches, its landing glow); a chain's ribbon is
+  // the tube kind (1), a shaped arc the old thin kind (0), and no kind has a dark edge (the shader's alpha is 0)
+  const per = arcs.layout.per;
+  assert.equal(K[0], 1, 'pass 33: a chain arc is the round tube kind'); assert.equal(K[per], 0, 'a shaped arc is the old thin kind');
+  assert.ok(!arcs.mesh.material.fragmentShader.includes('float cover') && !arcs.mesh.material.fragmentShader.includes('float ink'), 'pass 28 and 33: no dark edge in the shader');
   const width = (base, i) => Math.hypot(P[(base + i * 2) * 3] - P[(base + i * 2 + 1) * 3], P[(base + i * 2) * 3 + 1] - P[(base + i * 2 + 1) * 3 + 1], P[(base + i * 2) * 3 + 2] - P[(base + i * 2 + 1) * 3 + 2]);
-  assert.ok(width(0, 1) < width(per, 1) * 3.5, 'pass 28: the chain arc is thin again: ' + width(0, 1) + ' against ' + width(per, 1));
+  assert.ok(width(0, 1) <= width(per, 1) * 1.02, 'pass 33: the chain arc is never wider than the old thin arc: ' + width(0, 1) + ' against ' + width(per, 1));
   assert.ok(A[0] > 0 && A[(BUFF.arcSegs) * 2] === 0, 'at 0.1 s the head has not reached the far end');
   arcs.step(BUFF.chainRunS, eye);
-  assert.ok(A[(BUFF.arcSegs) * 2] > 0.9, 'there as the target pops');
+  assert.ok(A[(BUFF.arcSegs) * 2] >= BUFF.chainTipA - 1e-6, 'there as the target pops (pass 33: the tip is the dimmer end)');
   assert.equal(arcs.stats().chain, 1);
-  assert.equal(arcs.mesh.geometry.drawRange.count, 2 * BUFF.arcSegs * 6, 'one draw range for both');
+  assert.equal(arcs.mesh.geometry.drawRange.count, 2 * arcs.layout.iper, 'one draw range for both');
   // at low motion the arc does not run: the far end is lit from the start
   arcs.clear();
   arcs.fire({ x: -0.5, y: 0, z: -3 }, { x: 0.5, y: 0.2, z: -3 }, 5, true);
   arcs.step(0.1, eye);
-  assert.ok(A[(BUFF.arcSegs) * 2] > 0 && A[(BUFF.arcSegs) * 2] === A[0], 'whole at once, rising together');
+  assert.ok(A[(BUFF.arcSegs) * 2] > 0 && Math.abs(A[(BUFF.arcSegs) * 2] - A[0] * BUFF.chainTipA) < 1e-6, 'whole at once, rising together');
 });
 
 test('the count: chain 2 at the first target the arc pops, chain 3 at the second, none without a pop', () => {
