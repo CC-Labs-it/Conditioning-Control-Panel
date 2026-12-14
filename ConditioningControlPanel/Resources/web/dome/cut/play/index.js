@@ -848,8 +848,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     for (const list of [rings, floats, jolts, echoes]) for (const k of list) k.live = false;
     payload.hush();
     laserSound.quiet();   // pass 31 (FX, review): no laser-off of this run at the next run's first frame
-    if (typeof cards.clearFx === 'function') cards.clearFx();   // pass 31 (FX): a card's pieces and the deck's sparks too
-    st.runEnds = (st.runEnds || 0) + 1;
+    if (typeof cards.clearFx === 'function') cards.clearFx();   // pass 31 (FX): a card's pieces and the deck's sparks too    st.runEnds = (st.runEnds || 0) + 1;
   }
   offs.push(cut.on('phase', (p) => { if (p !== 'play' && wasPlay) endRun(); wasPlay = p === 'play'; }));
   // round 10 (BIRTH): the picker sets the difficulty and the mode before a run; a change during a run waits for the next
@@ -1171,7 +1170,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     if (isHand(s.hand)) lines.flash(s.hand === 'left' ? 0 : 1, hit ? 1 : 0.5);
     rush.hand = s.hand;
     if (!hit) { st.empty++; return; }
-    if (pier) { launchPierce(pier, shot, s, j, t, start); return; }   // pass 20: every target on its line, nearest first
+    // pass 20: every target on its line, nearest first; pass 31 (FX, R1): in a hold the marking loop below takes them
+    if (pier && !holding) { launchPierce(pier, shot, s, j, t, start); return; }
     // pass 16 (SHOT2): decided now, played when the shot lands (flyShots)
     const f = launch(shot, best.type, best.type === 'word' ? null : best.ref, best.type === 'word' ? hit.id : '', hit.point, s, j, t, false, shot.flight);
     if (mi >= 0) { f.mark = mi; f.mid = mid; copy(f.o0, start); copy(f.hd, start); holdOf(f); st.still.marks++; }   // pass 20 (STILL); pass 24: its hold; pass 25: its mark's id
