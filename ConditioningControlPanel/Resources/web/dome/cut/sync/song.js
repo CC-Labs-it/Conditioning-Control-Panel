@@ -27,7 +27,7 @@
  * lag knob), so a peak is drawn when the sound reaches the ear.
  * ==========================================================================*/
 
-export const LEVEL_FORMATS = Object.freeze(['cut-level/1', 'cut-level/2']);
+export const LEVEL_FORMATS = Object.freeze(['cut-level/1', 'cut-level/2', 'cut-level/3']);
 export const BANDS = Object.freeze(['kick', 'snare', 'hat']);
 /** Each band's shape about a hit: the rise before it (s) and the fall after it (s). Racing Thoughts uses a 12 ms
  *  lead and 0.13 / 0.065 s falls; the kick keeps the room's own 0.17 s fall and a longer lead, as level.js did. */
