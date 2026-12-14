@@ -120,7 +120,9 @@ export function createPictures({ THREE, media, renderer = null }) {
   const justLent = [];   // the layers lent since the last frame(), in order (reused, never reallocated)
   let disposed = false, rest = 0;   // frames to wait after a failed load (a pool with no stills is not asked every frame)
 
-  const count = (s) => slots.reduce((n, x) => n + (x.state === s ? 1 : 0), 0);
+  // pass 31 (lane HOUSE): plain loops, so the per-frame top up and upload allocate no closure
+  const count = (s) => { let n = 0; for (let i = 0; i < slots.length; i++) if (slots[i].state === s) n++; return n; };
+  const firstIn = (s) => { for (let i = 0; i < slots.length; i++) if (slots[i].state === s) return slots[i]; return undefined; };
 
   // lane GIFDOORS: the ids a layer holds (loading, waiting, ready, on a card or its pieces), and those on cards in the air
   const idsOf = (pred) => { const out = new Set(); for (const x of slots) if (x.id != null && pred(x)) out.add(x.id); return out; };
@@ -212,7 +214,7 @@ export function createPictures({ THREE, media, renderer = null }) {
       const ahead = count('ready') + count('staged') + count('loading');
       const loading = count('loading');
       if (ahead < PICS.keepReady && loading < PICS.inFlight) {
-        const free = slots.find((s) => s.state === 'free');
+        const free = firstIn('free');
         if (free) loadOne(free);   // marks itself loading at once
       }
     }
@@ -220,7 +222,7 @@ export function createPictures({ THREE, media, renderer = null }) {
     watchAtlas();
     const fOn = framesOn();
     for (const x of slots) if (x.kind === 'frame' && x.state === 'ready' && (!fOn || x.vid !== atlas.id)) { freeSlot(x); st.frameStale++; }
-    const s = slots.find((x) => x.state === 'staged');
+    const s = firstIn('staged');
     // one upload a frame: a frame layer when fewer than readyAhead wait, taking turns with a waiting Scrolller picture
     // a pick that found no frame is not asked again for 30 frames (a long shot with no cut would scan the cuts every frame)
     if (fOn && frameAhead() < FRAMECARDS.readyAhead && (!s || !lastWasFrame)) {
@@ -267,7 +269,7 @@ export function createPictures({ THREE, media, renderer = null }) {
   function stageFrame() {
     const now = cutNow();
     if (!Number.isFinite(now)) return false;
-    const free = slots.find((x) => x.state === 'free');
+    const free = firstIn('free');
     if (!free) return false;
     busyCells.clear();
     for (const x of slots) if (x.kind === 'frame' && x.state !== 'free') busyCells.add(x.cell);

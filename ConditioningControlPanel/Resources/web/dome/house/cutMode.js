@@ -89,7 +89,21 @@ export async function mountCutMode({ THREE, renderer, scene, world, field, xr, d
   let disposed = false;
   let asleep = false;
 
-  const bus = (on) => { try { const c = audio && audio.ctx; if (!c) return; if (on && c.state === 'suspended') c.resume(); else if (!on && c.state === 'running') c.suspend(); } catch (e) { /* ignore */ } };
+  // pass 31 (lane HOUSE): the context's state changes only when its promise settles, so a resume asked for just before
+  // a suspend (the Y menu's "back to the doors": the menu's close resumes, the sleep suspends in the same press) read
+  // 'suspended' and skipped the suspend, leaving the bus running while the mode slept. Each call now asks for what it
+  // wants unless the state already is that and nothing else was asked meanwhile (the context runs the asks in order).
+  let busWant = null;
+  const bus = (on) => {
+    try {
+      const c = audio && audio.ctx; if (!c || c.state === 'closed') return;
+      const want = on ? 'running' : 'suspended';
+      if (c.state === want && (busWant === null || busWant === want)) { busWant = want; return; }
+      busWant = want;
+      const p = on ? c.resume() : c.suspend();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch (e) { /* ignore */ }
+  };
   // the moments: the first show cue of a deeper run, the first targets of a Play run
   if (moments) {
     offs.push(cut.on('cue', () => { if (cut.phase === 'play') moments.cue(cut.mode); }));
@@ -142,6 +156,14 @@ export async function mountCutMode({ THREE, renderer, scene, world, field, xr, d
   if (!disposed && !cut.flowClaimed) cut.setPhase('play');
   // the cut page's start: one 'preset', so the lanes that paint on it (the haze) take the niche's colours
   if (!disposed) { try { dome.emit('preset', dome.preset, { first: true, pick: false, by: 'house' }); } catch (e) { /* ignore */ } }
+  // each lane's frame, run inside the scope by frame() below with laneDt set first
+  let laneDt = 0;
+  function laneFrames() {
+    for (let i = 0; i < handles.length; i++) {
+      const h = handles[i];
+      if (h && h.frame) { try { h.frame(laneDt); } catch (e) { if (!h._told) { h._told = true; try { console.error('[cut] a lane frame threw', e); } catch (err) { /* ignore */ } } } }
+    }
+  }
 
   return {
     cut,
@@ -156,11 +178,8 @@ export async function mountCutMode({ THREE, renderer, scene, world, field, xr, d
       const dt = r === 1 ? dt0 : dt0 * r;
       cut.tick(dt);
       try { powerFrame(); } catch (e) { /* a card moment never breaks the level */ }
-      scope.within(() => {
-        for (const h of handles) {
-          if (h && h.frame) { try { h.frame(dt); } catch (e) { if (!h._told) { h._told = true; try { console.error('[cut] a lane frame threw', e); } catch (err) { /* ignore */ } } } }
-        }
-      });
+      laneDt = dt;
+      scope.within(laneFrames);   // pass 31 (lane HOUSE): one function made at mount, no closure each frame
     },
     /** Asleep: the run torn down (its decoder let go), nothing drawn, nothing heard, no press taken. */
     sleep() {
@@ -170,7 +189,13 @@ export async function mountCutMode({ THREE, renderer, scene, world, field, xr, d
       // pass 20 (director): a hold or a Rush never outlives its level. Leaving by "back to the doors" in the middle of
       // one cancels it here (the contract's own reset, reached through its flow switch), so the lanes hear 'still' and
       // 'buff' end and give back the room's colour, the muffle and the marks before the still frame below
-      try { if (cut.flowOn && (cut.still.on || cut.still.catching || cut.buff.on || cut.mult.step > 1 || cut.still.charge > 0)) { cut.setFlow(false); cut.setFlow(true); } } catch (e) { /* ignore */ }
+      // pass 31 (lane HOUSE, RULES' R3): a laser that runs, its ring or a streak count too, so the laser ends ('laser'
+      // off) and its ring and the streak go back to rest even when the multiplier is at 1 and the hold's charge is empty
+      try {
+        const L = cut.laser || {}, K = cut.streak || {};
+        if (cut.flowOn && (cut.still.on || cut.still.catching || cut.buff.on || cut.mult.step > 1 || cut.still.charge > 0
+          || L.on || L.ready || L.charge > 0 || K.n > 0)) { cut.setFlow(false); cut.setFlow(true); }
+      } catch (e) { /* ignore */ }
       // one still frame after the teardown, so each lane settles out of the run as it does on the cut page between runs
       // (the shooter puts the world and the pointer lines back, the show takes its push back)
       for (const h of handles) { if (h && h.frame) { try { h.frame(0); } catch (e) { /* ignore */ } } }

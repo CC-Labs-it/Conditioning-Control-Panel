@@ -22,7 +22,14 @@
  * Pure but for the fetch it is handed; no three.js, no DOM.
  * ==========================================================================*/
 
-export const LIVE_WAIT = Object.freeze({ maxS: 60, pollMs: 700, sentPollMs: 4000 });
+export const LIVE_WAIT = Object.freeze({ maxS: 60, pollMs: 700, sentPollMs: 4000, lineHoldMs: 4000 });
+
+/** Pass 31 (lane HOUSE): the late or failed line stays on the waiting card at least LIVE_WAIT.lineHoldMs from when it
+ *  showed (it was replaced by the buffering line and the countdown in under a second): the ms still to wait. Pure. */
+export function lineHoldLeft(shownAt, nowMs, holdMs = LIVE_WAIT.lineHoldMs) {
+  if (!Number.isFinite(shownAt) || !Number.isFinite(nowMs)) return 0;
+  return Math.max(0, Math.min(holdMs, Math.round(shownAt + holdMs - nowMs)));
+}
 
 /** Where each build step sits in the whole build's share: serve-cut.mjs LIVE_SPAN, and how fast the bar creeps inside
  *  a step that reports nothing (seconds to two thirds of the step, never past 90 % of it). */

@@ -18,7 +18,10 @@
 
 import { lenLabel, cardLine, beatWords, clockLabel, trackLine, MODE_PILLS, DIFF_PILLS, cardShow, POOL_WORDS, PAGE, pageLine } from './flow.js';
 import { WORDS as SCORE_WORDS, scoreLabel, drawStar, drawStarRow } from '../score/look.js';   // pass 15 (lane SCORE)
-import { BLOCKED_LINE } from '../../core/bridge.js';
+// pass 31 (lane HOUSE, the stale tab trap): this lane is loaded lazily and core/bridge.js at the house's boot, so the
+// line is read through the module's namespace: a tab whose bridge.js predates the export still mounts the picker (the
+// blocked card then says needApp's words) instead of failing to load the whole stream lane
+import * as bridgeModule from '../../core/bridge.js';
 
 /** Lane LINK: a line longer than max characters split at the space nearest its middle, else null. */
 export function splitLine(t, max = 70) {
@@ -30,6 +33,7 @@ export function splitLine(t, max = 70) {
   return at > 0 ? [s.slice(0, at), s.slice(at + 1)] : null;
 }
 
+const NEED_APP = 'Sessions and Play need the CCP app on your PC: open CCP on your PC, go to its VR page, and keep the PC and this headset on the same Wi-Fi';
 export const COPY = Object.freeze({
   pickTitle: 'pick a video',
   pickSub: 'one press on a card starts it. the video is the music and the room.',
@@ -44,9 +48,9 @@ export const COPY = Object.freeze({
   failed: 'that video would not load',
   // lane PAGE (PROPOSAL, waiting on the owner): the site with no CCP app connected
   // lane LINK (2026-12-11): what to do in plain words
-  needApp: 'Sessions and Play need the CCP app on your PC: open CCP on your PC, go to its VR page, and keep the PC and this headset on the same Wi-Fi',
+  needApp: NEED_APP,
   // preview bug 2 (owner's pick A): the website says the CCP app runs and the trusted PC does not answer
-  blocked: BLOCKED_LINE,
+  blocked: bridgeModule.BLOCKED_LINE || NEED_APP,
   retry: 'try again',
   another: 'another',
   again: 'again',
