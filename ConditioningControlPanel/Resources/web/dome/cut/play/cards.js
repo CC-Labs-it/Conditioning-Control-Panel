@@ -992,6 +992,12 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
     get trianglesPerCard() { return built.arrays.tris; },
     get timeScale() { return timeScale; }, set timeScale(v) { timeScale = Number(v) > 0 ? Math.min(1, Number(v)) : 1; },
     flying,
+    /** Pass 31 (FX, review): the run is over: every shatter, every shot still waiting for a card and the deck's sparks go now. */
+    clearFx() {
+      for (const s of shatters) s.live = false;
+      for (const p of pend) p.live = false;
+      fx.clear();
+    },
     stats: () => ({ ...st, fx: fx.stats(), instances: n, shattersLive: shatters.filter((s) => s.live).length }),
     dispose() {
       try { offOpt(); } catch (e) { /* ignore */ }

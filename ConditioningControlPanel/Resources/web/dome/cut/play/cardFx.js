@@ -372,7 +372,13 @@ export function createCardFx({ THREE }) {
   return {
     meshes: [aura, sprites.mesh], aura, sprites, parts, C,
     attach, setPalette, begin, end, hit, puff, burst, flourish, mote, ring, dot, putAura, rand,
-    stats: () => ({ ...st, kinds: { ...kindsSeen }, sprites: sprites.count, auraNow: na, partsLive: parts.live }),
+    /** Pass 31 (FX, review): the run is over, every mote, ring and crack goes now (nothing of Play draws on). */
+    clear() {
+      for (const p of parts.parts) p.live = false;
+      for (const k of rings) k.live = false;
+      for (const k of seams) k.live = false;
+    },
+    stats:() => ({ ...st, kinds: { ...kindsSeen }, sprites: sprites.count, auraNow: na, partsLive: parts.live }),
     dispose() {
       for (const m of [aura, sprites.mesh]) if (m.parent) m.parent.remove(m);
       ag.dispose(); quad.dispose(); amat.dispose(); sprites.dispose();

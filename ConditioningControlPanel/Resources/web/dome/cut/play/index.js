@@ -848,6 +848,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     for (const list of [rings, floats, jolts, echoes]) for (const k of list) k.live = false;
     payload.hush();
     laserSound.quiet();   // pass 31 (FX, review): no laser-off of this run at the next run's first frame
+    if (typeof cards.clearFx === 'function') cards.clearFx();   // pass 31 (FX): a card's pieces and the deck's sparks too
     st.runEnds = (st.runEnds || 0) + 1;
   }
   offs.push(cut.on('phase', (p) => { if (p !== 'play' && wasPlay) endRun(); wasPlay = p === 'play'; }));
