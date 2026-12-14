@@ -300,7 +300,7 @@ Type: filesandordirs; Name: "{app}\logs"
 procedure RemovePreviewInstall();
 var
   UninstallKey, Uninstaller, PreviewDir, PreviewData: String;
-  ErrorCode: Integer;
+  ErrorCode, Tries: Integer;
 begin
   UninstallKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{976F1EAC-905E-4FC6-8739-178C80F75054}_is1';
   Uninstaller := '';
@@ -319,7 +319,14 @@ begin
     if FileExists(PreviewDir + '\ccp-preview.ini') then
     begin
       DeleteFile(PreviewDir + '\ccp-preview.ini');
-      RemoveDir(PreviewDir);
+      // The uninstaller's last process still holds the folder for a moment after it reports done.
+      Tries := 0;
+      while DirExists(PreviewDir) and not RemoveDir(PreviewDir) and (Tries < 40) do
+      begin
+        Sleep(250);
+        Tries := Tries + 1;
+      end;
+      Log('Preview folder removed: ' + IntToStr(Ord(not DirExists(PreviewDir))));
     end;
   end;
   // The Preview's own uninstaller keeps its data when it runs silently, so the copy goes here.
