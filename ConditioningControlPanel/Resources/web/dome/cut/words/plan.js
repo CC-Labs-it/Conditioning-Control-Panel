@@ -474,13 +474,19 @@ export function titleBehind(triggers, title) {
 /**
  * Pass 30 (lane FRAMES): a catalogue track level's own words (planHandWords) with the title's words placed where they
  * leave room: a title word (from planWords with only the title in its pool) is kept when it lifts off at least
- * TITLE_GAP_BARS bars from every word of the level and rides no card. Returns cut.words entries by showAt, ids anew.
+ * TITLE_GAP_BARS bars from every word of the level and rides no card, and no more of them than TITLE_ROUNDS times the
+ * title's words (spread evenly over the room, so a level with no words of its own is not filled with the title).
+ * Returns cut.words entries by showAt, ids anew.
  */
 export const TITLE_GAP_BARS = 2;
+/** A track level flies each title word at most this many times (spread evenly over the level's room). */
+export const TITLE_ROUNDS = 2;
 export function mergeTitleWords(own = [], title = [], grid = null) {
   const per = (grid && grid.beatsPerBar) || 4;
   const gapS = TITLE_GAP_BARS * per * 60 / ((grid && grid.bpm) || 100);
-  const keep = title.filter((w) => !w.card && own.every((o) => Math.abs(o.flyAt - w.flyAt) >= gapS));
+  const room = title.filter((w) => !w.card && own.every((o) => Math.abs(o.flyAt - w.flyAt) >= gapS)).sort((a, b) => a.flyAt - b.flyAt);
+  const cap = TITLE_ROUNDS * new Set(title.map((w) => w.text)).size;
+  const keep = room.length <= cap ? room : Array.from({ length: cap }, (_, i) => room[Math.floor((i + 0.5) * room.length / cap)]);
   const all = [...own.map((w) => ({ ...w })), ...keep.map((w) => ({ ...w }))];
   all.sort((a, b) => a.showAt - b.showAt || a.flyAt - b.flyAt);
   return all.map((w, i) => ({ ...w, id: 'w' + i }));

@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { makeGrid, createCut } from '../core/contract.js';
-import { planWords, mergeTitleWords, TITLE_GAP_BARS, cleanPool, titleBehind } from '../words/plan.js';
+import { planWords, mergeTitleWords, TITLE_GAP_BARS, TITLE_ROUNDS, cleanPool, titleBehind } from '../words/plan.js';
 import { titleWords, titleOf, TITLE } from '../words/title.js';
 import { mount } from '../words/index.js';
 import { chooseLevel } from '../sync/hand.js';
@@ -74,6 +74,11 @@ test('a catalogue track level keeps its own words and adds title words two bars 
   assert.deepEqual(out.map((w) => w.id), ['w0', 'w1']);
   const gapS = TITLE_GAP_BARS * grid.beatsPerBar * 60 / grid.bpm;
   assert.ok(Math.abs(out[1].flyAt - own[0].flyAt) >= gapS);
+  // a level with no words of its own: each title word at most TITLE_ROUNDS times, spread over the level
+  const many = Array.from({ length: 30 }, (_, i) => ({ id: 'w' + i, text: i % 2 ? 'SISSY' : 'DESIRES', showAt: 10 + i * 6, flyAt: 12 + i * 6, cutAt: 13 + i * 6, az: 0, el: 0, strong: true, src: 'placed', card: null }));
+  const capped = mergeTitleWords([], many, grid);
+  assert.equal(capped.length, TITLE_ROUNDS * 2);
+  assert.ok(capped[0].flyAt < 60 && capped[capped.length - 1].flyAt > 150, 'spread over the level');
 });
 
 async function mounted() {
