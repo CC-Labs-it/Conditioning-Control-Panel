@@ -67,7 +67,7 @@ public sealed class TakeoverTabUiTests
                 teardown.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
                 Assert.True(teardown.IsCompletedSuccessfully);
                 Assert.Equal(1, mindWipes);
-                Assert.Equal(1L, typeof(LibVlcAudio).GetField("_duckGeneration", flags)!.GetValue(LibVlcAudio.Instance));
+                Assert.Equal(1L, LibVlcAudio.Instance.DuckGeneration);
                 Assert.False(chant.IsRunning);
             }
             Assert.True(CoreSettings.Current.MantraChantEnabled);
