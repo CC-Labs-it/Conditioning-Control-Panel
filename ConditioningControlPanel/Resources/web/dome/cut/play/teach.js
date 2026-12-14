@@ -16,11 +16,11 @@
  * Pass 22 (lane CARDS): a pause card now holds each power-up's rules (house/help,
  * the moment cards c5 c6 c7), so the hand holds only the press:
  *   1 ready       'squeeze this grip' at the LEFT hand (the flat page 'press
- *                 Space'), rising TEACH.readyAfterS after the charge is ready so
+ *                 the space bar'), rising TEACH.readyAfterS after the charge is ready so
  *                 the card comes first; until 3 holds were started
  *   2 hold        as before, and only while cut.taught.still is false (the
  *                 Stillness card not yet seen)
- *   5 laserReady  the same words at the RIGHT hand (the flat page 'press F'),
+ *   5 laserReady  the same words at the RIGHT hand (the flat page 'press the f key'),
  *                 rising as late; until 3 lasers were drawn (lane BLADE's
  *                 'laser' event)
  *   6 laser       while the laser runs, only while cut.taught.laser is false
@@ -73,7 +73,7 @@ export const TEACH = Object.freeze({
 export const TEACH_LINES = Object.freeze({
   // pass 22 (lane CARDS): the card c5 says what the Stillness does, so the hand says only where to press
   ready: Object.freeze(['squeeze this grip']),
-  readyFlat: Object.freeze(['press Space']),
+  readyFlat: Object.freeze(['press the space bar']),
   hold: Object.freeze(['shoot targets to mark them, the marked targets', 'pop together when time starts again']),
   chain: Object.freeze(['a chain shot jumps to the nearest target']),
   pierce: Object.freeze(['one shot pops every target on its line']),
@@ -81,7 +81,7 @@ export const TEACH_LINES = Object.freeze({
   ring: Object.freeze(['shots on the beat fill this ring']),
   // pass 22 (lane CARDS): the Laser's prompts at the right hand (its rules are on the card c7)
   laserReady: Object.freeze(['squeeze this grip']),
-  laserReadyFlat: Object.freeze(['press F']),
+  laserReadyFlat: Object.freeze(['press the f key']),
   laser: Object.freeze(['swing the laser through pictures and bubbles']),
   laserRing: Object.freeze(['picture cards you shoot fill this ring']),
   // pass 25 (lane TARGETS): the two special cards, one line each, until the player has broken one
