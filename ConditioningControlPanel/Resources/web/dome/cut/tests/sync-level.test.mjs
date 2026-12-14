@@ -8,7 +8,7 @@ import { planStats, PLAN, FACE_LIMIT } from '../sync/plan.js';
 
 const level = JSON.parse(readFileSync(new URL('../levels/113466.json', import.meta.url), 'utf8'));
 
-test('the level of the test video is a cut-level/1 file the page accepts', () => {
+test('the level of the test video is a level file the page accepts (cut-level/3 since pass 30)', () => {
   const r = checkLevel(level);
   assert.equal(r.ok, true, r.why);
   assert.equal(level.format, LEVEL_FORMAT);

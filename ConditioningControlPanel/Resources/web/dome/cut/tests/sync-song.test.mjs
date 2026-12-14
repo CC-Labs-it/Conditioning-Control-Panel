@@ -15,9 +15,9 @@ import { pictureSpans, SCREENS, BREATH, FLOOR_EL_DEG, EDGE } from '../sync/heart
 const level = JSON.parse(readFileSync(fileURLToPath(new URL('../levels/113466.json', import.meta.url)), 'utf8'));
 const song = readSong(level);
 
-test('the test level is a cut-level/2 file that keeps every cut-level/1 field and adds the song', () => {
-  assert.equal(LEVEL_FORMAT, 'cut-level/2');
-  assert.equal(level.format, 'cut-level/2');
+test('the test level is a cut-level/3 file (pass 30) that keeps every cut-level/1 and /2 field and adds the song', () => {
+  assert.equal(LEVEL_FORMAT, 'cut-level/3');
+  assert.equal(level.format, 'cut-level/3');
   const read = checkLevel(level);
   assert.ok(read.ok, read.why);
   for (const k of ['format', 'id', 'duration', 'analysis', 'tuned', 'grid', 'beat', 'curves', 'plan']) assert.ok(k in level, k);
@@ -65,7 +65,8 @@ test('checkLevel still reads a cut-level/1 file and turns down a broken cut-leve
   delete v1.onsets; delete v1.drops; delete v1.builds; delete v1.marks;
   assert.ok(checkLevel(v1).ok);
   assert.ok(!readSong(v1).known);
-  assert.ok(!checkLevel({ ...level, format: 'cut-level/3' }).ok);
+  assert.ok(checkLevel({ ...level, format: 'cut-level/2' }).ok);   // pass 30: /3 is a superset, a /2 file still reads
+  assert.ok(!checkLevel({ ...level, format: 'cut-level/4' }).ok);
   assert.ok(!checkLevel({ ...level, onsets: { kick: [[2, 0.5], [1, 0.5]] } }).ok);
   assert.ok(!checkLevel({ ...level, onsets: { snare: [[1, 1.5]] } }).ok);
   assert.ok(!checkLevel({ ...level, builds: [{ t: 3 }] }).ok);
