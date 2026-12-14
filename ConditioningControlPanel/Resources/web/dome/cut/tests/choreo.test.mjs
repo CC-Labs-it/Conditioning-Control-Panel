@@ -1,0 +1,216 @@
+// node --test dome/cut/tests/choreo.test.mjs   pass 30, lane CHOREO: the owner, "atm the levels we made are quite random,
+// even tho they should synch to music". The choreographer (sync/choreo.js) re-chooses a dealt plan's places, types,
+// kinds and special cards by the song: figures over the field, the music picking the place, a returning motif getting
+// its figures back (mirrored on every second return), the song's shape, types by role. Times never change, choreo=off
+// is the pass 29 deal, a hand level from a catalogue track reaches it, a cut-level/3 written by hand is read. No browser.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { DIFFICULTY, DIFFICULTIES, PLAY, makeGrid } from '../core/contract.js';
+import { beatsOf, inPlanLimit, KINDS, FACE_DEFAULT, spreadBox } from '../sync/plan.js';
+import { planToDeal, placeInward, dealPlan, spreadSeedOf, dealIdOf } from '../sync/deal.js';
+import { choreograph, choreoOf, songShape, CHOREO, CHOREO_VERSION, FIGURES } from '../sync/choreo.js';
+import { chooseLevel } from '../sync/hand.js';
+import { checkLevel } from '../sync/level.js';
+import { isLoneCard } from '../core/variants.js';
+import { choreoStats } from './choreo-stats.mjs';
+
+const dir = new URL('../levels/', import.meta.url);
+const LEVELS = readdirSync(dir).filter((f) => /^\d+\.json$/.test(f)).map((f) => JSON.parse(readFileSync(new URL(f, dir), 'utf8')));
+const read = (id) => LEVELS.find((l) => String(l.id) === String(id));
+const dealt = (l, d, choreo = '1', forced = null) => planToDeal({ level: l, mode: 'play', difficulty: d, id: String(l.id), forced, choreo }).plan;
+
+test('the version, the knob', () => {
+  assert.equal(CHOREO_VERSION, 'choreo/1');
+  assert.equal(choreoOf(''), '1');
+  assert.equal(choreoOf('?choreo=off'), 'off');
+  assert.equal(choreoOf('?a=1&choreo=0'), 'off');
+  assert.equal(choreoOf('?choreo=1'), '1');
+  assert.ok(FIGURES.length >= 8, 'at least eight figures');
+});
+
+test('choreo=off is the pass 29 deal, entry for entry', () => {
+  const l = read('39326');
+  const placed = placeInward(l.plan, FACE_DEFAULT, spreadSeedOf(l));
+  const own = dealPlan({ plan: placed, beats: beatsOf(l.grid, l.duration), per: 4, onsets: l.onsets, sure: l.beat.sure, duration: l.duration, difficulty: 'medium', id: dealIdOf(l) });
+  assert.deepEqual(dealt(l, 'medium', 'off'), own);
+});
+
+test('times never change, nothing handed in is written, the same plan on every run, an aimed entry is the same object', () => {
+  const l = read('113466');
+  const beats = beatsOf(l.grid, l.duration);
+  const placed = placeInward(l.plan, FACE_DEFAULT, spreadSeedOf(l));
+  const plan = dealPlan({ plan: placed, beats, per: 4, onsets: l.onsets, sure: l.beat.sure, duration: l.duration, difficulty: 'hard', id: '113466' });
+  plan[5] = { ...plan[5], aim: { az: 3, el: 9 } };
+  const before = JSON.stringify(plan);
+  const args = { level: l, plan, grid: l.grid, beats, per: 4, duration: l.duration, difficulty: 'hard', id: '113466', face: FACE_DEFAULT };
+  const a = choreograph(args), b = choreograph(args);
+  assert.equal(JSON.stringify(plan), before, 'the dealt plan is never written');
+  assert.deepEqual(a, b);
+  assert.equal(a.length, plan.length);
+  a.forEach((e, i) => { assert.equal(e.at, plan[i].at); assert.equal(e.popAt, plan[i].popAt); });
+  assert.equal(a[5], plan[5], 'his aim is his');
+  // a kept card keeps its arrival time; every bubble's flight still ends before the video does
+  a.forEach((e, i) => { if (e.type === 'card' && plan[i].type === 'card') assert.equal(e.cards[0].cutAt, plan[i].cards[0].cutAt); });
+  assert.equal(a.choreo.version, CHOREO_VERSION);
+});
+
+test('every level and difficulty: inside the field, the types\' shares kept, every bubble a kind, a flash with its three cards, a level the page accepts', () => {
+  for (const l of LEVELS) for (const d of DIFFICULTIES) {
+    const off = dealt(l, d, 'off'), on = dealt(l, d);
+    assert.equal(on.length, off.length);
+    const cardsOff = off.filter(isLoneCard).length, cardsOn = on.filter(isLoneCard).length;
+    assert.ok(cardsOn / on.length >= Math.min(0.65, cardsOff / off.length) - 1e-9, l.id + ' ' + d + ' cards ' + cardsOn + ' of ' + on.length);
+    const fOn = on.filter((e) => e.kind === 'flash').length, fOff = off.filter((e) => e.kind === 'flash').length;
+    assert.ok(fOn <= fOff && fOn >= 0.45 * fOff, l.id + ' ' + d + ' flash bubbles ' + fOn + ' of the deal\'s ' + fOff + ' (never more: the pools)');
+    for (const e of on) {
+      assert.ok(inPlanLimit(e.az, e.el), l.id + ' ' + d + ' place ' + e.az + ',' + e.el);
+      if (e.type === 'bubble') { assert.ok(KINDS.includes(e.kind)); assert.equal(e.cards.length, e.kind === 'flash' ? 3 : 0); assert.equal(e.variant, undefined); }
+      else { assert.equal(e.kind, undefined); assert.equal(e.cards.length, 1); }
+    }
+    if (d === 'easy') assert.equal(checkLevel({ ...l, plan: on }).ok, true, l.id + ' ' + checkLevel({ ...l, plan: on }).why);
+  }
+});
+
+test('the figures: every kind is used over the levels, a drop opens with a wall, a break holds the middle', () => {
+  const used = new Set();
+  let walls = 0, drops = 0, holdsWide = 0, holds = 0;
+  for (const l of LEVELS) {
+    const P = dealt(l, 'easy');
+    for (const e of P) if (e.fig) used.add(e.fig);
+    const S = songShape({ level: l, grid: l.grid, beats: beatsOf(l.grid, l.duration), per: 4, duration: l.duration });
+    for (const t of S.drops) {
+      const first = P.find((e) => e.popAt >= t - 0.3);
+      if (!first) continue;
+      drops++;
+      if (first.fig === 'wall') walls++;
+    }
+    const box = spreadBox(FACE_DEFAULT);
+    for (const e of P) if (e.fig === 'hold') { holds++; if (Math.abs(e.az) > box.az * 0.75) holdsWide++; }
+  }
+  for (const f of ['stream', 'answer', 'fan', 'stair', 'ring', 'burst', 'wall', 'hold']) assert.ok(used.has(f), 'figure ' + f + ' used');
+  assert.ok(walls >= 0.8 * drops, 'drops opening on a wall: ' + walls + ' of ' + drops);
+  assert.ok(holdsWide <= 0.25 * holds, 'a break keeps to the middle: ' + holdsWide + ' wide of ' + holds);
+});
+
+test('motif memory and the numbers: types come back on returns, the targets still ripen where they did', () => {
+  let back = 0, typeBack = 0, n = 0;
+  for (const l of LEVELS) {
+    const on = choreoStats(l, dealt(l, 'easy'), 'easy'), off = choreoStats(l, dealt(l, 'easy', 'off'), 'easy');
+    assert.equal(on.hit40, off.hit40, 'the timing is the deal\'s');
+    if (on.returning) { n++; back += on.back; typeBack += on.typeBack; assert.ok(on.typeBack >= off.typeBack - 0.15, l.id + ' types come back'); }
+  }
+  assert.ok(typeBack / n >= 0.85, 'types back on returns ' + (typeBack / n).toFixed(2));
+  assert.ok(back / n >= 0.2, 'places back on returns ' + (back / n).toFixed(2));
+});
+
+// ---------------------------------------------------------------- a cut-level/3 written by hand
+function fixture3({ kind = 'beat', voice = [], cuts = [] } = {}) {
+  // 120 BPM, 4/4, 96 bars (192 s); a kick on every beat, a snare on two and four; phrases of 4 bars, motifs
+  // A B A A B A ... ; sections intro, build, drop, break, drop (the finale), outro
+  const beatS = 0.5, n = 384, beats = Array.from({ length: n }, (_, i) => Math.round(i * beatS * 1e4) / 1e4);
+  const sections = [{ t: 0, kind: 'intro', energy: 0.3 }, { t: 16, kind: 'build', energy: 0.6 }, { t: 32, kind: 'drop', energy: 0.95 },
+    { t: 96, kind: 'break', energy: 0.2 }, { t: 128, kind: 'drop', energy: 0.95 }, { t: 184, kind: 'outro', energy: 0.3 }];
+  const phrases = [];
+  for (let p = 0; p < 24; p++) phrases.push({ t: p * 8, end: (p + 1) * 8, bars: 4, motif: [0, 1, 0, 0][p % 4] });
+  const kick = beats.map((t) => [t, 0.9]), snare = beats.filter((_, i) => i % 2 === 1).map((t) => [t + 0.002, 0.8]);
+  return {
+    format: 'cut-level/3', id: 'fix3', duration: 192, analysis: { bpm: 120, kind, sure_share: 1 },
+    grid: { bpm: 120, offset: 0, beats, beatsPerBar: 4, sections, source: 'file' },
+    beat: { kick: beats.map(() => 0.9), onset: beats.map(() => 0.5), pan: beats.map(() => 0), bright: beats.map(() => 0.5), sure: beats.map(() => 1) },
+    curves: { rate: 20, level: Array(192 * 20).fill(50), kick: [], bass: [], mid: [], high: [] },
+    onsets: { kick, snare, hat: [] }, drops: [{ t: 32, bar: 16, strength: 1 }, { t: 128, bar: 64, strength: 1 }], builds: [{ t: 16, end: 32, bars: 8 }],
+    marks: { bars: [], phrases: phrases.map((p) => p.t) }, phrases, voice, cuts, key: { tonic: 9, mode: 'minor', sure: 0.4 },
+    finale: { t: 128, end: 184 }, gen: { choreo: CHOREO_VERSION, analyse: 'cut-analyze/3' },
+    // a plan of its own: a lone card every two beats, each on a kick
+    plan: beats.filter((t, i) => i >= 8 && i % 2 === 0 && t < 180).map((t) => ({ type: 'card', at: t - PLAY.leadS, popAt: t, az: 0, el: 10, cards: [{ cutAt: t + 5, az: 0, el: 0 }] })),
+  };
+}
+
+test('cut-level/3 by hand: its phrases and motifs, its finale, its cuts are read', () => {
+  const L = fixture3({ cuts: [[44.0, 0.9]] });
+  const S = songShape({ level: L, grid: L.grid, beats: L.grid.beats, per: 4, duration: L.duration });
+  assert.equal(S.from.phrases, 'level');
+  assert.equal(S.from.finale, 'level');
+  assert.deepEqual(S.phrases.slice(0, 4).map((p) => p.motif), [0, 1, 0, 0]);
+  const P = planToDeal({ level: L, mode: 'play', difficulty: 'easy', id: 'fix3' }).plan;
+  // the cut at 44 s (beat 8 of the phrase from 40) starts a new figure there
+  const inPhrase = P.filter((e) => e.popAt >= 40 && e.popAt < 48);
+  const before = inPhrase.filter((e) => e.popAt < 44 - 0.01), after = inPhrase.filter((e) => e.popAt >= 44 - 0.01);
+  assert.ok(before.length && after.length);
+  assert.notEqual(before[before.length - 1].chunk, after[0].chunk, 'a figure starts on the cut');
+  // the finale plays its figures at their fullest: wider than the build's
+  const box = spreadBox(FACE_DEFAULT);
+  const width = (a, z) => { const xs = P.filter((e) => e.popAt >= a && e.popAt < z).map((e) => e.az); return Math.max(...xs) - Math.min(...xs); };
+  assert.ok(width(128, 184) >= width(16, 32), 'finale ' + width(128, 184) + ' build ' + width(16, 32));
+  assert.ok(width(128, 184) >= box.az * 1.5);
+});
+
+test('cut-level/3 by hand: a returning motif gets its figures back, mirrored on every second return', () => {
+  const L = fixture3();
+  const P = choreograph({ level: L, plan: L.plan, grid: L.grid, beats: L.grid.beats, per: 4, duration: L.duration, difficulty: 'easy', id: 'fix3', face: FACE_DEFAULT });
+  const of = (p) => P.filter((e) => e.phrase === p);
+  // motif 0 plays in phrases 0, 2, 3, 6, 7 (4 opens the drop: its own script): 2 is its first return, 3 its second
+  // (mirrored), 6 its third, 7 its fourth (mirrored)
+  let same = 0, mirrored = 0, pairs = 0;
+  for (const [a, b, mir] of [[2, 3, true], [2, 6, false], [6, 7, true], [3, 7, false]]) {
+    const A = of(a), B = of(b);
+    assert.ok(A.length >= 3 && A.length === B.length, a + '/' + b + ' ' + A.length + ' ' + B.length);
+    assert.equal(B[0].back, true);
+    assert.equal(B[0].mirror !== A[0].mirror, mir);
+    for (let i = 0; i < A.length; i++) {
+      pairs++;
+      assert.equal(A[i].fig, B[i].fig, 'the same figure');
+      assert.equal(A[i].type, B[i].type, 'the same type');
+      if (Math.abs(B[i].el - A[i].el) <= 0.5 && Math.abs(B[i].az - (mir ? -A[i].az : A[i].az)) <= 0.5) (mir ? mirrored++ : same++);
+    }
+  }
+  assert.ok(same + mirrored >= 0.7 * pairs, 'places back ' + (same + mirrored) + ' of ' + pairs);
+  assert.ok(mirrored > 0 && same > 0);
+});
+
+test('cut-level/3 by hand: a spoken video drifts one target at a time round the field; voice spans favour the word bubbles', () => {
+  const L = fixture3({ kind: 'spoken', voice: [{ t: 40, end: 60 }] });
+  const plan = dealPlan({ plan: L.plan, beats: L.grid.beats, per: 4, onsets: L.onsets, duration: L.duration, difficulty: 'easy', id: 'fix3' });
+  const P = choreograph({ level: L, plan, grid: L.grid, beats: L.grid.beats, per: 4, duration: L.duration, difficulty: 'easy', id: 'fix3', face: FACE_DEFAULT });
+  assert.ok(P.every((e) => e.fig === 'drift'), 'every figure a drift');
+  const inVoice = P.filter((e) => e.type === 'bubble' && e.popAt >= 40 && e.popAt < 60 && e.kind !== 'flash');
+  assert.ok(inVoice.length > 0 && inVoice.every((e) => e.kind === 'subliminal'), 'word bubbles in the voice span: ' + inVoice.map((e) => e.kind).join(' '));
+});
+
+test('a catalogue track\'s hand level (level=track) over its analysis, and one with no analysis on the live beat, are both choreographed', () => {
+  const l = read('39326');
+  const hand = { format: 'cut-hand/1', id: '39326', grid: { bpm: l.grid.bpm, offset: l.grid.offset, beatsPerBar: 4 }, plan: l.plan.slice(0, 11).map((e) => ({ ...e, from: 'fill' })),
+    words: [], handInfo: { from: 'track' }, sections: [], drops: [] };
+  const pick = chooseLevel({ analysed: l, hand, want: true, id: '39326' });
+  assert.equal(pick.source, 'hand');
+  const on = planToDeal({ level: pick.level, mode: 'play', difficulty: 'easy', id: '39326' });
+  const off = planToDeal({ level: pick.level, mode: 'play', difficulty: 'easy', id: '39326', choreo: 'off' });
+  assert.equal(on.source, 'level');
+  assert.equal(on.plan.length, off.plan.length);
+  assert.ok(on.plan.filter((e) => e.fig).length === on.plan.length, 'every entry on a figure');
+  assert.notDeepEqual(on.plan.map((e) => [e.az, e.el]), off.plan.map((e) => [e.az, e.el]));
+  const bare = chooseLevel({ analysed: null, hand, want: true, id: '39326' });
+  assert.equal(bare.level.gridless, true);
+  const live = planToDeal({ level: bare.level, mode: 'play', difficulty: 'easy', grid: makeGrid({ bpm: 126, offset: 0.01, source: 'analysis' }), runLen: 99, id: '39326' });
+  assert.equal(live.source, 'live');
+  assert.ok(live.plan.length > 11 && live.plan.every((e) => e.fig), 'the live deal is choreographed too');
+  // the page's own knob: choreo=off in the address reaches the deal when no caller says otherwise
+  const was = globalThis.location;
+  try {
+    globalThis.location = { search: '?choreo=off' };
+    assert.deepEqual(planToDeal({ level: pick.level, mode: 'play', difficulty: 'easy', id: '39326' }).plan, off.plan);
+  } finally { globalThis.location = was; }
+});
+
+test('the special cards by role: barred where kicks run, the shares as the deal\'s; the variant= switch honoured', () => {
+  const l = read('103899');
+  for (const d of DIFFICULTIES) {
+    const P = dealt(l, d), L = P.filter(isLoneCard);
+    const b = P.filter((e) => e.variant === 'barred').length / L.length, w = P.filter((e) => e.variant === 'wild').length / L.length;
+    assert.ok(b >= 0.08 && b <= 0.16 + 1e-9 && w >= 0.07 && w <= 0.14, d + ' ' + b.toFixed(3) + ' ' + w.toFixed(3));
+  }
+  assert.equal(dealt(l, 'easy', '1', 'off').filter((e) => e.variant).length, 0);
+  assert.ok(dealt(l, 'easy', '1', 'wild').filter(isLoneCard).every((e) => e.variant === 'wild'));
+  assert.ok(CHOREO.barred === 0.12 && CHOREO.wild === 0.1);
+});

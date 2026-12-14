@@ -220,8 +220,14 @@ test('the sync lane deals the plan at runtime: placed inward on arrival, denser 
     assert.ok(cut.plan, 'the level\'s plan arrived');
     const easy = cut.plan;
     assert.ok(easy.length >= 100, 'pass 25: easy is dealt, ' + easy.length);
-    const want = placeInward(level.plan, tiltFace(playFaceDeg(360 / 640, 'far'), FIT_DEFAULT), spreadSeedOf(level));
-    assert.deepEqual(easy.filter((e) => !e.extra).map((e) => [e.az, e.el]), want.map((e) => [e.az, e.el]), 'placed inward on the video\'s own face');
+    const face = tiltFace(playFaceDeg(360 / 640, 'far'), FIT_DEFAULT);
+    const want = placeInward(level.plan, face, spreadSeedOf(level));
+    // pass 30 (lane CHOREO): the page deals the choreographed plan (its places follow the song, sync/choreo.js); the
+    // knob choreo=off is the deal placed inward as before
+    assert.equal(easy.filter((e) => !e.extra).length, want.length, 'every level entry kept');
+    assert.deepEqual(easy, planToDeal({ level, mode: 'play', difficulty: 'easy', face, id: '113466' }).plan, 'the choreographed deal on the video\'s own face');
+    assert.deepEqual(planToDeal({ level, mode: 'play', difficulty: 'easy', face, id: '113466', choreo: 'off' }).plan.filter((e) => !e.extra).map((e) => [e.az, e.el]),
+      want.map((e) => [e.az, e.el]), 'choreo=off: placed inward on the video\'s own face');
     // a run starts: nothing changed, nothing dealt again
     const n0 = plans.length;
     cut.setPhase('countdown'); cut.setPhase('play');
