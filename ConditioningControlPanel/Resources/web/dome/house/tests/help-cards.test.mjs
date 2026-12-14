@@ -399,7 +399,7 @@ test('a card is worded for the held device: one action a rule, a rule left out w
     'push the stick left or right for the next picture', 'push the stick up or down to turn the whole dome']);
   assert.deepEqual(rules('c2', 'hands'), ['look at a picture to make the picture big', 'pinch thumb and finger to keep the picture in front of you']);
   assert.equal(rules('c2', 'wand')[2], 'press the touchpad left or right for the next picture');
-  assert.equal(footLine('c4', held('hands')), 'pinch thumb and finger to close this card and start the level again');
+  assert.equal(footLine('c4', held('hands')), 'pinch thumb and finger to close this card and carry on with the level');   // pass 32 (lane SHOW): the level carries on behind c4
   assert.equal(footLine('c1'), 'press the trigger to close this card and start the dome again');
 });
 
