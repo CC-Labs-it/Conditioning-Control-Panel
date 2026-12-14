@@ -450,6 +450,7 @@ export function createCards({ THREE, texture, finish = null, cut = null }) {
     for (const o of offListen) { try { o(); } catch (e) { /* ignore */ } }
     offListen = [];
     heard.cut = c || null; heard.energy = c ? c.energy : null; heard.score = c ? c.score : null;
+    link.cut = c || null;   // pass 30 (FRAMES): pictures.js reads the video's time and track from the game's cut
     st.listened = !!c;
     if (!c || typeof c.on !== 'function') return () => {};
     offListen.push(c.on('cut', (e) => {
