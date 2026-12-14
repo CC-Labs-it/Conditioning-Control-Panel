@@ -89,7 +89,21 @@ export async function mountCutMode({ THREE, renderer, scene, world, field, xr, d
   let disposed = false;
   let asleep = false;
 
-  const bus = (on) => { try { const c = audio && audio.ctx; if (!c) return; if (on && c.state === 'suspended') c.resume(); else if (!on && c.state === 'running') c.suspend(); } catch (e) { /* ignore */ } };
+  // pass 31 (lane HOUSE): the context's state changes only when its promise settles, so a resume asked for just before
+  // a suspend (the Y menu's "back to the doors": the menu's close resumes, the sleep suspends in the same press) read
+  // 'suspended' and skipped the suspend, leaving the bus running while the mode slept. Each call now asks for what it
+  // wants unless the state already is that and nothing else was asked meanwhile (the context runs the asks in order).
+  let busWant = null;
+  const bus = (on) => {
+    try {
+      const c = audio && audio.ctx; if (!c || c.state === 'closed') return;
+      const want = on ? 'running' : 'suspended';
+      if (c.state === want && (busWant === null || busWant === want)) { busWant = want; return; }
+      busWant = want;
+      const p = on ? c.resume() : c.suspend();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch (e) { /* ignore */ }
+  };
   // the moments: the first show cue of a deeper run, the first targets of a Play run
   if (moments) {
     offs.push(cut.on('cue', () => { if (cut.phase === 'play') moments.cue(cut.mode); }));
