@@ -179,7 +179,7 @@ public class InstallerPreviewContractTests
         var code = Read("installer-avalonia.iss");
         int start = code.IndexOf("procedure RemovePreviewInstall();", StringComparison.Ordinal);
         Assert.True(start >= 0);
-        var body = code.Substring(start, code.IndexOf("#include \"installer-avalonia-code-3.iss\"", start, StringComparison.Ordinal) - start);
+        var body = code.Substring(start, code.IndexOf("// Remove file associations when the task is not selected", start, StringComparison.Ordinal) - start);
         // The same install the Preview script makes: its AppId and its data folder.
         Assert.Contains(Directive(pv, "AppId").Substring(1) + "_is1", body);
         Assert.Contains(@"{localappdata}\" + Define(pv, "PreviewDataFolder") + "'", body);

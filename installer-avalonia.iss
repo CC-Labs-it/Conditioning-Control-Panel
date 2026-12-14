@@ -292,8 +292,6 @@ Type: filesandordirs; Name: "{app}\logs"
 
 [Code]
 #include "installer-avalonia-code-1.iss"
-// Remove file associations when the task is not selected
-#include "installer-avalonia-code-2.iss"
 // The admin test builds installed a second app beside this one, "Conditioning Control Panel Preview"
 // (installer-preview.iss, AppId {976F1EAC-...}), with a profile copy of its own in
 // %LOCALAPPDATA%\ConditioningControlPanelPreview. This Setup replaces the normal app, so it takes the Preview and
@@ -326,6 +324,8 @@ begin
   end;
 end;
 
+// Remove file associations when the task is not selected
+#include "installer-avalonia-code-2.iss"
 #include "installer-avalonia-code-3.iss"
 
     // The InfoBeforeFile page showed the browser reset notice, so the app need not repeat it
