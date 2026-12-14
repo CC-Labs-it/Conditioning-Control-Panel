@@ -355,7 +355,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       mark: -1, popT: Infinity, fin: false, o0: V(), hd: V(), hf: V(),   // pass 20 (STILL): a mark's place, its pop time, its comet
       hs: 0, hu: 0, s0: 0, sh: 0,   // pass 24 (STILL): its hold's start and end, its share of the way at that end, now
       sliced: false, line: { a: V(), b: V() },   // pass 22 (BLADE): a laser mark on a card keeps its stroke for the release
-      bar: false, mid: '' });   // pass 25 (TARGETS): it flies at a barred card (one of up to three); its mark's own id
+      bar: false, mid: '',   // pass 25 (TARGETS): it flies at a barred card (one of up to three); its mark's own id
+      landing: false });   // pass 31 (FX): its hit is playing now (its record is still read), so no new shot may take it
   }
   const markQ = [];   // pass 20 (STILL): the contract's 'markpop' events, played in the frame after the shots move
   const jolts = [];
@@ -846,7 +847,9 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     for (const p of parts.parts) p.live = false;
     for (const list of [rings, floats, jolts, echoes]) for (const k of list) k.live = false;
     payload.hush();
-    st.runEnds = (st.runEnds || 0) + 1;
+    laserSound.quiet();   // pass 31 (FX, review): no laser-off of this run at the next run's first frame
+    if (typeof cards.clearFx === 'function') cards.clearFx();   // pass 31 (FX): a card's pieces and the deck's sparks too
+    if (bubbleKit.solid && typeof bubbleKit.solid.clear === 'function') bubbleKit.solid.clear();   // pass 31 (FX16): a pop's droplets, ghost, rings    st.runEnds = (st.runEnds || 0) + 1;
   }
   offs.push(cut.on('phase', (p) => { if (p !== 'play' && wasPlay) endRun(); wasPlay = p === 'play'; }));
   // round 10 (BIRTH): the picker sets the difficulty and the mode before a run; a change during a run waits for the next
@@ -937,16 +940,15 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   /** The target a shot along o + s d takes now, written into best (type '' when it meets nothing). No side effects. */
   function aimAt(o, d, wide = aimWideNow()) {   // pass 20 (BUFF): the cone grows with the multiplier's step
     best.type = ''; best.ref = null; best.wi = -1;
-    let have = null;
-    const take = (type, ref, wi) => { best.type = type; best.ref = ref; best.wi = wi; best.s = tryA.s; best.gap = tryA.gap; copy(best.point, tryA.point); have = best; };
+    let have = null;   // pass 31 (FX, review): takeAim is hoisted, so the aims (every frame, every hand) make no closure
     for (const b of bubbles) {
       if (b.state !== 'live' || b.claim) continue;
       const R = aimR(b.r * b.scale);
-      if (aimBall(o, d, b.q, R, tryA, wide) && betterAim(tryA, have)) take('bubble', b, -1);
+      if (aimBall(o, d, b.q, R, tryA, wide) && betterAim(tryA, have)) have = takeAim('bubble', b, -1);
     }
     for (const c of cardRecs) {
       if (c.state !== 'up' || cardBusy(c)) continue;   // pass 25 (TARGETS): a barred card takes a shot for every bar left
-      if (aimBox(o, d, c.pos, c.r, c.u, CARD.hw * c.scale, CARD.hh * c.scale, tryA, wide) && betterAim(tryA, have)) take('card', c, -1);
+      if (aimBox(o, d, c.pos, c.r, c.u, CARD.hw * c.scale, CARD.hh * c.scale, tryA, wide) && betterAim(tryA, have)) have = takeAim('card', c, -1);
     }
     const W = live.words;
     if (W && W.list) {
@@ -954,11 +956,12 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
         const w = W.list[i];
         if (!w || !w.id || !(w.hw > 0) || !(w.hh > 0) || wordClaimed(String(w.id))) continue;
         copy(wordC, w.pos); copy(wordR, w.right); copy(wordU, w.up);
-        if (aimBox(o, d, wordC, wordR, wordU, w.hw, w.hh, tryA, wide) && betterAim(tryA, have)) take('word', null, i);
+        if (aimBox(o, d, wordC, wordR, wordU, w.hw, w.hh, tryA, wide) && betterAim(tryA, have)) have = takeAim('word', null, i);
       }
     }
     return have;
   }
+  function takeAim(type, ref, wi) { best.type = type; best.ref = ref; best.wi = wi; best.s = tryA.s; best.gap = tryA.gap; copy(best.point, tryA.point); return best; }
 
   const presses = [];   // { hand, origin, dir, by } waiting for this frame's resolve
   function queueShot(hand, o, d, by, auto = false) {   // pass 20: auto, a Stream shot
@@ -979,9 +982,10 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   function wordClaimed(id) { for (const f of flights) if (f.live && f.type === 'word' && f.wid === id) return true; return false; }
   // pass 20 (BUFF): flight (s, else the shot's own), by ('shot' | 'pierce' | 'chain'), steer (false: it rides another's shot, or none)
   function launch(shot, type, ref, wid, point, s, j, t, theater, flight = 0, by = 'shot', steer = true) {
-    let f = flights.find((q) => !q.live);
+    let f = null;
+    for (let i = 0; i < flights.length && !f; i++) if (!flights[i].live && !flights[i].landing) f = flights[i];   // pass 31 (FX): never one still landing
     // pass 20 (STILL): a mark's flight waits for its pop and is never the one taken
-    if (!f) { f = flights.reduce((m, q) => (q.mark >= 0 ? m : !m || m.mark >= 0 || q.age / (q.flight || 1) > m.age / (m.flight || 1) ? q : m), null); landShot(f); }
+    if (!f) { f = flights.reduce((m, q) => (q.mark >= 0 || q.landing ? m : !m || m.mark >= 0 || q.age / (q.flight || 1) > m.age / (m.flight || 1) ? q : m), null); landShot(f); }
     f.mark = -1; f.popT = Infinity; f.fin = false;
     f.live = true; f.age = 0; f.fresh = true; f.flight = flight > 0 ? flight : flightTime(shot.len); f.shot = shot; f.seq = shot ? shot.seq : -1;
     f.by = by; f.steer = steer; f.hop = 0; f.arc = null; f.sliced = false;
@@ -1022,6 +1026,10 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   /** Pass 25 (TARGETS): a shot at a barred card landed or was let go: the card may take another. */
   function unbar(f) { if (f.bar) { f.bar = false; if (f.ref && f.ref.id === f.id && f.ref.inbound > 0) f.ref.inbound--; } }
   function landShot(f) {
+    f.landing = true;   // pass 31 (FX): a chain's hop launched by this hit's own 'pop' or 'cut' must not take this record
+    try { landHit(f); } finally { f.landing = false; }
+  }
+  function landHit(f) {
     f.live = false;
     unbar(f);
     if (f.ref && f.ref.claim === f) f.ref.claim = null;
@@ -1126,9 +1134,12 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     if (by === 'laser') rel.payload = false;
     freeMark(f, true);
     st.still.pops++; if (rel.payload) st.still.payloads++;
-    if (type === 'bubble') { if (ref.state === 'live' && ref.id === id) shootBubble(ref, pt, f.s, j, ref.e, by, mul, rel); }
-    else if (type === 'card') { if (ref.state === 'up' && ref.id === id) shootCard(ref, pt, f.s, j, by, mul, rel, line); }
-    else shootWord({ id: wid }, pt, f.s, j, by, mul, rel);
+    f.landing = true;   // pass 31 (FX): its record (f.s) is read by the hit below
+    try {
+      if (type === 'bubble') { if (ref.state === 'live' && ref.id === id) shootBubble(ref, pt, f.s, j, ref.e, by, mul, rel); }
+      else if (type === 'card') { if (ref.state === 'up' && ref.id === id) shootCard(ref, pt, f.s, j, by, mul, rel, line); }
+      else shootWord({ id: wid }, pt, f.s, j, by, mul, rel);
+    } finally { f.landing = false; }
   }
   function popMarks() { for (let q = 0; q < markQ.length; q++) popMark(markQ[q]); markQ.length = 0; }
   /** The sound's wait for an early on-beat press, less the time the shot already flew. */
@@ -1160,7 +1171,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     if (isHand(s.hand)) lines.flash(s.hand === 'left' ? 0 : 1, hit ? 1 : 0.5);
     rush.hand = s.hand;
     if (!hit) { st.empty++; return; }
-    if (pier) { launchPierce(pier, shot, s, j, t, start); return; }   // pass 20: every target on its line, nearest first
+    // pass 20: every target on its line, nearest first; pass 31 (FX, R1): in a hold the marking loop below takes them
+    if (pier && !holding) { launchPierce(pier, shot, s, j, t, start); return; }
     // pass 16 (SHOT2): decided now, played when the shot lands (flyShots)
     const f = launch(shot, best.type, best.type === 'word' ? null : best.ref, best.type === 'word' ? hit.id : '', hit.point, s, j, t, false, shot.flight);
     if (mi >= 0) { f.mark = mi; f.mid = mid; copy(f.o0, start); copy(f.hd, start); holdOf(f); st.still.marks++; }   // pass 20 (STILL); pass 24: its hold; pass 25: its mark's id
@@ -1494,7 +1506,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       _tp.y = a.origin.y + a.dir.y * CHARGE.flatM - CHARGE.flatOff - TEACH.flatDownM;
       return TEACH.flatH;
     }
-    const lh = presenting && id !== 'chain' && id !== 'pierce' && id !== 'stream' ? ctls.find((q) => q.hand === STILL_HAND && q.valid) : null;   // pass 22
+    const lh = presenting && id !== 'chain' && id !== 'pierce' && id !== 'stream' ? validCtl(STILL_HAND) : null;   // pass 22
     const p = lh ? lh.o : nameHand();
     if (!p) return 0;
     _tp.x = p.x; _tp.y = p.y + TEACH.upM; _tp.z = p.z;
@@ -1503,7 +1515,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   /** Where the name shows: the hand that last fired (or the right), the flat page's stand-in hand. */
   function nameHand() {
     if (!xr.presenting) return FLAT_HAND;
-    const h = ctls.find((q) => q.hand === rush.hand && q.valid) || ctls.find((q) => q.valid);
+    const h = validCtl(rush.hand) || validCtl('');
     return h ? h.o : null;
   }
 
@@ -1719,6 +1731,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   // ---- the hands (headset): each controller's aim, its trigger, and the session's laser set aside while playing -------
   const ctls = [0, 1].map((i) => ({ i, ctl: renderer && renderer.xr ? renderer.xr.getController(i) : null, hand: i === 0 ? 'left' : 'right',
     o: V(), d: V(), valid: false, dot: V(), dotOn: false, pressed: 0 }));
+  /** Pass 31 (FX, review): the valid controller of a hand ('' for either), found without a closure (it runs every frame). */
+  function validCtl(hand) { for (let i = 0; i < ctls.length; i++) { const q = ctls[i]; if (q.valid && (!hand || q.hand === hand)) return q; } return null; }
   for (const h of ctls) {
     if (!h.ctl || typeof h.ctl.addEventListener !== 'function') continue;
     const on = (e) => { const s = e && e.data && e.data.handedness; if (s === 'left' || s === 'right') h.hand = s; };
@@ -1823,7 +1837,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   // ---- the ghost (?auto=1): aims a hand at a target and fires (rules.js ghostShot) ------------------------------------
   const gd = V();
   function ghostFire(hand, pt, why) {
-    const h = ctls.find((q) => q.hand === hand && q.valid);
+    const h = validCtl(hand);
     const o = h ? h.o : GHOST_HAND[hand];
     gd.x = pt.x - o.x; gd.y = pt.y - o.y; gd.z = pt.z - o.z;
     queueShot(hand, o, gd, 'auto');
@@ -1897,6 +1911,10 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       const s = shakeAt(k.age, k.life) * k.amp;
       sum.x += k.x * s; sum.y += k.y * s; sum.z += k.z * s;
     }
+    // pass 31 (FX, review): hits close together added up past one hit's size (12.35 mm measured against a card's 10);
+    // the sum is held to the biggest single jolt the shake option allows, a lone hit moves exactly as before
+    const sL = Math.hypot(sum.x, sum.y, sum.z), cap = struckAmp('card', opt.shake, isLow());
+    if (sL > cap) { const q = sL > 0 ? cap / sL : 0; sum.x *= q; sum.y *= q; sum.z *= q; }
     pushScreen();
     if (xr.presenting) {
       field.position.set(sum.x, sum.y, sum.z);
@@ -1937,7 +1955,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     LC.n = n;
     for (let i = 0; i < 2; i++) {
       const a = live.aim[i];
-      const h = ctls.find((q) => q.hand === a.hand && q.valid);
+      const h = validCtl(a.hand);
       a.on = !!h;
       if (h) { copy(a.origin, h.o); copy(a.dir, h.d); }
     }
@@ -2237,7 +2255,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   function beamPose() {
     if (probeBeam.on) { copy(lz.o, probeBeam.o); copy(lz.d, probeBeam.d); return true; }
     if (xr.presenting) {
-      const h = ctls.find((q) => q.hand === 'right' && q.valid);
+      const h = validCtl('right');
       if (!h) return false;
       copy(lz.o, h.o); copy(lz.d, h.d); return true;
     }
@@ -2333,7 +2351,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   const _lr = V();
   function laserRingAt(presenting) {
     if (presenting) {
-      const h = ctls.find((q) => q.hand === 'right' && q.valid);
+      const h = validCtl('right');
       if (!h) return null;
       _lr.x = h.o.x + h.d.x * LASER_RING.forward; _lr.y = h.o.y + h.d.y * LASER_RING.forward; _lr.z = h.o.z + h.d.z * LASER_RING.forward;
       return _lr;
@@ -2516,7 +2534,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
         shotFx: { ...shots.stats(), now: shots.now() }, flights: flights.filter((f) => f.live).length, screens: screens ? screens.length : 0, juiceK,
         screenMm: Math.round(Math.hypot(sum.x, sum.y, sum.z) * SHAKE.screenK * 10000) / 10,
         // pass 20 (STILL): the hold's counts, the marks hanging, the lines' draw, the charge ring as shown
-        still: { ...st.still, hanging: flights.filter((f) => f.live && f.mark >= 0).length, fx: markFx.stats(), ring: Math.round(ringK * 1000) / 1000, ready: readyFx.stats(), breath: Math.round(breathK * 1000) / 1000,
+        still: { ...st.still, hanging: flights.filter((f) => f.live && f.mark >= 0).length, fx: markFx.stats(), ring: Math.round(ringK * 1000) / 1000, readyFx: readyFx.stats(), breath: Math.round(breathK * 1000) / 1000,
           charge: Math.round(chargeK * 1000) / 1000, ready: Math.round(readyK * 1000) / 1000, mult: multOf(cut) },
         teach: teach.stats(),   // pass 21 (TEACH): the prompt shown now, its strength, the device's counts
         deck: cards.stats(), forcedVariant: forcedV,   // pass 25 (TARGETS): the deck's own numbers (bars on cards, bars knocked off, wild cards)
