@@ -233,15 +233,14 @@ public static class PossessionAudio
 
         try
         {
-            CoreAudio.Duck(DipDuckStrength);
-            var generation = CoreAudio.DuckGeneration;
+            var lease = CoreAudio.AcquireDuck(DipDuckStrength);
 
             // Fire-and-forget with its own guard: the un-duck must run even if the UI thread is busy
             // or the app is tearing down, and it must never surface as an unobserved task exception.
-            // The generation is what stops this stale callback from cutting a LATER duck short.
+            // The per-caller lease stops this callback from cutting a LATER or concurrent duck short.
             _ = Task.Delay(DipMs).ContinueWith(_ =>
             {
-                try { CoreAudio.Unduck(generation); }
+                try { lease.Dispose(); }
                 catch (Exception ex) { Log.Debug("PossessionAudio unduck failed: {Error}", ex.Message); }
             }, TaskScheduler.Default);
         }

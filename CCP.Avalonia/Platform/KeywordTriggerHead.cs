@@ -331,7 +331,7 @@ internal sealed class KeywordAudioRuntime
     private CancellationTokenSource? _audio;
     private Action? _stop;
     private int _playGeneration;
-    private long? _duckGeneration;
+    private IDisposable? _duckLease;
     internal Func<DateTime> Now = () => DateTime.Now;
     internal Func<int, CancellationToken, Task> Delay = Task.Delay;
     // WPF KeywordTriggerService.cs:72,135,1196: record each accepted fire before notifying.
@@ -630,14 +630,13 @@ internal sealed class KeywordAudioRuntime
     private void DuckBriefly()
     {
         if (!CoreSettings.Current.AudioDuckingEnabled) return;
-        CoreAudio.Duck(CoreSettings.Current.DuckingLevel);
-        var generation = CoreAudio.DuckGeneration;
+        var lease = CoreAudio.AcquireDuck(CoreSettings.Current.DuckingLevel);
         _ = Release();
         async Task Release()
         {
             try { await Delay(500, CancellationToken.None); }
             catch (Exception ex) { Log.Warning(ex, "Keyword duck delay failed"); }
-            finally { CoreAudio.Unduck(generation); }
+            finally { lease.Dispose(); }
         }
     }
 
@@ -739,8 +738,7 @@ internal sealed class KeywordAudioRuntime
         _playGeneration++;
         var stop = _stop; _stop = null;
         try { stop?.Invoke(); } catch (Exception ex) { Log.Warning(ex, "Keyword clip stop failed"); }
-        if (_duckGeneration is { } generation) CoreAudio.Unduck(generation);
-        _duckGeneration = null;
+        Interlocked.Exchange(ref _duckLease, null)?.Dispose();
     }
 
     private async Task<ClipResult> PlayAsync(PlayAudioAction audio, bool resolveRelative, bool duck)
@@ -759,14 +757,11 @@ internal sealed class KeywordAudioRuntime
         // WPF DispatchActionsAsync :1594-1628 holds one duck over the whole response. The next clip's duck is
         // taken before the replaced clip lets go of its own, so the shared duck count never touches zero
         // between two clips of one response; the last clip's duck ends 500 ms after it finishes.
-        long? duckGeneration = null;
+        IDisposable? duckLease = null;
         if (duck && CoreSettings.Current.AudioDuckingEnabled)
-        {
-            CoreAudio.Duck(CoreSettings.Current.DuckingLevel);
-            duckGeneration = CoreAudio.DuckGeneration;
-        }
+            duckLease = CoreAudio.AcquireDuck(CoreSettings.Current.DuckingLevel, isAlive: () => Volatile.Read(ref _stop) != null);
         StopClip();
-        _duckGeneration = duckGeneration;
+        Volatile.Write(ref _duckLease, duckLease);
         var cancellation = _audio ??= new CancellationTokenSource();
         var token = cancellation.Token;
         {

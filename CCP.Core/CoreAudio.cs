@@ -27,6 +27,31 @@ namespace ConditioningControlPanel
         public static volatile Action<long>? UnduckProvider;
         public static volatile Action? ForceUnduckProvider;
         public static volatile Func<long>? DuckGenerationProvider;
+        public static volatile Func<int, Func<bool>?, IDisposable>? AcquireDuckProvider;
+
+        private static volatile Action<int>? _pairedDuckProvider;
+        private static volatile Action<long>? _pairedUnduckProvider;
+        private static volatile Func<int, Func<bool>?, IDisposable>? _pairedAcquireDuckProvider;
+
+        /// <summary>Seeds all duck providers together so <see cref="AcquireDuck"/> uses the lease
+        /// backend while still falling back when tests override <see cref="DuckProvider"/> or
+        /// <see cref="UnduckProvider"/> directly.</summary>
+        public static void SetDuckBackend(
+            Action<int> duck,
+            Action<long> unduck,
+            Action forceUnduck,
+            Func<long> generation,
+            Func<int, Func<bool>?, IDisposable> acquire)
+        {
+            _pairedDuckProvider = duck;
+            _pairedUnduckProvider = unduck;
+            _pairedAcquireDuckProvider = acquire;
+            DuckProvider = duck;
+            UnduckProvider = unduck;
+            ForceUnduckProvider = forceUnduck;
+            DuckGenerationProvider = generation;
+            AcquireDuckProvider = acquire;
+        }
 
         public static void PlayOneShot(string path, float volume, string tag = "audio",
                                        Action<TimeSpan>? onStarted = null, Action? onFinished = null)
@@ -96,9 +121,62 @@ namespace ConditioningControlPanel
             catch { }
             finally { _currentDuckCaller = prev; }
         }
+
+        /// <summary>Acquires a per-caller audio duck lease released once when disposed.
+        /// Releasing an already-disposed, zero-volume/no-op, or post-ForceUnduck lease is a no-op
+        /// and can never affect another owner's active duck.</summary>
+        public static IDisposable AcquireDuck(int strength = 80, Func<bool>? isAlive = null,
+            [System.Runtime.CompilerServices.CallerFilePath] string callerFile = "",
+            [System.Runtime.CompilerServices.CallerMemberName] string callerMember = "")
+        {
+            var acquire = AcquireDuckProvider;
+            var useAcquire = acquire is not null
+                && (!ReferenceEquals(acquire, _pairedAcquireDuckProvider)
+                    || (ReferenceEquals(DuckProvider, _pairedDuckProvider)
+                        && ReferenceEquals(UnduckProvider, _pairedUnduckProvider)));
+            if (useAcquire)
+            {
+                var prev = _currentDuckCaller;
+                _currentDuckCaller = (callerFile, callerMember);
+                try { return acquire!(strength, isAlive) ?? NoopDuckLease.Instance; }
+                catch { return NoopDuckLease.Instance; }
+                finally { _currentDuckCaller = prev; }
+            }
+
+            var duck = DuckProvider;
+            if (duck is null) return NoopDuckLease.Instance;
+
+            var prevCaller = _currentDuckCaller;
+            _currentDuckCaller = (callerFile, callerMember);
+            try
+            {
+                duck(strength);
+                var gen = DuckGeneration;
+                return new FallbackDuckLease(gen);
+            }
+            catch { return NoopDuckLease.Instance; }
+            finally { _currentDuckCaller = prevCaller; }
+        }
+
         public static void ForceUnduck() { try { ForceUnduckProvider?.Invoke(); } catch { } }
         public static void Unduck(long generation = -1) { try { UnduckProvider?.Invoke(generation); } catch { } }
         public static long DuckGeneration { get { try { return DuckGenerationProvider?.Invoke() ?? 0; } catch { return 0; } } }
+
+        private sealed class NoopDuckLease : IDisposable
+        {
+            public static readonly NoopDuckLease Instance = new();
+            public void Dispose() { }
+        }
+
+        private sealed class FallbackDuckLease(long generation) : IDisposable
+        {
+            private int _released;
+            public void Dispose()
+            {
+                if (System.Threading.Interlocked.Exchange(ref _released, 1) != 0) return;
+                Unduck(generation);
+            }
+        }
 
         /// <summary>Optional: the head's "endpoint down, stay quiet" probe (WPF AudioService.IsOutputSuppressed).
         /// Unseeded reads false.</summary>

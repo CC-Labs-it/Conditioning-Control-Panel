@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using IOPath = System.IO.Path;
 using Avalonia;
@@ -74,7 +75,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>What WPF read off <c>QuizService.CurrentCategoryDefinition</c>: the category
         /// this run was started over, which the result panel's companion hand-off needs.</summary>
         private QuizCategoryDefinition? _currentCategoryDefinition;
-        private long _surrenderDuckGen;
+        private IDisposable? _surrenderDuckLease;
+        private volatile bool _closed;
         private readonly DispatcherTimer _loadingDotsTimer;
         private int _loadingDotCount;
         private readonly Ellipse[] _progressDots = new Ellipse[10];
@@ -1315,8 +1317,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void EnterSurrenderMode()
         {
             if (_drone != null) _drone.Volume = 0;
-            _surrenderDuckGen = CoreAudio.DuckGeneration;
-            CoreAudio.Duck(95);
+            Interlocked.Exchange(ref _surrenderDuckLease, null)?.Dispose();
+            Volatile.Write(ref _surrenderDuckLease, CoreAudio.AcquireDuck(95, isAlive: () => !_closed && Volatile.Read(ref _surrenderDuckLease) != null));
 
             // Stop timers
             _loadingDotsTimer.Stop();
@@ -1424,7 +1426,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void ExitSurrenderMode()
         {
             if (_drone != null) _drone.Volume = GetVolume(0.35f);
-            CoreAudio.Unduck(_surrenderDuckGen);
+            Interlocked.Exchange(ref _surrenderDuckLease, null)?.Dispose();
 
             // Restart gradient timer (resumes normal palette cycling)
             _gradientTimer.Start();
@@ -1506,6 +1508,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         protected override void OnClosed(EventArgs e)
         {
+            _closed = true;
             IsOpen = false;
             _shown.Remove(this);
 
@@ -1525,7 +1528,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // leaves the whole app ducked with no window left to undo it. This layer is what brings
             // the duck to this head, so it does not bring that with it. Unduck is generation-scoped,
             // so a stale generation is a no-op.
-            if (_isSurrenderEasterEgg) CoreAudio.Unduck(_surrenderDuckGen);
+            Interlocked.Exchange(ref _surrenderDuckLease, null)?.Dispose();
 
             base.OnClosed(e);
         }

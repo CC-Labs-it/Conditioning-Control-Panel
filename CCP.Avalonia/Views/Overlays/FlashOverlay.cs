@@ -370,7 +370,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var sync = new object();
             double? latest = null;
             bool didStart = false, ended = false, duckReleased = false;
-            long duckGeneration = -1;
+            int endedFlag = 0;
+            IDisposable? duckLease = null;
             int duckVersion = 0, cancelled = 0;
             void ScheduleUnduck(double seconds)
             {
@@ -378,7 +379,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var version = ++duckVersion;
                 AfterVoice((int)(seconds * 1000) + 1500, () =>
                 {
-                    lock (sync) if (version == duckVersion && !duckReleased) { duckReleased = true; CoreAudio.Unduck(duckGeneration); }
+                    lock (sync)
+                    {
+                        if (version == duckVersion && !duckReleased)
+                        {
+                            duckReleased = true;
+                            duckLease?.Dispose();
+                            duckLease = null;
+                        }
+                    }
                 });
             }
             // WPF marks the burst before PlaySound, even if output fails.
@@ -395,7 +404,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     if (reported > TimeSpan.Zero) latest = Math.Max(0.001, reported.TotalSeconds - elapsed);
                     var firstReport = started.TrySetResult(latest);
                     if (latest.HasValue) ClearPending();
-                    if (!firstReport && latest.HasValue && duckGeneration >= 0) ScheduleUnduck(latest.Value);
+                    if (!firstReport && latest.HasValue && duckLease != null) ScheduleUnduck(latest.Value);
                     if (latest.HasValue)
                     {
                         Platform.BarkHead.Engine?.MarkWhisperAudio(latest.Value);
@@ -407,8 +416,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 lock (sync)
                 {
                     ended = true;
+                    Volatile.Write(ref endedFlag, 1);
                     started.TrySetResult(null); ClearPending();
-                    if (duckGeneration >= 0) ScheduleUnduck(0);
+                    if (duckLease != null) ScheduleUnduck(0);
                 }
             });
             Action cancel = () =>
@@ -428,8 +438,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 if (didStart && !ended && Volatile.Read(ref cancelled) == 0 && (!generation.HasValue || generation.Value == Volatile.Read(ref _generation)) && s.AudioDuckingEnabled)
                 {
-                    CoreAudio.Duck(s.DuckingLevel);
-                    duckGeneration = CoreAudio.DuckGeneration;
+                    duckLease = CoreAudio.AcquireDuck(s.DuckingLevel, isAlive: () => Volatile.Read(ref endedFlag) == 0);
                     if (latest.HasValue) ScheduleUnduck(latest.Value);
                 }
             }
