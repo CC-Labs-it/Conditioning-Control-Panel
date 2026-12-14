@@ -51,6 +51,10 @@
  * warp, sync/heart.js setCue), and a pink band of CUE.pink.washS or longer
  * holds the room's tone on the pink pair for the band (sync/tone.js hold),
  * crossing over its ramp, back to the section's pair over two beats after it.
+ * Pass 30 (lane LIVE): a video with neither a level file nor a kit track level
+ * loads the kit's level built for it on demand (/__cut/level/<id>.json,
+ * liveLevelUrl); while that builds (202) the run deals the live plan, and the
+ * built level is used from the next play. stats().live says which.
  * window.__cut.lanes.sync is the probe's window: numbers and states only.
  * ==========================================================================*/
 
@@ -84,6 +88,9 @@ const handUrl = (id) => domeHost().cut.hand(id);
 /** Round 6 (lane TRACKS): the level made from the video's catalogue track: the kit server's, or (lane PAGE) the static
  *  file beside the page on any other host (core/webhost.js cutRoutes). */
 const trackUrl = (id) => domeHost().cut.track(id);
+/** Pass 30 (lane LIVE): the kit server's level built on demand for any HypnoTube video (serve-cut.mjs); none beside a
+ *  site or the CCP app's bridge (the production home of the build is not decided). */
+export const liveLevelUrl = (id) => (/^\d{1,9}$/.test(String(id)) && domeHost().mode === 'kit' ? '/__cut/level/' + encodeURIComponent(id) + '.json' : null);
 
 export async function mount({ THREE, renderer, scene, world, field, xr, dome, media, cut, boot, shell, params }) {
   const q = params || new URLSearchParams('');
@@ -91,7 +98,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   const useFile = q.get('level') !== 'off';
   const wantHand = q.get('hand') === '1';
   const st = { level: 'none', levelWhy: null, source: 'idle', liveGrid: 0, loads: 0, look: 'none', lookWhy: null,
-    events: { onset: 0, section: 0, drop: 0 }, seeks: 0, hand: wantHand ? 'waiting' : 'off', handWhy: null };
+    events: { onset: 0, section: 0, drop: 0 }, seeks: 0, hand: wantHand ? 'waiting' : 'off', handWhy: null, live: 'off' };
   const offs = [];
   let level = null, song = null, songEvents = null, tap = null, follower = null, trackNo = 0, disposed = false;
   const fileE = { level: 0, kick: 0, bass: 0, mid: 0, high: 0 };
@@ -149,7 +156,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
 
   async function onTrack(track) {
     const mine = ++trackNo;
-    level = null; song = null; songEvents = null; prevEye = null; st.level = 'none'; st.levelWhy = null; st.liveGrid = 0; st.handWhy = null;
+    level = null; song = null; songEvents = null; prevEye = null; st.level = 'none'; st.levelWhy = null; st.liveGrid = 0; st.handWhy = null; st.live = 'off';
     const wantTrack = q.get('level') === 'track';   // round 6: read per track (the picker sets it before each start)
     // round 8 (lane OVER): hand=1 is read per track too, since the picker now sets it for a video with his take on it
     const wantHand = q.get('hand') === '1' && !wantTrack;
@@ -196,6 +203,23 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
         if (hand && !stretchFits(hand, track)) { hand = null; st.handWhy = 'another stretch of the video'; }
       } catch (e) { if (mine !== trackNo || disposed) return; st.handWhy = String(e && e.message || e); }
     }
+    // pass 30 (lane LIVE): a video with neither a level file nor a kit track level gets the kit's level built for it
+    // (/__cut/level/<id>.json); while that is still building (202) or failed, the run deals the live plan as before
+    if (!analysed && !hand) {
+      const url = liveLevelUrl(String(track.id));
+      if (url) {
+        try {
+          const r = await fetch(url, { cache: 'no-store' });
+          if (mine !== trackNo || disposed) return;
+          if (r.status === 200) {
+            const read = checkLevel(await r.json());
+            if (mine !== trackNo || disposed) return;
+            if (read.ok && stretchFits(read.level, track)) { analysed = read.level; why = null; st.live = 'loaded'; }
+            else st.live = 'bad: ' + (read.ok ? 'another stretch of the video' : read.why);
+          } else st.live = r.status === 202 ? 'building' : 'none (' + r.status + ')';
+        } catch (e) { if (mine !== trackNo || disposed) return; st.live = 'none: ' + String(e && e.message || e).slice(0, 60); }
+      }
+    } else st.live = 'off';
     let pick = chooseLevel({ analysed, hand, want: wantLevel, id: String(track.id) });
     if (pick.source === 'hand') {
       const chk = checkLevel(pick.level);

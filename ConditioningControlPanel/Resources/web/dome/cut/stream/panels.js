@@ -447,10 +447,10 @@ export function createLoadPanel({ THREE, kit, createCanvas, onRetry, onAnother, 
   const blockTop = PAD + 200, blockH = FAIL_LINES * Math.round(textPx('title') * 1.25);
   const H = blockTop + blockH + 40 + rowH + PAD;
   const panel = createPanel({ THREE, createCanvas, width: W, height: H, background: 'card', name: 'cut-load', renderOrder });
-  const st = { title: '', line: COPY.fetching, failed: false, waitStart: false };
+  const st = { title: '', line: COPY.fetching, failed: false, waitStart: false, heading: '' };   // pass 30 (lane LIVE): heading, the waiting card's own title
   const meterY = blockTop + Math.round(blockH / 2) - 60;
   const head = panel.add(paint({ x: 0, y: 0, w: W, h: H - rowH - PAD - 20, key: '', draw: (c) => {
-    drawText(c, st.failed ? COPY.failed : st.waitStart ? COPY.start : COPY.loading, W / 2, PAD + 50, { px: textPx('title'), weight: 800, color: COLORS.hudText, align: 'center', maxW: W - PAD * 2 });
+    drawText(c, st.failed ? COPY.failed : st.waitStart ? COPY.start : st.heading || COPY.loading, W / 2, PAD + 50, { px: textPx('title'), weight: 800, color: COLORS.hudText, align: 'center', maxW: W - PAD * 2 });
     drawText(c, st.title, W / 2, PAD + 140, { px: textPx('body'), weight: 600, color: '#ffffff', align: 'center', maxW: W - PAD * 2 });
     if (st.failed) {
       c.save();
@@ -469,18 +469,19 @@ export function createLoadPanel({ THREE, kit, createCanvas, onRetry, onAnother, 
   const other = panel.add(button({ x: W / 2 + 20, y: H - PAD - rowH, w: bw, h: rowH, label: COPY.another, visible: false, onPress: () => onAnother && onAnother() }));
   const start = panel.add(button({ x: (W - bw * 1.4) / 2, y: H - PAD - rowH, w: bw * 1.4, h: rowH, label: COPY.start, primary: true, visible: false, onPress: () => onStart && onStart() }));
   function sync() {
-    head.set({ key: `${st.title}|${st.line}|${st.failed}|${st.waitStart}` });
+    head.set({ key: `${st.title}|${st.line}|${st.failed}|${st.waitStart}|${st.heading}` });
     meter.set({ visible: !st.failed && !st.waitStart });
     retry.set({ visible: st.failed }); other.set({ visible: st.failed });
     start.set({ visible: st.waitStart });
   }
   return {
     panel,
-    set({ title, line, progress, failed, waitStart } = {}) {
+    set({ title, line, progress, failed, waitStart, heading } = {}) {
       if (title !== undefined) st.title = String(title || '');
       if (line !== undefined) st.line = String(line || '');
       if (failed !== undefined) st.failed = !!failed;
       if (waitStart !== undefined) st.waitStart = !!waitStart;
+      if (heading !== undefined) st.heading = String(heading || '');
       if (progress !== undefined) meter.set({ value: progress });
       sync();
     },
