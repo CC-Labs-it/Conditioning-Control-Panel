@@ -195,7 +195,7 @@ import {
   farStart, approachShare, flashOut, figureBow, figureSalt, CARD_GROW, nudgeM,
 } from './rules.js';
 import { createShots, streakK, popScale, flightTime, FEEL } from './shotFx.js';   // pass 15 (JUICE): the shot you can see, and the feel table
-import { BUFF, CHAIN, PIERCE, aimWide, snapDelay, rushTarget, approach, ease, chainNear, pierceAt, createStream } from './buff.js';   // pass 20 (BUFF): Rush's shots
+import { BUFF, CHAIN, PIERCE, aimWide, snapDelay, rushTarget, approach, ease, chainNear, pierceAt, createStream, arcJag } from './buff.js';   // pass 20 (BUFF): Rush's shots
 import { createArcs, handGlow, drawName, whiteGold } from './buffFx.js';
 import { createChainCount } from './chainFx.js';   // pass 27 (CHAIN): the count at a target a chain pops
 import { createPictures } from './pictures.js';
@@ -1378,13 +1378,26 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   // every STREAM.stepBeats of the grid, 'shot' with auto). Every target a buff takes goes through landShot, the one
   // place a shot that reached a target destroys it (in a hold the Stillness marks it there instead), and a chain starts
   // only from a target actually destroyed ('pop', 'cut', 'wordcut'). No Stream shot fires by itself in a hold.
-  const arcs = createArcs({ THREE });
+  // pass 33 (ARC, "Light where it lands"): as a chain's arc reaches the target it pops, a few sparks fall from the strike
+  // point (the sprite layer's own motes: no draw of their own; buffFx.js never calls this at low motion). Each spark's
+  // numbers come from the arc's seed, so the targets and the hits draw as before.
+  function chainSparks(p, seed) {
+    const k = Math.sqrt(farK(distEye(p)));
+    for (let q = 0; q < BUFF.chainSparks; q++) {
+      const a = arcJag(seed + 401, q) * Math.PI * 2, sp = 0.12 + 0.2 * arcJag(seed + 409, q);
+      mote(p.x, p.y, p.z, Math.cos(a) * sp, 0.05 + 0.22 * arcJag(seed + 419, q), Math.sin(a) * sp,
+        (0.011 + 0.007 * arcJag(seed + 421, q)) * k, q % 2 ? C.white : goldC, 0.8, 0.55 + 0.3 * arcJag(seed + 431, q), 1.2, 1.5);
+    }
+    rush.sparks += BUFF.chainSparks;
+  }
+  const arcs = createArcs({ THREE, onLand: chainSparks });
+  let arcEye = null;
   if (arcs.mesh) field.add(arcs.mesh);
   arcs.setColours(C.white, C.gold);
   const chainCount = createChainCount({ cut }); offs.push(() => chainCount.dispose());   // pass 27 (CHAIN)
   const stream = createStream();
   const probeHold = { on: false, hand: 'right', o: V(), d: V() };
-  const rush = { k: 0, hand: 'right', nameAge: -1, nameKind: null, pierces: 0, pierced: 0, chains: 0, streams: 0, snapped: 0 };
+  const rush = { k: 0, hand: 'right', nameAge: -1, nameKind: null, pierces: 0, pierced: 0, chains: 0, streams: 0, snapped: 0, sparks: 0 };
   const goldC = [0, 0, 0], _ac = [0, 0, 0];
   const marked = (type, id) => !!(cut.marked && cut.marked(type, id));
   function aimWideNow() { return cut.flowOn && !cut.theater && cut.mult ? aimWide(cut.mult.step) : 1; }
@@ -1488,7 +1501,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     lines.setSolid(k, goldC);
     if (rush.nameAge >= 0) rush.nameAge += step;
     for (const f of flights) if (f.live && f.arc) arcs.aim(f.arc, f.point.x, f.point.y, f.point.z);
-    arcs.step(step, eye);
+    arcs.step(step, arcEye || eye);   // pass 33 (ARC): a probe may pin the eye the arcs are drawn for (api.arcEye)
     void t;
   }
   // ---- pass 21 (lane TEACH): the prompts at the hand (teach.js decides, stepText draws on the text layer) ------------
@@ -2624,6 +2637,8 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     },
     /** Pass 15, for a probe's still: the juice's own clock (shots, sparks, rings, text) at k of real time, 0 holds it. */
     juiceSpeed(k) { juiceK = Math.max(0, Math.min(1, Number(k) || 0)); return juiceK; },
+    /** Pass 33 (ARC): a probe pins the eye the chain arcs are drawn for (a field point), so a still from the side shows the bow; null gives it back. */
+    arcEye(p) { arcEye = p ? { x: Number(p.x) || 0, y: Number(p.y) || 0, z: Number(p.z) || 0 } : null; return arcEye; },
     /** Pass 22 (BLADE), for a probe: the cards' own look clock (a shatter, a slice) at k of real time. */
     cardSpeed(k) { cards.timeScale = k; cardK = cards.timeScale; return cards.timeScale; },   // pass 24: kept under the fx clock
     /** Pass 16, for a probe: where a controller is and points now, in the field ({ valid, o, d }). */
@@ -2633,7 +2648,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
       const B = cut.buff || {};
       return { on: !!B.on, kind: B.kind || null, left: B.left || 0, look: Math.round(rush.k * 1000) / 1000, wide: Math.round(aimWideNow() * 1000) / 1000,
         step: cut.mult ? cut.mult.step : 1, snap: opt.snap, pierces: rush.pierces, pierced: rush.pierced, chains: rush.chains, streams: rush.streams,
-        snapped: rush.snapped, arcs: arcs.stats(), counts: chainCount.stats(), name: rush.nameAge >= 0 ? rush.nameKind : null, held: probeHold.on };
+        snapped: rush.snapped, sparks: rush.sparks, arcs: arcs.stats(), counts: chainCount.stats(), name: rush.nameAge >= 0 ? rush.nameKind : null, held: probeHold.on };
     },
     /** Pass 20, for a probe: hold the trigger from a hand point at a field point (the press fires at once), or let go. */
     hold(on, point = null, hand = 'right', from = null) {

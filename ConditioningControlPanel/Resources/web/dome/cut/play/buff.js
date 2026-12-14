@@ -62,6 +62,24 @@ export const BUFF = Object.freeze({
   // ---- the count at the popped target ("chain 2"): countS long, in over countInS, out over countOutS, countH metres
   //      tall at a metre from the eye, countUpM above the target (and a little more as it rises)
   countS: 1.1, countInS: 0.3, countOutS: 0.4, countH: 0.058, countNumK: 1.4, countUpM: 0.07, countRiseM: 0.035, counts: 4,
+  // ---- pass 33 (ARC; the owner: "the lightnings look kinda flat tbh", and he picked "Off the wall", "Round, not
+  //      ribbon", "Light where it lands"). Light only, never wider than chainW, never a dark edge.
+  //      OFF THE WALL: the arc bows toward the eye by chainBowK of its length at its middle and each kink sits
+  //      chainDeepK of its length (half of that at least) nearer or farther than the bow, turn about; neither comes
+  //      nearer than chainNearK of the way to the eye.
+  chainBowK: 0.3, chainDeepK: 0.1, chainNearK: 0.25,
+  //      ROUND, NOT RIBBON: chainW is the root's width; the tip is chainTipK of it and chainTipA as bright. Up to
+  //      chainBranches thin branches of chainBranchSegs pieces leave the arc at its kinks, chainBranchW of the arc's
+  //      width there, chainBranchLen (+ chainBranchLenK) of its length long, held chainBranchHoldS, gone in
+  //      chainBranchOutS.
+  chainTipK: 0.16, chainTipA: 0.75, chainBranches: 3, chainBranchSegs: 3, chainBranchW: 0.5, chainBranchA: 0.8,
+  chainBranchLen: 0.14, chainBranchLenK: 0.1, chainBranchHoldS: 0.12, chainBranchOutS: 0.4,
+  //      LIGHT WHERE IT LANDS: a soft glow on the target the arc pops, chainBloomDeg degrees across to the eye (6 at
+  //      most), chainBloomA at its fullest (light only), up over chainRunS as the arc runs in (0.34 s, never faster
+  //      than 0.3), held chainBloomHoldS, down over chainBloomOutS; at low motion chainBloomLowK as strong and down
+  //      over chainBloomLowOutS. chainSparks sparks fall from the strike point (none at low motion).
+  chainBloomDeg: 5.5, chainBloomA: 0.5, chainBloomLowK: 0.6, chainBloomHoldS: 0.06, chainBloomOutS: 0.45, chainBloomLowOutS: 0.8,
+  chainSparks: 4,
   // ---- sounds on the grid (option snap): the next quarter of a beat
   snapFrac: 0.25,
 });
@@ -185,6 +203,69 @@ export function arcJag(seed, i) {
   h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
   h = (h ^ (h >>> 12)) >>> 0;
   return h / 4294967296;
+}
+
+/** Pass 33 (ARC): the share of the root's width the chain arc has at s (0..1 along it): full at the shot target, a hair at the popped one. */
+export function chainTaper(s) { return BUFF.chainTipK + (1 - BUFF.chainTipK) * Math.pow(1 - clamp01(s), 1.3); }
+/** Pass 33: a branch that leaves the arc at s, at age a: 1 while it holds (from the moment the head passes), 0 once it has died out. */
+export function chainBranch(a, s, low = false) {
+  const at = low ? 0 : BUFF.chainRunS * (1 - Math.sqrt(1 - clamp01(s)));
+  return 1 - ease((a - at - BUFF.chainBranchHoldS) / BUFF.chainBranchOutS);
+}
+/** Pass 33: the glow on the target the arc pops, at age a (s): up as the arc runs in, fullest as it lands, then down. Softer and slower at low motion. */
+export function chainBloom(a, low = false) {
+  if (!(a >= 0)) return 0;
+  const peak = BUFF.chainBloomA * (low ? BUFF.chainBloomLowK : 1);
+  const out = low ? BUFF.chainBloomLowOutS : BUFF.chainBloomOutS;
+  return peak * ease(a / BUFF.chainRunS) * (1 - ease((a - BUFF.chainRunS - BUFF.chainBloomHoldS) / out));
+}
+/** Pass 33: an empty path for chainPath to write (no allocation after this). */
+export function chainPathNew(segs = BUFF.arcSegs) {
+  const n = segs + 1;
+  return { segs, x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n), side: new Float32Array(n), deep: new Float32Array(n),
+    knot: new Float32Array(n), len: 0, dist: 0, bow: 0, dx: 0, dy: 0, dz: 0, ux: 0, uy: 0, uz: 0, vx: 0, vy: 0, vz: 0 };
+}
+/**
+ * Pass 33 (ARC, "Off the wall"): the chain arc's path from `from` to `to` as the eye sees it, into out (chainPathNew).
+ * side[i] is each point's stray across the view (the same zigzag as before this pass), deep[i] how far it sits TOWARD
+ * the eye from the straight line (metres): the bow (a half sine, out.bow at the middle) and, turn about, each kink
+ * nearer or farther than the bow. Both are 0 at the two ends, so the arc still meets its two targets. knot[i] is how
+ * sharp the kink at i is, 0..1 (the shader's brighter knots). u is across the view, v toward the eye, d along the line.
+ */
+export function chainPath(from, to, eye, seed, twitch, out) {
+  const segs = out.segs;
+  let dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+  const len = Math.hypot(dx, dy, dz) || 1e-3;
+  dx /= len; dy /= len; dz /= len;
+  const ex = (from.x + to.x) / 2 - eye.x, ey = (from.y + to.y) / 2 - eye.y, ez = (from.z + to.z) / 2 - eye.z;
+  const dist = Math.hypot(ex, ey, ez);
+  let ux = dy * ez - dz * ey, uy = dz * ex - dx * ez, uz = dx * ey - dy * ex;
+  const ul = Math.hypot(ux, uy, uz) || 1; ux /= ul; uy /= ul; uz /= ul;
+  const vx = dy * uz - dz * uy, vy = dz * ux - dx * uz, vz = dx * uy - dy * ux;   // square to the line, toward the eye
+  const J = BUFF.chainJag * len;
+  const bow = Math.min(BUFF.chainBowK * len, BUFF.chainNearK * dist);
+  const D = Math.min(BUFF.chainDeepK * len, BUFF.chainNearK * 0.4 * dist);
+  const sd = (seed | 0) + (twitch | 0) * 977;
+  for (let i = 0; i <= segs; i++) {
+    const s = i / segs, env = Math.sin(Math.PI * s);
+    const side = (arcJag(sd, i) - 0.5) * 2 * J * env;
+    const deep = (bow + (i & 1 ? 1 : -1) * (0.5 + 0.5 * arcJag(sd + 31, i)) * D) * env;
+    out.side[i] = side; out.deep[i] = deep;
+    out.x[i] = from.x + dx * len * s + ux * side + vx * deep;
+    out.y[i] = from.y + dy * len * s + uy * side + vy * deep;
+    out.z[i] = from.z + dz * len * s + uz * side + vz * deep;
+  }
+  out.side[0] = 0; out.deep[0] = 0; out.side[segs] = 0; out.deep[segs] = 0;
+  out.x[0] = from.x; out.y[0] = from.y; out.z[0] = from.z; out.x[segs] = to.x; out.y[segs] = to.y; out.z[segs] = to.z;
+  const norm = 1.2 * Math.hypot(J, D) || 1;
+  out.knot[0] = 0; out.knot[segs] = 0;
+  for (let i = 1; i < segs; i++) {
+    const bs = out.side[i] - (out.side[i - 1] + out.side[i + 1]) / 2, bd = out.deep[i] - (out.deep[i - 1] + out.deep[i + 1]) / 2;
+    out.knot[i] = clamp01(Math.hypot(bs, bd) / norm);
+  }
+  out.len = len; out.dist = dist; out.bow = bow;
+  out.dx = dx; out.dy = dy; out.dz = dz; out.ux = ux; out.uy = uy; out.uz = uz; out.vx = vx; out.vy = vy; out.vz = vz;
+  return out;
 }
 
 /** The distance from a to b if it is within reach (CHAIN.reachM), else Infinity: the chain's pick. */
