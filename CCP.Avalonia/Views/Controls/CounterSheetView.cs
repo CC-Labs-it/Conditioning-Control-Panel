@@ -159,6 +159,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _cardWatch.Tick += (_, _) => { if (_down) HideCards(); else _cardWatch.Stop(); };
             WirePage();
             SizeChanged += (_, _) => OnResized();
+            _pageSlot.SizeChanged += (_, _) => OnPageSlotResized();
             door.PropertyChanged += (_, e) =>
             {
                 if (e.Property != Visual.IsVisibleProperty) return;
@@ -576,6 +577,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             if (!PlaceSlot()) { _wantsClose?.Invoke("no-room"); return; }
             Apply();
             OnLanded();
+        }
+
+        /// <summary>Preview bug 52: the page's native shape is sized from the page slot's bounds, but a resize (or an open
+        /// after the window changed size) shapes it before the slot is laid out at its new size, so the shape kept the old
+        /// size and the Dressing Room showed only in a rectangle of it after a maximize. Once layout has the slot's new size,
+        /// the page is shaped again (the shape's own key skips a size that did not change).</summary>
+        private void OnPageSlotResized()
+        {
+            if (_disposed || _page == null || !_down) return;
+            RefreshPage();
         }
 
         private global::Avalonia.Controls.Primitives.AdornerLayer? _adorners;
