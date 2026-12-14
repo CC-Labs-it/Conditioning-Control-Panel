@@ -1822,6 +1822,7 @@
   "monitor_target_primary_only": "Écran principal uniquement",
   "setting_content_monitor": "Afficher le contenu sur",
   "tooltip_content_monitor": "Les écrans que couvrent les flashs, vidéos, subliminaux et superpositions. Choisis un seul moniteur pour tout garder sur un écran - pratique avec le suivi par webcam ou pour laisser un écran libre.",
+  "set2_monitors_game_fullscreen_hint": "Les effets ne peuvent pas s'afficher par-dessus les jeux en plein écran exclusif. Passe le jeu en mode Fenêtré sans Bordure (en général dans ses paramètres vidéo).",
   "set2_general_display_title": "Affichage",
   "monitor_label": "Moniteur",
   "monitor_primary_marker": "Principal",

@@ -1822,6 +1822,7 @@
   "monitor_target_primary_only": "주 모니터만",
   "setting_content_monitor": "콘텐츠 표시 위치",
   "tooltip_content_monitor": "플래시, 영상, 서브리미널, 오버레이가 표시될 화면입니다. 모니터 하나를 선택하면 모든 것이 그 화면에만 표시됩니다(웹캠 추적이나 한 화면을 비워 두고 싶을 때 유용).",
+  "set2_monitors_game_fullscreen_hint": "전체 화면 전용 모드의 게임 위에는 효과를 표시할 수 없어요. 게임을 보더리스 창 모드로 설정하세요(보통 게임의 비디오 설정에 있어요).",
   "set2_general_display_title": "디스플레이",
   "monitor_label": "모니터",
   "monitor_primary_marker": "주 모니터",

@@ -2756,6 +2756,7 @@
   "monitor_target_primary_only": "Primary monitor only",
   "setting_content_monitor": "Show content on",
   "tooltip_content_monitor": "Which screens flashes, videos, subliminals and overlays cover. Pick a single monitor to keep everything on one screen - handy with webcam tracking, or when you want a screen kept free.",
+  "set2_monitors_game_fullscreen_hint": "Effects can't show on top of games in exclusive fullscreen. Set the game to borderless windowed (usually in its video settings).",
   "set2_general_display_title": "Display",
   "monitor_label": "Monitor",
   "monitor_primary_marker": "Primary",

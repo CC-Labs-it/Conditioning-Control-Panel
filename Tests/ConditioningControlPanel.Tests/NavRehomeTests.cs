@@ -84,6 +84,20 @@ public class NavRehomeTests
         MaybeRender(host, "rehome-monitors.png");
     });
 
+    /// <summary>The exclusive-fullscreen line sits directly under the screen picker and wraps.</summary>
+    [Fact]
+    public void MonitorsSectionSaysWhyEffectsMissAnExclusiveFullscreenGame() => OnStaThread(() =>
+    {
+        var section = new MonitorsSettingsSection();
+        Realize(section, 520);
+        var rows = (StackPanel)section.ContentMonitorPicker.Parent;
+        var hint = Assert.IsType<TextBlock>(rows.Children[rows.Children.IndexOf(section.ContentMonitorPicker) + 1]);
+        Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("set2_monitors_game_fullscreen_hint"), hint.Text);
+        Assert.NotEqual("set2_monitors_game_fullscreen_hint", hint.Text);
+        Assert.Equal(TextWrapping.Wrap, hint.TextWrapping);
+        Assert.True(hint.ActualHeight > 0);
+    });
+
     [Fact]
     public void MonitorsSectionWritesTheSameSettingsKeysThePopupDid()
     {
