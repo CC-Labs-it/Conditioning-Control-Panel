@@ -170,4 +170,25 @@ public class InstallerPreviewContractTests
         Assert.Contains("FileExists(ExpandConstant('{app}\\{#WpfExeName}'))", own);
         Assert.Contains("RestartApplications=no", own);
     }
+
+    // Owner, 2026-12-14: the replacing Setup takes the Preview install and its profile copy away, and nothing else.
+    [Fact]
+    public void TheReplacingSetupRemovesThePreviewAndOnlyThePreview()
+    {
+        var pv = Read("installer-preview.iss");
+        var code = Read("installer-avalonia.iss");
+        int start = code.IndexOf("procedure RemovePreviewInstall();", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var body = code.Substring(start, code.IndexOf("#include \"installer-avalonia-code-3.iss\"", start, StringComparison.Ordinal) - start);
+        // The same install the Preview script makes: its AppId and its data folder.
+        Assert.Contains(Directive(pv, "AppId").Substring(1) + "_is1", body);
+        Assert.Contains(@"{localappdata}\" + Define(pv, "PreviewDataFolder") + "'", body);
+        Assert.Contains("/VERYSILENT /SUPPRESSMSGBOXES /NORESTART", body);
+        // One folder is deleted, and it is never the normal profile; no question is asked.
+        Assert.Equal(1, Regex.Matches(body, "DelTree\\(").Count);
+        Assert.DoesNotContain(@"\ConditioningControlPanel'", body);
+        Assert.DoesNotContain("MsgBox", body);
+        // It runs in the post-install step of the same Setup.
+        Assert.Contains("    RemovePreviewInstall();", code.Substring(start + body.Length));
+    }
 }

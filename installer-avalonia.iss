@@ -294,6 +294,38 @@ Type: filesandordirs; Name: "{app}\logs"
 #include "installer-avalonia-code-1.iss"
 // Remove file associations when the task is not selected
 #include "installer-avalonia-code-2.iss"
+// The admin test builds installed a second app beside this one, "Conditioning Control Panel Preview"
+// (installer-preview.iss, AppId {976F1EAC-...}), with a profile copy of its own in
+// %LOCALAPPDATA%\ConditioningControlPanelPreview. This Setup replaces the normal app, so it takes the Preview and
+// its profile copy away without asking (owner, 2026-12-14): one CCP after the upgrade. The normal profile
+// (%LOCALAPPDATA%\ConditioningControlPanel) is never named here.
+procedure RemovePreviewInstall();
+var
+  UninstallKey, Uninstaller, PreviewData: String;
+  ErrorCode: Integer;
+begin
+  UninstallKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{976F1EAC-905E-4FC6-8739-178C80F75054}_is1';
+  Uninstaller := '';
+  if not RegQueryStringValue(HKEY_CURRENT_USER, UninstallKey, 'UninstallString', Uninstaller) then
+    RegQueryStringValue(HKEY_LOCAL_MACHINE, UninstallKey, 'UninstallString', Uninstaller);
+  Uninstaller := RemoveQuotes(Uninstaller);
+  if (Uninstaller <> '') and FileExists(Uninstaller) then
+  begin
+    // Only the Preview runs under this exe name: the normal app is installed as {#MyAppExeName}.
+    ShellExec('', 'taskkill', '/F /IM {#SourceExeName}', '', SW_HIDE, ewWaitUntilTerminated, ErrorCode);
+    Sleep(1000);
+    Exec(Uninstaller, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, ErrorCode);
+    Log('Preview install removed, uninstaller exit ' + IntToStr(ErrorCode));
+  end;
+  // The Preview's own uninstaller keeps its data when it runs silently, so the copy goes here.
+  PreviewData := ExpandConstant('{localappdata}\ConditioningControlPanelPreview');
+  if DirExists(PreviewData) then
+  begin
+    DelTree(PreviewData, True, True, True);
+    Log('Preview profile copy removed: ' + PreviewData);
+  end;
+end;
+
 #include "installer-avalonia-code-3.iss"
 
     // The InfoBeforeFile page showed the browser reset notice, so the app need not repeat it
@@ -302,6 +334,8 @@ Type: filesandordirs; Name: "{app}\logs"
        DirExists(ExpandConstant('{localappdata}\ConditioningControlPanel\browser_data')) then
       if not SaveStringToFile(ExpandConstant('{localappdata}\ConditioningControlPanel\browser-reset.ack.json'), '{}', False) then
         Log('Could not write browser reset acknowledgment');
+
+    RemovePreviewInstall();
 
     if not WizardIsTaskSelected('fileassoc') then
       CleanupFileAssociations();
