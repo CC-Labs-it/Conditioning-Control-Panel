@@ -69,8 +69,8 @@ export const FIT_COPY = Object.freeze({
   distance: Object.freeze({ label: 'distance', near: 'nearer', standard: 'usual', back: 'further', far: 'far back' }),
   size: Object.freeze({ label: 'size', smaller: 'smaller', small: 'small', standard: 'usual', bigger: 'bigger' }),
   tilt: Object.freeze({ label: 'tilt', lower: 'lower', standard: 'usual', higher: 'higher', lying: 'overhead' }),
-  hint: 'these rows move the video screen, and this headset remembers where you put it',
-  reset: 'put the video screen back where it was',
+  hint: 'these rows move the video screen, and the headset remembers the place you choose for the video screen',
+  reset: 'put the video screen back in the starting place',
 });
 
 /** Row key in the options menu -> fit row. */
