@@ -65,11 +65,14 @@ public class AvatarTubeSmokeProofTests
                 a.Transitions = b.Transitions = null;
                 var active = tube.FindControl<Image>(tube.RainActiveImageName)!; (ReferenceEquals(active, a) ? b : a).Opacity = 0; active.Opacity = 1;
             }
-            void At(RainClipPlayer? p, int frame)
+            void At(RainClipPlayer? p, int frame)   // steps a player frame by frame up to an absolute frame (past the end: it completes)
             {
-                if (p == null) return;
-                long t0 = p.FrameStarted, at = t0 + frame * 1000L / 24;
-                p.Now = () => at; p.Tick(at);
+                for (int i = 0; p != null && i < 400 && !p.IsComplete && (p.FrameIndex < frame || frame >= p.FrameCount); i++)
+                {
+                    long at = p.FrameStarted + 1000 / 12 + 1;
+                    p.Now = () => at; p.Tick(at);
+                    if (p.FrameIndex >= frame && frame < p.FrameCount) break;
+                }
             }
             void Settle(double herOpacity)
             {
@@ -91,7 +94,7 @@ public class AvatarTubeSmokeProofTests
             await tube.SmokeSettled;
             At(tube.SmokeShotPlayer, 14); Settle(1);
             Save("21-rolling-in.png");
-            At(tube.SmokeShotPlayer, 40);   // the roll in ends: the loop takes over, she fades under the cover
+            At(tube.SmokeShotPlayer, 999);   // the roll in ends: the loop takes over, she fades under the cover
             await tube.SmokeSettled;
             Settle(0);
             Save("22-full-cover.png");
@@ -103,13 +106,13 @@ public class AvatarTubeSmokeProofTests
             tube.OnDressingRoomClosedForSmoke(DressingRoomHost.CloseBack);
             Dispatcher.UIThread.RunJobs();
             await tube.SmokeSettled;
-            At(tube.SmokeLoopPlayer, 200);   // the loop's turn ends: the clear starts on loop frame 0
+            At(tube.SmokeLoopPlayer, 999);   // the loop's turn ends: the clear starts on loop frame 0
             Dispatcher.UIThread.RunJobs();
-            At(tube.SmokeShotPlayer, 16); Settle(1);
+            At(tube.SmokeShotPlayer, 14); Settle(1);
             Save("23-clearing.png");
-            At(tube.SmokeShotPlayer, 30);
+            At(tube.SmokeShotPlayer, 24);
             Save("23b-clearing.png");
-            At(tube.SmokeShotPlayer, 80);
+            At(tube.SmokeShotPlayer, 999);
             Dispatcher.UIThread.RunJobs();
             Save("24-after.png");
 
