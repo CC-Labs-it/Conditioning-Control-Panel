@@ -161,23 +161,80 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             return true;
         }
 
+        // XWindowAttributes offsets on 64-bit Linux (matching Platform/X11BrowserCopyThumb.cs).
+        [StructLayout(LayoutKind.Explicit, Size = 136)]
+        private struct X11WindowAttrs
+        {
+            [FieldOffset(0)] public int X;
+            [FieldOffset(4)] public int Y;
+            [FieldOffset(8)] public int Width;
+            [FieldOffset(12)] public int Height;
+            [FieldOffset(92)] public int MapState;
+        }
+
         private static bool ReadX11WindowAttrs(IntPtr display, IntPtr window, out int x, out int y, out int width, out int height, out int mapState)
         {
-            x = y = width = height = mapState = 0;
-            // XWindowAttributes offsets on 64-bit Linux (matching Platform/X11BrowserCopyThumb.cs).
-            const int size = 136, offX = 0, offY = 4, offWidth = 8, offHeight = 12, offMapState = 92;
-            var p = Marshal.AllocHGlobal(size);
-            try
+            if (XGetWindowAttributes(display, window, out var attrs) == 0)
             {
-                if (XGetWindowAttributes(display, window, p) == 0) return false;
-                x = Marshal.ReadInt32(p, offX);
-                y = Marshal.ReadInt32(p, offY);
-                width = Marshal.ReadInt32(p, offWidth);
-                height = Marshal.ReadInt32(p, offHeight);
-                mapState = Marshal.ReadInt32(p, offMapState);
-                return true;
+                x = y = width = height = mapState = 0;
+                return false;
             }
-            finally { Marshal.FreeHGlobal(p); }
+            x = attrs.X;
+            y = attrs.Y;
+            width = attrs.Width;
+            height = attrs.Height;
+            mapState = attrs.MapState;
+            return true;
+        }
+
+        /// <summary>Coalesces repeated resize resyncs per WebKitWebView so rapid window drags or tab switches
+        /// queue at most one GLib idle callback per view and always apply the latest dimensions.</summary>
+        internal sealed class GtkResizeCoalescer
+        {
+            private readonly object _gate = new();
+            private readonly Dictionary<IntPtr, Pending> _pending = new();
+
+            internal sealed class Pending
+            {
+                public IntPtr View;
+                public int HolderWidth;
+                public int HolderHeight;
+            }
+
+            internal Pending? EnqueueOrUpdate(IntPtr view, int holderWidth, int holderHeight)
+            {
+                lock (_gate)
+                {
+                    if (_pending.TryGetValue(view, out var existing))
+                    {
+                        existing.HolderWidth = holderWidth;
+                        existing.HolderHeight = holderHeight;
+                        return null;
+                    }
+                    var entry = new Pending { View = view, HolderWidth = holderWidth, HolderHeight = holderHeight };
+                    _pending[view] = entry;
+                    return entry;
+                }
+            }
+
+            internal (int Width, int Height) Take(IntPtr view, Pending entry)
+            {
+                lock (_gate)
+                {
+                    if (_pending.TryGetValue(view, out var current) && ReferenceEquals(current, entry))
+                        _pending.Remove(view);
+                    return (entry.HolderWidth, entry.HolderHeight);
+                }
+            }
+
+            internal void Cancel(IntPtr view, Pending entry)
+            {
+                lock (_gate)
+                {
+                    if (_pending.TryGetValue(view, out var current) && ReferenceEquals(current, entry))
+                        _pending.Remove(view);
+                }
+            }
         }
 
         private static class GtkResize
@@ -191,21 +248,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void ResizeFn(IntPtr win, int w, int h);
 
             private sealed record Api(IdleAdd Enqueue, Fn1 GetToplevel, Fn1Int IsToplevel, Fn1Int GetScaleFactor, GetSizeFn GetSize, ResizeFn Resize, Fn1 Ref, Fn1Void Unref);
-            private sealed record Request(IntPtr View, int HolderWidth, int HolderHeight, Api Api);
+            private sealed record Request(GtkResizeCoalescer.Pending Entry, Api Api);
             private static Api? _api;
+            private static readonly GtkResizeCoalescer Coalescer = new();
             private static readonly SourceFunc Apply = OnIdle;
 
             internal static void Queue(IntPtr view, int holderWidth, int holderHeight)
             {
                 var api = _api ??= Load();
                 if (api == null) return;
+                var entry = Coalescer.EnqueueOrUpdate(view, holderWidth, holderHeight);
+                if (entry == null) return;
                 api.Ref(view);
-                var state = GCHandle.Alloc(new Request(view, holderWidth, holderHeight, api));
+                var state = GCHandle.Alloc(new Request(entry, api));
                 try
                 {
                     if (api.Enqueue(Apply, GCHandle.ToIntPtr(state)) != 0) return;
                 }
-                catch { state.Free(); api.Unref(view); throw; }
+                catch
+                {
+                    Coalescer.Cancel(view, entry);
+                    state.Free();
+                    api.Unref(view);
+                    throw;
+                }
+                Coalescer.Cancel(view, entry);
                 state.Free();
                 api.Unref(view);
             }
@@ -233,12 +300,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             {
                 var state = GCHandle.FromIntPtr(data);
                 var r = (Request)state.Target!;
+                var view = r.Entry.View;
+                var (holderW, holderH) = Coalescer.Take(view, r.Entry);
                 try
                 {
-                    var toplevel = r.Api.GetToplevel(r.View);
+                    var toplevel = r.Api.GetToplevel(view);
                     if (toplevel != IntPtr.Zero && r.Api.IsToplevel(toplevel) != 0)
                     {
-                        var (targetW, targetH) = GtkWindowSizeForHolder(r.HolderWidth, r.HolderHeight, r.Api.GetScaleFactor(toplevel));
+                        var (targetW, targetH) = GtkWindowSizeForHolder(holderW, holderH, r.Api.GetScaleFactor(toplevel));
                         r.Api.GetSize(toplevel, out var curW, out var curH);
                         if (NeedsLinuxResize(curW, curH, targetW, targetH))
                         {
@@ -248,7 +317,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                     }
                 }
                 catch (Exception ex) { Log.Debug("WebHost: GTK bounds resync failed: {E}", ex.Message); }
-                finally { r.Api.Unref(r.View); state.Free(); }
+                finally { r.Api.Unref(view); state.Free(); }
                 return 0;
             }
         }
@@ -257,7 +326,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         [DllImport("libX11.so.6")] private static extern int XFlush(IntPtr display);
         [DllImport("libX11.so.6")] private static extern int XFree(IntPtr data);
         [DllImport("libX11.so.6")] private static extern int XQueryTree(IntPtr display, IntPtr window, out IntPtr root, out IntPtr parent, out IntPtr children, out uint count);
-        [DllImport("libX11.so.6")] private static extern int XGetWindowAttributes(IntPtr display, IntPtr window, IntPtr attributes);
+        [DllImport("libX11.so.6")] private static extern int XGetWindowAttributes(IntPtr display, IntPtr window, out X11WindowAttrs attributes);
         [DllImport("libX11.so.6")] private static extern int XMoveResizeWindow(IntPtr display, IntPtr window, int x, int y, uint width, uint height);
 
         // ICoreWebView2Controller: IUnknown (0-2), get_IsVisible 3, put_IsVisible 4, get_Bounds 5, put_Bounds 6,

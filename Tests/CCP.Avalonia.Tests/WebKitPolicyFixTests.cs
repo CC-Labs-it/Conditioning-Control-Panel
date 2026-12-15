@@ -183,4 +183,34 @@ public sealed class WebKitPolicyFixTests
         Assert.True(WebHost.NeedsLinuxResize(500, 350, 1200, 800));
         Assert.False(WebHost.NeedsLinuxResize(500, 350, 0, 800));
     }
+
+    [Fact]
+    public void LinuxGtkResizeCoalescer_CoalescesRapidBurstToSingleIdleWithLatestSize()
+    {
+        var coalescer = new WebHost.GtkResizeCoalescer();
+        var viewA = (IntPtr)0x1001;
+        var viewB = (IntPtr)0x2002;
+
+        // First request schedules a GLib idle callback; subsequent burst updates in place without re-enqueuing.
+        var first = coalescer.EnqueueOrUpdate(viewA, 800, 600);
+        Assert.NotNull(first);
+        for (int i = 1; i <= 50; i++)
+            Assert.Null(coalescer.EnqueueOrUpdate(viewA, 800 + i * 10, 600 + i * 5));
+
+        // Independent view schedules its own idle callback without colliding.
+        var other = coalescer.EnqueueOrUpdate(viewB, 1280, 720);
+        Assert.NotNull(other);
+
+        // Taking delivers the final coalesced dimensions and frees the slot for future resizes.
+        Assert.Equal((1300, 850), coalescer.Take(viewA, first!));
+        Assert.Equal((1280, 720), coalescer.Take(viewB, other!));
+
+        // Cancel clears a failed enqueue so subsequent resizes can still schedule.
+        var failed = coalescer.EnqueueOrUpdate(viewA, 900, 700);
+        Assert.NotNull(failed);
+        coalescer.Cancel(viewA, failed!);
+        var retry = coalescer.EnqueueOrUpdate(viewA, 950, 750);
+        Assert.NotNull(retry);
+        Assert.Equal((950, 750), coalescer.Take(viewA, retry!));
+    }
 }
