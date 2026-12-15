@@ -7,7 +7,7 @@
 export const HAIR_PULL_CM = {
   santa_dress: 5,
   harness_ruffle: 4,
-  harness_collar: 2.5,
+  harness_collar: 0, // its cape lies over her hair at the back: any pull shows patches of hair through it
   collar_top: 2.5,
   kiera_jumper: 2.5,
   nurse_dress: 2.5,
