@@ -18,6 +18,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createLook } from '../stage/look.js';
 import { createHairSim, HAIR_PARAMS } from './hairsim.js';
 import { dyePiece, dyeRule, loadDyeMask } from '../stage/dye.js';
+import { placementFor, placementKey } from './placement.js';
 
 const BUILD = new URL('../../build/', import.meta.url);
 const HEX = /^#?[0-9a-f]{6}$/i;
@@ -172,7 +173,42 @@ export function createAddons(ctx) {
     // Its shaders are built off the main thread before it is first drawn (the room passes prepare).
     if (ctx.prepare) { try { await ctx.prepare(group); } catch { /* built on its first frame */ } }
     loaded[kind].set(id, rec);
+    if (kind === 'wear') placeByHair(rec);
     return rec;
+  }
+
+  // A head piece whose index entry has `byHair` (placement.js) moves to the placement of the worn hairstyle. The move
+  // is made on the vertices in her bind space: a skinned mesh's own transform is cancelled by its bind matrix. The
+  // built positions and normals are kept, so every change starts from the file and repeated changes never drift.
+  function placeByHair(rec) {
+    if (!rec?.entry?.byHair) return;
+    const m = placementFor(rec.entry, state.hair);
+    const key = placementKey(m);
+    if (rec.placed === key) return;
+    rec.placed = key;
+    const move = m ? new THREE.Matrix4().fromArray(m) : null;
+    const v = new THREE.Vector3();
+    for (const mesh of rec.meshes) {
+      const g = mesh.geometry;
+      const pos = g.attributes.position;
+      const nor = g.attributes.normal;
+      g.userData.builtPos ??= pos.array.slice();
+      if (nor) g.userData.builtNor ??= nor.array.slice();
+      pos.array.set(g.userData.builtPos);
+      if (nor) nor.array.set(g.userData.builtNor);
+      if (move) {
+        // bindMatrix itself, inverted: in "attached" mode three.js keeps bindMatrixInverse equal to the mesh's current
+        // world matrix inverse, so once she stands lifted in the scene it no longer undoes the bind matrix
+        const local = new THREE.Matrix4().copy(mesh.bindMatrix).invert().multiply(move).multiply(mesh.bindMatrix);
+        const turn = new THREE.Matrix3().getNormalMatrix(local);
+        for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(local); pos.setXYZ(i, v.x, v.y, v.z); }
+        if (nor) for (let i = 0; i < nor.count; i++) { v.fromBufferAttribute(nor, i).applyMatrix3(turn).normalize(); nor.setXYZ(i, v.x, v.y, v.z); }
+      }
+      pos.needsUpdate = true;
+      if (nor) nor.needsUpdate = true;
+      g.computeBoundingBox();
+      g.computeBoundingSphere();
+    }
   }
 
   // ----- what shows
@@ -180,6 +216,7 @@ export function createAddons(ctx) {
   function applyHair() {
     for (const [id, rec] of loaded.hair) rec.group.visible = id === state.hair;
     parts.setHair(state.hair ? '__bought__' : builtInHair);
+    for (const w of loaded.wear.values()) placeByHair(w);
     const rec = hairEntry();
     if (rec?.sim) { if (motion.enabled) rec.sim.reset(); else rec.sim.rest(); }
     motion.last = null;

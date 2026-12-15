@@ -178,7 +178,7 @@ const filterOf = (slot) => (slot === 'full' ? 'dress' : isUnder(slot) ? 'under' 
 // What the picture of a piece shows: centre as a share of her height, metres covered, degrees round her.
 const VIEW = {
   top: { y: 0.71, span: 0.74 }, dress: { y: 0.6, span: 1.18 }, full: { y: 0.52, span: 2.0 }, bottom: { y: 0.36, span: 1.2 }, legs: { y: 0.27, span: 1.05 },
-  shoes: { y: 0.07, span: 0.44, yaw: 30 }, hands: { y: 0.49, span: 0.8 }, belt: { y: 0.585, span: 0.52 }, neck: { y: 0.84, span: 0.4 }, ears: { y: 0.9, span: 0.3, yaw: 42 },
+  shoes: { y: 0.07, span: 0.44, yaw: 30 }, hands: { y: 0.49, span: 0.8 }, belt: { y: 0.585, span: 0.52 }, neck: { y: 0.84, span: 0.4 }, ears: { y: 0.9, span: 0.3, yaw: 42 }, head: { y: 0.94, span: 0.42, yaw: 20 },
   utop: { y: 0.72, span: 0.56 }, ubot: { y: 0.515, span: 0.52 }, uset: { y: 0.62, span: 0.95 }, other: { y: 0.52, span: 2.0 },
   hair: { y: 0.855, span: 0.62, yaw: 24 }, shape: { y: 0.63, span: 1.1, aspect: 0.75, px: 300 }, look: { y: 0.515, span: 2.02, aspect: 0.75, px: 300 }, face: { y: 0.915, span: 0.34, yaw: 10 },
 };
@@ -386,7 +386,7 @@ function react(kind) {
 // ============================================================ stage effects (each one comes in and goes out by itself)
 const fx = $('fx');
 const BONE = { top: ['spine_04', 0], dress: ['spine_03', 0], full: ['spine_03', 0], bottom: ['pelvis', -0.12], legs: ['calf_l', 0], shoes: ['foot_l', 0], hands: ['hand_r', 0],
-  belt: ['pelvis', 0.06], neck: ['neck_01', 0], ears: ['head', 0.04], utop: ['spine_04', 0], ubot: ['pelvis', 0], uset: ['spine_02', 0], other: ['spine_03', 0], hair: ['head', 0.12] };
+  belt: ['pelvis', 0.06], neck: ['neck_01', 0], ears: ['head', 0.04], head: ['head', 0.14], utop: ['spine_04', 0], ubot: ['pelvis', 0], uset: ['spine_02', 0], other: ['spine_03', 0], hair: ['head', 0.12] };
 function pointFor(slot) {
   const [b, lift] = BONE[slot] || BONE.other;
   return st.project(b, lift) || { x: fx.clientWidth / 2, y: fx.clientHeight / 2 };

@@ -4,8 +4,9 @@
 
 // The slot a piece fills, from the slot its file names.
 export const SLOT = { top: 'top', bottom: 'bottom', dress: 'dress', full: 'full', legwear: 'legs', legs: 'legs', feet: 'shoes', shoes: 'shoes',
-  hands: 'hands', belt: 'belt', neck: 'neck', ears: 'ears', under_top: 'utop', underwear_top: 'utop', under_bottom: 'ubot', underwear_bottom: 'ubot', underwear: 'uset' };
-// What a piece in a slot replaces, and what a piece of underwear put on takes off because it would hide it.
+  hands: 'hands', belt: 'belt', neck: 'neck', ears: 'ears', head: 'head', under_top: 'utop', underwear_top: 'utop', under_bottom: 'ubot', underwear_bottom: 'ubot', underwear: 'uset' };
+// What a piece in a slot replaces, and what a piece of underwear put on takes off because it would hide it. A slot not
+// listed here replaces only its own kind: one hat, head band or pair of ears on her head at a time (slot head, 2026-12-15).
 export const CLASH = { top: ['top', 'dress', 'full'], bottom: ['bottom', 'dress', 'full'], dress: ['dress', 'top', 'bottom', 'full'], full: ['full', 'dress', 'top', 'bottom'],
   utop: ['utop', 'uset'], ubot: ['ubot', 'uset'], uset: ['uset', 'utop', 'ubot'] };
 export const UNCOVER = { utop: ['top', 'dress', 'full'], ubot: ['bottom', 'dress', 'full'], uset: ['top', 'bottom', 'dress', 'full'] };
