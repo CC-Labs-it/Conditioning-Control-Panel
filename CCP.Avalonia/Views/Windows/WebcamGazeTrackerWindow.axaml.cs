@@ -4,7 +4,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
@@ -30,6 +32,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private readonly Ellipse _dot;
         private readonly TextBlock _txtCoords, _txtErrorDetail;
         private readonly Border _errorPanel;
+        private readonly Button _btnErrorClose;
 
         public WebcamGazeTrackerWindow()
         {
@@ -41,15 +44,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _txtCoords = this.FindControl<TextBlock>("TxtCoords")!;
             _txtErrorDetail = this.FindControl<TextBlock>("TxtErrorDetail")!;
             _errorPanel = this.FindControl<Border>("ErrorPanel")!;
+            _btnErrorClose = this.FindControl<Button>("BtnErrorClose")!;
 
             this.FindControl<Button>("BtnClose")!.Click += (_, _) => Close();
-            this.FindControl<Button>("BtnErrorClose")!.Click += (_, _) => Close();
-            KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
+            _btnErrorClose.Click += (_, _) => Close();
+            AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
+        }
+
+        private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Escape) return;
+            e.Handled = true;
+            Close();
         }
 
         protected override void OnOpened(EventArgs e)
         {
             base.OnOpened(e);
+            WebcamCalibrationWindow.ReconcileMonitorBounds(this, enterFullScreen: true);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (IsVisible) WebcamCalibrationWindow.ReconcileMonitorBounds(this, enterFullScreen: true);
+            }, DispatcherPriority.Loaded);
+            Activate();
+            Focus();
 
             var tracker = WebcamTracker.Instance;
             if (!tracker.IsRunning)
@@ -110,6 +128,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _dotCanvas.IsVisible = false;
             _txtErrorDetail.Text = detail;
             _errorPanel.IsVisible = true;
+            _btnErrorClose.Focus();
         }
     }
 }

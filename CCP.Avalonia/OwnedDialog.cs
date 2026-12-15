@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -39,5 +40,53 @@ namespace ConditioningControlPanel.Avalonia
         }
 
         public static Task ShowDialogSafe(this Window dialog, Window? owner) => dialog.ShowDialogSafe<object?>(owner);
+
+        /// <summary>On real Linux X11/XWayland, ShowDialog sets WM_TRANSIENT_FOR and _NET_WM_WINDOW_TYPE_DIALOG,
+        /// which causes KWin/Mutter to center the window on the owner's monitor and block fullscreen over panels.
+        /// Showing top-level while disabling the owner keeps modal interaction without WM dialog clamping.
+        /// Windows and headless runs stay on ShowDialogSafe. Tests can override this seam.</summary>
+        internal static Func<bool> UseTopLevelFullscreenDialog = () =>
+            OperatingSystem.IsLinux() && Platform.X11Overlay.IsAvailable;
+
+        public static Task<T> ShowFullscreenDialogSafe<T>(this Window dialog, Window? owner)
+        {
+            if (!UseTopLevelFullscreenDialog()) return dialog.ShowDialogSafe<T>(owner);
+            if (owner is not { IsVisible: true })
+                owner = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?
+                    .Windows.FirstOrDefault(w => w.IsVisible && w.ShowInTaskbar && w != dialog);
+            bool disabledOwner = false;
+            if (owner != null && owner.IsEnabled)
+            {
+                owner.IsEnabled = false;
+                disabledOwner = true;
+            }
+            if (owner == null) dialog.ShowInTaskbar = true;
+            var done = new TaskCompletionSource<T>();
+            EventHandler? onOwnerClosed = null;
+            void RestoreOwner()
+            {
+                if (owner == null) return;
+                if (onOwnerClosed != null) { owner.Closed -= onOwnerClosed; onOwnerClosed = null; }
+                if (disabledOwner) { owner.IsEnabled = true; disabledOwner = false; }
+                if (owner.IsVisible) owner.Activate();
+            }
+            if (owner != null)
+            {
+                onOwnerClosed = (_, _) => { if (dialog.IsVisible) dialog.Close(); };
+                owner.Closed += onOwnerClosed;
+            }
+            dialog.Closed += (_, _) =>
+            {
+                RestoreOwner();
+                done.TrySetResult(DialogResult?.GetValue(dialog) is T r ? r : default!);
+            };
+            try { dialog.Show(); }
+            catch
+            {
+                RestoreOwner();
+                throw;
+            }
+            return done.Task;
+        }
     }
 }

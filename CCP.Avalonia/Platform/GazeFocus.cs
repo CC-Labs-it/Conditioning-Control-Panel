@@ -326,12 +326,15 @@ namespace ConditioningControlPanel.Avalonia.Platform
         // WPF defensive gaze-read clamp: use the target centre; no calibration means fail open.
         internal static bool TargetOnCalibratedScreen(Rect r)
         {
-            if (!CoreSettings.Current.RestrictGazeContentToCalibratedScreen || WebcamTracker.Instance.Calibration?.MonitorBounds?.DeviceName is not { } name) return true;
+            if (!CoreSettings.Current.RestrictGazeContentToCalibratedScreen || WebcamTracker.Instance.Calibration?.MonitorBounds is not { DeviceName: { Length: > 0 } name } bounds) return true;
             // WPF GetCalibratedScreen: an unplugged/unknown calibration fails open.
             foreach (var screen in WebcamScreens.Enumerate())
                 if (string.Equals(WebcamScreens.Name(screen), name, StringComparison.OrdinalIgnoreCase))
                 {
-                    var b = screen.Bounds; var k = screen.Scaling;
+                    var b = screen.Bounds;
+                    // Match GazeToDesktop: use the calibration's DPI scale so XWayland fractional scaling
+                    // (where Screen.Scaling can exceed RenderScaling) does not clip valid targets.
+                    var k = bounds.DpiScale is > 0.25 and < 8.0 ? bounds.DpiScale : (screen.Scaling > 0 ? screen.Scaling : 1.0);
                     return new Rect(b.X / k, b.Y / k, b.Width / k, b.Height / k).Contains(r.Center);
                 }
             return true;

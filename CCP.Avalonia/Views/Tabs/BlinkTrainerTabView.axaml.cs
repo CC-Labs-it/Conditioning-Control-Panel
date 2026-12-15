@@ -750,7 +750,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     }
                     startedHere = true;
                 }
-                await new Windows.WebcamQuickRecalWindow().ShowDialogSafe<bool?>(owner);
+                var quickRecal = new Windows.WebcamQuickRecalWindow();
+                Windows.WebcamCalibrationWindow.PlaceOnCalibratedScreen(quickRecal, owner);
+                await quickRecal.ShowFullscreenDialogSafe<bool?>(owner);
                 if (startedHere) await tracker.StopAsync();
                 Refresh();
             }
