@@ -98,6 +98,8 @@ public sealed class AvatarTubePokeTests
         await rig.Start();
         var tube = rig.Tube;
         tube.TurnClipSource = () => null;
+        // the window fits itself to the screen just after it opens; a point taken before that is somewhere else afterwards
+        for (int still = 0, i = 0; still < 4 && i < 80; i++) { var was = tube.Bounds.Size; await Task.Delay(25); still = tube.Bounds.Size == was ? still + 1 : 0; }
         tube.UpdateLayout();
         var tummy = At(tube, 190, 320);
         string before = tube.RainActiveImageName;
