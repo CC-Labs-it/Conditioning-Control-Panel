@@ -375,9 +375,9 @@ function react(kind) {
   if (kind === 'look') { if (reactN % 2) emote('giggle', true); else emote('blowKiss'); }
   else if (kind === 'bare') act('shy');
   else if (kind === 'hair') emote('headTilt');
-  else if (kind === 'eyes') emote('wink');
+  else if (kind === 'eyes') return; // her eyes and makeup are what the player is looking at: she keeps them open (owner 2026-12-15)
   else if (reactN % 4 === 0) emote('giggle', true);
-  else emote(['headTilt', 'wink', 'nod'][reactN % 3]);
+  else emote(['headTilt', 'nod'][reactN % 2]);
 }
 
 // ============================================================ stage effects (each one comes in and goes out by itself)
