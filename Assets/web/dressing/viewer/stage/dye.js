@@ -23,7 +23,7 @@ export function dyeRule(id, data = DYES) {
   if (!r || r.off) return null;
   return { mode: r.mode === 'main' ? 'main' : 'all', tol: Number.isFinite(r.tol) ? r.tol : 0.16, soft: Number.isFinite(r.soft) ? r.soft : 0.08,
     only: words(r.only), skip: words(r.skip), keepMetal: r.keepMetal !== false, pick: r.pick || 'largest',
-    keepBelow: Number.isFinite(r.keepBelow) ? r.keepBelow : 0 };
+    keepBelow: Number.isFinite(r.keepBelow) ? r.keepBelow : 0, mask: typeof r.mask === 'string' ? r.mask : null };
 }
 /** Whether a material of that piece is coloured (her skin never is; `only` and `skip` name words of the material's own
  *  name: the source name a bought piece's file keeps in its extras, or the name with the 'M_Wear_<piece>_' part cut). */
@@ -67,7 +67,7 @@ export function dyeTexel(c, ref, target) {
 }
 
 const GLSL_HEAD = `
-varying float vDyeKeep;\nuniform float dyeOn;\nuniform vec3 dyeCol;\nuniform vec3 dyeRef;\nuniform float dyeTol;\nuniform float dyeSoft;\nuniform float dyeMain;\nuniform float dyeKeepMetal;
+varying float vDyeKeep;\nuniform float dyeOn;\nuniform vec3 dyeCol;\nuniform vec3 dyeRef;\nuniform float dyeTol;\nuniform float dyeSoft;\nuniform float dyeMain;\nuniform float dyeKeepMetal;\nuniform sampler2D dyeMask;\nuniform float dyeMaskOn;
 vec3 dyeChroma( vec3 c ) { return ( c + 0.01 ) / ( c.r + c.g + c.b + 0.03 ); }
 `;
 const GLSL_BODY = `
@@ -78,6 +78,9 @@ const GLSL_BODY = `
     float dLt = dot( dyeCol, vec3( 0.2126, 0.7152, 0.0722 ) );
     float dDist = 0.12 * abs( log2( ( dLc + 0.02 ) / ( dLr + 0.02 ) ) ) + length( dyeChroma( dc0 ) - dyeChroma( dyeRef ) );
     float dW = mix( 1.0, 1.0 - smoothstep( dyeTol, dyeTol + dyeSoft, dDist ), dyeMain );
+#ifdef USE_MAP
+    if ( dyeMaskOn > 0.5 ) dW = texture2D( dyeMask, vMapUv ).r;   // a painted mask says what is the cloth (rule mask)
+#endif
     dW *= ( 1.0 - dyeKeepMetal * smoothstep( 0.4, 0.75, metalnessFactor ) ) * ( 1.0 - vDyeKeep );
     float dUp = clamp( log2( ( dLt + 0.02 ) / ( dLr + 0.02 ) ) / 4.0, 0.0, 1.0 );
     float dF = pow( ( dLc + 0.003 ) / ( dLr + 0.003 ), 1.0 - 0.7 * dUp );
@@ -159,12 +162,26 @@ export function fabricRef(samples, rule) {
   return cents[pick];
 }
 
+// ---------- painted masks (rule mask: a PNG beside the piece's own textures, R = the part that takes the colour, on the
+// piece's own UVs). Loaded with the piece, before it shows, so the room and the bake colour it in the same frame.
+const MASKS = new Map();   // rule mask path -> texture
+/** Loads a piece's mask once (base: the folder the path is relative to, build/wear/). */
+export async function loadDyeMask(THREE, path, base) {
+  if (!path || MASKS.has(path)) return MASKS.get(path) || null;
+  const t = await new THREE.TextureLoader().loadAsync(new URL(path, base).href);
+  t.flipY = false;                       // glTF UVs
+  t.colorSpace = THREE.NoColorSpace;
+  t.needsUpdate = true;
+  MASKS.set(path, t);
+  return t;
+}
+
 // ---------- three.js side
 /** Makes a material dyeable (once): uniforms in material.userData.dye. Keeps an onBeforeCompile already there. */
 export function dyeable(mat) {
   if (mat.userData.dye) return mat.userData.dye;
   const u = { dyeOn: { value: 0 }, dyeCol: { value: [1, 1, 1] }, dyeRef: { value: [0.5, 0.5, 0.5] }, dyeTol: { value: 0.16 }, dyeSoft: { value: 0.08 },
-    dyeMain: { value: 0 }, dyeKeepMetal: { value: 1 } };
+    dyeMain: { value: 0 }, dyeKeepMetal: { value: 1 }, dyeMask: { value: null }, dyeMaskOn: { value: 0 } };
   const before = mat.onBeforeCompile;
   const key = mat.customProgramCacheKey?.bind(mat);
   mat.onBeforeCompile = (shader, r) => {
@@ -195,6 +212,8 @@ export function setDye(THREE, mat, hex, rule, meshes) {
   u.dyeRef.value = mat.userData.dyeRef;
   u.dyeTol.value = rule.tol; u.dyeSoft.value = rule.soft; u.dyeMain.value = rule.mode === 'main' ? 1 : 0;
   u.dyeKeepMetal.value = rule.keepMetal ? 1 : 0;
+  const mask = rule.mask ? MASKS.get(rule.mask) : null;
+  u.dyeMask.value = mask || null; u.dyeMaskOn.value = mask ? 1 : 0;
   u.dyeOn.value = 1;
 }
 /** Colours every coloured material of one piece (a part's node or a wear piece's group). Materials shared with another

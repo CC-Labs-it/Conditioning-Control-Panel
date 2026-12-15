@@ -20,7 +20,7 @@ namespace ConditioningControlPanel.Services.Companion
     {
         /// <summary>Bump when the baked clips change for the same look (the bake page, its framing, the clip set or
         /// the encode): every kept look then misses and is baked again.</summary>
-        public const int BakeRevision = 5;   // 5: piece colours reach the tube (bought pieces, dyed like cloth; avwear-1215); 4: palms and soles take the chosen skin tone (avwear-1215); 3: a worn piece hidden by a bought one no longer hides her hands (avfix-1215); 2: the recorded light laugh (lane zlaugh2)
+        public const int BakeRevision = 6;   // 6: her hands and feet lose weights from the other side of her body (the spike at the left ring finger), the Santa hat colours by its mask (avwear-1215); 5: piece colours reach the tube (bought pieces, dyed like cloth; avwear-1215); 4: palms and soles take the chosen skin tone (avwear-1215); 3: a worn piece hidden by a bought one no longer hides her hands (avfix-1215); 2: the recorded light laugh (lane zlaugh2)
 
         /// <summary>Hex characters in a name.</summary>
         public const int Length = 32;

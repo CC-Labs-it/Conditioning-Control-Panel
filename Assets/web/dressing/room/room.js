@@ -850,7 +850,7 @@ function colourRows(list) {
     const key = 'tint:' + g[0].id;
     const cur = look.tints[g[0].id] || null;
     const name = groups.length > 1 ? (g.length > 1 ? 'Underwear' : g[0].label) : 'Colour';
-    const row = el('div', 'swrow', el('span', 'swlabel', name));
+    const row = el('div', 'swrow' + (name === 'Colour' ? '' : ' named'), el('span', 'swlabel', name));
     const set = (hex, node) => { for (const t of g) { if (hex) look.tints[t.id] = hex; else delete look.tints[t.id]; } afterChange('piece', null, node, g[0].slot); };
     const mk = (hex, title) => {
       const b = el('button', 'sw'); b.title = title; b.style.background = hex || 'linear-gradient(135deg, #f2eee9 50%, #d9cde6 50%)';
