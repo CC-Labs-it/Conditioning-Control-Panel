@@ -82,6 +82,8 @@ namespace ConditioningControlPanel.Services.Haptics
             foreach (var candidate in candidates)
             {
                 ct.ThrowIfCancellationRequested();
+                if (!SandboxNet.Allows(candidate))
+                    throw new WebSocketException("refused: sandbox");
                 var ws = new ClientWebSocket();
                 ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(15);
                 if (ShouldBypassProxy(candidate)) ws.Options.Proxy = null;
@@ -200,11 +202,20 @@ namespace ConditioningControlPanel.Services.Haptics
                         continue;
                     }
 
-                    frame.Write(buffer, 0, result.Count);
-                    if (!result.EndOfMessage) continue;
-
-                    var text = Encoding.UTF8.GetString(frame.ToArray());
-                    frame.SetLength(0);
+                    string text;
+                    if (frame.Length == 0 && result.EndOfMessage)
+                    {
+                        text = Encoding.UTF8.GetString(buffer, 0, result.Count);
+                    }
+                    else
+                    {
+                        frame.Write(buffer, 0, result.Count);
+                        if (!result.EndOfMessage) continue;
+                        text = frame.TryGetBuffer(out var seg)
+                            ? Encoding.UTF8.GetString(seg.Array!, seg.Offset, seg.Count)
+                            : Encoding.UTF8.GetString(frame.ToArray());
+                        frame.SetLength(0);
+                    }
                     if (!string.IsNullOrWhiteSpace(text)) ReceiveMessages(text);
                 }
             }
@@ -600,11 +611,20 @@ namespace ConditioningControlPanel.Services.Haptics
                         continue;
                     }
 
-                    frame.Write(buffer, 0, result.Count);
-                    if (!result.EndOfMessage) continue;
-
-                    var text = Encoding.UTF8.GetString(frame.ToArray());
-                    frame.SetLength(0);
+                    string text;
+                    if (frame.Length == 0 && result.EndOfMessage)
+                    {
+                        text = Encoding.UTF8.GetString(buffer, 0, result.Count);
+                    }
+                    else
+                    {
+                        frame.Write(buffer, 0, result.Count);
+                        if (!result.EndOfMessage) continue;
+                        text = frame.TryGetBuffer(out var seg)
+                            ? Encoding.UTF8.GetString(seg.Array!, seg.Offset, seg.Count)
+                            : Encoding.UTF8.GetString(frame.ToArray());
+                        frame.SetLength(0);
+                    }
                     if (!string.IsNullOrWhiteSpace(text)) HandleIncoming(text);
                 }
             }

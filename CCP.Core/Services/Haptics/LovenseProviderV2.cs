@@ -111,7 +111,7 @@ namespace ConditioningControlPanel.Services.Haptics
                     ValidateLanCertificate(msg.RequestUri?.Host, cert, chain, errors)
             };
 
-            _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
+            _http = new HttpClient(new SandboxGuardHandler(handler)) { Timeout = TimeSpan.FromSeconds(10) };
             // Shown inside Lovense Remote's connected-app row - our branding surface. Setting it
             // as a default header guarantees it rides on EVERY request.
             _http.DefaultRequestHeaders.TryAddWithoutValidation(
@@ -120,6 +120,21 @@ namespace ConditioningControlPanel.Services.Haptics
             _events = new LovenseToyEventsClient();
             _events.ToyEvent += OnToyEvent;
         }
+
+        private sealed class SandboxGuardHandler : DelegatingHandler
+        {
+            public SandboxGuardHandler(HttpMessageHandler inner) : base(inner) { }
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                if (!SandboxNet.Allows(request.RequestUri))
+                    throw new HttpRequestException("refused: sandbox");
+                return base.SendAsync(request, cancellationToken);
+            }
+        }
+
+        internal Task<HttpResponseMessage> SendSandboxProbeAsync(Uri uri, CancellationToken ct = default) =>
+            _http.GetAsync(uri, ct);
 
         /// <summary>
         /// LAN-only TLS validator shared by the HTTP command client and the Toy Events WebSocket.
