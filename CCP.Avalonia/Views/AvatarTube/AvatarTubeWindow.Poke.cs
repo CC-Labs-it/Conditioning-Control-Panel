@@ -54,8 +54,8 @@ public partial class AvatarTubeWindow
     /// <summary>Where <paramref name="at"/> (window DIP) lands in her clip's own pixels, or null off her layer.</summary>
     internal Point? PokeClipPoint(Point at)
     {
-        var img = this.FindControl<Image>(RainActiveImageName);
-        if (img == null || img.Bounds.Width <= 0 || img.Bounds.Height <= 0) return null;
+        var img = PokeLayer();
+        if (img == null) return null;
         var local = this.TranslatePoint(at, img);
         if (local is not { } p) return null;
         double w = img.Bounds.Width, h = img.Bounds.Height;
@@ -63,6 +63,15 @@ public partial class AvatarTubeWindow
         if (!(s > 0)) return null;
         double ox = (w - TubePoke.ClipWidth * s) / 2, oy = (h - TubePoke.ClipHeight * s) / 2;
         return new Point((p.X - ox) / s, (p.Y - oy) / s);
+    }
+
+    /// <summary>The clip layer whose box maps a click. A layer made visible by the last clip swap has no layout until the
+    /// next pass, so a click in that first frame finds it without bounds; both clip layers share one slot and one picture
+    /// size, so the other layer's box is the same place on screen.</summary>
+    private Image? PokeLayer()
+    {
+        Image? Laid(string name) => this.FindControl<Image>(name) is { Bounds: { Width: > 0, Height: > 0 } } img ? img : null;
+        return Laid(RainActiveImageName) ?? Laid(_rainLayer == 0 ? "ImgAvatarAnimatedB" : "ImgAvatarAnimated");
     }
 
     /// <summary>A click on her at <paramref name="at"/>. True when her pokes took it (a reaction, or nothing on chest and

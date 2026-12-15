@@ -90,6 +90,26 @@ public sealed class AvatarTubePokeTests
     });
 
     [Fact]
+    public Task AClickInTheFirstFrameAfterASwapStillFindsHer() => AvatarTubeTurnTests.Run(async () =>
+    {
+        using var rig = new AvatarTubeTurnTests.Rig(PokeClips);
+        long[] clock = { 100_000 };
+        Wire(rig, clock);
+        await rig.Start();
+        var tube = rig.Tube;
+        tube.TurnClipSource = () => null;
+        tube.UpdateLayout();
+        var tummy = At(tube, 190, 320);
+        string before = tube.RainActiveImageName;
+        await tube.PlayRainClip("idle");   // the next clip goes on the other layer, shown this frame and not laid out yet
+        Assert.NotEqual(before, tube.RainActiveImageName);
+        Assert.Equal(0, tube.FindControl<Image>(tube.RainActiveImageName)!.Bounds.Width);
+        clock[0] += 1000;
+        tube.FireAvatarClick(tummy);
+        await Settle(tube, TubePoke.Laugh);
+    });
+
+    [Fact]
     public Task TummyLaughsAloudFromHerPoolNeverTheSameTwiceInARow() => AvatarTubeTurnTests.Run(async () =>
     {
         using var rig = new AvatarTubeTurnTests.Rig(PokeClips);
