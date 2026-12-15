@@ -256,6 +256,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             WireContentPolicyWarning();   // the warning half (AvatarTubeWindow.ContentGates.cs)
 
             _avatarBorder.PointerPressed += OnAvatarPointerPressed;
+            InitTurn();
             this.FindControl<Border>("BtnPrevAvatar")!.PointerPressed += (_, e) =>
             {
                 if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) StepAvatarSet(-1);
@@ -972,7 +973,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             // same visual for a bottom-aligned avatar; only the parent's measured size differs, and
             // AvatarBorder's size is margin-driven anyway.
             var scale = _portraitLayoutScale = EffAvatarScale();
-            foreach (var name in new[] { "ImgAvatar", "ImgAvatarB", "ImgAvatarAnimated", "ImgAvatarAnimatedB" })
+            foreach (var name in new[] { "ImgAvatar", "ImgAvatarB", "ImgAvatarAnimated", "ImgAvatarAnimatedB", "ImgAvatarTurn" })
             {
                 var img = this.FindControl<Image>(name);
                 if (img == null) continue;
@@ -2105,10 +2106,10 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         {
             var point = e.GetCurrentPoint(this);
             if (point.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
+            // With her turn clip the press may be a turn: the click then fires on the release (AvatarTubeWindow.Turn.cs).
+            if (TurnPress(e.GetPosition(this), e.Pointer)) return;
 
-            CoreBark.NotifyAvatarClicked();
-            RainClickEmote();
-            HandleAvatarClick();
+            FireAvatarClick();
         }
 
         /// <summary>

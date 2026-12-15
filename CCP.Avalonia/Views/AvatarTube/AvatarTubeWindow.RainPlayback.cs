@@ -165,6 +165,7 @@ public partial class AvatarTubeWindow
     }
     internal async Task PlayRainClip(string clip) {
         if (_rainMap == null || _rainFolder == null || _avatarSetsClosed || !IsVisible || !IsPlayableClipName(clip)) return;
+        if (HoldClipForTurn(clip)) return;   // she is being turned: the clip waits for the release (AvatarTubeWindow.Turn.cs)
         int version = ++_rainVersion, next = 1 - _rainLayer; _rainLoading = true;
         var image = this.FindControl<Image>(next == 0 ? "ImgAvatarAnimated" : "ImgAvatarAnimatedB")!;
         var outgoing = this.FindControl<Image>(_rainLayer == 0 ? "ImgAvatarAnimated" : "ImgAvatarAnimatedB")!;
@@ -228,6 +229,7 @@ public partial class AvatarTubeWindow
     }
     private void UpdateRainVisibility(bool visible) {
         if (!visible) {
+            CancelTurn();   // a hidden tube ends a turn at once
             StopTalkSequence();   // WPF CircePause (CirceEmotes.cs:1430): an off-screen tube drops the spoken line
             ++_rainVersion; ++_rainHoldVersion; _rainLoading = false; _rainFade?.Dispose(); _rainHold?.Dispose(); _rainFade = _rainHold = null; _rainPending = null;
             foreach (var player in _rainPlayers) player?.Pause();
@@ -238,6 +240,7 @@ public partial class AvatarTubeWindow
         }
     }
     private void StopRainPlayback() {
+        CancelTurn(); DropTurnFrames();   // another set or look: the turn and its frames go
         StopTalkSequence(); _emoteMap = null; _emoteAudioLeadInMs = 0;   // WPF LeaveCirceEmoteMode (CirceEmotes.cs:470)
         CancelClipSound();
         ++_rainVersion; ++_rainHoldVersion; _rainLoading = false; _rainFade?.Dispose(); _rainHold?.Dispose(); _rainFade = _rainHold = null; _rainPending = null; _rainFailures = 0;
