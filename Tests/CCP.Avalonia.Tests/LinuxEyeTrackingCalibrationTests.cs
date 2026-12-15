@@ -379,4 +379,51 @@ public sealed class LinuxEyeTrackingCalibrationTests
             if (tracker.IsVisible) tracker.Close();
         }
     });
+
+    [Fact]
+    public void GazeHotPaths_MatchUnnamedScreensWithoutAllocationAndEnumerateOncePerMove() => AvaloniaTestDispatcher.Run(() =>
+    {
+        EnsureAvalonia();
+        var oldQuery = ScreenList.QueryOverride;
+        var oldEnumerate = WebcamScreens.Enumerate;
+        var oldPresent = GazeDebugCursor.Present;
+        var tracker = WebcamTracker.Instance;
+        var oldCal = tracker.Calibration;
+
+        var primary = MakeScreen("DP-1", new PixelRect(0, 0, 1920, 1080), 1.0, primary: true);
+        var unnamed = MakeScreen("", new PixelRect(-1920, 0, 1920, 1080), 1.0, primary: false);
+        var screens = new[] { primary, unnamed };
+        var cursor = new GazeDebugCursor();
+        try
+        {
+            Assert.True(WebcamScreens.MatchesName(primary, "dp-1"));
+            Assert.False(WebcamScreens.MatchesName(primary, "HDMI-1"));
+            Assert.True(WebcamScreens.MatchesName(unnamed, "-1920,0"));
+            Assert.False(WebcamScreens.MatchesName(unnamed, "-1920,1"));
+            Assert.False(WebcamScreens.MatchesName(unnamed, "not-a-coord"));
+            Assert.Same(unnamed, WebcamScreens.Resolve(screens, "-1920,0"));
+            Assert.Same(primary, WebcamScreens.Resolve(screens, "missing-screen"));
+
+            var mb = new MonitorBoundsRecord { DeviceName = "-1920,0", X = -1920, Y = 0, DpiScale = 1.0 };
+            Assert.Same(unnamed, GazeDebugCursor.ResolveCalibratedScreen(screens, mb));
+            Assert.Equal(new PixelRect(-1920, 0, 3840, 1080), GazeDebugCursor.VirtualScreen(screens));
+
+            int enumCalls = 0;
+            ScreenList.QueryOverride = _ => { enumCalls++; return screens; };
+            WebcamScreens.Enumerate = () => screens;
+            GazeDebugCursor.Present = (_, _) => true;
+            tracker.SetCalibrationLive(new WebcamCalibrationData { MonitorBounds = mb });
+
+            cursor.Move(new Point(400, 300));
+            Assert.Equal(1, enumCalls);
+        }
+        finally
+        {
+            if (cursor.IsVisible) cursor.Close();
+            tracker.Calibration = oldCal;
+            ScreenList.QueryOverride = oldQuery;
+            WebcamScreens.Enumerate = oldEnumerate;
+            GazeDebugCursor.Present = oldPresent;
+        }
+    });
 }

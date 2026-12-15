@@ -623,6 +623,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     window.Width = dipW;
                     window.Height = dipH;
                 }
+                else if (!enterFullScreen)
+                {
+                    return;
+                }
                 bool nativeReady = PrepareNativeFullscreen(window, state.Bounds);
                 if (enterFullScreen && nativeReady && window.WindowState != WindowState.FullScreen)
                     window.WindowState = WindowState.FullScreen;
