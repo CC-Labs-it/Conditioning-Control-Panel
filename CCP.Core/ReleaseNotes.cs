@@ -22,6 +22,11 @@ namespace ConditioningControlPanel
             "- Settings now says to run a game in borderless windowed mode when the effects do not show over the game.\n" +
             "- a lock card stays readable on top of the bouncing text, pink filter, spiral and bubbles on every monitor, and covers the whole screen on a second monitor with a different scale.\n" +
             "- in the Dressing Room, a saved outfit keeps the resting mood.\n" +
+            "- the Dressing Room has Santa, Reindeer, Maid, Nurse and Bunny looks, made of twelve new pieces you can also mix with everything else.\n" +
+            "- most clothes in the Dressing Room take a colour of your choice, and the skin tone now reaches her palms and the soles of her feet.\n" +
+            "- you can turn the 3D avatar in the tube by dragging her sideways, and she reacts when you click her head, face, tummy or legs. to move a detached tube, drag the glass or the title.\n" +
+            "- in the Dressing Room, her hands, stance, hair and heels sit better on the clothes, what she wears is listed in one column, and the tube fills with smoke while she changes.\n" +
+            "- short voice lines play to their last word on Windows.\n" +
             "- in the Deeper player, blink rules work in the first video opened after the app starts.\n" +
             "- when several sounds lower other apps at once, the other apps come back to their own volume when the last sound ends.\n" +
             "- the delete account warning says in capitals that there is no undo.\n" +
