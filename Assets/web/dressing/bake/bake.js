@@ -314,6 +314,10 @@ async function prepare(rec) {
     const keepY = model.position.y;
     const hidden = model.children.filter((c) => !plainChildren.has(c) && c.visible);
     for (const c of hidden) c.visible = false;
+    // visibleBox reads each mesh's own switch: hide the bought pieces' meshes too, or their boots set the floor (a
+    // tall heel put her 19.5 cm above the tube floor, avwear-1215)
+    const hiddenMeshes = [];
+    for (const c of hidden) c.traverse((o) => { if (o.isMesh && o.visible) { o.visible = false; hiddenMeshes.push(o); } });
     const covered = [...bodyHidden];
     for (const id of covered) hideBody(id, false);
     for (const n of morphNames) morphs.setMorph(n, 0);
@@ -324,6 +328,7 @@ async function prepare(rec) {
     model.position.y = keepY;
     parts.wearSet(worn, true);
     for (const [n, v] of keepM) morphs.setMorph(n, v);
+    for (const o of hiddenMeshes) o.visible = true;
     for (const c of hidden) c.visible = true;
     for (const id of covered) hideBody(id, true);
     model.updateMatrixWorld(true);
@@ -333,9 +338,12 @@ async function prepare(rec) {
     const b = frameBox();
     const sole = b.min.y, top = b.max.y;
     const ppm = (FRAMING.standingPx || TUBE.standingPx) / (top - sole);
+    const cx = (b.min.x + b.max.x) / 2 + TUBE.offsetXPx / ppm;
+    return aimCamera(sole, top, ppm, cx);
+  }
+  function aimCamera(sole, top, ppm, cx) {
     const bottom = sole - (TUBE.h - 1 - (FRAMING.baselineRow || TUBE.baselineRow) + 0.5) / ppm;
     const hM = TUBE.h / ppm, wM = TUBE.w / ppm;
-    const cx = (b.min.x + b.max.x) / 2 + TUBE.offsetXPx / ppm;
     camera.left = cx - wM / 2; camera.right = cx + wM / 2; camera.bottom = bottom; camera.top = bottom + hM;
     camera.position.set(0, 0, 10); camera.lookAt(0, 0, 0);
     camera.near = 0.05; camera.far = 40;
@@ -353,6 +361,35 @@ async function prepare(rec) {
   const framing = frameCamera();
   look.update();
 
+  // Room for her head: a bought look can stand taller than the tube (platform boots lift her about 20 cm, a hat or
+  // bunny ears add more). Her worn rest pose, hair and head pieces included, keeps HEAD_ROOM pixels above it (a jump
+  // lifts her about 30); a look that does not fit is drawn smaller about the same floor row, and her worn soles stand on
+  // that row. Looks with nothing bought,
+  // the start look among them, keep their framing as before.
+  const HEAD_ROOM = 40;
+  function shownBox() {
+    model.updateMatrixWorld(true);
+    const b = new THREE.Box3();
+    model.traverseVisible((o) => { if (o.isMesh && !o.userData.stageHelper) b.union(new THREE.Box3().setFromObject(o, true)); });
+    return b;
+  }
+  function fitHead() {
+    if (!(addons.wear?.() || []).length) return;
+    const b = shownBox();
+    const floorRow = (FRAMING.baselineRow || TUBE.baselineRow) + 0.5;
+    let ppm = framing.ppm;
+    // bought shoes stand on their own soles: those go on the tube's floor row, not the default look's
+    let row = floorRow - (b.max.y - b.min.y) * ppm;
+    framing.headRow = Math.round(row);
+    if (row < HEAD_ROOM) {
+      ppm = (floorRow - HEAD_ROOM) / (b.max.y - b.min.y);
+      framing.scale = +(ppm / framing.ppm).toFixed(4);
+      framing.headRow = HEAD_ROOM;
+    }
+    const cx = (camera.left + camera.right) / 2;
+    Object.assign(framing, aimCamera(b.min.y, framing.top, ppm, cx));
+  }
+
   // her hairstyle: her own updo, or a bought style with its spring stepped by hand (never by the clock)
   const style = typeof rec.hair === 'string' && rec.hair !== 'own' ? rec.hair : null;
   if (style) {
@@ -369,6 +406,11 @@ async function prepare(rec) {
     }
     look.update();
   }
+  restoreState(REST_STATE);
+  model.updateMatrixWorld(true);
+  if (HM) HM.setState(REST_HAIR);
+  look.update();
+  fitHead();
 
   const ramp = (tt, frames = TUBE.frames) => {
     const [a, b] = TUBE.ramp, end = (frames - 1) / TUBE.fps;
