@@ -512,6 +512,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var tint = TintOf(f.Tint);
             bool mine = f.Id == FlavourPresets.MineId;
             var grid = new Grid();
+            // An unlit card is nearly clear, so winter snow fell through its edge onto the small text; it reads the card alone.
+            Views.Overlays.SnowEdges.SetPlate(grid, true);
             grid.Children.Add(new Border
             {
                 Width = 4, Margin = new Thickness(7, 10, 0, 10), CornerRadius = new CornerRadius(2),

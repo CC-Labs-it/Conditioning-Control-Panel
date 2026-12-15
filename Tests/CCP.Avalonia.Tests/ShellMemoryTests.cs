@@ -9,6 +9,7 @@ using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Avalonia.Tours;
+using ConditioningControlPanel.Services.Season;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -17,10 +18,14 @@ namespace CCP.Avalonia.Tests;
 [Collection(RunsAloneCollection.Name)]
 public sealed class ShellMemoryTests(ITestOutputHelper output)
 {
-    [Fact]
-    public Task ClosedShellsReleaseMemory() => AvaloniaTestDispatcher.RunAsync(async () =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]    // the snow's edge walk kept the last closed shell (SnowEdges.Raw)
+    public Task ClosedShellsReleaseMemory(bool winter) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         LifecycleTestPump.Setup();
+        if (winter) WinterSeason.Clock = () => new DateTime(2026, 12, 20);
+        Assert.Equal(winter, WinterSeason.IsOn);
         CoreSettings.Current.Welcomed = true;
         CoreSettings.Current.HasAcceptedAgeVerification = true;
         CoreSettings.Current.AvatarEnabled = false;

@@ -26,6 +26,37 @@ public sealed class WinterRailGroundTests
 {
     private static readonly string[] Doors = { "DoorHome", "DoorStudio", "DoorCompanion", "DoorPlay", "DoorSocial", "DoorYou", "DoorLibrary", "DoorSettings" };
 
+    /// <summary>Owner, 15 Dec 2026: snow lay on the small text of the Library's media cards. An unlit card is nearly clear, so
+    /// the ground fell through its edge onto the letters; lit or not, the snow rests on the card's own top.</summary>
+    [Fact]
+    public void Library_media_cards_settle_their_snow_on_the_card_not_the_words() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var view = new ConditioningControlPanel.Avalonia.Views.Tabs.AssetsTabView();
+        var win = new Window { Width = 1500, Height = 900, Content = view };
+        try
+        {
+            win.Show(); Dispatcher.UIThread.RunJobs();
+            var row = view.FindControl<global::Avalonia.Controls.Primitives.UniformGrid>("RemoteFlavourTiles")!;
+            Assert.True(row.TryFindResource("RemoteFlavourTile", out var theme));
+            var tiles = ConditioningControlPanel.Services.Fyp.Online.FlavourPresets.All.Append(ConditioningControlPanel.Services.Fyp.Online.FlavourPresets.Mine).Select(p =>
+                ConditioningControlPanel.Avalonia.Views.Tabs.AssetsTabView.CreateFlavourTile(p, (global::Avalonia.Styling.ControlTheme)theme!)).ToList();
+            ConditioningControlPanel.Avalonia.Views.Tabs.AssetsTabView.PaintFlavourTiles(tiles, null, null);
+            var host = new StackPanel(); foreach (var tile in tiles) { tile.Width = 240; host.Children.Add(tile); }
+            win.Content = host; Dispatcher.UIThread.RunJobs();
+            Assert.True(tiles.Count == 6);
+            foreach (var tile in tiles)
+            {
+                var g = SnowSilhouette.Measure(tile);
+                Assert.True(g != null, tile.Name + ": no ground");
+                int held = g!.Count(v => !float.IsNaN(v)); float low = g.Where(v => !float.IsNaN(v)).Max();
+                Assert.True(held > 200 && low < 10, $"{tile.Name}: ground on {held} of {g.Length} columns, lowest {low:F1} px down the card");
+                Assert.Null(SnowSilhouette.HoldScale(g));
+                Assert.Equal(1.0, ((Control)tile.Content!).Opacity);
+            }
+        }
+        finally { win.Close(); Dispatcher.UIThread.RunJobs(); }
+    });
+
     [Fact]
     public void Every_rail_door_settles_its_snow_on_the_tile_top() => AvaloniaTestDispatcher.Run(() =>
     {
