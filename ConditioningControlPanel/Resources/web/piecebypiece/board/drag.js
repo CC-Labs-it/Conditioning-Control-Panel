@@ -30,10 +30,10 @@
  * ==========================================================================*/
 
 import * as THREE from 'three';
-import { worldToSquare, squareToWorld } from './scene.js';
+import { worldToSquare } from './scene.js';
 import { createMarkers } from './markers.js';
 import { readCastles, castleAlias } from '../game/castle-hint.js';
-import { isClick, holdOffset, clickTarget } from './hand.js';
+import { isClick, dropAt, clickTarget } from './hand.js';
 
 /** Every number the hand is made of. One place, on purpose. */
 export const TUNING = Object.freeze({
@@ -49,6 +49,7 @@ export const TUNING = Object.freeze({
   tapMs: 250,        // a press shorter than this ...
   tapPx: 6,          // ... and stiller than this stays on his square while lifting
   stillPx: 12,       // a press that never travelled farther is a click, however long
+  reach: 5.5,        // how far from the centre a dragged man is drawn (the square is never clamped)
 });
 
 const T = TUNING;
@@ -75,10 +76,9 @@ export function createDrag({ view, pieces, anim, bus, game, jiggle = null }) {
   const ray = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-  const holdPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const hit = new THREE.Vector3();
   const target = new THREE.Vector3();
-  const grab = new THREE.Vector2();   // his square minus the press ray's hold-plane hit, in x/z
+  const aimed = new THREE.Vector2();  // board x/z under the cursor tip: the square he lands on
 
   const markers = createMarkers({ group: view.boardGroup });
   if (view.setHighlightSink) view.setHighlightSink(markers.show);
@@ -89,7 +89,7 @@ export function createDrag({ view, pieces, anim, bus, game, jiggle = null }) {
   let takes = new Set();  // the ones holding a man it may take
   let castles = readCastles();   // a king's castles: his square and the rook's (game/castle-hint.js)
   let hover = null;
-  let holdY = T.lift;     // world height of the plane the cursor drags along
+  let holdY = T.lift;     // world height of the spot the hand took hold of (gripHeight); never aims
   const at = { x: 0, y: 0 };   // last pointer position, in client pixels
 
   // --- the hand with nothing in it -------------------------------------------
@@ -148,17 +148,18 @@ export function createDrag({ view, pieces, anim, bus, game, jiggle = null }) {
   }
 
   /**
-   * Aim the held man at the cursor. The ray is cut with a horizontal plane at
-   * the height the grabbed spot rides at, not with the board, so the man moves
-   * with the cursor the same way whatever angle the camera sits at. He hangs
-   * off that hit by the offset onDown measured on the same plane (hand.js
-   * holdOffset), so a cursor that has not moved leaves his base over his own
-   * square, and his base always marks the square the markers say he is going
-   * to. (The offset used to be taken at the grabbed spot itself, which put a
-   * lifted man 0.5 to 1.1 squares nearer the camera under a still cursor,
-   * ccp-bugs #1621.) Called with no event it re-uses the last
-   * pointer position, which is how the camera can sway under a still cursor
-   * without the man sliding out of your hand.
+   * Aim the held man at the cursor. He stands straight over the point where
+   * the cursor ray meets the board (hand.js dropAt), and that point's square
+   * is the one the marker lights and the one he lands on: the square under
+   * the cursor tip, whatever spot on him was grabbed and whatever the camera
+   * view. (7.2 to 7.4.7 cut the ray at the grabbed spot's hold height and
+   * added the press offset, which landed him up to three ranks nearer the
+   * player in the low side view and a file short on long sideways moves,
+   * ccp-bugs #1621.) Only his drawn spot is kept near the board, so a ray
+   * that skims the far edge does not throw him across the room; the square
+   * is never clamped. Called with no event it re-uses the last pointer
+   * position, which is how the camera can sway under a still cursor without
+   * the man sliding out of your hand.
    *
    * While the press could still turn out to be a click he does not follow the
    * cursor at all: he lifts straight up off his own square, to the height a
@@ -173,17 +174,21 @@ export function createDrag({ view, pieces, anim, bus, game, jiggle = null }) {
     if (pending && held && held.userData.home) {
       const home = held.userData.home;
       target.set(home.x, T.selectLift, home.z);
+      aimed.set(home.x, home.z);
       return true;
     }
-    holdPlane.constant = -holdY;
-    if (!ray.ray.intersectPlane(holdPlane, hit)) return false;
-    target.set(hit.x + grab.x, T.lift, hit.z + grab.y);
+    const p = dropAt(ray.ray.origin, ray.ray.direction);
+    if (!p) return false;
+    aimed.set(p.x, p.z);
+    target.set(
+      THREE.MathUtils.clamp(p.x, -T.reach, T.reach), T.lift,
+      THREE.MathUtils.clamp(p.z, -T.reach, T.reach));
     return true;
   }
 
-  /** The square the held man is standing over right now. */
+  /** The square the held man is aimed at right now: the one under the cursor tip. */
   function overSquare() {
-    return worldToSquare(target.x, target.z);
+    return worldToSquare(aimed.x, aimed.y);
   }
 
   /**
@@ -389,20 +394,15 @@ export function createDrag({ view, pieces, anim, bus, game, jiggle = null }) {
     press = { x: ev.clientX, y: ev.clientY, t: performance.now(), far: 0 };
     pending = true;                  // ... until he travels, or outstays a click
 
-    // The cursor drags along a plane at the height the grabbed spot rides at.
-    // A hit on the body gives that spot; the square fallback (a click that
-    // slipped past the mesh) takes him around the middle. The height is
-    // capped, so grabbing a king by his crown does not swing him about. The
-    // offset is measured on that plane from the press ray itself, so until the
-    // cursor moves he stays over his own square (hand.js, ccp-bugs #1621).
-    const base = squareToWorld(sq, 0);
+    // Where on him the hand took hold only sets how he hangs (the soft top,
+    // the lean), never where he lands: that is the square under the cursor tip
+    // (aim, hand.js dropAt, ccp-bugs #1621). Until the press turns into a drag
+    // he stays over his own square (aim's pending branch).
     if (found) {
       holdY = T.lift + THREE.MathUtils.clamp(found.point.y - piece.position.y, 0.04, T.grabMax);
     } else {
       holdY = T.lift + Math.min(T.grabMax, T.grabMid * (piece.userData.scaleBase || 1));
     }
-    const off = holdOffset(base, ray.ray.origin, ray.ray.direction, holdY);
-    grab.set(off.x, off.z);
     target.copy(held.position);
     aim(ev);                     // so he lifts on the click, not on the first move
     const on = overSquare();
@@ -603,7 +603,10 @@ export function createDrag({ view, pieces, anim, bus, game, jiggle = null }) {
     // The height of the plane the cursor is dragging along. The screenshot
     // harness aims its release with this, because board level is no longer
     // where the held man is.
-    holdHeight: () => (held ? holdY : 0),
+    /** The height the cursor aims at while a man is in hand: the board (smoke shot scripts aim with it). */
+    holdHeight: () => 0,
+    /** Where on the held man the hand took hold, as a world height (0 with nobody held). */
+    gripHeight: () => (held ? holdY : 0),
     /** What the hand is doing, for the smoke harness. */
     debug() {
       return {
