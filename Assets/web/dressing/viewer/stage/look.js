@@ -114,7 +114,7 @@ uniform float lipSat;\nuniform float skinLift;\nuniform float lipRough;\nuniform
     shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>',
       '#include <lights_fragment_begin>\n        material.specularColor *= mix( 1.0, 2.2, lipM ) * ( 1.0 + muLipSpec * muLipM + muNailSpec * muNailM );\n        material.specularColorBlended *= mix( 1.0, 2.2, lipM ) * ( 1.0 + muLipSpec * muLipM + muNailSpec * muNailM );');
   };
-  mat.customProgramCacheKey = () => 'skin-v5' + (isFace ? 'f' : 'b');
+  mat.customProgramCacheKey = () => 'skin-v6' + (isFace ? 'f' : 'b');
 }
 
 // ---------- makeup and skin tone (lane MAKEUP) ----------
@@ -123,8 +123,8 @@ uniform float lipSat;\nuniform float skinLift;\nuniform float lipRough;\nuniform
 //   skin tone  every skin texel is re-expressed around the chosen albedo: its light/dark ratio to the average skin and
 //              part of its own hue shift (flush, lips, creases) are kept, so it reads as skin and not as a tint; the
 //              darkest painted texels (brows, lash line) keep their own colour, only darkened with the tone; palms and
-//              soles stay lighter on darker tones (UV boxes on the body map); the warm light wrap is untouched and
-//              already scales with the albedo.
+//              soles take the tone like the rest of her (their UV boxes are kept for the debug view); the warm light
+//              wrap is untouched and already scales with the albedo.
 //   nails      body map texels that are light and nearly grey: the finger nail islands are painted that way and nothing
 //              else on the body map is (checked on body_base_2k); the toe nails sit on their own small island painted
 //              skin pink, so they are a UV box (found by casting rays at her toes).
@@ -161,14 +161,19 @@ const MAKEUP_MAP = `
       mLid = max( muEll( muv, vec2( 0.366, 0.533 ), vec2( 0.074, 0.03 ), 0.6 ), muEll( muv, vec2( 0.634, 0.533 ), vec2( 0.074, 0.03 ), 0.6 ) );
     } else {
       // finger nails: light, nearly grey islands; toe nails: their own small island, painted skin pink, so a UV box
-      muNailM = max( ( 1.0 - smoothstep( 0.17, 0.24, msat ) ) * smoothstep( 0.15, 0.25, sl ), muBox( muv, vec4( 0.638, 0.555, 0.712, 0.780 ), 0.003 ) );
+      // (avwear-1215) the grey test also caught pale painted skin on the palm and at the base of each thumb, which
+      // stayed a light patch on every darker tone: it counts only inside the two strips that hold the finger nails
       mPalm = MU_PALM;
+      float nailStrip = max( muBox( muv, vec4( 0.418, 0.385, 0.613, 0.460 ), 0.004 ), muBox( muv, vec4( 0.465, 0.180, 0.668, 0.247 ), 0.004 ) );
+      muNailM = max( ( 1.0 - smoothstep( 0.17, 0.24, msat ) ) * smoothstep( 0.15, 0.25, sl ) * nailStrip, muBox( muv, vec4( 0.638, 0.555, 0.712, 0.780 ), 0.003 ) );
     }
   #endif
   // skin tone
   float tS = dot( muTone, ${LUMA} ) / max( dot( muRef, ${LUMA} ), 1e-3 );
   float keep = mix( 0.45, 0.8, clamp( tS, 0.0, 1.0 ) );
-  vec3 tAlb = mix( muTone, muPalm, mPalm * clamp( 1.0 - tS, 0.0, 1.0 ) * 0.42 );
+  // palms and soles take the chosen tone like the rest of her (avwear-1215, owner: "the palm of the hands dont respect
+  // the skin color"): her fair colour mixed in there read as a pale patch with the box's edge on tan to deep tones
+  vec3 tAlb = muTone;
   // natural lips lean a little mauve and darker on darker tones instead of turning orange
   vec3 lAlb = tAlb * mix( vec3( 1.0 ), vec3( 0.86, 0.72, 0.8 ), clamp( 1.0 - tS, 0.0, 1.0 ) * lipM );
   vec3 toned = muToneOf( mc, lAlb, mix( keep, 1.0, lipM ) );
@@ -652,7 +657,7 @@ export function createLook(model, manifest, opts = {}) {
   }
 
   // The reference skin for the tone: the face map's average as the skin shader grades it (desaturated, brightened);
-  // the body maps are already scaled to it above. Palms and soles on darker tones lean toward her own fair colour.
+  // the body maps are already scaled to it above. muPalm is no longer read (avwear-1215: palms take the chosen tone).
   {
     const face = skinMats.find((m) => m.userData.isFace && m.map);
     const fm = face ? meanColor(face.map, true) : null;
