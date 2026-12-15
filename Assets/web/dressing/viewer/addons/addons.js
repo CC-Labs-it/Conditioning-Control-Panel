@@ -17,7 +17,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createLook } from '../stage/look.js';
 import { createHairSim, HAIR_PARAMS } from './hairsim.js';
-import { applyHairWear } from './hairwear.js';
+import { hairPullFor } from './hairpull.js';
 import { dyePiece, dyeRule, loadDyeMask } from '../stage/dye.js';
 import { placementFor, placementKey } from './placement.js';
 
@@ -136,6 +136,7 @@ export function createAddons(ctx) {
       for (const m of sub.hairMats) { m.anisotropy = 0; m.needsUpdate = true; }
       sub.setHairColor(look.hairColor() || manifest.hair?.[0]?.defaultColor || '#d9c6a0');
       subLooks.push(sub);
+      if (sub.hairUniforms?.hairPull) sub.hairUniforms.hairPull.value = pull.value;
     } else {
       sub = createLook(group, { materials: {} }, opts);
       // A garment that carries the skin that shows (shoes carry the foot) names it SKIN_BODY: it wears her own body
@@ -228,45 +229,20 @@ export function createAddons(ctx) {
     const rec = hairEntry();
     if (rec?.sim) { if (motion.enabled) rec.sim.reset(); else rec.sim.rest(); }
     motion.last = null;
-    updateHairWear();
+    updatePull();
   }
 
-  // ----- long hair rests on what she wears (hairwear.js, lane HAIRCLIP): the worn hair's points are moved off every
-  // worn cloth piece once per change of hair or clothes (a pure function of the files and what she wears: the room and
-  // the tube bake get the same hair). The built-in pink dress is in the spring's colliders already, and head pieces sit
-  // on the hair by their own placement, so neither pushes. OFF until it looks right (lane HAIRCLIP: the first version
-  // tore the Santa curtain at the collar and frayed the locks over the ruffles): ?hairwear=1 or opts.hairWear = true.
-  const NO_PUSH = new Set(['outfit_pinup_dress']);
-  const hairWear = { enabled: opts.hairWear === true || (typeof location !== 'undefined' && new URLSearchParams(location.search).get('hairwear') === '1'), key: '', last: null };
-  function wornCloth() {
-    const out = [], ids = [];
-    const take = (root, id) => {
-      let any = false;
-      root.traverse((o) => {
-        if (!o.isSkinnedMesh || o.userData.stageHelper || o.userData.netShell) return;
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        if (o.userData.wearMaterial === 'SKIN_BODY' || mats.every((m) => m?.userData?.stageKind === 'skin')) return;
-        out.push(o); any = true;
-      });
-      if (any) ids.push(id);
-    };
-    for (const [id, rec] of loaded.wear) if (rec.group.visible && rec.entry.slot !== 'head' && !(rec.entry.zones || []).every((z) => z === 'head')) take(rec.group, 'w:' + id);
-    for (const p of parts.list()) if (p.kind === 'outfit' && p.obj && !NO_PUSH.has(p.id) && parts.isShown(p.id)) take(p.obj, p.id);
-    return { meshes: out, ids };
-  }
-  function updateHairWear(force = false) {
-    const rec = hairEntry();
-    const cloth = rec && hairWear.enabled ? wornCloth() : { meshes: [], ids: [] };
-    const key = rec ? state.hair + '|' + cloth.ids.sort().join(',') : '';
-    if (!force && key === hairWear.key) return;
-    hairWear.key = key;
-    // every loaded style goes back to as built, the worn one is pushed off what she wears now
-    for (const [id, r] of loaded.hair) if (id !== state.hair && r.wearKey) { applyHairWear(THREE, { model, hair: r.meshes, cloth: [] }); r.wearKey = ''; }
-    if (!rec) return;
-    const restClip = (model.animations || []).find((a) => a.name === 'pose_relaxed') || null;
-    hairWear.last = applyHairWear(THREE, { model, hair: rec.meshes, cloth: cloth.meshes, restClip, chest: bones.spine_03 || null, hairRest: () => rec.sim?.rest() });
-    hairWear.last.cloth = cloth.ids;
-    rec.wearKey = key;
+  // ----- the hair's depth pull over worn cloth (hairpull.js, lane HAIRCLIP): the largest value among the pieces that
+  // show now, bought or built-in, on her own hair and every bought style. It changes in the same frame as the clothes.
+  const pull = { value: 0 };
+  function updatePull() {
+    const ids = [];
+    for (const [id, rec] of loaded.wear) if (rec.group.visible) ids.push(id);
+    for (const p of parts.list()) if (p.kind === 'outfit' && parts.isShown(p.id)) ids.push(p.id);
+    const v = hairPullFor(ids);
+    if (v === pull.value) return;
+    pull.value = v;
+    for (const l of [look, ...subLooks]) if (l.hairUniforms?.hairPull) l.hairUniforms.hairPull.value = v;
   }
 
   // ----- soft movement of long hair (hairsim.js). The page steps it once a frame, right after the mixer and LIFE
@@ -378,7 +354,7 @@ export function createAddons(ctx) {
       lastHideKey = key;
       for (const p of parts.list()) parts.hideBody(p.id, hide.has(p.id));
     }
-    updateHairWear();
+    updatePull();
     // Stance: while anything bought is on, the model root height is the page's base plus the largest lift of what
     // shows (built-in heels hidden by a set no longer lift her; flat bought shoes stand on the floor as made), and the
     // morphs a bought shoe names (a heel shape) are held. With nothing bought on, the panel's own lift comes back.
@@ -419,7 +395,7 @@ export function createAddons(ctx) {
 
   // Outfit changes happen in the panel without an event: check the wear visibility and the default hair every frame
   // (a few comparisons).
-  const tick = () => { if (state.wear.size || state.set || lift.owned) refreshWear(); else if (state.hair) updateHairWear(); if (defaults.follow) followDefaults(); requestAnimationFrame(tick); };
+  const tick = () => { if (state.wear.size || state.set || lift.owned) refreshWear(); else updatePull(); if (defaults.follow) followDefaults(); requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
 
   async function setHair(id, byDefault = false) {
@@ -571,8 +547,7 @@ export function createAddons(ctx) {
 
   return {
     setHair, setWear, toggleWear, setSet, attachPanel, start, hairMotion, preload,
-    // hair off the clothes (hairwear.js): last = { points, moved, inside, ms, cloth } of the last change
-    hairWear: { enabled: () => hairWear.enabled, setEnabled(on) { hairWear.enabled = !!on; updateHairWear(true); }, last: () => hairWear.last, refresh: () => updateHairWear(true) },
+    hairPull: () => pull.value, updatePull,
     setTint, tint: (id) => tints.get(id) || null, tintable: (id) => !!dyeRule('w:' + id),
     hair: () => state.hair, wear: () => [...state.wear], set: () => state.set,
     loaded: () => ({ hair: [...loaded.hair.keys()], wear: [...loaded.wear.keys()] }),

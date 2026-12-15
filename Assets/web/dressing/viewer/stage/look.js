@@ -217,8 +217,27 @@ function hairPatch(mat, u, fringeBelow = 0) {
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vHairW;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\n  vHairW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vHairW;\nuniform float hairPull;\nuniform float hairPullY0;\nuniform float hairPullY1;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+  vHairW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;
+  // Depth pull (lane HAIRCLIP): where she wears a collar, ruffle or strap the hair passes through, its depth is taken
+  // as if each point were hairPull metres nearer along its view ray; the picture position is unchanged, so a lock a
+  // little behind the cloth is drawn over it whole, and one far behind stays covered. Full below hairPullY0, none
+  // from hairPullY1 up (her bind height), so hair never draws over her face. 0 = as built, bit for bit.
+  if ( hairPull > 0.0 ) {
+    #ifdef USE_SKINNING
+      float hBy = ( bindMatrix * vec4( position, 1.0 ) ).y;
+    #else
+      float hBy = position.y;
+    #endif
+    float hK = hairPull * ( 1.0 - smoothstep( hairPullY0, hairPullY1, hBy ) );
+    if ( hK > 0.0 ) {
+      vec4 hP = mvPosition;
+      if ( isOrthographic ) hP.z += hK; else hP.xyz *= max( 0.05, 1.0 - hK / length( hP.xyz ) );
+      vec4 hC = projectionMatrix * hP;
+      gl_Position.z = hC.z / hC.w * gl_Position.w;
+    }
+  }`);
     let fs = shader.fragmentShader;
     if (fringeBelow > 0) fs = fs.replace('#include <alphatest_fragment>',
       `#include <alphatest_fragment>\n      if ( diffuseColor.a >= ${fringeBelow.toFixed(3)} ) discard;\n      diffuseColor.a = diffuseColor.a / ${fringeBelow.toFixed(3)} * 0.6;`);
@@ -246,7 +265,7 @@ uniform vec3 hairHeadC;\nuniform float hairAO;\nuniform float hairAOr0;\nuniform
     fs = fs.replace('uniform float hairAOr1;', 'uniform float hairAOr1;\nuniform float hairSphere;');
     shader.fragmentShader = fs;
   };
-  mat.customProgramCacheKey = () => 'hair-v4-' + fringeBelow;
+  mat.customProgramCacheKey = () => 'hair-v5-' + fringeBelow;
 }
 
 // ---------- eyes ----------
@@ -455,6 +474,8 @@ export function createLook(model, manifest, opts = {}) {
     hairRoot: { value: T.hairRoot }, hairVar: { value: T.hairVar }, hairDebug: { value: 0 },
     hairRootA: { value: T.hairRootA }, hairRootB: { value: T.hairRootB },
     hairHeadC: { value: v3(0, 1.7, 0) }, hairAO: { value: T.hairAO }, hairAOr0: { value: T.hairAOr0 }, hairAOr1: { value: T.hairAOr1 }, hairSphere: { value: T.hairSphere },
+    // depth pull over worn cloth (metres; set by addons.js from addons/hairpull.js), and its fade by bind height
+    hairPull: { value: 0 }, hairPullY0: { value: 1.54 }, hairPullY1: { value: 1.6 },
   };
   const eyeU = {
     irisTint: { value: new THREE.Color(0.4, 0.6, 0.8) }, irisMix: { value: 0 }, scleraTone: { value: T.scleraTone },
