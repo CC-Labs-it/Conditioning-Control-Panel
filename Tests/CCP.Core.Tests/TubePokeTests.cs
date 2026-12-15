@@ -20,6 +20,21 @@ public sealed class TubePokeTests
     public void ZonesOnHerStandingPose(double x, double y, string? clip) => Assert.Equal(clip, TubePoke.Zone(x, y));
 
     [Fact]
+    public void ZonesFollowHerBodyWhenBootsLiftHer()
+    {
+        var boots = new TubePoke.Stand(1, 56);   // her body is drawn 56 px higher than in the start look
+        var (x, y) = boots.Map(190, 134);        // her face there
+        Assert.Equal(TubePoke.Pat, TubePoke.Zone(190, 134));
+        Assert.Equal(TubePoke.Face, TubePoke.Zone(x, y));
+        var read = TubePoke.Stand.Read(Newtonsoft.Json.Linq.JObject.Parse(new TubePoke.Stand(1.08, -12.5).ToJson()));
+        Assert.Equal(new TubePoke.Stand(1.08, -12.5), read);
+        Assert.Null(TubePoke.Stand.Read(Newtonsoft.Json.Linq.JObject.Parse("{k:0,d:0}")));
+        Assert.Null(TubePoke.Stand.Read(Newtonsoft.Json.Linq.JObject.Parse("{k:'1',d:0}")));
+        Assert.Null(TubePoke.Stand.Read(null));
+        Assert.Equal((10, 20), TubePoke.Stand.Plain.Map(10, 20));
+    }
+
+    [Fact]
     public void ASecondTummyPokeInTheRunIsTheTickle()
     {
         var l = new TubePoke.Ladder();

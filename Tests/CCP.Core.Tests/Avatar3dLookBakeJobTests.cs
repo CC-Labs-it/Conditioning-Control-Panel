@@ -35,6 +35,26 @@ public sealed class Avatar3dLookBakeJobTests : IDisposable
         ["clips"] = new JArray(clips.Select(c => new JObject { ["name"] = c.Name, ["frames"] = c.Frames })),
     };
 
+    [Fact]
+    public void WhereSheStandsGoesIntoTheLooksPack()
+    {
+        var root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "stand-" + Guid.NewGuid());
+        try
+        {
+            var cache = new Avatar3dLookCache(root);
+            var hash = new string('a', Avatar3dLookHash.Length);
+            var job = new Avatar3dLookBakeJob(cache.Begin(hash), new System.Collections.Generic.Dictionary<string, int>());
+            var baking = Baking();
+            baking["stand"] = JObject.Parse("{k:1.05,d:41.5}");
+            job.Start(baking);
+            job.Complete();
+            var pack = cache.OpenComplete(hash, Array.Empty<string>())!;
+            using var r = new System.IO.StreamReader(pack.ReadToMemory(Avatar3dLookBakeJob.StandFile));
+            Assert.Equal(new TubePoke.Stand(1.05, 41.5), TubePoke.Stand.Read(JObject.Parse(r.ReadToEnd())));
+        }
+        finally { try { System.IO.Directory.Delete(root, true); } catch { } }
+    }
+
     private static JObject FrameMsg(string clip, int i, bool deflate = true)
     {
         var rgba = new byte[W * H * 4];

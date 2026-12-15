@@ -48,6 +48,36 @@ namespace ConditioningControlPanel.Services.Companion
             return Startle;
         }
 
+        /// <summary>
+        /// Where her body stands in a baked look's clips: tall boots lift her and a hat can draw her smaller, so a row y
+        /// there shows the part of her that the start look, which <see cref="Zone"/> is drawn on, shows at y * K + D.
+        /// </summary>
+        public readonly record struct Stand(double K, double D)
+        {
+            /// <summary>Her start look, and a look whose pack says nothing.</summary>
+            public static readonly Stand Plain = new(1, 0);
+
+            /// <summary>The start look's point for (<paramref name="x"/>, <paramref name="y"/>) of this look.</summary>
+            public (double X, double Y) Map(double x, double y) => (ClipWidth / 2.0 + (x - ClipWidth / 2.0) * K, y * K + D);
+
+            /// <summary>Reads <c>{k, d}</c>; null when it is missing or makes no sense.</summary>
+            public static Stand? Read(Newtonsoft.Json.Linq.JToken? json)
+            {
+                if (json is not Newtonsoft.Json.Linq.JObject o || !Number(o["k"], out double k) || !Number(o["d"], out double d)) return null;
+                return k is >= 0.5 and <= 3 && Math.Abs(d) <= 618 ? new Stand(k, d) : null;
+            }
+
+            public string ToJson() => FormattableString.Invariant($"{{\"k\":{K},\"d\":{D}}}");
+
+            private static bool Number(Newtonsoft.Json.Linq.JToken? t, out double v)
+            {
+                v = 0;
+                if (t is not { Type: Newtonsoft.Json.Linq.JTokenType.Float or Newtonsoft.Json.Linq.JTokenType.Integer }) return false;
+                v = (double)t;
+                return double.IsFinite(v);
+            }
+        }
+
         /// <summary>When her laughs play in a reaction (ms from its start): one in laugh, two in tickle, none elsewhere.</summary>
         public static IReadOnlyList<int> LaughTimes(string? clip) => clip switch
         {

@@ -503,7 +503,7 @@ export function createLook(model, manifest, opts = {}) {
     const n = mat.name || '';
     if (is(mat, 'hair', /hair/i)) return 'hair';
     if (is(mat, 'lashes', /lash/i)) return 'lashes';
-    if (/brow/i.test(n)) return 'brows';
+    if (/brow(?!n)/i.test(n)) return 'brows';   // not a brown material (the antlers)
     if (/occlu|tear|shadow|meniscus|fluid/i.test(n)) return 'eyeFx';
     if (is(mat, 'eyes', /eye/i) || /cornea|iris/i.test(n)) return 'eyes';
     if (/teeth|tooth|tongue|mouth/i.test(n)) return 'mouth';

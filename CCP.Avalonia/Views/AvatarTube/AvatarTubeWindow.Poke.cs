@@ -49,6 +49,29 @@ public partial class AvatarTubeWindow
         catch (Exception ex) { Serilog.Log.Debug("Avatar tube: clip lookup failed ({Error})", ex.Message); return false; }
     }
 
+    /// <summary>Where her body stands in the clips she plays (a seam).</summary>
+    internal Func<TubePoke.Stand> PokeStand { get; set; } = HerStand;
+
+    private static (string Hash, TubePoke.Stand Stand)? _herStand;
+
+    private static TubePoke.Stand HerStand()
+    {
+        if (Avatar3dShipped.Look is not { } look) return TubePoke.Stand.Plain;
+        if (_herStand is { } known && known.Hash == look.Hash) return known.Stand;
+        var stand = TubePoke.Stand.Plain;
+        try
+        {
+            if (look.Pack.Has(Avatar3dLookBakeJob.StandFile))
+            {
+                using var reader = new System.IO.StreamReader(look.Pack.ReadToMemory(Avatar3dLookBakeJob.StandFile));
+                stand = TubePoke.Stand.Read(Newtonsoft.Json.Linq.JObject.Parse(reader.ReadToEnd())) ?? stand;
+            }
+        }
+        catch (Exception ex) { Serilog.Log.Debug("Avatar tube: where she stands did not load ({Error})", ex.Message); }
+        _herStand = (look.Hash, stand);
+        return stand;
+    }
+
     private bool HerPokeClips() => TubePoke.Clips.All(HerSetHas);
 
     /// <summary>Where <paramref name="at"/> (window DIP) lands in her clip's own pixels, or null off her layer.</summary>
@@ -79,7 +102,12 @@ public partial class AvatarTubeWindow
     internal bool PokeAt(Point at)
     {
         if (!IsVisible || _rainMap == null || _avatarSetsClosed || !PokeClipsAvailable()) return false;
-        var clip = PokeClipPoint(at) is { } p ? _pokeLadder.Poke(TubePoke.Zone(p.X, p.Y), RainClock()) : null;
+        string? clip = null;
+        if (PokeClipPoint(at) is { } p)
+        {
+            var (x, y) = PokeStand().Map(p.X, p.Y);   // tall boots or a hat move her on the picture
+            clip = _pokeLadder.Poke(TubePoke.Zone(x, y), RainClock());
+        }
         if (clip == null) return true;
         _rainClickTick = RainClock();
         StopTalkSequence();   // as a click emote does: her own reaction interrupts an in-flight spoken line

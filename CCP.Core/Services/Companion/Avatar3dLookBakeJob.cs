@@ -23,6 +23,9 @@ namespace ConditioningControlPanel.Services.Companion
         /// <summary>The pack folder her tube clips live in (the shipped pack's <c>emotes/</c>).</summary>
         public const string ClipPrefix = Avatar3dPack.EmotesPrefix;
 
+        /// <summary>Where her body stands in this look's clips (<see cref="TubePoke.Stand"/>), beside them in the pack.</summary>
+        public const string StandFile = ClipPrefix + "stand.json";
+
         private readonly Avatar3dLookCache.Writer _writer;
         private readonly IReadOnlyDictionary<string, int> _shipped;
         private readonly List<(string Name, int Frames)> _todo = new();
@@ -74,6 +77,8 @@ namespace ConditioningControlPanel.Services.Companion
             _w = (int?)baking["w"] ?? 0; _h = (int?)baking["h"] ?? 0; _fps = (int?)baking["fps"] ?? 0;
             if (_w != Width || _h != Height || _fps != Fps)
                 throw new InvalidDataException($"the page bakes {_w}x{_h} at {_fps} fps, the tube plays {Width}x{Height} at {Fps}");
+            if (TubePoke.Stand.Read(baking["stand"]) is { } stand && !_writer.Has(StandFile))
+                _writer.Add(StandFile, System.Text.Encoding.UTF8.GetBytes(stand.ToJson()));
             var skipped = new List<string>();
             int alreadyIn = 0;
             foreach (var c in baking["clips"] as JArray ?? new JArray())

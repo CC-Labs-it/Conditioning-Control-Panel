@@ -3,7 +3,7 @@
 // piece that lists them in `hides` covers them, and they show again when that piece comes off.
 // Pieces that ./dyes.js lists take a colour (setTint), recoloured like dyed cloth by ./dye.js (lane COLOUR).
 import * as THREE from 'three';
-import { dyePiece, dyeRule } from './dye.js';
+import { dyePiece, readyDye, dyeRule } from './dye.js';
 import { NET_PIECE, netShows, isHeelNet, makeNetShell } from './footnet.js';
 
 export const TINTS = [
@@ -86,7 +86,11 @@ export function createParts(manifest, findNode) {
     if (id === NET_PIECE) syncNet();
   }
 
+  // the room calls this before it builds her shaders (dye.js readyDye)
+  function readyColours() { for (const p of parts) if (p.kind === 'outfit' && p.obj && !tints.get(p.id)) readyDye(THREE, p.obj, p.id); syncNet(); }
+
   const api = {
+    readyColours,
     list: () => parts,
     outfits: () => parts.filter((p) => p.kind === 'outfit'),
     tintable: () => parts.filter((p) => p.kind === 'outfit' && p.obj && !!dyeRule(p.id)),

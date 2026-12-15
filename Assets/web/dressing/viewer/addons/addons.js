@@ -18,7 +18,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createLook } from '../stage/look.js';
 import { createHairSim, HAIR_PARAMS } from './hairsim.js';
 import { hairPullFor } from './hairpull.js';
-import { dyePiece, dyeRule, loadDyeMask } from '../stage/dye.js';
+import { dyePiece, readyDye, dyeRule, loadDyeMask } from '../stage/dye.js';
 import { placementFor, placementKey } from './placement.js';
 
 const BUILD = new URL('../../build/', import.meta.url);
@@ -161,6 +161,7 @@ export function createAddons(ctx) {
     const dmask = kind === 'wear' ? dyeRule('w:' + id)?.mask : null;
     if (dmask) await loadDyeMask(THREE, dmask, new URL('wear/', BUILD)).catch((e) => say(`colour mask of ${id} did not load: ${e?.message || e}`));
     if (kind === 'wear' && tints.get(id)) dyePiece(THREE, group, 'w:' + id, tints.get(id));
+    else if (kind === 'wear' && ctx.prepare) readyDye(THREE, group, 'w:' + id);   // in the room, where a colour can be picked
     const rec = { group, meshes, look: sub, entry, sim: null };
     // Soft movement: chains from the file's mesh extras, colliders from the index.
     const chainsMeta = gltf.parser.json.meshes?.[0]?.extras?.hairChains;

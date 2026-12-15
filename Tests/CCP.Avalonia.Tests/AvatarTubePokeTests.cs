@@ -112,6 +112,33 @@ public sealed class AvatarTubePokeTests
     });
 
     [Fact]
+    public Task AClickWhileSheComesRoundIsAnsweredWhenSheFacesTheFront() => AvatarTubeTurnTests.Run(async () =>
+    {
+        using var rig = new AvatarTubeTurnTests.Rig(PokeClips);
+        long[] clock = { 100_000 };
+        Wire(rig, clock);
+        await rig.Start();
+        var tube = rig.Tube;
+        for (int still = 0, i = 0; still < 4 && i < 80; i++) { var was = tube.Bounds.Size; await Task.Delay(25); still = tube.Bounds.Size == was ? still + 1 : 0; }
+        tube.UpdateLayout();
+        var tummy = At(tube, 190, 320);
+        tube.PrepareTurn();
+        await tube.TurnLoaded;
+        tube.TurnEaseAllowed = () => true;
+        Assert.True(tube.TurnPress(tummy, null));
+        tube.TurnMove(new Point(tummy.X + AvatarTubeWindow.TurnThresholdDip, tummy.Y));
+        tube.TurnMove(new Point(tummy.X + AvatarTubeWindow.TurnThresholdDip + 60, tummy.Y));
+        tube.TurnRelease();
+        Assert.Equal(AvatarTubeWindow.TurnPhase.Returning, tube.TurnState);
+        Assert.True(tube.TurnPress(tummy, null));
+        tube.TurnRelease();
+        Assert.Equal(AvatarTubeWindow.TurnPhase.Returning, tube.TurnState);
+        Assert.Equal(TubePoke.Laugh, tube.TurnDeferredClip);
+        tube.StepTurnReturn(10_000);
+        await Settle(tube, TubePoke.Laugh);
+    });
+
+    [Fact]
     public Task TummyLaughsAloudFromHerPoolNeverTheSameTwiceInARow() => AvatarTubeTurnTests.Run(async () =>
     {
         using var rig = new AvatarTubeTurnTests.Rig(PokeClips);

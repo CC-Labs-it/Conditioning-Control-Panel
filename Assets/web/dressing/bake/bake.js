@@ -426,7 +426,15 @@ async function prepare(rec) {
   model.updateMatrixWorld(true);
   if (HM) HM.setState(REST_HAIR);
   look.update();
+  const TOP0 = camera.top, PPM0 = framing.ppm;
   fitHead();
+  // where her body stands against the start look's picture, for the tube's pokes (Core TubePoke): a row y of this look
+  // shows the part of her that the start look shows at row y * k + d
+  const STAND = (() => {
+    const ppm = TUBE.h / (camera.top - camera.bottom);
+    const up = model.position.y - (baseY + (DEFAULT_LOOK?.lift || 0));
+    return { k: +(PPM0 / ppm).toFixed(4), d: +(PPM0 * (TOP0 - camera.top + up)).toFixed(2) };
+  })();
 
   const ramp = (tt, frames = TUBE.frames) => {
     const [a, b] = TUBE.ramp, end = (frames - 1) / TUBE.fps;
@@ -532,7 +540,7 @@ async function prepare(rec) {
   const clips = [...Object.keys(PERFORMANCES).map((name) => ({ name, frames: framesOf(PERFORMANCES[name]) })), { name: TURN.clip, frames: TURN.steps }];
   const glName = (() => { const e = gl.getExtension('WEBGL_debug_renderer_info'); return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); })();
   log('info', `dressed: ${builtin.length} built-in pieces, ${wear.length} bought, hair ${style || 'own'}, ${clips.length} clips, framing ${JSON.stringify(framing)}, gl ${glName}`);
-  return { start: false, clips, renderFrame, grab };
+  return { start: false, clips, stand: STAND, renderFrame, grab };
 }
 
 // ---- the frame's bytes for the host: deflated where the browser can (zlib, as .NET's ZLibStream reads it), then base64
@@ -564,7 +572,7 @@ async function onHost(m) {
     try {
       job = await prepare(m.look || {});
       if (job.start) { post({ type: 'baking', start: true }); return; }
-      post({ type: 'baking', start: false, w: TUBE.w, h: TUBE.h, fps: TUBE.fps, clips: job.clips });
+      post({ type: 'baking', start: false, w: TUBE.w, h: TUBE.h, fps: TUBE.fps, clips: job.clips, stand: job.stand });
     } catch (e) {
       log('warn', e?.stack || e);
       post({ type: 'error', msg: String(e?.message || e) });

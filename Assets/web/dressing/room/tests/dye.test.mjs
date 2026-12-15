@@ -87,7 +87,10 @@ test('the data: room ids the record accepts, the left out pieces say why, the pl
 
 test('a piece never coloured is left exactly as it is (an old record looks as today)', () => {
   assert.match(dyeSrc, /if \(!hex && !mat\.userData\.dye\) return;/);
-  assert.match(dyeSrc, /if \(!hex\) return m;\s+\/\/ as made on a material never coloured/);
+  assert.match(dyeSrc, /if \(!hex && !ready\) return m;\s+\/\/ as made on a material never coloured/);
+  // the room readies the colour shaders ahead (switched off), the bake never does: it passes no prepare
+  assert.match(addons, /else if \(kind === 'wear' && ctx\.prepare\) readyDye\(/);
+  assert.ok(!/readyDye|readyColours/.test(bake));
 });
 
 test('room: the record keeps worn pieces only, takes w: keys back, and every worn piece gets a colour row', () => {

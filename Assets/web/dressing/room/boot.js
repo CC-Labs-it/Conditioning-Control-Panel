@@ -288,6 +288,7 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   // data exist. The frame loop is the room's to start (run), so the first frame on screen is a smooth one, and a page
   // warmed in the background draws nothing until it is opened.
   onStep('shaders');
+  parts.readyColours?.();
   try { await prepare(scene, { textures: false }); } catch (e) { console.warn('[room] shaders:', e); }
   mark('shaders');
   window.__dbgA = renderer.info.programs.map((p) => p.name + '|' + p.cacheKey.length + '|' + p.cacheKey.slice(0, 400));

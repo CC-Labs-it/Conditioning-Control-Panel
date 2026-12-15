@@ -218,7 +218,7 @@ export function setDye(THREE, mat, hex, rule, meshes) {
 }
 /** Colours every coloured material of one piece (a part's node or a wear piece's group). Materials shared with another
  *  piece are copied for this one the first time, so colouring one piece never colours another. */
-export function dyePiece(THREE, root, id, hex, data = DYES) {
+export function dyePiece(THREE, root, id, hex, data = DYES, ready = false) {
   const rule = dyeRule(id, data);
   if (!root || !rule) return false;
   const byMat = new Map();
@@ -228,7 +228,7 @@ export function dyePiece(THREE, root, id, hex, data = DYES) {
     const out = mats.map((m) => {
       if (!m || !dyesMaterial(rule, m.name, m.userData?.stageKind, m.userData?.sourceMaterial)) return m;
       if (m.userData.dyePiece !== id) {
-        if (!hex) return m;                         // as made on a material never coloured for this piece: nothing to do
+        if (!hex && !ready) return m;                         // as made on a material never coloured for this piece: nothing to do
         // cloth materials carry no shader patch of their own; a copy of one coloured for another piece starts clean
         const n = m.clone();
         n.onBeforeCompile = () => {};
@@ -244,9 +244,12 @@ export function dyePiece(THREE, root, id, hex, data = DYES) {
     o.material = Array.isArray(o.material) ? out : out[0];
   });
   if (hex && rule.keepBelow > 0) for (const meshes of byMat.values()) for (const o of meshes) markSoles(THREE, o.geometry, rule.keepBelow);
-  for (const [m, meshes] of byMat) setDye(THREE, m, hex, rule, meshes);
+  for (const [m, meshes] of byMat) { if (ready) dyeable(m); setDye(THREE, m, hex, rule, meshes); }
   return byMat.size > 0;
 }
+/** Gives a piece its colour shaders while it still shows as made, so they are built with the rest of it and the first
+ *  colour picked only sets numbers. */
+export const readyDye = (THREE, root, id, data = DYES) => dyePiece(THREE, root, id, null, data, true);
 // The sole weight of every vertex of a shoe's mesh (its own space: metres, y up, as her files are), once.
 function markSoles(THREE, geo, keepBelow) {
   const pos = geo?.attributes?.position;

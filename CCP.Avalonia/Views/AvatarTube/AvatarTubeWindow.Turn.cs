@@ -157,8 +157,10 @@ public partial class AvatarTubeWindow
         {
             bool inReturn = _turnPressInReturn;
             _turnPhase = TurnPhase.None;
+            // a click on her mid-return: the return goes on from where it stopped, first, so the clip the click asks for
+            // waits for her to face the front instead of being replaced there
+            if (inReturn) LetGoOfTurn();
             if (!_turnClickVoid) FireAvatarClick(_turnPressAt);
-            if (inReturn) LetGoOfTurn();   // a click on her mid-return: the return goes on from where it stopped
             return;
         }
         if (phase == TurnPhase.Turning) LetGoOfTurn();
