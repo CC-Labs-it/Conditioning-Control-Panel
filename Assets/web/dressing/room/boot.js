@@ -150,7 +150,8 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
 
   const { createAddons } = await import('../viewer/addons/addons.js');
   // prepare: a loaded hairstyle or piece has its shaders built off the main thread before it is first drawn.
-  const addons = createAddons({ scene, model, manifest, parts, look, morphs, opts: OPTS, prepare });
+  // autoTick: false drives addons.step() from frame() so paused/closed rooms run zero background rAF loops.
+  const addons = createAddons({ scene, model, manifest, parts, look, morphs, opts: OPTS, prepare, autoTick: false });
   // the room her hanging arms keep for what she wears now (lane ARMS: a wide skirt's hem took her hands into it)
   const armNow = () => armRoom([...outfits.filter((p) => parts.isWorn(p.id)).map((p) => p.id), ...(addons.wear?.() || []).map((w) => 'w:' + w)], morphs.getMorph);
 
@@ -237,6 +238,7 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
     mixer.update(dt);
     if (life && !lifeBroken) { try { life.setArmClearance(armNow(), { instant: calmMotion }); life.update(dt); } catch (e) { lifeBroken = true; console.warn('[editor] life paused:', e); } }
     look.update?.();
+    addons.step();
     for (const h of hooks) h(dt);
     cam.update(dt);
     const wantY = modelRoot.position.y;
