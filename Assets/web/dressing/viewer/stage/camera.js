@@ -121,19 +121,28 @@ export function createCameraRig(canvas, opts) {
   }
 
   // shift: pixels covered on the right (the open panel); the figure is centred in what is left.
-  let size = [1, 1], shift = 0;
+  // below: pixels at the bottom of the canvas the presets do not frame (the dressing room's canvas reaches under its
+  // button row; avwear-1215): she is framed in the top h - below pixels exactly as on a canvas that tall, and the rest is
+  // more of the same picture drawn under it, so her feet are never cut at a line above the bottom when she is zoomed or
+  // moved down. A drag turns and pans her as far for a pixel as on that shorter canvas.
+  let size = [1, 1], shift = 0, below = 0;
+  const rotateSpeed = controls.rotateSpeed, panSpeed = controls.panSpeed;
   function resize(w, h) {
     size = [w, h];
     const px = w > 900 ? shift : 0;
-    camera.aspect = (w + px) / h; // the full virtual frame, so pixels stay square
-    if (px > 0) camera.setViewOffset(w + px, h, px, 0, w, h);
+    const fh = Math.max(1, h - below);
+    camera.aspect = (w + px) / fh; // the full virtual frame, so pixels stay square
+    if (px > 0 || fh < h) camera.setViewOffset(w + px, fh, px, 0, w, h);
     else camera.clearViewOffset();
     camera.updateProjectionMatrix();
+    controls.rotateSpeed = rotateSpeed * h / fh;
+    controls.panSpeed = panSpeed * h / fh;
   }
   function setShift(px) { shift = px; resize(size[0], size[1]); }
+  function setBelow(px) { below = Math.max(0, Number(px) || 0); resize(size[0], size[1]); }
 
   return {
-    camera, controls, setFigure, setLift, go, update, resize, setShift,
+    camera, controls, setFigure, setLift, go, update, resize, setShift, setBelow,
     current: () => current,
     fullDist: () => presets.full.dist,
     setOrbit(on) { swayOn = on; swayAmp = 0; swayT = 0; },

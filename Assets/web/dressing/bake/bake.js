@@ -27,6 +27,7 @@ import { createStage, fitRig } from '../viewer/stage/env.js';
 import { createLook } from '../viewer/stage/look.js';
 import { createParts } from '../viewer/stage/parts.js';
 import * as morphs from '../viewer/stage/morphs.js';
+import { armRoom } from '../viewer/stage/clearance.js';
 import { HAIR_PRESETS } from '../viewer/panel/panel.js';
 import { createLife } from './life/index.js';
 import { createBody } from './tube/body.js';
@@ -168,6 +169,9 @@ async function prepare(rec) {
   for (const [k, fn] of Object.entries(MAKEUP)) if (hex(t[k]) && typeof look[fn] === 'function') look[fn](hex(t[k]));
   look.attachRig(bones, sk);
   for (const h of parts.hairList()) h.obj?.traverse((o) => { if (o.isMesh) o.castShadow = false; });
+  // the room her hanging arms keep in what she wears (lane ARMS: a wide skirt's hem took her hands into it), as the
+  // dressing room works it out; every clip and the rest pose they share are posed with it
+  const ARM_ROOM_R = armRoom([...outfits.filter((p) => parts.isWorn(p.id)).map((p) => p.id), ...(addons.wear?.() || []).map((w) => 'w:' + w)], morphs.getMorph);
 
   model.rotation.y = TUBE.yawDeg * Math.PI / 180;
   model.updateMatrixWorld(true);
@@ -225,6 +229,7 @@ async function prepare(rec) {
     const life = createLife({ THREE, scene, model, manifest, mixer, getMorph: morphs.getMorph, setMorph: morphs.setMorph, bones,
       options: { seed, manualClock: true, defaultSfx: false, fidgets: false, loadClip, ...(ACTING ? { acting: ACTING } : {}) } });
     life.setIdleSet?.([MOCAP.base]);
+    life.setArmClearance(ARM_ROOM_R, { instant: true });
     if (life.actingReady) await life.actingReady;
     if (life.tracksReady) await life.tracksReady;
     await life.clipsReady; await life.preloadClips();
