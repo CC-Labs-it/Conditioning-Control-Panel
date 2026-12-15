@@ -546,6 +546,16 @@
                            Opacity="0"
                            IsVisible="False"
                            RenderTransformOrigin="50%,50%"/>
+                    <!-- Her turntable (AvatarTubeWindow.Turn.cs): over both clip layers while the player turns her, its
+                         frames scrubbed under the drag; hidden the rest of the time. -->
+                    <at:AvatarGlowImage x:Name="ImgAvatarTurn"
+                           RenderOptions.BitmapInterpolationMode="HighQuality"
+                           Stretch="Uniform"
+                           MaxHeight="306"
+                           MaxWidth="198"
+                           Opacity="0"
+                           IsVisible="False"
+                           RenderTransformOrigin="50%,50%"/>
                     <!-- Possession (Lockdown R4, "glitchportrait"): the corrupted-portrait layer.
                          A SIBLING of the avatar images inside AvatarBounceHost on purpose - a copy
                          placed here inherits the exact same layout slot, so a sliced duplicate lines

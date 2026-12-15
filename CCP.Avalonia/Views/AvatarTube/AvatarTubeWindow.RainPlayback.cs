@@ -163,8 +163,10 @@ public partial class AvatarTubeWindow
         foreach (var item in all) if ((pick -= Math.Max(1, (int?)item["weight"] ?? 1)) < 0) return (string?)item["clip"] ?? "idle";
         return "idle";
     }
-    internal async Task PlayRainClip(string clip) {
+    /// <param name="fadeMs">The cross-fade into this clip; null = the set's own (a poke that interrupts asks for a short one).</param>
+    internal async Task PlayRainClip(string clip, int? fadeMs = null) {
         if (_rainMap == null || _rainFolder == null || _avatarSetsClosed || !IsVisible || !IsPlayableClipName(clip)) return;
+        if (HoldClipForTurn(clip)) return;   // she is being turned: the clip waits for the release (AvatarTubeWindow.Turn.cs)
         int version = ++_rainVersion, next = 1 - _rainLayer; _rainLoading = true;
         var image = this.FindControl<Image>(next == 0 ? "ImgAvatarAnimated" : "ImgAvatarAnimatedB")!;
         var outgoing = this.FindControl<Image>(_rainLayer == 0 ? "ImgAvatarAnimated" : "ImgAvatarAnimatedB")!;
@@ -184,8 +186,9 @@ public partial class AvatarTubeWindow
         }
         _rainFailures = 0; _rainClip = clip; _rainClipStarted = RainClock(); _rainLayer = next; image.Tag = clip; ApplyTubeLayoutOffsets(); _poseTimer.Stop(); _imgAvatar.IsVisible = false; PauseFloatingForRain();
         ArmClipSound(clip, version);   // her giggle's laugh, timed to the clip (AvatarTubeWindow.ClipSound.cs)
+        ArmPokeLaughs(clip, version);   // laugh and tickle laugh aloud (AvatarTubeWindow.Poke.cs)
         // Gentle Visuals only lengthens: for those players a set's 0 becomes their gentle fade length.
-        int fade = ConditioningControlPanel.Services.Safety.GentleVisuals.FadeMs(Math.Max(0, (int?)_rainMap["fadeMs"] ?? 1000));
+        int fade = fadeMs ?? ConditioningControlPanel.Services.Safety.GentleVisuals.FadeMs(Math.Max(0, (int?)_rainMap["fadeMs"] ?? 1000));
         _rainFade?.Dispose(); _rainFade = null;
         if (fade <= 0)
         {
@@ -228,6 +231,7 @@ public partial class AvatarTubeWindow
     }
     private void UpdateRainVisibility(bool visible) {
         if (!visible) {
+            CancelTurn();   // a hidden tube ends a turn at once
             StopTalkSequence();   // WPF CircePause (CirceEmotes.cs:1430): an off-screen tube drops the spoken line
             ++_rainVersion; ++_rainHoldVersion; _rainLoading = false; _rainFade?.Dispose(); _rainHold?.Dispose(); _rainFade = _rainHold = null; _rainPending = null;
             foreach (var player in _rainPlayers) player?.Pause();
@@ -238,6 +242,7 @@ public partial class AvatarTubeWindow
         }
     }
     private void StopRainPlayback() {
+        CancelTurn(); DropTurnFrames();   // another set or look: the turn and its frames go
         StopTalkSequence(); _emoteMap = null; _emoteAudioLeadInMs = 0;   // WPF LeaveCirceEmoteMode (CirceEmotes.cs:470)
         CancelClipSound();
         ++_rainVersion; ++_rainHoldVersion; _rainLoading = false; _rainFade?.Dispose(); _rainHold?.Dispose(); _rainFade = _rainHold = null; _rainPending = null; _rainFailures = 0;

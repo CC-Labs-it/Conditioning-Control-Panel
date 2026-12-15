@@ -59,6 +59,22 @@ public sealed class Avatar3dLookBakeJobTests : IDisposable
         while (job.Next is { } n) Assert.True(job.AddFrame(FrameMsg(n.Clip, n.Frame, deflate: n.Frame % 2 == 0)));
     }
 
+    /// <summary>Her turntable (lane TUBE, avwear-1215): 72 frames at 15 fps is 4800 ms. A shipped set that carries it bakes
+    /// it for every look; a pack built before the clip leaves it out, so that look simply does not turn.</summary>
+    [Fact]
+    public void TheTurntableBakesOnlyWhenTheShippedSetCarriesIt()
+    {
+        Assert.Equal(4800, Avatar3dClipWriter.FrameDurations(72, 15).Sum());
+        var cache = new Avatar3dLookCache(_root);
+        var with = new Avatar3dLookBakeJob(cache.Begin(Look), new Dictionary<string, int>(Shipped) { ["turn"] = 4800 });
+        with.Start(Baking(("idle", 2), ("turn", 72)));
+        Assert.Equal(new[] { "idle", "turn" }, with.Clips.Select(c => c.Name));
+        var without = new Avatar3dLookBakeJob(cache.Begin(new string('b', 32)), Shipped);
+        without.Start(Baking(("idle", 2), ("turn", 72)));
+        Assert.Equal(new[] { "idle" }, without.Clips.Select(c => c.Name));
+        Assert.Equal(new[] { "turn" }, without.Skipped);
+    }
+
     [Fact]
     public void OnlyShippedClipsOfTheSameLengthAreBaked()
     {

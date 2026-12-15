@@ -56,6 +56,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 try { _stopSpoken(); } catch { }
                 _stopSpoken = static () => { };
                 try { PanicStopEmoteLine(); } catch { }   // the line's talk clips stop with its voice
+                try { CancelTurn(); } catch { }   // a turn ends at once, nothing that waited for it plays
+                try { PanicStopPoke(); } catch { }   // a poke clip and its laughs stop at once
                 try { CutTube3dShot(); } catch { }   // a detach / attach one-shot ends on its still
                 try { EndSmokeNow(); } catch { }   // the dressing smoke goes at once, she is fully back
                 try { _stopNoteClip(); } catch { }
