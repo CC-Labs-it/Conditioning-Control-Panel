@@ -163,6 +163,8 @@ async function prepare(rec) {
   look.setHairColor(hex(t.hair) || HAIR_PRESETS[0].hex);
   if (hex(t.eyes)) look.setEyeColor(hex(t.eyes));
   for (const p of parts.tintable()) if (hex(t[p.id])) parts.setTint(p.id, hex(t[p.id]));
+  // bought pieces' colours (lane COLOUR): the record keeps them under 'w:<wear id>', as the room does
+  for (const w of addons.wear?.() || []) if (hex(t['w:' + w])) addons.setTint?.(w, hex(t['w:' + w]));
   for (const [k, fn] of Object.entries(MAKEUP)) if (hex(t[k]) && typeof look[fn] === 'function') look[fn](hex(t[k]));
   look.attachRig(bones, sk);
   for (const h of parts.hairList()) h.obj?.traverse((o) => { if (o.isMesh) o.castShadow = false; });

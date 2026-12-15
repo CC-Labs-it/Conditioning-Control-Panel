@@ -198,9 +198,10 @@ function readWearSets(raw) {
 
 function buildCatalogue() {
   const m = st.manifest;
+  const dyeable = new Set(st.parts.tintable().map((p) => p.id));   // pieces that take a colour (viewer/stage/dyes.js)
   for (const p of st.parts.outfits()) {
     const slot = SLOT[p.slot] || 'other';
-    const it = { id: p.id, kind: 'piece', src: 'builtin', label: p.label || p.id, slot, base: p.default === true, tint: !!p.tint && !!p.obj };
+    const it = { id: p.id, kind: 'piece', src: 'builtin', label: p.label || p.id, slot, base: p.default === true, tint: dyeable.has(p.id) };
     if (it.base && slot === 'utop') baseTop = it.id;
     if (it.base && slot === 'ubot') baseBottom = it.id;
     cat.set(it.id, it);
@@ -219,7 +220,7 @@ function buildCatalogue() {
     if (hides.includes('legs') && slot !== 'legs') clears.push('legs');     // trousers and skirts that bring their own legs: no stockings
     if (!isUnder(slot) && hides.includes(baseTop)) clears.push('utop', 'uset');
     if (!isUnder(slot) && hides.includes(baseBottom)) clears.push('ubot', 'uset');
-    cat.set('w:' + w.id, { id: 'w:' + w.id, wid: w.id, kind: 'piece', src: 'wear', label: w.label || w.id, slot, clears });
+    cat.set('w:' + w.id, { id: 'w:' + w.id, wid: w.id, kind: 'piece', src: 'wear', label: w.label || w.id, slot, clears, tint: !!st.addons.tintable?.(w.id) });
   }
   for (const l of m.looks || []) {
     const pieces = (l.parts || []).filter((id) => cat.has(id));
@@ -308,6 +309,8 @@ function applySync() {
   st.look.setSkinTone?.(mk.skin || null); st.look.setNails?.(mk.nails || null); st.look.setLips?.(mk.lips || null);
   st.look.setBlush?.(mk.blush || null); st.look.setEyeshadow?.(mk.shadow || null);
   for (const p of st.parts.tintable()) st.parts.setTint(p.id, look.tints[p.id] || null);
+  // bought pieces take theirs as they load (viewer/addons setTint keeps it until then)
+  for (const it of cat.values()) if (it.src === 'wear' && it.tint) st.addons.setTint(it.wid, look.tints[it.id] || null);
 }
 // Everything that swaps a loaded file on her goes through one line, so a picture being taken in the background and
 // a click never cross: the click waits for at most one download.
@@ -819,20 +822,8 @@ function rackClothes(rack) {
     const grid = el('div', 'grid');
     for (const it of list) grid.append(card(it));
     sec.append(grid);
-    // a colour for the plain underwear, where the piece takes one
-    const tintable = list.filter((i) => i.tint && worn(i.id));
-    if (tintable.length) {
-      const row = el('div', 'swrow', el('span', 'swlabel', 'Colour'));
-      const cur = look.tints[tintable[0].id] || null;
-      const mk = (hex, title) => {
-        const s = el('button', 'sw'); s.title = title; s.style.background = hex || 'linear-gradient(135deg, #f2eee9 50%, #d9cde6 50%)';
-        s.setAttribute('aria-pressed', String(cur === hex));
-        s.addEventListener('click', () => { for (const t of tintable) { if (hex) look.tints[t.id] = hex; else delete look.tints[t.id]; } afterChange('piece', null, s, 'utop'); });
-        return s;
-      };
-      row.append(mk(null, 'As made'), ...TINTS.map((t) => mk(t.hex, t.label)));
-      sec.append(row);
-    }
+    // a colour for each worn piece of the group that takes one (lane COLOUR); the plain underwear's two pieces share one
+    for (const row of colourRows(list)) sec.append(...row);
     rack.append(sec);
     const c = el('button', 'mini', label);
     c.addEventListener('click', () => { pop(1, 1.3, 0.22); rack.scrollTo({ top: Math.max(0, sec.offsetTop - jump.offsetHeight - 6), behavior: calm() ? 'auto' : 'smooth' }); });
@@ -845,6 +836,33 @@ function rackClothes(rack) {
     jump.append(c);
   }
   if (!any) rack.append(el('p', 'note', 'Nothing of that kind on the rails yet.'));
+}
+
+// Piece colours (lane COLOUR, avwear-1215): one row for each worn piece that takes a colour, the same row as the hair's
+// (As made, the ready colours free, the wheel for Prime members). The two pieces of the plain underwear share a row.
+// A colour is kept in look.tints under the piece's room id for the session; the record keeps the worn pieces' only.
+function colourRows(list) {
+  const on = list.filter((i) => i.tint && worn(i.id));
+  const rows = [];
+  const base = on.filter((i) => i.base), own = on.filter((i) => !i.base);
+  const groups = [...(base.length ? [base] : []), ...own.map((i) => [i])];
+  for (const g of groups) {
+    const key = 'tint:' + g[0].id;
+    const cur = look.tints[g[0].id] || null;
+    const name = groups.length > 1 ? (g.length > 1 ? 'Underwear' : g[0].label) : 'Colour';
+    const row = el('div', 'swrow', el('span', 'swlabel', name));
+    const set = (hex, node) => { for (const t of g) { if (hex) look.tints[t.id] = hex; else delete look.tints[t.id]; } afterChange('piece', null, node, g[0].slot); };
+    const mk = (hex, title) => {
+      const b = el('button', 'sw'); b.title = title; b.style.background = hex || 'linear-gradient(135deg, #f2eee9 50%, #d9cde6 50%)';
+      b.setAttribute('aria-pressed', String((cur || null) === (hex || null)));
+      b.addEventListener('click', () => set(hex, b));
+      return b;
+    };
+    row.append(mk(null, 'As made'), ...TINTS.map((t) => mk(t.hex, t.label)), wheel(key, cur, TINTS, (hex, node) => set(hex, node)));
+    const pn = primeNote(key);
+    rows.push(pn ? [row, pn] : [row]);
+  }
+  return rows;
 }
 
 // Any colour (owner 2026-12-10): the ready colours are free, the colour wheel beside them is for Prime members.
@@ -1406,6 +1424,8 @@ function shuffle() {
 let savedRec = null;           // a record init brought before her files had loaded
 let lastSent = null, saveTimer = 0;
 const MK_KEYS = ['skin', 'nails', 'lips', 'blush', 'shadow'];   // record tints keys for her skin and makeup
+// A piece of look l on her: the plain underwear while nothing replaces it, any other piece while it is in the list.
+const wornIn = (l, id) => { const it = cat.get(id); if (!it || it.kind !== 'piece') return false; return it.base ? !l.pieces.some((p) => { const s = cat.get(p)?.slot; return s === it.slot || s === 'uset'; }) : l.pieces.includes(id); };
 function toRecord(l) {
   const parts = [...l.pieces];
   const sorted = JSON.stringify([...parts].sort());
@@ -1413,7 +1433,7 @@ function toRecord(l) {
   const tints = {};
   if (l.hairColor) tints.hair = String(l.hairColor).toLowerCase();
   if (l.eye) tints.eyes = String(l.eye).toLowerCase();
-  for (const [k, v] of Object.entries(l.tints || {})) if (v) tints[k] = String(v).toLowerCase();
+  for (const [k, v] of Object.entries(l.tints || {})) if (v && wornIn(l, k)) tints[k] = String(v).toLowerCase();   // worn pieces only (lane COLOUR)
   for (const k of MK_KEYS) if (l.mk?.[k]) tints[k] = String(l.mk[k]).toLowerCase();
   const morphs = {};
   for (const [k, v] of Object.entries({ ...l.body, ...l.face })) if (v > 0.0005) morphs[k] = Math.min(1, +v.toFixed(3));
@@ -1434,8 +1454,7 @@ function fromRecord(rec) {
   l.eye = hex(t.eyes);
   l.mk = {};
   for (const k of MK_KEYS) if (hex(t[k])) l.mk[k] = hex(t[k]);
-  const tintable = new Set(st.parts.tintable().map((p) => p.id));
-  for (const [k, v] of Object.entries(t)) if (tintable.has(k) && hex(v)) l.tints[k] = hex(v);
+  for (const [k, v] of Object.entries(t)) if (cat.get(k)?.kind === 'piece' && cat.get(k).tint && hex(v)) l.tints[k] = hex(v);
   const bodyNames = new Set(st.manifest.morphs?.body || []);
   for (const [k, v] of Object.entries(rec.morphs || {})) {
     if (!(k in zeroMorphs) || typeof v !== 'number' || !(v > 0)) continue;

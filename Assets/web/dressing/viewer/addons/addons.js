@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createLook } from '../stage/look.js';
 import { createHairSim, HAIR_PARAMS } from './hairsim.js';
+import { dyePiece, dyeRule } from '../stage/dye.js';
 
 const BUILD = new URL('../../build/', import.meta.url);
 const HEX = /^#?[0-9a-f]{6}$/i;
@@ -31,6 +32,8 @@ export function createAddons(ctx) {
   const index = { hair: null, wear: null };
   const loaded = { hair: new Map(), wear: new Map() }; // id -> { root, meshes, look, entry }
   const state = { hair: null, wear: new Set(), set: null };
+  // piece colours (lane COLOUR): wear id -> '#rrggbb', kept for pieces not loaded yet and put on as each one loads
+  const tints = new Map();
   const builtInHair = parts.hair();
   const subLooks = [];
   const listeners = new Set();
@@ -144,6 +147,7 @@ export function createAddons(ctx) {
       });
     }
     group.traverse((o) => { if (o.isMesh) { o.castShadow = kind === 'wear'; followMorphs(o); } });
+    if (kind === 'wear' && tints.get(id)) dyePiece(THREE, group, 'w:' + id, tints.get(id));
     const rec = { group, meshes, look: sub, entry, sim: null };
     // Soft movement: chains from the file's mesh extras, colliders from the index.
     const chainsMeta = gltf.parser.json.meshes?.[0]?.extras?.hairChains;
@@ -390,6 +394,15 @@ export function createAddons(ctx) {
     await setWear(s ? s.pieces : []);
   }
 
+  // A colour for a bought piece (hex '#rrggbb', or null for as made), now or when it loads; false when it takes none.
+  function setTint(id, hex) {
+    if (!dyeRule('w:' + id)) return false;
+    if (hex) tints.set(id, hex); else tints.delete(id);
+    const rec = loaded.wear.get(id);
+    if (rec) dyePiece(THREE, rec.group, 'w:' + id, hex || null);
+    return true;
+  }
+
   function emit() { for (const f of listeners) f(); }
 
   // ----- panel section "Bought packs"
@@ -470,6 +483,7 @@ export function createAddons(ctx) {
 
   return {
     setHair, setWear, toggleWear, setSet, attachPanel, start, hairMotion, preload,
+    setTint, tint: (id) => tints.get(id) || null, tintable: (id) => !!dyeRule('w:' + id),
     hair: () => state.hair, wear: () => [...state.wear], set: () => state.set,
     loaded: () => ({ hair: [...loaded.hair.keys()], wear: [...loaded.wear.keys()] }),
     index: getIndex,

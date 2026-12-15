@@ -1,8 +1,9 @@
 // Part switching from the manifest: body parts, outfit pieces (with their `hides` lists) and hair.
 // Outfit pieces marked `default: true` (the underwear) are a base layer: every outfit set includes them, a worn
 // piece that lists them in `hides` covers them, and they show again when that piece comes off.
-// Pieces marked `tint: true` take a colour (setTint).
+// Pieces that ./dyes.js lists take a colour (setTint), recoloured like dyed cloth by ./dye.js (lane COLOUR).
 import * as THREE from 'three';
+import { dyePiece, dyeRule } from './dye.js';
 
 export const TINTS = [
   { label: 'White', hex: '#f2eee9' }, { label: 'Black', hex: '#2a2628' }, { label: 'Blush', hex: '#e9a9b8' },
@@ -46,34 +47,20 @@ export function createParts(manifest, findNode) {
     for (const h of hair) if (h.obj) h.obj.visible = h.id === hairId;
   }
 
-  // Tint: the material colour becomes the chosen colour times the piece's own colour, so the texture's folds and
-  // lace stay. Materials are cloned per piece the first time, so tinting one piece never colours another.
+  // Tint (lane COLOUR, avwear-1215): the piece is recoloured around its own fabric colour, so folds, lace and gloss stay
+  // and black takes white as well as white takes black (./dye.js). Materials are copied per piece the first time, so
+  // colouring one piece never colours another; a piece never coloured is left exactly as it was.
   function setTint(id, hex) {
     const p = parts.find((x) => x.id === id);
     if (!p?.obj) return;
-    const c = hex ? new THREE.Color(hex) : null;
-    p.obj.traverse((o) => {
-      if (!o.isMesh) return;
-      const mats = Array.isArray(o.material) ? o.material : [o.material];
-      const out = mats.map((m) => {
-        if (!m.userData.tintBase) { m = m.clone(); m.userData.tintBase = m.color.clone(); }
-        m.color.copy(m.userData.tintBase);
-        if (c) {
-          // A near-white texture needs the colour as is; a mid-grey one is lifted so the tint reads at its value.
-          const l = m.map ? 1.0 : 0.2126 * m.color.r + 0.7152 * m.color.g + 0.0722 * m.color.b;
-          m.color.copy(c).multiplyScalar(1 / Math.max(0.25, l));
-        }
-        return m;
-      });
-      o.material = Array.isArray(o.material) ? out : out[0];
-    });
+    dyePiece(THREE, p.obj, id, hex || null);
     tints.set(id, hex || null);
   }
 
   const api = {
     list: () => parts,
     outfits: () => parts.filter((p) => p.kind === 'outfit'),
-    tintable: () => parts.filter((p) => p.kind === 'outfit' && p.tint && p.obj),
+    tintable: () => parts.filter((p) => p.kind === 'outfit' && p.obj && !!dyeRule(p.id)),
     tint: (id) => tints.get(id) || null,
     setTint,
     hairList: () => hair,
