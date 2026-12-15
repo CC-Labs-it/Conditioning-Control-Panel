@@ -337,4 +337,66 @@ public sealed class AvatarTubeTurnTests
         Assert.True(watch.Elapsed.TotalMilliseconds < 2000, $"400 moves took {watch.Elapsed.TotalMilliseconds} ms");
         tube.TurnRelease();
     });
+
+    /// <summary>Evidence only (CCP_TURN_PROOF_CLIP = a baked turn clip, CCP_TEST_EVIDENCE_DIR = where the frames go): a
+    /// scripted drag on the real tube window, one frame captured per 1/30 s, plus the decode and copy times.</summary>
+    [Fact]
+    public Task TheTurnRecordsUnderAScriptedDrag() => Run(async () =>
+    {
+        if (Environment.GetEnvironmentVariable("CCP_TURN_PROOF_CLIP") is not { Length: > 0 } clip
+            || Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is not { Length: > 0 } dir) return;
+        Directory.CreateDirectory(dir);
+        using var rig = new Rig();
+        rig.Tube.TurnClipSource = () => new Uri(clip);
+        await rig.Start();
+        var tube = rig.Tube;
+        var log = new List<string>();
+        var bytes = File.ReadAllBytes(clip);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var decoded = TurnTablePlayer.Decode(bytes, (w, h) => 0.5)!;
+        log.Add($"decode {decoded.Frames.Length} frames of {decoded.Width}x{decoded.Height}, glow baked: {watch.Elapsed.TotalMilliseconds:F0} ms, {decoded.Bytes / 1e6:F1} MB held, file {bytes.Length} bytes");
+
+        Assert.True(tube.TurnPress(new Point(0, 0), null));
+        await tube.TurnLoaded;
+        log.Add($"window load {tube.TurnPlayer!.DecodeMs:F0} ms");
+        double perDip = tube.TurnDegreesPerDip();
+        log.Add($"degrees per DIP {perDip:F2} (a full turn over {360 / perDip:F0} DIP)");
+        int n = 0;
+        void Shot()
+        {
+            foreach (var layer in new[] { "ImgAvatarAnimated", "ImgAvatarAnimatedB", "ImgAvatarTurn" })
+                if (tube.FindControl<Image>(layer) is { } img) img.Transitions = null;   // stills of the end state of each fade
+            using var frame = tube.CaptureRenderedFrame();
+            frame?.Save(Path.Combine(dir, $"drag-{n++:D3}.png"));
+        }
+        Shot();
+        // 2 s of drag: right, slower past the back, a little way back left, at 30 moves a second
+        double x = 0;
+        tube.TurnMove(new Point(AvatarTubeWindow.TurnThresholdDip, 0)); x = AvatarTubeWindow.TurnThresholdDip;
+        for (int i = 0; i < 60; i++)
+        {
+            double speed = i < 20 ? 6 : i < 45 ? 3 : -2;   // DIP per 1/30 s
+            x += speed;
+            tube.TurnMove(new Point(x, 0));
+            Shot();
+        }
+        log.Add($"let go at {tube.TurnAngle:F0} degrees, frame {tube.TurnPlayer.FrameIndex}");
+        tube.TurnEaseAllowed = () => true;
+        tube.TurnRelease();
+        double ms = AvatarTubeWindow.TurnReturnMs(AvatarTubeWindow.TurnHome(tube.TurnAngle) - tube.TurnAngle);
+        for (double t = 1000 / 30.0; tube.TurnState == AvatarTubeWindow.TurnPhase.Returning; t += 1000 / 30.0)
+        {
+            tube.StepTurnReturn(Math.Min(t, ms));
+            Shot();
+        }
+        log.Add($"return {ms:F0} ms");
+        var copy = System.Diagnostics.Stopwatch.StartNew();
+        using (var p = (await TurnTablePlayer.LoadAsync(new AvatarGlowImage { MaxWidth = 198, MaxHeight = 306 }, new Uri(clip)))!)
+        {
+            copy.Restart();
+            for (int i = 0; i < 720; i++) p.Show(i * 7);
+            log.Add($"720 frame changes copied in {copy.Elapsed.TotalMilliseconds:F0} ms ({copy.Elapsed.TotalMilliseconds / 720:F2} ms each)");
+        }
+        File.WriteAllLines(Path.Combine(dir, "timing.txt"), log);
+    });
 }
