@@ -255,7 +255,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
             if (!_subs.Remove(onFrame)) return;
             _snapshot = _subs.ToArray();
             if (_subs.Count == 0) { GoIdle(); return; }
-            if (_windowInactive && !HasActiveSubscriberWhileInactive())
+            if (PausedByExternalGame() || (_windowInactive && !HasActiveSubscriberWhileInactive()))
             {
                 Unpark();
                 if (_top.TryGetTarget(out var top) && top.PlatformImpl != null) Sleep(top);
@@ -986,6 +986,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         public static readonly DispatcherFrameSource Shared = new();
 
         private readonly List<Action<TimeSpan>> _subs = new();
+        private Action<TimeSpan>[] _snapshot = Array.Empty<Action<TimeSpan>>();
         private readonly System.Diagnostics.Stopwatch _sw = System.Diagnostics.Stopwatch.StartNew();
         private DispatcherTimer? _timer;
 
@@ -993,6 +994,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         {
             if (_subs.Contains(onFrame)) return;
             _subs.Add(onFrame);
+            _snapshot = _subs.ToArray();
             if (_timer == null)
             {
                 _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
@@ -1000,7 +1002,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
                 {
                     var paused = TopLevelFrameSource.ExternalGamePaused;
                     var now = _sw.Elapsed;
-                    foreach (var s in _subs.ToArray())
+                    foreach (var s in _snapshot)
                     {
                         if (paused && s.Target is not FrameClock { RunDuringExternalGame: true }) continue;
                         try { s(now); }
@@ -1013,7 +1015,8 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
 
         public void Unsubscribe(Action<TimeSpan> onFrame)
         {
-            _subs.Remove(onFrame);
+            if (!_subs.Remove(onFrame)) return;
+            _snapshot = _subs.ToArray();
             if (_subs.Count == 0) _timer?.Stop();
         }
     }

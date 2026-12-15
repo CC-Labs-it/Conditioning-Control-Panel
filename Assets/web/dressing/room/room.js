@@ -86,7 +86,7 @@ let isOpen = false;            // init came and no reset since: the room is on s
 let coreDone = false;          // her model, start look and built-in pictures are in
 let revealed = false, revealing = false;
 let hostPaused = false;        // host paused the 3D loop (e.g. a video is playing)
-let pauseTimer = 0;
+let pauseTimer = 0, snapPoll = 0;
 const pageHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
 function syncRun() {
   if (!st) return;
@@ -102,6 +102,10 @@ function setHostPaused(on) {
   if (hostPaused === on) return;
   hostPaused = on;
   clearTimeout(pauseTimer);
+  if (on) {
+    clearTimeout(snapPoll);
+    snapPoll = 0;
+  }
   syncRun();
   if (!on) {
     wakeSnaps();
@@ -451,6 +455,7 @@ function setThumb(id, url) {
   if (was && was !== url && was.startsWith('blob:')) setTimeout(() => URL.revokeObjectURL(was), 2000);
 }
 function takeShot(view) {
+  if (!canSnap()) return Promise.resolve(null);
   const g = st.scene.getObjectByName('__ground'), gv = g?.visible;
   if (g) g.visible = false;
   const url = st.snapAsync(view);
@@ -570,11 +575,18 @@ async function warmGpu() {
 // dropped for good. Pictures wait until the canvas draws (the room shown), and the jobs stay queued until then.
 const canvasEl = $('canvas');
 const canSnap = () => canTakeThumbnails({ hostPaused, hidden: pageHidden(), width: canvasEl.width, height: canvasEl.height });
-let snapWaiters = [], snapPoll = 0;
+let snapWaiters = [];
 function wakeSnaps() {
   if (!snapWaiters.length) return;
-  if (!canSnap()) { clearTimeout(snapPoll); snapPoll = setTimeout(wakeSnaps, 1000); return; }
+  if (!canSnap()) {
+    clearTimeout(snapPoll);
+    snapPoll = 0;
+    // Skip periodic polling while paused or hidden: resume and visibilitychange wake waiters explicitly.
+    if (!hostPaused && !pageHidden()) snapPoll = setTimeout(wakeSnaps, 1000);
+    return;
+  }
   clearTimeout(snapPoll);
+  snapPoll = 0;
   const w = snapWaiters; snapWaiters = [];
   for (const r of w) r();
 }
@@ -652,6 +664,7 @@ async function warm({ only = null, until = () => false } = {}) {
     if (i < 0) { if (only) return; i = 0; }
     const job = jobs.splice(i, 1)[0];
     await inLine(async () => {
+      if (!canSnap()) { jobs.unshift(job); return; }
       let url = null;
       try { url = await job.shot(); } catch (e) { console.warn('[room] no picture:', e); }
       if (url) { setThumb(job.id, url); return; }
@@ -679,7 +692,16 @@ async function hairThumbs() {
     await whenSnap();
     if (run !== hairRun) return;
     await quietSlot();
+    if (run !== hairRun) return;
+    if (!canSnap()) {
+      await whenSnap();
+      if (run !== hairRun) return;
+    }
     await inLine(async () => {
+      if (!canSnap()) {
+        if (coreDone && !jobs.some((j) => j.id === it.id)) { jobs.push({ tab: 'hair', id: it.id, tries: 0, hid: it.hid, shot: () => shootHair(it.hid) }); pump(); }
+        return;
+      }
       let url = null;
       try { url = await shootHair(it.hid); } catch (e) { console.warn('[room] no picture of', it.id, e); }
       if (url) setThumb(it.id, url);
