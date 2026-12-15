@@ -153,7 +153,7 @@ public sealed class FirstShowPopTests(ITestOutputHelper output)
             using var data = solid.Encode(SKEncodedImageFormat.Png, 100);
             using var file = File.Create(path); data.SaveTo(file);
         }
-        var fx = new FirstShowEffects(_ => { }, new Random(7)) { Width = 1600, Height = 900, DrawSparks = false, DrawWords = false, Particles = () => false, PopParticles = () => false };
+        var fx = new FirstShowEffects(_ => { }, new Random(7)) { Width = 1600, Height = 900, DrawSparks = false, DrawWords = false, Particles = () => false, PopParticles = () => false, Scatter = () => .5 };
         Window? host = null;
         try
         {

@@ -178,6 +178,8 @@ internal sealed class FirstShowEffects : Control, IDisposable
         }
         InvalidateVisual();
     }
+    /// <summary>0..1, where a picture lands around its slot; tests hold it at the middle.</summary>
+    internal Func<double> Scatter = Random.Shared.NextDouble;
     private void Spawn(bool bubble, double born)
     {
         var visible = _actors.Where(a => a.MediaIndex >= 0 && !a.Gone && born - a.Born < a.Life).Select(a => (a.MediaIndex, a.Slot)).ToArray();
@@ -191,7 +193,7 @@ internal sealed class FirstShowEffects : Control, IDisposable
         var a = new Actor
         {
             Id = id, MediaIndex = pick.Media, Slot = pick.Slot, Born = born, Life = bubble ? 9 : 4.1 + id % 3 * .27, Media = media, Bubble = bubble,
-            HomeX = W * (Xs[pick.Slot] + (Random.Shared.NextDouble() - .5) * .05), HomeY = H * (Ys[pick.Slot] + (Random.Shared.NextDouble() - .5) * .04), W = w, H = h
+            HomeX = W * (Xs[pick.Slot] + (Scatter() - .5) * .05), HomeY = H * (Ys[pick.Slot] + (Scatter() - .5) * .04), W = w, H = h
         };
         if (bubble) a.W = a.H = Math.Min(W * .095, 155);
         _actors.Add(a);
