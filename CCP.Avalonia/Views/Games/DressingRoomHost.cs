@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Views.Controls;
+using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Companion;
 using ConditioningControlPanel.Services.Safety;
 using Newtonsoft.Json.Linq;
@@ -34,7 +35,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
     /// </summary>
     internal static class DressingRoomHost
     {
-        internal const string CloseBack = "back", ClosePanic = "panic", CloseDoorGone = "door-gone", CloseCounter = "counter";
+        internal const string CloseBack = "back", ClosePanic = "panic", CloseDoorGone = "door-gone", CloseCounter = "counter", CloseVideo = "video";
 
         /// <summary>The panel (settable for tests).</summary>
         internal static Func<Window?> PanelDoor { get; set; } = () => Windows.MainShellWindow.Current;
@@ -211,6 +212,132 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>Raised on the UI thread once the room has slid down (a guide card over the panel steps aside).</summary>
         internal static event Action? Opened;
 
+        /// <summary>The mandatory video scheduler this host watches while open (a seam for tests).</summary>
+        internal static Func<MandatoryVideoScheduler?> VideoScheduler { get; set; } = () =>
+            CoreEngine.Video ?? Overlays.MandatoryVideoOverlay.Instance.Scheduler;
+
+        /// <summary>Whether any covering video (mandatory or fullscreen browser) is active now (a seam for tests).</summary>
+        internal static Func<bool> IsVideoPlaying { get; set; } = DefaultIsVideoPlaying;
+
+        /// <summary>Whether the active video covers the full screen (veils the panel sheet / hides the Electron shell;
+        /// floating videos pause the 3D loop while keeping her frame visible behind them). A seam for tests.</summary>
+        internal static Func<bool> IsFullscreenVideo { get; set; } = DefaultIsFullscreenVideo;
+
+        private static bool DefaultIsVideoPlaying() =>
+            VideoScheduler()?.IsPlaying == true || Windows.MainShellWindow.Current?.IsBrowserFullscreenActive == true;
+
+        private static bool DefaultIsFullscreenVideo()
+        {
+            if (Windows.MainShellWindow.Current?.IsBrowserFullscreenActive == true) return true;
+            if (VideoScheduler() is not { IsPlaying: true } sched) return false;
+            var overlay = Overlays.MandatoryVideoOverlay.Instance;
+            bool floating = overlay.Surfaces.Count > 0 ? overlay.Floating : overlay.IsFloating(sched.IsStrict);
+            return !floating;
+        }
+
+        /// <summary>True while the open dressing room's 3D render loop is paused for a playing video.</summary>
+        internal static bool IsVideoPaused { get; private set; }
+
+        /// <summary>True while the open dressing room is veiled/hidden under a fullscreen video.</summary>
+        internal static bool IsVideoVeiled { get; private set; }
+
+        private static MandatoryVideoScheduler? _videoSource;
+
+        private static bool SafeVideoPlaying()
+        {
+            try { return IsVideoPlaying(); }
+            catch (Exception ex) { Log.Debug("DressingRoom: video playing read: {E}", ex.Message); return false; }
+        }
+
+        private static bool SafeFullscreenVideo()
+        {
+            try { return IsFullscreenVideo(); }
+            catch (Exception ex) { Log.Debug("DressingRoom: fullscreen video read: {E}", ex.Message); return false; }
+        }
+
+        private static void ListenForVideo(bool on)
+        {
+            if (_videoSource != null)
+            {
+                _videoSource.VideoAboutToStart -= OnVideoStartOrChange;
+                _videoSource.VideoStarted -= OnVideoStartOrChange;
+                _videoSource.VideoEnded -= OnVideoEnded;
+                _videoSource.VideoForceStopped -= OnVideoStopped;
+                _videoSource.VideoSequenceAborted -= OnVideoStopped;
+                _videoSource = null;
+            }
+            Windows.MainShellWindow.BrowserFullscreenStateChanged -= OnBrowserFullscreenChanged;
+            if (!on) return;
+            try { _videoSource = VideoScheduler(); }
+            catch (Exception ex) { Log.Debug("DressingRoom: video scheduler read: {E}", ex.Message); }
+            if (_videoSource != null)
+            {
+                _videoSource.VideoAboutToStart += OnVideoStartOrChange;
+                _videoSource.VideoStarted += OnVideoStartOrChange;
+                _videoSource.VideoEnded += OnVideoEnded;
+                _videoSource.VideoForceStopped += OnVideoStopped;
+                _videoSource.VideoSequenceAborted += OnVideoStopped;
+            }
+            Windows.MainShellWindow.BrowserFullscreenStateChanged += OnBrowserFullscreenChanged;
+        }
+
+        private static void OnVideoStartOrChange() => PostVideoSync();
+        private static void OnVideoEnded()
+        {
+            if (_videoSource?.AttentionReplayPending == true) return;
+            PostVideoSync();
+        }
+        private static void OnVideoStopped() => PostVideoSync();
+        private static void OnBrowserFullscreenChanged(bool _) => PostVideoSync();
+
+        private static void PostVideoSync()
+        {
+            if (Dispatcher.UIThread.CheckAccess()) SyncVideoPause();
+            else Dispatcher.UIThread.Post(SyncVideoPause);
+        }
+
+        /// <summary>Pause the dressing room's 3D loop (and veil/lower its native surface for fullscreen videos) while a
+        /// video plays, and resume cleanly when playback ends. UI thread.</summary>
+        internal static void SyncVideoPause()
+        {
+            if (!IsOpen)
+            {
+                IsVideoPaused = false;
+                IsVideoVeiled = false;
+                return;
+            }
+            bool playing = SafeVideoPlaying();
+            bool veil = playing && SafeFullscreenVideo();
+            if (_session != 0 && _view is { } view)
+            {
+                if (playing != IsVideoPaused)
+                {
+                    IsVideoPaused = playing;
+                    view.Post(_session, new { type = "pause", on = playing });
+                }
+                if (veil != IsVideoVeiled)
+                {
+                    IsVideoVeiled = veil;
+                    view.SetVeiled(veil);
+                }
+                return;
+            }
+            if (_shellWindow is { } shellWin)
+            {
+                bool wasPaused = IsVideoPaused, wasVeiled = IsVideoVeiled;
+                IsVideoPaused = playing;
+                IsVideoVeiled = veil;
+                if (playing != wasPaused)
+                    shellWin.PostNow(new { type = "pause", on = playing });
+                if (playing != wasPaused || veil != wasVeiled)
+                    shellWin.RaceShell?.Send(new { type = "shell-video-cover", on = playing, fullscreen = veil });
+            }
+        }
+
+        /// <summary>True while the dressing room is down as a panel sheet inside <paramref name="window"/>.</summary>
+        internal static bool IsOpenIn(Window? window) =>
+            _session != 0 && _view != null && window != null && ReferenceEquals(_view.DoorWindow, window);
+
         /// <summary>True while the dressing room is down (or on its way).</summary>
         internal static bool IsOpen => _session != 0 || _shellWindow != null || _shellLaunch != null;
 
@@ -286,6 +413,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _shellWindow = sessionWin;
             StopTimer(ref _releaseTimer);
             DressingRoomShop.Start();
+            ListenForVideo(true);
             sessionWin.ShellMessageHandler = m => OnShellPage(gen, sessionWin, m);
             sessionWin.ShellFailedHandler = () =>
             {
@@ -293,6 +421,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 if (_shellWindow == sessionWin)
                 {
                     _shellWindow = null;
+                    ListenForVideo(false);
+                    IsVideoPaused = false;
+                    IsVideoVeiled = false;
                     DressingRoomShop.Stop();
                 }
                 Dispatcher.UIThread.Post(() => { if (!IsOpen) OpenInPanelSheet(); });
@@ -303,6 +434,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     Dispatcher.UIThread.Post(() => { if (_shellWindow == sessionWin) CloseFor(CloseBack); });
             };
             sessionWin.AttachExternalShell(shell, url);
+            SyncVideoPause();
             Log.Information("DressingRoom: running in the Electron 3D game shell");
             try { Opened?.Invoke(); }
             catch (Exception ex) { Log.Debug("DressingRoom: opened listener: {E}", ex.Message); }
@@ -316,6 +448,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (type == "ready")
             {
                 sessionWin.PostNow(new { type = "init", gentle = Gentle(), look = LookForPage() });
+                if (IsVideoPaused) sessionWin.PostNow(new { type = "pause", on = true });
                 return;
             }
             if (DressingRoomShop.Handle(m, f => { if (gen == _shellGen && _shellWindow == sessionWin) sessionWin.PostNow(f); })) return;
@@ -347,7 +480,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             view.KeptPageMessage = m => { if ((string?)m["type"] == "look") StoreLook(m["look"]); };
             view.Load(session, PageUrl(), () => view.Post(session, InitFrame()), m => OnPage(session, m));
             ListenForVolume(true);
-            try { if (!panel.IsActive) panel.Activate(); } catch (Exception ex) { Log.Debug("DressingRoom: panel forward: {E}", ex.Message); }
+            ListenForVideo(true);
+            SyncVideoPause();
+            try { if (!SafeVideoPlaying() && !panel.IsActive) panel.Activate(); } catch (Exception ex) { Log.Debug("DressingRoom: panel forward: {E}", ex.Message); }
             Log.Information("DressingRoom: sheet down");
             try { Opened?.Invoke(); }
             catch (Exception ex) { Log.Debug("DressingRoom: opened listener: {E}", ex.Message); }
@@ -410,6 +545,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 var (view, session) = (_view, _session);
                 (_view, _session) = (null, 0);
                 ListenForVolume(false);
+                ListenForVideo(false);
+                bool wasVeiled = IsVideoVeiled;
+                IsVideoPaused = false;
+                IsVideoVeiled = false;
                 DressingRoomShop.Stop();
                 if (shellWin != null)
                 {
@@ -417,6 +556,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     catch (Exception ex) { Log.Debug("DressingRoom: shell dispose: {E}", ex.Message); }
                     try { shellWin.Close(); }
                     catch (Exception ex) { Log.Debug("DressingRoom: shell window close: {E}", ex.Message); }
+                }
+                if (wasVeiled)
+                {
+                    try { view?.SetVeiled(false); }
+                    catch (Exception ex) { Log.Debug("DressingRoom: sheet unveil: {E}", ex.Message); }
                 }
                 try { view?.Close(session, animate: reason == CloseBack); }
                 catch (Exception ex) { Log.Debug("DressingRoom: sheet close: {E}", ex.Message); }

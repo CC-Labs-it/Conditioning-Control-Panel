@@ -29,6 +29,8 @@ public partial class MainShellWindow
     // Embedded mode (WPF :2995-3055): the page moves into a window CCP owns and closes again on exit.
     private Window? _browserTakeoverWindow;
     internal Window? BrowserTakeoverWindow => _browserTakeoverWindow;
+    internal bool IsBrowserFullscreenActive => _browserFullscreenWindow != null;
+    internal static event Action<bool>? BrowserFullscreenStateChanged;
     private bool _browserTakeoverClosing;
     private double? _browserPreFullscreenZoom;
     private readonly BrowserFullscreenGate _browserFsGate = new();
@@ -289,6 +291,7 @@ public partial class MainShellWindow
             StartBrowserFullscreenEffectTimer();
             ReassertBrowserFullscreenEffects();
             ShowBrowserFullscreenCopiesLater(window, _browserFullscreenSession);
+            BrowserFullscreenStateChanged?.Invoke(true);
             Serilog.Log.Information("Browser entered fullscreen (takeover = {Takeover})", takeover); // WPF MainWindow.Browser.cs:3375
         }
         catch (Exception ex)
@@ -464,6 +467,7 @@ public partial class MainShellWindow
             window.Topmost = _browserPreviousTopmost;
         }
         ReassertBrowserFullscreenEffects();
+        BrowserFullscreenStateChanged?.Invoke(false);
     }
 
     private void DisposeBrowserFullscreen()
