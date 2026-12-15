@@ -10,6 +10,7 @@ import { createCameraRig } from '../viewer/stage/camera.js';
 import { createLook } from '../viewer/stage/look.js';
 import { createParts, TINTS } from '../viewer/stage/parts.js';
 import * as morphs from '../viewer/stage/morphs.js';
+import { armRoom } from '../viewer/stage/clearance.js';
 import { HAIR_PRESETS, EYE_PRESETS } from '../viewer/panel/panel.js';
 
 export { TINTS, HAIR_PRESETS, EYE_PRESETS };
@@ -150,6 +151,8 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   const { createAddons } = await import('../viewer/addons/addons.js');
   // prepare: a loaded hairstyle or piece has its shaders built off the main thread before it is first drawn.
   const addons = createAddons({ scene, model, manifest, parts, look, morphs, opts: OPTS, prepare });
+  // the room her hanging arms keep for what she wears now (lane ARMS: a wide skirt's hem took her hands into it)
+  const armNow = () => armRoom([...outfits.filter((p) => parts.isWorn(p.id)).map((p) => p.id), ...(addons.wear?.() || []).map((w) => 'w:' + w)], morphs.getMorph);
 
   let life = null;
   try {
@@ -232,7 +235,7 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
     timer.update(time);
     const dt = Math.min(timer.getDelta(), 0.1);
     mixer.update(dt);
-    if (life && !lifeBroken) { try { life.update(dt); } catch (e) { lifeBroken = true; console.warn('[editor] life paused:', e); } }
+    if (life && !lifeBroken) { try { life.setArmClearance(armNow(), { instant: calmMotion }); life.update(dt); } catch (e) { lifeBroken = true; console.warn('[editor] life paused:', e); } }
     look.update?.();
     for (const h of hooks) h(dt);
     cam.update(dt);
@@ -249,7 +252,7 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   async function settle({ maxMs = 4000, fidgets = true } = {}) {
     if (!life || lifeBroken) return;
     try { await Promise.race([life.clipsReady, new Promise((r) => setTimeout(r, maxMs))]); } catch { /* fine */ }
-    try { life.setFidgets(false); } catch { /* fine */ }
+    try { life.setFidgets(false); life.setArmClearance(armNow(), { instant: true }); } catch { /* fine */ }
     const t0 = performance.now(), step = 1 / 30;
     let n = 0;
     try {
@@ -266,9 +269,12 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
     shownY = null;
   }
   let running = false;
+  // the canvas fills the stage, its bottom strip under the button row (room.css --frame-below): she is framed above it
+  const below = () => { const v = parseFloat(getComputedStyle(canvas).getPropertyValue('--frame-below')); return Number.isFinite(v) ? v : 0; };
   function resize() {
     const w = canvas.clientWidth || 2, h = canvas.clientHeight || 2;
     renderer.setSize(w, h, false);
+    cam.setBelow(h > 2 ? below() : 0);
     cam.resize(w, h);
     // a new size clears the canvas: while she is on screen draw her again before this frame paints, or the open of a
     // warmed room (shown and sized at once) paints one empty stage first (lane zwarm)

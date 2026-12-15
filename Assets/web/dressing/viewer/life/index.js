@@ -755,6 +755,89 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
     return out;
   }
 
+  // ---- arm clearance (lane ARMS, avwear-1215; the bake's copy in bake/life/ keeps this block word for word)
+  // A piece wide at the hips (a flared skirt's hem, the Santa dress's fur) took her hanging hands and sleeve cuffs into
+  // it. The page names the room the worn look needs (viewer/stage/clearance.js): how far from her centre line, across,
+  // her wrists stay while her arms hang. After the clip and the rest of LIFE posed her, an arm whose wrist is closer turns
+  // outward about her forward axis, at the shoulder and as far again at the elbow (the upper arm stays near her side and
+  // the forearm leans out over the hem: a straight arm turned from the shoulder alone looked winged), by the smallest
+  // angle that puts the wrist there (each arm on its own, every frame, so the idle's sway stays hers; the wrist is read in
+  // the frame her pelvis turned and tilted to, as the skirt hangs from it). The room eases in and out as she dresses
+  // (calm: at once), and each
+  // arm's turn is weighed by the pose the clip gives: full while the arm hangs, nothing once the arm rises or the elbow
+  // bends to put the hand on her (a wave, a cheer, the giggle's hand at her mouth, hands on cheeks or hips, a tickle),
+  // so those gestures play as before. With no room asked for nothing is touched at all.
+  const ARM_HANG = [24, 44];    // degrees of the upper arm from straight down: full turn below the first, none past the second
+  const ARM_BEND = [38, 70];    // degrees the elbow bends: full turn below the first, none past the second
+  const ARM_MAX = 24;           // degrees, the most an arm turns out
+  const ARM_EASE = 0.16;        // seconds, the ease's time constant
+  const ARM_ELBOW = 1;          // the elbow turns as far again on top (the forearm leans out over the hem, the upper arm stays close)
+  const armClr = { on: false, want: 0, r: 0, k: 0, info: [] };   // asked radius, eased radius, eased on-weight
+  const arms = ['l', 'r'].map((s) => ({ s, sign: s === 'l' ? 1 : -1, up: B('upperarm_' + s), lo: B('lowerarm_' + s), hand: B('hand_' + s) }))
+    .filter((a) => a.up && a.lo && a.hand);
+  const armPelvis = B(sk.pelvis || 'pelvis');
+  const aP0 = new THREE.Vector3(), aP1 = new THREE.Vector3(), aP2 = new THREE.Vector3(), aP3 = new THREE.Vector3(), aQ = new THREE.Quaternion();
+  // radius: metres from her centre line (through the pelvis) her wrists keep, 0 = none
+  function setArmClearance(radius, { instant = false } = {}) {
+    const r = Number(radius);
+    const want = Number.isFinite(r) && r > 0 ? Math.min(r, 0.8) : 0;
+    armClr.on = want > 0;
+    if (want > 0) armClr.want = want;
+    if (instant || (armClr.on && armClr.k <= 0)) armClr.r = armClr.want;
+    if (instant) armClr.k = armClr.on ? 1 : 0;
+    return want;
+  }
+  // her pelvis at rest, in the model frame: the skirt hangs from it, so the wrist's distance is read in the frame the
+  // pelvis turned and tilted to since (the hem lifts on the hip she leans to)
+  const armPelvisRest = new THREE.Quaternion();
+  if (armPelvis) { armPelvis.getWorldQuaternion(armPelvisRest); armPelvisRest.premultiply(modelQ.clone().invert()); }
+  const aV = new THREE.Vector3(), aE = new THREE.Vector3(), aS = new THREE.Vector3(), aC = new THREE.Vector3(), aD = new THREE.Quaternion(), aR = new THREE.Quaternion();
+  // one arm: how far the clip turned it from hanging (its weight) and the outward turn its wrist needs, in degrees
+  function armNeed(a, r) {
+    model.getWorldQuaternion(aQ).invert();
+    a.up.getWorldPosition(aP1); a.lo.getWorldPosition(aP2); a.hand.getWorldPosition(aP3);
+    const fore = aP0.copy(aP3).sub(aP2).applyQuaternion(aQ).normalize();
+    const upper = aP2.sub(aP1).applyQuaternion(aQ).normalize();
+    const hang = Math.acos(clamp(-upper.y, -1, 1)) / DEG;
+    const bend = Math.acos(clamp(upper.dot(fore), -1, 1)) / DEG;
+    const g = (1 - smooth((hang - ARM_HANG[0]) / (ARM_HANG[1] - ARM_HANG[0]))) * (1 - smooth((bend - ARM_BEND[0]) / (ARM_BEND[1] - ARM_BEND[0])));
+    if (g <= 0) return { hang, bend, g, need: 0 };
+    // model frame: shoulder s, shoulder to wrist v, centre c; the pelvis's turn since rest undone (aD)
+    model.worldToLocal(aS.copy(a.up.getWorldPosition(aP1)));
+    model.worldToLocal(aE.copy(a.lo.getWorldPosition(aP2))).sub(aS);
+    model.worldToLocal(aV.copy(a.hand.getWorldPosition(aP3))).sub(aS).sub(aE);
+    if (armPelvis) { model.worldToLocal(aC.copy(armPelvis.getWorldPosition(aP2))); armPelvis.getWorldQuaternion(aD).premultiply(aQ).multiply(aR.copy(armPelvisRest).invert()).invert(); }
+    else { aC.set(0, 0, 0); aD.identity(); }
+    const rho = (th) => {
+      const cs = Math.cos(a.sign * th), sn = Math.sin(a.sign * th);
+      const t2 = a.sign * th * (1 + ARM_ELBOW), c2 = Math.cos(t2), s2 = Math.sin(t2);
+      aP0.set(aE.x * cs - aE.y * sn + aV.x * c2 - aV.y * s2, aE.x * sn + aE.y * cs + aV.x * s2 + aV.y * c2, aE.z + aV.z).add(aS).sub(aC).applyQuaternion(aD);
+      return Math.hypot(aP0.x, aP0.z);
+    };
+    if (rho(0) >= r) return { hang, bend, g, need: 0 };
+    const top = ARM_MAX * DEG;
+    if (rho(top) < r) return { hang, bend, g, need: ARM_MAX };
+    let lo = 0, hi = top;
+    for (let i = 0; i < 10; i++) { const mid = (lo + hi) / 2; if (rho(mid) < r) lo = mid; else hi = mid; }
+    return { hang, bend, g, need: hi / DEG };
+  }
+  function armClearance(dt) {
+    const c = armClr;
+    const goal = c.on ? 1 : 0;
+    if (c.k !== goal) { c.k = expApproach(c.k, goal, dt, ARM_EASE); if (Math.abs(c.k - goal) < 0.002) c.k = goal; }
+    if (c.on && c.r !== c.want) { c.r = expApproach(c.r, c.want, dt, ARM_EASE); if (Math.abs(c.r - c.want) < 1e-4) c.r = c.want; }
+    c.info = [];
+    if (c.k <= 0 || c.r <= 0 || !arms.length) return;
+    model.updateMatrixWorld(true);
+    for (const a of arms) {
+      const n = armNeed(a, c.r);
+      const deg = c.k * n.g * n.need;
+      c.info.push({ side: a.s, hang: n.hang, bend: n.bend, gate: n.g, need: n.need, deg });
+      if (deg > 0) { addRot(a.up, 0, 0, a.sign * deg * DEG); addRot(a.lo, 0, 0, a.sign * deg * ARM_ELBOW * DEG); }
+    }
+  }
+  // ---- end of arm clearance
+
   // ------------------------------------------------------------ update
   function update(dtIn) {
     const dt = clamp(dtIn || 0, 0, 0.1);
@@ -1016,6 +1099,7 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
       }
     }
 
+    armClearance(dt);
     applyBones();
     applyPlant();
     flushMorphs();
@@ -1461,6 +1545,9 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
     setIdleSet: (ids) => director.setIdleSet(ids),
     setState: (s) => director.setState(s),
     setFidgets: (on) => director.setFidgets(on),
+    // lane ARMS: her upper arms turn this many degrees outward while they hang (a wide skirt), eased unless instant
+    setArmClearance,
+    armClearance: () => ({ radius: armClr.on ? armClr.want : 0, r: armClr.r, k: armClr.k, arms: armClr.info.map((x) => ({ ...x })) }),
     clipsReady: director.indexReady,
     preloadClips: () => director.loadAll(),
     preload, linesReady,

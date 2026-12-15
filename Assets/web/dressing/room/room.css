@@ -53,7 +53,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .drape::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 78%; transform: translateX(-50%); background: #ffe9d014; clip-path: polygon(40% 0, 60% 0, 100% 100%, 0 100%); }
 .pool { position: absolute; left: 50%; bottom: 34px; width: 78%; height: 20%; transform: translateX(-50%); border-radius: 50%; transition: opacity .5s ease;
   background: radial-gradient(ellipse at 50% 50%, #ffd9b060 0, #ff9fd02e 38%, #fff0 70%); }
-.stage canvas { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - 62px); display: block; outline: none; touch-action: none; cursor: grab; }
+/* the canvas fills the stage (avwear-1215: her feet were cut at a line 62 px above the bottom when zoomed or moved down);
+   she is framed in the canvas less its bottom --frame-below, as when the canvas stopped there (boot.js, camera.js) */
+.stage canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; --frame-below: 62px; display: block; outline: none; touch-action: none; cursor: grab; }
 .stage canvas:active { cursor: grabbing; }
 .fx { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .bar { position: absolute; z-index: 3; display: flex; gap: 4px; padding: 4px; border: 2.5px solid var(--ink); border-radius: 16px; background: #1d0c26cc; box-shadow: var(--hard); }
