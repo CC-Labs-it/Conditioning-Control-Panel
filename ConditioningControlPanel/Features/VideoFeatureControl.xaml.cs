@@ -66,6 +66,12 @@ namespace ConditioningControlPanel.Features
                 ChkVideoCutRandomStart.IsChecked = s.VideoCutRandomStart;
                 ChkVideoLoopShort.IsChecked = s.MandatoryVideoLoopShortClips;
                 ChkVideoFillShort.IsChecked = s.MandatoryVideoFillShortWithOthers;
+                // Loop and fill work on full-screen videos only (ccp-bugs #1813): both rows grey out
+                // while Floating is the pick and the note under each stays up. View only, the saved
+                // settings are never written. The rows carry it: SessionLock owns the toggles' IsEnabled.
+                bool minFillEditable = VideoShow.MinFillEditable(s.MandatoryVideoFloating);
+                RowVideoLoopShort.IsEnabled = RowVideoFillShort.IsEnabled = minFillEditable;
+                RowVideoLoopShort.Opacity = RowVideoFillShort.Opacity = minFillEditable ? 1.0 : 0.5;
                 ChkVideoCutRandomStart.IsEnabled = s.VideoMaxDurationSeconds > 0;
                 // Floating videos have no mini game (owner, 2026-11-17): it reads as off and its rows
                 // grey out while Floating is the pick. Only the view changes, never the saved setting.

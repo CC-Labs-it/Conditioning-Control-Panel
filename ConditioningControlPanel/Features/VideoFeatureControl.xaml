@@ -126,7 +126,10 @@
                             </Grid>
                             <!-- Loop short videos until the minimum: changes what the minimum does to a
                                  shorter clip (skip it, or replay it), so it is owned like the sliders. -->
-                            <Grid Style="{StaticResource OptionRow}" Background="Transparent" ToolTip="{loc:Str tooltip_video_loop_short}">
+                            <!-- Both rows work on full-screen videos only: they grey out while Floating is
+                                 the pick, and the note under each says so (ccp-bugs #1813,
+                                 MandatoryVideoPresentation.MinFillEditable). -->
+                            <Grid x:Name="RowVideoLoopShort" Style="{StaticResource OptionRow}" Background="Transparent" ToolTip="{loc:Str tooltip_video_loop_short}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
@@ -138,9 +141,11 @@
                                           Checked="ChkVideoLoopShort_Changed" Unchecked="ChkVideoLoopShort_Changed"/>
                             </Grid>
                             <TextBlock Text="{loc:Str tooltip_video_loop_short}" FontSize="11"
+                                       Foreground="{StaticResource TextDimBrush}" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="TxtVideoLoopShortNote" Text="{loc:Str video_minfill_floating_note}" FontSize="11"
                                        Foreground="{StaticResource TextDimBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
                             <!-- Fill the minimum with other videos: the loop's sibling, same ownership. -->
-                            <Grid Style="{StaticResource OptionRow}" Background="Transparent" ToolTip="{loc:Str tooltip_video_fill_short}">
+                            <Grid x:Name="RowVideoFillShort" Style="{StaticResource OptionRow}" Background="Transparent" ToolTip="{loc:Str tooltip_video_fill_short}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
@@ -152,6 +157,8 @@
                                           Checked="ChkVideoFillShort_Changed" Unchecked="ChkVideoFillShort_Changed"/>
                             </Grid>
                             <TextBlock Text="{loc:Str tooltip_video_fill_short}" FontSize="11"
+                                       Foreground="{StaticResource TextDimBrush}" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="TxtVideoFillShortNote" Text="{loc:Str video_minfill_floating_note}" FontSize="11"
                                        Foreground="{StaticResource TextDimBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
                             <Grid Style="{StaticResource OptionRow}" Background="Transparent" ToolTip="{loc:Str tooltip_video_cut_random_start}">
                                 <Grid.ColumnDefinitions>

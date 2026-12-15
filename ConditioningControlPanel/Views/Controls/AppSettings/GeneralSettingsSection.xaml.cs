@@ -46,11 +46,20 @@ namespace ConditioningControlPanel.Views.Controls.AppSettingsSections
             Unloaded += (_, _) => Localization.LocalizationManager.Instance.LanguageChanged -= relabel;
         }
 
-        /// <summary>The startup-video line in the current language: the file's name, or "(random)".</summary>
+        /// <summary>
+        /// The startup-video line in the current language: the file's name, "(random)" when none is
+        /// chosen, or a "not found, pick it again" note when the chosen file is gone (ccp-bugs #1821:
+        /// this page used to show the old name while the launch played a random video). Every place
+        /// that writes the line goes through here.
+        /// </summary>
         internal static string StartupVideoText(string? path)
-            => string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)
-                ? Localization.Loc.Get("label_random")
-                : System.IO.Path.GetFileName(path);
+            => Services.Video.StartupVideoChoice.Decide(path, System.IO.File.Exists) switch
+            {
+                Services.Video.StartupVideoPick.Chosen => System.IO.Path.GetFileName(path!),
+                Services.Video.StartupVideoPick.ChosenMissing =>
+                    Localization.Loc.GetF("startup_video_missing", System.IO.Path.GetFileName(path!)),
+                _ => Localization.Loc.Get("label_random"),
+            };
 
         internal void RelabelStartupVideo()
         {
@@ -133,9 +142,7 @@ namespace ConditioningControlPanel.Views.Controls.AppSettingsSections
                     if ((box.IsChecked ?? false) != value) box.IsChecked = value;
                 }
 
-                TxtStartupVideo.Text = string.IsNullOrEmpty(s.StartupVideoPath)
-                    ? Localization.Loc.Get("label_random")
-                    : System.IO.Path.GetFileName(s.StartupVideoPath);
+                TxtStartupVideo.Text = StartupVideoText(s.StartupVideoPath);
             }
             catch (Exception ex)
             {

@@ -155,5 +155,18 @@
                       ToolTip="{loc:Str tube_midnight_setting_hint}"
                       Checked="ChkTubeMidnightGlass_Changed" Unchecked="ChkTubeMidnightGlass_Changed"/>
         </Grid>
+
+        <!-- TUBE GLASS: NEON (2026-12-02). The original tube art, free for everyone, so the row is
+             always enabled. One glass at a time: switching this on switches Midnight off. -->
+        <Grid Margin="0,6,0,0">
+            <StackPanel Margin="0,0,44,0">
+                <rows:RowLabel Text="{loc:Str tube_neon_setting}" Emblem="Colour" IsOn="{Binding IsChecked, ElementName=ChkTubeNeonGlass}"/>
+                <TextBlock Text="{loc:Str tube_neon_setting_hint}" Style="{StaticResource CmpCellHintStyle}"/>
+            </StackPanel>
+            <CheckBox x:Name="ChkTubeNeonGlass" x:FieldModifier="internal" Style="{DynamicResource ToggleStyle}"
+                      HorizontalAlignment="Right" VerticalAlignment="Center"
+                      ToolTip="{loc:Str tube_neon_setting_hint}"
+                      Checked="ChkTubeNeonGlass_Changed" Unchecked="ChkTubeNeonGlass_Changed"/>
+        </Grid>
     </StackPanel>
 </UserControl>
