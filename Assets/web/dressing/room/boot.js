@@ -300,7 +300,16 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   await breath();
   mark('first-frame');
   window.__dbgB = renderer.info.programs.map((p) => p.name + '|' + p.cacheKey.length + '|' + p.cacheKey.slice(0, 400));
-  function run(on) { on = !!on; if (on === running) return; running = on; renderer.setAnimationLoop(on ? frame : null); }
+  function run(on) {
+    on = !!on;
+    if (on === running) return;
+    running = on;
+    if (on) {
+      if (typeof timer.reset === 'function') timer.reset();
+      else timer.update(performance.now());
+    }
+    renderer.setAnimationLoop(on ? frame : null);
+  }
 
   // ----- camera turn (one eased full turn round her) and how far the camera is from the full-body framing
   let spin = null;

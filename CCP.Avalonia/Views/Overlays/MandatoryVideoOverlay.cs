@@ -72,6 +72,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             (window, rects, sync) => X11Overlay.SetWindowInputRegion(window, rects, sync);
         internal Action<Window> DenyVideoMouseActivate { get; set; } = w => Win32Window.DenyMouseActivate(w);
         internal Action<Window, bool> MakeVideoNonActivating { get; set; } = (w, tool) => Win32Window.MakeNonActivating(w, tool);
+        internal Action<Window> RaiseVideoWindow { get; set; } = DefaultRaiseVideoWindow;
+
+        private static void DefaultRaiseVideoWindow(Window window)
+        {
+            if (!window.IsVisible) return;
+            Win32Window.RaiseNonActivating(window);
+            X11Overlay.RaiseManaged(window);
+            X11Overlay.LiftKeptOnTop(except: window);
+        }
         /// <summary>One screen's window: blurred fill + scrim, the clip, and the attention plane.</summary>
         internal sealed record Surface(Window Window, Image Fill, Border Scrim, Image Video, Canvas Layer, Border Grace, TextBlock Countdown, VideoButtons Buttons, Panel Picture, FloatingVideoReveal? Reveal = null)
         {
@@ -863,6 +872,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 w.Show();
                 w.WindowState = WindowState.FullScreen;
                 w.Activate();
+                RaiseVideoWindow(w);
             }
             return new Surface(w, fill, scrim, video, layer, grace, countdown, buttons, picture, reveal) { Screen = screen, PanicTunnel = PanicTunnel, OnKey = OnKey };
         }
@@ -1229,7 +1239,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// playing budget), then the picture fades on its own clock and the controls follow it.</summary>
         private void RevealVideoSurfaces()
         {
-            foreach (var surface in _surfaces) surface.Reveal?.Present();
+            foreach (var surface in _surfaces)
+            {
+                surface.Reveal?.Present();
+                if (Floating) RaiseVideoWindow(surface.Window);
+            }
             _floatingOnScreen = _surfaces.Count > 0;
             // WPF FloatingInstances.cs:633: shown, it joins the sound rotation (behind the holder with Keep sound).
             if (Floating && _surfaces.Count > 0 && !_audioFocus.Items.Contains(_surfaces[0].Window))

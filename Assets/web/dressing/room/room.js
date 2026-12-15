@@ -11,7 +11,7 @@ import { carrier } from '../../shared/carrier.js';
 import { bootStage, TINTS, HAIR_PRESETS, EYE_PRESETS, START_OUTFIT, timeline, mark, breath } from './boot.js';
 import { createShop, refusalText } from './shop.js';
 import { SLOT, CLASH, isUnder, putOnPieces, takesOff, takesOffLine, masterGain, cheapestOf, lookStep, putSlot, SLOTS_BASIC, SLOTS_PRIME,
-  putOnWorn, keepWearable, setWearable, withAppExcludes } from './rules.js';
+  putOnWorn, keepWearable, setWearable, withAppExcludes, shouldRunLoop, canTakeThumbnails } from './rules.js';
 import { SKIN_PRESETS, NAIL_PRESETS, LIP_PRESETS, BLUSH_PRESETS, SHADOW_PRESETS } from '../viewer/stage/makeup.js';
 
 const $ = (id) => document.getElementById(id);
@@ -69,8 +69,9 @@ host?.addEventListener('message', (e) => {
     shop.refresh();
   }
   else if (m.type === 'volume') setMaster(m.master);
+  else if (m.type === 'pause') setHostPaused(!!m.on);
   else if (m.type === 'photo-saved') photoSaved(m);
-  else if (m.type === 'reset') { endReveal(); putBack(); post({ type: 'ready', protocol: 1 }); }
+  else if (m.type === 'reset') { hostPaused = false; endReveal(); putBack(); post({ type: 'ready', protocol: 1 }); }
 });
 // her shop: which pieces are sold, their prices, what the account owns (./shop.js, through the same host)
 const shop = createShop(host);
@@ -84,7 +85,29 @@ shop.onChange(() => { if (st && look) { paintRack(0); paintDock(); advanceSaveLo
 let isOpen = false;            // init came and no reset since: the room is on screen
 let coreDone = false;          // her model, start look and built-in pictures are in
 let revealed = false, revealing = false;
+let hostPaused = false;        // host paused the 3D loop (e.g. a video is playing)
 let pauseTimer = 0;
+const pageHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+function syncRun() {
+  if (!st) return;
+  if (shouldRunLoop({ open: isOpen, revealed, hostPaused, hidden: pageHidden() })) {
+    clearTimeout(pauseTimer);
+    st.run(true);
+  } else {
+    st.run(false);
+  }
+}
+function setHostPaused(on) {
+  on = !!on;
+  if (hostPaused === on) return;
+  hostPaused = on;
+  clearTimeout(pauseTimer);
+  syncRun();
+  if (!on) {
+    wakeSnaps();
+    if (isOpen && !revealed && coreDone) maybeReveal();
+  }
+}
 // What is loaded before the card goes, as ?reveal= for measuring: 'core', 'looks' (the Looks tab's pictures too, for
 // at most LOOKS_CAP_MS of card) or 'all'.
 const REVEAL = new URLSearchParams(location.search).get('reveal') || 'looks';
@@ -125,7 +148,7 @@ function coverAgain() {
   delete document.body.dataset.set;
 }
 async function maybeReveal() {
-  if (revealed || revealing || !isOpen || !coreDone || !st) return;
+  if (revealed || revealing || !isOpen || !coreDone || !st || hostPaused || pageHidden()) return;
   // A room warmed and drawn behind the scenes (warmGpu) opens on her at once: the card and the curtain went when the
   // warm-up ended, and her first frames have nothing left to build (lane zwarm).
   let atOnce = stageSet;
@@ -141,11 +164,11 @@ async function maybeReveal() {
       try { await st.upload(); } catch { /* drawn with the first frame instead */ }
     }
   }
-  if (!isOpen) { revealing = false; pauseSoon(); return; }
+  if (!isOpen || hostPaused || pageHidden()) { revealing = false; if (!isOpen) pauseSoon(); else syncRun(); return; }
   st.run(true);
   if (!atOnce) await smoothFrames();
   revealing = false;
-  if (!isOpen) { pauseSoon(); return; }   // closed while her first frames came
+  if (!isOpen || hostPaused || pageHidden()) { if (!isOpen) pauseSoon(); else syncRun(); return; }   // closed or paused while her first frames came
   revealed = true;
   lastInput = performance.now();   // the pictures still owed wait for a quiet moment after her first seconds on screen (lane zfix5)
   mark('revealed');
@@ -165,6 +188,7 @@ async function maybeReveal() {
 // After a close the frame loop stops (a kept or warmed page draws nothing while nobody looks); a quick reopen keeps it.
 function pauseSoon() {
   clearTimeout(pauseTimer);
+  if (hostPaused || pageHidden()) { st?.run(false); return; }
   pauseTimer = setTimeout(() => { if (!isOpen && !revealing) st?.run(false); }, 5000);
 }
 
@@ -351,8 +375,9 @@ function setMaster(v) { if (typeof v === 'number' && !Number.isNaN(v)) master = 
 const roomGain = () => masterGain(master);
 const POPS = ['Pop.mp3', 'Pop2.mp3', 'Pop3.mp3'].map((f) => { const a = new Audio('./sfx/' + f); a.preload = 'auto'; return a; });
 function pop(i = 0, rate = 1, vol = 0.5, delay = 0) {
+  if (hostPaused) return;
   if (!soundOn || roomGain() <= 0) return;
-  const go = () => { const g = roomGain(); if (g <= 0) return; const a = POPS[i % 3].cloneNode(); a.volume = Math.min(1, vol * g); a.preservesPitch = false; a.playbackRate = rate; a.play().catch(() => {}); };
+  const go = () => { if (hostPaused) return; const g = roomGain(); if (g <= 0) return; const a = POPS[i % 3].cloneNode(); a.volume = Math.min(1, vol * g); a.preservesPitch = false; a.playbackRate = rate; a.play().catch(() => {}); };
   if (delay) setTimeout(go, delay); else go();
 }
 function paintSound() { const b = $('sound'); b.setAttribute('aria-pressed', String(soundOn)); b.innerHTML = soundOn ? ICON.soundOn : ICON.soundOff; b.title = soundOn ? 'Sound on' : 'Sound off'; }
@@ -365,7 +390,7 @@ let lastReact = 0, reactN = 0;
 function emote(name, withSound = false) {
   if (!st?.life) return null;
   try {
-    if (name === 'giggle') return st.life.giggle({ sound: withSound && soundOn && roomGain() > 0 });
+    if (name === 'giggle') return st.life.giggle({ sound: withSound && soundOn && !hostPaused && roomGain() > 0 });
     st.life.playEmote(name, null);
   } catch (e) { console.warn(e); }
   return null;
@@ -514,7 +539,7 @@ async function drawHair(hid) {
 // one task, as for a picture), and each draw waits for the GPU to finish before the next. An open stops it at once;
 // what was not drawn yet is drawn with its picture, as before.
 let gpuWarmed = false, stageSet = false;
-const cannotWarm = () => isOpen || canSnap();
+const cannotWarm = () => isOpen || hostPaused || canSnap();
 async function warmGpu() {
   if (gpuWarmed || cannotWarm()) return;
   gpuWarmed = true;
@@ -544,7 +569,7 @@ async function warmGpu() {
 // and unsized, so the canvas is 2 by 2 and the page draws nothing; every picture taken then came back empty and was
 // dropped for good. Pictures wait until the canvas draws (the room shown), and the jobs stay queued until then.
 const canvasEl = $('canvas');
-const canSnap = () => document.visibilityState !== 'hidden' && canvasEl.width >= 8 && canvasEl.height >= 8;
+const canSnap = () => canTakeThumbnails({ hostPaused, hidden: pageHidden(), width: canvasEl.width, height: canvasEl.height });
 let snapWaiters = [], snapPoll = 0;
 function wakeSnaps() {
   if (!snapWaiters.length) return;
@@ -555,7 +580,11 @@ function wakeSnaps() {
 }
 // the stage's own resize sets the canvas size after this page's observers run, so look a moment later
 const wakeSoon = () => setTimeout(wakeSnaps, 60);
-document.addEventListener('visibilitychange', wakeSoon);
+document.addEventListener('visibilitychange', () => {
+  syncRun();
+  wakeSoon();
+  if (!hostPaused && !pageHidden() && isOpen && !revealed && coreDone) maybeReveal();
+});
 new ResizeObserver(wakeSoon).observe(canvasEl);
 const whenSnap = () => (canSnap() ? Promise.resolve() : new Promise((r) => { snapWaiters.push(r); wakeSoon(); }));
 
@@ -1523,7 +1552,7 @@ function opened() {
   state.tab = 'looks';
   if (st) st.cam.go(CAM.looks, true);
   paintTabs(); if (st) { paintRack(1); paintDock(); paintCam(); }
-  if (revealed) st.run(true); else maybeReveal();
+  if (revealed) syncRun(); else maybeReveal();
 }
 // One log line per open for the desk: when her first frames came after the init, the longest of the first twelve, the
 // canvas size by then, and whether the room was warmed and set behind the scenes (lane zwarm).

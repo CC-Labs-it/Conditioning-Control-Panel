@@ -154,6 +154,7 @@ function samePage(raw, launch) {
 function start({ app, BrowserWindow, ipcMain, session, net, screen }, io = process) {
   let win = null, origin = null, launched = false, bridgeReady = false, ended = false, activePlacement = null;
   let launchPage = null, relay = null;
+  let videoHidden = false, videoWasFullscreen = false;
   let pending = [], buffer = '', sequence = 0, held = false;
   const backend = app.commandLine.getSwitchValue('ozone-platform');
   if (backend !== 'x11' && backend !== 'wayland') { app.quit(); return; }
@@ -306,12 +307,44 @@ function start({ app, BrowserWindow, ipcMain, session, net, screen }, io = proce
       open(url).catch(stop);
     } else if (message.type === 'focus') {
       if (win && !win.isDestroyed()) {
+        videoHidden = false;
         if (activePlacement && typeof win.setPosition === 'function') win.setPosition(activePlacement.x, activePlacement.y);
         win.show();
         win.focus();
       }
     }
     else if (message.type === 'shell-close') stop();
+    else if (message.type === 'shell-video-cover') {
+      if (win && !win.isDestroyed()) {
+        if (message.on === true) {
+          if (typeof win.isFullScreen === 'function' && win.isFullScreen()) {
+            videoWasFullscreen = true;
+            win.setFullScreen(false);
+          }
+          if (message.fullscreen === true && typeof win.hide === 'function') {
+            videoHidden = true;
+            win.hide();
+          } else {
+            if (videoHidden) {
+              videoHidden = false;
+              if (typeof win.showInactive === 'function') win.showInactive();
+              else if (typeof win.show === 'function') win.show();
+            }
+            if (typeof win.blur === 'function') win.blur();
+          }
+        } else {
+          if (videoHidden) {
+            videoHidden = false;
+            if (typeof win.showInactive === 'function') win.showInactive();
+            else if (typeof win.show === 'function') win.show();
+          }
+          if (videoWasFullscreen) {
+            videoWasFullscreen = false;
+            if (typeof win.setFullScreen === 'function') win.setFullScreen(true);
+          }
+        }
+      }
+    }
     else if (message.type === 'shell-fullscreen') {
       if (win && !win.isDestroyed()) win.setFullScreen(message.on === true);
     }

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SLOT, putOnPieces, takesOff, takesOffLine, wearKept, masterGain, cheapestOf, lookStep, putSlot, SLOTS_BASIC, SLOTS_PRIME,
-  withAppExcludes, putOnWorn, keepWearable, setWearable } from '../rules.js';
+  withAppExcludes, putOnWorn, keepWearable, setWearable, shouldRunLoop, canTakeThumbnails } from '../rules.js';
 
 test('round 3 (Mort): saved outfit slots, 3 for Basic and 6 for Prime, kept as the shortest list', () => {
   assert.equal(SLOTS_BASIC, 3);
@@ -169,4 +169,18 @@ test('2026-12-16 join: a hat and the ruffle harness are worn together', () => {
   assert.deepEqual(takesOff(['w:santa_hat'], 'w:harness_ruffle', c, r), []);
   assert.deepEqual(takesOff(['w:harness_ruffle'], 'w:santa_hat', c, r), []);
   assert.deepEqual(wearKept(['santa_hat', 'harness_ruffle'], r), ['santa_hat', 'harness_ruffle']);
+});
+
+test('video playback pauses the 3D render loop and background thumbnails, and resumes cleanly when cleared', () => {
+  assert.equal(shouldRunLoop({ open: true, revealed: true, hostPaused: false, hidden: false }), true);
+  assert.equal(shouldRunLoop({ open: true, revealed: true, hostPaused: true, hidden: false }), false);
+  assert.equal(shouldRunLoop({ open: true, revealed: true, hostPaused: false, hidden: true }), false);
+  assert.equal(shouldRunLoop({ open: false, revealed: true, hostPaused: false, hidden: false }), false);
+  assert.equal(shouldRunLoop({ open: true, revealed: false, hostPaused: false, hidden: false }), false);
+
+  assert.equal(canTakeThumbnails({ hostPaused: false, hidden: false, width: 640, height: 480 }), true);
+  assert.equal(canTakeThumbnails({ hostPaused: true, hidden: false, width: 640, height: 480 }), false);
+  assert.equal(canTakeThumbnails({ hostPaused: false, hidden: true, width: 640, height: 480 }), false);
+  assert.equal(canTakeThumbnails({ hostPaused: false, hidden: false, width: 0, height: 480 }), false);
+  assert.equal(canTakeThumbnails({ hostPaused: false, hidden: false, width: 640, height: 0 }), false);
 });
