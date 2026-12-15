@@ -1,7 +1,7 @@
 // The dressing room's pure rules (../rules.js). Run: node --test Assets/web/dressing/room/tests/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { putOnPieces, takesOff, takesOffLine, wearKept, masterGain, cheapestOf, lookStep, putSlot, SLOTS_BASIC, SLOTS_PRIME,
+import { SLOT, putOnPieces, takesOff, takesOffLine, wearKept, masterGain, cheapestOf, lookStep, putSlot, SLOTS_BASIC, SLOTS_PRIME,
   withAppExcludes, putOnWorn, keepWearable, setWearable } from '../rules.js';
 
 test('round 3 (Mort): saved outfit slots, 3 for Basic and 6 for Prime, kept as the shortest list', () => {
@@ -136,4 +136,23 @@ test('avfix-1215 fault 6: a ready-made look keeps its biggest piece when two of 
   assert.deepEqual(setWearable(['w:naomi_top', 'w:naomi_jeans', 'w:boots_maddy'], cat, app), ['w:naomi_top', 'w:naomi_jeans', 'w:boots_maddy']);
   // a tie keeps the later piece, as a pick does
   assert.deepEqual(setWearable(['w:boots_maddy', 'w:boots_kiera'], cat, app), ['w:boots_kiera']);
+});
+
+test('2026-12-15 slot head: one hat, head band or pair of ears at a time, worn with any outfit', () => {
+  assert.equal(SLOT.head, 'head');
+  const head = [
+    { id: 'santa_hat', label: 'Santa hat', slot: 'head', layer: 'accessory', zones: ['head'] },
+    { id: 'antlers', label: 'Reindeer antlers', slot: 'head', layer: 'accessory', zones: ['head'] },
+    { id: 'santa_dress', label: 'Santa dress', slot: 'dress', layer: 'main', zones: ['chest', 'waist', 'hips', 'thighs'] },
+    { id: 'choker_evie', label: 'Choker', slot: 'neck', layer: 'accessory', zones: ['neck'] },
+  ];
+  const c = new Map(head.map((w) => ['w:' + w.id, { id: 'w:' + w.id, wid: w.id, src: 'wear', label: w.label, slot: SLOT[w.slot], clears: [] }]));
+  const r = (id) => head.find((w) => w.id === id) || null;
+  // a second head piece takes the first off, by the room's slot rule and by the wear index's layer and zone rule
+  assert.deepEqual(putOnPieces(['w:santa_dress', 'w:santa_hat'], 'w:antlers', c), ['w:santa_dress', 'w:antlers']);
+  assert.deepEqual(putOnWorn(['w:santa_dress', 'w:santa_hat', 'w:choker_evie'], 'w:antlers', c, r), ['w:santa_dress', 'w:choker_evie', 'w:antlers']);
+  assert.deepEqual(wearKept(['santa_hat', 'choker_evie', 'antlers'], r), ['choker_evie', 'antlers']);
+  // a head piece takes nothing else off, and nothing else takes it off
+  assert.deepEqual(takesOff(['w:santa_dress', 'w:choker_evie'], 'w:santa_hat', c, r), []);
+  assert.deepEqual(takesOff(['w:santa_hat'], 'w:santa_dress', c, r), []);
 });
