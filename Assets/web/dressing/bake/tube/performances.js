@@ -31,6 +31,13 @@ export const TUBE = {
 
 export const REST = { emotion: 'softSmile' };
 
+// The turntable (lane TUBE, avwear-1215; owner: "rotate the avatar in the tube like i do in the dressing room"): her
+// rest pose, the exact picture every clip starts and ends on, turned a full circle about the vertical in even steps
+// under the same camera, crop, lights and floor line. Frame i is the rest yaw plus i/steps of a turn (+ = her front
+// toward screen right, so a drag to the right walks the frames up); frame 0 is the shared rest frame and the circle
+// closes on it. The tube scrubs it under the player's drag; it is never played as a clip.
+export const TURN = { clip: 'turn', steps: 72 };
+
 // ------------------------------------------------------------------ helpers
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const sm = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };

@@ -30,7 +30,7 @@ import * as morphs from '../viewer/stage/morphs.js';
 import { HAIR_PRESETS } from '../viewer/panel/panel.js';
 import { createLife } from './life/index.js';
 import { createBody } from './tube/body.js';
-import { TUBE, MOCAP_PERFORMANCES as PERFORMANCES, MOCAP, TUBE_ACTS, FRAMINGS, TRACKS, trackDoc } from './tube/performances.js';
+import { TUBE, MOCAP_PERFORMANCES as PERFORMANCES, MOCAP, TUBE_ACTS, FRAMINGS, TRACKS, trackDoc, TURN } from './tube/performances.js';
 
 // ---- silence: nothing on this page may ever be heard
 try { HTMLMediaElement.prototype.play = function play() { return Promise.reject(new Error('the bake page is silent')); }; } catch { /* fine */ }
@@ -410,7 +410,28 @@ async function prepare(rec) {
     restoreState(keep);
     model.updateMatrixWorld(true);
   }
+  // the turntable: the rest state (bones, shapes, hair at rest) turned about the vertical, then everything put back as
+  // it was, so a performance run in flight carries on untouched
+  const YAW0 = model.rotation.y;
+  function renderTurn(i) {
+    i = ((i | 0) % TURN.steps + TURN.steps) % TURN.steps;
+    const keep = captureState();
+    const sim = HM ? HM.getState() : null;
+    restoreState(REST_STATE);
+    model.rotation.y = YAW0 + i * 2 * Math.PI / TURN.steps;
+    model.updateMatrixWorld(true);
+    if (HM) HM.setState(REST_HAIR);
+    look.update();
+    renderer.setRenderTarget(null);
+    renderer.clear();
+    renderer.render(scene, camera);
+    model.rotation.y = YAW0;
+    restoreState(keep);
+    model.updateMatrixWorld(true);
+    if (HM) HM.setState(sim);
+  }
   async function renderFrame(clip, i) {
+    if (clip === TURN.clip) { renderTurn(i); return; }
     if (!PERFORMANCES[clip]) throw new Error('unknown clip ' + clip);
     i = Math.max(0, Math.min(framesOf(PERFORMANCES[clip]) - 1, i | 0));
     if (!run || run.clip !== clip || i < run.frame) await start(clip);
@@ -450,7 +471,7 @@ async function prepare(rec) {
   }
 
   // no compileAsync: it polls on timers, which a hidden web view slows to a crawl; the first frame compiles
-  const clips = Object.keys(PERFORMANCES).map((name) => ({ name, frames: framesOf(PERFORMANCES[name]) }));
+  const clips = [...Object.keys(PERFORMANCES).map((name) => ({ name, frames: framesOf(PERFORMANCES[name]) })), { name: TURN.clip, frames: TURN.steps }];
   const glName = (() => { const e = gl.getExtension('WEBGL_debug_renderer_info'); return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); })();
   log('info', `dressed: ${builtin.length} built-in pieces, ${wear.length} bought, hair ${style || 'own'}, ${clips.length} clips, framing ${JSON.stringify(framing)}, gl ${glName}`);
   return { start: false, clips, renderFrame, grab };
