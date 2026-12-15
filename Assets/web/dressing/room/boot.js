@@ -239,6 +239,7 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
     const wantY = modelRoot.position.y;
     shownY = shownY === null || calmMotion || Math.abs(wantY - shownY) < 1e-4 ? wantY : shownY + (wantY - shownY) * (1 - Math.exp(-dt / 0.07));
     modelRoot.position.y = shownY;
+    cam.setLift(shownY - baseY);   // the framing follows her shoes
     renderNow();
     modelRoot.position.y = wantY;
   }
@@ -311,8 +312,7 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
     if (spin.t >= 1) spin = null;
   });
   const turn = (angle = Math.PI * 2, dur = 2.4) => { if (!cam.moving()) spin = { t: 0, k: 0, dur, angle }; };
-  const fullDist = () => (height * 1.12 / 2) / Math.tan(THREE.MathUtils.degToRad(13));
-  const zoomK = () => camera.position.distanceTo(controls.target) / fullDist(); // 1 = full body, smaller = closer
+  const zoomK = () => camera.position.distanceTo(controls.target) / cam.fullDist(); // 1 = full body, smaller = closer
 
   // ----- where a bone is on the canvas, in CSS pixels
   const v = new THREE.Vector3();

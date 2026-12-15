@@ -23,6 +23,16 @@ test('round 3 (Mort): a Feet button frames her shoes, from the floor to above th
   assert.ok(polar > Math.PI * 0.18 && polar < Math.PI * 0.62);
 });
 
+test('the whole view leaves room for the button bars, and the framing follows her shoes', () => {
+  const t = cam.match(/ground \+ tall \* ([\d.]+), head\.z/), d = cam.match(/fit\(tall \* ([\d.]+), 26\)/);
+  assert.ok(t && d, 'the whole view is fitted to her height in her shoes');
+  const top = (Number(t[1]) + Number(d[1]) / 2 - 1) / Number(d[1]), under = (Number(d[1]) / 2 - Number(t[1])) / Number(d[1]);
+  assert.ok(top >= 0.1, 'her head is under the camera buttons');
+  assert.ok(under >= 0.05 && under <= top, 'her shoes are over the moves');
+  const boot = readFileSync(new URL('../boot.js', import.meta.url), 'utf8');
+  assert.match(boot, /cam\.setLift\(shownY - baseY\);/);
+});
+
 test('every camera button names a preset the camera has', () => {
   const list = room.match(/for \(const \[id, icon, title\] of (\[\[.*?\]\])\) \{/);
   assert.ok(list);
