@@ -40,7 +40,16 @@ public static class SnowEdges
         if (c is Border bd && HasOwnHand(bd) && bd.CornerRadius.TopLeft >= 6 && bd.Bounds.Width >= 60 && bd.Bounds.Height >= 40) return true;
         return EndsWithAny(c.GetType().Name) ? c is not Window : !string.IsNullOrEmpty(c.Name) && (EndsWithAny(c.Name) || c.Name.Contains("Card", StringComparison.Ordinal));
     }
-    internal static void Find(Visual root, Visual layer, List<Found> into, ISet<string>? names = null, IDictionary<string, Control>? named = null) { into.Clear(); Raw.Clear(); Walk(root, layer, new Rect(-1e6, -1e6, 2e6, 2e6), Raw, names, named); foreach (int i in Leaves(Raw.ConvertAll(c => new Cand(c.Found.Bounds, c.Forced, c.Button)))) { if (into.Count >= MaxEdges) break; into.Add(Raw[i].Found); } }
+    internal static void Find(Visual root, Visual layer, List<Found> into, ISet<string>? names = null, IDictionary<string, Control>? named = null)
+    {
+        into.Clear(); Raw.Clear();
+        try
+        {
+            Walk(root, layer, new Rect(-1e6, -1e6, 2e6, 2e6), Raw, names, named);
+            foreach (int i in Leaves(Raw.ConvertAll(c => new Cand(c.Found.Bounds, c.Forced, c.Button)))) { if (into.Count >= MaxEdges) break; into.Add(Raw[i].Found); }
+        }
+        finally { Raw.Clear(); }   // static: controls left in it kept their closed window alive until the next walk (15 Dec 2026)
+    }
     internal static List<int> Leaves(IReadOnlyList<Cand> c)
     {
         int n = c.Count; var surface = new bool[n]; var container = new bool[n]; var keep = new List<int>();

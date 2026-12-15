@@ -114,7 +114,7 @@ uniform float lipSat;\nuniform float skinLift;\nuniform float lipRough;\nuniform
     shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>',
       '#include <lights_fragment_begin>\n        material.specularColor *= mix( 1.0, 2.2, lipM ) * ( 1.0 + muLipSpec * muLipM + muNailSpec * muNailM );\n        material.specularColorBlended *= mix( 1.0, 2.2, lipM ) * ( 1.0 + muLipSpec * muLipM + muNailSpec * muNailM );');
   };
-  mat.customProgramCacheKey = () => 'skin-v5' + (isFace ? 'f' : 'b');
+  mat.customProgramCacheKey = () => 'skin-v6' + (isFace ? 'f' : 'b');
 }
 
 // ---------- makeup and skin tone (lane MAKEUP) ----------
@@ -123,8 +123,8 @@ uniform float lipSat;\nuniform float skinLift;\nuniform float lipRough;\nuniform
 //   skin tone  every skin texel is re-expressed around the chosen albedo: its light/dark ratio to the average skin and
 //              part of its own hue shift (flush, lips, creases) are kept, so it reads as skin and not as a tint; the
 //              darkest painted texels (brows, lash line) keep their own colour, only darkened with the tone; palms and
-//              soles stay lighter on darker tones (UV boxes on the body map); the warm light wrap is untouched and
-//              already scales with the albedo.
+//              soles take the tone like the rest of her (their UV boxes are kept for the debug view); the warm light
+//              wrap is untouched and already scales with the albedo.
 //   nails      body map texels that are light and nearly grey: the finger nail islands are painted that way and nothing
 //              else on the body map is (checked on body_base_2k); the toe nails sit on their own small island painted
 //              skin pink, so they are a UV box (found by casting rays at her toes).
@@ -161,14 +161,19 @@ const MAKEUP_MAP = `
       mLid = max( muEll( muv, vec2( 0.366, 0.533 ), vec2( 0.074, 0.03 ), 0.6 ), muEll( muv, vec2( 0.634, 0.533 ), vec2( 0.074, 0.03 ), 0.6 ) );
     } else {
       // finger nails: light, nearly grey islands; toe nails: their own small island, painted skin pink, so a UV box
-      muNailM = max( ( 1.0 - smoothstep( 0.17, 0.24, msat ) ) * smoothstep( 0.15, 0.25, sl ), muBox( muv, vec4( 0.638, 0.555, 0.712, 0.780 ), 0.003 ) );
+      // (avwear-1215) the grey test also caught pale painted skin on the palm and at the base of each thumb, which
+      // stayed a light patch on every darker tone: it counts only inside the two strips that hold the finger nails
       mPalm = MU_PALM;
+      float nailStrip = max( muBox( muv, vec4( 0.418, 0.385, 0.613, 0.460 ), 0.004 ), muBox( muv, vec4( 0.465, 0.180, 0.668, 0.247 ), 0.004 ) );
+      muNailM = max( ( 1.0 - smoothstep( 0.17, 0.24, msat ) ) * smoothstep( 0.15, 0.25, sl ) * nailStrip, muBox( muv, vec4( 0.638, 0.555, 0.712, 0.780 ), 0.003 ) );
     }
   #endif
   // skin tone
   float tS = dot( muTone, ${LUMA} ) / max( dot( muRef, ${LUMA} ), 1e-3 );
   float keep = mix( 0.45, 0.8, clamp( tS, 0.0, 1.0 ) );
-  vec3 tAlb = mix( muTone, muPalm, mPalm * clamp( 1.0 - tS, 0.0, 1.0 ) * 0.42 );
+  // palms and soles take the chosen tone like the rest of her (avwear-1215, owner: "the palm of the hands dont respect
+  // the skin color"): her fair colour mixed in there read as a pale patch with the box's edge on tan to deep tones
+  vec3 tAlb = muTone;
   // natural lips lean a little mauve and darker on darker tones instead of turning orange
   vec3 lAlb = tAlb * mix( vec3( 1.0 ), vec3( 0.86, 0.72, 0.8 ), clamp( 1.0 - tS, 0.0, 1.0 ) * lipM );
   vec3 toned = muToneOf( mc, lAlb, mix( keep, 1.0, lipM ) );
@@ -212,8 +217,27 @@ function hairPatch(mat, u, fringeBelow = 0) {
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vHairW;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\n  vHairW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vHairW;\nuniform float hairPull;\nuniform float hairPullY0;\nuniform float hairPullY1;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+  vHairW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;
+  // Depth pull (lane HAIRCLIP): where she wears a collar, ruffle or strap the hair passes through, its depth is taken
+  // as if each point were hairPull metres nearer along its view ray; the picture position is unchanged, so a lock a
+  // little behind the cloth is drawn over it whole, and one far behind stays covered. Full below hairPullY0, none
+  // from hairPullY1 up (her bind height), so hair never draws over her face. 0 = as built, bit for bit.
+  if ( hairPull > 0.0 ) {
+    #ifdef USE_SKINNING
+      float hBy = ( bindMatrix * vec4( position, 1.0 ) ).y;
+    #else
+      float hBy = position.y;
+    #endif
+    float hK = hairPull * ( 1.0 - smoothstep( hairPullY0, hairPullY1, hBy ) );
+    if ( hK > 0.0 ) {
+      vec4 hP = mvPosition;
+      if ( isOrthographic ) hP.z += hK; else hP.xyz *= max( 0.05, 1.0 - hK / length( hP.xyz ) );
+      vec4 hC = projectionMatrix * hP;
+      gl_Position.z = hC.z / hC.w * gl_Position.w;
+    }
+  }`);
     let fs = shader.fragmentShader;
     if (fringeBelow > 0) fs = fs.replace('#include <alphatest_fragment>',
       `#include <alphatest_fragment>\n      if ( diffuseColor.a >= ${fringeBelow.toFixed(3)} ) discard;\n      diffuseColor.a = diffuseColor.a / ${fringeBelow.toFixed(3)} * 0.6;`);
@@ -241,7 +265,7 @@ uniform vec3 hairHeadC;\nuniform float hairAO;\nuniform float hairAOr0;\nuniform
     fs = fs.replace('uniform float hairAOr1;', 'uniform float hairAOr1;\nuniform float hairSphere;');
     shader.fragmentShader = fs;
   };
-  mat.customProgramCacheKey = () => 'hair-v4-' + fringeBelow;
+  mat.customProgramCacheKey = () => 'hair-v5-' + fringeBelow;
 }
 
 // ---------- eyes ----------
@@ -450,6 +474,8 @@ export function createLook(model, manifest, opts = {}) {
     hairRoot: { value: T.hairRoot }, hairVar: { value: T.hairVar }, hairDebug: { value: 0 },
     hairRootA: { value: T.hairRootA }, hairRootB: { value: T.hairRootB },
     hairHeadC: { value: v3(0, 1.7, 0) }, hairAO: { value: T.hairAO }, hairAOr0: { value: T.hairAOr0 }, hairAOr1: { value: T.hairAOr1 }, hairSphere: { value: T.hairSphere },
+    // depth pull over worn cloth (metres; set by addons.js from addons/hairpull.js), and its fade by bind height
+    hairPull: { value: 0 }, hairPullY0: { value: 1.54 }, hairPullY1: { value: 1.6 },
   };
   const eyeU = {
     irisTint: { value: new THREE.Color(0.4, 0.6, 0.8) }, irisMix: { value: 0 }, scleraTone: { value: T.scleraTone },
@@ -477,7 +503,7 @@ export function createLook(model, manifest, opts = {}) {
     const n = mat.name || '';
     if (is(mat, 'hair', /hair/i)) return 'hair';
     if (is(mat, 'lashes', /lash/i)) return 'lashes';
-    if (/brow/i.test(n)) return 'brows';
+    if (/brow(?!n)/i.test(n)) return 'brows';   // not a brown material (the antlers)
     if (/occlu|tear|shadow|meniscus|fluid/i.test(n)) return 'eyeFx';
     if (is(mat, 'eyes', /eye/i) || /cornea|iris/i.test(n)) return 'eyes';
     if (/teeth|tooth|tongue|mouth/i.test(n)) return 'mouth';
@@ -652,7 +678,7 @@ export function createLook(model, manifest, opts = {}) {
   }
 
   // The reference skin for the tone: the face map's average as the skin shader grades it (desaturated, brightened);
-  // the body maps are already scaled to it above. Palms and soles on darker tones lean toward her own fair colour.
+  // the body maps are already scaled to it above. muPalm is no longer read (avwear-1215: palms take the chosen tone).
   {
     const face = skinMats.find((m) => m.userData.isFace && m.map);
     const fm = face ? meanColor(face.map, true) : null;

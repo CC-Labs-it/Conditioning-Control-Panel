@@ -546,6 +546,16 @@
                            Opacity="0"
                            IsVisible="False"
                            RenderTransformOrigin="50%,50%"/>
+                    <!-- Her turntable (AvatarTubeWindow.Turn.cs): over both clip layers while the player turns her, its
+                         frames scrubbed under the drag; hidden the rest of the time. -->
+                    <at:AvatarGlowImage x:Name="ImgAvatarTurn"
+                           RenderOptions.BitmapInterpolationMode="HighQuality"
+                           Stretch="Uniform"
+                           MaxHeight="306"
+                           MaxWidth="198"
+                           Opacity="0"
+                           IsVisible="False"
+                           RenderTransformOrigin="50%,50%"/>
                     <!-- Possession (Lockdown R4, "glitchportrait"): the corrupted-portrait layer.
                          A SIBLING of the avatar images inside AvatarBounceHost on purpose - a copy
                          placed here inherits the exact same layout slot, so a sliced duplicate lines
@@ -566,6 +576,12 @@
                    Margin="228.5156,357.1875,0,0" Width="204.1406" Height="572.8125"
                    Stretch="Fill" IsVisible="False" IsHitTestVisible="False"/>
             <Image x:Name="ImgTube3dPuff"
+                   HorizontalAlignment="Left" VerticalAlignment="Top"
+                   Margin="228.5156,357.1875,0,0" Width="204.1406" Height="572.8125"
+                   Stretch="Fill" IsVisible="False" IsHitTestVisible="False"/>
+            <!-- The dressing smoke (AvatarTubeWindow.Smoke.cs): fills the chamber while she changes, between her and
+                 the glass. Never hit-tested. -->
+            <Image x:Name="ImgTube3dSmoke"
                    HorizontalAlignment="Left" VerticalAlignment="Top"
                    Margin="228.5156,357.1875,0,0" Width="204.1406" Height="572.8125"
                    Stretch="Fill" IsVisible="False" IsHitTestVisible="False"/>

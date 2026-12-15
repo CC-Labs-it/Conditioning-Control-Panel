@@ -32,6 +32,10 @@ internal static class TestUserDataProfile
         // closes channels and never stubbed the roll found a wrong layer on the glass about one run in fifteen
         // (EmiRainReviewTests.IdleFlipGlitchesAndPointerActivityClosesIt, lines 65 and 71). Wrong-channel tests set it true.
         ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiDeskWindow.GlassRollWrong = () => false;
+        // A fixed day outside the winter window: from 15 Dec to 6 Jan every shown shell otherwise wears snow, and on a CPU-drawn
+        // runner those frames outlast their own 33 ms beat, so a headless mouse event never runs out of work (15 Dec 2026:
+        // six shards went red on a date). Tests about winter set their own clock.
+        ConditioningControlPanel.Services.Season.WinterSeason.Clock = () => new System.DateTime(2026, 6, 15, 12, 0, 0);
         // In the winter window a shown shell would offer the holiday card; HolidayCardTests drive it themselves.
         ConditioningControlPanel.Avalonia.Platform.HolidayCardHead.Disabled = true;
         ConditioningControlPanel.Avalonia.Platform.YearOneCardHead.Disabled = true;

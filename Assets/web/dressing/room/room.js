@@ -11,7 +11,7 @@ import { carrier } from '../../shared/carrier.js';
 import { bootStage, TINTS, HAIR_PRESETS, EYE_PRESETS, START_OUTFIT, timeline, mark, breath } from './boot.js';
 import { createShop, refusalText } from './shop.js';
 import { SLOT, CLASH, isUnder, putOnPieces, takesOff, takesOffLine, masterGain, cheapestOf, lookStep, putSlot, SLOTS_BASIC, SLOTS_PRIME,
-  putOnWorn, keepWearable, withAppExcludes } from './rules.js';
+  putOnWorn, keepWearable, setWearable, withAppExcludes } from './rules.js';
 import { SKIN_PRESETS, NAIL_PRESETS, LIP_PRESETS, BLUSH_PRESETS, SHADOW_PRESETS } from '../viewer/stage/makeup.js';
 
 const $ = (id) => document.getElementById(id);
@@ -38,6 +38,8 @@ const ICON = {
   giggle: svg('M12 3.5a8.5 8.5 0 1 0 .01 0M8 10.5c.8-1 1.7-1 2.5 0M13.5 10.5c.8-1 1.7-1 2.5 0M7.8 14c2.4 3.3 6 3.3 8.4 0z'),
   cheer: svg('M12 3.5l2.3 5.2 5.7.6-4.3 3.8 1.3 5.6-5-3-5 3 1.3-5.6L4 9.3l5.7-.6z'),
   tick: svg('M5 12.5l4.5 4.5L19 7.5', { w: 3.4 }),
+  x: svg('M6 6l12 12M18 6L6 18', { w: 3.6 }),
+  save: svg('M5 4.5h11.5l3 3V19.5H5zM8 4.5v5h7v-5M8 19.5v-6h8v6'),
   lock: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 11V8.2a4.5 4.5 0 0 1 9 0V11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><rect x="4.5" y="10.5" width="15" height="11" rx="2.5" fill="currentColor"/></svg>',
   wheel: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 1 10 10H12z" fill="#ff6fb1"/><path d="M22 12a10 10 0 0 1-10 10V12z" fill="#ffc93c"/><path d="M12 22A10 10 0 0 1 2 12h10z" fill="#4fe0a8"/><path d="M2 12A10 10 0 0 1 12 2v10z" fill="#5cc6ff"/></svg>',
   moves: '<svg viewBox="0 0 24 18" aria-hidden="true"><path d="M2 6c3-4 6 4 9 0s6 4 9 0M2 13c3-4 6 4 9 0s6 4 9 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
@@ -56,7 +58,16 @@ const log = (level, msg) => post({ type: 'log', level, msg: String(msg) });
 host?.addEventListener('message', (e) => {
   const m = e.data;
   if (!m || typeof m.type !== 'string') return;
-  if (m.type === 'init') { gentle = !!m.gentle; document.body.classList.toggle('gentle', gentle); setMaster(m.master); saveLook = m.saveForLook || null; slots = Array.isArray(m.slots) ? m.slots : []; wearSaved(m.look || null); opened(); shop.refresh(); }
+  if (m.type === 'init') {
+    gentle = !!m.gentle; document.body.classList.toggle('gentle', gentle); setMaster(m.master);
+    if ('saveForLook' in m || !isOpen) saveLook = m.saveForLook || null;
+    if (Array.isArray(m.slots) || !isOpen) slots = Array.isArray(m.slots) ? m.slots : [];
+    // An init while the room is open is the host's Refresh (the account's copy of her look came back), never a new
+    // open: the tab, the camera and what she is trying on stay (avfix-1215 fault 5).
+    if (isOpen) refreshSaved(m.look || null);
+    else { holdFor(wearSaved(m.look || null)); opened(); }
+    shop.refresh();
+  }
   else if (m.type === 'volume') setMaster(m.master);
   else if (m.type === 'photo-saved') photoSaved(m);
   else if (m.type === 'reset') { endReveal(); putBack(); post({ type: 'ready', protocol: 1 }); }
@@ -97,12 +108,40 @@ function smoothFrames() {
     requestAnimationFrame(tick);
   });
 }
+// The look an open brought, while it is still going on her (its files, her height and heels), or null.
+let dressing = null;
+function holdFor(p) {
+  if (!p) return;
+  const mine = p.catch(() => {}).then(() => { if (dressing === mine) dressing = null; });
+  dressing = mine;
+}
+// The cover back over a room set behind the scenes, at once (no slide), while her look is put on.
+function coverAgain() {
+  const card = $('load');
+  card.hidden = false; card.classList.remove('out', 'quiet');
+  cardStep('look');
+  const veil = $('veil');
+  veil.classList.add('now'); veil.classList.remove('up');
+  delete document.body.dataset.set;
+}
 async function maybeReveal() {
   if (revealed || revealing || !isOpen || !coreDone || !st) return;
   // A room warmed and drawn behind the scenes (warmGpu) opens on her at once: the card and the curtain went when the
   // warm-up ended, and her first frames have nothing left to build (lane zwarm).
-  const atOnce = stageSet;
+  let atOnce = stageSet;
   revealing = true;
+  // The open brought another look than the one she was set in behind the scenes: nobody sees her change into it
+  // piece by piece. When it is not on her within one task (a file still loading, a picture in the line), the cover
+  // comes back and stays until she stands in it once (avfix-1215 fault 3).
+  if (dressing) {
+    await breath();
+    if (dressing) {
+      if (atOnce) { coverAgain(); atOnce = false; }
+      await dressing;
+      try { await st.upload(); } catch { /* drawn with the first frame instead */ }
+    }
+  }
+  if (!isOpen) { revealing = false; pauseSoon(); return; }
   st.run(true);
   if (!atOnce) await smoothFrames();
   revealing = false;
@@ -115,7 +154,7 @@ async function maybeReveal() {
   if (!atOnce) {
     card.classList.add('out');
     setTimeout(() => { card.hidden = true; }, calm() ? 700 : 420);
-    setTimeout(() => $('veil').classList.add('up'), calm() ? 0 : 160);
+    setTimeout(() => { const v = $('veil'); v.classList.remove('now'); v.classList.add('up'); }, calm() ? 0 : 160);
   }
   if (!calm()) fx.append(html(el('div', 'hint'), ICON.hintTurn));
   setTimeout(() => document.querySelector('.hint')?.remove(), 4600);
@@ -131,21 +170,23 @@ function pauseSoon() {
 
 // ============================================================ the catalogue, read from her files at load
 // SLOT, CLASH, UNCOVER and isUnder live in ./rules.js (with what a pick takes off), so node tests them.
-const FILTERS = [['all', 'All'], ['top', 'Tops'], ['bottom', 'Bottoms'], ['dress', 'Dresses'], ['legs', 'Legs'], ['shoes', 'Shoes'], ['extra', 'Extras'], ['under', 'Underwear']];
+// The Clothes rack and the On her list sort by slot (avfix-1215, owner pick B "On her"): the group, its word on the
+// rack, and the word under a piece's name in the list. Sets live in the Looks tab only.
+const GROUPS = [['top', 'Tops', 'Top'], ['bottom', 'Bottoms', 'Bottom'], ['dress', 'Dresses', 'Dress'], ['legs', 'Legs', 'Legs'], ['shoes', 'Shoes', 'Shoes'],
+  ['extra', 'Extras', 'Extras'], ['under', 'Underwear', 'Under']];
 const filterOf = (slot) => (slot === 'full' ? 'dress' : isUnder(slot) ? 'under' : ['top', 'bottom', 'dress', 'legs', 'shoes'].includes(slot) ? slot : 'extra');
 // What the picture of a piece shows: centre as a share of her height, metres covered, degrees round her.
 const VIEW = {
   top: { y: 0.71, span: 0.74 }, dress: { y: 0.6, span: 1.18 }, full: { y: 0.52, span: 2.0 }, bottom: { y: 0.36, span: 1.2 }, legs: { y: 0.27, span: 1.05 },
-  shoes: { y: 0.07, span: 0.44, yaw: 30 }, hands: { y: 0.49, span: 0.8 }, belt: { y: 0.585, span: 0.52 }, neck: { y: 0.84, span: 0.4 }, ears: { y: 0.9, span: 0.3, yaw: 42 },
+  shoes: { y: 0.07, span: 0.44, yaw: 30 }, hands: { y: 0.49, span: 0.8 }, belt: { y: 0.585, span: 0.52 }, neck: { y: 0.84, span: 0.4 }, ears: { y: 0.9, span: 0.3, yaw: 42 }, head: { y: 0.94, span: 0.42, yaw: 20 },
   utop: { y: 0.72, span: 0.56 }, ubot: { y: 0.515, span: 0.52 }, uset: { y: 0.62, span: 0.95 }, other: { y: 0.52, span: 2.0 },
   hair: { y: 0.855, span: 0.62, yaw: 24 }, shape: { y: 0.63, span: 1.1, aspect: 0.75, px: 300 }, look: { y: 0.515, span: 2.02, aspect: 0.75, px: 300 }, face: { y: 0.915, span: 0.34, yaw: 10 },
 };
-const FAMS = ['fam-pink', 'fam-tang', 'fam-mint', 'fam-sky', 'fam-lilac', 'fam-teal', 'fam-gold'];
 
 let st = null;                 // the stage (boot.js)
 let absent = false;            // her files did not load: the room stays quiet
 const cat = new Map();         // item id -> item
-const sets = [];               // { id, label, pieces: [item ids], fam }
+const sets = [];               // { id, label, pieces: [item ids] }
 let baseTop = null, baseBottom = null;
 
 function readWearSets(raw) {
@@ -157,9 +198,10 @@ function readWearSets(raw) {
 
 function buildCatalogue() {
   const m = st.manifest;
+  const dyeable = new Set(st.parts.tintable().map((p) => p.id));   // pieces that take a colour (viewer/stage/dyes.js)
   for (const p of st.parts.outfits()) {
     const slot = SLOT[p.slot] || 'other';
-    const it = { id: p.id, kind: 'piece', src: 'builtin', label: p.label || p.id, slot, base: p.default === true, tint: !!p.tint && !!p.obj };
+    const it = { id: p.id, kind: 'piece', src: 'builtin', label: p.label || p.id, slot, base: p.default === true, tint: dyeable.has(p.id) };
     if (it.base && slot === 'utop') baseTop = it.id;
     if (it.base && slot === 'ubot') baseBottom = it.id;
     cat.set(it.id, it);
@@ -178,18 +220,20 @@ function buildCatalogue() {
     if (hides.includes('legs') && slot !== 'legs') clears.push('legs');     // trousers and skirts that bring their own legs: no stockings
     if (!isUnder(slot) && hides.includes(baseTop)) clears.push('utop', 'uset');
     if (!isUnder(slot) && hides.includes(baseBottom)) clears.push('ubot', 'uset');
-    cat.set('w:' + w.id, { id: 'w:' + w.id, wid: w.id, kind: 'piece', src: 'wear', label: w.label || w.id, slot, clears });
+    cat.set('w:' + w.id, { id: 'w:' + w.id, wid: w.id, kind: 'piece', src: 'wear', label: w.label || w.id, slot, clears, tint: !!st.addons.tintable?.(w.id) });
   }
-  let f = 0;
   for (const l of m.looks || []) {
     const pieces = (l.parts || []).filter((id) => cat.has(id));
-    if (pieces.length) sets.push({ id: 's:' + l.id, label: l.label || l.id, pieces, fam: FAMS[f++ % FAMS.length], builtin: true });
+    if (pieces.length) sets.push({ id: 's:' + l.id, label: l.label || l.id, pieces, builtin: true });
   }
   for (const s of readWearSets(st.wearIndex.sets)) {
     const pieces = s.pieces.map((id) => 'w:' + id).filter((id) => cat.has(id));
-    if (pieces.length) sets.push({ id: 's:w:' + s.id, label: s.label, pieces, fam: FAMS[f++ % FAMS.length] });
+    if (pieces.length) sets.push({ id: 's:w:' + s.id, label: s.label, pieces });
   }
   for (const s of sets) for (const id of s.pieces) if (!cat.get(id).set) cat.get(id).set = s.id;
+  // what each look puts on her: its own pieces that are worn together (avfix-1215 fault 6); the Clothes tab still
+  // groups every piece of it under its name
+  for (const s of sets) s.wear = setWearable(s.pieces, cat, wearRule);
   // hair: the updo she came with, then every other style
   const own = (m.hair || [])[0];
   cat.set('h:own', { id: 'h:own', hid: null, kind: 'hair', label: own?.label || 'Updo', length: 'short' });
@@ -241,7 +285,10 @@ function putOn(id) { look.pieces = putOnWorn(look.pieces, id, cat, wearRule); }
 // What a pick would take off her, the room's slot rules and the wear index's excludes together (preview bug 16: the
 // over-knee boots took the jeans and belt off with no word). The card names it before the pick.
 const wearRules = new Map();
-const wearRule = (wid) => withAppExcludes(wearRules.get(wid) || null);
+// A built-in piece answers with the index's `builtIn` rule (layer, zones), so a bought piece that crosses one takes it
+// off by the same rule as two bought pieces (avfix-1215 faults 4 and 6), and the card names it before the pick.
+const builtInRule = (id) => { const b = st?.wearIndex?.builtIn?.[id]; return b && cat.get(id)?.src === 'builtin' ? { id, ...b } : null; };
+const wearRule = (wid) => withAppExcludes(wearRules.get(wid) || builtInRule(wid) || null);
 const offFor = (id) => (look && cat.get(id)?.kind === 'piece' ? takesOff(look.pieces, id, cat, wearRule) : []);
 function takeOff(id) { look.pieces = look.pieces.filter((p) => p !== id); }
 
@@ -262,6 +309,8 @@ function applySync() {
   st.look.setSkinTone?.(mk.skin || null); st.look.setNails?.(mk.nails || null); st.look.setLips?.(mk.lips || null);
   st.look.setBlush?.(mk.blush || null); st.look.setEyeshadow?.(mk.shadow || null);
   for (const p of st.parts.tintable()) st.parts.setTint(p.id, look.tints[p.id] || null);
+  // bought pieces take theirs as they load (viewer/addons setTint keeps it until then)
+  for (const it of cat.values()) if (it.src === 'wear' && it.tint) st.addons.setTint(it.wid, look.tints[it.id] || null);
 }
 // Everything that swaps a loaded file on her goes through one line, so a picture being taken in the background and
 // a click never cross: the click waits for at most one download.
@@ -329,15 +378,15 @@ function react(kind) {
   if (kind === 'look') { if (reactN % 2) emote('giggle', true); else emote('blowKiss'); }
   else if (kind === 'bare') act('shy');
   else if (kind === 'hair') emote('headTilt');
-  else if (kind === 'eyes') emote('wink');
+  else if (kind === 'eyes') return; // her eyes and makeup are what the player is looking at: she keeps them open (owner 2026-12-15)
   else if (reactN % 4 === 0) emote('giggle', true);
-  else emote(['headTilt', 'wink', 'nod'][reactN % 3]);
+  else emote(['headTilt', 'nod'][reactN % 2]);
 }
 
 // ============================================================ stage effects (each one comes in and goes out by itself)
 const fx = $('fx');
 const BONE = { top: ['spine_04', 0], dress: ['spine_03', 0], full: ['spine_03', 0], bottom: ['pelvis', -0.12], legs: ['calf_l', 0], shoes: ['foot_l', 0], hands: ['hand_r', 0],
-  belt: ['pelvis', 0.06], neck: ['neck_01', 0], ears: ['head', 0.04], utop: ['spine_04', 0], ubot: ['pelvis', 0], uset: ['spine_02', 0], other: ['spine_03', 0], hair: ['head', 0.12] };
+  belt: ['pelvis', 0.06], neck: ['neck_01', 0], ears: ['head', 0.04], head: ['head', 0.14], utop: ['spine_04', 0], ubot: ['pelvis', 0], uset: ['spine_02', 0], other: ['spine_03', 0], hair: ['head', 0.12] };
 function pointFor(slot) {
   const [b, lift] = BONE[slot] || BONE.other;
   return st.project(b, lift) || { x: fx.clientWidth / 2, y: fx.clientHeight / 2 };
@@ -533,7 +582,7 @@ const jobs = [];
 function queueWarm() {
   const queued = new Set(jobs.map((j) => j.id));
   for (const s of sets.filter((x) => !thumbs.has(x.id))) {
-    const of = s.pieces.map((id) => cat.get(id));
+    const of = s.wear.map((id) => cat.get(id));
     if (queued.has(s.id)) continue;
     jobs.push({ tab: 'looks', id: s.id, tries: 0, wids: of.filter((i) => i.src === 'wear').map((i) => i.wid), builtin: of.filter((i) => i.src === 'builtin' && !i.base).map((i) => i.id), shot: () => shootWear(VIEW.look, of.filter((i) => i.src === 'wear').map((i) => i.wid), of.filter((i) => i.src === 'builtin' && !i.base).map((i) => i.id)) });
   }
@@ -713,8 +762,7 @@ function card(it) {
   else if (lockd) n.append(html(el('span', 'lk'), ICON.lock));
   if (it.moves) n.append(html(el('span', 'moves'), ICON.moves));
   const off = on ? null : takesOffLine(offFor(it.id).map((id) => cat.get(id)?.label || id));
-  b.append(el('span', 'stand', n), el('span', 'meta', el('span', 'nm', it.label), lockd ? priceTag(shop.priceOf(it.id), shop.primeOnly(it.id)) : null,
-    off ? el('span', 'off', off) : null));
+  b.append(el('span', 'stand', n), el('span', 'meta', el('span', 'nm', it.label), lockd ? priceTag(shop.priceOf(it.id), shop.primeOnly(it.id)) : null));
   b.title = (lockd ? `${it.label}: try it on here, buy it to keep it` : it.label) + (off ? '. ' + off : '');
   b.addEventListener('click', () => pick(it.id, b));
   return b;
@@ -734,13 +782,13 @@ function rackLooks(rack) {
   rack.append(sec);
 }
 function setCard(s) {
-  const bare = s.pieces.every((id) => cat.get(id).base);
-  const mine = s.pieces.filter((id) => !cat.get(id).base);
+  const bare = s.wear.every((id) => cat.get(id).base);
+  const mine = s.wear.filter((id) => !cat.get(id).base);
   const on = bare ? look.pieces.length === 0 : mine.every((id) => worn(id)) && look.pieces.length === mine.length;
   // a ready-made look costs the pieces of it the account does not own yet
   const missing = mine.filter((id) => shop.locked(id));
   const lockd = missing.length > 0;
-  const b = el('button', 'it ' + s.fam + (on ? (lockd ? ' is-try' : ' is-on') : '') + (lockd ? ' locked' : '') + (state.fresh.has('pick:' + s.id) ? ' bounce' : ''));
+  const b = el('button', 'it' + (on ? (lockd ? ' is-try' : ' is-on') : '') + (lockd ? ' locked' : '') + (state.fresh.has('pick:' + s.id) ? ' bounce' : ''));
   const n = niche(s.id);
   if (on) n.append(html(el('span', 'pin' + (lockd ? ' try' : '')), ICON.tick));
   else if (lockd) n.append(html(el('span', 'lk'), ICON.lock));
@@ -748,65 +796,73 @@ function setCard(s) {
   b.append(el('span', 'stand', n), el('span', 'meta', el('span', 'nm', s.label), tag));
   b.addEventListener('click', () => {
     look.pieces = [];                 // a ready-made look replaces the whole outfit
-    for (const id of s.pieces) putOn(id);
+    for (const id of s.wear) putOn(id);
     state.fresh.add('pick:' + s.id);
-    afterChange(s.pieces.every((id) => isUnder(cat.get(id).slot)) ? 'bare' : 'look', 'full', b);
+    afterChange(s.wear.every((id) => isUnder(cat.get(id).slot)) ? 'bare' : 'look', 'full', b);
   });
   return b;
 }
 
 function rackClothes(rack) {
-  const fl = el('div', 'filters');
-  const present = new Set(items('piece').map((i) => filterOf(i.slot)));
-  // round 3 (Mort): "Owned" shows what she can keep, the free pieces and the bought ones, once the shop has answered
+  // Every piece once, under its slot (owner pick B); the chips on top jump to a slot. Round 3 (Mort): "Owned" narrows
+  // the rack to what she can keep, the free pieces and the bought ones, once the shop has answered.
   if (state.filter === 'owned' && !shop.known) state.filter = 'all';
-  for (const [id, label] of [...FILTERS, ...(shop.known ? [['owned', 'Owned']] : [])]) {
-    if (id !== 'all' && id !== 'owned' && !present.has(id)) continue;
-    const c = el('button', 'mini', label);
-    c.setAttribute('aria-pressed', String(state.filter === id));
-    c.addEventListener('click', () => { state.filter = id; pop(1, 1.3, 0.22); paintRack(0); });
-    fl.append(c);
-  }
-  rack.append(fl);
-  const show = (it) => state.filter === 'all' || (state.filter === 'owned' ? shop.isOwned(it.id) : filterOf(it.slot) === state.filter);
-  const groups = sets.map((s) => ({ id: s.id, label: s.label, fam: s.fam, list: s.pieces.map((id) => cat.get(id)), set: s }));
-  const loose = items('piece').filter((i) => !i.set);
-  const lu = loose.filter((i) => isUnder(i.slot)), lo = loose.filter((i) => !isUnder(i.slot));
-  if (lu.length) { const g = groups.find((x) => x.list.every((i) => isUnder(i.slot))); if (g) g.list.push(...lu); else groups.push({ id: 'g:under', label: 'Underwear', fam: 'fam-lilac', list: lu }); }
-  if (lo.length) groups.push({ id: 'g:single', label: 'Singles', fam: 'fam-sky', list: lo });
+  const show = (it) => state.filter === 'all' || (state.filter === 'owned' ? shop.isOwned(it.id) : true);
+  const all = items('piece').filter(show);
+  const jump = el('div', 'filters jump');
+  rack.append(jump);
   let any = false;
-  for (const g of groups) {
-    const list = g.list.filter(show);
+  for (const [id, label] of GROUPS) {
+    const list = all.filter((i) => filterOf(i.slot) === id);
     if (!list.length) continue;
     any = true;
-    const sec = el('section', 'sec ' + g.fam);
-    const extra = [];
-    if (g.set) {
-      const all = el('button', 'mini', 'Put on all');
-      all.addEventListener('click', () => { look.pieces = []; for (const it of g.list) putOn(it.id); afterChange('look', null, all); });
-      extra.push(all);
-    }
-    sec.append(head(g.label, g.fam, ...extra));
+    const sec = el('section', 'sec');
+    sec.dataset.group = id;
+    sec.append(head(label, ''));
     const grid = el('div', 'grid');
     for (const it of list) grid.append(card(it));
     sec.append(grid);
-    // a colour for the plain underwear, where the piece takes one
-    const tintable = g.list.filter((i) => i.tint && worn(i.id));
-    if (tintable.length) {
-      const row = el('div', 'swrow', el('span', 'swlabel', 'Colour'));
-      const cur = look.tints[tintable[0].id] || null;
-      const mk = (hex, title) => {
-        const s = el('button', 'sw'); s.title = title; s.style.background = hex || 'linear-gradient(135deg, #f2eee9 50%, #d9cde6 50%)';
-        s.setAttribute('aria-pressed', String(cur === hex));
-        s.addEventListener('click', () => { for (const t of tintable) { if (hex) look.tints[t.id] = hex; else delete look.tints[t.id]; } afterChange('piece', null, s, 'utop'); });
-        return s;
-      };
-      row.append(mk(null, 'As made'), ...TINTS.map((t) => mk(t.hex, t.label)));
-      sec.append(row);
-    }
+    // a colour for each worn piece of the group that takes one (lane COLOUR); the plain underwear's two pieces share one
+    for (const row of colourRows(list)) sec.append(...row);
     rack.append(sec);
+    const c = el('button', 'mini', label);
+    c.addEventListener('click', () => { pop(1, 1.3, 0.22); rack.scrollTo({ top: Math.max(0, sec.offsetTop - jump.offsetHeight - 6), behavior: calm() ? 'auto' : 'smooth' }); });
+    jump.append(c);
+  }
+  for (const [id, label] of [...(shop.known ? [['owned', 'Owned']] : [])]) {
+    const c = el('button', 'mini own', label);
+    c.setAttribute('aria-pressed', String(state.filter === id));
+    c.addEventListener('click', () => { state.filter = state.filter === id ? 'all' : id; pop(1, 1.3, 0.22); paintRack(0); });
+    jump.append(c);
   }
   if (!any) rack.append(el('p', 'note', 'Nothing of that kind on the rails yet.'));
+}
+
+// Piece colours (lane COLOUR, avwear-1215): one row for each worn piece that takes a colour, the same row as the hair's
+// (As made, the ready colours free, the wheel for Prime members). The two pieces of the plain underwear share a row.
+// A colour is kept in look.tints under the piece's room id for the session; the record keeps the worn pieces' only.
+function colourRows(list) {
+  const on = list.filter((i) => i.tint && worn(i.id));
+  const rows = [];
+  const base = on.filter((i) => i.base), own = on.filter((i) => !i.base);
+  const groups = [...(base.length ? [base] : []), ...own.map((i) => [i])];
+  for (const g of groups) {
+    const key = 'tint:' + g[0].id;
+    const cur = look.tints[g[0].id] || null;
+    const name = groups.length > 1 ? (g.length > 1 ? 'Underwear' : g[0].label) : 'Colour';
+    const row = el('div', 'swrow' + (name === 'Colour' ? '' : ' named'), el('span', 'swlabel', name));
+    const set = (hex, node) => { for (const t of g) { if (hex) look.tints[t.id] = hex; else delete look.tints[t.id]; } afterChange('piece', null, node, g[0].slot); };
+    const mk = (hex, title) => {
+      const b = el('button', 'sw'); b.title = title; b.style.background = hex || 'linear-gradient(135deg, #f2eee9 50%, #d9cde6 50%)';
+      b.setAttribute('aria-pressed', String((cur || null) === (hex || null)));
+      b.addEventListener('click', () => set(hex, b));
+      return b;
+    };
+    row.append(mk(null, 'As made'), ...TINTS.map((t) => mk(t.hex, t.label)), wheel(key, cur, TINTS, (hex, node) => set(hex, node)));
+    const pn = primeNote(key);
+    rows.push(pn ? [row, pn] : [row]);
+  }
+  return rows;
 }
 
 // Any colour (owner 2026-12-10): the ready colours are free, the colour wheel beside them is for Prime members.
@@ -1011,10 +1067,56 @@ function paintRack(dir = 0) {
   state.fresh.clear();
 }
 
-// ----- under her: put it back (to the look she started in) and surprise me
-function paintDock() { $('undo').hidden = !dirty(); noteKept(); paintBuy(); paintSlots(); saveSoon(); }
+// ----- after every change: the On her column (its list, the trying-on box, the saved outfits, Undo) and the save
+function paintDock() { $('undo').disabled = !dirty(); noteKept(); paintOnHer(); paintBuy(); paintSlots(); saveSoon(); }
 
-// ----- saved outfits (round 3, Mort): numbered quick slots in the header. An empty slot keeps what she wears now, a
+// ----- On her (avfix-1215, owner pick B): one row a piece she wears, by slot, with the slot under its name and a cross
+// that takes that one piece off (the same as pressing its ticked card: the room's wear rules decide the rest). A piece
+// only tried on is gold and says so. Her hairstyle and the underwear under it all close the list, with no cross.
+let listed = null, focusCross = -1;
+function paintOnHer() {
+  const wl = $('wl');
+  wl.replaceChildren();
+  if (!st || !look) { $('count').textContent = ''; return; }
+  const order = GROUPS.map((g) => g[0]);
+  const rank = (id) => order.indexOf(filterOf(cat.get(id).slot));
+  const pieces = look.pieces.filter((id) => cat.has(id) && !cat.get(id).base).sort((a, b) => rank(a) - rank(b));
+  const was = listed, now = new Set();
+  const row = (id, name, word, cls, cross) => {
+    now.add(id);
+    const r = el('div', 'wrow' + cls + (was && !was.has(id) ? ' fresh' : ''));
+    const ph = el('span', 'ph');
+    ph.dataset.thumb = id;
+    if (thumbs.has(id)) { const img = el('img'); img.src = thumbs.get(id); img.alt = ''; ph.append(img); } else ph.append(el('span', 'wait'));
+    r.append(ph, el('span', 't', el('b', null, name), el('i', null, word)));
+    if (cross) {
+      const x = html(el('button', 'x'), ICON.x);
+      x.title = 'Take off: ' + name;
+      x.setAttribute('aria-label', 'Take off: ' + name);
+      x.addEventListener('click', () => { focusCross = [...wl.querySelectorAll('.x')].indexOf(x); pick(id, r); });
+      r.append(x);
+    } else r.append(el('span'));
+    r.title = name;
+    wl.append(r);
+  };
+  for (const id of pieces) {
+    const it = cat.get(id), trying = shop.locked(id);
+    row(id, it.label, trying ? 'Trying on' : GROUPS.find((g) => g[0] === filterOf(it.slot))[2], trying ? ' try' : '', true);
+  }
+  const hair = cat.get(look.hair);
+  if (hair) row(hair.id, hair.label, shop.locked(hair.id) ? 'Trying on' : 'Hair', shop.locked(hair.id) ? ' try' : '', false);
+  const base = items('piece').filter((i) => i.base && worn(i.id));
+  if (base.length) row(base[0].id, base.map((i, k) => (k ? i.label.toLowerCase() : i.label)).join(' and '), 'Always on', ' base', false);
+  listed = now;
+  $('count').textContent = String(pieces.length + (hair ? 1 : 0));
+  if (focusCross >= 0) {
+    const xs = wl.querySelectorAll('.x');
+    (xs[Math.min(focusCross, xs.length - 1)] || $('count')).focus?.();
+    focusCross = -1;
+  }
+}
+
+// ----- saved outfits (round 3, Mort): quick slots under the On her list (owner pick B; they sat in the header). An empty slot keeps what she wears now, a
 // full one puts that outfit on her (pieces not owned yet come on as trying on, like any pick), its small x empties it.
 // The host keeps the list (init slots, frame slots); the Mod Manager can name one per mod. Basic 3, Prime 6.
 let slots = [];
@@ -1028,7 +1130,7 @@ function paintSlots() {
   for (let i = 0; i < slotCount(); i++) {
     const rec = slots[i] || null;
     const on = !!rec && JSON.stringify(rec) === now;
-    const b = el('button', 'slot' + (rec ? ' full' : '') + (on ? ' on' : ''), String(i + 1));
+    const b = el('button', 'slot' + (rec ? ' full' : ' empty') + (on ? ' on' : ''), rec ? String(i + 1) : null);
     b.title = rec ? `Outfit ${i + 1}: put it on` : `Outfit ${i + 1}: keep what she wears now`;
     b.setAttribute('aria-pressed', String(on));
     b.addEventListener('click', () => (rec ? wearSlot(i, b) : keepSlot(i, b)));
@@ -1072,9 +1174,10 @@ function paintBuy() {
   const can = ids.filter((id) => shop.canBuy(id));
   const total = can.reduce((a, id) => a + shop.priceOf(id), 0);
   const primeOnly = ids.filter((id) => shop.primeOnly(id) && !shop.prime);
-  bar.append(el('b', null, confirming
-    ? `Spend ${fmt(total)} Sparkles on ${can.map(name).join(', ')}?`
-    : `Trying on, not kept: ${ids.map(name).join(', ')}`));
+  bar.append(confirming
+    ? el('b', null, `Spend ${fmt(total)} Sparkles on ${can.map(name).join(', ')}?`)
+    : el('b', 'l', el('span', 'dot'), `${ids.length} trying on`));
+  bar.title = 'Trying on, not kept: ' + ids.map(name).join(', ');
   if (!shop.signedIn) bar.append(el('span', 'why', 'Sign in to buy her clothes and keep them.'));
   else if (can.length) {
     const row = el('div', 'row');
@@ -1090,7 +1193,8 @@ function paintBuy() {
     } else {
       const keep = el('button', 'btn gold');
       const img = el('img'); img.src = './star.png'; img.alt = ''; img.className = 'star';
-      keep.append(`Buy ${can.length === 1 ? name(can[0]) : `all ${can.length}`} for`, img, fmt(total));
+      keep.append('Buy for', img, fmt(total));
+      keep.title = `Buy ${can.map(name).join(', ')}`;
       keep.style.display = 'inline-flex'; keep.style.alignItems = 'center'; keep.style.gap = '6px';
       keep.disabled = short;
       keep.addEventListener('click', () => { confirming = true; buyNote = null; pop(0, 1.2, 0.35); paintBuy(); });
@@ -1216,22 +1320,24 @@ async function buyTried() {
 function paintCam() {
   const row = $('camrow');
   if (!row.children.length) {
+    const word = (b, w) => { b.append(el('span', null, w)); return b; };
     for (const [id, icon, title] of [['full', ICON.full, 'Whole'], ['portrait', ICON.half, 'Half'], ['face', ICON.face, 'Face'], ['feet', ICON.feet, 'Feet']]) {
-      const b = html(el('button', 'rb'), icon); b.dataset.cam = id; b.title = title;
+      const b = html(el('button', 'lb'), icon); b.dataset.cam = id; b.title = title;
       b.addEventListener('click', () => { st.cam.go(id); pop(1, 1.3, 0.2); paintCam(); });
-      row.append(b);
+      row.append(word(b, title));
     }
-    const t = html(el('button', 'rb'), ICON.turn); t.title = 'Turn her round';
+    row.append(el('span', 'sep'));
+    const t = html(el('button', 'lb'), ICON.turn); t.title = 'Turn her round';
     t.addEventListener('click', () => { st.turn(); pop(1, 0.9, 0.25); });
-    row.append(t);
-    const ph = html(el('button', 'rb'), ICON.photo); ph.title = 'Take a photo of her';
+    row.append(word(t, 'Turn'));
+    const ph = html(el('button', 'lb'), ICON.photo); ph.title = 'Take a photo of her';
     ph.addEventListener('click', () => takePhoto(ph));
-    row.append(ph);
+    row.append(word(ph, 'Photo'));
     const col = $('actcol');
     for (const [icon, title, fn] of [[ICON.wave, 'Wave', () => act('greeting')], [ICON.giggle, 'Giggle', () => emote('giggle', true)], [ICON.cheer, 'Cheer', () => act('cheer')]]) {
-      const b = html(el('button', 'rb'), icon); b.title = title;
+      const b = html(el('button', 'lb'), icon); b.title = title;
       b.addEventListener('click', () => { fn(); pop(0, 1.15, 0.3); });
-      col.append(b);
+      col.append(word(b, title));
     }
   }
   for (const b of row.querySelectorAll('[data-cam]')) b.setAttribute('aria-pressed', String(!!st && st.cam.current() === b.dataset.cam));
@@ -1306,7 +1412,7 @@ function shuffle() {
   for (const s of ['legs', 'shoes', 'hands', 'belt', 'neck', 'utop', 'ubot']) { const l = by([s]); if (l.length && Math.random() < 0.6) putOn(rnd(l).id); }
   look.hair = rnd(items('hair')).id;
   look.hairColor = rnd(HAIR_PRESETS).hex;
-  const d = $('dice'); d.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(360deg)' }], { duration: calm() ? 1 : 420, easing: 'cubic-bezier(.3,1.45,.5,1)' });
+  const d = $('dice'); d.querySelector('svg')?.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(360deg)' }], { duration: calm() ? 1 : 420, easing: 'cubic-bezier(.3,1.45,.5,1)' });
   afterChange('look', 'full', d);
 }
 
@@ -1318,14 +1424,16 @@ function shuffle() {
 let savedRec = null;           // a record init brought before her files had loaded
 let lastSent = null, saveTimer = 0;
 const MK_KEYS = ['skin', 'nails', 'lips', 'blush', 'shadow'];   // record tints keys for her skin and makeup
+// A piece of look l on her: the plain underwear while nothing replaces it, any other piece while it is in the list.
+const wornIn = (l, id) => { const it = cat.get(id); if (!it || it.kind !== 'piece') return false; return it.base ? !l.pieces.some((p) => { const s = cat.get(p)?.slot; return s === it.slot || s === 'uset'; }) : l.pieces.includes(id); };
 function toRecord(l) {
   const parts = [...l.pieces];
   const sorted = JSON.stringify([...parts].sort());
-  const set = sets.find((s) => JSON.stringify(s.pieces.filter((id) => !cat.get(id).base).sort()) === sorted);
+  const set = sets.find((s) => JSON.stringify(s.wear.filter((id) => !cat.get(id).base).sort()) === sorted);
   const tints = {};
   if (l.hairColor) tints.hair = String(l.hairColor).toLowerCase();
   if (l.eye) tints.eyes = String(l.eye).toLowerCase();
-  for (const [k, v] of Object.entries(l.tints || {})) if (v) tints[k] = String(v).toLowerCase();
+  for (const [k, v] of Object.entries(l.tints || {})) if (v && wornIn(l, k)) tints[k] = String(v).toLowerCase();   // worn pieces only (lane COLOUR)
   for (const k of MK_KEYS) if (l.mk?.[k]) tints[k] = String(l.mk[k]).toLowerCase();
   const morphs = {};
   for (const [k, v] of Object.entries({ ...l.body, ...l.face })) if (v > 0.0005) morphs[k] = Math.min(1, +v.toFixed(3));
@@ -1346,8 +1454,7 @@ function fromRecord(rec) {
   l.eye = hex(t.eyes);
   l.mk = {};
   for (const k of MK_KEYS) if (hex(t[k])) l.mk[k] = hex(t[k]);
-  const tintable = new Set(st.parts.tintable().map((p) => p.id));
-  for (const [k, v] of Object.entries(t)) if (tintable.has(k) && hex(v)) l.tints[k] = hex(v);
+  for (const [k, v] of Object.entries(t)) if (cat.get(k)?.kind === 'piece' && cat.get(k).tint && hex(v)) l.tints[k] = hex(v);
   const bodyNames = new Set(st.manifest.morphs?.body || []);
   for (const [k, v] of Object.entries(rec.morphs || {})) {
     if (!(k in zeroMorphs) || typeof v !== 'number' || !(v > 0)) continue;
@@ -1358,17 +1465,43 @@ function fromRecord(rec) {
 }
 // The host's saved record: put it on her now (or at load, when her files are not in yet). The open starts from it,
 // so the undo button goes back to what she had on when the room opened.
+// Returns the putting on (a promise) when she changes, else nothing.
 function wearSaved(rec) {
-  if (!st || !look) { savedRec = rec; return; }
+  if (!st || !look) { savedRec = rec; return null; }
   const l = rec ? fromRecord(rec) : null;
+  let p = null;
   if (l && keyOf(l) !== keyOf(look)) {
     look = l;
     setMorphsNow();
     restMood();
-    applyAll().then(hairThumbsIfStale);
+    p = applyAll();
+    p.then(hairThumbsIfStale, () => {});
   }
   start = clone(look);
   lastSent = JSON.stringify(toRecord(look));
+  return p;
+}
+// The host's Refresh while the room is open (avfix-1215 fault 5): the account's copy of her look came back from the
+// server. Her own look coming back (the server keeps it without her resting mood) changes nothing. A look saved on
+// another PC is put on her where she stands: the tab, the camera and her mood stay, and what she is only trying on
+// stays on over it until the player takes it off or leaves.
+const sortObj = (o) => Object.fromEntries(Object.entries(o || {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+const keptKey = (l) => keyOf({ ...l, tints: sortObj(l.tints), mk: sortObj(l.mk), mood: null });
+function refreshSaved(rec) {
+  if (!st || !look) { savedRec = rec; return; }
+  const l = rec ? fromRecord(rec) : defaultLook();
+  if (!l || keptKey(l) === keptKey(kept(look))) return;
+  if (!(rec && typeof rec.mood === 'string')) l.mood = look.mood;
+  for (const id of tried()) {
+    if (cat.get(id)?.kind === 'hair') l.hair = id;
+    else l.pieces = putOnWorn(l.pieces, id, cat, wearRule);
+  }
+  look = l;
+  setMorphsNow();
+  restMood();
+  applyAll().then(hairThumbsIfStale, () => {});
+  lastSent = JSON.stringify(toRecord(kept(look)));
+  paintRack(0); paintDock();
 }
 function sendLook() {
   clearTimeout(saveTimer); saveTimer = 0;
@@ -1466,13 +1599,13 @@ $('close').addEventListener('click', () => {
   revealThenClose().catch((e) => { log('warn', 'dressing room: reveal: ' + (e?.message || e)); closeNow(); });
 });
 $('sound').addEventListener('click', () => { soundOn = !soundOn; keepSound(); paintSound(); if (soundOn) pop(0, 1, 0.5); });
-$('undo').innerHTML = ICON.undo; $('dice').innerHTML = ICON.dice;
+$('undo').innerHTML = ICON.undo + '<span>Undo</span>'; $('dice').innerHTML = ICON.dice + '<span>Surprise</span>'; $('saveic').innerHTML = ICON.save;
 $('undo').addEventListener('click', () => { if (!st) return; look = clone(start); tweenMorphs(); try { st.life?.setEmotion(look.mood); } catch { /* fine */ } afterChange(null, null, null); pop(2, 0.8, 0.3); });
 $('dice').addEventListener('click', shuffle);
 
 // ============================================================ start
 paintSound(); paintTabs(); $('rack').append(el('p', 'note', 'Hanging things up.'));
-$('undo').hidden = true;
+$('undo').disabled = true;
 post({ type: 'ready', protocol: 1 });
 
 (async () => {
@@ -1502,6 +1635,7 @@ post({ type: 'ready', protocol: 1 });
   cardStep('look');
   await applyAll();
   await st.upload();   // anything of her look not on the GPU yet goes up now, not inside her first frame (lane zwarm)
+  await st.settle({ fidgets: state.tab !== 'face' });   // her stance, set once behind the cover (avfix-1215 fault 3)
   mark('look');
   st.hooks.add((dt) => {
     if (tween) {

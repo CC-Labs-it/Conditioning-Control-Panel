@@ -7,10 +7,19 @@ const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const span = (id) => { const at = html.indexOf(`id="${id}"`); assert.ok(at > 0, id + ' is on the page'); return at; };
 const sectionEnd = (id) => html.indexOf('</section>', span(id));
 
-test('round 3 (Mort): the saved outfit slots sit in the header, between the title and the gap', () => {
-  const head = html.indexOf('<header class="s-head">'), headEnd = html.indexOf('</header>', head), slots = span('slots');
-  assert.ok(slots > head && slots < headEnd);
-  assert.ok(slots > html.indexOf('class="s-title"') && slots < html.indexOf('class="s-gap"', head));
+test('avfix-1215 (owner pick B): the On her column sits between her stage and the rack, its list first, then the trying-on box, the saved outfits, Undo and Surprise', () => {
+  const head = html.indexOf('<header class="s-head">'), headEnd = html.indexOf('</header>', head);
+  const onher = span('onher'), onherEnd = html.indexOf('</aside>', onher);
+  assert.ok(!(span('slots') > head && span('slots') < headEnd), 'the saved outfits left the header');
+  assert.ok(sectionEnd('stage') < onher && onherEnd < span('rack'), 'stage, On her, rack');
+  const order = ['wl', 'buybar', 'slots', 'undo', 'dice'].map(span);
+  for (let i = 0; i < order.length; i++) assert.ok(order[i] > onher && order[i] < onherEnd && (i === 0 || order[i] > order[i - 1]), 'in the column, in order');
+});
+
+test('avfix-1215 (owner pick B): the camera with Turn and Photo is one bar on the stage, her moves another, named Moves', () => {
+  const stage = span('stage'), stageEnd = sectionEnd('stage');
+  for (const id of ['camrow', 'actcol']) assert.ok(span(id) > stage && span(id) < stageEnd, id + ' is on the stage');
+  assert.match(html, /id="actcol"[^>]*><span class="tagline" aria-hidden="true">Moves<\/span>/);
 });
 
 test('bug 23: the trying-on card is never on the stage, so it cannot cover her shoes', () => {

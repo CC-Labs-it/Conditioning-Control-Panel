@@ -27,10 +27,11 @@ import { createStage, fitRig } from '../viewer/stage/env.js';
 import { createLook } from '../viewer/stage/look.js';
 import { createParts } from '../viewer/stage/parts.js';
 import * as morphs from '../viewer/stage/morphs.js';
+import { armRoom } from '../viewer/stage/clearance.js';
 import { HAIR_PRESETS } from '../viewer/panel/panel.js';
 import { createLife } from './life/index.js';
 import { createBody } from './tube/body.js';
-import { TUBE, MOCAP_PERFORMANCES as PERFORMANCES, MOCAP, TUBE_ACTS, FRAMINGS, TRACKS, trackDoc } from './tube/performances.js';
+import { TUBE, MOCAP_PERFORMANCES as PERFORMANCES, MOCAP, TUBE_ACTS, FRAMINGS, TRACKS, trackDoc, TURN } from './tube/performances.js';
 
 // ---- silence: nothing on this page may ever be heard
 try { HTMLMediaElement.prototype.play = function play() { return Promise.reject(new Error('the bake page is silent')); }; } catch { /* fine */ }
@@ -163,9 +164,15 @@ async function prepare(rec) {
   look.setHairColor(hex(t.hair) || HAIR_PRESETS[0].hex);
   if (hex(t.eyes)) look.setEyeColor(hex(t.eyes));
   for (const p of parts.tintable()) if (hex(t[p.id])) parts.setTint(p.id, hex(t[p.id]));
+  // bought pieces' colours (lane COLOUR): the record keeps them under 'w:<wear id>', as the room does
+  for (const w of addons.wear?.() || []) if (hex(t['w:' + w])) addons.setTint?.(w, hex(t['w:' + w]));
   for (const [k, fn] of Object.entries(MAKEUP)) if (hex(t[k]) && typeof look[fn] === 'function') look[fn](hex(t[k]));
   look.attachRig(bones, sk);
   for (const h of parts.hairList()) h.obj?.traverse((o) => { if (o.isMesh) o.castShadow = false; });
+  // the room her hanging arms keep in what she wears (lane ARMS: a wide skirt's hem took her hands into it), as the
+  // dressing room works it out; every clip and the rest pose they share are posed with it
+  const ARM_ROOM_R = armRoom([...outfits.filter((p) => parts.isWorn(p.id)).map((p) => p.id), ...(addons.wear?.() || []).map((w) => 'w:' + w)], morphs.getMorph);
+  let armRoomNow = ARM_ROOM_R;
 
   model.rotation.y = TUBE.yawDeg * Math.PI / 180;
   model.updateMatrixWorld(true);
@@ -223,6 +230,7 @@ async function prepare(rec) {
     const life = createLife({ THREE, scene, model, manifest, mixer, getMorph: morphs.getMorph, setMorph: morphs.setMorph, bones,
       options: { seed, manualClock: true, defaultSfx: false, fidgets: false, loadClip, ...(ACTING ? { acting: ACTING } : {}) } });
     life.setIdleSet?.([MOCAP.base]);
+    life.setArmClearance(armRoomNow, { instant: true });
     if (life.actingReady) await life.actingReady;
     if (life.tracksReady) await life.tracksReady;
     await life.clipsReady; await life.preloadClips();
@@ -312,6 +320,10 @@ async function prepare(rec) {
     const keepY = model.position.y;
     const hidden = model.children.filter((c) => !plainChildren.has(c) && c.visible);
     for (const c of hidden) c.visible = false;
+    // visibleBox reads each mesh's own switch: hide the bought pieces' meshes too, or their boots set the floor (a
+    // tall heel put her 19.5 cm above the tube floor, avwear-1215)
+    const hiddenMeshes = [];
+    for (const c of hidden) c.traverse((o) => { if (o.isMesh && o.visible) { o.visible = false; hiddenMeshes.push(o); } });
     const covered = [...bodyHidden];
     for (const id of covered) hideBody(id, false);
     for (const n of morphNames) morphs.setMorph(n, 0);
@@ -322,6 +334,7 @@ async function prepare(rec) {
     model.position.y = keepY;
     parts.wearSet(worn, true);
     for (const [n, v] of keepM) morphs.setMorph(n, v);
+    for (const o of hiddenMeshes) o.visible = true;
     for (const c of hidden) c.visible = true;
     for (const id of covered) hideBody(id, true);
     model.updateMatrixWorld(true);
@@ -331,9 +344,12 @@ async function prepare(rec) {
     const b = frameBox();
     const sole = b.min.y, top = b.max.y;
     const ppm = (FRAMING.standingPx || TUBE.standingPx) / (top - sole);
+    const cx = (b.min.x + b.max.x) / 2 + TUBE.offsetXPx / ppm;
+    return aimCamera(sole, top, ppm, cx);
+  }
+  function aimCamera(sole, top, ppm, cx) {
     const bottom = sole - (TUBE.h - 1 - (FRAMING.baselineRow || TUBE.baselineRow) + 0.5) / ppm;
     const hM = TUBE.h / ppm, wM = TUBE.w / ppm;
-    const cx = (b.min.x + b.max.x) / 2 + TUBE.offsetXPx / ppm;
     camera.left = cx - wM / 2; camera.right = cx + wM / 2; camera.bottom = bottom; camera.top = bottom + hM;
     camera.position.set(0, 0, 10); camera.lookAt(0, 0, 0);
     camera.near = 0.05; camera.far = 40;
@@ -348,8 +364,47 @@ async function prepare(rec) {
   restoreState(REST_STATE);
   model.updateMatrixWorld(true);
   const PIN_FEET = body.footprint();
-  const framing = frameCamera();
+  // framed from the rest pose without that room for her arms: the default look's box would otherwise follow her arms out
+  // (her left turns further than her right) and set her a few pixels aside in the tube
+  let framing;
+  if (ARM_ROOM_R > 0) {
+    armRoomNow = 0;
+    const plain = await makeRest();
+    armRoomNow = ARM_ROOM_R;
+    restoreState(plain); model.updateMatrixWorld(true);
+    framing = frameCamera();
+    restoreState(REST_STATE); model.updateMatrixWorld(true);
+  } else framing = frameCamera();
   look.update();
+
+  // Room for her head: a bought look can stand taller than the tube (platform boots lift her about 20 cm, a hat or
+  // bunny ears add more). Her worn rest pose, hair and head pieces included, keeps HEAD_ROOM pixels above it (a jump
+  // lifts her about 30); a look that does not fit is drawn smaller about the same floor row, and her worn soles stand on
+  // that row. Looks with nothing bought,
+  // the start look among them, keep their framing as before.
+  const HEAD_ROOM = 40;
+  function shownBox() {
+    model.updateMatrixWorld(true);
+    const b = new THREE.Box3();
+    model.traverseVisible((o) => { if (o.isMesh && !o.userData.stageHelper) b.union(new THREE.Box3().setFromObject(o, true)); });
+    return b;
+  }
+  function fitHead() {
+    if (!(addons.wear?.() || []).length) return;
+    const b = shownBox();
+    const floorRow = (FRAMING.baselineRow || TUBE.baselineRow) + 0.5;
+    let ppm = framing.ppm;
+    // bought shoes stand on their own soles: those go on the tube's floor row, not the default look's
+    let row = floorRow - (b.max.y - b.min.y) * ppm;
+    framing.headRow = Math.round(row);
+    if (row < HEAD_ROOM) {
+      ppm = (floorRow - HEAD_ROOM) / (b.max.y - b.min.y);
+      framing.scale = +(ppm / framing.ppm).toFixed(4);
+      framing.headRow = HEAD_ROOM;
+    }
+    const cx = (camera.left + camera.right) / 2;
+    Object.assign(framing, aimCamera(b.min.y, framing.top, ppm, cx));
+  }
 
   // her hairstyle: her own updo, or a bought style with its spring stepped by hand (never by the clock)
   const style = typeof rec.hair === 'string' && rec.hair !== 'own' ? rec.hair : null;
@@ -367,6 +422,19 @@ async function prepare(rec) {
     }
     look.update();
   }
+  restoreState(REST_STATE);
+  model.updateMatrixWorld(true);
+  if (HM) HM.setState(REST_HAIR);
+  look.update();
+  const TOP0 = camera.top, PPM0 = framing.ppm;
+  fitHead();
+  // where her body stands against the start look's picture, for the tube's pokes (Core TubePoke): a row y of this look
+  // shows the part of her that the start look shows at row y * k + d
+  const STAND = (() => {
+    const ppm = TUBE.h / (camera.top - camera.bottom);
+    const up = model.position.y - (baseY + (DEFAULT_LOOK?.lift || 0));
+    return { k: +(PPM0 / ppm).toFixed(4), d: +(PPM0 * (TOP0 - camera.top + up)).toFixed(2) };
+  })();
 
   const ramp = (tt, frames = TUBE.frames) => {
     const [a, b] = TUBE.ramp, end = (frames - 1) / TUBE.fps;
@@ -408,7 +476,28 @@ async function prepare(rec) {
     restoreState(keep);
     model.updateMatrixWorld(true);
   }
+  // the turntable: the rest state (bones, shapes, hair at rest) turned about the vertical, then everything put back as
+  // it was, so a performance run in flight carries on untouched
+  const YAW0 = model.rotation.y;
+  function renderTurn(i) {
+    i = ((i | 0) % TURN.steps + TURN.steps) % TURN.steps;
+    const keep = captureState();
+    const sim = HM ? HM.getState() : null;
+    restoreState(REST_STATE);
+    model.rotation.y = YAW0 + i * 2 * Math.PI / TURN.steps;
+    model.updateMatrixWorld(true);
+    if (HM) HM.setState(REST_HAIR);
+    look.update();
+    renderer.setRenderTarget(null);
+    renderer.clear();
+    renderer.render(scene, camera);
+    model.rotation.y = YAW0;
+    restoreState(keep);
+    model.updateMatrixWorld(true);
+    if (HM) HM.setState(sim);
+  }
   async function renderFrame(clip, i) {
+    if (clip === TURN.clip) { renderTurn(i); return; }
     if (!PERFORMANCES[clip]) throw new Error('unknown clip ' + clip);
     i = Math.max(0, Math.min(framesOf(PERFORMANCES[clip]) - 1, i | 0));
     if (!run || run.clip !== clip || i < run.frame) await start(clip);
@@ -448,10 +537,10 @@ async function prepare(rec) {
   }
 
   // no compileAsync: it polls on timers, which a hidden web view slows to a crawl; the first frame compiles
-  const clips = Object.keys(PERFORMANCES).map((name) => ({ name, frames: framesOf(PERFORMANCES[name]) }));
+  const clips = [...Object.keys(PERFORMANCES).map((name) => ({ name, frames: framesOf(PERFORMANCES[name]) })), { name: TURN.clip, frames: TURN.steps }];
   const glName = (() => { const e = gl.getExtension('WEBGL_debug_renderer_info'); return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); })();
   log('info', `dressed: ${builtin.length} built-in pieces, ${wear.length} bought, hair ${style || 'own'}, ${clips.length} clips, framing ${JSON.stringify(framing)}, gl ${glName}`);
-  return { start: false, clips, renderFrame, grab };
+  return { start: false, clips, stand: STAND, renderFrame, grab };
 }
 
 // ---- the frame's bytes for the host: deflated where the browser can (zlib, as .NET's ZLibStream reads it), then base64
@@ -483,7 +572,7 @@ async function onHost(m) {
     try {
       job = await prepare(m.look || {});
       if (job.start) { post({ type: 'baking', start: true }); return; }
-      post({ type: 'baking', start: false, w: TUBE.w, h: TUBE.h, fps: TUBE.fps, clips: job.clips });
+      post({ type: 'baking', start: false, w: TUBE.w, h: TUBE.h, fps: TUBE.fps, clips: job.clips, stand: job.stand });
     } catch (e) {
       log('warn', e?.stack || e);
       post({ type: 'error', msg: String(e?.message || e) });

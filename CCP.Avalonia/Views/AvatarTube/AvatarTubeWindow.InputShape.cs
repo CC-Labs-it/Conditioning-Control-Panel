@@ -64,7 +64,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             LayoutUpdated += (_, _) => RequestInputShape();
             Opened += (_, _) => { ApplyStacking(); RequestInputShape(); };
             // An animated layer's clip union only grows a few times a clip (AvatarGlowImage.UnionCellsChanged).
-            foreach (var name in new[] { "ImgAvatarAnimated", "ImgAvatarAnimatedB" })
+            foreach (var name in new[] { "ImgAvatarAnimated", "ImgAvatarAnimatedB", "ImgAvatarTurn" })
                 if (this.FindControl<AvatarGlowImage>(name) is { } layer)
                 {
                     AvatarGlowUnderlay.Mount(layer);   // its glow, painted just under it
@@ -72,7 +72,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 }
             // The window region follows her painted cells, so a still pose swap (no layout pass) and a layer coming or
             // going (a clip crossfade) recompute it at once, before the new picture is drawn cut.
-            foreach (var name in new[] { "ImgAvatar", "ImgAvatarB", "ImgAvatarAnimated", "ImgAvatarAnimatedB" })
+            foreach (var name in new[] { "ImgAvatar", "ImgAvatarB", "ImgAvatarAnimated", "ImgAvatarAnimatedB", "ImgAvatarTurn" })
                 if (this.FindControl<Image>(name) is { } her)
                 {
                     bool still = her is not AvatarGlowImage;   // a clip's frames come through UnionCellsChanged
@@ -367,8 +367,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             if (!_t3On || !Tube3dBackImage.IsVisible || WindowBox(Tube3dBackImage, s) is not { } dest) return;
             if (_t3Shot != null || _t3PuffPlayer != null) { TubeInputShape.AddBox(into, dest); return; }
             bool any = false;
-            foreach (var name in new[] { Tube3dStillName(_t3Detached), "glass.png", "still_steam.png" })
-                if (Tube3dBitmap(name) is { } art && TubeArtMask.For(art) is { } mask)
+            foreach (var name in new[] { Tube3dStillName(_t3Detached), "glass.png", "still_steam.png", SmokeState != null ? SmokeStill : null })
+                if (name != null && Tube3dBitmap(name) is { } art && TubeArtMask.For(art) is { } mask)
                 {
                     TubeInputShape.AddArt(into, mask, dest, IsTube3dArtFlipped, Tube3dPaintPad * s);
                     any = true;

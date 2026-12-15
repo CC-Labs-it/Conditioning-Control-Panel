@@ -17,6 +17,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createLook } from '../stage/look.js';
 import { createHairSim, HAIR_PARAMS } from './hairsim.js';
+import { hairPullFor } from './hairpull.js';
+import { dyePiece, readyDye, dyeRule, loadDyeMask } from '../stage/dye.js';
+import { placementFor, placementKey } from './placement.js';
 
 const BUILD = new URL('../../build/', import.meta.url);
 const HEX = /^#?[0-9a-f]{6}$/i;
@@ -31,6 +34,8 @@ export function createAddons(ctx) {
   const index = { hair: null, wear: null };
   const loaded = { hair: new Map(), wear: new Map() }; // id -> { root, meshes, look, entry }
   const state = { hair: null, wear: new Set(), set: null };
+  // piece colours (lane COLOUR): wear id -> '#rrggbb', kept for pieces not loaded yet and put on as each one loads
+  const tints = new Map();
   const builtInHair = parts.hair();
   const subLooks = [];
   const listeners = new Set();
@@ -131,6 +136,7 @@ export function createAddons(ctx) {
       for (const m of sub.hairMats) { m.anisotropy = 0; m.needsUpdate = true; }
       sub.setHairColor(look.hairColor() || manifest.hair?.[0]?.defaultColor || '#d9c6a0');
       subLooks.push(sub);
+      if (sub.hairUniforms?.hairPull) sub.hairUniforms.hairPull.value = pull.value;
     } else {
       sub = createLook(group, { materials: {} }, opts);
       // A garment that carries the skin that shows (shoes carry the foot) names it SKIN_BODY: it wears her own body
@@ -139,11 +145,23 @@ export function createAddons(ctx) {
       group.traverse((o) => {
         if (!o.isMesh) return;
         const mats = Array.isArray(o.material) ? o.material : [o.material];
+        if (mats.some((m) => (m?.name || '').startsWith('SKIN_BODY'))) o.userData.wearMaterial = 'SKIN_BODY';
         const out = mats.map((m) => ((m?.name || '').startsWith('SKIN_BODY') && skin ? skin : m));
         o.material = Array.isArray(o.material) ? out : out[0];
       });
     }
     group.traverse((o) => { if (o.isMesh) { o.castShadow = kind === 'wear'; followMorphs(o); } });
+    // an open shoe's skin foot takes a net shell that shows with the fishnets (stage/footnet.js, through parts)
+    if (kind === 'wear' && (entry.zones || []).includes('feet') && parts.netShell) {
+      const feet = [];
+      group.traverse((o) => { if (o.isSkinnedMesh && !o.userData.netShell && /^SKIN_BODY/.test(o.userData.wearMaterial || '')) feet.push(o); });
+      for (const o of feet) parts.netShell(o);
+    }
+    // a piece coloured by a painted mask brings it before it shows (lane COLOUR)
+    const dmask = kind === 'wear' ? dyeRule('w:' + id)?.mask : null;
+    if (dmask) await loadDyeMask(THREE, dmask, new URL('wear/', BUILD)).catch((e) => say(`colour mask of ${id} did not load: ${e?.message || e}`));
+    if (kind === 'wear' && tints.get(id)) dyePiece(THREE, group, 'w:' + id, tints.get(id));
+    else if (kind === 'wear' && ctx.prepare) readyDye(THREE, group, 'w:' + id);   // in the room, where a colour can be picked
     const rec = { group, meshes, look: sub, entry, sim: null };
     // Soft movement: chains from the file's mesh extras, colliders from the index.
     const chainsMeta = gltf.parser.json.meshes?.[0]?.extras?.hairChains;
@@ -165,7 +183,42 @@ export function createAddons(ctx) {
     // Its shaders are built off the main thread before it is first drawn (the room passes prepare).
     if (ctx.prepare) { try { await ctx.prepare(group); } catch { /* built on its first frame */ } }
     loaded[kind].set(id, rec);
+    if (kind === 'wear') placeByHair(rec);
     return rec;
+  }
+
+  // A head piece whose index entry has `byHair` (placement.js) moves to the placement of the worn hairstyle. The move
+  // is made on the vertices in her bind space: a skinned mesh's own transform is cancelled by its bind matrix. The
+  // built positions and normals are kept, so every change starts from the file and repeated changes never drift.
+  function placeByHair(rec) {
+    if (!rec?.entry?.byHair) return;
+    const m = placementFor(rec.entry, state.hair);
+    const key = placementKey(m);
+    if (rec.placed === key) return;
+    rec.placed = key;
+    const move = m ? new THREE.Matrix4().fromArray(m) : null;
+    const v = new THREE.Vector3();
+    for (const mesh of rec.meshes) {
+      const g = mesh.geometry;
+      const pos = g.attributes.position;
+      const nor = g.attributes.normal;
+      g.userData.builtPos ??= pos.array.slice();
+      if (nor) g.userData.builtNor ??= nor.array.slice();
+      pos.array.set(g.userData.builtPos);
+      if (nor) nor.array.set(g.userData.builtNor);
+      if (move) {
+        // bindMatrix itself, inverted: in "attached" mode three.js keeps bindMatrixInverse equal to the mesh's current
+        // world matrix inverse, so once she stands lifted in the scene it no longer undoes the bind matrix
+        const local = new THREE.Matrix4().copy(mesh.bindMatrix).invert().multiply(move).multiply(mesh.bindMatrix);
+        const turn = new THREE.Matrix3().getNormalMatrix(local);
+        for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(local); pos.setXYZ(i, v.x, v.y, v.z); }
+        if (nor) for (let i = 0; i < nor.count; i++) { v.fromBufferAttribute(nor, i).applyMatrix3(turn).normalize(); nor.setXYZ(i, v.x, v.y, v.z); }
+      }
+      pos.needsUpdate = true;
+      if (nor) nor.needsUpdate = true;
+      g.computeBoundingBox();
+      g.computeBoundingSphere();
+    }
   }
 
   // ----- what shows
@@ -173,9 +226,24 @@ export function createAddons(ctx) {
   function applyHair() {
     for (const [id, rec] of loaded.hair) rec.group.visible = id === state.hair;
     parts.setHair(state.hair ? '__bought__' : builtInHair);
+    for (const w of loaded.wear.values()) placeByHair(w);
     const rec = hairEntry();
     if (rec?.sim) { if (motion.enabled) rec.sim.reset(); else rec.sim.rest(); }
     motion.last = null;
+    updatePull();
+  }
+
+  // ----- the hair's depth pull over worn cloth (hairpull.js, lane HAIRCLIP): the largest value among the pieces that
+  // show now, bought or built-in, on her own hair and every bought style. It changes in the same frame as the clothes.
+  const pull = { value: 0 };
+  function updatePull() {
+    const ids = [];
+    for (const [id, rec] of loaded.wear) if (rec.group.visible) ids.push(id);
+    for (const p of parts.list()) if (p.kind === 'outfit' && parts.isShown(p.id)) ids.push(p.id);
+    const v = hairPullFor(ids);
+    if (v === pull.value) return;
+    pull.value = v;
+    for (const l of [look, ...subLooks]) if (l.hairUniforms?.hairPull) l.hairUniforms.hairPull.value = v;
   }
 
   // ----- soft movement of long hair (hairsim.js). The page steps it once a frame, right after the mixer and LIFE
@@ -287,6 +355,7 @@ export function createAddons(ctx) {
       lastHideKey = key;
       for (const p of parts.list()) parts.hideBody(p.id, hide.has(p.id));
     }
+    updatePull();
     // Stance: while anything bought is on, the model root height is the page's base plus the largest lift of what
     // shows (built-in heels hidden by a set no longer lift her; flat bought shoes stand on the floor as made), and the
     // morphs a bought shoe names (a heel shape) are held. With nothing bought on, the panel's own lift comes back.
@@ -327,7 +396,7 @@ export function createAddons(ctx) {
 
   // Outfit changes happen in the panel without an event: check the wear visibility and the default hair every frame
   // (a few comparisons).
-  const tick = () => { if (state.wear.size || state.set || lift.owned) refreshWear(); if (defaults.follow) followDefaults(); requestAnimationFrame(tick); };
+  const tick = () => { if (state.wear.size || state.set || lift.owned) refreshWear(); else updatePull(); if (defaults.follow) followDefaults(); requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
 
   async function setHair(id, byDefault = false) {
@@ -388,6 +457,15 @@ export function createAddons(ctx) {
     if (id && !s) say(`no set "${id}" in build/wear/index.json`);
     state.set = s ? s.id : null;
     await setWear(s ? s.pieces : []);
+  }
+
+  // A colour for a bought piece (hex '#rrggbb', or null for as made), now or when it loads; false when it takes none.
+  function setTint(id, hex) {
+    if (!dyeRule('w:' + id)) return false;
+    if (hex) tints.set(id, hex); else tints.delete(id);
+    const rec = loaded.wear.get(id);
+    if (rec) dyePiece(THREE, rec.group, 'w:' + id, hex || null);
+    return true;
   }
 
   function emit() { for (const f of listeners) f(); }
@@ -470,6 +548,8 @@ export function createAddons(ctx) {
 
   return {
     setHair, setWear, toggleWear, setSet, attachPanel, start, hairMotion, preload,
+    hairPull: () => pull.value, updatePull,
+    setTint, tint: (id) => tints.get(id) || null, tintable: (id) => !!dyeRule('w:' + id),
     hair: () => state.hair, wear: () => [...state.wear], set: () => state.set,
     loaded: () => ({ hair: [...loaded.hair.keys()], wear: [...loaded.wear.keys()] }),
     index: getIndex,

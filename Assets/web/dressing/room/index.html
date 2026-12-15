@@ -22,7 +22,6 @@
 <div class="sheet" id="sheet">
   <header class="s-head">
     <h1 class="s-title">Dressing room</h1>
-    <div class="slots" id="slots" role="group" aria-label="Saved outfits"></div>
     <span class="s-gap"></span>
     <button class="s-ico" id="sound" aria-pressed="false" title="Sound"></button>
     <button class="s-close" id="close">Close</button>
@@ -44,21 +43,27 @@
       <div class="pool" id="pool"></div>
       <canvas id="canvas"></canvas>
       <div class="fx" id="fx"></div>
-      <div class="camrow" id="camrow"></div>
-      <div class="actcol" id="actcol"></div>
-      <div class="dock" id="dock">
-        <div class="dock-row">
-          <button class="btn line small" id="undo" title="Put it back"></button>
-          <button class="btn line small" id="dice" title="Surprise me"></button>
-        </div>
-      </div>
+      <!-- The camera (Whole, Half, Face, Feet) and Turn and Photo in one bar, her moves in another, a word under each. -->
+      <div class="bar camrow" id="camrow" role="group" aria-label="Camera"></div>
+      <div class="bar actcol" id="actcol" role="group" aria-label="Moves"><span class="tagline" aria-hidden="true">Moves</span></div>
       <div class="veil" id="veil"></div>
     </section>
-    <!-- The trying-on card sits over the rack, never on the stage, so it never covers her shoes (preview bug 23). -->
-    <div class="side">
-      <div class="buybar" id="buybar" hidden></div>
-      <section class="rack" id="rack"></section>
-    </div>
+    <!-- On her (avfix-1215, owner pick B): every piece she wears with its slot and a cross that takes that one piece off,
+         the trying-on box with Buy, the saved outfits, Undo and Surprise. The trying-on box is never on the stage, so it
+         never covers her shoes (preview bug 23). -->
+    <aside class="onher" id="onher">
+      <div class="oh"><h3>On her</h3><span class="count" id="count"></span></div>
+      <div class="wl" id="wl"></div>
+      <div class="ohfoot">
+        <div class="buybar" id="buybar" hidden></div>
+        <div class="saverow"><span class="saveic" id="saveic" title="Saved outfits"></span><div class="slots" id="slots" role="group" aria-label="Saved outfits"></div></div>
+        <div class="tools">
+          <button class="btn line sm" id="undo" title="Put back what she had on when the room opened"></button>
+          <button class="btn line sm" id="dice" title="Surprise me"></button>
+        </div>
+      </div>
+    </aside>
+    <section class="rack" id="rack"></section>
   </div>
 </div>
 <script type="module" src="./room.js"></script>

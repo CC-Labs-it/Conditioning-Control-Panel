@@ -10,6 +10,7 @@ import { createCameraRig } from '../viewer/stage/camera.js';
 import { createLook } from '../viewer/stage/look.js';
 import { createParts, TINTS } from '../viewer/stage/parts.js';
 import * as morphs from '../viewer/stage/morphs.js';
+import { armRoom } from '../viewer/stage/clearance.js';
 import { HAIR_PRESETS, EYE_PRESETS } from '../viewer/panel/panel.js';
 
 export { TINTS, HAIR_PRESETS, EYE_PRESETS };
@@ -150,6 +151,8 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   const { createAddons } = await import('../viewer/addons/addons.js');
   // prepare: a loaded hairstyle or piece has its shaders built off the main thread before it is first drawn.
   const addons = createAddons({ scene, model, manifest, parts, look, morphs, opts: OPTS, prepare });
+  // the room her hanging arms keep for what she wears now (lane ARMS: a wide skirt's hem took her hands into it)
+  const armNow = () => armRoom([...outfits.filter((p) => parts.isWorn(p.id)).map((p) => p.id), ...(addons.wear?.() || []).map((w) => 'w:' + w)], morphs.getMorph);
 
   let life = null;
   try {
@@ -223,20 +226,55 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
       poll();
     });
   }
+  // How high she stands on screen (avfix-1215 fault 3): the heels and the add-ons set her height at once (a picture
+  // needs it so), and on screen it follows softly, so a change of shoes moves her once in about a quarter of a second,
+  // never in a step. Reduced motion: at once.
+  const calmMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let shownY = null;
   function frame(time) {
     timer.update(time);
     const dt = Math.min(timer.getDelta(), 0.1);
     mixer.update(dt);
-    if (life && !lifeBroken) { try { life.update(dt); } catch (e) { lifeBroken = true; console.warn('[editor] life paused:', e); } }
+    if (life && !lifeBroken) { try { life.setArmClearance(armNow(), { instant: calmMotion }); life.update(dt); } catch (e) { lifeBroken = true; console.warn('[editor] life paused:', e); } }
     look.update?.();
     for (const h of hooks) h(dt);
     cam.update(dt);
+    const wantY = modelRoot.position.y;
+    shownY = shownY === null || calmMotion || Math.abs(wantY - shownY) < 1e-4 ? wantY : shownY + (wantY - shownY) * (1 - Math.exp(-dt / 0.07));
+    modelRoot.position.y = shownY;
+    cam.setLift(shownY - baseY);   // the framing follows her shoes
     renderNow();
+    modelRoot.position.y = wantY;
+  }
+  // Her stance before anyone sees her (avfix-1215 fault 3): her body clips and LIFE are stepped behind the cover until
+  // her first idle has fully taken over from the rest pose (at least a second and a half of her time), so the first
+  // frame on screen shows her standing as she goes on standing, not the rest pose easing into the idle. Fidgets wait.
+  async function settle({ maxMs = 4000, fidgets = true } = {}) {
+    if (!life || lifeBroken) return;
+    try { await Promise.race([life.clipsReady, new Promise((r) => setTimeout(r, maxMs))]); } catch { /* fine */ }
+    try { life.setFidgets(false); life.setArmClearance(armNow(), { instant: true }); } catch { /* fine */ }
+    const t0 = performance.now(), step = 1 / 30;
+    let n = 0;
+    try {
+      while (performance.now() - t0 < maxMs) {
+        mixer.update(step); life.update(step); n++;
+        let w = 1;
+        try { w = life.state().bodyWeight; } catch { /* fine */ }
+        if (w >= 0.999 && n * step >= 1.5) break;
+        if (n % 10 === 0) await breath();   // her first idle clip is fetched on her first update
+      }
+    } catch (e) { lifeBroken = true; console.warn('[editor] life paused:', e); }
+    try { life.setFidgets(fidgets); } catch { /* fine */ }
+    model.updateMatrixWorld(true);
+    shownY = null;
   }
   let running = false;
+  // the canvas fills the stage, its bottom strip under the button row (room.css --frame-below): she is framed above it
+  const below = () => { const v = parseFloat(getComputedStyle(canvas).getPropertyValue('--frame-below')); return Number.isFinite(v) ? v : 0; };
   function resize() {
     const w = canvas.clientWidth || 2, h = canvas.clientHeight || 2;
     renderer.setSize(w, h, false);
+    cam.setBelow(h > 2 ? below() : 0);
     cam.resize(w, h);
     // a new size clears the canvas: while she is on screen draw her again before this frame paints, or the open of a
     // warmed room (shown and sized at once) paints one empty stage first (lane zwarm)
@@ -250,6 +288,7 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   // data exist. The frame loop is the room's to start (run), so the first frame on screen is a smooth one, and a page
   // warmed in the background draws nothing until it is opened.
   onStep('shaders');
+  parts.readyColours?.();
   try { await prepare(scene, { textures: false }); } catch (e) { console.warn('[room] shaders:', e); }
   mark('shaders');
   window.__dbgA = renderer.info.programs.map((p) => p.name + '|' + p.cacheKey.length + '|' + p.cacheKey.slice(0, 400));
@@ -280,8 +319,7 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
     if (spin.t >= 1) spin = null;
   });
   const turn = (angle = Math.PI * 2, dur = 2.4) => { if (!cam.moving()) spin = { t: 0, k: 0, dur, angle }; };
-  const fullDist = () => (height * 1.12 / 2) / Math.tan(THREE.MathUtils.degToRad(13));
-  const zoomK = () => camera.position.distanceTo(controls.target) / fullDist(); // 1 = full body, smaller = closer
+  const zoomK = () => camera.position.distanceTo(controls.target) / cam.fullDist(); // 1 = full body, smaller = closer
 
   // ----- where a bone is on the canvas, in CSS pixels
   const v = new THREE.Vector3();
@@ -396,7 +434,7 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   const api = {
     THREE, manifest, hairIndex, wearIndex, renderer, scene, camera, cam, controls, parts, look, morphs, addons, life, bones,
     hooks, settleHeels, turn, turning: () => !!spin, zoomK, project, snap, snapAsync, photo, run, running: () => running, height, mixer,
-    upload: (root = scene) => uploadTextures(renderer, root), drawOnce, gpuIdle,
+    upload: (root = scene) => uploadTextures(renderer, root), drawOnce, gpuIdle, settle,
   };
   window.dressing = api;
   return api;

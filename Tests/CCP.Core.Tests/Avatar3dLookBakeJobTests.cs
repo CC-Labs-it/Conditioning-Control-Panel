@@ -35,6 +35,26 @@ public sealed class Avatar3dLookBakeJobTests : IDisposable
         ["clips"] = new JArray(clips.Select(c => new JObject { ["name"] = c.Name, ["frames"] = c.Frames })),
     };
 
+    [Fact]
+    public void WhereSheStandsGoesIntoTheLooksPack()
+    {
+        var root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "stand-" + Guid.NewGuid());
+        try
+        {
+            var cache = new Avatar3dLookCache(root);
+            var hash = new string('a', Avatar3dLookHash.Length);
+            var job = new Avatar3dLookBakeJob(cache.Begin(hash), new System.Collections.Generic.Dictionary<string, int>());
+            var baking = Baking();
+            baking["stand"] = JObject.Parse("{k:1.05,d:41.5}");
+            job.Start(baking);
+            job.Complete();
+            var pack = cache.OpenComplete(hash, Array.Empty<string>())!;
+            using var r = new System.IO.StreamReader(pack.ReadToMemory(Avatar3dLookBakeJob.StandFile));
+            Assert.Equal(new TubePoke.Stand(1.05, 41.5), TubePoke.Stand.Read(JObject.Parse(r.ReadToEnd())));
+        }
+        finally { try { System.IO.Directory.Delete(root, true); } catch { } }
+    }
+
     private static JObject FrameMsg(string clip, int i, bool deflate = true)
     {
         var rgba = new byte[W * H * 4];
@@ -57,6 +77,22 @@ public sealed class Avatar3dLookBakeJobTests : IDisposable
     private static void RunAll(Avatar3dLookBakeJob job)
     {
         while (job.Next is { } n) Assert.True(job.AddFrame(FrameMsg(n.Clip, n.Frame, deflate: n.Frame % 2 == 0)));
+    }
+
+    /// <summary>Her turntable (lane TUBE, avwear-1215): 72 frames at 15 fps is 4800 ms. A shipped set that carries it bakes
+    /// it for every look; a pack built before the clip leaves it out, so that look simply does not turn.</summary>
+    [Fact]
+    public void TheTurntableBakesOnlyWhenTheShippedSetCarriesIt()
+    {
+        Assert.Equal(4800, Avatar3dClipWriter.FrameDurations(72, 15).Sum());
+        var cache = new Avatar3dLookCache(_root);
+        var with = new Avatar3dLookBakeJob(cache.Begin(Look), new Dictionary<string, int>(Shipped) { ["turn"] = 4800 });
+        with.Start(Baking(("idle", 2), ("turn", 72)));
+        Assert.Equal(new[] { "idle", "turn" }, with.Clips.Select(c => c.Name));
+        var without = new Avatar3dLookBakeJob(cache.Begin(new string('b', 32)), Shipped);
+        without.Start(Baking(("idle", 2), ("turn", 72)));
+        Assert.Equal(new[] { "idle" }, without.Clips.Select(c => c.Name));
+        Assert.Equal(new[] { "turn" }, without.Skipped);
     }
 
     [Fact]

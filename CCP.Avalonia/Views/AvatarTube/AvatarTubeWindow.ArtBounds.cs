@@ -157,7 +157,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             foreach (var layer in Tube3dLayers()) FlipTubeLayer(layer, _tubeArtFlipped);
         }
 
-        private Image[] Tube3dLayers() => new[] { Tube3dBackImage, Tube3dSteamImage, Tube3dPuffImage, Tube3dGlassImage };
+        private Image[] Tube3dLayers() => new[] { Tube3dBackImage, Tube3dSteamImage, Tube3dPuffImage, SmokeImage, Tube3dGlassImage };
 
         private void FlipTubeLayer(Image layer, bool flip)
         {

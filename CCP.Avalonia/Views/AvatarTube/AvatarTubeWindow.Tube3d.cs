@@ -320,6 +320,7 @@ public partial class AvatarTubeWindow
     private void OnTube3dMotionChanged()
     {
         if (!_t3On || _avatarSetsClosed) return;
+        OnSmokeMotionChanged();   // the dressing smoke follows the same gate (AvatarTubeWindow.Smoke.cs)
         var motion = Tube3dMotion();
         if (_t3Shot != null) { if (!motion.OneShots) EnterTube3dState(); return; }   // otherwise its end reads the gate again
         bool running = _t3BackPlayer != null;
@@ -337,6 +338,7 @@ public partial class AvatarTubeWindow
     {
         if (!_t3On || _avatarSetsClosed) return;
         EnterTube3dState();   // hidden: stills and no players; shown: the loop again from frame 0
+        OnSmokeVisibility();
     }
 
     /// <summary>Panic: a one-shot in flight cuts to its end state (the window hides as before, which stops the rest).</summary>
@@ -351,6 +353,7 @@ public partial class AvatarTubeWindow
         _t3On = false;
         ++_t3Gen;
         _t3Shot = null;
+        EndSmokeNow();   // the dressing smoke goes with the 3D tube
         StopTube3dPlayers();
         ReleaseTube3dFlipHold();
         foreach (var img in new[] { Tube3dBackImage, Tube3dSteamImage, Tube3dPuffImage, Tube3dGlassImage }) { img.Source = null; img.IsVisible = false; }
@@ -384,5 +387,5 @@ public partial class AvatarTubeWindow
     /// <summary>True for the 3D layers, which the input shape reads through <see cref="AddTube3dShape"/>, not as boxes.</summary>
     private bool IsTube3dLayer(Control child)
         => ReferenceEquals(child, Tube3dBackImage) || ReferenceEquals(child, Tube3dSteamImage)
-           || ReferenceEquals(child, Tube3dPuffImage) || ReferenceEquals(child, Tube3dGlassImage);
+           || ReferenceEquals(child, Tube3dPuffImage) || ReferenceEquals(child, Tube3dGlassImage) || ReferenceEquals(child, SmokeImage);
 }
