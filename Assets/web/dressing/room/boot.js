@@ -233,7 +233,7 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   let shownY = null;
   function frame(time) {
     timer.update(time);
-    const dt = Math.min(timer.getDelta(), 0.1);
+    const dt = Math.max(0, Math.min(timer.getDelta(), 0.1));
     mixer.update(dt);
     if (life && !lifeBroken) { try { life.setArmClearance(armNow(), { instant: calmMotion }); life.update(dt); } catch (e) { lifeBroken = true; console.warn('[editor] life paused:', e); } }
     look.update?.();

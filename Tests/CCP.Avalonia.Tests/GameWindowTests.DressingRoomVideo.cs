@@ -357,6 +357,20 @@ public sealed partial class GameWindowTests
             Assert.Equal(0, ambientTicks);
             Assert.True(videoTicks > 0, "Expected video clock with RunDuringExternalGame=true to keep ticking while an external 3D game is open");
 
+            // Stopping the floating video clock while the external game is still open must immediately park/sleep the window source.
+            videoClock.Stop();
+            var src = TopLevelFrameSource.For(window);
+            Assert.False(src.IsParked, "Expected window source to unpark immediately when the last RunDuringExternalGame clock stops");
+            int videoTicksAfterStop = videoTicks;
+            for (int i = 0; i < 4; i++)
+            {
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Dispatcher.UIThread.RunJobs();
+            }
+            Assert.Equal(videoTicksAfterStop, videoTicks);
+            Assert.Equal(0, ambientTicks);
+            Assert.False(src.IsRequesting, "Expected zero frame requests once no RunDuringExternalGame clock remains during external game pause");
+
             TopLevelFrameSource.ExitExternalGame();
             Assert.False(TopLevelFrameSource.ExternalGamePaused);
             a.InvalidateVisual();
