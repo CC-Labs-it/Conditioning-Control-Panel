@@ -172,6 +172,7 @@ async function prepare(rec) {
   // the room her hanging arms keep in what she wears (lane ARMS: a wide skirt's hem took her hands into it), as the
   // dressing room works it out; every clip and the rest pose they share are posed with it
   const ARM_ROOM_R = armRoom([...outfits.filter((p) => parts.isWorn(p.id)).map((p) => p.id), ...(addons.wear?.() || []).map((w) => 'w:' + w)], morphs.getMorph);
+  let armRoomNow = ARM_ROOM_R;
 
   model.rotation.y = TUBE.yawDeg * Math.PI / 180;
   model.updateMatrixWorld(true);
@@ -229,7 +230,7 @@ async function prepare(rec) {
     const life = createLife({ THREE, scene, model, manifest, mixer, getMorph: morphs.getMorph, setMorph: morphs.setMorph, bones,
       options: { seed, manualClock: true, defaultSfx: false, fidgets: false, loadClip, ...(ACTING ? { acting: ACTING } : {}) } });
     life.setIdleSet?.([MOCAP.base]);
-    life.setArmClearance(ARM_ROOM_R, { instant: true });
+    life.setArmClearance(armRoomNow, { instant: true });
     if (life.actingReady) await life.actingReady;
     if (life.tracksReady) await life.tracksReady;
     await life.clipsReady; await life.preloadClips();
@@ -363,7 +364,17 @@ async function prepare(rec) {
   restoreState(REST_STATE);
   model.updateMatrixWorld(true);
   const PIN_FEET = body.footprint();
-  const framing = frameCamera();
+  // framed from the rest pose without that room for her arms: the default look's box would otherwise follow her arms out
+  // (her left turns further than her right) and set her a few pixels aside in the tube
+  let framing;
+  if (ARM_ROOM_R > 0) {
+    armRoomNow = 0;
+    const plain = await makeRest();
+    armRoomNow = ARM_ROOM_R;
+    restoreState(plain); model.updateMatrixWorld(true);
+    framing = frameCamera();
+    restoreState(REST_STATE); model.updateMatrixWorld(true);
+  } else framing = frameCamera();
   look.update();
 
   // Room for her head: a bought look can stand taller than the tube (platform boots lift her about 20 cm, a hat or
