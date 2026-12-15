@@ -141,6 +141,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             ConnectResultBox.IsVisible = false;
             BtnWizardTestBuzz.IsVisible = false;
             BindLoc(TxtConnectStatus, "login_connecting");
+            string? providerError = null;
+            void CaptureError(object? _, string err)
+            {
+                if (!string.IsNullOrWhiteSpace(err) &&
+                    !err.Equals("No haptic provider connected", StringComparison.OrdinalIgnoreCase))
+                    providerError = err;
+            }
+            haptics.Error += CaptureError;
             try
             {
                 var ok = await haptics.ConnectAsync();
@@ -148,7 +156,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _connected = ok;
                 if (ok && devices.Count > 0) ShowResult(true, "wizard_connect_ok", "wizard_connect_ok_hint", devices);
                 else if (ok) ShowResult(true, "wizard_connect_no_toys", "wizard_connect_no_toys_hint", Array.Empty<string>());
-                else ShowResult(false, "wizard_connect_failed", FailureHint(), Array.Empty<string>());
+                else
+                {
+                    ShowResult(false, "wizard_connect_failed", FailureHint(), Array.Empty<string>());
+                    if (!string.IsNullOrWhiteSpace(providerError))
+                        SetText(TxtConnectHint, Loc.Get(FailureHint()) + "\n" + providerError);
+                }
             }
             catch (Exception ex)
             {
@@ -158,6 +171,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             finally
             {
+                haptics.Error -= CaptureError;
                 _connecting = false;
                 ConnectProgress.IsVisible = false;
                 BtnConnect.IsEnabled = true;

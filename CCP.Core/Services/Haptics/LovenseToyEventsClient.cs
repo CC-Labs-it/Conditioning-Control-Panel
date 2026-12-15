@@ -195,14 +195,18 @@ namespace ConditioningControlPanel.Services.Haptics
                     ClientWebSocket? ws = null;
                     try
                     {
+                        var candidateUri = new Uri(candidate);
                         ws = new ClientWebSocket();
                         ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(15);
+                        ws.Options.Proxy = null;
+                        ws.Options.RemoteCertificateValidationCallback = (_, cert, chain, errors) =>
+                            LovenseProviderV2.ValidateLanCertificate(candidateUri.Host, cert, chain, errors);
                         ws.Options.SetRequestHeader(LovensePatterns.PlatformHeaderName,
                                                     LovensePatterns.PlatformHeaderValue);
 
                         using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                         connectCts.CancelAfter(TimeSpan.FromSeconds(5));
-                        await ws.ConnectAsync(new Uri(candidate), connectCts.Token).ConfigureAwait(false);
+                        await ws.ConnectAsync(candidateUri, connectCts.Token).ConfigureAwait(false);
 
                         opened = true;
                         var openedAt = DateTime.UtcNow;

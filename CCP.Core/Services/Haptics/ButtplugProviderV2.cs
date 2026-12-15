@@ -40,6 +40,10 @@ namespace ConditioningControlPanel.Services.Haptics
         /// <summary>Timeout for the ping round-trip and for the shutdown-safe stop-all.</summary>
         private static readonly TimeSpan WireTimeout = TimeSpan.FromSeconds(3);
 
+        /// <summary>Bounded connect/handshake budget so an unreachable or stalled server cannot
+        /// leave the Connect button disabled indefinitely.</summary>
+        private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(8);
+
         /// <summary>Fallback duration for HwPositionWithDuration moves, in ms (one 10 Hz tick).</summary>
         private const uint DefaultMoveDurationMs = 100;
 
@@ -57,7 +61,8 @@ namespace ConditioningControlPanel.Services.Haptics
         /// <summary>Bumped by every all-stop; a write batch parked before the stop is not delivered after it.</summary>
         private long _stopEpoch;
         private ButtplugClient? _client;
-        private ButtplugWebsocketConnector? _connector;
+        private IButtplugClientConnector? _connector;
+        private ButtplugV3Session? _v3;
         private string? _urlOverride;
         private bool _disposed;
 
@@ -65,9 +70,13 @@ namespace ConditioningControlPanel.Services.Haptics
         private sealed class Entry
         {
             public HapticDevice Device = null!;
-            public ButtplugClientDevice Native = null!;
-            /// <summary>(actuator type, per-type ordinal) -&gt; the Buttplug feature that drives it.</summary>
+            public ButtplugClientDevice? Native;
+            public uint V3DeviceIndex;
+            public uint V3TimingGap;
+            /// <summary>(actuator type, per-type ordinal) -&gt; the Buttplug v4 feature that drives it.</summary>
             public readonly Dictionary<(ActuatorType Type, int Index), Target> Targets = new();
+            /// <summary>(actuator type, per-type ordinal) -&gt; the Buttplug v3 command target that drives it.</summary>
+            public readonly Dictionary<(ActuatorType Type, int Index), ButtplugV3Session.V3Target> V3Targets = new();
             /// <summary>Last quantized step value written per actuator (unchanged-send suppression).</summary>
             public readonly Dictionary<(ActuatorType Type, int Index), int> LastSent = new();
         }
@@ -108,7 +117,7 @@ namespace ConditioningControlPanel.Services.Haptics
         public string Key => "buttplug";
         public string DisplayName => "Intiface / Buttplug";
 
-        public bool IsConnected => _client?.Connected == true;
+        public bool IsConnected => _client?.Connected == true || _v3?.IsConnected == true;
 
         /// <summary>Snapshot list; rebuilt on every change so callers never enumerate live state.</summary>
         public IReadOnlyList<HapticDevice> Devices
@@ -149,12 +158,16 @@ namespace ConditioningControlPanel.Services.Haptics
             // missing ws://) and name what is wrong when it cannot be made valid.
             var url = ButtplugUrl.Normalize(typed, out var urlProblem) ?? typed;
             ButtplugClient? client = null;
+            ButtplugDirectWebsocketConnector? connector = null;
             try
             {
                 if (urlProblem != null || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
                     throw new UriFormatException($"the Intiface address is not valid ({urlProblem ?? "unreadable"}). Try ws://127.0.0.1:12345.");
 
                 Log.Information("ButtplugProviderV2: connecting to {Host}", Logging.UrlLog.Host(url));
+
+                using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                connectCts.CancelAfter(ConnectTimeout);
 
                 client = new ButtplugClient("Conditioning Control Panel");
                 client.DeviceAdded += OnDeviceAdded;
@@ -164,19 +177,42 @@ namespace ConditioningControlPanel.Services.Haptics
                 client.InputReadingReceived += OnInputReadingReceived;
                 client.ScanningFinished += OnScanningFinished;
 
-                var connector = new ButtplugWebsocketConnector(uri);
-                await client.ConnectAsync(connector, ct).ConfigureAwait(false);
+                connector = new ButtplugDirectWebsocketConnector(uri);
+                try
+                {
+                    await client.ConnectAsync(connector, connectCts.Token).ConfigureAwait(false);
+                }
+                catch (Exception v4Ex) when (!ct.IsCancellationRequested && ShouldFallbackToV3(v4Ex, connector.ConnectedUri != null))
+                {
+                    Log.Information("ButtplugProviderV2: spec v4 handshake rejected ({Reason}); falling back to Buttplug spec v3", v4Ex.Message);
+                    UnhookAndDispose(client);
+                    client = null;
+                    try { connector.Dispose(); } catch { }
+                    connector = null;
+
+                    using var v3Cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    v3Cts.CancelAfter(ConnectTimeout);
+                    return await ConnectV3Async(uri, v3Cts.Token).ConfigureAwait(false);
+                }
 
                 _client = client;
                 _connector = connector;
 
                 RebuildDevices();
 
+                // Devices already paired in Intiface arrive during ConnectAsync before _client is
+                // assigned, so prime their battery and button subscriptions here.
+                foreach (var existing in client.Devices ?? Array.Empty<ButtplugClientDevice>())
+                {
+                    _ = RefreshBatteryAsync(existing);
+                    _ = SubscribeInputsAsync(existing);
+                }
+
                 // Kick off discovery; devices arrive asynchronously via DeviceAdded.
-                try { await client.StartScanningAsync(ct).ConfigureAwait(false); }
+                try { await client.StartScanningAsync(connectCts.Token).ConfigureAwait(false); }
                 catch (Exception ex) { Log.Debug(ex, "ButtplugProviderV2: StartScanning failed (server may already be scanning)"); }
 
-                Log.Information("ButtplugProviderV2: connected, {Count} device(s) known", Devices.Count);
+                Log.Information("ButtplugProviderV2: connected (spec v4), {Count} device(s) known", Devices.Count);
                 RaiseDevicesChanged();
                 return true;
             }
@@ -187,6 +223,57 @@ namespace ConditioningControlPanel.Services.Haptics
                 if (!ReferenceEquals(client, _client))
                 {
                     UnhookAndDispose(client);
+                    try { connector?.Dispose(); } catch { }
+                }
+                else
+                {
+                    await DisconnectAsync().ConfigureAwait(false);
+                }
+                return false;
+            }
+        }
+
+        internal static bool ShouldFallbackToV3(Exception ex, bool socketOpened)
+        {
+            if (!socketOpened) return false;
+            for (var e = ex; e != null; e = e.InnerException)
+            {
+                if (e is Buttplug.Core.ButtplugHandshakeException ||
+                    e is Buttplug.Core.ButtplugMessageException ||
+                    e is Buttplug.Core.ButtplugException ||
+                    e is ButtplugClientConnectorException)
+                    return true;
+            }
+            return false;
+        }
+
+        private async Task<bool> ConnectV3Async(Uri uri, CancellationToken ct)
+        {
+            ButtplugV3Session? v3 = null;
+            try
+            {
+                v3 = new ButtplugV3Session();
+                v3.DevicesChanged += OnV3DevicesChanged;
+                v3.ToyEvent += OnV3ToyEvent;
+                v3.ServerDisconnected += OnV3ServerDisconnected;
+                v3.Error += OnV3Error;
+
+                await v3.ConnectAsync(uri, ct).ConfigureAwait(false);
+                _v3 = v3;
+                RebuildV3Devices();
+
+                Log.Information("ButtplugProviderV2: connected (spec v3 fallback), {Count} device(s) known", Devices.Count);
+                RaiseDevicesChanged();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "ButtplugProviderV2: spec v3 fallback connect failed ({Host})", Logging.UrlLog.Host(uri.AbsoluteUri));
+                RaiseError($"Intiface connection failed: {ex.Message}");
+                if (v3 != null && !ReferenceEquals(v3, _v3))
+                {
+                    UnhookV3(v3);
+                    try { v3.Dispose(); } catch { }
                 }
                 else
                 {
@@ -199,25 +286,40 @@ namespace ConditioningControlPanel.Services.Haptics
         public async Task DisconnectAsync()
         {
             var client = _client;
+            var connector = _connector;
+            var v3 = _v3;
             _client = null;
             _connector = null;
+            _v3 = null;
 
             ClearDevices();
 
-            if (client == null) return;
+            var hadAny = client != null || v3 != null;
 
-            Unhook(client);
-            try
+            if (client != null)
             {
-                if (client.Connected) await client.DisconnectAsync().ConfigureAwait(false);
+                Unhook(client);
+                try
+                {
+                    if (client.Connected) await client.DisconnectAsync().ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    Log.Debug(ex, "ButtplugProviderV2: disconnect threw (ignored)");
+                }
+                try { client.Dispose(); } catch { }
             }
-            catch (Exception ex)
-            {
-                Log.Debug(ex, "ButtplugProviderV2: disconnect threw (ignored)");
-            }
-            try { client.Dispose(); } catch { }
+            try { (connector as IDisposable)?.Dispose(); } catch { }
 
-            RaiseDevicesChanged();
+            if (v3 != null)
+            {
+                UnhookV3(v3);
+                try { await v3.DisconnectAsync().ConfigureAwait(false); }
+                catch (Exception ex) { Log.Debug(ex, "ButtplugProviderV2: v3 disconnect threw (ignored)"); }
+                try { v3.Dispose(); } catch { }
+            }
+
+            if (hadAny) RaiseDevicesChanged();
         }
 
         /// <summary>
@@ -268,7 +370,7 @@ namespace ConditioningControlPanel.Services.Haptics
                 var batch = outputs;
                 for (var round = 0; round < MaxDrainRounds; round++)
                 {
-                    if (_disposed || ct.IsCancellationRequested || _client?.Connected != true) return;
+                    if (_disposed || ct.IsCancellationRequested || !IsConnected) return;
 
                     // Re-resolve every round: a device add/remove replaces the Entry (and with it
                     // the native handle and the target map) underneath us.
@@ -338,18 +440,38 @@ namespace ConditioningControlPanel.Services.Haptics
                 if (_disposed || ct.IsCancellationRequested) return;
 
                 var key = (output.Type, output.Index);
-                Target target;
+                Target target = default;
+                ButtplugV3Session.V3Target v3Target = default;
+                var useV3 = false;
                 int steps;
                 lock (_sync)
                 {
-                    if (!entry.Targets.TryGetValue(key, out target)) continue;
-                    steps = Quantize(output.Intensity, target);
+                    if (entry.Native != null)
+                    {
+                        if (!entry.Targets.TryGetValue(key, out target)) continue;
+                        steps = Quantize(output.Intensity, target);
+                    }
+                    else
+                    {
+                        if (!entry.V3Targets.TryGetValue(key, out v3Target)) continue;
+                        useV3 = true;
+                        steps = QuantizeSteps(output.Intensity, 0, v3Target.Steps);
+                    }
                     if (entry.LastSent.TryGetValue(key, out var last) && last == steps) continue;
                 }
 
                 try
                 {
-                    await WriteAsync(entry.Native, target, steps, ct).ConfigureAwait(false);
+                    if (useV3)
+                    {
+                        var v3 = _v3;
+                        if (v3 == null || !v3.IsConnected) return;
+                        await v3.WriteOutputAsync(entry.V3DeviceIndex, v3Target, steps, entry.V3TimingGap, ct).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await WriteAsync(entry.Native!, target, steps, ct).ConfigureAwait(false);
+                    }
                     lock (_sync) { entry.LastSent[key] = steps; }
                 }
                 catch (OperationCanceledException)
@@ -390,6 +512,13 @@ namespace ConditioningControlPanel.Services.Haptics
                 foreach (var s in _sendStates.Values) s.Pending = null;
             }
 
+            var v3 = _v3;
+            if (v3?.IsConnected == true)
+            {
+                await v3.StopAllAsync(WireTimeout).ConfigureAwait(false);
+                return;
+            }
+
             var client = _client;
             if (client?.Connected != true) return;
 
@@ -403,7 +532,7 @@ namespace ConditioningControlPanel.Services.Haptics
                 Log.Debug(ex, "ButtplugProviderV2: StopAllDevices failed");
                 // Best-effort per-device fallback so a single bad device can't leave toys running.
                 ButtplugClientDevice[] natives;
-                lock (_sync) { natives = _entries.Values.Select(e => e.Native).ToArray(); }
+                lock (_sync) { natives = _entries.Values.Where(e => e.Native != null).Select(e => e.Native!).ToArray(); }
                 foreach (var native in natives)
                 {
                     try
@@ -425,8 +554,16 @@ namespace ConditioningControlPanel.Services.Haptics
         /// </summary>
         public async Task<bool> PingAsync()
         {
+            if (_disposed) return false;
+
+            var v3 = _v3;
+            if (v3 != null)
+            {
+                return await v3.PingAsync(WireTimeout).ConfigureAwait(false);
+            }
+
             var connector = _connector;
-            if (_disposed || connector == null || _client?.Connected != true) return false;
+            if (connector == null || _client?.Connected != true) return false;
 
             try
             {
@@ -447,11 +584,24 @@ namespace ConditioningControlPanel.Services.Haptics
             _disposed = true;
 
             var client = _client;
+            var connector = _connector;
+            var v3 = _v3;
             _client = null;
             _connector = null;
+            _v3 = null;
             ClearDevices();
 
-            if (client == null) return;
+            if (v3 != null)
+            {
+                UnhookV3(v3);
+                try { v3.Dispose(); } catch { }
+            }
+
+            if (client == null)
+            {
+                try { (connector as IDisposable)?.Dispose(); } catch { }
+                return;
+            }
             Unhook(client);
 
             // ButtplugClient.Dispose() disconnects synchronously; keep it off the caller's thread
@@ -460,6 +610,7 @@ namespace ConditioningControlPanel.Services.Haptics
             {
                 try { client.Dispose(); }
                 catch (Exception ex) { Log.Debug(ex, "ButtplugProviderV2: dispose threw (ignored)"); }
+                try { (connector as IDisposable)?.Dispose(); } catch { }
             });
         }
 
@@ -467,13 +618,16 @@ namespace ConditioningControlPanel.Services.Haptics
 
         /// <summary>0..1 -&gt; native step value, honouring the feature's advertised [min,max].</summary>
         private static int Quantize(double intensity, in Target target)
+            => QuantizeSteps(intensity, target.Min, target.Max);
+
+        private static int QuantizeSteps(double intensity, int min, int max)
         {
             if (double.IsNaN(intensity) || intensity <= 0) return 0;
             var clamped = Math.Clamp(intensity, 0.0, 1.0);
-            var steps = (int)Math.Round(clamped * target.Max, MidpointRounding.AwayFromZero);
+            var steps = (int)Math.Round(clamped * max, MidpointRounding.AwayFromZero);
             if (steps <= 0) steps = 1;                      // never silently swallow a live level
-            if (target.Min > 0 && steps < target.Min) steps = target.Min;
-            return Math.Clamp(steps, 0, target.Max);
+            if (min > 0 && steps < min) steps = min;
+            return Math.Clamp(steps, 0, max);
         }
 
         private static Task WriteAsync(ButtplugClientDevice device, in Target target, int steps, CancellationToken ct)
@@ -497,6 +651,7 @@ namespace ConditioningControlPanel.Services.Haptics
 
         private void OnDeviceAdded(object? sender, DeviceAddedEventArgs e)
         {
+            if (!ReferenceEquals(sender, _client)) return;
             try
             {
                 Log.Information("ButtplugProviderV2: device added: {Name}", e.Device.Name);
@@ -510,6 +665,7 @@ namespace ConditioningControlPanel.Services.Haptics
 
         private void OnDeviceRemoved(object? sender, DeviceRemovedEventArgs e)
         {
+            if (!ReferenceEquals(sender, _client)) return;
             try
             {
                 Log.Information("ButtplugProviderV2: device removed: {Name}", e.Device.Name);
@@ -521,10 +677,106 @@ namespace ConditioningControlPanel.Services.Haptics
 
         private void OnServerDisconnect(object? sender, EventArgs e)
         {
+            if (!ReferenceEquals(sender, _client)) return;
             Log.Warning("ButtplugProviderV2: Intiface server disconnected");
             ClearDevices();
             RaiseError("Intiface server disconnected.");
             RaiseDevicesChanged();
+        }
+
+        private void OnV3DevicesChanged(object? sender, EventArgs e)
+        {
+            if (!ReferenceEquals(sender, _v3)) return;
+            RebuildV3Devices();
+            RaiseDevicesChanged();
+        }
+
+        private void OnV3ToyEvent(object? sender, (uint DeviceIndex, ToyEventKind Kind, double Value) ev)
+        {
+            if (!ReferenceEquals(sender, _v3)) return;
+            string? deviceId;
+            lock (_sync)
+            {
+                if (!_idByNativeIndex.TryGetValue(ev.DeviceIndex, out deviceId)) return;
+            }
+            RaiseToyEvent(deviceId!, ev.Kind, ev.Value);
+        }
+
+        private void OnV3ServerDisconnected(object? sender, EventArgs e)
+        {
+            if (!ReferenceEquals(sender, _v3)) return;
+            Log.Warning("ButtplugProviderV2: Intiface v3 server disconnected");
+            ClearDevices();
+            RaiseError("Intiface server disconnected.");
+            RaiseDevicesChanged();
+        }
+
+        private void OnV3Error(object? sender, string message)
+        {
+            if (!ReferenceEquals(sender, _v3)) return;
+            Log.Debug("ButtplugProviderV2: v3 server error: {Message}", message);
+            RaiseError(message);
+        }
+
+        private void RebuildV3Devices()
+        {
+            var natives = _v3?.SnapshotDevices() ?? Array.Empty<ButtplugV3Session.V3Device>();
+
+            lock (_sync)
+            {
+                var kept = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
+                var byIndex = new Dictionary<uint, string>();
+                var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var native in natives)
+                {
+                    var id = MakeStableId(native.DisplayName, native.Name, used);
+                    _entries.TryGetValue(id, out var existing);
+
+                    var entry = new Entry
+                    {
+                        Native = null,
+                        V3DeviceIndex = native.Index,
+                        V3TimingGap = native.MessageTimingGap,
+                        Device = existing?.Device ?? new HapticDevice { Id = id, ProviderKey = Key }
+                    };
+
+                    entry.Device.Id = id;
+                    entry.Device.ProviderKey = Key;
+                    entry.Device.Name = string.IsNullOrWhiteSpace(native.Name) ? "Unknown device" : native.Name;
+                    entry.Device.Nickname = string.IsNullOrWhiteSpace(native.DisplayName) ? "" : native.DisplayName;
+                    entry.Device.IsConnected = true;
+                    entry.Device.Actuators = native.Actuators
+                        .Select(a => new HapticActuator { Type = a.Type, Index = a.Index, Steps = a.Steps })
+                        .ToList();
+                    entry.Device.BatteryPercent = native.BatteryPercent ?? existing?.Device.BatteryPercent;
+
+                    foreach (var kv in native.Targets) entry.V3Targets[kv.Key] = kv.Value;
+
+                    kept[id] = entry;
+                    byIndex[native.Index] = id;
+                }
+
+                _entries.Clear();
+                foreach (var kv in kept) _entries[kv.Key] = kv.Value;
+                _idByNativeIndex.Clear();
+                foreach (var kv in byIndex) _idByNativeIndex[kv.Key] = kv.Value;
+
+                PruneSendStatesLocked();
+                _snapshot = _entries.Values.Select(x => x.Device).ToList();
+            }
+        }
+
+        private void UnhookV3(ButtplugV3Session v3)
+        {
+            try
+            {
+                v3.DevicesChanged -= OnV3DevicesChanged;
+                v3.ToyEvent -= OnV3ToyEvent;
+                v3.ServerDisconnected -= OnV3ServerDisconnected;
+                v3.Error -= OnV3Error;
+            }
+            catch { }
         }
 
         private void OnScanningFinished(object? sender, EventArgs e)
@@ -642,8 +894,11 @@ namespace ConditioningControlPanel.Services.Haptics
         /// address, and a distinct DisplayName removes the ambiguity here completely.
         /// </remarks>
         private static string MakeStableId(ButtplugClientDevice native, HashSet<string> used)
+            => MakeStableId(native.DisplayName, native.Name, used);
+
+        private static string MakeStableId(string? displayName, string? name, HashSet<string> used)
         {
-            var baseName = string.IsNullOrWhiteSpace(native.DisplayName) ? native.Name : native.DisplayName;
+            var baseName = string.IsNullOrWhiteSpace(displayName) ? name : displayName;
             if (string.IsNullOrWhiteSpace(baseName)) baseName = "device";
             baseName = baseName.Replace(':', '-').Trim();
 
