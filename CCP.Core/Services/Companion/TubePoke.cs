@@ -58,7 +58,7 @@ namespace ConditioningControlPanel.Services.Companion
             public static readonly Stand Plain = new(1, 0);
 
             /// <summary>The start look's point for (<paramref name="x"/>, <paramref name="y"/>) of this look.</summary>
-            public (double X, double Y) Map(double x, double y) => (ClipWidth / 2.0 + (x - ClipWidth / 2.0) * K, y * K + D);
+            public (double X, double Y) Map(double x, double y) => (ClipWidth / 2.0 + (x - ClipWidth / 2.0) * K, Math.Min(y * K + D, ClipHeight));   // tall soles still count as her feet
 
             /// <summary>Reads <c>{k, d}</c>; null when it is missing or makes no sense.</summary>
             public static Stand? Read(Newtonsoft.Json.Linq.JToken? json)

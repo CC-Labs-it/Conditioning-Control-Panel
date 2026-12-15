@@ -26,6 +26,7 @@ public sealed class TubePokeTests
         var (x, y) = boots.Map(190, 134);        // her face there
         Assert.Equal(TubePoke.Pat, TubePoke.Zone(190, 134));
         Assert.Equal(TubePoke.Face, TubePoke.Zone(x, y));
+        Assert.Equal(618, boots.Map(190, 600).Y);   // the soles of her boots
         var read = TubePoke.Stand.Read(Newtonsoft.Json.Linq.JObject.Parse(new TubePoke.Stand(1.08, -12.5).ToJson()));
         Assert.Equal(new TubePoke.Stand(1.08, -12.5), read);
         Assert.Null(TubePoke.Stand.Read(Newtonsoft.Json.Linq.JObject.Parse("{k:0,d:0}")));
