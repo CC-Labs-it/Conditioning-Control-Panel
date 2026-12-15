@@ -819,6 +819,8 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
     for (let i = 0; i < 10; i++) { const mid = (lo + hi) / 2; if (rho(mid) < r) lo = mid; else hi = mid; }
     return { hang, bend, g, need: hi / DEG };
   }
+  const armObjs = [];
+  let armSaved = new Float64Array(0);
   function armClearance(dt) {
     const c = armClr;
     const goal = c.on ? 1 : 0;
@@ -826,13 +828,21 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
     if (c.on && c.r !== c.want) { c.r = expApproach(c.r, c.want, dt, ARM_EASE); if (Math.abs(c.r - c.want) < 1e-4) c.r = c.want; }
     c.info = [];
     if (c.k <= 0 || c.r <= 0 || !arms.length) return;
+    // it reads this frame's pose from fresh world matrices, then puts the old ones back: the layers after it (her foot
+    // plant reads the feet from the matrices as they were) must see exactly what they saw without the room
+    armObjs.length = 0;
+    model.traverse((o) => armObjs.push(o));
+    if (armSaved.length < armObjs.length * 16) armSaved = new Float64Array(armObjs.length * 32);
+    armObjs.forEach((o, i) => armSaved.set(o.matrixWorld.elements, i * 16));
     model.updateMatrixWorld(true);
-    for (const a of arms) {
-      const n = armNeed(a, c.r);
+    const need = arms.map((a) => armNeed(a, c.r));
+    armObjs.forEach((o, i) => o.matrixWorld.fromArray(armSaved, i * 16));
+    arms.forEach((a, i) => {
+      const n = need[i];
       const deg = c.k * n.g * n.need;
       c.info.push({ side: a.s, hang: n.hang, bend: n.bend, gate: n.g, need: n.need, deg });
       if (deg > 0) { addRot(a.up, 0, 0, a.sign * deg * DEG); addRot(a.lo, 0, 0, a.sign * deg * ARM_ELBOW * DEG); }
-    }
+    });
   }
   // ---- end of arm clearance
 

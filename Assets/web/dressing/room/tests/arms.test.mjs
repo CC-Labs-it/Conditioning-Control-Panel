@@ -142,5 +142,7 @@ test('the bake keeps the clearance block of LIFE word for word, and both callers
   assert.match(boot, /life\.setArmClearance\(armNow\(\), \{ instant: true \}\);/, 'set at once behind the cover');
   const bk = src('../../bake/bake.js');
   assert.match(bk, /import \{ armRoom \} from '\.\.\/viewer\/stage\/clearance\.js';/);
-  assert.match(bk, /life\.setArmClearance\(ARM_ROOM_R, \{ instant: true \}\);/);
+  assert.match(bk, /life\.setArmClearance\(armRoomNow, \{ instant: true \}\);/);
+  assert.match(bk, /let armRoomNow = ARM_ROOM_R;/);
+  assert.match(bk, /armRoomNow = 0;\r?\n\s*const plain = await makeRest\(\);/, 'framed from her rest pose without the room, so she stands where she did in the tube');
 });
