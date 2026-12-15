@@ -110,6 +110,8 @@ test('bake and add-ons: a bought piece takes its colour in the tube clips too', 
 test('round 2: the Santa hat colours by its painted mask, loaded with the piece, and the seven later pieces take a colour', () => {
   assert.equal(dyeRule('w:santa_hat').mask, 'tex/santa_hat_dye.png');
   assert.equal(dyeRule('w:santa_dress').mask, null, 'no mask unless the data names one');
+  assert.equal(dyeRule('w:leather_catsuit').mask, 'tex/leather_catsuit_dye.png', 'the catsuit keeps its piping by a mask');
+  assert.equal(dyeRule('w:leather_catsuit').keepMetal, false, 'its metal map is the sheen of the leather');
   assert.match(dyeSrc, /if \( dyeMaskOn > 0\.5 \) dW = texture2D\( dyeMask, vMapUv \)\.r;/);
   assert.match(dyeSrc, /t\.flipY = false;/);
   assert.match(addons, /if \(dmask\) await loadDyeMask\(THREE, dmask, new URL\('wear\/', BUILD\)\)/);
