@@ -1,38 +1,56 @@
 // Renderer, scene, generated environment, the three-light rig and the ground disc.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { isSoftwareGpu, isIntegratedGpu } from '../../../shared/quality.js';
-import { deviceClass } from '../../../shared/deviceClass.js';
+import { resolveDressingQuality, applyDeviceProfile } from './quality.js';
+
+function probeGpuRenderer() {
+  try {
+    const c = document.createElement('canvas');
+    c.width = c.height = 1;
+    const gl = c.getContext('webgl2', { antialias: false, powerPreference: 'high-performance' })
+      || c.getContext('webgl', { antialias: false, powerPreference: 'high-performance' });
+    if (!gl) return '';
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    const r = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return String(r || '');
+  } catch { return ''; }
+}
 
 export function createStage(canvas, opts) {
+  const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  const gpu = opts.bake ? '' : (opts.gpuName ?? probeGpuRenderer());
+  const profile = resolveDressingQuality({
+    search: typeof location !== 'undefined' ? location.search : '',
+    gpu,
+    coarse,
+    ua: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+    devicePixelRatio: typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1,
+    bake: !!opts.bake,
+  });
+  applyDeviceProfile(profile);
+  // Propagate resolved tier into opts before createLook and createAddons read hairPasses/hairRate/quality.
+  opts.tier = profile.tier;
+  opts.quality = profile.quality;
+  opts.hairPasses = profile.hairPasses;
+  opts.hairRate = profile.hairRate;
+
   const renderer = new THREE.WebGLRenderer({
-    canvas, antialias: true, alpha: true, premultipliedAlpha: true, powerPreference: 'high-performance',
+    canvas,
+    antialias: profile.antialias,
+    alpha: true,
+    premultipliedAlpha: true,
+    powerPreference: profile.tier === 'phone' ? 'default' : 'high-performance',
     preserveDrawingBuffer: !!opts.shot,
   });
-  let swRender = false, igpu = false;
-  try {
-    const gl = renderer.getContext?.();
-    const dbg = gl?.getExtension?.('WEBGL_debug_renderer_info');
-    if (dbg) {
-      const r = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL);
-      swRender = isSoftwareGpu(r);
-      igpu = isIntegratedGpu(r);
-    }
-  } catch { /* ignore */ }
-  const isPhone = deviceClass() === 'phone';
-  const low = opts.quality === 'low' || swRender;
-  // High quality renders at pixel ratio 2 on capable discrete GPUs for clean hair edges;
-  // step down to 1x on software GPUs, phones, integrated GPUs, or explicit ?ss=1.
-  const ssParam = new URLSearchParams(location.search).get('ss');
-  const ss = ssParam === '1' ? 1 : (ssParam === '2' ? 2 : (low || isPhone || igpu ? 1 : 2));
-  renderer.setPixelRatio(low ? 1 : Math.min(Math.max(window.devicePixelRatio || 1, ss), 2));
+  renderer.setPixelRatio(profile.dprMax);
   renderer.setClearColor(0x000000, 0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   const tm = { agx: THREE.AgXToneMapping, aces: THREE.ACESFilmicToneMapping, neutral: THREE.NeutralToneMapping,
     none: THREE.NoToneMapping }[opts.toneMapping] ?? THREE.AgXToneMapping;
   renderer.toneMapping = tm;
   renderer.toneMappingExposure = opts.exposure;
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = profile.shadows;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
@@ -40,8 +58,10 @@ export function createStage(canvas, opts) {
   // Generated studio room for reflections and soft ambient light (no downloaded HDRI).
   const pmrem = new THREE.PMREMGenerator(renderer);
   const room = new RoomEnvironment();
-  const envTex = pmrem.fromScene(room, 0.035).texture;
+  const envRT = pmrem.fromScene(room, 0.035);
+  const envTex = envRT.texture;
   room.dispose?.();
+  pmrem.dispose();
   scene.environment = envTex;
   scene.environmentIntensity = 0.2;
   // Turn the room a little so its bright panels land as catchlights high in the eyes.
@@ -54,15 +74,17 @@ export function createStage(canvas, opts) {
   // Key: soft warm white from front, camera-left and above. The only shadow caster.
   const key = new THREE.DirectionalLight(new THREE.Color(1.0, 0.97, 0.94), 2.7);
   key.position.set(1.4, 2.7, 2.6);
-  key.castShadow = true;
-  key.shadow.mapSize.set(low ? 1024 : 2048, low ? 1024 : 2048);
+  key.castShadow = profile.shadows;
+  if (profile.shadows) {
+    key.shadow.mapSize.set(profile.shadowMapPx, profile.shadowMapPx);
+    key.shadow.blurSamples = profile.shadowBlurSamples;
+  }
   key.shadow.camera.left = -1.0; key.shadow.camera.right = 1.0;
   key.shadow.camera.top = 2.1; key.shadow.camera.bottom = -0.2;
   key.shadow.camera.near = 0.5; key.shadow.camera.far = 8;
   key.shadow.bias = -0.0004;
   key.shadow.normalBias = 0.02;
   key.shadow.radius = 5;
-  key.shadow.blurSamples = 12;
   rig.add(key); rig.add(key.target);
 
   // Fill: cool, low, from the other side.
@@ -101,7 +123,8 @@ export function createStage(canvas, opts) {
   };
   const shadowDisc = new THREE.Mesh(new THREE.CircleGeometry(SHADOW_FADE[1] + 0.05, 96), shadowMat);
   shadowDisc.rotation.x = -Math.PI / 2;
-  shadowDisc.receiveShadow = true;
+  shadowDisc.receiveShadow = profile.shadows;
+  shadowDisc.visible = profile.shadows;
   shadowDisc.renderOrder = -2;
   const glowDisc = new THREE.Mesh(new THREE.CircleGeometry(1.4, 64),
     new THREE.MeshBasicMaterial({ map: radialTexture(), transparent: true, depthWrite: false, toneMapped: false }));
@@ -112,7 +135,7 @@ export function createStage(canvas, opts) {
   ground.add(glowDisc, shadowDisc);
   scene.add(ground);
 
-  return { renderer, scene, lights: { key, fill, rim, rim2, side, rig, scene }, ground, envTex, pmrem };
+  return { renderer, scene, lights: { key, fill, rim, rim2, side, rig, scene }, ground, envTex, envRT, profile };
 }
 
 // Where the floor shadow starts fading and where it is gone, in metres from her feet (the ground's centre).

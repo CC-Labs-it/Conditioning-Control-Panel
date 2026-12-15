@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SLOT, putOnPieces, takesOff, takesOffLine, wearKept, masterGain, cheapestOf, lookStep, putSlot, SLOTS_BASIC, SLOTS_PRIME,
-  withAppExcludes, putOnWorn, keepWearable, setWearable, shouldRunLoop, canTakeThumbnails } from '../rules.js';
+  withAppExcludes, putOnWorn, keepWearable, setWearable, shouldRunLoop, canTakeThumbnails, PHOTO_CHUNK_CHARS, photoFrames } from '../rules.js';
 
 test('round 3 (Mort): saved outfit slots, 3 for Basic and 6 for Prime, kept as the shortest list', () => {
   assert.equal(SLOTS_BASIC, 3);
@@ -183,4 +183,29 @@ test('video playback pauses the 3D render loop and background thumbnails, and re
   assert.equal(canTakeThumbnails({ hostPaused: false, hidden: true, width: 640, height: 480 }), false);
   assert.equal(canTakeThumbnails({ hostPaused: false, hidden: false, width: 0, height: 480 }), false);
   assert.equal(canTakeThumbnails({ hostPaused: false, hidden: false, width: 640, height: 0 }), false);
+});
+
+test('photoFrames keeps small PNGs as one photo frame and chunks large PNGs well under 64 KB pipe lines', () => {
+  const MAX_PIPE_LINE = 64 * 1024;
+  assert.deepEqual(photoFrames(''), []);
+  assert.deepEqual(photoFrames(null), []);
+
+  const small = 'data:image/png;base64,iVBORw0KGgo=';
+  assert.deepEqual(photoFrames(small, { id: 'p1' }), [{ type: 'photo', png: small }]);
+
+  // 200 KB base64 PNG data URL must split into bounded ~32 KB photo-chunk frames.
+  const large = 'data:image/png;base64,' + 'A'.repeat(200 * 1024);
+  const frames = photoFrames(large, { id: 'p2' });
+  assert.equal(frames.length, Math.ceil(large.length / PHOTO_CHUNK_CHARS));
+  assert.ok(frames.length >= 6);
+  for (let i = 0; i < frames.length; i++) {
+    const f = frames[i];
+    assert.equal(f.type, 'photo-chunk');
+    assert.equal(f.id, 'p2');
+    assert.equal(f.index, i);
+    assert.equal(f.total, frames.length);
+    assert.ok(f.data.length > 0 && f.data.length <= PHOTO_CHUNK_CHARS);
+    assert.ok(JSON.stringify(f).length < MAX_PIPE_LINE, 'each JSON line stays safely under 64 KB');
+  }
+  assert.equal(frames.map((f) => f.data).join(''), large, 'reassembled chunks match original data URL');
 });

@@ -3,9 +3,9 @@
 // them the manifest does not load and bootStage throws an error marked notInstalled.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createStage, fitRig } from '../viewer/stage/env.js';
+import { createDressingDynRes, shouldEvictUnworn } from '../viewer/stage/quality.js';
 import { createCameraRig } from '../viewer/stage/camera.js';
 import { createLook } from '../viewer/stage/look.js';
 import { createParts, TINTS } from '../viewer/stage/parts.js';
@@ -16,7 +16,6 @@ import { HAIR_PRESETS, EYE_PRESETS } from '../viewer/panel/panel.js';
 export { TINTS, HAIR_PRESETS, EYE_PRESETS };
 
 const BUILD = new URL('../build/', import.meta.url);
-const VIEWER = new URL('../viewer/', import.meta.url);
 
 // The same options /viewer/ runs with, fixed here instead of read from the address.
 const OPTS = {
@@ -77,14 +76,14 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   ]);
   if (!manifest) throw Object.assign(new Error('build/manifest.json did not load'), { notInstalled: true });
 
-  const stage = createStage(canvas, OPTS);
-  const { renderer, scene, lights } = stage;
-  const cam = createCameraRig(canvas, OPTS);
+  const opts = { ...OPTS };
+  const stage = createStage(canvas, opts);
+  const { renderer, scene, lights, profile } = stage;
+  const cam = createCameraRig(canvas, opts);
   const { camera, controls } = cam;
   controls.enablePan = false;
 
   const loader = new GLTFLoader();
-  loader.setDRACOLoader(new DRACOLoader().setDecoderPath(new URL('../../vendor/three/addons/libs/draco/gltf/', VIEWER).href));
   loader.setMeshoptDecoder(MeshoptDecoder);
   const glbUrl = new URL(manifest.glb || 'avatar.glb', BUILD);
   glbUrl.searchParams.set('v', String(Date.now()));
@@ -104,7 +103,7 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   (gltf.parser.json.nodes || []).forEach((n, i) => { if (n.name && byIndex.has(i) && !byName.has(n.name)) byName.set(n.name, byIndex.get(i)); });
   const findNode = (name) => byName.get(name) || model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(name)) || null;
 
-  const look = createLook(model, manifest, OPTS);
+  const look = createLook(model, manifest, opts);
   const parts = createParts(manifest, findNode);
   morphs.bindMorphs(model, manifest, findNode);
 
@@ -151,7 +150,7 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   const { createAddons } = await import('../viewer/addons/addons.js');
   // prepare: a loaded hairstyle or piece has its shaders built off the main thread before it is first drawn.
   // autoTick: false drives addons.step() from frame() so paused/closed rooms run zero background rAF loops.
-  const addons = createAddons({ scene, model, manifest, parts, look, morphs, opts: OPTS, prepare, autoTick: false });
+  const addons = createAddons({ scene, model, manifest, parts, look, morphs, opts, prepare, autoTick: false });
   // the room her hanging arms keep for what she wears now (lane ARMS: a wide skirt's hem took her hands into it)
   const armNow = () => armRoom([...outfits.filter((p) => parts.isWorn(p.id)).map((p) => p.id), ...(addons.wear?.() || []).map((w) => 'w:' + w)], morphs.getMorph);
 
@@ -204,10 +203,18 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   const timer = new THREE.Timer();
   const hooks = new Set();
   let lifeBroken = false;
-  function renderNow() { renderer.render(scene, camera); }
+  let running = false;
+  let contextLost = false;
+  let wasRunningBeforeLoss = false;
+  let disposed = false;
+  const dynRes = createDressingDynRes({
+    baseDpr: profile.dprMax,
+    onDpr: (dpr) => { if (!disposed && !contextLost) renderer.setPixelRatio(dpr); },
+  });
+  function renderNow() { if (!contextLost && !disposed) renderer.render(scene, camera); }
   // One frame drawn and thrown away (lane zwarm): what is on her now gets its textures, its shadow pass and the GPU's
   // own per-draw shader variants made before any frame of hers is shown. A hidden page shows nothing of it.
-  function drawOnce() { model.updateMatrixWorld(true); renderNow(); }
+  function drawOnce() { if (contextLost || disposed) return; model.updateMatrixWorld(true); renderNow(); }
   // Resolves once the GPU has finished everything asked of it so far (a fence polled between tasks, never a blocking
   // wait); at most about a second.
   const gl = renderer.getContext();
@@ -233,6 +240,8 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   const calmMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   let shownY = null;
   function frame(time) {
+    if (contextLost || disposed) return;
+    if (running) dynRes.sample(time, true);
     timer.update(time);
     const dt = Math.max(0, Math.min(timer.getDelta(), 0.1));
     mixer.update(dt);
@@ -270,10 +279,10 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
     model.updateMatrixWorld(true);
     shownY = null;
   }
-  let running = false;
   // the canvas fills the stage, its bottom strip under the button row (room.css --frame-below): she is framed above it
   const below = () => { const v = parseFloat(getComputedStyle(canvas).getPropertyValue('--frame-below')); return Number.isFinite(v) ? v : 0; };
   function resize() {
+    if (disposed) return;
     const w = canvas.clientWidth || 2, h = canvas.clientHeight || 2;
     renderer.setSize(w, h, false);
     cam.setBelow(h > 2 ? below() : 0);
@@ -282,7 +291,8 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
     // warmed room (shown and sized at once) paints one empty stage first (lane zwarm)
     if (running) renderNow();
   }
-  new ResizeObserver(resize).observe(canvas);
+  const resizeObserver = new ResizeObserver(resize);
+  resizeObserver.observe(canvas);
   resize();
   mark('rig');
   // Before anyone sees her (lane zroomload): her shaders are built off the main thread (KHR_parallel_shader_compile;
@@ -293,7 +303,6 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   parts.readyColours?.();
   try { await prepare(scene, { textures: false }); } catch (e) { console.warn('[room] shaders:', e); }
   mark('shaders');
-  window.__dbgA = renderer.info.programs.map((p) => p.name + '|' + p.cacheKey.length + '|' + p.cacheKey.slice(0, 400));
   onStep('textures');
   await uploadTextures(renderer, scene);
   mark('textures');
@@ -301,17 +310,83 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   frame(performance.now());
   await breath();
   mark('first-frame');
-  window.__dbgB = renderer.info.programs.map((p) => p.name + '|' + p.cacheKey.length + '|' + p.cacheKey.slice(0, 400));
   function run(on) {
     on = !!on;
+    if (disposed) return;
+    if (contextLost) {
+      wasRunningBeforeLoss = on;
+      if (running) {
+        running = false;
+        dynRes.reset();
+        renderer.setAnimationLoop(null);
+      }
+      return;
+    }
     if (on === running) return;
     running = on;
+    dynRes.reset();
     if (on) {
       if (typeof timer.reset === 'function') timer.reset();
       else timer.update(performance.now());
     }
     renderer.setAnimationLoop(on ? frame : null);
   }
+  const onContextLost = (e) => {
+    e.preventDefault();
+    contextLost = true;
+    wasRunningBeforeLoss = running;
+    if (running) {
+      running = false;
+      dynRes.reset();
+      renderer.setAnimationLoop(null);
+    }
+    console.warn('[room] WebGL context lost');
+  };
+  const onContextRestored = () => {
+    if (disposed) return;
+    contextLost = false;
+    dynRes.reset();
+    console.info('[room] WebGL context restored');
+    if (wasRunningBeforeLoss) {
+      wasRunningBeforeLoss = false;
+      run(true);
+    }
+  };
+  canvas.addEventListener('webglcontextlost', onContextLost, false);
+  canvas.addEventListener('webglcontextrestored', onContextRestored, false);
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    running = false;
+    wasRunningBeforeLoss = false;
+    renderer.setAnimationLoop(null);
+    resizeObserver.disconnect();
+    canvas.removeEventListener('webglcontextlost', onContextLost, false);
+    canvas.removeEventListener('webglcontextrestored', onContextRestored, false);
+    window.removeEventListener('pagehide', onPageHide);
+    try { life?.dispose?.(); } catch { /* ignore */ }
+    try { controls.dispose?.(); } catch { /* ignore */ }
+    try { shadowRT.dispose(); } catch { /* ignore */ }
+    try { stage.envRT?.dispose?.(); } catch { /* ignore */ }
+    try { stage.envTex?.dispose?.(); } catch { /* ignore */ }
+    const seenGeo = new Set(), seenMat = new Set(), seenTex = new Set();
+    scene.traverse((o) => {
+      if (o.geometry && !seenGeo.has(o.geometry)) { seenGeo.add(o.geometry); o.geometry.dispose?.(); }
+      const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+      for (const m of mats) {
+        if (!m || seenMat.has(m)) continue;
+        seenMat.add(m);
+        for (const v of Object.values(m)) {
+          if (v && v.isTexture && !seenTex.has(v)) { seenTex.add(v); v.dispose?.(); }
+        }
+        m.dispose?.();
+      }
+    });
+    try { renderer.dispose(); } catch { /* ignore */ }
+  }
+  const onPageHide = () => dispose();
+  window.addEventListener('pagehide', onPageHide, { once: true });
 
   // ----- camera turn (one eased full turn round her) and how far the camera is from the full-body framing
   let spin = null;
@@ -444,6 +519,7 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
 
   const api = {
     THREE, manifest, hairIndex, wearIndex, renderer, scene, camera, cam, controls, parts, look, morphs, addons, life, bones,
+    profile, dynRes, shouldEvictUnworn: () => shouldEvictUnworn(profile), dispose,
     hooks, settleHeels, turn, turning: () => !!spin, zoomK, project, snap, snapAsync, photo, run, running: () => running, height, mixer,
     upload: (root = scene) => uploadTextures(renderer, root), drawOnce, gpuIdle, settle,
   };

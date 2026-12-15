@@ -6,6 +6,7 @@ using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Companion;
+using ConditioningControlPanel.Services.Race;
 using ConditioningControlPanel.Services.Safety;
 using Newtonsoft.Json.Linq;
 using Serilog;
@@ -79,26 +80,64 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>The largest photo the page may hand over (a 1600 px PNG is far below it).</summary>
         internal const int MaxPhotoBytes = 16 * 1024 * 1024;
 
+        /// <summary>Maximum chunks accepted for one chunked photo transfer.</summary>
+        internal const int MaxPhotoChunks = 1024;
+
+        private const string PhotoDataUrlHead = "data:image/png;base64,";
+
+        /// <summary>Maximum base64 data URL length matching <see cref="MaxPhotoBytes"/>.</summary>
+        internal const int MaxPhotoDataUrlChars = 22 + ((MaxPhotoBytes + 2) / 3) * 4;
+
         private static readonly byte[] PngSignature = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+
+        private sealed class PhotoTransfer(string id, int total)
+        {
+            public readonly string Id = id;
+            public readonly int Total = total;
+            public readonly string?[] Chunks = new string?[total];
+            public int Received;
+            public int TotalChars;
+        }
+
+        private static readonly object PhotoTransferLock = new();
+        private static PhotoTransfer? _photoTransfer;
+        private static string? _failedPhotoId;
+
+        /// <summary>Whether an incomplete chunked photo transfer is currently buffered (tests).</summary>
+        internal static bool HasPendingPhotoTransfer
+        {
+            get { lock (PhotoTransferLock) return _photoTransfer != null; }
+        }
+
+        /// <summary>Discard any buffered chunked photo transfer state (close, shell failure, session reset).</summary>
+        internal static void ClearPhotoTransfer()
+        {
+            lock (PhotoTransferLock)
+            {
+                _photoTransfer = null;
+                _failedPhotoId = null;
+            }
+        }
 
         /// <summary>A <c>data:image/png;base64,</c> URL's bytes when they are a PNG of a sane size, else null.</summary>
         internal static byte[]? PhotoBytes(string? dataUrl)
         {
-            const string head = "data:image/png;base64,";
-            if (dataUrl == null || !dataUrl.StartsWith(head, StringComparison.Ordinal)) return null;
-            if ((dataUrl.Length - head.Length) / 4 * 3 > MaxPhotoBytes) return null;
+            if (dataUrl == null || !dataUrl.StartsWith(PhotoDataUrlHead, StringComparison.Ordinal)) return null;
+            if ((dataUrl.Length - PhotoDataUrlHead.Length) / 4 * 3 > MaxPhotoBytes) return null;
             byte[] bytes;
-            try { bytes = Convert.FromBase64String(dataUrl.Substring(head.Length)); }
+            try { bytes = Convert.FromBase64String(dataUrl.Substring(PhotoDataUrlHead.Length)); }
             catch (FormatException) { return null; }
             if (bytes.Length < PngSignature.Length || bytes.Length > MaxPhotoBytes) return null;
             for (int i = 0; i < PngSignature.Length; i++) if (bytes[i] != PngSignature[i]) return null;
             return bytes;
         }
 
-        /// <summary>The page's <c>photo</c> frame: save it and say where.</summary>
-        private static void TakePhoto(JObject m, Action<object> reply)
+        private static object PhotoSavedReply(bool ok) =>
+            new { type = "photo-saved", ok, folder = SeasonRecapWindow.PicturesFolderName };
+
+        private static void SavePhotoDataUrl(string? dataUrl, Action<object> reply)
         {
-            var bytes = PhotoBytes(m["png"]?.Type == JTokenType.String ? (string?)m["png"] : null);
+            var bytes = PhotoBytes(dataUrl);
             string? path = null;
             if (bytes != null)
             {
@@ -108,7 +147,108 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
             else Log.Debug("DressingRoom: the page's photo is not a PNG");
             if (path != null) Log.Information("DressingRoom: photo saved ({Bytes} bytes)", bytes!.Length);
-            reply(new { type = "photo-saved", ok = path != null, folder = SeasonRecapWindow.PicturesFolderName });
+            reply(PhotoSavedReply(path != null));
+        }
+
+        /// <summary>The page's <c>photo</c> frame: save it and say where.</summary>
+        private static void TakePhoto(JObject m, Action<object> reply) =>
+            SavePhotoDataUrl(m["png"]?.Type == JTokenType.String ? (string?)m["png"] : null, reply);
+
+        /// <summary>Reassemble bounded <c>photo-chunk</c> frames (keeps Electron pipe lines under <see cref="RaceShellProtocol.MaxLineLength"/>)
+        /// and route the completed PNG through the shared photo-save handler.</summary>
+        private static void TakePhotoChunk(JObject m, Action<object> reply)
+        {
+            var id = m["id"]?.Type == JTokenType.String ? (string?)m["id"] : null;
+            var data = m["data"]?.Type == JTokenType.String ? (string?)m["data"] : null;
+            int index = m["index"]?.Type == JTokenType.Integer ? (int)m["index"]! : -1;
+            int total = m["total"]?.Type == JTokenType.Integer ? (int)m["total"]! : -1;
+
+            bool invalid = string.IsNullOrEmpty(id) || id.Length > 64
+                || total < 1 || total > MaxPhotoChunks
+                || index < 0 || index >= total
+                || string.IsNullOrEmpty(data) || data.Length > RaceShellProtocol.MaxLineLength;
+
+            string? completed = null;
+            bool failed = false;
+            lock (PhotoTransferLock)
+            {
+                if (invalid)
+                {
+                    _photoTransfer = null;
+                    if (id == null || _failedPhotoId != id)
+                    {
+                        _failedPhotoId = id;
+                        failed = true;
+                    }
+                }
+                else if (index == 0)
+                {
+                    int prefixLen = Math.Min(data!.Length, PhotoDataUrlHead.Length);
+                    bool duplicateZero = _photoTransfer != null && string.Equals(_photoTransfer.Id, id, StringComparison.Ordinal);
+                    if (duplicateZero || !data.StartsWith(PhotoDataUrlHead.Substring(0, prefixLen), StringComparison.Ordinal) || data.Length > MaxPhotoDataUrlChars)
+                    {
+                        _photoTransfer = null;
+                        _failedPhotoId = id;
+                        failed = true;
+                    }
+                    else
+                    {
+                        _failedPhotoId = null;
+                        var transfer = new PhotoTransfer(id!, total);
+                        transfer.Chunks[0] = data;
+                        transfer.Received = 1;
+                        transfer.TotalChars = data.Length;
+                        if (total == 1)
+                        {
+                            _photoTransfer = null;
+                            completed = data;
+                        }
+                        else
+                        {
+                            _photoTransfer = transfer;
+                        }
+                    }
+                }
+                else
+                {
+                    var transfer = _photoTransfer;
+                    if (transfer == null || !string.Equals(transfer.Id, id, StringComparison.Ordinal))
+                    {
+                        if (!string.Equals(_failedPhotoId, id, StringComparison.Ordinal))
+                        {
+                            _photoTransfer = null;
+                            _failedPhotoId = id;
+                            failed = true;
+                        }
+                    }
+                    else if (transfer.Total != total || transfer.Chunks[index] != null || transfer.TotalChars + data!.Length > MaxPhotoDataUrlChars)
+                    {
+                        _photoTransfer = null;
+                        _failedPhotoId = id;
+                        failed = true;
+                    }
+                    else
+                    {
+                        transfer.Chunks[index] = data;
+                        transfer.Received++;
+                        transfer.TotalChars += data.Length;
+                        if (transfer.Received == transfer.Total)
+                        {
+                            completed = string.Concat(transfer.Chunks);
+                            _photoTransfer = null;
+                            _failedPhotoId = null;
+                        }
+                    }
+                }
+            }
+
+            if (failed)
+            {
+                Log.Debug("DressingRoom: rejected invalid or oversized photo chunk");
+                reply(PhotoSavedReply(false));
+                return;
+            }
+            if (completed != null) SavePhotoDataUrl(completed, reply);
         }
 
         /// <summary>The page's <c>slots</c> frame: the whole list, checked (records or nulls, at most six).</summary>
@@ -166,6 +306,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>The master volume moved while the room is down: the page hears it at once. UI thread.</summary>
         internal static void PostVolume()
         {
+            if (_shellWindow is { } shellWin)
+            {
+                shellWin.PostNow(new { type = "volume", master = MasterLevel() });
+                return;
+            }
             if (_session == 0 || _view is not { } view) return;
             view.Post(_session, new { type = "volume", master = MasterLevel() });
         }
@@ -411,8 +556,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         private static void AttachElectronShell(int gen, GameWindow sessionWin, LinuxRaceHost shell, Uri url)
         {
             _shellWindow = sessionWin;
+            ClearPhotoTransfer();
             StopTimer(ref _releaseTimer);
             DressingRoomShop.Start();
+            ListenForVolume(true);
             ListenForVideo(true);
             sessionWin.ShellMessageHandler = m => OnShellPage(gen, sessionWin, m);
             sessionWin.ShellFailedHandler = () =>
@@ -421,6 +568,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 if (_shellWindow == sessionWin)
                 {
                     _shellWindow = null;
+                    ClearPhotoTransfer();
+                    ListenForVolume(false);
                     ListenForVideo(false);
                     IsVideoPaused = false;
                     IsVideoVeiled = false;
@@ -440,6 +589,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             catch (Exception ex) { Log.Debug("DressingRoom: opened listener: {E}", ex.Message); }
         }
 
+        private static void HandleOpenMessage(JObject m, Action<object> post, Action<object> postUi, Action close, string source)
+        {
+            if (DressingRoomShop.Handle(m, post)) return;
+            var type = (string?)m["type"];
+            if (type == "save-for-look") { StoreSaveForLook(m["look"]); return; }
+            if (type == "slots") { StoreOutfits(m["list"]); return; }
+            if (type == "photo") { TakePhoto(m, postUi); return; }
+            if (type == "photo-chunk") { TakePhotoChunk(m, postUi); return; }
+            if (type == "close") close();
+            else Log.Debug("DressingRoom: {Source} message '{Type}'", source, type);
+        }
+
         private static void OnShellPage(int gen, GameWindow sessionWin, JObject m)
         {
             var type = (string?)m["type"];
@@ -447,13 +608,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (gen != _shellGen || _shellWindow != sessionWin) return;
             if (type == "ready")
             {
-                sessionWin.PostNow(new { type = "init", gentle = Gentle(), look = LookForPage() });
+                sessionWin.PostNow(InitFrame());
                 if (IsVideoPaused) sessionWin.PostNow(new { type = "pause", on = true });
                 return;
             }
-            if (DressingRoomShop.Handle(m, f => { if (gen == _shellGen && _shellWindow == sessionWin) sessionWin.PostNow(f); })) return;
-            if (type == "close") Dispatcher.UIThread.Post(() => { if (gen == _shellGen && _shellWindow == sessionWin) CloseFor(CloseBack); });
-            else Log.Debug("DressingRoom: shell page message '{Type}'", type);
+            HandleOpenMessage(
+                m,
+                post: f => { if (gen == _shellGen && _shellWindow == sessionWin) sessionWin.PostNow(f); },
+                postUi: f => Dispatcher.UIThread.Post(() => { if (gen == _shellGen && _shellWindow == sessionWin) sessionWin.PostNow(f); }),
+                close: () => Dispatcher.UIThread.Post(() => { if (gen == _shellGen && _shellWindow == sessionWin) CloseFor(CloseBack); }),
+                source: "shell page");
         }
 
         private static void ClearShellLaunch(CancellationTokenSource cancel)
@@ -475,6 +639,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             session = view.Open(why => WantsClose(session, why));
             if (session == 0) { Log.Information("DressingRoom: no room under the panel's bar"); return false; }
             (_view, _session, _kept) = (view, session, view);
+            ClearPhotoTransfer();
             StopTimer(ref _releaseTimer);
             DressingRoomShop.Start();
             view.KeptPageMessage = m => { if ((string?)m["type"] == "look") StoreLook(m["look"]); };
@@ -495,17 +660,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         private static void OnPage(int session, JObject m)
         {
             if ((string?)m["type"] == "look") { StoreLook(m["look"]); return; }
-            if (session != _session) return;
-            if (_view is { } view && DressingRoomShop.Handle(m, f => { if (session == _session) view.Post(session, f); })) return;
-            if ((string?)m["type"] == "save-for-look") { StoreSaveForLook(m["look"]); return; }
-            if ((string?)m["type"] == "slots") { StoreOutfits(m["list"]); return; }
-            if ((string?)m["type"] == "photo" && _view is { } photoView)
-            {
-                TakePhoto(m, f => Dispatcher.UIThread.Post(() => { if (session == _session) photoView.Post(session, f); }));
-                return;
-            }
-            if ((string?)m["type"] == "close") Dispatcher.UIThread.Post(() => { if (session == _session) CloseFor(CloseBack); });
-            else Log.Debug("DressingRoom: page message '{Type}'", (string?)m["type"]);
+            if (session != _session || _view is not { } view) return;
+            HandleOpenMessage(
+                m,
+                post: f => { if (session == _session) view.Post(session, f); },
+                postUi: f => Dispatcher.UIThread.Post(() => { if (session == _session) view.Post(session, f); }),
+                close: () => Dispatcher.UIThread.Post(() => { if (session == _session) CloseFor(CloseBack); }),
+                source: "page");
         }
 
         /// <summary>Keep the page's look record when it is one and differs from the saved one.</summary>
@@ -544,6 +705,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 _shellWindow = null;
                 var (view, session) = (_view, _session);
                 (_view, _session) = (null, 0);
+                ClearPhotoTransfer();
                 ListenForVolume(false);
                 ListenForVideo(false);
                 bool wasVeiled = IsVideoVeiled;
@@ -577,7 +739,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             if (_shellWindow is { } shellWin)
             {
-                shellWin.PostNow(new { type = "init", gentle = Gentle(), look = LookForPage() });
+                shellWin.PostNow(InitFrame());
                 return;
             }
             if (_session == 0 || _view is not { } view) return;

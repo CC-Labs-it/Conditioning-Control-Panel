@@ -11,7 +11,7 @@ import { carrier } from '../../shared/carrier.js';
 import { bootStage, TINTS, HAIR_PRESETS, EYE_PRESETS, START_OUTFIT, timeline, mark, breath } from './boot.js';
 import { createShop, refusalText } from './shop.js';
 import { SLOT, CLASH, isUnder, putOnPieces, takesOff, takesOffLine, masterGain, cheapestOf, lookStep, putSlot, SLOTS_BASIC, SLOTS_PRIME,
-  putOnWorn, keepWearable, setWearable, withAppExcludes, shouldRunLoop, canTakeThumbnails } from './rules.js';
+  putOnWorn, keepWearable, setWearable, withAppExcludes, shouldRunLoop, canTakeThumbnails, photoFrames } from './rules.js';
 import { SKIN_PRESETS, NAIL_PRESETS, LIP_PRESETS, BLUSH_PRESETS, SHADOW_PRESETS } from '../viewer/stage/makeup.js';
 
 const $ = (id) => document.getElementById(id);
@@ -509,6 +509,7 @@ async function shootWear(view, wids, builtinIds = []) {
   const url = takeShot(view);
   applySync();
   await setWear(back);
+  if (st.shouldEvictUnworn?.()) st.addons.evictUnworn?.();
   return url;
 }
 async function shootHair(hid) {
@@ -516,6 +517,7 @@ async function shootHair(hid) {
   await st.addons.setHair(hid || 'own');
   const url = takeShot(VIEW.hair);
   await st.addons.setHair(back);
+  if (st.shouldEvictUnworn?.()) st.addons.evictUnworn?.();
   return url;
 }
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -635,7 +637,7 @@ const jobsFor = (tab) => jobs.filter((j) => j.tab === tab).length;
 // Nobody is looking (behind the card, or the page warmed before an open): fetch, parse and build the files of these
 // jobs a few at a time first, so the pictures after it are quick.
 async function preloadFor(list) {
-  if (onScreen()) return;
+  if (onScreen() || st.shouldEvictUnworn?.()) return;
   await st.addons.preload('wear', list.flatMap((j) => j.wids || []));
   if (!onScreen()) await st.addons.preload('hair', list.map((j) => j.hid).filter(Boolean));
 }
@@ -1396,7 +1398,11 @@ function paintCam() {
 
 // ----- a photo (round 3, Mort): what the camera shows now, her on a clear background, saved by the host as a PNG in
 // the Pictures folder the season card uses, so it can be shared. Frame her first with the camera buttons or a drag.
-let photoBusy = false;
+let photoBusy = false, photoSeq = 0;
+function sendPhoto(png) {
+  const id = 'p' + (++photoSeq);
+  for (const frame of photoFrames(png, { id })) post(frame);
+}
 function takePhoto(node) {
   if (!st || photoBusy) return;
   const png = st.photo();
@@ -1405,7 +1411,7 @@ function takePhoto(node) {
   pop(1, 1.5, 0.3);
   if (!calm()) { const f = el('div', 'flash'); $('fx').append(f); setTimeout(() => f.remove(), 400); }
   kick(node, 'kick');
-  post({ type: 'photo', png });
+  sendPhoto(png);
   setTimeout(() => { photoBusy = false; }, 1500);
 }
 function photoSaved(m) {

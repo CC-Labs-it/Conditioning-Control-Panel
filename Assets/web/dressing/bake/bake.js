@@ -3,7 +3,7 @@
 // mocap set under the full framing), driven by the app instead of a headless browser, and dressed from her look record
 // (Core Avatar3dLookRecord) instead of one built-in look. The same camera, framing (framed by her default look, so the
 // floor line, scale and centre match the shipped set), clip list, frame counts, rest pose, hair spring and readback as
-// the shipped set, from copies of the same modules (./tube/, ./life/: keep them in step with the ones that bake the
+// the shipped set, from copies of the same modules (./tube/, ../viewer/life/: keep them in step with the ones that bake the
 // shipped clips, and bump Core Avatar3dLookHash.BakeRevision when they change).
 //
 // Host frames (the app's hidden web view, Avalonia Avatar3dLookBaker):
@@ -20,7 +20,6 @@
 // The page never makes a sound: every media element and audio context is switched off before anything loads.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { carrier } from '../../shared/carrier.js';
 import { createStage, fitRig } from '../viewer/stage/env.js';
@@ -29,7 +28,7 @@ import { createParts } from '../viewer/stage/parts.js';
 import * as morphs from '../viewer/stage/morphs.js';
 import { armRoom } from '../viewer/stage/clearance.js';
 import { HAIR_PRESETS } from '../viewer/panel/panel.js';
-import { createLife } from './life/index.js';
+import { createLife } from '../viewer/life/index.js';
 import { createBody } from './tube/body.js';
 import { TUBE, MOCAP_PERFORMANCES as PERFORMANCES, MOCAP, TUBE_ACTS, FRAMINGS, TRACKS, trackDoc, TURN } from './tube/performances.js';
 
@@ -42,7 +41,7 @@ const post = (m) => { try { host?.postMessage(m); } catch { /* host gone */ } };
 const log = (level, msg) => post({ type: 'log', level, msg: 'look bake: ' + String(msg) });
 
 const opts = {
-  outfit: 'pinup', hair: null, eye: null, bg: 'transparent', toneMapping: 'neutral', exposure: 1.0, shot: true, quality: 'high',
+  bake: true, outfit: 'pinup', hair: null, eye: null, bg: 'transparent', toneMapping: 'neutral', exposure: 1.0, shot: true, quality: 'high',
   hairPasses: 2, hairCut: undefined, morph: null, tune: null, dev: { skinNormals: true, skinRough: true, skinPlain: false },
 };
 const FRAMING = FRAMINGS.full;
@@ -101,7 +100,6 @@ async function prepare(rec) {
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, 40);
 
   const loader = new GLTFLoader();
-  loader.setDRACOLoader(new DRACOLoader().setDecoderPath(new URL('../../vendor/three/addons/libs/draco/gltf/', import.meta.url).href));
   loader.setMeshoptDecoder(MeshoptDecoder);
   const gltf = await loader.loadAsync(new URL(manifest.glb || 'avatar.glb', BUILD).href);
   const model = gltf.scene;
@@ -217,7 +215,7 @@ async function prepare(rec) {
   const HAIR_PREROLL = 2, HAIR_SETTLE = 4;
   let ACTING = null;
   try {
-    const a = await (await fetch(new URL('./life/acting.json', import.meta.url), { cache: 'no-store' })).json();
+    const a = await (await fetch(new URL('../viewer/life/acting.json', import.meta.url), { cache: 'no-store' })).json();
     ACTING = { ...a, acts: { ...(a.acts || {}), ...TUBE_ACTS } };
   } catch (e) { log('warn', 'acting.json did not load: ' + (e?.message || e)); }
   const clipCache = new Map();
