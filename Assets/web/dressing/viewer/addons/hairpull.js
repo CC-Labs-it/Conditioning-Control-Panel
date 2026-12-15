@@ -3,11 +3,11 @@
 // the camera, below her chin only, so a lock that hangs a little behind a collar, ruffle or strap is drawn over it whole
 // and a lock far behind it stays covered. The points never move. Nothing worn from this list = 0 = the hair as built.
 // The largest value among the pieces she shows wins. Keys: bought wear ids as in build/wear/index.json, built-in
-// outfit ids as in the manifest.
+// outfit ids as in the manifest. harness_collar is left out on purpose: its cape lies over her hair at the back,
+// and any pull shows patches of hair through it.
 export const HAIR_PULL_CM = {
   santa_dress: 5,
   harness_ruffle: 4,
-  harness_collar: 0, // its cape lies over her hair at the back: any pull shows patches of hair through it
   collar_top: 2.5,
   kiera_jumper: 2.5,
   nurse_dress: 2.5,
