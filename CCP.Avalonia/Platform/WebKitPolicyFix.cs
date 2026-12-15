@@ -188,9 +188,12 @@ internal static class WebKitPolicyFix
         private readonly DecidePolicyFn _decideCb;
         private readonly CreateWindowFn _createCb;
         private readonly LoadChangedFn _loadCb;
+        private readonly Func<Uri?, bool> _allowNavThunk;
+        private readonly Func<Uri?, bool> _handlePopupThunk;
 
         private ulong _decideId, _createId, _loadId;
         private int _disposed;
+        private int _viewRefHeld = 1;
         internal GCHandle AttachHandle;
 
         public Connection(
@@ -214,14 +217,49 @@ internal static class WebKitPolicyFix
             _decideCb = OnDecidePolicy;
             _createCb = OnCreateWindow;
             _loadCb = OnLoadChanged;
+            _allowNavThunk = InvokeAllowNavigation;
+            _handlePopupThunk = InvokeHandleNewWindow;
+        }
+
+        private void ReleaseViewRef()
+        {
+            if (Interlocked.Exchange(ref _viewRefHeld, 0) == 1)
+            {
+                try { _api.ObjectUnref(_view); } catch { }
+            }
+        }
+
+        private void FreeAttachHandle()
+        {
+            if (AttachHandle.IsAllocated) AttachHandle.Free();
+        }
+
+        private bool InvokeAllowNavigation(Uri? navUri)
+        {
+            bool allowed = true;
+            WebKitGlibWait.Invoke(() =>
+            {
+                if (Volatile.Read(ref _disposed) == 0) allowed = _allowNavigation(navUri);
+            });
+            return allowed;
+        }
+
+        private bool InvokeHandleNewWindow(Uri? popupUri)
+        {
+            bool handled = false;
+            WebKitGlibWait.Invoke(() =>
+            {
+                if (Volatile.Read(ref _disposed) == 0) handled = _handleNewWindow(popupUri);
+            });
+            return handled;
         }
 
         internal void AttachOnGlib()
         {
             if (Volatile.Read(ref _disposed) != 0)
             {
-                _api.ObjectUnref(_view);
-                AttachHandle.Free();
+                ReleaseViewRef();
+                FreeAttachHandle();
                 _done.TrySetResult(null);
                 return;
             }
@@ -240,8 +278,8 @@ internal static class WebKitPolicyFix
                 _createId = _api.ConnectCreate(_view, "create", _createCb, IntPtr.Zero, IntPtr.Zero, 0);
                 if (_decideId == 0 && _createId == 0 && _loadId == 0)
                 {
-                    _api.ObjectUnref(_view);
-                    AttachHandle.Free();
+                    ReleaseViewRef();
+                    FreeAttachHandle();
                     _done.TrySetResult(null);
                     return;
                 }
@@ -252,48 +290,25 @@ internal static class WebKitPolicyFix
             {
                 Log.Debug("WebKitPolicyFix: install failed: {E}", ex.Message);
                 DisconnectSignals();
-                _api.ObjectUnref(_view);
-                AttachHandle.Free();
+                ReleaseViewRef();
+                FreeAttachHandle();
                 _done.TrySetResult(null);
             }
         }
 
         private int OnDecidePolicy(IntPtr view, IntPtr decision, int type, IntPtr _)
         {
-            if (Volatile.Read(ref _disposed) != 0 || decision == IntPtr.Zero) return 0;
+            if (Volatile.Read(ref _disposed) != 0 || decision == IntPtr.Zero
+                || (type != PolicyDecisionNavigationAction && type != PolicyDecisionNewWindowAction))
+                return 0;
             try
             {
-                string? rawUri = null;
-                if (type is PolicyDecisionNavigationAction or PolicyDecisionNewWindowAction)
-                {
-                    var action = _api.DecisionGetAction(decision);
-                    var request = action != IntPtr.Zero ? _api.ActionGetRequest(action) : IntPtr.Zero;
-                    var uriPtr = request != IntPtr.Zero ? _api.RequestGetUri(request) : IntPtr.Zero;
-                    rawUri = uriPtr != IntPtr.Zero ? Marshal.PtrToStringUTF8(uriPtr) : null;
-                }
+                var action = _api.DecisionGetAction(decision);
+                var request = action != IntPtr.Zero ? _api.ActionGetRequest(action) : IntPtr.Zero;
+                var uriPtr = request != IntPtr.Zero ? _api.RequestGetUri(request) : IntPtr.Zero;
+                var rawUri = uriPtr != IntPtr.Zero ? Marshal.PtrToStringUTF8(uriPtr) : null;
 
-                var outcome = EvaluatePolicyDecision(
-                    type,
-                    rawUri,
-                    navUri =>
-                    {
-                        bool allowed = true;
-                        WebKitGlibWait.Invoke(() =>
-                        {
-                            if (Volatile.Read(ref _disposed) == 0) allowed = _allowNavigation(navUri);
-                        });
-                        return allowed;
-                    },
-                    popupUri =>
-                    {
-                        bool handled = false;
-                        WebKitGlibWait.Invoke(() =>
-                        {
-                            if (Volatile.Read(ref _disposed) == 0) handled = _handleNewWindow(popupUri);
-                        });
-                        return handled;
-                    });
-
+                var outcome = EvaluatePolicyDecision(type, rawUri, _allowNavThunk, _handlePopupThunk);
                 if (outcome == PolicyOutcome.Ignore)
                 {
                     _api.PolicyDecisionIgnore(decision);
@@ -372,8 +387,8 @@ internal static class WebKitPolicyFix
             catch (Exception ex) { Log.Debug("WebKitPolicyFix: disconnect failed: {E}", ex.Message); }
             finally
             {
-                try { _api.ObjectUnref(_view); } catch { }
-                if (AttachHandle.IsAllocated) AttachHandle.Free();
+                ReleaseViewRef();
+                FreeAttachHandle();
             }
         }
 
