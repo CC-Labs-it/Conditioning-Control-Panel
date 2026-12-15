@@ -745,7 +745,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             try
             {
                 if (NativeViewFactory is null)
+                {
                     Platform.WebKitContextPin.EnsureConfigured(LinuxChoice == "wpe");
+                    Platform.WebKitGlibWait.Install();   // a view made while another page loads froze the app
+                }
                 native = NativeViewFactory?.Invoke() ?? new NativeWebView();
                 _web = native;
                 WatchNativeBounds(native);
