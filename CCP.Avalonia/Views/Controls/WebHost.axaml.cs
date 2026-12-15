@@ -68,6 +68,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         internal Action<IPlatformHandle?>? ConfigureNative { get; set; }
         private IDisposable? _failureWatch;
         private IDisposable? _localContextMenu;
+        private IDisposable? _policyFix;
         internal void OnBrowserProcessFailed() => BrowserProcessFailed?.Invoke();
         /// <summary>The engine granted a page's fullscreen request (WPF ContainsFullScreenElementChanged).
         /// Native only: a page message can never raise it.</summary>
@@ -228,7 +229,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         /// <c>AddWebResourceRequestedFilter</c> + <c>Request.Headers.SetHeader</c> (JustDropHostService.AttachAuthHeader):
         /// the caller's rule decides, per request, whether its credential rides along. Never logged.
         /// </summary>
-        public Func<Uri, (string Name, string Value)?>? RequestHeader { get; set; }
+        private Func<Uri, (string Name, string Value)?>? _requestHeader;
+        private bool _resourceRequestedHooked;
+        public Func<Uri, (string Name, string Value)?>? RequestHeader
+        {
+            get => _requestHeader;
+            set
+            {
+                _requestHeader = value;
+                if (value != null && _web is { } native) EnsureResourceRequestedHook(native);
+            }
+        }
+
+        // On Linux WebKitGTK, subscribing to WebResourceRequested causes GtkWebViewAdapter to synchronously
+        // block the GLib thread on the UI thread for every single HTTP resource; Scrolller is already blocked
+        // natively by ScrolllerWebKitFilter, so only attach when a host actually stamps a custom RequestHeader.
+        internal static bool NeedsWebResourceRequestedHook(bool isLinux, bool gateScrolller, bool hasRequestHeader) =>
+            hasRequestHeader || (!isLinux && gateScrolller);
+
+        private void EnsureResourceRequestedHook(NativeWebView native)
+        {
+            if (_resourceRequestedHooked || !ReferenceEquals(_web, native)) return;
+            _resourceRequestedHooked = true;
+            native.WebResourceRequested += (_, e) => StampRequestHeader(e);
+        }
 
         /// <summary>Requests <see cref="RequestHeader"/> actually stamped (the engine accepted the header; never the value).</summary>
         internal int StampedRequests { get; private set; }
@@ -667,6 +691,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         private void ClearNativeWatches()
         {
+            try { _policyFix?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "WebKit policy fix cleanup failed"); } finally { _policyFix = null; }
             try { _localContextMenu?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Context menu cleanup failed"); } finally { _localContextMenu = null; }
             try { _failureWatch?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Browser failure cleanup failed"); } finally { _failureWatch = null; }
             try { _fullscreenWatch?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Fullscreen signal cleanup failed"); } finally { _fullscreenWatch = null; }
@@ -751,6 +776,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 }
                 native = NativeViewFactory?.Invoke() ?? new NativeWebView();
                 _web = native;
+                _resourceRequestedHooked = false;
                 WatchNativeBounds(native);
                 // A native child does not inherit the parent's brush (Spiral's no-white-flash sink).
                 BindNativeBackground(native);
@@ -796,6 +822,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                         if (onUiThread) AttachErrorWatch(e.TryGetPlatformHandle());
                         if (onUiThread) ZoomAdapterCreated(native, () => e.TryGetPlatformHandle());
                         else TryBrowserZoomAdapterReady();
+                        QueueNativeBoundsResync(native);
                         if ((Source != null || _pendingNavigation != null)
                             && !(BlockWhenOffline && CoreSettings.Current.OfflineMode)) WatchStartup(native);
                     }
@@ -822,7 +849,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 };
                 native.NewWindowRequested += (_, e) => { if (SuppressNewWindows) e.Handled = true; else e.Handled = OnBrowserPopup(e.Request); };
                 native.WebMessageReceived += (_, e) => OnWebMessage(e.Body);
-                native.WebResourceRequested += (_, e) => StampRequestHeader(e);
+                if (NeedsWebResourceRequestedHook(OperatingSystem.IsLinux(), GateScrolller, _requestHeader != null))
+                    EnsureResourceRequestedHook(native);
                 // The Scrolller licence on pages that load Scrolller themselves (WPF ScrolllerWebGate on every core):
                 // the WebView2 gate on Windows, a WebKitGTK block filter on Linux. The first navigation waits for it.
                 Platform.ScrolllerWebHostGate.Attach(native, () => ReferenceEquals(_web, native) && !_startupFailed ? NewScrolllerEngine() : _ => { },
@@ -846,6 +874,58 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         internal void BindNativeBackground(NativeWebView native) =>
             native.Bind(NativeWebView.BackgroundProperty, this.GetObservable(BackgroundProperty));
 
+        internal bool CheckNavigationPolicy(Uri? target)
+        {
+            // Panic teardown must pass a caller's page allowlist, including on reattachment.
+            // Late redirects from the stopped document must not replace the blank page.
+            if (_panicBlank) return target == PanicBlank;
+            TryBrowserZoomAdapterReady();
+            _scrolllerPanicTarget = target;
+            if (RefusesScrolller(target)) return false;
+            // A CCP_USERDATA_DIR sandbox never loads a real site, whatever the caller's gate says.
+            if (!ConditioningControlPanel.Services.SandboxNet.Allows(target)) return false;
+            // No Scrolller gate on this engine (yet, or at all): nothing but this head's own pages loads.
+            // WPF never gates the Home browser (BrowserService.cs:126-187 has no ScrolllerWebGate), so a failed gate cannot blank it;
+            // until the report its ad filter may not be on yet (WPF adds it at core init, BrowserService.cs:523-539).
+            if ((GateScrolller || _scrolllerGate is null) && !ScrolllerGateAllows(_scrolllerGate, target))
+            {
+                Log.Warning("WebHost: navigation held, no Scrolller gate on this web view ({Host})", target?.Host);
+                // Only a blank engine needs the panel: a refused link must not hide a page that already runs.
+                if (_scrolllerGate == false && !_loadedOnThisEngine) ShowGateError(target);
+                return false;
+            }
+            // The Scrolller licence switch is off: no web view of this app opens a Scrolller page (WPF ScrolllerWebGate Block).
+            if (ConditioningControlPanel.Services.Fyp.Online.ScrolllerPolicyService.Blocks(target?.AbsoluteUri)) return false;
+            var gate = AllowNavigation;
+            if (gate is null) return true;
+            // No URL to judge: refuse. A navigation the gate cannot see is exactly the one a
+            // hostile page would use to slip past it.
+            if (target is null) return false;
+            if (gate(target)) return true;
+            // Host + path only: a signed media URL's query string must not reach the log.
+            Log.Warning("WebHost: navigation blocked to {Host}{Path}", target.Host, target.AbsolutePath);
+            return false;
+        }
+
+        internal void OnTopLevelNavigationStarted(Uri? target)
+        {
+            NavigationStarting?.Invoke();
+            LastNavigationError = null;
+            if (ActiveNavigation is { } replaced) RememberReplacedNavigation(replaced);
+            else if (!_awaitingReplacementStart) _replacedNavigations.Clear();
+            _awaitingReplacementStart = false;
+            ActiveNavigation = null;
+            if (_panicBlank && target != PanicBlank) return;
+            AcceptNavigation(target);
+        }
+
+        internal void OnTopLevelLoadFinished()
+        {
+            // A load that failed before COMMITTED never raises NavigationCompleted; clear ActiveNavigation
+            // so post-load handlers (audio sync, Deeper resume) never stay blocked on a stale provisional load.
+            if (ActiveNavigation != null) ClearActiveNavigation();
+        }
+
         internal void OnNavigationStarted(object? sender, WebViewNavigationStartingEventArgs e)
         {
             NavigationStarting?.Invoke();
@@ -856,36 +936,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _awaitingReplacementStart = false;
             ActiveNavigation = null;
             if (e.Cancel) return;
-            // Panic teardown must pass a caller's page allowlist, including on reattachment.
-            // Late redirects from the stopped document must not replace the blank page.
-            if (_panicBlank) { e.Cancel = target != PanicBlank; return; }
-            TryBrowserZoomAdapterReady();
-            _scrolllerPanicTarget = target;
-            if (RefusesScrolller(target)) { e.Cancel = true; return; }
-            // A CCP_USERDATA_DIR sandbox never loads a real site, whatever the caller's gate says.
-            if (!ConditioningControlPanel.Services.SandboxNet.Allows(target)) { e.Cancel = true; return; }
-            // No Scrolller gate on this engine (yet, or at all): nothing but this head's own pages loads.
-            // WPF never gates the Home browser (BrowserService.cs:126-187 has no ScrolllerWebGate), so a failed gate cannot blank it;
-            // until the report its ad filter may not be on yet (WPF adds it at core init, BrowserService.cs:523-539).
-            if ((GateScrolller || _scrolllerGate is null) && !ScrolllerGateAllows(_scrolllerGate, target))
-            {
-                e.Cancel = true;
-                Log.Warning("WebHost: navigation held, no Scrolller gate on this web view ({Host})", target?.Host);
-                // Only a blank engine needs the panel: a refused link must not hide a page that already runs.
-                if (_scrolllerGate == false && !_loadedOnThisEngine) ShowGateError(target);
-                return;
-            }
-            // The Scrolller licence switch is off: no web view of this app opens a Scrolller page (WPF ScrolllerWebGate Block).
-            if (ConditioningControlPanel.Services.Fyp.Online.ScrolllerPolicyService.Blocks(target?.AbsoluteUri)) { e.Cancel = true; return; }
-            var gate = AllowNavigation;
-            if (gate is null) { AcceptNavigation(target); return; }
-            // No URL to judge: refuse. A navigation the gate cannot see is exactly the one a
-            // hostile page would use to slip past it.
-            if (target is null) { e.Cancel = true; return; }
-            if (gate(target)) { AcceptNavigation(target); return; }
-            e.Cancel = true;
-            // Host + path only: a signed media URL's query string must not reach the log.
-            Log.Warning("WebHost: navigation blocked to {Host}{Path}", target.Host, target.AbsolutePath);
+            if (!CheckNavigationPolicy(target)) { e.Cancel = true; return; }
+            AcceptNavigation(target);
         }
 
         internal void RecordAllowedNavigation(Uri? target) => ActiveNavigation = target;
@@ -1049,6 +1101,12 @@ document.addEventListener('DOMContentLoaded',scan);})();";
             if (engine != _scrolllerEngine) return;
             var report = ++_gateReport;
             bool Stale() => engine != _scrolllerEngine || report != _gateReport;
+            if (OperatingSystem.IsLinux() && _web?.TryGetPlatformHandle() is IGtkWebViewPlatformHandle)
+            {
+                _policyFixInstall ??= InstallWebKitPolicyFixAsync(engine);
+                await BoundedNativeStep(_policyFixInstall, "webkit policy fix");
+                if (Stale()) return;
+            }
             // WPF BrowserService.cs:245-246: a fresh engine gets the saved mute before navigation.
             if (_engineMuted is { } muted)
             {
@@ -1109,7 +1167,37 @@ document.addEventListener('DOMContentLoaded',scan);})();";
 
         private int _gateReport;
         private Task<bool>? _carrierInstall;
+        private Task<bool>? _policyFixInstall;
         internal Func<string, Task<bool>>? NativeCarrierInvoker { get; set; }
+
+        private async Task<bool> InstallWebKitPolicyFixAsync(int engine)
+        {
+            try
+            {
+                var native = _web;
+                if (native == null) return false;
+                var guard = await Platform.WebKitPolicyFix.AttachAsync(
+                    native.TryGetPlatformHandle(),
+                    target => ReferenceEquals(_web, native) && !_startupFailed && CheckNavigationPolicy(target),
+                    target => !ReferenceEquals(_web, native) || _startupFailed || SuppressNewWindows || OnBrowserPopup(target),
+                    target => { if (ReferenceEquals(_web, native) && !_startupFailed) OnTopLevelNavigationStarted(target); },
+                    () => { if (ReferenceEquals(_web, native) && !_startupFailed) OnTopLevelLoadFinished(); });
+                if (guard == null) return false;
+                if (engine != _scrolllerEngine || !ReferenceEquals(_web, native))
+                {
+                    guard.Dispose();
+                    return false;
+                }
+                _policyFix?.Dispose();
+                _policyFix = guard;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Debug("WebHost: webkit policy fix failed: {E}", ex.Message);
+                return false;
+            }
+        }
 
         // A GLib idle callback that never runs must not hold the first navigation forever.
         private static async Task BoundedNativeStep(Task<bool> step, string what)
@@ -1198,6 +1286,7 @@ document.addEventListener('DOMContentLoaded',scan);})();";
             ClearActiveNavigation();
             _loadedOnThisEngine = false;
             _carrierInstall = null;
+            _policyFixInstall = null;
             _allFramesInstall = null;
             _motionInstall = null;
             _sinkInstall = null;
