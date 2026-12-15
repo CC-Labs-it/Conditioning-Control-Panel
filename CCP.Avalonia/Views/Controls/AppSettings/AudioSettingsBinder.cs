@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -36,7 +37,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             owner is null ? Task.CompletedTask : Dialogs.MessageDialog.ShowAsync(owner, "Audio Diagnostics", text, icon);
 
         private static IReadOnlyList<LibVlcAudio.OutputDevice>? _devices;
+        private static int _refreshGeneration;
+        private static Task _refreshTask = Task.CompletedTask;
         private static bool _testingAudio; // WPF: a second click while the probe runs is ignored
+
+        /// <summary>The latest in-flight output-device enumeration (tests await it).</summary>
+        internal static Task RefreshTask => _refreshTask;
+
+        /// <summary>Tests: clear cached output devices between isolated runs.</summary>
+        internal static void ResetDevicesForTests()
+        {
+            Interlocked.Increment(ref _refreshGeneration);
+            _devices = null;
+            _refreshTask = Task.CompletedTask;
+        }
 
         private readonly Control _owner;
         private readonly Slider _master, _video, _duck;
@@ -73,7 +87,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             });
             exclude.IsCheckedChanged += (_, _) => Edit(s => s.ExcludeBambiCloudFromDucking = exclude.IsChecked ?? true);
             output.SelectionChanged += (_, _) => SelectDevice();
-            refresh.Click += (_, _) => RefreshDevices();
+            refresh.Click += (_, _) => _ = RefreshDevicesAsync(force: true);
             test.Click += async (_, _) => await TestAudioAsync(TopLevel.GetTopLevel(_owner) as Window);
 
             owner.AttachedToVisualTree += (_, _) =>
@@ -81,7 +95,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 Changed += Sync;
                 _service = CoreSettings.Service;
                 if (_service != null) _service.CurrentReplaced += OnReplaced;
-                if (_devices is null) RefreshDevices(); else Sync();
+                Sync();
+                if (_devices is null) _ = RefreshDevicesAsync(force: false);
             };
             owner.DetachedFromVisualTree += (_, _) =>
             {
@@ -143,11 +158,40 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             Changed?.Invoke();
         }
 
-        /// <summary>The ↻ button, and the first time any surface is shown. Every surface shares the list.</summary>
-        private static void RefreshDevices()
+        /// <summary>The refresh button, and the first time any surface is shown. Runs off the UI thread so
+        /// a slow or wedged pactl never freezes Settings; every surface shares the latest list.</summary>
+        private static Task RefreshDevicesAsync(bool force)
         {
-            _devices = Enumerate();
-            Changed?.Invoke();
+            if (!force && !_refreshTask.IsCompleted) return _refreshTask;
+            var gen = Interlocked.Increment(ref _refreshGeneration);
+            var enumerate = Enumerate;
+            var task = RunRefreshAsync(gen, enumerate);
+            _refreshTask = task;
+            return task;
+        }
+
+        private static async Task RunRefreshAsync(int gen, Func<IReadOnlyList<LibVlcAudio.OutputDevice>> enumerate)
+        {
+            IReadOnlyList<LibVlcAudio.OutputDevice> list;
+            try
+            {
+                list = await Task.Run(enumerate).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Log.Debug(ex, "[Audio] output device enumeration failed");
+                return;
+            }
+            try
+            {
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (gen != Volatile.Read(ref _refreshGeneration)) return;
+                    _devices = list;
+                    Changed?.Invoke();
+                });
+            }
+            catch (OperationCanceledException) { }
         }
 
         internal static async Task TestAudioAsync(Window? owner)

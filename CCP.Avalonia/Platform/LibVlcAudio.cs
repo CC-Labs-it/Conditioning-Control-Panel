@@ -1365,34 +1365,40 @@ namespace ConditioningControlPanel.Avalonia.Platform
             (path ?? "").Split(System.IO.Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
                 .Any(d => File.Exists(System.IO.Path.Combine(d, exe)));
 
-        internal static string Pactl(string args)
+        internal const int DefaultPactlTimeoutMs = 2000;
+
+        internal static string Pactl(string args) => PactlBounded(args, DefaultPactlTimeoutMs);
+
+        internal static string PactlBounded(string args, int timeoutMs)
         {
             if (!PactlInstalled) throw new InvalidOperationException("pactl is not installed");
-            using var p = Process.Start(new ProcessStartInfo("pactl", args)
+            return RunBoundedProcess(new ProcessStartInfo("pactl", args)
             {
                 RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
-            })!;
-            var output = p.StandardOutput.ReadToEnd();
-            p.WaitForExit();
-            if (p.ExitCode != 0) throw new InvalidOperationException($"pactl {args}: {p.StandardError.ReadToEnd().Trim()}");
-            return output;
+            }, timeoutMs, $"pactl {args}");
         }
 
-        private static string PactlBounded(string args, int timeoutMs)
+        internal static string RunBoundedProcess(ProcessStartInfo psi, int timeoutMs, string label)
         {
-            if (!PactlInstalled) throw new InvalidOperationException("pactl is not installed");
-            using var p = Process.Start(new ProcessStartInfo("pactl", args)
-            {
-                RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
-            })!;
+            using var p = Process.Start(psi) ?? throw new InvalidOperationException($"{label}: process did not start");
+            // Drain both pipes asynchronously before WaitForExit so a full stderr buffer cannot deadlock the child.
             var stdoutTask = p.StandardOutput.ReadToEndAsync();
+            var stderrTask = p.StandardError.ReadToEndAsync();
             if (!p.WaitForExit(Math.Max(1, timeoutMs)))
             {
                 try { p.Kill(entireProcessTree: true); } catch { }
-                throw new TimeoutException($"pactl {args} timed out");
+                _ = stdoutTask.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                _ = stderrTask.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                throw new TimeoutException($"{label} timed out");
             }
-            var output = stdoutTask.GetAwaiter().GetResult();
-            if (p.ExitCode != 0) throw new InvalidOperationException($"pactl {args}: {p.StandardError.ReadToEnd().Trim()}");
+            // Bounded drain in case a grandchild inherited stdout/stderr and kept a pipe open.
+            try { Task.WhenAll(stdoutTask, stderrTask).Wait(500); } catch { }
+            var output = stdoutTask.IsCompletedSuccessfully ? stdoutTask.Result : "";
+            if (p.ExitCode != 0)
+            {
+                var err = stderrTask.IsCompletedSuccessfully ? stderrTask.Result.Trim() : "";
+                throw new InvalidOperationException($"{label}: {err}");
+            }
             return output;
         }
     }

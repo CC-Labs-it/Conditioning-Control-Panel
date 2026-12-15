@@ -278,7 +278,7 @@ public sealed class ControlsLocTests
             var proxy = DispatchProxy.Create<IStorageProvider, BackupPickerProxy>(); var state = (BackupPickerProxy)(object)proxy;
             // The export target sits under a file, so the export fails on every OS (a missing folder would be created).
             (state.SaveFile, state.OpenFile) = (FakeFile(Path.Combine(tmp, "bad.ccpphrases.json")), FakeFile(tmp));
-            await WithHostAsync(() => new StackPanel { Children = { new DevicesSettingsSection(), new DataSettingsSection(), new UpdatesSettingsSection() } }, (panel, host) =>
+            await WithHostAsync(() => new StackPanel { Children = { new DevicesSettingsSection(), new DataSettingsSection(), new UpdatesSettingsSection() } }, async (panel, host) =>
             {
                 using var scope = NewEnhancementSourceTests.BindStorageProvider(new NewEnhancementSourceTests.Factory(proxy));
                 var (dev, data, upd) = ((DevicesSettingsSection)panel.Children[0], (DataSettingsSection)panel.Children[1], (UpdatesSettingsSection)panel.Children[2]);
@@ -286,7 +286,10 @@ public sealed class ControlsLocTests
                 var mic = dev.FindControl<ComboBox>("CmbMicDevice")!;
                 Assert.Equal(Loc.Get("set2_mic_system_default"), ContentText((ComboBoxItem)mic.Items[0]!));
                 CoreSpeech.EnumerateInputDevicesProvider = () => new[] { new SpeechInputDevice(-1, "System default"), new SpeechInputDevice(1, "USB Mic") };
-                SwitchLang("en"); Press(dev, "BtnMicRefresh"); SwitchLang("de");
+                SwitchLang("en"); Press(dev, "BtnMicRefresh");
+                await dev.MicRefreshTask.WaitAsync(TimeSpan.FromSeconds(5));
+                Dispatcher.UIThread.RunJobs();
+                SwitchLang("de");
                 Assert.Equal(Loc.Get("set2_mic_system_default"), ContentText((ComboBoxItem)mic.Items[0]!));
                 Assert.Equal("USB Mic", ContentText((ComboBoxItem)mic.Items[1]!)); Assert.Equal(-1, ((ComboBoxItem)mic.SelectedItem!).Tag);
                 Press(dev, "BtnWebcamRevokeConsent"); AssertMsg(host, "blink_trainer_consent_revoke_confirm_title", "BtnCancel");
@@ -296,7 +299,6 @@ public sealed class ControlsLocTests
                 AssertMsg(host, "title_export_failed", "BtnOk");
                 Press(data, "BtnImportPhrases"); Assert.Equal("Phrase backup (*.ccpphrases.json)", state.OpenOpts!.FileTypeFilter![0].Name) /* WPF MainWindow.PresetIO.cs:102 */;
                 AssertMsg(host, null, "BtnCancel", "btn_import", "btn_cancel");
-                return Task.CompletedTask;
             });
         }
         finally { (CoreSpeech.EnumerateInputDevicesProvider, CoreWebcam.IsAvailableProvider) = prev; if (File.Exists(tmp)) File.Delete(tmp); }

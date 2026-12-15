@@ -89,6 +89,8 @@ public sealed class AppSettingsRefreshTests
                 Assert.True(performance.FindControl<CheckBox>("ChkPerformanceMode")!.IsChecked);
                 Assert.Equal((int)PerkEffectsMode.NoCards, notifications.FindControl<ComboBox>("CmbPerkEffects")!.SelectedIndex);
                 for (int i = 0; i < 200 && !cameras.Items.Cast<ComboBoxItem>().Any(x => Equals(x.Content, "[4] New camera")); i++) await Task.Delay(10);
+                await devices.MicRefreshTask.WaitAsync(TimeSpan.FromSeconds(5));
+                Dispatcher.UIThread.RunJobs();
                 Assert.Contains(cameras.Items.Cast<ComboBoxItem>(), i => Equals(i.Content, "[4] New camera"));
                 Assert.Contains(devices.FindControl<ComboBox>("CmbMicDevice")!.Items.Cast<ComboBoxItem>(),
                     i => Equals(i.Content, "New microphone"));

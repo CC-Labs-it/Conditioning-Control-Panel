@@ -25,7 +25,7 @@ public sealed class InputMenuItemThemeTests
     [InlineData("disabled")]
     [InlineData("selected")]
     [InlineData("check")]
-    public Task DndPickerUsesContextRowChrome(string part) => AvaloniaTestDispatcher.RunAsync(() =>
+    public Task DndPickerUsesContextRowChrome(string part) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         if (Application.Current is null)
             AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia().WithInterFont()
@@ -44,6 +44,7 @@ public sealed class InputMenuItemThemeTests
             window.Show();
             Dispatcher.UIThread.RunJobs();
             section.FindControl<Button>("BtnDndPickApp")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await section.DndPickerTask.WaitAsync(System.TimeSpan.FromSeconds(5));
             Dispatcher.UIThread.RunJobs();
             var rows = section.PickerMenu!.Items.Cast<MenuItem>().ToArray();
             var row = rows[0];
@@ -90,7 +91,6 @@ public sealed class InputMenuItemThemeTests
             PerformanceSettingsSection.RunningApps = oldApps;
             CoreSettings.ServiceProvider = oldSettings;
         }
-        return Task.CompletedTask;
     });
 
     // WPF Inputs.xaml:501-529,615-673: nested header chevron, open highlight, flyout shell

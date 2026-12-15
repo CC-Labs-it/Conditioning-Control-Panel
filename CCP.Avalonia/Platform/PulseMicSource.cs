@@ -61,7 +61,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         public bool HasDevice => _sourceOverride != null || ListDevices().Count > 1;
 
-        // pactl runs on the UI thread (settings, lock card), so its answer is reused for a few seconds.
+        // Reuse recent pactl output for a few seconds without holding CacheGate across the subprocess call.
         private static readonly object CacheGate = new();
         private static IReadOnlyList<SpeechInputDevice>? _cached;
         private static DateTime _cachedAt;
@@ -73,8 +73,13 @@ namespace ConditioningControlPanel.Avalonia.Platform
             lock (CacheGate)
             {
                 if (_cached != null && DateTime.UtcNow - _cachedAt < TimeSpan.FromSeconds(5)) return _cached;
-                try { _cached = ParseSources(LibVlcAudio.Pactl("list short sources")); }
-                catch { _cached = Array.Empty<SpeechInputDevice>(); }
+            }
+            IReadOnlyList<SpeechInputDevice> result;
+            try { result = ParseSources(LibVlcAudio.Pactl("list short sources")); }
+            catch { result = Array.Empty<SpeechInputDevice>(); }
+            lock (CacheGate)
+            {
+                _cached = result;
                 _cachedAt = DateTime.UtcNow;
                 return _cached;
             }

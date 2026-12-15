@@ -66,6 +66,8 @@ public sealed class AudioSettingsTests
 
                 // The ↻ button re-enumerates for every surface (the list may be cached from startup).
                 Click(H<Button>("HomeBtnAudioOutputRefresh"));
+                await AudioSettingsBinder.RefreshTask.WaitAsync(System.TimeSpan.FromSeconds(5));
+                Dispatcher.UIThread.RunJobs();
                 Assert.Equal(37, A<Slider>("SliderMaster").Value);
                 Assert.Equal("37%", A<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtMaster").Text);
                 Assert.Equal("22%", H<TextBlock>("HomeTxtVideoVolume").Text);
