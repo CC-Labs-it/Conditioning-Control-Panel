@@ -30,10 +30,10 @@ public class Avatar3dShopTests
         Avatar3dCatalog.Load(Path.Combine(RepoRoot(), "Assets", "web", "dressing", "room", Avatar3dCatalog.FileName));
 
     [Fact]
-    public void TheShippedCatalogueSellsTheFortyOneAgreedRows()
+    public void TheShippedCatalogueSellsTheFiftyThreeAgreedRows()
     {
         var c = Shipped();
-        Assert.Equal(29, c.Items.Count(i => !i.IsHair));
+        Assert.Equal(41, c.Items.Count(i => !i.IsHair));
         Assert.Equal(12, c.Items.Count(i => i.IsHair));
         Assert.All(c.Items, i => Assert.Matches("^av3d\\.(wear|hair)\\.[a-z0-9-]+$", i.ShopId));
         Assert.All(c.Items, i => Assert.False(string.IsNullOrWhiteSpace(i.Label)));
@@ -42,6 +42,10 @@ public class Avatar3dShopTests
         Assert.Equal(new[] { "w:latex_suit", "w:leather_catsuit" }, c.Items.Where(i => i.Prime).Select(i => i.RoomId));
         Assert.Equal("L", c.Part("w:riley_dress")!.Tier);
         Assert.Equal("S", c.Part("w:choker_evie")!.Tier);
+        Assert.Equal("av3d.wear.santa-dress", c.Part("w:santa_dress")!.ShopId);   // the 2026-12-15 wardrobe, Santa set first
+        Assert.Equal("L", c.Part("w:santa_dress")!.Tier);
+        Assert.Equal("S", c.Part("w:santa_hat")!.Tier);
+        Assert.Equal("M", c.Part("w:boots_thigh")!.Tier);
         Assert.All(c.Items.Where(i => i.IsHair), i => Assert.Equal("M", i.Tier));
     }
 

@@ -31,7 +31,19 @@
     { "id": "eden_dress", "tier": "L", "label": "Puff sleeve dress" },
     { "id": "dakota_dress", "tier": "L", "label": "Off shoulder dress" },
     { "id": "latex_suit", "tier": "L", "prime": true, "label": "Latex bodysuit and gloves" },
-    { "id": "leather_catsuit", "tier": "L", "prime": true, "label": "Leather catsuit" }
+    { "id": "leather_catsuit", "tier": "L", "prime": true, "label": "Leather catsuit" },
+    { "id": "santa_dress", "tier": "L", "label": "Santa dress" },
+    { "id": "santa_hat", "tier": "S", "label": "Santa hat" },
+    { "id": "antlers", "tier": "S", "label": "Reindeer antlers" },
+    { "id": "boots_thigh", "tier": "M", "label": "Thigh boots" },
+    { "id": "satin_slip", "tier": "M", "label": "Satin slip" },
+    { "id": "maid_dress", "tier": "L", "label": "Maid dress" },
+    { "id": "nurse_dress", "tier": "L", "label": "Nurse dress" },
+    { "id": "stockings_heels", "tier": "M", "label": "White stockings and heels" },
+    { "id": "bunny_ears", "tier": "S", "label": "Bunny ears" },
+    { "id": "zip_bustier", "tier": "M", "label": "Zip bustier" },
+    { "id": "micro_skirt", "tier": "M", "label": "Micro skirt" },
+    { "id": "collar_top", "tier": "M", "label": "Collar top" }
   ],
   "hair": [
     { "id": "lyra", "tier": "M", "label": "Side sweep" },
@@ -65,6 +77,11 @@
     "bikini_classic": "Classic bikini",
     "latex": "Latex",
     "catsuit": "Catsuit",
-    "harness": "Ruffle harness"
+    "harness": "Ruffle harness",
+    "santa": "Santa",
+    "reindeer": "Reindeer",
+    "maid": "Maid",
+    "nurse": "Nurse",
+    "bunny": "Bunny"
   }
 }
