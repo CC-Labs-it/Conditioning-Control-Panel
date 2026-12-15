@@ -17,7 +17,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createLook } from '../stage/look.js';
 import { createHairSim, HAIR_PARAMS } from './hairsim.js';
-import { dyePiece, dyeRule } from '../stage/dye.js';
+import { dyePiece, dyeRule, loadDyeMask } from '../stage/dye.js';
 
 const BUILD = new URL('../../build/', import.meta.url);
 const HEX = /^#?[0-9a-f]{6}$/i;
@@ -147,6 +147,9 @@ export function createAddons(ctx) {
       });
     }
     group.traverse((o) => { if (o.isMesh) { o.castShadow = kind === 'wear'; followMorphs(o); } });
+    // a piece coloured by a painted mask brings it before it shows (lane COLOUR)
+    const dmask = kind === 'wear' ? dyeRule('w:' + id)?.mask : null;
+    if (dmask) await loadDyeMask(THREE, dmask, new URL('wear/', BUILD)).catch((e) => say(`colour mask of ${id} did not load: ${e?.message || e}`));
     if (kind === 'wear' && tints.get(id)) dyePiece(THREE, group, 'w:' + id, tints.get(id));
     const rec = { group, meshes, look: sub, entry, sim: null };
     // Soft movement: chains from the file's mesh extras, colliders from the index.

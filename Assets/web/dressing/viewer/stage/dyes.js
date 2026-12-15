@@ -8,6 +8,7 @@
 //   only  words of the material names that are coloured (the others are kept); skip  words of those kept
 //   keepMetal  false lets metal take the colour too
 //   keepBelow  a shoe's sole: metres above the piece's lowest point that keep their colour
+//   mask  a painted mask beside the piece's textures (path from build/wear/): its red channel is what takes the colour
 //   off   the reason a piece is left out
 // Her skin, and the skin a bought piece carries (SKIN_BODY), is never coloured.
 export const DYES = {
@@ -50,13 +51,20 @@ export const DYES = {
   'w:eden_dress': {},
   'w:dakota_dress': {},
   'w:latex_suit': { keepMetal: false },               // one glossy black material, no map
-  'w:leather_catsuit': {},                            // piping coloured too: 'main' kept it but left dark patches (COLOUR notes)
+  'w:leather_catsuit': { mask: 'tex/leather_catsuit_dye.png', keepMetal: false },   // the leather by its mask, piping kept; its metal map is the leather's sheen, not metal
   'w:harness_collar': { only: ['leather'] },          // rings and buckles kept
   'w:harness_ruffle': {},
   // ---- winter set (lane WEAR): one baked map each, so the main colour is found in the map and the rest kept
   'w:santa_dress': { mode: 'main', pick: 'vivid', tol: 0.2 },    // the red; white fur, black belt and gold buckle kept
-  'w:santa_hat': { mode: 'main', pick: 'vivid', tol: 0.24 },     // the red; fur band and bobble kept (a deep fold at the tip stays red-brown: see COLOUR notes)
+  'w:santa_hat': { mode: 'main', pick: 'vivid', mask: 'tex/santa_hat_dye.png' },   // the red cloth by its painted mask, folds included; fur band and bobble kept
   'w:boots_thigh': { keepBelow: 0.012, keepMetal: false },       // the patent; its map marks patches of the shaft as metal, the ring stays silver by its own grey
   'w:satin_slip': {},
   'w:antlers': { only: ['red'], keepMetal: false },              // the red bow (its file calls it metal); antlers kept
+  'w:maid_dress': { mode: 'main', pick: 'dark' },               // the navy dress; white apron, collar and bow kept
+  'w:nurse_dress': { mode: 'main', pick: 'light' },              // the white dress; pink piping, buttons and red crosses kept
+  'w:stockings_heels': { mode: 'main', keepBelow: 0.01 },        // stockings and shoes in one colour; gold buckle kept
+  'w:zip_bustier': {},                                           // black patent; the zip is metal and stays silver
+  'w:micro_skirt': {},
+  'w:collar_top': {},
+  'w:bunny_ears': { mode: 'main', pick: 'dark' },                // band and ears; the white inner ears kept
 };
