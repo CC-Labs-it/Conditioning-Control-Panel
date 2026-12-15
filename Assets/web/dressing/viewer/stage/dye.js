@@ -223,7 +223,7 @@ export function dyePiece(THREE, root, id, hex, data = DYES) {
   if (!root || !rule) return false;
   const byMat = new Map();
   root.traverse((o) => {
-    if (!o.isMesh) return;
+    if (!o.isMesh || o.userData?.netShell) return;   // the fishnet shell on a shoe's skin foot keeps the fishnets' colour
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     const out = mats.map((m) => {
       if (!m || !dyesMaterial(rule, m.name, m.userData?.stageKind, m.userData?.sourceMaterial)) return m;

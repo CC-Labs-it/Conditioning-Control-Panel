@@ -4,6 +4,7 @@
 // Pieces that ./dyes.js lists take a colour (setTint), recoloured like dyed cloth by ./dye.js (lane COLOUR).
 import * as THREE from 'three';
 import { dyePiece, dyeRule } from './dye.js';
+import { NET_PIECE, netShows, isHeelNet, makeNetShell } from './footnet.js';
 
 export const TINTS = [
   { label: 'White', hex: '#f2eee9' }, { label: 'Black', hex: '#2a2628' }, { label: 'Blush', hex: '#e9a9b8' },
@@ -22,6 +23,32 @@ export function createParts(manifest, findNode) {
   const tints = new Map();
 
   for (const p of parts) if (!p.obj) console.warn('[stage] part node missing:', p.id, p.node);
+
+  // The fishnets on her feet (./footnet.js): the net the pink heels carry and a net shell on each skin foot show while
+  // the fishnets show, and wear the fishnets' own material (copied when they are first coloured, so read each apply).
+  const netMeshes = new Set();
+  const netPart = parts.find((p) => p.id === NET_PIECE);
+  function netMaterial() {
+    let mat = null;
+    netPart?.obj?.traverse((o) => { if (!mat && o.isMesh && !o.userData.netShell) mat = Array.isArray(o.material) ? o.material[0] : o.material; });
+    return mat;
+  }
+  function netShell(foot) {
+    const mat = netMaterial();
+    if (!mat || !foot) return null;
+    const shell = makeNetShell(THREE, foot, mat);
+    if (shell) { netMeshes.add(shell); syncNet(); }
+    return shell;
+  }
+  function syncNet() {
+    const on = netShows(api.isShown);
+    const mat = netMaterial();
+    for (const m of netMeshes) { m.visible = on; if (mat) m.material = mat; }
+  }
+  for (const p of parts) {
+    if (!p.obj || p.id === NET_PIECE) continue;
+    p.obj.traverse((o) => { if (isHeelNet(o)) netMeshes.add(o); });
+  }
   for (const h of hair) if (!h.obj) console.warn('[stage] hair node missing:', h.id, h.node);
 
   // A worn piece hides what it covers only while it shows itself (avfix-1215 fault 4): gloves a bought jumper's sleeves
@@ -45,6 +72,7 @@ export function createParts(manifest, findNode) {
       else p.obj.visible = !!p.always || (enabled.has(p.id) && !hidden.has(p.id));
     }
     for (const h of hair) if (h.obj) h.obj.visible = h.id === hairId;
+    if (netMeshes.size) syncNet();
   }
 
   // Tint (lane COLOUR, avwear-1215): the piece is recoloured around its own fabric colour, so folds, lace and gloss stay
@@ -55,6 +83,7 @@ export function createParts(manifest, findNode) {
     if (!p?.obj) return;
     dyePiece(THREE, p.obj, id, hex || null);
     tints.set(id, hex || null);
+    if (id === NET_PIECE) syncNet();
   }
 
   const api = {
@@ -84,7 +113,14 @@ export function createParts(manifest, findNode) {
     enableBody(id, on) { if (on) enabled.add(id); else enabled.delete(id); apply(); },
     hideBody(id, hide) { if (hide) extraHidden.add(id); else extraHidden.delete(id); apply(); },
     apply,
+    // A net shell over a skin foot (bought open shoes carry one, ../addons/addons.js): shown with the fishnets.
+    netShell,
+    netMeshes: () => [...netMeshes],
   };
+  // her bare feet: one shell on the default skin foot
+  const bareFeet = [];
+  parts.find((p) => p.id === 'feet')?.obj?.traverse((o) => { if (o.isSkinnedMesh && !o.userData.netShell) bareFeet.push(o); });
+  for (const o of bareFeet) netShell(o);
   apply();
   return api;
 }

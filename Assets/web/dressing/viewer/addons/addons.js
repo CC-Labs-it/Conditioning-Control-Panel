@@ -143,11 +143,18 @@ export function createAddons(ctx) {
       group.traverse((o) => {
         if (!o.isMesh) return;
         const mats = Array.isArray(o.material) ? o.material : [o.material];
+        if (mats.some((m) => (m?.name || '').startsWith('SKIN_BODY'))) o.userData.wearMaterial = 'SKIN_BODY';
         const out = mats.map((m) => ((m?.name || '').startsWith('SKIN_BODY') && skin ? skin : m));
         o.material = Array.isArray(o.material) ? out : out[0];
       });
     }
     group.traverse((o) => { if (o.isMesh) { o.castShadow = kind === 'wear'; followMorphs(o); } });
+    // an open shoe's skin foot takes a net shell that shows with the fishnets (stage/footnet.js, through parts)
+    if (kind === 'wear' && (entry.zones || []).includes('feet') && parts.netShell) {
+      const feet = [];
+      group.traverse((o) => { if (o.isSkinnedMesh && !o.userData.netShell && /^SKIN_BODY/.test(o.userData.wearMaterial || '')) feet.push(o); });
+      for (const o of feet) parts.netShell(o);
+    }
     // a piece coloured by a painted mask brings it before it shows (lane COLOUR)
     const dmask = kind === 'wear' ? dyeRule('w:' + id)?.mask : null;
     if (dmask) await loadDyeMask(THREE, dmask, new URL('wear/', BUILD)).catch((e) => say(`colour mask of ${id} did not load: ${e?.message || e}`));
