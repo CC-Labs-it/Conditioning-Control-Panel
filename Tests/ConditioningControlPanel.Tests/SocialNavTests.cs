@@ -65,6 +65,19 @@ public class SocialNavTests
         Assert.Contains("<Border x:Name=\"SeasonRecapHost\" x:FieldModifier=\"internal\" Visibility=\"Collapsed\">", xaml);
     }
 
+    // The all-time chip counts seasons finished; it once borrowed the Quests heading "This Month",
+    // so members read "6 this month". The chip keeps its own word and the heading stays as it was.
+    [Fact]
+    public void All_time_seasons_chip_has_its_own_label()
+    {
+        var xaml = Read("Views", "Tabs", "LeaderboardTabView.xaml");
+        Assert.Contains("{loc:Str lb_chip_seasons}", xaml);
+        Assert.DoesNotContain("section_seasons", xaml);
+        Assert.Contains("{loc:Str section_seasons}", Read("Views", "Tabs", "QuestsTabView.xaml"));
+        foreach (var lang in Directory.GetFiles(Path.Combine(Root(), "Localization", "Languages"), "*.json"))
+            Assert.Contains("\"lb_chip_seasons\": \"", File.ReadAllText(lang));
+    }
+
     [Fact]
     public void Leaderboard_header_names_the_board()
     {

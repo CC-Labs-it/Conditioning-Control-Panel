@@ -2260,6 +2260,7 @@
   "section_disc": "Disc.",
   "tooltip_send_discord_dm": "Discord DM 보내기",
   "section_seasons": "이번 달",
+  "lb_chip_seasons": "시즌",
   "section_best_session": "최고 세션",
   "label_min": "분",
   "section_best_streak": "최고 연속 기록",

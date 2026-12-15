@@ -460,7 +460,7 @@
                                                    Typography.NumeralAlignment="Tabular"
                                                    Foreground="{DynamicResource DeeperAccentSoftBrush}"/>
                                         <TextBlock Style="{StaticResource LbChipText}" Text=" "/>
-                                        <TextBlock Style="{StaticResource LbChipText}" Text="{loc:Str section_seasons}"
+                                        <TextBlock Style="{StaticResource LbChipText}" Text="{loc:Str lb_chip_seasons}"
                                                    Foreground="{DynamicResource DeeperAccentSoftBrush}"/>
                                     </StackPanel>
                                 </Border>
