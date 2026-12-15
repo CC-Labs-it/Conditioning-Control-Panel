@@ -328,8 +328,17 @@ namespace ConditioningControlPanel.Avalonia.Platform
         public Action PlayOneShot(string path, float volume, string tag, Action<TimeSpan>? onStarted, Action? onFinished)
         {
             if ((volume <= 0f && !(volume == 0f && tag == "flash-voice")) || string.IsNullOrWhiteSpace(path) || !File.Exists(path)) { Fire(onFinished); return static () => { }; }
+            if (TailOneShots() && TailedClipInput.TryOpen(path) is { } clip)
+                return PlayOneShotMedia(() => new Media(_vlc, clip, clip.MediaOptions()), clip, path, volume, tag, onStarted, onFinished, clip.ClipLength);
             return PlayOneShotMedia(() => { var m = new Media(_vlc, path, FromType.FromPath); m.AddOption(NoVideo); return m; }, null, path, volume, tag, onStarted, onFinished);
         }
+
+        /// <summary>Windows (the DirectSound output, whose end-of-file drain does not wait): one-shots go through
+        /// <see cref="TailedClipInput"/> so a clip is heard to its end. Linux's pulse output drains for real. Test seam.</summary>
+        internal static Func<bool> TailOneShots = OperatingSystem.IsWindows;
+
+        /// <summary>Test seam: runs on every one-shot player before it plays (a test routes it to a silent amem output).</summary>
+        internal static Action<MediaPlayer>? ConfigureOneShot;
 
         /// <summary><see cref="PlayOneShot"/> for a sound held in memory (her pack's files are decrypted into memory and
         /// never written to disk): the same player, limits, safety timer, pause and stop. <paramref name="name"/> is what
@@ -337,12 +346,16 @@ namespace ConditioningControlPanel.Avalonia.Platform
         public Action PlayOneShotBytes(byte[] data, string name, float volume, string tag, Action<TimeSpan>? onStarted, Action? onFinished)
         {
             if (volume <= 0f || data == null || data.Length == 0) { Fire(onFinished); return static () => { }; }
+            if (TailOneShots() && TailedClipInput.TryOpen(data, name) is { } clip)
+                return PlayOneShotMedia(() => new Media(_vlc, clip, clip.MediaOptions()), clip, "memory:" + name, volume, tag, onStarted, onFinished, clip.ClipLength);
             var input = new StreamMediaInput(new MemoryStream(data, writable: false));
             return PlayOneShotMedia(() => new Media(_vlc, input, NoVideo), input, "memory:" + name, volume, tag, onStarted, onFinished);
         }
 
         // The one-shot player behind both: makeMedia builds the clip's media, owned (its input) is disposed with it.
-        private Action PlayOneShotMedia(Func<Media> makeMedia, IDisposable? owned, string path, float volume, string tag, Action<TimeSpan>? onStarted, Action? onFinished)
+        // clipLength: the length when the input knows it and LibVLC cannot (raw samples report none).
+        private Action PlayOneShotMedia(Func<Media> makeMedia, IDisposable? owned, string path, float volume, string tag, Action<TimeSpan>? onStarted, Action? onFinished,
+            TimeSpan clipLength = default)
         {
             if (IsOutputSuppressed) { owned?.Dispose(); Fire(onFinished); return static () => { }; }
             // WPF AudioService.Playback.cs:215-220: more than ten open clips is a dead endpoint, not a mix.
@@ -361,6 +374,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             catch { Interlocked.Decrement(ref _oneShotsInFlight); owned?.Dispose(); throw; }
             try { player = new MediaPlayer(media); }
             catch { Interlocked.Decrement(ref _oneShotsInFlight); media.Dispose(); owned?.Dispose(); throw; }
+            ConfigureOneShot?.Invoke(player);
             // WPF's zero voice level keeps the clip's clock but cannot leak its samples.
             if (volume == 0f && !player.SetAudioOutput("dummy"))
             { Interlocked.Decrement(ref _oneShotsInFlight); player.Dispose(); media.Dispose(); owned?.Dispose(); Fire(onFinished); return static () => { }; }
@@ -390,12 +404,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 if (Volatile.Read(ref wantPaused) != 0) { try { safety?.Change(TimeSpan.FromMilliseconds(Volatile.Read(ref safetyMs)), Timeout.InfiniteTimeSpan); } catch (ObjectDisposedException) { } return; }
                 if (Finish()) NoteOutputFailure(tag);
             }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-            long knownLength = 0;
+            long knownLength = (long)clipLength.TotalMilliseconds;
             int playing = 0;
             if (tag == "flash-voice" && onStarted != null)
                 player.LengthChanged += (_, e) =>
                 {
-                    Interlocked.Exchange(ref knownLength, e.Length);
+                    if (e.Length > 0) Interlocked.Exchange(ref knownLength, e.Length);
                     if (e.Length > 0 && Volatile.Read(ref playing) != 0) Fire(() => onStarted(TimeSpan.FromMilliseconds(e.Length)));
                 };
             player.Playing += (_, _) =>
@@ -405,6 +419,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 NoteOutputSuccess();
                 // WPF clamps length + 5 s to 10 s - 20 min; an unknown length gets the ceiling, never a cut.
                 var len = player.Length;
+                if (len <= 0) len = Interlocked.Read(ref knownLength);
                 var ms = len > 0 ? (int)Math.Clamp(len + 5_000, SafetyFloorMs, SafetyCeilingMs) : SafetyCeilingMs;
                 Volatile.Write(ref safetyMs, ms);
                 try { safety?.Change(TimeSpan.FromMilliseconds(ms), Timeout.InfiniteTimeSpan); } catch (ObjectDisposedException) { }
