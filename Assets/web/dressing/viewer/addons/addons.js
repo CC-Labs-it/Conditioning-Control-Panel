@@ -27,7 +27,7 @@ const HEX = /^#?[0-9a-f]{6}$/i;
 export function isHairColourParam(v) { return !!v && HEX.test(v); }
 
 export function createAddons(ctx) {
-  const { scene, model, manifest, parts, look, morphs, opts = {} } = ctx;
+  const { scene, model, manifest, parts, look, morphs, opts = {}, autoTick = true } = ctx;
   const loader = new GLTFLoader();
   const bones = {};
   model.traverse((o) => { if (o.isBone && !bones[o.name]) bones[o.name] = o; });
@@ -395,9 +395,13 @@ export function createAddons(ctx) {
   }
 
   // Outfit changes happen in the panel without an event: check the wear visibility and the default hair every frame
-  // (a few comparisons).
-  const tick = () => { if (state.wear.size || state.set || lift.owned) refreshWear(); else updatePull(); if (defaults.follow) followDefaults(); requestAnimationFrame(tick); };
-  requestAnimationFrame(tick);
+  // (a few comparisons). Callers with their own stoppable render loop (room/boot.js) pass autoTick:false and call step()
+  // inside their frame callback so paused or closed rooms run zero background rAF loops.
+  const step = () => { if (state.wear.size || state.set || lift.owned) refreshWear(); else updatePull(); if (defaults.follow) followDefaults(); };
+  if (autoTick) {
+    const tick = () => { step(); requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  }
 
   async function setHair(id, byDefault = false) {
     if (!byDefault) defaults.follow = false;
@@ -547,7 +551,7 @@ export function createAddons(ctx) {
   }
 
   return {
-    setHair, setWear, toggleWear, setSet, attachPanel, start, hairMotion, preload,
+    setHair, setWear, toggleWear, setSet, attachPanel, start, step, hairMotion, preload,
     hairPull: () => pull.value, updatePull,
     setTint, tint: (id) => tints.get(id) || null, tintable: (id) => !!dyeRule('w:' + id),
     hair: () => state.hair, wear: () => [...state.wear], set: () => state.set,
