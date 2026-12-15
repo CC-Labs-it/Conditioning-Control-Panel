@@ -103,6 +103,7 @@ public partial class AvatarTubeWindow
     private void InitTurn()
     {
         TurnClipSource = HerTurnClip;
+        InitPokes();
         _avatarBorder.PointerMoved += (_, e) => { if (ReferenceEquals(e.Pointer, _turnPointer)) TurnMove(e.GetPosition(this)); };
         _avatarBorder.PointerReleased += (_, e) => { if (ReferenceEquals(e.Pointer, _turnPointer)) TurnRelease(); };
         _avatarBorder.PointerCaptureLost += (_, e) => { if (ReferenceEquals(e.Pointer, _turnPointer)) TurnCaptureLost(); };
@@ -156,7 +157,7 @@ public partial class AvatarTubeWindow
         {
             bool inReturn = _turnPressInReturn;
             _turnPhase = TurnPhase.None;
-            if (!_turnClickVoid) FireAvatarClick();
+            if (!_turnClickVoid) FireAvatarClick(_turnPressAt);
             if (inReturn) LetGoOfTurn();   // a click on her mid-return: the return goes on from where it stopped
             return;
         }
@@ -169,11 +170,12 @@ public partial class AvatarTubeWindow
         if (_turnPhase == TurnPhase.Turning) { _turnPointer = null; LetGoOfTurn(); }
     }
 
-    /// <summary>Today's click on her, as the press used to fire it.</summary>
-    internal void FireAvatarClick()
+    /// <summary>Today's click on her, as the press used to fire it; with her poke clips the reaction is the poke's
+    /// (AvatarTubeWindow.Poke.cs) instead of the random click emote.</summary>
+    internal void FireAvatarClick(Point at)
     {
         CoreBark.NotifyAvatarClicked();
-        RainClickEmote();
+        if (!PokeAt(at)) RainClickEmote();
         HandleAvatarClick();
     }
 

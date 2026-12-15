@@ -2109,7 +2109,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             // With her turn clip the press may be a turn: the click then fires on the release (AvatarTubeWindow.Turn.cs).
             if (TurnPress(e.GetPosition(this), e.Pointer)) return;
 
-            FireAvatarClick();
+            FireAvatarClick(e.GetPosition(this));
         }
 
         /// <summary>

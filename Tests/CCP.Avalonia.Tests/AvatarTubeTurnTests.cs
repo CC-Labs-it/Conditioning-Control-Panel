@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
@@ -29,7 +30,7 @@ public sealed class AvatarTubeTurnTests
     // A 4-frame animated WebP, 8x12, lossless: a 2 px wide bar a step further right in each frame (red, green, blue, yellow).
     private const string TinyTurn = "UklGRu4AAABXRUJQVlA4WAoAAAASAAAABwAACwAAQU5JTQYAAAAAAAAAAABBTk1GKgAAAAAAAAEAAAIAAAcAAEMAAANWUDhMEQAAAC8CwAEQDxDzH/MfjBpE9D8AAEFOTUYqAAAAAAAAAAAABwAACwAAQwAAAlZQOEwSAAAALwfAAhAPMP8R8x+MYYjof/APQU5NRioAAAAAAAAAAAAHAAALAABDAAACVlA4TBIAAAAvB8ACEA8QMf/zH4zBiOh/8A9BTk1GLAAAAAAAAAAAAAcAAAsAAEMAAAJWUDhMEwAAAC8HwAIQDzD/8x/zHzgGJqL/wT8A";
 
-    private static Task Run(Func<Task> action) => AvaloniaTestDispatcher.RunAsync(() =>
+    internal static Task Run(Func<Task> action) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         if (Application.Current == null) AppBuilder.Configure<AvApp>().WithInterFont()
             .With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
@@ -106,7 +107,7 @@ public sealed class AvatarTubeTurnTests
     }
 
     /// <summary>A tube on a small pack of strip clips (RainPlaybackTests' way) with the tiny turn clip.</summary>
-    private sealed class Rig : IDisposable
+    internal sealed class Rig : IDisposable
     {
         public readonly string Root, Folder, Turn;
         public readonly SettingsService Service = new();
@@ -118,16 +119,19 @@ public sealed class AvatarTubeTurnTests
         private readonly PropertyInfo _achievements = typeof(AvApp).GetProperty("Achievements", BindingFlags.Static | BindingFlags.NonPublic)!;
         private readonly object? _savedEngine;
 
-        public Rig()
+        public Rig(params string[] extraClips)
         {
             Root = Path.Combine(Path.GetTempPath(), "turn-tube-" + Guid.NewGuid());
             var hash = new string('c', 64);
             Folder = Path.Combine(Root, hash);
             Directory.CreateDirectory(Folder);
-            foreach (var clip in new[] { "idle", "giggle" }) Strip(Path.Combine(Folder, clip + ".strip.png"));
+            var clips = new[] { "idle", "giggle" }.Concat(extraClips).ToArray();
+            foreach (var clip in clips) Strip(Path.Combine(Folder, clip + ".strip.png"));
             File.WriteAllText(Path.Combine(Folder, "emotes.json"), "{idleRotation:[{clip:'idle',weight:1}],clickEmotes:['giggle'],fadeMs:0}");
             File.WriteAllText(Path.Combine(Folder, "clip_timing.json"), "{}");
-            File.WriteAllText(Path.Combine(Folder, "manifest.json"), $"{{rev:1,lookHash:'{hash}',clips:{{idle:{{file:'idle.strip.png',frames:2,fps:10,w:1,h:1}},giggle:{{file:'giggle.strip.png',frames:2,fps:10,w:1,h:1}}}}}}");
+            // the extra clips run 2 s, so a test sees them up before they end
+            var entries = string.Join(",", clips.Select(c => $"{c}:{{file:'{c}.strip.png',frames:2,fps:{(extraClips.Contains(c) ? 1 : 10)},w:1,h:1}}"));
+            File.WriteAllText(Path.Combine(Folder, "manifest.json"), $"{{rev:1,lookHash:'{hash}',clips:{{{entries}}}}}");
             Turn = Path.Combine(Root, "turn.webp");
             File.WriteAllBytes(Turn, Convert.FromBase64String(TinyTurn));
             Service.Current.AvatarGeneration = "v2"; Service.Current.RainPackHash = hash;

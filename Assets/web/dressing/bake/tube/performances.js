@@ -559,3 +559,26 @@ export const MOCAP_PERFORMANCES = {
   // lane TRANCE2: a walk, so the feet follow the clip while she staggers (held on the footprint only before and after)
   stumble: acted({ act: 'tube_stumble', blinks: [[2.7, 0.3]], pinOff: true }),
 };
+
+// Pokes (lane TUBE, avwear-1215; owner on the test page: "remove chest n hips , the rest is cool"): a poke on her head,
+// face, tummy or legs plays one of these, cut from owned mocap; the 5th poke in a row is no, the 6th annoyed. Each starts
+// and ends on the shared rest frame. The laughs are not baked in: the tube plays one of her recorded laughs with laugh and
+// tickle. Cuts as approved on the test page (tc-stage/poke-1215), the flustered one left out.
+Object.assign(TUBE_ACTS, {
+  pk_laugh: { clips: ['as_laugh_light_f_gesture'], from: 2.45, to: 5.1, fade: 0.18, out: 0.5, face: 'happy', gaze: 'you', emote: 'giggle', emoteAt: 0.35, dur: 2.65 },
+  pk_tickle: { clips: ['as_laugh_big_f_gesture'], from: 2.2, to: 6.5, fade: 0.18, out: 0.6, face: 'happy', gaze: 'you', emote: 'giggle', emoteAt: 0.35, dur: 4.3 },
+  pk_face: { clips: ['as_handsonface_shock_f_reaction'], from: 0.25, to: 2.9, fade: 0.12, out: 0.5, face: 'surprised', gaze: 'you', dur: 2.65 },
+  pk_startle: { clips: ['as_shocked_stepback_f_reaction'], from: 0.3, to: 3.1, fade: 0.12, out: 0.6, face: 'surprised', gaze: 'you', dur: 2.8 },
+  pk_no: { clips: ['as_shake_no_f_gesture'], from: 1.3, to: 4.1, fade: 0.2, out: 0.5, face: 'pout', faceK: 0.7, gaze: 'you', dur: 2.8 },
+  pk_annoyed: { clips: ['as_annoyed_f_gesture'], from: 2.1, to: 4.6, fade: 0.2, out: 0.6, face: 'pout', faceK: 0.9, dur: 2.5 },
+  pk_pat: { clips: ['as_sigh_idle_f'], from: 1.9, to: 4.5, fade: 0.3, out: 0.6, face: 'blissed', faceK: 1, dur: 2.6 },
+});
+const POKE_LEAD = 0.07;
+function pokeClip(act, { pinOff = false } = {}) {
+  const d = TUBE_ACTS[act].dur;
+  const def = { seed: MOCAP_SEED, rate: 1, seconds: POKE_LEAD + d + 0.6, blinks: [], body: blinkBody, script: [{ t: 0, emotion: 'softSmile' }, { t: POKE_LEAD, act }] };
+  if (pinOff) def.pin = (t) => 1 - env(t, POKE_LEAD, POKE_LEAD + d, 0.15, 0.3);
+  return def;
+}
+export const POKES = ['pat', 'face', 'laugh', 'tickle', 'startle', 'no', 'annoyed'];
+for (const k of POKES) MOCAP_PERFORMANCES['poke_' + k] = pokeClip('pk_' + k, { pinOff: k === 'startle' });

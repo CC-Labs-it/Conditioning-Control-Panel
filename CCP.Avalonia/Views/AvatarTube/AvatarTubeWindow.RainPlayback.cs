@@ -163,7 +163,8 @@ public partial class AvatarTubeWindow
         foreach (var item in all) if ((pick -= Math.Max(1, (int?)item["weight"] ?? 1)) < 0) return (string?)item["clip"] ?? "idle";
         return "idle";
     }
-    internal async Task PlayRainClip(string clip) {
+    /// <param name="fadeMs">The cross-fade into this clip; null = the set's own (a poke that interrupts asks for a short one).</param>
+    internal async Task PlayRainClip(string clip, int? fadeMs = null) {
         if (_rainMap == null || _rainFolder == null || _avatarSetsClosed || !IsVisible || !IsPlayableClipName(clip)) return;
         if (HoldClipForTurn(clip)) return;   // she is being turned: the clip waits for the release (AvatarTubeWindow.Turn.cs)
         int version = ++_rainVersion, next = 1 - _rainLayer; _rainLoading = true;
@@ -185,8 +186,9 @@ public partial class AvatarTubeWindow
         }
         _rainFailures = 0; _rainClip = clip; _rainClipStarted = RainClock(); _rainLayer = next; image.Tag = clip; ApplyTubeLayoutOffsets(); _poseTimer.Stop(); _imgAvatar.IsVisible = false; PauseFloatingForRain();
         ArmClipSound(clip, version);   // her giggle's laugh, timed to the clip (AvatarTubeWindow.ClipSound.cs)
+        ArmPokeLaughs(clip, version);   // laugh and tickle laugh aloud (AvatarTubeWindow.Poke.cs)
         // Gentle Visuals only lengthens: for those players a set's 0 becomes their gentle fade length.
-        int fade = ConditioningControlPanel.Services.Safety.GentleVisuals.FadeMs(Math.Max(0, (int?)_rainMap["fadeMs"] ?? 1000));
+        int fade = fadeMs ?? ConditioningControlPanel.Services.Safety.GentleVisuals.FadeMs(Math.Max(0, (int?)_rainMap["fadeMs"] ?? 1000));
         _rainFade?.Dispose(); _rainFade = null;
         if (fade <= 0)
         {

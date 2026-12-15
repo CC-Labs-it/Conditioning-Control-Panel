@@ -62,6 +62,7 @@ public partial class AvatarTubeWindow
     {
         _clipSoundTimer?.Dispose();
         _clipSoundTimer = null;
+        CancelPokeLaughs();
     }
 
     private void PlayClipSound(IReadOnlyList<string> pool)
