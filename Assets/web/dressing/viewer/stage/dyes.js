@@ -50,7 +50,7 @@ export const DYES = {
   'w:eden_dress': {},
   'w:dakota_dress': {},
   'w:latex_suit': { keepMetal: false },               // one glossy black material, no map
-  'w:leather_catsuit': { mode: 'main' },              // the piping keeps its colour
+  'w:leather_catsuit': {},                            // piping coloured too: 'main' kept it but left dark patches (COLOUR notes)
   'w:harness_collar': { only: ['leather'] },          // rings and buckles kept
   'w:harness_ruffle': {},
   // ---- winter set (lane WEAR): one baked map each, so the main colour is found in the map and the rest kept
