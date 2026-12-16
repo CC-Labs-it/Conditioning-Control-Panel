@@ -97,6 +97,38 @@ public sealed class TutorialStageTests
     });
 
     [Fact]
+    public Task WaitingForWindowClearsTheOldTriggerAndHidesNavigation() => WithHost((host, overlay, target, _, index) =>
+    {
+        var current = CoreTutorial.CurrentStep!;
+        var waiting = new CoreTutorial.Step
+        {
+            Id = current.Id, Title = current.Title, Description = current.Description, Icon = current.Icon,
+            TargetElementName = current.TargetElementName, TargetWindowTypeName = "MissingTutorialWindow",
+            TextPosition = current.TextPosition, Advance = current.Advance, AllowManualSkip = true,
+            BlockBackgroundClicks = current.BlockBackgroundClicks
+        };
+        var provider = CoreTutorial.CurrentStepProvider;
+        try
+        {
+            // The live tour's current step is the object UpdateStep received, so a stale click handler could advance it.
+            CoreTutorial.CurrentStepProvider = () => waiting;
+            typeof(TutorialOverlay).GetMethod("UpdateStep", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(overlay, new object[] { waiting });
+            var controls = host.GetVisualDescendants().OfType<Control>().ToArray();
+            Assert.False(controls.Single(c => c.Name == "BtnNext").IsVisible);
+            Assert.False(controls.Single(c => c.Name == "BtnPrevious").IsVisible);
+            Assert.False(controls.Single(c => c.Name == "BtnSkipStep").IsVisible);
+            target.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(index, CoreTutorial.CurrentStepIndex);
+        }
+        finally
+        {
+            CoreTutorial.CurrentStepProvider = provider;
+        }
+    });
+
+    [Fact]
     public Task ClosingLiveCardRestoresHostInputAndLeavesNoCardOrSubscriptions() => WithHost((host, overlay, target, _, _) =>
     {
         overlay.Close();
@@ -287,6 +319,38 @@ public sealed class TutorialStageTests
             CoreTutorial.CurrentStepProvider = provider;
             TutorialOverlay.Windows = windows;
             second.Close();
+        }
+    });
+
+    [Fact]
+    public Task MissingCurrentWindowDoesNotAdvanceToTheSameNextWindow() => WithHost((host, overlay, _, _, index) =>
+    {
+        var provider = CoreTutorial.CurrentStepProvider;
+        var windows = TutorialOverlay.Windows;
+        var current = CoreTutorial.CurrentStep!;
+        var next = TutorialHead.Service.CurrentSteps[index + 1];
+        var oldNextWindow = next.TargetWindowTypeName;
+        try
+        {
+            next.TargetWindowTypeName = "MissingTutorialWindow";
+            var waiting = new CoreTutorial.Step
+            {
+                Id = current.Id, Title = current.Title, Description = current.Description, Icon = current.Icon,
+                TargetWindowTypeName = "MissingTutorialWindow"
+            };
+            CoreTutorial.CurrentStepProvider = () => waiting;
+            TutorialOverlay.Windows = () => new[] { host };
+            typeof(TutorialOverlay).GetMethod("UpdateStep", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(overlay, new object[] { waiting });
+            CoreTutorialEvents.Emit("WindowLoaded:MissingTutorialWindow");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(index, CoreTutorial.CurrentStepIndex);
+        }
+        finally
+        {
+            next.TargetWindowTypeName = oldNextWindow;
+            CoreTutorial.CurrentStepProvider = provider;
+            TutorialOverlay.Windows = windows;
         }
     });
 
