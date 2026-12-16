@@ -74,7 +74,16 @@ public sealed class WebAssetServer : IDisposable
     // The local page origin, without starting a server (WebHost's banked-deny repair).
     internal static string? SharedOrigin { get { lock (_sharedLock) return _shared == null ? null : $"http://127.0.0.1:{_shared.Port}"; } }
 
-    readonly SemaphoreSlim _inFlight = new(16);
+    readonly SemaphoreSlim _inFlight = new(32);
+
+    /// <summary>Open-ended video range cap for Chromium/WebView2: keeps each 206 slice to a small rolling window
+    /// so keep-alive connections return to the 6-socket HTTP/1.1 pool instead of starving concurrent tiles.</summary>
+    internal const long VideoOpenRangeCapBytes = 4L * 1024 * 1024;
+    /// <summary>Initial full-speed burst for paced non-Chromium video streams (instant moov, seek and first frames).</summary>
+    internal const long VideoPaceBurstBytes = 4L * 1024 * 1024;
+    /// <summary>Sustained stream rate after the initial burst (~32 Mbps, well above 1440p/4K bitrates): prevents
+    /// loopback from flooding WebKitGTK/GStreamer downloadbuffer with hundreds of MB ahead of playback.</summary>
+    internal const long VideoPaceBytesPerSec = 4L * 1024 * 1024;
 
     static readonly Dictionary<string, string> Types = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -251,6 +260,7 @@ public sealed class WebAssetServer : IDisposable
         }
         var slots = relay ? _relayInFlight : _inFlight;
         bool held = false;
+        bool aborted = false;
         try
         {
             if (relay) AddRelayCors(ctx.Response);   // a page on the other port reads every answer, the 503 included
@@ -261,12 +271,17 @@ public sealed class WebAssetServer : IDisposable
                 ctx.Response.Headers.Add("Retry-After", "2");
                 return;
             }
-            if (relay) await ServeRelayAsync(ctx).ConfigureAwait(false); else Serve(ctx);
+            if (relay) await ServeRelayAsync(ctx).ConfigureAwait(false); else await ServeAsync(ctx).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsClientDisconnect(ex))
+        {
+            aborted = true;
+            try { ctx.Response.Abort(); } catch { }
         }
         catch (Exception ex) { Log.Debug(ex, "WebAssetServer: request failed"); }
         finally
         {
-            try { ctx.Response.Close(); } catch { }
+            if (!aborted) { try { ctx.Response.Close(); } catch { } }
             if (held) slots.Release();
         }
     }
@@ -304,7 +319,7 @@ public sealed class WebAssetServer : IDisposable
         || requestPath.StartsWith(GlassroadFolderPrefix, StringComparison.Ordinal)
         || requestPath.StartsWith(GlassroadScrolllerPrefix, StringComparison.Ordinal);
 
-    void Serve(HttpListenerContext ctx)
+    async Task ServeAsync(HttpListenerContext ctx)
     {
         var req = ctx.Request;
         var res = ctx.Response;
@@ -367,8 +382,8 @@ public sealed class WebAssetServer : IDisposable
                   || requestPath.StartsWith(GlassroadFolderPrefix, StringComparison.Ordinal)
                     ? "private, max-age=300"
                     : CacheControlFor(path);
-        SendFile(ctx, path, Types.GetValueOrDefault(Path.GetExtension(path), "application/octet-stream"),
-            cacheControl, noCachePragma: isScrolllerFile);
+        await SendFileAsync(ctx, path, Types.GetValueOrDefault(Path.GetExtension(path), "application/octet-stream"),
+            cacheControl, noCachePragma: isScrolllerFile).ConfigureAwait(false);
     }
 
     /// <summary>The relay port's rule: its own Host, loopback only, GET / HEAD (and an OPTIONS preflight, answered 204),
@@ -447,11 +462,36 @@ public sealed class WebAssetServer : IDisposable
                 break;
         }
         if (path == null || !File.Exists(path)) { res.StatusCode = 502; return; }
-        SendFile(ctx, path, ScrolllerRelay.ContentTypeFor(url!), ScrolllerNoStoreCacheControl, noCachePragma: true);
+        await SendFileAsync(ctx, path, ScrolllerRelay.ContentTypeFor(url!), ScrolllerNoStoreCacheControl, noCachePragma: true).ConfigureAwait(false);
+    }
+
+    static bool IsClientDisconnect(Exception ex) =>
+        ex is HttpListenerException or IOException or OperationCanceledException or ObjectDisposedException;
+
+    internal static bool IsChromiumUserAgent(string? userAgent) =>
+        !string.IsNullOrEmpty(userAgent)
+        && (userAgent.Contains("Chrome/", StringComparison.OrdinalIgnoreCase)
+            || userAgent.Contains("Chromium/", StringComparison.OrdinalIgnoreCase)
+            || userAgent.Contains("Edg/", StringComparison.OrdinalIgnoreCase));
+
+    internal static bool IsVideoContentType(string? contentType) =>
+        !string.IsNullOrEmpty(contentType)
+        && contentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Applies the Chromium/WebView2 open-ended range slice cap for large video streams while leaving
+    /// explicit slices, non-video files, and WebKitGTK/GStreamer open-ended ranges untouched.</summary>
+    internal static (long From, long To, bool Capped) CapRangeForClient(
+        long from, long to, bool openEnded, string? contentType, string? userAgent,
+        long capBytes = VideoOpenRangeCapBytes)
+    {
+        if (openEnded && capBytes > 0 && IsVideoContentType(contentType) && IsChromiumUserAgent(userAgent)
+            && to - from + 1 > capBytes)
+            return (from, from + capBytes - 1, true);
+        return (from, to, false);
     }
 
     /// <summary>Streams one file (or the one byte range asked for) with the house headers.</summary>
-    void SendFile(HttpListenerContext ctx, string path, string contentType, string cacheControl, bool noCachePragma = false)
+    async Task SendFileAsync(HttpListenerContext ctx, string path, string contentType, string cacheControl, bool noCachePragma = false)
     {
         var req = ctx.Request;
         var res = ctx.Response;
@@ -464,34 +504,52 @@ public sealed class WebAssetServer : IDisposable
         if (RainAssetsRoot != null && path == Path.Combine(_root, "rain-wardrobe", "host-bridge.js"))
         {
             var bytes = Encoding.UTF8.GetBytes(RainWardrobeHost.CarrierPrelude + File.ReadAllText(path).Replace("https://ccp.rain-assets/", "/ccp.rain-assets/", StringComparison.Ordinal));
-            res.ContentLength64 = bytes.Length; if (req.HttpMethod == "GET") res.OutputStream.Write(bytes); return;
+            res.ContentLength64 = bytes.Length;
+            if (req.HttpMethod == "GET") await res.OutputStream.WriteAsync(bytes, _closing.Token).ConfigureAwait(false);
+            return;
         }
         if (RewriteArcademySpiralScript(path) is { } rewritten)
         {
             var bytes = Encoding.UTF8.GetBytes(rewritten);
-            res.ContentLength64 = bytes.Length; if (req.HttpMethod == "GET") res.OutputStream.Write(bytes); return;
+            res.ContentLength64 = bytes.Length;
+            if (req.HttpMethod == "GET") await res.OutputStream.WriteAsync(bytes, _closing.Token).ConfigureAwait(false);
+            return;
         }
-        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+            bufferSize: 81920, useAsync: true);
         long from = 0, to = file.Length - 1;
+        bool cappedForChromium = false;
         // One bytes=a-b / a- / -n range (what a media element asks for to seek, as WebView2's virtual host
         // answers it): 206 with just that slice, 416 when it lies past the end; anything else gets the whole file.
-        if (ParseRange(req.Headers["Range"], file.Length) is { } r)
+        if (ParseRange(req.Headers["Range"], file.Length, out bool openEnded) is { } r)
         {
             if (r.From < 0) { res.StatusCode = 416; res.Headers.Add("Content-Range", $"bytes */{file.Length}"); return; }
-            (from, to) = r;
+            (from, to, cappedForChromium) = CapRangeForClient(r.From, r.To, openEnded, contentType, req.UserAgent);
             res.StatusCode = 206;
             res.Headers.Add("Content-Range", $"bytes {from}-{to}/{file.Length}");
         }
-        res.ContentLength64 = to - from + 1;
+        long total = to - from + 1;
+        res.ContentLength64 = total;
         if (req.HttpMethod != "GET") return;
         file.Position = from;
+        bool paceVideo = !cappedForChromium && IsVideoContentType(contentType) && total > VideoPaceBurstBytes;
+        var sw = paceVideo ? System.Diagnostics.Stopwatch.StartNew() : null;
         var buf = new byte[81920];
-        for (long left = to - from + 1; left > 0;)
+        long sent = 0;
+        for (long left = total; left > 0;)
         {
-            int n = file.Read(buf, 0, (int)Math.Min(buf.Length, left));
+            int n = await file.ReadAsync(buf.AsMemory(0, (int)Math.Min(buf.Length, left)), _closing.Token).ConfigureAwait(false);
             if (n <= 0) break;
-            res.OutputStream.Write(buf, 0, n);
+            await res.OutputStream.WriteAsync(buf.AsMemory(0, n), _closing.Token).ConfigureAwait(false);
             left -= n;
+            sent += n;
+            if (sw != null && sent > VideoPaceBurstBytes)
+            {
+                double targetMs = (sent - VideoPaceBurstBytes) * 1000.0 / VideoPaceBytesPerSec;
+                int delayMs = (int)(targetMs - sw.Elapsed.TotalMilliseconds);
+                if (delayMs >= 10)
+                    await Task.Delay(Math.Min(delayMs, 50), _closing.Token).ConfigureAwait(false);
+            }
         }
     }
 
@@ -569,8 +627,12 @@ public sealed class WebAssetServer : IDisposable
     internal static string CacheControlFor(string path) => DtrhRemoteMedia.IsCopyFile(path) ? "no-store" : "no-cache";
 
     /// <summary>A single byte range, clamped to the file; (-1,-1) = unsatisfiable; null = absent or not one range.</summary>
-    internal static (long From, long To)? ParseRange(string? header, long length)
+    internal static (long From, long To)? ParseRange(string? header, long length) =>
+        ParseRange(header, length, out _);
+
+    internal static (long From, long To)? ParseRange(string? header, long length, out bool openEnded)
     {
+        openEnded = false;
         if (header == null || !header.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase)) return null;
         var spec = header[6..].Trim();
         int dash = spec.IndexOf('-');
@@ -583,7 +645,14 @@ public sealed class WebAssetServer : IDisposable
         }
         if (!long.TryParse(a, out var from) || from < 0) return null;
         long to = length - 1;
-        if (b.Length > 0 && (!long.TryParse(b, out to) || to < from)) return null;
+        if (b.Length > 0)
+        {
+            if (!long.TryParse(b, out to) || to < from) return null;
+        }
+        else
+        {
+            openEnded = true;
+        }
         if (from >= length) return (-1, -1);
         return (from, Math.Min(to, length - 1));
     }
