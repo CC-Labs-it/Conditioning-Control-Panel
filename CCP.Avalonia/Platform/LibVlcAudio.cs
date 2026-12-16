@@ -650,19 +650,26 @@ namespace ConditioningControlPanel.Avalonia.Platform
         }
 
         internal static Action<MediaPlayer>? ConfigureLoopVoice;
+        /// <summary>Test seam: runs on every non-looping voice before it plays.</summary>
+        internal static Action<MediaPlayer>? ConfigureVoice;
         internal static Action? BeforeLoopPlay;
         private Voice NewVoice(string path, Action onEnded, bool loop = false)
         {
-            var media = new Media(_vlc, path, FromType.FromPath);
-            media.AddOption(NoVideo);
+            // Windows: the same silent tail as a one-shot, or the clip loses its last ~1.1 s. A loop keeps LibVLC's
+            // decoder: its next copy starts before this one ends, so nothing audible is left to flush.
+            var clip = !loop && TailOneShots() ? TailedClipInput.TryOpen(path) : null;
+            Media media;
+            if (clip != null) media = new Media(_vlc, clip, clip.MediaOptions());
+            else { media = new Media(_vlc, path, FromType.FromPath); media.AddOption(NoVideo); }
             var player = new MediaPlayer(media);
-            if (loop) ConfigureLoopVoice?.Invoke(player);
-            return new Voice(player, media, onEnded);
+            if (loop) ConfigureLoopVoice?.Invoke(player); else ConfigureVoice?.Invoke(player);
+            return new Voice(player, media, onEnded, clip, clip?.ClipLength ?? default);
         }
 
         internal static Action<MediaPlayer> RouteVoice = ApplyPreferredDevice;
 
-        private sealed class Voice(MediaPlayer player, Media media, Action onEnded) : IPreparedVoice, ILoopCopy
+        // owned: the clip's input, disposed after its player. clipLength: its length when LibVLC cannot tell (raw samples).
+        private sealed class Voice(MediaPlayer player, Media media, Action onEnded, IDisposable? owned = null, TimeSpan clipLength = default) : IPreparedVoice, ILoopCopy
         {
             Action<long>? ILoopCopy.Started { set => Started = value; }
             Action<long>? IPreparedVoice.Started { set => Started = value; }
@@ -696,7 +703,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                             lock (player)
                             {
                                 if (_done != 0) return;
-                                if (first) length = Math.Max(0, player.Length);
+                                if (first) length = player.Length is > 0 and var known ? known : (long)clipLength.TotalMilliseconds;
                                 if (_pauseRequested && player.IsPlaying) player.SetPause(true);
                             }
                             if (first) Fire(() => Started?.Invoke(length));
@@ -737,7 +744,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 // Never dispose a player from inside its own libvlc event: that deadlocks.
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
-                    try { lock (player) { player.Stop(); player.Dispose(); } media.Dispose(); }
+                    try { lock (player) { player.Stop(); player.Dispose(); } media.Dispose(); owned?.Dispose(); }
                     catch (Exception ex) { Log.Debug(ex, "[Audio] mindwipe dispose"); }
                     Fire(onEnded);
                 });

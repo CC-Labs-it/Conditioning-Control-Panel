@@ -4,11 +4,12 @@ namespace ConditioningControlPanel
     public static class ReleaseNotes
     {
         public const string Current =
-            "v7.4.8 - The Naughty List\n" +
+            "v7.4.9 - The Naughty List\n" +
             "\n" +
             "this one is the big tidy-up after the tester rounds, with the Dressing Room growing a few new tricks on the side. the new things come first, and everything 7.4.7 and the 7.4.6 pre-release brought is recapped under them for anyone who skipped them.\n" +
             "\n" +
-            "NEW IN 7.4.8\n" +
+            "NEW IN 7.4.9\n" +
+            "- CCP was rebuilt from the inside for this version, which makes it run smoother. your progress, settings and media stay where they are, and the websites you open inside CCP will ask you to sign in once more.\n" +
             "- Lockdown no longer freezes the app when a mandatory video ends, and if the app's windows ever stop answering for 15 seconds during a Lockdown, the Lockdown ends by itself and every effect and sound stops.\n" +
             "- the lock card stays on top while effects run instead of flashing, and the companion tube no longer flickers during a Deeper video.\n" +
             "- the Dressing Room saves whole outfits in slots, lets each mod keep its own 3D outfit, takes a photo of your look, frames the feet and filters to the items you own. any mod can now wear the 3D avatar in its tube, from the Customise window.\n" +
@@ -26,7 +27,7 @@ namespace ConditioningControlPanel
             "- most clothes in the Dressing Room take a colour of your choice, and the skin tone now reaches her palms and the soles of her feet.\n" +
             "- you can turn the 3D avatar in the tube by dragging her sideways, and she reacts when you click her head, face, tummy or legs. to move a detached tube, drag the glass or the title.\n" +
             "- in the Dressing Room, her hands, stance, hair and heels sit better on the clothes, what she wears is listed in one column, and the tube fills with smoke while she changes.\n" +
-            "- short voice lines play to their last word on Windows.\n" +
+            "- voice lines, mantra chants and the sounds in Deeper play to their last word on Windows.\n" +
             "- in the Deeper player, blink rules work in the first video opened after the app starts.\n" +
             "- when several sounds lower other apps at once, the other apps come back to their own volume when the last sound ends.\n" +
             "- the delete account warning says in capitals that there is no undo.\n" +
