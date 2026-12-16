@@ -40,6 +40,25 @@ public sealed class LobbyPollTests {
         b.Dispose(); Assert.False(timer.Running);
     }
     [Fact]
+    public void BadgeLeasePollsEveryTwoMinutesAndSkipsAFreshRound() {
+        // WPF LobbyService.WatchBadge/Unwatch (LobbyService.cs:111-148): 2 min pace, no round when fresh.
+        var timer = new Timer(); var calls = 0; long now = 1_000_000;
+        using var lobby = new LobbyPoll(timer, () => true, () => Array.Empty<Friend>(),
+            () => { calls++; return Task.FromResult(PbpLobbyReply.Empty); },
+            () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true))) { NowMs = () => now };
+        var badge = lobby.WatchBadge();
+        Assert.True(timer.Running); Assert.Equal(LobbyPollPlan.Badge, timer.Interval);
+        Assert.Equal(1, calls); Assert.Equal(LobbyPollPlan.Badge, timer.Interval);
+        badge.Dispose(); Assert.False(timer.Running);
+        now += 60_000; badge = lobby.WatchBadge();
+        Assert.True(timer.Running); Assert.Equal(1, calls);
+        var full = lobby.Watch(); Assert.Equal(LobbyPollPlan.Base, timer.Interval); Assert.Equal(2, calls);
+        full.Dispose(); Assert.True(timer.Running); Assert.Equal(LobbyPollPlan.Badge, timer.Interval);
+        timer.Fire(); Assert.Equal(3, calls);
+        badge.Dispose(); Assert.False(timer.Running);
+    }
+    [Fact]
     public async Task ConcurrentWatchersShareRoundMergeAllSourcesAndBackoffResets() {
         var timer = new Timer();
         var pending = new TaskCompletionSource<PbpLobbyReply>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -115,6 +134,7 @@ public sealed class LobbyPollTests {
     private sealed class DirectoryHandler : HttpMessageHandler {
         public bool Fail;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) {
+            Assert.Equal(HttpMethod.Get, request.Method);
             Assert.Equal("/v2/directory/list", request.RequestUri!.AbsolutePath);
             Assert.Equal("caller", Assert.Single(request.Headers.GetValues("X-Caller-Unified-Id")));
             Assert.Equal("test-token", Assert.Single(request.Headers.GetValues("X-Auth-Token")));

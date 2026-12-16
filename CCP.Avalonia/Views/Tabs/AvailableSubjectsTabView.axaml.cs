@@ -29,9 +29,11 @@ public partial class AvailableSubjectsTabView : UserControl
     internal Func<LobbyGates> ReadGates = () => LobbyGates.From(Platform.FriendsHead.Identity() != null,
         TierGate.HasPremium, TierGate.RequiresPremium(Loc.Get("tab_remote_control"), "remote").Allowed);
     internal Func<LobbyPoll>? CreateLobby;
+    internal Func<LobbyPoll> GetLobby = Platform.LobbyHead.Get;
     // Prime gate and the Linux race card live behind GameWindow.LaunchFriendRace (owner B2).
     internal Action<string> OpenRace = room => GameWindow.LaunchFriendRace(room);
     private LobbyPoll? _lobby;
+    private bool _ownsLobby;
     private IDisposable? _lease;
     private LobbySnapshot _snapshot = LobbySnapshot.Empty;
     // Stable sources: a show, an entitlement refresh or a poll with unchanged data rebuilds nothing,
@@ -57,8 +59,11 @@ public partial class AvailableSubjectsTabView : UserControl
         {
             if (_lobby == null)
             {
-                _lobby = CreateLobby?.Invoke() ?? BuildLobby();
+                _ownsLobby = CreateLobby != null;
+                _lobby = CreateLobby?.Invoke() ?? GetLobby();
                 _lobby.Changed += OnLobbyChanged;
+                // The shared poll may already hold rows (rail lease): paint them through the diff, not around it.
+                OnLobbyChanged(_lobby.Snapshot);
             }
             Repaint();
             SyncWatch();
@@ -68,21 +73,17 @@ public partial class AvailableSubjectsTabView : UserControl
         Unloaded += (_, _) =>
         {
             _lease?.Dispose(); _lease = null;
-            if (_lobby != null) { _lobby.Changed -= OnLobbyChanged; _lobby.Dispose(); _lobby = null; }
+            if (_lobby != null)
+            {
+                _lobby.Changed -= OnLobbyChanged;
+                if (_ownsLobby) _lobby.Dispose();
+                _lobby = null;
+            }
             SubjectsAmbientFx.Stop();
         };
     }
-    internal static LobbyPoll BuildLobby()
-    {
-        var remote = new RemoteLobbyApi();
-        return new LobbyPoll(new Platform.FriendsHead.Timer(),
-            () => Platform.FriendsHead.Identity() != null,
-            () => Platform.FriendsHead.Service?.Snapshot.Friends ?? Array.Empty<Friend>(),
-            () => new PbpLobbyApi().FetchAsync(), () => GoonOpenTables.RefreshAsync(), () => remote.FetchAsync(),
-            () => LobbyWire.DefaultBaseUrl() is { } url
-                ? new RaceOpenApi(identity: LobbyWire.DefaultIdentity, baseUrl: url).FetchAsync()
-                : Task.FromResult(RaceOpenReply.Empty));
-    }
+    // The launcher still owns its own poll; the page and rail share LobbyHead (WPF App.Lobby).
+    internal static LobbyPoll BuildLobby() => Platform.LobbyHead.Create();
 
     private void SyncWatch()
     {
