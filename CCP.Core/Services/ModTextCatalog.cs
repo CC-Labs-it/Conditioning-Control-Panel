@@ -93,7 +93,7 @@ namespace ConditioningControlPanel.Services
             void Area(Action read)
             {
                 try { read(); }
-                catch (Exception ex) { App.Logger?.Debug("ModTextCatalog: an area was skipped: {E}", ex.Message); }
+                catch (Exception ex) { Serilog.Log.Debug("ModTextCatalog: an area was skipped: {E}", ex.Message); }
             }
 
             Area(() =>
@@ -169,16 +169,18 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>
         /// Search used by the browser: every word of the query must appear (ignoring case) in the
-        /// text, the source or the group name. An empty query matches everything.
+        /// text, the source, the group name or the displayed (translated) <paramref name="labels"/>.
+        /// An empty query matches everything.
         /// </summary>
-        public static bool Matches(ModTextEntry entry, string? query)
+        public static bool Matches(ModTextEntry entry, string? query, Func<ModTextEntry, string>? labels = null)
         {
             if (string.IsNullOrWhiteSpace(query)) return true;
             foreach (var word in query.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             {
                 if (entry.Text.IndexOf(word, StringComparison.OrdinalIgnoreCase) < 0
                     && entry.Source.IndexOf(word, StringComparison.OrdinalIgnoreCase) < 0
-                    && entry.Group.IndexOf(word, StringComparison.OrdinalIgnoreCase) < 0)
+                    && entry.Group.IndexOf(word, StringComparison.OrdinalIgnoreCase) < 0
+                    && (labels == null || labels(entry).IndexOf(word, StringComparison.OrdinalIgnoreCase) < 0))
                     return false;
             }
             return true;
@@ -192,7 +194,7 @@ namespace ConditioningControlPanel.Services
         /// flavour, even when those texts do not contain the query. Every other matching entry
         /// follows in its usual group; a text is never listed twice.
         /// </summary>
-        public static IReadOnlyList<ModTextEntry> Search(IReadOnlyList<ModTextEntry> entries, string? query)
+        public static IReadOnlyList<ModTextEntry> Search(IReadOnlyList<ModTextEntry> entries, string? query, Func<ModTextEntry, string>? labels = null)
         {
             if (string.IsNullOrWhiteSpace(query)) return entries;
             var words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -207,7 +209,7 @@ namespace ConditioningControlPanel.Services
             foreach (var name in entries)
             {
                 if (name.SkillId == null || name.Source != SkillName) continue;
-                if (!Matches(name, query)) continue;
+                if (!Matches(name, query, labels)) continue;
                 if (!words.Any(w => name.Text.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0)) continue;
 
                 var group = SkillGroup(name.Text);
@@ -216,7 +218,7 @@ namespace ConditioningControlPanel.Services
             }
 
             foreach (var e in entries)
-                if (Matches(e, query) && shown.Add(e.Text)) result.Add(e);
+                if (Matches(e, query, labels) && shown.Add(e.Text)) result.Add(e);
 
             return result;
         }
@@ -234,21 +236,24 @@ namespace ConditioningControlPanel.Services
         /// The "Export list" file: a short how-to, then one section per group with one original
         /// text per line, exactly as it must be typed into a replacement.
         /// </summary>
-        public static string ToExportText(IReadOnlyList<ModTextEntry> entries, string? appVersion)
+        public static string ToExportText(IReadOnlyList<ModTextEntry> entries, string? appVersion,
+            Func<string, string>? localize = null, Func<string, string>? groupName = null)
         {
+            string Caption(string key, string fallback) => localize?.Invoke(key) ?? fallback;
             var sb = new StringBuilder();
-            sb.AppendLine("Conditioning Control Panel - original texts for mod text replacements");
-            if (!string.IsNullOrWhiteSpace(appVersion)) sb.AppendLine("App version: " + appVersion);
-            sb.AppendLine($"{entries.Count} texts. Matching is exact and case-sensitive; longer texts are replaced first.");
-            sb.AppendLine("Copy a whole line into the left box of a replacement in the Mod Creator, or use it as a key in");
-            sb.AppendLine("\"textReplacements\" in mod.json. Any other text shown in the app can be matched too.");
+            sb.AppendLine(Caption("mod_text_file_title", "Conditioning Control Panel - original texts for mod text replacements"));
+            if (!string.IsNullOrWhiteSpace(appVersion))
+                sb.AppendLine(string.Format(Caption("mod_text_file_version", "App version: {0}"), appVersion));
+            sb.AppendLine(string.Format(Caption("mod_text_file_count", "{0} texts. Matching is exact and case-sensitive; longer texts are replaced first."), entries.Count));
+            sb.AppendLine(Caption("mod_text_file_howto", "Copy a whole line into the left box of a replacement in the Mod Creator, or use it as a key in"));
+            sb.AppendLine(Caption("mod_text_file_json", "\"textReplacements\" in mod.json. Any other text shown in the app can be matched too."));
 
             foreach (var group in Groups)
             {
                 var rows = entries.Where(e => e.Group == group).ToList();
                 if (rows.Count == 0) continue;
                 sb.AppendLine();
-                sb.AppendLine($"== {group} ({rows.Count}) ==");
+                sb.AppendLine($"== {groupName?.Invoke(group) ?? group} ({rows.Count}) ==");
                 foreach (var e in rows) sb.AppendLine(e.Text);
             }
             return sb.ToString();
