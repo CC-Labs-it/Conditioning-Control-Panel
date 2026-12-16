@@ -1,186 +1,455 @@
-/* ui/season-snow.js - a little settled snow on the counter and the shop tiles (lane S, Christmas update 2026-12-16, item 4,
- * seasonal; brief handoff-1216/tc-christmas/BRIEF.md). main.js loads this file ONLY in season (sim/season.js isChristmas),
- * so off season there is no element, no timer and no download.
+/* ui/season-snow.js - the game's Christmas snow (lane SNOW2, Christmas update round 2, 2026-12-16; brief
+ * handoff-1216/tc-christmas/BRIEF-2.md, owner: "snow ... that settles on things like the CCP", "the snow lane should copy
+ * the mechanics of the snow in the CCP"). main.js loads this file ONLY in season (sim/season.js isChristmas), so off
+ * season there is no element, no timer, no frame and no download.
  *
- * What it does: one small cap of snow sits on the top edge of each shop tile (inside it, under the tile's own clip) and on
- * the counter (on top of it). The caps build up in a few slow steps, unevenly, one shared timer every STEP_MS; a tap on a
- * tile or on the counter knocks that one off with a small puff, and it builds again. No falling snow anywhere: on a phone the
- * brief forbids it, and on a desktop it would be the only thing here that works while nothing changes.
+ * It copies CCP's winter snow (Services/Season, release 7.4.7): settled snow on the top edges of things as a height map
+ * that flakes melt into and that slumps (ui/season-snow-ledge.js), falling snow in three layers with curl-noise air, gust
+ * fronts and the pointer's wake (ui/season-snow-fall.js), the hover furrow, the press knock with chunks that bounce onto
+ * the ledge below, puffs, dust and a wobble (ui/season-snow-scene.js), drawn on ONE canvas (ui/season-snow-paint.js).
  *
- * Cost: no frame loop and no layout read while nothing changes. A cap is a child of its tile, so it moves and appears with
- * the tile for free; the phone's Shop sheet and strip copy the shop's own tiles (ui/phone-shop.js, ui/phone-ups.js), so the
- * copies carry the cap too, and the cap's key (data-k) keeps every copy of one tile in step. New tiles are found by a
- * childList MutationObserver on the shop's three tile boxes. One rect read per puff, on a tap only.
+ * Where it sits: inside #world at z-index 64, so it leans with Page Tilt like everything it lands on; over the docked toys
+ * (rails 62, l-over 60/63), the stage and the shop; under the effects layer (65), toasts (70), the ending fade (80), the
+ * endings (85), and the cards, pause card and Sticker Book (fixed outside the world, 90 to 96). While the phone's Shop
+ * sheet is open it lifts to 87, just over that sheet, and then carries only the sheet's own tiles and no snowfall.
  *
- * Gentle visuals and reduced motion: the caps only fade (no growth, no puff), 400 ms or longer. A hidden page, the pause
- * card, a suspend and the end freeze the build. No sound. */
+ * What takes snow (the walk, like CCP SnowEdges): the counter (on its Score Heat card when there is one), the shop tiles
+ * (desktop rows and the phone sheet and strip), and the docked things with a clear top edge (pictures, ad cards, the radio
+ * and podcast pills, toy windows): the outermost child of a dock body with a visible face, never a round one. An edge
+ * leaves when its element leaves or hides; an edge covered by something else stands down. A phone keeps PHONE_EDGES.
+ * Every pile stays ABOVE its edge (heights are never negative) and never reaches into the thing above it (room cap).
+ *
+ * Cost: one 30 fps frame clock (requestAnimationFrame, skipping frames), stopped on a hidden page, while paused,
+ * suspended, stopped or in an ending, and never run under gentle visuals or reduced motion (there the caps are still,
+ * re-drawn once every 4 s as they build, and a press fades the snow off over 0.6 s). No layout read per frame: edges are
+ * measured on a walk every 1.2 s (0.4 s after the shop changes), on a resize and on a scroll (one scrollTop read).
+ * Presses are passive listeners and never swallow the press: the thing pressed still does its own job.
+ *
+ * The seam for other lanes (director, 2026-12-16): every knock (a press or the hover furrow) that moves snow off sends ONE
+ * window event 'tc:snow-knocked' { amount, press, x, y }: amount = the snow that fell as a share of one full pile (summed
+ * when it is more), press true for a tap or click, x and y the viewport point in CSS px. Nothing is paid or counted here.
+ * No sound. */
 
-/** One build step every STEP_MS of visible, unpaused play; MAX steps make a full cap. */
-export const SNOW_STEP_MS = 15000;
-export const SNOW_MAX = 4;
-/** Each step, a cap grows with this chance, so the tiles never fill in lockstep. */
-export const SNOW_GROW_CHANCE = 0.6;
-/** The shop's tile boxes (index.html #shop). */
-export const SNOW_BOXES = Object.freeze(['goal', 'rows', 'more']);
-export const COUNTER_KEY = 'counter';
+import { canvasDpr, viewSize, worldTurn, unturn, untiltRect, tuneHost, PHONE_SHELL, LITE } from './perf.js';
+import { seeded, fullSum } from './season-snow-ledge.js';
+import * as Sc from './season-snow-scene.js';
+import { buildAtlas, paintFrame } from './season-snow-paint.js';
 
-/** The key a tile's cap is kept under: the same one the phone copies use (ui/phone-shop.js keyOf). '' = no stable key. */
+export const SNOW_EVENT = 'tc:snow-knocked';
+/** The frame clock: at most this many frames a second. */
+export const SNOW_FPS = 30;
+/** CCP WinterLayer.WalkEvery: how often the page is walked for edges (s); a layout hint brings it within LAYOUT_WALK. */
+export const WALK_EVERY = 1.2, LAYOUT_WALK = 0.4;
+/** Calm (gentle visuals, reduced motion): the still caps are stepped and re-drawn this often (CCP QuietWalkEvery). */
+export const CALM_EVERY = 4;
+/** A press fades the snow off over this long when calm (300 ms or longer by the house rule). */
+export const CALM_FADE = 0.6;
+/** Live edges at most: a phone, everything else (CCP SnowEdges.MaxEdges is 160 for a whole window). */
+export const PHONE_EDGES = 12, DESK_EDGES = 40;
+/** Smallest thing that carries snow by itself (CCP SnowEdges.MinWidth 40); the counter always does. */
+export const MIN_W = 40, MIN_H = 24;
+/** Falling snow per band on a phone, against CCP's per-megapixel counts (1 = CCP's own). Set by the bench, see BRIEF-2 notes. */
+export const PHONE_BANDS = Object.freeze({ dust: 1, plane: 1, close: 1 });
+export const DESK_BANDS = Object.freeze({ dust: 1, plane: 1, close: 1 });
+/** The phone Shop sheet's z-index (ui/phone-shell.js: sheet 85, #shop 86); the canvas goes just over it. */
+export const Z_PAGE = 64, Z_SHEET = 87;
+
+export const TILE_SEL = '#goal > .row, #rows > .row, #more > .row, #ck-shopgrid > .row, #ck-ups > .row';
+export const SHEET_TILE_SEL = '#ck-shopgrid > .row, #ck-ups > .row';
+export const DOCK_SEL = '.dk:not(.min):not(.door) > .dk-b';
+/** Where a press is never a knock: cards, the pause card, the Sticker Book, the controls and the tab bars. */
+const NOT_A_KNOCK = '#cards, .backdrop, #pause, #sticker-book, #game-controls, #phone-tabs, #dock-strip, #ck-strip';
+/** Hits that do not cover an edge: the page's own backgrounds. */
+const BACKGROUND = '#l-back, #l-wash, #l-screens, #page, #stage, #shop';
+
+/** The share of one full pile that `removed` (height summed over cells) is. Pure. */
+export const knockShare = (l, removed) => Math.max(0, removed) / fullSum(l);
+
+/** The detail of one knock event: the four fields of the contract, or null when no snow fell. Pure. */
+export function knockDetail(amount, press, x, y) {
+  if (!(amount > 0.0005)) return null;
+  return { amount: Math.round(amount * 10000) / 10000, press: !!press, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 };
+}
+
+/** Free room above an edge: the gap to the nearest other edge box above that overlaps it sideways. Pure. */
+export function roomAbove(box, others, cap = 64) {
+  let room = cap;
+  for (const o of others) {
+    if (o === box || o.bottom > box.top + 2 || o.bottom < box.top - cap) continue;
+    const ov = Math.min(o.right, box.right) - Math.max(o.left, box.left);
+    if (ov < Math.min(o.right - o.left, box.right - box.left) * 0.3) continue;
+    room = Math.min(room, box.top - o.bottom - 2);
+  }
+  return Math.max(0, room);
+}
+
+/** Which edges stay when there are more than `max`: the counter, then shop tiles, then the biggest things. Pure. */
+export function pickEdges(cands, max) {
+  const rank = (c) => (c.kind === 'counter' ? 0 : c.kind === 'tile' ? 1 : 2);
+  return [...cands].sort((a, b) => rank(a) - rank(b) || (b.w * b.h) - (a.w * a.h)).slice(0, max);
+}
+
+/** The key a tile's snow is kept under (the same one the phone copies use, ui/phone-shop.js keyOf). '' = no stable key. */
 export function snowKey(el) {
   const d = el?.dataset || {};
   return d.id || d.next || (el?.id === 'locked-tile' ? 'locked-tile' : '');
 }
 
-/** One build step over `levels` (key -> 0..SNOW_MAX), in place. rand() in [0,1). Answers the keys that changed. */
-export function stepLevels(levels, rand = Math.random) {
-  const changed = [];
-  for (const [k, v] of levels) {
-    if (v >= SNOW_MAX || rand() >= SNOW_GROW_CHANCE) continue;
-    levels.set(k, v + 1);
-    changed.push(k);
-  }
-  return changed;
-}
+/** A 30-a-second gate over a 60 Hz (or faster) frame clock. Pure. */
+export const frameDue = (t, last, fps = SNOW_FPS) => !last || t - last >= 1000 / fps - 2;
 
-/** Is anything still to build? */
-export const stillBuilding = (levels) => [...levels.values()].some((v) => v < SNOW_MAX);
-
-/* Hand-drawn caps: white with a blue shade (deeper on the tiles, so the cap keeps an edge on a yellow tile), lumps of uneven size. TILE hangs down from a tile's top edge; TOP sits on
-   the counter's top edge. Both repeat along the edge; each cap starts its pattern at its own offset. */
-const TILE_SVG = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 156 9' preserveAspectRatio='none'><path fill='%238fb0d8' d='M0 0H156V4.4C153.83 4.43 147.33 4.2 143 4.6C138.67 5 134.33 6.9 130 6.8C125.67 6.7 121.33 4.23 117 4C112.67 3.77 108.33 4.67 104 5.4C99.67 6.13 95.33 8.47 91 8.4C86.67 8.33 82.33 5.77 78 5C73.67 4.23 69.33 3.57 65 3.8C60.67 4.03 56.33 5.77 52 6.4C47.67 7.03 43.33 7.97 39 7.6C34.67 7.23 30.33 4.5 26 4.2C21.67 3.9 17.33 5.77 13 5.8C8.67 5.83 2.17 4.63 0 4.4Z'/><path fill='%23fbfdff' d='M0 0H156V3C153.83 3.03 147.33 2.8 143 3.2C138.67 3.6 134.33 5.5 130 5.4C125.67 5.3 121.33 2.83 117 2.6C112.67 2.37 108.33 3.27 104 4C99.67 4.73 95.33 7.07 91 7C86.67 6.93 82.33 4.37 78 3.6C73.67 2.83 69.33 2.17 65 2.4C60.67 2.63 56.33 4.37 52 5C47.67 5.63 43.33 6.57 39 6.2C34.67 5.83 30.33 3.1 26 2.8C21.67 2.5 17.33 4.37 13 4.4C8.67 4.43 2.17 3.23 0 3Z'/></svg>`;
-const TOP_SVG = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 156 9' preserveAspectRatio='none'><path fill='%23c4d8ee' d='M0 9V6C2.17 5.77 8.67 4.57 13 4.6C17.33 4.63 21.67 6.5 26 6.2C30.33 5.9 34.67 3.17 39 2.8C43.33 2.43 47.67 3.37 52 4C56.33 4.63 60.67 6.37 65 6.6C69.33 6.83 73.67 6.17 78 5.4C82.33 4.63 86.67 2.07 91 2C95.33 1.93 99.67 4.27 104 5C108.33 5.73 112.67 6.63 117 6.4C121.33 6.17 125.67 3.7 130 3.6C134.33 3.5 138.67 5.4 143 5.8C147.33 6.2 153.83 5.97 156 6V9Z'/><path fill='%23fbfdff' d='M0 7.2V6C2.17 5.77 8.67 4.57 13 4.6C17.33 4.63 21.67 6.5 26 6.2C30.33 5.9 34.67 3.17 39 2.8C43.33 2.43 47.67 3.37 52 4C56.33 4.63 60.67 6.37 65 6.6C69.33 6.83 73.67 6.17 78 5.4C82.33 4.63 86.67 2.07 91 2C95.33 1.93 99.67 4.27 104 5C108.33 5.73 112.67 6.63 117 6.4C121.33 6.17 125.67 3.7 130 3.6C134.33 3.5 138.67 5.4 143 5.8C147.33 6.2 153.83 5.97 156 6V7.2Z'/></svg>`;
-const url = (svg) => `url("data:image/svg+xml;charset=utf-8,${svg.replace(/"/g, "'")}")`;
-
-export const SNOW_CSS = `
-/* lane S, Christmas update item 4 (ui/season-snow.js): settled snow, in season only */
-.tc-snow { position: absolute; left: 0; right: 0; top: 0; height: 7px; z-index: 2; pointer-events: none; background: ${url(TILE_SVG)} repeat-x 0 0 / 156px 100%;
-  transform-origin: 50% 0; transform: scaleY(0); opacity: 0; transition: transform 1.8s ease-out, opacity 1.8s ease-out; }
-.tc-snow[data-snow="1"] { transform: scaleY(.45); opacity: 1; }
-.tc-snow[data-snow="2"] { transform: scaleY(.65); opacity: 1; }
-.tc-snow[data-snow="3"] { transform: scaleY(.85); opacity: 1; }
-.tc-snow[data-snow="4"] { transform: none; opacity: 1; }
-.tc-snow.knocked { transition: transform .32s ease-in, opacity .36s ease-in; }
-#counter > .tc-snow { top: auto; bottom: calc(100% - 2px); left: 8px; right: 8px; height: 7px; transform-origin: 50% 100%; background-image: ${url(TOP_SVG)}; }
-:where(#counter) { position: relative; }
-body.gentle .tc-snow, body.gentle .tc-snow.knocked { transform: none; transition: opacity .6s ease-in-out; }
-@media (prefers-reduced-motion: reduce) { .tc-snow, .tc-snow.knocked { transform: none; transition: opacity .6s ease-in-out; } }
-.tc-snow-puff { position: fixed; z-index: 120; width: var(--s); height: var(--s); margin: calc(var(--s) / -2) 0 0 calc(var(--s) / -2); border-radius: 50%;
-  background: #fbfdff; box-shadow: 0 1px 0 #c4d8ee; pointer-events: none; }
+const CSS = `
+/* lane SNOW2, Christmas update round 2 (ui/season-snow.js): the snow's one canvas, in season only */
+#tc-snow { position: absolute; left: 0; top: 0; z-index: ${Z_PAGE}; pointer-events: none; opacity: 1; transition: opacity 1s ease-in-out; }
+#tc-snow.tc-snow-sheet { z-index: ${Z_SHEET}; }
+#tc-snow.tc-snow-off { opacity: 0; }
 `;
 
 /**
- * Starts the snow. gentle(): the game's gentle visuals; frozen(): paused, suspended or stopped. Answers { stop } (a dev
- * door and the tests), or null without a document.
+ * Starts the snow. gentle(): the game's gentle visuals; frozen(): paused, suspended or stopped. Answers
+ * { stop, scene, walk, running } (a dev door and the tests), or null without a document.
  */
 export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultView, gentle = () => false, frozen = () => false, rand = Math.random } = {}) {
-  if (!doc?.body || doc.getElementById('tc-snow-css')) return null;
+  if (!doc?.body || doc.getElementById('tc-snow')) return null;
+  const world = doc.getElementById('world') || doc.body;
   const style = doc.createElement('style');
   style.id = 'tc-snow-css';
-  style.textContent = SNOW_CSS;
+  style.textContent = CSS;
   doc.head.appendChild(style);
+  const canvas = doc.createElement('canvas');
+  canvas.id = 'tc-snow';
+  canvas.className = 'tc-snow-off';   // fades in (1 s) once the first frame is drawn
+  canvas.setAttribute('aria-hidden', 'true');
+  canvas.setAttribute('data-seat-free', '');   // ui/live-budget.js: its cost is gated here (and benched), never held mid-air
+  world.insertBefore(canvas, doc.getElementById('l-fx') || null);
+  const g = canvas.getContext('2d');
+  const atlas = buildAtlas(doc);
+  const phone = PHONE_SHELL || LITE;
+  const r = seeded(Math.floor(rand() * 2 ** 31) + 1);
+  const scene = Sc.createScene({ rand: r, now: 0, bands: phone ? PHONE_BANDS : DESK_BANDS, caps: phone ? Sc.JUICE_CAPS_PHONE : Sc.JUICE_CAPS });
+  const reducedQ = win.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const calm = () => !!(gentle() || reducedQ?.matches);
+  const ending = () => doc.body.hasAttribute('data-tc-ending') || doc.body.hasAttribute('data-expo');
+  const sheetOpen = () => doc.documentElement.getAttribute('data-phone-sheet') === 'shop';
+  const clock = () => win.performance.now() / 1000;
 
-  const levels = new Map();   // key -> 0..SNOW_MAX
-  let unkeyed = 0, timer = 0, stopped = false;
-  const calm = () => gentle() || !!win?.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  let stopped = false, raf = 0, last = 0, poll = 0, calmTimer = 0, burstUntil = 0;
+  let w = 0, h = 0, dpr = 1, capsA = 0, lastWalk = -10, walkSoonAt = Infinity, turn = null, sheet = false;
+  const els = new Map();          // edge key -> element (the press target test and the drag test)
+  const clipEls = new WeakMap();  // a tile box -> its scrolling box
+  const scrollAt = new Map();     // a scrolling box -> its scrollTop at the last walk
+  const ptr = { inside: false, x: 0, y: 0, cx: 0, cy: 0, seq: 0, sent: 0, acc: 0 };
+  const drag = { el: null, x: 0, y: 0, moved: false };
 
-  function capFor(host, key) {
-    const cap = doc.createElement('span');
-    cap.className = 'tc-snow';
-    cap.setAttribute('aria-hidden', 'true');
-    cap.dataset.k = key;
-    cap.dataset.snow = String(levels.get(key) || 0);
-    cap.style.backgroundPositionX = `${-Math.floor(rand() * 156)}px`;   // uneven: each cap starts its lumps somewhere else
-    host.appendChild(cap);
-    return cap;
+  function size() {
+    const v = viewSize();
+    const d = canvasDpr(2);
+    if (v.w === w && v.h === h && d === dpr) return;
+    w = v.w; h = v.h; dpr = d;
+    canvas.width = Math.max(1, Math.round(w * dpr)); canvas.height = Math.max(1, Math.round(h * dpr));
+    canvas.style.width = `${w}px`; canvas.style.height = `${h}px`;
+    for (const l of scene.ledges) l.capVersion = -1;
   }
-  function decorate() {
-    for (const id of SNOW_BOXES) {
-      const box = doc.getElementById(id);
-      if (!box) continue;
-      for (const row of box.children) {
-        if (!row.classList?.contains('row') || row.querySelector(':scope > .tc-snow')) continue;
-        const key = snowKey(row) || `tile-${++unkeyed}`;
-        if (!levels.has(key)) levels.set(key, 0);
-        capFor(row, key);
+
+  /* ---- the edge registry (CCP SnowEdges.Find): found by a walk, dropped when the element leaves, hides or is covered ---- */
+  function clipOf(el) {
+    const box = el.parentElement;
+    if (!box) return null;
+    if (clipEls.has(box)) return clipEls.get(box);
+    let a = box, found = null;
+    for (let k = 0; a && a !== world && a !== doc.body && k < 8; k++, a = a.parentElement) {
+      const cs = win.getComputedStyle(a);
+      if (cs.overflowY !== 'visible' || cs.overflowX !== 'visible') { found = a; break; }
+    }
+    clipEls.set(box, found);
+    return found;
+  }
+  function visible(el) {
+    try { return el.checkVisibility ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : true; } catch { return true; }
+  }
+  /** The outermost face in a dock body: a visible background, border or picture, wide enough, not round. */
+  function faceOf(body) {
+    const q = [[body, 0]];
+    for (let i = 0; i < q.length && i < 30; i++) {
+      const [el, depth] = q[i];
+      if (el.tagName === 'CANVAS') continue;
+      const rr = el.getBoundingClientRect();
+      if (rr.width >= MIN_W && rr.height >= MIN_H) {
+        const cs = win.getComputedStyle(el);
+        const bg = /rgba?\(([^)]+)\)/.exec(cs.backgroundColor);
+        const parts = bg ? bg[1].split(',') : [];
+        const bgA = bg ? (parts.length > 3 ? parseFloat(parts[3]) : 1) : 0;
+        const bd = parseFloat(cs.borderTopWidth) >= 1 && cs.borderTopStyle !== 'none';
+        const pic = el.tagName === 'IMG' || el.tagName === 'VIDEO';
+        const face = pic || bgA >= 0.5 || (cs.backgroundImage && cs.backgroundImage !== 'none') || bd;
+        if (face) {
+          const rad = parseFloat(cs.borderTopLeftRadius) || 0, small = Math.min(rr.width, rr.height);
+          const round = rad >= small * 0.45 && Math.abs(rr.width - rr.height) < Math.max(rr.width, rr.height) * 0.2;
+          if (!round) return { el, raw: rr, radius: rad };
+        }
+      }
+      if (depth < 4) for (const c of el.children) q.push([c, depth + 1]);
+    }
+    return null;
+  }
+  function covered(el, raw) {
+    const x = raw.left + raw.width / 2, y = raw.top + Math.min(4, raw.height / 2);
+    if (x < 0 || y < 0 || x > w || y > h) return false;
+    const hit = doc.elementFromPoint?.(x, y);
+    if (!hit || hit === canvas) return false;
+    if (el.contains(hit) || hit.contains(el)) return false;
+    return !hit.closest?.(BACKGROUND) && hit !== doc.body && hit !== doc.documentElement && hit !== world;
+  }
+
+  function walk(now) {
+    lastWalk = now; walkSoonAt = Infinity;
+    sheet = sheetOpen();
+    canvas.classList.toggle('tc-snow-sheet', sheet);
+    turn = world.id === 'world' ? worldTurn(world) : null;
+    const cands = [];
+    const add = (kind, key, el, raw, radius) => {
+      if (!raw || raw.width < 20 || raw.bottom < 0 || raw.top > h || raw.right < 0 || raw.left > w) return;
+      if (!visible(el)) return;
+      const b = untiltRect(el, raw);
+      cands.push({ kind, key, el, raw, b: { left: b.left, right: b.right, top: b.top, bottom: b.bottom, height: b.height }, w: b.width, h: b.height, radius });
+    };
+    if (!sheet) {
+      const counter = doc.getElementById('counter');
+      if (counter) {
+        const raw = counter.getBoundingClientRect();
+        const cs = win.getComputedStyle(counter);
+        let radius = parseFloat(cs.borderTopLeftRadius) || 0, box = raw;
+        if (counter.hasAttribute('data-score-heat')) {
+          // lane P's Score Heat card is #counter::after at inset -.04em -.28em, radius .2em: the snow sits on the card
+          const fs = parseFloat(cs.fontSize) || 16;
+          box = { left: raw.left - 0.28 * fs, right: raw.right + 0.28 * fs, top: raw.top - 0.04 * fs, bottom: raw.bottom + 0.04 * fs, width: raw.width + 0.56 * fs, height: raw.height + 0.08 * fs };
+          radius = 0.2 * fs;
+        }
+        add('counter', 'counter', counter, box, radius);
       }
     }
-    const counter = doc.getElementById('counter');
-    if (counter && !counter.querySelector(':scope > .tc-snow')) {
-      if (!levels.has(COUNTER_KEY)) levels.set(COUNTER_KEY, 0);
-      capFor(counter, COUNTER_KEY);
+    for (const el of doc.querySelectorAll(sheet ? SHEET_TILE_SEL : TILE_SEL)) {
+      const raw = el.getBoundingClientRect();
+      if (raw.width < MIN_W || raw.height < MIN_H) continue;
+      add('tile', `tile:${snowKey(el) || el.textContent.slice(0, 24)}`, el, raw, parseFloat(win.getComputedStyle(el).borderTopLeftRadius) || 0);
     }
-    wake();
+    if (!sheet) {
+      for (const body of doc.querySelectorAll(DOCK_SEL)) {
+        const f = faceOf(body);
+        if (f) add('dock', `dock:${body.parentElement?.getAttribute('aria-label') || ''}`, f.el, f.raw, f.radius);
+      }
+    }
+    const keep = pickEdges(cands, phone ? PHONE_EDGES : DESK_EDGES);
+    const boxes = cands.map((c) => c.b);
+    Sc.beginWalk(scene);
+    els.clear();
+    scrollAt.clear();
+    const seen = new Set();
+    for (const c of keep) {
+      if (seen.has(c.key)) continue;   // two copies of one tile (the phone strip and the sheet): the first wins
+      seen.add(c.key);
+      const box = c.kind === 'tile' ? clipOf(c.el) : null;
+      let clip = null;
+      if (box) {
+        const cr = untiltRect(box, box.getBoundingClientRect());
+        clip = { left: cr.left, top: cr.top, right: cr.right, bottom: cr.bottom };
+        if (!scrollAt.has(box)) scrollAt.set(box, box.scrollTop);
+      }
+      const l = Sc.saw(scene, c.key, c.b, { clip, occluded: covered(c.el, c.raw), now, radius: c.radius, room: roomAbove(c.b, boxes) });
+      l.clipEl = box;
+      if (drag.moved && drag.el?.contains(c.el)) l.shown = false;   // a thing being dragged sheds no snow mid-air
+      els.set(c.key, c.el);
+    }
+    Sc.endWalk(scene, now);
   }
-  const caps = (key) => doc.querySelectorAll(`.tc-snow[data-k="${CSS.escape ? CSS.escape(key) : key}"]`);
-  function paint(key) {
-    const v = String(levels.get(key) || 0);
-    for (const c of caps(key)) { if (c.dataset.snow !== v) { c.classList.remove('knocked'); c.dataset.snow = v; } }
-  }
+  const walkSoon = (now = clock()) => { walkSoonAt = Math.min(walkSoonAt, Math.max(now + 0.1, lastWalk + LAYOUT_WALK)); };
 
-  function step() {
-    timer = 0;
+  /* ---- the clock ---- */
+  const standingDown = () => stopped || doc.hidden || frozen() || ending();
+  function startLoop() {
+    if (stopped || raf || standingDown()) return;
+    last = 0;
+    raf = win.requestAnimationFrame(frame);
+  }
+  function stopLoop() { if (raf) win.cancelAnimationFrame(raf); raf = 0; }
+  function wakeLater() {
+    if (stopped || poll) return;
+    poll = win.setTimeout(() => { poll = 0; resume(); }, 500);
+  }
+  function resume() {
     if (stopped) return;
-    if (!doc.hidden && !frozen() && !doc.body.hasAttribute('data-tc-ending')) {
-      /* a tile that left the shop takes its key with it, so the map never grows past the shop */
-      const live = new Set([...doc.querySelectorAll('.tc-snow')].map((c) => c.dataset.k));
-      for (const k of [...levels.keys()]) if (!live.has(k)) levels.delete(k);
-      for (const k of stepLevels(levels, rand)) paint(k);
+    if (standingDown()) {
+      if (ending()) canvas.classList.add('tc-snow-off');
+      if (!doc.hidden) wakeLater();
+      return;
     }
-    wake();
-  }
-  /** One timer while anything is still building; none once every cap is full. */
-  function wake() {
-    if (stopped || timer || !stillBuilding(levels)) return;
-    timer = win.setTimeout(step, SNOW_STEP_MS);
+    canvas.classList.remove('tc-snow-off');
+    if (calm()) startCalm(); else { stopCalm(); startLoop(); }
   }
 
-  function puff(cap) {
-    if (calm()) return;
-    const r = cap.getBoundingClientRect();   // the one rect read, on a tap
-    if (!(r.width > 4)) return;
-    const n = Math.max(4, Math.min(7, Math.round(r.width / 16)));
-    for (let i = 0; i < n; i++) {
-      const p = doc.createElement('i');
-      p.className = 'tc-snow-puff';
-      p.setAttribute('aria-hidden', 'true');
-      const x = r.left + r.width * ((i + 0.5) / n) + (rand() - 0.5) * 8;
-      p.style.cssText = `--s:${(3 + rand() * 3).toFixed(1)}px;left:${x.toFixed(1)}px;top:${(r.top + r.height / 2).toFixed(1)}px;`;
-      doc.body.appendChild(p);
-      const dx = (rand() - 0.5) * 16, dy = 12 + rand() * 14;
-      const a = p.animate?.([{ transform: 'translate(0,0)', opacity: 1 }, { transform: `translate(${dx.toFixed(1)}px,${dy.toFixed(1)}px) scale(.6)`, opacity: 0 }],
-        { duration: 480 + rand() * 160, easing: 'cubic-bezier(.3,.6,.6,1)', fill: 'forwards' });
-      if (a) a.onfinish = () => p.remove(); else p.remove();
-      win.setTimeout(() => p.remove(), 900);
+  function frame(tms) {
+    raf = 0;
+    if (stopped) return;
+    if (standingDown()) {
+      Sc.still(scene);
+      if (ending()) canvas.classList.add('tc-snow-off');
+      paint(clock());
+      wakeLater();
+      return;
     }
+    if (calm() && clock() > burstUntil) { Sc.still(scene); paint(clock()); startCalm(); return; }
+    raf = win.requestAnimationFrame(frame);
+    if (!frameDue(tms, last)) return;
+    const dt = last ? Math.min(0.1, (tms - last) / 1000) : 1 / SNOW_FPS;
+    last = tms;
+    const now = clock();
+    size();
+    if (sheet !== sheetOpen() || now - lastWalk >= WALK_EVERY || now >= walkSoonAt) walk(now);
+    capsA = Math.min(1, capsA + dt / 0.6);
+    const ploughed = Sc.step(scene, now, dt, w, h, { falling: !sheet, calm: false, capsA, ptr: ptr.inside ? ptr : null });
+    if (ploughed) ptr.acc += knockShare(ploughed.l, ploughed.removed);
+    if (ptr.acc > 0 && ptr.seq !== ptr.sent) {
+      // the hover furrow: at most one event per pointer event, with what fell since the last one
+      const d = knockDetail(ptr.acc, false, ptr.cx, ptr.cy);
+      if (d) { ptr.sent = ptr.seq; ptr.acc = 0; send(d); }
+    }
+    paint(now);
   }
-  function knock(key, cap) {
-    if (!(levels.get(key) > 0)) return;
-    levels.set(key, 0);
-    for (const c of caps(key)) { c.classList.add('knocked'); c.dataset.snow = '0'; }
-    puff(cap);
-    wake();
+  function paint(now) {
+    paintFrame(g, doc, atlas, scene, { dpr, capsA, calm: calm(), now, w, h, blur: !phone });
   }
+
+  /* gentle visuals / reduced motion: no frame clock; the caps are stepped and drawn once every CALM_EVERY seconds */
+  function calmStep() {
+    calmTimer = 0;
+    if (stopped) return;
+    if (standingDown()) { wakeLater(); return; }
+    if (!calm()) { startLoop(); return; }
+    const now = clock();
+    size();
+    walk(now);
+    capsA = 1;   // the canvas itself fades in and out (CSS opacity, 1 s); the caps are simply there
+    Sc.step(scene, now, CALM_EVERY, w, h, { falling: false, calm: true, capsA, ptr: null });
+    Sc.still(scene);
+    paint(now);
+    calmTimer = win.setTimeout(calmStep, CALM_EVERY * 1000);
+  }
+  function startCalm() {
+    stopLoop();
+    if (!calmTimer) calmTimer = win.setTimeout(calmStep, 0);
+  }
+  function stopCalm() { if (calmTimer) win.clearTimeout(calmTimer); calmTimer = 0; }
+  /** A short burst of frames for a calm knock's fade (no clock otherwise). */
+  function burst(now) {
+    burstUntil = now + CALM_FADE + 0.05;
+    const run = () => {
+      if (stopped) return;
+      const t = clock();
+      paint(t);
+      if (t < burstUntil) win.requestAnimationFrame(run);
+    };
+    win.requestAnimationFrame(run);
+  }
+
+  function send(detail) {
+    try { win.dispatchEvent(new win.CustomEvent(SNOW_EVENT, { detail })); } catch { /* an old browser: no seam */ }
+  }
+
+  /* ---- input: passive, never handled, the page gets every press as before ---- */
+  const toPage = (cx, cy) => {
+    if (!turn) return { x: cx, y: cy };
+    const p = unturn({ left: cx, top: cy, width: 0, height: 0 }, turn);
+    return { x: p.left, y: p.top };
+  };
+  function dragStart() {
+    drag.moved = true;
+    for (const [k, el] of els) if (drag.el.contains(el)) { const l = scene.byKey.get(k); if (l) l.shown = false; }
+  }
+  function onMove(e) {
+    if (drag.el && !drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 8) dragStart();
+    if (e.pointerType && e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+    const p = toPage(e.clientX, e.clientY);
+    ptr.inside = true; ptr.x = p.x; ptr.y = p.y; ptr.cx = e.clientX; ptr.cy = e.clientY; ptr.seq++;
+  }
+  function onOut(e) { if (!e.relatedTarget) ptr.inside = false; }
   function onDown(e) {
-    const host = e.target?.closest?.('.row, #counter');
-    const cap = host?.querySelector?.(':scope > .tc-snow');
-    if (cap) knock(cap.dataset.k, cap);
+    const t = e.target;
+    drag.el = t?.closest?.('.dk') || null; drag.x = e.clientX; drag.y = e.clientY; drag.moved = false;
+    if (stopped || standingDown() || !scene.ledges.length) return;
+    if (t?.closest?.(NOT_A_KNOCK) && !t.closest('#ck-shopgrid, #ck-ups')) return;
+    const p = toPage(e.clientX, e.clientY);
+    const l = Sc.ledgeAt(scene, p.x, p.y);
+    if (!l) return;
+    const el = els.get(l.key);
+    if (el && t && !el.contains(t) && !t.contains?.(el) && t.closest?.('.dk, .row, #counter')) return;   // another thing was pressed
+    const now = clock();
+    const isCalm = calm();
+    if (isCalm && l.cap && l.capShow) {
+      // calm: the knocked part only fades (the old picture over the new one), no puff, no chunks
+      const old = doc.createElement('canvas'); old.width = l.cap.width; old.height = l.cap.height; old.getContext('2d').drawImage(l.cap, 0, 0);
+      l.capOld = old; l.capOldTop = l.capTop; l.capOldH = l.capH; l.capOldLeft = l.capLeft; l.capSwapAt = now;
+    }
+    const removed = Sc.knockLedge(scene, l, 1, { calm: isCalm, now, cx: p.x, halfWidth: Sc.KNOCK_HALF_W });
+    if (isCalm) { scene.puffs.length = 0; scene.motes.length = 0; }
+    const d = knockDetail(knockShare(l, removed), true, e.clientX, e.clientY);
+    if (d) send(d);
+    if (isCalm) burst(now); else startLoop();
   }
+  function onUp() {
+    if (drag.moved) walkSoon();
+    drag.el = null; drag.moved = false;
+  }
+  function onScroll(e) {
+    const box = e.target;
+    if (!scrollAt.has(box)) return;
+    const was = scrollAt.get(box), at = box.scrollTop;   // one read, on a scroll only
+    scrollAt.set(box, at);
+    if (at !== was) Sc.shiftEdges(scene, (l) => l.clipEl === box, was - at);
+    walkSoon();
+  }
+  const onVis = () => { if (doc.hidden) stopLoop(); else resume(); };
+  const onResize = () => walkSoon();
+  doc.addEventListener('pointermove', onMove, { capture: true, passive: true });
+  doc.addEventListener('pointerout', onOut, { capture: true, passive: true });
   doc.addEventListener('pointerdown', onDown, { capture: true, passive: true });
+  doc.addEventListener('pointerup', onUp, { capture: true, passive: true });
+  doc.addEventListener('pointercancel', onUp, { capture: true, passive: true });
+  doc.addEventListener('scroll', onScroll, { capture: true, passive: true });
+  doc.addEventListener('visibilitychange', onVis);
+  win.addEventListener('resize', onResize, { passive: true });
+  /* the shop's tiles arriving, the phone sheet opening: the next walk comes within LAYOUT_WALK */
+  const watch = win.MutationObserver ? new win.MutationObserver(() => walkSoon()) : null;
+  if (watch) {
+    for (const id of ['goal', 'rows', 'more']) { const el = doc.getElementById(id); if (el) watch.observe(el, { childList: true }); }
+    watch.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-phone-sheet'] });
+  }
 
-  const watch = new win.MutationObserver(decorate);
-  for (const id of SNOW_BOXES) { const box = doc.getElementById(id); if (box) watch.observe(box, { childList: true }); }
-  /* a counter that is put back, or whose children an unlock swaps, gets its cap again */
-  for (const id of ['stage', 'counter']) { const el = doc.getElementById(id); if (el) watch.observe(el, { childList: true }); }
-  decorate();
+  size();
+  const first = win.setTimeout(resume, 30);   // after one style pass, so the canvas's fade in runs
 
-  return {
+  const api = {
     stop() {
       stopped = true;
-      win.clearTimeout(timer);
-      watch.disconnect();
+      win.clearTimeout(first);
+      stopLoop(); stopCalm();
+      if (poll) win.clearTimeout(poll);
+      watch?.disconnect();
+      doc.removeEventListener('pointermove', onMove, { capture: true });
+      doc.removeEventListener('pointerout', onOut, { capture: true });
       doc.removeEventListener('pointerdown', onDown, { capture: true });
-      for (const c of doc.querySelectorAll('.tc-snow, .tc-snow-puff')) c.remove();
+      doc.removeEventListener('pointerup', onUp, { capture: true });
+      doc.removeEventListener('pointercancel', onUp, { capture: true });
+      doc.removeEventListener('scroll', onScroll, { capture: true });
+      doc.removeEventListener('visibilitychange', onVis);
+      win.removeEventListener('resize', onResize);
+      canvas.remove();
       style.remove();
     },
-    levels,
+    scene,
+    walk: () => walk(clock()),
+    get running() { return !!raf; },
   };
+  /* dev door on local and preview addresses only (captures read the edges from it); the live site never has it */
+  try { if (tuneHost(win.location?.hostname)) win.__tcSnow = api; } catch { /* no address */ }
+  return api;
 }
