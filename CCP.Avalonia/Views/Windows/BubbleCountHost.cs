@@ -29,6 +29,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         internal IReadOnlyList<Window> Messages => _messages;
         public double LastVideoDurationSeconds => BubbleCountWindow.LastVideoDurationSeconds;
+        public int? LastCorrectAnswer => BubbleCountResultWindow.LastCorrectAnswer;
+        public int? LastAnswer => BubbleCountResultWindow.LastAnswer;
         // WPF InteractionQueue: Video, LockCard and PopQuiz claim the screen before a game may start.
         public bool OtherInteractionActive =>
             CoreEngine.Video?.IsPlaying == true || LockCardWindow.IsAnyOpen() || PopQuizWindow.IsAnyOpen()

@@ -23,6 +23,7 @@ namespace ConditioningControlPanel.Services.Remote
         private static string? _word, _videoSeen;
         private static DateTime _wordUtc, _countEndedUtc, _videoSince, _countedUtc = DateTime.MinValue;
         private static bool? _countRight;
+        private static int? _countN, _countAnswer;
         private static int _pictures, _videos, _counting;
 
         /// <summary>Clock seam.</summary>
@@ -30,7 +31,7 @@ namespace ConditioningControlPanel.Services.Remote
         /// <summary>The last asset count started (tests await it).</summary>
         internal static Task LastCount { get; private set; } = Task.CompletedTask;
 
-        /// <summary>What only the head can read: Brain Drain, ducking, a web video, idle seconds.</summary>
+        /// <summary>What only the head can read: Brain Drain, ducking, a web video, lock card snapshot, idle seconds.</summary>
         public static volatile Action<RemoteScreenInputs>? HeadFill;
 
         private static long UnixMs => new DateTimeOffset(Now()).ToUnixTimeMilliseconds();
@@ -41,7 +42,7 @@ namespace ConditioningControlPanel.Services.Remote
         {
             _open = false;
             Ring.Clear();
-            lock (Gate) (_word, _countRight, _videoSeen) = (null, null, null);
+            lock (Gate) (_word, _countRight, _countN, _countAnswer, _videoSeen) = (null, null, null, null, null);
         }
 
         public static void Flash(bool online) => Add(new RemoteScreenEvent("flash", UnixMs, Src: online ? "online" : "local"));
@@ -65,10 +66,10 @@ namespace ConditioningControlPanel.Services.Remote
         }
 
         /// <summary>WPF NoteCountEnded: a bubble count game was answered right or wrong.</summary>
-        public static void CountEnded(bool right)
+        public static void CountEnded(bool right, int? countN = null, int? countAnswer = null)
         {
             if (!_open) return;
-            lock (Gate) (_countRight, _countEndedUtc) = (right, Now());
+            lock (Gate) (_countRight, _countN, _countAnswer, _countEndedUtc) = (right, countN, countAnswer, Now());
             Add(new RemoteScreenEvent("count", UnixMs));
         }
 
@@ -100,13 +101,23 @@ namespace ConditioningControlPanel.Services.Remote
                 ShareOnlineNames = s.RemoteShareMediaSources,
             };
             HeadFill?.Invoke(i);
+            if (i.VideoKind == "local" && i.VideoDurationMs == null)
+            {
+                var dur = CoreEngine.Video?.GetPrimaryDurationSeconds() ?? 0;
+                if (dur > 0 && double.IsFinite(dur)) i.VideoDurationMs = (long)(dur * 1000);
+            }
             lock (Gate)
             {
                 // How long a video has been up is counted from the first preview that saw it.
                 if (i.VideoKind != _videoSeen) (_videoSeen, _videoSince) = (i.VideoKind, now);
                 if (i.VideoKind != null) i.VideoElapsedMs = (long)(now - _videoSince).TotalMilliseconds;
                 if (CoreEngine.BubbleCount?.IsBusy == true) i.CountActive = true;
-                else if (_countRight != null && (now - _countEndedUtc).TotalSeconds < CountResultShownSeconds) i.CountRight = _countRight;
+                else if (_countRight != null && (now - _countEndedUtc).TotalSeconds < CountResultShownSeconds)
+                {
+                    i.CountRight = _countRight;
+                    i.CountN = _countN;
+                    i.CountAnswer = _countAnswer;
+                }
             }
             var haptics = RemoteCommands.RemoteHaptics;
             if (haptics.IsPlaying)
