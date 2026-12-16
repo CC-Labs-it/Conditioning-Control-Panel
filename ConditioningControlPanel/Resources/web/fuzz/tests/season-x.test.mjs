@@ -79,6 +79,7 @@ test('antler llama: blocked by a Golden Button, a card, the phone sheet, the Sti
   assert.equal(antlerBlocked(fake({ body: ['data-card-open'] })), true);
   assert.equal(antlerBlocked(fake({ body: ['data-tc-ending'] })), true);
   assert.equal(antlerBlocked(fake({ html: ['data-phone-sheet'] })), true);
+  assert.equal(antlerBlocked(fake({ html: ['data-ck-open'] })), true, 'a toy open on the phone glass');
   assert.equal(antlerBlocked(fake({ sel: '.fz-gold' })), true);
   assert.equal(antlerBlocked(fake({ sel: '#sticker-book' })), true);
   assert.equal(antlerBlocked(null), true);
@@ -123,4 +124,5 @@ test('Santa hat: on by default in season, the first Hat press gives back the run
   assert.ok(SANTA_HAT.line && !/[—–!]/.test(SANTA_HAT.line));
   const emi = src('../ui/unlocks/extras/emi.js');
   assert.match(emi, /if \(isChristmas\(\)\) \{\r?\n\s+ctx\.css\(SANTA_CSS\);/, 'built only in season');
+  assert.match(emi, /\.xe-sprite>img\.xe-santa\{position:absolute;inset:auto;/, 'beats .xe-sprite>img, which would stretch the hat over her whole sprite');
 });

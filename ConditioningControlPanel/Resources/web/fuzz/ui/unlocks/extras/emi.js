@@ -37,8 +37,8 @@ export function santaSvg() {
   });
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 29 23" shape-rendering="crispEdges" preserveAspectRatio="none">${rects}</svg>`;
 }
-const SANTA_CSS = `.xe-santa{position:absolute;left:${SANTA_BOX.left.toFixed(3)}%;top:${SANTA_BOX.top.toFixed(3)}%;width:${SANTA_BOX.width.toFixed(3)}%;height:${SANTA_BOX.height.toFixed(3)}%;pointer-events:none;image-rendering:pixelated;opacity:0;transition:opacity .45s ease-out;}
-.xe-santa[data-on]{opacity:1;}
+const SANTA_CSS = `.xe-sprite>img.xe-santa{position:absolute;inset:auto;left:${SANTA_BOX.left.toFixed(3)}%;top:${SANTA_BOX.top.toFixed(3)}%;width:${SANTA_BOX.width.toFixed(3)}%;height:${SANTA_BOX.height.toFixed(3)}%;pointer-events:none;image-rendering:pixelated;opacity:0;transition:opacity .45s ease-out;}
+.xe-sprite>img.xe-santa[data-on]{opacity:1;}
 .xe[data-borrowed] .xe-santa{visibility:hidden;}`;
 
 const POSE = { happy: 'body-idle', glee: 'body-pet', annoyed: 'body-smug', rage: 'body-shock', sleep: 'body-sad' };

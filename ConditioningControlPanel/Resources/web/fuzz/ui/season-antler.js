@@ -74,6 +74,7 @@ export function antlerBlocked(doc) {
   if (!doc) return true;
   const html = doc.documentElement, body = doc.body;
   return !!(body?.hasAttribute('data-card-open') || body?.hasAttribute('data-tc-ending') || html?.hasAttribute('data-phone-sheet')
+    || html?.hasAttribute('data-ck-open')   // a toy opened on the phone glass, under its dim
     || doc.querySelector('.fz-gold, #sticker-book:not([hidden])'));
 }
 
